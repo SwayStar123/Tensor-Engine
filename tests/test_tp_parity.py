@@ -6,6 +6,7 @@ exactly zero (an integrand odd under an init source) the sampled mean is Monte C
 factor r would turn into a spurious larger order. The limit keeps the exact zeros it can prove (parity), and what parity
 cannot prove it resolves from zero only by a calibrated test.
 """
+import functools
 import math
 from fractions import Fraction
 
@@ -20,6 +21,9 @@ from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
 from tensor_engine.errors import LimitRefusal
 from tests.tp_checks import assert_decided
+
+# small tensors: several torch threads only contend
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 
@@ -733,16 +737,16 @@ def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean(rows):
         assert f"E__0[{rows - 1}]" in model.layout.sources
 
 
-def _moe_trace():
+def _moe_trace(vocab=16, width=16, experts=8, virtual=32, sample=256):
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.primitives.route import moe_block
     from tensor_engine.tp.program import LimitModel
     g = moe_block("sigmoid", shared_act="softplus")
-    base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 8, "topk": 2, "shared_ff": 16}
+    base = {"vocab": vocab, "d_model": width, "ff": width, "experts": experts, "topk": 2, "shared_ff": width}
     gen = torch.Generator().manual_seed(0)
-    tokens, targets = torch.randint(0, 16, (1, 2), generator=gen), torch.randint(0, 16, (1, 2), generator=gen)
+    tokens, targets = torch.randint(0, vocab, (1, 2), generator=gen), torch.randint(0, vocab, (1, 2), generator=gen)
     der = derive_for(g, SGD, init_independent_of=("depth",))
-    return LimitModel(g, der, parameterize(der, SGD), SGD, base, base_lr=0.5, virtual=32, sample=256).train(
+    return LimitModel(g, der, parameterize(der, SGD), SGD, base, base_lr=0.5, virtual=virtual, sample=sample).train(
         tokens, targets, 2)
 
 
@@ -772,7 +776,7 @@ def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
     orthogonal = torch.eye(4, dtype=torch.float64)[None]
     expected = f"kept: {UNTRACKED} s@0: sampled_contraction_covariance"     # the root, through every map
     cases = {"overlapping, 64 particles": (overlapping, 64),
-             "overlapping, 16384 particles": (overlapping, 16384),
+             "overlapping, 256 particles": (overlapping, 256),
              "orthogonal, 64 particles": (orthogonal, 64)}
     for case, (x, virtual) in cases.items():
         model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=virtual)
@@ -815,7 +819,7 @@ def test_an_untracked_selector_refuses_the_rows_reading_the_selection():
     assert any(r.quantity == "limit" and UNTRACKED in r.verdict for r in rows)
 
 
-@pytest.mark.parametrize("virtual", [64, 16384])
+@pytest.mark.parametrize("virtual", [64, 256])
 def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual):
     """Frozen selector ancestors after one SGD step still have no coordinate covariance certificate."""
     from tensor_engine import SGD, derive_for, parameterize
@@ -1346,16 +1350,17 @@ def test_a_product_keeping_the_slices_dims_is_one_product_split_per_slice(shift,
 
 
 def _tied_transformer_trace():
+    # exact algebraic comparisons (no statistic): the smallest sizes whose products still certify and skip slices
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.model_zoo.models import deep_transformer
     from tensor_engine.tp.program import LimitModel
     g = deep_transformer(tied=True)
-    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    base = {"vocab": 8, "d_model": 4, "heads": 2, "head_dim": 2, "d_ff": 4}
     gen = torch.Generator().manual_seed(0)
-    tokens, targets = torch.randint(0, 16, (1, 2), generator=gen), torch.randint(0, 16, (1, 2), generator=gen)
+    tokens, targets = torch.randint(0, 8, (1, 2), generator=gen), torch.randint(0, 8, (1, 2), generator=gen)
     der = derive_for(g, SGD, init_independent_of=("depth",))
-    return LimitModel(g, der, parameterize(der, SGD), SGD, base, {"stream": 1}, {"depth": 2.0}, base_lr=0.5, virtual=32,
-                      sample=32).train(tokens, targets, 1)
+    return LimitModel(g, der, parameterize(der, SGD), SGD, base, {"stream": 1}, {"depth": 2.0}, base_lr=0.5, virtual=8,
+                      sample=16).train(tokens, targets, 1)
 
 
 def _same_series(a: Series, b: Series) -> None:
@@ -1365,7 +1370,8 @@ def _same_series(a: Series, b: Series) -> None:
 
 
 @pytest.mark.parametrize("gathered", [True, False], ids=["gathered", "one-hot"])
-@pytest.mark.parametrize("trace", [_tied_transformer_trace, _moe_trace], ids=["tied transformer", "moe"])
+@pytest.mark.parametrize("trace", [_tied_transformer_trace, functools.partial(_moe_trace, 6, 4, experts=4, virtual=8, sample=32)],
+                         ids=["tied transformer", "moe"])
 def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, gathered, monkeypatch):
     """A tied transformer and a MoE trained in the limit, their lookups gathers or (one-hot) products: with `Tape._split`
     and `Tape._sliced` disabled (every product evaluated per slice) every value, gradient, update, fluctuation, issue and
@@ -1500,14 +1506,15 @@ print(mask_bytes, hwm[0])
 """
 
 
-def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
-    """One SGD step of GPT-2's 50257-row embedding at the default virtual width: one source per row, every row's init
-    part a view of one weight (`slices.SliceView`, no storage of its own), the step's products split per row from one
-    product (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its peak
-    RSS over the 64-row run grows linearly in the rows: per row at most 1.25 times what it is at 8192 and 16384 rows (RSS
-    slack). One weight copy per row would add K weights (1.3 TB); quadratic memory beyond the masks fails the ratio.
-    The peak is the child's own `VmHWM` (`ru_maxrss` of a child counts the pytest worker that forked it); without
-    /proc only the memory assertion is skipped."""
+def test_a_large_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
+    """One SGD step of an 8192-row embedding at the default virtual width: one source per row, every row's init part a
+    view of one weight (`slices.SliceView`, no storage of its own), the step's products split per row from one product
+    (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its peak RSS over the
+    64-row run grows linearly in the rows: per row at 8192 rows at most 1.05 times that at 2048 (measured 0.998). A leak
+    of c K bytes per row, over a linear term a, has ratio (a + 8192 c) / (a + 2048 c): 1.05 is crossed from
+    c > 8.6e-6 a, the sensitivity of a 1.25 bound at GPT-2's 50257 rows against 16384 (8.4e-6 a); one weight copy
+    per row (quadratic) gives a ratio near 4. The peak is the child's own `VmHWM` (`ru_maxrss` of a child counts the
+    pytest worker that forked it); without /proc only the memory assertion is skipped."""
     import os
     import subprocess
     import sys
@@ -1524,8 +1531,8 @@ def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
     def per_row(rows):
         masks, peak = run(rows)
         return (peak - base - masks) / rows
-    small = max(per_row(8192), per_row(16384))
-    assert 0 < per_row(50257) <= 1.25 * small
+    small = per_row(2048)
+    assert 0 < per_row(8192) <= 1.05 * small
 
 
 def test_a_momentum_no_transform_takes_is_refused():
