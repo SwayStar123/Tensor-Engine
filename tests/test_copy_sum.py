@@ -31,6 +31,7 @@ from tensor_engine.errors import CoherentCopySum, DerivationError
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.bounds import bounds
+from tensor_engine.defn import memo as structural
 from tensor_engine.rules import sum_gains
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
@@ -39,7 +40,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import ORTHOGONAL_KEYS
 from tests import bands
-from tests.cached import cache, copied
+from tests.cached import cache
 from tests.plants.engine import read_mean_zero, routed_group
 from tests.test_conformance import MLP_SIZES
 from tests.slope_null import SETS, Mean, log_slope
@@ -59,9 +60,10 @@ def test_copy_common_is_derived_from_which_weights_train():
         assert {"k_rep", "v_rep"} <= sums.keys() and set(sums.values()) == {(False, None)}, sums
 
 
-def _grads(trainable: bool, optimizer, **assumptions):
+@cache
+def _grads(trainable: bool, optimizer, copy_common=None):
     """The shared value's gradient at the training scale and at init (where every sum is CLT)."""
-    return tuple(derive_for(M.copy_sum(trainable), optimizer, Assumptions(gradient_scale=scale, **assumptions))
+    return tuple(derive_for(M.copy_sum(trainable), optimizer, Assumptions(gradient_scale=scale, copy_common=copy_common))
                  .params["V"].grad for scale in ("training", "init"))
 
 
@@ -108,13 +110,12 @@ def _differing_copies(readout: bool, deep: bool = False, mid: bool = False) -> G
     return g
 
 
-def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: bool = True, of: str = "E",
-                     ratios: tuple[int, int] = (4, 64)) -> tuple[float, list[list[float]]]:
+def _executed_growth(graph: Graph, d: solve.Derivation | None, rules=None, target: bool = True, of: str = "E",
+                     ratios: tuple[int, ...] = (4, 64)) -> tuple[float, list[list[float]]]:
     """The width slope of the gradient RMS of ``of`` and its band (E: at its output; a broadcast parameter: its own;
     GraphModel float64; loss |y - t|^2 / 2 summed over the loss inputs, t a fixed Gaussian target over y's last dim, alike in
     every copy, or zero; a dense input "d" standard Gaussian) between ``ratios``, the RMS over GROWTH_SEEDS at each;
-    run at the derivation under ``at``, or with ``rules`` and no derivation; with each ratio's per-seed mean squares."""
-    d = None if rules is not None else derive_for(graph, SGD, at)
+    run at derivation ``d``, or with supplied control rules alone; with each ratio's per-seed mean squares."""
     rules = rules if rules is not None else parameterize(d, SGD)
     base = {"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}
     rms = []
@@ -170,12 +171,11 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
     E's executed gradient grows with width at the engine's exponent (measured 1.00 against 1; -0.51, -0.47 against
     -1/2; 0.03 against 0), half an order away from the other reading's (the copies' sum read the other way)."""
     g = _identical_copies(separated=separated)
-    for scale in ("init", "training"):
-        d = derive_for(g, SGD, Assumptions(gradient_scale=scale))
-        assert ("x_c" in {t.name for t, _ in d.assumptions.init_coherent}) is (separated is None)
-        assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is (separated is not None)
     at = Assumptions(gradient_scale="init")
     engine = derive_for(g, SGD, at)
+    for d in (engine, derive_for(g, SGD, Assumptions(gradient_scale="training"))):
+        assert ("x_c" in {t.name for t, _ in d.assumptions.init_coherent}) is (separated is None)
+        assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is (separated is not None)
     expected = float(engine.grad["E"].get("width"))
     if separated is None:
         assert ("coherent copies", ("x_c",)) in {(s.name, s.at) for s in engine.stated}
@@ -189,7 +189,7 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
     shape = Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}, {"width": 4}, {})
     rules = parameterize(engine, SGD)
     assert GraphModel(g, None, rules, shape).coherent_copies == GraphModel(g, engine, rules, shape).coherent_copies
-    _at_slope(_executed_growth(g, at), expected)
+    _at_slope(_executed_growth(g, engine, rules), expected)
 
 
 def _readout_by(weight: str, residual: bool = False) -> Graph:
@@ -278,7 +278,7 @@ def test_copies_apart_only_by_data_are_mean_zero_only_through_a_readout_executed
     assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is readout
     expected = float(d.grad["E"].get("width"))
     assert expected == (0 if readout else 1)
-    _at_slope(_executed_growth(g, at, target=readout), expected)
+    _at_slope(_executed_growth(g, d, target=readout), expected)
 
 
 def _gated_copies(stopped: bool) -> Graph:
@@ -310,7 +310,7 @@ def test_copy_gradients_through_a_stop_gradient_or_a_positive_mix_executed(stopp
     d = derive_for(g, SGD, at)
     assert (("coherent copies", ("x_c",)) in {(s.name, s.at) for s in d.param_stated["E"]}) is not stopped
     assert ("E" in d.unattained_grads[0]) is not stopped
-    expected, growth = float(d.grad["E"].get("width")), _executed_growth(g, at)
+    expected, growth = float(d.grad["E"].get("width")), _executed_growth(g, d)
     _at_slope(growth, expected)
     if not stopped:
         assert growth[0] - (expected - 0.5) > 0.3       # the CLT reading, half an order below, under-states it
@@ -333,8 +333,9 @@ def test_a_bound_beside_a_lower_order_attained_path_is_not_attained_executed():
     assert not {"W_c", "W_d"} & d.unattained_grads[0]          # the control: their own gradients are attained
     assert {("grad", "E"), ("param", "E"), ("delta", "E")} <= set(bounds(d, d, "width", None))
     expected = float(d.grad["E"].get("width"))
+    rules = parameterize(d, SGD)
     for target in (True, False):
-        assert _executed_growth(g, at, target=target)[0] < expected        # the bound holds, not attained
+        assert _executed_growth(g, d, rules, target=target)[0] < expected        # the bound holds, not attained
 
 
 def _normalised_zero_branch(kind: str) -> Graph:
@@ -436,9 +437,9 @@ def test_copies_apart_in_the_forward_are_mean_zero_only_through_a_readout_execut
         expected = float(d.params["w"].grad.get("width"))
         assert expected == (-0.5 if readout else 1)
         if readout:
-            _at_slope(_executed_growth(graph, at, of="w"), expected, tests=2)
+            _at_slope(_executed_growth(graph, d, of="w"), expected, tests=2)
         else:
-            _coherent(_executed_growth(graph, at, of="w", ratios=(4, 16, 64)), (4, 16, 64), tests=2)
+            _coherent(_executed_growth(graph, d, of="w", ratios=(4, 16, 64)), (4, 16, 64), tests=2)
 
 
 def test_a_sum_no_trained_gradient_reads_is_no_sum():
@@ -546,8 +547,9 @@ def test_the_coherent_sum_enters_the_gradient_exponent_only_where_it_is_derived(
 BASE = {"in": 8, "slot": 4, "heads": 2, "hidden": 16, "out": 8}
 
 
-@copied
+@cache
 def _series_setup(trainable, optimizer, grow_slot=False):
+    """Read-only inputs shared by the limit and finite runs. Each run owns its tape and parameters."""
     graph = M.copy_sum(trainable, grow_slot)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     return graph, d, parameterize(d, optimizer)
@@ -652,9 +654,7 @@ def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
     seeds each, the bootstrap-t: the t band rejects at 2.3x its level at eight) at r = 16 and 64; the
     finite gradient itself (mask 1{z1 > 0}) is 0.75-0.85 of it there (W_c^T of it, the shared value's gradient,
     follows): a known pre-asymptotic gap, not a rule."""
-    graph = M.copy_sum(True, True)
-    d = derive_for(graph, SGD, init_independent_of=("depth",))
-    rules = parameterize(d, SGD)
+    graph, d, rules = _series_setup(True, SGD, grow_slot=True)
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     traces = [LimitModel(graph, d, rules, SGD, BASE, base_lr=0.5, virtual=16, seed=s, base_eps=None)
               .train(tokens, targets, 2) for s in range(GROWTH_SEEDS)]
@@ -889,6 +889,25 @@ COPY_BASE = {"d": 8, "f": 8, "o": 8, "e": 8, "F": 16, "h": 8, "one": 1, "classes
 COPY_SEEDS = validate.powered_seeds(46)        # 46 needed (the weight-read bias's gradient), rounded up
 
 
+@structural.scope()
+def _copy_checks(graph, optimizer=ADAM, axis="width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init"):
+    """Conformance for gradients and deltas. Skip fitting the unused own rows, each a separate solve.
+    `aligned_rows` only modifies own rows. The caller gates the same selected rows at their own family level."""
+    assert solve.excluded_axis(graph) is None
+    d, rules, data, executed = validate.measure(graph, optimizer, axis, ratios, base, {}, gradient_scale=gradient_scale,
+                                               batch=2, seq=8, seeds=COPY_SEEDS)
+    assert executed.first_pass     # compare reads the init gradient regardless of the derivation's gradient scale
+    rows = {r: {k: v for k, v in data[r].items() if k[0] != "own"} for r in ratios}
+    return validate.compare(d.graph, d, axis, ratios, rows, rules, executed=executed)
+
+
+@cache
+def _site_checks(site, read):
+    """All copy-sum readers on one graph share its seed runs, including a shared gate's own broadcast."""
+    graph = _copy_graph(site, read)
+    return provenance.copy_sums(graph), _copy_checks(graph)
+
+
 @pytest.mark.parametrize("site, read, reading", [("expand", "mean", "identical"), ("bias", "mean", "identical"),
                                                  ("bias", "gelu", "bound"), ("expand", "weight", "mean-zero"),
                                                  ("bias", "weight", "mean-zero"), ("expand", "gate_sigmoid", "bound"),
@@ -907,12 +926,10 @@ def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, read
     factor every copy shares leaves a common part: a bound. The engine's init-scale gradient of the parameter reading
     the sum against its execution at init."""
     param, name = COPY_SITES[site]
-    graph = _copy_graph(site, read)
-    (c,) = (c for c in provenance.copy_sums(graph) if c.site == name)
+    sums, checks = _site_checks(site, read)
+    (c,) = (c for c in sums if c.site == name)
     assert {"identical": c.identical, "bound": c.bound is not None,
             "mean-zero": not c.identical and c.bound is None}[reading]
-    checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
-                                  batch=2, seq=8, seeds=COPY_SEEDS)
     read_sum = [c for c in checks if c.name == param and c.quantity in ("grad", "param")]
     assert read_sum and validate.off(read_sum, MLP_SIZES) == []
 
@@ -949,8 +966,7 @@ def test_a_weight_separates_a_linears_prefix_terms_to_mean_zero_only_through_an_
     g.loss(g.linear(g.feature_reduce(y, d, (one, o), "mean", "mean", (2,), True), (k,), "W_out"), CROSS_ENTROPY)
     (c,) = (c for c in provenance.copy_sums(g) if c.site == "W")
     assert (c.bound is not None) == (reading == "bound") and not c.identical
-    checks = validate.conformance(g, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
-                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    checks = _copy_checks(g)
     read_sum = [c for c in checks if c.name == "W" and c.quantity == "param"]
     assert read_sum and validate.off(read_sum, MLP_SIZES) == []
 
@@ -972,11 +988,9 @@ def test_a_shared_factor_is_no_copys_own_draw_in_its_own_copy_sum():
     """The broadcast Sb of a random map Wm of the per-copy gate (`_copy_graph` "shared_odd_matrix") is a copy sum of
     its own: each copy's term reads Wp through Sb itself, shared by every copy, and through the even gate^2, so it is
     not mean zero (a bound). The engine's init-scale gradient of Wm, which reads that sum, against execution."""
-    graph = _copy_graph("expand", "shared_odd_matrix")
-    (c,) = (c for c in provenance.copy_sums(graph) if c.site == "Sb")
+    sums, checks = _site_checks("expand", "shared_odd_matrix")
+    (c,) = (c for c in sums if c.site == "Sb")
     assert c.bound is not None
-    checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
-                                  batch=2, seq=8, seeds=COPY_SEEDS)
     read_sum = [c for c in checks if c.name == "Wm" and c.quantity in ("grad", "param")]
     assert read_sum and validate.off(read_sum, MLP_SIZES) == []
 
@@ -1022,13 +1036,12 @@ def _reading(c) -> str:
     return "identical" if c.identical else "bound" if c.bound else "mean-zero"
 
 
-def _executed_off(graph: Graph, **scale) -> list[str]:
+def _executed_off(graph: Graph, gradient_scale="training") -> list[str]:
     """The init gradients of the trained parameters reading a copy sum and Adam's first change of their outputs (a sign
     step acts on a coherent prefix as one position, `defn.bases.refreshed_positions`), against execution (`validate.off`)."""
     readers = set().union(*(provenance.copy_sum_readers(graph, c.site, c.members) for c in provenance.copy_sums(graph)))
     outputs = {op.output.name for op in graph.ops if op.param is not None and op.param.name in readers}
-    checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, batch=2, seq=8,
-                                  seeds=COPY_SEEDS, **scale)
+    checks = _copy_checks(graph, gradient_scale=gradient_scale)
     read_sum = [c for c in checks if c.name in readers and c.quantity in ("grad", "param")
                 or c.name in outputs and c.quantity == "delta"]
     assert {c.name for c in read_sum if c.quantity != "delta"} == readers
@@ -1257,8 +1270,7 @@ def test_a_prefix_confined_to_a_fixed_rank_span_counts_its_positions_by_that_ran
     assert (SPAN_RANK_POSITIONS in d.param_stated["W"]) == fixed
     if not fixed:
         return
-    checks = validate.conformance(g, ADAM, "width", ratios=(1, 2, 4, 8), base={**COPY_BASE, "r": 4},
-                                  gradient_scale="init", batch=2, seq=8, seeds=COPY_SEEDS)
+    checks = _copy_checks(g, base={**COPY_BASE, "r": 4})
     delta = [c for c in checks if c.name == "W" and c.quantity == "delta"]
     assert delta and validate.off(delta, MLP_SIZES) == []
 
@@ -1306,8 +1318,7 @@ def test_a_broadcast_groups_members_are_summed_as_copies_executed(fn, readout, r
     (c,) = provenance.copy_sums(graph)
     assert c.members and _reading(c) == reading
     base = {"vocab": 16, "d": 8, "G": 8, "h": 8, "classes": 8, "merged": 64, "one": 1}
-    checks = validate.conformance(graph, SGD, "width", ratios=(1, 2, 4, 8), base=base, gradient_scale="init",
-                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    checks = _copy_checks(graph, SGD, base=base)
     grads = [c for c in checks if c.name == "E" and c.quantity in ("grad", "param")]
     assert grads and validate.off(grads, MLP_SIZES) == []
 
@@ -1372,8 +1383,7 @@ def test_a_member_sum_growing_at_a_fixed_fan_in_keeps_its_clt_size_executed(fn, 
     (c,) = provenance.copy_sums(graph)
     assert c.members and _reading(c) == "mean-zero"
     base = {"vocab": 16, "d": 8, "G": 4, "h": 8, "classes": 8, "one": 1}
-    checks = validate.conformance(graph, SGD, "heads", ratios=(1, 4, 16, 64), base=base, gradient_scale="init",
-                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    checks = _copy_checks(graph, SGD, "heads", ratios=(1, 4, 16, 64), base=base)
     grads = [c for c in checks if c.name == "E" and c.quantity in ("grad", "param")]
     assert grads and bool(validate.off(grads, MLP_SIZES)) is planted
 
