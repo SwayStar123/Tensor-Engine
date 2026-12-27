@@ -1,6 +1,5 @@
 """DUAL on a parameter with several uses (`max_norm`): a tied lookup and head, a packed bias with sliced uses."""
 import dataclasses
-import functools
 import itertools
 import math
 from fractions import Fraction
@@ -28,6 +27,7 @@ from tensor_engine.unit_ball import UnitBall, operator_norm
 from tensor_engine import validate
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, measured, off,
                                      powered_seeds, stale)
+from tests.cached import cache
 
 STILL = DUAL.with_settings(momentum=0.0)      # a momentum-free step, derived for as run
 n = Mono.of(width=1)
@@ -82,8 +82,7 @@ def test_a_parameter_with_several_uses_derives_from_its_governing_use(case):
 def test_tied_transformer_exponents():
     """deep_transformer(tied=True) under DUAL: the head's derived multiplier n^-1 is not in its use norm, so the tied
     matrix's lr is n (both uses move Θ(1) per step), not the n^0 every untied parameter gets."""
-    d = derive_for(M.deep_transformer(tied=True), DUAL)
-    rules = parameterize(d, DUAL)
+    _, d, rules = _tied_derivation(DUAL)
     assert d.factors["unembed"] == n * -1 and d.factors["res_attn"] == Mono.of(depth=-1)
     assert (rules["embed"].lr, rules["embed"].init_std) == (n, ONE)
     assert {name: rule.lr for name, rule in rules.items() if name != "embed"} == {name: ONE for name in rules
@@ -483,7 +482,7 @@ def _loss(model, tokens, targets):
     return loss_fn(model(tokens)[0], targets)
 
 
-@functools.cache
+@cache
 def _tied_derivation(optimizer):
     graph = M.deep_transformer(tied=True)
     d = derive_for(graph, optimizer)
@@ -670,9 +669,7 @@ def test_the_tied_heads_aligned_logits_have_the_engines_exponent():
     input token's own logit at init and the batch's tokens' logit changes in a step have the engine's exponent for the
     head (its coherent reading), the other classes' logits their CLT exponent, each within TIED_SIZES. This, not the
     whole-vocab slope (dominated by the CLT classes at these sizes), checks the engine's exponent."""
-    graph = M.deep_transformer(tied=True)
-    d = derive_for(graph, DUAL)
-    rules = parameterize(d, DUAL)
+    graph, d, rules = _tied_derivation(DUAL)
     ratios, parts = (1, 2, 4, 8), []
     for ratio in ratios:
         seeds = []
