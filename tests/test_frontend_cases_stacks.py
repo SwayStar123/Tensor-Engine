@@ -146,11 +146,16 @@ def test_a_block_looping_over_its_inputs_length_is_the_loop_over_that_constant()
     assert rendered(runtime) == rendered(token_stack(lambda width: ScanBlock(width, runtime=False)))
 
 
+@cache
+def _buffer_rules():
+    return rendered(token_stack(lambda width: ConstantBlock(width, "buffer")))
+
+
 @pytest.mark.parametrize("mask", ["global", "call"])
 def test_a_constant_tensor_in_a_block_is_the_buffer_of_its_values(mask):
     """A module-level tensor, and one each call makes (fx lifts each under a number of its own): the buffer's rules."""
     constant = token_stack(lambda width: ConstantBlock(width, mask))
-    assert rendered(constant) == rendered(token_stack(lambda width: ConstantBlock(width, "buffer")))
+    assert rendered(constant) == _buffer_rules()
 
 
 def test_blocks_building_a_mask_from_their_inputs_length_are_found_repeated():
