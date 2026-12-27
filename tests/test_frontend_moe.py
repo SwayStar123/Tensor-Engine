@@ -370,12 +370,17 @@ def _derived(traced):
     return ops, rules, {s.family or s.name for s in d.stated}, members
 
 
+@pytest.fixture(scope="module")
+def explicit_route():
+    return _derived(trace(_Routed, TOKENS, (8, 16), {"tokens": "BT"}))
+
+
 @pytest.mark.parametrize("dispatch", ["batched", "scattered"])
-def test_selection_within_one_group_derives_as_the_route_it_computes(dispatch):
+def test_selection_within_one_group_derives_as_the_route_it_computes(dispatch, explicit_route):
     """`_MoE.select_in_groups` over one group derives as the `route` call `_Routed` writes."""
     traced = _trace(dispatch=dispatch, variant="grouped")
     derived = _derived(traced)
-    assert derived == _derived(trace(_Routed, TOKENS, (8, 16), {"tokens": "BT"}))
+    assert derived == explicit_route
     (routed,) = [attrs for kind, _, attrs in derived[0] if kind == "route"]
     assert routed[:4] == (True, 1e-20, True, 2.5)          # normalised, eps, selection bias, scale
     assert {"selection bias", "normaliser eps"} <= derived[2]
