@@ -56,7 +56,7 @@ from tensor_engine.defn.term import placement
 from tensor_engine.graph import AVERAGED, Tensor, total_size
 from tensor_engine import solve
 from tensor_engine.solve import derive, resolve_assumptions
-from tensor_engine.primitives.base import entry_ceiling, entry_tail
+from tensor_engine.primitives.base import entry_ceiling, entry_tail, refresh_use_attrs
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
@@ -439,6 +439,24 @@ def _coherent_sums() -> Graph:
 
 
 GRAPHS.append(_coherent_sums)
+
+
+def _routed_regression() -> Graph:
+    """A top-k group under a loss read on the width-sized residual (no contraction into fixed outputs): its broadcast
+    members' gradients are neither identical nor of mean zero (`provenance.copy_sums`), so their sum over the k active
+    members reads coherent (`grouped.SPARSE_MEMBERS`)."""
+    from tensor_engine.objectives import MSE
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=4, experts=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W0"), "relu", "h")
+    probs = g.feature_softmax(g.linear(h, experts, "router"), experts, "probs")
+    up = g.act(g.grouped(h, experts, g.dim("ff", width=1), "up"), "relu", "a")
+    routed = g.route(probs, g.grouped(up, experts, d, "down"), experts, g.dim("top", base_size=2), "routed")
+    g.loss(g.add(h, routed, "res"), MSE)
+    return g
+
+
+GRAPHS.append(_routed_regression)
 # ----- the builders' configuration space -------------------------------------------------------------------------
 #
 # Every builder of every primitive (`Primitive.builders`), at its first call in the first graph that calls it (its
@@ -777,17 +795,25 @@ def distinct_ops(ops, defaults) -> list:
     return list(first.values())
 
 
+def _instrumented() -> list[Graph]:
+    """The GRAPHS, each with the use attrs `derive_for` refreshes (`refresh_use_attrs`: e.g. ``coherent_members``)."""
+    graphs = [make() for make in GRAPHS]
+    for graph in graphs:
+        refresh_use_attrs(graph)
+    return graphs
+
+
 @pytest.fixture(scope="module")
 def returned():
     defaults = {}
-    ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
+    ops = ((op, graph) for graph in _instrumented() for op in graph.ops)
     return rule_keys(distinct_ops(ops, defaults), defaults)
 
 
 @pytest.fixture(scope="module")
 def copy_returned():
     defaults = {}
-    ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
+    ops = ((op, graph) for graph in _instrumented() for op in graph.ops)
     return rule_keys(distinct_ops(ops, defaults), defaults, copy=True)
 
 
