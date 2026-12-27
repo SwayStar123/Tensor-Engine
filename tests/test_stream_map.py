@@ -16,7 +16,7 @@ from tensor_engine.linting import lint
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.stream_map import conformance_graph
 from tensor_engine.roles import IDENTITY, NORMALISER
-from tensor_engine.validate import SMALL_SIZES, conformance, expected_quantities, fired, measured, off
+from tensor_engine.validate import SMALL_SIZES, at_measurement, conformance, expected_quantities, fired, measured, off
 from tests.test_conformance import _shifted
 
 DEPTH = dict(PRIMITIVES["stream_map"].conformance_case().kwargs)
@@ -95,33 +95,46 @@ ADMITTED = {
 }
 
 
+@pytest.fixture(scope="module")
+def plain_branch():
+    plain, _, _ = stack(lambda g, h, d: g.loss(g.linear(h, g.dim("out"), "W_out")))
+    branch = derive_for(plain, ADAM).params["W"]
+    return branch.sigma, branch.mu
+
+
 @pytest.mark.parametrize("what", sorted(ADMITTED))
-def test_one_normaliser_maps_a_stream(what):
+def test_one_normaliser_maps_a_stream(what, plain_branch):
     """Built and derived: the branch's rules are the unmapped stack's."""
     g, h, mapped = stack(ADMITTED[what])
     g.loss(g.linear(g.stream_map(h, mapped, "map"), g.dim("out"), "W_out"))
-    plain, _, _ = stack(lambda g, h, d: g.loss(g.linear(h, g.dim("out"), "W_out")))
-    d, reference = derive_for(g, ADAM), derive_for(plain, ADAM)
+    d = derive_for(g, ADAM)
     assert d.issues == []
-    assert (d.params["W"].sigma, d.params["W"].mu) == (reference.params["W"].sigma, reference.params["W"].mu)
+    assert (d.params["W"].sigma, d.params["W"].mu) == plain_branch
+
+
+def _depth_derivation(graph):
+    """`measure` derives at its declared counts. Clean and planted runs differ only after parameterization."""
+    measured_graph = at_measurement(graph, DEPTH["base"], DEPTH["base_depth"], batch=DEPTH["batch"], seq=DEPTH["seq"])
+    return derive_for(measured_graph, ADAM, init_independent_of=("depth",))
 
 
 @pytest.fixture(scope="module")
-def depth_checks():
-    return conformance(TRAINED(), ADAM, "depth", **DEPTH)
+def trained_depth():
+    graph = TRAINED()
+    return partial(conformance, graph, ADAM, "depth", **DEPTH, derivation=_depth_derivation(graph))
 
 
-def test_executed_depth_slopes_are_the_derived_ones(depth_checks):
+def test_executed_depth_slopes_are_the_derived_ones(trained_depth):
     """`GraphModel` over 2-16 blocks with every parameter stepping: both branches and the stream after each map."""
     graph = TRAINED()
+    depth_checks = trained_depth()
     assert measured(depth_checks) == expected_quantities(graph, first_step=True)
     assert {("delta", f"map{k}") for k in (1, 2)} <= {(c.quantity, c.name) for c in depth_checks if c.bound}
     assert off(depth_checks, SMALL_SIZES) == []
 
 
-def test_a_branch_written_without_its_depth_factor_fires():
-    checks = conformance(TRAINED(), ADAM, "depth", **DEPTH,
-                         edit_rules=_shifted({("W_b2", "init_std"): Fraction(1)}, "depth"))
+def test_a_branch_written_without_its_depth_factor_fires(trained_depth):
+    checks = trained_depth(edit_rules=_shifted({("W_b2", "init_std"): Fraction(1)}, "depth"))
     assert [f for f in fired(checks, SMALL_SIZES) if f.startswith("forward W_b2 ")]
 
 
@@ -130,11 +143,11 @@ def test_in_stream_parameters_alone_move_the_stream_at_the_derived_rate(gain):
     """Stepping only the in-stream gains (biases), nothing else, the change of everything downstream is flat in depth
     at their derived lr, and leaves it at an lr a depth factor off on each side its row is closed on (an lr too small
     is on an upper bound's open side)."""
-    build = partial(conformance_graph, gain=gain, bias=not gain)
-    graph = build()
+    graph = conformance_graph(gain=gain, bias=not gain)
     stepped = [name for name in graph.params if graph.params[name].trainable]
     assert stepped == (["ln1", "ln2"] if gain else ["b1", "b2"])        # nothing upstream of the maps steps
-    checks = conformance(build(), ADAM, "depth", **DEPTH)
+    run = partial(conformance, graph, ADAM, "depth", **DEPTH, derivation=_depth_derivation(graph))
+    checks = run()
     assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, SMALL_SIZES) == []
     # the changes' bounds are the derivation's one-sided types (`bound_types.quantity_types`)
@@ -143,8 +156,7 @@ def test_in_stream_parameters_alone_move_the_stream_at_the_derived_rate(gain):
     assert {c.name for c in changes if c.bound} == typed & {c.name for c in changes}
     (out,) = [c for c in changes if c.name == "W_out"]
     for shift in (Fraction(1), Fraction(-1)):       # a branch-internal parameter's lr; one a depth factor too small
-        mutant = conformance(build(), ADAM, "depth", **DEPTH,
-                             edit_rules=_shifted({(name, "lr"): shift for name in stepped}, "depth"))
+        mutant = run(edit_rules=_shifted({(name, "lr"): shift for name in stepped}, "depth"))
         closed = shift > 0 or out.bound is None or out.floor is not None
         assert bool([f for f in fired(mutant, SMALL_SIZES) if f.startswith("delta   W_out ")]) == closed, shift
 
