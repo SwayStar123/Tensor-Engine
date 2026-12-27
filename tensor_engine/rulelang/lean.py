@@ -12,6 +12,7 @@ from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, 
 
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
+SOURCE = TARGET.parents[1] / "Proofs" / "RuleCheck" / "GenSource.lean"     # the rules as written, lowered by Lean
 
 
 def camel(name: str) -> str:
@@ -55,81 +56,128 @@ def _fold(op: str, parts: tuple, names: dict, empty: str | None = None) -> str:
     return out
 
 
+def _source(n, names: dict, e, c) -> str | None:
+    """The text both printers share (`Rules/Source.lean`'s `Src` and the `Expr` it lowers to: one constructor per
+    class), printed through ``e`` and ``c``; None where they differ."""
+    if isinstance(n, Input):
+        return f"(.input {n.index})"
+    if isinstance(n, Change):
+        return f"(.change {n.index})"
+    if isinstance(n, Item):
+        slot = "none" if n.slot is None else f"(some {_string(n.slot)})"
+        return f"(.item .{camel(n.what)} {slot})"
+    if isinstance(n, Each):
+        return f"(.each {n.first} {e(n.body, names)})"
+    if isinstance(n, Attr):
+        return f"(.attr .{camel(n.name)})"
+    if isinstance(n, Unit):
+        return ".unit"
+    if isinstance(n, Sub):
+        return f"(.sub {e(n.a, names)} {e(n.b, names)})"
+    if isinstance(n, Scale):
+        term = "Option.none" if n.term is None else f"(some {n.term})"
+        return f"(.scale Claims.{n.claim} {_string(n.name)} {term} {e(n.e, names)})"
+    if isinstance(n, Times):
+        return f"(.times {e(n.e, names)} {str_(n.by)})"
+    if isinstance(n, MaxOf):
+        return f"(.maxOf {e(n.e, names)})"
+    if isinstance(n, Prune):
+        return f"(.prune {e(n.e, names)})"
+    if isinstance(n, EffectiveCount):
+        return f"(.effectiveCount {e(n.size, names)} {str_(n.how)})"
+    if isinstance(n, Saturate):
+        return f"(.saturate {e(n.a, names)} {e(n.b, names)})"
+    if isinstance(n, Else):
+        return f"(.orElse {e(n.a, names)} {e(n.b, names)})"
+    if isinstance(n, Claim):
+        return f"(.claim Claims.{n.name} {_args(n, names, e)} {'true' if n.present else 'false'})"
+    if isinstance(n, Term):
+        count = "none" if n.count is None else f"(some {n.count})"
+        return f"(.term {e(n.e, names)} {n.index} {count})"
+    if isinstance(n, If):
+        return f"(.ite {c(n.cond, names)} {e(n.then, names)} {e(n.orelse, names)})"
+    if isinstance(n, Case):
+        cases = ".nil"
+        for values, part in reversed(n.cases):
+            cases = f"(.cons [{', '.join(map(_string, values))}] {e(part, names)} {cases})"
+        return f"(.case {str_(n.s)} {cases})"
+    if isinstance(n, Need):
+        return f"(.need {e(n.e, names)} {_string(n.what)})"
+    if isinstance(n, Let):
+        return f"(.letE {_string(n.name)} {e(n.value, names)} {e(n.body, names)})"
+    if isinstance(n, Ref):
+        return f"(.ref {_string(n.name)})"
+    if isinstance(n, Require):
+        return f"(.require {e(n.e, names)} {e(n.bound, names)})"
+    if isinstance(n, Fail):
+        return f"(.fail {_string(n.what)})"
+    if isinstance(n, Deviation):
+        _modelled_axis(n.axis)
+        return f"(.deviation {n.input} {_string(n.axis)} {e(n.otherwise, names)})"
+    if isinstance(n, Emit):
+        return f"(.emit {_string(n.channel)} {e(n.e, names)})"
+    if isinstance(n, Do):
+        return f"(.seq {e(n.effect, names)} {e(n.then, names)})"
+    if isinstance(n, SumGains):
+        return f"(.sumGains {e(n.size, names)} {str_(n.how)})"
+    if isinstance(n, PropagationGain):
+        return (f"(.propagationGain {e(n.fan_in, names)} {e(n.fan_out, names)} {e(n.share, names)} "
+                f"{_string(n.part)})")
+    return None
+
+
+def src(n, names: dict | None = None) -> str:
+    """The Lean `Src` of a rule expression (`Rules/Source.lean`): one constructor per class, n-ary as written."""
+    names = names or {}
+    if id(n) in names:
+        return names[id(n)]
+    if source := _source(n, names, src, src_cond):
+        return source
+    if isinstance(n, Var):
+        return f"(.var .{camel(n.name)})"
+    if isinstance(n, (Sum, Cat)):
+        parts = ".nil"
+        for part in reversed(n.parts):
+            parts = f"(.cons {src(part, names)} {parts})"
+        return f"(.{'sum' if isinstance(n, Sum) else 'cat'} {parts})"
+    if isinstance(n, Regime):
+        operand = (".param" if n.input_index is None else f"(.slot {_string(n.input_index)})"
+                   if isinstance(n.input_index, str) else f"(.input {n.input_index})")
+        return (f"(.regime {operand} {_string(n.what)} {'true' if n.saturates else 'false'} "
+                f"{src(n.gain, names)})")
+    if isinstance(n, Acting):
+        return (f"(.acting {src(n.e, names)} {_nats(n.init)} {_nats(n.grown)} "
+                f"{'true' if n.decorrelates else 'false'})")
+    if isinstance(n, Under):
+        return f"(.under {src(n.e, names)})"
+    if isinstance(n, OnTestedInput):
+        return f"(.onTestedInput {src(n.e, names)})"
+    if isinstance(n, UpdateGains):
+        return (f"(.updateGains {src(n.fan_in, names)} {src(n.fan_out, names)} {str_(n.how)} "
+                f"{src(n.positions, names)} {src(n.rank, names)} {_string(n.part)})")
+    raise TypeError(n)
+
+
 def expr(n, names: dict | None = None) -> str:
     """The Lean `Expr` of a rule expression; ``names``: id of a node -> the Lean definition that stands for it."""
     names = names or {}
     if id(n) in names:
         return names[id(n)]
-    if isinstance(n, Input):
-        return f"(.input {n.index})"
-    if isinstance(n, Change):
-        return f"(.change {n.index})"
+    if source := _source(n, names, expr, cond):
+        return source
     if isinstance(n, Var):
         if n.name == "rank":     # `Proofs/Core/Rank.lean`'s `rank_unread` covers only `updateGains`' read of it
             raise ValueError("Var('rank') outside UpdateGains' rank argument")
         return f"(.var .{camel(n.name)})"
-    if isinstance(n, Item):
-        slot = "none" if n.slot is None else f"(some {_string(n.slot)})"
-        return f"(.item .{camel(n.what)} {slot})"
-    if isinstance(n, Each):
-        return f"(.each {n.first} {expr(n.body, names)})"
-    if isinstance(n, Attr):
-        return f"(.attr .{camel(n.name)})"
-    if isinstance(n, Unit):
-        return ".unit"
     if isinstance(n, Sum):
         return _fold("sum", n.parts, names)
     if isinstance(n, Cat):
         return _fold("cat", n.parts, names, ".none")
-    if isinstance(n, Sub):
-        return f"(.sub {expr(n.a, names)} {expr(n.b, names)})"
-    if isinstance(n, Scale):
-        term = "Option.none" if n.term is None else f"(some {n.term})"
-        return f"(.scale Claims.{n.claim} {_string(n.name)} {term} {expr(n.e, names)})"
-    if isinstance(n, Times):
-        return f"(.times {expr(n.e, names)} {str_(n.by)})"
-    if isinstance(n, MaxOf):
-        return f"(.maxOf {expr(n.e, names)})"
-    if isinstance(n, Prune):
-        return f"(.prune {expr(n.e, names)})"
-    if isinstance(n, EffectiveCount):
-        return f"(.effectiveCount {expr(n.size, names)} {str_(n.how)})"
-    if isinstance(n, Saturate):
-        return f"(.saturate {expr(n.a, names)} {expr(n.b, names)})"
-    if isinstance(n, Else):
-        return f"(.orElse {expr(n.a, names)} {expr(n.b, names)})"
-    if isinstance(n, Claim):
-        return f"(.claim Claims.{n.name} {_args(n, names)} {'true' if n.present else 'false'})"
-    if isinstance(n, Term):
-        count = "none" if n.count is None else f"(some {n.count})"
-        return f"(.term {expr(n.e, names)} {n.index} {count})"
-    if isinstance(n, If):
-        return f"(.ite {cond(n.cond, names)} {expr(n.then, names)} {expr(n.orelse, names)})"
-    if isinstance(n, Case):
-        cases = ".nil"
-        for values, e in reversed(n.cases):
-            cases = f"(.cons [{', '.join(map(_string, values))}] {expr(e, names)} {cases})"
-        return f"(.case {str_(n.s)} {cases})"
-    if isinstance(n, Need):
-        return f"(.need {expr(n.e, names)} {_string(n.what)})"
-    if isinstance(n, Let):
-        return f"(.letE {_string(n.name)} {expr(n.value, names)} {expr(n.body, names)})"
-    if isinstance(n, Ref):
-        return f"(.ref {_string(n.name)})"
-    if isinstance(n, Require):
-        return f"(.require {expr(n.e, names)} {expr(n.bound, names)})"
-    if isinstance(n, Fail):
-        return f"(.fail {_string(n.what)})"
-    if isinstance(n, Deviation):
-        _modelled_axis(n.axis)
-        return f"(.deviation {n.input} {_string(n.axis)} {expr(n.otherwise, names)})"
     if isinstance(n, Regime):
         operand = ("(.orElse (.var .sigma) (.var .grown))" if n.input_index is None
                    else expr(Item("input", n.input_index)) if isinstance(n.input_index, str)
                    else f"(.input {n.input_index})")
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'} {_string(n.what)})"
-    if isinstance(n, Emit):
-        return f"(.emit {_string(n.channel)} {expr(n.e, names)})"
     if isinstance(n, Acting):
         routed = f"{_nats(n.init)} {_nats(n.grown)} {'true' if n.decorrelates else 'false'}"
         if isinstance(n.e, Cat):
@@ -137,9 +185,7 @@ def expr(n, names: dict | None = None) -> str:
             for part in reversed(n.e.parts):
                 parts = f"(.cons {expr(part, names)} {parts})"
             return f"(.acting {parts} {routed})"
-        return f"(.actingClaim Claims.{n.e.name} {_args(n.e, names)} {routed})"
-    if isinstance(n, Do):
-        return f"(.seq {expr(n.effect, names)} {expr(n.then, names)})"
+        return f"(.actingClaim Claims.{n.e.name} {_args(n.e, names, expr)} {routed})"
     if isinstance(n, (Under, OnTestedInput)):        # the Lean model states no assumptions
         return expr(n.e, names)
     if isinstance(n, UpdateGains):
@@ -147,18 +193,13 @@ def expr(n, names: dict | None = None) -> str:
         rank = "(.var .rank)" if isinstance(n.rank, Var) and n.rank.name == "rank" else expr(n.rank, names)
         return (f"(.updateGains {expr(n.fan_in, names)} {expr(n.fan_out, names)} {str_(n.how)} "
                 f"{expr(n.positions, names)} {rank} {_string(n.part)})")
-    if isinstance(n, SumGains):
-        return f"(.sumGains {expr(n.size, names)} {str_(n.how)})"
-    if isinstance(n, PropagationGain):
-        return (f"(.propagationGain {expr(n.fan_in, names)} {expr(n.fan_out, names)} {expr(n.share, names)} "
-                f"{_string(n.part)})")
     raise TypeError(n)
 
 
-def _args(n: Claim, names: dict) -> str:
+def _args(n: Claim, names: dict, e) -> str:
     args = ".nil"
-    for name, e in reversed(n.args):
-        args = f"(.cons {_string(name)} {expr(e, names)} {args})"
+    for name, arg in reversed(n.args):
+        args = f"(.cons {_string(name)} {e(arg, names)} {args})"
     return args
 
 
@@ -166,9 +207,10 @@ def _nats(indices: tuple[int, ...]) -> str:
     return f"[{', '.join(map(str, indices))}]"
 
 
-def cond(c, names: dict | None = None) -> str:
+def cond(c, names: dict | None = None, e=expr) -> str:
+    """The Lean `Cond` of a condition (`SrcCond` with ``e`` = `src`)."""
     if isinstance(c, Absent):
-        return f"(.absent {expr(c.e, names)})"
+        return f"(.absent {e(c.e, names)})"
     if isinstance(c, Flag):
         return f"(.flag .{camel(c.name)})"
     if isinstance(c, DeviatingAlong):
@@ -180,14 +222,18 @@ def cond(c, names: dict | None = None) -> str:
     if isinstance(c, StrIn):
         return f"(.strIn {str_(c.s)} [{', '.join(map(_string, c.values))}])"
     if isinstance(c, Le):
-        return f"(.le {expr(c.a, names)} {expr(c.b, names)})"
+        return f"(.le {e(c.a, names)} {e(c.b, names)})"
     if isinstance(c, Not):
-        return f"(.not {cond(c.c, names)})"
+        return f"(.not {cond(c.c, names, e)})"
     if isinstance(c, And):
-        return f"(.and {cond(c.a, names)} {cond(c.b, names)})"
+        return f"(.and {cond(c.a, names, e)} {cond(c.b, names, e)})"
     if isinstance(c, Or):
-        return f"(.or {cond(c.a, names)} {cond(c.b, names)})"
+        return f"(.or {cond(c.a, names, e)} {cond(c.b, names, e)})"
     raise TypeError(c)
+
+
+def src_cond(c, names: dict | None = None) -> str:
+    return cond(c, names, src)
 
 
 def dispatch() -> dict[str, dict[str, RuleSet]]:
@@ -327,6 +373,32 @@ def desiderata_lean() -> str:
             "end TensorEngine.Generated\n")
 
 
-def write() -> Path:
+def render_source() -> str:
+    """The rule sets as written (`Src`), each tied by `rfl` to its generated `Rules/Gen.lean` rule set: that rule set is
+    the source's lowering, whose evaluation is the source's denotation (`Proofs/RuleCheck/Lowering.lean`)."""
+    lines = ["/- GENERATED by `python -m tensor_engine.rulelang --write` from the primitives' rule sets, as written",
+             "   (`Rules/Source.lean`). Do not edit. `tests/test_rulelang.py` checks this file is fresh. -/",
+             "import TensorEngine.Rules.Gen", "import TensorEngine.Rules.Source", "",
+             "namespace TensorEngine.Rules.GenSource", "", "open TensorEngine.Rules", ""]
+    names: dict = {}
+    for lean_name, python_name, e in parts():
+        lines += [f"/-- `{python_name}` -/", f"def {lean_name} : Src :=", f"  {src(e, names)}", ""]
+        names[id(e)] = lean_name
+    for rs in rule_sets():
+        if isinstance(rs.backward, Each):
+            backward = f".each {src(rs.backward.body, names)}"
+        else:
+            backward = f".inputs [{', '.join(src(e, names) for e in rs.backward)}]"
+        param = "none" if rs.param_activation is None else f"some {src(rs.param_activation, names)}"
+        lines += [f"/-- `{rs.name}` -/", f"def {rs.name} : SrcRuleSet where",
+                  f"  forward := {src(rs.forward, names)}", f"  delta := {src(rs.delta, names)}",
+                  f"  backward := {backward}", f"  paramActivation := {param}", "",
+                  f"theorem {rs.name}_lowered : {rs.name}.lower = Gen.{rs.name} := rfl", ""]
+    lines.append("end TensorEngine.Rules.GenSource")
+    return "\n".join(lines) + "\n"
+
+
+def write() -> list[Path]:
     TARGET.write_text(render(), encoding="utf-8", newline="\n")
-    return TARGET
+    SOURCE.write_text(render_source(), encoding="utf-8", newline="\n")
+    return [TARGET, SOURCE]

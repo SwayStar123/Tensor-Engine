@@ -17,7 +17,7 @@ from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Ch
                                     Each, EffectiveCount, Emit, Fail, FixedSums, If, Input, Item, Le, Let, MaxOf,
                                     OnCopies, OnTestedInput, Prune, Ref, Regime, Require, RuleSet, Scale, Str, Sub, Sum,
                                     Term, Under, UpdateGains, Var, claim, present, walk)
-from tensor_engine.rulelang.lean import TARGET, arms, camel, cond, dispatch, expr, render
+from tensor_engine.rulelang.lean import SOURCE, TARGET, arms, camel, cond, dispatch, expr, render, render_source
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
 from tensor_engine.rulelang.semantics import record_branches
@@ -28,9 +28,10 @@ LANG = TARGET.with_name("Lang.lean")
 W, L = Mono.of(width=1), Mono.of(depth=1)
 
 
-def test_generated_rules_are_fresh():
-    assert TARGET.read_text(encoding="utf-8") == render(), \
-        "formal/TensorEngine/Rules/Gen.lean is stale: run python -m tensor_engine.rulelang --write"
+@pytest.mark.parametrize("target,rendered", [(TARGET, render), (SOURCE, render_source)], ids=["gen", "source"])
+def test_generated_rules_are_fresh(target, rendered):
+    assert target.read_text(encoding="utf-8") == rendered(), \
+        f"{target.name} is stale: run python -m tensor_engine.rulelang --write"
 
 
 def _constructors(inductive: str) -> set[str]:

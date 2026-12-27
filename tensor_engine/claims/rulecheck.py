@@ -19,7 +19,8 @@ AREA = "RuleCheck"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
                                  "TensorEngine.Proofs.RuleCheck.SweepConv", "TensorEngine.Proofs.RuleCheck.WitnessGrown")
 LEAN_OPENS = ("MeasureTheory",)
-AXIOM_IMPORTS = ("TensorEngine.Generated.RuleCheckHomogeneity", "TensorEngine.Proofs.RuleCheck.LangSound")
+AXIOM_IMPORTS = ("TensorEngine.Generated.RuleCheckHomogeneity", "TensorEngine.Proofs.RuleCheck.LangSound",
+                 "TensorEngine.Proofs.RuleCheck.GenSource", "TensorEngine.Proofs.RuleCheck.Lowering")
 
 
 def _homogeneity_certificates() -> tuple[tuple[str, str], ...]:
@@ -471,6 +472,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # the rule language's instances (LangAct.lean, LangSound.lean): every activation of the generated act rule from its
     # claim's reading, and a linear op at init from the per-op theorem's hypotheses
     "act_forward_reads", "linear_init_forward_reads",
+    # generator soundness (Lowering.lean): the generated rules evaluate to their sources' denotation (GenSource.lean
+    # ties each generated rule set to its source)
+    "Src.eval_lower", "Src.readsRank_lower",
     # exponent vectors
     "Exp.get_build", "Exp.get_add", "Exp.get_sub", "Exp.get_max", "Exp.get_min", "Exp.get_smul", "Exp.le_true_iff",
     "Exp.le_maxList", "Exp.val_le_maxList",

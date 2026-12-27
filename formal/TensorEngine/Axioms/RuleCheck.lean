@@ -5,6 +5,8 @@
 import TensorEngine.Proofs.RuleCheck
 import TensorEngine.Generated.RuleCheckHomogeneity
 import TensorEngine.Proofs.RuleCheck.LangSound
+import TensorEngine.Proofs.RuleCheck.GenSource
+import TensorEngine.Proofs.RuleCheck.Lowering
 
 namespace TensorEngine
 
@@ -18,6 +20,8 @@ namespace TensorEngine
 #print axioms rule_model_certified_forward_homogeneity
 #print axioms Rules.act_forward_reads
 #print axioms Rules.linear_init_forward_reads
+#print axioms Rules.Src.eval_lower
+#print axioms Rules.Src.readsRank_lower
 #print axioms Rules.Exp.get_build
 #print axioms Rules.Exp.get_add
 #print axioms Rules.Exp.get_sub
