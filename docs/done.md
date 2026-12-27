@@ -3285,3 +3285,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   response is nonzero, drift-only under `COVARIANCE_BOUND` where it vanishes, diffusion refused there); the readout
   filter's sum is certified at the mean state. Proofs: `Proofs/Core/TimeProgramMean.lean`; claim
   `sde_fixed_integrated_covariance` restated. 3,544 underived rows unchanged (todo O10).
+- **Certificate trust boundary (2026-12-25).** The core's verdict is prefix-closed (`verdict_prefix`) over the lex
+  order it derives from the op lines (`Cert.objective`; the `order` line is gone, an unjustified pin stays an
+  objective), so a certified value is the only lex maximum (`certified_unique`); `var` lines naming no exponent of the
+  graph are refused (`Cert.varFault`), unset init coherence is undecided, a given exponent reads `given` and is echoed
+  by each step holding it. The `point` line is bound and `check` refuses a value other than the engine's. Strict:
+  71 → 67 of 355 (four sat behind an uncertified earlier step). Duplicate `structures` / `activation_alignments`
+  entries are refused. A graph exponent with no `var` line is refused (`Cert.unnumbered`, `Divisor.absent`; the op line
+  says whether its parameter is trained). The library carries its sources' digest (`core_sources`); `core` loads no
+  other and the disk cache keys on it. What an op adds is read from its program (`Core/Sums.lean`), never sent.
+  A noise source (the op line's `noise`) is refused, its draw and the trained scales required as variables.

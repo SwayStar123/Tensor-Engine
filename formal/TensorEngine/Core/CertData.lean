@@ -13,6 +13,7 @@ import TensorEngine.Core.ScalarApi
 import TensorEngine.Core.ScalarParity
 import TensorEngine.Core.ScalarInit
 import TensorEngine.Core.Selection
+import TensorEngine.Core.Sums
 import TensorEngine.Core.SliceParity
 import TensorEngine.Core.TermEvalApi
 import TensorEngine.Generated.Rests
@@ -66,7 +67,9 @@ structure GOp where
   sums : List (List (Nat × Nat))          -- summed coordinates' input slots: `GOp.decideSums` (set by `parse`; the
                                           -- classification is proved, the term's labelling and lookups trusted)
   joint : List (Nat × List (Nat × Nat))   -- joint carries (`Node.joint`): its valued term's (`Valued.carries`)
-  addends : Bool                          -- adds its inputs (and parameter) with constant weights
+  addends : Bool                          -- adds its inputs (and parameter) with unit weights (`Program.addends`)
+  joins : Bool                            -- its terms may cancel (`Program.joins`; always without `prog`)
+  noise : Option String := none           -- the noise channel it injects a fresh draw into (`Primitive.noise_channel`; `?`: not said)
   group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
   moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
@@ -78,6 +81,9 @@ structure GOp where
   ignored : Bool                          -- the loss ignores its output (`onset.loss_ignored`; trusted)
   cut : List (Option Nat)                 -- slots (none: the parameter's) whose gradient is zero beyond its term: flat,
                                           -- detached or the loss invariant to it (`onset.gradient_cuts`; trusted)
+  trainable : Bool := true                -- its parameter is updated (`Parameter.trainable`; a frozen one has no `mu`)
+  rank : Nat := 0                         -- its place in the lex order's op order (`Graph.canonical_ops`; trusted
+                                          -- within one depth: `Cert.ranked` checks it against the core's depths)
   fields : Protocol.Fields
 deriving BEq
 
@@ -127,7 +133,6 @@ structure Cert where
   vars : List (String × String)           -- each variable's (kind, owner), by index
   axis : String
   weights : Exp := []                     -- the ray's rate per scaling axis (`axis`; a named axis: itself at rate 1)
-  order : List Nat                        -- the lex order of the unpinned solved variables (bound)
   given : List (Nat × Rat) := []          -- exponents given to the derivation, not solved
   lp : Certificate
   disjs : List (List Row) := []           -- the disjunctions a proof may split on, one row per alternative (`disj`)
@@ -785,6 +790,59 @@ def callChannels (kind : String) : List String :=
 def recipeCalls (c : Cert) (kind : String) (j : Nat) (channel : String) : List Nat :=
   (List.range c.calls.length).filter (recipeCall c kind j channel)
 
+/-! ### The lex order and the variables, from the graph -/
+
+/-- Each op's output and depth: one past its deepest input's producer (a graph input: 0), as `Graph._classes`. -/
+def depths (ops : List GOp) : List (String × Nat) :=
+  ops.foldl (fun done g => done ++ [(g.out, 1 + ((g.ins.take g.encs.length).filterMap fun t => List.lookup t done).foldl max 0)]) []
+
+/-- The ops in the lex order's op order: by `rank`, which must number them with no op before a shallower one (the depths
+    are the core's; within a depth the rank is the graph line's). `none`: the ranks are no such numbering. -/
+def Cert.ranked (c : Cert) : Option (List GOp) :=
+  let keyed := ((c.ops.zip (depths c.ops)).map fun (g, d) => (g.rank, d.2, g)).mergeSort fun a b => a.1 ≤ b.1
+  let deep := keyed.map (·.2.1)
+  if keyed.map (·.1) == List.range c.ops.length && (deep.zip deep.tail).all (fun (a, b) => a ≤ b) then
+    some (keyed.map (·.2.2))
+  else none
+
+/-- The solved exponents the graph has, in lex order (`solve._objective_segments` without ordered stream changes or
+    deferred parameters, which no rank derives: a solve ordering those is not this order): per op in `ranked` order,
+    its parameter's init and update at its first use, then its free multiplier. -/
+def Cert.solved (c : Cert) : Option (List (String × String)) :=
+  c.ranked.map fun ops => (ops.foldl (fun (acc : List (String × String) × List String) g =>
+    let own := match g.param with
+      | some p => if acc.2.contains p then [] else [("sigma", p), ("mu", p)]
+      | Option.none => []
+    (acc.1 ++ own ++ (if g.factor == some Option.none then [("alpha", g.out)] else []), acc.2 ++ g.param.toList))
+    ([], [])).1
+
+/-- The lex order: the variables of `solved` not `held` (the justified pins, `heldPins`), in its order. A step's target
+    is checked against it (`orderFault`); no certificate line states it. -/
+def Cert.objective (c : Cert) (held : Nat → Bool) : Option (List Nat) :=
+  c.solved.map fun names => (names.filterMap fun (k, o) => varOf c k o).filter (!held ·)
+
+/-- A `var` line the graph does not bear out: a (kind, owner) listed twice, an init, update or grown scale of no op's
+    parameter, an update scale of a frozen one (`tr`), a multiplier of no op with a free factor. The lines only number
+    the variables; what a variable is follows from its name's place in the graph (`varOf`, `solved`). -/
+def Cert.varFault (c : Cert) : Option String :=
+  if let some (k, o) := c.vars.find? (1 < c.vars.count ·) then some s!"two variables {k}[{o}]"
+  else (c.vars.find? fun (k, o) =>
+      (["sigma", "mu", "grown"].contains k && !c.ops.any (·.param == some o)) ||
+      (k == "mu" && c.ops.any fun g => g.param == some o && !g.trainable) ||
+      (k == "alpha" && !c.ops.any fun g => g.out == o && g.factor == some Option.none)).map
+    fun (k, o) => s!"variable {k}[{o}] is no exponent of the graph's"
+
+/-- The parameter exponents the graph has and no `var` line numbers: the init scale of a parameter not zero at init
+    (`law`), the update scale of a trained one (`tr`), a free factor's multiplier. -/
+def Cert.unnumbered (c : Cert) : List String :=
+  c.ops.flatMap fun g =>
+    let own := match g.param with
+      | some p => (if Protocol.str g.fields "law" "-" != "zero" then [("sigma", p)] else []) ++
+          if g.trainable then [("mu", p)] else []
+      | Option.none => []
+    ((own ++ if g.factor == some Option.none then [("alpha", g.out)] else []).filter fun (k, o) =>
+      (varOf c k o).isNone).map fun (k, o) => s!"{k}[{o}]"
+
 /-! ### Parsing (`tensor_engine/certificate.py` writes it) -/
 
 def rat (s : String) : Except String Rat :=
@@ -914,13 +972,13 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- draw=0|1 unk=0|1
-    psum=0|1 addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
-    mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1` and its op fields,
+    psum=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
+    mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1 ord=<rank>` and its op fields,
     all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
-  if let some key := ["sums", "odd", "carry", "blocks", "regroup", "joint"].find? (f.lookup · |>.isSome) then
+  if let some key := ["sums", "odd", "carry", "blocks", "regroup", "joint", "addends"].find? (f.lookup · |>.isSome) then
     throw s!"a sent {key} field (the core decides it)"
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with
@@ -931,6 +989,15 @@ def gop (tokens : List String) : Except String GOp := do
   let arity := (← names (Protocol.str f "in" "-")).length
   if cut.any fun s => s.elim (Protocol.str f "pname" "_" == "_") (arity ≤ ·) then
     throw "a cut slot the op does not have"
+  let param := Protocol.str f "pname" "_" != "_"
+  let program ← match Protocol.str f "prog" "-" with
+    | "-" => pure Option.none
+    | t => do
+      let text ← Protocol.pctDecode t
+      let ((p, _), _) ← ScalarApi.opProgram text
+      if p.arity != arity || (!param && p.nodes.any fun n => match n.op with | .param .. => true | _ => false) then
+        throw "a program not over the op's inputs and parameter"
+      pure (some (text, p))
   let g : GOp :=
     { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
       encs := ← names (Protocol.str f "enc" "-"),
@@ -944,21 +1011,13 @@ def gop (tokens : List String) : Except String GOp := do
       factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
       split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
       zero := Protocol.str f "zero" "1" != "0",
-      prog := ← match Protocol.str f "prog" "-" with
-        | "-" => pure none
-        | t => do
-          let text ← Protocol.pctDecode t
-          let ((p, _), _) ← ScalarApi.opProgram text
-          let param := Protocol.str f "pname" "_" != "_"
-          if p.arity != (← names (Protocol.str f "in" "-")).length ||
-              (!param && p.nodes.any fun n => match n.op with | .param .. => true | _ => false) then
-            throw "a program not over the op's inputs and parameter"
-          pure (some text),
+      prog := program.map (·.1),
       unknown := Protocol.str f "unk" "1" == "1",
       psum := Protocol.str f "psum" "0" == "1", odd := [],
       carry := [], blocks := [], regroup := [], sums := [[]],
       joint := [],
-      addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
+      addends := program.any (·.2.addends),
+      joins := program.all (·.2.joins), overlap := ← overlapData f,
       group := ← match Protocol.str f "grp" "_" with
         | "_" => pure none
         | m => some <$> Protocol.parseMono m,
@@ -969,10 +1028,15 @@ def gop (tokens : List String) : Except String GOp := do
       loss := Protocol.str f "loss" "0" == "1",
       sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
       osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
-      ignored := Protocol.str f "ign" "0" == "1", cut,
+      ignored := Protocol.str f "ign" "0" == "1", cut, rank := ← nat (Protocol.str f "ord" "0"),
+      trainable := Protocol.str f "tr" "1" == "1",
+      noise := ← match f.lookup "noise" with
+        | some "-" => pure none
+        | some ch => if noiseChannels.contains ch then pure (some ch) else throw s!"no noise channel {ch}"
+        | Option.none => pure (some "?"),     -- not said (the `overlap` request's lines): a source to the checker
       fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-        "split", "zero", "prog", "draw", "unk", "psum", "addends", "ov", "ovc", "ovf", "ovs", "grp", "mv",
-        "loss", "sends", "csum", "osum", "live", "ign", "cut", "selects"].contains k }
+        "split", "zero", "prog", "draw", "unk", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
+        "loss", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise", "selects"].contains k }
   let cs ← sliceCarries f g.param.isSome g.paramZero
   pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }
 
@@ -991,7 +1055,6 @@ def line (c : Cert) (l : String) : Except String Cert := do
     pure { c with graph := c.graph ++ [l], vars := c.vars ++ [(k, ← Protocol.pctDecode o)] }
   | ["axis", a] => pure { c with graph := c.graph ++ [l], axis := a, weights := [(a, 1)] }
   | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := a, weights := ← Protocol.parseMono w }
-  | ["order", ts] => pure { c with graph := c.graph ++ [l], order := ← nats ts }
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
   | ["given", i, q] => pure { c with graph := c.graph ++ [l], given := c.given ++ [(← nat i, ← rat q)] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }
@@ -1004,7 +1067,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
     let (p, rest) ← proofP ts
     if !rest.isEmpty then throw s!"ub: tokens after the tree"
     pure { c with ubs := c.ubs ++ [(← pairs f, p)] }
-  | "point" :: qs => pure { c with lp.point := ← qs.mapM rat }
+  | "point" :: qs => pure { c with graph := c.graph ++ [l], lp.point := ← qs.mapM rat }
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }
   | "call" :: op :: fn :: fs => pure { c with calls := c.calls ++ [⟨← nat op, fn, Protocol.parseFields fs⟩] }
   | "why" :: w => pure { c with whys := c.whys ++ [← why w] }
@@ -1029,15 +1092,15 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 def parse (text : String) : Except String Cert := do
-  let empty : Cert := { graph := [], ops := [], vars := [], axis := "", order := [],
+  let empty : Cert := { graph := [], ops := [], vars := [], axis := "",
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := [], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   let c := { c with ops := decideLives (decideZeros c.ops) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
+  if let some why := c.varFault then throw why
   let targets := c.lp.steps.map (·.target)
-  if targets != c.order then throw "the steps are not the bound lex order"
   if let some (k, _) := c.proofs.find? (·.1 ≥ c.lp.steps.length) then throw s!"a proof of no step {k}"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
   if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.length) then throw s!"no variable {e.1}"
