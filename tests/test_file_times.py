@@ -1,6 +1,6 @@
-"""`tests/file_times.json` and `file_memory.json` (`tests/schedule.py`): the full suite fits its budget on the reference
-box under the replayed `Budgeted` scheduler, no scheduling unit is long enough to dominate that run, the tables' rows
-are the units the suite collects, and the replay makes the decisions of a real xdist run."""
+"""`tests/file_times.json` and `file_memory.json` (`tests/schedule.py`): the last measured run of the full suite on the
+reference box fits its budget, no scheduling unit is long enough to dominate that run, the tables' rows are the units
+the suite collects, and the replayed `Budgeted` scheduler makes the decisions of a real xdist run."""
 import functools
 import json
 import os
@@ -15,8 +15,8 @@ from _pytest.reports import TestReport
 
 from tests import schedule, suite_budget, verdicts
 from tests.child_process import cores
-from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, READERS, REFERENCE_GIB, ROOT, SUITE_SECONDS,
-                            WORKERS, projected_run, read, unit_of, weights)
+from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, READERS, ROOT, SUITE_SECONDS, WORKERS, projected_run, read,
+                            unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
 # a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.

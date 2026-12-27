@@ -169,7 +169,6 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
                               stderr=subprocess.PIPE, text=True, env=environ)
         if done.returncode:
             raise RuntimeError(f"building {name} with {builder} failed (exit {done.returncode}):\n{done.stderr}")
-        # the core's library is probed by `exists`, which no audit event reports
         recorded = read_stamp.journal(journal)
         if not recorded["files"]:
             raise RuntimeError(f"building {name} with {builder} left no record of what it read")
