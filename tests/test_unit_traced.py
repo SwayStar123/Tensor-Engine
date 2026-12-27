@@ -20,6 +20,7 @@ from tensor_engine.parameterization import UnitInit, factor_branches
 from tensor_engine.primitives.base import stored_std
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
+from tests.cached import cache
 
 BETAS, LR, EPS, DECAY = (0.9, 0.95), 1e-2, 1e-8, 0.1
 
@@ -56,6 +57,7 @@ CASES = {
 }
 
 
+@cache
 def _traced(case):
     build, example, layouts, axes, scale, seq_len = CASES[case]
     if set(axes) == {"width"}:
@@ -115,6 +117,8 @@ def _compare(case, unit_execution=True):
     stds = [(value, stored_std(engine.first_use[traced.engine_name(name)], engine.ctx))
             for name, kind, value in traced.init_plan(CASES[case][0](scale), rules, scale) if kind != "zero"]
     gap, module_out, engine_out = _gap(traced, model, engine, inputs, gm, recorded)
+    if not unit_execution:     # the negative control separates the paths at init, before any update
+        return gap, None, stated, stds
     torch.manual_seed(1)
     weights = [torch.randn_like(out) for out in module_out]
     for out, step in ((module_out, module_step), (engine_out, engine_step)):
