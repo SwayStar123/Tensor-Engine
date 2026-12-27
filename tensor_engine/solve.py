@@ -765,22 +765,25 @@ class Derivation(DesiderataReport):
         """Tensors that go to zero with scale at init (fine for logits, suspicious elsewhere)."""
         return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
 
-    def lazy(self, weights: dict[str, Fraction] | None = None) -> dict[str, Mono | None]:
+    def lazy(self, weights: dict[str, Fraction] | None = None, reported: bool = False) -> dict[str, Mono | None]:
         """Computed tensors that do not learn: their change per step is small relative to their
         natural scale (their init scale, capped at 1), either in total or in the part caused
         by parameter updates (the layer is then asymptotically linear in its parameters,
         CompleteP's "lazy" regime), as their non-lazy rows compare them (`_lazy_change`). Entries: the offending
-        change. ``weights``: compared along that ray (axis -> rate), not on every axis."""
+        change. ``weights``: compared along that ray (axis -> rate), not on every axis. ``reported``: those the
+        non-lazy desideratum reports (`unmet`, `desiderata.violates`)."""
         self._structure()
-        return {t.name: found[0] for t in self._learning() if (found := self._lazy_change(t.name, weights))}
+        return {t.name: found[0] for t in self._learning() if (found := self._lazy_change(t.name, weights,
+                                                                                          reported=reported))}
 
-    def _lazy_change(self, name: str, weights: dict[str, Fraction] | None = None,
-                     attained: bool = False) -> Annotated[tuple[Mono | None, ...], Record]:
+    def _lazy_change(self, name: str, weights: dict[str, Fraction] | None = None, attained: bool = False,
+                     reported: bool = False) -> Annotated[tuple[Mono | None, ...], Record]:
         """``(change,)``: the change ``name``'s non-lazy comparison finds below its natural scale (None: no such
         change), else ``()``. Every tensor's whole change, an upper bound, is read; then an `attained_compared` tensor
         (any tensor, with ``attained``) as its row reads it: its attained own channels' change, else its attained
         inherited change, times its own budget (`_own_budget`); any other its own channels' part times that budget.
-        ``weights``: along that ray (axis -> rate), not on every axis."""
+        ``reported``: an `exempt` tensor's whole change alone (exemption waives the part's comparison, never a proved
+        laziness). ``weights``: along that ray (axis -> rate), not on every axis."""
         if self.delta[name] is None:
             return ()   # a function of the inputs only: no parameter can change it
         budget = self._own_budget(name)
@@ -790,6 +793,8 @@ class Derivation(DesiderataReport):
             pairs.append((self.attained_delta.get(name) if own is None else own, budget))
         elif self.own[name] is not None:
             pairs.append((self.own[name], budget))
+        if reported and name in self.exempt:
+            pairs = pairs[:1]
         natural = self.forward[name]
         for change, gain in pairs:
             if change is None or (not natural.min(ONE).le(change + gain) if weights is None

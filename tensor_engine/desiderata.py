@@ -227,7 +227,7 @@ class DesiderataReport:
         desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
         self._structure()
         found = {"nondegenerate": self.unwitnessed(),
-                 "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
+                 "non_lazy": self.lazy(reported=True)}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:
             result["coupled"] = dict(self.coupled_unmet)
@@ -428,7 +428,7 @@ def violates(d, a, weights: dict[str, Fraction]) -> tuple[str, ...]:
     `attained_compared` set) violates along ``weights`` (axis -> rate): `Derivation.degenerate` and `lazy` read exactly
     on those axes' exponents."""
     def lazy() -> bool:
-        return any(t not in d.exempt for t in d.lazy(weights))
+        return bool(d.lazy(weights, reported=True))
 
     def degenerate() -> bool:
         return any(unwitnessed(r, d, weights) for r in d.reads)
