@@ -1,6 +1,7 @@
 import math
 from dataclasses import replace
 from fractions import Fraction
+from functools import cache
 
 import pytest
 import torch
@@ -12,6 +13,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.formats import BF16, E4M3, FP16, FP32, FP64
 from tensor_engine.intervals import I
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.precision import stagnation as stagnation_module
 from tensor_engine.precision.stagnation import (STEP_SCALE, Arc, SchedulePiece, StepLaw, fixes, guaranteed_fraction,
                                                 ratio, schedule_tail, stagnation, stall_ratio, stays,
                                                 unchanged_fraction)
@@ -135,13 +137,15 @@ def test_stall_ratio_is_where_the_level_of_entries_stall(law, level):
     r = stall_ratio(BF16, weight_rms, law, level)
     fraction = lambda ratio_: unchanged_fraction(
         BF16, weight_rms, lambda x: law.cdf(Fraction(x) / (Fraction(weight_rms) * Fraction(ratio_))))
-    assert fraction(r) >= level > fraction(r * (1 + 1e-9))
-    assert guaranteed_fraction(float(BF16.unit_roundoff) / 2, r, law) <= fraction(r)
+    at_limit = fraction(r)
+    assert at_limit >= level > fraction(r * (1 + 1e-9))
+    assert guaranteed_fraction(float(BF16.unit_roundoff) / 2, r, law) <= at_limit
     n = 400_000
     # just below r: a constant step at r sits on a tie, and float32 resolves 2^-16 of a bf16 spacing only
     just_below = r * (1 - 1e-3)
     measured = _monte_carlo(BF16, weight_rms, _steps(law, just_below * weight_rms), n, seed=2)
-    assert abs(measured - fraction(just_below)) <= bands.proportion(n, fraction(just_below))
+    predicted = fraction(just_below)
+    assert abs(measured - predicted) <= bands.proportion(n, predicted)
 
 
 def test_unchanged_fraction_limits():
@@ -400,34 +404,44 @@ def _schedule_value(shape, tau: float) -> float:
     return piece.first + (piece.last - piece.first) * u
 
 
-def _simulated_tail(dtype, peak: float, shape) -> float:
-    """The stalled tail of Gaussian weights stored in ``dtype`` under Gaussian steps of RMS value(tau) peak weight RMS,
-    accumulated by the executed add (`EngineOptimizer`'s in-place step): the steps after the last one at which fewer
-    than the level of the entries kept their value, over the run's steps."""
+@pytest.fixture(scope="module", params=[FP32, pytest.param(FP64, marks=pytest.mark.slow)], ids=lambda f: f.name)
+def simulated_tails(request, one_thread):
+    """All schedules already use seed 0. Draw each normal vector once and apply each schedule's scale separately."""
+    fmt = request.param
+    dtype = _SIM_DTYPES[fmt]
+    peak = 4 * stall_ratio(fmt, _SIM_RMS, StepLaw.GAUSSIAN, _SIM_LEVEL)
     gen = torch.Generator().manual_seed(0)
-    w = (torch.randn(_SIM_ENTRIES, generator=gen, dtype=torch.float64) * _SIM_RMS).to(dtype)
-    moving = -1
+    initial = (torch.randn(_SIM_ENTRIES, generator=gen, dtype=torch.float64) * _SIM_RMS).to(dtype)
+    weights = dict.fromkeys(_SIM_SHAPES, initial)  # out-of-place updates below
+    moving = dict.fromkeys(_SIM_SHAPES, -1)
     for i in range(_SIM_STEPS):
-        scale = _schedule_value(shape, (i + 0.5) / _SIM_STEPS) * peak * _SIM_RMS
-        step = (torch.randn(_SIM_ENTRIES, generator=gen, dtype=torch.float64) * scale).to(dtype)
-        new = w + step
-        if (new == w).double().mean().item() < _SIM_LEVEL:
-            moving = i
-        w = new
-    return (_SIM_STEPS - 1 - moving) / _SIM_STEPS
+        noise = torch.randn(_SIM_ENTRIES, generator=gen, dtype=torch.float64)
+        for name, shape in _SIM_SHAPES.items():
+            scale = _schedule_value(shape, (i + 0.5) / _SIM_STEPS) * peak * _SIM_RMS
+            w = weights[name]
+            new = w + (noise * scale).to(dtype)
+            if (new == w).sum().item() < _SIM_LEVEL * _SIM_ENTRIES:
+                moving[name] = i
+            weights[name] = new
+    return fmt, peak, {name: (_SIM_STEPS - 1 - last) / _SIM_STEPS for name, last in moving.items()}
+
+
+@pytest.fixture(scope="module")
+def stall_cutoffs():
+    # schedule_tail inverts the same Gaussian cutoffs for each shape.
+    return cache(stall_ratio)
 
 
 @pytest.mark.parametrize("name", _SIM_SHAPES)
-@pytest.mark.parametrize("fmt", [FP32, pytest.param(FP64, marks=pytest.mark.slow)], ids=lambda f: f.name)
-def test_schedule_tail_matches_a_step_by_step_simulation(one_thread, fmt, name):
+def test_schedule_tail_matches_a_step_by_step_simulation(simulated_tails, stall_cutoffs, monkeypatch, name):
     """Steps of RMS 4 x the stall ratio at peak: each step's kept fraction is a mean of independent entries, within a
     binomial band of the level wherever the model's fraction is beyond it (Bonferroni over every step of every case),
     so the simulated tail lies between the model's at level +- band, give or take one step (steps sit at cell
     middles). The weights drift by a relative variance of at most steps x peak^2 (3e-11 in fp32): no band."""
     shape = _SIM_SHAPES[name]
-    peak = 4 * stall_ratio(fmt, _SIM_RMS, StepLaw.GAUSSIAN, _SIM_LEVEL)
+    fmt, peak, measured = simulated_tails
+    monkeypatch.setattr(stagnation_module, "stall_ratio", stall_cutoffs)
     band = bands.proportion(_SIM_ENTRIES, _SIM_LEVEL, tests=_SIM_STEPS * len(_SIM_SHAPES) * len(_SIM_DTYPES))
     low, high = (schedule_tail(fmt, _SIM_RMS, peak, StepLaw.GAUSSIAN, _SIM_LEVEL + side * band, shape)
                  for side in (1, -1))
-    assert float(low.lo) - 1 / _SIM_STEPS <= _simulated_tail(_SIM_DTYPES[fmt], peak, shape) <= (
-        float(high.hi) + 1 / _SIM_STEPS)
+    assert float(low.lo) - 1 / _SIM_STEPS <= measured[name] <= float(high.hi) + 1 / _SIM_STEPS
