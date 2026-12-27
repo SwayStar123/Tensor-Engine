@@ -32,7 +32,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import conformance_cases, of
 from tensor_engine.primitives.base import parameter_law
 from tests.derivation_grid import GRAPHS
-from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case, copies, make_case
+from tests.measurable_cases import BASE, BATCH, EXECUTED, SIZE, build, case, case_tapes, copies, make_case
 
 # pretrained_deep's one certified flip is the input embedding: it reaches every tensor, none is invariant to it
 NO_INVARIANT_TENSOR = {"pretrained_deep"}
@@ -158,32 +158,6 @@ def test_slices(case):
     assert checked, name
 
 
-def test_primitives_are_deterministic_unless_noisy():
-    """Every conformance case's ops: ``run`` on the same inputs and parameter gives the same output again, unless the
-    op declares a noise channel (the only source of a fresh atom in `measurable`)."""
-    seen, checked = set(), 0
-    for kind, case in sorted(conformance_cases().items()):
-        kwargs = dict(case.kwargs)
-        model, inputs = build(case.graph(), kwargs.get("base"), kwargs.get("base_depth"),
-                              kwargs.get("batch", BATCH), kwargs.get("seq", SEQ))
-        model.tape = []
-        with torch.no_grad():
-            model(None, inputs=inputs)
-        for op, layer, xs, out in model.tape:
-            seen.add(op.kind)
-            if of(op).noise_channel(op) is not None:
-                continue
-            w = None if op.param is None else model.used_parameter(op, layer)
-            ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
-            with torch.no_grad():
-                again = [of(op).run(op, xs, w, ctx) for _ in range(2)]
-            assert all(torch.equal(out, a) for a in again), (kind, op.output.name)
-            checked += 1
-    assert set(conformance_cases()) <= seen
-    print(f"determinism: {checked} noise-free ops over {len(seen)} kinds")
-
-
-
 def test_slices_imply_odd(case):
     """Every slice fact is a parity fact: a tensor sliced by a flip is odd under it."""
     name, exp, facts, layers, local = case
@@ -192,12 +166,19 @@ def test_slices_imply_odd(case):
     assert claims, name
 
 
-def test_slot_parities_against_the_executor():
-    from tests.measurable_cases import case_tapes
+def test_noise_free_determinism_and_slot_parities_against_the_executor():
+    """Each conformance tape checks exact replay (only noisy ops may draw again) and its slot parities.
+    The additional grid tapes exercise the remaining parities."""
     from tensor_engine.primitives.base import PARAM
     from tensor_engine.provenance import Parity
 
-    for _, model, tape in case_tapes():
+    cases = conformance_cases()
+    labels = {f"case {kind}" for kind in cases}
+    visited, seen = set(), set()
+    for label, model, tape in case_tapes():
+        if label in labels:
+            visited.add(label)
+            seen.update(op.kind for op, *_ in tape)
         for op, layer, xs, out in tape:
             prim = of(op)
             if prim.noise_channel(op) is not None:
@@ -205,6 +186,10 @@ def test_slot_parities_against_the_executor():
             facts = slots.facts(prim, op)
             w = None if op.param is None else model.used_parameter(op, layer)
             ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+            if label in labels:
+                with torch.no_grad():
+                    again = [prim.run(op, xs, w, ctx) for _ in range(2)]
+                assert all(torch.equal(out, a) for a in again), (label, op.output.name)
 
             def flip(group):
                 inputs = [-x if i in group else x for i, x in enumerate(xs)]
@@ -220,6 +205,7 @@ def test_slot_parities_against_the_executor():
                 assert negated(out, flip(group)), op.output.name
                 odd = Parity.of({"k": -1})
                 assert prim.flip_parity(op, [odd] * len(xs), None if w is None else odd).get("k") == -1
+    assert visited == labels and set(cases) <= seen
 
 
 def test_gain_free_projection_has_no_parameter_slot():
@@ -347,12 +333,14 @@ def test_parameter_values_cover_every_copy_execution_draws(label, make):
     a random draw only if no copy of more than one entry is: may-dependence and flips never miss a copy. Each case
     with a parameter drawn per layer draws more than one copy of it."""
     from itertools import product
-    streams = list(roles.blocks(make()))
-    per_layer = any(op.param is not None and op.param.name not in make().depth_tied
-                    for block in roles.blocks(make()).values() for op in block.ops)
+    source = make()
+    blocks = roles.blocks(source)
+    streams = list(blocks)
+    per_layer = any(op.param is not None and op.param.name not in source.depth_tied
+                    for block in blocks.values() for op in block.ops)
     multi = False
     for depths in product((1, 2, 3), repeat=len(streams)):
-        model, _ = build(make(), base_depth=dict(zip(streams, depths)))
+        model, _ = build(source, base_depth=dict(zip(streams, depths)))     # at_measurement copies it
         stored: dict[str, list] = {}
         for key, value in model.params.items():
             stored.setdefault(key.rsplit("__", 1)[0], []).append(value.detach().flatten())
