@@ -186,7 +186,7 @@ class Pristine:
         return any(getattr(owner, "__dict__", None) is value and type(owner).__module__ in self.seen for owner in owners)
 
     def note(self) -> None:
-        """Snapshot each imported engine module not yet seen (one still being imported raises: it would never be)."""
+        """Snapshot each imported engine module not yet seen; raises on one mid-import, whose loader is unwrapped."""
         for name, module in list(sys.modules.items()):
             if engine_module(name) and module is not None and name not in self.seen:
                 spec = getattr(module, "__spec__", None)
@@ -233,6 +233,9 @@ class Pristine:
                 var.get(None) is not value for var, value in self.contexts.items()) or (
                 exponents is not None and exponents.search_steps_remaining() is not None):
             return False
+        if any(engine_module(name) and module is not None and name not in self.seen
+               for name, module in list(sys.modules.items())):
+            return False        # loaded around `Snapshots`: its bindings as imported are unknown
         for name, before in self.seen.items():
             module = sys.modules.get(name)
             if module is None:
@@ -392,7 +395,7 @@ class Snapshots(importlib.abc.MetaPathFinder):
         if not engine_module(name):
             return None
         for finder in sys.meta_path:
-            if finder is self or not hasattr(finder, "find_spec"):
+            if isinstance(finder, Snapshots) or not hasattr(finder, "find_spec"):
                 continue
             spec = finder.find_spec(name, path, target)
             if spec is not None:

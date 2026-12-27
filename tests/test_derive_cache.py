@@ -3,6 +3,7 @@ and a shared one is bound to the caller's arguments."""
 import contextlib
 import dataclasses
 import functools
+import importlib.util
 import io
 import sys
 import warnings
@@ -56,6 +57,39 @@ def test_an_engine_instance_patched_by_attribute_or_through_its_dict_leaves_the_
     assert pristine.intact()
     with monkeypatch.context() as patched:
         patched.setattr(primitive, "gradient_support", lambda op: None)
+        assert not pristine.intact()
+    assert pristine.intact()
+
+
+@contextlib.contextmanager
+def _late_module(folder, name: str):
+    """A module ``tensor_engine.<name>`` importable from ``folder`` (``VALUE = 1``), gone again on exit."""
+    (folder / f"{name}.py").write_text("VALUE = 1\n")
+    full = f"{tensor_engine.__name__}.{name}"
+    tensor_engine.__path__.append(str(folder))
+    try:
+        yield full
+    finally:
+        tensor_engine.__path__.remove(str(folder))
+        sys.modules.pop(full, None)
+        derive_cache.pristine.seen.pop(full, None)
+        vars(tensor_engine).pop(name, None)
+
+
+def test_an_engine_module_imported_late_is_snapshotted_as_its_code_ran_and_one_loaded_around_the_finder_is_not_pristine(
+        tmp_path):
+    pristine = derive_cache.pristine
+    assert pristine.intact()
+    with _late_module(tmp_path, "late_probe") as name:
+        module = importlib.import_module(name)
+        assert pristine.seen[name]["VALUE"] == 1
+        assert pristine.intact()
+        module.VALUE = 2
+        assert not pristine.intact()
+    with _late_module(tmp_path, "bypass_probe") as name:
+        spec = importlib.util.spec_from_file_location(name, tmp_path / "bypass_probe.py")
+        sys.modules[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules[name])
         assert not pristine.intact()
     assert pristine.intact()
 
