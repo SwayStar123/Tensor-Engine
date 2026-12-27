@@ -302,14 +302,15 @@ def test_swapped_operands_derive_the_same_rules(combine, optimizer):
     assert certified(pair(combine), optimizer) == ([("U", "W")] if combine == "contract" else [])
 
 
-def test_swapped_attention_scores_derive_the_same_rules():
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_swapped_attention_scores_derive_the_same_rules(optimizer):
     """Scores k . q for q . k: the same rules. W_q c, W_k / c is exact, so q and k share the exchange's midpoint: the
     init the fused projection's one rule gives both."""
-    expected = rules(scores(), ADAM)
-    assert rules(scores(swap=True), ADAM) == expected
+    expected = rules(scores(), optimizer)
+    assert rules(scores(swap=True), optimizer) == expected
     assert expected[0]["q.weight"] == expected[0]["k.weight"]
-    assert certified(scores(), ADAM) == [("k.weight", "q.weight")]
-    fused = parameterize(derive_for(fused_qkv(), ADAM), ADAM)["qkv.weight"]
+    assert certified(scores(), optimizer) == [("k.weight", "q.weight")]
+    fused = parameterize(derive_for(fused_qkv(), optimizer), optimizer)["qkv.weight"]
     assert expected[0]["q.weight"][1] == fused.init_std
 
 
