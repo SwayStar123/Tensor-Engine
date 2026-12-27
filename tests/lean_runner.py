@@ -93,7 +93,7 @@ def run_exe(exe: Path, lines: list[str], timeout: float = 300) -> list[str]:
     """Feed `lines` to the executable (one query per line); one output line per query."""
     out = subprocess.run([str(exe)], input="\n".join(lines) + "\n", capture_output=True, text=True,
                          encoding="utf-8", timeout=timeout)
-    assert out.returncode == 0, out.stderr
+    assert out.returncode == 0, (out.returncode, out.stderr[-4000:])     # a negative code: killed by that signal
     answers = out.stdout.splitlines()
     assert len(answers) == len(lines), (len(answers), len(lines), out.stdout[-2000:])
     return answers

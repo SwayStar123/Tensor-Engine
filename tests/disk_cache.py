@@ -165,7 +165,7 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
         done = subprocess.run([sys.executable, "-c", _BUILD, builder, json.dumps(args), temp], cwd=REPO,
                               stderr=subprocess.PIPE, text=True, env=environ)
         if done.returncode:
-            raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+            raise RuntimeError(f"building {name} with {builder} failed (exit {done.returncode}):\n{done.stderr}")
         # the core's library is probed by `exists`, which no audit event reports
         recorded = read_stamp.journal(journal)
         if not recorded["files"]:

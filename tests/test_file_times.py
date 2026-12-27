@@ -1,10 +1,13 @@
 """`tests/file_times.json` and `file_memory.json` (`tests/schedule.py`): the full suite fits its budget on the reference
-box under the replayed `Budgeted` scheduler, no scheduling unit is long enough to dominate that run, every collected
-unit has both rows, and the replay makes the decisions of a real xdist run."""
+box under the replayed `Budgeted` scheduler, no scheduling unit is long enough to dominate that run, the tables' rows
+are the units the suite collects, and the replay makes the decisions of a real xdist run."""
+import functools
 import json
 import os
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -13,7 +16,7 @@ from _pytest.reports import TestReport
 from tests import schedule
 from tests.child_process import cores
 from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, READERS, REFERENCE_GIB, ROOT, SUITE_SECONDS,
-                            WORKERS, projected_run, read, suite_files, unit_of, weights)
+                            WORKERS, projected_run, read, unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
 # a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.
@@ -83,24 +86,47 @@ def test_the_full_suite_fits_one_box_in_an_hour():
     assert seconds <= SUITE_SECONDS
 
 
-def _suite_items(request):
-    """The session's items, which must be the whole suite's: these gates read every unit."""
-    items = request.session.items
-    if not {item.nodeid.split("::")[0] for item in items} >= set(suite_files()):
-        pytest.skip("reads the whole suite's collection: run with the suite")
-    return items
+COLLECT = """
+import json, sys, pytest
+class Suite:
+    items, failed = [], []
+    def pytest_collectreport(self, report):
+        if report.failed:
+            self.failed.append(report.nodeid)
+    def pytest_collection_finish(self, session):
+        self.items = [(item.nodeid, "rulecheck_corpus" in item.fixturenames) for item in session.items]
+suite = Suite()
+status = pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "tests"], plugins=[suite])
+with open(sys.argv[1], "w") as out:
+    json.dump({"status": int(status), "items": suite.items, "failed": suite.failed}, out)
+"""
 
 
-def test_every_collected_unit_has_a_time_and_a_memory_row(request):
-    units = {unit_of(item.nodeid) for item in _suite_items(request)}
-    times, memory = read(FILE_TIMES)["seconds"], read(FILE_MEMORY)["units"]
-    assert not {unit: (unit in times, unit in memory) for unit in units if unit not in times or unit not in memory}
+@functools.cache
+def suite_items() -> list[tuple[str, bool]]:
+    """The whole suite's items as its run collects them (a fresh pytest collecting `tests`, whatever this session
+    selected): node id, and whether the item requests conftest's `rulecheck_corpus`."""
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / "items.json"
+        env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")}
+        env["TE_REQUIRE_LEAN"] = "0"        # collecting needs no `lake`
+        run = subprocess.run([sys.executable, "-c", COLLECT, str(out)], cwd=ROOT, env=env, capture_output=True,
+                             text=True, timeout=1200)
+        collected = json.loads(out.read_text()) if out.exists() else None
+    assert collected and collected["status"] == 0 and not collected["failed"], run.stdout[-4000:] + run.stderr[-4000:]
+    return [tuple(item) for item in collected["items"]]
 
 
-def test_the_readers_are_the_units_requesting_the_corpus(request):
+def test_the_rows_are_the_units_the_suite_collects():
+    """Each table has a row per unit the suite collects and none for a unit it no longer collects."""
+    units = {unit_of(nodeid) for nodeid, _ in suite_items()}
+    for table in (read(FILE_TIMES)["seconds"], read(FILE_MEMORY)["units"]):
+        assert (sorted(units - table.keys()), sorted(table.keys() - units)) == ([], [])
+
+
+def test_the_readers_are_the_units_requesting_the_corpus():
     """`READERS`, held back by the scheduler, are exactly the units with an item requesting the corpus."""
-    assert {unit_of(item.nodeid) for item in _suite_items(request) if "rulecheck_corpus" in item.fixturenames} \
-        == READERS
+    assert {unit_of(nodeid) for nodeid, reads in suite_items() if reads} == READERS
 
 
 SHORT_LIVED = """
@@ -160,13 +186,17 @@ import mmap
 import os
 import sys
 
-from tests.conftest import TreePeak, reset_peak, tree_gib
+from tests.conftest import TreePeak, reset_peak, status_gib, tree_gib
 
 assert reset_peak(), "VmHWM did not reset (/proc/self/clear_refs)"
 TreePeak.INTERVAL = 3600     # one sample, taken below while the forks wait
 held = bytearray(2**29)     # this process's pages, which the forks share until one writes its own
 written = int(sys.argv[1]) * 2**20
 before = written // 2 if sys.argv[2] == "half" else written     # what each fork writes before the sample
+# "half": fork 0 also writes this process's resident file pages and 64 MiB after the sample, so its peak RSS (its copy
+# of this process's own pages, and its writes) passes this process's VmHWM (own and file pages), above which alone a
+# reaped peak counts (a spawned child's RSS at its exec is this VmHWM); printed less this
+above = int(status_gib("self")["RssFile"] * 2**30) + 2**26 if sys.argv[2] == "half" else 0
 (go, start), (ready, wrote), (resume, restart) = os.pipe(), os.pipe(), os.pipe()
 pids = []
 for fork in range(3):       # before `TreePeak` starts its thread
@@ -175,12 +205,13 @@ for fork in range(3):       # before `TreePeak` starts its thread
         for end in (start, ready, restart):
             os.close(end)
         os.read(go, 1)
-        own = mmap.mmap(-1, max(written, mmap.PAGESIZE))     # untouched pages: a bytearray zeroes them all
+        end = written + (above if fork == 0 else 0)
+        own = mmap.mmap(-1, max(end, mmap.PAGESIZE))     # untouched pages: a bytearray zeroes them all
         for page in range(0, before, 4096):
             own[page] = 1
         os.write(wrote, b"x")
         os.read(resume, 1)
-        for page in range(before, written, 4096):
+        for page in range(before, end, 4096):
             own[page] = 1
         os._exit(0)
     pids.append(pid)
@@ -193,7 +224,7 @@ peak._sample()
 os.write(restart, b"xxx")
 for pid in pids:
     os.waitpid(pid, 0)
-print(peak.stop() - tree_gib())
+print(peak.stop() - tree_gib() - above / 2**30)
 """
 
 
@@ -211,7 +242,8 @@ def test_a_units_peak_counts_each_fork_by_the_pages_it_holds_alone(written):
 @pytest.mark.parametrize("written", [0, 256])
 def test_a_units_peak_counts_a_fork_peaking_after_its_last_sample_above_that_sample(written):
     """The same forks writing their second half after the last sample: each adds its sampled half, the largest also
-    its peak above that sample, not its copy of this process (512 MiB)."""
+    its peak above that sample, not its copy of this process (512 MiB). The largest peaks past this process's VmHWM,
+    file pages included (`FORKS`): one peaking below it is `TreePeak`'s stated under-count."""
     run = subprocess.run([sys.executable, "-c", FORKS, str(written), "half"], cwd=ROOT, capture_output=True,
                          text=True, check=True, timeout=120)
     assert 2 * written / 1024 <= float(run.stdout) < 2 * written / 1024 + 0.25, run.stdout
