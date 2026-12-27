@@ -28,6 +28,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
+from .cached import cache
 from .step_order import step_order
 from .tp_models import SHAMPOO2_EVERY_STEP, attention_graph, mlp_zero_readout
 
@@ -36,6 +37,12 @@ HALF = Mono.of(width=Fraction(1, 2))
 
 def _report(graph, optimizer, steps=3):
     return damping(derive_for(graph, optimizer), optimizer, steps)
+
+
+@cache
+def _attention_report(optimizer):
+    """The unmodified attention graph's three steps, shared across read-only checks."""
+    return _report(attention_graph(scale_heads=False), optimizer)
 
 
 def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypatch):
@@ -247,7 +254,7 @@ def test_stream_memo_accounts_for_solver_context():
 
 def test_retained_attention_gradient_damps_the_first_step_only():
     """The first retained attention gradient falls short of the training one SGD's lr is sized by."""
-    r = _report(attention_graph(scale_heads=False), SGD)
+    r = _attention_report(SGD)
     assert r.damped == {"W_q": [1], "W_k": [1]}
     for p in ("W_q", "W_k"):
         first, second = r.steps[p][:2]
@@ -261,7 +268,7 @@ def test_retained_attention_gradient_damps_the_first_step_only():
 def test_an_eps_sized_at_the_retained_gradient_takes_the_full_first_step(optimizer):
     """A damped step's eps sits at its run's smallest gradient (`solve.size_eps`), here the retained one: no step is
     damped."""
-    r = _report(attention_graph(scale_heads=False), optimizer)
+    r = _attention_report(optimizer)
     assert r.damped == {}
     for p in ("W_q", "W_k"):
         assert r.steps[p][0].grad == r.retained[p] == r.derivation.params[p].eps_gradient
@@ -280,9 +287,10 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     h = g.linear(g.input("tokens", vocab), d, "embed")
     y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
     g.loss(g.linear(y, vocab, "unembed", zero_init=True))
+    derivation = derive_for(g, SHAMPOO2)
+    (why,) = derivation.unsettled
     with pytest.raises(Overstep, match="W_r exceeds its steady bound"):
-        orders(derive_for(g, SHAMPOO2), SHAMPOO2)
-    (why,) = derive_for(g, SHAMPOO2).unsettled
+        orders(derivation, SHAMPOO2)
     assert "a step over-steps in the damped recurrence" in why and "W_r" in why
     for optimizer, deficit in ((SGD, HALF), (SHAMPOO2_EVERY_STEP, ONE)):
         r = _report(g, optimizer)
@@ -311,7 +319,7 @@ def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not
 
 
 def test_an_undamped_normaliser_takes_the_full_step():
-    r = _report(attention_graph(scale_heads=False), LION)
+    r = _attention_report(LION)
     assert r.damped == {}
     assert r.steps["W_q"][0].grad == Mono.of(width=Fraction(-3, 2))
 
@@ -324,13 +332,14 @@ def test_an_undamped_normaliser_takes_the_full_step():
 def test_below_damping_homogeneity_composes(optimizer, degree):
     graph = attention_graph(scale_heads=False)
     w_q = graph.params["W_q"]
-    derived = optimizer.below_damping_degree(w_q, param_geometry(graph)["W_q"])
-    transform = optimizer.transform_for(w_q, param_geometry(graph)["W_q"])
-    manifold = optimizer.manifold_for(w_q, param_geometry(graph)["W_q"])
+    geometry = param_geometry(graph)["W_q"]
+    derived = optimizer.below_damping_degree(w_q, geometry)
+    transform = optimizer.transform_for(w_q, geometry)
+    manifold = optimizer.manifold_for(w_q, geometry)
     has_damping_rule = transform.eps(Mono.of(gradient=1), ONE, ONE) is not None
     assert derived == (degree if has_damping_rule and (manifold is None or manifold.step == "raw") else None)
     # an eps sits at its run's smallest gradient (`solve.size_eps`): only an undamped step growing with it falls short
-    assert ("W_q" in _report(graph, optimizer).damped) is (derived is None and bool(degree))
+    assert ("W_q" in _attention_report(optimizer).damped) is (derived is None and bool(degree))
 
 
 def test_a_growing_damped_step_is_continuous_at_its_eps():
@@ -389,7 +398,7 @@ def test_unexecuted_transform_is_rejected():
 
 
 def test_damping_reports_its_assumptions_on_the_derivation():
-    result = _report(attention_graph(scale_heads=False), ADAM)
+    result = _attention_report(ADAM)
     assert BUILT_DERIVATIVE_ORDER in result.derivation.stated
     assert MOMENTUM_NONCANCELLATION in result.derivation.stated
 
@@ -663,11 +672,12 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
         return replace(result, joint_optimality_unchecked=[*result.joint_optimality_unchecked, pin],
                        capped_shares={"W_k": WHY})
 
-    monkeypatch.setattr(step_damping, "evaluate_with_shares", capped)
     graph = attention_graph(scale_heads=False)
     for name, p in graph.params.items():
         p.trainable = name in ("W_q", "W_k")
-    r = _report(graph, SGD)
+    d = derive_for(graph, SGD)
+    monkeypatch.setattr(step_damping, "evaluate_with_shares", capped)
+    r = damping(d, SGD)
     assert [i for i in r.derivation.issues if i.startswith("step damping")] == [
         f"step damping at step 2: built share of W_k: its evaluation is past a tractability bound ({WHY}): "
         f"{WHOLE_CHANGE_READ}"]
