@@ -19,7 +19,7 @@ import torch
 import torch.nn.functional as F
 from scipy import integrate, special, stats
 
-from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize, validate
 from tensor_engine import step_constants
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
@@ -27,7 +27,10 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, chi2_mean
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import measure_first_step
+from tests.cached import cache
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 
 SEED_BLOCK = 13                     # `hashed_seeds` block of this file
@@ -67,21 +70,22 @@ def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0, clamp=False, rm
 
 @pytest.mark.parametrize("kind", ["rms", "layer"])
 def test_the_backward_averages_the_inverse_statistic_over_the_chi2_law(kind, monkeypatch):
-    """Exact for Gaussian entries and an independent isotropic cotangent: E ms(dx) / ms(u) = (1 - removed) E 1/m,
-    m ~ chi^2_dof / n (dof n, LayerNorm n - 1); the mutant misses it by dof / (dof - 2)."""
-    n, rows = 8, 400_000
-    generator = torch.Generator().manual_seed(5)
-    x = torch.randn(rows, n, dtype=torch.float64, generator=generator, requires_grad=True)
-    u = torch.randn(rows, n, dtype=torch.float64, generator=generator)
-    out = F.rms_norm(x, (n,), eps=0.0) if kind == "rms" else F.layer_norm(x, (n,), eps=0.0)
-    out.backward(u)
-    per_row = x.grad.square().mean(-1).numpy()
-    margin = sampling_sds(rows, 2) * per_row.std() / np.sqrt(rows)
+    """For an independent isotropic cotangent E ms(dx) = ||J||_F^2 / n. At m=1, J projects onto dof-1
+    directions for every row. Gaussian radii multiply the square by E 1/m = n/(dof-2). This integrates
+    both draws exactly and resolves the concentration mutant's factor dof/(dof-2) down to roundoff."""
+    n = 8
+    dof = n if kind == "rms" else n - 1
+    norm = F.rms_norm if kind == "rms" else F.layer_norm
+    x = torch.arange(n, dtype=torch.float64)
+    numerator = x if kind == "rms" else x - x.mean()
+    jacobian = torch.autograd.functional.jacobian(lambda u: norm(u, (n,), eps=0.0), x / numerator.square().mean().sqrt())
+    exact = jacobian.square().sum().item() / (dof - 2)
+    assert exact == pytest.approx((dof - 1) / (dof - 2), rel=1e-12)
     stated = []
-    assert abs(backward_factor(kind, n, stated) - per_row.mean()) <= margin
+    assert backward_factor(kind, n, stated) == pytest.approx(exact, rel=1e-12)
     assert stated == []                                 # the chi^2 law is derived, not assumed
     concentrated(monkeypatch)
-    assert abs(backward_factor(kind, n, []) - per_row.mean()) > margin
+    assert backward_factor(kind, n, []) == pytest.approx(exact * (dof - 2) / dof, rel=1e-12)
 
 
 def test_rows_without_a_derived_law_read_the_statistic_at_its_mean_and_say_so():
@@ -120,11 +124,25 @@ def per_head(norm, twice=False, eps=1e-12, kind="rms", gain=False, clamp=False):
     return g
 
 
-def measured_gains(g, optimizer, base=BASE, key=("W", 0)):
+@cache
+def _setup(g, optimizer):
+    """The same coefficients for every seed and the clean and mutated first-step predictions."""
     derivation = derive_for(g, optimizer, init_independent_of=("depth",))
-    return np.array([measure_first_step(g, optimizer, base, {}, batch=BATCH, seq=SEQ, seed=s,
-                                        derivation=derivation).gain[key]
-                     for s in hashed_seeds(SEEDS, SEED_BLOCK)])
+    return derivation, parameterize(derivation, optimizer)
+
+
+def measured_gains(g, optimizer, base=BASE, key=("W", 0)):
+    derivation, rules = _setup(g, optimizer)
+
+    def rendered(d, opt):
+        assert d is derivation and opt is optimizer
+        return rules  # validate._unrefused copies every rule for each new model
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(validate, "parameterize", rendered)
+        return np.array([measure_first_step(g, optimizer, base, {}, batch=BATCH, seq=SEQ, seed=s,
+                                            derivation=derivation).gain[key]
+                         for s in hashed_seeds(SEEDS, SEED_BLOCK)])
 
 
 def test_a_norm_with_eps_near_its_mean_square_does_not_fix_its_output_statistic():
@@ -149,7 +167,9 @@ def beyond(predicted, values, budget, comparisons):
 
 
 def predicted_gain(g, optimizer, base=BASE, key=("W", 0)):
-    return predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ).params[key].gain
+    d, rules = _setup(g, optimizer)
+    model = GraphModel(g, d, rules, Shape(base, validate._ratios_of({"width": 1.0}), {}))
+    return step_constants.step_constants(model, optimizer, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS).params[key].gain
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -162,8 +182,9 @@ def test_at_most_two_entries_at_the_eps_boundary_are_averaged(head, optimizer, m
     g = per_head(True, eps=ms)
     assert not beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base), GAIN_BUDGET, 2)
     g = per_head(True)
+    measured = measured_gains(g, optimizer, base)
     monkeypatch.setattr(norm_module, "inverse_bounded", lambda dof, eps, ms: True)
-    assert beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base), GAIN_BUDGET, 2)
+    assert beyond(predicted_gain(g, optimizer, base), measured, GAIN_BUDGET, 2)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -374,8 +395,9 @@ def test_dropped_entries_read_at_their_mean_miss_the_step(config, after, optimiz
     head, heads, p = config
     base = dropped_base(head, heads)
     g = dropped_heads(p, after=None if after is None else FLOORED[after])
+    measured = measured_gains(g, optimizer, base)
     atoms_at_mean(monkeypatch)
-    assert beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base), GAIN_BUDGET, 2)
+    assert beyond(predicted_gain(g, optimizer, base), measured, GAIN_BUDGET, 2)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -496,13 +518,14 @@ COPY_BASE = {**BASE, "d": 16, "h": 16, "classes": 8}
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 def test_copies_along_a_growing_axis_are_refused_at_a_norm_over_them(optimizer, monkeypatch):
     """Refused (`Stat.gated`); read at its mean, W's gain misses the executed step."""
+    g = copied_rows()
     with pytest.raises(UnsupportedFirstStepError, match=r"\}: copy_norm: its rows' mean square carries per-use"):
-        predicted_gain(copied_rows(), optimizer, COPY_BASE)
+        predicted_gain(g, optimizer, COPY_BASE)
+    measured = measured_gains(g, optimizer, COPY_BASE)
     rule = Norm.first_step
     monkeypatch.setattr(Norm, "first_step", lambda self, op, xs, y, sc: rule(
         self, op, [replace(x, gated=False) for x in xs], y, sc))
-    g = copied_rows()
-    assert beyond(predicted_gain(g, optimizer, COPY_BASE), measured_gains(g, optimizer, COPY_BASE), GAIN_BUDGET, 2)
+    assert beyond(predicted_gain(g, optimizer, COPY_BASE), measured, GAIN_BUDGET, 2)
 
 
 def test_sums_and_scalings_carry_the_flags():
