@@ -7,7 +7,8 @@ the values of PYTHONHASHSEED and TE_* are in no key.
 An entry is written only when the call left its arguments as it found them (their key's pickle unchanged), warned of
 nothing, and its outcome (the result, or an exception without a cause or context) pickles and unpickles with every
 object it shares with the arguments, or with an engine module's binding, as a reference to the caller's own (by its
-path from the arguments, through containers and attributes but not sets, or by its module and name): a reader gets
+path from the arguments, through containers and the attributes an object pickles but not sets, or by its module and
+name): a reader gets
 its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored."""
 import ast
 import builtins
@@ -255,10 +256,17 @@ class Pristine:
 pristine = Pristine()
 
 
+def pickled(value) -> dict:
+    """The attributes ``value`` pickles (its ``__getstate__``, when a dict) other than filled memos (`memos`): those an
+    equal key implies (a field its pickle drops, as `Graph.geometry_memo`, need not hold the same)."""
+    state = value.__getstate__()
+    return {name: item for name, item in state.items() if name not in memos(type(value))} if isinstance(
+        state, dict) else {}
+
+
 def paths(root) -> dict[int, tuple]:
     """id -> the first path (breadth first) from ``root`` to each object reachable through tuples, lists, dicts
-    (key or value by position) and instance attributes other than filled memos (`memos`: an equal key need not have
-    them); atoms are not tracked."""
+    (key or value by position) and the attributes an instance pickles (`pickled`); atoms are not tracked."""
     found, queue = {}, [(root, ())]
     for value, path in queue:
         if isinstance(value, ATOMS) or isinstance(value, type) or id(value) in found:
@@ -270,8 +278,7 @@ def paths(root) -> dict[int, tuple]:
             for index, (key, item) in enumerate(value.items()):
                 queue.extend([(key, (*path, ("k", index))), (item, (*path, ("v", index)))])
         elif hasattr(value, "__dict__") and not callable(value):
-            queue.extend((item, (*path, ("a", name))) for name, item in vars(value).items()
-                         if name not in memos(type(value)))
+            queue.extend((item, (*path, ("a", name))) for name, item in pickled(value).items())
     return found
 
 
