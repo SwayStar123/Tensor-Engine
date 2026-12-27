@@ -1652,19 +1652,21 @@ def test_predicted_rms_runs_through_the_new_primitives():
     assert correlated_operands(g)[0] == []
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-    ratios = []
+    rules, ratios = parameterize(d, ADAM), []
     for seed in range(WEIGHT_DRAWS):
         torch.manual_seed(seed)
-        model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-        rms = model.predicted_rms(8)
-        assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
+        model = GraphModel(g, d, rules, Shape(base, {"width": 1.0}, {}))
+        if seed == 0:  # predicted_rms reads the init laws and shape, independent of the sampled weights
+            rms = model.predicted_rms(8)
+            assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
         # the pooled values: an average of 2 independent positions at uniform weights (zero-init logits)
         _, rec = model(None, record=True, inputs={"x": torch.randn(64, 8, 32)})
         ratios.append(rec["kv_pooled"][0].pow(2).mean().sqrt().item() / rms["kv_pooled"][0])
     assert abs(np.mean(ratios) - 1) < bands.mean(ratios), ratios
 
 
-def _random_bias_pool(overlap: bool, seed: int = 0):
+def _pooled_rms_over_predicted(overlap: bool, positions: int, interior: slice) -> tuple[float, list[float]]:
+    """The prediction and, per weight draw, the executed pooled rms over it (``interior``: the positions read)."""
     from tensor_engine.torch_model import GraphModel, Shape
     g = Graph()
     d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block")
@@ -1673,20 +1675,16 @@ def _random_bias_pool(overlap: bool, seed: int = 0):
                     block, "pooled", overlap=overlap, out=(d,) if overlap else None, zero_init=False)
     g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
     derivation = derive_for(g, ADAM)
-    torch.manual_seed(seed)
     base = {"feats": 16, "feats2": 16, "d": 256, "d2": 512, "block": 4, "classes": 8}
-    return GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, {"width": 1.0}, {}))
-
-
-def _pooled_rms_over_predicted(overlap: bool, positions: int, interior: slice) -> tuple[float, list[float]]:
-    """The prediction and, per weight draw, the executed pooled rms over it (``interior``: the positions read)."""
-    ratios = []
+    rules, ratios = parameterize(derivation, ADAM), []
     for seed in range(WEIGHT_DRAWS):
-        model = _random_bias_pool(overlap, seed)
+        torch.manual_seed(seed)
+        model = GraphModel(g, derivation, rules, Shape(base, {"width": 1.0}, {}))
         with torch.no_grad():
             _, rec = model(None, record=True,
                            inputs={"x": torch.randn(256, positions, 16), "y": torch.randn(256, positions, 16)})
-        predicted = model.predicted_rms(positions)["pooled"][0]
+        if seed == 0:
+            predicted = model.predicted_rms(positions)["pooled"][0]
         ratios.append(rec["pooled"][0][:, interior].pow(2).mean().sqrt().item() / predicted)
     return predicted, ratios
 
