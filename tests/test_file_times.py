@@ -349,8 +349,9 @@ def test_a_worker_whose_leftover_blocks_the_next_unit_is_shut_down_in_a_real_run
                          ids=["reference", "other_workers", "part_of_the_suite"])
 def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none(tmp_path, monkeypatch, workers,
                                                                                  suite):
-    """`--record-times` from a verdicts file: an expected failure ran, so it is its unit's cost; a skip is not. Time
-    rows and the measured wall time come only from the whole suite on the reference box's workers."""
+    """`--record-times` from a verdicts file: an expected failure ran, so it is its unit's cost; a skip is not. The
+    measured wall time comes only from the whole suite on the reference box's workers; another run adds the rows of
+    units without one (here every unit)."""
     monkeypatch.setattr(schedule, "REFERENCE_CORES", cores())
     monkeypatch.setattr(schedule, "suite_files", lambda: ["tests/test_xfailing.py", "tests/test_skipping.py", *suite])
     for name, table in (("FILE_TIMES", {"seconds": {}, "wall": None}), ("FILE_MEMORY", {"fresh": 0.5, "units": {}})):
@@ -377,7 +378,7 @@ def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none
     recorder.pytest_sessionfinish(SimpleNamespace(config=config))
     reference = workers == WORKERS and not suite
     times = read(schedule.FILE_TIMES)
-    assert times["seconds"] == ({"tests/test_xfailing.py": [1.5, 1]} if reference else {})
+    assert times["seconds"] == {"tests/test_xfailing.py": [1.5, 1]}
     assert (times["wall"] is not None) == reference
     assert read(schedule.FILE_MEMORY)["units"] == {"tests/test_xfailing.py": [0.5, 0.25]}
 

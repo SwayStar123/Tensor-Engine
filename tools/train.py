@@ -7,8 +7,9 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
 - preflight: the `generated` checks on each branch alone and on master, in parallel; a branch failing one master
   passes is skipped. On the train: rerun the generators of the failed checks (`tools/regen.py --stale`; never a
   golden), commit what they wrote; refuse if one still fails.
-- cost: each branch's test cost (`tests/suite_budget.py`): its added or changed test files timed on the train tree
-  beside its changed or deleted ones timed on master, paired; a positive delta beyond its noise band drops it.
+- cost: each branch's test cost (`tests/suite_budget.py`): its added or changed test files timed on it alone on
+  master beside its changed or deleted ones timed on master, paired; a positive delta beyond its noise band, or a
+  raised `tests/suite_budget.json`, drops it. Land moves the changed units' rows by their paired differences.
 - verify: the pre-merge selection (`tools/premerge.py`: the units the train's change can reach, else the whole
   suite), checkpointed (`tests/verdicts.py`). Excepted: master's `tests/known_reds.txt`, its baseline
   and what this train saw fail on master. Each other failure's unit reruns at once on the train (the node passing:
@@ -19,7 +20,8 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
 - postmerge: the whole suite on the pushed master in map mode (`tests/map_mode.py`), storing the coverage map the
   next trains select from and its tables, the suite budget ratcheted down to them (committed by the next train); a
-  failure marks that master red (~/train/red/<sha>): no train starts on it.
+  failure marks that master red (~/train/red/<sha>): no train starts on it; tables over the budget mark it over
+  (~/train/over/<sha>, reported: a slowdown through code unchanged tests run, fixed or reverted).
 
 Master's baseline, ~/train/baselines/<sha>.json: the nodes seen failing on that sha twice (once, then on a rerun
 there). First run on a box: nothing to seed. Setup: the box's clone as in CLAUDE.md (venv, elan, core and Lean cache
@@ -29,7 +31,7 @@ locally. Without systemd: `start --foreground` (the whole shell environment) und
 
 A refusal stops with nothing pushed. The train never resolves a conflict, edits hand-written code or decides a
 finding. `start N --baseline` runs master alone and writes ~/train/N/known_reds.txt (failures that failed again) for a
-reviewed PR. Each train ends in one line of ~/train/N/report.txt."""
+reviewed PR. Each train writes a line of ~/train/N/report.txt when it lands and when it ends."""
 from __future__ import annotations
 
 import argparse
@@ -51,19 +53,22 @@ BASELINES = HOME / "baselines"
 KNOWN_REDS = "tests/known_reds.txt"
 # what the runner's commit may add after verification: data the run measured, read by no shipped rule
 # the post-merge run's measurements (``TABLES_HOME``) and the runner's commit's
-MEASURED = ("tests/file_times.json", "tests/file_memory.json", "tests/suite_budget.json")
+BUDGET = "tests/suite_budget.json"
+MEASURED = ("tests/file_times.json", "tests/file_memory.json", BUDGET)
 TABLES = (*MEASURED, KNOWN_REDS)
 # build state that survives a checkout: Lake rebuilds on content hashes
 KEEP = ["formal/.lake", "formal/core/.lake", "formal/core/lake-manifest.json"]
 COPY = ("formal/core/.lake",)       # what a new tree copies from the repository's checkout (a copy: never shared)
 TRAILER = re.compile(r"^(Co-Authored-By|Claude-Session|Signed-off-by):.*$", re.M | re.I)
 PHASES = ("build", "preflight", "cost", "verify", "land", "postmerge")
-REDS = HOME / "red"       # <sha>: the nodes that master's post-merge run failed twice
+REDS = HOME / "red"        # <sha>: the nodes that master's post-merge run failed twice
+OVER = HOME / "over"       # <sha>: why that master's post-merge tables are over the suite budget
 RUNNING = HOME / "postmerge"    # <sha>: that master's post-merge run has not finished; no train starts on it
 TABLES_HOME = HOME / "tables"   # <sha>/: the tables of that master's post-merge run
 STALLS = 2      # segments in a row that add no verdict before the run counts as not finishing
 REFUSED = 2     # the exit code of a refusal, which is final: the unit does not restart on it
 MOVES = 3       # re-squashes onto a moved master before the train gives up
+BUDGET_GATE = "tests/test_file_times.py::test_the_tables_stay_within_the_suite_budget"
 BEHAVIOUR = "tests/test_behaviour_dump.py"      # the derivation golden's check, rerun after any re-squash that overlaps
 # what the systemd unit's environment keeps from the start shell (~/train/N/env): never a secret
 ENV = re.compile(r"PATH|HOME|LANG|LC_\w+|VIRTUAL_ENV|ELAN_HOME|TRAIN_HOME")
@@ -230,38 +235,55 @@ class Train:
     # cost
 
     def cost(self) -> None:
-        """Each branch's test cost (`tests.suite_budget.costs`): the test files it adds or changes timed on the train
-        tree beside those it changes or deletes timed on master, in one paired run; a branch above its noise band is
-        dropped with its number before verification."""
+        """Each branch's test cost (`tests.suite_budget.costs`): the test files it adds or changes timed on the branch
+        alone on master beside those it changes or deletes timed on master, in one paired run; a branch above its
+        noise band, or raising `tests/suite_budget.json`, is dropped with its number before verification."""
+        if "dropping" in self.state:
+            self.rebuild(round_=False)      # a drop cut short
         self.unmoved("stale base")
         self.as_built()
-        files = {}
+        files, refused, self.state["costs"] = {}, {}, {}
         for branch, _ in self.state["train"]:
-            changed = git(self.repo, "diff", "--name-status", "--no-renames", self.state["base"],
-                          self.state["alone"][branch][1]).splitlines()
-            files[branch] = sorted({path for _, path in map(str.split, changed) if re.fullmatch(r"tests/test_\w+\.py", path)})
-        timed = sorted(set().union(*files.values()))
-        if not timed:
-            self.state["costs"] = {}
-            return
-        finished(self.parallel({"train": (self.tree, timed), "master": (self.master_tree(), timed)}, "cost"),
-                 ["train", "master"], "cost")
-        (listed := self.logs / "cost-files.json").write_text(json.dumps(files), encoding="utf-8")
-        done = run([sys.executable, "-m", "tests.suite_budget", "costs", str(self.logs / "cost-train.jsonl"),
-                    str(self.logs / "cost-master.jsonl"), str(listed)], Path(self.state["runner"]),
+            tree, commit = self.state["alone"][branch]
+            changed = git(self.repo, "diff", "--name-status", "--no-renames", self.state["base"], commit).splitlines()
+            paths = {path for _, path in map(str.split, changed)}
+            if BUDGET in paths and (raises := self.budget_raised(Path(tree))):
+                refused[branch] = f"raises {BUDGET}: {', '.join(raises)}"
+            if tested := sorted(path for path in paths if re.fullmatch(r"tests/test_\w+\.py", path)):
+                files[branch] = [str(self.logs / f"cost-{Path(tree).name}.jsonl"), tested]
+        runs = {Path(self.state["alone"][branch][0]).name: (Path(self.state["alone"][branch][0]), tested)
+                for branch, (_, tested) in files.items()}
+        if files:
+            runs["master"] = (self.master_tree(), sorted({path for _, tested in files.values() for path in tested}))
+            finished(self.parallel(runs, "cost"), runs, "cost")
+            for entry in files.values():
+                entry[0] = entry[0] if Path(entry[0]).exists() else "-"       # none of its files there
+            (listed := self.logs / "cost-files.json").write_text(json.dumps(files), encoding="utf-8")
+            verdict = json.loads(self.budget_tool("costs", str(listed), self.cost_master()))
+            self.state["costs"] = verdict["costs"]
+            refused |= verdict["refused"]
+        if refused:
+            self.state["dropping"] = refused
+            self.save()
+            say(self.n, f"dropping {', '.join(refused)}: test cost above its noise band or a raised budget")
+            self.rebuild(round_=False)
+
+    def cost_master(self) -> str:
+        return str(master) if (master := self.logs / "cost-master.jsonl").exists() else "-"
+
+    def budget_tool(self, *args: str) -> str:
+        """`python -m tests.suite_budget ARGS` in master's copy (the runner's): its output."""
+        done = run([sys.executable, "-m", "tests.suite_budget", *args], Path(self.state["runner"]),
                    {**os.environ, "PYTHONPATH": self.state["runner"]})
         if done.returncode:
-            raise RuntimeError(f"tests.suite_budget costs failed: {done.stdout}{done.stderr}")
-        verdict = json.loads(done.stdout)
-        self.state["costs"] = verdict["costs"]
-        if refused := verdict["refused"]:
-            self.state["skipped"].update(refused)
-            say(self.n, f"dropping {', '.join(refused)}: test cost above its noise band")
-            self.state["train"] = self.compose(self.tree, [b for b, _ in self.state["train"] if b not in refused])
-            if not self.state["train"]:
-                raise Refused("every branch dropped")
-            self.state["generated"] = self.assemble(self.tree, "cost")
-            self.state["built"] = git(self.tree, "rev-parse", "HEAD")
+            raise RuntimeError(f"tests.suite_budget {' '.join(args)} failed: {done.stdout}{done.stderr}")
+        return done.stdout
+
+    def budget_raised(self, tree: Path) -> list[str]:
+        """What ``tree``'s budget raises over the base's (a budget only lowers; a wider band is the owner's call)."""
+        (base := self.logs / "budget-base.json").write_text(
+            git(self.repo, "show", f"{self.state['base']}:{BUDGET}"), encoding="utf-8")
+        return json.loads(self.budget_tool("raised", str(base), str(tree / BUDGET)))
 
     def assemble(self, tree: Path, tag: str) -> bool:
         """Build ``tree``'s core; rerun the generators of its failing `generated` checks (`regen.py --stale`) and
@@ -510,8 +532,9 @@ class Train:
                 low = middle + 1
         return train[high - 1], log
 
-    def rebuild(self) -> None:
-        """Drop ``state["dropping"]``, rebuild and regenerate the train; the next round runs the whole suite."""
+    def rebuild(self, round_: bool = True) -> None:
+        """Drop ``state["dropping"]``, rebuild and regenerate the train; the next round (``round_``) runs the whole
+        suite."""
         dropping = self.state["dropping"]
         self.state["skipped"].update(dropping)
         say(self.n, f"dropping {', '.join(dropping)}")
@@ -519,9 +542,9 @@ class Train:
                                                        if branch not in dropping])
         if not self.state["train"]:
             raise Refused("every branch dropped")
-        self.state["generated"] = self.assemble(self.tree, f"round-{self.state.get('round', 1) + 1}")
+        self.state["generated"] = self.assemble(self.tree, f"round-{self.state.get('round', 1) + round_}")
         self.state["built"] = git(self.tree, "rev-parse", "HEAD")
-        self.state["round"] = self.state.get("round", 1) + 1
+        self.state["round"] = self.state.get("round", 1) + round_
         self.verdicts.unlink(missing_ok=True)
         del self.state["dropping"]
         self.save()
@@ -548,13 +571,18 @@ class Train:
             verified = self.state["verified"]
             if git(self.tree, "rev-parse", "HEAD^{tree}") != verified["tree"]:
                 raise Refused("tree mismatch: the built tree is not the verified one")
-            for table in MEASURED:     # the base's post-merge tables, then this run's rows over them
+            for table in MEASURED[:2]:     # the base's post-merge tables, then this run's rows over them
                 if (measured := TABLES_HOME / self.state["base"] / Path(table).name).exists():
                     shutil.copy(measured, self.tree / table)
-            done = self.python(self.tree, "-m", "tests.verdicts", "tables", str(self.verdicts),
-                               log=self.logs / "tables.log")
-            if done.returncode:
-                raise RuntimeError(f"tests.verdicts tables failed: see {self.logs / 'tables.log'}")
+            tables = [("verdicts", "tables", str(self.verdicts))]
+            if (budget := TABLES_HOME / self.state["base"] / Path(BUDGET).name).exists():
+                tables.append(("suite_budget", "lower", str(budget)))       # (keeps a branch's lower noise)
+            if (listed := self.logs / "cost-files.json").exists():          # the units the branches changed
+                tables.append(("suite_budget", "adjust", str(listed), self.cost_master()))
+            for module, *args in tables:
+                done = self.python(self.tree, "-m", f"tests.{module}", *args, log=self.logs / "tables.log")
+                if done.returncode:
+                    raise RuntimeError(f"tests.{module} {args[0]} failed: see {self.logs / 'tables.log'}")
             shrink(self.tree / KNOWN_REDS, set(verified["cleared"]))
             changed = git(self.tree, "diff", "--name-only", "HEAD").split()
             if stray := sorted(set(changed) - set(TABLES)):
@@ -652,6 +680,11 @@ class Train:
             ratchet = self.python(self.tree, "-m", "tests.suite_budget", "ratchet", log=self.logs / "ratchet.log")
             if ratchet.returncode:
                 raise RuntimeError(f"tests.suite_budget ratchet failed: see {self.logs / 'ratchet.log'}")
+            check = self.python(self.tree, "-m", "tests.suite_budget", "check")
+            if check.returncode:        # slower through code unchanged tests run: master's, not the next train's
+                OVER.mkdir(parents=True, exist_ok=True)
+                (OVER / sha).write_text(check.stdout + check.stderr, encoding="utf-8")
+                self.state["over"] = (check.stdout + check.stderr).strip()
             (TABLES_HOME / sha).mkdir(parents=True, exist_ok=True)
             for table in MEASURED:
                 shutil.copy(self.tree / table, TABLES_HOME / sha / Path(table).name)
@@ -663,11 +696,13 @@ class Train:
 
     def tables_hold(self) -> None:
         """The tests reading the tables (`schedule.FILE_TIMES`, `FILE_MEMORY`), written after verification, pass on
-        the final commit, master's failures excepted (a gate red on master blocks once it leaves its known reds)."""
+        the final commit, master's failures excepted (a gate red on master blocks once it leaves its known reds; the
+        budget's, when master is over budget already: ``OVER``)."""
         readers = run(["git", "grep", "-lE", r"\bFILE_(TIMES|MEMORY)\b", "--", "tests/test_*.py"], self.tree)
         result = finished(self.parallel({"final": (self.tree, readers.stdout.split())}, "tables"), ["final"],
                           "tables")["final"]
-        if failed := sorted(set(result["failed"]) - self.excepted()):
+        excepted = self.excepted() | ({BUDGET_GATE} if (OVER / self.state["base"]).exists() else set())
+        if failed := sorted(set(result["failed"]) - excepted):
             raise Refused(f"the run's tables fail {', '.join(failed)}: see {self.logs / 'tables-final.log'}")
 
     def tables_only(self, commit: str) -> bool:
@@ -691,6 +726,8 @@ class Train:
         parts = [f"train {self.n} {datetime.datetime.now(datetime.UTC):%Y-%m-%d %H:%M}Z base {state['base'][:10]}"]
         if state.get("postmerge"):
             parts.append(f"post-merge {state['postmerge']}")
+        if state.get("over"):
+            parts.append(f"master over the suite budget ({state['over']}): fix or revert before the next train")
         if state["phase"] == "refused":
             parts.append(f"refused: {state['refused']}")
         elif state["baseline"]:
@@ -727,7 +764,7 @@ class Train:
                 following = phases.index(phase) + 1
                 self.state["phase"] = phases[following] if following < len(phases) else "done"
             self.save()
-            if self.state["phase"] in ("done", "refused"):
+            if self.state["phase"] in ("done", "refused") or phase == "land":       # landed, then ended
                 line = self.report()
                 with (self.dir / "report.txt").open("a", encoding="utf-8") as out:
                     out.write(line + "\n")
