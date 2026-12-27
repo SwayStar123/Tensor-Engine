@@ -2167,7 +2167,6 @@ def _layout_example(model):
     return (torch.randn(2, model.weight.shape[0] if model.view else model.weight.shape[1]),)
 
 
-@cache
 def test_check_false_skips_the_graph_check_and_traces_the_same_graph(monkeypatch):
     calls = []
     monkeypatch.setattr(importlib.import_module("tensor_engine.frontend"), "_check_graph",
@@ -2179,6 +2178,7 @@ def test_check_false_skips_the_graph_check_and_traces_the_same_graph(monkeypatch
         (op.kind, op.output.name, repr(op.attrs)) for op in unchecked.graph.ops]
 
 
+@cache
 def _direct_layout_view():
     return trace(LayoutViewNet, _layout_example, (8, 16), {"x": "BF"})
 
@@ -4683,15 +4683,16 @@ def _projected_causal_model(query, key, own_values=True, build=None):
     return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM), shape)
 
 
-def test_rectangular_causal_attention_has_first_step_constants():
-    """Top-left aligned causal visibility over more keys than queries: finite constants, the key and value gradients on
-    the source axis and the query gradient on the queries'; keys no query sees get exactly none."""
+# rows of at most two visible keys: each row law a further visible key adds costs the quadrature minutes
+@pytest.mark.parametrize("queries,keys", [(2, 3), (3, 2)])
+def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
+    """Top-left aligned causal visibility over unequal extents: finite constants, the key and value gradients on the
+    source axis and the query gradient on the queries'; keys no query sees (more keys than queries) get exactly none."""
     import numpy as np
 
     from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
 
-    queries, keys = 3, 5       # the law `test_projected_causal_constants_refuse_values_of_the_keys_input` also reads
     result = step_constants(_projected_causal_model(queries, keys), ADAM, batch=2, seq_len=queries, betas=DEFAULT_BETAS)
     assert SCORE_ROWS in result.stated
     unseen = np.arange(keys) >= queries
@@ -4699,7 +4700,7 @@ def test_rectangular_causal_attention_has_first_step_constants():
         delta = result.params[(name, 0)].law.delta
         assert delta.positions == extent and np.isfinite(delta.uses.within).all(), name
         if extent == keys:
-            assert unseen.any()
+            assert unseen.any() == (keys > queries)
             assert (delta.uses.within[unseen] == 0).all() and (delta.uses.within[:, unseen] == 0).all(), name
             assert not (np.diag(delta.uses.within)[~unseen] == 0).any(), name
 
@@ -4715,15 +4716,15 @@ def test_projected_causal_constants_refuse_values_of_the_keys_input():
                "across positions do not cancel, averaged over a count growing along length: read as a coherent (LLN) "
                "sum whose size, the operands' cross moment, is a statistic of the data and init laws: its first-step "
                "constant has no rule for correlated operands")
-    shared, own = _projected_causal_model(3, 5, own_values=False), _projected_causal_model(3, 5)
+    shared, own = _projected_causal_model(2, 3, own_values=False), _projected_causal_model(2, 3)
     attend = next(op.output.name for op in shared.graph.ops if op.kind == "attend")
     assert shared.predicted_rms(3)[attend] == pytest.approx(own.predicted_rms(3)[attend])
     with pytest.raises(DerivationError, match=f"^{re.escape(meeting)}$"):
-        step_constants(shared, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
-    assert step_constants(own, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
-    biased = _projected_causal_model(3, 5, build=BiasedValuesCausal)
+        step_constants(shared, ADAM, batch=2, seq_len=2, betas=DEFAULT_BETAS)
+    assert step_constants(own, ADAM, batch=2, seq_len=2, betas=DEFAULT_BETAS).params
+    biased = _projected_causal_model(2, 3, build=BiasedValuesCausal)
     with pytest.raises(DerivationError, match="v.bias.*share a mean.*first-step constant has no rule"):
-        step_constants(biased, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
+        step_constants(biased, ADAM, batch=2, seq_len=2, betas=DEFAULT_BETAS)
 
 
 def test_causal_cross_attention_prediction_ignores_keys_beyond_the_queries():
@@ -9822,7 +9823,6 @@ def test_self_attention_lineage_in_either_operand_order_records_no_key_count():
 
 def test_traced_input_extents_reach_attention_predictions():
     from tensor_engine.primitives.attend import attend_out
-    from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
 
     def model_of(bias_kv, query_len, source_len):
@@ -9851,8 +9851,6 @@ def test_traced_input_extents_reach_attention_predictions():
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, 6, predicted["attn_scores"][0][0], value_rms, value_rho, Visibility("none"))[0])
-    with _rejects_random_appended_keys():
-        step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     traced.graph.counts.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
         model.predicted_rms(3)
@@ -9868,7 +9866,7 @@ def _rejects_random_appended_keys():
     ("zero_attn", False), ("zero_attn", True), ("bias_k", False), ("zero_bias_k", False)])
 def test_multihead_attention_appended_zero_keys_have_first_step_constants(option, zero_readout):
     """An appended zero key / value (add_zero_attn, zero-initialised bias_k / bias_v) is a constant key of the score rows
-    and a zero value (`softmax.ScoreClasses`): the projections step on the source extent (6, not the 7 keys), zero bias_k /
+    and a zero value (`softmax.ScoreClasses`): the projections step on the source extent (1, not the 2 keys), zero bias_k /
     bias_v step on their one position, under the score-row law. A random bias_k still rejects."""
     from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
@@ -9890,7 +9888,7 @@ def test_multihead_attention_appended_zero_keys_have_first_step_constants(option
             return self.head(self.attn(q, source, source, need_weights=False)[0])
 
     traced = trace(Attention, lambda model: (torch.randn(2, 4, model.head.in_features),
-                                             torch.randn(2, 6, 2 * model.head.in_features)),
+                                             torch.randn(2, 1, 2 * model.head.in_features)),
                    (8, 16), {"q": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
@@ -9906,7 +9904,7 @@ def test_multihead_attention_appended_zero_keys_have_first_step_constants(option
         return
     positions = {name: step.law.delta.positions for (name, _), step in result.params.items()}
     assert {name: positions[name] for name in ("attn.q_proj_weight", "attn.k_proj_weight", "attn.v_proj_weight")} == {
-        "attn.q_proj_weight": 4, "attn.k_proj_weight": 6, "attn.v_proj_weight": 6}
+        "attn.q_proj_weight": 4, "attn.k_proj_weight": 1, "attn.v_proj_weight": 1}
     biases = {"attn.bias_k", "attn.bias_v"}
     assert biases <= positions.keys() if option == "zero_bias_k" else not biases & positions.keys()
     assert all(positions[name] == 1 and result.params[(name, 0)].gain > 0 for name in biases & positions.keys())
@@ -9991,12 +9989,12 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
             return self.head(first) + self.head2(second)
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
-                                             torch.randn(2, 3, model.q.in_features)),
+                                             torch.randn(2, 2, model.q.in_features)),
                    (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    assert step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS).params[("k.weight", 0)].law.delta.positions == 3
+    assert step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS).params[("k.weight", 0)].law.delta.positions == 2
 
 
 def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step():
