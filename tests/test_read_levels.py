@@ -6,7 +6,6 @@ output entry, which projection's weights its gradient reaches (an entry fixes a 
 row, a key coordinate and a stack slot at once). A certified projection with a zero gradient anywhere is a failure."""
 from __future__ import annotations
 
-import contextlib
 import functools
 from dataclasses import replace
 from unittest import mock
@@ -20,6 +19,7 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.solve import position_reads
+from tests.cached import cache
 from tests.read_levels_grid import FEATURES, GRID, Programs
 
 pytestmark = pytest.mark.skipif(not core.available(), reason="the verified core is not built")
@@ -48,12 +48,16 @@ def _shape(shape: tuple, length: int) -> tuple:
     return (shape[0], *(length,) * (len(shape) - 2), shape[-1])
 
 
+@cache
+def _traced(name):
+    layout, program, shape = GRID[name]
+    return trace(lambda width: Programs(width, program), lambda m: (torch.randn(*shape),), (8, 16), {"x": layout})
+
+
 @functools.cache
 def verdicts(name: str) -> dict[str, bool]:
     """Per projection, whether the engine certifies a gradient reaches it."""
-    layout, program, shape = GRID[name]
-    graph = trace(lambda width: Programs(width, program), lambda m: (torch.randn(*shape),), (8, 16),
-                  {"x": layout}).graph
+    graph = _traced(name).graph
     reads, _ = position_reads(graph)
     return {k: (r := reads[graph.tensors[f"{k}.weight"]]).some and not r.unread for k in "pq"}
 
@@ -92,11 +96,10 @@ def test_a_certified_projection_has_an_executed_gradient(name):
 
 
 # ----- the facts the read analysis trusts, each a declaration the executed backward refutes when planted wrong ----------
-@functools.cache
+@cache
 def sites_of(name: str) -> list:
     """The executed sites of grid program ``name`` (float64, batch 2, four positions)."""
-    layout, program, shape = GRID[name]
-    traced = trace(lambda width: Programs(width, program), lambda m: (torch.randn(*shape),), (8, 16), {"x": layout})
+    traced = _traced(name)
     model, xs = liveness.executed(traced.graph, traced.base_sizes, seq=4, buffers=traced.buffers,
                                   layouts=traced.executed_layouts)
     model.tape = []
@@ -160,14 +163,11 @@ class Dropped(torch.nn.Module):
         return self.drop(self.p(x)).sum()
 
 
-def _cited(plant: bool):
-    graph = trace(Dropped, lambda m: (torch.randn(2, 4, FEATURES),), (8, 16), {"x": "BTF"}).graph
-    with _declared("dropout", lambda op, i, m: replace(m, assumes=())) if plant else contextlib.nullcontext():
-        return DROPOUT_EVAL_SUPPORT in solve._conditional_read_edges(graph)
-
-
 def test_a_certain_read_through_dropout_cites_its_eval_mode_premise():
-    assert _cited(plant=False) and not _cited(plant=True)
+    graph = trace(Dropped, lambda m: (torch.randn(2, 4, FEATURES),), (8, 16), {"x": "BTF"}).graph
+    assert DROPOUT_EVAL_SUPPORT in solve._conditional_read_edges(graph)
+    with _declared("dropout", lambda op, i, m: replace(m, assumes=())):
+        assert DROPOUT_EVAL_SUPPORT not in solve._conditional_read_edges(graph)
 
 
 def _masked_read(consumer: str, mode: str = "blocks") -> bool:
