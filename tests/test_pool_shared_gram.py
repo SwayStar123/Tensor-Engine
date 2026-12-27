@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, SGD, derive_for
+from tensor_engine.defn import memo
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.gram_softmax import moment, stein
 from tensor_engine.primitives import pool as pool_module
@@ -25,9 +26,10 @@ OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
 # (9c0bad2d9c^:tests/test_first_step_pool.py, `BUDGETS[opt, True]`), inherited, not computed: the sign step's
 # E ||G||_1 reads W_z's coupled gradient at one use's kurtosis (measured 6.0-6.7), about 10 points of W_z's 1.09-1.14;
 # the rest is open, and K = 3's 1.14 passes only on this allowance plus k SE (findings 2026-12-13). SGD: at READOUT
-# K = 3 reads 0.974-0.991 (960 seeds, SE 0.01; findings 2026-12-13); its allowance must exceed its
-# seeds' k SE (0.039)
+# K = 2 reads 0.995-1.005, K = 3 0.974-0.991 (960 seeds, SE 0.01; findings 2026-12-13); its allowance must exceed its
+# seeds' k SE (0.03, 0.039)
 BUDGETS = {"adam": 0.12, "sgd": 0.04}
+TWO_WIDTH_SGD_BUDGET = 0.03
 SEEDS = {"adam": 120, "sgd": 960}
 RMS = 1.0
 CHAIN_BASE = dict(BASE, d1=16)      # chain widths (16, 16, 32), through W_a
@@ -47,12 +49,13 @@ def _graph(rms: float, chain: bool = False, readout: float | None = READOUT, **k
 
 
 @functools.cache
-def _measured(optimizer: str):
-    g = _graph(RMS, chain=True)
+def _measured(optimizer: str, rms: float = RMS, chain: bool = True):
+    g = _graph(rms, chain)
     derivation = derive_for(g, OPTIMIZERS[optimizer], init_independent_of=("depth",))
-    return [measure_first_step(g, OPTIMIZERS[optimizer], CHAIN_BASE, {}, batch=BATCH, seq=SEQ, seed=s,
-                               derivation=derivation, groups={"all": list(g.params)})
-            for s in hashed_seeds(SEEDS[optimizer], SEED_BLOCK)]
+    with memo.scope():       # the seeds share one graph and derivation
+        return [measure_first_step(g, OPTIMIZERS[optimizer], CHAIN_BASE if chain else BASE, {}, batch=BATCH, seq=SEQ,
+                                   seed=s, derivation=derivation, groups={"all": list(g.params)})
+                for s in hashed_seeds(SEEDS[optimizer], SEED_BLOCK)]
 
 
 def _symmetric(table: dict, p: np.ndarray) -> float:
@@ -109,6 +112,30 @@ def test_maps_of_one_input_at_random_logits_match_the_executed_first_step(optimi
     sc = predict(_graph(RMS, chain=True), OPTIMIZERS[optimizer], CHAIN_BASE, {}, BATCH, SEQ)
     assert pool_module.POOLED_SHARED_INPUT in sc.stated
     assert_gains_within(sc, _measured(optimizer), lambda key: True, lambda key: BUDGETS[optimizer])
+
+
+def test_maps_of_one_input_away_from_unit_logit_rms_match_the_executed_first_step():
+    """At RMS 0.5 the pool's s^2 and s differ (at 1 both are 1): the two-width graph's SGD gains within their budget."""
+    sc = predict(_graph(0.5), SGD, BASE, {}, BATCH, SEQ)
+    assert_gains_within(sc, _measured("sgd", 0.5, False), lambda key: True, lambda key: TWO_WIDTH_SGD_BUDGET)
+
+
+class _SharedRead(Exception):
+    pass
+
+
+def test_the_shared_gram_reading_covers_logit_rms_2(monkeypatch):
+    """`predict` reads the shared-Gram moments at RMS 2 rather than refusing. Stopped there: the slot quadratures after
+    it take 15 minutes at this RMS."""
+    read = pool_module._shared_input
+
+    def stop(*args):
+        read(*args)
+        raise _SharedRead
+
+    monkeypatch.setattr(pool_module, "_shared_input", stop)
+    with pytest.raises(_SharedRead):
+        predict(_graph(2.0), SGD, BASE, {}, BATCH, SEQ)
 
 
 @pytest.mark.parametrize("chain", (False, True))
