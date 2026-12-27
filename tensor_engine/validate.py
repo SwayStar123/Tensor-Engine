@@ -583,15 +583,23 @@ class ConformanceCase:
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
     deviations: Callable[[], tuple[Deviation, ...]] = tuple     # built on use (no deviations: `tuple`)
     misses: tuple[Miss, ...] = ()
+    axis_ratios: tuple = ()                         # ((axis, ratios), ...): an axis's own ratios over kwargs'
 
     def __post_init__(self) -> None:
         if not self.allowance < SHIFT:
             raise ValueError(f"allowance {self.allowance} hides a {SHIFT} exponent shift of the case's own rule")
+        if stray := {axis for axis, _ in self.axis_ratios} - set(self.axes):
+            raise ValueError(f"ratios for {sorted(stray)}, not among the case's axes {self.axes}")
+
+    def run_kwargs(self, axis: str) -> dict:
+        """The `conformance` keywords of the run along ``axis``."""
+        return {**dict(self.kwargs), **({"ratios": dict(self.axis_ratios)[axis]} if axis in dict(self.axis_ratios)
+                                        else {})}
 
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
         graph = self.graph()
-        kwargs = dict(self.kwargs)
+        kwargs = self.run_kwargs(axis)
         step = kwargs.get("step", 1)
         if not (expected := expected_quantities(graph, first_pass=step == 1, first_step=first_step_rows(
                 step, kwargs.get("positions", ONE), axis))):
