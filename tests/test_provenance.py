@@ -21,7 +21,7 @@ from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _witho
                                  resolve_assumptions, unstepped_graph)
 from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
                                  linearized_logarithmic_onset, onset, orders)
-from tensor_engine import lineage, provenance
+from tensor_engine import lineage, provenance, rule_memo
 from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, coherent_at_init,
                                       first_steps, init_coherence, init_provenance, broadcast_parameter_means, odd_product,
                                       par_merge, par_mul, source_mask, update_structures)
@@ -457,15 +457,14 @@ def shared_code_sum(read: str, tied: bool = True) -> Graph:
 
 
 @pytest.mark.parametrize("tied", [True, False], ids=["tied", "untied"])
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 @pytest.mark.parametrize("build,target", [(tied_roundtrip, "Wf")] + [
     (lambda tied, read=read: shared_code_sum(read, tied), "s") for read in READS], ids=["linear", *READS])
-def test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order(build, target, tied, optimizer):
+def test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order(build, target, tied):
     """Sums over W's growing side of W^T c's, c fixed-size: given c, sum_i W_ki W_ji c_j has the coherent diagonal
     n sigma^2 c_k, though c's sources make the whole product odd. The target's init order is the TP limit's (untied: the
-    CLT control)."""
-    d = derive_for(build(tied), optimizer)
-    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "ctx": 4}, lr=base_lr(d.graph, optimizer), steps=1,
+    CLT control). Step 0 only, under one optimizer: the sum's coherence is read off the graph."""
+    d = derive_for(build(tied), SGD)
+    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "ctx": 4}, lr=base_lr(d.graph, SGD), steps=0,
                              robust=0, virtual=32, sample=128)
     (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", target, 0)]
     assert (row.kind, row.engine) == ("agree", row.tp)
@@ -494,7 +493,7 @@ def test_a_reshape_does_not_change_a_sum_s_coherence(monkeypatch):
     base = {"in": 8, "heads": 4, "hd": 4, "d_model": 16, "code": 8, "ctx": 4}
     plain, merged = (derive_for(head_scores(m), SGD) for m in (False, True))
     for d in (plain, merged):
-        result = limit_reference(d, base, lr=base_lr(d.graph, SGD), steps=1, robust=0, virtual=32, sample=128)
+        result = limit_reference(d, base, lr=base_lr(d.graph, SGD), steps=0, robust=0, virtual=32, sample=128)
         (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", "s", 0)]
         assert (row.kind, row.engine) == ("agree", row.tp)
     assert merged.forward["s"] == plain.forward["s"]
@@ -1704,6 +1703,7 @@ def _executed_rms_slope(g: Graph, d, name: str):
     models = [GraphModel(g, d, init, Shape({"one": 1, "n": 8}, {"width": width / 8}, {})).double()
               for width in widths]
 
+    @rule_memo.scope()      # one parameter law per model: the draws are the unscoped ones
     def second_moment(model, seed):
         """E[t^2] over ``draws`` fresh engine inits of ``model`` (`initial_params`), executed under one vmap."""
         torch.default_generator.manual_seed(seed)

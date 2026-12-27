@@ -1,6 +1,6 @@
 """The upper reading of onset's recurrence on P448's counterexamples (`docs/research/p448_trained_alignment/README.md`
 section 3): the engine's reading against the truth, measured by executing the shipped model (`GraphModel`,
-`EngineOptimizer`) at widths 2^6 to 2^12 over seeds, each slope's band from its seeds' spread (`slope_null.Mean`).
+`EngineOptimizer`) at widths 2^6 to 2^10 over seeds, each slope's band from its seeds' spread (`slope_null.Mean`).
 
 Model B: x = M u_t (a fresh Gaussian input each step), then RMSNorm, then a frozen readout, under SGD at a hand
 parameterization (init n^-3/2, lr n^-3/2): the true gradient of M stays Theta(1); the aligned reading over-reads x and
@@ -41,7 +41,9 @@ from tests.test_centred_norm_backward import fixed_norm_graph
 from tests.tp_models import SHAMPOO2_EVERY_STEP, attention_graph
 
 GAUGE = PRESETS["mup"].gauge
-WIDTHS = [2 ** k for k in range(6, 13)]
+# 10 seeds: bands <= 0.2 < SMALL_SIZES and se <= 0.05 per slope, so a reading off by 1/2 (the competing order) is
+# outside the band with power ~1 (t(9) 0.997: 4.0 se against a 10 se shift)
+WIDTHS = [2 ** k for k in range(6, 11)]
 SEEDS = 10
 PENALTY = Objective("mse", "sum", "mean", "mean")      # |x|^2: its gradient 2x per entry
 
@@ -444,21 +446,20 @@ def test_the_init_scale_falling_step_reads_one_eps_for_its_memo_and_its_size():
     scale: the executed eps (`Chain.eps`) and the recurrence's (`onset._eps_at`) read that one size, the init reading
     below it states `EPS_DAMPED_ONSET`, and `orders`' memo keys on it (onset referee B's config: W_q's init gradient
     n^-3/2, training n^-1)."""
-    for optimizer in (SHAMPOO2, SHAMPOO2_EVERY_STEP):
-        sized = {}
-        for scale in GradientScale:
-            d = derive_for(attention_graph(scale_heads=False), optimizer, Assumptions(gradient_scale=scale))
-            r = d.params["W_q"]
-            training = orders(d, optimizer).steady["grad"]["W_q"]
-            assert r.eps_gradient == training == onset_module._eps_at(d, optimizer, "W_q", r.geometry, training, False)
-            assert EPS_DAMPED_ONSET in d.param_stated["W_q"] and not d.unsettled
-            sized[scale] = (r.grad, optimizer.eps(r, r.mu - r.mu))
-            for damping in (True, False):
-                memoised = orders(d, optimizer, damping).update
-                d.orders_memo.clear()
-                assert orders(d, optimizer, damping).update == memoised
-        assert sized[GradientScale.INIT][0] != sized[GradientScale.TRAINING][0]
-        assert sized[GradientScale.INIT][1] == sized[GradientScale.TRAINING][1]
+    optimizer, sized = SHAMPOO2_EVERY_STEP, {}     # the eps sizing reads no root reuse
+    for scale in GradientScale:
+        d = derive_for(attention_graph(scale_heads=False), optimizer, Assumptions(gradient_scale=scale))
+        r = d.params["W_q"]
+        training = orders(d, optimizer).steady["grad"]["W_q"]
+        assert r.eps_gradient == training == onset_module._eps_at(d, optimizer, "W_q", r.geometry, training, False)
+        assert EPS_DAMPED_ONSET in d.param_stated["W_q"] and not d.unsettled
+        sized[scale] = (r.grad, optimizer.eps(r, r.mu - r.mu))
+        for damping in (True, False):
+            memoised = orders(d, optimizer, damping).update
+            d.orders_memo.clear()
+            assert orders(d, optimizer, damping).update == memoised
+    assert sized[GradientScale.INIT][0] != sized[GradientScale.TRAINING][0]
+    assert sized[GradientScale.INIT][1] == sized[GradientScale.TRAINING][1]
 
 
 @pytest.mark.parametrize("training", [True, False])

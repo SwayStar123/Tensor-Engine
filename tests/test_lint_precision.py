@@ -16,7 +16,7 @@ from tensor_engine.model_zoo.models import gpt, hdit_graph, mlp, multi_stream
 from tensor_engine.parameterization import UnitInit
 from tensor_engine.precision.accumulation import Rounding, op_errors
 from tensor_engine.precision import lint as precision_lint
-from tensor_engine.precision.lint import _loss_scale, _rays
+from tensor_engine.precision.lint import _loss_scale, _rays, precision_findings
 from tensor_engine.precision.quantity import Open
 from tensor_engine.precision.range import MEAN_LOSS, ZERO_INIT, Kind, Regime, Stored, stored_tensors
 from tensor_engine.precision.rounding import rounding_noise
@@ -30,6 +30,12 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 PRECISION_KINDS = ("stagnation", "range", "accumulation", "rounding", "precision unchecked")
 WEAK = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 AT_BASE = {"width": 1.0, "batch": 1.0, "tokens": 1.0}
+
+
+def precision_found(graph, optimizer, precision, training=None, derivation=None):
+    """The precision findings `lint(..., precision=...)` appends (`test_without_precision_nothing_changes`), without
+    the structural analyses beside them."""
+    return precision_findings(derivation or derive_for(graph, optimizer), optimizer, training, precision)
 
 
 def of_kind(found, kind):
@@ -57,6 +63,9 @@ def test_without_precision_nothing_changes():
     found = _mlp_findings(Precision(BF16, FP16, BF16))
     assert [f.kind for f in found] == sorted((f.kind for f in found), key=KINDS.index)
     assert [f for f in found if f.kind not in PRECISION_KINDS] == plain
+    appended = [f for f in found if f.kind in PRECISION_KINDS]
+    assert sorted(map(repr, appended)) == sorted(map(repr, precision_findings(d, ADAM, None,
+                                                                              Precision(BF16, FP16, BF16))))
     assert {f.kind for f in found if f.kind in PRECISION_KINDS} == {"stagnation", "range", "accumulation",
                                                                      "precision unchecked"}
     assert KINDS[-2:] == ("precision unchecked", "exposure") and KINDS.index("unchecked") < KINDS.index("dead")
@@ -186,8 +195,8 @@ def test_range_open_axes_keep_width():
     (n^-1, fp16: 2^30) remains checked along width; the input lookup has no whole-tensor entry law."""
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
-                 precision=Precision(FP16, FP16))
+    found = precision_found(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), Precision(FP16, FP16),
+                            training)
     unchecked = {f.reason: (f.params, f.scaling) for f in of_kind(found, "precision unchecked")
                  if f.reason.startswith("range")}
     every = ("W_h1", "W_in", "W_out"), "not checked along batch, tokens"
@@ -214,7 +223,7 @@ def test_piecewise_range_reads_each_axis():
     parts, not listed). So the eight mapping parameters' init gradients drift toward underflow along width (fp16
     W = 30: 2^30) and along both depths together (2^(30 / (1/2)) = 2^60), flagged as piecewise, with no crossing-size
     pointer."""
-    found = [f for f in of_kind(lint(hdit_graph(), SGD, precision=Precision(FP16, FP16)), "range")
+    found = [f for f in of_kind(precision_found(hdit_graph(), SGD, Precision(FP16, FP16)), "range")
              if f.reason.startswith("stored gradient entries (init)")]
     mapping = ("time_in", "map_in", "map.norm", "map.up", "map.norm2", "map.gate", "map.down", "map_out")
     (piecewise,) = [f for f in found if f.params == tuple(sorted(mapping))]
@@ -347,7 +356,7 @@ def test_loss_scale_per_regime():
     init = {t.name: t.rms for t in tensors if t.kind is Kind.GRADIENT and t.regime is Regime.INIT}
     assert init == {"embed": Mono.of(width=Fraction(-1, 2)), "ln": Mono.of(width=Fraction(-1, 2)),
                     "W_r": Mono.of(width=Fraction(1, 2))}
-    found = {f.reason.split(":")[0]: f for f in of_kind(lint(normed_graph(), SGD, precision=Precision(FP16, FP16)),
+    found = {f.reason.split(":")[0]: f for f in of_kind(precision_found(normed_graph(), SGD, Precision(FP16, FP16)),
                                                         "range") if f.reason.startswith("one loss scale")}
     trained, at_init = found["one loss scale shared by checked groups (trained)"], found[
         "one loss scale shared by checked groups (init)"]
@@ -429,8 +438,8 @@ def test_rounding_open_axes_keep_width():
     unchecked along those axes only, and the width growth (n^(1/2) and n: both positive) is still reported."""
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
-                 precision=Precision(BF16, BF16, rounding=Rounding.STOCHASTIC))
+    found = precision_found(mlp(biases=False), Chain(Elementwise(memory_class="fixed")),
+                            Precision(BF16, BF16, rounding=Rounding.STOCHASTIC), training)
     (open_,) = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("rounding")]
     assert open_.params == ("W_h1", "W_in", "W_out") and open_.scaling == "not checked along batch, tokens"
     assert open_.fix == "resolve the undetermined exponent the reason names"
@@ -451,7 +460,7 @@ def test_accumulation_of_growing_sums():
     u^-2 = 2^16 terms in bf16, swamps it from (2/u)^2 = 2^18); the readout's forward sums K ~ n aligned terms of the
     trained input (gain K, an upper-bound reading: from u^-1 = 2^8, swamps it from 2^9); the input layer's forward sum
     has a fixed length and no finding."""
-    found = of_kind(lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32, BF16)), "accumulation")
+    found = of_kind(precision_found(dense_mlp(), ADAM, Precision(FP32, FP32, BF16)), "accumulation")
     by_what = {f.reason.split(" sums")[0]: f for f in found}
     assert set(by_what) == {"weight gradient", "forward"}
     gradient, forward = by_what["weight gradient"], by_what["forward"]
@@ -463,13 +472,13 @@ def test_accumulation_of_growing_sums():
     assert forward.assumes == (TRAINED_GAIN_READING, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING,
                                SWAMPING_AT_RMS_VALUES)
     assert forward.fix.startswith("an fp32 accumulator;")
-    assert not of_kind(lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32)), "accumulation")
+    assert not of_kind(precision_found(dense_mlp(), ADAM, Precision(FP32, FP32)), "accumulation")
 
 
 def test_swamping_without_a_power_of_the_length():
     """Hard uses growing like seq beyond P_eff = 1: the weight gradient sums K = B seq terms independent only over the
     batch (gain B^(1/2) seq, `weight_gradient`), not a power of K, so no single swamping onset."""
-    found = of_kind(lint(dense_mlp(Graph(uses=Mono.of(seq=1))), ADAM, precision=Precision(FP32, FP32, BF16)),
+    found = of_kind(precision_found(dense_mlp(Graph(uses=Mono.of(seq=1))), ADAM, Precision(FP32, FP32, BF16)),
                     "accumulation")
     (gradient,) = [f for f in found if f.reason.startswith("weight gradient")]
     assert gradient.scaling == "K like B seq"
@@ -479,7 +488,7 @@ def test_swamping_without_a_power_of_the_length():
 def test_fp32_fixes_do_not_suggest_fp32():
     """Everything in fp32: stagnation keeps only the fixes whose sure-stall bound is below u/2 (Kahan, u^2/4) and SR;
     accumulation suggests pairwise summation, SR a format with more significand bits."""
-    found = lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32, FP32))
+    found = precision_found(dense_mlp(), ADAM, Precision(FP32, FP32, FP32))
     assert all("fp32 master" not in f.fix and "fp32 accumulator" not in f.fix for f in found)
     assert {f.fix.split(";")[0] for f in of_kind(found, "accumulation")} == {
         "pairwise (tree) summation: a term meets about log2 K roundings, not up to K (`docs/papers/higham_mary.md`)"}
@@ -493,7 +502,7 @@ def test_fp32_fixes_do_not_suggest_fp32():
 def test_fp8_precision():
     """e4m3 everywhere (t = 4, W = 15 binades): the hidden step stalls below u|w|/2 with u = 2^-4; the readout's
     aligned forward sum (gain K) may swamp from K = 2^4, swamps it from 2^5; running moments have no range law."""
-    found = lint(dense_mlp(), ADAM, precision=Precision(E4M3, E4M3, E4M3))
+    found = precision_found(dense_mlp(), ADAM, Precision(E4M3, E4M3, E4M3))
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward")]
     assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, swamps it from 2^5" in forward.reason
     for moment_format in (E4M3, BF16):
@@ -510,8 +519,9 @@ def test_fp8_precision():
 def test_lint_refuses_temporal_second_moment_windows(memory_class):
     optimizer = Chain(Elementwise(memory_class=memory_class))
     graph = dense_mlp()
+    derivation = derive_for(graph, optimizer)
     for fmt in (FP16, BF16, E4M3):
-        found = lint(graph, optimizer, precision=Precision(fmt, fmt))
+        found = precision_found(graph, optimizer, Precision(fmt, fmt), derivation=derivation)
         assert not [f for f in of_kind(found, "range") if f.reason.startswith("stored second moment")]
         refused = [f for f in of_kind(found, "precision unchecked")
                    if f.reason.startswith("range (second moment")]
@@ -545,7 +555,7 @@ def test_batch_statistics_sums():
     assert sums == {"mean": (k, k, (SHARED_BATCH_MEAN,)), "mean square": (k, k, ()),
                     "mean gradient": trained, "radial gradient": trained,
                     "weight gradient": (k, Mono.of(batch=Fraction(1, 2), seq=1), (TRAINED_GAIN_READING,))}
-    found = [f for f in of_kind(lint(g, ADAM, precision=Precision(FP32, FP32, BF16)), "accumulation")
+    found = [f for f in of_kind(precision_found(g, ADAM, Precision(FP32, FP32, BF16), derivation=d), "accumulation")
              if f.params == ("nrm",)]
     assert {f.reason.split(" sums")[0]: f.scaling for f in found} == dict.fromkeys(
         ("mean", "mean square", "mean gradient", "radial gradient"), "K like B seq")
@@ -570,7 +580,7 @@ def test_gpt_sums_are_all_declared():
     """Every sum of the model zoo's GPT is declared, its lookups' row gradients too: no accumulation is unchecked; the
     token table's (K like B: B x uses / vocab, both fixed) rests on `FIXED_ID_LAW`, the position table's (one position
     per sequence) on nothing."""
-    found = lint(gpt(), ADAM, sizes={"ctx": 9, "d_model": 16}, precision=Precision(BF16, BF16, BF16))
+    found = precision_found(gpt(), ADAM, Precision(BF16, BF16, BF16))
     assert not [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("accumulation:")]
     rows = {f.params: f for f in of_kind(found, "accumulation") if f.reason.startswith("row gradient")}
     assert set(rows) == {("wte",), ("wpe",)} and {f.scaling for f in rows.values()} == {"K like B"}
@@ -581,7 +591,7 @@ def test_analyses_that_cannot_run_are_unchecked():
     """Undeclared sums (mHC's Sinkhorn backward) and a missing training scale (batch and tokens, and SR at all, in one
     note): each an unchecked finding naming the analysis and why. Exponents open along batch / tokens leave width
     checked."""
-    found = lint(multi_stream(), ADAM, precision=Precision(BF16, BF16, BF16, Rounding.STOCHASTIC))
+    found = precision_found(multi_stream(), ADAM, Precision(BF16, BF16, BF16, Rounding.STOCHASTIC))
     unchecked = sorted((f.reason, f.params) for f in of_kind(found, "precision unchecked")
                        if f.reason.startswith(("accumulation:", "range: no training scale")))
     undeclared = "accumulation: sinkhorn: accumulation of its backward normalisation sums"
@@ -595,8 +605,8 @@ def test_analyses_that_cannot_run_are_unchecked():
     assert forward.scaling == "K like n"
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
-                 precision=Precision(BF16, BF16))
+    found = precision_found(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), Precision(BF16, BF16),
+                            training)
     (stall,) = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("stagnation")]
     assert stall.params == ("W_h1", "W_in", "W_out") and stall.scaling == "not checked along batch, tokens"
     assert stall.reason == "stagnation: batch, tokens: skewed response below sqrt(duration) has no scalar transfer rule"
@@ -616,7 +626,7 @@ def test_piecewise_moe_scales_read_each_axis():
     width (-1/2) but not granularity (min(0, 1/2) = 0) nor both together (min(0, 0)): it stalls along width only, and
     no piecewise row is left unchecked."""
     derivation = _moe_derivation()
-    found = lint(derivation.source, ADAM, derivation=derivation, precision=Precision(BF16, FP16))
+    found = precision_found(None, ADAM, Precision(BF16, FP16), derivation=derivation)
     (gate,) = [f for f in of_kind(found, "range") if f.reason.startswith("stored backward") and "W_gate" in f.params]
     assert gate.scaling == ("entries like min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1): toward "
                             "underflow along experts, granularity, width; along granularity and width together (power "
@@ -636,8 +646,7 @@ def test_piecewise_rounding_reads_each_axis():
     grows, granularity min(max(0, -1/2), max(0, -1)) = 0, tokens min(0, 1) = 0 and batch min(0, -1) < 0 do not. It
     is a rounding finding with no crossing size, not an unchecked piecewise row."""
     derivation = _moe_derivation()
-    found = lint(derivation.source, ADAM, derivation=derivation, training=WEAK,
-                 precision=Precision(BF16, FP16, rounding=Rounding.STOCHASTIC))
+    found = precision_found(None, ADAM, Precision(BF16, FP16, rounding=Rounding.STOCHASTIC), WEAK, derivation)
     (down,) = [f for f in of_kind(found, "rounding") if f.params == ("W_down",)]
     assert down.scaling == ("bound like min(max(1, granularity^(-1/2) n^(1/2)), max(B^-1 granularity^-1 D n, B^-1 D)), "
                             "growing along width")

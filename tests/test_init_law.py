@@ -92,10 +92,17 @@ def test_traced_init_refuses_a_model_built_at_another_scale(convolutions):
             traced.init_(Convolutions(32), rules, {"width": 64}, init_law=law)
 
 
-def test_traced_init_draws_a_transposed_embedding_orthogonal():
-    """nn.Embedding stores the engine's (d, vocab) matrix as (vocab, d); a tied head reads the same matrix."""
+@pytest.fixture(scope="module")
+def tied_gpt():
+    """(the traced tied GPT, its derivation): one trace for its two readers."""
     traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    return traced, derive(traced.graph)
+
+
+def test_traced_init_draws_a_transposed_embedding_orthogonal(tied_gpt):
+    """nn.Embedding stores the engine's (d, vocab) matrix as (vocab, d); a tied head reads the same matrix."""
+    traced, d = tied_gpt
+    rules = parameterize(d, ADAM)
     model = GPT(64, tied=True)
     traced.init_(model, rules, {"width": 64}, init_law="orthogonal")
     plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 64}, "orthogonal")}
@@ -104,11 +111,10 @@ def test_traced_init_draws_a_transposed_embedding_orthogonal():
             _assert_orthogonal(p, 1, p.shape[0], plan[name][0])
 
 
-def test_graph_model_draws_a_raw_stored_table_orthogonal():
+def test_graph_model_draws_a_raw_stored_table_orthogonal(tied_gpt):
     """A traced graph's GraphModel stores nn.Embedding's table raw, (vocab, d), and reads it through a transposing
     parameter map: the draw is orthogonal in that layout."""
-    traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    d = derive(traced.graph)
+    traced, d = tied_gpt
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, d, parameterize(d, ADAM), Shape(base, traced.ratios({"width": 32}), {}),
                        init_law="orthogonal")
@@ -175,8 +181,8 @@ def test_first_step_constants_read_the_orthogonal_readout_anisotropy(hidden):
 
 def test_orthogonal_init_changes_the_executed_readout_anisotropy_as_predicted():
     """On the executed model (gelu MLP, 512 logits behind width 64), the realised V tr(H^2) / tr(H)^2 of b_h1's Jacobian
-    to the logits differs between the laws by what `step_constants` predicts (`haar_inv_width` against
-    `readout_coherence`: 9.02 - 8.00). Each law's own moment is about twice the prediction (the activation's derivative
+    to the logits differs between the laws by the predicted `haar_inv_width` against `readout_coherence`: 9.02 - 8.00
+    (that `step_constants` reads these two, with no gelu quadrature: the test above). Each law's own moment is about twice the prediction (the activation's derivative
     spread, not counted by either); the difference cancels it, and the Gaussian recursion would predict none."""
     graph = mlp(depth=2, act="gelu", biases=True)
     d = derive_for(graph, ADAM)
@@ -184,12 +190,14 @@ def test_orthogonal_init_changes_the_executed_readout_anisotropy_as_predicted():
     shape = Shape({"in": 32, "hidden": 64, "out": 512}, {"width": 1.0}, {})
     predicted, realised, half = {}, {}, {}
     for law in ("gaussian", "orthogonal"):
-        out = step_constants(GraphModel(graph, d, rules, shape, init_law=law), ADAM, betas=DEFAULT_BETAS)
-        predicted[law] = {key[0]: p.logit_moment for key, p in out.params.items()}["b_h1"]
+        predicted[law] = 1 + 513 * (1 / 64 if law == "gaussian" else haar_inv_width(0.0, 64, 512))
         num, den = [], []
+        drawer = GraphModel(graph, d, rules, shape, init_law=law)     # redraws as a new model of the seed does
+        model = GraphModel(graph, d, rules, shape, init_law=law).double()
         for seed in range(200):
             torch.manual_seed(seed)
-            model = GraphModel(graph, d, rules, shape, init_law=law).double()
+            for name, value in drawer.initial_params().items():
+                model.params[name].data.copy_(value)
             pre = model(None, record=True, inputs={"x": torch.randn(1, 1, 32, dtype=torch.float64)})[1]["b_h1"][0]
             pre = pre.reshape(-1).requires_grad_()
             (slope,) = torch.autograd.grad(torch.nn.functional.gelu(pre).sum(), pre)

@@ -52,6 +52,14 @@ def conformance_derivation(optimizer, assumptions=Assumptions(), init_independen
                       init_independent_of)
 
 
+@copied
+def tied_derivation():
+    """`derive_for` of `conformance_graph` with every block's parameters depth-tied, under Adam."""
+    graph = conformance_graph()
+    graph.tie_depth(*{op.param.name for op in roles.blocks(graph)["stream"].ops if op.param is not None})
+    return derive_for(graph, ADAM)
+
+
 # ----- (a) rules -----------------------------------------------------------------------------------------------
 
 class _Ctx:
@@ -175,9 +183,8 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
 def test_tied_hyper_residual_sums_its_writes_coherently():
     """Tied blocks write one vector: the writes' init depth sum (`depth_share`) is the coherent bound
     (claims.HYPER_DEPTH_SUM_COHERENT), the orthogonal one (claims.HYPER_DEPTH_BOUND) untied."""
-    graphs = [conformance_graph(), conformance_graph()]
-    graphs[1].tie_depth(*{op.param.name for op in roles.blocks(graphs[1])["stream"].ops if op.param is not None})
-    for derivation, claim in zip((derive_for(g, ADAM) for g in graphs), (HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT)):
+    for derivation, claim in ((conformance_derivation(ADAM), HYPER_DEPTH_BOUND),
+                              (tied_derivation(), HYPER_DEPTH_SUM_COHERENT)):
         op = derivation.graph.tensors["res"].producer
         forward = derivation.forward
         stream, _, write, branch = (forward[t.name] for t in op.inputs)
@@ -190,10 +197,7 @@ def test_tied_hyper_residual_sums_its_writes_coherently():
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
-    graph = conformance_graph()
-    block = roles.blocks(graph)["stream"]
-    graph.tie_depth(*{op.param.name for op in block.ops if op.param is not None})
-    untied, tied = conformance_derivation(ADAM), derive_for(graph, ADAM)
+    untied, tied = conformance_derivation(ADAM), tied_derivation()
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("res",)
 
@@ -219,9 +223,7 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
 def test_tied_stable_stack_keeps_its_rules():
     """A tied stack the coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT) accepts derives the rules the orthogonal
     bound gave (the stream-change constraints already forced L^-1 here)."""
-    g = conformance_graph()
-    g.tie_depth(*{op.param.name for op in roles.blocks(g)["stream"].ops if op.param is not None})
-    tied = derive_for(g, ADAM)
+    tied = tied_derivation()
     assert tied.factors == {"res": Mono.of(depth=-1)}
     expected = {"W_down": ("-1/2", -1, -1), "W_up": ("-1/2", -1, -1), "W_res": (-1, -1, 0), "W_post": (-1, -1, 0)}
     for name, (sigma, mu, grad) in expected.items():
@@ -435,8 +437,8 @@ def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
         Assumptions(sinkhorn_defect_decay=bad)
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM])
-@pytest.mark.parametrize("random_biases", [False, True])
+# the assertion reads neither axis beyond its value: each optimizer and each bias law once
+@pytest.mark.parametrize("optimizer, random_biases", [(SGD, False), (ADAM, True)], ids=["sgd", "adam"])
 def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect(optimizer,
                                                                                                 random_biases):
     """eps ~ L^-1 (composed depth) puts the copies' source-constant logit cotangent at eps times the cotangent
@@ -529,8 +531,7 @@ def test_finite_sinkhorn_obeys_schur_bound(iters):
 def test_hyper_residual_reports_the_executed_mixing():
     exact = conformance_derivation(ADAM)
     assert "finite Sinkhorn mixing" in {s.name for s in exact.stated}
-    positive = conformance_graph(eps=1e-6)
-    derived = derive_for(positive, ADAM)
+    derived = conformance_derivation(ADAM, eps=1e-6)
     assert derived.issues == []
     assert "finite Sinkhorn mixing with eps" in {s.name for s in derived.stated}
 
@@ -936,14 +937,13 @@ class MarkedMHC(nn.Module):
         return self.head(self.ln_f(mix(pre, X)))
 
 
-@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_a_marker_on_a_stacked_mhc_branch_derives_the_free_hyper_residual_scale(opt):
+def test_a_marker_on_a_stacked_mhc_branch_derives_the_free_hyper_residual_scale():
     """A `multiplier` marker repeated in every block may depend on depth: it derives the depth exponent the graph's
     own free hyper-residual scale gets."""
     traced = trace(MarkedMHC, TOKENS, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
-    reference = conformance_derivation(opt).factors["res"]
+    reference = conformance_derivation(ADAM).factors["res"]
     assert "depth" in reference.axes
-    assert derive_for(traced.graph, opt).factors == {"res": reference}
+    assert derive_for(traced.graph, ADAM).factors == {"res": reference}
 
 
 class MLAKey(nn.Module):

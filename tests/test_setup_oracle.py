@@ -4,7 +4,7 @@ hides momentum and coupled decay), for models with free modules, multiplier mark
 constants (held at their traced value, written by setup; computed by the forward), under both gauges and every
 optimizer a stock class executes; every order of the three setup steps; and the rendered coefficients against the
 rules' exponents evaluated directly, which a rendering error shared by every leg would not survive."""
-import itertools
+import functools
 
 import pytest
 import torch
@@ -23,6 +23,10 @@ from tensor_engine.torch_bridge import param_groups as bridge_groups
 from tensor_engine.torch_model import param_groups as engine_groups
 from tests.test_batch_duration import ranged
 from tests.setup_cases import CASES, MHC, SEQ, HeldBlock, derived_case, traced_case
+
+# the legs are compared with each other, so the constants' values are free: over 2 positions (a nontrivial softmax) the
+# tied GPTs' certified unit constants take 2 core requests each instead of ~25 at their 8
+SEQ = {**SEQ, "free": 2, "marker": 2}
 
 pytestmark = pytest.mark.usefixtures("isolated_markers")
 BETAS, LR, EPS = (0.9, 0.99), 1e-2, 1e-8
@@ -147,16 +151,27 @@ def _same(got, expected, exact=False):
         _same(a, b, exact)
 
 
-@pytest.mark.parametrize("gauge", GAUGES)
-@pytest.mark.parametrize("optimizer, decay", [(ADAM, 0.1), (SGD, None)], ids=["adamw", "sgd"])
-@pytest.mark.parametrize("name", CASES)
+# the legs the tests below share (their models are only read): `_traced_leg` and `_generated_leg` of a default edit
+_traced = functools.cache(_traced_leg)
+_generated = functools.cache(_generated_leg)
+
+
+# the mHC cases (numeric constants, written before any optimizer exists; the unit refusal reads the derivation alone)
+# run under AdamW only: SGD's rendering does not read the graph and runs on every other case
+STREAM_CASES = ("numeric", "held", "computed")
+FOUR_WAY = [pytest.param(name, optimizer, decay, gauge, id=f"{name}-{label}-{gauge}")
+            for name in CASES for optimizer, decay, label in ((ADAM, 0.1, "adamw"), (SGD, None, "sgd"))
+            for gauge in GAUGES if not (optimizer is SGD and name in STREAM_CASES)]
+
+
+@pytest.mark.parametrize("name, optimizer, decay, gauge", FOUR_WAY)
 def test_graph_model_traced_stock_and_codegen_take_the_same_two_steps(name, optimizer, decay, gauge):
     if (name, gauge) in REFUSED:
         _refused_alike(name, optimizer, gauge, decay)
         return
-    _, _, engine, _ = _traced_leg(name, optimizer, gauge, decay, stock=False)
-    _, _, stock, _ = _traced_leg(name, optimizer, gauge, decay, stock=True)
-    generated, _ = _generated_leg(name, optimizer, gauge, decay)
+    _, _, engine, _ = _traced(name, optimizer, gauge, decay, stock=False)
+    _, _, stock, _ = _traced(name, optimizer, gauge, decay, stock=True)
+    generated, _ = _generated(name, optimizer, gauge, decay)
     _same(stock, generated, exact=True)         # one runtime, one plan, one torch class
     _same(engine, stock)                        # EngineOptimizer's step is the stock class's
     _same(_graph_model_leg(name, optimizer, gauge, decay, *_initialised(name, optimizer, gauge))[0], engine)
@@ -165,12 +180,12 @@ def test_graph_model_traced_stock_and_codegen_take_the_same_two_steps(name, opti
 def test_the_oracle_fails_on_a_planted_coefficient_and_a_planted_update():
     """Not vacuous: a group's lr off by 0.1% in the generated module, or torch.optim.Adam (decay coupled into the
     gradient) run in place of AdamW, each fails the comparison it would hide in."""
-    _, _, stock, _ = _traced_leg("mlp", ADAM, "mup", 0.1, stock=True)
+    _, _, stock, _ = _traced("mlp", ADAM, "mup", 0.1, stock=True)
     off, _ = _generated_leg("mlp", ADAM, "mup", 0.1, plant=lambda runtime: runtime["GROUPS"][0].update(
         lr=runtime["GROUPS"][0]["lr"] * 1.001))
     with pytest.raises(AssertionError):
         _same(stock, off, exact=True)
-    _, _, engine, _ = _traced_leg("mlp", ADAM, "mup", 0.1, stock=False)
+    _, _, engine, _ = _traced("mlp", ADAM, "mup", 0.1, stock=False)
     _, _, coupled, _ = _traced_leg("mlp", ADAM, "mup", 0.1, stock=True, stock_class=torch.optim.Adam)
     with pytest.raises(AssertionError):
         _same(engine, coupled)
@@ -231,7 +246,7 @@ def test_the_rendered_coefficients_are_the_rules_exponents_at_the_target(name, o
 
 def test_stock_sgd_refuses_decoupled_decay_that_the_engine_legs_take():
     """Under SGD with weight decay, Traced + EngineOptimizer and GraphModel agree, and no stock group is emitted."""
-    _, _, engine, _ = _traced_leg("mlp", SGD, "mup", 0.1, stock=False)
+    _, _, engine, _ = _traced("mlp", SGD, "mup", 0.1, stock=False)
     _same(_graph_model_leg("mlp", SGD, "mup", 0.1, *_initialised("mlp", SGD, "mup"))[0], engine)
     with pytest.raises(UnsupportedMeasurementError, match="before its momentum"):
         _traced_leg("mlp", SGD, "mup", 0.1, stock=True)
@@ -302,18 +317,15 @@ def test_a_moved_numeric_constant_is_its_exact_value_rounded_once_by_every_consu
     assert [block.eps for block in model.blocks] == [1e-6 * (1 / 9)] * 9
 
 
-@pytest.mark.parametrize("gauge", GAUGES)
-@pytest.mark.parametrize("name", CASES)
+@pytest.mark.parametrize("name, gauge", [(name, gauge) for name in CASES for gauge in GAUGES
+                                         if (name, gauge) not in REFUSED])   # refused: the four-way test's own call
 def test_every_order_of_the_setup_steps_gives_the_same_outputs_gradients_and_weights(name, gauge):
-    if (name, gauge) in REFUSED:
-        _refused_alike(name, ADAM, gauge, 0.1)
-        return
-    orders = list(itertools.permutations(("init", "apply", "groups")))
-    orders = [order for order in orders if order[0] == "apply"]     # both refuse the others (`test_setup_path`)
-    traced_runs = [_traced_leg(name, ADAM, gauge, 0.1, stock=True, order=order)[2] for order in orders]
-    generated_runs = [_generated_leg(name, ADAM, gauge, 0.1, order=order)[0] for order in orders]
-    for run in traced_runs[1:] + generated_runs:
-        _same(run, traced_runs[0], exact=True)
+    # apply must come first (the other orders are refused: `test_setup_path`), so one order besides the default,
+    # against the default order's stock run (which the four-way test above holds equal to the generated one)
+    default = _traced(name, ADAM, gauge, 0.1, stock=True)[2]
+    order = ("apply", "groups", "init")
+    _same(_traced(name, ADAM, gauge, 0.1, stock=True, order=order)[2], default, exact=True)
+    _same(_generated(name, ADAM, gauge, 0.1, order=order)[0], default, exact=True)
 
 
 @pytest.mark.parametrize("optimizer, decay", [(ADAM, 0.1), (SGD, None)], ids=["adamw", "sgd"])

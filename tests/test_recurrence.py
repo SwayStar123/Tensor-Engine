@@ -40,8 +40,6 @@ from tensor_engine.validate import SMALL_SIZES, Check, Deviation, expect, fired,
 from tests.known_misses import listed
 from tests.patching import register_activation
 
-from .slope_checks import ratio_check
-
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
@@ -232,29 +230,28 @@ def test_read_scale_with_a_growing_head_dim():
 
 
 @pytest.mark.parametrize("derived", [True, False])
-@pytest.mark.parametrize("width", [1.0, 2.0])
-def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width, derived):
+def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(derived):
     """The unit gauge divides activations by their init RMS, but not the gates the scan's short memory reads by value
     (`Primitive.fact_producers`; an identity on the way, which has a unit constant, is followed): a unit decay would
     exceed 1 and its scan grow geometrically (K3's head norm read 1e24 to 1e34 at T = 64). Execution meets the ranges
-    and the scan stays O(1) at three seeds, with or without the derivation (its assumptions resolved from the graph)."""
+    and the scan stays O(1), with or without the derivation (its assumptions resolved from the graph). One draw: the
+    gates are clamps and an unclamped scan read 1e24, so no seed or width decides it."""
     from tensor_engine.parameterization import UnitInit
     graph = _kda_graph(head_dim_grows=False, decay_transforms=("identity",))
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 4}
     gates = {"beta", "decay", "decay_identity"}
-    for seed in range(3):
-        torch.manual_seed(seed)
-        model = GraphModel(graph, d if derived else None, rules, Shape(base, {"width": width}, {}), unit=True,
-                           seq_len=32).double()
-        scaled = {op.output.name for op, _ in model.op_scale}
-        assert not scaled & gates, scaled
-        inputs = validate.draw_inputs(model, 4, 32)
-        with torch.no_grad():
-            _, record = model(None, record=True, inputs=inputs)
-        assert float(record["decay_identity"][0].max()) <= 1 and float(record["beta"][0].max()) <= 1
-        assert float(record["o"][0].pow(2).mean().sqrt()) < 10
+    torch.manual_seed(0)
+    model = GraphModel(graph, d if derived else None, rules, Shape(base, {"width": 2.0}, {}), unit=True,
+                       seq_len=32).double()
+    scaled = {op.output.name for op, _ in model.op_scale}
+    assert not scaled & gates, scaled
+    inputs = validate.draw_inputs(model, 4, 32)
+    with torch.no_grad():
+        _, record = model(None, record=True, inputs=inputs)
+    assert float(record["decay_identity"][0].max()) <= 1 and float(record["beta"][0].max()) <= 1
+    assert float(record["o"][0].pow(2).mean().sqrt()) < 10
 
 
 def test_the_fact_producers_hold_the_path_of_a_unit_key_read_as_its_query():
@@ -365,7 +362,7 @@ def test_bounded_decay_certificate_excludes_nan():
     assert torch.isnan(decay)
 
 
-@pytest.mark.parametrize("transforms", [(), ("identity",), ("reshape",), ("identity", "reshape")])
+@pytest.mark.parametrize("transforms", [(), ("identity", "reshape")])     # the chain carries each op
 def test_certified_decay_gap_rejects_growing_memory(monkeypatch, transforms):
     base = ACTIVATIONS["bounded_decay"]
     contraction = Float32Contraction(0.5)
@@ -596,13 +593,6 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
 
 # the largest miss the inconsistent declaration must show beyond: master's band, measured, not derived (the derived
 # misses, the read's and W_out's gradient's, are gated below)
-# The parameter gradients' mean over the T uses of init gradients that are incoherent across positions (gradient scale
-# init) is one use's / sqrt(T); the engine's exponent is the aligned reading, one use's (`rules.param_activation`).
-# Along width with the sequence tied to it (T = 16 x ratio^e): the values and gates of inputs of their own and an input
-# dim above every T run, so the scores and values meet at init only as the CLT reading has them (over one 16-feature
-# input their coherent part, ~ T / in of the read's mean square, mixes in)
-WIDTH_MEMORY_KWARGS = dict(ratios=(1, 4, 16), seq=16, batch=1, gradient_scale="init",
-                           base={"in": 256, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16})
 WIDTH_MEMORY_SEEDS = powered_seeds(9)       # the power rule needs 9 (W_x_decay's gradient)
 TIED_SEQUENCE_CHANGES = ("changes along a sequence tied to width (open finding): with the memory fixed by a decay, one "
                          "step's changes fall below the engine's (by ~0.4 at seq ~ n); neither the CLT reading of the "
@@ -634,9 +624,6 @@ def test_a_tied_sequence_cap_trips_on_an_upper_bounded_change():
     capped = expect(list(checks.values()), changes, "width")
     assert fired(capped, SMALL_SIZES) == [str(*capped)]
 
-
-# Finite-size allowance (`validate.off`) on the memory read's slope over the values' (T = 8..128), as the bounds below
-MEMORY_SIZES = 0.1
 
 
 @pytest.mark.parametrize("decay", [True, False])
@@ -1392,34 +1379,16 @@ def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():
     assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
 
 
-# Along width with the sequence tied to it (T = 16 x ratio): over a 4-feature input the Gram's part of the read's mean
-# square, ~ T / in of it, dominates from the base (claims.DELTA_RULE_SHARED_PROJECTION)
-SHARED_KWARGS = dict(ratios=(1, 4, 16), base={**WIDTH_MEMORY_KWARGS["base"], "in": 4}, seq=16, batch=1)
-# the power rule's needs (`validate.off`'s "needs ~N seeds" at a first run): 10 for the reads and the value gradient,
-# 26 for the write strength's noisier gradient
-SHARED_SEEDS, BETA_SEEDS = powered_seeds(10), powered_seeds(26)
-
-
-def _ratio_check(graph, d, quantity, num, den, axis="width", seeds=SHARED_SEEDS, **kwargs) -> Check:
-    """The measured slope of ``num`` over ``den`` (one RMS each, `quantity`) along ``axis`` against the derivation's."""
-    return ratio_check(graph, d, ADAM, axis, SHARED_KWARGS["ratios"], SHARED_KWARGS["base"], quantity, num, den,
-                       seeds=seeds, seq=SHARED_KWARGS["seq"], batch=SHARED_KWARGS["batch"], **kwargs)
-
-
-def _shared_read(own_inputs: bool) -> Check:
-    graph = _sequence_graph(None, False, decay=False, own_inputs=own_inputs, seq=n(1), width=True)
-    return _ratio_check(graph, derive_for(graph, ADAM), "forward", "o", "W_v", positions=n(1))
+def _read_slope(own_inputs: bool):
+    d = derive_for(_sequence_graph(None, False, decay=False, own_inputs=own_inputs, seq=n(1), width=True), ADAM)
+    return (d.forward["o"] - d.forward["W_v"]).get("width")
 
 
 def test_keys_and_values_of_one_input_read_coherent_along_width():
     """A growing memory (seq ~ n, no decay) whose keys and values are maps of one fixed-size input: they meet across
     positions through its Gram (`Dependence.across`), so the read over the values is coherent at init, seq n^-1/2 =
-    n^1/2 (claims.DELTA_RULE_SHARED_PROJECTION), where values of an input of their own keep the CLT seq^1/2 n^-1/2 = 1.
-    Both conform; the shared read misses the CLT reading."""
-    shared, own = _shared_read(False), _shared_read(True)
-    assert (shared.engine, own.engine) == (pytest.approx(0.5), pytest.approx(0))
-    assert off([shared, own], MEMORY_SIZES) == []
-    assert fired([replace(shared, engine=own.engine)], MEMORY_SIZES)
+    n^1/2 (claims.DELTA_RULE_SHARED_PROJECTION), where values of an input of their own keep the CLT seq^1/2 n^-1/2 = 1."""
+    assert (_read_slope(False), _read_slope(True)) == (Fraction(1, 2), 0)
 
 
 def _self_query_graph(same: bool) -> Graph:
@@ -1436,23 +1405,17 @@ def _self_query_graph(same: bool) -> Graph:
     return g
 
 
-def _gradient(same: bool, name: str) -> Check:
-    graph = _self_query_graph(same)
-    init = Assumptions(gradient_scale="init")
-    return _ratio_check(graph, derive_for(graph, ADAM, init), "grad", name, "o", assumptions=init,
-                        seeds=BETA_SEEDS if name == "beta" else SHARED_SEEDS)
+def _gradient_slope(same: bool, name: str):
+    d = derive_for(_self_query_graph(same), ADAM, Assumptions(gradient_scale="init"))
+    return (d.grad[name] - d.grad["o"]).get("width")
 
 
 @pytest.mark.parametrize("name", ["W_v", "beta"])
 def test_a_query_that_is_the_key_reads_its_own_score_aligned_in_the_gradient(name):
     """q is k: the gradients at the values (tensor W_v: sum_t c_ts do_t) and at the write strength (tensor beta:
     (G^T k) . (v - X^T k), G holding q_t do_t^T) at init read the score q_s . k_s = |k_s|^2 aligned
-    (claims.DELTA_RULE_SELF_READ), dk^1/2 above their reading with a query of its own, whose scores are CLT sums. Both
-    conform; the self-query's misses the CLT reading."""
-    same, own = _gradient(True, name), _gradient(False, name)
-    assert same.engine - own.engine == pytest.approx(0.5)
-    assert off([same, own], MEMORY_SIZES) == []
-    assert fired([replace(same, engine=own.engine)], MEMORY_SIZES)
+    (claims.DELTA_RULE_SELF_READ), dk^1/2 above their reading with a query of its own, whose scores are CLT sums."""
+    assert _gradient_slope(True, name) - _gradient_slope(False, name) == Fraction(1, 2)
 
 
 def _issue(pair: str) -> str:

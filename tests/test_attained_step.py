@@ -39,6 +39,23 @@ def _attained(stated):
     return {name for name, s in stated.items() if ATTAINED_STEP_MAGNITUDE in s}
 
 
+def _selected(graph, optimizer) -> dict:
+    """Each parameter's update assumptions as a derivation states them (`test_a_derivation_states_each_updates_
+    assumptions`), read without solving the graph."""
+    geometry = param_geometry(graph)
+    return {name: optimizer.assumptions_for(param, geometry[name]) for name, param in graph.params.items()}
+
+
+def test_a_derivation_states_each_updates_assumptions():
+    """`Derivation.param_stated` carries `Optimizer.assumptions_for`'s attainment: every parameter of a damped step (a
+    bias and a gain included), none of SGD's."""
+    for graph, optimizer in ((mlp(), ADAM), (mlp(), SGD), (deep_transformer(biases=True), DUAL)):
+        stated = derive_for(graph, optimizer).param_stated
+        assert set(stated) == set(graph.params)
+        assert _attained(stated) == _attained(_selected(graph, optimizer)) == (
+            set() if optimizer is SGD else set(graph.params)), optimizer.name
+
+
 def test_the_decision_per_executed_variant():
     """Resting on it: damped (eps enters the step; Muon's scale-free input capture does not cover its damping) or
     gradient-free (a sign or normalised step of degree 0, undamped Lion, LARS). Only a step that scales with the
@@ -86,7 +103,7 @@ def _check_attainment(graph, optimizer) -> set:
     """Each parameter states `attained step magnitude` iff eps reaches its executed step or the step is gradient-free.
     Returns the expectations seen."""
     geometry = param_geometry(graph)
-    stated = derive_for(graph, optimizer).param_stated
+    stated = _selected(graph, optimizer)
     assert stated, optimizer.name
     seen = set()
     for name, assumptions in stated.items():
@@ -151,15 +168,15 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     vectors = {name for name, p in small.params.items() if not p.is_matrix}
     for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, ADAMUON, Sphere(ADAM), Sphere(MUON),
                       Chain(Grafted(FIXED_ADAM, Orthogonal())), ROWS_MOMENT, NORMUON):
-        assert _attained(derive_for(small, optimizer).param_stated) == every, optimizer.name
+        assert _attained(_selected(small, optimizer)) == every, optimizer.name
     for optimizer in (MUON, Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
                       Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual")):
-        stated = derive_for(small, optimizer).param_stated
+        stated = _selected(small, optimizer)
         assert _attained(stated) == every, optimizer.name
         assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name in every - vectors), optimizer.name
-    assert _attained(derive_for(small, SGD).param_stated) == set()
+    assert _attained(_selected(small, SGD)) == set()
     for optimizer in (LION, Sphere(LION)):
-        assert _attained(derive_for(small, optimizer).param_stated) == every, optimizer.name  # a sign may cancel to zero
+        assert _attained(_selected(small, optimizer)) == every, optimizer.name  # a sign may cancel to zero
     # grafts the rules accept: both parts damp alike, or one part is undamped
     for graft, attained in ((Grafted(FIXED_ADAM, Elementwise(moment="rows", memory_class="fixed")), every),
                             (Grafted(FIXED_ADAM, Rotated(rank="one", spread=1, memory_class="fixed")), every),
@@ -168,7 +185,7 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
                             (Grafted(Orthogonal(), Identity(memory_class="fixed")), every),
                             (Grafted(Identity(memory_class="fixed"), Orthogonal()), every - vectors)):
         for optimizer in (Chain(graft), Chain(UnitRMS(graft, by="actual"), "rms")):
-            assert _attained(derive_for(small, optimizer).param_stated) == attained, optimizer.name
+            assert _attained(_selected(small, optimizer)) == attained, optimizer.name
     columns = Grafted(Orthogonal(), Dual(kind="columns"))
     assert UNCERTIFIED_INPUT_CAPTURE in UnitRMS(columns).assumes and ORTHOGONAL_INPUT_CAPTURE not in columns.assumes
     assert columns.needs_attained_step and UnitRMS(columns).needs_attained_step
@@ -180,7 +197,7 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     kinds = {name: geometry.norm.kind for name, geometry in param_geometry(graph).items()}
     assert {"sign", "spectral", "columns"} <= set(kinds.values())
     # sign: gradient-free; spectral and columns: damped
-    stated = derive_for(graph, DUAL).param_stated
+    stated = _selected(graph, DUAL)
     assert _attained(stated) == set(kinds)
     assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name, kind in kinds.items() if kind == "spectral")
 
@@ -192,7 +209,7 @@ def test_a_rows_moment_states_attainment_and_forwards_no_unit_rows():
     matrices = {name for name, p in graph.params.items() if p.is_matrix}
     normuon_one = Chain(with_settings(NORMUON_STEP, rank="one"), "normuon_rank_one")
     for optimizer in (ROWS_MOMENT, NORMUON, normuon_one):
-        stated = derive_for(graph, optimizer).param_stated
+        stated = _selected(graph, optimizer)
         assert all(ATTAINED_STEP_MAGNITUDE in stated[name] for name in matrices), optimizer.name
     geometry = param_geometry(graph)
     assert not PostSecondMoment(Orthogonal(), "rows").unit_rows(geometry["W_out"])     # the hook: D Q is no multiple
@@ -507,13 +524,16 @@ def test_a_parameter_on_a_manifold_states_the_uncertified_capture():
     attainment and gets no capture certificate."""
     graph = deep_transformer(biases=True)
     geometry = param_geometry(graph)
+    d = derive_for(graph, Sphere(MUON))
     for optimizer in (Sphere(MUON), Sphere(MUON, per="row"), Sphere(MUON, per="row", step="raw")):
-        d = derive_for(graph, optimizer)
+        stated = d.param_stated if optimizer == Sphere(MUON) else _selected(graph, optimizer)
         on = {name for name, p in graph.params.items() if optimizer.manifold_for(p, geometry[name]) is not None}
-        assert on and not set(d.capture) & on, optimizer.name
+        assert on
         for name in on:
-            assert UNCERTIFIED_INPUT_CAPTURE in d.param_stated[name] and ATTAINED_STEP_MAGNITUDE in d.param_stated[name]
-            assert ORTHOGONAL_INPUT_CAPTURE not in d.param_stated[name]
+            assert {UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE} <= set(stated[name]), (optimizer.name, name)
+            assert ORTHOGONAL_INPUT_CAPTURE not in stated[name]
+    assert not set(d.capture) & {n for n, p in graph.params.items()
+                                 if Sphere(MUON).manifold_for(p, geometry[n]) is not None}
 
 
 # ----- the checks catch mis-declarations -------------------------------------------------------------------------------
@@ -553,7 +573,6 @@ def test_a_sign_step_on_a_bias_or_gain_states_attainment_and_sgd_does_not():
     """Lion's sign argument may cancel to zero, so every parameter (a bias and a norm gain included, which carry no
     matrix noncancellation) states it; SGD's step scales with the gradient and does not."""
     graph = deep_transformer(biases=True)
-    vectors = {name for name, p in graph.params.items() if not p.is_matrix}
-    assert vectors
-    assert _attained(derive_for(graph, LION).param_stated) == set(graph.params)
-    assert not _attained(derive_for(graph, SGD).param_stated)
+    assert any(not p.is_matrix for p in graph.params.values())
+    assert _attained(_selected(graph, LION)) == set(graph.params)
+    assert not _attained(_selected(graph, SGD))

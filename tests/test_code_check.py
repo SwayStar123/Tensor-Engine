@@ -1026,7 +1026,8 @@ def test_read_log_exceptions_match_builder_code_once_the_read_log_exists():
     """Each agreed exception names a reach-around the builder makes; vacuous until #443 adds the read log."""
     if not (code_check.ROOT / code_check.ACCESSOR).exists():
         return
-    project = code_check.Project(code_check.load(code_check.ROOT))
-    src = project.sources["tensor_engine/frontend.py"]
+    path = "tensor_engine/frontend.py"       # the reaches and their resolution are the module's own: parse it alone
+    src = code_check.Source(path, (code_check.ROOT / path).read_text(encoding="utf-8"))
+    project = code_check.Project({path: src})
     found = {(v.path, ".".join(v.scope.split(".")[:2]), form) for v, form in code_check.read_log_reaches(project, src)}
     assert set(code_check.READ_LOG_EXCEPTIONS) <= found, "stale read-log exceptions"

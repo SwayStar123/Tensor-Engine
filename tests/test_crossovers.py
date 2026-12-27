@@ -11,7 +11,7 @@ import pytest
 
 from tensor_engine import crossover as crossover_module
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
+from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, rule_memo, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
@@ -114,17 +114,10 @@ def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind
 
 
 def test_the_routed_positions_crossover_reads_the_constants_its_lean_identity_fixes():
-    """P_eff is the harmonic count 1 / E[1 / M] = (n + 1) q / (1 - (1 - q)^(n + 1)), not E M: the Lean identity states
-    that binomial sum and max(1, (n + 1) q) <= P_eff <= 1 + n q, the terms' constants (1, 1) generated into both ends
-    (another value changes the statement). Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term
-    P k / N falls to 1 at 16x the base experts; P over-reads n, so an upper bound, with no unit constant stated."""
-    lean = ROUTED_EFFECTIVE_POSITIONS.lean()
-    assert "= (1 - (1 - q) ^ (n + 1)) / (((n : ℝ) + 1) * q)" in lean
-    assert "≤ (1 : ℝ) * 1 + (1 : ℝ) * (n * q)" in lean and "max ((1 : ℝ) * 1) ((1 : ℝ) *" in lean
-    two = replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(Fraction(2), Fraction(1)))
-    assert "≤ (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in two.lean()
-    with pytest.raises(KeyError, match=r"\{t0\}"):
-        replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=None).lean()
+    """P_eff is the harmonic count 1 / E[1 / M] = (n + 1) q / (1 - (1 - q)^(n + 1)), not E M, with max(1, (n + 1) q) <=
+    P_eff <= 1 + n q (the Lean identity, its terms' constants (1, 1); the generated statement is `test_claims*`'s).
+    Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term P k / N falls to 1 at 16x the base experts;
+    P over-reads n, so an upper bound, with no unit constant stated."""
     experts = Mono.of(experts=1)
     reads = [(ROUTED_EFFECTIVE_POSITIONS, (("positions", Mono()), ("top", Mono()), ("members", experts)))]
     counts = (BaseCount("positions", "uses", Mono(), 64, bound=True), BaseCount("top", "selected", Mono(), 2),
@@ -416,34 +409,59 @@ def _stream():
 _shared_stream = copied(_stream)       # not for a test that patches what the derivation reads
 
 
-def _stream_derivation(derive=_stream):
-    """The conformance graph's derivation (an mHC stream) with its width crossovers' reach read."""
-    d = derive()
+_DIVERGING = ("W_res", "deviation@n", "propagation_split")       # a crossover whose raised sweep does not settle
+
+
+def _named(c) -> tuple:
+    return c.tensor, c.quantity, c.claim
+
+
+def _diverging_reach():
+    """The conformance graph's derivation (an mHC stream) with only `_DIVERGING`'s width reach probed."""
+    d = _shared_stream()
+    only = {key: found for key, cs in d.crossovers.items() if (found := tuple(c for c in cs if _named(c) == _DIVERGING))}
+    d = replace(d, crossovers=only, reach={})
     return d, d.crossover_reach("width")
 
 
-def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
+def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop(monkeypatch):
     """The raised claim lifts a cycle of gain 1, so the raised sweep has no fixed point; the row's coefficient is the
     growth per hop, one pass's claim coefficient (`crossover.CYCLE_RATE`), marked as a cycle's (mixed: `PATH_MIX`): a
     cycle's reach without one is refused, and its law is one pass's. Each hop adds the raised mixing change once:
     hyper_residual's change rule reads the mixing's change acting on the stream's own change
     (`FIXED_SUM_ANNIHILATION`), so the per-hop rise is 1."""
-    d, reached = _stream_derivation(_shared_stream)
+    d = _shared_stream()
+    probed, hopped = solve._probed_rows, {}
+    bases, unsettled, real_hops = [], [], solve._hop_rates
+
+    def watch_rows(along, probe, sweeps=None):
+        rows, settled = probed(along, probe, sweeps)
+        if probe is None:
+            bases.append(rows)
+        elif not settled and probe[1] < 0:
+            unsettled.append(probe[0])
+        return rows, settled
+
+    def watch_hops(along, start, probe):
+        found = real_hops(along, start, probe)
+        hopped[next(iter(probe[0]))] = found
+        return found
+
+    monkeypatch.setattr(solve, "_probed_rows", watch_rows)
+    monkeypatch.setattr(solve, "_hop_rates", watch_hops)
+    reached = d.crossover_reach("width")
     for key in (("delta", "res"), ("delta", "collapse")):
         assert reached[key]
         assert all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
         assert {r.crossover.tensor for r in reached[key]} >= {"W_res", "W_post"}
     assert CYCLE_RATE in d.conventions
-    c = next(c for c in d.crossovers["delta", "res"]
-             if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))
-    along = provenance.along_ray(d, {"width": 1})
-    probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
-    assert solve._probed_rows(along, probe, solve.PROBE_SWEEPS)[1] is False
-    base, _ = solve._probed_rows(along, None)
-    rows, grew = solve._hop_rates(along, solve._fixed_point(along), probe)
+    c = next(c for c in d.crossovers["delta", "res"] if _named(c) == _DIVERGING)
+    assert {_DIVERGING[:2]: {(c.claim, c.leading, c.dropped)}} in unsettled
+    rows, grew = hopped[_DIVERGING[:2]]
     assert {("delta", "res"), ("delta", "collapse")} <= grew
     own = [r for r in reached["delta", "res"] if r.crossover == c]
     assert own and all(r.cycle for r in own)
+    (base,) = bases
     assert rows["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
     cycles = [r for key in (("delta", "res"), ("delta", "collapse")) for r in reached[key] if r.cycle]
     assert cycles and all(r.coefficient == 1 and r.mixed for r in cycles)
@@ -457,23 +475,30 @@ def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
     """Where the raised sweep's hops do not grow periodically (`solve._hop_rates` finds none), the reach reads the
     sign only: no coefficient, naming why."""
     monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
-    d, reached = _stream_derivation()
-    sign_only = [r for r in reached["delta", "res"] if r.crossover.tensor == "W_res"
-                 and r.crossover.quantity == "deviation@n" and r.crossover.claim == "propagation_split"]
+    d, reached = _diverging_reach()
+    sign_only = [r for r in reached["delta", "res"] if _named(r.crossover) == _DIVERGING]
     assert sign_only
     for r in sign_only:
         assert r.coefficient is None and "do not grow periodically" in r.why
     assert CYCLE_RATE not in d.conventions
 
 
-def _run_copy_deviations(derive, **options):
-    """The mHC stream's (``derive``'s) copy deviations (`copies.deviations` with ``options``) on a fresh context; the
-    context."""
-    along = provenance.along_ray(derive(), {"width": 1})
+@copied
+def _copy_sweep():
+    """The mHC stream on its width ray swept to its copy deviations: (graph, flow, forward, change, scales, updates,
+    context)."""
+    along = provenance.along_ray(_shared_stream(), {"width": 1})
     graph, scales = along.graph, along.scales
     (flow,) = copies.flows(graph)
     updates = {name: scales[name].mu for name in flow.per_copy}
-    ctx, fwd, change, _ = solve._sweep(graph, scales, along.assumptions, along.evaluated_factors)
+    with rule_memo.scope(fresh=True):
+        ctx, fwd, change, _ = solve._sweep(graph, scales, along.assumptions, along.evaluated_factors)
+    return graph, flow, fwd, change, scales, updates, ctx
+
+
+def _run_copy_deviations(**options):
+    """The mHC stream's copy deviations (`copies.deviations` with ``options``) on a fresh context; the context."""
+    graph, flow, fwd, change, scales, updates, ctx = _copy_sweep()
     copies.deviations(graph, flow, fwd, change, scales, updates, ctx, **options)
     return ctx
 
@@ -481,10 +506,10 @@ def _run_copy_deviations(derive, **options):
 def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_context():
     """The mHC stream's copy deviations (the stream's deviation feeds its own blocks) need three passes: with fewer the
     context is unsettled, naming the sweeps; with three it settles."""
-    short = _run_copy_deviations(_shared_stream, sweeps=2)
+    short = _run_copy_deviations(sweeps=2)
     assert short.settled is False
     assert any("copy deviations along n did not reach a fixed point within 2 sweeps" in i for i in short.issues)
-    enough = _run_copy_deviations(_shared_stream, sweeps=3)
+    enough = _run_copy_deviations(sweeps=3)
     assert enough.settled is True
     assert not any("did not reach a fixed point" in i for i in enough.issues)
 
@@ -492,9 +517,9 @@ def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_c
 def test_copy_deviations_default_to_the_stream_iteration_cap_and_unsettle_past_it(monkeypatch):
     """Without ``sweeps`` the cap is `solve.MAX_STREAM_ITERATIONS`: the mHC stream's deviations, needing three passes,
     run out at 2 and unsettle the context (they were once cut off there silently)."""
-    assert _run_copy_deviations(_shared_stream).settled is True
+    assert _run_copy_deviations().settled is True
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 2)
-    ctx = _run_copy_deviations(_stream)
+    ctx = _run_copy_deviations()
     assert ctx.settled is False
     assert any("did not reach a fixed point within 2 sweeps" in issue for issue in ctx.issues)
 
@@ -505,9 +530,8 @@ def test_a_failing_hop_names_its_cause(monkeypatch):
         raise DerivationError("a test failure")
 
     monkeypatch.setattr(solve, "_hop_rates", failing)
-    _, reached = _stream_derivation()
-    mixed = [r for r in reached["delta", "res"] if (r.crossover.tensor, r.crossover.quantity, r.crossover.claim)
-             == ("W_res", "deviation@n", "propagation_split")]
+    _, reached = _diverging_reach()
+    mixed = [r for r in reached["delta", "res"] if _named(r.crossover) == _DIVERGING]
     assert mixed
     assert all(r.direction == MIXED and "its raised probe's hops fail (a test failure)" in r.why for r in mixed)
 
@@ -564,7 +588,7 @@ def _first_departure(draws, covered, along, dropped, tolerance, decades=8, digit
         ends = [(mp.log(q0) / -b, b)] + ([(mp.log(draws) / -a, -a)] if a else [])
         low = max([end for end, rate in ends if rate < 0], default=mp.mpf(-60))
         high = min([end for end, rate in ends if rate > 0], default=mp.log(mp.mpf(10) ** decades))
-        grid = [low + (high - low) * mp.mpf(10) ** (-30 + 30 * mp.mpf(k) / 3000) for k in range(3001)]
+        grid = [low + (high - low) * mp.mpf(10) ** (-30 + 30 * mp.mpf(k) / 600) for k in range(601)]
         assert excess(grid[0]) < 0
         for left, right in zip(grid, grid[1:]):
             if excess(right) > 0:

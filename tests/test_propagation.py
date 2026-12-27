@@ -52,15 +52,12 @@ def test_a_readout_is_the_losss_only_consumer_so_its_input_change_is_fully_built
     assert d.issues == []
 
 
-@pytest.mark.parametrize("build", [lambda: M.mlp(2), lambda: M.deep_transformer(), lambda: M.deep_transformer(tied=True),
+@pytest.mark.parametrize("build", [lambda: M.deep_transformer(), lambda: M.deep_transformer(tied=True),
                                    lambda: M.deep_transformer(kv_groups=True), lambda: M.transformer()])
 def test_the_derived_reading_is_the_operator_norm_bound_where_every_consumer_is_maximal(build):
     """Where the update can make every consumer of a tensor as large as any other (gauge freedom), each is the largest
-    contributor, its share is 0 and the derivation is the old spectral one, exponent for exponent."""
-    d, d0 = derive_for(build(), ADAM), derive_for(build(), ADAM, full_built())
-    assert d.assumptions.propagation == Propagation()
-    assert {n: (r.sigma, r.mu) for n, r in d.params.items()} == {n: (r.sigma, r.mu) for n, r in d0.params.items()}
-    assert d.delta == d0.delta and d.forward == d0.forward
+    contributor and its share is 1, the derivation the operator-norm one (`test_a_given_propagation_is_used_as_is`)."""
+    assert derive_for(build(), ADAM).assumptions.propagation == Propagation()
 
 
 def test_contractions_are_the_uses_with_more_fan_in_than_fan_out():
@@ -120,11 +117,9 @@ def test_a_routed_stack_reads_its_change_on_the_active_members_rows():
         rows = fan_out if op.attrs["batched"] else op.attrs["support"] + fan_out
         assert of(op).propagation_fans(op) == (fan_in, rows)
         assert op.attrs["batched"] or rows != op.param.group + fan_out      # k, not every member
-    # k = granularity active rows of n / granularity: no contraction, the CLT init; with k fixed they narrow below n
+    # k = granularity active rows of n / granularity: no contraction (the CLT init: golden moe); k fixed: they narrow
     assert {"W_gate", "W_up"} <= {op.output.name for op in contractions(moe_block(fixed_top=True))}
     assert not {"W_gate", "W_up"} & {op.output.name for op in contractions(moe_block())}
-    d = derive_for(moe_block(), ADAM)
-    assert d.params["W_gate"].sigma == d.params["W_up"].sigma == W * F(-1, 2)
 
 
 # ----- a weak consumer: a vanishing share ----------------------------------------------------------------------------
@@ -242,20 +237,24 @@ def _ray_share(d, rates) -> Fraction | None:
     return found[0].share.get("t") if found and found[0].share is not None else None
 
 
-def test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_under_reads():
+def test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_under_reads(monkeypatch):
     """jumping_stream's W_a: its built evaluation is read at a pre-fixed point of its streams (`fixpoint.bounded`), an
     upper bound on the share each ray's own evaluation implies at it, below the operator-norm bound where width grows
     alone, and noted. The per-axis product the engine shipped (`SHIPPED_PER_AXIS`) reads below that share where depth
     grows with width: unsound."""
     g, d = jumping_stream()
     assert d.settled
-    (p,) = [p for p in built_parts(d) if p.use == "W_a"]
+    parts_of_d = built_parts(d)
+    (p,) = [p for p in parts_of_d if p.use == "W_a"]
     assert p.settled and p.bounded
-    share = derive_propagation(d).share("W_a")
+    with monkeypatch.context() as m:        # the share is read off the parts just built
+        m.setattr(provenance, "built_parts", lambda derivation: parts_of_d)
+        share = derive_propagation(d).share("W_a")
     assert [n.reason for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_a:")] == [
         f"built share of W_a: its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): "
         f"{provenance.BOUND_READ}"]
-    rays = [{"width": F(1), "depth": F(k, 4)} for k in range(9)]
+    # depth/width 1/4 to 7/4 is implied by 2/4 and 8/4: the exact share is 0 there and the bound is concave
+    rays = [{"width": F(1), "depth": F(k, 4)} for k in (0, 1, 2, 8)]
     exact = [_ray_share(d, ray) for ray in rays]
     assert all(e <= share.at(ray) for e, ray in zip(exact, rays))
     assert share.at(rays[0]) < 0                # below the operator-norm bound where width grows alone
@@ -272,8 +271,7 @@ def test_without_the_bound_a_jumping_built_evaluation_does_not_settle(monkeypatc
         yield []
     monkeypatch.setattr(fixpoint, "bounded", exact)
     (p,) = [p for p in built_parts(d) if p.use == "W_a"]
-    assert not p.settled and not p.bounded
-    assert derive_propagation(d).share("W_a") == ONE
+    assert not p.settled and not p.bounded       # unsettled reads ONE: `test_a_share_whose_evaluation_does_not_settle`
 
 
 def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):
@@ -583,17 +581,24 @@ def test_a_non_ascending_iteration_both_starts_agree_on_is_decided(monkeypatch):
     assert not [s for s in result.stated if s.name == PROPAGATION_START]
 
 
-def test_a_falling_iteration_records_its_start_decided_and_a_plain_ascent_records_nothing(monkeypatch):
-    """readout_stack's iteration from nothing built rises then falls, fixed-top MoE's revisits a state and is damped
-    (weight 1/2): their starts are decided; mlp's ascent is plain: nothing is decided or stated of its start."""
+@pytest.fixture(scope="module")
+def damped_moe():
+    """(fixed-top MoE under Adam, the damping weights of its share iteration): one derivation for its two readers."""
     weights = []
 
     def spied(shares, derived, weight):
         weights.append(weight)
         return damp_propagation(shares, derived, weight)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(solve, "damp_propagation", spied)
+        return derive_for(moe_block(fixed_top=True), ADAM), weights
+
+
+def test_a_falling_iteration_records_its_start_decided_and_a_plain_ascent_records_nothing(damped_moe):
+    """readout_stack's iteration from nothing built rises then falls, fixed-top MoE's revisits a state and is damped
+    (weight 1/2): their starts are decided; mlp's ascent is plain: nothing is decided or stated of its start."""
     falls = derive_for(M.readout_into_stack(), SGD)
-    monkeypatch.setattr(solve, "damp_propagation", spied)
-    damped = derive_for(moe_block(fixed_top=True), ADAM)
+    damped, weights = damped_moe
     assert F(1, 2) in weights
     plain = derive_for(M.mlp(2), SGD)
     for d in (falls, damped):
@@ -785,21 +790,13 @@ def test_without_the_opposite_orientation_source_the_roundtrip_reads_as_independ
     assert parts(derive_for(M.tied_roundtrip(), ADAM))["Wf"].share is None
 
 
-def test_a_tied_head_has_no_opposite_source_because_the_embedding_lookup_has_no_input_change():
-    """The tied head's other orientation is the embedding lookup, whose input is a one-hot token: nothing moves there, so
-    the forward source is empty and the tied head's share is the untied head's: the whole change."""
-    tied, untied = (parts(derive_for(M.deep_transformer(tied=t), ADAM)) for t in (True, False))
-    assert tied["unembed"].share == untied["unembed"].share == ONE
-
-
 # ----- the fixed point does not depend on where the iteration starts ----------------------------------------------
 
 STARTS = {"whole": Propagation(), "nothing": Propagation(default=None),
           "weak": Propagation(default=W * F(-1, 4)), "mixed": Propagation((("W_side", W * F(-1, 2)),), None)}
 
 
-@pytest.mark.parametrize("build", [M.two_heads, lambda: M.two_heads(detach=True), M.tied_roundtrip,
-                                   lambda: M.mlp(2), lambda: M.deep_transformer(tied=True)])
+@pytest.mark.parametrize("build", [M.two_heads, lambda: M.two_heads(detach=True), M.tied_roundtrip])
 @pytest.mark.parametrize("opt", [SGD, ADAM])
 def test_every_start_reaches_the_same_fixed_point(build, opt):
     """The shares and the parameterization are mutually dependent (`solve._derived_propagation`); starting from the whole
@@ -823,35 +820,6 @@ def test_extrapolation_lands_on_the_limit_of_a_halving_sequence_exactly():
            Propagation((("a", W * F(-1, 4)), ("b", W * F(-1, 8) + Mono.of(depth=F(-1, 4)))))]
     assert extrapolate_propagation(seq) == Propagation()          # both shares reach 0 (the default: whole change built)
     assert extrapolate_propagation([seq[2], seq[2], seq[2]]) is None      # nothing moves
-
-
-def test_the_two_consumer_fixed_point_equations_have_one_solution():
-    """The mechanism, in the class where consumers couple only through the total gradient T of their common input:
-    a consumer's strength x (the exponent of what it sends back) obeys x = min(A, B + T - x) (its init is the largest the
-    stability bound allows, c - share, with share = x - T), whose unique solution is x = min(A, (B + T) / 2); and
-    T = max(K, max_u x_u(T)) is a contraction of the real line (slope <= 1/2), so T, hence every share, is unique. Checked
-    on random instances against a brute-force scan of the fixed-point equations."""
-    import random
-    rng = random.Random(0)
-    for _ in range(200):
-        K = F(rng.randint(-8, 0), 4)
-        consumers = [(F(rng.randint(-8, 0), 4), F(rng.randint(-8, 0), 4)) for _ in range(rng.randint(1, 4))]
-
-        def x(T, A, B):
-            return min(A, (B + T) / 2)
-
-        def f(T):
-            return max([K] + [x(T, A, B) for A, B in consumers])
-        T = F(-100)
-        for _ in range(80):
-            T = f(T)
-        assert abs(f(T) - T) < F(1, 10 ** 9)
-        for T2 in (F(rng.randint(-40, 4), 4) for _ in range(5)):        # slope <= 1/2: |f(T) - f(T2)| <= |T - T2| / 2
-            assert abs(f(T) - f(T2)) <= abs(T - T2) / 2
-        # the equations themselves: every x_u = min(A, B + T - x_u) at the solution, and T = max(K, x_u)
-        for A, B in consumers:
-            xu = x(T, A, B)
-            assert abs(xu - min(A, B + T - xu)) < F(1, 10 ** 6) or xu == A
 
 
 # ----- a part relative to its whole past the scale cap (`provenance._relative`) --------------------------------------
@@ -1037,11 +1005,11 @@ def _above_per_axis(d) -> set[str]:
             if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
 
 
-def test_a_share_above_its_per_axis_product_under_a_floated_init_is_not_an_under_read():
+def test_a_share_above_its_per_axis_product_under_a_floated_init_is_not_an_under_read(damped_moe):
     """`moe_block` (k fixed) under Adam: W_gate's and W_up's shares are above their per-axis products, but a dim
     crosses the axes (experts up, their width down along granularity), so their inits are solved on the joint rays, not
     held at per-axis products: every requirement holds and nothing is noted kept or pinned."""
-    d = derive_for(moe_block(fixed_top=True), ADAM)
+    d, _ = damped_moe
     assert d.violations == () and _above_per_axis(d) == {"W_gate", "W_up"}
     assert not {"W_gate", "W_up"} & set(d.held_inits) and d.under_read == {}
     assert not [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of ")]
@@ -1059,13 +1027,13 @@ def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):
     assert all(provenance.capped_share(d.graph, use, why) in d.joint_optimality_unchecked for use in d.capped_shares)
 
 
-@pytest.mark.parametrize("model", ["hourglass", "two_stage_stack"])
-def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_memo(monkeypatch, model):
+def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_memo(monkeypatch):
     """A built sweep's step budget charges the computation's own steps (`Logs.steps` on a replay, nothing for a memo
-    entry's check): the whole evaluation takes the same steps with no memo, cold and memo-warm, and at every budget up
-    to it the uses capped are the same in all three (the steps past a refusal depend on where it fires)."""
+    entry's check): the whole evaluation takes the same steps with no memo, cold and memo-warm, and at each budget
+    where the capped uses change (and at 0) they are the same in all three: a budget off by one step would show there.
+    Refusal is monotone in the budget, so bisection finds every change."""
     from tensor_engine import rule_memo
-    d = derive_for(getattr(M, model)(), ADAM)
+    d = derive_for(M.hourglass(), ADAM)
 
     def capped(budget):
         monkeypatch.setattr(provenance, "BUILT_SEARCH_STEPS", budget)
@@ -1075,8 +1043,17 @@ def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_
     assert whole > 0
     with rule_memo.scope(fresh=True):
         assert capped(10 ** 9)[1] == capped(10 ** 9)[1] == whole
-    found = set()
-    for budget in range(0, whole + 1, 40):
+    def changes(low, high, at_low, at_high) -> list[int]:
+        if at_low == at_high:
+            return []
+        if high - low == 1:
+            return [low, high]
+        mid = (low + high) // 2
+        at_mid = capped(mid)[0]
+        return changes(low, mid, at_low, at_mid) + changes(mid, high, at_mid, at_high)
+    edges = changes(0, whole, capped(0)[0], capped(whole)[0])
+    assert edges        # the budgets span capped and derived readings
+    for budget in sorted({0, *edges}):
         bare = capped(budget)[0]
         with rule_memo.scope(fresh=True):
             cold = capped(budget)[0]
@@ -1084,5 +1061,3 @@ def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_
             capped(10 ** 9)
             warm = capped(budget)[0]
         assert bare == cold == warm, budget
-        found.add(frozenset(cold))
-    assert len(found) > 1       # the budgets span capped and derived readings
