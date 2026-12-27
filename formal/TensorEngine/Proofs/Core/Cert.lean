@@ -569,12 +569,31 @@ theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
 def Holds (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop :=
   Satisfies (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs s y
 
+/-- The lazy table reads as `lazyOf` at every op. -/
+theorem tableRead_eq (c : Cert) (rs : List Replay) {j : Nat} {g : GOp} (hg : c.ops[j]? = some g) :
+    tableRead c rs (lazyThunk c rs) () j g = lazyOf c rs (exacts c) j g := by
+  have h : (lazyTable c rs (exacts c))[j]? = some (lazyOf c rs (exacts c) j g) := by
+    simp [lazyTable, List.getElem?_mapIdx, hg]
+  simp only [tableRead, lazyThunk, Thunk.get, h]
+
+/-- The checker's disjunctions are those of `lazyOf`. -/
+theorem splitsOf_eq (c : Cert) (rs : List Replay) :
+    splitsOf c rs = splits (fun _ => lazyOf c rs (exacts c)) c rs :=
+  splits_congr fun _ _ hg => tableRead_eq c rs hg
+
+/-- `checkRow` is its definition with `lazyOf` in place of the table. -/
+theorem checkRow_eq (c : Cert) (rs : List Replay) (r : Row) (w : Why) :
+    checkRow c rs r w =
+      if readsMinimum c r.form then throw (Rejection.other "a row reads an exact minimum, which no justification may")
+      else rowCheck (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs r w := by
+  rw [checkRow, rowCheck_congr (b := fun _ => lazyOf c rs (exacts c)) fun _ _ hg => tableRead_eq c rs hg]
+
 /-- A justified row reads no exact minimum, and its check is the recipe's. -/
 theorem checkRow_ok {c : Cert} {rs : List Replay} {r : Row} {w : Why} {read : Read}
     (h : checkRow c rs r w = .ok read) :
     readsMinimum c r.form = false ∧
       rowCheck (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs r w = .ok read := by
-  unfold checkRow at h
+  rw [checkRow_eq] at h
   split at h
   · cases h
   · rename_i hn
@@ -624,6 +643,7 @@ theorem lazyCovers_covered {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {l 
     holds). -/
 theorem splits_disjOk {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} (hstrict : c.whatIf = [])
     (hy : Holds c rs s y) : DisjOk (splitsOf c rs) y := by
+  rw [splitsOf_eq]
   intro d hd
   obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hd
   cases m with
