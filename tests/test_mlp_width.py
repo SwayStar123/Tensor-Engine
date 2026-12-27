@@ -6,12 +6,14 @@ from tensor_engine.solve import evaluate
 from tensor_engine.rules import ParamScales
 
 from . import references as ref
+from .cached import cache
 from tensor_engine.model_zoo.models import mlp
 
 # Paper role labels; parameter_roles cannot supply them (W_out is "position:hidden" in a stream-free mlp).
 ROLE_OF = {"W_in": "input", "W_h1": "hidden", "W_out": "output", "b_in": "bias", "b_h1": "bias"}
 
 
+@cache
 def engine_values():
     d = derive(mlp(depth=2, zero_bias=False))      # TP5 lists the maximal (unit) bias init
     tables = {
