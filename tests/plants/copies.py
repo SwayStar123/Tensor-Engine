@@ -11,8 +11,8 @@ from types import SimpleNamespace
 from tensor_engine import copies, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import DEVIATION_DELTA, conformance_graph
-from tensor_engine.rulelang import (NOTHING, Absent, And, Cat, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf,
-                                    Not, Or, Ref, Var)
+from tensor_engine.rulelang import (NOTHING, Absent, And, Cat, Change, DeviatingAlong, Each, Else, Emit, If, Item, Le,
+                                    MaxOf, Not, Or, Ref, Var)
 from tensor_engine.primitives.base import PARAM
 from tensor_engine.primitives.scale import Scale
 from tests import copy_deviation_audit as audit
@@ -211,5 +211,7 @@ PLANTS = {
                           # terms emitted while one slot is absent and another present
                           (If(And(Absent(Change(0)), Not(Absent(Change(1)))), Change(2), NOTHING), {}),
                           # the absence's own arm, which presence swaps out
-                          (If(Absent(Change(0)), Change(2), Change(1)), {}))),
+                          (If(Absent(Change(0)), Change(2), Change(1)), {}),
+                          # terms emitted to a channel the deviation run drops
+                          (Emit("shared", Change(0)), {}))),
 }

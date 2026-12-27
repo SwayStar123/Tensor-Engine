@@ -100,11 +100,8 @@ class Offset(Primitive):
         from ..bounds import UPPER
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
         from .hyper_residual import conformance_graph
-        # an identity table as a stream mixing (hyper-connections' I + D): its copy symmetry (a jointly permuted table)
-        # and the streams' disagreement summed over depth (`HyperResidual.deviation_depth`). D's logits scaled by 0.1
-        # (an O(1) base constant): at D = Theta(1) the measured sizes cross from D to I inside the ratios, and the
-        # gradient grows through the blocks. Width from 128: below it the logits' change (delta head) has not reached
-        # its Theta(1) head update
+        # an identity table as a stream mixing (hyper-connections' I + D), D's logits scaled by an O(1) 0.1: at D =
+        # Theta(1) the sizes cross from D to I inside the ratios. Below width 128 delta head is short of its head update
         gradient = Deviation("grad", "B", UPPER, "the mixing's gradient <g_i, x_j> meets the copies' common part, "
                              "which the stream's normalised readers make orthogonal to the gradient: below the "
                              "Cauchy-Schwarz reading (claims.COEFFICIENT_GRADIENT) its parameters' rows carry as upper "

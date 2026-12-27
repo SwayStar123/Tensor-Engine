@@ -104,7 +104,7 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
     out = []
     for axis in names:
         tensors = frozenset(name for name, t in graph.tensors.items() if any(d.name == axis for d in t.dims))
-        per_copy, derived, sources = {}, set(), {}
+        per_copy, derived, sources, paired = {}, set(), {}, set()
         for op in graph.ops:
             near = op.output.name in tensors or any(t.name in tensors for t in op.inputs)
             if op.param is not None and near and any(d.name == axis for d in op.param.shape):
@@ -113,8 +113,14 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
             name = op.output.name
             carried = any(t.name in tensors for t in op.inputs) or axis in {op.output.dims[j].name
                                                                              for j in of(op).copy_axes(op)}
-            if name in tensors and of(op).equivariant_at(op, axis) and carried:
+            # a table fixed only by permuting its two copy axes together (c1 I + c2 11^T) has unequal slices: only a
+            # rule reading that null (`Primitive.reads_paired`) takes it as undeviated
+            paired_in = any(t.name in paired for t in op.inputs)
+            if (name in tensors and of(op).equivariant_at(op, axis) and carried
+                    and (of(op).reads_paired or not paired_in)):
                 derived.add(name)
+                if not of(op).alike_at(op, axis):
+                    paired.add(name)
                 sources[name] = [t.name for t in op.inputs if t.name in tensors] + streams.get(name, [])
         # the largest set closed under: exact sources, no per-copy parameter (one not indexed by the axis is shared)
         exact = set(derived)
@@ -286,8 +292,9 @@ def _own_arms(node, op: Op, axis: str) -> list:
     return [found for c in _children(node) if isinstance(c, Expr) for found in _own_arms(c, op, axis)]
 
 
-# terms each a term of the run on more slots (an `Emit`'s terms join every run's terms, `_rule_run`)
+# terms each a term of the run on more slots (an `Emit` to a channel `_rule_run` collects joins every run's terms)
 _TERMWISE = (Cat, Sum, Scale, Times, Claim, Each, Let, Ref, If, Emit)
+_COLLECTED = (Channel.DEVIATION, Channel.RESCALING)
 
 
 def _executed(node, decide):
@@ -325,6 +332,8 @@ def _monotone(arm, lets: dict, decide=lambda cond: None) -> str | None:
     for node in reached(arm):
         if isinstance(node, Cond) or not reads(node) or isinstance(node, (Change, Deviation, Item)):
             continue
+        if isinstance(node, Emit) and node.channel not in _COLLECTED:
+            return f"emits to {node.channel}, which its deviation run drops"
         if not isinstance(node, _TERMWISE):
             return f"combines its slots' terms through {type(node).__name__}"
         if isinstance(node, If) and reads(node.cond):
@@ -588,9 +597,10 @@ def kept_over_depth(op: Op, axis: str, init_terms: list, trained_terms: list, a)
     return init, [t + gain for t in trained_terms]
 
 
-def incoming(op: Op) -> frozenset[str]:
-    """The operands of a stream update that are its stream (whose deviation op transports)."""
-    return frozenset({op.inputs[op.stream_input].name} & {t.name for t in rules.operands(op)})
+def cut_stream(op: Op, values: list) -> list:
+    """A stream update's per-operand ``values`` with its incoming stream's (whose deviation op transports) None: the
+    run of one block's added deviation (`kept_over_depth`)."""
+    return [None if t is op.inputs[op.stream_input] else v for t, v in zip(rules.operands(op), values)]
 
 
 @functools.cache
@@ -598,13 +608,8 @@ def rescales(kind: str) -> bool:
     """Whether a primitive's deviation rule hands back a part along the copies' mean (`Channel.RESCALING`)."""
     from .primitives import PRIMITIVES
     rs = PRIMITIVES[kind].rule_set
-
-    def walk(node):
-        yield node
-        for child in _children(node):
-            if isinstance(child, (Expr, Cond)):
-                yield from walk(child)
-    return rs is not None and any(isinstance(n, Emit) and n.channel == Channel.RESCALING for n in walk(rs.delta))
+    return rs is not None and any(isinstance(n, Emit) and n.channel == Channel.RESCALING
+                                  for n in _executed(rs.delta, lambda cond: None))
 
 
 @contextmanager
@@ -645,7 +650,7 @@ def _derived_parts(op: Op, parts: dict, trained: dict, change: dict, scales: dic
     channels = {c: [change[t][c] for t in operands] for c in CHANGE_CHANNELS}
     p, update = (scales.get(op.param.name), updates.get(op.param.name)) if op.param else (None, None)
     kept = of(op).deviation_depth(op, flow.axis) is not None
-    stream, xs = incoming(op) if kept else frozenset(), [trained[t] for t in operands]
+    xs = [trained[t] for t in operands]
 
     def run(shown: bool) -> tuple:
         k = 2 if shown else 0
@@ -654,8 +659,8 @@ def _derived_parts(op: Op, parts: dict, trained: dict, change: dict, scales: dic
             found = deviation_of(op, xs, at, channels, p, update, ctx, flow)
             if not kept:
                 return found
-            alone = deviation_of(op, xs, [(None, None) if t.name in stream else a for t, a in zip(operands, at)],
-                                 channels, p, update, ctx, flow)
+            alone = deviation_of(op, xs, [a or (None, None) for a in cut_stream(op, at)], channels, p, update, ctx,
+                                 flow)
         added = kept_over_depth(op, flow.axis, *([] if v is None else [v] for v in alone), ctx.assumptions)
         return tuple(mono_max(([] if f is None else [f]) + a) for f, a in zip(found, added))
     whole = run(False)

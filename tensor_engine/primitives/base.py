@@ -1753,12 +1753,17 @@ class Primitive:
         arbitrary pairs of output values have nonnegative product. Not a proof of attainment."""
         return slot_algebra.coherence(self, op, own)
 
+    reads_paired = False        # its copy rules read an operand's deviation from c1 I + c2 11^T (`copies.flows`)
+
+    def alike_at(self, op: Op, axis: str) -> bool:
+        """`equivariant` along the dims named ``axis`` with its slices alike (a variant of the kind, or a fixed table,
+        may not be): it maps copies to copies."""
+        return alternating.read(self, op) is not None or self.equivariant and copy.alike(op, term_for(self, op), axis)
+
     def equivariant_at(self, op: Op, axis: str) -> bool:
-        """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be): its slices
-        alike, or every axis of the name permuted together commuting with it (a table c1 I + c2 11^T over two)."""
-        defn = term_for(self, op)
-        return alternating.read(self, op) is not None or self.equivariant and (
-            copy.alike(op, defn, axis) or copy.permutes(op, defn, axis))
+        """`alike_at`, or every axis of the name permuted together commuting with it (a table c1 I + c2 11^T over two,
+        whose slices differ: copies in, deviating slices out)."""
+        return self.alike_at(op, axis) or self.equivariant and copy.permutes(op, term_for(self, op), axis)
 
     def permutes(self, op: Op, axis: str) -> bool:
         """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's

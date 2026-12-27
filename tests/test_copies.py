@@ -741,3 +741,35 @@ def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
     derived one (the centered change meets r coherently, ||r||^2, whatever that share)."""
     assert not audit.deviation_misses(audit.CENTERED)
     assert not audit.centered_readout_understated()
+
+
+def _tabled(table):
+    """An offset of a fixed (n, n) table on a matrix of copies of one input (n = 3)."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n", base_size=3)
+    z = g.expand(g.linear(g.input("tokens", vocab), n, "embed"), (n, n), "z", new=(0,))
+    return g, g.offset(z, "V", table="t", table_value=table)
+
+
+@pytest.mark.skipif(not core.available(), reason="the paired action is decided by the verified core")
+@pytest.mark.parametrize("table, permutes", [([[2., 1., 1.], [1., 2., 1.], [1., 1., 2.]], True),
+                                             ([[1., 0., 0.], [0., 1., 1.], [0., 0., 1.]], False)])
+def test_a_table_permutes_only_when_both_axes_permuted_together_fix_it(table, permutes):
+    """The core's paired action (`Core/Copy.lean` `jointlySymmetric`) on the Python producer's wire: c1 I + c2 11^T
+    commutes with permuting the copies, a table off it does not."""
+    g, v = _tabled(table)
+    assert PRIMITIVES["offset"].permutes(v.producer, "n") is permutes
+
+
+@pytest.mark.skipif(not core.available(), reason="the paired action is decided by the verified core")
+def test_a_paired_table_flows_only_into_a_rule_reading_its_null():
+    """I + z has unequal slices: a mix over its rows (whose copy rule reads identical slices) deviates fully, not
+    derived; the multi-stream residual reads its mixing's deviation from c1 I + c2 11^T and keeps the flow."""
+    g, v = _tabled([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]])
+    w = g.act(g.input("logits", (v.dims[0],), encoding="dense"), "sigmoid", name="w")
+    out = g.mix(w, v, v.dims[0], "read")
+    g.loss(g.linear(out, g.dim("vocab2"), "head"), CROSS_ENTROPY)
+    flow, = copies.flows(g)
+    assert "V" in flow.derived and "read" not in flow.derived
+    hyper, = copies.flows(conformance_graph(near_identity=True, streams=4))
+    assert {"B", "res"} <= hyper.derived

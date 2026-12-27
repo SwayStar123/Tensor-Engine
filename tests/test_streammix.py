@@ -222,9 +222,9 @@ def test_a_near_identity_mixing_premises_a_producer_it_cannot_bound():
     c = g.act(g.linear(xh, (n,), "Wc"), "sigmoid", name="c")
     op = g.hyper_residual(X, g.offset(m, "M", table="eye", table_value=[[1., 0.], [0., 1.]]), c,
                           g.mix(c, X, n, "read"), "res").producer
-    assert [s.name for s in affine] == ["near-identity mixing", "orthogonal block deviations", "mixer row bound"]
-    assert [s.name for s in op.attrs["mixing_bound"]] == ["near-identity mixing", "orthogonal block deviations",
-                                                         "mixer stream sensitivity"]
+    premises = ["near-identity mixing", "orthogonal block deviations", "forcing along the mean"]
+    assert [s.name for s in affine] == premises + ["mixer row bound"]
+    assert [s.name for s in op.attrs["mixing_bound"]] == premises + ["mixer stream sensitivity"]
 
 
 def _assert_sinkhorn_reads_unknown(d, reported=()):

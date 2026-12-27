@@ -2525,10 +2525,8 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
                                      flow))
     init_terms, trained_terms = terms(inits, trains)
     if primitives.of(op).deviation_depth(op, axis) is not None:
-        stream = copies.incoming(op)
-        cut = lambda vs: [None if t.name in stream else v for t, v in zip(operands, vs)]   # noqa: E731
-        for found, kept in zip((init_terms, trained_terms),
-                               copies.kept_over_depth(op, axis, *terms(cut(inits), cut(trains)), ctx.assumptions)):
+        alone = terms(copies.cut_stream(op, inits), copies.cut_stream(op, trains))
+        for found, kept in zip((init_terms, trained_terms), copies.kept_over_depth(op, axis, *alone, ctx.assumptions)):
             found += kept
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
     if not init_terms and not trained_terms and not (_in_stream(op) and graph.stream_of(out).name in flow.streams):

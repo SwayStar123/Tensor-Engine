@@ -3488,6 +3488,13 @@ ORTHOGONAL_BLOCK_DEVIATIONS = Stated(
     "the branch's output weights; a coherent branch mean breaks it), which the later blocks also read through the "
     "stream (assumed away, as the mixings' dependence on the writes is)")
 
+FORCING_ALONG_THE_MEAN = Stated(
+    "forcing along the mean",
+    "a near-identity mixing's column-sum forcing moves copy k by s_k m_l along block l's input mean; a reader blind to "
+    "the scale of the copies' combination (a norm after a mix over them) sees it only through m_l's part off the "
+    "read's mean, the later writes' drift of the mean times s, taken below the copies' orthogonal deviation (not "
+    "derived: it holds while the writes' summed drift is small next to the stream; `copies.projected`)")
+
 TYPICAL_MASK_COUNTS = Stated(
     "typical masked counts",
     "a window's or block causality's counts (claims.KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS) are read at a "

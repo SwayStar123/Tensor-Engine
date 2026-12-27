@@ -3,8 +3,8 @@ from __future__ import annotations
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_BLOCK_DEVIATIONS, ORTHOGONAL_TERMS,
-                           PRODUCT_CHANGE_MOMENTS, STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, FORCING_ALONG_THE_MEAN, ORTHOGONAL_BLOCK_DEVIATIONS,
+                           ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS, STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
                            Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
@@ -93,10 +93,10 @@ def mixed(deviations, means, forcing=lambda e: e):
 # the stream's change transported by the mixing (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT)
 THROUGH = present("COLUMN_SUBSTOCHASTIC_TRANSPORT", x=DX)
 # geometric memory (claims.HYPER_STREAM_DEVIATION): the contracted deviation, one block's write, and the mixing's
-# deviation on the stream's deviation and, through its column sums, on the mean (the forcing: a per-copy rescaling of
-# the mean, `Channel.RESCALING`)
-DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE),
-                                              mixed(DX, STREAM, lambda e: Emit("rescaling", e))))
+# deviation on the stream's deviation and, through its column sums, on the mean (the forcing; under a near-identity
+# mixing a per-copy rescaling of the mean, `Channel.RESCALING`, stated: FORCING_ALONG_THE_MEAN)
+DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE), mixed(
+    DX, STREAM, lambda e: If(Flag("near_identity"), Emit("rescaling", e), e))))
 # a near-identity mixing's learned step summed over the blocks stays O(1), r <= -1 - a - s for its lr exponent r
 # (HyperDepth.Dynamic.hyper_stack_dynamic_lr; the stream count is fixed)
 NEAR_IDENTITY_BUDGET = If(Flag("near_identity"), Require(
@@ -139,6 +139,7 @@ class HyperResidual(Primitive):
     unit_constant = False
     gradient_order = first_order
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
+    reads_paired = True                     # the mixing's deviation is from c1 I + c2 11^T, the fixed point of that
     stream_hint = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
@@ -229,7 +230,7 @@ class HyperResidual(Primitive):
                 "non-cancelling")
         if near_identity:
             # column sums free: a change of the mixing acts on the stream's mean in full (defect one)
-            stated = (NEAR_IDENTITY_SKIP, ORTHOGONAL_BLOCK_DEVIATIONS,
+            stated = (NEAR_IDENTITY_SKIP, ORTHOGONAL_BLOCK_DEVIATIONS, FORCING_ALONG_THE_MEAN,
                       MIXER_ROW_BOUND if _affine_of(producer.inputs[0], stream) else MIXER_STREAM_SENSITIVITY)
             return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                              free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=ONE,
