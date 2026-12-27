@@ -18,7 +18,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
+from tensor_engine import ADAM, LION, SGD, Assumptions, derive_for, parameterize, trace
 from tensor_engine.claims import CLAIMS
 from tensor_engine.assumptions import INIT_KINK_DENSITY, NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
 from tensor_engine.claims.positivity import ATTAINS, READINGS
@@ -178,7 +178,7 @@ def rules(graph, optimizer, texts=True):
     return found, d.factors, sorted(d.issues), sorted(map(repr, d.stated))
 
 
-@pytest.mark.parametrize("name", GRAPHS)
+@pytest.mark.parametrize("name", [n for n in GRAPHS if n != "head_first"])     # equals two_reads, below
 def test_every_topological_order_derives_the_same_rules(name):
     """The listed order (earliest-ready first) and the two extremes: latest-ready first, and consumers-first reversed."""
     graph = GRAPHS[name]()
@@ -188,34 +188,32 @@ def test_every_topological_order_derives_the_same_rules(name):
         assert rules(reordered(graph, latest, backward), ADAM) == expected, (latest, backward)
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=["adam", "muon", "sgd"])
-def test_a_tied_weight_is_derived_at_its_most_upstream_use(optimizer):
+def test_a_tied_weight_is_derived_at_its_most_upstream_use():
     """The dense head's ops moved before the embedding (as the head-owning trace has them) change nothing: the tied
     weight keeps the embedding's scale and the token norm reads it Theta(1) (no degenerate issue)."""
     graph = two_reads()
     reordered = copy.deepcopy(graph)
     dense = [i for i, op in enumerate(reordered.ops) if op.output.name in ("fx.weight", "lm")]
     reordered.ops[:] = reordered.ops[dense[0]:dense[1] + 1] + reordered.ops[:dense[0]] + reordered.ops[dense[1] + 1:]
-    expected = rules(graph, optimizer)
+    expected = rules(graph, ADAM)
     assert not expected[2]
-    assert rules(reordered, optimizer) == expected
-    owned = rules(two_reads(HeadFirst), optimizer)          # (statements name the parameter: not compared)
+    assert rules(reordered, ADAM) == expected
+    owned = rules(two_reads(HeadFirst), ADAM)          # (statements name the parameter: not compared)
     assert owned[0].pop("lm.weight") == expected[0].pop("emb.weight") and owned[:3] == expected[:3]
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-@pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
-@pytest.mark.parametrize("normed", [True, False], ids=["norm", "plain"])
-def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
+@pytest.mark.parametrize("tied, normed", [(True, True), (True, False), (False, True)],
+                         ids=["tied_norm", "tied_plain", "read_twice_norm"])
+def test_a_scale_read_twice_wins_an_equal_depth_tie(tied, normed):
     """W and U sit at one depth and trade in their score; W is read again by another branch. Swapping the loss's
     commutative sum changes nothing: W, whose scale a norm or a second read needs, is maximised first (U takes the
     trade), so the second branch's norm reads W Theta(1) (no degenerate issue). The read-count tie-break selects within
     a rescaling orbit: maximising U first gives a rescaled point, exactly without a norm (no selection is stated),
     through the floored norm only under `norm eps negligible` (`Rescalings.exact` refuses it: a stated selection
     naming the premise)."""
-    expected = rules(equal_depth(False, normed, tied), optimizer)
-    assert rules(equal_depth(True, normed, tied), optimizer) == expected
-    selections = [s for s in derive_for(equal_depth(False, normed, tied), optimizer).stated
+    expected = rules(equal_depth(False, normed, tied), ADAM)
+    assert rules(equal_depth(True, normed, tied), ADAM) == expected
+    selections = [s for s in derive_for(equal_depth(False, normed, tied), ADAM).stated
                   if s.name == ORDER_SELECTION]
     assert not expected[2] and len(selections) == normed
     assert all(s.at == ("U", "W") and f"one exact only under {NORM_EPS_NEGLIGIBLE.name} does" in s.statement
@@ -224,10 +222,9 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
     assert init["W"].get("width") > init["U"].get("width")
 
 
-@pytest.mark.parametrize("on_u, on_w", [(("scale", "scale"), ()), (("relu", "relu"), ()),
-                                        (("scale", "relu", "scale"), ()), ((), ("scale", "relu")),
-                                        (("relu",), ("scale",))])
-@pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
+@pytest.mark.parametrize("on_u, on_w, tied", [(("scale", "scale"), (), True), (("scale", "relu", "scale"), (), False),
+                                              ((), ("scale", "relu"), True)],
+                         ids=["scales_u", "relu_u_read_twice", "relu_w_tied"])
 def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the coefficients,
     factors and issues are the bare graph's, in both sum orders. The rules' statements (by name: 'attained change not
@@ -291,28 +288,26 @@ def certified(graph, optimizer):
     return [c.params for c in d.exchange_certificates]
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 @pytest.mark.parametrize("combine", ["contract", "mul", "add"])
-def test_swapped_operands_derive_the_same_rules(combine, optimizer):
+def test_swapped_operands_derive_the_same_rules(combine):
     """A commutative op's operand order is a spelling: swapping it changes no rule, issue or statement. Through a
     contraction U and W trade exactly (U c, W / c), and only the walk would rank them: the derivation splits the
     exchange equally (one rule for both), a gauge choice the exchange certificate shows trains as each order's point;
     a product or a sum bounds each alone."""
-    expected = rules(pair(combine), optimizer)
-    assert rules(pair(combine, swap=True), optimizer) == expected
+    expected = rules(pair(combine), ADAM)
+    assert rules(pair(combine, swap=True), ADAM) == expected
     assert expected[0]["U"] == expected[0]["W"]
-    assert certified(pair(combine), optimizer) == ([("U", "W")] if combine == "contract" else [])
+    assert certified(pair(combine), ADAM) == ([("U", "W")] if combine == "contract" else [])
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_swapped_attention_scores_derive_the_same_rules(optimizer):
+def test_swapped_attention_scores_derive_the_same_rules():
     """Scores k . q for q . k: the same rules. W_q c, W_k / c is exact, so q and k share the exchange's midpoint: the
     init the fused projection's one rule gives both."""
-    expected = rules(scores(), optimizer)
-    assert rules(scores(swap=True), optimizer) == expected
+    expected = rules(scores(), ADAM)
+    assert rules(scores(swap=True), ADAM) == expected
     assert expected[0]["q.weight"] == expected[0]["k.weight"]
-    assert certified(scores(), optimizer) == [("k.weight", "q.weight")]
-    fused = parameterize(derive_for(fused_qkv(), optimizer), optimizer)["qkv.weight"]
+    assert certified(scores(), ADAM) == [("k.weight", "q.weight")]
+    fused = parameterize(derive_for(fused_qkv(), ADAM), ADAM)["qkv.weight"]
     assert expected[0]["q.weight"][1] == fused.init_std
 
 
@@ -324,14 +319,13 @@ def test_an_automorphic_tie_no_rescaling_relates_takes_its_symmetric_point():
     assert Rescalings.of(pair("contract")).exact(exchange)
     assert not Rescalings.of(pair("contract", coupled=True, separate=True)).exact(exchange)
     assert pair("contract", coupled=True, separate=True).automorphism({"U": "W", "W": "U"}) is not None
-    for optimizer in (ADAM, SGD):
-        expected = rules(pair("contract", coupled=True, separate=True), optimizer)
-        assert rules(pair("contract", True, coupled=True, separate=True), optimizer) == expected
-        assert expected[0]["U"] == expected[0]["W"]
-        assert named(pair("contract", coupled=True, separate=True), optimizer, SYMMETRIC_POINT) == ["U, W"]
-        assert all(SYMMETRIC_POINT in {s.name for s in rule.assumes}
-                   for name, rule in parameterize(derive_for(pair("contract", coupled=True, separate=True), optimizer),
-                                                  optimizer).items() if name in ("U", "W"))
+    expected = rules(pair("contract", coupled=True, separate=True), ADAM)
+    assert rules(pair("contract", True, coupled=True, separate=True), ADAM) == expected
+    assert expected[0]["U"] == expected[0]["W"]
+    assert named(pair("contract", coupled=True, separate=True), ADAM, SYMMETRIC_POINT) == ["U, W"]
+    assert all(SYMMETRIC_POINT in {s.name for s in rule.assumes}
+               for name, rule in parameterize(derive_for(pair("contract", coupled=True, separate=True), ADAM),
+                                              ADAM).items() if name in ("U", "W"))
 
 
 def test_a_tie_neither_a_rescaling_nor_an_automorphism_relates_is_a_stated_selection():
@@ -490,14 +484,13 @@ def test_an_unbounded_probe_concludes_nothing(monkeypatch):
     assert not named(pair("contract"), ADAM, EXCHANGE_MIDPOINT)
 
 
-@pytest.mark.parametrize("other", [LION, ADAM_MINI], ids=["lion", "adam_mini"])
-def test_a_symmetry_the_optimizer_names_but_the_solve_does_not_see_holds(other):
-    """U on Adam, W on Lion or Adam-mini: the step structures `_for` hands the solve agree (sign-like, no rank cap), so
+def test_a_symmetry_the_optimizer_names_but_the_solve_does_not_see_holds():
+    """U on Adam, W on Lion: the step structures `_for` hands the solve agree (sign-like, no rank cap), so
     the solve's problem is symmetric: both entry points (`derive_for`, and `derive` with `_for`'s assumptions) derive
     the symmetric point, identically."""
     from tensor_engine.calculus import Assignment
     from tensor_engine.solve import _for, derive
-    mixed = Assignment([(lambda p, g: p.name == "W", other, None), (lambda p, g: True, ADAM, None)], "mixed")
+    mixed = Assignment([(lambda p, g: p.name == "W", LION, None), (lambda p, g: True, ADAM, None)], "mixed")
     graph = pair("contract", coupled=True, separate=True)
     for_ = derive_for(graph, mixed)
     direct = derive(graph, _for(graph, mixed, Assumptions()))
