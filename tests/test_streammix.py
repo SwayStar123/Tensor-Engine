@@ -35,7 +35,7 @@ from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import _along_assumptions, _at_other_scale, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
-from tests.cached import copied
+from tests.cached import cache, copied
 from tests.patching import patch_claim, without_facts
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -44,12 +44,13 @@ L = Mono.of(depth=1)
 W = Mono.of(width=1)
 
 
-@copied
-def conformance_derivation(optimizer, assumptions=Assumptions(), init_independent_of=(), random_biases=False, eps=0.0,
-                           scale=None):
-    """`derive_for` of `conformance_graph` with these arguments, a fresh copy per call."""
-    return derive_for(conformance_graph(scale=scale, random_biases=random_biases, eps=eps), optimizer, assumptions,
-                      init_independent_of)
+@cache
+def conformance_derivation(optimizer, *, tied=False, eps=0.0):
+    """Read-only derivations shared by the depth, mixing and execution checks."""
+    graph = conformance_graph(eps=eps)
+    if tied:
+        graph.tie_depth(*{op.param.name for op in roles.blocks(graph)["stream"].ops if op.param is not None})
+    return derive_for(graph, optimizer)
 
 
 # ----- (a) rules -----------------------------------------------------------------------------------------------
@@ -154,7 +155,8 @@ def _assert_sinkhorn_reads_unknown(d, reported=()):
     so no scale of the logits is attained and the read is never enforced."""
     assert sorted(p for issue in d.issues for p in issue.params) == sorted(reported)
     reads = [read for read in d.reads if read.kind == "sinkhorn"]
-    assert reads and {d.regimes()[read] for read in reads} == {"unknown"}
+    regimes = d.regimes()
+    assert reads and {regimes[read] for read in reads} == {"unknown"}
     assert not any(read.enforced for read in reads)
 
 
@@ -167,7 +169,7 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
         assert d.params["W_res"].mu == Mono.of(width=-1)
         assert d.params["W_down"].sigma == Mono.of(width="-1/2")
         assert d.params["W_post"].mu == Mono.of(width=-1)
-    d = conformance_derivation(ADAM, init_independent_of=("depth",))
+    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     _assert_sinkhorn_reads_unknown(d)
     assert d.params["W_res"].sigma == Mono.of(width=-1)
 
@@ -175,9 +177,8 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
 def test_tied_hyper_residual_sums_its_writes_coherently():
     """Tied blocks write one vector: the writes' init depth sum (`depth_share`) is the coherent bound
     (claims.HYPER_DEPTH_SUM_COHERENT), the orthogonal one (claims.HYPER_DEPTH_BOUND) untied."""
-    graphs = [conformance_graph(), conformance_graph()]
-    graphs[1].tie_depth(*{op.param.name for op in roles.blocks(graphs[1])["stream"].ops if op.param is not None})
-    for derivation, claim in zip((derive_for(g, ADAM) for g in graphs), (HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT)):
+    for tied, claim in ((False, HYPER_DEPTH_BOUND), (True, HYPER_DEPTH_SUM_COHERENT)):
+        derivation = conformance_derivation(ADAM, tied=tied)
         op = derivation.graph.tensors["res"].producer
         forward = derivation.forward
         stream, _, write, branch = (forward[t.name] for t in op.inputs)
@@ -190,10 +191,7 @@ def test_tied_hyper_residual_sums_its_writes_coherently():
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
-    graph = conformance_graph()
-    block = roles.blocks(graph)["stream"]
-    graph.tie_depth(*{op.param.name for op in block.ops if op.param is not None})
-    untied, tied = conformance_derivation(ADAM), derive_for(graph, ADAM)
+    untied, tied = conformance_derivation(ADAM), conformance_derivation(ADAM, tied=True)
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("res",)
 
@@ -219,9 +217,7 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
 def test_tied_stable_stack_keeps_its_rules():
     """A tied stack the coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT) accepts derives the rules the orthogonal
     bound gave (the stream-change constraints already forced L^-1 here)."""
-    g = conformance_graph()
-    g.tie_depth(*{op.param.name for op in roles.blocks(g)["stream"].ops if op.param is not None})
-    tied = derive_for(g, ADAM)
+    tied = conformance_derivation(ADAM, tied=True)
     assert tied.factors == {"res": Mono.of(depth=-1)}
     expected = {"W_down": ("-1/2", -1, -1), "W_up": ("-1/2", -1, -1), "W_res": (-1, -1, 0), "W_post": (-1, -1, 0)}
     for name, (sigma, mu, grad) in expected.items():
@@ -231,7 +227,7 @@ def test_tied_stable_stack_keeps_its_rules():
 
 
 def test_hyper_residual_matches_a_residual_without_mixing_structure():
-    d = conformance_derivation(ADAM, scale=Mono())
+    d = derive_for(conformance_graph(scale=Mono()), ADAM)
     _assert_sinkhorn_reads_unknown(d)
     assert (d.params["W_down"].sigma, d.params["W_down"].mu) == (
         Mono.of(depth=-1, width="-1/2"), Mono.of(depth=-1, width=-1))
@@ -444,8 +440,11 @@ def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_
     read as at eps = 0. At init it can exceed the deviation part, and eps, sized at the run's smallest gradient
     (`solve.size_eps`), reads it; a declared growth contracting the defect restores every eps = 0 reading."""
     def scales(eps, decay=Mono()):
-        d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
-                                   eps=eps)
+        if not random_biases and decay == Mono():
+            d = conformance_derivation(optimizer, eps=eps)
+        else:
+            d = derive_for(conformance_graph(random_biases=random_biases, eps=eps), optimizer,
+                           Assumptions(sinkhorn_defect_decay=decay))
         r, init = parameterize(d, optimizer), _at_other_scale(d)
         return d, init, {name: (d.params[name].grad, r[name].lr, init.params[name].grad, r[name].eps)
                          for name in ("W_res", "S_res")}
@@ -529,8 +528,7 @@ def test_finite_sinkhorn_obeys_schur_bound(iters):
 def test_hyper_residual_reports_the_executed_mixing():
     exact = conformance_derivation(ADAM)
     assert "finite Sinkhorn mixing" in {s.name for s in exact.stated}
-    positive = conformance_graph(eps=1e-6)
-    derived = derive_for(positive, ADAM)
+    derived = conformance_derivation(ADAM, eps=1e-6)
     assert derived.issues == []
     assert "finite Sinkhorn mixing with eps" in {s.name for s in derived.stated}
 
