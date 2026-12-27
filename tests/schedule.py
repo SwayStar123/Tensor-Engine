@@ -38,8 +38,8 @@ SUITE_SECONDS = 3600.0      # the full suite's budget on the reference box
 ITEM = "\t"                         # the replay's item ids: unit, ITEM, index
 # (flag, option destination) of the selections that run part of a file; the cache options exist only with the
 # cacheprovider plugin
-PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("--deselect", "deselect"), ("--lf", "lf"),
-                       ("--sw", "stepwise"), ("--sw-skip", "stepwise_skip"))
+PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("--deselect", "deselect"), ("--nodes-from", "nodes_from"),
+                       ("--lf", "lf"), ("--sw", "stepwise"), ("--sw-skip", "stepwise_skip"))
 # files over one worker's share whose tests share at most a few in-process caches (derivations are shared on disk,
 # `tests/derive_cache.py`): scheduled, timed and capped test by test
 PER_TEST = frozenset({

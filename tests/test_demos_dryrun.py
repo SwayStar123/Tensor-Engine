@@ -111,6 +111,7 @@ def _verdicts(predicting, rows, direction):
     return analyze.width_verdicts(rows)
 
 
+@pytest.mark.generated("demos predictions")
 @pytest.mark.slow
 def test_registered_predictions_are_current_and_no_variant_is_refused():
     """PROTOCOL.md's generated block and predictions.json equal the engine's current derivations (at TRACE_SEQ); every

@@ -2,13 +2,15 @@
 append-only JSON-lines file headed by the run's identity; `--resume-from PATH` drops the units PATH has a verdict for
 and refuses a run of another identity (tree, core, selection, workers, cores). `--record-times` rewrites the tables
 from a complete file (also `python -m tests.verdicts tables PATH`); `--record-reads` adds each unit's reads.
+`python -m tests.verdicts carry OLD NEW` seeds NEW, for this checkout, with OLD's verdicts of the units that read no
+file the two trees differ in (`carry`), so a resume from NEW runs the rest.
 
 Lines: the header {"tree": `git`'s tree of a clean checkout (None otherwise: not resumable), "core": the core
 library's SHA-256, "selection", "partial", "workers", "cores"}; per segment (one pytest session) {"segment": start}
 and {"units": what it collected}, then per finished unit {"unit", "worker", "items", "seconds", "failed" and "passed":
-node ids, "settled", "memory": [increase, retained] or None, "start_gib", "reads", "at"}, and {"end": time}. A unit's
-last line wins. A line is one append, synced to disk; a torn last line (a killed run) is cut before the next segment
-appends.
+node ids, "settled", "memory": [increase, retained] or None, "start_gib", "reads", "at"}, and {"end": time}; a seeded
+file has {"carried": OLD's tree} after its header. A unit's last line wins. A line is one append, synced to disk; a
+torn last line (a killed run) is cut before the next segment appends.
 """
 import hashlib
 import json
@@ -30,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 READS = "unit_reads"    # a user property: the unit's reads, on its last report
 WATCH = pytest.StashKey["ReadWatch"]()
 FINISHED = "verdicts_finished"      # a worker's input: the units the controller found finished at its start
+CHILD = "<child process>"       # in a unit's reads: it started a process, whose reads are not seen
 
 
 def addoption(parser):
@@ -44,18 +47,25 @@ def addoption(parser):
     parser.addoption("--record-only", choices=("times", "memory"), help="with --record-times, only this table")
     parser.addoption("--record-reads", action="store_true",
                      help="with --verdicts, record the repository files each unit executes or opens")
+    parser.addoption("--nodes-from", metavar="PATH",
+                     help="run only the collected tests whose node ids PATH lists (one per line; absent ones are "
+                          "not an error)")
 
 
 def identity(config) -> dict:
     """What a resumed run must share with the file it resumes."""
-    from tensor_engine import core
     partial = [f"{flag}={getattr(config.option, dest)}" for flag, dest in schedule.PARTIAL_RUN_OPTIONS
                if getattr(config.option, dest, None)]
     partial += [arg for arg in config.args if "::" in arg]      # a node id runs part of its file
-    library = Path(core.LIBRARY)
-    return {"tree": tree(config.rootpath), "core": hashlib.sha256(library.read_bytes()).hexdigest()
-            if library.exists() else None, "selection": list(config.args), "partial": partial,
+    return {"tree": tree(config.rootpath), "core": core_digest(), "selection": list(config.args), "partial": partial,
             "workers": getattr(config.option, "numprocesses", None), "cores": cores()}
+
+
+def core_digest() -> str | None:
+    """The SHA-256 of the core library this process loads."""
+    from tensor_engine import core
+    library = Path(core.LIBRARY)
+    return hashlib.sha256(library.read_bytes()).hexdigest() if library.exists() else None
 
 
 def tree(root: Path) -> str | None:
@@ -116,14 +126,18 @@ class Finished:
         node.workerinput[FINISHED] = sorted(self.done)
 
 
-def deselect_finished(config, items):
+def deselect(config, items):
+    """Drop the units a resumed file has a verdict for, and the tests `--nodes-from` does not list."""
     if hasattr(config, "workerinput"):
         done = set(config.workerinput.get(FINISHED, ()))
     else:
         done = config.pluginmanager.get_plugin("verdicts finished").done
-    if done:
-        dropped = [item for item in items if unit_of(item.nodeid) in done]
-        items[:] = [item for item in items if unit_of(item.nodeid) not in done]
+    listed = config.getoption("nodes_from")
+    nodes = set((config.invocation_params.dir / listed).read_text(encoding="utf-8").split("\n")) if listed else None
+    dropped = [item for item in items if unit_of(item.nodeid) in done or nodes is not None and item.nodeid not in nodes]
+    if dropped:
+        gone = set(map(id, dropped))
+        items[:] = [item for item in items if id(item) not in gone]
         config.hook.pytest_deselected(items=dropped)
 
 
@@ -233,6 +247,7 @@ class Record:
     def __init__(self, path: Path):
         found = lines(path)
         self.header, self.verdicts, self.collected, self.wall = found[0], {}, set(), 0.0
+        self.carried = None
         firsts, start, last, worker_seen, self.segments = [], None, None, set(), 0
         for line in [*found[1:], {"segment": None}]:
             if "segment" in line:
@@ -244,6 +259,8 @@ class Record:
                 self.collected.update(line["units"])
             elif "end" in line:
                 last = line["end"]
+            elif "carried" in line:
+                self.carried = line["carried"]
             else:
                 self.verdicts[line["unit"]] = line
                 last = line["at"]
@@ -265,7 +282,8 @@ def tables(record: Record, only=None) -> str:
     if header["partial"]:
         return f"not a run of whole files ({', '.join(header['partial'])}): no tables written"
     whole = {file_of(unit) for unit in record.collected} >= set(schedule.suite_files())
-    reference = whole and header["cores"] == schedule.REFERENCE_CORES and header["workers"] == schedule.WORKERS
+    reference = whole and header["cores"] == schedule.REFERENCE_CORES and header["workers"] == schedule.WORKERS \
+        and record.carried is None
     units = {unit: {"seconds": line["seconds"], "items": line["items"], "memory": line["memory"],
                     "reads": line["reads"]} for unit, line in record.verdicts.items() if line["settled"]}
     written = schedule.update_tables(units, record.collected, reference, whole, only, record.fresh, record.wall)
@@ -274,16 +292,18 @@ def tables(record: Record, only=None) -> str:
     notes = [f"kept the old rows of {unsettled}"] * bool(unsettled)
     notes += [f"kept the memory rows of {unpeaked} units without a peak reading"] * bool(unpeaked)
     if not reference and only != "memory":
-        notes.append(f"time rows kept (not the whole suite on {schedule.WORKERS} workers on "
+        notes.append(f"time rows kept (not one run of the whole suite on {schedule.WORKERS} workers on "
                      f"{schedule.REFERENCE_CORES} cores)")
     return "; ".join([f"{' and '.join(written) or 'no'} tables written", *notes])
 
 
 class ReadWatch:
     """A worker's reads per unit: the Python files whose code starts (`sys.monitoring`, each code object's first start
-    per unit) and the files `tests.read_stamp` sees opened, listed or merged from a disk-cache stamp. Not seen: what an
-    earlier unit of the worker computed and cached, and a child process's reads (but a disk-cache build's)."""
+    per unit), the files `tests.read_stamp` sees opened, listed or merged from a disk-cache stamp, and `CHILD` when it
+    starts a process (whose reads are not seen, but a disk-cache build's). Not seen: what an earlier unit of the worker
+    computed and cached."""
     TOOL = 4    # a `sys.monitoring` tool id no standard tool takes
+    SPAWNS = frozenset({"subprocess.Popen", "os.posix_spawn", "os.exec", "os.system", "os.fork"})
 
     def __init__(self):
         monitoring = getattr(sys, "monitoring", None)
@@ -297,6 +317,11 @@ class ReadWatch:
         self.files: set[str] = set()
         self.disable = monitoring.DISABLE
         read_stamp.sinks.append(self.files)
+        sys.addaudithook(self._audit)
+
+    def _audit(self, event, args):
+        if event in self.SPAWNS:
+            self.files.add(CHILD)
 
     def _started(self, code, offset):
         self.files.add(code.co_filename)
@@ -308,8 +333,8 @@ class ReadWatch:
 
     def end(self) -> list[str]:
         """The repository paths read since `begin`."""
-        found = set()
-        for name in self.files:
+        found = {CHILD} & self.files
+        for name in self.files - found:
             try:
                 relative = Path(os.path.realpath(name)).relative_to(ROOT).as_posix()
             except ValueError:
@@ -320,11 +345,34 @@ class ReadWatch:
         return sorted(found)
 
 
+def carry(old: Path, new: Path) -> list[str]:
+    """Write ``new``: ``old``'s header for this checkout (its tree and core) and, when the core is ``old``'s (a worker
+    loads it once, so a unit's reads miss it), the verdicts of the units of a file the checkout still has that failed
+    nothing and read none of the files ``old``'s tree and this one differ in (nor `CHILD`, nor unrecorded reads); the
+    units it leaves out (returned)."""
+    record, root, core = Record(old), ROOT, core_digest()
+    found = subprocess.run(["git", "diff", "--name-only", "--no-renames", record.header["tree"], "HEAD"], cwd=root,
+                           capture_output=True, text=True, check=True)
+    changed = {*found.stdout.split(), CHILD}
+    kept = {unit: line for unit, line in record.verdicts.items() if not line["failed"] and line["reads"] is not None
+            and not changed & set(line["reads"]) and (root / file_of(unit)).exists() and record.header["core"] == core}
+    header = {**record.header, "tree": tree(root), "core": core}
+    text = "".join(json.dumps(line) + "\n" for line in [header, {"carried": record.header["tree"]}, *kept.values()])
+    temp = new.with_name(f"{new.name}.{os.getpid()}.tmp")
+    temp.write_text(text, encoding="utf-8")
+    os.replace(temp, new)
+    return sorted(record.verdicts.keys() - kept.keys())
+
+
 def main():
     """`tables PATH`: write the tables from a complete file; `summary PATH ROOT`: its state as JSON, ``whole`` when
-    it collected every test file of the checkout ROOT (`tools/train.py`)."""
+    it collected every test file of the checkout ROOT (`tools/train.py`); `carry OLD NEW` (`carry`: the units left to
+    run, as JSON)."""
+    if len(sys.argv) == 4 and sys.argv[1] == "carry":
+        print(json.dumps(carry(Path(sys.argv[2]), Path(sys.argv[3]))))
+        return
     if not (len(sys.argv) == 3 and sys.argv[1] == "tables" or len(sys.argv) == 4 and sys.argv[1] == "summary"):
-        raise SystemExit("usage: python -m tests.verdicts tables PATH | summary PATH ROOT")
+        raise SystemExit("usage: python -m tests.verdicts tables PATH | summary PATH ROOT | carry OLD NEW")
     record = Record(Path(sys.argv[2]))
     if sys.argv[1] == "summary":
         files = {path.relative_to(sys.argv[3]).as_posix() for path in Path(sys.argv[3]).glob("tests/test_*.py")}
@@ -332,7 +380,7 @@ def main():
                           "missing": len(record.missing), "verdicts": len(record.verdicts),
                           "whole": {file_of(unit) for unit in record.collected} >= files,
                           "failed": sorted(record.nodes("failed")), "passed": sorted(record.nodes("passed")),
-                          "wall": record.wall}))
+                          "wall": record.wall, "carried": record.carried}))
     elif record.missing:
         raise SystemExit(f"{sys.argv[2]} is incomplete: {len(record.missing)} units without a verdict")
     else:

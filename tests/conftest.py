@@ -109,7 +109,8 @@ def pytest_configure(config):
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
     cached.freezing = config.stash[FREEZING]
     for line in ("corpus: needs tests/requirements-corpus.txt (aborts when missing)",
-                 "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
+                 "torch_threads(count): run the test (or module) with this many torch intra-op threads",
+                 "generated(name): checks that the files of `tools/regen.py`'s generator `name` are current"):
         config.addinivalue_line("markers", line)
     if hasattr(config, "workerinput"):
         config.stash[disk_cache.RUN_NONCE] = config.workerinput["run_nonce"]
@@ -354,7 +355,7 @@ def needs_lean(item):
 
 
 def pytest_collection_modifyitems(config, items):
-    verdicts.deselect_finished(config, items)
+    verdicts.deselect(config, items)
 
 
 def pytest_collection_finish(session):

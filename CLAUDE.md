@@ -186,12 +186,16 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
   A task branch is verified by the train's full run, never by its own full-suite run (a lead may run the tests it
   touched while developing): `python tools/train.py start N <branches...>` (a resumable systemd unit) squashes each
-  branch with its review's success at its head (`tools/verdict.py`), runs the combined tree once, checkpointed
-  (`tests/verdicts.py`), reruns unlisted failures once at `-n 4` (a pass is reported flaky), refuses red, a stale base,
-  a moved master or a tree mismatch, and pushes one commit per branch plus its own of generated files and the run's
-  tables. The release still runs the full suite.
+  branch with its review's success at its head (`tools/verdict.py`), skips one whose `generated` checks fail alone on
+  master and regenerates the combined tree's stale files before any full run (minutes), runs the combined tree once,
+  checkpointed (`tests/verdicts.py`), and reruns unlisted failures once, in parallel, on the train (a pass is flaky),
+  on each branch alone on master and on master: a branch reproducing one is dropped (else bisection over prefixes),
+  and the next round reruns only the units the drop touched. It refuses a stale base, a moved master or a tree
+  mismatch, and pushes one commit per branch plus its own of generated files and the run's tables. The release still
+  runs the full suite.
   Master's known failures live in `tests/known_reds.txt` (it only shrinks; an addition needs a reviewed PR); a train
-  passes when its failures are a subset. Once a full run has recorded `tests/file_reads.json`, a train is gated on
+  passes when its failures are a subset of it and of master's baseline (per master sha, on the box: a sha's tests run
+  once). Once a full run has recorded `tests/file_reads.json`, a train is gated on
   `tools/affected.py` over master..train, and the full suite runs nightly on master as the audit that refreshes times,
   memory and reads; a nightly red blocks landing until fixed.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated

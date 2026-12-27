@@ -1,5 +1,6 @@
 """`tests/verdicts.py`: a killed run resumes from its verdicts without rerunning a finished unit, refuses a file of
-another tree or core, and records each unit's own reads."""
+another tree or core, records each unit's own reads, and carries to another tree only the verdicts of passed units that
+read nothing the trees differ in."""
 import json
 import os
 import subprocess
@@ -7,8 +8,9 @@ import sys
 
 import pytest
 
+from tests import verdicts as module
 from tests.schedule import ROOT
-from tests.verdicts import Record
+from tests.verdicts import CHILD, Record
 
 CONFTEST = """
 from tests import conftest as suite, verdicts
@@ -25,7 +27,7 @@ def pytest_configure(config):
 
 
 def pytest_collection_modifyitems(config, items):
-    verdicts.deselect_finished(config, items)
+    verdicts.deselect(config, items)
 """
 # each test notes its run; test_c's first run kills the session (the box stopping)
 TEST = """
@@ -113,3 +115,26 @@ def test_a_unit_records_the_files_it_executes_and_opens_and_not_an_earlier_units
     reads = {unit: set(line["reads"]) for unit, line in Record(verdicts).verdicts.items()}
     assert {"README.md", "tests/child_process.py"} <= reads["test_a.py"]
     assert not {"README.md", "tests/child_process.py"} & reads["test_b.py"]
+
+
+@pytest.mark.parametrize("core", ["same", "rebuilt"])
+def test_only_passed_units_reading_nothing_changed_carry_to_another_tree(tmp_path, monkeypatch, core):
+    """Of the units each reading a file, the one whose file changed, a failed one, one starting a process and one
+    without recorded reads rerun; the rest carry, unless the core changed."""
+    root = suite(tmp_path, {f"test_{name}.py": "" for name in "abcde"} | {"a.txt": "a", "b.txt": "b"})
+    header = {"tree": module.tree(root), "core": "same", "selection": ["."], "partial": [], "workers": 2, "cores": 4}
+    reads = {"a": ["a.txt"], "b": ["b.txt"], "c": ["b.txt"], "d": ["b.txt", CHILD], "e": None}
+    units = [{"unit": f"test_{name}.py", "worker": "gw0", "items": 1, "seconds": 1.0, "passed": [],
+              "failed": [f"test_{name}.py::test"] if name == "c" else [], "settled": True, "memory": None,
+              "start_gib": None, "reads": read, "at": 1.0} for name, read in reads.items()]
+    old, new = tmp_path / "old.jsonl", tmp_path / "new.jsonl"
+    old.write_text("".join(json.dumps(line) + "\n" for line in [header, {"segment": 0.0}, *units]))
+    (root / "a.txt").write_text("changed")
+    git(root, "commit", "-q", "-am", "change a")
+    monkeypatch.setattr(module, "ROOT", root)
+    monkeypatch.setattr(module, "core_digest", lambda: core)
+    rerun = module.carry(old, new)
+    record = Record(new)
+    carried = ["test_b.py"] if core == "same" else []
+    assert sorted(record.verdicts) == carried and rerun == sorted({f"test_{name}.py" for name in reads} - {*carried})
+    assert record.header == {**header, "tree": module.tree(root), "core": core} and record.carried == header["tree"]

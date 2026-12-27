@@ -1,8 +1,10 @@
 """tools/train.py on a toy repository: it lands one squash commit per branch and its own commit of generated files and
-tables after one checkpointed run, and refuses (each against its clean case) an unreviewed or conflicting branch, a red
-train, a stale base, a moved master and a tree mismatch; a killed run resumes without rerunning finished units.
-`tools/verdict.py` posts a review only on the branch's current head and carries it over a clean master merge alone.
-GitHub's commit statuses are a fake `gh` over a JSON file."""
+tables after one checkpointed run, skips (each against its clean case) an unreviewed or conflicting branch, one stale
+alone on master, one failing alone on master and one ending the shortest failing prefix, rerunning after a drop only
+the units that failed or read a changed file; a check of master's runs once per master sha; it refuses generated files
+regen cannot fix before the full run, a stale base, a moved master and a tree mismatch; a killed run resumes without
+rerunning finished units. `tools/verdict.py` posts a review only on the branch's current head and carries it over a
+clean master merge alone. GitHub's commit statuses are a fake `gh` over a JSON file."""
 import importlib.util
 import json
 import os
@@ -16,25 +18,85 @@ ROOT = Path(__file__).resolve().parent.parent
 # the real runner, plugin and the modules they import; the toy's build and regen are stubs
 COPIED = ["tools/train.py", "tools/verdict.py", "tests/verdicts.py", "tests/schedule.py", "tests/child_process.py",
           "tests/lean_runner.py", "tests/read_stamp.py"]
+# the real conftest's verdicts wiring: options, configure, deselection and a unit's reads
 CONFTEST = """
+import pytest
+
 from tests import verdicts
+from tests.schedule import unit_of
 
 
 def pytest_addoption(parser):
     verdicts.addoption(parser)
+    parser.addoption("--memory-budget", type=float)     # the real conftest's, which the runner splits
 
 
 def pytest_configure(config):
     verdicts.configure(config)
+    config.addinivalue_line("markers", "generated(name): a currency check")
 
 
 def pytest_collection_modifyitems(config, items):
-    verdicts.deselect_finished(config, items)
+    verdicts.deselect(config, items)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    watch = item.config.stash.get(verdicts.WATCH, None)
+    if watch is not None and getattr(item.config, "unit", None) != unit_of(item.nodeid):
+        item.config.unit = unit_of(item.nodeid)
+        watch.begin()
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item, nextitem):
+    try:
+        return (yield)
+    finally:
+        watch = item.config.stash.get(verdicts.WATCH, None)
+        if watch is not None and (nextitem is None or unit_of(nextitem.nodeid) != unit_of(item.nodeid)):
+            item.user_properties.append((verdicts.READS, watch.end()))
 """
-# writes gen.txt: the top-level .txt files, so a branch adding one changes it
+# writes gen.txt: the number of other top-level .txt files, so two branches each adding one agree alone and are stale
+# together
 REGEN = """import pathlib
-names = sorted(path.name for path in pathlib.Path(".").glob("*.txt") if path.name != "gen.txt")
-pathlib.Path("gen.txt").write_text("\\n".join(names) + "\\n")
+names = [path for path in pathlib.Path(".").glob("*.txt") if path.name != "gen.txt"]
+pathlib.Path("gen.txt").write_text(f"{len(names)}\\n")
+"""
+GEN_CHECK = """import pathlib
+
+import pytest
+
+
+@pytest.mark.generated("gen")
+def test_gen_is_current():
+    names = [path for path in pathlib.Path(".").glob("*.txt") if path.name != "gen.txt"]
+    assert pathlib.Path("gen.txt").read_text() == f"{len(names)}\\n"
+"""
+# fails when both x.txt and y.txt are there: a fault no branch alone reproduces
+PAIR = """import pathlib
+
+
+def test_pair():
+    assert not (pathlib.Path("x.txt").exists() and pathlib.Path("y.txt").exists())
+"""
+HELPER = "def value():\n    return 1\n"
+NOTE = """import os, pathlib
+
+
+def note(name):
+    with open(pathlib.Path(os.environ["TRAIN_HOME"]) / "runs.log", "a") as log:
+        log.write(name + "\\n")
+"""
+# reads helper.py's code (a unit's recorded read), noting each run
+READER = """import helper
+from tests.noted import note
+
+
+def test_reader():
+    note("reader")
+    assert helper.value()
 """
 PASSING = "def test_fake():\n    assert True\n"
 FAILING = "def test_fake():\n    assert False\n"
@@ -107,7 +169,8 @@ def toy(tmp_path):
               "tests/file_times.json": json.dumps({"seconds": {}, "wall": None}),
               "tests/file_memory.json": json.dumps({"fresh": 0.5, "units": {}}),
               "tests/file_reads.json": json.dumps({"files": [], "units": {}}),
-              "tests/known_reds.txt": HEADER, "shared.txt": "base\n", "gen.txt": "shared.txt\n"}
+              "tests/known_reds.txt": HEADER, "shared.txt": "base\n", "gen.txt": "1\n",
+              "tests/noted.py": NOTE, "helper.py": HELPER}
     commit(clone, files, "init")
     git(clone, "push", "-q", "origin", "HEAD:master")
     home.mkdir()
@@ -148,8 +211,8 @@ def train(home, script, *args):
                           capture_output=True, timeout=600)
 
 
-def start(clone, home, *args):
-    return train(home, clone / "tools/train.py", "start", "1", *args, "--workers", "1", "--foreground")
+def start(clone, home, *args, n=1):
+    return train(home, clone / "tools/train.py", "start", str(n), *args, "--workers", "1", "--foreground")
 
 
 def resume(home, *args):
@@ -160,8 +223,12 @@ def log(bare):
     return git(bare, "log", "--format=%s", "master").splitlines()
 
 
-def report(home):
-    return (home / "1/report.txt").read_text()
+def report(home, n=1):
+    return (home / f"{n}/report.txt").read_text()
+
+
+def runs(home):
+    return (home / "runs.log").read_text().split() if (home / "runs.log").exists() else []
 
 
 def test_a_green_train_lands_each_branch_and_the_runners_commit(toy):
@@ -171,7 +238,7 @@ def test_a_green_train_lands_each_branch_and_the_runners_commit(toy):
     done = start(clone, home, "one", "two")
     assert done.returncode == 0, done.stdout + done.stderr
     assert log(bare) == ["Train 1: generated files and the run's tables", "work", "work", "init"]
-    assert git(bare, "show", "master:gen.txt").split() == ["a.txt", "b.txt", "shared.txt"]
+    assert git(bare, "show", "master:gen.txt") == "3"
     runner = set(git(bare, "diff", "--name-only", "master~1", "master").split())
     assert "gen.txt" in runner and runner <= {"gen.txt", "tests/file_memory.json", "tests/file_reads.json"}
     assert "Co-Authored-By: Someone" in git(bare, "log", "-1", "--format=%B", "master~1")
@@ -193,13 +260,84 @@ def test_a_conflicting_branch_is_skipped_and_the_rest_land(toy, fault):
 
 
 @pytest.mark.parametrize("fault", [False, True])
-def test_a_red_train_is_refused_and_nothing_lands(toy, fault):
+def test_a_branch_failing_alone_on_master_is_dropped_and_only_the_units_it_touched_rerun(toy, fault):
+    """The red branch also changes helper.py: after its drop the reader of helper.py reruns, the other unit does not."""
+    bare, clone, home = toy
+    branch(clone, "red", {"tests/test_red.py": FAILING if fault else PASSING, "helper.py": "def value():\n    return 2\n"})
+    branch(clone, "good", {"tests/test_reader.py": READER, "tests/test_other.py": NOTED.replace("{name}", "other")})
+    done = start(clone, home, "red", "good")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["init"]
+    assert ("skipped red (fails alone on master: tests/test_red.py::test_fake" in report(home)) == fault
+    assert ("2 rounds" in report(home)) == fault
+    assert (runs(home).count("reader"), runs(home).count("other")) == ((2 if fault else 1), 1)
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_a_train_with_every_branch_red_is_refused_and_nothing_lands(toy, fault):
     bare, clone, home = toy
     branch(clone, "red", {"tests/test_red.py": FAILING if fault else PASSING})
     done = start(clone, home, "red")
     assert done.returncode == (2 if fault else 0), done.stdout + done.stderr
     assert (log(bare) == ["init"]) == fault
-    assert ("refused: red: tests/test_red.py::test_fake" in report(home)) == fault
+    assert ("refused: every branch dropped; skipped red (fails alone on master" in report(home)) == fault
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_a_fault_no_branch_reproduces_alone_drops_the_branch_ending_the_shortest_failing_prefix(toy, fault):
+    bare, clone, home = toy
+    on_master(clone, {"tests/test_pair.py": PAIR})
+    for name, added in (("one", "x.txt"), ("two", "y.txt" if fault else "w.txt"), ("three", "z.txt")):
+        branch(clone, name, {added: name})
+    done = start(clone, home, "one", "two", "three")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ("skipped two (first fails tests/test_pair.py::test_pair in the train up to it" in report(home)) == fault
+    assert git(bare, "show", "master:gen.txt") == ("3" if fault else "4")
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_a_branch_stale_alone_on_master_is_skipped_and_a_combination_regenerated(toy, fault):
+    """Two branches each adding a .txt file and its generated count agree alone; together the count is stale, which
+    regen fixes. One leaving the count stale is skipped before any full run."""
+    bare, clone, home = toy
+    on_master(clone, {"tests/test_gen.py": GEN_CHECK})
+    branch(clone, "stale", {"a.txt": "a", "gen.txt": "1\n" if fault else "2\n"})
+    branch(clone, "good", {"b.txt": "b", "gen.txt": "2\n"})
+    done = start(clone, home, "stale", "good")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ("skipped stale (stale generated files alone on master: tests/test_gen.py::test_gen_is_current" in
+            report(home)) == fault
+    assert git(bare, "show", "master:gen.txt") == ("2" if fault else "3")
+    assert "2 rounds" not in report(home)
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_generated_files_regen_leaves_stale_refuse_the_train_before_the_full_run(toy, fault):
+    bare, clone, home = toy
+    on_master(clone, {"tests/test_gen.py": GEN_CHECK})
+    broken = REGEN.replace("len(names)", "len(names) + 1") if fault else REGEN
+    branch(clone, "regen", {"tools/regen.py": broken, "a.txt": "a", "gen.txt": "2\n"})
+    done = start(clone, home, "regen")
+    assert done.returncode == (2 if fault else 0), done.stdout + done.stderr
+    assert ("refused: generated files stale after regen: tests/test_gen.py::test_gen_is_current" in report(home)) \
+        == fault
+    assert (home / "1/logs/verify-1.log").exists() != fault
+
+
+def test_a_failure_of_masters_runs_on_master_once_per_master_sha(toy):
+    """Train 1 finds the unlisted failure on master too (it lands, reported) and records the landed sha's baseline;
+    train 2 on that sha excepts it from the baseline without rerunning it."""
+    bare, clone, home = toy
+    on_master(clone, {"tests/test_broken.py": NOTED.replace("{name}", "broken") + "\n    assert False\n"})
+    branch(clone, "one", {"a.txt": "a"})
+    assert start(clone, home, "one").returncode == 0
+    first = runs(home).count("broken")      # the full run, the rerun on the train, alone and on master
+    branch(clone, "two", {"b.txt": "b"})
+    assert start(clone, home, "two", n=2).returncode == 0
+    assert (first, runs(home).count("broken")) == (4, 5)
+    for n in (1, 2):
+        assert "fails on master too, not listed: tests/test_broken.py::test_broken" in report(home, n)
+    assert log(bare).count("work") == 2
 
 
 def test_listed_reds_are_excepted_passing_ones_cleared_and_a_flaky_failure_reported(toy):
@@ -214,7 +352,7 @@ def test_listed_reds_are_excepted_passing_ones_cleared_and_a_flaky_failure_repor
         HEADER + "tests/test_listed.py::test_fake\ntests/test_skipped.py::test_fake"
     line = report(home)
     assert "cleared 1 known reds" in line
-    assert f"flaky tests/test_flaky.py::test_flaky ({home / '1/logs/verify-1.log'}, {home / '1/logs/rerun.log'})" \
+    assert f"flaky tests/test_flaky.py::test_flaky ({home / '1/logs/verify-1.log'}, {home / '1/logs/blame-1-train.log'})" \
         in line
 
 
@@ -264,8 +402,7 @@ def test_a_branch_lands_only_with_a_review_success_at_its_head(toy, review):
     branch(clone, "two", {"b.txt": "b"})
     done = start(clone, home, "one", "two")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert git(bare, "show", "master:gen.txt").split() == (["a.txt"] if review == "success" else []) + \
-        ["b.txt", "shared.txt"]
+    assert git(bare, "show", "master:gen.txt") == ("3" if review == "success" else "2")
     assert ("skipped one (no te/review success at" in report(home)) == (review != "success")
 
 

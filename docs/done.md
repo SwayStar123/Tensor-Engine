@@ -1,4 +1,10 @@
 # Done
+- **Train landing time (2026-12-27).** Train D0 spent 5 h after its 4:44 run re-running master files and scanning
+  prefixes linearly, and ended in a 'combination' stop on stale generated files. `tools/train.py` now: a
+  `generated`-marked preflight per branch alone on master and on the combined tree (`tools/regen.py --stale` reruns only
+  the generators whose checks failed; the claim credit joined it), a per-sha master baseline, one parallel blame run
+  (train, each branch alone, master) with prefix bisection as the fallback, and rounds after a drop that rerun only the
+  units that read a changed file (`tests.verdicts carry`).
 - **Resumable train runner (2026-12-25).** `tools/train.py` replaces `tools/land.py`: a systemd unit (state in
   ~/train/N) that squashes reviewed branches (`tools/verdict.py` statuses), verifies once with checkpointed verdicts
   (`tests/verdicts.py`: `--resume-from` after a box stop), excepts `tests/known_reds.txt`, reruns other failures once at

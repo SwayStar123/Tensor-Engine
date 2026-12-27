@@ -3,8 +3,12 @@ on its combined tree instead of merging generated files by hand (task PRs still 
 on a 3-core cloud VM (2026-11-20), 1.7-1.9 h of it the seed designs' simulation (now a rekey: two runs, the generating
 side cached in results/), 12 min the derivation golden.
 
-    python tools/regen.py
+    python tools/regen.py                      # every generator
+    python tools/regen.py --stale [NODE ...]   # the generators these failed `generated` checks name, their readers,
+                                               # and those no check covers (a merge train's run)
 """
+import argparse
+import ast
 import subprocess
 import sys
 import time
@@ -18,6 +22,7 @@ GENERATORS = (
     ("rulelang", ["-m", "tensor_engine.rulelang", "--write"]),
     ("rulecheck claims", ["-m", "tests.gen_rulecheck_claims"]),
     ("claims", ["-m", "tensor_engine.claims", "--write"]),
+    ("claim credit", ["-m", "tools.formalization_map", "--credit"]),
     ("obligations", ["-m", "tensor_engine.claims.obligations", "--write"]),
     ("tp4 fixture", ["-m", "tensor_engine.claims.tp4_fixture", "--write"]),
     ("coefficient certificates", ["-m", "tensor_engine.claims.coefficient_certificates", "--write"]),
@@ -28,6 +33,9 @@ GENERATORS = (
     ("demos predictions", ["-m", "experiments.demos.predictions", "--write"]),
     ("seed designs", ["-m", "experiments.demos.seed_design", "rekey"]),     # refuses where the numbers changed
 )
+# a generator's input among another's output: a rerun of the latter reruns the former
+READS = {"rulecheck claims": "rulelang", "seed designs": "demos predictions"}
+MARK = "pytest.mark.generated"     # a currency check's decorator, naming its generator
 # generated elsewhere (arguments after the interpreter), with the reason
 ELSEWHERE = {
     "tools/behaviour_dump.py execution --update": "the execution golden: the Windows reference machine only",
@@ -38,8 +46,40 @@ ELSEWHERE = {
 }
 
 
+def checks() -> dict[str, str]:
+    """`file::function` of each currency check -> the generator it checks."""
+    found = {}
+    for path in sorted((ROOT / "tests").glob("test_*.py")):
+        if MARK not in (text := path.read_text(encoding="utf-8")):
+            continue
+        for function in ast.parse(text).body:
+            for mark in getattr(function, "decorator_list", ()):
+                if isinstance(mark, ast.Call) and ast.unparse(mark.func) == MARK:
+                    found[f"{path.relative_to(ROOT).as_posix()}::{function.name}"] = mark.args[0].value
+    return found
+
+
+def stale(nodes: list[str]) -> list[str]:
+    """The generators to rerun after ``nodes`` (node ids of failed checks) failed: theirs, their readers', and those
+    no check covers; every generator when a node is not a check (a collection error)."""
+    marks = checks()
+    named = {marks.get(node.split("[")[0]) for node in nodes}
+    if None in named:
+        return [name for name, _ in GENERATORS]
+    chosen = named | {name for name, _ in GENERATORS} - set(marks.values())
+    while readers := {reader for reader, source in READS.items() if source in chosen} - chosen:
+        chosen |= readers
+    return [name for name, _ in GENERATORS if name in chosen]
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--stale", nargs="*", metavar="NODE", help="rerun only what these failed checks need")
+    args = parser.parse_args()
+    chosen = None if args.stale is None else set(stale(args.stale))
     for name, arguments in GENERATORS:
+        if chosen is not None and name not in chosen:
+            continue
         start = time.monotonic()
         code = subprocess.run([sys.executable, *arguments], cwd=ROOT).returncode
         if code:

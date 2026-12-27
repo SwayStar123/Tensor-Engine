@@ -631,9 +631,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        by `weighted_sum_orthogonal`; `dual_step`'s "max over independent blocks" is unmodelled for tied uses.
   - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were); `tools/train.py` (2026-12-25: resumable,
-    known reds, review statuses). Open: a red train is refused, not blamed (land.py's prefix scan was not carried over:
-    a red branch is dropped by hand and the train restarted); `tests/known_reds.txt` needs its baseline run
-    (`train.py start N --baseline` on the reference box); `tools/affected.py` (CLAUDE.md) does not exist yet;
+    known reds, review statuses; 2026-12-27: generated-files preflight, per-sha master baseline, parallel blame with
+    prefix bisection, carried rounds). Open: `tests/known_reds.txt` needs its baseline run (`train.py start N
+    --baseline` on the reference box); a branch alone on master is blamed on node ids, not whole files (an
+    order-dependent failure falls to bisection); `tools/affected.py` (CLAUDE.md) does not exist yet;
     `Generated/` stays committed (the verified core compiles three of its files; every commit since 12-01 that
     rewrote one also changed the engine).
     Suite work (`file_times.json` rows; 95.3 ks over 489 files on 2026-12-16, 92.6 ks now; target ≤ ~50 ks for
