@@ -9,11 +9,10 @@ import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
-import filelock
 import pytest
 
 from tests.disk_cache import RUN_NONCE, run_root
-from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, requires_lean
+from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, build_lock, failure, requires_lean
 from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
 
 GROUPS = 4
@@ -148,8 +147,7 @@ def coverage_build(pytestconfig) -> tuple[list[dict], list[str]]:
     run_dir = _run_dir(pytestconfig)
     marker = _build_marker(run_dir)
     if marker is None:
-        (FORMAL / ".lake").mkdir(exist_ok=True)
-        with filelock.FileLock(FORMAL / ".lake/build.lock"):
+        with build_lock():
             marker = _build_marker(run_dir)
             if marker is None:
                 digest = lean_build_fingerprint()
