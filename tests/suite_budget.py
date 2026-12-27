@@ -143,7 +143,8 @@ def main() -> None:
         return
     elif command == "check":
         if found := over(budget, measured(read(FILE_TIMES), read(FILE_MEMORY))):
-            raise SystemExit("; ".join(found))
+            print("; ".join(found))
+            raise SystemExit(3)     # (`tools/train.py`'s ``OVER_EXIT``: any other failure is a crash)
         return
     elif command in ("costs", "adjust"):
         files = json.loads(Path(paths[0]).read_text())

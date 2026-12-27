@@ -276,12 +276,16 @@ def test_a_conflicting_branch_is_skipped_and_the_rest_land(toy, fault):
 
 @pytest.mark.parametrize("fault", [False, True])
 def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_number(toy, fault):
-    """A new test sleeping 1 s costs 1 worker-s against a band of 3.1 x 10% x 1 s = 0.31 s; offset by speeding up a
-    test of master's that slept 1.5 s, it costs -0.5 s."""
+    """Slowing master's test from 1.5 s to 2.5 s through the helper it imports costs 1 worker-s against a band of
+    3.1 x 10% x sqrt(2.5^2 + 1.5^2) = 0.9 s, and the dropped branch's timing moves no row; speeding it up to 0.2 s
+    beside a new 1 s test costs -0.3 s and moves its row."""
     bare, clone, home = toy
-    on_master(clone, {"tests/test_slow.py": "import time\n\n\ndef test_slow():\n    time.sleep(1.5)\n"})
+    on_master(clone, {"tests/slow_cases.py": "DELAY = 1.5\n", "tests/file_times.json": json.dumps(
+                      {"seconds": {"tests/test_slow.py": [1.5, 1]}, "wall": None}), "tests/test_slow.py":
+                      "import time\n\nfrom tests.slow_cases import DELAY\n\n\ndef test_slow():\n    time.sleep(DELAY)\n"})
     added = {"tests/test_new.py": "import time\n\n\ndef test_new():\n    time.sleep(1)\n"}
-    branch(clone, "costly", added if fault else {**added, "tests/test_slow.py": PASSING})
+    branch(clone, "costly", {"tests/slow_cases.py": "DELAY = 2.5\n"} if fault else
+           {**added, "tests/slow_cases.py": "DELAY = 0.2\n"})
     budget = json.loads((clone / "tests/suite_budget.json").read_text())
     budget["noise"]["unit"] = 0.2 if fault else 0.05         # a wider band is the owner's call; a narrower one lands
     branch(clone, "light", {"a.txt": "a", "tests/suite_budget.json": json.dumps(budget)})
@@ -291,7 +295,9 @@ def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_num
     line = report(home)
     assert ("skipped costly (adds 1." in line) == fault
     cost = float(re.search(r"cost costly ([-+][\d.]+) worker-s", line).group(1))
-    assert ("landed costly=" not in line and cost > 0.31) if fault else ("costly=" in line and cost < 0)
+    assert ("landed costly=" not in line and cost > 0.9) if fault else ("costly=" in line and cost < 0)
+    rows = json.loads(git(bare, "show", "master:tests/file_times.json"))["seconds"]
+    assert rows["tests/test_slow.py"][0] < (2.2 if fault else 1.0)     # moved by landing branches' timings only
     assert ("skipped light (raises tests/suite_budget.json: noise unit 0.1 -> 0.2)" in line) == fault
     assert ("light=" in line) != fault and "plain=" in line
 

@@ -66,8 +66,10 @@ OVER = HOME / "over"       # <sha>: why that master's post-merge tables are over
 RUNNING = HOME / "postmerge"    # <sha>: that master's post-merge run has not finished; no train starts on it
 TABLES_HOME = HOME / "tables"   # <sha>/: the tables of that master's post-merge run
 STALLS = 2      # segments in a row that add no verdict before the run counts as not finishing
+OVER_EXIT = 3   # `tests.suite_budget check`'s exit code for tables over the budget
 REFUSED = 2     # the exit code of a refusal, which is final: the unit does not restart on it
 MOVES = 3       # re-squashes onto a moved master before the train gives up
+TEST_FILE = re.compile(r"tests/test_\w+\.py")
 BUDGET_GATE = "tests/test_file_times.py::test_the_tables_stay_within_the_suite_budget"
 BEHAVIOUR = "tests/test_behaviour_dump.py"      # the derivation golden's check, rerun after any re-squash that overlaps
 # what the systemd unit's environment keeps from the start shell (~/train/N/env): never a secret
@@ -243,14 +245,18 @@ class Train:
         self.unmoved("stale base")
         self.as_built()
         files, refused, self.state["costs"] = {}, {}, {}
+        (self.logs / "cost-files.json").unlink(missing_ok=True)
         for branch, _ in self.state["train"]:
             tree, commit = self.state["alone"][branch]
             changed = git(self.repo, "diff", "--name-status", "--no-renames", self.state["base"], commit).splitlines()
             paths = {path for _, path in map(str.split, changed)}
             if BUDGET in paths and (raises := self.budget_raised(Path(tree))):
                 refused[branch] = f"raises {BUDGET}: {', '.join(raises)}"
-            if tested := sorted(path for path in paths if re.fullmatch(r"tests/test_\w+\.py", path)):
-                files[branch] = [str(self.logs / f"cost-{Path(tree).name}.jsonl"), tested]
+            tested = {path for path in paths if TEST_FILE.fullmatch(path)}
+            if helpers := sorted(p for p in paths if p.startswith("tests/") and not TEST_FILE.fullmatch(p)):
+                tested |= self.helper_readers(Path(tree), helpers)
+            if tested:
+                files[branch] = [str(self.logs / f"cost-{Path(tree).name}.jsonl"), sorted(tested)]
         runs = {Path(self.state["alone"][branch][0]).name: (Path(self.state["alone"][branch][0]), tested)
                 for branch, (_, tested) in files.items()}
         if files:
@@ -268,6 +274,20 @@ class Train:
             say(self.n, f"dropping {', '.join(refused)}: test cost above its noise band or a raised budget")
             self.rebuild(round_=False)
 
+    def helper_readers(self, tree: Path, helpers: list[str]) -> set[str]:
+        """The test files whose cost a change of test helpers or data (``helpers``) can move: those importing a helper
+        module (transitively), and those the coverage map has reading a data file or naming it."""
+        index = premerge.Index(tree)
+        modules = {path for path in helpers if path in index.modules}
+        found = {path for path in index.closure(modules) if TEST_FILE.fullmatch(path)}
+        data, _ = premerge.latest(self.repo, self.state["base"])
+        for path in set(helpers) - modules:
+            units = (data or {}).get("units", {})
+            found |= {premerge.schedule.file_of(unit) for unit, read in units.items() if path in read}
+            named = run(["git", "grep", "-lF", Path(path).name, "--", "tests/test_*.py"], tree)
+            found |= set(named.stdout.split())
+        return {path for path in found if (tree / path).exists()}
+
     def cost_master(self) -> str:
         return str(master) if (master := self.logs / "cost-master.jsonl").exists() else "-"
 
@@ -281,6 +301,8 @@ class Train:
 
     def budget_raised(self, tree: Path) -> list[str]:
         """What ``tree``'s budget raises over the base's (a budget only lowers; a wider band is the owner's call)."""
+        if not (tree / BUDGET).exists():
+            return ["deletes it"]
         (base := self.logs / "budget-base.json").write_text(
             git(self.repo, "show", f"{self.state['base']}:{BUDGET}"), encoding="utf-8")
         return json.loads(self.budget_tool("raised", str(base), str(tree / BUDGET)))
@@ -574,11 +596,15 @@ class Train:
             for table in MEASURED[:2]:     # the base's post-merge tables, then this run's rows over them
                 if (measured := TABLES_HOME / self.state["base"] / Path(table).name).exists():
                     shutil.copy(measured, self.tree / table)
-            tables = [("verdicts", "tables", str(self.verdicts))]
+            tables = []
+            if (listed := self.logs / "cost-files.json").exists():          # the units the landing branches changed
+                landing = {b: entry for b, entry in json.loads(listed.read_text(encoding="utf-8")).items()
+                           if b in dict(self.state["train"])}
+                (kept := self.logs / "cost-landing.json").write_text(json.dumps(landing), encoding="utf-8")
+                tables.append(("suite_budget", "adjust", str(kept), self.cost_master()))
+            tables.append(("verdicts", "tables", str(self.verdicts)))      # (a reference run's times replace them)
             if (budget := TABLES_HOME / self.state["base"] / Path(BUDGET).name).exists():
                 tables.append(("suite_budget", "lower", str(budget)))       # (keeps a branch's lower noise)
-            if (listed := self.logs / "cost-files.json").exists():          # the units the branches changed
-                tables.append(("suite_budget", "adjust", str(listed), self.cost_master()))
             for module, *args in tables:
                 done = self.python(self.tree, "-m", f"tests.{module}", *args, log=self.logs / "tables.log")
                 if done.returncode:
@@ -681,7 +707,9 @@ class Train:
             if ratchet.returncode:
                 raise RuntimeError(f"tests.suite_budget ratchet failed: see {self.logs / 'ratchet.log'}")
             check = self.python(self.tree, "-m", "tests.suite_budget", "check")
-            if check.returncode:        # slower through code unchanged tests run: master's, not the next train's
+            if check.returncode not in (0, OVER_EXIT):
+                raise RuntimeError(f"tests.suite_budget check failed: {check.stdout}{check.stderr}")
+            if check.returncode == OVER_EXIT:        # slower through code unchanged tests run: master's, not the next train's
                 OVER.mkdir(parents=True, exist_ok=True)
                 (OVER / sha).write_text(check.stdout + check.stderr, encoding="utf-8")
                 self.state["over"] = (check.stdout + check.stderr).strip()
