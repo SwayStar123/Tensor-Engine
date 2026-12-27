@@ -109,14 +109,14 @@ def test_grafted_hidden_lr_against_its_norms():
     _compare("GRAFTING_LR", {"hidden_over_q1_rank_one": _one(rules[name].lr - norm[name].lr for name in HIDDEN)})
 
 
-def _normuon_and_adam_hidden_lr(graph, normuon=NORMUON):
-    rules = [_rules(optimizer, graph, init_independent_of=("depth",)) for optimizer in (normuon, ADAM)]
+def _hidden_lrs(graph, *optimizers):
+    rules = [_rules(optimizer, graph, init_independent_of=("depth",)) for optimizer in optimizers]
     return tuple(_one(rule[name].lr for name in HIDDEN) for rule in rules)
 
 
 def test_normuon_hidden_depth_lr_of_the_engine_derivation():
     """The engine's own depth desideratum (no imposed branch multiplier): the paper's L^-1/2 is a known disagreement."""
-    normuon, _ = _normuon_and_adam_hidden_lr(deep_transformer(biases=True))
+    normuon, _ = _hidden_lrs(deep_transformer(biases=True), NORMUON, ADAM)
     _compare("NORMUON_LR", {"hidden_depth": Mono.of(depth=normuon.get("depth"))})
 
 
@@ -125,11 +125,10 @@ def test_normuon_lr_given_depth_mup_branches():
     paper's depth part at any gradient rank; at rank one it is Adam's (its update acts on its input like Adam's)."""
     graph = deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True)
     rank_one = Chain(with_settings(NORMUON_STEP, rank="one"), "normuon_rank_one")
-    lrs = {normuon: _normuon_and_adam_hidden_lr(graph, normuon) for normuon in (NORMUON, rank_one)}
-    for lr, _ in lrs.values():
+    normuon, one, adam = _hidden_lrs(graph, NORMUON, rank_one, ADAM)
+    for lr in (normuon, one):
         assert Mono.of(depth=lr.get("depth")) == ref.NORMUON_LR["hidden_depth"]
-    lr, adam = lrs[rank_one]
-    assert lr == adam
+    assert one == adam
 
 
 def test_lamb_and_lars_batch_rules():
