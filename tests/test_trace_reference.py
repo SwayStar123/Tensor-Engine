@@ -3,7 +3,6 @@ multipliers and derived factors from the traced build; an envelope moves by one 
 (`exponents.moved`), else its open branch constants refuse it."""
 from dataclasses import replace
 from fractions import Fraction
-from functools import cache
 
 import pytest
 import torch
@@ -16,6 +15,7 @@ from tensor_engine.exponents import ONE, Envelope, mono_max, mono_min, moved
 from tensor_engine import frontend
 from tensor_engine.frontend import multiplier
 from tensor_engine.parameterization import UnitInit, factor_branches
+from tests.cached import cache
 
 # (outer, inner) = merge's (fan-in, fan-out): A a first trace, B the tuning proxy, C the target
 A, B, C = {"outer": 16, "inner": 16}, {"outer": 16, "inner": 256}, {"outer": 256, "inner": 256}
@@ -74,11 +74,16 @@ def _init(traced, rules, scale) -> dict[str, float]:
     return {name: value for name, _, value in traced.init_plan(Hourglass(**scale), rules, scale)}
 
 
-def test_optimizer_values_are_the_base_constants_at_the_reference():
-    """lr ∝ width^-1, traced at 16, tuned at 32: the base lr at 32, base / 2 at 64 (not base / 4)."""
+@pytest.fixture(scope="module")
+def width_setup():
     traced = trace(lambda width: Hourglass(width, width), lambda model: (torch.randn(8, 4),), (16, 32), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
-    rules = parameterize(d, ADAM)
+    return traced, d, parameterize(d, ADAM)
+
+
+def test_optimizer_values_are_the_base_constants_at_the_reference(width_setup):
+    """lr ∝ width^-1, traced at 16, tuned at 32: the base lr at 32, base / 2 at 64 (not base / 4)."""
+    traced, d, rules = width_setup
     assert rules["W_a.weight"].lr == Mono.of(width=-1)
     for width, lr in ((32, 3e-3), (64, 1.5e-3)):
         groups = traced.param_groups(_applied(traced, d, rules, {"width": width}, Hourglass(width, width)), rules,
@@ -175,8 +180,8 @@ def test_unit_factors_check_each_rule_coefficient_beside_a_factor_of_its_name():
 
 
 def test_derived_factors_move_from_the_traced_build(monkeypatch):
-    monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
     traced, d = _traced(**A)
+    monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
     apart = {"merged": mono_max([Mono.of(outer=1), Mono.of(inner=1)]), "split_out": ONE}
     traced.set_multipliers(apart, {"outer": 32, "inner": 32}, factor_branches(d))
     assert frontend._MULTIPLIERS["merged"] == pytest.approx(2)
@@ -184,11 +189,9 @@ def test_derived_factors_move_from_the_traced_build(monkeypatch):
         traced.set_multipliers(apart, B, factor_branches(d))
 
 
-def test_generate_renders_groups_from_a_reference_off_the_trace():
+def test_generate_renders_groups_from_a_reference_off_the_trace(width_setup):
     """Traced at 16, tuned at 32, rendered at 64: W_a's lr width^-1 is the base / 2, its init the traced std / 2."""
-    traced = trace(lambda width: Hourglass(width, width), lambda model: (torch.randn(8, 4),), (16, 32), {"x": "BF"})
-    d = derive_for(traced.graph, ADAM)
-    rules = parameterize(d, ADAM)
+    traced, d, rules = width_setup
     code = generate(traced, Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={"width": 32},
                     premises=coefficient_premises(d), base_betas=BETAS,
                     factors=d.factors, branches=factor_branches(d), derivation=d)
