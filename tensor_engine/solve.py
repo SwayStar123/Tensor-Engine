@@ -7713,7 +7713,8 @@ class _EvalContext(_Channels):
         self.graph = graph
         self.assumptions = assumptions
         self.deviations = {}
-        self.deviation_parts = {}       # by (tensor, copy axis) its `copies.deviation_pass` parts (`_trained_deviations`)
+        # by (tensor, copy axis) its `copies.deviation_pass` parts (`_trained_deviations`)
+        self.deviation_parts = {}
         self.factors = factors
         if like is None:
             self.numeric_records = {

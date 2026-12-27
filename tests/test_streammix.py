@@ -17,6 +17,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from tensor_engine.assumptions import FORCING_ALONG_THE_MEAN
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules
@@ -35,6 +36,7 @@ from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import _along_assumptions, _at_other_scale, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.verification import Level
 from tests.cached import copied
 from tests.patching import patch_claim, without_facts
 
@@ -198,7 +200,8 @@ def test_a_near_identity_mixing_derives_its_depth_budget(optimizer):
     change over depth to O(1) (HyperDepth.Dynamic.hyper_stack_dynamic_lr, r <= -1 - a - s), its own step and its
     init's response to stream changes; the identity table and the affine producer's row bound are premised
     (projected_cost), the Sinkhorn's consensus is not. Without the row W_res's init is L^-1/2 (the mixing's other
-    terms bind its step alone) and the init check refutes the skip."""
+    terms bind its step alone) and the init check refutes the skip. The head read's coefficients, whose gradient reads
+    the streams' disagreement projected off their mean, name that projection's premise on every coefficient."""
     d = derive_for(conformance_graph(near_identity=True, streams=4), optimizer)
     assert not d.issues
     for name in ("W_res", "S_res"):
@@ -207,6 +210,11 @@ def test_a_near_identity_mixing_derives_its_depth_budget(optimizer):
     stated = {s.name for s in d.stated}
     assert {"near-identity mixing", "mixer row bound"} <= stated
     assert not stated & {"mixer stream sensitivity", "stream consensus"}
+    rules = parameterize(d, optimizer)
+    for name in ("W_head_pre", "S_head_pre"):
+        assert FORCING_ALONG_THE_MEAN in d.param_stated[name] and FORCING_ALONG_THE_MEAN in rules[name].assumes
+        assert all(v.level is Level.STATED and FORCING_ALONG_THE_MEAN.name in v.stated
+                   for v in rules[name].verification.values())
 
 
 def test_a_near_identity_mixing_premises_a_producer_it_cannot_bound():

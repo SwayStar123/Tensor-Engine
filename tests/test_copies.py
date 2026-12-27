@@ -6,7 +6,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, copies, core, derive_for, solve
+from tensor_engine import Assumptions, Graph, copies, core, derive_for, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
@@ -777,3 +777,14 @@ def test_a_paired_table_flows_only_into_a_rule_reading_its_null():
     assert d.grad["w"] is not None and d.deviation[("V", "n")] is not None
     hyper, = copies.flows(conformance_graph(near_identity=True, streams=4))
     assert {"B", "res"} <= hyper.derived
+
+
+def test_a_block_s_added_deviation_sums_over_the_blocks_so_far():
+    """A near-identity mixing keeps each block's added deviation: over the L blocks a random sum, L^1/2
+    (claims.HYPER_DEVIATION_SUM); at its block's earliest layer O(1) blocks so far, the one block's part alone."""
+    g = conformance_graph(near_identity=True, streams=4)
+    op = next(op for op in g.ops if op.kind == "hyper_residual")
+    part = Mono.of(d=-1)
+    earliest = replace(Assumptions(), earliest=(op.output.name, Graph.stream_of(op.output).name))
+    assert copies.kept_over_depth(op, "n", [part], [], Assumptions()) == ([part + Mono.of(depth=Fraction(1, 2))], [])
+    assert copies.kept_over_depth(op, "n", [part], [], earliest) == ([part], [])

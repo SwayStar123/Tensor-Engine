@@ -100,9 +100,10 @@ class Offset(Primitive):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         from .hyper_residual import conformance_graph
         # an identity table as a stream mixing (hyper-connections' I + D), D's logits scaled by an O(1) 0.1: at D =
-        # Theta(1) the sizes cross from D to I inside the ratios. Below width 128 delta head is short of its head update.
-        # Depth over 8..32 blocks: from 8 the depth-summed disagreement separates from one block's; at 64 float32 leaves
-        # S_pre's gradient (the projected disagreement) a ~1e-3 residue of the mean's cancellation, unread as damped
+        # Theta(1) the sizes cross from D to I inside the ratios. Below width 128 delta head is short of its head
+        # update. Depth over 8..32 blocks: from 8 the depth-summed disagreement separates from one block's; at 64
+        # float32 leaves S_pre's gradient (the projected disagreement) a ~1e-3 residue of the mean's cancellation,
+        # unread as damped
         return ConformanceCase(graph=partial(conformance_graph, near_identity=True, streams=4, logit_scale=0.1),
                                allowance=SMALL_SIZES, axes=("width", "depth"), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}),

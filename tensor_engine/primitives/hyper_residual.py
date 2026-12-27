@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, FORCING_ALONG_THE_MEAN, ORTHOGONAL_BLOCK_DEVIATIONS,
-                           ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS, STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
-                           Coherence, Stated)
+                           ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS, STREAM_GRADIENT_INDEPENDENCE,
+                           UNCORRELATED_SUMMED_COORDINATES, Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -18,7 +18,8 @@ from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Emit, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum,
-                        SumGains, Under, Var, activation_gain, claim, common_part, init_under, present, present_, str_eq)
+                        SumGains, Under, Var, activation_gain, claim, common_part, init_under, present, present_,
+                        str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
 from .base import (first_order, ALL, Dependence, OwnGains, Primitive, Sums,
