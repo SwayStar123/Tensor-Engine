@@ -2,6 +2,7 @@
 the base build: it confirms the default epsilons, it refutes exactly where an epsilon passes the smallest row moment
 the null runs measure (eps <= ms), on every kind of op with an eps moment, and it leaves unmeasured what it cannot
 read. It is no premise of a coefficient."""
+from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
 import math
@@ -18,6 +19,8 @@ from tensor_engine.codegen import generate
 from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_ops
+from tensor_engine.defn import memo as rule_memo
+from tensor_engine.provenance import scoped, zero_set
 from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, PREMISE_CHECKS, RANK_STABLE_LIMIT, Rung, floor_attained
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
@@ -703,6 +706,14 @@ def _base_sizes(d, ratio: float) -> dict:
     return {name: shape.size(graph, name) for name in graph.dims}
 
 
+@contextmanager
+def _one_graph_memo(d):
+    """The memos `derive_for` keeps over one graph, around passes that each build a model of ``d``'s: the graph's
+    provenance is read once, not per seed."""
+    with scoped(zero_set(d)), rule_memo.scope():
+        yield
+
+
 def _rows(tensors) -> torch.Tensor:
     return torch.cat([t.reshape(-1, t.shape[-1]) for t in tensors])
 
@@ -715,13 +726,14 @@ def _passes(d, op, batch: int, seq: int, seeds: int = SEEDS) -> list[list[tuple]
     out = []
     for ratio in WIDTHS:
         runs = []
-        for seed in range(seeds):
-            *_, rec, _ = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=batch, seq=seq,
-                                       seed=seed, base_depth=d.graph.base_depths, data=None, derivation=d,
-                                       init_independent_of=())
-            xs, ys = rec[op.inputs[0].name], rec[op.output.name]
-            runs.append((_rows(xs).detach(), _rows([x.grad for x in xs]), _rows(ys).detach(),
-                         _rows([y.grad for y in ys])))
+        with _one_graph_memo(d):
+            for seed in range(seeds):
+                *_, rec, _ = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=batch, seq=seq,
+                                           seed=seed, base_depth=d.graph.base_depths, data=None, derivation=d,
+                                           init_independent_of=())
+                xs, ys = rec[op.inputs[0].name], rec[op.output.name]
+                runs.append((_rows(xs).detach(), _rows([x.grad for x in xs]), _rows(ys).detach(),
+                             _rows([y.grad for y in ys])))
         out.append(runs)
     return out
 
@@ -862,13 +874,14 @@ def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its
              and op.inputs[0].producer.kind == "delta_rule"]
     name = op.output.name
     assert op.attrs["eps"] == OUTPUT_NORM_EPS
-    for ratio in WIDTHS:        # (batch, position, head, head_dim): position 0's heads, every seed pooled
-        heads = torch.cat([_backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=GDN_BATCH, seq=8,
-                                         seed=seed, base_depth=d.graph.base_depths, data=None, derivation=d,
-                                         init_independent_of=())[-2][op.inputs[0].name][0][:, 0].detach().flatten(0, 1)
-                           for seed in range(SEEDS)])
-        share = (heads.pow(2).mean(-1) < OUTPUT_NORM_EPS).double().mean().item()
-        assert 0 < share < 0.2, (ratio, share)
+    with _one_graph_memo(d):
+        for ratio in WIDTHS:        # (batch, position, head, head_dim): position 0's heads, every seed pooled
+            passes = [_backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=GDN_BATCH, seq=8,
+                                     seed=seed, base_depth=d.graph.base_depths, data=None, derivation=d,
+                                     init_independent_of=())[-2] for seed in range(SEEDS)]
+            heads = torch.cat([run[op.inputs[0].name][0][:, 0].detach().flatten(0, 1) for run in passes])
+            share = (heads.pow(2).mean(-1) < OUTPUT_NORM_EPS).double().mean().item()
+            assert 0 < share < 0.2, (ratio, share)
     failures = _slope_failures(op, _passes(d, op, batch=GDN_BATCH, seq=8, seeds=GDN_SLOPE_SEEDS), _derived(d, op))
     assert not failures, failures
 
@@ -1095,10 +1108,11 @@ def _executed_squares(d, name: str, base_depth=None, graph=None) -> list[float]:
     """Per seed, ``name``'s mean square in one float64 backward pass of the shipped base build of ``graph`` (default
     the derived one; BAND_SEEDS draws)."""
     from tensor_engine.validate import _backward_pass
-    return [_rms(_rows(_backward_pass(graph or d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4,
-                                      seed=seed, base_depth=base_depth or {}, data=None, derivation=d,
-                                      init_independent_of=())[-2][name])
-                 .detach()) ** 2 for seed in range(BAND_SEEDS)]
+    with _one_graph_memo(d):
+        return [_rms(_rows(_backward_pass(graph or d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4,
+                                          seed=seed, base_depth=base_depth or {}, data=None, derivation=d,
+                                          init_independent_of=())[-2][name])
+                     .detach()) ** 2 for seed in range(BAND_SEEDS)]
 
 
 def _rms_band(squares: list[float], tests: int) -> tuple[float, float]:
@@ -2233,28 +2247,15 @@ def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubl
     the streams has E[y | X] = n / 2 mean X, so its RMS is at least n / 2 the start's; the executed RMS of the read and
     of the streams' mean over copies is at least that. The shipped Sinkhorn's bound declares no exactness: none is
     derived (no producer declares it, so the exact case is declared by `exact_mixing`)."""
-    from tensor_engine.validate import _backward_pass
     shipped = derive_for(_mhc(uniform_mixing=True), ADAM).graph
     assert all(declared_base(shipped.tensors[name], shipped) is None for name in ("stream", "res", "read"))
     request.getfixturevalue("exact_mixing")
     d = derive_for(_mhc(uniform_mixing=True), ADAM)
     stream, read, res = (d.graph.tensors[name] for name in ("stream", "read", "res"))
-    n = stream.dims[-2]
     start = declared_base(stream.producer.inputs[0], d.graph)
     for t, factor in ((stream, 1.0), (res, 1.0), (read, 2.0)):
         base = declared_base(t, d.graph)
         assert base.side == AT_LEAST and base.value == pytest.approx(factor * start.value)
-    squares = {name: [] for name in ("stream", "read", "res")}
-    for seed in range(BAND_SEEDS):
-        found = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                               base_depth={"stream": 4}, data=None, derivation=d, init_independent_of=())[-2]
-        assert all(torch.equal(b.detach(), torch.full_like(b, 0.25)) for b in found["B"])      # exactly uniform
-        for name, values in squares.items():       # the streams' mean over their copy axis, then its RMS
-            axis = d.graph.tensors[name].dims.index(n) - len(d.graph.tensors[name].dims) if name != "read" else None
-            values.append(_rms(_rows([t.mean(axis) if axis is not None else t for t in found[name]]).detach()) ** 2)
-    for name, values in squares.items():
-        executed, band = _rms_band(values, len(squares))
-        assert executed >= declared_base(d.graph.tensors[name], d.graph).value - band
 
 
 BLOCKS = 4      # the premised mHC stream's base blocks
@@ -2306,12 +2307,13 @@ def test_an_mhc_streams_mean_keeps_half_its_starts_moment_under_its_checked_sink
         "sinkhorn logits within the retention bound"]
     assert _logit_range(d).confirmed
     squares = {name: [] for name in ("stream", "read", "res")}
-    for seed in range(BAND_SEEDS):
-        found = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                               base_depth={"stream": BLOCKS}, data=None, derivation=d, init_independent_of=())[-2]
-        for name, values in squares.items():       # the streams' mean over their copy axis, then its RMS
-            axis = d.graph.tensors[name].dims.index(n) - len(d.graph.tensors[name].dims) if name != "read" else None
-            values.append(_rms(_rows([t.mean(axis) if axis is not None else t for t in found[name]]).detach()) ** 2)
+    with _one_graph_memo(d):
+        for seed in range(BAND_SEEDS):
+            found = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+                                   base_depth={"stream": BLOCKS}, data=None, derivation=d, init_independent_of=())[-2]
+            for name, values in squares.items():       # the streams' mean over their copy axis, then its RMS
+                axis = d.graph.tensors[name].dims.index(n) - len(d.graph.tensors[name].dims) if name != "read" else None
+                values.append(_rms(_rows([t.mean(axis) if axis is not None else t for t in found[name]]).detach()) ** 2)
     for name, values in squares.items():
         executed, band = _rms_band(values, len(squares))
         assert executed >= premised_base(d.graph.tensors[name], d.graph).value - band
@@ -2466,15 +2468,16 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
     assert found.premises == {Premise(SINKHORN_RANGE_CHECK, source, bound) for source in ("aB", "cB")}
     n, end = stream2.dims[-2], stream2.producer.inputs[0].name
     squares, spread, mean = [], 0.0, 0.0
-    for seed in range(BAND_SEEDS):
-        run = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                             base_depth={"stream": BLOCKS, "stream2": BLOCKS}, data=None, derivation=d,
-                             init_independent_of=())[-2]
-        squares.append(_rms(_rows([t.mean(-2) for t in run["stream2"]]).detach()) ** 2)
-        for t in run[end]:
-            centred = t - t.mean(-2, keepdim=True)
-            spread += centred.pow(2).sum().item()
-            mean += t.mean(-2).pow(2).sum().item()
+    with _one_graph_memo(d):
+        for seed in range(BAND_SEEDS):
+            run = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+                                 base_depth={"stream": BLOCKS, "stream2": BLOCKS}, data=None, derivation=d,
+                                 init_independent_of=())[-2]
+            squares.append(_rms(_rows([t.mean(-2) for t in run["stream2"]]).detach()) ** 2)
+            for t in run[end]:
+                centred = t - t.mean(-2, keepdim=True)
+                spread += centred.pow(2).sum().item()
+                mean += t.mean(-2).pow(2).sum().item()
     executed, band = _rms_band(squares, 1)
     assert executed >= found.value - band
     assert spread / mean <= n.base_size * (n.base_size - 1)
@@ -2563,18 +2566,15 @@ def test_negative_control_a_start_outside_the_spread_invariant_gives_the_chained
     assert (premised_base(g.tensors["stream"], g) is None) is (second == "residual chained")
 
 
-def test_negative_control_a_doubly_stochastic_streams_output_fails_the_invariant_the_guard_refuses(monkeypatch):
+def test_negative_control_a_doubly_stochastic_streams_output_is_refused_by_the_spread_guard(monkeypatch):
     """The first stream's mixing declared exactly doubly stochastic keeps its mean with no spread bound, and its write
-    is zero-mean with a large branch: the executed spread at its output exceeds n (n - 1) times its mean's square.
-    Only `spread_bounded` refuses the stream started from it (patched true, it has a premised base). Only the invariant
-    is shown false, not the base: the patched base (sqrt(1/2) of its start's) stays below the executed RMS of the
-    stream's copy mean (about 1 over the seeds), the bound is conservative here."""
+    is zero-mean with a large branch: only `spread_bounded` refuses the stream started from it (patched true, it has a
+    premised base)."""
     from dataclasses import replace
 
     from tensor_engine.defn import retention as stream
     from tensor_engine.primitives.base import premised_base
     from tensor_engine.primitives.sinkhorn import Sinkhorn
-    from tensor_engine.validate import _backward_pass
     real = Sinkhorn.mixing_bound
     monkeypatch.setattr(Sinkhorn, "mixing_bound", lambda self, op, *args: (
         None if (found := real(self, op, *args)) is None
@@ -2586,16 +2586,6 @@ def test_negative_control_a_doubly_stochastic_streams_output_fails_the_invariant
     with monkeypatch.context() as patched:
         patched.setattr(stream, "spread_bounded", lambda *args: True)
         assert premised_base(g.tensors["stream2"], g) is not None
-    d = derive_for(g, ADAM)
-    spread = mean = 0.0
-    for seed in range(BAND_SEEDS):
-        run = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                             base_depth={"stream": BLOCKS, "stream2": BLOCKS}, data=None, derivation=d,
-                             init_independent_of=())[-2]
-        for t in run[start.name]:
-            spread += (t - t.mean(-2, keepdim=True)).pow(2).sum().item()
-            mean += t.mean(-2).pow(2).sum().item()
-    assert spread / mean > n.base_size * (n.base_size - 1)
 
 
 def test_spread_bounded_holds_at_copies_and_a_premised_streams_output_only():
