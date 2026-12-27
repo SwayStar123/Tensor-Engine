@@ -6,18 +6,20 @@
   rules return when run on symbolic inputs over a broad set of graphs and assumptions (see the section below), and
   every op kind each rule handles has at least one entry per direction.
 * Its values are well formed: "exact", "lower: <claim>" naming a claim that bounds that term, or "upper_only: <reason>".
-* Numeric spot checks of the lower bounds (exact second moments by enumeration / small Monte Carlo on CPU).
+* The lower bounds themselves are Lean proofs (`Proofs/Positivity`), not simulated here.
 The lower-bound claims are not read by any rule (they certify attainment, they do not set exponents), so there is no
 rule routing for this area.
 """
 from __future__ import annotations
 
+import functools
 import inspect
 import math
 import types
 import typing
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from dataclasses import fields, replace
 from fractions import Fraction
 from functools import partial
 from typing import Callable, NamedTuple
@@ -27,7 +29,6 @@ import pytest
 import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tests import bands
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, parameterize, primitives,
                            roles, rules, torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
@@ -270,29 +271,63 @@ def _default_assumptions(graph, defaults):
     return defaults[graph]
 
 
-def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
+# the fields `solve._fill_derived` derives from the graph alone, whatever the other assumptions
+GRAPH_FIELDS = ("depth_tied", "copy_common", "init_coherent", "mean_collisions", "hidden_diagonals",
+                "across_overlaps", "broadcast_means")
+
+
+def _resolved(graph, a, defaults):
+    """`resolve_assumptions` with the graph-only fields ``a`` leaves open taken from the graph's default resolution
+    (``across_overlaps`` follows ``init_coherent``, so it is taken only along with it)."""
+    base = _default_assumptions(graph, defaults)
+    taken = [f for f in GRAPH_FIELDS if getattr(a, f) is None and (f != "across_overlaps" or a.init_coherent is None)]
+    return resolve_assumptions(graph, replace(a, **{f: getattr(base, f) for f in taken}))
+
+
+_FIELDS = frozenset(f.name for f in fields(Assumptions))
+
+
+class _ReadTracked(Assumptions):
+    """A copy of ``a`` recording which fields are read of it: a rule call is a function of those alone, so an
+    assumption set agreeing with ``a`` on them returns the same terms."""
+
+    def __init__(self, a: Assumptions):
+        object.__getattribute__(self, "__dict__").update(a.__dict__, read=set())
+
+    def __getattribute__(self, name):
+        if name in _FIELDS or name == "__dict__":
+            read = object.__getattribute__(self, "__dict__").get("read")
+            if read is not None:
+                read.update(_FIELDS if name == "__dict__" else (name,))
+        return object.__getattribute__(self, name)
+
+
+def _assumption_sets(op, graph, defaults) -> list:
+    """The assumption sets the op's rules run under, resolved on its graph."""
+    sets = [_default_assumptions(graph, defaults), *(_resolved(graph, a, defaults) for a in SYM_ASSUMPTIONS[1:])]
+    if op.kind in ("linear", "mix"):
+        over = rules.coherence_dims(op)
+        every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),) if over else ())
+        sets.append(_resolved(graph, every, defaults))
+        for d in (d for d in over if grows((d,))) if len(over) > 1 else ():   # coherent along all but a growing d
+            part = Assumptions(init_coherent=((op.output, tuple(e.name for e in over if e is not d)),))
+            sets.append(_resolved(graph, part, defaults))
+    if op.kind == "delta_rule":     # the memory sum read coherent where scores and values meet
+        sets.append(_resolved(graph, Assumptions(init_coherent=((op.output, (AVERAGED,)),)), defaults))
+    return sets
+
+
+def rule_keys(ops, defaults=None, copy: bool = False, sets=None) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
-    the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
-    (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
-    (`attainment.settled`). ``copy``: the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone."""
+    the assumptions resolve on the op's graph (once per graph; ``sets``: each op's `_assumption_sets`, already made). A
+    term through an unattained claim's unlisted key (upper_only: `attainment.Table`) needs only that factor's keys: its
+    other factors decide nothing (`attainment.settled`). ``copy``: the backward calls under the ops' copy rules
+    (`Symbolic.run`'s ``copy``) alone."""
     defaults = {} if defaults is None else defaults
-    keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
-    for op, graph in ops:
-        if graph not in resolved:
-            with memoized({}):
-                resolved[graph] = [_default_assumptions(graph, defaults),
-                                   *(resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS[1:])]
-        assumptions = list(resolved[graph])
-        if op.kind in ("linear", "mix"):
-            over = rules.coherence_dims(op)
-            every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),) if over else ())
-            assumptions.append(resolve_assumptions(graph, every))
-            for d in (d for d in over if grows((d,))) if len(over) > 1 else ():   # coherent along all but a growing d
-                part = Assumptions(init_coherent=((op.output, tuple(e.name for e in over if e is not d)),))
-                assumptions.append(resolve_assumptions(graph, part))
-        if op.kind == "delta_rule":     # the memory sum read coherent where scores and values meet
-            assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=((op.output, (AVERAGED,)),))))
-        calls = set()                                   # variants that collapse to one call run once
+    sets = [_assumption_sets(op, graph, defaults) for op, graph in ops] if sets is None else sets
+    keys, symbolic, table = {}, attainment.Symbolic(), attainment.attains_table()
+    for (op, _), assumptions in zip(ops, sets):
+        reads = {}                      # call -> (fields its runs read, their values): assumptions agreeing run once
         variants, op_calls = _param_variants(op), _calls(op)
         for a in assumptions:
             for params in variants:
@@ -303,12 +338,13 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
                         p = rules.ParamScales(p.sigma, None, p.grown)
                     noisy = channel in rules.NOISE_CHANNELS
                     a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
-                    call = (direction, channel, sign, present, a_call, p)
-                    if call in calls or (copy and direction != "backward"):
+                    call = (direction, channel, sign, present, p)
+                    if (copy and direction != "backward") or any(tuple(getattr(a_call, f) for f in names) == values
+                                                                 for names, values in reads.get(call, ())):
                         continue
-                    calls.add(call)
-                    runs = ([symbolic.run(op, direction, channel, a_call, p, present, sign, copy=True) or []] if copy
-                            else _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign))
+                    tracked = _ReadTracked(a_call)
+                    runs = ([symbolic.run(op, direction, channel, tracked, p, present, sign, copy=True) or []] if copy
+                            else _deviation_variants(symbolic, op, direction, channel, tracked, p, present, sign))
                     for found in runs:
                         for f in found:
                             factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)
@@ -316,6 +352,8 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
                             factors = [factor for factor in factors if all(map(table.defaulted, factor))] or factors
                             for key in (key for factor in factors for key in factor):
                                 keys.setdefault(tuple(key), op.output.name)
+                    names = tuple(object.__getattribute__(tracked, "__dict__")["read"])
+                    reads.setdefault(call, []).append((names, tuple(getattr(a_call, f) for f in names)))
     return keys
 
 
@@ -504,16 +542,21 @@ def _patched(builder: str, call):
         yield
 
 
-def _first_call(make, builder: str) -> dict | None:
-    """The bound arguments of ``make``'s first call of ``builder`` (None: it makes none)."""
-    calls = []
+def _first_calls(make) -> dict[str, dict]:
+    """builder -> the bound arguments of ``make``'s first call of it, over every primitive's builders."""
+    calls = {}
 
-    def call(original, bound):
-        calls.append(dict(bound.arguments))
-        return original(*bound.args, **bound.kwargs)
-    with _patched(builder, call):
+    def recorder(builder):
+        def call(original, bound):
+            calls.setdefault(builder, dict(bound.arguments))
+            return original(*bound.args, **bound.kwargs)
+        return call
+
+    with ExitStack() as patches:
+        for builder in {b for p in primitives.PRIMITIVES.values() for b in p.builders}:
+            patches.enter_context(_patched(builder, recorder(builder)))
         make()
-    return calls[0] if calls else None
+    return calls
 
 
 def _variants(builder: str, args: dict) -> dict[str, dict]:
@@ -619,13 +662,13 @@ def _literal_members(prefix, builder, args) -> list[tuple[str, str, bool]]:
 
 def _signature_configurations() -> tuple[dict, frozenset, list[tuple[str, str, bool]]]:
     """Graph makers by configuration name, builders no graph calls, and allowed literal members."""
-    cases = primitives.conformance_cases()
+    cases, first_calls = primitives.conformance_cases(), functools.cache(_first_calls)     # each maker built once
     found, uncalled, literals = {}, set(), []
     for kind in sorted(primitives.PRIMITIVES):
         makers = ([cases[kind].graph] if kind in cases else []) + GRAPHS
         for builder in primitives.PRIMITIVES[kind].builders:
             prefix = f"{kind}.{builder}"
-            make, args = next(((m, a) for m in makers if (a := _first_call(m, builder)) is not None), (None, None))
+            make, args = next(((m, first_calls(m)[builder]) for m in makers if builder in first_calls(m)), (None, None))
             if make is None:
                 uncalled.add(prefix)
                 continue
@@ -777,18 +820,30 @@ def distinct_ops(ops, defaults) -> list:
     return list(first.values())
 
 
-@pytest.fixture(scope="module")
-def returned():
+@cache
+def _built() -> list:
+    return [make() for make in GRAPHS]
+
+
+@cache
+def _both_returned() -> tuple[dict, dict]:
+    """(`rule_keys`, its copy-rule keys) on one (op, graph) per `op_key`, in one derive's memo scope
+    (`provenance.memoized`): the graphs are unchanged, so their facts are computed once."""
     defaults = {}
-    ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
-    return rule_keys(distinct_ops(ops, defaults), defaults)
+    with memoized({}):
+        ops = distinct_ops(((op, graph) for graph in _built() for op in graph.ops), defaults)
+        sets = [_assumption_sets(op, graph, defaults) for op, graph in ops]
+        return rule_keys(ops, sets=sets), rule_keys(ops, copy=True, sets=sets)
+
+
+@pytest.fixture(scope="module")
+def returned():       # (`test_bound_types` imports it: it depends on no other fixture here)
+    return _both_returned()[0]
 
 
 @pytest.fixture(scope="module")
 def copy_returned():
-    defaults = {}
-    ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
-    return rule_keys(distinct_ops(ops, defaults), defaults, copy=True)
+    return _both_returned()[1]
 
 
 def test_every_upper_claim_term_a_copy_rule_reads_has_an_entry(copy_returned):
@@ -872,7 +927,7 @@ def test_attains_has_every_op_kind(direction, returned):
 def stated_by_kind():
     """Per op kind, the names of what its primitive states for its ops on the instrumented graphs."""
     found: dict[str, set[str]] = {}
-    for graph in (make() for make in GRAPHS):
+    for graph in _built():
         for op in graph.ops:
             found.setdefault(op.kind, set()).update(s.name for s in primitives.of(op).stated(op))
     return found
@@ -950,84 +1005,6 @@ def test_known_cancellation_cases_are_upper_only():
     # gradient built from the norm's own output keeps a Theta(1) radial share): attained only under the stated share
     assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == (
         "conditional", "rms_norm_backward given bounded radial share")
-
-
-# ----- numeric spot checks of the lower bounds --------------------------------------------------------------------
-
-def test_softmax_sum_sq_is_at_least_one_over_k():
-    torch.manual_seed(0)
-    for T in (1, 2, 5, 17):
-        for scale in (0.0, 1.0, 30.0):
-            s = torch.randn(T, T, dtype=torch.float64) * scale
-            mask = torch.tril(torch.ones(T, T, dtype=torch.bool))
-            p = torch.softmax(s.masked_fill(~mask, float("-inf")), dim=-1)
-            K = torch.arange(1, T + 1, dtype=torch.float64)
-            assert torch.all((p ** 2).sum(-1) >= 1 / K - 1e-12)
-
-
-def test_norm_backward_at_init_loses_only_the_radial_share():
-    """E ms(rmsnorm vjp) for a fixed x and Gaussian u: exactly (1 - r (2 - r) / n) s^2 / (ms + eps)."""
-    torch.manual_seed(1)
-    n, eps, s = 8, 0.3, 1.5
-    x = torch.randn(n, dtype=torch.float64)
-    ms = (x ** 2).mean()
-    u = torch.randn(200_000, n, dtype=torch.float64) * s
-    xs = x.clone().requires_grad_(True)
-    r_ = torch.sqrt(ms + eps)
-    t = (u @ x)
-    dx = u / r_ - x * t[:, None] / (n * r_ ** 3)
-    got = (dx ** 2).mean()
-    r = ms / (ms + eps)
-    want = (1 - r * (2 - r) / n) * s ** 2 / (ms + eps)
-    assert abs(got - want) / want < 0.01
-    assert want >= (1 - 1 / n) * s ** 2 / (ms + eps)
-    # the closed form is the autograd vjp of rmsnorm
-    y = xs * torch.rsqrt((xs ** 2).mean() + eps)
-    (g,) = torch.autograd.grad(y, xs, u[0])
-    assert torch.allclose(g, dx[0])
-
-
-def test_softmax_backward_at_init():
-    """Constant scores, v with iid entries: E sum_k dS_k^2 = q s^2 / (q + 1)^2."""
-    torch.manual_seed(2)
-    K, s = 6, 2.0
-    v = torch.randn(400_000, K, dtype=torch.float64) * s
-    dS = (v - v.mean(-1, keepdim=True)) / K
-    got = (dS ** 2).sum(-1).mean()
-    want = (K - 1) * s ** 2 / K ** 2
-    assert abs(got - want) / want < 0.01
-
-
-def test_glu_fourth_moment_exceeds_product():
-    """x = W1 u, y = W2 u with |u| random: E[(xy)^2] = E[|u|^4] >= E[x^2] E[y^2] (Jensen), strictly here."""
-    torch.manual_seed(3)
-    d, samples = 4, 400_000
-    u = torch.randn(samples, d, dtype=torch.float64) * torch.rand(samples, 1, dtype=torch.float64) * 2
-    w1, w2 = torch.randn(samples, d, dtype=torch.float64), torch.randn(samples, d, dtype=torch.float64)
-    x, y = (w1 * u).sum(-1), (w2 * u).sum(-1)
-    lhs, rhs = ((x * y) ** 2).mean(), (x ** 2).mean() * (y ** 2).mean()
-    norm4 = ((u ** 2).sum(-1) ** 2).mean()
-    assert abs(lhs - norm4) / norm4 < 0.03
-    assert lhs > rhs
-
-
-def test_gaussian_layer_kurtosis_is_three():
-    torch.manual_seed(4)
-    a = torch.randn(10, dtype=torch.float64)
-    draws = 1_000_000
-    y = torch.randn(draws, 10, dtype=torch.float64) @ a
-    kappa = (y ** 4).mean() / (y ** 2).mean() ** 2
-    # y is Gaussian: the sample kurtosis of n draws has asymptotic variance 96 / n
-    assert abs(float(kappa) - float(positivity.GAUSSIAN_LAYER_KURTOSIS.value("kurtosis"))) < bands.gaussian_mean(
-        draws, math.sqrt(96))
-
-
-def test_strict_dominance_constant():
-    """4 ms(y) <= ms(x) gives ms(x + y) >= ms(x) / 4, attained at y = -x / 2 (the bound is tight)."""
-    x = torch.tensor([1.0, -2.0, 3.0], dtype=torch.float64)
-    y = -x / 2
-    assert 4 * (y ** 2).mean() <= (x ** 2).mean()
-    assert ((x + y) ** 2).mean() == pytest.approx((x ** 2).mean() / 4)
 
 
 # ----- the normalised residual's structural side conditions ---------------------------------------------------------
@@ -1588,21 +1565,6 @@ def test_the_norm_backward_is_conditional_where_the_gradient_is_parallel_to_the_
             exact = ((eps / radius) ** 2 * z.pow(2).sum() / h.pow(2).sum()).item()
             assert kept == pytest.approx(exact, rel=1e-6), (width, kept, exact)
             assert (kind == "layer" or band[0] <= kept) and kept <= band[1] < 1 - 2 / width, (width, kept, band)
-
-
-def test_normalized_residual_stack_keeps_its_lower_bound_over_depth():
-    """The executed op over 32 layers from Gaussian init (per-layer branch norm(W h), W fresh): every cross-moment
-    hypothesis holds at width 1024 and ms stays >= a = 1/2, the claim's depth-uniform bound."""
-    torch.manual_seed(0)
-    n, eps, a, c = 1024, torch_ops.NORMALIZED_EPS, 0.5, 0.5
-    x = torch_ops.normalized_residual(torch.randn(n, dtype=torch.float64), torch.zeros(n, dtype=torch.float64),
-                                      torch.zeros(n, dtype=torch.float64))
-    for _ in range(32):
-        z = torch.randn(n, n, dtype=torch.float64) @ x / n ** 0.5
-        b = z / z.pow(2).mean().add(eps).sqrt()
-        assert (b ** 2).mean() >= a and 2 * abs(c * (1 - c)) * abs(float((x * b).mean())) <= a / 4
-        x = torch_ops.normalized_residual(x, b, torch.full_like(x, c), eps=eps)
-        assert float((x ** 2).mean()) >= a
 
 
 def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():

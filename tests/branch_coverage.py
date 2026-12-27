@@ -260,7 +260,7 @@ class BranchRecorder:
             mon.register_callback(self._tool, event, None)
         mon.free_tool_id(self._tool)
 
-    def _on_branch(self, code, offset, destination):
+    def _on_branch(self, code, offset, destination) -> object:
         if self._depth:
             self._branches.add((code, offset, destination))
             seen = self._destinations.setdefault((code, offset), set())
@@ -268,7 +268,7 @@ class BranchRecorder:
             if len(seen) == 2:      # both ways of the branch recorded: its later events add nothing
                 return sys.monitoring.DISABLE
 
-    def _on_start(self, code, offset):
+    def _on_start(self, code, offset) -> object:
         if self._depth:
             self._entered.add((code.co_filename, code.co_qualname))
             return sys.monitoring.DISABLE       # recorded: its later starts add nothing (`__enter__` restarts them)
