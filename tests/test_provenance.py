@@ -27,7 +27,7 @@ from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_d
                                       par_merge, par_mul, source_mask, update_structures)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
-from tests.cached import copied
+from tests.cached import cache
 from tests.coherence import coherent
 from tests.test_transpose_bounds import CHEBYSHEV, TAIL
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
@@ -996,9 +996,9 @@ def test_linearised_growth_factor_is_range_safe_before_cancellation():
 MODELS = {"mlp": lambda: mlp(depth=3), "transformer": transformer, "deep": deep_transformer}
 
 
-@copied
+@cache
 def derived(model, opt):
-    """`derive_for` of the named `MODELS` graph, a fresh copy per call."""
+    """Read-only derivation. `orders` keeps separate memo entries for the two damping settings."""
     return derive_for(MODELS[model](), opt)
 
 
@@ -1456,14 +1456,9 @@ def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_produ
         assert abs(covariance) <= math.sqrt(6 / (samples * CHEBYSHEV)) < 2
 
 
-@pytest.mark.parametrize("square", [False, True])
-@pytest.mark.parametrize("seed", [17, 31, 43])
-def test_repeated_lineage_reads_a_stated_coherent_sum(square, seed):
-    """Negative control: one drawn vector copied along the summed axis (its square too) is a genuinely repeated source,
-    E[S^2] = n^2 E[v^2] (n^2 E[v^4]): read coherent, stated, not CLT."""
-    from types import SimpleNamespace
-    from tensor_engine.primitives import of
-
+@pytest.fixture(scope="module", params=[False, True])
+def repeated_lineage(request):
+    square = request.param
     g = Graph()
     copies, channel = g.dim("copies", width=1), g.dim("channel", base_size=2)
     vector = g.linear(g.input("unit", g.dim("unit_dim", base_size=1)), channel, "draw")
@@ -1472,7 +1467,17 @@ def test_repeated_lineage_reads_a_stated_coherent_sum(square, seed):
     total = g.feature_reduce(value, copies, channel, "total", "sum", (2,), False)
     g.loss(total)
     assert _stated_coherent_over_clt(g, "total") == Fraction(1, 2)
+    return square, vector, repeated, value, total
 
+
+@pytest.mark.parametrize("seed", [17, 31, 43])
+def test_repeated_lineage_reads_a_stated_coherent_sum(repeated_lineage, seed):
+    """Negative control: one drawn vector copied along the summed axis (its square too) is a genuinely repeated source,
+    E[S^2] = n^2 E[v^2] (n^2 E[v^4]): read coherent, stated, not CLT."""
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    square, vector, repeated, value, total = repeated_lineage
     draws, generator = 8192, torch.Generator().manual_seed(seed)
     unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
     for width in (8, 16, 32):
