@@ -381,13 +381,18 @@ def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt)
     from fractions import Fraction
 
     from tensor_engine import Mono, Propagation
+    from tensor_engine.provenance import memoized
+
     case = {c.name: c for c in (*P.CASES, *P.POSTHOC)}[name]
     iio = ("depth",) if name not in {c.name for c in P.POSTHOC} else ()
     starts = {"whole": Propagation(), "nothing": Propagation(default=None),
               "weak": Propagation(default=Mono.of(width=Fraction(-1, 4)))}
     ends = {}
     for label, start in starts.items():
-        d = P.derived_from(case.build(), P.OPTIMIZERS[opt], start, Assumptions(**case.assumptions), iio)
+        graph = case.build()
+        # derived_from enters _derive directly. Give each start derive_for's own empty-init provenance memo.
+        with memoized({}):
+            d = P.derived_from(graph, P.OPTIMIZERS[opt], start, Assumptions(**case.assumptions), iio)
         ends[label] = (str(d.assumptions.propagation), {n: (str(r.sigma), str(r.mu)) for n, r in d.params.items()},
                        tuple(d.issues))
     assert ends["whole"] == ends["nothing"] == ends["weak"], ends
