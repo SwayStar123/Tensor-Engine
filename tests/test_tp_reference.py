@@ -232,18 +232,24 @@ def test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compar
 _ZETA, _WIDTH = Mono.from_dict({"zero[W_out]": 1}), Mono.of(hidden=1)
 
 
+@pytest.fixture(scope="module")
+def clean_init_forward():
+    """A separate memo from every planted forward requirement."""
+    return init_forward(derive_for(mlp_zero_readout(), ADAM))
+
+
 @pytest.mark.parametrize("excess, tensor, refused", [
     (_ZETA, "h1", True),                                    # grows as W_out vanishes: fails, not "no limit"
     (_WIDTH - _ZETA, "h1", False),                          # vanishes with W_out on a tensor nonzero at init
     (_WIDTH - _ZETA, "W_out", True),                        # W_out's output still zero: read at its bound, n^1
     (mono_max([_WIDTH - _ZETA, -_WIDTH]), "h1", False),     # an envelope: its zeta-free part is below 1
     (mono_min([_WIDTH + _ZETA, _WIDTH / 2]), "h1", True)])  # its rising monomial is dropped (an over-read): n^1/2
-def test_a_forward_requirement_is_read_at_the_state(monkeypatch, excess, tensor, refused):
+def test_a_forward_requirement_is_read_at_the_state(monkeypatch, excess, tensor, refused, clean_init_forward):
     """A failed forward requirement (planted) at init, where zero-init W_out is exactly zero: read as W_out vanishes,
     and on a tensor still zero also at the bound its forward is reported at; refused as an invalid state. The planted
     reading runs on its own derivation: `init_forward` is memoised on the one it reads."""
     d = derive_for(mlp_zero_readout(), ADAM)
-    real, unplanted = onset.forward_scales, init_forward(derive_for(mlp_zero_readout(), ADAM))
+    real = onset.forward_scales
 
     calls = []
 
@@ -255,7 +261,7 @@ def test_a_forward_requirement_is_read_at_the_state(monkeypatch, excess, tensor,
         with pytest.raises(InvalidState, match="invalid forward state: violated: planted"):
             init_forward(d)
     else:
-        assert init_forward(d) == unplanted
+        assert init_forward(d) == clean_init_forward
     assert calls
 
 
