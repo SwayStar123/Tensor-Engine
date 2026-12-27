@@ -269,8 +269,10 @@ def _window_rows():
 
 
 # grid graphs adding declarations no conformance graph or graph below has: tied embeddings and positions, biases and a
-# position table, a normalised stream with a logit scale
-GRID = ("deep_modern_tied_pos", "deep_biases_posembed", "deep_normalized_logit")
+# position table, a normalised stream with a logit scale, tanh (odd slots), causal attention over keys = seq, an imposed
+# residual scale at depth, a routed MoE with private support
+GRID = ("deep_modern_tied_pos", "deep_biases_posembed", "deep_normalized_logit", "mlp3_tanh_nobias", "attn_plain",
+        "deep_alpha_half", "moe_fixed_top")
 
 
 def _corpus():
