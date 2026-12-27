@@ -27,6 +27,7 @@ from tensor_engine.tp.series import Origin, Series, bilinear, smooth
 from tensor_engine.tp.tape import Layout, Node, Tape
 
 from . import bands
+from .cached import cache
 from .tp_models import lora_block, lora_stack
 
 BASE = {"in": 8, "hidden": 16, "rank": 8, "out": 8}
@@ -34,10 +35,18 @@ TOKENS = torch.arange(8)[:, None]
 TARGETS = torch.tensor([[1], [2], [4], [7], [0], [3], [5], [6]])
 
 
+@cache
 def _block():
     g = lora_block()
     d = derive_for(g, ADAM)
     return g, d, parameterize(d, ADAM)
+
+
+@cache
+def _stack(optimizer):
+    g = lora_stack()
+    d = derive_for(g, optimizer)
+    return g, d, parameterize(d, optimizer)
 
 
 def test_the_lln_only_limit_never_moves_the_adapters():
@@ -246,9 +255,8 @@ def test_clt_provenance_survives_the_lora_program():
     result = rms_truncation(series, (4, 16))
     assert result.retained_orders == (series.lead, propagated.lead)
 
-    stack = lora_stack()
-    stack_derivation = derive_for(stack, ADAM)
-    stack_trace = LimitModel(stack, stack_derivation, parameterize(stack_derivation, ADAM), ADAM,
+    stack, stack_derivation, stack_rules = _stack(ADAM)
+    stack_trace = LimitModel(stack, stack_derivation, stack_rules, ADAM,
                              {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2}, base_lr=0.02,
                              base_eps=None, virtual=16, sample=32).train(TOKENS[:4], TARGETS[:4], 3)
     delta = stack_trace.values[3][("W_up_B", 1)] - stack_trace.values[2][("W_up_B", 1)]
@@ -260,9 +268,7 @@ def test_zero_init_adapter_steps_are_eps_damped_only_with_eps_at_the_trained_gra
     """The engine's eps (the run's smallest gradient, `solve.size_eps`) damps no adapter step: each first update is at
     its lr order. eps at the trained gradient damps B's first step by B's smallest over trained gradient, and A's next
     step reads it."""
-    g = lora_stack()
-    d = derive_for(g, ADAM)
-    rules = parameterize(d, ADAM)
+    g, d, rules = _stack(ADAM)
     trained = {n: replace(r, eps=ADAM.eps(replace(d.params[n], eps_gradient=None), r.multiplier))
                for n, r in rules.items() if r.eps is not None}
     first = _at_other_scale(d)      # the init gradient: B's first
@@ -311,11 +317,10 @@ def test_the_sampled_fluctuation_matches_finite_width(second_moments, name):
 
 def _stack_rows(opt, steps, lr):
     """Limit rows paired with their step-specific engine predictions."""
-    g = lora_stack()
-    d = derive_for(g, opt)
+    g, d, rules = _stack(opt)
     assert d.unresolved == [] and d.params["W_up_A"].sigma.get("width") == -1
     ahead = orders(d, opt, damping=False)
-    rows = compare(g, d, parameterize(d, opt), opt, {"vocab": 8, "d_model": 16, "rank": 2}, TOKENS[:4], TARGETS[:4],
+    rows = compare(g, d, rules, opt, {"vocab": 8, "d_model": 16, "rank": 2}, TOKENS[:4], TARGETS[:4],
                    steps, base_depth={"stream": 2}, base_lr=lr, base_eps=None, virtual=64, sample=256)
     checked, excluded = [], []
     for r in rows:
