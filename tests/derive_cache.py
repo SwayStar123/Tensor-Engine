@@ -678,16 +678,15 @@ def wrap(original):
         asked = (module, name, args, kwargs)
         blob = encode_plain(asked)
         patches = None if blob is None else pristine.patches()
-        if patches is None:
+        if patches is None or patches and not hasattr(sys, "monitoring"):     # (Python 3.12+ records reads)
             return original(*args, **kwargs)
         folder = root / "derive_cache" / run[0]
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         path = folder / f"{hashlib.sha256(blob).hexdigest()}.pkl"
         with filelock.FileLock(f"{path}.lock"):
             known = path.with_suffix(".reads")
-            shared = path.exists()
             reads = pickle.loads(known.read_bytes()) if patches and known.exists() else None
-            if shared and (not patches or reads is not None and not reads.touch(patches)):
+            if path.exists() and (not patches or reads is not None and not reads.touch(patches)):
                 raised, value = _Bound(io.BytesIO(path.read_bytes()), asked).load()
                 return outcome(raised, value)
             mark = path.with_suffix(".asked")
@@ -713,7 +712,7 @@ def wrap(original):
                 if encode_plain(asked) == blob and not caught and time.perf_counter() - start >= MIN_SECONDS:
                     if not patches and (entry := encode(raised, value, asked, pristine.seen)) is not None:
                         write(path, entry)
-                    elif patches and not reads.touch(patches):    # (a cold call reads all this one did)
+                    elif patches and not reads.touch(patches):    # (a patch read here, normally read cold too)
                         write(mark, b"")
                 return outcome(raised, value)
         return original(*args, **kwargs)     # a patched function the call reads
