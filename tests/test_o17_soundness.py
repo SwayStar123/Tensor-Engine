@@ -69,8 +69,8 @@ def _holds(box, value, width):
     return lo <= value <= hi and hi - lo <= width[0] * abs(value) + _mp(width[1])
 
 
-def _quintic(s):
-    a, b, c = map(_mp, NEWTON_SCHULZ)
+def _quintic(s, coefficients=None):
+    a, b, c = coefficients or map(_mp, NEWTON_SCHULZ)
     for _ in range(NEWTON_SCHULZ_STEPS):
         s = a * s + b * s ** 3 + c * s ** 5
     return s
@@ -120,13 +120,25 @@ def test_the_quintic_energy_and_its_slope_enclose_100_digit_values(q):
 
 def _lifts(filt, q, square, steps=2048):
     """Partial lifts L_t (t = 1 .. steps) of p(s) = s (1 + s^2) (``square``: False) or the quintic, at 60 digits."""
-    p = (lambda s: s + s ** 3) if not square else _quintic
     ((a,), ((c, r),)) = filt.taps, filt.tails
-    h = [_mp(a)] + [_mp(c) * _mp(r) ** k for k in range(1, steps)]
+    q, c, r = _mp(q), _mp(c), _mp(r)
+    h = [_mp(a)] + [c * r ** k for k in range(1, steps)]
     out, norm = [mp.mpf(1)], h[0] ** 2         # L_1 = 1 exactly
+    if not square:
+        # Sum p(x)^2 = x^2 + 2 x^4 + x^6 over x_i = h_i sqrt(q / norm), one prefix at a time.
+        fourth, sixth = norm ** 2, norm ** 3
+        for x in h[1:]:
+            norm += x ** 2
+            fourth += x ** 4
+            sixth += x ** 6
+            out.append((1 + 2 * q * fourth / norm ** 2 + q ** 2 * sixth / norm ** 3) / (1 + q) ** 2)
+        return out
+    coefficients = tuple(map(_mp, NEWTON_SCHULZ))
+    denominator = _quintic(mp.sqrt(q), coefficients) ** 2
     for t in range(2, steps + 1):
         norm += h[t - 1] ** 2
-        out.append(mp.fsum(p(x * mp.sqrt(_mp(q) / norm)) ** 2 for x in h[:t]) / p(mp.sqrt(_mp(q))) ** 2)
+        scale = mp.sqrt(q / norm)
+        out.append(mp.fsum(_quintic(x * scale, coefficients) ** 2 for x in h[:t]) / denominator)
     return out
 
 
@@ -250,11 +262,12 @@ def test_the_slope_bound_holds_the_40_digit_derivative_at_real_lam_inside_each_r
             return lags - (1 - mrho) * mp.fsum(mrho ** j * _b(y * mrho ** j) for j in range(cutoff))
         for ta, tb in [(1, None), (1, 3), (2, 5), (3, 3), (count // 2, count - 1), (count, None)]:
             ends = Fraction(0) if tb is None else e1 * rho ** tb, e1 * rho ** (ta - 1)
+            points = [derivative(1 / (1 - _mp(ends[0] + (ends[1] - ends[0]) * Fraction(f))))
+                      for f in (0, 0.25, 0.5, 0.75, 1)]
             for cut in {1, ta}:
                 box = lag_enclosure._slope(lift, (q, q), ta, tb, cut)
-                for f in (0, 0.25, 0.5, 0.75, 1):
-                    lam = 1 / (1 - _mp(ends[0] + (ends[1] - ends[0]) * Fraction(f)))
-                    assert box[0] <= derivative(lam) <= box[1], (ta, tb, cut, f)
+                for value in points:
+                    assert box[0] <= value <= box[1], (ta, tb, cut, value)
 
 
 def test_muons_lift_exists_only_on_fixed_memory_with_an_energy():
