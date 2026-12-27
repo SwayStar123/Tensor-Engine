@@ -412,6 +412,11 @@ def noting(original):
     return imported
 
 
+def disable() -> None:
+    """Every boundary call computes in its own caller from now on (`tests.map_mode`: each unit records what it reads)."""
+    depth[0] = 1
+
+
 def install(nonce: str) -> None:
     """Route this process's boundary calls through the cache of run ``nonce``, and snapshot engine modules as they are
     imported."""
