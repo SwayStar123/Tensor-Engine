@@ -34,6 +34,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
 from tests import bands
+from tests.cached import cache
 from tests.inserted_ops import assert_only_inserted_premises_added
 
 SEEDS = 3
@@ -71,10 +72,12 @@ def _stating(d, kind):
 def test_default_epsilons_are_dominated_on_every_op_with_a_floored_divisor(graph, base, depth):
     """On drawn inputs declared the data every op is read and confirms; undeclared, the ops after a position mix of
     the ids are unmeasured (their joint law decides them) and the ids-wise ones still read."""
-    found = norm_eps_dominance(_shipped(graph(), base, depth, batch=2, seq=8, inputs_are_data=True), seeds=SEEDS)
+    from dataclasses import replace
+    shipped = _shipped(graph(), base, depth, batch=2, seq=8)
+    found = norm_eps_dominance(replace(shipped, inputs_are_data=True), seeds=SEEDS)
     assert found.margins and found.confirmed and not found.unmeasured
     assert all(len(seeds) == SEEDS for seeds in found.margins.values())
-    undeclared = norm_eps_dominance(_shipped(graph(), base, depth, batch=2, seq=8), seeds=SEEDS)
+    undeclared = norm_eps_dominance(shipped, seeds=SEEDS)
     assert undeclared.unmeasured and not undeclared.confirmed
     assert undeclared.unmeasured.keys() | undeclared.margins.keys() == found.margins.keys()
     assert all("joint law is not declared" in why for why in undeclared.unmeasured.values())
@@ -394,6 +397,7 @@ SMALL_STREAMS = {   # a stream entering the stack far below eps = 1e-5, which ea
 }
 
 
+@cache
 def _pre_norm_stack(kind):
     norm, scale, offset, example = SMALL_STREAMS[kind]
 
@@ -856,20 +860,20 @@ def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its
     of position-0 heads sits below eps, the diagnostic refutes at the base build, confirmed with eps below its
     smallest row moment, while over widths 32-256 its output-RMS and VJP-gain slopes are the derived exponents."""
     from experiments.models.llama import OUTPUT_NORM_EPS
-    from tensor_engine.validate import _backward_pass
     d = _release_gdn()
     (op,) = [op for op in d.graph.ops if op.kind == "norm" and op.inputs[0].producer is not None
              and op.inputs[0].producer.kind == "delta_rule"]
     name = op.output.name
     assert op.attrs["eps"] == OUTPUT_NORM_EPS
-    for ratio in WIDTHS:        # (batch, position, head, head_dim): position 0's heads, every seed pooled
-        heads = torch.cat([_backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=GDN_BATCH, seq=8,
-                                         seed=seed, base_depth=d.graph.base_depths, data=None, derivation=d,
-                                         init_independent_of=())[-2][op.inputs[0].name][0][:, 0].detach().flatten(0, 1)
-                           for seed in range(SEEDS)])
+    passes = _passes(d, op, batch=GDN_BATCH, seq=8, seeds=GDN_SLOPE_SEEDS)
+    # One mixer. Undo _rows on its inputs to read position 0 of the same first SEEDS draws as before.
+    for ratio, runs in zip(WIDTHS, passes, strict=True):
+        assert len(runs) >= SEEDS
+        heads = torch.cat([x.reshape(GDN_BATCH, 8, -1, x.shape[-1])[:, 0].flatten(0, 1)
+                           for x, *_ in runs[:SEEDS]])
         share = (heads.pow(2).mean(-1) < OUTPUT_NORM_EPS).double().mean().item()
         assert 0 < share < 0.2, (ratio, share)
-    failures = _slope_failures(op, _passes(d, op, batch=GDN_BATCH, seq=8, seeds=GDN_SLOPE_SEEDS), _derived(d, op))
+    failures = _slope_failures(op, passes, _derived(d, op))
     assert not failures, failures
 
     def read(eps):      # the statistic and the executor read the op's eps; its moment lies upstream of it
@@ -1054,11 +1058,12 @@ def test_a_fresh_tied_read_has_a_base_value_only_at_its_initialising_uses_gain(c
     t = d.graph.ops[[op.output.name for op in d.graph.ops].index("Wt")]
     norm = next(op for op in d.graph.ops if t.output in op.inputs)
     base = declared_base(t.output, d.graph)
-    executed, band = _rms_band(_executed_squares(d, "Wt"), 2)
+    squares = _executed_squares(d, "Wt")
+    executed, band = _rms_band(squares, 2)
     assert abs(executed - math.sqrt(code / 64)) <= band                     # the stored entries' gain, read through Wt
     found = of(norm).eps_moment(norm, [ONE], [base])
     if code == 64:
-        assert base == Base(1.0, EXACT, centred=frozenset(t.output.dims)) and _within(base, _executed_squares(d, "Wt"))
+        assert base == Base(1.0, EXACT, centred=frozenset(t.output.dims)) and _within(base, squares)
         assert above_floor(found) and not floor_bound(norm)
     else:
         assert base is None and found[2] == UNIT and not above_floor(found) and not floor_bound(norm)
@@ -1091,14 +1096,24 @@ def test_a_tied_weight_is_drawn_and_derived_at_its_first_built_use(code, variant
 BAND_SEEDS = 16      # draws per executed RMS
 
 
+def _forwards(d, seeds, base_depth=None, *, graph=None, ratio=1, batch=4, seq=4):
+    """Init moments need only the forward of validate._backward_pass. Render once, preserving the model and input
+    draws of each seed. The slope and VJP checks in _passes still take the full backward."""
+    from tensor_engine.validate import _ratios_of, _unrefused, draw_inputs
+    graph = graph or d.graph
+    shape = Shape(_base_sizes(d, 1), _ratios_of({"width": ratio}), base_depth or {})
+    rules = _unrefused(parameterize(d, ADAM))
+    for seed in range(seeds):
+        torch.default_generator.manual_seed(seed)
+        model = GraphModel(graph, d, rules, shape).double()
+        with torch.no_grad():
+            _, recorded = model(None, record=True, inputs=draw_inputs(model, batch, seq))
+        yield recorded
+
+
 def _executed_squares(d, name: str, base_depth=None, graph=None) -> list[float]:
-    """Per seed, ``name``'s mean square in one float64 backward pass of the shipped base build of ``graph`` (default
-    the derived one; BAND_SEEDS draws)."""
-    from tensor_engine.validate import _backward_pass
-    return [_rms(_rows(_backward_pass(graph or d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4,
-                                      seed=seed, base_depth=base_depth or {}, data=None, derivation=d,
-                                      init_independent_of=())[-2][name])
-                 .detach()) ** 2 for seed in range(BAND_SEEDS)]
+    """Per seed, ``name``'s mean square on the float64 shipped base build of ``graph`` (default the derived one)."""
+    return [_rms(_rows(recorded[name])) ** 2 for recorded in _forwards(d, BAND_SEEDS, base_depth, graph=graph)]
 
 
 def _rms_band(squares: list[float], tests: int) -> tuple[float, float]:
@@ -1147,7 +1162,6 @@ def test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value(kind, clamp, 
     """A norm at eps 1 over ``head`` entries of unit rows: the row moment fluctuates at order 1 and m / D^2 is concave,
     so the executed RMS is below ``at_mean``, its value at E m. The base value is not derived, and the next norm reads
     its ratio to its eps at the unit reading only."""
-    from tensor_engine.validate import _backward_pass
     g = Graph()
     vocab, heads, per = g.dim("vocab", base_size=64), g.dim("heads", base_size=32, width=1), g.dim("h", base_size=head)
     a = g.norm(g.linear(g.input("tokens", vocab), (heads, per), "E"), "a", over=(per,), kind=kind, eps=1.0,
@@ -1156,9 +1170,7 @@ def test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value(kind, clamp, 
     d = derive_for(g, ADAM)
     b = _norm(d, "b")
     assert declared_base(a) is None and of(b).eps_moment(b, [d.forward["a"]], [declared_base(a)])[2] == UNIT
-    for seed in range(SEEDS):
-        *_, rec, _ = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                                   base_depth={}, data=None, derivation=d, init_independent_of=())
+    for rec in _forwards(d, SEEDS):
         assert _rms(torch.cat([t.detach().flatten() for t in rec["a"]])) < 0.95 * at_mean
 
 
@@ -1181,7 +1193,7 @@ def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
     import numpy as np
 
     from tensor_engine.crossover import FLOORED_DIVISOR, UNIT_CROSSOVER_CONSTANT
-    from tensor_engine.validate import SMALL_SIZES, Check, _backward_pass, engine_slope, fit, off
+    from tensor_engine.validate import SMALL_SIZES, Check, engine_slope, fit, off
     d = derive_for(_small_start_stream(), ADAM, init_independent_of=("depth",))
     op = _norm(d, "pre")
     assert declared_base(op.inputs[0]) is None and not floor_bound(op)
@@ -1193,10 +1205,7 @@ def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
                if p.tensor == "pre")
     (branch,) = _branch(d)
     assert "is above its epsilon" in branch.statement and "s: at least 0.0001" in branch.statement
-    rms = [[_rms(_rows(_backward_pass(
-        d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=4, seq=4, seed=seed, base_depth={"s": 4}, data=None,
-        derivation=d, init_independent_of=("depth",))[-2]["pre"][1:]).detach()) for seed in range(SEEDS)]
-        for ratio in WIDTHS]
+    rms = [[_rms(_rows(rec["pre"][1:])) for rec in _forwards(d, SEEDS, {"s": 4}, ratio=ratio)] for ratio in WIDTHS]
     f = fit(np.log(np.array(WIDTHS, dtype=float)), rms, 1, varying=False)
     assert not off([Check("forward", "pre", engine_slope(d.forward["pre"], "width", WIDTHS), f.slope, f.se, SEEDS)],
                    SMALL_SIZES)
@@ -1224,17 +1233,17 @@ def test_a_divisor_after_one_that_crosses_is_placed_no_later_than_it_under_the_u
     def located(d, name):
         return [(c.crossover, [s.name for s in c.under]) for c in d.crossovers[("forward", name)]
                 if c.claim == FLOORED_DIVISOR and c.tensor == name]
-    ((first, _),) = located(stacked(P402_EPS), "n1")
+    floored = stacked(P402_EPS)
+    ((first, _),) = located(floored, "n1")
     ((alone, rests),) = located(stacked(0.0), "n2")
     assert alone > first and not rests
-    assert located(stacked(P402_EPS), "n2") == [(pytest.approx(first), ["upstream floored rows above eps"])]
+    assert located(floored, "n2") == [(pytest.approx(first), ["upstream floored rows above eps"])]
 
 
 def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrate():
     """One looked-up coordinate Z mapped to a wide row: the row moment tends to Z^2, so a norm at eps 1 executes
     E[Z^2 / (1 + Z^2)] ~ 0.34 in mean square, below the 1/2 its base value reads at E m: the value is an upper bound
     (`AT_MOST`), not the executed RMS (64 seeds: the mean square's standard error ~0.04)."""
-    from tensor_engine.validate import _backward_pass
     g = Graph()
     one, n, d_out = g.dim("one", base_size=1), g.dim("hidden", base_size=512, width=1), g.dim("out", base_size=8)
     z = g.linear(g.input("tokens", one), g.dim("z", base_size=1), "E")
@@ -1242,9 +1251,7 @@ def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrat
     d = derive_for(g, ADAM)
     base = declared_base(d.graph.tensors["norm"])
     assert base.side == AT_MOST and base.value == pytest.approx(0.5 ** 0.5, rel=1e-12)
-    squares = [_rms(_rows(_backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                                        base_depth={}, data=None, derivation=d, init_independent_of=())[-2]["norm"])
-                    .detach()) ** 2 for seed in range(64)]       # each seed one draw of Z: its law over seeds
+    squares = [_rms(_rows(rec["norm"])) ** 2 for rec in _forwards(d, 64)]      # each seed one draw of Z
     assert sum(squares) / len(squares) < 0.8 * base.value ** 2
     assert _within(base, squares, 2) and not _within(base._replace(side=EXACT), squares, 2)    # it fires on the gap
 
@@ -1831,6 +1838,9 @@ def _latent_traced(eps: float | None):
     return build, example, traced, d, parameterize(d, ADAM)
 
 
+_latent_case = cache(_latent_traced)      # plants use the uncached builder under their patches
+
+
 @pytest.mark.parametrize("eps, ratio, applies", [(None, 4, True), (0.02, 16, False)], ids=["above", "crossed"])
 def test_a_target_build_whose_divisor_rows_sit_above_eps_applies_the_rules_its_crossover_refused(eps, ratio, applies):
     """The latent norm's width crossover has no location, so a build at ``ratio`` x the base width refuses every
@@ -1841,7 +1851,7 @@ def test_a_target_build_whose_divisor_rows_sit_above_eps_applies_the_rules_its_c
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import COEFFICIENTS, at_build, require_branch
     from tensor_engine.validate import UserModule, divisor_rows
-    build, example, traced, d, rules = _latent_traced(eps)
+    build, example, traced, d, rules = _latent_case(eps)
     (past,) = {(p.tensor, p.at, p.branch) for p in rules["u.weight"].past_crossover}
     assert past == ("latent.weight", None, "eps-dominated")
     with pytest.raises(DerivationError):
@@ -2165,7 +2175,7 @@ def test_a_target_reading_repeats_from_any_caller_rng_state_and_restores_it():
     """`UserModule`'s builds (its base layout, sizes and seeded runs) draw inside a kept RNG: two readings from
     different caller states agree, and the caller's state is as it was."""
     from tensor_engine.validate import UserModule, divisor_rows
-    build, example, traced, d, rules = _latent_traced(None)
+    build, example, traced, d, rules = _latent_case(None)
     readings = []
     for state in (0, 1):
         torch.manual_seed(state)
@@ -2178,7 +2188,7 @@ def test_a_target_reading_repeats_from_any_caller_rng_state_and_restores_it():
 
 def test_floor_branch_refuses_a_module_built_off_its_base():
     from tensor_engine.validate import UserModule, floor_branch
-    build, example, traced, d, rules = _latent_traced(None)
+    build, example, traced, d, rules = _latent_case(None)
     with pytest.raises(ValueError, match="base build's premise"):
         floor_branch(UserModule(build, example, traced, d, rules, scale={"width": 64}))
 
@@ -2187,7 +2197,7 @@ def test_a_users_module_reads_gradients_at_its_base_build_only():
     """Its objective is seeded at the base build: there a gradient pass stores the parameter's copies, off it the pass
     names why none is read; a scale on an axis the builder does not take is refused."""
     from tensor_engine.validate import UserModule
-    build, example, traced, d, rules = _latent_traced(None)
+    build, example, traced, d, rules = _latent_case(None)
     base = UserModule(build, example, traced, d, rules).gradients([], ["u.weight"], 0).stored["u.weight"]
     assert [name for name, _ in base] == ["u.weight"]
     target = UserModule(build, example, traced, d, rules, scale={"width": 64})
@@ -2203,15 +2213,12 @@ def test_the_derived_lower_sides_hold_on_the_shipped_executor():
     least (1 - 1/32) of it."""
     import numpy as np
 
-    from tensor_engine.validate import _backward_pass
     d = derive_for(_centred_stream("fresh"), ADAM, init_independent_of=("depth",))
     ln = _norm(d, "ln")
     moment, ratio, side = of(ln).eps_moment(ln, [d.forward["res"]], [declared_base(ln.inputs[0], d.graph)])
     assert side == AT_LEAST and ratio == pytest.approx(P402_EPS / (1 - 1 / 32))
     found = {"s": [], "res": [], "var": []}
-    for seed in range(4 * SEEDS):
-        recorded = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=8, seq=8, seed=seed,
-                                 base_depth={"s": 4}, data=None, derivation=d, init_independent_of=("depth",))[-2]
+    for recorded in _forwards(d, 4 * SEEDS, {"s": 4}, batch=8, seq=8):
         for name in ("s", "res"):
             found[name].append(_rows(recorded[name]).detach().pow(2).mean().item())
         found["var"].append(_rows(recorded["res"]).detach().var(-1, unbiased=False).mean().item())
@@ -2233,7 +2240,6 @@ def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubl
     the streams has E[y | X] = n / 2 mean X, so its RMS is at least n / 2 the start's; the executed RMS of the read and
     of the streams' mean over copies is at least that. The shipped Sinkhorn's bound declares no exactness: none is
     derived (no producer declares it, so the exact case is declared by `exact_mixing`)."""
-    from tensor_engine.validate import _backward_pass
     shipped = derive_for(_mhc(uniform_mixing=True), ADAM).graph
     assert all(declared_base(shipped.tensors[name], shipped) is None for name in ("stream", "res", "read"))
     request.getfixturevalue("exact_mixing")
@@ -2245,9 +2251,7 @@ def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubl
         base = declared_base(t, d.graph)
         assert base.side == AT_LEAST and base.value == pytest.approx(factor * start.value)
     squares = {name: [] for name in ("stream", "read", "res")}
-    for seed in range(BAND_SEEDS):
-        found = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                               base_depth={"stream": 4}, data=None, derivation=d, init_independent_of=())[-2]
+    for found in _forwards(d, BAND_SEEDS, {"stream": 4}):
         assert all(torch.equal(b.detach(), torch.full_like(b, 0.25)) for b in found["B"])      # exactly uniform
         for name, values in squares.items():       # the streams' mean over their copy axis, then its RMS
             axis = d.graph.tensors[name].dims.index(n) - len(d.graph.tensors[name].dims) if name != "read" else None
@@ -2270,6 +2274,11 @@ def _premised_mhc(write: str = "sigmoid", **options):
     return derive_for(g, ADAM)
 
 
+@cache
+def _base_mhc():
+    return _premised_mhc(logit_scale=0.05)
+
+
 def _logit_range(d):
     from tensor_engine.validate import sinkhorn_logit_range
     return sinkhorn_logit_range(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
@@ -2289,8 +2298,7 @@ def test_an_mhc_streams_mean_keeps_half_its_starts_moment_under_its_checked_sink
     from tensor_engine.primitives.base import Premise, premised_base
     from tensor_engine.defn.alternating import mean_retention
     from tensor_engine.defn.retention import largest_bound
-    from tensor_engine.validate import _backward_pass
-    d = _premised_mhc(logit_scale=0.05)
+    d = _base_mhc()
     bound = largest_bound((partial(mean_retention, 4, 1e-6, 20),), BLOCKS)
     stream = d.graph.tensors["stream"]
     n = stream.dims[-2]
@@ -2306,9 +2314,7 @@ def test_an_mhc_streams_mean_keeps_half_its_starts_moment_under_its_checked_sink
         "sinkhorn logits within the retention bound"]
     assert _logit_range(d).confirmed
     squares = {name: [] for name in ("stream", "read", "res")}
-    for seed in range(BAND_SEEDS):
-        found = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                               base_depth={"stream": BLOCKS}, data=None, derivation=d, init_independent_of=())[-2]
+    for found in _forwards(d, BAND_SEEDS, {"stream": BLOCKS}):
         for name, values in squares.items():       # the streams' mean over their copy axis, then its RMS
             axis = d.graph.tensors[name].dims.index(n) - len(d.graph.tensors[name].dims) if name != "read" else None
             values.append(_rms(_rows([t.mean(axis) if axis is not None else t for t in found[name]]).detach()) ** 2)
@@ -2363,7 +2369,7 @@ def test_the_sinkhorn_premise_is_confirmed_only_on_the_base_build(build):
     another width or block count are no evidence for it (unmeasured), whatever their range; a model that sizes no
     base build (a dim without a base size) reads none either."""
     from tensor_engine.validate import sinkhorn_logit_range
-    d = _premised_mhc(logit_scale=0.05)
+    d = _base_mhc()
     sizes = {"twice the width": _base_sizes(d, 2), "twice the blocks": _base_sizes(d, 1),
              "no base build": {k: v for k, v in _base_sizes(d, 1).items() if k != "vocab"}}[build]
     blocks = {"stream": 2 * BLOCKS} if build == "twice the blocks" else None
@@ -2455,7 +2461,6 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
     from tensor_engine.primitives.base import AT_LEAST, Premise, premised_base
     from tensor_engine.defn.alternating import mean_retention
     from tensor_engine.defn.retention import KEPT_SHARE, largest_bound
-    from tensor_engine.validate import _backward_pass
     g = _two_updates("chained")
     d = derive_for(g, ADAM)
     bound = largest_bound((partial(mean_retention, 4, 1e-6, 20),), BLOCKS)
@@ -2466,10 +2471,7 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
     assert found.premises == {Premise(SINKHORN_RANGE_CHECK, source, bound) for source in ("aB", "cB")}
     n, end = stream2.dims[-2], stream2.producer.inputs[0].name
     squares, spread, mean = [], 0.0, 0.0
-    for seed in range(BAND_SEEDS):
-        run = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                             base_depth={"stream": BLOCKS, "stream2": BLOCKS}, data=None, derivation=d,
-                             init_independent_of=())[-2]
+    for run in _forwards(d, BAND_SEEDS, {"stream": BLOCKS, "stream2": BLOCKS}):
         squares.append(_rms(_rows([t.mean(-2) for t in run["stream2"]]).detach()) ** 2)
         for t in run[end]:
             centred = t - t.mean(-2, keepdim=True)
@@ -2574,7 +2576,6 @@ def test_negative_control_a_doubly_stochastic_streams_output_fails_the_invariant
     from tensor_engine.defn import retention as stream
     from tensor_engine.primitives.base import premised_base
     from tensor_engine.primitives.sinkhorn import Sinkhorn
-    from tensor_engine.validate import _backward_pass
     real = Sinkhorn.mixing_bound
     monkeypatch.setattr(Sinkhorn, "mixing_bound", lambda self, op, *args: (
         None if (found := real(self, op, *args)) is None
@@ -2588,10 +2589,7 @@ def test_negative_control_a_doubly_stochastic_streams_output_fails_the_invariant
         assert premised_base(g.tensors["stream2"], g) is not None
     d = derive_for(g, ADAM)
     spread = mean = 0.0
-    for seed in range(BAND_SEEDS):
-        run = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                             base_depth={"stream": BLOCKS, "stream2": BLOCKS}, data=None, derivation=d,
-                             init_independent_of=())[-2]
+    for run in _forwards(d, BAND_SEEDS, {"stream": BLOCKS, "stream2": BLOCKS}):
         for t in run[start.name]:
             spread += (t - t.mean(-2, keepdim=True)).pow(2).sum().item()
             mean += t.mean(-2).pow(2).sum().item()
@@ -2727,6 +2725,7 @@ def test_mean_retention_withholds_a_scalar_stream():
     assert mean_retention(1, 1e-6, 20, 0.1) is None
 
 
+@cache
 def _floored_sinkhorn_stream():
     """One mHC sublayer's stream into a floored RMS norm h (eps 1e-6), a map and an L2 norm ln_f (eps 1e-6): ln_f's
     location rests on the Sinkhorn premise and on h's floor premise."""
@@ -2751,7 +2750,7 @@ def test_a_location_resting_on_an_unread_sinkhorn_premise_is_read_by_the_runs_as
     from tensor_engine.assumptions import FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.validate import Executed, _evidenced
-    d = _premised_mhc(logit_scale=0.05) if premises == "sinkhorn" else _floored_sinkhorn_stream()
+    d = _base_mhc() if premises == "sinkhorn" else _floored_sinkhorn_stream()
 
     def onset(found):
         (c,) = [c for c in found.crossovers[("forward", "ln_f")] if c.claim == FLOORED_DIVISOR and c.tensor == "ln_f"]
