@@ -124,3 +124,15 @@ def test_a_deleted_module_runs_the_whole_suite(repo):
     (repo / "tensor_engine/a.py").unlink()
     git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "drop a")
     assert "is deleted" in premerge.select(repo, data, git(repo, "rev-parse", "HEAD")).full
+
+
+def test_a_read_outside_any_test_is_its_reading_modules(monkeypatch):
+    from tests import map_mode, read_stamp
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr(map_mode, "_imports", {})
+    data = str(read_stamp.REPO / "tests/golden/x.json")
+    namespace = {"record": map_mode._Tee()}      # read_stamp's record, as its audit hook adds to it
+    exec(compile(f"def read():\n    record.add({data!r})\n", str(read_stamp.REPO / "tensor_engine/reader.py"), "exec"),
+         namespace)
+    namespace["read"]()
+    assert map_mode._imports == {"tensor_engine/reader.py": {"tests/golden/x.json"}}

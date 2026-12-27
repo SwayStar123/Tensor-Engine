@@ -29,6 +29,7 @@ from tests import cached, derive_cache, disk_cache, read_stamp, schedule
 DIR = Path(os.environ["TE_COVERAGE_MAP"]) if "TE_COVERAGE_MAP" in os.environ else None
 OWN = ("tensor_engine", "tests", "tools", "experiments")
 ROOT = str(read_stamp.REPO) + os.sep
+SELF = ("tests/map_mode.py", "tests/read_stamp.py")     # the recorders: never a reader
 _nodes: dict[str, dict] = {}        # node: {"run": reads, "setup": reads (all phases but the call), "fixtures": ids}
 _imports: dict[str, set[str]] = {}  # reader module: reads outside any test
 
@@ -37,12 +38,16 @@ def _relative(path: str) -> str | None:
     return path[len(ROOT):].replace(os.sep, "/") if path.startswith(ROOT) else None
 
 
-def _reader() -> str:
-    """The innermost repository module on the stack (the reads' attribution outside a test)."""
-    frame = sys._getframe(2)
+def _reader() -> str | None:
+    """The innermost repository module on the stack (the reads' attribution outside a test); None for the import
+    system's or pytest's assertion rewriter's own reads of a module (the import graph covers those)."""
+    frame = sys._getframe(1)
     while frame is not None:
-        name = _relative(os.path.abspath(frame.f_code.co_filename))
-        if name and name.split("/", 1)[0] in OWN and not name.startswith("tests/read_stamp"):
+        code = frame.f_code.co_filename
+        if code.startswith("<frozen importlib") or "_pytest/assertion/rewrite" in code.replace(os.sep, "/"):
+            return None
+        name = _relative(os.path.abspath(code))
+        if name and name.split("/", 1)[0] in OWN and name not in SELF:
             return name
         frame = frame.f_back
     return "<none>"
@@ -54,7 +59,8 @@ def _note(paths) -> None:
     if not names:
         return
     if current is None:
-        _imports.setdefault(_reader(), set()).update(names)
+        if (reader := _reader()) is not None:
+            _imports.setdefault(reader, set()).update(names)
         return
     node, phase = current.rsplit(" ", 1)
     _record(node)["run" if phase == "(call)" else "setup"].update(names)

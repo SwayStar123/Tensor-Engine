@@ -12,7 +12,7 @@ only break a test that executes code or reads data it changed (the tests are det
   Python change (module level, a class body, a decorator) reaches the units that executed or read a module in its
   import closure (its importers, through from-imports transitively). A data file read outside any test counts as a
   module-level change of its reader. An added file reaches the units that listed its directory; a `formal/` path the
-  units running the core's library or Lean; a Python or Lean change every unit with a forked node (`FORKED`).
+  units running the core's library or Lean; any change every unit with a forked node (`FORKED`).
 - FULL: a path that decides how tests run or are recorded (`FULL`), a deleted module, a read outside any test that no
   repository module made, no map,
   a map that is not an ancestor of the base, more than `MAX_CHURN` commits old, or not recorded in map mode
@@ -105,6 +105,7 @@ def build(coverage_db: Path, sha: str, root: Path, reads: Path | None = None) ->
     import_reads: dict[str, set[str]] = defaultdict(set)
     if reads is not None:
         users: dict[str, set[str]] = defaultdict(set)
+        data_forked: dict[str, bool] = {}
         for record in sorted(reads.glob("*.json")):
             data = json.loads(record.read_text(encoding="utf-8"))
             for node, row in data["nodes"].items():
@@ -112,6 +113,7 @@ def build(coverage_db: Path, sha: str, root: Path, reads: Path | None = None) ->
                 setup[node].update(row["setup"])
                 if row["forked"]:
                     units[schedule.unit_of(node)].add(FORKED)
+                    data_forked[node] = True
                 for fixture in row["fixtures"]:
                     users[fixture].add(node)
             for module, files in data["imports"].items():
@@ -119,6 +121,8 @@ def build(coverage_db: Path, sha: str, root: Path, reads: Path | None = None) ->
                     import_reads[path].add(module)
         for nodes in users.values():        # a shared fixture's setup ran in one user's context: each user gets it
             shared = set().union(*(setup[node] for node in nodes))
+            if any(data_forked.get(node) for node in nodes):
+                shared.add(FORKED)
             for node in nodes:
                 units[schedule.unit_of(node)] |= shared
     return {"sha": sha, "mode": "map" if reads is not None else "plain",
@@ -363,9 +367,7 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "", gate: b
             modules = closure(graph, modules) if path.endswith(".py") or data["mode"] == "map" else modules
             reached |= set().union(*(by_path.get(m, set()) for m in modules))
             reached |= {f for f in modules if re.fullmatch(r"tests/test_\w+\.py", f) and (tree / f).exists()}
-        reached |= by_path.get(path, set())
-        if path.endswith(".py") or path.startswith("formal/"):
-            reached |= by_path.get(FORKED, set())
+        reached |= by_path.get(path, set()) | by_path.get(FORKED, set())     # (a forked child's reads die with it)
         if kind == "A" and "/" in path:     # an added file: whoever listed its directory
             reached |= by_path.get(path.rsplit("/", 1)[0], set())
         for unit in reached:
