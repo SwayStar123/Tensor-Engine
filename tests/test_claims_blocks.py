@@ -42,7 +42,6 @@ from tensor_engine.claims import blocks as blocks_area
 
 from . import bands
 from .slope_null import Mean
-from .gaussian_blocks import randn_blocks
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 D = torch.float64
@@ -303,13 +302,16 @@ def _difference_band(a, b, tests):
 
 
 def _topk_groups(ds, df, N, k, m, gen_, *, project_down=True):
-    """Executed `Blocks.moeTopSpec` groups: stream x (iid N(0, 1)), router logits r (m, N), hidden u (m, N, df); the gated
-    hidden of the selected experts through the shipped `torch_ops.route` (softmax scores normalised over the selected
-    set = softmax over the selected logits) and, when requested, the output y = W_down ĝ (m, ds)."""
+    """Run `torch_ops.route` under the exact finite-width joint law of `Blocks.moeTopSpec`.
+
+    Given v, each independent Gaussian row times v / sqrt(len(v)) is N(0, mean(v²)).
+    Keep the shared random scale of the stream for both projections and condition the output on the
+    gated hidden vector. No matrix is reused here (the training check below still draws its matrices).
+    """
     n = m * ds
-    x = torch.randn(n, m, generator=gen_, dtype=D).sum(-1) / math.sqrt(m)
-    r = (torch.cat([w @ x for w in randn_blocks(m * N, (n,), 1024, gen_, D)]) / math.sqrt(n)).reshape(m, N)
-    u = (torch.cat([w @ x for w in randn_blocks(m * N * df, (n,), 1024, gen_, D)]) / math.sqrt(n)).reshape(m, N, df)
+    stream_rms = torch.randn(n, generator=gen_, dtype=D).square().mean().sqrt()
+    r = stream_rms * torch.randn(m, N, generator=gen_, dtype=D)
+    u = stream_rms * torch.randn(m, N, df, generator=gen_, dtype=D)
     sel = torch.zeros(m, N, dtype=D).scatter(1, r.topk(k, dim=-1).indices, 1.0)
     gate = sel * torch.softmax(r, -1) / (sel * torch.softmax(r, -1)).sum(-1, keepdim=True)
     ghat = gate[:, :, None] * torch.tanh(u)
@@ -317,9 +319,7 @@ def _topk_groups(ds, df, N, k, m, gen_, *, project_down=True):
     assert torch.allclose(routed, ghat.sum(1), atol=1e-12)
     if not project_down:
         return sel, ghat, None
-    h = ghat.reshape(-1)
-    y = torch.cat([w @ h for w in randn_blocks(n, (m * N * df,), 1024, gen_, D)]) / math.sqrt(m * N * df)
-    y = y.reshape(m, ds)
+    y = ghat.square().mean().sqrt() * torch.randn(m, ds, generator=gen_, dtype=D)
     return sel, ghat, y
 
 
@@ -329,7 +329,7 @@ def test_moe_topk_selection_frequency():
     gives 1, and per-group statistics of the routed layer (the routed output energy, the output energy y_0²) match the
     one-group Gaussian expectation with iid N(0, 1) logits and pre-activations (the limit row of `bell_router`)."""
     ds, df, N, k, m = 2, 2, 4, 2, 3000
-    sel, ghat, _ = _topk_groups(ds, df, N, k, m, gen(201))
+    sel, ghat, _ = _topk_groups(ds, df, N, k, m, gen(201), project_down=False)
     freq = sel[:, 0].mean().item()
     assert abs(freq - k / N) < bands.proportion(m, k / N, tests=3)
     assert 0 < freq < 1
