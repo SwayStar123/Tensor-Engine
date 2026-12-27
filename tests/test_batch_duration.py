@@ -282,8 +282,8 @@ def test_an_exposed_parameter_under_a_summed_objective_derives_at_the_gradient_s
 
 @pytest.mark.parametrize("route", [True, False])
 def test_exposed_schedules_state_the_selection_premises_and_unexposed_ones_do_not(route):
-    stated = parameter_schedules(derive_for(routed_graph("mean", route), ADAM), ADAM, ROUTED)["W"].assumes
     d = derive_for(routed_graph("mean", route), ADAM)
+    stated = parameter_schedules(d, ADAM, ROUTED)["W"].assumes
     assert (LIMITING_MEMBER_TAIL in stated) is route
     assert (ROUTED_SELECTION in d.param_stated["W"]) is route      # the routed use states it already
 
