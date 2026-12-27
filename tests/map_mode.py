@@ -14,10 +14,11 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
 - No sharing between units, so each unit runs, and records, what it computes: before each unit every `tensor_engine`
   and test module's namespace (the run's machinery aside) is put back as it was after collection (names bound or
   rebound since, e.g. a lazy ``global``, and the members of its top-level dicts, lists, sets and weak dictionaries,
-  e.g. a memo), and the `functools` caches of repository modules (`tests.cached` too) are cleared; `tests.derive_cache`
-  is off. Not reset (assumed not to carry results between units): a cache collection filled (a registry; what filled
-  it ran at import), state nested inside those containers or held in attributes of other objects (a class attribute,
-  an instance)."""
+  e.g. a memo); `tests.derive_cache` is off. `functools` caches are kept (they intern: code compares their results by
+  identity), so a unit or fixture that hit a cache also records what every unit or fixture filling it on that worker
+  executed (a cache filled at import: its lines are import lines). Not reset (assumed not to carry results between
+  units): state nested inside those containers or held in attributes of other objects (a class attribute, an
+  instance)."""
 import ast
 import functools
 import gc
@@ -46,7 +47,9 @@ _files: dict[str, set[str]] = {}        # "unit:<unit>" / "fixture:<id>": execut
 _users: dict[str, set[str]] = {}        # fixture id: the units using it
 _import_lines: dict[str, set[int]] = {}
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
-_warm: set[int] = set()     # the caches collection filled (registries among them; what filled them ran at import)
+_counts: list[dict[int, tuple[int, int]]] = []    # per open bucket: the caches' counts when it opened
+_fillers: dict[int, set[str]] = {}      # a cache: the buckets that added an entry
+_hitters: dict[str, set[int]] = {}      # a bucket: the caches it hit
 _namespaces: dict[str, tuple[dict, dict]] = {}  # engine module: (its namespace, copies of its containers) after import
 CONTAINERS = (dict, list, set, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
 # the run's own machinery among the test helpers: never reset
@@ -126,6 +129,7 @@ def _push(bucket: str) -> None:
         _stack[-1][1].stop()
     if bucket != "import":
         _files.setdefault(bucket, set())
+    _counts.append(_tally())
     _stack.append((bucket, _session()))
     _stack[-1][1].start()
 
@@ -133,6 +137,14 @@ def _push(bucket: str) -> None:
 def _pop() -> None:
     bucket, session = _stack.pop()
     session.stop()
+    before = _counts.pop()
+    if bucket != "import":
+        for cache, (hits, misses) in _tally().items():
+            old_hits, old_misses = before.get(cache, (0, 0))
+            if misses > old_misses:
+                _fillers.setdefault(cache, set()).add(bucket)
+            if hits > old_hits:
+                _hitters.setdefault(bucket, set()).add(cache)
     data = session.get_data()
     for path in data.measured_files():
         if (name := _relative(path)) is None:
@@ -148,13 +160,26 @@ def _pop() -> None:
         _stack[-1][1].start()
 
 
-def _caches():
-    return [item for item in gc.get_objects() if isinstance(item, functools._lru_cache_wrapper)
-            and getattr(item, "__module__", "").split(".", 1)[0] in OWN]
+def _tally() -> dict[int, tuple[int, int]]:
+    """Each repository `functools` cache (`tests.cached` too, the machinery's aside): its hits and misses."""
+    return {id(item): (info.hits, info.misses) for item in gc.get_objects()
+            if isinstance(item, functools._lru_cache_wrapper) and getattr(item, "__module__", "").split(".", 1)[0] in OWN
+            and item.__module__ not in MACHINERY for info in [item.cache_info()]}
+
+
+def _shared() -> None:
+    """Each bucket that hit a cache depends on what the buckets filling that cache executed, transitively."""
+    grown = True
+    while grown:
+        grown = False
+        for bucket, caches in _hitters.items():
+            reached = set().union(*(_files[filler] for cache in caches for filler in _fillers.get(cache, ())))
+            if reached - _files[bucket]:
+                _files[bucket] |= reached
+                grown = True
 
 
 def _snapshot() -> None:
-    _warm.update(id(item) for item in _caches() if item.cache_info().currsize)
     for name, module in list(sys.modules.items()):
         if name.split(".", 1)[0] in ("tensor_engine", "tests") and name not in MACHINERY:
             space = vars(module)
@@ -172,7 +197,7 @@ def _same(container, copy) -> bool:
 
 
 def _reset() -> None:
-    """Each engine module's namespace as `_snapshot` took it, and memos cleared."""
+    """Each module's namespace as `_snapshot` took it."""
     for name, (space, contents) in _namespaces.items():
         if (module := sys.modules.get(name)) is None:
             continue
@@ -189,9 +214,6 @@ def _reset() -> None:
                     space[key].extend(copy)
                 else:
                     space[key].update(copy)
-    for item in _caches():
-        if id(item) not in _warm:
-            item.cache_clear()
 
 
 def pytest_configure(config):
@@ -230,7 +252,6 @@ def pytest_runtest_protocol(item, nextitem):
     unit = schedule.unit_of(item.nodeid)
     if not _namespaces:
         _snapshot()     # after collection: what the test modules set up at import is kept
-        _reset()        # (memos warmed by collection)
     if _stack[-1][0] != f"unit:{unit}":
         _push(f"unit:{unit}")
     journal = Path(tempfile.mkstemp(suffix=".reads")[1])
@@ -260,6 +281,7 @@ def pytest_runtest_teardown(item):
 def pytest_sessionfinish(session):
     while _stack:
         _pop()
+    _shared()
     worker = os.environ.get("PYTEST_XDIST_WORKER", "controller")
     DIR.mkdir(parents=True, exist_ok=True)
 

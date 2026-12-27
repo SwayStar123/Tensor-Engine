@@ -45,6 +45,8 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
+from collections.abc import Callable
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -219,14 +221,21 @@ def dynamic_call(node: ast.AST, modules: set[str] | None = None) -> bool:
         return False
     name = callee(node)
     constant = len(node.args) > 1 and isinstance(node.args[1], ast.Constant)
-    first = node.args[0] if node.args else None
+    on_module = modules is None or bool(node.args) and root_name(node.args[0]) in modules
     if name in ("getattr", "hasattr", "setattr", "delattr"):
-        return not constant and (modules is None or isinstance(first, ast.Name) and first.id in modules)
+        return not constant and on_module
     if name in ("vars", "dir", "getmembers"):
-        return modules is None or isinstance(first, ast.Name) and first.id in modules
+        return on_module
     if name == "attrgetter":
         return not all(isinstance(a, ast.Constant) for a in node.args)
     return name in ("import_module", "__import__")       # (``globals()`` reads its own module: always reached)
+
+
+def root_name(node: ast.expr) -> str | None:
+    """The name an attribute chain starts from (``package.module`` → ``package``)."""
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
 
 
 def sys_modules(node: ast.Attribute) -> bool:
@@ -260,10 +269,10 @@ class Module:
     dynamic: bool = False       # reads a module's namespace by a computed name (`sys.modules`, getattr on a module...)
     tops: list = field(default_factory=list)                    # its top-level statements
     top_refs: list = field(default_factory=list)                # what each reads where it stands (`referenced`)
-    owned: set[str] = field(default_factory=set)                # the names its top-level statements bind
+    fresh: set[str] = field(default_factory=set)    # the names bound only to values it creates (`fresh`)
     at_import: set[str] = field(default_factory=set)            # the modules its top-level imports load
-    functions: list = field(default_factory=list)   # (first body line, last line, identifiers its body reads)
     origins: dict = field(default_factory=dict)     # an imported top-level name: (its module, its name there or None)
+    copies: dict = field(default_factory=dict)      # a name bound once, to another name or attribute: that expression
 
 
 class Index:
@@ -301,10 +310,11 @@ class Index:
         me = self.modules[name]
         me.tops = parsed.body
         me.top_refs = [referenced(top) | ({"*"} if computed(top) else set()) for top in parsed.body]
-        me.owned = {bound for top in parsed.body if not isinstance(top, (ast.Import, ast.ImportFrom))
-                    for bound in self.bound(top)}       # the values it creates (not imported ones)
-        me.functions = [(f.body[0].lineno, f.end_lineno, {i for n in ast.walk(f) for i in identifiers(n)})
-                        for f in ast.walk(parsed) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        me.fresh = fresh(parsed.body)
+        once = Counter(bound for top in parsed.body for bound in self.bound(top))
+        me.copies = {top.targets[0].id: top.value for top in parsed.body if isinstance(top, ast.Assign)
+                     and len(top.targets) == 1 and isinstance(top.targets[0], ast.Name)
+                     and once[top.targets[0].id] == 1 and root_name(top.value) is not None}
         package = name.rsplit("/", 1)[0].replace("/", ".")
         me.at_import = {m for top in parsed.body if isinstance(top, (ast.Import, ast.ImportFrom))
                         for m in self.imported(top, package)}
@@ -366,7 +376,7 @@ class Index:
                         me.imports.add(imported)
         for node in ast.walk(parsed):       # computed-name access to a module bound here
             if dynamic_call(node, aliases) or isinstance(node, ast.Attribute) and node.attr == "__dict__" and \
-                    isinstance(node.value, ast.Name) and node.value.id in aliases:
+                    root_name(node.value) in aliases:
                 me.dynamic = True
 
     @staticmethod
@@ -434,15 +444,19 @@ class Index:
         self.visiting.add(name)
         module = self.modules[name]
         kept = self.loaded(module.at_import)
-        quiet = all(self.binds(top, name, module.owned, kept) is not None for top in module.tops)
+        try:
+            quiet = all((bound := self.binds(top, name, module.fresh, kept)) is not None
+                        and not any("::" in b for b in bound) for top in module.tops)
+        except Opaque:
+            quiet = False
         self.visiting.discard(name)
         if outermost or not quiet:
             self.quiet_memo[name] = quiet
         return quiet
 
-    def binds(self, node: ast.stmt, name: str, owned: set[str], kept: set[str]) -> set[str] | None:
-        """The names a top-level statement of ``name`` binds, when binding them is all it does at import (``owned``:
-        the module's top-level names; ``kept``: what its unchanged imports load); else None."""
+    def binds(self, node: ast.stmt, name: str, created: set[str], kept: set[str]) -> set[str] | None:
+        """The names a top-level statement of ``name`` binds, when binding them is all it does at import (``created``:
+        its `fresh` names; ``kept``: what its unchanged imports load); else None."""
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             if not all(callee(d) in PURE_DECORATORS and pure(d) for d in node.decorator_list):
                 return None
@@ -451,12 +465,11 @@ class Index:
                 if any(callee(b) in self.registering for b in node.bases) or not all(map(pure, node.bases)) or \
                         any(k.arg == "metaclass" and callee(k.value) not in PURE_METACLASSES for k in node.keywords):
                     return None
-                local = set()       # the class's own attributes, which its body may mutate
+                local = fresh(node.body)        # the class's own attributes, which its body may mutate
                 for part in node.body:
-                    if (names := self.binds(part, name, owned | local, kept)) is None:
+                    if (names := self.binds(part, name, created - self.bound(part) | local, kept)) is None:
                         return None
-                    found |= names      # (a mutated module value among them)
-                    local |= self.bound(part)
+                    found |= names - local      # (a mutated module value among them)
             elif not pure(node):
                 return None
             return found
@@ -465,7 +478,8 @@ class Index:
                 return None
             found = set()
             for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
-                if (names := self.targets(name, target, owned)) is None:
+                in_place = isinstance(node, ast.AugAssign) and isinstance(target, ast.Name)    # (``X += [1]``)
+                if (names := self.targets(name, target, created, in_place)) is None:
                     return None
                 found |= names
             return found
@@ -481,45 +495,68 @@ class Index:
         if isinstance(node, ast.Pass):
             return set()
         if isinstance(node, ast.Delete):
-            return self.targets(name, ast.Tuple(elts=node.targets), owned)
+            return self.targets(name, ast.Tuple(elts=node.targets), created)
         if isinstance(node, ast.If) and not node.orelse and never_at_import(node.test):
             return set()
         return None
 
-    def targets(self, name: str, target: ast.expr, owned: set[str]) -> set[str] | None:
-        """The names an assignment target binds in module ``name``: a value it created by its name, one it imported
-        as ``module::name`` (a change of that module's value)."""
-        if isinstance(target, ast.Name):
+    def targets(self, name: str, target: ast.expr, created: set[str], in_place: bool = False) -> set[str] | None:
+        """The names an assignment target binds in module ``name``. A mutation (``in_place``, or of an attribute or
+        item) binds: a value the module created, by its name, when it mutates its own attribute or item; a value
+        another module binds, as ``module::name`` (a change of that binding's value); else None."""
+        if isinstance(target, ast.Name) and not in_place:
             return {target.id}
         if isinstance(target, (ast.Tuple, ast.List)):
             found = set()
             for element in target.elts:
-                if (names := self.targets(name, element, owned)) is None:
+                if (names := self.targets(name, element, created)) is None:
                     return None
                 found |= names
             return found
         if isinstance(target, ast.Starred):
-            return self.targets(name, target.value, owned)
+            return self.targets(name, target.value, created)
         chain = [target]
         while isinstance(chain[-1], (ast.Attribute, ast.Subscript)):
             chain.append(chain[-1].value)
         root = chain[-1]
         if not isinstance(root, ast.Name):
             return None
-        if root.id in owned:
-            return {root.id}        # mutates a value this module created
-        module, imported = self.modules[name].origins.get(root.id, (None, None))
-        if imported is None and module is not None and isinstance(chain[-2], ast.Attribute):
-            imported = chain[-2].attr       # ``module.NAME = ...``, ``module.NAME[k] = ...``
-        return {f"{module}::{imported}"} if module and imported else None
+        if root.id in created and (len(chain) == 2 or in_place):
+            return {root.id}
+        mutated = target if in_place else chain[1]
+        module, imported = self.points_to(name, mutated) or (None, None)
+        if imported is None:
+            raise Opaque(f"{name} mutates {ast.unparse(mutated)}, a value it neither created nor imported by name")
+        return {f"{module}::{imported}"} | ({root.id} if in_place else set())
 
-    def readers(self, path: str, names: set[str], import_lines: dict[str, list[int]],
+    def points_to(self, name: str, node: ast.expr, depth: int = 0) -> tuple[str, str | None] | None:
+        """The binding of another module whose value (or a part of it) ``node`` names in module ``name``:
+        (that module, its name there; None for the module itself)."""
+        module = self.modules[name]
+        if isinstance(node, ast.Name):
+            if node.id in module.origins:
+                return module.origins[node.id]
+            copied = module.copies.get(node.id)
+            return self.points_to(name, copied, depth + 1) if copied is not None and depth < 8 else None
+        if not isinstance(node, (ast.Attribute, ast.Subscript)) or \
+                (found := self.points_to(name, node.value, depth)) is None:
+            return None
+        owner, bound = found
+        if bound is not None:
+            return found        # a part of that value
+        if not isinstance(node, ast.Attribute):
+            return None
+        submodule = self.module_file(f"{dotted(owner)}.{node.attr}")
+        return (submodule, None) if submodule else (owner, node.attr)
+
+    def readers(self, path: str, names: set[str], ran: Callable[[str], list[set[str] | None]],
                 seen: frozenset[str] = frozenset()) -> set[str] | None:
         """The modules whose behaviour can read ``names`` bound in ``path``: ``path``, the modules referencing one (or
         star-importing a reader, or reading module namespaces by computed names), and those deriving their own
         module-level values from one, transitively; None when a derivation does more than bind, or a function whose
         body ran at import reads one (what it computed there escapes the name analysis). ``module::name``: a value of
-        another module this one mutates, whose readers are added."""
+        another module this one mutates, whose readers are added. ``ran``: per module, what each function whose body ran
+        at import (in the map's run) reads."""
         foreign = {n for n in names if "::" in n}
         names = set(names) - foreign
         reached, grown = {path}, bool(names)
@@ -536,20 +573,18 @@ class Index:
                 for top, refs in zip(module.tops, module.top_refs):
                     if refs & names or star or module.dynamic and "*" in refs:
                         kept = kept if kept is not None else self.loaded(module.at_import)
-                        derived = self.binds(top, name, module.owned, kept)
+                        derived = self.binds(top, name, module.fresh, kept)
                         if derived is None:
                             return None
                         foreign |= {n for n in derived if "::" in n}
                         if (derived := derived - foreign) - names:
                             names |= derived
                             grown = True
-        for name in reached:        # (a function reading one is in a module referencing it)
-            module, ran = self.modules[name], set(import_lines.get(name, ()))
-            if any(body_refs & names and ran & set(range(first, last + 1)) for first, last, body_refs in module.functions):
-                return None
+        if any(body is None or body & names for name in reached for body in ran(name)):   # (it is in a module referencing one)
+            return None
         for entry in sorted(foreign - seen):
             owner, bound = entry.split("::")
-            if (more := self.readers(owner, {bound}, import_lines, seen | foreign)) is None:
+            if (more := self.readers(owner, {bound}, ran, seen | foreign)) is None:
                 return None
             reached |= more
         return reached
@@ -562,6 +597,57 @@ class Index:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             return {alias.asname or alias.name.split(".")[0] for alias in node.names}
         return {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+
+
+class Opaque(Exception):
+    """A module-level mutation of a value whose owner the index cannot name: the whole suite."""
+
+
+def fresh(statements: list[ast.stmt]) -> set[str]:
+    """The names every binding of which binds a value created there: a def or class, or a single-name assignment of a
+    display, a comprehension or a builtin or constructor call (never an alias of another module's value)."""
+    created, other = set(), set()
+    for node in statements:
+        value = getattr(node, "value", None)
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) \
+            else []
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            created.add(node.name)
+        elif targets and value is not None and all(isinstance(t, ast.Name) for t in targets) and (
+                isinstance(value, (ast.Constant, ast.Dict, ast.List, ast.Set, ast.Tuple, ast.DictComp, ast.ListComp,
+                                   ast.SetComp))
+                or isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+                and value.func.id in BUILTINS | CONSTRUCTORS):
+            created |= {t.id for t in targets}
+        else:
+            other |= Index.bound(node)
+    return created - other
+
+
+def dotted(module: str) -> str:
+    return module.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+
+
+def ran_bodies(repo: Path, sha: str, import_lines: dict[str, list[int]]) -> Callable[[str], list[set[str] | None]]:
+    """Per module, what each function whose body ran at import in the map's run reads, its lines numbered at
+    ``sha`` (None: unknown)."""
+    found: dict[str, list[set[str] | None]] = {}
+
+    def ran(path: str) -> list[set[str] | None]:
+        if path not in found:
+            lines = set(import_lines.get(path, ()))
+            shown = subprocess.run(["git", "show", f"{sha}:{path}"], cwd=repo, text=True, capture_output=True) \
+                if lines else None
+            try:
+                tree = ast.parse(shown.stdout) if shown and shown.returncode == 0 else ast.Module(body=[])
+            except (SyntaxError, ValueError):
+                found[path] = [None]        # unknown: it may read anything
+                return found[path]
+            found[path] = [{i for n in ast.walk(f) for i in identifiers(n)} for f in ast.walk(tree)
+                           if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+                           and lines & set(range(f.body[0].lineno, f.end_lineno + 1))]
+        return found[path]
+    return ran
 
 
 def never_at_import(test: ast.expr) -> bool:
@@ -641,10 +727,9 @@ def changed_names(repo: Path, old: str, new: str, path: str, ran_at_import: set[
     kept = index.loaded({m for top in sides[1][1].body if isinstance(top, (ast.Import, ast.ImportFrom))
                          and top not in touched[1] for m in index.imported(top, package)})
     for side, statements in touched.items():
-        owned = {bound for top in sides[side][1].body if not isinstance(top, (ast.Import, ast.ImportFrom))
-                 for bound in index.bound(top)}
+        created = fresh(sides[side][1].body)
         for statement in statements:
-            if (bound := index.binds(statement, path, owned, kept)) is None:
+            if (bound := index.binds(statement, path, created, kept)) is None:
                 return None
             names |= bound
     return names
@@ -685,7 +770,7 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
             by_path[dep].add(unit)
     mapped_files = {schedule.file_of(unit) for unit in units}
     suite = sorted(path.relative_to(tree).as_posix() for path in (tree / "tests").glob("test_*.py"))
-    index = None
+    index = ran = None
     for kind, path in status:
         reached: set[str] = set()
         if FULL.search(path):
@@ -703,8 +788,13 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
             return chosen
         if path.endswith(".py") and kind == "M" and not modules:
             index = index if index is not None else Index(tree)
-            names = changed_names(repo, old, head, path, set(data["import_lines"].get(path, ())), index)
-            readers = index.readers(path, names, data["import_lines"]) if names is not None else None
+            ran = ran if ran is not None else ran_bodies(repo, old, data["import_lines"])
+            try:
+                names = changed_names(repo, old, head, path, set(data["import_lines"].get(path, ())), index)
+                readers = index.readers(path, names, ran) if names is not None else None
+            except Opaque as opaque:
+                chosen.full = str(opaque)
+                return chosen
             if readers is None:
                 modules.add(path)
             else:

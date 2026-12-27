@@ -113,7 +113,21 @@ AB = {"tests/test_a.py", "tests/test_b.py"}
     ({"tensor_engine/a.py": "K = 1\n", "tensor_engine/b.py":
       "import tensor_engine.a as a\n\nmod = a\n\n\ndef g():\n    return [getattr(mod, x) for x in dir(mod)]\n"},
      "tensor_engine/a.py", "K = 1", "K = 2", {}, AB),                                   # read by computed names
-], ids=["foreign-mutation", "class-body", "through-function", "acting-method", "string", "not-main", "dynamic"])
+    ({"tensor_engine/a.py": "T = {}\n", "tensor_engine/b.py": reads("T"),
+      "tensor_engine/c.py": "import tensor_engine.a\n\ntensor_engine.a.T['x'] = 1\n"},
+     "tensor_engine/c.py", "= 1", "= 2", {}, AB | {"tests/test_c.py"}),                 # through a dotted import
+    ({"tensor_engine/a.py": "T = {}\n", "tensor_engine/b.py": reads("T"),
+      "tensor_engine/c.py": "from tensor_engine.a import T\n\nX = T\nX['x'] = 1\n"},
+     "tensor_engine/c.py", "= 1", "= 2", {}, AB | {"tests/test_c.py"}),                 # through a local alias
+    ({"tensor_engine/a.py": "K = 1\n\n\ndef _f(x):\n    return x + K\n\n\nT = tuple(map(_f, [0]))\n",
+      "tensor_engine/b.py": reads("T")},
+     "tensor_engine/a.py", "K = 1", "# moved\n# down\nK = 2", {"import_lines": {"tensor_engine/a.py": [5]}},
+     AB),                                                                               # lines moved since the map
+    ({"tensor_engine/a.py": "K = 1\n", "tensor_engine/b.py":
+      "import tensor_engine.a\n\n\ndef g():\n    return vars(tensor_engine.a)\n"},
+     "tensor_engine/a.py", "K = 1", "K = 2", {}, AB),                                   # computed read, dotted
+], ids=["foreign-mutation", "class-body", "through-function", "acting-method", "string", "not-main", "dynamic",
+        "dotted-mutation", "alias-mutation", "moved-lines", "dotted-dynamic"])
 def test_a_change_reaching_a_unit_indirectly_selects_it(repo, files, path, old, new, rows, expected):
     for name, text in files.items():
         change(repo, name, text)
@@ -137,8 +151,15 @@ def test_a_forked_unit_and_a_core_runner_are_reached_by_a_lean_change(repo):
 @pytest.mark.parametrize("name,reason", [
     ("tests/conftest.py", "decides how every test runs"),
     ("tensor_engine/a.py", "is deleted"),
+    ("tensor_engine/c.py", "neither created nor imported by name"),
 ])
 def test_an_unmappable_change_runs_the_whole_suite(repo, name, reason):
+    if name.endswith("c.py"):       # a mutation of a value the index cannot trace to its owner
+        change(repo, name, "from tensor_engine.a import f\n\nX = f(1)\nX.k = 1\n")
+        data = mapped(repo)
+        head = change(repo, name, "from tensor_engine.a import f\n\nX = f(1)\nX.k = 2\n")
+        assert reason in premerge.select(repo, data, head).full
+        return
     data = mapped(repo)
     if name.endswith("a.py"):
         (repo / name).unlink()
@@ -164,23 +185,29 @@ def test_a_stale_or_missing_map_runs_the_whole_suite(repo, tmp_path_factory, mon
 
 def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path):
     """Two units running the same function each record its file (one sysmon session per unit), a module fixture's
-    files reach its users, and a read outside any unit goes to its reader."""
+    files reach its users, and a unit hitting a cache another filled records what filling it executed."""
     suite = tmp_path / "suite"
     suite.mkdir()
+    (suite / "memo.py").write_text("import functools\nfrom tests import slope_null\n\n"
+                                   "slope = functools.cache(slope_null.log_slope)\n")
     shared = ("import pytest\nfrom tests import schedule\n\n\n@pytest.fixture(scope='module')\ndef table():\n"
               "    from tests import child_process\n    return child_process.cores()\n\n\n")
-    (suite / "test_one.py").write_text(shared + "def test_one(table):\n    assert schedule.unit_of('x::y') == 'x'\n")
-    (suite / "test_two.py").write_text(shared + "def test_two():\n    assert schedule.unit_of('x::z') == 'x'\n")
+    shared += "from memo import slope\n\n\n"
+    unit_of, memo = "    assert schedule.unit_of('x::y') == 'x'\n", "    assert slope((1.0, 2.0), (1.0, 2.0)) > 0\n"
+    (suite / "test_one.py").write_text(shared + "def test_one(table):\n" + unit_of + memo)
+    (suite / "test_two.py").write_text(shared + "def test_two():\n" + unit_of)
+    (suite / "test_three.py").write_text(shared + "def test_three():\n" + memo)     # hits test_one's entry
     records = tmp_path / "records"
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
                            "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO, text=True,
                           capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
     assert done.returncode == 0, done.stdout + done.stderr
     data = premerge.build(records, "sha")
-    one, two = (next(deps for unit, deps in data["units"].items() if unit.endswith(name))
-                for name in ("test_one.py", "test_two.py"))
+    one, two, three = (next(deps for unit, deps in data["units"].items() if unit.endswith(name))
+                       for name in ("test_one.py", "test_two.py", "test_three.py"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
+    assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
 
 
 def test_a_read_outside_any_unit_is_its_reading_modules(monkeypatch):
