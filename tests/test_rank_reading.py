@@ -4,6 +4,7 @@ smaller at the declared base counts, carried by the derivation at the use's chan
 Expected values come from the declared counts through a two-term oracle (`_expected`), independent of the engine's
 walk."""
 from tensor_engine.objectives import CROSS_ENTROPY
+import functools
 import json
 import math
 from dataclasses import replace
@@ -63,6 +64,8 @@ def _muon_lift(uses):
 
 
 GRID = 2 ** (np.arange(0, 24 * 64 + 1) / 64)       # ratios 1 .. 2^24 in steps of 2^(1/64): the oracle's resolution
+# Both ends scan the same use counts. Keep the resulting intervals for the two consecutive scans.
+_grid_ends = functools.lru_cache(maxsize=2 * len(GRID), typed=True)(_muon_ends)
 
 
 def _step_one(r, e_r, fan, e_fan, derived):
@@ -193,7 +196,7 @@ TRANSFORMS = [(Orthogonal(rank="auto"), True), (Dual(rank="auto"), True), (Krone
 def test_every_rank_reading_transform_reads_the_shared_rank_and_its_crossover(transform, lifts, base_uses):
     graph = _graph(base_uses)
     geometry = param_geometry(graph)["W"]
-    rank, crossings = _expected(geometry, _muon_ends if lifts else None)
+    rank, crossings = _expected(geometry, _grid_ends if lifts else None)
     step_one = {key[:2] for key in _expected(geometry)[1] if key[2] != "past step one"}
     assert step_one == ({("width", "above")} if base_uses == MANY else set())    # a fixed R above the fan: past it
     optimizer = Chain(transform)
@@ -226,7 +229,7 @@ def test_a_rank_crossovers_ratio_bounds_the_side_its_exponent_holds_on(base_uses
     tolerance past the exponents' gap), a "below" one bounds the ratio from above only."""
     d = _rank_derivation(base_uses)
     found = [c for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name]
-    expected = _expected(param_geometry(_graph(base_uses))["W"], _muon_ends)[1]
+    expected = _expected(param_geometry(_graph(base_uses))["W"], _grid_ends)[1]
     assert {(c.holds, c.regime) for c in found} == {(h, regime) for _, h, regime in expected}
     for c in found:
         gap = abs(float(c.leading - c.dropped))
@@ -283,7 +286,7 @@ def test_assignments_delegate_the_reading_to_each_parameters_optimizer(optimizer
     geometry = param_geometry(graph)
     expected = _read(geometry["W"], Orthogonal(rank="auto"))
     assert optimizer.rank_reading(graph.params["W"], geometry["W"]) == expected
-    _matches(_rank_crossovers(derive_for(graph, optimizer)), _expected(geometry["W"], _muon_ends)[1])
+    _matches(_rank_crossovers(derive_for(graph, optimizer)), _expected(geometry["W"], _grid_ends)[1])
 
 
 def _geometry(fan_in, fan_out, uses, bases):
@@ -357,7 +360,7 @@ def test_a_joint_ray_reads_the_limit_of_its_projected_counts(rates, base_uses):
     assert _read(param_geometry(graph)["W"]).rank == ExactRank(mono_min((Mono.of(seq=1), Mono.of(width=1))))
     projected = graph.along({"seq": Fraction(rates[0]), "width": Fraction(rates[1])})
     geometry = param_geometry(projected)["W"]
-    rank, crossings = _expected(geometry, _muon_ends)
+    rank, crossings = _expected(geometry, _grid_ends)
     reading = _read(geometry)
     assert reading.rank == rank == (ExactRank(Mono.of(t=1)) if rates == (1, 1) else "full")
     assert [(c.holds, c.ratio) for c in reading.crossings] == ([("above", 8.0)] if (rates, base_uses) == ((2, 1), 8)
@@ -739,7 +742,7 @@ def test_a_routed_member_reads_its_share_of_the_uses(base_uses):
     assert geometry.routed == (Share(op.attrs["exposure_scale"], op.attrs["exposure_constant"]),)
     share = geometry.base_uses * op.attrs["exposure_constant"]
     assert share in (FEW, MANY) and geometry.uses + op.attrs["exposure_scale"] == geometry.uses
-    rank, crossings = _expected(replace(geometry, base_uses=int(share), routed=()), _muon_ends)
+    rank, crossings = _expected(replace(geometry, base_uses=int(share), routed=()), _grid_ends)
     assert _read(geometry).rank == rank and _read(geometry).base == min(share, FAN)
     assert _read(geometry).stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT)
     assert _read(param_geometry(graph)["gate"]).stated == (RANK_READING, LAG_LIFT)
@@ -883,7 +886,7 @@ def test_rank_crossovers_round_trip_through_the_rules_export(base_uses):
     loaded = load_rules(data).crossovers
     assert loaded == d.crossovers and _rank_crossovers(d)
     assert {c.holds for c in loaded[("delta", "W")] if c.claim == RANK_READING.name} == {
-        h for _, h, _ in _expected(param_geometry(_graph(base_uses))["W"], _muon_ends)[1]}
+        h for _, h, _ in _expected(param_geometry(_graph(base_uses))["W"], _grid_ends)[1]}
 
 
 def test_an_optimizers_settings_reach_every_transform_it_runs():
