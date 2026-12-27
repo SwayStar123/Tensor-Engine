@@ -1506,15 +1506,14 @@ print(mask_bytes, hwm[0])
 """
 
 
-def test_a_large_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
-    """One SGD step of an 8192-row embedding at the default virtual width: one source per row, every row's init part a
-    view of one weight (`slices.SliceView`, no storage of its own), the step's products split per row from one product
-    (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its peak RSS over the
-    64-row run grows linearly in the rows: per row at 8192 rows at most 1.05 times that at 2048 (measured 0.998). A leak
-    of c K bytes per row, over a linear term a, has ratio (a + 8192 c) / (a + 2048 c): 1.05 is crossed from
-    c > 8.3e-6 a, the sensitivity of a 1.25 bound at GPT-2's 50257 rows against 16384 (8.4e-6 a); one weight copy
-    per row (quadratic) gives a ratio near 4. The peak is the child's own `VmHWM` (`ru_maxrss` of a child counts the
-    pytest worker that forked it); without /proc only the memory assertion is skipped."""
+def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
+    """One SGD step of GPT-2's 50257-row embedding at the default virtual width: one source per row, every row's init
+    part a view of one weight (`slices.SliceView`, no storage of its own), the step's products split per row from one
+    product (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its peak
+    RSS over the 64-row run grows linearly in the rows: per row at most 1.25 times what it is at 8192 and 16384 rows (RSS
+    slack). One weight copy per row would add K weights (1.3 TB); quadratic memory beyond the masks fails the ratio.
+    The peak is the child's own `VmHWM` (`ru_maxrss` of a child counts the pytest worker that forked it); without
+    /proc only the memory assertion is skipped."""
     import os
     import subprocess
     import sys
@@ -1531,8 +1530,8 @@ def test_a_large_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
     def per_row(rows):
         masks, peak = run(rows)
         return (peak - base - masks) / rows
-    small = per_row(2048)
-    assert 0 < per_row(8192) <= 1.05 * small
+    small = max(per_row(8192), per_row(16384))
+    assert 0 < per_row(50257) <= 1.25 * small
 
 
 def test_a_momentum_no_transform_takes_is_refused():
