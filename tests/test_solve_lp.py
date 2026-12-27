@@ -529,8 +529,8 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     ]
     order = [variable, left, right, sigma]
     pruning = solve.Pruning((), (), ())
-    built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=(), divided=frozenset(),
-                        forward_attainment={}, imposed=(), pruning=pruning, terms={},
+    built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=(), attained_compared=(),
+                        divided=frozenset(), forward_attainment={}, imposed=(), pruning=pruning, terms={},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
                         met={})
@@ -573,9 +573,9 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
             (Affine(Mono(), ((sigma, F(1)),)), "sigma <= 0"), (Affine(Mono(), ((sigma, F(-1)),)), "sigma >= 0")]
     lazy = witnessed("non_lazy", tuple(Affine(bound, ((x, F(1)),)) for bound in bounds), "mu")
     order = [x, sigma]
-    built = solve.Build(rows=rows, stability=(), desiderata=(lazy,), reads=(), exempt=(), divided=frozenset(),
-                        forward_attainment={}, imposed=(), pruning=solve.Pruning((), (), ()), terms={},
-                        frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
+    built = solve.Build(rows=rows, stability=(), desiderata=(lazy,), reads=(), exempt=(), attained_compared=(),
+                        divided=frozenset(), forward_attainment={}, imposed=(), pruning=solve.Pruning((), (), ()),
+                        terms={}, frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
                         met={})
     real_along = solve.along_graph
@@ -589,7 +589,7 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
         return solve.Derivation(g, assumptions, {"weight": SimpleNamespace(mu=scales["weight"].mu, grad=Mono())},
                                 {}, {}, {}, {})
 
-    def violates(d, reads, exempt, assumptions, weights):
+    def violates(d, assumptions, weights):
         rates = getattr(d.graph, "rates", weights)
         value = d.params["weight"].mu.get(next(iter(weights)))
         return ("non_lazy",) if all(value > -bound.at(rates) for bound in bounds) else ()

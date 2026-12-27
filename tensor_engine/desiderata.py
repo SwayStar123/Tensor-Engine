@@ -143,8 +143,8 @@ class Desideratum:
 
 
 class DesiderataReport:
-    """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_conflicts`, `desiderata_built`,
-    `uniqueness_report` are declared there): what the derivation says about the desiderata."""
+    """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `attained_compared`, `enforced`, `desiderata_conflicts`,
+    `desiderata_built`, `uniqueness_report` are declared there): what the derivation says about the desiderata."""
 
     @property
     def desiderata(self) -> tuple[Desideratum, ...]:
@@ -211,13 +211,13 @@ class DesiderataReport:
                 for r, ray in self.regimes().items() if r.diagnostic is diagnostic and ray not in (None, "unknown")]
 
     def _structure(self) -> None:
-        """Fill `reads` and `exempt` where the derivation was built by `evaluate` (not solved): read them off the
-        graph."""
-        if self.reads is None or self.exempt is None:
+        """Fill `reads`, `exempt` and `attained_compared` where the derivation was built by `evaluate` (not solved):
+        read them off the graph's desiderata build, which makes the non-lazy rows."""
+        if self.reads is None or self.exempt is None or self.attained_compared is None:
             zero = {name for name, p in self.graph.params.items() if p.zero_init}
             from . import solve
-            built = solve.build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {})
-            self.reads, self.exempt = built.reads, built.exempt
+            built = solve.build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {}, True)
+            self.reads, self.exempt, self.attained_compared = built.reads, built.exempt, built.attained_compared
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
@@ -417,37 +417,21 @@ def _held(entries, point) -> bool:
     return desideratum_level([row for _, row in entries], point) >= 0
 
 
-def lazy_along(d, weights: dict[str, Fraction], exempt=()):
-    """Names violating non-laziness along this solve's ray, before any family-wide aggregation."""
-    from .roles import stream_maps
-    from .solve import _own_budget
-    maps = stream_maps(d.graph)
-    for t in d._learning():
-        if t.name in exempt:
-            continue
-        total, own = d.delta[t.name], d.own[t.name]
-        if total is None:
-            continue
-        natural = min(d.forward[t.name].at(weights), Fraction(0))
-        if total.at(weights) < natural or (own is not None
-                                          and (own + _own_budget(t.producer, maps)).at(weights) < natural):
-            yield t.name
-
-
 def unwitnessed(read: Read, d, weights: dict[str, Fraction]) -> Fired:
     """Whether the enforced ``read``'s nondegenerate row is unmet along ``weights``: its witnessed alternatives
     (`Read.witnessed_scale`) vanish there; one with none violates nothing."""
     return read.enforced and (s := read.witnessed_scale(d)) is not None and s.at(weights) < 0
 
 
-def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> tuple[str, ...]:
-    """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` violates along ``weights``
-    (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents."""
+def violates(d, a, weights: dict[str, Fraction]) -> tuple[str, ...]:
+    """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` (its `reads`, `exempt` and
+    `attained_compared` set) violates along ``weights`` (axis -> rate): `Derivation.degenerate` and `lazy` read exactly
+    on those axes' exponents."""
     def lazy() -> bool:
-        return next(lazy_along(d, weights, exempt), None) is not None
+        return any(t not in d.exempt for t in d.lazy(weights))
 
     def degenerate() -> bool:
-        return any(unwitnessed(r, d, weights) for r in reads)
+        return any(unwitnessed(r, d, weights) for r in d.reads)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())

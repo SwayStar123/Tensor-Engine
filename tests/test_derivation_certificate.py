@@ -1108,9 +1108,12 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         core_ = set(report.covered)
         assert core_ <= engine, core_ - engine
         if model == "mlp":
-            # The core covers all: W_in, a lookup of the declared one-hot input, the relu outputs' attained change,
-            # and the biases (their grown parts and gradient sums attained given the stated premises).
-            assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
+            # The core covers W_in, a lookup of the declared one-hot input, the relu outputs' attained change, and the
+            # biases (their grown parts and gradient sums attained given the stated premises). W_h1's and W_out's
+            # rows compare their attained terms alone (their changes read propagation_split, `Build.attained_compared`):
+            # the core rebuilds an op's rows from all its own-change terms only, so it leaves them uncovered.
+            assert core_ == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
+            assert engine - core_ == {"W_h1", "W_out"} == set(derivation.attained_compared)
 
 
 @cache
