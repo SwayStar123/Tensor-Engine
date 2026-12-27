@@ -10,10 +10,12 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
   repository module on the stack, the module doing them.
 - Import lines: the lines run outside any unit, and the module-level lines a unit ran (a lazy import).
 - Forks: a unit or fixture whose process forked is marked ``*`` (coverage loses a forked child's lines and reads).
-- Imports: every module of `tensor_engine` and the test helpers is imported first, so their module-level code runs
-  outside every unit.
-- No sharing between units: engine memos (`functools` caches in repository modules) and `tests.cached` are cleared at
-  every unit boundary, and `tests.derive_cache` is off, so each unit computes what it reads."""
+- Imports: every module of `tensor_engine` is imported first, so its module-level code runs outside every unit.
+- No sharing between units, so each unit runs, and records, what it computes: at every unit boundary each
+  `tensor_engine` module's namespace is put back as it was after those imports (names bound or rebound since, e.g. a
+  lazy ``global``, and the contents of its top-level dicts, lists and sets, e.g. a memo), `functools` caches of
+  repository modules and `tests.cached` are cleared; `tests.derive_cache` is off. Not reset: state held in attributes
+  of other objects (a class attribute, an instance), and in test helpers' modules."""
 import ast
 import functools
 import gc
@@ -40,6 +42,8 @@ _files: dict[str, set[str]] = {}        # "unit:<unit>" / "fixture:<id>": execut
 _users: dict[str, set[str]] = {}        # fixture id: the units using it
 _import_lines: dict[str, set[int]] = {}
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
+_namespaces: dict[str, tuple[dict, dict]] = {}  # engine module: (its namespace, copies of its containers) after import
+CONTAINERS = (dict, list, set)
 
 
 def _relative(path: str) -> str | None:
@@ -136,7 +140,40 @@ def _pop() -> None:
         _stack[-1][1].start()
 
 
-def _clear_memos() -> None:
+def _snapshot() -> None:
+    for name, module in list(sys.modules.items()):
+        if name.split(".", 1)[0] == "tensor_engine":
+            space = vars(module)
+            _namespaces[name] = (dict(space), {key: type(value)(value) for key, value in space.items()
+                                               if type(value) in CONTAINERS})
+
+
+def _same(container, copy) -> bool:
+    """Whether a container still holds its copy's members (by identity)."""
+    if isinstance(copy, dict):
+        return container.keys() == copy.keys() and all(container[key] is copy[key] for key in copy)
+    return len(container) == len(copy) and all(a is b for a, b in zip(container, copy)) if isinstance(copy, list) \
+        else {id(member) for member in container} == {id(member) for member in copy}
+
+
+def _reset() -> None:
+    """Each engine module's namespace as `_snapshot` took it, and memos cleared."""
+    for name, (space, contents) in _namespaces.items():
+        if (module := sys.modules.get(name)) is None:
+            continue
+        current = vars(module)
+        for key in current.keys() - space.keys():
+            del current[key]
+        for key, value in space.items():
+            if current.get(key) is not value:
+                current[key] = value
+        for key, copy in contents.items():
+            if not _same(space[key], copy):
+                space[key].clear()
+                if isinstance(copy, list):
+                    space[key].extend(copy)
+                else:
+                    space[key].update(copy)
     cached.clear()
     for item in gc.get_objects():
         if isinstance(item, functools._lru_cache_wrapper) and \
@@ -156,14 +193,12 @@ def pytest_configure(config):
     derive_cache.disable()
     site = Path(tempfile.mkdtemp())     # Python children journal their reads (`disk_cache.SITECUSTOMIZE`)
     (site / "sitecustomize.py").write_text(disk_cache.SITECUSTOMIZE)
-    os.environ["PYTHONPATH"] = os.pathsep.join([str(site), *filter(None, [os.environ.get("PYTHONPATH")])])
+    os.environ["PYTHONPATH"] = os.pathsep.join([str(site), str(read_stamp.REPO),
+                                                *filter(None, [os.environ.get("PYTHONPATH")])])
     _push("import")
     import tensor_engine
-    import tests
-    for package in (tensor_engine, tests):
-        for module in pkgutil.walk_packages(package.__path__, f"{package.__name__}."):
-            if not module.name.rsplit(".", 1)[-1].startswith(("test_", "conftest")):
-                importlib.import_module(module.name)
+    for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
+        importlib.import_module(module.name)
 
 
 @pytest.hookimpl(wrapper=True)
@@ -180,6 +215,8 @@ def pytest_fixture_setup(fixturedef, request):
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
     unit = schedule.unit_of(item.nodeid)
+    if not _namespaces:
+        _snapshot()     # after collection: what the test modules set up at import is kept
     if _stack[-1][0] != f"unit:{unit}":
         _push(f"unit:{unit}")
     for name, defs in item._fixtureinfo.name2fixturedefs.items():
@@ -197,7 +234,7 @@ def pytest_runtest_protocol(item, nextitem):
         journal.unlink()
         if nextitem is None or schedule.unit_of(nextitem.nodeid) != unit:
             _pop()
-            _clear_memos()
+            _reset()
 
 
 def pytest_sessionfinish(session):

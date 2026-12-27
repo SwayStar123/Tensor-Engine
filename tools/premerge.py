@@ -3,7 +3,8 @@ only break a test that executes code or reads data it changed (the tests are det
 
 `select(map, change)` = ALWAYS ∪ COVERED ∪ TOUCHED, or the whole suite with the reason:
 
-- ALWAYS: the core's smoke test (the `generated` currency checks run in the train's preflight).
+- ALWAYS: the core's smoke test (the `generated` currency checks run in the train's preflight), and the units that
+  failed only under map mode (``unmapped``).
 - TOUCHED: a changed test file runs whole.
 - COVERED: units whose recorded dependencies (`tests/map_mode.py`: files executed by the unit or by a wider fixture it
   uses, files and directories read by it or its Python children) reach the change:
@@ -85,9 +86,10 @@ class Selection:
 
 # the map
 
-def build(records: Path, sha: str) -> dict:
+def build(records: Path, sha: str, unmapped: set[str] = frozenset()) -> dict:
     """The map from the `tests.map_mode` records of a run: per unit its dependencies (with those of the wider fixtures
-    it uses), per file the lines run outside any unit, per data file the modules that read it outside any unit."""
+    it uses), per file the lines run outside any unit, per data file the modules that read it outside any unit;
+    ``unmapped``: units that failed under map mode alone (their record is not their normal run's), always selected."""
     units: dict[str, set[str]] = defaultdict(set)
     fixtures: dict[str, set[str]] = defaultdict(set)
     users: dict[str, set[str]] = defaultdict(set)
@@ -105,7 +107,8 @@ def build(records: Path, sha: str) -> dict:
     for fixture, using in users.items():
         for unit in using:
             units[unit] |= fixtures[fixture]
-    return {"sha": sha, "units": {unit: sorted(files) for unit, files in units.items()},
+    return {"sha": sha, "unmapped": sorted(unmapped),
+            "units": {unit: sorted(files) for unit, files in units.items() if unit not in unmapped},
             "import_lines": {path: sorted(lines) for path, lines in import_lines.items()},
             "import_reads": {path: sorted(modules) for path, modules in import_reads.items()}}
 
@@ -572,6 +575,9 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
         raise RuntimeError(f"select reads the import graph from the checkout: check {head[:10]} out first")
     for unit in ALWAYS:
         chosen.add(unit, "always")
+    for unit in data.get("unmapped", ()):
+        if (tree / schedule.file_of(unit)).exists():
+            chosen.add(unit, "failed only under map mode: no record of its normal run")
     units = data["units"]
     by_path: dict[str, set[str]] = defaultdict(set)
     for unit, deps in units.items():

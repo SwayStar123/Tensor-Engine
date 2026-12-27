@@ -594,12 +594,12 @@ class Train:
         summary = self.summary(verdicts, self.tree) if verdicts.exists() else None
         if code not in (0, 1) or summary is None or summary["missing"] or not summary["whole"]:
             raise RuntimeError(f"the post-merge run did not finish (exit {code}): see {log}")    # a restart resumes
-        excepted = self.excepted() | known_reds_at(self.repo, sha)
+        excepted, unmapped = self.excepted() | known_reds_at(self.repo, sha), set()
         if failed := sorted(set(summary["failed"]) - excepted):
             again = finished(self.parallel({"postmerge": (self.tree, failed)}, "postmerge-again"), ["postmerge"],
                              "postmerge-again")["postmerge"]
-            self.state["flaky"] = self.state.get("flaky", []) + [
-                [node, str(log)] for node in sorted(set(failed) - set(again["failed"]))]
+            unmapped = {premerge.schedule.unit_of(node) for node in set(failed) - set(again["failed"])}
+            self.state["map_only"] = sorted(set(failed) - set(again["failed"]))     # passed outside map mode
             if red := sorted(set(failed) & set(again["failed"])):
                 REDS.mkdir(parents=True, exist_ok=True)
                 (REDS / sha).write_text(json.dumps(red), encoding="utf-8")
@@ -613,7 +613,7 @@ class Train:
                 shutil.copy(self.tree / table, TABLES_HOME / sha / Path(table).name)
         git(self.tree, "checkout", "HEAD", "--", *TABLES[:2])
         if not resume:
-            premerge.store(premerge.build(out / "reads", sha))
+            premerge.store(premerge.build(out / "reads", sha, unmapped))
         self.state.setdefault("postmerge", "green" if not resume else "green (resumed: no map stored)")
         (RUNNING / sha).unlink(missing_ok=True)
 
@@ -661,6 +661,7 @@ class Train:
             parts += [f"fails on master too, not listed: {node}" for node in verified["masters"]]
         parts += [f"skipped {branch} ({reason})" for branch, reason in state.get("skipped", {}).items()]
         parts += [f"flaky {node} ({', '.join(logs)})" for node, *logs in state.get("flaky", [])]
+        parts += [f"fails only under map mode (always selected) {node}" for node in state.get("map_only", [])]
         if state.get("round", 1) > 1:
             parts.append(f"{state['round']} rounds")
         if state.get("wall") is not None:
