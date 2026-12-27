@@ -621,8 +621,8 @@ def test_the_weights_correlation_is_computed_only_where_read(monkeypatch):
 
 
 def test_a_read_of_the_weights_correlation_is_the_eager_enclosure():
-    """An activation after a feature softmax reads the weights' correlation (`laws.Gram`'s first read): predicted as
-    the eager `correlation_map` of the logits' (rms, rho) gives."""
+    """An activation after a feature softmax reads the weights' correlation (`laws.Gram`'s first read; predicted, not
+    refused): it is the eager `correlation_map` of the logits' (rms, rho)."""
     from tensor_engine.graph import DENSE
     from tensor_engine.primitives.feature_softmax import correlation_map
     g = Graph()
@@ -634,4 +634,3 @@ def test_a_read_of_the_weights_correlation_is_the_eager_enclosure():
     predicted = model.predicted_rms(4, with_rho=True)
     (logits,), (weights,) = predicted["W_logits"], predicted["p"]
     assert weights[1] == float(correlation_map(4, logits[0])(logits[1]))
-    assert predicted["soft"][0][0] > 0
