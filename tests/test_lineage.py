@@ -3,6 +3,7 @@ operands as independent while they read one source entry at the same coordinates
 found on any graph; its exponents derive under a stated non-cancellation and every constant read from its independence
 rejects, but the init moment of a scalar function of one zero-mean tensor (`scalar_maps`). A contraction over operands
 that read one source only at distinct coordinates is a CLT sum."""
+import copy
 import itertools
 import math
 from dataclasses import replace
@@ -325,6 +326,30 @@ def _measured_rms(model, batch: int = 512, positions: int = POSITIONS, names=Non
     return out
 
 
+def _redraw(model, seed):
+    """Reset the CPU draws in construction order, leaving the seed-independent rules and scales intact."""
+    torch.default_generator.manual_seed(seed)
+    with torch.no_grad():
+        for key, value in model.initial_params().items():
+            model.params[key].copy_(value)
+
+
+def _rms_draws(model, names, batch=512, positions=POSITIONS, draws=SEEDS):
+    for seed in range(draws):
+        _redraw(model, seed)
+        yield _measured_rms(model, batch, positions, names)
+
+
+def _score_predictions(model, name, positions, batch=None):
+    """Keep the full derivation's rules but stop at the scores. Only the downstream attend needs softmax quadrature."""
+    graph = copy.copy(model.graph)
+    graph.loss_inputs = []
+    graph.objectives = {}
+    graph.return_inputs = [graph.tensors[name]]
+    prefix = GraphModel(graph.reaching(), model.derivation, model.rules, model.shape).double()
+    return prefix.predicted_rms(positions, batch=batch)
+
+
 def _agrees(errors, tests: int = 1) -> None:
     """The mean of the per-draw relative errors of a mean square is zero within its band."""
     assert abs(np.mean(errors)) <= bands.mean(errors, tests), errors
@@ -368,14 +393,10 @@ def test_a_scalar_function_of_one_tensor_has_its_gaussian_init_moment(body, op, 
     rms_c, rho_c = scalar.moments((1.3, 0.4), model.ctx, lambda o: 1.0)
     assert rms_c == pytest.approx(math.sqrt(_gaussian(lambda z: f(z) ** 2, 1.3, kinks + (0.0,))), rel=1e-12)
     assert rho_c == pytest.approx(_gaussian_pair(f, 1.3, 0.4, kinks + (0.0,)), rel=1e-5)
-    measured = []
-    for seed in range(SEEDS):
-        torch.manual_seed(seed)
-        measured.append((_measured_rms(_model(traced, derivation).double())[op][0] / rms) ** 2 - 1)
-    _agrees(measured)
     with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
+    _agrees([(m[op][0] / rms) ** 2 - 1 for m in _rms_draws(model, (op,))])
 
 
 def test_a_scalar_function_s_init_moment_reads_the_unit_scaled_activation_inside_it():
@@ -384,19 +405,16 @@ def test_a_scalar_function_s_init_moment_reads_the_unit_scaled_activation_inside
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
 
-    def drawn(seed):
-        torch.manual_seed(seed)
-        return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                          Shape(base, traced.ratios({"width": 8}), {}), unit=True, seq_len=8).double()
-
-    model = drawn(0)
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"width": 8}), {}), unit=True, seq_len=8).double()
     gelu = model.graph.tensors["gelu"].producer
     scale = model.op_scale[(gelu, 0)]
-    r = model.predicted_rms(8)["inp.weight"][0]
+    moments = model.predicted_rms(8)
+    r = moments["inp.weight"][0]
     assert scale == pytest.approx(1 / math.sqrt(_gaussian(lambda z: _gelu(z) ** 2, r)), rel=1e-12)
-    predicted = model.predicted_rms(8)["add"][0]
+    predicted = moments["add"][0]
     assert predicted == pytest.approx(math.sqrt(_gaussian(lambda z: (z + scale * _gelu(z)) ** 2, r)), rel=1e-12)
-    measured = [_measured_rms(drawn(seed)) for seed in range(SEEDS)]
+    measured = list(_rms_draws(model, ("gelu", "add")))
     _agrees([m["gelu"][0] ** 2 - 1 for m in measured], tests=2)
     _agrees([(m["add"][0] / predicted) ** 2 - 1 for m in measured], tests=2)
 
@@ -428,7 +446,9 @@ def _relu_squared_model(graph, derivation):
 
 def test_relu_squared_as_a_product_has_the_exact_init_moment():
     """mul(relu(u), relu(u)) is relu(u)^2: E[relu(z)^4] = 3/2 r^4 for z ~ N(0, r^2) (claims.MUL_FORWARD's E[u^2]^2 would
-    give 1/4 r^4), per layer, as executed (its first-step rejection is tested on a traced relu(a) * relu(a))."""
+    give 1/4 r^4), per layer, as executed (its first-step rejection is tested on a traced relu(a) * relu(a)).
+    A fresh W_up after LayerNorm gives this conditional moment at any sequence length. Use one key (no softmax
+    integral), keeping all 4096 tokens per draw and requiring the band to exclude the independent product."""
     graph = _relu_squared_transformer()
     (found,) = correlated_operands(graph)[0]
     assert str(found) == _correlated("act_squared", "mul", "act", "act", "W_up")
@@ -436,16 +456,16 @@ def test_relu_squared_as_a_product_has_the_exact_init_moment():
     torch.manual_seed(0)
     model = _relu_squared_model(graph, derivation)
     assert model.scalar_maps["act_squared"].source.name == "W_up"
-    predicted = model.predicted_rms(8)
+    predicted = model.predicted_rms(1)
     for z, rms in zip(predicted["W_up"], predicted["act_squared"]):
         assert rms == pytest.approx(math.sqrt(1.5) * z ** 2, rel=1e-12)
     errors = []
-    for seed in range(SEEDS):
-        torch.manual_seed(seed)
-        measured = _measured_rms(_relu_squared_model(graph, derivation))["act_squared"]
-        errors.append([(m / rms) ** 2 - 1 for m, rms in zip(measured, predicted["act_squared"])])
+    for draw in _rms_draws(model, ("act_squared",), batch=512 * POSITIONS, positions=1):
+        errors.append([(m / rms) ** 2 - 1 for m, rms in zip(draw["act_squared"], predicted["act_squared"])])
     for layer_errors in zip(*errors):
-        _agrees(layer_errors, tests=len(predicted["act_squared"]))
+        half = bands.mean(layer_errors, tests=len(predicted["act_squared"]))
+        assert abs(np.mean(layer_errors)) <= half, layer_errors
+        assert np.mean(layer_errors) - half > 1 / 6 - 1, layer_errors
 
 
 @pytest.mark.parametrize("build", [
@@ -490,7 +510,8 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
     """Two attends of one softmax over independent values: dependent (one weight matrix scales both) but with a
     vanishing cross moment (odd in either value projection), so the sum's init moment, a sum of second moments, holds;
     its first-step kurtosis and use mixing read the summands as independent (`step_constants.sum_kurtosis`,
-    `mix_uses`), so its first-step constants reject."""
+    `mix_uses`), so its first-step constants reject. Two positions suffice for both deterministic checks: one
+    causal row is fixed and the other has random weights shared across the summands. Execution keeps all eight."""
     from tensor_engine.graph import Graph
     from tensor_engine.validate import draw_inputs
     g = Graph()
@@ -504,21 +525,23 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
     (found,) = correlated_operands(g)[0]
     assert str(found) == _correlated("sum", "add", "attended", "attended2", "W_k", "W_q") and found.uncorrelated
     derivation = derive_for(g, ADAM)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"width": 16, "head": 16, "classes": 4, "vocab": 64}, {"width": 8.0}, {})).double()
     errors = []
     for seed in range(SEEDS):
-        torch.manual_seed(seed)
-        model = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                           Shape({"width": 16, "head": 16, "classes": 4, "vocab": 64}, {"width": 8.0}, {})).double()
+        _redraw(model, seed)
         model.tape = []
         with torch.no_grad():
             model(None, inputs=draw_inputs(model, 256, 8))
-        ms = {op.output.name: out.double().pow(2).mean().item() for op, _, _, out in model.tape}
+        ms = {op.output.name: out.double().pow(2).mean().item() for op, _, _, out in model.tape
+              if op.output.name in ("sum", "attended", "attended2")}
+        model.tape = None
         errors.append(ms["sum"] / (ms["attended"] + ms["attended2"]) - 1)
     _agrees(errors)     # no cross moment
-    predicted = model.predicted_rms(8, batch=256)
+    predicted = model.predicted_rms(2, batch=256)
     assert predicted["sum"][0] ** 2 == pytest.approx(predicted["attended"][0] ** 2 + predicted["attended2"][0] ** 2)
     with pytest.raises(DerivationError) as error:
-        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+        step_constants(model, ADAM, batch=2, seq_len=2, betas=DEFAULT_BETAS)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
 
 
@@ -1169,22 +1192,23 @@ def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_r
     assert correlated_operands(g)[0] == []
     assert shared_row(index) == pytest.approx(1 / 20)
     derivation = derive_for(g, ADAM)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8},
+                             {"width": 16.0}, {})).double()
+    predicted = _score_predictions(model, "biased", 5, batch=256)
+    table = model.weight_std(g.tensors["biased"].producer)
+    assert table == 1.0
+    assert predicted["biased"][0] == pytest.approx(math.hypot(predicted["scores"][0], table), rel=1e-12)
     visible = torch.tensor(index) >= 0
     errors = []
     for seed in range(SEEDS):
-        torch.manual_seed(seed)
-        model = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                           Shape({"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8},
-                                 {"width": 16.0}, {})).double()
-        predicted = model.predicted_rms(5, batch=256)
-        table = model.weight_std(g.tensors["biased"].producer)
-        assert predicted["biased"][0] == pytest.approx(math.hypot(predicted["scores"][0], table), rel=1e-12)
+        _redraw(model, seed)
         model.tape = []
         with torch.no_grad():
             model(None, inputs=draw_inputs(model, 256, 5))
         biased = next(value for op, _, _, value in model.tape if op.output.name == "biased")
+        model.tape = None
         errors.append(biased[:, visible].pow(2).mean().item() / predicted["biased"][0] ** 2 - 1)
-    assert table == 1.0
     _agrees(errors)
 
 
@@ -1195,15 +1219,6 @@ def test_every_primitive_declares_what_its_rules_read_as_independent():
     assert [kind for kind, p in PRIMITIVES.items() if type(p).dependence is Primitive.dependence] == []
     with pytest.raises(NotImplementedError, match="^custom: dependence$"):
         type("Custom", (Primitive,), {"kind": "custom"})().dependence(None)
-
-
-def _rms_at(traced, derivation, width: int, seed: int = 0, batch: int = 512) -> dict[str, list[float]]:
-    """The executed module's init RMS of every tensor at ``width`` over a batch of tokens, and the model."""
-    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    torch.manual_seed(seed)
-    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                       Shape(base, traced.ratios({"width": width}), {})).double()
-    return _measured_rms(model, batch), model
 
 
 def _reduced(reduce, size=lambda width: 1):
@@ -1258,10 +1273,10 @@ def test_a_sum_over_a_group_an_rms_norm_scales_keeps_its_clt_moment():
     traced = _reduced(lambda m, x: F.rms_norm(_groups(x), (4,)).sum(-1), _quarter)
     assert _found(traced) == []
     derivation = derive_for(traced.graph, ADAM)
-    runs = [_rms_at(traced, derivation, 256, seed) for seed in range(SEEDS)]
-    predicted = runs[0][1].predicted_rms(8)["sum_1"][0]
+    model = _model(traced, derivation, width=256).double()
+    predicted = model.predicted_rms(8)["sum_1"][0]
     assert predicted == pytest.approx(2.0, rel=4 * torch.finfo(torch.float64).eps)    # round-off of a sum of 4 unit terms
-    _agrees([(measured["sum_1"][0] / predicted) ** 2 - 1 for measured, _ in runs])
+    _agrees([(m["sum_1"][0] / predicted) ** 2 - 1 for m in _rms_draws(model, ("sum_1",))])
 
 
 def test_a_mean_of_entries_sharing_a_mean_over_the_width_is_a_law_of_large_numbers_sum():
@@ -1274,12 +1289,13 @@ def test_a_mean_of_entries_sharing_a_mean_over_the_width_is_a_law_of_large_numbe
     (found,) = correlated_operands(traced.graph)[0]
     assert found.derived and str(found) == ("mean: feature_reduce reads its sum as a CLT sum, but it is coherent at "
                                             "init (no flip of a.weight makes its entries odd)")
-    small, large = ([_rms_at(traced, derivation, width, seed, batch=16)[0]["mean"][0] ** 2 for seed in range(SEEDS)]
-                    for width in (64, 1024))
+    model = _model(traced, derivation, width=64).double()
+    small = [m["mean"][0] ** 2 for m in _rms_draws(model, ("mean",), batch=16)]
+    wide = _model(traced, derivation, width=1024).double()
+    large = [m["mean"][0] ** 2 for m in _rms_draws(wide, ("mean",), batch=16)]
     k = math.pi - 1     # Var relu(z) / E[relu(z)]^2: a mean over n entries has mean square mu^2 (1 + k / n)
     expected = (1 + k / 1024) / (1 + k / 64)
     assert abs(np.mean(large) / np.mean(small) - expected) <= bands.ratio(large, small, expected)
-    model = _rms_at(traced, derivation, 64, batch=1)[1]
     with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
@@ -1325,16 +1341,17 @@ def test_two_maps_over_a_fixed_fan_in_share_its_input_s_norm():
     message = _correlated("mul", "mul", "u.weight", "v.weight", "x")
     assert _found(dense) == [message]
     derivation = derive_for(dense.graph, ADAM)
-    draws = [_rms_at(dense, derivation, 256, seed) for seed in range(SEEDS)]
-    ratios = [m["mul"][0] ** 2 / (m["u.weight"][0] * m["v.weight"][0]) ** 2 for m, _ in draws]
+    model = _model(dense, derivation, width=256).double()
+    draws = _rms_draws(model, ("mul", "u.weight", "v.weight"))
+    ratios = [m["mul"][0] ** 2 / (m["u.weight"][0] * m["v.weight"][0]) ** 2 for m in draws]
     assert abs(np.mean(ratios) - (1 + 2 / 5)) <= bands.mean(ratios)
-    model = draws[0][1]
     with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
     lookup = _two_maps(lambda width: nn.Embedding(VOCAB, width), "BT", lambda: torch.randint(0, VOCAB, (2, 4)))
     assert _found(lookup) == []
-    measured, model = _rms_at(lookup, derive_for(lookup.graph, ADAM), 256)
+    model = _model(lookup, derive_for(lookup.graph, ADAM), width=256).double()
+    (measured,) = _rms_draws(model, ("mul",), draws=1)
     tokens = 512 * 8        # `_measured_rms`'s draws of table rows: a row drawn m times counts m^2 in the variance
     rows = tokens / (1 + (tokens - 1) / VOCAB)
     error = (measured["mul"][0] / model.predicted_rms(8)["mul"][0]) ** 2 - 1
@@ -1472,18 +1489,14 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
 
 
 def _growth_squares(g, derivation, out: str, ref: str, sizes: dict, draws: int, ratios: tuple) -> list[np.ndarray]:
-    """Per width in ``ratios`` (base c = 16), the squared rms(out) / rms(ref) of ``draws`` draws of the weights (one
-    draw of W: a sum's mean square over 64 entries is 18% off at C = 32)."""
+    """Per width in ``ratios`` (default base c = 16), the squared rms(out) / rms(ref) per draw of the weights
+    (one draw of W: a sum's mean square over 64 entries is 18% off at C = 32)."""
     squares, rules = [], parameterize(derivation, ADAM)
     for ratio in ratios:
         squares.append([])
         model = GraphModel(g, derivation, rules,
                            Shape({"vocab": 256, "d": EMBED_DIM, "c": 16, **sizes}, {"width": ratio}, {})).double()
-        for seed in range(draws):
-            torch.default_generator.manual_seed(seed)       # torch.manual_seed's CPU stream, without its device seeding
-            for key, value in model.initial_params().items():     # the draws of a model built at this seed
-                model.params[key].data.copy_(value)
-            measured = _measured_rms(model, batch=4, names=(out, ref))
+        for measured in _rms_draws(model, (out, ref), batch=4, draws=draws):
             squares[-1].append((measured[out][0] / measured[ref][0]) ** 2)
     return [np.array(values) for values in squares]
 
@@ -1508,20 +1521,23 @@ def _gram_square(c: int, positions: int, d: int, rotated: bool) -> float:
 
 
 def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, draws: int = GROWTH_SEEDS,
-              ratios: tuple = (2, 16), excess=lambda count: 1.0) -> None:
+              ratios: tuple = (2, 16), excess=lambda count: 1.0, resolve_half_order: bool = False) -> None:
     """The executed growth of rms(out) / rms(ref) is ``expected`` within its band (its square, a ratio of mean squares
     over the draws, against expected^2, by the bootstrap-t: at 16 draws the t band rejected a normed copy sum at 1.7x
     its level) plus the round-off of a ratio of float64 sums over up to 2^20 terms. ``excess``:
-    the mean square of ``out`` over its large-size form, as a function of C = 16 x ratio (a coherent sum of N terms of
+    the mean square of ``out`` over its large-size form at C = base c x ratio (a coherent sum of N terms of
     mean mu and variance k mu^2 has N^2 mu^2 (1 + k / N)); the growth is ``expected`` times sqrt(excess) at the last
     ratio over the first."""
     small, large = _growth_squares(g, derivation, out, ref, sizes, draws, ratios)
-    first, last = (16 * ratio for ratio in (ratios[0], ratios[-1]))
+    first, last = (sizes.get("c", 16) * ratio for ratio in (ratios[0], ratios[-1]))
     squared = expected ** 2 * excess(last) / excess(first)
     rounding = 40 * torch.finfo(torch.float64).eps      # twice the root's: a square's
     growth = large.mean() / small.mean()
     low, high = bands.ratio_bootstrap(large, small, squared)
     assert low / squared - rounding <= growth / squared <= high / squared + rounding, (math.sqrt(growth), low, high)
+    if resolve_half_order:
+        # No two points in this band may differ by a half-order in RMS (one order in mean square).
+        assert high / squared + rounding < (last / first) * (low / squared - rounding), (low, high)
 
 
 def test_growth_squares_redraws_execute_as_models_built_at_each_seed():
@@ -1599,7 +1615,8 @@ def test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct():
             model, seen = _Unbound(width).double(), {}
             for name in ("part", "summed"):
                 getattr(model, name).register_forward_hook(lambda m, i, out, name=name: seen.update({name: out}))
-            model(torch.randn(256, width, dtype=torch.float64))
+            with torch.no_grad():
+                model(torch.randn(256, width, dtype=torch.float64))
             draws.append((seen["summed"].square().mean() / seen["part"].square().mean()).item())
         return np.array(draws)
     for summed in ("sum_1", "sum_2"):
@@ -1647,11 +1664,8 @@ def _gqa_heads(i, j, op, broadcast=False):
 
 def _measured_gqa_rms(traced, op):
     derivation = derive_for(traced.graph, ADAM)
-    squares = []
-    for seed in range(SEEDS):
-        torch.manual_seed(seed)
-        squares.append(_measured_rms(_model(traced, derivation).double())[op][0] ** 2)
-    return np.array(squares), _model(traced, derivation)
+    model = _model(traced, derivation).double()
+    return np.array([m[op][0] ** 2 for m in _rms_draws(model, (op,))]), model
 
 
 @cache
@@ -1862,8 +1876,10 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
     (exponent 3/2 at c, b ~ width), not the C B of one verdict for the whole sum: the per-dim verdict reads c coherent
     and b CLT. Controls: terms copied along both (C B) or sharing a nonzero mean (a relu's: every dim coherent), terms
     reading distinct entries (sqrt(C B)); a linear's independent weight entries leave its sum CLT along both whatever
-    its input. The derived growth of rms(summed) / rms(t) is the executed one (a sum over C B terms of few draws: 8
-    of them)."""
+    its input. The derived growth of rms(summed) / rms(t) is the executed one.
+    For the pure power laws use C, B = 16 to 128. With 256 paired draws the bootstrap band must still separate
+    either half-order error (factor 8 in squared growth). Keep the original sizes for the relu correction, the
+    intermediate growing map and the copied mix's finite-C sigmoid fluctuations."""
     g = _over_two(op, source)
     coherent = "" if op == "linear" else _COHERENT[source]
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
@@ -1876,8 +1892,9 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
     noise = {"feature_reduce": lambda: math.pi - 1, "contract": lambda: math.pi ** 2 - 1,
              "mix": lambda: 4 * math.pi * _gaussian(lambda u: 1 / (1 + math.exp(-u)) ** 2, 1.0, ()) - 1
              }.get(op, float)() if source == "shared_mean" else 0.0
-    _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16},
-              excess=lambda count: 1 + noise / count ** 2)
+    base = 16 if source in ("shared_mean", "prefix") or (op, source) == ("mix", "copy_c") else 8
+    _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"c": base, "b": base, "a": 16, "h": 2, "o": 16},
+              excess=lambda count: 1 + noise / count ** 2, resolve_half_order=True)
 
 
 def test_a_contract_of_maps_plus_a_bias_broadcast_along_c_is_coherent_along_c():
@@ -2098,13 +2115,15 @@ def test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract(t_bias, s_bi
     """The read-once guard (`provenance.product_coherence`) turns only the operand reading the copied bias generic: the
     other's oddness under its own weight keeps both dims CLT, as executed (sum_b beta_b sum_c s_cb is CLT along c); a
     bias over every summed dim or a zero-init one shares nothing. The derived growth of rms(summed) / rms(t) is the
-    executed one (32 draws: the biases' part is a few scalars per draw)."""
+    executed one. Each pair has at least one centred, unshared factor, so there is no coherent finite-C term.
+    C and B grow from 16 to 128 with all 256 paired draws. The band must separate both signs of a half-order
+    error, a factor of 8 in squared growth."""
     g = _biased_pair(t_bias, s_bias)
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
     assert verdict.coherent == ()
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
-    _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2})
+    _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"c": 8, "b": 8, "h": 2}, resolve_half_order=True)
 
 
 def _two_maps_along_c(shared_input: bool, h_size: dict):
@@ -2301,14 +2320,11 @@ def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
     derivation = derive_for(g, ADAM)
     assert derivation.forward["sum"] == derivation.forward["embed"] + Mono.of(width=1)
     squares = []
+    rules = parameterize(derivation, ADAM)
     for size in (64, 1024):
-        squares.append([])
-        for seed in range(SEEDS):
-            torch.manual_seed(seed)
-            model = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                               Shape({"vocab": 256, "d": 16, "n": 64}, {"width": size / 64}, {})).double()
-            measured = _measured_rms(model, batch=256)
-            squares[-1].append((measured["sum"][0] / measured["embed"][0]) ** 2)
+        shape = Shape({"vocab": 256, "d": 16, "n": 64}, {"width": size / 64}, {})
+        model = GraphModel(g, derivation, rules, shape).double()
+        squares.append([(m["sum"][0] / m["embed"][0]) ** 2 for m in _rms_draws(model, ("sum", "embed"), batch=256)])
     small, large = map(np.array, squares)
     growth = large.mean() / small.mean()
     assert abs(growth / 256 - 1) <= bands.ratio_rel(large, small, 256.0), growth
@@ -2345,13 +2361,14 @@ def _relu_squared(z):
 def test_a_fixed_size_input_s_norm_and_a_position_mixture_reach_through_growing_maps(body, vocab, message):
     """h = inp(x) over 5 features: a(h) b(h) share |x| through two growing maps (executed 1.31x of the independent
     moment), and a(h) is no Gaussian of one variance (relu(a(h))^2 executed 1.30x); after causal attention each position
-    averages a different count (relu(b(attn))^2 executed 1.145x): the init moment rejects, no scalar map."""
+    averages a different count (relu(b(attn))^2 executed 1.145x): the init moment rejects, no scalar map.
+    Two positions already give distinct causal counts (1 and 2). The refusal is structural, independent of length."""
     traced = _dense_input(body, vocab)
     assert _found(traced) == [message]
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert model.scalar_maps == {}
     with pytest.raises(DerivationError) as error:
-        model.predicted_rms(8)
+        model.predicted_rms(2)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
 
 
@@ -2524,14 +2541,10 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
     assert stated[0].reasons[:2] == ("scores: q along two: 'W_q'", "scores: k along two: 'W_k'")
     derivation = derive_for(g, ADAM)
     assert stated[0] in derivation.stated
-    errors = []
-    for seed in range(SEEDS):
-        torch.manual_seed(seed)
-        model = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                           Shape({"vocab": 256, "d": 256, "half": 8, "two": 2}, {"width": 1.0}, {})).double()
-        ratio = _measured_rms(model, batch=64)["scores"][0] / model.predicted_rms(8)["scores"][0]
-        errors.append(ratio ** 2 / 2 - 1)
-    _agrees(errors)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"vocab": 256, "d": 256, "half": 8, "two": 2}, {"width": 1.0}, {})).double()
+    predicted = _score_predictions(model, "scores", POSITIONS)["scores"][0]
+    _agrees([(m["scores"][0] / predicted) ** 2 / 2 - 1 for m in _rms_draws(model, ("scores",), batch=64)])
 
 
 def test_copies_along_a_fixed_contracted_dim_held_free_too_are_stated():
@@ -2591,18 +2604,18 @@ def test_a_scalar_map_reads_data_of_a_growing_width_and_layout_ops_as_steady(bod
     tensor's halves or a reshape round trip: z is Gaussian of one variance, E[relu(z)^4] = 3/2 r^4, as executed."""
     traced = _on_width_input(body)
     derivation = derive_for(traced.graph, ADAM)
-    draws = [_rms_at(traced, derivation, 256, seed) for seed in range(SEEDS)]
-    model = draws[0][1]
+    model = _model(traced, derivation, width=256).double()
     (name,) = model.scalar_maps
     z = model.scalar_maps[name].source.name
     predicted = model.predicted_rms(8)
     assert predicted[name][0] == pytest.approx(math.sqrt(1.5) * predicted[z][0] ** 2, rel=1e-12)
-    _agrees([(measured[name][0] / predicted[name][0]) ** 2 - 1 for measured, _ in draws])
+    _agrees([(m[name][0] / predicted[name][0]) ** 2 - 1 for m in _rms_draws(model, (name,))])
 
 
 def test_a_scalar_function_of_a_normalised_position_mixture_is_no_gaussian():
     """rms_norm of causal attention's output has one mean square per position but not one law: relu of it is not steady,
-    so e(relu(.)) is no Gaussian source (relu(e)^2 executed 1.19 against the 0.61 a Gaussian reading gives): rejects."""
+    so e(relu(.)) is no Gaussian source (relu(e)^2 executed 1.19 against the 0.61 a Gaussian reading gives): rejects.
+    One single-key and one two-key row suffice for that structural refusal."""
     def body(m, x):
         attended = F.scaled_dot_product_attention(m.a(x), m.b(x), F.relu(m.c(x)), is_causal=True)
         return _relu_squared(m.a(F.relu(F.rms_norm(attended, (m.width,)))))
@@ -2610,7 +2623,7 @@ def test_a_scalar_function_of_a_normalised_position_mixture_is_no_gaussian():
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert model.scalar_maps == {}
     with pytest.raises(DerivationError, match=r"^mul: mul reads relu_\d and relu_\d .* init moment has no rule"):
-        model.predicted_rms(8)
+        model.predicted_rms(2)
 
 
 @pytest.mark.parametrize("tied", [True, False])
