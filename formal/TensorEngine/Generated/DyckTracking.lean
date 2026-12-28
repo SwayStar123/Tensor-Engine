@@ -194,23 +194,24 @@ def dyck_feedback_witness_identity : Prop :=
     (∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k) ∧
     PolyMaps rmsUsage ∧ (∀ R, MapsCont rmsUsage 2 R) ∧ ∀ R, LocalJets rmsUsage 2 R
 
-/-- For every real c, one forward use of a matrix on ones feeds its empirical mean square x to Phi(x) = sqrt |x - c| + 1{x >= 2}. The transposed use reads u_0 times rmsScale(Phi(x)). Raising the map input from c by t > 0 raises the mapped slot by at least sqrt t and strictly lowers the gate at u_0 = 1 even with the other slot fixed. The population input is exactly 1 at every profile. Phi is continuous there but jumps at 2 and is not polynomially Lipschitz. All program hypotheses of dyck_feedback_rate hold. Every region of radius at least one contains every positive constant width. On each finite-radius region the input-normalised transpose average tracks its Stein ratio times rmsScale(Phi(1)) and both scalars track (1, Phi(1)), jointly at every inverse power of the minimum width for each fixed positive tolerance.
-    Used by: No rule reads it: dyck_feedback_rate permits a discontinuous feedback map when it is continuous at the population inputs. -/
+/-- The transpose gate reads u_0 times rmsScale(Phi(x)) of the forward mean square x, where Phi(x) = sqrt |x - c| + 1{x >= 2}. For any c, Phi is continuous at the population input 1 but jumps at 2. On each finite-radius Dyck region the transpose average and both scalars track jointly at every order. Regions of radius at least one contain all positive constant widths.
+    Used by: No rule reads it: dyck_feedback_rate needs continuity only at the map centres. -/
 def dyck_cont_map_witness_identity : Prop :=
   ∀ c : ℝ, Admissible (sqrtUsage c) 2 ∧ (∀ ℓ, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
     (∀ R : ℝ, LocalJets (sqrtUsage c) 2 R ∧ MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧
-    (∀ R : ℝ, 1 ≤ R → ∀ (w : ℕ) (hw : 0 < w), (⟨fun _ => w, fun _ => hw⟩ : PosProfile (Fin 2)) ∈
-      DyckRegion (sqrtUsage c) 2 R) ∧
-    (∀ n, thetaStar (sqrtUsage c) n 1 = ![1, √|1 - c|]) ∧
-    (∀ n : PosProfile (Fin 2), ∀ (G : Fin (Width n) → BorelFeedback.Row 1) (u : BorelFeedback.Row 1),
-      (sqrtUsage c).skeleton.gate 1 u ((sqrtUsage c).skeleton.scalars n G) =
-        u 0 * rmsScale (sqrtMap c (fun _ => winAvg (n.1 1) fun i => G i 0 ^ 2))) ∧
-    (∀ t : ℝ, 0 < t → √t ≤ sqrtMap c (fun _ => c + t) - sqrtMap c (fun _ => c) ∧
+    (∀ (R : ℝ) (hd_dyck_radius : 1 ≤ R) (w : ℕ) (hd_positive_width : 0 < w),
+      (⟨fun _ => w, fun _ => hd_positive_width⟩ : PosProfile (Fin 2)) ∈ DyckRegion (sqrtUsage c) 2 R) ∧
+    (∀ hd_width_profile, thetaStar (sqrtUsage c) hd_width_profile 1 = ![1, √|1 - c|]) ∧
+    (∀ (hd_width_profile : PosProfile (Fin 2)) (hd_row_sample : Fin (Width hd_width_profile) → BorelFeedback.Row 1)
+        (u : BorelFeedback.Row 1),
+      (sqrtUsage c).skeleton.gate 1 u ((sqrtUsage c).skeleton.scalars hd_width_profile hd_row_sample) =
+        u 0 * rmsScale (sqrtMap c (fun _ => winAvg (hd_width_profile.1 1) fun i => hd_row_sample i 0 ^ 2))) ∧
+    (∀ (t : ℝ) (hd_positive_increment : 0 < t), √t ≤ sqrtMap c (fun _ => c + t) - sqrtMap c (fun _ => c) ∧
       ∀ a : ℝ, (sqrtUsage c).skeleton.gate 1 1 ![a, sqrtMap c (fun _ => c + t)] <
         (sqrtUsage c).skeleton.gate 1 1 ![a, sqrtMap c (fun _ => c)]) ∧
     ¬ ContinuousAt (sqrtMap c) (fun _ => 2) ∧ ¬ Continuous (sqrtMap c) ∧ ¬ PolyMaps (sqrtUsage c) ∧
-    ∀ R ε : ℝ, 0 < ε → ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion (sqrtUsage c) 2 R,
-      matsLaw 1 (Width n) {W |
+    ∀ (R ε : ℝ) (hd_positive_tolerance : 0 < ε) (s : ℕ), ∃ B : ℝ, 0 ≤ B ∧
+      ∀ n ∈ DyckRegion (sqrtUsage c) 2 R, matsLaw 1 (Width n) {W |
         ε ≤ |(sqrtUsage c).skeleton.average .input n 0
           (fun x : BorelFeedback.Row 2 × BorelFeedback.Row 2 => x.1 1) W -
           (sqrtUsage c).edgeRatio 1 n * rmsScale (√|1 - c|)| ∨

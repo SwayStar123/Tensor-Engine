@@ -1862,6 +1862,7 @@ formal/TensorEngine/Proofs/DyckTracking/HermiteDeriv.lean
 formal/TensorEngine/Proofs/DyckTracking/HermiteShift.lean
 formal/TensorEngine/Proofs/DyckTracking/High.lean
 formal/TensorEngine/Proofs/DyckTracking/JetCalc.lean
+formal/TensorEngine/Proofs/DyckTracking/JetPull.lean
 formal/TensorEngine/Proofs/DyckTracking/KerJet.lean
 formal/TensorEngine/Proofs/DyckTracking/KerJetBound.lean
 formal/TensorEngine/Proofs/DyckTracking/KerJetLin.lean
