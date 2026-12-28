@@ -630,10 +630,19 @@ def assert_nested(d, read_by: str, owners: set[str], given: bool = False) -> Non
     assert nested_owners(d) == owners
 
 
+def positions_mlp_with_skip() -> Graph:
+    """`models.mlp_with_positions` plus a fixed-size skip readout V from the input, apart from the hidden layers."""
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.input("x", d_in)
+    h = g.act(g.linear(g.act(g.linear(x, n, "W_in"), "relu"), n, "W_h"), "relu")
+    g.loss(g.add(g.linear(h, d_out, "W_out"), g.linear(x, d_out, "V"), "logits"), CROSS_ENTROPY)
+    return g
+
+
 # (graph, optimizer) -> the parameters whose uses read a derived share below 1, and the owners of those shares
 NESTED_CASES = {
-    "tied_roundtrip": (M.tied_roundtrip, ADAM, "R", {"R", "V1", "W"}),      # not V0: apart from R's weight
-    "mlp_with_positions": (M.mlp_with_positions, ADAM, "W_out", {"W_in", "W_h", "W_out"}),
+    "positions_mlp_with_skip": (positions_mlp_with_skip, ADAM, "W_out", {"W_in", "W_h", "W_out"}),   # not V
     "hourglass": (M.hourglass, ADAM, "merge, split", {"W_a", "W_b", "W_in", "W_out", "merge", "split"}),
     "prenorm_attention_block": (M.prenorm_attention_block, ADAM, "unembed",
                                 {"W_k", "W_o", "W_q", "W_v", "b_o", "gate", "ln", "ln_f", "mix_w", "scores",

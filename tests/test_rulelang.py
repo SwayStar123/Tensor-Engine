@@ -28,6 +28,7 @@ LANG = TARGET.with_name("Lang.lean")
 W, L = Mono.of(width=1), Mono.of(depth=1)
 
 
+@pytest.mark.generated("rulelang")
 def test_generated_rules_are_fresh():
     assert TARGET.read_text(encoding="utf-8") == render(), \
         "formal/TensorEngine/Rules/Gen.lean is stale: run python -m tensor_engine.rulelang --write"
