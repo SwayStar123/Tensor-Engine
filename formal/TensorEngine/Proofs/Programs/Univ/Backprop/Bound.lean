@@ -1,4 +1,4 @@
-/- Golikov–Yang K.6 for the program average `c = (1/n) Σ_i ψ(g^K_i)` (task 41, G10). By the adjoint identity
+/- Golikov–Yang K.6 for the program average `c = (1/n) Σ_i ψ(g^K_i)`. By the adjoint identity
    (`dir_avg`) every scaled partial of `c` is `n⁻¹` times a scaled partial of `Y_κ = Σ_s σ_s ū^s x^s`, a tame family
    (rows of the program and of its backprogram), so all its moments are `O(n^{-q})` (`avg_spd_moment`). The cubic
    partial of `h(c)` is `h''' d₁³ + 3 h'' d₁ d₂ + h' d₃` for `d_j` the j-fold partials of `c`, hence has second moment

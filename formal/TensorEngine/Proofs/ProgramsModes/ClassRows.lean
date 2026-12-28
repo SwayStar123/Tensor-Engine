@@ -385,7 +385,8 @@ theorem classAverage_moments : RowModel.ForPL fun f =>
   obtain ⟨V, hV⟩ := classAverage_moment_bound c P R hf (D.expectation f) q
   exact ⟨V, hR.mono fun m ⟨ν, hbal⟩ => hV (n m) ν hbal⟩
 
-/-- `netsor_plus_master_vardim_real_feedback_pl` in every integer mean for a jointly PL terminal read (TP3 [X:148-161]). -/
+/-- `netsor_plus_master_vardim_real_feedback_pl` in every integer mean for a jointly PL terminal read (TP3 [X:148-161]).
+-/
 theorem classAverage_powerMeans : (classRowModel S T c ρ n).PowerMeans := by
   let D := classRowModel S T c ρ n
   haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob

@@ -90,7 +90,7 @@ lemma integrable_resStar_sq :
     Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2) (limLaw mat tr σ φ θ k) :=
   hT.integrable ((measurable_resStar hφm).pow_const 2) (hT.pow_mem (hT.resStar_mem _) 2)
 
-/-- (2.4) for a Borel test of the class: μ_(k+1) f = μ_k F_*. -/
+/-- The limit-law recursion for a Borel test of the class: μ_(k+1) f = μ_k F_*. -/
 lemma integral_limLaw_succ {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f) (hfT : T (k + 1) f) :
     ∫ y, f y ∂(limLaw mat tr σ φ θ (k + 1)) =
       ∫ u, smoothStar mat tr σ φ θ (limLaw mat tr σ φ θ k) f u ∂(limLaw mat tr σ φ θ k) :=

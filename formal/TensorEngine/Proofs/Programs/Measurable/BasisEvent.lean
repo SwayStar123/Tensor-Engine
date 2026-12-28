@@ -1,4 +1,4 @@
-/- The hypotheses of the regression form on the basis event (gap G5a).
+/- The hypotheses of the regression form on the basis event.
 
    Retained finsets S_X (earlier inputs of the current class) and S_U (earlier inputs of the opposite class) with
    invertible restricted Grams C_n, D_n, every earlier same-class input a combination of S_X and every earlier

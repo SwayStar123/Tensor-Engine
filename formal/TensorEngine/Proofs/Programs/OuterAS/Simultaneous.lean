@@ -28,7 +28,8 @@ private lemma exists_close_on_ball {j : ℕ} {s : Set C(Fin j → ℝ, ℝ)} {u 
   have hxK : x ∈ K := by simpa only [K, Metric.mem_closedBall, dist_zero_right] using hx
   simpa only [Real.dist_eq] using hk x hxK
 
-/-- The transport-cost test reduction (`OuterNG/Transport.lean`) in test form, with one extra power of growth to control the clipped tail. -/
+/-- One countable family of pseudo-Lipschitz tests approximates every pseudo-Lipschitz `f` of degree `p` to within
+`ε (1 + ‖x‖)^(p + 2)` (a dense sequence in each growth class; the extra power controls the tail). -/
 theorem countable_weighted_tests (j : ℕ) :
     ∃ g : ℕ → (Fin j → ℝ) → ℝ, (∀ k, ∃ (A : ℝ) (a : ℕ), PseudoLipschitz (g k) A a) ∧
       ∀ (f : (Fin j → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →

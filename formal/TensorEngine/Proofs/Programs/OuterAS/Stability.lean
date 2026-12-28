@@ -302,7 +302,8 @@ private lemma rows_succ_eq (k n : ℕ) (c : Fin d → ℝ) (W : Idx M n → ℝ)
     · rw [Fin.snoc_last]
       exact (congrFun (hp k le_rfl) i).trans (congrFun hr i)
 
-/-- Execution stability (`ProgramsAS/ExecStable.lean`) tracks every earlier register and G-var in the full row difference. -/
+/-- Deterministic stability of the executed rows: near a reference draw, the ℓ² row difference of every earlier
+register and G-var is at most `C R^D`. -/
 theorem rows_l2_near_reference (K : ℕ) :
     ∃ (C : ℝ) (D : ℕ), 1 ≤ C ∧ 1 ≤ D ∧ ∀ (n : ℕ) (R : ℝ) (c c' : Fin d → ℝ)
       (W V : Idx M n → ℝ), 1 ≤ R → R ≤ √n → W ∉ NoRank.opBad M n →

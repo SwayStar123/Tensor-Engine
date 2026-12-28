@@ -160,7 +160,8 @@ theorem clipGap_sq_eq (S : Spec C) (K : ℝ) (W : WIdx S N → ℝ) (k : ℕ) :
     specRun, clipRun, sq_abs]
   rfl
 
-/-- The mean-square clipping-gap constant, with the propagation constants of the recursion; AM-GM in `K^β` replaces Hölder. -/
+/-- The mean-square clipping-gap constant, with the propagation constants of the recursion; AM-GM in `K^β` replaces
+Hölder. -/
 def clipErr (R J L : ℝ) (p : ℕ) (Mo Ms : ℕ → ℕ → ℝ) (k β : ℕ) : ℝ :=
   (1 + Real.sqrt R * (L * 3 ^ p)) ^ (2 * (k + 1)) / 2 *
     ((1 + Kstar R J + 2 * Real.sqrt (2 * (2 * (k + 2) : ℕ))) ^ (4 * (k + 2)) +

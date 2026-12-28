@@ -71,7 +71,8 @@ theorem Outer.kernPL_kernM (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) :
       jointPL_of_coordinate_reads hφ (b / 2) (fun c => outer (regIdx c)) (fun c => outer (vecIdx c))
         (fun q c => houter q (regIdx c)) (fun q c => houter q (vecIdx c))
 
-/-- The clipped moment tables (`profile_moment_tables`) supply `MomBdd` without a rank hypothesis for TP3 [A:215-227]. -/
+/-- The clipped moment tables (`profile_moment_tables`) supply `MomBdd` without a rank hypothesis for TP3 [A:215-227].
+-/
 theorem NoRank.netsor_moment_mom_bdd_jointPL (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ) :
     NoRank.MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) := by
   have hB := Outer.momBdd_xO (mat := Outer.matM mat) (tr := Outer.trM tr) (σ := Outer.sigM σ)

@@ -23,7 +23,8 @@ theorem mom_two_le (hB : Balanced N R ν) (c : C) (x : Fin (N c) → ℝ) : Stab
   simp only [StableDeg.mom, sq_abs, ← vn_sq]
   exact div_le_div_of_nonneg_left (sq_nonneg _) hν (hB.lower c)
 
-/-- The operator-norm `L^{2a}` bound (`VardimReal/UniformMoments.lean`) as a moment: `E (1 + V)^{4(k+2)} ≤ (1 + K_* + 2√(4(k+2)))^{4(k+2)}`. -/
+/-- The operator-norm `L^{2a}` bound (`VardimReal/UniformMoments.lean`) as a moment: `E (1 + V)^{4(k+2)} ≤ (1 + K_* +
+2√(4(k+2)))^{4(k+2)}`. -/
 theorem lintegral_opNormMax_pow_le (hB : Balanced N R ν) {J : ℝ} (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) (k : ℕ) :
     ∫⁻ W, ENNReal.ofReal ((1 + opNormMax S N W) ^ (4 * (k + 2))) ∂law S N ≤
       ENNReal.ofReal ((1 + Kstar R J + 2 * Real.sqrt (2 * (2 * (k + 2) : ℕ))) ^ (4 * (k + 2))) := by

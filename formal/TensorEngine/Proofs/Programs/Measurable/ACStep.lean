@@ -1,4 +1,4 @@
-/- Restricted absolute continuity through one instruction of the resampled program (gap G5a).
+/- Restricted absolute continuity through one instruction of the resampled program.
 
    On a measurable set S of prefixes (first k columns of the iid array) on which the basis event holds
    (`resGen_basis_event`), s_n ≠ 0 and every leverage is < 1, the new row of `resGen` is

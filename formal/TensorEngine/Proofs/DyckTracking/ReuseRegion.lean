@@ -1,6 +1,6 @@
 /- On the Dyck region of a reusable program whose gates are independent, every pivot and every
    retained population Gram block of the prefix is bounded below, by one induction over the prefix: the floors give a
-   size bound, the size bound gives the hat controls of Corollary 2*(1), and those give a positive density minorant of
+   size bound, the size bound gives the hat controls of `Reuse.lean`, and those give a positive density minorant of
    the next row law, which gives the next floors. -/
 import TensorEngine.Proofs.DyckTracking.Reuse
 import TensorEngine.Proofs.DyckTracking.ReuseLeast
@@ -177,7 +177,7 @@ theorem FamilyFloor.all (hΛ : ∃ Λ : ℝ, ∀ i, ∀ k ≤ K, refocusMass U k
 
 end Step
 
-/-- **Corollary 2*(2)**: on the Dyck region of a reusable program with every pivot positive at some profile, every
+/-- **Reuse pivot floor**: on the Dyck region of a reusable program with every pivot positive at some profile, every
 pivot is bounded below, and so is every retained population Gram block. -/
 theorem reuse_region (h : FreeReusable U K) (hn₀ : ∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) (R : ℝ) :
     ∃ ℓ : ℝ, 0 < ℓ ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ), (∀ j < K, ℓ ≤ pivot U n j) ∧

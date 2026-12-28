@@ -1,5 +1,5 @@
-/- Analytic core of the parametrised kernel step: one Gaussian kernel step maps parametrised oscillations to parametrised
-oscillations. -/
+/- Analytic core of the parametrised kernel step: one Gaussian kernel step maps parametrised oscillations to
+parametrised oscillations. -/
 import TensorEngine.Proofs.DyckTracking.KerJetLin
 import TensorEngine.Proofs.DyckTracking.KerJetMean
 import TensorEngine.Proofs.DyckTracking.KerJetReg

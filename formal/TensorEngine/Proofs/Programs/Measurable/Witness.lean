@@ -1,8 +1,9 @@
-/- A program covered by `netsor_measurable_master_rate` and not pseudo-Lipschitz (gap G5a).
+/- A program covered by `netsor_measurable_master_rate` and not pseudo-Lipschitz.
 
    φ_0 = 1 and φ_k(u) = 𝟏{u_0 > 0} (k ≥ 1), test ψ(u) = 𝟏{u_1 > 0}: Borel and polynomially bounded, φ_1 is not
    pseudo-Lipschitz and ψ is not continuous (`witness_hyps`). With one matrix used forward then transposed
-   (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n), Theorem A gives the rate n⁻ˢ for every s (`witness_rate`). -/
+   (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n), `netsor_measurable_master_rate` gives the rate n⁻ˢ for every s (`witness_rate`).
+   -/
 import TensorEngine.Proofs.Programs.Measurable.Master
 
 open MeasureTheory
@@ -35,7 +36,8 @@ lemma measurable_phiW (k : ℕ) : Measurable (phiW k) := by
   · simp only [h, ↓reduceDIte]
     exact measurable_const
 
-/-- **The witness meets Theorem A's hypotheses and lies outside the pseudo-Lipschitz class.** -/
+/-- **The witness meets the hypotheses of `netsor_measurable_master_rate` and lies outside the pseudo-Lipschitz class.**
+-/
 theorem witness_hyps : (∀ k, Measurable (phiW k)) ∧ (∀ k, PolyBounded (phiW k)) ∧ Measurable psiW ∧
     PolyBounded psiW ∧ (¬ ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (phiW 1) L p) ∧ ¬ Continuous psiW := by
   refine ⟨measurable_phiW, fun k => ⟨1, 0, fun u => ?_⟩,
@@ -48,7 +50,7 @@ theorem witness_hyps : (∀ k, Measurable (phiW k)) ∧ (∀ k, PolyBounded (phi
   · exact not_continuous_step (h.continuous.comp (continuous_pi fun _ => continuous_id))
   · exact not_continuous_step (h.comp (continuous_pi fun _ => continuous_id))
 
-/-- **Theorem A on the witness**: one matrix, used forward (g⁰) then transposed (g¹). -/
+/-- **`netsor_measurable_master_rate` on the witness**: one matrix, used forward (g⁰) then transposed (g¹). -/
 theorem witness_rate {ε : ℝ} (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw 1 n {Ws | ε ≤
       |(∑ i, psiW (gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) phiW n 2 Ws i)) / n

@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.ProgramsModes.RatioModes
 
-/-! Modes of `netsor_plus_master_vardim_real_feedback_pl` along proportional schedules. The complete rate is the ratio-schedule tail at `w = m`, `s = 2`
-    (`feedback_ratio_tail`). -/
+/-! Modes of `netsor_plus_master_vardim_real_feedback_pl` along proportional schedules. The complete rate is the
+    ratio-schedule tail at `w = m`, `s = 2` (`feedback_ratio_tail`). -/
 
 open MeasureTheory Filter Topology
 open scoped ENNReal

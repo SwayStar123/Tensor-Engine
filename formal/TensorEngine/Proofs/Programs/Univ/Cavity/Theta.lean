@@ -1,4 +1,4 @@
-/- Cavity coordinate moments (task 41, C1), the operator-norm bound with all moments. `Theta C₀ n W` is a measurable
+/- Cavity coordinate moments, the operator-norm bound with all moments. `Theta C₀ n W` is a measurable
    random variable that bounds the operator norm of every block of W / √n (it is C₀ ≥ 8 √c on the good event, where
    the blocks are bounded by C₀, and C₀ + 1 + Σ_e W_e² otherwise, a Frobenius bound), and for iid sub-Gaussian
    entries every power of it has an expectation bounded uniformly in n: the bad event has probability ≤ M (81 e^(-8))^n

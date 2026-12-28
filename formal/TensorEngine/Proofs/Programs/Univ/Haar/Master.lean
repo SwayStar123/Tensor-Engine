@@ -1,4 +1,4 @@
-/- The NETSOR master theorem for layered programs under Haar-orthogonal matrices (task 41), with the SAME (Gaussian)
+/- The NETSOR master theorem for layered programs under Haar-orthogonal matrices, with the SAME (Gaussian)
    limit, for pseudo-Lipschitz nonlinearities and test functions of every degree: `netsor_layered_haar`. On the
    Gaussian space, G-var k of the program on the coupled family √n·O (`Haar/Layered.lean`) is σ O x^H, that of the
    Gaussian program σ W x^G/√n, so their difference is σ O (x^H − x^G) (O a contraction, x pseudo-Lipschitz in the

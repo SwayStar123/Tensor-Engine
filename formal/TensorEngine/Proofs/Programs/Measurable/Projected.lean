@@ -1,9 +1,10 @@
-/- Standardised projected innovations (gap G5a).
+/- Standardised projected innovations.
 
    For an orthogonal projection P (symmetric, idempotent) with leverages P_ii ≤ ½, put D = diag(1 − P_ii). The
    coordinatewise standardised vector D^{-1/2}(I − P)e of e ~ N(0, I_n) has law N(0, R) with
    R = D^{-1/2}(I − P)D^{-1/2} (`map_stdGaussian_projStd`), and R_ii = 1, 0 ⪯ R ⪯ 2I (`projCorr_diag`,
-   `projCorr_posSemidef`, `projCorr_le_two`): the hypotheses of Lemma 4.1. -/
+   `projCorr_posSemidef`, `projCorr_le_two`): the hypotheses of the row concentration
+   `projected_gaussian_measurable_concentration`. -/
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
 
 open MeasureTheory ProbabilityTheory Matrix

@@ -521,7 +521,7 @@ theorem condMean_ae_iff_tails [∀ n, IsProbabilityMeasure (μ n)] (hX : ∀ n, 
   exact ⟨⟨h_ae_imp_tails, fun h => h_comp_imp_ae (h_tails_imp_comp h)⟩,
     ⟨fun h => h_ae_imp_tails (h_comp_imp_ae h), h_tails_imp_comp⟩⟩
 
-/-- P449d Cor 8.2: for uniformly bounded variables, summable L¹ tails are complete convergence. -/
+/-- For uniformly bounded variables, summable L¹ tails are complete convergence. -/
 theorem tails_iff_complete_of_bounded [∀ n, IsProbabilityMeasure (μ n)] (hX : ∀ n, Measurable (X n)) {K : ℝ}
     (hK : ∀ n, ∀ᵐ a ∂μ n, |X n a| ≤ K) :
     (∀ δ > 0, Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n)) ↔ CvI SummableRate μ X c := by
@@ -564,7 +564,7 @@ theorem tails_iff_complete_of_bounded [∀ n, IsProbabilityMeasure (μ n)] (hX :
         setIntegral_mono_ae (habs_int n).integrableOn (integrable_const _).integrableOn (hbound n)
       _ = (K + |c|) * (μ n).real (s n) := by rw [setIntegral_const, smul_eq_mul, mul_comm]
 
-/-- P449d Cor 8.3: a uniform Lʳ bound (r > 1) and summable tail probabilities to the power 1 − 1/r give summable
+/-- A uniform Lʳ bound (r > 1) and summable tail probabilities to the power 1 − 1/r give summable
 L¹ tails. -/
 theorem tails_of_eLpNorm_le {r : ℝ} (hr : 1 < r) {M : ℝ≥0}
     (hM : ∀ n, eLpNorm (fun a => X n a - c) (ENNReal.ofReal r) (μ n) ≤ M)

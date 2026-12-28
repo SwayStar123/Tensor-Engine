@@ -1,9 +1,9 @@
-/- Exact zero relations and the zero-innovation branch (gap G5a).
+/- Exact zero relations and the zero-innovation branch.
 
-   Restricted absolute continuity (5.2) of the rows on an event A makes every finite family of μ-null Borel
-   relations hold at every row on A almost surely ((5.7), `relations_hold_on_event`). When the input is a
+   Restricted absolute continuity of the rows on an event A makes every finite family of μ-null Borel
+   relations hold at every row on A almost surely (`relations_hold_on_event`). When the input is a
    combination of earlier same-class inputs (x = X c_* at every row, as on A minus the relation-failure event when
-   q_* = 0), the new resampled G-var is exactly Y c_* ((5.8), `resGen_zero_innovation`);
+   q_* = 0), the new resampled G-var is exactly Y c_* (`resGen_zero_innovation`);
    `zero_innovation_exact_on_event` combines the two. -/
 import TensorEngine.Proofs.Programs.Measurable.BasisEvent
 import Mathlib.Probability.Moments.Basic
@@ -20,11 +20,11 @@ section Measure
 
 variable {Ω α ι κ : Type*} [MeasurableSpace Ω] [MeasurableSpace α] {P : Measure Ω}
 
-/-- Restricted absolute continuity (5.2): every ν-null Borel set is hit by no row on A, almost surely. -/
+/-- Restricted absolute continuity: every ν-null Borel set is hit by no row on A, almost surely. -/
 def RestrictedAC (P : Measure Ω) (ν : Measure α) (A : Set Ω) (u : ι → Ω → α) : Prop :=
   ∀ B, MeasurableSet B → ν B = 0 → ∀ i, P (A ∩ u i ⁻¹' B) = 0
 
-/-- (5.7): finitely many Borel relations ρ_l = 0 holding ν-a.e. hold at every row on A, almost surely. -/
+/-- Finitely many Borel relations ρ_l = 0 holding ν-a.e. hold at every row on A, almost surely. -/
 theorem relations_hold_on_event [Fintype ι] [Fintype κ] {ν : Measure α} {A : Set Ω} {u : ι → Ω → α}
     (hac : RestrictedAC P ν A u) {ρ : κ → α → ℝ} (hρm : ∀ l, Measurable (ρ l)) (hρ : ∀ l, ρ l =ᵐ[ν] 0) :
     P (A ∩ {ω | ∃ i l, ρ l (u i ω) ≠ 0}) = 0 := by
@@ -40,7 +40,7 @@ end Measure
 
 variable {M n k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap)
 
-/-- (5.8): if the input of instruction k is Σ_{j∈T} α_j x_j over earlier same-class inputs, the new resampled G-var
+/-- If the input of instruction k is Σ_{j∈T} α_j x_j over earlier same-class inputs, the new resampled G-var
     is Σ_{j∈T} α_j G_j. -/
 theorem resGen_zero_innovation (E : Fin n → Fin (k + 1) → ℝ) {G : Fin n → Fin k → ℝ}
     (hGE : GenX.resGen mat tr X k (fun i => Fin.init (E i)) = G) {T : Finset ℕ}

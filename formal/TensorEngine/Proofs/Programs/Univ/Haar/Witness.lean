@@ -1,4 +1,4 @@
-/- Haar-orthogonal matrices beyond `netsor_layered_haar` (task 41).
+/- Haar-orthogonal matrices beyond `netsor_layered_haar`.
    * `opNormLe_scaled` / `haarMats_opNorm_null`: √n·O used with 1/√n is an isometry, so the operator-norm bound of the
      stability layer holds with C = 1 under `haarMats` (with probability 1 at every width).
    * The transposed witness (one matrix, σ = 1): g⁰ = W 1/√n, g¹ = Wᵀ g⁰/√n. Under Haar, g¹ = OᵀO 1 = 1 exactly, so

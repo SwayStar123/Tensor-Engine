@@ -1,4 +1,4 @@
-/- The regression form of the new G-var (gap G5a).
+/- The regression form of the new G-var.
 
    In the vocabulary of `GenX`: at stage k with G-vars G and answers a, if the columns of G are the transported
    inputs (column j = Σ_{s ≤ j} L_js γ_s, γ = `gam`), Σ_j c_j x_j is the projection of the input x_k on the earlier

@@ -181,7 +181,7 @@ theorem BoundedLip.col_seed_lipschitz (h : F.BoundedLip T ℓ β) (hB : Balanced
       vn_le_of_abs_le (x := fun i : Fin (N (S.inputClass j)) => y i) h.β_nonneg
         (h.bounded j hjT (F.paddedHistory W' j))
     _ ≤ _ := mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (hB.upper _)) h.β_nonneg
-  -- In (4.8) the original fan-in absorbs the bounded input's width in either orientation.
+  -- In the direct operator bound the original fan-in absorbs the bounded input's width in either orientation.
   have hdirect : rowNorm N (S.outputClass j) (applyOp S N (W - W') j y) ≤ Real.sqrt R * β * d := calc
     _ ≤ f * d * rowNorm N (S.inputClass j) y :=
       oriented_operator_bound S (W - W') j y (mul_nonneg hf hd) hmatrix

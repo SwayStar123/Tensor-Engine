@@ -74,7 +74,8 @@ theorem ket_coupling_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
       fun_prop
     exact (rootRate_map_iff (ρ := γ) pair hp (fun _ => rfl) hd).2 hx
 
-/-- Vector rate: complete dequivalence in TP4b Rem 2.6.11 [TP4b:1241-1246] and Lem 4.8.2 (`lem:otimes_tp_comparison`). -/
+/-- Vector rate: complete dequivalence in TP4b Rem 2.6.11 [TP4b:1241-1246] and Lem 4.8.2 (`lem:otimes_tp_comparison`).
+-/
 theorem encoded_vector_rate (hμ : GaussianInputs μ) (hi : RootRate I μ fun _ x => ‖x.2‖) (K : ℕ) :
     ∃ π : ∀ n, Measure (Rows n (K + K) × Rows n (K + K)),
       (∀ n, (π n).map Prod.fst = (μ n).map (inputRows P K n)) ∧

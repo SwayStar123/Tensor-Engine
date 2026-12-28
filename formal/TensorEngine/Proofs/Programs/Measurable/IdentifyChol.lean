@@ -1,4 +1,4 @@
-/- Population Cholesky identities of one regression step (gap G5a): L_ks = Σ_(t ∈ S) c*_t L_ts and
+/- Population Cholesky identities of one regression step: L_ks = Σ_(t ∈ S) c*_t L_ts and
    q_* = L_kk² (`cholRec_eq_sum_cStar`, `qStar_eq_cholRec_sq`). -/
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 import TensorEngine.Proofs.Programs.Kernel

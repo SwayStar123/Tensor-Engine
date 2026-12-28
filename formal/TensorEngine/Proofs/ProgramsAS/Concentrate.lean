@@ -16,8 +16,8 @@ namespace TensorEngine.ProgramsAS
 open Programs (Idx matsLaw)
 open Rate
 
-/-- **Deviation bound from a typical set** (with the distance tail `measureReal_le_infDist_le`): if `|T V - t| < ε` whenever `V` is within Euclidean
-distance `r` of `A` and `P(A) ≥ ½`, then `P(|T - t| ≥ ε) ≤ (k + √2)^(2k) / r^(2k)`. -/
+/-- **Deviation bound from a typical set** (with the distance tail `measureReal_le_infDist_le`): if `|T V - t| < ε`
+whenever `V` is within Euclidean distance `r` of `A` and `P(A) ≥ ½`, then `P(|T - t| ≥ ε) ≤ (k + √2)^(2k) / r^(2k)`. -/
 theorem deviation_le_of_typical {M n : ℕ} (k : ℕ) {T : (Idx M n → ℝ) → ℝ} {A : Set (Idx M n → ℝ)}
     {t ε r : ℝ} (hr : 0 < r) (hA : 1 / 2 ≤ (matsLaw M n).real A)
     (hT : ∀ W ∈ A, ∀ V, √(∑ i, (V i - W i) ^ 2) < r → |T V - t| < ε) :

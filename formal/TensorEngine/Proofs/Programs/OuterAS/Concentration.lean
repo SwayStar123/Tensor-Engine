@@ -202,7 +202,8 @@ theorem rowMoment_cube_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : Rat
 
 variable {K : ℕ} {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
 
-/-- Gaussian concentration around a typical set (`ProgramsAS/Complete.lean`) upgrades the existing in-probability theorem at a fixed scalar vector. -/
+/-- Gaussian concentration around a typical set (`ProgramsAS.cvI_of_typical`) upgrades the existing in-probability
+theorem at a fixed scalar vector. -/
 theorem fixed_avg_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hf : PseudoLipschitz f L p) (c : Fin d → ℝ) :
     CvI I (fun n => matsLaw M n) (fun n W => P.avg f c n W) (P.ketAvg f c) := by

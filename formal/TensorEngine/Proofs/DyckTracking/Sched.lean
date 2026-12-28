@@ -105,7 +105,7 @@ lemma succ_le_ev {k : ℕ} {ℓ : Fin L} (h : U.skeleton.time ℓ ≤ k) : σ.τ
   σ.mono ((lt_cnt_iff k ℓ).2 h) (cnt_le k)
 
 /-- Polynomial multipliers `K j * X ^ e j` of the moments and maps give `τ L` a polynomial multiple of `ε₀` (the
-schedule of Theorem 3′). -/
+schedule of the feedback tracking rate, `Prime.lean`). -/
 lemma le_poly (h0 : 0 ≤ ε₀) (hX : 1 ≤ X) (K : ℕ → ℝ) (e : ℕ → ℕ) (hK : ∀ j, 0 ≤ K j)
     (hmom : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → Cm ℓ * X ^ cm ℓ ≤ K ℓ * X ^ e ℓ)
     (hmap : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → ∀ t, 0 ≤ t → ω ℓ t ≤ K ℓ * X ^ e ℓ * t) :
@@ -151,7 +151,7 @@ lemma le_poly (h0 : 0 ≤ ε₀) (hX : 1 ≤ X) (K : ℕ → ℝ) (e : ℕ → �
 end Sched
 
 /-- A common modulus `ω` of the maps and a tolerance `ε₀ → 0` at bounded size give `τ L → 0` (the schedule of
-Theorem 3). -/
+the Dyck-region tracking theorem, `FbCont.lean`). -/
 theorem Sched.tendsto_zero {ι : Type*} {l : Filter ι} {Cm : Fin L → ℝ} {cm : Fin L → ℕ} {ω : Fin L → ℝ → ℝ}
     {ε₀ X : ι → ℝ} (σ : ∀ n, Sched U (ε₀ n) (X n) Cm cm ω) (h0 : ∀ n, 0 ≤ ε₀ n)
     (hε : Tendsto ε₀ l (𝓝 0)) {X₀ : ℝ} (hX : ∀ n, 0 ≤ X n ∧ X n ≤ X₀)

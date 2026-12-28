@@ -1,4 +1,4 @@
-/- All-row leverage bound (gap G5a).
+/- All-row leverage bound.
 
    For U ∈ ℝ^{n×s}, D_n = UᵀU/n and P_U = U(UᵀU)⁻¹Uᵀ, the diagonal is (P_U)_ii = ⟪U_i, D_n⁻¹U_i⟫/n. If ‖D_n⁻¹‖ ≤ 2H
    and the rows have average fourth moment (1/n)Σ‖U_i‖⁴ ≤ M_U, every leverage is at most J₀/√n with J₀ = 2H√M_U

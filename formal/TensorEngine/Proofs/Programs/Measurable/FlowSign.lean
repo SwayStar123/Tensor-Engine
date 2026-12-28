@@ -232,8 +232,8 @@ lemma flowF_deriv_nonpos (hR : R.PosSemidef) (hdiag : ∀ i, R i i = 1) (h2 : ((
         rw [this]
         linarith
 
-/-- Gaussian product inequality, smooth case: E Π_i √g_i(T_i) ≤ Π_i (E g_i(N))^{1/2} for T ~ N(0, R), R_ii = 1, R ⪯ 2I, and g_i of
-class C² with g_i ≥ m > 0 and g_i, g_i', g_i'' bounded. -/
+/-- Gaussian product inequality, smooth case: E Π_i √g_i(T_i) ≤ Π_i (E g_i(N))^{1/2} for T ~ N(0, R), R_ii = 1, R ⪯ 2I,
+and g_i of class C² with g_i ≥ m > 0 and g_i, g_i', g_i'' bounded. -/
 theorem prodIneq_smooth (hR : R.PosSemidef) (hdiag : ∀ i, R i i = 1) (h2 : ((2 : ℝ) • 1 - R).PosSemidef) :
     ∫ T, ∏ i, √(g i (T i)) ∂multivariateGaussian 0 R ≤ ∏ i, √(∫ x, g i x ∂gaussianReal 0 1) := by
   rw [← flowF_one, ← flowF_zero (R := R)]

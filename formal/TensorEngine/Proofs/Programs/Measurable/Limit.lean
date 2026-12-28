@@ -1,4 +1,4 @@
-/- The limit row law of a row-wise measurable NETSOR⊤ program (gap G5a).
+/- The limit row law of a row-wise measurable NETSOR⊤ program.
 
    Instruction k reads x_k = σ_k φ_k(u_(<k)) from the prefix row u. Under the prefix law ν the retained earlier
    inputs of a class are those with a nonzero population Gram–Schmidt pivot (bases chosen from the
@@ -76,7 +76,7 @@ def stepRow (p : (Fin k → ℝ) × ℝ) : Fin (k + 1) → ℝ :=
 
 end Pop
 
-/-- **The limit row law** ((2.4)): μ_(k+1) is the law of (u, m_*(u) + √q_* N) for u ~ μ_k, N ~ N(0, 1). -/
+/-- **The limit row law** (the recursion): μ_(k+1) is the law of (u, m_*(u) + √q_* N) for u ~ μ_k, N ~ N(0, 1). -/
 def limLaw : (k : ℕ) → Measure (Fin k → ℝ)
   | 0 => Measure.dirac Fin.elim0
   | k + 1 => ((limLaw k).prod (gaussianReal 0 1)).map (stepRow mat tr σ φ θ (limLaw k))

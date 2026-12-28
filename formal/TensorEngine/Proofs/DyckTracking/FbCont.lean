@@ -1,5 +1,5 @@
-/- Dyck-region tracking (`Theorem.lean`) at bounded size with scalar maps continuous at the centres: the tolerances are chosen backwards from
-the target error, so the continuity moduli need no rate. -/
+/- Dyck-region tracking (`Theorem.lean`) at bounded size with scalar maps continuous at the centres: the tolerances are
+chosen backwards from the target error, so the continuity moduli need no rate. -/
 import TensorEngine.Proofs.DyckTracking.FbCore
 import TensorEngine.Proofs.DyckTracking.MapCont
 

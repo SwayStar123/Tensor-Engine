@@ -1,8 +1,8 @@
-/- Good prefixes from the seeds (gap G5a).
+/- Good prefixes from the seeds.
 
    Population side: q_* = Γ_kk − Σ_j c_*j Γ_jk (`qStar_eq_qF`), and for q_* > 0 there are δ > 0 and H such that every
    Gram function δ-close to the population one below k + 1 has invertible retained Grams, positive innovation
-   variance and ‖D⁻¹‖ ≤ 2H (`exists_seed_tol`, continuity in place of Lemma 3.1's explicit constants). Finite-width
+   variance and ‖D⁻¹‖ ≤ 2H (`exists_seed_tol`, by continuity rather than explicit constants). Finite-width
    side: a prefix whose rows satisfy the population zero-pivot relations (`relRes`), with invertible retained Grams,
    q_n > 0 and leverages < 1, is a `GoodPrefix` (`goodPrefix_of_seeds`). -/
 import TensorEngine.Proofs.Programs.Measurable.ACStep

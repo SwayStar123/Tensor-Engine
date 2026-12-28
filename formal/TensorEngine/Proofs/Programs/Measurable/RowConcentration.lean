@@ -1,8 +1,8 @@
-/- Measurable Gaussian row concentration (through the standardised projected innovations of `Projected.lean`, gap G5a).
+/- Measurable Gaussian row concentration (through the standardised projected innovations of `Projected.lean`).
 
    For T ~ N(0, R) with R_ii = 1, 0 ⪯ R ⪯ 2I, every order s and Borel f_i with (1/n)Σ E|f_i(N)|^(4s+4) ≤ M,
    P(|(1/n)Σ (f_i(T_i) − E f_i(N))| ≥ η) ≤ 𝒢(s, M, η)/nˢ (`projected_gaussian_measurable_concentration`): the product
-   inequality (4.5) (`gaussian_product_ineq_R_le_2I`) feeds `concentration_of_prodIneq`. By Cor. 4.2 this applies to
+   inequality (`gaussian_product_ineq_R_le_2I`) feeds `concentration_of_prodIneq`. By `projCorr_le_two` this applies to
    the standardised projected innovations D^{-1/2}(I − P)e of e ~ N(0, I) when every leverage P_ii is ≤ ½, on the
    first r of the n rows through the product inequality of the r-marginal (`projected_innovation_concentration`). -/
 import TensorEngine.Proofs.Programs.Measurable.Concentration
@@ -17,7 +17,7 @@ namespace TensorEngine.Programs.Measurable
 
 variable {n : ℕ} {R : Matrix (Fin n) (Fin n) ℝ}
 
-/-- N(0, R) with R_ii = 1, 0 ⪯ R ⪯ 2I satisfies the product inequality (4.5). -/
+/-- N(0, R) with R_ii = 1, 0 ⪯ R ⪯ 2I satisfies the product inequality. -/
 lemma prodIneq_multivariateGaussian (hR : R.PosSemidef) (hdiag : ∀ i, R i i = 1)
     (h2 : ((2 : ℝ) • 1 - R).PosSemidef) : ProdIneq (multivariateGaussian 0 R) :=
   fun _ hmeas _ _ hc hb => gaussian_product_ineq_R_le_2I hR hdiag h2 hmeas hc hb
@@ -69,7 +69,7 @@ lemma prod_window {r : ℕ} (hr : r ≤ n) (c : ℝ) (G : Fin r → ℝ) :
       Finset.filter_not, Finset.card_sdiff_of_subset (Finset.filter_subset _ _), filter_val_lt hr,
       Finset.card_map, Finset.card_univ, Finset.card_univ, Fintype.card_fin, Fintype.card_fin]
 
-/-- The product inequality (4.5) passes to the first r coordinates. -/
+/-- The product inequality passes to the first r coordinates. -/
 lemma ProdIneq.window {μ : Measure (EuclideanSpace ℝ (Fin n))} [IsProbabilityMeasure μ] (hμ : ProdIneq μ) {r : ℕ}
     (hr : r ≤ n) : ProdIneq (μ.map fun T => WithLp.toLp 2 fun i : Fin r => T (Fin.castLE hr i)) := by
   intro h hm c C hc hb
@@ -102,8 +102,8 @@ lemma ProdIneq.window {μ : Measure (EuclideanSpace ℝ (Fin n))} [IsProbability
   rw [integral_map hmeas.aemeasurable hg.aestronglyMeasurable]
   exact le_of_mul_le_mul_right hP (pow_pos hc _)
 
-/-- Lemma 4.1 through Cor. 4.2 on the first r of n rows: for an orthogonal projection P with leverages P_ii ≤ ½
-and e ~ N(0, I), the standardised innovations u = D^{-1/2}(I − P)e satisfy
+/-- Row concentration for projected innovations on the first r of n rows: for an orthogonal projection P with leverages
+P_ii ≤ ½ and e ~ N(0, I), the standardised innovations u = D^{-1/2}(I − P)e satisfy
 P(|(1/r)Σ_(i<r) (f_i(u_i) − E f_i(N))| ≥ η) ≤ 𝒢(s, M, η)/rˢ. -/
 theorem projected_innovation_concentration {P : Matrix (Fin n) (Fin n) ℝ} (hs : Pᵀ = P) (hP : P * P = P)
     (hlev : ∀ i, P i i ≤ 1 / 2) (s : ℕ) {f : Fin n → ℝ → ℝ} (hf : ∀ i, Measurable (f i))

@@ -1,4 +1,4 @@
-/- Measurable master theorems (gap G5a) at every polynomial rate n⁻ˢ: the master theorem for Borel
+/- Measurable master theorems at every polynomial rate n⁻ˢ: the master theorem for Borel
    polynomially bounded nonlinearities and tests with any reuse of each matrix in either orientation (NETSOR⊤,
    `netsor_measurable_master_rate`), and for Borel controlled nonlinearities and tests with one orientation per matrix
    (NETSOR, `netsor_controlled_master_rate`).
@@ -41,7 +41,8 @@ theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : �
     (fun x => ψ x.1) (BorelFeedback.h1_parameterFree hψm hψ _ _)).1 hε
 
 /-- **Theorem B (controlled master theorem)**: for Borel controlled nonlinearities, each matrix used in one
-    orientation, and a Borel controlled test ψ of the G-vars, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻ˢ) for every s. -/
+    orientation, and a Borel controlled test ψ of the G-vars, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻ˢ) for every s.
+    -/
 theorem netsor_controlled_master_rate (h1 : Programs.Measurable.OneOrientation mat tr) (hφm : ∀ a, Measurable (φ a))
     (hφ : ∀ a, Controlled (φ a)) {K : ℕ} {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : Controlled ψ) {ε : ℝ}
     (hε : 0 < ε) :

@@ -1,4 +1,4 @@
-/- Conditional law of large numbers over the rows of one matrix (task 41), finite n. Given the inputs X_j ∈ ℝ^B
+/- Conditional law of large numbers over the rows of one matrix, finite n. Given the inputs X_j ∈ ℝ^B
    (deterministic: the other matrices are fixed), row i of an n × n iid array has G-vars S_i = Σ_j W_ij X_j, independent
    across i. For row functions f_i with finite second moment, Chebyshev bounds the deviation of (1/n) Σ_i f_i(S_i)
    from its mean by (ε n)⁻² Σ_i E f_i(S_i)². Each coordinate of S_i is sub-Gaussian when the entries are

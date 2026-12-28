@@ -1,4 +1,4 @@
-/- Test functions of a concatenated row (task 41): for ψ on ℝ^(K0+B) and a fixed prefix r ∈ ℝ^K0, s ↦ ψ (r ⧺ s) is
+/- Test functions of a concatenated row: for ψ on ℝ^(K0+B) and a fixed prefix r ∈ ℝ^K0, s ↦ ψ (r ⧺ s) is
    smooth with its derivatives (orders 1..N) bounded by those of ψ (the sup norm and the embedding s ↦ 0 ⧺ s of
    norm ≤ 1), and r ↦ ψ (r ⧺ s) is Lipschitz when ψ is. -/
 import Mathlib.Analysis.Calculus.ContDiff.Bounds

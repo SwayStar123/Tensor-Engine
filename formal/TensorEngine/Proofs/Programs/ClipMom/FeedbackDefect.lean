@@ -230,7 +230,8 @@ theorem clipping :
   exact ⟨Λ, d, D, m, fun z =>
     ⟨specRun_executes z.regular z.width, hclip z, fun s K hK k hk W => hd s z K hK k hk W⟩⟩
 
-/-- The clipping gap (`mean_square_col_gap`) has arbitrary inverse powers of the clipping level in mean for balanced feedback runs. -/
+/-- The clipping gap (`mean_square_col_gap`) has arbitrary inverse powers of the clipping level in mean for balanced
+feedback runs. -/
 theorem mean_gap {k : ℕ} (hk : k < T) (e : ℕ) :
     ∃ A : ℝ, 0 ≤ A ∧ ∀ (z : Case) (K : ℝ), 1 ≤ K →
       ∫⁻ W, ENNReal.ofReal (clipGap z.spec z.width K W k) ∂law z.spec z.width ≤ ENNReal.ofReal (A / K ^ e) := by

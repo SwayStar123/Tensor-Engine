@@ -61,7 +61,7 @@ lemma pathW_le_pow (t : ℕ) : ∀ k ≤ n, pathW b' t k ≤ (1 + a) ^ k := by
 
 include hsame herow
 
-/-- Lemma 3.1a (11) on path weights: the floor adds its row-sum bound times `(1+a)^(n+k)`. -/
+/-- On path weights: the floor adds its row-sum bound times `(1+a)^(n+k)`. -/
 lemma pathW_perturb (t : ℕ) (htn : t ≤ n) :
     ∀ k ≤ n, pathW b' t k ≤ pathW bw t k + ε (cls t) * (1 + a) ^ (n + k) := by
   have hε : 0 ≤ ε (cls t) := (sum_nonneg fun j _ => sub_nonneg.mpr (hle t htn j)).trans (herow t htn)
@@ -99,7 +99,7 @@ lemma pathW_perturb (t : ℕ) (htn : t ≤ n) :
     · have hj' := (hsw k hk j h).trans_ne hc
       rw [pathW_class hnn' hsame hjn hj', pathW_class hnn hsw hjn hj', sub_zero, zero_mul]
 
-/-- Lemma 3.1a (11): the budget through the enlarged weights exceeds the original by `n W ε (1+a)^(2n)`. -/
+/-- The budget through the enlarged weights exceeds the original by `n W ε (1+a)^(2n)`. -/
 theorem wbudget_perturb (htn : t ≤ n) {w : ℕ → ℝ} {W : ℝ} (hw : ∀ j, 0 ≤ w j) (hW : ∀ j, w j ≤ W) :
     wbudget b' n t w ≤ wbudget bw n t w + n * W * ε (cls t) * (1 + a) ^ (2 * n) := by
   have hε : 0 ≤ ε (cls t) := (sum_nonneg fun j _ => sub_nonneg.mpr (hle t htn j)).trans (herow t htn)
@@ -182,7 +182,7 @@ variable (hfl : ∀ c, 0 ≤ fl c) (hS0 : 0 ≤ S)
   (hS : ∀ k ≤ N, ∀ r ∈ U.partners k, U.refocusSum n k r + fl (U.skeleton.outputClass k) ≤ S)
 include hfl hS0 hS
 
-/-- Lemma 3.1a (11) for the Usage weights: the floor span adds a program constant times the floor of the first use. -/
+/-- For the Usage weights: the floor span adds a program constant times the floor of the first use. -/
 theorem floorSpan_budget {t : ℕ} (htn : t ≤ N) {w : ℕ → ℝ} {W : ℝ} (hw : ∀ j, 0 ≤ w j) (hW : ∀ j, w j ≤ W) :
     wbudget (floorSpan U fl n) N t w ≤ wbudget (transfer U n) N t w +
       N * W * (N * N * fl (U.skeleton.outputClass t)) * (1 + N * N * S) ^ (2 * N) := by
@@ -204,7 +204,7 @@ theorem floorSpan_budget {t : ℕ} (htn : t ≤ N) {w : ℕ → ℝ} {W : ℝ} (
     exact (transferWith_row U (hfl _) k fun r _ => ⟨hfl _, le_rfl⟩).trans
       (mul_le_mul_of_nonneg_right (hNN k hk) (hfl _))
 
-/-- Lemma 3.1a (12): at a return the Stein-weighted floor budget stays within a program constant of the floor. -/
+/-- At a return the Stein-weighted floor budget stays within a program constant of the floor. -/
 theorem floorSpan_return {k t : ℕ} (ht : U.Opp t k) (hk : k ≤ N)
     (hγ : U.edgeRatio k n * fl (U.skeleton.inputClass k) = fl (U.skeleton.outputClass k)) :
     U.edgeRatio k n * wbudget (floorSpan U fl n) k t (touched U k) ≤ U.refocusSum n k t +

@@ -1,4 +1,4 @@
-/- Identifying the limit for smooth test functions (task 41, G12). `master_of_comparison`: if the expectation of every
+/- Identifying the limit for smooth test functions. `master_of_comparison`: if the expectation of every
    C^∞ function h with bounded derivatives of order ≤ 3 at the test average c_n differs by o(1) between the law family
    P and the Gaussian law (the Lindeberg comparison), then for PolySmooth ψ the test average converges in probability
    under P to the Gaussian limit. Proof: bump h = 1 - ρ around the limit, the Gaussian master theorem, Markov. -/

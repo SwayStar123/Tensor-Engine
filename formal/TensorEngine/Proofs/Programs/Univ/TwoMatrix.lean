@@ -1,4 +1,4 @@
-/- The two-stage nondegenerate witness programs (task 41): g⁰ = σ₀ W₀ 1/√n, g¹ = σ₁ W₁ f(g⁰)/√n on two distinct matrices,
+/- The two-stage nondegenerate witness programs: g⁰ = σ₀ W₀ 1/√n, g¹ = σ₁ W₁ f(g⁰)/√n on two distinct matrices,
    without transposes. `limit_two`: the Gaussian limit of the second mean square, ms(g¹) → σ₁² E f(σ₀ ξ)² (`limStage`
    of the reuse theorem at K = 2, transported to `zG` / `thetaStarG` by `zG_false_free`). -/
 import TensorEngine.Proofs.Programs.Degenerate.Special

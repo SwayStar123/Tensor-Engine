@@ -31,7 +31,8 @@ private lemma complete_lift :
   · exact (rootRate_map_iff (fun _ => decodeVectorInput) (fun _ => measurable_decodeVectorInput) hD
       (X := fun _ x => ‖x.2‖) (fun _ => measurable_snd.norm)).1 hi
 
-/-- The scalar rate (`encoded_scalar_rate`) in Setup 2.6.3's zero-limit coordinates: replace θ by θ−c₀ and each scalar read g(t) by g(c₀+t). -/
+/-- The scalar rate (`encoded_scalar_rate`) in Setup 2.6.3's zero-limit coordinates: replace θ by θ−c₀ and each scalar
+read g(t) by g(c₀+t). -/
 theorem nexort_scalar_rate (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
     {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
     RootRate I μ fun n x => P.avg (fun u => f (x.2, u)) x.2 x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0 := by

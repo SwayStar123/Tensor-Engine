@@ -184,9 +184,9 @@ lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ
 
 
 /-- The tracking bound of `fb_rate_core` at one profile with the schedule's end left to the caller: constants from the
-chains and `chk_rate`, then for each `s` a `Ks` such that, for a schedule `σs` started at `ν^(-3/8)` whose end `τ` is within the
-inactivity radius, has `τ` times the step polynomial bound at most one and `(|Mf| + 1) ρ^cf τ` below the error
-threshold `X`, the probability that the observable or the final scalars are off by `X` is at most `Ks / ν^s`. -/
+chains and `chk_rate`, then for each `s` a `Ks` such that, for a schedule `σs` started at `ν^(-3/8)` whose end `τ` is
+within the inactivity radius, has `τ` times the step polynomial bound at most one and `(|Mf| + 1) ρ^cf τ` below the
+error threshold `X`, the probability that the observable or the final scalars are off by `X` is at most `Ks / ν^s`. -/
 theorem fb_bad {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K)
     (hg : PolyMaps U ∨ ∃ s, ∀ i, size U K (N i) / r i ≤ s) (hI : InactiveRadius U K N r) (hb : JetBoxes U K N r)
     (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) (hbr : ∀ j < K, Branched U N (fun i => size U K (N i) / r i) j)

@@ -191,7 +191,8 @@ theorem initialAverage_powerMeans : (initialRowModel mat tr σ φ ψ μ S K).Pow
       exact integral_map (hsplit n).measurable.aemeasurable (hm n).aestronglyMeasurable
     exact he.2.congr fun n => (hi n).symm
 
-/-- Complete convergence (`ProgramsAS/Complete.lean`) for a PL read of the actual initial vectors, G-vars and moments. -/
+/-- Complete convergence (`ProgramsAS/Complete.lean`) for a PL read of the actual initial vectors, G-vars and moments.
+-/
 theorem initialAverage_complete : (initialRowModel mat tr σ φ ψ μ S K).CompleteAverages := by
   have hc := (ProgramsAS.iv_master_complete mat tr σ μ S K Rate.rateIdeal_invSqRate hφ hψ).2.1
   rintro f ⟨L, p, hf⟩

@@ -1,4 +1,4 @@
-/- Regression form of one Gram–Schmidt step (the algebra behind `RegressionForm.lean`; gap G5a).
+/- Regression form of one Gram–Schmidt step (the algebra behind `RegressionForm.lean`).
 
    For inputs x_t with classes c, L = Cholesky coefficients of ⟨x_a, x_b⟩_n (`gsL`) and e_s the Gram–Schmidt
    directions: x_t = Σ_{s ≤ t} L_ts e_s (`eq_sum_gsDir`). A triangular system in any Cholesky factor vanishes on its

@@ -1,4 +1,4 @@
-/- Polynomial moments of the limit row law (gap G5a).
+/- Polynomial moments of the limit row law.
 
    Polynomially bounded functions form an algebra containing the constants, the coordinates and, for polynomially
    bounded φ, the inputs and m_*. The limit law μ_k has every polynomial moment E(1 + ‖u‖)^p < ∞

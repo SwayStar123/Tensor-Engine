@@ -30,7 +30,8 @@ lemma PolyBounded.of_pseudoLipschitz {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L 
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
 
-/-- **E_μ_K ψ = E ψ(Z)** for pseudo-Lipschitz φ and ψ: Theorem A's limit is the PL theory's. -/
+/-- **E_μ_K ψ = E ψ(Z)** for pseudo-Lipschitz φ and ψ: the limit of `netsor_measurable_master_rate` is the PL theory's.
+-/
 theorem integral_limLaw_eq_zG (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) {K : ℕ}
     {ψ : (Fin K → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hψ : Limits.PseudoLipschitz ψ L p) :
     ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K) = ∫ ξ, ψ (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K) := by

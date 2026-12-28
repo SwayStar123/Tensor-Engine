@@ -1,4 +1,5 @@
-/- The Gaussian interpolation V(t, y) = E g(√t y + √(1−t) N) behind the heat-flow proof of the Gaussian product inequality.
+/- The Gaussian interpolation V(t, y) = E g(√t y + √(1−t) N) behind the heat-flow proof of the Gaussian product
+   inequality.
 
    For g of class C² with g, g', g'' bounded: ∂_y V = √t V[g'] (`hasDerivAt_heatV_y`) and, for 0 < t < 1,
    ∂_t V = y/(2√t) V[g'] − V[g'']/2 (`hasDerivAt_heatV_t`, differentiating under E and Stein's identity in N). V is

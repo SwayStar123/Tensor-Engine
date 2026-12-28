@@ -334,14 +334,15 @@ private lemma dual_at (hk : k ≤ K) (H : HatCtl U N ρ k) (hρ : ∀ i, size U 
       ring
 
 variable (U N ρ) in
-/-- Dual cancellation: for every degree, `Y_t R` has expectation at most a polynomial in `ρ` (an upper bound on the size) times
-the amplitude and the read-path budget of the row weights of `R`, uniformly in the position `t`, with the expectation over the Gaussian hats. -/
+/-- Dual cancellation: for every degree, `Y_t R` has expectation at most a polynomial in `ρ` (an upper bound on the
+size) times the amplitude and the read-path budget of the row weights of `R`, uniformly in the position `t`, with the
+expectation over the Gaussian hats. -/
 def DualCancellation (k : ℕ) : Prop :=
   ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ (t : Fin k) (i : ι) (A : ℝ) (w : ℕ → ℝ) (R : Row k → ℝ), Osc A q w R →
     |∫ x, dualAt U (N i) k t x * R (rowOf U (N i) k x) ∂hatLaw U (N i) k| ≤
       B * ρ i ^ c * A * wbudget (yangT U (N i)) k t w
 
-/-- Lemma 2*: the dual cancellation holds under the controlled hat laws. -/
+/-- The dual cancellation holds under the controlled hat laws. -/
 theorem dual_hat (hk : k ≤ K) (H : HatCtl U N ρ k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     DualCancellation U N ρ k := fun q => by
   have h1 : ∀ i, 1 ≤ ρ i := fun i => one_le_size.trans (hρ i)

@@ -1,9 +1,9 @@
-/- Controlled Gaussian smoothing (gap G5a, for `netsor_controlled_master_rate`).
+/- Controlled Gaussian smoothing (for `netsor_controlled_master_rate`).
 
    For |f(u, y)| ≤ A e^{B_f(‖u‖ + |y|)^β} (0 < β < 2), ‖v(u)‖ ≤ V‖u‖, ‖a‖ ≤ B and s ∈ [0, S]:
    |f(u, ⟪a, v(u)⟫ + sx)| ≤ A e^{D‖u‖^β} e^{E|x|^β} with D = B_f c_β (1 + BV)^β, E = B_f c_β S^β, c_β = 2^{max(β−1, 0)}
-   (`abs_ctrl_integrand_le`). Hence the order-r moment envelope H_f (6.11)–(6.12) (`ctrl_moment_le`), the bound (6.16)
-   (`abs_smoothK_ctrl_le`) and, for s, s' ∈ [s₀, S], the Lipschitz envelope (6.13)–(6.14) (`abs_smoothK_ctrl_sub_le`,
+   (`abs_ctrl_integrand_le`). Hence the order-r moment envelope H_f (`ctrl_moment_le`), the kernel bound
+   (`abs_smoothK_ctrl_le`) and, for s, s' ∈ [s₀, S], the Lipschitz envelope (`abs_smoothK_ctrl_sub_le`,
    from `abs_gauss_affine_sub_le`). -/
 import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.Programs.Measurable.Smoothing
@@ -64,7 +64,7 @@ theorem Controlled.comp_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (F
 variable {U H : Type*} [NormedAddCommGroup U] [NormedAddCommGroup H] [InnerProductSpace ℝ H]
   {f : U → ℝ → ℝ} {v : U → H} {A Bf β B S V : ℝ}
 
-/-- |f(u, ⟪a, v(u)⟫ + sx)| ≤ A e^{D‖u‖^β} e^{E|x|^β} (the pointwise form of (6.10)). -/
+/-- |f(u, ⟪a, v(u)⟫ + sx)| ≤ A e^{D‖u‖^β} e^{E|x|^β} (the pointwise integrand bound). -/
 lemma abs_ctrl_integrand_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β)) (hBf : 0 ≤ Bf)
     (hβ : 0 ≤ β) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) {a : H} (ha : ‖a‖ ≤ B) {s : ℝ} (hs0 : 0 ≤ s) (hsS : s ≤ S)
     (u : U) (x : ℝ) :

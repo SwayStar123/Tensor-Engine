@@ -355,7 +355,7 @@ theorem reuse_population (hk : k ≤ K) (hz : ∀ i, ∀ j < k, 0 < pivot U (N i
     exact (ih (Nat.le_of_succ_le hk) (fun i j hj => hz i j (hj.trans (Nat.lt_succ_self k)))
       (fun i => (size_mono (Nat.le_succ k)).trans (hρ i))).succ h hk hz hρ
 
-/-- **Lemma 2*, unconditionally**: the dual cancellation for every reusable prefix without a zero pivot. -/
+/-- **Dual cancellation, unconditionally**: the dual cancellation for every reusable prefix without a zero pivot. -/
 theorem dual_reuse (hk : k ≤ K) (hz : ∀ i, ∀ j < k, 0 < pivot U (N i) j) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     DualCancellation U N ρ k :=
   dual_hat h hk (reuse_population h hk hz hρ).hat hρ

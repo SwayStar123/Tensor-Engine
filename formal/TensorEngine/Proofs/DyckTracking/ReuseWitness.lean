@@ -1,5 +1,6 @@
-/- Witnesses for the reuse pivot bounds (`ReuseRegion.lean`): the gates 1, z₀, z₁ of one matrix used forward, transposed, forward are
-   independent, so every pivot is positive at every profile; adding the gate 1 + z₁ makes the fourth pivot zero. -/
+/- Witnesses for the reuse pivot bounds (`ReuseRegion.lean`): the gates 1, z₀, z₁ of one matrix used forward,
+   transposed, forward are independent, so every pivot is positive at every profile; adding the gate 1 + z₁ makes the
+   fourth pivot zero. -/
 import TensorEngine.Proofs.DyckTracking.ReuseLeast
 
 open MeasureTheory Set Finset Real

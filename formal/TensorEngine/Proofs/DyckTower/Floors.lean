@@ -150,8 +150,8 @@ private lemma previous_le {q : ℕ → ℝ} {T : ℝ} (ht : 1 ≤ T) {k : ℕ} (
   | zero => exact ht
   | succ k ih => exact max_le (ih fun i hi => h i (by omega)) (h k (by omega))
 
-/-- Population pivot floor, conditional, with no zero pivots (which the general bound allows): live Borel gates, Stein bound assumed.
-Λ is free, so 1/π ≤ T_K(Λ_n) is not established. -/
+/-- Population pivot floor, conditional, with no zero pivots (which the general bound allows): live Borel gates, Stein
+bound assumed. Λ is free, so 1/π ≤ T_K(Λ_n) is not established. -/
 theorem borel_floor {C : Type} [Fintype C] [DecidableEq C] [Nonempty C]
     (P : Program C M 0) (hs : Once P.mat P.tr K)
     (hm : ∀ i, Measurable fun u => P.gate i u 0) (hp : ∀ i, PolyBounded fun u => P.gate i u 0)

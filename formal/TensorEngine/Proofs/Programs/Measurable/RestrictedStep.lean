@@ -1,6 +1,6 @@
-/- Restricted absolute continuity propagates through a positive-innovation step (gap G5a).
+/- Restricted absolute continuity propagates through a positive-innovation step.
 
-   Limit side (5.23): the next row law is ν ⊗ N(m_*(u), q_*) with q_* > 0, so a null Borel set B has Lebesgue-null
+   Limit side: the next row law is ν ⊗ N(m_*(u), q_*) with q_* > 0, so a null Borel set B has Lebesgue-null
    sections B_u off a ν-null set of prefixes (`ae_volume_section_eq_zero`). Finite-width side: on the prefix event
    F ∈ S the new coordinate of row i is a_i(F) + σ_i(F) ζ_i with σ_i ≠ 0 and ζ_i ~ N(0, 1) independent of the
    prefix F (on the structural event, σ_i = s_n √(1 − ℓ_i) ≥ √(q_*)/2 and ζ_i the normalised projected fresh
@@ -31,7 +31,7 @@ lemma measurable_gaussian_section (hm : Measurable m) (hq : q ≠ 0) (hB : Measu
   rw [h]
   exact hf.lintegral_prod_right'
 
-/-- (5.23): a set null for ν ⊗ N(m(u), q) with q > 0 has Lebesgue-null sections ν-almost everywhere. -/
+/-- Limit side: a set null for ν ⊗ N(m(u), q) with q > 0 has Lebesgue-null sections ν-almost everywhere. -/
 theorem ae_volume_section_eq_zero (hm : Measurable m) (hq : q ≠ 0) (hB : MeasurableSet B)
     (hnull : ∫⁻ v, gaussianReal (m v) q (Prod.mk v ⁻¹' B) ∂ν = 0) :
     ∀ᵐ v ∂ν, volume (Prod.mk v ⁻¹' B) = 0 := by

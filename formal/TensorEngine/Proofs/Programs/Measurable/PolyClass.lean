@@ -1,10 +1,10 @@
-/- Polynomially bounded tests form a test class (by `Smoothing.lean`; gap G5a, for `netsor_measurable_master_rate`).
+/- Polynomially bounded tests form a test class (by `Smoothing.lean`, for `netsor_measurable_master_rate`).
 
    For Borel polynomially bounded φ: the polynomially bounded functions contain the constants, coordinates and inputs
    and are closed under sums and products; Borel members are μ_k-integrable (`polyMoments_limLaw`); F_* is polynomially
    bounded (`polyBounded_smoothStar`); and a member f at k + 1 has the polynomial envelopes
    H_f = A^r R^{rp} m_{rp} (1 + ‖u‖)^{rdp} at every order r and L_f = A R^p (V + 1) m_{p+2} (1 + ‖u‖)^{d(p+1)}/s₀
-   of Lemma 4.3 (`polyClass`). -/
+   of `Smoothing.lean` (`polyClass`). -/
 import TensorEngine.Proofs.Programs.Measurable.TestClass
 
 open MeasureTheory ProbabilityTheory Filter

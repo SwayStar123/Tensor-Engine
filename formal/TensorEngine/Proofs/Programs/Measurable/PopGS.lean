@@ -1,4 +1,4 @@
-/- Population Gram–Schmidt in L²(ν) (bases chosen from the population law; gap G5a).
+/- Population Gram–Schmidt in L²(ν) (bases chosen from the population law).
 
    For a family X in a real inner product space with Gram matrix Γ: a zero `cholRec` pivot puts X_s in the span of
    the earlier members of its class with a nonzero pivot (`mem_span_retSet_of_pivot_zero`), and the Gram matrix of

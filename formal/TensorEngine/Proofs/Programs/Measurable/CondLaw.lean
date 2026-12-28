@@ -1,4 +1,4 @@
-/- The finite-width conditional law of a projected innovation coordinate (gap G5a).
+/- The finite-width conditional law of a projected innovation coordinate.
 
    On ρ ⊗ N(0, I_n) (a prefix f ~ ρ and a fresh column e), a functional ζ = Σ_l e_l w_l(f) whose weights have unit
    norm for every prefix is N(0, 1) and independent of the prefix (`indep_unit_functional`). For an orthogonal

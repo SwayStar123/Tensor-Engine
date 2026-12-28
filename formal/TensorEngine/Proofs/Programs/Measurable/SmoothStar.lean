@@ -1,5 +1,5 @@
-/- The smoothed prefix test F_* and the identity μ_k F_* = μ_(k+1) f (the limit-law recursion of `Limit.lean`;
-   gap G5a).
+/- The smoothed prefix test F_* and the identity μ_k F_* = μ_(k+1) f (the limit-law recursion of `Limit.lean`).
+   
 
    The regressors v(u) = (Y(u), U(u)) on the retained bases and the coefficients a = (c, d) live in Euclidean space
    over S_X ⊕ S_U, so m_*(u) = ⟪a_*, v(u)⟫ (`meanStar_eq_inner`) and F_*(u) = E f(u, m_*(u) + √q_* N) is the
@@ -67,7 +67,7 @@ lemma measurable_regVec : Measurable (regVec mat tr σ φ ν) :=
     | inl j => exact measurable_eg k j
     | inr t => exact measurable_inp hφm k t)
 
-/-- **(2.4)**: μ_(k+1) f = μ_k F_*. -/
+/-- **The limit-law recursion**: μ_(k+1) f = μ_k F_*. -/
 theorem integral_limLaw_succ {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f)
     (hint : Integrable f (limLaw mat tr σ φ θ (k + 1))) :
     ∫ y, f y ∂(limLaw mat tr σ φ θ (k + 1)) =

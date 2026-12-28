@@ -1,4 +1,4 @@
-/- The new coordinate of a row on the basis event as a + σζ (gap G5a).
+/- The new coordinate of a row on the basis event as a + σζ.
 
    The Gram–Schmidt projection of `projOut_eq` is the matrix projection P_U = U(UᵀU)⁻¹Uᵀ of the retained
    opposite-class inputs (`sum_solveOn_eq_projU`, no invertibility needed), symmetric (`projU_transpose`) and

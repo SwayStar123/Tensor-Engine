@@ -44,7 +44,8 @@ lemma shiftedEnergy (m : ℕ) (p : ℝ[X]) (hp : p.natDegree ≤ m) (b q : ℝ) 
   rw [hc, mul_pow, pow_right_comm (√q), Real.sq_sqrt hq.le, mul_right_comm] at h
   simpa only [eval_comp, g, eval_add, eval_mul, eval_C, eval_X] using h
 
-/-- Per-step variance ingredient of the population pivot floor (`Pivot.lean`): shifted variance is at least the top Hermite term. -/
+/-- Per-step variance ingredient of the population pivot floor (`Pivot.lean`): shifted variance is at least the top
+Hermite term. -/
 theorem shifted_variance {m : ℕ} (hm : 0 < m) (p : ℝ[X]) (hp : p.natDegree ≤ m) (b q : ℝ) (hq : 0 < q) :
     (p.coeff m)^2 * m.factorial * q^m ≤
       variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1) := by

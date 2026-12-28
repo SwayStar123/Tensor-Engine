@@ -71,8 +71,8 @@ lemma stab_small {n D : ℕ} {C : ℝ} (hD : 1 ≤ D) (hρ : C < (n : ℝ) ^ (1 
   rw [hsq, div_lt_one (by positivity)]
   exact hlt
 
-/-- **Tails of a row moment, uniformly over a cube of scalars** (replacing a Schatten-norm concentration bound): P(t ≤ (1/n) Σ ‖row‖^q) ≤ C / n^k
-eventually, for every c with ‖c‖ ≤ R0. -/
+/-- **Tails of a row moment, uniformly over a cube of scalars** (replacing a Schatten-norm concentration bound): P(t ≤
+(1/n) Σ ‖row‖^q) ≤ C / n^k eventually, for every c with ‖c‖ ≤ R0. -/
 theorem rowMom_tail (hφ : JointPLS φ) (hψ : JointPLS ψ) (K q : ℕ) {R0 : ℝ} (hR0 : 0 ≤ R0) (k : ℕ) :
     ∃ t C : ℝ, 0 ≤ C ∧ ∀ᶠ n in atTop, ∀ c : Fin r → ℝ, ‖c‖ ≤ R0 →
       matsLaw M n {W | t ≤ rowMom mat tr σ φ ψ K q c n W} ≤ ENNReal.ofReal (C / (n : ℝ) ^ k) := by

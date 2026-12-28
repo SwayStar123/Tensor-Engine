@@ -15,11 +15,11 @@ local notation "γ" => gaussianReal 0 1
 variable {p n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ}
 variable {G : Fin n → ℝ → Jet p} {D : Fin n → ℝ → ℝ} {M L η q : ℝ}
 
-/-- Coefficient for the bounded portion of Lemma 3. -/
+/-- Coefficient for the bounded portion of the CLT-scale fluctuation bound. -/
 def boundedCost (p r : ℕ) : ℝ :=
   (2^(2*r-1) * 2)^p * (2 * (2*r).factorial * exp (1/2)) * 32^r
 
-/-- Coefficient for the tail portion of Lemma 3. -/
+/-- Coefficient for the tail portion of the CLT-scale fluctuation bound. -/
 def tailCost (p : ℕ) : ℝ := (2^(2-1 : ℕ) * 2)^p * 32
 
 def crossing (P : Matrix (Fin n) (Fin n) ℝ) (G : Fin n → ℝ → Jet p) (η : ℝ) :=
