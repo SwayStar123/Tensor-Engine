@@ -246,7 +246,7 @@ NETSOR_GIA_DIAGONAL_LIMIT = Claim(
 
 NETSOR_RELU_MLP_INIT = Claim(
     name="netsor_relu_mlp_init",
-    used_by=("validation (tests/test_claims_nonsmooth.py): the Tensor Programs limit of a deep relu MLP at "
+    used_by=("validation: the Tensor Programs limit of a deep relu MLP at "
              "initialisation, forward and backward, every layer, with the no-atom hypothesis discharged; the "
              "backward kernel behind reading every relu gradient as Θ(1) per coordinate"),
     statement=("Deep relu MLP at initialisation, forward and backward of the readout, as a NETSOR⊤ program with "
@@ -308,7 +308,7 @@ def _tth(u: str) -> str:
 
 NETSOR_RELU_MLP_T_STEPS = Claim(
     name="netsor_relu_mlp_t_steps",
-    used_by=("validation (tests/test_claims_nonsmooth.py): T μP SGD steps of a relu MLP with an n x n hidden "
+    used_by=("validation: T μP SGD steps of a relu MLP with an n x n hidden "
              "matrix at the infinite-width limit, relu' in the backward pass and in every update, every hypothesis "
              "of the piecewise master theorem discharged (round 2's `netsor_mlp_t_steps` excluded relu)"),
     statement=("Round 2's T-step program (`netsor_mlp_t_steps`: x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained on one input "

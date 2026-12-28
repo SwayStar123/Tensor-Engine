@@ -357,7 +357,7 @@ ALL_PROGRAMS = {**PROGRAMS, **TWO_STEP_PROGRAMS}
 
 
 def show(ins: tuple) -> str:
-    """One instruction in the text form of `showInstr` (tests/test_lean_differential_order_one.py's Lean side)."""
+    """One instruction in the text form of `showInstr` (tests/test_lean_differential_two_step.py's Lean side)."""
     if ins[0] == "rat":
         return f"rat {ins[1].numerator} {ins[1].denominator}"
     return " ".join(str(a) for a in ins)
