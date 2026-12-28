@@ -145,12 +145,12 @@ def test_the_traced_unit_path_without_unit_execution_is_not_unit_scaling(case):
 
 
 def test_unit_execution_refuses_what_graph_model_cannot_predict():
-    """Llama's RoPE multiplies by fixed tables, whose init statistics `GraphModel` does not predict: its op constants,
-    and so unit execution, are refused, as `GraphModel(unit=True, seq_len=...)` refuses them."""
+    """Llama's RoPE multiplies by fixed tables, whose uneven entries its repeat reads with no moment law: its op
+    constants, and so unit execution, are refused, as `GraphModel(unit=True, seq_len=...)` refuses them."""
     traced = trace(Llama, lambda m: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
-    with pytest.raises(FirstStepRefused, match="fixed table statistics"):
+    with pytest.raises(FirstStepRefused, match="no moment law for this read of uneven"):
         traced.apply_multipliers(Llama(64), rules, {"width": 64}, d.factors, branches=factor_branches(d), derivation=d, seq_len=32)
 
 
