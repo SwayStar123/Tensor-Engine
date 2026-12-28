@@ -249,15 +249,18 @@ def packet(target) -> str:
 def arguments(node: fx.Node) -> dict:
     """A call's arguments by schema name, defaults filled in."""
     schema = node.target._schema.arguments
-    bound = {arg.name: value for arg, value in zip(schema, node.args)} | dict(node.kwargs)
+    bound = {arg.name: value for arg, value in zip(schema, node.args)}
+    bound.update(node.kwargs)
     return {arg.name: bound[arg.name] if arg.name in bound else arg.default_value if arg.has_default_value() else None
             for arg in schema}
 
 
-def options(node: fx.Node) -> tuple:
+def options(node: fx.Node, bound: dict | None = None) -> tuple:
     """A call's non-tensor arguments that differ from their schema defaults, by name."""
     defaults = {arg.name: arg.default_value for arg in node.target._schema.arguments if arg.has_default_value()}
-    return tuple(sorted((name, value) for name, value in arguments(node).items()
+    if bound is None:
+        bound = arguments(node)
+    return tuple(sorted((name, value) for name, value in bound.items()
                         if not isinstance(value, fx.Node) and name in defaults and value != defaults[name]))
 
 
@@ -279,9 +282,9 @@ def registered() -> dict[tuple[str, tuple], str]:
     return out
 
 
-def activation(node: fx.Node) -> str | None:
+def activation(node: fx.Node, bound: dict | None = None) -> str | None:
     """The registry activation an ATen call executes (a family member at its parameter's value), or None."""
-    key, given = packet(node.target), options(node)
+    key, given = packet(node.target), options(node, bound)
     table = registered()
     if (key, given) in table:
         return table[key, given]
@@ -400,7 +403,8 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
         if not isinstance(val, torch.Tensor) or val.dtype.is_complex:
             raise FrontendError(f"{node.target} computes a {getattr(val, 'dtype', type(val).__name__)} value; a "
                                 "lowered call reads real values only (a bool as its 0/1 indicator)")
-        a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in arguments(node).items()}
+        bound = arguments(node)
+        a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in bound.items()}
         tensors = [v for v in a.values() if isinstance(v, Lowered)]
         key = packet(node.target)
         if key in REDUCTIONS:
@@ -411,7 +415,7 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
                 x = Lowered(_not(_equal({"self": x.term, "other": 0})), x.labels)
             env[node] = _reduce(node, a, x, counts)
             continue
-        name = activation(node) if len(tensors) == 1 else None
+        name = activation(node, bound) if len(tensors) == 1 else None
         law = SCALAR.get(key)
         if name is None and law is None:
             raise FrontendError(f"{node.target} (Core ATen) has no scalar law: neither a registered activation "
@@ -420,7 +424,7 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
             raise FrontendError(f"{node.target}: an argument its scalar law does not read")
         labels = _broadcast(tensors)
         target = [lab for lab in labels if lab is not None]
-        booleans = frozenset(n for n, v in arguments(node).items()
+        booleans = frozenset(n for n, v in bound.items()
                              if isinstance(v, fx.Node) and v.meta["val"].dtype == torch.bool)
         out = co(name, tensors[0].term) if name is not None else law(
             {n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()}
