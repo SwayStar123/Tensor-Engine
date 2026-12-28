@@ -155,3 +155,14 @@ def test_the_findings_keep_the_budgets_sufficient_not_necessary():
 def test_the_working_docs_hold_no_removed_vocabulary():
     """The dated findings log keeps the old names as history."""
     assert not removed_vocabulary_in(ROOT / "docs", skip=ROOT / "docs/findings_log.md")
+
+
+@pytest.mark.parametrize("text, found", [
+    ("(P60c)", True), ("p7c 2.3", True), ("P449d Cor 8.2", True), ("P449d's", True), ("p12c's", True), ("p8's B", True),
+    ("p8 Lemma 2", True), ("p7 `execution_clip_l1`", True), ("constants as in p8, with", True), ("P448", True),
+    ("p1 = p2 + 1", False), ("min p1 p2", False), ("f(p3)", False), ("P0.7", False), ("p99 latency", False),
+    ("x ** p2", False), ("pPsi", False)])
+def test_answer_ids_are_found_in_prose_not_in_code(text, found):
+    """The export's answer-id detector (`tools/release_tree.private.py`): ids in prose fire, code and statistics do not."""
+    from tools.release_tree import private
+    assert any(p.search(text) for p in private().TERMS["answer id"]) == found

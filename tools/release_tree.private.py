@@ -32,13 +32,13 @@ TERMS = {
     # a path into the gitignored dir of reference implementations and paper sources (a dir or file in it, or a repo @
     # commit), at the root or behind `./`
     "local material": (re.compile(r"(?<![\w.-])(?<![\w-]/)references/[\w-]+(?:\.\w+\b|/| @)"),),
-    # a pro answer's id: P10-P999 outside code (=, call, power, binder, id list) and statistics (p99 latency), or with a
-    # part (P60c, P449d2); P1-P9,
-    # or any id with a part letter (p7c), before a locator; P1-P9 possessive (p8's); not P0.7
+    # a pro answer's id: P10-P999 outside code (=, call, power, binder, id list) and statistics (p99 latency); any id
+    # with a part (p7c, P60c, P449d2) or possessive (p8's); P1-P9 before a locator or a cited name, or after "as in"
     "answer id": (re.compile(r"(?<![\w.\\/-])[pP](?:[1-9]\d{1,2}(?!\w|\.\d|[\[(]|\s*=(?!=)|\s+:|\)?\s*[²^]|"
-                             r",\s*[a-z]+\d|\s+(?:percentiles?|quantiles?|latency)\b)|[1-9]\d{1,2}[a-z]\d?\b|[1-9][a-z]?'s\b|"
-                             r"(?:[1-9]|[1-9]\d{0,2}[a-z])(?=(?:'s)?\s+(?:§|Thms?\b|Theorems?\b|Lemmas?\b|Props?\b|"
-                             r"Corollary|Counterexample|item\b|\(\d+(?:\.\d+)*\))))"),),
+                             r",\s*[a-z]+\d|\s+(?:percentiles?|quantiles?|latency)\b)|[1-9]\d{0,2}[a-z]\d?\b|"
+                             r"[1-9]\d{0,2}(?:[a-z]\d?)?'s\b|[1-9](?=(?:'s)?\s+(?:§|Thms?\b|Theorems?\b|Lemmas?\b|"
+                             r"Props?\b|Cor\b|Corollary|Counterexample|item\b|`|\(\d+(?:\.\d+)*\))))"),
+                  re.compile(r"\bas in [pP][1-9]\b")),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }
