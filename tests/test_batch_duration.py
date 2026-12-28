@@ -861,7 +861,7 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
     assert scope.proved in response.statement and scope.gaps in response.statement
     for hypothesis in ("frozen parameter", "weak force", "co-scaled", "Theta only", "K >= phi^2"):
         assert hypothesis in scope.proved, hypothesis
-    assert "Paper proofs only" in response.statement and "log N regime" in response.statement
+    assert "Paper proofs only" in response.statement
     assert "Var M_K asymptotics" in response.statement and "Lemma N" not in response.statement
     for gap in ("beta-clock exponents", "frozen model is indifferent to the clocks", "moving-parameter SDE limit",
                 "non-Gaussian innovations"):

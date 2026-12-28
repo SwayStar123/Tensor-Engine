@@ -33,7 +33,8 @@ Scope and approximations (each one says where a mismatch with finite width could
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
 * Gaussian conditioning and Z-dot regressions are in-sample over the particles: their error grows with `Trace.fill`,
   which every step raises
-  (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient');
+  (after four steps at virtual 8 the bases span 0.75 of 128 particles and depth slopes drift:
+  `experiments/tp_depth.py`);
 * a random init (one that differs between two seeds) is assumed sign-symmetric: it is a parity
   source (true of the registry's Gaussian inits).
 """

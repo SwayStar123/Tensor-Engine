@@ -273,7 +273,8 @@ def _trace_contraction(m: arb_mat) -> arb_mat:
 
 # ----- majorants ------------------------------------------------------------------------------------------------------
 def _majorant_step(x, q, p, g, one):
-    """(17): one normalisation, n = 4 (0.289 > 1/sqrt(12), 1.1e-6 >= eps / (m + eps))."""
+    """The majorant recursion over one normalisation (a row or a column pass), n = 4 (0.289 > 1/sqrt(12), 1.1e-6 >=
+    eps / (m + eps))."""
     d = one / (one - g / 4)
     h = arb("0.289") * q + g / 4 + q * q * d / 16
     x = (x + p * q * d / 4) * (one / (one - h))
@@ -284,15 +285,15 @@ def _majorant_step(x, q, p, g, one):
 
 @functools.cache
 def _majorant_series():
-    """(19)'s w_k (all components, with the 2e-17 allowance at 0.7) and the grand-mean component's, after 39
-    normalisations from (16), and W(0.7), G(0.7)."""
+    """The majorant series w_k (all components, with the 2e-17 allowance at 0.7) and the grand-mean component's, after
+    39 normalisations from the start (lam, (lam + t) / 2, 0, 0), and their values W(0.7), G(0.7)."""
     saved = ctx.cap
     ctx.cap = SERIES
     try:
         one, t = arb_series([1]), arb_series([0, 1])
         c = arb("0.578")
         lam = [arb(0), arb(1)]
-        for k in range(2, SERIES):             # (15)
+        for k in range(2, SERIES):             # the start's series lam_k
             lam.append((c * lam[k - 1] + sum((lam[i] * lam[k - 1 - i] for i in range(1, k - 1)), arb(0)) / 4) / k)
         lam = arb_series(lam)
         state = (lam, (lam + t) / 2, arb_series([0]), arb_series([0]))
@@ -328,7 +329,7 @@ def _chi12_moment(k: int, sigma) -> arb:
 
 
 def _chi12_tail(p: int, lam, r, sigma) -> arb:
-    """(32): E[t^p e^(lam t); t > r], infinite where its denominator is not positive."""
+    """E[t^p e^(lam t); t > r], infinite where its denominator is not positive."""
     den = r / sigma ** 2 - lam - (11 + p) / r
     if not den > 0:
         return arb("inf")
@@ -349,7 +350,7 @@ def _power(a, p: int, n: int) -> list:
 
 
 def _angular(a, ratio: dict, p: int, k: int) -> arb:
-    """(29): over the compositions of k into p parts, prod a_j times the two smallest ratios (one for p = 1)."""
+    """Over the compositions of k into p parts, prod a_j times the two smallest ratios (one for p = 1)."""
     total = arb(0)
     for parts in _compositions(k, p):
         term = arb(1)
@@ -362,7 +363,7 @@ def _angular(a, ratio: dict, p: int, k: int) -> arb:
 
 
 def _ratios(a, ell: dict) -> dict:
-    """(28): r_j = min(1, ell_j / (a_j sqrt(E chi_12^(2j))))."""
+    """The angular ratios r_j = min(1, ell_j / (a_j sqrt(E chi_12^(2j))))."""
     out = {}
     for j, norm in ell.items():
         r = norm / (a[j] * _chi12_moment(2 * j, arb(1)).sqrt())
@@ -419,7 +420,7 @@ class _Bounds:
         return sum((cf * _chi12_tail(4, arb(4 * m), self.r, self.s) for m, cf in enumerate(poly)), arb(0)) / self.r ** 4
 
     def tail(self, a, ratio, p: int, a_r) -> arb:
-        """(29)-(31): the even degrees >= 12 of (series a)^p on t <= R* (angular to 24, scalar to 48, then a(R*))."""
+        """The even degrees >= 12 of (series a)^p on t <= R* (angular to 24, scalar to 48, then a(R*))."""
         total = sum((self.moment(k) * _angular(a, ratio, p, k) for k in range(12, 25, 2)), arb(0))
         powered = _power(a, p, 49)
         total += sum((self.moment(k) * powered[k] for k in range(26, 49, 2)), arb(0))
@@ -437,12 +438,13 @@ class _Bounds:
         return inner + self.out_const(self.vmax) + self.out_poly([arb(0)] + [x / 4 for x in self.mean[1:DEGREE + 1]])
 
     def u_series(self, lin) -> list:
-        """(26) with the linear term scaled: u's coefficient majorant 2 lin D* + D*^2."""
+        """u's coefficient majorant 2 lin D* + D*^2."""
         square = _power(self.d, 2, SERIES - 1)
         return [2 * lin * x + y for x, y in zip(self.d, square)]
 
     def u_power(self, p: int, lin, ell: dict | None) -> tuple[arb, arb]:
-        """(tail, complement) of u^p, u = (q - q0) / ||S||: (30) for p = 1, (29) with u's own ratios above;
+        """(tail, complement) of u^p, u = (q - q0) / ||S||: for p = 1 its linear term plus its square's angular
+        bound at G's ratios, above with u's own ratios;
         |u|^p <= Gamma^2p + 1 (q / ||S|| <= Gamma^2, q0 / ||S|| <= 1)."""
         u = self.u_series(lin)
         u_r = 2 * lin * self.d_r + self.d_r ** 2
@@ -793,7 +795,7 @@ def _roots(iters: int, eps: float, sigma: float, coords: tuple) -> tuple[arb, ar
              + rho.sqrt() * bound.out_gamma(1) + bound.out_const(arb(2))
              + bound.out_poly([rho * x / 2 + rho ** 2 * y / 8 + rho ** 3 * z / 16 for x, y, z in zip(*taylor)]))
     polynomial = _at(p3, sigma) + _plusminus(tail + outer)
-    # sqrt(1 + u') = 1 + P3(u') - R, 0 <= R <= 5 u'^4 / 16 (38); E[u'^4; t <= R*] from u^4's coefficients and tail
+    # sqrt(1 + u') = 1 + P3(u') - R, 0 <= R <= 5 u'^4 / 16; E[u'^4; t <= R*] from u^4's coefficients and tail
     quartic = rho ** 4 * (_at(cs["u4"], sigma) + parts[4][0] + bound.out_poly(_power(u, 4, DEGREE + 1)))
     low = 1 + polynomial.lower() - 5 * quartic.upper() / 16
     root = (q0 * c.g).sqrt() * arb(low).union(arb(1 + polynomial.upper()))

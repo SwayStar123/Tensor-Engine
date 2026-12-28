@@ -629,11 +629,12 @@ def _ratios(axis: str, ratio: float) -> dict:
 
 
 # The base eps relative to the position-summed loss's gradient at the run's base seq (calibrated at batch 1 x 1
-# position, findings 2026-10-02), i.e. base_eps / seq on the mean loss, times each rule's eps exponent. Small enough to
-# leave every rule's damped quantity alone, but well above float32's unit roundoff (1.2e-7) relative to it: a damping
-# below the arithmetic's noise is not resolved. SOAP at a rank-one gradient needs it: the float32 gradient is rank one
-# only to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes every such
-# noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
+# position: SOAP's rank-one step norm is 1.7-2.0 at 1e-6 and 1.000 at 1e-4, widths 64-1024), i.e. base_eps / seq on the
+# mean loss, times each rule's eps exponent. Small enough to leave every rule's damped quantity alone, but well above
+# float32's unit roundoff (1.2e-7) relative to it: a damping below the arithmetic's noise is not resolved. SOAP at a
+# rank-one gradient needs it: the float32 gradient is rank one only to ~1e-7 relative and the rotation adds ~1e-7
+# ||G||_F per coordinate; Adam in the rotated basis makes every such noise coordinate above eps O(1) or larger, so at
+# eps / ||G||_F ~ 1e-13 the step is dense and huge.
 BASE_EPS = 1e-4
 DEFAULT_RATIOS = (1, 2, 4)
 STACK_RATIOS = (2, 4, 8)        # a stack's ratios of a base depth of 1: from 2 blocks (`module_conformance`)
@@ -2730,7 +2731,7 @@ _FORKING = Lock()       # torch's thread count is held at one across one `_own_r
 # `module_conformance`'s ``own_row_budget``): the longest own row timed in a release part, DeepSeek-V4.1 experts'
 # enc.0.moe.body.w_down read serially in 2,994 s on a 4-core VM, times a margin of 4 for VM variance (up to 30 %) and
 # a worker's lost share of the cores; own rows are symbolic (no torch op), so one torch thread does not slow them
-# (findings_log 2026-12-02).
+# (Llama dense's 39 own rows dispatched 0 torch ops).
 OWN_ROW_BUDGET = 12_000.0
 
 

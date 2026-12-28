@@ -121,7 +121,8 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
     f"The executed quintic ({NEWTON_SCHULZ_STEPS} steps) is not monotone: its singular-value map p has "
     f"p'({QUINTIC_DECREASING_AT}) < 0, and A = diag(1, {QUINTIC_WITNESS[0]}), B = diag(1, {QUINTIC_WITNESS[1]}) give "
     "<NS(A) - NS(B), A - B>_F < 0 (their small singular values map to {:.3f} and {:.3f}); its mean response under "
-    "noise can be indefinite (findings 2026-10-31).".format(*_witness_values())))
+    "noise can be indefinite (fixed-memory Muon's 2x2 susceptibility has a negative eigenvalue at eps0 = 1e-4, "
+    "enclosed by `python -m experiments.muon_susceptibility cert`).".format(*_witness_values())))
 POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "exact polar factor monotone",
     "P(A) = U V^T over A's nonzero singular values is a subgradient of the nuclear norm (||P(A)||_op <= 1, <P(A), A> = "

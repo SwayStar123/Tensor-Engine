@@ -49,11 +49,12 @@ QUERY_SHARED_INPUT = Stated(
     "uniform attention over independent positions given their Gaussian feature covariance, with independent Gaussian "
     "key and value maps of one input and an independent output cotangent with zero between-sequence covariance. "
     "The query transport reads E tr(J_t R J_u R) = (a + b) tr(J_t J_u) + b tr(J_t) tr(J_u) within a sequence "
-    "by Isserlis (findings 2026-11-19)")
-# what execution leaves unconfirmed on the rows, stated where the rows have the structure (findings 2026-11-06)
+    "by Isserlis (on paper), a = E[(tr Sigma)^2] / (E tr Sigma)^2, b = E[tr(Sigma^2)] / (E tr Sigma)^2")
+# what execution (Monte Carlo of the first-step statistics at T = 4 to 8) leaves unconfirmed on the rows, stated
+# where the rows have the structure
 CONSTANT_KEY_UNCONFIRMED = Stated(
     "constant-key rows unconfirmed",
-    "a constant (zero) key's score class, measured at T = 4 (findings 2026-11-06): the executed key-slot gradient lies "
+    "a constant (zero) key's score class, measured at T = 4: the executed key-slot gradient lies "
     "midway between this rule and a Gaussian-key reading, and the rule's effects on the key projection's gradient RMS "
     "and on the key and value projections' step coherence are not confirmed (the value projection's is nearer the "
     "Gaussian-key reading); the query projection's step coherence does not depend on it")
@@ -61,12 +62,12 @@ MASKED_ROWS_UNCONFIRMED = Stated(
     "masked-row effects unconfirmed",
     "a fixed mask's visible-key matrix: where it moves a first-step statistic by less than the score-row law's error, "
     "execution does not confirm the move (measured at T = 4 to 8: the value projection's step coherence under a causal "
-    "or sliding-window mask, the query projection's gradient RMS under a window over eight keys; findings 2026-11-06). "
+    "or sliding-window mask, the query projection's gradient RMS under a window over eight keys). "
     "A blanket flag: the engine does not know which statistics fall below that error")
 QUERY_CORRELATION_UNCONFIRMED = Stated(
     "query cross-row correlation unconfirmed",
     "with every key visible to every query, the query gradient's predicted cross-row correlation where no loss "
-    "gradient is shared (i.i.d. targets: 0.7-1.2%, measured at T = 4; findings 2026-11-06) is below the score-row "
+    "gradient is shared (i.i.d. targets: 0.7-1.2%, measured at T = 4) is below the score-row "
     "law's error, and execution does not confirm it over uncorrelated rows; on these rows the query projection's step "
     "coherence reads none of that correlation. A blanket flag on every fully visible row set: the rows do not know "
     "whether a loss gradient is shared")
@@ -581,7 +582,8 @@ _SANDWICH = ((1, "i", "j", "ij"), (-1, "i", "bj", "ib"), (-1, "ia", "j", "aj"), 
 class ScoreRows:
     """Second moments of a score gradient dS_t = A_t dP_t (A_t = diag P_t - P_t P_t^T over row t's visible keys) for
     dP_ts = dO_t . v_s: E[dS_t dS_u^T] = Lambda_tu D_tu, D_tt = E[A_t V A_t] and D_tu = E[A_t] V E[A_u] (V the values'
-    position covariance), enclosed under the row law (`RowLaw`, `SCORE_ROWS`; findings 2026-10-24)."""
+    position covariance), enclosed under the row law (`RowLaw`, `SCORE_ROWS`; checked by Monte Carlo in
+    `tests/test_score_row_law.py`)."""
     stated = SCORE_ROWS                 # the law it rests on (`StepContext.state`)
     law: RowLaw
     # E Sum_k dS_k^2 per unit dP variance at Lambda = V = I, from the claim's row polynomial.
