@@ -194,19 +194,21 @@ def certify(call: LexSolve, label: str) -> Certificate:
     order = [index[v] for v in call.order if v not in call.pinned]
     fixed = {i: call.solution[call.variables[i]] for i in pins + order}
     levels = [Fraction(0)] * len(call.desiderata)
-    try:        # the usual case: x* satisfies every desideratum
-        plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
-        held = Polyhedron(_exact_rows(call, index) + plain, n).maximize({}, fixed).optimal
-        if held:
-            carriers(_exact_rows(call, index) + plain, n, fixed, disjunctions)
-    except NoAlternatives:      # no alternative of some desideratum holds at x*
-        held = False
-    if not held:
+    plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
+    base = _exact_rows(call, index)
+    rows = base + plain
+    chosen = None
+    if Polyhedron(rows, n).maximize({}, fixed).optimal:
+        try:        # Keep the first feasible piece. The core decides acceptance.
+            chosen = carriers(rows, n, fixed, disjunctions) if disjunctions else []
+        except NoAlternatives:
+            pass
+    if chosen is None:
         levels = _levels(call)
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
-    rows = _exact_rows(call, index) + plain
+        rows = base + plain
+        chosen = carriers(rows, n, fixed, disjunctions)
     base_row_count = len(rows)
-    chosen = carriers(rows, n, fixed, disjunctions)     # the core decides acceptance; these only select candidates
     rows += chosen
     point = complete_point(rows, n, fixed)
     steps, prefix = [], {i: fixed[i] for i in pins}
