@@ -185,27 +185,16 @@ def _narrow_input():
     return g
 
 
-def test_large_overlaps_that_stay_flat_hold(monkeypatch):
+def test_large_overlaps_that_stay_flat_hold():
     """On a graph built for it (`_narrow_input`), 256 rows per step on a 16-dim input: W's rows lead their overlaps
     (nu > 10) at every width, but nu does not move along width, so the premise is confirmed and W's own row stays
     two-sided, stating it. The MLP's hidden matrix at 512 rows, whose input passes a ReLU, drifts (about -0.18) within
     reach of the allowance: undecided at 4 seeds."""
     base, kwargs = {"in": 16, "d": 16, "out": 16}, dict(batch=256, seq=1, seeds=8)
-    graph = validate.at_measurement(_narrow_input(), base, {}, batch=256, seq=1)
-    d = derive_for(graph, ADAM, init_independent_of=("depth",))
-    measured, measure = [], validate.measure
-
-    def observe(*args, **options):
-        result = measure(*args, **options)
-        measured.append(result[3].alignment["W"])
-        return result
-
-    # Read nu from the same first-step measurement that conformance gates.
-    with monkeypatch.context() as patch:
-        patch.setattr(validate, "measure", observe)
-        checks = conformance(graph, ADAM, "width", (1, 2, 4), base, gradient_scale="init", derivation=d, **kwargs)
-    assert min(map(min, measured[-1])) > 10
-    own = next(c for c in checks if (c.quantity, c.name) == ("own", "W"))
+    _, _, _, executed = validate.measure(_narrow_input(), ADAM, "width", (1, 2, 4), base, {}, **kwargs)
+    assert min(map(min, executed.alignment["W"])) > 10
+    own = next(c for c in conformance(_narrow_input(), ADAM, "width", (1, 2, 4), base, gradient_scale="init",
+                                      **kwargs) if (c.quantity, c.name) == ("own", "W"))
     assert own.undetermined is None and FIRST_STEP_ALIGNMENT in own.stated
     hidden = next(c for c in conformance(mlp(), ADAM, "width", (1, 2, 4), BASE, batch=512, seq=1, seeds=4,
                                          gradient_scale="init") if (c.quantity, c.name) == ("own", HIDDEN))
@@ -301,11 +290,11 @@ def test_module_alignment_reads_the_training_forward(monkeypatch):
             read.extend(x for op in validate.param_uses(graph, name) for x in inputs(op))
         return overlaps(graph, name, inputs, size)
 
+    monkeypatch.setattr(validate, "_alignment_overlaps", recording)
     example = lambda model: (torch.randn(64, 8),)  # noqa: E731
     traced = trace(_Dropped, example, (16, 32), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     assert validate.states_first_step_alignment(d.params["fc.weight"])
-    monkeypatch.setattr(validate, "_alignment_overlaps", recording)
     validate.module_conformance(_Dropped, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(1, 2, 4), seeds=2)
     assert len(read) == 6
     assert all(0.4 < (x == 0).double().mean().item() < 0.6 for x in read)
