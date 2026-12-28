@@ -10,7 +10,6 @@ import TensorEngine.Proofs.DyckTracking.ReuseWitness
 import TensorEngine.Proofs.DyckTracking.RootWitness
 import TensorEngine.Proofs.DyckTracking.Source
 import TensorEngine.Proofs.DyckTracking.SqrtWitness
-import TensorEngine.Proofs.DyckTracking.Witness
 open MeasureTheory
 open ProbabilityTheory
 open Matrix
@@ -218,31 +217,36 @@ def dyck_reuse_witness_identity : Prop :=
   FreeReusable liUsage 3 ∧ (∀ n : PosProfile Bool, ∀ j < 3, 0 < pivot liUsage n j) ∧ FreeReusable liUsage 4 ∧
     ∀ n : PosProfile Bool, pivot liUsage n 3 = 0
 
-/-- For a moment-free reusable prefix with pseudo-Lipschitz gates, allowing arbitrary exact input relations, the Yang normal equations on all earlier opposite uses admit a solution bounded at every profile entrywise by the original pair's refocusing sum times a polynomial in the prefix refocusing mass. The retained solution (edge ratio included) gives the actual population shift almost surely and is bounded on each finite Dyck region by a common constant times the sum over all original roots. No positive pivot assumption or restriction on which relation members are read. Population only, not a sampling rate.
-    Used by: No rule reads it: bounds the Convention II population coefficients under reuse with zero pivots. -/
+/-- With moment-free pseudo-Lipschitz gates, arbitrary reuse and zero pivots, a solution on all opposite uses obeys pairwise tree bounds polynomial in the refocusing mass. Retained Yang links give the population shift a.s. and are bounded on each finite Dyck region by a constant times the all-root sum.
+    Used by: No rule reads it: Convention II population bounds. -/
 def dyck_reuse_zero_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
-    FreeReusable U K → (∀ j < K, PolyLip (gate₀ U j)) →
-      (∀ k < K, AllRoots.TreeBound U K k) ∧
-      ∀ R : ℝ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ), ∀ k (hk : k < K),
-        AllRoots.Normal U n K k (AllRoots.retainedLink U n K k) ∧
-        (∀ᵐ ξ ∂stdPi K, rowAt U n K ξ ⟨k, hk⟩ = hatAt U n K k ξ +
-          ∑ r ∈ U.partners k, AllRoots.retainedLink U n K k r * xAt U n K r ξ) ∧
-        ∀ t, |AllRoots.retainedLink U n K k t| ≤ B * ∑ r ∈ U.partners k, U.refocusSum n k r
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K : ℕ}
+    {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage K)
+    (hd_pl_gates : ∀ j < K, PolyLip (gate₀ hd_usage j)),
+      (∀ k (hd_program_index : k < K), AllRoots.TreeBound hd_usage K k) ∧
+      ∀ R : ℝ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion hd_usage K (R : WithTop ℝ),
+        ∀ k (hk : k < K),
+        AllRoots.Normal hd_usage n K k (AllRoots.retainedLink hd_usage n K k) ∧
+        (∀ᵐ ξ ∂stdPi K, rowAt hd_usage n K ξ ⟨k, hk⟩ = hatAt hd_usage n K k ξ +
+          ∑ r ∈ hd_usage.partners k, AllRoots.retainedLink hd_usage n K k r * xAt hd_usage n K r ξ) ∧
+        ∀ t, |AllRoots.retainedLink hd_usage n K k t| ≤ B * ∑ r ∈ hd_usage.partners k, hd_usage.refocusSum n k r
 
-/-- Two matrices, seven steps. The first three pivots are positive; step 3 has zero pivot. The first transpose of the second matrix reads only step 3, yet its retained coefficients on steps 1 and 2 are -1 and 1 despite zero tree sums at these roots. Both are read later. The step 5 coefficients vanish. Every profile belongs to the unit Dyck region although the edge ratio at step 5 diverges along the wide profiles.
-    Used by: No rule reads it: exhibits the need to sum over roots for retained coefficients. -/
+/-- Reading only a zero pivot gives links -1 and 1 on two retained roots with empty tree sets. Both roots are read later. All profiles lie in the unit region despite an unbounded edge ratio at step 5.
+    Used by: No rule reads it: the retained bound needs other roots. -/
 def dyck_reuse_zero_witness_identity : Prop :=
-  FreeReusable AllRoots.cancelUsage 7 ∧ (∀ j < 7, PolyLip (gate₀ AllRoots.cancelUsage j)) ∧
+  FreeReusable AllRoots.cancelUsage 7 ∧
+    (∀ j (hd_program_index : j < 7), PolyLip (gate₀ AllRoots.cancelUsage j)) ∧
     AllRoots.cancelUsage.reads 3 = ∅ ∧ AllRoots.cancelUsage.reads 4 = {3} ∧
     AllRoots.cancelUsage.reads 6 = {1,2} ∧
-    (∀ n : PosProfile (Fin 2), n ∈ DyckRegion AllRoots.cancelUsage 7 1 ∧
-      (∀ j < 3, 0 < pivot AllRoots.cancelUsage n j) ∧ pivot AllRoots.cancelUsage n 3 = 0 ∧
-      AllRoots.basisAt AllRoots.cancelUsage n 4 = {1,2} ∧
-      AllRoots.cancelUsage.refocusSum n 4 1 = 0 ∧ AllRoots.cancelUsage.refocusSum n 4 2 = 0 ∧
-      (AllRoots.retainedLink AllRoots.cancelUsage n 7 4 1 = -1 ∧
-        AllRoots.retainedLink AllRoots.cancelUsage n 7 4 2 = 1) ∧
-      ∀ t, AllRoots.retainedLink AllRoots.cancelUsage n 7 5 t = 0) ∧
+    (∀ hd_positive_profile : PosProfile (Fin 2), hd_positive_profile ∈ DyckRegion AllRoots.cancelUsage 7 1 ∧
+      (∀ j (hd_program_index : j < 3), 0 < pivot AllRoots.cancelUsage hd_positive_profile j) ∧
+      pivot AllRoots.cancelUsage hd_positive_profile 3 = 0 ∧
+      AllRoots.basisAt AllRoots.cancelUsage hd_positive_profile 4 = {1,2} ∧
+      AllRoots.cancelUsage.refocusSum hd_positive_profile 4 1 = 0 ∧
+      AllRoots.cancelUsage.refocusSum hd_positive_profile 4 2 = 0 ∧
+      (AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 4 1 = -1 ∧
+        AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 4 2 = 1) ∧
+      ∀ t, AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 5 t = 0) ∧
     Filter.Tendsto (fun j => AllRoots.cancelUsage.edgeRatio 5 (wideProfile j)) Filter.atTop Filter.atTop
 
 end TensorEngine
