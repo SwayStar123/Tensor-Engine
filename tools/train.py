@@ -1,0 +1,949 @@
+"""The merge train, resumable: `python tools/train.py start N BRANCH [BRANCH ...]` pins origin/master and the branch
+tips, checks master's copy of this file out under ~/train/N/runner (``TRAIN_HOME`` moves ~/train) and starts it as a
+systemd unit (`--foreground`: in this shell) running `run N` through the phases, state in ~/train/N/state.json:
+
+- build: squash each branch alone onto master in its own tree (skipped: no review success at its head,
+  `tools/verdict.py`; a conflict; nothing added), then all in order into the train tree.
+- preflight: the `generated` checks on each branch alone and on master, in parallel; a branch failing one master
+  passes is skipped. On the train: rerun the generators of the failed checks (`tools/regen.py --stale`; never a
+  golden), commit what they wrote; refuse if one still fails.
+- cost: each branch's test cost (`tests/suite_budget.py`): its added or changed test files timed on it alone on
+  master beside its changed or deleted ones timed on master, paired; a positive delta beyond its noise band, or a
+  raised `tests/suite_budget.json`, drops it. Land moves the changed units' rows by their paired differences.
+- verify: the pre-merge selection (`tools/premerge.py`: the units the train's change can reach, else the whole
+  suite), checkpointed (`tests/verdicts.py`). Excepted: master's `tests/known_reds.txt`, its baseline
+  and what this train saw fail on master. Each other failure's unit reruns at once on the train (the node passing:
+  flaky), each branch alone and master: master failing it excepts it (reported, never blamed); a branch reproducing
+  it is dropped; else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new
+  round.
+- land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
+  reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
+- postmerge: the whole suite on the pushed master in map mode (`tests/map_mode.py`), storing the coverage map the
+  next trains select from and its tables, the suite budget ratcheted down to them (committed by the next train); a
+  failure marks that master red (~/train/red/<sha>): no train starts on it; tables over the budget mark it over
+  (~/train/over/<sha>, reported: a slowdown through code unchanged tests run, fixed or reverted).
+
+Master's baseline, ~/train/baselines/<sha>.json: the nodes seen failing on that sha twice (once, then on a rerun
+there). First run on a box: nothing to seed. Setup: the box's clone as in CLAUDE.md (venv, elan, core and Lean cache
+built: new trees copy its formal/core/.lake) and `gh auth login` (its own config) for the te/review statuses. The
+systemd unit gets only the start shell's non-secret `ENV` variables (~/train/N/env), so no R2 keys: Lean builds
+locally. Without systemd: `start --foreground` (the whole shell environment) under a detached `boat exec`.
+
+A refusal stops with nothing pushed. The train never resolves a conflict, edits hand-written code or decides a
+finding. `start N --baseline` runs master alone and writes ~/train/N/known_reds.txt (failures that failed again) for a
+reviewed PR. Each train writes a line of ~/train/N/report.txt when it lands and when it ends."""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import premerge     # tools/premerge.py, beside this file in master's copy
+import verdict      # tools/verdict.py, beside this file in master's copy
+
+REMOTE = "origin"
+HOME = Path(os.environ.get("TRAIN_HOME", Path.home() / "train"))
+BASELINES = HOME / "baselines"
+KNOWN_REDS = "tests/known_reds.txt"
+# what the runner's commit may add after verification: data the run measured, read by no shipped rule
+# the post-merge run's measurements (``TABLES_HOME``) and the runner's commit's
+BUDGET = "tests/suite_budget.json"
+MEASURED = ("tests/file_times.json", "tests/file_memory.json", BUDGET)
+TABLES = (*MEASURED, KNOWN_REDS)
+# build state that survives a checkout: Lake rebuilds on content hashes
+KEEP = ["formal/.lake", "formal/core/.lake", "formal/core/lake-manifest.json"]
+COPY = ("formal/core/.lake",)       # what a new tree copies from the repository's checkout (a copy: never shared)
+TRAILER = re.compile(r"^(Co-Authored-By|Claude-Session|Signed-off-by):.*$", re.M | re.I)
+PHASES = ("build", "preflight", "cost", "verify", "land", "postmerge")
+REDS = HOME / "red"        # <sha>: the nodes that master's post-merge run failed twice
+OVER = HOME / "over"       # <sha>: why that master's post-merge tables are over the suite budget
+RUNNING = HOME / "postmerge"    # <sha>: that master's post-merge run has not finished; no train starts on it
+TABLES_HOME = HOME / "tables"   # <sha>/: the tables of that master's post-merge run
+STALLS = 2      # segments in a row that add no verdict before the run counts as not finishing
+OVER_EXIT = 3   # `tests.suite_budget check`'s exit code for tables over the budget
+REFUSED = 2     # the exit code of a refusal, which is final: the unit does not restart on it
+MOVES = 3       # re-squashes onto a moved master before the train gives up
+TEST_FILE = re.compile(r"tests/test_\w+\.py")
+BUDGET_GATE = "tests/test_file_times.py::test_the_tables_stay_within_the_suite_budget"
+BEHAVIOUR = "tests/test_behaviour_dump.py"      # the derivation golden's check, rerun after any re-squash that overlaps
+# what the systemd unit's environment keeps from the start shell (~/train/N/env): never a secret
+ENV = re.compile(r"PATH|HOME|LANG|LC_\w+|VIRTUAL_ENV|ELAN_HOME|TRAIN_HOME")
+
+
+class Refused(Exception):
+    """The train stops here with nothing pushed."""
+
+
+def run(cmd: list[str], cwd: Path, env: dict | None = None, log: Path | None = None) -> subprocess.CompletedProcess:
+    if log is None:
+        return subprocess.run(cmd, cwd=cwd, env=env, text=True, capture_output=True)
+    with log.open("a", encoding="utf-8") as out:
+        return subprocess.run(cmd, cwd=cwd, env=env, text=True, stdout=out, stderr=subprocess.STDOUT)
+
+
+def git(cwd: Path, *args: str) -> str:
+    done = run(["git", *args], cwd)
+    if done.returncode:
+        raise RuntimeError(f"git {' '.join(args)} failed in {cwd}: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def say(n: int, text: str) -> None:
+    print(f"train {n}: {text}", flush=True)
+
+
+class Train:
+    def __init__(self, n: int):
+        self.n, self.dir = n, HOME / str(n)
+        self.state_file = self.dir / "state.json"
+        self.state = json.loads(self.state_file.read_text(encoding="utf-8"))
+        self.repo, self.tree, self.logs = Path(self.state["repo"]), self.dir / "tree", self.dir / "logs"
+        self.trees = self.dir / "trees"     # each branch alone on master, a prefix, master
+
+    @property
+    def verdicts(self) -> Path:
+        return self.dir / f"verdicts-{self.state.get('round', 1)}.jsonl"
+
+    def save(self) -> None:
+        temp = self.state_file.with_suffix(".tmp")
+        temp.write_text(json.dumps(self.state, indent=1), encoding="utf-8")
+        os.replace(temp, self.state_file)
+
+    def env(self, tree: Path) -> dict:
+        path = os.pathsep.join(filter(None, [str(tree), os.environ.get("PYTHONPATH")]))
+        return {**os.environ, "PYTHONPATH": path, "DISK_CACHE_ROOT": str(self.dir / "cache" / tree.name)}
+
+    def master(self) -> str:
+        git(self.repo, "fetch", REMOTE, "master")
+        return git(self.repo, "rev-parse", f"{REMOTE}/master")
+
+    def unmoved(self, refusal: str) -> None:
+        if (master := self.master()) != self.state["base"]:
+            raise Refused(f"{refusal}: {REMOTE}/master is {master[:10]}, the train's base {self.state['base'][:10]}")
+
+    def as_built(self) -> None:
+        """The train tree is the commit build made, with no tracked file modified."""
+        head = git(self.tree, "rev-parse", "HEAD")
+        if head != self.state["built"] or git(self.tree, "status", "--porcelain", "--untracked-files=no"):
+            raise Refused(f"tree mismatch: {self.tree} is not the built {self.state['built'][:10]} (HEAD {head[:10]}"
+                          ", or modified files)")
+
+    def python(self, tree: Path, *args: str, log: Path | None = None) -> subprocess.CompletedProcess:
+        return run([sys.executable, *args], tree, self.env(tree), log)
+
+    # trees
+
+    def checkout(self, tree: Path, commit: str) -> None:
+        """``tree`` at ``commit``, clean but for the build state."""
+        if not tree.exists():
+            git(self.repo, "worktree", "add", "--detach", str(tree), commit)
+            for path in COPY:
+                if (self.repo / path).exists():
+                    shutil.copytree(self.repo / path, tree / path, symlinks=True)
+        git(tree, "checkout", "--detach", "--force", commit)
+        git(tree, "clean", "-fdx", *(arg for path in KEEP for arg in ("-e", path)))
+
+    def squash(self, tree: Path, branch: str) -> str | None:
+        """Squash ``branch`` onto ``tree``'s HEAD as one commit; why not, when it does not."""
+        tip = self.state["tips"][branch]
+        done = run(["git", "merge", "--squash", tip], tree)
+        if done.returncode:
+            paths = git(tree, "diff", "--name-only", "--diff-filter=U").split()
+            git(tree, "reset", "--hard", "HEAD")
+            return f"conflict in: {' '.join(paths)}" if paths else done.stderr.strip()
+        if run(["git", "diff", "--cached", "--quiet"], tree).returncode == 0:
+            return "adds nothing"
+        git(tree, "commit", "-m", self.message(branch, tip))
+        return None
+
+    def compose(self, tree: Path, branches: list[str]) -> list[list[str]]:
+        """``tree`` at the base with ``branches`` squashed in order (a conflicting one skipped): [branch, commit]."""
+        self.checkout(tree, self.state["base"])
+        squashed = []
+        for branch in branches:
+            if reason := self.squash(tree, branch):
+                self.state["skipped"][branch] = reason
+            else:
+                squashed.append([branch, git(tree, "rev-parse", "HEAD")])
+        return squashed
+
+    def message(self, branch: str, tip: str) -> str:
+        span = f"{self.state['base']}..{tip}"
+        subjects = git(self.repo, "log", "--no-merges", "--reverse", "--format=%s", span).splitlines()
+        bodies = git(self.repo, "log", "--no-merges", "--format=%B", span)
+        trailers = {line.lower(): line for line in map(str.strip, bodies.splitlines()) if TRAILER.match(line)}
+        parts = [subjects[0]] if len(subjects) == 1 else [branch, "\n".join(f"- {s}" for s in subjects)]
+        return "\n\n".join([*parts, "\n".join(trailers.values())]).strip() + "\n"
+
+    def core(self, tree: Path, tag: str) -> None:
+        log = self.logs / f"core-{tag}.log"
+        if self.python(tree, "tools/build_core.py", log=log).returncode:
+            raise Refused(f"core build failed: see {log}")
+
+    # build
+
+    def build(self) -> None:
+        self.unmoved("stale base")
+        self.logs.mkdir(parents=True, exist_ok=True)
+        self.state.update(skipped={}, alone={}, generated=False)
+        for k, (branch, tip) in enumerate(self.state["tips"].items()):
+            if unreviewed := verdict.missing(self.repo, self.state["base"], tip):
+                self.state["skipped"][branch] = f"no {' or '.join(unreviewed)} success at {tip[:10]}"
+                continue
+            alone = self.trees / f"b{k}"
+            self.checkout(alone, self.state["base"])
+            if reason := self.squash(alone, branch):
+                self.state["skipped"][branch] = reason
+            else:
+                self.state["alone"][branch] = [str(alone), git(alone, "rev-parse", "HEAD")]
+        self.state["train"] = self.compose(self.tree, list(self.state["alone"]))
+        if not self.state["train"] and not self.state["baseline"]:
+            raise Refused("no branch squashed")
+        if self.state["baseline"]:
+            self.core(self.tree, "build")
+        self.state["built"] = git(self.tree, "rev-parse", "HEAD")
+
+    # preflight
+
+    def preflight(self) -> None:
+        self.unmoved("stale base")
+        alone = {branch: Path(tree) for branch, (tree, _) in self.state["alone"].items()}
+        for tree in alone.values():
+            self.core(tree, tree.name)
+        runs = {tree.name: (tree, None) for tree in alone.values()} | {"master": (self.master_tree(), None)}
+        checks = finished(self.parallel(runs, "generated"), runs, "generated")
+        self.on_master(set(checks["master"]["failed"]), None, "generated")
+        excepted, stale = self.excepted(), {}
+        for branch, tree in alone.items():
+            if failed := sorted(set(checks[tree.name]["failed"]) - excepted):
+                stale[branch] = f"stale generated files alone on master: {', '.join(failed)} " \
+                                f"(see {self.logs / f'generated-{tree.name}.log'})"
+        kept = [branch for branch in alone if branch not in stale]
+        for branch in kept:
+            self.state["skipped"].pop(branch, None)     # a conflict with a stale branch is tried again
+        self.state["train"] = self.compose(self.tree, kept)     # (also undoes an assemble cut short)
+        self.state["skipped"].update(stale)
+        if not self.state["train"]:
+            raise Refused("no branch squashed")
+        self.state["generated"] = self.assemble(self.tree, "train")
+        self.state["built"] = git(self.tree, "rev-parse", "HEAD")
+
+    # cost
+
+    def cost(self) -> None:
+        """Each branch's test cost (`tests.suite_budget.costs`): the test files it adds or changes timed on the branch
+        alone on master beside those it changes or deletes timed on master, in one paired run; a branch above its
+        noise band, or raising `tests/suite_budget.json`, is dropped with its number before verification."""
+        if "dropping" in self.state:
+            self.rebuild(round_=False)      # a drop cut short
+        self.unmoved("stale base")
+        self.as_built()
+        files, refused, self.state["costs"] = {}, {}, {}
+        (self.logs / "cost-files.json").unlink(missing_ok=True)
+        for branch, _ in self.state["train"]:
+            tree, commit = self.state["alone"][branch]
+            changed = git(self.repo, "diff", "--name-status", "--no-renames", self.state["base"], commit).splitlines()
+            paths = {path for _, path in map(str.split, changed)}
+            if BUDGET in paths and (raises := self.budget_raised(Path(tree))):
+                refused[branch] = f"raises {BUDGET}: {', '.join(raises)}"
+            tested = {path for path in paths if TEST_FILE.fullmatch(path)}
+            if helpers := sorted(p for p in paths if p.startswith("tests/") and not TEST_FILE.fullmatch(p)):
+                tested |= self.helper_readers(Path(tree), helpers)
+            if tested:
+                files[branch] = [str(self.logs / f"cost-{Path(tree).name}.jsonl"), sorted(tested)]
+        runs = {Path(self.state["alone"][branch][0]).name: (Path(self.state["alone"][branch][0]), tested)
+                for branch, (_, tested) in files.items()}
+        if files:
+            runs["master"] = (self.master_tree(), sorted({path for _, tested in files.values() for path in tested}))
+            finished(self.parallel(runs, "cost"), runs, "cost")
+            for entry in files.values():
+                entry[0] = entry[0] if Path(entry[0]).exists() else "-"       # none of its files there
+            (listed := self.logs / "cost-files.json").write_text(json.dumps(files), encoding="utf-8")
+            verdict = json.loads(self.budget_tool("costs", str(listed), self.cost_master()))
+            self.state["costs"] = verdict["costs"]
+            refused |= verdict["refused"]
+        if refused:
+            self.state["dropping"] = refused
+            self.save()
+            say(self.n, f"dropping {', '.join(refused)}: test cost above its noise band or a raised budget")
+            self.rebuild(round_=False)
+
+    def helper_readers(self, tree: Path, helpers: list[str]) -> set[str]:
+        """The test files whose cost a change of test helpers or data (``helpers``) can move: those importing a helper
+        module (transitively), and those the coverage map has reading a data file or naming it."""
+        index = premerge.Index(tree)
+        modules = {path for path in helpers if path in index.modules}
+        found = {path for path in index.closure(modules) if TEST_FILE.fullmatch(path)}
+        data, _ = premerge.latest(self.repo, self.state["base"])
+        for path in set(helpers) - modules:
+            units = (data or {}).get("units", {})
+            found |= {premerge.schedule.file_of(unit) for unit, read in units.items() if path in read}
+            named = run(["git", "grep", "-lF", Path(path).name, "--", "tests/test_*.py"], tree)
+            found |= set(named.stdout.split())
+        return {path for path in found if (tree / path).exists()}
+
+    def cost_master(self) -> str:
+        return str(master) if (master := self.logs / "cost-master.jsonl").exists() else "-"
+
+    def budget_tool(self, *args: str) -> str:
+        """`python -m tests.suite_budget ARGS` in master's copy (the runner's): its output."""
+        done = run([sys.executable, "-m", "tests.suite_budget", *args], Path(self.state["runner"]),
+                   {**os.environ, "PYTHONPATH": self.state["runner"]})
+        if done.returncode:
+            raise RuntimeError(f"tests.suite_budget {' '.join(args)} failed: {done.stdout}{done.stderr}")
+        return done.stdout
+
+    def budget_raised(self, tree: Path) -> list[str]:
+        """What ``tree``'s budget raises over the base's (a budget only lowers; a wider band is the owner's call)."""
+        if not (tree / BUDGET).exists():
+            return ["deletes it"]
+        (base := self.logs / "budget-base.json").write_text(
+            git(self.repo, "show", f"{self.state['base']}:{BUDGET}"), encoding="utf-8")
+        return json.loads(self.budget_tool("raised", str(base), str(tree / BUDGET)))
+
+    def assemble(self, tree: Path, tag: str) -> bool:
+        """Build ``tree``'s core; rerun the generators of its failing `generated` checks (`regen.py --stale`) and
+        commit what they wrote as the runner's commit; whether there is one. Refused when a check still fails."""
+        self.core(tree, tag)
+        check = finished(self.parallel({tag: (tree, None)}, "generated"), [tag], "generated")[tag]
+        if not (stale := sorted(set(check["failed"]) - self.excepted())):
+            return False
+        log = self.logs / f"regen-{tag}.log"
+        outputs = self.python(tree, "tools/regen.py", "--outputs", *stale)
+        if outputs.returncode or self.python(tree, "tools/regen.py", "--stale", *stale, log=log).returncode:
+            raise Refused(f"regen failed: {outputs.stdout}{outputs.stderr} (see {log})")
+        git(tree, "add", "--all", "--", *outputs.stdout.split())
+        if stray := git(tree, "diff", "--name-only") + git(tree, "ls-files", "--others", "--exclude-standard"):
+            raise Refused(f"regen wrote outside its generators' outputs: {' '.join(stray.split())}")
+        if generated := bool(git(tree, "diff", "--cached", "--name-only")):
+            self.core(tree, f"{tag}-rebuild")
+            git(tree, "commit", "-m", f"Train {self.n}: generated files")
+        again = finished(self.parallel({tag: (tree, None)}, "generated-again"), [tag], "generated-again")[tag]
+        if still := sorted(set(again["failed"]) - self.excepted()):
+            raise Refused(f"generated files stale after regen: {', '.join(still)} "
+                          f"(see {self.logs / f'generated-again-{tag}.log'})")
+        return generated
+
+    # runs
+
+    def pytest(self, tree: Path, args: list[str], log: Path) -> subprocess.Popen:
+        with log.open("a", encoding="utf-8") as out:
+            return subprocess.Popen(
+                [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--dist", "loadfile",
+                 "--continue-on-collection-errors", f"--basetemp={self.dir / ('basetemp-' + log.stem)}", *args],
+                cwd=tree, env=self.env(tree), text=True, stdout=out, stderr=subprocess.STDOUT)
+
+    def summary(self, verdicts: Path, tree: Path) -> dict:
+        """Master's reading of ``verdicts`` (the runner's copy of `tests/verdicts.py`, not the train's)."""
+        runner = self.state["runner"]
+        done = run([sys.executable, "-m", "tests.verdicts", "summary", str(verdicts), str(tree)], Path(runner),
+                   {**os.environ, "PYTHONPATH": runner})
+        if done.returncode:
+            raise RuntimeError(f"tests.verdicts summary {verdicts} failed: {done.stdout}{done.stderr}")
+        return json.loads(done.stdout)
+
+    def parallel(self, runs: dict[str, tuple[Path, list[str] | None]], tag: str) -> dict[str, dict | None]:
+        """Run each ``label: (tree, node ids)`` at once (None: the `generated` checks), the workers and memory split;
+        each one's summary, None when it did not finish. Logs: logs/<tag>-<label>.{log,jsonl}."""
+        share = ["-n", str(max(1, self.state["workers"] // len(runs)))]
+        if len(runs) > 1:
+            share.append(f"--memory-budget={self.budget() / len(runs):.1f}")
+        started, results = {}, {}
+        for label, (tree, nodes) in runs.items():
+            verdicts, log = self.logs / f"{tag}-{label}.jsonl", self.logs / f"{tag}-{label}.log"
+            verdicts.unlink(missing_ok=True)
+            log.unlink(missing_ok=True)
+            files = sorted({node.split("::")[0] for node in nodes or () if (tree / node.split("::")[0]).exists()})
+            if nodes is None:
+                selection = ["-m", "generated", "tests"]
+            elif not files:
+                results[label] = {"failed": [], "passed": []}       # none of their files is there
+                continue
+            elif all("::" not in node for node in nodes):
+                selection = files       # whole files
+            else:
+                listed = self.logs / f"{tag}-{label}.nodes"
+                listed.write_text("\n".join(nodes) + "\n", encoding="utf-8")
+                selection = [f"--nodes-from={listed}", *files]
+            started[label] = (self.pytest(tree, [*share, f"--verdicts={verdicts}", *selection], log), tree, verdicts)
+        for label, (process, tree, verdicts) in started.items():
+            ended = process.wait() in (0, 1, 5)
+            summary = self.summary(verdicts, tree) if ended and verdicts.exists() else None
+            results[label] = summary if summary and summary["missing"] == 0 and summary["segments"] else None
+        return results
+
+    def budget(self) -> float:
+        """The suite's default `--memory-budget` here (the runner's `tests.schedule`: the cgroup cap counts)."""
+        code = "from tests import schedule; print(schedule.memory_gib() - schedule.MARGIN_GIB)"
+        done = run([sys.executable, "-c", code], Path(self.state["runner"]),
+                   {**os.environ, "PYTHONPATH": self.state["runner"]})
+        if done.returncode:
+            raise RuntimeError(f"the memory budget: {done.stderr.strip()}")
+        return float(done.stdout)
+
+    def master_tree(self) -> Path:
+        tree = self.trees / "master"
+        if not tree.exists() or git(tree, "rev-parse", "HEAD") != self.state["base"]:
+            self.checkout(tree, self.state["base"])
+        self.core(tree, "master")       # (a build cut short is finished)
+        return tree
+
+    # master's failures
+
+    def baseline(self) -> set[str]:
+        """The nodes failing twice on the base (~/train/baselines/<sha>.json), excepted by every train on it."""
+        path = BASELINES / f"{self.state['base']}.json"
+        return set(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else set()
+
+    def on_master(self, failed: set[str], nodes: list[str] | None, tag: str) -> None:
+        """``failed`` were seen failing on master once: never blamed on this train's branches (reported); rerun there
+        on ``nodes`` (None: the `generated` checks), those failing again join the base's baseline."""
+        if not failed:
+            return
+        self.state["masters"] = sorted({*self.state.get("masters", []), *failed})
+        again = finished(self.parallel({"master": (self.master_tree(), nodes)}, f"{tag}-again"), ["master"],
+                         f"{tag}-again")["master"]
+        if twice := failed & set(again["failed"]):
+            BASELINES.mkdir(parents=True, exist_ok=True)
+            temp = BASELINES / f"{self.state['base']}.json.tmp"
+            temp.write_text(json.dumps(sorted(self.baseline() | twice)), encoding="utf-8")
+            os.replace(temp, BASELINES / f"{self.state['base']}.json")
+
+    def excepted(self) -> set[str]:
+        """The failures a train may have: master's `tests/known_reds.txt`, baseline and failures seen in this train
+        (none: a baseline's)."""
+        if self.state["baseline"]:
+            return set()
+        excepted = known_reds_at(self.repo, self.state["base"]) | self.baseline() | set(self.state.get("masters", []))
+        return excepted - self.red()
+
+    def red(self) -> set[str]:
+        """The nodes the base's post-merge run failed twice: a train on it runs the whole suite and must pass them."""
+        path = REDS / self.state["base"]
+        return set(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else set()
+
+    # verify
+
+    def suite(self) -> dict:
+        """The whole suite on the train tree, resumed from the round's verdicts; their summary."""
+        stalls, seen = 0, -1
+        while True:
+            self.state["segments"] = segment = self.state.get("segments", 0) + 1
+            self.save()
+            resume = [f"--resume-from={self.verdicts}"] if self.verdicts.exists() else []
+            log = self.logs / f"verify-{segment}.log"
+            say(self.n, f"verifying (round {self.state.get('round', 1)}, segment {segment}, log {log})")
+            code = self.pytest(self.tree, ["-n", str(self.state["workers"]), f"--verdicts={self.verdicts}", *resume,
+                                           *self.selected()], log).wait()
+            ended = code in (0, 1) or code == 5 and bool(resume)
+            summary = self.summary(self.verdicts, self.tree) if self.verdicts.exists() else \
+                {"verdicts": 0, "missing": None}
+            if ended and summary["missing"] == 0 and summary["segments"]:
+                if not summary["whole"] and self.selected() == ["tests"]:
+                    raise Refused(f"the run left test files uncollected: see {log}")
+                break
+            stalls = stalls + 1 if summary["verdicts"] == seen else 0
+            seen = summary["verdicts"]
+            if stalls >= STALLS:
+                raise Refused(f"the run does not finish ({summary['missing']} units without a verdict): see {log}")
+        if summary["tree"] != git(self.tree, "rev-parse", "HEAD^{tree}"):
+            raise Refused(f"tree mismatch: the verdicts are of tree {summary['tree']}")
+        return summary
+
+    def selected(self) -> list[str]:
+        """The pre-merge selection of the built tree (`tools/premerge.py`; a baseline: the whole suite), made once per
+        built tree: its pytest arguments."""
+        if self.state["baseline"]:
+            return ["tests"]
+        if self.state.get("selection", {}).get("built") != self.state["built"]:
+            data, why = premerge.latest(self.repo, self.state["base"])
+            if red := self.red():
+                data, why = None, f"master is red after its post-merge run ({len(red)} nodes)"
+            chosen = premerge.select(self.tree, data, "HEAD", why)
+            self.state["selection"] = {"built": self.state["built"], "full": chosen.full,
+                                       "args": ["tests"] if chosen.full else chosen.args(), "why": chosen.why}
+            say(self.n, f"pre-merge: the whole suite ({chosen.full})" if chosen.full else
+                f"pre-merge: {len(chosen.args())} files and units selected")
+            self.save()
+        return self.state["selection"]["args"]
+
+    def verify(self) -> None:
+        if "dropping" in self.state:
+            self.rebuild()      # a drop cut short
+        self.as_built()
+        while True:
+            summary = self.suite()
+            self.state["wall"] = summary["wall"]
+            failed = set(summary["failed"])
+            if still := sorted(failed & self.red()):
+                raise Refused(f"master's post-merge reds still fail: {', '.join(still)}")
+            judged = self.judge(summary, sorted(failed - self.excepted()))
+            reds = known_reds_at(self.repo, self.state["base"]) if not self.state["baseline"] else set()
+            logs = [str(self.logs / f"verify-{k}.log") for k in range(1, self.state["segments"] + 1)]
+            rerun = str(self.logs / f"blame-{self.state.get('round', 1)}-train.log")
+            self.state["flaky"] = self.state.get("flaky", []) + [[node, *logs, rerun] for node in judged["flaky"]]
+            self.state["verified"] = {
+                "tree": summary["tree"], "failed": sorted(failed), "red": judged["red"],
+                "cleared": sorted(reds & set(summary["passed"])),
+                "masters": sorted(failed & (self.excepted() - reds)) if not self.state["baseline"] else [],
+                "listed": sorted(known_reds(self.tree / KNOWN_REDS) - reds), "logs": logs}
+            if not judged["drop"]:
+                return
+            self.state["dropping"] = judged["drop"]
+            self.save()
+            self.rebuild()
+
+    def judge(self, summary: dict, nodes: list[str]) -> dict:
+        """Rerun ``nodes`` (failures not excepted) with the rest of their units, in order, at once on the train tree,
+        each branch alone on master and master: the flaky ones (a pass on the train), the red ones (a baseline's), the
+        branches to drop. A node master fails is never blamed on a branch (`on_master`)."""
+        judged = {"flaky": [], "red": [], "drop": {}}
+        if not nodes:
+            return judged
+        context = sorted({node for unit in summary["units"].values() if set(unit) & set(nodes) for node in unit})
+        alone = {branch: Path(self.state["alone"][branch][0]) for branch, _ in self.state["train"]}
+        runs = {"train": (self.tree, context)}
+        if not self.state["baseline"]:
+            runs |= {tree.name: (tree, context) for tree in alone.values()} | {"master": (self.master_tree(), context)}
+        tag = f"blame-{self.state.get('round', 1)}"
+        say(self.n, f"rerunning {len(nodes)} failure(s) in their units on {', '.join(runs)} (logs {self.logs / tag}-*)")
+        results = finished(self.parallel(runs, tag), runs, tag)
+
+        def failing(label: str) -> set[str]:
+            return set(results[label]["failed"]) & set(nodes)
+
+        if unrun := sorted(set(nodes) - set(results["train"]["passed"]) - set(results["train"]["failed"])):
+            raise Refused(f"the rerun did not run {', '.join(unrun)}: see {self.logs / f'{tag}-train.log'}")
+        judged["flaky"] = sorted(set(nodes) & set(results["train"]["passed"]))
+        rest = set(nodes) - set(judged["flaky"])
+        if self.state["baseline"]:
+            judged["red"] = sorted(rest)
+            return judged
+        self.on_master(failing("master"), context, tag)
+        rest -= failing("master")
+        for branch, tree in alone.items():
+            if mine := rest & failing(tree.name):
+                judged["drop"][branch] = f"fails alone on master: {', '.join(sorted(mine))} " \
+                                         f"(see {self.logs / f'{tag}-{tree.name}.log'})"
+        if rest and not judged["drop"]:     # (with a drop, the next round shows what remains)
+            branch, log = self.bisect(sorted(rest), context)
+            judged["drop"][branch] = f"first fails {', '.join(sorted(rest))} in the train up to it (see {log})"
+        return judged
+
+    def bisect(self, nodes: list[str], context: list[str]) -> tuple[str, Path]:
+        """The branch ending the shortest prefix of the train that fails one of ``nodes`` (run in ``context``; the
+        whole train does), and the log showing it."""
+        train = [branch for branch, _ in self.state["train"]]
+        low, high, log = 1, len(train), self.logs / f"blame-{self.state.get('round', 1)}-train.log"
+        while low < high:
+            middle = (low + high) // 2
+            tag, tree = f"bisect-{self.state.get('round', 1)}-{middle}", self.trees / "prefix"
+            say(self.n, f"bisecting: the train up to {train[middle - 1]}")
+            self.compose(tree, train[:middle])
+            self.assemble(tree, tag)
+            result = finished(self.parallel({"prefix": (tree, context)}, tag), ["prefix"], tag)["prefix"]
+            if set(result["failed"]) & set(nodes):
+                high, log = middle, self.logs / f"{tag}-prefix.log"
+            else:
+                low = middle + 1
+        return train[high - 1], log
+
+    def rebuild(self, round_: bool = True) -> None:
+        """Drop ``state["dropping"]``, rebuild and regenerate the train; the next round (``round_``) runs the whole
+        suite."""
+        dropping = self.state["dropping"]
+        self.state["skipped"].update(dropping)
+        say(self.n, f"dropping {', '.join(dropping)}")
+        self.state["train"] = self.compose(self.tree, [branch for branch, _ in self.state["train"]
+                                                       if branch not in dropping])
+        if not self.state["train"]:
+            raise Refused("every branch dropped")
+        self.state["generated"] = self.assemble(self.tree, f"round-{self.state.get('round', 1) + round_}")
+        self.state["built"] = git(self.tree, "rev-parse", "HEAD")
+        self.state["round"] = self.state.get("round", 1) + round_
+        self.verdicts.unlink(missing_ok=True)
+        del self.state["dropping"]
+        self.save()
+
+    # land
+
+    def land(self) -> None:
+        head = git(self.tree, "rev-parse", "HEAD")
+        if not self.state.get("final") and head != self.state["built"] and self.tables_only(head):
+            self.state["final"] = head      # committed, then killed before the state was saved
+        master = self.master()
+        if final := self.state.get("final"):
+            if run(["git", "merge-base", "--is-ancestor", final, master], self.repo).returncode == 0:
+                return      # pushed, then killed before the state was saved
+            if master != self.state["base"]:
+                del self.state["final"]     # moved since: re-squashed below
+                final = None
+        if not final:
+            self.follow()
+            tracked = git(self.tree, "ls-files", "--", *TABLES).split()
+            if tracked:
+                git(self.tree, "checkout", "HEAD", "--", *tracked)     # a tables step cut short
+            self.as_built()
+            verified = self.state["verified"]
+            if git(self.tree, "rev-parse", "HEAD^{tree}") != verified["tree"]:
+                raise Refused("tree mismatch: the built tree is not the verified one")
+            for table in MEASURED[:2]:     # the base's post-merge tables, then this run's rows over them
+                if (measured := TABLES_HOME / self.state["base"] / Path(table).name).exists():
+                    shutil.copy(measured, self.tree / table)
+            tables = []
+            if (listed := self.logs / "cost-files.json").exists():          # the units the landing branches changed
+                landing = {b: entry for b, entry in json.loads(listed.read_text(encoding="utf-8")).items()
+                           if b in dict(self.state["train"])}
+                (kept := self.logs / "cost-landing.json").write_text(json.dumps(landing), encoding="utf-8")
+                tables.append(("suite_budget", "adjust", str(kept), self.cost_master()))
+            tables.append(("verdicts", "tables", str(self.verdicts)))      # (a reference run's times replace them)
+            if (budget := TABLES_HOME / self.state["base"] / Path(BUDGET).name).exists():
+                tables.append(("suite_budget", "lower", str(budget)))       # (keeps a branch's lower noise)
+            for module, *args in tables:
+                done = self.python(self.tree, "-m", f"tests.{module}", *args, log=self.logs / "tables.log")
+                if done.returncode:
+                    raise RuntimeError(f"tests.{module} {args[0]} failed: see {self.logs / 'tables.log'}")
+            shrink(self.tree / KNOWN_REDS, set(verified["cleared"]))
+            changed = git(self.tree, "diff", "--name-only", "HEAD").split()
+            if stray := sorted(set(changed) - set(TABLES)):
+                raise Refused(f"tree mismatch: the tables step changed {', '.join(stray)}")
+            if changed:
+                git(self.tree, "add", "--", *changed)
+                amend = ["--amend"] if self.state["generated"] else []
+                git(self.tree, "commit", *amend, "-m", f"Train {self.n}: generated files and the run's tables")
+            self.state["final"] = git(self.tree, "rev-parse", "HEAD")
+            self.save()
+        final = self.state["final"]
+        if git(self.tree, "rev-parse", "HEAD") != final or not self.tables_only(final):
+            raise Refused(f"tree mismatch: {final[:10]} is not the verified tree plus the tables")
+        self.tables_hold()
+        pushed = run(["git", "push", REMOTE, f"{final}:refs/heads/master"], self.tree)
+        if pushed.returncode:      # a restart re-squashes onto a master that moved
+            raise RuntimeError(f"push refused: {pushed.stderr.strip()}")
+        say(self.n, f"pushed {final[:10]} to {REMOTE}/master")
+
+    def follow(self) -> None:
+        """Re-squash the verified train onto a master that moved (a conflict refuses); rerun the test files either
+        side changed and the derivation golden's check when their changes share a file, else nothing (land.py's
+        rule). The re-squashed tree counts as verified only once that rerun passed (``pending``: a restart reruns)."""
+        while (master := self.master()) != self.state["base"] or "pending" in self.state:
+            if master != self.state["base"]:
+                moves = self.state["moves"] = self.state.get("moves", 0) + 1
+                if moves > MOVES:
+                    raise Refused(f"moved master: {REMOTE}/master moved {MOVES} times")
+                old, branches = self.state["base"], [branch for branch, _ in self.state["train"]]
+                ours = set(git(self.tree, "diff", "--name-only", old, self.state["train"][-1][1]).split())
+                theirs = set(git(self.repo, "diff", "--name-only", old, master).split())
+                say(self.n, f"master moved to {master[:10]}: re-squashing the train onto it")
+                self.state["base"] = master
+                self.state.pop("masters", None)     # seen failing on the old base
+                self.state["train"] = self.compose(self.tree, branches)
+                if [branch for branch, _ in self.state["train"]] != branches:
+                    missing = set(branches) - set(dict(self.state["train"]))
+                    raise Refused(f"moved master: {', '.join(missing)} conflicts")
+                self.state["generated"] = self.assemble(self.tree, f"moved-{moves}")
+                self.state["built"] = git(self.tree, "rev-parse", "HEAD")
+                self.state["pending"] = sorted({path for path in ours | theirs if re.fullmatch(
+                    r"tests/test_\w+\.py", path)} | {BEHAVIOUR}) if ours & theirs else []
+                self.save()
+            self.as_built()
+            tag = f"moved-{self.state['moves']}"
+            result = finished(self.parallel({"train": (self.tree, self.state["pending"])}, tag), ["train"], tag)
+            if failed := sorted(set(result["train"]["failed"]) - self.excepted()):
+                raise Refused(f"moved master: the re-squashed train fails {', '.join(failed)} (see "
+                              f"{self.logs / f'{tag}-train.log'})")
+            self.state["verified"]["tree"] = git(self.tree, "rev-parse", "HEAD^{tree}")
+            del self.state["pending"]
+            self.save()
+
+    def postmerge(self) -> None:
+        """The whole suite on the pushed master in map mode (`tests/map_mode.py`): its coverage map for the next trains
+        (`premerge.store`) and its tables
+        (``TABLES_HOME``/<sha>, committed by the next train). A failure that fails again on a rerun and is not
+        excepted marks the commit red (``REDS``/<sha>: the nodes); a resumed run stores no map (its coverage is
+        partial)."""
+        sha, out = self.state["final"], self.dir / "postmerge"
+        verdicts, log = out / "verdicts.jsonl", self.logs / "postmerge.log"
+        resume = verdicts.exists()
+        if not resume:
+            shutil.rmtree(out, ignore_errors=True)
+            (out / "reads").mkdir(parents=True)
+        self.checkout(self.tree, sha)
+        RUNNING.mkdir(parents=True, exist_ok=True)
+        (RUNNING / sha).touch()
+        env = {**self.env(self.tree), "TE_COVERAGE_MAP": str(out / "reads")}
+        say(self.n, f"post-merge: the whole suite on {sha[:10]} (log {log})")
+        with log.open("a", encoding="utf-8") as stream:
+            code = subprocess.run(
+                [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "tests.map_mode", "--dist", "loadfile",
+                 "-n", str(self.state["workers"]), f"--basetemp={self.dir / 'basetemp-postmerge'}",
+                 f"--verdicts={verdicts}",
+                 *([f"--resume-from={verdicts}"] if resume else []), "tests"],
+                cwd=self.tree, env=env, text=True, stdout=stream, stderr=subprocess.STDOUT).returncode
+        summary = self.summary(verdicts, self.tree) if verdicts.exists() else None
+        if code not in (0, 1) or summary is None or summary["missing"] or not summary["whole"]:
+            raise RuntimeError(f"the post-merge run did not finish (exit {code}): see {log}")    # a restart resumes
+        excepted, unmapped = self.excepted() | known_reds_at(self.repo, sha), set()
+        if failed := sorted(set(summary["failed"]) - excepted):
+            again = finished(self.parallel({"postmerge": (self.tree, failed)}, "postmerge-again"), ["postmerge"],
+                             "postmerge-again")["postmerge"]
+            unmapped = {premerge.schedule.unit_of(node) for node in set(failed) - set(again["failed"])}
+            self.state["map_only"] = sorted(set(failed) - set(again["failed"]))     # passed again outside map mode
+            if red := sorted(set(failed) & set(again["failed"])):
+                REDS.mkdir(parents=True, exist_ok=True)
+                (REDS / sha).write_text(json.dumps(red), encoding="utf-8")
+                self.state["postmerge"] = f"red ({', '.join(red)}; see {log})"
+                say(self.n, f"post-merge: master {sha[:10]} is red: the next train runs the whole suite and must pass "
+                            f"{', '.join(red)}")
+        done = self.python(self.tree, "-m", "tests.verdicts", "tables", str(verdicts), log=self.logs / "tables.log")
+        if done.returncode == 0:
+            ratchet = self.python(self.tree, "-m", "tests.suite_budget", "ratchet", log=self.logs / "ratchet.log")
+            if ratchet.returncode:
+                raise RuntimeError(f"tests.suite_budget ratchet failed: see {self.logs / 'ratchet.log'}")
+            check = self.python(self.tree, "-m", "tests.suite_budget", "check")
+            if check.returncode not in (0, OVER_EXIT):
+                raise RuntimeError(f"tests.suite_budget check failed: {check.stdout}{check.stderr}")
+            if check.returncode == OVER_EXIT:        # slower through code unchanged tests run: master's, not the next train's
+                OVER.mkdir(parents=True, exist_ok=True)
+                (OVER / sha).write_text(check.stdout + check.stderr, encoding="utf-8")
+                self.state["over"] = (check.stdout + check.stderr).strip()
+            (TABLES_HOME / sha).mkdir(parents=True, exist_ok=True)
+            for table in MEASURED:
+                shutil.copy(self.tree / table, TABLES_HOME / sha / Path(table).name)
+        git(self.tree, "checkout", "HEAD", "--", *MEASURED)
+        if not resume:
+            premerge.store(premerge.build(out / "reads", sha, unmapped))
+        self.state.setdefault("postmerge", "green" if not resume else "green (resumed: no map stored)")
+        (RUNNING / sha).unlink(missing_ok=True)
+
+    def tables_hold(self) -> None:
+        """The tests reading the tables (`schedule.FILE_TIMES`, `FILE_MEMORY`), written after verification, pass on
+        the final commit, master's failures excepted (a gate red on master blocks once it leaves its known reds; the
+        budget's, when master is over budget already: ``OVER``)."""
+        readers = run(["git", "grep", "-lE", r"\bFILE_(TIMES|MEMORY)\b", "--", "tests/test_*.py"], self.tree)
+        result = finished(self.parallel({"final": (self.tree, readers.stdout.split())}, "tables"), ["final"],
+                          "tables")["final"]
+        excepted = self.excepted() | ({BUDGET_GATE} if (OVER / self.state["base"]).exists() else set())
+        if failed := sorted(set(result["failed"]) - excepted):
+            raise Refused(f"the run's tables fail {', '.join(failed)}: see {self.logs / 'tables-final.log'}")
+
+    def tables_only(self, commit: str) -> bool:
+        """``commit`` is the runner's commit on the built tree: its parent is built's (an amend of the generated
+        commit) or built, and it changes nothing but the tables."""
+        parents = (self.state["built"], git(self.tree, "rev-parse", f"{self.state['built']}~1"))
+        return git(self.tree, "rev-parse", f"{commit}~1") in parents[:1 + self.state["generated"]] and \
+            set(git(self.tree, "diff", "--name-only", self.state["built"], commit).split()) <= set(TABLES)
+
+    def reds(self) -> None:
+        """A baseline's list and master's baseline: the failures that failed again (flaky ones reported)."""
+        verified = self.state["verified"]
+        BASELINES.mkdir(parents=True, exist_ok=True)
+        (BASELINES / f"{self.state['base']}.json").write_text(json.dumps(verified["red"]), encoding="utf-8")
+        written = self.dir / "known_reds.txt"
+        written.write_text(HEADER + "".join(f"{node}\n" for node in verified["red"]), encoding="utf-8")
+        say(self.n, f"wrote {written}: commit it as {KNOWN_REDS} through a reviewed PR")
+
+    def report(self) -> str:
+        state, verified = self.state, self.state.get("verified", {})
+        parts = [f"train {self.n} {datetime.datetime.now(datetime.UTC):%Y-%m-%d %H:%M}Z base {state['base'][:10]}"]
+        if state.get("postmerge"):
+            parts.append(f"post-merge {state['postmerge']}")
+        if state.get("over"):
+            parts.append(f"master over the suite budget ({state['over']}): fix or revert before the next train")
+        if state["phase"] == "refused":
+            parts.append(f"refused: {state['refused']}")
+        elif state["baseline"]:
+            parts.append(f"baseline: {len(verified['red'])} reds in {self.dir / 'known_reds.txt'}")
+        else:
+            final = state["final"]
+            landed = [f"{branch}={sha[:10]}" for branch, sha in state["train"]]
+            runner = [f"runner={final[:10]}"] if final != state["train"][-1][1] else []
+            parts.append("landed " + " ".join(landed + runner))
+            parts.append(f"cleared {len(verified['cleared'])} known reds")
+            parts += [f"listed by the train: {node}" for node in verified["listed"]]
+            parts += [f"fails on master too, not listed: {node}" for node in verified["masters"]]
+        parts += [f"skipped {branch} ({reason})" for branch, reason in state.get("skipped", {}).items()]
+        parts += [f"flaky {node} ({', '.join(logs)})" for node, *logs in state.get("flaky", [])]
+        parts += [f"flaky or fails only under map mode (always selected) {node}" for node in state.get("map_only", [])]
+        if state.get("round", 1) > 1:
+            parts.append(f"{state['round']} rounds")
+        parts += [f"cost {branch} {cost['delta']:+.1f} worker-s (band {cost['band']:.1f})"
+                  for branch, cost in state.get("costs", {}).items()]
+        if state.get("wall") is not None:
+            parts.append(f"wall {state['wall']:.0f} s")
+        return "; ".join(parts)
+
+    def run(self, until: str | None) -> int:
+        phases = ("build", "verify", "reds") if self.state["baseline"] else PHASES
+        while self.state["phase"] in phases:
+            phase = self.state["phase"]
+            say(self.n, phase)
+            try:
+                getattr(self, phase)()
+            except Refused as refused:
+                self.state.update(phase="refused", refused=str(refused))
+            else:
+                following = phases.index(phase) + 1
+                self.state["phase"] = phases[following] if following < len(phases) else "done"
+            self.save()
+            if self.state["phase"] in ("done", "refused") or phase == "land":       # landed, then ended
+                line = self.report()
+                with (self.dir / "report.txt").open("a", encoding="utf-8") as out:
+                    out.write(line + "\n")
+                say(self.n, line)
+            if phase == until:
+                break
+        return REFUSED if self.state["phase"] == "refused" else 0
+
+
+HEADER = """\
+# Node ids failing on master (one per line): a train passes when its failures are a subset. The train runner removes
+# the ids that pass; ids enter only through a reviewed PR (`python tools/train.py start N --baseline` writes the list).
+"""
+
+
+def finished(results: dict, labels, tag: str) -> dict:
+    """``results``, refused when a run of ``labels`` did not finish (no verdict is read from a crash)."""
+    if unfinished := [label for label in labels if results[label] is None]:
+        raise Refused(f"{', '.join(unfinished)} did not finish: see logs/{tag}-*.log")
+    return results
+
+
+def ids(text: str) -> set[str]:
+    return {line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")}
+
+
+def known_reds(path: Path) -> set[str]:
+    return ids(path.read_text(encoding="utf-8")) if path.exists() else set()
+
+
+def known_reds_at(repo: Path, commit: str) -> set[str]:
+    shown = run(["git", "show", f"{commit}:{KNOWN_REDS}"], repo)
+    return ids(shown.stdout) if shown.returncode == 0 else set()
+
+
+def shrink(path: Path, cleared: set[str]) -> None:
+    if cleared and path.exists():
+        kept = [line for line in path.read_text(encoding="utf-8").splitlines(keepends=True)
+                if line.strip() not in cleared]
+        path.write_text("".join(kept), encoding="utf-8")
+
+
+def unit_text(n: int, python: str, runner: Path, env_file: Path, user: bool) -> str:
+    return f"""[Unit]
+Description=Tensor Engine train {n}
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=3600
+StartLimitBurst=3
+
+[Service]
+Type=simple
+WorkingDirectory={runner}
+EnvironmentFile={env_file}
+ExecStart={python} {runner / 'tools' / 'train.py'} run {n}
+SuccessExitStatus={REFUSED}
+Restart=on-failure
+RestartSec=60
+OOMPolicy=continue
+StandardOutput=append:{runner.parent / 'runner.log'}
+StandardError=inherit
+
+[Install]
+WantedBy={'default.target' if user else 'multi-user.target'}
+"""
+
+
+def env_file_text() -> str:
+    quoted = {name: value.replace("\\", "\\\\").replace('"', '\\"') for name, value in os.environ.items()
+              if "\n" not in value and ENV.fullmatch(name)}
+    return "".join(f'{name}="{value}"\n' for name, value in sorted(quoted.items()))
+
+
+def start(args: argparse.Namespace) -> int:
+    if not args.branches and not args.baseline:
+        sys.exit("train: name the branches, or --baseline")
+    directory = HOME / str(args.n)
+    if directory.exists():
+        sys.exit(f"train: {directory} exists (resume it with `run {args.n}`)")
+    repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
+    git(repo, "fetch", REMOTE, "master", *args.branches)
+    tips = {}
+    for branch in args.branches:
+        tips[branch] = git(repo, "rev-parse", f"{REMOTE}/{branch}")
+        local = run(["git", "rev-parse", "--verify", "-q", f"refs/heads/{branch}"], repo).stdout.strip()
+        if local and local != tips[branch]:
+            sys.exit(f"train: local {branch} ({local[:10]}) differs from {REMOTE}/{branch} ({tips[branch][:10]}): "
+                     "push or reset it")
+    base = git(repo, "rev-parse", f"{REMOTE}/master")
+    if (RUNNING / base).exists():
+        sys.exit(f"train: the post-merge run of master {base[:10]} has not finished")
+    directory.mkdir(parents=True)
+    runner = directory / "runner"
+    git(repo, "worktree", "add", "--detach", str(runner), base)
+    state = {"n": args.n, "repo": str(repo), "base": base, "tips": tips, "baseline": args.baseline,
+             "workers": args.workers, "runner": str(runner), "phase": "build"}
+    (directory / "state.json").write_text(json.dumps(state, indent=1), encoding="utf-8")
+    command = [sys.executable, str(runner / "tools" / "train.py"), "run", str(args.n),
+               *(["--until", args.until] if args.until else [])]
+    if args.foreground:
+        return subprocess.run(command, cwd=runner).returncode
+    if shutil.which("systemctl") is None:
+        sys.exit("train: no systemctl here: run with --foreground")
+    user = os.geteuid() != 0
+    env_file = directory / "env"
+    env_file.touch(mode=0o600)
+    env_file.write_text(env_file_text(), encoding="utf-8")
+    units = Path.home() / ".config/systemd/user" if user else Path("/etc/systemd/system")
+    units.mkdir(parents=True, exist_ok=True)
+    name = f"train-{args.n}.service"
+    (units / name).write_text(unit_text(args.n, sys.executable, runner, env_file, user), encoding="utf-8")
+    systemctl = ["systemctl", *(["--user"] if user else [])]
+    if user:
+        subprocess.run(["loginctl", "enable-linger"], check=True)
+    for action in (["daemon-reload"], ["enable", "--now", name]):
+        subprocess.run([*systemctl, *action], check=True)
+    print(f"train {args.n}: started {name}; follow {directory / 'runner.log'}, state in {directory / 'state.json'}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    begin = commands.add_parser("start")
+    begin.add_argument("n", type=int)
+    begin.add_argument("branches", nargs="*", metavar="BRANCH")
+    begin.add_argument("--baseline", action="store_true", help="run master alone and write its known reds")
+    begin.add_argument("--workers", type=int, default=14)
+    begin.add_argument("--foreground", action="store_true", help="run here instead of as a systemd unit")
+    begin.add_argument("--until", choices=(*PHASES, "reds"), help="with --foreground, stop after this phase")
+    resume = commands.add_parser("run")
+    resume.add_argument("n", type=int)
+    resume.add_argument("--until", choices=(*PHASES, "reds"), help="stop after this phase")
+    status = commands.add_parser("status")
+    status.add_argument("n", type=int)
+    args = parser.parse_args()
+    if args.command == "start":
+        if len(set(args.branches)) != len(args.branches) or (args.baseline and args.branches):
+            parser.error("a branch is listed twice, or branches with --baseline")
+        if args.until and not args.foreground:
+            parser.error("--until needs --foreground")
+        return start(args)
+    train = Train(args.n)
+    if args.command == "status":
+        print(json.dumps(train.state, indent=1))
+        return 0
+    if Path(__file__).resolve() != (Path(train.state["runner"]) / "tools" / "train.py").resolve():
+        print(f"train {args.n}: refused: run master's copy, {train.state['runner']}/tools/train.py", flush=True)
+        return REFUSED
+    return train.run(args.until)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

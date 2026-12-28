@@ -12,7 +12,7 @@ from unittest import mock
 
 import torch
 import torch.nn.functional as F
-from torch import nn
+from torch import fx, nn
 
 from tensor_engine import ADAM, DUAL, MUON, Mono, derive_for, overdrive, primitives, step_damping
 from tensor_engine.calculus import Chain, Orthogonal
@@ -21,7 +21,7 @@ from tensor_engine.claims.attainment import InitStructure, Symbolic, concrete, f
 from tensor_engine.claims.coefficient_certificates import C, Q, theta
 from tensor_engine.claims.shift_exp import _difference
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal
-from tensor_engine.frontend import Axis, Value, _Builder, trace
+from tensor_engine.frontend import Axis, Value, _Builder, _proxy_dtype_refused, trace
 from tensor_engine.graph import Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo import models as M
@@ -301,6 +301,12 @@ def _window(size: int) -> torch.Tensor:
     return CAUSAL & (torch.arange(5)[:, None] - torch.arange(5)[None, :] < size)
 
 
+def _offsets(x):
+    """Query minus key position over ``x``'s runtime length."""
+    positions = torch.arange(x.shape[1])
+    return positions[:, None] - positions[None, :]
+
+
 def _masked(mask):
     """Attention under the fixed ``mask(width)``."""
     return _net(_attend(lambda m, x: m.mask), lambda w: _projections(w, mask=mask(w)))
@@ -383,6 +389,12 @@ ROLLED = _net(lambda m, x: torch.roll(x, 1, 1))
 LINEAR = _net(lambda m, x: m.fc(x), lambda w: {"fc": nn.Linear(w, w)})
 CUMSUM = _net(lambda m, x: torch.cumsum(x, 1))
 SHIFTED = _ids(lambda m, x: m.emb(F.pad(x, (1, 0))[:, :-1]))
+
+
+def _finfo(dtype):
+    """``torch.finfo(dtype)`` as an fx trace of the frontend reads it."""
+    with _proxy_dtype_refused():
+        return torch.finfo(dtype)
 
 
 def _corrupt(method: str, change, case):
@@ -528,16 +540,21 @@ FRONTEND = {
         _net(_attend(lambda m, x: m.mask, keys=3), lambda w: _projections(w, mask=_window(3)[:, :3]))]),
     "attention_mask": (_masked(lambda w: CAUSAL), [
         _net(_attend(lambda m, x: m.mask), lambda w: _projections(w, mask=nn.Parameter(torch.zeros(5, 5)))),
-        _masked(lambda w: torch.full((5, 5), 0.5)),
-        _masked(lambda w: torch.zeros(5, 5).index_put_((torch.tensor(0), torch.tensor(1)), torch.tensor(math.inf))),
-        _masked(lambda w: torch.stack([CAUSAL, torch.ones(5, 5, dtype=torch.bool)])[None]),
         _masked(lambda w: torch.ones(5, 5, dtype=torch.bool).index_fill_(0, torch.tensor(0), False)),
         _masked(lambda w: CAUSAL.index_put((torch.tensor(3), torch.tensor(1)), torch.tensor(False))),
         _masked(_by_width(CAUSAL, torch.ones(5, 5, dtype=torch.bool))),
-        _past_window,
+        _past_window]),
+    "mask_visibility": (_masked(lambda w: CAUSAL), [
+        _masked(lambda w: torch.full((5, 5), 0.5)),
+        _masked(lambda w: torch.zeros(5, 5).index_put_((torch.tensor(0), torch.tensor(1)), torch.tensor(math.inf))),
+        _masked(lambda w: torch.stack([CAUSAL, torch.ones(5, 5, dtype=torch.bool)])[None]),
         *(functools.partial(_corrupt, "attention_mask", _masks(table), _masked(lambda w: CAUSAL)) for table in (
                 torch.ones(5, dtype=torch.bool), torch.ones(3, 3, dtype=torch.bool),
             torch.ones(5, 5, dtype=torch.long)))]),
+    "mask_law_replayed": (_net(_attend(lambda m, x: _offsets(x) >= 0), _projections), [    # causal at every length
+        # 4 keys at length 5; the cut length's mask (causal on 2) is its prefix, the grown length's a window of 7
+        _net(_attend(lambda m, x: (_offsets(x) >= 0) & (_offsets(x) < torch.ones(x.shape[1]).sum() // 2 + 2)),
+             _projections)]),
     "reject_runtime_masks": (ATTENTION, [
         _net(_attend(lambda m, x: x[:, None, :, :1] > 0), _projections)]),
     "require_supported_causal_rows": (CAUSAL_ATTENTION, [functools.partial(
@@ -716,6 +733,10 @@ PLANTS["tensor_engine.frontend:_Builder.position_axis_of"] = tuple(
           lambda: _Builder.position_axis_of(SimpleNamespace(name="ids"), Value(None, [Axis("batch"), Axis("pos")],
                                                                               "ids")), raises=FrontendError)
     for axes in ([Axis("batch")], [Axis("pos"), Axis("pos")]))
+
+PLANTS["tensor_engine.frontend:_proxy_dtype_refused.<locals>.guarded"] = Plant(
+    lambda: _finfo(fx.Proxy(fx.Graph().placeholder("x")).dtype), lambda: _finfo(torch.float32),
+    raises=fx.proxy.TraceError)
 
 PLANTS |= {f"tensor_engine.frontend:_Builder.{method}": tuple(Plant(fault, clean, raises=FrontendError)
                                                              for fault in faults)

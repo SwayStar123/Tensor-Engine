@@ -200,7 +200,7 @@ def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs :
       match ex.lookup g.out with
       | some (.ok (some (fs, _))) => (fs.filterMap (termRow c.axis · [])).flatMap (·.form)
       | _ => []
-  (List.range c.vars.length).filter fun i => (c.vars[i]?).any fun (kind, owner) =>
+  (List.range c.vars.size).filter fun i => (c.vars[i]?).any fun (kind, owner) =>
     kind == "M" || (free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i))
 
 /-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. -/

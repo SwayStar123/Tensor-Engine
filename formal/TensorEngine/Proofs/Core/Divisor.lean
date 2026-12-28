@@ -108,7 +108,7 @@ theorem candidate_meets (hy : Satisfies lower lazyRead c rs s y) {k : Nat}
       simp only [Bool.and_eq_true, List.any_eq_true] at hh
       obtain ⟨⟨hc, ho⟩, ch, hch, hr⟩ := hh
       exact hy.calls i knd o hv hc call.op g hg ho ch hch k
-        (List.mem_filter.mpr ⟨List.mem_range.mpr (List.getElem?_eq_some_iff.mp hk).1, hr⟩) d hi
+        (List.mem_filter.mpr ⟨List.mem_range.mpr (Array.getElem?_eq_some_iff.mp hk).1, hr⟩) d hi
     · cases hu
   · simp at hi
 
@@ -200,6 +200,43 @@ theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
           · cases ha
         · cases he
     · cases h
+
+/-! ### Lazy reads that agree at every op -/
+
+section Congr
+
+variable {a b : LazyRead} (hab : ∀ j g, c.ops[j]? = some g → a () j g = b () j g)
+include hab
+
+/-- `lazyCheck` reads its lazy read only at the certificate's ops. -/
+theorem lazyCheck_congr {f : String} : lazyCheck a c rs r f = lazyCheck b c rs r f := by
+  have h : ((List.range c.ops.length).filterMap fun j => (c.ops[j]?).map fun g => (j, g, a () j g)) =
+      (List.range c.ops.length).filterMap fun j => (c.ops[j]?).map fun g => (j, g, b () j g) := by
+    congr 1
+    funext j
+    cases hg : c.ops[j]? with
+    | none => rfl
+    | some g => simp [hab j g hg]
+  simp only [lazyCheck, h]
+
+theorem rowCheck_congr {lower : Lower} {w : Why} : rowCheck lower a c rs r w = rowCheck lower b c rs r w := by
+  cases w <;> simp only [rowCheck, lazyCheck_congr hab]
+
+theorem unions_congr : unions a c rs = unions b c rs := by
+  unfold unions
+  split
+  · rfl
+  · dsimp only
+    congr 1
+    funext j
+    cases hg : c.ops[j]? with
+    | none => rfl
+    | some g => simp only [hab j g hg]
+
+theorem splits_congr : splits a c rs = splits b c rs := by
+  simp only [splits, matched, unions_congr hab]
+
+end Congr
 
 /-! ### Forward values -/
 
