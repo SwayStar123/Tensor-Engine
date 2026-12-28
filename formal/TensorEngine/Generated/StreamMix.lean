@@ -284,7 +284,7 @@ def hyper_depth_bound_scaling : Prop :=
 
 /-- The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`) with nonnegative mixings whose column sums are at most one, in real arithmetic, any mixings, writes and branches (no independence): its writes' part X_L - Y_L (Y the same stack at s = 0) has ||X_L - Y_L||_F^2 <= n L s^2 sum_(l<L) ||c_l||^2 ||b_l||^2 (each feature's streams move by at most the largest write per block, then Cauchy-Schwarz over the blocks). Column sums exactly one (the executed Sinkhorn at eps = 0) and one write c = 1, b in every block give X_L - Y_L = s L b on every stream, n s^2 L^2 ||b||^2. The reading (n = O(1), the sum over blocks at most L times the largest) is the gap of the rule's constraint: factor + depth + write + branch - stream <= 0.
     Used by: the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading.
-    Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.forward. -/
+    Read by (generated): primitives.hyper_residual.HyperResidual.mean_drift, primitives.hyper_residual.HyperResidual.rule_set.forward. -/
 def hyper_depth_sum_coherent_identity : Prop :=
   (∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
       (X Y : ℕ → Fin n → Fin d → ℝ),
