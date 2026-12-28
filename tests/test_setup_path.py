@@ -409,8 +409,7 @@ def test_a_parametrized_parameter_keeps_its_place_after_a_none_parameter():
     assert list(parameters(model)) == before == ["w", "z"]
 
 
-@functools.cache
-def _exported(optimizer):
+def _exported(optimizer=ADAM):
     from tensor_engine import export_rules
     d = derived_case("mlp", optimizer)
     return export_rules(d, parameterize(d, optimizer), optimizer=optimizer, base_sizes=traced_case("mlp").bases)
@@ -429,7 +428,7 @@ def test_a_loaded_rule_naming_another_stock_class_is_refused(optimizer, stock, m
     torch.optim.Adam (which couples decay), or SGD for an AdamW rule or for a Lion one (an lr, no eps, no coupled L2:
     only the update's transform, in the file, tells them apart)."""
     from tensor_engine import load_rules
-    data = copy.deepcopy(_exported(optimizer))
+    data = _exported(optimizer)
     name = next(n for n, p in data["parameters"].items() if p["update"] is not None)
     data["parameters"][name]["stock"] = stock
     with pytest.raises(ValueError, match=match):
