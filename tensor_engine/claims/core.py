@@ -101,7 +101,8 @@ def claims_computed():
 
 
 def _computed(claim) -> None:
-    log_computed((claim.name,))
+    if (log := _COMPUTED.get()) is not None:
+        log.add(claim.name)
 
 
 def log_computed(names) -> None:
@@ -145,12 +146,13 @@ def reads_active() -> bool:
 def log_claim_reads(used, inputs) -> None:
     """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used` and
     `claim_reads` blocks."""
-    state = _USED.get()
-    for log, reads in ((state and state[0], used), (_READS.get(), inputs or ())):
-        if log is not None:
-            log.extend(reads)
-    for claim in used:
-        _computed(claim)
+    if (state := _USED.get()) is not None:
+        state[0].extend(used)
+    if (reads := _READS.get()) is not None and inputs:
+        reads.extend(inputs)
+    if (computed := _COMPUTED.get()) is not None:
+        for claim in used:
+            computed.add(claim.name)
 
 
 @contextmanager
@@ -181,9 +183,9 @@ def change_regimes_active() -> bool:
 
 
 @contextmanager
-def _regimes_into(log: list, sink: list | None = None):
+def _regimes_into(log: list):
     state = _REGIMES.get()
-    token = _REGIMES.set((log, state[1], log if sink is None else sink))
+    token = _REGIMES.set((log, state[1], log))
     try:
         yield log
     finally:
@@ -197,14 +199,14 @@ def held_readings():
     (`effect_regimes`)."""
     regimes, used = _REGIMES.get(), _USED.get()
     held_used = None if used is None else []
+    held = None if regimes is None else []
     token = None if used is None else _USED.set((held_used, used[1]))
+    regime_token = None if regimes is None else _REGIMES.set((held, regimes[1], regimes[2]))
     try:
-        if regimes is None:
-            yield None, held_used
-        else:
-            with _regimes_into([], regimes[2]) as held:
-                yield held, held_used
+        yield held, held_used
     finally:
+        if regime_token is not None:
+            _REGIMES.reset(regime_token)
         if token is not None:
             _USED.reset(token)
 
@@ -300,7 +302,8 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
         index = 0
     elif index not in range(inputs):
         raise IndexError(f"`gradient_of({index})` in the backward of an op with {inputs} inputs")
-    log.extend((index, regime) for regime in regimes)
+    for regime in regimes:
+        log.append((index, regime))
 
 
 def growing(count: Mono | None) -> bool:
@@ -600,12 +603,13 @@ class Claim:
         _computed(self)
         self._read_regime(inputs)
         self._read_rests()
-        read_log = _READS.get()
-        if read_log is not None:
-            read_log.append((self, tuple(inputs.items())))
+        items = None
+        if (read_log := _READS.get()) is not None:
+            items = tuple(inputs.items())
+            read_log.append((self, items))
         # not shared while axes are swept (`exponents.swept`: hashing a key would be a refused read)
-        if not sweeping() and all(type(m) in (Mono, Envelope) for m in inputs.values()):
-            out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
+        if not sweeping() and (key := _reading_key(inputs, items)) is not None:
+            out = list(_reading(_ById(self), key))
         else:
             out = _evaluate(self, inputs)
         if (shift := _SHIFT.get()) is not None:
@@ -638,13 +642,18 @@ class Claim:
     def _read_rests(self) -> None:
         """Log the `rests` entries whose premise a read derives (`rests.DERIVED`); every other premise keeps its hand
         sites. Ungated by ``over`` on purpose: a lower-side fixed-count read needs its premises too."""
-        if not premises_table.DERIVED:
+        if not self.rests or not premises_table.DERIVED:
             return
-        derived = [r for r in self.rests if r.name in premises_table.DERIVED]
-        if (premise := next((r for r in derived if isinstance(r, Premise) or r.kinds), None)) is not None:
-            raise NotImplementedError(f"claim {self.name}: the premise {premise.name!r} is stated where it is used or "
-                                      "per op kind, which no read derives yet")
-        read_under(*derived)
+        derived = []
+        for premise in self.rests:
+            if premise.name not in premises_table.DERIVED:
+                continue
+            if isinstance(premise, Premise) or premise.kinds:
+                raise NotImplementedError(f"claim {self.name}: the premise {premise.name!r} is stated where it is used or "
+                                          "per op kind, which no read derives yet")
+            derived.append(premise)
+        if derived:
+            read_under(*derived)
 
     def value(self, name: str) -> Fraction:
         _computed(self)
@@ -746,6 +755,19 @@ def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
     counts = None if claim.counts is None else tuple(name for name in claim.counts if name in kept)
     constants = None if claim.term_constants is None else tuple(claim.term_constants[i] for i in indices)
     return replace(claim, terms=terms, term_indices=indices, counts=counts, term_constants=constants)
+
+
+def _reading_key(inputs: dict, items: tuple | None) -> tuple | None:
+    """For monomials the logged pairs already are the exact key. Only envelopes need re-encoding."""
+    envelopes = False
+    for m in inputs.values():
+        if type(m) is not Mono:
+            if type(m) is not Envelope:
+                return None
+            envelopes = True
+    if envelopes:
+        return tuple((name, exact_key(m)) for name, m in inputs.items())
+    return items if items is not None else tuple(inputs.items())
 
 
 # A claim and its inputs by representation (`exact_key`: an `Envelope` compares by value, not by form) determine the
