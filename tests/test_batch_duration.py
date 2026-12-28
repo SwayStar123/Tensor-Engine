@@ -2170,3 +2170,22 @@ def test_polar_steps_transmit_no_first_moment_gain():
         result = schedule(step, WEAK, eps=0)
         assert result.gain == -DRIFT and result.lr == Mono.of(batch=1, tokens="-1/2")
         assert matched_horizon(schedule(step, replace(WEAK, duration_exponent=None), eps=0).lr) == -1
+
+
+@pytest.mark.parametrize("wrapper", [
+    AdEMAMix(), Corrected(), Corrected(Elementwise(damped=False)), Corrected(Grafted(Elementwise(), Identity())),
+], ids=["ademamix", "mars", "mars_lion", "corrected_graft"])
+def test_a_filtering_wrappers_step_scale_filter_applies_its_filter_to_the_inners(wrapper):
+    """The step's scale reads the inner's scale filter through the wrapper's own filter (the slow EMA added, the
+    correction convolved); where the inner's scale and direction filters agree it is the executed filter."""
+    betas, lags = (0.9, 0.99), np.arange(40)
+    inner = wrapper.inner
+    if isinstance(wrapper, AdEMAMix):
+        alpha, beta3 = wrapper.mixture(wrapper.warmup, betas[0])
+        expected = inner.step_scale_filter(betas) + Filter.ema(beta3).scaled(alpha)
+    else:
+        expected = inner.step_scale_filter(betas).convolved((1 + wrapper.gain, -wrapper.gain))
+    np.testing.assert_allclose(wrapper.step_scale_filter(betas)(lags), expected(lags), rtol=1e-12)
+    if not isinstance(inner, Grafted):
+        np.testing.assert_allclose(wrapper.step_scale_filter(betas)(lags), wrapper.momentum_filter(betas)(lags),
+                                   rtol=1e-12)
