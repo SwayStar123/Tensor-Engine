@@ -57,7 +57,8 @@ def orthogonalise(g, steps: int = NEWTON_SCHULZ_STEPS, eps: float = NEWTON_SCHUL
         x = x.T
     for _ in range(steps):
         s = x @ x.T
-        x = a * x + (b * s + c * s @ s) @ x
+        # Accumulate into the private b*s, keeping both GEMMs separate from their additions and s intact for autograd.
+        x = a * x + (b * s).add_((c * s) @ s) @ x
     return x.T if transposed else x
 
 
