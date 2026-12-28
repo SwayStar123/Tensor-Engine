@@ -141,19 +141,22 @@ class MatrixUse(Primitive):
         over = op.attrs.get("support_over")
         transpose = bool(op.attrs.get("transpose"))
         kernel = op.attrs.get("kernel")
-        dims = {side: getattr(p, side) for side in ("group_dims", "out_dims", "in_dims")}
+        dims = {"group_dims": p.group_dims, "out_dims": p.out_dims, "in_dims": p.in_dims}
         if kernel is None:      # its sides: its input's / output's trailing dims (a raw view reads a parameter block)
             for side, t in zip(("out_dims", "in_dims") if transpose else ("in_dims", "out_dims"), (x, op.output)):
                 if len(t.dims) < len(dims[side]):
                     raise ValueError(f"{op.output.name}: {t.name} has fewer dims than the parameter's {side}")
                 dims[side] = t.dims[len(t.dims) - len(dims[side]):]
-        sides = {}
+        sides, slots = {}, []
         for side, ds in dims.items():       # a routed group can share a dim name with an independent feature axis
             routed = not p.group_dims or side == "group_dims"
-            sides[side] = tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if routed and d == over else None)
-                                for j, d in enumerate(ds))
-        w = term.Param(sum(sides.values(), ()), tuple((side, j) for side, labels in sides.items()
-                                                      for j in range(len(labels))))
+            labels = []
+            for j, d in enumerate(ds):
+                count = op.attrs["support"] if routed and d == over else None
+                labels.append(term.feature(d, f"/{side}{j}", count))
+                slots.append((side, j))
+            sides[side] = tuple(labels)
+        w = term.Param(sum(sides.values(), ()), tuple(slots))
         read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
         group = sides["group_dims"] if "batched" in op.attrs else ()
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
