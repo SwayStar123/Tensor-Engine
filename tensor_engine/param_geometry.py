@@ -83,12 +83,24 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
     return graph.batch + sequence_uses(op), step_count(graph, graph.base_uses.get(op.output.name), op.output.name)
 
 
-def step_positions(graph, name: str) -> frozenset[str]:
-    """The axes parameter ``name``'s positions per optimizer step grow along: its uses' (`step_uses`), the graph's
-    positions and sequence."""
-    uses = {axis for op in graph.ops if op.param is not None and op.param.name == name
-            for axis in step_uses(op, graph)[0].axes}
+def step_positions(graph) -> frozenset[str]:
+    """The axes the run's tokens per optimizer step grow along: every op's per-step uses (`step_uses`) without the
+    feature dims a parameter is broadcast over (`Graph._parameter_uses` counts them), the graph's positions and
+    sequence. A property of the run, not of one parameter (a head after pooling sees fewer)."""
+    uses = {axis for op in graph.ops if is_mono(op.attrs.get("uses", ONE)) for axis in _tokens(op, graph).axes}
     return frozenset(uses | graph.positions.axes | graph.counts.seq.axes)
+
+
+def _tokens(op, graph) -> Mono:
+    """``op``'s per-step uses over the tokens: `step_uses` without its parameter's broadcast feature dims."""
+    uses = step_uses(op, graph)[0]
+    if op.param is None or not op.inputs:
+        return uses
+    indexed = {*op.param.out_dims, *op.param.in_dims, *op.param.group_dims}
+    for dim in op.inputs[0].dims:
+        if dim not in indexed:
+            uses = uses - dim.size
+    return uses
 
 
 def step_count(graph, base: int | None, name: str) -> int | None:

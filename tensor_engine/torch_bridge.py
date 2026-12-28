@@ -20,7 +20,7 @@ from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined, base_of
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
-from .param_geometry import ParamGeometry, param_geometry, step_positions
+from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run, executed_steps
 from .roles import stream_sides
 from .solve import refreshed
@@ -179,7 +179,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, own_decay)
         if chosen:     # the retention reads this build's steps, the record above the base run's
             runs = executed_steps(branch_reference or {}, ratios if branch_ratios is None else branch_ratios,
-                                  base_steps, rule.step_positions if graph is None else step_positions(graph, name))
+                                  base_steps, rule.step_positions)
             outside = runs if isinstance(runs, str) else _decay_range(rule, ratios, group["lr"], own_lr,
                                                                       group["weight_decay"], float(runs[1]))
             if outside:

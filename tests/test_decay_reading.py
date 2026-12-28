@@ -9,14 +9,14 @@ from functools import cache
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Mono, derive, derive_for, export_rules, load_rules,
-                           parameterize)
+from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Graph, Mono, derive, derive_for, export_rules,
+                           load_rules, parameterize)
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.decay_reading import (DECAY_BOX, DECAY_EDGE, DECAY_FIXED_POINT, DECAY_HORIZON, DecayReading,
                                          DecayRun, holds_at, readings, step_shares)
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.model_zoo.models import deep_transformer
-from tensor_engine.primitives.route import Run
+from tensor_engine.primitives.route import Run, executed_steps
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.validate import _ratios
@@ -259,6 +259,19 @@ def test_param_groups_read_a_decay_reading_s_range_at_this_build_s_steps():
     with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['width'\]"):
         groups(trainer, width=2.0, rule=replace(rule, step_positions=None))     # not rendered: any axis
     assert groups((run.steps, run.steps), seq=4.0)[0]["weight_decay"] == run.weight_decay
+
+
+def test_every_rule_carries_the_runs_tokens_per_step_not_its_own_uses():
+    """A head reading one vector per example (after pooling) has per-step uses B, the body B seq: the tokens per step
+    are the run's, so the head's rule names seq too, and its decay steps refuse a Run moving seq."""
+    g = Graph()
+    x = g.input("x", g.dim("in"))
+    body = g.linear(x, g.dim("d", width=1), "W", uses=Mono.of(seq=1))
+    g.loss(g.linear(body, g.dim("out"), "V"))
+    rules = parameterize(derive_for(g, ADAM), ADAM)
+    assert rules["V"].step_positions == rules["W"].step_positions == {"batch", "seq"}
+    assert "move along ['seq']" in executed_steps({}, {"seq": 4}, Run(Fraction(40), math.floor),
+                                                  rules["V"].step_positions)
 
 
 def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions():

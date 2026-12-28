@@ -350,7 +350,7 @@ class Rule:
     one_minus_beta1: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta2: Mono | Envelope | Undetermined | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
-    # the axes its positions per optimizer step grow along (`param_geometry.step_positions`); None: not rendered
+    # the axes the run's tokens per optimizer step grow along (`param_geometry.step_positions`); None: not rendered
     step_positions: frozenset[str] | None = field(default=None, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``
@@ -570,6 +570,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
     unit_base = (UNIT_BASE_RATIOS,) if gauge.unit else ()     # where a stepped rule's base lr and eps act
     exposures = parameter_exposures(d.graph, d.trained_uses)
+    run_positions = step_positions(d.graph)      # the same for every rule: tokens per step are the run's
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
@@ -675,7 +676,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
-                           step_positions=step_positions(d.graph, name),
+                           step_positions=run_positions,
                            qualified_by=premises[name],
                            role=roles[name], stock=stock_class(optimizer, r.param, r.geometry),
                            status=Status.STEPPED,
