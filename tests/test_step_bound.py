@@ -45,14 +45,14 @@ def _witness_steps(transform, numerator, denominator, betas, T):
     """The executed 1 x 1 step at count T on the history attaining the constant: the gradient at lag k is a_k / b_k,
     scaled so sum_k b_k g_k^2 = 1 (then |N| / V^e = sqrt S_T as eps -> 0 for every exponent e; eps = 1e-150 keeps an
     all-zero history's 0 / 0 out). T is 1 mod 10 so Shampoo's roots (refreshed every 10 steps) are fresh there."""
-    lags = range(T)
-    ratio = [numerator(k) / denominator(k) for k in lags]
-    scale = math.sqrt(sum(denominator(k) * r * r for k, r in zip(lags, ratio)))
+    weights = [(numerator(k), denominator(k)) for k in range(T)]
+    ratio = [a / b for a, b in weights]
+    scale = math.sqrt(sum(b * r * r for (_, b), r in zip(weights, ratio)))
     state, step = {}, None
     for t in range(1, T + 1):
         g = torch.tensor([[ratio[T - t] / scale]], dtype=torch.float64)
         step = transform.execute(g, state, t, betas, 1e-150).item()
-    return abs(step), math.sqrt(sum(numerator(k) * r for k, r in zip(lags, ratio)))
+    return abs(step), math.sqrt(sum(a * r for (a, _), r in zip(weights, ratio)))
 
 
 def _decided(betas, verdict):
