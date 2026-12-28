@@ -28,7 +28,6 @@ from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
 
-from .cached import cache
 from .rank_counts import with_base_counts
 
 PRESETS = {"shampoo": SHAMPOO, "shampoo2": SHAMPOO2, "soap": SOAP}
@@ -186,13 +185,6 @@ def test_uses_growing_faster_than_the_fans_read_full_past_their_crossover(name):
         assert (crossing.holds, crossing.ratio, crossing.other) == ("above", base_fan / 4, 2)
 
 
-@cache
-def _fixed_table(name):
-    """Explicit fixed rank with no declared base count is the same control at every use count."""
-    _, rules = _derived(_counted(None, ONE), _ranked(PRESETS[name], ExactRank(ONE)))
-    return format_table(rules)
-
-
 @pytest.mark.parametrize("name", PRESETS)
 @pytest.mark.parametrize("uses", [1, 4, 512])
 def test_fixed_uses_read_the_counted_rank(name, uses):
@@ -202,7 +194,8 @@ def test_fixed_uses_read_the_counted_rank(name, uses):
     rank = ExactRank(ONE)
     graph, auto = _counted(uses, ONE), _ranked(preset, "auto")
     d, rules = _derived(graph, auto)
-    assert format_table(rules) == _fixed_table(name)
+    _, explicit = _derived(_counted(None, ONE), _ranked(preset, rank))
+    assert format_table(rules) == format_table(explicit)
     for w in HIDDEN:
         reading = read_rank(d.params[w].geometry, auto.transform)
         g = d.params[w].geometry
