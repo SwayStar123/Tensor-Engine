@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
+from functools import cache
 
 import numpy as np
 import pytest
@@ -26,6 +27,7 @@ import torch
 from tensor_engine import SGD, Assumptions, Graph, Mono, derive_for, format_table, parameterize, torch_ops
 
 from . import bands
+from .prenorm_scaffolding import INIT_ACTS, checked_weights, init_stream_moments
 from .quadrature import normal_nodes
 
 
@@ -312,24 +314,25 @@ def _qrec(F, s0, sw, c, L):
     return qs
 
 
-@pytest.mark.parametrize("act, name", [(lambda x: np.maximum(x, 0.0), "relu"), (np.tanh, "tanh")])
-def test_init_stream_follows_the_limit_recursion(act, name):
+INIT = 6, 0.7, 1.3, 1.1
+
+
+@pytest.fixture(scope="module")
+def init_streams():
+    L, c, s0, sw = INIT
+    return init_stream_moments(L, c * sw, s0, lambda x, ms: x)
+
+
+@pytest.mark.parametrize("act, name", INIT_ACTS)
+def test_init_stream_follows_the_limit_recursion(act, name, init_streams):
     """`residual_init_limit`: ms(x_l) -> q_l (q_(l+1) = q_l + c^2 sw^2 F(q_l)), the error shrinking with the width."""
-    L, c, s0, sw = 6, 0.7, 1.3, 1.1
+    L, c, s0, sw = INIT
     qs = _qrec(lambda q: _F(act, q), s0, sw, c, L)
     if name == "relu":
         assert np.allclose(qs, [s0 ** 2 * (1 + c ** 2 * sw ** 2 / 2) ** l for l in range(L + 1)])   # `resQ_relu`
     errs = []
-    for n in (100, 400, 1600):
-        e = []
-        for seed in range(6):
-            rng = np.random.default_rng(100 + seed)
-            x = s0 * rng.standard_normal(n)
-            ms = [np.mean(x ** 2)]
-            for _ in range(L):
-                x = x + c * sw * (rng.standard_normal((n, n)) @ act(x)) / math.sqrt(n)
-                ms.append(np.mean(x ** 2))
-            e.append(max(abs(m - q) / q for m, q in zip(ms, qs)))
+    for runs in init_streams[name]:
+        e = [max(abs(m - q) / q for m, q in zip(ms, qs)) for ms in runs]
         errs.append(float(np.mean(e)))
     assert errs[2] < errs[0] and errs[2] < 0.12
 
@@ -392,8 +395,13 @@ def _exp(x):
     return math.exp(x) if x < 700 else float("inf")
 
 
+@pytest.fixture(scope="module")
+def step_draws():
+    return cache(checked_weights)
+
+
 @pytest.mark.parametrize("alpha", [0.5, 0.75, 1.0])
-def test_one_step_bound(alpha):
+def test_one_step_bound(alpha, step_draws):
     """`residual_step_depth_uniform`: the executed one-step change of the stream is below the theorem's bound
     (S = c0 L^(1 - alpha), Theta = c0^2 eta0); at alpha = 1 the bound is the same constant for every depth."""
     n, c0, eta0, A, Bd, Bl = 200, 0.3, 0.5, 1.0, 1.0, 1.0
@@ -403,10 +411,7 @@ def test_one_step_bound(alpha):
         P = _params(L, 1, c, eta0, eta0 * L ** (2 * alpha - 1), eta0)
         r0 = np.random.default_rng(0)                    # the same u, v at every depth: nrm u, nrm v do not vary
         u, v = r0.standard_normal(n), r0.standard_normal(n)
-        rng = np.random.default_rng(L)
-        W = [rng.standard_normal((n, n)) for _ in range(L)]
-        assert all(np.linalg.norm(w / math.sqrt(n), 2) <= 8 for w in W)
-        _, xs = _executed_run(P, u, v, W, n)
+        _, xs = _executed_run(P, u, v, step_draws(n, L), n)
         change = float(np.sqrt(np.mean((xs[1][L] - xs[0][L]) ** 2)))
         nu, nv = float(np.sqrt(np.mean(u ** 2))), float(np.sqrt(np.mean(v ** 2)))
         S, Th = c0 * L ** (1 - alpha), c0 ** 2 * eta0

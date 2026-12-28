@@ -1,7 +1,8 @@
-"""Shared executed pre-norm stack scaffolding for claim tests."""
+"""Shared executed residual stack scaffolding for claim tests."""
 from __future__ import annotations
 
 import functools
+import math
 
 import numpy as np
 import torch
@@ -13,6 +14,41 @@ from tensor_engine.model_zoo.models import prenorm_mlp_stack
 
 D = torch.float64
 ETA, EPS0, BETAS, EPS_NORM = 0.3, 0.1, (0.9, 0.99), 1e-5
+
+
+INIT_ACTS = ((lambda x: np.maximum(x, 0.0), "relu"), (np.tanh, "tanh"))
+
+
+def init_stream_moments(L, scale, s0, normalize):
+    """Advance both activations on the same seeded matrices, retaining only the per-layer means."""
+    moments = {name: [] for _, name in INIT_ACTS}
+    for n in (100, 400, 1600):
+        for runs in moments.values():
+            runs.append([])
+        for seed in range(6):
+            rng = np.random.default_rng(100 + seed)
+            x0 = s0 * rng.standard_normal(n)
+            streams = {name: x0 for _, name in INIT_ACTS}
+            ms = {name: [np.mean(x0 ** 2)] for name in streams}
+            for _ in range(L):
+                w = rng.standard_normal((n, n))
+                for act, name in INIT_ACTS:
+                    x = streams[name]
+                    a = normalize(x, ms[name][-1])
+                    streams[name] = x + scale * (w @ act(a)) / math.sqrt(n)
+                    ms[name].append(np.mean(streams[name] ** 2))
+                del w
+            for name in streams:
+                moments[name][-1].append(ms[name])
+    return moments
+
+
+def checked_weights(n, L):
+    """The one-step bound's weights depend only on width and depth. Each SGD run copies them."""
+    rng = np.random.default_rng(L)
+    weights = [rng.standard_normal((n, n)) for _ in range(L)]
+    assert all(np.linalg.norm(w / math.sqrt(n), 2) <= 8 for w in weights)
+    return weights
 
 
 def mean_square(x):

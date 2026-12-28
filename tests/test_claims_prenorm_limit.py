@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
+from functools import cache
 
 import numpy as np
 import pytest
@@ -26,6 +27,7 @@ import torch
 
 from tensor_engine.gaussian_quadrature import normal_nodes
 from tests import bands
+from tests.prenorm_scaffolding import INIT_ACTS, checked_weights, init_stream_moments
 
 from tensor_engine import SGD, Assumptions, Graph, Mono, derive_for, parameterize, torch_ops
 
@@ -415,27 +417,32 @@ def _preq(act, eps, gamma, s0, c, L):
     return qs
 
 
-@pytest.mark.parametrize("act, name", [(lambda x: np.maximum(x, 0.0), "relu"), (np.tanh, "tanh")])
-def test_init_stream_follows_the_limit_recursion(act, name):
+INIT = 6, 0.7, 1.3, 1.2, 0.1
+
+
+@pytest.fixture(scope="module")
+def init_streams():
+    L, c, s0, gamma, eps = INIT
+
+    def normalize(x, ms):
+        a = gamma * x / math.sqrt(ms + eps)
+        assert abs(np.mean(a ** 2) - gamma ** 2 * ms / (ms + eps)) < 1e-12
+        return a
+
+    return init_stream_moments(L, c, s0, normalize)
+
+
+@pytest.mark.parametrize("act, name", INIT_ACTS)
+def test_init_stream_follows_the_limit_recursion(act, name, init_streams):
     """`prenorm_init_limit`: ms(x_l) -> q_l (norm in the branch), the error shrinking with the width; also the mean square of
     the norm's output is gamma^2 M/(M + eps) exactly."""
-    L, c, s0, gamma, eps = 6, 0.7, 1.3, 1.2, 0.1
+    L, c, s0, gamma, eps = INIT
     qs = _preq(act, eps, gamma, s0, c, L)
     if name == "relu":      # eps = 0: q_l = s0^2 + l c^2 gamma^2/2 exactly (`preQ_relu_eps0`)
         assert np.allclose(_preq(act, 0.0, gamma, s0, c, L), [s0 ** 2 + l * c ** 2 * gamma ** 2 / 2 for l in range(L + 1)])
     errs = []
-    for n in (100, 400, 1600):
-        e = []
-        for seed in range(6):
-            rng = np.random.default_rng(100 + seed)
-            x = s0 * rng.standard_normal(n)
-            ms = [np.mean(x ** 2)]
-            for _ in range(L):
-                a = gamma * x / math.sqrt(np.mean(x ** 2) + eps)
-                assert abs(np.mean(a ** 2) - gamma ** 2 * ms[-1] / (ms[-1] + eps)) < 1e-12
-                x = x + c * (rng.standard_normal((n, n)) @ act(a)) / math.sqrt(n)
-                ms.append(np.mean(x ** 2))
-            e.append(max(abs(m - q) / q for m, q in zip(ms, qs)))
+    for runs in init_streams[name]:
+        e = [max(abs(m - q) / q for m, q in zip(ms, qs)) for ms in runs]
         errs.append(float(np.mean(e)))
     assert errs[2] < errs[0] and errs[2] < 0.12
 
@@ -457,7 +464,7 @@ def test_init_depth_sandwich_and_linear_growth():
                 assert all(qs[l] <= qs[l + 1] + 1e-12 for l in range(L))
                 if lo is not None:
                     assert qs[L] >= s0 ** 2 + lo * gamma ** 2 * grow * s0 ** 2 / (s0 ** 2 + eps) * (1 - 1e-9)
-            top.append(_preq(np.tanh, eps, gamma, s0, c, L)[L])
+            top.append(qs[L])    # tanh
         if alpha >= 0.5:
             assert top[-1] <= s0 ** 2 + c0 ** 2 * gamma ** 2        # bounded uniformly in depth (tanh: C = 1)
     qs = [_preq(relu, eps, gamma, s0, c0 * L ** -0.25, L)[L] for L in (4, 64, 1024)]
@@ -512,8 +519,13 @@ def _exp(x):
     return math.exp(x) if x < 700 else float("inf")
 
 
+@pytest.fixture(scope="module")
+def step_draws():
+    return cache(checked_weights)
+
+
 @pytest.mark.parametrize("alpha", [0.5, 0.75, 1.0])
-def test_one_step_bound(alpha):
+def test_one_step_bound(alpha, step_draws):
     """`prenorm_step_depth_uniform`: the executed one-step change of the stream is below the theorem's bound
     (S = c0 L^(1 - alpha), Theta = c0^2 eta0, K = 2 gamma/sqrt eps); at alpha = 1 the bound is the same constant for every depth
     (`prenorm_step_alpha1_uniform`)."""
@@ -525,10 +537,7 @@ def test_one_step_bound(alpha):
         P = _params(L, 1, c, eta0, eta0 * L ** (2 * alpha - 1), eta0, gamma=gamma, eps=eps)
         r0 = np.random.default_rng(0)                    # the same u, v at every depth
         u, v = r0.standard_normal(n), r0.standard_normal(n)
-        rng = np.random.default_rng(L)
-        W = [rng.standard_normal((n, n)) for _ in range(L)]
-        assert all(np.linalg.norm(w / math.sqrt(n), 2) <= 8 for w in W)
-        _, xs = _executed_run(P, u, v, W, n)
+        _, xs = _executed_run(P, u, v, step_draws(n, L), n)
         change = float(np.sqrt(np.mean((xs[1][L] - xs[0][L]) ** 2)))
         nv = float(np.sqrt(np.mean(v ** 2)))
         S, Th = c0 * L ** (1 - alpha), c0 ** 2 * eta0
@@ -548,7 +557,7 @@ def test_one_step_bound(alpha):
 
 
 @pytest.mark.parametrize("alpha", [0.5, 0.75, 1.0])
-def test_scaled_one_step_bound_at_the_engine_eps(alpha):
+def test_scaled_one_step_bound_at_the_engine_eps(alpha, step_draws):
     """`prenorm_step_depth_uniform_scaled` / `prenorm_step_alpha1_uniform_scaled`: at the engine's eps = 1e-12 the worst-case
     constant K = 2 gamma/sqrt(eps) = 2e6 makes `prenorm_step_depth_uniform` infinite, while the stream-scale constant K = 2 gamma/rho
     (rho = a lower bound of nrm(x^0_l), from the embedding at alpha = 1) gives a bound that holds and is within 1e4 of the
@@ -560,10 +569,7 @@ def test_scaled_one_step_bound_at_the_engine_eps(alpha):
         P = _params(L, 1, c, eta0, eta0 * L ** (2 * alpha - 1), eta0, gamma=gamma, eps=eps)
         r0 = np.random.default_rng(0)
         u, v = s0 * r0.standard_normal(n), r0.standard_normal(n)
-        rng = np.random.default_rng(L)
-        W = [rng.standard_normal((n, n)) for _ in range(L)]
-        assert all(np.linalg.norm(w / math.sqrt(n), 2) <= 8 for w in W)
-        _, xs = _executed_run(P, u, v, W, n)
+        _, xs = _executed_run(P, u, v, step_draws(n, L), n)
         rms = lambda z: float(np.sqrt(np.mean(z ** 2)))
         change = rms(xs[1][L] - xs[0][L])
         nu, nv = rms(u), rms(v)
