@@ -31,9 +31,9 @@ def test_moments_match_independent_draws_within_their_band():
     """A row of 5 Gaussian keys at RMS 1.5, 2 constant keys and a sink of logit 0.5, against 400 000 fresh draws per
     moment, the band calibrated on the draws' own spread (8 moments tested)."""
     gaussian, constant, sigma, sink = 5, 2, 1.5, 0.5
-    s = np.random.default_rng(11).standard_normal((400_000, gaussian)) * sigma
-    z = np.exp(s).sum(1) + constant + math.exp(sink)
-    q, c = np.exp(s) / z[:, None], 1 / z
+    exp_s = np.exp(np.random.default_rng(11).standard_normal((400_000, gaussian)) * sigma)
+    z = exp_s.sum(1) + constant + math.exp(sink)
+    q, c = exp_s / z[:, None], 1 / z
     m = row_moments(gaussian, constant, sigma, 4, sink)
     draws = {((1,), 0): q[:, 0], ((), 1): c, ((2,), 0): q[:, 0] ** 2, ((1, 1), 0): q[:, 0] * q[:, 1],
              ((1,), 1): q[:, 0] * c, ((4,), 0): q[:, 0] ** 4, ((2, 2), 0): q[:, 0] ** 2 * q[:, 1] ** 2, ((), 4): c ** 4}
@@ -175,12 +175,17 @@ def _two_key_value(sigma: float, rho: float, backward: bool) -> float:
     return float(w @ f @ w)
 
 
-@pytest.mark.parametrize("backward", [False, True])
+@pytest.fixture(scope="module")
+def two_key_series(backward):
+    return MehlerSeries(2, 1.0, BACKWARD if backward else FORWARD), _two_key_value(1.0, 1.0, backward)
+
+
+@pytest.mark.parametrize("backward", [False, True], scope="module")
 @pytest.mark.parametrize("rho", [-0.7, 0.0, 0.5, 0.9])
-def test_the_enclosure_holds_the_two_key_quadrature(backward, rho):
-    series = MehlerSeries(2, 1.0, BACKWARD if backward else FORWARD)
+def test_the_enclosure_holds_the_two_key_quadrature(backward, rho, two_key_series):
+    series, unit = two_key_series
     low, high = series.correlation(Fraction(rho), 16)
-    value = _two_key_value(1.0, rho, backward) / _two_key_value(1.0, 1.0, backward)
+    value = _two_key_value(1.0, rho, backward) / unit
     assert low - Fraction(1e-11) <= Fraction(value) <= high + Fraction(1e-11)
     assert high - low < 1e-4
 
