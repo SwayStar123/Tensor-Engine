@@ -1791,12 +1791,18 @@ def _stepped(optimizer=ADAM):
     return derivation, emitted
 
 
+@cache
+def _stepped_report() -> certificate.Report:
+    """mlp's Adam certificate, checked strictly."""
+    return certificate.check([_stepped()[1]])[0]
+
+
 @needs_core
 def test_step_coefficients_certify_at_the_rendered_rules_or_name_their_first_rejection():
     """Adam's lr and weight decay rest on the step claims alone; its eps on the gradient the backward rows rebuild; a
     lookup's gradient reads the engine's `read_share`, which no core fact checker decides."""
     derivation, emitted = _stepped()
-    report, = certificate.check([emitted])
+    report = _stepped_report()
     rendered = parameterize(derivation, ADAM)
     for kind, field in zip(certificate.STEP_KINDS[1:], ("lr", "eps", "weight_decay")):
         assert report.steps[kind, "W_h1"] == "certified"
@@ -1817,7 +1823,7 @@ def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
     (`Core/Attained.lean`'s `termMomentRests`): it reports it, and with it unstated its gradient is refused."""
     _, emitted = _stepped()
     premise = assumptions.SUM_TERM_MOMENTS.name
-    report, = certificate.check([emitted])
+    report = _stepped_report()
     assert report.steps["grad", "b_h1"] == "certified"
     assert premise in report.step_reads["grad", "b_h1"][1]
     lines = [line for line in emitted.text.split("\n") if line.split()[:2] != ["stated", quote(premise, safe="")]]
@@ -1859,7 +1865,7 @@ def test_exponent_verdicts_do_not_read_the_step_lines():
     assert any(line.startswith("sstated ") for line in emitted.text.split("\n"))
     assert [line for line in emitted.text.split("\n") if line.startswith("stated ")] == [
         line for line in plain.text.split("\n") if line.startswith("stated ")]
-    stepped, bare = certificate.check([emitted]) + certificate.check([plain])
+    stepped, bare = _stepped_report(), *certificate.check([plain])
     assert (stepped.verdicts, stepped.reads) == (bare.verdicts, bare.reads)
 
 
@@ -1911,7 +1917,8 @@ def test_no_step_coefficient_reads_an_exact_minimum():
     through its norm, whose saturated change is an unsettled minimum, certify without reading it."""
     report = _attention_report()
     minima = [v for v in _attention_steps()[1].variables if v.kind == "M"]
-    assert minima and report.steps["grad", "W_q"] == report.steps["eps", "W_o"] == "certified"
+    assert any(report.verdicts.get(v) != "certified" and v not in report.justified for v in minima)
+    assert report.steps["grad", "W_q"] == report.steps["eps", "W_o"] == "certified"
     assert not {v for reads in report.step_reads.values() for v in reads[2]} & set(minima)
 
 
@@ -1923,7 +1930,7 @@ def test_a_step_reading_an_unsettled_variable_is_refused():
     lines = emitted.text.split("\n")
     last = [line for line in lines if line.startswith("step ")][-1]
     target = int(last.split()[1])
-    report, = certificate.check([emitted])
+    report = _stepped_report()
     assert target in [emitted.variables.index(v) for v in report.step_reads["grad", "W_h1"][2]]
     planted, = certificate.check([replace(emitted, text="\n".join(f"step {target} 0:1" if line == last else line
                                                                   for line in lines))])

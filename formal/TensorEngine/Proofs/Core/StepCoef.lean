@@ -3,11 +3,13 @@
    credited exact and its backward rows' from above, a reading-carried or what-if-accepted claim aside
    (`coefVerdict_sound`, `Derived.uncredited_sound`); a rejected one's report lines are its rejection
    (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
-   (`sweep_least`). The step lines read no exact minimum (`stepLines_minima`), so `vars` lists none. Not proved: that
+   (`sweep_least`). The step lines do not depend on the point's exact-minimum coordinates (`stepLines_minima`: the
+   solve's verdicts, steps and pins and the certificate's other fields, its limit mask among them, held fixed), so
+   `vars` lists no minimum. Not proved: that they equal the lines re-derived at `x*` itself, minima uncleared; that
    the rebuilt rows are the engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and
-   attainment checks, that `vars` lists every other variable read, that a row which did not rebuild cannot reach a
-   certified gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims themselves
-   (`Generated/Credit.lean` credits those). -/
+   attainment checks, that `vars` lists every other variable read (`readVars`), that a row which did not rebuild
+   cannot reach a certified gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims
+   themselves (`Generated/Credit.lean` credits those). -/
 import TensorEngine.Core.StepCoef
 import TensorEngine.Proofs.Core.MaxPlus
 

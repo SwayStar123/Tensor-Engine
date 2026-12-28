@@ -436,6 +436,12 @@ def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
   (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
     outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)
 
+/-- The variables `ledTied` reads at op `j` at `x*`: its normed sum's forward scale, and its lookups' table scales and
+    multipliers (`lookupScale`). -/
+def Cert.ledVars (c : Cert) (j : Nat) : List Nat :=
+  ((c.leads.getD j none).map fun (x, outs) => (varOf c "F" x).toList ++ outs.flatMap fun o =>
+    ((c.ops.find? (·.out == o)).bind (·.param) |>.bind (varOf c "sigma")).toList ++ (varOf c "alpha" o).toList).getD []
+
 /-- Op `j`'s average over width-free keys per query, where the core decides its values' scale: both sides (`some true`) or
     from above only (a lookup-led one also where its lookups' share is not shown Theta(1) at x*). -/
 def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := (c.averages.getD j none).map (· && c.ledTied j)
