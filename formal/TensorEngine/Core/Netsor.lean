@@ -51,13 +51,29 @@ def bucket (n : Nat) (name : String) : Nat := (hash name).toNat % (n + 1)
 def buckets {α : Type} (key : α → String) (n : Nat) (xs : List α) : Array (List α) :=
   xs.foldr (fun x a => a.modify (bucket n (key x)) (x :: ·)) (Array.replicate (n + 1) [])
 
-def members (xs : List String) : String → Bool :=
+/-- Every bucket is its index's exact subsequence, collisions included. -/
+theorem buckets_get {α : Type} (key : α → String) (n : Nat) (xs : List α) (t : String) :
+    (buckets key n xs)[bucket n t]? =
+      some (xs.filter fun x => bucket n (key x) == bucket n t) := by
+  induction xs with
+  | nil => simp [buckets, bucket, Nat.mod_lt _ (Nat.succ_pos _)]
+  | cons r rs ih =>
+    simp only [buckets, List.foldr_cons, Array.getElem?_modify] at ih ⊢
+    rw [ih]
+    by_cases h : bucket n (key r) = bucket n t <;> simp [h]
+
+/-- Preserve sharing across partial applications: the compiler would otherwise
+    eta-expand a reader and rebuild its tables on every lookup. -/
+structure Prepared (α : Type) where
+  read : α
+
+@[macro_inline] def members (xs : List String) : String → Bool :=
   let n := xs.length
   let a := buckets id n xs
   fun name => (a[bucket n name]?.getD []).contains name
 
 /-- Initial vector `i` starts at zero: its init row is the constant 0, not a draw. -/
-def Prog.zeroVec (p : Prog) : Nat → Bool :=
+@[macro_inline] def Prog.zeroVec (p : Prog) : Nat → Bool :=
   let zero := members p.zvecs
   let vecs := p.vecs.toArray
   fun i => vecs[i]?.any zero
@@ -78,14 +94,15 @@ def Expr.init (z : Nat → Bool) : Expr → Expr
   | .map f e => .map f (e.init z)
   | e => e
 
-def Expr.initFold (z : Nat → Bool) : Expr → Expr :=
-  Expr.fold .seed fun e l r => match e with
+def Expr.initStep (z : Nat → Bool) (e l r : Expr) : Expr := match e with
   | .add a b => if b.zcol z then l else if a.zcol z then r else .add l r
   | .act k _ => .act k l
   | .vjp k _ _ => .vjp k l r
   | .mul .. => if (Expr.mul l r).zcol z then .lit 0 else .mul l r
   | .map f _ => .map f l
   | _ => e
+
+def Expr.initFold (z : Nat → Bool) : Expr → Expr := Expr.fold .seed (initStep z)
 
 @[csimp] theorem Expr.init_eq_fold : Expr.init = Expr.initFold := by
   funext z x
@@ -97,6 +114,23 @@ def Expr.initFold (z : Nat → Bool) : Expr → Expr :=
 def Prog.atInit (p : Prog) : Prog :=
   { p with instrs := p.instrs.map fun i => { i with input := i.input.init p.zeroVec },
            rows := p.rows.map fun r => { r with expr := r.expr.init p.zeroVec }, readout := p.readout.init p.zeroVec }
+
+/-- All roots have the same zero mask. Retain the index across the instruction
+    inputs, the row prefixes and the readout, preserving their sharing at init. -/
+def Prog.initRoots (p : Prog) : {q // q = p.atInit} :=
+  haveI : Subsingleton {q // q = p.atInit} := ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
+  let step := Expr.initStep p.zeroVec
+  Dag.map .seed step Instr.input (fun i a => {i with input := a}) (Dag.direct step) p.instrs {} fun ins s =>
+    Dag.map .seed step Row.expr (fun r a => {r with expr := a}) (Dag.direct step) p.rows s fun rows t =>
+      Dag.visit .seed step (Dag.direct step) p.readout t fun ro _ =>
+        ⟨{p with instrs := ins.val, rows := rows.val, readout := ro.val}, by
+          rw [ins.property, rows.property, ro.property]
+          simp only [Prog.atInit, Expr.init_eq_fold, Expr.initFold, step]⟩
+
+def Prog.initIndexed (p : Prog) := p.initRoots.val
+
+@[csimp] theorem Prog.atInit_eq_indexed : Prog.atInit = Prog.initIndexed :=
+  funext fun p => p.initRoots.property.symm
 
 /-- A monomial's exponent along the certificate's axis; none if it grows along another key. -/
 def along (c : Cert) (e : Exp) : Option Rat :=
@@ -253,16 +287,26 @@ def Expr.reluAll (ok : Expr → Bool) : Expr → Bool :=
   | .mul .. | .add .. => l && r
   | _ => true
 
-/-- `e` uses none of the norm-only forms (`lit`, `mom`, `map`). -/
-def Expr.plain : Expr → Bool :=
-  Expr.fold true fun e l r => match e with
+def Expr.plainStep (e : Expr) (l r : Bool) : Bool := match e with
   | .lit _ | .mom _ | .map .. => false
   | .act .. => l
   | _ => l && r
 
-/-- The program has no moment instruction and no norm-only form in any instruction, row or the readout. -/
+/-- No literal, scalar map or moment reference. -/
+def Expr.plain : Expr → Bool := Expr.fold true plainStep
+
+/-- The program has no moment instructions and all its expressions are plain. -/
 def Prog.plain (p : Prog) : Bool :=
   p.readout.plain && p.instrs.all (fun i => !i.mom && i.input.plain) && p.rows.all fun r => r.expr.plain
+
+def Prog.plainIndexed (p : Prog) : Bool :=
+  p.readout.plain &&
+  (Expr.batch true Expr.plainStep Instr.input (fun i a => !i.mom && a) p.instrs).all id &&
+  (Expr.batch true Expr.plainStep Row.expr (fun _ a => a) p.rows).all id
+
+@[csimp] theorem Prog.plain_eq_indexed : Prog.plain = Prog.plainIndexed := by
+  funext p
+  simp only [plainIndexed, Expr.batch_eq_map, List.all_map, Function.comp_def, id_eq, plain, Expr.plain]
 
 /-- `e` reads only G-vars and moments below `gb`, initial vectors below `vb`, and the seed if `sd`. -/
 def Expr.within (gb vb : Nat) (sd : Bool) : Expr → Bool :=
@@ -300,7 +344,7 @@ def Prog.unshared (p : Prog) : Bool :=
     i.mom || slots[if k < p.forward then i.mat else nm + i.mat]? == some k
 
 /-- A matrix instruction, not a scalar register. -/
-def Prog.gSlot (p : Prog) : Nat → Bool :=
+@[macro_inline] def Prog.gSlot (p : Prog) : Nat → Bool :=
   let slots := p.instrs.toArray
   fun j => slots[j]?.any (!·.mom)
 
@@ -346,9 +390,8 @@ def Support.act : Support → Support
   | .unit | .fixed => .fixed
   | _ => .unknown
 
-/-- Support at arbitrary deterministic moments, with the law of each input coordinate. -/
-def Expr.support (g v : Nat → Support) (np : Nat) (seedLaw : Support) : Expr → Support :=
-  Expr.fold .unknown fun e l r => match e with
+def Expr.supportStep (g v : Nat → Support) (np : Nat) (seedLaw : Support)
+    (e : Expr) (l r : Support) : Support := match e with
   | .lit q => if q = 0 then .fixed else .unit
   | .c q => if q < np then .unit else .fixed
   | .mom _ => .fixed
@@ -360,6 +403,88 @@ def Expr.support (g v : Nat → Support) (np : Nat) (seedLaw : Support) : Expr �
   | .add .. => l.add r
   | .mul .. => l.mul r
   | .vjp .. => .unknown
+
+/-- Support at arbitrary deterministic moments, with the law of each input coordinate. -/
+def Expr.support (g v : Nat → Support) (np : Nat) (seedLaw : Support) : Expr → Support :=
+  Expr.fold .unknown (supportStep g v np seedLaw)
+
+/-- The gate test is a cutoff in the number of available G-vars. `ok` is the
+    result with every G-var available. `need` is the minimum sufficient bound. -/
+structure Gates where
+  need : Nat := 0
+  ok : Bool := true
+
+def Gates.allows (a : Gates) (b : Nat) := decide (a.need ≤ b) && a.ok
+def Gates.both (a b : Gates) : Gates := ⟨max a.need b.need, a.ok && b.ok⟩
+
+theorem Gates.both_eq (x y : Gates) (b : Nat) :
+    (x.both y).allows b = (x.allows b && y.allows b) := by
+  simp [both, allows, Nat.max_le, Bool.and_assoc, Bool.and_left_comm, Bool.and_comm]
+
+/-- Joint support and ReLU certificate. A missing G-var makes the support
+    unknown, but need not invalidate a gate in another subtree. -/
+structure Summary where
+  law : Support := .unknown
+  need : Nat := 0
+  gates : Gates := {}
+
+def Summary.read (a : Summary) (b : Nat) := if a.need ≤ b then a.law else Support.unknown
+
+def Summary.gate (a : Summary) : Gates := ⟨a.need, a.law.ae⟩
+
+theorem Summary.gate_eq (a : Summary) (b : Nat) : a.gate.allows b = (a.read b).ae := by
+  by_cases h : a.need ≤ b <;> simp [gate, read, Gates.allows, h, Support.ae]
+
+def Expr.jointStep (g v : Nat → Support) (np : Nat) (e : Expr) (l r : Summary) : Summary :=
+  let gates := l.gates.both r.gates
+  { law := supportStep g v np .unknown e l.law r.law
+    need := match e with | .g j => j + 1 | _ => max l.need r.need
+    gates := match e with | .vjp .relu .. => gates.both r.gate | _ => gates }
+
+def Expr.joint (g v : Nat → Support) (np : Nat) : Expr → Summary :=
+  Expr.fold {} (jointStep g v np)
+
+def Expr.capped (g v : Nat → Support) (np b : Nat) : Expr → Support :=
+  Expr.support (fun j => if j < b then g j else .unknown) v np .unknown
+
+private theorem add_unknown (x : Support) : x.add .unknown = .unknown ∧ Support.unknown.add x = .unknown := by
+  cases x <;> exact ⟨rfl, rfl⟩
+
+private theorem mul_unknown (x : Support) : x.mul .unknown = .unknown ∧ Support.unknown.mul x = .unknown := by
+  cases x <;> exact ⟨rfl, rfl⟩
+
+theorem Expr.joint_read (g v : Nat → Support) (np b : Nat) (e : Expr) :
+    (e.joint g v np).read b = e.capped g v np b := by
+  induction e with
+  | g j => rfl
+  | act _ x ih | map _ x ih =>
+    simp only [capped, support, fold, supportStep] at *
+    rw [← ih]
+    unfold joint
+    simp only [fold, jointStep, Summary.read, supportStep, Nat.max_zero]
+    split <;> rfl
+  | add x y ix iy | mul x y ix iy =>
+    simp only [capped, support, fold, supportStep] at *
+    rw [← ix, ← iy]
+    by_cases hx : (x.joint g v np).need ≤ b <;> by_cases hy : (y.joint g v np).need ≤ b <;>
+      unfold joint at * <;> simp [fold, jointStep, Summary.read, supportStep, Nat.max_le, hx, hy,
+        (add_unknown _).1, (add_unknown _).2, (mul_unknown _).1, (mul_unknown _).2]
+  | vjp _ _ _ _ _ =>
+    have h (n : Nat) : (if n ≤ b then Support.unknown else .unknown) = .unknown := by
+      by_cases hn : n ≤ b <;> simp [hn]
+    exact h _
+  | _ => simp [capped, support, fold, supportStep, joint, jointStep, Summary.read]
+
+theorem Expr.joint_gates (g v : Nat → Support) (np b : Nat) (e : Expr) :
+    (e.joint g v np).gates.allows b = e.reluAll (fun x => (x.capped g v np b).ae) := by
+  induction e with
+  | vjp k _ _ il ir =>
+    cases k <;> simp only [joint, fold, jointStep, Gates.both_eq, Summary.gate_eq, reluAll] at *
+    all_goals simp only [il, ir, ← joint_read, joint, Bool.and_true]
+  | _ =>
+    simp only [joint, fold, jointStep, Gates.both_eq, reluAll] at *
+    have yes : Gates.allows {} b = true := by simp [Gates.allows]
+    simp only [*, Bool.and_true]
 
 /-- The order on hidden coordinates omits the readout rows, so it is independent of loss width. -/
 def Prog.support (p : Prog) : Nat → Expr → Support :=
@@ -377,8 +502,49 @@ def Prog.forwardOk (p : Prog) : Fin p.instrs.length → Bool :=
   let classify := p.support
   let np := p.params.length
   fun k =>
-    let i := ins[k.val]'(by simpa [ins] using k.isLt)
+    let i := ins[k.val]'(by simp [ins])
     decide (p.forward ≤ k.val) || i.mom || (decide (i.scale < np) && (classify k i.input).positive)
+
+def Prog.laws (p : Prog) : (Nat → Support) × (Nat → Support) :=
+  let slots := p.gSlot
+  let nv := p.vecs.length
+  let zero := p.zeroVec
+  (fun j => if slots j then .affine (nv + j) else .unknown,
+   fun i => if i < nv && !zero i then .affine i else .unknown)
+
+theorem Prog.support_eq_capped (p : Prog) (b : Nat) :
+    p.support b = Expr.capped p.laws.1 p.laws.2 p.params.length b := by
+  unfold Prog.support Expr.capped laws
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  congr 1
+  funext j
+  by_cases h : j < b <;> simp [h]
+
+@[macro_inline] def Prog.analyze (p : Prog) := Expr.jointStep p.laws.1 p.laws.2 p.params.length
+
+@[macro_inline] def Prog.summaries (p : Prog) : Fin p.instrs.length → Summary :=
+  let slots := (Expr.batch {} p.analyze Instr.input (fun _ x => x) p.instrs).toArray
+  fun k => slots[k.val]?.getD {}
+
+theorem Prog.summaries_eq (p : Prog) (k : Fin p.instrs.length) :
+    p.summaries k = p.instrs[k.val].input.joint p.laws.1 p.laws.2 p.params.length := by
+  simp [summaries, Expr.batch_eq_map, Expr.joint, analyze]
+
+def Prog.forwardIndexedTable (p : Prog) : Prepared (Fin p.instrs.length → Bool) :=
+  ⟨let ins := p.instrs.toArray
+   let sums := p.summaries
+   let np := p.params.length
+   fun k =>
+     let i := ins[k.val]'(by simp [ins])
+     decide (p.forward ≤ k.val) || i.mom || (decide (i.scale < np) && ((sums k).read k).positive)⟩
+
+@[macro_inline] def Prog.forwardIndexed (p : Prog) : Fin p.instrs.length → Bool :=
+  (Prog.forwardIndexedTable p).read
+
+@[csimp] theorem Prog.forwardOk_eq_indexed : Prog.forwardOk = Prog.forwardIndexed := by
+  funext p k
+  simp only [forwardOk, forwardIndexed, forwardIndexedTable, summaries_eq, Expr.joint_read, support_eq_capped,
+    List.getElem_toArray]
 
 def Prog.gaussFwd (p : Prog) : Bool := (List.finRange p.instrs.length).all p.forwardOk
 
@@ -386,12 +552,56 @@ def Prog.gaussFwd (p : Prog) : Bool := (List.finRange p.instrs.length).all p.for
 def Prog.reluAll (p : Prog) (ok : Nat → Expr → Bool) : Bool :=
   let ins := p.instrs.toArray
   (List.finRange p.instrs.length).all (fun i =>
-    (ins[i.val]'(by simpa [ins] using i.isLt)).input.reluAll (ok (min i p.forward))) &&
+    (ins[i.val]'(by simp [ins])).input.reluAll (ok (min i p.forward))) &&
   p.rows.all fun r => r.expr.reluAll (ok p.forward)
 
 /-- No relu VJP sees a pre-activation with an unexcluded atom at zero. -/
 def Prog.kinkFree (p : Prog) : Bool :=
   let classify := p.support
   p.gaussFwd && p.readout.vjpFree && p.reluAll fun b x => (classify b x).ae
+
+def Prog.kinkIndexed (p : Prog) : Bool :=
+  let sums := p.summaries
+  p.gaussFwd && p.readout.vjpFree &&
+    ((List.finRange p.instrs.length).all (fun k => (sums k).gates.allows (min k.val p.forward)) &&
+      (Expr.batch {} p.analyze Row.expr (fun _ a => a.gates.allows p.forward) p.rows).all id)
+
+@[csimp] theorem Prog.kinkFree_eq_indexed : Prog.kinkFree = Prog.kinkIndexed := by
+  funext p
+  simp only [kinkFree, kinkIndexed, summaries_eq, Expr.joint_gates, Expr.batch_eq_map, List.all_map,
+    Function.comp_def, id_eq, reluAll, support_eq_capped, List.getElem_toArray]
+  unfold analyze
+  have h := fun b e => Expr.joint_gates p.laws.1 p.laws.2 p.params.length b e
+  unfold Expr.joint at h
+  simp only [h]
+
+/-- A stage is in scope from its successor onwards; the seed from the first
+    backward slot onwards. Combining subtrees takes the later of their cutoffs. -/
+def Expr.demand (nv fw : Nat) (e : Expr) (l r : Gates) : Gates := match e with
+  | .mom j | .g j => ⟨j+1, true⟩
+  | .seed => ⟨fw, true⟩
+  | .v i => ⟨0, decide (i < nv)⟩
+  | _ => l.both r
+
+theorem Expr.demand_eq (nv fw b : Nat) (e : Expr) :
+    (e.fold {} (demand nv fw)).allows b = e.within b nv (decide (fw ≤ b)) := by
+  have yes : Gates.allows {} b = true := by simp [Gates.allows]
+  induction e <;> simp only [fold, demand, Gates.both_eq, yes, Bool.and_true, within] at *
+  all_goals first | rfl | solve | simp only [*] | simp [Gates.allows] <;> omega
+
+def Prog.wfIndexed (p : Prog) : Bool :=
+  let n := p.instrs.length
+  let nv := p.vecs.length
+  let nm := p.mats.length
+  decide (p.forward ≤ n) &&
+    (Expr.batch {} (Expr.demand nv p.forward) (fun x : Instr × Nat => x.1.input) (fun (i, k) a =>
+      a.allows k && (i.mom || (i.tr == decide (p.forward ≤ k) && decide (i.mat < nm)))) p.instrs.zipIdx).all id &&
+    p.readout.within p.forward nv false &&
+    (Expr.batch {} (Expr.demand nv 0) Row.expr (fun _ a => a.allows n) p.rows).all id
+
+@[csimp] theorem Prog.wf_eq_indexed : Prog.wf = Prog.wfIndexed := by
+  funext p
+  simp only [wf, wfIndexed, Expr.batch_eq_map, List.all_map, Function.comp_def, id_eq, Expr.demand_eq]
+  simp
 
 end TensorEngine.Core.Netsor

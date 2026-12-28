@@ -381,7 +381,7 @@ theorem Prog.val_forward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Stri
 /-- A collision cannot change which row is first for a tensor and pass. -/
 theorem Prog.findRow_eq (p : Prog) (t : String) (bw : Bool) :
     p.findRow t bw = p.rows.find? (fun r => r.tensor == t && r.backward == bw) := by
-  simp only [Prog.findRow, buckets_get, Option.getD_some, List.find?_filter]
+  simp only [Prog.findRow, Row.matches, buckets_get, Option.getD_some, List.find?_filter]
   congr 1
   funext r
   by_cases h : r.tensor = t <;> simp [h]
@@ -414,7 +414,7 @@ theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (h
       p.atInit.scales j = true := by
   obtain ⟨hU, hK, g, hg, hf⟩ := limitOps_marked hc hi
   refine ⟨hU, hK, ?_⟩
-  simp only [Prog.marked, Prog.findRow_false] at hf
+  simp only [Prog.marked, Prog.markedTable, Prog.findRow_false] at hf
   rcases hfind : p.atInit.rows.find? (fun r => r.tensor == g.out && !r.backward) with _ | r'
   · simp [hfind] at hf
   · obtain ⟨r, hr, he⟩ := p.atInit_find (fun _ => rfl) hfind

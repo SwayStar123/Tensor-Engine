@@ -87,7 +87,7 @@ def Prog.scan {α : Type} (p : Prog) (z : α) (test : StageTest α) : Array α :
 
 def fixedTest : StageTest Bool := fun _ prior i => i.mom && i.input.fixed prior
 
-def Prog.steady (p : Prog) : Nat → Bool :=
+@[macro_inline] def Prog.steady (p : Prog) : Nat → Bool :=
   let fixed := p.scan false fixedTest
   fun k => fixed[k]?.getD false
 
@@ -147,25 +147,31 @@ def Prog.bwdHom (p : Prog) (j : Nat) : Bool :=
 termination_by j
 decreasing_by omega
 
-def Prog.findRow (p : Prog) : String → Bool → Option Row :=
+def Row.matches (name : String) (bw : Bool) (r : Row) : Bool := r.tensor == name && r.backward == bw
+
+@[macro_inline] def Prog.findRow (p : Prog) : String → Bool → Option Row :=
   let n := p.rows.length
   let a := buckets Row.tensor n p.rows
-  fun name bw => (a[bucket n name]?.getD []).find? fun r => r.tensor == name && r.backward == bw
+  fun name bw => (a[bucket n name]?.getD []).find? (fun r => Row.matches name bw r)
 
-/-- The row an op returns to its input in a backward call, when it is the op's own matrix's transposed G-var or the
-    readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale
-    with the constants). -/
-def Prog.bwdMarked (p : Prog) : GOp → Bool :=
-  let rows := p.findRow
-  let exactGauge := p.homog p.forward && p.readout.homog p.forward
-  fun g => exactGauge &&
-  match g.ins, g.param with
+def Prog.bwdCheck (p : Prog) (rows : String → Bool → Option Row) (exactGauge : Bool) (g : GOp) : Bool :=
+  exactGauge && match g.ins, g.param with
   | [t], some q =>
     match rows t true with
     | some ⟨_, _, .g j⟩ => p.bwdHom j && (p.instrs[j]?.map fun i => p.mats[i.mat]? == some q).getD false
     | some ⟨_, _, .mul (.c k) .seed⟩ => decide (k < p.params.length) && p.params[k]? == some q
     | _ => false
   | _, _ => false
+
+def Prog.bwdGauge (p : Prog) := p.homog p.forward && p.readout.homog p.forward
+
+/-- The row an op returns to its input in a backward call, when it is the op's own matrix's transposed G-var or the
+    readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale
+    with the constants). -/
+@[macro_inline] def Prog.bwdMarked (p : Prog) : GOp → Bool :=
+  let rows := p.findRow
+  let exactGauge := p.bwdGauge
+  fun g => p.bwdCheck rows exactGauge g
 
 /-- `e` is a backward input of a positively homogeneous chain (`Prog.bwdHom`'s instruction test) read as a row: the
     seed or a `bwdHom` G-var, through at most one relu VJP at a homogeneous Gaussian pre-activation. -/
@@ -182,35 +188,63 @@ def Prog.seedMarked (p : Prog) : GOp → Bool :=
     ((rows g.out true).map Row.expr).any fun e =>
       (e.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse == .diffuse
 
+/-- All direct-seed queries use the same zero mask and seed law. Keep the
+    first-match semantics of `findRow` on the annotated rows. -/
+def Prog.seedIndexedTable (p : Prog) : Prepared (GOp → Bool) :=
+  ⟨let n := p.rows.length
+   let step := Expr.supportStep (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse
+   let rows := Expr.batch .unknown step Row.expr (fun r a => (r, a)) p.atInit.rows
+   let index := buckets (fun a => a.1.tensor) n rows
+   let drawn := members (p.mats ++ p.vecs)
+   fun g => g.param.any drawn &&
+     ((index[bucket n g.out]?.getD []).find? (fun a => a.1.tensor == g.out && a.1.backward == true)).any
+       (fun a => a.2 == .diffuse)⟩
+
+@[macro_inline] def Prog.seedIndexed (p : Prog) : GOp → Bool :=
+  (Prog.seedIndexedTable p).read
+
+@[csimp] theorem Prog.seedMarked_eq_indexed : Prog.seedMarked = Prog.seedIndexed := by
+  funext p g
+  simp only [seedMarked, seedIndexed, seedIndexedTable, Row.matches, Expr.batch_eq_map, atInit, List.map_map, findRow, buckets_get,
+    Option.getD_some, List.find?_filter, List.find?_map, Function.comp_def, Expr.support]
+  cases p.rows.find? _ <;> rfl
+
 /-- The extra premise for the bounded-logits lift: exact scaling of a moment-free
     chain, including its readout. The direct seed at init does not need this premise. -/
 def Prog.chainGauge (p : Prog) : Bool :=
   p.plain && p.atInit.homog p.forward && p.atInit.readout.homog p.forward
 
 /-- A drawn parameter's output gradient on a homogeneous chain. -/
-def Prog.gradMarked (p : Prog) : GOp → Bool :=
-  let rows := p.findRow
-  let drawn := members (p.mats ++ p.vecs)
-  fun g => match g.param with
-  | some q => drawn q &&
-    (rows g.out true).any (p.homRow ·.expr)
-  | none => false
+def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
+  ⟨let rows := p.findRow
+   let drawn := members (p.mats ++ p.vecs)
+   fun g => match g.param with
+   | some q => drawn q &&
+     (rows g.out true).any (p.homRow ·.expr)
+   | none => false⟩
+
+@[macro_inline] def Prog.gradMarked (p : Prog) : GOp → Bool :=
+  (Prog.gradMarkedTable p).read
 
 /-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the
     forward pass's end; backward, `bwdMarked`; gradient, a homogeneous chain or direct seed. -/
-def Prog.marked (p : Prog) : Pass → GOp → Bool
+def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
   | .forward =>
-    let rows := p.atInit.findRow
-    let table := p.atInit.scaleTable
-    fun g => match rows g.out false with
+    let init := p.atInit
+    let rows := init.findRow
+    let table := init.scaleTable
+    ⟨fun g => match rows g.out false with
       | some ⟨_, _, .g j⟩ => decide (j < p.forward) && table[j]?.getD false
-      | _ => false
+      | _ => false⟩
   | .backward =>
     let mark := p.atInit.bwdMarked
     let plain := p.plain
-    fun g => plain && mark g
-  | .gradient => if p.chainGauge then p.atInit.gradMarked else p.seedMarked
-  | .change => fun _ => false
+    ⟨fun g => plain && mark g⟩
+  | .gradient => if p.chainGauge then p.atInit.gradMarkedTable else ⟨p.seedMarked⟩
+  | .change => ⟨fun _ => false⟩
+
+@[macro_inline] def Prog.marked (p : Prog) (pass : Pass) : GOp → Bool :=
+  (p.markedTable pass).read
 
 /-- Per op, whether pass `pass` reads it through the master theorem; none outside the unshared, kink-free class. -/
 def Prog.limitOps (p : Prog) (c : Cert) (pass : Pass) : List Bool :=
@@ -226,9 +260,12 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
 /-- The first failed layout, pivot or continuity obligation. -/
 def outsideClass (p : Prog) : String :=
   if !p.unshared then "an ill-formed program or a matrix used twice in one pass"
-  else match (List.finRange p.atInit.instrs.length).find? (!p.atInit.forwardOk ·) with
+  else
+    let init := p.atInit
+    let eligible := init.forwardOk
+    match (List.finRange init.instrs.length).find? (!eligible ·) with
     | some i => s!"instruction {i.val}: no positive forward pivot certificate"
-    | none => if !p.atInit.readout.vjpFree then "the readout reads a VJP"
+    | none => if !init.readout.vjpFree then "the readout reads a VJP"
       else "a relu VJP's argument may have an atom at zero"
 
 /-- Whether rescaling the row would require a law for a fixed-floor map. -/
@@ -252,9 +289,17 @@ def Prog.blocked (p : Prog) : Option (Instr × Nat) :=
   (p.instrs.take p.forward).zipIdx.find? fun (i, j) => !i.mom && !i.input.homog j fixed
 
 def Prog.liftRefusal (p : Prog) : String :=
-  if !p.readout.homog p.forward p.steady then gaugeRefusal (p.readout.hasFloor p.steady)
-  else match p.blocked with
-    | some (i, _) => gaugeRefusal (i.input.hasFloor p.steady)
+  let fixed := p.steady
+  let reason := fun (e : Expr) (k : Nat) (prior : Nat → Option Bool) =>
+    if !e.homog k fixed then some (e.hasFloor fixed)
+    else e.fold none fun x l r => match x with
+      | .g j => prior j
+      | .mul .. => l.or r
+      | .act .relu _ => l
+      | _ => none
+  let missing := p.scan none (fun k prior i => if i.mom then none else reason i.input k prior)
+  match reason p.readout p.forward (fun j => missing[j]?.getD none) with
+    | some floor => gaugeRefusal floor
     | none => "the backward gauge lift excludes moment instructions and literal, moment or scalar-map reads"
 
 /-- A skipped forward matrix is reported even when earlier rows are marked. -/
@@ -283,12 +328,15 @@ def Expr.chainRow (ok : Nat → Bool) : Expr → Bool
   | .vjp _ dy _ => dy.chainRow ok
   | _ => false
 
+def Prog.tieCheck (p : Prog) (c : Cert) (rows : String → Bool → Option Row) (tied : Bool) (g : GOp) :=
+  tied && readsFrom c g.out && (rows g.out true).any (·.expr.chainRow p.bwdOk)
+
 /-- The row tie at op `g`'s output gradient: `Prog.tie` holds, every backward call downstream of `g.out` reads
     (`readsFrom`) and its gradient row is a chain, so its rules' form is its base constants' gauges (`bwdForm_eval`). -/
-def Prog.gradTie (p : Prog) (c : Cert) : GOp → Bool :=
+@[macro_inline] def Prog.gradTie (p : Prog) (c : Cert) : GOp → Bool :=
   let tied := p.tie c
   let rows := p.findRow
-  fun g => tied && readsFrom c g.out && (rows g.out true).any (·.expr.chainRow p.bwdOk)
+  fun g => p.tieCheck c rows tied g
 
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
     core shows its premises) and the gradient mask (a homogeneous chain or direct seed, with `Prog.gradTie`), each with why it
@@ -355,7 +403,7 @@ def Prog.logitCircuit (p : Prog) : Expr :=
   let stages := p.scan .seed circuitTest
   .mul (.c p.scale) (p.readout.circuit (stages[·]?.getD .seed))
 
-def Prog.multiplicities (p : Prog) : Nat → Nat :=
+@[macro_inline] def Prog.multiplicities (p : Prog) : Nat → Nat :=
   Counts.total p.params.length p.logitCircuit
 
 /-- Parameter `q`'s gauge as a linear form, less `fixedFactor`. -/
@@ -371,13 +419,16 @@ def gaugeForm (c : Cert) : String → Option Solver.Form :=
   gaugeFrom (fun q => c.ops.find? (·.param == some q)) (varOf c)
 
 /-- Bucket the two first-match searches once per certificate. -/
-def indexedGauge (c : Cert) : String → Option Solver.Form :=
-  let n := c.ops.length
-  let m := c.vars.size
-  let ops := buckets (fun g : GOp => g.param.getD "") n c.ops
-  let vars := buckets (fun v : (String × String) × Nat => v.1.2) m c.vars.toList.zipIdx
-  gaugeFrom (fun q => (ops[bucket n q]?.getD []).find? (·.param == some q))
-    fun k t => ((vars[bucket m t]?.getD []).find? fun v => v.1.1 == k && v.1.2 == t).map Prod.snd
+def indexedGaugeTable (c : Cert) : Prepared (String → Option Solver.Form) :=
+  ⟨let n := c.ops.length
+   let m := c.vars.size
+   let ops := buckets (fun g : GOp => g.param.getD "") n c.ops
+   let vars := buckets (fun v : (String × String) × Nat => v.1.2) m c.vars.toList.zipIdx
+   gaugeFrom (fun q => (ops[bucket n q]?.getD []).find? (·.param == some q))
+     fun k t => ((vars[bucket m t]?.getD []).find? fun v => v.1.1 == k && v.1.2 == t).map Prod.snd⟩
+
+@[macro_inline] def indexedGauge (c : Cert) : String → Option Solver.Form :=
+  (indexedGaugeTable c).read
 
 def weighted (count : Nat) (g : Option Solver.Form) : Option Solver.Form :=
   if count = 0 then some [] else g.map fun f => f.map fun t => (t.1, count * t.2)

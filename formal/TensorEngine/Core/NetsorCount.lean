@@ -256,7 +256,7 @@ def collect (n : Nat) (e : Expr) : {v : Nat → Nat // ∀ q, v q = weight n q e
         simpa [h, out, input, s.plan.zero] using hv
       · simp [h, weight_out e (show n < q by omega)]⟩
 
-def total (n : Nat) (e : Expr) : Nat → Nat := (collect n e).val
+@[macro_inline] def total (n : Nat) (e : Expr) : Nat → Nat := (collect n e).val
 
 theorem total_eq (n : Nat) (e : Expr) (q : Nat) : total n e q = weight n q e :=
   (collect n e).property q

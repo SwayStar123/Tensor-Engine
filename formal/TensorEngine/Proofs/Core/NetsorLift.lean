@@ -120,7 +120,7 @@ theorem Prog.multiplicities_eq (p : Prog) (q : ℕ) :
   rfl
 
 theorem indexedGauge_eq (c : Cert) : indexedGauge c = gaugeForm c := by
-  unfold indexedGauge gaugeForm
+  unfold indexedGauge indexedGaugeTable gaugeForm
   simp only [buckets_get, Option.getD_some, List.find?_filter]
   congr 1
   · funext q
@@ -186,6 +186,22 @@ theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ
       readout := .g 79 }
   let count := p.multiplicities
   count 0 == 2^79 + 1 && count 1 == 2^80 - 1 && count 2 == 0
+
+-- Each gate shares a deep argument; every prefix is a program row.
+#guard
+  let x := (List.range 128).foldl (fun x _ => Expr.mul (.lit 2) x) (.v 0)
+  let chain := (List.range 128).foldl (fun (t : Expr × List Row) _ =>
+    let d := Expr.vjp .relu t.1 x
+    (d, ⟨"", true, d⟩ :: t.2)) (.seed, [])
+  let p : Prog := {vecs := ["v"], rows := chain.2, readout := x}
+  p.wf && p.atInit.kinkFree && !({p with zvecs := ["v"]} : Prog).atInit.kinkFree
+
+-- Overlapping unequal factors share comparison pairs; the last product is a square.
+#guard
+  let t := Expr.v 0
+  let f := (List.range 128).foldl (fun s _ => (s.2, Expr.mul s.2 s.1)) (t, .mul t t)
+  let sq := Expr.mul f.2 f.2
+  !(Expr.mul f.2 f.1).sqLike && sq.sqLike && (Expr.mom 0).nonneg [.moment sq]
 
 /-- `sameForm` forms agree at every point. -/
 theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) : evalR f y = evalR g y := by

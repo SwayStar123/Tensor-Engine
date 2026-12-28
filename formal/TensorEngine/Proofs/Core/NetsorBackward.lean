@@ -295,7 +295,7 @@ theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
     p.homog p.forward = true ∧ p.readout.homog p.forward = true ∧ ∃ t r, g.ins = [t] ∧
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
       ((∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
-  simp only [Prog.bwdMarked, Prog.findRow_true] at h
+  simp only [Prog.bwdMarked, Prog.bwdCheck, Prog.bwdGauge, Prog.findRow_true] at h
   rw [Bool.and_eq_true, Bool.and_eq_true] at h
   obtain ⟨⟨hh, hro⟩, h⟩ := h
   refine ⟨hh, hro, ?_⟩
@@ -322,7 +322,7 @@ theorem bwdLimitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
       ((∃ j, r.expr.init p.zeroVec = .g j ∧ p.atInit.bwdHom j = true) ∨
         ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length) := by
   obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
-  simp only [Prog.marked, Bool.and_eq_true] at hm
+  simp only [Prog.marked, Prog.markedTable, Bool.and_eq_true] at hm
   obtain ⟨hp, hm⟩ := hm
   obtain ⟨hh, hro, t, r', hins, hfind, hr⟩ := Prog.bwdMarked_row hm
   obtain ⟨r, hfind, he⟩ := p.atInit_find (fun _ => rfl) hfind

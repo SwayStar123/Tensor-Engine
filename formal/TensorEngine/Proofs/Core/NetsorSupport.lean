@@ -225,12 +225,12 @@ theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {g v : ℕ → 
   intro e
   induction e with
   | lit q =>
-    simp only [Expr.support, Expr.fold, Prog.lower, Term.eval]
+    simp only [Expr.support, Expr.supportStep, Expr.fold, Prog.lower, Term.eval]
     split
     · exact Support.fixed_holds _
     · exact Support.unit_holds (by exact_mod_cast ‹q ≠ 0›)
   | c q =>
-    simp only [Expr.support, Expr.fold, Prog.lower, Term.eval]
+    simp only [Expr.support, Expr.supportStep, Expr.fold, Prog.lower, Term.eval]
     by_cases h : q < p.params.length
     · rw [ite_eq_left h]
       exact Support.unit_holds (hκ q h)
@@ -241,7 +241,7 @@ theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {g v : ℕ → 
   | v i => exact hv i
   | mom j => exact Support.fixed_holds _
   | map k e ih =>
-    simp only [Expr.support, Expr.fold, Prog.lower, Term.eval]
+    simp only [Expr.support, Expr.supportStep, Expr.fold, Prog.lower, Term.eval]
     split
     · obtain ⟨c, h⟩ := ih.const ‹_›
       simp only [fun ξ => congrFun h ξ]

@@ -163,23 +163,35 @@ def Expr.plus (a b : Expr) : Expr := if b.isLit 0 then a else if a.isLit 0 then 
 /-- `a · b`, a unit operand dropped. -/
 def Expr.times (a b : Expr) : Expr := if b.isLit 1 then a else if a.isLit 1 then b else .mul a b
 
-def Expr.nonnegAtom : Expr → Bool
-  | .mul a b => decide (a = b)
+def Expr.sqRule (e : Expr) (l r same : Bool) : Bool := match e with
+  | .mul .. => same
   | .lit q => decide (0 ≤ q)
+  | .add .. => l && r
   | _ => false
 
 /-- Sums of squares and nonnegative literals, without reading any moments. -/
-def Expr.sqLike : Expr → Bool :=
-  Expr.fold false fun e l r => match e with
-  | .add .. => l && r
-  | _ => e.nonnegAtom
+def Expr.sqLike : Expr → Bool := Expr.checkFold false sqRule
+
+def Expr.nonnegRule (ok : Nat → Bool) (e : Expr) (l r same : Bool) : Bool := match e with
+  | .mom b => ok b
+  | _ => sqRule e l r same
 
 /-- `e` is syntactically non-negative: `sqLike`, a moment of a `sqLike` row, or a sum of such. -/
 def Expr.nonneg (ins : List Instr) : Expr → Bool :=
-  Expr.fold false fun e l r => match e with
-  | .mom b => (ins[b]?.map fun i => decide (i = Instr.moment i.input) && i.input.sqLike).getD false
-  | .add .. => l && r
-  | _ => e.nonnegAtom
+  Expr.checkFold false (nonnegRule fun b =>
+    (ins[b]?.map fun i => decide (i = Instr.moment i.input) && i.input.sqLike).getD false)
+
+/-- Preclassify moment inputs with one shared comparison table. -/
+def Expr.nonnegIndexed (ins : List Instr) : Expr → Bool :=
+  let slots := (Dag.checkBatch false Instr.input (fun i a => decide (i = Instr.moment i.input) && a)
+    sqRule ins).val.toArray
+  Expr.checkFold false (nonnegRule fun b => slots[b]?.getD false)
+
+@[csimp] theorem Expr.nonneg_eq_indexed : Expr.nonneg = Expr.nonnegIndexed := by
+  funext ins
+  unfold nonnegIndexed nonneg
+  rw [(Dag.checkBatch false Instr.input (fun i a => decide (i = Instr.moment i.input) && a) sqRule ins).property]
+  simp only [List.getElem?_toArray, List.getElem?_map, sqLike, checkFold]
 
 /-- What one op's term compiles in: its certificate, op, term and label roles. -/
 structure Ctx where
@@ -611,20 +623,32 @@ def Expr.leafShape (P V : List String) (sc : Nat) (sd : Bool) (a b : Expr) : Boo
   | .c q, .seed => sd && q == sc
   | _, _ => false
 
-/-- `e` reads each column and the seed (if `sd`) through its own base constant, over G-vars, maps, sums and products. -/
-def Expr.shape (P V : List String) (sc : Nat) (sd : Bool) : Expr → Bool :=
-  Expr.fold false fun e l r => match e with
+def Expr.shapeStep (P V : List String) (sc : Nat) (sd : Bool) (e : Expr) (l r : Bool) : Bool := match e with
   | .g _ => true
   | .act .. => l
   | .vjp .. | .add .. => l && r
   | .mul a b => Expr.leafShape P V sc sd a b || (l && r)
   | _ => false
 
+/-- `e` reads each column and the seed (if `sd`) through its own base constant, over G-vars, maps, sums and products. -/
+def Expr.shape (P V : List String) (sc : Nat) (sd : Bool) : Expr → Bool :=
+  Expr.fold false (shapeStep P V sc sd)
+
 /-- A plain program's instructions apply one parameter's matrix at its base constant, and its maps are `Expr.shape`. -/
 def Prog.shaped (p : Prog) : Bool :=
   p.instrs.all (fun i => (p.mats[i.mat]?).any (fun q => p.params.contains q && i.scale == p.params.idxOf q) &&
     i.input.shape p.params p.vecs p.scale true) &&
   p.readout.shape p.params p.vecs p.scale true && p.rows.all fun r => r.expr.shape p.params p.vecs p.scale true
+
+def Prog.shapedIndexed (p : Prog) : Bool :=
+  let step := Expr.shapeStep p.params p.vecs p.scale true
+  (Expr.batch false step Instr.input (fun i a =>
+    (p.mats[i.mat]?).any (fun q => p.params.contains q && i.scale == p.params.idxOf q) && a) p.instrs).all id &&
+  p.readout.fold false step && (Expr.batch false step Row.expr (fun _ a => a) p.rows).all id
+
+@[csimp] theorem Prog.shaped_eq_indexed : Prog.shaped = Prog.shapedIndexed := by
+  funext p
+  simp only [shaped, shapedIndexed, Expr.batch_eq_map, List.all_map, Function.comp_def, id_eq, Expr.shape]
 
 /-- Tensor `t`'s first row (its gradient's if `bw`). -/
 def Prog.rowOf (p : Prog) (t : String) (bw : Bool) : Option Expr :=

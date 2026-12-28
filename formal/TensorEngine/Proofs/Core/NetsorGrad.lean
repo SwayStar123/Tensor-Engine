@@ -20,7 +20,7 @@ variable {p : Prog}
 theorem gradLift_row {c : Cert} (hl : p.chainGauge = true) (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .gradient)[i]? = some true) :
     ∃ g q r, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧ p.HomGrad g.out r := by
   obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
-  simp only [Prog.marked, hl, ite_true, Prog.gradMarked, Prog.findRow_true] at hm
+  simp only [Prog.marked, Prog.markedTable, hl, ite_true, Prog.gradMarkedTable, Prog.findRow_true] at hm
   simp only [Prog.chainGauge, Bool.and_eq_true] at hl
   obtain ⟨⟨hp, hh⟩, hro⟩ := hl
   rcases hpar : g.param with _ | q
@@ -111,7 +111,7 @@ theorem gradLimitOps_sound {c : Cert} (hc : compile c = .ok p) {i : ℕ}
   · obtain ⟨g, q, r, hg, hq, hm, h⟩ := gradLift_row hl hc hi
     exact ⟨g, q, hg, hq, hm, h.cv hc μ hℓ (hne _) hκ hI⟩
   · obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
-    simp only [Prog.marked, hl, ↓reduceIte] at hm
+    simp only [Prog.marked, Prog.markedTable, hl, ↓reduceIte] at hm
     obtain ⟨q, r, hq, hqm, hf, hr⟩ := Prog.seedMarked_row hm
     exact ⟨g, q, hg, hq, hqm, Prog.seed_cv hU hK hf hr μ hℓ hne hκ hI⟩
 
@@ -167,10 +167,10 @@ theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List S
         exact ⟨q, r, hq, hqm, h.find⟩
       · obtain ⟨-, -, g', hg', hm⟩ := limitOps_marked hc hl
         obtain rfl : g = g' := Option.some.inj (hgj.symm.trans hg')
-        simp only [Prog.marked, hgau, ↓reduceIte] at hm
+        simp only [Prog.marked, Prog.markedTable, hgau, ↓reduceIte] at hm
         obtain ⟨q, r, hq, hqm, hf, -⟩ := Prog.seedMarked_row hm
         exact ⟨q, r, hq, hqm, hf⟩
-    simp only [Prog.gradTie, Bool.and_eq_true] at ht
+    simp only [Prog.gradTie, Prog.tieCheck, Bool.and_eq_true] at ht
     obtain ⟨⟨htie, hrd⟩, hch⟩ := ht
     rw [Prog.findRow_true, hfind, Option.any_some] at hch
     obtain ⟨f, hf, hfe⟩ := bwdForm_eval hc htie (readsFrom_sound hrd) hfind (chainRow_sound hch)

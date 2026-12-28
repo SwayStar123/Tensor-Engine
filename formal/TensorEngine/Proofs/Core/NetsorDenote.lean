@@ -402,17 +402,6 @@ theorem Prog.stage_zero {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + d
   rw [p.stage_vecs d ha, Prog.vecStage, hz]
   rfl
 
-/-- Every bucket is its index's exact subsequence, collisions included. -/
-theorem buckets_get {α : Type} (key : α → String) (n : ℕ) (xs : List α) (t : String) :
-    (buckets key n xs)[bucket n t]? =
-      some (xs.filter fun x => bucket n (key x) == bucket n t) := by
-  induction xs with
-  | nil => simp [buckets, bucket, Nat.mod_lt _ (Nat.succ_pos _)]
-  | cons r rs ih =>
-    simp only [buckets, List.foldr_cons, Array.getElem?_modify] at ih ⊢
-    rw [ih]
-    by_cases h : bucket n (key r) = bucket n t <;> simp [h]
-
 @[simp] theorem members_eq (xs : List String) (name : String) : members xs name = xs.contains name := by
   apply Bool.eq_iff_iff.mpr
   simp [members, buckets_get]
