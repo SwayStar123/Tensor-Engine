@@ -211,26 +211,20 @@ def test_routed_lookup_refuses_its_row_gradient(top, normalize):
         _row_gradient(g, derive_for(g, ADAM))
 
 
-@pytest.fixture(scope="module")
-def unrouted_lookup():
-    control = Graph()
-    vocab, d = control.dim("vocab"), control.dim("d_model", width=1)
-    h = control.linear(control.input("tok", vocab, encoding="one_hot"), d, "embed")
-    control.loss(control.linear(control.norm(h, "ln_f"), vocab, "unembed"))
-    embed = next(o for o in control.ops if o.output.name == "embed")
-    (expected,) = of(embed).accumulations(embed, derive_for(control, ADAM))
-    return expected
-
-
 @pytest.mark.parametrize("normalize", [True, False])
-def test_a_lookup_routed_to_every_member_keeps_the_lookup_law(normalize, unrouted_lookup):
+def test_a_lookup_routed_to_every_member_keeps_the_lookup_law(normalize):
     """Exposure exactly one (k = N at every size) selects every member at every position: the routing carries no
     dependence on the id, so the row gradient is the unrouted lookup's (count, gain and lookup premises), resting
     besides only on the route's own support statements."""
     g = _routed_lookup("every", normalize)
     op = next(o for o in g.ops if o.output.name == "E_routed")
     (row,) = _row_gradient(g, derive_for(g, ADAM))
-    expected = unrouted_lookup
+    control = Graph()
+    vocab, d = control.dim("vocab"), control.dim("d_model", width=1)
+    h = control.linear(control.input("tok", vocab, encoding="one_hot"), d, "embed")
+    control.loss(control.linear(control.norm(h, "ln_f"), vocab, "unembed"))
+    embed = next(o for o in control.ops if o.output.name == "embed")
+    (expected,) = of(embed).accumulations(embed, derive_for(control, ADAM))
     assert (row.what, row.length, row.gain) == (expected.what, expected.length, expected.gain)
     assert set(row.assumes) == set(expected.assumes) | set(support_stated(op))
 
