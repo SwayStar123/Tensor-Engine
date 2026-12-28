@@ -70,8 +70,8 @@ def PolyMaps : Prop := ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip �
 
 /-- Each scalar map sends families of inputs controlled by the population scale to controlled outputs. -/
 def MapsCtl {ι : Type} (ρ : ι → ℝ) : Prop :=
-  ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → ∀ x : ι → Row ℓ.val,
-    (Ctl ρ fun i => ‖x i‖) → Ctl ρ fun i => |Φ (x i)|
+  ∀ ℓ Φ (hd_scalar_map_slot : U.skeleton.scalar ℓ = .map Φ) (x : ι → Row ℓ.val)
+    (hd_controlled_input : Ctl ρ fun i => ‖x i‖), Ctl ρ fun i => |Φ (x i)|
 
 /-- For quantitative tracking only: bound the slopes from the population inputs, inside the jet boxes. -/
 def MapsLipAt {ι : Type} (N : ι → PosProfile C) (r : ι → ℝ) : Prop :=

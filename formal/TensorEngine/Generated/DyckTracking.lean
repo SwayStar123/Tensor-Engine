@@ -98,10 +98,10 @@ def dyck_source_obstruction_identity : Prop :=
     ∀ a : PosProfile Bool → ℝ, ¬ ∃ B : ℝ, ∀ n ∈ DyckRegion oneUsage 1 1, matsLaw 1 (Width n)
       {W | 1 ≤ |oneUsage.skeleton.average .source n false firstRead W - a n|} ≤ ENNReal.ofReal (B / minDim n.val)
 
-/-- Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, and a family of positive profiles N i with an inactivity radius r i (positive, at most one) around the population scalars of each profile within which a zero-pivot gate vanishes almost everywhere. The gates and moments have polynomial theta-jets on the closed balls of radius r i around the population inputs (JetBoxes: one jet set per gate or moment). Scalar maps preserve polynomial bounds in size/r (MapsCtl); their difference quotients from each population input to points within r i are polynomially bounded in the input norms (MapsLipAt). Fix a class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, a set S0 containing the radius-r i balls about the final population scalars, and the observables whose scalar dependence has a polynomial theta-jet under it on S0 (PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 (depending on the program, a, the family with its radius r, which is both the inactivity and the jet radius, and the envelope) such that for every order s there is a K' (also depending on s, and not on kappa or the observables) such that for every kappa in (0, 1/8), every family of such observables (one per index) and every index whose profile has minimum width nu >= 2 and (size/r)^c0 <= sqrt(nu)/C0, either the class average deviates from its population centre by nu^(-kappa) (size/r)^cc or more, or the final scalars deviate from the population scalars by that much, with probability at most K'/nu^s. The bound is informative only where (size/r)^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline.
+/-- Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, and a family of positive profiles N i with an inactivity radius r i (positive, at most one) around the population scalars of each profile within which a zero-pivot gate vanishes almost everywhere. The gates and moments have polynomial theta-jets on the closed balls of radius r i around the population inputs (JetBoxes: one jet set per gate or moment). Scalar maps preserve polynomial bounds in size/r (MapsCtl); their difference quotients from each population input to points within r i are polynomially bounded in the input norms (MapsLipAt). Fix a class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, a set S0 containing the radius-r i balls about the final population scalars, and the observables whose scalar dependence has a polynomial theta-jet under it on S0 (PolyJetBy, with ||u|| = max_i |u_i|). There are natural exponents cc and c0, and a constant C0 > 0 (depending on the program, a, the family with its radius r, which is both the inactivity and the jet radius, and the envelope) such that for every order s there is a K' (also depending on s, and not on kappa or the observables) such that for every kappa in (0, 1/8), every family of such observables (one per index) and every index whose profile has minimum width nu >= 2 and (size/r)^c0 <= sqrt(nu)/C0, either the class average deviates from its population centre by nu^(-kappa) (size/r)^cc or more, or the final scalars deviate from the population scalars by that much, with probability at most K'/nu^s. The bound is informative only where (size/r)^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline.
     Used by: No rule reads it: the quantitative rate at every positive profile with feedback scalars. -/
 def dyck_rate_uniform_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
     {N : ι → PosProfile C} {r : ι → ℝ},
     Admissible U K → MapsCtl U (fun i => size U K (N i) / r i) → MapsLipAt U N r →
     InactiveRadius U K N r → JetBoxes U K N r →
@@ -119,7 +119,7 @@ def dyck_rate_uniform_identity : Prop :=
 /-- Under the hypotheses of dyck_rate_uniform (including MapsCtl at size/r and MapsLipAt within r i), for every order s there is a K', independent of the filter, the tolerance and the observables, such that along any filter on the indices whose minimum width nu tends to infinity and whose size/r (size of the first K instructions) is nu^o(1) (at most nu^delta eventually for every delta > 0), for every tolerance eventually every such observable family, and the final scalars, deviate from their population values by that tolerance with probability at most K'/nu^s.
     Used by: No rule reads it: every-order tracking when size/r is subpolynomial in the width. -/
 def dyck_rate_subpoly_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
     {N : ι → PosProfile C} {r : ι → ℝ},
     Admissible U K → MapsCtl U (fun i => size U K (N i) / r i) → MapsLipAt U N r →
     InactiveRadius U K N r → JetBoxes U K N r →
@@ -196,13 +196,32 @@ def dyck_feedback_witness_identity : Prop :=
     (∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k) ∧
     PolyMaps rmsUsage ∧ (∀ R, MapsCont rmsUsage 2 R) ∧ ∀ R, LocalJets rmsUsage 2 R
 
-/-- For every real c, the program with one matrix used forward then transposed and two scalars, the moment E u_0^2 of the first row coordinate and the scalar map x -> sqrt |x_0 - c| of that moment, whose gates ignore the scalars, is a simple admissible usage on the first two instructions. The map is continuous everywhere and locally bounded, so it is continuous at the centres of every Dyck region of finite radius (MapsCont), its gates and moment are polynomial jets (LocalJets) and every gate is inactive or active there, the hypotheses of dyck_feedback_rate. The map is not polynomially Lipschitz, but it preserves polynomial bounds on every scale at least one. For negative c it also satisfies the quantitative slope bound from the population inputs, on every profile family.
-    Used by: No rule reads it: shows the scalar-map hypothesis of dyck_feedback_rate (continuity at the centres) and the quantitative map hypotheses can hold without global polynomial Lipschitz bounds. -/
+/-- The transpose gate reads u_0 times rmsScale(Phi(x)) of the forward mean square x, where Phi(x) = sqrt |x - c| + 1{x >= 2}. For any c, Phi is continuous at the population input 1 but jumps at 2. On each finite-radius Dyck region the transpose average and both scalars track jointly at every order. Regions of radius at least one contain all positive constant widths. The map preserves polynomial bounds on every scale at least one. On any family with a positive radius somewhere, its slopes from the population input satisfy MapsLipAt exactly when c differs from 1.
+    Used by: No rule reads it: dyck_feedback_rate needs continuity only at the map centres. -/
 def dyck_cont_map_witness_identity : Prop :=
-  ∀ c : ℝ, Admissible (sqrtUsage c) 2 ∧ (∀ ℓ : Fin 2, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
+  ∀ c : ℝ, Admissible (sqrtUsage c) 2 ∧ (∀ ℓ, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
     (∀ R : ℝ, LocalJets (sqrtUsage c) 2 R ∧ MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧
-    ¬ PolyMaps (sqrtUsage c) ∧ (∀ {ι : Type} {ρ : ι → ℝ}, (∀ i, 1 ≤ ρ i) → MapsCtl (sqrtUsage c) ρ) ∧
-    ∀ {ι : Type}, c < 0 → ∀ (N : ι → PosProfile Bool) (r : ι → ℝ), MapsLipAt (sqrtUsage c) N r
+    (∀ (R : ℝ) (hd_dyck_radius : 1 ≤ R) (w : ℕ) (hd_positive_width : 0 < w),
+      (⟨fun _ => w, fun _ => hd_positive_width⟩ : PosProfile (Fin 2)) ∈ DyckRegion (sqrtUsage c) 2 R) ∧
+    (∀ hd_width_profile, thetaStar (sqrtUsage c) hd_width_profile 1 = ![1, √|1 - c|]) ∧
+    (∀ (hd_width_profile : PosProfile (Fin 2)) (hd_row_sample : Fin (Width hd_width_profile) → BorelFeedback.Row 1)
+        (u : BorelFeedback.Row 1),
+      (sqrtUsage c).skeleton.gate 1 u ((sqrtUsage c).skeleton.scalars hd_width_profile hd_row_sample) =
+        u 0 * rmsScale (sqrtMap c (fun _ => winAvg (hd_width_profile.1 1) fun i => hd_row_sample i 0 ^ 2))) ∧
+    (∀ (t : ℝ) (hd_positive_increment : 0 < t), √t ≤ sqrtMap c (fun _ => c + t) - sqrtMap c (fun _ => c) ∧
+      ∀ a : ℝ, (sqrtUsage c).skeleton.gate 1 1 ![a, sqrtMap c (fun _ => c + t)] <
+        (sqrtUsage c).skeleton.gate 1 1 ![a, sqrtMap c (fun _ => c)]) ∧
+    ¬ ContinuousAt (sqrtMap c) (fun _ => 2) ∧ ¬ Continuous (sqrtMap c) ∧ ¬ PolyMaps (sqrtUsage c) ∧
+    (∀ {ι : Type} {ρ : ι → ℝ} (hd_scale_base : ∀ i, 1 ≤ ρ i), MapsCtl (sqrtUsage c) ρ) ∧
+    (∀ {ι : Type} (hd_width_profile : ι → PosProfile (Fin 2)) (r : ι → ℝ),
+      MapsLipAt (sqrtUsage c) hd_width_profile r ↔ c ≠ 1 ∨ ∀ i, r i ≤ 0) ∧
+    ∀ (R ε : ℝ) (hd_positive_tolerance : 0 < ε) (s : ℕ), ∃ B : ℝ, 0 ≤ B ∧
+      ∀ n ∈ DyckRegion (sqrtUsage c) 2 R, matsLaw 1 (Width n) {W |
+        ε ≤ |(sqrtUsage c).skeleton.average .input n 0
+          (fun x : BorelFeedback.Row 2 × BorelFeedback.Row 2 => x.1 1) W -
+          (sqrtUsage c).edgeRatio 1 n * rmsScale (√|1 - c|)| ∨
+        ε ≤ ‖(sqrtUsage c).skeleton.parameters .input n 2 W - ![1, √|1 - c|]‖} ≤
+          ENNReal.ofReal (B / (minDim n.val : ℝ) ^ s)
 
 /-- One matrix used forward then transposed, one moment scalar (the mean square E u_0^2 of the first row coordinate, nonnegative) and a second gate u_0 exp(-theta) of the scalar, is a simple admissible usage on its first two instructions. Its second gate is a regular polynomial jet on the open half-line theta > -1, which contains every centre because the scalar is a mean square, so on every Dyck region of finite radius the local jet hypothesis of dyck_feedback_rate holds together with continuity of the maps (there are none) and the gate dichotomy; the second gate takes different values at different scalars; and every Dyck region of finite radius at least one contains the constant profile of every positive width. But the gate grows faster than any polynomial in theta as theta tends to minus infinity, so it is not a polynomial jet on the whole scalar space and the global jet hypotheses fail.
     Used by: No rule reads it: shows the local jet hypothesis of dyck_feedback_rate is strictly weaker than a global polynomial theta-jet. -/

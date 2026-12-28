@@ -1826,6 +1826,7 @@ formal/TensorEngine/Proofs/DyckTracking/Control.lean
 formal/TensorEngine/Proofs/DyckTracking/Cube.lean
 formal/TensorEngine/Proofs/DyckTracking/CubeSup.lean
 formal/TensorEngine/Proofs/DyckTracking/DichRadius.lean
+formal/TensorEngine/Proofs/DyckTracking/DichWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Dichotomy.lean
 formal/TensorEngine/Proofs/DyckTracking/DualHat.lean
 formal/TensorEngine/Proofs/DyckTracking/Failure.lean
@@ -1862,6 +1863,7 @@ formal/TensorEngine/Proofs/DyckTracking/HermiteDeriv.lean
 formal/TensorEngine/Proofs/DyckTracking/HermiteShift.lean
 formal/TensorEngine/Proofs/DyckTracking/High.lean
 formal/TensorEngine/Proofs/DyckTracking/JetCalc.lean
+formal/TensorEngine/Proofs/DyckTracking/JetPull.lean
 formal/TensorEngine/Proofs/DyckTracking/KerJet.lean
 formal/TensorEngine/Proofs/DyckTracking/KerJetBound.lean
 formal/TensorEngine/Proofs/DyckTracking/KerJetLin.lean

@@ -1239,8 +1239,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_rate_uniform` (P485 Theorem 3', from `fb_rate_core`): constants fixed by the program, class, family with
       its radius and θ-jet envelope (not by the observables); rate `ν^-κ (size/r)^cc` for the average and the scalars at every
       profile of the family with `(size/r)^c₀ ≤ √ν/C₀`. `dyck_rate_subpoly`: every-order tracking when `size/r` is
-      `ν^o(1)`. Both, with `fb_rate_core`, take uniform-radius `JetBoxes` (jets on the radius-`r i` balls, the
-      inactivity radius also), not `LocalJets`.
+      `ν^o(1)`. Both, with `fb_rate_core`, take `JetBoxes` with a shared inactivity and jet radius per profile
+      (`r i`), not `LocalJets`.
       `dyck_feedback_rate` (P484 Theorem 3 on the Dyck region, each gate inactive or active, maps locally bounded and
       continuous at their centres (`MapsCont`, via `fb_rate_cont`; no rate on the modulus, the tolerances are chosen
       backwards), gates and moments local θ-jets (`LocalJets`: `PolyJet S` on a neighbourhood `S` of the compact centres
@@ -1249,13 +1249,17 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `LocalJets.jetBoxes` turns it into uniform-radius `JetBoxes`): a profile-dependent test under one θ-jet envelope
       on a neighbourhood of the final centres, chosen after the tolerance; `exp_usage_witness` has a gate `u₀ e^{-θ}`
       on the moment `E u₀²` that is no global `PolyJet` (`exp_gate_not_polyJet`) and satisfies it, on nonempty regions;
+      `sqrt_usage_witness` feeds the same mean square to `Φ(x) = √|x - c| + 1{x ≥ 2}`, continuous at the population
+      input 1 but not at 2. The transpose gate reads `u₀ · rmsScale(Φ(x))`; its output average tracks the Stein ratio
+      times `rmsScale(Φ(1))` jointly with both scalars, even at c = 1 (`dyck_cont_map_witness`).
       `dich_usage_witness` has a gate `max(u₀ - θ, 0)` on the same moment (value 1 at every profile): `Active` holds,
       and on regions of radius at least one no neighbourhood of the centre has a.e.-constant zero set, so no local form
       of `dich_of_zero_iff` applies; no claim cites it.
       Theorem 1 below is its L = 0 case. Population bounds need only `MapsCtl`: scalar maps preserve polynomial
       bounds in ρ (automatic for bounded ρ by local boundedness). The quantitative rates additionally need
       `MapsLipAt`, polynomially bounded slopes from each population input within radius r. `PolyMaps` implies
-      both; `sqrt_usage_witness` with negative shift satisfies both without `PolyMaps` (`ρ = size/r`).
+      both; `sqrt_usage_witness` has `MapsCtl` for every shift and, on positive-radius nonempty families,
+      `MapsLipAt` exactly for c ≠ 1, despite the jump at 2.
       `dyck_dichotomy` (S10): under `Admissible`, `LocalJets` and `Dich`, inactive steps have zero pivot and active
       ones a uniform pivot floor on the region (finite radius), with a bounded size and one inactivity radius
       at most one.
