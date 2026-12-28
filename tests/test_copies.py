@@ -216,7 +216,15 @@ def test_new_affine_primitives_center_constant_and_varying_cotangents(
     if kind == "position_reduce":
         op = graph.position_reduce(tensors[0], "y", operation="sum").producer
     elif kind == "spatial_transform":
-        op = graph.spatial_transform(tensors[0], "y", ("interpolate", (1, 1))).producer
+        spatial = graph.reshape(tensors[0], tensors[0].dims, "spatial")
+        spatial.producer.attrs.update(physical_shape=("batch", copy_dim, 2, 2), source_batch_axis=0)
+        op = graph.spatial_transform(spatial, "y", ("interpolate", (1, 1)), input_shape=("batch", copy_dim, 2, 2),
+                                     input_sizes=(2, 8, 2, 2)).producer
+    elif kind == "depth_stack":
+        op = graph.depth_stack(tensors[0], "y", depth=Mono.of(depth=1)).producer
+    elif kind == "depth_push":
+        stack = graph.depth_stack(tensors[0], "stack", depth=Mono.of(depth=1))
+        op = graph.depth_push(stack, tensors[1], "y").producer
     else:
         op = graph._op(kind, tensors, copy_dim, "y", param=param, **attrs).producer
     weight = Mono.of(width=Fraction(-1, 2))
