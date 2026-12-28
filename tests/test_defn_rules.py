@@ -37,7 +37,7 @@ def test_clamping_a_shifted_root_cannot_drop_the_shift(root):
     square = t.red("sum", a.labels[2:], t.co("sq", a))
     length = t.co(root, t.co("add", square, t.Const((), 9.)))
     out = t.co("div", a, t.co("clamp", length, attr=1.))
-    with pytest.raises(DerivationError, match="div"):
+    with pytest.raises(DerivationError, match="clamp"):
         graph.define(t.Defn(out), inputs, "shifted")
 
 

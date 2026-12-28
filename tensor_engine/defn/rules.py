@@ -636,7 +636,9 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         try:
             return _read(source, local, declared)
         except _Widen as error:
-            wide.add(origin.get(error.node, error.node))
+            node = origin.get(error.node, error.node)
+            require(node not in wide, node, "a broadcast form that matches the ports")    # each widens once
+            wide.add(node)
 
 
 def _read(t, local, declared):
