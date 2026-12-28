@@ -72,7 +72,7 @@ theorem Prog.ev_facK (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ
     exact hg j (by simpa [Expr.homog] using h) hp i
   | v i =>
     intro _ _ hb x
-    rw [Prog.ev_v, Prog.ev_v, Expr.facK, one_mul]
+    simp only [Prog.ev_v, Expr.facK, one_mul]
     exact Prog.exec_v_resc0 _ _ W (Prog.vecs_lt_vectors hb) x
   | c q =>
     intro _ _ _ i
@@ -80,12 +80,12 @@ theorem Prog.ev_facK (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ
     rfl
   | lit q =>
     intro _ _ _ i
-    rw [Expr.facK, one_mul]
+    simp only [Expr.facK, one_mul]
     rfl
   | seed | mom _ | vjp _ _ _ _ _ | add _ _ _ _ => intro h; simp [Expr.homog] at h
   | map f y _ =>
     intro h _ _ i
-    rw [Expr.facK, one_mul]
+    simp only [Expr.facK, one_mul]
     exact p.fixed_eval μ (μ.scaleκ e) μ.dOut (x := .map f y) h _ _ _ _ 0
   | mul a c ia ic =>
     intro h hp hb i

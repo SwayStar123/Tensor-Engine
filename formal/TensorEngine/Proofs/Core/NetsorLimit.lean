@@ -62,7 +62,7 @@ theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} 
   | c q | lit q => simp [Expr.fac, Prog.lower, Term.eval]
   | mom _ | seed | vjp _ _ _ _ _ | add _ _ _ _ => simp [Expr.homog] at h
   | map f x _ =>
-    rw [Expr.fac, one_mul]
+    simp only [Expr.fac, one_mul]
     exact p.fixed_eval μ μ μ.dOut (x := .map f x) h u m u' m' r
   | mul x y ix iy =>
     simp only [Expr.homog, Expr.path, Bool.and_eq_true] at h hp

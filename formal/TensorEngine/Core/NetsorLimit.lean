@@ -229,7 +229,7 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
       { mask, why := p.atInit.forwardWhy mask,
         grad, gradWhy := if grad.any id then ""
           else if grads.any id then "no init gradient the master theorem reads is tied to its rules' form"
-          else if !p.plain then "no direct seed; " ++ p.liftRefusal
+          else if !p.plain then "no direct seed; " ++ p.atInit.liftRefusal
           else "no parameter's init gradient is read through the master theorem" }
     else { why := outsideClass p, gradWhy := outsideClass p }
 
@@ -287,7 +287,7 @@ def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
     hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/
 def bwdLift (c : Cert) (r : Except Refusal Prog) : Lift :=
   { route := (r.toOption.bind (bwdRoute c)).map fun (j, _) => (j, []), why := (outside r).getD
-      (match r with | .ok p => if p.plain then bwdRefusal else p.liftRefusal | _ => bwdRefusal) }
+      (match r with | .ok p => if p.plain then bwdRefusal else p.atInit.liftRefusal | _ => bwdRefusal) }
 
 /-- `c` with its forward limit mask, and beside it (never inside it, so no check reads it) its backward lift: one
     compile. -/
