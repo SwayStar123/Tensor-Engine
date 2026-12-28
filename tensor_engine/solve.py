@@ -86,7 +86,7 @@ from .primitives.route import (coherence_bands, coherence_crossovers, refresh_ro
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
-                          shifted, unlogged)
+                          shifted, shifting, unlogged)
 from .claims import rests as premises_table
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
@@ -7769,7 +7769,9 @@ class _EvalContext(_Channels):
         try:
             shift = None if carried is None else crossover.probe(
                 carried, op.output.name, kept_as or quantity, probe[1], primitives.of(op).base_counts(op, self.graph))
-            with claim_reads() as reads, captured_regimes() as logged, shifted(shift):
+            # `shifted(None)` changes nothing where no shift is open
+            with claim_reads() as reads, captured_regimes() as logged, (
+                    shifted(shift) if shift is not None or shifting() else nullcontext()):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
             if logged:
@@ -10608,15 +10610,16 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         def delta_at(xs, on=probe, op=op, name=name):
             return rule_memo.delta_terms(_delta_terms, op, xs, change, scales.get(name), frozen.get(name), on)
         free = _falling(lambda xs: _by_channel(delta_at(xs)), operand_xs, free)
-        corner_ctx = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)    # the other corners' requirements
-        corner_ctx.deviations, corner_ctx.checking = ctx.deviations, ctx.checking
         with claims_used() as used, ctx.rule(op, "delta"):
             terms = delta_at(operand_xs, ctx)
-            with corner_ctx.rule(op, "delta"):
-                for corner in _corners(operand_xs, free)[1:]:      # the change at the box's other corners
-                    terms = {c: found + terms[c] for c, found in delta_at(corner, corner_ctx).items()}
-        _box_issues(ctx, op, [t.name for t in operands], free, corner_ctx.issues, "at a corner of")
+            if free:
+                corner_ctx = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)    # the other corners' requirements
+                corner_ctx.deviations, corner_ctx.checking = ctx.deviations, ctx.checking
+                with corner_ctx.rule(op, "delta"):
+                    for corner in _corners(operand_xs, free)[1:]:      # the change at the box's other corners
+                        terms = {c: found + terms[c] for c, found in delta_at(corner, corner_ctx).items()}
         if free:
+            _box_issues(ctx, op, [t.name for t in operands], free, corner_ctx.issues, "at a corner of")
             _boxed(ctx, op, [t.name for t in operands], graph.stream_of(out).name if _in_stream(op) else None, free,
                    _by_channel(terms), lambda xs: _by_channel(delta_at(xs)), operand_xs)
         if ctx.fell is not None:
