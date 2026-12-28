@@ -43,7 +43,7 @@ class AddedParameter(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
+        # its input plus its own parameter: no operand pair (a random bias is no lineage source)
         return Dependence()
 
     def init_parity(self, op, xs, sweep):

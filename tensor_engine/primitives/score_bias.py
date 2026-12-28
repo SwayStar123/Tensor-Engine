@@ -30,7 +30,7 @@ SEQ = 5                                     # the conformance graph's (query, ke
 class ScoreBias(AddedParameter):
     kind = "score_bias"
     assumes = ()
-    rule_set = replace(Bias.rule_set, name="score_bias", source=None)   # a bias's rules as written: no rule of its own yet
+    rule_set = replace(Bias.rule_set, name="score_bias", source=None)   # a bias's rules: not yet derived from its own term (its Pred table is not read)
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
