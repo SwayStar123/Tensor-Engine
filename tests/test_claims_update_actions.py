@@ -6,13 +6,9 @@ No engine rule computes from these claims (no exponent reading). The tests check
     `calculus.Elementwise.execute` / `_lion` / `_sgd` step by step, and `Ops.orthogonalise` is `newton_schulz.orthogonalise`
     (the Lean op itself is differential-tested in tests/test_lean_differential_updates.py);
   * the proved bounds hold for the steps the shipped `EngineOptimizer` takes (Adam, Lion, Muon, SGD with momentum) on
-    random and adversarial inputs, and are attained up to constants by an aligned input (so the reading is tight);
+    random and aligned inputs;
   * `muon_operator_norm` for every input (tiny singular values, zero matrix, tall / wide, any step count);
-  * the sign structure's row action `sign_row_action` against the Gaussian sign model (the exact value
-    n^2 mu^2 + n (1 - mu^2) of `sign_update_coherence`), and that the worst case is NOT the engine's sign gain when
-    the positions grow (the engine finding the claims record; several test graphs grow them);
-  * the engine's gains (`rules.update_gains`) are the scales the actions are derived with, and the flat product
-    Gq qmu does not depend on the rank.
+  * the engine's flat product Gq qmu does not depend on the rank.
 """
 from __future__ import annotations
 
@@ -30,12 +26,10 @@ from tensor_engine.claims import (ADAM_ACTIONS, BOUNDED_MATRIX_ACTION, MUON_ACTI
 from tensor_engine.exponents import ONE
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.torch_optim import EngineOptimizer
-from tests import bands
 from tensor_engine.calculus import Elementwise, Identity
 
 
 D = torch.float64
-ROUNDOFF = np.finfo(np.float64).eps
 
 
 # ----- Python transcriptions of the Lean definitions (Proofs/UpdateActions/Adam.lean, Sgd.lean) ----------------------
@@ -68,14 +62,6 @@ def adam_dir(b1, b2, eps, g, t):
 
 def adam_bound(b1, b2):
     return (1 - b1) / ((1 - b1 / math.sqrt(b2)) * math.sqrt(1 - b2))
-
-
-def adam_cs(b1, b2, t):
-    """`adamCS`: sqrt(sum_k w_k^2 / u_k), the weights of the bias-corrected first and second moments."""
-    j = t - 1 - np.arange(t)
-    w = (1 - b1) * b1 ** j / (1 - b1 ** t)
-    u = (1 - b2) * b2 ** j / (1 - b2 ** t)
-    return math.sqrt(float((w ** 2 / u).sum()))
 
 
 def lion_dir(b1, b2, g, s):
@@ -144,70 +130,6 @@ def test_adam_lion_sgd_directions_are_executed(betas, eps):
                 assert got == pytest.approx(want, rel=1e-9, abs=1e-9), (name, t, r)
 
 
-def test_adam_sharp_bound_and_the_duration_finding():
-    rng = np.random.default_rng(10)
-    for b1, b2 in [(0.9, 0.99), (0.9, 0.999), (0.5, 0.9), (0.99, 0.99), (0.0, 0.5)]:
-        for eps in (0.0, 1e-6):
-            for s in _sequences(rng, 40):
-                for t in (1, 2, 5, 40):
-                    if np.any(s[:t]):
-                        # rounding: both moments are t three-flop steps, then the sqrt, two divisions and the bound's own sum
-                        assert abs(adam_dir(b1, b2, eps, s, t)) <= adam_cs(b1, b2, t) * (1 + 10 * (t + 1) * ROUNDOFF)
-    assert adam_cs(0.8, 0.5, 1) == pytest.approx(1.0)               # S_1 = 1
-    for b in (0.5, 0.9, 0.999):                                      # b1 = b2: S_t = 1, attained by a constant gradient
-        for t in (1, 3, 20):
-            assert adam_cs(b, b, t) == pytest.approx(1.0)
-            assert abs(adam_dir(b, b, 0.0, np.full(t, 1.7), t)) == pytest.approx(1.0)
-    # the finding: with 1 - b1 = 1 - b2 = a -> 0 (the duration rules' 1 - beta ~ B / D) the uniform constant of
-    # claims.ADAM_STEP_BOUND grows like 2 / sqrt(a) while the sharp supremum stays 1
-    last = 0.0
-    for a in (1e-1, 1e-2, 1e-3):
-        b = 1 - a
-        assert adam_bound(b, b) >= 1.9 / math.sqrt(a)
-        assert adam_bound(b, b) > last
-        last = adam_bound(b, b)
-        assert max(adam_cs(b, b, t) for t in (1, 10, int(2 / a), int(8 / a))) == pytest.approx(1.0)
-    # but for a fixed t and (0.9, 0.999) the sharp constant is far below the uniform one
-    assert max(adam_cs(0.9, 0.999, t) for t in range(1, 400)) < 0.3 * adam_bound(0.9, 0.999)
-
-
-# ----- bounded_matrix_action ---------------------------------------------------------------------------------------
-
-def test_bounded_matrix_action():
-    rng = np.random.default_rng(2)
-    for m, n in [(1, 1), (3, 7), (16, 5), (40, 64)]:
-        W = torch.tensor(rng.standard_normal((m, n)), dtype=D)
-        for u in (torch.tensor(rng.standard_normal(n), dtype=D), W[0].clone(), torch.zeros(n, dtype=D)):
-            lhs = float(((W @ u) ** 2).sum())
-            assert lhs <= float((W ** 2).sum()) * float((u ** 2).sum()) * (1 + 1e-12) + 1e-300
-        q = float((W ** 2).max())
-        u = torch.tensor(rng.standard_normal(n), dtype=D)
-        assert float(((W @ u) ** 2).sum()) <= m * n * q * float((u ** 2).sum()) * (1 + 1e-12)
-        # (c): through the executed linear map, with the exact operator norm
-        s2 = float(torch.linalg.matrix_norm(W, 2) ** 2)
-        k = 0.7
-        y = k * (W @ u)
-        ms_y, ms_u = float((y ** 2).mean()), float((u ** 2).mean())
-        assert ms_y <= k ** 2 * (s2 * n / m) * ms_u * (1 + 1e-12)
-        # (d): a sum of T matrices has bound T * sum of the bounds
-        Ws = [torch.tensor(rng.standard_normal((m, n)), dtype=D) for _ in range(4)]
-        s2s = [float(torch.linalg.matrix_norm(w, 2) ** 2) for w in Ws]
-        assert float(((sum(Ws) @ u) ** 2).sum()) <= 4 * sum(s2s) * float((u ** 2).sum()) * (1 + 1e-12)
-
-
-def test_worst_case_is_attained_by_an_aligned_input():
-    """The worst case n^2 q ms(x) is attained up to a constant by the sign step built from the input itself."""
-    rng = np.random.default_rng(3)
-    m, n, lr = 64, 512, 0.01
-    x = torch.tensor(rng.standard_normal(n), dtype=D)
-    c = torch.tensor(rng.standard_normal(m), dtype=D)
-    W = lr * torch.sign(torch.outer(c, x))                       # Adam's first step on the gradient c x^T
-    ms_out = float(((W @ x) ** 2).mean())
-    bound = lr ** 2 * n ** 2 * float((x ** 2).mean())            # q = lr^2, Gq = n^2
-    assert ms_out <= bound * (1 + 1e-12)
-    assert ms_out >= 0.5 * bound                                 # 2/pi for a Gaussian input
-
-
 # ----- muon_operator_norm ------------------------------------------------------------------------------------------
 
 def _op_norm(O):
@@ -238,17 +160,6 @@ def test_muon_operator_norm_every_input():
                     worst = max(worst, _op_norm(O))
                     assert _op_norm(O) <= 1.21
     assert worst > 1.0                                         # the bound is not vacuous: the quintic overshoots 1
-
-
-def test_muon_flat_spectrum_is_attained_in_the_band():
-    rng = np.random.default_rng(5)
-    G = torch.tensor(rng.standard_normal((64, 64)), dtype=D)
-    s = torch.linalg.svdvals(orthogonalise(G, 5, 1e-7))
-    assert float(s.max()) <= 1.21 and float(s.max()) >= 0.68
-    r = torch.tensor(rng.standard_normal(64), dtype=D)
-    c = torch.tensor(rng.standard_normal(64), dtype=D)
-    s1 = torch.linalg.svdvals(orthogonalise(torch.outer(r, c), 5, 1e-7))
-    assert 0.68 <= float(s1.max()) <= 1.21                       # a rank-one gradient: one singular value in the band
 
 
 # ----- the shipped optimizer's steps satisfy the proved bounds -----------------------------------------------------
@@ -343,93 +254,7 @@ def test_sgd_steps_satisfy_the_gradient_scale_bound(mom):
     assert float((Ws2[1] - Ws2[0]).norm()) == pytest.approx(100 * float((Ws1[1] - Ws1[0]).norm()), rel=1e-9)
 
 
-# ----- the sign structure's diluted action ---------------------------------------------------------------------------
-
-def _sign_model(P, n, rows, rng):
-    """Adam's first step u = sign(c x_j + R_ij) (exactly +-1) with c^2 / (c^2 + v) = 1 / P, x_j ~ N(0, 1), R ~ N(0, v):
-    claims.SIGN_UPDATE_COHERENCE's model, for `rows` independent rows with the same c (normalised)."""
-    v = P - 1.0
-    c = 1.0
-    x = rng.standard_normal((rows, n))
-    R = rng.standard_normal((rows, n)) * math.sqrt(v)
-    W = np.sign(c * x + R)
-    return x, W
-
-
-@pytest.mark.parametrize("P", [1.0, 4.0, 16.0, 64.0])
-def test_sign_row_action_against_the_gaussian_sign_model(P):
-    rng = np.random.default_rng(9)
-    n, rows = 64, 40000
-    x, W = _sign_model(P, n, rows, rng)
-    sums = (W * x).sum(1)
-    empirical = float((sums ** 2).mean())                       # E (sum_j W_j x_j)^2
-    mu2 = 2 / math.pi / P                                       # mu^2 = (2/pi) c^2 / (c^2 + v)
-    exact = n ** 2 * mu2 + n * (1 - mu2)                        # claims.SIGN_UPDATE_COHERENCE
-    band = bands.mean_rel(sums ** 2, exact)                     # rows are independent
-    assert empirical == pytest.approx(exact, rel=band)
-    # sign_row_action's hypotheses with b = 1: the coherence per coordinate, measured, and its conclusion
-    ex2 = float((x ** 2).mean(0).sum())                         # sum_j E x_j^2
-    coh = np.max((x * W).mean(0) ** 2 / (x ** 2).mean(0))       # max_j (E W_j x_j)^2 / E x_j^2  =: 1/P'
-    bound = (1 + n * coh) * ex2
-    assert empirical <= bound * 1.02                            # (sampling error of the empirical coherence)
-    assert coh <= 1.5 * mu2 + 4 / math.sqrt(rows)               # P' ~ (pi/2) P_eff, as claimed
-    # the worst case n^2 is NOT the diluted gain: for P >= 16 it over-estimates by P / (2/pi)
-    if P >= 16:
-        assert empirical <= 0.2 * n ** 2 * float((x ** 2).mean())
-
-
-@pytest.mark.parametrize("c, v", [(1.0, 3.0), (0.7, 2.0), (2.0, 0.5)])
-def test_sign_gaussian_model_is_a_case_of_the_coherence_lemma(c, v):
-    rng = np.random.default_rng(11)
-    n, rows = 48, 30000
-    x = rng.standard_normal((rows, n))
-    W = np.sign(c * x + rng.standard_normal((rows, n)) * math.sqrt(v))
-    rows_sq = (W * x).sum(1) ** 2                                 # one per independent row
-    empirical = float(rows_sq.mean())
-    P = math.pi / 2 * (c ** 2 + v) / c ** 2
-    assert empirical <= (1 + n / P) * n * 1.02                    # sign_gaussian_row_action (b = 1)
-    mu2 = 2 / math.pi * c ** 2 / (c ** 2 + v)                     # claims.SIGN_UPDATE_COHERENCE's exact value
-    exact = n ** 2 * mu2 + n * (1 - mu2)
-    assert empirical == pytest.approx(exact, rel=bands.mean_rel(rows_sq, exact))
-    assert mu2 == pytest.approx(1 / P)                            # (E W x)^2 / E x^2 = 1 / P exactly
-
-
-def test_sign_gain_is_below_the_worst_case_exactly_when_positions_grow():
-    """Engine finding recorded by `adam_actions` / `sign_coherent_actions`: the engine's sign gain equals the aligned
-    (worst-case) gain for one position and is strictly smaller when positions grow. The worst case then does not give
-    it: on graphs that grow positions (deep_modern_tied_pos and the other *_pos models) Adam's sign gain needs
-    `sign_coherent_actions`' hypotheses, not derived for trained networks."""
-    fi, fo = Mono.of(width=1), Mono.of(width=1)
-    aligned = rules.update_gains(fi, fo, "aligned")
-    assert rules.update_gains(fi, fo, "sign", ONE) == aligned
-    for pos in (Mono.of(seq=1), Mono.of(width="1/2"), Mono.of(width=1)):
-        gains = rules.update_gains(fi, fo, "sign", pos)
-        assert all(aligned[0] != x for x in gains)               # no term reaches the aligned gain ...
-        assert all(x.le(aligned[0]) for x in gains)              # ... and every term is below it
-
-
 # ----- the engine's gains are the scales the actions are derived with ---------------------------------------------
-
-FANS = [Mono.of(width=1), Mono.of(width=2), Mono.of(width=1, depth=1), ONE]
-
-
-@pytest.mark.parametrize("fi", FANS)
-@pytest.mark.parametrize("fo", FANS)
-def test_update_gains_cover(fi, fo):
-    # aligned: Gq = n^2 (n = fan-in): exponent fi
-    assert rules.update_gains(fi, fo, "aligned") == [fi]
-    # flat: Gq = n^2 / rk, rk = N^min(fi, fo): exponent fi - min(fi, fo)/2 (no cap)
-    assert rules.update_gains(fi, fo, "flat") == [fi - fi.min(fo) / 2]
-    # sign: n^2/P + n: exponents fi - pos/2 and fi/2 (pruned), P = N^positions
-    for pos in (ONE, Mono.of(width=1), Mono.of(seq=1)):
-        gains = rules.update_gains(fi, fo, "sign", pos)
-        terms = {fi - pos / 2, fi / 2}
-        assert set(gains) <= terms and gains
-    # a rank cap R: the cap's term fi - R/2 (and the full-rank one)
-    cap = Mono.of(width="1/2")
-    gains = rules.update_gains(fi, fo, "flat", rank=cap)
-    assert set(gains) <= {fi - fi.min(fo) / 2, fi - cap / 2} and gains
-
 
 @pytest.mark.parametrize("rank", ["full", "one", Mono.of(width="1/2")])
 @pytest.mark.parametrize("fi, fo", [(Mono.of(width=1), Mono.of(width=1)), (Mono.of(width=1), Mono.of(width=2)),

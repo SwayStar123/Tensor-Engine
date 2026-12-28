@@ -1,6 +1,8 @@
 """Qwen3.8-Flash-Next (docs/papers/qwen38_flash_next.md): the released HF model's refusal, the replica's general
 primitives (QSA's grouped top-k, GDN's derived decay bound), and the dense replica (`experiments/models/qwen.py`) traced
 along width, depth and experts, with the source's Muon / AdamW split rendered structurally."""
+import re
+
 import pytest
 import torch
 
@@ -16,7 +18,7 @@ from tests.test_community_model_corpus import require_pinned
 
 AXES = {"width": (64, 128), "depth": (1, 2), "experts": (4, 8)}
 # the released indexer loops over queries in Python and branches on each query's count of complete blocks
-HF_INDEXER = ("Caused by: if num_complete_blocks > 0:  # transformers/models/qwen4_exp/modeling_qwen4_exp.py:727 in "
+HF_INDEXER = (r"Caused by: if num_complete_blocks > 0:\s+# transformers/models/qwen4_exp/modeling_qwen4_exp\.py:\d+ in "
               "forward")
 
 
@@ -87,7 +89,7 @@ def test_released_model_refuses_at_the_qsa_indexer():
     require_pinned("transformers")
     with pytest.raises(FrontendError) as error:
         trace(_hf, lambda m: (torch.randint(0, 32, (2, 4)),), (8, 16), {"tokens": "BT"})
-    assert HF_INDEXER in str(error.value)
+    assert re.search(HF_INDEXER, str(error.value))
 
 
 def test_structural_split_puts_the_sources_adamw_matrices_on_muon():

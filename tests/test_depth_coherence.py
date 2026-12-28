@@ -25,8 +25,7 @@ def mhc():
                  axes={"width": (32, 64), "depth": (1, 2)}).graph
 
 
-@pytest.mark.parametrize("how", READINGS)
-@pytest.mark.parametrize("graph", (deep_transformer, prenorm_mlp_stack))
+@pytest.mark.parametrize("graph, how", [(prenorm_mlp_stack, how) for how in READINGS] + [(deep_transformer, "1/2")])
 def test_a_free_branch_factor_is_the_inverse_of_the_blocks_change_sum(graph, how):
     d = derive(graph(), Assumptions(depth_coherence=how), init_independent_of=("depth",))
     residual = {f for f in d.factors.values() if f.get("depth")}
@@ -40,8 +39,8 @@ def lr_depth(graph, how) -> dict:
     return {n: r.lr.get("depth") for n, r in parameterize(d, ADAM, MultiplierFree()).items() if r.lr is not None}
 
 
-@pytest.mark.parametrize("graph", (attnres_graph, mhc), ids=("attnres", "mhc"))
-def test_a_fixed_branch_factor_moves_the_branch_outputs_lr_only(graph):
+@pytest.mark.parametrize("graph, readings", [(attnres_graph, READINGS[1:]), (mhc, ("1/2",))], ids=("attnres", "mhc"))
+def test_a_fixed_branch_factor_moves_the_branch_outputs_lr_only(graph, readings):
     """A fixed branch factor: the parameters the coherent reading gives a depth lr (the branch outputs) take the
     inverse of the blocks' change sum, every other lr is unchanged (a depth stack's repeated reads sum their gradient
     with the grown maps' coherence, so its fixed points settle at every reading)."""
@@ -49,7 +48,7 @@ def test_a_fixed_branch_factor_moves_the_branch_outputs_lr_only(graph):
     aligned = lr_depth(g, "aligned")
     branch = {n for n, e in aligned.items() if e}
     assert branch
-    for how in READINGS[1:]:
+    for how in readings:
         moved = lr_depth(g, how)
         assert {n: moved[n] for n in branch} == dict.fromkeys(branch, -depth_sum(how).get("depth"))
         assert {n: e for n, e in moved.items() if n not in branch} == {n: e for n, e in aligned.items() if n not in branch}

@@ -210,7 +210,7 @@ def test_shared_conditioning_couples_stack_depths():
 
 def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
     # the (B, F) feature slice executes since task 68; what remains is a slice whose kept features are not recorded
-    with pytest.raises(FrontendError, match=r"graph check could not run an engine op: slice getitem_11 changes the "
+    with pytest.raises(FrontendError, match=r"graph check could not run an engine op: slice getitem_\d+ changes the "
                                             r"number of features \(96 -> 32\): not executed"):
         trace(HDiT, lambda _: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)),
               (32, 64), {"x": "BCHW", "c_noise": "BF"})
@@ -247,6 +247,6 @@ def test_hdit_attention_remaining_slice_diagnostic_names_op():
 
     # the count is the input's own features (q, k, v: 96), not a spatial axis folded in
     with pytest.raises(FrontendError,
-                       match=r"slice getitem_5 changes the number of features \(96 -> 32\): not executed"):
+                       match=r"slice getitem_\d+ changes the number of features \(96 -> 32\): not executed"):
         trace(build, lambda block: (torch.randn(2, 2, 2, block.d_model), torch.randn(2, block.d_model)),
               (32, 64), {"x": "BHWF", "cond": "BF"}, objective=CROSS_ENTROPY)

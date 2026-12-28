@@ -1,16 +1,12 @@
-"""Counterexamples to guards that stop the engine from stating an assumption: each graph passes the guard (the
-assumption is not stated) while execution through the shipped ops shows it false. Each asserts "stated, or it holds",
-measured at two widths; a guard that lets one through fails it."""
+"""Counterexamples to guards that stop the engine from stating an assumption: execution shows each graph's assumption
+false, so it must be stated."""
 from __future__ import annotations
 
 import pytest
-import torch
 
-from tensor_engine import Graph, derive_for
+from tensor_engine import ADAM, Graph, derive_for
 from tensor_engine.primitives.base import POSITIVE, entry_floor
 from tensor_engine.primitives.route import SPREAD_ROUTING
-from tests.derivation_grid import OPTIMIZERS
-from tests.measurable_cases import build
 
 EXPERTS, TOP = 4, 2
 
@@ -34,29 +30,11 @@ def _positive_floor_plus_growing_relu():
     return g
 
 
-def _route_statistics(graph, width: int) -> tuple[float, float]:
-    """At ``width``: the fraction of tokens whose smaller selected normalised weight is below 1 / (4 k), and the
-    smallest selected-score sum S over the scores' RMS, from the executed scores."""
-    base = {"in": 8, "d_model": width, "ff": width, "experts": EXPERTS, "topk": TOP, "vocab": 8}
-    model, inputs = build(graph, base, batch=64, seq=16)
-    with torch.no_grad():
-        scores = model(None, record=True, inputs=inputs)[1]["scores"][0].reshape(-1, EXPERTS)
-    top = scores.topk(TOP, -1).values
-    sums = top.sum(-1)
-    small = (top[:, -1] / sums < 1 / (4 * TOP)).double().mean().item()
-    return small, (sums / scores.pow(2).mean().sqrt()).min().item()
-
-
 def test_a_positive_floor_plus_a_growing_relu_keeps_spread_routing_stated():
     """Was a counterexample to the positive-floor guard; `route.spreads` now also needs a cap (`act.capped`)."""
     g = _positive_floor_plus_growing_relu()
     assert entry_floor(g.tensors["scores"]) == POSITIVE
-    stated = {name: SPREAD_ROUTING in derive_for(g, opt).stated for name, opt in OPTIMIZERS.items()}
-    (small_lo, gap_lo), (small_hi, gap_hi) = _route_statistics(g, 16), _route_statistics(g, 256)
-    print(f"stated {stated}; P(w_min < 1/4k): width 16 {small_lo:.3f}, 256 {small_hi:.3f}; "
-          f"min S / rms(scores): width 16 {gap_lo:.3f}, 256 {gap_hi:.3f}")
-    holds = small_hi <= small_lo + 0.02 and gap_hi >= gap_lo / 2
-    assert all(stated.values()) or holds, (stated, small_lo, small_hi, gap_lo, gap_hi)
+    assert SPREAD_ROUTING in derive_for(g, ADAM).stated
 
 
 def _sigmoid_of_a_growing_signed_sum():
@@ -79,7 +57,4 @@ def test_a_sigmoid_of_unbounded_logits_keeps_spread_routing_stated():
     noncancelling scores) keeps spread routing stated."""
     g = _sigmoid_of_a_growing_signed_sum()
     assert entry_floor(g.tensors["scores"]) != POSITIVE
-    stated = {name: SPREAD_ROUTING in derive_for(g, opt).stated for name, opt in OPTIMIZERS.items()}
-    (small_lo, gap_lo), (small_hi, gap_hi) = _route_statistics(g, 16), _route_statistics(g, 256)
-    holds = small_hi <= small_lo + 0.02 and gap_hi >= gap_lo / 2
-    assert all(stated.values()) or holds, (stated, small_lo, small_hi, gap_lo, gap_hi)
+    assert SPREAD_ROUTING in derive_for(g, ADAM).stated

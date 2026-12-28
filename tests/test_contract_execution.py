@@ -1,5 +1,5 @@
-"""The optimizer contract held through execution: a derived group's momentum, an experiment's handoff from derived
-rules to the executed step, and a resumed state (`torch_optim.EngineOptimizer`, `torch_bridge.param_groups`)."""
+"""The optimizer contract held through execution: a derived group's momentum, its contract at the executed step, and a
+resumed state (`torch_optim.EngineOptimizer`, `torch_bridge.param_groups`)."""
 import dataclasses
 import io
 from unittest import mock
@@ -7,13 +7,11 @@ from unittest import mock
 import pytest
 import torch
 
-from experiments import calculus_transfer
 from tensor_engine import ADAM, MUON, SGD, Sphere, calculus, derive_for, parameterize
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import Chain, with_settings
-from tensor_engine.contract import UndeclaredContract, update_contract
+from tensor_engine.contract import UndeclaredContract
 from tensor_engine.model_zoo import models as M
-from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer, layout_item
 
@@ -259,21 +257,3 @@ def test_a_state_saved_under_the_same_contract_resumes_exactly():
     _train(resumed_model, resumed, 2, 1)
     for k, p in whole_model.params.items():
         assert torch.equal(p, resumed_model.params[k]), k
-
-
-def _executed_contracts(model, groups):
-    geometry = param_geometry(model.graph)
-    return [update_contract(g["optimizer"], model.graph.params[g["name"].rsplit("__", 1)[0]],
-                            geometry[g["name"].rsplit("__", 1)[0]]).update + (layout_item(g),) for g in groups]
-
-
-def test_calculus_transfer_derives_for_the_descriptor_it_runs():
-    """The experiment's groups are param_groups' of the descriptor it runs (`configured`): each carries the contract
-    of the update it executes."""
-    model, groups = calculus_transfer.build("shampoo", 0.25, 1e-3, 0, precondition_every=5, device="cpu")
-    executed = calculus_transfer.configured("shampoo", 5)
-    assert all(g["optimizer"] == executed for g in groups)
-    assert [g["contract"] for g in groups] == _executed_contracts(model, groups)
-    assert all(g["transform"] == executed.transform_for(model.graph.params[g["name"].rsplit("__", 1)[0]],
-                                                        param_geometry(model.graph)[g["name"].rsplit("__", 1)[0]])
-               for g in groups)

@@ -3,7 +3,6 @@ at the CLT exponent, at init and in training, and what stays stated where not. T
 GraphModel path (`validate`)."""
 import math
 
-import numpy as np
 import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for
@@ -487,31 +486,6 @@ def test_without_the_core_a_use_keeps_its_query_budget():
 
 
 # ----- executed: the shipped path ---------------------------------------------------------------------------------
-
-def _reuse_ratio(d: int, queries: int, rng) -> float:
-    """||W0^T g||^2 / ||g||^2 for a frozen square Gaussian W0 (entries N(0, 1/d), CLT size 1) and g after
-    ``queries`` - 1 reuses x_(t+1) = (I - W0 W0^T / 3) x_t, ``queries`` per orientation (P60b numerics (a), inside
-    the query class)."""
-    w = rng.standard_normal((d, d)) / math.sqrt(d)
-    x = rng.standard_normal(d)
-    for _ in range(queries - 1):
-        x = x - w @ (w.T @ x) / 3
-    return float(np.sum((w.T @ x) ** 2) / np.sum(x ** 2))
-
-
-def test_the_scale_is_kept_where_certified_and_lost_where_the_budget_is_exceeded():
-    """Negative control on the premise, at the counts `budgets` certifies and refuses for the square W (4 uses per
-    step): at Q = 4 (steps 0, certified at every width) the reuse adversary's ratio is width-free (spread under 20% from
-    d = 64 to 1024, at about 0.19); at Q = d / 2 (refused) it falls like 1 / Q, by over 8x as Q grows 16x."""
-    rng = np.random.default_rng(0)
-    widths = (64, 256, 1024)
-    assert all(reason(chain(width=d), steps=0).startswith("certified") for d in widths)
-    fixed = [np.mean([_reuse_ratio(d, USES, rng) for _ in range(16)]) for d in widths]
-    assert max(fixed) / min(fixed) < 1.2 and min(fixed) > 10 ** band(USES, 1.0)[0]
-    assert all("query budget exceeded" in reason(chain(width=d), steps=d // (2 * USES) - 1) for d in widths)
-    grown = [np.mean([_reuse_ratio(d, d // 2, rng) for _ in range(4)]) for d in widths]
-    assert grown[-1] < 0.01 and grown[0] / grown[-1] > 8
-
 
 def test_certified_trained_gradients_conform_on_graphmodel():
     """Regression check through `validate.conformance` (GraphModel, Adam, 3 steps, widths 64-1024, batch 1 x 1

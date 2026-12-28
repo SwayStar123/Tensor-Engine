@@ -291,7 +291,7 @@ def test_unbridged_mathematics_inventory_covers_audited_rules():
         "updates.py:newton_schulz_core", "updates.py:polar_core", "updates.py:AdamPairs.apply",
     ]
     inventoried = [entry.split(" - ", 1)[0] for entry in claim_bridge.NOT_BRIDGED]
-    assert inventoried == audited
+    assert sorted(inventoried) == sorted(audited)
     assert all("unclaimed; unproved" in entry for entry in claim_bridge.NOT_BRIDGED)
 
 

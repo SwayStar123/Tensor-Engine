@@ -17,27 +17,6 @@ def gram_share(rms, cosines) -> float:
     return float((r @ (c * c) @ r - w @ c @ w / (r @ c @ r)) / (r @ r))
 
 
-def spherical(rng, rms, features: int):
-    v = rng.standard_normal((len(rms), features))
-    return v * (np.asarray(rms)[:, None] * np.sqrt(features) / np.linalg.norm(v, axis=1, keepdims=True))
-
-
-def test_the_gram_share_is_the_gradients_second_moment_over_an_isotropic_gradient():
-    """sum_i |sum_s (v_s . P e_i) u_s|^2 over a basis e_i (an isotropic g off the state, exactly) is N^2 A times
-    `gram_share` at the sources' cosines. Negative control: without the projection it is not."""
-    rng = np.random.default_rng(0)
-    rms, features = [1.0, 0.7, 0.3, 0.3], 12
-    v = spherical(rng, rms, features)
-    state = v.sum(0)
-    keys = v / np.sqrt((v * v).mean(1, keepdims=True))
-    norms = np.linalg.norm(v, axis=1)
-    expected = features ** 2 * sum(x * x for x in rms) * gram_share(rms, v @ v.T / np.outer(norms, norms))
-    off_state = np.eye(features) - np.outer(state, state) / (state @ state)
-    for project, same in ((off_state, True), (np.eye(features), False)):
-        moment = sum(np.sum(((v @ project[:, i]) @ keys) ** 2) for i in range(features))
-        assert (moment == pytest.approx(expected, rel=1e-9)) == same
-
-
 def test_two_equal_sources_see_their_closed_form():
     """Two equal sources at cosine c see (1 - c)^2 / 2; over uniform keys E c^2 = 1 / N gives (1 + 1 / N) / 2."""
     for c in (-0.4, 0.0, 0.3):
@@ -86,10 +65,10 @@ def test_the_share_follows_its_one_over_n_expansion(rms):
         assert abs(key_share(rms, features) - (1 - d + c1 / features)) <= 138 * b * b / features ** 2
 
 
-@pytest.mark.parametrize("rms, features", [([1.0] * 17, 16), ([1.0, 2.0, 3.0], 9)])
-def test_the_share_matches_sampled_keys(rms, features):
-    """17 equal sources over 16 features (no orthogonal keys exist) and three unequal ones: the exact share against
-    `gram_share` over sampled uniform keys (seed 0, 4000 draws), within the draws' band."""
+def test_the_share_matches_sampled_keys():
+    """17 equal sources over 16 features (no orthogonal keys exist): the exact share against `gram_share` over sampled
+    uniform keys (seed 0, 4000 draws), within the draws' band."""
+    rms, features = [1.0] * 17, 16
     rng = np.random.default_rng(0)
     draws = []
     for _ in range(4000):

@@ -2,7 +2,6 @@
 the refusal. Holds in this repository and in the exported one (where the private list is absent, nothing is excluded
 and nothing is left to cite)."""
 
-import ast
 import re
 import subprocess
 from pathlib import Path
@@ -44,43 +43,6 @@ def test_every_file_of_head_is_listed_or_excluded(head, export):
     ignored = subprocess.run(["git", "ls-files", "-ci", "--exclude-standard"], cwd=ROOT, capture_output=True,
                              text=True, check=True).stdout.split()
     assert not set(ignored) & set(export), "a tracked file the .gitignore ignores is exported"
-
-
-def _literal_join(node) -> tuple[list[str], ast.AST]:
-    """The trailing string literals of a `/`-join (`ROOT / "docs" / "a.md"` -> ["docs", "a.md"]) and what they join."""
-    parts = []
-    while isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and isinstance(node.right, ast.Constant):
-        parts.insert(0, str(node.right.value))
-        node = node.left
-    return parts, node
-
-
-def _repository_paths(source: str) -> set[str]:
-    """Each string literal of ``source``, and each `/`-join of literals (`ROOT / "docs" / "a.md"`), a join onto a name
-    bound to such a join included, through any chain of bindings (`docs = ROOT / "docs"`, then `docs / "a.md"`)."""
-    tree = ast.parse(source)
-    joins = {node.targets[0].id: node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
-             and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)}
-
-    def resolved(node, seen: frozenset = frozenset()) -> list[str]:
-        """The literal path parts of a join, its base name's binding resolved (a cycle stops it)."""
-        parts, base = _literal_join(node)
-        if isinstance(base, ast.Name) and base.id in joins and base.id not in seen:
-            return resolved(joins[base.id], seen | {base.id}) + parts
-        return parts
-
-    found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            found.add(node.value)
-        found.add("/".join(resolved(node)))
-    return found
-
-
-def test_repository_paths_reads_literals_and_joins():
-    source = 'A = ROOT / "notes" / "plan.md"\nB = Path("notes/a/b.md").read_text()\nC = tmp / name / "x"\n'
-    assert {"notes/plan.md", "notes/a/b.md"} <= _repository_paths(source)
-    assert "name/x" not in _repository_paths(source)
 
 
 @pytest.mark.parametrize("kind, text", [

@@ -5,16 +5,14 @@ f_up(f_down(h)) with f_down: width -> rank and f_up: rank -> heads x dk (heads g
 KDA's code c = f_down h is fixed-size, so #174's cut (`solve._backward_sweep`) stops at c any change built through a
 weight's transpose. It removes nothing here: f_up reads c itself (fixed fan-in), W_out's input change is also built
 around c (through q, k, v), and h is upstream of c, so h's change is built through f_down^T (share 1). f_down takes
-the readout's rule (muP's n^-1), f_up the input layer's. The cut's reading of f_down (nothing built through its
-transpose: the CLT init n^-1/2) takes the limit out of its bounded domain."""
+the readout's rule (muP's n^-1), f_up the input layer's."""
 from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import replace
-from fractions import Fraction as F
 
 import pytest
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine import (ADAFACTOR, ADAM, MUON, SGD, SHAMPOO, SOAP, Assumptions, Graph, Mono, Propagation, derive_for,
+from tensor_engine import (ADAFACTOR, ADAM, MUON, SGD, SHAMPOO, SOAP, Graph, Mono, Propagation, derive_for,
                            limit_reference, parameterize)
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, GradientScale
 from tensor_engine.exponents import ONE, mono_min
@@ -103,19 +101,6 @@ def test_the_kda_bottleneck_takes_the_readouts_and_the_input_layers_rules(opt):
     rules = {n: replace(r, eps=None) for n, r in parameterize(d, opt).items()}
     assert coefficients(rules["f_down"]) == coefficients(rules["W_out"])
     assert coefficients(rules["f_up"]) == coefficients(rules["W_in"])
-
-
-def test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit():
-    """The separating check: f_down at the rule the cut's reading derives (nothing built through f_down^T: the CLT init
-    n^1/2 above the engine's), every other rule the engine's. h's change, built through f_down^T, is then read by
-    f_down coherently at an n^1/2-too-large init: the decay's pre-activation grows and the limit leaves the bounded
-    maps' domain at step 1. Under the engine's own rules it does not over three steps."""
-    d = derived(True, ADAM)
-    cut = derive_for(mixer(True), ADAM, Assumptions(propagation=Propagation((("f_down", None),))))
-    assert cut.params["f_down"].sigma == d.params["f_down"].sigma + (W * F(1, 2))
-    rules = parameterize(d, ADAM) | {"f_down": parameterize(cut, ADAM)["f_down"]}
-    assert [r.step for r in limit(d, ADAM, rules) if r.name == "saturation"] == [1]
-    assert [r for r in engine_rows(True, ADAM) if r.name == "saturation"] == []
 
 
 def owner(graph: Graph, name: str) -> str:

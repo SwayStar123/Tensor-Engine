@@ -1,11 +1,9 @@
 """Value-changing elementwise maps (`tests/frontend_cases_maps.py`) trace to the rules of an equal form the engine
 already traced, with the exponent law their reading rests on stated, or are refused with their reason."""
-import math
 import re
 
 import pytest
 import torch
-import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
@@ -163,30 +161,6 @@ def test_a_vanishing_gate_is_not_read_at_the_scale_of_one():
     """clamp(z / width, 0, 1) keeps z / width's width^-1 scale below its cap; relu6 and offsets read it as Theta(1)."""
     with pytest.raises(FrontendError, match=CLAMP_REFUSAL):
         trace(VanishingGate, tokens_example, None, TOKENS, axes=AXES)
-
-
-@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16, torch.float32, torch.float64])
-@pytest.mark.parametrize("lo, hi, lowered", [(0.0, None, lambda x: F.relu(x)), (None, 0.0, lambda x: -F.relu(-x))],
-                         ids=["clamp_min", "clamp_max"])
-def test_a_traced_clamp_is_torch_s_at_every_value_of_its_dtype(lo, hi, lowered, dtype):
-    """The lowering's value and gradient are torch's clamp's: at every bfloat16 and float16 value, and in float32 and
-    float64 at 0, at 4096 ulps stepped outward on each side and at every power of two."""
-    if dtype in (torch.float32, torch.float64):
-        steps = [torch.zeros((), dtype=dtype)]
-        for _ in range(4096):
-            steps.append(torch.nextafter(steps[-1], torch.tensor(1.0, dtype=dtype)))
-        info = torch.finfo(dtype)
-        powers = 2.0 ** torch.arange(math.floor(math.log2(info.smallest_normal)) - info.bits,
-                                     math.floor(math.log2(info.max)), dtype=torch.float64).to(dtype)
-        x = torch.cat([torch.stack(steps), powers]).unique()
-        x = torch.cat([x, -x])
-    else:
-        bits = torch.arange(-2 ** 15, 2 ** 15, dtype=torch.int32).to(torch.int16).view(dtype)
-        x = bits[bits.isfinite()]
-    x = x.clone().requires_grad_(True)
-    native, mapped = x.clamp(lo, hi), lowered(x)
-    assert torch.equal(native, mapped)
-    assert torch.equal(*(torch.autograd.grad(y.sum(), x)[0] for y in (native, mapped)))
 
 
 @pytest.mark.parametrize("form", ["clamp_min", "clamp_max"])

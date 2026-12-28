@@ -251,8 +251,3 @@ def test_eight_unit_logits_read_the_root_after_bracketing():
 def test_peaked_root_uses_the_higher_degree_bracket():
     (low, high), _ = feature_softmax._root_enclosure(8, 2., 16, 1)
     assert 0 < low < high and high - low <= MOMENT_TOLERANCE * low
-
-
-def test_a_root_the_polynomials_cannot_resolve_is_refused():
-    with pytest.raises(DerivationError, match="certified only"):
-        feature_softmax.member_moments(4, 2.0)

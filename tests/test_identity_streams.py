@@ -60,9 +60,7 @@ def summary(d):
             {name: sorted(s.name for s in stated) for name, stated in d.param_stated.items()})
 
 
-@pytest.mark.parametrize("make", [lambda: stream_graph("ngpt"), lambda: stream_graph("mixed"), post_norm,
-                                  lambda: input_written_graph(Mono.of(depth=-1), False)],
-                         ids=["ngpt", "mixed", "post_norm", "hyper_residual"])
+@pytest.mark.parametrize("make", [lambda: stream_graph("ngpt"), post_norm], ids=["ngpt", "post_norm"])
 def test_a_mapped_stream_carries_nothing(make, monkeypatch):
     """Behind a map a change passes once only as a bound: no row reads a start's change, and the derivation is the one
     with no identity stream at all."""

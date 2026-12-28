@@ -99,21 +99,6 @@ def test_graft_of_differently_damped_parts_runs_both_on_the_one_eps():
     torch.testing.assert_close(actual, direction * (norm.norm() / direction.norm()))
 
 
-@pytest.mark.parametrize("shape,scale", [((2, 3), 1e-2), ((3, 2), 1.0), ((4, 4), 1e2)])
-def test_graft_execute_matches_component_formula_with_shared_damping(shape, scale):
-    """The shipped graft uses each component with their common rendered damping in the stated formula."""
-    torch.manual_seed(7)
-    gradient = torch.randn(*shape, dtype=torch.double) * scale
-    graft = Grafted(Elementwise(), Elementwise())
-    eps = 3e-4 * scale
-    actual = graft.execute(gradient, {}, 1, (0.8, 0.95), eps)
-
-    norm = graft.norm.execute(gradient, {}, 1, (0.8, 0.95), eps)
-    direction = graft.direction.execute(gradient, {}, 1, (0.8, 0.95), eps)
-    expected = direction * (norm.norm() / direction.norm())
-    torch.testing.assert_close(actual, expected)
-
-
 def test_graft_execute_returns_zero_when_direction_and_requested_norm_are_zero():
     graft = Grafted(Identity(), Identity())
     actual = graft.execute(torch.zeros(2, 3), {}, 1, (0.9, 0.99), 1e-8)

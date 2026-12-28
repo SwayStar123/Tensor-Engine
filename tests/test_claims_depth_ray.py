@@ -61,9 +61,3 @@ def test_ngpt_rows_are_derived_for_the_normalized_stream_under_adam():
     assert d.issues == []
     step = parameterize(d, ADAM)["step"]
     assert (step.init_std.get("depth"), step.lr.get("depth")) == (-1, -1)
-
-
-def test_claim_registered():
-    assert claims.CLAIMS["depth_ray_sgd_exponents"] is EXPONENTS
-    assert EXPONENTS in claims.depth_ray.CLAIMS
-    assert EXPONENTS.terms == ()

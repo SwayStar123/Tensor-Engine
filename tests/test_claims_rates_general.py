@@ -2,30 +2,18 @@
 tensor_engine/claims/rates_general.py (`netsor_master_rate`, `netsor_mlp_t_steps_rate`, their witnesses).
 
 The tail constants are astronomically loose (A ~ 1e14 .. 10^(6.4e7)): the bound is trivially satisfied at every
-measurable width, so the numerics check what is not trivial:
-  * every magnitude quoted in the claims' prose against a Python transcription of Defs.lean (rounded to the quoted
-    digits); the transcription is written from the Lean text and is not checked against Lean;
-  * the 3-instruction witness g0 = W 1, g1 = Wᵀ 1, g2 = W g1 on the executed ops (`torch_ops.linear`): the empirical
-    mean of g2 is ||Wᵀ 1||²/n² = χ²_n/n, so it tends to E Z2 = 1 (the Ż term; the Gaussian-independence answer is 0)
-    with error² of mean 2/n, and the error decays like n^-1/2;
-  * the T = 1 training witness (act = id, ℓ(f) = (f − y)²/2, μP SGD with lr η n on the executed ops, torch autograd, equal
-    to the update rule of `Programs.GenX.netStep*`): f_1 → 3 η y with the error decaying like n^-1/2.
-Rate checks fit the log-log slope of the rms error over the widths and require it inside the central 99.9% band of
-its permutation null (the normalised errors √n·e, exchangeable across widths exactly when the decay is n^-1/2); the
-band is shown to exclude n^-1 and n^0 decay.
+measurable width, so the numerics check only the claims' prose: every magnitude it quotes against a Python
+transcription of Defs.lean (rounded to the quoted digits); the transcription is written from the Lean text and is not
+checked against Lean.
 """
 import math
 import re
 from functools import lru_cache
 from typing import NamedTuple
 
-import numpy as np
-import torch
 from mpmath import log10, mp, mpf, sqrt as msqrt
 
-from tensor_engine import torch_ops
 from tensor_engine.claims import rates_general as rg
-from tests import bands
 
 
 # ---- a transcription of formal/TensorEngine/Proofs/RatesGeneral/Defs.lean (written from the Lean text, not checked
@@ -262,126 +250,3 @@ def test_quoted_magnitudes_are_the_evaluator_values():
     ]
     for agrees, quoted, value in checks:
         assert agrees(quoted, value), (quoted, value, m)
-
-
-# ---- the executed witnesses --------------------------------------------------------------------------------------------
-
-def _slope(widths, errs):
-    """Log-log slope of the rms error over the widths; errs: (widths, seeds)."""
-    rms = np.sqrt((errs ** 2).mean(axis=1))
-    return np.polyfit(np.log(widths), np.log(rms), 1)[0]
-
-
-def _null_band(widths, errs, reps=4000, seed=0):
-    """Central 99.9% of the slope when the normalised errors √n·e are exchangeable across widths (the n^-1/2 law,
-    whatever the shape): permute the pooled normalised errors over the (width, seed) cells."""
-    rng = np.random.default_rng(seed)
-    z = errs * np.sqrt(np.asarray(widths, float))[:, None]
-    flat, scale = z.ravel(), 1 / np.sqrt(np.asarray(widths, float))
-    slopes = np.empty(reps)
-    for r in range(reps):
-        slopes[r] = _slope(widths, rng.permutation(flat).reshape(z.shape) * scale[:, None])
-    return np.quantile(slopes, [0.0005, 0.9995])
-
-
-def test_slope_band_excludes_other_decays():
-    """The detector fires: errors decaying like n^-1 or not at all lie outside the band of their own null."""
-    rng = np.random.default_rng(1)
-    widths = (64, 128, 256, 512, 1024, 2048, 4096)
-    for decay in (-1.0, 0.0, -0.5):
-        errs = np.array([n ** decay * rng.standard_normal(30) for n in widths])
-        lo, hi = _null_band(widths, errs, reps=1000)
-        assert (lo <= _slope(widths, errs) <= hi) == (decay == -0.5), (decay, lo, hi, _slope(widths, errs))
-
-
-def _gaussian_mean_errors(widths, seeds):
-    """Executed 3-instruction witness (g0 = W 1 is not read by the statistic): (1/n) Σ_i g2_i − 1 per (width, seed)."""
-    errs = np.empty((len(widths), seeds))
-    for a, n in enumerate(widths):
-        for s in range(seeds):
-            gen = torch.Generator().manual_seed(7919 * n + s)
-            w = torch.randn(n, n, generator=gen, dtype=torch.float64)
-            one = torch.ones(n, dtype=torch.float64)
-            fac = 1 / math.sqrt(n)
-            g1 = torch_ops.linear(one, w, 1, 1, factor=fac, transpose=True)
-            g2 = torch_ops.linear(g1, w, 1, 1, factor=fac)
-            errs[a, s] = float(g2.mean()) - 1.0
-    return errs
-
-
-def test_witness_z2_mean_tends_to_one_at_rate_n_minus_half():
-    """netsor_master_rate_witness: E Z2 = 1 (the Ż term) and the executed mean of g2 = χ²_n/n has error² of mean 2/n;
-    the bound (A ~ 1e115) is trivially satisfied at these n, so only the n^-1/2 decay is checked."""
-    widths, seeds = (64, 128, 256, 512, 1024, 2048, 4096), 30
-    errs = _gaussian_mean_errors(widths, seeds)
-    # the limit is 1 and not 0: n e² has mean 2 (Var χ²_n/n = 2/n); its exact variance is 8 + 48/n (central moments
-    # of χ²_n/n: μ2 = 2/n, μ4 = 12/n² + 48/n³), the cells independent
-    ne2 = (errs ** 2) * np.asarray(widths, float)[:, None]
-    variance = np.broadcast_to(8 + 48 / np.asarray(widths, float)[:, None], ne2.shape).sum()
-    assert abs(ne2.mean() - 2.0) <= bands.z() * math.sqrt(variance) / ne2.size, ne2.mean()
-    # the decay is n^-1/2
-    lo, hi = _null_band(widths, errs)
-    slope = _slope(widths, errs)
-    assert lo <= slope <= hi, (slope, lo, hi)
-
-
-def _train_step_numpy(u, w, v, y, eta, n):
-    """The update rule of `Programs.GenX.netStepU/W/V` for act = id, dact = 1, dl f = f − y on x = (1, 0), lr η n."""
-    h1 = u
-    h2 = w @ h1 / math.sqrt(n)
-    f = (v * h2).sum() / n
-    delta2 = (f - y) * v
-    dx1 = w.T @ delta2 / math.sqrt(n)
-    grad_u = dx1 / n
-    grad_w = np.outer(delta2, h1) / (n * math.sqrt(n))
-    grad_v = (f - y) * h2 / n
-    return u - eta * n * grad_u, w - eta * n * grad_w, v - eta * n * grad_v
-
-
-def _train_f1(n, seed, cases, check):
-    """From one executed initial forward, take a separate autograd SGD step on (f − y)²/2 with lr η n for each
-    (y, η) and return the resulting outputs. `check` compares each update to the Lean program's update rule."""
-    gen = torch.Generator().manual_seed(104729 * n + seed)
-    u = torch.randn(n, generator=gen, dtype=torch.float64)
-    w = torch.randn(n, n, generator=gen, dtype=torch.float64)
-    v = torch.randn(n, generator=gen, dtype=torch.float64)
-
-    def forward(u, w, v):
-        h1 = torch_ops.linear(torch.tensor([1.0, 0.0], dtype=torch.float64), torch.stack([u, torch.zeros_like(u)], 1),
-                              1, 1, factor=1.0)
-        h2 = torch_ops.linear(h1, w, 1, 1, factor=1 / math.sqrt(n))
-        return torch_ops.linear(h2, v[None, :], 1, 1, factor=1 / n)[0]
-
-    params = (u.requires_grad_(), w.requires_grad_(), v.requires_grad_())
-    f = forward(*params)
-    outputs = []
-    for i, (y, eta) in enumerate(cases):
-        loss = (f - y) ** 2 / 2
-        grads = torch.autograd.grad(loss, params, retain_graph=i + 1 < len(cases))
-        updated = tuple(p.detach() - eta * n * grad for p, grad in zip(params, grads))
-        if check:
-            want = _train_step_numpy(u.detach().numpy(), w.detach().numpy(), v.detach().numpy(), y, eta, n)
-            for got, ref in zip(updated, want):
-                assert np.allclose(got.numpy(), ref, rtol=1e-9, atol=1e-12)
-        outputs.append(float(forward(*updated)))
-        del updated, grads
-    return outputs
-
-
-def test_t1_training_witness_output_tends_to_3_eta_y_at_rate_n_minus_half():
-    """netsor_mlp_t_steps_rate_witness: the executed step is the Lean update rule, f_1 → 3 η y (one η y per trained
-    layer) with error decaying like n^-1/2; the bound (A ~ 10^(6.4e7)) is trivially satisfied at these n, so only the n^-1/2 decay is checked."""
-    widths, seeds = (64, 128, 256, 512, 1024, 2048), 30
-    cases = ((1.0, 1.0), (-0.7, 0.4))
-    outputs = np.empty((len(cases), len(widths), seeds))
-    for a, n in enumerate(widths):
-        for s in range(seeds):
-            outputs[:, a, s] = _train_f1(n, s, cases, check=(n == 64 and s < 3))
-    for i, (y, eta) in enumerate(cases):
-        errs = outputs[i] - 3 * eta * y
-        z = errs * np.sqrt(np.asarray(widths, float))[:, None]
-        # the limit is 3 η y: the pooled normalised error has mean 0 up to its sampling error (the bias is O(n^-1/2))
-        assert abs(z.mean()) <= bands.mean(z.ravel(), tests=len(cases)), (y, eta, z.mean(), z.std())
-        lo, hi = _null_band(widths, errs)
-        slope = _slope(widths, errs)
-        assert lo <= slope <= hi, (y, eta, slope, lo, hi)

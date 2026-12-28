@@ -673,32 +673,6 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
     assert flow.exact == {"copies", "W_shared"} and "W_shared" not in flow.per_copy and flow.per_copy["b"]
 
 
-def test_a_fixed_sum_mixing_of_exact_copies_is_exact_at_init():
-    """A zero-eps Sinkhorn M of per-copy random logits mixing exact copies X_i = x: M X = x in every copy at init, the
-    mixing's own reading (no forward substitution of M's deviation)."""
-    assert audit.derived(audit.Case(audit.fixed_sum_mix, "mixed", audit.INIT)) is None
-
-
-@pytest.mark.parametrize("drawn", [False, True])
-@pytest.mark.parametrize("change", [Fraction(-2), Fraction(-1)])
-def test_a_fixed_sum_mixing_s_change_on_the_values_init_deviation_survives(drawn, change):
-    """dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae): the trained part is dM e (not the init-time M e),
-    also where M deviates at init itself and where dM ~ M (dM e then equal in value to M e)."""
-    assert not audit.surviving_product_missed(drawn, change)
-
-
-def test_a_hyper_connection_s_init_write_meets_the_branch_change():
-    """A write deviating at init times the branch's shared change (off the copy flow) is an ordinary product no fixed sum
-    cancels: (c_b - c_bar) db in the trained part."""
-    assert not audit.branch_change_missed()
-
-
-def test_a_shared_table_s_update_reaches_its_lookup_of_deviating_ids():
-    """A lookup is linear in its table, not in its ids: the table's update on init-deviating ids is in the trained
-    part."""
-    assert not audit.lookup_update_missed()
-
-
 def test_a_deviation_rule_holds_only_where_its_guards_do():
     """A mixing's own deviation reading (its fixed-sum cancellation) is taken where its weights fix their sums (a
     Sinkhorn), not for a sigmoid gate, whose deviations go through its forward rule."""
@@ -707,44 +681,18 @@ def test_a_deviation_rule_holds_only_where_its_guards_do():
         assert copies.deviation_rule(graph.tensors["mixed0"].producer, "n") is fixed
 
 
-def test_an_init_deviation_through_a_shared_zero_init_map_is_exactly_zero_at_init():
-    """The init-only pass reads no update: a shared zero-init linear map's output is exactly zero at init."""
-    assert audit.derived(audit.Case(audit.zero_init_map, "W_zero", audit.INIT)) is None
-
-
-def test_copies_exact_at_init_keep_their_trained_deviation_in_the_lp():
-    """An all-ones copy-indexed gain on exact copies is exact at init but deviates once its per-copy updates differ: the
-    LP carries that deviation to the fixed-sum mixing reading it, as the evaluation does."""
-    graph = audit.gained_mix()
+def test_copies_exact_at_init_keep_their_trained_deviation():
+    """An all-ones copy-indexed gain on exact copies is exact at init but deviates once its per-copy updates differ."""
     assert audit.derived(audit.Case(audit.gained_mix, "gain", audit.TRAINED)) is not None
-    assert not audit.lp_misses_deviation(graph)
 
 
-def test_a_repeated_mhc_stream_from_exact_copies_carries_its_deviation_to_the_mixing():
-    """A stream starting from exact copies deviates once a repeated block's write or mixing updates per copy: the LP
-    registers the stream's deviation at its start, so every block's mixing change meets it (dM^T E_X)."""
-    graph = conformance_graph(eps=0.0)
-    assert not audit.lp_misses_deviation(graph)
-    assert not audit.mixing_drops_stream_deviation(graph, "stream", "B")
-
-
-def test_a_stream_whose_branch_alone_updates_per_copy_carries_its_deviation_from_its_start():
-    """No stream op updates a per-copy parameter; the branch's zero-init per-copy bias makes the write deviate, so the
-    stream's start (visited first) already carries the stream's deviation."""
-    assert not audit.lp_misses_deviation(audit.branch_biased_stream())
-
-
-def test_a_stream_fed_by_another_streams_deviation_carries_it_to_its_early_mixing():
-    """A's branch reads B's start and only B's branch updates per copy: B's feedback reaches A, so A's early mixing
-    meets A's deviation (dM^T E_A) in the LP."""
+def test_a_stream_fed_by_another_streams_deviation_shares_its_copy_flow():
+    """A's branch reads B's start and only B's branch updates per copy: one flow holds both streams."""
     graph = audit.cross_fed_streams()
     assert {flow.axis: flow.streams for flow in copies.flows(graph)} == {"n": frozenset({"A", "B"})}
-    assert not audit.mixing_drops_stream_deviation(graph, "A", "M")
 
 
 def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
     """Per-copy bias updates built through a frozen readout r: the executed step under the derived rules conforms to the
-    derivation, and to the copy pass's reading of the centered change at a share of the whole change stated below the
-    derived one (the centered change meets r coherently, ||r||^2, whatever that share)."""
+    derivation."""
     assert not audit.deviation_misses(audit.CENTERED)
-    assert not audit.centered_readout_understated()

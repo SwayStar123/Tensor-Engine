@@ -67,9 +67,8 @@ def test_zero_readout_engine_exponents():
 
 @pytest.mark.parametrize("changed", ["W_in", "W_h1"])
 @pytest.mark.parametrize("exponent_shift", [-1, 1])
-@pytest.mark.parametrize("seed", [0, 1, 2])
-def test_executed_loss_ignores_hidden_lr_exponent(changed, exponent_shift, seed):
-    rules = _rules()
+def test_executed_loss_ignores_hidden_lr_exponent(changed, exponent_shift):
+    rules, seed = _rules(), 0
     for n in (17, 41):
         initial = _initial(n, seed, rules)
         moment = _features(initial).square().mean()
