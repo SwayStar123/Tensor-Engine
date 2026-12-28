@@ -192,14 +192,6 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     nonzero known-init parameter meets a nonzero input: there it may cancel to an exact zero read as nonzero.
     Inside `onset` they are collected and raised after its degeneracies; elsewhere a degeneracy at init found by
     `onset` is the more specific reason, if any."""
-    def refuse(name, what):
-        error = _unevaluated(name, what)
-        if (undecided := _UNDECIDED.get()) is not None:
-            undecided.append(str(error))
-            return _UNEVALUATED
-        onset(graph, [p for p, z in pzero.items() if z])
-        raise error
-
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
         known = [values[t.name] for t in op.inputs]
@@ -210,7 +202,10 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
         if (op.param is None and _relayout(op)) or not (_UNEVALUATED in known or (
                 op.param is not None and not pz and any(v != ZERO_VALUE for v in known))):
             return _UNEVALUATED
-        return refuse(op.output.name, f"{op.kind} of {', '.join(t.name for t in op.inputs)}")
+        if _collected(error := _unevaluated(op.output.name, f"{op.kind} of {', '.join(t.name for t in op.inputs)}"),
+                      graph, pzero):
+            return _UNEVALUATED
+        raise error
 
     def combine(x, previous, start, ops):
         residuals = [previous[r.output.name] for r in ops]
@@ -218,7 +213,9 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
             return None
         if all(r == ZERO_VALUE for r in residuals):
             return x if x == ZERO_VALUE else _UNEVALUATED
-        return refuse(start.output.name, "a stream of known residual outputs")
+        if _collected(error := _unevaluated(start.output.name, "a stream of known residual outputs"), graph, pzero):
+            return _UNEVALUATED
+        raise error
     values = forward_sweep(graph, rule, lambda name: None, combine)
     return {name: None if v is _UNEVALUATED else v for name, v in values.items()}
 
@@ -241,6 +238,20 @@ def _draws(op: Op) -> bool:
     ctx = SimpleNamespace(training=True, factor=lambda o: o.attrs.get("base_factor", 1.0))
     return defn is not None and any(isinstance(n, term.Draw) and (moments := n.law.moments(ctx))[1] > moments[0] ** 2
                                     for n in term.walk(defn.out))
+
+
+def _collected(error: DerivationError, graph: Graph, pzero: dict[str, bool]) -> bool:
+    """Whether `onset` collects ``error`` to raise after its degeneracies; else those found at ``pzero`` are raised
+    first, the more specific reason."""
+    if (undecided := _UNDECIDED.get()) is not None:
+        undecided.append(str(error))
+        return True
+    token = _UNDECIDED.set([])
+    try:
+        _onset(graph, [p for p, z in pzero.items() if z], (), True)
+    finally:
+        _UNDECIDED.reset(token)
+    return False
 
 
 def _unevaluated(name: str, what: str) -> DerivationError:
