@@ -28,7 +28,7 @@ TERMS = {
         r"\b(?:train|task \d+|fix|[\w-]+-conformance) leads?\b",
         r"\bthe leads?(?:'s)?\b(?!\s+(?:\([^)]*\)\s+)?(?:axis|axes|dims?|entr(?:y|ies)|terms?|order|coefficient|"
         r"branch)\b|\s+[-−]?\d)",
-        r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)", r"\btasks? \d+\b", r"\bgaps? G\d+[a-z]?\b")),
+        r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)", r"\btasks? \d+\b", r"(?-i:\bgaps? G\d+[a-z]?\b)")),
     # a path into the gitignored dir of reference implementations and paper sources (a dir or file in it, or a repo @
     # commit), at the root or behind `./`
     "local material": (re.compile(r"(?<![\w.-])(?<![\w-]/)references/[\w-]+(?:\.\w+\b|/| @)"),),
@@ -38,7 +38,12 @@ TERMS = {
                              r",\s*[a-z]+\d|\s+(?:percentiles?|quantiles?|latency)\b)|[1-9]\d{0,2}[a-z]\d?\b|"
                              r"[1-9]\d{0,2}(?:[a-z]\d?)?'s\b|[1-9](?=(?:'s)?\s+(?:§|Thms?\b|Theorems?\b|Lemmas?\b|"
                              r"Props?\b|Cor\b|Corollary|Counterexample|item\b|`|\(\d+(?:\.\d+)*\))))"),
-                  re.compile(r"\bas in [pP][1-9]\b")),
+                  # a bare P1-P9 opening a comment, docstring or sentence as a label (`p8:`), after "as in", before a
+                  # snake_case name it cites, or opening a parenthetical before a verb (`(p8 spends`)
+                  re.compile(r"(?:(?<=/-\s)|(?<=/--\s)|(?<=#\s)|(?<=\.\s)|(?<=^))[pP][1-9]:\s", re.M),
+                  re.compile(r"(?i:\bas in )[pP][1-9]\b"),
+                  re.compile(r"(?<![\w.\\/-])[pP][1-9]\s+[a-z]+_\w+"),
+                  re.compile(r"\([pP][1-9]\s+(?!(?:and|or|to|in|is|of|the|with|at)\b)[a-z]{3,}\b")),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }

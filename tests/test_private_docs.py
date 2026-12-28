@@ -160,9 +160,20 @@ def test_the_working_docs_hold_no_removed_vocabulary():
 @pytest.mark.parametrize("text, found", [
     ("(P60c)", True), ("p7c 2.3", True), ("P449d Cor 8.2", True), ("P449d's", True), ("p12c's", True), ("p8's B", True),
     ("p8 Lemma 2", True), ("p7 `execution_clip_l1`", True), ("constants as in p8, with", True), ("P448", True),
+    ("/-- p8: if f_0 = y", True), ("As in p8 the", True), ("/ p7 execution_clip_l1", True), ("(p8 spends 1/2", True),
+    ("d = {p1: 2}", False), ("x[p1: p2]", False), ("(p1 and p2)", False), ("def f(p1: int)", False),
     ("p1 = p2 + 1", False), ("min p1 p2", False), ("f(p3)", False), ("P0.7", False), ("p99 latency", False),
     ("x ** p2", False), ("pPsi", False)])
 def test_answer_ids_are_found_in_prose_not_in_code(text, found):
     """The export's answer-id detector (`tools/release_tree.private.py`): ids in prose fire, code and statistics do not."""
     from tools.release_tree import private
     assert any(p.search(text) for p in private().TERMS["answer id"]) == found
+
+
+@pytest.mark.parametrize("text, found", [("(task 41)", True), ("gap G5a", True), ("the gaps G5a, G9", True),
+                                         ("a task of 4 tokens", False), ("G5 group", False),
+                                         ("gap g1 + g2", False)])
+def test_task_numbers_and_gap_labels_are_internal_process(text, found):
+    """The export's internal-process detector reads task numbers and gap labels, not ordinary uses of the words."""
+    from tools.release_tree import private
+    assert any(p.search(text) for p in private().TERMS["internal process"]) == found
