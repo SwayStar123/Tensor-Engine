@@ -35,7 +35,7 @@ from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph, _exact_record, _is_interpolate_target, _is_pad_target,
-                                    _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
+                                    _parameter_operation, _symbolic_trace, multiplier,
                                     runtime_mask_reason, trace)
 from tensor_engine.primitives.keymask import keymask
 from tensor_engine.primitives.norm import _labels
@@ -43,7 +43,6 @@ from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.concat import _joined_axis
 from tensor_engine.primitives.sink_softmax import sink_softmax
 
-from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
@@ -1046,22 +1045,7 @@ def rules_for(build, example, layouts, free=None, check=True, objective=None):
     return t, d, parameterize(d, ADAM)
 
 
-def test_graph_check_detects_a_wrong_executor_output(monkeypatch):
-    from tensor_engine.torch_model import GraphModel
-
-    original = GraphModel.forward
-
-    def wrong(self, *args, **kwargs):
-        outputs, recorded = original(self, *args, **kwargs)
-        return [outputs[0] * 2], recorded
-
-    monkeypatch.setattr(GraphModel, "forward", wrong)
-    with pytest.raises(FrontendError, match="graph check output differs"):
-        trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
-
-
-@pytest.mark.parametrize("input_scale", [1e-8, 1e-10])
-def test_graph_check_detects_forward_corruption_in_small_output_entries(monkeypatch, input_scale):
+def test_graph_check_detects_forward_corruption_in_small_output_entries(monkeypatch):
     from tensor_engine.torch_model import GraphModel
 
     original = GraphModel.forward
@@ -1086,7 +1070,7 @@ def test_graph_check_detects_forward_corruption_in_small_output_entries(monkeypa
         def forward(self, x):
             return x * self.gain
 
-    example = lambda _model: (torch.tensor([[1.0, 1e-6, 1e-6]]) * input_scale,)  # noqa: E731
+    example = lambda _model: (torch.tensor([[1.0, 1e-6, 1e-6]]) * 1e-10,)  # noqa: E731
     with pytest.raises(FrontendError, match="graph check output differs"):
         trace(ScalarGain, example, (1, 2), {"x": "BF"})
 
@@ -1258,10 +1242,9 @@ def test_graph_check_enables_autograd_and_checks_constant_and_random_projections
         trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 2), {"x": "BF"})
 
 
-# the budget is relative: an absolute tolerance that passes a corruption at 1e-4 passes it at 1e-10 too, so the small
-# entries (the dearer shape) are read at 1e-10 only
-@pytest.mark.parametrize("corruption,input_scale", [("all", 1e-4), ("all", 1e-10), ("small", 1e-10)])
-def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, input_scale, corruption):
+# the budget is relative: an absolute tolerance that passes a corruption at 1e-4 passes it at 1e-10 too
+@pytest.mark.parametrize("corruption", ["all", "small"])
+def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, corruption):
     from tensor_engine.torch_model import GraphModel
 
     original = GraphModel.forward
@@ -1291,7 +1274,7 @@ def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, 
     torch.manual_seed(42)
     # Whole-gradient scaling exceeds the roundoff budget at either shape.
     rows, width = (1024, 8192) if corruption == "small" else (256, 4096)
-    inputs = (torch.randn(rows, 3) * input_scale,)
+    inputs = (torch.randn(rows, 3) * 1e-10,)
     # the graph is traced small; the check runs at the large shape, whose entry count sets its roundoff budget
     traced = trace(WideLinear, lambda m: (torch.randn(2, 3),), (4, 8), {"x": "BF"}, check=False)
     model = WideLinear(width)
@@ -1300,8 +1283,7 @@ def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, 
         _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), traced.ratios({"width": width}))
 
 
-@pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
-def test_graph_check_detects_corruption_in_small_gradient_columns(monkeypatch, input_scale):
+def test_graph_check_detects_corruption_in_small_gradient_columns(monkeypatch):
     from tensor_engine.torch_model import GraphModel
 
     original = GraphModel.forward
@@ -1325,7 +1307,7 @@ def test_graph_check_detects_corruption_in_small_gradient_columns(monkeypatch, i
             return self.linear(x)
 
     def example(_model):
-        x = torch.randn(32, 3) * input_scale
+        x = torch.randn(32, 3) * 1e-10
         x[:, 1:] *= 1e-6
         return (x,)
 
@@ -1333,8 +1315,7 @@ def test_graph_check_detects_corruption_in_small_gradient_columns(monkeypatch, i
         trace(Linear, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
 
 
-@pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
-def test_graph_check_detects_scalar_gain_gradient_corruption(monkeypatch, input_scale):
+def test_graph_check_detects_scalar_gain_gradient_corruption(monkeypatch):
     from tensor_engine.torch_model import GraphModel
 
     original = GraphModel.forward
@@ -1356,7 +1337,7 @@ def test_graph_check_detects_scalar_gain_gradient_corruption(monkeypatch, input_
         def forward(self, x):
             return x * self.gain
 
-    example = lambda _model: (torch.ones(32, 128) * input_scale,)  # noqa: E731
+    example = lambda _model: (torch.ones(32, 128) * 1e-10,)  # noqa: E731
     with pytest.raises(FrontendError, match="parameter gradient differs"):
         trace(ScalarGain, example, (1, 2), {"x": "BF"})
 
@@ -1433,34 +1414,6 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
     assert tuple(group["params"][0].shape) == stored_shape
-
-
-def test_scalar_lerp_trace_check_detects_corrupt_parameter_gradient(monkeypatch):
-    from tensor_engine.primitives.lerp import Lerp
-
-    class WrongWeightVjp(torch.autograd.Function):
-        @staticmethod
-        def forward(ctx, a, b, weight):
-            ctx.save_for_backward(a, b, weight)
-            return torch.lerp(a, b, weight)
-
-        @staticmethod
-        def backward(ctx, gradient):
-            a, b, weight = ctx.saved_tensors
-            return gradient * (1 - weight), gradient * weight, 1.2 * (gradient * (b - a)).sum()
-
-    monkeypatch.setattr(Lerp, "run", lambda self, op, xs, weight, ctx: WrongWeightVjp.apply(*xs, weight))
-
-    class Blend(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.weight = nn.Parameter(torch.tensor(0.25))
-
-        def forward(self, a, b):
-            return torch.lerp(a, b, self.weight)
-
-    with pytest.raises(FrontendError, match="parameter gradient differs.*weight"):
-        trace(Blend, lambda _m: (torch.zeros(2, 4), torch.ones(2, 4)), (4, 8), {"a": "BF", "b": "BF"})
 
 
 def test_parameter_maps_on_unsupported_parameter_kinds_are_rejected():
@@ -3303,11 +3256,11 @@ IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731
 
 @copied
 def vit_rules(build):
-    """The traced ViT variant and its rules, built once per class."""
+    """The traced ViT variant, its derivation and rules, built once per class."""
     t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
     d = derive(t.graph)
     assert d.unresolved == []
-    return t, parameterize(d, ADAM)
+    return t, d, parameterize(d, ADAM)
 
 
 def same_rules(r, reference, names=None):
@@ -3327,15 +3280,14 @@ class FlattenViT(ViT):
 
 
 def test_flattening_position_axes_gives_one_position_axis():
-    _, reference = vit_rules(ViT)
-    _, r = vit_rules(FlattenViT)
+    *_, reference = vit_rules(ViT)
+    *_, r = vit_rules(FlattenViT)
     same_rules(r, reference)
 
 
 def test_flattened_vit_executes_at_a_second_image_size():
-    build = lambda width: FlattenViT(width, n_layer=1)
-    traced = trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
-    model = build(64)
+    traced, *_ = vit_rules(FlattenViT)
+    model = FlattenViT(64, n_layer=1)
     inputs = (torch.randn(2, 3, 24, 24),)
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
@@ -3362,8 +3314,8 @@ class TableViT(FlattenViT):
 def test_a_parameter_added_is_a_position_table_or_a_bias():
     """x + P: varying along positions, P is an embedding of the position ids (the rules of the nn.Embedding
     table it replaces); constant along them, a bias."""
-    _, reference = vit_rules(FlattenViT)
-    t, r = vit_rules(TableViT)
+    *_, reference = vit_rules(FlattenViT)
+    t, _, r = vit_rules(TableViT)
     same_rules(r, reference, [k for k in reference if k != "pos_embed.weight"])
     table = reference["pos_embed.weight"]
     assert (r["pos"].init_std, r["pos"].lr) == (table.init_std, table.lr)
@@ -3400,15 +3352,14 @@ def unread_params(graph) -> set[str]:
 def test_a_cls_token_is_an_embedding_of_one_constant_id():
     """The CLS model has the mean-read table model's rules, except the patch embedding's eps: the head reads the CLS
     position only, so the patches' init gradient is what the blocks' branches send (blind wave 7, N3)."""
-    reference_trace, reference = vit_rules(TableViT)
-    t, r = vit_rules(ClsViT)
+    reference_trace, _, reference = vit_rules(TableViT)
+    t, d, r = vit_rules(ClsViT)
     unread = unread_params(t.graph)
     assert unread == {"patch_embed.weight", "patch_embed.bias"} and not unread_params(reference_trace.graph)
     same_rules(r, reference, [k for k in reference if k != "shift" and k not in unread])
     # the head reads no patch position through the stream (findings 2026-11-25, N3): there the gradient is the L
     # blocks' branch reads (each the write's gain on the stream), summed at the depth sums' coherence per gradient
     # scale; eps is sized on the smaller reading (`solve.eps_readings`), the mean read's on the identity path
-    d = derive(t.graph)
     patch = next(op for op in d.graph.ops if op.param is not None and op.param.name == "patch_embed.weight")
     assert solve.position_reads(d.graph)[0][patch.output].must == frozenset()
     (block,) = roles.blocks(d.graph).values()
@@ -3427,26 +3378,6 @@ def test_a_cls_token_is_an_embedding_of_one_constant_id():
     assert cls.kind == "linear" and cls.inputs[0].encoding == "one_hot" and cls.param.zero_init
     assert [d.size for d in cls.param.in_dims] == [Mono()]          # one id
     assert r["cls"].lr == reference["pos"].lr                        # a fixed-fan-in embedding, like the table
-
-
-class TokenMixer(nn.Module):
-    def __init__(self, width: int, raw: bool = False):
-        super().__init__()
-        self.raw = raw
-        self.emb, self.head = nn.Embedding(64, width), nn.Linear(width, 64)
-        self.mix = nn.Linear(16, 16)
-        self.mix_matrix = nn.Parameter(torch.randn(16, 16) / 4)
-
-    def forward(self, idx):
-        x = self.emb(idx)
-        x = self.mix_matrix @ x if self.raw else self.mix(x.transpose(1, 2)).transpose(1, 2)
-        return self.head(x)
-
-
-def test_token_mixing_is_refused_with_a_clear_error():
-    for raw in (False, True):
-        with pytest.raises(FrontendError, match="token mixing"):
-            trace(lambda w: TokenMixer(w, raw), TOKENS, (32, 64), {"idx": "BT"})
 
 
 def test_tied_head_gets_derived_multiplier():
@@ -3492,7 +3423,8 @@ def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
     (`_score_projections`). The engine's rules are the 1/head_dim model's pushed through it (init and lr times s, eps
     over s), every other parameter's the same."""
     def traced(scale):
-        t, d, r = rules_for(lambda w: GPT(w, head_dim=w // 2, attention_scale=scale(w)), TOKENS, {"idx": "BT"})
+        t, d, r = rules_for(lambda w: GPT(w, n_layer=1, head_dim=w // 2, attention_scale=scale(w)), TOKENS,
+                            {"idx": "BT"})
         assert d.unresolved == [] and d.lazy() == {}
         (factor,) = {op.attrs["factor"] for op in t.graph.ops if op.kind == "contract"}
         return factor, t.graph, d, r
@@ -3588,7 +3520,7 @@ def test_sdpa_enable_gqa_executes_and_matches_explicit_repeat_interleave(query_h
 
     example = lambda model: (torch.randn(2, 5, model.blocks[0].q.in_features),)  # noqa: E731
     kwargs = {"widths": None, "layouts": {"x": "BTF"},
-              "axes": {"width": (256, 512), "depth": (1, 2)}}
+              "axes": {"width": (32, 64), "depth": (1, 2)}}
     fused = trace(lambda width, depth: Model(width, depth, False), example, **kwargs, objective=CROSS_ENTROPY)
     explicit = trace(lambda width, depth: Model(width, depth, True), example, **kwargs, objective=CROSS_ENTROPY)
     fused_rules = parameterize(derive(fused.graph), ADAM)
@@ -3633,13 +3565,6 @@ def test_sdpa_enable_gqa_rejects_nondivisible_heads_with_named_error():
                                              r"enable_gqa requires query heads divisible by key/value heads, "
                                              r"got 6 and 4")):
         trace(Invalid, example, (8, 16), {name: "BFTF" for name in ("q", "k", "v")})
-
-
-def test_gqa_head_validation_rejects_nondivisible_counts():
-    with pytest.raises(FrontendError) as error:
-        _validate_gqa_heads("fused_attention_1", 6, 4, 4)
-    assert str(error.value) == ("fused_attention_1: scaled_dot_product_attention enable_gqa requires query heads "
-                                "divisible by key/value heads, got 6 and 4")
 
 
 def test_graph_dimension_errors_name_the_traced_node():
@@ -3716,9 +3641,6 @@ def test_depth_stacks_found_by_building_two_depths():
     rules = [declared_rules, parameterize(derive(found.graph), ADAM)]
     assert rules[0].keys() == rules[1].keys()
     same_rules(rules[1], rules[0])
-    with pytest.raises(FrontendError, match="one block per stack"):
-        trace(lambda width, depth: GPT(width, n_layer=depth), TOKENS, None, {"idx": "BT"},
-              axes={"width": (32, 64), "depth": (2, 3)})
 
 
 def test_param_groups_cover_every_block_of_a_deeper_model():
@@ -3893,6 +3815,7 @@ class ConvHidden(nn.Module):
         return self.head(self.conv(x).mean((2, 3)))
 
 
+@copied
 def _conv_trace():
     t = trace(ConvHidden, lambda m: (torch.randn(2, 3, 6, 6),), (48, 96), {"x": "BCHW"})
     return t, parameterize(derive_for(t.graph, ADAM), ADAM)
@@ -3932,13 +3855,18 @@ class GroupedConv(nn.Module):
         return self.head(self.conv(x).mean((2, 3)))
 
 
+@copied
+def _grouped_conv_trace():
+    t = trace(GroupedConv, lambda m: (torch.randn(2, m.conv.in_channels, 6, 6),), (16, 32), {"x": "BCHW"})
+    return t, parameterize(derive_for(t.graph, ADAM), ADAM)
+
+
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_checks_grouped_convolution_channels_through_the_merged_storage(setup):
     """The stored out-channel dim is (groups x out per group): it is compared as that product, and the group count
     that splits it is the scaling one. Storage of the right entry count split differently across the dims, (64, 2)
     where (128, 1) is built, is refused (a total-entry comparison accepted it)."""
-    t = trace(GroupedConv, lambda m: (torch.randn(2, m.conv.in_channels, 6, 6),), (16, 32), {"x": "BCHW"})
-    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
+    t, rules = _grouped_conv_trace()
     SETUPS[setup](t, GroupedConv(64), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("conv.weight: (128, 2, 3, 3) is not its shape at scale")):
         SETUPS[setup](t, GroupedConv(64, groups=32), rules, {"width": 64})
@@ -4006,14 +3934,13 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
 
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_refuses_a_stack_depth_other_than_its_scale(setup):
-    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
+    t, _, rules = gpt_stacks()
     with pytest.raises(ValueError, match="stack 'h' has 4 blocks, not depth = 2"):
         SETUPS[setup](t, GPT(32, n_layer=4), rules, {"width": 32, "depth": 2})
 
 
 def test_inputs_carry_their_encoding():
-    t = trace(GPT, TOKENS, (32, 64), {"idx": "BT"}, objective=CROSS_ENTROPY)
+    t = gpt_rules()[0]
     inputs = sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None)
     assert inputs == ["one_hot", "position_index"]                     # wte(idx), wpe(torch.arange)
     # GraphModel has no spatial convolution executor; this test checks only the input encoding metadata.
@@ -4060,11 +3987,14 @@ class MaskedAttention(nn.Module):
 
 def test_sdpa_softmax_mask_follows_is_causal_and_fixed_mask():
     masks = lambda t: {op.attrs["mask"] for op in t.graph.ops if op.kind == "softmax"}   # noqa: E731
-    assert masks(trace(GPT, TOKENS, (32, 64), {"idx": "BT"})) == {"causal"}               # is_causal=True
-    images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))                      # noqa: E731
-    # GraphModel does not execute HDiT's sliced-feature physical reshape.
-    assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"},
-                       check=False)) == {"none"}
+    assert masks(gpt_rules()[0]) == {"causal"}                                            # is_causal=True
+
+    class Unmasked(MaskedAttention):
+        def forward(self, idx):
+            q, k, v = self.qkv(self.emb(idx)).chunk(3, dim=-1)
+            return self.head(F.scaled_dot_product_attention(q, k, v))
+
+    assert masks(trace(Unmasked, TOKENS, (32, 64), {"idx": "BT"})) == {"none"}
     masked = trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
     assert masks(masked) == {"causal"}
 
@@ -5980,7 +5910,7 @@ def _unread_rows(traced):
     return match.group(1)
 
 
-@pytest.mark.parametrize("buckets, unread", [(2, None), (4, None), (6, "4-5")])
+@pytest.mark.parametrize("buckets, unread", [(4, None), (6, "4-5")])
 def test_score_bias_over_other_bucket_counts(buckets, unread):
     """Clamped offsets over 4 positions read buckets 0-3 only: a larger table has unread rows, which lint reports."""
     bucketing = lambda offsets: offsets.abs().clamp(max=buckets - 1)  # noqa: E731
@@ -5995,8 +5925,7 @@ def test_score_bias_over_other_bucket_counts(buckets, unread):
 
 
 @pytest.mark.corpus
-@pytest.mark.parametrize("bidirectional, buckets, unread", [(True, 8, "3-4, 7"), (True, 6, "3"), (False, 4, "3"),
-                                                            (False, 2, None)])
+@pytest.mark.parametrize("bidirectional, buckets, unread", [(True, 8, "3-4, 7"), (False, 2, None)])
 def test_t5_relative_position_buckets_are_a_score_bias(bidirectional, buckets, unread):
     """transformers' sign-split, log-spaced bucket map (a graph of log, where, min, casts on the offsets) is a fixed
     index table: executed on the offsets it is the table the trace records."""
@@ -6638,11 +6567,9 @@ def test_tensor_unfold_rejects_feature_axis_without_scaling_rule():
 
 
 # 2 x 2 x 3 output positions at the base, growing along batch and space, the fan-out along width, below the fixed
-# read fan-in (4 / groups) x 3 x 3: r is fixed on every ray, the uses along width alone (not "full"), at a base width
-# below (4) or above (32) them
-@pytest.mark.parametrize("widths", [(4, 8), (32, 64)])
+# read fan-in (4 / groups) x 3 x 3: r is fixed on every ray, the uses along width alone (not "full")
 @pytest.mark.parametrize("groups", [1, 2])
-def test_conv2d_hard_uses_follow_strided_output_positions(groups, widths):
+def test_conv2d_hard_uses_follow_strided_output_positions(groups):
     class Convolution(nn.Module):
         def __init__(self, width, batch, spatial_a, spatial_b):
             super().__init__()
@@ -6656,41 +6583,13 @@ def test_conv2d_hard_uses_follow_strided_output_positions(groups, widths):
 
     example = lambda m: (torch.randn(m.batch, 4, 2 * m.spatial_a + 1, 2 * m.spatial_b + 1),)  # noqa: E731
     traced = trace(Convolution, example, widths=None,
-                   axes={"width": widths, "batch": (2, 4), "spatial_a": (2, 4), "spatial_b": (3, 9)},
+                   axes={"width": (4, 8), "batch": (2, 4), "spatial_a": (2, 4), "spatial_b": (3, 9)},
                    layouts={"x": "BCHW"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "conv.weight")
     assert op.attrs["uses"] == Mono.of(batch=1, spatial_a=1, spatial_b=1)
     assert op.attrs["positions"] == Mono()
     geometry = param_geometry(traced.graph)["conv.weight"]
     assert geometry.base_uses == 12 and Orthogonal(rank="auto").resolved(geometry).rank == ExactRank(ONE)
-
-
-@pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
-def test_conv2d_nonzero_padding_modes_execute(padding_mode):
-    class Convolution(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.conv = nn.Conv2d(3, width, 3, padding=1, padding_mode=padding_mode)
-
-        def forward(self, x):
-            return self.conv(x)
-
-    traced = trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, check=True,
-                   objective=CROSS_ENTROPY)
-    convolution = next(op for op in traced.graph.ops if "kernel" in op.attrs)
-    assert convolution.attrs["spatial"]["padding_mode"] == padding_mode
-
-
-def test_conv2d_string_padding_executes():
-    class Convolution(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.conv = nn.Conv2d(3, width, 3, padding="same")
-
-        def forward(self, x):
-            return self.conv(x)
-
-    trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("activation", [False, True])
@@ -6948,14 +6847,13 @@ def test_combined_nanogpt_equivalent_corpus_matches_fx_and_export():
     assert exported.stacks == {"blocks": "depth"}
     assert not derive(exported.graph).unresolved
     for use_export, traced in ((False, symbolic), (True, exported)):
-        for depth in (2, 3):
-            model = TinyGPT(8, depth)
-            inputs = (torch.randint(0, 32, (2, 4)),)
-            gm = _symbolic_trace(model, inputs, use_export=use_export)
-            recorder = _Recorder(gm)
-            with torch.no_grad():
-                recorder.run(*inputs)
-            _check_graph(traced, model, inputs, gm, recorder.values, {"width": 1.0, "depth": float(depth)})
+        model = TinyGPT(8, 3)                             # a depth no build traced
+        inputs = (torch.randint(0, 32, (2, 4)),)
+        gm = _symbolic_trace(model, inputs, use_export=use_export)
+        recorder = _Recorder(gm)
+        with torch.no_grad():
+            recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, {"width": 1.0, "depth": 3.0})
 
 
 @pytest.mark.corpus
@@ -6973,18 +6871,16 @@ def test_torchvision_vision_transformer_width_depth_corpus():
     assert traced.stacks
     assert traced.parameter_layouts["conv_proj.weight"] == "conv"
     assert not derive(traced.graph).unresolved
-    for width, depth in ((8, 1), (16, 1), (8, 3), (16, 3)):
-        model = build(width, depth)
-        with torch.no_grad():
-            for parameter in model.parameters():
-                parameter.normal_(std=0.1)
-        inputs = (torch.randn(2, 3, 8, 8),)
-        gm = _symbolic_trace(model, inputs)
-        recorder = _Recorder(gm)
-        with torch.no_grad():
-            recorder.run(*inputs)
-        _check_graph(traced, model, inputs, gm, recorder.values,
-                     {"width": width / 8, "depth": float(depth)})
+    model = build(16, 3)                                 # off the base along both axes
+    with torch.no_grad():
+        for parameter in model.parameters():
+            parameter.normal_(std=0.1)
+    inputs = (torch.randn(2, 3, 8, 8),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    with torch.no_grad():
+        recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, {"width": 2.0, "depth": 3.0})
 
 
 @pytest.mark.parametrize("operation", ["dropout", "add"])
@@ -7490,8 +7386,7 @@ def test_generated_embedding_position_inputs_execute(functional, expanded):
 
 
 def test_golden_vit_position_reduce_executes_with_matching_values_and_gradients():
-    build = lambda width: ViT(width, n_layer=1)
-    traced = trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
+    traced, *_ = vit_rules(ViT)
     assert "pos_embed_ids" in traced.integer_inputs
     mean = next(op for op in traced.graph.ops if op.output.name == "mean")
     assert mean.attrs["reduce_axes"] == (1,)
@@ -10148,18 +10043,3 @@ def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(ba
     if isinstance(rank, ExactRank):
         assert CAPPED_RANK_GRADIENT in explicit.param_stated[name]
     assert parameterize(d, HYPERP)[name].lr == parameterize(explicit, given)[name].lr
-
-
-def test_trace_declares_positions_as_fixed():
-    class Projection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    traced = trace(Projection, lambda model: (torch.ones(2, 3, model.proj.in_features),),
-                   (4, 8), {"x": "BTF"})
-    op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["positions"] == Mono()

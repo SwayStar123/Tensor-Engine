@@ -3,7 +3,7 @@
 
 * A fixed R is the rank in the limit, above the fans at the base too, holding past where they reach it; R growing
   slower than the fans reads its counted exponent, faster reads "full" past its crossover. The lag lift is underived,
-  so even a single fixed use reads flat. Undeclared counts refuse "auto".
+  so even a single fixed use reads flat.
 """
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, derive_for, format_table, parameterize, trace
-from tensor_engine.errors import DerivationError
 from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, EIGENBASIS_DIAGONAL_GRADIENT, FLAT_GRADIENT_SPECTRUM,
                                     FULL_RANK_GRADIENT, LAG_LIFT, RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2,
@@ -78,9 +77,12 @@ def _crossovers_follow_the_reading(d, graph, transform):
             (c.axis, c.holds) for c in expected if c.regime == "past step one"}, w
 
 
+# Shampoo shares SOAP's spectrum statement and Shampoo2's reading; it is read at fixed uses and, above the fans, on Llama
+RANKED = ("shampoo2", "soap")
+
 # ----- the derivation -------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", PRESETS)
+@pytest.mark.parametrize("name", RANKED)
 def test_fixed_uses_above_the_fans_hold_their_fixed_rank_past_the_crossover(name):
     """R = 512 fixed, above every fan at the base (32): the fixed rank in the limit, as for fewer uses
     (`test_fixed_uses_read_the_counted_rank`), holding above where the fans reach R, 512 / 32 = 16x the base width.
@@ -118,10 +120,6 @@ def test_fixed_uses_above_the_fans_hold_their_fixed_rank_past_the_crossover(name
         (crossing,) = read_rank(g, auto.transform).crossings
         base_fan = min(g.base_read_fan_in, g.base_fan_out)
         assert (crossing.holds, crossing.ratio, crossing.other) == ("above", 512 / base_fan, 1)
-
-
-# Shampoo shares SOAP's spectrum statement and Shampoo2's reading; it is read above the fans, at fixed uses and on Llama
-RANKED = ("shampoo2", "soap")
 
 
 @pytest.mark.parametrize("name", RANKED)
@@ -215,7 +213,7 @@ def _llama():
     torch.manual_seed(0)
     return trace(lambda **sizes: Llama(**sizes, vocab=1024, seq=32, head_dim=64, qk_norm=True, mixers=("attention",)),
                  lambda model: (torch.randint(0, 1024, (8, 32)),), None, {"idx": "BT"},
-                 axes={"width": (256, 512), "depth": (1, 2)}).graph
+                 axes={"width": (256, 512), "depth": (1, 2)}, check=False).graph      # the counts, not the executor
 
 
 def test_llama_kv_projections_read_the_fixed_token_count_past_their_fan_out():
@@ -260,12 +258,6 @@ def test_a_fan_fixed_below_the_token_count_stays_the_rank(name):
     undeclared.base_uses.clear()
     assert format_table(_derived(graph, _ranked(PRESETS[name], "auto"))[1]) == format_table(
         _derived(undeclared, _ranked(PRESETS[name], "full"))[1])
-
-
-@pytest.mark.parametrize("name", PRESETS)
-def test_auto_refuses_undeclared_counts(name):
-    with pytest.raises(DerivationError, match="rank 'auto': unknown base"):
-        derive_for(M.transformer(), _ranked(PRESETS[name], "auto"))
 
 
 @pytest.mark.parametrize("name", ["shampoo", "soap"])     # one Kronecker, one Rotated

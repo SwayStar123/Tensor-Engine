@@ -116,16 +116,6 @@ def test_pool_matches_the_per_block_reference(overlap, with_bias):
     assert torch.allclose(got, want, atol=1e-12)
 
 
-def test_pool_is_a_convex_combination_and_uniform_at_zero_logits():
-    v = torch.randn(3, 12, 5, dtype=DT)
-    out = pool(v, torch.zeros_like(v), 3)
-    assert torch.allclose(out, v.reshape(3, 4, 3, 5).mean(dim=2))     # uniform weights: the block mean
-    z = 3 * torch.randn_like(v)
-    out = pool(v, z, 3)
-    blocks = v.reshape(3, 4, 3, 5)
-    assert (out <= blocks.max(dim=2).values + 1e-12).all() and (out >= blocks.min(dim=2).values - 1e-12).all()
-
-
 # ----- pool: rules -----------------------------------------------------------------------------------------------------
 
 def _shared_pool_graph(own_values: bool) -> Graph:

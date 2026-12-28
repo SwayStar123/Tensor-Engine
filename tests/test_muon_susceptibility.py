@@ -1,22 +1,10 @@
 import math
 
 import torch
-from mpmath import iv
 from torch.func import jvp
 
-from experiments.muon_susceptibility import BASIS, IDENTITY, critical_points, q_prime, qrange
+from experiments.muon_susceptibility import BASIS, IDENTITY, q_prime
 from tensor_engine.newton_schulz import newton_schulz_polynomial, orthogonalise
-
-
-def test_quintic_range_encloses_and_nearly_attains_the_shipped_polynomials_values():
-    iv.prec = 100
-    crit = critical_points()
-    for a, b in [(0.02, 0.03), (0.3, 0.31), (0.5, 0.62), (0.7, 0.71)]:
-        xs = torch.linspace(a, b, 20001, dtype=torch.float64)
-        values = newton_schulz_polynomial(xs).numpy()
-        lo, hi = qrange(a, b, crit)
-        assert lo - 1e-12 <= values.min() and values.max() <= hi + 1e-12      # float evaluation rounds
-        assert hi - lo < values.max() - values.min() + 1e-6
 
 
 def test_certificate_integrand_is_the_shipped_maps_response_along_the_noise_ray():

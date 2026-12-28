@@ -36,7 +36,6 @@ class _Body(nn.Module):
         self.norm = nn.LayerNorm(width)
         self.gate = nn.Linear(width, 1, bias=False)
         self.out = nn.Linear(width, 5, bias=False)
-        self.softmax = nn.Softmax(-1)
         self.gru = nn.GRU(width, width, batch_first=True)
         self.register_buffer("table", torch.ones(width))
         self.gain = nn.Parameter(torch.ones(width))
@@ -51,10 +50,6 @@ class _Body(nn.Module):
             mean = h.mean(-1, keepdim=True)
             variance = ((h - mean) ** 2).mean(-1, keepdim=True)
             h = (h - mean) / torch.sqrt(variance + 1e-5) * self.gain + self.bias
-        elif how == "softmax_module":
-            return self.softmax(self.out(h))
-        elif how == "softmax_function":
-            return F.softmax(self.out(h), dim=-1)
         elif how == "shared_biased_linear":
             h = self.biased(self.biased(h))
         elif how == "shared_layer_norm":
@@ -110,12 +105,6 @@ def _fails(reason):
 def test_variation_traces_to_its_op(how, kind):
     """Each variation of the hidden state traces to its op kind (values come from the graph-equals-model check)."""
     assert kind in _kinds(_body(how))
-
-
-def test_softmax_module_traces_like_the_function():
-    """GA2-F-5's demonstration: nn.Softmax has no module rule, so the trace goes through its forward."""
-    assert _kinds(_body("softmax_function"))           # the function spelling traces today
-    assert _kinds(_body("softmax_module")) == _kinds(_body("softmax_function"))
 
 
 class _Applied(nn.Module):

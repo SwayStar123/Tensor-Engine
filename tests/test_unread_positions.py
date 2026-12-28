@@ -25,6 +25,7 @@ from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
 from tests import bands
+from tests.cached import cache
 
 WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
 TOLERANCE = 0.2
@@ -97,10 +98,16 @@ def slope(points: list[tuple[int, float]]) -> float:
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
 
 
+@cache
+def _traced(read):
+    """`Model` traced along width and depth, shared by the tests reading it one way."""
+    return trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),), None,
+                 {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)})
+
+
 @pytest.mark.parametrize("read", ["cls", "last", "middle", "slice", "but_last", "detached", "mean"])
 def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_sum(read):
-    traced = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),), None,
-                   {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)})
+    traced = _traced(read)
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     eps = {name: rules[traced.engine_name(name)].eps.get("depth") for name in names(read)}
@@ -114,8 +121,7 @@ def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_
 def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
     """h[:, :16] keeps 1 + TOKENS < 16 positions: its last one is not position 15, so a read from the end (or through a
     slice from the end) is not placed (undetermined); a read from the start is."""
-    graph = trace(lambda width, depth: Model(width, depth, "clamped"), lambda m: (torch.randn(4, TOKENS, FEATURES),),
-                  None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph
+    graph = _traced("clamped").graph
     (op,) = [op for op in graph.ops if op.attrs.get("position_index") == (1, slice(None, 16))]
     assert pulled(graph, op, exactly(frozenset({-1}))) == [SOME]
     assert pulled(graph, op, exactly(frozenset({0, 2}))) == [exactly(frozenset({0, 2}))]
@@ -128,8 +134,7 @@ def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
     # the stream's extent (1 + TOKENS, at least 2) carried through the residual and its attention branch
     ("slice", slice(None, 1), ALL, [exactly(frozenset({0}))])])
 def test_a_slice_places_what_the_extent_cannot_move(read, selector, reads, placed):
-    graph = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),),
-                  None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph
+    graph = _traced(read).graph
     (op,) = [op for op in graph.ops if op.attrs.get("position_index") == (1, selector)]
     assert pulled(graph, op, reads) == placed
 

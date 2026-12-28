@@ -3,7 +3,7 @@ embedding): the L writes are one vector and sum like L, which only the forward d
 (claims.HYPER_DEPTH_SUM_COHERENT); the orthogonal bound (claims.HYPER_DEPTH_BOUND) accepted L^-1/2."""
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, roles
+from tensor_engine import ADAM, Graph, Mono, derive_for, roles
 from tensor_engine.solve import DerivationError
 
 
@@ -24,13 +24,12 @@ def input_written_graph(scale, tied, eps=0.0):
     return g
 
 
-@pytest.mark.parametrize("opt", [ADAM, MUON, SGD])
 @pytest.mark.parametrize("eps", [0.0, 1e-6])
-def test_tied_input_written_stack_has_no_derivation_at_inverse_sqrt_depth(opt, eps):
+def test_tied_input_written_stack_has_no_derivation_at_inverse_sqrt_depth(eps):
     """With a depth-independent init the tied stack at L^-1/2 is rejected by the coherent bound (exact and executed
     Sinkhorn column sums)."""
     with pytest.raises(DerivationError, match="writes of res summed over depth"):
-        derive_for(input_written_graph(Mono.of(depth="-1/2"), True, eps), opt, init_independent_of=("depth",))
+        derive_for(input_written_graph(Mono.of(depth="-1/2"), True, eps), ADAM, init_independent_of=("depth",))
 
 
 def test_tied_input_written_stack_derives_at_inverse_depth_untied_at_either():

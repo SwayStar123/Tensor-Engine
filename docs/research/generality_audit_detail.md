@@ -208,7 +208,7 @@ in `tests/test_generality_audit_<area>.py`.
 ## F-5
 - **narrow**: every `torch.nn` module is an fx leaf (`frontend.py:3893`); `nn.Softmax` refused, `F.softmax` traces.
 - **replacement**: leaf only when `call_module` has a rule; trace through the rest (`is_leaf_module`).
-- **evidence**: `test_softmax_module_traces_like_the_function`.
+- **evidence**: `test_an_nn_softmax_module_traces_as_the_softmax_at_its_dim`.
 - **files**: `frontend.py` (`_symbolic_trace`, `call_module`).
 - **closed**: task 100.
 ## F-6

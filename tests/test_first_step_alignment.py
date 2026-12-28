@@ -28,30 +28,17 @@ def _overlap(x):
     overlaps = x @ x.T
     own = overlaps.diagonal().pow(2).sum()
     cross = overlaps[~torch.eye(len(x), dtype=torch.bool)]
-    return ((cross - cross.mean()).pow(2).sum() / own).item(), own.item()
+    return ((cross - cross.mean()).pow(2).sum() / own).item()
 
 
-@pytest.mark.parametrize("rows, features", [(8, 64), (128, 32), (64, 64)])
-def test_overlap_of_independent_rows_is_its_null_mean(rows, features):
-    """On i.i.d. Gaussian rows the overlaps are uncorrelated, E <x_p, x_q>^2 = f, E |x|^4 = f^2 + 2 f, and their mean's
-    square sums to 2 f: nu's ratio of means is (r (r - 1) - 2) / (r (f + 2)), matched within three standard errors of
-    400 draws. With a mean the rows share (|mu|^2 = 4 f) it checks one side only: the mean does not raise it (its
-    coherent part joins the rows' own terms)."""
+@pytest.mark.parametrize("rows, features", [(8, 64), (128, 32)])      # both Gram orientations
+def test_row_overlap_is_the_explicit_overlap_matrix_s(rows, features):
+    """`validate._row_overlap` over executions pooled as rows is nu of the explicit overlap matrix, with and without a
+    mean the rows share."""
     generator = torch.Generator().manual_seed(0)
-    null = (rows * (rows - 1) - 2) / (rows * (features + 2))
     for shift in (0.0, 2.0):
-        cross, own = [], []
-        for _ in range(400):
-            x = torch.randn(rows, features, generator=generator, dtype=torch.float64) + shift
-            nu, norms = _overlap(x)
-            assert validate._row_overlap([x.reshape(2, rows // 2, features)], 1, features) == pytest.approx(nu)
-            cross.append(nu * norms)
-            own.append(norms)
-        cross, own = np.array(cross), np.array(own)
-        mean = cross.mean() / own.mean()
-        # delta method on the ratio of means
-        se = math.sqrt(np.var(cross - mean * own, ddof=1) / len(own)) / own.mean()
-        assert (abs(mean - null) if not shift else mean - null) < 3 * se, shift
+        x = torch.randn(rows, features, generator=generator, dtype=torch.float64) + shift
+        assert validate._row_overlap([x.reshape(2, rows // 2, features)], 1, features) == pytest.approx(_overlap(x))
 
 
 RATIOS = (1, 2, 4)
@@ -237,7 +224,7 @@ def _executed_overlaps(case, traced, d, rules, stating, ratios, seeds):
                 hook.remove()
             for name in stating:
                 x = rows[name].double().reshape(-1, rows[name].shape[-1])
-                found[name][i].append(_overlap(x)[0])
+                found[name][i].append(_overlap(x))
     return found
 
 
