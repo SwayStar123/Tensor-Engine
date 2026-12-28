@@ -91,36 +91,27 @@ DYCK_PROJECTED_FLOOR = Claim(
 
 DYCK_POPULATION = Claim(
     name="dyck_population",
-    used_by=("No rule reads it: per-profile population bounds for variable-width programs with scalar feedback "
-             "(P479 Lemma 2, P483)"),
+    used_by="No rule reads it: per-profile population bounds for variable-width programs with scalar feedback",
     statement=(
-        "On a simple executed prefix with Borel gates, jointly in the row and the scalars, that are polynomial jets "
-        "in the scalars, scalar moments that are polynomial jets, locally bounded scalar maps, and declared reads (a "
-        "gate's jet is on a set whose interior contains the population scalars of every profile of the "
-        "family at the gate's step and each later step, a moment's on a set whose interior contains the earlier "
-        "scalars it reads at the population scalars of its step; the jets are regular: absolutely continuous "
-        "slices of the mixed-derivative jet, so a normalisation such as 1/sqrt(theta + eps) need only be a jet "
-        "near those scalars), at the exact Convention II ratios, on a family where, "
-        "whenever the row laws before each of the first k gates are regular (mutually absolutely continuous with "
-        "moments at most a "
-        "polynomial in rho), its pivot is null on every profile or on none, for any family of positive profiles and "
-        "any bound rho on the profiles' size: the row laws are mutually absolutely continuous with moments at most a "
-        "polynomial in rho, and the population scalars have norm at most a polynomial in rho. Every pivot is bounded "
-        "by a polynomial in rho. Every return coefficient is bounded by a polynomial in rho times its refocusing sum."
-        " For a test with polynomially weighted oscillations, the cross moment with a first use and the oscillation "
-        "of its conditional expectation in that coordinate are controlled by the read-path budget times a polynomial "
-        "in rho. The conditional expectation is specified by pairing with all bounded Borel tests. The size of a "
-        "profile is one plus the summed refocusing-tree monomials of the first k instructions, over the smallest "
-        "positive population pivot among them capped at one. Constants may depend on the gates, the family and rho; "
-        "when the scalar maps are polynomially Lipschitz (PolyMaps), taking every profile with rho = size makes them "
-        "uniform over all profiles if the pivot is null on every profile or on none at each of the first k gates "
-        "(automatic without scalars). Scalar maps are locally bounded (part of admissibility) and either "
-        "polynomially Lipschitz or the bound rho is bounded."),
+        "Convention II on a simple admissible prefix with Borel gates, declared reads, locally bounded scalar "
+        "maps and polynomial theta-jets of gates and moments (Jetted: one positive radius per profile, "
+        "covering each gate's own and later centres and each moment's population inputs). Fix a family "
+        "of positive profiles and a scale rho bounding the size of the first k instructions: one plus the summed "
+        "refocusing-tree monomials, divided by the smallest positive pivot capped at one. Each scalar map sends "
+        "input families of norm polynomially bounded in rho to outputs polynomially bounded in rho (MapsCtl). "
+        "This holds for polynomially Lipschitz maps, or for bounded rho by local boundedness. At each step before "
+        "k, whenever the preceding row laws are regular, the pivot is null on all profiles or on none. "
+        "Then the row laws at every prefix up to k are regular (mutually absolutely continuous with moments "
+        "polynomially bounded in rho). The population scalars and pivots are polynomially bounded in rho, and "
+        "each return coefficient is bounded by a polynomial in rho times its refocusing sum. For a test with "
+        "polynomially weighted oscillations, the cross moment with a first use and the oscillation of its "
+        "conditional expectation in that coordinate are controlled by the read-path budget times a polynomial "
+        "in rho. The conditional expectation is specified by pairing with polynomially bounded Borel tests."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
   Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K → Jetted U K N →
-  (PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) → (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
+  MapsCtl U ρ → (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
   Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 """,
 )
@@ -208,14 +199,16 @@ Admissible oneUsage 1 ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded
 
 DYCK_RATE_UNIFORM = Claim(
     name="dyck_rate_uniform",
-    used_by="No rule reads it: P485 Theorem 3′, the quantitative rate at every positive profile with feedback scalars",
+    used_by="No rule reads it: the quantitative rate at every positive profile with feedback scalars",
     statement=(
         "Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, "
-        "scalar maps polynomially Lipschitz, and a family of positive profiles N i with an inactivity radius r i "
+        "and a family of positive profiles N i with an inactivity radius r i "
         "(positive, at most one) around the population scalars of each profile within which a zero-pivot gate "
         "vanishes almost everywhere. The gates and moments have polynomial theta-jets on the closed balls of radius "
-        "r i around the population scalars of each profile (JetBoxes: one jet set per gate or moment, uniform "
-        "radius). Fix a class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, a set S0 containing the radius-r i "
+        "r i around the population inputs (JetBoxes: one jet set per gate or moment). Scalar maps preserve "
+        "polynomial bounds in size/r (MapsCtl); their difference quotients from "
+        "each population input to points within r i are polynomially bounded in the input norms (MapsLipAt). "
+        "Fix a class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, a set S0 containing the radius-r i "
         "balls about the final population scalars, and the observables whose scalar dependence has a polynomial "
         "theta-jet under it on S0 (PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 "
         "(depending on the program, a, the family with its radius r, which is both the inactivity and the jet "
@@ -231,7 +224,8 @@ DYCK_RATE_UNIFORM = Claim(
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
   {N : ι → PosProfile C} {r : ι → ℝ},
-  Admissible U K → PolyMaps U → InactiveRadius U K N r → JetBoxes U K N r →
+  Admissible U K → MapsCtl U (fun i => size U K (N i) / r i) → MapsLipAt U N r →
+  InactiveRadius U K N r → JetBoxes U K N r →
   ∀ {S₀ : Set (BorelFeedback.Row L)}, (∀ i, Metric.closedBall (thetaStar U (N i) K) (r i) ⊆ S₀) →
   (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e : ℕ),
   ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
@@ -247,12 +241,10 @@ DYCK_RATE_UNIFORM = Claim(
 
 DYCK_RATE_SUBPOLY = Claim(
     name="dyck_rate_subpoly",
-    used_by="No rule reads it: P485 Theorem 3′, every-order tracking when size/r is subpolynomial in the width",
+    used_by="No rule reads it: every-order tracking when size/r is subpolynomial in the width",
     statement=(
-        "The asymptotic headline of dyck_rate_uniform, under its hypotheses (admissible simple prefix, scalar "
-        "times at most K, a family of profiles N i with inactivity radius r i and jet boxes of radius r i, "
-        "class a, per-index observables under one polynomial theta-jet envelope on a set S0 containing the "
-        "radius-r i balls about the final population scalars). For every order s there is a K', independent of the "
+        "Under the hypotheses of dyck_rate_uniform (including MapsCtl at size/r and MapsLipAt within r i), "
+        "for every order s there is a K', independent of the "
         "filter, the tolerance and the observables, such that along any filter on the indices whose minimum width nu "
         "tends to infinity and whose size/r (size of the first K instructions) is nu^o(1) (at most nu^delta "
         "eventually for every delta > 0), for every tolerance eventually every such observable family, and the "
@@ -262,7 +254,8 @@ DYCK_RATE_SUBPOLY = Claim(
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
   {N : ι → PosProfile C} {r : ι → ℝ},
-  Admissible U K → PolyMaps U → InactiveRadius U K N r → JetBoxes U K N r →
+  Admissible U K → MapsCtl U (fun i => size U K (N i) / r i) → MapsLipAt U N r →
+  InactiveRadius U K N r → JetBoxes U K N r →
   ∀ {S₀ : Set (BorelFeedback.Row L)}, (∀ i, Metric.closedBall (thetaStar U (N i) K) (r i) ⊆ S₀) →
   (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e s : ℕ), ∃ K' : ℝ,
   ∀ {l : Filter ι},
@@ -440,21 +433,22 @@ Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) �
 DYCK_CONT_MAP_WITNESS = Claim(
     name="dyck_cont_map_witness",
     used_by=("No rule reads it: shows the scalar-map hypothesis of dyck_feedback_rate (continuity at the centres) "
-             "holds for a map that is not polynomially Lipschitz, which the polynomial rates exclude"),
+             "and the quantitative map hypotheses can hold without global polynomial Lipschitz bounds"),
     statement=(
         "For every real c, the program with one matrix used forward then transposed and two scalars, the moment "
         "E u_0^2 of the first row coordinate and the scalar map x -> sqrt |x_0 - c| of that moment, whose gates "
         "ignore the scalars, is a simple admissible usage on the first two instructions. The map is continuous "
         "everywhere and locally bounded, so it is continuous at the centres of every Dyck region of finite radius "
         "(MapsCont), its gates and moment are polynomial jets (LocalJets) and every gate is inactive or active there, "
-        "the hypotheses of dyck_feedback_rate. The map has "
-        "an unbounded difference quotient at c, so the maps are not polynomially Lipschitz and the polynomial rates "
-        "do not apply."),
+        "the hypotheses of dyck_feedback_rate. The map is not polynomially Lipschitz, but it preserves "
+        "polynomial bounds on every scale at least one. For negative c it also satisfies the quantitative slope "
+        "bound from the population inputs, on every profile family."),
     terms=(),
     lean_identity="""
 ∀ c : ℝ, Admissible (sqrtUsage c) 2 ∧ (∀ ℓ : Fin 2, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
   (∀ R : ℝ, LocalJets (sqrtUsage c) 2 R ∧ MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧
-    ¬ PolyMaps (sqrtUsage c)
+  ¬ PolyMaps (sqrtUsage c) ∧ (∀ {ι : Type} {ρ : ι → ℝ}, (∀ i, 1 ≤ ρ i) → MapsCtl (sqrtUsage c) ρ) ∧
+  ∀ {ι : Type}, c < 0 → ∀ (N : ι → PosProfile Bool) (r : ι → ℝ), MapsLipAt (sqrtUsage c) N r
 """,
 )
 

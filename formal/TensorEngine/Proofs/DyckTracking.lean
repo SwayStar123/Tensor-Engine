@@ -19,8 +19,9 @@ theorem dyck_projected_floor_identity_holds : dyck_projected_floor_identity :=
   fun hs hP hd hn hm h hD s hi hM hη => DyckTracking.projected_floor hs hP hd hn hm h hD s hi hM hη
 
 theorem dyck_population_identity_holds : dyck_population_identity :=
-  fun h _ _ _ _ hk hJ hg hρ hbr => ⟨DyckTracking.dyck_population h hJ hg hbr hk hρ,
-    fun _ ht => DyckTracking.dyck_backward h hJ hg hbr hk ht hρ⟩
+  fun h _ _ _ _ hk hJ hc hρ hbr =>
+    let H := DyckTracking.dyck_population h hJ hc hbr hk hρ
+    ⟨H, fun _ ht => DyckTracking.dyck_backward h H hk ht fun i => DyckTracking.one_le_size.trans (hρ i)⟩
 
 theorem dyck_reuse_population_identity_holds : dyck_reuse_population_identity :=
   fun h _ _ _ _ hk hz hρ => ⟨DyckTracking.reuse_population h hk hz hρ,
@@ -30,10 +31,10 @@ theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identit
   DyckTracking.source_obstruction
 
 theorem dyck_rate_uniform_identity_holds : dyck_rate_uniform_identity :=
-  fun h hp hI hb _ hS₀ ht a A q e => DyckTracking.dyck_rate_uniform h hp hI hb hS₀ ht a A q e
+  fun h hc hl hI hb _ hS₀ ht a A q e => DyckTracking.dyck_rate_uniform h hc hl hI hb hS₀ ht a A q e
 
 theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
-  fun h hp hI hb _ hS₀ ht a A q e s => DyckTracking.dyck_rate_subpoly h hp hI hb hS₀ ht a A q e s
+  fun h hc hl hI hb _ hS₀ ht a A q e s => DyckTracking.dyck_rate_subpoly h hc hl hI hb hS₀ ht a A q e s
 
 theorem dyck_feedback_rate_identity_holds : dyck_feedback_rate_identity :=
   fun h hl hm hd ht c _ hε F hF s => DyckTracking.dyck_feedback_rate h hl hm hd ht c hε F hF s

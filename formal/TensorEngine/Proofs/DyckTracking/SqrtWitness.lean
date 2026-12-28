@@ -186,15 +186,50 @@ theorem sqrt_mapsCont {R : WithTop ℝ} : MapsCont (sqrtUsage c) 2 R := fun ℓ 
 theorem sqrt_not_polyMaps : ¬ PolyMaps (sqrtUsage c) := fun hp =>
   not_polyLip_sqrtMap c (hp ⟨1, by omega⟩ (sqrtMap c) rfl)
 
-/-- At every shift `c`, in particular the one placing the non-Lipschitz point of the map at the population value of
-the moment scalar, the hypotheses of `dyck_feedback_rate` hold: the program is admissible, its second scalar is the
-map `x ↦ √|x - c|` of the moment `E[u₀²]`, continuous and locally bounded, and no map of the usage is polynomially
-Lipschitz. -/
+/-- The square-root slot preserves control even on unbounded scales. -/
+theorem sqrt_mapsCtl {ι : Type} {ρ : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i) : MapsCtl (sqrtUsage c) ρ := by
+  intro ℓ Φ hs
+  fin_cases ℓ
+  · exact absurd hs (by simp [sqrtUsage, sqrtProgram])
+  obtain rfl := BorelFeedback.Scalar.map.inj (show BorelFeedback.Scalar.map (sqrtMap c) = .map Φ from hs)
+  intro x hx
+  have hd : Ctl ρ fun i => |x i 0 - c| := (hx.add h1 (Ctl.const ρ |c|)).mono fun i => by
+    rw [abs_abs]
+    exact (abs_sub _ _).trans ((add_le_add_left ((Real.norm_eq_abs _).symm.trans_le
+      (norm_le_pi_norm (x i) 0)) _).trans (le_abs_self _))
+  simpa [sqrtMap, abs_of_nonneg (Real.sqrt_nonneg _)] using hd.sqrt h1 (fun _ => abs_nonneg _)
+
+/-- A negative shift separates every population mean square from the cusp. -/
+theorem sqrt_mapsLipAt {ι : Type} (hc : c < 0) (N : ι → PosProfile Bool) (r : ι → ℝ) :
+    MapsLipAt (sqrtUsage c) N r := by
+  intro ℓ Φ hs
+  fin_cases ℓ
+  · exact absurd hs (by simp [sqrtUsage, sqrtProgram])
+  obtain rfl := BorelFeedback.Scalar.map.inj (show BorelFeedback.Scalar.map (sqrtMap c) = .map Φ from hs)
+  refine ⟨(√(-c))⁻¹, 0, by positivity, ?_⟩
+  intro i y x _
+  have hx : 0 ≤ x 0 := by
+    change 0 ≤ ((sqrtUsage c).skeleton.pop (moving (sqrtUsage c) (N i)) 1).θ 0
+    rw [windowPopulation_instruction (P := (sqrtUsage c).skeleton) (moving (sqrtUsage c) (N i)) (k := 1) 0 rfl]
+    change 0 ≤ ∫ u : Row 1, eg u 0 ^ 2 ∂lawAt (sqrtUsage c) (N i) 1
+    exact integral_nonneg fun _ => sq_nonneg _
+  have hw : -c ≤ |x 0 - c| := (by linarith : -c ≤ x 0 - c).trans (le_abs_self _)
+  rw [pow_zero, mul_one, inv_mul_eq_div]
+  refine (Rates.abs_sqrt_sub_le (abs_nonneg _) ((neg_pos.mpr hc).trans_le hw)).trans
+    (div_le_div₀ (norm_nonneg _) ?_ (Real.sqrt_pos.mpr (neg_pos.mpr hc)) (Real.sqrt_le_sqrt hw))
+  refine (abs_abs_sub_abs_le_abs_sub _ _).trans ?_
+  rw [sub_sub_sub_cancel_right]
+  simpa using norm_le_pi_norm (y - x) 0
+
+/-- The square-root slot is never polynomially Lipschitz, yet for negative shifts satisfies both
+quantitative map hypotheses. For every shift it is continuous at the population inputs. -/
 theorem sqrt_usage_witness : Admissible (sqrtUsage c) 2 ∧ (∀ ℓ : Fin 2, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
     (∀ R : ℝ, LocalJets (sqrtUsage c) 2 R ∧ MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧
-      ¬ PolyMaps (sqrtUsage c) :=
+    ¬ PolyMaps (sqrtUsage c) ∧ (∀ {ι : Type} {ρ : ι → ℝ}, (∀ i, 1 ≤ ρ i) → MapsCtl (sqrtUsage c) ρ) ∧
+    ∀ {ι : Type}, c < 0 → ∀ (N : ι → PosProfile Bool) (r : ι → ℝ), MapsLipAt (sqrtUsage c) N r :=
   ⟨sqrt_admissible c, fun _ => Nat.le_succ 1, fun _ => ⟨sqrt_localJets c, sqrt_mapsCont c,
-    dich_of_zero_iff fun _ hk u θ θ' => sqrt_gate_eq_zero_iff c hk u θ θ'⟩, sqrt_not_polyMaps c⟩
+    dich_of_zero_iff fun _ hk u θ θ' => sqrt_gate_eq_zero_iff c hk u θ θ'⟩, sqrt_not_polyMaps c,
+    fun h1 => sqrt_mapsCtl c h1, fun hc => sqrt_mapsLipAt c hc⟩
 
 end Usage
 

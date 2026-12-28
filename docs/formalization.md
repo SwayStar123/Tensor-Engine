@@ -1252,8 +1252,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dich_usage_witness` has a gate `max(u₀ - θ, 0)` on the same moment (value 1 at every profile): `Active` holds,
       and on regions of radius at least one no neighbourhood of the centre has a.e.-constant zero set, so no local form
       of `dich_of_zero_iff` applies; no claim cites it.
-      Theorem 1 below is its L = 0 case. The rates `dyck_rate_uniform`, `dyck_rate_subpoly` keep polynomial maps
-      (`PolyMaps`).
+      Theorem 1 below is its L = 0 case. Population bounds need only `MapsCtl`: scalar maps preserve polynomial
+      bounds in ρ (automatic for bounded ρ by local boundedness). The quantitative rates additionally need
+      `MapsLipAt`, polynomially bounded slopes from each population input within radius r. `PolyMaps` implies
+      both; `sqrt_usage_witness` with negative shift satisfies both without `PolyMaps` (`ρ = size/r`).
       `dyck_dichotomy` (S10): under `Admissible`, `LocalJets` and `Dich`, inactive steps have zero pivot and active
       ones a uniform pivot floor on the region (finite radius), with a bounded size and one inactivity radius
       at most one.

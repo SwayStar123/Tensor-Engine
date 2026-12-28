@@ -28,8 +28,8 @@ lemma branched_of_liveAgree {S : Set (PosProfile C)} (h : Admissible U K) (hd : 
 theorem region_population (h : Admissible U K) (hl : LocalJets U K R) (hd : LiveAgree U (DyckRegion U K R) k)
     (hk : k ≤ K) (hs : ∃ s, ∀ i : Region U K R, size U k i.val ≤ s) :
     Population U (fun i : Region U K R => i.val) (fun i => size U k i.val) k :=
-  dyck_population h hl.jetted (Or.inr hs) (fun _ hj => branched_of_liveAgree h hd hk (fun i => i.2) hj) hk
-    fun _ => le_rfl
+  dyck_population h hl.jetted (h.toReusable.mapsCtl (fun _ => one_le_size) hs)
+    (fun _ hj => branched_of_liveAgree h hd hk (fun i => i.2) hj) hk fun _ => le_rfl
 
 omit [Fintype C] [Nonempty C] in
 /-- The population scalars are bounded over the region where the size is. -/

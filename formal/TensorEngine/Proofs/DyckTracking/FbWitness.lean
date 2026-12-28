@@ -264,7 +264,7 @@ polynomial θ-jet envelope: the slope-cube constants, the chain constants and th
 observable and the chains of an observable have the fixed constants. They are the witness of the hypotheses of
 `fb_good_error`, for the same `D.withB B c` that the induction consumes. -/
 theorem exists_fb_chains (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m)
-    (H : Population U N D.ρ K) (hbr : ∀ j < K, Branched U N D.ρ j) {S₀ : Set (Row L)}
+    (H : Population U N D.ρ K) {S₀ : Set (Row L)}
     (hS₀ : ∀ m, Metric.closedBall (thetaStar U (N m) K) (D.rθ m) ⊆ S₀) (A : ℝ) (d e : ℕ) :
     ∃ (B : ℕ → ℝ) (c : ℕ → ℕ) (σ : Fin (K + 1) → PkgBounds L) (Cm : Fin L → ℝ) (cm : Fin L → ℕ) (Mf : ℝ) (cf : ℕ),
       (∀ j, 0 < B j) ∧ ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e S₀ f → (∀ θ, Reads U D.cls fun u => f u θ) →
@@ -279,7 +279,7 @@ theorem exists_fb_chains (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀
       exact ⟨b, Bc, cc, fun _ => ⟨h0, hs⟩⟩
     · exact ⟨fun _ => (Slot.zero U p D.ρ D.cls k).toSlotBounds, 0, 0, fun h => absurd h hB⟩
   choose bs Bc cc hsl using hS
-  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hF.jets hF.adm hF.maps hF.link h1 hρ H hbr hF.kap hF.kap' hF.kapkap'
+  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hF h1 hρ H
     (fun B c k x => bs k (cutB B k) (cutc c k) x) fun B B' c c' k h => by
       obtain ⟨e1, e2⟩ := cut_congr h
       simp only [e1, e2]
