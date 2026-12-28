@@ -887,18 +887,34 @@ def test_an_exact_cancellation_through_a_scaled_sum_is_zero_at_init():
     x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
     a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
     g.loss(g.add(a, g.scale(a, Mono.of(width="-1/2"), "minus", base_factor=-1.0), "q"))
-    with pytest.raises(DerivationError, match="known at init .* is not derived"):
+    with pytest.raises(DerivationError, match="constants at init .* is not derived"):
         zero_at_init(g)
 
 
-@pytest.mark.parametrize("through", ["reshape", "bias", "gain", "act"])
-def test_a_known_init_value_an_op_does_not_evaluate_is_not_read_as_nonzero(through):
-    """b = op(h + 1) is a constant at init the engine does not evaluate, so b * b - 1 may cancel: refused, not nonzero."""
+@pytest.mark.parametrize("through", ["reshape", "bias", "gain", "act", "dropout"])
+def test_an_unevaluated_constant_meeting_arithmetic_is_not_read_as_nonzero(through):
+    """b = op(h + 1) is a constant at init the engine does not evaluate (p = 0 dropout draws nothing), so b * b - 1 may
+    cancel: refused, not nonzero."""
     g = Graph()
     x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
     a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
     b = {"reshape": lambda: g.reshape(a, (d,), "b"), "bias": lambda: g.bias(a, "b"),
-         "gain": lambda: g.gain(a, "b", (d,)), "act": lambda: g.act(a, "relu", "b")}[through]()
+         "gain": lambda: g.gain(a, "b", (d,)), "act": lambda: g.act(a, "relu", "b"),
+         "dropout": lambda: g.dropout(a, 0.0, "b")}[through]()
     g.loss(g.mul(g.offset(g.mul(b, b, "m"), "q", value=-1.0), g.linear(x, d, "V"), "out"))
-    with pytest.raises(DerivationError, match="known at init .* is not derived"):
+    with pytest.raises(DerivationError, match="constants at init .* is not derived"):
         nd.onset(g)
+
+
+@pytest.mark.parametrize("through", ["sigmoid", "softmax", "dropout"])
+def test_an_unevaluated_constant_meeting_a_random_operand_derives(through):
+    """A zero-init sigmoid gate or softmax, or a p = 0.1 dropout of h + 1, meets only random operands: no cancellation
+    to refuse."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    h = g.linear(x, d, "G", zero_init=True)
+    b = {"sigmoid": lambda: g.mul(g.act(h, "sigmoid", "s"), g.linear(x, d, "W"), "b"),
+         "softmax": lambda: g.softmax(h, "b"),
+         "dropout": lambda: g.dropout(g.offset(h, "a", value=1.0), 0.1, "b")}[through]()
+    g.loss(g.linear(b, g.dim("out"), "V"))
+    derive_for(g, ADAM)

@@ -41,7 +41,7 @@ from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
-                              pairwise_contractions, passes, signed, unknown_value)
+                              pairwise_contractions, passes, signed, term_for, unknown_value)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
@@ -181,21 +181,48 @@ def _zero_flags(values: dict) -> dict[str, bool]:
     return {t: v is not None and v.zero for t, v in values.items()}
 
 
+_UNEVALUATED = object()     # `_values`: a constant at init (known inputs, no draw) the engine does not evaluate
+
+
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
-    An op of known inputs and init that leaves its value unknown refuses: unknown is read as nonzero."""
+    A constant the engine does not evaluate reads as unknown, but refuses where it meets further arithmetic or a
+    known-init parameter: there it may cancel to an exact zero read as nonzero."""
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
-        xs = [values[t.name] for t in op.inputs]
-        value = of(op).forward_value(op, xs, pz)
-        if value is None and xs and None not in xs and (op.param is None or unknown_value(op) is None):
-            raise DerivationError(f"{op.output.name}: computed from values known at init ({op.kind} of "
-                                  f"{', '.join(t.name for t in op.inputs)}) that it does not evaluate, so whether it "
-                                  "is zero at init is not derived")
-        return value
-    return forward_sweep(graph, rule, lambda name: None,
-                         lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
-                             previous[r.output.name] == ZERO_VALUE for r in ops) else None)
+        known = [values[t.name] for t in op.inputs]
+        value = of(op).forward_value(op, [None if v is _UNEVALUATED else v for v in known], pz)
+        if (value is not None or not known or None in known or _draws(op)
+                or (op.param is not None and unknown_value(op) is not None)):
+            return value
+        if _UNEVALUATED in known or (op.param is not None and not pz):
+            raise _unevaluated(op.output.name, f"{op.kind} of {', '.join(t.name for t in op.inputs)}")
+        return _UNEVALUATED
+
+    def combine(x, previous, start, ops):
+        residuals = [previous[r.output.name] for r in ops]
+        if x is None or None in residuals:
+            return None
+        if all(r == ZERO_VALUE for r in residuals):
+            return x if x == ZERO_VALUE else _UNEVALUATED
+        raise _unevaluated(start.output.name, "a stream of known residual outputs")
+    values = forward_sweep(graph, rule, lambda name: None, combine)
+    return {name: None if v is _UNEVALUATED else v for name, v in values.items()}
+
+
+def _draws(op: Op) -> bool:
+    """Whether the op draws a fresh sample of positive variance at a training step at the base (p = 0 dropout does not)."""
+    from types import SimpleNamespace
+    from .defn import term
+    defn = term_for(of(op), op)
+    ctx = SimpleNamespace(training=True, factor=lambda o: o.attrs.get("base_factor", 1.0))
+    return defn is not None and any(isinstance(n, term.Draw) and (moments := n.law.moments(ctx))[1] > moments[0] ** 2
+                                    for n in term.walk(defn.out))
+
+
+def _unevaluated(name: str, what: str) -> DerivationError:
+    return DerivationError(f"{name}: computed from constants at init ({what}) that the engine does not evaluate, so "
+                           "whether it is zero at init is not derived")
 
 
 def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str]]:
