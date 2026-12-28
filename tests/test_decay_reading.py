@@ -256,8 +256,27 @@ def test_param_groups_read_a_decay_reading_s_range_at_this_build_s_steps():
     with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['seq'\]"):
         groups(trainer, seq=4.0)            # no graph: which axes carry the positions per step is not known
     assert groups((run.steps, run.steps), seq=4.0)[0]["weight_decay"] == run.weight_decay
-    assert "move along ['seq']" in executed_steps({}, {"seq": 4}, trainer, ["seq"])     # T = D / B misses seq
     assert executed_steps({}, {"seq": 4}, trainer, []) == (run.steps, run.steps)
+
+
+def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions():
+    """With the graph, a Run's T = D / B misses a move of the positions per example: refused there, a width move and
+    each build's own steps admitted."""
+    run = RUNS[0]
+    d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2"), positions=Mono.of(seq=1)), ADAM)
+    name, rule = next((n, r) for n, r in parameterize(d, ADAM, run=run).items() if r.decay_reading is not None)
+    params = {name: torch.zeros(*[2] * len(d.graph.params[name].shape), requires_grad=True)}
+    trainer = Run(Fraction(int(run.steps)), math.floor)
+
+    def groups(steps, **moved):
+        return param_groups(params, {name: rule}, {"depth": 1.0, "width": 1.0, "seq": 1.0, **moved}, run.lr, 1e-8,
+                            base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=steps,
+                            optimizer=ADAM, graph=d.graph)
+
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step move along \['seq'\]"):
+        groups(trainer, seq=4.0)
+    for steps, moved in ((trainer, {"width": 2.0}), ((run.steps, run.steps), {"seq": 4.0})):
+        assert groups(steps, **moved)[0]["weight_decay"] == run.weight_decay
 
 
 def test_the_range_reads_the_actual_share_and_recurrence():
