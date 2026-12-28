@@ -230,6 +230,21 @@ _WALKS = (fx.node.map_arg, fx.node.map_aggregate, torch._C._fx_map_arg, torch._C
 _CAPTURING: list = []
 
 
+def _walk_bindings() -> list:
+    """Snapshot all aliases afresh, without an audited id() call per global."""
+    arg, aggregate, c_arg, c_aggregate = _WALKS
+    found = []
+    for module in list(sys.modules.values()):
+        if module is None:
+            continue
+        namespace = getattr(module, "__dict__", {})
+        items = namespace.copy().items() if type(namespace) is dict else list(namespace.items())
+        for name, value in items:
+            if value is arg or value is aggregate or value is c_arg or value is c_aggregate:
+                found.append((module, name, value))
+    return found
+
+
 def _read_all(value, seen: frozenset = frozenset()):
     """``value`` after logging every literal of the logging containers it holds."""
     if id(value) in seen:
@@ -302,9 +317,7 @@ class Reads:
         _CAPTURING.append(self)
         walks = []
         try:
-            originals = {id(walk) for walk in _WALKS}
-            walks = [(module, name, value) for module in list(sys.modules.values()) if module is not None
-                     for name, value in list(getattr(module, "__dict__", {}).items()) if id(value) in originals]
+            walks = _walk_bindings()
             for module, name, walk in walks:
                 setattr(module, name, _logging(walk))
             for build, gm in enumerate(gms):
