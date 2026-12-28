@@ -1,6 +1,6 @@
 """tools/train.py on a toy repository: it lands one squash commit per branch and its own commit of generated files and
 tables after one checkpointed run, skips (each against its clean case) an unreviewed or conflicting branch, one stale
-alone on master, one failing alone on master (in its unit's order), one ending the shortest failing prefix and one
+alone on master, one failing alone on master (rerun node by node, in its unit where the order matters), one ending the shortest failing prefix and one
 breaking a check regen has no mark for; master's failures are excepted, twice-failed ones per master sha; it
 re-squashes onto a moved master, and refuses a blame run that does not finish, generated files regen cannot fix
 (before the full run), tables failing their readers, a stale base, a conflict with a moved master and a tree mismatch;
@@ -135,6 +135,46 @@ def test_killer():
         os.kill(session, signal.SIGKILL)
         os._exit(1)
 """
+# a unit of three tests noting their tree, workers and span; the last two fail when x.txt is there, the last one a
+# Lean test (`lean_runner.requires_lean`'s mark)
+BIG = """import os, pathlib, time
+
+import pytest
+
+from tests.lean_runner import LEAN_SKIP_REASON
+
+
+def note(name):
+    for edge in ("in", "out"):
+        with open(pathlib.Path(os.environ["TRAIN_HOME"]) / "runs.log", "a") as log:
+            log.write(f"{name}:{pathlib.Path.cwd().name}:{os.environ['PYTEST_XDIST_WORKER_COUNT']}:{edge}\\n")
+        time.sleep(0.5 if edge == "in" else 0)
+
+
+def test_passing():
+    note("passing")
+
+
+def test_plain():
+    note("plain")
+    assert not pathlib.Path("x.txt").exists()
+
+
+@pytest.mark.skipif(False, reason=LEAN_SKIP_REASON)
+def test_lean():
+    note("lean")
+    assert not pathlib.Path("x.txt").exists()
+"""
+# fails to collect when x.txt is there, once verifying (preflight collects every file too)
+IMPORT = """import os, pathlib
+
+verifying = (pathlib.Path(os.environ["TRAIN_HOME"]) / "1/logs/verify-1.log").exists()
+assert not (verifying and pathlib.Path("x.txt").exists())
+
+
+def test_fake():
+    pass
+"""
 SKIPPED = "import pytest\n\n\ndef test_fake():\n    pytest.skip()\n"
 HEADER = "# known reds\n"
 # `gh api` for commit statuses: GET repos/R/commits/SHA/status, POST repos/R/statuses/SHA -f state= -f context=
@@ -220,10 +260,11 @@ def train(home, script, *args):
                           capture_output=True, timeout=600)
 
 
-def start(clone, home, *args, n=1):
+def start(clone, home, *args, n=1, workers=1):
     """A train up to its landing (the post-merge run only where asked: ``--until postmerge``)."""
     until = [] if "--until" in args else ["--until", "land"]
-    return train(home, clone / "tools/train.py", "start", str(n), *args, *until, "--workers", "1", "--foreground")
+    return train(home, clone / "tools/train.py", "start", str(n), *args, *until, "--workers", str(workers),
+                 "--foreground")
 
 
 def resume(home, *args):
@@ -304,16 +345,37 @@ def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_num
 
 @pytest.mark.parametrize("fault", [False, True])
 def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the_whole_suite(toy, fault):
-    """test_b fails only after test_a: the rerun keeps its unit's order, so it is not flaky."""
+    """Reruns take the failing nodes alone: test_b of the order file passes so, and reruns with its unit, so it is not
+    flaky; a collection error is its file's node; the passing test of test_big never reruns. The three trees beside the
+    train (b0, b1, master) get 3 // 3 workers each; their plain tests overlap, their Lean ones never do."""
     bare, clone, home = toy
-    branch(clone, "red", {"tests/test_order.py": ORDER if fault else ORDER.replace("assert not state", "pass")})
+    on_master(clone, {"tests/test_big.py": BIG, "tests/test_import.py": IMPORT})
+    order = ORDER if fault else ORDER.replace("assert not state", "pass")
+    branch(clone, "red", {"tests/test_order.py": order, **({"x.txt": "x"} if fault else {})})
     branch(clone, "good", {"tests/test_other.py": NOTED.replace("{name}", "other")})
-    done = start(clone, home, "red", "good")
+    done = start(clone, home, "red", "good", workers=3)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["init"]
-    assert ("skipped red (fails alone on master: tests/test_order.py::test_b" in report(home)) == fault
+    assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["other", "init"]
+    assert ("skipped red (fails alone on master: tests/test_big.py::test_lean, tests/test_big.py::test_plain, "
+            "tests/test_import.py, tests/test_order.py::test_b (see" in report(home)) == fault
     assert ("2 rounds" in report(home)) == fault
     assert runs(home).count("other") == (3 if fault else 2)       # the cost run, then each verify round
+    if not fault:
+        return
+    lines = [line.split(":") for line in runs(home) if ":" in line]
+    beside = {"b0", "b1", "master"}
+    assert {(name, tree) for name, tree, _, _ in lines} == \
+        {("passing", "tree")} | {(name, tree) for name in ("plain", "lean") for tree in {"tree"} | beside}
+    assert {(tree, workers) for _, tree, workers, _ in lines} == {("tree", "3")} | {(tree, "1") for tree in beside}
+
+    def at_once(test):
+        running = [0]
+        for name, tree, _, edge in lines:
+            if name == test and tree in beside:
+                running.append(running[-1] + (1 if edge == "in" else -1))
+        return max(running)
+
+    assert at_once("lean") == 1 < at_once("plain")
 
 
 @pytest.mark.parametrize("fault", [False, True])
@@ -330,14 +392,13 @@ def test_a_blame_run_that_does_not_finish_refuses_the_train_instead_of_dropping_
     assert log(bare).count("work") == (0 if fault else 1)
 
 
-@pytest.mark.parametrize("fault", [False, True])
-def test_a_train_with_every_branch_red_is_refused_and_nothing_lands(toy, fault):
+def test_a_train_with_every_branch_red_is_refused_and_nothing_lands(toy):
     bare, clone, home = toy
-    branch(clone, "red", {"tests/test_red.py": FAILING if fault else PASSING})
+    branch(clone, "red", {"tests/test_red.py": FAILING})
     done = start(clone, home, "red")
-    assert done.returncode == (2 if fault else 0), done.stdout + done.stderr
-    assert (log(bare) == ["init"]) == fault
-    assert ("refused: every branch dropped; skipped red (fails alone on master" in report(home)) == fault
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert log(bare) == ["init"]
+    assert "refused: every branch dropped; skipped red (fails alone on master" in report(home)
 
 
 @pytest.mark.parametrize("fault", [False, True])

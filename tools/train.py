@@ -12,9 +12,9 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   raised `tests/suite_budget.json`, drops it. Land moves the changed units' rows by their paired differences.
 - verify: the pre-merge selection (`tools/premerge.py`: the units the train's change can reach, else the whole
   suite), checkpointed (`tests/verdicts.py`). Excepted: master's `tests/known_reds.txt`, its baseline
-  and what this train saw fail on master. Each other failure's unit reruns at once on the train (the node passing:
-  flaky), each branch alone and master: master failing it excepts it (reported, never blamed); a branch reproducing
-  it is dropped; else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new
+  and what this train saw fail on master. Each other failure reruns, its node alone, on the train (passing there and
+  in its unit: flaky), each branch alone and master (in its unit only when it needed it to fail; Lean items one at a
+  time across the trees): master failing it excepts it (reported, never blamed); a branch reproducing it is dropped; else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new
   round.
 - land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
   reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
@@ -218,7 +218,7 @@ class Train:
             self.core(tree, tree.name)
         runs = {tree.name: (tree, None) for tree in alone.values()} | {"master": (self.master_tree(), None)}
         checks = finished(self.parallel(runs, "generated"), runs, "generated")
-        self.on_master(set(checks["master"]["failed"]), None, "generated")
+        self.on_master(set(checks["master"]["failed"]), sorted(checks["master"]["failed"]), "generated")
         excepted, stale = self.excepted(), {}
         for branch, tree in alone.items():
             if failed := sorted(set(checks[tree.name]["failed"]) - excepted):
@@ -332,12 +332,13 @@ class Train:
 
     # runs
 
-    def pytest(self, tree: Path, args: list[str], log: Path) -> subprocess.Popen:
+    def pytest(self, tree: Path, args: list[str], log: Path, lock: str | None = None) -> subprocess.Popen:
         with log.open("a", encoding="utf-8") as out:
             return subprocess.Popen(
                 [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--dist", "loadfile",
                  "--continue-on-collection-errors", f"--basetemp={self.dir / ('basetemp-' + log.stem)}", *args],
-                cwd=tree, env=self.env(tree), text=True, stdout=out, stderr=subprocess.STDOUT)
+                cwd=tree, env=self.env(tree) | ({"TE_LEAN_LOCK": lock} if lock else {}), text=True, stdout=out,
+                stderr=subprocess.STDOUT)
 
     def summary(self, verdicts: Path, tree: Path) -> dict:
         """Master's reading of ``verdicts`` (the runner's copy of `tests/verdicts.py`, not the train's)."""
@@ -351,9 +352,11 @@ class Train:
     def parallel(self, runs: dict[str, tuple[Path, list[str] | None]], tag: str) -> dict[str, dict | None]:
         """Run each ``label: (tree, node ids)`` at once (None: the `generated` checks), the workers and memory split;
         each one's summary, None when it did not finish. Logs: logs/<tag>-<label>.{log,jsonl}."""
-        share = ["-n", str(max(1, self.state["workers"] // len(runs)))]
+        share = ["-n", str(max(1, self.state["workers"] // len(runs)))]      # one budget, split over the trees
+        lock = None
         if len(runs) > 1:
             share.append(f"--memory-budget={self.budget() / len(runs):.1f}")
+            lock = str(HOME / "lean.lock")     # Lean items run one at a time on the box (`lean_runner.OneAtATime`)
         started, results = {}, {}
         for label, (tree, nodes) in runs.items():
             verdicts, log = self.logs / f"{tag}-{label}.jsonl", self.logs / f"{tag}-{label}.log"
@@ -371,7 +374,8 @@ class Train:
                 listed = self.logs / f"{tag}-{label}.nodes"
                 listed.write_text("\n".join(nodes) + "\n", encoding="utf-8")
                 selection = [f"--nodes-from={listed}", *files]
-            started[label] = (self.pytest(tree, [*share, f"--verdicts={verdicts}", *selection], log), tree, verdicts)
+            process = self.pytest(tree, [*share, f"--verdicts={verdicts}", *selection], log, lock)
+            started[label] = (process, tree, verdicts)
         for label, (process, tree, verdicts) in started.items():
             ended = process.wait() in (0, 1, 5)
             summary = self.summary(verdicts, tree) if ended and verdicts.exists() else None
@@ -401,9 +405,9 @@ class Train:
         path = BASELINES / f"{self.state['base']}.json"
         return set(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else set()
 
-    def on_master(self, failed: set[str], nodes: list[str] | None, tag: str) -> None:
+    def on_master(self, failed: set[str], nodes: list[str], tag: str) -> None:
         """``failed`` were seen failing on master once: never blamed on this train's branches (reported); rerun there
-        on ``nodes`` (None: the `generated` checks), those failing again join the base's baseline."""
+        on ``nodes``, those failing again join the base's baseline."""
         if not failed:
             return
         self.state["masters"] = sorted({*self.state.get("masters", []), *failed})
@@ -500,35 +504,54 @@ class Train:
             self.rebuild()
 
     def judge(self, summary: dict, nodes: list[str]) -> dict:
-        """Rerun ``nodes`` (failures not excepted) with the rest of their units, in order, at once on the train tree,
-        each branch alone on master and master: the flaky ones (a pass on the train), the red ones (a baseline's), the
-        branches to drop. A node master fails is never blamed on a branch (`on_master`)."""
+        """Rerun ``nodes`` (failures not excepted) on the train tree, then at once on each branch alone on master and on
+        master: the flaky ones (a pass on the train), the red ones (a baseline's), the branches to drop. A node master
+        fails is never blamed on a branch (`on_master`).
+
+        A rerun selects the failing node ids only (a fixture or collection error is one: a bare file id selects its
+        file). One thing they miss: a node failing only after others of its unit (shared process state). So a node
+        passing alone on the train reruns there with its unit, and only if it fails so is its unit its context."""
         judged = {"flaky": [], "red": [], "drop": {}}
         if not nodes:
             return judged
-        context = sorted({node for unit in summary["units"].values() if set(unit) & set(nodes) for node in unit})
-        alone = {branch: Path(self.state["alone"][branch][0]) for branch, _ in self.state["train"]}
-        runs = {"train": (self.tree, context)}
-        if not self.state["baseline"]:
-            runs |= {tree.name: (tree, context) for tree in alone.values()} | {"master": (self.master_tree(), context)}
         tag = f"blame-{self.state.get('round', 1)}"
-        say(self.n, f"rerunning {len(nodes)} failure(s) in their units on {', '.join(runs)} (logs {self.logs / tag}-*)")
-        results = finished(self.parallel(runs, tag), runs, tag)
 
-        def failing(label: str) -> set[str]:
-            return set(results[label]["failed"]) & set(nodes)
+        def rerun(runs: dict, context: list[str], name: str) -> dict:
+            say(self.n, f"rerunning {len(context)} node(s) on {', '.join(runs)} (logs {self.logs / name}-*)")
+            results = finished(self.parallel({label: (tree, context) for label, tree in runs.items()}, name), runs, name)
+            for result in results.values():     # a bare file id (a collection error) stands for its file's tests
+                for outcome in ("failed", "passed"):
+                    result[outcome] = {*result[outcome], *(node.split("::")[0] for node in result[outcome])}
+                result["passed"] -= result["failed"]
+            return results
 
-        if unrun := sorted(set(nodes) - set(results["train"]["passed"]) - set(results["train"]["failed"])):
-            raise Refused(f"the rerun did not run {', '.join(unrun)}: see {self.logs / f'{tag}-train.log'}")
-        judged["flaky"] = sorted(set(nodes) & set(results["train"]["passed"]))
+        def with_units(of: set[str]) -> set[str]:
+            return {node for unit in summary["units"].values() if set(unit) & of for node in unit}
+
+        def on_train(context: list[str], name: str) -> dict:
+            result = rerun({"train": self.tree}, context, name)["train"]
+            if unrun := sorted(set(nodes) & set(context) - result["passed"] - result["failed"]):
+                raise Refused(f"the rerun did not run {', '.join(unrun)}: see {self.logs / f'{name}-train.log'}")
+            return result
+
+        passed = set(nodes) & on_train(nodes, tag)["passed"]
+        ordered = passed & on_train(sorted(with_units(passed)), f"{tag}-unit")["failed"] if passed else set()
+        judged["flaky"] = sorted(passed - ordered)
         rest = set(nodes) - set(judged["flaky"])
         if self.state["baseline"]:
             judged["red"] = sorted(rest)
             return judged
-        self.on_master(failing("master"), context, tag)
-        rest -= failing("master")
+        if not rest:
+            return judged
+        context = sorted(rest | with_units(ordered))
+        alone = {branch: Path(self.state["alone"][branch][0]) for branch, _ in self.state["train"]}
+        results = rerun({tree.name: tree for tree in alone.values()} | {"master": self.master_tree()}, context, tag)
+        failing = {label: results[label]["failed"] & rest for label in results}
+        again = failing["master"] | with_units(failing["master"] & ordered)
+        self.on_master(failing["master"], sorted(again), tag)
+        rest -= failing["master"]
         for branch, tree in alone.items():
-            if mine := rest & failing(tree.name):
+            if mine := rest & failing[tree.name]:
                 judged["drop"][branch] = f"fails alone on master: {', '.join(sorted(mine))} " \
                                          f"(see {self.logs / f'{tag}-{tree.name}.log'})"
         if rest and not judged["drop"]:     # (with a drop, the next round shows what remains)
