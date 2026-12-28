@@ -5,10 +5,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 
-Since 6dbb4c3 the exact non-lazy check reads an attained-compared row's attained terms, as the LP row does. The frozen
-post-hoc point (W init n^-1/2) fails it: the tied uses' attained change is n^-1/2 below the forward's. The derivation now
-takes W init n^-1, and R's update, grad and input change follow (all three optimizers;
-`test_desiderata.py::test_the_tied_uses_non_laziness_sets_the_tied_init`). Recorded as an amendment of the frozen record
+Since 8566d08bf5 (cl-autop-diff-bugs) the exact non-lazy check reads an attained-compared row's attained terms, as the
+LP row does. The frozen post-hoc point (W init n^-1/2) fails it: the tied uses' attained change is n^-1/2 below the
+forward's. The derivation now takes W init n^-1, and R's update, grad and input change follow (the prereg snapshot
+under Adam, Muon and SGD; `test_desiderata.py::test_the_tied_uses_non_laziness_sets_the_tied_init` under the dual
+optimizer and Adam). Recorded as an amendment of the frozen record
 (`test_propagation_prereg.AMENDED`, frozen and amended values side by side); the record is not rewritten. No derived share
 of the graph is below 1 any more, so it left `test_propagation.NESTED_CASES`.
 

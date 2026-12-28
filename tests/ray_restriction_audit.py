@@ -3,9 +3,9 @@
 or multiplier it says is not checked jointly (`parameterization.coefficient_premises`: all its scales) taken from the
 ray, must be the ray's point up to a rescaling no read sees (`uniqueness.rescaling_problems`: a gauge the priority
 order fixes per axis); a ray where they differ and the separate derivation states its desiderata conflict under its
-per-axis pins (`Derivation.desiderata_conflicts`) is reported with that conflict. Rendered coefficients (lr, eps, decay,
-clocks) follow from these. Blind spot: a zero-init parameter's update lazier on one side, where another term dominates
-its output's change. Planted: `tests/plants/ray_restriction.py`."""
+per-axis pins (`Derivation.desiderata_conflicts`) is reported with that conflict before its problems. Rendered
+coefficients (lr, eps, decay, clocks) follow from these. Blind spot: a zero-init parameter's update lazier on one side,
+where another term dominates its output's change. Planted: `tests/plants/ray_restriction.py`."""
 from __future__ import annotations
 
 import itertools
@@ -54,5 +54,5 @@ def check_ray_restriction(graph: Graph, optimizer, rays: list[dict[str, Fraction
             ray.degenerate()
             if problems := rescaling_problems(ray.graph, ray.assumptions, [r.tensor for r in ray.reads], *runs):
                 conflict = d.desiderata_conflicts.get(ray_label(rates))
-                found[key] = problems if conflict is None else [stated_conflict(conflict)]
+                found[key] = problems if conflict is None else [stated_conflict(conflict), *problems]
     return found

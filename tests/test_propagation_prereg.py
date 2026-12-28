@@ -221,8 +221,8 @@ def _at(value, path):
 
 # ----- amendments: a later rule change that moved a frozen prediction (a recorded finding; the record is never rewritten)
 
-NON_LAZY_TIED = ("6dbb4c3: the non-lazy exact check reads an attained-compared row's attained terms, so it excludes the "
-                 "frozen point (W init n^-1/2: the tied uses' attained change below the forward's); non-lazy along "
+NON_LAZY_TIED = ("8566d08bf5: the non-lazy exact check reads an attained-compared row's attained terms, so it excludes "
+                 "the frozen point (W init n^-1/2: the tied uses' attained change below the forward's); non-lazy along "
                  "width takes W's init n^-1 (findings 2026-12-28)")
 # key -> (reason, {path: (frozen, amended)})
 AMENDED = {f"tied_roundtrip/{opt}": (NON_LAZY_TIED, {
@@ -359,7 +359,8 @@ POSTHOC_CHANGED = {
     "moe_granularity/sgd": {"W_gate", "W_up"},
     "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
     # R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no
-    # coordinate of R^T g (`solve._backward_sweep`'s cut) and R takes the CLT init 1 (a is n^-1/2), the TP limit's order
+    # coordinate of R^T g (`solve._backward_sweep`'s cut) and R takes the CLT init 1, the TP limit's order. Frozen
+    # with a at n^-1/2; W's later init n^-1 (a and R's input change at n^-1) is in AMENDED, not here
     **{f"tied_roundtrip/{optimizer}": {"R"} for optimizer in ("adam", "sgd", "muon")},
 }
 

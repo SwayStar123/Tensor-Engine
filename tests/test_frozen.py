@@ -231,8 +231,8 @@ def test_stream_change_is_maximised_before_the_block_that_reads_it():
     pinned = derive_for(adapter_stack(pretrained=True), ADAM, init={"W_up_A": n(width=-1), "W_down_A": n(width=-1)})
     for pretrained in (None, True):
         d = derive_for(adapter_stack(pretrained=pretrained), ADAM)
-        assert d.issues == [] and d.lazy() == d.unmet().get("non_lazy", {})
-        assert pretrained or d.lazy() == {}
+        assert d.issues == [] and d.lazy() == ({"W_down": n(width="-1/2")} if pretrained else {})
+        assert d.attained_own["W_down"] == (n(width="-1/2") if pretrained else None)
         assert d.params["unembed"].sigma == n(width=-1)
         assert (d.params["W_up_A"].sigma, d.params["W_up_B"].mu) == (n(width=-1), Mono())
         assert d.delta["unembed"] == Mono() and d.delta["stream"] == Mono()
