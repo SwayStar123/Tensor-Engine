@@ -8899,8 +8899,9 @@ EARLIEST_LAYER = Stated(
     "sized at the smaller (a parameter the layers share has one gradient, their sum). A layer between them reads "
     "between them: each reading monotone in the blocks so far, a coherent sum over the layers within a log")
 # the fewest blocks the earliest layer's reading is claimed from: an O(1) block against the representative's L, which
-# fewer blocks do not separate (the AttnRes queries' eps rows slope -0.73 .. -1.53 at 2-8 blocks against -2, -1.95 ..
-# -2.16 at 8-32; `test_attnres_query_eps_holds_from_eight_blocks`)
+# fewer blocks do not separate (the AttnRes queries' eps rows measured slope -0.73 .. -1.53 at 2-8 blocks against -2,
+# -1.83 .. -2.15 at 8-32; `test_attnres_query_eps_holds_from_eight_blocks` is a strict xfail while those damped rows
+# are undetermined)
 EARLIEST_DEPTH = 8
 
 
