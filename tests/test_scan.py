@@ -51,7 +51,8 @@ def _entries(seed):
 
 def test_fixed_prefix_sum_rules():
     """Over a fixed extent the forward, change and gradient of a prefix sum follow their inputs' exponents: entries of
-    size N^E give an output, and a cotangent of size N^E an input gradient, exactly N^E times the unit one."""
+    size N^E give an output exactly N^E times the unit one (the gradient's rule is the transpose's, linear in the
+    cotangent for any op)."""
     op = _prefix("sum")
     assert rules.summed_dims(op) == (Dim(SUMMED, Mono()),)
     x = Mono.of(seq=E)
@@ -59,15 +60,9 @@ def test_fixed_prefix_sum_rules():
     assert rules.delta(op, [Mono()], [x], None, _Context()) == [x]
     for scale in GradientScale:
         assert rules.backward(op, [Mono()], x, None, None, replace(Assumptions(), gradient_scale=scale)) == [x]
-
-    def gradient(cotangent):
-        inputs = _entries(0).requires_grad_(True)
-        return torch.autograd.grad(_run(op, inputs), inputs, cotangent)[0]
-
     for n in (8, 128):
         size = n ** float(E)
         torch.testing.assert_close(_run(op, size * _entries(1)), size * _run(op, _entries(1)))
-        torch.testing.assert_close(gradient(size * _entries(2)), size * gradient(_entries(2)))
 
 
 def test_fixed_prefix_product_rows():
