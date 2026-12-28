@@ -248,6 +248,14 @@ INIT: tuple[Open, ...] = (
           "slope 0 for the four indicators, 1 for floor, ceil, round, trunc).",
           "Upper only: |phi(x)| ≤ |slope| |x| + max(|low|, |high|) entrywise, so ms(out) ≤ 2 slope² ms(x) + "
           "2 max(low², high²).", related="value_sound"),
+    _init("pointwise_chart", "pointwise",
+          "One input; executed entrywise as one univariate expression f with fixed constants (a scalar region), the "
+          "core's chart witness for f (degree, growth, supported sides); the input's per-entry law: E max(1, |x|)^(2 "
+          "growth) ≤ M and mass ≥ p on the witness's supported annulus.",
+          "At input scale t, l t^(2 degree) ≤ ms(out) ≤ u t^(2 degree) with l, u from M, p and the annulus; at unit "
+          "scale the lower bound needs the law's convergence. A certificate bounds only the mean over entries: "
+          "without the per-entry law, no bound.", rule="CHART_TRANSFER", related="chart_transfer_identity_holds",
+          needs="per_entry"),
     _init("unfold_gather", "unfold",
           "Fixed window w, padding fraction pad, per-entry moments equal.", "[(1 − pad) lo_x, hi_x].",
           needs="per_entry"),
@@ -288,6 +296,14 @@ STEP: tuple[Open, ...] = (
           "Upper only: |phi(x + Δ) − phi(x)| ≤ |slope| |Δ| + (high − low) entrywise, so E dmom_k(Δout) ≤ 2^(k−1) "
           "(|slope|^k E dmom_k(Δ) + (high − low)^k): the change stays O(1) however small Δ is (no input density law).",
           related="change_sound"),
+    _step("pointwise_step", "pointwise",
+          f"{STEP_INPUT}; the scalar region's f executed entrywise at init and at step t, the core's chart witness "
+          "for its slope; the per-entry law of x^0 and of the change satisfies the chart law (bounded weighted "
+          "moment, supported-annulus mass) and the signed secants (f(x + Δ) − f(x)) / Δ track the slopes at the "
+          "larger scale.",
+          "ms(Δout) within constant factors of ms(Δ) times the slope chart's squared scale at the larger of the "
+          "input and its change; without the per-entry law, no bound.", rule="CHART_TRANSFER",
+          related="chart_transfer_identity_holds", needs="per_entry"),
     _step("act_step", "act",
           f"{STEP_INPUT}; the activation fn executed entrywise at init and at step t; for fn ∈ {{{_BOUNDED_FNS}}} "
           "the rule requires every channel of the input change ≤ 0 (O(1)); bounded_decay is "
