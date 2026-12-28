@@ -300,3 +300,179 @@ All times are in seconds. A dash in the edit column means the existing implement
 | **Total** | **200** | **156** | **41650** | **41655.2** | **34458.4** | **7196.8** |
 
 Estimated saving across the assigned files is **7196.8 worker-seconds**, about **120 worker-minutes**. No savings are attributed to shared-helper follow-ups, collection on additional workers or work merely moved to other readers.
+
+## Cloud verification (2026-12-28)
+
+Measured on one 4-core, 15 GB cloud box (`-n 4 --dist loadfile --record-times`; Lean core built, module cache fetched), master `bbf02df` against this branch. Times are worker-seconds summed from `--record-times`, so they are not reference-box numbers.
+
+- **Runs.** Each changed file ran on master and then on the branch. Runs back to back differed by ±20–40% on small files. The doubtful files were re-measured by a paired A/B, with master and branch side by side at `-n 2` each and the same load. A per-file paired run (one file at a time on both sides) settled the cases where the two measurements disagreed.
+- **Verdict rules.** Revert when the mean of the full-run and A/B savings is under 2%, or when the per-file paired saving is under 2% or under 1 s. Files that showed at least 20% saving in the full run (30% under 60 s) were not re-measured.
+- **Review.** One independent reviewer per slice found two must-fixes:
+  - `test_lipschitz` lost its upper-bound search; reverted.
+  - `test_lineage` cut its squared-ReLU check to one position, leaving at most 64 distinct inputs per draw; fixed back to all eight positions and measured.
+- **Failures.** The branch has no failure that master lacks. Master fails 64 nodes by itself (`test_min_width` 13, `test_tp_primitives` 6, `test_rule_memo` 6, `test_sequence` 5, `test_depth_zero_init` 5, `test_solve_lp` 4, plus 25 in 21 other files), and the branch fails the same nodes. The exception is `test_propagation`'s two budget nodes: commit d4befbc made them pass, but only by moving the warm probe under `built_ceilings()`. The aggregate `built_parts` memo key omits the patched `BUILT_SEARCH_STEPS`. That commit was also 2× slower, so it is reverted, and the master failure needs its own fix. Branch edits inside tests that fail on master are unverified.
+- **Result.** Of the 156 commits, 100 are kept, 1 is fixed and 55 are reverted; each revert's message carries its numbers. Measured saving over the kept files: **≈9,400 worker-s** (32,600 → 23,200; best available measurement per file). The full run alone gave 10,600.
+- **Plants and collection.**
+  - `test_plants`: 1,602 passed on both.
+  - Whole-suite collection: no unit is missing a row because of the branch. Master already lacks 159 rows for Train A's new tests, and the branch lacks 156 of those same ones.
+  - The branch removes 191 units, whose rows the train should drop: 6 replica variants (`[deepseek_v41]` and `[kimi_k3]` of three tests, now run inside `[model-8]`) and 185 `test_generality_audit_lean` per-case units (now batches of 8 under the first case's id). It adds none.
+  - Kept commits that change test ids inside file-level units: `test_codegen` (group note 5 → 1), `test_claims_coefficients` (`rho-fn`/`eta-fn` → `fn`), `test_measurable` (two tests merged), `test_setup_oracle` (one test removed), `test_param_geometry` (ids), `test_muon_rank` and `test_first_step_concat_slice` (tests added), `test_regimes` (one test merged into the parametrized one), `test_frontend_gather` (MUON ids folded into the fixed-map test).
+
+| File | Commit | Master s | Branch s | Paired s (master -> branch) | Verdict | Saved s | Reason |
+|---|---|---:|---:|---|---|---:|---|
+| `test_lineage.py` | de5a10c | 3980 | 1480 |  | fixed | 2500 | squared-ReLU check restored to all 8 positions (1 position gave <=64 distinct inputs); passes |
+| `test_bound_types.py` | 5ee58da | 1670 | 228 |  | kept | 1442 | passes |
+| `test_conformance_coverage_replica.py` | c0452f7 | 3599 | 2396 |  | kept | 1203 | passes |
+| `test_propagation_prereg.py` | 545e6a2 | 839 | 350 |  | kept | 489 | passes |
+| `test_gauss_quad.py` | 4325c7b | 956 | 673 |  | kept | 283 | same 1 failing node(s) as master |
+| `test_null_blocks.py` | 0e63c65 | 1147 | 883 |  | kept | 264 | passes |
+| `test_codegen.py` | aa41d5f | 802 | 579 |  | kept | 224 | passes |
+| `test_claims_clt.py` | c19e495 | 307 | 123 |  | kept | 184 | passes |
+| `test_tp_primitives.py` | 2aebf41 | 865 | 681 |  | kept | 184 | same 6 failing node(s) as master |
+| `test_first_step_norm_statistic.py` | f5debce | 564 | 394 |  | kept | 169 | passes |
+| `test_norm_eps_dominance.py` | 6db404e | 498 | 334 |  | kept | 164 | passes |
+| `test_crossovers.py` | e47fa91 | 481 | 338 |  | kept | 143 | passes |
+| `test_frontend_cases_undet.py` | 5c7d17a | 307 | 181 |  | kept | 126 | passes |
+| `test_primitives.py` | 8b2352d | 387 | 265 |  | kept | 121 | passes |
+| `test_min_width.py` | 20bbce7 | 2287 | 2031 | 2074 -> 1959 (A/B) | kept | 115 | same 13 failing node(s) as master |
+| `test_attention_block_grid.py` | d3b275d | 216 | 103 |  | kept | 113 | passes |
+| `test_depth_tied.py` | 0f19091 | 377 | 277 |  | kept | 100 | passes |
+| `test_typed_refusals.py` | df50699 | 436 | 342 |  | kept | 94 | passes |
+| `test_shared_mean.py` | 6a4a9c4 | 136 | 48 |  | kept | 89 | passes |
+| `test_precision_stagnation.py` | fb6c0d8 | 129 | 48 |  | kept | 81 | passes |
+| `test_generality_audit_lean.py` | 4019e3d | 1390 | 1116 | 1095 -> 1024 (per-file) | kept | 71 | passes |
+| `test_rule_memo.py` | e5901ae | 1854 | 1689 | 1425 -> 1360 (per-file) | kept | 65 | same 6 failing node(s) as master |
+| `test_param_geometry.py` | feefa1a | 180 | 124 |  | kept | 56 | passes |
+| `test_seeded.py` | 54c23cb | 260 | 205 |  | kept | 55 | passes |
+| `test_init_law.py` | 1cb538b | 245 | 190 |  | kept | 54 | passes |
+| `test_first_step_shared_scores.py` | 0ca8c1c | 217 | 167 |  | kept | 50 | passes |
+| `test_copy_sum.py` | 88967c9 | 1082 | 879 | 1324 -> 1276 (A/B) | kept | 48 | same 1 failing node(s) as master |
+| `test_held_rules.py` | 447d072 | 96 | 54 |  | kept | 42 | passes |
+| `test_consumers.py` | 8024675 | 159 | 121 |  | kept | 39 | same 1 failing node(s) as master |
+| `test_rules_data.py` | 77117de | 915 | 782 | 890 -> 858 (A/B) | kept | 32 | passes |
+| `test_claims_blocks.py` | 44b80ff | 66 | 34 |  | kept | 32 | passes |
+| `test_dual_max_norm.py` | 6ea3026 | 141 | 110 |  | kept | 32 | passes |
+| `test_liveness_heldout.py` | 6f6d008 | 150 | 119 |  | kept | 31 | passes |
+| `test_stream_map.py` | 6e77d75 | 184 | 158 | 125 -> 97 (A/B) | kept | 28 | passes |
+| `test_weight_decay.py` | 01ee61d | 169 | 138 | 132 -> 107 (A/B) | kept | 25 | same 1 failing node(s) as master |
+| `test_sign_response.py` | 78e57b2 | 65 | 41 |  | kept | 25 | passes |
+| `test_attnres_residual_reading.py` | fdfeff4 | 46 | 22 |  | kept | 25 | passes |
+| `test_first_step_concat_slice.py` | 255c79f | 65 | 41 |  | kept | 24 | passes |
+| `test_mlp_width.py` | e619071 | 34 | 10 |  | kept | 24 | passes |
+| `test_setup_oracle.py` | 423b33e | 821 | 711 | 822 -> 799 (per-file) | kept | 23 | passes |
+| `test_measurable.py` | 8bddaad | 383 | 332 | 311 -> 288 (per-file) | kept | 23 | passes |
+| `test_violations.py` | 736435e | 41 | 18 |  | kept | 23 | passes |
+| `test_compounding_bias.py` | f259af2 | 58 | 36 |  | kept | 22 | passes |
+| `test_forward_check.py` | dcfe2bd | 75 | 52 |  | kept | 22 | passes |
+| `test_claims_adam_batch.py` | f927e8c | 62 | 56 | 83 -> 61 (A/B) | kept | 22 | passes |
+| `test_regimes.py` | 38eed08 | 84 | 62 |  | kept | 22 | passes |
+| `test_position_means.py` | 33c6954 | 57 | 36 |  | kept | 21 | passes |
+| `test_fixpoint.py` | 4beb9aa | 38 | 17 |  | kept | 21 | passes |
+| `test_depthmix.py` | fd9c458 | 285 | 290 | 231 -> 210 (per-file) | kept | 21 | passes |
+| `test_first_step_changes.py` | 889c711 | 86 | 67 |  | kept | 19 | passes |
+| `test_frontend_cases_broadcast.py` | 74d95e8 | 176 | 152 | 127 -> 109 (A/B) | kept | 18 | passes |
+| `test_recurrence.py` | b822d5a | 444 | 418 | 366 -> 348 (A/B) | kept | 18 | passes |
+| `test_assumption_reach.py` | f96e2bc | 116 | 126 | 127 -> 110 (per-file) | kept | 17 | same 1 failing node(s) as master |
+| `test_frontend_cases_stacks.py` | 9bea6fa | 43 | 26 |  | kept | 17 | passes |
+| `test_claims_coefficients.py` | c39e5d0 | 49 | 32 |  | kept | 17 | passes |
+| `test_claims_elementwise.py` | bd3d6c7 | 42 | 25 |  | kept | 17 | passes |
+| `test_tp_norm_tail.py` | 937fb23 | 43 | 27 |  | kept | 16 | passes |
+| `test_references_completep.py` | fbc2f12 | 74 | 58 |  | kept | 16 | passes |
+| `test_constants.py` | f19eebc | 75 | 59 |  | kept | 15 | passes |
+| `test_tangent.py` | 37d7d20 | 49 | 34 |  | kept | 15 | passes |
+| `test_code_check.py` | fa01077 | 234 | 201 | 186 -> 171 (A/B) | kept | 15 | same 1 failing node(s) as master |
+| `test_claims_attention_limit.py` | 3e356a6 | 32 | 17 |  | kept | 15 | passes |
+| `test_programs_training.py` | ff4489a | 30 | 16 |  | kept | 14 | passes |
+| `test_imposed_scale.py` | 35c7922 | 155 | 148 | 118 -> 105 (A/B) | kept | 13 | passes |
+| `test_piecewise.py` | 54c7a4b | 409 | 359 | 258 -> 246 (A/B) | kept | 13 | passes |
+| `test_geometry.py` | 97ad07b | 36 | 24 |  | kept | 12 | passes |
+| `test_o17_soundness.py` | 4ae3202 | 93 | 79 | 78 -> 66 (A/B) | kept | 12 | passes |
+| `test_relative.py` | 6401d3d | 39 | 27 |  | kept | 12 | passes |
+| `test_tp_review_regressions.py` | 2292d84 | 35 | 23 |  | kept | 12 | passes |
+| `test_zero_limit_loss.py` | c7e4582 | 26 | 14 |  | kept | 12 | passes |
+| `test_read_levels.py` | b4210df | 312 | 282 | 341 -> 329 (A/B) | kept | 12 | passes |
+| `test_depth.py` | 3de718b | 146 | 120 | 112 -> 101 (per-file) | kept | 12 | passes |
+| `test_stream_map_decay.py` | 24c9e1b | 108 | 91 | 67 -> 56 (A/B) | kept | 11 | passes |
+| `test_update_reading_bound.py` | 767de89 | 25 | 14 |  | kept | 11 | passes |
+| `test_spread_attention.py` | dd8682b | 26 | 17 |  | kept | 9 | passes |
+| `test_upper_attainment.py` | 911051b | 145 | 144 | 95 -> 87 (per-file) | kept | 9 | passes |
+| `test_effective_positions.py` | a79853c | 52 | 37 | 45 -> 36 (A/B) | kept | 8 | passes |
+| `test_solve_lp.py` | 17562fb | 121 | 113 | 108 -> 101 (A/B) | kept | 7 | same 4 failing node(s) as master |
+| `test_scalar_temperature.py` | 80987d1 | 14 | 8 |  | kept | 6 | passes |
+| `test_frontend_gather.py` | 5dfe589 | 55 | 67 | 47 -> 41 (per-file) | kept | 6 | passes |
+| `test_bands.py` | d3a7bd0 | 33 | 31 | 31 -> 25 (A/B) | kept | 5 | passes |
+| `test_readout_coherence.py` | bfe82d4 | 39 | 28 | 28 -> 23 (A/B) | kept | 5 | passes |
+| `test_frontend_moe.py` | dfcbe75 | 58 | 58 | 62 -> 57 (A/B) | kept | 5 | passes |
+| `test_delta_rule_memory_laws.py` | 3011255 | 55 | 45 | 35 -> 30 (A/B) | kept | 5 | passes |
+| `test_frontend_scan.py` | 63ef9cc | 46 | 41 | 35 -> 32 (A/B) | kept | 4 | passes |
+| `test_precision_range.py` | ccd8a6d | 59 | 43 | 46 -> 42 (per-file) | kept | 3 | passes |
+| `test_attained_step.py` | 2d64d35 | 103 | 99 | 63 -> 59 (A/B) | kept | 3 | passes |
+| `test_objectives.py` | b5d6242 | 71 | 58 | 56 -> 53 (per-file) | kept | 3 | passes |
+| `test_first_step_reading.py` | 9d2c186 | 52 | 37 | 42 -> 40 (A/B) | kept | 2 | passes |
+| `test_measurable_controls.py` | 6a673fa | 33 | 29 | 34 -> 32 (A/B) | kept | 2 | passes |
+| `test_claims_programs_as.py` | 573553f | 22 | 17 | 20 -> 18 (A/B) | kept | 2 | passes |
+| `test_lint_gauge.py` | b4037bd | 104 | 89 | 63 -> 62 (per-file) | kept | 1 | same 2 failing node(s) as master |
+| `test_transformer_width.py` | b7eb560 | 56 | 45 | 39 -> 38 (per-file) | kept | 1 | passes |
+| `test_tp_transpose_reuse.py` | 7f85af2 | 32 | 25 | 20 -> 19 (A/B) | kept | 1 | same 1 failing node(s) as master |
+| `test_batch_duration.py` | e9bc058 | 32 | 30 | 26 -> 25 (A/B) | kept | 1 | passes |
+| `test_frozen.py` | 2d619dd | 50 | 38 | 30 -> 29 (A/B) | kept | 1 | passes |
+| `test_netsor.py` | 3144906 | 46 | 34 | 32 -> 32 (A/B) | kept | 1 | passes |
+| `test_decay_reading.py` | 0d286f7 | 212 | 185 | 292 -> 293 (A/B) | kept | -0 | passes |
+| `test_muon_rank.py` | 50f6aef | 178 | 158 | 131 -> 147 (A/B) | kept | -16 | passes |
+| `test_sinkhorn_first_step.py` | 42c2164 | 214 | 177 | 162 -> 187 (A/B) | kept | -25 | passes |
+| `test_lean_differential_term.py` | 28aa6bf | 363 | 315 | 281 -> 310 (A/B) | kept | -29 | same 1 failing node(s) as master |
+| `test_interval_upper.py` | 142e63c | 122 | 152 | 181 -> 171 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_stream_sweeps.py` | a83e498 | 786 | 794 | 684 -> 669 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_update_norms.py` | 5fbec0f | 71 | 65 | 43 -> 43 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% |
+| `test_unread_positions.py` | 7688916 | 235 | 287 | 204 -> 207 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_closed_forms.py` | 5b5c8e6 | 73 | 82 | 69 -> 60 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_capture.py` | 2d77127 | 50 | 65 | 40 -> 40 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_setup_path.py` | 5e96a8a | 45 | 51 | 57 -> 61 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_conformance_se.py` | a90e8bd | 77 | 75 | 45 -> 52 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_finite_width.py` | f7effd0 | 29 | 40 | 27 -> 26 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_eps_damped_onset.py` | 20c4c29 | 74 | 85 | 96 -> 87 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_norm_init_certificate.py` | f408dd7 | 66 | 66 | 57 -> 59 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_optimizer_references.py` | 8ea8271 | 49 | 40 | 50 -> 49 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% or < 1 s |
+| `test_rule_findings_grid.py` | 3c54519 | 1623 | 1318 | 1008 -> 1006 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% |
+| `test_streammix.py` | a4a6c4c | 423 | 388 | 438 -> 473 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_frontend_reach.py` | 53ccf2d | 258 | 278 | 207 -> 214 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_provenance.py` | 298f65d | 151 | 177 | 167 -> 185 (A/B) | reverted | 0 | slower or flat in both measurements |
+| `test_dropout.py` | a7cf8b4 | 350 | 355 | 324 -> 311 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_tp_reference.py` | 1069082 | 49 | 61 | 47 -> 44 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_filter_transforms.py` | 80cece2 | 53 | 42 | 52 -> 52 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% or < 1 s |
+| `test_gradient_checks.py` | d8b71a9 | 54 | 60 | 50 -> 47 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_lean_differential_sinkhorn.py` | 033cb98 | 28 | 19 | 17 -> 18 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% |
+| `test_propagation.py` | d4befbc | 339 | 555 | 273 -> 537 (A/B) | reverted | 0 | slower (paired 273 -> 537 s); changes the warm-memo assertion of a test failing on master |
+| `test_frontend_cases.py` | 3d8910a | 360 | 516 | 328 -> 330 (A/B) | reverted | 0 | slower or flat in both measurements |
+| `test_lipschitz.py` | 91c6517 | 401 | — |  | reverted | 0 | lost guarantee: the ascent searching for an input above the P489 supremum became witnesses from the same formula |
+| `test_tp_grouped.py` | e69f9c2 | 219 | 234 | 1378 -> 1399 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_compression.py` | db0b7b1 | 239 | 249 | 185 -> 184 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_damping.py` | 3b1ebd4 | 154 | 187 | 153 -> 148 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_generality.py` | 781c9f6 | 37 | 38 | 28 -> 29 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_frontend_postnorm.py` | 0cfadd0 | 43 | 39 | 26 -> 26 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% |
+| `test_rank_reading.py` | 2812d77 | 110 | 136 | 179 -> 164 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_claims_soundness.py` | cb78597 | 71 | 73 | 41 -> 44 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_tp_clamped_norm.py` | 1895c3b | 91 | 119 | 561 -> 578 (A/B) | reverted | 0 | slower or flat in both measurements |
+| `test_generality_audit_primitives_a.py` | 7326ac3 | 55 | 47 | 45 -> 45 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% |
+| `test_claims_trained_substack.py` | ac5518a | 58 | 52 | 40 -> 39 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% |
+| `test_generality_audit_frontend.py` | 6112d84 | 24 | 22 | 27 -> 30 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_first_step_alignment.py` | 5114d9a | 259 | 318 | 1359 -> 1360 (A/B) | reverted | 0 | slower or flat in both measurements |
+| `test_calculus.py` | 55dc44a | 96 | 118 | 111 -> 90 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_first_step_population.py` | 3fd36d5 | 144 | 128 | 114 -> 114 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% or < 1 s |
+| `test_entailment.py` | 6e33caf | 16 | 19 | 20 -> 18 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_score_row_law.py` | 31160cb | 21 | 36 | 26 -> 25 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_sequence.py` | 34ab537 | 118 | 102 | 103 -> 105 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% or < 1 s |
+| `test_lint_precision.py` | 605cc58 | 211 | 220 | 166 -> 166 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_depth_zero_init.py` | d757da6 | 255 | 254 | 173 -> 199 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_second_moment.py` | ebff975 | 862 | 742 | 799 -> 799 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% or < 1 s |
+| `test_held_init_certificates.py` | e3f4a92 | 70 | 69 | 46 -> 46 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_trace_reference.py` | 5463bfc | 38 | 46 | 33 -> 32 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_frontend_cases_maps.py` | 81b128d | 36 | 37 | 32 -> 31 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_tp_lora.py` | e747a7b | 37 | 53 | 45 -> 44 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_eps_sizes_breakit.py` | 7b56ba0 | 25 | 25 | 25 -> 25 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_preconditioner_rank.py` | 04521ee | 174 | 164 | 167 -> 176 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_grown_map.py` | 95fbf50 | 158 | 170 | 155 -> 150 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_delta_rule_gate_laws.py` | 62cdfce | 99 | 101 | 79 -> 79 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_nondegeneracy.py` | 286609f | 56 | 67 | 53 -> 52 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_unit_traced.py` | ae82b2b | 2146 | 2154 | 2344 -> 2317 (A/B) | reverted | 0 | nothing measurable: mean of full-run and A/B saving < 2% |
+| `test_frontend_cases_heads.py` | afe455b | 34 | 30 | 23 -> 23 (per-file) | reverted | 0 | nothing measurable: per-file paired saving < 2% or < 1 s |
