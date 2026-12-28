@@ -10998,7 +10998,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
 
         def run(corners, op=op, g=g, p=p, factor=factor):
             if symmetry is None:
-                return (_largest([rules.backward(op, xs, g, p, factor, ctx.assumptions) for xs in corners]),
+                return (_largest([_backward_rule(op, xs, g, p, factor, ctx.assumptions) for xs in corners]),
                         [{} for _ in op.inputs])
             out = {a: centered[(op.output, a)] for a in axes(op.output)}
             found = [rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
@@ -11018,7 +11018,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         u = mono_max(elsewhere[op.output]) if _partial(positions.get(op.output)) and elsewhere[op.output] else None
 
         def unread_run(corners=corners, op=op, u=u, p=p, factor=factor):
-            return _largest([rules.backward(op, xs, u, p, factor, ctx.assumptions) for xs in corners])
+            return _largest([_backward_rule(op, xs, u, p, factor, ctx.assumptions) for xs in corners])
         uxs = unread_run() if u is not None else [None] * len(op.inputs)
         lowered = None
         if lower is not None and any((id(op), i) in lower.sites for i in range(len(op.inputs))):
@@ -11183,6 +11183,13 @@ def _falls(run: Callable[[list], list], xs: list, free: dict[int, Scale], larges
                 found.append(i)
                 break
     return found
+
+
+def _backward_rule(op: Op, xs: list, g: Scale, p: ParamScales | None, factor: Mono | None, a: Assumptions) -> list:
+    """`rules.backward`, once per exact arguments within a `rule_memo` scope: it reads only them, the graph and claims."""
+    same = rule_memo.token(a)
+    return list(rule_memo.once(("backward", op, id(same), exact_key(xs), exact_key(g), rule_memo.param_key(p),
+                                exact_key(factor)), same, lambda: rules.backward(op, xs, g, p, factor, a)))
 
 
 def _largest(readings: list[list]) -> list:
