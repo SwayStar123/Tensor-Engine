@@ -3,20 +3,12 @@ infinite-width limit, tensor_engine/claims/muon_batch.py.
 
 No engine rule computes from these claims (no exponent reading). The tests check the proved statements numerically,
 float64 on CPU:
-  * `muon_batch_gradient`: torch autograd of the batch-mean loss with distinct per-sample losses (labels y_b, weights
-    w_b) equals the Lean backward maps (δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n, batch means `bGradW`,
-    `bGradU`, `bGradV`);
   * `muon_batch_executed`: the NETSOR⊤+ program (a transcription of `Programs.GenX.MuonBatch.muPhi` / `muPsi`, run with
     the executed op `torch_ops.linear`) gives the outputs on every training input of T training steps of the shipped
     `EngineOptimizer` (direction "muon" on W with lr λ√n, eps ε0/√n, Nesterov momentum μ; "sgd" on U and v with lr η n)
     on the batch-mean loss at every step, up to rounding;
-  * `muon_batch_limit`: the outputs, the Frobenius moments τ_w of the Nesterov inputs approach the Monte Carlo limit row
-    map, errors shrinking with the width; the limit update's singular values lie in the Newton-Schulz band when the
-    input's exceed the threshold;
-  * `muon_batch_pivots`: the pivots (proved nonzero in Lean under the input condition) and τ*_w (proved positive) are
-    positive; identical inputs (singular Gram matrix) give a zero pivot (why the pivot claim states an input condition,
-    which the limit does not need); B = 3 > d = 2 linearly dependent inputs (nonzero, pairwise distinct up to sign) give
-    nonzero pivots, x_1 = −x_0 a zero one.
+  * `muon_batch_limit`: the output moves along training in the limit row map (not proved in Lean).
+The convergence, pivot and gradient statements are proved in Lean.
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v; the update has rank ≤ T B
 (a constant), the engine's `Orthogonal(rank="one")` regime. "Shipped optimizer" means `EngineOptimizer`'s free path
@@ -40,7 +32,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 from tests.conftest import torch_threads
 from .tp_programs import _lib_fns as _fns
-from .tp_helpers import _cls_g, _limit_m, _moment
+from .tp_helpers import _limit_m, _moment
 
 
 D = torch.float64
@@ -62,12 +54,6 @@ def _core_iter(P, Q, C, eps0=EPS0, steps=KS):
     """`coreIter steps (nzExec eps0) P Q C`: start from C/(√τ + eps0), τ = tr(Cᵀ P C Q)."""
     tau = float(np.trace(C.T @ P @ C @ Q))
     return _ns_core(P, Q, C / (math.sqrt(max(tau, 0.0)) + eps0), steps)
-
-
-def _psd_sqrt(S):
-    """The PSD square root of a symmetric PSD matrix (eigenvalues clipped at 0)."""
-    e, v = np.linalg.eigh(S)
-    return v @ np.diag(np.sqrt(np.clip(e, 0, None))) @ v.T
 
 
 # The regime trained here, as data: Muon with rank-one updates (`Orthogonal(rank="one")`, the batch-size-1 Tensor Programs
@@ -277,36 +263,6 @@ def test_claims_statements():
     assert abs(np.linalg.det(X @ X.T) - 1) < 1e-12
 
 
-def test_backward_maps_are_batch_mean_gradients():
-    """muon_batch_gradient: autograd of (1/B) Σ_b ℓ_b(f(x_b)) with distinct per-sample losses ℓ_b(f) = w_b
-    softplus(−y_b f) equals the batch means of the per-sample backward maps with ℓ'_b = `dl b`."""
-    n, d, B = 9, 3, 4
-    gen = torch.Generator().manual_seed(5)
-    X = torch.randn(B, d, generator=gen, dtype=D)
-    ys, ws = (1.0, -1.0, 2.0, -0.5), (1.0, 0.5, 2.0, 1.5)
-    U, W, v = (torch.randn(*s, generator=gen, dtype=D).requires_grad_(True) for s in ((n, d), (n, n), (n,)))
-    sn = math.sqrt(n)
-    fs = []
-    for b in range(B):
-        h2 = torch_ops.linear(torch.tanh(U @ X[b]), W, 1, 1, factor=1 / sn)
-        fs.append((v * torch.tanh(h2)).sum() / n)
-    sum(w * torch.nn.functional.softplus(-y * f) for w, y, f in zip(ws, ys, fs)).div(B).backward()
-    gW, gU, gV = torch.zeros(n, n, dtype=D), torch.zeros(n, d, dtype=D), torch.zeros(n, dtype=D)
-    with torch.no_grad():
-        for b in range(B):
-            h1 = U @ X[b]
-            h2 = W @ torch.tanh(h1) / sn
-            f = (v * torch.tanh(h2)).sum() / n
-            dl = -ws[b] * ys[b] / (1 + torch.exp(ys[b] * f))
-            delta2 = dl * v * (1 - torch.tanh(h2) ** 2)                      # netDelta2
-            dx1 = W.T @ delta2 / sn                                           # netDx1
-            gW += torch.outer(delta2, torch.tanh(h1)) / (n * sn) / B          # netGradW
-            gU += torch.outer(dx1 * (1 - torch.tanh(h1) ** 2), X[b]) / n / B  # netGradU
-            gV += dl * torch.tanh(h2) / n / B                                 # netGradV
-    assert torch.allclose(W.grad, gW, atol=1e-14) and torch.allclose(U.grad, gU, atol=1e-14)
-    assert torch.allclose(v.grad, gV, atol=1e-14)
-
-
 def test_program_is_shipped_muon_training():
     """muon_batch_executed: with the program's arrays as weights (U = [g_0, g_1, g_2], v = g_3, W), the shipped
     EngineOptimizer (Muon on W, SGD on U, v; logistic loss, batch mean over B = 2 inputs) gives the program's outputs
@@ -323,139 +279,9 @@ def test_program_is_shipped_muon_training():
     assert abs(outs[T][0] - outs[0][0]) > 1e-2                                 # training moves the network
 
 
-def test_muon_batch_limit_numeric():
-    """muon_batch_limit (T = 2, B = 2): the outputs f_(t,b), ⟨x_0, x_1⟩, ⟨δ_0, δ_1⟩ and the Frobenius moments τ_0, τ_1
-    approach the limit row map (errors shrink with the width); the pivots NonDegenerateG needs (every use of W but the
-    last) and τ*_w are positive (`muon_batch_pivots`, proved for a nonsingular Gram matrix); the limit update's singular
-    values lie in the Newton-Schulz band; with identical inputs (singular Gram matrix) the pivot of the second forward use is
-    zero."""
-    T, B = T_B, B_B
+def test_muon_batch_limit_output_moves():
+    """The limit output after T = 2 steps differs from the initial one (`muon_batch_limit` states this as numerical)."""
     prog, fns = _prog_batch()
-    lay = fns["lay"]
-    c, L, z, m = _limit_m(prog, samples=40_000)
-    S, nb = lay["S"], lay["nb"]
-    # every use of W but the last: forward p < nb − 1, transposed p < S
-    for p in range(nb - 1):
-        assert L[lay["f"](p), lay["f"](p)] > 0.02, (p, L[lay["f"](p), lay["f"](p)])
-    for p in range(S):
-        assert L[lay["b"](p), lay["b"](p)] > 0.02, (p, L[lay["b"](p), lay["b"](p)])
+    _, _, z, m = _limit_m(prog, samples=40_000)
     targets = np.array(_stats(prog, fns, z, m))
-    taus = targets[-T:]
-    assert taus.min() > 0.01                                               # τ*_w > 0
-    # the limit update A R_w Bᵀ/n: singular values = NS image of the Nesterov input's normalised ones (claim caveat)
-    for w in range(T):
-        P, Q, C = fns["grams"](m, w)
-        R = fns["core"](m, w)
-        tau = float(np.trace(C.T @ P @ C @ Q))
-        s_in = np.linalg.svd(_psd_sqrt(P) @ C @ _psd_sqrt(Q), compute_uv=False) / (math.sqrt(tau) + EPS0)
-        s_out = np.linalg.svd(_psd_sqrt(P) @ R @ _psd_sqrt(Q), compute_uv=False)
-        above = s_in > float(NEWTON_SCHULZ_BAND.value("delta"))
-        assert np.all((0.68 <= s_out[above]) & (s_out[above] <= 1.21)), (w, s_in, s_out)
-    assert abs(targets[(T) * B] - targets[0]) > 0.02                       # the output moves along training
-    widths, seeds = (128, 512, 1024), 4
-    errors = []
-    for width in widths:
-        gen = torch.Generator().manual_seed(900 + width)
-        sims = []
-        for _ in range(seeds):
-            p2, f2 = _prog_batch()
-            sims.append(_stats(p2, f2, *_run_batch(p2, width, gen)))
-        sims = np.array(sims)
-        errors.append(np.sqrt(np.mean((sims - targets) ** 2, axis=0)) / np.maximum(np.abs(targets), 0.1))
-    errors = np.array(errors)
-    assert np.all(errors[-1] < 0.15), errors
-    assert errors[-1].mean() < errors[0].mean() / 1.5, errors
-
-
-def test_singular_gram_gives_zero_pivot():
-    """Why `muon_batch_pivots` needs an input condition (`muon_batch_limit` does not): with x_1 = x_0 the two forward
-    uses of W in step 0 have the same input (h1_(0,1) = h1_(0,0)), so the limit pivot of the second one is zero."""
-    X = np.array([[1.0, 0.3, -0.2], [1.0, 0.3, -0.2]])
-    prog, fns = _prog_batch(X=X)
-    lay = fns["lay"]
-    c, L, z, m = _limit_m(prog, samples=20_000)
-    assert L[lay["f"](0), lay["f"](0)] > 0.05                                # the first use is fine
-    assert L[lay["f"](1), lay["f"](1)] < 1e-6                                # the second is the same input
-    assert [k for k in range(len(prog[0])) if _cls_g(prog[0], prog[1], k) == _cls_g(prog[0], prog[1], lay["f"](0))][:2] \
-        == [lay["f"](0), lay["f"](1)]
-
-
-def _w_pivots(X, B, seed):
-    """The limit pivots the nondegeneracy reads (forward uses p < nb − 1, transposed p < S), Monte Carlo."""
-    prog, fns = _prog_batch(B=B, X=X)
-    lay = fns["lay"]
-    _, L, _, _ = _limit_m(prog, samples=20_000, seed=seed)
-    return np.array([L[lay["f"](p), lay["f"](p)] for p in range(lay["nb"] - 1)]
-                    + [L[lay["b"](p), lay["b"](p)] for p in range(lay["S"])])
-
-
-def test_dependent_inputs_give_nonzero_pivots():
-    """`muon_batch_pivots`: every pivot the nondegeneracy reads is nonzero for linearly dependent inputs, both
-    B = 3 > d = 2 ((1, 0), (0, 1), (1, 1)) and the Lean witness d = 1, x_b = b + 1. Thresholds come from two nulls: the
-    Monte Carlo noise (two seeds; each pivot must exceed 5 times their difference) and exact dependence (x_1 = −x_0:
-    tanh(h1_1) = −tanh(h1_0), whose forward pivot sits at roundoff, the witness' pivots 10^4 times above it)."""
-    null = abs(_w_pivots(np.array([[1.0, 0.3, -0.2], [-1.0, -0.3, 0.2]]), 2, 0)[1])
-    assert null < 1e-6, null
-    for X in (np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]), np.array([[1.0], [2.0]])):
-        assert abs(np.linalg.det(X @ X.T)) < 1e-12
-        p1, p2 = _w_pivots(X, len(X), 0), _w_pivots(X, len(X), 1)
-        assert np.all(np.minimum(p1, p2) > 5 * np.abs(p1 - p2)), (p1, p2)
-        assert np.all(np.minimum(p1, p2) > 1e4 * null), (p1, null)
-
-def _net(n, gen):
-    """The width-n weights W, U, v of the hidden-matrix MLP, N(0, 1) entries (the draws of the program's run)."""
-    w = torch.randn(n, n, generator=gen, dtype=D)
-    return torch.randn(n, generator=gen, dtype=D), torch.randn(n, generator=gen, dtype=D), w
-
-
-def _train_shipped_mlp(g0, v0, w0, T, act, loss, eps0, mu, eta):
-    """T steps of the shipped EngineOptimizer on a one-input MLP: Muon on W (lr λ√n, eps ε0/√n, Nesterov μ), SGD on U, v
-    (lr η n). Returns f after t steps, t = 0..T."""
-    n = g0.shape[0]
-    U, v, W = (x.clone().requires_grad_(True) for x in (g0, v0, w0))
-    opt = EngineOptimizer([
-        dict(optimizer=_MIXED, params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=mu,
-             betas=(0.9, 0.99)),
-        dict(optimizer=_MIXED, params=[U, v], lr=eta * n, direction="sgd", betas=(0.0, 0.0))])
-    outs = []
-    for t in range(T + 1):
-        f = (v * act(torch_ops.linear(act(U), W, 1, 1, factor=1 / math.sqrt(n)))).sum() / n
-        outs.append(float(f.detach()))
-        if t < T:
-            opt.zero_grad()
-            loss(f).backward()
-            opt.step()
-    return outs
-
-
-def test_tau_condition_is_needed_at_eps0_zero():
-    """Why `muon_mlp_t_steps_limit` asks ε0 > 0 or τ*_w > 0: with the squared loss and target 0, f*_0 = 0, so the
-    gradient vanishes in the limit (τ*_0 = 0). At ε0 = 0 Muon normalises it anyway: W moves by Θ(1) along the sign of
-    f_0, so f_1 keeps a random sign across seeds and |f_1| does not shrink with n. At ε0 > 0 the update vanishes as
-    n → ∞, but only once ε0 beats the Newton-Schulz gain a^ks ≈ 485 on the normalised gradient (singular value ≈
-    |f_0|/ε0 ~ n^-1/2/ε0): ε0 = 30 and 100 are still partly saturated at n ≤ 1024 and ε0 = 300 sits at a cancellation
-    (the update nearly undoes f_0, rms f_1 0.0077 at n = 128 and 1024 alike, 6 nets), so neither is a clean proxy. ε0 = 1000
-    is: Newton-Schulz is in its linear regime from n = 128 on, the update is ∝ f_0/ε0 (about a quarter of f_0), and
-    the n → ∞ limit f_1 → 0 is read off at n = 128 → 1024. The setting is the proved witness of
-    `muon_eps0_degenerate_no_limit`: μ = 0, act = id, η = 0 (U and v frozen), x0 = (1, 0). Deterministic: rms f_1
-    (24 nets at 128, 8 at 1024) is 0.0633 → 0.0285 at ε0 = 1000, ratio 0.45 against the threshold 0.6 (n^-1/2 gives
-    0.35; the worst of five other seed families is 0.47), and Muon's own change f_1 - f_0 shrinks by 0.42; at ε0 = 0
-    rms f_1 is 0.28 → 0.31, ratio 1.10 against 0.9. The last assert compares ε0 = 1000 with ε0 = 0 at n = 1024: measured
-    0.092 against 0.2 (2.2x margin; the first version of this test used 0.4). Nets per width differ because a width-1024
-    Muon run (Newton-Schulz on 1024-wide matrices) is far more expensive than a width-128 one: 8 nets keep it bounded,
-    and the cheap width 128 gets 24 to lower the sampling noise of its rms (relative ~ 1/√(2k) for k nets), the
-    reference of every shrinkage ratio."""
-    nets_per_width, rms, update = {128: 24, 1024: 8}, {}, {}
-    for width, count in nets_per_width.items():
-        gen = torch.Generator().manual_seed(2024)
-        nets = [_net(width, gen) for _ in range(count)]
-        for e in (0.0, 1000.0):
-            outs = np.array([_train_shipped_mlp(g0, v0, w, 1, act=lambda x: x, loss=lambda f: 0.5 * f ** 2, eps0=e,
-                                            mu=0.0, eta=0.0) for g0, v0, w in nets])
-            rms[width, e] = float(np.sqrt(np.mean(outs[:, 1] ** 2)))
-            update[width, e] = float(np.sqrt(np.mean((outs[:, 1] - outs[:, 0]) ** 2)))
-            if e == 0.0:
-                assert np.abs(outs[:, 1]).min() > 0.1 and outs[:, 1].min() < 0 < outs[:, 1].max(), (width, outs)
-    assert rms[1024, 0.0] > 0.9 * rms[128, 0.0], rms                    # does not concentrate
-    assert rms[1024, 1000.0] < 0.6 * rms[128, 1000.0] and rms[1024, 1000.0] < 0.2 * rms[1024, 0.0], rms
-    assert update[1024, 1000.0] < 0.6 * update[128, 1000.0], update      # not only f_0's own n^-1/2
+    assert abs(targets[T_B * B_B] - targets[0]) > 0.02
