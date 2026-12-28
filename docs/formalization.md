@@ -1261,6 +1261,12 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       sample-coefficient clause is not formalised.
       `dyck_schedule_as`: almost sure tracking of the moving centre under every coupling, on schedules whose inverse
       minimum width is summable at some order (Theorem 1's coupling clause).
+      `dyck_reuse_zero`: with pseudo-Lipschitz gates, arbitrary reuse and arbitrary zero pivots, a solution
+      of the Yang normal equations on all earlier opposite uses is bounded pairwise by the original tree
+      sums times a polynomial in their total mass plus one. On each finite Dyck region the retained
+      coefficients are bounded by a constant times the sum over all roots. Population only.
+      `dyck_reuse_zero_witness`: a read zero pivot with both retained members read; a later edge ratio
+      diverges within the unit region.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.

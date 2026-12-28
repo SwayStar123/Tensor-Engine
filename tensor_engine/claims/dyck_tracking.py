@@ -12,6 +12,7 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.Reuse",
     "TensorEngine.Proofs.DyckTracking.ReuseWitness",
+    "TensorEngine.Proofs.DyckTracking.RootWitness",
     "TensorEngine.Proofs.DyckTracking.Source",
     "TensorEngine.Proofs.DyckTracking.SqrtWitness",
     "TensorEngine.Proofs.DyckTracking.Witness",
@@ -183,6 +184,55 @@ DYCK_REUSE_REGION = Claim(
             ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤
               ∑ a ∈ U.skeleton.keep (moving U n) k w, ∑ b ∈ U.skeleton.keep (moving U n) k w,
                 v a * v b * popGram (moving U n).σ (frz U n) (lawAt U n k) a b)
+""",
+)
+
+DYCK_REUSE_ZERO = Claim(
+    name="dyck_reuse_zero",
+    used_by="No rule reads it: bounds the Convention II population coefficients under reuse with zero pivots",
+    statement=(
+        "For a moment-free reusable prefix with pseudo-Lipschitz gates, allowing arbitrary exact input "
+        "relations, the Yang normal equations on all earlier opposite uses admit a solution bounded at every "
+        "profile entrywise by the original pair's refocusing sum times a polynomial in the prefix refocusing "
+        "mass. The retained solution (edge ratio included) gives the actual population shift almost surely and "
+        "is bounded on each finite Dyck region by a common constant times the sum over all original roots. "
+        "No positive pivot assumption "
+        "or restriction on which relation members are read. Population only, not a sampling rate."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
+  FreeReusable U K → (∀ j < K, PolyLip (gate₀ U j)) →
+    (∀ k < K, AllRoots.TreeBound U K k) ∧
+    ∀ R : ℝ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ), ∀ k (hk : k < K),
+      AllRoots.Normal U n K k (AllRoots.retainedLink U n K k) ∧
+      (∀ᵐ ξ ∂stdPi K, rowAt U n K ξ ⟨k, hk⟩ = hatAt U n K k ξ +
+        ∑ r ∈ U.partners k, AllRoots.retainedLink U n K k r * xAt U n K r ξ) ∧
+      ∀ t, |AllRoots.retainedLink U n K k t| ≤ B * ∑ r ∈ U.partners k, U.refocusSum n k r
+""",
+)
+
+DYCK_REUSE_ZERO_WITNESS = Claim(
+    name="dyck_reuse_zero_witness",
+    used_by="No rule reads it: exhibits the need to sum over roots for retained coefficients",
+    statement=(
+        "Two matrices, seven steps. The first three pivots are positive; step 3 has zero pivot. The first "
+        "transpose of the second matrix reads only step 3, yet its retained coefficients on steps 1 and 2 are "
+        "-1 and 1 despite zero tree sums at these roots. Both are read later. The step 5 coefficients vanish. "
+        "Every profile belongs to the unit Dyck region "
+        "although the edge ratio at step 5 diverges along the wide profiles."),
+    terms=(),
+    lean_identity="""
+FreeReusable AllRoots.cancelUsage 7 ∧ (∀ j < 7, PolyLip (gate₀ AllRoots.cancelUsage j)) ∧
+  AllRoots.cancelUsage.reads 3 = ∅ ∧ AllRoots.cancelUsage.reads 4 = {3} ∧
+  AllRoots.cancelUsage.reads 6 = {1,2} ∧
+  (∀ n : PosProfile (Fin 2), n ∈ DyckRegion AllRoots.cancelUsage 7 1 ∧
+    (∀ j < 3, 0 < pivot AllRoots.cancelUsage n j) ∧ pivot AllRoots.cancelUsage n 3 = 0 ∧
+    AllRoots.basisAt AllRoots.cancelUsage n 4 = {1,2} ∧
+    AllRoots.cancelUsage.refocusSum n 4 1 = 0 ∧ AllRoots.cancelUsage.refocusSum n 4 2 = 0 ∧
+    (AllRoots.retainedLink AllRoots.cancelUsage n 7 4 1 = -1 ∧
+      AllRoots.retainedLink AllRoots.cancelUsage n 7 4 2 = 1) ∧
+    ∀ t, AllRoots.retainedLink AllRoots.cancelUsage n 7 5 t = 0) ∧
+  Filter.Tendsto (fun j => AllRoots.cancelUsage.edgeRatio 5 (wideProfile j)) Filter.atTop Filter.atTop
 """,
 )
 
@@ -487,6 +537,6 @@ CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CU
           DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_REUSE_REGION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM,
           DYCK_RATE_SUBPOLY, DYCK_FEEDBACK_RATE, DYCK_DICHOTOMY, VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS,
           DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_CONT_MAP_WITNESS, DYCK_LOCAL_JET_WITNESS,
-          DYCK_REUSE_WITNESS)
+          DYCK_REUSE_WITNESS, DYCK_REUSE_ZERO, DYCK_REUSE_ZERO_WITNESS)
 
 __all__ = claim_exports(globals())
