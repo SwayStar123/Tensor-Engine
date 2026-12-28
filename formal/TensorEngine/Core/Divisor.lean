@@ -170,7 +170,7 @@ abbrev Scales := List (String × Checked Rat)
 abbrev Exact := Checked (Option (List Exp × List String))
 
 /-- Every claim behind the forward scale, plus its own attainment premise where needed: the divisor premise, unless
-    the op's exact scale decides it (`decided`, `exactScale`). -/
+    the core decides it (`decided`, `decidedScale`). -/
 def forwardRests (c : Cert) (g : GOp) (rp : Replayed) (decided := false) : List (String × String) :=
   if !rp.attained || (g.node c).zero then
     restsOn c rp.op .forward ((if decided then [] else ["divisor"]) ++ rp.claims)
@@ -271,9 +271,31 @@ def exactScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss :
   guard (q == e)
   pure (q, ps)
 
+/-- Call `k`'s attained reading (`Replayed.peak`) has a term of the full replay that reads known scales only and is
+    `q` at `ss` and `x*`: the reading's premises. -/
+def peakAt (c : Cert) (rs : List Replay) (ss : Scales) (q : Rat) (k : Nat) : Option (List String) := do
+  let .ok rp := rs.getD k (.error (.other s!"no call {k}")) | Option.none
+  let (ts, ps) ← rp.peak
+  guard (ts.any fun p => rp.terms.contains p &&
+    (operandRows c [] p).any fun r => knownTerm c ss r && valueAt (scalePoint c ss) r == q)
+  pure ps
+
+/-- A divisor the core decides attained at its peak: op `g`'s forward terms, read without the divisor premise, peak at
+    a term of a forward call's attained reading (`peakAt`), a lower bound on the scale (`Cert.peakReplay`'s trust). The
+    value and that reading's premises. -/
+def peakScale (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat) (g : GOp) :
+    Option (Rat × List String) := do
+  let q ← (termsValue c rs ss ups j g true).toOption
+  pure (q, ← (recipeCalls c "F" j "forward").findSome? (peakAt c rs ss q))
+
+/-- A divisor the core decides attained: at its exact scale, else at its peak. -/
+def decidedScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (ups : Uppers) (j : Nat)
+    (g : GOp) : Option (Rat × List String) :=
+  exactScale c rs ex ss ups j g <|> peakScale c rs ss ups j g
+
 def scaleOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (ups : Uppers) (j : Nat)
     (g : GOp) : Checked Rat := do
-  match exactScale c rs ex ss ups j g with
+  match decidedScale c rs ex ss ups j g with
   | some (q, _) => pure q
   | Option.none => termsValue c rs ss ups j g false
 
@@ -302,7 +324,7 @@ def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r
     | some g =>
       if !needed.contains g.out then (needed, used) else
         let calls := (recipeCalls c "F" j "forward").filterMap fun k => (rs[k]?).bind Except.toOption
-        let rests := match exactScale c rs ex (ss.take j) ups j g with
+        let rests := match decidedScale c rs ex (ss.take j) ups j g with
           | some (_, ps) => ps ++ (calls.flatMap (forwardRests c g · true)).map (·.2)
           | Option.none => (calls.flatMap (forwardRests c g)).map (·.2)
         (g.ins ++ needed, rests ++ used)

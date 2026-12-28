@@ -167,6 +167,87 @@ def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : L
   guard (carries (← c.taggedValues (tag terms eff)) (← c.taggedValues (tag ts' eff')))
   pure (es, gone, ts', eff')
 
+/-- A claim term no row attains at op `g`'s forward use: it has rows, none attained (`readingAttained`). -/
+def unattainedTerm (c : Cert) (g : GOp) (claim : String) (i : Nat) : Bool :=
+  let rows := (variants g).flatMap fun v => readingRows g ((claimRows g "forward" claim).filter (·.term == i)) v none
+  !rows.isEmpty && !rows.any (readingAttained c g)
+
+/-- A node that reads an unattained claim term (`bad`): a `scale` by one, a claim with one, or a gain helper (whose
+    claim terms are not named). -/
+def unattainedRead (bad : String → Nat → Bool) : Expr → Bool
+  | .scale c _ (some i) _ => bad c.name i
+  | .claim c .. | .actingClaim c .. => (List.range c.terms.length).any (bad c.name)
+  | .effectiveCount .. | .sumGains .. | .updateGains .. | .propagationGain .. => true
+  | _ => false
+
+def isNone : Expr → Bool
+  | .none => true
+  | _ => false
+
+def _root_.TensorEngine.Rules.Args.entries : Args → List (String × Expr)
+  | .nil => []
+  | .cons n e rest => (n, e) :: rest.entries
+
+/-- The arguments `names` lists. -/
+def _root_.TensorEngine.Rules.Args.only (names : List String) : Args → Args
+  | .nil => .nil
+  | .cons n e rest => if names.contains n then .cons n e (rest.only names) else rest.only names
+
+mutual
+/-- `e` without the terms that read an unattained claim term (`unattainedRead`), through the positions where removing
+    them leaves a sublist of its terms (a claim's terms, a product's factors, a `cat`'s parts, a branch, a pruned set,
+    a `let` or `seq` body); `.none` where none is left. A claim keeps its attained terms whose arguments keep terms, and
+    only the arguments those read; a dropped argument has no effect. `none`: an unattained read elsewhere. That what is
+    left is a sublist of the terms is trusted, unproved, as `dropRoles`'. -/
+def _root_.TensorEngine.Rules.Expr.attainedPart (bad : String → Nat → Bool) : Expr → Option Expr
+  | .claim c args present => do
+    let args' ← args.attainedPart bad
+    let emptied := args'.entries.filterMap fun (n, e) => if isNone e then some n else Option.none
+    let kept := c.terms.zipIdx.filter fun (t, i) => !bad c.name i && t.all fun (n, _) => !emptied.contains n
+    let read := kept.flatMap fun (t, _) => t.map (·.1)
+    guard (args.entries.all fun (n, e) => read.contains n || !e.has Expr.effect)
+    pure (if kept.isEmpty then .none else .claim { c with terms := kept.map (·.1) } (args'.only read) present)
+  | .scale c n (some i) b =>
+    if bad c.name i then pure .none else (b.attainedPart bad).map fun b' => if isNone b' then .none else .scale c n (some i) b'
+  | .sum a b => do
+    let (a', b') := (← a.attainedPart bad, ← b.attainedPart bad)
+    pure (if isNone a' || isNone b' then .none else .sum a' b')
+  | .cat a b => do
+    let (a', b') := (← a.attainedPart bad, ← b.attainedPart bad)
+    pure (if isNone a' && isNone b' then .none else .cat a' b')
+  | .ite cond a b => do
+    let (a', b') := (← a.attainedPart bad, ← b.attainedPart bad)
+    pure (if isNone a' && isNone b' then .none else .ite cond a' b')
+  | .prune b => (b.attainedPart bad).map fun b' => if isNone b' then .none else .prune b'
+  | .letE n a b => do
+    guard (!a.has (unattainedRead bad))
+    pure (.letE n a (← b.attainedPart bad))
+  | .seq a b => do
+    guard (!a.has (unattainedRead bad))
+    pure (.seq a (← b.attainedPart bad))
+  | e => if e.has (unattainedRead bad) then none else some e
+
+def _root_.TensorEngine.Rules.Args.attainedPart (bad : String → Nat → Bool) : Args → Option Args
+  | .nil => some .nil
+  | .cons n e rest => do pure (.cons n (← e.attainedPart bad) (← rest.attainedPart bad))
+end
+
+/-- A forward reading the full witness does not attain, read without its unattained claim terms: the rule's attained
+    part (`Expr.attainedPart`), specialized and replayed as `replay` does. Its terms, each a lower bound on the output
+    where the part is witnessed (the rows' reading, trusted as the full witness's), and the witnesses' premises. `runs`
+    is a single run. -/
+def peakReplay (c : Cert) (g : GOp) (rt : Routing) (own : Own) (runs : List (Env × Expr)) :
+    Option (List (Exp × Exp) × List String) := do
+  let [(env, e)] := runs | Option.none
+  let e ← e.attainedPart (unattainedTerm c g)
+  let (e, chosen, branches) ← (((e.specialize env own []).run ([], [])).run.run' {}).toOption.bind Except.toOption
+  let reads := chosen ++ e.minimumReads.decided env own true
+  guard (e.linear [] && reads.all fun item => c.acceptsDecided (label item))
+  let used ← (usedExpr env [] e).all
+  let (ts, _) ← ((pairedTerms env e).run {}).toOption
+  guard (!ts.isEmpty)
+  pure (ts, ← witnesses c rt "forward" [e] (branchClaims branches ++ used).eraseDups)
+
 /-- The first of a lower replay's `conditions` (`lowerConditions`) not stated for op `g` (`none`: all are). -/
 def lowerUnmet (c : Cert) (g : GOp) (conditions : List String) : Option String :=
   conditions.find? (!conditionStated c [g.out] ·)
@@ -264,6 +345,9 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     -- a lower change replay the full reading does not attain reads its attained roles only (`lowerReplay`)
     let lowered := if lower && call.fn == "delta" && !blocked && full.isNone then
         lowerReplay c g rt channel kept read terms eff else Option.none
+    let peak := if call.fn == "forward" && !blocked && full.isNone then
+        peakReplay c g rt own runs
+      else Option.none
     let (exprs, skip, terms, eff) : List Expr × List String × List (Exp × Exp) × Effects := match lowered with
       | some (es, gone, ts', eff') => (es.map (·.2), gone, ts', eff')
       | Option.none => (taken, [], terms, eff)
@@ -298,7 +382,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
           pure (direct ++ claims ++ extra).eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups,
-        dropped := drops || lowered.isSome }
+        dropped := drops || lowered.isSome, peak }
     -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted
     if let some why := if lower then boundRead c rp else Option.none then throw (why.prefixed s!"call {k} ")
     pure rp

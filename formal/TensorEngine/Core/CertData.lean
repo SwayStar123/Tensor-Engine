@@ -560,6 +560,9 @@ structure Replayed where
   over : List String
   /-- A part was dropped (`Expr.dropOver`, `Expr.dropRoles`): its terms are a lower bound, not the change. -/
   dropped : Bool := false
+  /-- A forward reading not shown attained whole: its attained roles' terms and their witnesses' premises
+      (`peakReplay`). -/
+  peak : Option (List (Exp × Exp) × List String) := Option.none
 
 abbrev Replay := Checked Replayed
 

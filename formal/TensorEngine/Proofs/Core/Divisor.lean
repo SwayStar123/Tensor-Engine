@@ -203,11 +203,19 @@ theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
 
 /-! ### Forward values -/
 
+/-- A forward call of op `j` has an attained reading (`Replayed.peak`, `Cert.peakReplay`) with a term of its full
+    replay that reads `kn` scales only and is `q` at `x`. -/
+def PeakAt (c : Cert) (rs : List Replay) (j : ℕ) (x : ℕ → ℚ) (kn : ℕ → Bool) (q : ℚ) : Prop :=
+  ∃ k ∈ recipeCalls c "F" j "forward", ∃ rp ts ps, rs[k]? = some (.ok rp) ∧ rp.peak = some (ts, ps) ∧
+    ∃ p ∈ ts, p ∈ rp.terms ∧ ∃ r, operandRows c [] p = some r ∧ (∀ e ∈ r.1.form ++ r.2.form, kn e.1 = true) ∧
+      valueAt x r = q
+
 mutual
 /-- The greatest of the recipe forward terms that read known scales only (`kn`). Every known forward variable used has
     its derivation for its owner; an unknown one is read, with a nonnegative coefficient, at a bound on its scale
     (`UpperAt`), so a term reading one is at most the greatest; all other coefficients come from the solved point.
-    Terms read without the divisor premise (`decided`) peak at the op's exact scale in `ex` (`exactScale`). -/
+    Terms read without the divisor premise (`decided`) peak at the op's exact scale in `ex` (`exactScale`) or at a
+    term of an attained reading (`PeakAt`, `peakScale`). -/
 inductive ScaleAt (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : String → ℚ → Prop where
   | op (j : ℕ) (g : GOp) (decided : Bool) (terms : List (Row × Row)) (x : ℕ → ℚ) (kn : ℕ → Bool) (q : ℚ)
       (hg : c.ops[j]? = some g) (ht : forwardTerms c rs j g decided = .ok terms)
@@ -220,8 +228,8 @@ inductive ScaleAt (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : 
       (others : ∀ i, (∀ t, c.vars[i]? ≠ some ("F", t)) → x i = c.lp.at i)
       (attains : ∃ p ∈ terms, (∀ e ∈ p.1.form ++ p.2.form, kn e.1 = true) ∧ valueAt x p = q)
       (bounds : ∀ p ∈ terms, valueAt x p ≤ q)
-      (exact : decided = true → ∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧
-        formsValue c forms = some q) :
+      (exact : decided = true → (∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧
+        formsValue c forms = some q) ∨ PeakAt c rs j x kn q) :
       ScaleAt c rs ex g.out q
 
 /-- `u` bounds op output `t`'s scale: its exact scale, or the greatest of its forward terms read without the divisor
@@ -373,16 +381,57 @@ theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
         · simp [hf, ht, Except.toOption, hq, guard] at h
   · cases h
 
+/-- The core decides a divisor attained at its peak only where a term of a forward call's attained reading, in its full
+    replay and reading known scales, is the forward terms' largest at the point. That the reading's terms are lower
+    bounds is `Cert.peakReplay`'s trust (the attainment rows, `Expr.attainedPart`), not proved here. -/
+theorem peakScale_attained {j : ℕ} {g : GOp} {ps : List String} (h : peakScale c rs ss ups j g = some (q, ps)) :
+    termsValue c rs ss ups j g true = .ok q ∧ PeakAt c rs j (scalePoint c ss) (known c ss) q := by
+  simp only [peakScale, bind, Option.bind_eq_some_iff] at h
+  obtain ⟨q', hq, ps', hf, hp⟩ := h
+  simp only [pure, Option.some.injEq, Prod.mk.injEq] at hp
+  obtain ⟨rfl, rfl⟩ := hp
+  refine ⟨by cases ht : termsValue c rs ss ups j g true <;> simp_all [Except.toOption], ?_⟩
+  obtain ⟨k, hk, hpk⟩ := List.exists_of_findSome?_eq_some hf
+  simp only [peakAt, bind, Option.bind_eq_some_iff] at hpk
+  split at hpk
+  · rename_i rp hrp
+    obtain ⟨⟨ts, ps⟩, hpeak, hg⟩ := hpk
+    simp only [guard] at hg
+    split at hg
+    · rename_i hany
+      obtain ⟨p, hp, hpr⟩ := List.any_eq_true.mp hany
+      simp only [Bool.and_eq_true, List.contains_iff_mem, Option.any_eq_true] at hpr
+      obtain ⟨hmem, r, hr, hrk⟩ := hpr
+      simp only [Bool.and_eq_true, beq_iff_eq] at hrk
+      cases hg
+      have hrs : rs[k]? = some (.ok rp) := by
+        simp only [List.getD_eq_getElem?_getD] at hrp
+        cases hk' : rs[k]? <;> simp_all
+      exact ⟨k, hk, rp, ts, ps', hrs, hpeak, p, hp, hmem, r, hr, List.all_eq_true.mp hrk.1, hrk.2⟩
+    · cases hg
+  · cases hpk
+
 private theorem scaleOf_max {j : ℕ} {g : GOp} (h : scaleOf c rs ex ss ups j g = .ok q) :
     ∃ b terms, forwardTerms c rs j g b = .ok terms ∧ TermsSpec c ss ups terms q ∧
-      (b = true → ∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) := by
-  simp only [scaleOf] at h
+      (b = true → (∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) ∨
+        PeakAt c rs j (scalePoint c ss) (known c ss) q) := by
+  simp only [scaleOf, decidedScale] at h
   split at h
   · rename_i q' ps he
     cases h
-    obtain ⟨⟨forms, hl, hf⟩, ht⟩ := exactScale_attained he
-    obtain ⟨terms, h1, h2⟩ := termsValue_max ht
-    exact ⟨true, terms, h1, h2, fun _ => ⟨forms, ps, hl, hf⟩⟩
+    cases hx : exactScale c rs ex ss ups j g with
+    | some a =>
+      obtain ⟨q'', ps''⟩ := a
+      rw [hx] at he
+      cases he
+      obtain ⟨⟨forms, hl, hf⟩, ht⟩ := exactScale_attained hx
+      obtain ⟨terms, h1, h2⟩ := termsValue_max ht
+      exact ⟨true, terms, h1, h2, fun _ => .inl ⟨forms, ps, hl, hf⟩⟩
+    | none =>
+      rw [hx] at he
+      obtain ⟨ht, hpk⟩ := peakScale_attained (by simpa using he)
+      obtain ⟨terms, h1, h2⟩ := termsValue_max ht
+      exact ⟨true, terms, h1, h2, fun _ => .inr hpk⟩
   · obtain ⟨terms, h1, h2⟩ := termsValue_max h
     exact ⟨false, terms, h1, h2, by simp⟩
 
@@ -405,7 +454,9 @@ theorem scaleOf_sound {j : ℕ} {g : GOp} (hg : c.ops[j]? = some g) (ih : Shown 
     exact monotone_unknown (hu p hp hnot).1 he hv hk
   refine .op j g b terms (upperPoint c ss ups) (known c ss) q hg ht ?_
     (fun p hp e he t hv hk => (hm p hp e he t hv hk).1) (fun p hp e he t hv hk => ih.2 t _ (hm p hp e he t hv hk).2)
-    (fun i hi => (known_other hi).2) ⟨p, hp, List.all_eq_true.mp hk, ?_⟩ ?_ hx
+    (fun i hi => (known_other hi).2) ⟨p, hp, List.all_eq_true.mp hk, ?_⟩ ?_
+    (fun hb => (hx hb).imp id fun ⟨k, hk, rp, ts, ps, hrs, hpeak, p, hp, hmem, r, hr, hrk, hrv⟩ =>
+      ⟨k, hk, rp, ts, ps, hrs, hpeak, p, hp, hmem, r, hr, hrk, by rw [hkp r (List.all_eq_true.mpr hrk), hrv]⟩)
   · intro p _ e _ t hv hk
     rw [upperPoint_known hk]
     exact ih.1 _ _ (known_lookup hk hv)
