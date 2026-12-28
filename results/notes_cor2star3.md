@@ -138,3 +138,90 @@ any positive pivot is needed here; the relative constants can even be polynomial
 1+max m. This argument includes nonlinear gates and arbitrary overlapping relations.
 
 The statements above concern the **population**, not the empirical concentration theorem.
+
+## Extension to the empirical step (paper only)
+
+Here is a way to use the same compatible-table argument in the moment-free tracking proof.
+It uses the exact empirical Yang form and projected fluctuation lemma of the supplied paper,
+not a differentiability assumption on the gates. Work on D_R. Write ρ_o=√(ν/n_o) for a
+class's floor. Constants below can depend on the fixed finite list of tests and the tail order.
+All accuracy bounds hold for any fixed sufficiently small δ>0, with failure probability
+O_δ(ν^−s) for arbitrary s; absorb the finitely many constant factors by choosing δ smaller.
+
+1. **Relative continuity on compatible tables.** In one output class o of a prefix,
+let Σ, Σ' be in a fixed compact positive definite set with difference O(δ). Suppose compatible
+tables satisfy |A_ur|≤C m(u,r), |A'_ur−A_ur|≤Cδ(m(u,r)+ρ_o). For L of (3),
+
+       |L'(d)−L(d)| ≤ C'δ sum_j |d_j| (sum_{v in reads(s)} P(j,v) + ρ_o).             (4)
+
+   Indeed order by w=m+ρ_o and write a_l=w_l u_l in the greedy basis. The u_l stay bounded
+   and change by O(δ). In each Taylor term the factor prod w_l^α_l remains outside; the
+   remaining function of (u,Σ) is uniformly Lipschitz by one more density derivative (take
+   the convex hull of the covariance compactum). Terms forbidden by the path-jet argument
+   are identically zero for both sets of parameters. For allowed terms, the product on
+   the witnessing path is bounded by the m-product plus Cρ_o, since all weights are bounded.
+   Decompose d as before. Ordinary polynomial-growth row expectations are absolutely
+   Lipschitz in the parameters, with no path factor.
+
+2. **Freeze the entire empirical recursion, not a single source.** Keep only retained
+   rows as free coordinates, always inserting the others by row reconstruction. In each
+   class describe the retained conditional kernels by parameters λ: hat regressions and
+   standard deviations and the retained rows' shifts in the retained input bases. All
+   range in fixed boxes with scales bounded away from zero. For any Borel polynomial
+   test G(z;λ) smooth in λ at fixed z with polynomial bounds on its parameter derivatives,
+   write F_j(z_≤j;λ) for integration over the future retained coordinates in time order.
+   These functions have the same kind of bounds: integrate in *row* variables, using the
+   product of conditional densities and H=z−F_shift(z) for the past hats. Differentiating
+   inserts polynomially bounded factors; uniform integrability follows by expressing the
+   future as a triangular polynomially bounded function of past and Gaussian innovations.
+   For local domination use the inverse polynomial estimate as above at bounded past.
+   No compatibility is needed to define these kernels on the parameter box.
+
+   At the realized empirical parameters λ̂ we have
+
+       |Ave_o G(z;λ̂) − E_{λ̂}G| ≤ Cδρ_o.                                              (5)
+
+   Telescope Ave_o F_j−Ave_o F_{j−1} at that **same** λ̂. At j condition on the past, keep
+   the actual conditional means, scales and projection fixed, and apply the projected
+   fluctuation lemma uniformly to F_j at the actual new row as a function of its one
+   standardized innovation and the *free* λ. The new row argument is not varied with λ.
+   Now plug in λ̂, even for later parameters. The centred integral differs from F_{j−1}
+   only by the row scale factor √(1−P_ii). Gaussian density differentiation costs
+   P_ii times a polynomial of the past on P_ii≤1/2. Its average is O(1/n_o) by the
+   retained Gram floor and bounded empirical moments since P_ii≤C sum_r x_{r,i}²/n_o.
+   This is absorbed by δρ_o for large ν. These arguments are on the predictable good
+   events at each step, intersected at the end with λ̂ in the box. In particular (5)
+   does not need a simultaneous Gaussian coupling or a relative estimate for individual
+   terms of a partially integrated dual.
+
+3. **Induction.** Assume on the prefix the retained empirical covariances differ by O(δ),
+   and the empirical shifts have lifts A' as in (4) in every class. Their reduced
+   coefficients are then bounded by fixed reconstruction, so the boxes in (5) apply.
+   Step s extends the input Gram by (5) on products of inputs and ordinary continuity;
+   positive retained blocks stay uniformly nonsingular. The same argument for polynomial
+   tests gives bounded empirical moments (for each desired order include the finitely
+   many larger past orders used by its fluctuation and leverage estimates). The standard
+   leverage good event follows from fourth moments as in the supplied proof. Relations
+   at zero pivots are exact: each individual row of the previous retained coordinates on
+   the good events is absolutely continuous, by successive conditioning with positive
+   conditional variance. Thus each a.e. relation holds on all sampled rows. Gram–Schmidt
+   and the exact empirical Yang form give the next retained conditional kernel or the
+   reconstructed zero row.
+
+   More explicitly, to fit the new shift, apply (5) in i_s to the product of X_s with
+   d_retᵀ Σ̂⁻¹ Ĥ_ret on the opposite block, for a basis of directions d in its fixed
+   support. This test is smooth in parameters at fixed rows: recover hats by subtracting
+   shifts, and the covariance by the triangular hat recursion. Linearity gives error
+   Cδρ_{i_s}|d|. Its frozen expectation is L'(d) by Gaussian translation. Adding (4),
+   multiplying by γ_s, and using γ_sρ_{i_s}=ρ_{o_s}, separation gives a lift of the
+   *difference* with entries O(δ(m(s,r)+ρ_{o_s})). Add it to the population lift.
+   This represents the actual empirical shift because equality on every d is equality
+   after reduction by the reconstruction table. At a zero step the enlarged table is
+   compatible too: the empirical pairing is linear in the inputs and earlier pairings
+   pad by zero on later opposite members (exact empirical causality). Thus its reduced
+   row is the same linear combination of earlier reduced rows. Applying the table to
+   the population input functions therefore respects all output relations a.e. This
+   closes the induction, including arbitrary interleaving. The finite list of required
+   moment bounds can be chosen backwards from the last step. Finally (5) and absolute
+   continuity in the parameters give tracking of every fixed polynomially bounded
+   Borel test at every tail order.
