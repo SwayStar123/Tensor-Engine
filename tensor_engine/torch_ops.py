@@ -73,7 +73,8 @@ def _projection(w, n_out, transpose):
     """Contract against the first matrix axis. An empty side has one entry and no tensor axis."""
     shape = w.shape
     left, right = shape[:n_out], shape[n_out:]
-    matrix = w if len(left) == len(right) == 1 else w.reshape(math.prod(left), math.prod(right))
+    matrix = (w if len(left) == len(right) == 1 and w.layout is torch.strided and w.is_contiguous()
+              else w.reshape(math.prod(left), math.prod(right)))
     return (matrix, right) if transpose else (matrix.T, left)
 
 
@@ -85,7 +86,7 @@ def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: floa
     if rank != 1 or x.ndim == 0:
         x = x.flatten(-rank) if rank else x.unsqueeze(-1)
     y = x @ matrix
-    if len(kept) != 1:
+    if len(kept) != 1 or y.layout is not torch.strided:
         y = y.reshape(y.shape[:-1] + kept)
     return y * factor
 
