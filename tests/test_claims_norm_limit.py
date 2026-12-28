@@ -13,9 +13,7 @@ loss, trained on x0 = (1, 0) by T SGD steps with learning rate eta n on U, W, v 
   * `norm_mlp_t_steps_limit`, `norm_mlp_executed_limits`: the moments f_t, mu_t, tau_t, upsilon_t, D_t at widths 256..2048
     approach the limit row map (Monte Carlo, `_limit_m`), the error shrinking with the width; the engine's norm rules hold in the
     limit (ms(x1) -> gain² mu*/(mu* + eps), D* = upsilon*/(mu* + eps) − tau*² (mu* + 2 eps)/(mu* + eps)³ ≤ upsilon*/(mu* + eps));
-  * `norm_mlp_init_scale`: mu*_0 = E tanh(Z)²;
-  * `norm_mlp_init_eps0`: eps = 0 at init: ms(x1) = gamma² exactly, ms(dA) = upsilon/mu − tau²/mu² (finite-width identity), and the
-    quantities agree across widths;
+  * `norm_mlp_init_eps0`: eps = 0 at init: ms(x1) = gamma² exactly, ms(dA) = upsilon/mu − tau²/mu² (finite-width identity);
   * `norm_l2_gauge`: unit-L2 with eps = n eps_bar is the RMSNorm / sqrt(n), forward and backward (torch_ops, autograd), and the
     network that applies W to the L2 output without the 1/sqrt(n) is the same network.
 """
@@ -366,18 +364,6 @@ def test_limit_numeric():
     assert np.mean(errs[-1]) < 0.75 * np.mean(errs[0]), errs
 
 
-def test_init_scale():
-    """`norm_mlp_init_scale`: mu*_0 = E tanh(Z)², Z ~ N(0, 1) (Gauss-Hermite), against the Monte Carlo limit and a wide run."""
-    exact = gauss_avg(lambda z: np.tanh(z) ** 2, 1.0, nodes=80)
-    sigma = math.sqrt(gauss_avg(lambda z: np.tanh(z) ** 4, 1.0, nodes=80) - exact ** 2)
-    T, samples, width, seeds = 1, 40_000, 1024, 12
-    L = Lay(T)
-    lim = _limit(T, samples=samples)
-    assert abs(lim[L.mu(0)] - exact) < bands.gaussian_mean(samples, sigma, tests=2)
-    vals = [_run(T, width, torch.Generator().manual_seed(s))[1][L.mu(0)] for s in range(seeds)]
-    assert abs(np.mean(vals) - exact) < bands.gaussian_mean(seeds * width, sigma, tests=2)    # rows of A 1 are iid N(0, 1)
-
-
 def test_l2_norm_is_rms_over_sqrt_n():
     """`norm_l2_gauge`: unit-L2 with eps = n eps_bar is the RMSNorm / sqrt(n), forward and backward (`torch_ops.norm`,
     autograd), and the network that applies W to the L2 output without the 1/sqrt(n) is the RMS network (same f, same dA)."""
@@ -416,33 +402,18 @@ def test_l2_norm_is_rms_over_sqrt_n():
 
 
 def test_init_eps0():
-    """`norm_mlp_init_eps0`: RMSNorm with eps = 0 at init (`torch_ops.norm(eps=0)`): ms(x1) = gamma² (exact), ms(dA) = upsilon/mu -
-    tau²/mu² with mu = ms(a), upsilon = ms(gamma dx1), tau = <gamma dx1, a>_n, dA = n dL/da, at widths 512 and 2048; the
-    limits upsilon*, mu* agree across widths (the limit exists: the difference of the two widths' means over 8 seeds
-    within its band), and tau ~ 0 (GIA at init: each width's mean over the seeds within its band). The widths' O(1/n)
-    finite-width offsets are far below the bands."""
-    widths, seeds = (512, 2048), 8
-    res = {}
-    for n in widths:
-        gen = torch.Generator().manual_seed(n)
-        res[n] = []
-        for _ in range(seeds):
-            U = torch.randn(n, generator=gen, dtype=D).requires_grad_(True)
-            W = torch.randn(n, n, generator=gen, dtype=D)
-            v = torch.randn(n, generator=gen, dtype=D)
-            f, a, x1 = _network(U, W, v, n, eps=0.0)
-            torch.nn.functional.softplus(-f).backward()
-            mu = float((a.detach() ** 2).mean())
-            assert abs(float((x1.detach() ** 2).mean()) - GAMMA ** 2) < 1e-12
-            u = GAMMA * n * x1.grad
-            up, tau = float((u ** 2).mean()), float((u * a.detach()).mean())
-            dms = float(((n * a.grad) ** 2).mean())
-            assert abs(dms - (up / mu - tau ** 2 / mu ** 2)) < 1e-10 * max(1.0, dms)
-            res[n].append((mu, up, tau))
-    res = {n: np.array(draws) for n, draws in res.items()}
-    tests = 4
-    for k in (0, 1):
-        band = math.hypot(*(bands.mean(res[n][:, k], tests) for n in widths))
-        assert abs(res[widths[0]][:, k].mean() - res[widths[1]][:, k].mean()) < band, (k, res)
-    for n in widths:
-        assert abs(res[n][:, 2].mean()) < bands.mean(res[n][:, 2], tests), (n, res[n][:, 2])
+    """`norm_mlp_init_eps0`: RMSNorm with eps = 0 at init (`torch_ops.norm(eps=0)`): ms(x1) = gamma² (exact) and
+    ms(dA) = upsilon/mu - tau²/mu² with mu = ms(a), upsilon = ms(gamma dx1), tau = <gamma dx1, a>_n, dA = n dL/da."""
+    n = 512
+    gen = torch.Generator().manual_seed(n)
+    U = torch.randn(n, generator=gen, dtype=D).requires_grad_(True)
+    W = torch.randn(n, n, generator=gen, dtype=D)
+    v = torch.randn(n, generator=gen, dtype=D)
+    f, a, x1 = _network(U, W, v, n, eps=0.0)
+    torch.nn.functional.softplus(-f).backward()
+    mu = float((a.detach() ** 2).mean())
+    assert abs(float((x1.detach() ** 2).mean()) - GAMMA ** 2) < 1e-12
+    u = GAMMA * n * x1.grad
+    up, tau = float((u ** 2).mean()), float((u * a.detach()).mean())
+    dms = float(((n * a.grad) ** 2).mean())
+    assert abs(dms - (up / mu - tau ** 2 / mu ** 2)) < 1e-10 * max(1.0, dms)

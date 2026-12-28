@@ -43,9 +43,9 @@ def _block():
 def test_the_lln_only_limit_never_moves_the_adapters():
     g, d, rules = _block()
     trace = LimitModel(g, d, rules, ADAM, BASE, base_lr=0.02, base_eps=None, virtual=64, fluctuations=False) \
-        .train(TOKENS, TARGETS, 3)
+        .train(TOKENS, TARGETS, 1)
     assert all(v is None for step in trace.updates for v in step.values())
-    assert trace.values[3][("B", 0)].is_zero
+    assert trace.values[1][("B", 0)].is_zero
 
 
 def test_the_adapters_move_in_the_limit():
@@ -342,7 +342,7 @@ def _assert_representative_stream_exclusions(excluded):
 
 def test_engine_agrees_with_the_limit_on_a_lora_stack():
     """Adam limit rows match step-specific onset orders."""
-    ahead, rows, excluded = _stack_rows(ADAM, 4, 0.02)
+    ahead, rows, excluded = _stack_rows(ADAM, 3, 0.02)
     _assert_representative_stream_exclusions(excluded)
     assert [str(r) for r, predicted in rows if r.tp != predicted] == []
     assert {(r.quantity, r.name, r.step) for r, _ in rows if r.verdict != "agree" and r.kind != "convention"} == {

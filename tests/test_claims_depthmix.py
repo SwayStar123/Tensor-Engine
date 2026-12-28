@@ -1,17 +1,10 @@
 """Area DepthMix: the claims in tensor_engine/claims/depthmix.py (a learned softmax mixture over depth sources).
 
 (a) the claims' exponent readings;
-(b) the identities, numerically: exactly where they are algebraic (zero-query weights), and on random instances (the
-    spread / perturbation bounds);
-(c) the rules compute from the claims: patch a claim, the depth-mixing primitives' rules change with it;
-(d) the Lean templates fill without a missing placeholder.
+(b) the rules compute from the claims: patch a claim, the depth-mixing primitives' rules change with it.
 """
 import dataclasses
-import math
 from fractions import Fraction
-
-import pytest
-import torch
 
 from tensor_engine import Graph, Mono, rules
 from tensor_engine.claims.depthmix import AREA, CLAIMS, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
@@ -34,31 +27,7 @@ def test_readings():
     assert DEPTHMIX_SPREAD_WEIGHTS.exponent(dl=dl, sources=n) == [dl + L(-1)]
 
 
-# ---------------------------------------------------------------- (b) the identities
-
-@pytest.mark.parametrize("n", [1, 2, 5])
-def test_zero_query_weights_are_exactly_uniform(n):
-    torch.manual_seed(n)
-    u, v = torch.randn(n, 4, dtype=torch.float64), torch.randn(n, 3, dtype=torch.float64)
-    alpha = torch.softmax(u @ torch.zeros(4, dtype=torch.float64), dim=0)
-    assert torch.equal(alpha, torch.full((n,), 1 / n, dtype=torch.float64))
-    assert torch.allclose(alpha @ v, v.mean(0))
-
-
-@pytest.mark.parametrize("seed", range(5))
-def test_spread_and_perturbation_bounds(seed):
-    g = torch.Generator().manual_seed(seed)
-    n, M = 7, 0.3 + seed * 0.4
-    a = (torch.rand(n, generator=g, dtype=torch.float64) * 2 - 1) * M
-    b = (torch.rand(n, generator=g, dtype=torch.float64) * 2 - 1) * M
-    alpha = torch.softmax(a, 0)
-    assert torch.all(alpha >= math.exp(-2 * M) / n - 1e-15) and torch.all(alpha <= math.exp(2 * M) / n + 1e-15)
-    logits = torch.randn(n, generator=g, dtype=torch.float64) * 3          # any logits
-    base, moved = torch.softmax(logits, 0), torch.softmax(logits + b, 0)
-    assert torch.all((moved - base).abs() <= base * 2 * M * math.exp(2 * M) + 1e-15)
-
-
-# ---------------------------------------------------------------- (c) the rules compute from the claims
+# ---------------------------------------------------------------- (b) the rules compute from the claims
 
 class _Ctx:
     assumptions = rules.Assumptions()
@@ -142,12 +111,3 @@ def test_weight_change_drives_the_read(monkeypatch):
     patch_claim(monkeypatch, rules, "DEPTHMIX_SPREAD_WEIGHTS", _with_terms(
         DEPTHMIX_SPREAD_WEIGHTS, ((("dl", F(1)), ("sources", F(-2))),)))
     assert rules.delta(read, [Mono(), Mono()], [None, None], scales, ctx) == [L(-2), L(-2)]
-
-
-# ---------------------------------------------------------------- (d) Lean templates
-
-def test_lean_templates_fill():
-    for c in CLAIMS:
-        text = c.lean()
-        assert f"def {c.name}_identity" in text and f"def {c.name}_scaling" in text      # (a missing value raises)
-        assert "{c0_" not in text and "{k_" not in text

@@ -36,11 +36,11 @@ REMOVED_VOCABULARY = tuple("".join(parts) for parts in (
     ("Domi", "nance"), ("fixed", "_dominant_"), ("SDE", "_NORMALISER"), ("SDE", "_LEARNING_RATE")))
 
 
-def removed_vocabulary_in(root: Path, skip: Path | None = None) -> list[str]:
-    """`root`'s text files (but `skip` and the goldens) holding removed vocabulary, with the word."""
+def removed_vocabulary_in(root: Path) -> list[str]:
+    """`root`'s text files (but the goldens) holding removed vocabulary, with the word."""
     found = []
     for path in root.rglob("*"):
-        if not path.is_file() or "tests/golden" in path.as_posix() or path == skip:
+        if not path.is_file() or "tests/golden" in path.as_posix():
             continue
         try:
             content = path.read_text(encoding="utf-8")

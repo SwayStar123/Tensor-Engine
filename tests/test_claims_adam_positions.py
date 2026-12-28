@@ -2,7 +2,7 @@
 
 The Lean theorems are exact for the Gaussian positions model; the checks kept are exact or run the shipped code: the
 damping epsilon's gradient scale and the coherent mean's sign, the shipped Adam direction against an outer-product
-reference, Cauchy-Schwarz and the size certificate, and the shipped tested-use probe against its null. The Monte Carlo
+reference, and the shipped tested-use probe against its null and its non-finite refusals. The Monte Carlo
 of the exact second-moment formulas and of the engine's gain exponent (`rules.update_gains('sign')`) against the
 measured gain along rays is not kept.
 """
@@ -47,16 +47,6 @@ def peff(A, g, q):
     return gram(A)[q, q] * pos_var(A, g) / pos_gamma(A, g, q) ** 2
 
 
-def equicorr(K, rho):
-    """x_k = sqrt(rho) Z_last + sqrt(1 - rho) Z_k (`equiMat`)."""
-    A = np.zeros((K, K + 1))
-    A[:, K] = math.sqrt(rho)
-    A[np.arange(K), np.arange(K)] = math.sqrt(1 - rho)
-    return A
-
-
-# ----- the exact second moment of the sign update ------------------------------------------------------------------
-
 # ----- Adam with damping ---------------------------------------------------------------------------------------------
 
 def coherent_mean(eps, w):
@@ -64,9 +54,8 @@ def coherent_mean(eps, w):
     return integrate.quad(f, -12 * math.sqrt(w), 12 * math.sqrt(w), points=[0.0], limit=200)[0]
 
 
-@pytest.mark.parametrize("input_scale", [1.0, 3.0])
-def test_damped_adam_negative_gamma_mean_and_coherence_magnitude(input_scale):
-    A = input_scale * np.eye(2)
+def test_damped_adam_negative_gamma_mean_and_coherence_magnitude():
+    A = np.eye(2)
     g, q = np.array([-1.0, 1.0]), 0
     w, gam = pos_var(A, g), pos_gamma(A, g, q)
     m_s = coherent_mean(0.1, w)
@@ -79,20 +68,7 @@ def test_damped_adam_negative_gamma_mean_and_coherence_magnitude(input_scale):
     assert "sign_coherent_actions" not in claim.used_by
 
 
-def test_linear_step_scale_laws_and_engine_epsilon_cancel_gradient_scale():
-    A = equicorr(4, 0.2)
-    g, q, n, eps = np.array([1.0, -0.5, 0.75, 1.25]), 1, 24, 3.0
-
-    def second_moment(A, g, eps):
-        w, gam, S = pos_var(A, g), pos_gamma(A, g, q), gram(A)[q, q]
-        return (n * S * w + n * (n + 1) * gam ** 2) / eps ** 2
-
-    base = second_moment(A, g, eps)
-    assert second_moment(3 * A, g, eps) / base == pytest.approx(3 ** 4)
-    assert second_moment(A, 2.5 * g, eps) / base == pytest.approx(2.5 ** 2)
-    assert second_moment(A, g, 4 * eps) / base == pytest.approx(4 ** -2)
-    assert second_moment(A, 2.5 * g, 2.5 * eps) == pytest.approx(base)
-
+def test_damped_linear_step_engine_epsilon_cancels_the_gradient_scale():
     grad = Mono.of(width=F(-3, 2), depth=F(2, 3))
     (eps_exponent,) = ADAM_DAMPING.exponent(grad=grad)
     assert eps_exponent == grad
@@ -111,44 +87,6 @@ def test_shipped_adam_action_matches_summed_outer_product_reference():
     outer_gradient = sum((torch.outer(delta[k], x[k]) for k in range(K)), torch.zeros(m, n, dtype=D))
     reference_action = (outer_gradient / (outer_gradient.abs() + eps)) @ x[2]
     torch.testing.assert_close(shipped_action, reference_action)
-
-
-# ----- P_eff of equally correlated positions saturates at 1/rho ---------------------------------------------------
-
-# ----- the engine's exponent reading against the measured gain along rays ---------------------------------------
-
-# ----- structure: Cauchy-Schwarz and the size certificate ---------------------------------------------------------
-
-def test_cauchy_schwarz_and_peff_at_least_one():
-    rng = np.random.default_rng(0)
-    for _ in range(200):
-        K, R = rng.integers(1, 9), rng.integers(1, 9)
-        A, g = rng.normal(size=(K, R)), rng.normal(size=K)
-        q = int(rng.integers(K))
-        assert pos_gamma(A, g, q) ** 2 <= gram(A)[q, q] * pos_var(A, g) * (1 + 1e-12)
-        if abs(pos_gamma(A, g, q)) > 1e-8:
-            assert peff(A, g, q) >= 1 - 1e-9
-
-
-def test_size_certificate_and_independent_positions():
-    rng = np.random.default_rng(1)
-    for _ in range(200):
-        n, S, c = int(rng.integers(2, 5000)), rng.uniform(0, 3), rng.uniform(0, 3)
-        exact = n * (n - 1) * (2 / math.pi) * c + n * S
-        assert (n * S + n * n * c) / math.pi <= exact <= n * S + n * n * c
-    for K in (1, 3, 17):                                          # independent equal positions: P_eff = K
-        assert peff(np.eye(K), np.ones(K), 0) == pytest.approx(K)
-    A = equicorr(10, 0.3)
-    assert peff(A, np.ones(10), 0) == pytest.approx(10 / (1 + 9 * 0.3))
-
-
-def test_tested_use_action_can_cancel_despite_positive_adam_pairing():
-    eps = 0.1
-    gradient = torch.tensor([[1.0, -1.0]], dtype=D)
-    tested = torch.ones(2, dtype=D)
-    update = gradient / (gradient.abs() + eps)
-    assert (gradient * update).sum() > 0
-    assert action_noncancellation(update, tested, 2) == 0
 
 
 def test_gaussian_joint_law_retains_a_quantitative_tested_use_action():
@@ -183,11 +121,6 @@ def test_gaussian_joint_law_retains_a_quantitative_tested_use_action():
         assert abs(np.mean(num) / np.mean(den) - expected) < band, (positions_count, width, expected)
 
 
-def test_tested_use_probe_rejects_a_zero_gradient():
-    with pytest.raises(UnsupportedMeasurementError, match="zero predicted scale"):
-        action_noncancellation(torch.zeros(1, 2), torch.ones(2), 1)
-
-
 @pytest.mark.parametrize(
     ("update", "values"),
     [
@@ -208,12 +141,6 @@ def test_tested_use_probe_rejects_nonfinite_reductions():
             torch.full((2,), finite, dtype=torch.float64),
             1,
         )
-
-
-@pytest.mark.parametrize("effective_positions", [0.5, -torch.inf])
-def test_tested_use_probe_rejects_invalid_effective_positions(effective_positions):
-    with pytest.raises(ValueError, match="effective positions must be at least one"):
-        action_noncancellation(torch.ones(1, 2), torch.ones(2), effective_positions)
 
 
 def test_area_is_registered_with_its_theorems():

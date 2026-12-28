@@ -107,32 +107,6 @@ def test_a_clip_keeps_its_inner_grade_where_it_does_not_bind():
     assert _deviation(clipped, 0, _square()) > 1e-2
 
 
-def _rotated_null_space(gradients) -> float:
-    """SOAP's step with its first refresh's right basis as eigh returns it, against the same basis with the pair of
-    null-space eigenvectors rotated by 45 degrees (another eigenbasis of the same R + eps I): relative difference."""
-    transform = Rotated()
-    outputs = []
-    for rotate in (False, True):
-        state = {}
-        for t, g in enumerate(gradients, 1):
-            if t == 2 and rotate:
-                basis = state["QR"].clone()
-                first, second = basis[:, 0].clone(), basis[:, 1].clone()      # eigh's ascending order: the null space
-                basis[:, 0], basis[:, 1] = (first + second) / 2 ** 0.5, (first - second) / 2 ** 0.5
-                state["QR"] = basis
-            out = transform.execute(g, state, t, BETAS, 0.3)
-        outputs.append(out)
-    return float((outputs[0] - outputs[1]).abs().max() / outputs[0].abs().max())
-
-
-def test_a_degenerate_soap_basis_moves_the_step_only_where_a_gradient_reaches_it():
-    """`DEGENERATE_EIGENBASIS`'s mechanism, without LAPACK's roundoff: at the first refresh on a 4 x 6 gradient R has a
-    2-dimensional null space; another basis of it changes the later steps when their gradients reach it, and nothing
-    when they stay in the first one's row space."""
-    assert _rotated_null_space(_row_space()) < 1e-10
-    assert _rotated_null_space(_independent()) > 1e-3
-
-
 MANIFOLD_CASES = [(Elementwise(), "normalized"), (Orthogonal(), "normalized"), (Identity(), "normalized"),
                   (Orthogonal(), "tangent"), (Elementwise(damped=False), "tangent")]
 

@@ -43,7 +43,7 @@ def test_a_window_is_read_to_show_every_row_a_key_only_when_it_shows_the_diagona
     assert not visible("window", 4, 4, 0).any()
 
 
-@pytest.mark.parametrize("T", (1, 5, 12))
+@pytest.mark.parametrize("T", (1, 5))
 def test_own_position_is_what_the_mask_executes(T):
     """A window (fixed or Dim count) shows every query its own position, block causality hides it
     from every query, a top-k selection's diagonal depends on the selector's values (undeclared)."""

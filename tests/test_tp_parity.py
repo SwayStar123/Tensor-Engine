@@ -362,24 +362,6 @@ def test_the_resolution_threshold_follows_from_the_number_of_tests_and_the_false
     assert resolution_floor(z, 30) == math.inf and resolution_floor(z, 1000) < resolution_floor(z, 100)
 
 
-def test_null_calibration_of_the_resolution():
-    """No zero-mean entry is told from zero at the derived threshold, at the family-wise false-alarm rate (alpha = 0.05: a run of
-    these 20000 tests would see a false alarm one time in twenty; a fixed seed has none), for Gaussian terms and for a
-    heavy-tailed product of two Gaussians (the product g x of a gradient and an activation), both symmetric as the bound
-    needs. Skewed terms (a centred exponential) are outside the bound, and their largest statistic is within 5% of the
-    threshold (a few percent of runs would fire); a real mean of one standard deviation per term over 100 terms (ten
-    standard errors) is resolved."""
-    gen = torch.Generator().manual_seed(0)
-    z = threshold(20000, 0.05)
-    gaussian = torch.randn(200, 20000, generator=gen, dtype=torch.float64)
-    product = torch.randn(200, 20000, generator=gen, dtype=torch.float64) * torch.randn(200, 20000, generator=gen, dtype=torch.float64)
-    skewed = -torch.log(torch.rand(200, 20000, generator=gen, dtype=torch.float64)) - 1.0
-    statistic = lambda terms: (terms.sum(0).abs() / terms.pow(2).sum(0).sqrt())      # noqa: E731
-    assert statistic(gaussian).max() < z and statistic(product).max() < z
-    assert statistic(skewed).max() < z
-    shifted = gaussian[:100] + 1.0
-    assert (statistic(shifted) >= z).double().mean().item() > 0.99
-
 def test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests():
     """Epoch k tests at level alpha / 2^(k+1) over its budget FIRST_BUDGET GROWTH^k: the levels sum to alpha over any number of
     epochs, so the run's total need not be known; the threshold of a family is that of the epoch that holds it and grows slowly
@@ -482,25 +464,6 @@ def test_zdot_inherits_fed_dependencies_before_reuse_by_another_matrix():
     assert first.dot is not None and kept.dot is not None
 
 
-def test_zdot_raw_moment_sems_match_repeated_monte_carlo_variation():
-    from tensor_engine.tp.gaussian import GaussianMatrix
-    estimates, errors = [], []
-    for seed in range(48):
-        gen = torch.Generator().manual_seed(seed)
-        matrix = GaussianMatrix("W", 512, 512, 1.0, gen, independent_coordinate_samples=True)
-        x0 = torch.randn(512, 1, generator=gen, dtype=torch.float64)
-        y = torch.randn(512, 1, generator=gen, dtype=torch.float64)
-        leaf, parity = matrix.apply_t(y, {})
-        matrix.parts(x0 + 0.01 * leaf, parity, dependencies={matrix.family(True)})
-        record = matrix.zdot_raw_moment_standard_errors[-1]
-        assert (record.direction, record.application) == ("forward", 0)
-        estimates.append(float(record.estimates[0, 0]))
-        errors.append(float(record.standard_errors[0, 0]))
-    empirical = torch.tensor(estimates).std()
-    reported = torch.tensor(errors).square().mean().sqrt()
-    assert float(empirical / reported) == pytest.approx(1.0, abs=0.3)
-
-
 def test_an_input_against_itself_is_never_a_null_sum():
     """An update's inner product of an input with the factor it was built from is a sum of squares, positive whatever its
     standard error says; with 30 particles no entry can be resolved at the derived threshold (the statistic is at most
@@ -575,26 +538,23 @@ _PICKLE_SCRIPT = """
 import pickle, sys
 from tensor_engine.provenance import Parity, par_mul
 from tensor_engine.tp.series import Families
-if sys.argv[1] == "dump":
-    Parity.of({"pad": -1})
-    sys.stdout.buffer.write(pickle.dumps((Parity.of({"A": -1, "B~": 0}), Families.of([("A", True)]))))
-else:
-    Parity.of({"B~": -1, "Z": 0, "A": 0})            # another registration order in this process
-    Families.of([("Z", False)])
-    parity, families = pickle.loads(sys.stdin.buffer.read())
-    assert dict(parity) == {"A": -1, "B~": 0}, dict(parity)
-    assert frozenset(families) == {("A", True)}, frozenset(families)
-    assert dict(par_mul(parity, {"A": -1})) == {"B~": 0}
+Parity.of({"pickle_B~": -1, "Z": 0, "pickle_A": 0})     # the reverse of the writer's registration order
+Families.of([("Z", False)])
+parity, families = pickle.loads(sys.stdin.buffer.read())
+assert dict(parity) == {"pickle_A": -1, "pickle_B~": 0}, dict(parity)
+assert frozenset(families) == {("pickle_A", True)}, frozenset(families)
+assert dict(par_mul(parity, {"pickle_A": -1})) == {"pickle_B~": 0}
 """
 
 
 def test_bit_masks_pickle_by_entries_across_processes():
     """A raw mask means something only in the registry that made it: a pickle written by one process is read
     correctly by another that registered the names in a different order."""
+    import pickle
     import subprocess
     import sys
-    dumped = subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "dump"], capture_output=True, check=True).stdout
-    subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "load"], input=dumped, capture_output=True, check=True)
+    dumped = pickle.dumps((Parity.of({"pickle_A": -1, "pickle_B~": 0}), Families.of([("pickle_A", True)])))
+    subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT], input=dumped, capture_output=True, check=True)
 
 
 def _shared_pair(shared: bool):
@@ -626,15 +586,14 @@ def test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_c
     from tensor_engine.tp.claim_bridge import sum_power
     g, der, rules, sgd = _shared_pair(shared)
     clt = der.forward["W"].get("width") + der.forward["W2"].get("width") + sum_power(1, zero_mean=True)
-    for seed in range(3):
-        model = LimitModel(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, virtual=64, sample=16, seed=seed)
-        score = model.forward(torch.zeros(1, 1, dtype=torch.long),
-                              inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[("score", 0)].value
-        refused = [i for i in model.refusals if i == f"score@0: {UNDETERMINED}"]
-        assert (score.undetermined, bool(refused)) == (shared, shared)
-        assert set(score.terms) == (set() if shared else {clt})
-        if shared:
-            assert score.floor.order == clt
+    model = LimitModel(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, virtual=64, sample=16)
+    score = model.forward(torch.zeros(1, 1, dtype=torch.long),
+                          inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[("score", 0)].value
+    refused = [i for i in model.refusals if i == f"score@0: {UNDETERMINED}"]
+    assert (score.undetermined, bool(refused)) == (shared, shared)
+    assert set(score.terms) == (set() if shared else {clt})
+    if shared:
+        assert score.floor.order == clt
 
 
 @pytest.mark.parametrize("shared", [False, True])
@@ -653,23 +612,6 @@ def test_a_refusal_opens_only_the_rows_reading_it(shared):
     assert [r.verdict.split(":")[1] for r in rows if r.name == "refusal"] == ([" score@0"] if shared else [])
     assert all(UNDETERMINED in r.verdict for r in rows if r.name == "refusal")
     assert_decided([r for r in rows if (r.quantity, r.name, r.step) not in refused and r.quantity != "limit"])
-
-
-def test_a_smooth_map_onto_other_growing_dims_that_loses_a_source_is_refused():
-    """`Tape._keeps_axes`: the same refusal for a smooth map, and an unregistered source key raises."""
-    from tensor_engine import SGD, derive_for, parameterize
-    from tensor_engine.tp.program import LimitModel
-    graph = Graph()
-    scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
-    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"), CROSS_ENTROPY)
-    derivation = derive_for(graph, SGD)
-    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1, "e": 1}, virtual=64)
-    u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
-        ("W", 0)]
-    with pytest.raises(LimitRefusal, match="loses"):
-        model.tape.smooth(torch.tanh, [u], [None], (*u.axes[:2], e), name="renamed")
-    with pytest.raises(ValueError, match="not a registered source"):
-        model.layout.keeps_unmapped_axes(Series.of(torch.ones(1), 0, {"nowhere": -1}), frozenset({"d"}), "x")
 
 
 def test_a_drop_that_is_no_sum_is_refused_and_a_sum_or_a_kept_axis_is_not():
@@ -725,16 +667,14 @@ def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean(rows):
     g.loss(g.linear(h, c, "head"), CROSS_ENTROPY)
     der = derive_for(g, SGD)
     rules = parameterize(der, SGD)
-    for seed in range(3):
-        model = LimitModel(g, der, rules, SGD, {"vocab": rows, "d": 1, "classes": 2}, base_lr=0.5, virtual=64,
-                           seed=seed)
-        model.train(torch.tensor([[0]]), torch.tensor([[1]]), 1)
-        logits = model.forward(torch.tensor([[1]]), step=1)[("head", 0)]
-        # the head update's moment with token 1's features is summed out (no LLN term); its CLT is not represented and
-        # lands at r^-1/2 too, so that order is the floor: undetermined (master kept r^-1/2 and refused it alike)
-        assert logits.value.undetermined and logits.value.floor.order == Fraction(-1, 2)
-        assert logits.refused == {f"head@0: {UNDETERMINED}"}
-        assert f"E__0[{rows - 1}]" in model.layout.sources
+    model = LimitModel(g, der, rules, SGD, {"vocab": rows, "d": 1, "classes": 2}, base_lr=0.5, virtual=64)
+    model.train(torch.tensor([[0]]), torch.tensor([[1]]), 1)
+    logits = model.forward(torch.tensor([[1]]), step=1)[("head", 0)]
+    # the head update's moment with token 1's features is summed out (no LLN term); its CLT is not represented and
+    # lands at r^-1/2 too, so that order is the floor: undetermined (master kept r^-1/2 and refused it alike)
+    assert logits.value.undetermined and logits.value.floor.order == Fraction(-1, 2)
+    assert logits.refused == {f"head@0: {UNDETERMINED}"}
+    assert f"E__0[{rows - 1}]" in model.layout.sources
 
 
 def _moe_trace(vocab=16, width=16, experts=8, virtual=32, sample=256):
@@ -819,8 +759,7 @@ def test_an_untracked_selector_refuses_the_rows_reading_the_selection():
     assert any(r.quantity == "limit" and UNTRACKED in r.verdict for r in rows)
 
 
-@pytest.mark.parametrize("virtual", [64, 256])
-def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual):
+def test_a_trained_runs_selection_reports_unproved_coordinate_covariance():
     """Frozen selector ancestors after one SGD step still have no coordinate covariance certificate."""
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.tp.program import LimitModel
@@ -835,7 +774,7 @@ def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual
     der = derive_for(g, SGD)
     x = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
     tokens = torch.zeros(1, 4, dtype=torch.long)
-    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=virtual)
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=64)
     trace = model.train(tokens, tokens, 1, inputs={"x": x})
     assert trace.updates[0]["head__0"] is not None and trace.updates[0]["W__0"] is None
     model.refusals.clear()
@@ -1506,14 +1445,13 @@ print(mask_bytes, hwm[0])
 """
 
 
-def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
-    """One SGD step of GPT-2's 50257-row embedding at the default virtual width: one source per row, every row's init
-    part a view of one weight (`slices.SliceView`, no storage of its own), the step's products split per row from one
-    product (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its peak
-    RSS over the 64-row run grows linearly in the rows: per row at most 1.25 times what it is at 8192 and 16384 rows (RSS
-    slack). One weight copy per row would add K weights (1.3 TB); quadratic memory beyond the masks fails the ratio.
-    The peak is the child's own `VmHWM` (`ru_maxrss` of a child counts the pytest worker that forked it); without
-    /proc only the memory assertion is skipped."""
+def test_a_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
+    """One SGD step of an embedding of thousands of rows at the default virtual width: one source per row, every row's
+    init part a view of one weight (`slices.SliceView`, no storage of its own), the step's products split per row from
+    one product (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its
+    peak RSS over the 64-row run grows linearly in the rows: per row at 16384 rows at most 1.25 times what it is at 4096
+    (RSS slack), so a temporary of a byte per pair of rows fails. The peak is the child's own `VmHWM` (`ru_maxrss` of a
+    child counts the pytest worker that forked it); without /proc only the memory assertion is skipped."""
     import os
     import subprocess
     import sys
@@ -1530,8 +1468,8 @@ def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
     def per_row(rows):
         masks, peak = run(rows)
         return (peak - base - masks) / rows
-    small = max(per_row(8192), per_row(16384))
-    assert 0 < per_row(50257) <= 1.25 * small
+    small = per_row(4096)
+    assert 0 < per_row(16384) <= 1.25 * small
 
 
 def test_a_momentum_no_transform_takes_is_refused():

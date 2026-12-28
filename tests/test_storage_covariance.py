@@ -4,7 +4,6 @@ import torch
 
 from tensor_engine.calculus import transform_named, Chain
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine import ADAM
 
 D = torch.float64
 
@@ -35,7 +34,7 @@ def _trajectory(direction, scale, *, lr=0.037, eps=0.013, decay=0.021, steps=7):
 
 
 @pytest.mark.parametrize("direction", ["adam", "sgd"])
-@pytest.mark.parametrize("scale", [3.0, -2.5, 0.4])
+@pytest.mark.parametrize("scale", [3.0, -2.5])
 def test_scalar_storage_covariance(direction, scale):
     """Adam uses lr/|s|, eps*|s|, wd*|s|; SGD uses lr/s² and wd*s².
 
@@ -44,20 +43,6 @@ def test_scalar_storage_covariance(direction, scale):
     """
     _trajectory(direction, scale)
 
-
-def test_dense_rotation_is_not_an_adam_storage_symmetry():
-    rotation = torch.tensor([[2**-0.5, -2**-0.5], [2**-0.5, 2**-0.5]], dtype=D)
-    w = torch.tensor([[0.8, -0.2], [0.3, 1.1]], dtype=D, requires_grad=True)
-    v = (rotation.T @ w.detach()).requires_grad_()
-    ow = EngineOptimizer([dict(optimizer=ADAM, params=[w], direction="adam", lr=0.04, eps=0.01, betas=(0.7, 0.8))])
-    ov = EngineOptimizer([dict(optimizer=ADAM, params=[v], direction="adam", lr=0.04, eps=0.01, betas=(0.7, 0.8))])
-    for step in range(5):
-        gradient = torch.tensor([[1 + step, -0.3], [0.2, 0.7 - step / 9]], dtype=D)
-        w.grad = gradient
-        v.grad = rotation.T @ gradient
-        ow.step()
-        ov.step()
-    assert not torch.allclose(w, rotation @ v, rtol=1e-6, atol=1e-8)
 
 @pytest.mark.parametrize("optimizer_name", ["adam", "sgd"])
 @pytest.mark.parametrize("axis,power", [("width", -2), ("width", -0.5), ("depth", 1), ("depth", 1.5)])

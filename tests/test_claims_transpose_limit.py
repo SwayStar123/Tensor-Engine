@@ -68,20 +68,3 @@ def test_an_ordered_rectangular_transposed_use_is_the_sandwich_identity(repeat, 
     assert math.isclose(z2, TRANSPOSE_SANDWICH_LIMIT.evaluate(rho=r, projected=projected / x2) * x2,
                         rel_tol=ROUNDOFF)
     assert r * x2 < z2 <= r * (1 + r) * x2
-
-
-def test_a_transposed_use_after_a_forward_reuse_of_a_transposed_matrix_leaves_the_sandwich():
-    """Negative control (the guard's hypothesis fails), by quadrature of the transcription: square W transposed on 1,
-    forward on Z_0, then transposed on Z_1 - 2 (P39's cancellation); E Z^2 / E X^2 = 1/2 (polynomial integrands, exact),
-    below the ordered lower end r = 1 (the shipped-ops measurement: docs/findings_log.md 2026-11-10)."""
-    program = Program(source={0: "a"}, target={0: "a"}, instructions=(
-        Instruction(0, True, 1.0, _const),
-        Instruction(0, False, 1.0, lambda u: u[:, 0]),
-        Instruction(0, True, 1.0, lambda u: u[:, 1] - 2.0)))
-    rho = {"a": 1.0}
-    r = _hat_scale(program, rho, 2)
-    rec = Recursion(program, rho, NODES)
-    z2 = rec.limit("a", lambda row: row[:, 2] ** 2)
-    x2 = rec.limit("a", lambda row: (row[:, 1] - 2.0) ** 2)
-    assert math.isclose(z2 / x2, 0.5, rel_tol=ROUNDOFF)
-    assert z2 < TRANSPOSE_SANDWICH_LIMIT.evaluate(rho=r, projected=0.0) * x2

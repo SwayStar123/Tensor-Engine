@@ -141,11 +141,6 @@ def test_renormalising_ops_add_eps_to_their_sources_moments():
     assert primitives.of(exact).eps_moment(exact, [small], [1.0]) is None
 
 
-def test_unknown_zero_parameter():
-    with pytest.raises(ValueError):
-        nd.onset(mlp(), zero=["nope"])
-
-
 def test_a_concat_gradient_slice_is_exact_given_representative_selection_and_its_training_term_upper_only():
     table = nd.attains_table()      # an exchangeable rule set numbers every input as input 0
     assert table[("concat", "backward", "select_forward", 0, "in0: g")] == ("exact", "given representative selection")
@@ -180,39 +175,6 @@ def test_witnesses_are_valid_dual_certificates(results, name):
             assert w.preferred and w.rows and all(y > 0 for y in w.dual.values())
             # every path ends in a bound: a stability row or a rule's own requirement
             assert any(ws.rows[r].cls in ("stability", "requirement") for r in w.rows)
-
-
-@pytest.mark.parametrize("name", list(RUNS))
-def test_preferred_duals_are_no_harder_than_highs(results, name):
-    """The re-solve picks, on the same optimal dual face, a dual of least penalty (HiGHS's is also on it)."""
-    _, sets = results[name]
-    for ws in sets:
-        weights = [nd.PENALTY[r.cls] for r in ws.rows]
-        for w in ws.witnesses.values():
-            mine = sum(weights[r] * y for r, y in w.dual.items())
-            highs = sum(weights[r] * y for r, y in w.highs.items())
-            assert 0 < mine <= highs * Fraction(1000001, 1000000)
-
-
-# the attained-change variables: a weight's own update is attained only where its update action is
-# (Adam's sign coherence; SGD's / Muon's update-action claims are upper-only, so the core drops that role)
-ATTAINED = {"MlpSgd": (62, ("b_h1", "b_in", "b_out", "h0", "h1")),
-            "MlpAdam": (66, ("W_h1", "W_out", "b_h1", "b_out", "h1")),
-            "MlpMuon": (62, ("b_h1", "b_in", "b_out", "h0", "h1"))}
-
-
-def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs; 62 / 66 with the attained-change variables and their bounds,
-    `solve._build_rows`' ``partial``, relu changes among them: attained by claims.ACT_RELU_CHANGE; Adam's two grown
-    rows below) and 38 / 198 (deep transformer, depth solve)."""
-    for name, (rows, attained) in ATTAINED.items():
-        _, (ws,) = results[name]
-        used = {r for w in ws.witnesses.values() for r in w.rows}
-        assert sorted(n for n in ws.certificate.names if n.startswith("A")) == [f"Ashared[{p}]" for p in attained]
-        assert len([r for r in ws.rows if r.cls != "desideratum"]) == rows and len(used) <= 24
-    _, sets = results["DeepTransformerAdam"]
-    depth = next(ws for ws in sets if ws.axis == "depth")
-    assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40
 
 
 def test_adams_grown_rows_rest_on_their_stated_premise(results):

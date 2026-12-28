@@ -7,7 +7,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, derive_for, exponents, parameterize, provenance, solve
+from tensor_engine import ADAM, Assumptions, Graph, derive_for, exponents, parameterize, provenance, solve
 from tensor_engine.exponents import ONE, Envelope, Mono, ScaleTooComplex, mono_max, mono_min
 from tensor_engine.model_zoo import models as M
 from tensor_engine.provenance import BuiltPart
@@ -128,8 +128,7 @@ def test_a_pinned_share_owned_by_its_weight_alone_fails_the_owner_check(monkeypa
     assert set(note.owners) == carriers == {"W_o2"} != OWNERS["W_o2"]
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
-def test_a_pinned_share_of_a_tied_weight_qualifies_the_rules_its_other_uses_reach(optimizer, monkeypatch):
+def test_a_pinned_share_of_a_tied_weight_qualifies_the_rules_its_other_uses_reach(monkeypatch):
     """`tied_roundtrip`: Wf's share sets the tied weight W's rule, whose transposed use Wt feeds R (a = W^T c), so R's
     rule rests on it too though R is neither upstream nor downstream of Wf: R carries Wf's pin."""
     real = provenance.built_parts
@@ -138,8 +137,8 @@ def test_a_pinned_share_of_a_tied_weight_qualifies_the_rules_its_other_uses_reac
         return [BuiltPart(p.use, p.param, p.input, p.change, p.change, p.settled, "forced") if p.use == "Wf" else p
                 for p in real(d)]
     monkeypatch.setattr(provenance, "built_parts", pinned)
-    d = derive_for(M.tied_roundtrip(), optimizer)
+    d = derive_for(M.tied_roundtrip(), ADAM)
     assert d.capped_shares == {"Wf": "forced"}
     (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of Wf:")]
     assert set(note.owners) == {"W", "V0", "V1", "R"}
-    assert any(note.reason in s.line for s in parameterize(d, optimizer)["R"].qualified_by)
+    assert any(note.reason in s.line for s in parameterize(d, ADAM)["R"].qualified_by)

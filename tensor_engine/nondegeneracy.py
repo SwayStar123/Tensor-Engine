@@ -86,7 +86,6 @@ class Witness:
     value: Fraction
     dual: dict[int, Fraction]     # multipliers by row index (the witness path is their support)
     preferred: bool               # False: the penalised re-solve failed and HiGHS's dual was kept
-    highs: dict[int, Fraction] = field(default_factory=dict)   # the engine certificate's dual, for comparison
 
     @property
     def rows(self) -> list[int]:
@@ -398,7 +397,7 @@ def witnesses(run, penalty: dict[str, float] | None = None):
             if dual is None:
                 dual = highs
             steps.append((t, dual))
-            found[cert.names[t]] = Witness(cert.names[t], cert.point[t], dual, preferred, highs)
+            found[cert.names[t]] = Witness(cert.names[t], cert.point[t], dual, preferred)
             fixed[t] = cert.point[t]
         chosen = dataclasses.replace(cert, steps=steps)
         problems = verify(chosen, piece=True)

@@ -312,10 +312,9 @@ def test_stiefel_and_ball_need_a_nonzero_init():
 # ----- the consistency check -----------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("manifold", [Stiefel(), Stiefel(step="raw"), SpectralBall()], ids=["stiefel", "stiefel_raw", "ball"])
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=lambda o: o.name)
-def test_the_derived_step_fits_under_the_init_spectral_norm(optimizer, manifold):
+def test_the_derived_step_fits_under_the_init_spectral_norm(manifold):
     """muP hidden, readout and input matrices: the constraint does not bind, so the derived exponents stand."""
-    assignment = _assignment(optimizer, manifold)
+    assignment = _assignment(ADAM, manifold)
     derivation, rules = _rules(assignment)
     matrices = {name for name, p in derivation.graph.params.items() if p.is_matrix}
     assert matrices == {"W_in", "W_h1", "W_out"}

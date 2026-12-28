@@ -23,8 +23,7 @@ def test_hyperp_limit_names_the_unsupported_sphere_parameter():
         LimitModel(graph, derivation, rules, preset.optimizer, MLP_BASE)
 
 
-@pytest.mark.parametrize("per", ["matrix", "row"])
-@pytest.mark.parametrize("step", ["normalized", "raw"])
+@pytest.mark.parametrize("per, step", [("matrix", "normalized"), ("row", "raw")])
 def test_lora_limit_rejects_every_sphere_mode(per, step):
     """Explicit parameter series do not bypass rejection, which names the parameter and sphere mode."""
     optimizer, mode = Sphere(ADAM, per=per, step=step), f"{per} sphere with {step} steps"

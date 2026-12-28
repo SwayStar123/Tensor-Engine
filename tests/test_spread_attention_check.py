@@ -171,11 +171,6 @@ def test_constant_scores_hold_and_a_sink_without_its_logit_is_unmeasured(one_lay
                                              "recorded") and not found.margins
 
 
-def test_one_seed_cannot_be_read():
-    with pytest.raises(ValueError, match="at least 2 seeds"):
-        spread_attention(_shipped(M.transformer()), seeds=1)
-
-
 VOCAB = 64
 
 

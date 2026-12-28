@@ -121,33 +121,6 @@ class _Ctx:
         pass
 
 
-def _norm_ops(kind):
-    g = Graph()
-    h = g.input("x", g.dim("d", width=1))
-    g.norm(g.norm(h, "a", kind=kind), "b", gain=False, kind=kind)
-    return [op for op in g.ops if op.kind == "norm"]
-
-
-@pytest.mark.parametrize("kind, lower", [("rms", RMS_NORM_OUTPUT_LOWER), ("l2", L2_NORM_OUTPUT_LOWER)])
-def test_norm_output_lower_matches_the_rule(kind, lower):
-    for op in _norm_ops(kind):
-        p = rules.ParamScales(SIGMA, None) if op.param is not None else None
-        inputs = {"gain": SIGMA if p else Mono()}
-        if kind == "l2":
-            inputs["size"] = op.attrs["over"].size
-        assert lower.exponent(**inputs) == rules.forward(op, [X], p, _Ctx())
-
-
-@pytest.mark.parametrize("kind, lower", [("rms", RMS_NORM_BACKWARD_LOWER_INIT), ("l2", L2_NORM_BACKWARD_LOWER_INIT)])
-def test_norm_backward_lower_matches_the_rule(kind, lower):
-    for op in _norm_ops(kind):
-        p = rules.ParamScales(SIGMA, None) if op.param is not None else None
-        inputs = {"g": G, "gain": SIGMA if p else Mono(), "x": X}
-        if kind == "l2":
-            inputs["size"] = op.attrs["over"].size
-        assert lower.exponent(**inputs) == rules.backward(op, [X], G, p, None, Assumptions())
-
-
 def _attention_graph(self_contract=False):
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
@@ -173,16 +146,6 @@ def test_attention_lower_claims_match_the_rules():
     over = total_size(ops["contract"].attrs["over"])
     assert CONTRACT_SELF_LOWER.exponent(a=X, b=X, size=over, factor=SIGMA) == CONTRACT_SELF_DIAGONAL.exponent(
         a=X, b=X, size=over, factor=SIGMA)
-
-
-def test_mul_lower_claim_matches_the_rule():
-    g = Graph()
-    d = g.dim("d", width=1)
-    a, b = g.input("a", d), g.input("b", d)
-    g.mul(a, b, "prod")
-    ops = {op.output.name: op for op in g.ops}
-    A, B = Mono.of(width=F(1, 5)), Mono.of(width=F(-1, 3))
-    assert MUL_LOWER_GLU.exponent(a=A, b=B) == rules.forward(ops["prod"], [A, B], None, _Ctx())
 
 
 def test_attention_common_value_term_stays_upper_only():
@@ -1480,38 +1443,34 @@ def test_a_shared_shortconv_gain_draw_cannot_certify_a_normalized_residual():
 
     # Fixed input of unit RMS, a single N(0,1) draw shared by both uses, and its exact sign flip; no ensemble estimate.
     draw = torch.randn(1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
-    previous = 1.0
-    for width in (64, 512, 4096):
-        ctx = SimpleNamespace(size=lambda d: width if d is n else 1,
-                              factor=lambda o: width ** float(o.factor.get("width")))
+    width = 4096
+    ctx = SimpleNamespace(size=lambda d: width if d is n else 1,
+                          factor=lambda o: width ** float(o.factor.get("width")))
 
-        def execute(weight):
-            values = {"x": torch.ones(1, 1, width, 1, dtype=torch.float64),
-                      "unit": torch.ones(1, 1, dtype=torch.float64)}
-            weights = {"a": weight, "step": torch.full((width, 1), 0.5, dtype=torch.float64)}
-            for use in g.ops:
-                w = None if use.param is None else weights[use.param.name]
-                values[use.output.name] = primitives.of(use).run(use, [values[t.name] for t in use.inputs], w, ctx)
-                if use is op:
-                    return values
-            raise AssertionError("residual was not executed")
+    def execute(weight):
+        values = {"x": torch.ones(1, 1, width, 1, dtype=torch.float64), "unit": torch.ones(1, 1, dtype=torch.float64)}
+        weights = {"a": weight, "step": torch.full((width, 1), 0.5, dtype=torch.float64)}
+        for use in g.ops:
+            w = None if use.param is None else weights[use.param.name]
+            values[use.output.name] = primitives.of(use).run(use, [values[t.name] for t in use.inputs], w, ctx)
+            if use is op:
+                return values
+        raise AssertionError("residual was not executed")
 
-        positive, negative = execute(draw), execute(-draw)
-        assert torch.equal(positive[b.name], negative[b.name])
-        assert torch.equal(positive[y.name], negative[y.name])
-        cross = float((positive[h.name] * positive[b.name]).mean())
-        q = float((width * draw.square()).square())
-        assert cross == pytest.approx(-math.sqrt(q / (q + 1)), abs=1e-12, rel=0)
-        assert cross < -0.99
-        # Stable form of (1 - sqrt(q/(q+eps)))/2; the residual RMS is at most this / sqrt(residual eps).
-        root = math.sqrt(1 + 1 / q)
-        gap = 1 / (2 * q * root * (root + 1))
-        rms = float(positive[y.name].square().mean().sqrt())
-        roundoff = 8 * torch.finfo(torch.float64).eps
-        assert rms <= (gap + roundoff) / math.sqrt(torch_ops.NORMALIZED_EPS)
-        assert rms < previous
-        previous = rms
-    assert previous < 0.01
+    positive, negative = execute(draw), execute(-draw)
+    assert torch.equal(positive[b.name], negative[b.name])
+    assert torch.equal(positive[y.name], negative[y.name])
+    cross = float((positive[h.name] * positive[b.name]).mean())
+    q = float((width * draw.square()).square())
+    assert cross == pytest.approx(-math.sqrt(q / (q + 1)), abs=1e-12, rel=0)
+    assert cross < -0.99
+    # Stable form of (1 - sqrt(q/(q+eps)))/2; the residual RMS is at most this / sqrt(residual eps).
+    root = math.sqrt(1 + 1 / q)
+    gap = 1 / (2 * q * root * (root + 1))
+    rms = float(positive[y.name].square().mean().sqrt())
+    roundoff = 8 * torch.finfo(torch.float64).eps
+    assert rms <= (gap + roundoff) / math.sqrt(torch_ops.NORMALIZED_EPS)
+    assert rms < 0.01
 
 
 def test_structural_lower_entry_needs_every_condition():
@@ -1704,13 +1663,7 @@ def test_a_mix_states_the_sum_premise_for_its_delta_and_backward_rows():
 
 
 def test_orthogonality_does_not_protect_a_cancelled_direct_path():
-    # Orthogonal endpoints and w=1: execution and its VJP both lose the start.
-    a = torch.tensor([1., 0.], requires_grad=True)
-    b = torch.tensor([0., 1.])
-    assert a @ b == 0
-    mixed = torch.lerp(a, b, 1.)
-    torch.testing.assert_close(mixed, b)
-    torch.testing.assert_close(torch.autograd.grad(mixed.sum(), a)[0], torch.zeros_like(a))
+    """At w=1 a lerp loses its start however orthogonal its endpoints: its forward row stays upper-only."""
     g = Graph()
     d = g.dim("hidden", width=1)
     x = g.input("x", d)

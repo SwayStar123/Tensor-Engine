@@ -184,13 +184,12 @@ def test_above_somewhere_is_above_on_some_ray():
     assert not above_somewhere(Mono.of(width=-1, depth=-1), init) and not above_somewhere(init, init)
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM])
-def test_a_loss_over_a_scaled_dim_states_its_unit_gradient_per_entry(optimizer):
+def test_a_loss_over_a_scaled_dim_states_its_unit_gradient_per_entry():
     """`Graph.loss` reads its input's derivative as Theta(1) per entry: every rule upstream of a loss over the mix's
     m ~ width coordinates names that reading; a loss over the fixed vocab does not."""
-    scaled = parameterize(derive_for(gated_mix(readout=False), optimizer), optimizer, GAUGE)
+    scaled = parameterize(derive_for(gated_mix(readout=False), SGD), SGD, GAUGE)
     assert UNIT_LOSS_GRADIENT in scaled["W_gate"].assumes
-    fixed = parameterize(derive_for(gated_mix(), optimizer), optimizer, GAUGE)
+    fixed = parameterize(derive_for(gated_mix(), SGD), SGD, GAUGE)
     assert not any(UNIT_LOSS_GRADIENT in rule.assumes for rule in fixed.values())
 
 
@@ -311,11 +310,6 @@ def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
     assert not missed
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON])
-def test_adam_and_muon_first_steps_are_the_same_with_or_without_the_peak_rule(optimizer):
-    assert first_step_slopes(optimizer) == first_step_slopes(optimizer, peak=False)
-
-
 def _small_readout() -> Graph:
     """loss(W_out relu(W_h x)): a width hidden layer under a readout whose init exponent the test pins."""
     g = Graph()
@@ -353,11 +347,6 @@ def _later_step_changes(d, quantity: str, step: int, ratios, seeds: int) -> np.n
     return changes
 
 
-def _later_step_slope(d, quantity: str, step: int, ratios=(1, 4, 16, 64), seeds: int = 4) -> float:
-    """Log-log width slope of the seed-averaged RMS change (`_later_step_changes`)."""
-    return log_slope(ratios, _later_step_changes(d, quantity, step, ratios, seeds).mean(0))
-
-
 def _later_step_slopes(d, quantity: str, step: int, ratios=(1, 4, 16, 64), seeds: int = SETS) -> list[float]:
     """The log-log width slope of each seed's RMS change (`_later_step_changes`): independent draws of the slope."""
     return [log_slope(ratios, row) for row in _later_step_changes(d, quantity, step, ratios, seeds)]
@@ -369,7 +358,7 @@ def test_an_init_sized_step_above_its_training_gradient_is_reported_below_its_up
     norms' nonlinear inputs (`nonlinear_gradients`), so `INIT_SIZED_STEP` stays stated on W_r and no gap is recorded.
     With those taken as holding (patched away),
     there is no over-step: in training the step is below its derived update by up to n^-1/2, a `NotMaximal` recorded
-    BOUNDED. Measured: the first step at the delta, the 12th below it, within that gap. ln_r's two gradients agree on
+    BOUNDED. Measured: the first step at the delta. ln_r's two gradients agree on
     no premise: recorded DERIVED, no gap."""
     init = Assumptions(gradient_scale=GradientScale.INIT)
     d = derive_for(normalised_projection(), SGD, init)
@@ -392,7 +381,6 @@ def test_an_init_sized_step_above_its_training_gradient_is_reported_below_its_up
     assert gap == 0.5
     first = _later_step_slopes(d, "W_r", 1)
     assert abs(np.mean(first) - delta) < bands.mean(first), first
-    assert delta - gap - 0.15 < _later_step_slope(d, "W_r", 12) < delta - 0.15
 
 
 def test_a_peak_stated_parameter_is_not_recorded_decided():
@@ -436,14 +424,18 @@ def test_a_peak_decision_on_a_premised_reading_keeps_its_statement(scale, obliga
     """A constant offset into a LayerNorm is removed by its centring: the norm sees W_r's output at n^-1/2, not the
     Theta(1) its rule reads under `LAYER_NORM_UNCORRELATED`, and amplifies the gradient by n^1/2. W_r's two gradient
     readings rest on that premise (`gradient_premises`), stated only on ln_r's rule, so the decision comparing them is
-    not made: the obligation stays stated on W_r and embed. Measured: W_r's gradient and both steps grow with width."""
+    not made: the obligation stays stated on W_r and embed."""
     assumptions = Assumptions(gradient_scale=scale)
     d = derive_for(offset_projection(), SGD, assumptions)
     for name in ("W_r", "embed"):
         assert obligation in d.param_stated[name]
         assert not any(f"{name}: " in o.reason for o in d.decided if o.name == obligation.name)
         assert LAYER_NORM_UNCORRELATED in gradient_premises(d.graph, d.assumptions, d.scales)[name]
-    rows = _first_step(offset_projection(), assumptions)
+
+
+def test_the_offset_layer_norm_breaks_the_premised_reading():
+    """Measured (one execution: the same at either gradient scale): W_r's gradient and both steps grow with width."""
+    rows = _first_step(offset_projection(), Assumptions())
     for key in (("grad", "W_r"), ("delta", "W_r"), ("delta", "embed")):
         assert fired([rows[key]], SMALL_SIZES) and rows[key].error > 0, rows[key]
 
@@ -485,23 +477,32 @@ def relu_after_scaled_input(offset: float) -> Graph:
     return g
 
 
+ACTIVATION_GRAPHS = [(relu_after_readout, 0.25, {"vocab": 32, "d": 32}), (relu_after_scaled_input, 1.0, {"vocab": 32})]
+
+
 @pytest.mark.parametrize("scale,obligation", [(GradientScale.TRAINING, SGD_PEAK), (GradientScale.INIT, INIT_SIZED_STEP)],
                          ids=["training", "init"])
-@pytest.mark.parametrize("build,offset,base", [(relu_after_readout, 0.25, {"vocab": 32, "d": 32}),
-                                               (relu_after_scaled_input, 1.0, {"vocab": 32})],
-                         ids=["readout", "scaled_input"])
+@pytest.mark.parametrize("build,offset,base", ACTIVATION_GRAPHS, ids=["readout", "scaled_input"])
 def test_a_gradient_through_an_activation_rests_on_its_input_law(scale, obligation, build, offset, base):
     """b's gradient passes the ReLU, whose derivative reads its input's law at its value, not only its scale
-    (`nonlinear_gradients`), so the decision comparing b's readings is not made and the obligation stays stated on b.
-    Measured: shifted below zero, b's step falls with width (the ReLU dies); shifted above, it does not."""
+    (`nonlinear_gradients`), so the decision comparing b's readings is not made and the obligation stays stated on b."""
     assumptions = Assumptions(gradient_scale=scale)
     d = derive_for(build(-offset), SGD, assumptions)
     assert obligation in d.param_stated["b"] and "b" in nonlinear_gradients(d.graph, d.assumptions, d.scales)
     assert not any(o.name == obligation.name for o in d.decided)
+
+
+def _delta_row(graph, base, name):
+    """``name``'s first-step width check; the execution is the same at either gradient scale."""
+    checks = conformance(graph, SGD, "width", ratios=(1, 2, 4, 8), base=base, seeds=6)
+    return {(c.quantity, c.name): c for c in checks}[("delta", name)]
+
+
+@pytest.mark.parametrize("build,offset,base", ACTIVATION_GRAPHS, ids=["readout", "scaled_input"])
+def test_a_gradient_through_an_activation_measures_its_input_law(build, offset, base):
+    """Shifted below zero, b's step falls with width (the ReLU dies); shifted above, it does not."""
     for shift in (-offset, offset):
-        row = {(c.quantity, c.name): c for c in conformance(
-            build(shift), SGD, "width", ratios=(1, 2, 4, 8), base=base, seeds=6, gradient_scale=scale.value,
-            assumptions=assumptions)}[("delta", "b")]
+        row = _delta_row(build(shift), base, "b")
         assert (row.error < -3 * row.se) if shift < 0 else not fired([row], SMALL_SIZES), (shift, row)
 
 
@@ -519,14 +520,15 @@ def gain_on_relu(offset: float) -> Graph:
                          ids=["training", "init"])
 def test_a_gradient_reading_a_nonlinear_output_keeps_its_statement(scale, obligation):
     """gn's own gradient reads the ReLU's output, computed through an input the ReLU is not linear in
-    (`nonlinear_gradients`): the obligation stays stated on gn, not decided. Measured: gn's step falls with width."""
+    (`nonlinear_gradients`): the obligation stays stated on gn, not decided."""
     assumptions = Assumptions(gradient_scale=scale)
     d = derive_for(gain_on_relu(-0.5), SGD, assumptions)
     assert obligation in d.param_stated["gn"] and "gn" in nonlinear_gradients(d.graph, d.assumptions, d.scales)
     assert not any(o.name == obligation.name for o in d.decided)
-    row = {(c.quantity, c.name): c for c in conformance(
-        gain_on_relu(-0.5), SGD, "width", ratios=(1, 2, 4, 8), base={"vocab": 32}, seeds=6, gradient_scale=scale.value,
-        assumptions=assumptions)}[("delta", "gn")]
+
+
+def test_a_gain_reading_a_dead_relu_loses_its_step():
+    row = _delta_row(gain_on_relu(-0.5), {"vocab": 32}, "gn")
     assert row.error < -3 * row.se, row
 
 

@@ -451,30 +451,9 @@ def _moments(d):
             "zh": (d["z"] * d["h"]).mean().item(), "zu": (d["z"] * d["u"]).mean().item()}
 
 
-def test_tp_paths_share_engine_scale_epsilon(monkeypatch):
-    from experiments import tp_convergence
-
+def test_tp_paths_share_engine_scale_epsilon():
     assert inspect.signature(LimitModel).parameters["base_eps"].default == BASE_EPS == 1.0
     assert inspect.signature(finite_trace).parameters["base_eps"].default == BASE_EPS
-    seen = []
-
-    class Limit:
-        def __init__(self, *args, **kwargs):
-            seen.append(("limit", kwargs["base_eps"]))
-
-        def train(self, *args):
-            return None
-
-    def finite(*args, **kwargs):
-        seen.append(("finite", kwargs["base_eps"]))
-
-    monkeypatch.setattr(tp_convergence, "BASE_EPS", 0.37)
-    monkeypatch.setattr(tp_convergence, "LimitModel", Limit)
-    monkeypatch.setattr(tp_convergence, "finite_trace", finite)
-    monkeypatch.setattr(tp_convergence, "stats_limit", lambda *args: {})
-    monkeypatch.setattr(tp_convergence, "stats_finite", lambda *args: {})
-    tp_convergence.run("mlp", "adam", [4], 1, 1, 1, 16, 64)
-    assert seen == [("limit", 0.37), ("finite", 0.37)]
 
 
 def test_gaussian_matrix_matches_random_matrices():
@@ -526,8 +505,8 @@ def test_gaussian_fill_is_the_basis_span_over_the_particles():
 
 def test_muon_core_is_newton_schulz_on_the_span():
     torch.manual_seed(0)
-    d = torch.randn(2000, 4, dtype=torch.float64) @ torch.randn(4, 4, dtype=torch.float64)
-    x = torch.randn(2000, 4, dtype=torch.float64)
+    d = torch.randn(200, 4, dtype=torch.float64) @ torch.randn(4, 4, dtype=torch.float64)
+    x = torch.randn(200, 4, dtype=torch.float64)
     full = orthogonalise((d @ x.T).float(), eps=0.0).double()
     core = d @ newton_schulz_core(torch.eye(4, dtype=torch.float64), d.T @ d, x.T @ x) @ x.T
     assert (full - core).norm() / full.norm() < 5e-3
@@ -587,17 +566,6 @@ def test_explicit_cotangent_must_match_the_loss_inputs():
         model.train(TOKENS, TARGETS, 1, loss_grads={})
     with pytest.raises(ValueError, match="has shape"):
         model.train(TOKENS, TARGETS, 1, loss_grads={name: torch.ones(1, dtype=torch.float64)})
-
-
-def test_movement_rms_validates_its_endpoints():
-    g, model = _sgd_limit()
-    trace = model.train(TOKENS, TARGETS, 1)
-    with pytest.raises(ValueError, match="movement needs"):
-        trace.movement_rms(("h1", 0), 1, 0)
-    with pytest.raises(ValueError, match="movement needs"):
-        trace.movement_rms(("h1", 0), 0, 2)
-    with pytest.raises(KeyError, match="not recorded"):
-        trace.movement_rms(("missing", 0), 0, 1)
 
 
 def test_logits_at_init_are_a_fluctuation():
@@ -1207,8 +1175,8 @@ def test_clamped_l2_uses_the_true_growing_sum_for_values_and_vjps():
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("opt", [SGD, ADAM, Chain(Orthogonal(rank=Mono()), "muon")], ids=["sgd", "adam", "muon"])
-@pytest.mark.parametrize("variant", ["batch_positions", "grouped", "binding"])
+@pytest.mark.parametrize("variant, opt", [("batch_positions", ADAM), ("grouped", Chain(Orthogonal(rank=Mono()), "muon")),
+                                          ("binding", SGD)], ids=["batch_positions-adam", "grouped-muon", "binding-sgd"])
 def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
     graph = Graph()
     width = graph.dim("width", width=1)

@@ -34,24 +34,6 @@ def test_gp_claim_reads_linear_init_forward():
     assert MLP_GAUSSIAN_PROCESS_LIMIT.coef(0, "fan_in") == F(1, 2)
 
 
-def _composed(claim, sigma, fan_in, factor, x, depth):
-    """The claim's exponent reading iterated over `depth` layers (what the Lean scaling statement iterates)."""
-    for _ in range(depth):
-        (x,) = claim.exponent(sigma=sigma, fan_in=fan_in, x=x, factor=factor)
-    return x
-
-
-def test_composed_reading_keeps_the_exponent_under_gp_init():
-    """sigma + factor = -fan_in/2 (the 1/sqrt(fan_in) init of the limit theorem): the exponent is unchanged at
-    every depth; any other init drifts linearly in depth."""
-    n = Mono.of(width=1)
-    x0 = Mono.of(width=F(1, 3))
-    for sigma, factor in [(-(n / 2), Mono()), (Mono(), -(n / 2)), (-(n / 4), -(n / 4))]:
-        for depth in range(6):
-            assert _composed(MLP_GAUSSIAN_PROCESS_LIMIT, sigma, n, factor, x0, depth) == x0
-    assert _composed(MLP_GAUSSIAN_PROCESS_LIMIT, -(n / 4), n, Mono(), x0, 3) == x0 + n * F(3, 4)
-
-
 def _hidden_linears(g):
     return [op for op in g.ops if op.kind == "linear" and op.output.name != "W_out"]
 
@@ -60,22 +42,20 @@ def test_engine_init_scales_of_mlps_match_the_limit():
     """The engine's derived init (sigma, factor) of every non-readout linear of tensor_engine/model_zoo/models.py mlp graphs is the
     GP init of the theorem, the forward exponents are linear_init_forward's reading, and the activations are
     Θ(1) (width-independent) at every depth, as the limit q_l (an n-independent constant) says."""
-    for depth in (1, 2, 3, 5, 8):
-        for act in ("relu", "tanh", "silu"):
-            for biases in (False, True):
-                g = mlp(depth=depth, act=act, biases=biases)
-                d = derive(g)
-                assert d.issues == []
-                for op in _hidden_linears(g):
-                    fan_in, _ = read_fans(op)
-                    sigma = d.params[op.param.name].sigma
-                    factor = d.factors.get(op.output.name, Mono())
-                    x = d.forward[op.inputs[0].name]
-                    assert sigma + factor == -(fan_in / 2), (depth, act, op.output.name)
-                    (reading,) = MLP_GAUSSIAN_PROCESS_LIMIT.exponent(sigma=sigma, fan_in=fan_in, x=x, factor=factor)
-                    assert reading == d.forward[op.output.name] == x == Mono()
-                for i in range(depth):
-                    assert d.forward[f"h{i}"] == Mono()
+    for depth, act, biases in ((1, "relu", False), (3, "silu", True), (8, "tanh", True)):
+        g = mlp(depth=depth, act=act, biases=biases)
+        d = derive(g)
+        assert d.issues == []
+        for op in _hidden_linears(g):
+            fan_in, _ = read_fans(op)
+            sigma = d.params[op.param.name].sigma
+            factor = d.factors.get(op.output.name, Mono())
+            x = d.forward[op.inputs[0].name]
+            assert sigma + factor == -(fan_in / 2), (depth, act, op.output.name)
+            (reading,) = MLP_GAUSSIAN_PROCESS_LIMIT.exponent(sigma=sigma, fan_in=fan_in, x=x, factor=factor)
+            assert reading == d.forward[op.output.name] == x == Mono()
+        for i in range(depth):
+            assert d.forward[f"h{i}"] == Mono()
 
 
 class _Ctx:

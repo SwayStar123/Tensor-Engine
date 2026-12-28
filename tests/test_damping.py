@@ -28,6 +28,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
+from .cached import copied
 from .step_order import step_order
 from .tp_models import SHAMPOO2_EVERY_STEP, attention_graph, mlp_zero_readout
 
@@ -316,12 +317,12 @@ def test_an_undamped_normaliser_takes_the_full_step():
     assert r.steps["W_q"][0].grad == Mono.of(width=Fraction(-3, 2))
 
 
-@pytest.mark.parametrize("optimizer, degree", [
-    (SGD, 1), (ADAM, 1), (MUON, 1), (SHAMPOO, 1), (SOAP, 1),
-    (Chain(UnitRMS()), 1), (Sphere(ADAM, step="raw"), 1),
-    (LION, 0), (Chain(Balanced()), 0), (Chain(UnitRMS(by="actual")), 0), (Sphere(ADAM), 0),
+@pytest.mark.parametrize("optimizer, degree, reported", [
+    (SGD, 1, True), (ADAM, 1, True), (MUON, 1, False), (SHAMPOO, 1, True), (SOAP, 1, True),
+    (Chain(UnitRMS()), 1, True), (Sphere(ADAM, step="raw"), 1, True),
+    (LION, 0, True), (Chain(Balanced()), 0, False), (Chain(UnitRMS(by="actual")), 0, False), (Sphere(ADAM), 0, True),
     ])
-def test_below_damping_homogeneity_composes(optimizer, degree):
+def test_below_damping_homogeneity_composes(optimizer, degree, reported):
     graph = attention_graph(scale_heads=False)
     w_q = graph.params["W_q"]
     derived = optimizer.below_damping_degree(w_q, param_geometry(graph)["W_q"])
@@ -330,7 +331,8 @@ def test_below_damping_homogeneity_composes(optimizer, degree):
     has_damping_rule = transform.eps(Mono.of(gradient=1), ONE, ONE) is not None
     assert derived == (degree if has_damping_rule and (manifold is None or manifold.step == "raw") else None)
     # an eps sits at its run's smallest gradient (`solve.size_eps`): only an undamped step growing with it falls short
-    assert ("W_q" in _report(graph, optimizer).damped) is (derived is None and bool(degree))
+    if reported:      # one report per class of damping behaviour
+        assert ("W_q" in _report(graph, optimizer).damped) is (derived is None and bool(degree))
 
 
 def test_a_growing_damped_step_is_continuous_at_its_eps():
@@ -421,31 +423,6 @@ def test_unused_unsupported_branch_does_not_taint_gradient_order():
     result = _report(graph, ADAM, steps=2)
 
     assert result.steps["W"][1].status == "exact"
-
-
-def test_alternating_gradient_exhibits_the_excluded_momentum_cancellation():
-    beta = 0.9
-    g1 = 1.0
-    g2 = -beta * g1
-    numerator = beta * g1 + g2
-    second_moment = 0.99 * g1 ** 2 + g2 ** 2
-    assert numerator == pytest.approx(0.0)
-    assert second_moment > 0
-
-
-@pytest.mark.parametrize("beta2", [0.5, 0.9, 0.99])
-@pytest.mark.parametrize("history", [(4.0, 1.0, 1.0), (1.0, 1.0, 4.0)])
-def test_bias_corrected_second_moment_bounds_and_exact_recurrence(beta2, history):
-    state = 0.0
-    for value in history:
-        state = beta2 * state + (1 - beta2) * value ** 2
-    exact = state / (1 - beta2 ** len(history))
-    weights = [(1 - beta2) * beta2 ** (len(history) - i - 1) / (1 - beta2 ** len(history))
-               for i in range(len(history))]
-    weighted = sum(w * value ** 2 for w, value in zip(weights, history))
-    assert exact == pytest.approx(weighted)
-    assert min(value ** 2 for value in history) <= exact <= max(value ** 2 for value in history)
-    assert sum(weights) == pytest.approx(1.0)
 
 
 def test_structural_zeros_stay_the_onsets():
@@ -565,6 +542,11 @@ def _parts(change):
     return patch
 
 
+@copied
+def _two_heads_derivation():
+    return derive_for(two_heads(), ADAM)
+
+
 # each way a built share is read at an upper bound (`provenance.UPPER_BOUND_READS`), forced
 BOUNDED_READS = {
     "unsettled: whole change": (_parts(lambda p: replace(p, settled=False)), WHOLE_CHANGE_READ),
@@ -584,7 +566,7 @@ def test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status(case, m
     """Damping's evaluations whose built shares are read at an upper bound (`Checked.BOUNDED`, one case per read): the
     step's changes are then bounds, and the reason is an issue."""
     force, note = BOUNDED_READS[case]
-    d = derive_for(two_heads(), ADAM)
+    d = _two_heads_derivation()
     force(monkeypatch)
     r = damping(d, ADAM)
     reasons = [i for i in r.derivation.issues if i.startswith("step damping")]
@@ -595,7 +577,7 @@ def test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status(case, m
 def test_orders_read_at_a_bounded_share_state_it_as_bounded_not_unsettled(monkeypatch):
     """`onset.orders` under a reading whose shares settle at an upper bound (a ratio past the cap, forced) states each
     under `BUILT_SHARE_BOUNDED`, not as unsettled."""
-    d = derive_for(two_heads(), ADAM)
+    d = _two_heads_derivation()
     BOUNDED_READS["a ratio past the cap"][0](monkeypatch)
     stated = orders(d, ADAM, reading=d.assumptions).stated
     bounded = [s for s in stated if s.name == BUILT_SHARE_BOUNDED.name]

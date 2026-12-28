@@ -186,8 +186,7 @@ def test_range_open_axes_keep_width():
     (n^-1, fp16: 2^30) remains checked along width; the input lookup has no whole-tensor entry law."""
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
-                 precision=Precision(FP16, FP16))
+    found = _lint_fixed_memory(Precision(FP16, FP16), training)
     unchecked = {f.reason: (f.params, f.scaling) for f in of_kind(found, "precision unchecked")
                  if f.reason.startswith("range")}
     every = ("W_h1", "W_in", "W_out"), "not checked along batch, tokens"
@@ -347,8 +346,9 @@ def test_loss_scale_per_regime():
     init = {t.name: t.rms for t in tensors if t.kind is Kind.GRADIENT and t.regime is Regime.INIT}
     assert init == {"embed": Mono.of(width=Fraction(-1, 2)), "ln": Mono.of(width=Fraction(-1, 2)),
                     "W_r": Mono.of(width=Fraction(1, 2))}
-    found = {f.reason.split(":")[0]: f for f in of_kind(lint(normed_graph(), SGD, precision=Precision(FP16, FP16)),
-                                                        "range") if f.reason.startswith("one loss scale")}
+    found = {f.reason.split(":")[0]: f for f in of_kind(lint(d.source, SGD, derivation=d,
+                                                             precision=Precision(FP16, FP16)), "range")
+             if f.reason.startswith("one loss scale")}
     trained, at_init = found["one loss scale shared by checked groups (trained)"], found[
         "one loss scale shared by checked groups (init)"]
     assert set(found) == {"one loss scale shared by checked groups (trained)",
@@ -429,8 +429,7 @@ def test_rounding_open_axes_keep_width():
     unchecked along those axes only, and the width growth (n^(1/2) and n: both positive) is still reported."""
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
-                 precision=Precision(BF16, BF16, rounding=Rounding.STOCHASTIC))
+    found = _lint_fixed_memory(Precision(BF16, BF16, rounding=Rounding.STOCHASTIC), training)
     (open_,) = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("rounding")]
     assert open_.params == ("W_h1", "W_in", "W_out") and open_.scaling == "not checked along batch, tokens"
     assert open_.fix == "resolve the undetermined exponent the reason names"
@@ -446,12 +445,33 @@ def dense_mlp(graph: Graph | None = None) -> Graph:
     return g
 
 
+@copied
+def _dense_adam():
+    return derive_for(dense_mlp(), ADAM)
+
+
+def _lint_dense(precision):
+    d = _dense_adam()
+    return lint(d.source, ADAM, derivation=d, precision=precision)
+
+
+@copied
+def _fixed_memory():
+    return derive_for(mlp(biases=False), Chain(Elementwise(memory_class="fixed")))
+
+
+def _lint_fixed_memory(precision, training):
+    d = _fixed_memory()
+    return lint(d.source, Chain(Elementwise(memory_class="fixed")), derivation=d, training=training,
+                precision=precision)
+
+
 def test_accumulation_of_growing_sums():
     """A dense-input MLP: weight gradients sum K ~ B independent terms (gain K^1/2: swamping may start from
     u^-2 = 2^16 terms in bf16, swamps it from (2/u)^2 = 2^18); the readout's forward sums K ~ n aligned terms of the
     trained input (gain K, an upper-bound reading: from u^-1 = 2^8, swamps it from 2^9); the input layer's forward sum
     has a fixed length and no finding."""
-    found = of_kind(lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32, BF16)), "accumulation")
+    found = of_kind(_lint_dense(Precision(FP32, FP32, BF16)), "accumulation")
     by_what = {f.reason.split(" sums")[0]: f for f in found}
     assert set(by_what) == {"weight gradient", "forward"}
     gradient, forward = by_what["weight gradient"], by_what["forward"]
@@ -463,7 +483,7 @@ def test_accumulation_of_growing_sums():
     assert forward.assumes == (TRAINED_GAIN_READING, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING,
                                SWAMPING_AT_RMS_VALUES)
     assert forward.fix.startswith("an fp32 accumulator;")
-    assert not of_kind(lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32)), "accumulation")
+    assert not of_kind(_lint_dense(Precision(FP32, FP32)), "accumulation")
 
 
 def test_swamping_without_a_power_of_the_length():
@@ -479,7 +499,7 @@ def test_swamping_without_a_power_of_the_length():
 def test_fp32_fixes_do_not_suggest_fp32():
     """Everything in fp32: stagnation keeps only the fixes whose sure-stall bound is below u/2 (Kahan, u^2/4) and SR;
     accumulation suggests pairwise summation, SR a format with more significand bits."""
-    found = lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32, FP32))
+    found = _lint_dense(Precision(FP32, FP32, FP32))
     assert all("fp32 master" not in f.fix and "fp32 accumulator" not in f.fix for f in found)
     assert {f.fix.split(";")[0] for f in of_kind(found, "accumulation")} == {
         "pairwise (tree) summation: a term meets about log2 K roundings, not up to K (`docs/papers/higham_mary.md`)"}
@@ -493,7 +513,7 @@ def test_fp32_fixes_do_not_suggest_fp32():
 def test_fp8_precision():
     """e4m3 everywhere (t = 4, W = 15 binades): the hidden step stalls below u|w|/2 with u = 2^-4; the readout's
     aligned forward sum (gain K) may swamp from K = 2^4, swamps it from 2^5; running moments have no range law."""
-    found = lint(dense_mlp(), ADAM, precision=Precision(E4M3, E4M3, E4M3))
+    found = _lint_dense(Precision(E4M3, E4M3, E4M3))
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward")]
     assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, swamps it from 2^5" in forward.reason
     for moment_format in (E4M3, BF16):
@@ -509,9 +529,10 @@ def test_fp8_precision():
 @pytest.mark.parametrize("memory_class", ["fixed", "slow", "hybrid"])
 def test_lint_refuses_temporal_second_moment_windows(memory_class):
     optimizer = Chain(Elementwise(memory_class=memory_class))
-    graph = dense_mlp()
+    d = derive_for(dense_mlp(), optimizer)
+    graph = d.source
     for fmt in (FP16, BF16, E4M3):
-        found = lint(graph, optimizer, precision=Precision(fmt, fmt))
+        found = lint(graph, optimizer, derivation=d, precision=Precision(fmt, fmt))
         assert not [f for f in of_kind(found, "range") if f.reason.startswith("stored second moment")]
         refused = [f for f in of_kind(found, "precision unchecked")
                    if f.reason.startswith("range (second moment")]
@@ -545,7 +566,7 @@ def test_batch_statistics_sums():
     assert sums == {"mean": (k, k, (SHARED_BATCH_MEAN,)), "mean square": (k, k, ()),
                     "mean gradient": trained, "radial gradient": trained,
                     "weight gradient": (k, Mono.of(batch=Fraction(1, 2), seq=1), (TRAINED_GAIN_READING,))}
-    found = [f for f in of_kind(lint(g, ADAM, precision=Precision(FP32, FP32, BF16)), "accumulation")
+    found = [f for f in of_kind(lint(g, ADAM, derivation=d, precision=Precision(FP32, FP32, BF16)), "accumulation")
              if f.params == ("nrm",)]
     assert {f.reason.split(" sums")[0]: f.scaling for f in found} == dict.fromkeys(
         ("mean", "mean square", "mean gradient", "radial gradient"), "K like B seq")
@@ -581,22 +602,20 @@ def test_analyses_that_cannot_run_are_unchecked():
     """Undeclared sums (mHC's Sinkhorn backward) and a missing training scale (batch and tokens, and SR at all, in one
     note): each an unchecked finding naming the analysis and why. Exponents open along batch / tokens leave width
     checked."""
-    found = lint(multi_stream(), ADAM, precision=Precision(BF16, BF16, BF16, Rounding.STOCHASTIC))
+    found = lint(multi_stream(blocks=2), ADAM, precision=Precision(BF16, BF16, BF16, Rounding.STOCHASTIC))
     unchecked = sorted((f.reason, f.params) for f in of_kind(found, "precision unchecked")
                        if f.reason.startswith(("accumulation:", "range: no training scale")))
     undeclared = "accumulation: sinkhorn: accumulation of its backward normalisation sums"
     # named by the nearest scaling parameter, as every lint finding (`findings.nearest_params`: past the bias S_res)
-    assert [params for reason, params in unchecked[:3] if reason.startswith(undeclared)] == [("W_res0",), ("W_res1",),
-                                                                                              ("W_res2",)]
-    assert unchecked[3][0] == ("range: no training scale, so batch and tokens are not checked; rounding: weighed "
+    assert [params for reason, params in unchecked[:2] if reason.startswith(undeclared)] == [("W_res0",), ("W_res1",)]
+    assert unchecked[2][0] == ("range: no training scale, so batch and tokens are not checked; rounding: weighed "
                                "against the batch noise, so not checked at all")
     # the other ops' sums are still checked: the MLP matrices' forward sums over the width
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward") and "W_up0" in f.params]
     assert forward.scaling == "K like n"
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
-                 precision=Precision(BF16, BF16))
+    found = _lint_fixed_memory(Precision(BF16, BF16), training)
     (stall,) = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("stagnation")]
     assert stall.params == ("W_h1", "W_in", "W_out") and stall.scaling == "not checked along batch, tokens"
     assert stall.reason == "stagnation: batch, tokens: skewed response below sqrt(duration) has no scalar transfer rule"

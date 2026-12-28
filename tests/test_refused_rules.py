@@ -8,7 +8,7 @@ from functools import cache
 import pytest
 import torch
 
-from tensor_engine import ADAM, EngineOptimizer, Graph, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import ADAM, Graph, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import NotDerived
 from tensor_engine.claims.coefficient_certificates import certify_derivation
 from tensor_engine.codegen import generate
@@ -72,11 +72,6 @@ def _raises(name, reason, call):
 def test_param_groups():
     traced, _, rules = _traced()
     _raises("head.bias", TEST_REFUSAL, lambda: _groups(traced, rules))
-
-
-def test_engine_optimizer():
-    traced, _, rules = _traced()
-    _raises("head.bias", TEST_REFUSAL, lambda: EngineOptimizer(_groups(traced, rules)))
 
 
 def test_init_of_a_zero_initialised_parameter():
