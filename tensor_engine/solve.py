@@ -3185,9 +3185,10 @@ def _count_gated(op: Op) -> set[str]:
 
 
 def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset()) -> None:
-    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and `BROAD_PREMISE_EXPORT` to `conventions` where some rule reads a premise placed on all its
-    op's rows; ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the
-    op premises the derivation decided (`_premises_by_rule`)."""
+    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and
+    `BROAD_PREMISE_EXPORT` to `conventions` where some rule reads a premise placed on all its op's rows;
+    ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the op premises
+    the derivation decided (`_premises_by_rule`)."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     with scoped(zero_set(d)):
         zero = {name for name, s in d.scales.items() if s.sigma is None}
@@ -7922,7 +7923,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
             _read_premises(graph, d, d.assumptions)
             steps = _row_steps(d, optimizer)
             _returned_premises(graph, d, steps)
-            if steps.shifts:    # the step moves the table's slices: `parameterize` refuses it (`parts.row_steps_mismatch`)
+            if steps.shifts:    # the step moves the table's slices: refused (`parts.row_steps_mismatch`)
                 d.row_steps = None
             d = _finished_for(d, optimizer, given)
         elif d.outside_domain is None and not d.unsettled:     # the premises its rows rest on
