@@ -71,8 +71,9 @@ def sinkhorn(logits: torch.Tensor, iters: int = 20, eps: float = 1e-6) -> torch.
 
 def _projection(w, n_out, transpose):
     """Contract against the first matrix axis. An empty side has one entry and no tensor axis."""
-    left, right = w.shape[:n_out], w.shape[n_out:]
-    matrix = w.reshape(math.prod(left), math.prod(right))
+    shape = w.shape
+    left, right = shape[:n_out], shape[n_out:]
+    matrix = w if len(left) == len(right) == 1 else w.reshape(math.prod(left), math.prod(right))
     return (matrix, right) if transpose else (matrix.T, left)
 
 
@@ -81,8 +82,12 @@ def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: floa
     """y = factor * W x over the trailing ``n_in`` dims of x (``transpose``: W^T x over ``n_out``)."""
     matrix, kept = _projection(w, n_out, transpose)
     rank = n_out if transpose else n_in
-    y = (x.flatten(-rank) if rank else x.unsqueeze(-1)) @ matrix
-    return y.reshape(y.shape[:-1] + kept) * factor
+    if rank != 1 or x.ndim == 0:
+        x = x.flatten(-rank) if rank else x.unsqueeze(-1)
+    y = x @ matrix
+    if len(kept) != 1:
+        y = y.reshape(y.shape[:-1] + kept)
+    return y * factor
 
 
 def lookup(ids: torch.Tensor, w: torch.Tensor, n_out: int, factor: float = 1.0, transpose: bool = False) -> torch.Tensor:
