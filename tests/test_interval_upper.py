@@ -87,7 +87,6 @@ def model_c_ids():
                      "V": ParamScales(n("-1/2"), n("-1/2"), n("-1/2"))})
 
 
-@pytest.fixture(scope="module")
 def model_d():
     """A fixed +-1 input h -> W -> RMSNorm -> frozen readout over a width-sized class dim (fresh targets), and the
     penalty |x|^2 on x: SGD's first step scales x's init part by 1 - kappa lr (kappa = 128 at the base build)."""
@@ -136,12 +135,11 @@ def _gradients_of_m(e, steps: int, base_std: float, gain_lr: float = 1.0) -> np.
                 opt.zero_grad()
                 mean_loss(e.graph, logits, targets, 1, model.shape.ratios).backward()
                 out[seed, i, k] = model.params["M__0"].grad.pow(2).mean().sqrt().item()
-                if k + 1 < steps:  # only steps that feed another measured gradient
-                    opt.step()
+                opt.step()
     return out
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def _float64():
     previous = torch.get_default_dtype()
     torch.set_default_dtype(torch.float64)
@@ -149,7 +147,7 @@ def _float64():
     torch.set_default_dtype(previous)
 
 
-def test_model_b_the_upper_reading_bounds_the_executed_gradient(_float64):
+def test_model_b_the_upper_reading_bounds_the_executed_gradient():
     e = model_c(gain=False)
     run = orders(e, SGD)
     measured = _slopes(_gradients_of_m(e, 3, 0.01))
@@ -158,14 +156,15 @@ def test_model_b_the_upper_reading_bounds_the_executed_gradient(_float64):
         assert slope.value <= width(run.at("grad", "M", k)) + slope.band, (k, slope, run.at("grad", "M", k))
 
 
-def test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient(monkeypatch, _float64):
+def test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient(monkeypatch):
     """The interval read's peak bounds the measured step-2 slope; the old reading (each input at its upper order alone:
     no lower bound) does not."""
     e = model_c(gain=True)
     (first, second) = _slopes(_gradients_of_m(e, 2, 0.01, gain_lr=8.0))   # Model C's eta_V n^1/2 at unit eta_V
     assert first.narrow().within(0) and second.narrow().within(Fraction(1, 2))     # the truth: n^0, then n^1/2
     assert second.value <= width(peak_gradients(e, SGD)["M"]) + second.band
-    assert second.value > width(_peaks(e, monkeypatch, init_forward=lambda d: {})["M"]) + second.band
+    monkeypatch.setattr(onset_module, "init_forward", lambda d: {})
+    assert second.value > width(peak_gradients(model_c(gain=True), SGD)["M"]) + second.band
 
 
 def _peaks(e, monkeypatch, **patches) -> dict:
@@ -222,9 +221,8 @@ def test_a_box_a_stream_diverges_through_is_dropped_alone_and_states_why(monkeyp
         if low and "M" in low:
             raise BoxDiverges("planted: the stream diverges through M's box", frozenset({"M"}))
         return real(*args, low=low, **kwargs)
-    e = model_c(gain=True)
     monkeypatch.setattr(onset_module, "state", diverging)
-    run = orders(e, SGD)
+    run = orders(model_c(gain=True), SGD)
     (stated,) = run.interval_inputs["M"]
     assert stated.name == NORMALISER_ATTAINED.name and stated.at == ("M",)
     assert stated.reasons[-1].startswith("M: ") and "planted" in stated.reasons[-1]
@@ -268,10 +266,9 @@ def test_a_refusal_that_is_no_box_divergence_refuses(monkeypatch):
         if low:
             raise InvalidState("planted: refused")
         return real(*args, low=low, **kwargs)
-    e = model_c(gain=True)
     monkeypatch.setattr(onset_module, "state", refusing)
     with pytest.raises(InvalidState, match="planted"):
-        orders(e, SGD)
+        orders(model_c(gain=True), SGD)
 
 
 @pytest.mark.parametrize("frozen", [False, True])
@@ -549,14 +546,14 @@ def test_a_kink_reading_a_product_unit_states_its_density(product):
     assert (INIT_KINK_DENSITY in d.param_stated["A"]) is product
 
 
-def _model_d_steps(d, rules, lr: float, w: int, seed: int) -> tuple[float, float]:
+def _model_d_steps(d, lr: float, w: int, seed: int) -> tuple[float, float]:
     """(rms x after step 1, rms of the norm path's gradient at x at step 2) of SGD at base lr ``lr``."""
-    g = d.graph
+    g, rules = d.graph, parameterize(d, SGD, GAUGE)
     torch.manual_seed(seed)
     model = GraphModel(g, d, rules, Shape({"d": 64, "c": 64}, AxisRatios({"width": w / 64}), {}))
     opt = EngineOptimizer(_measuring_param_groups(model, lr, None, optimizer=SGD, base_betas=(0.9, 0.99)))
     h = (torch.randint(0, 2, (1, 1, w)) * 2 - 1).double()
-    for step in (1, 2):
+    for _ in range(2):
         logits, rec = model(None, inputs={"h": h}, record=True, retain_grad=True)
         x = rec["W"][0]
         targets = {g.loss_inputs[0]: torch.randint(0, w, (1, 1)), g.loss_inputs[1]: torch.zeros_like(x)}
@@ -564,33 +561,29 @@ def _model_d_steps(d, rules, lr: float, w: int, seed: int) -> tuple[float, float
         def loss(ys):
             return _mean(g, ys, 1, lambda t, y: _objective(g, t, y, targets[t], 1),
                          lambda t, y: _seeded(g, t, model.shape.ratios))
-        if step == 1:
-            loss(logits).backward()
-            opt.step()
-            opt.zero_grad()
-        else:
-            # Only the norm path at step two enters the slope. No parameter update follows it.
-            (main,) = torch.autograd.grad(loss([logits[0], x.detach()]), x)
+        (main,) = torch.autograd.grad(loss([logits[0], x.detach()]), x, retain_graph=True)
+        opt.zero_grad()
+        loss(logits).backward()
+        opt.step()
     return x.pow(2).mean().sqrt().item(), main.pow(2).mean().sqrt().item()
 
 
-def test_model_d_a_critical_lr_cancels_the_norm_input_where_every_reading_is_generic(model_d, _float64):
+def test_model_d_a_critical_lr_cancels_the_norm_input_where_every_reading_is_generic():
     """At the critical base lr 1/128 the penalty's step cancels x's init part: x falls to n^-1/2 and the norm's step-2
     gradient rises to n^0, above the n^-1/2 every coherence reading gives (x read at its init order n^0); at half it
     the generic orders hold. No order reading sees an isolated multiplier: the premise the upper reading rests on there
     is stated (`test_model_d_the_upper_reading_states_the_normaliser_input_premise`)."""
-    d = model_d
-    rules = parameterize(d, SGD, GAUGE)
+    d = model_d()
     run = orders(d, SGD)
     assert run.at("delta", "W", 1) == run.lower.at("delta", "W", 1) == n(0)       # x: n^0 in both brackets
     for lr, x_order, grad_order in ((1 / 128, Fraction(-1, 2), 0), (1 / 256, 0, Fraction(-1, 2))):
-        values = np.array([[_model_d_steps(d, rules, lr, w, seed) for w in WIDTHS] for seed in range(SEEDS)])
+        values = np.array([[_model_d_steps(d, lr, w, seed) for w in WIDTHS] for seed in range(SEEDS)])
         x, grad = _slopes(values)
         assert x.narrow().within(x_order) and grad.narrow().within(grad_order), (lr, x, grad)
 
 
-def test_model_d_the_upper_reading_states_the_normaliser_input_premise(model_d):
-    assert NORMALISER_NO_CANCELLATION in model_d.param_stated["W"]
+def test_model_d_the_upper_reading_states_the_normaliser_input_premise():
+    assert NORMALISER_NO_CANCELLATION in model_d().param_stated["W"]
 
 
 def test_d1_a_one_source_depth_reads_query_never_moves():
@@ -607,7 +600,7 @@ def test_d1_a_one_source_depth_reads_query_never_moves():
 
 @pytest.mark.parametrize("zero_init", [True, False])
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
-def test_d1_the_executed_query_gradient_is_exactly_zero(optimizer, zero_init, _float64):
+def test_d1_the_executed_query_gradient_is_exactly_zero(optimizer, zero_init):
     g = one_source_read(zero_init=zero_init)
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer, GAUGE)
