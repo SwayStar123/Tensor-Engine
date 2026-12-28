@@ -1892,9 +1892,13 @@ formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
 formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseBox.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseDensity.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseFloor.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseLeast.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseMean.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseRegion.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseSharp.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/RmsFit.lean
 formal/TensorEngine/Proofs/DyckTracking/Scalars.lean
