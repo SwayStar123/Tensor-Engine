@@ -115,7 +115,7 @@ def test_uncentred_norm_states_the_radial_share_in_the_original_order(kind):
     assert Norm().stated(op) == (BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE, NONZERO_NORM_ROWS)
     stated = derivation_of(graph)[0].stated
     assert BOUNDED_RADIAL_SHARE in stated and BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE in stated
-    assert BOUNDED_CENTRED_SHARE not in stated
+    assert BOUNDED_CENTRED_SHARE not in stated and NONZERO_NORM_ROWS not in stated
 
 
 def test_centred_norm_states_the_centred_share_only():
