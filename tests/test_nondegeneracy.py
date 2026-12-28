@@ -14,7 +14,7 @@ from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, GROWN_MAP_ATTAINMENT,
                                        LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
-from tensor_engine.onset import DegenerateInit
+from tensor_engine.onset import DegenerateInit, zero_at_init
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.lp import verify
 from tests.solver_corpus import NEGATIVE_DELTA, perturbed
@@ -852,3 +852,39 @@ def test_a_rerun_max_keeps_its_pieces_together_and_read_whole():
     whole = attainment.whole([attainment.Reading(((key[f.factors[0][0][0]],),), f.instances) for f in flipped])
     found = {key["lower"]: ("lower", ""), key["upper"]: ("upper_only", "")}
     assert not attainment.attained(((whole,),), found)
+
+
+def _cancelling(readout: str) -> Graph:
+    """x -> zero-init W -> h; a = h + 1; q = a * a - 1 (identically 0 at init); loss reads q * q or q * Vx."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
+    q = g.offset(g.mul(a, a, "b"), "q", value=-1.0)
+    g.loss(g.mul(q, q if readout == "square" else g.linear(x, d, "V"), "out"))
+    return g
+
+
+def test_an_exact_cancellation_of_offsets_is_zero_at_init():
+    """q = (h + 1)^2 - 1 is exactly zero at h = 0, so q * q is an exact saddle and V gets no step-1 gradient."""
+    assert zero_at_init(_cancelling("square"))[1]["q"]
+    with pytest.raises(DegenerateInit, match="exact saddle"):
+        nd.onset(_cancelling("square"))
+    on = nd.onset(_cancelling("linear"))                    # clean: q * Vx moves W at step 1, V once q is nonzero
+    assert on.nonzero["q"] == on.nonzero["out"] == 1
+    assert (on.update["W"], on.update["V"]) == (1, 2)
+    assert zero_at_init(_cancelling("linear"))[1]["b"] is False
+
+
+def test_an_exact_cancellation_through_a_scaled_sum_is_zero_at_init():
+    """a = h + 1 is 1 at init, so a + (-1) * a is exactly zero and a + (-2) * a is not."""
+    for factor, zero in ((-1.0, True), (-2.0, False)):
+        g = Graph()
+        x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+        a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
+        g.loss(g.add(a, g.scale(a, Mono(), "minus", base_factor=factor), "q"))
+        assert zero_at_init(g)[1]["q"] is zero
+    g = Graph()                     # a size-dependent factor cancels only at the base: no init value read
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
+    g.loss(g.add(a, g.scale(a, Mono.of(width="-1/2"), "minus", base_factor=-1.0), "q"))
+    assert zero_at_init(g)[1]["q"] is False
