@@ -83,6 +83,7 @@ def _load():
         lib.te_core_sources.restype = ctypes.c_char_p
         if lib.te_core_sources().decode() != sources:
             return None
+    lib.te_core_quad_sources.restype = ctypes.c_char_p
     return lib
 
 
@@ -92,6 +93,11 @@ FALLBACKS: dict[str, Callable] = {}     # each core function's conservative fall
 
 def available() -> bool:
     return _LIB is not None
+
+
+def quad_sources() -> str:
+    """The digest of the quadrature ops' sources the loaded library was built from."""
+    return _LIB.te_core_quad_sources().decode()
 
 
 def verified(fallback: Callable):

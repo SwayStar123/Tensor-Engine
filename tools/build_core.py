@@ -4,19 +4,17 @@ package `formal/core` (no Mathlib), with the C shim, Lean's `Init` and runtime.
 
 Lean's releases ship their static runtime (`libleanrt.a`) with local-exec TLS, which no shared library can hold. Linux
 and macOS: `runtime` builds Lean's own `leanrt_initial-exec` variant from the toolchain's source tag once (cmake, a C++
-compiler, gmp and libuv headers). Windows: the linker accepts the static runtime, whose thread-locals then read and
-write the first loaded DLL's TLS block (TLS index 0) and corrupt the process heap; the core links instead to the
-toolchain's `libInit_shared.dll` (that variant, built), copied beside it. Both need only system DLLs (`icu.dll`:
+compiler, and the gmp, libuv and OpenSSL 3 headers). Windows: the linker accepts the static runtime, whose
+thread-locals then read and write the first loaded DLL's TLS block (TLS index 0) and corrupt the process heap; the core
+links instead to the toolchain's `libInit_shared.dll` (that variant, built), copied beside it. Both need only system DLLs (`icu.dll`:
 Windows 10 1903 or later).
 
 ``python tools/build_core.py --windows <Lean Windows toolchain dir>`` cross-builds the DLL on Linux, running the
 toolchain's clang.exe under Wine: the Windows path, checked off Windows. Either compiles in the digest of the core's
-sources (`tensor_engine/core_sources.py`: `core.py` loads no library of other sources) and stamps the library with the
-digest of the quadrature ops' sources, under which the generated quadrature table is read
-(`tensor_engine/quad_table.py`)."""
+sources (`tensor_engine/core_sources.py`: `core.py` loads no library of other sources) and that of the quadrature ops'
+sources, under which the generated quadrature table is read (`tensor_engine/quad_table.py`)."""
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import os
 import re
@@ -107,11 +105,12 @@ def runtime() -> Path:
 
 
 def _unix_link(prefix: Path) -> list[str | Path]:
-    """`Init` and the position-independent runtime statically, the C++ runtime too; gmp and libuv dynamically."""
+    """`Init` and the position-independent runtime statically, the C++ standard library too; gmp, libuv and `libgcc_s`
+    dynamically (a static unwinder needs `_dl_find_object`, glibc 2.35, past the release wheel's floor)."""
     init, rt = prefix / "lib" / "lean" / "libInit.a", runtime()
     if sys.platform == "darwin":
         return [init, rt, "-lc++", "-lgmp", "-luv", "-lm", "-Wl,-dead_strip"]
-    return ["-Wl,--start-group", init, rt, "-Wl,--end-group", "-static-libstdc++", "-static-libgcc",
+    return ["-Wl,--start-group", init, rt, "-Wl,--end-group", "-static-libstdc++",
             "-Wl,--as-needed", "-lgmp", "-luv", "-lpthread", "-ldl", "-lm", "-Wl,--gc-sections",
             "-Wl,--exclude-libs,ALL", "-s"]
 
@@ -127,7 +126,8 @@ def _windows_compiler(prefix: Path, cross: bool) -> tuple[list[str], Callable[[P
 def build(out: Path = OUT, windows: Path | None = None) -> Path:
     """The library for this platform, or with ``windows`` (a Lean Windows toolchain) the DLL, cross-built here."""
     _check_toolchain()
-    stamp = core_sources.digest()      # before the build: a source edited while it runs leaves a mismatch
+    # before the build: a source edited while it runs leaves a mismatch
+    stamps = {"TE_CORE_SOURCES": core_sources.digest(), "TE_CORE_QUAD_SOURCES": sources_digest()}
     names = modules()
     lake = shutil.which("lake")
     if lake is None:
@@ -150,8 +150,8 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
             compile_ = ["leanc", "-c", "-O3", "-DNDEBUG", "-fPIC"]
         for name, src in zip([*names, "shim"], [*sources, SHIM]):
             obj = Path(objects) / f"{name}.o"
-            # the shim's entry points only, and the digest of the sources this library is of (`te_core_sources`)
-            exported = ["-DLEAN_EXPORTING", f'-DTE_CORE_SOURCES="{stamp}"'] if src == SHIM else []
+            # the shim's entry points only, and the digests of the sources this library is of
+            exported = ["-DLEAN_EXPORTING", *(f'-D{k}="{v}"' for k, v in stamps.items())] if src == SHIM else []
             paths = [src, obj] if platform != "win32" else [spell(src), spell(obj)]
             _run(*compile_, *exported, paths[0], "-o", paths[1])
             built.append(obj)
@@ -161,8 +161,6 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
                  f"-L{spell(prefix / 'lib')}", spell(out / WINDOWS_RUNTIME), "-Wl,--gc-sections", "-s")
         else:
             _run(os.environ.get("CXX", "c++"), "-shared", "-o", target, *built, *_unix_link(prefix))
-    library = hashlib.sha256(target.read_bytes()).hexdigest()
-    (out / "quad_table.stamp").write_text(f"{library} {sources_digest()}\n")
     return target
 
 

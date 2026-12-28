@@ -72,8 +72,8 @@ runs as a module, e.g. `python -m experiments.coord_check --axis depth`.
 ### Tests
 
 `tools/bootstrap.sh [--lean]` sets up a fresh Linux VM (with the apt packages the verified core's build needs: cmake,
-libgmp-dev, libuv1-dev) and ends with `BOOTSTRAP OK`. The suite needs the verified core (`python tools/build_core.py`):
-without it the session fails at start.
+libgmp-dev, libssl-dev, libuv1-dev) and ends with `BOOTSTRAP OK`. The suite needs the verified core
+(`python tools/build_core.py`): without it the session fails at start.
 `tools/golden_diff.py` classifies a derivation-golden change.
 `python -m tools.code_check --list` runs the source checker (this file's rules as AST invariants over resolved
 names, plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
@@ -174,12 +174,18 @@ secrets and local paths out of the tree at every commit.
    - `python tools/package_check.py`: builds the sdist and wheel twice, checks they reproduce, installs each into fresh
      venvs with and without `[torch]` and runs the README's library workflow (active pip configuration; never uploads);
    - Lean: `python tools/lean_cache.py build --no-cache`, then `lake build TwoStepCert` in `formal/`;
-4. The maintainer checks the execution golden on its reference machine
+4. Wheels with the verified core, from the exported tree (`[tool.cibuildwheel]` in `pyproject.toml`; each is
+   installed and must load the core): `pip install cibuildwheel`, then `cibuildwheel --output-dir wheelhouse` on Linux
+   (needs Docker; `manylinux_2_34_x86_64`), on macOS 15 (arm64 and x86_64 machines) and on Windows x86_64. A wheel
+   from `python -m build` is not for upload.
+5. The maintainer checks the execution golden on its reference machine
    (`python -m pytest tests/test_behaviour_dump_execution.py`); contributors never regenerate it.
-5. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
+6. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
 
 Owner actions:
 - the licence: the tree ships Apache-2.0 (`LICENSE`, `NOTICE`, `pyproject.toml`) as a placeholder until confirmed;
 - the papers' borderline licence rows (CC BY-SA, NC-ND, none stated), if any transcription is to ship;
-- the PyPI upload of the checked artifacts;
+- the licences of the libraries inside the platform wheels (GMP: LGPL-3.0 or GPL-2.0; libuv: MIT; Lean's runtime:
+  Apache-2.0), whose notices the wheels do not carry yet;
+- the PyPI upload of the checked artifacts and wheels;
 - the public push of the squashed commit.

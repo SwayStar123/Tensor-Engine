@@ -25,6 +25,63 @@ experiments = ["matplotlib", "packaging"]
 include = ["tensor_engine*"]
 exclude = ["tensor_engine._core*"]  # the verified core's built library: package data (setup.py)
 
+# Release wheels, one per platform (CONTRIBUTING.md, "Release"): cibuildwheel builds the core, copies the libraries it
+# links into the wheel, installs the result and requires the core to load.
+[tool.cibuildwheel]
+build = "cp311-*"       # one build per platform: the `py3-none` wheel serves every later Python
+skip = "*-musllinux_*"  # Lean's toolchain needs glibc
+test-command = "python -c \"from tensor_engine import core; assert core.available()\""
+
+[tool.cibuildwheel.linux]
+archs = ["x86_64"]
+manylinux-x86_64-image = "manylinux_2_34"  # the toolchain's clang needs glibc 2.29, 2_28 has less
+# Lean refuses GMP < 6.3.0 (soundness bugs), newer than the image's; --enable-fat picks the CPU's code at run time.
+# Lake installs the pinned toolchain on first use. auditwheel then vendors gmp and libuv.
+before-all = """
+set -eu
+yum install -y libuv-devel openssl-devel
+curl -sSfL --retry 5 https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz -o /tmp/gmp.tar.xz
+echo "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  /tmp/gmp.tar.xz" | sha256sum -c
+tar -xf /tmp/gmp.tar.xz -C /tmp
+cd /tmp/gmp-6.3.0
+./configure --enable-fat --libdir=/usr/local/lib
+make -j"$(nproc)"
+make install
+curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+"""
+
+[tool.cibuildwheel.linux.environment]
+PATH = "$HOME/.elan/bin:$PATH"
+CPATH = "/usr/local/include"
+LIBRARY_PATH = "/usr/local/lib"
+LD_LIBRARY_PATH = "/usr/local/lib"
+PKG_CONFIG_PATH = "/usr/local/lib/pkgconfig"
+
+# Run on a macOS 15 runner of the wheel's architecture (arm64, x86_64): Homebrew's libraries require the runner's
+# macOS, so the wheel does too. delocate vendors them.
+[tool.cibuildwheel.macos]
+before-all = """
+brew install gmp libuv openssl@3 pkg-config
+curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+"""
+
+[tool.cibuildwheel.macos.environment]
+MACOSX_DEPLOYMENT_TARGET = "15.0"
+PATH = "$HOME/.elan/bin:$PATH"
+CPATH = "$(brew --prefix)/include"
+LIBRARY_PATH = "$(brew --prefix)/lib"
+PKG_CONFIG_PATH = "$(brew --prefix)/lib/pkgconfig"
+OPENSSL_ROOT_DIR = "$(brew --prefix openssl@3)"
+
+[tool.cibuildwheel.windows]
+archs = ["AMD64"]
+before-all = "curl -sSfL -o elan-init.ps1 https://elan.lean-lang.org/elan-init.ps1 && powershell -ExecutionPolicy Bypass -File elan-init.ps1 -NoPrompt 1 -DefaultToolchain none && del elan-init.ps1"
+# no repair: the one non-system DLL the core needs ships beside it (`tools/build_core.py`)
+repair-wheel-command = ""
+
+[tool.cibuildwheel.windows.environment]
+PATH = "$USERPROFILE/.elan/bin;$PATH"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
