@@ -628,7 +628,7 @@ def test_a_read_of_the_weights_correlation_is_the_eager_enclosure():
     g = Graph()
     feats, members, d = g.dim("feats"), g.dim("members"), g.dim("d", width=1)
     p = g.feature_softmax(g.linear(g.input("x", feats, encoding=DENSE), members, "W_logits"), members, "p")
-    g.loss(g.linear(g.act(p, "softplus", name="soft"), d, "W_out"), MSE)
+    g.loss(g.linear(g.act(p, "relu", name="relu"), d, "W_out"), MSE)       # closed-form correlation law
     d_ = derive_for(g, ADAM)
     model = GraphModel(g, d_, parameterize(d_, ADAM), Shape({"feats": 8, "members": 4, "d": 8}, AxisRatios(), {}))
     predicted = model.predicted_rms(4, with_rho=True)
