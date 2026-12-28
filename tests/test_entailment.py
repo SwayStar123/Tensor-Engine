@@ -105,14 +105,8 @@ def _matrices(d) -> set:
     return {name for name, p in d.graph.params.items() if p.is_matrix}
 
 
-@pytest.fixture(scope="module")
-def muon_mlp():
-    """Independent of the Newton-Schulz execution spies. Claim mutations still require fresh solves."""
-    return derive_for(mlp(), MUON)
-
-
-def test_the_shipped_path_deduplicates_the_floor_exactly_where_attainment_is_stated(muon_mlp):
-    d = muon_mlp
+def test_the_shipped_path_deduplicates_the_floor_exactly_where_attainment_is_stated():
+    d = derive_for(mlp(), MUON)
     matrices = _matrices(d)
     rules = parameterize(d, MUON)
     for name in matrices:
@@ -189,7 +183,7 @@ def _capture(u: torch.Tensor, x: torch.Tensor) -> float:
     return float((u @ x).norm() ** 2 / (u.norm() ** 2 * x.norm() ** 2 / x.shape[0]))
 
 
-def test_input_capture_does_not_imply_attainment(muon_mlp, monkeypatch):
+def test_input_capture_does_not_imply_attainment(monkeypatch):
     """Executed negative control. The inputs lie in the gradient's row space, so the executed step captures them at
     n / r = 12 (a random direction: about 1). Far below its damping the step collapses (attainment fails) while its
     capture stays at n / r (capture holds): the capture does not imply attainment, which the engine states beside it
@@ -213,14 +207,14 @@ def test_input_capture_does_not_imply_attainment(muon_mlp, monkeypatch):
         assert _capture(u, x) > 0.9 * COLS / RANK and blind < 2
     assert ORTHOGONAL_INPUT_CAPTURE.entailment(ATTAINED_STEP_MAGNITUDE) is None
     assert not ORTHOGONAL_INPUT_CAPTURE.deduplicates(ATTAINED_STEP_MAGNITUDE)
-    d = muon_mlp
+    d = derive_for(mlp(), MUON)
     rules = parameterize(d, MUON)
     for name in _matrices(d):
         assert {ORTHOGONAL_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE} <= set(rules[name].assumes)
         assert rules[name].deduplicated == (FLOOR_RECORD,)
 
 
-def test_input_capture_does_not_imply_the_frobenius_reading(muon_mlp, monkeypatch):
+def test_input_capture_does_not_imply_the_frobenius_reading(monkeypatch):
     """The same executed control against Muon's spectrum statements' reading ||O||_F^2 ~ r: far below its damping the
     step's ||O||_F^2 falls far under its counted rank r = 4 while the capture stays at n / r, so no claim backs dropping
     `orthogonal_flat_spectrum` or the saturated branch beside the capture, even at a fixed fan and counted rank (the
@@ -230,14 +224,14 @@ def test_input_capture_does_not_imply_the_frobenius_reading(muon_mlp, monkeypatc
     (full, _), (small, _) = (_muon_step(monkeypatch, scale, 1e-3) for scale in (1.0, 1e-9))
     assert float(full.norm()) ** 2 > 0.5 * RANK and float(small.norm()) ** 2 < 0.01 * RANK
     assert all(_capture(u, x) > 0.9 * COLS / RANK for u in (full, small))
-    d = muon_mlp
+    d = derive_for(mlp(), MUON)
     fixed = {name for name in _matrices(d) if ONE in (d.params[name].geometry.fan_in, d.params[name].geometry.fan_out)}
     assert fixed
     for name in fixed:
         assert {ORTHOGONAL_INPUT_CAPTURE, FLAT_SPECTRUM, orthogonal_saturated_branch()} <= set(d.param_stated[name])
 
 
-def test_the_saturated_branch_does_not_imply_the_flat_spectrum(muon_mlp):
+def test_the_saturated_branch_does_not_imply_the_flat_spectrum():
     """Half of eight directions at the band, half 10^4 times smaller: the saturated branch holds (a fraction 1/2 at
     t >= delta), the flat spectrum's r comparable singular values fail, before and after `orthogonalise`; only its
     reading ||O||_F^2 ~ r survives. The engine keeps stating it beside the branch."""
@@ -250,7 +244,7 @@ def test_the_saturated_branch_does_not_imply_the_flat_spectrum(muon_mlp):
     out = torch.linalg.svdvals(orthogonalise(left @ torch.diag(s) @ right.T))[:8]
     assert out.max() / out.min() > 30 and s.max() / s.min() == pytest.approx(1e4)
     assert 0.25 * 8 < float(out.square().sum()) < 8
-    d = muon_mlp
+    d = derive_for(mlp(), MUON)
     for name in _matrices(d):
         assert {FLAT_SPECTRUM, orthogonal_saturated_branch()} <= set(d.param_stated[name])
 
