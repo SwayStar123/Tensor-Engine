@@ -181,7 +181,7 @@ theorem dich_usage_witness : Admissible dichUsage 2 ∧ (∀ ℓ : Fin 1, dichUs
           (dichUsage.skeleton.gate 1 u θ = 0 ↔ dichUsage.skeleton.gate 1 u θ' = 0) := by
   refine ⟨dich_admissible, fun _ => Nat.le_succ 1,
     fun _ => ⟨.of_univ dich_gate_jet moment_jet, dich_mapsCont, dich_dich, dich_active_one⟩, fun R hR => ?_⟩
-  have hn := const_mem_dyckRegion (K := 2) dichUsage (WithTop.coe_le_coe.2 hR) 1 Nat.one_pos
+  have hn := const_mem_dyckRegion (K := 2) dichUsage (WithTop.coe_le_coe.2 hR) 1 one_pos
   exact ⟨⟨_, hn⟩, dich_centres_one ⟨_, hn⟩, dich_zero_set_moves ⟨_, hn⟩⟩
 
 end Usage
