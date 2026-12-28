@@ -1,0 +1,70 @@
+/- The claims `Generated.flipShown` names follow from writes that flip over the earlier layers (`Core/DepthTie.lean`'s
+   trusted semantic step, `Flips`), with their branches' finite second moments: every premise the table names is
+   unneeded there (`Cert.flipShows`). The start x0 is fixed, as in the claims; the flip fixes the stream input, so it
+   holds given x0. -/
+import TensorEngine.Generated.Rests
+import TensorEngine.Proofs.Composition
+import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.Core.DepthTie
+
+namespace TensorEngine.Core.DepthTie
+
+open MeasureTheory
+
+variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+
+/-- Layer `l`'s write flips over the earlier layers: one measure-preserving involution negates it and fixes each
+    earlier layer's. -/
+def Flips {L : ℕ} (μ : Measure Ω) (b : Fin L → Ω → ℝ) (l : Fin L) : Prop :=
+  ∃ σ : Ω → Ω, MeasurePreserving σ μ μ ∧ Function.Involutive σ ∧ (∀ ω, b l (σ ω) = -b l ω) ∧
+    ∀ l' < l, ∀ ω, b l' (σ ω) = b l' ω
+
+theorem flips_mean_zero {L : ℕ} {b : Fin L → Ω → ℝ} {l : Fin L} (h : Flips μ b l) : ∫ ω, b l ω ∂μ = 0 := by
+  obtain ⟨σ, hmp, hinv, hneg, -⟩ := h
+  exact flip_mean_zero hmp hinv hneg
+
+theorem flips_cross {L : ℕ} {b : Fin L → Ω → ℝ} (h : ∀ l, Flips μ b l) {l l' : Fin L} (hne : l ≠ l') :
+    ∫ ω, b l ω * b l' ω ∂μ = 0 := by
+  have over : ∀ x y, y < x → FlipsOver μ b x y := fun x y hlt => by
+    obtain ⟨σ, hmp, hinv, hneg, hfix⟩ := h x
+    exact ⟨σ, hmp, hinv, hneg, hfix y hlt⟩
+  rcases lt_or_gt_of_ne hne with hlt | hgt
+  · rw [show (fun ω => b l ω * b l' ω) = fun ω => b l' ω * b l ω from funext fun ω => mul_comm _ _]
+    exact flipsOver_cross (over l' l hlt)
+  · exact flipsOver_cross (over l l' hgt)
+
+/-- `residual_forward_identity` with its premises replaced by flipping writes. -/
+theorem residual_forward_of_flips {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ) (hL : ∀ l, MemLp (b l) 2 volume) (hf : ∀ l, Flips volume b l) :
+    ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2 :=
+  residual_forward_identity_holds L a x0 b hL (fun _ _ hne => flips_cross hf hne) fun l => flips_mean_zero (hf l)
+
+/-- `residual_depth_bound_identity` with its premises replaced by flipping writes. -/
+theorem residual_depth_bound_of_flips :
+    (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+        (L : ℕ) (c α x0 slo shi : ℝ) (b : Fin L → Ω → ℝ), (∀ l, MemLp (b l) 2 volume) →
+        (∀ l, Flips volume b l) → (∀ l, slo ^ 2 ≤ ∫ ω, (b l ω) ^ 2 ∧ ∫ ω, (b l ω) ^ 2 ≤ shi ^ 2) → 1 ≤ L →
+        x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * slo ^ 2)
+            ≤ ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ∧
+          ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
+            ≤ x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * shi ^ 2) ∧
+          (1 / 2 ≤ α →
+            ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ≤ x0 ^ 2 + c ^ 2 * shi ^ 2)) ∧
+      ∀ (c α x0 slo M : ℝ), α < 1 / 2 → c * slo ≠ 0 → ∃ L0 : ℕ,
+        ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (b : Fin L → Ω → ℝ),
+          (∀ l, MemLp (b l) 2) → (∀ l, Flips volume b l) → (∀ l, slo ^ 2 ≤ ∫ ω, (b l ω) ^ 2) → L0 ≤ L →
+          M < ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 := by
+  obtain ⟨bound, grows⟩ := residual_depth_bound_identity_holds
+  refine ⟨fun L c α x0 slo shi b hL hf hb h1 =>
+    bound L c α x0 slo shi b hL (fun _ _ hne => flips_cross hf hne) (fun l => flips_mean_zero (hf l)) hb h1,
+    fun c α x0 slo M hα hc => ?_⟩
+  obtain ⟨L0, h⟩ := grows c α x0 slo M hα hc
+  exact ⟨L0, fun L b hL hf hb hle =>
+    h L b hL (fun _ _ hne => flips_cross hf hne) (fun l => flips_mean_zero (hf l)) hb hle⟩
+
+/-- `Generated.flipShown` names only the claims proved from flipping writes above. -/
+theorem flipShown_bridged :
+    ∀ p ∈ Generated.flipShown, p.1 = "residual_forward" ∨ p.1 = "residual_depth_bound" := by
+  decide
+
+end TensorEngine.Core.DepthTie
