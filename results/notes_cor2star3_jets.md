@@ -51,3 +51,16 @@ the inverse iteration gives |z| ≤ C(1+|Y_p(z)|)^D on compact parameter sets. T
 integrands have an integrable common majorant. This includes any nonsingular Gaussian on
 retained slots times independent smooth dummy densities of mass one. No derivatives of a
 Borel gate enter this passage.
+
+## Quantitative consequence without Taylor integrals
+
+Let w_i in [0,1] and D ≥ 1 with |a_i| ≤ D w_i. Suppose all labelled path products of w
+are at most T. On the box let M bound the source jets up to order K times the number of
+labels. This is finite by the inverse density estimates. For a jet with list α, multiply
+its absolute value by the product of w along α. Use as remaining budget the sum, over
+nonzero a_i, of max(K−count(i,α),0). At budget zero the result is ≤ MT by path support:
+extra factors are ≤1. Otherwise choose a nonzero unsaturated i. Compare with the value at
+a_i=0. That term has smaller budget; the difference costs at most |a_i| times a bound on
+the jet with i appended along the whole segment. This also reduces the budget by at least
+one, and |a_i| pays the extra w_i up to D. Thus each level costs at most 1+D by the mean
+value inequality. Starting at the empty list gives the path bound on the source derivative.
