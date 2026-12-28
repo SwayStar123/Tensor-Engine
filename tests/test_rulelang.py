@@ -390,7 +390,7 @@ def test_the_claims_a_rule_set_reads_are_the_ones_its_generated_rule_names():
     from tensor_engine.rulelang.lean import rule_sets
     for rs in rule_sets():
         text = " ".join(expr(e) for _, roots in rs.roots() for e in roots)
-        assert set(rs.claims()) == set(re.findall(r"Claims\.(\w+)", text)), rs.name
+        assert set(rs.claims(lean=True)) == set(re.findall(r"Claims\.(\w+)", text)), rs.name
 
 
 ACTED = Cat(Input(0), Change(0), Change(1))         # own, init and grown parts
