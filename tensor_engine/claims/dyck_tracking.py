@@ -21,7 +21,12 @@ LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "
                                "TensorEngine.DyckTracking", "TensorEngine.BorelFeedback.VarDim",
                                "TensorEngine.Programs.Measurable", "TensorEngine.VardimReal",
                                "TensorEngine.VardimReal.Forward", "TensorEngine.VardimRate")
-EXTRA_THEOREMS: tuple[str, ...] = ("DyckTracking.Rare.sharp",)
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "DyckTracking.Rare.sharp",
+    "DyckTracking.polynomial_eval_energy",
+    "DyckTracking.reuse_polynomial_floor",
+    "DyckTracking.li_polynomial",
+)
 
 DYCK_PROJECTED_EXPONENTIAL = Claim(
     name="dyck_projected_exponential",

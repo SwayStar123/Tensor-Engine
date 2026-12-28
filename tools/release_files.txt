@@ -1895,8 +1895,11 @@ formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseBox.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseDensity.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseFloor.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseInnovate.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseLeast.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseMean.lean
+formal/TensorEngine/Proofs/DyckTracking/ReusePoly.lean
+formal/TensorEngine/Proofs/DyckTracking/ReusePolyEnergy.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseRegion.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseSharp.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseWitness.lean

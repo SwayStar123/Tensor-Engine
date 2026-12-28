@@ -1,6 +1,6 @@
 /- Witnesses for P486 Corollary 2*(2): the gates 1, z₀, z₁ of one matrix used forward, transposed, forward are
    independent, so every pivot is positive at every profile; adding the gate 1 + z₁ makes the fourth pivot zero. -/
-import TensorEngine.Proofs.DyckTracking.ReuseLeast
+import TensorEngine.Proofs.DyckTracking.ReuseInnovate
 
 open MeasureTheory Set Finset Real
 open scoped Classical
@@ -46,6 +46,14 @@ lemma li_gate_one (u : Row 1) : gate₀ liUsage 1 u = eg u 0 := rfl
 lemma li_gate_two (u : Row 2) : gate₀ liUsage 2 u = eg u 1 := rfl
 
 lemma li_gate_three (u : Row 3) : gate₀ liUsage 3 u = 1 + eg u 1 := rfl
+
+/-- The nondegenerate three-step reuse example has polynomial gates in the row itself. -/
+theorem li_polynomial : RowPolynomial liUsage 3 := by
+  intro j hj
+  interval_cases j
+  · exact ⟨1, fun u => by simp [li_gate_zero]⟩
+  · exact ⟨MvPolynomial.X 0, fun u => by simp [li_gate_one, eg]⟩
+  · exact ⟨MvPolynomial.X 1, fun u => by simp [li_gate_two, eg]⟩
 
 lemma li_reusable {K : ℕ} (hK : K ≤ 4) : FreeReusable liUsage K := by
   refine FreeReusable.of_moment_free ⟨fun k hk => ?_, fun k hk => ?_⟩ fun k hk u v h => ?_
@@ -100,11 +108,11 @@ private lemma xg_zero (k : ℕ) (u : Row k) : xg liUsage k 0 u = 1 := by
   simp [xg, li_gate_zero]
 
 private lemma xg_one {k : ℕ} (hk : 1 ≤ k) (u : Row k) : xg liUsage k 1 u = u ⟨0, hk⟩ := by
-  rw [xg, dif_pos hk, li_gate_one]
+  rw [xg, dite_eq_left hk, li_gate_one]
   rfl
 
 private lemma xg_two {k : ℕ} (hk : 2 ≤ k) (u : Row k) : xg liUsage k 2 u = u ⟨1, hk⟩ := by
-  rw [xg, dif_pos hk, li_gate_two]
+  rw [xg, dite_eq_left hk, li_gate_two]
   rfl
 
 private lemma xg_three (u : Row 3) : xg liUsage 3 3 u = 1 + u 1 := by

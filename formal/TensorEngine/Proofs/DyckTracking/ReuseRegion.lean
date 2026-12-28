@@ -1,5 +1,6 @@
 /- Quantitative nondegeneracy on the Dyck region under matrix reuse. -/
 import TensorEngine.Proofs.DyckTracking.ReuseFloor
+import TensorEngine.Proofs.DyckTracking.ReusePoly
 import TensorEngine.Proofs.DyckTracking.Uniform
 
 open MeasureTheory Finset Real
@@ -62,6 +63,19 @@ omit [Fintype C] [Nonempty C] in
 lemma FamilyFloor.zero : FamilyFloor U K R 0 1 :=
   ⟨one_pos, fun i => by simp [pivotFloor], fun _ j hj => absurd hj (Nat.not_lt_zero _)⟩
 
+omit [Fintype C] [Nonempty C] in
+lemma FamilyFloor.weaken (H : FamilyFloor U K R k δ) (hc : 0 < c) (hle : c ≤ δ) : FamilyFloor U K R k c :=
+  ⟨hc, fun i => hle.trans (H.piv i), fun i j hj => (H.gram i j hj).weaken hle⟩
+
+lemma FamilyFloor.extend (H : FamilyFloor U K R k δ) (hc : 0 < c)
+    (hnew : ∀ i : Region U K R, GateFloor U k (lawAt U i.val k) c) :
+    FamilyFloor U K R (k + 1) (min δ c) := by
+  refine ⟨lt_min H.pos hc, fun i => (min_le_min (H.piv i) le_rfl).trans
+    (pivotFloor_succ fun _ => (hnew i).le_pivot hc.le), fun i j hj => ?_⟩
+  rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
+  · exact (H.gram i j hj).weaken (min_le_left _ _)
+  · exact (hnew i).weaken (min_le_right _ _)
+
 /-- The mass up to the penultimate step and the previous floor pay for the new block. -/
 lemma FamilyFloor.succ (H : FamilyFloor U K R k δ) (h : FreeReusable U K)
     (hp : ∀ n : PosProfile C, ∀ j < K, 0 < pivot U n j) (hk : k < K) {d : FloorStep} (hd : d.Valid U k) :
@@ -85,11 +99,7 @@ lemma FamilyFloor.succ (H : FamilyFloor U K R k δ) (h : FreeReusable U K)
     apply hg.weaken
     unfold c FloorStep.bound
     gcongr
-  refine ⟨lt_min H.pos hc, fun i => (min_le_min (H.piv i) le_rfl).trans
-    (pivotFloor_succ fun _ => (hnew i).le_pivot hc.le), fun i j hj => ?_⟩
-  rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
-  · exact (H.gram i j hj).weaken (min_le_left _ _)
-  · exact (hnew i).weaken (min_le_right _ _)
+  exact H.extend hc hnew
 
 lemma FamilyFloor.all (h : FreeReusable U K) (hn₀ : ∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j)
     (R : ℝ) : ∀ k ≤ K, FamilyFloor U K R k (reuseFloor h hn₀ R k) := by
@@ -101,22 +111,29 @@ lemma FamilyFloor.all (h : FreeReusable U K) (hn₀ : ∃ n₀ : PosProfile C, �
     exact (ih (Nat.le_of_succ_le hk)).succ h (reuse_all_profiles h hn₀.choose_spec) hk
       (exists_floorStep h hn₀ hk).choose_spec
 
-/-- On the Dyck region the same explicit recursion bounds every pivot and every retained
-population Gram block below. All its constants are chosen before the radius. -/
-theorem reuse_region (h : FreeReusable U K) (hn₀ : ∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) (R : ℝ) :
-    let ℓ := reuseFloor h hn₀ R K
+variable (U) in
+/-- A common lower bound for all pivots and retained quadratic forms on the region. -/
+def RegionFloor (K : ℕ) (R ℓ : ℝ) : Prop :=
     0 < ℓ ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ), (∀ j < K, ℓ ≤ pivot U n j) ∧
       ∀ k < K, ∀ w : Fin (2 * M), ∀ v : ℕ → ℝ,
         ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤
           ∑ a ∈ U.skeleton.keep (moving U n) k w, ∑ b ∈ U.skeleton.keep (moving U n) k w,
-            v a * v b * popGram (moving U n).σ (frz U n) (lawAt U n k) a b := by
-  have H := FamilyFloor.all h hn₀ R K le_rfl
+            v a * v b * popGram (moving U n).σ (frz U n) (lawAt U n k) a b
+
+lemma FamilyFloor.region (H : FamilyFloor U K R K δ) (h : FreeReusable U K)
+    (hn₀ : ∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) : RegionFloor U K R δ := by
   obtain ⟨n₀, hp⟩ := hn₀
   refine ⟨H.pos, fun n hn => ⟨fun j hj => (H.piv ⟨n, hn⟩).trans
     (pivotFloor_le_pivot hj (reuse_all_profiles h hp n j hj)), fun k hk w v => ?_⟩⟩
   exact (H.gram ⟨n, hn⟩ k hk).gram h hk w _ (fun a ha => by
     obtain ⟨h1, h2, -⟩ := mem_retained_iff.1 ha
     exact ⟨h1, h2⟩) v
+
+/-- On the Dyck region the same explicit recursion bounds every pivot and every retained
+population Gram block below. All its constants are chosen before the radius. -/
+theorem reuse_region (h : FreeReusable U K) (hn₀ : ∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) (R : ℝ) :
+    RegionFloor U K R (reuseFloor h hn₀ R K) :=
+  (FamilyFloor.all h hn₀ R K le_rfl).region h hn₀
 
 /-- A common positive density on the entire row space for an arbitrary bounded-mass family. -/
 theorem reuse_minor {ι : Type} {N : ι → PosProfile C} {Λ : ℝ} (h : FreeReusable U K)
@@ -159,5 +176,70 @@ theorem reuse_minor {ι : Type} {N : ι → PosProfile C} {Λ : ℝ} (h : FreeRe
       (fun i => abs_rowMean_le (hg k hk').nonneg hd hg le_rfl (hy i) hk' ((he k hk' (N i)).2.1.trans (hS i)))
       (fun i => ⟨sqrt_le_sqrt (hl i), (he k hk' (N i)).1.trans ((hS i).trans (le_add_of_nonneg_left one_pos.le))⟩)
       fun i => lawAt_succ_eq h hk' (fun j hj => hp (N i) j (hj.trans_le hk))
+
+section Polynomial
+
+local notation "ρ" => (fun R : ℝ => 1 + max R 0)
+
+private lemma radius_one (R : ℝ) : 1 ≤ ρ R := le_add_of_nonneg_right (le_max_right ..)
+
+omit [Fintype C] [Nonempty C] [DecidableEq C] in
+private lemma ctl_massCap : Ctl ρ (massCap U K) := by
+  have hr : Ctl ρ (fun R => max R 0) := (Ctl.size ρ fun R => zero_le_one.trans (radius_one R)).mono fun R => by
+    rw [abs_of_nonneg (le_max_right R 0), abs_of_nonneg (zero_le_one.trans (radius_one R))]
+    exact le_add_of_nonneg_left zero_le_one
+  unfold massCap
+  exact (Ctl.const ρ 1).add radius_one (Ctl.sum radius_one (range K) fun j _ =>
+    Ctl.sum radius_one (range j) fun t _ => (Ctl.const ρ (Fintype.card (Refocusing U j t))).mul radius_one hr)
+
+/-- Each step multiplies the preceding inverse floor by at most a polynomial in that floor
+and the radius. -/
+private lemma polynomial_prefix (h : FreeReusable U K) (hp : ∀ n : PosProfile C, ∀ j < K, 0 < pivot U n j)
+    (hg : RowPolynomial U K) : ∀ k ≤ K, ∃ F, Ctl ρ F ∧ ∀ R, FamilyFloor U K R k (F R)⁻¹ := by
+  intro k hk
+  induction k with
+  | zero =>
+    exact ⟨_, Ctl.const ρ 1, fun R => by simpa using (FamilyFloor.zero (U := U) (K := K) (R := R))⟩
+  | succ k ih =>
+    have hk' : k < K := hk
+    obtain ⟨F, hf, H⟩ := ih hk'.le
+    obtain ⟨B, a, hB, hfloor⟩ := polynomial_gate_floor h hp hg hk'
+    let G (R : ℝ) := B * (massCap U K R * F R)^a
+    have hG : Ctl ρ G := (Ctl.const ρ B).mul radius_one
+      ((ctl_massCap.mul radius_one hf).pow radius_one a)
+    refine ⟨_, hf.add radius_one hG, fun R => ?_⟩
+    have hf0 : 0 < F R := inv_pos.mp (H R).pos
+    have hm : 0 < massCap U K R := by
+      unfold massCap
+      positivity
+    have hg0 : 0 < G R := mul_pos hB (pow_pos (mul_pos hm hf0) _)
+    have hnew (i : Region U K R) : GateFloor U k (lawAt U i.val k) (G R)⁻¹ := by
+      have hs : size U k i.val ≤ massCap U K R * F R := by
+        rw [size, div_eq_mul_inv]
+        exact mul_le_mul ((refocusMass_mono hk'.le).trans (refocusMass_region i le_rfl))
+          ((inv_le_iff_one_le_mul₀ pivotFloor_pos).mpr
+            (by simpa [mul_comm] using (inv_le_iff_one_le_mul₀ hf0).mp ((H R).piv i)))
+          (inv_nonneg.mpr pivotFloor_pos.le) hm.le
+      have hs0 := zero_lt_one.trans_le (one_le_size (U := U) (k := k) (n := i.val))
+      exact (hfloor i.val).weaken (inv_anti₀ (by positivity)
+        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hs0.le hs a) hB.le))
+    exact ((H R).extend (inv_pos.mpr hg0) hnew).weaken (inv_pos.mpr (add_pos hf0 hg0))
+      (le_min (inv_anti₀ hf0 (le_add_of_nonneg_right hg0.le))
+        (inv_anti₀ hg0 (le_add_of_nonneg_left hf0.le)))
+
+/-- With actual polynomial row gates, the pivot and Gram floors are inverse polynomial in
+the radius, even with repeated orientations. -/
+theorem reuse_polynomial_floor (h : FreeReusable U K)
+    (hn₀ : ∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) (hg : RowPolynomial U K) :
+    ∃ (B : ℝ) (a : ℕ), 0 < B ∧ ∀ R : ℝ, RegionFloor U K R (B * (1 + max R 0)^a)⁻¹ := by
+  obtain ⟨F, ⟨B, a, hB, hf⟩, H⟩ := polynomial_prefix h (reuse_all_profiles h hn₀.choose_spec) hg K le_rfl
+  refine ⟨1+B, a, by positivity, fun R => ?_⟩
+  have hf0 : 0 < F R := inv_pos.mp (H R).pos
+  have hle : F R ≤ (1+B) * (1 + max R 0)^a :=
+    ((le_abs_self _).trans (hf R)).trans (mul_le_mul_of_nonneg_right
+      (le_add_of_nonneg_left zero_le_one) (pow_nonneg (zero_le_one.trans (radius_one R)) _))
+  exact ((H R).weaken (inv_pos.mpr (hf0.trans_le hle)) (inv_anti₀ hf0 hle)).region h hn₀
+
+end Polynomial
 
 end TensorEngine.DyckTracking
