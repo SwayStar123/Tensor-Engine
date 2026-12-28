@@ -733,6 +733,18 @@ def _narrow():
     return example, traced, d, parameterize(d, ADAM)
 
 
+def test_a_module_conformance_result_pickles():
+    """A width run's result, its `CheckReading`s (read-only mappings) and open-coefficient rows included, round-trips
+    through pickle (`CheckReading.__reduce__`), so a caller can store it."""
+    import pickle
+    example, traced, d, rules = _narrow()
+    result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",))
+    loaded = pickle.loads(pickle.dumps(result))
+    assert repr(loaded) == repr(result)       # its checks hold NaN (no exponent), unequal to itself
+    assert loaded.alignment == result.alignment and loaded.branches == result.branches
+
+
 def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
     """Along width the down-projection's lr branches move apart (2^(-1/2) against 2^-1): with no P_eff declared their
     meeting is not placed, so conformance executes it at its base value and every row its first update reaches is

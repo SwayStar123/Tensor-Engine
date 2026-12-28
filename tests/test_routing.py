@@ -817,6 +817,21 @@ def test_a_routed_members_expected_count_need_not_be_whole():
     assert [p.tail for p in parameterize(d, ADAM)["w_gate"].past_crossover if p.tail is not None] == [tail]
 
 
+def test_a_longer_run_at_the_same_counts_is_refused():
+    """P = 128, k = 2 of N = 4 (c = 64): the same counts over T = 1 step (the cutoff 8 ln(4 / 0.01) = 47.9) and over
+    T = 100 (84.8, above c) are not the same regime: the shortcut for equal counts needs equal steps too, and a
+    duration move with the steps undeclared is refused by name."""
+    (tail,) = eps_selections(_batch8_moe()[1], ADAM)["w_gate"]
+    assert tail.selected[0] == 64
+    longer = {"tokens": 100}        # D x 100 at the same batch: T = 100
+    assert tail.refusal({}, {}, (1, 1)) is None and tail.refusal({}, {}, None) is None
+    run = Run(Fraction(1), math.floor)
+    assert tail.refusal({}, longer, run) == tail.refusal({}, {}, (1, 100)) == "the target build lies outside it"
+    assert tail.refusal({}, longer, None) == "the run's steps are not declared (base_steps)"
+    assert "rule for them is not declared" in tail.refusal({}, longer, 1)
+    assert tail.refusal({}, {"tokens": 2}, run) is None
+
+
 @pytest.mark.parametrize("executed, refused", [(math.floor, False), (math.ceil, True)], ids=["floor", "ceil"])
 def test_a_partial_batch_counts_as_its_trainer_executes_it(executed, refused):
     """c = 52, N = 4, a target budget of 1.25 batches: its D / B (cutoff 8 ln(4 x 1.25 / 0.01) = 49.7) is no step count.
@@ -2105,8 +2120,8 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy():
     """Under scale-invariant updates the router's per-axis product reads its scores degenerately where width and the
     experts grow together. At the sampled rule its change reaches Theta(1) only as a bound, as a fresh evaluation there
     finds: unknown, not degenerate (its change rests on upper_only rows; one: the router's gradient passes
-    sqrt_softplus's backward, so its update is no attained alternative). HyperP's sampled rule is frozen by the
-    derivation golden (moe_unnormalized)."""
+    sqrt_softplus's backward, so its update is no attained alternative). Muon stands for the scale-invariant updates
+    (the derivation golden freezes HyperP's rule on the unnormalised block, moe_unnormalized)."""
     d, _ = _moe_derived("sqrt_softplus", MUON)
     sampled = d.params["W_router"].mu
     assert "mu[W_router]" in d.coupled
@@ -2368,7 +2383,7 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     # logits under a monotone activation), the bias's differences stated
     assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is rules.ranking_tensor(route_op.inputs[0])
     assert rules.operands(route_op)[2] is not route_op.inputs[0]
-    if router != "sigmoid":     # the trace is what differs; its derivation is the golden's (moe_unnormalized)
+    if router != "sigmoid":     # the trace is what differs; the sigmoid case runs the same derivation path
         return
     for opt in (ADAM, MUON, HYPERP):
         d, _ = _traced_case(router, opt)

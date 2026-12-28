@@ -13,7 +13,7 @@ from tests.beta_domains import domain_betas
 from tests.cached import cache
 from tensor_engine import Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, SPREAD_POOLING
-from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, MUON, SHAMPOO, SOAP, Elementwise,
+from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
                                     Grafted, Identity, Kronecker, Orthogonal, Rotated, executed_transforms)
 from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
 from tensor_engine.dual import Dual
@@ -577,6 +577,10 @@ def test_compare_leaves_a_determined_row_with_an_unmeasured_unit_unresolved():
     assert validate.gate([plain["W_in"]], ALLOWANCE) == ([], [])       # the run's own row passes
     assert failing == [] and unresolved == [str(row)]
     assert {n for n, c in rows.items() if c.unmeasured is not None} == {"W_in"}
+
+
+def test_an_undamped_optimizer_has_no_damped_rows():
+    assert not _damped(conformance(mlp(), LION, "width", **{**MLP, "seeds": 2}))
 
 
 def test_soap_forms_its_eigenbasis_from_the_bias_corrected_statistics():
