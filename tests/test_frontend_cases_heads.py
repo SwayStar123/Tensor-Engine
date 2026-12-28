@@ -38,12 +38,10 @@ def per_head_derivation(cls):
     return derivation(lambda head_dim, heads: cls(head_dim * heads, heads), {"head_dim": HEAD_DIM, "heads": HEADS})
 
 
-@cache
 def along(cls, axes):
     return coefficients(along_derivation(cls, axes))
 
 
-@cache
 def per_head(cls):
     return coefficients(per_head_derivation(cls))
 
