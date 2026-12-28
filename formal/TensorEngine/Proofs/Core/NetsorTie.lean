@@ -30,8 +30,12 @@ theorem limitOps_modelAt (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .f
         p.atInit.gainK (gaugeGain c p y n) j * p.val p.zeroVec μ W g.out false x := by
   obtain ⟨-, -, g, r, j, hg, hf, he, hj, hh⟩ := limitOps_row hc hi
   refine ⟨g, r, j, hg, hf, he, hj, fun n W x => ?_⟩
-  rw [Prog.val_forward W _ x hf, Prog.val_forward W _ x hf,
-    ← p.ev_init (modelAt c p μ y n) W r.expr, ← p.ev_init μ W r.expr, he]
-  exact Prog.ev_gainK (compile_wf hc) ((gaugeGain_bwdClass c p μ y).pos n) W j hj hh x
+  have hv : ∀ (ν : Model) (V : Idx (p.matrices ν) n → ℝ),
+      p.val p.zeroVec ν V g.out false x = p.ev p.zeroVec ν V (.g j) x := by
+    intro ν V
+    rw [Prog.val_forward V _ x hf, ← p.ev_init ν V r.expr, he]
+  exact (hv (modelAt c p μ y n) W).trans
+    ((Prog.ev_gainK (μ := μ) (compile_wf hc) ((gaugeGain_bwdClass c p μ y).pos n) W j hj hh x).trans
+      (congrArg (_ * ·) (hv μ W).symm))
 
 end TensorEngine.Core.Netsor
