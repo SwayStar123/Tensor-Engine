@@ -1,5 +1,7 @@
 """Each parameter's derived norm (`param_geometry.ParamNorm`) and steepest descent in it (`dual.Dual`, `DUAL`)."""
 
+from fractions import Fraction
+
 import pytest
 import torch
 
@@ -9,7 +11,7 @@ from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import ParamNorm, param_geometry
 from tensor_engine.primitives import conformance_cases
 from tensor_engine.sde import TrainingScale
 from tensor_engine.symbolic_betas import Gaps
@@ -426,3 +428,24 @@ def test_engine_optimizer_refuses_a_momentum_for_slow_muon():
         EngineOptimizer([group], momentum=0.9)
     fixed = Orthogonal(memory_class="fixed")
     EngineOptimizer([dict(group, optimizer=Chain(fixed), transform=fixed)], momentum=0.9)
+
+
+def test_a_max_of_uses_step_damps_quantities_of_its_own_records():
+    """A max of uses' norms steps its governing uses' rule, so what its eps is added to are nodes of its recorded step
+    (a trained derivation reads them there), on one group of uses or on disjoint slices, and the executed step records
+    its damping uses on those very nodes."""
+    graph = M.deep_transformer(tied=True)
+    d = derive_for(graph, DUAL)
+    parameterize(d, DUAL, training=TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
+    tied = Dual().resolved(param_geometry(graph)["embed"])
+    halves = tuple(ParamNorm("columns", f"half {i}", slice=(Fraction(i, 2), Fraction(i + 1, 2)), governs=True)
+                   for i in range(2))
+    for transform, shape in ((tied, (2, 5)), (Dual(kind="columns", uses=halves), (1, 6))):
+        assert transform.uses and transform.damping
+        transform.output.without(transform.damping)
+        weight = torch.nn.Parameter(torch.randn(*shape, dtype=torch.double))
+        opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform,
+                                "betas": (0.9, 0.99), "eps": 1e-3, "lr": 1e-3}], record_damping=True)
+        weight.grad = torch.randn(*shape, dtype=torch.double)
+        opt.step()
+        assert len(opt.damped[weight]) == len(transform.damping) and all(opt.damped[weight])
