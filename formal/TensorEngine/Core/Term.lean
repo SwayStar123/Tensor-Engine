@@ -454,7 +454,7 @@ def analyse (t : Term) : List Hit :=
 def lead (t : Term) (ls : List Nat) : Option Nat :=
   (ls.find? fun l => (labelOf t l).sort == .position) <|> ls.find? fun l => (labelOf t l).sort == .key
 
-/-- Its position labels other than the lead read at their own coordinate (a map relates one position). -/
+/-- Its position labels other than `lead`'s read at their own coordinate (a map relates one position). -/
 def others (t : Term) (ls : List Nat) (ctx : Ctx) : Bool :=
   ls.all fun l => (labelOf t l).sort != .position || some l == lead t ls || ctx.get l == .point
 

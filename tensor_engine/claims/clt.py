@@ -978,7 +978,7 @@ TRAINED_READER_TRANSCRIPT = Claim(
                "c = l'(0), c2 = l''(0): sqrt(n) (f_1(xi) + (eta_u + eta_v) g c) => N(0, g (1 - (eta_u + eta_v) g c2 "
                "+ eta_u eta_v g c^2)^2 + 2 (eta_u^2 + eta_v^2) g^2 c^2); the second term is the even "
                "fluctuation of (Q(v), Q(h)), absent when c = 0. This is the engine's mu-P (1/n readout) extension "
-               "of p24 (3.3), which states z_1 => (1 - eta_u - eta_x) G for a 1/sqrt(n) readout z and loss z^2/2: "
+               "of the standard one-step limit z_1 => (1 - eta_u - eta_x) G for a 1/sqrt(n) readout z and loss z^2/2: "
                "z = sqrt(n) f, and SGD at lr eta n on l(f) = f^2/2 is SGD at lr eta on z^2/2, so l = f^2/2 "
                "(c = 0, c2 = 1) and g = 1 recover it."),
     terms=(),

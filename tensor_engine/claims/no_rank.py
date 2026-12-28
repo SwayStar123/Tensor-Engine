@@ -649,7 +649,7 @@ MASTER_INITIAL_COMPLETE = Claim(
 MASTER_INITIAL_IDENTIFICATION = Claim(
     name="master_initial_identification",
     used_by=("Identifies the limit of `master_initial_in_probability`, `master_initial_ae`, `master_initial_vectors_ae` "
-             "and `master_initial_complete` with TP4 Def 7.3 (gap G1). No rule consumes it"),
+             "and `master_initial_complete` with TP4 Def 7.3. No rule consumes it"),
     statement=("For the program of `master_initial_in_probability` under its hypotheses (inputs before the horizon K "
                "jointly pseudo-Lipschitz; each moment jointly pseudo-Lipschitz or continuous parameter-only), at the "
                "scalar limit c, Z = `P.limitRow μ S K c` on ξ ~ N(0, I_(d+K)) and θ̊ = `P.starMoment μ S K c` satisfy "

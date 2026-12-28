@@ -1,4 +1,4 @@
-"""Step-one entry share and rank window (pro answer P40, reconciled): finite-form criteria behind `attained step
+"""Step-one entry share and rank window: finite-form criteria behind `attained step
 magnitude`, the `orthogonal saturated Newton-Schulz branch` window and the `damped normalisation floor`
 (`Proofs/StepShare/`)."""
 from __future__ import annotations

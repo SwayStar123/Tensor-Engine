@@ -93,7 +93,7 @@ CONTRACT_INIT_FORWARD = Claim(
                "all of their dependence runs through x. Any probability space with x independent of (w_q, w_k) and "
                "w_q independent of w_k has this joint law (`contract_init_forward_of_indep`). When the rows read a "
                "common input they are NOT independent unconditionally (their squared norms move together with x), "
-               "which was the round-1 hypothesis; it is kept as `contract_init_forward_unconditional`, for rows "
+               "which was the original hypothesis; it is kept as `contract_init_forward_unconditional`, for rows "
                "that read independent inputs. "
                "Hypotheses, for every x: the rows are in L^2 given x; the query row's conditional second-moment "
                "matrix is sa(x)^2 times the identity (E_p[A_c A_c'] = 0 for c != c' and sa(x)^2 for c = c': "
@@ -180,7 +180,7 @@ CONTRACT_SELF_DIAGONAL = Claim(
                "the same input gives b_k = a_k, i.e. the first part. The exponent reading a + b + size + factor "
                "takes rho = Theta(sa sb) (a correlation coefficient bounded below: an assumption; provenance shows "
                "only that E[a b] can be nonzero). "
-               "Round 3: (i) second moment of the diagonal, under the extra hypotheses E[x_qc^4] = kappa s^4, "
+               "Further: (i) second moment of the diagonal, under the extra hypotheses E[x_qc^4] = kappa s^4, "
                "E[x_qc^2 x_qc'^2] = s^4 for c != c' and the products integrable (e.g. independent coordinates of "
                "kurtosis kappa; Gaussian kappa = 3): E[S_qq^2] = factor^2 (d^2 s^4 + d (kappa - 1) s^4), so "
                "Var S_qq / (E S_qq)^2 = (kappa - 1)/d, so for any k > 0, with probability >= 1 - 1/k^2 (Chebyshev; not a "
@@ -290,7 +290,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
                "approximation, not part of this identity. At init the reading assumes the output gradient at query "
                "q repeats with the query's content; independent across positions db adds incoherently (measured "
                "-0.45 vs -1/4 at beta = 1/2: over-estimate), repeating by token it matches (-0.235) "
-               "(docs/findings.md, round-2 rule findings; not a test)."),
+               "(measured once, not a test)."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),
@@ -374,7 +374,7 @@ SOFTMAX_DERIVATIVE = Claim(
                "holds two-sided (v not concentrated on its mean) with constants e^{+-4M}, reading K = N^keys "
                "for a typical row. Assumption of the rule (spread attention): M bounded independently of the "
                "scaling axes. "
-               "Any scores (round 3), with P the row's weights, D = sum_j v_j P_j and sums over the K unmasked "
+               "Any scores, with P the row's weights, D = sum_j v_j P_j and sums over the K unmasked "
                "keys: (i) exactly sum_k dS_k^2 = sum_k P_k^2 (v_k - D)^2; (ii) sum_k dS_k^2 <= (1/4) sum_k v_k^2 "
                "(the derivative's operator norm is at most 1/2; best constant: K = 2, constant scores, v = (1, -1) "
                "give equality by the constant-score formula); (iii) for every key k0, sum_k dS_k^2 <= "
@@ -410,7 +410,7 @@ SOFTMAX_DERIVATIVE = Claim(
                "~0 instead of -1 for v on the top key at c = 1. Gaussian O(1) scores have range ~ 2 sigma "
                "sqrt(2 ln K), so M is not bounded: e^{±4M} = K^{o(1)}, the exponent is right in the limit but "
                "finite-K slopes are shallower and seed-dependent (about -0.8 to -1.05 at sigma 1, -0.5 to -0.95 "
-               "at sigma 2, K = 64..4096; docs/findings.md, round-2 rule findings)."),
+               "at sigma 2, K = 64..4096; measured once, not a test)."),
     terms=((("v", F(1)), ("keys", F(-1))),),
     lean_identity="""
 (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ), ∑ k, Ops.causalSoftmaxBackRow q s dP k = 0) ∧
@@ -558,7 +558,7 @@ CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT
 # are the adjoints of the forward ops' derivatives (and the softmax map its Jacobian-vector product)
 EXTRA_THEOREMS: tuple[str, ...] = ("Ops.causalSoftmaxRow_eq", "Ops.causalSoftmaxRow_sum", "contract_vjp",
                                    "causalSoftmaxRow_hasDerivAt", "causalSoftmax_vjp", "attend_vjp",
-                                   # the round-1 (independent) statements, corollaries of the uncorrelated ones
+                                   # the independent statements, corollaries of the uncorrelated ones
                                    "attend_mean_plus_noise_independent", "contract_init_forward_independent",
                                    "contract_backward_keys_independent", "contract_backward_queries_independent",
                                    "attend_backward_values_independent", "attend_backward_probs_independent",

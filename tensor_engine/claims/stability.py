@@ -1,5 +1,5 @@
 """Stability of programs under mean-square perturbations: the operator norm of a Gaussian matrix,
-programs whose inputs are approximately rowwise (round 3).
+programs whose inputs are approximately rowwise.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Stability.lean`; proofs in
 `formal/TensorEngine/Proofs/Stability.lean` (lemmas under `formal/TensorEngine/Proofs/Programs/Stability/`:
@@ -62,7 +62,7 @@ GAUSSIAN_MATRIX_OPERATOR_NORM = Claim(
 
 PROGRAM_STABILITY = Claim(
     name="program_stability",
-    used_by=("Adam on n x n matrices, relu via smoothing, and removing nondegeneracy hypotheses (round 3): "
+    used_by=("Adam on n x n matrices, relu via smoothing, and removing nondegeneracy hypotheses: "
              "transfer the master theorem of a NETSOR⊤ program to a program whose inputs are only close to it in "
              "mean square"),
     statement=("(1) " + _PROGRAMS + " Hypothesis: for every k < K, IF every earlier G-var difference "
@@ -106,7 +106,7 @@ PROGRAM_STABILITY = Claim(
 
 PROGRAM_STABILITY_QUANTITATIVE = Claim(
     name="program_stability_quantitative",
-    used_by=("relu via smoothing (round 3): a program approximated by programs whose input error only vanishes "
+    used_by=("relu via smoothing: a program approximated by programs whose input error only vanishes "
              "as a smoothing parameter → 0; the G-var error is then bounded by 64 times the input error bound"),
     statement=(_PROGRAMS + " \"ms(V) ≤ η + o(1) in probability\" means P(ms(V) ≥ η + ε) → 0 as n → ∞ for every "
                "ε > 0. Given bounds θ_k (any reals, e.g. defined recursively from a modulus of continuity of the "
@@ -136,7 +136,7 @@ PROGRAM_STABILITY_INPUTS = Claim(
     name="program_stability_inputs",
     used_by=("discharging the input hypothesis of `program_stability` (1) for concrete programs: rowwise Lipschitz "
              "inputs (the non-vacuity witness), and the backprop product g · act'(h) (Adam on n x n matrices, "
-             "relu via smoothing, round 3)"),
+             "relu via smoothing)"),
     statement=("Sufficient conditions for the input hypothesis of `program_stability` (1). Notation as there; "
                "arrays G, G' are width-indexed random n x k arrays (functions of the matrices), rows G_i ∈ ℝ^k with "
                "the sup norm ‖·‖. "

@@ -1,4 +1,4 @@
-"""The widened sign Stein bound (P41): a sign-like update's action on its tested input as a sum over fan-in of
+"""The widened sign Stein bound: a sign-like update's action on its tested input as a sum over fan-in of
 Z_j = x_j sign(G_j), G_j = c x_j + R_j. What the second moment, a fixed-probability small ball, and the coherent-regime
 high-probability bound need; the exact response law; the Gaussian P_eff; and the counterexamples to the stronger
 readings `assumptions.TESTED_USE_NONCANCELLATION` and `assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE` once made.
@@ -162,7 +162,7 @@ ACTIVATED_COVARIANCE_COUNTEREXAMPLES = Claim(
     name="activated_covariance_counterexamples",
     used_by=("assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (no covariance comparison for ReLU or exact-GELU "
              "coordinates) and `positions_stein`"),
-    statement=("ReLU positions (Z, -Z, W, -W), Z, W independent N(0, 1), tested input Z_+ (P41 open answer). (a) Upper "
+    statement=("ReLU positions (Z, -Z, W, -W), Z, W independent N(0, 1), tested input Z_+. (a) Upper "
                "family G_t = (1 + t) Z_+ + (a - t)(-Z)_+ - k|W|, a = pi - 1, k = pi/2: Cov(Z_+, G_t) = t/2, E G_t = 0 "
                "and Var G_t = Q_0 + (1 - a) t + t^2 (Q_0 = 3 pi^2/4 - 2 pi + 1), so the covariance fraction vanishes "
                "like t while the response tends to L_0 / sqrt(pi) (raw) with L_0 = 2 / sqrt(1 + pi^2/4) - 1 > 0. (b) "

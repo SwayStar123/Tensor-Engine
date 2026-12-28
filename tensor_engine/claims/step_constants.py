@@ -175,7 +175,7 @@ STEP_GAIN_GAUSSIAN = ConstClaim(
                "positions the sign gain is sqrt(K) (not K) times the one-use value, and a lookup table's sign gain is "
                "sum over rows of sqrt(uses of the row). Approximations of the use in a network (not of this identity): the "
                "backward signals of different positions are independent Gaussians, independent of the forward values. Measured "
-               "departures (findings, 2026-10-04, T11): the signals of positions that share a token, or a mean direction through "
+               "departures: the signals of positions that share a token, or a mean direction through "
                "attention's averaging, are correlated, which raises the gain of the norm gains and biases (up to 2.7x at "
                "width 64, 1.4x at 256)."),
     terms=(),
@@ -349,7 +349,7 @@ STEP_FUNCTION_SPACE_COHERENT = ConstClaim(
     name="step_function_space_coherent",
     used_by=_USED_BY_SIDE + ": the function-space energy of a step beyond its aligned part (`ParamStep.shared_factor`, `StepConstants.function_space`)",
     statement=("The change of a logit by a step of a weight with m rows used at K positions, exactly, in the positions model of "
-               "`positions_sign_action` (T3). Row i has backward signals g_i (a vector over the K positions, any, with "
+               "`positions_sign_action`. Row i has backward signals g_i (a vector over the K positions, any, with "
                "w_i = Var G_i != 0), the K positions' inputs at coordinate j are linear images of independent standard Gaussians "
                "(covariance S = A A^T across positions, coordinates independent), the Jacobian entries J_i from the row's output "
                "to a logit are any reals, and s is the step function (|s| <= 1: the sign, Adam's damped first step). The change of "

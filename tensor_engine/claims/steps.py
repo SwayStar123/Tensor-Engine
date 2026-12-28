@@ -196,7 +196,7 @@ SIGN_RANK_ONE_ACTION = Claim(
 """,
 )
 
-# ----- round 3: which input changes attain the spectral gain, and the bound for every input change ----------
+# ----- which input changes attain the spectral gain, and the bound for every input change ----------
 
 TRANSPOSE_REUSE_MIXED = Claim(
     name="transpose_reuse_mixed",

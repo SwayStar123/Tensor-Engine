@@ -1,4 +1,4 @@
-"""P479's combinatorics of the Dyck region on the refocusing trees of `Proofs/BorelFeedback/VarDim/Refocusing.lean`.
+"""Combinatorics of the Dyck region on the refocusing trees of `Proofs/BorelFeedback/VarDim/Refocusing.lean`.
 
 Lean: statements generated into `formal/TensorEngine/Generated/DyckRegion.lean`; proofs in
 `formal/TensorEngine/Proofs/DyckRegion.lean` from `Proofs/DyckRegion/`."""
@@ -17,13 +17,13 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 DYCK_REFOCUSING_PATH_SUM = Claim(
     name="dyck_refocusing_path_sum",
-    used_by="No rule reads it: the tree identity of P479 Lemma 1 behind the Dyck-region tracking induction",
+    used_by="No rule reads it: the tree identity behind the Dyck-region tracking induction",
     statement=(
-        "P479 Lemma 1 on the engine's refocusing trees, for any earlier opposite use t of a return k: the closing "
+        "On the engine's refocusing trees, for any earlier opposite use t of a return k: the closing "
         "ratio of k times the sum over the reads v of k of the path weights S_t(v) is the sum of the monomials of "
         "all refocusing trees for (k, t), at every width profile. S_t(v) sums, over chains of (return, partner) "
-        "pairs linked through reads of the partners, the product of the tree sums, plus 1 at v = t. P479 defines "
-        "S_t only on simple usages, where the partner is the first use; the reuse form is this generalisation."),
+        "pairs linked through reads of the partners, the product of the tree sums, plus 1 at v = t. On simple "
+        "usages the partner is the first use; this form allows arbitrary reuse."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} {M L : ℕ} (U : Usage C M L) {t k : ℕ}, U.Opp t k → ∀ n : PosProfile C,
@@ -33,9 +33,9 @@ DYCK_REFOCUSING_PATH_SUM = Claim(
 
 DYCK_PRIMITIVE_BLOCK = Claim(
     name="dyck_primitive_block",
-    used_by="No rule reads it: P479's Lemma A15-fix, the block-to-tree map under Theorem 2's chain converse",
+    used_by="No rule reads it: the block-to-tree map under the chain converses (`vardim_stein_*_converse`)",
     statement=(
-        "P479 Lemma A15-fix, for arbitrary reuse. A primitive balanced block [a, b] of a read path v (a matched to b "
+        "For arbitrary reuse. A primitive balanced block [a, b] of a read path v (a matched to b "
         "by opposite uses, its interior a concatenation of primitive blocks) is a refocusing tree for (v_b, v_a) "
         "whose closing instructions are the right ends of its matched pairs, so its monomial is their product."),
     terms=(),
@@ -49,9 +49,9 @@ DYCK_PRIMITIVE_BLOCK = Claim(
 
 DYCK_STRUCTURAL_PIVOT = Claim(
     name="dyck_structural_pivot",
-    used_by="No rule reads it: P479's Lemma Z, removing structural zero pivots under Theorem 1R",
+    used_by="No rule reads it: removing structural zero pivots under the reuse tracking (`dyck_reuse_region`)",
     statement=(
-        "P479 Lemma Z. A pivot u over earlier same-matrix, same-orientation uses B whose reads u contains. The "
+        "A pivot u over earlier same-matrix, same-orientation uses B whose reads u contains. The "
         "eliminated usage keeps u with a zero gate, no reads and no readers, and every read of u becomes the reads of "
         "B. Every refocusing tree of the eliminated usage maps to one of the original with the same monomial (a "
         "block-mate `Sim` u standing in for u), so the original's Dyck region lies in the eliminated one's. If u's "

@@ -1,4 +1,4 @@
-"""P478 T1-E: the execution-level characterisation of rate convergence for feedback programs with zero pivots.
+"""The execution-level characterisation of rate convergence for feedback programs with zero pivots.
 
 Lean: statement generated into `formal/TensorEngine/Generated/ZeroPivotExec.lean`; proof in
 `formal/TensorEngine/Proofs/ZeroPivotExec.lean` from `Proofs/ZeroPivot/Exec.lean`. No rule reads it."""

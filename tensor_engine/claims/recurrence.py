@@ -177,7 +177,7 @@ DELTA_RULE_READOUT_MOMENT = Claim(
     statement=("A sum over T positions of weights times values, o = sum_s a_s v_s (the read of `delta_rule_unroll` "
                "with a_s = beta_s (q . Phi k_s), or the value gradient sum_t a_ts do_t). (1) Deterministic, any "
                "weights and values: o^2 <= T sum_s (a_s v_s)^2 (Cauchy-Schwarz): at most T times a term, attained "
-               "when the terms align (read so once trained, an upper bound: no universal trained alignment, P53). "
+               "when the terms align (read so once trained, an upper bound: no universal trained alignment). "
                "(2) For random weights a_s in L^2 that are pairwise uncorrelated, "
                "E[a_s a_s'] = 0 for s != s' (mean-zero scores of random sign: at init q_t . Phi k_s is a sum of "
                "independent mean-zero products, and its correlation across s needs keys correlated across "
@@ -220,10 +220,11 @@ DELTA_RULE_SHARED_PROJECTION = Claim(
                "w (w^T (C o C) w = ||sum_s w_s y_s y_s^T||_F^2, at least its diagonal's square sum, at least its "
                "trace's square / r). So over T positions of a Gram of rank r the sum is at least T^2 / r. Proved on the "
                "executed no-erase, no-decay scan (`DeltaMemory.shared_projection_state_moment`, `_state_floor`, "
-               "`_read_moment`, p26 Theorem 9, Lean-only): W_k independent of W_v with covariances delta_ab sigma^2 / "
+               "`_read_moment`, Lean-only): W_k independent of W_v with covariances delta_ab sigma^2 / "
                "d, state E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w (C = Gram / d), read with an independent query "
                "E[o_j^2] = n sigma_q^2 sigma_k^2 sigma_v^2 w^T (C o C) w, and w^T (C o C) w >= (sum w)^2 / d for any "
-               "weights (erasing or decayed scans not covered). Refereed (P52), not proved here: i.i.d. unit inputs of "
+               "weights (erasing or decayed scans not covered). Refereed on paper, not proved here: i.i.d. unit "
+               "inputs of "
                "second moment M give E[w^T (C o C) w] = H2 + tr(M^2) (H1^2 - H2) (H1, H2 the weights' sum and sum of "
                "squares), (1 - 1/d) H2 + H1^2 / d on the sphere."),
     terms=(),
@@ -247,7 +248,7 @@ DELTA_RULE_SELF_READ = Claim(
              "beta ||k||^2 = 1"),
     statement=("One step of the scan as executed (`delta_rule_unroll`'s), S'[i, j] = alpha_i S_ij - e beta k_i "
                "sum_l k_l alpha_l S_lj + beta k_i v_j, read by the key itself: exactly sum_i k_i S'[i, j] = (1 - e "
-               "theta) sum_l k_l alpha_l S_lj + theta v_j with theta = beta ||k||^2 (p26 Theorem 7, for any decay, "
+               "theta) sum_l k_l alpha_l S_lj + theta v_j with theta = beta ||k||^2 (for any decay, "
                "state and erasure switch). So with q = k the read's own position enters with the aligned score "
                "||k||^2 and the earlier positions through k . alpha (.) S; with erasure and theta = 1 (no write "
                "strength and a unit key) o_t = v_t at every step (corollary, not in the Lean statement: the read does "

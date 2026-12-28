@@ -2,9 +2,9 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/TrainedDeep.lean`; proofs in
 `formal/TensorEngine/Proofs/TrainedDeep.lean` (lemmas under `formal/TensorEngine/Proofs/TrainedDeep/`, namespace
-`TensorEngine.Rules.TrainedDeep`). Formalization round 5.
+`TensorEngine.Rules.TrainedDeep`).
 
-Round 4's trained theorems (`trained_rules`) cover a fixed-depth MLP. Here the network is the PRE-NORM residual relu-MLP
+The trained theorems of `trained_rules` cover a fixed-depth MLP. Here the network is the PRE-NORM residual relu-MLP
 stack of `tensor_engine/model_zoo/models.py: prenorm_mlp_stack` (a dense input -> W_e -> stream -> [RMS norm -> W_a -> relu -> W_b] added to
 the stream over L = N^depth blocks with the branch multiplier depth^-alpha -> final RMS norm -> W_out) with DEPTH as a
 growing axis, trained by Adam for any training history, with no gradient independence and no assumed actions. The
@@ -41,7 +41,6 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.Witness.adamDir_frozen", "Rules.TrainedDeep.uniform_of_ctrl",
     "Rules.TrainedDeep.prenorm_stream_uniform_one", "Rules.TrainedDeep.prenorm_stream_uniform_half",
     "Rules.TrainedDeep.changeR_qStream", "Rules.TrainedDeep.q_le_qStream",
-    # round 6
     "Rules.TrainedDeep.integral_ind_odd", "Rules.TrainedDeep.BSymAt.state", "Rules.TrainedDeep.BSymAt.dbW_fix",
     "Rules.TrainedDeep.BSymAt.dbW_flip", "Rules.TrainedDeep.BSymAt.dbG_fix", "Rules.TrainedDeep.BSymAt.b_flip",
     "Rules.TrainedDeep.horth_of_sym", "Rules.TrainedDeep.E_ms_Sw", "Rules.TrainedDeep.dbW_le",

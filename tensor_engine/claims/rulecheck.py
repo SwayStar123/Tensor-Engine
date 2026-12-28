@@ -510,7 +510,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "param_activation_shortconv_sound",
     "param_activation_bias_sound", "param_activation_gain_sound",
     "param_activation_norm_sound", "param_activation_lerp_sound",
-    # round 4: update gains per structure, delta / backward of the remaining cases, bridges, channels, links
+    # Update gains per structure, delta / backward of the remaining cases, bridges, channels, links
     "updateGains_aligned_sound", "updateGains_independent_sound", "updateGains_sign_sound", "updateGains_flat_sound",
     "updateGains_flat_exact_sound",
     "delta_linear_sound", "backward_linear_init_sound", "backward_linear_nonaligned_sound",
@@ -523,7 +523,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_residual_of_claim",
     # graph level
     "graph_sound", "localSound_linear_init", "backward_graph_sound",
-    # round 5: uncovered forward / backward cases, which ops emit, channel bridges, the stream sweep
+    # Uncovered forward / backward cases, which ops emit, channel bridges, the stream sweep
     "forward_norm_l2_nogain_sound",
     "forward_linear_zero_init_sound",
     "concat_slot_upper", "concat_training_slots", "ke_delta", "deltaChannels_split", "deltaChannelsSound_of_channels",
@@ -531,7 +531,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "change_graph_sound_of_claims", "find_set", "sweep_grows", "evaluateStreams_grows", "evaluateStreams_fixed",
     "nodeRun_sound", "stream_value_sound", "upper_of_upperSum_le", "fold_sound", "sweep_fixed_point_sound", "evaluate_sound",
     "mlp2_relu_adam_sound",
-    # round 6: kernel-reducible exponents, lower bounds and the norm's delta, concrete networks
+    # Kernel-reducible exponents, lower bounds and the norm's delta, concrete networks
     "Exp.sortAxes_eq_merge", "Exp.mem_sortAxes", "eq_pure_of_run", "pureLike_updateGains", "pureLike_propagationGain",
     "pureLike_alignedGain", "pureLike_effectiveCount", "Mlp2.evaluate_eq", "mlp2_relu_adam_bounds",
     "nodeHyp_linearInit", "nodeHyp_biasZero", "nodeHyp_relu", "delta_norm_none_terms", "deltaHyp_normRms_sound",
@@ -540,12 +540,12 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_gain_lower",
     "forward_add_lower", "lowHyp_sound", "fold_lower", "evaluate_sound_lower", "Attn.evaluate_eq",
     "attn_plain_adam_bounds", "forward_attend_overlap_sound", "nodeHyp_attendOverlap",
-    # round 7: any norm's delta, concat totals and flat ranks from below, the deep transformer
+    # Any norm's delta, concat totals and flat ranks from below, the deep transformer
     "delta_norm_gen_sound", "normOutput_chParam", "deltaHyp_norm_sound", "forward_norm_lower", "get_maxList_le",
     "val_maxList_of_dom", "concat_lower", "concat_total_lower", "bwdHyp_concatTraining_of_parts", "rank_min_lower",
     "updateGains_flat_sound_sizes", "nodeHyp_stream", "nodeHyp_residual", "nodeHyp_actBounded", "Deep.evaluate_eq",
     "deep_adam_bounds",
-    # round 3, per-op hypotheses derived from the proven claims (Link3-9, LinkNorm, NormLip, LinkNode, LinkMlp2,
+    # Per-op hypotheses derived from the proven claims (Link3-9, LinkNorm, NormLip, LinkNode, LinkMlp2,
     # LinkBundles)
     "EQ_le_two", "EQ_le_one", "EQ_eq_mul", "EQ_le_const", "EQ_le_add_const", "fwdHyp_bias_of_claim",
     "fwdHyp_biasZero_of_claim", "fwdHyp_add_of_claim", "fwdHyp_offset_of_claim", "fwdHyp_scale_of_claim",
@@ -587,18 +587,18 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "sq_sum_le_card_mul", "mul_sq_integral", "contractClaims_of_real",
     "upper_cmul", "lower_cmul", "upper_fmul", "lower_fmul", "count_pos_c", "upper_count_c", "EQ_softmax_row_le_c",
     "EQ_softmaxBack_le_c",
-    # round 4, sizes are integers: the two-sided convention (Sizes.lean), its witness (Witness.lean, WitnessNet.lean)
+    # Sizes are integers: the two-sided convention (Sizes.lean), its witness (Witness.lean, WitnessNet.lean)
     "sizeTheta_of_exact", "sizeTheta_ceil", "sizeTheta_ceil_mul", "sizeTheta_const", "SizeTheta.mul",
     "SizeTheta.upper", "SizeTheta.lower", "SizeTheta.ratio_bounds", "sizeRatio_mul", "exact_size_law_unsat",
     "indep_of_dep", "integral_coin_mul", "radLayer_claims", "sizeTheta_wn1", "witnessNet_claims",
-    # round 3, Half B: Muon and nGPT corollaries, concatenations in the lower propagation, runs past a violated
+    # Muon and nGPT corollaries, concatenations in the lower propagation, runs past a violated
     # requirement, the stream loop's convergence
     "mlp2_relu_muon_bounds", "mlp2_relu_muon_rank_bounds", "mlpMuon_net_bounds", "ngpt_sphere_bounds",
     "cat_norm_adam_bounds", "evaluate_sound_lowerC", "evaluate_lax_sound_upto", "residual_violated_not_bound",
     "evaluateStreams_converges_iff", "iterFrom_reaches_fixed", "slowStream_sweeps_40_80",
     "evaluateStreams_fuel_mono", "EvaluatesTo.unique", "evaluate_sound_cap", "gronwall_discrete",
     "streamClaims_of_blocks", "ngpt_sphere_bounds_blocks",
-    # round 4, the dropout op: per-op soundness (PerOpDropout.lean), the link from the proven dropout claims
+    # The dropout op: per-op soundness (PerOpDropout.lean), the link from the proven dropout claims
     # (LinkDropout.lean), the witness of their hypotheses on a growing ray (WitnessDropout.lean)
     "dropout_forward_exponent_upper", "dropoutNoiseChannel_mem", "forward_dropout_sound",
     "delta_dropout_change_sound", "delta_dropout_noise_sound", "delta_dropout_noise_other_sound",

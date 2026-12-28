@@ -110,7 +110,7 @@ VARDIM_GP_KERNEL_AE = Claim(
         "all conditional readout covariance entries converge almost surely on any coupling with the native "
         "per-width laws, when the class widths are positive and some power of the inverse minimum width is "
         "summable. This is the summable-schedule kernel conclusion correcting TP1's unrestricted almost-sure "
-        "VarDim step [L:3771–3786,3811,4104] (P72 Theorem 1(3))."
+        "VarDim step [L:3771–3786,3811,4104]."
     ),
     terms=(),
     lean_identity="""

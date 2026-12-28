@@ -1,5 +1,5 @@
 """Infinite-width training limits of Muon (the executed Newton-Schulz orthogonalisation) on n x n hidden
-matrices, round 3.
+matrices.
 
 Lean: statements generated into `formal/TensorEngine/Generated/MuonLimit.lean`; proofs in
 `formal/TensorEngine/Proofs/MuonLimit.lean` (lemmas under `formal/TensorEngine/Proofs/Programs/Muon/`: `Core`

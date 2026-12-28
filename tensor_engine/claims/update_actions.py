@@ -6,9 +6,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/UpdateActions.lea
 `Core` (operator-norm bounds), `NewtonSchulz` (Muon's output has operator norm <= 1.21 for every input),
 `StepBound` (`step_bound`: the Cauchy-Schwarz constant of a filter over a second moment), `Actions` (the `actions` field of `LinLayer.Claims` from operator-norm bounds), `Entries`, `Adam`, `Muon`, `Sgd`,
 `SignCoherence`, `Statements` (the layer-level statements, as named Props)).
-Formalization round 4.
 
-The rule-level verification (docs/formalization.md "Rule-level verification") discharges a linear layer's per-op
+
+The rule-level verification (`Proofs/RuleCheck/`) discharges a linear layer's per-op
 hypotheses from proven claims except the `actions` field of `LinLayer.Claims` (Proofs/RuleCheck/LinkNode.lean): the
 step dW acting on the layer's input X and on the shared change, and the grown part G (the sum of the past steps)
 acting on each channel's change, each at most Ka times its model value Gq kf^2 qmu EQ(input) (resp. qG), with Gq ~ the
@@ -166,8 +166,8 @@ ADAM_CLOCK_BOUND = Claim(
     used_by=("`sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on one clock from "
              "base betas 0 <= b1 < 1, b1^2 < b2 < 1 and base eps > 0 (part (d); at eps = 0 a zero state and gradient make the "
              "executed step 0/0 = nan, Lean's adamDir 0); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
-    statement=("Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1 (pro "
-               "answer P45, reconciled). Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` "
+    statement=("Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1. "
+               "Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` "
                "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "
                "1 minus the product of its betas (`calculus._bias_correction`), is `adamDir` at constant betas and "
                "with per-step betas a mirror of `Elementwise.execute` checked only in Python "

@@ -148,8 +148,8 @@ MUON_DESCENT_MEAN = Claim(
 MUON_SUSCEPTIBILITY_TRACE = Claim(
     name="post_filter_muon_susceptibility_trace",
     used_by=("not yet consumed by the engine; the identification tr J = E<G, orthogonalise(G)>/v for the trace of "
-             "Muon's susceptibility (tr J) under isotropic noise (docs/research/adam_sde_theorem.md, Muon section 3; "
-             "the isotropy of J itself, J = jI, is paper-only), whence tr J > 0"),
+             "Muon's susceptibility (tr J) under isotropic noise (the isotropy of J itself, J = jI by Schur's "
+             "lemma for the O(m) x O(n) action, is not formalised), whence tr J > 0"),
     statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), every entry response "
                "tau -> E orthogonalise(G + tau E_ij)_ij is differentiable at 0 with derivative "
                "E[G_ij orthogonalise(G)_ij]/v (Gaussian shift), these derivatives sum to "

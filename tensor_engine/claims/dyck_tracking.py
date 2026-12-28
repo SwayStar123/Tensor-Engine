@@ -1,4 +1,4 @@
-"""P479: Borel moment-free tracking on the Dyck region under input normalization."""
+"""Borel moment-free tracking on the Dyck region under input normalization."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
@@ -24,9 +24,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 DYCK_PROJECTED_EXPONENTIAL = Claim(
     name="dyck_projected_exponential",
-    used_by="No rule reads it: the bounded part of the projected fluctuation estimate in P479",
+    used_by="No rule reads it: the bounded part of the projected fluctuation estimate",
     statement=(
-        "Lemma II.2(2) for the engine's standardised projected innovations with leverages at most one half. "
+        "For the engine's standardised projected innovations with leverages at most one half. "
         "For Borel tests bounded by B, the average centred at the standard Gaussian means has two-sided "
         "tail at most 2 exp(-n eta^2/(4 B^2)), with no rank restriction."),
     terms=(),
@@ -40,7 +40,7 @@ DYCK_PROJECTED_EXPONENTIAL = Claim(
 
 DYCK_PROJECTED_VARIANCE = Claim(
     name="dyck_projected_variance",
-    used_by="No rule reads it: the unbounded part of the projected fluctuation estimate in P479",
+    used_by="No rule reads it: the unbounded part of the projected fluctuation estimate",
     statement=(
         "Mehler variance estimate for the same innovations. For square-integrable Borel tests the mean square "
         "deviation is at most 2/n times the average marginal second moment, for projections of any rank."),
@@ -54,9 +54,9 @@ DYCK_PROJECTED_VARIANCE = Claim(
 
 DYCK_PROJECTED_CUBE = Claim(
     name="dyck_projected_cube",
-    used_by="No rule reads it: P479 Lemma 3 for variable-width Borel tests on projected rows",
+    used_by="No rule reads it: the fluctuation bound for variable-width Borel tests on projected rows",
     statement=(
-        "P479 Lemma 3 on the full parameter cube. Family supplies Borel mixed partials with absolutely continuous "
+        "Uniformly over the full parameter cube. Family supplies Borel mixed partials with absolutely continuous "
         "sections and a measurable common envelope D per row. With the row-average q-th envelope moment at most M, "
         "truncation at L gives the displayed two-term bound for the supremum of the centred average. "
         "The costs depend only on cube dimension and moment order. Any rank and real q >= 2 suffice."),
@@ -73,7 +73,7 @@ DYCK_PROJECTED_CUBE = Claim(
 
 DYCK_PROJECTED_FLOOR = Claim(
     name="dyck_projected_floor",
-    used_by="No rule reads it: the every-order CLT-scale application of P479 Lemma 3",
+    used_by="No rule reads it: the every-order CLT-scale application of dyck_projected_cube",
     statement=(
         "For any positive natural m and class width n, the parameter-uniform fluctuation at threshold "
         "eta sqrt(m/n) has probability O(m^(-s)) at every order s given an average envelope moment of order "
@@ -91,8 +91,7 @@ DYCK_PROJECTED_FLOOR = Claim(
 
 DYCK_POPULATION = Claim(
     name="dyck_population",
-    used_by=("No rule reads it: per-profile population bounds for variable-width programs with scalar feedback "
-             "(P479 Lemma 2, P483)"),
+    used_by=("No rule reads it: per-profile population bounds for variable-width programs with scalar feedback"),
     statement=(
         "On a simple executed prefix with Borel gates, jointly in the row and the scalars, that are polynomial jets "
         "in the scalars, scalar moments that are polynomial jets, locally bounded scalar maps, and declared reads (a "
@@ -100,7 +99,7 @@ DYCK_POPULATION = Claim(
         "family at the gate's step and each later step, a moment's on a set whose interior contains the earlier "
         "scalars it reads at the population scalars of its step; the jets are regular: absolutely continuous "
         "slices of the mixed-derivative jet, so a normalisation such as 1/sqrt(theta + eps) need only be a jet "
-        "near those scalars), at the exact Convention II ratios, on a family where, "
+        "near those scalars), at the exact input-normalized (`.input`) ratios, on a family where, "
         "whenever the row laws before each of the first k gates are regular (mutually absolutely continuous with "
         "moments at most a "
         "polynomial in rho), its pivot is null on every profile or on none, for any family of positive profiles and "
@@ -127,15 +126,15 @@ DYCK_POPULATION = Claim(
 
 DYCK_REUSE_POPULATION = Claim(
     name="dyck_reuse_population",
-    used_by="No rule reads it: P479 Corollary 2*(1), the population bounds of Lemma 2* for arbitrary matrix reuse",
+    used_by="No rule reads it: the population bounds of dyck_population for arbitrary matrix reuse",
     statement=(
         "On a reusable executed prefix (no scalars: moment-free Borel gates that are polynomially bounded as "
         "functions of the row, respecting the declared reads, any "
         "reuse of the matrices) with no zero pivot among the first k (every population Gram-Schmidt pivot "
         "positive; the "
-        "zero-pivot terms of P479's W-circle are not covered; positive pivots exclude a reused matrix seeing an input "
+        "zero-pivot terms are not covered; positive pivots exclude a reused matrix seeing an input "
         "already in the span of its earlier same-orientation inputs, e.g. a literally repeated input, that zero-pivot "
-        "case (Cor 2*(3)) is not covered), at the exact Convention II ratios, for any family of positive "
+        "case is not covered), at the exact input-normalized ratios, for any family of positive "
         "profiles and any bound rho on the profiles' size: the Gaussian hats push forward to the population row "
         "law; the absolute Yang link from each earlier position t to each step j < k is at most B rho^c times the "
         "refocusing sum of the pair (t, j), for one B >= 0 and c; at every level j < k the pivots, the regression "
@@ -163,7 +162,7 @@ DYCK_REUSE_POPULATION = Claim(
 
 DYCK_REUSE_REGION = Claim(
     name="dyck_reuse_region",
-    used_by="No rule reads it: P486 Corollary 2*(2), the uniform nondegeneracy that dyck_reuse_population leaves open",
+    used_by="No rule reads it: the uniform nondegeneracy that dyck_reuse_population leaves open",
     statement=(
         "On a reusable executed prefix with no scalars and polynomially bounded gates (FreeReusable), positivity of every population pivot at a profile is equivalent to linear "
         "independence of the gates of each orientation modulo Lebesgue-null sets of the row space, which does not "
@@ -188,9 +187,9 @@ DYCK_REUSE_REGION = Claim(
 
 DYCK_SOURCE_OBSTRUCTION = Claim(
     name="dyck_source_obstruction",
-    used_by="No rule reads it: distinguishes source-normalized execution from P479 Convention II",
+    used_by="No rule reads it: distinguishes source-normalized (`.source`) from input-normalized (`.input`) execution",
     statement=(
-        "The main theorem with `.input` replaced by `.source` (Convention I) is false. On a simple one-step "
+        "vardim_dyck_moment_free_rate with `.input` replaced by `.source` is false. On a simple one-step "
         "prefix, one transpose applied to ones at widths m and m squared has no return, yet the source-normalized "
         "output average is exactly standard normal for every m. So the bound fails at every tolerance, order and "
         "centre; the statement is tolerance one, order one, any centre, in particular the balanced realLimit. "
@@ -208,9 +207,10 @@ Admissible oneUsage 1 ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded
 
 DYCK_RATE_UNIFORM = Claim(
     name="dyck_rate_uniform",
-    used_by="No rule reads it: P485 Theorem 3′, the quantitative rate at every positive profile with feedback scalars",
+    used_by="No rule reads it: the quantitative rate at every positive profile with feedback scalars",
     statement=(
-        "Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, "
+        "Under input normalization (`.input`), on an admissible simple finite prefix with L scalars, every scalar "
+        "available by step K, "
         "scalar maps polynomially Lipschitz, and a family of positive profiles N i with an inactivity radius r i "
         "(positive, at most one) around the population scalars of each profile within which a zero-pivot gate "
         "vanishes almost everywhere. The gates and moments have polynomial theta-jets on the closed balls of radius r i "
@@ -247,7 +247,7 @@ DYCK_RATE_UNIFORM = Claim(
 
 DYCK_RATE_SUBPOLY = Claim(
     name="dyck_rate_subpoly",
-    used_by="No rule reads it: P485 Theorem 3′, every-order tracking when size/r is subpolynomial in the width",
+    used_by="No rule reads it: every-order tracking when size/r is subpolynomial in the width",
     statement=(
         "The asymptotic headline of dyck_rate_uniform, under its hypotheses (admissible simple prefix, scalar "
         "times at most K, a family of profiles N i with inactivity radius r i and jet boxes of radius r i, "
@@ -279,10 +279,11 @@ DYCK_RATE_SUBPOLY = Claim(
 
 DYCK_FEEDBACK_RATE = Claim(
     name="dyck_feedback_rate",
-    used_by=("No rule reads it: P484 Theorem 3 on the Dyck region, the rate with feedback scalars "
-             "(P479 Theorem 1 at L = 0)"),
+    used_by=("No rule reads it: the rate on the Dyck region with feedback scalars "
+             "(vardim_dyck_moment_free_rate at L = 0)"),
     statement=(
-        "Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, "
+        "Under input normalization (`.input`), on an admissible simple finite prefix with L scalars, every scalar "
+        "available by step K, "
         "whose gates have polynomial theta-jets on an open set around the centres of the gate's step and its later "
         "steps k to K, and whose scalar moments have them around the centres of the moment's inputs (LocalJets: "
         "regular mixed-derivative jets in theta, each coordinate differentiated at most once with absolutely "
@@ -315,9 +316,9 @@ DYCK_FEEDBACK_RATE = Claim(
 
 VARDIM_DYCK_MOMENT_FREE_RATE = Claim(
     name="vardim_dyck_moment_free_rate",
-    used_by="No rule reads it: the in-probability rate of P479 Theorem 1 on the executed rectangular Borel program",
+    used_by="No rule reads it: the in-probability tracking rate on the executed rectangular Borel program",
     statement=(
-        "The in-probability rate of P479 Theorem 1 (Convention II); the sample-coefficient clause is not "
+        "The in-probability rate under input normalization (`.input`); a sample-coefficient version is not "
         "formalised. On simple usages with moment-free Borel gates, measurable and polynomially bounded at "
         "theta = 0 (MomentFreeRegular, no jet condition), respecting the declared reads, every polynomially bounded "
         "Borel class average tracks its population centre at the exact input/output ratios. For each positive tolerance and every order s, the failure probability is at most "
@@ -336,7 +337,7 @@ VARDIM_DYCK_MOMENT_FREE_RATE = Claim(
 
 DYCK_SCHEDULE_AS = Claim(
     name="dyck_schedule_as",
-    used_by="No rule reads it: the almost sure clause of P479 Theorem 1 under every coupling",
+    used_by="No rule reads it: the almost sure form of vardim_dyck_moment_free_rate under every coupling",
     statement=(
         "On every schedule of profiles in the Dyck region whose inverse minimum width is summable at some order, "
         "the class average tracks the moving population centre almost surely under every coupling of draws with "
@@ -351,7 +352,7 @@ DYCK_SCHEDULE_AS = Claim(
 
 DYCK_REGION_UNBOUNDED_WITNESS = Claim(
     name="dyck_region_unbounded_witness",
-    used_by="No rule reads it: shows the Dyck region does not bound individual Stein ratios (P449d2 CE 7.7)",
+    used_by="No rule reads it: shows the Dyck region does not bound individual Stein ratios",
     statement=(
         "A forward bridge A, B followed by B transpose, A transpose on two classes is a simple admissible "
         "usage with a return each of whose refocusing trees has monomial one, so the width profiles with one "

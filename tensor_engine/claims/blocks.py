@@ -316,7 +316,7 @@ BLOCK_MOE_EXPERTS = Claim(
                "averages; a fixed-threshold gate 1[r_e > t] is a per-block function but discontinuous, covered "
                "only by the piecewise master theorem of the NonSmooth area) and softmax-normalised gates (a "
                "division by an average of the router logits' exponentials: not pseudo-Lipschitz in the moment). Top-k "
-               "over a FIXED number N of experts per block is covered by `block_moe_topk` (round 4); a nondegenerate "
+               "over a FIXED number N of experts per block is covered by `block_moe_topk`; a nondegenerate "
                "witness for this layer is `block_moe_expert_witness`."),
     terms=(),
     lean_identity="""
@@ -349,8 +349,10 @@ BLOCK_ATTENTION_WITNESS = Claim(
                "Scope: the two-position forward statistic at initialisation with fixed orthogonal inputs; it "
                "witnesses that the fixed-head-dimension limit is a genuine non-trivial Gaussian expectation, not a "
                "trained or backward-pass limit; the nonzero limit says the head weights at init are not uniform in this "
-               "regime (contrast `attention_limit` / `heads_init_uniform`, head_dim = n, where they are), see "
-               "docs/findings_log.md for the comparison with the engine's attention constants."),
+               "regime (contrast `attention_limit` / `heads_init_uniform`, head_dim = n, where they are); the "
+               "engine's attention constants (`constants.attend_moments`) "
+               "model the scores as iid Gaussian, right at a fixed head_dim up to a relative O(1/head_dim) in "
+               "E sum_k p_k^2."),
     terms=(),
     lean_identity="""
 ∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ), τ ≠ 0 →
@@ -703,8 +705,9 @@ BLOCK_MOE_GROUP = Claim(
                "statistic converges. This is the regime of a number of EXPERTS PER GROUP held fixed while the number of "
                "groups (the width) grows. NOT covered: a single router over a fixed number N of experts shared by the "
                "whole layer, whose logits are a fixed-dimensional random vector (a random limit, as multi-query attention, "
-               "`block_mqa_conditional_limit`; covered by `block_moe_shared_router`, round 4); top-k routing over the N logits (a "
-               "discontinuous selection; covered by `block_moe_topk`, round 4, through the piecewise block master theorem "
+               "`block_mqa_conditional_limit`; covered by `block_moe_shared_router`); top-k routing over the N "
+               "logits (a "
+               "discontinuous selection; covered by `block_moe_topk`, through the piecewise block master theorem "
                "`block_master_piecewise` with the no-tie hypothesis proved for the Gaussian limit logits)."),
     terms=(),
     lean_identity="""
@@ -1055,7 +1058,7 @@ BLOCK_MASTER_PIECEWISE = Claim(
     used_by=("the limit theorem behind `block_moe_topk` (top-k routing): per-block nonlinearities with discontinuities "
              "(steps, top-k selections, relu', sign) in the block master theorem; validation in tests/test_claims_blocks.py "
              "through the top-k MoE tests"),
-    statement=("The master theorem for block programs with PIECEWISE pseudo-Lipschitz block nonlinearities (round 4). " + _SETTING
+    statement=("The master theorem for block programs with PIECEWISE pseudo-Lipschitz block nonlinearities. " + _SETTING
                + " The block nonlinearities and moment functions are given by piecewise expressions (`Blocks.BlockPW`: "
                "`NonSmooth.PExpr` over (moments, channels of the earlier blocks), whose nodes are pseudo-Lipschitz functions and "
                "unit steps 1[κ > 0], relu'(0) = 0 as torch). (1) EXACT: the embedded square program's nonlinearity of every "
@@ -1278,7 +1281,7 @@ BLOCK_MASTER_STAT_PIECEWISE = Claim(
     name="block_master_stat_piecewise",
     used_by=("statistics of trained states whose kinks move with the moments (a top-k selection of logits moved by a "
              "moment-dependent training step; a threshold given by a converging statistic); extends `block_master_piecewise`"),
-    statement=("Piecewise statistics that read moments, with MOMENT-DEPENDENT kinks (round 4). Block program with piecewise "
+    statement=("Piecewise statistics that read moments, with MOMENT-DEPENDENT kinks. Block program with piecewise "
                "nonlinearities (`Blocks.BlockPW`), rank stable embedded program, block-level kinks without atoms "
                "(`Blocks.BlockKinksOK`). Moments: measurable functions Mm m of the K block rows (e.g. block averages of earlier "
                "statistics) that converge in probability to μ*. Fh: a well-formed piecewise expression of the joint vector "
@@ -1303,7 +1306,7 @@ BLOCK_MASTER_STAT_PIECEWISE = Claim(
 )
 
 _MT_SETTING = (
-    "One SGD step of a top-k MoE layer (round 4). `Blocks.mtSpec ds df N`: m groups (the growing width), each N experts "
+    "One SGD step of a top-k MoE layer. `Blocks.mtSpec ds df N`: m groups (the growing width), each N experts "
     "with its own router (N logits per group) and hidden size df per expert; frozen stream x = W_0 1/√m (ds per group), "
     "dense router R (m N x m ds), W_up (m N df x m ds), W_down (m ds x m N df), iid N(0, 1), fused factors of "
     "`Ops.linear`. Forward: logits r = R x, pre-activations u = W_up x, gate g_e = softmax of the logits over the "

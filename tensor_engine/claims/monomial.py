@@ -1,4 +1,4 @@
-"""RMS certificates for dependent products and quotients (P495)."""
+"""RMS certificates for dependent products and quotients."""
 from ..assumptions import (MONOMIAL_DOMAIN, MONOMIAL_INTEGRABILITY, MONOMIAL_MOMENTS, MONOMIAL_SCALES,
                            MONOMIAL_SMALL_BALL, NONZERO_NORM_ROWS, ROW_QUOTIENT_MOMENTS)
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports

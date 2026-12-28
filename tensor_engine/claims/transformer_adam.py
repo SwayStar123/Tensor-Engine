@@ -265,7 +265,7 @@ TRANSFORMER_ADAM_QK_STEP1 = Claim(
              " so in the width limit at fixed ε₀ Adam damps the update. Heuristic estimate (not proved): the "
              "normalised update is ~ C/(ε₀√n) with C = O(1) (the L in ε cancels the residual factor c₀/L), so the "
              "limit binds only for n ≳ (C/ε₀)², astronomical at the default ε₀ = 1e-12; at practical widths the step-1"
-             " update is plausibly sign-like. A finding (docs/findings_log.md 2026-10-31). Instance of "
+             " update is plausibly sign-like. Instance of "
              "`adam_net_parity`"),
     statement=("Probabilistic. For the network of `transformer_adam_limit_program` from the program's arrays, under "
                + _REG + ", every T ≥ 1, every lr, layer l and head h: Σ_p ms of the step-1 own updates "
@@ -378,7 +378,7 @@ TRANSFORMER_ADAM_QK_STEP1_LAW = Claim(
              " so in the width limit at fixed ε₀ Adam damps the update. Heuristic estimate (not proved): the "
              "normalised update is ~ C/(ε₀√n) with C = O(1) (the L in ε cancels the residual factor c₀/L), so the "
              "limit binds only for n ≳ (C/ε₀)², astronomical at the default ε₀ = 1e-12; at practical widths the step-1"
-             " update is plausibly sign-like. A finding (docs/findings_log.md 2026-10-31)"),
+             " update is plausibly sign-like"),
     statement=("Probabilistic (`QKStep1Statement`, G3). `transformer_adam_qk_step1` for the network's own iid "
                "initialization (embedding, matrices and readout iid N(0, 1), gains 1, zero Adam moments): under "
                + _REG + ", every L, H, S, d, O, inputs and loss, every lr, layer l and head h, Σ_p ms of the step-1 "

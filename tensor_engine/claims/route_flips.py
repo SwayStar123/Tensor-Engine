@@ -284,9 +284,9 @@ ROUTE_FLIP_PROBABILITY = Claim(
 # which the margin exponent scales (`attainment.Table`)
 _UNATTAINED = ("the jump is read at the swapped members' routed sum (`route flip jump bounds`), attained only "
                "under route_flip_rms's Gram hypothesis (the post-step members' Gram form at least lambda > 0 on "
-               "zero-sum weights over A u B, p22 eq. 13: not checked, impossible where the value dimension "
+               "zero-sum weights over A u B: not checked, impossible where the value dimension "
                "D < |A u B| - 1) and the crossing's lower side (a step within the margin reverses the cutoff pair "
-               "with probability bounded below, p22 eq. 19: not proved)")
+               "with probability bounded below: not proved)")
 
 ROUTE_FLIP = Claim(
     name="route_flip",
@@ -294,9 +294,9 @@ ROUTE_FLIP = Claim(
     used_by=("the route primitive's change: the part a re-selection adds over a step (the flip term), beside the "
              "change at the selection held"),
     statement=("A step moves the scores s to s' = s + u and the members' outputs F to F'; A, B are the selections "
-               "before and after, H the change at A held and J = R_B(s', F') - R_A(s', F') the flip part (p22 Lemma "
-               "1). Proved here: unnormalised weights give J = sum_{B \\ A} s' F' - sum_{A \\ B} s' F'; for any "
-               "selection map S locally constant off a set K (p22 Theorem 16), S(s + u) != S(s) forces dist(s, K) <= "
+               "before and after, H the change at A held and J = R_B(s', F') - R_A(s', F') the flip part. "
+               "Proved here: unnormalised weights give J = sum_{B \\ A} s' F' - sum_{A \\ B} s' F'; for any "
+               "selection map S locally constant off a set K, S(s + u) != S(s) forces dist(s, K) <= "
                "|u|, so P(flip) <= P(dist(s, K) <= r) + P(|u| > r); its top-k instance on the executed selection "
                "(`Ops.routeSel` on exp s, k <= N, K the cutoff ties). Conjoined: `route_change_split` (dy = H + J), "
                "`route_flip_probability` (P(flip) within a power bracket (r / tau)^b) and `route_flip_rms` (RMS J = "

@@ -13,7 +13,7 @@ LEAN_IMPORTS = (
     "TensorEngine.OpsReal",
     "TensorEngine.Proofs.SinkhornSensitivity.Constants",
 )
-# H_osc (p19 (8)), the eps-dependent constant, the gap's positivity and the floor bridge
+# H_osc (the divisor oscillation bound), the eps-dependent constant, the gap's positivity and the floor bridge
 EXTRA_THEOREMS: tuple[str, ...] = tuple(f"SinkhornSensitivity.{t}" for t in (
     "sinkhorn_divisor_osc_summable", "sinkhorn_initial_divisor_osc", "sinkhorn_column_sensitivity",
     "sinkGap_general", "sinkGap_ge", "sinkC1_le_bar", "sinkhorn_rows_floor", "sinkhorn_column_value",

@@ -73,8 +73,8 @@ SIGN_UPDATE_COHERENCE = Claim(
     bounds=Bounds.EXACT,
     used_by="rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions)",
     statement=("Sign (Adam-like) update dW_ij = sign(c_i x_j + R_ij) acting on x through the executed linear map "
-               "(`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). Model (approximations, from "
-               "docs/findings.md 'Theory of Adam's update coherence'): G_ij = c_i x_j + R_ij is the summed gradient "
+               "(`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). Model "
+               "(approximations): G_ij = c_i x_j + R_ij is the summed gradient "
                "with the input x's own contribution c_i x_j split off (c_i normalised); x_j ~ N(0, 1) i.i.d. "
                "(features independent across j), R_ij ~ N(0, v) Gaussian (CLT over the other positions), v > 0, and "
                "the pairs (x_j, R_ij) independent across j with x_j independent of R_ij (positions independent of "
@@ -88,7 +88,7 @@ SIGN_UPDATE_COHERENCE = Claim(
                "This covariance-based P_eff reading is an assumption for conditionally Gaussian coordinates "
                "(assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE): for activated inputs covariance errs in both "
                "directions and in sign. "
-               "Beyond step 1 (round 3): for the executed Adam EMAs (zero-initialised, bias-corrected) and a "
+               "Beyond step 1: for the executed Adam EMAs (zero-initialised, bias-corrected) and a "
                "gradient whose direction is fixed across steps, g_t,ij = alpha_t G_ij (one scalar schedule alpha_t "
                "for all entries, e.g. a repeated example or a persistent direction with a varying loss scale), "
                "exactly m_t = G m^alpha_t, v_t = G^2 v^alpha_t, the step is m^^alpha G / (|G| sqrt(v^^alpha) + eps), "

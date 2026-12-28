@@ -96,7 +96,7 @@ COEFFICIENT_GRADIENT = Claim(
                 "streams and their cotangents are both in consensus (the cotangents': measured, not derived) dM is "
                 "one constant, that sum over the stream count: orthogonal over blocks at init (L^-1/2 below the "
                 "exponent along depth, L^-1 in the last blocks; measured), coherent in training. Not a rule "
-                "(docs/todo.md). The bound is the full count: a reading discounted to sqrt(count) (init) is the "
+                "(open). The bound is the full count: a reading discounted to sqrt(count) (init) is the "
                 "independence reading, no bound along an axis the count grows on (`bound_types._independence_counts`). "
                 "Where a use fails is its primitive's `unattained_inputs`"),
     lean_identity=PROBABILITY + """
@@ -164,7 +164,8 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     unattained=("two-sided only on the cotangent's part S-weighted orthogonal to the gauge matrices a 1^T + 1 b^T "
-                "(findings 2026-11-19); gauge parts pass only through the sums' defects, eps (sigma^2 + eps)^(K-1) "
+                "(unproved, checked on the executed ops: `tests/test_streammix.py`); gauge parts pass only through "
+                "the sums' defects, eps (sigma^2 + eps)^(K-1) "
                 "per nonconstant balanced mode for a copy stream's whole mixing gradient, with a crossover eps ~ "
                 "sigma^2 the logits' law sets, so mHC's mixer reaches the output at ~L^-0.93 against L^0 "
                 "(`experiments/mhc_depth_checks.py`)"),
@@ -448,7 +449,8 @@ CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, 
           HYPER_DEPTH_SUM_COHERENT)
 
 # further Lean theorems whose axioms the tests check
-# spectral_view.md §1 (S1, S2, S2′(a)); not read by a rule
+# the Sinkhorn response's cross-ratio invariance, its sup-norm round bound and the weighted-L2 one-step contraction;
+# not read by a rule
 EXTRA_THEOREMS: tuple[str, ...] = (
     "sinkhorn_cross_ratio_invariant",
     "sinkhorn_eps_step_hasDerivAt",

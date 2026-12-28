@@ -2,9 +2,9 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/ErfBridge.lean`; proofs in
 `formal/TensorEngine/Proofs/ErfBridge.lean` (lemmas under `formal/TensorEngine/Proofs/ErfBridge/`).
-Formalization round 4.
 
-Round 3 proved the executable exact GELU is x Phi(x) over the reals, where erf is the true one; on Float Lean's core
+
+The executable exact GELU is proved to be is x Phi(x) over the reals, where erf is the true one; on Float Lean's core
 has no erf, so `Ops.floatErf` computes it (Maclaurin series on |t| < 1, Laplace's continued fraction on 1 <= |t| < 6,
 +-1 beyond). Float rounding is not proved for any op in this project, so the bridge proved here is the one that
 removes everything except rounding: the SAME algorithm (same 40 series terms, depth-300 continued fraction, branch
@@ -35,7 +35,7 @@ _ALGORITHM = (
 ERF_BRIDGE_FLOAT_IS_GENERIC = Claim(
     name="erf_bridge_float_is_generic",
     used_by=("the reading of every other erf_bridge claim as a statement about the executed Float erf: the real-valued "
-             "algorithm is the executed code with exact arithmetic (docs/formalization.md: the Float exact GELU)"),
+             "algorithm is the executed code with exact arithmetic (`Ops.floatErf`, `Ops/Gelu.lean`)"),
     statement=("Transcription, exact. `ErfBridge.taylorLoop`, `ErfBridge.cfLoop`, `ErfBridge.erfPos` are the Maclaurin "
                "loop, the continued-fraction loop and the three branches of `Ops.floatErf`, written once for any "
                "scalar type with `Scalar.ofNat` for the numerals and `Nat.toFloat`. At Float they are the executed "

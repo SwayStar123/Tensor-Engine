@@ -2,7 +2,7 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/TrainingNoAtom.lean`; proofs in
 `formal/TensorEngine/Proofs/TrainingNoAtom.lean` (lemmas under `formal/TensorEngine/Proofs/TrainingNoAtom/`).
-Formalization round 4.
+
 
 The one-hidden-layer network, fixed input dimension d, T μP SGD steps on a fixed batch, is a row program
 (`claims/programs.py`, `training_batch_sgd_limit`): in the limit every row is a deterministic function of its

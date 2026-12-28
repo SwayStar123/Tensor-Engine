@@ -360,7 +360,8 @@ CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOIS
 
 _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
 _SPREAD = ("read with spread weights (each ~ 1/size), attained under SPREAD_ATTENTION_BEYOND_SAMPLE, but trained "
-           "attention need not stay spread (findings 2026-11-10, P49: it concentrates after three updates)")
+           "attention need not stay spread (in the width limit it can concentrate after three SGD updates; "
+           "unproved, its finite core is `softmax_concentration`)")
 # the pooling weights' derivative (logits' and bias gradients, weights' change): two-sided under its stated spread
 READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POOLING_DERIVATIVE
             for direction, role in (('backward', 'in1: g+x0'), ('param_activation', 'x0'), *(

@@ -1,4 +1,4 @@
-"""The AdamSde claims for Adam-family steps whose numerator rows do not sum to 1 (task 47): AdEMAMix's step is Adam's at
+"""The AdamSde claims for Adam-family steps whose numerator rows do not sum to 1: AdEMAMix's step is Adam's at
 the same second moment with the slow EMA added to the numerator, rows a = a_fast + α a_slow with Σ a = 1 + α (1 − β3^t);
 AdamW's decay would weight the steps of a window by (1 − η λ)^(K − t) (no transform reads that case). The unit-sum
 claims of `adam_sde` rescale (J, the remainder and Var M scale with Σ a); `AdEMAMix.response_claims` reads them,

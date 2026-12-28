@@ -1,13 +1,14 @@
-"""The transposed-use bounds of P39 (`Proofs/TransposeBounds/`): Hilbert-space cores of the ordered sandwich, the
+"""The transposed-use bounds (`Proofs/TransposeBounds/`): Hilbert-space cores of the ordered sandwich, the
 unordered bounds and the radial share of a norm's output gradient (`Core.lean`), and the ordered sandwich for the
 limit row map of the real-ratio recursion `VardimReal.Spec.stage`, with its finite-width reading (`Limit.lean`,
 `Width.lean`), which reaches no engine graph. The sandwich limit and the program bound are special cases of
 `RANDOM_BACKWARD_INDEPENDENCE`; the Hilbert-space sandwich and the radial bounds are algebraic cores whose tie to a
 network (the radial share's) is not formalised; the unordered bounds are the triangle inequality, evidence for neither.
-No rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not tied
-to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on GenX programs (`Program.lean`, using the
-core's band arithmetic, not its split; with probability >= 1 - delta, only at d_w >= 64 ln 9 (1 + rho) cap / eps^2,
-no realistic width), research toward task 129's sum lemma (P51 Theorem 1B).
+No rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is the deterministic step of a depth-uniform init
+sandwich, an abstract inequality not tied to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is that sandwich on GenX
+programs (`Program.lean`, using the core's band arithmetic, not its split; with probability >= 1 - delta, only at
+d_w >= 64 ln 9 (1 + rho) cap / eps^2, no realistic width), research toward an unproved sum lemma (the band for a sum
+of transposed vectors, as every stored parameter gradient is).
 `PER_TOKEN_STEP0_BACKWARD` (`PerToken.lean`) is the per-token step-0 backward band of a Gaussian source used once, for
 any token count (its eps grows like sqrt(log Q / min(n_in, n_out))), read by `backward_scale` at init."""
 from __future__ import annotations
@@ -42,7 +43,7 @@ TRANSPOSE_SANDWICH = Claim(
     name="transpose_sandwich",
     used_by=("the algebraic core of RANDOM_BACKWARD_INDEPENDENCE's reading under per-matrix ordering; proves no "
              "setting of it alone; read by no rule"),
-    statement=("A transposed use whose matrix's forward uses all came first (P39, ordered sandwich), in a real inner "
+    statement=("A transposed use whose matrix's forward uses all came first (the ordered sandwich), in a real inner "
                "product space (the width limit's L² over the limit row map's Gaussians): ξ_t the forward uses' "
                "Gaussians and dir_t their Gram-Schmidt directions (nonzero pivots), both orthonormal; X the use's "
                "input; H its Gaussian part, orthogonal to every dir_t, with ‖H‖² = ρ ‖X‖² (ρ = fan_out / fan_in). "
@@ -52,7 +53,7 @@ TRANSPOSE_SANDWICH = Claim(
                "so, the upper iff X = Σ_t ⟨ξ_t, X⟩ ξ_t. Witness (`TransposeBounds.sandwich_witness`): a configuration "
                "in ℝ⁴ with the hypotheses' shape at ρ = 4 (ξ = X = e1, dir = e0, H = 2 e2) attaining the upper end, "
                "the Z-dot term's square norm ρ times the CLT term's. That VardimReal's limit row map has this form is "
-               "`transpose_sandwich_limit`; that the witness is the limit of the loss |W y|² / 2 is P39's reading, "
+               "`transpose_sandwich_limit`; that the witness is the limit of the loss |W y|² / 2 is a reading, "
                "not formalised."),
     terms=(),
     evaluator=_sandwich,
@@ -72,8 +73,9 @@ TRANSPOSE_SANDWICH = Claim(
 TRANSPOSE_SANDWICH_LIMIT = Claim(
     name="transpose_sandwich_limit",
     used_by=("RANDOM_BACKWARD_INDEPENDENCE (special case); read by no rule: no shipped graph meets its hypotheses "
-             "(moment-free, all classes growing; docs/findings_log.md 2026-11-10); task 123 is the engine route"),
-    statement=("The ordered sandwich for the limit row map of VardimReal.Spec.stage (P39, Q1), whose class "
+             "(moment-free, all classes growing); the engine route is the per-use "
+             "gradient-scale guard, not landed"),
+    statement=("The ordered sandwich for the limit row map of VardimReal.Spec.stage, whose class "
                "averages are the width limit of VardimReal.execute (reaching no engine graph: used_by). Guard: a "
                "pseudo-Lipschitz moment-free program, positive class ratios, and a transposed use k of a matrix none "
                "of whose forward uses before k follows a transposed one. Then k's limit row has transpose_sandwich's form at r = fan_out / fan_in, "
@@ -140,18 +142,18 @@ TRANSPOSE_SANDWICH_LIMIT = Claim(
 
 TRANSPOSE_EVENT_CORE = Claim(
     name="transpose_event_core",
-    used_by=("read by no rule: the deterministic step of P51's depth-uniform init sandwich, an abstract inequality "
+    used_by=("read by no rule: the deterministic step of the depth-uniform init sandwich, an abstract inequality "
              "whose normalisation and events are not tied to VardimReal.execute"),
-    statement=("The deterministic core of P51 (refereed, unverified until formalised), Theorem 1A, "
+    statement=("The deterministic core of the depth-uniform init sandwich, "
                "x = t / d: T a matrix, S the span of "
-               "its forward inputs, y = Tᵀ δ, on Lemma 3's events for the forward table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on "
+               "its forward inputs, y = Tᵀ δ, on the events for the forward table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on "
                "S) and the fresh transpose table Ξ (P_S^⊥ Ξ keeps (1 - q) ‖c‖² up to (4 √x + 4x) ‖c‖², 0 ≤ q ≤ x; "
-               "P51's q is dim S / d, here a free real), with Lemma 2's representation y = p + P_S^⊥ Ξ c, p ∈ S, "
+               "q is dim S / d in the program, here a free real), with the representation y = p + P_S^⊥ Ξ c, p ∈ S, "
                "‖c‖ = ‖δ‖: (1 - ε) ρ Q ≤ R ≤ (1 + ρ + ε) ρ Q (R = ‖y‖² / d, ρ Q = ‖δ‖² / d) once "
-               "x ≤ ε² / (64 (1 + ρ)), 0 < ε ≤ 1 (condition (1.3) with constant 64; P51 has 1024). "
+               "x ≤ ε² / (64 (1 + ρ)), 0 < ε ≤ 1 (the width condition, with constant 64). "
                "Its last step, the band arithmetic (the second part: P = ‖p‖² ≤ (ρ + 4 √ρ √x + 4x) Δ and V = "
                "‖P_S^⊥ Ξ c‖² within (4 √x + 4x) Δ of (1 - q) Δ, with 0 ≤ q ≤ x and P, Δ ≥ 0, put P + V in the band "
-               "times Δ), and condition (1.3) "
+               "times Δ), and the width condition "
                "(the third) are steps of transpose_event_program; the split (the first part) is not: the program "
                "theorem proves its own on the executed program. This core is not tied to VardimReal.execute. Witness "
                "(TransposeBounds.event_core_witness): the hypotheses are jointly satisfiable with p and P_S^⊥ Ξ c "
@@ -177,9 +179,10 @@ TRANSPOSE_EVENT_CORE = Claim(
 
 TRANSPOSE_EVENT_PROGRAM = Claim(
     name="transpose_event_program",
-    used_by=("read by no rule: research toward task 129's sum lemma (P51 Theorem 1B), which would discharge "
+    used_by=("read by no rule: research toward an unproved sum lemma, which would discharge "
              "RANDOM_BACKWARD_INDEPENDENCE where transposed vectors are summed (every stored parameter gradient)"),
-    statement=("P51 Theorem 1A on the executed program (GenX; Lean `TransposeBounds.event_program`): matrix-vector "
+    statement=("The depth-uniform init sandwich on the executed program (GenX; Lean "
+               "`TransposeBounds.event_program`): matrix-vector "
                "uses Ops.linear / Ops.linearT of iid Gaussian sources (N x N), every input a measurable function of "
                "earlier outputs and of fixed data (norms, empirical moments, gates and the loss gradient allowed). "
                "Certified source w: the top-left m_w x d_w block (m_w, d_w <= N; `linearT_topBlk`: Ops.linearT on "
@@ -196,7 +199,7 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
                "/ eps^2: unsatisfiable at realistic widths and use counts (10^6 uses "
                "at eps = 0.1 need d_w >= 1.4 10^10 (1 + rho_w)). Not formalised: integrating over the data and "
                "randomness independent of the matrices (Fubini), and reading the engine's pass as such a program. "
-               "Proof: transpose_event_core's band arithmetic and condition (1.3), not its split. Witness "
+               "Proof: transpose_event_core's band arithmetic and width condition, not its split. Witness "
                "(`TransposeBounds.event_program_witness`): all hypotheses discharged for two matrices (matrix 1 "
                "uncertified, transposed before forward), certified source 0 the top-left m x 2^19 block of a 2^20 "
                "square for every m <= 2^19 (at m = 2^19 the band allows R up to 2.1 rho Q; that k = 4 attains about "
@@ -237,7 +240,7 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
 TRANSPOSE_UNORDERED = Claim(
     name="transpose_unordered",
     used_by="read by no rule, evidence for no assumption (the triangle inequality)",
-    statement=("A use of a matrix in any order of its uses (P39, no ordering): ξ_t, dir_t orthonormal (the opposite "
+    statement=("A use of a matrix in any order of its uses (no ordering): ξ_t, dir_t orthonormal (the opposite "
                "orientation's Gaussians and directions), X the use's input, H with ‖H‖² = q ‖X‖² (its Gaussian part; "
                "q = 1 forward, fan_out / fan_in transposed; h = the use's input over output size: fan_in / fan_out "
                "forward, fan_out / fan_in transposed), with no orthogonality between H and the directions. Then "
@@ -246,7 +249,7 @@ TRANSPOSE_UNORDERED = Claim(
                "(`TransposeBounds.unordered_witness`): a configuration in ℝ⁴ with the hypotheses' shape (q = h = 1, "
                "ξ = e2, dir = e1, X = (1 - c) e0 + e2, H = (1 - c) e1 + e3) with ‖Z‖² / ‖X‖² = "
                "((2 - c)² + 1) / ((1 - c)² + 1): 1/2 at c = 2, below the ordered lower end; 5/2 at c = 0, above the "
-               "ordered upper end. Not formalised (P39's unverified answer): the limit row map's form, that the witness is the "
+               "ordered upper end. Not formalised: the limit row map's form, that the witness is the "
                "limit of a square W used transposed, forward, then transposed on h - c, and that both bounds are "
                "approached as programs lengthen."),
     terms=(),
@@ -263,7 +266,7 @@ RADIAL_SHARE_BOUND = Claim(
     name="radial_share_bound",
     used_by=("the algebraic core of the norm's `bounded radial share beyond the sample` (that the width limit "
              "supplies its orthogonalities is not formalised); read by no rule"),
-    statement=("The radial share of a norm's output gradient (P39, Q3), share_y(z) = ⟨z, y⟩² / (‖z‖² ‖y‖²) "
+    statement=("The radial share of a norm's output gradient, share_y(z) = ⟨z, y⟩² / (‖z‖² ‖y‖²) "
                "(`TransposeBounds.share`, x/0 = 0), y the norm's output, z = Σ_j (H_j + D_j) the gradient at y "
                "summed over its consuming matrices j in the order of their first transposed use, H_j the Gaussian "
                "part of consumer j's transposed use, D_j its Z-dot term. (1) Step: a ⟂ y, x, d and ‖d‖² ≤ ρ ‖a‖², "
@@ -275,10 +278,10 @@ RADIAL_SHARE_BOUND = Claim(
                "consumer's forward directions and y independent of every consumer's transpose Gaussians. Witnesses: "
                "`TransposeBounds.radial_witness`, a configuration in ℝ⁴ with (2)'s hypotheses at ρ ≡ 1 (two "
                "consumers), attains 3/4 = 1 - 1/4 > 2/3 = R / (1 + R), so (2)'s hypotheses alone do not give the sum "
-               "bound (P39 reads it as two square consumers; not formalised); `TransposeBounds.separated_witness`, a "
+               "bound (read as two square consumers; not formalised); `TransposeBounds.separated_witness`, a "
                "configuration with (3)'s hypotheses (H = e1, D = y = e0), attains R / (1 + R) at R = 1. "
                "Not formalised: that the limit row map supplies these orthogonalities. Hypotheses of the limit "
-               "reading (P39): a finite Gaussian-init Tensor Program of fixed length, a fixed consumer set at fixed "
+               "reading: a finite Gaussian-init Tensor Program of fixed length, a fixed consumer set at fixed "
                "aspect ratios, width limit; the executed cos^2(g, y) converges to the limit share only for positive "
                "limit energies E G^2 E Y^2 > 0 (the cosine's quotient). A consumer's backward built from its own "
                "output can make the share Theta(1) (measured), but need not: a cubic loss on W y has the backward h^2, "

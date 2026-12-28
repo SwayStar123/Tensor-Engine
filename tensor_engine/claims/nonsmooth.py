@@ -1,5 +1,5 @@
 """Tensor Programs limits with non-smooth / piecewise nonlinearities (relu and the activation registry):
-no-atom conditions and smoothing, at init and in training, round 3.
+no-atom conditions and smoothing, at init and in training.
 
 Lean: statements generated into `formal/TensorEngine/Generated/NonSmooth.lean`; proofs in
 `formal/TensorEngine/Proofs/NonSmooth.lean` (lemmas under `formal/TensorEngine/Proofs/`).
@@ -310,15 +310,17 @@ NETSOR_RELU_MLP_T_STEPS = Claim(
     name="netsor_relu_mlp_t_steps",
     used_by=("validation (tests/test_claims_nonsmooth.py): T μP SGD steps of a relu MLP with an n x n hidden "
              "matrix at the infinite-width limit, relu' in the backward pass and in every update, every hypothesis "
-             "of the piecewise master theorem discharged (round 2's `netsor_mlp_t_steps` excluded relu)"),
-    statement=("Round 2's T-step program (`netsor_mlp_t_steps`: x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained on one input "
+             "of the piecewise master theorem discharged (`netsor_mlp_t_steps` excluded relu)"),
+    statement=("The T-step program (`netsor_mlp_t_steps`: x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained on one input "
                "for T SGD steps with learning rate η n on U, W and v; `Programs.GenX.tMat`, `tTr`, `tPhi`, `tPsi`, "
                "`tK T` instructions) with act = relu (`Ops.relu`) and act' = relu' = 1[· > 0] "
                "(`NonSmooth.heav`, relu'(0) = 0 as torch's backward), written as piecewise expressions "
                "(`NonSmooth.tPhiE dl η T`, `tPsiE`; `pwFun` of them IS `tPhi Ops.relu heav dl η T`, `tPsi …`). "
-               "Hypotheses: ℓ' (dl) Lipschitz and never 0 (the logistic loss; as round 2 assumes for tanh); η ≠ 0. "
+               "Hypotheses: ℓ' (dl) Lipschitz and never 0 (the logistic loss; as `netsor_mlp_t_steps` assumes for "
+               "tanh); η ≠ 0. "
                "Then (1) `NonDegenerateG` holds (`NonSmooth.relu_t_nonDegenerate`), and so does a nonzero pivot of the "
-               "last forward use of W (`relu_t_last_pivot`). Round 2's proof (act injective, act' never 0, the "
+               "last forward use of W (`relu_t_last_pivot`). `netsor_mlp_t_steps`'s proof (act injective, act' never "
+               "0, the "
                "residual continuous) does not apply to relu; here each pivot is the L² norm of the Gram-Schmidt "
                "residual (`NonSmooth.pivot_sq_eq_pw`, for piecewise nonlinearities), and the residual is nonzero on a "
                "set of positive Gaussian measure by Fubini (`stdPi_pos_of_sections`): for the forward use at step "
@@ -336,7 +338,7 @@ NETSOR_RELU_MLP_T_STEPS = Claim(
                "the tK T G-vars converges in probability to its limit row-map value, and (4) every moment (the "
                "outputs f_t, the inner products of the weight updates) converges. (5) The EXECUTED network's output "
                "after t <= T SGD steps (`Programs.GenX.tState`, the executed `netStepU`/`netStepW`/`netStepV` with "
-               "relu and relu', round 2's exact identification `tState_out`, which holds for any act and act') "
+               "relu and relu', the exact identification `tState_out`, which holds for any act and act') "
                "converges in probability to the limit moment f*_t. By `netsor_piecewise_master_theorem`. From "
                "iid N(0, 1) network weights instead of the program's arrays: `netsor_relu_mlp_t_steps_network_law`."),
     terms=(),

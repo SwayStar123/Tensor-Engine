@@ -3,7 +3,7 @@ infinite-width training limit (entrywise (outer) nonlinearities of the batch-mea
 
 Lean: statements generated into `formal/TensorEngine/Generated/AdamBatch.lean`; proofs in
 `formal/TensorEngine/Proofs/AdamBatch.lean` (lemmas under `formal/TensorEngine/Proofs/AdamBatch/`).
-Formalization round 4; the batch-1 case is `adam_limit.py`.
+The batch-1 case is `adam_limit.py`.
 
 The network is the MLP of `adam_limit.py` with an input layer of fixed fan-in d, x -> <v, act(W act(U x)/sqrt(n))>_n
 (readout multiplier 1/n, U : n x d), trained on a fixed batch x_0, ..., x_(B-1) by the shipped Adam with the muP

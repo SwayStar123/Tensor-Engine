@@ -37,7 +37,8 @@ SOUNDNESS_STAGE1 = Claim(
                "and a random step function, and the sign of each layer's limit by pairing (strictly increasing phi, "
                "odd or one-signed). Not stated: more than one step; batches; the shipped lr for the lexicographic "
                "part (see `soundness_shipped_xstar`); phi taking both signs without being odd (false at one "
-               "constant: docs/findings_log.md 2026-10-31); other graph classes."),
+               "constant: for phi = 1 + logsigmoid the readout's coherent term vanishes at one hidden step "
+               "constant); other graph classes."),
     terms=(),
     lean_identity="Soundness.Stage1",
 )

@@ -463,7 +463,7 @@ def beta_hypotheses(hypotheses: tuple[BetaHypothesis, ...]) -> str:
 
 B1_RANGE = BetaRange(0, Fraction(0), False, Fraction(1), True)
 B2_RANGE = BetaRange(1, Fraction(0), False, Fraction(1), True)
-# the step is unbounded at b2 = 0 < b1 (dying rows read a1 g / eps): b2 > 0 unless b1 = 0 (P450 T1a Prop 1.4(a), K1)
+# the step is unbounded at b2 = 0 < b1 (dying rows read a1 g / eps): b2 > 0 unless b1 = 0
 B2_UNLESS_B1_ZERO = BetaEither((BetaRange(1, Fraction(0), True, None, False), BetaRange(0, Fraction(0), False, Fraction(0), False)))
 ADAM_BOUND_BETAS = (B1_RANGE, B2_RANGE, B2_UNLESS_B1_ZERO)
 ADAM_BETAS = beta_hypotheses(ADAM_BOUND_BETAS)

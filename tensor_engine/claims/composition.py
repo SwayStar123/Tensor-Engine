@@ -240,7 +240,7 @@ RESIDUAL_STREAM_FILTRATION = Claim(
 """,
 )
 
-# ----- round 3: deep MLP and the MLP-branch residual stream at init --------------------------------------
+# ----- deep MLP and the MLP-branch residual stream at init --------------------------------------
 
 DEEP_MLP_INIT = Claim(
     name="deep_mlp_init",
@@ -498,7 +498,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "mlp_init_forward_gaussian",
     "mlp_init_backward_gaussian",
     "residual_stream_filtration_gaussian",
-    "deep_mlp_init_gaussian",               # round 3: independent Gaussian matrices, any flip-class act
+    "deep_mlp_init_gaussian",               # independent Gaussian matrices, any flip-class act
     "residual_mlp_stream_gaussian",
     "residual_attention_stream_gaussian",
     "residual_mlp_stream_gaussian_exact",     # (vi): the stream is a.s. nonzero under Gaussian init (x0, v2 != 0)

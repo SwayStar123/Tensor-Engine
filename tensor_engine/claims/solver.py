@@ -95,7 +95,7 @@ UNIQUENESS_CERTIFICATE = Claim(
                "other objective in any order (the pivots maximised, not fixed) has x* as its lexicographic maximum "
                "over S and no other values on the objectives. Certified per derivation: every `_solve_axis` call of `derive`'s final "
                "`_solve`, enforced ones included. Not covered: that every lexicographic maximum of every order "
-               "lies in the cone (the Pareto frontier of S need not be, see docs/findings.md: with a pivot lowered "
+               "lies in the cone (the Pareto frontier of S need not be: with a pivot lowered "
                "the other objectives are not simultaneously maximal), that a symmetry is a symmetry of the "
                "derivation's tensors (it is of the LP; `uniqueness.symmetry_problems`, by `solve.evaluate`, checks it "
                "for the certified ones, not in Lean), the fixed-point iteration over `known` forward scales, the "

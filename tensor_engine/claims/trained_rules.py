@@ -3,9 +3,9 @@ independence.
 
 Lean: statements generated into `formal/TensorEngine/Generated/TrainedRules.lean`; proofs in
 `formal/TensorEngine/Proofs/TrainedRules.lean` (lemmas under `formal/TensorEngine/Proofs/TrainedRules/`, namespace
-`TensorEngine.Rules.Trained`). Formalization round 4.
+`TensorEngine.Rules.Trained`).
 
-Round 3's `rule_model_mlp2_real` proves every per-op claim of the 2-hidden-layer ReLU MLP + Adam except that it assumes
+`rule_model_mlp2_real` proves every per-op claim of the 2-hidden-layer ReLU MLP + Adam except that it assumes
 gradient independence (each init row independent of the layer's input AND of each channel's change): false after
 training, because an earlier layer's step depends on later init weights through the backward pass. Here that
 assumption is replaced by the operator norm of the init matrices: an init matrix acts on ANY vector, however it
@@ -361,7 +361,7 @@ RULE_MODEL_MLP2_TRAINED = Claim(
              "for a network trained by backpropagation, with no "
              "gradient independence"),
     statement=("The engine's derived exponents bound the 2-hidden-layer ReLU MLP + Adam for a network TRAINED by "
-               "backpropagation: round 3's `rule_model_mlp2_real` with the gradient-independence hypothesis "
+               "backpropagation: `rule_model_mlp2_real` with the gradient-independence hypothesis "
                "(`hindD`: init rows independent of each channel's change) REMOVED. " + _SEMANTICS +
                "Hypotheses (`Mlp2Hop`, `Mlp2TClaims`): an event E (one per N) on which each init matrix W0 has |W0 "
                "v|^2 <= 64 sd^2 (m + n) |v|^2 for all v; the trained quantities of layers 1 and 2 (grown part, step) "
@@ -369,9 +369,9 @@ RULE_MODEL_MLP2_TRAINED = Claim(
                "layer: the BASE POINT's forward claim as in `rule_model_mlp2_real` (orthogonal entries of second "
                "moment sd^2 in L^2, each row independent of the layer's input at the base point: "
                "claims.LINEAR_INIT_FORWARD; true at initialisation, false for a grown bias trained through the layer's "
-               "own init weights, see docs/findings.md), the sizes, the init / step / grown scales, and the update "
+               "own init weights), the sizes, the init / step / grown scales, and the update "
                "structure's actions (the step on the input and on the shared change, the grown part on each change, "
-               "each at most a constant times its model value: ASSUMED, as in round 3). "
+               "each at most a constant times its model value: ASSUMED, as in `rule_model_mlp2_real`). "
                "" + _HYPS + _SCOPE + "NOTHING is assumed about how the changes (or the grown parts, steps, "
                "biases) depend on the init weights. Conclusion: every tensor's expected mean square at the base point "
                "and each channel's expected mean-square change (the change on E, zero off E) is at most a constant "
@@ -411,7 +411,7 @@ RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
                "`trained_conditioning` and `trained_in_probability` convert (1)-(3) to conditional and in-probability "
                "bounds. The base point's forward hypotheses (rows of W0 independent of the layer's input at the base "
                "point) remain hypotheses of `Mlp2TClaims`: they hold at initialisation (B = 0) and fail for grown "
-               "biases trained through the readout's init weights (docs/findings.md). " + _SCOPE),
+               "biases trained through the readout's init weights. " + _SCOPE),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -537,7 +537,7 @@ _NATURAL = (
     "with probability at most (9 e^-8)^(d0 + n1) + (9 e^-8)^(n1 + n2) + (9 e^-8)^(n2 + n3). The base point's forward "
     "hypotheses (rows of W0 independent of the layer's input at the base point) hold at initialisation (biases at "
     "their initial value) and fail for grown biases trained through the readout's init weights "
-    "(docs/findings.md). It bounds E[1_E ms(change of M)] (<= E[ms(change of T)]), not the unconditional E[ms]. " +
+    "It bounds E[1_E ms(change of M)] (<= E[ms(change of T)]), not the unconditional E[ms]. " +
     _OPT_NOTES + _HYPS + _SCOPE)
 
 RULE_MODEL_MLP2_ADAM_TRAINED_GAUSSIAN = Claim(
@@ -668,7 +668,7 @@ _HIST_COMMON = (
     "entries of the steps of W_in and W_h1 nonzero in the first and zero in the second, and W_out's nonzero in the "
     "first). NOT shown: one frozen gradient of one specific loss (no loss-dependent or multi-step trajectory), the "
     "base point is the init and the biases are not trained (bias steps 0; the forward hypotheses fail at a grown base "
-    "point, docs/findings.md), a single input, nonzero-ness is checked only at the two single-entry draws and at the "
+    "point), a single input, nonzero-ness is checked only at the two single-entry draws and at the "
     "(0,0) entries (the SIZE of the steps is the theorem's content, checked numerically in "
     "tests/test_claims_trained_rules.py), and the conclusion bounds the truncation to E (probability >= 1 - the three "
     "tails), as the natural theorem does.")

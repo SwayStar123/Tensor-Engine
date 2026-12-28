@@ -1,4 +1,4 @@
-"""P478's T1-NG and T1-S: no program-level criterion decides success of the zero-pivot feedback class; exactness on a
+"""No program-level criterion decides success of the zero-pivot feedback class; exactness on a
 support set the scalars leave at a fast rate suffices.
 
 Lean: statement generated into `formal/TensorEngine/Generated/ZeroPivotNoGo.lean`; proof in

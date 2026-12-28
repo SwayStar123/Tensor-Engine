@@ -1,4 +1,4 @@
-"""Weight-decay equilibrium coherence (P46): when the derived decay's K_a = Theta(1) premise
+"""Weight-decay equilibrium coherence: when the derived decay's K_a = Theta(1) premise
 (`assumptions.DECAY_EQUILIBRIUM`) holds, and witnesses where it fails.
 
 Coupled decay W_{t+1} = a W_t - eta u_t, a = 1 - lr wd. The rule reads the radius R^2 = (eta U)^2 K_a / (1 - a^2) with
@@ -134,7 +134,7 @@ DECAY_ADAM_TANGENT_ORBIT = Claim(
                "v' = beta2 v + (1 - beta2) g(W')^2, and W' = a W - eta u with u = m / (sqrt(v) + eps) = "
                "(-1/(1 + eps H), (-1)^t kappa / (1 + eps b)), exactly. The x update is frozen "
                "(K = (1 + a)/(1 - a), `decay_coherence_certificate`) and the radial work <W_t, u_t> = "
-               "-H/(1 + eps H) + kappa b/(1 + eps b) is the same at every step (P46 open answer, item 4). Not covered: "
+               "-H/(1 + eps H) + kappa b/(1 + eps b) is the same at every step. Not covered: "
                "Adam from zero buffers with bias correction (`Ops.adamUpdate`), which reaches the orbit's buffers only "
                "in the limit; the executed step from the stationary state is tests/test_weight_decay.py's."),
     terms=(),

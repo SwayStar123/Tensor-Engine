@@ -1,5 +1,5 @@
-"""The step from the AdamSde claims to the batch / duration exponents (task 47, `docs/research/adam_sde_theorem.md`
-part E). Hypotheses: K = D/B executed Adam steps (the shipped bias-corrected rows) at a frozen parameter, iid N(0, 1)
+"""The step from the AdamSde claims to the batch / duration exponents.
+Hypotheses: K = D/B executed Adam steps (the shipped bias-corrected rows) at a frozen parameter, iid N(0, 1)
 innovations, the weak force f/s = φ/√K, eps = e s co-scaled with the noise s, any β1(K) ∈ [0, 1) and β2(K) ∈ [bmin, 1)
 with bmin > 0 (so the fixed, hybrid and slow clocks are instances). Then for every φ ≥ 0, e > 0 and K ≥ φ² the horizon
 increment S_K = Σ_t u_t has explicit two-sided bounds on its mean (Θ(φ √K)) and standard deviation (Θ(√K)), the
@@ -78,8 +78,8 @@ ADAM_SDE_LIMIT_CLASSES = Claim(
                "(24√(3K₂) + 4φ²(2K₁ + 10 + 4K₃/3)) K + 256/bmin³ + 3456/bmin⁵, and at φ = 0 Var S_K ≥ K/(√3 + e)² "
                "for every K; K_p from adam_sde_ema_neg_moment, L = K₁ + 2√(2K₃), B = K₁ + 320 + 9K₃/8, "
                "Λ = 6/bmin⁵, none growing as e → 0. The lower bounds turn positive at K ≈ 2.4·10⁴ (drift) and "
-               "1.4·10⁷ (diffusion) for bmin = 0.999, φ = 1, e → 0; the diffusion threshold grows like (φK₃)² "
-               "(table: docs/research/adam_sde_theorem.md D4). Exponent reading: for η_K = η0 K^(−γ), η0 > 0, "
+               "1.4·10⁷ (diffusion) for bmin = 0.999, φ = 1, e → 0; the diffusion threshold grows like (φK₃)². "
+               "Exponent reading: for η_K = η0 K^(−γ), η0 > 0, "
                "η_K E S_K (φ > 0) and η_K² Var S_K (every φ ≥ 0) are eventually in some [m, M] ⊂ (0, ∞) iff "
                "γ = 1/2: lr ∝ h^½, h = B/D = 1/K."),
     terms=((("horizon", F(1, 2)),),),

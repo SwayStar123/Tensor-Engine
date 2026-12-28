@@ -130,8 +130,8 @@ CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM, CENTRED_MEAN_SQUARE)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the Gram library
 # (`Proofs/Gram.lean`: the second-moment expansion and its entry rules, used by every second-moment claim), the
-# weighted second moment of fixed coefficients, and the independent case of `sum_of_mean_plus_noise` (the round-1
-# statement, now a corollary); the equicorrelated (unit second moments, one common correlation) case of
+# weighted second moment of fixed coefficients, and the independent case of `sum_of_mean_plus_noise` (a
+# corollary); the equicorrelated (unit second moments, one common correlation) case of
 # `equicorrelated_sum`
 EXTRA_THEOREMS: tuple[str, ...] = ("Ops.sumFin_eq_sum", "Gram.pairInt_of_memLp", "Gram.entry_indep",
                                    "Gram.entry_indep_sq", "Gram.entry_orth_of_indep_centred", "Gram.indepFun_pair",

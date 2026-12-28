@@ -1,4 +1,4 @@
-/- The end-to-end statement every engine lemma composes into (`docs/research/end_to_end.md` maps its obligations):
+/- The end-to-end statement every engine lemma composes into (`Scope` below lists the hypotheses it still assumes):
    a certificate the verified checker accepts compiles, in the width limit, to a stable, maximal-update network whose
    emitted learning rates are the compiled run's, and no competitor parametrization does better on a certified
    coefficient. Its proof is the one deliberate `sorry`: a lemma that does not plug into it is misstated. Not a default
@@ -178,7 +178,7 @@ def Competitor.realises (k : Competitor) (c : Cert) (p : Prog) (μ : Model) (I :
 
 /-! ### Scope: width first -/
 
-/-- What the statement covers today, each a hypothesis an extension discharges (`docs/research/end_to_end.md`). -/
+/-- What the statement covers today, each a hypothesis an extension discharges. -/
 structure Scope (c : Cert) : Prop where
   /-- One scaling axis at rate one: batch, duration, heads and experts are not on the ray (the SDE calculus, lead 47;
       `Proofs/AdamSde`, `BatchLimit`; `AttentionHeads`, lead 37). -/

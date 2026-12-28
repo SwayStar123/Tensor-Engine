@@ -209,7 +209,7 @@ theorem Prog.cot_pos (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + �
     exact Lead.sq_pos ht hc
 
 /-- **A marked backward G-var's pivot is positive**: the first use of its matrix in its direction divides by the
-    second moment of its input, which the lead of its cotangent keeps positive. -/
+    second moment of its input, which its cotangent's `Lead` keeps positive. -/
 theorem Prog.bwd_pivot (h : p.Env μ) : ∀ j, p.atInit.bwdOk j = true →
     p.forward ≤ j ∧ ∃ _ : j < p.instrs.length, 0 < (p.denote p.zeroVec μ).pivotStar (p.gStage μ.dOut j) := by
   intro j
