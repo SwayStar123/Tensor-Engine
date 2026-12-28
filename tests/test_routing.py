@@ -2791,7 +2791,7 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
                    for read, ray in d.regimes().items() if not read.diagnostic and isinstance(ray, dict)), opt.name
         assert (POLAR_ROUTER_ROWS in d.stated) == (opt is MUON and normalize), opt.name
         sigmoid_d, reference = _traced_case("sigmoid", opt)
-        rules_ = _traced_case("softmax", opt, normalize)[1]
+        rules_ = parameterize(d, opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
         # The unrestricted sigmoid can have a mixed term that is not a softmax rule. Under Adam the raw softmax enforces
         # non-lazy on width, where the sigmoid's desiderata conflict (it keeps its order's point): width moves too.
