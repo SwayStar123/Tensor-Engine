@@ -2180,11 +2180,15 @@ def seed_slopes(x, seeds, power: int, *, varying: bool) -> np.ndarray:
     """Per seed (``seeds``: ratios x seeds, paired across ratios as `measure` draws them), its least-squares log-log
     slope over ``x``; for a row whose seed value pools a count of copies that varies along the axis (``varying``), its
     jackknife pseudo-value of the slope of the seeds' RMS (`seed_mean`) instead. One seed: the slope."""
+    return _slopes(x, _squares(seeds, power), varying)
+
+
+def _slopes(x, squares: np.ndarray, varying: bool) -> np.ndarray:
     # premise: a seed's law is fixed along the axis but for its scale (a seed's shared scale cancels exactly), unless
     # its pooled copies vary there: then the seeds' mean square is unbiased however few entries a seed pools. Limit: a
     # row whose own entry count k changes (heads, experts, groups, compression) reads paired, ~1/(2k) off per log-ratio
-    squares = _squares(seeds, power)
-    w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    centred = x - x.mean()
+    w = centred / (centred ** 2).sum()
     n = squares.shape[1]
     if not varying:
         return (w @ np.log(squares)) / 2
@@ -2202,9 +2206,10 @@ def seed_slopes(x, seeds, power: int, *, varying: bool) -> np.ndarray:
 def effective_share(seeds, power: int, *, varying: bool) -> float:
     """The seeds' effective share of their count: 1 for a paired slope; for a pooled one (``varying``: `seed_slopes`)
     Kish's (sum u)^2 / (n sum u^2) of the seeds' mean masses u over the ratios (the mean square weighs each seed so)."""
-    if not varying:
-        return 1.0
-    squares = _squares(seeds, power)
+    return _pooled_share(_squares(seeds, power)) if varying else 1.0
+
+
+def _pooled_share(squares: np.ndarray) -> float:
     mass = (squares / squares.mean(axis=1, keepdims=True)).mean(axis=0)
     return float(mass.sum() ** 2 / (len(mass) * (mass ** 2).sum()))
 
@@ -2212,9 +2217,10 @@ def effective_share(seeds, power: int, *, varying: bool) -> float:
 def fit(x, seeds, power: int, *, varying: bool, offset=0.0) -> Fit:
     """The seeds' slopes' (`seed_slopes`, less ``offset``: per seed or one for all) mean with its standard error and
     effective share (`effective_share`). One seed gives the standard error NaN (`Check.margin` refuses it)."""
-    slopes = seed_slopes(x, seeds, power, varying=varying) - offset
+    squares = _squares(seeds, power)
+    slopes = _slopes(x, squares, varying) - offset
     se = float(slopes.std(ddof=1) / math.sqrt(len(slopes))) if len(slopes) > 1 else math.nan
-    return Fit(float(slopes.mean()), se, effective_share(seeds, power, varying=varying))
+    return Fit(float(slopes.mean()), se, _pooled_share(squares) if varying else 1.0)
 
 
 def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
