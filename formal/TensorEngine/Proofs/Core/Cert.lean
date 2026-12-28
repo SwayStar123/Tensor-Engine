@@ -134,7 +134,7 @@ theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String
     (hv : c.vars[i]? = some (kind, o)) (hc : capped kind = true)
     (he : e ∈ varEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind) :
     e ∈ entries c rs := by
-  have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
+  have hi : i < c.vars.size := (Array.getElem?_eq_some_iff.mp hv).1
   simp only [entries, List.mem_append]
   refine Or.inl (Or.inr (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, ?_⟩))
   simpa [hv, hc] using he
@@ -143,9 +143,8 @@ theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : Stri
     {channel : String} {e : Entry} (hg : c.ops[j]? = some g) (ho : ownedBy c g i = true)
     (hch : channel ∈ callChannels kind) (he : e ∈ slotEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind j channel) :
     e ∈ varEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind := by
-  have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
-  refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩)
-  simp only [hg, Option.any_some, ho, ite_true]
+  refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨(g, j), List.mem_zipIdx_iff_getElem?.mpr hg, ?_⟩)
+  simp only [ho, ite_true]
   exact List.mem_flatMap.mpr ⟨channel, hch, he⟩
 
 private def Imposes (rows : List Row) (es : List Entry) : Prop :=
@@ -435,12 +434,12 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
   have desired : ∀ e ∈ desideratumEntries c rs, (∃ w r, e = .ok (w, r)) → e ∈ entries c rs := fun e he hok => by
     obtain ⟨w, r, rfl⟩ := hok
     simp only [entries, List.mem_append]
-    exact Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨he, rfl⟩)))
+    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_filter.mpr ⟨he, rfl⟩)))))
   have valid : c.whatIf = [] → ∀ a ∈ assessments c rs, Imposes (rows.map (·.2)) a.rows := by
     intro strict a ha e he
     apply held
     simp only [entries, List.mem_append]
-    refine Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨a, ha, he⟩, ?_⟩)))
+    refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨a, ha, he⟩, ?_⟩)))))
     cases e <;> simp [Cert.accepts, strict]
   refine ⟨⟨fun i kind o hv hc => ?_, fun g hg hm e he => held e ?_⟩, fun hn j g hg hs =>
     ⟨fun strict => lazyMember_of_valid (lazy_mem hn hg hs) (valid strict), fun ls hl hu l hmem alts ha hne => ?_⟩,
@@ -474,7 +473,7 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
   · by_contra hne
     apply noError m
     simp only [entries, List.mem_append]
-    exact Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨hm, by simpa using hne⟩)))
+    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_filter.mpr ⟨hm, by simpa using hne⟩)))))
   · cases hr : refusedOp c g with
     | none => rfl
     | some m =>
@@ -482,7 +481,7 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
       apply noError m
       simp only [entries, List.mem_append]
       exact Or.inl (Or.inl (Or.inr (List.mem_filterMap.mpr ⟨g, hg, by simp [hr]⟩)))
-  · have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
+  · have hi : i < c.vars.size := (Array.getElem?_eq_some_iff.mp hv).1
     by_contra hk
     rw [not_or, not_or, Bool.not_eq_true, Bool.not_eq_true, Bool.not_eq_true] at hk
     apply noError
@@ -570,12 +569,31 @@ theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
 def Holds (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop :=
   Satisfies (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs s y
 
+/-- The lazy table reads as `lazyOf` at every op. -/
+theorem tableRead_eq (c : Cert) (rs : List Replay) {j : Nat} {g : GOp} (hg : c.ops[j]? = some g) :
+    tableRead c rs (lazyThunk c rs) () j g = lazyOf c rs (exacts c) j g := by
+  have h : (lazyTable c rs (exacts c))[j]? = some (lazyOf c rs (exacts c) j g) := by
+    simp [lazyTable, List.getElem?_mapIdx, hg]
+  simp only [tableRead, lazyThunk, Thunk.get, h]
+
+/-- The checker's disjunctions are those of `lazyOf`. -/
+theorem splitsOf_eq (c : Cert) (rs : List Replay) :
+    splitsOf c rs = splits (fun _ => lazyOf c rs (exacts c)) c rs :=
+  splits_congr fun _ _ hg => tableRead_eq c rs hg
+
+/-- `checkRow` is its definition with `lazyOf` in place of the table. -/
+theorem checkRow_eq (c : Cert) (rs : List Replay) (r : Row) (w : Why) :
+    checkRow c rs r w =
+      if readsMinimum c r.form then throw (Rejection.other "a row reads an exact minimum, which no justification may")
+      else rowCheck (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs r w := by
+  rw [checkRow, rowCheck_congr (b := fun _ => lazyOf c rs (exacts c)) fun _ _ hg => tableRead_eq c rs hg]
+
 /-- A justified row reads no exact minimum, and its check is the recipe's. -/
 theorem checkRow_ok {c : Cert} {rs : List Replay} {r : Row} {w : Why} {read : Read}
     (h : checkRow c rs r w = .ok read) :
     readsMinimum c r.form = false ∧
       rowCheck (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs r w = .ok read := by
-  unfold checkRow at h
+  rw [checkRow_eq] at h
   split at h
   · cases h
   · rename_i hn
@@ -625,6 +643,7 @@ theorem lazyCovers_covered {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {l 
     holds). -/
 theorem splits_disjOk {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} (hstrict : c.whatIf = [])
     (hy : Holds c rs s y) : DisjOk (splitsOf c rs) y := by
+  rw [splitsOf_eq]
   intro d hd
   obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hd
   cases m with
@@ -709,6 +728,29 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
   subst t
   have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible (splits_disjOk hstrict hy) hfix
   simpa only [List.getElem_idxOf] using! hb
+
+/-- Strict check only. **The certified values are the unique lex maximum.** A point that meets the recipe at any capped
+    divisor scales, agrees with the solved point on the justified pins (an unjustified one stays a lex objective, `heldPins`), and at no lex step up to `k` falls below it where it
+    agrees on every earlier step, agrees with it on every lex step up to `k`. The lex order is the certificate's steps,
+    which a certified coefficient has as the graph's (`verdict_none`, `Cert.objective`). -/
+theorem certified_unique (c : Cert) (k : ℕ) {why : Nat → Option Rejection}
+    (h : verdict c (splitsOf c (replays c)) (errors c) (unmet c) why k = none) (hstrict : c.whatIf = [])
+    {s y : ℕ → ℝ} (hs : CappedScales c s) (hy : Holds c (replays c) s y) (hpins : ∀ p ∈ c.lp.pins, why p = none → y p = solved c p)
+    (hge : ∀ j ≤ k, ∀ t, c.lp.steps[j]? = some t →
+      (∀ i < j, ∀ u, c.lp.steps[i]? = some u → y u.target = solved c u.target) → solved c t.target ≤ y t.target) :
+    ∀ j ≤ k, ∀ t, c.lp.steps[j]? = some t → y t.target = solved c t.target := by
+  intro j
+  induction j using Nat.strong_induction_on with
+  | _ j ih =>
+    intro hj t ht
+    have hprev : ∀ i < j, ∀ u, c.lp.steps[i]? = some u → y u.target = solved c u.target :=
+      fun i hi u hu => ih i hi (by omega) u hu
+    refine le_antisymm ?_ (hge j hj t ht hprev)
+    refine (certified_maximal c j ht (verdict_prefix h hj) hstrict).2.2 s y hs hy fun v hv => ?_
+    rcases List.mem_append.mp hv with hp | ho
+    · exact hpins v (List.mem_filter.mp hp).1 (stepVerdict_pins ((verdict_none h).2 j hj) v hp)
+    · obtain ⟨i, hi, u, hu, rfl⟩ := sub_order_before c _ _ ht v ho
+      exact hprev i hi u hu
 
 /-- Strict check only. **A certified bound** (`ubVerdict` none): at every capped divisor scales that meet the recipe,
     the form is at most its value at the solved point, wherever the pins it holds fixed agree with it. -/

@@ -10,7 +10,8 @@ cached per process, by the scales as written (equal scales written differently a
 call. With ``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated
 line; ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
-Without the library (decided once at import) a core call refuses or uses its conservative fallback (`verified`).
+Without the library, or with one built from other Lean sources than the checkout's (`core_sources`; decided once at
+import), a core call refuses or uses its conservative fallback (`verified`).
 A fallback proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
 rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
@@ -25,6 +26,7 @@ from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
 
+from . import core_sources
 from .assumptions import Stated, Structure
 from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import Mono, Scale, _exact, is_mono, normal, representation
@@ -60,6 +62,7 @@ UNKNOWN = Unknown()
 
 
 def _load():
+    """The library, or None where it is not built or is of other Lean sources than the checkout's (stale)."""
     if not LIBRARY.exists():
         return None
     try:
@@ -73,6 +76,13 @@ def _load():
     lib.te_core_release.argtypes = [ctypes.c_void_p]
     if lib.te_core_init():
         raise CoreError("the core's initialisation failed")
+    sources = core_sources.digest()
+    if sources:
+        if not hasattr(lib, "te_core_sources"):
+            return None
+        lib.te_core_sources.restype = ctypes.c_char_p
+        if lib.te_core_sources().decode() != sources:
+            return None
     return lib
 
 
@@ -99,7 +109,8 @@ def verified(fallback: Callable):
 def request(text: str) -> str:
     """The core's raw reply to a protocol request; raises `CoreError` where the core is not built."""
     if _LIB is None:
-        raise CoreError(f"{UNAVAILABLE.name}: {LIBRARY} is not built (tools/build_core.py)")
+        raise CoreError(f"{UNAVAILABLE.name}: {LIBRARY} is not built, or not from this checkout's Lean sources "
+                        "(tools/build_core.py)")
     data = text.encode()
     handle = _LIB.te_core_request(data, len(data))
     try:
