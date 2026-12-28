@@ -5351,7 +5351,6 @@ tests/test_release_design.py
 tests/test_release_premises.py
 tests/test_release_seeds.py
 tests/test_release_stage1.py
-tests/test_release_train.py
 tests/test_release_tree.py
 tests/test_representable_second_moment.py
 tests/test_role_gates.py

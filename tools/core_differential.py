@@ -127,19 +127,35 @@ def grid(shards: list[str]) -> list[str]:
     return moved
 
 
+def _tiny_config(root: Path, name: str):
+    """A tiny llama release config written under ``root``."""
+    from experiments.release.config import RunConfig
+
+    cfg = RunConfig(
+        name=name, stage="smoke", arch="llama", arm="engine", width=64, depth=1, experts=0, dims={}, vocab=320, seq=128,
+        head_dim=16, qk_norm=True, log2_lr=-8, seed=7, batch_seqs=8, tokens=2 * 8 * 128, micro_seqs=4,
+        warmup_frac=0.1, final_lr_frac=0.1, betas=[0.9, 0.95], eps=1e-8, weight_decay=0.1, clip=None,
+        sp_init_std=0.02, mup_base_width=64, trace_axes={"width": [64, 128], "depth": [1, 2]},
+        reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 512}, eval_every=1, eval_tokens=128,
+        final_eval_tokens=128, data_dir="data", compile=False, act_ckpt=False, parallel="ddp", ckpt_minutes=0,
+        deterministic=True, engine_hold_betas=False, nodes=1, ranks_per_node=1,
+    )
+    cfg.dump(root / f"{name}.json")
+    return cfg
+
+
 def release() -> None:
     import tempfile
 
     from experiments.release import arms
     from tests.frontier_replicas_shared import rules
-    from tests.test_release_train import _tiny_config
     for model in ("deepseek_v41", "kimi_k3"):
         start = perf_counter()
         rules(model, "adam", "reduced")
         seconds[f"derive {model}"] += perf_counter() - start
     start = perf_counter()
     with tempfile.TemporaryDirectory() as root:
-        arms.derived(_tiny_config(Path(root), "llama-core", "llama")[0])
+        arms.derived(_tiny_config(Path(root), "llama-core"))
     seconds["derive llama"] += perf_counter() - start
 
 

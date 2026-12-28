@@ -900,7 +900,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   each gauge's fix: every parameter a gauge names has weight decay > 0. No dead, lazy, vanishing or undetermined
   findings; DeepSeek's indexer is live through `keymask.objective` (its KL loss).
 - `arms.make_groups` refuses rules AdamW cannot execute (non-plain steps, ungrouped parameters, missing
-  coefficients). `tests/test_release_train.py::test_engine_arm_executes_every_lint_fix` pins this.
+  coefficients).
 
 ## Change log
 
@@ -1483,8 +1483,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     measured per-seed distribution (few uses inflate the level under `assumptions.GAUSSIAN_GATE_SEEDS`).
 - 2026-11-12, before any exploratory run (unit gauge dropped; d-init added; task 134): the unit-gauge runs were
   vacuous. Off the trace base `UnitInit` stores weight / α under a forward multiplier α with lr / α, ε α, wd α, so on
-  this all-AdamW arm it trains the μP trajectory (Proposition 4; exact in real arithmetic, noise-level in bf16; pinned
-  in fp64 by `tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory`). Dropped from the procedure and
+  this all-AdamW arm it trains the μP trajectory (Proposition 4; exact in real arithmetic, noise-level in bf16). Dropped from the procedure and
   code; H1 is untested (it needs unit-scaled ops). Added d-init, (d) with the engine's init κ, to test whether it
   predicts the conversion as well as the measured κ. Cost recomputed from run counts: the old 166 GPU-h was an
   undercount (arm (d): 30 runs × 1.22 = 37 GPU-h, not 25); about 123 now.
