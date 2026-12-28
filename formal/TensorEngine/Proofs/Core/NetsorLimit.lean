@@ -21,10 +21,22 @@ def Model.rescale (μ : Model) (κ η : ℕ → ℝ) : Model := { μ with κ := 
 /-- The draw with matrix `m` scaled entrywise by `t m`. -/
 def scaleDraw {M n : ℕ} (t : ℕ → ℝ) (W : Idx M n → ℝ) : Idx M n → ℝ := fun x => t x.1 * W x
 
+theorem Prog.fixed_eval (p : Prog) (μ ν : Model) (d : ℕ) {x : Expr} (hx : x.fixed = true)
+    (u m u' m' : ℕ → ℝ) (r : ℕ) :
+    (p.lower d x).eval ν u' m' r = (p.lower d x).eval μ u m r := by
+  induction x with
+  | lit => rfl
+  | map k x ih | act k x ih => simp only [Prog.lower, Term.eval, ih hx]
+  | mul x y ix iy | add x y ix iy =>
+    simp only [Expr.fixed, Bool.and_eq_true] at hx
+    simp only [Prog.lower, Term.eval, ix hx.1, iy hx.2]
+  | _ => simp [Expr.fixed] at hx
+
 /-- The factor a homogeneous map picks up when its G-vars scale by `tg` and its columns by `tv`: its atom's. -/
 def Expr.fac (tg tv : ℕ → ℝ) : Expr → ℝ
   | .g j => tg j
-  | .mul _ (.v i) => tv i
+  | .v i => tv i
+  | .mul x y => x.fac tg tv * y.fac tg tv
   | .act _ e => e.fac tg tv
   | _ => 1
 
@@ -32,7 +44,8 @@ theorem Expr.fac_nonneg {tg tv : ℕ → ℝ} (hg : ∀ j, 0 ≤ tg j) (hv : ∀
   induction e with
   | g j => exact hg j
   | act k e ih => exact ih
-  | mul a b _ _ => cases b <;> first | exact hv _ | exact zero_le_one
+  | v i => exact hv i
+  | mul a b ia ib => exact mul_nonneg ia ib
   | _ => exact zero_le_one
 
 /-- A homogeneous map's term scales with its atom's factor, for G-var and column rows scaled by `tg` and `tv`. -/
@@ -45,17 +58,15 @@ theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} 
   | g j =>
     have hj : j < b := by simpa [Expr.homog] using h
     simp only [Prog.lower, Term.eval, Expr.fac, hu j hj (by simpa [Expr.path] using hp)]
-  | v i => simp [Expr.homog] at h
-  | c p => simp [Expr.homog] at h
-  | lit q => simp [Expr.homog] at h
-  | mom b => simp [Expr.homog] at h
-  | map f e _ => simp [Expr.homog] at h
-  | seed => simp [Expr.homog] at h
-  | vjp k dy x _ _ => simp [Expr.homog] at h
-  | add x y _ _ => simp [Expr.homog] at h
-  | mul x y _ _ =>
-    cases x <;> cases y <;> simp [Expr.homog] at h
-    simp only [Prog.lower, Term.eval, Expr.fac, hvec _ hb.2]
+  | v i => exact hvec _ hb
+  | c q | lit q => simp [Expr.fac, Prog.lower, Term.eval]
+  | mom _ | seed | vjp _ _ _ _ _ | add _ _ _ _ => simp [Expr.homog] at h
+  | map f x _ =>
+    rw [Expr.fac, one_mul]
+    exact p.fixed_eval μ μ μ.dOut (x := .map f x) h u m u' m' r
+  | mul x y ix iy =>
+    simp only [Expr.homog, Expr.path, Bool.and_eq_true] at h hp
+    simp only [Prog.lower, Term.eval, Expr.fac, ix h.1 hp.1 hb.1, iy h.2 hp.2 hb.2]
     ring
   | act k e ih =>
     cases k <;> simp [Expr.homog] at h
@@ -125,6 +136,44 @@ theorem Prog.exec_v_scale {z : ℕ → Bool} (κ' η' t : ℕ → ℝ) {n : ℕ}
   have h2 := (p.tape z μ.dOut).row_vec (μ.rescale κ' η') (scaleDraw t W) hs hm i
   exact h2.trans ((linear_blk_scale t W ⟨_, hm⟩ _ _ _).trans (congrArg _ h1.symm))
 
+theorem scale_size (l : List Instr) (a : Array Bool) : (l.foldl scaleStep a).size = a.size + l.length := by
+  induction l generalizing a with
+  | nil => simp
+  | cons i l ih =>
+    rw [List.foldl_cons, ih]
+    simp only [scaleStep, Array.size_push, List.length_cons]
+    omega
+
+theorem scale_prefix (l : List Instr) (a : Array Bool) {j : ℕ} (hj : j < a.size) :
+    (l.foldl scaleStep a)[j]? = a[j]? := by
+  induction l generalizing a with
+  | nil => rfl
+  | cons i l ih =>
+    rw [List.foldl_cons, ih (scaleStep a i) (by simp only [scaleStep, Array.size_push]; omega)]
+    simp [scaleStep, Array.getElem?_push, hj.ne]
+
+theorem Prog.scales_eq {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
+    p.scales j = (!i.mom && i.input.homog j && i.input.path fun k => if k < j then p.scales k else false) := by
+  obtain ⟨hl, rfl⟩ := List.getElem?_eq_some_iff.mp hi
+  let a := (p.instrs.take j).foldl scaleStep #[]
+  have ha : a.size = j := by simp [a, scale_size, Nat.min_eq_left hl.le]
+  have htab : p.scaleTable = (p.instrs.drop (j + 1)).foldl scaleStep (scaleStep a p.instrs[j]) := by
+    unfold Prog.scaleTable
+    conv_lhs => rw [← List.take_append_drop (j + 1) p.instrs, List.take_succ_eq_append_getElem hl]
+    simp only [List.foldl_append, List.foldl_cons, List.foldl_nil, a]
+  have hv : (fun k => a[k]?.getD false) = fun k => if k < j then p.scales k else false := by
+    funext k
+    by_cases hk : k < j
+    · have hka : k < a.size := by omega
+      have hks : k < (scaleStep a p.instrs[j]).size := by
+        simp only [scaleStep, Array.size_push]
+        omega
+      rw [ite_eq_left hk, Prog.scales, htab, scale_prefix _ _ hks, scaleStep, Array.getElem?_push, ite_eq_right hka.ne]
+    · simp [hk, Array.getElem?_eq_none (show a.size ≤ k by omega)]
+  have hj : j < (scaleStep a p.instrs[j]).size := by simp [scaleStep, ha]
+  rw [Prog.scales, htab, scale_prefix _ _ hj, scaleStep, Array.getElem?_push, ha, hv]
+  simp
+
 theorem Expr.path_of {ok : ℕ → Bool} {b : ℕ} (h : ∀ i < b, ok i = true) {x : Expr} (hx : x.homog b = true) :
     x.path ok = true := by
   induction x with
@@ -132,6 +181,9 @@ theorem Expr.path_of {ok : ℕ → Bool} {b : ℕ} (h : ∀ i < b, ok i = true) 
   | act k x ih =>
     cases k <;> simp [Expr.homog] at hx
     exact ih hx
+  | mul x y ix iy =>
+    simp only [Expr.path, Expr.homog, Bool.and_eq_true] at hx ⊢
+    exact ⟨ix hx.1, iy hx.2⟩
   | _ => rfl
 
 theorem Prog.Good.scales (h : p.Good) (hh : p.atInit.homog p.forward = true) {j : ℕ} (hj : j < p.forward) :
@@ -141,7 +193,7 @@ theorem Prog.Good.scales (h : p.Good) (hh : p.atInit.homog p.forward = true) {j 
     obtain ⟨m, sc, e, hk, -⟩ := h.instr j (hj.trans_le h.fwd)
     have hi := p.atInit_instr hk
     have he := Prog.homog_instr (p := p.atInit) hj (Prog.homog_le hj.le hh) hi
-    rw [Prog.scales, hi]
+    rw [Prog.scales_eq hi]
     refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨rfl, he⟩, Expr.path_of ?_ he⟩
     exact fun k hk => by simpa [hk] using ih k hk (hk.trans hj)
 
@@ -150,7 +202,7 @@ theorem Prog.Wf.scales_instr (hG : p.Wf) {j : ℕ} (hj : j < p.forward) (hh : p.
       e.Below j p.vecs.length (decide (p.forward ≤ j)) ∧ (e.init p.zeroVec).homog j = true ∧
       (e.init p.zeroVec).path (fun i => if i < j then p.atInit.scales i else false) = true := by
   obtain ⟨i, hk, hb, hi⟩ := hG.instr j (hj.trans_le hG.fwd)
-  rw [Prog.scales, p.atInit_instr hk] at hh
+  rw [Prog.scales_eq (p.atInit_instr hk)] at hh
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hh
   obtain ⟨⟨hm, hhom⟩, hpath⟩ := hh
   obtain ⟨ht, hlt⟩ := hi hm
@@ -200,14 +252,10 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Wf) {j : �
     rw [linear_blk_scale]
     ring
 
-theorem Prog.scales_slot {j : ℕ} (h : p.scales j = true) : p.gSlot j = true := by
-  rw [Prog.scales] at h
-  unfold Prog.gSlot
-  split at h
-  · rename_i i hi
-    rw [hi]
-    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
-  · contradiction
+theorem Prog.scales_slot {j : ℕ} (hl : j < p.instrs.length) (h : p.scales j = true) : p.gSlot j = true := by
+  rw [Prog.scales_eq (List.getElem?_eq_getElem hl)] at h
+  exact (Prog.gSlot_iff hl).2 (by simpa only [Bool.and_eq_true, Bool.not_eq_true'] using
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
 
 /-- A forward G-var's limit mean square is positive: its pivot times its own Gaussian coordinate. -/
 theorem Prog.forward_ms_pos {p : Prog} {μ : Model} (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
@@ -396,14 +444,13 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     rw [key]
     exact conv
   case pos =>
-    refine lt_of_lt_of_eq (Prog.forward_ms_pos hU hG hκ hj (by simpa using Prog.scales_slot hh))
+    refine lt_of_lt_of_eq (Prog.forward_ms_pos hU hG hκ hj (by simpa using Prog.scales_slot (p := p.atInit) (by simpa [Prog.atInit] using hj.trans_le (Prog.unshared_forward hU)) hh))
       (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
     simp only [Prog.rowMap, Prog.lower, Term.eval, sq]
 
 /-- **The homogeneous chain's lift**: with each matrix's draw (and each initial column's) scaled entrywise by a positive
     factor `t`, the compiled value of a marked op's output is its gain (the product of the factors along its chain:
-    `Prog.gain`) times the unscaled one, at every width, draw and coordinate. The chain is one path: `Expr.homog`
-    admits no sum, so each G-var reads one earlier G-var or one column. -/
+    `Prog.gain`) times the unscaled one, at every width, draw and coordinate. Products carry the factors of both operands. -/
 theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true)
     (μ : Model) {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) :
     ∃ g j, c.ops[i]? = some g ∧ j < p.forward ∧ ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),

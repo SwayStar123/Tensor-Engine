@@ -209,12 +209,17 @@ def Prog.wf (p : Prog) : Bool :=
       (i.mom || (i.tr == decide (p.forward ≤ k) && decide (i.mat < p.mats.length)))) &&
     p.readout.within p.forward p.vecs.length false && p.rows.all fun r => r.expr.within p.instrs.length p.vecs.length true
 
-/-- The program is well formed and equal matrix indices occur only across the two passes.
-    A moment is not a use of the dummy matrix in its instruction. -/
+/-- Index the real matrix uses by pass. A second use cannot agree with the table
+    at both indices. No entry is made for a moment. -/
+def Prog.uses (p : Prog) : Array Nat :=
+  p.instrs.zipIdx.foldl (fun a (i, k) =>
+    if i.mom then a else a.setIfInBounds (if k < p.forward then i.mat else p.mats.length + i.mat) k)
+    (Array.replicate (2 * p.mats.length) 0)
+
 def Prog.unshared (p : Prog) : Bool :=
-  p.wf && (List.finRange p.instrs.length).all fun i => (List.finRange p.instrs.length).all fun j =>
-    decide (i.val < j.val → p.instrs[i].mom = false → p.instrs[j].mom = false →
-      p.instrs[i].mat = p.instrs[j].mat → i.val < p.forward ∧ p.forward ≤ j.val)
+  let slots := p.uses
+  p.wf && p.instrs.zipIdx.all fun (i, k) =>
+    i.mom || slots[if k < p.forward then i.mat else p.mats.length + i.mat]? == some k
 
 /-- A matrix instruction, not a scalar register. -/
 def Prog.gSlot (p : Prog) (j : Nat) : Bool := p.instrs[j]?.any (!·.mom)
@@ -225,7 +230,7 @@ def Prog.gaussAt (p : Prog) (b : Nat) (e : Expr) : Bool :=
   | some l => decide (l.map Expr.key).Nodup && l.all fun x => x.key.1 || p.gSlot x.key.2
   | none => false
 
-/-- At fixed moments: a constant, nonzero constant, nonconstant affine Gaussian,
+/-- At fixed moments: a constant, nonzero constant, continuous row affine in a coordinate,
     a.s. nonzero row, or row nonzero on positive measure. -/
 inductive Support
   | unknown | fixed | unit | affine | diffuse | live
@@ -256,18 +261,19 @@ def Support.mul (x y : Support) : Support :=
 
 /-- Propagate support at arbitrary deterministic moments. The affine case also tracks
     translations (in particular, subtraction of a mean) and nonzero scalar gains. -/
-def Expr.support (gaussian : Expr → Bool) (np : Nat) : Expr → Support
+def Expr.support (gaussian : Expr → Bool) (np : Nat) (seedLaw : Support) : Expr → Support
   | .lit q => if q = 0 then .fixed else .unit
   | .c q => if q < np then .unit else .fixed
   | .mom _ => .fixed
-  | .map _ e => if (e.support gaussian np).scalar then .unit else .unknown
-  | .act _ e => if e.support gaussian np == .affine then .live else .unknown
-  | .add x y => if gaussian (.add x y) then .affine else (x.support gaussian np).add (y.support gaussian np)
-  | .mul x y => if gaussian (.mul x y) then .affine else (x.support gaussian np).mul (y.support gaussian np)
+  | .seed => seedLaw
+  | .map _ e => if (e.support gaussian np seedLaw).scalar then .unit else .unknown
+  | .act _ e => if e.support gaussian np seedLaw == .affine then .live else .unknown
+  | .add x y => if gaussian (.add x y) then .affine else (x.support gaussian np seedLaw).add (y.support gaussian np seedLaw)
+  | .mul x y => if gaussian (.mul x y) then .affine else (x.support gaussian np seedLaw).mul (y.support gaussian np seedLaw)
   | .g j => if gaussian (.g j) then .affine else .unknown
   | _ => .unknown
 
-def Prog.support (p : Prog) (b : Nat) (x : Expr) : Support := x.support (p.gaussAt b) p.params.length
+def Prog.support (p : Prog) (b : Nat) (x : Expr) : Support := x.support (p.gaussAt b) p.params.length .unknown
 
 /-- Every forward matrix multiplies a row of positive support through a parameter's scale.
     A moment has no scale and no pivot to certify. -/

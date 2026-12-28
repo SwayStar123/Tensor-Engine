@@ -459,7 +459,7 @@ theorem atoms_below {f : ℕ → List ℕ} {gb vb : ℕ} {sd : Bool} :
   | .g j, h => by simp [Expr.atoms, show j < gb from h]
   | .act _ x, h => atoms_below x h
   | .vjp _ dy _, h => atoms_below dy h.1
-  | .mul a b, _ => by cases a <;> cases b <;> rfl
+  | .mul a b, h => by simp only [Expr.atoms, atoms_below a h.1, atoms_below b h.2]
   | .v _, _ | .c _, _ | .add _ _, _ | .seed, _ | .lit _, _ | .mom _, _ | .map .., _ => rfl
 
 /-- `Expr.chainRow` decides `Chain` (through `bwdOk_chain`). -/

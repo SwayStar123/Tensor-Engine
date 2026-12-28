@@ -23,11 +23,13 @@ theorem gaugeGain_bwdClass (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) 
     exactly the product of the marked row's gauge factors, at every draw and width. -/
 theorem limitOps_modelAt (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true)
     (μ : Model) (y : ℕ → ℝ) :
-    ∃ g j, c.ops[i]? = some g ∧ j < p.forward ∧ ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
+    ∃ g r j, c.ops[i]? = some g ∧
+      p.rows.find? (fun row => row.tensor == g.out && !row.backward) = some r ∧
+      r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧ ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
       p.val p.zeroVec (modelAt c p μ y n) W g.out false x =
         p.atInit.gainK (gaugeGain c p y n) j * p.val p.zeroVec μ W g.out false x := by
   obtain ⟨-, -, g, r, j, hg, hf, he, hj, hh⟩ := limitOps_row hc hi
-  refine ⟨g, j, hg, hj, fun n W x => ?_⟩
+  refine ⟨g, r, j, hg, hf, he, hj, fun n W x => ?_⟩
   rw [Prog.val_forward W _ x hf, Prog.val_forward W _ x hf,
     ← p.ev_init (modelAt c p μ y n) W r.expr, ← p.ev_init μ W r.expr, he]
   exact Prog.ev_gainK (compile_wf hc) ((gaugeGain_bwdClass c p μ y).pos n) W j hj hh x

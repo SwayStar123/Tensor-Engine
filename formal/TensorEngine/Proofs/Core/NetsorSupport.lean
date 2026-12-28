@@ -159,18 +159,17 @@ theorem Holds.act (h : Holds .affine f) (k : Kernel) : Holds .live (fun ξ => k.
   have := isOpenPosMeasure_stdPi a
   have hopen : IsOpen {ξ | k.fn (f ξ) ≠ 0} := isOpen_ne_fun (k.fn_continuous.comp hf) continuous_const
   have hpos := hopen.measure_pos (stdPi a) ⟨Function.update 0 j ((1 - β) / α), by simpa [heq] using k.fn_one_ne⟩
-  rw [Filter.Frequently, ae_iff]
-  simpa only [not_not] using hpos.ne'
+  exact frequently_ae_iff.mpr hpos.ne'
 
 end Support
 
-theorem Prog.support_sound {p : Prog} {μ : Model} {a b : ℕ} (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {gaussian : Expr → Bool} {seedLaw : Support} (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     (U : (Fin a → ℝ) → ℕ → ℝ) (M : ℕ → ℝ) (r : ℕ)
-    (hline : ∀ x, p.atInit.gaussAt b x = true → x.ZFree p.zeroVec →
+    (hs : Support.Holds seedLaw (fun ξ => (p.lower μ.dOut .seed).eval μ (U ξ) M r))
+    (hline : ∀ x, gaussian x = true → x.ZFree p.zeroVec →
       Support.Holds .affine (fun ξ => (p.lower μ.dOut x).eval μ (U ξ) M r)) :
     ∀ e : Expr, e.ZFree p.zeroVec →
-      Support.Holds (p.atInit.support b e) (fun ξ => (p.lower μ.dOut e).eval μ (U ξ) M r) := by
-  unfold Prog.support
+      Support.Holds (e.support gaussian p.params.length seedLaw) (fun ξ => (p.lower μ.dOut e).eval μ (U ξ) M r) := by
   intro e
   induction e with
   | lit q =>
@@ -182,11 +181,12 @@ theorem Prog.support_sound {p : Prog} {μ : Model} {a b : ℕ} (hκ : ∀ q < p.
   | c q =>
     intro _
     simp only [Expr.support, Prog.lower, Term.eval]
-    by_cases h : q < p.atInit.params.length
+    by_cases h : q < p.params.length
     · rw [ite_eq_left h]
       exact Support.unit_holds (hκ q h)
     · rw [ite_eq_right h]
       exact Support.fixed_holds _
+  | seed => exact fun _ => hs
   | mom j => exact fun _ => Support.fixed_holds _
   | map k e ih =>
     intro hz
@@ -225,5 +225,13 @@ theorem Prog.support_sound {p : Prog} {μ : Model} {a b : ℕ} (hκ : ∀ q < p.
     · exact hline _ ‹_› hz
     · exact Support.unknown_holds
   | _ => exact fun _ => Support.unknown_holds
+
+theorem Prog.support_sound {p : Prog} {μ : Model} {a b : ℕ} (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+    (U : (Fin a → ℝ) → ℕ → ℝ) (M : ℕ → ℝ) (r : ℕ)
+    (hline : ∀ x, p.atInit.gaussAt b x = true → x.ZFree p.zeroVec →
+      Support.Holds .affine (fun ξ => (p.lower μ.dOut x).eval μ (U ξ) M r)) :
+    ∀ e : Expr, e.ZFree p.zeroVec →
+      Support.Holds (p.atInit.support b e) (fun ξ => (p.lower μ.dOut e).eval μ (U ξ) M r) :=
+  Prog.support_with_seed hκ U M r Support.unknown_holds hline
 
 end TensorEngine.Core.Netsor

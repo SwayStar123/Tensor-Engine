@@ -3,6 +3,7 @@
    (`Prog.seed_row`), a linear form of the readout rows. The positivity of a backward G-var reads this. -/
 import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Proofs.Core.NetsorRowGrowth
+import TensorEngine.Proofs.Programs.NonSmooth.Dir
 
 open MeasureTheory
 

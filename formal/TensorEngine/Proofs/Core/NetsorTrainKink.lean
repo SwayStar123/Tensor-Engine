@@ -155,8 +155,8 @@ theorem Prog.pre1_noAtom (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k =
   simp only [hE0] at hA
   exact stdPi_aff_zero_null t (p.evT_meas h haK _) haff hA h0
 
-/-- A row read at step 0 at a later stage hits no kink when its init view's relu VJPs read Gaussian
-    pre-activations. -/
+/-- A row read at step 0 at a later stage hits no kink when its init view's relu VJPs
+    have almost surely nonzero arguments. -/
 theorem Prog.ae_not_kinked0 (h : p.Env μ) {a b : ℕ} (hbF : b ≤ p.forward) (hKa : (p.denote p.zeroVec μ).K ≤ a)
     (M : ℕ → ℝ) {e : Expr} (he : (e.init p.zeroVec).reluAll (fun y => (p.atInit.support b y).ae) = true) :
     ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut e).Kinked μ (coord ((p.trained μ).row a ξ)) M 0 := by

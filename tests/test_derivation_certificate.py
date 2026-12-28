@@ -8,7 +8,7 @@ from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import pytest
 
@@ -826,8 +826,11 @@ def test_a_positive_floor_preserves_pivots_but_not_the_exact_forward_gauge(kind,
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_post", kind, gain, square=True), ADAM))
     report, = certificate.check([e])
     why = "no exact gauge through a scalar map with a fixed positive floor"
+    # One square matrix, then one moment per reduction in the normalizer's term.
+    moments = sum(unquote(word).split().count("red") for line in e.text.splitlines() if line.startswith("op ")
+                  for word in line.split() if word.startswith("vt="))
     assert report.limit == {
-        "forward": (("W_h",), None, f"instruction {3 if kind == 'layer' else 2}: {why}"),
+        "forward": (("W_h",), None, f"instruction {1 + moments}: {why}"),
         "backward": ((), None, why),
         "gradient": (("W_post",), None, ""),
     }
@@ -843,9 +846,12 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
     assert not unavailable.limit and not unavailable.reads
+    for target in ("sigma[W_h]", "mu[W_post]"):
+        assert _verdict(unavailable, target) == certificate.UNAVAILABLE
+    gain, = (line for line in e.text.splitlines() if line.startswith("op ") and " law=const " in line)
 
     def limit(law):
-        lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 3 ") else line
+        lines = [line.replace(" law=const ", f" law={law} ", 1) if line == gain else line
                  for line in e.text.split("\n")]
         return certificate.check([certificate.rebound(e, lines)])[0].limit["forward"]
 

@@ -53,19 +53,17 @@ theorem gradLimitOps_lift_bounded {c : Cert} (hc : compile c = .ok p) {i : ℕ}
 theorem Prog.seedMarked_row {g : GOp} (h : p.seedMarked g = true) :
     ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
       p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r ∧
-      ∃ k < p.params.length, r.expr = .mul (.c k) .seed := by
-  unfold Prog.seedMarked at h
-  split at h
-  · rename_i q k hq hr
-    rw [rowOf_true, Option.map_eq_some_iff] at hr
-    obtain ⟨r, hr, he⟩ := hr
-    simp only [Bool.and_eq_true, Bool.or_eq_true, List.contains_iff_mem, decide_eq_true_eq] at h
-    exact ⟨q, r, hq, h.1, hr, k, h.2, he⟩
-  · contradiction
+      (r.expr.init p.zeroVec).support (fun _ => false) p.params.length .diffuse = .diffuse := by
+  simp only [Prog.seedMarked, Bool.and_eq_true, rowOf_true] at h
+  obtain ⟨hq, hr⟩ := h
+  obtain ⟨q, hq, hm⟩ := (Option.any_eq_true _ _).mp hq
+  obtain ⟨e, he, hs⟩ := (Option.any_eq_true _ _).mp hr
+  obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp he
+  exact ⟨q, r, hq, by simpa using hm, hr, by simpa using hs⟩
 
 theorem Prog.seed_cv (hU : p.unshared = true) (hK : p.atInit.kinkFree = true) {t : String} {r : Row}
     (hfind : p.rows.find? (fun r => r.tensor == t && r.backward) = some r)
-    {k : ℕ} (hk : k < p.params.length) (he : r.expr = .mul (.c k) .seed)
+    (he : (r.expr.init p.zeroVec).support (fun _ => false) p.params.length .diffuse = .diffuse)
     (μ : Model) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hne : ∀ v, ∃ i, μ.loss v i ≠ 0)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ L : ℝ, 0 < L ∧ CvI I (matsLaw (p.matrices μ))
@@ -84,8 +82,20 @@ theorem Prog.seed_cv (hU : p.unshared = true) (hK : p.atInit.kinkFree = true) {t
     obtain ⟨j, hlead⟩ := Prog.seed_lead_at (μ := μ) hU (s := (p.denote p.zeroVec μ).K)
       (by unfold Prog.vectors; omega) (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b)
       (hne _)
-    rw [he]
-    exact Lead.sq_pos hlead (hκ _ hk)
+    let S := p.denote p.zeroVec μ
+    let m := coord fun b : Fin (S.K + 1) => S.mstar b
+    let U := fun ξ : Fin S.K → ℝ => coord (S.row S.K ξ)
+    have hs : Support.Holds .diffuse (fun ξ => (p.lower μ.dOut .seed).eval μ (U ξ) m 0) := by
+      refine fun _ => ⟨hlead.1, ?_⟩
+      rw [ae_iff]
+      simpa only [not_not] using NonSmooth.stdPi_zero_null_of_affine j hlead.1.1 hlead.2
+    have h := Prog.support_with_seed (p := p) (gaussian := fun _ => false) hκ U m 0 hs
+      (fun _ h => by contradiction) _ (Expr.zfree_init _ r.expr)
+    rw [he] at h
+    refine lt_of_lt_of_eq (h.integral_pos rfl one_ne_zero) (integral_congr_ae (ae_of_all _ fun ξ => ?_))
+    simp only [one_mul, Prog.rowMap, Prog.lower_init (u := U ξ) μ μ.dOut
+      (fun i hi => Prog.row_zero hU hi ξ)]
+    rfl
 
 /-- **The gradient route.** If `limitOps` marks op `i` of a certificate that compiles to `p` for the gradient, its
     parameter `q` is a drawn matrix or vector and, for a model whose loss is the certificate's proved law and nonzero
@@ -102,8 +112,8 @@ theorem gradLimitOps_sound {c : Cert} (hc : compile c = .ok p) {i : ℕ}
     exact ⟨g, q, hg, hq, hm, h.cv hc μ hℓ (hne _) hκ hI⟩
   · obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
     simp only [Prog.marked, hl, ↓reduceIte] at hm
-    obtain ⟨q, r, hq, hqm, hf, k, hk, hr⟩ := Prog.seedMarked_row hm
-    exact ⟨g, q, hg, hq, hqm, Prog.seed_cv hU hK hf hk hr μ hℓ hne hκ hI⟩
+    obtain ⟨q, r, hq, hqm, hf, hr⟩ := Prog.seedMarked_row hm
+    exact ⟨g, q, hg, hq, hqm, Prog.seed_cv hU hK hf hr μ hℓ hne hκ hI⟩
 
 /-- `withLimit`'s gradient mask marks only ops `limitOps` marks for the gradient whose row tie holds
     (`Prog.gradTie`). -/

@@ -39,8 +39,8 @@ theorem Prog.exec_v_resc (κ' η' : ℕ → ℝ) (s : Fin μ.dOut → ℝ) (W : 
     is its cotangent's. -/
 def Expr.facK (e tg : ℕ → ℝ) : Expr → ℝ
   | .g j => tg j
-  | .mul (.c q) (.v _) => e q
-  | .mul (.c q) .seed => e q
+  | .c q => e q
+  | .mul x y => x.facK e tg * y.facK e tg
   | .act _ x => x.facK e tg
   | .vjp _ dy _ => dy.facK e tg
   | _ => 1
@@ -51,7 +51,8 @@ theorem Expr.facK_nonneg {e tg : ℕ → ℝ} (he : ∀ q, 0 ≤ e q) (hg : ∀ 
   | g j => exact hg j
   | act k x ih => exact ih
   | vjp k dy x ihd _ => exact ihd
-  | mul a b _ _ => cases a <;> cases b <;> first | exact he _ | exact zero_le_one
+  | c q => exact he q
+  | mul a b ia ib => exact mul_nonneg ia ib
   | _ => exact zero_le_one
 
 theorem Prog.exec_v_resc0 (κ' η' : ℕ → ℝ) (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
@@ -69,23 +70,27 @@ theorem Prog.ev_facK (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ
   | g j =>
     intro h hp _ i
     exact hg j (by simpa [Expr.homog] using h) hp i
-  | v i => intro h; simp [Expr.homog] at h
-  | c q => intro h; simp [Expr.homog] at h
-  | seed => intro h; simp [Expr.homog] at h
-  | lit q => intro h; simp [Expr.homog] at h
-  | mom b => intro h; simp [Expr.homog] at h
-  | map f y _ => intro h; simp [Expr.homog] at h
-  | vjp k dy y _ _ => intro h; simp [Expr.homog] at h
-  | add a c _ _ => intro h; simp [Expr.homog] at h
-  | mul a c _ _ =>
+  | v i =>
+    intro _ _ hb x
+    rw [Prog.ev_v, Prog.ev_v, Expr.facK, one_mul]
+    exact Prog.exec_v_resc0 _ _ W (Prog.vecs_lt_vectors hb) x
+  | c q =>
+    intro _ _ _ i
+    rw [Prog.ev_c, Prog.ev_c]
+    rfl
+  | lit q =>
+    intro _ _ _ i
+    rw [Expr.facK, one_mul]
+    rfl
+  | seed | mom _ | vjp _ _ _ _ _ | add _ _ _ _ => intro h; simp [Expr.homog] at h
+  | map f y _ =>
+    intro h _ _ i
+    rw [Expr.facK, one_mul]
+    exact p.fixed_eval μ (μ.scaleκ e) μ.dOut (x := .map f y) h _ _ _ _ 0
+  | mul a c ia ic =>
     intro h hp hb i
-    rcases a with _ | _ | q | _ <;> rcases c with _ | v | _ | _ | _ | _ | _ | _ <;> simp [Expr.homog] at h
-    refine (Prog.ev_mul p (μ.scaleκ e) W (.c q) (.v v) i).trans ?_
-    refine Eq.trans (congrArg₂ (· * ·) (Prog.ev_c p (μ.scaleκ e) W q i) (Prog.ev_v p (μ.scaleκ e) W v i)) ?_
-    refine Eq.trans (congrArg (e q * μ.κ q * ·) (Prog.exec_v_resc0 _ _ W (Prog.vecs_lt_vectors hb.2) i)) ?_
-    refine Eq.trans ?_ (congrArg (Expr.facK e tg (.mul (.c q) (.v v)) * ·) (Prog.ev_mul p μ W (.c q) (.v v) i).symm)
-    refine Eq.trans ?_ (congrArg (e q * ·) (congrArg₂ (· * ·) (Prog.ev_c p μ W q i) (Prog.ev_v p μ W v i)).symm)
-    show e q * μ.κ q * coord (p.exec p.zeroVec μ W i) v = e q * (μ.κ q * coord (p.exec p.zeroVec μ W i) v)
+    simp only [Expr.homog, Expr.path, Bool.and_eq_true] at h hp
+    rw [Prog.ev_mul, Prog.ev_mul, ia h.1 hp.1 hb.1, ic h.2 hp.2 hb.2, Expr.facK]
     ring
   | act k y ih =>
     intro h hp hb i
@@ -112,7 +117,8 @@ theorem Expr.facK_pos {e tg : ℕ → ℝ} (he : ∀ q, 0 < e q) (hg : ∀ j, 0 
   | g j => exact hg j
   | act k x ih => exact ih
   | vjp k dy x ihd _ => exact ihd
-  | mul a b _ _ => cases a <;> cases b <;> first | exact he _ | exact one_pos
+  | c q => exact he q
+  | mul a b ia ib => exact mul_pos ia ib
   | _ => exact one_pos
 
 theorem Prog.gainK_pos (p : Prog) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (j : ℕ) : 0 < p.gainK e j := by
@@ -199,6 +205,7 @@ theorem Prog.base_gainK (hG : p.Good) {e : ℕ → ℝ} (W : Idx (p.matrices μ)
   | mul a c =>
     cases a <;> cases c <;> simp [Expr.cotBase] at hd
     rename_i q
+    simp only [Expr.facK, mul_one]
     exact (Prog.ev_mulc p ((μ.scaleκ e).unit v) W q .seed i).trans <|
       (congrArg (((μ.scaleκ e).unit v).κ q * ·) (Prog.seed_unit_scaleκ hG e v W i)).trans <|
         (mul_assoc (e q) (μ.κ q) _).trans (congrArg (e q * ·) (Prog.ev_mulc p (μ.unit v) W q .seed i).symm)

@@ -1,6 +1,6 @@
 /- Which ops' init rows the master theorem reads at a compiled program (`Core/Netsor.lean`), per pass, in the program's
-   unshared, kink-free Gaussian class. Forward: a square layer's pre-activation, a G-var that is a homogeneous relu /
-   linear chain of initial columns. Backward: the transposed G-var of a matrix whose backward instruction reads the
+   unshared, kink-free Gaussian class. Forward: a square layer's pre-activation, a G-var that is a homogeneous composition
+   of columns, products and relus. Backward: the transposed G-var of a matrix whose backward instruction reads the
    readout's seed, an earlier such G-var, or the VJP of either at a Gaussian pre-activation (the op's backward call's
    result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. Forward, the
    checker replaces the forward independence premises there (`restsOn`) by the stated Gaussian init draws; backward, a
@@ -13,27 +13,36 @@ namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Rules Cert
 
-/-- `e` is one atom through relus, so it scales with its atom: an initial column or a G-var below `b`. -/
-def Expr.homog (b : Nat) : Expr → Bool
-  | .g j => decide (j < b)
-  | .mul (.c _) (.v _) => true
-  | .act .relu e => e.homog b
+/-- Built from literals, so unaffected by changes to either draws or base constants. -/
+def Expr.fixed : Expr → Bool
+  | .lit _ => true
+  | .map _ e | .act _ e => e.fixed
+  | .mul x y | .add x y => x.fixed && y.fixed
   | _ => false
 
-/-- A homogeneous map's G-var, if any, passes `ok`. -/
+/-- Exact multiplicative scaling, including products and maps of fixed arguments. -/
+def Expr.homog (b : Nat) : Expr → Bool
+  | .g j => decide (j < b)
+  | .c _ | .v _ | .lit _ => true
+  | .mul x y => x.homog b && y.homog b
+  | .act .relu e => e.homog b
+  | .map _ e => e.fixed
+  | _ => false
+
+/-- Every variable factor on a homogeneous path passes `ok`. -/
 def Expr.path (ok : Nat → Bool) : Expr → Bool
   | .g j => ok j
   | .act _ e => e.path ok
+  | .mul x y => x.path ok && y.path ok
   | _ => true
 
-/-- Exact forward scaling follows the row's own chain. A moment has no G-var,
-    and a scalar map with a fixed floor has no homogeneous input law. -/
-def Prog.scales (p : Prog) (j : Nat) : Bool :=
-  match p.instrs[j]? with
-  | some i => !i.mom && i.input.homog j && i.input.path fun k => if k < j then p.scales k else false
-  | none => false
-termination_by j
-decreasing_by omega
+/-- One entry per stage. A moment has no G-var. -/
+def scaleStep (a : Array Bool) (i : Instr) : Array Bool :=
+  a.push (!i.mom && i.input.homog a.size && i.input.path (a[·]?.getD false))
+
+def Prog.scaleTable (p : Prog) : Array Bool := p.instrs.foldl scaleStep #[]
+
+def Prog.scales (p : Prog) (j : Nat) : Bool := p.scaleTable[j]?.getD false
 
 /-- Every forward matrix up to `j` reads a homogeneous map of the G-vars before it. -/
 def Prog.homog (p : Prog) (j : Nat) : Bool :=
@@ -101,12 +110,13 @@ def Prog.bwdMarked (p : Prog) (g : GOp) : Bool :=
 def Prog.homRow (p : Prog) (e : Expr) : Bool :=
   e.cot p.params.length p.vecs.length p.forward p.bwdHom && e.cotHom p.forward && e.cotDeps p.bwdHom
 
-/-- The direct seed at a drawn parameter's output needs no homogeneity at init:
-    the loss gradient is nonzero at every deterministic limit logit. -/
+/-- At fixed moments the seed is almost surely nonzero. Its products with nonzero
+    deterministic scalars inherit this property, independently of order and bracketing.
+    The separate rule-form tie checks that the chain has the compiled readout's scale. -/
 def Prog.seedMarked (p : Prog) (g : GOp) : Bool :=
-  match g.param, p.rowOf g.out true with
-  | some q, some (.mul (.c k) .seed) => (p.mats.contains q || p.vecs.contains q) && decide (k < p.params.length)
-  | _, _ => false
+  g.param.any (fun q => p.mats.contains q || p.vecs.contains q) &&
+    (p.rowOf g.out true).any fun e =>
+      (e.init p.zeroVec).support (fun _ => false) p.params.length .diffuse == .diffuse
 
 /-- The extra premise for the bounded-logits lift: exact scaling of a moment-free
     chain, including its readout. The direct seed at init does not need this premise. -/
@@ -123,13 +133,15 @@ def Prog.gradMarked (p : Prog) (g : GOp) : Bool :=
 /-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the
     forward pass's end; backward, `bwdMarked`; gradient, a homogeneous chain or direct seed. -/
 def Prog.marked (p : Prog) : Pass → GOp → Bool
-  | .forward, g =>
-    match p.atInit.rows.find? fun r => r.tensor == g.out && !r.backward with
-    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && p.atInit.scales j
-    | _ => false
-  | .backward, g => p.plain && p.atInit.bwdMarked g
-  | .gradient, g => if p.chainGauge then p.atInit.gradMarked g else p.seedMarked g
-  | .change, _ => false
+  | .forward =>
+    let rows := p.atInit.rows
+    let table := p.atInit.scaleTable
+    fun g => match rows.find? fun r => r.tensor == g.out && !r.backward with
+      | some ⟨_, _, .g j⟩ => decide (j < p.forward) && table[j]?.getD false
+      | _ => false
+  | .backward => fun g => p.plain && p.atInit.bwdMarked g
+  | .gradient => if p.chainGauge then p.atInit.gradMarked else p.seedMarked
+  | .change => fun _ => false
 
 /-- Per op, whether pass `pass` reads it through the master theorem; none outside the unshared, kink-free class. -/
 def Prog.limitOps (p : Prog) (c : Cert) (pass : Pass) : List Bool :=
@@ -152,7 +164,7 @@ def outsideClass (p : Prog) : String :=
 
 /-- Whether rescaling the row would require a law for a fixed-floor map. -/
 def Expr.hasFloor : Expr → Bool
-  | .map .. => true
+  | .map _ x => !x.fixed
   | .act _ x => x.hasFloor
   | .vjp _ x y | .add x y | .mul x y => x.hasFloor || y.hasFloor
   | _ => false
@@ -162,13 +174,19 @@ def gaugeRefusal (floor : Bool) : String :=
     "no exact gauge through a scalar map with a fixed positive floor"
   else "no homogeneous chain for the row's exact gauge"
 
+def Prog.blocked (p : Prog) : Option (Instr × Nat) :=
+  (p.instrs.take p.forward).zipIdx.find? fun (i, j) => !i.mom && !i.input.homog j
+
 def Prog.liftRefusal (p : Prog) : String :=
-  gaugeRefusal (p.readout.hasFloor || (p.instrs.take p.forward).any (·.input.hasFloor))
+  if !p.readout.homog p.forward then gaugeRefusal p.readout.hasFloor
+  else match p.blocked with
+    | some (i, _) => gaugeRefusal i.input.hasFloor
+    | none => "the backward gauge lift requires a moment-free tape"
 
 /-- A skipped forward matrix is reported even when earlier rows are marked. -/
 def Prog.forwardWhy (p : Prog) (mask : List Bool) : String :=
-  match (List.range p.forward).find? (fun j => p.gSlot j && !p.scales j) with
-  | some j => s!"instruction {j}: {gaugeRefusal (p.instrs[j]?.any (·.input.hasFloor))}"
+  match p.blocked with
+  | some (i, j) => s!"instruction {j}: {gaugeRefusal i.input.hasFloor}"
   | none => if mask.any id then "" else "no op's init forward row is read through the master theorem"
 
 /-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
@@ -218,8 +236,8 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
 /-- The base constants (by index) whose factors `Expr.facK` multiplies, with multiplicity, `tg` a G-var's. -/
 def Expr.atoms (tg : Nat → List Nat) : Expr → List Nat
   | .g j => tg j
-  | .mul (.c q) (.v _) => [q]
-  | .mul (.c q) .seed => [q]
+  | .c q => [q]
+  | .mul x y => x.atoms tg ++ y.atoms tg
   | .act _ x => x.atoms tg
   | .vjp _ dy _ => dy.atoms tg
   | _ => []

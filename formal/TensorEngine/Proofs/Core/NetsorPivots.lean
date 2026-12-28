@@ -34,8 +34,24 @@ theorem Prog.plain_matrix (h : p.plain = true) {k : ℕ} (hk : k < p.instrs.leng
 theorem Prog.unshared_sep (h : p.unshared = true) {i j : ℕ} (hi : i < p.instrs.length) (hj : j < p.instrs.length)
     (hij : i < j) (hm : p.instrs[i].mat = p.instrs[j].mat) (hi' : p.instrs[i].mom = false)
     (hj' : p.instrs[j].mom = false) : i < p.forward ∧ p.forward ≤ j := by
-  simp only [Prog.unshared, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies] at h
-  exact of_decide_eq_true (h.2 ⟨i, hi⟩ ⟨j, hj⟩) hij hi' hj' hm
+  have key : ∀ k (hl : k < p.instrs.length), p.instrs[k].mom = false →
+      p.uses[if k < p.forward then p.instrs[k].mat else p.mats.length + p.instrs[k].mat]? = some k := by
+    intro k hl hk
+    have := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 (p.instrs[k], k)
+      (List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem hl))
+    simpa [hk] using this
+  have x := key i hi hi'
+  have y := key j hj hj'
+  rw [hm] at x
+  by_cases hjf : j < p.forward
+  · rw [ite_eq_left hjf] at y
+    rw [ite_eq_left (hij.trans hjf), y] at x
+    exact absurd (Option.some.inj x).symm hij.ne
+  · refine ⟨?_, not_lt.mp hjf⟩
+    by_contra hif
+    rw [ite_eq_right hjf] at y
+    rw [ite_eq_right hif, y] at x
+    exact absurd (Option.some.inj x).symm hij.ne
 
 @[simp] theorem Prog.init_slot (j : ℕ) : p.atInit.gSlot j = p.gSlot j := by
   simp only [Prog.gSlot, Prog.atInit, List.getElem?_map]
