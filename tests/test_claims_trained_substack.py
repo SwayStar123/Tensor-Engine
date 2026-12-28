@@ -11,6 +11,7 @@ the Lean constants and their channels sum exactly, and the prefix norm is needed
 """
 from __future__ import annotations
 
+import functools
 from fractions import Fraction
 
 import pytest
@@ -34,6 +35,7 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 BRANCH_SCALE = {"1": None, "1/2": Mono.of(depth="-1/2")}
 
 
+@functools.lru_cache(maxsize=None)
 def _derived(qk_norm, alpha):
     graph = deep_transformer(BRANCH_SCALE[alpha], biases=False, scale_heads=False, qk_norm=qk_norm)
     d = derive(graph, init_independent_of=("depth",))
@@ -176,6 +178,12 @@ def _constants(p, p1, H, n, eps, kappa, qk=None):
     return F, U0, U1, KU * G ** 2 / eps
 
 
+def _hybrids(p, p1):
+    """The telescope's points θ, O', (O', V'), (O', V', Q', fq'), θ' with θ's gain, θ'."""
+    step = lambda keys: {w: (p1 if w in keys else p)[w] for w in p}                               # noqa: E731
+    return [p, step({"o"}), step({"o", "v"}), step({"o", "v", "q", "gq"}), step(set(p) - {"g"}), p1]
+
+
 @pytest.mark.parametrize("n,H,Tn,qk", [(16, 2, 5, None), (64, 4, 9, None), (48, 3, 17, None), (16, 2, 5, 0.05),
                                        (48, 3, 17, 0.05)])
 def test_attention_four_bounds_executed(n, H, Tn, qk):
@@ -189,14 +197,11 @@ def test_attention_four_bounds_executed(n, H, Tn, qk):
     p1 = {w: p[w] + 0.1 * (rnd(*p[w].shape) if p[w].dim() == 1 else rnd(n, n) / n ** 0.5) for w in p}
     F, U0, U1, Lam = _constants(p, p1, H, n, eps, kappa, qk)
     x, s = 2 * rnd(Tn, n), 0.5 * rnd(Tn, n)
-    before = _attn(x, p, H, eps, kappa, qk)
-    ov = _attn(x, {**p, "o": p1["o"], "v": p1["v"]}, H, eps, kappa, qk)
-    updated = _attn(x, p1, H, eps, kappa, qk)
-    after = _attn(x + s, p1, H, eps, kappa, qk)
-    shared, local, prop = ov - before, updated - ov, after - updated
-    torch.testing.assert_close(shared + local + prop, after - before, rtol=0, atol=1e-12)
+    f = [_attn(x, q, H, eps, kappa, qk) for q in _hybrids(p, p1)]
+    shared, local, prop = f[2] - f[0], f[5] - f[2], _attn(x + s, p1, H, eps, kappa, qk) - f[5]
+    torch.testing.assert_close(shared + local + prop, _attn(x + s, p1, H, eps, kappa, qk) - f[0], rtol=0, atol=1e-12)
     prefix = torch.cummax(_ms(s), 0).values
-    ratios = [_ms(before) / F, _ms(shared) / U0, _ms(local) / U1, _ms(prop) / (Lam * prefix)]
+    ratios = [_ms(f[0]) / F, _ms(shared) / U0, _ms(local) / U1, _ms(prop) / (Lam * prefix)]
     for name, r in zip(("F", "U0", "U1", "Λ"), ratios):
         assert float(r.max()) <= 1, (name, float(r.max()))
 
@@ -320,10 +325,9 @@ def test_mlp_four_bounds_executed(n, m, act):
     p1 = {"g": p["g"] + 0.1 * rnd(n), "a": p["a"] + 0.1 * rnd(m, n) / n ** 0.5, "b": p["b"] + 0.1 * rnd(n, m) / m ** 0.5}
     F, U0, Lam = _mlp_constants(p, p1, eps, L)
     x, s = 2 * rnd(9, n), 0.5 * rnd(9, n)
-    before, updated, after = _mlp(x, p, eps, fn), _mlp(x, p1, eps, fn), _mlp(x + s, p1, eps, fn)
-    own, prop = updated - before, after - updated
-    torch.testing.assert_close(own + prop, after - before, rtol=0, atol=1e-12)
-    assert float((_ms(before) / F).max()) <= 1
+    own, prop = _mlp(x, p1, eps, fn) - _mlp(x, p, eps, fn), _mlp(x + s, p1, eps, fn) - _mlp(x, p1, eps, fn)
+    torch.testing.assert_close(own + prop, _mlp(x + s, p1, eps, fn) - _mlp(x, p, eps, fn), rtol=0, atol=1e-12)
+    assert float((_ms(_mlp(x, p, eps, fn)) / F).max()) <= 1
     assert float((_ms(own) / U0).max()) <= 1
     assert float((_ms(prop) / (Lam * _ms(s))).max()) <= 1
 
