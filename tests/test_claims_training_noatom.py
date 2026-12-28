@@ -32,6 +32,7 @@ YS = torch.tensor([1.0, -0.5, 0.25], dtype=D)
 B = XIS.shape[0]
 ETA = 0.5
 T = 4
+WINDOWS = (0.004, 0.002, 0.001)
 
 
 def _draw(n, seed):
@@ -116,49 +117,47 @@ def _limit_rows(u0, v0, thetas, xis, eta, steps):
     return out
 
 
-def _limit_thetas(u0, v0, xis, ys, eta, steps):
-    """theta*_p = l'_b(E f_p), f_p = E[v_t relu(h_t(xi_b))] (squared loss, l'_b(f) = f - y_b), by Monte Carlo."""
-    nb = xis.shape[0]
-    thetas = torch.zeros(steps * nb, dtype=D)
-    for t in range(steps):
-        rows = _limit_rows(u0, v0, thetas, xis, eta, t)
-        u, v = rows[t]
-        for b in range(nb):
-            f = (v * torch.relu(u @ xis[b] / math.sqrt(xis.shape[1]))).mean()
-            thetas[t * nb + b] = f - ys[b]
-    return thetas
+def _loss_gradient(u, v, xis, ys):
+    """theta*_p = E[v_t relu(h_t(xi_b))] - y_b, by Monte Carlo."""
+    return torch.stack([(v * torch.relu(u @ x / math.sqrt(xis.shape[1]))).mean() - y
+                        for x, y in zip(xis, ys, strict=True)])
+
+
+def _densities(u):
+    h = u @ XIS.T / math.sqrt(D_IN)
+    for b in range(B):
+        magnitude = h[:, b].abs()
+        dens = [float((magnitude < delta).to(D).mean()) / (2 * delta) for delta in WINDOWS]
+        yield dens, float((magnitude < 1e-9).to(D).mean())
 
 
 @pytest.fixture(scope="module")
 def mc():
-    g = torch.Generator().manual_seed(7)
-    N = 1_000_000
-    E = torch.randn(N, D_IN + 1, generator=g, dtype=D)
-    u0, v0 = E[:, :D_IN].contiguous(), E[:, D_IN].contiguous()
-    thetas = _limit_thetas(u0, v0, XIS, YS, ETA, T)
-    return u0, v0, thetas
+    u, v = _draw(1_000_000, 7)
+    thetas, densities = [], []
+    for _ in range(T):
+        th = _loss_gradient(u, v, XIS, YS)
+        thetas.append(th)
+        densities.append(list(_densities(u)))
+        u, v = _row_step(u, v, th, XIS, ETA)
+    return densities, torch.cat(thetas)
 
 
 def test_no_mass_at_kink_every_step(mc):
     """P(|h_t(xi_b)| < delta)/delta is bounded as delta -> 0 for t = 0..T-1 and every training input."""
-    u0, v0, thetas = mc
-    rows = _limit_rows(u0, v0, thetas, XIS, ETA, T)
-    for t in range(T):
-        u, _ = rows[t]
-        h = u @ XIS.T / math.sqrt(D_IN)
-        for b in range(B):
-            dens = [float((h[:, b].abs() < delta).to(D).mean()) / (2 * delta) for delta in (0.004, 0.002, 0.001)]
+    densities, _ = mc
+    for t, row in enumerate(densities):
+        for b, (dens, exact) in enumerate(row):
             # a density at 0: P(|h| < delta) = 2 delta rho(0) + o(delta), so the estimates agree as delta shrinks
             # (an atom of mass m would make them grow like m / (2 delta))
             assert abs(dens[2] - dens[0]) < 0.2 * dens[0] + 0.05, (t, b, dens)
             assert dens[2] < 2.0, (t, b, dens)
-            exact = float((h[:, b].abs() < 1e-9).to(D).mean())
             assert exact < 1e-5, (t, b, exact)
 
 
 def test_nondegeneracy_holds_with_margin(mc):
     """eta |w_S| for every pattern S at every step stays away from 1 (`NonDeg`) and below the bounded-loss threshold."""
-    _, _, thetas = mc
+    _, thetas = mc
     worst = 0.0
     for s in range(T):
         th = thetas[s * B:(s + 1) * B]
@@ -194,7 +193,7 @@ def test_sharpness_atom_when_degenerate():
 
 def test_chi_converges_with_width(mc):
     """chi_p of the executed run -> theta*_p (claim `training_batch_sgd_relu_limit`, conclusion (2))."""
-    _, _, thetas = mc
+    _, thetas = mc
     errs = []
     for n in (128, 1024, 8192):
         e = []
@@ -237,8 +236,8 @@ def _w_bound(M, xis, gamma=1.0):
     return M * gamma * float(xis.abs().sum()) / (xis.shape[0] * math.sqrt(xis.shape[1]))
 
 
-def _adam_rows(u0, v0, thetas, xis, eta, eps, betas, steps):
-    """`Programs.Training.rsA` for relu: per-row Adam with rescaled moments; returns the states after each step."""
+def _adam_rows(u0, v0, thetas, xis, eta, eps, betas, steps, *, targets=None):
+    """`Programs.Training.rsA` at the given loss gradients, or fill them from the current rows given targets."""
     b1, b2 = betas
     d = xis.shape[1]
     nb = xis.shape[0]
@@ -248,6 +247,8 @@ def _adam_rows(u0, v0, thetas, xis, eta, eps, betas, steps):
     states = [(u, v, m, mv, N, Nv)]
     for t in range(steps):
         th = thetas[t * nb:(t + 1) * nb]
+        if targets is not None:
+            th.copy_(_loss_gradient(u, v, xis, targets))
         h = u @ xis.T / math.sqrt(d)
         c = (h > 0).to(D)
         gu = v[:, None] * (((th * c) @ xis) / (nb * math.sqrt(d)))
@@ -334,9 +335,9 @@ def test_frozen_map_lipschitz_bounds(eta, eps):
     for trial in range(30):
         pats = (torch.rand(steps, B, generator=g, dtype=D) > 0.5).to(D)
         x = torch.randn(1, D_IN + 1, generator=g, dtype=D) * 2
+        zx, mx, Nx = _frozen(x, thetas, pats, XIS, eta, eps, BETAS, steps)
         for scale in (1e-3, 1e-1, 1.0):
             y = x + scale * torch.randn(1, D_IN + 1, generator=g, dtype=D)
-            zx, mx, Nx = _frozen(x, thetas, pats, XIS, eta, eps, BETAS, steps)
             zy, my, Ny = _frozen(y, thetas, pats, XIS, eta, eps, BETAS, steps)
             dx = float((x - y).abs().max())
             worst[0] = max(worst[0], float(((zx - x) - (zy - y)).abs().max()) / dx)
@@ -352,27 +353,17 @@ def test_adam_noatom_regime():
     trained by Adam have no mass at 0 at steps 0..T-1 (bounded density near 0), the executed chi_p converge to the
     row-program limit, and the larger eta of `test_programs_training` violates the sufficient condition."""
     steps = 3
-    g = torch.Generator().manual_seed(21)
     N_rows = 300_000
-    E = torch.randn(N_rows, D_IN + 1, generator=g, dtype=D)
-    u0, v0 = E[:, :D_IN].contiguous(), E[:, D_IN].contiguous()
+    u0, v0 = _draw(N_rows, 21)
     thetas = torch.zeros(steps * B, dtype=D)
-    for t in range(steps):
-        st = _adam_rows(u0, v0, thetas, XIS, ETA_A, EPS_A, BETAS, t)[t]
-        u, v = st[0], st[1]
-        for b in range(B):
-            thetas[t * B + b] = (v * torch.relu(u @ XIS[b] / math.sqrt(D_IN))).mean() - YS[b]
+    states = _adam_rows(u0, v0, thetas, XIS, ETA_A, EPS_A, BETAS, steps, targets=YS)
     M = float(thetas.abs().max()) + 0.5               # |l'| <= M along the run (squared loss on the bounded range)
     R = _w_bound(M, XIS)
     assert _lip_seq(R, ETA_A, BETAS[0], BETAS[1], EPS_A, steps)[-1][0] < 1.0
     assert _lip_seq(R, 0.5, BETAS[0], BETAS[1], 0.3, steps)[-1][0] > 1.0
-    states = _adam_rows(u0, v0, thetas, XIS, ETA_A, EPS_A, BETAS, steps)
-    widest, narrowest = 0.004, 0.001
+    widest, _, narrowest = WINDOWS
     for t in range(steps):
-        u = states[t][0]
-        h = u @ XIS.T / math.sqrt(D_IN)
-        for b in range(B):
-            dens = [float((h[:, b].abs() < dl).to(D).mean()) / (2 * dl) for dl in (widest, 0.002, narrowest)]
+        for b, (dens, exact) in enumerate(_densities(states[t][0])):
             # nested window counts of N iid rows: multinomial variance of the density difference from the two counts
             # (inner window, and the ring between); bounded density is all the theory gives (the mask switches the
             # update at 0), its shape at the windows' scale a budget
@@ -383,7 +374,7 @@ def test_adam_noatom_regime():
             shape = DENSITY_SHAPE_BUDGET * dens[0]
             assert abs(dens[2] - dens[0]) < bands.z(steps * B) * math.sqrt(variance) + shape, (t, b, dens)
             assert dens[2] < 2.0, (t, b, dens)
-            assert float((h[:, b].abs() < 1e-9).to(D).mean()) < 1e-5
+            assert exact < 1e-5
     errs = []
     for n in (128, 1024, 4096):
         e = []
