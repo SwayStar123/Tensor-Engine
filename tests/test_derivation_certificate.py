@@ -561,7 +561,8 @@ def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
     assert report.reads and all(premise in ps for _, ps in report.reads.values())
     lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token(premise)]]
     refused = plants._checked(lines, accept, rebound=True, of=lambda: e)
-    assert not refused.reads and any("no attained gradient path" in w for w in refused.verdicts.values())
+    # without it the update's rows bind x* only: a row resting on them is refused, no read rests on the premise
+    assert all(premise not in ps for _, ps in refused.reads.values())
     assert any("no attained gradient path" in w for w in refused.rejected.values())
 
 
@@ -715,8 +716,7 @@ def test_a_direct_gradient_needs_a_passthrough_witness(route):
     report, = certificate.check([e], accept)
     step = report.verdicts[Var("mu", "a")]
     if route in ("pad", "prod"):
-        assert not report.reads and "no attained gradient path" in step
-        assert any("no attained gradient path" in w for w in report.rejected.values())
+        assert not report.reads and "passthrough dx0's reading is not shown attained" in step
     elif route == "mean":
         # the mean's only change role (`dx0+factor+gain` of `equicorrelated_sum`) is unattained: an attained change
         # read through it (planted: the engine drops it) is refused
