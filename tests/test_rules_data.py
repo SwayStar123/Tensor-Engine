@@ -23,7 +23,7 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
 from tensor_engine.parameterization import Status, factor_branches, require_factor_branch
-from tensor_engine.sde import ISO_HORIZON, TrainingScale
+from tensor_engine.sde import ISO_HORIZON, BaseHyperparameters, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
@@ -957,6 +957,21 @@ def test_failed_ablation_diagnostic_round_trip(monkeypatch):
     assert loaded.provenance_computed is True
     assert loaded.provenance_requires == {label: tuple(messages)
                                           for label, messages in data["provenance"]["requires"].items()}
+
+
+def test_provenance_renders_each_ablation_at_the_export_s_base(monkeypatch):
+    """Lion's lr is undetermined at base beta2 = 0 and derived with no base: an ablation that changes nothing must
+    attribute nothing, so it is rendered at the export's base."""
+    derivation = derive_for(_hand_graph(), LION)
+    options = {"training": TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)),
+               "base": BaseHyperparameters((0.9, 0.0), 1e-8)}
+    rules = parameterize(derivation, LION, **options)
+    assert rules != parameterize(derivation, LION, training=options["training"])
+    monkeypatch.setattr("tensor_engine.rules_data.derive", lambda *args, **kwargs: derivation)
+    data = export_rules(derivation, rules, optimizer=LION, base_sizes={"width": 32}, include_provenance=True, **options)
+    assert not data["provenance"]["requires"]
+    assert {(name, coefficient) for name, parameter in data["parameters"].items()
+            for coefficient, entry in parameter["entries"].items() if entry["depends_on"]} == set()
 
 
 def test_default_export_does_not_derive_again(monkeypatch):
