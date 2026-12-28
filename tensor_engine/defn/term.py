@@ -569,36 +569,42 @@ def walk(t: Term, *, bodies: bool = True, auxiliary: bool = False):
 
 @fact
 def _walk(t, bodies, auxiliary):
-    seen: dict[int, Term] = {}
-
-    active = set()
-    stack = [(t, False)]
+    done: dict[int, bool] = {}      # False while on the stack, True once emitted
+    order = []
+    stack = [(t, None)]
     while stack:
-        x, done = stack.pop()
-        if id(x) in seen:
-            continue
-        if done:
-            active.remove(id(x))
-            seen[id(x)] = x
-            continue
-        if id(x) in active:
-            raise DerivationError("cycle in a definition; use Rec for recurrence")
-        active.add(id(x))
-        stack.append((x, True))
-        stack.extend((a, False) for a in reversed(children(x, bodies, auxiliary)))
-    return tuple(seen.values())
+        x, key = stack.pop()
+        if key is None:            # first visit, or a shared child
+            key = id(x)
+            if key in done:
+                if not done[key]:
+                    raise DerivationError("cycle in a definition; use Rec for recurrence")
+                continue
+            below = children(x, bodies, auxiliary)
+            if below:
+                done[key] = False
+                stack.append((x, key))
+                for a in reversed(below):
+                    stack.append((a, None))
+                continue
+        done[key] = True
+        order.append(x)
+    return tuple(order)
 
 
 def children(x: Term, bodies: bool = True, auxiliary: bool = False) -> tuple[Term, ...]:
     """The terms `walk` visits directly below ``x``, in its order."""
-    below = (*x.operands, *((x.stream,) if isinstance(x, Fold) else ()),
-             *((x.like,) if isinstance(x, Const) and x.like is not None else ()))
+    below = tuple(x.operands)
+    if isinstance(x, Fold):
+        below += (x.stream,)
+    if isinstance(x, Const) and x.like is not None:
+        below += (x.like,)
     if auxiliary:
         if isinstance(x, Red) and x.first is not None:
             below += (x.first,)
         if isinstance(x, Param) and x.differential is not None:
             below += (x.differential,)
-    return (*below, x.next, x.out) if bodies and isinstance(x, Rec) else below
+    return below + (x.next, x.out) if bodies and isinstance(x, Rec) else below
 
 
 def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
