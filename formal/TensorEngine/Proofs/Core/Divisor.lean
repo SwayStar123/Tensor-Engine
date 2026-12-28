@@ -418,6 +418,33 @@ theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
         · simp [hf, ht, Except.toOption, hq, guard] at h
   · cases h
 
+private theorem peakAt_spec {k : ℕ} {ps : List String} (h : peakAt c rs ss q k = some ps) :
+    ∃ rp ts, rs[k]? = some (.ok rp) ∧ rp.peak = some (ts, ps) ∧ ∃ p ∈ ts, p ∈ rp.terms ∧ ∃ r,
+      operandRows c [] p = some r ∧ knownTerm c ss r = true ∧ valueAt (scalePoint c ss) r = q := by
+  unfold peakAt at h
+  rw [List.getD_eq_getElem?_getD] at h
+  cases hk : rs[k]? with
+  | none => simp [hk] at h
+  | some x =>
+    cases x with
+    | error => simp [hk] at h
+    | ok rp =>
+      simp only [hk, Option.getD_some] at h
+      cases hp : rp.peak with
+      | none => simp [hp] at h
+      | some a =>
+        obtain ⟨ts, ps'⟩ := a
+        simp only [hp, bind, Option.bind_some, guard] at h
+        split at h
+        · rename_i hany
+          simp only [pure, Option.bind_some, Option.some.injEq] at h
+          subst h
+          obtain ⟨p, hmem, hpr⟩ := List.any_eq_true.mp hany
+          simp only [Bool.and_eq_true, List.contains_iff_mem, Option.any_eq_true, beq_iff_eq] at hpr
+          obtain ⟨hin, r, hr, hkr, hv⟩ := hpr
+          exact ⟨rp, ts, rfl, hp, p, hmem, hin, r, hr, hkr, hv⟩
+        · cases h
+
 /-- The core decides a divisor attained at its peak only where a term of a forward call's attained reading, in its full
     replay and reading known scales, is the forward terms' largest at the point. That the reading's terms are lower
     bounds is `Cert.peakReplay`'s trust (the attainment rows, `Expr.attainedPart`), not proved here. -/
@@ -429,24 +456,8 @@ theorem peakScale_attained {j : ℕ} {g : GOp} {ps : List String} (h : peakScale
   obtain ⟨rfl, rfl⟩ := hp
   refine ⟨by cases ht : termsValue c rs ss ups j g true <;> simp_all [Except.toOption], ?_⟩
   obtain ⟨k, hk, hpk⟩ := List.exists_of_findSome?_eq_some hf
-  simp only [peakAt, bind, Option.bind_eq_some_iff] at hpk
-  split at hpk
-  · rename_i rp hrp
-    obtain ⟨⟨ts, ps⟩, hpeak, hg⟩ := hpk
-    simp only [guard] at hg
-    split at hg
-    · rename_i hany
-      obtain ⟨p, hp, hpr⟩ := List.any_eq_true.mp hany
-      simp only [Bool.and_eq_true, List.contains_iff_mem, Option.any_eq_true] at hpr
-      obtain ⟨hmem, r, hr, hrk⟩ := hpr
-      simp only [Bool.and_eq_true, beq_iff_eq] at hrk
-      cases hg
-      have hrs : rs[k]? = some (.ok rp) := by
-        simp only [List.getD_eq_getElem?_getD] at hrp
-        cases hk' : rs[k]? <;> simp_all
-      exact ⟨k, hk, rp, ts, ps', hrs, hpeak, p, hp, hmem, r, hr, List.all_eq_true.mp hrk.1, hrk.2⟩
-    · cases hg
-  · cases hpk
+  obtain ⟨rp, ts, hrs, hpeak, p, hp, hmem, r, hr, hrk, hrv⟩ := peakAt_spec hpk
+  exact ⟨k, hk, rp, ts, ps', hrs, hpeak, p, hp, hmem, r, hr, List.all_eq_true.mp hrk, hrv⟩
 
 private theorem scaleOf_max {j : ℕ} {g : GOp} (h : scaleOf c rs ex ss ups j g = .ok q) :
     ∃ b terms, forwardTerms c rs j g b = .ok terms ∧ TermsSpec c ss ups terms q ∧
