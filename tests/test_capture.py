@@ -5,7 +5,6 @@ import dataclasses
 import json
 import math
 from copy import deepcopy
-from functools import cache
 
 import mpmath
 import numpy as np
@@ -349,19 +348,11 @@ def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = Fal
 RANK_ONE = Chain(Orthogonal(rank="one"), "muon_rank_one")
 
 
-@pytest.fixture(scope="module")
-def rank_one_block():
-    @cache
-    def clean(act, glu):
-        return derive_for(_block(act, glu, rope=False), RANK_ONE)
-    return clean
-
-
 @pytest.mark.parametrize("act, glu, law", [("silu", True, Law.UNKNOWN), ("gelu", False, Law.MEAN),
                                            ("tanh", False, Law.DIFFUSE)])
-def test_mlp_down_law(act, glu, law, rank_one_block):
+def test_mlp_down_law(act, glu, law):
     """Activation mean structure determines rank-capped population capture."""
-    d = rank_one_block(act, glu)
+    d = derive_for(_block(act, glu, rope=False), RANK_ONE)
     laws = input_laws(d.graph, {t: d.trained(t) for t in d.graph.tensors})
     down = d.graph.ops[[op.param.name if op.param else None for op in d.graph.ops].index("W_down")]
     assert laws[down.inputs[0].name] is law
@@ -502,27 +493,27 @@ def test_key_position_null_reads_each_proved_fact(monkeypatch):
                 assert position_null is (fact not in reads[mask]), (fact, mask)
 
 
-def test_momentum_ledger_constant_comes_from_the_claim(monkeypatch, rank_one_block):
+def test_momentum_ledger_constant_comes_from_the_claim(monkeypatch):
     """The persistence obligation's ledger constant is the claim's evaluator."""
+    def certificate():
+        return derive_for(_block("gelu", False, rope=False), RANK_ONE).capture["W_q"].persistence
+
     from tensor_engine.capture import BETAS
     filt = RANK_ONE.transform.momentum_filter(BETAS)
     assert RANK_ONE.transform.zero_state_term(BETAS) is None
     constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / filt.dc_gain))
-    clean = rank_one_block("gelu", False).capture["W_q"].persistence
-    assert f"momentum ledger {constant:.4g} q d / F" in clean.reason
+    assert f"momentum ledger {constant:.4g} q d / F" in certificate().reason
     patch_claim(monkeypatch, capture_claims, "LEDGER_BOUND",
                 dataclasses.replace(LEDGER_BOUND, evaluator=lambda constants, *, filt, start=None: 2.5))
-    planted = derive_for(_block("gelu", False, rope=False), RANK_ONE)
-    assert "momentum ledger 2.5 q d / F" in planted.capture["W_q"].persistence.reason
+    assert "momentum ledger 2.5 q d / F" in certificate().reason
 
 
-def test_persistence_and_depth_obligations(rank_one_block):
+def test_persistence_and_depth_obligations():
     """Depth obligations distinguish independent and shared repeated-block parameters."""
     from tensor_engine.calculus import MUON
     from tensor_engine.model_zoo.models import prenorm_mlp_stack
     from tensor_engine.roles import blocks
-    capped = rank_one_block("gelu", False)
-    full = derive_for(_block("gelu", False, rope=False), MUON)
+    capped, full = (derive_for(_block("gelu", False, rope=False), optimizer) for optimizer in (RANK_ONE, MUON))
     assert capped.capture["W_q"].persistence.stated == (MOMENTUM_LEDGER,)
     assert full.capture["W_q"].persistence.outcome is Outcome.DERIVED
     # full rank: a fixed share of the directions
@@ -993,8 +984,8 @@ def test_marginal_sign_symmetry_does_not_preserve_diffuse_capture():
 
 
 @pytest.fixture(scope="module")
-def rank_one_export(rank_one_block):
-    d = rank_one_block("silu", True)
+def rank_one_export():
+    d = derive_for(_block("silu", True, rope=False), RANK_ONE)
     rules = parameterize(d, RANK_ONE)
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=RANK_ONE, base_sizes={"width": 32})))
     return d, rules, data
