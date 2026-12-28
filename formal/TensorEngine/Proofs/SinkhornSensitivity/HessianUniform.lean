@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.ChainBound
+import TensorEngine.Proofs.ChainBudget
 import TensorEngine.Proofs.SinkhornSensitivity.HessianBase
 import TensorEngine.Proofs.SinkhornSensitivity.HessianStep
 import TensorEngine.Proofs.SinkhornSensitivity.HessianCross

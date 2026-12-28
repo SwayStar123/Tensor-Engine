@@ -6,7 +6,7 @@
    (`hyper_stack_lr_sharp`), so -1 - a - s is the largest depth-uniform lr exponent over steps with that envelope. The
    mixers and writes are those of the run, held along the comparison path: a state-dependent mixer's feedback is not
    covered. Not yet read by the engine. -/
-import TensorEngine.Proofs.ChainBound
+import TensorEngine.Proofs.ChainBudget
 import TensorEngine.Proofs.HyperFeedback.Executed
 import TensorEngine.Proofs.HyperFeedback.Rms
 

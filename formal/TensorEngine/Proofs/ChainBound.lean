@@ -1,7 +1,8 @@
 /- CHAIN: a perturbed linear iteration along an axis (positions, iterations, depth), e_{t+1} ≤ ρ_t e_t + a_{t+1},
    accumulates at most `response` = Σ_t (Π_{s>t} ρ_s) a_t, and its three regimes: contractive (memory 1 / (1 - r),
-   uniform in the count), marginal (the count) and near-identity (e^c times the marginal bound). The norm form reads a
-   recurrence S_{t+1} = A_t S_t + w_t whose maps contract by ρ_t; `Core/Memory.lean` decides its exponent. -/
+   uniform in the count), marginal (the count) and near-identity (e^Σc times the marginal bound; discrete Grönwall,
+   `Rules.gronwall_discrete`). The norm form reads a recurrence S_{t+1} = A_t S_t + w_t whose maps contract by ρ_t;
+   `Core/Memory.lean` decides its exponent. -/
 import Mathlib.Analysis.SpecialFunctions.Exp
 
 namespace TensorEngine.Chain
@@ -32,21 +33,21 @@ theorem response_const (ρ : ℕ → ℝ) (B : ℝ) (T : ℕ) :
 
 /-- **The chain bound.** -/
 theorem chain_bound {ρ a e : ℕ → ℝ} (hρ : ∀ t, 0 ≤ ρ t) (h0 : e 0 ≤ a 0)
-    (hstep : ∀ t, e (t + 1) ≤ ρ t * e t + a (t + 1)) (T : ℕ) : e T ≤ response ρ a T := by
+    {T : ℕ} (hstep : ∀ t < T, e (t + 1) ≤ ρ t * e t + a (t + 1)) : e T ≤ response ρ a T := by
   induction T with
   | zero => simpa [response_zero] using h0
   | succ T ih =>
     rw [response_succ]
-    nlinarith [hstep T, mul_le_mul_of_nonneg_left ih (hρ T)]
+    nlinarith [hstep T T.lt_succ_self, mul_le_mul_of_nonneg_left (ih fun t ht => hstep t (by omega)) (hρ T)]
 
 /-- A recurrence S_{t+1} = A_t S_t + w_t from S_0 = 0 whose maps contract by ρ_t is a chain in its norm: the forcing
     at t + 1 is ‖w_t‖. -/
 theorem norm_chain {E : Type*} [SeminormedAddCommGroup E] {A : ℕ → E → E} {w S : ℕ → E} {ρ : ℕ → ℝ}
     (hρ : ∀ t, 0 ≤ ρ t) (hA : ∀ t x, ‖A t x‖ ≤ ρ t * ‖x‖) (h0 : S 0 = 0) (hS : ∀ t, S (t + 1) = A t (S t) + w t)
     (T : ℕ) : ‖S T‖ ≤ response ρ (fun t => if t = 0 then 0 else ‖w (t - 1)‖) T :=
-  chain_bound (e := fun t => ‖S t‖) hρ (by simp [h0]) (fun t => by
+  chain_bound (e := fun t => ‖S t‖) hρ (by simp [h0]) fun t _ => by
     simp only [Nat.add_one_ne_zero, ite_false, Nat.add_sub_cancel, hS]
-    exact (norm_add_le _ _).trans (add_le_add_left (hA t (S t)) _)) T
+    exact (norm_add_le _ _).trans (add_le_add_left (hA t (S t)) _)
 
 section regimes
 
@@ -78,38 +79,16 @@ theorem contractive {r A : ℝ} (hρ : ∀ t, 0 ≤ ρ t ∧ ρ t ≤ r) (hr : r
         linarith [pow_nonneg hr0 (T + 1)]
     _ = A / (1 - r) := by ring
 
-/-- Contractive, as an invariant: a property monotone in its bound that holds at A and passes from d to r d + A holds
-    at A / (1 - r) at every step. -/
-theorem contractive_invariant {P : ℕ → ℝ → Prop} {r A : ℝ} (hr : 0 ≤ r) (hr1 : r < 1) (hA : 0 ≤ A)
-    (hmono : ∀ t d d', d ≤ d' → P t d → P t d') (h0 : P 0 A) (hs : ∀ t d, P t d → P (t + 1) (r * d + A)) (t : ℕ) :
-    P t (A / (1 - r)) := by
-  have hresp : ∀ t, P t (response (fun _ => r) (fun _ => A) t) := fun t => by
-    induction t with
-    | zero => simpa [response_zero] using h0
-    | succ t ih => simpa only [response_succ] using hs t _ ih
-  exact hmono t _ _ (contractive (fun _ => ⟨hr, le_rfl⟩) hr1 (fun _ => ⟨hA, le_rfl⟩)) (hresp t)
-
-/-- Near-identity with a budget (‖A_t‖ ≤ 1 + q_t, Σ_{t<T} q_t ≤ c, discrete Grönwall): at most e^c times the
-    marginal bound. -/
-theorem near_identity_budget {q : ℕ → ℝ} {c : ℝ} (hq : ∀ t, 0 ≤ q t) (hρ : ∀ t, 0 ≤ ρ t ∧ ρ t ≤ 1 + q t)
-    (hc : ∑ t ∈ range T, q t ≤ c) (ha : ∀ t, 0 ≤ a t) :
-    response ρ a T ≤ Real.exp c * ∑ t ∈ range (T + 1), a t := by
+/-- Near-identity (‖A_t‖ ≤ 1 + c_t, discrete Grönwall): at most e^(Σ c) times the marginal bound. -/
+theorem near_identity {c : ℕ → ℝ} (hc : ∀ t, 0 ≤ c t) (hρ : ∀ t, 0 ≤ ρ t ∧ ρ t ≤ 1 + c t) (ha : ∀ t, 0 ≤ a t) :
+    response ρ a T ≤ Real.exp (∑ t ∈ range T, c t) * ∑ t ∈ range (T + 1), a t := by
   rw [mul_sum]
   refine sum_le_sum fun t _ => mul_le_mul_of_nonneg_right ?_ (ha t)
-  calc ∏ s ∈ Ico t T, ρ s ≤ ∏ s ∈ Ico t T, Real.exp (q s) :=
-        prod_le_prod₀ (fun s _ => (hρ s).1) fun s _ => (hρ s).2.trans (by linarith [Real.add_one_le_exp (q s)])
-    _ = Real.exp (∑ s ∈ Ico t T, q s) := (Real.exp_sum _ _).symm
-    _ ≤ Real.exp c := Real.exp_le_exp.2 <| (sum_le_sum_of_subset_of_nonneg
-        (fun s hs => mem_range.2 (mem_Ico.1 hs).2) fun s _ _ => hq s).trans hc
-
-/-- Near-identity (‖A_t‖ ≤ 1 + c / T): at most e^c times the marginal bound. -/
-theorem near_identity {c : ℝ} (hc : 0 ≤ c) (hρ : ∀ t, 0 ≤ ρ t ∧ ρ t ≤ 1 + c / T) (ha : ∀ t, 0 ≤ a t) :
-    response ρ a T ≤ Real.exp c * ∑ t ∈ range (T + 1), a t :=
-  near_identity_budget (fun _ => div_nonneg hc T.cast_nonneg) hρ (by
-    rw [sum_const, card_range, nsmul_eq_mul]
-    rcases Nat.eq_zero_or_pos T with h | h
-    · simp [h, hc]
-    · rw [mul_div_cancel₀ _ (by exact_mod_cast h.ne')]) ha
+  calc ∏ s ∈ Ico t T, ρ s ≤ ∏ s ∈ Ico t T, Real.exp (c s) :=
+        prod_le_prod₀ (fun s _ => (hρ s).1) fun s _ => (hρ s).2.trans (by linarith [Real.add_one_le_exp (c s)])
+    _ = Real.exp (∑ s ∈ Ico t T, c s) := (Real.exp_sum _ _).symm
+    _ ≤ Real.exp (∑ s ∈ range T, c s) := Real.exp_le_exp.2 <| sum_le_sum_of_subset_of_nonneg
+        (fun s hs => mem_range.2 (mem_Ico.1 hs).2) fun s _ _ => hc s
 
 end regimes
 
@@ -136,3 +115,22 @@ theorem gap_of_comp {xs : List ℝ} {x g : ℝ} (hx : x ∈ xs) (hg : x ≤ 1 - 
     · nlinarith [ih hx fun z hz => h z (by simp [hz])]
 
 end TensorEngine.Chain
+
+namespace TensorEngine.Rules
+
+open Finset
+
+/-- **Discrete Grönwall**: the chain bound's near-identity regime with forcings a₀, b₀, b₁, …. -/
+theorem gronwall_discrete (a c b : ℕ → ℝ) (n : ℕ) (hc : ∀ l, 0 ≤ c l) (hb : ∀ l, 0 ≤ b l) (ha : 0 ≤ a 0)
+    (h : ∀ l < n, a (l + 1) ≤ (1 + c l) * a l + b l) :
+    ∀ m ≤ n, a m ≤ Real.exp (∑ l ∈ range m, c l) * (a 0 + ∑ l ∈ range m, b l) := fun m hm => by
+  have hf : ∀ t, 0 ≤ (fun t => if t = 0 then a 0 else b (t - 1)) t := fun t => by
+    dsimp only
+    split_ifs
+    exacts [ha, hb _]
+  refine (Chain.chain_bound (fun l => by linarith [hc l]) (by simp) fun t ht => by simpa using h t (by omega)).trans
+    ((Chain.near_identity hc (fun t => ⟨by linarith [hc t], le_rfl⟩) hf).trans_eq ?_)
+  simp [sum_range_succ']
+  ring
+
+end TensorEngine.Rules

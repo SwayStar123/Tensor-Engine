@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.ChainBound
+import TensorEngine.Proofs.ChainBudget
 import TensorEngine.Proofs.SinkhornSensitivity.BlockForced
 import TensorEngine.Proofs.SinkhornSensitivity.Conditional
 import TensorEngine.Proofs.SinkhornSensitivity.Constants
