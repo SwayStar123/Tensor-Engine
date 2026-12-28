@@ -2826,7 +2826,7 @@ INDEPENDENT_TOKENS = Stated(
 @dataclass(frozen=True)
 class DataLaw:
     """The data's own laws, a structural input of the first-step constants (`step_constants.step_constants`): not derivable
-    from the graph, so stated, and measured by a probe where they matter (as SOAP's spectral decay, todo P2.12).
+    from the graph, so stated, and measured by a probe where they matter (as SOAP's spectral decay).
 
     ``tokens``: the unigram law of the one-hot token inputs, i.i.d. over positions (None: uniform over the vocabulary).
     ``targets``: the law of the targets, drawn independently of the inputs (None: uniform, a *random target*: every use's

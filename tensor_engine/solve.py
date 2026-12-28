@@ -9089,7 +9089,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     seed = _EvalContext(d.graph, a, d.evaluated_factors)
     seed.low = {t: low[t.name] for t in d.graph.tensors.values() if (low or {}).get(t.name) is not None}
     seed.fell = fell
-    # open (todo O6): an onset state's regimes reach no derivation's stated list, as `Orders.stated` does not
+    # open: an onset state's regimes reach no derivation's stated list, as `Orders.stated` does not
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward, like=seed)
     if attained is not None:
         attained.update((t, (v, uncancelled(v, ctx.unattained_change.get(t))))
