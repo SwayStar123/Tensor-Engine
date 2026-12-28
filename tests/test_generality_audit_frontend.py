@@ -511,16 +511,11 @@ def _reduced_copied_back(how):
     return rendered(derive_for(traced.graph, ADAM))
 
 
-@pytest.fixture(scope="module")
-def implicit_broadcast():
-    return _reduced_copied_back("keepdim_implicit")
-
-
 @pytest.mark.parametrize("how", ["keepdim", "unsqueeze", "unsqueeze_implicit"])
-def test_copies_to_a_runtime_position_extent_are_positions(how, implicit_broadcast):
+def test_copies_to_a_runtime_position_extent_are_positions(how):
     """Copies to a runtime position extent that only an elementwise op with a full operand reads are that op's
     broadcast over positions, whether the reduced axis was kept or unsqueezed back."""
-    assert _reduced_copied_back(how) == implicit_broadcast
+    assert _reduced_copied_back(how) == _reduced_copied_back("keepdim_implicit")
 
 
 class _ChannelsFirstConditioned(nn.Module):
