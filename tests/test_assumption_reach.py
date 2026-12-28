@@ -88,19 +88,24 @@ def test_rests_on_raises_on_a_conflicting_duplicate_name():
 
 def test_rests_on_merges_a_joint_rule_stated_with_different_owners():
     """A joint rule (`assumptions.joint_rule`) names every owner and its reason on the derivation, only its own on each
-    rule; those copies are one assumption."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import PER_AXIS_PRODUCT_KEPT
-    from tensor_engine.model_zoo.models import readout_into_stack
-    d = derive_for(readout_into_stack(), SGD)
-    rules = parameterize(d, SGD)
-    stated = (*d.stated, *(item for rule in rules.values() for item in rule.assumes))
+    rule (`solve._held_stated`); those copies are one assumption. No small grid graph keeps a per-axis product since
+    102a13a1 certified readout_stack's joint rules, so two owners' kept verdicts are given to the shipped statement."""
+    from tensor_engine import solve
+    from tensor_engine.assumptions import PER_AXIS_PRODUCT_KEPT, Checked, Verdict
+    d, _ = derived("mlp2_relu", "sgd")
+    owners = sorted(d.params)[:2]
+    kept = replace(d, joint_optimality_unchecked=tuple(Verdict(Checked.KEPT, (name,), f"{name} kept")
+                                                       for name in owners))
+    held, by_param, _ = solve._held_stated(d.graph, kept)
+    kept = replace(kept, stated=(*d.stated, *held),
+                   param_stated={name: d.param_stated.get(name, ()) + by_param.get(name, ())
+                                 for name in {*d.param_stated, *by_param}})
+    rules = parameterize(kept, OPTIMIZERS["sgd"])
+    stated = (*kept.stated, *(item for rule in rules.values() for item in rule.assumes))
     copies = {s for s in stated if s.name == PER_AXIS_PRODUCT_KEPT.name}
-    assert len({s.reasons for s in copies}) > 1, copies
-    found = reach.rests_on(d, [rules])
-    owners = {name for s in d.stated if s.name == PER_AXIS_PRODUCT_KEPT.name for name in s.at}
+    assert len({s.reasons for s in copies}) == 3, copies       # the derivation's (both owners) and each owner's
     carriers = {name for name, rule in rules.items() if any(s.name == PER_AXIS_PRODUCT_KEPT.name for s in rule.assumes)}
-    assert found[PER_AXIS_PRODUCT_KEPT.name][1] == sorted(carriers) and owners <= carriers and owners
+    assert reach.rests_on(kept, [rules])[PER_AXIS_PRODUCT_KEPT.name][1] == sorted(carriers) == owners
 
 
 def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp_path, capsys):

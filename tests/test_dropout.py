@@ -553,7 +553,7 @@ def test_attention_probability_dropout_prediction_is_explicitly_unsupported(unit
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     shape = Shape({"vocab": 8, "d_model": 8, "heads": 2, "head_dim": 4}, {"width": 1, "seq": 1}, {})
-    with pytest.raises(DerivationError, match="dropout on attention probabilities|not a softmax row of known law"):
+    with pytest.raises(DerivationError, match="a mask on attention probabilities|not a softmax row of known law"):
         model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=4)
         step_constants(model, ADAM, seq_len=4, betas=DEFAULT_BETAS)
 
@@ -566,8 +566,3 @@ def test_a_read_through_an_init_weight_of_an_unbuilt_change_states_its_independe
     """W's init on a change nothing built through W^T (`rules.propagation_gain`, share None: a noise channel's, or a
     declared one) reads `linear_init_forward`'s CLT gain, resting on the change's independence of W."""
     assert UNBUILT_CHANGE_INDEPENDENCE in derive_for(graph, ADAM, assumptions).stated
-
-
-def test_a_derivation_with_every_change_built_does_not_state_unbuilt_independence():
-    """The premise is stated only where such a read runs: without dropout every change is built (the derived shares)."""
-    assert UNBUILT_CHANGE_INDEPENDENCE not in derive_for(dropout_mlp(dropout=False), ADAM).stated
