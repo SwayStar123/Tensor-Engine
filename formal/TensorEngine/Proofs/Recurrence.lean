@@ -14,22 +14,13 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Recurrence.Backward
 import TensorEngine.Proofs.Recurrence.DecayWeights
 import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
 
 open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
-
-namespace RecurrenceProofs
-
-/-- The line t ↦ x + t dx has derivative dx at 0. -/
-lemma line_hasDerivAt (x dx : ℝ) : HasDerivAt (fun t : ℝ => x + t * dx) dx 0 := by
-  simpa using ((hasDerivAt_id (0 : ℝ)).mul_const dx).const_add x
-
-end RecurrenceProofs
-
-open RecurrenceProofs
 
 /-! ### delta_rule_unroll -/
 
@@ -81,36 +72,27 @@ theorem delta_rule_contraction_scaling_holds : delta_rule_contraction_scaling :=
 
 /-! ### delta_rule_state_bound -/
 
+/-- The chain bound in its norm form (`Chain.norm_chain`): forcing ‖w_{t-1}‖ ≤ b at t ≥ 1, ratio a. -/
 theorem delta_rule_state_bound_identity_holds : delta_rule_state_bound_identity := by
   intro E _ A w S a b ha hA hw h0 hS
-  have hb : 0 ≤ b := (norm_nonneg _).trans (hw 0)
-  have h1 : ∀ t, ‖S t‖ ≤ b * ∑ i ∈ Finset.range t, a ^ i := by
-    intro t
-    induction t with
-    | zero => simp [h0]
-    | succ t ih =>
-      rw [hS, Finset.sum_range_succ', pow_zero]
-      have hsh : ∑ i ∈ Finset.range t, a ^ (i + 1) = a * ∑ i ∈ Finset.range t, a ^ i := by
-        rw [Finset.mul_sum]
-        exact Finset.sum_congr rfl fun i _ => by ring
-      calc ‖A t (S t) + w t‖ ≤ ‖A t (S t)‖ + ‖w t‖ := norm_add_le _ _
-        _ ≤ a * ‖S t‖ + b := add_le_add (hA t _) (hw t)
-        _ ≤ a * (b * ∑ i ∈ Finset.range t, a ^ i) + b := by gcongr
-        _ = b * (∑ i ∈ Finset.range t, a ^ (i + 1) + 1) := by rw [hsh]; ring
-  refine ⟨h1, fun ha1 t => ?_, fun ha1 t => ?_⟩
-  · have hgeom : ∑ i ∈ Finset.range t, a ^ i ≤ 1 / (1 - a) := by
-      rw [le_div_iff₀ (by linarith), geom_sum_mul_neg]
-      have : 0 ≤ a ^ t := pow_nonneg ha t
-      linarith
-    calc ‖S t‖ ≤ b * ∑ i ∈ Finset.range t, a ^ i := h1 t
-      _ ≤ b * (1 / (1 - a)) := mul_le_mul_of_nonneg_left hgeom hb
-      _ = b / (1 - a) := mul_one_div b _
-  · have hsum : ∑ i ∈ Finset.range t, a ^ i ≤ t := by
-      calc ∑ i ∈ Finset.range t, a ^ i ≤ ∑ _i ∈ Finset.range t, (1 : ℝ) :=
-            Finset.sum_le_sum fun i _ => pow_le_one₀ ha ha1
-        _ = t := by simp
-    calc ‖S t‖ ≤ b * ∑ i ∈ Finset.range t, a ^ i := h1 t
-      _ ≤ b * t := mul_le_mul_of_nonneg_left hsum hb
+  have hf : ∀ t, 0 ≤ (if t = 0 then 0 else ‖w (t - 1)‖) ∧ (if t = 0 then 0 else ‖w (t - 1)‖) ≤ b := fun t => by
+    split_ifs
+    · exact ⟨le_rfl, (norm_nonneg _).trans (hw 0)⟩
+    · exact ⟨norm_nonneg _, hw _⟩
+  have hc := Chain.norm_chain (fun _ => ha) hA h0 hS
+  refine ⟨fun t => (hc t).trans ?_, fun ha1 t => (hc t).trans (Chain.contractive (fun _ => ⟨ha, le_rfl⟩) ha1 hf),
+    fun ha1 t => (hc t).trans ((Chain.marginal (fun _ => ⟨ha, ha1⟩) fun s => (hf s).1).trans ?_)⟩
+  · calc Chain.response (fun _ => a) (fun t => if t = 0 then 0 else ‖w (t - 1)‖) t
+          = ∑ i ∈ Finset.range t, a ^ (t - (i + 1)) * ‖w i‖ := by
+            rw [Chain.response, Finset.sum_range_succ']
+            simp
+      _ ≤ ∑ i ∈ Finset.range t, b * a ^ (t - 1 - i) := Finset.sum_le_sum fun i _ => by
+            rw [show t - (i + 1) = t - 1 - i by omega, mul_comm b]
+            exact mul_le_mul_of_nonneg_left (hw i) (pow_nonneg ha _)
+      _ = b * ∑ i ∈ Finset.range t, a ^ i := by
+            rw [← Finset.mul_sum, Finset.sum_range_reflect (fun i => a ^ i) t]
+  · rw [Finset.sum_range_succ']
+    simpa [mul_comm] using Finset.sum_le_sum fun s (_ : s ∈ Finset.range t) => hw s
 
 theorem delta_rule_state_bound_scaling_holds : delta_rule_state_bound_scaling := by
   intro N μ ω hN
@@ -135,15 +117,15 @@ theorem delta_rule_readout_moment_scaling_holds : delta_rule_readout_moment_scal
 
 /-! ### delta_rule_backward_query -/
 
+open Chain.Reverse in
+/-- The read q ↦ Sᵀq as a rank-one pairing ⟨q doᵀ, S⟩ (`pair_jet`). -/
 theorem delta_rule_backward_query_identity_holds : delta_rule_backward_query_identity := by
   refine ⟨fun n m S q u dout => ?_, fun n m T β v P dout i => ?_⟩
-  · have hterm : ∀ j, HasDerivAt (fun τ : ℝ => dout j * ∑ i, (q i + τ * u i) * S i j)
-        (dout j * ∑ i, u i * S i j) 0 := fun j =>
-      (HasDerivAt.fun_sum fun i _ => (line_hasDerivAt (q i) (u i)).mul_const (S i j)).const_mul (dout j)
-    refine (HasDerivAt.fun_sum fun j _ => hterm j).congr_deriv ?_
-    simp only [Finset.mul_sum, Finset.sum_mul]
-    rw [Finset.sum_comm]
-    exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+  · have hj : Jet (fun z => rank (fun i => q i + z * u i) dout)
+        (rank u dout) := fun i j => (line q u i).mul_const (dout j)
+    exact ((pair_jet hj (fixed S)).congr_deriv (by
+      rw [pair_zero, add_zero, rank_proj]; rfl)).congr_of_eventuallyEq
+      (Filter.Eventually.of_forall fun z => (rank_probe _ dout S).symm)
   · simp only [Finset.sum_mul, Finset.mul_sum]
     rw [Finset.sum_comm]
     exact Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun j _ => by ring
@@ -156,20 +138,17 @@ theorem delta_rule_backward_query_scaling_holds : delta_rule_backward_query_scal
 
 /-! ### delta_rule_backward_value -/
 
+open Chain.Reverse in
+/-- The unrolled read o = c v is an affine step in v; its pullback is cᵀ (`affine`). -/
 theorem delta_rule_backward_value_identity_holds : delta_rule_backward_value_identity := by
   intro T m c v u dout
-  have hterm : ∀ t j, HasDerivAt (fun τ : ℝ => dout t j * ∑ s, c t s * (v s j + τ * u s j))
-      (dout t j * ∑ s, c t s * u s j) 0 := fun t j =>
-    (HasDerivAt.fun_sum fun s _ => (line_hasDerivAt (v s j) (u s j)).const_mul (c t s)).const_mul (dout t j)
-  refine (HasDerivAt.fun_sum fun t _ => HasDerivAt.fun_sum fun j _ => hterm t j).congr_deriv ?_
-  simp only [Finset.mul_sum, Finset.sum_mul]
-  calc ∑ t, ∑ j, ∑ s, dout t j * (c t s * u s j)
-      = ∑ t, ∑ s, ∑ j, dout t j * (c t s * u s j) := Finset.sum_congr rfl fun t _ => Finset.sum_comm
-    _ = ∑ s, ∑ t, ∑ j, dout t j * (c t s * u s j) := Finset.sum_comm
-    _ = ∑ s, ∑ j, ∑ t, dout t j * (c t s * u s j) := Finset.sum_congr rfl fun s _ => Finset.sum_comm
-    _ = ∑ s, ∑ j, ∑ t, c t s * dout t j * u s j :=
-        Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun j _ =>
-          Finset.sum_congr rfl fun t _ => by ring
+  obtain ⟨Y, hy, hp⟩ := affine (fixed c) (fixed 0) _ _
+    fun s => line (v s) (u s)
+  refine ((pair_jet (fixed dout) hy).congr_deriv ?_).congr_of_eventuallyEq
+    (Filter.Eventually.of_forall fun z => ?_)
+  · simp [hp]
+    rfl
+  · simp [pair, mm]
 
 theorem delta_rule_backward_value_scaling_holds : delta_rule_backward_value_scaling := by
   intro N b ξq ξk γ gk gm hN
@@ -179,57 +158,22 @@ theorem delta_rule_backward_value_scaling_holds : delta_rule_backward_value_scal
 
 /-! ### delta_rule_backward_key -/
 
+/-- (x - y)² ≤ 2 (x² + y²): a gradient's two paths bound it up to a constant. -/
+lemma split_sq (x y : ℝ) : (x - y) ^ 2 ≤ 2 * (x ^ 2 + y ^ 2) := by nlinarith [sq_nonneg (x + y)]
+
+open Chain.Reverse in
+/-- The rank-one step's key share (`rank_one`). -/
 theorem delta_rule_backward_key_identity_holds : delta_rule_backward_key_identity := by
   intro n m e β α k u v S G
-  refine ⟨?_, fun i => ?_⟩
-  · have hterm : ∀ i j, HasDerivAt (fun τ : ℝ => G i j *
-        (α i * S i j - e * β * (k i + τ * u i) * ∑ l, (k l + τ * u l) * (α l * S l j) + β * (k i + τ * u i) * v j))
-        (G i j * (β * u i * v j
-          - e * β * (u i * ∑ l, k l * (α l * S l j) + k i * ∑ l, u l * (α l * S l j)))) 0 := by
-      intro i j
-      have hs : HasDerivAt (fun τ : ℝ => ∑ l, (k l + τ * u l) * (α l * S l j)) (∑ l, u l * (α l * S l j)) 0 :=
-        HasDerivAt.fun_sum fun l _ => (line_hasDerivAt (k l) (u l)).mul_const (α l * S l j)
-      have hp := ((line_hasDerivAt (k i) (u i)).const_mul (e * β)).fun_mul hs
-      have hq := ((line_hasDerivAt (k i) (u i)).const_mul β).mul_const (v j)
-      have h := (((hasDerivAt_const (0 : ℝ) (α i * S i j)).sub hp).add hq).const_mul (G i j)
-      convert h using 1
-      simp only [zero_mul, add_zero]
-      ring
-    refine (HasDerivAt.fun_sum fun i _ => HasDerivAt.fun_sum fun j _ => hterm i j).congr_deriv ?_
-    -- split the derivative into its write, erasure-by-u_i and erasure-by-u_l parts
-    have hA : ∑ i, ∑ j, G i j * (β * u i * v j) = ∑ i, (β * ∑ j, G i j * v j) * u i := by
-      refine Finset.sum_congr rfl fun i _ => ?_
-      rw [Finset.mul_sum, Finset.sum_mul]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    have hB : ∑ i, ∑ j, G i j * (e * β * (u i * ∑ l, k l * (α l * S l j)))
-        = ∑ i, (e * β * ∑ j, G i j * ∑ l, k l * (α l * S l j)) * u i := by
-      refine Finset.sum_congr rfl fun i _ => ?_
-      rw [Finset.mul_sum, Finset.sum_mul]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    have hC : ∑ i, ∑ j, G i j * (e * β * (k i * ∑ l, u l * (α l * S l j)))
-        = ∑ i, (e * β * (α i * ∑ j, S i j * ∑ l, G l j * k l)) * u i := by
-      simp only [Finset.mul_sum, Finset.sum_mul]
-      calc ∑ i, ∑ j, ∑ l, G i j * (e * β * (k i * (u l * (α l * S l j))))
-          = ∑ i, ∑ l, ∑ j, G i j * (e * β * (k i * (u l * (α l * S l j)))) :=
-            Finset.sum_congr rfl fun i _ => Finset.sum_comm
-        _ = ∑ l, ∑ i, ∑ j, G i j * (e * β * (k i * (u l * (α l * S l j)))) := Finset.sum_comm
-        _ = ∑ l, ∑ j, ∑ i, G i j * (e * β * (k i * (u l * (α l * S l j)))) :=
-            Finset.sum_congr rfl fun l _ => Finset.sum_comm
-        _ = ∑ l, ∑ j, ∑ i, e * β * (α l * (S l j * (G i j * k i))) * u l :=
-            Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun j _ =>
-              Finset.sum_congr rfl fun i _ => by ring
-    have hsplit : ∀ i j, G i j * (β * u i * v j
-          - e * β * (u i * ∑ l, k l * (α l * S l j) + k i * ∑ l, u l * (α l * S l j)))
-        = G i j * (β * u i * v j) - G i j * (e * β * (u i * ∑ l, k l * (α l * S l j)))
-          - G i j * (e * β * (k i * ∑ l, u l * (α l * S l j))) := fun i j => by ring
-    have hrhs : ∀ i, (β * ∑ j, G i j * v j
-          - e * β * (∑ j, G i j * ∑ l, k l * (α l * S l j) + α i * ∑ j, S i j * ∑ l, G l j * k l)) * u i
-        = (β * ∑ j, G i j * v j) * u i - (e * β * ∑ j, G i j * ∑ l, k l * (α l * S l j)) * u i
-          - (e * β * (α i * ∑ j, S i j * ∑ l, G l j * k l)) * u i := fun i => by ring
-    simp only [hsplit, hrhs, Finset.sum_sub_distrib]
-    rw [hA, hB, hC]
-  · nlinarith [sq_nonneg (β * ∑ j, G i j * v j
-      + e * β * (∑ j, G i j * ∑ l, k l * (α l * S l j) + α i * ∑ j, S i j * ∑ l, G l j * k l))]
+  refine ⟨(frozen S G e (vfixed α) (line k u) (vfixed v)
+    (hasDerivAt_const (0 : ℝ) β)).congr_deriv ?_, fun _ => split_sq _ _⟩
+  simp only [slots, proj, probe, rows, dotProduct,
+    eraseT, rank, Pi.sub_apply, Pi.smul_apply, smul_eq_mul, Pi.zero_apply, zero_mul,
+    mul_zero, Finset.sum_const_zero, zero_add, add_zero]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  simp only [Finset.mul_sum, mul_sub, mul_add, sub_mul, add_mul, Finset.sum_sub_distrib]
+  simp only [mul_comm, mul_left_comm]
+  ring
 
 theorem delta_rule_backward_key_scaling_holds : delta_rule_backward_key_scaling := by
   intro N b ξq ξk ξv γ gv gk gm hN
@@ -243,30 +187,21 @@ theorem delta_rule_backward_key_scaling_holds : delta_rule_backward_key_scaling 
 
 /-! ### delta_rule_backward_beta -/
 
+open Chain.Reverse in
+/-- The rank-one step's write-strength share: the residual paired with Gᵀk (`rank_one`). -/
 theorem delta_rule_backward_beta_identity_holds : delta_rule_backward_beta_identity := by
   intro n m e β α k v S G
-  refine ⟨?_, ?_⟩
-  · have hterm : ∀ i j, HasDerivAt (fun τ : ℝ => G i j *
-        (α i * S i j - e * (β + τ) * k i * ∑ l, k l * (α l * S l j) + (β + τ) * k i * v j))
-        (G i j * (k i * v j - e * k i * ∑ l, k l * (α l * S l j))) 0 := by
-      intro i j
-      have hb : HasDerivAt (fun τ : ℝ => β + τ) 1 0 := by
-        simpa using (hasDerivAt_id (0 : ℝ)).const_add β
-      have hp := ((hb.const_mul e).mul_const (k i)).mul_const (∑ l, k l * (α l * S l j))
-      have hq := (hb.mul_const (k i)).mul_const (v j)
-      have h := (((hasDerivAt_const (0 : ℝ) (α i * S i j)).sub hp).add hq).const_mul (G i j)
-      convert h using 1
-      ring
-    exact HasDerivAt.fun_sum fun i _ => HasDerivAt.fun_sum fun j _ => hterm i j
-  · have hsplit : ∑ i, ∑ j, G i j * (k i * v j - e * k i * ∑ l, k l * (α l * S l j))
-        = ∑ i, ∑ j, G i j * (k i * v j) - ∑ i, ∑ j, G i j * (e * k i * ∑ l, k l * (α l * S l j)) := by
-      rw [← Finset.sum_sub_distrib]
-      refine Finset.sum_congr rfl fun i _ => ?_
-      rw [← Finset.sum_sub_distrib]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    rw [hsplit]
-    nlinarith [sq_nonneg (∑ i, ∑ j, G i j * (k i * v j)
-      + ∑ i, ∑ j, G i j * (e * k i * ∑ l, k l * (α l * S l j)))]
+  have hb : HasDerivAt (fun z : ℝ => β + z) 1 0 := by simpa using (hasDerivAt_id (0 : ℝ)).const_add β
+  refine ⟨(frozen S G e (vfixed α) (vfixed k) (vfixed v)
+    hb).congr_deriv ?_, ?_⟩
+  · simp only [slots, proj, probe, rows, dotProduct,
+      eraseT, rank, Pi.sub_apply, Pi.smul_apply, smul_eq_mul, Pi.zero_apply, zero_mul,
+      mul_zero, Finset.sum_const_zero, zero_add, add_zero, one_mul]
+    simp only [Finset.sum_mul]
+    conv_lhs => rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+  · simp only [mul_sub, Finset.sum_sub_distrib]
+    exact split_sq _ _
 
 theorem delta_rule_backward_beta_scaling_holds : delta_rule_backward_beta_scaling := by
   intro N b ξq ξk ξv γ gk gv gm hN
@@ -280,52 +215,21 @@ theorem delta_rule_backward_beta_scaling_holds : delta_rule_backward_beta_scalin
 
 /-! ### delta_rule_backward_decay -/
 
+open Chain.Reverse in
+/-- The rank-one step's decay share: the old state against the post-erasure cotangent (`rank_one`). -/
 theorem delta_rule_backward_decay_identity_holds : delta_rule_backward_decay_identity := by
   intro n m e β α k u v S G
-  refine ⟨?_, fun i => ?_⟩
-  · have hterm : ∀ i j, HasDerivAt (fun τ : ℝ => G i j *
-        ((α i + τ * u i) * S i j - e * β * k i * ∑ l, k l * ((α l + τ * u l) * S l j) + β * k i * v j))
-        (G i j * (u i * S i j - e * β * k i * ∑ l, k l * (u l * S l j))) 0 := by
-      intro i j
-      have hs : HasDerivAt (fun τ : ℝ => ∑ l, k l * ((α l + τ * u l) * S l j)) (∑ l, k l * (u l * S l j)) 0 :=
-        HasDerivAt.fun_sum fun l _ => ((line_hasDerivAt (α l) (u l)).mul_const (S l j)).const_mul (k l)
-      have h := ((((line_hasDerivAt (α i) (u i)).mul_const (S i j)).sub (hs.const_mul (e * β * k i))).add
-        (hasDerivAt_const (0 : ℝ) (β * k i * v j))).const_mul (G i j)
-      convert h using 1
-      ring
-    refine (HasDerivAt.fun_sum fun i _ => HasDerivAt.fun_sum fun j _ => hterm i j).congr_deriv ?_
-    have hA : ∑ i, ∑ j, G i j * (u i * S i j) = ∑ i, u i * ∑ j, S i j * G i j := by
-      refine Finset.sum_congr rfl fun i _ => ?_
-      rw [Finset.mul_sum]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    have hB : ∑ i, ∑ j, G i j * (e * β * k i * ∑ l, k l * (u l * S l j))
-        = ∑ i, u i * ∑ j, S i j * (e * β * k i * ∑ l, k l * G l j) := by
-      simp only [Finset.mul_sum]
-      calc ∑ i, ∑ j, ∑ l, G i j * (e * β * k i * (k l * (u l * S l j)))
-          = ∑ i, ∑ l, ∑ j, G i j * (e * β * k i * (k l * (u l * S l j))) :=
-            Finset.sum_congr rfl fun i _ => Finset.sum_comm
-        _ = ∑ l, ∑ i, ∑ j, G i j * (e * β * k i * (k l * (u l * S l j))) := Finset.sum_comm
-        _ = ∑ l, ∑ j, ∑ i, G i j * (e * β * k i * (k l * (u l * S l j))) :=
-            Finset.sum_congr rfl fun l _ => Finset.sum_comm
-        _ = ∑ l, ∑ j, ∑ i, u l * (S l j * (e * β * k l * (k i * G i j))) :=
-            Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun j _ =>
-              Finset.sum_congr rfl fun i _ => by ring
-    have hsplit : ∀ i j, G i j * (u i * S i j - e * β * k i * ∑ l, k l * (u l * S l j))
-        = G i j * (u i * S i j) - G i j * (e * β * k i * ∑ l, k l * (u l * S l j)) := fun i j => by ring
-    have hrhs : ∀ i, u i * ∑ j, S i j * (G i j - e * β * k i * ∑ l, k l * G l j)
-        = u i * ∑ j, S i j * G i j - u i * ∑ j, S i j * (e * β * k i * ∑ l, k l * G l j) := by
-      intro i
-      rw [← mul_sub, ← Finset.sum_sub_distrib]
-      congr 1
-      exact Finset.sum_congr rfl fun j _ => by ring
-    simp only [hsplit, hrhs, Finset.sum_sub_distrib]
-    rw [hA, hB]
-  · have hsplit : ∑ j, S i j * (G i j - e * β * k i * ∑ l, k l * G l j)
-        = ∑ j, S i j * G i j - e * β * k i * ∑ j, S i j * ∑ l, k l * G l j := by
-      rw [Finset.mul_sum, ← Finset.sum_sub_distrib]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    rw [hsplit]
-    nlinarith [sq_nonneg (∑ j, S i j * G i j + e * β * k i * ∑ j, S i j * ∑ l, k l * G l j)]
+  refine ⟨(frozen S G e (line α u) (vfixed k) (vfixed v)
+    (hasDerivAt_const (0 : ℝ) β)).congr_deriv ?_, fun i => ?_⟩
+  · simp only [slots, proj, probe, rows, dotProduct,
+      eraseT, rank, Pi.sub_apply, Pi.smul_apply, smul_eq_mul, Pi.zero_apply, zero_mul,
+      mul_zero, Finset.sum_const_zero, add_zero]
+    exact Finset.sum_congr rfl fun i _ => by simp only [mul_assoc]
+  · simp only [mul_sub, Finset.sum_sub_distrib, Finset.mul_sum]
+    have h : ∑ j, ∑ l, S i j * (e * β * k i * (k l * G l j)) = ∑ j, ∑ l, e * β * k i * (S i j * (k l * G l j)) :=
+      Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun l _ => by ring
+    rw [h]
+    exact split_sq _ _
 
 theorem delta_rule_backward_decay_scaling_holds : delta_rule_backward_decay_scaling := by
   intro N b ξq ξk ξv γ gv gk gm gc hN

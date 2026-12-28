@@ -26,6 +26,7 @@ import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
 import TensorEngine.Core.Fold
 import TensorEngine.Core.MehlerApi
+import TensorEngine.Core.Memory
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
@@ -133,6 +134,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Premises.discharge_sound", "TensorEngine.Core.Premises.room_sound",
      "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
      "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
+   ("chain.memory", ["TensorEngine.Core.Memory.memory_sound"]),
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
@@ -233,6 +235,7 @@ def query (request : String) : Except String String :=
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
     | some "premise" => Premises.run.run' tokens.tail
+    | some "chain.memory" => Memory.run.run' tokens.tail
     | some "copies" => Copy.run.run' tokens.tail
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail

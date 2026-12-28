@@ -444,7 +444,7 @@ _DW_H2 = "(∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) ^ 2)"
 
 DELTA_RULE_DECAY_WEIGHTS = Claim(
     name="delta_rule_decay_weights",
-    used_by=("primitives.delta_rule.effective_memory (the decay horizon, read Theta(1) in the memory's min: the "
+    used_by=("defn.chain.factor (a gate factor's gap: its horizon, read Theta(1) in the chain memory's min: the "
              "weights' sum over their per-position bound, which the aligned memory sum reads, is at most "
              "1 / (1 - rho) for an erasing or non-erasing scan and a scalar or per-channel decay; their squares' "
              "sum, which the independent sum reads, is bounded in the same aligned units B^2, so in a random-key "
@@ -542,7 +542,7 @@ _WE_SQUARES = "∑ s : Fin T, (if s ≤ t then (β s * " + _WE_X + ") ^ 2 else 0
 
 DELTA_RULE_STATE_CAP = Claim(
     name="delta_rule_state_cap",
-    used_by=("primitives.delta_rule.effective_memory (the erasure horizon: for any keys and uniformly in T the "
+    used_by=("defn.chain.factor (an erasure factor's horizon dk: for any keys and uniformly in T the "
              "read's squared weights, the independent memory sum, are at most C ||q||^2; at a constant write "
              "strength b and key norm^2 c, that is dk / h times one random-key position's b^2 c ||q||^2 / dk, the "
              "count dk being that unit convention. The aligned count is not covered: the energy cap only gives "
@@ -648,6 +648,8 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"DeltaMemory.{name}" for name in (
     "shared_projection_state_floor", "shared_projection_read_moment", "shared_projection_witness",
     "shared_projection_read_witness", "erasure_state_energy", "erasure_state_energy_witness",
     "erasure_predict_sigma", "erasure_predict_sigma_witness", "erase_step_mean", "erase_step_mean_witness"))
+# the reverse chain rule and its delta-rule instance on the executed scan (the backward claims' adjoint G_s)
+EXTRA_THEOREMS += tuple(f"Chain.Reverse.{name}" for name in ("gradient", "affine_gradient", "adjoint_bound", "scan"))
 
 # Attainment of the terms the delta_rule / shortconv / bounded_decay rules return (`positivity.ATTAINS`; keys as the
 # instrumentation of tests/test_claims_positivity.py derives them).

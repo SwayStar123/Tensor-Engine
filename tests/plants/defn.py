@@ -8,7 +8,7 @@ import numpy as np
 import torch
 
 from tensor_engine import core
-from tensor_engine.defn import counts, laws, pointwise, reads, scalar, selection, term
+from tensor_engine.defn import chain, counts, laws, pointwise, reads, scalar, selection, term
 from tensor_engine.defn.constants import _Abstract, _UnsupportedTerm
 from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
@@ -488,3 +488,18 @@ def _unit_power(n):
 
 PLANTS["tensor_engine.defn.regions:_unit"] = Plant(
     lambda: _unit_power(2**18), lambda: _unit_power(2), raises=DerivationError, core=True)
+
+
+def _chain_memory(built: bool, count: int = 1):
+    """An erasing chain's effective count over ``count`` growing positions, the core reported built or not."""
+    with mock.patch.object(core, "available", lambda: built):
+        return chain.memory(Mono.of(seq=count), [chain.Erase], Mono.of(width=1))
+
+
+PLANTS["tensor_engine.defn.chain:memory"] = (
+    Plant(lambda: _chain_memory(False), lambda: _chain_memory(True), raises=DerivationError, core=True),
+    Plant(lambda: _chain_memory(True, -1), lambda: _chain_memory(True), raises=DerivationError, core=True))
+# a factor instance (`chain.split`'s) is not a kind: refused, never credited an erasure's horizon
+PLANTS["tensor_engine.defn.chain:factor"] = Plant(
+    lambda: chain.factor(chain.Gate(term.Input((), 0)), Mono()), lambda: chain.factor(chain.Gate, Mono()),
+    raises=DerivationError)
