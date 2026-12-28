@@ -22,7 +22,7 @@ from ..exponents import ONE
 from ..assumptions import DRAW_ACTION, STEP_ATTAINMENT, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import bounds, contractions, memo, program, structure, term
-from .canonical import canonical, number
+from .canonical import canonical, number, rebuild
 from .mask import Inverted
 from .program import Reading, require
 
@@ -521,29 +521,35 @@ def _instruction(t, visit, local, region, widen):
     require(False, t, "a value and finite-change bound outside a supported arithmetic instruction")
 
 
-def _copied(a, labels):
+def _copied(a, labels, shared):
     """An operand missing feature axes of a pointwise result read the same along each, as torch broadcasts (`Bc`)."""
     for axis in (l for l in labels if l not in a.labels):
-        a = term.move(tuple(l for l in labels if l in a.labels or l == axis), term.Bc(axis, axis.dim), a)
+        out = tuple(l for l in labels if l in a.labels or l == axis)
+        if (a, out) not in shared:
+            shared[a, out] = term.move(out, term.Bc(axis, axis.dim), a)
+        a = shared[a, out]
     return a
 
 
-def _matched(fn, a, b, labels):
-    """Graph arithmetic on matching ports: missing feature axes copied, a quotient the product with the reciprocal."""
+def _matched(fn, a, b, labels, shared):
+    """Graph arithmetic on matching ports: missing feature axes copied, a quotient the product with the reciprocal.
+    ``shared`` keeps one reciprocal and one copy per operand, as the value they replace is one."""
     if fn == "div":
-        b, fn = term.Co(b.labels, "div", (term.Const((), 1.0), b)), "mul"
-    return term.Co(labels, fn, (_copied(a, labels), _copied(b, labels)))
+        if b not in shared:
+            shared[b] = term.Co(b.labels, "div", (term.Const((), 1.0), b))
+        b, fn = shared[b], "mul"
+    return term.Co(labels, fn, (_copied(a, labels, shared), _copied(b, labels, shared)))
 
 
-def _broadcast(fn, a, b, labels):
+def _broadcast(fn, a, b, labels, shared):
     """`_matched` on computed operands, checked equal to the original instruction; None where it changes nothing
     or the ports would still differ."""
-    computed = (term.Co, term.Red, term.Ein, term.Input, term.Move)
+    computed = (term.Co, term.Red, term.Ein, term.Input, term.Move, term.Stop)
     if a.labels == b.labels or not all(
             isinstance(x, computed) and all(l.sort == term.FEATURE for l in labels if l not in x.labels)
             for x in (a, b)):
         return None
-    wide = _matched(fn, a, b, labels)
+    wide = _matched(fn, a, b, labels, shared)
     if any(x.labels != labels for x in wide.args):
         return None
     from .. import core
@@ -561,7 +567,7 @@ def _equal(fn, a, b, labels):
     ports = term.Input(a, 0), term.Input(b, 1)
     op = SimpleNamespace(inputs=tuple(SimpleNamespace(dims=program.dims(p)) for p in ports),
                          output=SimpleNamespace(dims=tuple(l.dim for l in labels if l.sort == term.FEATURE)), attrs={})
-    wires = (valued(op, term.Defn(x), "")[0] for x in (term.Co(labels, fn, ports), _matched(fn, *ports, labels)))
+    wires = (valued(op, term.Defn(x), "")[0] for x in (term.Co(labels, fn, ports), _matched(fn, *ports, labels, {})))
     return core.equivalent(*wires)
 
 
@@ -603,8 +609,37 @@ def _tables(root):
     return tables
 
 
+class _Widen(Exception):
+    """An instruction of the source tree that the generic arithmetic reader needs in its broadcast form."""
+
+    def __init__(self, node):
+        self.node = node
+
+
+def _widened(root, wide):
+    """``root`` with every instruction of ``wide`` broadcast, and each rebuilt node's node of ``root``."""
+    new, origin, shared = {}, {}, {}
+    for x in term.walk(root, bodies=False):
+        node = rebuild(x, new) if any(new.get(a, a) is not a for a in term.children(x)) else x
+        if x in wide:
+            node = _broadcast(x.fn, *node.args, x.labels, shared)
+        new[x], origin[node] = node, x
+    return new[root], origin
+
+
 def read(t: term.Term, *, local=False, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
+    wide = set()
+    while True:
+        # Re-read from the source: the proposal and every parent see the same broadcast instruction.
+        source, origin = _widened(t, wide) if wide else (t, {})
+        try:
+            return _read(source, local, declared)
+        except _Widen as error:
+            wide.add(origin.get(error.node, error.node))
+
+
+def _read(t, local, declared):
     from . import regions
     regions.validate_inputs(t)
     ports, paths = regions.registry_paths(t)
@@ -613,6 +648,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     bounded = set()
     # The correspondence wire can name only one stored weight. Never reorder across allocations.
     nodes = term.walk(t)
+    instructions = set(term.walk(t, bodies=False))    # those `_widened` can rewrite
     scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
     if not scoped:
         proposal = canonical(t, sources=sources, port=_peer_source)
@@ -659,31 +695,15 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         return Reading(node, (operand,), regions.builder(original, operand.source), chart)
 
     def widen(node):
-        """The broadcast form of graph arithmetic, built alike over the proposal's operands and the source's."""
+        """The broadcast form of graph arithmetic: of the source instruction, by reading again."""
         original = sources.get(node, node)
-        if not isinstance(original, term.Co) or node.args[1] in tables or original.fn not in (node.fn, "div"):
-            return node
-        mirrored = _broadcast(original.fn, *original.args, node.labels)
-        pair = tuple(sources.get(a, a) for a in node.args)
-        ordered = node.args if pair[0] is original.args[0] else node.args[::-1]
-        if mirrored is None or sources.get(ordered[0], ordered[0]) is not original.args[0]:
-            return node
-        # A quotient the proposal already wrote as a product (x * rsqrt v for x / sqrt v) is only copied.
-        wide = (_matched(node.fn, *ordered, node.labels) if node.fn == original.fn else
-                term.Co(node.labels, node.fn, tuple(_copied(a, node.labels) for a in ordered)))
-        made = list(zip(wide.args, mirrored.args))
-        while made:
-            x, y = made.pop()
-            if x in ordered or number(x) is not None:
-                sources.setdefault(x, y)
-                continue
-            sources[x] = y
-            made.extend(zip(x.args, y.args))
-            if isinstance(x, term.Co):
-                base, = (a for a in x.args if number(a) is None)
-                cuts[x] = cuts.get(base, base)  # a reciprocal joins its operand's region
-        sources[node] = sources[wide] = mirrored
-        return wide
+        if original not in instructions:    # an intermediate of the proposal's reassociation has no source
+            return _broadcast(node.fn, *node.args, node.labels, {}) or node
+        if (isinstance(original, term.Co) and original.attr is None and original.fn in ("add", "sub", "mul", "div")
+                and not any(a in tables for a in original.args)
+                and _broadcast(original.fn, *original.args, original.labels, {}) is not None):
+            raise _Widen(original)
+        return node
 
     def visit(node):
         if local and node in known and isinstance(node, term.Co) and node not in tables:

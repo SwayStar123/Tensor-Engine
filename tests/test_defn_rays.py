@@ -68,6 +68,53 @@ def test_quadratic_coefficients(case):
     assert _coefficients(g, g.define(t.Defn(out), [h], "probe")) == _coefficients(ref, y)
 
 
+def _centred(x, mean):
+    return co("sub", x, mean)
+
+
+def _quotients(fn, x, divisor, again):
+    return co("add", co(fn, x, divisor()), co(fn, co("tanh", x), again))
+
+
+# Each broadcast spelling against the same graph with its broadcasts written out.
+@pytest.mark.parametrize("case", ["root", "squashed_parent", "shifted_parent", "negated_addend", "shared_quotient",
+                                  "shared_reciprocal", "respelt_quotient", "stopped_operand"])
+def test_broadcast_coefficients_below_any_parent(case):
+    def written(explicit):
+        g, h, x = _problem()
+        axes = x.labels[2:]
+
+        def copied(a):
+            return t.move(x.labels, t.Bc(axes[0], axes[0].dim), a) if explicit else a
+
+        mean = red("mean", axes, x)
+        if case == "stopped_operand":
+            mean = t.Stop(mean)
+        if case.endswith(("quotient", "reciprocal")):
+            v = co("add", red("mean", axes, co("sq", x)), c(1e-6))
+            fn = "mul" if case == "shared_reciprocal" else "div"
+            if explicit:
+                inverse = copied(co("rsqrt", v))
+                out = co("add", co("mul", x, inverse), co("mul", co("tanh", x), inverse))
+            else:
+                def divisor():
+                    return co("sqrt" if fn == "div" else "rsqrt", v)
+                once = divisor()
+                out = _quotients(fn, x, lambda: once, divisor() if case == "respelt_quotient" else once)
+        elif case == "negated_addend" and not explicit:
+            out = co("add", x, co("neg", mean))
+        else:
+            out = _centred(x, copied(mean))
+            if case == "squashed_parent":
+                out = co("tanh", out)
+            if case == "shifted_parent":
+                out = co("sin", co("add", out, co("tanh", x)))
+        return _coefficients(g, g.define(t.Defn(out), [h], "probe"))
+
+    # Coefficients and numeric scales; the statements name probes, which the spellings number differently.
+    assert written(False)[:2] == written(True)[:2]
+
+
 # Without a positive floor the reciprocal has no chart on the whole half-line; a max reduction has no moment law.
 # (powermean4 and mean_abs_norm, with a floor, chart but refuse at onset: tests/generality_known_failures.txt.)
 @pytest.mark.parametrize("case", ["pow4", "mean_abs", "max_norm", "max_neg", "two_axis_max"])
