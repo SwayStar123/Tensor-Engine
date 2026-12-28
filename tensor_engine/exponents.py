@@ -235,6 +235,11 @@ def is_mono(x) -> bool:
     return isinstance(x, Mono)
 
 
+def same_type(a, b) -> bool:
+    """Whether ``a`` and ``b`` have one type: a structural comparison's type test, refused as `is_mono` is on a scale."""
+    return is_mono(a) == is_mono(b) and type(a) is type(b)
+
+
 def is_envelope(x) -> bool:
     """Whether ``x`` is an `Envelope`, refused as `is_mono` is."""
     return isinstance(x, (Mono, Envelope)) and not is_mono(x)

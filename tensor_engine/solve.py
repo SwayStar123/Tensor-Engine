@@ -999,7 +999,7 @@ class _LPContext(_Channels):
         negatively takes the previous solve's (`derive` iterates to the fixed point; the rows are `Frozen`); a change
         read negatively is an error. A forward scale read positively is its ``exact`` affine form where given
         (`build`'s exact-scale terms). A constant (a rule's unit term) is its affine form."""
-        if isinstance(expr, Mono):
+        if is_mono(expr):
             return Affine(expr)
         if not isinstance(expr, Affine):
             return expr

@@ -14,7 +14,7 @@ from dataclasses import fields, replace
 from fractions import Fraction
 
 from ..activations import ACTIVATIONS
-from ..exponents import Mono
+from ..exponents import Mono, same_type
 from .. import measurable
 from . import diff
 from .mask import Inverted
@@ -119,7 +119,7 @@ def _same(a, b) -> bool:
     """Whether two terms, or their fields, are structurally equal."""
     if a is b:
         return True
-    if type(a) is not type(b):
+    if not same_type(a, b):
         return False
     if isinstance(a, Term):
         return all(_same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
