@@ -132,7 +132,7 @@ def use(op):
 @dependent
 def support(op, defn) -> str | None:
     """Send the adjoint's label boxes to the verified core. The full-box premise excludes
-    unrecognised attributes, transformed storage, crops, windows and routed members."""
+    unrecognised attributes, storage read other than through a layout view, crops, windows and routed members."""
     from .. import core
     if not core.available() or op.param is None:
         return None
@@ -141,7 +141,12 @@ def support(op, defn) -> str | None:
     if (w.differential is not None or p.crop is not None or op.param.group_dims
             or len(w.labels) != len(op.param.shape) or any(slot is None for slot in w.slots)):
         return None
-    known = {"uses", "use_batch", "parameter_detached", "absorbed"}
+    view = op.attrs.get("parameter_map")
+    if view is not None and not view.relabels(op.param.shape):
+        return None
+    # a layout view maps the gradient's entries one to one: the stored parameter's support is the read's
+    known = {"uses", "use_batch", "parameter_detached", "absorbed", "parameter_map", "parameter_shape",
+             "raw_parameter_view", "execution_transpose"}
     if p.matrix:
         if (not isinstance(p.source, Input) or len(op.inputs) != 1
                 or any(l.dim != getattr(op.param, side)[i] for l, (side, i) in zip(w.labels, w.slots))):

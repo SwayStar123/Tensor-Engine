@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-28 — A weight read through a layout view states its stored dense gradient support
+
+The open question of 2026-11-28 (a weight stored (in, out) and read through `w.t()` did not state
+`DENSE_GRADIENT_SUPPORT`) was a dropped statement, not a derived difference: `defn.structure.support` refused any use
+carrying the frontend's raw-storage attributes, so the view's use declared no support. A layout view (storage axes
+permuted, nothing cropped, copied or changed in value: `ParameterMap.relabels`) maps the gradient's entries one to
+one, so the stored parameter's support is the read's; both layouts now state the same premises and derive the same
+rules (`test_frontend.py::test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight`). A traced
+`nn.Embedding` table (read through the same transposing map) now declares its lookup's column support and states
+the premise as a built lookup does; no coefficient moved on the cases run. Its check on a module
+(`validate.dense_gradient_support`) then met a lookup read from held ids, which `_ModuleRecorder.rerun` held
+detached; the use's own node now reruns.
+
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 
 Since 8566d08bf5 (cl-autop-diff-bugs) the exact non-lazy check reads an attained-compared row's attained terms, as the

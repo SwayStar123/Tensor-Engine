@@ -3108,9 +3108,9 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return [self.values[name] for name in self.stream_nodes(prefix)]
 
     def rerun(self, output: str, replaced: Mapping[str, torch.Tensor]) -> torch.Tensor:
-        """Node ``output`` recomputed from the nodes ``replaced`` (name -> value): the nodes between them, and the
-        parameter-only nodes those read, run again; every other node read is held at its recorded value, detached.
-        Needs a recorder built with ``keep_values``."""
+        """Node ``output`` recomputed from the nodes ``replaced`` (name -> value): the nodes between them, ``output``
+        itself (a lookup from held ids attaches its parameter) and the parameter-only nodes those read, run again;
+        every other node read is held at its recorded value, detached. Needs a recorder built with ``keep_values``."""
         graph = list(self.module.graph.nodes)
         reads_data, between, needed = set(), set(replaced), {output}
         for node in graph:
@@ -3129,7 +3129,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
                     continue
                 if node.name in replaced:
                     self.env[node] = replaced[node.name]
-                elif node.name in between or node.name not in reads_data:
+                elif node.name in between or node.name not in reads_data or node.name == output:
                     self.env[node] = torch.fx.Interpreter.run_node(self, node)
                 else:
                     held = recorded[node]

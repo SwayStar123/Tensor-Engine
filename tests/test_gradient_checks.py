@@ -293,9 +293,30 @@ def test_a_module_reading_only_its_norms_magnitude_is_refuted():
     assert found.refuted == ("norm.weight",) and max(found.margins["norm.weight"]) < 1
 
 
+class Embedded(nn.Module):
+    """An `nn.Embedding` table (a column lookup read from held ids) under a linear head."""
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(50, width)
+        self.head = nn.Linear(width, 8, bias=False)
+
+    def forward(self, idx):
+        return self.head(torch.tanh(self.embed(idx)))
+
+
+def _embedded() -> UserModule:
+    def example(model):
+        return (torch.randint(0, 50, (4, 5)),)
+    traced = trace(Embedded, example, (16, 32), {"idx": "BT"})
+    d = derive_for(traced.graph, ADAM)
+    return UserModule(Embedded, example, traced, d, parameterize(d, ADAM))
+
+
 def test_a_use_contributes_its_parameters_gradient():
-    """`GradientPass.contribution` over a parameter's uses sums to its stored copies' gradients, on both models."""
-    for model in (_shipped(deep_transformer(modern=True, tied=True), TRANSFORMER, {"stream": 2}), _module()):
+    """`GradientPass.contribution` over a parameter's uses sums to its stored copies' gradients, on both models and on
+    a module's lookup from held ids (its table's column support is checked through it)."""
+    for model in (_shipped(deep_transformer(modern=True, tied=True), TRANSFORMER, {"stream": 2}), _module(),
+                  _embedded()):
         d = model.derivation
         params = {op.param.name for op in d.graph.ops if op.param is not None and op.param.trainable}
         ops = [op for op in d.graph.ops if op.param is not None and op.param.name in params]

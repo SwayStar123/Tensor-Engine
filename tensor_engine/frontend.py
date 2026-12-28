@@ -325,6 +325,13 @@ class ParameterMap:
     axes: tuple[int | None, ...] = field(default=(), repr=False)
     sign: int | None = None      # of every mapped value at every parameter value: +1 (>= 0), -1 (<= 0) (`_map_sign`)
 
+    def relabels(self, shape) -> bool:
+        """Whether reading through this map relabels the stored entries one to one as ``shape`` (a layout view: the
+        storage axes permuted, nothing cropped, copied or changed in value)."""
+        return (not self.value_changing and None not in self.axes
+                and sorted(self.axes) == list(range(len(self.storage_shape)))
+                and tuple(shape) == tuple(self.storage_shape[axis] for axis in self.axes))
+
     def __deepcopy__(self, memo):
         # immutable, and ``apply`` reads the trace (its fx nodes, whose export metadata holds fake tensors): shared
         return self
