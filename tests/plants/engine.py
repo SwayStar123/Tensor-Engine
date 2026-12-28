@@ -925,11 +925,20 @@ def _normed_rows(encoding: str = "one_hot", growing: bool = False) -> bool:
 
 
 def _unevaluated(cancels: bool = True) -> Graph:
-    """b * b - 1 of b = relu(h + 1), a constant at init the engine does not evaluate (``cancels``), or b * W x."""
+    """b * b - 1 of b = sigmoid(h + 1), a constant at init the engine does not evaluate (``cancels``), or b * W x."""
     g = Graph()
     x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
-    b = g.act(g.offset(g.linear(x, d, "Z", zero_init=True), "a", value=1.0), "relu", "b")
+    b = g.act(g.offset(g.linear(x, d, "Z", zero_init=True), "a", value=1.0), "sigmoid", "b")
     g.loss(g.mul(g.offset(g.mul(b, b, "m"), "q", value=-1.0) if cancels else b, g.linear(x, d, "W"), "out"))
+    return g
+
+
+def _normed_constant(kind: str) -> Graph:
+    """U norm(h + 1) at h = 0: LayerNorm centres the constant to an exact 0; RMS norm keeps it 1."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    b = g.norm(g.offset(g.linear(x, d, "Z", zero_init=True), "a", value=1.0), "b", gain=False, kind=kind)
+    g.loss(g.linear(g.linear(b, d, "U"), g.dim("out"), "V"))
     return g
 
 
@@ -947,8 +956,10 @@ def _constant_stream(constant: bool = True) -> Graph:
 STRUCTURE = {
     "tensor_engine.onset:onset": Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)),
                                        raises=DerivationError),
-    "tensor_engine.onset:_values.<locals>.rule": Plant(lambda: zero_at_init(_unevaluated()),
-                                                       lambda: zero_at_init(_unevaluated(False)), raises=DerivationError),
+    "tensor_engine.onset:_values.<locals>.rule": (
+        Plant(lambda: zero_at_init(_unevaluated()), lambda: zero_at_init(_unevaluated(False)), raises=DerivationError),
+        Plant(lambda: zero_at_init(_normed_constant("layer")), lambda: zero_at_init(_normed_constant("rms")),
+              raises=DerivationError)),
     "tensor_engine.onset:_values.<locals>.combine": Plant(lambda: zero_at_init(_constant_stream()),
                                                           lambda: zero_at_init(_constant_stream(False)),
                                                           raises=DerivationError),

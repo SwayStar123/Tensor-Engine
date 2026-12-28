@@ -13,7 +13,7 @@ from tensor_engine import onset, solve
 from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import mono_max, mono_min
-from tensor_engine.model_zoo.models import mlp, parallel_block, readout_into_stack
+from tensor_engine.model_zoo.models import mlp, parallel_block, prenorm_mlp_stack, readout_into_stack
 from tensor_engine.onset import (REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit, Orders, common_parts, init_forward,
                                  orders)
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, Violation, evaluate
@@ -151,22 +151,6 @@ def test_orders_are_memoised_on_what_they_read():
     assert orders(moved, SGD) is not ahead and orders(moved, SGD).update == ahead.update
 
 
-def _keys_joined_from_a_zero_part() -> Graph:
-    """Two windowed score parts joined along the keys, the second's keys and values zero at init: at a state where they
-    are still zero, the second part's scores vanish though its window is nonzero (no zeta limit)."""
-    g = Graph()
-    positions, width, head, classes = g.dim("positions"), g.dim("width", width=1), g.dim("head"), g.dim("classes")
-    h = g.linear(g.input("x", positions, encoding="dense"), width, "W_in")
-    q = g.linear(h, head, "W_q")
-    parts = [g.keymask(g.contract(q, g.linear(h, head, f"W_k{i}", zero_init=i == 1), over=head, name=f"s{i}"),
-                       f"near{i}", "window", count=2) for i in range(2)]
-    probs = g.softmax(g.concat(parts, (), "scores", along="positions"), "probs", mask="none")
-    values = g.concat([g.linear(h, head, f"W_v{i}", zero_init=i == 1) for i in range(2)], (head,), "values",
-                      along="positions")
-    g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"), CROSS_ENTROPY)
-    return g
-
-
 def test_a_forced_start_sized_at_the_recurrences_peak_settles():
     """SGD with the stream forced to its start's change: sized at the init-scale reading (every parameter at its grown
     part, a state at no one time) its stream gradient did not settle, so the derivation was unsettled and the
@@ -179,11 +163,12 @@ def test_a_forced_start_sized_at_the_recurrences_peak_settles():
     assert all(r.grad_peak is not None for r in d.params.values() if r.mu is not None)
 
 
-def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined():
-    """Where onset's recurrence refuses a state (a forward with no limit as a zero-init part vanishes), no order is
-    shown attained at a fixed step: every trained parameter states that refusal, with its message, not the
-    training-built alignment. No settled zoo derivation whose recurrence raises `InvalidState` is known."""
-    d = derive_for(_keys_joined_from_a_zero_part(), ADAM)
+def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined(monkeypatch):
+    """Where onset's recurrence refuses a state (a live forward planted with no limit), no order is shown attained at a
+    fixed step: every trained parameter states that refusal, with its message, not the training-built alignment. No
+    settled zoo derivation whose recurrence raises `InvalidState` or `NoLimit` is known."""
+    monkeypatch.setattr(onset, "_vanishing", lambda v, zetas: (None, v))
+    d = derive_for(prenorm_mlp_stack(), ADAM)
     assert d.settled
     with pytest.raises(NoLimit, match="forward vanishes") as refused:
         orders(d, ADAM)

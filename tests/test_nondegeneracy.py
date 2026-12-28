@@ -906,6 +906,23 @@ def test_an_unevaluated_constant_meeting_arithmetic_is_not_read_as_nonzero(throu
         nd.onset(g)
 
 
+@pytest.mark.parametrize("op, meets", [("layer_norm", "linear"), ("layer_norm", "mul"), ("keymask", "mul")])
+def test_an_uncertified_constant_meeting_a_random_operand_is_refused(op, meets):
+    """LayerNorm(h + 1) centres a constant to an exact 0, which U b or b * W x keeps; a window mask of h = 0 is 0 if
+    its window holds every key, which no term rule decides: no certificate that b is nonzero, refused."""
+    g = Graph()
+    x, d = g.input("x", g.dim("positions")), g.dim("d", width=1)
+    h = g.linear(x, d, "Z", zero_init=True)
+    b = (g.norm(g.offset(h, "a", value=1.0), "b", gain=False, kind="layer") if op == "layer_norm" else
+         g.keymask(g.contract(g.linear(x, d, "Q"), h, over=d, name="s"), "b", "window", count=2))
+    random = g.linear(x, d, "W") if op == "layer_norm" else g.contract(g.linear(x, d, "K"), g.linear(x, d, "R"),
+                                                                        over=d, name="r")
+    out = g.linear(b, d, "U") if meets == "linear" else g.mul(b, random, "out")
+    g.loss(out if op == "keymask" else g.linear(out, g.dim("out"), "V"))
+    with pytest.raises(DerivationError, match="b: computed from constants at init"):
+        nd.onset(g)
+
+
 @pytest.mark.parametrize("through", ["sigmoid", "softmax", "dropout"])
 def test_an_unevaluated_constant_meeting_a_random_operand_derives(through):
     """A zero-init sigmoid gate or softmax, or a p = 0.1 dropout of h + 1, meets only random operands: no cancellation

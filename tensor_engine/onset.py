@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 import contextvars
+from types import SimpleNamespace
 import functools
 import math
 from typing import Callable, Collection, Iterable, NamedTuple
@@ -41,7 +42,7 @@ from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_m
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
+from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, default_start, gets_gradient,
                               pairwise_contractions, passes, signed, term_for, unknown_value)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
@@ -182,29 +183,34 @@ def _zero_flags(values: dict) -> dict[str, bool]:
     return {t: v is not None and v.zero for t, v in values.items()}
 
 
-_UNEVALUATED = object()     # `_values`: a constant at init (known inputs, no draw) the engine does not evaluate
 _UNDECIDED: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("undecided", default=None)
+POS, NONNEG, NONZERO, SOME, FINITE = "pos", "nonneg", "nonzero", "some", "finite"     # `_signs`' properties
+
+
+@dataclass(frozen=True)
+class _Unevaluated:
+    """`_values`: a constant at init (known inputs, no draw) the engine does not evaluate, with its certified signs."""
+    signs: frozenset[str]
 
 
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
-    A constant the engine does not evaluate reads as unknown, but refuses where it meets more than a relayout, or a
-    nonzero known-init parameter meets a nonzero input: there it may cancel to an exact zero read as nonzero.
-    Inside `onset` they are collected and raised after its degeneracies; elsewhere a degeneracy at init found by
+    A constant the engine does not evaluate reads as unknown (not identically zero) only where its term certifies it
+    nonzero from the known values (`_signs`); elsewhere it refuses: it may be an exact zero read as nonzero.
+    Inside `onset` refusals are collected and raised after its degeneracies; elsewhere a degeneracy at init found by
     `onset` is the more specific reason, if any."""
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
         known = [values[t.name] for t in op.inputs]
-        value = of(op).forward_value(op, [None if v is _UNEVALUATED else v for v in known], pz)
+        value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
         if (value is not None or not known or None in known or _draws(op)
                 or (op.param is not None and unknown_value(op) is not None)):
             return value
-        if (op.param is None and _relayout(op)) or not (_UNEVALUATED in known or (
-                op.param is not None and not pz and any(v != ZERO_VALUE for v in known))):
-            return _UNEVALUATED
+        if SOME in (signs := _op_signs(op, known, pz)):
+            return _Unevaluated(signs)
         if _collected(error := _unevaluated(op.output.name, f"{op.kind} of {', '.join(t.name for t in op.inputs)}"),
                       graph, pzero):
-            return _UNEVALUATED
+            return _Unevaluated(frozenset({SOME}))
         raise error
 
     def combine(x, previous, start, ops):
@@ -212,32 +218,121 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
         if x is None or None in residuals:
             return None
         if all(r == ZERO_VALUE for r in residuals):
-            return x if x == ZERO_VALUE else _UNEVALUATED
+            return x if x == ZERO_VALUE else _Unevaluated(_leaf(x))
         if _collected(error := _unevaluated(start.output.name, "a stream of known residual outputs"), graph, pzero):
-            return _UNEVALUATED
+            return _Unevaluated(frozenset({SOME}))
         raise error
     values = forward_sweep(graph, rule, lambda name: None, combine)
-    return {name: None if v is _UNEVALUATED else v for name, v in values.items()}
+    return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
 
 
-def _relayout(op: Op) -> bool:
-    """Whether the op only moves its one input's entries (`term.Move`, `term.Stop`): it maps no nonzero value to zero."""
-    from .defn import term
+def _op_signs(op: Op, known: list, pz: bool | None) -> frozenset[str]:
+    """The signs every entry of ``op``'s output certainly has, from its term at the inputs' known values."""
     defn = term_for(of(op), op)
-    t = None if defn is None else defn.out
-    while isinstance(t, (term.Move, term.Stop)) and len(t.operands) == 1:
-        t = t.operands[0]
-    return isinstance(t, term.Input)
+    factor = op.attrs.get("base_factor", 1.0)          # the multiplier: its base value times a positive power
+    leaves = {"param": _param_signs(op, pz), "factor": _closed({POS} if factor > 0 else {NONZERO} if factor else set())}
+    return frozenset() if defn is None else _signs(defn.out, [_leaf(v) for v in known], leaves)
+
+
+def _leaf(value) -> frozenset[str]:
+    """The certified signs of a known value (`Uniform`, exact and executed) or an unevaluated one."""
+    if isinstance(value, _Unevaluated):
+        return value.signs
+    points = [x for x, _ in value.points()]
+    return _closed({FINITE} | ({NONNEG} if all(x >= 0 for x in points) else set())
+                   | ({NONZERO} if all(x != 0 for x in points) else set()))
+
+
+def _param_signs(op: Op, pz: bool | None) -> frozenset[str]:
+    """A known-init parameter's signs: zero, its traced constant, or its leaf's default start (`term.Start`)."""
+    from .defn import term
+    if op.param is None:
+        return frozenset()
+    if pz:
+        return frozenset({NONNEG, FINITE})
+    c = op.param.init_constant
+    if c is None:
+        return _closed({POS, FINITE}) if default_start(op) is not term.Start.DRAW else frozenset({FINITE})
+    return _closed({FINITE} | ({POS} if c > 0 else {NONZERO} if c != 0 else {NONNEG}))
+
+
+def _closed(signs: set[str]) -> frozenset[str]:
+    signs = set(signs)
+    if NONNEG in signs and NONZERO in signs:
+        signs.add(POS)
+    if POS in signs:
+        signs |= {NONNEG, NONZERO}
+    if NONZERO in signs:
+        signs.add(SOME)
+    return frozenset(signs)
+
+
+def _signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]]) -> frozenset[str]:
+    """The signs every entry of term ``t`` certainly has: an exact-arithmetic rule per node (none for an unlisted one),
+    so an output certified `SOME` is not identically zero. ``leaves``: the parameter's and the multiplier's."""
+    from .activations import ACTIVATIONS
+    from .defn import term
+    if isinstance(t, term.Input):
+        return inputs[t.index]
+    if isinstance(t, term.Param):
+        return leaves["param"]
+    if isinstance(t, term.Fac):
+        return leaves["factor"]
+    if isinstance(t, term.Draw):
+        mean, second = t.law.moments(_BASE_STEP)
+        return _closed({FINITE, POS}) if second == mean ** 2 and mean > 0 else frozenset()    # no variance: its mean
+    if isinstance(t, term.Const):
+        v = t.value
+        if callable(v) or not isinstance(v, (int, float, Fraction)) or not math.isfinite(v):
+            return frozenset()
+        return _closed({FINITE} | ({NONNEG} if v >= 0 else set()) | ({NONZERO} if v != 0 else set()))
+    if isinstance(t, (term.Move, term.Stop)) and len(t.operands) == 1:       # a relayout moves entries, no value
+        return _signs(t.operands[0], inputs, leaves)
+    args = [_signs(a, inputs, leaves) for a in t.operands]
+    every = (lambda *names: {n for n in names if all(n in a for a in args)})
+    if isinstance(t, term.Red) and t.how in ("sum", "mean") or isinstance(t, term.Fold):
+        return _closed(every(POS, NONNEG, FINITE))
+    if isinstance(t, term.Red) and t.how == "max":
+        return _closed(every(POS, NONNEG))
+    if not isinstance(t, term.Co):
+        return frozenset()
+    fn = t.fn
+    if fn == "mul":
+        return _closed(every(POS, NONNEG, NONZERO, FINITE))
+    if fn == "add":
+        positive = NONNEG in every(NONNEG) and any(POS in a for a in args)      # nonnegative terms, one positive
+        return _closed(every(NONNEG, FINITE) | ({POS} if positive else set()))
+    if fn == "sub":
+        return _closed(every(FINITE))
+    if fn == "div":
+        n, d = args
+        normalised = isinstance(t.args[1], term.Red) and t.args[1].how == "sum" and t.args[1].arg is t.args[0]
+        signs = (every(POS, NONNEG, NONZERO) | ({FINITE} if FINITE in n and NONZERO in d else set())
+                 | ({SOME, NONNEG} if normalised and NONNEG in n else set()))     # sums to one where defined
+        return _closed(signs)
+    if fn == "where":
+        return _closed(set.intersection(*map(set, args[1:])) - {SOME})
+    if fn == "exp":
+        return _closed({NONNEG} | ({POS, FINITE} if FINITE in args[0] else set()))
+    if fn in ("sq", "abs"):
+        return _closed({NONNEG} | ({POS} if NONZERO in args[0] else set()) | (args[0] & {FINITE}))
+    if fn == "rsqrt":
+        return _closed({POS, FINITE} if POS in args[0] and FINITE in args[0] else set())
+    a = ACTIVATIONS.get(fn.partition("@")[0])
+    if a is not None and a.strictly_positive and FINITE in args[0]:
+        return _closed({POS})                               # its finite outputs are positive
+    return frozenset()
+
+
+_BASE_STEP = SimpleNamespace(training=True, factor=lambda o: o.attrs.get("base_factor", 1.0))   # a draw's context
 
 
 def _draws(op: Op) -> bool:
     """Whether the op draws a fresh sample of positive variance at a training step at the base (p = 0 dropout does not)."""
-    from types import SimpleNamespace
     from .defn import term
     defn = term_for(of(op), op)
-    ctx = SimpleNamespace(training=True, factor=lambda o: o.attrs.get("base_factor", 1.0))
-    return defn is not None and any(isinstance(n, term.Draw) and (moments := n.law.moments(ctx))[1] > moments[0] ** 2
-                                    for n in term.walk(defn.out))
+    return defn is not None and any(isinstance(n, term.Draw) and (moments := n.law.moments(_BASE_STEP))[1] >
+                                    moments[0] ** 2 for n in term.walk(defn.out))
 
 
 def _collected(error: DerivationError, graph: Graph, pzero: dict[str, bool]) -> bool:
