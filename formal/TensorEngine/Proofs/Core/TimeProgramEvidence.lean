@@ -34,6 +34,8 @@ def Certified (i : Input) : Premise → Prop
   | .offset pass lhs => offset i = .offset pass lhs
   | .filterBase => i.clocks.base.isSome
   | .dominant | .hybrid => ¬i.zeroEps
+  | .covarianceBound => ∃ b g, dominant i.toDemand i.stepNoise = .ok b ∧ i.grade = some g ∧ i.atMean b g (some false)
+  | .noiseResponse => ∃ b g, dominant i.toDemand i.stepNoise = .ok b ∧ i.grade = some g ∧ i.atMean b g none
   | _ => True
 
 def Granted (i : Input) (ps : List Premise) : Prop := ∀ p ∈ ps, Certified i p

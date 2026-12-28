@@ -505,7 +505,8 @@ def off(checks: Sequence[Check], allowance: float) -> list[str]:
 
 
 def misses(checks: Sequence[Check], allowance: float, level: float | None = None) -> list[str]:
-    """`gate`'s failures, underpowered ones included (unresolved, so not passed): what `verification.failed` charges."""
+    """`gate`'s failures and its unresolved checks (underpowered, undetermined, unmeasured: not passed): what
+    `verification.failed` charges."""
     return [*itertools.chain(*gate(checks, allowance, level))]
 
 
@@ -571,21 +572,30 @@ def first_step_rows(step: int, positions: Mono, axis: str) -> bool:
 class ConformanceCase:
     """How to measure one primitive (`Primitive.conformance_case`): a small graph using it, measured by `conformance`
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
-    holds no torch objects), gated by `gate` at a stated finite-size ``allowance``, with the known deviations the
-    derivation does not mark (``deviations``, each seen in some run: `stale`; built on use, as a derived offset needs a
-    derivation, which `functools.cache` keeps) and its known engine misses (``misses``). ``kwargs`` go to
-    `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
+    holds no torch objects), gated by `gate` at a stated finite-size ``allowance``, with the deviations the derivation
+    does not mark (`deviations`: the measured ``known`` ones, each seen in some run, `stale`, and the ``derived``
+    offsets, built on use, as one needs a derivation, which `functools.cache` keeps) and its known engine misses
+    (``misses``). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
     graph: object                                   # () -> Graph
     allowance: float
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
-    deviations: Callable[[], tuple[Deviation, ...]] = tuple     # built on use (no deviations: `tuple`)
+    known: tuple[Deviation, ...] = ()               # measured deviations (`Deviation.derived` False)
+    derived: Callable[[], tuple[Deviation, ...]] = tuple    # the derived offsets, built on use (none: `tuple`)
     misses: tuple[Miss, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.allowance < SHIFT:
             raise ValueError(f"allowance {self.allowance} hides a {SHIFT} exponent shift of the case's own rule")
+        if offsets := [d.name for d in self.known if d.derived]:
+            raise ValueError(f"known deviations of {offsets} carry a derived offset: build them in `derived`")
+
+    def deviations(self) -> tuple[Deviation, ...]:
+        found = self.derived()
+        if measured := [d.name for d in found if not d.derived]:
+            raise ValueError(f"`derived` built the measured deviations of {measured}: list them in `known`")
+        return self.known + found
 
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
@@ -4897,13 +4907,13 @@ class ShippedModel:
         from ``data``)."""
         return None
 
-    def predicted_rms(self, seq: int, batch: int) -> dict:
+    def predicted_rms(self, seq: int, batch: int, through=None) -> dict:
         """`GraphModel.predicted_rms` at the base build (read after `executions` found one)."""
         base, base_depth = self._base_build()
         d = self.derivation
         model = GraphModel(d.graph, d, _unrefused(parameterize(d, self.optimizer)),
                            Shape(base, _ratios_of({}), base_depth), init_law=self.init_law)
-        return model.predicted_rms(seq, batch=batch)
+        return model.predicted_rms(seq, batch=batch, through=through)
 
 
 @dataclass(frozen=True)
@@ -4980,12 +4990,12 @@ class UserModule:
             return f"{t.name}: the trace recorded no layout of its axes"
         return tuple(dims[layout.index(axis)] for axis in range(len(layout)))
 
-    def predicted_rms(self, seq: int, batch: int) -> dict:
+    def predicted_rms(self, seq: int, batch: int, through=None) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the build (`Traced.engine_model`); for a
         tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
         d, rules = self._run
         model = self.traced._engine_model(self._at, rules, d, self.init_law, seq)
-        found = model.predicted_rms(seq, batch=batch)
+        found = model.predicted_rms(seq, batch=batch, through=through)
         kept, graph = self.traced.kept_init(), self.traced.graph
         for name in found if kept else ():
             producer = graph.tensors[name].producer
@@ -6116,13 +6126,13 @@ def _row_variances(op, i: int, executions, rms) -> np.ndarray | str:
     return np.concatenate(out)
 
 
-def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list | str:
+def _predicted_rms(model, scores: torch.Tensor, name: str, names, cache: dict) -> list | str:
     """``model.predicted_rms`` of tensor ``name`` at the (batch, positions) ``scores`` executed at, or why there is
-    none; ``cache``: each shape's predictions, filled as read."""
+    none; ``cache``: each shape's predictions of the tensors ``names``, filled as read."""
     shape = tuple(scores.shape[:2])
     if shape not in cache:
         try:
-            cache[shape] = model.predicted_rms(shape[1], shape[0])
+            cache[shape] = model.predicted_rms(shape[1], shape[0], through=names)
         except FirstStepRefused as error:
             cache[shape] = f"no predicted score RMS: {error}"
     found = cache[shape]
@@ -6150,6 +6160,7 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_
     ops = list(dict.fromkeys(normalising[op] for op in sites))
     means: dict[tuple, list[float]] = {found: [] for found in ops}
     nonfinite = dict.fromkeys(ops, 0)
+    read = [op.inputs[i].name for op, i in ops]
     why: dict[tuple, str] = {}
     predicted: dict[tuple[int, int], Mapping | str] = {}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
@@ -6159,8 +6170,8 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_
             executed = {op: str(error) for op, _ in ops}
         for op, i in ops:
             runs = executed[op]
-            rows = (runs if isinstance(runs, str) else "not executed" if not runs else
-                    _row_variances(op, i, runs, _predicted_rms(model, runs[0][0][i], op.inputs[i].name, predicted)))
+            rows = (runs if isinstance(runs, str) else "not executed" if not runs else _row_variances(
+                op, i, runs, _predicted_rms(model, runs[0][0][i], op.inputs[i].name, read, predicted)))
             if isinstance(rows, str) or not rows.size:
                 why.setdefault((op, i), rows if isinstance(rows, str) else "no row with two unmasked keys executed")
             else:

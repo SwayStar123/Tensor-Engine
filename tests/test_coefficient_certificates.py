@@ -210,6 +210,7 @@ def test_entirely_undetermined_derivation_renders_its_report_without_negative_co
     assert "theorem checks" in rendered and "rejects_wrong_bound" not in rendered
 
 
+@pytest.mark.generated("coefficient certificates")
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certificate_files_are_current(name):
     path = cc.CERT_DIR / f"{name}.lean"
@@ -228,6 +229,7 @@ def test_shift_bracket_supporting_lemmas_are_audited_directly():
     assert expected <= set(coefficients.EXTRA_THEOREMS)
 
 
+@pytest.mark.generated("coefficient certificates")
 def test_no_stale_certificate_files():
     expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean", "ActSups.lean",
                 "ShiftBracket.lean"} | {f"{name}.lean" for name in CERTIFIED}

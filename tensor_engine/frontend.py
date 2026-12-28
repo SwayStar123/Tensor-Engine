@@ -538,6 +538,15 @@ def _resized(x, axes: dict[int, int]):
     return x
 
 
+def _mask_law(mode: str, width: int | None, queries: int, keys: int) -> torch.Tensor:
+    """The visibility of attention mask law ``mode`` over ``queries`` x ``keys``: every key ("none"), those at or
+    before the query ("causal"), or the ``width`` nearest of them ("window")."""
+    offsets = torch.arange(queries)[:, None] - torch.arange(keys)[None, :]
+    if mode == "none":
+        return torch.ones(queries, keys, dtype=torch.bool)
+    return offsets >= 0 if mode == "causal" else (offsets >= 0) & (offsets < width)
+
+
 def _replayed_equal(value, recorded, resize: str | None) -> bool:
     """Whether replayed ``value`` is ``recorded`` (NaN equal to NaN): a tensor of its rank, dtype and (``resize``
     None) shape; ``resize="repeat"``: equal to ``recorded`` with each axis whose length differs resized to
@@ -951,8 +960,8 @@ class Traced:
         return self.aliases.get(torch_name, torch_name)
 
     def layer(self, torch_name: str) -> int:
-        """The layer a module parameter name stands for: its block's index in `stack_members`, the traced build's
-        execution order (0 outside every stack)."""
+        """The layer a module parameter name stands for: its block's index in `stack_members`: the traced deeper build's
+        execution order, or registration order for a stack no depth axis repeats (0 outside every stack)."""
         return _stack_layer(self, torch_name)
 
     def _alias_tied_names(self, model: nn.Module) -> None:
@@ -1279,7 +1288,8 @@ class Traced:
                      base_steps: float | Run | tuple[float, float] | None = None, moving=joint,
                      confirmed: frozenset[str] = frozenset(),
                      reference_confirmed: frozenset[str] = frozenset(), stock: bool = False) -> list[dict]:
-        """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its engine-scaled lr,
+        """`torch_bridge.param_groups` for the traced module: one group per torch parameter with an lr (a tied one
+        once; none for one frozen or ignored by the loss), with its engine-scaled lr,
         betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and weight decay (0
         unless ``base_weight_decay``), for the target asked for: `torch_optim.EngineOptimizer` with an engine
         ``optimizer`` descriptor (e.g. a `Sphere`), a torch.optim class with ``stock``. ``scale`` must be the one the
@@ -3374,6 +3384,24 @@ class _UntracedForward(torch.fx.proxy.TraceError):
     """FX could not trace the forward of a torch.nn module without a module rule (named innermost)."""
 
 
+@contextlib.contextmanager
+def _proxy_dtype_refused():
+    """``torch.finfo`` / ``iinfo`` of an fx proxy's dtype raise a trace error: torch reads the proxy as an arbitrary
+    dtype, and the graph would fix that dtype's limit (export reads the real one)."""
+    finfo, iinfo = torch.finfo, torch.iinfo
+
+    def guarded(info, *args, **kwargs):
+        if any(isinstance(value, fx.Proxy) for value in (*args, *kwargs.values())):
+            raise fx.proxy.TraceError(f"torch.{info.__name__} of a traced dtype")
+        return info(*args, **kwargs)
+
+    torch.finfo, torch.iinfo = functools.partial(guarded, finfo), functools.partial(guarded, iinfo)
+    try:
+        yield
+    finally:
+        torch.finfo, torch.iinfo = finfo, iinfo
+
+
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
               leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it; ``m``'s state as it
@@ -3403,7 +3431,8 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     if not use_export:
         states = generator_states()        # not a user torch.Generator
         try:
-            with _state_restored(m):     # the graph module copies what the graph reads before ``m`` is restored
+            # the graph module copies what the graph reads before ``m`` is restored
+            with _state_restored(m), _proxy_dtype_refused():
                 gm = fx.GraphModule(m, _unregistered(tracer.trace(m)))
             if not drew(states):
                 return narrows_as_slices(stacks_as_cat(gm))
@@ -6843,17 +6872,17 @@ class _Builder:
             or any(op_key(user) in ("softmax", "exp") for user in n.users)
 
     def score_mask(self, n, x: Value, mask, fills: tuple, true_means_visible: bool) -> Value:
-        """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (the fill may be the
-        dtype's lowest value: exp underflows to 0 as at -inf in a row keeping a key, and `attention_mask` refuses a row
-        keeping none), read only by softmaxes over the last (key) axis: their attention mask (`softmax`), so ``x``
-        passes through unchanged to them. Contract limit: a visible score exactly equal to the lowest value ties
-        with the finite fill in native softmax, which the engine's zero mass for hidden keys does not follow."""
+        """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (certified by
+        `attention_mask`; the fill may be the dtype's lowest value: exp underflows to 0 as at -inf in a row keeping a
+        key, and `attention_mask` refuses a row keeping none), read only by softmaxes over the last (key) axis: their
+        attention mask (`softmax`), so ``x`` passes through unchanged to them. Contract limit: a visible score exactly
+        equal to the lowest value ties with the finite fill in native softmax, which the engine's zero mass for hidden
+        keys does not follow."""
         lowest = torch.finfo(self.records[0][n.name].dtype).min
         readers = [user.name for user in n.users if op_key(user) != "softmax"
                    or not isinstance(dim := node_argument(user, "dim", 1), int) or dim % len(x.axes) != len(x.axes) - 1]
         fills = {float(fill) for fill in fills}
-        if x.kind != "float" or fills - {float("-inf"), lowest} or readers or self.val(mask).kind != "const" \
-                or not self.fixed_reads(mask):
+        if x.kind != "float" or fills - {float("-inf"), lowest} or readers or self.val(mask).kind != "const":
             if any(op_key(user) == "exp" for user in n.users):
                 reason = f"{n.name}: unnormalized masked exp is unsupported (fills {sorted(fills)})"
                 if fills == {float("-inf")}:
@@ -6980,9 +7009,10 @@ class _Builder:
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
-        """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build): its
-        mode and window count, with the queries that see a key (the largest column count of the executed visibility
-        over builds, a `Mono`); causal needs at least one key."""
+        """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build, from
+        tables `gathered_view` certified): its mode and window count, with the queries that see a key (the largest
+        column count of the executed visibility over builds, a `Mono`); causal needs at least one key. A mask node is
+        first certified by `extent_free` (it does not read the batch extent), and its law by `mask_law_replayed`."""
         if is_causal:
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if value is None:
@@ -6990,54 +7020,27 @@ class _Builder:
         if isinstance(value, fx.Node) and self.val(value).kind != "const":
             raise FrontendError(f"{n.name}: an attention mask computed from activations is data-dependent: it needs "
                                 "a visible-count law or a score-bias rule, and an exact broadcast-gradient rule")
+        if isinstance(value, fx.Node):
+            self.extent_free(value, n.name)
         masks = list(value) if isinstance(value, tuple) else [
             record[value.name] if isinstance(value, fx.Node) else value for record in self.records]
         modes, counts, attending = [], [], []
         for mask, queries, keys in zip(masks, query_sizes, key_sizes):
-            if not isinstance(mask, torch.Tensor) or mask.ndim not in (2, 3, 4):
-                raise FrontendError(f"{n.name}: attention mask must be a fixed 2-D, 3-D, or 4-D tensor")
-            if not (mask.shape[-2] in (1, queries) and mask.shape[-1] in (1, keys)):
-                raise FrontendError(f"{n.name}: attention mask shape {tuple(mask.shape)} is not broadcastable to "
-                                    f"({queries}, {keys})")
-            if mask.dtype == torch.bool:
-                visible = mask if true_means_visible else ~mask
-            elif mask.is_floating_point():
-                if torch.all((mask == 0) | (mask == float("-inf"))):
-                    visible = mask == 0
-                elif torch.isfinite(mask).all():
-                    raise FrontendError(f"{n.name}: finite additive attention bias needs a fixed-table score rule")
-                else:
-                    raise FrontendError(f"{n.name}: additive attention mask must contain only 0 and -inf")
-            else:
-                raise FrontendError(f"{n.name}: attention mask must be boolean or floating point")
-            visible = visible.expand(*visible.shape[:-2], queries, keys)
-            flat = visible.reshape(-1, queries, keys)
-            if not torch.all(flat == flat[0]):
-                raise FrontendError(f"{n.name}: attention mask visibility varies across broadcast batches or heads; "
-                                    "its visible-key scaling law is not derivable")
-            visible = flat[0]
+            visible = self.mask_visibility(n, mask, queries, keys, true_means_visible)
             attending.append(int(visible.sum(dim=0).max()))
             empty = (~visible.any(dim=1)).nonzero(as_tuple=False)
             if empty.numel():
                 row = int(empty[0, 0])
                 raise FrontendError(f"{n.name}: attention mask leaves query row {row} with no visible source key")
-            if visible.all():
-                modes.append("none")
-                counts.append(None)
-                continue
-            causal = torch.ones(queries, keys, dtype=torch.bool, device=visible.device).tril()
-            if torch.equal(visible, causal):
-                modes.append("causal")
-                counts.append(None)
-                continue
-            window = next((width for width in range(1, keys + 1)
-                           if torch.equal(visible, causal & (torch.arange(queries, device=visible.device)[:, None]
-                                                            - torch.arange(keys, device=visible.device)[None, :]
-                                                            < width))), None)
-            if window is None:
+            law = next(((mode, width) for mode, width in (
+                ("none", None), ("causal", None), *(("window", width) for width in range(1, keys + 1)))
+                if torch.equal(visible.cpu(), _mask_law(mode, width, queries, keys))), None)
+            if law is None:
                 raise FrontendError(f"{n.name}: fixed attention mask has no derivable visible-key scaling law")
-            modes.append("window")
-            counts.append(window)
+            modes.append(law[0])
+            counts.append(law[1])
+        if isinstance(value, fx.Node):
+            self.mask_law_replayed(n, value, list(zip(modes, counts)), query_sizes, key_sizes, true_means_visible)
         if len(set(modes)) != 1:
             raise FrontendError(f"{n.name}: attention mask kind differs between builds: {modes}")
         if modes[0] == "causal":
@@ -7045,6 +7048,55 @@ class _Builder:
         if modes[0] != "window":
             return modes[0], None, self.factor(*attending)
         return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts), self.factor(*attending)
+
+    def mask_visibility(self, n, mask, queries: int, keys: int, true_means_visible: bool) -> torch.Tensor:
+        """The (``queries``, ``keys``) visibility of executed attention mask ``mask`` (boolean, or additive 0 / -inf),
+        the same over its broadcast batches and heads."""
+        if not isinstance(mask, torch.Tensor) or mask.ndim not in (2, 3, 4):
+            raise FrontendError(f"{n.name}: attention mask must be a fixed 2-D, 3-D, or 4-D tensor")
+        if not (mask.shape[-2] in (1, queries) and mask.shape[-1] in (1, keys)):
+            raise FrontendError(f"{n.name}: attention mask shape {tuple(mask.shape)} is not broadcastable to "
+                                f"({queries}, {keys})")
+        if mask.dtype == torch.bool:
+            visible = mask if true_means_visible else ~mask
+        elif mask.is_floating_point():
+            if torch.all((mask == 0) | (mask == float("-inf"))):
+                visible = mask == 0
+            elif torch.isfinite(mask).all():
+                raise FrontendError(f"{n.name}: finite additive attention bias needs a fixed-table score rule")
+            else:
+                raise FrontendError(f"{n.name}: additive attention mask must contain only 0 and -inf")
+        else:
+            raise FrontendError(f"{n.name}: attention mask must be boolean or floating point")
+        flat = visible.expand(*visible.shape[:-2], queries, keys).reshape(-1, queries, keys)
+        if not torch.all(flat == flat[0]):
+            raise FrontendError(f"{n.name}: attention mask visibility varies across broadcast batches or heads; "
+                                "its visible-key scaling law is not derivable")
+        return flat[0]
+
+    def mask_law_replayed(self, n, mask, laws: list, query_sizes, key_sizes, true_means_visible: bool) -> None:
+        """Certificate that mask node ``mask`` keeps each build's classified law (``laws``: mode and window width) as
+        the position extents change: replayed with them cut and grown (`replays`), its visibility is that law at the
+        replayed query and key counts. The prefix `extent_free` compares cannot tell a window as wide as the cut
+        length from a wider one. A finite check, as `extent_free` is (`docs/todo.md`)."""
+        if self.input_free(mask):
+            return
+        for k, (extent, _), (replayed,) in self.replays([mask], [mask], n.name, grown=True):
+            if extent != "position":
+                continue
+            recorded = self.records[k][self.groups[mask.name][k].name]
+            follows = isinstance(replayed, torch.Tensor) and replayed.dim() == recorded.dim()
+            if follows:
+                # broadcast where the record broadcasts: a replayed length of 1 may be the cut extent itself
+                queries, keys = (size if length == 1 != size else count for count, length, size in zip(
+                    replayed.shape[-2:], recorded.shape[-2:], (query_sizes[k], key_sizes[k])))
+                visible = self.mask_visibility(n, replayed, queries, keys, true_means_visible)
+                follows = torch.equal(visible.cpu(), _mask_law(*laws[k], queries, keys))
+            if not follows:
+                mode, width = laws[k]
+                raise FrontendError(f"{n.name}: {mask.name} is computed from the runtime position extent: its traced "
+                                    f"visibility law ({mode if width is None else f'{mode} {width}'}) would be baked "
+                                    "in as Θ(1)")
 
     def reject_runtime_masks(self, nodes) -> None:
         """Reject, before the construction is visited, an attention mask or score bias whose values depend on runtime
@@ -7787,10 +7839,11 @@ class _Builder:
             raise FrontendError(f"{what}: {read.name} is computed from a model input's values: its traced value would "
                                 "be baked in as a constant")
 
-    def replays(self, read, outs, what: str, fixed: bool = False, shaped=()):
+    def replays(self, read, outs, what: str, fixed: bool = False, shaped=(), grown: bool = False):
         """`extent_free`'s replays: for each build k and step (``extent``: "" for the recorded inputs, "batch" for their
         batch axes grown from n to 2n + 1 entries and then, if one has n >= 2, cut to n - 1, "position" for their
-        position axes cut to n // 2 (2 for n = 1); only the first with ``fixed``), yields (k, (extent,
+        position axes cut to n // 2 (2 for n = 1) and, with ``grown``, grown to 2n + 1 (entries repeated in turn);
+        only the first with ``fixed``), yields (k, (extent,
         `_replayed_equal`'s resize), the replayed values of fx nodes ``outs``, then those of ``shaped``). It replays
         the nodes whose values reach ``outs`` (`_certificate_inputs`); a tensor they read only the metadata of, and each
         of ``shaped`` (read for its sizes), is its record sized at the step (`stand_in`), or replayed where its traced
@@ -7803,7 +7856,9 @@ class _Builder:
             ("batch", "batch", lambda n: 2 * n + 1, "repeat"),
             # a second batch point: a value saturating at the traced n is unchanged by growth; n = 1 has no smaller run
             *([("batch", "batch", lambda n: n - 1 if n > 1 else n, "repeat")] if batched > 1 else []),
-            ("position", "pos", lambda n: n // 2 if n > 1 else 2, "prefix")) if step[1] in present and not fixed)]
+            ("position", "pos", lambda n: n // 2 if n > 1 else 2, "prefix"),
+            *([("position", "pos", lambda n: 2 * n + 1, "prefix")] if grown else []))
+            if step[1] in present and not fixed)]
         for k, record in enumerate(self.records):
             bases = {nodes[k].name: name for name, nodes in self.groups.items()}
             nodes = [self.groups[m.name][k] for m in outs]
@@ -8596,23 +8651,29 @@ class _Builder:
         return replace(x, tensor=self.parameter_use(output, p))
 
     def gathered_lookup(self, n, ids_node, name: str, padding_idx, max_norm, scale_grad_by_freq) -> Value:
-        """A parameter table looked up at a fixed index table (e.g. relative-position buckets): its rows copied to
-        fixed places (`GATHERED_USE`)."""
+        """A parameter table looked up at a fixed index table (e.g. relative-position buckets), certified by
+        `extent_free`: its rows copied to fixed places (`GATHERED_USE`)."""
         if padding_idx is not None or max_norm is not None or scale_grad_by_freq:
             raise FrontendError(f"{n.name}: a table looked up at a fixed index table with padding_idx, max_norm or "
                                 "scale_grad_by_freq (a frozen, renormalised or rescaled row) is not modelled")
+        self.extent_free(ids_node, n.name)
         self.record_param(name, self.params[0][name])
         reads = tuple(lambda value, ids=record[ids_node.name]: value[ids] for record in self.records)
         return Value(None, [], "gathered", param=name, reads=reads)
 
     def gathered_view(self, n, operand_nodes) -> Value:
-        """An op on a gathered table and fixed tables: the read composed with the op, which must copy entries or
-        fill fixed values (`gathered_entries`)."""
+        """An op on a gathered table and fixed tables (each certified by `extent_free`, e.g. a mask's visibility, as
+        its scalar operands are): the read composed with the op, which must copy entries or fill fixed values
+        (`gathered_entries`)."""
         sources = [node for node in operand_nodes
                    if isinstance(self.val(node), Value) and self.val(node).kind == "gathered"]
         if len(sources) != 1:
             raise FrontendError(f"{n.name}: arithmetic between gathered parameter tables is not modelled")
         source, gathered = sources[0], self.val(sources[0])
+        for node in operand_nodes:
+            if node is not source and isinstance(self.records[0][node.name], torch.Tensor):
+                self.extent_free(node, n.name)
+        self.reject_runtime_literal((n.args, n.kwargs), n.name)
         reads = tuple(lambda value, node=node, record=record, modules=modules, read=read: _apply_parameter_operation(
             node, record, source, modules, read(value), gathered.param)
             for node, record, modules, read in zip(self.groups[n.name], self.records, self.modules, gathered.reads))
@@ -10243,13 +10304,17 @@ class _Builder:
 
     def check_batch_copies(self) -> None:
         """Each copy's axis deferred to its uses (`check_copy_roles`, `copy_axis`) is the batch axis of every use; a use
-        that is itself a fixed or gathered table (no axes of its own, e.g. T5's mask merged into its position bias) is
-        certified by its readers, as a fixed table's position copies are."""
+        that is itself a table without axes of its own is certified: a fixed one by `extent_free` here, a gathered one
+        (e.g. T5's mask merged into its position bias) through its fixed operands, the copy among them, by
+        `gathered_view`."""
         for n, k in self.batch_copies:
             for user in n.users:
+                if size_read(user):      # a shape read: a leaf, its own readers certify what they bake in
+                    continue
                 value = self.values.get(user.name)
-                if size_read(user) or isinstance(value, Value) and value.kind in ("const", "gathered") \
-                        and not value.axes:
+                if isinstance(value, Value) and value.kind == "const" and not value.axes:
+                    self.extent_free(user, n.name)
+                if isinstance(value, Value) and value.kind in ("const", "gathered") and not value.axes:
                     continue
                 if not (isinstance(value, Value) and len(value.axes) == len(self.shapes(user)[0]) >= -k
                         and value.axes[k].role == "batch"):

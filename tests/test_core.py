@@ -8,13 +8,14 @@ import sys
 import warnings
 from fractions import Fraction
 from itertools import product
+from unittest import mock
 
 import numpy as np
 import pytest
 import torch
 from scipy.integrate import quad
 
-from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
+from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, core_sources, derive_for, gauss_quad, index_maps, lint,
                            measurable, mehler_tail, rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import (CONTRACT_FORWARD_PRODUCT_LAW, READOUT_COHERENCE, READOUT_COHERENCE_GENERIC,
                                        ExactRank, Structure)
@@ -123,6 +124,18 @@ kernel32.GetProcessHeap.restype = ctypes.c_void_p
 kernel32.HeapValidate.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
 print("intact" if kernel32.HeapValidate(kernel32.GetProcessHeap(), 0, None) else "corrupted")
 """
+
+
+def test_a_library_of_other_lean_sources_is_not_loaded():
+    """`core._load`: the library names the sources it was built from (`core_sources.digest`); of any other, or naming
+    none, it is unavailable, so the engine takes its conservative path instead of a stale checker's verdicts."""
+    assert core.available() and core._LIB.te_core_sources().decode() == core_sources.digest()
+    with mock.patch.object(core_sources, "digest", lambda: "0" * 64):
+        assert core._load() is None
+    unstamped = mock.Mock(spec=["te_core_request", "te_core_text", "te_core_release", "te_core_init"])
+    unstamped.te_core_init.return_value = 0
+    with mock.patch.object(core.ctypes, "PyDLL", lambda path: unstamped):
+        assert core._load() is None
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="a Windows failure: only there does a runtime with "

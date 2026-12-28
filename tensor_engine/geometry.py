@@ -5,7 +5,8 @@ The three are independent choices, and any combination is derived by the engine:
 
 * ``stream``: "prenorm" (residual stream grows freely, blocks read it through a norm) or
   "normalized" (the engine's nGPT interpretation: the stream stays at unit RMS and each block moves it by a learned step,
-  h <- Norm(h + a (block(h) - h)); see `Graph.residual(normalized=...)`).
+  h <- Norm(h + a (block(h) - h))). A label only: the graph carries the choice (`Graph.residual(normalized=...)`) and
+  the engine never reads `Geometry.stream`.
 * ``optimizer``: an engine optimizer descriptor. Hypersphere optimizers are `calculus.Assignment`s (data
   below): predicates on each parameter's geometry (`param_geometry`: which fans grow, the input's norm) give it
   an optimizer and optionally a `Manifold`, the sphere it stays on at its init radius: per matrix (HyperP) or
@@ -73,7 +74,7 @@ class Geometry:
     """Named optimizer/manifold assignment and rendering gauge.
 
     ``optimizer`` supplies per-parameter transforms and manifolds; ``gauge`` chooses
-    stored-weight versus multiplier scaling.
+    stored-weight versus multiplier scaling; ``stream`` is a label the engine does not read.
     """
     name: str
     optimizer: Optimizer

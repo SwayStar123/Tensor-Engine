@@ -227,11 +227,10 @@ structure Own where
   /-- The decided-read families the check accepts (`Cert.acceptsDecided`): such a read is noted, never charged. -/
   accepts : String → Bool := fun _ => false
 
-/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set, the op's entry not the core's;
-    unset, the recipe's default reads every sum incoherent). -/
-def Env.coherenceDecided (env : Env) (own : Own) : Option String :=
-  if env.ctx.assumptions.initCoherent.isSome && !own.coherent then some "init coherence (Assumptions.init_coherent)"
-  else none
+/-- Init coherence read where the core does not decide the op's (`Assumptions.init_coherent`: the engine's entry, or
+    unset, which the engine resolves itself and no line may pass off as every sum incoherent). -/
+def Own.coherenceDecided (own : Own) : Option String :=
+  if own.coherent then none else some "init coherence (Assumptions.init_coherent)"
 
 /-- The reading an averaged count read coherent rests on (`provenance.AVERAGED_READING`, `Generated.rests`). -/
 def averagedReading : String := s!"init_coherent={averagedCount}"
@@ -251,7 +250,7 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>
     if own.overlap then none else some "across overlap (Assumptions.across_overlaps, Assumptions.mean_collisions)"
-  | .coherentSize => env.coherenceDecided own
+  | .coherentSize => own.coherenceDecided
   | _ => none
 
 def Attr.decided : Attr → Option String
@@ -273,9 +272,9 @@ def Flag.decided (env : Env) (own : Own) : Flag → Option String
   | .nonpositiveInput => some "nonpositive input (act.nonpositive_read)"
   | .floorBound => if own.floorPremised then none else some "floor bound (base.floor_bound)"
   | .privateInput => some "private input (route.member_private)"
-  | .initCoherent => env.coherenceDecided own
+  | .initCoherent => own.coherenceDecided
   | .coherentAverage =>
-    if own.averaged || (own.fixedAverage.isSome && !env.flag .coherentAverage) then none else env.coherenceDecided own
+    if own.averaged || (own.fixedAverage.isSome && !env.flag .coherentAverage) then none else own.coherenceDecided
   | .depthTied => some "depth tying (Assumptions.depth_tied)"
   | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
     else none

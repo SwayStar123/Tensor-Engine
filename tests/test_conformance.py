@@ -55,7 +55,7 @@ from tensor_engine.solve import derive_for, unattained_reasons
 from tests import bands, disk_cache
 from tests.cached import cache, copied
 from tests.test_conformance_cases import (ATTNRES_QUERIES, _at_measurement, _case_derivation, _cases,
-                                          _counts, _deriving, _optimizer, _plain_derivation,
+                                          _counts, _deriving, _optimizer,
                                           _shared_derivation, _structure, gate_rows, lr_miss)
 from tests.diagnosed import DiagnosedMiss, expect_departure
 from tests.known_misses import listed
@@ -291,29 +291,35 @@ def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
 GAIN_SEEDS = 40     # the slope's seed spread (sd ~0.3 per seed at 4 seeds) brings its t-margin to the size of MLP_SIZES
 
 
-def _gain_slope(tied: bool) -> tuple[float, float]:
-    """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip` and its t-margin (two
-    tests per caller, the two slopes' standard errors combined): 0 where W is independent of its input (the CLT
-    reading at W's fan-in scale), positive where the input is built from W's own entries."""
+def _gain_slope(tied: bool) -> tuple[float, float, Fraction]:
+    """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip` beyond the CLT reading
+    sqrt(fan_in) sigma of W's derived init (0 where W is independent of its input, positive where the input is built
+    from W's own entries), its t-margin (two tests per caller, the two slopes' standard errors combined) and the
+    exponent of sqrt(fan_in)."""
     from tensor_engine.model_zoo.models import tied_roundtrip
+    width = {"width": Fraction(1)}
+    w = derive_for(tied_roundtrip(tied), ADAM).params["W"]
+    half_fan_in = (w.geometry.fan_in / 2).at(width)
     checks = {c.name: c for c in conformance(tied_roundtrip(tied), ADAM, "width", ratios=(2, 8, 32),
                                              base={"in": 8, "hidden": 32, "code": 8}, batch=1, seq=1, seeds=GAIN_SEEDS)
               if c.quantity == "forward"}
     wf, base = checks["Wf"], checks["a_detached"]
-    return wf.measured - base.measured, bands.t(GAIN_SEEDS - 1, tests=2) * math.hypot(wf.se, base.se)
+    excess = wf.measured - base.measured - float(half_fan_in + w.sigma.at(width))
+    return excess, bands.t(GAIN_SEEDS - 1, tests=2) * math.hypot(wf.se, base.se), half_fan_in
 
 
 def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading():
     """Negative control for `measurable.independent_of_weight`: Wf reads W^T c (another use of W upstream), so its
-    Z-dot coefficient is nonzero; measured on GraphModel, W amplifies that input by about n^1/2 more than an independent
-    input of the same shape (the untied control, whose W is the same draw), and the derivation states vanishing Z-dot."""
+    Z-dot coefficient is nonzero; measured on GraphModel, W amplifies that input by about sqrt(fan_in) beyond the CLT
+    reading of W's derived init, an independent input of the same shape (the untied control) by nothing, and the
+    derivation states vanishing Z-dot."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
     from tensor_engine.model_zoo.models import tied_roundtrip
     assert VANISHING_Z_DOT in derive_for(tied_roundtrip(True), ADAM).stated
     assert VANISHING_Z_DOT not in derive_for(tied_roundtrip(False), ADAM).stated
-    (tied, tied_margin), (untied, untied_margin) = _gain_slope(True), _gain_slope(False)
+    (tied, tied_margin, coherent), (untied, untied_margin, _) = _gain_slope(True), _gain_slope(False)
     assert abs(untied) < MLP_SIZES + untied_margin, (untied, untied_margin)
-    assert tied - untied > 0.5 - MLP_SIZES - math.hypot(tied_margin, untied_margin), (tied, untied)
+    assert tied - untied > coherent - MLP_SIZES - math.hypot(tied_margin, untied_margin), (tied, untied)
 
 
 def _stream_read(read: str, crossed: bool) -> Graph:
@@ -1959,22 +1965,6 @@ def test_attnres_query_eps_holds_from_eight_blocks():
         assert gate([replace(c, engine=c.engine + shift) for c in rows], ATTNRES_SIZES, level)[0], shift
 
 
-def test_state_direction_bends_are_the_same_under_each_case_optimizer():
-    """A case's `depth_read.STATE_SHARE` offsets render Adam's init for all its runs: each query's bend is the same
-    under each optimizer the case runs."""
-    from tensor_engine.primitives.depth_read import STATE_SHARE, state_direction_bends
-    checked = 0
-    for kind, case in sorted(_cases().items()):
-        offsets = {} if case.deviations is tuple else {d.name: d.offset for d in case.deviations()
-                                                       if d.why == STATE_SHARE}
-        for opt in case.optimizers if offsets else ():
-            checked += 1
-            with _deriving(_plain_derivation(case), solve):
-                assert state_direction_bends(case.graph(), _optimizer(opt), dict(case.kwargs)) == pytest.approx(
-                    offsets, abs=1e-9), (kind, opt)
-    assert checked, "no case carries a query's finite-depth bend"
-
-
 def test_a_depth_reads_forward_is_a_lower_bound_along_the_stacks_depth_only():
     """A zero-query read at block l is the stack's state over l (L^-1 at the representative l = L); its copies pooled
     over the blocks are at least that (L^-1/2 measured): a lower bound along depth, stopped by the norm after it, and
@@ -2025,23 +2015,6 @@ def test_an_early_reads_lower_bound_crosses_only_a_rising_slot():
     assert _joint_degree(pinned, 0) == 0
 
 
-def test_final_gain_bend_is_the_same_under_each_case_optimizer():
-    """A case's `depth_read.final_gain_mean` renders Adam's init for all its runs: the bend is the same under each
-    optimizer the case runs."""
-    from tensor_engine.primitives.depth_read import FINAL_GAIN_MEAN, final_gain_mean
-    checked = 0
-    for kind, case in sorted(_cases().items()):
-        if case.deviations is tuple:
-            continue
-        for dev in (d for d in case.deviations() if d.why == FINAL_GAIN_MEAN):
-            checked += 1
-            for opt in case.optimizers:
-                with _deriving(_plain_derivation(case), solve):
-                    bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs))[0].offset
-                assert bend == pytest.approx(dev.offset, abs=1e-9), (kind, opt)
-    assert checked, "no case carries the final gain's mean"
-
-
 def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_not_of_earlier_steps(monkeypatch):
     case = _cases()["route"]
     draws = []
@@ -2084,13 +2057,6 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
     assert _observed(first) == _observed(fresh("adam"))
     muon = _case_derivation(case.graph, "muon", _counts(case), arguments, options)
     assert _observed(muon) == _observed(fresh("muon")) != _observed(first)
-
-
-def test_shared_plain_derivation_equals_a_fresh_one():
-    case = _cases()["pool"]
-    first = _plain_derivation(case)(case.graph(), _optimizer("adam"))
-    assert _observed(first) == _observed(derive_for(case.graph(), _optimizer("adam")))
-    assert first is not _plain_derivation(case)(case.graph(), _optimizer("adam"))
 
 
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and
