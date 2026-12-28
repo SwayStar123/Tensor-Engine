@@ -535,7 +535,8 @@ TORCH_MODEL = {
         Plant(lambda: _dense_mlp()(TOKENS), lambda: _mlp_model()(TOKENS), raises=ValueError),
         Plant(lambda: _mlp_model()(None), lambda: _mlp_model()(TOKENS), raises=ValueError)),
     "tensor_engine.torch_model:GraphModel.predicted_rms": guards(
-        lambda inputs: _mlp_model().predicted_rms(4, inputs=inputs), (None,), [({"x": 1.0},), ({"ghost": 1.0},)]),
+        lambda inputs: _mlp_model().predicted_rms(4, inputs=inputs), (None,), [({"x": 1.0},), ({"ghost": 1.0},)]) + guards(
+        lambda make_unit: _mlp_model().predicted_rms(4, make_unit=make_unit, through=()), (False,), [(True,)]),
     "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.run": (
         Plant(lambda: _tied_heads()[1].predicted_rms(4), lambda: _mlp_model().predicted_rms(4),
               raises=DerivationError),

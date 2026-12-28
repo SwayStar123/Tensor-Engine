@@ -4,13 +4,12 @@ runs."""
 import dataclasses
 import math
 from contextlib import contextmanager
-from dataclasses import replace
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import parameterize, primitives, solve, validate
+from tensor_engine import parameterize, primitives, validate
 from tensor_engine.assumptions import FIRST_STEP_ALIGNMENT
 from tensor_engine.calculus import ADAM, MUON
 from tensor_engine.exponents import ONE
@@ -113,33 +112,9 @@ def _case_ids():
 @cache
 def _cases():
     """The unretired cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`); a
-    case's deviations derive its graph through `_plain_derivation`."""
+    derived offset's derivation of a case's graph as built is shared on disk (`tests.derive_cache`)."""
     from tensor_engine.primitives import conformance_cases
-    return {kind: _sharing_deviations(case) for kind, case in conformance_cases().items() if not retired(kind)}
-
-
-def _sharing_deviations(case):
-    if case.deviations is tuple:
-        return case
-
-    def deviations():
-        with _deriving(_plain_derivation(case), solve):
-            return case.deviations()
-    return replace(case, deviations=deviations)
-
-
-@copied
-def _plain_graph_derivation(build, optimizer, arguments, options):
-    return derive_for(build(), optimizer, *arguments, **dict(options))
-
-
-def _plain_derivation(case):
-    """A `derive_for` of a case's graph as built, not at a measurement's base sizes (as a deviation derives it), shared
-    across a case's deviations and tests."""
-    def shared(graph, optimizer, *arguments, **options):
-        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph derived"
-        return _plain_graph_derivation(case.graph, optimizer, arguments, tuple(sorted(options.items())))
-    return shared
+    return {kind: case for kind, case in conformance_cases().items() if not retired(kind)}
 
 
 def _counts(case):
@@ -191,6 +166,7 @@ def _case_run(kind, axis, opt):
     """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
     case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    case.deviations()       # built before the patch below, so that their derivations are shared on disk
     with _deriving(_shared_derivation(case, opt)) as derived:
         checks = tuple(case.measure(axis, _optimizer(opt)))
     (derivation,) = derived
@@ -314,7 +290,7 @@ def test_primitive_case_alignment_verdicts_are_the_executed_inputs(kind, axis, o
 
 
 @pytest.mark.parametrize("kind", [kind for kind, case in sorted(_cases().items())
-                                  if case.deviations is not tuple])
+                                  if case.known or case.derived is not tuple])
 def test_primitive_case_deviations_are_seen(kind):
     """Each deviation of a case but those derived under premises is seen, beyond the allowance on its side, in some run
     of the case (`stale`)."""
@@ -322,11 +298,61 @@ def test_primitive_case_deviations_are_seen(kind):
     assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations(), case.allowance) == []
 
 
+def _other_runs(case_has) -> list:
+    """(kind, optimizer) of every case ``case_has`` holds, each optimizer it runs but Adam, whose init its derived
+    offsets render (`depth_read.final_gain_mean`, `depth_read.state_direction_bends`)."""
+    return [(kind, opt) for kind, case in sorted(_cases().items()) if case.derived is not tuple and case_has(case)
+            for opt in case.optimizers if opt != "adam"]
+
+
+def _flat(inputs: dict) -> dict:
+    """`depth_read.bend_inputs` as numbers keyed by their place."""
+    flat = {}
+    for query, (per_ratio, exponent) in inputs.items():
+        flat[query, "exponent"] = exponent
+        for i, (moments, features) in enumerate(per_ratio):
+            flat[query, i, "features"] = features
+            for j, (gradient, sources) in enumerate(moments):
+                flat |= {(query, i, j, "gradient"): gradient, (query, i, j, "sources"): len(sources)}
+                flat |= {(query, i, j, k): x for k, x in enumerate(sources)}
+    return flat
+
+
+STATE_BEND_RUNS = _other_runs(lambda case: "depth" in case.axes)
+FINAL_GAIN_RUNS = _other_runs(lambda case: "width" in case.axes and any(
+    op.param is not None and op.param.name == "ln_f" for op in case.graph().ops))     # `final_gain_mean`'s gain
+
+
+def test_some_case_renders_a_derived_offset_under_another_optimizer():
+    assert STATE_BEND_RUNS and FINAL_GAIN_RUNS
+
+
+@pytest.mark.parametrize("kind,opt", STATE_BEND_RUNS, ids=str)
+def test_state_direction_bend_inputs_are_adams(kind, opt):
+    """A case's `STATE_SHARE` offsets render Adam's init for all its runs: under each other optimizer it runs, every
+    input of the bends (`bend_inputs`) is Adam's, so the bends (`bends`, a function of them alone) are too."""
+    from tensor_engine.primitives.depth_read import STATE_SHARE, bend_inputs
+    case = _cases()[kind]
+    assert any(d.why == STATE_SHARE for d in case.derived()), "the case carries no query's finite-depth bend"
+    adam, other = (_flat(bend_inputs(case.graph(), o, dict(case.kwargs))) for o in (ADAM, _optimizer(opt)))
+    assert adam and other == pytest.approx(adam, rel=1e-12, abs=0)
+
+
+@pytest.mark.parametrize("kind,opt", FINAL_GAIN_RUNS, ids=str)
+def test_final_gain_bend_is_adams(kind, opt):
+    """A case's `FINAL_GAIN_MEAN` offset renders Adam's init for all its runs: the bend is the same under each other
+    optimizer it runs."""
+    from tensor_engine.primitives.depth_read import FINAL_GAIN_MEAN, final_gain_mean
+    case = _cases()[kind]
+    (dev,) = {d.offset for d in case.derived() if d.why == FINAL_GAIN_MEAN}
+    bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs))[0].offset
+    assert bend == pytest.approx(dev, abs=1e-9)
+
+
 def test_primitive_case_misses_are_listed():
-    """A case's deviations but the derived ones (`Deviation.derived`) are known misses: exactly tests/known_misses.py's,
-    at its caps."""
-    misses = {(kind, d.axis, d.quantity, d.name): d.cap for kind, case in _cases().items() for d in case.deviations()
-              if not d.derived}
+    """A case's measured deviations (`ConformanceCase.known`, none derived: `ConformanceCase`) are known misses: exactly
+    tests/known_misses.py's, at its caps."""
+    misses = {(kind, d.axis, d.quantity, d.name): d.cap for kind, case in _cases().items() for d in case.known}
     known = listed("primitive deviations")
     assert sorted(misses.keys() - known.keys(), key=str) == [], "unlisted: add them to tests/known_misses.py"
     assert sorted(known.keys() - misses.keys(), key=str) == [], "closed: remove them from tests/known_misses.py"
