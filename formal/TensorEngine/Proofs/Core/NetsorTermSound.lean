@@ -1,6 +1,6 @@
-/- The soundness statement `compile` (`Core/NetsorTermCompile.lean`) meets (`CompileSound`, the O34 handoff's §3
-   shape): each forward row is its op's term's value (`Valued.eval`) at the op's environment (`envOf`), each gradient
-   row the sum over its readers of their terms' `vjpInput`. -/
+/- The soundness statement `compile` (`Core/NetsorTermCompile.lean`) meets (`CompileSound`, the shape the
+   point-to-network tie consumes): each forward row is its op's term's value (`Valued.eval`) at the op's environment
+   (`envOf`), each gradient row the sum over its readers of their terms' `vjpInput`. -/
 import TensorEngine.Proofs.Core.NetsorLift
 import TensorEngine.Proofs.Core.TermEval
 
@@ -123,7 +123,7 @@ def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g wi
       t.vjpInput (envOf c p μ y W g t) (dyOf c p μ y W g t ρ) k
         ((inLabels t k).map fun l => if axAt c g t l = some Ax.width then i else 0)).sum
 
-/-- **The term compiler's soundness statement** (O34 handoff §3), at every LP point `y` (x* is `solved c`), width and
+/-- **The term compiler's soundness statement**, at every LP point `y` (x* is `solved c`), width and
     draw, the program run at `modelAt` (its base constants carrying each parameter's gauge move): each forward row is
     its op's term's value at the op's environment at `y`, multi-input ops included; every op is a forward row, the
     readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the

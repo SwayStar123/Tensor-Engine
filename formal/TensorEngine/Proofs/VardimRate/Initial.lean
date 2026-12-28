@@ -120,7 +120,7 @@ private theorem iid_piCurry {ι : Type} [Fintype ι] (κ : ι → Type) [∀ a, 
   simpa only [Measure.infinitePi_eq_pi, hfun] using
     Measure.infinitePi_map_piCurry (fun (a : ι) (_ : κ a) => μ)
 
-/-- R2 uses independent unit Gaussian seed vectors even at width one. -/
+/-- Gaussian initial rows: the encoding uses independent unit Gaussian seed vectors even at width one. -/
 theorem seedSplit_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
     (law (I.encoded S φ) n).map (I.seedSplit S φ n) =
       (Measure.pi fun j : Fin I.d => stdPi (n (I.cls j))).prod (law S n) := by
@@ -247,7 +247,7 @@ private theorem seedRows_preserving (n : C → ℕ) :
   rw [← hpick.map_eq, Measure.map_map hD hpick.measurable, he]
   exact (hF.comp hrows).map_eq
 
-/-- R2, the VarDim analogue of the joint finite-width law in netsor_initial_vectors. -/
+/-- Gaussian initial rows: the VarDim analogue of the joint finite-width law in netsor_initial_vectors. -/
 theorem split_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
     (law (I.encoded S φ) n).map (I.split S φ n) = I.inputLaw S n := by
   -- Only the constant prefix gates enter the seed projection, even for an arbitrary suffix.
@@ -362,7 +362,7 @@ private lemma linear_original_block (n : C → ℕ) (W : WIdx (I.encoded S φ) n
   · have hi' : ¬ i < n (A.target (Fin.castAdd I.d m)) := ht.symm ▸ hi
     simp only [eg, dif_neg hi', dif_neg hi]
 
-/-- R2, decoding commutes with every subsequent matrix use, including class changes and reuse. -/
+/-- Gaussian initial rows: decoding commutes with every subsequent matrix use, including class changes and reuse. -/
 theorem decode_execution {T : ℕ} (hf : S.Forward T) (n : C → ℕ) (W : WIdx (I.encoded S φ) n → ℝ)
     (c : C) (i : Fin (n c)) :
     let q := I.split S φ n W
@@ -550,7 +550,7 @@ private lemma measurable_inputAverage {T : ℕ} (hφ : ∀ k < T, Measurable fun
   exact (Finset.measurable_sum _ fun i _ => hψ.comp
     (measurable_input_row I S n (G := G T) (hG T le_rfl) c i)).div_const _
 
-/-- R2: at each positive profile the native average has the law of the encoded executed average. -/
+/-- Gaussian initial rows: at each positive profile the native average has the law of the encoded executed average. -/
 theorem inputAverage_law {T : ℕ} (hf : S.Forward T) (hφ : ∀ k < T, Measurable fun u => S.σ k * φ k u)
     (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Measurable ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) :
     (I.inputLaw S n).map (I.inputAverage S φ n c ψ) = (law (I.encoded S φ) n).map fun W =>

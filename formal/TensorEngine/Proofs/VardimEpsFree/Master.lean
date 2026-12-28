@@ -80,8 +80,9 @@ structure FixedRatioFeedbackLimit (S : Spec C) (T : ℕ) (ρ : C → ℝ) (n : �
 
 variable [Fintype C] {S : Spec C} {ρ : C → ℝ} {r L : ℝ} {p : ℕ} {ν : ℕ → ℕ} {n : ℕ → C → ℕ}
 
-/-- Local feedback at a fixed ratio: PL-test convergence in probability for the Gaussian `Spec` with G9a's frozen limit.
-    See TP III `setup:netsortVarDim` [A:311] and [A:366–379]. Identification with `defn:ZVarDim` [A:321] is open in G3. -/
+/-- Local feedback at a fixed ratio: PL-test convergence in probability for the Gaussian `Spec` with the frozen
+    program's limit. See TP III `setup:netsortVarDim` [A:311] and [A:366–379]. Identification with `defn:ZVarDim`
+    [A:321] is not formalised. -/
 theorem local_feedback_master_real_ratios (P : LocalFeedbackPLProgram S T (S.alpha ρ) r L p)
     (hρ : ∀ c, 0 < ρ c) (hν : Tendsto ν atTop atTop)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) :

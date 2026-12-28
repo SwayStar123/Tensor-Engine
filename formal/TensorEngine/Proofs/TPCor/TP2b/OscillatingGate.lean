@@ -825,7 +825,7 @@ theorem positive_plateau_mass :
       rw [← plateau_scale k w] at ha
       exact hb.trans (plateauScore_le_kernel k w ha)
 
--- [T:578,581-583], TP2 [M:654], tp2b §9a#13.
+-- [T:578,581-583], TP2 [M:654].
 /-- Under the pseudo-Lipschitz footnote and first-derivative readings, the deterministic initial NTK in TP2b [T:577-588,601] can fail. -/
 theorem no_deterministic_ntk (c : ℝ) :
     ¬ CvP (fun n => stdG (Index n)) kernel c := by

@@ -164,9 +164,9 @@ lemma integrable_row_mul {f : (ℝ × ℝ) × ℝ → ℝ} (hf : Continuous f) (
 lemma abs_dT_le' {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (y : ℝ) : |dT y| ≤ 1 + δ₁ :=
   abs_le_of_close (abs_d_le y) (hA y).2
 
-/-- **The first-row ledger**: F against #90's outer integrand, and ϱ, S₁₁, τ, ε against `rhoInt`,
-    `s11Int`, `tauInt`, `epsInt`, with n = √(1 + s²χ) (the allowances of `two_step.first_row_vals`); δ₀ bounds the
-    tanh replacement, δ₁ the d one. -/
+/-- **The first-row ledger**: F against the window certificate's outer integrand `outerInt`, and ϱ, S₁₁, τ, ε against
+    `rhoInt`, `s11Int`, `tauInt`, `epsInt`, with n = √(1 + s²χ) (the allowances of `two_step.first_row_vals`); δ₀ bounds
+    the tanh replacement, δ₁ the d one. -/
 theorem row_ledger {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) {s : ℝ} (hs : s ≠ 0) :
     |F s - ∫ x, outerInt s q (C s) (D s) (rawV0 q (C s) (Q s)) x ∂γ| ≤ δ₁ * |J s| + δ₀ * (|s| * Real.sqrt q) ∧
       |rho s - ∫ x, rhoInt s q (C s) (Q s) (D s) x ∂γ| ≤ δ₁ * Real.sqrt beta * rowN s ∧

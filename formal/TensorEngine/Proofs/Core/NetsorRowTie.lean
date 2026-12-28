@@ -1,4 +1,4 @@
-/- The row tie (O34): a tensor's chain gradient row, evaluated through the engine's backward rules with their scales as
+/- The row tie: a tensor's chain gradient row, evaluated through the engine's backward rules with their scales as
    the LP's unknowns (`bwdForm`), moves between LP points exactly as the sum of its base constants' gauge moves
    (`row_tie`), so n^(change) is the row's factor in the program `ub_lift` lifts (`row_tie_gain`, `row_tie_marked`).
    Its syntactic premises are decided in the core (`Core/NetsorRowTie.lean`: `Prog.tie`, `readsFrom_sound`,
@@ -915,7 +915,7 @@ theorem bwdForm_eval {t : String} (hc : compile c = .ok p) (ht : p.tie c = true)
   obtain ⟨e, he, hec, hev⟩ := C.live (c.ops.length + 1) i x row.expr hx hr (by omega) hd hch
   exact ⟨unknownForm e, by simp [bwdForm, he], fun y => by rw [evalR_canon hec, hev]⟩
 
-/-- **The row tie (O34).** A chain row's `bwdForm` moves between LP points exactly as its base constants' gauges.
+/-- **The row tie.** A chain row's `bwdForm` moves between LP points exactly as its base constants' gauges.
     The seed is `Exp.one` at every point (`out_g0`): the open order-one-logit gap. -/
 theorem row_tie {t : String} (hc : compile c = .ok p) (ht : p.tie c = true) (hr : Reads c t) {row : Row}
     (hrow : p.rows.find? (fun r => r.tensor == t && r.backward) = some row) (hch : Chain p row.expr) :

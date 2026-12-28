@@ -1,9 +1,9 @@
-/- The init backward call on a positively homogeneous chain scales exactly with the base constants (O34,
-   `Prog.bwdHom`): at the model with base constants `e_q κ_q` its value is a positive gain times the value at `κ`, at
-   every constant seed (`Prog.bwd_gainK`), so the abc-symmetric rescalings (draws scaled, constants divided) reduce to
-   it without moving the law, and a `HomGrad` row's mean square divided by its gain converges to a positive limit
-   (`Prog.HomGrad.lift`). The logits vanish at `μ` (`Prog.out_cv`), so a rescaling whose logits gain is bounded keeps
-   them vanishing and the lift applies (`Prog.HomGrad.lift_bounded`). -/
+/- The init backward call on a positively homogeneous chain scales exactly with the base constants (for the
+   point-to-network tie, `Prog.bwdHom`): at the model with base constants `e_q κ_q` its value is a positive gain times
+   the value at `κ`, at every constant seed (`Prog.bwd_gainK`), so the abc-symmetric rescalings (draws scaled, constants
+   divided) reduce to it without moving the law, and a `HomGrad` row's mean square divided by its gain converges to a
+   positive limit (`Prog.HomGrad.lift`). The logits vanish at `μ` (`Prog.out_cv`), so a rescaling whose logits gain is
+   bounded keeps them vanishing and the lift applies (`Prog.HomGrad.lift_bounded`). -/
 import TensorEngine.Proofs.Core.NetsorSeed
 
 open MeasureTheory

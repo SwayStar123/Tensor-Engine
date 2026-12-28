@@ -194,7 +194,7 @@ theorem log_nine_lt_three : Real.log 9 < 3 := by
 theorem Kstar_nonneg (R J : ℝ) : 0 ≤ Kstar R J := Real.sqrt_nonneg _
 
 /-- Tail of V = `opNormMax` beyond sqrt(48R), for J at least the number of matrices.
-Needs t ≥ 0, which p7c leaves implicit. -/
+Needs t ≥ 0 (`ht0`). -/
 theorem opNormMax_tail {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) {t : ℝ}
     (ht0 : 0 ≤ t) (ht : 48 * R ≤ t ^ 2) :
     law S N {W | t < opNormMax S N W} ≤

@@ -1,5 +1,6 @@
-/- p7 `vardim_pl_law_stability`: E ψ(Z_ρ) of a pseudo-Lipschitz program is stable when ρ, the nonlinearities and the
-   test converge, by induction over instructions (hat covariances, bounded coefficients, L² convergence of rows). -/
+/- Law stability (`vardim_pl_law_stability_identity`): E ψ(Z_ρ) of a pseudo-Lipschitz program is stable when ρ, the
+   nonlinearities and the test converge, by induction over instructions (hat covariances, bounded coefficients, L²
+   convergence of rows). -/
 import TensorEngine.Proofs.VardimReal.CfcPinv
 import TensorEngine.Proofs.VardimReal.L2Tendsto
 import TensorEngine.Proofs.VardimReal.RealRecursionStep

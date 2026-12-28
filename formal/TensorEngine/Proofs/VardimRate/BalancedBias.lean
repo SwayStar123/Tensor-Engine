@@ -77,8 +77,8 @@ variable [DecidableEq C] (S : Spec C) {T p pf : ℕ} {L Lf R : ℝ} {f : (Fin (T
 
 open ProgramsModes
 
-/-- The L¹ clause of real-ratio convergence (`cdc_plus_master_real_ratios`) controls the signed finite-width means of a
-    class average along the extracted profiles. -/
+/-- The L¹ clause of the class-average power means (`classAverage_powerMeans`) controls the signed finite-width means
+    of a class average along the extracted profiles. -/
 theorem feedback_mean_tendsto_at_minima (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) {n : ℕ → C → ℕ} {ρ : C → ℝ} (hN : StrictMono fun j => minDim (n j))
     (hρ : ∀ c, 0 < ρ c) (hr : Tendsto (fun j => minimumRatios (n j)) atTop (𝓝 ρ)) :

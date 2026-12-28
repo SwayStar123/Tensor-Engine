@@ -225,7 +225,7 @@ namespace GaussianInputs
 
 variable (I : GaussianInputs C) (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ)
 
-/-- The shared-innovation theorem with Gaussian initial rows, singular covariance allowed (R2, TP1 [L:3771]). -/
+/-- The shared-innovation theorem with Gaussian initial rows, singular covariance allowed (TP1 [L:3771]). -/
 theorem shared_innovations_as (hf : S.Forward T)
     (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p) :
     (∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) →

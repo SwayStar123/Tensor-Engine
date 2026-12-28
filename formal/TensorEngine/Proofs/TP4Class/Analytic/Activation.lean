@@ -309,7 +309,8 @@ private lemma gaussAvg_geluDensity_sq (v : NNReal) {σ : ℝ} (hσ : 0 < σ) :
 
 -- [MP:979–983] “For any centered Gaussian $Z\in\R$ with nonzero variance,” ...
 -- “and they converge to $0$ as $\sigma\to0$.” Here gaussianReal 0 v has exactly that law for hv.
-/-- Corrected Gaussian limits in prop:geluprop [MP:978–990], TP4 §9a-3. -/
+/-- Corrected Gaussian limits in prop:geluprop [MP:978–990]: the printed limits are false for
+    σ-gelu. -/
 theorem gelu_square_limits (v : NNReal) (hv : 0 < v) :
     let E := fun (g : ℝ → ℝ) => Limits.gaussAvg g v
     let D := fun σ => iteratedDeriv 2 (fun x => sigmaGelu σ x ^ 2)
