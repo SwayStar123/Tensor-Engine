@@ -63,10 +63,17 @@ def consumed(eps, quantity, operand, *, rows: bool = False, spectrum: bool = Fal
 
     x = (operand() if callable(operand) else operand).detach()
     roundoff = torch.finfo(x.dtype).eps
-    x = (torch.linalg.eigvalsh(x.double()) if spectrum else x.double()).abs()
+    # Only the conversion and the eigensolver give private storage. A detached double still aliases the operand.
+    if spectrum:
+        x = torch.linalg.eigvalsh(x.double()).abs_()
+    elif x.dtype == torch.float64:
+        x = x.abs()
+    else:
+        x = x.double().abs_()
     keyed = rows and x.dim() == 2 and x.shape[0] > 1
     x = x if keyed else x.reshape(1, -1)
-    sink.events.append((quantity, Sizes(x.square().sum(1), x.sum(1), keyed, roundoff)))
+    magnitudes = x.sum(1)
+    sink.events.append((quantity, Sizes(x.square_().sum(1), magnitudes, keyed, roundoff)))
     return eps if sink.substitute is None else sink.substitute(eps)
 
 
