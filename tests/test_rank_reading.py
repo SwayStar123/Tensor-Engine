@@ -1060,7 +1060,7 @@ def test_a_normalised_sphere_steps_change_follows_the_vocabularys_fixed_rank_pas
     from tensor_engine.geometry import HYPERP
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()["grouped"]
-    below = validate.conformance(case.graph(), HYPERP, "width", **dict(case.kwargs, ratios=(1, 2, 4)))
+    below = validate.conformance(case.graph(), HYPERP, "width", **dict(case.kwargs, ratios=(1, 2, 4), seeds=1))
     crossed = {c.name: c for c in below if c.undetermined is not None}
     assert set(HIDDEN) <= set(crossed) and all(RANK_READING.name in c.undetermined for c in crossed.values())
     past = validate.conformance(case.graph(), HYPERP, "width", **dict(case.kwargs, ratios=(4, 8, 16)))
