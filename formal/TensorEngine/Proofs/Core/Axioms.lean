@@ -637,6 +637,9 @@ namespace TensorEngine.Core.Gradient
 
 #print axioms grows_iff
 #print axioms summed_eq_some
+#print axioms one_lt_uses
+#print axioms one_lt_terms
+#print axioms updateAttained_shared
 #print axioms attained_sound
 #print axioms updateAttained_sound
 

@@ -435,11 +435,13 @@ def summedSource (c : Cert) (premise : String) (sel : GOp → Bool) : Option (Li
   pure [{ premise, site := some (j, .gradient) }]
 
 /-- The parameters whose update the core shows attained (`Gradient.updateAttained`): a tensor's sum over consumers on
-    `consumerSumPremise` stated at its op, a parameter's over uses on `useSumPremise` stated for its uses. -/
+    `consumerSumPremise` stated at its op, a parameter's over uses on `useSumPremise` stated for the uses counted. -/
 def attainedUpdates (c : Cert) : List (String × List Source) :=
   let ns := gradNodes c
+  let live := Gradient.reached ns
   let sum := fun t => summedSource c consumerSumPremise (·.out == t)
-  let useSum := fun p => summedSource c useSumPremise (·.param == some p)
+  -- the uses `Gradient.uses` counts: live, with a reached output
+  let useSum := fun p => summedSource c useSumPremise fun g => g.param == some p && g.live && live.contains g.out
   (ns.filterMap (·.param)).eraseDups.filterMap fun p => (Gradient.updateAttained sum useSum ns p).map (p, ·)
 
 end TensorEngine.Core.Cert
