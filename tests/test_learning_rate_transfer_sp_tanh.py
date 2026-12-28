@@ -8,6 +8,7 @@ import torch
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
+from tests.cached import cache
 
 
 TARGET = 1 / 512
@@ -19,6 +20,7 @@ def _graph():
     return mlp(depth=2, act="tanh", biases=False)
 
 
+@cache
 def _rules():
     return parameterize(derive_for(_graph(), SGD), SGD)
 
