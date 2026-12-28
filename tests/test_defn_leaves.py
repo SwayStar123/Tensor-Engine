@@ -343,7 +343,7 @@ def test_parameter_start_applies_before_graph_zero_starts():
                 with pytest.raises(DerivationError, match="initialization"):
                     g.define(definition, xs, "refused")
             else:
-                op = g.define(definition, xs, start.name).producer
+                g.define(definition, xs, start.name)
                 stored = next(o for o in g.ops if o.param and o.output.name.startswith(start.name))
                 # Start chooses the nonzero law; an additive shift is zero-initialized like the shipped builder.
                 expected = "zero" if fn == "add" else "normal" if start == t.Start.DRAW else "const"

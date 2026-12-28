@@ -148,8 +148,8 @@ def agrees(cell, actual, op):
     if local is None:
         return False
     # A fixed scale's literal is carried by the execution context, not the Fac instruction.
-    if "base_factor" in op.attrs and op.factor == ONE:
-        actual = _local(actual, {x: term.Const((), op.attrs["base_factor"]) if isinstance(x, term.Fac) else x
+    if (base := op.attrs.get("base_factor")) is not None and op.factor == ONE:
+        actual = _local(actual, {x: term.Const((), base) if isinstance(x, term.Fac) else x
                                  for x in term.walk(actual)
                                  if isinstance(x, (term.Input, term.Fac))})
     return _verified(op, actual, local, labels)

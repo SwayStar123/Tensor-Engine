@@ -29,6 +29,7 @@ from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import depth_stack, stack_depth
 
+from . import bands
 from .cached import copied
 from .patching import patch_depth_coherence
 
@@ -139,7 +140,8 @@ def test_a_partial_sharing_the_stacks_source_is_no_independent_source(shared):
     else:
         assert "read" not in model.correlated
         assert model.predicted_rms(2)["read"] == pytest.approx([2 ** -0.5])
-        assert executed.pow(2).mean().sqrt() == pytest.approx(2 ** -0.5, rel=0.05)
+        # the mean of 4096 iid N(0, 1/2) squares: Gaussian kurtosis 3
+        assert executed.pow(2).mean().item() == pytest.approx(0.5, rel=bands.second_moment_rel(4096, 3))
 
 
 @pytest.mark.parametrize("zero_init", [True, False])

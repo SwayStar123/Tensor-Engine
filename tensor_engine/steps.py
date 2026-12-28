@@ -5,6 +5,7 @@ and where are definitions over the four indicators (`aten_lowering`)."""
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 
@@ -28,7 +29,7 @@ def nonpositive(x):
 @dataclass(frozen=True)
 class Step:
     slope: int          # the rule's arm: 0 (bounded) or 1 (the identity plus a bounded residual); the core's must agree
-    torch: str          # the executed function's dotted path
+    torch: Callable | str   # the executed function, or its dotted path
     spacing: float | None = None    # every breakpoint is a multiple of it; None: its one breakpoint is 0
 
     def breakpoints(self, bound: float) -> tuple[float, ...]:
@@ -40,7 +41,7 @@ class Step:
 
 
 STEPS = {
-    **{fn: Step(0, f"tensor_engine.steps.{fn}") for fn in ("positive", "negative", "nonnegative", "nonpositive")},
+    **{f.__name__: Step(0, f) for f in (positive, negative, nonnegative, nonpositive)},
     # floor, ceil and trunc jump at integers, round at half-integers
     **{fn: Step(1, f"torch.{fn}", 0.5) for fn in ("floor", "ceil", "round", "trunc")},
 }

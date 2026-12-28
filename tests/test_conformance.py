@@ -317,7 +317,8 @@ def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading
     from tensor_engine.model_zoo.models import tied_roundtrip
     assert VANISHING_Z_DOT in derive_for(tied_roundtrip(True), ADAM).stated
     assert VANISHING_Z_DOT not in derive_for(tied_roundtrip(False), ADAM).stated
-    (tied, tied_margin, coherent), (untied, untied_margin, _) = _gain_slope(True), _gain_slope(False)
+    tied, tied_margin, coherent = _gain_slope(True)
+    untied, untied_margin = _gain_slope(False)[:2]
     assert abs(untied) < MLP_SIZES + untied_margin, (untied, untied_margin)
     assert tied - untied > coherent - MLP_SIZES - math.hypot(tied_margin, untied_margin), (tied, untied)
 
