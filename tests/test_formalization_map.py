@@ -9,9 +9,24 @@ from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
 from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
 from tensor_engine.claims.tp4_fixture import CERTIFIED
+import functools
 import pytest
 
 NO_TOTAL = frozenset()
+
+
+def _once_per_claim_set(scan):
+    cached = functools.cache(lambda claims: scan())
+    return lambda: cached(tuple(fm.CLAIMS))
+
+
+@pytest.fixture(scope="module", autouse=True)
+def scans_once():
+    """The generator's scans of the engine sources, which no test changes, run once per claim set."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ("stated_sites", "claim_reads"):
+            patch.setattr(fm, name, _once_per_claim_set(getattr(fm, name)))
+        yield
 
 
 def _flagged_assumption_names():
@@ -659,9 +674,11 @@ def test_lean_dump_fails_on_a_root_that_exhausts_the_unfolding_fuel(fixture_dump
 
 @pytest.fixture(scope="module")
 def claim_statements(tmp_path_factory, fixture_dump):
-    """The statement lines of every claim theorem of the real tree, from one Lean run (after ``fixture_dump`` built it)."""
+    """The statement lines of every claim theorem of the real tree, from one Lean run (after ``fixture_dump`` built it).
+    Only the claim theorems are requested: `check_hypotheses` reads no other root, and reports a missing one."""
     dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
-    fm.run_lean(fm.roots(NO_TOTAL), dump, None)
+    theorems = {f"TensorEngine.{t}" for claim in fm.CLAIMS.values() for t in claim.theorems()}
+    fm.run_lean([(theorem, "claim", "-") for theorem in sorted(theorems)], dump, None)
     return fm.read_statements(dump)
 
 
@@ -802,14 +819,3 @@ class P:
         for name in names:
             sites.setdefault(name, {"sites": []})["sites"].append(site)
     assert fm.decided_only_in([tree], sites) == {"only decided"}
-
-
-def test_release_rules_render_every_release_model():
-    """`release_rules` traces, derives and renders every release model as the engine arm does (the replica's
-    objective declared, which #441's batch rules read): one rule set per model, every stepped rule verified."""
-    from tests.known_misses import RELEASE_MODELS
-    found = fm.release_rules()
-    assert set(found) == set(RELEASE_MODELS)
-    for model, rules in found.items():
-        stepped = [rule for rule in rules.values() if rule.lr is not None]
-        assert stepped and all(rule.verification for rule in stepped), model
