@@ -667,6 +667,7 @@ def test_norm_overlap_carry_reads_its_own_gain_law(law, pretrained, zero, admitt
     h = g.norm(x, "ordinary_tensor_name", param_name="unrelated_parameter_name")
     op = h.producer
     op.param.init_law, op.param.pretrained, op.param.zero_init = law, pretrained, zero
+    op.param.init_constant = .5 if law == "const" else None    # a traced const law carries its value (`Graph.param`)
     assert (of(op).overlap_carry(op, 0) is not None) == admitted
     bare = g.norm(x, "without_gain", gain=False).producer
     assert of(bare).overlap_carry(bare, 0) is not None

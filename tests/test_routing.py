@@ -1293,8 +1293,9 @@ def test_values_reaching_two_routes_are_rejected(read):
 
 
 def test_an_undeclared_op_on_a_routed_path_is_rejected():
-    """An op with neither a term nor an elementwise declaration (`mix`) leaves its locality undetermined: it must not
-    read as dense."""
+    """An op whose term does not settle an input's locality leaves it undetermined: it must not read as dense. `mix`'s
+    term (634be7d3) reads its summed input 1 dense (every member reaches each output member, `reads.covers_members`);
+    its mixing matrix, input 0, is neither local along the members nor read whole over them, so it is rejected."""
     g = Graph(positions=Mono.of(positions=1))
     d = g.dim("d", width=1)
     experts = g.dim("experts", base_size=8, experts=1, top=1)
@@ -1303,7 +1304,7 @@ def test_an_undeclared_op_on_a_routed_path_is_rejected():
     mixing = g.sinkhorn(g.linear(router_x, (experts, experts), "mixing"), experts, experts, "sk", eps=0)
     scores = g.mix(mixing, g.linear(router_x, experts, "router"), experts, "mixed")
     values = g.grouped(g.input("value_x", d, encoding="dense"), experts, d, "expert")
-    with pytest.raises(DerivationError, match="does not determine whether its input 1 keeps route routed.s selection"):
+    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
         g.route(scores, values, experts, top, "routed")
 
 
@@ -1657,7 +1658,8 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
     assert (held.forward, held.grad, held.params) == (d.forward, d.grad, d.params)
     names = {s.name for s in held.stated}
     assert "route margin" in {s.name for s in d.stated} and "route margin" not in names
-    assert {s.name for s in d.stated} - names == {"route margin"}
+    # what only the flip term rests on: ROUTE_FLIP's margin and its jump bounds (5c73f34d states each claim's rests)
+    assert {s.name for s in d.stated} - names == {"route margin", "route flip jump bounds"}
 
 
 def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
