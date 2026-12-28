@@ -150,17 +150,22 @@ def test_the_read_alpha_is_the_exact_truncated_ratios_exponent(transform):
         assert "incompatible memory classes" in str(reason)
     derived = 0
     with mpmath.workdps(DIGITS):
-        for (a1, a2), betas in itertools.product(itertools.product(GRID, GRID), (None, (0.9, 0.99))):
+        for a1, a2 in itertools.product(GRID, GRID):
             if a1 == a2 == 0:
                 continue
             data = transform_rule_data(transform, memory_clocks=MemoryClocks(H * a1, H * a2))
-            v = core.filter_report((H * a1, H * a2), betas, data.momentum_filter(Gaps.betas())).ratio
-            if isinstance(v, str):
-                assert "may cancel" in v and betas is None, v
-                continue
-            derived += 1
-            exact = _exact_exponent(data.momentum_filter(Gaps.betas()), betas or (0.9, 0.99), (a1, a2))
-            assert abs(exact - v.get("batch")) < 1e-3, (a1, a2, betas, v, exact)
+            filt = data.momentum_filter(Gaps.betas())
+            exact = None
+            for betas in (None, (0.9, 0.99)):
+                v = core.filter_report((H * a1, H * a2), betas, filt).ratio
+                if isinstance(v, str):
+                    assert "may cancel" in v and betas is None, v
+                    continue
+                derived += 1
+                # Both reports compare with the same numeric base, even for open betas.
+                if exact is None:
+                    exact = _exact_exponent(filt, (0.9, 0.99), (a1, a2))
+                assert abs(exact - v.get("batch")) < 1e-3, (a1, a2, betas, v, exact)
     assert derived
 
 
