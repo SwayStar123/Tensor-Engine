@@ -642,7 +642,12 @@ def _rms(xs, likes=None) -> float:
     """RMS over a tensor's entries (block tensors: averaged over layers), leaving out the entries that are -inf in
     ``likes`` (default: the tensors themselves): a key mask's masked scores are not part of its scale (`keymask`)."""
     def ms(x, like) -> float:
-        x = x.detach().double()[~torch.isneginf(like.detach())]
+        x = x.detach().double()
+        masked = torch.isneginf(like.detach())
+        if x.device.type == "cpu" and x.device == masked.device and x.shape == masked.shape and not masked.any():
+            x = x.contiguous().view(-1)     # the same flat, row-major vector as an all-true selection
+        else:
+            x = x[~masked]
         return x.pow(2).mean().item() if x.numel() else 0.0
     return math.sqrt(float(np.mean([ms(x, y) for x, y in zip(xs, xs if likes is None else likes)])))
 
