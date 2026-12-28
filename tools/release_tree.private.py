@@ -28,7 +28,8 @@ TERMS = {
         r"\b(?:train|task \d+|fix|[\w-]+-conformance) leads?\b",
         r"\bthe leads?(?:'s)?\b(?!\s+(?:\([^)]*\)\s+)?(?:axis|axes|dims?|entr(?:y|ies)|terms?|order|coefficient|"
         r"branch)\b|\s+[-−]?\d)",
-        r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)", r"\btasks? \d+\b", r"(?-i:\bgaps? G\d+[a-z]?\b)")),
+        r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)", r"\btasks? \d+\b", r"(?-i:\bgaps? G\d+[a-z]?\b)",
+        r"\b(?:blind )?wave \d+\b", r"\bbreak-it\b", r"(?-i:\bPRs? #?\d+\b)", r"\bengine findings? \d+\b")),
     # a path into the gitignored dir of reference implementations and paper sources (a dir or file in it, or a repo @
     # commit), at the root or behind `./`
     "local material": (re.compile(r"(?<![\w.-])(?<![\w-]/)references/[\w-]+(?:\.\w+\b|/| @)"),),
@@ -47,6 +48,8 @@ TERMS = {
     # a dated pointer into a dropped working doc (`findings 2026-11-10`, `todo (2026-11-28)`)
     "dated working-doc pointer": (re.compile(r"\b(?:findings(?:_log)?|todo|done)(?: entry| log)? \(?20\d\d-\d\d-\d\d",
                                              re.I),),
+    # an item id of the dropped todo list (`todo O22`, `todo P0.10.1`)
+    "todo item pointer": (re.compile(r"(?-i:\btodo [A-Z]{1,2}\d+(?:\.\d+)*[a-z]?\b)"),),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }

@@ -172,9 +172,12 @@ def test_answer_ids_are_found_in_prose_not_in_code(text, found):
 
 @pytest.mark.parametrize("text, found", [("(task 41)", True), ("gap G5a", True), ("the gaps G5a, G9", True),
                                          ("a task of 4 tokens", False), ("G5 group", False),
-                                         ("gap g1 + g2", False)])
-def test_task_numbers_and_gap_labels_are_internal_process(text, found):
-    """The export's internal-process detector reads task numbers and gap labels, not ordinary uses of the words."""
+                                         ("gap g1 + g2", False), ("(blind wave 7, N1)", True),
+                                         ("break-it pass", True), ("PR #423", True), ("engine finding 9", True),
+                                         ("a square wave", False), ("the pre-norm PR", False)])
+def test_process_labels_are_internal_process(text, found):
+    """The export's internal-process detector reads task numbers, gap, wave and review labels, PR and engine-finding
+    numbers, not ordinary uses of the words."""
     from tools.release_tree import private
     assert any(p.search(text) for p in private().TERMS["internal process"]) == found
 
@@ -185,3 +188,11 @@ def test_dated_working_doc_pointers_are_found(text, found):
     """The export reads a dated pointer into a dropped working doc as a blocker."""
     from tools.release_tree import private
     assert any(p.search(text) for p in private().TERMS["dated working-doc pointer"]) == found
+
+
+@pytest.mark.parametrize("text, found", [("(todo O22)", True), ("owner: todo P0.10.1", True),
+                                         ("todo O17(d)", True), ("a todo list", False), ("TODO X1", False)])
+def test_todo_item_pointers_are_found(text, found):
+    """The export reads a pointer to an item of the dropped todo list as a blocker."""
+    from tools.release_tree import private
+    assert any(p.search(text) for p in private().TERMS["todo item pointer"]) == found
