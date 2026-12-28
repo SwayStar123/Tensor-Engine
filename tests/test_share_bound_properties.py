@@ -28,9 +28,9 @@ def rays(r: random.Random, count: int):
     return axis_rays + [{a: F(r.randint(0, 6), r.randint(1, 3)) for a in AXES} for _ in range(count)]
 
 
-def relative_violations(monkeypatch, seeds: int = 150) -> tuple[int, list]:
+def relative_violations(monkeypatch, seeds: int = 150, stop_when=None) -> tuple[int, list]:
     """(the readings past their budget, every (seed, budget, what) where `_relative` is below the exact ratio on a ray,
-    exceeds its budget, or is not exact on an axis ray its note does not except)."""
+    exceeds its budget, or is not exact on an axis ray its note does not except), up to the requested witnesses."""
     truncated, bad = 0, []
     for seed in range(seeds):
         r = random.Random(seed)
@@ -52,6 +52,8 @@ def relative_violations(monkeypatch, seeds: int = 150) -> tuple[int, list]:
             wrong = [a for a in sorted(part.axes | whole.axes) if a not in off and bound.get(a) != exact.get(a)]
             if wrong:
                 bad.append((seed, budget, f"not exact on {wrong}"))
+        if stop_when is not None and stop_when(bad):
+            break
     return truncated, bad
 
 
@@ -69,9 +71,13 @@ def test_a_group_read_from_above_breaks_the_relative_part_property(monkeypatch):
     def above(x):
         group = x.groups[0] if isinstance(x, Envelope) else (x,)
         return Mono.from_dict({a: max(m.get(a) for m in group) for a in set().union(*(m.axes for m in group))})
+
+    def both_witnesses(bad):
+        return any("below" in what for *_, what in bad) and any("not exact" in what for *_, what in bad)
+
     monkeypatch.setattr(solve, "_floor", above)
-    _, bad = relative_violations(monkeypatch)
-    assert any("below" in what for *_, what in bad) and any("not exact" in what for *_, what in bad)
+    _, bad = relative_violations(monkeypatch, stop_when=both_witnesses)
+    assert both_witnesses(bad)
 
 
 def bottleneck() -> Graph:
