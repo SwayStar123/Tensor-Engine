@@ -166,6 +166,12 @@ class UnitRMS(Wrapper):
         (out,) = UNIT_RMS_RESCALE.exponent(gamma=ONE, ratio=ratio)     # gamma: a constant
         return out
 
+    def entry_crossovers(self, tensor, geometry):
+        # fixed by the step's own RMS, or a full-rank inner over its full-rank RMS
+        if self.by == "actual" or self.inner == self.inner.full_rank():
+            return ()
+        return self.inner.entry_crossovers(tensor, geometry)
+
     def below_damping_degree(self):
         if self.by == "actual" and self.inner.below_damping_degree() is not None:
             return 0
@@ -712,6 +718,9 @@ class PostSecondMoment(Wrapper):
 
     def entry(self, g, fi, fo):
         return ONE      # |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (row RMS for rows): O(1), degree 0
+
+    def entry_crossovers(self, tensor, geometry):
+        return ()       # its entry is fixed at every size
 
     def eps(self, g, fi, fo):
         own = self.inner.entry(g, fi, fo)          # sqrt(V): the RMS of the inner's entries over a block
