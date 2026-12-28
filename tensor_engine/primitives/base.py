@@ -74,6 +74,7 @@ from ..assumptions import (BATCH_COUPLED_STATISTICS, INJECTIVE_SELECTION, KEY_CO
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
+from ..init_law import InitLaw
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import alternating, bounds, contractions, copy, fold, memo, pointwise, slots as slot_algebra, term
@@ -2858,11 +2859,12 @@ def draw(op: Op, shape, std: float, ctx):
     """Entries of RMS ``std`` drawn from ``ctx.init_law`` (`init_law`; each group member's out x in matrix is one
     orthogonal draw)."""
     import torch
-    from ..init_law import InitLaw, matrices
-    from ..setup_runtime import orthogonal_, uniform_
     if ctx.init_law == InitLaw.ORTHOGONAL:
+        from ..init_law import matrices
+        from ..setup_runtime import orthogonal_
         return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
     if ctx.init_law == InitLaw.UNIFORM:
+        from ..setup_runtime import uniform_
         return uniform_(torch.empty(shape), std)
     return torch.randn(shape) * std
 
