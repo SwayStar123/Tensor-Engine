@@ -3369,15 +3369,14 @@ def _encoding_witness(key, args, owner, values, fields):
             for value in pair:
                 owner.attrs[attr] = value
                 answers.append(_expected_answer(*args))
-                try:
-                    rf.op_fields(op, a)
-                except ValueError:
-                    return None     # a dim the op's term cannot place on its tensors (`term.feature_order`): no op
             if answers[0] == answers[1] or ERROR in answers:
                 return None
             for value in pair:
                 owner.attrs[attr] = value
-                calls.append(_call(*args))
+                try:
+                    calls.append(_call(*args))
+                except ValueError:
+                    return None     # a dim the op's term cannot place on its tensors (`term.feature_order`): no op
         except rf.Piecewise:
             return None                       # no witness here: this context's mutated answer is piecewise
         # another owner's attribute has only the fields of `UPSTREAM_FIELDS` (None: none, which fails the check)
