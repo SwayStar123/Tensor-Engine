@@ -5,7 +5,8 @@ import TensorEngine.Proofs.DyckTracking.Fluctuation
 import TensorEngine.Proofs.DyckTracking.LocalWitness
 import TensorEngine.Proofs.DyckTracking.MapCont
 import TensorEngine.Proofs.DyckTracking.Matrices
-import TensorEngine.Proofs.DyckTracking.Reuse
+import TensorEngine.Proofs.DyckTracking.ReuseFloor
+import TensorEngine.Proofs.DyckTracking.ReuseSharp
 import TensorEngine.Proofs.DyckTracking.ReuseWitness
 import TensorEngine.Proofs.DyckTracking.Source
 import TensorEngine.Proofs.DyckTracking.SqrtWitness
@@ -75,13 +76,15 @@ def dyck_reuse_population_identity : Prop :=
       ReusePopulation U N ρ k ∧ (∀ i, lawAt U (N i) k = (hatLaw U (N i) k).map (rowOf U (N i) k)) ∧
         DualCancellation U N ρ k
 
-/-- On a reusable executed prefix with no scalars and polynomially bounded gates (FreeReusable), positivity of every population pivot at a profile is equivalent to linear independence of the gates of each orientation modulo Lebesgue-null sets of the row space, which does not depend on the profile, so if some positive profile has every pivot j < K positive then every positive profile does; and then, for every finite radius R, one l > 0 bounds below every pivot at every profile of the Dyck region, and bounds below every retained same-orientation population Gram block (quadratic form on the coefficients) at every step k < K. No explicit l, no dependence of l on R is claimed, zero pivots and scalar feedback are not covered.
-    Used by: No rule reads it: P486 Corollary 2*(2), the uniform nondegeneracy that dyck_reuse_population leaves open. -/
+/-- On a reusable executed prefix with no scalars and polynomially bounded Borel gates, positivity of all population pivots at a profile is equivalent to linear independence within each orientation modulo row Lebesgue null sets. If true at one profile it holds at all. On the Dyck region of finite radius R, reuseFloor bounds every pivot and retained population Gram quadratic form below (relative to squared coefficient norm). Starting at 1, step k takes the minimum of the old floor d and b exp(-k B (L_(k-1)/d)^a L_k^2), where L_j is one plus the count of refocusing trees ending before j times max(R,0). The positive b, nonnegative B and natural a are fixed per step independently of R. The first two floors are constant in R. Zero pivots and scalar feedback are not covered.
+    Used by: No rule reads it: quantitative nondegeneracy for the population bounds under matrix reuse. -/
 def dyck_reuse_region_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
-    FreeReusable U K → (∀ n₀ : PosProfile C, (∀ j < K, 0 < pivot U n₀ j) ↔ GateIndep U K) ∧
-      ((∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) →
-        (∀ n : PosProfile C, ∀ j < K, 0 < pivot U n j) ∧ ∀ R : ℝ, ∃ ℓ : ℝ, 0 < ℓ ∧
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0} (h : FreeReusable U K),
+    (∀ n₀ : PosProfile C, (∀ j < K, 0 < pivot U n₀ j) ↔ GateIndep U K) ∧
+      (∀ hn₀ : (∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j),
+        (∀ n : PosProfile C, ∀ j < K, 0 < pivot U n j) ∧ ∀ R : ℝ,
+          let ℓ := reuseFloor h hn₀ R K
+          0 < ℓ ∧
           ∀ n ∈ DyckRegion U K (R : WithTop ℝ), (∀ j < K, ℓ ≤ pivot U n j) ∧
             ∀ k < K, ∀ w : Fin (2 * M), ∀ v : ℕ → ℝ,
               ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤
