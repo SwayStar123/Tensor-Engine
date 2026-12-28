@@ -26,7 +26,7 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
-from .defn import reads, term
+from .defn import memo as structural, reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
@@ -310,22 +310,21 @@ class Report:
     bounds: tuple[BoundVerdict, ...] = ()          # per `ub` line, in order
 
 
-def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
+def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int], index) -> list[str]:
     """One justification per certificate row (`Core/CertData.lean`'s `Why`)."""
     rows, sources, records, _ = build
     by_op: dict[int, list[int]] = {}
     for (op_id, _), made in records.items():
         by_op.setdefault(op_id, []).extend(calls[c] for c in made)
-    index = {v: i for i, v in enumerate(lex.variables)}
+    candidates = {op_id: ",".join(map(str, sorted(set(ids)))) or "-" for op_id, ids in by_op.items()}
     whys = []
     for (_, reason), (op, _, source) in zip(rows, sources):
-        candidates = ",".join(map(str, sorted(set(by_op.get(id(op), ()))))) or "-"
         if source is not None and source.kind == "bound":
             whys.append(f"bound {index[source.var]}")
         elif source is not None:
-            whys.append(f"rule {index[source.var]} {candidates}")
+            whys.append(f"rule {index[source.var]} {candidates.get(id(op), '-')}")
         elif op is not None:
-            whys.append(f"require {candidates}")
+            whys.append(f"require {candidates.get(id(op), '-')}")
         else:
             whys.append("none unemitted " + token(f"no rule emitted it: {reason}"))
     plain = [(d, level) for d, level in zip(lex.desiderata, cert.levels) if len(d.alternatives) == 1]
@@ -343,15 +342,17 @@ def _premise_lines(d) -> list[str]:
     (`Stated.whole`) and any other for the whole derivation."""
     facts = measurable.analyse(d.graph)
     scopes: dict = {}
+    uses: dict[str, list[str]] = {}
     for op in d.graph.ops:
+        if op.param is not None:
+            uses.setdefault(op.param.name, []).append(op.output.name)
         for s in d.stated_at(op, facts):
             if not s.whole:
                 scopes.setdefault(s, []).append(op.output.name)
     for name, held in d.param_stated.items():
-        uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
         for s in held:
             if s not in d.stated and not s.whole:
-                scopes.setdefault(s, []).extend(uses)
+                scopes.setdefault(s, []).extend(uses.get(name, ()))
     every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
     return list(dict.fromkeys(f"stated {token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
                               for s in every for out in dict.fromkeys(scopes.get(s, [None]))))
@@ -401,6 +402,12 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
     derivation = box["d"]
+    return derivation, redual(_certificates(derivation, lexes, log))
+
+
+@structural.scope()
+def _certificates(derivation, lexes, log) -> list[Emitted]:
+    """The graph is fixed after capture. Share its term bindings across axes and rays."""
     _rank_source(derivation.assumptions)
     graph = derivation.graph
     zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
@@ -434,19 +441,19 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         lines += pins
         lines.append("point " + " ".join(str(q) for q in cert.point))
         tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
-        tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
+        tail += [f"why {w}" for w in _whys(lex, cert, build, calls, enc.index)]
         solution = {i: lex.solution[lex.variables[i]] for i in cert.pins + cert.order}
 
         space = Space(cert)
         steps, proofs = _bounds(cert, space)
-        ubs = _upper_bounds(graph, cert, [source for _, _, source in build[1]], lex.variables, space, passed)
+        ubs = _upper_bounds(graph, cert, build[1], lex.variables, enc.index, space, passed)
         ub_lines = [f"ub {sc.form_text(form)} " + " ".join(_proof_tokens(proof)) for form, proof in ubs]
         disjunctions = [f"disj {'|'.join(f'{b}@{sc.form_text(form)}' for form, b in alternatives)}"
                         for alternatives in cert.disjunctions]
         step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
         text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
         out.append(Emitted(text, list(lex.variables), bound, solution))
-    return derivation, redual(out)
+    return out
 
 
 def _proof_tokens(proof) -> list[str]:
@@ -475,58 +482,54 @@ def _bounds(cert, space: Space) -> tuple[list, list[str]]:
     return steps, proofs
 
 
-def _init_scale(graph, cert, sources: list, variables: list, name: str, memo: dict,
-                passes: dict) -> tuple[dict, Fraction] | None:
-    """Tensor ``name``'s init forward scale as a linear form of the variables and a constant: its input's through an op
-    that passes it at init (``passes``, from the core), else its one term row's (the row `F[name] >= form`), with each
-    forward scale in the form replaced by its tensor's. None where it has no single term row, the row is slack at x*
-    (the variable is above the term) or an input's scale is not one."""
-    if name in memo:
-        return memo[name]
-    memo[name] = None
-    op = next((o for o in graph.ops if o.output.name == name), None)
-    if op is None:
-        return None
-    if name in passes:
-        memo[name] = _init_scale(graph, cert, sources, variables, op.inputs[passes[name]].name, memo, passes)
-        return memo[name]
-    index = {v: i for i, v in enumerate(variables)}
-    own = index[Var("F", name)]
-    terms = [(form, bound) for (form, bound), source in zip(cert.rows, sources)
-             if source is not None and source.kind == "term" and source.var == variables[own]]
-    if len(terms) != 1 or terms[0][0].get(own) != -1:
-        return None
-    form, const = {}, -terms[0][1]
-    for i, c in terms[0][0].items():
-        if i == own:
-            continue
-        inner = ({i: Fraction(1)}, Fraction(0))
-        if variables[i].kind == "F":
-            inner = _init_scale(graph, cert, sources, variables, variables[i].owner, memo, passes)
-            if inner is None:
-                return None
-        for k, d in inner[0].items():
-            form[k] = form.get(k, Fraction(0)) + c * d
-        const += c * inner[1]
-    form = {k: c for k, c in form.items() if c}
-    if sum(c * cert.point[k] for k, c in form.items()) + const != cert.point[own]:
-        return None
-    memo[name] = form, const
-    return memo[name]
-
-
-def _loss_reads(graph) -> list[str]:
-    """The tensors the loss reads."""
-    return [t.name for t in graph.loss_inputs]
-
-
-def _upper_bounds(graph, cert, sources: list, variables: list, space: Space, passes: dict) -> list:
-    """For each tensor the loss reads, its init forward scale's linear form (`_init_scale`) bounded above over the whole
+def _upper_bounds(graph, cert, sources: list, variables: list, index, space: Space, passes: dict) -> list:
+    """For each tensor the loss reads, its init forward scale's linear form (`init_scale`) bounded above over the whole
     feasible set (the union ``space``) by its value at x*, with the proof (`solver_certificates.Proof`): none where the
     set admits a larger scale (or the scale is no linear form)."""
+    producers, rows = {}, {}
+    for op in graph.ops:
+        producers.setdefault(op.output.name, op)
+    for row, (_, _, source) in zip(cert.rows, sources):
+        if source is not None and source.kind == "term":
+            rows.setdefault(source.var, []).append(row)
     out, memo = [], {}
-    for name in _loss_reads(graph):
-        scale = _init_scale(graph, cert, sources, variables, name, memo, passes)
+
+    def init_scale(name: str) -> tuple[dict, Fraction] | None:
+        """Follow core pass-throughs, else substitute the one tight term row `F[name] >= form`, if any."""
+        if name in memo:
+            return memo[name]
+        memo[name] = None
+        op = producers.get(name)
+        if op is None:
+            return None
+        if name in passes:
+            memo[name] = init_scale(op.inputs[passes[name]].name)
+            return memo[name]
+        own = index[Var("F", name)]
+        terms = rows.get(variables[own], ())
+        if len(terms) != 1 or terms[0][0].get(own) != -1:
+            return None
+        form, const = {}, -terms[0][1]
+        for i, c in terms[0][0].items():
+            if i == own:
+                continue
+            if variables[i].kind == "F":
+                inner = init_scale(variables[i].owner)
+                if inner is None:
+                    return None
+                for k, d in inner[0].items():
+                    form[k] = form.get(k, Fraction(0)) + c * d
+                const += c * inner[1]
+            else:
+                form[i] = form.get(i, Fraction(0)) + c
+        form = {k: c for k, c in form.items() if c}
+        if sum(c * cert.point[k] for k, c in form.items()) + const != cert.point[own]:
+            return None
+        memo[name] = form, const
+        return memo[name]
+
+    for tensor in graph.loss_inputs:
+        scale = init_scale(tensor.name)
         if scale is not None and scale[0] and space.provable(scale[0], ()):
             out.append((scale[0], space.prove(scale[0], ())))
     return out
