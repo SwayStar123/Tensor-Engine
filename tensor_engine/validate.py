@@ -1411,6 +1411,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     # per measured step, the floored divisors' evidence (`_evidence`: off, below, unread) and its class probes'
     evidence = {s: Evidence.empty() for s in steps}
     class_off: dict[int, dict[tuple[str, str], set[str]]] = {s: {} for s in steps}
+    copy_memo = rule_memo.OnceMemo()     # one graph for every size, seed and precision
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -1430,7 +1431,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 with deferred(lambda: live.index(wide[bisect_left(wide, update)]) if again
                               else bisect_left(live, update)):
                     torch.manual_seed(seed)         # drawn in float32, then cast: the same init
-                    model = GraphModel(graph, d, _unrefused(rules), shape, init_law=init_law).to(dtype)
+                    model = GraphModel(graph, d, _unrefused(rules), shape, init_law=init_law,
+                                       _copy_memo=copy_memo).to(dtype)
                     groups = _measuring_param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
                                                      base_weight_decay=base_weight_decay, base_betas=base_betas)
                     opt = EngineOptimizer(groups, record_damping=True)

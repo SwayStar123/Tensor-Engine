@@ -30,18 +30,18 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import Assumptions
-from .exponents import Mono, moved
+from .exponents import Mono, moved, scale_context_key, search_steps_remaining
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
-from . import roles
+from . import core, roles, rule_memo
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, Primitive, weight_std
 from .primitives.route import Run
-from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped
+from .provenance import copy_sum_sites, correlated_operands, init_provenance, memoized_state, scoped
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, _growth_limits, forward_scales, require_ray_domain, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
@@ -120,7 +120,8 @@ class _Params(torch.nn.ParameterDict):
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
-                 init_law: InitLaw | str = InitLaw.GAUSSIAN, *, product_trial: bool = False):
+                 init_law: InitLaw | str = InitLaw.GAUSSIAN, *, product_trial: bool = False,
+                 _copy_memo: rule_memo.OnceMemo | None = None):
         """``init_law``: how random parameters are drawn (`init_law`).
         ``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
@@ -182,6 +183,11 @@ class GraphModel(torch.nn.Module):
             with scoped({}):
                 self.coherent_copies, self.bounded_copies = copy_sum_sites(
                     graph, resolve_assumptions(graph, Assumptions()), {})
+        elif _copy_memo is not None and memoized_state() is None:
+            # One measure() sweep fixes the stepped graph, assumptions and zero set across all sizes and draws.
+            key = id(derivation), core.available(), scale_context_key()
+            self.coherent_copies, self.bounded_copies = _copy_memo.call(
+                key, derivation, lambda: derivation.copy_sites, remaining_steps=search_steps_remaining())
         else:
             self.coherent_copies, self.bounded_copies = derivation.copy_sites
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
