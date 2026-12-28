@@ -207,12 +207,18 @@ def _box(box: tuple[Range, ...]) -> list[str]:
     return [str(len(box)), *(f"{lo.numerator} {lo.denominator} {hi.numerator} {hi.denominator}" for lo, hi in box)]
 
 
+@lru_cache(maxsize=8)
+def _point_text(width: float, level: int, shift: int) -> str:
+    """Different programs on one grid use exactly the same request suffix."""
+    points = _points(width, level, shift)
+    return " ".join([str(level + shift), str(len(points)), *map(str, points)])
+
+
 @lru_cache(maxsize=4096)
 def _request(instructions: tuple[str, ...], slots: tuple[int, ...], level: int, shift: int,
              width: float, box: tuple[Range, ...] = ()) -> tuple[tuple[Fraction, Fraction], ...]:
-    points = _points(width, level, shift)
     text = " ".join(["quad", *_box(box), str(len(instructions)), *instructions, str(len(slots)), *map(str, slots),
-                     str(level + shift), str(len(points)), *map(str, points)])
+                     _point_text(width, level, shift)])
     numbers = quad_table.ask(text).split()
     if len(numbers) != 4 * len(slots):
         raise core.CoreError(f"quad: {len(numbers)} numbers for {len(slots)} slots")
@@ -570,7 +576,8 @@ def linear_range(terms) -> Range:
     """Rational linear combination of interval entries; coefficients may have either sign."""
     low = high = Fraction(0)
     for coefficient, (a, b) in terms:
-        x, y = Fraction(coefficient) * a, Fraction(coefficient) * b
+        c = Fraction(coefficient)
+        x, y = c * a, c * b
         low += min(x, y)
         high += max(x, y)
     return low, high
