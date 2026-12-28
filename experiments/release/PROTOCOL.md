@@ -1163,7 +1163,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   n^−0.3 at 32 seeds (findings 2026-11-07). Test (`coord.low_side`, `tested_null`, `lack_of_fit`): per seed z = Qᵀ(y /
   m_p), m_p the pilot's per-width mean (disjoint seeds), Q the complement of the law's columns T / m_p. With m the true
   mean, m = Tc + ρ ⊙ m and E z = Qᵀ(ρ ⊙ m / m_p): 0 on an exact law whatever m_p (K = {0}); under `crossover.PATH_MIX`'s
-  family |ρ_w| ≤ b_w, so E z ∈ K' = {Qᵀρ' : |ρ'_w| ≤ b_w (1 + e_w)} whenever m_w / m_p,w ≤ 1 + e_w, e_w the one-sided
+  family |ρ_w| ≤ b_w, so E z ∈ K' = {Qᵀρ' : |ρ'_w| ≤ b_w (1 + e_w)} whenever m_w / m_p,w ≤ 1 + e_w,
+  e_w the one-sided
   t_{n_p−1}(1 − γ/W) bound from the pilot (Bonferroni over W widths, probability ≥ 1 − γ, γ = α/2). Given the pilot, z
   is linear in the gate's seeds, so D² = min_{m∈K'} n(z̄ − m)ᵀS⁻¹(z̄ − m) ≤ n(z̄ − E z)ᵀS⁻¹(z̄ − E z) ~ T²(p, n − 1):
   tested at α/2 (α for K = {0}), the level is ≤ α at every covariance (Gaussian seeds the approximation). The first
