@@ -171,7 +171,8 @@ def vardim_dyck_moment_free_rate_identity : Prop :=
     Used by: No rule reads it: the almost sure clause of P479 Theorem 1 under every coupling. -/
 def dyck_schedule_as_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-    Admissible U K → MomentFreeRegular U.skeleton K → ∀ (c : C) (f : Observable K 0), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
+    Admissible U K → MomentFreeRegular U.skeleton K → ∀ (c : C) (f : Observable K 0), (Measurable fun u => f (u,0)) →
+      (PolyBounded fun u => f (u,0)) →
     BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M)
 
 /-- A forward bridge A, B followed by B transpose, A transpose on two classes is a simple admissible usage with a return each of whose refocusing trees has monomial one, so the width profiles with one class growing quadratically lie in the Dyck region with R = 1, while the return's own Stein ratio grows without bound. Whether the return's Stein coefficient is nonzero is not formalised.
@@ -182,7 +183,7 @@ def dyck_region_unbounded_witness_identity : Prop :=
     (∀ j (T : Refocusing exampleYUsage 3 0), T.monomial exampleYUsage (wideProfile j) = 1) ∧
     Filter.Tendsto (fun j => exampleYUsage.edgeRatio 3 (wideProfile j)) Filter.atTop Filter.atTop
 
-/-- One matrix used forward then transposed, with a single moment scalar (the mean square of the first row coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar (inactivity radius one, so every gate is inactive or active on every Dyck region of finite radius), and the scalar is available by step K = 2. It has no scalar maps, so its maps are polynomially Lipschitz and continuous at every centre, and its gate and moment are regular polynomial jets near the centres (LocalJets), and jetted and jet-boxed at radius one at every family of profiles (the jet hypotheses of dyck_population and dyck_rate_uniform). The structural hypotheses of dyck_population, dyck_rate_uniform and dyck_feedback_rate are therefore not vacuous at L = 1.
+/-- One matrix used forward then transposed, with a single moment scalar (the mean square of the first row coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar and every gate is inactive or active on every Dyck region of finite radius, and the scalar is available by step K = 2. It has no scalar maps, so its maps are polynomially Lipschitz and continuous at every centre, and its gate and moment are regular polynomial jets near the centres (LocalJets). Taking as one family all positive width profiles, each indexed by itself, it has inactivity radius one and is jetted and jet-boxed at radius one (the jet hypotheses of dyck_population and dyck_rate_uniform). The structural hypotheses of dyck_population, dyck_rate_uniform and dyck_feedback_rate are therefore not vacuous at L = 1.
     Used by: No rule reads it: shows the scalar-feedback hypotheses of dyck_population, dyck_rate_uniform and dyck_feedback_rate are satisfiable at L = 1. -/
 def dyck_feedback_witness_identity : Prop :=
   Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
@@ -193,18 +194,20 @@ def dyck_feedback_witness_identity : Prop :=
     (∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k) ∧
     PolyMaps rmsUsage ∧ (∀ R, MapsCont rmsUsage 2 R) ∧ ∀ R, LocalJets rmsUsage 2 R
 
-/-- For every real c, the program with one matrix used forward then transposed and two scalars, the moment E u_0^2 of the first row coordinate and the scalar map x -> sqrt |x_0 - c| of that moment, whose gates ignore the scalars, is a simple admissible usage on the first two instructions. The map is continuous everywhere and locally bounded, so it is continuous at the centres of every Dyck region of finite radius (MapsCont), its gates and moment are polynomial jets (LocalJets) and every gate is inactive or active there, the hypotheses of dyck_feedback_rate. The map has an unbounded difference quotient at c, where its input (the empirical moment) fluctuates when c is the population value of the moment, so the maps are not polynomially Lipschitz and the polynomial rates do not apply.
+/-- For every real c, the program with one matrix used forward then transposed and two scalars, the moment E u_0^2 of the first row coordinate and the scalar map x -> sqrt |x_0 - c| of that moment, whose gates ignore the scalars, is a simple admissible usage on the first two instructions. The map is continuous everywhere and locally bounded, so it is continuous at the centres of every Dyck region of finite radius (MapsCont), its gates and moment are polynomial jets (LocalJets) and every gate is inactive or active there, the hypotheses of dyck_feedback_rate. The map has an unbounded difference quotient at c, so the maps are not polynomially Lipschitz and the polynomial rates do not apply.
     Used by: No rule reads it: shows the scalar-map hypothesis of dyck_feedback_rate (continuity at the centres) holds for a map that is not polynomially Lipschitz, which the polynomial rates exclude. -/
 def dyck_cont_map_witness_identity : Prop :=
   ∀ c : ℝ, Admissible (sqrtUsage c) 2 ∧ (∀ ℓ : Fin 2, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
-    (∀ R : ℝ, LocalJets (sqrtUsage c) 2 R ∧ MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧ ¬ PolyMaps (sqrtUsage c)
+    (∀ R : ℝ, LocalJets (sqrtUsage c) 2 R ∧ MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧
+      ¬ PolyMaps (sqrtUsage c)
 
-/-- One matrix used forward then transposed, one moment scalar (the mean square E u_0^2 of the first row coordinate, nonnegative) and a second gate u_0 exp(-theta) of the scalar, is a simple admissible usage on its first two instructions. Its second gate is a regular polynomial jet on the open half-line theta > -1, which contains every centre because the scalar is a mean square, so on every Dyck region of finite radius the local jet hypothesis of dyck_feedback_rate holds together with continuity of the maps (there are none) and the gate dichotomy; the gate depends on the scalar, which fluctuates; and every Dyck region of radius at least one is nonempty (it contains the equal-width profile). But the gate grows faster than any polynomial in theta as theta tends to minus infinity, so it is not a polynomial jet on the whole scalar space and the global jet hypotheses fail.
+/-- One matrix used forward then transposed, one moment scalar (the mean square E u_0^2 of the first row coordinate, nonnegative) and a second gate u_0 exp(-theta) of the scalar, is a simple admissible usage on its first two instructions. Its second gate is a regular polynomial jet on the open half-line theta > -1, which contains every centre because the scalar is a mean square, so on every Dyck region of finite radius the local jet hypothesis of dyck_feedback_rate holds together with continuity of the maps (there are none) and the gate dichotomy; the second gate takes different values at different scalars; and every Dyck region of finite radius at least one contains the constant profile of every positive width. But the gate grows faster than any polynomial in theta as theta tends to minus infinity, so it is not a polynomial jet on the whole scalar space and the global jet hypotheses fail.
     Used by: No rule reads it: shows the local jet hypothesis of dyck_feedback_rate is strictly weaker than a global polynomial theta-jet. -/
 def dyck_local_jet_witness_identity : Prop :=
   Admissible expUsage 2 ∧ (∀ ℓ : Fin 1, expUsage.skeleton.time ℓ ≤ 2) ∧
     (∀ R : ℝ, LocalJets expUsage 2 R ∧ MapsCont expUsage 2 R ∧ Dich expUsage 2 R) ∧
-    (∀ R : ℝ, 1 ≤ R → ∃ n, n ∈ DyckRegion expUsage 2 R) ∧
+    (∀ R : ℝ, 1 ≤ R → ∀ (w : ℕ) (hw : 0 < w), (⟨fun _ => w, fun _ => hw⟩ : PosProfile Bool) ∈
+      DyckRegion expUsage 2 R) ∧
     (∃ (u θ θ' : BorelFeedback.Row 1), expUsage.skeleton.gate 1 u θ ≠ expUsage.skeleton.gate 1 u θ') ∧
     ¬ PolyJet Set.univ (expUsage.skeleton.gate 1)
 

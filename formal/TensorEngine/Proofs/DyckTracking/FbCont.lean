@@ -1,5 +1,6 @@
-/- P484 Theorem 3 at bounded size with scalar maps continuous at the centres: the tolerances are chosen backwards from
-the target error, so the continuity moduli need no rate. -/
+/- P484 Theorem 3 at bounded `size / r` (`fb_rate_cont`) on a family of profiles whose scalar maps have a common
+modulus tending to zero, as maps continuous at the centres do (`exists_modulus`): the tolerances are chosen backwards
+from the target error, so the modulus needs no rate. -/
 import TensorEngine.Proofs.DyckTracking.FbCore
 import TensorEngine.Proofs.DyckTracking.MapCont
 

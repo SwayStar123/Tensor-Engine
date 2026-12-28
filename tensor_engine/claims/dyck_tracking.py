@@ -165,13 +165,13 @@ DYCK_REUSE_REGION = Claim(
     name="dyck_reuse_region",
     used_by="No rule reads it: P486 Corollary 2*(2), the uniform nondegeneracy that dyck_reuse_population leaves open",
     statement=(
-        "On a reusable executed prefix with no scalars and polynomially bounded gates (FreeReusable), positivity of every population pivot at a profile is equivalent to linear "
-        "independence of the gates of each orientation modulo Lebesgue-null sets of the row space, which does not "
-        "depend on the profile, so if some positive profile has every pivot j < K positive then every positive "
-        "profile does; and then, for every finite radius R, one l > 0 bounds below every pivot at every profile of "
-        "the Dyck region, and bounds below every retained same-orientation population Gram block (quadratic form on "
-        "the coefficients) at every step k < K. No explicit l, no dependence of l on R is claimed, zero pivots and "
-        "scalar feedback are not covered."),
+        "On a reusable executed prefix with no scalars and polynomially bounded gates (FreeReusable), positivity of "
+        "every population pivot at a profile is equivalent to linear independence of the gates of each orientation "
+        "modulo Lebesgue-null sets of the row space, which does not depend on the profile, so if some positive "
+        "profile has every pivot j < K positive then every positive profile does; and then, for every finite radius "
+        "R, one l > 0 bounds below every pivot at every profile of the Dyck region, and bounds below every retained "
+        "same-orientation population Gram block (quadratic form on the coefficients) at every step k < K. No "
+        "explicit l, no dependence of l on R is claimed, zero pivots and scalar feedback are not covered."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
@@ -213,13 +213,13 @@ DYCK_RATE_UNIFORM = Claim(
         "Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, "
         "scalar maps polynomially Lipschitz, and a family of positive profiles N i with an inactivity radius r i "
         "(positive, at most one) around the population scalars of each profile within which a zero-pivot gate "
-        "vanishes almost everywhere. The gates and moments have polynomial theta-jets on the closed balls of radius r i "
-        "around the population scalars of each profile (JetBoxes: one jet set per gate or moment, uniform "
+        "vanishes almost everywhere. The gates and moments have polynomial theta-jets on the closed balls of radius "
+        "r i around the population scalars of each profile (JetBoxes: one jet set per gate or moment, uniform "
         "radius). Fix a class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, a set S0 containing the radius-r i "
         "balls about the final population scalars, and the observables whose scalar dependence has a polynomial "
-        "theta-jet under it on S0 (PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 (depending on the "
-        "program, a, the family with its radius r, which is both the inactivity and the jet radius, and the "
-        "envelope) such that for every order s there is a "
+        "theta-jet under it on S0 (PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 "
+        "(depending on the program, a, the family with its radius r, which is both the inactivity and the jet "
+        "radius, and the envelope) such that for every order s there is a "
         "K' (also depending on s, and not "
         "on kappa or the observables) such that for every kappa in (0, 1/8), every family of such observables "
         "(one per index) and every index whose profile has minimum width nu >= 2 "
@@ -252,8 +252,8 @@ DYCK_RATE_SUBPOLY = Claim(
         "The asymptotic headline of dyck_rate_uniform, under its hypotheses (admissible simple prefix, scalar "
         "times at most K, a family of profiles N i with inactivity radius r i and jet boxes of radius r i, "
         "class a, per-index observables under one polynomial theta-jet envelope on a set S0 containing the "
-        "radius-r i balls about the final population scalars). For every order s there is a K', independent of the filter, "
-        "the tolerance and the observables, such that along any filter on the indices whose minimum width nu "
+        "radius-r i balls about the final population scalars). For every order s there is a K', independent of the "
+        "filter, the tolerance and the observables, such that along any filter on the indices whose minimum width nu "
         "tends to infinity and whose size/r (size of the first K instructions) is nu^o(1) (at most nu^delta "
         "eventually for every delta > 0), for every tolerance eventually every such observable family, and the "
         "final scalars, deviate from their population values by that tolerance with probability at most "
@@ -295,9 +295,9 @@ DYCK_FEEDBACK_RATE = Claim(
         "inputs (MapsCont, with no rate on its modulus). After "
         "choosing the tolerance, one may select a "
         "different observable for each profile in the Dyck region, subject to a common polynomial theta-jet "
-        "envelope on an open set around the centres of the final scalars. At each inverse minimum-width order a single constant bounds, uniformly over the region, "
-        "the probability that the class average or the final scalars deviate from their population values by "
-        "the tolerance."),
+        "envelope on an open set around the centres of the final scalars. At each inverse minimum-width order a "
+        "single constant bounds, uniformly over the region, the probability that the class average or the final "
+        "scalars deviate from their population values by the tolerance."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : ℝ} {U : Usage C M L},
@@ -345,9 +345,10 @@ VARDIM_DYCK_MOMENT_FREE_RATE = Claim(
         "The in-probability rate of P479 Theorem 1 (Convention II); the sample-coefficient clause is not "
         "formalised. On simple usages with moment-free Borel gates, measurable and polynomially bounded at "
         "theta = 0 (MomentFreeRegular, no jet condition), respecting the declared reads, every polynomially bounded "
-        "Borel class average tracks its population centre at the exact input/output ratios. For each positive tolerance and every order s, the failure probability is at most "
-        "B times the minimum width to power -s uniformly over the Dyck region. B may depend on the gates, but "
-        "not on the width profile. Individual Stein ratios need not be bounded (dyck_region_unbounded_witness)."),
+        "Borel class average tracks its population centre at the exact input/output ratios. For each positive "
+        "tolerance and every order s, the failure probability is at most B times the minimum width to power -s "
+        "uniformly over the Dyck region. B may depend on the gates, but not on the width profile. Individual Stein "
+        "ratios need not be bounded (dyck_region_unbounded_witness)."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
@@ -369,7 +370,8 @@ DYCK_SCHEDULE_AS = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-  Admissible U K → MomentFreeRegular U.skeleton K → ∀ (c : C) (f : Observable K 0), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
+  Admissible U K → MomentFreeRegular U.skeleton K → ∀ (c : C) (f : Observable K 0), (Measurable fun u => f (u,0)) →
+    (PolyBounded fun u => f (u,0)) →
   BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M)
 """,
 )
@@ -397,10 +399,10 @@ DYCK_REUSE_WITNESS = Claim(
              "for a sum of earlier gates of one orientation"),
     statement=(
         "One matrix A used forward on the constant 1, transposed on the first output z0, forward on the transposed "
-        "output z1, with no scalars, is reusable (FreeReusable) over three steps and every pivot is positive at every profile (the "
-        "gates 1 and z1 of the reused orientation are independent), so dyck_reuse_region applies. Adding a fourth use "
-        "of A forward on 1 + z1 (the sum of two earlier gates of its orientation) is reusable over four steps and "
-        "makes the fourth pivot zero at every profile."),
+        "output z1, with no scalars, is reusable (FreeReusable) over three steps and every pivot is positive at "
+        "every profile (the gates 1 and z1 of the reused orientation are independent), so dyck_reuse_region applies. "
+        "Adding a fourth use of A forward on 1 + z1 (the sum of two earlier gates of its orientation) is reusable "
+        "over four steps and makes the fourth pivot zero at every profile."),
     terms=(),
     lean_identity="""
 FreeReusable liUsage 3 ∧ (∀ n : PosProfile Bool, ∀ j < 3, 0 < pivot liUsage n j) ∧ FreeReusable liUsage 4 ∧
@@ -417,12 +419,12 @@ DYCK_FEEDBACK_WITNESS = Claim(
         "coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped "
         "at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, "
         "every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar "
-        "(inactivity radius one, so every gate is inactive or active on every Dyck region of finite radius), and "
-        "the scalar is available by step K = 2. It has no scalar maps, so its maps are polynomially Lipschitz and "
-        "continuous at every centre, and its gate and moment are regular polynomial jets near the centres "
-        "(LocalJets), and jetted and jet-boxed at radius one at every family of profiles (the jet hypotheses "
-        "of dyck_population and dyck_rate_uniform). The structural hypotheses of dyck_population, dyck_rate_uniform and "
-        "dyck_feedback_rate are therefore not vacuous at L = 1."),
+        "and every gate is inactive or active on every Dyck region of finite radius, and the scalar is available by "
+        "step K = 2. It has no scalar maps, so its maps are polynomially Lipschitz and continuous at every centre, "
+        "and its gate and moment are regular polynomial jets near the centres (LocalJets). Taking as one family all "
+        "positive width profiles, each indexed by itself, it has inactivity radius one and is jetted and jet-boxed "
+        "at radius one (the jet hypotheses of dyck_population and dyck_rate_uniform). The structural hypotheses of "
+        "dyck_population, dyck_rate_uniform and dyck_feedback_rate are therefore not vacuous at L = 1."),
     terms=(),
     lean_identity="""
 Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
@@ -446,13 +448,13 @@ DYCK_CONT_MAP_WITNESS = Claim(
         "everywhere and locally bounded, so it is continuous at the centres of every Dyck region of finite radius "
         "(MapsCont), its gates and moment are polynomial jets (LocalJets) and every gate is inactive or active there, "
         "the hypotheses of dyck_feedback_rate. The map has "
-        "an unbounded difference quotient at c, where its input (the empirical moment) fluctuates when c is the "
-        "population value of the moment, so the maps are not polynomially Lipschitz and the polynomial rates do "
-        "not apply."),
+        "an unbounded difference quotient at c, so the maps are not polynomially Lipschitz and the polynomial rates "
+        "do not apply."),
     terms=(),
     lean_identity="""
 ∀ c : ℝ, Admissible (sqrtUsage c) 2 ∧ (∀ ℓ : Fin 2, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
-  (∀ R : ℝ, LocalJets (sqrtUsage c) 2 R ∧ MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧ ¬ PolyMaps (sqrtUsage c)
+  (∀ R : ℝ, LocalJets (sqrtUsage c) 2 R ∧ MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧
+    ¬ PolyMaps (sqrtUsage c)
 """,
 )
 
@@ -466,15 +468,16 @@ DYCK_LOCAL_JET_WITNESS = Claim(
         "its first two instructions. Its second gate is a regular polynomial jet on the open half-line theta > -1, "
         "which contains every centre because the scalar is a mean square, so on every Dyck region of finite radius the "
         "local jet hypothesis of dyck_feedback_rate holds together with continuity of the maps (there are none) and "
-        "the gate dichotomy; the gate depends on the scalar, which fluctuates; and every Dyck region of radius at "
-        "least one is nonempty (it contains the equal-width profile). But the gate grows faster than any polynomial in "
-        "theta as theta tends to minus infinity, so it is not a polynomial jet on the whole scalar space and the "
-        "global jet hypotheses fail."),
+        "the gate dichotomy; the second gate takes different values at different scalars; and every Dyck region of "
+        "finite radius at least one contains the constant profile of every positive width. But the gate grows faster "
+        "than any polynomial in theta as theta tends to minus infinity, so it is not a polynomial jet on the whole "
+        "scalar space and the global jet hypotheses fail."),
     terms=(),
     lean_identity="""
 Admissible expUsage 2 ∧ (∀ ℓ : Fin 1, expUsage.skeleton.time ℓ ≤ 2) ∧
   (∀ R : ℝ, LocalJets expUsage 2 R ∧ MapsCont expUsage 2 R ∧ Dich expUsage 2 R) ∧
-  (∀ R : ℝ, 1 ≤ R → ∃ n, n ∈ DyckRegion expUsage 2 R) ∧
+  (∀ R : ℝ, 1 ≤ R → ∀ (w : ℕ) (hw : 0 < w), (⟨fun _ => w, fun _ => hw⟩ : PosProfile Bool) ∈
+    DyckRegion expUsage 2 R) ∧
   (∃ (u θ θ' : BorelFeedback.Row 1), expUsage.skeleton.gate 1 u θ ≠ expUsage.skeleton.gate 1 u θ') ∧
   ¬ PolyJet Set.univ (expUsage.skeleton.gate 1)
 """,
