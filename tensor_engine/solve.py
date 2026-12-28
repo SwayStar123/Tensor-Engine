@@ -4522,12 +4522,20 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
     if d.outside_domain is not None:
         return d
+    from .provenance import zero_set     # cycle: provenance imports solve
+    return _finished_for(d, optimizer, assumptions.grown_starts is not None, zero_set(d))
+
+
+def _finished_for(d: Derivation, optimizer, starts_given: bool, zero: dict) -> Derivation:
+    """``d`` (solved or evaluated under `_for`'s assumptions) finished as ``optimizer``'s: its per-optimizer premises,
+    eps sizes, steps' onset, capture certificates and contract (`Derivation.contract`); ``starts_given``: the caller
+    gave `Assumptions.grown_starts`; ``zero``: its zero set (`provenance.zero_set`, an evaluation's own)."""
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
     decided = _concat_consumers(d, optimizer, geometry)
     _descriptor_operators(d, optimizer, geometry)
     readings = _use_crossovers(d, optimizer, geometry)
-    _export_premises(d, d.gradient_sized, decided)
+    _export_premises(d, d.gradient_sized, decided, zero)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
@@ -4536,7 +4544,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _state_invariance_premises(d)
     _state_read_premises(d)
     _earliest_layer_premises(d)
-    switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
+    switched_off = () if starts_given else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
     # the run's other gradient scale, read once: by the damped steps and by those sized at the init-scale gradient
@@ -4586,8 +4594,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     if not d.unsettled:
         _steps_hold(d, optimizer)
     from .onset import alignment_params, gradient_rests, interval_params, onset
-    zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
-    on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
+    on = onset(graph, [name for name, value in zero.items() if value == "zero" and name in graph.params])
     # an exact-zero gradient a normaliser reads (`ZERO_PRODUCTS`), whether or not coupled decay moves the parameter
     updates, cancels = on.update, on.block_null
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
@@ -7864,7 +7871,7 @@ MAX_STREAM_ITERATIONS = 200
 
 
 def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
-             factors: dict[str, Mono] | None = None, unsettled: bool = False) -> Derivation:
+             factors: dict[str, Mono] | None = None, unsettled: bool = False, optimizer=None) -> Derivation:
     """Propagate concrete (sigma, mu) exponents through the graph and check every desideratum.
 
     Also usable on a hand-written parameterization (e.g. a paper's table) to audit it. Assumptions the graph's structure
@@ -7873,11 +7880,19 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     parameterization unless given. Degenerate reads (`Derivation.degenerate`) are reported among its issues.
     An evaluation whose fixed points are not reached is refused (`Unsettled`); ``unsettled`` returns it as a diagnostic
     (`Derivation.unsettled`, its rows the last iterate's: no prediction). It evaluates `Graph.executed`.
+    ``optimizer``: evaluated under its update structure and finished as `derive_for` finishes its derivation (its
+    premises, eps sizes and contract, `Derivation.contract`), so `parameterize` and `param_groups` render the audited
+    table for it; None: no optimizer's reads, and no contract to execute under.
     """
     if refused := _excluded_derivation(graph, assumptions):
         return refused
+    if optimizer is not None and not isinstance(optimizer, Optimizer):
+        raise TypeError(f"evaluate takes an engine optimizer descriptor (e.g. tensor_engine.ADAM), not {optimizer!r}")
     limits = _growth_limits(graph)
     graph = graph.executed()                # a stream start read after its block is its final stream
+    given = assumptions.grown_starts is not None
+    if optimizer is not None:
+        assumptions = _for(graph, optimizer, assumptions)
     # a parameter given no init scale is zero at init (as `_resolved` reads it): the evaluation's zero set, which the
     # refreshes' copy sums read too
     zero = {name: "zero" for name, s in scales.items() if s.sigma is None}
@@ -7885,7 +7900,9 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         absorption.refresh(graph)
         refresh_use_attrs(graph)
         d = _evaluate(graph, scales, assumptions, factors, unsettled)
-    if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation's
+        if d.outside_domain is None and not d.unsettled and optimizer is not None:
+            d = _finished_for(d, optimizer, given, zero)
+    if d.outside_domain is None and not d.unsettled and optimizer is None:  # the premises its rows rest on
         _export_premises(d, d.gradient_sized, zero=zero)
     d.ray_limits = limits
     return d
