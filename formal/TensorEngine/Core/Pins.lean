@@ -121,7 +121,8 @@ def Solved.lines (s : Solved) (covered : List String)
   let indep := (c.ops.zip c.indep).filterMap fun (g, b) => if b then some g.out else none
   let outs (mask : List Bool) := (c.ops.zip mask).filterMap fun (g, b) => if b then some g.out else none
   let refused (why : String) := s!"- {Protocol.pctEncode why}"
-  let forward := if (outs c.limit.mask).isEmpty then refused c.limit.why else encode (outs c.limit.mask)
+  let forward := if (outs c.limit.mask).isEmpty then refused c.limit.why else
+    s!"{encode (outs c.limit.mask)} {Protocol.pctEncode c.limit.why}"
   -- the route's ops and bound (`Solved.route`); a read relabels only if it holds the bound's pins fixed
   let backward := match s.route with
     | .ok (j, mask) => if (outs mask).isEmpty then refused s.lift.why else s!"{encode (outs mask)} {j}"

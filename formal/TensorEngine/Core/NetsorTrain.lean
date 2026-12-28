@@ -18,7 +18,7 @@ def sgdOp (c : Cert) (g : GOp) (q : String) : Except Refusal Unit := do
   if e != -fin then throw s!"{q}: its step's entries are n^{e}, not the maximal update's n^{-fin}"
 
 /-- The first instruction applying matrix `m` (its transpose if `tr`). -/
-def Prog.useOf (p : Prog) (m : Nat) (tr : Bool) : Option Instr := p.instrs.find? fun i => i.mat == m && i.tr == tr
+def Prog.useOf (p : Prog) (m : Nat) (tr : Bool) : Option Instr := p.instrs.find? fun i => !i.mom && i.mat == m && i.tr == tr
 
 /-- Initial vector `i`'s base constant and gradient: the backward row of the tensor its op writes. -/
 def Prog.vecGrad (p : Prog) (i : Nat) : Option (Nat × Expr) := do
@@ -29,14 +29,14 @@ def Prog.vecGrad (p : Prog) (i : Nat) : Option (Nat × Expr) := do
 
 /-- Instruction `k` is the first to apply its matrix in its orientation. -/
 def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
-  | some i => p.instrs.findIdx (fun j => j.mat == i.mat && j.tr == i.tr) == k
+  | some i => p.instrs.findIdx (fun j => !j.mom && j.mat == i.mat && j.tr == i.tr) == k
   | none => false
 
 /-- The program trains every parameter of the certificate by the maximal-update plain step, and each instruction is its
     matrix's only use in its orientation. The certificate's `plain` transform is momentum- and decay-free SGD (a trusted
     premise: the certificate carries no optimizer identity). -/
 def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
-  if !p.plain then throw "a norm's limit class is not yet decided"
+  if !p.plain then throw "the trained tape does not propagate scalar feedback"
   if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"
   let some ro := p.params[p.scale]? | throw "no readout parameter"
   let own := fun q => p.mats.contains q || p.vecs.contains q || q == ro || p.rbias == some q
@@ -199,7 +199,7 @@ def Prog.inFresh (x : Expr) (b : Nat) : Bool :=
 def Prog.fwdFresh (k : Nat) : Bool :=
   match p.instrs[k]? with
   | none => true
-  | some i => !(p.useOf i.mat true).isSome || p.inFresh i.input k
+  | some i => i.mom || !(p.useOf i.mat true).isSome || p.inFresh i.input k
 
 /-- Every backward VJP's gate reads a Gaussian, fresh pre-activation (`inFresh` of its map at it). -/
 def Prog.gateFresh : Bool :=

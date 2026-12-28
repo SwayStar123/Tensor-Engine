@@ -272,7 +272,7 @@ theorem Prog.HomGrad.gram {c : Cert} {t : String} {r : Row} (hc : compile c = .o
       (∀ k l, CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x *
         p.val p.zeroVec (μ.unit (Pi.single l 1)) W t true x) / n) (K k l)) ∧
       ∀ v : Fin μ.dOut → ℝ, v ≠ 0 → 0 < ∑ k, ∑ l, v k * v l * K k l := by
-  have hG := compile_good hc (Prog.unshared_plain h.unshared)
+  have hG := compile_good hc h.plain
   have lim : ∀ w : Fin μ.dOut → ℝ, ∃ L : ℝ, w ≠ 0 → 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit w) W t true x ^ 2) / n) L := by
     intro w

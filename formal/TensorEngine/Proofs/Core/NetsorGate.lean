@@ -35,7 +35,7 @@ theorem Prog.lower_omits {a : ℕ} (U : (Fin a → ℝ) → ℕ → ℝ) (m : �
 
 /-- For `Prog.TrainNoKink`/`Prog.GateOpen`: a seed-free forward row read at step 0 at a later stage omits every
     `FwdFree` coordinate. -/
-theorem Prog.fwd0_omits (hU : p.unshared = true) {s : ℕ} {e : Expr} (he : e.Below p.forward p.vecs.length false)
+theorem Prog.fwd0_omits (hg : p.Good) (hU : p.unshared = true) {s : ℕ} {e : Expr} (he : e.Below p.forward p.vecs.length false)
     {t : Fin s} (ht : p.FwdFree μ t) : Omits t (p.evT μ s (p.lower μ.dOut e)) := by
   refine p.lower_omits (fun ξ => coord ((p.trained μ).row s ξ)) _ 0 t (fun c hc ξ x => ?_) e he
   have hc' : c < p.vectors μ + p.forward := by
@@ -44,7 +44,7 @@ theorem Prog.fwd0_omits (hU : p.unshared = true) {s : ℕ} {e : Expr} (he : e.Be
       omega
     · simp only [Prog.gStage, hj, ite_true, Prog.vectors]
       omega
-  simp only [p.trained_own hU hc', coord_update_ne ξ (ht c hc) x]
+  simp only [p.trained_own hU hc' (Prog.plain_isG hg hc'), coord_update_ne ξ (ht c hc) x]
 
 /-- A readout row's coordinate is free of the hidden columns and forward G-vars. -/
 theorem Prog.fwdFree_ro {s r : ℕ} {t : Fin s} (hr : r < μ.dOut) (ht : (t : ℕ) = p.vecs.length + r) : p.FwdFree μ t := by
@@ -62,13 +62,13 @@ theorem Prog.ro_omits (hg : p.Good) (hU : p.unshared = true) {s r : ℕ} (hr : r
       Omits ⟨p.vecs.length + r, hrs⟩ (p.evT μ s (p.lower μ.dOut i.input))) ∧
       Omits ⟨p.vecs.length + r, hrs⟩ (p.evT μ s (p.lower μ.dOut p.readout)) := by
   have ht : p.FwdFree μ (⟨p.vecs.length + r, hrs⟩ : Fin s) := Prog.fwdFree_ro hr rfl
-  exact ⟨fun k i hk hi => p.fwd0_omits hU ((p.fwd_input hg hk hi).mono hk.le le_rfl id) ht,
-    p.fwd0_omits hU hg.readout ht⟩
+  exact ⟨fun k i hk hi => p.fwd0_omits hg hU ((p.fwd_input hg hk hi).mono hk.le le_rfl id) ht,
+    p.fwd0_omits hg hU hg.readout ht⟩
 
 /-! ### Step 0: no atom at the kink -/
 
 /-- A Gaussian pre-activation read at step 0 at a later stage of the trained tape is a nonzero linear form. -/
-theorem Prog.lin0 (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
+theorem Prog.lin0 (hg : p.Good) (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {s : ℕ} (hs : (p.denote p.zeroVec μ).K ≤ s) {x : Expr}
     (hx : x.gauss p.params.length p.vecs.length p.forward = true) (h0 : x.ZFree p.zeroVec) :
     ∃ w : Fin s → ℝ, (∃ k, w k ≠ 0) ∧ ∀ (ξ : Fin s → ℝ) (m : ℕ → ℝ) (r : ℕ),
@@ -77,27 +77,27 @@ theorem Prog.lin0 (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
     p.tape_length (z := p.zeroVec) μ.dOut (Prog.unshared_forward hU)
   have hF := Prog.unshared_forward hU
   refine Prog.lin hκ le_rfl (fun j hj => ?_) ?_ (Prog.pivot_pos hU hG hκ) _
-    (fun ξ c hc => p.trained_own hU hc ξ) hx h0
+    (fun ξ c hc ha => p.trained_own hU hc ha ξ) (hg.gaussAt le_rfl hx) h0
   · simp only [Prog.gStage, hj, ite_true]
     omega
   · omega
 
 /-- For `Prog.TrainNoKink`: a Gaussian pre-activation read at step 0 at a later stage has no atom at the kink. -/
-theorem Prog.pre0_noAtom (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
+theorem Prog.pre0_noAtom (hg : p.Good) (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {s : ℕ} (hs : (p.denote p.zeroVec μ).K ≤ s) {x : Expr} (hx : x.gauss p.params.length p.vecs.length p.forward = true)
     (h0 : x.ZFree p.zeroVec) : stdPi s {ξ | p.evT μ s (p.lower μ.dOut x) ξ = 0} = 0 := by
-  obtain ⟨w, hw, hev⟩ := p.lin0 hU hG hκ hs hx h0
+  obtain ⟨w, hw, hev⟩ := p.lin0 hg hU hG hκ hs hx h0
   refine measure_mono_null (fun ξ hξ => ?_) ((lin_null_iff hw (measurableSet_singleton 0)).2 Real.volume_singleton)
   show ∑ i, w i * ξ i = 0
   rw [← hev ξ (coord fun c : Fin s => pg ((p.trained μ).star s) 4 c c) 0]
   exact hξ
 
 /-- For `Prog.GateOpen`: every kernel's gate at a Gaussian pre-activation read at step 0 at a later stage is open. -/
-theorem Prog.pre0_gate (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+theorem Prog.pre0_gate (hg : p.Good) (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {s : ℕ} (hs : (p.denote p.zeroVec μ).K ≤ s) {x : Expr} (hx : x.gauss p.params.length p.vecs.length p.forward = true)
     (h0 : x.ZFree p.zeroVec) (f : Kernel) : 0 < stdPi s {ξ | f.vjp 1 (p.evT μ s (p.lower μ.dOut x) ξ) ≠ 0} := by
-  obtain ⟨w, hw, hev⟩ := p.lin0 hU hG hκ hs hx h0
+  obtain ⟨w, hw, hev⟩ := p.lin0 hg hU hG hκ hs hx h0
   refine lt_of_lt_of_le (stdPi_lin_gate_pos hw f) (measure_mono fun ξ hξ => ?_)
   show f.vjp 1 ((p.lower μ.dOut x).eval μ (coord ((p.trained μ).row s ξ))
     (coord fun c : Fin s => pg ((p.trained μ).star s) 4 c c) 0) ≠ 0
@@ -112,12 +112,16 @@ theorem Prog.train0_noKink (hU : p.unshared = true) (hκ : ∀ q < p.params.leng
       (coord fun b : Fin ((p.trained μ).K + 1) => (p.trained μ).mstar b) 0 := by
   obtain ⟨hG, -, -, hrows⟩ := Prog.kinkFree_iff.1 hK
   rw [Prog.exprAt_zero]
-  refine (Prog.ae_not_kinked_expr μ.dOut (fun ξ => coord ((p.trained μ).row (p.trained μ).K ξ))
-    (fun _ => coord fun b : Fin ((p.trained μ).K + 1) => (p.trained μ).mstar b) 0 (fun x hx hx0 => ?_)
-    (r.expr.init p.zeroVec) (Expr.zfree_init _ _) (hrows _ (List.mem_map_of_mem hr))).mono fun ξ h =>
+  have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
+    p.tape_length (z := p.zeroVec) μ.dOut (Prog.unshared_forward hU)
+  have := (p.train_prefix (μ := μ) 2).1
+  have hf := Prog.unshared_forward hU
+  refine (Prog.ae_not_kinked hU hG hκ le_rfl (fun j hj => ?_) (by omega)
+    (fun ξ => coord ((p.trained μ).row (p.trained μ).K ξ)) (fun ξ c hc ha => p.trained_own hU hc ha ξ)
+    (hrows _ (List.mem_map_of_mem hr)) (Expr.zfree_init _ _) _ 0).mono fun ξ h =>
       Prog.not_kinked_init μ.dOut (fun i hi => p.trained_zero hU hi ξ) _ h
-  obtain ⟨w, hw, hev⟩ := p.lin0 hU hG hκ (p.train_prefix 2).1 hx hx0
-  exact ⟨w, hw, fun ξ => hev ξ _ 0⟩
+  simp only [Prog.gStage, hj, ite_true]
+  omega
 
 /-! ### A zero step-1 forward pivot repeats the init use -/
 
@@ -144,7 +148,7 @@ theorem Prog.fwd1_repeat (h : p.Env μ) {j : ℕ} {i : Instr} (hj : j < p.forwar
     rw [Prog.gS_one]
     exact Nat.le_add_right _ _
   have haK := (List.getElem?_eq_some_iff.1 (p.train_gvar (z := p.zeroVec) μ h.good (T := 2) (t := 1) (by norm_num) hi)).1
-  have hsc := p.fwd_scale h.gaussFwd hj hi
+  have hsc := p.fwd_scale h.good h.gaussFwd hj hi
   obtain ⟨hcls, hone⟩ := p.step1_cls (μ := μ) h.unshared h.good hi
   have hs : (p.trained μ).pivotStar (p.gStage μ.dOut j) ≠ 0 := by
     rw [(p.train_prefix 2).pivotStar hgK]
@@ -152,7 +156,7 @@ theorem Prog.fwd1_repeat (h : p.Env μ) {j : ℕ} {i : Instr} (hj : j < p.forwar
       rw [hgk]
       unfold Prog.vectors at *
       exact p.zeroVec_ge (by omega)
-    exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega) hzj).ne'
+    exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega) (Prog.plain_isG h.good (by omega)) hzj).ne'
   have hφ := Tape.phiPB (t := p.train p.zeroVec μ.dOut 2) h.loss
   obtain ⟨c, -, hcs, hss, hae, hrow⟩ := zG_repeat hφ (hgK.trans_le hKa) haK le_rfl hcls hone hs hk0
   have hm : ∀ e, Measurable (p.evT μ (p.gS μ.dOut 2 1 j) e) := fun e =>
@@ -173,7 +177,7 @@ theorem Prog.fwd1_repeat (h : p.Env μ) {j : ℕ} {i : Instr} (hj : j < p.forwar
     exfalso
     have hcont := i.input.preMap_cont
     obtain ⟨y, hy⟩ := hcont.2 (i.input.preMap 0)
-    have hO := p.fwd0_omits h.unshared ((p.fwd_input h.good hj hi).preArg.mono hj.le le_rfl id) ht
+    have hO := p.fwd0_omits h.good h.unshared ((p.fwd_input h.good hj hi).preArg.mono hj.le le_rfl id) ht
     have hQ : Omits t fun ξ => c * i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ) := fun ξ x =>
       congrArg (fun z => c * i.input.preMap z) (hO ξ x)
     have hlt := cellLead_ne (hm _) hC hl hpos (measurable_const.mul (hcont.1.measurable.comp (hm _))) hQ hcont.1

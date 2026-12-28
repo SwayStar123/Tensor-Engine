@@ -174,20 +174,12 @@ def Expr.gauss (np nv b : Nat) (e : Expr) : Bool :=
   | some l => decide (l.map Expr.key).Nodup
   | none => false
 
-/-- A Gaussian pre-activation, through at most one map. -/
-def Expr.pre (np nv b : Nat) : Expr → Bool
-  | .act _ e => e.gauss np nv b
-  | e => e.gauss np nv b
-
 /-- Every relu VJP in `e` passes `ok` at its pre-activation. -/
 def Expr.reluAll (ok : Expr → Bool) : Expr → Bool
   | .act _ e | .map _ e => e.reluAll ok
   | .vjp k dy x => dy.reluAll ok && x.reluAll ok && (match k with | .relu => ok x | _ => true)
   | .add x y | .mul x y => x.reluAll ok && y.reluAll ok
   | _ => true
-
-/-- Every relu VJP in `e` reads a Gaussian pre-activation (`Expr.gauss`). -/
-def Expr.kinkFree (np nv b : Nat) : Expr → Bool := Expr.reluAll (Expr.gauss np nv b)
 
 /-- `e` uses none of the norm-only forms (`lit`, `mom`, `map`). -/
 def Expr.plain : Expr → Bool
@@ -200,29 +192,98 @@ def Expr.plain : Expr → Bool
 def Prog.plain (p : Prog) : Bool :=
   p.readout.plain && p.instrs.all (fun i => !i.mom && i.input.plain) && p.rows.all fun r => r.expr.plain
 
-/-- Every matrix is used at most once forward and at most once backward, the forward use first; its index is one of
-`mats`, `forward ≤ instrs.length`, and the program is `plain`. -/
-def Prog.unshared (p : Prog) : Bool :=
-  decide (p.forward ≤ p.instrs.length) && p.instrs.all (fun i => decide (i.mat < p.mats.length)) &&
-  p.plain &&
-  (List.finRange p.instrs.length).all fun i => (List.finRange p.instrs.length).all fun j =>
-    decide (i.val < j.val → p.instrs[i].mat = p.instrs[j].mat → i.val < p.forward ∧ p.forward ≤ j.val)
+/-- `e` reads only G-vars and moments below `gb`, initial vectors below `vb`, and the seed if `sd`. -/
+def Expr.within (gb vb : Nat) (sd : Bool) : Expr → Bool
+  | .g j | .mom j => decide (j < gb)
+  | .v i => decide (i < vb)
+  | .act _ e | .map _ e => e.within gb vb sd
+  | .vjp _ a b | .add a b | .mul a b => a.within gb vb sd && b.within gb vb sd
+  | .seed => sd
+  | _ => true
 
-/-- Every forward instruction has a `scale` below `params.length` and reads a Gaussian pre-activation, through at most
-one map. -/
-def Prog.gaussFwd (p : Prog) : Bool :=
-  (List.finRange p.instrs.length).all fun i =>
-    decide (p.forward ≤ i.val) ||
-      (decide (p.instrs[i].scale < p.params.length) && p.instrs[i].input.pre p.params.length p.vecs.length i)
+/-- Each instruction reads earlier stages and is a moment or a matrix instruction (forward below `forward`, its
+    transpose after), the readout reads the forward pass, every row the program. -/
+def Prog.wf (p : Prog) : Bool :=
+  decide (p.forward ≤ p.instrs.length) &&
+    p.instrs.zipIdx.all (fun (i, k) => i.input.within k p.vecs.length (decide (p.forward ≤ k)) &&
+      (i.mom || (i.tr == decide (p.forward ≤ k) && decide (i.mat < p.mats.length)))) &&
+    p.readout.within p.forward p.vecs.length false && p.rows.all fun r => r.expr.within p.instrs.length p.vecs.length true
+
+/-- The program is well formed and equal matrix indices occur only across the two passes.
+    A moment is not a use of the dummy matrix in its instruction. -/
+def Prog.unshared (p : Prog) : Bool :=
+  p.wf && (List.finRange p.instrs.length).all fun i => (List.finRange p.instrs.length).all fun j =>
+    decide (i.val < j.val → p.instrs[i].mom = false → p.instrs[j].mom = false →
+      p.instrs[i].mat = p.instrs[j].mat → i.val < p.forward ∧ p.forward ≤ j.val)
+
+/-- A matrix instruction, not a scalar register. -/
+def Prog.gSlot (p : Prog) (j : Nat) : Bool := p.instrs[j]?.any (!·.mom)
+
+/-- A nondegenerate Gaussian sum whose G-vars point to actual matrix instructions. -/
+def Prog.gaussAt (p : Prog) (b : Nat) (e : Expr) : Bool :=
+  match e.leaves p.params.length p.vecs.length b with
+  | some l => decide (l.map Expr.key).Nodup && l.all fun x => x.key.1 || p.gSlot x.key.2
+  | none => false
+
+/-- At fixed moments: a constant, nonzero constant, nonconstant affine Gaussian,
+    a.s. nonzero row, or row nonzero on positive measure. -/
+inductive Support
+  | unknown | fixed | unit | affine | diffuse | live
+deriving DecidableEq
+
+def Support.scalar : Support → Bool
+  | .fixed | .unit => true
+  | _ => false
+
+def Support.ae : Support → Bool
+  | .unit | .affine | .diffuse => true
+  | _ => false
+
+def Support.positive (x : Support) : Bool := x.ae || x == .live
+
+def Support.add (x y : Support) : Support :=
+  if x.scalar && y.scalar then .fixed
+  else if x.scalar && y == .affine || y.scalar && x == .affine then .affine
+  else .unknown
+
+def Support.mul (x y : Support) : Support :=
+  if x == .unit then y
+  else if y == .unit then x
+  else if x.scalar && y.scalar then .fixed
+  else if x.ae && y.ae then .diffuse
+  else if x.ae && y.positive || y.ae && x.positive then .live
+  else .unknown
+
+/-- Propagate support at arbitrary deterministic moments. The affine case also tracks
+    translations (in particular, subtraction of a mean) and nonzero scalar gains. -/
+def Expr.support (gaussian : Expr → Bool) (np : Nat) : Expr → Support
+  | .lit q => if q = 0 then .fixed else .unit
+  | .c q => if q < np then .unit else .fixed
+  | .mom _ => .fixed
+  | .map _ e => if (e.support gaussian np).scalar then .unit else .unknown
+  | .act _ e => if e.support gaussian np == .affine then .live else .unknown
+  | .add x y => if gaussian (.add x y) then .affine else (x.support gaussian np).add (y.support gaussian np)
+  | .mul x y => if gaussian (.mul x y) then .affine else (x.support gaussian np).mul (y.support gaussian np)
+  | .g j => if gaussian (.g j) then .affine else .unknown
+  | _ => .unknown
+
+def Prog.support (p : Prog) (b : Nat) (x : Expr) : Support := x.support (p.gaussAt b) p.params.length
+
+/-- Every forward matrix multiplies a row of positive support through a parameter's scale.
+    A moment has no scale and no pivot to certify. -/
+def Prog.forwardOk (p : Prog) (i : Fin p.instrs.length) : Bool :=
+  decide (p.forward ≤ i.val) || p.instrs[i].mom ||
+    (decide (p.instrs[i].scale < p.params.length) && (p.support i p.instrs[i].input).positive)
+
+def Prog.gaussFwd (p : Prog) : Bool := (List.finRange p.instrs.length).all p.forwardOk
 
 /-- Every instruction's (at bound `min i forward`) and row's (at `forward`) relu VJPs pass `ok` at that bound. -/
 def Prog.reluAll (p : Prog) (ok : Nat → Expr → Bool) : Bool :=
   (List.finRange p.instrs.length).all (fun i => p.instrs[i].input.reluAll (ok (min i p.forward))) &&
   p.rows.all fun r => r.expr.reluAll (ok p.forward)
 
-/-- Includes `gaussFwd`; the readout reads no VJP, and every relu VJP reads a Gaussian pre-activation (a forward
-    G-var or an initial-vector column, or a distinct-leaf sum of them). -/
+/-- No relu VJP sees a pre-activation with an unexcluded atom at zero. -/
 def Prog.kinkFree (p : Prog) : Bool :=
-  p.gaussFwd && p.readout.vjpFree && p.reluAll (Expr.gauss p.params.length p.vecs.length)
+  p.gaussFwd && p.readout.vjpFree && p.reluAll fun b x => (p.support b x).ae
 
 end TensorEngine.Core.Netsor

@@ -806,47 +806,70 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
-def _norm_net(after_norm=None, kind="rms", gain=True):
+def _norm_net(after_norm=None, kind="rms", gain=True, *, square=False):
     g = Graph()
     n = g.dim("hidden", width=1)
-    h = g.norm(g.linear(g.linear(g.input("x", g.dim("in")), n, "W_in"), n, "W_h"), "ln", kind=kind, gain=gain)
+    x = g.linear(g.input("x", g.dim("in")), n, "W_in")
+    # Behind a zero-start bias the separate freshness check doesn't discharge W_h's premises.
+    h = g.norm(g.linear(g.bias(x, "b") if square else x, n, "W_h"), "ln", kind=kind, gain=gain)
     if after_norm:
-        h = g.linear(h, g.dim("ff", width=1), after_norm)
+        h = g.linear(h, n if square else g.dim("ff", width=1), after_norm)
     g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
 @needs_core
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
-def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
-    """`compile` derives a norm's rows from its valued term; the limit routes then stop at the class check."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
+def test_a_positive_floor_preserves_pivots_but_not_the_exact_forward_gauge(kind, gain):
+    """The earlier square layer scales exactly. The next one reads a centred or uncentred row times a
+    positive feedback scalar: it has a positive pivot, but scaling its input also changes the denominator."""
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_post", kind, gain, square=True), ADAM))
     report, = certificate.check([e])
-    undecided = ((), None, "a norm's limit class is not yet decided")
-    assert report.limit == {"forward": undecided, "backward": undecided, "gradient": undecided}
+    why = "no exact gauge through a scalar map with a fixed positive floor"
+    assert report.limit == {
+        "forward": (("W_h",), None, f"instruction {3 if kind == 'layer' else 2}: {why}"),
+        "backward": ((), None, why),
+        "gradient": (("W_post",), None, ""),
+    }
+    assert _verdict(report, "sigma[W_h]") == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[Var("sigma", "W_h")][1]
 
 
 @needs_core
 def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
-    """The gain row follows the certificate's `law`: `const` (ones) and `gaussian` compile, `undrawn` (kept) is no one value."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(), ADAM))
+    """Both a nonzero constant and a Gaussian column preserve positive support; undrawn has no single value."""
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_post", square=True), ADAM))
+
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and not unavailable.reads
 
     def limit(law):
-        lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 2 ") else line
+        lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 3 ") else line
                  for line in e.text.split("\n")]
-        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-        return certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])[0].limit["forward"][2]
+        return certificate.check([certificate.rebound(e, lines)])[0].limit["forward"]
 
-    undecided = "a norm's limit class is not yet decided"
-    assert (limit("const"), limit("gaussian")) == (undecided, undecided)
-    assert limit("undrawn").endswith("'s init law undrawn is outside the program")
+    assert limit("const")[0] == limit("gaussian")[0] == ("W_h",)
+    assert limit("undrawn")[2].endswith("'s init law undrawn is outside the program")
 
 
 @needs_core
-@pytest.mark.parametrize("kind", ["rms", "layer"])
-def test_the_core_compiles_past_a_norm(kind):
+def test_a_relu_at_an_atom_after_feedback_stays_out_of_the_limit_class():
+    """The first relu puts positive mass at zero, even though its own argument has none."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.linear(g.linear(g.input("x", g.dim("in")), n, "W_in"), n, "W_h")
+    y = g.act(g.act(g.norm(h, "scale"), "relu", "a"), "relu", "b")
+    g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    assert report.limit["forward"] == ((), None, "a relu VJP's argument may have an atom at zero")
+
+
+@needs_core
+def test_the_core_compiles_past_a_norm():
     """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up"), ADAM))
     report, = certificate.check([e])
     refused = ((), None, "W_up: W_up is not square")
     assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}

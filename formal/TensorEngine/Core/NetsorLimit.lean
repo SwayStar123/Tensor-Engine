@@ -20,9 +20,24 @@ def Expr.homog (b : Nat) : Expr → Bool
   | .act .relu e => e.homog b
   | _ => false
 
-/-- Every forward instruction up to `j` reads a homogeneous map of the G-vars before it. -/
+/-- A homogeneous map's G-var, if any, passes `ok`. -/
+def Expr.path (ok : Nat → Bool) : Expr → Bool
+  | .g j => ok j
+  | .act _ e => e.path ok
+  | _ => true
+
+/-- Exact forward scaling follows the row's own chain. A moment has no G-var,
+    and a scalar map with a fixed floor has no homogeneous input law. -/
+def Prog.scales (p : Prog) (j : Nat) : Bool :=
+  match p.instrs[j]? with
+  | some i => !i.mom && i.input.homog j && i.input.path fun k => if k < j then p.scales k else false
+  | none => false
+termination_by j
+decreasing_by omega
+
+/-- Every forward matrix up to `j` reads a homogeneous map of the G-vars before it. -/
 def Prog.homog (p : Prog) (j : Nat) : Bool :=
-  (List.range (j + 1)).all fun i => !decide (i < p.forward) || (p.instrs[i]?).all fun ins => ins.input.homog i
+  (List.range (j + 1)).all fun i => !decide (i < p.forward) || (p.instrs[i]?).all fun ins => ins.mom || ins.input.homog i
 
 /-- The gradient a backward instruction starts from: the seed or an earlier marked backward G-var. -/
 def Expr.cotBase (np : Nat) (ok : Nat → Bool) : Expr → Bool
@@ -39,7 +54,7 @@ def Expr.cot (np nv fw : Nat) (ok : Nat → Bool) : Expr → Bool
 def Prog.bwdOk (p : Prog) (j : Nat) : Bool :=
   match p.instrs[j]? with
   | some i =>
-    decide (p.forward ≤ j ∧ i.scale < p.params.length) &&
+    decide (p.forward ≤ j ∧ i.scale < p.params.length ∧ i.mom = false) &&
       i.input.cot p.params.length p.vecs.length p.forward fun j' => if j' < j then p.bwdOk j' else false
   | none => false
 termination_by j
@@ -86,29 +101,40 @@ def Prog.bwdMarked (p : Prog) (g : GOp) : Bool :=
 def Prog.homRow (p : Prog) (e : Expr) : Bool :=
   e.cot p.params.length p.vecs.length p.forward p.bwdHom && e.cotHom p.forward && e.cotDeps p.bwdHom
 
-/-- Op `g` trains a square matrix or an initial vector whose gradient, the row of `g.out`'s gradient, is a `homRow`,
-    on a program whose forward pass and readout are positively homogeneous. -/
+/-- The direct seed at a drawn parameter's output needs no homogeneity at init:
+    the loss gradient is nonzero at every deterministic limit logit. -/
+def Prog.seedMarked (p : Prog) (g : GOp) : Bool :=
+  match g.param, p.rowOf g.out true with
+  | some q, some (.mul (.c k) .seed) => (p.mats.contains q || p.vecs.contains q) && decide (k < p.params.length)
+  | _, _ => false
+
+/-- The extra premise for the bounded-logits lift: exact scaling of a moment-free
+    chain, including its readout. The direct seed at init does not need this premise. -/
+def Prog.chainGauge (p : Prog) : Bool :=
+  p.plain && p.atInit.homog p.forward && p.atInit.readout.homog p.forward
+
+/-- A drawn parameter's output gradient on a homogeneous chain. -/
 def Prog.gradMarked (p : Prog) (g : GOp) : Bool :=
-  p.homog p.forward && p.readout.homog p.forward &&
   match g.param with
   | some q => (p.mats.contains q || p.vecs.contains q) &&
     (p.rows.find? fun r => r.tensor == g.out && r.backward).any (p.homRow ·.expr)
   | none => false
 
 /-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the
-    forward pass's end; backward, `bwdMarked`; gradient, `gradMarked`. -/
+    forward pass's end; backward, `bwdMarked`; gradient, a homogeneous chain or direct seed. -/
 def Prog.marked (p : Prog) : Pass → GOp → Bool
   | .forward, g =>
-    match p.rows.find? fun r => r.tensor == g.out && !r.backward with
-    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && p.homog j
+    match p.atInit.rows.find? fun r => r.tensor == g.out && !r.backward with
+    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && p.atInit.scales j
     | _ => false
-  | .backward, g => p.bwdMarked g
-  | .gradient, g => p.gradMarked g
+  | .backward, g => p.plain && p.atInit.bwdMarked g
+  | .gradient, g => if p.chainGauge then p.atInit.gradMarked g else p.seedMarked g
   | .change, _ => false
 
 /-- Per op, whether pass `pass` reads it through the master theorem; none outside the unshared, kink-free class. -/
 def Prog.limitOps (p : Prog) (c : Cert) (pass : Pass) : List Bool :=
-  if p.unshared && p.atInit.kinkFree then c.ops.map (p.atInit.marked pass) else List.replicate c.ops.length false
+  if p.unshared && p.atInit.kinkFree then c.ops.map (p.marked pass)
+  else List.replicate c.ops.length false
 
 /-- The marks of `Prog.limitOps`; none where `c` does not compile. -/
 def limitOps (c : Cert) (pass : Pass) : List Bool :=
@@ -116,9 +142,34 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
   | .ok p => p.limitOps c pass
   | .error _ => List.replicate c.ops.length false
 
-/-- Why `p` is outside the class: a norm's limit class is undecided, else it is not unshared and kink-free. -/
+/-- The first failed layout, pivot or continuity obligation. -/
 def outsideClass (p : Prog) : String :=
-  if p.plain then "outside the unshared kink-free class" else "a norm's limit class is not yet decided"
+  if !p.unshared then "an ill-formed program or a matrix used twice in one pass"
+  else match (List.finRange p.atInit.instrs.length).find? (!p.atInit.forwardOk ·) with
+    | some i => s!"instruction {i.val}: no positive forward pivot certificate"
+    | none => if !p.atInit.readout.vjpFree then "the readout reads a VJP"
+      else "a relu VJP's argument may have an atom at zero"
+
+/-- Whether rescaling the row would require a law for a fixed-floor map. -/
+def Expr.hasFloor : Expr → Bool
+  | .map .. => true
+  | .act _ x => x.hasFloor
+  | .vjp _ x y | .add x y | .mul x y => x.hasFloor || y.hasFloor
+  | _ => false
+
+def gaugeRefusal (floor : Bool) : String :=
+  if floor then
+    "no exact gauge through a scalar map with a fixed positive floor"
+  else "no homogeneous chain for the row's exact gauge"
+
+def Prog.liftRefusal (p : Prog) : String :=
+  gaugeRefusal (p.readout.hasFloor || (p.instrs.take p.forward).any (·.input.hasFloor))
+
+/-- A skipped forward matrix is reported even when earlier rows are marked. -/
+def Prog.forwardWhy (p : Prog) (mask : List Bool) : String :=
+  match (List.range p.forward).find? (fun j => p.gSlot j && !p.scales j) with
+  | some j => s!"instruction {j}: {gaugeRefusal (p.instrs[j]?.any (·.input.hasFloor))}"
+  | none => if mask.any id then "" else "no op's init forward row is read through the master theorem"
 
 /-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
 def outside : Except Refusal Prog → Option String
@@ -146,7 +197,7 @@ def Prog.gradTie (p : Prog) (c : Cert) (g : GOp) : Bool :=
   p.tie c && readsFrom c g.out && (p.rowOf g.out true).any (·.chainRow p.bwdOk)
 
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
-    core shows its premises) and the gradient mask (`limitOps .gradient` where `Prog.gradTie` holds), each with why it
+    core shows its premises) and the gradient mask (a homogeneous chain or direct seed, with `Prog.gradTie`), each with why it
     is empty. -/
 def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
   match r with
@@ -155,11 +206,12 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
     if p.unshared && p.atInit.kinkFree then
       let marks := p.limitOps c .forward
       let mask := (List.range c.ops.length).map fun i => marks.getD i false && !c.indep.getD i false
-      let homs := p.limitOps c .gradient
-      let grad := homs.zipWith (· && p.gradTie c ·) c.ops
-      { mask, why := if mask.any id then "" else "no op's init forward row is read through the master theorem",
+      let grads := p.limitOps c .gradient
+      let grad := grads.zipWith (· && p.gradTie c ·) c.ops
+      { mask, why := p.atInit.forwardWhy mask,
         grad, gradWhy := if grad.any id then ""
-          else if homs.any id then "no init gradient the master theorem reads is tied to its rules' form"
+          else if grads.any id then "no init gradient the master theorem reads is tied to its rules' form"
+          else if !p.plain then "no direct seed; " ++ p.liftRefusal
           else "no parameter's init gradient is read through the master theorem" }
     else { why := outsideClass p, gradWhy := outsideClass p }
 
@@ -209,14 +261,15 @@ def sameForm (f g : Solver.Form) : Bool := (Solver.clean (f ++ g.map fun e => (e
 /-- The backward route: the first `ub` line on the logits' gain form (`gainForm`), and the ops `limitOps` marks
     backward; none outside the unshared, kink-free class or without such a bound. -/
 def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
-  if p.unshared && p.atInit.kinkFree then
+  if p.unshared && p.atInit.kinkFree && p.plain then
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
 
 /-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
     hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/
 def bwdLift (c : Cert) (r : Except Refusal Prog) : Lift :=
-  { route := (r.toOption.bind (bwdRoute c)).map fun (j, _) => (j, []), why := (outside r).getD bwdRefusal }
+  { route := (r.toOption.bind (bwdRoute c)).map fun (j, _) => (j, []), why := (outside r).getD
+      (match r with | .ok p => if p.plain then bwdRefusal else p.liftRefusal | _ => bwdRefusal) }
 
 /-- `c` with its forward limit mask, and beside it (never inside it, so no check reads it) its backward lift: one
     compile. -/

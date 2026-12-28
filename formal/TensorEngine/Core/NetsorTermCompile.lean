@@ -589,23 +589,6 @@ def passes (c : Cert) (D : String) : m (Fwd × List (String × Expr)) := do
 
 end Passes
 
-/-- `e` reads only G-vars and moments below `gb`, initial vectors below `vb`, and the seed if `sd`. -/
-def Expr.within (gb vb : Nat) (sd : Bool) : Expr → Bool
-  | .g j | .mom j => decide (j < gb)
-  | .v i => decide (i < vb)
-  | .act _ e | .map _ e => e.within gb vb sd
-  | .vjp _ a b | .add a b | .mul a b => a.within gb vb sd && b.within gb vb sd
-  | .seed => sd
-  | _ => true
-
-/-- Each instruction reads earlier stages and is a moment or a matrix instruction (forward below `forward`, its
-    transpose after), the readout reads the forward pass, every row the program. -/
-def Prog.wf (p : Prog) : Bool :=
-  decide (p.forward ≤ p.instrs.length) &&
-    p.instrs.zipIdx.all (fun (i, k) => i.input.within k p.vecs.length (decide (p.forward ≤ k)) &&
-      (i.mom || (i.tr == decide (p.forward ≤ k) && decide (i.mat < p.mats.length)))) &&
-    p.readout.within p.forward p.vecs.length false && p.rows.all fun r => r.expr.within p.instrs.length p.vecs.length true
-
 /-- The compiled rows: each width tensor's forward row, then each gradient row. -/
 def termRows (f : Fwd) (bw : List (String × Expr)) : List Row :=
   f.fw.map (fun (t, e) => Row.mk t false e) ++ bw.map fun (t, e) => Row.mk t true e

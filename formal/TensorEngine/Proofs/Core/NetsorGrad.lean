@@ -1,7 +1,6 @@
-/- The gradient route (`Core/NetsorLimit.lean`'s `limitOps .gradient`): a marked parameter's init gradient at its op's
-   output is a `Prog.HomGrad` row, so the master theorem gives it a positive mean-square limit without random backward
-   independence, and the lift carries it across the LP's bounded-gain rescalings. The update-attainment decision reads
-   it at x* where the row is tied to its rules' form (`Prog.gradTie`, `gradNode_route_sound`). -/
+/- The gradient route at init reads homogeneous chains and direct seeds through the master theorem
+   where their rules' form is tied to the row (`gradNode_route_sound`). Only the homogeneous class
+   (`chainGauge`) also has the lift across bounded-gain rescalings. -/
 import TensorEngine.Proofs.Core.NetsorRowTie
 
 open MeasureTheory
@@ -16,27 +15,81 @@ open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX
 
 variable {p : Prog}
 
-/-- An op `limitOps` marks for the gradient has a drawn parameter (a matrix or a vector of the compiled program) whose
+/-- With homogeneous logits, an op `limitOps` marks for the gradient has a drawn parameter (a matrix or a vector of the compiled program) whose
     op output's first gradient row is `HomGrad`. -/
-theorem gradLimitOps_row {c : Cert} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .gradient)[i]? = some true) :
+theorem gradLift_row {c : Cert} (hl : p.chainGauge = true) (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .gradient)[i]? = some true) :
     ∃ g q r, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧ p.HomGrad g.out r := by
   obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
-  simp only [Prog.marked, Prog.gradMarked] at hm
+  simp only [Prog.marked, hl, ite_true, Prog.gradMarked] at hm
+  simp only [Prog.chainGauge, Bool.and_eq_true] at hl
+  obtain ⟨⟨hp, hh⟩, hro⟩ := hl
   rcases hpar : g.param with _ | q
   · simp [hpar] at hm
   simp only [hpar, Bool.and_eq_true, Bool.or_eq_true, List.contains_iff_mem] at hm
-  obtain ⟨⟨hh, hro⟩, hq, hany⟩ := hm
+  obtain ⟨hq, hany⟩ := hm
   rcases hfind' : p.atInit.rows.find? (fun r => r.tensor == g.out && r.backward) with _ | r'
   · simp [hfind'] at hany
   rw [hfind', Option.any_some] at hany
   obtain ⟨r, hfind, he⟩ := p.atInit_find (fun _ => rfl) hfind'
   rw [he] at hany
   have hq' : q ∈ p.mats ∨ q ∈ p.vecs := by simpa [Prog.atInit] using hq
-  exact ⟨g, q, r, hg, hpar, hq', hU, hK, hh, hro, hfind, hany⟩
+  exact ⟨g, q, r, hg, hpar, hq', hU, hK, hp, hh, hro, hfind, hany⟩
+
+/-- **The gradient route across the LP's rescalings**: on a homogeneous chain, every abc rescaling in the class whose logits
+    gain stays bounded keeps the gradient's normalised mean square converging to a positive limit
+    (`Prog.HomGrad.lift_bounded`). -/
+theorem gradLimitOps_lift_bounded {c : Cert} (hc : compile c = .ok p) {i : ℕ}
+    (hl : p.chainGauge = true) (hi : (limitOps c .gradient)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
+    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e) (B : ℝ)
+    (hB : ∀ n, e n p.scale * p.atInit.readout.facK (e n) (p.atInit.gainK (e n)) ≤ B) :
+    ∃ g q, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
+      BwdLift (I := I) p μ κ' η' τ e g.out := by
+  obtain ⟨g, q, r, hg, hq, hm, h⟩ := gradLift_row hl hc hi
+  exact ⟨g, q, hg, hq, hm, h.lift_bounded hc μ hμ hκ hI hcl B hB⟩
+
+/-- A drawn parameter's output reads the direct seed. Unlike the lift, this init result
+    needs no scaling law for the readout's input. -/
+theorem Prog.seedMarked_row {g : GOp} (h : p.seedMarked g = true) :
+    ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
+      p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r ∧
+      ∃ k < p.params.length, r.expr = .mul (.c k) .seed := by
+  unfold Prog.seedMarked at h
+  split at h
+  · rename_i q k hq hr
+    rw [rowOf_true, Option.map_eq_some_iff] at hr
+    obtain ⟨r, hr, he⟩ := hr
+    simp only [Bool.and_eq_true, Bool.or_eq_true, List.contains_iff_mem, decide_eq_true_eq] at h
+    exact ⟨q, r, hq, h.1, hr, k, h.2, he⟩
+  · contradiction
+
+theorem Prog.seed_cv (hU : p.unshared = true) (hK : p.atInit.kinkFree = true) {t : String} {r : Row}
+    (hfind : p.rows.find? (fun r => r.tensor == t && r.backward) = some r)
+    {k : ℕ} (hk : k < p.params.length) (he : r.expr = .mul (.c k) .seed)
+    (μ : Model) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hne : ∀ v, ∃ i, μ.loss v i ≠ 0)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
+    ∃ L : ℝ, 0 < L ∧ CvI I (matsLaw (p.matrices μ))
+      (fun n W => (∑ x, p.val p.zeroVec μ W t true x ^ 2) / n) L := by
+  have hr := List.mem_of_find?_eq_some hfind
+  have conv := Prog.rows_converge hI hℓ (Prog.noKink hU hK hκ)
+    (Prog.pivots hU (Prog.kinkFree_iff.mp hK).1 hκ hI) hr hr
+  refine ⟨_, ?pos, CvI.congr (fun n W => ?cv) conv⟩
+  case cv =>
+    simp only [Prog.val_backward W t _ hfind, sq]
+    rfl
+  case pos =>
+    have hF := Prog.unshared_forward hU
+    have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
+      p.tape_length (z := p.zeroVec) μ.dOut hF
+    obtain ⟨j, hlead⟩ := Prog.seed_lead_at (μ := μ) hU (s := (p.denote p.zeroVec μ).K)
+      (by unfold Prog.vectors; omega) (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b)
+      (hne _)
+    rw [he]
+    exact Lead.sq_pos hlead (hκ _ hk)
 
 /-- **The gradient route.** If `limitOps` marks op `i` of a certificate that compiles to `p` for the gradient, its
     parameter `q` is a drawn matrix or vector and, for a model whose loss is the certificate's proved law and nonzero
-    base constants, the init gradient at the op's output (its first gradient row, `HomGrad`) has a mean square
+    base constants, the init gradient at the op's output (its first gradient row) has a mean square
     converging, at any rate ideal, to a positive limit. -/
 theorem gradLimitOps_sound {c : Cert} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .gradient)[i]? = some true) (μ : Model) (hμ : μ.Proved c) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
@@ -44,21 +97,13 @@ theorem gradLimitOps_sound {c : Cert} (hc : compile c = .ok p) {i : ℕ}
     ∃ g q, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W g.out true x ^ 2) / n) L := by
   obtain ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
-  obtain ⟨g, q, r, hg, hq, hm, h⟩ := gradLimitOps_row hc hi
-  exact ⟨g, q, hg, hq, hm, h.cv hc μ hℓ (hne _) hκ hI⟩
-
-/-- **The gradient route across the LP's rescalings**: at a marked op, every abc rescaling in the class whose logits
-    gain stays bounded keeps the gradient's normalised mean square converging to a positive limit
-    (`Prog.HomGrad.lift_bounded`). -/
-theorem gradLimitOps_lift_bounded {c : Cert} (hc : compile c = .ok p) {i : ℕ}
-    (hi : (limitOps c .gradient)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
-    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
-    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e) (B : ℝ)
-    (hB : ∀ n, e n p.scale * p.atInit.readout.facK (e n) (p.atInit.gainK (e n)) ≤ B) :
-    ∃ g q, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
-      BwdLift (I := I) p μ κ' η' τ e g.out := by
-  obtain ⟨g, q, r, hg, hq, hm, h⟩ := gradLimitOps_row hc hi
-  exact ⟨g, q, hg, hq, hm, h.lift_bounded hc μ hμ hκ hI hcl B hB⟩
+  by_cases hl : p.chainGauge = true
+  · obtain ⟨g, q, r, hg, hq, hm, h⟩ := gradLift_row hl hc hi
+    exact ⟨g, q, hg, hq, hm, h.cv hc μ hℓ (hne _) hκ hI⟩
+  · obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
+    simp only [Prog.marked, hl, ↓reduceIte] at hm
+    obtain ⟨q, r, hq, hqm, hf, k, hk, hr⟩ := Prog.seedMarked_row hm
+    exact ⟨g, q, hg, hq, hqm, Prog.seed_cv hU hK hf hk hr μ hℓ hne hκ hI⟩
 
 /-- `withLimit`'s gradient mask marks only ops `limitOps` marks for the gradient whose row tie holds
     (`Prog.gradTie`). -/
@@ -86,7 +131,7 @@ theorem withLimit_grad {c : Cert} {j : ℕ} (h : (withLimit c).1.limit.grad.getD
     give its output's gradient one form, at every LP point the sum of the gauges of that gradient's compiled row's base
     constants (`bwdForm_eval`: the rules' unknowns part matches the compiled row; axis constants are trusted), and for a
     model whose loss is the certificate's proved law under Gaussian init draws with nonzero base constants that row's
-    mean square converges at any rate ideal to a positive limit (`Prog.HomGrad.cv`). -/
+    mean square converges at any rate ideal to a positive limit (`Prog.HomGrad.cv` or `Prog.seed_cv`). -/
 theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List Source}
     (hn : nd ∈ gradNodes (withLimit c).1) (hg : nd.grad = some ps) :
     ∃ j, ps = [{ premise := limitPremise, site := some (j, .gradient) }] ∧ c.stated.contains limitPremise = true ∧
@@ -104,17 +149,27 @@ theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List S
     simp only [Bool.and_eq_true] at hr
     obtain ⟨⟨hm, hs⟩, -⟩ := hr
     obtain ⟨p, g, hc, hgj, hl, ht⟩ := withLimit_grad hm
-    obtain ⟨g', q, r, hg', hq, hqm, h⟩ := gradLimitOps_row hc hl
-    obtain rfl : g = g' := Option.some.inj (hgj.symm.trans hg')
+    obtain ⟨q, r, hq, hqm, hfind⟩ : ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
+        p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r := by
+      by_cases hgau : p.chainGauge = true
+      · obtain ⟨g', q, r, hg', hq, hqm, h⟩ := gradLift_row hgau hc hl
+        obtain rfl : g = g' := Option.some.inj (hgj.symm.trans hg')
+        exact ⟨q, r, hq, hqm, h.find⟩
+      · obtain ⟨-, -, g', hg', hm⟩ := limitOps_marked hc hl
+        obtain rfl : g = g' := Option.some.inj (hgj.symm.trans hg')
+        simp only [Prog.marked, hgau, ↓reduceIte] at hm
+        obtain ⟨q, r, hq, hqm, hf, -⟩ := Prog.seedMarked_row hm
+        exact ⟨q, r, hq, hqm, hf⟩
     simp only [Prog.gradTie, Bool.and_eq_true] at ht
     obtain ⟨⟨htie, hrd⟩, hch⟩ := ht
-    rw [rowOf_true, h.find, Option.map_some, Option.any_some] at hch
-    obtain ⟨f, hf, hfe⟩ := bwdForm_eval hc htie (readsFrom_sound hrd) h.find (chainRow_sound hch)
+    rw [rowOf_true, hfind, Option.map_some, Option.any_some] at hch
+    obtain ⟨f, hf, hfe⟩ := bwdForm_eval hc htie (readsFrom_sound hrd) hfind (chainRow_sound hch)
     have he : (withLimit c).1.ops[j] = g := by simpa [withLimit, hgj] using (List.getElem?_eq_getElem hj).symm
     refine ⟨j, (Option.some.inj hg).symm, by simpa [Cert.statedFor, wholePremises, withLimit] using hs,
-      p, g, q, r, f, hc, hgj, by rw [he], by rw [he, hq], hqm, h.find, hf, hfe, fun μ hμ hκ I s hI => ?_⟩
-    obtain ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
-    exact h.cv hc μ hℓ (hne _) hκ hI
+      p, g, q, r, f, hc, hgj, by rw [he], by rw [he, hq], hqm, hfind, hf, hfe, fun μ hμ hκ I s hI => ?_⟩
+    obtain ⟨g', _, hg', -, -, cv⟩ := gradLimitOps_sound hc hl μ hμ hκ hI
+    obtain rfl : g = g' := Option.some.inj (hgj.symm.trans hg')
+    exact cv
   · cases hg
 
 end TensorEngine.Core.Netsor

@@ -1,7 +1,6 @@
 /- The limit readout moments of a compiled program are zero: a readout row is an initial vector, free of the forward
    chain, so E[u_r x̃] = 0 (`Prog.mstar_y`); and with them the loss gradient the backward pass is seeded with is ℓ'(0)
    (`Prog.seed_row`), a linear form of the readout rows. The positivity of a backward G-var reads this. -/
-import TensorEngine.Proofs.Core.NetsorProg
 import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Proofs.Core.NetsorRowGrowth
 
@@ -40,7 +39,7 @@ theorem Prog.coord_zG_vec (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vecto
     (hia : i < a) (ξ : Fin a → ℝ) :
     coord (zG (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr (p.denote p.zeroVec μ).σ (p.denote p.zeroVec μ).φ a ((p.denote p.zeroVec μ).star a) ξ) i =
       ξ ⟨i, hia⟩ := by
-  have hf := Prog.fresh (μ := μ) hU (s := i) (by omega)
+  have hf := Prog.fresh (μ := μ) hU (s := i) (by omega) (Or.inl hi)
   simp only [coord, hia, dite_true]
   refine zG_first_unit _ _ _ _ _ (K := (p.denote p.zeroVec μ).K) (fun s hs => hf s hs)
     (fun t ht h => hf t ht ((cls_eq_iff _ _).1 h).1) (fun m v => ?_) hia ξ
@@ -98,7 +97,7 @@ theorem Prog.eval_rd (p : Prog) (μ : Model) {a : ℕ} (U : (Fin a → ℝ) → 
   | .seed, h, _ => by simp [Expr.Below] at h
 
 /-- A readout moment is zero: the readout row is a free initial vector and the readout reads only the forward chain. -/
-theorem Prog.mstar_y (hU : p.unshared = true) (hro : p.readout.Below p.forward p.vecs.length false)
+theorem Prog.mstar_y (hU : p.unshared = true) (hg : p.Good)
     (hv : p.readout.vjpFree = true) {r : ℕ} (hr : r < μ.dOut) :
     (p.denote p.zeroVec μ).mstar (p.yStage μ.dOut r) = 0 := by
   set b := p.yStage μ.dOut r with hb
@@ -128,7 +127,7 @@ theorem Prog.mstar_y (hU : p.unshared = true) (hro : p.readout.Below p.forward p
   have hco : ∀ i (h : i < p.vecs.length ∨ ∃ j' < p.forward, p.gStage μ.dOut j' = i) (ξ : Fin b → ℝ),
       coord (zG (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr (p.denote p.zeroVec μ).σ (p.denote p.zeroVec μ).φ b θ ξ) i =
         pg θ 0 i i * ξ ⟨i, (hread i h).2.1⟩ := fun i h ξ =>
-    by rw [Spec.coord_zG _ (Prog.fresh hU (hread i h).1) b θ ξ]; simp only [coord, (hread i h).2.1, dite_true]
+    by rw [Spec.coord_zG _ (Prog.fresh hU (hread i h).1 (Prog.plain_isG hg (hread i h).1)) b θ ξ]; simp only [coord, (hread i h).2.1, dite_true]
   obtain ⟨hpb, hind⟩ := Prog.eval_rd p μ
     (fun ξ => coord (zG (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr (p.denote p.zeroVec μ).σ (p.denote p.zeroVec μ).φ b θ ξ))
     (coord fun c : Fin b => pg θ 4 c c) 0 j p.forward p.vecs.length
@@ -138,7 +137,7 @@ theorem Prog.mstar_y (hU : p.unshared = true) (hro : p.readout.Below p.forward p
     (fun i h ξ x => by
       simp only [hco i h]
       rw [Function.update_of_ne (fun e => (hread i h).2.2 (congrArg Fin.val e))])
-    p.readout hro hv
+    p.readout hg.readout hv
   show ∫ ξ, (p.denote p.zeroVec μ).ψ b (fun c : Fin b => pg θ 4 c c) (zG (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr (p.denote p.zeroVec μ).σ
     (p.denote p.zeroVec μ).φ b θ ξ) ∂(stdPi b) = 0
   have hint : ∀ ξ : Fin b → ℝ, (p.denote p.zeroVec μ).ψ b (fun c : Fin b => pg θ 4 c c)

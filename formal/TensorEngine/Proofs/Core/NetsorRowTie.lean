@@ -949,7 +949,7 @@ theorem row_tie_marked {i : ℕ} (hc : compile c = .ok p) (ht : p.tie c = true) 
       p.rows.find? (fun r => r.tensor == t && r.backward) = some row ∧ bwdForm c t = some f ∧
       ((max n 1 : ℕ) : ℝ) ^ (evalR f y - evalR f (solved c)) =
         row.expr.facK (gaugeGain c p y n) (p.gainK (gaugeGain c p y n)) := by
-  obtain ⟨-, -, -, -, g, t, row, hg, hin, hfind, hrow⟩ := bwdLimitOps_row hc hi
+  obtain ⟨-, -, -, -, -, g, t, row, hg, hin, hfind, hrow⟩ := bwdLimitOps_row hc hi
   rw [Prog.atInit_nil hz, Expr.init_id (p.zeroVec_nil hz)] at hrow
   have hch : Chain p row.expr := by
     rcases hrow with ⟨j, he, hj⟩ | ⟨k, he, -⟩

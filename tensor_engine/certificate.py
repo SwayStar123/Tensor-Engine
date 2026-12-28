@@ -296,9 +296,9 @@ class Report:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``, ``gradient``), the
     outputs whose init forward rows the core reads through the master theorem, whose backward edges' random backward
     independence the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), or whose op's parameter's init
-    gradient it reads (no row reads that yet, and the reason says why); for the backward pass the index of the route's
-    bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and why none is,
-    when none is."""
+    gradient it reads at update attainment; for the backward pass the index of the route's
+    bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and the reason
+    for an empty pass or the first skipped forward gauge."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -682,10 +682,7 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             case ["limit", name, "-", why] if next_pass(name):                                 # none, and why
                 limit[name] = ((), None, _decode(why))
                 continue
-            case ["limit", "forward" as name, names] if next_pass(name) and names != "-":       # its outputs
-                limit[name] = (_names(names), None, "")
-                continue
-            case ["limit", "gradient" as name, names, why] if next_pass(name) and names != "-":  # outputs, why unread
+            case ["limit", ("forward" | "gradient") as name, names, why] if next_pass(name) and names != "-":
                 limit[name] = (_names(names), None, _decode(why))
                 continue
             case ["limit", "backward" as name, names, bound] if (

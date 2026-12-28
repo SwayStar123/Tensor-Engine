@@ -340,13 +340,13 @@ theorem Expr.Below.preArg {gb vb : ℕ} {sd : Bool} {e : Expr} (h : e.Below gb v
   | _ => exact h
 
 /-- A forward instruction's constant is a parameter's. -/
-theorem Prog.fwd_scale (hG : p.atInit.gaussFwd = true) {k : ℕ} {i : Instr} (hk : k < p.forward)
+theorem Prog.fwd_scale (hg : p.Good) (hG : p.atInit.gaussFwd = true) {k : ℕ} {i : Instr} (hk : k < p.forward)
     (hi : p.instrs[k]? = some i) : i.scale < p.params.length := by
   have hkl := (List.getElem?_eq_some_iff.1 hi).1
   obtain rfl : p.instrs[k] = i := (List.getElem?_eq_some_iff.1 hi).2
   have h := List.all_eq_true.1 hG ⟨k, by simpa [Prog.atInit] using hkl⟩ (List.mem_finRange _)
-  simp only [Prog.atInit_forward, not_le.2 hk, decide_false, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h
-  simpa [Prog.atInit] using h.1
+  simp [Prog.forwardOk, Prog.atInit, not_le.2 hk, Prog.plain_matrix hg.plain hkl] at h
+  exact h.1
 
 /-- An init-tape term read at a step-1 stage does not read a row coordinate from `b` on. -/
 theorem Prog.evT_free {a b : ℕ} {e : Term} (he : e.Below μ.dOut 1 b) {t : Fin a} (ht : b ≤ t) :
@@ -634,9 +634,9 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = 
     rw [Prog.gS_one]
     exact Nat.le_add_right _ _
   have haK := (List.getElem?_eq_some_iff.1 (p.train_gvar (z := p.zeroVec) μ h.good (T := 2) (t := 1) (by norm_num) hi)).1
-  have hsc := p.fwd_scale h.gaussFwd hk hi
+  have hsc := p.fwd_scale h.good h.gaussFwd hk hi
   have hfk := hfr k hk
-  simp only [Prog.fwdFresh, hi, hb, Bool.not_true, Bool.false_or] at hfk
+  simp only [Prog.fwdFresh, hi, hb, (Prog.plain_instr h.good.plain hi).1, Bool.not_true, Bool.false_or] at hfk
   have hab : ∀ j < k, p.gS μ.dOut 2 1 j < p.gS μ.dOut 2 1 k := fun j hj => by
     simp only [Prog.gS_one, Prog.islot, hj.trans hk, hk, ite_true]
     omega
@@ -649,7 +649,7 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = 
       rw [hgk]
       unfold Prog.vectors at *
       exact p.zeroVec_ge (by omega)
-    exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega) hzk).ne'
+    exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega) (Prog.plain_isG h.good (by omega)) hzk).ne'
   have hE0 := p.pre0_free (μ := μ) hk.le (p.fwd_input h.good hk hi).preArg ht
   refine pivot_ne_of_indep (Tape.phiPB h.loss) (hgK.trans_le hKa) haK hcls hone hs fun c hae => ?_
   have hg : AffIn t (fun ξ => c * i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ)) 0 := fun ξ x => by
@@ -688,7 +688,7 @@ theorem Prog.train_pivots (h : p.Env μ)
       · left
         show (p.trained μ).pivotStar u ≠ 0
         rw [hP.pivotStar huK0]
-        exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa u huf hzu).ne'
+        exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa u huf (Prog.plain_isG h.good huf) hzu).ne'
       · have hφ : ∀ mm v : Fin u → ℝ, ((p.train p.zeroVec μ.dOut 2).denote μ).φ u mm v = 0 := fun mm v => by
           simp [Tape.denote, p.train_zero hzu, Term.eval]
         exact Or.inr (Tape.pivot_null hφ hI)
@@ -697,7 +697,7 @@ theorem Prog.train_pivots (h : p.Env μ)
       rw [← p.train_pre μ.dOut 2 huK0,
         show p.mats.length + p.vectors μ = p.momMat μ.dOut by simp only [Prog.momMat, Prog.vectors]; omega] at hst
       exact Or.inr (Tape.pivot_null (Tape.denote_mom hst) hI)
-    obtain ⟨hl, -, -⟩ := Prog.bwd_stage (μ := μ) h.unshared (by omega) huK0
+    obtain ⟨hl, -, -⟩ := Prog.bwd_stage (μ := μ) h.unshared h.good.plain (by omega) huK0
     have hu : u = p.gStage μ.dOut (u - p.vectors μ - μ.dOut) := by
       have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
       rw [Prog.gStage, ite_eq_right_iff.2 fun h' => absurd h' (show ¬ u - p.vectors μ - μ.dOut < p.forward by omega)]

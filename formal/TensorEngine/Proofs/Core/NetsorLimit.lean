@@ -4,7 +4,6 @@
    initial draws, in place of the forward independence premises. And its homogeneous chain scales exactly with its
    draws' per-matrix factors (`limitOps_gauge`), so the same row is Θ(n^shift) at any point of the LP's polyhedron. -/
 import TensorEngine.Proofs.Core.NetsorPivots
-import TensorEngine.Proofs.Core.NetsorProg
 import TensorEngine.Core.NetsorLimit
 
 open MeasureTheory
@@ -38,14 +37,14 @@ theorem Expr.fac_nonneg {tg tv : ℕ → ℝ} (hg : ∀ j, 0 ≤ tg j) (hv : ∀
 
 /-- A homogeneous map's term scales with its atom's factor, for G-var and column rows scaled by `tg` and `tv`. -/
 theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} (hg : ∀ j, 0 ≤ tg j) (hv : ∀ i, 0 ≤ tv i)
-    {u u' m m' : ℕ → ℝ} (hu : ∀ j < b, u' (p.gStage μ.dOut j) = tg j * u (p.gStage μ.dOut j))
+    {u u' m m' : ℕ → ℝ} {ok : ℕ → Bool} (hu : ∀ j < b, ok j = true → u' (p.gStage μ.dOut j) = tg j * u (p.gStage μ.dOut j))
     (hvec : ∀ i < p.vecs.length, u' i = tv i * u i) {r : ℕ} (e : Expr) (h : e.homog b = true)
-    (hb : e.Below b p.vecs.length false) :
+    (hp : e.path ok = true) (hb : e.Below b p.vecs.length false) :
     (p.lower μ.dOut e).eval μ u' m' r = e.fac tg tv * (p.lower μ.dOut e).eval μ u m r := by
   induction e with
   | g j =>
     have hj : j < b := by simpa [Expr.homog] using h
-    simp only [Prog.lower, Term.eval, Expr.fac, hu j hj]
+    simp only [Prog.lower, Term.eval, Expr.fac, hu j hj (by simpa [Expr.path] using hp)]
   | v i => simp [Expr.homog] at h
   | c p => simp [Expr.homog] at h
   | lit q => simp [Expr.homog] at h
@@ -60,7 +59,7 @@ theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} 
     ring
   | act k e ih =>
     cases k <;> simp [Expr.homog] at h
-    simp only [Prog.lower, Term.eval, Kernel.fn, Ops.relu_real, Expr.fac, ih h hb]
+    simp only [Prog.lower, Term.eval, Kernel.fn, Ops.relu_real, Expr.fac, ih h hp hb]
     rw [← mul_zero (e.fac tg tv), ← mul_max_of_nonneg _ _ (Expr.fac_nonneg hg hv e)]
     simp
 
@@ -126,15 +125,47 @@ theorem Prog.exec_v_scale {z : ℕ → Bool} (κ' η' t : ℕ → ℝ) {n : ℕ}
   have h2 := (p.tape z μ.dOut).row_vec (μ.rescale κ' η') (scaleDraw t W) hs hm i
   exact h2.trans ((linear_blk_scale t W ⟨_, hm⟩ _ _ _).trans (congrArg _ h1.symm))
 
+theorem Expr.path_of {ok : ℕ → Bool} {b : ℕ} (h : ∀ i < b, ok i = true) {x : Expr} (hx : x.homog b = true) :
+    x.path ok = true := by
+  induction x with
+  | g j => exact h j (by simpa [Expr.homog] using hx)
+  | act k x ih =>
+    cases k <;> simp [Expr.homog] at hx
+    exact ih hx
+  | _ => rfl
+
+theorem Prog.Good.scales (h : p.Good) (hh : p.atInit.homog p.forward = true) {j : ℕ} (hj : j < p.forward) :
+    p.atInit.scales j = true := by
+  induction j using Nat.strong_induction_on with
+  | _ j ih =>
+    obtain ⟨m, sc, e, hk, -⟩ := h.instr j (hj.trans_le h.fwd)
+    have hi := p.atInit_instr hk
+    have he := Prog.homog_instr (p := p.atInit) hj (Prog.homog_le hj.le hh) hi
+    rw [Prog.scales, hi]
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨rfl, he⟩, Expr.path_of ?_ he⟩
+    exact fun k hk => by simpa [hk] using ih k hk (hk.trans hj)
+
+theorem Prog.Wf.scales_instr (hG : p.Wf) {j : ℕ} (hj : j < p.forward) (hh : p.atInit.scales j = true) :
+    ∃ m sc e, p.instrs[j]? = some (Instr.mk m (decide (p.forward ≤ j)) sc e false) ∧ m < p.mats.length ∧
+      e.Below j p.vecs.length (decide (p.forward ≤ j)) ∧ (e.init p.zeroVec).homog j = true ∧
+      (e.init p.zeroVec).path (fun i => if i < j then p.atInit.scales i else false) = true := by
+  obtain ⟨i, hk, hb, hi⟩ := hG.instr j (hj.trans_le hG.fwd)
+  rw [Prog.scales, p.atInit_instr hk] at hh
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hh
+  obtain ⟨⟨hm, hhom⟩, hpath⟩ := hh
+  obtain ⟨ht, hlt⟩ := hi hm
+  refine ⟨i.mat, i.scale, i.input, ?_, hlt, hb, hhom, hpath⟩
+  rw [← ht, ← hm]
+  exact hk
+
 /-- **A homogeneous forward G-var scales exactly with its chain**: with each matrix (and each column's) draw scaled
     entrywise by a positive `t`, the G-var is its gain times the unscaled one, at every width and coordinate. -/
-theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : ℕ} (hj : j < p.forward)
-    (hh : p.atInit.homog j = true) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
+theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Wf) {j : ℕ} (hj : j < p.forward)
+    (hh : p.atInit.scales j = true) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
     p.ev p.zeroVec μ (scaleDraw t W) (.g j) i = p.atInit.gain t j * p.ev p.zeroVec μ W (.g j) i := by
   induction j using Nat.strong_induction_on generalizing i with
   | _ j ih =>
-    have hlt : j < p.instrs.length := lt_of_lt_of_le hj hG.fwd
-    obtain ⟨m, sc, e, hk, hm, hb⟩ := hG.instr j hlt
+    obtain ⟨m, sc, e, hk, hm, hb, hhom, hpath⟩ := hG.scales_instr hj hh
     have hmM : m < p.matrices μ := by
       simp only [Prog.matrices]
       omega
@@ -143,10 +174,9 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : 
     have hk' : p.atInit.instrs[j]? = some (Instr.mk m false sc (e.init p.zeroVec) false) := by
       rw [hdf] at hk
       rw [p.atInit_instr hk]
-    have hhom : (e.init p.zeroVec).homog j = true := Prog.homog_instr (p := p.atInit) hj hh hk'
     have hge : ∀ W' : Idx (p.matrices μ) n → ℝ, p.ev p.zeroVec μ W' (.g j) i =
         Ops.linear (μ.κ sc * (1 / Real.sqrt n)) (blk W' ⟨m, hmM⟩) (fun x => p.ev p.zeroVec μ W' e x) i := fun W' => by
-      rw [Prog.ev_g (z := p.zeroVec) p μ W' hG.wf hk hmM hb i]
+      rw [Prog.ev_g (z := p.zeroVec) p μ W' hG hk hmM hb i]
       simp only [hnf, ↓reduceIte]
     have hev : ∀ x, p.ev p.zeroVec μ (scaleDraw t W) e x = (e.init p.zeroVec).fac
         (fun i => if h : i < j then p.atInit.gain t i else 1) (fun x => t (p.mats.length + x)) * p.ev p.zeroVec μ W e x := by
@@ -158,21 +188,30 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : 
         split
         · exact Prog.gain_nonneg _ (fun q => (ht q).le) y
         · exact zero_le_one
-      exact Prog.lower_gain p μ (b := j) (tg := fun i => if h : i < j then p.atInit.gain t i else 1)
+      exact Prog.lower_gain p μ (b := j) (ok := fun y => if y < j then p.atInit.scales y else false) (tg := fun i => if h : i < j then p.atInit.gain t i else 1)
         (tv := fun y => t (p.mats.length + y)) hcg (fun y => (ht _).le)
-        (fun y hy => by
-          simp only [hy, ↓reduceDIte]
-          exact ih y hy (lt_trans hy hj) (Prog.homog_le hy.le hh) x)
-        (fun y hy => Prog.exec_v_scale μ.κ μ.η t W (Prog.vecs_lt_vectors hy) x) _ hhom (hb'.init _)
+        (fun y hy hsy => by
+          simp only [hy, ↓reduceDIte, ↓reduceIte] at hsy ⊢
+          exact ih y hy (lt_trans hy hj) hsy x)
+        (fun y hy => Prog.exec_v_scale μ.κ μ.η t W (Prog.vecs_lt_vectors hy) x) _ hhom hpath (hb'.init _)
     rw [hge, hge, Prog.gain, hk']
     dsimp only
     simp only [hev, linear_mul, Prog.atInit_mats]
     rw [linear_blk_scale]
     ring
 
+theorem Prog.scales_slot {j : ℕ} (h : p.scales j = true) : p.gSlot j = true := by
+  rw [Prog.scales] at h
+  unfold Prog.gSlot
+  split at h
+  · rename_i i hi
+    rw [hi]
+    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+  · contradiction
+
 /-- A forward G-var's limit mean square is positive: its pivot times its own Gaussian coordinate. -/
 theorem Prog.forward_ms_pos {p : Prog} {μ : Model} (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
-    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {j : ℕ} (hj : j < p.forward) :
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {j : ℕ} (hj : j < p.forward) (hslot : p.gSlot j = true) :
     0 < ∫ ξ, coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) (p.gStage μ.dOut j) ^ 2 ∂(stdPi (p.denote p.zeroVec μ).K) := by
   have hs : p.vectors μ + j < p.vectors μ + p.forward := by omega
   have hK : p.vectors μ + j < (p.denote p.zeroVec μ).K := by
@@ -182,19 +221,19 @@ theorem Prog.forward_ms_pos {p : Prog} {μ : Model} (hU : p.unshared = true) (hG
     unfold Prog.vectors
     omega
   have hst : p.gStage μ.dOut j = p.vectors μ + j := by simp [Prog.gStage, Prog.vectors, hj]
-  have hpos := Prog.pivot_pos hU hG hκ _ hs (p.zeroVec_ge (by unfold Prog.vectors; omega))
+  have hg : p.IsG μ (p.vectors μ + j) := Or.inr (by simpa using hslot)
+  have hpos := Prog.pivot_pos hU hG hκ _ hs hg (p.zeroVec_ge (by unfold Prog.vectors; omega))
   set k0 : Fin (p.denote p.zeroVec μ).K := ⟨_, hK⟩
   set c := (p.denote p.zeroVec μ).pivotStar (p.vectors μ + j)
   have key : ∀ ξ : Fin (p.denote p.zeroVec μ).K → ℝ, coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) (p.gStage μ.dOut j) ^ 2 =
       (c * ∑ k, (Pi.single k0 1 : Fin (p.denote p.zeroVec μ).K → ℝ) k * ξ k) *
         (c * ∑ k, (Pi.single k0 1 : Fin (p.denote p.zeroVec μ).K → ℝ) k * ξ k) := by
     intro ξ
-    rw [hst, Spec.coord_row _ (Prog.fresh hU hs)]
+    rw [hst, Spec.coord_row _ (Prog.fresh hU hs hg)]
     simp [coord, hK, sq, Pi.single_apply, k0]
     rfl
   simp only [key]
-  exact integral_sq_lin_pos (F := id) continuous_id (fun x => by simp) (by simp)
-    hpos.ne' ⟨k0, by simp⟩
+  exact (Support.affine_holds (w := Pi.single k0 1) ⟨k0, by simp⟩).integral_pos rfl hpos.ne'
 
 /-- The compiled value of a forward tensor is its row's map, at the first row for it. -/
 theorem Prog.val_forward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : String) (x : Fin n) {r : Row}
@@ -211,7 +250,7 @@ theorem Prog.val_forward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Stri
     init. -/
 theorem limitOps_marked {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass : Pass} {i : ℕ}
     (hi : (limitOps c pass)[i]? = some true) :
-    p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g, c.ops[i]? = some g ∧ p.atInit.marked pass g = true := by
+    p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g, c.ops[i]? = some g ∧ p.marked pass g = true := by
   simp only [limitOps, Prog.limitOps, hc] at hi
   split_ifs at hi with hup
   · simp only [Bool.and_eq_true] at hup
@@ -223,7 +262,7 @@ theorem limitOps_marked {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass : P
 theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true) :
     p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun r => r.tensor == g.out && !r.backward) = some r ∧ r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧
-      p.atInit.homog j = true := by
+      p.atInit.scales j = true := by
   obtain ⟨hU, hK, g, hg, hf⟩ := limitOps_marked hc hi
   refine ⟨hU, hK, ?_⟩
   simp only [Prog.marked] at hf
@@ -237,7 +276,7 @@ theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (h
     generalize he : r.expr.init p.zeroVec = ex at hf
     cases ex <;> simp at hf
     rename_i j
-    exact ⟨g, r, j, hg, hr, he, of_decide_eq_true hf.1, hf.2⟩
+    exact ⟨g, r, j, hg, hr, he, hf.1, hf.2⟩
 
 /-- Cross-entropy against class `y`: the loss gradient is `softmax q - e_y`. -/
 def Model.CrossEntropy (μ : Model) (y : Fin μ.dOut) : Prop :=
@@ -325,7 +364,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g, c.ops[i]? = some g ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W g.out false x ^ 2) / n) L := by
-  obtain ⟨hU, hK, g, r, j, hg, hfind, hrx, hj, -⟩ := limitOps_row hc hi
+  obtain ⟨hU, hK, g, r, j, hg, hfind, hrx, hj, hh⟩ := limitOps_row hc hi
   obtain ⟨hℓ, -⟩ := Model.Proved.loss hc hμ
   have hG := (Prog.kinkFree_iff.1 hK).1
   have hr : r ∈ p.rows := List.mem_of_find?_eq_some hfind
@@ -357,7 +396,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     rw [key]
     exact conv
   case pos =>
-    refine lt_of_lt_of_eq (Prog.forward_ms_pos hU hG hκ hj)
+    refine lt_of_lt_of_eq (Prog.forward_ms_pos hU hG hκ hj (by simpa using Prog.scales_slot hh))
       (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
     simp only [Prog.rowMap, Prog.lower, Term.eval, sq]
 
@@ -374,6 +413,6 @@ theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
   have hv : ∀ W' : Idx (p.matrices μ) n → ℝ, p.val p.zeroVec μ W' g.out false x = p.ev p.zeroVec μ W' (.g j) x := fun W' => by
     rw [Prog.val_forward W' _ x hfind, ← p.ev_init μ W' r.expr, hrx]
   rw [hv, hv]
-  exact Prog.ev_gain ht (compile_good hc (Prog.unshared_plain hU)) hj hh W x
+  exact Prog.ev_gain ht (compile_wf hc) hj hh W x
 
 end TensorEngine.Core.Netsor
