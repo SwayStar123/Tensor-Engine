@@ -184,8 +184,14 @@ def test_every_topological_order_derives_the_same_rules(name):
     graph = GRAPHS[name]()
     expected = rules(graph, ADAM)
     assert bool(expected[2]) == (name in WITH_ISSUES)
+    solved = [[op.output.name for op in graph.ops]]
     for latest, backward in ((True, False), (False, True)):
-        assert rules(reordered(graph, latest, backward), ADAM) == expected, (latest, backward)
+        other = reordered(graph, latest, backward)
+        order = [op.output.name for op in other.ops]
+        if order not in solved:     # an identical listing is the same derivation
+            solved.append(order)
+            assert rules(other, ADAM) == expected, (latest, backward)
+    assert len(solved) > 1, "no second order"
 
 
 def test_a_tied_weight_is_derived_at_its_most_upstream_use():

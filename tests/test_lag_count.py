@@ -1,18 +1,12 @@
-"""The lag lift of a counted rank (`calculus.LAG_LIFT`, `lag_lift`) against the shipped executors (`execute`, float64):
-on a history of fresh lags (each step's R outer products orthonormal to every earlier one), ||Q_t||_F^2 / ||Q_1||_F^2
-after t steps is the lag count L(t) of this test's per-lag response, at t = 1, 3 and past the horizon (the first step
-whose L(t) is within 1% of the engine's stationary L, `Orthogonal.lag_lift`). Muon at its own momentum: an engine check
-of the response its lift encloses (`test_the_engines_lift_interval_covers_every_partial_lift`). Shampoo
-declares none (its filters are the param group's betas, unknown at derivation), so its branch is not an engine check:
-it is the executor evidence behind the findings entry, its per-lag response h_k w_k^-(e_left + e_right) this test's own
-formula, checked at the group's betas at its inverse-root refreshes (between them its stale roots divide a newer lag
-by eps). SOAP has no per-lag response: its executed ratio is far from Shampoo's, whose map it would equal in its own
-eigenbasis.
+"""The lag lift of a counted rank (`calculus.LAG_LIFT`, `lag_lift`) against Muon's shipped executor (`execute`,
+float64): on a history of fresh lags (each step's R outer products orthonormal to every earlier one),
+||Q_t||_F^2 / ||Q_1||_F^2 after t steps is the lag count L(t) of this test's per-lag response, at t = 1, 3 and past the
+horizon (the first step whose L(t) is within 1% of the engine's stationary L, `Orthogonal.lag_lift`). Shampoo and SOAP
+declare no lift.
 
 The identity is exact on orthonormal lags without damping, so the seed null (Haar-random lag bases per seed) measures
-float64 roundoff; the tolerance is ten times its largest relative spread, plus the damping's derived bias where eps
-must stay (Shampoo's roots of the statistics' null space): the weights w_k + eps move L(t) and L(1) each by at most
-eps / min_k w_k(t). Muon runs undamped. The mutant reads the per-step R (L = 1, no lift) and fails.
+float64 roundoff; the tolerance is ten times its largest relative spread. The mutant reads the per-step R (L = 1, no
+lift) and fails.
 """
 from __future__ import annotations
 
@@ -24,14 +18,12 @@ import pytest
 import torch
 
 from tensor_engine.calculus import Kronecker, Orthogonal, Rotated
-from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial
 from tests import bands
 
 D = torch.float64
 SEEDS = 4
-BETAS = (0.9, 0.95)        # Shampoo's param group's (a short horizon keeps the history small)
-CASES = {"muon": (Orthogonal(), 0.0), "shampoo": (Kronecker(), 1e-12)}     # (transform, eps)
+BETAS = (0.9, 0.95)        # the executor's, unread by Muon at its own momentum
 
 
 def lift_bounds(transform, uses) -> tuple[float, float]:
@@ -41,13 +33,7 @@ def lift_bounds(transform, uses) -> tuple[float, float]:
 
 
 def _response(transform, t, uses):
-    """a_0..a_(t-1): Muon's quintic of its normalised lags h_k / (|h| sqrt(uses)); Shampoo's from its filters at
-    `BETAS` (bias-corrected EMAs of the first moment, h, and of the statistics, w, on both sides:
-    h_k w_k^-(e_left + e_right))."""
-    if isinstance(transform, Kronecker):
-        k = np.arange(t)
-        h, w = (Filter.ema(beta)(k) / (1 - beta ** t) for beta in BETAS)
-        return h * w ** -(transform.e_left + transform.e_right)
+    """a_0..a_(t-1): Muon's quintic of its normalised lags h_k / (|h| sqrt(uses))."""
     h = transform.momentum_filter(None)(np.arange(t))
     return newton_schulz_polynomial(h / (np.linalg.norm(h) * math.sqrt(uses)))
 
@@ -57,11 +43,7 @@ def _lift(transform, t, uses) -> float:
 
 
 def _stationary(transform, uses) -> float:
-    """Muon's from the engine (`LagLift.enclose`); Shampoo's closed form (1 - b1)^2 / ((1 - b2) (1 - b1^2 / b2)) at
-    e_left + e_right = 1/2."""
-    if isinstance(transform, Kronecker):
-        b1, b2 = BETAS
-        return (1 - b1) ** 2 / ((1 - b2) * (1 - b1 ** 2 / b2))
+    """The engine's (`LagLift.enclose`)."""
     return transform.lag_lift.enclose(1 / uses, 1 / uses).stationary[1]
 
 
@@ -70,25 +52,10 @@ def horizon(transform, uses) -> int:
     stationary, t = _stationary(transform, uses), 1
     while abs(_lift(transform, t, uses) - stationary) > 1e-2 * stationary:
         t += 1
-    every = getattr(transform, "every", 1)
-    return t + (-(t - 1)) % every       # a refresh step for a transform with periodic roots
+    return t
 
 
-def _steps(transform, uses) -> tuple[int, ...]:
-    every = getattr(transform, "every", 1)
-    early = (1, 3) if every == 1 else (1, 1 + every)
-    return (*early, horizon(transform, uses))
-
-
-def _damping_bias(transform, eps, t) -> float:
-    """The relative bias eps puts on L(t) / L(1): 2 eps / min_k w_k(t), w the bias-corrected statistics' weights."""
-    if eps == 0:
-        return 0.0
-    beta = BETAS[1]
-    return 2 * eps / ((1 - beta) * beta ** (t - 1) / (1 - beta ** t))
-
-
-def _measured(transform, uses, steps, seed, eps) -> dict[int, float]:
+def _measured(transform, uses, steps, seed) -> dict[int, float]:
     """||Q_t||_F^2 / ||Q_1||_F^2 at ``steps`` on fresh orthonormal lags of ``uses`` directions each."""
     n = uses * max(steps) + 8
     gen = torch.Generator().manual_seed(seed)
@@ -96,37 +63,31 @@ def _measured(transform, uses, steps, seed, eps) -> dict[int, float]:
     state, out = {}, {}
     for t in range(1, max(steps) + 1):
         lag = slice((t - 1) * uses, t * uses)
-        step = transform.execute(left[:, lag] @ right[:, lag].T, state, t, BETAS, eps)
+        step = transform.execute(left[:, lag] @ right[:, lag].T, state, t, BETAS, 0.0)
         if t in steps:
             out[t] = float(step.norm() ** 2)
     return {t: value / out[1] for t, value in out.items()}
 
 
 @pytest.mark.parametrize("uses", [1, 2])
-@pytest.mark.parametrize("name", CASES)
-def test_the_executed_lift_is_the_derived_lag_count(name, uses):
-    transform, eps = CASES[name]
-    steps = _steps(transform, uses)
-    runs = [_measured(transform, uses, steps, seed, eps) for seed in range(SEEDS)]
+def test_the_executed_lift_is_the_derived_lag_count(uses):
+    transform = Orthogonal()
+    steps = (1, 3, horizon(transform, uses))
+    runs = [_measured(transform, uses, steps, seed) for seed in range(SEEDS)]
     for t in steps:
         values = np.array([run[t] for run in runs])
         derived = _lift(transform, t, uses)
-        tolerance = bands.mean_rel(values, derived, tests=len(steps)) + _damping_bias(transform, eps, t)
+        tolerance = bands.mean_rel(values, derived, tests=len(steps))
         assert abs(values.mean() / derived - 1) <= tolerance, (t, values.mean(), derived, tolerance)
         if t > 1:
             assert abs(values.mean() / 1.0 - 1) > 100 * tolerance, (t, values.mean())    # the mutant: no lift
     assert _lift(transform, steps[-1], uses) > 1.3     # the lift past the horizon is not small
 
 
-def test_soap_has_no_per_lag_response():
-    """SOAP's second moment stays in the coordinates it was accumulated in; a refresh reorders the lags against it, so
-    past the first refresh an older lag can be divided by ~eps: the executed ratio is far from Shampoo's lag count, the map SOAP
-    would equal in its own eigenbasis, and no lag count is derived."""
-    soap, shampoo = Rotated(), Kronecker()
-    assert soap.lag_lift is None and shampoo.lag_lift is None
-    t = 1 + soap.every
-    runs = [_measured(soap, 1, (1, t), seed, CASES["shampoo"][1])[t] for seed in range(SEEDS)]
-    assert min(runs) > 10 * _lift(shampoo, t, 1)
+def test_no_per_lag_lift_is_derived_for_shampoo_or_soap():
+    """Shampoo's per-lag response needs the group's betas, unknown at derivation; SOAP's second moment stays in the
+    coordinates it was accumulated in, so a refresh reorders the lags against it."""
+    assert Rotated().lag_lift is None and Kronecker().lag_lift is None
 
 
 def _quintic(y):

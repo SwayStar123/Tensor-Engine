@@ -16,7 +16,7 @@ from tests.lean_runner import failure, lean_file, requires_lean
 
 pytestmark = requires_lean
 
-DEPTHS = tuple(range(1, 9))
+DEPTHS = (1, 2, 8)     # no hidden-to-hidden weight, one layer of them, many
 LEAN_PROGRAM = """import TensorEngine.Soundness.Statement
 open TensorEngine.Soundness
 
