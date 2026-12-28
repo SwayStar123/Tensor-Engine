@@ -157,9 +157,13 @@ theorem bwdRoute_sound {c : Cert} (hc : compile c = .ok p) (why : String) :
 theorem bwdLift_sound (c : Cert) : (bwdLift c (compile c)).Sound c := by
   intro j mask h
   cases hc : compile c with
-  | error e => simp [bwdLift, hc, Except.toOption] at h
+  | error e =>
+    rw [hc] at h
+    cases h
   | ok p =>
-    simp only [bwdLift, hc, Except.toOption, Option.bind_some, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    rw [hc] at h
+    change (bwdRoute c p).map (fun v => (v.1, ([] : List Bool))) = some (j, mask) at h
+    simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
     obtain ⟨⟨j', m⟩, hr, rfl, rfl⟩ := h
     obtain ⟨f, form, proof, hf, hj, hs, -⟩ := bwdRoute_spec hr
     exact ⟨p, f, form, proof, rfl, hf, hj, hs, fun op hop => by simp at hop⟩
