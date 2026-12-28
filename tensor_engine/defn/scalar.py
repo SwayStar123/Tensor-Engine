@@ -49,8 +49,11 @@ class Facts:
 
 
 def _list(items):
-    items = list(items)
-    return " ".join(map(str, (len(items), *items)))
+    fields = list(map(str, items))
+    if not fields:
+        return "0"
+    fields.insert(0, str(len(fields)))
+    return " ".join(fields)
 
 
 def _number(x):
@@ -95,7 +98,7 @@ def _encode(op, out, floors, ceilings, precision):
     nodes = term.walk(out, auxiliary=True)
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
-    labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
+    labels = {}
 
     def axis(lab):
         return labels.setdefault(lab, len(labels))
@@ -225,8 +228,9 @@ def _encode(op, out, floors, ceilings, precision):
             return t.next, t.out
         return t.operands
 
-    wire = _list(f"{instruction(t)} {_list(index[a] for a in args(t))}" for t in nodes)
+    # Number all output labels in first-use order before instructions can introduce extra axes.
     axes = " ".join(_list(map(axis, t.labels)) for t in nodes)
+    wire = _list(f"{instruction(t)} {_list(map(index.__getitem__, args(t)))}" for t in nodes)
     return nodes, f"{len(op.inputs)} {len(labels)} {wire} {axes}", labels
 
 
