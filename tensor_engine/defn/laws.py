@@ -8,8 +8,8 @@ on a finite network. Measuring a second moment of the map itself needs neither r
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
-from functools import partial
+from collections.abc import Callable, Sequence
+from functools import cached_property, partial
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
@@ -57,9 +57,15 @@ class Image:
 
 @dataclass(frozen=True)
 class Gram:
-    """rho is the mean cosine. For uneven rows keep their full Gram up to scale, including its diagonal."""
-    rho: float
+    """rho is the mean cosine, given as a float or as the function computing it on its first read (a certified
+    enclosure no reader may need: `LawMoments`). For uneven rows keep their full Gram up to scale, including its
+    diagonal."""
+    value: float | Callable[[], float]
     table: Callable | None = None
+
+    @cached_property
+    def rho(self) -> float:
+        return float(self.value()) if callable(self.value) else self.value
 
     def matrix(self, n: int):
         """Expected inner products between n positions per unit of average power."""
@@ -129,6 +135,19 @@ class Law:
 
 def opaque(moments):
     return Law(moments[0], {t.POSITION: Gram(moments[1])})
+
+
+@dataclass(frozen=True)
+class LawMoments(Sequence):
+    """A law's (rms, rho), rho read from its Gram only when indexed: what a predict that stores its law
+    (`GraphModel.predicted_rms`' state) returns without computing a rho no reader asks for."""
+    law: Law
+
+    def __len__(self) -> int:
+        return 2
+
+    def __getitem__(self, i):
+        return self.law.rms if range(2)[i] == 0 else self.law.gram[t.POSITION].rho
 
 
 @dataclass(frozen=True)
