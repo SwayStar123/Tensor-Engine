@@ -173,13 +173,13 @@ def _signed_frame(n: int) -> torch.Tensor:
     return torch.cat((rows, -rows)).T
 
 
-def _designed_score_value_read(ratio: int, g: Graph, d, rules, base: dict, table, eps: float = 1e-7) -> dict:
+def _designed_score_value_read(ratio: int, g: Graph, d, base: dict, table, eps: float = 1e-7) -> dict:
     """attention_block's last query at ``ratio`` x ``base`` (T = 64 ratio^2 positions over the ids of ``table``, each
     equally often), executed over weight designs reproducing the engine init's second moments exactly: W_v gives head h
     the coordinates of block h, W_k head h block h + j (run j), so the heads and runs sum W^T W exactly to the init's
     expectation; q at the last position is +-eps alpha e_r, E q q^T the init's. The linear term is the central
     difference of the executed attention outputs (scores +-eps z about 0)."""
-    model = GraphModel(g, d, rules, Shape(base, AxisRatios({"width": float(ratio)}), {})).double()
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, AxisRatios({"width": float(ratio)}), {})).double()
     n, heads, hd = (model.shape.size(g, name) for name in ("d_model", "heads", "head_dim"))
     T, embed = 64 * ratio ** 2, table(n)
     ops = {name: g.tensors[name].producer for name in ("W_q", "W_k", "W_v")}
@@ -252,7 +252,7 @@ _DESIGNS = {
 
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("design", _DESIGNS)
-def test_executed_growing_vocabulary_reads_its_score_value_covariance(design):
+def test_executed_growing_vocabulary_reads_its_score_value_covariance(design, monkeypatch):
     """T = width^2, vocab ~ width or width^2: the engine reads max(common part, sd(scores) P^1/2),
     P^1/2 = max(vocab^-1/2, d^-1/2). Executed exactly (`_designed_score_value_read`, linearised about zero scores):
     m in closed form, P = 1/d (two_bases: collisions 1/(2d) plus cross-basis overlaps; signed_frame: the rows floor
@@ -263,8 +263,7 @@ def test_executed_growing_vocabulary_reads_its_score_value_covariance(design):
     g = case["build"]()
     d = derive_for(g, ADAM)
     (overlap,) = [value for name, value in across_overlaps(g) if name == "attn"]
-    rules = parameterize(d, ADAM)
-    reads = [_designed_score_value_read(ratio, g, d, rules, case["base"], case["table"]) for ratio in (1, 2)]
+    reads = [_designed_score_value_read(ratio, g, d, case["base"], case["table"]) for ratio in (1, 2)]
     for r in reads:
         assert r["P"] * r["width"] == pytest.approx(1, rel=1e-12)
         if case["mean"] is None:
@@ -837,8 +836,10 @@ def _repeating_token_attention_read(joint: bool):
                    uncalibrated=ATTENTION_NULL_UNDERIVED)
 
 
+@pytest.mark.parametrize("gate", [validate.off, validate.fired,
+                                  pytest.param(lambda checks, allowance: checks[0].seen(allowance, 0.05), id="seen")])
 @pytest.mark.parametrize("slope", [0., -0.5, 2.])
-def test_uncalibrated_attention_measurements_refuse_agreement_and_separation_gates(monkeypatch, slope):
+def test_uncalibrated_attention_measurements_refuse_agreement_and_separation_gates(monkeypatch, gate, slope):
     """Even zero sampling noise cannot calibrate causal/window bias or a rejection rate."""
     seeds = [[ratio ** slope] * 4 for ratio in RATIOS]
     monkeypatch.setattr(f"{__name__}.ratio_check", lambda *args, **kwargs: Check("forward", "ratio", 0., slope, 0., 4))
@@ -848,6 +849,5 @@ def test_uncalibrated_attention_measurements_refuse_agreement_and_separation_gat
               _repeating_token_attention_read.__wrapped__(False)]
     for check in checks:
         assert check.uncalibrated == ATTENTION_NULL_UNDERIVED
-        for gate in (validate.off, validate.fired, lambda checks, allowance: checks[0].seen(allowance, 0.05)):
-            with pytest.raises(ValueError, match="uncalibrated: finite-window null.*no gate"):
-                gate([check], 0.15)
+        with pytest.raises(ValueError, match="uncalibrated: finite-window null.*no gate"):
+            gate([check], 0.15)
