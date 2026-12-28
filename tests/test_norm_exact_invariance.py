@@ -24,7 +24,8 @@ from tensor_engine.solve import rescalings, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import SMALL_SIZES, conformance, off
 
-FLOORS = {"eps": dict(eps=1e-6), "machine eps": dict(default_eps=True), "tiny eps": dict(eps=1e-300)}
+# tiny: far below binary64 resolution at m ~ 1, within the executor's literal budget (`regions.validate_inputs`)
+FLOORS = {"eps": dict(eps=1e-6), "machine eps": dict(default_eps=True), "tiny eps": dict(eps=2.0 ** -1000)}
 MLP = {"in": 16, "hidden": 32, "out": 8}
 
 
