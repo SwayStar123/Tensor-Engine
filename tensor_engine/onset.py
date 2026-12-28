@@ -41,7 +41,7 @@ from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
-                              pairwise_contractions, passes, signed)
+                              pairwise_contractions, passes, signed, unknown_value)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
@@ -182,11 +182,17 @@ def _zero_flags(values: dict) -> dict[str, bool]:
 
 
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
-    """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
+    """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
+    An op of known inputs and init that leaves its value unknown refuses: unknown is read as nonzero."""
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
         xs = [values[t.name] for t in op.inputs]
-        return of(op).forward_value(op, xs, pz)
+        value = of(op).forward_value(op, xs, pz)
+        if value is None and xs and None not in xs and (op.param is None or unknown_value(op) is None):
+            raise DerivationError(f"{op.output.name}: computed from values known at init ({op.kind} of "
+                                  f"{', '.join(t.name for t in op.inputs)}) that it does not evaluate, so whether it "
+                                  "is zero at init is not derived")
+        return value
     return forward_sweep(graph, rule, lambda name: None,
                          lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
                              previous[r.output.name] == ZERO_VALUE for r in ops) else None)

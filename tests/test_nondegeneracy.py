@@ -883,8 +883,22 @@ def test_an_exact_cancellation_through_a_scaled_sum_is_zero_at_init():
         a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
         g.loss(g.add(a, g.scale(a, Mono(), "minus", base_factor=factor), "q"))
         assert zero_at_init(g)[1]["q"] is zero
-    g = Graph()                     # a size-dependent factor cancels only at the base: no init value read
+    g = Graph()                     # a size-dependent factor cancels only at the base: refused, not read
     x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
     a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
     g.loss(g.add(a, g.scale(a, Mono.of(width="-1/2"), "minus", base_factor=-1.0), "q"))
-    assert zero_at_init(g)[1]["q"] is False
+    with pytest.raises(DerivationError, match="known at init .* is not derived"):
+        zero_at_init(g)
+
+
+@pytest.mark.parametrize("through", ["reshape", "bias", "gain", "act"])
+def test_a_known_init_value_an_op_does_not_evaluate_is_not_read_as_nonzero(through):
+    """b = op(h + 1) is a constant at init the engine does not evaluate, so b * b - 1 may cancel: refused, not nonzero."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
+    b = {"reshape": lambda: g.reshape(a, (d,), "b"), "bias": lambda: g.bias(a, "b"),
+         "gain": lambda: g.gain(a, "b", (d,)), "act": lambda: g.act(a, "relu", "b")}[through]()
+    g.loss(g.mul(g.offset(g.mul(b, b, "m"), "q", value=-1.0), g.linear(x, d, "V"), "out"))
+    with pytest.raises(DerivationError, match="known at init .* is not derived"):
+        nd.onset(g)
