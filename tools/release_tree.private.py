@@ -48,8 +48,8 @@ TERMS = {
     # a dated pointer into a dropped working doc (`findings 2026-11-10`, `todo (2026-11-28)`)
     "dated working-doc pointer": (re.compile(r"\b(?:findings(?:_log)?|todo|done)(?: entry| log)? \(?20\d\d-\d\d-\d\d",
                                              re.I),),
-    # an item id of the dropped todo list (`todo O22`, `todo P0.10.1`)
-    "todo item pointer": (re.compile(r"(?-i:\btodo [A-Z]{1,2}\d+(?:\.\d+)*[a-z]?\b)"),),
+    # an item id of the dropped todo list (`todo O22`, `todo P0.10.1`, `todo 10.1`)
+    "todo item pointer": (re.compile(r"(?-i:\btodo (?:[A-Z]{1,2})?\d+(?:\.\d+)*[a-z]?\b)"),),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }

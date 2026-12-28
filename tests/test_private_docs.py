@@ -191,7 +191,7 @@ def test_dated_working_doc_pointers_are_found(text, found):
 
 
 @pytest.mark.parametrize("text, found", [("(todo O22)", True), ("owner: todo P0.10.1", True),
-                                         ("todo O17(d)", True), ("a todo list", False), ("TODO X1", False)])
+                                         ("todo O17(d)", True), ("(todo 10.7)", True), ("a todo list", False), ("TODO X1", False)])
 def test_todo_item_pointers_are_found(text, found):
     """The export reads a pointer to an item of the dropped todo list as a blocker."""
     from tools.release_tree import private
