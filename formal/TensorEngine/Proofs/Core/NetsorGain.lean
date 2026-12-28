@@ -45,6 +45,15 @@ def Expr.facK (e tg : ℕ → ℝ) : Expr → ℝ
   | .vjp _ dy _ => dy.facK e tg
   | _ => 1
 
+theorem Expr.facK_fixed (a b : ℕ → ℝ) {x : Expr} {steady : ℕ → Bool} (h : x.fixed steady = true) :
+    x.facK a b = 1 := by
+  induction x with
+  | act _ _ ih => exact ih h
+  | mul l r il ir =>
+    simp only [Expr.fixed, Bool.and_eq_true] at h
+    simp only [Expr.facK, il h.1, ir h.2, one_mul]
+  | _ => first | rfl | simp [Expr.fixed] at h
+
 theorem Expr.facK_nonneg {e tg : ℕ → ℝ} (he : ∀ q, 0 ≤ e q) (hg : ∀ j, 0 ≤ tg j) (x : Expr) :
     0 ≤ x.facK e tg := by
   induction x with
@@ -79,14 +88,18 @@ theorem Prog.lower_facK (p : Prog) (μ : Model) {b : ℕ} {e tg : ℕ → ℝ} (
     simp only [Expr.facK, one_mul]
     exact p.fixed_eval μ (μ.scaleκ e) μ.dOut (stable := p.atInit.steady) h u m u' m' 0 hm
   | mul a c ia ic =>
-    simp only [Expr.homog, Expr.path, Bool.and_eq_true] at h hp
+    simp only [Expr.homog, Expr.path, Expr.fold, Bool.and_eq_true] at h hp
     simp only [Prog.lower, Term.eval, Expr.facK, ia h.1 hp.1 hb.1, ic h.2 hp.2 hb.2]
     exact mul_mul_mul_comm _ _ _ _
   | act k y ih =>
-    cases k <;> simp [Expr.homog] at h
-    simp only [Prog.lower, Term.eval, Kernel.fn, Ops.relu_real, Expr.facK, ih h hp hb]
-    rw [← mul_zero (y.facK e tg), ← mul_max_of_nonneg _ _ (Expr.facK_nonneg he htg y)]
-    simp
+    cases k <;> simp only [Expr.homog] at h
+    case relu =>
+      simp only [Prog.lower, Term.eval, Kernel.fn, Ops.relu_real, Expr.facK, ih h hp hb]
+      rw [← mul_zero (y.facK e tg), ← mul_max_of_nonneg _ _ (Expr.facK_nonneg he htg y)]
+      simp
+    all_goals
+      simp only [Prog.lower, Term.eval, Expr.facK, Expr.facK_fixed e tg h, one_mul,
+        p.fixed_eval μ (μ.scaleκ e) μ.dOut (x := y) h u m u' m' 0 hm]
 
 /-- A homogeneous map reads with its atoms' factors at the model with scaled base constants. -/
 theorem Prog.ev_facK (hG : p.Wf) (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ) (W : Idx (p.matrices μ) n → ℝ)

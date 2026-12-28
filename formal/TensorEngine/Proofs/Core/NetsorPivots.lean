@@ -73,12 +73,12 @@ theorem Prog.plain_isG (h : p.Good) {s : ℕ} (hs : s < p.vectors μ + p.forward
 theorem Expr.reluAll_of_vjpFree {ok : Expr → Bool} : ∀ {e : Expr}, e.vjpFree = true → e.reluAll ok = true
   | .g _, _ | .v _, _ | .c _, _ | .lit _, _ | .mom _, _ | .seed, _ => rfl
   | .act _ e, h | .map _ e, h => by
-    simp only [Expr.reluAll, Expr.vjpFree] at h ⊢
+    simp only [Expr.reluAll, Expr.fold, Expr.vjpFree] at h ⊢
     exact Expr.reluAll_of_vjpFree h
   | .add x y, h | .mul x y, h => by
-    simp only [Expr.reluAll, Expr.vjpFree, Bool.and_eq_true] at h ⊢
+    simp only [Expr.reluAll, Expr.fold, Expr.vjpFree, Bool.and_eq_true] at h ⊢
     exact ⟨Expr.reluAll_of_vjpFree h.1, Expr.reluAll_of_vjpFree h.2⟩
-  | .vjp .., h => absurd h (by simp [Expr.vjpFree])
+  | .vjp .., h => absurd h (by simp [Expr.vjpFree, Expr.fold])
 
 theorem Prog.reluAll_iff {ok : ℕ → Expr → Bool} : p.reluAll ok = true ↔
     (∀ k (i : Instr), p.instrs[k]? = some i → i.input.reluAll (ok (min k p.forward)) = true) ∧
@@ -362,15 +362,15 @@ theorem Prog.lower_not_kinked_of_vjpFree (d : ℕ) {u m : ℕ → ℝ} {r : ℕ}
   | .lit _, _ => id
   | .mom _, _ => id
   | .seed, _ => by simp [Prog.lower, Term.Kinked]
-  | .map f e, h => Prog.lower_not_kinked_of_vjpFree d (e := e) (by simpa [Expr.vjpFree] using h)
-  | .act _ e, h => Prog.lower_not_kinked_of_vjpFree d (e := e) (by simpa [Expr.vjpFree] using h)
+  | .map f e, h => Prog.lower_not_kinked_of_vjpFree d (e := e) (by simpa [Expr.vjpFree, Expr.fold] using h)
+  | .act _ e, h => Prog.lower_not_kinked_of_vjpFree d (e := e) (by simpa [Expr.vjpFree, Expr.fold] using h)
   | .add x y, h => by
-    simp only [Expr.vjpFree, Bool.and_eq_true] at h
+    simp only [Expr.vjpFree, Expr.fold, Bool.and_eq_true] at h
     simp [Prog.lower, Term.Kinked, Prog.lower_not_kinked_of_vjpFree d h.1, Prog.lower_not_kinked_of_vjpFree d h.2]
   | .mul x y, h => by
-    simp only [Expr.vjpFree, Bool.and_eq_true] at h
+    simp only [Expr.vjpFree, Expr.fold, Bool.and_eq_true] at h
     simp [Prog.lower, Term.Kinked, Prog.lower_not_kinked_of_vjpFree d h.1, Prog.lower_not_kinked_of_vjpFree d h.2]
-  | .vjp .., h => by simp [Expr.vjpFree] at h
+  | .vjp .., h => by simp [Expr.vjpFree, Expr.fold] at h
 
 theorem Expr.zcol_vjpFree {z : ℕ → Bool} {e : Expr} (h : e.zcol z = true) : e.vjpFree = true := by
   match e, h with
@@ -381,9 +381,9 @@ theorem Expr.vjpFree_init {z : ℕ → Bool} : ∀ {e : Expr}, (e.init z).vjpFre
   | .add a b, h => by
     simp only [Expr.init] at h
     split_ifs at h with h1 h2
-    · simp [Expr.vjpFree, Expr.vjpFree_init h, Expr.zcol_vjpFree h1]
-    · simp [Expr.vjpFree, Expr.vjpFree_init h, Expr.zcol_vjpFree h2]
-    · simp only [Expr.vjpFree, Bool.and_eq_true] at h ⊢
+    · exact Bool.and_eq_true_iff.mpr ⟨Expr.vjpFree_init h, Expr.zcol_vjpFree h1⟩
+    · exact Bool.and_eq_true_iff.mpr ⟨Expr.zcol_vjpFree h2, Expr.vjpFree_init h⟩
+    · simp only [Expr.vjpFree, Expr.fold, Bool.and_eq_true] at h ⊢
       exact ⟨Expr.vjpFree_init h.1, Expr.vjpFree_init h.2⟩
   | .mul a b, h => by
     have key : (a.init z).vjpFree = true ∧ (b.init z).vjpFree = true := by
@@ -391,14 +391,14 @@ theorem Expr.vjpFree_init {z : ℕ → Bool} : ∀ {e : Expr}, (e.init z).vjpFre
       split_ifs at h with h0
       · generalize a.init z = A at h0 ⊢
         generalize b.init z = B at h0 ⊢
-        cases A <;> cases B <;> simp_all [Expr.zcol, Expr.vjpFree]
-      · simpa [Expr.vjpFree] using h
-    simp only [Expr.vjpFree, Bool.and_eq_true]
+        cases A <;> cases B <;> simp_all [Expr.zcol, Expr.vjpFree, Expr.fold]
+      · simpa [Expr.vjpFree, Expr.fold] using h
+    simp only [Expr.vjpFree, Expr.fold, Bool.and_eq_true]
     exact ⟨Expr.vjpFree_init key.1, Expr.vjpFree_init key.2⟩
   | .act _ e, h | .map _ e, h => by
-    simp only [Expr.init, Expr.vjpFree] at h ⊢
+    simp only [Expr.init, Expr.vjpFree, Expr.fold] at h ⊢
     exact Expr.vjpFree_init h
-  | .vjp .., h => by simp [Expr.init, Expr.vjpFree] at h
+  | .vjp .., h => by simp [Expr.init, Expr.vjpFree, Expr.fold] at h
   | .g _, _ | .v _, _ | .c _, _ | .seed, _ | .lit _, _ | .mom _, _ => rfl
 
 /-- A row reads no kink where its init view reads none and the zero vectors' coordinates are 0. -/
@@ -415,7 +415,7 @@ theorem Prog.not_kinked_init (d : ℕ) {u m : ℕ → ℝ} {r : ℕ} (hz : ∀ i
   | .mul a b, h => by
     by_cases h0 : (Expr.mul (a.init p.zeroVec) (b.init p.zeroVec)).zcol p.zeroVec = true
     · exact Prog.lower_not_kinked_of_vjpFree d (Expr.vjpFree_init (z := p.zeroVec) (e := .mul a b)
-        (by simp [Expr.init, h0, Expr.vjpFree]))
+        (by simp [Expr.init, h0, Expr.vjpFree, Expr.fold]))
     · rw [Bool.not_eq_true] at h0
       simp only [Expr.init, h0, Bool.false_eq_true, ↓reduceIte, Prog.lower, Term.Kinked, not_or] at h ⊢
       exact ⟨Prog.not_kinked_init d hz a h.1, Prog.not_kinked_init d hz b h.2⟩
@@ -438,24 +438,24 @@ theorem Prog.ae_not_kinked_expr (d : ℕ) {a : ℕ} {z : ℕ → Bool} (U : (Fin
   induction e with
   | g j | v i | c q | seed | lit q | mom b =>
     exact fun _ _ => ae_of_all _ fun ξ => Prog.lower_not_kinked_of_vjpFree d rfl
-  | act k e ih => exact fun h0 h => ih h0 (by simpa [Expr.reluAll] using h)
-  | map f e ih => exact fun h0 h => ih h0 (by simpa [Expr.reluAll] using h)
+  | act k e ih => exact fun h0 h => ih h0 (by simpa [Expr.reluAll, Expr.fold] using h)
+  | map f e ih => exact fun h0 h => ih h0 (by simpa [Expr.reluAll, Expr.fold] using h)
   | add x y ihx ihy =>
     intro h0 h
     simp only [Expr.ZFree] at h0
-    simp only [Expr.reluAll, Bool.and_eq_true] at h
+    simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h
     filter_upwards [ihx h0.1 h.1, ihy h0.2 h.2] with ξ h1 h2
     simp [Prog.lower, Term.Kinked, h1, h2]
   | mul x y ihx ihy =>
     intro h0 h
     simp only [Expr.ZFree] at h0
-    simp only [Expr.reluAll, Bool.and_eq_true] at h
+    simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h
     filter_upwards [ihx h0.2.1 h.1, ihy h0.2.2 h.2] with ξ h1 h2
     simp [Prog.lower, Term.Kinked, h1, h2]
   | vjp k dy x ihd ihx =>
     intro h0 h
     simp only [Expr.ZFree] at h0
-    simp only [Expr.reluAll, Bool.and_eq_true] at h
+    simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h
     obtain ⟨⟨hd, hx⟩, hk⟩ := h
     have h3 : ∀ᵐ ξ ∂(stdPi a), k = .relu → (p.lower d x).eval μ (U ξ) M r ≠ 0 := by
       cases k with

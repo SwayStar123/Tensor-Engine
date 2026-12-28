@@ -66,16 +66,126 @@ theorem evalR_flatMap {α : Type} (g : α → Form) (y : ℕ → ℝ) :
   | [] => rfl
   | a :: l => by rw [List.flatMap_cons, evalR_append, evalR_flatMap g y l, List.map_cons, List.sum_cons]
 
+/-- The extra slot collects exactly the indices outside the parameter table. -/
+def multiplicity (n q : ℕ) (l : List ℕ) : ℕ :=
+  (l.map fun k => if min k n = q then 1 else 0).sum
+
+theorem Expr.circuit_weight (n q : ℕ) {tg : ℕ → Expr} {ta : ℕ → List ℕ}
+    (h : ∀ j, Counts.weight n q (tg j) = multiplicity n q (ta j)) (x : Expr) :
+    Counts.weight n q (x.circuit tg) = multiplicity n q (x.atoms ta) := by
+  induction x with
+  | g j => exact h j
+  | act _ _ ih | vjp _ _ _ ih _ => exact ih
+  | mul l r il ir =>
+    change Counts.weight n q (l.circuit tg) + Counts.weight n q (r.circuit tg) =
+      multiplicity n q (l.atoms ta ++ r.atoms ta)
+    rw [il, ir]
+    simp [multiplicity]
+  | c i => simp [Expr.circuit, Expr.fold, Expr.atoms, Counts.weight, multiplicity]
+  | _ => rfl
+
+/-- The reverse count agrees at every index with the tree specification, including
+    repeated edges and reuse of a preceding matrix input. -/
+theorem Prog.multiplicities_eq (p : Prog) (q : ℕ) :
+    p.multiplicities q = multiplicity p.params.length q p.logitAtoms := by
+  let n := p.params.length
+  have hw : ∀ j : ℕ, Counts.weight n q ((p.scan .seed circuitTest)[j]?.getD .seed) =
+      multiplicity n q (p.gainAtoms j) := by
+    intro j
+    induction j using Nat.strong_induction_on with
+    | _ j ih =>
+      rw [Prog.gainAtoms]
+      cases hi : p.instrs[j]? with
+      | none =>
+        have hlen : (p.scan .seed circuitTest).size ≤ j := by
+          simpa [Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
+        rw [Array.getElem?_eq_none hlen]
+        rfl
+      | some ins =>
+        rw [p.scan_eq .seed circuitTest hi]
+        simp only [circuitTest, Counts.weight]
+        have h := Expr.circuit_weight n q
+          (tg := fun k => if k < j then (p.scan .seed circuitTest)[k]?.getD .seed else .seed)
+          (ta := fun k => if _ : k < j then p.gainAtoms k else [])
+          (fun k => by
+            by_cases hk : k < j
+            · simpa only [hk, ↓reduceIte, ↓reduceDIte] using ih k hk
+            · simp only [hk, ↓reduceIte, ↓reduceDIte]
+              rfl) ins.input
+        rw [h]
+        rfl
+  rw [Prog.multiplicities, Counts.total_eq]
+  simp only [Prog.logitCircuit, Counts.weight]
+  rw [Expr.circuit_weight _ _ hw]
+  rfl
+
+theorem indexedGauge_eq (c : Cert) : indexedGauge c = gaugeForm c := by
+  unfold indexedGauge gaugeForm
+  simp only [buckets_get, Option.getD_some, List.find?_filter]
+  congr 1
+  · funext q
+    congr 1
+    funext g
+    by_cases h : g.param = some q <;> simp [h]
+  · funext k t
+    rw [varOf]
+    have he : ∀ (v : Array (String × String)) (p : String × String → Bool), v.findIdx? p = v.toList.findIdx? p := by
+      intro v p
+      rw [← List.findIdx?_toArray, Array.toArray_toList]
+    rw [he, List.findIdx?_eq_fst_find?_zipIdx]
+    congr 2
+    funext v
+    rcases v with ⟨⟨a, b⟩, i⟩
+    by_cases hb : b = t <;> by_cases ha : a = k <;> simp [hb, ha]
+
+theorem weighted_eval (m : ℕ) (g : Option Form) (y : ℕ → ℝ) :
+    evalR ((weighted m g).getD []) y = (m : ℝ) * evalR (g.getD []) y := by
+  cases g <;> by_cases h : m = 0 <;> simp [weighted, h, evalR_scale, evalR_nil]
+
+theorem multiplicity_sum (n : ℕ) (f : ℕ → ℝ) (hf : ∀ k, n ≤ k → f k = 0) (l : List ℕ) :
+    ((List.range (n+1)).map fun q => (multiplicity n q l : ℝ) * f q).sum = (l.map f).sum := by
+  rw [← List.sum_toFinset _ (List.nodup_range)]
+  induction l with
+  | nil => simp [multiplicity]
+  | cons i l ih =>
+    have hi : f (min i n) = f i := by
+      by_cases h : i ≤ n
+      · rw [min_eq_left h]
+      · rw [min_eq_right (by omega), hf _ le_rfl, hf _ (by omega)]
+    have hm : min i n ∈ (List.range (n+1)).toFinset := by simp
+    simp only [multiplicity, List.map_cons, List.sum_cons, Nat.cast_add, add_mul, Finset.sum_add_distrib] at ih ⊢
+    rw [ih]
+    simp [ite_mul, hi, hm]
+
 /-- The gain form is the sum of the logits' base constants' gauge forms. -/
 theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ → ℝ) :
     evalR f y = (p.atInit.logitAtoms.map fun q => evalR (gaugeOf c p q) y).sum := by
   unfold gainForm at h
-  dsimp only at h
+  simp only [indexedGauge_eq, List.getElem?_toArray] at h
   split at h
   · obtain rfl := Option.some.inj h
-    rw [List.flatMap_map]
-    exact evalR_flatMap _ y _
-  · cases h
+    rw [evalR_flatMap, List.map_map]
+    simp only [Function.comp_def, weighted_eval, Prog.multiplicities_eq, Prog.atInit_params]
+    exact multiplicity_sum _ (fun q => evalR (gaugeOf c p q) y)
+      (fun q hq => by simp [gaugeOf, List.getElem?_eq_none hq, evalR_nil]) _
+  · contradiction
+
+-- A linear-size graph with exponentially many paths and no repeated siblings.
+#guard
+  let e := (List.range 64).foldl (fun x _ => Expr.mul (.mul (.lit 2) x) (.mul (.lit 3) x)) (.v 0)
+  let p : Prog := {vecs := ["v"]}
+  let a := e.init p.zeroVec
+  e.within 0 1 false && e.vjpFree && e.reluAll (fun _ => false) && !e.plain &&
+    !e.fixed && e.homog 0 && e.path (fun _ => true) && (p.support 0 a).ae && decide (a = e)
+
+-- Repeated use of a preceding factor doubles its coefficient, not the size of the form.
+#guard
+  let p : Prog :=
+    { params := ["v", "W"]
+      instrs := (List.range 80).map fun i => ⟨i, false, 1, if i = 0 then .c 0 else .mul (.g (i-1)) (.g (i-1)), false⟩
+      readout := .g 79 }
+  let count := p.multiplicities
+  count 0 == 2^79 + 1 && count 1 == 2^80 - 1 && count 2 == 0
 
 /-- `sameForm` forms agree at every point. -/
 theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) : evalR f y = evalR g y := by

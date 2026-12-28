@@ -1132,15 +1132,15 @@ theorem Prog.agrees_expr (hg : p.Good) {t : ℕ} (hP : p.Past T W t)
     rw [p.exprAt_act]
     exact congrArg f.fn (Prog.agrees_expr hg hP hG hS x h hp i r)
   | .vjp f dy x, h, hp => fun i r => by
-    simp only [Expr.plain, Bool.and_eq_true] at hp
+    simp only [Expr.plain, Expr.fold, Bool.and_eq_true] at hp
     rw [p.exprAt_vjp]
     exact congrArg₂ f.vjp (Prog.agrees_expr hg hP hG hS dy h.1 hp.1 i r) (Prog.agrees_expr hg hP hG hS x h.2 hp.2 i r)
   | .add a b, h, hp => fun i r => by
-    simp only [Expr.plain, Bool.and_eq_true] at hp
+    simp only [Expr.plain, Expr.fold, Bool.and_eq_true] at hp
     rw [p.exprAt_add]
     exact congrArg₂ (· + ·) (Prog.agrees_expr hg hP hG hS a h.1 hp.1 i r) (Prog.agrees_expr hg hP hG hS b h.2 hp.2 i r)
   | .mul a b, h, hp => fun i r => by
-    simp only [Expr.plain, Bool.and_eq_true] at hp
+    simp only [Expr.plain, Expr.fold, Bool.and_eq_true] at hp
     rw [p.exprAt_mul]
     exact congrArg₂ (· * ·) (Prog.agrees_expr hg hP hG hS a h.1 hp.1 i r) (Prog.agrees_expr hg hP hG hS b h.2 hp.2 i r)
   | .seed, h, _ => hS h

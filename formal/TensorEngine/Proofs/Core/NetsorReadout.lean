@@ -70,31 +70,31 @@ theorem Prog.eval_rd (p : Prog) (μ : Model) {a : ℕ} (U : (Fin a → ℝ) → 
   | .lit q, _, _ => by simpa [Prog.lower, Term.eval] using PB.const (m := a) (q : ℝ)
   | .mom b, _, _ => by simpa [Prog.lower, Term.eval] using PB.const (m := a) (m (p.gStage μ.dOut b))
   | .map f e, h, hv => by
-    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI e h (by simpa [Expr.vjpFree] using hv)
+    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI e h (by simpa [Expr.vjpFree, Expr.fold] using hv)
     refine ⟨?_, fun ξ x => ?_⟩
     · obtain ⟨C, hC⟩ := f.fn_abs
       simpa only [Prog.lower, Term.eval] using PB.comp_bdd h1 f.fn_continuous hC
     · simp only [Prog.lower, Term.eval, h2]
   | .act k e, h, hv => by
-    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI e h (by simpa [Expr.vjpFree] using hv)
+    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI e h (by simpa [Expr.vjpFree, Expr.fold] using hv)
     refine ⟨?_, fun ξ x => ?_⟩
     · simpa only [Prog.lower, Term.eval] using h1.comp_fn k.fn_continuous k.fn_abs
     · simp only [Prog.lower, Term.eval, h2]
   | .add x y, h, hv => by
-    simp only [Expr.vjpFree, Bool.and_eq_true] at hv
+    simp only [Expr.vjpFree, Expr.fold, Bool.and_eq_true] at hv
     obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI x h.1 hv.1
     obtain ⟨h3, h4⟩ := Prog.eval_rd p μ U m r j gb nv hU hI y h.2 hv.2
     refine ⟨?_, fun ξ x' => ?_⟩
     · simpa only [Prog.lower, Term.eval] using h1.add h3
     · simp only [Prog.lower, Term.eval, h2, h4]
   | .mul x y, h, hv => by
-    simp only [Expr.vjpFree, Bool.and_eq_true] at hv
+    simp only [Expr.vjpFree, Expr.fold, Bool.and_eq_true] at hv
     obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI x h.1 hv.1
     obtain ⟨h3, h4⟩ := Prog.eval_rd p μ U m r j gb nv hU hI y h.2 hv.2
     refine ⟨?_, fun ξ x' => ?_⟩
     · simpa only [Prog.lower, Term.eval] using h1.mul h3
     · simp only [Prog.lower, Term.eval, h2, h4]
-  | .vjp .., _, hv => by simp [Expr.vjpFree] at hv
+  | .vjp .., _, hv => by simp [Expr.vjpFree, Expr.fold] at hv
   | .seed, h, _ => by simp [Expr.Below] at h
 
 /-- A readout moment is zero: the readout row is a free initial vector and the readout reads only the forward chain. -/

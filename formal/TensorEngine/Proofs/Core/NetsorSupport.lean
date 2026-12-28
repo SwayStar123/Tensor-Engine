@@ -17,6 +17,10 @@ namespace Support
 
 variable {a : ℕ} {rank : Fin a → ℕ} {f g : (Fin a → ℝ) → ℝ} {x y : Support}
 
+/-- A continuous row ignoring higher coordinates; no nonzero claim. -/
+def Below (rank : Fin a → ℕ) (i : ℕ) (f : (Fin a → ℝ) → ℝ) : Prop :=
+  Continuous f ∧ ∀ j, i < rank j → ∀ ξ t, f (Function.update ξ j t) = f ξ
+
 /-- Triangularity at a leading coordinate. No independence between the operands of a sum is needed. -/
 def Line (rank : Fin a → ℕ) (i : ℕ) (f : (Fin a → ℝ) → ℝ) : Prop :=
   Continuous f ∧ (∀ j, i < rank j → ∀ ξ t, f (Function.update ξ j t) = f ξ) ∧
@@ -27,6 +31,7 @@ def Holds (s : Support) (rank : Fin a → ℕ) (f : (Fin a → ℝ) → ℝ) : P
     | .fixed => ∃ c, f = fun _ => c
     | .unit => ∃ c, c ≠ 0 ∧ f = fun _ => c
     | .affine i => Line rank i f
+    | .bounded i => Below rank i f
     | .diffuse => ∀ᵐ ξ ∂stdPi a, f ξ ≠ 0
     | .live => Filter.Frequently (fun ξ => f ξ ≠ 0) (MeasureTheory.ae (stdPi a))
     | .unknown => True
@@ -88,9 +93,25 @@ theorem Holds.add_const {i : ℕ} (h : Holds (.affine i) rank f) (k : Holds y ra
   obtain ⟨c, rfl⟩ := k.const hs
   exact h.add_lower (PB.const _) continuous_const fun _ _ _ _ => rfl
 
-theorem Holds.add_line {i j : ℕ} (h : Holds (.affine i) rank f) (k : Holds (.affine j) rank g) (hlt : j < i) :
+theorem Holds.bound {i : ℕ} (h : Holds (.affine i) rank f) : Holds (.bounded i) rank f := by
+  obtain ⟨hb, hc, ho, -⟩ := h (by simp)
+  exact fun _ => ⟨hb, hc, ho⟩
+
+theorem Holds.constant_bound {i : ℕ} (h : Holds x rank f) (hs : x.scalar = true) : Holds (.bounded i) rank f := by
+  obtain ⟨c, rfl⟩ := h.const hs
+  exact fun _ => ⟨PB.const _, continuous_const, fun _ _ _ _ => rfl⟩
+
+theorem Holds.add_bounded {i j k : ℕ} (h : Holds (.bounded i) rank f) (h' : Holds (.bounded j) rank g)
+    (hi : i ≤ k) (hj : j ≤ k) : Holds (.bounded k) rank (fun ξ => f ξ + g ξ) := by
+  obtain ⟨hb, hc, ho⟩ := h (by simp)
+  obtain ⟨hb', hc', ho'⟩ := h' (by simp)
+  exact fun _ => ⟨hb.add hb', hc.add hc', fun t ht ξ x => by
+    simp only [ho t (hi.trans_lt ht), ho' t (hj.trans_lt ht)]⟩
+
+/-- A strictly higher slope survives even when lower coordinates cancel. -/
+theorem Holds.above {i j : ℕ} (h : Holds (.affine i) rank f) (k : Holds (.bounded j) rank g) (hlt : j < i) :
     Holds (.affine i) rank (fun ξ => f ξ + g ξ) := by
-  obtain ⟨hb, hc, ho, -⟩ := k (by simp)
+  obtain ⟨hb, hc, ho⟩ := k (by simp)
   exact h.add_lower hb hc fun l hl => ho l (hlt.trans_le hl)
 
 theorem Holds.add (h : Holds x rank f) (k : Holds y rank g) : Holds (x.add y) rank (fun ξ => f ξ + g ξ) := by
@@ -102,14 +123,27 @@ theorem Holds.add (h : Holds x rank f) (k : Holds y rank g) : Holds (x.add y) ra
     exact fixed_holds (c + d)
   · split
     · split_ifs with h1 h2
-      · simpa only [add_comm] using k.add_line h h1
-      · exact h.add_line k h2
-      · exact unknown_holds
+      · simpa only [add_comm] using k.above h.bound h1
+      · exact h.above k.bound h2
+      · exact h.bound.add_bounded k.bound le_rfl (not_lt.mp h1)
+    · split
+      · exact h.above k ‹_›
+      · exact h.bound.add_bounded k (by omega) le_rfl
+    · split
+      · simpa only [add_comm] using k.above h ‹_›
+      · exact h.add_bounded k.bound le_rfl (by omega)
+    · exact h.add_bounded k (le_max_left _ _) (le_max_right _ _)
     · split
       · exact h.add_const k ‹_›
       · exact unknown_holds
     · split
       · simpa only [add_comm] using k.add_const h ‹_›
+      · exact unknown_holds
+    · split
+      · exact h.add_bounded (k.constant_bound ‹_›) le_rfl le_rfl
+      · exact unknown_holds
+    · split
+      · exact (h.constant_bound ‹_›).add_bounded k le_rfl le_rfl
       · exact unknown_holds
     · exact unknown_holds
 
@@ -130,6 +164,9 @@ theorem Holds.scale (h : Holds x rank f) {c : ℝ} (hc : c ≠ 0) : Holds x rank
     refine ⟨continuous_const.mul hf, fun k hk ξ t => by simp only [ho k hk], j, heq, fun ξ => ?_⟩
     obtain ⟨α, β, ha, he⟩ := hj ξ
     exact ⟨c * α, c * β, mul_ne_zero hc ha, fun t => by simp only [he, mul_add, mul_assoc]⟩
+  | bounded i =>
+    obtain ⟨hc', ho⟩ := hp
+    exact ⟨continuous_const.mul hc', fun k hk ξ t => by simp only [ho k hk]⟩
   | diffuse => exact Filter.Eventually.mono hp fun _ => mul_ne_zero hc
   | live => exact Filter.Frequently.mono hp fun _ => mul_ne_zero hc
 
@@ -167,21 +204,15 @@ theorem Holds.act {i : ℕ} (h : Holds (.affine i) rank f) (k : Kernel) : Holds 
   obtain ⟨hb, hf, -, j, -, hj⟩ := h (by simp)
   refine fun _ => ⟨hb.comp_fn k.fn_continuous k.fn_abs, ?_⟩
   obtain ⟨α, β, ha, he⟩ := hj 0
-  have heq : f (Function.update 0 j ((1 - β) / α)) = 1 := by rw [he, mul_div_cancel₀ _ ha]; ring
+  have heq : f (Function.update 0 j ((1 - β) / α)) = 1 := by
+    rw [he, mul_div_cancel₀ _ ha]
+    ring
   have := isOpenPosMeasure_stdPi a
   have hopen : IsOpen {ξ | k.fn (f ξ) ≠ 0} := isOpen_ne_fun (k.fn_continuous.comp hf) continuous_const
   have hpos := hopen.measure_pos (stdPi a) ⟨Function.update 0 j ((1 - β) / α), by simpa [heq] using k.fn_one_ne⟩
   exact frequently_ae_iff.mpr hpos.ne'
 
 end Support
-
-theorem Expr.both_eq (op : Support → Support → Support) (x y : Expr) (f : Expr → Support) :
-    Expr.both op x y (f x) (fun _ => f y) = op (f x) (f y) := by
-  unfold Expr.both
-  split
-  · subst y
-    rfl
-  · rfl
 
 theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {g v : ℕ → Support} {seedLaw : Support}
     {rank : Fin a → ℕ} (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
@@ -194,12 +225,12 @@ theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {g v : ℕ → 
   intro e
   induction e with
   | lit q =>
-    simp only [Expr.support, Prog.lower, Term.eval]
+    simp only [Expr.support, Expr.fold, Prog.lower, Term.eval]
     split
     · exact Support.fixed_holds _
     · exact Support.unit_holds (by exact_mod_cast ‹q ≠ 0›)
   | c q =>
-    simp only [Expr.support, Prog.lower, Term.eval]
+    simp only [Expr.support, Expr.fold, Prog.lower, Term.eval]
     by_cases h : q < p.params.length
     · rw [ite_eq_left h]
       exact Support.unit_holds (hκ q h)
@@ -210,14 +241,14 @@ theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {g v : ℕ → 
   | v i => exact hv i
   | mom j => exact Support.fixed_holds _
   | map k e ih =>
-    simp only [Expr.support, Prog.lower, Term.eval]
+    simp only [Expr.support, Expr.fold, Prog.lower, Term.eval]
     split
     · obtain ⟨c, h⟩ := ih.const ‹_›
       simp only [fun ξ => congrFun h ξ]
       exact Support.unit_holds (k.fn_pos c).ne'
     · exact Support.unknown_holds
   | act k e ih =>
-    rw [Expr.support]
+    change (e.support g v p.params.length seedLaw).act.Holds rank _
     cases he : e.support g v p.params.length seedLaw <;> rw [he] at ih
     case affine i => exact ih.act k
     case fixed | unit =>
@@ -226,11 +257,17 @@ theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {g v : ℕ → 
       exact Support.fixed_holds _
     all_goals exact Support.unknown_holds
   | add x y ix iy =>
-    rw [Expr.support, Expr.both_eq]
     exact ix.add iy
   | mul x y ix iy =>
-    rw [Expr.support, Expr.both_eq]
     exact ix.mul iy
   | vjp _ _ _ _ _ => exact Support.unknown_holds
+
+-- A higher coordinate survives a tied pair, including exact cancellation.
+#guard
+  let y := Support.affine 0
+  let x := Support.affine 1
+  let neg := Support.unit.mul y
+  let sum := (y.add neg).add x
+  !(y.add neg).positive && (y.add y).add x == x && sum == x && y.add (neg.add x) == sum
 
 end TensorEngine.Core.Netsor

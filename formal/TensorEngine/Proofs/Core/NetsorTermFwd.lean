@@ -156,21 +156,21 @@ theorem Prog.ev_times (a b : Expr) (i : Fin n) : p.ev p.zeroVec μ W (a.times b)
 
 theorem Expr.sqLike_nonneg : ∀ {e : Expr}, e.sqLike = true → ∀ i : Fin n, 0 ≤ p.ev p.zeroVec μ W e i
   | .mul a b, h, i => by
-    obtain rfl : a = b := by simpa [Expr.sqLike] using h
+    obtain rfl : a = b := by simpa [Expr.sqLike, Expr.nonnegAtom, Expr.fold] using h
     exact mul_self_nonneg _
   | .add a b, h, i => by
-    simp only [Expr.sqLike, Bool.and_eq_true] at h
+    simp only [Expr.sqLike, Expr.fold, Bool.and_eq_true] at h
     exact add_nonneg (Expr.sqLike_nonneg h.1 i) (Expr.sqLike_nonneg h.2 i)
   | .lit q, h, i => by
-    have : (0 : ℚ) ≤ q := by simpa [Expr.sqLike] using h
+    have : (0 : ℚ) ≤ q := by simpa [Expr.sqLike, Expr.nonnegAtom, Expr.fold] using h
     rw [Prog.ev_lit]
     exact_mod_cast this
   | .g _, h, _ | .v _, h, _ | .c _, h, _ | .act _ _, h, _ | .vjp _ _ _, h, _ | .seed, h, _ | .mom _, h, _
-  | .map _ _, h, _ => by simp [Expr.sqLike] at h
+  | .map _ _, h, _ => by simp [Expr.sqLike, Expr.nonnegAtom, Expr.fold] at h
 
 theorem Expr.nonneg_ev (hwf : p.Wf) : ∀ {e : Expr}, e.nonneg p.instrs = true → ∀ i : Fin n, 0 ≤ p.ev p.zeroVec μ W e i
   | .mom b, h, i => by
-    simp only [Expr.nonneg] at h
+    simp only [Expr.nonneg, Expr.fold] at h
     cases hb : p.instrs[b]? with
     | none => simp [hb] at h
     | some ins =>
@@ -184,12 +184,12 @@ theorem Expr.nonneg_ev (hwf : p.Wf) : ∀ {e : Expr}, e.nonneg p.instrs = true �
       rw [Prog.ev_mom (z := p.zeroVec) p μ W hwf hm hbe]
       exact div_nonneg (Finset.sum_nonneg fun j _ => Expr.sqLike_nonneg p μ W h.2 j) (Nat.cast_nonneg n)
   | .add a b, h, i => by
-    simp only [Expr.nonneg, Bool.and_eq_true] at h
+    simp only [Expr.nonneg, Expr.fold, Bool.and_eq_true] at h
     exact add_nonneg (Expr.nonneg_ev hwf h.1 i) (Expr.nonneg_ev hwf h.2 i)
-  | .mul a b, h, i => Expr.sqLike_nonneg p μ W h i
-  | .lit q, h, i => Expr.sqLike_nonneg p μ W h i
+  | .mul a b, h, i => Expr.sqLike_nonneg p μ W (e := .mul a b) h i
+  | .lit q, h, i => Expr.sqLike_nonneg p μ W (e := .lit q) h i
   | .g _, h, _ | .v _, h, _ | .c _, h, _ | .act _ _, h, _ | .vjp _ _ _, h, _ | .seed, h, _
-  | .map _ _, h, _ => by simp [Expr.nonneg, Expr.sqLike] at h
+  | .map _ _, h, _ => by simp [Expr.nonneg, Expr.fold, Expr.nonnegAtom] at h
 
 end Ev
 
@@ -472,7 +472,7 @@ end Move
     less its fixed factor's constant. -/
 theorem gaugeForm_gauge {c : Cert} {q : String} {g : GOp} {a : ℚ} (hg : c.ops.find? (·.param == some q) = some g)
     (ha : gauge c g q = .ok a) : ∃ f, gaugeForm c q = some f ∧ (a : ℝ) = evalR f (solved c) + fixedFactor c g := by
-  simp only [gaugeForm, hg, Option.bind_eq_bind, Option.bind_some]
+  simp only [gaugeForm, gaugeFrom, hg, Option.bind_eq_bind, Option.bind_some]
   simp only [gauge] at ha
   cases hs : varOf c "sigma" q with
   | none => simp [hs] at ha
@@ -540,7 +540,7 @@ theorem param_scale {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n : �
     have hgo : gaugeOf c p (p.params.idxOf q) = f := by
       simp [gaugeOf, List.getElem?_idxOf hmem, hf]
     have hfy : evalR f y = sigmaAt c y q + (factorAt c y g - fixedFactor c g) := by
-      simp only [gaugeForm, hfind, hsv, Option.bind_eq_bind, Option.bind_some] at hf
+      simp only [gaugeForm, gaugeFrom, hfind, hsv, Option.bind_eq_bind, Option.bind_some] at hf
       unfold sigmaAt factorAt
       rw [hsv]
       unfold factor at hfa

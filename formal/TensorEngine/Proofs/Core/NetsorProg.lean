@@ -314,12 +314,12 @@ def Guarded (g : GOp) : Prop :=
 /-! ### What `compile` checks -/
 
 theorem Expr.within_below {gb vb : Nat} {sd : Bool} : ∀ {e : Expr}, e.within gb vb sd = true → e.Below gb vb sd
-  | .g _, h | .mom _, h | .v _, h => by simpa [Expr.within, Expr.Below] using h
+  | .g _, h | .mom _, h | .v _, h => by simpa [Expr.within, Expr.fold, Expr.Below] using h
   | .c _, _ | .lit _, _ => trivial
   | .seed, h => h
   | .act _ e, h | .map _ e, h => Expr.within_below (e := e) h
   | .vjp _ a b, h | .add a b, h | .mul a b, h => by
-    simp only [Expr.within, Bool.and_eq_true] at h
+    simp only [Expr.within, Expr.fold, Bool.and_eq_true] at h
     exact ⟨Expr.within_below h.1, Expr.within_below h.2⟩
 
 /-- `Prog.wf` decides `Prog.Wf`. -/

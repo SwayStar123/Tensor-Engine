@@ -394,7 +394,7 @@ theorem ruleGrad_linear {c : Cert} (hax : Exp.unknownKey c.axis = none) (hsp : (
     | some al =>
       refine ⟨_, hb (Exp.var al) h1 (by simp [ruleScales, hf, hal]), canon_add _ _, fun y => ?_⟩
       rw [hv]
-      simp [gaugeForm, hgf, hs, hf, hal, evalR, Exp.lin_var]
+      simp [gaugeForm, gaugeFrom, hgf, hs, hf, hal, evalR, Exp.lin_var]
       ring
   · cases hal : along c e with
     | none => simp [factor, hf, hal, bind, Except.bind, Option.elim, throw, throwThe, MonadExceptOf.throw] at ha
@@ -407,7 +407,7 @@ theorem ruleGrad_linear {c : Cert} (hax : Exp.unknownKey c.axis = none) (hsp : (
         · cases hal
       refine ⟨_, hb e h1 (by simp [ruleScales, hf]), canon_add _ _, fun y => ?_⟩
       rw [hv, lin_axis hax he]
-      simp [gaugeForm, hgf, hs, hf, evalR]
+      simp [gaugeForm, gaugeFrom, hgf, hs, hf, evalR]
 
 /-! ### Rows that are one term -/
 

@@ -27,34 +27,74 @@ def Expr.homog (b : Nat) (x : Expr) (steady : Nat → Bool := fun _ => false) : 
   | .c _ | .v _ | .lit _ => true
   | .mul l r => l.homog b steady && r.homog b steady
   | .act .relu e => e.homog b steady
+  | .act _ e => e.fixed steady
   | .mom _ | .map .. | .add .. => x.fixed steady
   | _ => false
 
+/-- Fixed and multiplicatively scaling are propagated together so that testing a map
+    never restarts a fold over its argument. -/
+def Expr.gradeStep (b : Nat) (steady : Nat → Bool) (e : Expr) (l r : Bool × Bool) : Bool × Bool :=
+  match e with
+  | .lit _ => (true, true)
+  | .mom j => (steady j, steady j)
+  | .g j => (false, decide (j < b))
+  | .c _ | .v _ => (false, true)
+  | .mul .. => (l.1 && r.1, l.2 && r.2)
+  | .act k _ => (l.1, if k == .relu then l.2 else l.1)
+  | .map .. => (l.1, l.1)
+  | .add .. => (l.1 && r.1, l.1 && r.1)
+  | _ => (false, false)
+
+def Expr.grade (x : Expr) (b : Nat) (steady : Nat → Bool) : Bool × Bool :=
+  x.fold (false, false) (gradeStep b steady)
+
+theorem Expr.grade_eq (x : Expr) (b : Nat) (s : Nat → Bool) :
+    x.grade b s = (x.fixed s, x.homog b s) := by
+  unfold grade
+  induction x with
+  | act k _ ih =>
+    cases k <;> simp only [Expr.fold, ih] <;> rfl
+  | _ => simp only [Expr.fold, *] <;> rfl
+
+def Expr.fixedFast (x : Expr) (s : Nat → Bool) : Bool := (x.grade 0 s).1
+
+def Expr.homogFast (b : Nat) (x : Expr) (s : Nat → Bool) : Bool := (x.grade b s).2
+
+@[csimp] theorem Expr.fixed_eq_fast : @Expr.fixed = @Expr.fixedFast := by
+  funext x s
+  rw [fixedFast, grade_eq]
+
+@[csimp] theorem Expr.homog_eq_fast : @Expr.homog = @Expr.homogFast := by
+  funext b x s
+  rw [homogFast, grade_eq]
+
 /-- Every variable factor on a homogeneous path passes `ok`. -/
-def Expr.path (ok : Nat → Bool) : Expr → Bool
+def Expr.path (ok : Nat → Bool) : Expr → Bool :=
+  Expr.fold true fun e l r => match e with
   | .g j => ok j
-  | .act _ e => e.path ok
-  | .mul x y => x.path ok && y.path ok
+  | .act .relu _ => l
+  | .mul .. => l && r
   | _ => true
 
 /-- Each stage is checked once, with random access to the preceding results. -/
-abbrev StageTest := Nat → (Nat → Bool) → Instr → Bool
+abbrev StageTest (α : Type) := Nat → (Nat → α) → Instr → α
 
-def scanStep (test : StageTest) (a : Array Bool) (i : Instr) : Array Bool :=
-  a.push (test a.size (a[·]?.getD false) i)
+def scanStep {α : Type} (z : α) (test : StageTest α) (a : Array α) (i : Instr) : Array α :=
+  a.push (test a.size (a[·]?.getD z) i)
 
-def Prog.scan (p : Prog) (test : StageTest) : Array Bool := p.instrs.foldl (scanStep test) #[]
+def Prog.scan {α : Type} (p : Prog) (z : α) (test : StageTest α) : Array α :=
+  p.instrs.foldl (scanStep z test) #[]
 
-def fixedTest : StageTest := fun _ prior i => i.mom && i.input.fixed prior
+def fixedTest : StageTest Bool := fun _ prior i => i.mom && i.input.fixed prior
 
 def Prog.steady (p : Prog) : Nat → Bool :=
-  let fixed := p.scan fixedTest
+  let fixed := p.scan false fixedTest
   fun k => fixed[k]?.getD false
 
-def scaleTest (steady : Nat → Bool) : StageTest :=
+def scaleTest (steady : Nat → Bool) : StageTest Bool :=
   fun j prior i => !i.mom && i.input.homog j steady && i.input.path prior
 
-def Prog.scaleTable (p : Prog) : Array Bool := p.scan (scaleTest p.steady)
+def Prog.scaleTable (p : Prog) : Array Bool := p.scan false (scaleTest p.steady)
 
 def Prog.scales (p : Prog) (j : Nat) : Bool := p.scaleTable[j]?.getD false
 
@@ -192,11 +232,15 @@ def outsideClass (p : Prog) : String :=
       else "a relu VJP's argument may have an atom at zero"
 
 /-- Whether rescaling the row would require a law for a fixed-floor map. -/
-def Expr.hasFloor (steady : Nat → Bool) : Expr → Bool
-  | .map _ x => !x.fixed steady
-  | .act _ x => x.hasFloor steady
-  | .vjp _ x y | .add x y | .mul x y => x.hasFloor steady || y.hasFloor steady
-  | _ => false
+def Expr.hasFloor (steady : Nat → Bool) (x : Expr) : Bool :=
+  (x.fold (false, false) fun e l r => match e with
+    | .lit _ => (true, false)
+    | .mom j => (steady j, false)
+    | .act .. => l
+    | .map .. => (l.1, !l.1)
+    | .add .. | .mul .. => (l.1 && r.1, l.2 || r.2)
+    | .vjp .. => (false, l.2 || r.2)
+    | _ => (false, false)).2
 
 def gaugeRefusal (floor : Bool) : String :=
   if floor then
@@ -211,7 +255,7 @@ def Prog.liftRefusal (p : Prog) : String :=
   if !p.readout.homog p.forward p.steady then gaugeRefusal (p.readout.hasFloor p.steady)
   else match p.blocked with
     | some (i, _) => gaugeRefusal (i.input.hasFloor p.steady)
-    | none => "the backward gauge lift requires a moment-free tape"
+    | none => "the backward gauge lift excludes moment instructions and literal, moment or scalar-map reads"
 
 /-- A skipped forward matrix is reported even when earlier rows are marked. -/
 def Prog.forwardWhy (p : Prog) (mask : List Bool) : String :=
@@ -294,19 +338,57 @@ def fixedFactor (c : Cert) (g : GOp) : Rat :=
   | some (some e) => (along c e).getD 0
   | _ => 0
 
-/-- Parameter `q`'s gauge (`gauge`: its init scale times its op's factor) as a linear form of the LP's variables, less
-    `fixedFactor`; none where it has no `sigma` variable or its factor's `alpha`. -/
-def gaugeForm (c : Cert) (q : String) : Option Solver.Form := do
-  let g ← c.ops.find? (·.param == some q)
-  let s ← varOf c "sigma" q
+/-- The factor list as a sum circuit. A G-var references the circuit already built
+    for its stage; neither a shared operand nor its multiplicity is copied. -/
+def Expr.circuit (tg : Nat → Expr) : Expr → Expr :=
+  Expr.fold .seed fun e l r => match e with
+  | .g j => tg j
+  | .c q => .c q
+  | .mul .. => .mul l r
+  | .act .. | .vjp .. => l
+  | _ => .seed
+
+def circuitTest : StageTest Expr :=
+  fun _ prior i => .mul (.c i.scale) (i.input.circuit prior)
+
+def Prog.logitCircuit (p : Prog) : Expr :=
+  let stages := p.scan .seed circuitTest
+  .mul (.c p.scale) (p.readout.circuit (stages[·]?.getD .seed))
+
+def Prog.multiplicities (p : Prog) : Nat → Nat :=
+  Counts.total p.params.length p.logitCircuit
+
+/-- Parameter `q`'s gauge as a linear form, less `fixedFactor`. -/
+def gaugeFrom (op : String → Option GOp) (variableOf : String → String → Option Nat)
+    (q : String) : Option Solver.Form := do
+  let g ← op q
+  let s ← variableOf "sigma" q
   match g.factor with
-  | some Option.none => (varOf c "alpha" g.out).map fun a => [(s, 1), (a, 1)]
+  | some Option.none => (variableOf "alpha" g.out).map fun a => [(s, 1), (a, 1)]
   | _ => pure [(s, 1)]
 
-/-- The exponent of the logits' gain as a linear form: the sum of its base constants' gauges (`Prog.logitAtoms`). -/
+def gaugeForm (c : Cert) : String → Option Solver.Form :=
+  gaugeFrom (fun q => c.ops.find? (·.param == some q)) (varOf c)
+
+/-- Bucket the two first-match searches once per certificate. -/
+def indexedGauge (c : Cert) : String → Option Solver.Form :=
+  let n := c.ops.length
+  let m := c.vars.size
+  let ops := buckets (fun g : GOp => g.param.getD "") n c.ops
+  let vars := buckets (fun v : (String × String) × Nat => v.1.2) m c.vars.toList.zipIdx
+  gaugeFrom (fun q => (ops[bucket n q]?.getD []).find? (·.param == some q))
+    fun k t => ((vars[bucket m t]?.getD []).find? fun v => v.1.1 == k && v.1.2 == t).map Prod.snd
+
+def weighted (count : Nat) (g : Option Solver.Form) : Option Solver.Form :=
+  if count = 0 then some [] else g.map fun f => f.map fun t => (t.1, count * t.2)
+
+/-- The logits' gauge, in parameter order. The extra slot fails if any used index is out of range. -/
 def gainForm (c : Cert) (p : Prog) : Option Solver.Form :=
-  let forms := p.atInit.logitAtoms.map fun q => (p.params[q]?).bind (gaugeForm c)
-  if forms.all Option.isSome then some (forms.flatMap (·.getD [])) else none
+  let counts := p.atInit.multiplicities
+  let param := p.params.toArray
+  let form := indexedGauge c
+  let terms := (List.range (p.params.length + 1)).map fun i => weighted (counts i) (param[i]?.bind form)
+  if terms.all Option.isSome then some (terms.flatMap (·.getD [])) else none
 
 /-- `f` and `g` are the same linear form. -/
 def sameForm (f g : Solver.Form) : Bool := (Solver.clean (f ++ g.map fun e => (e.1, -e.2))).isEmpty

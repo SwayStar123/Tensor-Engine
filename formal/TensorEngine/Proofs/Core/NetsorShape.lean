@@ -36,13 +36,13 @@ theorem Expr.shape_sound {P V : List String} {sc : ℕ} {sd : Bool} :
   | .g j, _ => .g sd j
   | .act k e, h => .act sd k (Expr.shape_sound (e := e) h)
   | .vjp k d x, h => by
-    simp only [Expr.shape, Bool.and_eq_true] at h
+    simp only [Expr.shape, Expr.fold, Bool.and_eq_true] at h
     exact .vjp sd k (Expr.shape_sound h.1) (Expr.shape_sound h.2)
   | .add a b, h => by
-    simp only [Expr.shape, Bool.and_eq_true] at h
+    simp only [Expr.shape, Expr.fold, Bool.and_eq_true] at h
     exact .add sd (Expr.shape_sound h.1) (Expr.shape_sound h.2)
   | .mul a b, h => by
-    simp only [Expr.shape, Bool.or_eq_true, Bool.and_eq_true] at h
+    simp only [Expr.shape, Expr.fold, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | h
     · unfold Expr.leafShape at h
       split at h
@@ -56,7 +56,7 @@ theorem Expr.shape_sound {P V : List String} {sc : ℕ} {sd : Bool} :
         exact .seed
       · cases h
     · exact .mul sd (Expr.shape_sound h.1) (Expr.shape_sound h.2)
-  | .v _, h | .c _, h | .seed, h | .lit _, h | .mom _, h | .map .., h => by simp [Expr.shape] at h
+  | .v _, h | .c _, h | .seed, h | .lit _, h | .mom _, h | .map .., h => by simp [Expr.shape, Expr.fold] at h
 
 /-- `Prog.shaped` decides `Prog.Shaped`. -/
 theorem Prog.shaped_sound {p : Prog} (h : p.shaped = true) : p.Shaped := by

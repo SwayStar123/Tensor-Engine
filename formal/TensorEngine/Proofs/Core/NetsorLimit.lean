@@ -42,6 +42,15 @@ def Expr.fac (tg tv : ℕ → ℝ) : Expr → ℝ
   | .act _ e => e.fac tg tv
   | _ => 1
 
+theorem Expr.fac_fixed (a b : ℕ → ℝ) {x : Expr} {steady : ℕ → Bool} (h : x.fixed steady = true) :
+    x.fac a b = 1 := by
+  induction x with
+  | act _ _ ih => exact ih h
+  | mul l r il ir =>
+    simp only [Expr.fixed, Bool.and_eq_true] at h
+    simp only [Expr.fac, il h.1, ir h.2, one_mul]
+  | _ => first | rfl | simp [Expr.fixed] at h
+
 theorem Expr.fac_nonneg {tg tv : ℕ → ℝ} (hg : ∀ j, 0 ≤ tg j) (hv : ∀ i, 0 ≤ tv i) (e : Expr) : 0 ≤ e.fac tg tv := by
   induction e with
   | g j => exact hg j
@@ -61,7 +70,7 @@ theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} 
   induction e with
   | g j =>
     have hj : j < b := by simpa [Expr.homog] using h
-    simp only [Prog.lower, Term.eval, Expr.fac, hu j hj (by simpa [Expr.path] using hp)]
+    simp only [Prog.lower, Term.eval, Expr.fac, hu j hj (by simpa [Expr.path, Expr.fold] using hp)]
   | v i => exact hvec _ hb
   | c q | lit q => simp [Expr.fac, Prog.lower, Term.eval]
   | seed | vjp _ _ _ _ _ => simp [Expr.homog] at h
@@ -69,14 +78,18 @@ theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} 
     simp only [Expr.fac, one_mul]
     exact p.fixed_eval μ μ μ.dOut (stable := p.atInit.steady) h u m u' m' r hm
   | mul x y ix iy =>
-    simp only [Expr.homog, Expr.path, Bool.and_eq_true] at h hp
+    simp only [Expr.homog, Expr.path, Expr.fold, Bool.and_eq_true] at h hp
     simp only [Prog.lower, Term.eval, Expr.fac, ix h.1 hp.1 hb.1, iy h.2 hp.2 hb.2]
     ring
   | act k e ih =>
-    cases k <;> simp [Expr.homog] at h
-    simp only [Prog.lower, Term.eval, Kernel.fn, Ops.relu_real, Expr.fac, ih h hp hb]
-    rw [← mul_zero (e.fac tg tv), ← mul_max_of_nonneg _ _ (Expr.fac_nonneg hg hv e)]
-    simp
+    cases k <;> simp only [Expr.homog] at h
+    case relu =>
+      simp only [Prog.lower, Term.eval, Kernel.fn, Ops.relu_real, Expr.fac, ih h hp hb]
+      rw [← mul_zero (e.fac tg tv), ← mul_max_of_nonneg _ _ (Expr.fac_nonneg hg hv e)]
+      simp
+    all_goals
+      simp only [Prog.lower, Term.eval, Expr.fac, Expr.fac_fixed tg tv h, one_mul,
+        p.fixed_eval μ μ μ.dOut (x := e) h u m u' m' r hm]
 
 /-- G-var `j`'s gain under per-matrix factors `t` (matrix `mats.length + x` draws column `x`): its matrix's factor
     times its input's, the factors along the chain from its matrix back through the G-vars to its column. -/
@@ -140,7 +153,7 @@ theorem Prog.exec_v_scale {z : ℕ → Bool} (κ' η' t : ℕ → ℝ) {n : ℕ}
   have h2 := (p.tape z μ.dOut).row_vec (μ.rescale κ' η') (scaleDraw t W) hs hm i
   exact h2.trans ((linear_blk_scale t W ⟨_, hm⟩ _ _ _).trans (congrArg _ h1.symm))
 
-theorem scan_size (test : StageTest) (l : List Instr) (a : Array Bool) : (l.foldl (scanStep test) a).size = a.size + l.length := by
+theorem scan_size {α : Type} (z : α) (test : StageTest α) (l : List Instr) (a : Array α) : (l.foldl (scanStep z test) a).size = a.size + l.length := by
   induction l generalizing a with
   | nil => simp
   | cons i l ih =>
@@ -148,52 +161,52 @@ theorem scan_size (test : StageTest) (l : List Instr) (a : Array Bool) : (l.fold
     simp only [scanStep, Array.size_push, List.length_cons]
     omega
 
-theorem scan_prefix (test : StageTest) (l : List Instr) (a : Array Bool) {j : ℕ} (hj : j < a.size) :
-    (l.foldl (scanStep test) a)[j]? = a[j]? := by
+theorem scan_prefix {α : Type} (z : α) (test : StageTest α) (l : List Instr) (a : Array α) {j : ℕ} (hj : j < a.size) :
+    (l.foldl (scanStep z test) a)[j]? = a[j]? := by
   induction l generalizing a with
   | nil => rfl
   | cons i l ih =>
-    rw [List.foldl_cons, ih (scanStep test a i) (by simp only [scanStep, Array.size_push]; omega)]
+    rw [List.foldl_cons, ih (scanStep z test a i) (by simp only [scanStep, Array.size_push]; omega)]
     simp [scanStep, Array.getElem?_push, hj.ne]
 
-theorem Prog.scan_eq (test : StageTest) {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
-    (p.scan test)[j]?.getD false = test j (fun k => if k < j then (p.scan test)[k]?.getD false else false) i := by
+theorem Prog.scan_eq {α : Type} (z : α) (test : StageTest α) {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
+    (p.scan z test)[j]?.getD z = test j (fun k => if k < j then (p.scan z test)[k]?.getD z else z) i := by
   obtain ⟨hl, rfl⟩ := List.getElem?_eq_some_iff.mp hi
-  let a := (p.instrs.take j).foldl (scanStep test) #[]
+  let a := (p.instrs.take j).foldl (scanStep z test) #[]
   have ha : a.size = j := by simp [a, scan_size, Nat.min_eq_left hl.le]
-  have htab : p.scan test = (p.instrs.drop (j + 1)).foldl (scanStep test) (scanStep test a p.instrs[j]) := by
+  have htab : p.scan z test = (p.instrs.drop (j + 1)).foldl (scanStep z test) (scanStep z test a p.instrs[j]) := by
     unfold Prog.scan
     conv_lhs => rw [← List.take_append_drop (j + 1) p.instrs, List.take_succ_eq_append_getElem hl]
     simp only [List.foldl_append, List.foldl_cons, List.foldl_nil, a]
-  have hv : (fun k => a[k]?.getD false) = fun k => if k < j then (p.scan test)[k]?.getD false else false := by
+  have hv : (fun k => a[k]?.getD z) = fun k => if k < j then (p.scan z test)[k]?.getD z else z := by
     funext k
     by_cases hk : k < j
     · have hka : k < a.size := by omega
-      have hks : k < (scanStep test a p.instrs[j]).size := by
+      have hks : k < (scanStep z test a p.instrs[j]).size := by
         simp only [scanStep, Array.size_push]
         omega
-      rw [ite_eq_left hk, htab, scan_prefix test _ _ hks, scanStep, Array.getElem?_push, ite_eq_right hka.ne]
+      rw [ite_eq_left hk, htab, scan_prefix z test _ _ hks, scanStep, Array.getElem?_push, ite_eq_right hka.ne]
     · simp [hk, Array.getElem?_eq_none (show a.size ≤ k by omega)]
-  have hj : j < (scanStep test a p.instrs[j]).size := by simp [scanStep, ha]
-  conv_lhs => rw [htab, scan_prefix test _ _ hj, scanStep, Array.getElem?_push, ha, hv]
+  have hj : j < (scanStep z test a p.instrs[j]).size := by simp [scanStep, ha]
+  conv_lhs => rw [htab, scan_prefix z test _ _ hj, scanStep, Array.getElem?_push, ha, hv]
   simp
 
 theorem Prog.scales_eq {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
     p.scales j = (!i.mom && i.input.homog j p.steady &&
       i.input.path fun k => if k < j then p.scales k else false) :=
-  p.scan_eq (scaleTest p.steady) hi
+  p.scan_eq false (scaleTest p.steady) hi
 
 theorem Prog.fixed_at {j : ℕ} (hj : p.steady j = true) :
     ∃ i, p.instrs[j]? = some i ∧ i.mom = true ∧
       i.input.fixed (fun k => if k < j then p.steady k else false) = true := by
   cases hi : p.instrs[j]? with
   | none =>
-    have hlen : (p.scan fixedTest).size ≤ j := by
+    have hlen : (p.scan false fixedTest).size ≤ j := by
       simpa [Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
     simp [Prog.steady, Array.getElem?_eq_none hlen] at hj
   | some i =>
-    have h : (p.scan fixedTest)[j]?.getD false = true := hj
-    rw [p.scan_eq fixedTest hi] at h
+    have h : (p.scan false fixedTest)[j]?.getD false = true := hj
+    rw [p.scan_eq false fixedTest hi] at h
     exact ⟨i, rfl, Bool.and_eq_true_iff.mp h⟩
 
 theorem Expr.fixed_mono {x : Expr} (h : x.fixed = true) (s : ℕ → Bool) : x.fixed s = true := by
@@ -211,7 +224,8 @@ theorem Expr.homog_mono {x : Expr} {b : ℕ} (h : x.homog b = true) (s : ℕ →
   | mul a b ia ib =>
     simp only [Expr.homog, Bool.and_eq_true] at h ⊢
     exact ⟨ia h.1, ib h.2⟩
-  | act k e ih => cases k <;> first | exact ih h | exact h
+  | act k e ih =>
+    cases k <;> first | exact ih h | exact Expr.fixed_mono (x := e) h s
   | _ => exact h
 
 theorem Expr.path_of {ok : ℕ → Bool} {b : ℕ} (h : ∀ i < b, ok i = true) {x : Expr} (hx : x.homog b = true) :
@@ -219,10 +233,9 @@ theorem Expr.path_of {ok : ℕ → Bool} {b : ℕ} (h : ∀ i < b, ok i = true) 
   induction x with
   | g j => exact h j (by simpa [Expr.homog] using hx)
   | act k x ih =>
-    cases k <;> simp [Expr.homog] at hx
-    exact ih hx
+    cases k <;> first | rfl | exact ih hx
   | mul x y ix iy =>
-    simp only [Expr.path, Expr.homog, Bool.and_eq_true] at hx ⊢
+    simp only [Expr.path, Expr.fold, Expr.homog, Bool.and_eq_true] at hx ⊢
     exact ⟨ix hx.1, iy hx.2⟩
   | _ => rfl
 

@@ -163,18 +163,23 @@ def Expr.plus (a b : Expr) : Expr := if b.isLit 0 then a else if a.isLit 0 then 
 /-- `a · b`, a unit operand dropped. -/
 def Expr.times (a b : Expr) : Expr := if b.isLit 1 then a else if a.isLit 1 then b else .mul a b
 
-/-- `e` is syntactically non-negative without reading a moment: a square, a sum of such, a non-negative constant. -/
-def Expr.sqLike : Expr → Bool
+def Expr.nonnegAtom : Expr → Bool
   | .mul a b => decide (a = b)
-  | .add a b => a.sqLike && b.sqLike
   | .lit q => decide (0 ≤ q)
   | _ => false
 
+/-- Sums of squares and nonnegative literals, without reading any moments. -/
+def Expr.sqLike : Expr → Bool :=
+  Expr.fold false fun e l r => match e with
+  | .add .. => l && r
+  | _ => e.nonnegAtom
+
 /-- `e` is syntactically non-negative: `sqLike`, a moment of a `sqLike` row, or a sum of such. -/
-def Expr.nonneg (ins : List Instr) : Expr → Bool
+def Expr.nonneg (ins : List Instr) : Expr → Bool :=
+  Expr.fold false fun e l r => match e with
   | .mom b => (ins[b]?.map fun i => decide (i = Instr.moment i.input) && i.input.sqLike).getD false
-  | .add a b => a.nonneg ins && b.nonneg ins
-  | e => e.sqLike
+  | .add .. => l && r
+  | _ => e.nonnegAtom
 
 /-- What one op's term compiles in: its certificate, op, term and label roles. -/
 structure Ctx where
@@ -607,12 +612,12 @@ def Expr.leafShape (P V : List String) (sc : Nat) (sd : Bool) (a b : Expr) : Boo
   | _, _ => false
 
 /-- `e` reads each column and the seed (if `sd`) through its own base constant, over G-vars, maps, sums and products. -/
-def Expr.shape (P V : List String) (sc : Nat) (sd : Bool) : Expr → Bool
+def Expr.shape (P V : List String) (sc : Nat) (sd : Bool) : Expr → Bool :=
+  Expr.fold false fun e l r => match e with
   | .g _ => true
-  | .act _ e => e.shape P V sc sd
-  | .vjp _ d x => d.shape P V sc sd && x.shape P V sc sd
-  | .add a b => a.shape P V sc sd && b.shape P V sc sd
-  | .mul a b => Expr.leafShape P V sc sd a b || (a.shape P V sc sd && b.shape P V sc sd)
+  | .act .. => l
+  | .vjp .. | .add .. => l && r
+  | .mul a b => Expr.leafShape P V sc sd a b || (l && r)
   | _ => false
 
 /-- A plain program's instructions apply one parameter's matrix at its base constant, and its maps are `Expr.shape`. -/

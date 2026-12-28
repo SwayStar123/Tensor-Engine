@@ -103,11 +103,11 @@ theorem Term.kinked_addAll {u m : ℕ → ℝ} {r : ℕ} : ∀ {b : Term} {l : L
 theorem Prog.lower_noVjp (d : ℕ) : ∀ {e : Expr}, e.vjpFree = true → (p.lower d e).NoVjp
   | .g _, _ | .v _, _ | .c _, _ | .lit _, _ | .mom _, _ => trivial
   | .seed, _ => by simp [Prog.lower, Term.NoVjp]
-  | .act _ e, h | .map _ e, h => Prog.lower_noVjp d (e := e) (by simpa [Expr.vjpFree] using h)
+  | .act _ e, h | .map _ e, h => Prog.lower_noVjp d (e := e) (by simpa [Expr.vjpFree, Expr.fold] using h)
   | .add x y, h | .mul x y, h => by
-    simp only [Expr.vjpFree, Bool.and_eq_true] at h
+    simp only [Expr.vjpFree, Expr.fold, Bool.and_eq_true] at h
     exact And.intro (Prog.lower_noVjp d h.1) (Prog.lower_noVjp d h.2)
-  | .vjp .., h => absurd h (by simp [Expr.vjpFree])
+  | .vjp .., h => absurd h (by simp [Expr.vjpFree, Expr.fold])
 
 theorem Prog.logit_noVjp (d T : ℕ) : ∀ t, (p.logit d T t).NoVjp := by
   intro t
@@ -256,30 +256,30 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.atInit.kinkFree = true)
   | seed => exact fun _ => ae_of_all _ fun ξ => Term.not_kinked_of_noVjp (p.seed1_noVjp h.vjpFree _) _ _ _
   | act k e ih =>
     intro h1
-    filter_upwards [ih (by simpa [Expr.reluAll] using h1)] with ξ hξ hk1
+    filter_upwards [ih (by simpa [Expr.reluAll, Expr.fold] using h1)] with ξ hξ hk1
     rw [Prog.exprAt_act] at hk1
     exact hξ hk1
   | map f e ih =>
     intro h1
-    filter_upwards [ih (by simpa [Expr.reluAll] using h1)] with ξ hξ hk1
+    filter_upwards [ih (by simpa [Expr.reluAll, Expr.fold] using h1)] with ξ hξ hk1
     rw [Prog.exprAt] at hk1
     simp only [one_ne_zero, ite_false] at hk1
     exact hξ hk1
   | add x y ihx ihy =>
     intro h1
-    simp only [Expr.reluAll, Bool.and_eq_true] at h1
+    simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h1
     filter_upwards [ihx h1.1, ihy h1.2] with ξ e1 e2 hk1
     rw [Prog.exprAt_add] at hk1
     exact Or.elim hk1 e1 e2
   | mul x y ihx ihy =>
     intro h1
-    simp only [Expr.reluAll, Bool.and_eq_true] at h1
+    simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h1
     filter_upwards [ihx h1.1, ihy h1.2] with ξ e1 e2 hk1
     rw [Prog.exprAt_mul] at hk1
     exact Or.elim hk1 e1 e2
   | vjp f dy x ihd ihx =>
     intro h1
-    simp only [Expr.reluAll, Bool.and_eq_true] at h1
+    simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h1
     obtain ⟨⟨hd1, hx1⟩, hg⟩ := h1
     have h3 : ∀ᵐ ξ ∂(stdPi a), f = .relu →
         (p.exprAt μ.dOut 2 1 x).eval μ (coord ((p.trained μ).row a ξ)) M 0 ≠ 0 := by

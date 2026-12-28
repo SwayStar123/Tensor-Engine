@@ -4,42 +4,11 @@
    loss law and the class checks the master theorem reads. Only one loss input, with a law of proved continuity and a
    nonzero gradient at every readout (`provedLoss`), compiles. -/
 import TensorEngine.Core.CertData
+import TensorEngine.Core.NetsorCount
 
 namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Rules Cert
-
-/-- The entrywise maps with a limit rule: each is `Ops`' forward map and VJP. -/
-inductive Kernel
-  | relu | tanh | silu
-deriving BEq, DecidableEq, Repr
-
-def Kernel.ofName : String → Option Kernel
-  | "relu" => some .relu
-  | "tanh" => some .tanh
-  | "silu" => some .silu
-  | _ => none
-
-/-- A coordinatewise map of a non-negative row or moment: `rsqrt ε` is `x ↦ 1 / √(max x 0 + ε)`, for `ε > 0` (bounded and continuous). -/
-inductive ScalarMap
-  | rsqrt (ε : Rat) (pos : 0 < ε)
-deriving BEq, DecidableEq, Repr
-
-/-- A row's coordinate map over G-vars, initial vectors and base constants, through the catalogue's maps and VJPs;
-    `seed` is the readout's backward Σ_r ℓ'_r(κy) u_r. `mom b` is moment instruction `b`'s value, `lit` a fixed constant. -/
-inductive Expr
-  | g (j : Nat)
-  | v (i : Nat)
-  | c (p : Nat)
-  | act (k : Kernel) (e : Expr)
-  | vjp (k : Kernel) (dy x : Expr)
-  | add (a b : Expr)
-  | mul (a b : Expr)
-  | seed
-  | lit (q : Rat)
-  | mom (b : Nat)
-  | map (f : ScalarMap) (e : Expr)
-deriving BEq, DecidableEq, Repr
 
 /-- g^k = (1/√n) W_mat x̃ (Wᵀ when `tr`), x̃ = κ_scale · input; a moment instruction (`mom`) is (1/n) Σ_i input_i. -/
 structure Instr where
@@ -109,6 +78,20 @@ def Expr.init (z : Nat → Bool) : Expr → Expr
   | .map f e => .map f (e.init z)
   | e => e
 
+def Expr.initFold (z : Nat → Bool) : Expr → Expr :=
+  Expr.fold .seed fun e l r => match e with
+  | .add a b => if b.zcol z then l else if a.zcol z then r else .add l r
+  | .act k _ => .act k l
+  | .vjp k _ _ => .vjp k l r
+  | .mul .. => if (Expr.mul l r).zcol z then .lit 0 else .mul l r
+  | .map f _ => .map f l
+  | _ => e
+
+@[csimp] theorem Expr.init_eq_fold : Expr.init = Expr.initFold := by
+  funext z x
+  unfold Expr.initFold
+  induction x <;> simp only [Expr.fold, Expr.init, *] <;> rfl
+
 /-- The program at init: every instruction input, row and the readout read through `Expr.init`, retaining the zero mask
     for bare vector reads. The init deciders (`gaussFwd`, `kinkFree`, `bwdOk`, `Prog.marked`, `Prog.logitAtoms`) read this view. -/
 def Prog.atInit (p : Prog) : Prog :=
@@ -161,11 +144,11 @@ def lossLaw (c : Cert) : Except Refusal (String × Nat) :=
 def sharedParam (c : Cert) : Bool := !decide (c.ops.filterMap (·.param)).Nodup
 
 /-- `e` reads no VJP. -/
-def Expr.vjpFree : Expr → Bool
+def Expr.vjpFree : Expr → Bool :=
+  Expr.fold true fun e l r => match e with
   | .vjp .. => false
-  | .act _ e | .map _ e => e.vjpFree
-  | .add a b | .mul a b => a.vjpFree && b.vjpFree
-  | _ => true
+  | .act .. | .map .. => l
+  | _ => l && r
 
 /-- The leaf terms of a sum of G-vars below `b` and columns `c q * v i` (`q < np`, `i < nv`); none for anything else. -/
 def Expr.leaves (np nv b : Nat) : Expr → Option (List Expr)
@@ -188,52 +171,133 @@ def Expr.gauss (np nv b : Nat) (e : Expr) : Bool :=
   | some l => decide (l.map Expr.key).Nodup
   | none => false
 
+/-- Encode disjoint G-var and column keys by even and odd slots. -/
+def leafIndex (k : Bool × Nat) := 2 * k.2 + k.1.toNat
+
+theorem leafIndex_inj (x y : Bool × Nat) : leafIndex x = leafIndex y ↔ x = y := by
+  rcases x with ⟨_ | _, i⟩ <;> rcases y with ⟨_ | _, j⟩ <;> simp [leafIndex] <;> omega
+
+/-- A sum of leaves as a count circuit, or none if the Gaussian grammar fails. -/
+def Expr.leafCircuit (np nv b : Nat) : Expr → Option Expr :=
+  Expr.fold none fun e x y => match e with
+  | .add .. => x.bind fun l => y.map (Expr.mul l)
+  | _ => (e.leaves np nv b).map fun _ => .c (leafIndex e.key)
+
+theorem Expr.leafCircuit_eq (np nv b : Nat) (e : Expr) :
+    match e.leaves np nv b with
+    | none => e.leafCircuit np nv b = none
+    | some l => ∃ c, e.leafCircuit np nv b = some c ∧
+        ∀ q, Counts.weight (2 * (b + nv)) q c = ((l.map Expr.key).map leafIndex).count q := by
+  induction e with
+  | add x y ix iy =>
+    rw [Expr.leaves]
+    have eq : (x.add y).leafCircuit np nv b =
+        (x.leafCircuit np nv b).bind fun l => (y.leafCircuit np nv b).map (Expr.mul l) := rfl
+    simp only [eq]
+    cases hx : x.leaves np nv b <;> cases hy : y.leaves np nv b <;> simp only [hx, hy] at ix iy ⊢
+    · simp [ix]
+    · simp [ix]
+    · obtain ⟨_, hl, _⟩ := ix
+      simp [hl, iy]
+    · obtain ⟨l, hl, il⟩ := ix
+      obtain ⟨r, hr, ir⟩ := iy
+      refine ⟨.mul l r, by simp [hl, hr], fun q => ?_⟩
+      simp [Counts.weight, il, ir, List.count_append]
+  | g j =>
+    by_cases hj : j < b
+    · simp [Expr.leafCircuit, Expr.fold, Expr.leaves, hj, Expr.key, Counts.weight, leafIndex,
+        Nat.min_eq_left (show 2*j ≤ 2*(b+nv) by omega), List.count_singleton]
+    · simp [Expr.leafCircuit, Expr.fold, Expr.leaves, hj]
+  | mul x y ix iy =>
+    clear ix iy
+    cases x <;> cases y <;> try rfl
+    rename_i k i
+    by_cases h : k < np ∧ i < nv
+    · simp [Expr.leafCircuit, Expr.fold, Expr.leaves, h.1, h.2, Expr.key, Counts.weight, leafIndex,
+        Nat.min_eq_left (show 2*i+1 ≤ 2*(b+nv) by omega), List.count_singleton]
+    · simp [Expr.leafCircuit, Expr.fold, Expr.leaves, h]
+  | _ => rfl
+
+def Expr.gaussIndexed (np nv b : Nat) (e : Expr) : Bool :=
+  match e.leafCircuit np nv b with
+  | none => false
+  | some tree =>
+    let n := 2 * (b + nv)
+    let w := Counts.total n tree
+    (List.range (n+1)).all fun i => decide (w i ≤ 1)
+
+@[csimp] theorem Expr.gauss_eq_indexed : Expr.gauss = Expr.gaussIndexed := by
+  funext np nv b e
+  have h := e.leafCircuit_eq np nv b
+  unfold Expr.gauss Expr.gaussIndexed
+  cases hl : e.leaves np nv b <;> simp only [hl] at h
+  · rw [h]
+  · rename_i l
+    obtain ⟨c, hc, hw⟩ := h
+    rw [hc]
+    have hn : (l.map Expr.key).Nodup ↔ ((l.map Expr.key).map leafIndex).Nodup := by
+      simp only [List.Nodup, List.pairwise_map, ne_eq, leafIndex_inj]
+    apply Bool.eq_iff_iff.mpr
+    simp only [decide_eq_true_eq, hn, List.nodup_iff_count, List.all_eq_true, List.mem_range, ← hw, Counts.total_eq]
+    refine ⟨fun h i _ => h i, fun h i => ?_⟩
+    by_cases hi : i < 2 * (b + nv) + 1
+    · exact h i hi
+    · rw [Counts.weight_out _ (by omega)]
+      decide
+
 /-- Every relu VJP in `e` passes `ok` at its pre-activation. -/
-def Expr.reluAll (ok : Expr → Bool) : Expr → Bool
-  | .act _ e | .map _ e => e.reluAll ok
-  | .vjp k dy x => dy.reluAll ok && x.reluAll ok && (match k with | .relu => ok x | _ => true)
-  | .add x y | .mul x y => x.reluAll ok && y.reluAll ok
+def Expr.reluAll (ok : Expr → Bool) : Expr → Bool :=
+  Expr.fold true fun e l r => match e with
+  | .vjp k _ x => l && r && (match k with | .relu => ok x | _ => true)
+  | .act .. | .map .. => l
+  | .mul .. | .add .. => l && r
   | _ => true
 
 /-- `e` uses none of the norm-only forms (`lit`, `mom`, `map`). -/
-def Expr.plain : Expr → Bool
-  | .act _ e => e.plain
-  | .vjp _ d x | .add d x | .mul d x => d.plain && x.plain
+def Expr.plain : Expr → Bool :=
+  Expr.fold true fun e l r => match e with
   | .lit _ | .mom _ | .map .. => false
-  | _ => true
+  | .act .. => l
+  | _ => l && r
 
 /-- The program has no moment instruction and no norm-only form in any instruction, row or the readout. -/
 def Prog.plain (p : Prog) : Bool :=
   p.readout.plain && p.instrs.all (fun i => !i.mom && i.input.plain) && p.rows.all fun r => r.expr.plain
 
 /-- `e` reads only G-vars and moments below `gb`, initial vectors below `vb`, and the seed if `sd`. -/
-def Expr.within (gb vb : Nat) (sd : Bool) : Expr → Bool
+def Expr.within (gb vb : Nat) (sd : Bool) : Expr → Bool :=
+  Expr.fold true fun e l r => match e with
   | .g j | .mom j => decide (j < gb)
   | .v i => decide (i < vb)
-  | .act _ e | .map _ e => e.within gb vb sd
-  | .vjp _ a b | .add a b | .mul a b => a.within gb vb sd && b.within gb vb sd
+  | .act .. | .map .. => l
+  | .vjp .. | .add .. | .mul .. => l && r
   | .seed => sd
   | _ => true
 
 /-- Each instruction reads earlier stages and is a moment or a matrix instruction (forward below `forward`, its
     transpose after), the readout reads the forward pass, every row the program. -/
 def Prog.wf (p : Prog) : Bool :=
-  decide (p.forward ≤ p.instrs.length) &&
-    p.instrs.zipIdx.all (fun (i, k) => i.input.within k p.vecs.length (decide (p.forward ≤ k)) &&
-      (i.mom || (i.tr == decide (p.forward ≤ k) && decide (i.mat < p.mats.length)))) &&
-    p.readout.within p.forward p.vecs.length false && p.rows.all fun r => r.expr.within p.instrs.length p.vecs.length true
+  let n := p.instrs.length
+  let nv := p.vecs.length
+  let nm := p.mats.length
+  decide (p.forward ≤ n) &&
+    p.instrs.zipIdx.all (fun (i, k) => i.input.within k nv (decide (p.forward ≤ k)) &&
+      (i.mom || (i.tr == decide (p.forward ≤ k) && decide (i.mat < nm)))) &&
+    p.readout.within p.forward nv false && p.rows.all fun r => r.expr.within n nv true
 
 /-- Index the real matrix uses by pass. A second use cannot agree with the table
     at both indices. No entry is made for a moment. -/
 def Prog.uses (p : Prog) : Array Nat :=
+  let nm := p.mats.length
   p.instrs.zipIdx.foldl (fun a (i, k) =>
-    if i.mom then a else a.setIfInBounds (if k < p.forward then i.mat else p.mats.length + i.mat) k)
-    (Array.replicate (2 * p.mats.length) 0)
+    if i.mom then a else a.setIfInBounds (if k < p.forward then i.mat else nm + i.mat) k)
+    (Array.replicate (2 * nm) 0)
 
 def Prog.unshared (p : Prog) : Bool :=
   let slots := p.uses
+  let nm := p.mats.length
   p.wf && p.instrs.zipIdx.all fun (i, k) =>
-    i.mom || slots[if k < p.forward then i.mat else p.mats.length + i.mat]? == some k
+    i.mom || slots[if k < p.forward then i.mat else nm + i.mat]? == some k
 
 /-- A matrix instruction, not a scalar register. -/
 def Prog.gSlot (p : Prog) : Nat → Bool :=
@@ -244,7 +308,7 @@ def Prog.gSlot (p : Prog) : Nat → Bool :=
     almost surely nonzero rows and rows nonzero on positive measure. A leading row
     has nonzero slope in its last coordinate and ignores all later coordinates. -/
 inductive Support
-  | unknown | fixed | unit | affine (last : Nat) | diffuse | live
+  | unknown | fixed | unit | affine (last : Nat) | bounded (last : Nat) | diffuse | live
 deriving DecidableEq
 
 def Support.scalar : Support → Bool
@@ -257,12 +321,16 @@ def Support.ae : Support → Bool
 
 def Support.positive (x : Support) : Bool := x.ae || x == .live
 
-/-- At unequal leading coordinates the higher slope survives the sum. -/
+/-- A tie may cancel the slope, not the upper bound on the coordinates read.
+    Thus a strictly higher leading coordinate survives any grouping of lower terms. -/
 def Support.add (x y : Support) : Support :=
   if x.scalar && y.scalar then .fixed else
   match x, y with
-  | .affine i, .affine j => if i < j then .affine j else if j < i then .affine i else .unknown
+  | .affine i, .affine j => if i < j then .affine j else if j < i then .affine i else .bounded i
+  | .affine i, .bounded j | .bounded j, .affine i => if j < i then .affine i else .bounded j
+  | .bounded i, .bounded j => .bounded (max i j)
   | .affine i, s | s, .affine i => if s.scalar then .affine i else .unknown
+  | .bounded i, s | s, .bounded i => if s.scalar then .bounded i else .unknown
   | _, _ => .unknown
 
 def Support.mul (x y : Support) : Support :=
@@ -278,23 +346,19 @@ def Support.act : Support → Support
   | .unit | .fixed => .fixed
   | _ => .unknown
 
-/-- A binary node can reuse its first operand's answer when its two arguments
-    coincide. Pointer equality can witness equality; it never witnesses inequality. -/
-def Expr.both (op : Support → Support → Support) (x y : Expr) (a : Support) (b : Unit → Support) : Support :=
-  @ite _ (x = y) (withPtrEqDecEq x y (fun _ => inferInstance)) (op a a) (op a (b ()))
-
 /-- Support at arbitrary deterministic moments, with the law of each input coordinate. -/
-def Expr.support (g v : Nat → Support) (np : Nat) (seedLaw : Support) : Expr → Support
+def Expr.support (g v : Nat → Support) (np : Nat) (seedLaw : Support) : Expr → Support :=
+  Expr.fold .unknown fun e l r => match e with
   | .lit q => if q = 0 then .fixed else .unit
   | .c q => if q < np then .unit else .fixed
   | .mom _ => .fixed
   | .seed => seedLaw
   | .g j => g j
   | .v i => v i
-  | .map _ e => if (e.support g v np seedLaw).scalar then .unit else .unknown
-  | .act _ e => (e.support g v np seedLaw).act
-  | .add x y => both Support.add x y (x.support g v np seedLaw) fun _ => y.support g v np seedLaw
-  | .mul x y => both Support.mul x y (x.support g v np seedLaw) fun _ => y.support g v np seedLaw
+  | .map .. => if l.scalar then .unit else .unknown
+  | .act .. => l.act
+  | .add .. => l.add r
+  | .mul .. => l.mul r
   | .vjp .. => .unknown
 
 /-- The order on hidden coordinates omits the readout rows, so it is independent of loss width. -/

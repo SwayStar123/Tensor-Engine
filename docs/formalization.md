@@ -1546,7 +1546,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   positive support for forward matrix inputs and excludes atoms at relu kinks. Moment stages have zero matrix input.
   `limitOps_sound`, `limitOps_gauge` and `limitOps_modelAt` cover homogeneous forward paths; `gradNode_route_sound`
   includes direct seeds at init. Maps of invariant moments scale exactly (`Prog.Wf.steady_eq`); a fixed positive
-  floor does not confer input homogeneity. The backward lift and trained tape still require moment-free programs.
+  floor does not confer input homogeneity. Equal leading ranks keep a dependence bound (`Support.Holds.add_bounded`).
+  Indexed folds and reverse gauge counts agree with the tree semantics (`Expr.fold_eq_indexed`,
+  `Prog.multiplicities_eq`, `gainForm_eval`). Backward lifts and training still exclude moments, literals and scalar maps.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
   v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)
