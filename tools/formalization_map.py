@@ -174,6 +174,9 @@ INTENTIONAL_RULE_GAPS = {
     "unfold": "a fixed sliding-window gather; its exponent rule is the identity",
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
+    "step": ("a step leaf's value and change bounds are its range from the verified core (`core.step_leaf`, "
+             "value_sound and change_sound in Proofs/Core/Step.lean), not a claim; their attainment is stated "
+             "(`STEP_ATTAINMENT`)"),
     "zero": "an exact-zero tensor; every value, change and gradient is zero by definition, so there is no asymptotic claim",
     "Wrapper": "the forwarding base: it computes no exponent of its own",
     "Clipped": "forwards its inner's exponents; the clip is an O(1) rescale (stated, `UPDATE_CLIPPING`)",
@@ -1030,6 +1033,23 @@ ASSUMPTION_DISPOSITIONS = {
                              "upper bounds (value_sound, change_sound in Proofs/Core/Step.lean, read by "
                              "`core.step_leaf`); read as attained they need Theta(1) input mass on more than one piece "
                              "and a change moving a Theta(1) fraction across a breakpoint (small ball, no density law)"),
+    "scalar chart law": ("conditional modelling assumption, not proved — the input's squared-multiplier weighted law "
+                         "(bounded moment, fixed supported-annulus mass, unit-scale convergence, signed secants "
+                         "tracking slopes, rounding keeping comparisons); `claims.CHART_TRANSFER` proves the RMS "
+                         "transfer given it"),
+    "scalar support at " + PREFIX_MARK: ("conditional modelling assumption, not proved — the scalar region's input "
+                                         "variation and pullbacks survive its copies, joins and nonlinearities at "
+                                         "each onset sweep; the core's chart witness (`core.chart`) is only the "
+                                         "support it is stated over"),
+    "mean-state noise response": ("conditional transfer regime, not proved — mean-dominated, the readout's "
+                                  "first-order noise response has a nonzero DC gain at the mean state (Adam's "
+                                  "chi = eps / (A + eps)^2 on paper); the verified core proves only where it is "
+                                  "attached (`Proofs/Core/TimeProgramEvidence.lean`), not its content"),
+    "mean-state covariance bound": ("conditional transfer regime, not proved — a grade-0 entrywise readout has no "
+                                    "first-order noise response at the mean state (Euler, on paper), so the lr "
+                                    "matches the drift alone and diffusion^2 / drift^2 <= c (sigma / (A sqrt(D)))^2 "
+                                    "with c undetermined: a bounded error, not a limit; the verified core proves "
+                                    "only where it is attached (`Proofs/Core/TimeProgramEvidence.lean`)"),
     "run-max second moment tracks V": ("conditional modelling assumption, not proved — AMSGrad's step is at most "
                                        "Adam's (`calculus.RUN_MAX_SECOND_MOMENT`); read as attained it needs the "
                                        "run max of V to share V's exponent (the gradient's peak scale its training "
