@@ -98,7 +98,13 @@ def test_fixed_prefix_product_rows():
         ctx = _Context()
         (forward,) = rules.forward(op, [Mono.of(seq=e)], None, ctx)
         assert ctx.reads == [(0, "input", True)] and ctx.required == [(Mono.of(seq=e), Mono())]
-        rows = [_slopes(lambda n, seed_set: _rms(_run(op, _entries(n, e, seed_set))[:, q])) for q in range(EXTENT)]
+        # Every row reads the same seeded prefix product.
+        rms = {}
+        for seed_set in range(SEED_SETS):
+            for n in SCALES:
+                out = _run(op, _entries(n, e, seed_set))
+                rms[n, seed_set] = [_rms(out[:, q]) for q in range(EXTENT)]
+        rows = [_slopes(lambda n, seed_set: rms[n, seed_set][q]) for q in range(EXTENT)]
         for q, slopes in enumerate(rows):
             _agree(slopes, (q + 1) * e, tests=2 * (EXTENT + 1))
         _agree(rows[0], forward.get("seq"), tests=2 * (EXTENT + 1))
