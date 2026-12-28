@@ -181,8 +181,8 @@ INTENTIONAL_RULE_GAPS = {
                  "nothing from them"),
     "Corrected": "forwards its inner's exponents; the prefilter's taps are O(1) (stated, `MARS_APPROXIMATE`)",
     "Relative": "the inner's exponents shifted by the weight scale over the update's (a ratio of two derived scales); "
-                "its trust-ratio norm identity is a Lean candidate (todo P0.13)",
-    "PostSecondMoment": "its degree-0 bound |u| <= sqrt(V / (1 - beta)) is a Lean candidate (todo P0.13)",
+                "its trust-ratio norm identity is not yet proved in Lean",
+    "PostSecondMoment": "its degree-0 bound |u| <= sqrt(V / (1 - beta)) is not yet proved in Lean",
     "SignOrthogonal": "Orthogonal's exponents on a unit-entry Sign(M); its rank is the gradient's reading, its term-count premise stated (`SIGN_TERM_COUNT`)",
 }
 
@@ -1047,7 +1047,8 @@ ASSUMPTION_DISPOSITIONS = {
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
                                    "point is self-consistent, not shown maximal; dropped where `frozen_reads.greatest` "
-                                   "certifies the returned point the greatest fixed point (todo P0.10 (b))"),
+                                   "certifies the returned point the greatest fixed point "
+                                   "(maximality in general is open)"),
     "exchange midpoint": ("solver choice, exact — a tie class only the operand walk ranks, whose orders differ by an "
                           "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
                           "solutions "
@@ -1343,7 +1344,7 @@ RESEARCH_AREA_REASONS = {
     "GateLevel": "the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule; the bounds the levels assume are computed in Python only",
     "Solver": "certificate metatheory; per-derivation certificates are checked by the verified core's `solver` request (Core/Solver.lean, tests/test_claims_solver.py::test_core_accepts_the_certified_derivations), not generated modules",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
-    "DyckRegion": "combinatorics of the Dyck region on refocusing trees ; no rule reads it",
+    "DyckRegion": "combinatorics of the Dyck region on refocusing trees; no rule reads it",
     "DyckTower": "VarDim moving-centre obstructions and pivot floors for the TP calculator, not a shipped rule",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
@@ -1425,7 +1426,7 @@ RESEARCH_AREA_REASONS = {
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",
     "LrTransfer": "learning-rate-transfer theory for one executed network; the engine's rules are tied to it only by tests/test_learning_rate_transfer_instance.py, not by a rule computing from the claim",
-    "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
+    "PostFilter": "post-filter clock research, not yet consumed by the engine",
     "UniformInTime": "one-network long-training theorems cited for derive's horizon reading and non-laziness",
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),

@@ -1,7 +1,7 @@
 """Checks of the sign gates for release gate 2.1 that stay valid when losses are missing not at random: the exact claims
-of their paper proofs (not formalised; theorem numbers are theirs) in rational arithmetic, the finite steps
-exhaustively, then the power of its Bonferroni sign box gate (Theorem 6) and of its joint sign-flip refinement (Theorems
-12-13) against #148's t-reach (`t_reach`) on gate 2.1's calibration laws.
+of their paper proofs (not formalised) in rational arithmetic, the finite steps
+exhaustively, then the power of its Bonferroni sign box gate and of its joint sign-flip refinement
+against the t-only argmin reach (`t_reach`) on gate 2.1's calibration laws.
 
 ``python -m experiments.sign_gate_checks [--reps N]``. Measurement simplification (stated): the compared seeds' block is
 W's registered 7-point grid at every width (no seed 1, no extension); a diverged run is an unrestricted completion."""
@@ -54,7 +54,7 @@ def slope_weights(count):
 # ---------------------------------------------------------------------------------------------- exact claims (part 1)
 
 def counterexample_1():
-    """Counterexample 1 and Corollary 2.1's arithmetic: failures (empty: verified)."""
+    """The argmin-jump counterexample and its gap arithmetic: failures (empty: verified)."""
     t, u = sp.symbols("t u")
     pieces = [(0, 2, -t * (t - 1) * (t - 2)), (2, 3, (t - 2) * (t - 3) * (5 * (t - 2) + 2)),
               (3, 4, -(t - 3) * (t - 4) * (19 * (t - 3) + 7)), (4, 6, (t - 4) * (t - 5) * (71 * (t - 4) + 26))]
@@ -107,7 +107,7 @@ def counterexample_1():
     if Fraction(3) - Fraction(3, 16) != Fraction(45, 16) or not 216 + Fraction(9072, 11) > 216 > 125:
         failures.append("distance / censoring order")
     if 216 - 125 != 91 or 91**2 != 8281:
-        failures.append("Corollary 2.1's gap")
+        failures.append("the argmin-jump gap")
     values = [j**3 for j in range(6)]
     for last, want in ((216, 0.0), (216 + 9072 / 11, 0.375)):
         if abs(not_a_knot_optimum(np.arange(7.0), values + [last]) - want) > 1e-9:
@@ -129,8 +129,8 @@ def p_value_counts(n):
 
 
 def joint_exhaustive(n, p):
-    """Theorem 13's (13), its marginal step, and Lemma 10's orbit step, on every sign matrix in {−1, 0, 1}^{n×p}:
-    failures. All p-values are integer counts over 2ⁿ, so the comparisons are exact."""
+    """The joint-versus-Bonferroni bound p_J ≤ min(1, pT), its marginal step and the orbit step, on every sign matrix in
+    {−1, 0, 1}^{n×p}: failures. All p-values are integer counts over 2ⁿ, so the comparisons are exact."""
     signs, pv, failures = flips(n), p_value_counts(n), []
     for chunk in np.array_split(all_sign_matrices(n, p), max(1, 3 ** (n * p) // 20000)):
         flipped = signs[None, :, :, None] * chunk[:, None]    # q × ε × seeds × columns
@@ -139,18 +139,18 @@ def joint_exhaustive(n, p):
         score = column.min(2)    # 2ⁿ T(εq); ε = identity is row 0
         joint = (score <= score[:, :1]).sum(1)    # 2ⁿ p_J(q)
         if np.any(joint > np.minimum(2**n, p * score[:, 0])):
-            failures.append(f"(13) at n={n}, p={p}")
+            failures.append(f"p_J ≤ min(1, pT) at n={n}, p={p}")
         marginal = (column[:, :, None, :] <= column[:, None, :, :]).sum(1)    # #{ε: p_j(εq) ≤ p_j(ε'q)} per ε', j
         if np.any(marginal > column):
             failures.append(f"marginal superuniformity at n={n}, p={p}")
         orbit = (score[:, None, :] <= score[:, :, None]).sum(2)    # 2ⁿ p_J(εq) per ε
         if np.any((orbit[:, None, :] <= orbit[:, :, None]).sum(2) > orbit):
-            failures.append(f"Lemma 10's orbit count at n={n}, p={p}")
+            failures.append(f"orbit count at n={n}, p={p}")
     return failures
 
 
-def lemma_14():
-    """Lemma 14's numbers and the k(16, η) table of Section 4: failures."""
+def sign_counts():
+    """The binomial sign tails at n = 16 and the critical counts k(16, η): failures."""
     failures = []
     if verdicts.sign_tail(16, 15) != Fraction(17, 65536) or verdicts.sign_tail(16, 14) != Fraction(137, 65536):
         failures.append("b_16(15), b_16(14)")
@@ -169,8 +169,9 @@ def lemma_14():
     return failures
 
 
-def theorem_15():
-    """Theorem 15's embedding on W's grid in the shipped interpolant: failures (the Neyman-Pearson step is a proof check)."""
+def drift_embedding():
+    """The lower bound's drift embedding on W's grid in the shipped interpolant: failures (the Neyman-Pearson step is a
+    proof check)."""
     widths = len(WIDTHS)
     c = np.arange(widths) - (widths - 1) / 2
     weights = [float(a) for a in slope_weights(widths)]
@@ -182,37 +183,39 @@ def theorem_15():
     return []
 
 
-def lemma_17():
+def telescoping_sum():
     terms = [Fraction(1, n * (n - 1)) for n in range(2, 1001)]
     return [] if sum(terms) == 1 - Fraction(1, 1000) else ["telescoping sum"]
 
 
 PROOF_CHECKS = {
-    "Lemma 4 (certified-sign test)": "pathwise K₊ ≤ #{H_s > c}; P(H_s > c) ≤ ½ under θ ≤ c (Gaussian median), "
+    "certified-sign test": "pathwise K₊ ≤ #{H_s > c}; P(H_s > c) ≤ ½ under θ ≤ c (Gaussian median), "
                                      "independent seeds; denominator n",
-    "Lemma 5 (robust interval)": "A_j > θ_j ⟹ ≥ k lower ends > θ_j ⟹ Lemma 4 at c = θ_j; 2p tails at α/(2p)",
-    "Theorem 6 (box gate)": "θ ∈ box ⟹ x*_w ∈ X_w (all tied minimisers) ⟹ D₋ ≤ D ≤ D₊; pass under null ⟹ θ ∉ box",
-    "Lemma 11 (whole-seed symmetry)": "independent centrally symmetric seed vectors (singular Σ too); signs commute "
+    "robust interval": "A_j > θ_j ⟹ ≥ k lower ends > θ_j ⟹ certified-sign test at c = θ_j; 2p tails at α/(2p)",
+    "box gate": "θ ∈ box ⟹ x*_w ∈ X_w (all tied minimisers) ⟹ D₋ ≤ D ≤ D₊; pass under null ⟹ θ ∉ box",
+    "whole-seed symmetry": "independent centrally symmetric seed vectors (singular Σ too); signs commute "
                                       "with the flip; per-column flips are not allowed",
-    "Theorem 12 (joint gate)": "the true completion is admissible ⟹ p_R(θ) ≥ p_J(true signs), superuniform",
-    "Counterexample 2": "E T = τ, median 0; with prob (1 − ε)ⁿ all seeds equal μ(0): singleton box, D = 0 < τ",
+    "joint gate": "the true completion is admissible ⟹ p_R(θ) ≥ p_J(true signs), superuniform",
+    "median counterexample": "E T = τ, median 0; with prob (1 − ε)ⁿ all seeds equal μ(0): singleton box, D = 0 < τ",
 }
 
 
 def claims():
     """(claim, status, detail) rows."""
-    rows = [("Counterexample 1 + Corollary 2.1 arithmetic", counterexample_1(), "B: grid values, C² at 2,3,4, equals "
+    rows = [("argmin-jump counterexample and gap arithmetic", counterexample_1(), "B: grid values, C² at 2,3,4, equals "
              "scipy's not-a-knot pieces; f's closed form, f', f(3/8) = −621/704, unique minimiser (Sturm), interval bounds, "
              "drift table; Chernoff gap 91")]
-    rows.append(("Lemma 10 + Theorem 13 (13), exhaustive", [e for n, p in ((3, 2), (4, 2), (5, 2), (3, 3), (4, 3))
+    rows.append(("orbit count and p_J ≤ min(1, pT), exhaustive", [e for n, p in ((3, 2), (4, 2), (5, 2), (3, 3), (4, 3))
                                                           for e in joint_exhaustive(n, p)],
                  "every q ∈ {−1,0,1}^{n×p}, (n,p) ∈ (3,2),(4,2),(5,2),(3,3),(4,3): p_J ≤ min(1, pT), "
                  "marginal and orbit superuniformity; the dominance step then follows (N₊ ≥ k ⟹ p_j ≤ α/p)"))
-    rows.append(("Lemma 14 + Section 4 table", lemma_14(), "b_16(15) = 17/65536, b_16(14) = 137/65536, 2b_16(13) = "
+    rows.append(("critical sign counts at n = 16", sign_counts(),
+                 "b_16(15) = 17/65536, b_16(14) = 137/65536, 2b_16(13) = "
                  "697/32768 (13 minimal), k(16, α/2p) = 15 at p = 18, 24, 30; discreteness 10, 10, 11 / 6 (attained)"))
-    rows.append(("Theorem 15", theorem_15(), "x² − 2(a + λc_w)x reproduced by the shipped interpolant, D = λ; "
+    rows.append(("drift embedding", drift_embedding(),
+                 "x² − 2(a + λc_w)x reproduced by the shipped interpolant, D = λ; "
                  "Neyman-Pearson bound: proof check"))
-    rows.append(("Lemma 17", lemma_17(), "Σ_{n=2}^{N} 1/(n(n−1)) = 1 − 1/N exactly"))
+    rows.append(("telescoping sum", telescoping_sum(), "Σ_{n=2}^{N} 1/(n(n−1)) = 1 − 1/N exactly"))
     rows += [(name, [], f"proof check: {note}") for name, note in PROOF_CHECKS.items()]
     return rows
 
@@ -220,7 +223,7 @@ def claims():
 # ------------------------------------------------------------------------------------------------ measurements (part 2)
 
 class Basis:
-    """The cardinal not-a-knot basis b_g on X over GRID, and Lemma 7's pairwise differences for one reference point."""
+    """The cardinal not-a-knot basis b_g on X over GRID, and the pairwise differences for one reference point."""
 
     def __init__(self, reference):
         pieces = not_a_knot(GRID)
@@ -253,7 +256,7 @@ class Basis:
         return found.x[:size] if found.status == 0 else None
 
     def argmin_range(self, low, high):
-        """((l, u) by Lemma 7's pairwise certificate, (l, u) refined by the anchor LP), as X indices."""
+        """((l, u) by the pairwise argmin certificate, (l, u) refined by the anchor LP), as X indices."""
         lifted = self.positive @ np.maximum(low, -1e200) + self.negative @ np.minimum(high, 1e200)
         kept = np.flatnonzero(lifted.reshape(len(X), len(X)).max(1) <= 0)
         first = next(i for i in kept if self.feasible(i, low, high) is not None)
@@ -262,7 +265,8 @@ class Basis:
 
 
 def sign_box(h, k):
-    """Lemma 5's box from contrasts ``h`` (seeds × contrasts, nan: unknown): k-th largest lower, k-th smallest upper."""
+    """The robust-interval box from contrasts ``h`` (seeds × contrasts, nan: unknown): k-th largest lower, k-th smallest
+    upper."""
     n = len(h)
     if k > n:
         return np.full(h.shape[1], -np.inf), np.full(h.shape[1], np.inf)
@@ -280,7 +284,7 @@ def drift_bounds(ranges):
 
 
 def box_gate(basis, h, k, tau):
-    """Theorem 6's pass at critical count k: (pairwise-certificate pass, LP-refined pass, LP ranges)."""
+    """The box gate's pass at critical count k: (pairwise-certificate pass, LP-refined pass, LP ranges)."""
     boxes = [sign_box(h[:, w], k) for w in range(len(WIDTHS))]
     ranges = [basis.argmin_range(*box) for box in boxes]
     passes = []
@@ -316,9 +320,10 @@ def observed_contrasts(basis, losses):
 
 
 def t_reach(losses, tau):
-    """#148's gate 2.1 on fully observed blocks: per width `verdicts.argmin_reach` (t's only, slope and gaps at LEVEL /
-    (2W) each) toward each side, the OLS-weighted bounds within ±``tau`` (TOST); a diverged run or no interior minimum
-    fails. The shipped interpolant, not the proofs' not-a-knot spline: their argmins agree on the cubic laws only."""
+    """The t-only gate 2.1 on fully observed blocks: per width `verdicts.argmin_reach` (t's only, slope and gaps at
+    LEVEL / (2W) each) toward each side, the OLS-weighted bounds within ±``tau`` (TOST); a diverged run or no interior
+    minimum fails. The shipped interpolant, not the proofs' not-a-knot spline: their argmins agree on the cubic laws
+    only."""
     if not np.isfinite(losses).all():
         return False
     z = np.log2(WIDTHS) - np.mean(np.log2(WIDTHS))
@@ -405,8 +410,8 @@ def measure(reps, seed=11):
     joint = Flips(16)
     bases = {"first": Basis(0), "centre": Basis(len(GRID) // 2)}
     print(f"\nτ = {tau}, p = {p}, drift 0, {reps} draws per cell; Monte Carlo se ≤ {0.5 / math.sqrt(reps):.3f}")
-    print("pass rates: (a1) box gate, Lemma 7 pairwise certificate; (a2) box gate, anchor-LP argmin set; "
-          "(b) t-reach; a2∧¬b: (a2) passes, (b) fails; cover: θ in the Bonferroni box (Lemma 5, latent)")
+    print("pass rates: (a1) box gate, pairwise argmin certificate; (a2) box gate, anchor-LP argmin set; "
+          "(b) t-reach; a2∧¬b: (a2) passes, (b) fails; cover: θ in the Bonferroni box (robust interval, latent)")
     for law_name in LAWS:
         law = coupled_optimum.calibration_law(law_name, 0.0)
         root = noise_root(law)
@@ -449,12 +454,12 @@ def measure(reps, seed=11):
 
 
 def refinement(reps, seed=11):
-    """Part 3 (ii): the box route's certifiable k and the null witnesses that block (11), at n = 16."""
+    """The box route's certifiable k and the null witnesses that block a smaller one, at n = 16."""
     tau = analyze.drift_tolerance("llama")
     joint = Flips(16)
     basis = Basis(len(GRID) // 2)
     k = verdicts.sign_count(16, ALPHA / (2 * len(WIDTHS) * (len(GRID) - 1)))
-    print(f"\n(ii) n = 16, centre reference, {reps} draws per law: share with greedy sup > α (box route cannot use k) "
+    print(f"\nn = 16, centre reference, {reps} draws per law: share with greedy sup > α (box route cannot use k) "
           f"/ union bound ≤ α (box route certifies k); Bonferroni-failing draws with a null witness of p_J > α")
     for law_name in LAWS[:3]:
         law = coupled_optimum.calibration_law(law_name, 0.0)
@@ -490,7 +495,7 @@ def main():
     args = parser.parse_args()
     for name, failures, detail in claims():
         print(f"{'REFUTED' if failures else 'VERIFIED':9s} {name}: {detail}" + (f"  FAILED: {failures}" if failures else ""))
-    print("NOT CHECKED Lemmas 1-3, 3.1, 7, 9, 16, Theorem 8, Corollary 2.1's TV step, Section 10 (not in the brief)")
+    print("NOT CHECKED the derivation's other statements, including the total-variation step of the lower bound")
     measure(args.reps)
     refinement(args.refinement_reps)
 

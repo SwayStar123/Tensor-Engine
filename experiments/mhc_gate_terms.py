@@ -1,5 +1,5 @@
 """The DeepSeek-V4.1 replica's mHC gate uses u = alpha m (m = fn(RMSNorm(vec X)) restricted to a gate's rows) after one
-engine-parameterised Adam step, split exactly into du = alpha0 dm + m dalpha + dalpha dm per width (todo O21).
+engine-parameterised Adam step, split exactly into du = alpha0 dm + m dalpha + dalpha dm per width.
 
 dm is split again into fn's own step on the gate's rows (`dm_own`, the input held) and the rest (the input's change).
 Slopes are fitted over every ratio given (seed mean and its standard error); the base build's value in brackets.
@@ -35,18 +35,18 @@ from tensor_engine.validate import BASE_EPS, _initialised
 from tests.coverage_replica import _example, derived
 
 # an intervention, not the engine's application: master leaves an open lr envelope unapplied (OpenBranchConstants) and
-# PR #501's `finite_width.branch` leaves a straddling transfer unresolved; this executes each envelope on the branch
-# #501's derived meeting (P_eff = 64, 3.11x the base width) selects, so the routed W_down lr jumps ~1.76x between the
+# `finite_width.branch` leaves a straddling transfer unresolved; this executes each envelope on the branch
+# the derived meeting (P_eff = 64, 3.11x the base width) selects, so the routed W_down lr jumps ~1.76x between the
 # ratios 2 and 4. The router measures the same with the coherent branch at every ratio.
 W_DOWN_MEETING = 3.11
 ALPHAS = ("alpha_pre", "alpha_post", "alpha_res")
-DAMPED = ("hc.base_res", "hc.alpha_res", "hc.base_pre", "hc.fn.weight", "collapse.fn.weight")   # #501's eps rows
+DAMPED = ("hc.base_res", "hc.alpha_res", "hc.base_pre", "hc.fn.weight", "collapse.fn.weight")   # straddling-eps rows
 # a readout's change: own step against the input's
 ROUTERS = tuple(f"{s}.{b}.moe.body.router" for s in ("enc", "dec") for b in (0, 1))
 
 
 def _executed(rules, ratio, meeting: float = W_DOWN_MEETING):
-    """Each open lr envelope on the branch ``meeting`` selects at ``ratio`` (the routed W_down's, PR #501)."""
+    """Each open lr envelope on the branch ``meeting`` selects at ``ratio`` (the routed W_down's)."""
     def branch(lr):
         pick = max if ratio < meeting else min
         return pick(lr.terms, key=lambda m: m.get("width"))

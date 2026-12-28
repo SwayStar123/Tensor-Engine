@@ -217,7 +217,7 @@ def sum_claims(n: int, claims) -> list[Ival]:
     return total
 
 
-# ---- 1-D parts: chunks of consecutive cells of one rule (#90's `Chunk`) ----
+# ---- 1-D parts: chunks of consecutive cells of one rule (the Lean `Chunk`) ----
 
 def cell1_cost(main, flat: bool) -> Fraction:
     return len(main[0]) * (PT_COST if flat else 2 * PT_COST + J4_COST)

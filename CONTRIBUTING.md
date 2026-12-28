@@ -156,7 +156,7 @@ a secret-shaped string, a local path or a mention of a file the export drops; `t
 secrets and local paths out of the tree at every commit.
 
 1. Set the version in `tensor_engine/_version.py`. Check that the maintainers' formalization map is current
-   (`python -m tools.formalization_map --check`; the map does not ship).
+   (`python -m tools.formalization_map --check MAP`, MAP your copy of the map, which does not ship).
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
    It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
 3. In the exported tree (`git init`, one commit), on Linux:

@@ -117,7 +117,7 @@ class Base(NamedTuple):
 
 
 def base() -> Base:
-    """q, β, α = E d(z)², χ = E tanh(√q z)² and K = χ + β(q + α) (#90's programs for q, β, α)."""
+    """q, β, α = E d(z)², χ = E tanh(√q z)² and K = χ + β(q + α) (the order-one certificate's programs for q, β, α)."""
     qc = chan("q2Ch", "qProg", [], [BUDGET_BASE])
     q = qc.total[0]
     bc = chan("beta2Ch", "betaProg", [q], [BUDGET_BASE])

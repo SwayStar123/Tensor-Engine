@@ -112,7 +112,7 @@ numbers reproduced bit for bit.
   one. Steps are read from `SCHEDULE.steps` (no number changes). From here on the criteria live only in the script's
   dicts; this file states the rationale and the outcomes.
 
-## Amendment 3 after the PR #423 review (2026-11-23; criteria in `AMENDED_3`)
+## Amendment 3 after review (2026-11-23; criteria in `AMENDED_3`)
 
 Registered text above and below is kept as registered; where it differs from this section, this section is current.
 - Theory statements superseded by a later derivation (not formalised), which replaces the "(ii)", "T4", "T4a", "T4d"

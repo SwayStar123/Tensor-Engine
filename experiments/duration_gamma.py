@@ -1,4 +1,4 @@
-"""Fixed-horizon tuned-peak-lr sweep for the duration exponent gamma (todo P1.7), on CPU, over schedules and horizons.
+"""Fixed-horizon tuned-peak-lr sweep for the duration exponent gamma, on CPU, over schedules and horizons.
 
 Sweep: per (preset, width, schedule, T, seed) a half-octave grid of log2 peak lrs, placed at ``center - slope *
 log2(T / 1000)`` and extended until every seed's best point has two grid points on each side (one json line per run,

@@ -842,7 +842,8 @@ def lack_of_fit(fit, level) -> Record:
     exact law's `claims.EXACT_LAW_LEVEL`, given `assumptions.GAUSSIAN_GATE_SEEDS`. T± against the certified outer
     wedge K⁺ ⊇ K (`outer_section`; at most K's T±, floats) within the threshold passes ("numerical"), where its float
     covariance is well conditioned (else the screen is skipped): so a failure, a certificate run out included, needs
-    K's T± past the threshold, level ≤ α (Theorem 9) up to the screen's rounding and a skipped screen; else each
+    K's T± past the threshold, level ≤ α (the two-cone level bound)
+    up to the screen's rounding and a skipped screen; else each
     side's `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction) ("certified
     lower bound", their smaller); no certified rejection passes where each certificate decided (`family_slopes`) and
     is undetermined where one ran out undecided."""

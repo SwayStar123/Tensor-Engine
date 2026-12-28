@@ -351,7 +351,7 @@ TWO_STEP_DEFS = {
     "finProg": ("`finInt` · φ(x)φ(z) (params s, q, β, C, Q, D, F, ϱ, S₁₁, k₀, k_h, Q₂, m_B, m_N, z).",
                 _plane(_final, 14)),
 }
-PROGRAMS = {name: prog for name, (_, prog) in DEFS.items()}  # #90's programs (the Lean differential covers these)
+PROGRAMS = {name: prog for name, (_, prog) in DEFS.items()}  # the Lean differential covers these
 TWO_STEP_PROGRAMS = {name: prog for name, (_, prog) in TWO_STEP_DEFS.items()}
 ALL_PROGRAMS = {**PROGRAMS, **TWO_STEP_PROGRAMS}
 

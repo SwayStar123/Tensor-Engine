@@ -34,14 +34,14 @@ INTERACTION = "interaction"                    # follow-up 2's runs: Llama's vec
 NULL_ROLE = "other"                            # ViT: a 10-entry logit bias, whose multiplier should barely matter
 OCTAVE = 1.0                                   # grid spacing in log2 of the multiplier
 GRID = {"radius": 2, "extend_by": 1, "max_extensions": 2, "max_shifts": 2}    # hf_transfer's schedule, in octaves
-THRESHOLD = 0.5                                # octaves (pre-registration T: #53's 0.25 per doubling over two doublings)
+THRESHOLD = 0.5                                # octaves (pre-registration T: 0.25 per doubling over two doublings)
 DEFAULT_OUT, DEFAULT_FOLLOWUP_OUT = "results/hf_pergroup", "results/hf_pergroup_followup"
 BASE = h.MATCHED_OUT
 WIDTH_OFF, BASE_OFF, CONSISTENT = "width exponent off", "base constant off", "consistent with the engine"
 INCONCLUSIVE, UNDETERMINED = "inconclusive", "undetermined"
 FLAGGED = (WIDTH_OFF, BASE_OFF)                # the verdicts that the null role's firing marks
 NOISE, NULL_FIRED = "noise-limited", "null fired"
-# PR #53's matched follow-up at d512 (test loss: 3-seed mean, range) and its proxy optimum (log2 lr)
+# the earlier matched follow-up at d512 (test loss: 3-seed mean, range) and its proxy optimum (log2 lr)
 PR53 = {"vit": {"engine_transfer": (1.720, 0.064), "tuned_sp": (1.632, 0.035), "proxy_log2_lr": -10.0}}
 
 
@@ -316,8 +316,8 @@ def direction(fit: h.Fit, val: dict) -> str | None:
 
 
 def closes(x: dict | None, sp: dict | None) -> bool | None:
-    """#53's claim rule, one-sided: the mean test loss is no more than the larger seed range above tuned SP's. A mean
-    with a diverged seed (inf) never closes; None where tuned SP is missing or has no finite mean."""
+    """The matched follow-up's claim rule, one-sided: the mean test loss is no more than the larger seed range above
+    tuned SP's. A mean with a diverged seed (inf) never closes; None where tuned SP is missing or has no finite mean."""
     if x is None or sp is None or not math.isfinite(sp["mean"]):
         return None
     return math.isfinite(x["mean"]) and x["mean"] - sp["mean"] <= max(x["range"], sp["range"])
@@ -372,15 +372,16 @@ def role_summary(runs: h.Runs, role: str, conds: list[tuple], p: h.Protocol) -> 
 
 
 def agrees(row: dict | None, reference: tuple) -> bool | None:
-    """#53's agreement rule: the mean within the larger seed range of the reference mean; a mean with a diverged seed
-    never agrees; None for a row that has not run."""
+    """The matched follow-up's agreement rule: the mean within the larger seed range of the reference mean; a mean with
+    a diverged seed never agrees; None for a row that has not run."""
     if row is None:
         return None
     return math.isfinite(row["mean"]) and abs(row["mean"] - reference[0]) <= max(row["range"], reference[1])
 
 
 def phase_a_summary(runs_a: h.Runs, p: h.Protocol, base_k: int, model: str) -> dict:
-    """Base lr and its residual, the engine's global shift, and the check against #53's numbers (ViT)."""
+    """Base lr and its residual, the engine's global shift, and the check against the matched follow-up's numbers
+    (ViT)."""
     conds, fits = h.conditions(p, "W"), h.sweep_fits(runs_a, p, "W")
     engine = fits["engine"]
     lr = base_k * h.LOG2_STEP
@@ -567,11 +568,11 @@ def _phase_a_lines(a: dict) -> list[str]:
              + ", ".join(h.fmt(v) for v in a["seed_shifts"]["values"])]
     for name, c in a.get("reproduction", {}).items():
         if name == "proxy_optimum":
-            lines.append(f"#53 check, proxy optimum: grid {c['grid']} vs {c['ref']}: "
+            lines.append(f"follow-up check, proxy optimum: grid {c['grid']} vs {c['ref']}: "
                          f"{'agrees' if c['agrees'] else 'differs'}")
         else:
             verdict = "n/a" if c["agrees"] is None else "agrees" if c["agrees"] else "differs"
-            lines.append(f"#53 check, {name}: {h.fmt(c['mean'], 3)} ± {h.fmt(c['range'], 3)} vs "
+            lines.append(f"follow-up check, {name}: {h.fmt(c['mean'], 3)} ± {h.fmt(c['range'], 3)} vs "
                          f"{c['ref'][0]:.3f} ± {c['ref'][1]:.3f}: {verdict}")
     return lines
 

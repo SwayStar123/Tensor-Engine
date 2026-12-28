@@ -354,7 +354,7 @@ def summary(args):
         half = stats.t.ppf(1 - LEVEL / 2, len(qs) - 1) * qs.std(ddof=1) / np.sqrt(len(qs))
         lo, hi = qs.mean() - half, qs.mean() + half
         print(f"{key}\n  q per seed {np.round(qs, 3).tolist()}: {qs.mean():.3f} [{lo:.3f}, {hi:.3f}] ({len(qs)} seeds, "
-              "t interval)\n  Theorem 5 gamma over the q interval: "
+              "t interval)\n  gamma(q) over the q interval: "
               + ", ".join(f"{name} [{gamma_of_q(lo, p):.3f}, {gamma_of_q(hi, p):.3f}]" for name, p in ENDPOINT.items()))
     label = lambda key: "log2 lr {log2_peak}, batch {batch}".format(**json.loads(key))
     keys = list(curves)

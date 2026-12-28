@@ -1,4 +1,4 @@
-"""A larger and longer GPT-style run (todo P2.17b): width transfer of the engine's rules over longer runs, on a pre-norm
+"""A larger and longer GPT-style run: width transfer of the engine's rules over longer runs, on a pre-norm
 transformer and byte-level TinyStories.
 
 ``--sweep``: cosine-to-0 (5% warmup) over a log2 peak grid, per (width, depth, seed, T); one json line per run

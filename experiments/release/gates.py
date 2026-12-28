@@ -50,8 +50,9 @@ class Stage:
 
 
 STEP_PENDING = ("gate 2.1's step-conformance executor (the change across updates 1, 8, 16, 32 themselves on both "
-                "release models) and #418's finite-size prediction validated there at ±1/8 are not built: PROTOCOL "
-                "\"Gate 2.1, step conformance\", todo")
+                "release models) and the finite-size sign-crossover prediction validated there at ±1/8 "
+                "are not built: PROTOCOL "
+                "\"Gate 2.1, step conformance\"")
 GATES = {gate.number: gate for gate in (
     Gate("2.1", ("p-tolerance", "w-regret", "step-conformance", "w-slopes"), pending=STEP_PENDING),
     Gate("2.2", ("parity",)),

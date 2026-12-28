@@ -45,7 +45,7 @@ EXACT = ("tensor_engine/solve.py", "tensor_engine/exponents.py", "tensor_engine/
 EXACT_APIS = ("tensor_engine.exponents", "tensor_engine.solve", "tensor_engine.lp")    # their defs are exact values
 # frontend builder code: the one place names may become structure, and the code that reads the user's module
 FRONTEND = re.compile(r"tensor_engine/(frontend\w*|fx_\w+)\.py")
-ACCESSOR = "tensor_engine/read_log.py"   # the per-build read log builder code reads through (#443: Reads.view / .wrap)
+ACCESSOR = "tensor_engine/read_log.py"   # the per-build read log builder code reads through (Reads.view / .wrap)
 NUMERIC_ROOTS = {"torch", "numpy", "scipy"}       # execution / measurement libraries
 INEXACT_ROOTS = {"numpy", "scipy", "random", "statistics", "cmath"}    # float-valued libraries besides `math`
 DYNAMIC_TARGETS = NUMERIC_ROOTS | INEXACT_ROOTS | {"math", "builtins", "importlib"}
@@ -62,7 +62,7 @@ BUDGET = re.compile(r"#\s*budget:.*\bfindings (\d{4}-\d{2}-\d{2})\b")  # a state
 BOUNDARY = re.compile(r"#\s*boundary:\s*float(?:\s*—|\s+-)\s+(.+)")
 NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buffers"}
 READ_LOG_FORMS = {"__dict__", "_args", "_kwargs", "raw_modules"}     # attributes that reach around the read log
-# (path, method, form) -> why it may reach around the read log (agreed with #443's lead on #449)
+# (path, method, form) -> why it may reach around the read log
 READ_LOG_EXCEPTIONS = {
     ("tensor_engine/frontend.py", "_Builder.activation_module", "vars() keys"):
         "reads its module's setting names (and a default module's); each value it uses goes through the view",
@@ -123,18 +123,18 @@ RULES = {r.name: r for r in (
     Rule("broad-except", "an `except Exception` that does not re-raise turns an engine bug into a silent fallback"),
     Rule("swallow-except", "a handler turning a built-in error (a bug's signature) into a constant hides the bug"),
     Rule("getattr-default", "a getattr default on a rule-facing object silently fills in a missing hook or attr"),
-    Rule("attrs-default", "an `op.attrs.get(k, default)` fills a missing op attribute instead of refusing (#28)"),
+    Rule("attrs-default", "an `op.attrs.get(k, default)` fills a missing op attribute instead of refusing"),
     Rule("float-in-exact", "the exact layer computes in Fraction: a float, math or numpy value there is inexact"),
     Rule("mixed-boundary", "a `# boundary: float` def must be numeric throughout: an exact value inside it is mixed"),
     Rule("float-equality", "== / != against a float constant tests round-off, not the quantity"),
-    Rule("numeric-in-derivation", "theory-only engine: derivation may not execute numerics (#442 N1 used autograd)"),
+    Rule("numeric-in-derivation", "theory-only engine: derivation may not execute numerics (autograd included)"),
     Rule("derivation-imports-execution", "the derivation layer must import without torch or the executors"),
     Rule("star-import", "a star import binds names the resolver cannot see, so every rule reading them goes blind"),
     Rule("dynamic-import", "`__import__`, `importlib`, eval / exec and getattr on a library module hide what the code "
                            "reads"),
     Rule("role-from-name", "CONTRIBUTING.md: roles are derived from graph structure, never from names"),
     Rule("frontend-direct-read", f"builder code reads module state and fx node arguments only through {ACCESSOR}, "
-                                 "so the target replay sees every value it consumes (#443)"),
+                                 "so the target replay sees every value it consumes"),
     Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case (CONTRIBUTING.md), unless "
                           "its docstring says why the constant is the lattice top for every op (`Top:`) or names the "
                           "soundness probe refuting it wherever false (`Probed:`, tests/test_soundness.py)"),
