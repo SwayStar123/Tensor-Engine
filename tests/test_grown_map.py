@@ -26,7 +26,6 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.relative import Relative
 from tensor_engine.update_norms import ADAMUON, NOMINAL_SHAPE_RMS, NORMUON, Clipped, PostSecondMoment, UnitRMS
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer, update_config
-from tests.cached import cache
 
 EPS = sys.float_info.epsilon
 DOUBLE = dict(dtype=torch.float64)
@@ -237,19 +236,14 @@ def test_a_resolved_dual_keeps_its_rank_premise_through_wrappers(wide, wrap):
     assert not [i for i in d.issues if "outgrows its tested gain" in i]
 
 
-@cache
-def _ordinary_width(actual_rms):
-    direction = Dual(orthogonaliser="exact_polar")
-    optimizer = Chain(UnitRMS(direction, by="actual") if actual_rms else direction)
-    return optimizer, derive_for(_branch(), optimizer)
-
-
 @pytest.mark.parametrize("axis", ("fan_in", "fan_out"))
 @pytest.mark.parametrize("actual_rms", (False, True))
 def test_rank_retention_is_independent_of_axis_names_and_entry_normalization(axis, actual_rms):
     """Small resolved fans and entry normalization keep the same rank premise as ordinary width."""
-    optimizer, ordinary = _ordinary_width(actual_rms)
+    direction = Dual(orthogonaliser="exact_polar")
+    optimizer = Chain(UnitRMS(direction, by="actual") if actual_rms else direction)
     power = "1/10"
+    ordinary = derive_for(_branch(), optimizer)
     aliased = derive_for(_branch(axis=axis, power=power), optimizer)
     expected = (FULL_RANK_GRADIENT,)
     assert aliased.grown_operators == ordinary.grown_operators == {"W_a": expected, "W_b": expected}
