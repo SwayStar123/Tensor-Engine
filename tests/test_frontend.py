@@ -1585,8 +1585,8 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
 
     traced = trace(OffsetGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"})
     op = next(op for op in traced.graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
-                          multiplier=lambda operation: 3.0)
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4 ** len(dims), base_std={},
+                          unit=False, multiplier=lambda operation: 3.0)     # every dim here has 4 entries
     model = OffsetGain(4).double()
     model.gain = nn.Parameter(torch.full((4,), 3.0, dtype=torch.float64))
     x = torch.tensor([[1., -1., 1., -1.]], dtype=torch.float64, requires_grad=True)
