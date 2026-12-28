@@ -9,7 +9,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
-from tensor_engine.validate import _ratios_of, measure_first_step
+from tensor_engine.validate import _measure_first_steps, _ratios_of
 from tests.known_misses import listed
 from tests.step_constants_cases import hashed_seeds
 
@@ -176,10 +176,9 @@ def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
     optimizer = OPTIMIZERS[name]
     graph, derivation = _case_derivation(case, optimizer)
     _, base, depth = CASES[case]
-    runs = [measure_first_step(graph, optimizer, base, {"width": 1}, batch=batch, seq=seq, seed=seed,
-                               derivation=derivation, base_depth=depth).gain
-            for seed in hashed_seeds(seeds, SEED_BLOCK)]
-    return {key: np.array([run[key] for run in runs]) for key in runs[0]}
+    runs = _measure_first_steps(graph, optimizer, base, {"width": 1}, batch=batch, seq=seq,
+                                seeds=hashed_seeds(seeds, SEED_BLOCK), derivation=derivation, base_depth=depth)
+    return {key: np.array([run.gain[key] for run in runs]) for key in runs[0].gain}
 
 
 def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS, *, measured=None):

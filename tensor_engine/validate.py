@@ -6581,12 +6581,18 @@ def draw_inputs(model, batch: int, T: int, data=None) -> dict:
 
 def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                       base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                      init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple:
+                      init_law: InitLaw | str = InitLaw.GAUSSIAN, memo: rule_memo.OnceMemo | None = None) -> tuple:
     """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
-    model = GraphModel(graph, d, _unrefused(parameterize(d, optimizer)), shape, init_law=init_law).double()
+
+    def render():
+        return _unrefused(parameterize(d, optimizer))
+
+    rules = render() if memo is None else memo.call(
+        ("rules", id(d), id(optimizer)), (d, optimizer), render, remaining_steps=search_steps_remaining())
+    model = GraphModel(graph, d, rules, shape, init_law=init_law, _copy_memo=memo).double()
     return model, draw_inputs(model, batch, seq, data)
 
 
@@ -6730,11 +6736,20 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     return SpectralProbe(forward, backward)
 
 
+def _measure_first_steps(graph, optimizer, base, ratios, *, seeds, derivation: Derivation, **kwargs) -> list[StepMeasure]:
+    """A fixed graph, derivation and optimizer across draws. Share their terms, rendered rules and copy sites only."""
+    memo = rule_memo.OnceMemo()
+    with structural.scope():
+        return [measure_first_step(graph, optimizer, base, ratios, seed=seed, derivation=derivation,
+                                   _memo=memo, **kwargs) for seed in seeds]
+
+
 def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
                        eta: float = 1e-6, base_eps: float = DEFAULT_EPS,
                        base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
-                       init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
+                       init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN,
+                       _memo: rule_memo.OnceMemo | None = None) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
     `EngineOptimizer`), in float64 on the mean loss in absolute counts (`_record_pass`, as `step_constants` reads it).
     ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform);
@@ -6751,7 +6766,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     with structural.scope():        # after the derivation: the suite's derive cache serves it only outside a scope
         model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                           base_depth=base_depth, data=data, derivation=derivation,
-                                          init_independent_of=init_independent_of, init_law=init_law)
+                                          init_independent_of=init_independent_of, init_law=init_law, memo=_memo)
         masks = generator_states()
         outputs, rec, _ = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
         keys = {key: p for key, p in model.params.items() if p.grad is not None}
