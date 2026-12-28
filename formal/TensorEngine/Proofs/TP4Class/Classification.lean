@@ -11,7 +11,7 @@ open AbcParam
 noncomputable section
 
 /-- The displayed representative of UP with rate t [TP4:2532–2537, thm:uniformparam, with
-    b_l = 1/2 − r for every l ∈ [L+1]]. -/
+    b_l = 1/2 − t for every l ∈ [L+1]]. -/
 def uniform (L : ℕ) (t : ℝ) : AbcParam L where
   a := Fin.lastCases (motive := fun _ => ℝ) (1 / 2) (fun i => t - firstIndicator i / 2)
   b := fun _ => 1 / 2 - t
