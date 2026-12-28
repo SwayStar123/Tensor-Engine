@@ -32,6 +32,7 @@ class _Scope:
 
 
 _current = ContextVar("term_facts", default=None)
+_MISSING = object()
 
 
 @contextmanager
@@ -66,9 +67,10 @@ def fact(fn, *, graph=False):
             return fn(*args, **kwargs)
         key = (fn, *args)
         store = state.facts if graph else state.intrinsic
-        if key not in store:
-            store[key] = fn(*args)
-        return store[key]
+        value = store.get(key, _MISSING)
+        if value is _MISSING:
+            value = store[key] = fn(*args)
+        return value
     return lookup
 
 
@@ -77,18 +79,19 @@ def dependent(fn):
 
 
 def term_for(primitive, op):
-    from .rows import certified
     state = _current.get()
+    if state is not None and op in state.terms:
+        return state.terms[op]
+    from .rows import certified
     if state is None:
         return certified(op, primitive.defn(op))
-    if op not in state.terms:
-        state.observe(op)
-        old, state.binding = state.binding, True
-        try:
-            # certified's nested term_for stores the term as written; facts memoised there must not read its spelling
-            state.terms[op] = certified(op, primitive.defn(op))
-        finally:
-            state.binding = old
+    state.observe(op)
+    old, state.binding = state.binding, True
+    try:
+        # certified's nested term_for stores the term as written; facts memoised there must not read its spelling
+        state.terms[op] = certified(op, primitive.defn(op))
+    finally:
+        state.binding = old
     return state.terms[op]
 
 

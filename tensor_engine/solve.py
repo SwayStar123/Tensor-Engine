@@ -1869,17 +1869,24 @@ def _delta_readings(unattained: Unattained, op: Op, inputs: dict, params: dict, 
     changes ``inputs`` has there, and the roles of its claims no attained entry covers (`Unattained.gaps`)."""
     operands = rules.operands(op)
     same = rule_memo.token(a)
-    out = {}
-    for c in CHANNELS:
-        read = None if params[c] is None else tuple(getattr(params[c], k) is not None for k in _KINDS)
-        present = tuple(inputs[t][c] is not None for t in operands)
-        found = rule_memo.once(("symbolic delta", op, id(same), c, read, present), same, lambda: Symbolic().run(
-            op, "delta", c, a, None if read is None else ParamScales(*(sym(k) if on else None
-                                                                       for k, on in zip(_KINDS, read))), present))
-        claims = frozenset(claim for f in found or () for factor in f.factors for claim, _ in factor) - {"passthrough"}
-        absent = frozenset(n for n, on in zip(operand_names(op), present) if not on)
-        out[c] = found, unattained.gaps(op, "delta", claims, absent)
-    return out
+    reads = tuple(None if params[c] is None else tuple(getattr(params[c], k) is not None for k in _KINDS)
+                  for c in CHANNELS)
+    presents = tuple(tuple(inputs[t][c] is not None for t in operands) for c in CHANNELS)
+
+    def readings() -> dict:
+        out = {}
+        for c, read, present in zip(CHANNELS, reads, presents):
+            found = rule_memo.once(("symbolic delta", op, id(same), c, read, present), same, lambda: Symbolic().run(
+                op, "delta", c, a, None if read is None else ParamScales(*(sym(k) if on else None
+                                                                           for k, on in zip(_KINDS, read))), present))
+            claims = frozenset(claim for f in found or () for factor in f.factors for claim, _ in factor) - {
+                "passthrough"}
+            absent = frozenset(n for n, on in zip(operand_names(op), present) if not on)
+            out[c] = found, unattained.gaps(op, "delta", claims, absent)
+        return out
+    # all channels at once: what each reads is in the key (`Unattained.gaps` is memoised per object, kept alive)
+    return dict(rule_memo.once(("delta readings", op, id(same), id(unattained), reads, presents),
+                               (same, unattained), readings))
 
 
 def _role_gaps(readings: dict) -> bool:
