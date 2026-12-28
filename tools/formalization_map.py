@@ -982,6 +982,9 @@ ASSUMPTION_DISPOSITIONS = {
                                      "is read at the largest contribution where no witness (one consumer, strict "
                                      "dominance, fresh weights at init) shows the sum attained "
                                      "(`solve._state_consumer_sums`)"),
+    "parameter use-sum noncancellation": ("conditional modelling assumption — a shared parameter's gradient summed "
+                                          "over its uses is read at the largest use's contribution "
+                                          "(`solve._state_consumer_sums`)"),
     "attained score scale": ("conditional modelling assumption — attention's overlap read (attend_mean_plus_noise, "
                              "attention_score_scale_moment) attains its upper bound: the softmax remainder stays "
                              "below a fixed fraction of the linearised output's proved lower bound"),

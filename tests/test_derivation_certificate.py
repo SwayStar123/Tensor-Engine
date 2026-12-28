@@ -520,6 +520,38 @@ def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
     assert any("no attained gradient path" in w for w in refused.rejected.values())
 
 
+def _cancelling_uses():
+    """W read twice on h, once through a factor of -1: its two uses' gradient terms cancel exactly (W's gradient is
+    zero), though each is read at the size the engine gives W's gradient; V keeps the loss reading h."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h0 = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
+    h = g.act(g.linear(h0, n, "W_h"), "relu", name="h")
+    plus = g.add(g.linear(h, d_out, "W"), g.linear(h, d_out, "V"), "sum")
+    minus = g.scale(g.linear(h, d_out, "Wb", shared="W"), Mono.of(), "minus", base_factor=-1.0)
+    g.loss(g.add(plus, minus, "logits"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("premise, ops, params", [("parameter use-sum noncancellation", ("W", "Wb"), {"W"}),
+                                                  ("consumer-sum noncancellation", ("h",), {"W_in", "W_h"})])
+def test_a_gradient_summing_fixed_terms_is_attained_only_on_its_stated_noncancellation(premise, ops, params):
+    """W's two uses cancel (`_cancelling_uses`), yet its gradient is read at one use's: the engine states that its
+    uses' terms do not cancel, for W's uses only, and h's three consumers' likewise at h, for the parameters upstream
+    of it; the certificate attains an update through such a sum only on that premise (`Core/Gradient.lean`'s
+    `summed`)."""
+    d, (e,) = certificate.emit(lambda: derive_for(_cancelling_uses(), ADAM))
+    stated = next(s for s in d.stated if s.name == premise)
+    assert stated.at == (ops[0],) and {name for name, items in d.param_stated.items() if stated in items} == params
+    assert all(verdict == "certified" for verdict in certificate.check([e])[0].verdicts.values())
+    dropped = {f"stated {quote(premise, safe='')} {op}" for op in ops}
+    lines = [line for line in e.text.split("\n") if line not in dropped]
+    assert len(lines) == len(e.text.split("\n")) - len(ops)
+    refused = certificate.check([certificate.rebound(e, lines)])[0]
+    assert all("no attained gradient path" in verdict for verdict in refused.verdicts.values())
+
+
 @needs_core
 @pytest.mark.parametrize("fixed", [False, True])
 def test_a_norms_backward_passes_a_gradient_on_a_growing_group_and_its_stated_share(fixed):

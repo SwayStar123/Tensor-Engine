@@ -421,14 +421,25 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
         (← rs.paramActivation)
     pure ((List.range g.ins.length).map edge, use)
   let (pass, attains) := built.toOption.getD ([], none)
-  { ins := g.ins, out := g.out, param := g.param, loss := g.loss, grad := routeGrad c j g, pass, attains }
+  { ins := g.ins, out := g.out, param := g.param, loss := g.loss, grad := routeGrad c j g, pass, attains,
+    sends := g.sends, live := g.live }
 
 /-- The nodes of the update-attainment decision, one per op. -/
 def gradNodes (c : Cert) : List (Gradient.Node Source) := c.ops.mapIdx (gradNode c)
 
-/-- The parameters whose update the core shows attained (`Gradient.updateAttained`). -/
+/-- `premise`, stated for every op `sel` selects and not decided by the engine, as a source at the first. -/
+def summedSource (c : Cert) (premise : String) (sel : GOp → Bool) : Option (List Source) := do
+  let j ← c.ops.findIdx? sel
+  guard (c.ops.all fun g => !sel g || c.statedFor g.out premise)
+  guard (c.decided.lookup premise).isNone
+  pure [{ premise, site := some (j, .gradient) }]
+
+/-- The parameters whose update the core shows attained (`Gradient.updateAttained`): a tensor's sum over consumers on
+    `consumerSumPremise` stated at its op, a parameter's over uses on `useSumPremise` stated for its uses. -/
 def attainedUpdates (c : Cert) : List (String × List Source) :=
   let ns := gradNodes c
-  (ns.filterMap (·.param)).eraseDups.filterMap fun p => (Gradient.updateAttained ns p).map (p, ·)
+  let sum := fun t => summedSource c consumerSumPremise (·.out == t)
+  let useSum := fun p => summedSource c useSumPremise (·.param == some p)
+  (ns.filterMap (·.param)).eraseDups.filterMap fun p => (Gradient.updateAttained sum useSum ns p).map (p, ·)
 
 end TensorEngine.Core.Cert

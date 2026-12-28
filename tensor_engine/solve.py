@@ -105,7 +105,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensor, nondegenerate_read, propagation_start,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
+                          one_sided_gradient_coefficients, parameter_use_sum_noncancellation, previous_solve_fixed_point,
+                          readout_coherence, with_held)
 from .checks import Fired, Passed, Record
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
                      DerivationError, EngineBug, ScaleTooComplex)
@@ -5014,21 +5015,28 @@ def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
 
 def _state_consumer_sums(d: Derivation) -> None:
     """State `consumer_sum_noncancellation` on the parameters upstream of each tensor whose gradient sums several
-    contributions (`_backward_sweep` reads their largest) where no witness shows the sum attained: one contribution's
-    witnessed part (`bound_types.typed_run`, on an attained edge of an attained gradient) strictly above the others on
-    every axis either grows on (`_strictly_below`, `noncancel_strict_dominance`), or at init every contribution but one
-    through its own fresh sign-symmetric weight (`InitStructure.flip_sources`: `fresh_weight_conditioning_sum`), which
-    rests on `RANDOM_BACKWARD_INDEPENDENCE`, charged there."""
+    contributions (`_backward_sweep` reads their largest; a loss input's seed is one) where no witness shows the sum
+    attained: one contribution's witnessed part (`bound_types.typed_run`, on an attained edge of an attained gradient)
+    strictly above the others on every axis either grows on (`_strictly_below`, `noncancel_strict_dominance`), or at
+    init every contribution but one through its own fresh sign-symmetric weight (`InitStructure.flip_sources`:
+    `fresh_weight_conditioning_sum`), which rests on `RANDOM_BACKWARD_INDEPENDENCE`, charged there. Each is stated at
+    the tensor's op, where the certificate's attained gradient paths read it (`Core/Gradient.lean`'s `terms`). And
+    `parameter_use_sum_noncancellation` on each parameter several of whose uses pass it a gradient (`_param_grads`
+    reads their largest), stated for its uses (`Core/Gradient.lean`'s `uses`): no witness is decided there."""
     graph, a = d.graph, d.assumptions
     init = a.gradient_scale == GradientScale.INIT
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
     zero = {name for name, p in graph.params.items() if p.zero_init}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
-    found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
+    found: dict[Tensor, list[tuple[Op | None, Mono | None, Mono | None]]] = {t: [(None, None, None)]
+                                                                               for t in graph.loss_inputs}
+    uses: dict[str, list[Op]] = {}
     for op in graph.ops:
         g = d.grad.get(op.output.name)
         if g is None:
             continue
+        if op.param is not None and op.param.trainable and not op.attrs.get("parameter_detached"):
+            uses.setdefault(op.param.name, []).append(op)
         p = d.scales.get(op.param.name) if op.param is not None else None
         factor = (op.factor if op.factor is not None else d.evaluated_factors[op.output.name]) if op.has_factor else None
         xs = [scale(t) for t in op.inputs]
@@ -5045,7 +5053,9 @@ def _state_consumer_sums(d: Derivation) -> None:
     structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None}, a) if init else None
 
     def witness(parts) -> str | None:
-        """How the sum of ``parts`` is shown attained: "dominance", "fresh", or None."""
+        """How the sum of ``parts`` is shown attained: "dominance", "fresh", or None (a loss seed: none)."""
+        if any(op is None for op, _, _ in parts):
+            return None
         if any(lo is not None and all(_strictly_below(v, lo) for j, (_, v, _) in enumerate(parts) if j != i)
                for i, (_, _, lo) in enumerate(parts)):
             return "dominance"
@@ -5055,21 +5065,28 @@ def _state_consumer_sums(d: Derivation) -> None:
                  if op.param is not None and op.param.name in structure.flip_sources(op)]
         return "fresh" if len(fresh) >= len(parts) - 1 and len(set(fresh)) == len(fresh) else None
 
-    def charge(stated: Stated, tensors) -> None:
+    def charge(stated: Stated, params, ops) -> None:
         d.stated += (stated,) if stated not in d.stated else ()
-        for name in sorted({n for t in tensors for n in upstream[t]}):
+        for name in sorted(params):
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (stated,)))
-    upstream = {t.name: [n for n in upstream_params([t]) if n in d.params] for t, uses in found.items()
-                if len(uses) > 1}
+        for name in ops:
+            d.op_stated[name] = tuple(dict.fromkeys(d.op_stated.get(name, ()) + (stated,)))
+    upstream = {t.name: [n for n in upstream_params([t]) if n in d.params] for t, parts in found.items()
+                if len(parts) > 1}
     how = {t: witness(found[graph.tensors[t]]) for t, names in upstream.items() if names}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
-        charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)
+        charge(RANDOM_BACKWARD_INDEPENDENCE, {n for t in fresh for n in upstream[t]}, ())
     if open_sums := [t for t, w in how.items() if w is None]:
         def counted(name):
-            parts = found[graph.tensors[name]]
-            consumers = len({id(op) for op, _, _ in parts})
-            return name, f"{consumers} consumers" + ("" if consumers == len(parts) else f", {len(parts)} uses")
-        charge(consumer_sum_noncancellation([counted(name) for name in open_sums]), open_sums)
+            ops = [op for op, _, _ in found[graph.tensors[name]] if op is not None]
+            consumers = len({id(op) for op in ops})
+            seed = "a loss seed, " if len(ops) < len(found[graph.tensors[name]]) else ""
+            return name, seed + f"{consumers} consumers" + ("" if consumers == len(ops) else f", {len(ops)} uses")
+        charge(consumer_sum_noncancellation([counted(name) for name in open_sums]),
+               {n for t in open_sums for n in upstream[t]}, open_sums)
+    if shared := {name: ops for name, ops in uses.items() if len(ops) > 1 and name in d.params}:
+        charge(parameter_use_sum_noncancellation([(name, f"{len(ops)} uses") for name, ops in shared.items()]),
+               shared, [op.output.name for ops in shared.values() for op in ops])
 
 
 @dataclass(frozen=True, eq=False)

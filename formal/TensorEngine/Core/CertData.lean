@@ -642,6 +642,14 @@ def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
 /-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"
 
+/-- The premise that a tensor's gradient terms from several consumers do not cancel (`Gradient.terms`), stated at the
+    tensor's op (`assumptions.consumer_sum_noncancellation`). -/
+def consumerSumPremise : String := "consumer-sum noncancellation"
+
+/-- The premise that a parameter's gradient terms from several uses do not cancel (`Gradient.uses`), stated for its
+    uses (`assumptions.parameter_use_sum_noncancellation`). -/
+def useSumPremise : String := "parameter use-sum noncancellation"
+
 /-- `s` is a claim's `bwdPremise` (not a witness's) read at the backward edge of an op `marked` marks. -/
 def Source.lifted (marked : List Bool) (s : Source) : Bool :=
   s.premise == bwdPremise && s.claim.isSome &&

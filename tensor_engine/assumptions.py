@@ -534,15 +534,27 @@ ONE_SIDED = "one-sided gradient coefficients"
 
 
 def consumer_sum_noncancellation(sums) -> Stated:
-    """Gradients summed over several consumers with no witness of attainment (`solve._state_consumer_sums`: neither
-    strict dominance, `noncancel_strict_dominance`, nor fresh weights, `fresh_weight_conditioning_sum`); ``sums``:
-    (tensor, its consumer and use counts)."""
+    """Gradients summed over several consumers (a loss input's seed is one) with no witness of attainment
+    (`solve._state_consumer_sums`: neither strict dominance, `noncancel_strict_dominance`, nor fresh weights,
+    `fresh_weight_conditioning_sum`); ``sums``: (tensor, its consumer and use counts)."""
     return Stated("consumer-sum noncancellation",
                   "Each tensor's gradient sums its consumers' contributions and is read at the largest of them; no "
                   "witness shows the sum attained (one consumer, one contribution strictly above the others on every "
                   "axis, or at init every contribution but one through its own fresh sign-symmetric weight), so the "
-                  "reading assumes the contributions do not cancel it; where they do, the gradient and the "
-                  "coefficients read from it upstream are upper bounds.", **_sites(sums))
+                  "reading assumes the contributions do not cancel it, at any count (two equal and opposite ones "
+                  "cancel); where they do, the gradient and the coefficients read from it upstream are upper bounds.",
+                  **_sites(sums))
+
+
+def parameter_use_sum_noncancellation(uses) -> Stated:
+    """A parameter's gradient summed over its several uses (`solve._state_consumer_sums`); ``uses``: (parameter, its use
+    count)."""
+    return Stated("parameter use-sum noncancellation",
+                  "A parameter with several uses (shared or tied) has their gradient contributions' sum read at the "
+                  "largest of them, assuming they do not cancel it, at any count: two uses whose contributions are "
+                  "equal and opposite give a zero gradient (W x - W x). Where they cancel, its gradient and the lr, "
+                  "weight decay and eps read from it are upper bounds and its update is not attained.",
+                  **_sites(uses))
 
 
 # why a gradient is only an upper bound (`Derivation.unattained_grads`, by order: `solve._attained_by_order`): its

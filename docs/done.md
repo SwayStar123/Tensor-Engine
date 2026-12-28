@@ -3310,3 +3310,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   says whether its parameter is trained). The library carries its sources' digest (`core_sources`); `core` loads no
   other and the disk cache keys on it. What an op adds is read from its program (`Core/Sums.lean`), never sent.
   A noise source (the op line's `noise`) is refused, its draw and the trained scales required as variables.
+- **Fixed-count gradient sums rest on noncancellation (2026-12-28).** A parameter with several uses had its gradient read
+  at its largest use's with nothing stated (W x - W x: zero gradient, lr derived from Θ(1)), and the certificate
+  attained an update through one consumer or use of any sum. `Core/Gradient.lean` counts a tensor's gradient terms
+  (`terms`: loss seed, sending slots of reached ops) and a parameter's live uses (`uses`); a path through more than
+  one needs `consumer-sum noncancellation` stated at the tensor's op, an update `parameter use-sum noncancellation`
+  stated for the parameter's uses (`summed`, `attained_sound`, `updateAttained_sound`). The engine states the latter
+  on every parameter several uses pass a gradient, the former at each unwitnessed tensor's op (a loss seed counts).
+  The engine's dominance and fresh-weight witnesses are not in the core: paths through them are refused there.
