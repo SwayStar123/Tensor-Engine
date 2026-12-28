@@ -6252,6 +6252,7 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
     return assumptions, issues
 
 
+@structural.scope()
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """`_fill_derived` in one provenance scope (outside a derive: the graph's declared zero set), so its reads share one
     `init_provenance` per graph."""
