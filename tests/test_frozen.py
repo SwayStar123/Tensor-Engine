@@ -226,11 +226,13 @@ def test_stream_change_is_maximised_before_the_block_that_reads_it():
     the ops reading the stream. With a frozen embedding, upstream-first inside the representative block gave A its
     CLT init n^-1/2 (only the first block's input does not move), capping the stream's change at n^-1/2 (a lazy
     stack; logits n^-1/2 with a pretrained head). Maximising the stream's change first gives every A n^-1, B lr 1:
-    the logits change by O(1) and nothing is lazy, fresh or pretrained base alike, the same as pinning A's init."""
+    the logits change by O(1), fresh or pretrained base alike, the same as pinning A's init. Nothing is lazy on a fresh
+    base; on a pretrained one the frozen W_down's attained own change stays n^-1/2, which the derivation reports."""
     pinned = derive_for(adapter_stack(pretrained=True), ADAM, init={"W_up_A": n(width=-1), "W_down_A": n(width=-1)})
     for pretrained in (None, True):
         d = derive_for(adapter_stack(pretrained=pretrained), ADAM)
-        assert d.issues == [] and d.lazy() == {}
+        assert d.issues == [] and d.lazy() == d.unmet().get("non_lazy", {})
+        assert pretrained or d.lazy() == {}
         assert d.params["unembed"].sigma == n(width=-1)
         assert (d.params["W_up_A"].sigma, d.params["W_up_B"].mu) == (n(width=-1), Mono())
         assert d.delta["unembed"] == Mono() and d.delta["stream"] == Mono()
