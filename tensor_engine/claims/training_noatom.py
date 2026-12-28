@@ -75,7 +75,7 @@ TRAINING_NOATOM_SGD = Claim(
                "function of the Gaussian row, and the pre-activation is a nonzero linear functional of that state "
                "(x ≠ 0, `noAtom_zero`). Not covered: the hypothesis is sharp, not removable: if η |w_S| = 1 for a "
                "pattern that occurs, an atom can occur (d = 1, B = 1, ξ = 1, relu, η θ_0 = 1, η θ_1 = −1: "
-               "u_2 = 0 on the open set u_0 > 0, v_0 < u_0; `training_noatom_sgd_sharp`, also checked numerically). The "
+               "u_2 = 0 on the open set u_0 > 0, v_0 < u_0; `training_noatom_sgd_sharp`). The "
                "hypothesis is on the θ's as given; `training_batch_sgd_relu_limit` applies it to the limit loss "
                "gradients, `training_batch_sgd_relu_limit_bounded` gives a θ-free sufficient condition."),
     terms=(),
