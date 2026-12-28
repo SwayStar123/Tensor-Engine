@@ -6,7 +6,6 @@ update-RMS matching (`UnitRMS`), the Sinkhorn-balanced update (`Balanced`), and 
 import math
 from dataclasses import replace
 from fractions import Fraction
-from functools import cache
 
 import numpy as np
 import pytest
@@ -559,8 +558,7 @@ def test_sign_of_k_terms_has_a_kernel_top_singular_value():
         assert _op(_sign(torch.randn(size, size, generator=gen, dtype=torch.double))) <= 3 * math.sqrt(size)
 
 
-@cache
-def _modes_by_steps(k, degrees=2_000_001):
+def _lifted_modes(steps, k, degrees=2_000_001):
     """R_K(k) = sum over odd l of N(k, l) p_K(|lambda_l(k)|)^2 (`SIGN_TERM_COUNT`, T2/T5): Sign(M)'s normalised kernel
     eigenvalues |lambda_l| = Gamma(k/2) Gamma(l/2) / (pi Gamma((l + k)/2)), multiplicity N(k, l) = C(l + k - 1, k - 1) -
     C(l + k - 3, k - 1), through K Newton-Schulz steps."""
@@ -570,13 +568,7 @@ def _modes_by_steps(k, degrees=2_000_001):
     degree = np.arange(1, degrees, 2, dtype=float)
     eigenvalue = np.exp(gammaln(k / 2) + gammaln(degree / 2) - gammaln((degree + k) / 2)) / math.pi
     multiplicity = comb(degree + k - 1, k - 1) - comb(degree + k - 3, k - 1)
-    return {count: float(np.sum(multiplicity * newton_schulz_polynomial(eigenvalue, count) ** 2))
-            for count in (2, 3)}
-
-
-def _lifted_modes(steps, k):
-    # The million eigenvalues and multiplicities depend on k alone. Keep only the two scalar sums.
-    return _modes_by_steps(k)[steps]
+    return float(np.sum(multiplicity * newton_schulz_polynomial(eigenvalue, steps) ** 2))
 
 
 def test_newton_schulz_of_sign_lifts_a_width_independent_number_of_modes():
@@ -758,9 +750,8 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     graph = mlp()
     assert lrs(graph, NORMUON_ONE)["W_h1"] == lrs(graph, ADAM)["W_h1"] == -n
     full = Chain(UnitRMS(PostSecondMoment(Orthogonal(), "rows"), by="actual"))
-    full_lrs = lrs(graph, full)
-    assert full_lrs["W_h1"] == n * F(-1, 2) == lrs(graph, MUON_RMS)["W_h1"] == lrs(graph, ADAMUON)["W_h1"]
-    assert lrs(graph, NORMUON) == full_lrs        # NorMuon's default rank is "full"
+    assert lrs(graph, full)["W_h1"] == n * F(-1, 2) == lrs(graph, MUON_RMS)["W_h1"] == lrs(graph, ADAMUON)["W_h1"]
+    assert lrs(graph, NORMUON) == lrs(graph, full)        # NorMuon's default rank is "full"
 
 
 # ----- QK-Clip -------------------------------------------------------------------------------------------------------
