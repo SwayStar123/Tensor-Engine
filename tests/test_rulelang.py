@@ -166,8 +166,8 @@ def test_a_backward_entry_declares_its_regime_for_its_own_input(entry):
 @pytest.mark.parametrize("how", ["sign", "flat", "aligned"])
 def test_update_gains_state_the_tested_use_only_under_tested_use(how):
     """`UpdateGains` itself reads no assumption, in any direction; `OnTestedInput` reads the tested-use conditions of
-    its structure over a growing fan-in only: a sign update's noncancellation and P_eff, an aligned update's alignment
-    with its input, nothing for a flat one."""
+    its structure: a sign update's noncancellation and P_eff over a growing fan-in only, an aligned update's alignment
+    with its input at every fan-in (a width-free pairing's limit is undecided too), nothing for a flat one."""
     from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT, declared_positions
     from tensor_engine.claims.core import regimes_read
     expected = {"sign": [TESTED_USE_NONCANCELLATION, declared_positions(ONE)], "flat": [],
@@ -182,7 +182,7 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how):
     assert [r for _, r in log] == expected
     with regimes_read(1) as log:
         _forward(OnTestedInput(gains), [ONE])
-    assert log == []
+    assert [r for _, r in log] == (expected if how == "aligned" else [])
     assert expr(OnTestedInput(gains)) == expr(gains)         # Lean's model states no assumptions
     with pytest.raises(TypeError, match="not an UpdateGains"):
         OnTestedInput(Input(0))
