@@ -16,6 +16,7 @@ from torch import nn
 
 from tensor_engine.parameterization import factor_branches
 from tests import bands
+from tests.cached import copied
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
@@ -134,7 +135,8 @@ def test_graph_measurement_steps_at_the_given_betas(monkeypatch):
 
 def test_user_module_conformance_measures_the_attention_intermediates_of_a_fused_sdpa(gpt_case):
     build, traced, derivation, rules = gpt_case
-    result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM, ratios=(4, 8, 16), seeds=1)
+    result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM, ratios=(4, 8, 16), seeds=1,
+                                axes=["width"])
     prefix = "scaled_dot_product_attention_"
     assert {(q, prefix + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs")
             } <= measured(result["width"])
@@ -2285,6 +2287,7 @@ class PreNormStack(nn.Module):
 PRENORM_EXAMPLE = lambda model: (torch.randn(2, 4, model.blocks[0].up.in_features),)  # noqa: E731
 
 
+@copied
 def _prenorm_case():
     traced = trace(PreNormStack, PRENORM_EXAMPLE, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
                    objective=CROSS_ENTROPY)
@@ -2670,12 +2673,17 @@ ONE_BLOCK_EXAMPLE = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
 STREAM = stack_stream("blocks")
 
 
-def _stream_start_run(cls, ratios, steps):
-    """(derivation, rules, `_module_measure`'s result) of ``cls`` along depth from one block, at one seed."""
+@copied
+def _stream_start_case(cls):
     traced = trace(cls, ONE_BLOCK_EXAMPLE, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive_for(traced.graph, ADAM)
     assert _structural_zeros(derivation.graph)("delta", STREAM)
-    rules = parameterize(derivation, ADAM)
+    return traced, derivation, parameterize(derivation, ADAM)
+
+
+def _stream_start_run(cls, ratios, steps):
+    """(derivation, rules, `_module_measure`'s result) of ``cls`` along depth from one block, at one seed."""
+    traced, derivation, rules = _stream_start_case(cls)
     return derivation, rules, _module_measure(cls, ONE_BLOCK_EXAMPLE, traced, derivation, rules, ADAM, "depth", ratios,
                                               base_lr=1e-3, base_eps=BASE_EPS, base_betas=DEFAULT_BETAS, seeds=1,
                                               steps=steps, device="cpu", stack_sizes={"depth": 1})

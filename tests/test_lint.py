@@ -85,6 +85,17 @@ def _deep_fading_derivation(tied):
     return derive_for(deep_transformer(branch_scale=L32, tied_depth=tied), ADAM)
 
 
+def test_a_tensor_with_no_attained_change_is_not_shown_to_learn():
+    """An attained-compared tensor with no attained change (`Derivation.lazy`'s None) is named not shown to learn,
+    not given a change scale."""
+    d = derive_for(mlp(), ADAM)
+    d = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": None},
+                            attained_delta={**d.attained_delta, "W_h1": None})
+    (found,) = linting._lazy(d.graph, d)
+    assert (found.params, found.scaling) == (("W_h1",), "no attained change per step")
+    assert found.reason == "W_h1 are not shown to learn: no part of their per-step change is attained"
+
+
 def test_blocks_fading_with_depth():
     """A fixed residual factor L^-3/2 with O(1) branches: the L blocks are L^-1 of the stream at init (CLT) and at most
     L^-1/2 per step (coherent), so they vanish from the trained stream. One finding per residual, naming its branch's

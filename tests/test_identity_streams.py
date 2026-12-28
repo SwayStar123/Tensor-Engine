@@ -55,7 +55,9 @@ def post_norm():
 
 
 def summary(d):
-    return {name: (p.sigma, p.mu) for name, p in d.params.items()}, sorted(s.name for s in d.stated)
+    """The coefficients, the statements (with the tensors each covers) and the statements each rule rests on."""
+    return ({name: (p.sigma, p.mu) for name, p in d.params.items()}, sorted(map(repr, d.stated)),
+            {name: sorted(s.name for s in stated) for name, stated in d.param_stated.items()})
 
 
 @pytest.mark.parametrize("make", [lambda: stream_graph("ngpt"), lambda: stream_graph("mixed"), post_norm,
@@ -72,7 +74,8 @@ def test_a_mapped_stream_carries_nothing(make, monkeypatch):
 
 
 def test_an_identity_stream_carries_its_start_change(monkeypatch):
-    """The control: the plain stack's norm reads its start's change, and without it the derivation moves."""
+    """The control: the plain stack's norm reads its start's change, and without it the derivation moves (here its
+    statements: the start's change carried to ``pre`` rests on its noncancellation, on the embedding's rule)."""
     derived = derive_for(stream_graph("plain"), ADAM)
     monkeypatch.setattr(roles, "identity_streams", lambda graph: frozenset())
     assert derived.carried_reads == {"pre": "stream"}

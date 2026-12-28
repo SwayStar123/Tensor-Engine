@@ -3,6 +3,7 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Schedules.lean` checks they use no
    `sorry`. -/
 import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
 import Mathlib.Analysis.SpecificLimits.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
@@ -81,12 +82,19 @@ theorem sde_fixed_mean_response_scaling_holds : sde_fixed_mean_response_scaling 
   congr 1
   ring
 
-theorem sde_fixed_integrated_covariance_identity_holds : sde_fixed_integrated_covariance_identity :=
-  ⟨fun _ _ => by ring, fun _ _ _ _ => by ring⟩
+theorem sde_fixed_integrated_covariance_identity_holds : sde_fixed_integrated_covariance_identity := by
+  refine ⟨fun _ _ _ _ => by ring, fun _ _ _ => by ring, fun _ _ _ _ _ _ => by ring, ?_⟩
+  intro φ p a b h
+  have near : (fun x : ℝ => φ ((1 + x) * a) ((1 + x) * b)) =ᶠ[nhds 0] fun x => (1 + x) ^ p * φ a b := by
+    filter_upwards [Ioi_mem_nhds (show (-1 : ℝ) < 0 by norm_num)] with x hx
+    exact h _ (by linarith [Set.mem_Ioi.mp hx])
+  have shift : HasDerivAt (fun x : ℝ => 1 + x) 1 0 := by simpa using (hasDerivAt_id (0 : ℝ)).const_add 1
+  have power := (shift.rpow_const (p := p) (Or.inl (by norm_num))).mul_const (φ a b)
+  exact (by simpa using power : HasDerivAt (fun x : ℝ => (1 + x) ^ p * φ a b) (p * φ a b) 0).congr_of_eventuallyEq near
 
 theorem sde_fixed_integrated_covariance_scaling_holds : sde_fixed_integrated_covariance_scaling := by
-  intro N r v hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_sub hN]
+  intro N r b s v hN
+  simp only [← Real.rpow_sub hN, ← Real.rpow_add hN, rpow_sq_eq hN]
   congr 1
   ring
 

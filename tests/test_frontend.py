@@ -4463,6 +4463,61 @@ def test_runtime_attention_masks_reject_naming_their_input(how, node, inputs):
     assert str(error.value) == f"{node}: {runtime_mask_reason(inputs)}"
 
 
+class _OffsetMask(nn.Module):
+    """One-head token attention masked to the keys at offsets [0, w) behind each query (``route``: SDPA's mask or a
+    masked_fill before the softmax); w unbounded (causal), a literal, the batch extent (read as a shape or summed from
+    batch copies), half the length, or half the length plus 2 as a tensor counted from the positions (6 at length 8;
+    the cut length's mask, causal on 4 keys, is the prefix of that window)."""
+
+    def __init__(self, width, w, route):
+        super().__init__()
+        self.w, self.route = w, route
+        self.embed = nn.Embedding(16, width)
+        self.proj = nn.Linear(width, 3 * width)
+        self.out = nn.Linear(width, 16)
+        self.register_buffer("one", torch.ones(1))
+
+    def forward(self, tokens):
+        q, k, v = self.proj(self.embed(tokens)).chunk(3, dim=-1)
+        batch, length = tokens.shape
+        positions = torch.arange(length)
+        offsets = positions[:, None] - positions[None, :]
+        w = {"causal": lambda: None, "literal": lambda: 2, "shape": lambda: batch,
+             "copies": lambda: self.one.expand(batch, 1, 1).sum(0), "half": lambda: length // 2,
+             "half_plus": lambda: (positions.amax() + 1) // 2 + 2}[self.w]()
+        visible = offsets >= 0 if w is None else (offsets >= 0) & (offsets < w)
+        if self.route == "sdpa":
+            return self.out(F.scaled_dot_product_attention(q, k, v, attn_mask=visible))
+        scores = (q @ k.transpose(-1, -2)).masked_fill(~visible, float("-inf"))
+        return self.out(scores.softmax(-1) @ v)
+
+
+def _offset_mask(w, route, length=8):
+    return trace(lambda width: _OffsetMask(width, w, route), lambda _m: (torch.randint(0, 16, (2, length)),), (8, 16),
+                 {"tokens": "BT"})
+
+
+@pytest.mark.parametrize("route", ["sdpa", "masked_fill"])
+@pytest.mark.parametrize("length", [8, 3])
+def test_a_mask_reading_its_positions_only_is_certified(route, length):
+    """A mask is certified by `extent_free` before its law is read: one depending on the length only through its own
+    query and key positions traces as its law. At length 3 the cut replay's mask is 1 x 1, the law at one position,
+    not a broadcast of the recorded 3 x 3."""
+    traced = {w: _offset_mask(w, route, length).graph.ops for w in ("causal", "literal")}
+    assert next(op for op in traced["causal"] if op.kind == "softmax").attrs["mask"] == "causal"
+    assert next(op for op in traced["literal"] if op.kind == "keymask").attrs["count"] == 2
+
+
+@pytest.mark.parametrize("route", ["sdpa", "masked_fill"])
+@pytest.mark.parametrize("w, extent", [("shape", "batch"), ("copies", "batch"), ("half", "position"),
+                                       ("half_plus", "position")])
+def test_a_mask_reading_another_extent_refuses_naming_it(route, w, extent):
+    """A window as wide as the batch, or half the length, is no fixed-width window: its traced width would be baked
+    in as Θ(1). The prefix kept by the cut does not see half the length plus 2; the law at a grown length does."""
+    with pytest.raises(FrontendError, match=f"is computed from the runtime {extent} extent"):
+        _offset_mask(w, route)
+
+
 def test_masks_not_computed_from_runtime_input_values_pass_the_check():
     """Masks from a runtime input's shape or a fixed buffer, runtime inputs that reach the scores only through the
     queries and keys or as a raw key, Q-K norms and softcapping are not runtime masks; a learned score bias gets its own
@@ -5860,6 +5915,7 @@ class BucketBias(nn.Module):
                     .permute(0, 3, 1, 2),
                     "indexed": lambda: self.rel.weight[bucket].permute(2, 0, 1).unsqueeze(0),
                     "scaled": lambda: bias * 2, "finite": lambda: torch.where(causal, bias, -1e4),
+                    "rolled": lambda: torch.roll(bias, B, -1),
                     "parameter": lambda: bias + self.out.weight[0, 0],
                     "batch": lambda: self.rel(bucket.expand(B, T, T) % torch.arange(1, B + 1)[:, None, None])
                     .permute(0, 3, 1, 2),
@@ -5974,6 +6030,13 @@ def test_a_score_bias_row_is_read_by_the_whole_batch():
     assert op.attrs["uses"] == Mono.of(batch=1) == param_geometry(traced.graph)["rel.weight"].uses
 
 
+def test_a_gathered_table_moved_by_the_batch_extent_refuses_naming_it():
+    """A scalar operand of an op on a gathered table is certified like its tensor operands: the traced shift would be
+    baked in."""
+    with pytest.raises(FrontendError, match="is computed from the runtime batch extent"):
+        _bucket_trace("rolled")
+
+
 def test_score_bias_rows_must_not_scale():
     with pytest.raises(FrontendError, match="the rows of a gathered score bias must be a fixed count, not scale"):
         trace(lambda width: BucketBias(width, "sdpa", buckets=width // 2), _bucket_example, (8, 16),
@@ -5986,7 +6049,7 @@ def test_score_bias_rows_must_not_scale():
     ("scaled", "mul: an op on a parameter table read at a fixed index table must copy its entries"),
     ("finite", "scaled_dot_product_attention: a score bias with finite fixed entries"),
     ("parameter", "add: a parameter table read at a fixed index table .* enters the network only added to attention"),
-    ("batch", "scaled_dot_product_attention: a gathered table whose entries vary along batch"),
+    ("batch", "rel_1: mod is computed from the runtime batch extent"),
     ("as_value", "scaled_dot_product_attention: a parameter table read at a fixed index table .* enters the network"),
     ("keywords", "scaled_dot_product_attention: scaled_dot_product_attention's query, key and value passed by keyword"),
 ])

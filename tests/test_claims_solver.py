@@ -85,6 +85,7 @@ def _core_verdict(fixed_point):
     return core.request("solver\n" + "\n".join(sc._fixed_point_lines(fixed_point)))
 
 
+@pytest.mark.generated("tp4 fixture")
 @pytest.mark.parametrize("name", tp4_fixture.CERTIFIED)
 def test_tp4_fixture_is_the_engines(name):
     """The TP4 claims' MlpSgd width LP certificate (a generated Lean fixture) is what the engine's solve gives now."""

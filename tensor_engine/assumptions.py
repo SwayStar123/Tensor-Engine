@@ -41,7 +41,7 @@ class Structure(Choice):
 
 
 class Coherence(Choice):
-    """How a sum of K terms of size 1 adds up (`rules.sum_gains`); a fraction beta (`Beta`) is the fourth kind."""
+    """How a sum of K terms of size 1 adds up (`rules.sum_gains`); a fraction beta (`Beta`) is the third kind."""
     ALIGNED = "aligned"           # correlated terms (LLN): K
     INDEPENDENT = "independent"   # independent terms (CLT): sqrt(K)
 
@@ -798,6 +798,26 @@ VANISHING_Z_DOT = Stated(
     "(`docs/papers/tp3.md` 9b). Decided at a use whose W is a random draw x does not depend on, x not grown from a "
     "zero init (`measurable.independent_where_read`): there the reading is exact.",
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
+)
+
+SMOOTH_ZDOT_INPUT = Stated(
+    "smooth Z-dot input",
+    "The input x of a use of W after its other side is a continuous function of h = k' W u (and of parts independent "
+    "of W), with dx_i/dh_i existing off a countable set of each line (relu's kink included), x and dx_i/dh_i "
+    "polynomially bounded: Stein's lemma in each entry of W gives its Z-dot term's mean (claims.TRANSPOSE_REUSE_STEIN). "
+    "Read as y's u-component to Theta it also needs sum_i E[dx_i/dh_i] not to cancel and <h, x> to concentrate on "
+    "its mean: proved for x coordinatewise in h (independent rows), premised where x reads h through other layers.",
+)
+
+ZDOT_OWN_TERM = Stated(
+    "Z-dot own term",
+    "A use of W after its other side carries each vector u fed there times k k' s^2 sum_i E[dx_i/dh_i] (x its input, "
+    "h = k' W u): its mean at every width for Gaussian W where one vector was fed, it reads no W and x reads W only "
+    "through W u, for u and x's map fixed or drawn independently of W (claims.TRANSPOSE_REUSE_STEIN). With several "
+    "fed vectors, a fed vector reading W, x reading W through another use, or a uniform or orthogonal init "
+    "(`init_law`, restated there) it is Yang's Z-dot, exact only in the width limit (`docs/papers/tp3.md`), and the "
+    "engine pairs each fed vector with the rows' largest scale: an upper bound.",
+    special_cases=("transpose_reuse_stein",),
 )
 
 UNDRAWN_INIT_READING = Stated(
@@ -3085,7 +3105,8 @@ class Assumptions:
             if any(not dims or not all(isinstance(d, str) for d in dims) for _, dims in entries):
                 raise ValueError("init_coherent entries name an output tensor and a nonempty tuple of dim names")
             put("init_coherent", entries)
-        for name in ("across_overlaps", "mean_collisions", "hidden_diagonals", "broadcast_means", "init_coherent"):    # one entry per output (as Lean reads)
+        for name in ("across_overlaps", "mean_collisions", "hidden_diagonals", "broadcast_means", "init_coherent",
+                     "structures", "activation_alignments"):    # one entry per output or parameter (as Lean reads)
             names = [getattr(output, "name", output) for output, _ in getattr(self, name) or ()]
             duplicates = sorted(output for output in set(names) if names.count(output) > 1)
             if duplicates:
@@ -3204,8 +3225,13 @@ CENTRED_RESPONSE_LAW = Stated(
     "linear in the force with nonzero susceptibility at its states' scales, its integrated covariance is nonzero at "
     "the scale below and the limit theorem holds, then a readout of grade p_a in its filtered state f = b + gamma + "
     "v/2 (gamma its filter's DC-gain exponent, v its squared-weight ratio's) and p_b in states at b has m = A + gamma "
-    "+ (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, Gamma = 2 q b), and "
-    "matching requires 2m - Gamma = h.",
+    "+ (p_a - 1) f + p_b b and, by the delta method at that state, Gamma <= 2 (p_a f + p_b b - b + s) - v, s the "
+    "step's noise sigma B^-1/2 and b the dominant moment (on a fixed clock m = A + (q - 1) b, Gamma <= 2 (q - 1) b + "
+    "2 s). Noise-dominated (b = s) it is an equality, Gamma = 2 (p_a f + p_b b) - v. Mean-dominated (b = A) it is one "
+    "iff the readout's first-order noise response at the mean state has a nonzero DC gain chi: by Euler chi = "
+    "(p_a + p_b) phi / A for an entrywise readout, zero at total grade 0 (zero-eps Adam, sign), where only the bound "
+    "holds and the drift alone is matched. Matching requires 2m - Gamma = h, which the equality gives at every b on "
+    "the iso-horizon family: 2m - Gamma = 2 (A - s).",
 )
 
 

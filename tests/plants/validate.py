@@ -156,6 +156,10 @@ def _mlp_conformance(mutated: bool) -> list[Check]:
         return conformance(M.mlp(), ADAM, "width", **MLP_KWARGS)
 
 
+_MISS = Deviation("param", "W", UPPER, "measured below")       # a known miss and a derived offset
+_OFFSET = Deviation("param", "W", UPPER, "derived below", offset=-0.5, derived=True)
+
+
 def _case_measure(mutated: bool = False, edit=lambda data: data, graph=M.mlp) -> list[Check]:
     with _shifted(mutated, edit):
         return ConformanceCase(graph, MLP_SIZES, kwargs=tuple(MLP_KWARGS.items())).measure("width", ADAM)
@@ -395,8 +399,13 @@ PLANTS = {
         Plant(lambda: _zeros("not executed"), lambda: _zeros([((torch.ones(2),), None, None)])),
         Plant(lambda: _zeros([((torch.ones(2),), None, None), ((torch.tensor([1.0, 0.0]),), None, None)]),
               lambda: _zeros([((torch.ones(2),), None, None)]))),
-    "tensor_engine.validate:ConformanceCase.__post_init__": Plant(
-        lambda: ConformanceCase(M.mlp, 0.75), lambda: ConformanceCase(M.mlp, MLP_SIZES), raises=ValueError),
+    "tensor_engine.validate:ConformanceCase.__post_init__": (
+        Plant(lambda: ConformanceCase(M.mlp, 0.75), lambda: ConformanceCase(M.mlp, MLP_SIZES), raises=ValueError),
+        Plant(lambda: ConformanceCase(M.mlp, MLP_SIZES, known=(_OFFSET,)),
+              lambda: ConformanceCase(M.mlp, MLP_SIZES, known=(_MISS,)), raises=ValueError)),
+    "tensor_engine.validate:ConformanceCase.deviations": Plant(
+        lambda: ConformanceCase(M.mlp, MLP_SIZES, derived=lambda: (_MISS,)).deviations(),
+        lambda: ConformanceCase(M.mlp, MLP_SIZES, derived=lambda: (_OFFSET,)).deviations(), raises=ValueError),
     "tensor_engine.validate:ConformanceCase.measure": (
         Plant(lambda: _case_measure(True), _case_measure, fired=_mlp_fired, silent=MLP_CLEAN),
         Plant(lambda: _case_measure(edit=DROPPED), _case_measure, raises=ValueError),

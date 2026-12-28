@@ -91,7 +91,7 @@ def feeds (c : Cert) (i k : Nat) : Option String := do
 
 /-- A require may come from any variable's recipe. -/
 def candidates (c : Cert) (rs : List Replay) (own : Option Nat) (k : Nat) : List (Checked Demand) :=
-  let vars := own.elim (List.range c.vars.length) fun i => [i]
+  let vars := own.elim (List.range c.vars.size) fun i => [i]
   vars.flatMap fun i => match feeds c i k with
     | some kind => demands lowerCall c rs i kind k
     | Option.none => []
@@ -250,7 +250,7 @@ def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r
 
 /-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
 def divisorPremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : List Source :=
-  let used := (List.range c.calls.length).flatMap fun k =>
+  let used := (List.range c.calls.size).flatMap fun k =>
     (candidates lowerCall c rs Option.none k).filterMap Except.toOption
   let roots := used.flatMap fun d =>
     (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e => (c.vars[e.1]?).map (·.2)
@@ -282,8 +282,40 @@ def slotEntries (c : Cert) (rs : List Replay) (ss : Scales) (i : Nat) (kind : St
 
 /-- Capped variable `i`'s rows: its bound, and each owning op's rows from its calls in each of `callChannels`. -/
 def varEntries (c : Cert) (rs : List Replay) (ss : Scales) (i : Nat) (kind : String) : List Entry :=
-  .ok (s!"the bound of variable {i}", ⟨[(i, 1)], 0⟩) :: (List.range c.ops.length).flatMap fun j =>
-    if (c.ops[j]?).any (ownedBy c · i) then (callChannels kind).flatMap (slotEntries lowerCall c rs ss i kind j) else []
+  .ok (s!"the bound of variable {i}", ⟨[(i, 1)], 0⟩) :: c.ops.zipIdx.flatMap fun (g, j) =>
+    if ownedBy c g i then (callChannels kind).flatMap (slotEntries lowerCall c rs ss i kind j) else []
+
+/-- Why op `j` rightly has no variable of capped `kind` is not shown (`none`: it has one, or its one recipe call in each
+    of the kind's channels replays to no term of it: `solve._bound_var` makes none). -/
+def absentKind (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (kind : String) : Option Rejection :=
+  if (varOf c kind g.out).isSome then Option.none else
+    (callChannels kind).findSome? fun channel => match recipeCalls c kind j channel with
+      | [] => some ⟨"missing variable",
+          s!"{g.out} has no variable {kind}, and no call of op {j} in channel {channel} shows it has no term"⟩
+      | ks => ks.findSome? fun k => match rs.getD k (.error (.other s!"no call {k}")) with
+        | .ok rp => if (inChannels (channelsOf kind) rp).isEmpty then Option.none else
+            some ⟨"missing variable", s!"call {k} has a term of {kind}[{g.out}], which is no variable"⟩
+        | .error e => some (e.prefixed s!"{g.out} has no variable {kind}; call {k}: ")
+
+/-- The variables the op lines alone show the certificate lacks: a parameter exponent (`Cert.unnumbered`), a noise
+    source's draw and the trained scales, a stream's two changes. A missing variable is a term the rows never bound, or
+    an exponent read as frozen or zero. -/
+def lacking (c : Cert) : List Rejection :=
+  (c.unnumbered.eraseDups.map fun v => ⟨"missing variable", s!"the graph's exponent {v} is no variable"⟩) ++
+  -- a noise source: its channel's rows are not rebuilt, and its draw and every trained scale are variables
+  (c.ops.flatMap fun g => g.noise.elim [] fun ch =>
+    ⟨"noise channel", s!"{g.out} injects {ch}, whose rows the checker does not rebuild"⟩ ::
+      ((("N" ++ ch, g.stream.getD g.out) :: c.ops.map fun o => ("T", o.out)).filter fun (k, o) =>
+        (varOf c k o).isNone).map fun (k, o) => ⟨"missing variable", s!"the graph's exponent {k}[{o}] is no variable"⟩) ++
+  c.ops.flatMap fun g => ["Sprop", "S"].filterMap fun kind =>
+    if g.stream.all fun s => (varOf c kind s).isSome then Option.none
+    else some ⟨"missing variable", s!"the stream of {g.out} has no variable {kind}"⟩
+
+/-- The forward scales and changes (outside a stream) the certificate lacks, by its calls (`absentKind`). -/
+def absent (c : Cert) (rs : List Replay) : List Rejection :=
+  c.ops.zipIdx.flatMap fun (g, j) =>
+    ("F" :: if g.stream.isSome then [] else ["Dshared", "Dlocal", "Dprop", "Dprop_grown"]).filterMap
+      (absentKind c rs j g)
 
 /-- A mapped parameter's step bound `mu ≤ 0` (none for a frozen one). -/
 def mappedEntries (c : Cert) (g : GOp) : List Entry :=
