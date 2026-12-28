@@ -6,9 +6,10 @@
    (`sweep_least`). The step lines do not depend on the point's exact-minimum coordinates (`stepLines_minima`: the
    solve's verdicts, steps and pins and the certificate's other fields, its limit mask among them, held fixed), so
    `vars` lists no minimum. A re-derived gradient's lookup-led averages read from both sides have a lookup reaching
-   their normed sum's replayed forward scale (`gradOf_led`, `ledFault_sound`): `F` at `x*` only picks which averages
-   are tried both sides. Not
-   proved: that they equal the lines re-derived at `x*` itself, minima uncleared; that the rebuilt rows are the
+   their normed sum's replayed forward scale (`gradOf_led`, `ledFault_sound`, both definitional): `F` at `x*` only
+   picks which averages are tried both sides. Not proved: that `c.needed d.ops` covers every two-sided decision the
+   gradient or its scales use, that `ss[x]` bounds the sum's true scale, the Gram law's link to the lookups' scale,
+   that they equal the lines re-derived at `x*` itself, minima uncleared; that the rebuilt rows are the
    engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that
    `vars` lists every other variable read (`readVars`), that a row which did not rebuild cannot reach a certified
    gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims themselves
