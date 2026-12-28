@@ -561,9 +561,15 @@ def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
     assert report.reads and all(premise in ps for _, ps in report.reads.values())
     lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token(premise)]]
     refused = plants._checked(lines, accept, rebound=True, of=lambda: e)
-    # without it the update's rows bind x* only: a row resting on them is refused, no read rests on the premise
-    assert all(premise not in ps for _, ps in refused.reads.values())
+    # without it the update's rows bind x* only: the coefficients below the gate still certify, on no read of the
+    # premise; a row resting on the update is refused, and so is every coefficient weighing one
+    reads = {str(v): ps for v, ps in refused.reads.items()}
+    verdicts = {str(v): w for v, w in refused.verdicts.items()}
+    assert {"sigma[embed]", "mu[embed]"} <= reads.keys() and "mu[b]" not in reads
+    assert all(premise not in ps for _, ps in reads.values())
     assert any("no attained gradient path" in w for w in refused.rejected.values())
+    if fn == "bounded_decay":
+        assert "mu[a]" not in reads and "no attained gradient path" in verdicts["mu[a]"]
 
 
 @needs_core

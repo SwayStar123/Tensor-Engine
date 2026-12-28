@@ -313,13 +313,14 @@ def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r
     | Option.none => (needed, used)
   (used.filter c.statedAny).eraseDups
 
-/-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
+/-- The solve depends on the forward calls behind every divisor, even when its dual does not, and on its facts'
+    paths (`Demand.fact`). -/
 def divisorPremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : List Source :=
   let used := (List.range c.calls.size).flatMap fun k =>
     (candidates lowerCall c rs Option.none k).filterMap Except.toOption
   let roots := used.flatMap fun d =>
     (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e => (c.vars[e.1]?).map (·.2)
-  ((scalePremises c rs ex roots).map fun premise => { premise }) ++ used.flatMap (·.path)
+  ((scalePremises c rs ex roots).map fun premise => { premise }) ++ (used.filter (·.fact)).flatMap (·.path)
 
 /-- Move a divisor's contribution to the bound. -/
 def substitute (c : Cert) (ss : Scales) (own : Option Nat) (r : Row) : Row :=
