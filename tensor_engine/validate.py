@@ -629,12 +629,12 @@ def _ratios(axis: str, ratio: float) -> dict:
 
 
 # The base eps relative to the position-summed loss's gradient at the run's base seq (calibrated at batch 1 x 1
-# position: SOAP's rank-one step norm is 1.7-2.0 at 1e-6 and 1.000 at 1e-4, widths 64-1024), i.e. base_eps / seq on the
-# mean loss, times each rule's eps exponent. Small enough to leave every rule's damped quantity alone, but well above
-# float32's unit roundoff (1.2e-7) relative to it: a damping below the arithmetic's noise is not resolved. SOAP at a
-# rank-one gradient needs it: the float32 gradient is rank one only to ~1e-7 relative and the rotation adds ~1e-7
-# ||G||_F per coordinate; Adam in the rotated basis makes every such noise coordinate above eps O(1) or larger, so at
-# eps / ||G||_F ~ 1e-13 the step is dense and huge.
+# position: SOAP's rank-one step norm is 1.1-1.3 at width 64 rising to 1.7-2.0 at 1024 at 1e-6, 1.000 at 1e-4), i.e.
+# base_eps / seq on the mean loss, times each rule's eps exponent. Small enough to leave every rule's damped quantity
+# alone, but well above float32's unit roundoff (1.2e-7) relative to it: a damping below the arithmetic's noise is not
+# resolved. SOAP at a rank-one gradient needs it: the float32 gradient is rank one only to ~1e-7 relative and the
+# rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes every such noise coordinate above eps O(1)
+# or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
 BASE_EPS = 1e-4
 DEFAULT_RATIOS = (1, 2, 4)
 STACK_RATIOS = (2, 4, 8)        # a stack's ratios of a base depth of 1: from 2 blocks (`module_conformance`)

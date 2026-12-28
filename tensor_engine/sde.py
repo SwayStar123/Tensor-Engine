@@ -338,10 +338,11 @@ SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
     "The filter clocks scale with the horizon (1 - beta_i = c_i B/D) and the bias-corrected state converges jointly "
     "with the parameters from its zero init, entrance included: d theta = -c (M/g1)/(sqrt(V/g2) + e) dt - l theta dt, "
-    "dM = c1 (F - M) dt + c1 Sigma^1/2 dW, dV = c2 (diag Sigma - V) dt, g_i = 1 - exp(-c_i t), M0 = V0 = 0; proved on "
-    "paper for Adam with eps co-scaled (fixed e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz "
-    "Sigma^1/2 and uniform fourth moments, for sign with Sigma_ii >= lambda > 0 (a separate derivation, refereed); "
-    "assumed for other readouts (a dominant eps's linear one included).",
+    "dM = c1 (F - M) dt + c1 Sigma^1/2 dW, dV = c2 (diag Sigma - V) dt, g_i = 1 - exp(-c_i t), M0 = V0 = 0 (sign "
+    "replaces the first drift term by -c sign(M) dt); proved on paper for Adam with eps co-scaled (fixed e >= 0, 0/0 "
+    "read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments, for sign with "
+    "Sigma_ii >= lambda > 0 (a separate derivation, refereed); assumed for other readouts (a dominant eps's linear one "
+    "included).",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",

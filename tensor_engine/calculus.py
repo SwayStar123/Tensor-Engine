@@ -2336,8 +2336,9 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "diagonal (u ||L|| over an eigenvalue gap) is made O(1) wherever it exceeds eps: it needs eps / ||G||_op >~ C u r, u "
     "the eigenbasis's working dtype's unit roundoff, r the counted rank, C a numerical constant set by the spectrum's "
     "gaps (tests/test_soap_premises.py). At a fixed eps base the floor grows with r, a width crossover the derivation "
-    "reports undetermined, past which the operator gains up to sqrt(r) (a float32 step at eps = 1e-12 ||G||_F "
-    "measured ||u||_F 660 at n = 32, 7000 at n = 512).",
+    "reports undetermined, past which the operator gains up to sqrt(r). Even at r = 1 rounding noise dominates "
+    "a too-small eps: a float32 step on an exactly rank-one gradient at eps = 1e-12 ||G||_F measured ||u||_F 660 at "
+    "n = 32, 7000 at n = 512 (noise coordinates made O(1), not the sqrt(r) bound).",
     gradient_rank=True, rank_floor=True)
 
 UNCERTIFIED_INPUT_CAPTURE = Stated(

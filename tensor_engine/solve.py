@@ -10163,9 +10163,9 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
     """The coherent `Dependence.across` reads left an upper bound: by their inputs' Gram (`Correlated.issue`), else by
     their weights' logits shrinking on a ray where the count grows (the score-value covariance then falls with them, o ~
     max(count^-beta/2, sd(logits) r^-1/2) v over an input of rank r, the first the values' common part at
-    value_independence beta; at n^-1/2 logits o / W_v measured slope -0.37): at beta 0 that part is the values' scale,
-    and the read holds. A rule reading that covariance at a derived overlap (`Assumptions.across_overlaps`) decides
-    both."""
+    value_independence beta; at n^-1/2 scores along seq tied to width, T = 64..1024, o / W_v measured slope -0.37,
+    flat along seq at a fixed width): at beta 0 that part is the values' scale, and the read holds. A rule reading
+    that covariance at a derived overlap (`Assumptions.across_overlaps`) decides both."""
     issues, beta = [], Beta(assumptions.value_independence)
     decided = dict(assumptions.across_overlaps or ())
     for c in correlated_operands(graph)[0]:

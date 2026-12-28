@@ -3242,9 +3242,9 @@ BETA_CLOCK_KEPT = Stated(
     "The clock is a chosen convention, not a model fact, stated because it sets the transferred betas: each 1 - beta "
     "transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly and the memory rate -log "
     "beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (not verified) would keep the rate exactly "
-    "instead. Neither is proved to give the same nonlinear limit, at any rate: the two differ by O(h^(2a)) in beta, "
-    "but no nonlinear weak-error rate is established. The rate follows "
-    "the clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate has no clock.",
+    "instead. Neither is proved to give the same nonlinear limit, at any rate: on a clock 1 - beta ~ h^a, h = B/D, the "
+    "two differ by O(h^(2a)) in beta, but no nonlinear weak-error rate is established. The rate follows the clock's "
+    "exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate has no clock.",
 )
 
 
@@ -3451,10 +3451,10 @@ DEPTH_CONE_GEOMETRY = Stated(
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
     "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead sets "
-    "the effective rank by its decay (singular values i^-1 at n = 2048: 75% of the executed output's below 0.68). For "
-    "`Ops.orthogonalise` ||O||_F^2 ~ r is proved in part (the upper half for any spectrum, "
-    "`RankCap.orthogonalise_frobenius_le`; the lower half under the saturated branch's hypothesis); nothing is proved "
-    "for calculus.Rotated.",
+    "the effective rank by its decay (gradient singular values i^-1 at n = 2048: 75% of the executed output's below "
+    "0.68, the lower end of the saturated branch's [0.68, 1.21]). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved in "
+    "part (the upper half for any spectrum, `RankCap.orthogonalise_frobenius_le`; the lower half under the saturated "
+    "branch's hypothesis); nothing is proved for calculus.Rotated.",
     gradient_rank=True)
 
 
