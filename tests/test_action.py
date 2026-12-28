@@ -17,6 +17,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.relative import LAMB, LARS
 from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+from tests import bands
 
 BETAS = (0.9, 0.999)
 SIGN, POLAR = Elementwise(damped=False), Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)
@@ -159,14 +160,20 @@ def test_polar_action_closes_on_a_coherence_from_its_structures_ranks(inputs, si
     (SIGN, lambda n, k: 1 + (n - 1) * 2 / math.pi / k),
     (POLAR, lambda n, k: (n + k - 32) / k),
 ])
-def test_many_uncorrelated_uses_are_drawn_through_their_span(transform, expected):
+def test_many_uncorrelated_uses_are_drawn_through_their_span(transform, expected, monkeypatch):
     """K = 1024 > 8 max(m, n) uncorrelated uses: the draw reads the step's action through the signals' span
-    (`step_constants._span_action`), within its one draw's band (R - 1 of order n / K, to 15%) of each closed form."""
+    (`step_constants._span_action`); over 16 of its seeds (the shipped one, 0, among them) R - 1's mean is each closed
+    form's within its t band."""
     m, n, k = 32, 48, 1024
     context = Context()
-    ratio = sc.drawn_action(replace(_law(m, n, k, 0.0), context=context), transform, BETAS)
-    assert ratio - 1 == pytest.approx(expected(n, k) - 1, rel=0.15)
+    sc.drawn_action(replace(_law(m, n, k, 0.0), context=context), transform, BETAS)
     assert context.stated == [sc.DRAWN_STEP]
+    rng = np.random.default_rng
+    draws = []
+    for seed in range(16):
+        monkeypatch.setattr(np.random, "default_rng", lambda _, seed=seed: rng(seed))
+        draws.append(sc.drawn_action(_law(m, n, k, 0.0), transform, BETAS) - 1)
+    assert abs(np.mean(draws) - (expected(n, k) - 1)) < bands.mean(draws)
 
 
 def test_a_quintic_muon_step_is_drawn_and_one_over_the_cap_is_read_isotropic(monkeypatch):

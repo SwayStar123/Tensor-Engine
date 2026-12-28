@@ -1777,7 +1777,7 @@ class Elementwise(Transform):
         # amsgrad: |m_hat| / sqrt(max_s V_s) <= max_s |g_s| / sqrt(V_s) (m_hat a convex combination of past g, each V_s
         # <= max V): the pair on g itself, bounded at every betas, where Adam's pair may grow
         if self.amsgrad:
-            return ((Filter((1.0,)), self.second_moment_filter(betas)),)
+            return ((Filter((1,)), self.second_moment_filter(betas)),)
         return super().step_bounds(betas)
 
     def second_moment_filter(self, betas):

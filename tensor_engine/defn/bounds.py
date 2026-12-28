@@ -140,10 +140,7 @@ def fixed_scalar(value) -> Passed:
 
 def precisions(value):
     """The executable representations used for both table and scalar scale checks."""
-    try:
-        import torch
-    except ImportError:
-        return
+    import torch
     for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
         yield torch.as_tensor(value, dtype=dtype)
 

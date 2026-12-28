@@ -10264,7 +10264,7 @@ class _Builder:
                     shape = _recorded_call(node, replayed, [operand], x).shape
                     shapes.setdefault(k, {}).setdefault(extent, []).append((shape, x.shape))
                     break
-                except Exception:      # noqa: BLE001 - the next source, or the refusal below
+                except (RuntimeError, IndexError, TypeError, ValueError):     # the next source, or the refusal below
                     continue
             else:
                 raise FrontendError(f"{what}: {n.name} could not be replayed at other batch and position extents, so "
