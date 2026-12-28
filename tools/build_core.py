@@ -6,8 +6,8 @@ Lean's releases ship their static runtime (`libleanrt.a`) with local-exec TLS, w
 and macOS: `runtime` builds Lean's own `leanrt_initial-exec` variant from the toolchain's source tag once (cmake, a C++
 compiler, and the gmp, libuv and OpenSSL 3 headers). Windows: the linker accepts the static runtime, whose
 thread-locals then read and write the first loaded DLL's TLS block (TLS index 0) and corrupt the process heap; the core
-links instead to the toolchain's `libInit_shared.dll` (that variant, built), copied beside it. Both need only system DLLs (`icu.dll`:
-Windows 10 1903 or later).
+links instead to the toolchain's `libInit_shared.dll` (that variant, built), copied beside it. Both need only system
+DLLs (`icu.dll`: Windows 10 1903 or later).
 
 ``python tools/build_core.py --windows <Lean Windows toolchain dir>`` cross-builds the DLL on Linux, running the
 toolchain's clang.exe under Wine: the Windows path, checked off Windows. Either compiles in the digest of the core's
