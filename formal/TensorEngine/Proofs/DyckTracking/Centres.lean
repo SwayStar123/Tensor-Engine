@@ -64,7 +64,8 @@ lemma LocalJets.jetted (h : LocalJets U K R) : Jetted U K (fun i : Region U K R 
     have ball {m : ℕ} {c : Row m} {V : Set (Row m)} (hV : V ∈ 𝓝 c) : ∀ᶠ r in 𝓝[>] (0 : ℝ), closedBall c r ⊆ V :=
       (eventually_closedBall_subset hV).filter_mono nhdsWithin_le_nhds
     refine (eventually_mem_nhdsWithin.and ((eventually_le_nhds one_pos).filter_mono nhdsWithin_le_nhds)).and
-      ((eventually_all.2 fun k : Fin K => eventually_all.2 fun j : Fin (K + 1) => eventually_imp_distrib_left.2 fun hkj =>
+      ((eventually_all.2 fun k : Fin K => eventually_all.2 fun j : Fin (K + 1) =>
+        eventually_imp_distrib_left.2 fun hkj =>
         ball (nhds_le_nhdsSet (mem_iUnion₂.2 ⟨j.val, Finset.mem_Icc.2 ⟨hkj, Nat.le_of_lt_succ j.2⟩,
           subset_centres i.2⟩) (hS k k.2))).and (eventually_all.2 fun ℓ => ?_))
     by_cases hm : ∃ ψ, U.skeleton.scalar ℓ = .moment ψ
