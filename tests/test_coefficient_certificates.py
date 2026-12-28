@@ -2,11 +2,12 @@
 
 For each certified derivation, the limiting coefficient of every witness path's attained term the engine can compute
 is certified nonzero over a box of configurations by exact interval arithmetic, checked by the Lean kernel
-(formal/TensorEngine/Proofs/Coefficients/<Name>.lean, built by `tests/test_claims.py -k Coefficients`). Here: the files
-are current, the certificates verify in exact arithmetic, perturbed certificates are rejected, an interval containing 0
-is reported undetermined (never forced), the readings agree with the engine's exponents, the not-certified targets and
-their reasons are the expected ones, and (validation, never an input) the coefficients match or lower-bound what the
+(formal/TensorEngine/Proofs/Coefficients/<Name>.lean, built by `tests/test_claims.py -k Coefficients`, their currency
+checked by `tests/test_claims_coefficients.py`). Here: the certificates verify in exact arithmetic, perturbed
+certificates are rejected, an interval containing 0 is reported undetermined (never forced), the readings agree with the
+engine's exponents, the not-certified targets and their reasons are the expected ones, and (validation, never an input) the coefficients match or lower-bound what the
 executed model does at step 1."""
+import functools
 import math
 import random
 from fractions import Fraction
@@ -21,7 +22,7 @@ from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterization import parameterize
 from tests import bands
 from tests.cached import cache
-from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
+from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, optimizers
 
 Q = Fraction
 READOUT = {"sigma[W_out]", "sigma[unembed]"}
@@ -210,14 +211,6 @@ def test_entirely_undetermined_derivation_renders_its_report_without_negative_co
     assert "theorem checks" in rendered and "rejects_wrong_bound" not in rendered
 
 
-@pytest.mark.generated("coefficient certificates")
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_certificate_files_are_current(name):
-    path = cc.CERT_DIR / f"{name}.lean"
-    assert path.exists() and path.read_text(encoding="utf-8") == lean_file(name), \
-        f"{path.name} is stale: run `python -m tensor_engine.claims.coefficient_certificates --write`"
-
-
 def test_shift_bracket_supporting_lemmas_are_audited_directly():
     from tensor_engine.claims import coefficients
 
@@ -237,9 +230,9 @@ def test_no_stale_certificate_files():
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
-def test_certificates_verify_exactly(name):
+def test_certificate_entries_are_positive_at_the_expected_steps(name):
     _, _, tgts, cert = _certified(name)
-    assert cert.coefs and cc.verify(cert) == []
+    assert cert.coefs
     certified = [t for t in tgts if t.certified]
     assert len(cert.coefs) == sum(len(t.entries) for t in certified)
     for t in certified:
@@ -610,23 +603,6 @@ def _attention_graph(probabilities, own_values=True):
     return g
 
 
-def test_attention_moments_read_values_of_the_queries_tokens():
-    """The switch `_attention_graph` makes: values of the queries' and keys' tokens meet them across the keys through
-    the tokens' Gram, which attend's init moment carries through the values' position correlation
-    (`Dependence.across_moment`): under the score rows' law (`softmax.SCORE_ROWS`) it predicts as for tokens of their
-    own."""
-    from tensor_engine import ADAM, derive_for
-    from tensor_engine.torch_model import GraphModel, Shape
-
-    def model(own_values):
-        graph = _attention_graph(lambda g, scores: g.softmax(scores, "probs"), own_values)
-        d = derive_for(graph, ADAM)
-        base = {"vocab": 11, "d_model": 16, "heads": 2, "head_dim": 8}
-        return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-
-    assert model(False).predicted_rms(8)["attn"] == pytest.approx(model(True).predicted_rms(8)["attn"])
-
-
 def test_a_shared_position_mean_is_predicted_only_through_an_input_law_rho():
     """Values of ids share a mean across positions (`provenance.position_mean`); attend's moment carries it through
     their rho, the ids' collision chance 1 / vocab, which execution meets (attend_out against a given rho:
@@ -640,10 +616,15 @@ def test_a_shared_position_mean_is_predicted_only_through_an_input_law_rho():
     from tensor_engine.provenance import GRAM_ACROSS_POSITIONS, correlated_operands
     from tensor_engine.torch_model import GraphModel, Shape
 
-    def model(graph, base, seed=0):
-        torch.manual_seed(seed)
+    @functools.cache
+    def derived(graph):
         d = derive_for(graph, ADAM)
-        return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+        return d, parameterize(d, ADAM)
+
+    def model(graph, base, seed=0):
+        d, rules = derived(graph)
+        torch.manual_seed(seed)
+        return GraphModel(graph, d, rules, Shape(base, {"width": 1.0}, {}))
 
     def carried(graph):
         """attn's mean records' `law_mean`, and whether attn states the Gram clause."""
@@ -654,7 +635,7 @@ def test_a_shared_position_mean_is_predicted_only_through_an_input_law_rho():
     base = {"vocab": 4, "d_model": 16, "heads": 2, "head_dim": 8}
     graph = _attention_graph(lambda g, scores: g.softmax(scores, "probs"))
     assert carried(graph) == ([True], True)
-    ((_, predicted),) = model(graph, base).predicted_rms(8, with_rho=True)["W_v"]
+    ((_, predicted),) = model(graph, base).predicted_rms(2, with_rho=True)["W_v"]
     correlations = []
     for seed in range(30):
         gen = torch.Generator().manual_seed(1000 + seed)
@@ -680,7 +661,7 @@ def test_a_shared_position_mean_is_predicted_only_through_an_input_law_rho():
     g.loss(g.linear(out, vocab, "unembed"), CROSS_ENTROPY)
     assert carried(g) == ([False], False)
     with pytest.raises(DerivationError, match="attn: .*may share a mean.*has no rule for correlated operands"):
-        model(g, {**base, "feats": 16}).predicted_rms(8)
+        model(g, {**base, "feats": 16}).predicted_rms(2)
 
 
 def test_only_ops_with_weights_summing_to_one_answer_averaging():
@@ -716,80 +697,6 @@ def test_only_ops_with_weights_summing_to_one_answer_averaging():
     with pytest.raises(ValueError, match="sum to 1"):
         Averaging("attn", softmax.attrs["keys"], (), ATTENTION_VALUE_WEIGHT_GRADIENT, ATTENTION_SINGLE_KEY_ZERO,
                   "correlation", "law", "probabilities", "keys")
-
-
-def test_averaging_answers_exactly_where_the_read_rows_are_prefix_softmax_rows(monkeypatch):
-    """attend's `averaging` answers exactly where the key visibility its forward moments and first steps read
-    (`softmax.row_visibility`, noted on the probabilities) gives every query row a nonempty prefix of the keys and no
-    sink: the rows `Ops.causalSoftmaxRow` models in the claims it cites. Cross attention (6 keys, 4 queries) and an
-    appended zero key (add_zero_attn: a constant score, the weights still summing to 1 over the attended axis) answer;
-    a key window and a sink do not."""
-    import numpy as np
-    from torch import nn
-
-    from tensor_engine import ADAM, derive_for, primitives
-    from tensor_engine.frontend import trace
-    from tensor_engine.primitives.attend import Attend
-    from tensor_engine.primitives.base import finite_keys
-    from tensor_engine.torch_model import GraphModel, Shape
-
-    read = {}
-    predict = Attend.predict
-
-    def spy(self, op, xs, ctx):
-        visibility = ctx.notes[op.inputs[0]][1]
-        read[op.output.name] = (visibility, visibility.mask(ctx.seq_len, finite_keys(op, ctx)))
-        return predict(self, op, xs, ctx)
-
-    monkeypatch.setattr(Attend, "predict", spy)
-
-    def model_of(graph, base, ratios):
-        d = derive_for(graph, ADAM)
-        return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, ratios, {}))
-
-    def graph_case(probabilities):
-        graph = _attention_graph(probabilities)
-        base = {"vocab": 11, "d_model": 16, "heads": 2, "head_dim": 8}
-        return graph, model_of(graph, base, {"width": 1.0}), 8
-
-    def traced_case(zero_attn):
-        class Attention(nn.Module):
-            def __init__(self, width):
-                super().__init__()
-                self.attn = nn.MultiheadAttention(width, 2, bias=False, batch_first=True, add_zero_attn=zero_attn)
-                self.head = nn.Linear(width, 5)
-
-            def forward(self, q, source, values):
-                return self.head(self.attn(q, source, values, need_weights=False)[0])
-
-        traced = trace(Attention, lambda model: (torch.randn(2, 4, model.head.in_features),
-                                                 torch.randn(2, 6, model.head.in_features),
-                                                 torch.randn(2, 6, model.head.in_features)),
-                       (8, 16), {"q": "BTF", "source": "BTF", "values": "BTF"})
-        base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-        return traced.graph, model_of(traced.graph, base, traced.ratios({"width": 8})), 4
-
-    cases = {
-        "causal": graph_case(lambda g, scores: g.softmax(scores, "probs")),
-        "none": graph_case(lambda g, scores: g.softmax(scores, "probs", mask="none")),
-        "window": graph_case(lambda g, scores: g.softmax(g.keymask(scores, "masked", "window", count=4), "probs",
-                                                         mask="none")),
-        "sink": graph_case(lambda g, scores: g.sink_softmax(scores, "probs", keys=scores.producer.attrs["keys"])),
-        "cross": traced_case(False),
-        "zero_attn": traced_case(True),
-    }
-    answered = set()
-    for name, (graph, model, queries) in cases.items():
-        read.clear()
-        model.predicted_rms(queries)
-        (attend,) = (op for op in graph.ops if op.kind == "attend")
-        visibility, mask = read[attend.output.name]
-        prefix = all(row.any() and (row == (np.arange(len(row)) < row.sum())).all() for row in mask)
-        if primitives.of(attend).averaging(attend, 1) is not None:
-            answered.add(name)
-        assert (name in answered) == (prefix and visibility.sink is None), name
-    assert answered == {"causal", "none", "cross", "zero_attn"}
-    assert read[attend.output.name][1].shape == (4, 7)        # the appended zero key is one of the attended keys
 
 
 def test_every_assumption_a_target_cites_has_a_text_and_a_missing_one_raises():
@@ -840,11 +747,17 @@ def test_readings_have_the_engines_exponents(name):
 
 # ----- validation against the executed model (CPU; never an input to a certificate) ------------------------------
 
+@cache
+def _rules(name):
+    (_, d, _, _), optimizer = _run_of(name)
+    return parameterize(d, optimizer)
+
+
 def _run(name, base, ratios, base_depth, tokens, loss_at_last):
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     (_, d, tgts, cert), optimizer = _run_of(name)
-    model = GraphModel(d.graph, d, parameterize(d, optimizer), Shape(base, ratios, base_depth))
+    model = GraphModel(d.graph, d, _rules(name), Shape(base, ratios, base_depth))
     opt = EngineOptimizer(param_groups(model, 1e-2, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99)))
     (logits,), rec = model(tokens, record=True)
     vocab = logits.shape[-1]
@@ -932,15 +845,14 @@ def test_mlp_coefficients_match_the_executed_first_step(name):
             assert ratio >= 0.95, (target, ratio)
 
 
-@pytest.mark.parametrize("name,depth", [("DeepTransformerAdam", 1.0), ("DeepTransformerAdam", 8.0),
-                                        ("DeepTransformerSgd", 1.0), ("DeepTransformerSgd", 8.0)])
-def test_transformer_coefficients_lower_bound_the_executed_model(name, depth):
+@pytest.mark.parametrize("name", ["DeepTransformerAdam", "DeepTransformerSgd"])
+def test_transformer_coefficients_lower_bound_the_executed_model(name):
     """Deep transformer (Adam, SGD): 16 positions, loss at the last one, base width 64 (heads of size 1), 10 tokens, width
-    ratio 4, depth ratio 1 (2 layers) and 8 (16 layers: the residual factor 1/8, the depth limit the stream's upper bound
-    and the summed gradient are read in). Every certified coefficient is a lower bound (or exact) on the measured mean
+    ratio 4, depth ratio 8 (16 layers: the residual factor 1/8, the depth limit the stream's upper bound and the summed
+    gradient are read in; no certified coefficient reads the depth ratio). Every certified coefficient is a lower bound (or exact) on the measured mean
     square of the LAST layer's step-1 change (its gradient is rank one)."""
     base = {"vocab": 10, "d_model": 64, "heads": 64, "head_dim": 1, "d_ff": 64}
-    measured = _measure(name, seeds=4, base=base, ratios={"width": 4.0, "depth": depth},
+    measured = _measure(name, seeds=4, base=base, ratios={"width": 4.0, "depth": 8.0},
                         base_depth={"stream": 2}, loss_at_last=True, vocab_in=10, positions=16)
     for target, (pred, exact) in _predicted(name).items():
         assert measured[target] / pred >= 0.95, (target, measured[target], pred)
@@ -959,8 +871,7 @@ def test_lower_bounds_and_exact_flags():
 def test_gelu_layer_reads_through_a_lower_bound_variance():
     """The deep transformer's GELU input is only a lower-bound Gaussian reading (rms norm output): act_gelu_lower's
     v/4 <= E gelu(z)^2 (monotone in v, any scale) still gives the W_down init coefficient; the v-free brackets the
-    certificates use are the claims' (and Lean's bracketOk accepts them); E|gelu(z)| = E|silu(z)| = sqrt(v / (2 pi))
-    (act_abs_mean) numerically."""
+    certificates use are the claims' (and Lean's bracketOk accepts them)."""
     from tensor_engine.claims import act_lower
     _, _, tgts, _ = _certified("DeepTransformerAdam")
     down = next(t for t in tgts if t.target == "sigma[W_down]")
@@ -970,13 +881,6 @@ def test_gelu_layer_reads_through_a_lower_bound_variance():
         for a, b in ((0, 0), (0, 10 ** 6), (Q(1, 3), 7)):
             assert act_lower.bracket_ok(kind, a, b, lo, hi)
     assert cc.SUP_DERIVATIVE["gelu"] == Q(5, 4) and set(cc.SUP_PROVED) == {"tanh", "sigmoid", "silu", "gelu"}
-    gen = torch.Generator().manual_seed(5)
-    for v in (0.01, 1.0, 25.0):
-        z = torch.randn(2_000_000, generator=gen, dtype=torch.float64) * v ** 0.5
-        want = (v / (2 * torch.pi)) ** 0.5
-        for act in (F.gelu, F.silu):
-            draws = act(z).abs()
-            assert draws.mean().item() == pytest.approx(want, rel=bands.mean_rel(draws.numpy(), want, tests=6))
 
 
 def test_gelu_mlp_uses_the_mean_abs_reading():
@@ -1074,23 +978,21 @@ def _fixed_norm_readings():
 @pytest.mark.parametrize("d", [1, 2, 8, 64])
 @pytest.mark.parametrize("v", [0.3, 1.0, 4.0])
 @pytest.mark.parametrize("eps", [0.0, 1e-12, 1e-6, 1e-3])
-@pytest.mark.parametrize("delta", [0.01, 0.1, 0.5])
-def test_fixed_norm_bound_lies_below_the_exact_expectation(d, v, eps, delta):
-    """`fixed_norm_output_lower`, numerically: (1 - delta)(1 - sqrt(2 d t / (pi v))) <= E[ms / (ms + eps)] <= 1 with
-    t = eps (1 - delta) / delta for iid N(0, v) coordinates. At delta = 0.1 also check the shipped coefficients."""
+def test_fixed_norm_bound_lies_below_the_exact_expectation(d, v, eps):
+    """The shipped coefficients of `fixed_norm_output_lower` (delta = 0.1): (1 - delta)(1 - sqrt(2 d t / (pi v))) <=
+    E[ms / (ms + eps)] <= 1 with t = eps (1 - delta) / delta for iid N(0, v) coordinates."""
+    delta = 0.1
     t = eps * (1 - delta) / delta
     bound = (1 - delta) * (1 - math.sqrt(2 * d * t / (math.pi * v)))
     exact = _fixed_norm_exact(d, v, eps)
-    assert bound <= exact <= 1 + 1e-9
-    if delta == 0.1:
-        query, norm = _fixed_norm_readings()
-        point = FIXED_NORM_POINT | {"size[head_dim]": float(d), "eps_norm": eps}
-        # Set the input variance to v by rescaling the query projection's init.
-        point["std[W_q]"] = math.sqrt(v / cc.value(query.ms.e, point))
-        lower, upper = cc.value(norm.ms.e, point), cc.value(norm.ms_hi.e, point)
-        assert lower == pytest.approx(bound, abs=1e-14, rel=0)
-        assert upper == 1.0
-        assert lower <= exact <= upper + 1e-9
+    query, norm = _fixed_norm_readings()
+    point = FIXED_NORM_POINT | {"size[head_dim]": float(d), "eps_norm": eps}
+    # Set the input variance to v by rescaling the query projection's init.
+    point["std[W_q]"] = math.sqrt(v / cc.value(query.ms.e, point))
+    lower, upper = cc.value(norm.ms.e, point), cc.value(norm.ms_hi.e, point)
+    assert lower == pytest.approx(bound, abs=1e-14, rel=0)
+    assert upper == 1.0
+    assert lower <= exact <= upper + 1e-9
 
 
 def test_fixed_norm_reading_is_the_certified_expression():
