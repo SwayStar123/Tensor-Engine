@@ -84,6 +84,12 @@ PROGRAM = Program(
 
 
 def _certified(statistic="tanh", nodes=NODES, rho=RHO):
+    return _certified_at_ratios(statistic, nodes, tuple(rho.items()))
+
+
+@functools.cache
+def _certified_at_ratios(statistic, nodes, ratios):
+    rho = dict(ratios)
     psi = STATISTICS[statistic].psi
     return tuple(CDC_MASTER_REAL_RATIOS.evaluate(program=PROGRAM, rho=rho, c=c, psi=psi, nodes=nodes)
                  for c in (False, True))
@@ -194,11 +200,12 @@ def _delta_variance(statistic, rho_a: float, nodes: int = NODES):
 
     lt, lf = torch.zeros(4, dtype=D, requires_grad=True), torch.zeros(6, dtype=D, requires_grad=True)
     true_s, false_s, out_false, out_true = summands(lt, lf)
-    vt, vf = torch.stack(true_s).detach(), torch.stack(false_s).detach()
+    cov_t = covariance(torch.stack(true_s).detach(), wt)
+    cov_f = covariance(torch.stack(false_s).detach(), wf)
     variances = []
     for out in (out_false, out_true):
         gt, gf = (g.detach() for g in torch.autograd.grad(out, (lt, lf), retain_graph=True))
-        variances.append((float(gt @ covariance(vt, wt) @ gt), float(gf @ covariance(vf, wf) @ gf)))
+        variances.append((float(gt @ cov_t @ gt), float(gf @ cov_f @ gf)))
     return np.array(variances)
 
 
