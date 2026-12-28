@@ -68,11 +68,11 @@ theorem hyper_stack_budget (σ : ℕ → ℝ) (X Y : ℕ → Fin n → Fin d →
   let a := fun t => if t = 0 then stateRMS (X 0 - Y 0) else f (t - 1)
   have ha (t : ℕ) : 0 ≤ a t := by dsimp only [a, f]; split <;> exact Real.sqrt_nonneg _
   have hchain := Chain.chain_bound (e := fun l => stateRMS (X l - Y l)) (ρ := fun l => 1 + q l) (a := a)
-    (fun l => by linarith [hq l]) (by simp [a]) (fun l => by
+    (fun l => by linarith [hq l]) (by simp [a]) (T := T) (fun l _ => by
       simp only [a, Nat.add_one_ne_zero, ite_false, Nat.add_sub_cancel, f]
       rw [hrun l, split_block (σ l) (X l) (Y l) (Y (l + 1)) (M l) (D l) (w l) (b l) (hmix l)]
       refine (rms_add _ _).trans (add_le_add ((rms_add _ _).trans ?_) le_rfl)
-      linarith [hgain l (X l - Y l)]) T
+      linarith [hgain l (X l - Y l)])
   refine hchain.trans ((Chain.near_identity_budget hq (fun l => ⟨by linarith [hq l], le_rfl⟩) hbudget ha).trans_eq ?_)
   rw [sum_range_succ']
   simp [a, f, add_comm]

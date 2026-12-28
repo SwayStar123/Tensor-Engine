@@ -38,7 +38,7 @@ private lemma chain_cost {q C : ℝ} (hq : 0 ≤ q) (hq1 : q < 1)
     rw [pow_succ]
     ring
   exact (Chain.chain_bound (ρ := fun _ => q) (a := fun _ => C)
-    (e := e) (fun _ => hq) (by simpa [e] using hC) hs N).trans
+    (e := e) (fun _ => hq) (by simpa [e] using hC) (T := N) fun t _ => hs t).trans
       (Chain.contractive (r := q) (fun _ => ⟨hq,le_rfl⟩) hq1 (fun _ => ⟨hC,le_rfl⟩))
 
 private lemma zero_sweep (hn : 1 ≤ n) (Z : Grid n)
@@ -541,8 +541,8 @@ theorem sinkhorn_stack_response {n d : ℕ} (σ : ℝ) (ε : ℕ → ℝ) (K : �
     (a := fun t => if t = 0 then ‖X 0‖ else
       ‖fun k r => σ * (c (t-1) k * b (t-1) r)‖)
     (fun l => div_nonneg (by positivity) (add_nonneg (by positivity) (he l).le))
-    (by simp) ?_ T
-  intro l
+    (by simp) (T := T) ?_
+  intro l _
   have h := hyperUpdate_sup_le σ ((n:ℝ)/(n+ε l))
     (div_nonneg (by positivity) (add_nonneg (by positivity) (he l).le))
     (X l) (Ops.sinkhorn (K l) (ε l) (Z l)) (c l) (b l)

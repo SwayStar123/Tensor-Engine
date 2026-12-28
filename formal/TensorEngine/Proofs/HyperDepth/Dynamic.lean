@@ -300,7 +300,7 @@ private theorem prefix_bound (F : ℕ → State n d → State n d) (X Y : ℕ �
       exact add_nonneg (mul_nonneg (add_nonneg zero_le_one (hp _)) (he _)) (ha _)
   have h0 : e 0 ≤ a 0 := by simp [e, a, Z, defect]
   have hr (l : ℕ) : 0 ≤ 1 + p l := add_nonneg zero_le_one (hp l)
-  have hb := Chain.chain_bound (ρ := fun l => 1 + p l) (e := e) (a := a) hr h0 hstep T
+  have hb := Chain.chain_bound (ρ := fun l => 1 + p l) (e := e) (a := a) hr h0 (T := T) fun l _ => hstep l
   refine (herr T le_rfl).trans (hb.trans
     ((Chain.near_identity_budget hp (fun l => ⟨hr l, le_rfl⟩) hpc ha).trans_eq ?_))
   simp [a]

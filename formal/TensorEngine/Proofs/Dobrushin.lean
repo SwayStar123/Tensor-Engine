@@ -150,8 +150,8 @@ noncomputable def charges (x : I → ℝ) (w : ℕ → I → ℝ) (t : ℕ) : �
 theorem stochastic_chain {A : ℕ → I → I → ℝ} {S w : ℕ → I → ℝ} (hA : ∀ t i, ∑ j, A t i j = 1)
     (hS : ∀ t, S (t + 1) = act (A t) (S t) + w t) (T : ℕ) :
     osc (S T) ≤ response (fun t => delta (A t)) (charges (S 0) w) T :=
-  chain_bound (e := fun t => osc (S t)) (fun t => delta_nonneg (A t)) (by simp [charges]) (fun t => by
+  chain_bound (e := fun t => osc (S t)) (fun t => delta_nonneg (A t)) (by simp [charges]) (T := T) (fun t _ => by
     simp only [charges, Nat.add_one_ne_zero, ite_false, Nat.add_sub_cancel, hS]
-    exact (osc_add_le _ _).trans (add_le_add_left (dobrushin (hA t) (S t)) _)) T
+    exact (osc_add_le _ _).trans (add_le_add_left (dobrushin (hA t) (S t)) _))
 
 end TensorEngine.Chain
