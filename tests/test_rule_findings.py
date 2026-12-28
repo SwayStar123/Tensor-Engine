@@ -288,10 +288,12 @@ ROW_MEANS = ("u", "x")      # the rows' data, given a common mean: W's bounded g
 def _init_grad_slopes(graph, d, name: str, shifted: tuple[str, ...]) -> list[float]:
     """The width slope of parameter ``name``'s init gradient rms (one backward, the inputs ``shifted`` at mean 1), one
     per seed set."""
+    rules = parameterize(d, SGD)
+
     def rms(ratio: float, seed: int) -> float:
         shape = _concat_shape(ratio)
         torch.manual_seed(seed)
-        model = GraphModel(graph, d, parameterize(d, SGD), shape)
+        model = GraphModel(graph, d, rules, shape)
         logits, _ = model(None, inputs=_concat_inputs(graph, shape, shifted))
         validate.mean_loss(graph, logits, torch.randint(0, shape.size(graph, "out"), (4, 8)), 4).backward()
         return model.params[f"{name}__0"].grad.pow(2).mean().sqrt().item()
