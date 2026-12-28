@@ -1,6 +1,6 @@
-"""The scale certificates of a Gaussian source's backward product W0^T g (`PRODUCT_SCALE_COEFFICIENT`; P60b, P60c):
-from its shape alone at a tall use, else within a query budget, else at init per token where its one use's downstream
-is token-separable (`claims.PER_TOKEN_STEP0_BACKWARD`). `budgets` decides each use at a gradient scale,
+"""The scale certificates of a Gaussian source's backward product W0^T g (`PRODUCT_SCALE_COEFFICIENT`; results
+refereed on paper, not formalised): from its shape alone at a tall use, else within a query budget, else at init per
+token where its one use's downstream is token-separable (`claims.PER_TOKEN_STEP0_BACKWARD`). `budgets` decides each use at a gradient scale,
 `reading` swaps a certified use's backward regime for the coefficient. `width_threshold` is the premise and `band` the
 constant, each the one place a later result changes."""
 from __future__ import annotations
@@ -25,13 +25,13 @@ TINY = 1e-12            # below it a computed lower end is round-off, and its bo
 
 def width_threshold(queries: int) -> int:
     """The least d* = min(fan_in, fan_out) at which ``queries`` vector queries per orientation have a finite-width
-    certificate (P60b: d* >= 4Q - 2)."""
+    certificate (d* >= 4Q - 2, on paper)."""
     return 4 * queries - 2
 
 
 def band(p: int, aspect: float) -> tuple[float, float]:
     """log10 of the width limit's sharp ends of ||W0^T g||^2 over its CLT size at span rank p and fan_out / fan_in
-    ``aspect`` >= 1 (P60c Y (8)). The lower end below `TINY` is read at its bound 1 / (p^2 aspect^(p - 1))."""
+    ``aspect`` >= 1 (on paper). The lower end below `TINY` is read at its bound 1 / (p^2 aspect^(p - 1))."""
     from scipy.linalg import eigvalsh_tridiagonal
     if aspect < 1:
         raise ValueError(f"aspect {aspect} < 1: a tall matrix needs no band (`_tall`)")
@@ -96,7 +96,7 @@ def oriented(op, stacked: bool) -> tuple[tuple[int, Mono], tuple[int, Mono]] | N
 
 def _tall(op) -> str | None:
     """Why ``op``'s (stacked) matrix is tall, fan_out / fan_in < 1, on the whole family (None: it is not): its
-    backward then keeps its scale for every g, at any training (P60c)."""
+    backward then keeps its scale for every g, at any training (on paper)."""
     if (sizes := oriented(op, True)) is None:
         return None
     (k, out), (d, inp) = sizes
