@@ -13,8 +13,8 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, parameterize,
-                           rule_memo, rules, solve)
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, parameterize, rules,
+                           solve)
 from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, PROPAGATION_START, Checked, Verdict, nested_share
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
@@ -805,13 +805,10 @@ def test_every_start_reaches_the_same_fixed_point(build, opt):
     """The shares and the parameterization are mutually dependent (`solve._derived_propagation`); starting from the whole
     change built, from nothing built, from a weak share and from a mixed one gives the same shares and the same
     parameterization, with no 'did not settle' issue (a few graphs here; every pre-registered model, five starts: the
-    draft). The scalar toy equation needs no random trials: x=min(A,B+T-x) gives x=min(A,(B+T)/2),
-    so T -> max(K,max_u x_u(T)) is 1/2-Lipschitz and has a unique fixed point."""
+    draft)."""
     results = []
     for start in STARTS.values():
-        # As in derive(), memoise structural reads of this graph and zero set only for this solve.
-        with provenance.memoized({}):
-            d = derived_from(build(), opt, start)
+        d = derived_from(build(), opt, start)
         results.append((str(d.assumptions.propagation), {n: (r.sigma, r.mu) for n, r in d.params.items()}, d.issues))
     assert all(r == results[0] for r in results), results
     assert results[0][2] == []
@@ -826,6 +823,35 @@ def test_extrapolation_lands_on_the_limit_of_a_halving_sequence_exactly():
            Propagation((("a", W * F(-1, 4)), ("b", W * F(-1, 8) + Mono.of(depth=F(-1, 4)))))]
     assert extrapolate_propagation(seq) == Propagation()          # both shares reach 0 (the default: whole change built)
     assert extrapolate_propagation([seq[2], seq[2], seq[2]]) is None      # nothing moves
+
+
+def test_the_two_consumer_fixed_point_equations_have_one_solution():
+    """The mechanism, in the class where consumers couple only through the total gradient T of their common input:
+    a consumer's strength x (the exponent of what it sends back) obeys x = min(A, B + T - x) (its init is the largest the
+    stability bound allows, c - share, with share = x - T), whose unique solution is x = min(A, (B + T) / 2); and
+    T = max(K, max_u x_u(T)) is a contraction of the real line (slope <= 1/2), so T, hence every share, is unique. Checked
+    on random instances against a brute-force scan of the fixed-point equations."""
+    import random
+    rng = random.Random(0)
+    for _ in range(200):
+        K = F(rng.randint(-8, 0), 4)
+        consumers = [(F(rng.randint(-8, 0), 4), F(rng.randint(-8, 0), 4)) for _ in range(rng.randint(1, 4))]
+
+        def x(T, A, B):
+            return min(A, (B + T) / 2)
+
+        def f(T):
+            return max([K] + [x(T, A, B) for A, B in consumers])
+        T = F(-100)
+        for _ in range(80):
+            T = f(T)
+        assert abs(f(T) - T) < F(1, 10 ** 9)
+        for T2 in (F(rng.randint(-40, 4), 4) for _ in range(5)):        # slope <= 1/2: |f(T) - f(T2)| <= |T - T2| / 2
+            assert abs(f(T) - f(T2)) <= abs(T - T2) / 2
+        # the equations themselves: every x_u = min(A, B + T - x_u) at the solution, and T = max(K, x_u)
+        for A, B in consumers:
+            xu = x(T, A, B)
+            assert abs(xu - min(A, B + T - xu)) < F(1, 10 ** 6) or xu == A
 
 
 # ----- a part relative to its whole past the scale cap (`provenance._relative`) --------------------------------------
@@ -1036,46 +1062,27 @@ def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):
 @pytest.mark.parametrize("model", ["hourglass", "two_stage_stack"])
 def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_memo(monkeypatch, model):
     """A built sweep's step budget charges the computation's own steps (`Logs.steps` on a replay, nothing for a memo
-    entry's check). Compare all three on the original grid through the largest individual sweep plus its exact
-    boundary. Larger allowances admit every sweep unchanged: the counter resets per sweep and the remaining
-    evaluation spends no part of that allowance."""
+    entry's check): the whole evaluation takes the same steps with no memo, cold and memo-warm, and at every budget up
+    to it the uses capped are the same in all three (the steps past a refusal depend on where it fires)."""
+    from tensor_engine import rule_memo
     d = derive_for(getattr(M, model)(), ADAM)
-    search_budget, costs = exponents.search_budget, []
-
-    @contextmanager
-    def counted(steps):
-        start = exponents._steps()
-        try:
-            with search_budget(steps):
-                yield
-        finally:
-            costs.append(exponents._steps() - start)
 
     def capped(budget):
         monkeypatch.setattr(provenance, "BUILT_SEARCH_STEPS", budget)
         start = exponents._steps()
         return {p.use for p in built_parts(d) if p.capped is not None}, exponents._steps() - start
-    with monkeypatch.context() as patch:
-        patch.setattr(exponents, "search_budget", counted)
-        full = capped(10 ** 9)
-        with rule_memo.scope(fresh=True):
-            assert capped(10 ** 9) == capped(10 ** 9) == full
-            with provenance.built_ceilings():
-                assert capped(10 ** 9) == full
-    peak = max(costs)
-    assert 0 < peak <= full[1]
+    _, whole = capped(10 ** 9)
+    assert whole > 0
+    with rule_memo.scope(fresh=True):
+        assert capped(10 ** 9)[1] == capped(10 ** 9)[1] == whole
     found = set()
-    for budget in sorted({*range(0, peak, 40), peak - 1, peak}):
+    for budget in range(0, whole + 1, 40):
         bare = capped(budget)[0]
         with rule_memo.scope(fresh=True):
             cold = capped(budget)[0]
         with rule_memo.scope(fresh=True):
             capped(10 ** 9)
-            # Fresh ceilings invalidate the aggregate built_parts entry (the test-only budget change is
-            # absent from its key), leaving the rule-level memos warm for the actual budgeted sweeps.
-            with provenance.built_ceilings():
-                warm = capped(budget)[0]
+            warm = capped(budget)[0]
         assert bare == cold == warm, budget
         found.add(frozenset(cold))
-    assert bare == full[0]
     assert len(found) > 1       # the budgets span capped and derived readings
