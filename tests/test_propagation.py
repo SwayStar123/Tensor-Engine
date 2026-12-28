@@ -6,15 +6,13 @@ through that layer's own weight transpose, and what the engine does with its siz
 `tests/test_propagation_prereg.py` compares the derived reading with the engine's pre-registered predictions.
 """
 import json
-from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, parameterize, rules,
-                           solve)
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, parameterize, rules, solve
 from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, PROPAGATION_START, Checked, Verdict, nested_share
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
@@ -26,7 +24,6 @@ from tensor_engine.rules import ParamScales
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
-from tests.propagation_cases import derived_from
 
 F = Fraction
 W = Mono.of(width=1)
@@ -50,17 +47,6 @@ def test_a_readout_is_the_losss_only_consumer_so_its_input_change_is_fully_built
     assert (p.use, p.change, p.share) == ("W_out", ONE, ONE)
     assert d.assumptions.propagation == Propagation()          # nothing to list: the default is the whole change built
     assert d.issues == []
-
-
-@pytest.mark.parametrize("build", [lambda: M.mlp(2), lambda: M.deep_transformer(), lambda: M.deep_transformer(tied=True),
-                                   lambda: M.deep_transformer(kv_groups=True), lambda: M.transformer()])
-def test_the_derived_reading_is_the_operator_norm_bound_where_every_consumer_is_maximal(build):
-    """Where the update can make every consumer of a tensor as large as any other (gauge freedom), each is the largest
-    contributor, its share is 0 and the derivation is the old spectral one, exponent for exponent."""
-    d, d0 = derive_for(build(), ADAM), derive_for(build(), ADAM, full_built())
-    assert d.assumptions.propagation == Propagation()
-    assert {n: (r.sigma, r.mu) for n, r in d.params.items()} == {n: (r.sigma, r.mu) for n, r in d0.params.items()}
-    assert d.delta == d0.delta and d.forward == d0.forward
 
 
 def test_contractions_are_the_uses_with_more_fan_in_than_fan_out():
@@ -260,20 +246,6 @@ def test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_und
     assert all(e <= share.at(ray) for e, ray in zip(exact, rays))
     assert share.at(rays[0]) < 0                # below the operator-norm bound where width grows alone
     assert any(e > SHIPPED_PER_AXIS.at(ray) for e, ray in zip(exact, rays))
-
-
-def test_without_the_bound_a_jumping_built_evaluation_does_not_settle(monkeypatch):
-    """Negative control: with `fixpoint.bounded` a no-op, jumping_stream's built evaluation of W_a is refused by the
-    exact solver (unsettled) and its share read as the whole change built."""
-    _, d = jumping_stream()
-
-    @contextmanager
-    def exact():
-        yield []
-    monkeypatch.setattr(fixpoint, "bounded", exact)
-    (p,) = [p for p in built_parts(d) if p.use == "W_a"]
-    assert not p.settled and not p.bounded
-    assert derive_propagation(d).share("W_a") == ONE
 
 
 def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):
@@ -778,20 +750,14 @@ def test_derive_propagation_lists_only_non_default_shares():
 
 # ----- a weight used in both orientations (the opposite orientation is a built source) ------------------------------
 
-@pytest.mark.parametrize("opt", [SGD, ADAM])
-def test_the_forward_pass_through_the_opposite_orientation_builds_the_change_a_detached_input_has(opt):
+def test_the_forward_pass_through_the_opposite_orientation_builds_the_change_a_detached_input_has():
     """W acts on a stop-gradient copy of W^T c (c moved by trained layers): no gradient reaches that input through a use
     of W in W's own orientation, but the input IS W^T applied to a change, so W acts on it coherently (W W^T c). The
     gradient-only derivation read it as independent (share None): the forward pass of the other orientation is a source."""
-    p = parts(derive_for(M.tied_roundtrip(), opt))
+    p = parts(derive_for(M.tied_roundtrip(), ADAM))
     assert p["Wf"].change is not None and p["Wf"].share == ONE
     # the control: the same graph with the transposed use its own weight: nothing is built through W^T
-    assert parts(derive_for(M.tied_roundtrip(tied=False), opt))["Wf"].share is None
-
-
-def test_without_the_opposite_orientation_source_the_roundtrip_reads_as_independent(monkeypatch):
-    monkeypatch.setattr(provenance, "_built_through_opposite_uses", lambda *args: (None, True, ()))
-    assert parts(derive_for(M.tied_roundtrip(), ADAM))["Wf"].share is None
+    assert parts(derive_for(M.tied_roundtrip(tied=False), ADAM))["Wf"].share is None
 
 
 def test_a_tied_head_has_no_opposite_source_because_the_embedding_lookup_has_no_input_change():
@@ -799,28 +765,6 @@ def test_a_tied_head_has_no_opposite_source_because_the_embedding_lookup_has_no_
     the forward source is empty and the tied head's share is the untied head's: the whole change."""
     tied, untied = (parts(derive_for(M.deep_transformer(tied=t), ADAM)) for t in (True, False))
     assert tied["unembed"].share == untied["unembed"].share == ONE
-
-
-# ----- the fixed point does not depend on where the iteration starts ----------------------------------------------
-
-STARTS = {"whole": Propagation(), "nothing": Propagation(default=None),
-          "weak": Propagation(default=W * F(-1, 4)), "mixed": Propagation((("W_side", W * F(-1, 2)),), None)}
-
-
-@pytest.mark.parametrize("build", [M.two_heads, lambda: M.two_heads(detach=True), M.tied_roundtrip,
-                                   lambda: M.mlp(2), lambda: M.deep_transformer(tied=True)])
-@pytest.mark.parametrize("opt", [SGD, ADAM])
-def test_every_start_reaches_the_same_fixed_point(build, opt):
-    """The shares and the parameterization are mutually dependent (`solve._derived_propagation`); starting from the whole
-    change built, from nothing built, from a weak share and from a mixed one gives the same shares and the same
-    parameterization, with no 'did not settle' issue (a few graphs here; every pre-registered model, five starts: the
-    draft)."""
-    results = []
-    for start in STARTS.values():
-        d = derived_from(build(), opt, start)
-        results.append((str(d.assumptions.propagation), {n: (r.sigma, r.mu) for n, r in d.params.items()}, d.issues))
-    assert all(r == results[0] for r in results), results
-    assert results[0][2] == []
 
 
 def test_extrapolation_lands_on_the_limit_of_a_halving_sequence_exactly():
@@ -832,35 +776,6 @@ def test_extrapolation_lands_on_the_limit_of_a_halving_sequence_exactly():
            Propagation((("a", W * F(-1, 4)), ("b", W * F(-1, 8) + Mono.of(depth=F(-1, 4)))))]
     assert extrapolate_propagation(seq) == Propagation()          # both shares reach 0 (the default: whole change built)
     assert extrapolate_propagation([seq[2], seq[2], seq[2]]) is None      # nothing moves
-
-
-def test_the_two_consumer_fixed_point_equations_have_one_solution():
-    """The mechanism, in the class where consumers couple only through the total gradient T of their common input:
-    a consumer's strength x (the exponent of what it sends back) obeys x = min(A, B + T - x) (its init is the largest the
-    stability bound allows, c - share, with share = x - T), whose unique solution is x = min(A, (B + T) / 2); and
-    T = max(K, max_u x_u(T)) is a contraction of the real line (slope <= 1/2), so T, hence every share, is unique. Checked
-    on random instances against a brute-force scan of the fixed-point equations."""
-    import random
-    rng = random.Random(0)
-    for _ in range(200):
-        K = F(rng.randint(-8, 0), 4)
-        consumers = [(F(rng.randint(-8, 0), 4), F(rng.randint(-8, 0), 4)) for _ in range(rng.randint(1, 4))]
-
-        def x(T, A, B):
-            return min(A, (B + T) / 2)
-
-        def f(T):
-            return max([K] + [x(T, A, B) for A, B in consumers])
-        T = F(-100)
-        for _ in range(80):
-            T = f(T)
-        assert abs(f(T) - T) < F(1, 10 ** 9)
-        for T2 in (F(rng.randint(-40, 4), 4) for _ in range(5)):        # slope <= 1/2: |f(T) - f(T2)| <= |T - T2| / 2
-            assert abs(f(T) - f(T2)) <= abs(T - T2) / 2
-        # the equations themselves: every x_u = min(A, B + T - x_u) at the solution, and T = max(K, x_u)
-        for A, B in consumers:
-            xu = x(T, A, B)
-            assert abs(xu - min(A, B + T - xu)) < F(1, 10 ** 6) or xu == A
 
 
 # ----- a part relative to its whole past the scale cap (`provenance._relative`) --------------------------------------

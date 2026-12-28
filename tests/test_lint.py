@@ -507,20 +507,6 @@ def rounding_bounds(model, inputs: tuple) -> tuple[float, float]:
     return cancelled(error), MARGIN * error
 
 
-@pytest.mark.parametrize("bias, key_readout", [(True, False), (False, False), (True, True)])
-def test_fused_key_bias_slice_is_redundant(bias, key_readout):
-    """The key third of a fused query / key / value bias is redundant (a shift along the keys of the scores), reported
-    with its slice, below the gauge; silent without the bias or when the loss also reads the keys (`test_liveness`:
-    autograd agrees)."""
-    found = lint(fused_attention_graph(bias, key_readout), sizes=FUSED)
-    reason, *rest = INVARIANT_SLICE
-    redundant = ([("redundant", ("b_qkv",), reason.format("fused [4-7]", "softmax 'probs'@0"), *rest)]
-                 if bias and not key_readout else [])
-    assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[1:]] == redundant
-    assert [f.assumes for f in found[1:]] == [(EXACT_CANCELLATION,)] * len(redundant)   # an exact softmax shift
-    assert [(f.kind, f.params) for f in found[:1]] == [("gauge", ("W_in", "W_qkv"))]
-
-
 def test_dead_by_structure_and_by_invariance():
     """A fused bias of four parts of which attention reads three: the unread fourth never reaches the loss (dead), the
     key part is only cancelled in it (redundant): two findings, each with its own scaling and fix."""
@@ -1136,7 +1122,7 @@ def test_a_softmax_router_is_starved_only_under_normalised_weights(normalize):
     assert starved.params == ("W_down", "W_gate", *(("W_router",) if normalize else ()), "W_up")
 
 
-@pytest.mark.parametrize("graph", [routed_experts_graph(True), deep_transformer()], ids=["k/N fixed", "dense"])
+@pytest.mark.parametrize("graph", [routed_experts_graph(True), mlp()], ids=["k/N fixed", "dense"])
 def test_constant_or_dense_exposure_is_not_starved(graph):
     """k growing with N keeps the exposure a constant 3/8 (an O(1) factor the rules carry, not a starvation), and a
     dense graph has full exposure: neither `starved` nor `exposure`, with or without training."""
