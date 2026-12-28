@@ -451,7 +451,7 @@ PRENORM_INIT_DEPTH_THETA = Claim(
     used_by=("the forward depth exponent of the pre-norm stream for the imposed multiplier c0 L^-alpha, alpha in [1/2, 1] "
              "(CompleteP alpha = 1 and Complete(d)P alpha = 1/2 and everything between): the stream's mean-square INCREMENT "
              "over the whole depth is Theta(L^(1-2 alpha)), the stream itself Theta(1) "
-             "(tests/test_claims_prenorm_depth.py: executed networks, the recursion with relu / tanh)"),
+             "(tests/test_claims_prenorm_depth.py: the recursion with relu / tanh)"),
     statement=(
         "The limit recursion `prenorm_init_depth` at l = L, with explicit constants (the sandwich of `prenorm_init_depth` (2), "
         "using L (L^-alpha)^2 = L^(1-2 alpha)). (1) For every real alpha, every L >= 1, eps >= 0, when C' q <= Fsq act q <= C q on "
