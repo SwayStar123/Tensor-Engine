@@ -7,12 +7,15 @@ shipped `EngineOptimizer` Adam (lr eta, eps eps0/n on U and v; lr eta/sqrt(n), e
     first layer, readout weights after each step);
   * the engine's muP Adam rules for mlp(depth=2) are this network in another gauge (same run);
   * `adam_eps0_sign_step`: at eps = 0 one step of the shipped optimizer moves the readout by eta sign(f_0 tanh h2_0)
-    (squared loss), with the sign of f_0 varying across seeds.
+    (squared loss), with the sign of f_0 varying across seeds;
+  * `adam_eps0_one_step_limit`: at eps = 0 and the logistic loss (l'(0) != 0) the shipped optimizer's first step is
+    the sign program (`AdamMlp.sgPhi` / `sgPsi`) exactly.
 """
 from __future__ import annotations
 
 import math
 
+import numpy as np
 import torch
 
 from tensor_engine.claims import (ADAM_EPS0_DEGENERATE_NO_LIMIT, ADAM_EPS0_NETWORK_LAW, ADAM_EPS0_ONE_STEP_LIMIT,
@@ -20,7 +23,7 @@ from tensor_engine.claims import (ADAM_EPS0_DEGENERATE_NO_LIMIT, ADAM_EPS0_NETWO
                                   ADAM_MLP_T_STEPS_LIMIT, ADAM_MLP_TANH_LOGISTIC, ADAM_OUTER_CONSISTENT, ADAM_TRANSPOSED_PIVOTS)
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import BETAS, D, ETA, SingleInputMlp
+from .adam_programs import BETAS, D, ETA, SingleInputMlp, run_program
 from tensor_engine import ADAM
 
 
@@ -70,3 +73,63 @@ def test_eps0_first_step_is_sign_update_shipped():
         assert torch.allclose(params[2].detach(), expected, rtol=1e-12, atol=1e-12), seed
         signs.add(float(torch.sign(f0.detach())))
     assert signs == {-1.0, 1.0}, signs
+
+
+def _sign_prog():
+    """`Programs.AdamMlp.sgPhi` / `sgPsi`: one ε = 0 Adam step (tanh, logistic loss) as a program with sign
+    nonlinearities, layout `aMat 1` / `aTr`: inputs x1_0 (2), δh2_0 (4, transposed), x1_1 (5); moments f_0 (3),
+    M = ⟨sign x1_0, x1_1⟩ (5), f_1 (6)."""
+    mat = tuple(0 if (k >= 2 and (k - 2) % 3 != 1) else k + 1 for k in range(7))
+    tr = tuple(k == 4 for k in range(7))
+
+    def rows(g, lib):
+        act, dact, dl = PROGRAM.fns(lib)
+        sign = torch.sign if lib is torch else np.sign
+        h1 = g[0] - ETA * sign(g[4] * dact(g[0])) if len(g) > 4 else None
+        return act, dact, dl, sign, h1
+
+    def inputs(g, m, k, n, lib):
+        act, dact, dl, _, h1 = rows(g, lib)
+        if k == 2:
+            return act(g[0])
+        if k == 4:
+            return dl(m[3]) * g[1] * dact(g[2])
+        if k == 5:
+            return act(h1)
+        return torch.ones(n, dtype=D) if lib is torch else np.ones(n)
+
+    def moments(g, m, b, lib):
+        act, dact, dl, sign, h1 = rows(g, lib)
+        if b == 3:
+            return g[1] * act(g[2])
+        if b == 5:
+            return sign(act(g[0])) * act(h1)
+        if b == 6:
+            v1 = g[1] - ETA * sign(dl(m[3]) * act(g[2]))
+            h2 = g[5] - (ETA * sign(dl(m[3]) * g[1] * dact(g[2])) * m[5])
+            return v1 * act(h2)
+        return None
+    return mat, tr, (1.0,) * 7, inputs, moments
+
+
+def test_eps0_one_step_limit_shipped():
+    """`adam_eps0_one_step_limit`: the shipped optimizer's first ε = 0 step (logistic loss, tanh, weights read from the
+    program's arrays) has the output moments f_0, f_1 of the sign program exactly (the limit is Lean's). U's
+    second column is not an optimised parameter: its gradient is exactly 0 and torch's ε = 0 update gives 0/0 = nan
+    there, which makes the output NaN (NaN·0) after the step, so the claim matches the shipped optimizer only without
+    that column (Lean's update reads 0/0 as 0)."""
+    n = 64
+    g, m, (W0,) = run_program(_sign_prog(), n, torch.Generator().manual_seed(7))
+    params = [p.clone().requires_grad_(True) for p in (g[0], W0, g[1])]
+    groups = [{"lr": ETA, "eps": 0.0}, {"lr": ETA / math.sqrt(n), "eps": 0.0}, {"lr": ETA, "eps": 0.0}]
+    opt = EngineOptimizer([dict(gr, optimizer=ADAM, params=[p], direction="adam", betas=BETAS) for gr, p in zip(groups, params)])
+    fs = []
+    for t in range(2):
+        _, f = PROGRAM.net(torch.stack([params[0], torch.zeros(n, dtype=D)], dim=1), params[1], params[2])
+        fs.append(float(f.detach()))
+        if t == 1:
+            break
+        opt.zero_grad()
+        torch.log1p(torch.exp(-f)).backward()
+        opt.step()
+    assert abs(fs[0] - m[3]) < 1e-12 and abs(fs[1] - m[6]) < 1e-10, (fs, m[3], m[6])
