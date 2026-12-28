@@ -460,25 +460,23 @@ def test_liveness_executes_a_position_free_input_broadcast_over_positions():
 
 
 class Joint(nn.Module):
-    """MMDiT's last joint attention: two modulated streams with their own q / k / v attended as one sequence, the image
-    tokens read out; the heads split per stream before the concatenation (``heads_first``) or once after it."""
+    """MMDiT's last joint attention: two normed streams with their own q / k / v attended as one sequence, the image
+    tokens read out; the heads split per stream before the concatenation (``heads_first``) or once after it. (The
+    modulation: `test_heads_split_after_a_modulation_broadcast_over_positions_derive_the_per_token_rules`.)"""
 
     def __init__(self, width, heads_first):
         super().__init__()
         self.heads_first = heads_first
         self.embed = nn.ModuleList(nn.Linear(features, width, bias=False) for features in (3, 5))
-        self.cond = nn.Linear(6, 4 * width)
         self.q, self.k, self.v = (nn.ModuleList(nn.Linear(width, width, bias=False) for _ in range(2))
                                   for _ in range(3))
         self.o = nn.Linear(width, width, bias=False)
         self.head = nn.Linear(width, 4, bias=False)
 
-    def forward(self, image, text, cond):
+    def forward(self, image, text):
         streams = [embed(x) for embed, x in zip(self.embed, (image, text))]
         b, count, width = streams[0].shape
-        modulation = self.cond(cond).chunk(4, dim=1)
-        ys = [F.layer_norm(x, (width,)) * (1 + modulation[2 * i][:, None]) + modulation[2 * i + 1][:, None]
-              for i, x in enumerate(streams)]
+        ys = [F.layer_norm(x, (width,)) for x in streams]
         split = lambda t: t.view(b, -1, 2, width // 2).transpose(1, 2)  # noqa: E731
         if self.heads_first:
             q, k, v = (torch.cat([split(m(y)) for m, y in zip(maps, ys)], dim=2) for maps in (self.q, self.k, self.v))
@@ -489,8 +487,8 @@ class Joint(nn.Module):
 
 
 def test_joint_attention_over_streams_concatenated_per_head_derives_the_one_sequence_rules():
-    example = lambda m: (torch.randn(2, 4, 3), torch.randn(2, 3, 5), torch.randn(2, 6))  # noqa: E731
-    layouts = {"image": "BTF", "text": "BTF", "cond": "BF"}
+    example = lambda m: (torch.randn(2, 4, 3), torch.randn(2, 3, 5))  # noqa: E731
+    layouts = {"image": "BTF", "text": "BTF"}
     assert _rules(lambda w: Joint(w, True), example, layouts) == _rules(lambda w: Joint(w, False), example, layouts)
 
 
