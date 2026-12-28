@@ -1,4 +1,4 @@
-/- Normalised-stream transport (the engine's nGPT interpretation) at α = 1 (task 45, S4a), on the executed op
+/- Normalised-stream transport (the engine's nGPT interpretation) at α = 1 (S4a), on the executed op
    `Ops.normResidual` (= `torch_ops.normalized_residual`) with the branch normalised by `rmsnorm`, as in
    `prenorm_mlp_stack(stream="normalized")`: x_{l+1} = normResidual ε factor step_l x_l (rmsnorm ε_B (F_l x_l)).
 

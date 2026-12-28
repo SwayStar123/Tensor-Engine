@@ -1,5 +1,5 @@
 /- The executed delta-rule scan's state (`Ops.deltaRuleScan`) as a recursion, and the deterministic identities of one
-   erasing step behind `DeltaRule.predict`'s ψ (gpt-6-pro p26, Thm 4) and the current-key read (p26, Thm 7). -/
+   erasing step behind `DeltaRule.predict`'s ψ and the current-key read (`delta_rule_self_read`). -/
 import TensorEngine.OpsReal.Recurrence
 import TensorEngine.Proofs.Recurrence.Identities
 
@@ -98,7 +98,7 @@ theorem erase_step_col_sq {n m : ℕ} (r b : ℝ) (u : Fin n → ℝ) (hu : ∑ 
   rw [hsplit, hc, hA, hu]
   ring
 
-/-- Current-key read (p26 Thm 7), the claim `delta_rule_self_read` on the executed step: reading it with its own key gives
+/-- Current-key read, the claim `delta_rule_self_read` on the executed step: reading it with its own key gives
     `kᵀ S' = (1 − e θ) kᵀ (D S) + θ v`, `θ = β ‖k‖²`, `e = if erase then 1 else 0`, for any channel decay `D`. -/
 theorem step_self_read {n m : ℕ} (erase : Bool) (k : Fin n → ℝ) (v : Fin m → ℝ) (decay : Fin n → ℝ) (β : ℝ)
     (S : Fin n → Fin m → ℝ) (j : Fin m) :
@@ -108,7 +108,8 @@ theorem step_self_read {n m : ℕ} (erase : Bool) (k : Fin n → ℝ) (v : Fin m
   simp only [deltaRuleStep_apply_e]
   exact (delta_rule_self_read_identity_holds n m _ β decay k v S j).1
 
-/-- Thm 7 on the executed scan: with `q = k` and erasure, the read at `t` is `(1 − θ_t) k_tᵀ D_t S_{t−1} + θ_t v_t`. -/
+/-- The current-key read on the executed scan: with `q = k` and erasure, the read at `t` is
+    `(1 − θ_t) k_tᵀ D_t S_{t−1} + θ_t v_t`. -/
 theorem deltaRuleScan_self_read {T n m : ℕ} (k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ)
     (decay : Fin T → Fin n → ℝ) (beta : Fin T → ℝ) (t : Fin T) (j : Fin m) :
     deltaRuleScan true k k v decay beta t j =
@@ -118,7 +119,8 @@ theorem deltaRuleScan_self_read {T n m : ℕ} (k : Fin T → Fin n → ℝ) (v :
   rw [deltaRuleScan_eq_state, deltaRuleState_succ_fin, step_self_read]
   simp
 
-/-- Thm 7's corollary: at `θ_t = β_t ‖k_t‖² = 1` the current-key read returns the current value exactly. -/
+/-- The current-key read's corollary: at `θ_t = β_t ‖k_t‖² = 1` the current-key read returns the current value
+    exactly. -/
 theorem deltaRuleScan_self_read_eq_value {T n m : ℕ} (k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ)
     (decay : Fin T → Fin n → ℝ) (beta : Fin T → ℝ) (t : Fin T) (h : beta t * ∑ i, k t i ^ 2 = 1) (j : Fin m) :
     deltaRuleScan true k k v decay beta t j = v t j := by
@@ -128,8 +130,8 @@ theorem deltaRuleScan_self_read_eq_value {T n m : ℕ} (k : Fin T → Fin n → 
 /-- Unit keys `e₀, e₁` at positions 0, 1. -/
 def unitKeys : Fin 2 → Fin 2 → ℝ := fun t i => if t = i then 1 else 0
 
-/-- Witness for Thm 7: a 2-step scan with keys `e₀, e₁`, beta 1, values 3 and 5: the current-key read is 5 while the
-    state also holds the first write. -/
+/-- Witness for the current-key read: a 2-step scan with keys `e₀, e₁`, beta 1, values 3 and 5: the current-key read is
+    5 while the state also holds the first write. -/
 theorem deltaRuleScan_self_read_witness :
     deltaRuleScan (dv := 1) true unitKeys unitKeys (fun t _ => if t = 0 then 3 else 5) (fun _ _ => 1)
         (fun _ => 1) 1 0 = 5 ∧

@@ -32,7 +32,8 @@ def Readout.eval (A : Readout H d) {n : ℕ} (z : Draw H d n) : ℝ := A.program
 
 def Readout.ket (A : Readout H d) : ℝ := A.program.encoded.ketAvg A.test 0
 
-/-- Given-space readout of the MLP program [thm:MasterTheorem], P73 E1. -/
+/-- Given-space readout of the MLP program [thm:MasterTheorem], with scalars that may read the
+    draws. -/
 theorem Readout.ae (A : Readout H d) {S : Type*} [MeasurableSpace S] {μ : Measure S}
     (Z : (n : ℕ) → S → Draw H d n)
     (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :

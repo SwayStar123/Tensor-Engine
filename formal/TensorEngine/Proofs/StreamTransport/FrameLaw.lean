@@ -1,4 +1,4 @@
-/- Init-transport item 1 (moving frame) of `docs/research/normalized_stream.md`, independence: a change of frame
+/- The moving-frame step of the init transport (`NORMALIZED_STREAM_TRANSPORT`), independence: a change of frame
    driven by the past keeps i.i.d. inputs i.i.d. when each frame keeps the input law (here: the block weights,
    reframed by the moving frame). -/
 import TensorEngine.Proofs.StreamTransport.IndepProduct

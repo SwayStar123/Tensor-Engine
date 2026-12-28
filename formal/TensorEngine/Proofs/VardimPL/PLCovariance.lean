@@ -1,4 +1,4 @@
-/- p7c §8: the Gaussian-reflection coefficient bound for pseudo-Lipschitz tests,
+/- The Gaussian-reflection coefficient bound for pseudo-Lipschitz tests,
    ‖c‖ ≤ K (1 + 2τ)^e E(1 + ‖g‖)^(e+2) if ‖A g‖ ≤ τ‖g‖, and ‖√V g‖ ≤ √(tr V)‖g‖. -/
 import TensorEngine.Proofs.VardimReal.IdentifyLemmas
 
@@ -24,7 +24,7 @@ theorem integrable_one_add_norm_pow
   refine (h.integrable_norm_pow hn.ne').congr (ae_of_all _ fun x => ?_)
   simp only [Real.norm_eq_abs, abs_of_nonneg (by positivity : (0 : ℝ) ≤ 1 + ‖x‖)]
 
-/-- p7c §8: a pseudo-Lipschitz test has a covariance representative in the range, of explicit norm. -/
+/-- A pseudo-Lipschitz test has a covariance representative in the range, of explicit norm. -/
 theorem gaussian_covariance_solution_pl (A : E →L[ℝ] E) (F : E → U → ℝ) {K τ : ℝ} {e : ℕ} (hK : 0 ≤ K)
     (hτ : 0 ≤ τ) (hA : ∀ g, ‖A g‖ ≤ τ * ‖g‖)
     (hPL : ∀ u x y, |F x u - F y u| ≤ K * (1 + ‖x‖ + ‖y‖) ^ e * ‖x - y‖)

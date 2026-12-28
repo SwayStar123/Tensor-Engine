@@ -128,7 +128,7 @@ lemma cx_fifteen : cx η 15 4 = (F η - 1) * ∫ w, w.1.1 * p1 η w ∂rowLaw �
       (measurable_const.mul ((measurable_snd.comp measurable_fst).mul hp)), integral_const_mul]
     rfl
 
-/-- The transposed state δx1_1 = W₀ᵀδh2_1 − η⟨δh2_0, δh2_1⟩ x1_0 is (F − 1) b₁ (P5e (22)). -/
+/-- The transposed state δx1_1 = W₀ᵀδh2_1 − η⟨δh2_0, δh2_1⟩ x1_0 is (F − 1) b₁ (`b1`). -/
 lemma back_one (ζ : Fin 19 → ℝ) :
     eg (rowZ η ζ) 15 - η * (mom η 13 * Real.tanh (eg (rowZ η ζ) 0)) = (F η - 1) * b1 η (colPt η ζ) := by
   have hs : ∀ t : Fin 15, cls (tMat 2) (tTr 2) t = cls (tMat 2) (tTr 2) 15 ↔ (t : ℕ) = 8 := by decide
@@ -277,7 +277,7 @@ abbrev rowPt4 (ζ : Fin 19 → ℝ) : ((ℝ × ℝ) × ℝ) × ℝ := (rowPt ζ,
 
 variable {η}
 
-/-- h2_2 = H₂ (P5e (27), (28)). -/
+/-- h2_2 = H₂ (`H2`, with `ell0`, `ell1`). -/
 lemma preact_final (hF : F η ≠ 1) (hω : 0 < omega η) (ζ : Fin 19 → ℝ) :
     eg (rowZ η ζ) 18 - η * (mom η 16 * ((mom η 5 - 1) * eg (rowZ η ζ) 1 * d (eg (rowZ η ζ) 4)) +
       mom η 17 * ((mom η 12 - 1) * (eg (rowZ η ζ) 1 - η * ((mom η 5 - 1) * Real.tanh (eg (rowZ η ζ) 4))) *
@@ -326,7 +326,7 @@ lemma continuous_output :
 
 end IdentifyTwo
 
-/-- The repo's two-step limit output at target 1 is the closed law `f2` (P5e (29)). -/
+/-- The repo's two-step limit output at target 1 is the closed law `f2`. -/
 theorem limitingOutput_two_step {η : ℝ} (hF : F η ≠ 1) (hω : 0 < omega η) :
     limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 2 2 η = f2 η := by
   change ∫ ζ, IdentifyTwo.ψ2 η 19 (fun c : Fin 19 => IdentifyTwo.mom η c) (IdentifyTwo.rowZ η ζ) ∂stdPi 19 = f2 η

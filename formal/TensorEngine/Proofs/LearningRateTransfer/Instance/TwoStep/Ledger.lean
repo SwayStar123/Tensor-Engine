@@ -1,12 +1,12 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Tilt
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Mixture
 
-/-! The analytic replacement-error ledger of the two-step certificate (P5e (42)–(44)): from the uniform approximation
-(11), every true moment of `TwoStep` is within a stated allowance (P5e's `mixture_error_propagation` table, with n in
-place of its bound √(1 + s²/4)) of the integral of its erf-mixture integrand at the true upstream moments. The first
-row (`row_ledger`) rests on the tilt identities of `Tilt` and Cauchy–Schwarz with n = √(E a₁²) = √(1 + s²χ); the
-second column (`column_ledger`) and the output (`final_ledger`) on the exact reductions of `Reduce` and the
-convolution identities (13). -/
+/-! The analytic replacement-error ledger of the two-step certificate: from the uniform approximation
+(`Window.approx_bound`), every true moment of `TwoStep` is within a stated allowance (the error-propagation bounds
+with n in place of the cruder √(1 + s²/4)) of the integral of its erf-mixture integrand at the true upstream moments.
+The first row (`row_ledger`) rests on the tilt identities of `Tilt` and Cauchy–Schwarz with n = √(E a₁²) = √(1 + s²χ);
+the second column (`column_ledger`) and the output (`final_ledger`) on the exact reductions of `Reduce` and the
+convolution identities (`Window.conv_identities`). -/
 
 open MeasureTheory ProbabilityTheory
 
@@ -132,7 +132,7 @@ lemma integral_a1_sq (s : ℝ) : ∫ w, a1 s w ^ 2 ∂rowLaw = 1 + s ^ 2 * chi :
     row_snd (fun v => v ^ 2), gaussian_sq, row_fst (fun x => Real.tanh (H x) ^ 2)]
   simp only [chi, add_zero]
 
-/-! ### The first row (P5e (42)–(43)) -/
+/-! ### The first row -/
 
 /-- n = √(E a₁²) = √(1 + s²χ). -/
 def rowN (s : ℝ) : ℝ := Real.sqrt (1 + s ^ 2 * chi)
@@ -164,7 +164,7 @@ lemma integrable_row_mul {f : (ℝ × ℝ) × ℝ → ℝ} (hf : Continuous f) (
 lemma abs_dT_le' {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (y : ℝ) : |dT y| ≤ 1 + δ₁ :=
   abs_le_of_close (abs_d_le y) (hA y).2
 
-/-- **The first-row ledger (P5e (42)–(43))**: F against #90's outer integrand, and ϱ, S₁₁, τ, ε against `rhoInt`,
+/-- **The first-row ledger**: F against #90's outer integrand, and ϱ, S₁₁, τ, ε against `rhoInt`,
     `s11Int`, `tauInt`, `epsInt`, with n = √(1 + s²χ) (the allowances of `two_step.first_row_vals`); δ₀ bounds the
     tanh replacement, δ₁ the d one. -/
 theorem row_ledger {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) {s : ℝ} (hs : s ≠ 0) :
@@ -497,7 +497,7 @@ lemma integral_abs_Ar_le {s : ℝ} (hs : 0 < sigmaSq s) : ∫ w, |Ar s w| ∂col
     (memLp_two_iff_integrable_sq (measurable_Ar s).aestronglyMeasurable).2 hsq
   exact Real.le_sqrt_of_sq_le ((mean_abs_sq_le hm).trans hE)
 
-/-- **The output ledger (P5e (44))**: f₂ against `finInt` at the true upstream moments, with the allowance
+/-- **The output ledger**: f₂ against `finInt` at the true upstream moments, with the allowance
     δ₀(n + |α|) + δ₁(|k_⊥|/(2√v₀) + |ℓ₀| + |ℓ₁|) of `two_step.f2_err`. -/
 theorem final_ledger {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) {s : ℝ} (hs : s ≠ 0) :
     |f2 s - ∫ w, finInt s q beta (C s) (Q s) (D s) (F s) (rho s) (S11 s) (k0 s) (kh s) (Q2 s) (mB s) (mN s)

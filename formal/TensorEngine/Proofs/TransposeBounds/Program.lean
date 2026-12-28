@@ -1,4 +1,4 @@
-/- P51 Theorem 1A (§1.1, §2.3) on the executed program: with probability ≥ 1 − δ, every transposed use of every
+/- The depth-uniform transpose sandwich on the executed program: with probability ≥ 1 − δ, every transposed use of every
    certified ordered rectangular source (the top-left m × d block of an N × N Gaussian matrix, run through
    `Ops.linearT`) has (1 − ε) ρQ ≤ R ≤ (1 + ρ + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ‖²/d, ρ = m/d. Route: the executed answers
    have the law of the resampled ones (`ansR_law`), the two Gram events per source (`table_tail`), `band_resampled`,
@@ -117,12 +117,12 @@ lemma band_exec (W : Idx M N → ℝ) {w : Fin M} {m d : ℕ} (hd : 0 < d)
   rw [hδ, hy, ← mul_div_assoc, ← mul_div_assoc]
   exact ⟨div_le_div_of_nonneg_right hB.1 (Nat.cast_nonneg d), div_le_div_of_nonneg_right hB.2 (Nat.cast_nonneg d)⟩
 
-/-- **P51 Theorem 1A on the executed program.** Sources w ∈ Wc: the top-left m_w × d_w block of the N × N Gaussian
-    matrix w (m_w, d_w ≤ N), forward inputs supported on the first d_w coordinates, transposed inputs on the first m_w,
-    every forward use of w before every transposed use (`Ordered`), at most `cap` uses of w in each direction.
-    If u ≥ cap, |Wc| 4 9^cap e^{-u} ≤ δ and u/d_w ≤ ε²/(64 (1 + ρ_w)) for every w ∈ Wc, then with probability ≥ 1 − δ
-    every transposed use k of every source, y = `Ops.linearT (1/√d)` T δ_k on the first m_w coordinates δ_k of its
-    executed input, satisfies (1 − ε) ρQ ≤ R ≤ (1 + ρ_w + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ_k‖²/d, ρ_w = m_w/d_w. -/
+/-- **The depth-uniform transpose sandwich on the executed program.** Sources w ∈ Wc: the top-left m_w × d_w block of
+    the N × N Gaussian matrix w (m_w, d_w ≤ N), forward inputs supported on the first d_w coordinates, transposed inputs
+    on the first m_w, every forward use of w before every transposed use (`Ordered`), at most `cap` uses of w in each
+    direction. If u ≥ cap, |Wc| 4 9^cap e^{-u} ≤ δ and u/d_w ≤ ε²/(64 (1 + ρ_w)) for every w ∈ Wc, then with probability
+    ≥ 1 − δ every transposed use k of every source, y = `Ops.linearT (1/√d)` T δ_k on the first m_w coordinates δ_k of
+    its executed input, satisfies (1 − ε) ρQ ≤ R ≤ (1 + ρ_w + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ_k‖²/d, ρ_w = m_w/d_w. -/
 theorem event_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M → ℕ)
     (hd : ∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N) (hO : ∀ w ∈ Wc, Ordered mat tr w K)
     (hpF : ∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →

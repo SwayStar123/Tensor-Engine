@@ -89,7 +89,7 @@ private theorem stackedRow_test_pl (P : FeedbackPLProgram S T L p) (c : C)
   obtain ⟨A, d, h⟩ := (LocPL.comp_pl hψ (F := fun j (_ : ℝ) v => row v j) hrow).pl_at
   exact ⟨|A|, d, abs_nonneg A, h.abs_const⟩
 
-/-- P71 (1.3) for the joint PL extension used in the localization argument. -/
+/-- Stacked class averages converge for the joint PL extension used in the localization argument. -/
 theorem stackedAverage_cvp (P : FeedbackPLProgram S T L p) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
     (c : C) {ψ : (Fin (T + T) → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (n : ℕ → C → ℕ) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :

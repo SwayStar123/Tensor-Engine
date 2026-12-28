@@ -643,7 +643,7 @@ end Family
 
 end Along
 
-/-- p7 Theorem `vardim_pl_law_stability`: along ρs → ρ, nonlinearities and tests converging pointwise at common
+/-- Law stability: along ρs → ρ, nonlinearities and tests converging pointwise at common
 pseudo-Lipschitz constants, E ψ(Z_ρ) converges. -/
 theorem Spec.realLimit_pl_stability {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
     (φs : ℕ → (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)

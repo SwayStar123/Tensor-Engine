@@ -587,7 +587,7 @@ variable [Nonempty C] {T : ℕ} (hf : S.Forward T)
   (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
 
 include hf hφ hψ in
-/-- P72 Theorem 1(2) with Gaussian initial rows and tests including the inputs (R2, TP1 [L:3771]). -/
+/-- The PL rate with Gaussian initial rows and tests including the inputs (TP1 [L:3771]). -/
 theorem forward_rate (ε : ℝ) (hε : 0 < ε) (s : ℕ) :
     ProfileBound s fun n => I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q -
       (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)|} := by
@@ -602,7 +602,7 @@ theorem forward_rate (ε : ℝ) (hε : 0 < ε) (s : ℕ) :
     _ ≤ (K : ℝ≥0∞) * ((minDim n : ℝ≥0∞)⁻¹) ^ s := hK n hn
 
 include hf hφ hψ in
-/-- P72 Theorem 1(3) on every coupling of the native Gaussian inputs and weights (R2, TP1 [L:3811]). -/
+/-- Complete convergence on every coupling of the native Gaussian inputs and weights (TP1 [L:3811]). -/
 theorem as_of_summable (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
     (hs : (∑' m, ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (WIdx S (n m) → ℝ))

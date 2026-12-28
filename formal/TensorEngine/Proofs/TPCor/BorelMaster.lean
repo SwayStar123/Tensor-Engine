@@ -1,5 +1,6 @@
 /- TP1's and TP2's master theorems for Borel gates with Gaussian input G-vars (TP1 `thm:netsorMasterTheorem`
-   [L:490], TP2 `thm:netsorTMasterTheoremFormal` [F:201-214]). P76 Theorems A/B on the input encoding
+   [L:490], TP2 `thm:netsorTMasterTheoremFormal` [F:201-214]). The rates for polynomially bounded and controlled gates
+   (`RowProgram.polynomial_test_rate`, `RowProgram.controlled_test_rate`) on the input encoding
    (`RowProgram`) converge to the Gaussian row `IV.zBP`; for every Borel gate with L² inputs its covariance is the
    class-blocked recursion `eqn:extendedMuSigma` (`integral_limStage_mul`, `zBP_cov`). `RowProgram.ofIV` reads a
    program on M matrices as a `RowProgram` that never uses its zero block. -/

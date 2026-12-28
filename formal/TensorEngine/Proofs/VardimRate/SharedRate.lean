@@ -84,7 +84,7 @@ end Forward
 
 variable [DecidableEq C] (S : Spec C)
 
-/-- Rate form of `vardim_shared_innovations_as` under P72's shared-innovation coupling (Prop 20), with its hypotheses
+/-- Rate form of `vardim_shared_innovations_as` under the shared-innovation coupling, with its hypotheses
 and no pivot condition: for a Borel controlled test continuous at a.e. point of the class limit row, some profile of
 minimum width ≥ N deviates by ≥ ε with outer probability ≤ K N^-s. -/
 theorem vardim_shared_innovations_rate (P : Forward.MeasProgram S T) (hf : S.Forward T)

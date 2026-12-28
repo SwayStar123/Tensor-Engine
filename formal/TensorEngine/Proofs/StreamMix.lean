@@ -6,7 +6,7 @@
    `Ops.sinkhorn` as a final column step of a positive matrix (`cols_defect`, `rounds_cols`, `sinkhorn_exec_defect`),
    the softmax and executed-entry bounds (`sinkhornSoftmax_pos`, `sinkhorn_output_ratio`, `floor_of_ratio`), and the
    floored stochastic kernels (`kernel_excess_mass`, `floor_kernel_osc`). Also the Sinkhorn spectral-view theorems
-   (`docs/research/spectral_view.md` §1). -/
+   S1–S5 (the executed Sinkhorn's log-response keeps its input's cross ratios at every iteration count). -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Mul
@@ -1671,7 +1671,7 @@ theorem sinkhorn_executed_scaling_holds : sinkhorn_executed_scaling := by
   rw [← Real.rpow_neg hN.le]
   congr 1; ring
 
-/-! ### Sinkhorn spectral view (docs/research/spectral_view.md §1) -/
+/-! ### Sinkhorn spectral view: the log-response keeps the input's cross ratios -/
 
 /-- S1: `Ops.sinkhorn` keeps the cross ratios of its softmax-plus-ε input, division-free; every factor is positive when
 `0 ≤ ε`. -/

@@ -61,7 +61,7 @@ private theorem divSqrt_on_momentBox (f : (Fin k → ℝ) → (Fin k → ℝ) �
       simp only [div_eq_mul_inv, one_mul]
       ring
 
-/-- P71 Cor 14 (6.5), TP III [A:366-379], admits an ε-free RMS read at any positive lower bound. -/
+/-- Localisation (TP III [A:366-379]) admits an ε-free RMS read at any positive lower bound. -/
 theorem rmsNorm_on_momentBox (j s : Fin k) (hr : 0 < r) (hb : 0 < b) (hs : b ≤ α s - r) :
     JointPLOnMomentBox (fun μ u => u j / Real.sqrt (μ s)) α r
       (1 / Real.sqrt b + 1 / (2 * b * Real.sqrt b)) 1 := by
@@ -75,7 +75,7 @@ theorem rmsNorm_on_momentBox (j s : Fin k) (hr : 0 < r) (hb : 0 < b) (hs : b ≤
       simpa only [Fin.append_right, Real.norm_eq_abs] using norm_le_pi_norm (Fin.append μ u) (Fin.natAdd k j)
     linarith only [hu]
 
-/-- P71 Cor 14 (6.6), TP III [A:366-379], admits a causal mean and positive centered variance. -/
+/-- Localisation (TP III [A:366-379]) admits a causal mean and positive centered variance. -/
 theorem layerNorm_on_momentBox (j a s : Fin k) (hr : 0 < r) (hb : 0 < b) (hs : b ≤ α s - r) :
     JointPLOnMomentBox (fun μ u => (u j - μ a) / Real.sqrt (μ s)) α r
       (2 / Real.sqrt b + (1 + (|α a| + r)) / (2 * b * Real.sqrt b)) 1 := by

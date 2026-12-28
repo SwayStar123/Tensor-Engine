@@ -1,10 +1,10 @@
-/- A witness for P71 Theorem 1 with genuine moment feedback of degree 3 at real ratios: `feedbackSpec` runs A·tanh 1
-   twice, reads moment 1 (the class mean fourth power of u_0, a moment map of degree 3 and of no lower degree; limit
-   α_1 = 3 tanh⁴ 1 at every ratio) and feeds it alone through a fresh Bᵀ. Its class-false Z_2 is
-   N(0, 9 (ρ_true / ρ_false) tanh⁸ 1): the energy and the fourth moment (a degree-3 test) depend on the ratio, so
-   (ρ_false, ρ_true) = (√2, 1) and (1, 1) give different limits. On `altWidths`, whose ratio alternates between 1
-   and 2, the energy tracks its moving limit a.s. (`feedbackSpec_alternating_as`). The ratio enters only through the
-   transposed matrix: the feedback scalar α_1 does not depend on it. -/
+/- A witness for real-ratio convergence (`netsor_plus_master_vardim_real_feedback_pl`) with genuine moment feedback of
+   degree 3 at real ratios: `feedbackSpec` runs A·tanh 1 twice, reads moment 1 (the class mean fourth power of u_0, a
+   moment map of degree 3 and of no lower degree; limit α_1 = 3 tanh⁴ 1 at every ratio) and feeds it alone through a
+   fresh Bᵀ. Its class-false Z_2 is N(0, 9 (ρ_true / ρ_false) tanh⁸ 1): the energy and the fourth moment (a degree-3
+   test) depend on the ratio, so (ρ_false, ρ_true) = (√2, 1) and (1, 1) give different limits. On `altWidths`, whose
+   ratio alternates between 1 and 2, the energy tracks its moving limit a.s. (`feedbackSpec_alternating_as`). The ratio
+   enters only through the transposed matrix: the feedback scalar α_1 does not depend on it. -/
 import TensorEngine.Proofs.VardimRate.BalancedTracking
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

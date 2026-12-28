@@ -1,9 +1,9 @@
-/- The trained tape's pivots at T = 2 (P487 Theorem 1). A step-1 forward use of a trained matrix reads its init input
+/- The trained tape's pivots at T = 2. A step-1 forward use of a trained matrix reads its init input
    moved along a fresh row coordinate (an earlier trained G-var's step-1 coordinate, or, for a column-only
    pre-activation, a marked backward G-var's init coordinate through the columns' common gradient, scaled by the rate
-   sum of (8)), so its input is no multiple of its init input's and its limit pivot is nonzero (`pivot_ne_of_indep`).
-   Every other stage a later use divides by is an init stage (`Prog.pivot_pos`, `Prog.bwd_pivot`) or a moment stage,
-   whose empirical pivot is zero. -/
+   sum `Prog.RateNondeg` keeps nonzero), so its input is no multiple of its init input's and its limit pivot is nonzero
+   (`pivot_ne_of_indep`). Every other stage a later use divides by is an init stage (`Prog.pivot_pos`, `Prog.bwd_pivot`)
+   or a moment stage, whose empirical pivot is zero. -/
 import TensorEngine.Proofs.Core.NetsorSeed
 import TensorEngine.Proofs.Core.NetsorTrainBackward
 
@@ -132,18 +132,19 @@ open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX
 
 variable {p : Prog} {μ : Model}
 
-/-- (8) for input `x` with leaves below `b`: a pre-activation that, through at most one map, reads only columns
-    `c q * v w` has a nonzero rate sum Σ η_q κ_q²; the column's constant indexes both κ and η (`Prog.vecGrad`). -/
+/-- Rate nondegeneracy for input `x` with leaves below `b`: a pre-activation that, through at most one map, reads only
+    columns `c q * v w` has a nonzero rate sum Σ η_q κ_q²; the column's constant indexes both κ and η
+    (`Prog.vecGrad`). -/
 def Prog.RateOk (p : Prog) (μ : Model) (x : Expr) (b : ℕ) : Prop :=
   ∀ l, x.preArg.leaves p.params.length p.vecs.length b = some l → (∀ e ∈ l, e.key.1 = true) →
     (l.map fun e => match e with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum ≠ 0
 
-/-- **(8)** (P487): every forward instruction whose matrix has a transposed use satisfies `RateOk`. Sufficient, not
-    necessary (P487 Theorem 3). -/
+/-- **Rate nondegeneracy**: every forward instruction whose matrix has a transposed use satisfies `RateOk`. Sufficient
+    for the pivots premise, not necessary. -/
 def Prog.RateNondeg (p : Prog) (μ : Model) : Prop :=
   ∀ k i, k < p.forward → p.instrs[k]? = some i → (p.useOf i.mat true).isSome → p.RateOk μ i.input k
 
-/-- (8) holds for every input when every learning rate has one sign. -/
+/-- `Prog.RateNondeg` holds for every input when every learning rate has one sign. -/
 theorem Prog.rateOk_of_sign (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) (x : Expr) (b : ℕ) :
     p.RateOk μ x b := by
@@ -170,12 +171,13 @@ theorem Prog.rateOk_of_sign (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     simp only [Function.comp_apply, he, neg_pos]
     exact mul_neg_of_neg_of_pos (hη q hq) (by positivity)
 
-/-- (8) holds when every learning rate has one sign. -/
+/-- `Prog.RateNondeg` holds when every learning rate has one sign. -/
 theorem Prog.rateNondeg_of_sign (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) : p.RateNondeg μ :=
   fun _ i _ _ _ => p.rateOk_of_sign hκ hη i.input _
 
-/-- (8) holds when every learning rate is nonzero and every column-only pre-activation reads one column (no bias). -/
+/-- `Prog.RateNondeg` holds when every learning rate is nonzero and every column-only pre-activation reads one column
+    (no bias). -/
 theorem Prog.rateNondeg_of_single (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) (hη : ∀ q < p.params.length, μ.η q ≠ 0)
     (h1 : ∀ k i l, k < p.forward → p.instrs[k]? = some i →
       i.input.preArg.leaves p.params.length p.vecs.length k = some l → (∀ e ∈ l, e.key.1 = true) → l.length = 1) :
@@ -254,8 +256,8 @@ theorem Prog.leaves_evalAt (d T t : ℕ) {np nv b : ℕ} {e : Expr} {l : List Ex
     simp [Prog.exprAt_add, Term.eval, ih1 h2, ih2 h1]
   | _ => simp at h
 
-/-- A column-only pre-activation at step 1: its init value plus the rate sum of (8), negated, times its columns'
-    common gradient. -/
+/-- A column-only pre-activation at step 1: its init value plus the rate sum of `Prog.RateNondeg`, negated, times its
+    columns' common gradient. -/
 theorem Prog.cols_step1 (d : ℕ) {np nv b : ℕ} {e g : Expr} {l : List Expr} (h : e.leaves np nv b = some l)
     (hc : ∀ x ∈ l, ∃ q w, x = .mul (.c q) (.v w) ∧ p.vecGrad w = some (q, g)) (u m : ℕ → ℝ) (r : ℕ) :
     (p.exprAt d 2 1 e).eval μ u m r = (p.lower d e).eval μ u m r +
@@ -499,7 +501,7 @@ theorem Prog.cols_aff (hU : p.unshared = true) {a np k : ℕ} (ha : (p.denote p.
     simp only [Prog.evT, Prog.lower, Term.eval, p.trained_zero hU hz', mul_zero]
 
 /-- Step 1 moves a pre-activation that reads only columns along their common gradient's init backward row coordinate,
-    with slope the negated rate sum of (8) times that coordinate's pivot and the map's derivative. -/
+    with slope the negated rate sum of `Prog.RateNondeg` times that coordinate's pivot and the map's derivative. -/
 theorem Prog.pre1_cols (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forward)
     (hKa : (p.denote p.zeroVec μ).K ≤ a) (haK : a ≤ (p.trained μ).K) {l : List Expr}
     (hl : x.preArg.leaves p.params.length p.vecs.length b = some l) (hnd : (l.map Expr.key).Nodup)
@@ -558,7 +560,7 @@ theorem Prog.pre1_cols (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forw
 
 /-- Step 1 moves a fresh pre-activation (`Prog.inFresh`) along a row coordinate its init one does not read, with a
     slope nonzero with positive probability: a trained G-var's step-1 coordinate whose pivot is nonzero, or its
-    columns' gradient's init coordinate under (8). -/
+    columns' gradient's init coordinate under `Prog.RateNondeg`. -/
 theorem Prog.pre1_lead (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forward) (hfr : p.inFresh x b = true)
     (h8 : p.RateOk μ x b)
     (hKa : (p.denote p.zeroVec μ).K ≤ a) (haK : a ≤ (p.trained μ).K) (hab : ∀ j < b, p.gS μ.dOut 2 1 j < a)
@@ -613,9 +615,9 @@ theorem Prog.pre1_lead (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forw
   have hπj := hπ j hjk ij hij (by simp [hu])
   exact ⟨t, ht, _, haff, by simp [hπj], fun ξ h0 => absurd h0 hπj⟩
 
-/-- **A trained matrix's step-1 forward use has a nonzero limit pivot** (T = 2), under (8) and fresh step-1 inputs:
-    its input is no multiple of its init input's (`pivot_ne_of_indep`), since step 1 moves its pre-activation along
-    a row coordinate the init one does not read. -/
+/-- **A trained matrix's step-1 forward use has a nonzero limit pivot** (T = 2), under `Prog.RateNondeg` and fresh
+    step-1 inputs: its input is no multiple of its init input's (`pivot_ne_of_indep`), since step 1 moves its
+    pre-activation along a row coordinate the init one does not read. -/
 theorem Prog.fwd1_pivot (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
     (h8 : p.RateNondeg μ) : ∀ k < p.forward, ∀ i, p.instrs[k]? = some i → (p.useOf i.mat true).isSome →
       (p.trained μ).pivotStar (p.gS μ.dOut 2 1 k) ≠ 0 := by
@@ -669,7 +671,7 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = 
   exact comp_ne_ae t hcont.1 hcont.2 (p.evT_meas h haK.le _)
     (measurable_const.mul (hcont.1.measurable.comp (p.evT_meas h haK.le _))) haff hg hA hae'
 
-/-- **The trained tape's pivots premise** (T = 2; P487 Theorem 1, under (8)): every stage with a later stage on the
+/-- **The trained tape's pivots premise** (T = 2, under `Prog.RateNondeg`): every stage with a later stage on the
     same matrix has a nonzero limit pivot or an empirical pivot that vanishes with overwhelming probability. The init
     tape's vector, forward and backward stages (`Prog.pivot_pos`, `Prog.bwd_pivot`) and a trained matrix's step-1
     forward use (`Prog.fwd1_pivot`) have nonzero limit pivots; the moment, pad and zero-start vector stages' empirical

@@ -1,4 +1,4 @@
-/- (BF0) of the normalised-stream transport (`Sphere.lean`, S4a) at a Gaussian init (task 45).
+/- (BF0) of the normalised-stream transport (`Sphere.lean`, S4a) at a Gaussian init.
 
    `ngpt_mlp_transport` needs the init branch W_b relu(W_a x_l) to have RMS ≥ 2β at every init stream state x_l. For
    iid N(0, 1) weights (factors 1/√n, 1/√m, the engine's init) this holds with β = β₀ = 1/64 except with probability

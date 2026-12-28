@@ -43,7 +43,7 @@ theorem restrictSeeds_measurePreserving (n : C → ℕ) :
     MeasurePreserving (restrictSeeds (T := T) n) (sharedLaw T) (Limits.weightLaw (outerWidth n) T) :=
   ⟨measurable_pi_iff.2 fun _ => measurable_pi_apply _, CLT.iid_prefix_law (stdPi T) (outerWidth n)⟩
 
-/-- P72's shared-innovation construction (Prop 20): every profile's history built from the same rows. -/
+/-- The shared-innovation construction: every profile's history built from the same rows. -/
 def sharedHistory (n : C → ℕ) (E : ℕ → Fin T → ℝ) : Fin T → ℕ → ℝ :=
   cropHistory S n (resampled S (fun _ => false) n T T (restrictSeeds n E))
 
@@ -202,7 +202,7 @@ theorem Forward.empiricalAverage_tendsto_typical (P : Forward.MeasProgram S T) (
     (Forward.measurable_classTest S c hψm) (hψ.comp _ (Forward.norm_classTest_arg_le S c))
     (hψc.mono fun ξ h => Forward.continuousAt_classTest S c h)
 
-/-- TP1 [L:3771] on the whole profile lattice under P72's shared-innovation coupling (Prop 20): forward
+/-- TP1 [L:3771] on the whole profile lattice under the shared-innovation coupling: forward
 moment-free programs with Borel controlled gates, each continuous at almost every point of the limit law of the rows
 it reads; on one event, every Borel controlled test continuous at almost every point of the class limit row. -/
 theorem vardim_shared_innovations_as (P : Forward.MeasProgram S T) (hf : S.Forward T)

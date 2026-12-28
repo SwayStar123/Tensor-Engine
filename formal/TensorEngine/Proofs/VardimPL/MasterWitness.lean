@@ -1,4 +1,4 @@
-/- p7c §9 witnesses of the pseudo-Lipschitz real-ratio master theorem at the irrational ratios (√2, 1): the
+/- Witnesses of the pseudo-Lipschitz real-ratio master theorem at the irrational ratios (√2, 1): the
    SwiGLU-type program and its GEGLU-type twin (`gluSpec` with SiLU, GELU), both pseudo-Lipschitz and not Lipschitz,
    with product tests. Their limits are nondegenerate: the energy of `h³ = Wᵀ(f(h⁰) ⊙ h¹)` is
    (ρ_true / ρ_false) E[f(g)²] > 0, g ~ N(0, 1). -/

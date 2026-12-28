@@ -54,8 +54,8 @@ theorem ContractClaims.nonneg {qa qb qz : ChangeQ} {o k ag : Exp} (h : ContractC
   exact fun N hN => (hF N hN).symm ▸ mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (count_nonneg hn N hN))
     (na N hN)) (nb N hN)
 
-/-- Attention read coherent through the score-value covariance (`Assumptions.across_overlaps` entry e, P36): as
-    `AttendClaims`, the forward bound with claims.ATTENTION_SCORE_SCALE_MOMENT's second mean term, the values' scale
+/-- Attention read coherent through the score-value covariance (`Assumptions.across_overlaps` entry e, the overlap law):
+    as `AttendClaims`, the forward bound with claims.ATTENTION_SCORE_SCALE_MOMENT's second mean term, the values' scale
     times the logits' (ql) times P = N^(2e). -/
 def AttendOverlapClaims (A : Finset String) (r : String → ℝ) (qw qv ql qz : ChangeQ) (keys eff e ag : Exp) : Prop :=
   ∃ (n qm G : ℝ → ℝ) (Km K : ℝ), (∀ N : ℝ, 1 ≤ N → n N = N ^ val A r keys) ∧ Upper A r G ag ∧

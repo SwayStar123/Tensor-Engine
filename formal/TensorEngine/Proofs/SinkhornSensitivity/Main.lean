@@ -1,7 +1,9 @@
 import TensorEngine.Proofs.SinkhornSensitivity.FirstColumn
 import TensorEngine.Proofs.SinkhornSensitivity.HessianUniform
 import TensorEngine.Proofs.SinkhornSensitivity.Taylor
-/-! S5b is proved by a Taylor/Landau interpolation of a K-uniform second-derivative bound on the segment Z + sE, s ∈ [0, 1]. It does not use p19's fixed-point derivative, so the rate is 1 − δ(ε, H+1)/2, with δ at H + 1. -/
+/-! S5b is proved by a Taylor/Landau interpolation of a K-uniform second-derivative bound on the segment
+   Z + sE, s ∈ [0, 1]. It does not use the derivative of the Sinkhorn fixed point, so the rate is 1 − δ(ε, H+1)/2, with
+   δ at H + 1. -/
 
 namespace TensorEngine.SinkhornSensitivity
 

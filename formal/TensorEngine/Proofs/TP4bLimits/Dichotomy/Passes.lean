@@ -252,7 +252,7 @@ private theorem pass_op_tail (m r : ℕ) :
   rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
     ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (Nat.cast_nonneg m), mul_div_assoc]
 
-/-- P73 (26) on the unit cube transfers to the original primitive draws at every tail order. -/
+/-- The unit-cube tail estimate transfers to the original primitive draws at every tail order. -/
 private theorem primitive_cube_power_tail {J : ℕ} (P : PrimitiveProgram H (d+1) J) (K j r : ℕ) :
     ∃ A C : ℝ, 1 ≤ A ∧ 0 ≤ C ∧ ∀ n : ℕ, 0 < n → primitiveLaw H (d+1) n
       {z | ∃ c : Rows J, ‖c‖ ≤ 1 ∧ ∃ i, A*(n : ℝ) < ‖P.rows K c z i‖^j} ≤

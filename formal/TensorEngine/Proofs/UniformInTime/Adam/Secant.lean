@@ -1,4 +1,4 @@
-/- p8 Lemma 5: the history-dependent secant estimate (5.3)–(5.4), and the per-step update bounds (5.8). -/
+/- The history-dependent secant estimate and the per-step update bounds. -/
 import TensorEngine.Proofs.UniformInTime.Adam.Momentum
 
 open Finset
@@ -164,7 +164,7 @@ private lemma frob_sub_comm (M N : Matrix (Fin n) (Fin n) ℝ) : frob (M - N) = 
 
 /-! ### Network quantities between two states -/
 
-/-- The component distance ‖u − u'‖ₙ + ‖A − A'‖_F + ‖a − a'‖ₙ (in place of p8's Euclidean δ). -/
+/-- The component distance ‖u − u'‖ₙ + ‖A − A'‖_F + ‖a − a'‖ₙ (in place of the Euclidean distance). -/
 private def dd (θ θ' : State n) : ℝ := norm₂ (u θ - u θ') + frob (A θ - A θ') + norm₂ (a θ - a θ')
 
 private lemma dd_nonneg (θ θ' : State n) : 0 ≤ dd θ θ' :=
@@ -247,7 +247,7 @@ private lemma b_sub (hn : 0 < n) {M P L : ℝ} (θ θ' : State n) (hP : ‖A θ�
 /-- The secant slopes D̄_h of h from θ to θ'. -/
 private def Sh (θ θ' : State n) (i : Fin n) : ℝ := sl (h θ' i) (h θ i)
 
-/-- b̄ = Aᵀ(a ⊙ D̄_h) at θ (p8 (5.13)). -/
+/-- b̄ = Aᵀ(a ⊙ D̄_h) at θ. -/
 private def bbar (θ θ' : State n) (j : Fin n) : ℝ := ∑ i, A θ i j * (a θ i * Sh θ θ' i)
 
 private lemma norm_aSh (θ θ' : State n) :
@@ -278,7 +278,7 @@ private lemma bbar_sub (hn : 0 < n) {P L : ℝ} (θ θ' : State n) (hP : ‖A θ
   exact hs.trans (mul_le_mul hP (holder_h hn θ θ' hP hL fun i => sl_fourth _ _)
     (norm₂_nonneg _) ((norm_nonneg _).trans hP))
 
-/-- p8 (5.12): the exact secant decomposition of the output increment. -/
+/-- The exact secant decomposition of the output increment. -/
 private lemma secant_eq (θ θ' : State n) :
     out θ' - out θ = (∑ i, z θ' i * (a θ' i - a θ i)) / n +
       (∑ i, a θ i * Sh θ θ' i * ∑ j, (A θ' i j - A θ i j) * x θ' j) / n +
@@ -336,7 +336,7 @@ private lemma frob_prec {Q S : Matrix (Fin n) (Fin n) ℝ} {K : ℝ} (hK : 0 ≤
     exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (hQ i j).1 (hQ i j).2 2)
       (sq_nonneg _)).trans_eq (by rw [frob_smul, abs_of_nonneg hK])
 
-/-! ### The executed update in ω-form (p8 (5.5)–(5.6)) -/
+/-! ### The executed update in ω-form -/
 
 /-- The oriented momentum weight π_{t,s}(β₁) R_s; these sum to H_t. -/
 private def wt (β₁ y : ℝ) (θ : ℕ → State n) (t s : ℕ) : ℝ := piW β₁ t s * (y - out (θ s))
@@ -390,7 +390,7 @@ private lemma prec_mem (hε : 0 < ε) (G : ℕ → ℝ) :
   have hs := Real.sqrt_nonneg (∑ s ∈ range (t + 1), piW β₂ t s * (res y θ s * G s) ^ 2)
   exact ⟨inv_nonneg.mpr (by linarith), inv_anti₀ hε (by linarith)⟩
 
-/-- p8 (5.6): a history bounded by R̄ keeps the preconditioner above 1/(ε + R̄). -/
+/-- A history bounded by R̄ keeps the preconditioner above 1/(ε + R̄). -/
 private lemma prec_ge (hε : 0 < ε) (hβ₂ : 0 ≤ β₂) {Rb : ℝ} {G : ℕ → ℝ}
     (hG : ∀ s ≤ t, |res y θ s * G s| ≤ Rb) : (ε + Rb)⁻¹ ≤ prec β₂ ε y θ t G := by
   have hRb : 0 ≤ Rb := (abs_nonneg _).trans (hG 0 (Nat.zero_le t))
@@ -410,9 +410,9 @@ private lemma norm_c (θ : State n) : norm₂ (c θ) ≤ ‖A θ‖ * norm₂ (a
     rw [c, mul_pow]
     exact mul_le_of_le_one_left (sq_nonneg _) (by nlinarith)).trans (norm_b θ)
 
-/-- p8 (5.8) with the actual envelopes: one step of the oriented trajectory (residuals y − f_s > 0 through t) moves
-    each readout entry by at most ℓ/ε, the hidden matrix by ℓ Ma/ε in Frobenius norm and the first layer by
-    ℓ Pa Ma/ε, ℓ = η H_t. -/
+/-- The per-step update bound with the actual envelopes: one step of the oriented trajectory (residuals y − f_s > 0
+    through t) moves each readout entry by at most ℓ/ε, the hidden matrix by ℓ Ma/ε in Frobenius norm and the first
+    layer by ℓ Pa Ma/ε, ℓ = η H_t. -/
 theorem step_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
     (hβ₁ : 0 ≤ β₁)
     (hpos : ∀ s ≤ t, 0 < y - out (θ s)) {Ma Pa : ℝ}
@@ -465,7 +465,7 @@ theorem step_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 <
         rw [sum_wt]
         ring
 
-/-! ### History distances (p8 (5.9)) -/
+/-! ### History distances -/
 
 private lemma dd_self (θ : State n) : dd θ θ = 0 := by
   have h := frob_sq (A θ - A θ)
@@ -516,7 +516,7 @@ private lemma dd_telescope {K : ℝ} (hstep : ∀ j < t, dd (θ (j + 1)) (θ j) 
         push_cast
         ring
 
-/-- p8 (5.9) in ω-form: Σ ηw_s δ_s ≤ ℓ d_* and d ≤ d_*. -/
+/-- History distances in ω-form: Σ ηw_s δ_s ≤ ℓ d_* and d ≤ d_*. -/
 private lemma hist_dist (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) {Rb M P : ℝ}
     (hpos : ∀ s ≤ t, 0 < y - out (θ s)) (hle : ∀ s ≤ t, y - out (θ s) ≤ Rb)
@@ -579,7 +579,7 @@ private lemma wsum_sqrt_le {ι : Type*} {S : Finset ι} {c δ : ι → ℝ} (hc 
   rw [e1, e2, e3] at h
   exact Real.le_sqrt_of_sq_le h
 
-/-! ### The three secant terms, one history at a time (p8 (5.14)–(5.18)) -/
+/-! ### The three secant terms, one history at a time -/
 
 private lemma pull_vec {ι : Type*} (S : Finset ι) (r Q : Fin n → ℝ) (c : ι → ℝ)
     (F : ι → Fin n → ℝ) : (∑ i, r i * (Q i * ∑ s ∈ S, c s * F s i)) / n =
@@ -598,7 +598,7 @@ private lemma pull_mat {ι : Type*} (S : Finset ι) (r q : Fin n → ℝ) (Q : F
   rw [sum_comm]
   exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
 
-/-- Readout term (5.14): retain ⟨P_a z_t, z_t⟩ₙ ≥ Z_t²/D_*. -/
+/-- Readout term: retain ⟨P_a z_t, z_t⟩ₙ ≥ Z_t²/D_*. -/
 private lemma X1_lower (hn : 0 < n) (hε : 0 < ε) {Rb P : ℝ} (hRb : 0 ≤ Rb) {Q : Fin n → ℝ}
     (hQ : ∀ i, (ε + Rb)⁻¹ ≤ Q i ∧ Q i ≤ ε⁻¹) (θs θ θ' : State n) (hP : ‖A θ‖ ≤ P) :
     norm₂ (z θ) ^ 2 / (ε + Rb) - ε⁻¹ * ((P + 1) * dd θs θ + (P + 1) * dd θ' θ) ≤
@@ -622,7 +622,7 @@ private lemma X1_lower (hn : 0 < n) (hε : 0 < ε) {Rb P : ℝ} (hRb : 0 ≤ Rb)
       (norm₂_nonneg _) zero_le_one).trans_eq (one_mul _)
   linarith [mul_le_mul_of_nonneg_left (add_le_add e1 e2) hK]
 
-/-- Matrix term (5.15)–(5.16): retain a_i² D̄_h D(h_s) P_A x_j² ≥ 0. -/
+/-- Matrix term: retain a_i² D̄_h D(h_s) P_A x_j² ≥ 0. -/
 private lemma X2_lower (hn : 0 < n) (hε : 0 < ε) {M : ℝ} {Q : Fin n → Fin n → ℝ}
     (hQ : ∀ i j, 0 ≤ Q i j ∧ Q i j ≤ ε⁻¹) (θs θ θ' : State n) (hM : norm₂ (a θ) ≤ M) :
     -(ε⁻¹ * ((M + M ^ 2) * dd θs θ + M ^ 2 * dd θ' θ)) ≤
@@ -687,7 +687,7 @@ private lemma X2_lower (hn : 0 < n) (hε : 0 < ε) {M : ℝ} {Q : Fin n → Fin 
   refine hb.trans' (neg_le_neg (mul_le_mul_of_nonneg_left ?_ hK))
   linarith
 
-/-- First-layer term (5.17)–(5.18): retain b_t² D̄_u D(u_s) P_u ≥ 0. -/
+/-- First-layer term: retain b_t² D̄_u D(u_s) P_u ≥ 0. -/
 private lemma X3_lower (hn : 0 < n) (hε : 0 < ε) {M L P : ℝ} {Q : Fin n → ℝ}
     (hQ : ∀ j, 0 ≤ Q j ∧ Q j ≤ ε⁻¹) (θs θ θ' : State n) (hP : ‖A θ‖ ≤ P) (hPs : ‖A θs‖ ≤ P)
     (hM : norm₂ (a θ) ≤ M) (hMs : norm₂ (a θs) ≤ M) (hL : norm₄ (a θ) ≤ L) :
@@ -725,13 +725,13 @@ private lemma X3_lower (hn : 0 < n) (hε : 0 < ε) {M L P : ℝ} {Q : Fin n → 
 
 /-! ### Assembly -/
 
-/-- The per-history error of (5.14) + (5.16) + (5.18), for δ = δ_s and d the current step. -/
+/-- The per-history error of the three terms, for δ = δ_s and d the current step. -/
 private def err (M L P δ d : ℝ) : ℝ :=
   (P + 1) * δ + (P + 1) * d + ((M + M ^ 2) * δ + M ^ 2 * d) +
     (P * M * (P * L * Real.sqrt (2 * ((P + 1) * d))) +
       P * M * ((M + P) * δ + P * L * Real.sqrt (2 * ((P + 1) * δ))))
 
-/-- Inserting (5.9) and d_* ≤ √d_*, √(P+1) ≤ P+1 bounds the averaged error by C √d_*. -/
+/-- Inserting the history distances and d_* ≤ √d_*, √(P+1) ≤ P+1 bounds the averaged error by C √d_*. -/
 private lemma err_sum {ι : Type*} {S : Finset ι} {c δ : ι → ℝ} {M L P d ds ℓ : ℝ} (hM : 0 ≤ M)
     (hL : 0 ≤ L) (hP : 0 ≤ P) (hc : ∀ s ∈ S, 0 ≤ c s) (hδ : ∀ s ∈ S, 0 ≤ δ s)
     (hℓ : ∑ s ∈ S, c s = ℓ) (h1 : ∑ s ∈ S, c s * δ s ≤ ℓ * ds)
@@ -765,7 +765,7 @@ private lemma err_sum {ι : Type*} {S : Finset ι} {c δ : ι → ℝ} {M L P d 
         unfold Cf
         nlinarith
 
-/-- The lower half of (5.3) before averaging the errors. -/
+/-- The lower half of the secant estimate before averaging the errors. -/
 private lemma secant_lower (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
     (hβ₁ : 0 ≤ β₁) (hβ₂ : 0 ≤ β₂) {Rb M L P : ℝ}
     (hpos : ∀ s ≤ t, 0 < y - out (θ s)) (hle : ∀ s ≤ t, y - out (θ s) ≤ Rb)
@@ -801,7 +801,7 @@ private lemma secant_lower (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (h�
         unfold err
         linarith
 
-/-- The upper half of (5.3), p8 (5.19). -/
+/-- The upper half of the secant estimate. -/
 private lemma secant_upper (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
     (hβ₁ : 0 ≤ β₁) {M P : ℝ} (hpos : ∀ s ≤ t, 0 < y - out (θ s))
     (hRH : 0 ≤ Hm β₁ (fun s => y - out (θ s)) t)
@@ -840,7 +840,7 @@ private lemma secant_upper (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (h�
         nlinarith [mul_nonneg hP hM, mul_nonneg (mul_nonneg hP hM) hM, mul_nonneg hP hP]) hℓ
     _ = _ := by ring
 
-/-- p8 (5.4) before inserting the distance bound: ‖δa‖ₙ ≤ ε⁻¹ (ℓ Z_t + Σ ηw_s ‖z_s − z_t‖ₙ). -/
+/-- The readout step before inserting the distance bound: ‖δa‖ₙ ≤ ε⁻¹ (ℓ Z_t + Σ ηw_s ‖z_s − z_t‖ₙ). -/
 private lemma readout_step (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁)
     (hpos : ∀ s ≤ t, 0 < y - out (θ s)) :
     norm₂ (a (θ (t + 1)) - a (θ t)) ≤ ε⁻¹ * (η * Hm β₁ (fun s => y - out (θ s)) t *
@@ -865,7 +865,7 @@ private lemma readout_step (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (
     exact sum_nonneg hc
   exact (norm₂_smul _ (z (θ t))).trans (by rw [abs_of_nonneg hH])
 
-/-- p8 Lemma 5, (5.3)–(5.4): with D_* = ε + R̄ and d_* = 4 η R̄ B / (ε (1 − β₁)) ≤ 1. -/
+/-- The secant estimate: with D_* = ε + R̄ and d_* = 4 η R̄ B / (ε (1 − β₁)) ≤ 1. -/
 theorem secant (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 < η) (hβ₁ : 0 ≤ β₁)
     (hβ₁' : β₁ < 1)
     (hβ₂ : 0 ≤ β₂) {Rb M L P : ℝ}

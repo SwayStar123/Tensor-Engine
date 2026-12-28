@@ -2,7 +2,7 @@ import Mathlib.Analysis.Convex.Deriv
 import TensorEngine.Proofs.ErfBridge.Total
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 
-/-! The erf mixture (p4b §3.1–§3.2): from the node checks (12), φ̃ and d̃ approximate tanh and d = sech² within
+/-! The erf mixture: from the node checks (12), φ̃ and d̃ approximate tanh and d = sech² within
 δ = 1/1024 everywhere (`approx_bound`, from `approx_within`: cell interpolation on a grid j/N of [0, 6] with
 |g″| ≤ 41/20 for tanh and 9/2 for d, Mills tails beyond, parity), and
 the Gaussian smoothings of φ̃ and d̃ are the closed forms M and G (`conv_identities`). -/

@@ -13,7 +13,7 @@ open Programs
 
 variable {C : Type} [DecidableEq C] {T : ℕ}
 
-/-- P71 (6.4) permits any positive real power of the executed vector. -/
+/-- The empirical absolute power, for any positive real power of the executed vector. -/
 def empiricalAbsPower (S : Spec C) (N : C → ℕ) (W : WIdx S N → ℝ) (k : ℕ) (q : ℝ) : ℝ :=
   (∑ i, |outVec S N W k i| ^ q) / N (S.outputClass k)
 
@@ -68,7 +68,7 @@ theorem empiricalAbsPower_le_stackedAverage (S : Spec C) (N : C → ℕ) (W : WI
     rw [← hin]
     exact hpow (row (S.inputClass k) i) (Fin.natAdd T k)
 
-/-- P71 Thm 2 tests the executed CDC rows against the original program frozen at its own scalar limits. -/
+/-- Tests of the executed CDC rows against the original program frozen at its own scalar limits. -/
 structure FixedRatioFeedbackLimit (S : Spec C) (T : ℕ) (ρ : C → ℝ) (n : ℕ → C → ℕ) : Prop where
   average : ∀ (c : C) (ψ : (Fin (T + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ}, Limits.PseudoLipschitz ψ Lψ pψ →
     CvP (fun m => law S (n m)) (fun m W => stackedAverage S (n m) W c ψ)
@@ -80,7 +80,7 @@ structure FixedRatioFeedbackLimit (S : Spec C) (T : ℕ) (ρ : C → ℝ) (n : �
 
 variable [Fintype C] {S : Spec C} {ρ : C → ℝ} {r L : ℝ} {p : ℕ} {ν : ℕ → ℕ} {n : ℕ → C → ℕ}
 
-/-- P71 Thm 2 gives PL-test convergence in probability for the Gaussian `Spec` with G9a's frozen limit.
+/-- Local feedback at a fixed ratio: PL-test convergence in probability for the Gaussian `Spec` with G9a's frozen limit.
     See TP III `setup:netsortVarDim` [A:311] and [A:366–379]. Identification with `defn:ZVarDim` [A:321] is open in G3. -/
 theorem local_feedback_master_real_ratios (P : LocalFeedbackPLProgram S T (S.alpha ρ) r L p)
     (hρ : ∀ c, 0 < ρ c) (hν : Tendsto ν atTop atTop)
