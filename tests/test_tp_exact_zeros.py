@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
+from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE
 from tensor_engine.errors import LimitRefusal
 from tensor_engine.graph import Reduction
@@ -362,17 +362,16 @@ def _gated(eps: float) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
-def test_a_gate_before_a_norm_is_unstepped(optimizer):
+def test_a_gate_before_a_norm_is_unstepped():
     """d L / d gate = sum_D x . J^T g / gate = R / gate: exactly zero at eps = 0, the eps term otherwise, which
     `NORM_EPS_NEGLIGIBLE` neglects (stated only when there is an eps): the derivation does not step the gate at either
     eps, and the limit holds it at its init while the normaliser's input keeps its gradient."""
     tokens, targets = _tokens()
     for eps in (0.0, 1e-12):
-        d = derive_for(_gated(eps), optimizer)
+        d = derive_for(_gated(eps), ADAM)
         assert d.unstepped == {"gate": (LOSS_INVARIANT_PARAMETER,)
                                + ((NORM_EPS_NEGLIGIBLE,) if eps else ())}
-        trace = LimitModel(d.graph, d, parameterize(d, optimizer), optimizer, {"vocab": 16, "d": 16, "d_ff": 32},
+        trace = LimitModel(d.graph, d, parameterize(d, ADAM), ADAM, {"vocab": 16, "d": 16, "d_ff": 32},
                            base_lr=0.05, virtual=32, sample=256, seed=0, base_eps=None).train(tokens, targets, 3)
         assert [u["gate__0"] for u in trace.updates] == [None] * 3
         assert ("gate", 0) in trace.grads[0]

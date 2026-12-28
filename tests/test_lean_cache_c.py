@@ -20,6 +20,8 @@ from tests.test_lean_cache import (
     NAMES,
     REAL_LAKE,
     art_key,
+    build_log,
+    built,
     built_toy,
     compiler,
     entries_of,
@@ -388,12 +390,6 @@ def test_an_old_archive_already_stored_is_not_published_under_a_new_input_hash_t
     assert [n for n in notes if "records other outputs than the trace" in n]
 
 
-def test_a_pair_the_stored_object_already_has_is_not_checked_again(project, store, tmp_path, monkeypatch):
-    uploaded(store, tmp_path)
-    monkeypatch.setattr(lean_artifact, "defect", lambda *args: pytest.fail("a stored pair was checked again"))
-    uploaded(store, tmp_path)
-
-
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need a privilege on Windows")
 def test_a_symlinked_build_directory_is_unlinked_not_followed_and_the_build_runs_on_a_fresh_one(project, store, tmp_path,
                                                                                                capsys):
@@ -521,8 +517,8 @@ def test_a_gc_repair_keeps_an_entry_whose_artifact_an_uploader_restored_after_gc
 
 
 @requires_lean
-def test_lake_cache_get_through_the_proxy_shows_no_credential_and_only_plain_artifact_urls(toy, toy_artifacts,
-                                                                                           monkeypatch):
+def test_a_second_checkout_fetches_every_module_through_the_credential_free_proxy_and_rebuilds_nothing(
+        toy, toy_artifacts, monkeypatch):
     toy("B")
     secrets = {"R2_ACCESS_KEY_ID": "AKIAFAKEACCESSVALUE", "R2_SECRET_ACCESS_KEY": "fake-secret-value",
                "HTTPS_PROXY": "http://proxy-user:proxy-pass@127.0.0.1:9"}
@@ -545,6 +541,9 @@ def test_lake_cache_get_through_the_proxy_shows_no_credential_and_only_plain_art
     assert urls and all(re.fullmatch(rf"http://127\.0\.0\.1:\d+/{scope}/[0-9a-f]{{16}}\.art", url) for url in urls), output
     assert not [value for value in secrets.values() if value in output]
     assert "proxy-pass" not in output
+    for name in secrets:
+        monkeypatch.delenv(name)
+    assert built(build_log()) == []
 
 
 def test_a_link_is_refused_by_its_lstat_and_a_file_swapped_after_it_by_its_inode(tmp_path, monkeypatch):

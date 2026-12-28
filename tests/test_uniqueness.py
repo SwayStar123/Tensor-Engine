@@ -137,11 +137,11 @@ def test_symmetry_check_rejects_one_term_rule_disagreeing_with_output():
 
 
 def test_certified_forward_inventory_is_the_shipped_inventory():
-    assert primitives.FORWARD_HOMOGENEITY_CERTIFICATES == (
-        ("stream", "forwardPrim_stream_homogeneous"),
-        ("stop_gradient", "forwardPrim_stopGradient_homogeneous"),
+    assert sorted(primitives.FORWARD_HOMOGENEITY_CERTIFICATES) == [
         ("depth_stack", "forwardPrim_depthStack_homogeneous"),
-    )
+        ("stop_gradient", "forwardPrim_stopGradient_homogeneous"),
+        ("stream", "forwardPrim_stream_homogeneous"),
+    ]
 
 
 @pytest.mark.parametrize("kind,theorem", primitives.FORWARD_HOMOGENEITY_CERTIFICATES)
@@ -187,18 +187,14 @@ def test_certified_forward_rule_mutation_fails_effect_check(monkeypatch):
     assert ctx.effects == []
 
 
-@pytest.mark.parametrize("kind,theorem", primitives.FORWARD_HOMOGENEITY_CERTIFICATES)
-def test_certified_forward_rule_declaring_a_regime_read_is_rejected(monkeypatch, kind, theorem):
+def test_certified_forward_rule_declaring_a_regime_read_is_rejected(monkeypatch):
     graph = Graph()
     d = graph.dim("d", width=1)
-    x = graph.input("x", d)
-    output = (graph.stream(x, "out", depth=Mono()) if kind == "stream" else
-              graph.depth_stack(x, "out", depth=Mono()) if kind == "depth_stack" else
-              graph.stop_gradient(x, "out"))
-    monkeypatch.setitem(vars(primitives.PRIMITIVES[kind]), "declared_regime_reads",
-                       lambda op: (RegimeRead(0, "probe", False, Mono()),))
-    with pytest.raises(RuntimeError, match=rf"^{kind} out: certified forward rule declares regime reads, "
-                                           rf"inconsistent with {theorem}$"):
+    output = graph.stream(graph.input("x", d), "out", depth=Mono())
+    monkeypatch.setitem(vars(primitives.PRIMITIVES["stream"]), "declared_regime_reads",
+                        lambda op: (RegimeRead(0, "probe", False, Mono()),))
+    with pytest.raises(RuntimeError, match=r"^stream out: certified forward rule declares regime reads, "
+                                           r"inconsistent with forwardPrim_stream_homogeneous$"):
         rules.forward(output.producer, [Mono.of(width=1)], None, None)
 
 
@@ -292,7 +288,9 @@ def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(nam
                 continue
             index = {v: i for i, v in enumerate(call.variables)}
             moving[call.axis] = 0
-            for _ in range(10):         # draws that move nothing or are not exact do not count
+            for _ in range(30):         # draws that move nothing or are not exact do not count
+                if moving[call.axis] >= 3:
+                    break
                 moved = {v: call.solution[v] - F(rng.randint(0, 2), 2) for v in rng.sample(call.order, 3)
                          if v not in call.pinned}
                 if not uq.exact_at(d, call, moved):

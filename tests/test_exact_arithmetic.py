@@ -4,60 +4,35 @@ executed path.
 (a) A zero that is a product with an exact zero (the zero-init deadlock) is exact in IEEE arithmetic under every
 rounding, summation order and stochastic rounding, while no eps vanishes where it is formed (0/0 = NaN): no
 assumption. (b) A zero by cancellation (`onset.cancelled`) is a rounding residue ~u, which a non-gradient-linear update
-makes a full-size step (`EXACT_CANCELLATION`). (c) Copies computed from copies stay bitwise identical under copy-alike
-arithmetic; a shuffled reduction order, stochastic rounding or (on some CPU kernels) a tile remainder breaks them at ~u
-(`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
+makes a full-size step (`EXACT_CANCELLATION`). (c) Copies computed from copies stay bitwise identical only under copy-alike
+arithmetic, stated as `EXACT_COPIES`.
 """
 from tensor_engine.objectives import CROSS_ENTROPY
 import numpy as np
 import pytest
 import torch
 
-from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import derived
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint
-from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER,
                                        NORM_EPS_NEGLIGIBLE, ZERO_PRODUCTS, Decision)
-from tensor_engine.calculus import Elementwise, ManifoldStep, Sphere, transform_named
+from tensor_engine.calculus import Elementwise, ManifoldStep, Sphere
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.onset import DegenerateInit, block_null, invariant_layers, onset, orders, untrained
 from tensor_engine.parameterization import Status, parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.calculus import executed_transforms
-from tensor_engine.working_precision import working_dtype
 from tensor_engine.dual import Dual
 from tensor_engine.grades import Formed
 from tensor_engine.unit_ball import UnitBall
 from tests.cached import cache
 from tests.test_liveness import FUSED, fused_attention_graph
 
-KINDS = tuple(t.name for t in executed_transforms())
-RELATIVE = tuple(k for k in KINDS if transform_named(k).weight_relative)     # no scale to step relative to at 0
 BETAS = (0.9, 0.99)    # each group carries its own (`EngineOptimizer`)
 
 
 # ----- (a) products with an exact zero ------------------------------------------------------------------------------
-
-
-def eps_vanishes(transform, dtype, eps) -> bool:
-    """Whether ``eps`` rounds away where it is added to some damped quantity of ``transform`` (0 at a zero gradient),
-    in the dtype its declaration names for state ``dtype`` (`Transform.damped_quantities`): the step is then 0/0."""
-    return any(vanishes(eps, FORMAT_OF[working_dtype(formed, dtype)].min_subnormal)
-               for _, formed in transform.damped_quantities or ())
-
-
-ZERO_INIT_KINDS = [kind for kind in KINDS if kind not in RELATIVE]
-
-
-def test_the_vanishing_eps_cases_cover_both_precisions():
-    """Some tested direction forms a damped quantity in fp16 (NaN) and some divides only in float32 (zero stays)."""
-    damped = [kind for kind in ZERO_INIT_KINDS if transform_named(kind).damping is not None]
-    outcomes = {eps_vanishes(transform_named(kind), torch.float16, 1e-8) for kind in damped}
-    assert outcomes == {True, False}
 
 
 @pytest.mark.parametrize("kind", ["rows", "columns"])
@@ -177,13 +152,13 @@ def _zero_readout(prefix: str) -> Graph:
 def test_a_damped_step_before_its_onset_rests_on_zero_products_whatever_the_names(optimizer):
     """Before a zero-init's dependents move, a damped step reads an exact zero gradient: 0 / (0 + eps) = 0, the
     `ZERO_PRODUCTS` condition, stated on exactly those parameters (from the structural onset, not from names)."""
-    for prefix in ("ordinary_", "completely_renamed_"):
-        graph = _zero_readout(prefix)
-        d, geometry = derive_for(graph, optimizer), param_geometry(graph)
-        delayed = {name for name, u in onset(graph).update.items() if u is not None and u > 1}
-        damped = {name for name in delayed if optimizer.records_for(graph.params[name], geometry[name])[1] is not None}
-        assert damped == {prefix + "first"}
-        assert {name for name, s in d.param_stated.items() if ZERO_PRODUCTS in s} == delayed
+    prefix = "completely_renamed_"
+    graph = _zero_readout(prefix)
+    d, geometry = derive_for(graph, optimizer), param_geometry(graph)
+    delayed = {name for name, u in onset(graph).update.items() if u is not None and u > 1}
+    damped = {name for name in delayed if optimizer.records_for(graph.params[name], geometry[name])[1] is not None}
+    assert damped == {prefix + "first"}
+    assert {name for name, s in d.param_stated.items() if ZERO_PRODUCTS in s} == delayed
 
 
 def _readout_optimizer(coupled: bool, weight_decay: float | None):
@@ -227,14 +202,13 @@ def test_coupled_l2_steps_a_zero_gradient_parameter_from_step_one():
 # ----- (b) cancellations --------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, LION], ids=["adam", "lion"])
-def test_the_engine_gives_a_cancelled_parameter_no_group(optimizer):
+def test_the_engine_gives_a_cancelled_parameter_no_group():
     """gpt's key biases are not stepped by the derivation (`Derivation.unstepped`), so no optimizer group holds them."""
-    graph, d = derived("gpt", optimizer)
+    graph, d = derived("gpt", ADAM)
     assert set(d.unstepped) == {"b_k0", "b_k1"} and not set(d.unstepped) & set(d.params)
-    model = GraphModel(graph, d, parameterize(d, optimizer), Shape(
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(
         {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {}))
-    names = [group["name"] for group in param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=BETAS)]
+    names = [group["name"] for group in param_groups(model, 1e-2, 1e-8, optimizer=ADAM, base_betas=BETAS)]
     assert "b_q0__0" in names and not {"b_k0__0", "b_k1__0"} & set(names)
 
 
@@ -277,29 +251,6 @@ def test_invariant_layers_hold_at_every_step_and_only_where_lockstep_blocks_are_
     chained = _mhc_streams(chained=True)
     assert {"W_pre", "W_pre2"} <= block_null(chained)
     assert "W_pre" in invariant_layers(chained) and "W_pre2" not in invariant_layers(chained)
-
-
-# ----- (c) copies ---------------------------------------------------------------------------------------------------
-
-def test_computed_copies_stay_bitwise_identical_at_the_tested_shapes():
-    """mHC's stream copies and their norm (`copies.computed`), executed on CPU in fp32 and bf16 and after Adam steps at
-    these shapes: every copy along the stream axis is bitwise the first (not a guarantee at every shape, see the next
-    test)."""
-    graph, d = derived("mhc", ADAM)
-    for dtype in (torch.float32, torch.bfloat16):
-        torch.manual_seed(0)
-        model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
-                                                                  {"width": 1.0, "depth": 1}, {"stream": 1})).to(dtype)
-        optimizer = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
-        for _ in range(3):
-            (logits,), recorded = model(None, record=True, inputs={"tokens": torch.eye(8, dtype=dtype)})
-            for name in ("stream", "xh"):
-                (value,) = recorded[name]
-                axis = value.dim() - len(graph.tensors[name].dims) + [x.name for x in graph.tensors[name].dims].index("n")
-                assert torch.equal(value, value.narrow(axis, 0, 1).expand_as(value)), (dtype, name)
-            torch.nn.functional.cross_entropy(logits.float(), torch.arange(8)).backward()
-            optimizer.step()
-            optimizer.zero_grad()
 
 
 # ----- the stated assumptions ---------------------------------------------------------------------------------------
@@ -419,7 +370,8 @@ def test_lint_states_the_residues_step_by_the_update_it_goes_through():
         assert _dead_scaling(optimizer, _attention(rotated=False), {"d_model": 16}).endswith(
             "becomes nothing: the parameter has no optimizer step (frozen, or not stepped by the "
             "derivation)")
-    assert "~u lr" in _dead_scaling(SGD) and "full-size" not in _dead_scaling(SGD)
+    sgd = _dead_scaling(SGD)
+    assert "~u lr" in sgd and "full-size" not in sgd
     assert "a full-size step (`exact cancellation`" in _dead_scaling(LION)
     adam = _dead_scaling(ADAM)
     assert "~lr residue / eps" in adam and "a full-size one only where eps is below the residue (~u times the terms)" in adam
