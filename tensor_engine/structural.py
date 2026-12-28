@@ -71,9 +71,14 @@ class Verdict:
 
 def _cells(t: torch.Tensor, cell: int) -> torch.Tensor:
     """The storage cells (``cell`` bytes each, dividing the element size) of each entry of ``t``: (*t.shape, cells)."""
-    per, start = t.element_size() // cell, torch.tensor(t.storage_offset())
+    per, offset = t.element_size() // cell, t.storage_offset()
+    if type(t) is torch.Tensor and t.is_contiguous():
+        return torch.arange(offset * per, (offset + t.numel()) * per).view(*t.shape, per)
+    start = torch.tensor(offset)
     for k, (size, stride) in enumerate(zip(t.shape, t.stride())):  # offset + sum_k i_k stride_k, in elements
         start = start + (torch.arange(size) * stride).view(size, *[1] * (t.dim() - k - 1))
+    if per == 1:
+        return start.unsqueeze(-1)
     return start.unsqueeze(-1) * per + torch.arange(per)
 
 
@@ -174,10 +179,10 @@ class _Interpreter(TorchDispatchMode):
             raise Refused(f"{func} reads a varying value")
         before, unrecorded, written = list(args), [], []
         for i, arg in enumerate(func._schema.arguments):    # declared writes: in place, or to an ``out=`` keyword
+            if arg.alias_info is None or not arg.alias_info.is_write:
+                continue
             value = args[i] if i < len(args) else kwargs.get(arg.name)
             for a in [t for t in tree_flatten(value)[0] if isinstance(t, torch.Tensor)]:
-                if arg.alias_info is None or not arg.alias_info.is_write:
-                    continue
                 written.append(a)
                 if i == 0 and value is a:      # an in-place op: its rule reads the operand it overwrites
                     before[0] = a.clone()
@@ -188,11 +193,13 @@ class _Interpreter(TorchDispatchMode):
                 self.numbers = {key: n for key, n in self.numbers.items() if n[1] != ptr}
                 self.ties = {key: t for key, t in self.ties.items() if ptr not in (t.storage, t.origin)}
         out = func(*args, **kwargs)
-        if any(t.is_nested for t in tree_flatten(out)[0] if isinstance(t, torch.Tensor)):
+        flat = tree_flatten(out)[0]
+        outs = [o for o in flat if isinstance(o, torch.Tensor)]
+        if any(t.is_nested for t in outs):
             raise Refused(f"{func} returns a nested tensor: no strided entries to mark")
         written += [a for name in UNDECLARED_WRITES.get(func.overloadpacket, ())
                     if isinstance(a := _arg(func, args, kwargs, name), torch.Tensor)]
-        if varying and any(not isinstance(o, torch.Tensor) for o in tree_flatten(out)[0] if o is not None):
+        if varying and any(not isinstance(o, torch.Tensor) for o in flat if o is not None):
             raise Refused(f"{func} returns a Python value of a varying tensor")
         seeded = torch.Tag.nondeterministic_seeded in func.tags or func.overloadpacket in UNINITIALISED
         cancels = (func in (aten.sub.Tensor, aten.div.Tensor) and kwargs.get("alpha", 1) == 1
@@ -213,22 +220,22 @@ class _Interpreter(TorchDispatchMode):
                 finally:
                     self.widened = None
                 marks[mark] = tree_map(lambda w, m: w & ~m if isinstance(w, torch.Tensor) else w, wide, masks)
-        for i, o in enumerate(tree_flatten(out)[0]):
+        flat_masks = tree_flatten(masks)[0]
+        flat_marks = {m: tree_flatten(v)[0] for m, v in marks.items()}
+        for i, o in enumerate(flat):
             if isinstance(o, torch.Tensor):
-                self.set(o, tree_flatten(masks)[0][i], **{m: tree_flatten(v)[0][i] for m, v in marks.items()})
+                self.set(o, flat_masks[i], **{m: v[i] for m, v in flat_marks.items()})
                 finite = o.detach()[o.detach().isfinite()] if o.is_floating_point() else o.new_zeros(0)
                 if finite.numel():
                     self.scale = max(self.scale, float(finite.abs().max()))
                 if o.is_floating_point() and self.mask(o).any():
                     self.coarsest = max(self.coarsest, torch.finfo(o.dtype).eps)
-        for o in tree_flatten(out)[0]:
-            if isinstance(o, torch.Tensor):     # a fresh value, or an exact copy's
-                copy = (func.overloadpacket in COPIES and o.shape == before[0].shape and o.dtype == before[0].dtype)
-                self.name(o, self.number(before[0]) if copy else None)
-                tie = _tie(self, func, before, kwargs, o) if o is out else _base(self, o)
-                if tie is not None:
-                    self.ties[id(o)] = tie
-        outs = [o for o in tree_flatten(out)[0] if isinstance(o, torch.Tensor)]
+        for o in outs:     # a fresh value, or an exact copy's
+            copy = (func.overloadpacket in COPIES and o.shape == before[0].shape and o.dtype == before[0].dtype)
+            self.name(o, self.number(before[0]) if copy else None)
+            tie = _tie(self, func, before, kwargs, o) if o is out else _base(self, o)
+            if tie is not None:
+                self.ties[id(o)] = tie
         for a in written:               # a write the op does not return (running statistics, a foreach list): any value
             if not any(a is o for o in outs):
                 self.opaque(a)
@@ -263,9 +270,10 @@ class _Guard(TorchFunctionMode):
         operands = [a for a in tree_flatten((args, kwargs or {}))[0] if isinstance(a, torch.Tensor)]
         for a in operands:
             self.custom(a)
-        with _disable_current_modes():      # the bookkeeping is not part of the definition
-            if func in ESCAPES and any(self.ip.mask(a).any() for a in operands):
-                raise Refused(f"{getattr(func, '__name__', func)} reads a varying value")
+        if func in ESCAPES:
+            with _disable_current_modes():      # the bookkeeping is not part of the definition
+                if any(self.ip.mask(a).any() for a in operands):
+                    raise Refused(f"{getattr(func, '__name__', func)} reads a varying value")
         if func in DERIVATIVES and not kwargs and torch.is_grad_enabled() and args[0].requires_grad and args[0].dim():
             out = DERIVATIVES[func].apply(*args)
         else:
