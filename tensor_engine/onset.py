@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+import contextvars
 import functools
 import math
 from typing import Callable, Collection, Iterable, NamedTuple
@@ -182,12 +183,23 @@ def _zero_flags(values: dict) -> dict[str, bool]:
 
 
 _UNEVALUATED = object()     # `_values`: a constant at init (known inputs, no draw) the engine does not evaluate
+_UNDECIDED: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("undecided", default=None)
 
 
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
-    A constant the engine does not evaluate reads as unknown, but refuses where it meets further arithmetic or a
-    known-init parameter: there it may cancel to an exact zero read as nonzero."""
+    A constant the engine does not evaluate reads as unknown, but refuses where it meets more than a relayout, or a
+    nonzero known-init parameter meets a nonzero input: there it may cancel to an exact zero read as nonzero.
+    Inside `onset` they are collected and raised after its degeneracies; elsewhere a degeneracy at init found by
+    `onset` is the more specific reason, if any."""
+    def refuse(name, what):
+        error = _unevaluated(name, what)
+        if (undecided := _UNDECIDED.get()) is not None:
+            undecided.append(str(error))
+            return _UNEVALUATED
+        onset(graph, [p for p, z in pzero.items() if z])
+        raise error
+
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
         known = [values[t.name] for t in op.inputs]
@@ -195,9 +207,10 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
         if (value is not None or not known or None in known or _draws(op)
                 or (op.param is not None and unknown_value(op) is not None)):
             return value
-        if _UNEVALUATED in known or (op.param is not None and not pz):
-            raise _unevaluated(op.output.name, f"{op.kind} of {', '.join(t.name for t in op.inputs)}")
-        return _UNEVALUATED
+        if (op.param is None and _relayout(op)) or not (_UNEVALUATED in known or (
+                op.param is not None and not pz and any(v != ZERO_VALUE for v in known))):
+            return _UNEVALUATED
+        return refuse(op.output.name, f"{op.kind} of {', '.join(t.name for t in op.inputs)}")
 
     def combine(x, previous, start, ops):
         residuals = [previous[r.output.name] for r in ops]
@@ -205,9 +218,19 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
             return None
         if all(r == ZERO_VALUE for r in residuals):
             return x if x == ZERO_VALUE else _UNEVALUATED
-        raise _unevaluated(start.output.name, "a stream of known residual outputs")
+        return refuse(start.output.name, "a stream of known residual outputs")
     values = forward_sweep(graph, rule, lambda name: None, combine)
     return {name: None if v is _UNEVALUATED else v for name, v in values.items()}
+
+
+def _relayout(op: Op) -> bool:
+    """Whether the op only moves its one input's entries (`term.Move`, `term.Stop`): it maps no nonzero value to zero."""
+    from .defn import term
+    defn = term_for(of(op), op)
+    t = None if defn is None else defn.out
+    while isinstance(t, (term.Move, term.Stop)) and len(t.operands) == 1:
+        t = t.operands[0]
+    return isinstance(t, term.Input)
 
 
 def _draws(op: Op) -> bool:
@@ -762,6 +785,20 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
     an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
     zero gradient (`Optimizer.steps_at_zero_gradient`); nonzero at init, they move from step 1."""
+    if _UNDECIDED.get() is not None:                # within an onset: the outermost raises
+        return _onset(graph, zero, stepping, strict)
+    undecided: list[str] = []                       # raised after the degeneracies, which refuse more specifically
+    token = _UNDECIDED.set(undecided)
+    try:
+        result = _onset(graph, zero, stepping, strict)
+    finally:
+        _UNDECIDED.reset(token)
+    if undecided:
+        raise DerivationError(undecided[0])
+    return result
+
+
+def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict: bool) -> Onset:
     zero = zero_params(graph, zero)
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
