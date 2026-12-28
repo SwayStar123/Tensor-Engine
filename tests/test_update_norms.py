@@ -456,7 +456,7 @@ def _slope(sizes, ys):
     return float(np.polyfit(np.log(sizes), np.log(ys), 1)[0])
 
 
-FINITE_SIZE_OFFSET = 0.024  # budget: post-moment slopes' measured finite-size offset, underived (findings 2026-11-25)
+FINITE_SIZE_OFFSET = 0.024  # budget: post-moment slopes' measured finite-size offset, underived (measured 2026-11-25)
 
 
 def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_entry_scale():

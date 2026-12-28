@@ -51,7 +51,8 @@ def test_uncited_budgets_fires_on_an_entry_not_naming_the_budget_and_passes_one_
 
 
 def test_every_budget_names_itself_in_its_cited_finding():
-    """`code_check` accepts a `# budget:` constant citing the date it was measured; that date's findings entry must name the constant."""
+    """`code_check` accepts a `# budget:` constant citing the date it was measured; that date's findings entry must name
+    the constant."""
     tracked = subprocess.run(["git", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True,
                              check=True).stdout.split()
     sources = {path: (ROOT / path).read_text(encoding="utf-8") for path in tracked}
