@@ -31,7 +31,7 @@ class BufferFamily:
 @dataclass(frozen=True)
 class RotaryFrequencies(BufferFamily):
     """The ordered RoPE family base**(-2*i/d): the left-Riemann grid of u ~ U[0, 1) at the virtual width n = d/2,
-    so a functional with Lipschitz constant L in u has error at most L·ln(base)/(2n)."""
+    so a functional with Lipschitz constant L in the frequency has error at most L·ln(base)/(2n) (base >= 1)."""
 
     law: str = field(init=False, compare=False)
     sample: Callable = field(init=False, compare=False)

@@ -174,7 +174,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
 
 
 NO_JOINT_DRIFT_DIFFUSION_SCALING = (
-    "fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens"
+    "declared response scalings violate 2 * mean_response - integrated_covariance = batch/tokens"
 )
 NO_ISO_HORIZON_FAMILY = (
     "no iso-horizon family: the mean gradient and the step's gradient noise violate 2 * mean_gradient - "
@@ -387,6 +387,21 @@ NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "The readout is its unit ball's LMO, the gradient of the convex dual norm N (a damped line norm: its convex "
     "smoothing), so its mean susceptibility E Hess N(R) is positive definite under a nondegenerate Gaussian R (derived "
     "here, unreviewed: docs/research/optimizer_calculus.md; for the exact polar factor, not verified).",
+)
+MEAN_STATE_NOISE_RESPONSE = Stated(
+    "mean-state noise response",
+    "Mean-dominated, the readout's first-order response to its states' noise has a nonzero DC gain chi at the mean "
+    "state, so its integrated covariance attains the law's (`CENTRED_RESPONSE_LAW`) and drift and diffusion match "
+    "jointly. Not decided by the step's grade: a positive co-scaled eps gives it (Adam: chi = eps / (A + eps)^2, on "
+    "paper; it fails at eps = 0 and can vanish at one eps / A for other damped steps), a readout across entries of "
+    "grade 0 has it transversally (a norm ball's g / |g|; not derived for others).",
+)
+COVARIANCE_BOUND = Stated(
+    "mean-state covariance bound",
+    "Mean-dominated, the entrywise readout of total grade 0 has no first-order response to its states' noise (Euler: "
+    "chi = (p_a + p_b) phi / A = 0), so its integrated covariance is below the law's (`CENTRED_RESPONSE_LAW`) and "
+    "the lr matches the drift alone: diffusion^2 / drift^2 <= c (sigma / (A sqrt(D)))^2 over the stated ranges, a "
+    "bounded error, not a limit, with c undetermined.",
 )
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
@@ -759,6 +774,7 @@ _PREMISES = {
     "susceptibility": CENTRED_RESPONSE_SUSCEPTIBILITY, "innovations": NONDEGENERATE_INNOVATIONS,
     "sign": SIGN_SUSCEPTIBILITY, "norm": NORM_GRADIENT_SUSCEPTIBILITY, "rms": FILTERED_RMS,
     "diffusion": STEP_DIFFUSION_RESPONSE, "shared": SHARED_DAMPING, "balance": COUPLED_L2_BALANCE,
+    "noiseResponse": MEAN_STATE_NOISE_RESPONSE, "covarianceBound": COVARIANCE_BOUND,
     "centred": Stated("centred stationary response",
                       "The user states that the fixed-memory stationary response is centred."),
 }
@@ -809,6 +825,8 @@ _REASONS = {
         "at zero (its trained scale) is not given"),
     "trained": "decay: the displacement {delta} and the init's scale cross",
     "nonlinear": "step diffusion: transform {name} is not linear in its filtered first moment",
+    "bounded": "step diffusion: only its bound is derived (`COVARIANCE_BOUND`: the readout's noise response vanishes "
+               "to first order at the mean state)",
 }
 _STATED = {
     "outside": "the response claims hold uniformly over the window only when {scope.window} ({scope.window_why}), "
@@ -817,8 +835,8 @@ _STATED = {
     "statedCentred": "the user states the response as centred, which wins (the offset is still certified)",
     "symmetric": "the response claims need Gaussian innovations, and only a sign-symmetric law is stated",
     "fixedEps": "the response claims are for an eps co-scaled with the noise, not a fixed one",
-    "noJoint": "the scalings derived for this scale violate 2 * mean_response - integrated_covariance "
-               "= batch/tokens (no joint drift and diffusion limit), so the proved weak-force class does not apply",
+    "notWeak": "the scale is not noise-dominated on the iso-horizon family, so the proved weak-force class does not "
+               "apply",
 }
 
 
@@ -957,7 +975,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              unit_error: str | None = None, summed: bool = False, parameter_scale: Mono | None = None,
              zero_init: bool | None = None) -> ScheduleExponents:
     """Match drift and diffusion in units of Delta at the weak force. The user may set the matched lr's duration
-    power; otherwise it stays open. Mean dominance admits only drift, on standard moving clocks. Off the iso-horizon
+    power; otherwise it stays open. Mean dominance matches the drift alone on moving clocks and where a
+    fixed-memory readout's noise response vanishes; fixed memory otherwise matches jointly. Off the iso-horizon
     family a declared response is required. ``betas`` and ``eps`` are the group's base values; ``summed`` marks a
     batch sum instead of a mean. ``zero_init`` tells decay whether the displacement alone sets the trained size.
     ``unit_error`` blocks a selected-token gradient conversion, not a response already stated in the rule's units."""

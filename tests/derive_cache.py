@@ -7,7 +7,8 @@ the values of PYTHONHASHSEED and TE_* are in no key.
 An entry is written only when the call left its arguments as it found them (their key's pickle unchanged), warned of
 nothing, and its outcome (the result, or an exception without a cause or context) pickles and unpickles with every
 object it shares with the arguments, or with an engine module's binding, as a reference to the caller's own (by its
-path from the arguments, through containers and attributes but not sets, or by its module and name): a reader gets
+path from the arguments, through containers and the attributes an object pickles but not sets, or by its module and
+name): a reader gets
 its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored."""
 import ast
 import builtins
@@ -38,6 +39,9 @@ REPO = Path(__file__).resolve().parents[1]
 MIN_SECONDS = 0.2
 # the step meter the engine sets once per context and keeps (`exponents._counter`): an open budget is its state
 METERS = {("tensor_engine.exponents", "_STEPS")}
+# a caller's memo of pure facts (`defn.memo.fact`, `validate.conformance` opens one): a call made in it or not returns
+# the same
+MEMOS = {("tensor_engine.defn.memo", "_current")}
 ATOMS = (int, float, complex, str, bytes, bool, type(None), Fraction)
 depth = [0]
 run = [""]  # the run's nonce (`install`)
@@ -178,6 +182,8 @@ class Pristine:
 
     def engine_instance_dict(self, value) -> bool:
         """The ``__dict__`` of an instance of an engine class (`vars` of a primitive, say)."""
+        if not isinstance(value, dict):     # an instance's `__dict__` is a dict: `os.environ` needs no heap scan
+            return False
         frozen = gc.get_freeze_count()
         gc.unfreeze()       # get_referrers skips frozen objects (`conftest.module_boundary` freezes survivors)
         try:
@@ -208,7 +214,7 @@ class Pristine:
                 continue
             self.seen[name] = self.bindings(module)
             self.contexts |= {var: var.get(None) for key, var in vars(module).items()
-                              if isinstance(var, ContextVar) and (name, key) not in METERS}
+                              if isinstance(var, ContextVar) and (name, key) not in METERS | MEMOS}
             new.append(name)
         return new
 
@@ -255,10 +261,17 @@ class Pristine:
 pristine = Pristine()
 
 
+def pickled(value) -> dict:
+    """The attributes ``value`` pickles (its ``__getstate__``, when a dict) other than filled memos (`memos`): those an
+    equal key implies (a field its pickle drops, as `Graph.geometry_memo`, need not hold the same)."""
+    state = value.__getstate__()
+    return {name: item for name, item in state.items() if name not in memos(type(value))} if isinstance(
+        state, dict) else {}
+
+
 def paths(root) -> dict[int, tuple]:
     """id -> the first path (breadth first) from ``root`` to each object reachable through tuples, lists, dicts
-    (key or value by position) and instance attributes other than filled memos (`memos`: an equal key need not have
-    them); atoms are not tracked."""
+    (key or value by position) and the attributes an instance pickles (`pickled`); atoms are not tracked."""
     found, queue = {}, [(root, ())]
     for value, path in queue:
         if isinstance(value, ATOMS) or isinstance(value, type) or id(value) in found:
@@ -270,8 +283,7 @@ def paths(root) -> dict[int, tuple]:
             for index, (key, item) in enumerate(value.items()):
                 queue.extend([(key, (*path, ("k", index))), (item, (*path, ("v", index)))])
         elif hasattr(value, "__dict__") and not callable(value):
-            queue.extend((item, (*path, ("a", name))) for name, item in vars(value).items()
-                         if name not in memos(type(value)))
+            queue.extend((item, (*path, ("a", name))) for name, item in pickled(value).items())
     return found
 
 
@@ -401,6 +413,11 @@ def noting(original):
                 count[0] = len(sys.modules)
                 pristine.note()
     return imported
+
+
+def disable() -> None:
+    """Every boundary call computes in its own caller from now on (`tests.map_mode`: each unit records what it reads)."""
+    depth[0] = 1
 
 
 def install(nonce: str) -> None:

@@ -202,6 +202,7 @@ FILLS = {"masked_fill": lambda s, visible: s.masked_fill(~visible, float("-inf")
          "where": lambda s, visible: torch.where(visible, s, float("-inf")),
          "lowest": lambda s, visible: s.masked_fill(~visible, LOWEST),
          "lowest_where": lambda s, visible: torch.where(visible, s, LOWEST),
+         "finfo_min": lambda s, visible: s.masked_fill(visible == 0, torch.finfo(s.dtype).min),    # Hugging Face's
          "large_negative": lambda s, visible: s.masked_fill(~visible, -1e9),
          "masked_fill_": lambda s, visible: s.masked_fill_(~visible, float("-inf"))}
 

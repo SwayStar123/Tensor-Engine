@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from functools import cache, lru_cache
+from functools import cache, lru_cache, partial
 
 import numpy as np
 
@@ -182,8 +182,15 @@ class FeatureSoftmax(Primitive):
         if "groups" in op.attrs:
             raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "
                                    "statistics")
+        from ..defn.laws import Gram, Law, LawMoments
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
+        rms, state = math.sqrt(mean_sum_p2(n, x) / n), getattr(ctx, "moments", None)
+        correlation = partial(_weights_rho, n, x, rho)
+        if state is None:
+            return rms, correlation()
+        # in a law the weights' correlation (a certified Mehler enclosure) is computed only where something reads it
+        state[op.output] = law = Law(rms, {term.POSITION: Gram(correlation)})
+        return LawMoments(law)
 
     limit_masked = True
 
@@ -234,13 +241,12 @@ class FeatureSoftmax(Primitive):
         def graph():
             return moe_block("softmax", shared_act="softplus", normalize=False)
 
-        def deviations():
-            return (*(Deviation(q, name, "lower", why, axis="experts") for q, name, why in along),
-                    Deviation("delta", "W_router", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM,
-                              cap=ROUTER_RANK_CAP),
-                    *final_gain_mean(graph(), ADAM, dict(kwargs)))
+        known = (*(Deviation(q, name, "lower", why, axis="experts") for q, name, why in along),
+                 Deviation("delta", "W_router", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM,
+                           cap=ROUTER_RANK_CAP))
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
-                               optimizers=("adam", "muon"), kwargs=kwargs, deviations=cache(deviations))
+                               optimizers=("adam", "muon"), kwargs=kwargs, known=known,
+                               derived=cache(lambda: final_gain_mean(graph(), ADAM, dict(kwargs))))
 
 
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")
@@ -485,7 +491,7 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
         if rounded:
             raise DerivationError(f"sharpness_deviation: ratio {r} along {axis} rounds the counts of {rounded}: only "
                                   "an exact-count sweep separates the weights' sharpness from count rounding")
-        pooled = math.sqrt(np.mean(np.square(model.predicted_rms(seq, batch=batch)[softmax])))
+        pooled = math.sqrt(np.mean(np.square(model.predicted_rms(seq, batch=batch, through=[softmax])[softmax])))
         correction.append(pooled / exponent.value(_ratios(axis, r)))
     if math.isclose(max(correction), min(correction), rel_tol=1e-12):     # roundoff: uniform or fixed weights
         return ()
@@ -535,6 +541,10 @@ def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = Fals
         return correlation_midpoint(label, *series.correlation(Fraction(rho), PAIR_DEGREES[-1]))
 
     return refined(what, lambda level: _series(n, logit_rms, backward, level), levels=(1, 2), read=read)
+
+
+def _weights_rho(n: int, logit_rms: float, rho: float) -> float:
+    return float(correlation_map(n, logit_rms)(rho))
 
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):
