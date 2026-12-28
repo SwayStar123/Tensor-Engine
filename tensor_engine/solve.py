@@ -11007,8 +11007,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
             del bounds[mark:]
         if sweeping():
             raise NotUniform(f"the exact least fixed point refused inside a swept step: {error}") from None
-        # refused, not derived: the first loop's chain from no gradient goes on, a block deeper per sweep; a state it
-        # repeats it keeps (a function's chain), monotone or not: the deep layers' gradient, if not the least one
+        # refused, not derived: the first loop's chain from no gradient goes on, a block deeper per sweep; a state the
+        # sweep maps to itself is every deeper block's gradient, monotone map or not (then not always the least)
         if not (capped or isinstance(error, (Diverges, Jumps))):
             try:
                 for _ in range(MAX_STREAM_ITERATIONS):
