@@ -1,4 +1,4 @@
-/- The conditional fluctuation of the error split (P76 (5.35)–(5.36), first term; gap G5a).
+/- The conditional fluctuation of the error split (its first term; gap G5a).
 
    On a measurable set S of good prefixes with leverages ≤ ½, row i of the new array is (u_i, a_i + σ_i ζ_i) with
    ζ = D^{-1/2}(I − P_U)e for the fresh column e ~ N(0, I_n) (`resGen_snocCol_row`). For a Borel test F, Lemma 4.1
@@ -83,7 +83,7 @@ lemma measurable_condK {F : (Fin (k + 1) → ℝ) → ℝ} (hF : Measurable F) (
     Measurable fun f => condK mat tr X SX SU F f i :=
   (measurable_condF hX hF i).stronglyMeasurable.integral_prod_right'.measurable
 
-/-- **The conditional fluctuation** (P76 (5.35)) on the first r rows: on a measurable set S of good prefixes with
+/-- **The conditional fluctuation** on the first r rows: on a measurable set S of good prefixes with
     leverages ≤ ½ and window-average moment of order 4s + 4 of the new-coordinate tests ≤ M,
     P(S, |winAvg_r (F(row_i) − K_i)| ≥ η) ≤ 𝒢(s, M, η)/rˢ. -/
 theorem cond_fluct_le {S : Set (Fin n → Fin k → ℝ)} {r : ℕ} (hS : MeasurableSet S)

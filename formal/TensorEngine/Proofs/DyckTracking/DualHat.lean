@@ -1,4 +1,4 @@
-/- P479 Lemma 2* (A), (B), (D): E[Y_t R(Ψ(Ẑ))] is the derivative at 0 of E[R(Ψ(Ẑ + h e_t))] (Cameron–Martin), which the
+/- Dual cancellation: E[Y_t R(Ψ(Ẑ))] is the derivative at 0 of E[R(Ψ(Ẑ + h e_t))] (Cameron–Martin), which the
    hat chain turns into a single kernel step at the hat t whose row slot is shifted by h: the shift lemma bounds it by
    the oscillation of the chain at t, itself bounded by the read-path budget of the Yang links. -/
 import TensorEngine.Proofs.DyckTracking.HatChain
@@ -334,7 +334,7 @@ private lemma dual_at (hk : k ≤ K) (H : HatCtl U N ρ k) (hρ : ∀ i, size U 
       ring
 
 variable (U N ρ) in
-/-- P479 Lemma 2*: for every degree, `Y_t R` has expectation at most a polynomial in `ρ` (an upper bound on the size) times
+/-- Dual cancellation: for every degree, `Y_t R` has expectation at most a polynomial in `ρ` (an upper bound on the size) times
 the amplitude and the read-path budget of the row weights of `R`, uniformly in the position `t`, with the expectation over the Gaussian hats. -/
 def DualCancellation (k : ℕ) : Prop :=
   ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ (t : Fin k) (i : ι) (A : ℝ) (w : ℕ → ℝ) (R : Row k → ℝ), Osc A q w R →

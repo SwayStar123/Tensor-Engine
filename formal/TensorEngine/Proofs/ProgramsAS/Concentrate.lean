@@ -1,4 +1,4 @@
-/- From convergence in probability to complete convergence on the matrix law (P68 (19)–(24), (4)–(5)): a statistic
+/- From convergence in probability to complete convergence on the matrix law: a statistic
    that stays within ε of its limit on the Euclidean r-neighbourhood of a set of probability at least ½ deviates by ε
    with probability at most `(k + √2)^(2k) / r^(2k)` (`DistMoment`); at radius n^δ around typical sets whose
    complements have probability → 0 this is O(n⁻ˢ) at every order, hence a.s. under every coupling of the widths. -/
@@ -16,7 +16,7 @@ namespace TensorEngine.ProgramsAS
 open Programs (Idx matsLaw)
 open Rate
 
-/-- **Deviation bound from a typical set** (P68 (24) + (27)): if `|T V - t| < ε` whenever `V` is within Euclidean
+/-- **Deviation bound from a typical set** (with the distance tail `measureReal_le_infDist_le`): if `|T V - t| < ε` whenever `V` is within Euclidean
 distance `r` of `A` and `P(A) ≥ ½`, then `P(|T - t| ≥ ε) ≤ (k + √2)^(2k) / r^(2k)`. -/
 theorem deviation_le_of_typical {M n : ℕ} (k : ℕ) {T : (Idx M n → ℝ) → ℝ} {A : Set (Idx M n → ℝ)}
     {t ε r : ℝ} (hr : 0 < r) (hA : 1 / 2 ≤ (matsLaw M n).real A)
@@ -54,7 +54,7 @@ private lemma div_rpow_pow_le {C δ : ℝ} (hC : 0 ≤ C) {k n s : ℕ} (hk : (s
     push_cast
     linarith [Nat.cast_nonneg (α := ℝ) s])
 
-/-- **Complete convergence from typical sets** (P68 (4)–(5)): if for every ε the statistic stays within ε of `t` on
+/-- **Complete convergence from typical sets**: if for every ε the statistic stays within ε of `t` on
 the Euclidean `n^δ`-neighbourhood of the complement of bad sets `B n` with `P(B n) → 0`, its ε-bad events are
 in any rate ideal. -/
 theorem cvI_of_typical {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)

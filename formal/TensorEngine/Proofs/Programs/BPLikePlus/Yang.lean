@@ -16,7 +16,7 @@ variable {C : Type} [DecidableEq C] (S : Spec C) (ρ : C → ℝ)
 abbrev Spec.feedbackHats (T : ℕ) : Measure (EuclideanSpace ℝ (Fin T)) :=
   multivariateGaussian 0 (((S.freeze (S.alpha ρ)).stage ρ T).hatCov T)
 
-/-- The class row tested by P71 Theorem 1 (1.3). -/
+/-- The class row tested by `netsor_plus_master_vardim_real_feedback_pl`. -/
 abbrev Spec.feedbackRow (T : ℕ) (c : C) :=
   (S.freeze (S.alpha ρ)).realRow ρ T c
 
@@ -291,7 +291,7 @@ theorem feedback_dot_unique (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ
   change err h * err h = 0 at hh
   exact sub_eq_zero.mp (mul_self_eq_zero.mp hh)
 
-/-- P71 Theorem 1 (1.3), Yang's derivative-free defn:ZVarDim [A:321] and rem:ExpectationPartialDerVarDim [A:346]. -/
+/-- The class row of `netsor_plus_master_vardim_real_feedback_pl` satisfies Yang's derivative-free defn:ZVarDim [A:321] and rem:ExpectationPartialDerVarDim [A:346]. -/
 theorem cdc_plus_zdot_identification (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
     (hT : S.MomentPL T) :
     (((F).stage ρ T).hatCov T).PosSemidef ∧

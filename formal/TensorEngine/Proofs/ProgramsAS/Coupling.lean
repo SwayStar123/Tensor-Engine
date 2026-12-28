@@ -152,7 +152,7 @@ def EveryCouplingAS (μ : ∀ m, Measure (A m)) (X : ∀ m, A m → ℝ) (ℓ : 
   ∀ {Ω : Type u} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ m, Ω → A m), (∀ m, Measurable (W m)) →
     (∀ m, P.map (W m) = μ m) → ∀ᵐ ω ∂P, Tendsto (fun m => X m (W m ω) - ℓ m) atTop (𝓝 0)
 
-/-- P444 T1(c): with moving centres, every coupling ⇔ the product coupling ⇔ complete convergence. -/
+/-- With moving centres, every coupling ⇔ the product coupling ⇔ complete convergence. -/
 theorem every_coupling_equivalence (μ : ∀ m, Measure (A m)) [∀ m, IsProbabilityMeasure (μ m)]
     {X : ∀ m, A m → ℝ} (hX : ∀ m, Measurable (X m)) (ℓ : ℕ → ℝ) :
     (EveryCouplingAS μ X ℓ ↔

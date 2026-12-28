@@ -1,4 +1,4 @@
-/- Population Gram–Schmidt in L²(ν) (P76 §2: bases chosen from the population law; gap G5a).
+/- Population Gram–Schmidt in L²(ν) (bases chosen from the population law; gap G5a).
 
    For a family X in a real inner product space with Gram matrix Γ: a zero `cholRec` pivot puts X_s in the span of
    the earlier members of its class with a nonzero pivot (`mem_span_retSet_of_pivot_zero`), and the Gram matrix of
@@ -134,7 +134,7 @@ lemma gramB_inpL2 : gramB (innerₗ _) (inpL2 hL2) = popGram σ φ ν := by
   simp only [inpL2] at ha hb ⊢
   rw [ha, hb, real_inner_eq_re_inner, RCLike.inner_apply, conj_trivial, RCLike.re_to_real, mul_comm]
 
-/-- **Population retained Grams are positive definite** (P76 §2): any S ⊆ retained bases of class w. -/
+/-- **Population retained Grams are positive definite**: any S ⊆ retained bases of class w. -/
 theorem posDef_gramMat_retained {S : Finset ℕ} {w : Fin (2 * M)} (hS : S ⊆ retained mat tr σ φ ν w) :
     (gramMat (popGram σ φ ν) S).PosDef := by
   rw [← gramB_inpL2 hL2]
@@ -206,7 +206,7 @@ theorem integral_resid_sq {R : Finset ℕ} (hR : IsUnit (gramMat (popGram σ φ 
   rw [← hint, h, residL2, inner_sub_left, sum_inner]
   simp only [real_inner_smul_left, inner_inpL2]
 
-/-- **A zero population pivot is an a.e. relation** (P76 §2): x_s = Σ_(j retained, j < s) β_j x_j ν-a.e. with
+/-- **A zero population pivot is an a.e. relation**: x_s = Σ_(j retained, j < s) β_j x_j ν-a.e. with
     β = (Γ|_R)⁻¹(Γ_js)_j the population regression coefficients on R = retained ∩ {j < s}. -/
 theorem inp_ae_eq_of_pivot_zero {s : ℕ} (hs : s < k) (h0 : cholRec (cls mat tr) (popGram σ φ ν) s s = 0) :
     inp σ φ k s =ᵐ[ν] fun u => ∑ j ∈ (retained mat tr σ φ ν (cls mat tr s)).filter (· < s),

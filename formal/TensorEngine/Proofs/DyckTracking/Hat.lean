@@ -1,4 +1,4 @@
-/- The hat bridge (P479 Lemma 2*, piece b): on a reusable prefix without zero pivots the population row is the triangular
+/- The hat bridge: on a reusable prefix without zero pivots the population row is the triangular
    image Ψ of Yang's Gaussian hats Ẑ = L ξ ~ N(0, L Lᵀ), Z_k = Ẑ_k + γ_k Σ_t κ_{k,t} x_t(Z_<k), κ_{k,t} = E[Y_t x_k],
    Y = Σ⁻¹ Ẑ the Cameron–Martin dual of the hats before k. -/
 import TensorEngine.Proofs.DyckTracking.Regression

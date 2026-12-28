@@ -1,4 +1,4 @@
-/- P483 §14.1: the induction record of one step from the closeness of its tests, and the four tests of a step with their
+/- The induction record of one step from the closeness of its tests, and the four tests of a step with their
    backward chains. The empirical Gram, fourth moment, gate square and tagged cross moment are within `Q` of their
    populations, and the fitted slope and scale then have relative error `ε` under the smallness `ρ Q ≤ 1/2`. -/
 import TensorEngine.Proofs.DyckTracking.FitArith

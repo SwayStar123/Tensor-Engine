@@ -28,7 +28,7 @@ private lemma exists_close_on_ball {j : ℕ} {s : Set C(Fin j → ℝ, ℝ)} {u 
   have hxK : x ∈ K := by simpa only [K, Metric.mem_closedBall, dist_zero_right] using hx
   simpa only [Real.dist_eq] using hk x hxK
 
-/-- P73 (6)–(7) in test form, with one extra power of growth to control the clipped tail. -/
+/-- The transport-cost test reduction (`OuterNG/Transport.lean`) in test form, with one extra power of growth to control the clipped tail. -/
 theorem countable_weighted_tests (j : ℕ) :
     ∃ g : ℕ → (Fin j → ℝ) → ℝ, (∀ k, ∃ (A : ℝ) (a : ℕ), PseudoLipschitz (g k) A a) ∧
       ∀ (f : (Fin j → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
@@ -90,7 +90,7 @@ theorem countable_weighted_tests (j : ℕ) :
         rw [pow_succ (1 + ‖x‖) (p + 1)]
         ring
 
-/-- P73 Thm 1.1(ii) uses a countable intersection to obtain one event for every PL test. -/
+/-- Almost sure convergence uses a countable intersection to obtain one event for every PL test. -/
 theorem ae_all_pl_tests {S : Type*} [MeasurableSpace S] {μ : Measure S} {j b : ℕ}
     (X : ∀ n : ℕ, S → Fin n → Fin j → ℝ) {Z : (Fin b → ℝ) → Fin j → ℝ} (hZ : Outer.CoordPL Z)
     (h : ∀ (f : (Fin j → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →

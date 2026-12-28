@@ -1,4 +1,4 @@
-/- Continuity of the regression quantities in the seed Gram entries (P76 §5.5, (5.17)–(5.21); gap G5a).
+/- Continuity of the regression quantities in the seed Gram entries (gap G5a).
 
    A function of a Gram function Γ that reads only the entries below K and is continuous at the population Gram Γ_*
    stays within ε of its population value once every entry below K is within some δ > 0 of Γ_*

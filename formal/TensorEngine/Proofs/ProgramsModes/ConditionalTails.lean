@@ -1,4 +1,4 @@
-/- When conditional means converge a.s. under every coupling and every σ-algebra sequence (P449d Thm 8.1): exactly
+/- When conditional means converge a.s. under every coupling and every σ-algebra sequence: exactly
    when the L¹ tails are summable. `WidthConditioning` proves sufficiency; necessity tests one coupling with an
    independent uniform coordinate. A moving centre ℓ n reduces to c = 0 through X n − ℓ n. -/
 import Mathlib.MeasureTheory.Constructions.UnitInterval
@@ -142,7 +142,7 @@ private lemma exists_typewriter_sets {p : ℕ → ℝ} (hp0 : ∀ n, 0 ≤ p n) 
     have hn_lt : x < S (n + 1) := by rwa [hn_succ]
     exact ⟨n, hn_ge, by linarith [hS_step n], hJ_mem n u hu1 ⟨k, hn_le, hn_lt⟩⟩
 
-/-- P449d Thm 8.1 (3) ⇒ (4): a.s. convergence on one coupling times a uniform coordinate, for the ambient and every
+/-- Necessity: a.s. convergence on one coupling times a uniform coordinate, for the ambient and every
 one-set σ-algebra, forces summable L¹ tails. -/
 theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Measure Ω₀} [IsProbabilityMeasure P₀]
     {W : ∀ n, Ω₀ → A n} (hX : ∀ n, Measurable (X n)) (hi : ∀ n, Integrable (X n) (μ n))
@@ -453,7 +453,7 @@ private lemma meanPower_one_of_tails [∀ n, IsProbabilityMeasure (μ n)]
   rw [Real.dist_eq, sub_zero, abs_of_nonneg hnonneg]
   exact htot
 
-/-- P449d Thm 8.1: a.s. and complete convergence of conditional means under every coupling and every σ-algebra
+/-- A.s. and complete convergence of conditional means under every coupling and every σ-algebra
 sequence are each equivalent to summable L¹ tails. -/
 theorem condMean_ae_iff_tails [∀ n, IsProbabilityMeasure (μ n)] (hX : ∀ n, Measurable (X n))
     (hi : ∀ n, Integrable (X n) (μ n)) :

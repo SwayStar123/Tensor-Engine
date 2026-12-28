@@ -1,4 +1,4 @@
-/- P484 (66): the expectation of a test over the new column is its prediction, bounded by the earlier energy. -/
+/- The expectation of a test over the new column is its prediction, bounded by the earlier energy. -/
 import TensorEngine.Proofs.DyckTracking.CubeSup
 import TensorEngine.Proofs.DyckTracking.Skip
 import TensorEngine.Proofs.DyckTracking.Smoothing
@@ -347,7 +347,7 @@ lemma measurableSet_stopped (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ 
   | k+1, hk => (measurable_initCol _ _) ((measurableSet_stopped ha htt i a S ε k (Nat.le_of_succ_le hk)).inter
       (measurableSet_stepSet ha hk (htt k hk) i _ _ _))
 
-/-- P484 (66): the expected energy of every class on the stopped event of the first `k` steps is bounded by the
+/-- The expected energy of every class on the stopped event of the first `k` steps is bounded by the
 recursion constant, for every degree at once. The features are bounded at the scalars of every seed whose scalars
 are within `ε`. -/
 theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)

@@ -1,4 +1,4 @@
-/- The hypotheses of the regression form on the basis event (P76 (2.9)–(2.10), note N1; gap G5a).
+/- The hypotheses of the regression form on the basis event (gap G5a).
 
    Retained finsets S_X (earlier inputs of the current class) and S_U (earlier inputs of the opposite class) with
    invertible restricted Grams C_n, D_n, every earlier same-class input a combination of S_X and every earlier
@@ -137,7 +137,7 @@ lemma span_pair (y : ℕ → Fin n → ℝ) {V : ℕ → Fin n → ℝ} {w : Fin
   · rw [hVt, sum_filter]
     simp only [ite_smul, zero_smul]
 
-/-- **The regression hypotheses on the basis event** (P76 (2.9)–(2.10)): c_n = C_n⁻¹b_n and
+/-- **The regression hypotheses on the basis event**: c_n = C_n⁻¹b_n and
     d_n = D_n⁻¹(w_n − J_nc_n) satisfy the class supports, the projection equations and the opposite-class
     normal equations of `newCoord_regression`, for V_j = Σ_{s ≤ j} L_js y_s. -/
 theorem regression_hyps_of_basis_event (y : ℕ → Fin n → ℝ)
@@ -199,7 +199,7 @@ theorem projOut_eq {G : Fin n → Fin k → ℝ} {SU : Finset ℕ}
   · rw [dotProduct_comm, dot_qd_smul_qd, ip_comm]
   · rw [zero_smul]
 
-/-- **The resampled new G-var on the basis event** (P76 (2.9)–(2.10)): with retained bases S_X, S_U spanning the
+/-- **The resampled new G-var on the basis event**: with retained bases S_X, S_U spanning the
     earlier inputs of each class (each non-retained opposite-class input spanned by the retained ones before it) and
     invertible restricted Grams, the new G-var of `resGen` is Y c_n + U d_n + s_n (I − P_U) e. -/
 theorem resGen_basis_event (E : Fin n → Fin (k + 1) → ℝ) {G : Fin n → Fin k → ℝ}

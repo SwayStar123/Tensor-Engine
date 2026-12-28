@@ -1,4 +1,4 @@
-/- P483 Theorem 1' and P485 Theorem 3′: the tracking error of an observable and of the scalars at every profile of a
+/- The tracking error of an observable and of the scalars at every profile of a
    family with an inactivity radius, with `cc`, `c₀`, `C₀` independent of the tolerance exponent, the order and the
    observables. -/
 import TensorEngine.Proofs.DyckTracking.FbCore
@@ -25,7 +25,7 @@ lemma rate_of_large {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProba
     rw [le_div_iff₀ (by positivity)]
     linarith [abs_nonneg K', pow_le_pow_left₀ hν.le (not_le.mp hl).le s]
 
-/-- P485 Theorem 3′: for every profile `N i` of a family with an inactivity radius, `ν ≥ 2` and
+/-- Feedback tracking: for every profile `N i` of a family with an inactivity radius, `ν ≥ 2` and
 `(size/r)^c₀ ≤ √ν / C₀`, the average of every observable with the polynomial θ-jet envelope `(A, q, e)` and the
 terminal scalars are within `ν^(-κ) (size/r)^cc` of their limits except on probability `K' / ν^s`. The constants `cc`,
 `c₀`, `C₀` depend on the program, the class, the family with its radius and the envelope, `K'` also on `s`, and none
@@ -92,7 +92,7 @@ theorem dyck_rate_uniform {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ}
         (fun _ _ => abs_nonneg _) (mem_univ Z))) (by positivity))
 
 /-- Along profiles with `ν → ∞` and size `ν^o(1)` the average of every observable under the envelope tracks at every
-tolerance and order, with `K'` depending on the program, the class, the envelope and the order alone (P483 §16.2). -/
+tolerance and order, with `K'` depending on the program, the class, the envelope and the order alone. -/
 theorem dyck_rate_subpoly {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K) (hp : PolyMaps U)
     (hI : InactiveRadius U K N r) (hb : JetBoxes U K N r) {S₀ : Set (Row L)}
     (hS₀ : ∀ i, Metric.closedBall (thetaStar U (N i) K) (r i) ⊆ S₀) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)

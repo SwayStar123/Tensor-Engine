@@ -1,4 +1,4 @@
-/- P479 Corollary 2*(1): the Yang links are bounded by the refocusing sums, and the hat controls of Lemma 2* follow from
+/- The Yang links are bounded by the refocusing sums, and the hat controls of `DualHat.lean` follow from
    the program and its size by one induction over the prefix. -/
 import TensorEngine.Proofs.DyckTracking.Coef
 import TensorEngine.Proofs.DyckTracking.PathCompare

@@ -1,4 +1,4 @@
-/- P484 Lemma 3.1a: enlarging the transition weights by a class floor moves the path budget by a program constant times
+/- Enlarging the transition weights by a class floor moves the path budget by a program constant times
 the floor. -/
 import TensorEngine.Proofs.DyckTracking.Bounds
 
@@ -130,7 +130,7 @@ open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward
 
 variable {C : Type} {M L : ℕ} (U : Usage C M L)
 
-/-- The transition weights of P484 (10): the refocusing weight plus the floor of the output class. -/
+/-- The enlarged transition weights: the refocusing weight plus the floor of the output class. -/
 def floorSpan (fl : C → ℝ) (n : PosProfile C) : ℕ → ℕ → ℝ :=
   transferWith U fun k r => U.refocusSum n k r + fl (U.skeleton.outputClass k)
 

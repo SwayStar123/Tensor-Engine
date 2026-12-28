@@ -1,4 +1,4 @@
-/- The regression form of the new G-var (P76 (2.9)–(2.10), note N1; gap G5a).
+/- The regression form of the new G-var (gap G5a).
 
    In the vocabulary of `GenX`: at stage k with G-vars G and answers a, if the columns of G are the transported
    inputs (column j = Σ_{s ≤ j} L_js γ_s, γ = `gam`), Σ_j c_j x_j is the projection of the input x_k on the earlier
@@ -33,7 +33,7 @@ lemma dot_qd_smul_qd (G : Fin n → Fin k → ℝ) (a : Fin n → ℝ) (s t : �
 
 variable {G : Fin n → Fin k → ℝ} {a : ℕ → Fin n → ℝ} {cf d : ℕ → ℝ}
 
-/-- **Regression form of the new G-var** (P76 (2.9)): GenX.newCoord = Σ_j c_j G_j + Σ_t d_t x_t + s_n a_k. -/
+/-- **Regression form of the new G-var**: GenX.newCoord = Σ_j c_j G_j + Σ_t d_t x_t + s_n a_k. -/
 theorem newCoord_regression
     (hG : ∀ j < k, GenX.colOf G j = ∑ s ∈ range (j + 1), gsL (cls mat tr) (GenX.xin X G) j s • GenX.gam mat tr X G a s)
     (hcf : ∀ j < k, cf j ≠ 0 → cls mat tr j = cls mat tr k)
@@ -138,7 +138,7 @@ theorem colOf_Fprog : ∀ (k : ℕ) (A : Fin n → Fin k → ℝ) (a : ℕ → F
           have := mem_range.1 hs
           omega)).symm]
 
-/-- **Regression form of the resampled program** (P76 (2.9)–(2.10)): the new G-var of `resGen` at stage k + 1 is
+/-- **Regression form of the resampled program**: the new G-var of `resGen` at stage k + 1 is
     Σ_j c_j G_j + Σ_t d_t x_t + s_n Π_opp e for the fresh column e, under the projection and normal equations of
     `newCoord_regression` on the stage-k G-vars G. -/
 theorem resGen_regression (E : Fin n → Fin (k + 1) → ℝ)

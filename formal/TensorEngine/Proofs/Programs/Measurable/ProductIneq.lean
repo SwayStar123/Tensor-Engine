@@ -1,4 +1,4 @@
-/- The Gaussian product inequality (4.5) for Borel functions (P76 §4, `gaussian_product_ineq_R_le_2I`).
+/- The Gaussian product inequality for Borel functions (`gaussian_product_ineq_R_le_2I`).
 
    For T ~ N(0, R) with R_ii = 1, 0 ⪯ R ⪯ 2I and Borel h_i with 0 < c ≤ h_i ≤ C:
    E Π_i h_i(T_i) ≤ Π_i (E h_i(N)²)^{1/2} (`gaussian_product_ineq_R_le_2I`). Each h_i² is approximated in L¹(N(0, 1))
@@ -146,7 +146,7 @@ lemma integral_eval_multivariateGaussian (hR : R.PosSemidef) (hdiag : ∀ i, R i
   have hcoord : Measurable fun T : EuclideanSpace ℝ (Fin n) => T i := (EuclideanSpace.proj i).continuous.measurable
   rw [← map_eval_multivariateGaussian hR hdiag i, integral_map hcoord.aemeasurable hF.aestronglyMeasurable]
 
-/-- P76 (4.5): for T ~ N(0, R) with R_ii = 1 and 0 ⪯ R ⪯ 2I, and Borel h_i with values in [c, C], c > 0,
+/-- Gaussian product inequality: for T ~ N(0, R) with R_ii = 1 and 0 ⪯ R ⪯ 2I, and Borel h_i with values in [c, C], c > 0,
 E Π_i h_i(T_i) ≤ Π_i (E h_i(N)²)^{1/2}. -/
 theorem gaussian_product_ineq_R_le_2I (hR : R.PosSemidef) (hdiag : ∀ i, R i i = 1)
     (h2 : ((2 : ℝ) • 1 - R).PosSemidef) {h : Fin n → ℝ → ℝ} (hmeas : ∀ i, Measurable (h i)) {c C : ℝ}

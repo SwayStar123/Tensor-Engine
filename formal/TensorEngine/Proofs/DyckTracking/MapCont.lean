@@ -1,4 +1,4 @@
-/- P484 §12.1: scalar maps continuous on a neighbourhood of the closure of their population inputs share a continuity
+/- Scalar maps continuous on a neighbourhood of the closure of their population inputs share a continuity
 modulus over the Dyck region, and a forward schedule started small ends small. -/
 import TensorEngine.Proofs.DyckTracking.FbWitness
 

@@ -1,4 +1,4 @@
-/- Restricted absolute continuity through one instruction of the resampled program (P76 §5.6; gap G5a).
+/- Restricted absolute continuity through one instruction of the resampled program (gap G5a).
 
    On a measurable set S of prefixes (first k columns of the iid array) on which the basis event holds
    (`resGen_basis_event`), s_n ≠ 0 and every leverage is < 1, the new row of `resGen` is
@@ -252,7 +252,7 @@ theorem resGen_restricted_ac_succ {α ι : Type*} [MeasurableSpace α] {ν : Mea
     Fin.snoc_last, initCol_snocCol] at hx₂
   exact hx₂
 
-/-- **Restricted absolute continuity w.r.t. the limit law** (P76 (5.2) at m + 1 on the positive-innovation branch):
+/-- **Restricted absolute continuity w.r.t. the limit law** (at m + 1 on the positive-innovation branch):
     rows restrictedly absolutely continuous w.r.t. μ_k on a measurable set of good prefixes, and q_* > 0, give
     restricted absolute continuity of the new rows w.r.t. μ_(k+1) there. -/
 theorem resGen_restricted_ac_limLaw {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ} (hφ : ∀ a, Measurable (φ a))

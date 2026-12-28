@@ -1,4 +1,4 @@
-/- Measurable Gaussian row concentration (P76 Lemma 4.1 and its use through Cor. 4.2, gap G5a).
+/- Measurable Gaussian row concentration (through the standardised projected innovations of `Projected.lean`, gap G5a).
 
    For T ~ N(0, R) with R_ii = 1, 0 ⪯ R ⪯ 2I, every order s and Borel f_i with (1/n)Σ E|f_i(N)|^(4s+4) ≤ M,
    P(|(1/n)Σ (f_i(T_i) − E f_i(N))| ≥ η) ≤ 𝒢(s, M, η)/nˢ (`projected_gaussian_measurable_concentration`): the product
@@ -22,7 +22,7 @@ lemma prodIneq_multivariateGaussian (hR : R.PosSemidef) (hdiag : ∀ i, R i i = 
     (h2 : ((2 : ℝ) • 1 - R).PosSemidef) : ProdIneq (multivariateGaussian 0 R) :=
   fun _ hmeas _ _ hc hb => gaussian_product_ineq_R_le_2I hR hdiag h2 hmeas hc hb
 
-/-- P76 Lemma 4.1 at order s: for T ~ N(0, R) with R_ii = 1, 0 ⪯ R ⪯ 2I, and Borel f_i with
+/-- Row concentration at order s: for T ~ N(0, R) with R_ii = 1, 0 ⪯ R ⪯ 2I, and Borel f_i with
 (1/n)Σ E|f_i(N)|^(4s+4) ≤ M, P(|(1/n)Σ (f_i(T_i) − E f_i(N))| ≥ η) ≤ 𝒢(s, M, η)/nˢ. -/
 theorem projected_gaussian_measurable_concentration (hR : R.PosSemidef) (hdiag : ∀ i, R i i = 1)
     (h2 : ((2 : ℝ) • 1 - R).PosSemidef) (s : ℕ) {f : Fin n → ℝ → ℝ} (hf : ∀ i, Measurable (f i))

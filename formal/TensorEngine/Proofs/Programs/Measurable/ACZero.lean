@@ -1,4 +1,4 @@
-/- Restricted absolute continuity through a zero-innovation instruction (P76 §5.3, (5.7)–(5.9); gap G5a).
+/- Restricted absolute continuity through a zero-innovation instruction (gap G5a).
 
    If q_* = 0 and R² is μ_k-integrable, then R = 0 μ_k-a.e. (`resStar_ae_zero`), d_* = 0, and μ_(k+1) is the law of
    (u, c_*ᵀY(u)), u ~ μ_k (`limLaw_succ_apply_of_qStar_eq_zero`). For a row-weighted program, (5.7) makes
@@ -117,7 +117,7 @@ lemma resGen_succ_row_of_col {k : ℕ} {E : Fin n → Fin (k + 1) → ℝ}
   simp [zeroRow, Finset.sum_apply, GenX.colOf, eg]
   rfl
 
-/-- **Restricted absolute continuity through a zero-innovation instruction** (P76 (5.9)): for a row-weighted
+/-- **Restricted absolute continuity through a zero-innovation instruction**: for a row-weighted
     program, rows restrictedly absolutely continuous w.r.t. μ_k on S, q_* = 0 and R² integrable give restricted
     absolute continuity of the new rows w.r.t. μ_(k+1) on S. -/
 theorem resGen_restricted_ac_zero (hφ : ∀ a, Measurable (φ a)) (hW : RowWeighted mat tr σ φ X n w) {k : ℕ}

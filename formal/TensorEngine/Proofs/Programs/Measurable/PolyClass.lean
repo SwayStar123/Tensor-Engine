@@ -1,4 +1,4 @@
-/- Polynomially bounded tests form a test class (P76 §5.2, Lemma 4.3; gap G5a, Theorem A).
+/- Polynomially bounded tests form a test class (by `Smoothing.lean`; gap G5a, for `netsor_measurable_master_rate`).
 
    For Borel polynomially bounded φ: the polynomially bounded functions contain the constants, coordinates and inputs
    and are closed under sums and products; Borel members are μ_k-integrable (`polyMoments_limLaw`); F_* is polynomially

@@ -118,7 +118,7 @@ theorem feedback_average_lr [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : �
   have hK : 0 ≤ K := pow_nonneg (add_nonneg (abs_nonneg _) (abs_nonneg _)) _
   refine tendsto_integral_pow_of_cvp hc (fun m => hm (n m)) hr (Mb := K * budgetBound Mv Ms T e) ?_
   filter_upwards [hR] with m ⟨ν, hB⟩
-  -- P71's two moment tables bound the expected joint budget uniformly over balanced widths.
+  -- The scalar and column moment tables (`moment_tables`) bound the expected joint budget uniformly over balanced widths.
   have hbudget : ∫⁻ W, ENNReal.ofReal (defectBudget S (n m) W T c e) ∂law S (n m) ≤
       ENNReal.ofReal (budgetBound Mv Ms T e) := by
     refine P.lintegral_defectBudget_le (n m) le_rfl ?_ ?_ c e

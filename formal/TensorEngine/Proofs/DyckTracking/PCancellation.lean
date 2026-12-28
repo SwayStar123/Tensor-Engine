@@ -1,4 +1,4 @@
-/- P484 Lemma 4.3: the cross moment with a first use carries the read-path weight, parameter derivatives included. -/
+/- The cross moment with a first use carries the read-path weight, parameter derivatives included. -/
 import TensorEngine.Proofs.DyckTracking.PBackward
 
 open MeasureTheory ProbabilityTheory Real Filter Finset

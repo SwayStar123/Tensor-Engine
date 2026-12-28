@@ -1,4 +1,4 @@
-/- A program covered by P76 Theorem B and not polynomially bounded (gap G5a).
+/- A program covered by `netsor_controlled_master_rate` and not polynomially bounded (gap G5a).
 
    φ_0 = 1 and φ_k(u) = e^{|u_0|} (k ≥ 1), test ψ(u) = e^{|u_1|}: Borel and controlled (β = 1), φ_1 and ψ are not
    polynomially bounded (`witnessCtrl_hyps`). With one matrix used forward twice (g⁰ = W1/√n, g¹ = We^{|g⁰|}/√n),

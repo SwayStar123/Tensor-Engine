@@ -1,4 +1,4 @@
-/- P485 Theorem 3′: the tracking rate of the observable and of the scalars of a feedback program on the good event,
+/- The tracking rate of the observable and of the scalars of a feedback program on the good event,
    at every profile of a family whose gates are all dead or all live, for observables with a polynomial θ-jet
    envelope. -/
 import TensorEngine.Proofs.DyckTracking.ChkTheorem
@@ -183,8 +183,8 @@ lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ
             one_le_pow₀ (n := cm ℓ) hρ1, mul_le_mul_of_nonneg_left (one_le_pow₀ (n := cm ℓ) hρ1) (mul_nonneg h6 h5)]
 
 
-/-- P485 Theorem 3 at one profile with the schedule's end left to the caller: constants from the chains and
-`chk_rate`, then for each `s` a `Ks` such that, for a schedule `σs` started at `ν^(-3/8)` whose end `τ` is within the
+/-- The tracking bound of `fb_rate_core` at one profile with the schedule's end left to the caller: constants from the
+chains and `chk_rate`, then for each `s` a `Ks` such that, for a schedule `σs` started at `ν^(-3/8)` whose end `τ` is within the
 inactivity radius, has `τ` times the step polynomial bound at most one and `(|Mf| + 1) ρ^cf τ` below the error
 threshold `X`, the probability that the observable or the final scalars are off by `X` is at most `Ks / ν^s`. -/
 theorem fb_bad {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K)
@@ -250,7 +250,7 @@ theorem fb_bad {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admis
       (pi_norm_le_iff_of_nonneg hT0).2 fun ℓ => hb2 ℓ
     exact absurd (he.trans (this.trans hTX)) (not_le.2 hX)
 
-/-- P485 Theorem 3′: on a family of profiles whose gates are all dead or all live, every observable with the
+/-- Feedback tracking: on a family of profiles whose gates are all dead or all live, every observable with the
 polynomial θ-jet envelope `(A, q, e)` and every scalar is within `ν^(-κ) (size/r)^cc` of its limit except on probability
 `K' / ν^s`, for `ν ≥ 2` and `(size/r)^c₀ ≤ √ν / C₀`; the constants depend on the program, the class and the envelope,
 `K'` also on `s`, and none on `κ` or the observables. -/

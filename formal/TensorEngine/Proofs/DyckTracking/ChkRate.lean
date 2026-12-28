@@ -1,4 +1,4 @@
-/- P483 §13-§14: the numerical facts of `ChkSetup` at `ε = ν^(-3/8)` for polynomially bounded constants. -/
+/- The numerical facts of `ChkSetup` at `ε = ν^(-3/8)` for polynomially bounded constants. -/
 import TensorEngine.Proofs.DyckTracking.ChkNumerics
 import TensorEngine.Proofs.DyckTracking.Gap
 

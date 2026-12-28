@@ -1,5 +1,5 @@
 /- One fitted step: the mean is the feature times an affine cube coordinate and the std an affine cube coordinate, with
-   transition weights the floor span of P484 (10). -/
+   transition weights the floor span (`PathCompare.lean`'s enlarged weights). -/
 import TensorEngine.Proofs.DyckTracking.ChainLaw
 import TensorEngine.Proofs.DyckTracking.Link
 import TensorEngine.Proofs.DyckTracking.PathCompare
@@ -16,7 +16,7 @@ variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t p : �
   {N : ι → PosProfile C} {ρ : ι → ℝ} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 variable (U N) in
-/-- The fitted floor span of a profile: `bw` of P484 (10), through the floors `fl`. -/
+/-- The fitted floor span of a profile: the enlarged transition weights `bw`, through the floors `fl`. -/
 abbrev fitWeights (fl : ι → C → ℝ) : ι → ℕ → ℕ → ℝ := fun i => floorSpan U (fl i) (N i)
 
 omit [Fintype C] [DecidableEq C] [Nonempty C] in

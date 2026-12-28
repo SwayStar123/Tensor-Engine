@@ -13,7 +13,7 @@ namespace TensorEngine.Programs.OuterNG
 
 open Rate OuterAS OuterRate
 
-/-- P74 §8, [TP4b:433]: outside summable exceptions the exact allowance is a deterministic subpower factor. -/
+/-- [TP4b:433]: outside summable exceptions the exact allowance is a deterministic subpower factor. -/
 theorem complete_order_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] (a : ℝ) (X : ∀ n, Ω n → ℝ) :
     CompleteOrder .summable μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
@@ -138,7 +138,7 @@ def logCopy (amplitude : CopySpace → ℝ) (n : ℕ) (ω : CopySpace) : ℝ :=
   (copyProgram 1 0 (0 : Fin 1)).avg (K := 1) copyTest
     (fun _ => amplitude ω * (Real.log ((n : ℝ) + 1) / Real.sqrt n)) (ω.2 n)
 
-/-- P74 §8: scaled moments of this executed Avg diverge after every summable deletion [TP4b:433]. -/
+/-- Scaled moments of this executed Avg diverge after every summable deletion [TP4b:433]. -/
 theorem logCopy_scaled_moments (amplitude : CopySpace → ℝ) (hm : Measurable amplitude)
     (ha : ∀ᵐ ω ∂copyLaw, amplitude ω ∈ Set.Icc (1 : ℝ) 2) :
     RootRate .summable (fun _ => copyLaw) (logCopy amplitude) ∧
@@ -334,7 +334,7 @@ private lemma paired_row_cost {j n : ℕ} (hn : 0 < n) (A B : Fin n → Fin j �
   rw [← ENNReal.ofReal_sum_of_nonneg (fun i _ => hd i),
     div_eq_mul_inv (ENNReal.ofReal (∑ i, d i)) (n : ℝ≥0∞), mul_comm ((n : ℝ≥0∞)⁻¹)]
 
-/-- The two empirical errors differ by at most the paired row error, P74 (V), [TP4b:5340]. -/
+/-- The two empirical errors differ by at most the paired row error, [TP4b:5340]. -/
 theorem wasserstein_sampling_comparison {j n : ℕ} (A B : Fin n → Fin j → ℝ)
     (ν : Measure (Fin j → ℝ)) [IsProbabilityMeasure ν] :
     wasserstein 2 (empiricalLaw A) ν ≤ ENNReal.ofReal (traceDistance A B) +

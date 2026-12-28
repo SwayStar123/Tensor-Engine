@@ -1,6 +1,6 @@
-/- Bounded moments in expectation, uniformly over a cube of initial scalars (P67 §7, the pointwise bound (42)): if
+/- Bounded moments in expectation, uniformly over a cube of initial scalars: if
    φ, ψ are jointly pseudo-Lipschitz in (scalars, moments, row) (`JointPLS`), the program at every c with ‖c‖ ≤ R0 is
-   a feedback PL program with constants and biases depending only on R0 (`feedbackPL_atS`), so P71 Prop 9's tables
+   a feedback PL program with constants and biases depending only on R0 (`feedbackPL_atS`), so the clipped moment tables
    (`uniform_moments_family`) bound E (1/n) Σ_i ‖row_i‖^q uniformly in c and n (`integral_rowMom_unif`). -/
 import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.Programs.NoRank.JointStab

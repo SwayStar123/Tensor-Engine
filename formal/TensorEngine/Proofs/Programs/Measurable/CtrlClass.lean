@@ -1,4 +1,4 @@
-/- Controlled tests form a test class when each matrix is used in one orientation (P76 §6.1–§6.3; gap G5a, Theorem B).
+/- Controlled tests form a test class when each matrix is used in one orientation (gap G5a, for `netsor_controlled_master_rate`).
 
    With one orientation per matrix no input is retained in the opposite class, so the regressors are the retained
    same-class G-vars and ‖v(u)‖ ≤ V‖u‖ (`norm_regVec_le`). The limit law then has every moment E e^{a‖u‖^β}

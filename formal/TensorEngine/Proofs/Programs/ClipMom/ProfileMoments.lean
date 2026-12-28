@@ -1,4 +1,4 @@
-/- Uniform column moments on balanced profiles by P71 adaptive clipping. -/
+/- Uniform column moments on balanced profiles by adaptive clipping. -/
 import TensorEngine.Proofs.Programs.ClipMom.Gap
 import TensorEngine.Proofs.Programs.ClipMom.ProfileLip
 import TensorEngine.Proofs.StableDegree.Moments.GVar
@@ -23,7 +23,7 @@ theorem mom_two_le (hB : Balanced N R ν) (c : C) (x : Fin (N c) → ℝ) : Stab
   simp only [StableDeg.mom, sq_abs, ← vn_sq]
   exact div_le_div_of_nonneg_left (sq_nonneg _) hν (hB.lower c)
 
-/-- p7c (2.4) as a moment: `E (1 + V)^{4(k+2)} ≤ (1 + K_* + 2√(4(k+2)))^{4(k+2)}`. -/
+/-- The operator-norm `L^{2a}` bound (`VardimReal/UniformMoments.lean`) as a moment: `E (1 + V)^{4(k+2)} ≤ (1 + K_* + 2√(4(k+2)))^{4(k+2)}`. -/
 theorem lintegral_opNormMax_pow_le (hB : Balanced N R ν) {J : ℝ} (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) (k : ℕ) :
     ∫⁻ W, ENNReal.ofReal ((1 + opNormMax S N W) ^ (4 * (k + 2))) ∂law S N ≤
       ENNReal.ofReal ((1 + Kstar R J + 2 * Real.sqrt (2 * (2 * (k + 2) : ℕ))) ^ (4 * (k + 2))) := by
@@ -37,7 +37,7 @@ theorem lintegral_opNormMax_pow_le (hB : Balanced N R ν) {J : ℝ} (hJ : (S.M :
   rw [Pi.add_apply, Real.enorm_eq_ofReal_abs, ← ENNReal.ofReal_pow (abs_nonneg _),
     abs_of_nonneg (by linarith [opNormMax_nonneg S N W])]
 
-/-- P71 Lemma 8: `GapRec` at every seed and `E t² Σ τ⁴ ≤ Q` give the column gap a mean square `O(1/t)`. -/
+/-- Clipping gap: `GapRec` at every seed and `E t² Σ τ⁴ ≤ Q` give the column gap a mean square `O(1/t)`. -/
 theorem ProfileRun.Executes.mean_square_gap_le {F Y : ProfileRun S N} {T : ℕ} (hx : F.Executes T)
     (hy : Y.Executes T) (hB : Balanced N R ν) {J : ℝ} (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) {k : ℕ} (hk : k < T)
     {ℓ t Q : ℝ} (hℓ : 0 ≤ ℓ) (ht : 0 < t) (hQ0 : 0 ≤ Q) {τ g : (WIdx S N → ℝ) → ℕ → ℝ}
@@ -115,7 +115,7 @@ section Clipped
 variable (hlip : ∀ t (K : ℝ), 1 ≤ K → (Fc t K).BoundedLip T (Λ * K ^ P))
 include hlip
 
-/-- P71 Lemma 7 with the operator-event complement integrated under the Gaussian law. -/
+/-- Clipped coordinate norm with the operator-event complement integrated under the Gaussian law. -/
 theorem clipped_coordinate_norm {k : ℕ} (hk : k < T) {a : ℕ} (ha : 1 ≤ a) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ t (K : ℝ), 1 ≤ K → ∀ i : Fin (N t ((S t).outputClass k)),
       eLpNorm (fun W => (Fc t K).col W k i) (2 * a : ℕ) (law (S t) (N t)) ≤
@@ -182,7 +182,7 @@ end Clipped
 variable (hc : ∀ t, (F t).Clipping (Fc t) T Λ P D m)
 include hc
 
-/-- P71 Lemma 8 with the operator and predecessor moment contributions explicit. -/
+/-- The clipping gap with the operator and predecessor moment contributions explicit. -/
 theorem mean_square_col_gap_le {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM : PrefixBounds F k M) (e : ℕ) :
     ∀ t (K : ℝ), 1 ≤ K →
       ∫⁻ W, ENNReal.ofReal (StableDeg.mom 2 ((F t).col W k - (Fc t K).col W k)) ∂law (S t) (N t) ≤
@@ -304,7 +304,7 @@ theorem mean_square_col_gap_le {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} 
         field_simp
         ring
 
-/-- P71 Lemma 8 with arbitrary inverse powers of the level and constants uniform over the family. -/
+/-- The clipping gap with arbitrary inverse powers of the level and constants uniform over the family. -/
 theorem mean_square_col_gap {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM : PrefixBounds F k M) (e : ℕ) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ t (K : ℝ), 1 ≤ K →
       ∫⁻ W, ENNReal.ofReal (StableDeg.mom 2 ((F t).col W k - (Fc t K).col W k)) ∂law (S t) (N t) ≤
@@ -314,7 +314,7 @@ theorem mean_square_col_gap {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM
   exact (mean_square_col_gap_le hB hJ hc hk hM e t K hK).trans (ENNReal.ofReal_le_ofReal
     (div_le_div_of_nonneg_right (le_max_left B 0) (pow_nonneg (zero_le_one.trans hK) e)))
 
-/-- P71 (4.21)–(4.28) at one instruction, including the zeroth moment. -/
+/-- The column moment bound at one instruction, including the zeroth moment. -/
 theorem profile_moment_step {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM : PrefixBounds F k M) (q : ℕ) :
     ∃ B : ℝ, ∀ t, ∫⁻ W, ENNReal.ofReal (StableDeg.mom q ((F t).col W k)) ∂law (S t) (N t) ≤
       ENNReal.ofReal B := by
@@ -338,7 +338,7 @@ theorem profile_moment_step {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM
       simpa only [max_eq_left hK, Fintype.card_fin, StableDeg.mom, Pi.sub_apply, sq_abs] using hgap t K hK)
   simpa only [StableDeg.mom, Fintype.card_fin] using h
 
-/-- P71 Proposition 9 gives one column moment table for the whole family of balanced profiles. -/
+/-- One column moment table for the whole family of balanced profiles. -/
 theorem profile_moment_tables : ∀ k < T, ∀ q, ∃ B : ℝ, ∀ t,
     ∫⁻ W, ENNReal.ofReal (StableDeg.mom q ((F t).col W k)) ∂law (S t) (N t) ≤ ENNReal.ofReal B := by
   intro k

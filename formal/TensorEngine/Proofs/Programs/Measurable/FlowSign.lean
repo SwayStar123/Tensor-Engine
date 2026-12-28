@@ -1,4 +1,4 @@
-/- The sign of the heat-flow derivative and the smooth product inequality (P76 (4.5), smooth case).
+/- The sign of the heat-flow derivative and the smooth Gaussian product inequality.
 
    Stein's identity for T ~ N(0, R) applied to Φ = P α_i turns E[P θ_i] into E[P(½ Σ_j R_ij α_i α_j − α_i²)]
    (`integral_flowP_mul_theta`, using R_ii = 1), so F' = ½ E[P αᵀ(R − 2I)α] ≤ 0 when R ⪯ 2I, and
@@ -232,7 +232,7 @@ lemma flowF_deriv_nonpos (hR : R.PosSemidef) (hdiag : ∀ i, R i i = 1) (h2 : ((
         rw [this]
         linarith
 
-/-- P76 (4.5), smooth case: E Π_i √g_i(T_i) ≤ Π_i (E g_i(N))^{1/2} for T ~ N(0, R), R_ii = 1, R ⪯ 2I, and g_i of
+/-- Gaussian product inequality, smooth case: E Π_i √g_i(T_i) ≤ Π_i (E g_i(N))^{1/2} for T ~ N(0, R), R_ii = 1, R ⪯ 2I, and g_i of
 class C² with g_i ≥ m > 0 and g_i, g_i', g_i'' bounded. -/
 theorem prodIneq_smooth (hR : R.PosSemidef) (hdiag : ∀ i, R i i = 1) (h2 : ((2 : ℝ) • 1 - R).PosSemidef) :
     ∫ T, ∏ i, √(g i (T i)) ∂multivariateGaussian 0 R ≤ ∏ i, √(∫ x, g i x ∂gaussianReal 0 1) := by

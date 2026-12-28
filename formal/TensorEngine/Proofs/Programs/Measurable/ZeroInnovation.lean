@@ -1,4 +1,4 @@
-/- Exact zero relations and the zero-innovation branch (P76 §5.3; gap G5a).
+/- Exact zero relations and the zero-innovation branch (gap G5a).
 
    Restricted absolute continuity (5.2) of the rows on an event A makes every finite family of μ-null Borel
    relations hold at every row on A almost surely ((5.7), `relations_hold_on_event`). When the input is a
@@ -64,7 +64,7 @@ theorem resGen_zero_innovation (E : Fin n → Fin (k + 1) → ℝ) {G : Fin n �
   rw [hVk, transport_comb (cls mat tr) (GenX.xin X G) y V hT hx fun _ _ => rfl]
   exact sum_congr rfl fun j hj => congrArg _ (hcol j (hT j hj).1).symm
 
-/-- **The zero-innovation branch on the event** (P76 §5.3): if, whenever the Borel residuals ρ_l vanish at every
+/-- **The zero-innovation branch on the event**: if, whenever the Borel residuals ρ_l vanish at every
     row, the input is Σ_{j∈T} α_j x_j over earlier same-class inputs, and the residuals are ν-null with the rows
     restrictedly absolutely continuous on A, then the new resampled G-var equals Σ_{j∈T} α_j G_j on A almost
     surely. -/

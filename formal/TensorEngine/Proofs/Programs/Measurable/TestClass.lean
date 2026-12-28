@@ -1,4 +1,4 @@
-/- Integrability and Gaussian smoothing of Borel test classes (P76 §5 and §6). -/
+/- Integrability and Gaussian smoothing of Borel test classes. -/
 import TensorEngine.Proofs.Programs.Measurable.SmoothStar
 import TensorEngine.Proofs.Programs.Measurable.ACZero
 
@@ -11,7 +11,7 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-/-- Order-r moment and Lipschitz envelopes H, L of f at k + 1 on the box ‖a‖ ≤ B, s ∈ [s₀, S] (P76 (4.13)–(4.14)). -/
+/-- Order-r moment and Lipschitz envelopes H, L of f at k + 1 on the box ‖a‖ ≤ B, s ∈ [s₀, S]. -/
 def Envelope {k : ℕ} {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (v : (Fin k → ℝ) → E)
     (f : (Fin (k + 1) → ℝ) → ℝ) (r : ℕ) (B s₀ S : ℝ) (H L : (Fin k → ℝ) → ℝ) : Prop :=
   ∀ u a s, ‖a‖ ≤ B → s₀ ≤ s → s ≤ S →

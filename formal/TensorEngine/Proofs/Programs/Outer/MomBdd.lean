@@ -1,5 +1,5 @@
-/- NE⊗OR⊤ programs: bounded moments and the master theorem with no rank, orientation or moment hypothesis (P71
-   Prop 9 for outer nonlinearities). The input map x̃^a = σ_a h^a is clippable (`clippable_xO`): the K-clipped
+/- NE⊗OR⊤ programs: bounded moments and the master theorem with no rank, orientation or moment hypothesis (the
+   clipped moment tables for outer nonlinearities). The input map x̃^a = σ_a h^a is clippable (`clippable_xO`): the K-clipped
    kernels give bounded registers, Lipschitz in the G-vars with constants polynomial in K (`vn_reg_sub_le`), with a
    defect O(K^-s) for every s bounded by G-var moments (`defect_le`); the kernels may vary with the width under
    uniform constants (`KernPLU`). So every G-var has bounded moments of every order (`momBdd_xO`), whatever the
@@ -184,7 +184,7 @@ theorem clippable_xO {ψ : ℕ → Kern r} (hψ : KernPLU r ψ) (σ : ℕ → �
           exact momA_le_cols hn Ms G
       _ = Cs * 2 ^ (Ms + 1) / K ^ s * (1 + ∑ b, (∑ i, |G i b| ^ (2 * (Ms + 1))) / n) := by ring
 
-/-- **Bounded moments of NE⊗OR⊤ programs** (P71 Prop 9 for outer nonlinearities): every G-var has bounded empirical
+/-- **Bounded moments of NE⊗OR⊤ programs** (the clipped moment tables for outer nonlinearities): every G-var has bounded empirical
     moments of every order in probability, for pseudo-Lipschitz kernels, any orientations and reuse of the matrices,
     no rank hypothesis. -/
 theorem momBdd_xO {ψ : ℕ → Kern r} (hψ : KernPLU r ψ) (K : ℕ) :

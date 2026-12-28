@@ -1,4 +1,4 @@
-/- Restricted absolute continuity propagates through a positive-innovation step (P76 §5.6; gap G5a).
+/- Restricted absolute continuity propagates through a positive-innovation step (gap G5a).
 
    Limit side (5.23): the next row law is ν ⊗ N(m_*(u), q_*) with q_* > 0, so a null Borel set B has Lebesgue-null
    sections B_u off a ν-null set of prefixes (`ae_volume_section_eq_zero`). Finite-width side: on the prefix event
@@ -47,7 +47,7 @@ lemma gaussian_affine_preimage_null {a σ : ℝ} (hσ : σ ≠ 0) {C : Set ℝ} 
 
 variable {Ω β ι : Type*} [MeasurableSpace Ω] [MeasurableSpace β] {P : Measure Ω} [IsProbabilityMeasure P]
 
-/-- **Restricted absolute continuity propagates** (P76 §5.6): rows on the prefix event F ∈ S restrictedly absolutely
+/-- **Restricted absolute continuity propagates**: rows on the prefix event F ∈ S restrictedly absolutely
     continuous w.r.t. ν, new coordinates a_i(F) + σ_i(F) ζ_i with σ_i ≠ 0 on S and ζ_i ~ N(0, 1) independent of F:
     every set null for the limit law ν ⊗ N(m(u), q) (q > 0) is hit by no new row on the event, almost surely. -/
 theorem restricted_ac_step {F : Ω → β} (hF : Measurable F) {S : Set β} (hS : MeasurableSet S) {u : ι → β → α}

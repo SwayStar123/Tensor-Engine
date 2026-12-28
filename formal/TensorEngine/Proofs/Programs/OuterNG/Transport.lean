@@ -30,7 +30,7 @@ instance {n j : ℕ} (rows : Fin n → Fin j → ℝ) : IsProbabilityMeasure (em
       measure_univ, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
     exact ENNReal.inv_mul_cancel (by exact_mod_cast hn) (ENNReal.natCast_ne_top n)
 
-/-- Use the Euclidean ground distance of P73 §2.4 on the coordinates of a row. -/
+/-- Use the Euclidean ground distance on the coordinates of a row. -/
 def rowDistance {j : ℕ} (x y : Fin j → ℝ) : ℝ≥0∞ :=
   edist (WithLp.toLp 2 x : EuclideanSpace ℝ (Fin j)) (WithLp.toLp 2 y)
 
@@ -75,7 +75,7 @@ private theorem rowDistance_select_le {j k m : ℕ} (sel : Fin k → Fin j)
   rw [← Real.sqrt_mul (Nat.cast_nonneg m)]
   exact Real.sqrt_le_sqrt hsum
 
-/-- A chosen collection of columns inherits joint-row convergence, even with repeated reads (P73 §1). -/
+/-- A chosen collection of columns inherits joint-row convergence, even with repeated reads. -/
 theorem wasserstein_selected_rows {j b k n m : ℕ} (sel : Fin k → Fin j)
     (hm : ∀ a, (Finset.univ.filter (fun i => sel i = a)).card ≤ m) (R : Fin n → Fin j → ℝ)
     {Z : (Fin b → ℝ) → Fin j → ℝ} (hZ : Measurable Z) {q : ℝ} (hq : 1 ≤ q) :
@@ -141,7 +141,7 @@ theorem wasserstein_selected_rows {j b k n m : ℕ} (sel : Fin k → Fin j)
     simp only [ENNReal.mul_iInf_of_ne hc hcTop]
     exact le_iInf fun π => le_iInf fun hfst => le_iInf fun hsnd => hbound π hfst hsnd
 
-/-- Lyapunov's inequality on each probability coupling orders the transport costs (P73 §2.4). -/
+/-- Lyapunov's inequality on each probability coupling orders the transport costs. -/
 theorem wasserstein_mono_order {j : ℕ} (μ ν : Measure (Fin j → ℝ)) [IsProbabilityMeasure μ]
     {q r : ℝ} (hq : 1 ≤ q) (hqr : q ≤ r) : wasserstein q μ ν ≤ wasserstein r μ ν := by
   unfold wasserstein
@@ -164,7 +164,7 @@ theorem wasserstein_mono_order {j : ℕ} (μ ν : Measure (Fin j → ℝ)) [IsPr
   rw [← hLp q hq₀, ← hLp r (hq₀.trans_le hqr)]
   exact eLpNorm_le_eLpNorm_of_exponent_le (ENNReal.ofReal_le_ofReal hqr)
 
-/-- Match the common weights first, then couple the two residual probability vectors (P73 (6)). -/
+/-- Match the common weights first, then couple the two residual probability vectors. -/
 theorem finite_matching {t : ℕ} (a b : Fin t → ℝ≥0∞) (ha : ∑ i, a i = 1) (hb : ∑ i, b i = 1) :
     ∃ h : Fin t → Fin t → ℝ≥0∞, (∀ i, ∑ j, h i j = a i) ∧ (∀ j, ∑ i, h i j = b j) ∧
       (∑ i, ∑ j, if i = j then 0 else h i j) = ∑ i, (a i - b i) := by
@@ -272,7 +272,7 @@ private theorem transport_root_power (v : ℝ≥0∞) {q : ℝ} (hq : 0 < q) :
     (v ^ q) ^ (1 / q) = v := by
   rw [← ENNReal.rpow_mul, show q * (1 / q) = 1 by field_simp [hq.ne'], ENNReal.rpow_one]
 
-/-- P73 (6): rounding both laws to a common mesh leaves only unmatched mass to transport. -/
+/-- Rounding both laws to a common mesh leaves only unmatched mass to transport. -/
 theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
     (μ ν : Measure (Fin j → ℝ)) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     (grid : Fin t → Fin j → ℝ) (w : Fin t → (Fin j → ℝ) → ℝ≥0∞)
@@ -522,7 +522,7 @@ theorem wasserstein_dirac_le {S : Type*} [MeasurableSpace S] {μ : Measure S} [I
         ENNReal.mul_rpow_of_nonneg _ _ (by positivity), ← ENNReal.rpow_mul, mul_one_div_cancel hq.ne',
         ENNReal.rpow_one]
 
-/-- Smooth mesh weights round the clipped cube with arbitrary resolution, as in P73 (6). -/
+/-- Smooth mesh weights round the clipped cube with arbitrary resolution. -/
 theorem smooth_box_rounding (j : ℕ) {R η : ℝ} (hR : 0 < R) (hη : 0 < η) :
     ∃ (t : ℕ) (g : Fin t → Fin j → ℝ) (w : Fin t → (Fin j → ℝ) → ℝ),
       (∀ a, ‖g a‖ ≤ R) ∧ (∀ a, Univ.PolySmooth (w a)) ∧
@@ -695,7 +695,7 @@ private theorem integrable_smooth_row_law {j b : ℕ} {Z : (Fin b → ℝ) → F
     (hmeas.comp hZ.continuous).aestronglyMeasurable (ae_of_all _ fun ξ => ?_)
   simpa only [Real.norm_eq_abs, Function.comp_apply] using hC (Z ξ)
 
-/-- P73 (6)–(7): a finite list of smooth tests detects every fixed transport deviation. -/
+/-- A finite list of smooth tests detects every fixed transport deviation. -/
 theorem finite_transport_tests {j b : ℕ} {Z : (Fin b → ℝ) → Fin j → ℝ}
     (hZ : Outer.CoordPL Z) {q ε : ℝ} (hq : 1 ≤ q) (hε : 0 < ε) :
     ∃ (t : ℕ) (f : Fin t → (Fin j → ℝ) → ℝ) (δ : ℝ), 0 < δ ∧
@@ -938,7 +938,7 @@ def TransportConvergence {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     (I : (ℕ → ℝ≥0∞) → Prop) (μ : ∀ n, Measure (Ω n)) (W : ∀ n, Ω n → ℝ≥0∞) : Prop :=
   ∀ ε : ℝ, 0 < ε → I (fun n => μ n {ω | ENNReal.ofReal ε ≤ W n ω})
 
-/-- P73 (7) transfers convergence of smooth empirical tests through a finite union. -/
+/-- Convergence of smooth empirical tests transfers to transport convergence through a finite union. -/
 theorem transport_of_tests {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {j b : ℕ}
     (R : ∀ n, Ω n → Fin n → Fin j → ℝ) {Z : (Fin b → ℝ) → Fin j → ℝ}
@@ -965,7 +965,7 @@ theorem transport_of_tests {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     _ ≤ ∑' a, μ n (bad a n) := measure_iUnion_le _
     _ = ∑ a, μ n (bad a n) := by rw [tsum_fintype]
 
-/-- P73 (7) on a shared space needs only countably many finite test lists. -/
+/-- Transport convergence from tests on a shared space needs only countably many finite test lists. -/
 theorem transport_ae_of_tests {S : Type*} [MeasurableSpace S] {μ : Measure S} {j b : ℕ}
     (R : ∀ n : ℕ, S → Fin n → Fin j → ℝ) {Z : (Fin b → ℝ) → Fin j → ℝ}
     (hZ : Outer.CoordPL Z)
@@ -1024,7 +1024,7 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measu
     [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → PrimitiveDraw M V n}
     {θ : ∀ n, Ω n → Fin d → ℝ} {c₀ : Fin d → ℝ}
 
-/-- Gaussian empirical convergence in probability, P73 §1, §2.4 extending [TP4b:1219-1246]. -/
+/-- Gaussian empirical convergence in probability, extending [TP4b:1219-1246]. -/
 theorem gaussian_empirical_probability (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
     (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (c₀ a)) {q : ℝ} (hq : 1 ≤ q) :
     TransportConvergence ProbRate μ (fun n ω => empiricalKetDistance P K q c₀ (θ n ω) (X n ω)) := by
@@ -1033,7 +1033,7 @@ theorem gaussian_empirical_probability (hX : ∀ n, MeasurePreserving (X n) (μ 
   obtain ⟨L, p, hpl⟩ := Univ.polySmooth_pseudoLipschitz hf
   exact nexort_in_probability P hpl hX hθ
 
-/-- Gaussian empirical convergence completely, P73 §1, §2.4 extending [TP4b:1219-1246]. -/
+/-- Gaussian empirical convergence completely, extending [TP4b:1219-1246]. -/
 theorem gaussian_empirical_complete (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
     (hθ : ∀ a, CvI SummableRate μ (fun n ω => θ n ω a) (c₀ a)) {q : ℝ} (hq : 1 ≤ q) :
     TransportConvergence SummableRate μ (fun n ω => empiricalKetDistance P K q c₀ (θ n ω) (X n ω)) := by
@@ -1044,7 +1044,7 @@ theorem gaussian_empirical_complete (hX : ∀ n, MeasurePreserving (X n) (μ n) 
 
 end WidthLaws
 
-/-- Gaussian empirical convergence on the given space, P73 E1 extending [TP4b:1219-1246]. -/
+/-- Gaussian empirical convergence on the given space, extending [TP4b:1219-1246]. -/
 theorem gaussian_empirical_ae_readout {S : Type*} [MeasurableSpace S] {μ : Measure S}
     {X : ∀ n, S → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n))
     {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}

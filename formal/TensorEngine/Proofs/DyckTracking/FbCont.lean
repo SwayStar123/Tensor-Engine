@@ -1,4 +1,4 @@
-/- P484 Theorem 3 at bounded size with scalar maps continuous at the centres: the tolerances are chosen backwards from
+/- Dyck-region tracking (`Theorem.lean`) at bounded size with scalar maps continuous at the centres: the tolerances are chosen backwards from
 the target error, so the continuity moduli need no rate. -/
 import TensorEngine.Proofs.DyckTracking.FbCore
 import TensorEngine.Proofs.DyckTracking.MapCont
@@ -14,7 +14,7 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L}
 
-/-- P484 Theorem 3 on a family of profiles with an inactivity radius bounded below and `size / r` bounded, whose
+/-- Dyck-region tracking on a family of profiles with an inactivity radius bounded below and `size / r` bounded, whose
 scalar maps have a common modulus `ω` tending to zero, valid on `[0, 1]` around each profile's population inputs: for
 every tolerance `ε` and order `s`, a minimum width and a constant `K'` such that every observable with the polynomial
 θ-jet envelope `(A, q, e)` and the final scalars are within `ε` of their limits except on probability `K' / ν^s`. -/

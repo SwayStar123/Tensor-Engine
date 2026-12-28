@@ -1,4 +1,4 @@
-/- NE⊗OR⊤ programs: the law of large numbers for outer nonlinearities of every order (P73 §2, here by a uniform
+/- NE⊗OR⊤ programs: the law of large numbers for outer nonlinearities of every order (by a uniform
    conditional LLN instead of Wasserstein distances).
 
    Setting: rows R_n : Fin n → ℝ^k on any probability spaces whose pseudo-Lipschitz averages converge in probability

@@ -46,7 +46,7 @@ theorem classRowModel_average (c : C) (n : ℕ → C → ℕ) (g : (Fin T → �
     Spec.feedbackAverage, empiricalAverage, Fin.append_left, Fin.append_right]
 
 omit [Fintype C] in
-/-- Its limit seed is the frozen hat law and class row of P71 Theorem 1. -/
+/-- Its limit seed is the frozen hat law and class row of `netsor_plus_master_vardim_real_feedback_pl`. -/
 theorem classRowModel_feedbackHats (c : C) (n : ℕ → C → ℕ)
     (g : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) :
     (ProgramsModes.classRowModel S T c ρ n).expectation
@@ -185,7 +185,7 @@ theorem cdc_plus_initial_master_as (P : FeedbackPLProgram E.body T L p) (hT : E.
       CvI InvSqRate (fun m => E.sampleLaw (n m)) (fun m q => E.average (n m) q c f)
         (∫ h, f (fun b => α b) (E.decode c (E.encoded.feedbackRow ρ T c h)) ∂(E.encoded.feedbackHats ρ T)) := by
     obtain ⟨Lg, pg, hg⟩ := E.decode_test c f hf
-    -- P68's localized concentration on the encoded program, read back through the sampled inputs.
+    -- Localized Gaussian concentration (`ProgramsAS/Concentrate.lean`) on the encoded program, read back through the sampled inputs.
     have hc : CvI InvSqRate (fun m => law S (n m))
         (fun m W => E.encoded.feedbackAverage (n m) W T c (fun μ u => f μ (E.decode c u)))
         (∫ h, f (fun b => α b) (E.decode c (E.encoded.feedbackRow ρ T c h)) ∂(E.encoded.feedbackHats ρ T)) :=

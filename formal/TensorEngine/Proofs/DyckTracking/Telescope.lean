@@ -1,4 +1,4 @@
-/- P484 Lemma 10.1: telescoping the local errors of one sample along its prefixes, at the empirical parameters. -/
+/- Telescoping the local errors of one sample along its prefixes, at the empirical parameters. -/
 import TensorEngine.Proofs.DyckTracking.LocalEvent
 
 open MeasureTheory ProbabilityTheory Finset Filter Real

@@ -1,11 +1,11 @@
-/- Measurable Gaussian row concentration from the product inequality (P76 Lemma 4.1, proof of (4.4), gap G5a).
+/- Measurable Gaussian row concentration from the product inequality (gap G5a).
 
-   Let T be a random vector in ℝⁿ with standard Gaussian marginals whose law satisfies the product inequality (4.5)
+   Let T be a random vector in ℝⁿ with standard Gaussian marginals whose law satisfies the Gaussian product inequality
    on Borel functions with values in [c, C], c > 0 (`ProdIneq`). At every order s, for Borel f_i with average moment
    (1/n)Σ E|f_i(N)|^(4s+4) ≤ M, P(|(1/n)Σ (f_i(T_i) − E f_i(N))| ≥ η) ≤ 𝒢(s, M, η)/nˢ with
-   𝒢(s, M, η) = N_Gˢ + M + 2(32s/η²)^{2s}, N_G = max {1, ⌈(2M/η)^{4/(4s+3)}⌉} (`concentration_of_prodIneq`; P76
-   takes s = 2). Proof as in P76: clip at B = n^{1/4} (cost M/nˢ by Markov, mean shift ≤ M n^{-(4s+3)/4} ≤ η/2 for
-   n ≥ N_G), then Hoeffding's lemma and (4.5) make the clipped average sub-Gaussian with variance proxy 2B²/n, so each
+   𝒢(s, M, η) = N_Gˢ + M + 2(32s/η²)^{2s}, N_G = max {1, ⌈(2M/η)^{4/(4s+3)}⌉} (`concentration_of_prodIneq`).
+   Proof: clip at B = n^{1/4} (cost M/nˢ by Markov, mean shift ≤ M n^{-(4s+3)/4} ≤ η/2 for
+   n ≥ N_G), then Hoeffding's lemma and the product inequality make the clipped average sub-Gaussian with variance proxy 2B²/n, so each
    tail is ≤ e^{-η²√n/16}, and y^{2s}e^{-ay} ≤ (2s/a)^{2s} turns this into (32s/η²)^{2s}/nˢ. -/
 import Mathlib.Probability.Moments.SubGaussian
 import Mathlib.Probability.Distributions.Gaussian.Real
@@ -145,7 +145,7 @@ lemma hasSubgaussianMGF_avg (hμ : ProdIneq μ) (hn : 0 < n) {B : ℝ} (hB : 0 �
         congr 1
         field_simp
 
-/-- P76 (4.4) from (4.5) at order s: for T with standard Gaussian marginals whose law satisfies the product inequality,
+/-- Row concentration from the product inequality at order s: for T with standard Gaussian marginals whose law satisfies the product inequality,
 and Borel f_i with (1/n)Σ E|f_i(N)|^(4s+4) ≤ M, P(|(1/n)Σ (f_i(T_i) − E f_i(N))| ≥ η) ≤ 𝒢(s, M, η)/nˢ. -/
 theorem concentration_of_prodIneq (hμ : ProdIneq μ) (hmarg : ∀ i, μ.map (fun T => T i) = gaussianReal 0 1)
     (s : ℕ) {f : Fin n → ℝ → ℝ} (hf : ∀ i, Measurable (f i))

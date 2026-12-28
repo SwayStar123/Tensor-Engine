@@ -1,4 +1,5 @@
-/- The smoothed prefix test F_* of P76 §5.7 and the identity μ_k F_* = μ_(k+1) f ((2.4); gap G5a).
+/- The smoothed prefix test F_* and the identity μ_k F_* = μ_(k+1) f (the limit-law recursion of `Limit.lean`;
+   gap G5a).
 
    The regressors v(u) = (Y(u), U(u)) on the retained bases and the coefficients a = (c, d) live in Euclidean space
    over S_X ⊕ S_U, so m_*(u) = ⟪a_*, v(u)⟫ (`meanStar_eq_inner`) and F_*(u) = E f(u, m_*(u) + √q_* N) is the

@@ -1,4 +1,4 @@
-/- Lebesgue measure on the active coordinates of a row, zero elsewhere (P484 §15.2 item 1), and the triangular
+/- Lebesgue measure on the active coordinates of a row, zero elsewhere, and the triangular
 Gaussian density of the population row law with respect to it. -/
 import TensorEngine.Proofs.DyckTracking.Population
 

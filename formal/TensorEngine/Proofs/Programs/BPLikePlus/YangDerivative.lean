@@ -231,7 +231,7 @@ theorem feedback_partial_normal (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 
         ring
       · simp only [w, if_neg hj, zero_mul, mul_zero]
 
-/-- P71 Theorem 1's frozen law satisfies TP3 defn:ZVarDim [A:338] for every differentiable PL unwinding. -/
+/-- The frozen law of `netsor_plus_master_vardim_real_feedback_pl` satisfies TP3 defn:ZVarDim [A:338] for every differentiable PL unwinding. -/
 theorem feedback_dot_of_unwinding (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) (k : Fin T)
     (Φ : (Fin k → ℝ) → ℝ) (hd : Differentiable ℝ Φ) {LΦ : ℝ} {pΦ : ℕ}
     (hp : Limits.PseudoLipschitz Φ LΦ pΦ)

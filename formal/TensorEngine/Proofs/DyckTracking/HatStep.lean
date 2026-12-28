@@ -1,4 +1,4 @@
-/- P479 Lemma 2* (B), (C): integrating out the last hat against its causal Gaussian kernel maps hat oscillations to hat
+/- Integrating out the last hat against its causal Gaussian kernel maps hat oscillations to hat
    oscillations. The mask derivative of the kernel integral is Σ_{β ⊆ α} (Π_{α∖β} c) ∫ D β · hn_{|α∖β|}, because the
    kernel depends on the earlier hats only through its mean c·x. -/
 import TensorEngine.Proofs.DyckTracking.HatOsc

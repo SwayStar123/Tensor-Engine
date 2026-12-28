@@ -94,7 +94,7 @@ private lemma rootRate_of_dom {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
     (I.ideal.union (μ := ν) hB (hY ε hε δ hδ))
   exact or_iff_not_imp_left.mpr fun hb => ((hω.trans (h _ ω hb)).trans (le_abs_self _))
 
-/-- P74 (1), a locally PL Gaussian row average can read its own root-rate parameter. -/
+/-- A locally PL Gaussian row average can read its own root-rate parameter. -/
 theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
     {F : T → (Fin k → ℝ) → ℝ} {t : T} (hF : LocPL F t)
     {θ : ∀ n, (Fin n → Fin k → ℝ) → T}
@@ -244,7 +244,7 @@ private lemma momentFree_newRow (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ
   · exact masked ((t : ℕ) = k ∧ usedLater mat K k) (m.inv (hL k) (hp k le_rfl))
   · exact masked ((t : ℕ) = k) (avg (LocPL.const 0))
 
-/-- P74 §4, empirical parameters and their deterministic counterparts on the same innovations. -/
+/-- Empirical parameters and their deterministic counterparts on the same innovations. -/
 theorem momentFree_parameters_rate (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ) (K : ℕ) :
     ∀ k, k ≤ K → parameterRate mat tr σ φ I K k := by
   let θ (k n : ℕ) (E : Fin n → Fin k → ℝ) := GenX.thetaHatG mat tr σ φ psi0 K k E
@@ -268,7 +268,7 @@ theorem momentFree_parameters_rate (hφ : GenX.JointPL φ) (hm : GenX.MomentFree
           exact rootRate_initCol (X := fun n E => θ k n E a b q - θs k a b q) (old a b q)
   exact fun k hk => rootRate_norm_parGM (θ := θ k) (θs := θs k) (entries k hk)
 
-/-- P74 §4.5, the empirical and limiting row maps use the very same Gaussian row. -/
+/-- The empirical and limiting row maps use the very same Gaussian row. -/
 theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
     (hθ : parameterRate mat tr σ φ I K K) :
     TraceRate I (fun n => Limits.weightLaw n K)
@@ -333,7 +333,8 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
       mul_le_mul_of_nonneg_right (le_add_of_nonneg_right zero_le_one) (sq_nonneg _)
     _ = (Real.sqrt (avg n E + 1) * err n E) ^ 2 := by rw [mul_pow, Real.sq_sqrt (by positivity : 0 ≤ avg n E + 1)]
 
-/-- P74 Prop 5.2 and Lem 4.3 give the shadow coupling for TP4b Thm 4.7.2 (`thm:scalarless_vMT`). -/
+/-- The parameter rate (`momentFree_parameters_rate`) and the shared row (`resampled_trace_of_parameterRate`)
+give the shadow coupling for TP4b Thm 4.7.2 (`thm:scalarless_vMT`). -/
 theorem momentFree_resampled_trace_rate (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ) (K : ℕ) :
     TraceRate I (fun n => Limits.weightLaw n K)
       (fun _ E => GenX.resGen mat tr (GenX.xM σ φ psi0) K E)

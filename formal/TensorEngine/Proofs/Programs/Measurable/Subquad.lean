@@ -1,4 +1,4 @@
-/- Subquadratic-exponential Gaussian moments (P76 (6.2)–(6.4), gap G5a, Theorem B).
+/- Subquadratic-exponential Gaussian moments (gap G5a, for `netsor_controlled_master_rate`).
 
    Y_β(a) = (1 − β/2) a (2aβ)^{β/(2−β)} satisfies a t^β ≤ t²/4 + Y_β(a) (`mul_rpow_le_youngY`, weighted AM–GM with
    weights β/2, 1 − β/2), so |x|^j e^{a|x|^β} ≤ e^{Y_β(a)}|x|^j e^{x²/4} and M_j(a, β) = E|N|^j e^{a|N|^β} is finite
@@ -18,7 +18,7 @@ def youngY (β a : ℝ) : ℝ := (1 - β / 2) * a * (2 * a * β) ^ (β / (2 - β
 lemma youngY_nonneg {β a : ℝ} (hβ0 : 0 ≤ β) (hβ2 : β < 2) (ha : 0 ≤ a) : 0 ≤ youngY β a :=
   mul_nonneg (mul_nonneg (by linarith) ha) (rpow_nonneg (by positivity) _)
 
-/-- P76 (6.3): a t^β ≤ t²/4 + Y_β(a) for a, t ≥ 0 and 0 < β < 2. -/
+/-- Young's inequality: a t^β ≤ t²/4 + Y_β(a) for a, t ≥ 0 and 0 < β < 2. -/
 theorem mul_rpow_le_youngY {β a t : ℝ} (hβ0 : 0 < β) (hβ2 : β < 2) (ha : 0 ≤ a) (ht : 0 ≤ t) :
     a * t ^ β ≤ t ^ 2 / 4 + youngY β a := by
   have hY := youngY_nonneg hβ0.le hβ2 ha

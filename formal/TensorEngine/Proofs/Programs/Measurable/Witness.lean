@@ -1,4 +1,4 @@
-/- A program covered by P76 Theorem A and not pseudo-Lipschitz (gap G5a).
+/- A program covered by `netsor_measurable_master_rate` and not pseudo-Lipschitz (gap G5a).
 
    φ_0 = 1 and φ_k(u) = 𝟏{u_0 > 0} (k ≥ 1), test ψ(u) = 𝟏{u_1 > 0}: Borel and polynomially bounded, φ_1 is not
    pseudo-Lipschitz and ψ is not continuous (`witness_hyps`). With one matrix used forward then transposed

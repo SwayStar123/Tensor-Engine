@@ -1,4 +1,4 @@
-/- P486 Corollary 2*(2)(b): on the Dyck region of a reusable program whose gates are independent, every pivot and every
+/- On the Dyck region of a reusable program whose gates are independent, every pivot and every
    retained population Gram block of the prefix is bounded below, by one induction over the prefix: the floors give a
    size bound, the size bound gives the hat controls of Corollary 2*(1), and those give a positive density minorant of
    the next row law, which gives the next floors. -/

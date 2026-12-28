@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
 import Mathlib.Topology.Algebra.Order.LiminfLimsup
 
-/-! P485 §7: the forward-tolerance schedule over the scalars in program order, and its two instantiations. -/
+/-! The forward-tolerance schedule over the scalars in program order, and its two instantiations. -/
 
 open Filter Finset Topology
 

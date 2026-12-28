@@ -1,6 +1,6 @@
 /- A parametrised test read through the fitted chain: its empirical average of one class at the sample's cube
    parameter is its population average at the cube centre up to the summed local errors and the parameter distance of
-   the sample to the centre (the three scalar errors of P484 §11 ride in that distance). -/
+   the sample to the centre (the three scalar errors of the step record ride in that distance). -/
 import TensorEngine.Proofs.DyckTracking.FitCross
 import TensorEngine.Proofs.DyckTracking.FitCube
 
@@ -15,7 +15,7 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k p : ℕ} {R : WithTop ℝ} {U : Usage C M L}
   {N : ι → PosProfile C}
 
-/-- P483 (59): the Stein factor carries the input floor to the output floor. -/
+/-- The Stein factor carries the input floor to the output floor. -/
 lemma edgeRatio_mul_profFloor (n : PosProfile C) (k : ℕ) :
     U.edgeRatio k n * profFloor n (U.skeleton.inputClass k) = profFloor n (U.skeleton.outputClass k) := by
   have hi : (0 : ℝ) < n.val (U.skeleton.inputClass k) := Nat.cast_pos.mpr (n.property _)

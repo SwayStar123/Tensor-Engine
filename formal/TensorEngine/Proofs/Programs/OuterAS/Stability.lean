@@ -20,7 +20,7 @@ abbrev outerColumn (F : ((Fin d → ℝ) × ((Fin j → ℝ) × (Fin r → Fin j
 
 variable {F : ((Fin d → ℝ) × ((Fin j → ℝ) × (Fin r → Fin j → ℝ))) → ℝ} {L : ℝ} {p : ℕ}
 
-/-- P73 (5) on bounded rows, in the unnormalized Euclidean norm of the output column. -/
+/-- Outer-column stability on bounded rows, in the unnormalized Euclidean norm of the output column. -/
 theorem outerColumn_l2_on_ball (hF : PLn F L p) :
     ∃ C : ℝ, 0 ≤ C ∧ ∀ {n : ℕ}, 1 ≤ n → ∀ (c c' : Fin d → ℝ) (X Y : Fin n → Fin j → ℝ)
       (R : ℝ), 1 ≤ R → ‖c‖ ≤ R → ‖c'‖ ≤ R → (∀ i, ‖X i‖ ≤ R) → (∀ i, ‖Y i‖ ≤ R) →
@@ -186,7 +186,7 @@ theorem outerColumn_clip_ms (hF : PLn F L p) :
               _ ≤ T ^ 2 * ε := mul_le_mul_of_nonneg_right hT2 hε.le
               _ = ε * T ^ 2 := mul_comm _ _
 
-/-- P73 (5), (27) give a width-independent mean-square modulus on moment-bounded rows. -/
+/-- Outer-column stability and the row moments give a width-independent mean-square modulus on moment-bounded rows. -/
 theorem outerColumn_ms_of_moments (hF : PLn F L p) :
     ∃ q : ℕ, ∀ B ≥ (1 : ℝ), ∀ ε > (0 : ℝ), ∃ δ > (0 : ℝ), ∀ {n : ℕ}, 1 ≤ n →
       ∀ (c c' : Fin d → ℝ) (X Y : Fin n → Fin j → ℝ), ‖c‖ ≤ B → ‖c'‖ ≤ B →
@@ -302,7 +302,7 @@ private lemma rows_succ_eq (k n : ℕ) (c : Fin d → ℝ) (W : Idx M n → ℝ)
     · rw [Fin.snoc_last]
       exact (congrFun (hp k le_rfl) i).trans (congrFun hr i)
 
-/-- P68 (9), R1, tracks every earlier register and G-var in the full row difference. -/
+/-- Execution stability (`ProgramsAS/ExecStable.lean`) tracks every earlier register and G-var in the full row difference. -/
 theorem rows_l2_near_reference (K : ℕ) :
     ∃ (C : ℝ) (D : ℕ), 1 ≤ C ∧ 1 ≤ D ∧ ∀ (n : ℕ) (R : ℝ) (c c' : Fin d → ℝ)
       (W V : Idx M n → ℝ), 1 ≤ R → R ≤ √n → W ∉ NoRank.opBad M n →
@@ -459,7 +459,7 @@ theorem rows_l2_near_reference (K : ℕ) :
         ring
       _ = _ := by rw [hZ, mul_assoc]
 
-/-- P68 (19) supplies the small-neighbourhood estimate used for Gaussian concentration. -/
+/-- Execution stability supplies the small-neighbourhood estimate used for Gaussian concentration. -/
 theorem avg_near_reference (K : ℕ) {f : (Fin (K + K) → ℝ) → ℝ} (hf : PseudoLipschitz f L p) :
     ∃ (C : ℝ) (D : ℕ), 1 ≤ C ∧ 1 ≤ D ∧ ∀ (n : ℕ) (R : ℝ) (c c' : Fin d → ℝ)
       (W V : Idx M n → ℝ), 1 ≤ R → R ≤ √n → W ∉ NoRank.opBad M n →
