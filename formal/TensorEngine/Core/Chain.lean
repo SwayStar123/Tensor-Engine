@@ -7,9 +7,11 @@ namespace TensorEngine.Core.Cert
 open TensorEngine.Rules
 
 def settle (prior : List Solved) (c : Cert) (lift : Lift) : Solved :=
-  let errs := errors c
-  let recipe := unmet c
-  let ds := splitsOf c (replays c)
+  let rs := replays c
+  let t := lazyThunk c rs
+  let errs := errors c rs t
+  let recipe := unmet c rs
+  let ds := splitsOf c rs t
   -- each step's own verdict and the lex order once: `verdict` at every step (`chain_sound`)
   let own := (List.range c.lp.steps.length).map (stepVerdict c ds errs recipe (pinWhy prior c))
   let objective := c.objective (heldPins c (pinWhy prior c))
@@ -31,10 +33,10 @@ def Solved.liftMask (s : Solved) (pins : List Nat) : List Bool :=
   | .ok (j, mask) => if (s.cert.ubPins s.splits j).all pins.contains then mask else []
   | .error _ => []
 
-/-- The route's bound's reads (none without a route). -/
-def Solved.gain (s : Solved) (rs : List Replay) (solve : List Source) : Read :=
+/-- The route's bound's reads (none without a route); `t` as in `checkRow`. -/
+def Solved.gain (s : Solved) (rs : List Replay) (solve : List Source) (t := lazyThunk s.cert rs) : Read :=
   match s.lift.route with
-  | some (j, _) => readsOfUb s.cert rs solve j s.splits
+  | some (j, _) => readsOfUb s.cert rs solve j s.splits t
   | none => ([], [], true)
 
 /-- A read holding `pins` fixed as reported, `gain` the route's bound's reads: where it `lifts`, `bwdPremise` gives way
@@ -46,18 +48,19 @@ def Solved.relabelled (s : Solved) (gain : Read) (pins : List Nat) (r : Read) : 
     r.2.2 && (!lifted || gain.2.2))
 
 /-- Step `k`'s read as reported, `solve` the solve's premises and `gain` the route's bound's reads. -/
-def Solved.stepRead (s : Solved) (rs : List Replay) (solve : List Source) (gain : Read) (k : Nat) :
-    List String × List String × Bool :=
-  s.relabelled gain (pinReads s.cert s.splits k) (readsOf s.cert rs solve k s.splits)
+def Solved.stepRead (s : Solved) (rs : List Replay) (solve : List Source) (gain : Read) (k : Nat)
+    (t := lazyThunk s.cert rs) : List String × List String × Bool :=
+  s.relabelled gain (pinReads s.cert s.splits k) (readsOf s.cert rs solve k s.splits t)
 
 /-- The report: each certified read relabelled by the backward route (`Solved.relabelled`), then the step coefficients
     (`stepLines`). -/
 def report (s : Solved) : List String :=
   let rs := replays s.cert
+  let t := lazyThunk s.cert rs
   let solve := s.solve rs
-  let gain := s.gain rs solve
-  s.lines (covered s.cert rs) (s.stepRead rs solve gain)
-    (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits)) ++
+  let gain := s.gain rs solve t
+  s.lines (covered s.cert rs) (fun k => s.stepRead rs solve gain k t)
+    (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t)) ++
     stepLines s rs solve
 
 /-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/

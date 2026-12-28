@@ -168,7 +168,7 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
         done = subprocess.run([sys.executable, "-c", _BUILD, builder, json.dumps(args), temp], cwd=REPO,
                               stderr=subprocess.PIPE, text=True, env=environ)
         if done.returncode:
-            raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+            raise RuntimeError(f"building {name} with {builder} failed (exit {done.returncode}):\n{done.stderr}")
         recorded = read_stamp.journal(journal)
         if not recorded["files"]:
             raise RuntimeError(f"building {name} with {builder} left no record of what it read")

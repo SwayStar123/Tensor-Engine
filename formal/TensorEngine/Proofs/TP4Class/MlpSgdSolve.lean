@@ -5,7 +5,7 @@ namespace TensorEngine.Solver.MlpSgd
 
 open TensorEngine.Solver
 
-/-- Selected piece; union maximality uses unique0_check. Axis width: 73 rows, 35 variables, 9 steps. -/
+/-- Selected piece; union maximality uses unique0_check. Axis width: 75 rows, 35 variables, 9 steps. -/
 def lp0 : Certificate where
   names := ["Ashared[W_h1]", "Ashared[W_out]", "Ashared[b_h1]", "Ashared[b_out]", "Ashared[h1]", "Dlocal[W_h1]", "Dlocal[W_out]", "Dlocal[b_h1]", "Dlocal[b_out]", "Dlocal[h1]", "Dshared[W_h1]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[b_h1]", "Dshared[b_in]", "Dshared[b_out]", "Dshared[h0]", "Dshared[h1]", "F[W_h1]", "F[W_in]", "F[W_out]", "F[b_h1]", "F[b_in]", "F[b_out]", "F[h0]", "F[h1]", "mu[W_h1]", "mu[W_in]", "mu[W_out]", "mu[b_h1]", "mu[b_in]", "mu[b_out]", "sigma[W_h1]", "sigma[W_in]", "sigma[W_out]"]
   baseRowCount := 64
@@ -76,13 +76,15 @@ def lp0 : Certificate where
     ⟨[(3, 1)], 0⟩,  -- 63: b_out's attained change is O(1) per step
     ⟨[(27, (-1)), (33, 1)], 0⟩,  -- 64: W_in's own change is not below its init scale
     ⟨[(14, (-1)), (22, 1)], 0⟩,  -- 65: h0's own change is not below its init scale
-    ⟨[(11, (-1)), (19, 1)], 0⟩,  -- 66: selected alternative: b_in's own change is not below its init scale
-    ⟨[(11, (-1)), (30, 1)], 0⟩,  -- 67: selected alternative: b_in's own change is not below its init scale
-    ⟨[(10, (-1)), (18, 1)], 0⟩,  -- 68: selected alternative: b_h1's own change is not below its init scale
-    ⟨[(10, (-1)), (29, 1)], 0⟩,  -- 69: selected alternative: b_h1's own change is not below its init scale
-    ⟨[(13, (-1)), (21, 1)], 0⟩,  -- 70: selected alternative: h1's own change is not below its init scale
-    ⟨[(12, (-1)), (20, 1)], 0⟩,  -- 71: selected alternative: b_out's own change is not below its init scale
-    ⟨[(12, (-1)), (31, 1)], 0⟩  -- 72: selected alternative: b_out's own change is not below its init scale
+    ⟨[(26, (-1)), (32, 1)], (1/2)⟩,  -- 66: W_h1's own change is not below its init scale
+    ⟨[(28, (-1)), (34, 1)], (1/2)⟩,  -- 67: W_out's own change is not below its init scale
+    ⟨[(11, (-1)), (19, 1)], 0⟩,  -- 68: selected alternative: b_in's own change is not below its init scale
+    ⟨[(11, (-1)), (30, 1)], 0⟩,  -- 69: selected alternative: b_in's own change is not below its init scale
+    ⟨[(10, (-1)), (18, 1)], 0⟩,  -- 70: selected alternative: b_h1's own change is not below its init scale
+    ⟨[(10, (-1)), (29, 1)], 0⟩,  -- 71: selected alternative: b_h1's own change is not below its init scale
+    ⟨[(13, (-1)), (21, 1)], 0⟩,  -- 72: selected alternative: h1's own change is not below its init scale
+    ⟨[(12, (-1)), (20, 1)], 0⟩,  -- 73: selected alternative: b_out's own change is not below its init scale
+    ⟨[(12, (-1)), (31, 1)], 0⟩  -- 74: selected alternative: b_out's own change is not below its init scale
   ]
   pins := []
   loss := [3, 8, 15, 23]
@@ -90,13 +92,13 @@ def lp0 : Certificate where
   steps := [
     ⟨33, [(0, 1), (1, 1)]⟩,  -- max sigma[W_in] = 0
     ⟨27, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨30, [(3, 1), (67, 1)]⟩,  -- max mu[b_in] = 0
-    ⟨32, [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩,  -- max sigma[W_h1] = -1/2
-    ⟨26, [(0, 1), (4, 1), (10, 1), (21, 1), (22, 1)]⟩,  -- max mu[W_h1] = -1
-    ⟨29, [(18, 1), (69, 1)]⟩,  -- max mu[b_h1] = 0
-    ⟨34, [(26, 1), (36, 1), (49, 1), (50, 1), (69, 1)]⟩,  -- max sigma[W_out] = -1
-    ⟨28, [(2, 1), (7, 1), (12, 1), (19, 1), (29, 1), (38, 1), (48, 1), (50, 1)]⟩,  -- max mu[W_out] = -1
-    ⟨31, [(46, 1), (72, 1)]⟩  -- max mu[b_out] = 0
+    ⟨30, [(3, 1), (69, 1)]⟩,  -- max mu[b_in] = 0
+    ⟨32, [(2, 1), (7, 1), (12, 1), (19, 1), (20, 1)]⟩,  -- max sigma[W_h1] = -1/2
+    ⟨26, [(2, 1), (7, 1), (12, 1), (17, 1), (18, 1)]⟩,  -- max mu[W_h1] = -1
+    ⟨29, [(18, 1), (71, 1)]⟩,  -- max mu[b_h1] = 0
+    ⟨34, [(26, 1), (36, 1), (49, 1), (50, 1), (71, 1)]⟩,  -- max sigma[W_out] = -1
+    ⟨28, [(24, 1), (34, 1), (51, 1), (52, 1)]⟩,  -- max mu[W_out] = -1
+    ⟨31, [(46, 1), (74, 1)]⟩  -- max mu[b_out] = 0
   ]
 
 namespace lp0.col
@@ -143,7 +145,7 @@ set_option maxRecDepth 100000 in
 /-- Each `lp0.col` constant is its name's index in `lp0.names`. -/
 theorem lp0.col_idxOf : [lp0.col.«Ashared[W_h1]», lp0.col.«Ashared[W_out]», lp0.col.«Ashared[b_h1]», lp0.col.«Ashared[b_out]», lp0.col.«Ashared[h1]», lp0.col.«Dlocal[W_h1]», lp0.col.«Dlocal[W_out]», lp0.col.«Dlocal[b_h1]», lp0.col.«Dlocal[b_out]», lp0.col.«Dlocal[h1]», lp0.col.«Dshared[W_h1]», lp0.col.«Dshared[W_in]», lp0.col.«Dshared[W_out]», lp0.col.«Dshared[b_h1]», lp0.col.«Dshared[b_in]», lp0.col.«Dshared[b_out]», lp0.col.«Dshared[h0]», lp0.col.«Dshared[h1]», lp0.col.«F[W_h1]», lp0.col.«F[W_in]», lp0.col.«F[W_out]», lp0.col.«F[b_h1]», lp0.col.«F[b_in]», lp0.col.«F[b_out]», lp0.col.«F[h0]», lp0.col.«F[h1]», lp0.col.«mu[W_h1]», lp0.col.«mu[W_in]», lp0.col.«mu[W_out]», lp0.col.«mu[b_h1]», lp0.col.«mu[b_in]», lp0.col.«mu[b_out]», lp0.col.«sigma[W_h1]», lp0.col.«sigma[W_in]», lp0.col.«sigma[W_out]»] = ["Ashared[W_h1]", "Ashared[W_out]", "Ashared[b_h1]", "Ashared[b_out]", "Ashared[h1]", "Dlocal[W_h1]", "Dlocal[W_out]", "Dlocal[b_h1]", "Dlocal[b_out]", "Dlocal[h1]", "Dshared[W_h1]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[b_h1]", "Dshared[b_in]", "Dshared[b_out]", "Dshared[h0]", "Dshared[h1]", "F[W_h1]", "F[W_in]", "F[W_out]", "F[b_h1]", "F[b_in]", "F[b_out]", "F[h0]", "F[h1]", "mu[W_h1]", "mu[W_in]", "mu[W_out]", "mu[b_h1]", "mu[b_in]", "mu[b_out]", "sigma[W_h1]", "sigma[W_in]", "sigma[W_out]"].map lp0.names.idxOf := by decide +kernel
 
-def u0_lp : Certificate := {lp0 with rows := [⟨[(19, (-1)), (33, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(11, (-1)), (27, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(19, 1), (22, (-1))], 0⟩, ⟨[(22, (-1)), (30, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(11, 1), (14, (-1))], 0⟩, ⟨[(14, (-1)), (30, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(22, 1), (24, (-1))], 0⟩, ⟨[(24, 1)], 0⟩, ⟨[(14, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(18, (-1)), (24, 1), (32, 1)], (-1/2)⟩, ⟨[(18, 1)], 0⟩, ⟨[(10, (-1)), (24, 1), (26, 1)], (-1)⟩, ⟨[(10, (-1)), (16, 1), (26, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (16, 1), (32, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (24, 1), (26, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(18, 1), (21, (-1))], 0⟩, ⟨[(21, (-1)), (29, 1)], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(10, 1), (13, (-1))], 0⟩, ⟨[(13, (-1)), (29, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(5, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, (-1)), (29, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(21, 1), (25, (-1))], 0⟩, ⟨[(25, 1)], 0⟩, ⟨[(13, 1), (17, (-1))], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(7, 1), (9, (-1))], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1), (4, (-1))], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(20, (-1)), (25, 1), (34, 1)], (-1/2)⟩, ⟨[(20, 1)], 0⟩, ⟨[(12, (-1)), (25, 1), (28, 1)], (-1)⟩, ⟨[(12, (-1)), (17, 1), (28, 1)], (-1)⟩, ⟨[(12, 1)], 0⟩, ⟨[(6, (-1)), (9, 1), (34, 1)], (-1)⟩, ⟨[(6, (-1)), (9, 1), (28, 1)], (-1)⟩, ⟨[(6, (-1)), (17, 1), (34, 1)], (-1)⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (25, 1), (28, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(20, 1), (23, (-1))], 0⟩, ⟨[(23, (-1)), (31, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(12, 1), (15, (-1))], 0⟩, ⟨[(15, (-1)), (31, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(6, 1), (8, (-1))], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(1, 1), (3, (-1))], 0⟩, ⟨[(3, (-1)), (31, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(27, (-1)), (33, 1)], 0⟩, ⟨[(14, (-1)), (22, 1)], 0⟩]}
+def u0_lp : Certificate := {lp0 with rows := [⟨[(19, (-1)), (33, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(11, (-1)), (27, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(19, 1), (22, (-1))], 0⟩, ⟨[(22, (-1)), (30, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(11, 1), (14, (-1))], 0⟩, ⟨[(14, (-1)), (30, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(22, 1), (24, (-1))], 0⟩, ⟨[(24, 1)], 0⟩, ⟨[(14, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(18, (-1)), (24, 1), (32, 1)], (-1/2)⟩, ⟨[(18, 1)], 0⟩, ⟨[(10, (-1)), (24, 1), (26, 1)], (-1)⟩, ⟨[(10, (-1)), (16, 1), (26, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (16, 1), (32, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (24, 1), (26, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(18, 1), (21, (-1))], 0⟩, ⟨[(21, (-1)), (29, 1)], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(10, 1), (13, (-1))], 0⟩, ⟨[(13, (-1)), (29, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(5, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, (-1)), (29, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(21, 1), (25, (-1))], 0⟩, ⟨[(25, 1)], 0⟩, ⟨[(13, 1), (17, (-1))], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(7, 1), (9, (-1))], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1), (4, (-1))], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(20, (-1)), (25, 1), (34, 1)], (-1/2)⟩, ⟨[(20, 1)], 0⟩, ⟨[(12, (-1)), (25, 1), (28, 1)], (-1)⟩, ⟨[(12, (-1)), (17, 1), (28, 1)], (-1)⟩, ⟨[(12, 1)], 0⟩, ⟨[(6, (-1)), (9, 1), (34, 1)], (-1)⟩, ⟨[(6, (-1)), (9, 1), (28, 1)], (-1)⟩, ⟨[(6, (-1)), (17, 1), (34, 1)], (-1)⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (25, 1), (28, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(20, 1), (23, (-1))], 0⟩, ⟨[(23, (-1)), (31, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(12, 1), (15, (-1))], 0⟩, ⟨[(15, (-1)), (31, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(6, 1), (8, (-1))], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(1, 1), (3, (-1))], 0⟩, ⟨[(3, (-1)), (31, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(27, (-1)), (33, 1)], 0⟩, ⟨[(14, (-1)), (22, 1)], 0⟩, ⟨[(26, (-1)), (32, 1)], (1/2)⟩, ⟨[(28, (-1)), (34, 1)], (1/2)⟩]}
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
@@ -157,7 +159,7 @@ def u0_disj : List (List Row) := [
 ]
 
 /-- Union max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u0_l0 : Bnd := ⟨[(33, 1)], [], Proof.leaf [(2, 1), (3, 1), (64, 1)]⟩
+def u0_l0 : Bnd := ⟨[(33, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
 
 /-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u0_l1 : Bnd := ⟨[(27, 1)], [33], Proof.leaf [(2, 1), (3, 1)]⟩
@@ -166,10 +168,10 @@ def u0_l1 : Bnd := ⟨[(27, 1)], [33], Proof.leaf [(2, 1), (3, 1)]⟩
 def u0_l2 : Bnd := ⟨[(30, 1)], [33, 27], Proof.leaf [(8, 1), (9, 1)]⟩
 
 /-- Union max sigma[W_h1] given the earlier objectives: at most -1/2 (leaf). -/
-def u0_l3 : Bnd := ⟨[(32, 1)], [33, 27, 30], Proof.leaf [(5, 1), (10, 1), (14, 1), (15, 1)]⟩
+def u0_l3 : Bnd := ⟨[(32, 1)], [33, 27, 30], Proof.leaf [(8, 1), (12, 1), (19, 1), (20, 1)]⟩
 
 /-- Union max mu[W_h1] given the earlier objectives: at most -1 (leaf). -/
-def u0_l4 : Bnd := ⟨[(26, 1)], [33, 27, 30, 32], Proof.leaf [(5, 1), (10, 1), (21, 1), (22, 1)]⟩
+def u0_l4 : Bnd := ⟨[(26, 1)], [33, 27, 30, 32], Proof.leaf [(8, 1), (12, 1), (17, 1), (18, 1)]⟩
 
 /-- Union max mu[b_h1] given the earlier objectives: at most 0 (leaf). -/
 def u0_l5 : Bnd := ⟨[(29, 1)], [33, 27, 30, 32, 26], Proof.leaf [(32, 1), (33, 1)]⟩
@@ -184,7 +186,7 @@ def u0_l7 : Bnd := ⟨[(28, 1)], [33, 27, 30, 32, 26, 29, 34], Proof.leaf [(8, 1
 def u0_l8 : Bnd := ⟨[(31, 1)], [33, 27, 30, 32, 26, 29, 34, 28], Proof.leaf [(62, 1), (63, 1)]⟩
 
 /-- sigma[W_in] given []: at most 0 (leaf). -/
-def u0_b0 : Bnd := ⟨[(33, 1)], [], Proof.leaf [(2, 1), (3, 1), (64, 1)]⟩
+def u0_b0 : Bnd := ⟨[(33, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u0_b1 : Bnd := ⟨[(27, 1)], [], Proof.leaf [(2, 1), (7, 1), (9, 1)]⟩
@@ -193,16 +195,16 @@ def u0_b1 : Bnd := ⟨[(27, 1)], [], Proof.leaf [(2, 1), (7, 1), (9, 1)]⟩
 def u0_b2 : Bnd := ⟨[(30, 1)], [], Proof.leaf [(8, 1), (9, 1)]⟩
 
 /-- sigma[W_h1] given ['sigma[W_in]']: at most -1/2 (leaf). -/
-def u0_b3 : Bnd := ⟨[(32, 1)], [33], Proof.leaf [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩
+def u0_b3 : Bnd := ⟨[(32, 1)], [33], Proof.leaf [(0, 1), (4, 1), (12, 1), (19, 1), (20, 1), (65, 1)]⟩
 
 /-- mu[W_h1] given ['sigma[W_in]', 'sigma[W_h1]']: at most -1 (leaf). -/
-def u0_b4 : Bnd := ⟨[(26, 1)], [33, 32], Proof.leaf [(0, 1), (4, 1), (10, 1), (21, 1), (22, 1)]⟩
+def u0_b4 : Bnd := ⟨[(26, 1)], [33, 32], Proof.leaf [(0, 1), (4, 1), (12, 1), (17, 1), (18, 1), (65, 1)]⟩
 
 /-- mu[b_h1] given []: at most 0 (leaf). -/
 def u0_b5 : Bnd := ⟨[(29, 1)], [], Proof.leaf [(32, 1), (33, 1)]⟩
 
 /-- sigma[W_out] given ['sigma[W_in]', 'sigma[W_h1]']: at most -1 (leaf). -/
-def u0_b6 : Bnd := ⟨[(34, 1)], [33, 32], Proof.leaf [(0, 1), (4, 1), (12, 1), (19, 1), (29, 1), (38, 1), (47, 1), (50, 1), (65, 1)]⟩
+def u0_b6 : Bnd := ⟨[(34, 1)], [33, 32], Proof.leaf [(0, 1), (4, 1), (12, 1), (17, 1), (26, 1), (36, 1), (49, 1), (50, 1), (65, 1), (66, 1)]⟩
 
 /-- mu[W_out] given ['sigma[W_in]', 'sigma[W_h1]']: at most -1 (leaf). -/
 def u0_b7 : Bnd := ⟨[(28, 1)], [33, 32], Proof.leaf [(0, 1), (4, 1), (10, 1), (14, 1), (23, 1), (34, 1), (51, 1), (52, 1)]⟩
