@@ -439,9 +439,8 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
     return rules[name]
 
 
-def refusal(d: Derivation, optimizer: Optimizer,
-            training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
-    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+def optimizer_refusal(d: Derivation, optimizer: Optimizer) -> Exception | None:
+    """Why ``d``, derived for other steps or eps than ``optimizer``'s, cannot be read under it (None: it can)."""
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
@@ -454,6 +453,14 @@ def refusal(d: Derivation, optimizer: Optimizer,
         r = d.params[name]
         if (why := mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
             return ValueError(f"{name}: the derivation was {why}")
+    return None
+
+
+def refusal(d: Derivation, optimizer: Optimizer,
+            training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
+    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+    if (error := optimizer_refusal(d, optimizer)) is not None:
+        return error
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")

@@ -13,7 +13,7 @@ import torch
 import tensor_engine
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
-                           Grafted, Kronecker, Rotated, Sphere, derive_for, exponents, fixpoint, provenance, solve,
+                           Grafted, Kronecker, Rotated, Sphere, derive, derive_for, exponents, fixpoint, provenance, solve,
                            step_damping)
 from tensor_engine.solve import evaluate_resolved
 from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
@@ -36,6 +36,15 @@ HALF = Mono.of(width=Fraction(1, 2))
 
 def _report(graph, optimizer, steps=3):
     return damping(derive_for(graph, optimizer), optimizer, steps)
+
+
+def test_damping_sizes_eps_for_its_optimizer_and_refuses_another_derivation():
+    """A derivation made without an optimizer reads as the one derived for it (eps sized as `parameterize` does, not at
+    the sizing gradient); one sized for another optimizer's steps or eps is refused."""
+    bare, sized = damping(derive(deep_transformer()), ADAM), _report(deep_transformer(), ADAM)
+    assert (bare.steps, bare.change) == (sized.steps, sized.change)
+    with pytest.raises(ValueError, match="derive it again with derive_for"):
+        damping(derive_for(deep_transformer(), SGD), ADAM)
 
 
 def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypatch):
