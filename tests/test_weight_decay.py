@@ -283,7 +283,7 @@ def test_negative_norm_eps_is_refused_so_unfloored_means_eps_free():
     from tensor_engine.graph import Graph
     g = Graph()
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
-    with pytest.raises(ValueError, match="eps -1.0 < 0"):
+    with pytest.raises(ValueError, match=r"eps -1\.0 is not finite and >= 0"):
         g.norm(h, "bare", eps=-1.0)
     w = torch.tensor([2.0, 0.0], dtype=torch.float64, requires_grad=True)
     (w[0] / (w.square().mean() - 1).sqrt()).backward()
