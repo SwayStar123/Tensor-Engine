@@ -6,6 +6,7 @@ import threading
 import traceback
 from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -34,6 +35,11 @@ from tests.test_stream_fixed_point import CAPPED, capped_stream
 
 F = Fraction
 A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")
+
+
+def _results(d) -> dict:
+    """``d``'s fields, each parameter by name: a derive steps its own copy of the graph (`solve.unstepped_graph`)."""
+    return {**vars(d), "graph": None, "params": {name: replace(r, param=name) for name, r in d.params.items()}}
 
 
 def _rows(rows):
@@ -137,7 +143,8 @@ def test_derive_memo_is_exact_and_per_call(monkeypatch):
     calls.clear()
     without_memo = derive_for(graph, ADAM)
     assert memo_calls < len(calls)
-    assert with_memo.params == without_memo.params and with_memo.factors == without_memo.factors
+    assert _results(with_memo)["params"] == _results(without_memo)["params"]
+    assert with_memo.factors == without_memo.factors
     assert (with_memo.forward, with_memo.delta, with_memo.grad) == (without_memo.forward, without_memo.delta,
                                                                     without_memo.grad)
     assert with_memo.coupled == without_memo.coupled
@@ -149,7 +156,7 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     """A second `derive` of the same graph is a fresh memo; a failing `derive` resets it too."""
     graph = mlp()
     first, second = derive(graph), derive(graph)
-    assert first is not second and first.params == second.params
+    assert first is not second and _results(first)["params"] == _results(second)["params"]
     assert solve._solve_memo.get() is None
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss
@@ -205,7 +212,7 @@ def test_solver_memory_optimizations_preserve_results_and_search_charges(monkeyp
     monkeypatch.setattr(solve, "_built", build_without_row_keys)
     reference, reference_steps = derive_with_search_charge()
 
-    assert optimized == reference
+    assert _results(optimized) == _results(reference)
     assert optimized.certificates and optimized.certificates == reference.certificates
     assert optimized_steps == reference_steps
     if optimizer is ADAM:
