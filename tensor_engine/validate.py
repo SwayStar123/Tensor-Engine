@@ -1985,23 +1985,34 @@ def _evidence(graph, recorded: Mapping[str, list]) -> Evidence:
     its executed and traced eps, which a premised location was placed against, or non-finite; unread: rows `_moments`
     cannot read, no evidence either way; strays: a row off that side or non-finite, not shown on its branch row by
     row)."""
-    off, below, unread, strays = set(), set(), set(), set()
+    rows = Evidence.empty()
+    rows.off.update(_off_divisors(graph, recorded, rows))
+    return rows
+
+
+def _off_divisors(graph, recorded: Mapping[str, list], rows: Evidence | None = None) -> set[str]:
+    """The divisors with an off-branch mean. Only the measured passes also collect row evidence."""
+    off = set()
     for op in graph.ops:
         if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is None:
             continue
         found = _moments(op, recorded)
         if found is None:
-            unread.add(op.output.name)
+            if rows is not None:
+                rows.unread.add(op.output.name)
             continue
         mean = sum(float(m.sum()) for m, *_ in found) / sum(m.numel() for m, *_ in found)
-        if (mean > found[0][1]) if floor_bound(op) else (mean <= found[0][1]):
+        bound = floor_bound(op)
+        if (mean > found[0][1]) if bound else (mean <= found[0][1]):
             off.add(op.output.name)
-        if any(bool(((m <= max(eps, traced)) | ~m.isfinite()).any()) for m, eps, traced in found):
-            below.add(op.output.name)
-        if any(bool((((m > eps) if floor_bound(op) else (m <= max(eps, traced))) | ~m.isfinite()).any())
-               for m, eps, traced in found):
-            strays.add(op.output.name)
-    return Evidence(off, below, unread, strays)
+        if rows is None:
+            continue
+        below = any(bool(((m <= max(eps, traced)) | ~m.isfinite()).any()) for m, eps, traced in found)
+        if below:
+            rows.below.add(op.output.name)
+        if (any(bool(((m > eps) | ~m.isfinite()).any()) for m, eps, _ in found) if bound else below):
+            rows.strays.add(op.output.name)
+    return off
 
 
 def _floored(graph) -> frozenset[str]:
@@ -4004,7 +4015,7 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     changes, skipped, probed = {}, {}, {}
     for cls in dict.fromkeys(engine[id(g["params"][0])] for g in groups if g["lr"]):
         stepped, stepped_uses, recorded = change(groups, cls)
-        off = _evidence(graph, recorded)[0]     # unread rows give no evidence, as in the measured passes
+        off = _off_divisors(graph, recorded)     # unread rows give no evidence, as in the measured passes
         probed["step", cls] = off
         if cls in uses:
             probed["own", cls] = off
@@ -4023,7 +4034,7 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
             skipped["decay", cls] = "zero at init: the first step has no weight to decay"
             continue
         decayed_values, _, recorded = change(decayed, cls)
-        probed["decay", cls] = off | _evidence(graph, recorded)[0]
+        probed["decay", cls] = off | _off_divisors(graph, recorded)
         changes["decay", cls] = _rms([_change(x, y) for x, y in zip(decayed_values, stepped)])
     return changes, skipped, probed
 
