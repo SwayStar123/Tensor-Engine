@@ -38,6 +38,16 @@ theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
 theorem dyck_feedback_rate_identity_holds : dyck_feedback_rate_identity :=
   fun h hl hm hd ht c _ hε F hF s => DyckTracking.dyck_feedback_rate h hl hm hd ht c hε F hF s
 
+theorem dyck_dichotomy_identity_holds : dyck_dichotomy_identity := by
+  intro C _ _ _ M L K R U h hl hd
+  have hs (k : ℕ) (hk : k ≤ K) := DyckTracking.region_size h hl (fun j hj => hd j (hj.trans_le hk)) hk
+  refine ⟨fun k hk => DyckTracking.pivot_zero_of_inactive h hl.frozenPoly hk (hs k hk.le).2.2.1,
+    fun k hk => ?_, ?_, DyckTracking.inactive_radius_of_dich h hl hd⟩
+  · obtain ⟨hB, -, w, hw⟩ := (hs k hk.le).2
+    exact DyckTracking.pivot_floor_of_active h hl hk hw hB
+  · obtain ⟨r, hr⟩ := (hs K le_rfl).1
+    exact ⟨r, fun n hn => hr ⟨n, hn⟩⟩
+
 theorem vardim_dyck_moment_free_rate_identity_holds : vardim_dyck_moment_free_rate_identity :=
   fun h hr c f hm hg _ hε s => DyckTracking.vardim_dyck_moment_free_rate h hr c f hm hg hε s
 
