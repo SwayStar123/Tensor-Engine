@@ -156,9 +156,13 @@ def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_ta
         w = w.unsqueeze(2)
     lead = w.dim() - n_targets - n_over
     extra = x.dim() - lead - n_over                           # the values' rest dims
-    w = w.reshape(*w.shape, *([1] * extra))
-    x = x.reshape(*x.shape[:lead + n_over], *([1] * n_targets), *x.shape[lead + n_over:])
-    return (w * x).sum(dim=tuple(range(lead, lead + n_over))) * factor
+    end = lead + n_over
+    w = w.reshape(*w.shape, *((1,) * extra))
+    shape = x.shape
+    if n_targets:
+        shape = (*shape[:end], *((1,) * n_targets), *shape[end:])
+    x = x.reshape(*shape)
+    return (w * x).sum(dim=tuple(range(lead, end))) * factor
 
 
 def _uniform(op, ctx) -> bool:
