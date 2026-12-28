@@ -232,6 +232,10 @@ def _root_.TensorEngine.Rules.Args.attainedPart (bad : String → Nat → Bool) 
   | .cons n e rest => do pure (.cons n (← e.attainedPart bad) (← rest.attainedPart bad))
 end
 
+/-- The first of a lower replay's `conditions` (`lowerConditions`) not stated for op `g` (`none`: all are). -/
+def lowerUnmet (c : Cert) (g : GOp) (conditions : List String) : Option String :=
+  conditions.find? (!conditionStated c [g.out] ·)
+
 /-- A forward reading the full witness does not attain, read without its unattained claim terms: the rule's attained
     part (`Expr.attainedPart`), specialized and replayed as `replay` does. Its terms, each a lower bound on the output
     where the part is witnessed (the rows' reading, trusted as the full witness's), and the witnesses' premises. `runs`
@@ -243,14 +247,13 @@ def peakReplay (c : Cert) (g : GOp) (rt : Routing) (own : Own) (runs : List (Env
   let (e, chosen, branches) ← (((e.specialize env own []).run ([], [])).run.run' {}).toOption.bind Except.toOption
   let reads := chosen ++ e.minimumReads.decided env own true
   guard (e.linear [] && reads.all fun item => c.acceptsDecided (label item))
-  let used ← (usedExpr env [] e).all
+  let read := (branchClaims branches ++ (← (usedExpr env [] e).all)).eraseDups
+  -- its terms bound the output from below: they rest on the lower credit rows' conditions, as a lower replay's do
+  let conditions := ((lowerConditions.filter (read.contains ·.1)).map (·.2)).eraseDups
+  guard (lowerUnmet c g conditions).isNone
   let (ts, _) ← ((pairedTerms env e).run {}).toOption
   guard (!ts.isEmpty)
-  pure (ts, ← witnesses c rt "forward" [e] (branchClaims branches ++ used).eraseDups)
-
-/-- The first of a lower replay's `conditions` (`lowerConditions`) not stated for op `g` (`none`: all are). -/
-def lowerUnmet (c : Cert) (g : GOp) (conditions : List String) : Option String :=
-  conditions.find? (!conditionStated c [g.out] ·)
+  pure (ts, (← witnesses c rt "forward" [e] read) ++ conditions)
 
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
