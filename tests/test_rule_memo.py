@@ -11,7 +11,7 @@ import pytest
 import tensor_engine
 from tensor_engine import ADAM, DUAL, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
-from tensor_engine.assumptions import Propagation, Stated
+from tensor_engine.assumptions import SUM_TERM_MOMENTS, Propagation, Stated
 from tensor_engine.claims.core import (_USED, Claim, attributing, claim_reads, claims_used, log_claim_reads, read_under,
                                        regimes_read, shifted)
 from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
@@ -330,7 +330,8 @@ def test_a_claims_shared_reading_is_its_evaluation_by_representation():
 
 
 def test_a_cached_claim_reading_inside_regimes_read_still_logs_its_regime():
-    """A `Claim.exponent` served from the shared reading logs its regime on every read, not only the first."""
+    """A `Claim.exponent` served from the shared reading logs its regime and its counted terms' moments on every read,
+    not only the first."""
     from tensor_engine.claims import CONTRACT_BACKWARD_KEYS as claim, core
     inputs = dict(grad=ONE, factor=ONE, count=Mono.of(seq=1), mean=ONE, noise=ONE)
     with regimes_read(1) as log:
@@ -338,7 +339,7 @@ def test_a_cached_claim_reading_inside_regimes_read_still_logs_its_regime():
         hits = core._reading.cache_info().hits
         claim.exponent(**inputs)
         assert core._reading.cache_info().hits == hits + 1          # the second read was a hit
-    assert log == [(0, claim.regime)] * 2
+    assert log == [(0, claim.regime), (0, SUM_TERM_MOMENTS)] * 2
 
 
 def built_parts_observed(monkeypatch, d, swept_memo: bool):
@@ -349,8 +350,8 @@ def built_parts_observed(monkeypatch, d, swept_memo: bool):
     with monkeypatch.context() as patch:
         patch.setattr(solve, "_sweep", lambda *args, **kwargs: sweeps.append(1) or real(*args, **kwargs))
         if not swept_memo:
-            patch.setattr(provenance, "rule_memo", SimpleNamespace(
-                param_key=lambda p: object(), recorded=rule_memo.recorded, delta_terms=rule_memo.delta_terms))
+            patch.setattr(provenance, "rule_memo", SimpleNamespace(**{**vars(rule_memo),
+                                                                      "scales_key": lambda scales: object()}))
         with claims_used() as claims, semantics.record_branches() as branches:
             parts = provenance.built_parts(d)
     return repr((parts, claims, sorted(map(repr, branches)))), len(sweeps)
@@ -441,10 +442,11 @@ def test_a_change_regimes_log_is_replayed_from_the_entry_recorded_inside_one():
         with regimes_read(None) as log:
             call()
             call()
-        assert len(runs) == 2 and log == [(None, regime)] * 2       # recorded outside: run again, then replayed
+        read = [regime, SUM_TERM_MOMENTS]       # `read_under` over a count states its terms' moments too
+        assert len(runs) == 2 and log == [(None, r) for r in read] * 2      # recorded outside: run again, then replayed
         with regimes_read(1) as log:
             call()
-        assert len(runs) == 3 and log == [(0, regime)]              # a backward log: run
+        assert len(runs) == 3 and log == [(0, r) for r in read]             # a backward log: run
 
 
 def test_an_entry_is_not_replayed_for_an_equal_envelope_printed_differently():
