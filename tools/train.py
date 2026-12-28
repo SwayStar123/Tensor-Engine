@@ -14,8 +14,8 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   suite), checkpointed (`tests/verdicts.py`). Excepted: master's `tests/known_reds.txt`, its baseline
   and what this train saw fail on master. Each other failure reruns, its node alone, on the train (passing there and
   in its unit: flaky), each branch alone and master (in its unit only when it needed it to fail; Lean items one at a
-  time across the trees): master failing it excepts it (reported, never blamed); a branch reproducing it is dropped; else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new
-  round.
+  time across the trees): master failing it excepts it (reported, never blamed); a branch reproducing it is dropped;
+  else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new round.
 - land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
   reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
 - postmerge: the whole suite on the pushed master in map mode (`tests/map_mode.py`), storing the coverage map the
