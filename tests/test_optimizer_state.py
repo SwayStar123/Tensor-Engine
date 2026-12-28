@@ -22,12 +22,10 @@ class Transformer:
     """A tiny HyperP transformer (Muon hidden matrices and Adam head on spheres) on a fixed token stream."""
     steps = 16
 
-    def __init__(self):
-        graph = deep_transformer(modern=True)
-        d = derive_for(graph, HYPERP, init_independent_of=("depth",))
+    def __init__(self, graph, d, rules):
         torch.manual_seed(0)
         base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-        self.model = GraphModel(graph, d, parameterize(d, HYPERP), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
+        self.model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
         self.optimizer = EngineOptimizer(param_groups(self.model, 1e-2, 1e-8, optimizer=HYPERP,
                                                       base_betas=(0.9, 0.99)))
         self.params = self.model.params
@@ -44,16 +42,19 @@ class Transformer:
 def test_resumed_run_is_the_uninterrupted_run():
     """N steps uninterrupted == 8 steps, save (through torch.save and a weights_only load), a freshly constructed
     optimizer and model, N - 8 steps."""
-    whole = Transformer()
+    graph = deep_transformer(modern=True)
+    d = derive_for(graph, HYPERP, init_independent_of=("depth",))
+    rules = parameterize(d, HYPERP)
+    whole = Transformer(graph, d, rules)
     whole.run(0, whole.steps)
 
-    first = Transformer()
+    first = Transformer(graph, d, rules)
     first.run(0, 8)
     buffer = io.BytesIO()
     torch.save({"params": {k: p.detach() for k, p in first.params.items()}, "opt": first.optimizer.state_dict()}, buffer)
     saved = torch.load(io.BytesIO(buffer.getvalue()), weights_only=True)
 
-    resumed = Transformer()
+    resumed = Transformer(graph, d, rules)
     with torch.no_grad():
         for k, p in resumed.params.items():
             p.copy_(saved["params"][k])
