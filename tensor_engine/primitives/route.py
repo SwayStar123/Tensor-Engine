@@ -658,9 +658,9 @@ class SelectionTail:
     def under(self) -> tuple[Stated, ...]:
         return (BALANCED_EXPOSURE,) + ((LIMITING_MEMBER_TAIL,) if self.why is None else ())
 
-    def _inside(self, ratios, steps: Terms) -> bool:
-        """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region, decided on
-        certified intervals (`certified.sign`; on its boundary, which it holds, where undecided)."""
+    def _inside(self, ratios, steps: Terms) -> bool | None:
+        """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region (its boundary
+        included where k = N), decided on certified intervals (`certified.sign`; None: undecided)."""
         every = _at(self.selected, ratios) + [(x, -g) for x, g in _at(self.positions, ratios)]
         if core.sign_of_product(every) == 0:     # k = N: c = P
             return True
@@ -672,7 +672,7 @@ class SelectionTail:
         except ValueError as error:
             if str(error) != certified.UNDECIDED:
                 raise
-            return True
+            return None
 
     def _runs(self, reference, target, steps: Steps) -> tuple[Fraction, Fraction] | str:
         """Each build's executed steps from ``steps`` (`refusal`), or why they are not known."""
@@ -698,7 +698,7 @@ class SelectionTail:
         None: it does). ``steps``: a `Run`, each build's executed steps by its trainer's rule; or each build's own
         (T_reference, T_target); a bare T only at the same horizon; None: undeclared. Refused: a move along a
         `blind` axis; else none where the builds read the same counts over the same steps; else an unlocated tail, runs
-        whose steps are not known, or a build outside the region."""
+        whose steps are not known, or a build outside the region or whose region test is undecided."""
         if blind := [axis for axis in self.blind if _moves(reference, target, ((axis, Fraction(1)),))]:
             return f"its counts have no traced law along {blind}"
         counts = not any(_moves(reference, target, orders)
@@ -712,8 +712,13 @@ class SelectionTail:
         runs = self._runs(reference, target, steps)
         if isinstance(runs, str):
             return runs
-        outside = [name for name, build, run in zip(("reference", "target"), (reference, target), runs)
-                   if not self._inside(build, [(run, Fraction(1))])]
+        inside = {name: self._inside(build, [(run, Fraction(1))])
+                  for name, build, run in zip(("reference", "target"), (reference, target), runs)}
+        outside = [name for name, verdict in inside.items() if verdict is False]
+        undecided = [name for name, verdict in inside.items() if verdict is None]
+        if undecided and not outside:
+            return (f"the region test of the {' and the '.join(undecided)} build"
+                    f"{'s' if len(undecided) > 1 else ''} is {certified.UNDECIDED}, so not certified inside it")
         if not outside:
             return None
         return f"the {' and the '.join(outside)} build{'s lie' if len(outside) > 1 else ' lies'} outside it"
