@@ -177,3 +177,11 @@ def test_task_numbers_and_gap_labels_are_internal_process(text, found):
     """The export's internal-process detector reads task numbers and gap labels, not ordinary uses of the words."""
     from tools.release_tree import private
     assert any(p.search(text) for p in private().TERMS["internal process"]) == found
+
+
+@pytest.mark.parametrize("text, found", [("(findings 2026-11-10)", True), ("findings_log 2026-11-28", True),
+                                         ("todo (2026-11-28)", True), ("the findings of 2026", False)])
+def test_dated_working_doc_pointers_are_found(text, found):
+    """The export reads a dated pointer into a dropped working doc as a blocker."""
+    from tools.release_tree import private
+    assert any(p.search(text) for p in private().TERMS["dated working-doc pointer"]) == found

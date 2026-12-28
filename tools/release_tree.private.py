@@ -44,6 +44,9 @@ TERMS = {
                   re.compile(r"(?i:\bas in )[pP][1-9]\b"),
                   re.compile(r"(?<![\w.\\/-])[pP][1-9]\s+[a-z]+_\w+"),
                   re.compile(r"\([pP][1-9]\s+(?!(?:and|or|to|in|is|of|the|with|at)\b)[a-z]{3,}\b")),
+    # a dated pointer into a dropped working doc (`findings 2026-11-10`, `todo (2026-11-28)`)
+    "dated working-doc pointer": (re.compile(r"\b(?:findings(?:_log)?|todo|done)(?: entry| log)? \(?20\d\d-\d\d-\d\d",
+                                             re.I),),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }
