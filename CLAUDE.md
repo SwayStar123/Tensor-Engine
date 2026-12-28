@@ -64,7 +64,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
   checker reports each coefficient certified or uncertified with its first rejected row; ported deciders are its fact
   checkers. Credit kinds follow from what is certified.
 - **Lean, readable code.** No dead code, duplication, unneeded abstraction, or `;`-chained lines. One concept per module.
-  Tests must test what they claim (no count-only asserts, no tolerances loosened to pass, no silent opt-outs).
+  Tests must test what they claim (no count-only asserts, no tolerance loosened just to pass, no silent opt-outs).
 - **Short docs.** Docstrings do not restate signatures; comments are one line where possible; todo / done / findings /
   README entries are as short as their content allows. Overlong prose is bloat.
 - **No backwards compatibility.** The project has no users. Never keep aliases, shims, deprecated paths or schema
@@ -187,6 +187,11 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,
   Monte Carlo of a Lean-proved claim no engine rule reads, one rule repeated over sizes, seeds or optimizers it does not
   read.
+- Protect the last effective check, not every check: a test may be deleted, shrunk or relaxed when a named
+  surviving check (a test, a plant, the derivation golden, a Lean proof the engine reads) still catches every regression a
+  user could observe. Numerical illustrations of a proved theorem and pins of internal representation (generated-code
+  numbering, prose, ordinals) can go; proof meaning, statistical power at its calibrated operating point and the
+  certificate's soundness cannot. Each cut names its surviving check; no blanket tolerance increase.
 - Experiments that validated a finding are not kept as tests; the finding stays in `docs/findings*`. The release
   replicas' rules are frozen by the derivation golden (`tests/golden/`); their width gate is an experiment
   (`experiments/release/replica_gate.py`).
