@@ -1,4 +1,4 @@
-"""`RANK_STABLE_LIMIT` and `KINKED_NORM_STEP` (`kernel_regularity`, P450 round 2): stated exactly where the trained
+"""`RANK_STABLE_LIMIT` and `KINKED_NORM_STEP` (`kernel_regularity`): stated exactly where the trained
 program reads a non-PL kernel (on its two-sided hidden matrices) and where a sign-type step updates a parameter feeding
 a norm and then a kink with dead entries."""
 import pytest
@@ -36,7 +36,7 @@ def test_rank_stability_is_stated_on_the_two_sided_hidden_matrix_of_a_non_pl_pro
 
 
 def test_a_one_orientation_hidden_matrix_needs_no_rank_stability():
-    """With W_in frozen nothing trained sits below W_h: its transpose is never read (P450 R2-A Cor M.1)."""
+    """With W_in frozen nothing trained sits below W_h: its transpose is never read."""
     assert where(derive_for(mlp("relu", frozen_input=True), LION), RANK_STABLE_LIMIT) == set()
 
 

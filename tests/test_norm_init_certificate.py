@@ -1,5 +1,5 @@
-"""The init attainment certificate of a floored divisor's output side (P402 work item 3:
-`primitives.base.floor_certificate` from the row floors of `measurable.Rows`): certified where the init law gives the
+"""The init attainment certificate of a floored divisor's output side
+(`primitives.base.floor_certificate` from the row floors of `measurable.Rows`): certified where the init law gives the
 floor, the scoped statement kept everywhere else and for training always. Executed parts: GraphModel, float64, SEEDS
 seeds."""
 import math
@@ -17,7 +17,7 @@ from tensor_engine.primitives.base import floor_certificate
 from tensor_engine.validate import _model_and_inputs
 
 from tests import bands
-from tests.test_norm_eps_dominance import (P402_EPS, SEEDS, WIDTHS, _base_sizes, _derived, _diagnostic, _norm,
+from tests.test_norm_eps_dominance import (FLOOR_EPS, SEEDS, WIDTHS, _base_sizes, _derived, _diagnostic, _norm,
                                            _passes, _release_gdn, _scaled_mlp, _slope_failures)
 
 EVERY, SOME = measurable.EVERY, measurable.SOME
@@ -30,7 +30,7 @@ def _dims(g: Graph):
 
 def _block(g: Graph, x, hidden, k: int, **out):
     """A pre-norm block's write: norm -> W_in -> relu -> W_out (``out``: W_out's options)."""
-    h = g.act(g.linear(g.norm(x, f"norm{k}", eps=P402_EPS), hidden, f"in{k}"), "relu", name=f"h{k}")
+    h = g.act(g.linear(g.norm(x, f"norm{k}", eps=FLOOR_EPS), hidden, f"in{k}"), "relu", name=f"h{k}")
     return g.linear(h, x.dims, f"out{k}", **out)
 
 
@@ -43,7 +43,7 @@ def _stream(writes: int = 2, **last) -> Graph:
     x = g.linear(g.input("tokens", vocab), n, "embed")
     for k in range(writes):
         x = g.add(x, _block(g, x, hidden, k, **(last if k == writes - 1 else {})), f"x{k + 1}")
-    g.loss(g.linear(g.norm(x, "norm_f", eps=P402_EPS), vocab, "unembed"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(x, "norm_f", eps=FLOOR_EPS), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -52,7 +52,7 @@ def _read(build) -> Graph:
     g = Graph()
     vocab, n = _dims(g)
     x = build(g, g.linear(g.input("tokens", vocab), n, "embed"), vocab, n)
-    g.loss(g.linear(g.norm(x, "ln", eps=P402_EPS), vocab, "unembed"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(x, "ln", eps=FLOOR_EPS), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -124,7 +124,7 @@ def test_executed_rows_keep_the_looked_up_rows_moment_within_the_derived_failure
 
 
 def test_control_a_is_certified_with_every_row_below_eps_while_the_diagnostic_refutes():
-    """P402's control A (a looked-up row times 1e-4: moment ~1e-8 << eps at order 0): the row floor is relative to
+    """Control A (a looked-up row times 1e-4: moment ~1e-8 << eps at order 0): the row floor is relative to
     E m, never to eps, so the certificate holds where `validate.norm_eps_dominance` refutes at every width, and the
     measured slopes are the derived ones."""
     d = derive_for(_scaled_mlp(ONE, 1e-4), ADAM)
@@ -139,7 +139,7 @@ def test_control_a_is_certified_with_every_row_below_eps_while_the_diagnostic_re
 
 
 def test_a_growing_moment_below_its_floor_is_certified_with_its_onset_named():
-    """P402's control A'' (a clamped L2 norm over the width, below eps at the base): the rows keep a constant times
+    """Control A'' (a clamped L2 norm over the width, below eps at the base): the rows keep a constant times
     E m at every width, and E m passes eps only at the onset the derivation records, which the reason names."""
     d = derive_for(_scaled_mlp(ONE, 1e-9, kind="l2", clamp=True), ADAM)
     op = _norm(d, "norm")
@@ -152,7 +152,7 @@ def test_a_fresh_map_of_a_dense_data_input_has_no_row_floor():
     """W x of a data row x: its moment follows |x|^2, whose law is the data's, not the init's."""
     g = Graph()
     d_in, (vocab, n) = g.dim("in", base_size=16), _dims(g)
-    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "ln", eps=P402_EPS), vocab, "U"),
+    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "ln", eps=FLOOR_EPS), vocab, "U"),
            CROSS_ENTROPY)
     assert _levels(g) == {"ln": None}
 
@@ -200,8 +200,8 @@ def test_a_zero_write_leaves_the_carried_row_and_a_zero_row_has_no_floor():
 
 
 @pytest.mark.parametrize("write", [
-    lambda g, x, vocab, n: g.scale(g.norm(x, "inner", eps=P402_EPS), ONE, "minus", base_factor=-1.0),
-    lambda g, x, vocab, n: g.act(g.linear(g.norm(x, "inner", eps=P402_EPS), n, "W"), "relu", name="h"),
+    lambda g, x, vocab, n: g.scale(g.norm(x, "inner", eps=FLOOR_EPS), ONE, "minus", base_factor=-1.0),
+    lambda g, x, vocab, n: g.act(g.linear(g.norm(x, "inner", eps=FLOOR_EPS), n, "W"), "relu", name="h"),
 ], ids=["a_function_of_the_stream", "no_output_projection"])
 def test_a_write_no_draw_of_its_own_slices_is_refused(write):
     """A parameter-free function of the stream (-x / rms(x) cancels it at rms 1), or a branch ending in a
@@ -238,8 +238,8 @@ def test_a_fixed_size_statistic_is_certified_for_a_share_of_rows_only():
     g = Graph()
     vocab, n = _dims(g)
     heads, head = g.dim("heads", base_size=4, width=1), g.dim("head", base_size=8)
-    x = g.norm(g.linear(g.input("tokens", vocab), (heads, head), "embed"), "per_head", over=(head,), eps=P402_EPS)
-    g.loss(g.linear(g.norm(g.reshape(x, (n,), "flat"), "ln", eps=P402_EPS), vocab, "unembed"), CROSS_ENTROPY)
+    x = g.norm(g.linear(g.input("tokens", vocab), (heads, head), "embed"), "per_head", over=(head,), eps=FLOOR_EPS)
+    g.loss(g.linear(g.norm(g.reshape(x, (n,), "flat"), "ln", eps=FLOOR_EPS), vocab, "unembed"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert _level(d, "per_head") == SOME
     rows, t = measurable.rows(d), d.graph.tensors
@@ -252,8 +252,8 @@ def test_a_plain_regroup_of_every_feature_passes_the_row_and_a_sub_block_does_no
     vocab, n = _dims(g)
     heads, head = g.dim("heads", base_size=4, width=1), g.dim("head", base_size=8)
     x = g.reshape(g.linear(g.input("tokens", vocab), n, "embed"), (heads, head), "view")
-    g.loss(g.linear(g.norm(g.reshape(g.norm(x, "per_head", over=(head,), eps=P402_EPS), (n,), "flat"), "ln",
-                           eps=P402_EPS), vocab, "unembed"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(g.reshape(g.norm(x, "per_head", over=(head,), eps=FLOOR_EPS), (n,), "flat"), "ln",
+                           eps=FLOOR_EPS), vocab, "unembed"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     rows, t = measurable.rows(d), d.graph.tensors
     assert rows.of(t["view"], (heads, head)) == EVERY and rows.of(t["view"], (head,)) is None
@@ -267,7 +267,7 @@ def test_a_statistic_that_is_not_an_uncentred_feature_group_is_refused():
         vocab, n = _dims(g)
         x = g.linear(g.input("tokens", vocab), n, "embed")
         over = {"over": Reduction.of(g, (n,), "ln", groups=2)} if norm.pop("grouped", False) else {}
-        g.loss(g.linear(g.norm(x, "ln", eps=P402_EPS, **norm, **over), vocab, "unembed"), CROSS_ENTROPY)
+        g.loss(g.linear(g.norm(x, "ln", eps=FLOOR_EPS, **norm, **over), vocab, "unembed"), CROSS_ENTROPY)
         return _levels(g)
     assert read() == {"ln": EVERY} and read(kind="l2") == {"ln": EVERY}
     assert read(kind="layer") == {"ln": None} and read(grouped=True) == {"ln": None}
@@ -276,7 +276,7 @@ def test_a_statistic_that_is_not_an_uncentred_feature_group_is_refused():
 def test_a_norm_whose_gain_is_not_a_known_constant_passes_no_row_floor():
     """A pretrained gain is one unknown value per coordinate: its norm's output is no multiple of the input row."""
     def pretrained(g, x, vocab, n):
-        y = g.norm(x, "inner", eps=P402_EPS)
+        y = g.norm(x, "inner", eps=FLOOR_EPS)
         g.freeze("inner", pretrained=True)
         return y
     d = derive_for(_read(pretrained), ADAM)
@@ -298,13 +298,13 @@ def _residual_stream(depth: Mono, tied: bool = False, normalized: bool = False) 
     g = Graph()
     vocab, n = _dims(g)
     x = g.linear(g.input("tokens", vocab), n, "embed")
-    x = g.stream(g.norm(x, "start", gain=False, eps=P402_EPS) if normalized else x, "stream", depth=depth)
-    b = g.linear(x if normalized else g.norm(x, "pre", eps=P402_EPS), n, "W_block")
-    b = g.norm(b, "branch", gain=False, eps=P402_EPS) if normalized else b
+    x = g.stream(g.norm(x, "start", gain=False, eps=FLOOR_EPS) if normalized else x, "stream", depth=depth)
+    b = g.linear(x if normalized else g.norm(x, "pre", eps=FLOOR_EPS), n, "W_block")
+    b = g.norm(b, "branch", gain=False, eps=FLOOR_EPS) if normalized else b
     x = g.residual(x, b, "res", normalized="step" if normalized else None)
     if tied:
         g.tie_depth("W_block")
-    g.loss(g.linear(g.norm(x, "ln", eps=P402_EPS), vocab, "unembed"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(x, "ln", eps=FLOOR_EPS), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

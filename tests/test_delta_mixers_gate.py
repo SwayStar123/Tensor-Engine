@@ -1,4 +1,4 @@
-"""Delta-rule mixers' decay gates along width against the Tensor Programs limit (task 133): Gated DeltaNet's per-head
+"""Delta-rule mixers' decay gates along width against the Tensor Programs limit: Gated DeltaNet's per-head
 gate (width -> heads, heads grow) and Kimi Delta Attention's per-channel decay through a fixed-rank bottleneck,
 f_up(f_down(h)) with f_down: width -> rank and f_up: rank -> heads x dk (heads grow, head dims and rank fixed).
 

@@ -1,4 +1,4 @@
-"""The product scale certificates (`backward_scale`, P60b, P60c): which uses' W0^T g (and, from the shape, W0 x) read
+"""The product scale certificates (`backward_scale`): which uses' W0^T g (and, from the shape, W0 x) read
 at the CLT exponent, at init and in training, and what stays stated where not. The executed checks run the shipped
 GraphModel path (`validate`)."""
 import math
@@ -209,10 +209,10 @@ def test_the_horizon_is_a_nonnegative_integer(steps):
 
 
 def test_the_band_and_the_threshold():
-    """P60c's sharp limit band against the referee's executed table (p60c.md 5a: rho = 1, Q = 4: 0.121 to 3.618;
-    Q = 8: 0.0341 to 3.879; rho = 2, Q = 8: 0.0020), a closed form (p = 2, rho = 4: the 2 x 2 matrix [[1, 2], [2, 5]]
-    has eigenvalues (6 -+ sqrt 32) / 2, upper end 7), the lower end below round-off at its bound (p = 200, rho = 4:
-    about 10^-124), and P60b's d >= 2(F + B - 1)."""
+    """The sharp limit band (`backward_scale.band`) against an independently executed table
+    (rho = 1, Q = 4: 0.121 to 3.618; Q = 8: 0.0341 to 3.879; rho = 2, Q = 8: 0.0020), a closed form (p = 2, rho = 4:
+    the 2 x 2 matrix [[1, 2], [2, 5]] has eigenvalues (6 -+ sqrt 32) / 2, upper end 7), the lower end below round-off at
+    its bound (p = 200, rho = 4: about 10^-124), and the width threshold d >= 2(F + B - 1)."""
     for p, aspect, low, high in ((4, 1.0, 0.121, 3.618), (8, 1.0, 0.0341, 3.879), (8, 2.0, 0.0020, None)):
         lower, upper = band(p, aspect)      # to the table's last digit
         assert abs(10 ** lower - low) <= 5e-5 if low < 0.1 else abs(10 ** lower - low) <= 5e-4
@@ -490,8 +490,7 @@ def test_without_the_core_a_use_keeps_its_query_budget():
 
 def _reuse_ratio(d: int, queries: int, rng) -> float:
     """||W0^T g||^2 / ||g||^2 for a frozen square Gaussian W0 (entries N(0, 1/d), CLT size 1) and g after
-    ``queries`` - 1 reuses x_(t+1) = (I - W0 W0^T / 3) x_t, ``queries`` per orientation (P60b numerics (a), inside
-    the query class)."""
+    ``queries`` - 1 reuses x_(t+1) = (I - W0 W0^T / 3) x_t, ``queries`` per orientation (inside the query class)."""
     w = rng.standard_normal((d, d)) / math.sqrt(d)
     x = rng.standard_normal(d)
     for _ in range(queries - 1):

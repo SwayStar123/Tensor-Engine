@@ -1,5 +1,5 @@
 """The pool's values and logits read through fresh Gaussian maps of one input at logit RMS > 0 (`pool._shared_input`):
-the certified moments (`gram_softmax`: P476's reduction, P475's certificate), their Stein tables and zero-logit limits,
+the certified moments (`gram_softmax`), their Stein tables and zero-logit limits,
 the first-step gains against execution (`validate.measure_first_step`, float64, hashed seeds) and the refusals."""
 import dataclasses
 import functools
@@ -65,7 +65,8 @@ def _symmetric(table: dict, p: np.ndarray) -> float:
 
 
 def test_the_stein_tables_are_p476s_power_sum_forms_and_keep_the_two_slot_identities():
-    """`stein`'s E_a f(a, p) as powers of t (Gaussian integration by parts) against P476's refereed power-sum forms
+    """`stein`'s E_a f(a, p) as powers of t (Gaussian integration by parts) against independently derived power-sum
+    forms
     (P_k = sum p^k), at a point of the simplex; at m = 2, R = A T and U = T^2 sample by sample, so their tables agree."""
     p = np.random.default_rng(0).dirichlet(np.ones(5))
     P2, P3, P4, P5 = ((p ** k).sum() for k in (2, 3, 4, 5))
@@ -89,7 +90,8 @@ def test_the_stein_tables_are_p476s_power_sum_forms_and_keep_the_two_slot_identi
 
 @pytest.mark.parametrize("m,widths", [(2, (4,)), (4, (16, 32)), (16, (64, 8, 4))])
 def test_the_certified_moments_at_vanishing_logits_hold_their_wishart_limits(m, widths):
-    """At sigma = 2^-40 (uniform weights) each enclosure holds P476 (34)-(35): E p^T C p = 1 / m, E_l = w_l / m (maps),
+    """At sigma = 2^-40 (uniform weights) each enclosure holds the Wishart limits: E p^T C p = 1 / m, E_l = w_l / m
+    (maps),
     E (p^T C p)^2 = prod (1 + 2 / w) / m^2, and E tr(J C J C) over tr(J^2) = (m - 1) / m^2 the pool's zero-logit factor
     a + b m (`covariance_moments`)."""
     a, b = covariance_moments(widths)

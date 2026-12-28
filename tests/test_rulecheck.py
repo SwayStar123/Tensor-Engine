@@ -61,7 +61,7 @@ NOT_EXPONENT_READS = {
     "ATTENTION_AVERAGE_ENERGY": "coefficient certificates, `Primitive.averaging`",
     "SINKHORN_COLUMN_SENSITIVITY": "the sinkhorn copy rule's stated assumptions (`sinkhorn._copy_defect`)",
 }
-# The registered activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md P0.8.1),
+# The registered activations the Lean rule model does not cover yet: an explicit, reviewed gap,
 # not a silent one; a new primitive must be added to the model, a new activation to the model or this list
 # (test_every_kind_is_modelled).
 MODELLED_ACTIVATIONS = {"abs", "bounded_decay", "exp", "gelu", "hardsigmoid", "hardswish", "identity", "leaky_relu",
@@ -87,7 +87,7 @@ def test_a_claim_outside_the_exponent_reads_has_no_exponent_terms(name):
 
 
 def test_every_kind_is_modelled():
-    """Coverage gate (docs/todo.md P0.8.1): every registered primitive kind is in the Lean rule model, and every
+    """Coverage gate: every registered primitive kind is in the Lean rule model, and every
     activation is in it or in the explicit not-yet-modelled list above, so a gap between the engine and the verified
     model can only open by a reviewed edit to this file."""
     from tensor_engine import activations, primitives

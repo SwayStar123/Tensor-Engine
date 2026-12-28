@@ -976,7 +976,7 @@ def test_transformer_depth(init_law):
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
-    # falls below, as the blocks' changes add incoherently at init (docs/findings.md, depth coherence); the other
+    # falls below, as the blocks' changes add incoherently at init (depth coherence); the other
     # bounds are the unattained readings' (`attainment.Unattained`), upper too
     updates = {("delta", op.output.name) for op in graph.ops if of(op).stream_role == "update"}
     assert {(c.quantity, c.name) for c in checks if c.bound and c.bound.stated is GROWN_MAP_ATTAINMENT} == updates
@@ -1943,7 +1943,7 @@ SEEDS_FROM_EIGHT = 16      # the queries' damped rows within the allowance at 8-
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="the queries' gradient rests on the unattained `propagation_split`: their damped rows are "
-                          "undetermined (docs/todo.md: Damped rows over upper-only gradients)")
+                          "undetermined (open: damped rows over upper-only gradients)")
 def test_attnres_query_eps_holds_from_eight_blocks():
     """The AttnRes queries' damped rows, their eps sized on the earliest layer's step-1 reading (`solve.earliest_layer`,
     two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's
@@ -2598,7 +2598,7 @@ def test_uniform_weights_over_values_of_ids_are_read_coherent():
 
 @pytest.mark.parametrize("own_values", [False, True])
 def test_a_growing_memory_over_a_fixed_vocabularys_ids_reads_coherent_as_executed(own_values):
-    """`test_recurrence`'s ids memory (P52): the read over values of the same ids or of ids of their own grows as seq,
+    """`test_recurrence`'s ids memory: the read over values of the same ids or of ids of their own grows as seq,
     as executed past the crossover (4 ids; at 64, T^-1/2 lies below it)."""
     base = {"vocab": 4, "d": 16, "heads": 1, "dk": 8, "dv": 8, "hv": 8, "out": 3}
     check = _read_conformance(_ids_graph(own_values), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
@@ -2671,7 +2671,7 @@ def _holds(check, derivation, axis: str, ratios, data) -> bool:
 @contextlib.contextmanager
 def _aligned_members():
     """The route's reading of values that are not member-private (`route.member_values` false): every member's change
-    summed aligned, the reading before task 37."""
+    summed aligned, the reading before routed members' own changes were summed as incoherent."""
     from tensor_engine.primitives import route as module
     saved, module.member_values = module.member_values, lambda op: False
     try:

@@ -332,7 +332,7 @@ def test_emission_leaves_the_exponents_unchanged(model):
 @needs_core
 def test_the_emitted_norm_rows_replay():
     """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate; they replay but for
-    the lower ones resting on a norm passthrough its table leaves unattained or does not classify (docs/todo.md, R0)."""
+    the lower ones resting on a norm passthrough its table leaves unattained or does not classify (open)."""
     lex = sc.capture(lambda: derive_for(M.attention_block(), ADAM))[0]
     frozen = {i for i, (_, why) in enumerate(lex.rows) if isinstance(why, solve.Frozen)}
     emitted = plants._attention()
@@ -567,7 +567,7 @@ def _attention():
 @needs_core
 def test_the_scores_updates_pass_the_softmax_only_where_its_spread_is_stated():
     """W_q and W_k reach the loss through the softmax's backward, attained under `spread attention beyond the sample`
-    (trained attention need not stay spread, P49) and the attend / contract backward rows' own premises
+    (trained attention need not stay spread) and the attend / contract backward rows' own premises
     (`ALIGNED_MEAN_READINGS`), with no position premise: `INDEPENDENT_POSITIONS` is position_reduce's
     (`Stated.kinds`), which no op here states. Without any one of the three no path passes (planted); W_v, which
     bypasses the softmax, keeps its path, and loses it without its own values-gradient independence."""
@@ -1316,7 +1316,7 @@ def test_the_planted_attention_over_claims_are_the_engines_no_more(graph):
 
 @needs_core
 def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
-    """`Overlap.decide`: attention_block's attend reads its overlap from the graph (P36's shape: rows of a contraction
+    """`Overlap.decide`: attention_block's attend reads its overlap from the graph (rows of a contraction
     of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
     across overlap; a softmax whose carry is undeclared brings the refusal back (two maps renamed to one parameter are refused); a
     lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided."""
@@ -1621,7 +1621,7 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
 @pytest.mark.parametrize(("graph", "relu"), [(lambda: GRAPHS["mlp3_tanh_nobias"](), False),
                                              (lambda: M.mlp(2, biases=False), True)], ids=["tanh3", "relu2"])
 def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, relu):
-    """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
+    """Non-vacuity of `EndToEnd.end_to_end`: the core's witness deciders, sound
     by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
     certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
     `kinkFresh` inspect. Fails, not skips, without the core."""

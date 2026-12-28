@@ -1,4 +1,4 @@
-"""P39 (`claims.transpose_bounds`) on the executed ops at init (`torch_ops.linear`, `torch_ops.norm`, autograd): the
+"""`claims.transpose_bounds` on the executed ops at init (`torch_ops.linear`, `torch_ops.norm`, autograd): the
 ordered sandwich's upper end, a transposed use cancelled below its CLT size once its matrix's uses are out of order,
 and the radial share of a norm's output gradient at the product bound or, for a backward built from the output whose
 relevant covariances vanish, vanishing. Every band is derived at the test's width: the ordered sandwich from its chi-square law, the vanishing share
@@ -224,7 +224,7 @@ def test_the_per_token_release_epsilon_covers_the_smallest_certified_one(n_out):
 @pytest.mark.parametrize("target", [2.0, 0.0])
 def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leaves_the_ordered_sandwich(target):
     """A square W used transposed in the forward pass (x0 = W^T 1, a tied use), then forward (h = W x0), loss
-    |h - c|^2 / 2: the gradient W^T (h - c) over its CLT size tends to ((2 - c)^2 + 1) / ((1 - c)^2 + 1) (P39's
+    |h - c|^2 / 2: the gradient W^T (h - c) over its CLT size tends to ((2 - c)^2 + 1) / ((1 - c)^2 + 1) (the
     limit row map). c = 2 cancels it to 1/2, below the ordered lower end 1; c = 0 gives 5/2, above the ordered upper end
     1 + rho = 2 (`transpose_sandwich`)."""
     generator, observed = torch.Generator().manual_seed(1), []
@@ -239,7 +239,7 @@ def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leave
     gram, c, e = ((("W", False), ("W", True)), -1), Fraction(target), [(Fraction(1), 0, ())]
     d = _combo((1, _apply(*gram, e)), (-c, e))
     rho = 1.0
-    limit = Fraction((2 - c) ** 2 + 1, (1 - c) ** 2 + 1)       # P39's limit (`unordered_witness`'s configuration)
+    limit = Fraction((2 - c) ** 2 + 1, (1 - c) ** 2 + 1)       # the limit (`unordered_witness`'s configuration)
     lower, upper = TRANSPOSE_UNORDERED.evaluate(q=rho, h=rho)
     assert lower <= rho * limit <= upper
     ordered = [TRANSPOSE_SANDWICH.evaluate(rho=rho, projected=p) / rho for p in (0.0, 1.0)]
@@ -250,7 +250,7 @@ def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leave
 @pytest.mark.parametrize("consumers", [1, 2])
 def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consumers):
     """y = RMSNorm(x) feeding square matrices, each used forward before transposed. One consumer, loss |A y|^2 / 2:
-    cos^2(u, y) -> 1/2. Two (P39's witness: |A y|^2 / 2 + |B y|^2 / 4 - <B y, B U> / 2, U = A^T A y - y held fixed):
+    cos^2(u, y) -> 1/2. Two (the witness: |A y|^2 / 2 + |B y|^2 / 4 - <B y, B U> / 2, U = A^T A y - y held fixed):
     -> 3/4. Both are 1 - prod_w (1 + rho_w)^-1 (`radial_share_bound`), Theta(1), not ~1/n; the two-consumer share is
     above the sum bound R / (1 + R) = 2/3. The executed norm backward keeps 1 - cos^2 r (2 - r) of its bound
     (`rms_norm_backward`), here prod_w (1 + rho_w)^-1."""

@@ -1,4 +1,4 @@
-"""Beta clocks: a declared clock's gap order in the horizon K = D/B (pro answer p15 §4.1, unverified) classifies it;
+"""Beta clocks: a declared clock's gap order in the horizon K = D/B (unverified theory) classifies it;
 the memory class stays the declared choice. A clock outlasting the run is refused only on an uncorrected running
 second moment."""
 from fractions import Fraction
@@ -25,7 +25,7 @@ def _scale(**kwargs):
     return TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=RANGES, mean_noise_ratio=1, **kwargs)
 
 
-# p15's table: gap 1 - beta ~ K^-a remembers O(1) steps (a = 0), K^a (0 < a < 1), K (a = 1), longer than the run (a > 1)
+# The classes: gap 1 - beta ~ K^-a remembers O(1) steps (a = 0), K^a (0 < a < 1), K (a = 1), longer than the run (a > 1)
 @pytest.mark.parametrize("a, order", [
     (Fraction(0), GapOrder.FIXED), (Fraction(1, 3), GapOrder.FAST), (Fraction(1, 2), GapOrder.FAST),
     (Fraction(9, 10), GapOrder.FAST), (Fraction(1), GapOrder.SLOW), (Fraction(11, 10), GapOrder.BEYOND),
@@ -53,7 +53,7 @@ def test_the_declared_class_is_reported_with_the_clocks_symbolic_betas():
 
 @pytest.mark.parametrize("clocks", [MemoryClocks(H * 2, H), MemoryClocks(H, H * Fraction(3, 2))], ids=str)
 def test_a_clock_outlasting_the_run_derives_as_the_slow_clock_when_bias_corrected(clocks):
-    """p15 Lemma 3 (unverified): a > 1 has a = 1's grade; bias correction reads the state."""
+    """Unproved: a > 1 has a = 1's grade; bias correction reads the state."""
     data = transform_rule_data(Elementwise(), memory_clocks=clocks)
     assert data.second_moment_bias_corrected and not data.uncorrected_damped_moment
     result = schedule(data, _scale(**DECLARED))

@@ -20,7 +20,7 @@ logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive
   * `test_heads_concentration`: the deterministic finding (`oneRow`: a bounded change of the input puts the whole output
     into one head, H times the average share, inside the operator-norm event) and its numerical counterpart: an Adam-trained
     block with H heads of fixed head_dim has a head share that grows only like a logarithm, the per-head score maxima
-    grow slowly (polylogarithmically: P43, `test_head_score_tails.py`); with bounded heads the share is at most H;
+    grow slowly (polylogarithmically: `test_head_score_tails.py`); with bounded heads the share is at most H;
   * `test_repeated_tokens_break_value_independence`: at init the attention output's scale is ms(v) / T only for DISTINCT tokens
     (the base-point claim `fZ`), Theta(ms v) when tokens repeat (why the witness does not grow `seq`);
   * `test_base_point_claims_at_init`: the scores' / logits' CLT bounds `fS` / `fU` at init.
@@ -109,7 +109,7 @@ def test_scales_are_the_derived_rules(grow):
     """`Scales` is stated with the engine's derived scales: init std width^-1/2 and lr width^-1 for W_q, W_k, W_v, W_o, the
     embedding / norm gains at init 1 and lr 1, the unembedding at init and lr width^-1; and the forward exponents are those
     of `Attn.vals` (heads) / `AttnHd.vals` (head_dim): the scores width^0 resp. width^-1/2, attention weights seq^-1,
-    the attention output, merge and W_o one read (P36, `test_attention_read_is_the_lean_models`) at most the coherent
+    the attention output, merge and W_o one read (`test_attention_read_is_the_lean_models`) at most the coherent
     end 1 the Lean claims record, logits width^-1/2."""
     d, rules = _derived(grow)
     val = lambda m, n: m.value({"width": float(n), "seq": float(SEQ)})   # noqa: E731
@@ -120,7 +120,7 @@ def test_scales_are_the_derived_rules(grow):
     fwd = {k: str(v) for k, v in d.forward.items()}
     assert fwd["scores"] == ("1" if grow == "heads" else "n^(-1/2)")
     read = d.forward["attn"]
-    # P36: the values' common part seq^(-beta/2) or sd(scores) P^1/2 over the lookup's rows (P ~ max(1 / vocab,
+    # The values' common part seq^(-beta/2) or sd(scores) P^1/2 over the lookup's rows (P ~ max(1 / vocab,
     # 1 / d_model)); its fixed vocabulary also floors m at 1 / vocab, even when scores shrink.
     common = Mono()
     assert read == mono_max([common, d.forward["scores"] + dict(across_overlaps(d.graph))["attn"]])
@@ -143,7 +143,7 @@ def _componentwise(scale) -> Mono:
 def test_attention_read_is_the_lean_models(grow, name):
     """The hand-written Lean models `Attn.ops` / `AttnHd.ops` evaluate (`rulecheck`'s `sweep_builtin`) every tensor's
     forward scale and change to the engine's derivation: equal where it is one power law, its componentwise max where it
-    is piecewise (the attention read, P36), which bounds it on every ray."""
+    is piecewise (the attention read), which bounds it on every ray."""
     from .lean_runner import build_exe, run_exe
     from .rulecheck_differential_shared import _parse_opt, final_values
     (answer,) = run_exe(build_exe("rulecheck"), [f"sweep_builtin name={name} strict=0 cap={MAX_STREAM_ITERATIONS}"])
@@ -521,8 +521,8 @@ def _cited_assumptions(text):
 
 def test_fixed_head_bounds_are_not_the_head_averaged_premise():
     """A claim taking a per-head bound with an N-independent constant (`HeadSup`, |S| <= M0) does not cite
-    `head-averaged scores`, which P43 restricts to head averages; the heads-growing graph, which reaches the rule,
-    states the averaged premise."""
+    `head-averaged scores`, which is restricted to head averages (`test_head_score_tails.py`); the heads-growing graph,
+    which reaches the rule, states the averaged premise."""
     fixed = [claim for claim in CLAIMS.values()
              if "HeadSup" in claim.lean_identity or "S hd s| ≤ M0" in claim.lean_identity]
     assert {RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL} <= set(fixed)

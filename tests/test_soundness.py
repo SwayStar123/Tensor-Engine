@@ -597,8 +597,8 @@ def _skipped(found) -> bool:
     return isinstance(found, soundness.Skipped)
 
 
-# declared facts the oracle refutes, by (corpus graph, kind, fact), with their refutations: each a finding
-# (docs/findings.md) or a todo, none silent
+# declared facts the oracle refutes, by (corpus graph, kind, fact), with their refutations: each a recorded finding
+# or open item, none silent
 REFUTED = {
     # an eps of 1e-50 moves no float64 output
     ("tiny floor", "norm", "eps_moment"): {

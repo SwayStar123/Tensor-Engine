@@ -182,7 +182,7 @@ class _Stacked(nn.Module):
 
 def test_the_route_rewrite_keeps_its_nodes_in_their_block():
     """The route and grouped members replacing a dispatch keep its module path (structural positions agree across
-    depths; P420 vitmoe's conformance located a grouped member at another block's node)."""
+    depths; ViT-MoE conformance once located a grouped member at another block's node)."""
     x = TOKENS(None)
     gm = _symbolic_trace(_Stacked(), x)
     canonical_routes(gm, Recorded(_record(gm, x)))

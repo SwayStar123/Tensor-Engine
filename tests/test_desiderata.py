@@ -1453,7 +1453,7 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="a non-lazy row's own change terms still witness while reading W_v's upper-only change, which "
-                          "derives W_v's seq^-1/4 and W_o's seq^1/4 (docs/todo.md: A row's own change terms)")
+                          "derives W_v's seq^-1/4 and W_o's seq^1/4 (open: a row's own change terms)")
 def test_plain_attention_under_independent_activations_leaves_attn_open():
     """Under independent activations and value independence 1/2 the attention output and its merge reach their natural
     scale only through W_v's change, an upper bound (its gradient is): no witnessed term, so no non-lazy row. The

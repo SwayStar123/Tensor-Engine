@@ -54,7 +54,7 @@ MUON_HELD = "the routers' crossed inits are held as under Adam (#348)"
 HELD = ("the routers' crossed inits held (`MOE_ISSUES`; held on the floated atlas's work budget, before the coupled "
         "derivation is evaluated)")
 
-# from ed320f8b (Task 110) the coupled rules' evaluation does not settle (the stream's gradients grow every sweep)
+# the coupled rules' evaluation does not settle (the stream's gradients grow every sweep)
 KIMI_HELD = "DeepSeek's `HELD` on K3's routers"
 
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"

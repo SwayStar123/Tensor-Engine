@@ -1010,7 +1010,7 @@ def test_hyper_residual_limit():
 
     def per(names, *suffixes):
         return {(n + x) for n in names for x in suffixes}
-    # no exact-zero certificate for copy exchangeability (docs/todo.md): block 0's gate gradients are zeros the limit
+    # no exact-zero certificate for copy exchangeability (open): block 0's gate gradients are zeros the limit
     # cannot certify, so the Adam steps they feed are undetermined, and so is block 1's (live, read downstream of it):
     # the first change is undetermined at B@0 (and B@1), then every tensor reading the gates' steps
     gradient = per(gates, "@0", "@1", "__0", "__1")
@@ -1116,7 +1116,7 @@ def test_ready_copy_deviation_orders_are_reported():
                for step in (1, 2)]
     read = {("W_pre@n", 1), ("S_pre@n", 1), ("A@n", 1)}     # the orders read before the refusal
     # C@n's step-1 order rests on a rounding-scale cancellation (W_up's unit gain squared times its fan-in, 1 +- 1 ulp):
-    # -1/2 or undecided by one ulp of that gain (docs/todo.md, TP pruning at roundoff)
+    # -1/2 or undecided by one ulp of that gain (open: TP pruning at roundoff)
     noise = ("C@n", 1)
     assert {row[3] for row in deviations if row[:2] == noise} <= {Fraction(-1, 2), None}
     assert [row[:3] + row[4:] if row[:2] == noise else row for row in deviations] == [
@@ -2574,7 +2574,7 @@ def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient
     over n heads is then set by the smallest |o| (min |k . q| ~ 1 / n, so a single head contributes ~ n^2 / n) and grows
     like n^(1/2) instead of staying at the bulk's value; the median stays at it. This is why a second-moment (RMS) comparison of
     Kimi-style replicas shows a gradient that grows with width where the engine's bulk exponent (the median's) falls like
-    r^-1/2, and why SGD on the projections that feed it saturates (`docs/findings_log.md`, finding on K3)."""
+    r^-1/2, and why SGD on the projections that feed it saturates."""
     gen = torch.Generator().manual_seed(0)
     rows = []
     for n in (10 ** 3, 10 ** 4, 10 ** 5):
