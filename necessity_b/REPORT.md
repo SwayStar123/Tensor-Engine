@@ -97,6 +97,8 @@ Failures above are identical before and after except two deleted red tests whose
 origin/cl-bundle-fixes itself (checked there): the certificate, copies (3), hdit, release_tree, damping (2), frontend (6)
 failures; lint_demo's 8 and module_conformance's 1 fail identically at base.
 
+`tests/test_plants.py` on the branch head (`-n 4`): `1608 passed, 223 warnings in 469.98s (0:07:49)`.
+
 ## For the lander / owner
 
 - `tests/file_times.json` / `file_memory.json` (not edited, as instructed): behaviour_dump's deleted PER_TEST units
