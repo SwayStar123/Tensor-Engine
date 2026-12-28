@@ -175,7 +175,8 @@ secrets and local paths out of the tree at every commit.
      venvs with and without `[torch]` and runs the README's library workflow (active pip configuration; never uploads);
    - Lean: `python tools/lean_cache.py build --no-cache`, then `lake build TwoStepCert` in `formal/`;
 4. Wheels with the verified core, from the exported tree (`[tool.cibuildwheel]` in `pyproject.toml`; each is
-   installed and must load the core): `pip install cibuildwheel`, then `cibuildwheel --output-dir wheelhouse` on Linux
+   installed and must load the core and its quadrature table): `pip install cibuildwheel==4.4.0` (the version pins the
+   manylinux image), then `cibuildwheel --output-dir wheelhouse` on Linux
    (needs Docker; `manylinux_2_34_x86_64`), on macOS 15 (arm64 and x86_64 machines) and on Windows x86_64. A wheel
    from `python -m build` is not for upload.
 5. The maintainer checks the execution golden on its reference machine
@@ -185,7 +186,7 @@ secrets and local paths out of the tree at every commit.
 Owner actions:
 - the licence: the tree ships Apache-2.0 (`LICENSE`, `NOTICE`, `pyproject.toml`) as a placeholder until confirmed;
 - the papers' borderline licence rows (CC BY-SA, NC-ND, none stated), if any transcription is to ship;
-- the licences of the libraries inside the platform wheels (GMP: LGPL-3.0 or GPL-2.0; libuv: MIT; Lean's runtime:
-  Apache-2.0), whose notices the wheels do not carry yet;
-- the PyPI upload of the checked artifacts and wheels;
+- the licences of the libraries inside the platform wheels (GMP: LGPL-3.0 or GPL-2.0; libuv and mimalloc: MIT;
+  Lean's runtime: Apache-2.0), whose notices the wheels do not carry yet;
+- the PyPI upload of the sdist and the cibuildwheel wheels;
 - the public push of the squashed commit.

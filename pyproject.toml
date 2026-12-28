@@ -26,11 +26,12 @@ include = ["tensor_engine*"]
 exclude = ["tensor_engine._core*"]  # the verified core's built library: package data (setup.py)
 
 # Release wheels, one per platform (CONTRIBUTING.md, "Release"): cibuildwheel builds the core, copies the libraries it
-# links into the wheel, installs the result and requires the core to load.
+# links into the wheel, installs the result and requires the core and its table to load.
 [tool.cibuildwheel]
 build = "cp311-*"       # one build per platform: the `py3-none` wheel serves every later Python
 skip = "*-musllinux_*"  # Lean's toolchain needs glibc
-test-command = "python -c \"from tensor_engine import core; assert core.available()\""
+# the core loads and reads the shipped quadrature table (a stale or missing one is otherwise recomputed silently)
+test-command = "python -c \"from tensor_engine import core, quad_table; assert core.available() and quad_table.entries()\""
 
 [tool.cibuildwheel.linux]
 archs = ["x86_64"]
