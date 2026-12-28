@@ -104,4 +104,19 @@ theorem dyck_reuse_witness_identity_holds : dyck_reuse_witness_identity :=
   ⟨DyckTracking.li_witness.1, DyckTracking.li_witness.2, DyckTracking.li_fails_witness.1,
     fun n => (DyckTracking.li_fails_witness.2 n).2⟩
 
+theorem dyck_reuse_zero_identity_holds : dyck_reuse_zero_identity :=
+  fun h hl => ⟨DyckTracking.AllRoots.tree_bounds h hl, fun R => by
+    obtain ⟨B, hB, hb⟩ := DyckTracking.AllRoots.reuse_zero_region h hl R
+    refine ⟨B, hB, fun n hn k hk => ?_⟩
+    obtain ⟨he, ht⟩ := hb n hn k hk
+    exact ⟨he, he.row_ae h hk, ht⟩⟩
+
+theorem dyck_reuse_zero_witness_identity_holds : dyck_reuse_zero_witness_identity :=
+  DyckTracking.AllRoots.cancel_witness
+
+#print axioms DyckTracking.AllRoots.retainedLink_eq_yangLink
+#print axioms DyckTracking.AllRoots.tree_bounds
+#print axioms DyckTracking.AllRoots.reuse_zero_region
+#print axioms DyckTracking.AllRoots.cancel_witness
+
 end TensorEngine

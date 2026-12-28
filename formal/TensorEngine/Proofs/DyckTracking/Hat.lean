@@ -113,7 +113,7 @@ private lemma stepRow_clip (hk : k < K) :
   rw [limLaw_clip hk.le, lawAt_eq_limLaw]
   exact stepRow_congr_inp _ (inp_clip_stage hk)
 
-private lemma zRow_clip {m : ℕ} (hm : m ≤ K) :
+lemma zRow_clip {m : ℕ} (hm : m ≤ K) :
     zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m = rowAt U n m := by
   induction m with
   | zero => rfl
@@ -129,11 +129,11 @@ private lemma cholStar_clip {m : ℕ} (hm : m ≤ K) {a : ℕ} (ha : a < m) (s :
   simp only [popGram]
   rw [inp_clippedFrozen_eq (j := m) (hc.trans_lt (ha.trans_le hm)), inp_clippedFrozen_eq (j := m) (hd.trans_lt (ha.trans_le hm))]
 
-private lemma zHat_clip {m : ℕ} (hm : m ≤ K) {j : ℕ} (hj : j < m) :
+lemma zHat_clip {m : ℕ} (hm : m ≤ K) {j : ℕ} (hj : j < m) :
     zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m j = hatAt U n m j :=
   funext fun ξ => sum_congr rfl fun s _ => congrArg (· * ξ s) (cholStar_clip hm hj s)
 
-private lemma xRow_clip {m : ℕ} (hm : m ≤ K) {t : ℕ} (ht : t < K) :
+lemma xRow_clip {m : ℕ} (hm : m ≤ K) {t : ℕ} (ht : t < K) :
     xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t = xAt U n m t := by
   funext ξ
   simp only [xAt, xRow]
@@ -151,7 +151,7 @@ private lemma testClass : TestClass U.skeleton.mat U.skeleton.tr (moving U n).σ
   polyClass (measurable_clippedFrozen h.borel) (polynomial_clippedFrozen (h.growth n))
 
 omit h in
-private lemma gamma_cls {a b : ℕ} (hab : cls U.skeleton.mat U.skeleton.tr a = cls U.skeleton.mat U.skeleton.tr b) :
+lemma gamma_cls {a b : ℕ} (hab : cls U.skeleton.mat U.skeleton.tr a = cls U.skeleton.mat U.skeleton.tr b) :
     (moving U n).γ a = (moving U n).γ b := by
   obtain ⟨hm, ht⟩ := (cls_eq_iff U.skeleton.mat U.skeleton.tr).1 hab
   change U.edgeRatio a n = U.edgeRatio b n
@@ -234,7 +234,7 @@ section Reusable
 variable (h : FreeReusable U K)
 include h
 
-private lemma hatCov_eq (hk : k ≤ K) {i j : Fin k}
+lemma hatCov_eq (hk : k ≤ K) {i j : Fin k}
     (hij : cls U.skeleton.mat U.skeleton.tr i = cls U.skeleton.mat U.skeleton.tr j) :
     (hatMat U n k * (hatMat U n k)ᵀ) i j = ∫ ξ, xAt U n k i ξ * xAt U n k j ξ ∂stdPi k := by
   have hT := testClass (n := n) h
@@ -379,7 +379,7 @@ private lemma integral_hat_xAt (hkm : k ≤ m) (hmK : m ≤ K) (hk : k < K) {j :
   exact Finset.measurable_sum _ fun s _ => (measurable_pi_apply s).const_mul _
 
 /-- One row decomposes as Ż_k = Σ_t b_t x_t over the earlier opposite uses, with the normal equations in the hats. -/
-private lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
+lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
     ∃ b : oppIdx U.skeleton.mat U.skeleton.tr k → ℝ,
       (∀ ξ : Fin m → ℝ, rowAt U n m ξ ⟨k, hkm⟩ = hatAt U n m k ξ + ∑ t, b t * xAt U n m t.1 ξ) ∧
       ∀ t' : oppIdx U.skeleton.mat U.skeleton.tr k,
@@ -405,8 +405,13 @@ private lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
     rw [zHat_clip hmK (t'.1.isLt.trans hkm), xRow_clip hmK hkK] at h
     exact h
 
-private lemma row_step (hmK : m ≤ K) {k : ℕ} (hkm : k < m) (hp : ∀ j < k, 0 < pivot U n j) (ξ : Fin m → ℝ) :
-    rowAt U n m ξ ⟨k, hkm⟩ = hatAt U n m k ξ + ∑ t : Fin k, yangLink U n k t * xAt U n m t ξ := by
+/-- On a nonsingular prefix the dual-hat links both reconstruct the row and solve the opposite normal equations. -/
+lemma yangLink_step (hmK : m ≤ K) {k : ℕ} (hkm : k < m) (hp : ∀ j < k, 0 < pivot U n j) :
+    (∀ ξ : Row m, rowAt U n m ξ ⟨k, hkm⟩ = hatAt U n m k ξ + ∑ t : Fin k, yangLink U n k t * xAt U n m t ξ) ∧
+    ∀ i : oppIdx U.skeleton.mat U.skeleton.tr k,
+      ∑ t : oppIdx U.skeleton.mat U.skeleton.tr k, yangLink U n k t.1 *
+        ∫ ξ, xAt U n m i.1 ξ * xAt U n m t.1 ξ ∂stdPi m =
+      U.edgeRatio k n * ∫ ξ, hatAt U n m i.1 ξ * xAt U n m k ξ ∂stdPi m := by
   obtain ⟨b, hb, hnorm⟩ := row_normal h (n := n) hmK hkm
   have hkK : k < K := hkm.trans_le hmK
   obtain ⟨b', h1, h0⟩ : ∃ b' : Fin k → ℝ, (∀ t : oppIdx U.skeleton.mat U.skeleton.tr k, b' t.1 = b t) ∧
@@ -440,8 +445,13 @@ private lemma row_step (hmK : m ≤ K) {k : ℕ} (hkm : k < m) (hp : ∀ j < k, 
         _ = _ := by rw [integral_hat_xAt h hkm.le hmK hkK i.isLt le_rfl]
     · rw [yangLink, if_neg ht]
       exact h0 t ht
-  rw [hb ξ, sum_oppIdx b b' h1 h0 (fun t => xAt U n m t ξ)]
-  exact congrArg _ (sum_congr rfl fun t _ => by rw [hyl t])
+  constructor
+  · intro ξ
+    rw [hb ξ, sum_oppIdx b b' h1 h0 (fun t => xAt U n m t ξ)]
+    exact congrArg _ (sum_congr rfl fun t _ => by rw [hyl t])
+  · intro i
+    refine Eq.trans ?_ (hnorm i)
+    exact sum_congr rfl fun t _ => by rw [← hyl, h1]
 
 lemma row_eq {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) (ξ : Fin k → ℝ) :
     rowAt U n k ξ = rowOf U n k (hatMat U n k *ᵥ ξ) := by
@@ -455,7 +465,7 @@ lemma row_eq {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) (ξ : Fi
       funext fun j => hatAt_restr h (Nat.le_succ k) hk j.isLt ξ
     have hlast : rowAt U n (k + 1) ξ (Fin.last k) = (hatMat U n (k + 1) *ᵥ ξ) (Fin.last k) +
         ∑ t : Fin k, yangLink U n k t * inpAt U n k t (rowAt U n k (Fin.init ξ)) := by
-      refine (row_step h hk (Nat.lt_succ_self k) hp' ξ).trans (congrArg₂ (· + ·) rfl
+      refine ((yangLink_step h hk (Nat.lt_succ_self k) hp').1 ξ).trans (congrArg₂ (· + ·) rfl
         (sum_congr rfl fun t _ => ?_))
       exact congrArg (yangLink U n k t * ·) (xAt_restr (Nat.le_succ k) t.isLt.le ξ)
     have hs := Fin.snoc_init_self (rowAt U n (k + 1) ξ)

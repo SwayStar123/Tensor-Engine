@@ -13,9 +13,9 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.ReuseFloor",
     "TensorEngine.Proofs.DyckTracking.ReuseSharp",
     "TensorEngine.Proofs.DyckTracking.ReuseWitness",
+    "TensorEngine.Proofs.DyckTracking.RootWitness",
     "TensorEngine.Proofs.DyckTracking.Source",
     "TensorEngine.Proofs.DyckTracking.SqrtWitness",
-    "TensorEngine.Proofs.DyckTracking.Witness",
 )
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "TensorEngine.Programs",
                                "TensorEngine.DyckTracking", "TensorEngine.BorelFeedback.VarDim",
@@ -185,6 +185,53 @@ DYCK_REUSE_REGION = Claim(
             ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤
               ∑ a ∈ U.skeleton.keep (moving U n) k w, ∑ b ∈ U.skeleton.keep (moving U n) k w,
                 v a * v b * popGram (moving U n).σ (frz U n) (lawAt U n k) a b)
+""",
+)
+
+DYCK_REUSE_ZERO = Claim(
+    name="dyck_reuse_zero",
+    used_by="No rule reads it: Convention II population bounds",
+    statement=(
+        "With moment-free pseudo-Lipschitz gates, arbitrary reuse and zero pivots, a solution on all opposite "
+        "uses obeys pairwise tree bounds polynomial in the refocusing mass. Retained Yang links give the "
+        "population shift a.s. and are bounded on each finite Dyck region by a constant times the all-root sum."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K : ℕ}
+  {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage K)
+  (hd_pl_gates : ∀ j < K, PolyLip (gate₀ hd_usage j)),
+    (∀ k (hd_program_index : k < K), AllRoots.TreeBound hd_usage K k) ∧
+    ∀ R : ℝ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion hd_usage K (R : WithTop ℝ),
+      ∀ k (hk : k < K),
+      AllRoots.Normal hd_usage n K k (AllRoots.retainedLink hd_usage n K k) ∧
+      (∀ᵐ ξ ∂stdPi K, rowAt hd_usage n K ξ ⟨k, hk⟩ = hatAt hd_usage n K k ξ +
+        ∑ r ∈ hd_usage.partners k, AllRoots.retainedLink hd_usage n K k r * xAt hd_usage n K r ξ) ∧
+      ∀ t, |AllRoots.retainedLink hd_usage n K k t| ≤ B * ∑ r ∈ hd_usage.partners k, hd_usage.refocusSum n k r
+""",
+)
+
+DYCK_REUSE_ZERO_WITNESS = Claim(
+    name="dyck_reuse_zero_witness",
+    used_by="No rule reads it: the retained bound needs other roots",
+    statement=(
+        "Reading only a zero pivot gives links -1 and 1 on two retained roots with empty tree sets. Both "
+        "roots are read later. All profiles lie in the unit region despite an unbounded edge ratio at step 5."),
+    terms=(),
+    lean_identity="""
+FreeReusable AllRoots.cancelUsage 7 ∧
+  (∀ j (hd_program_index : j < 7), PolyLip (gate₀ AllRoots.cancelUsage j)) ∧
+  AllRoots.cancelUsage.reads 3 = ∅ ∧ AllRoots.cancelUsage.reads 4 = {3} ∧
+  AllRoots.cancelUsage.reads 6 = {1,2} ∧
+  (∀ hd_positive_profile : PosProfile (Fin 2), hd_positive_profile ∈ DyckRegion AllRoots.cancelUsage 7 1 ∧
+    (∀ j (hd_program_index : j < 3), 0 < pivot AllRoots.cancelUsage hd_positive_profile j) ∧
+    pivot AllRoots.cancelUsage hd_positive_profile 3 = 0 ∧
+    AllRoots.basisAt AllRoots.cancelUsage hd_positive_profile 4 = {1,2} ∧
+    AllRoots.cancelUsage.refocusSum hd_positive_profile 4 1 = 0 ∧
+    AllRoots.cancelUsage.refocusSum hd_positive_profile 4 2 = 0 ∧
+    (AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 4 1 = -1 ∧
+      AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 4 2 = 1) ∧
+    ∀ t, AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 5 t = 0) ∧
+  Filter.Tendsto (fun j => AllRoots.cancelUsage.edgeRatio 5 (wideProfile j)) Filter.atTop Filter.atTop
 """,
 )
 
@@ -509,6 +556,6 @@ CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CU
           DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_REUSE_REGION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM,
           DYCK_RATE_SUBPOLY, DYCK_FEEDBACK_RATE, DYCK_DICHOTOMY, VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS,
           DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_CONT_MAP_WITNESS, DYCK_LOCAL_JET_WITNESS,
-          DYCK_REUSE_WITNESS)
+          DYCK_REUSE_WITNESS, DYCK_REUSE_ZERO, DYCK_REUSE_ZERO_WITNESS)
 
 __all__ = claim_exports(globals())
