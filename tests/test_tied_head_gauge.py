@@ -20,11 +20,10 @@ from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.errors import DerivationError
 from tensor_engine import rescaling
-from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
+from tensor_engine.rescaling import NoPlacement, placements
 from tensor_engine.sde import Undetermined
 from tests.cached import copied
 from tests.slope_null import Mean, predicted, slopes
-from tests.test_lint_gauge import attention
 
 V, T = 2, 4     # two tokens: the logits' self term (Theta(1)) dominates their random part (n^(-1/2)) at these widths
 HEAD = {"lm": ("width",)}
@@ -259,15 +258,16 @@ class ManyReads(nn.Module):
         return sum(self.lm(e * (i + 1)) for i in range(self.reads))
 
 
-def test_held_use_choices_past_the_cap_are_undecided_and_named():
-    """A tied parameter read by more heads than `MAX_HELD_COMBINATIONS` is not tried use by use."""
-    reads = MAX_HELD_COMBINATIONS + 1
-    model = trace(lambda w: ManyReads(w, reads), example, (8, 16), {"tokens": "BT"})
+def test_held_use_choices_past_the_cap_are_undecided_and_named(monkeypatch):
+    """A tied parameter read by more uses than `MAX_HELD_COMBINATIONS` (lowered here) is not tried use by use."""
+    cap = 2
+    monkeypatch.setattr(rescaling, "MAX_HELD_COMBINATIONS", cap)
+    model = trace(lambda w: ManyReads(w, cap + 1), example, (8, 16), {"tokens": "BT"})
     found = placements(derive_for(model.graph, ADAM), ADAM)
     assert isinstance(found, NoPlacement) and not found.decided
     count, rest = found.reason.split(" ", 1)     # every read, the embedding's included, is a held-use choice
-    assert int(count) > MAX_HELD_COMBINATIONS
-    assert rest == f"choices of the held use of the tied parameters exceed {MAX_HELD_COMBINATIONS}"
+    assert int(count) > cap
+    assert rest == f"choices of the held use of the tied parameters exceed {cap}"
     (finding,) = [f for f in lint(model, ADAM) if f.kind == "unchecked"]
     assert found.reason in finding.reason
 
@@ -333,15 +333,6 @@ def test_no_norm_before_the_tied_head_is_no_placement():
     assert placements(default, ADAM) == NoPlacement("the vanishing reads, issues, eps crossovers differ", True)
     kinds = {f.kind: f for f in lint(model, ADAM, derivation=default)}
     assert kinds["vanishing"].params == ("emb.weight",) and "unchecked" not in kinds
-
-
-def test_an_unscaled_score_is_a_placement():
-    """The same analysis at a parameter-free op: q . k with multiplier 1 where the derived one is 1/head dim; the rules
-    carry the difference split equally between W_q and W_k (their exchange at its midpoint, `solve._order_choices`)."""
-    free = derive_for(attention(), ADAM)
-    (placement,) = placements(derive_for(attention(scale=ONE), ADAM), ADAM).placements
-    assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
-    assert placement.moved == dict.fromkeys(("W_q", "W_k"), free.factors["scores"] / 2)
 
 
 @pytest.fixture

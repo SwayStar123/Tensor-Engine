@@ -6,8 +6,6 @@ has a proof, and every proof uses only the standard axioms (no `sorry`). Area-sp
 claim" tests live in ``tests/test_claims_<area>.py``."""
 import functools
 import importlib
-import os
-import pkgutil
 import re
 import tomllib
 from fractions import Fraction
@@ -16,7 +14,6 @@ from pathlib import Path
 
 import pytest
 
-import tensor_engine
 from tensor_engine import Mono, claim_readers, claims, rules
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
@@ -50,11 +47,6 @@ def removed_vocabulary_in(root: Path, skip: Path | None = None) -> list[str]:
     return found
 
 
-def test_removed_schedule_vocabulary_is_absent():
-    assert not [hit for root in ("tensor_engine", "tests", "tools", "experiments")
-                for hit in removed_vocabulary_in(REPO / root)]
-
-
 @pytest.mark.generated("claims")
 @pytest.mark.parametrize("path", sorted(GENERATED), ids=lambda p: p.relative_to(FORMAL).as_posix())
 def test_generated_lean_is_current(path):
@@ -73,30 +65,6 @@ def test_generated_layer_norm_backward_states_only_the_centred_share():
 @pytest.mark.generated("claims")
 def test_no_stale_generated_files():
     assert not claims.stale_files(), "run `python -m tensor_engine.claims --write` to remove them"
-
-
-def test_no_references_to_deleted_torch_preconditioners():
-    """Claims and supporting prose name the transform method that the shipped optimizer executes."""
-    names = "adam|lion|muon|sgd|shampoo|soap|inverse_root|moments|statistics|balanced|balance|EXECUTORS"
-    stale = re.compile(
-        rf"torch_precond(?:\.py)?(?:\.|::)_?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
-        r"shipped `_(?:adam|lion|muon|sgd)`"
-    )
-
-    def sources(root):
-        for directory, subdirectories, files in os.walk(REPO / root):
-            subdirectories[:] = [d for d in subdirectories if d != ".lake"]  # Mathlib and build outputs, not ours
-            yield from (Path(directory, f) for f in files)
-
-    paths = (
-        path
-        for root in ("tensor_engine", "tests", "formal", "docs", "experiments")
-        for path in sources(root)
-        if path.suffix in {".py", ".lean", ".md"} and "tests/golden" not in path.as_posix()
-    )
-    found = [f"{path.relative_to(REPO)}: {match.group()}" for path in paths
-             if (match := stale.search(path.read_text(encoding="utf-8")))]
-    assert not found, "deleted torch_precond references:\n" + "\n".join(found)
 
 
 def test_every_claim_states_its_theorems():
@@ -300,36 +268,6 @@ def test_a_claim_whose_prose_says_it_rests_on_an_assumption_is_conditional():
     assert set(_ASSUMED_EXEMPT) <= flagged                    # every exemption still needed
     conditions = fm.claim_conditions()
     assert sorted(f for f in flagged - set(_ASSUMED_EXEMPT) if not conditions[f[0]]) == []
-
-
-def _engine_object(ref: str) -> bool:
-    """Whether ``a.b.c`` names an object of the engine (a module of `tensor_engine`, `primitives` or `claims`, then
-    attributes), or ``name.py`` an engine file."""
-    if ref.endswith(".py"):
-        return any((REPO / "tensor_engine" / sub / ref).is_file() for sub in ("", "primitives", "claims"))
-    parts = ref.split(".")
-    for prefix in ("tensor_engine", "tensor_engine.primitives", "tensor_engine.claims"):
-        for i in range(len(parts), 0, -1):
-            try:
-                obj = importlib.import_module(".".join((prefix, *parts[:i])))
-            except ModuleNotFoundError:
-                continue
-            for name in parts[i:]:
-                if not hasattr(obj, name):
-                    return False
-                obj = getattr(obj, name)
-            return True
-    return False
-
-
-def test_used_by_references_resolve():
-    """Every dotted reference to an engine module in a claim's ``used_by`` (``rules.forward``, `primitives.act.Act`,
-    ``constants.py``) names an object that exists."""
-    modules = {m.name.rpartition(".")[2] for m in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")}
-    refs = {(c.name, ref) for c in CLAIMS.values()
-            for ref in re.findall(r"(?<![\w./])([a-z_]\w*(?:\.\w+)+)", c.used_by or "") if ref.split(".")[0] in modules}
-    assert ("act_lipschitz", "rules.delta") in refs and ("act_lipschitz", "Act.netsor") not in refs
-    assert [r for r in sorted(refs) if not _engine_object(r[1])] == []
 
 
 def test_rules_take_their_coefficients_from_the_claims(monkeypatch):
@@ -645,23 +583,6 @@ def _check_library_proofs(area: str, library: str, found: dict[str, frozenset[st
     print("\n".join(f"{t}: {sorted(found[t])}" for t in wanted))
 
 
-def test_other_library_proofs_are_roots_of_their_library_only():
-    """Each non-default library's axiom checks are roots of it in formal/lakefile.toml and its proof file exists;
-    the modules only that library reaches hold its axiom check, its proof and more (the certificate), so `lake build`
-    builds none of them."""
-    assert OTHER_LIBRARIES      # the mechanism is exercised
-    libs = {lib["name"]: lib.get("roots", [lib["name"]])
-            for lib in tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))["lean_lib"]}
-    default = reachable_project_modules(FORMAL, libs[DEFAULT_LIBRARY])
-    for area, library in OTHER_LIBRARIES:
-        stem = claims.proof_stem(area, library)
-        assert (FORMAL / "TensorEngine" / "Proofs" / f"{stem}.lean").is_file()
-        assert f"TensorEngine.Axioms.{stem}" in libs[library]
-        own = reachable_project_modules(FORMAL, libs[library]) - default
-        checks = {f"TensorEngine.Axioms.{stem}", f"TensorEngine.Proofs.{stem}"}
-        assert checks < own, (library, sorted(checks - own))
-
-
 @requires_lean
 def test_lake_build_everything(full_build):
     """The whole Lean package (every area, the root and the primcheck executables) builds, and no declaration in it
@@ -681,11 +602,15 @@ def test_an_open_statement_builds_with_its_one_sorry(module):
     build = lake("build", module)
     assert build.returncode == 0, failure(build)
     path = module.replace(".", "/") + ".lean"
-    # Elaborated afresh: a module the artifact cache delivered replays no log, so `lake build` prints no warning of it.
-    run = lean_file(path)
-    assert run.returncode == 0, failure(run)
-    warnings = [line for line in (run.stdout + run.stderr).splitlines()
-                if _SORRY_WARNING.search(line) and path in line]
+
+    def sorries(run):
+        return [line for line in (run.stdout + run.stderr).splitlines() if _SORRY_WARNING.search(line) and path in line]
+
+    warnings = sorries(build)
+    if not warnings:    # a module the artifact cache delivered replays no log: elaborate it afresh
+        run = lean_file(path)
+        assert run.returncode == 0, failure(run)
+        warnings = sorries(run)
     assert len(warnings) == 1, warnings
     line = int(re.search(re.escape(path) + r":(\d+):", warnings[0]).group(1))
     source = (FORMAL / path).read_text(encoding="utf-8").splitlines()

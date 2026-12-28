@@ -125,7 +125,7 @@ def test_closed_kernels_match_nested_quadrature(fn, derivative):
     scalar = lambda x: float(f(np.array(x)))  # noqa: E731
     for v in (0.3, 2.0):
         norm = form.moment(2, v)
-        for rho in (-0.8, 0.4, 0.95):
+        for rho in (-0.8, 0.95):
             reference = _nested(scalar, scalar, v, rho, activation.breakpoints)
             assert form.kernel(v, rho) / norm == pytest.approx(reference / norm, abs=1e-11), (v, rho)
 

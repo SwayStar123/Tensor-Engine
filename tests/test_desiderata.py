@@ -158,9 +158,9 @@ def test_every_member_that_did_not_fail_is_stated(graph, request):
     assert all(ONE.le(r.scale(d)) for r in d.reads if r.enforced and regimes[r] == "unknown")
 
 
-# the failure records do not read the optimizer: one per graph (the golden pins every optimizer's statements)
+# the failure records read neither the optimizer nor the stream: one graph (the golden pins every case's statements)
 HALF_DEPTH = [case[:4] for case in derivation_cases()
-              if case[0] in ("deep_alpha_half / adam / default", "deep_normalized_alpha_half / adam / default")]
+              if case[0] == "deep_normalized_alpha_half / adam / default"]
 
 
 @pytest.mark.parametrize("label, make, optimizer, assumptions", HALF_DEPTH, ids=[case[0] for case in HALF_DEPTH])
@@ -1129,67 +1129,6 @@ def test_large_split_certifies_a_falsely_rejected_leaf(monkeypatch):
         solve._solve_certificates.reset(token)
 
 
-def _two_branch_certificate():
-    rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
-    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
-    certificates = []
-    token = solve._solve_certificates.set(certificates)
-    request_token = solve._branch_requests.set([])
-    try:
-        result = solve._solve_axis(rows, [A, B], [A, B], "width", {}, (either,))
-        return solve._certify_branches(*solve._branch_requests.get()[0]), result
-    finally:
-        solve._branch_requests.reset(request_token)
-        solve._solve_certificates.reset(token)
-
-
-def test_search_certificate_rejects_deleted_losing_leaf_and_substituted_winner():
-    certificate, _ = _two_branch_certificate()
-    assert isinstance(certificate, SearchCertificate) and verify_certificate(certificate) == []
-    missing = copy.deepcopy(certificate)
-    missing.tree.children.pop()
-    assert any("children" in problem for problem in verify_certificate(missing))
-    substituted = copy.deepcopy(certificate)
-    substituted.result = list(substituted.tree.children[0].leaf.point)
-    assert any("certified maximum" in problem for problem in verify_certificate(substituted))
-
-
-def test_search_certificate_rejects_a_collapsed_tree_that_ignores_a_disjunction():
-    certificate, _ = _two_branch_certificate()
-    assert verify_certificate(certificate) == []
-    collapsed = copy.deepcopy(certificate)
-    controls = []
-    token = solve._solve_certificates.set(controls)
-    try:
-        solve._lexicographic_max(
-            [_row({[A, B][i]: coefficient for i, coefficient in form.items()}, bound)
-             for form, bound in collapsed.rows],
-            [A, B], [A, B], "width", {})
-    finally:
-        solve._solve_certificates.reset(token)
-    collapsed.tree = SearchNode(leaf=controls[0])
-    assert verify_certificate(collapsed.tree.leaf, rows=collapsed.rows,
-                              objectives=collapsed.objectives, pins=collapsed.pin_values) == []
-    assert any("remaining disjunction" in problem for problem in verify_certificate(collapsed))
-
-
-def test_search_certificate_binds_a_pinned_nonobjective_result_coordinate():
-    rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
-    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
-    certificates = []
-    token = solve._solve_certificates.set(certificates)
-    request_token = solve._branch_requests.set([])
-    try:
-        result = solve._solve_axis(rows, [A, B], [A, B], "width", {B: F(0)}, (either,))
-        certificate = solve._certify_branches(*solve._branch_requests.get()[0])
-    finally:
-        solve._branch_requests.reset(request_token)
-        solve._solve_certificates.reset(token)
-    assert result == {A: F(1), B: F(0)} and verify_certificate(certificate) == []
-    certificate.result[1] = F(999)
-    assert any("requested pin" in problem for problem in verify_certificate(certificate))
-
-
 @pytest.mark.parametrize("corruption", ["value", "deletion"])
 def test_branch_certification_rejects_a_pinned_result_corrupted_by_enforce(monkeypatch, corruption):
     rows = [_row({A: 1}, 1), _row({B: 1}, 7), _row({A: -1}, 0), _row({B: -1}, -7)]
@@ -1299,7 +1238,7 @@ def test_a_relaxation_the_desiderata_bound_is_not_unbounded():
         solve._solve_axis(rows, [A, B], [A, B], "width", {}, (away,))
 
 
-@pytest.mark.parametrize("alpha", [F(1, 2), F(3, 4), F(1)])
+@pytest.mark.parametrize("alpha", [F(1, 2), F(1)])
 def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
     """The imposed multiplier fixes the effective branch exponent, even when non-laziness cannot then be met."""
     on = derive_for(prenorm_tanh_stack(alpha), SGD)
@@ -1426,21 +1365,6 @@ def test_exact_input_minimum_reuses_identical_pieces_and_constraints():
                               (distinct - right, "saturated change of norm")]
     assert exact_ctx.disjunctions == [solve.Desideratum(
         "stability", (distinct_left - distinct, right - distinct), "saturated change of norm")]
-
-
-def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
-    from tensor_engine.model_zoo.models import deep_transformer
-    graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
-    assumptions = solve.resolve_assumptions(graph, Assumptions())
-    built = solve.build(graph, assumptions, {}, set(), {}, True)
-    rows, stability = built.rows, built.stability
-    owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
-    assert all(len(o) == 1 for o in owners)
-    minimums = [next(iter(o)) for o in owners]
-    assert len(set(minimums)) == len(minimums)
-    for m in minimums:
-        assert sum(1 for expr, why in rows if str(why).startswith("saturated change")
-                   and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,

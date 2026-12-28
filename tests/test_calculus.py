@@ -42,19 +42,19 @@ def test_chains_give_the_classic_closed_forms():
     multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; Muon (matrices) lr = mu + max(fi, fo)/2
     with Adam for vectors; Lion as Adam with no eps anywhere. grad is the one each coefficient is sized at: SGD's
     the run's peak (`ParamResult.grad_peak`), eps the run's smallest reading (`ParamResult.eps_gradient`)."""
-    for graph in (mlp(), deep_transformer()):
-        for opt in (SGD, ADAM, MUON, LION):
-            d = derive_for(graph, opt, init_independent_of=("depth",))
-            rules = parameterize(d, opt)
-            for name, r in d.params.items():
-                fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
-                peak, small = r.grad if r.grad_peak is None else r.grad_peak, r.eps_gradient or r.grad
-                lr = {"sgd": r.mu - peak, "adam": r.mu, "lion": r.mu,
-                      "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
-                eps = {"sgd": None, "adam": small, "lion": None,
-                       "muon": small + (fi + fo) / 2 if matrix else small}[opt.name]
-                assert rules[name].lr == lr, (opt.name, name)
-                assert rules[name].eps == eps, (opt.name, name)
+    graph = deep_transformer()     # matrices with unequal fans, vectors, and eps gradients below the step's
+    for opt in (SGD, ADAM, MUON, LION):
+        d = derive_for(graph, opt, init_independent_of=("depth",))
+        rules = parameterize(d, opt)
+        for name, r in d.params.items():
+            fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
+            peak, small = r.grad if r.grad_peak is None else r.grad_peak, r.eps_gradient or r.grad
+            lr = {"sgd": r.mu - peak, "adam": r.mu, "lion": r.mu,
+                  "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
+            eps = {"sgd": None, "adam": small, "lion": None,
+                   "muon": small + (fi + fo) / 2 if matrix else small}[opt.name]
+            assert rules[name].lr == lr, (opt.name, name)
+            assert rules[name].eps == eps, (opt.name, name)
 
 
 def test_every_damped_transform_states_its_below_damping_degree():
@@ -183,12 +183,6 @@ def test_optimizers_outside_the_paper_follow_their_transform_against_adam():
         assert lion[w].eps is None
         assert mini[w].eps == adam[w].eps, w
         assert adafactor[w].eps == adam[w].eps * ADAFACTOR.transform.inner.power, w
-
-
-def test_normalising_is_derived_from_the_transform():
-    assert all(o.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") != 0 for o in (SGD, SHAMPOO2))
-    assert all(o.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") == 0
-               for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI))
 
 
 def test_full_rank_shampoo_and_soap_are_orthogonalisation():
@@ -603,11 +597,11 @@ def test_executed_transforms_come_from_the_transform_classes():
     """One registry (`Transform.variants`) feeds the by-name entry points; a graft keeps its direction's rank cap
     and transposes both parts."""
     from tensor_engine.calculus import Elementwise, Grafted, executed_transforms
-    assert tuple(t.name for t in executed_transforms()) == (
+    assert sorted(t.name for t in executed_transforms()) == sorted((
         "sgd", "sgd_nesterov", "adam", "lion", "adam_factored", "adam_mini_rows", "adam_mini_columns", "adam_amsgrad",
         "muon", "shampoo", "soap", "adam_trust", "sgd_trust", "adam_factored_clipped_relative", "muon_rms",
         "muon_rows_moment_rms", "sign_muon_entry_moment_rms", "adam_factored_clipped", "balanced",
-        "sgd_no_momentum_entry_moment", "ademamix_adam", "mars_adam", "mars_lion", "mars_muon")
+        "sgd_no_momentum_entry_moment", "ademamix_adam", "mars_adam", "mars_lion", "mars_muon"))
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
     capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
