@@ -13,6 +13,7 @@ from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
 from itertools import product
 from operator import attrgetter
+from sys import float_info
 from typing import Annotated, Collection, Iterable, Mapping, Union
 
 from . import certified
@@ -340,7 +341,11 @@ class Mono:
         return _read(self._powers, self) if _SWEPT.get() else self._powers
 
     def get(self, axis: str) -> Fraction:
-        power = next((p for a, p in self._powers if a == axis), ZERO)
+        for a, power in self._powers:
+            if a == axis:
+                break
+        else:
+            power = ZERO
         return _read(power, self) if _SWEPT.get() else power
 
     def at(self, rates: Mapping[str, Fraction]) -> Fraction:
@@ -355,6 +360,10 @@ class Mono:
 
     def __add__(self, other):
         if isinstance(other, Mono):
+            if not self._powers and type(other) is Mono:
+                return other
+            if not other._powers and type(self) is Mono:
+                return self
             return _combine(self._powers, other._powers, 1)
         if isinstance(other, Envelope):
             return other + self
@@ -362,17 +371,19 @@ class Mono:
 
     def __sub__(self, other):
         if isinstance(other, Mono):
+            if not other._powers and type(self) is Mono:
+                return self
             return _combine(self._powers, other._powers, -1)
         if isinstance(other, Envelope):
             return -other + self
         return NotImplemented
 
     def __neg__(self) -> "Mono":
-        return _negated(self._powers)
+        return _negated(self._powers) if self._powers else ONE
 
     def __mul__(self, k: Number) -> "Mono":
         k = frac(k)
-        return _scaled(self._powers, k) if k else ONE
+        return _scaled(self._powers, k) if k and self._powers else ONE
 
     __rmul__ = __mul__
 
@@ -410,6 +421,8 @@ class Mono:
         the rational it is), rounded once (`certified.product`)."""
         if _SWEPT.get():
             _read(None, self)
+        if not self._powers and type(scale) in (int, float) and -float_info.max <= scale <= float_info.max:
+            return float(scale) if scale else 0.0      # certified.times also normalises signed zero
         return certified.times(scale, self.power_terms(ratios))
 
     def factor(self, ratios: Mapping[str, float | Fraction]) -> float:
@@ -420,6 +433,8 @@ class Mono:
         """``base`` times the factor at ``ratios`` rounded to an integer, exactly (`certified.nearest_integer`)."""
         if _SWEPT.get():
             _read(None, self)
+        if not self._powers and type(base) is int and base > 0 and base.bit_length() <= certified.ROOT_BUDGET:
+            return base
         return certified.nearest_integer(self.power_terms(ratios, base)) if base else 0
 
     def power_terms(self, ratios: Mapping[str, float | Fraction], scale: float | Fraction = 1) -> list[certified.Term]:
