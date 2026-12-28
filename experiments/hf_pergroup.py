@@ -624,7 +624,7 @@ def _post_hoc_lines(s: dict) -> list[str]:
                      + ("n/a" if c is None else f"{_paired_text(c)}, mean {c['mean']:+.4f}"))
     lines += ["", "Cross-process noise floor (phase A's engine run at the base grid index against phase B's j = 0 run, "
               "the same configuration in different processes; they differ only by the engine's trace-dependent "
-              "init std, docs/todo.md item 10.7):"]
+              "init std):"]
     for width, f in ph["noise_floor"].items():
         lines.append(f"{width}: |val diff| per seed {_floor_cells(f['val'])}; |test diff| per seed "
                      f"{_floor_cells(f['test'])}")

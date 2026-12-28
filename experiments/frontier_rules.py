@@ -2,7 +2,7 @@
 and the models' own published optimizer assignments rendered as engine optimizers (`geometry.MOONLIGHT`: RMS-matched
 Muon + AdamW as Moonlight / Kimi K2-K3; `geometry.DEEPSEEK_V41`: RMS-matched Muon + the Sinkhorn-balanced update +
 AdamW). The published *hyperparameters* (one global lr, no width / depth / expert exponents, init std 0.006 or
-unknown) are references compared in docs/findings.md, never inputs.
+unknown) are references to compare against, never inputs.
 
     python -m experiments.frontier_rules [--model kimi_k3] [--out results/frontier_rules.txt]
 """

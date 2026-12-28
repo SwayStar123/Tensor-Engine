@@ -1,12 +1,13 @@
-"""P78 section 7's r* (D = P = F = 1, V = 2, kappa = 1): the numbers behind findings 2026-11-16 (CPU, numpy).
+"""The routed product's limiting correlation ratio r* (D = P = F = 1, V = 2, kappa = 1), numerically (CPU, numpy;
+equation numbers are the paper derivation's).
 
-    python -m experiments.routed_rstar mc 400000          # Monte Carlo of (56): A, B, r* (outer x, two inner draws)
+    python -m experiments.routed_rstar mc 400000          # Monte Carlo of r*'s quadrature: A, B, r* (outer x, two inner draws)
     python -m experiments.routed_rstar approach 512,2048,8192,32768 100000   # rho_0(k) - r*, j terms only sampled
-    python -m experiments.routed_rstar bound              # P78 (59)-(60) at k = 32 ... 1e9
+    python -m experiments.routed_rstar bound              # the error bound at k = 32 ... 1e9
 
 (54)-(55): per expert Q = O + j C, j = sign(1 + sum d). Off the diagonal E Q_1 Q_2 = A + 2 E j O_1 C_2 and on it
 E Q^2 = B + 2 E j O C, so with A, B from `tests/test_routed_product_rho._r_star`'s quadrature only the j terms are
-sampled; they vanish as k grows (P78 (61))."""
+sampled; they vanish as k grows."""
 import argparse
 import math
 
@@ -62,7 +63,7 @@ def approach(k, n, seed=0):
 
 
 def bound(ks, step=0.02, inner=200_000, seed=0):
-    """P78 (59)-(60): delta_n(k), delta_d(k) and the bound on |rho_0(k) - r*| (inf where delta_d >= B); outer x by
+    """delta_n(k), delta_d(k) and the bound on |rho_0(k) - r*| (inf where delta_d >= B); outer x by
     trapezoid, inner expectations by Monte Carlo."""
     p = (norm.cdf(2) - norm.cdf(1)) * (norm.cdf(1) - 0.5) * 2 * (1 - norm.cdf(1))
     h0 = math.sqrt(math.log(2))                  # (59)'s h_0, with p the good event's probability

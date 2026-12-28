@@ -90,15 +90,15 @@ def drift_rates(sigma, axis, offsets, slope, tolerance, n, level, reps, rng):
 
 def nested_prediction(variances, widths):
     """The exact-empirical-mean nested model's covariance from the independent design's per-width ``variances``:
-    √(v_j v_l) √(n_min / n_max), i.e. s² / max(n_j, n_l) at v_j = s² / n_j (P28 eq. 12–13). A reference model to
-    compare measured contrasts against, not a derivation for trained observables (P28 Thm 6: it can fail)."""
+    √(v_j v_l) √(n_min / n_max), i.e. s² / max(n_j, n_l) at v_j = s² / n_j. A reference model to
+    compare measured contrasts against, not a derivation for trained observables (it can fail)."""
     v = np.asarray(variances, dtype=float)
     n = np.asarray(widths, dtype=float)
     return np.sqrt(np.outer(v, v) * np.minimum.outer(n, n) / np.maximum.outer(n, n))
 
 
 def control_adjust(values, controls, pilot):
-    """(Z, B): Z = Y − β_j·C_j per coordinate j on the seeds after the first ``pilot`` (P28 Thm 9), ``controls``
+    """(Z, B): Z = Y − β_j·C_j per coordinate j on the seeds after the first ``pilot``, ``controls``
     (seeds × k × r) with mean exactly 0, β_j the least-squares fit of the pilot's centred Y_j on its uncentred controls
     (their mean is known). Given the pilot, the rows of Z are iid with Y's mean and covariance (22)."""
     y = np.asarray(values, dtype=float)
@@ -111,7 +111,7 @@ def control_adjust(values, controls, pilot):
 
 
 def derivative_drift(D, K, z, tolerance, level=verdicts.LEVEL):
-    """Gate 2.1's TOST on U_s = −Σ_j w_j D_sj / κ_j (P28 eq. 66), w the OLS slope weights over ``z`` (Σw = 0, Σwz = 1)
+    """Gate 2.1's TOST on U_s = −Σ_j w_j D_sj / κ_j w the OLS slope weights over ``z`` (Σw = 0, Σwz = 1)
     and κ_j the seed-mean K_j plugged in: U is a fixed linear functional, so exact (`verdicts.interval`, n − 1 df), only
     given κ, and E U = τ only at κ̂ = κ. ``variance`` is v_τ; the seed count is `drift_count` at its square root, the
     exact-t form of N ≥ v_τ (z_{1−α} + z_{1−β/2})² / τ², adapted from (67) to TOST at a true slope 0."""

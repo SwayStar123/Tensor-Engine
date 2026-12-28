@@ -194,7 +194,7 @@ def _chi() -> Program:
 
 
 def _tilt(b: Builder, a, r: int, mu: int, j: int, j2: int) -> tuple[int, int, int]:
-    """ξ = −2aμj/r, ζ = 1 − 2aj²/r and 2a/r of the tilt of a Gaussian component c e^{−a H₁²} (p5e (41))."""
+    """ξ = −2aμj/r, ζ = 1 − 2aj²/r and 2a/r of the tilt of a Gaussian component c e^{−a H₁²}."""
     bb = b.mul(b.rat(2 * a), b.inv(r))
     return b.neg(b.mul(bb, b.mul(mu, j))), b.sub(b.rat(1), b.mul(bb, j2)), bb
 

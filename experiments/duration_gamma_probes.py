@@ -1,11 +1,11 @@
-"""Probes for the duration exponent of the tuned peak lr (todo P1.7; gpt-6-pro p23), on the sweep's run
+"""Probes for the duration exponent of the tuned peak lr (an unproved spectrum-endpoint theory), on the sweep's run
 (experiments/duration_gamma.py: model, data, schedule). (validation)
 
-``edge``: S = lambda_max(A^½ H A^½) in the Adam step metric A (p23 Lemma 9) on a held-out batch and the heavy-ball
-edge ratio r = eta_t S / b, b = 2 (1 + beta1) / (1 - beta1) (Theorem 2); also in the next step's metric.
-``spectrum --estimator lanczos``: q of the residual-weighted measure mu([0, x]) ~ x^q (Lemma 5.1) from Gauss quadrature
+``edge``: S = lambda_max(A^½ H A^½) in the Adam step metric A on a held-out batch and the heavy-ball
+edge ratio r = eta_t S / b, b = 2 (1 + beta1) / (1 - beta1); also in the next step's metric.
+``spectrum --estimator lanczos``: q of the residual-weighted measure mu([0, x]) ~ x^q from Gauss quadrature
 of G(t) = g~' exp(-2 H~ t) g~ = -dR/dt ~ t^-(q+1) (R itself needs H~^-1 g~, which quadrature resolves poorly near 0),
-with the held-out halves' noise subtracted; frozen metric (Lemma 6.4).
+with the held-out halves' noise subtracted; frozen metric.
 ``spectrum --estimator dynamics``: L = L_inf + C t^-q fitted to a constant-lr run (--lr-factor x peak)
 at batch --batch-factor x batch (nonlinear flow; low noise only when the batch factor is large).
 
@@ -333,9 +333,9 @@ def on_window(record, points=32):
 
 
 def summary(args):
-    """Across seeds, per dynamics run (``--out``: comma-separated files): q's t interval and p23 Theorem 5's gamma over it
+    """Across seeds, per dynamics run (``--out``: comma-separated files): q's t interval and `gamma_of_q` over it
     for every schedule. The window is the sweep's own lr time, t = 2^k I_s T at the tuned peaks k of --horizons. Then the
-    collapse check: Theorem 5's q is a property of the flow, so runs at other lrs or batches must give the same seed-mean
+    collapse check: q is a property of the flow, so runs at other lrs or batches must give the same seed-mean
     L(t); each pair's largest gap over the window is printed against the first run's drop across it."""
     groups = {}
     for path in args.out.split(","):

@@ -1,11 +1,11 @@
-"""Checks of p37 (gpt-6-pro's path-mix null sets: the amplitude cone K_amp and the two-cone statistic T± that gate
-1a.1's lack-of-fit test is moving to). Each line is one claim: VERIFIED / REFUTED / NOT CHECKED and its method.
+"""Checks of the path-mix null sets of release gate 1a.1's lack-of-fit test (the amplitude cone K_amp and the two-cone
+statistic T±; theorem and equation numbers are the paper derivation's, not formalised). Each line is one claim: VERIFIED / REFUTED / NOT CHECKED and its method.
 
-    python -m experiments.p37_checks
+    python -m experiments.path_mix_null_checks
 
 Exact claims are decided in exact rationals (`Fraction`) or outward interval arithmetic (`mpmath.iv`); the Monte Carlo
 lines are statistical consistency checks of a level (floats, three standard errors), not certificates. Lines marked
-"proof read" record the checker's reading of p37's argument; nothing is computed for them.
+"proof read" record the checker's reading of the derivation's argument; nothing is computed for them.
 """
 from fractions import Fraction
 import math
@@ -249,7 +249,7 @@ def geometric(gamma_num, gamma_den=1):
 
 
 U1 = [Fraction(1, 2 ** w) for w in range(5)]     # γ = 1, exact
-B_SCALAR = [1, -15, 70, -120, 64]                 # p37's annihilator of 1, u, u², u³ at γ = 1
+B_SCALAR = [1, -15, 70, -120, 64]                 # the annihilator of 1, u, u², u³ at γ = 1
 
 
 def scalar_contrast_sq(m):
@@ -343,7 +343,7 @@ def orthogonal_columns(u):
 
 
 def sign_numerator(u, kappa):
-    """β ↦ the sign numerator of ρ₂ (p37's (H₁₁ + √det H) x₂ − H₁₂ x₁ divided by the positive d₃ d₄ β⁴) for the
+    """β ↦ the sign numerator of ρ₂ ((H₁₁ + √det H) x₂ − H₁₂ x₁ divided by the positive d₃ d₄ β⁴) for the
     mean m(β)_w = Σ_j kappa_j (β u_w)^j at B = [P3 / |P3|, P4 / |P4|]. The coefficients that vanish by orthogonality
     (yᵢ below βⁱ, G₁₂'s constant) are checked to contain 0 and dropped."""
     p = orthogonal_columns(u)
@@ -419,7 +419,7 @@ def scalar_contrast_iv(m):
 
 
 def check_scalar_hull() -> Record:
-    """W = 5, K = 3, γ = 1, α = 1/2, S = 6, β̄ = 40: p37's three bounds at β = 40, and every singleton contrast over
+    """W = 5, K = 3, γ = 1, α = 1/2, S = 6, β̄ = 40: the derivation's three bounds at β = 40, and every singleton contrast over
     β ∈ [0, 40] above the mixture's (interval cover), so the mixture lies outside the singleton hull."""
     u = [iv.mpf(1) / 2 ** w for w in range(5)]
     q = [1 + 40 * x for x in u]

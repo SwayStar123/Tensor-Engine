@@ -1,7 +1,7 @@
 """Does the spectrum of SOAP's statistics explain its spread exponent? (diagnostic)
 
 `calculus.Rotated(spread=s)` models SOAP's drift: a step's rotated gradient spreads over fan^s
-coordinates per side (s ~ 0.5-0.65 measured, docs/findings.md). If the gradient covariance has a
+coordinates per side (s ~ 0.5-0.65 measured). If the gradient covariance has a
 power-law spectrum, the number of eigen-directions carrying the gradient grows as a power of width.
 This trains SOAP with Adam's rules (near-optimal at every width) and prints, for the hidden matrices,
 the participation ratio PR = (tr S)^2 / tr(S^2) of the EMA statistics S = L (left) and R (right),

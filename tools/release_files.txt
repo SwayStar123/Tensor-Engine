@@ -137,9 +137,8 @@ experiments/normalized_stream_transport.py
 experiments/onset_attainment.py
 experiments/optimum_power.py
 experiments/p06_jupiter.py
-experiments/p37_checks.py
-experiments/p38_checks.py
 experiments/paired_power.py
+experiments/path_mix_null_checks.py
 experiments/peff_hdit.py
 experiments/plot_lr_transfer.py
 experiments/position_correlation.py
@@ -209,6 +208,7 @@ experiments/router_gradient_alignment.py
 experiments/sde_post_filter.py
 experiments/sgd_adapter_onset.py
 experiments/sgd_onset_check.py
+experiments/sign_gate_checks.py
 experiments/sign_update_theory.py
 experiments/soap_spectrum.py
 experiments/soap_spread_theory.py

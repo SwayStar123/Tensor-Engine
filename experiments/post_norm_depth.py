@@ -1,4 +1,4 @@
-"""P420 B1: post-norm stacks (``x = LN(x + f(x))`` twice per block) along depth.
+"""Post-norm stacks (``x = LN(x + f(x))`` twice per block) along depth.
 
 python -m experiments.post_norm_depth [--seeds 5]
 

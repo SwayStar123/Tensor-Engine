@@ -1,4 +1,4 @@
-"""Miniature Kimi K3 replica (docs/research/frontier_kimi_k3.md), in plain PyTorch calling the engine's torch-level
+"""Miniature Kimi K3 replica (the *Kimi K3: Open Frontier Intelligence* report, arXiv:2607.24653), in plain PyTorch calling the engine's torch-level
 primitives so it traces through `tensor_engine.frontend` along width, depth and experts.
 
 Kept from the published model (scaled down; fixed sizes stay fixed: head dim, KV latent rank, short-conv kernel, top-k):

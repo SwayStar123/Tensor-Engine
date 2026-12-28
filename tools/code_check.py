@@ -154,8 +154,8 @@ RULES = {r.name: r for r in (
                            "overrides (the forward-state digest missed `Sub.GAIN`)"),
     Rule("user-vars-index", "`vars(m)[k]` on a user module misses a setting its class holds and raises a raw KeyError "
                             "(read_log)"),
-    Rule("ruff-F401", "CLAUDE.md 'no dead code': an unused import"),
-    Rule("ruff-F841", "CLAUDE.md 'no dead code': a local assigned and never read (often a forgotten check)"),
+    Rule("ruff-F401", "dead code: an unused import"),
+    Rule("ruff-F841", "dead code: a local assigned and never read (often a forgotten check)"),
     Rule("ruff-F811", "a def or import rebound before any read: the first is dead, and its callers silently get the "
                       "second (a second `solve._derive` made `derive` drop its optimizer)"),
 )}

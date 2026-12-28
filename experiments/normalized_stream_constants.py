@@ -1,7 +1,7 @@
-"""Explicit constants of the normalised-stream init transport bound (docs/research/normalized_stream.md, "Per-block
-moments" (item 3) and "Stream ε > 0" (P)): branch moments as numerical upper bounds (float64 Riemann sums, no interval
+"""Explicit constants of the normalised-stream init transport bound (the per-block moments, "item 3",
+and the stream ε > 0 per-block bounds, "(P)"): branch moments as numerical upper bounds (float64 Riemann sums, no interval
 arithmetic) over their reduction to chi^2 laws, then the closed-form per-block bounds. Nothing here is fitted or
-measured; ``python -m experiments.normalized_stream_constants`` prints the doc's values."""
+measured; ``python -m experiments.normalized_stream_constants`` prints the values."""
 from __future__ import annotations
 
 import argparse

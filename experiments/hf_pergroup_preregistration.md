@@ -89,7 +89,7 @@ ViT "other" is the **null role**: a 10-entry logit bias on balanced classes shou
 - **Null role:** ViT "other" gets a verdict like every role. If it is 2 or 3, every ViT verdict 2 or 3 is suffixed
   "(null fired)". A role's gain at w is "above null" iff g(r, w) > g(other, w) and all three g_s > 0. Llama has no
   null role; its gains carry no label.
-- An exponent verdict becomes a `docs/todo.md` theory item naming the role and the rules that set its step (lr, and
+- An exponent verdict becomes an open theory item naming the role and the rules that set its step (lr, and
   for ≥2-D roles weight decay). Nothing measured is fed back into the engine.
 
 ## Gap accounting (test loss, 3-seed mean ± range, paired-seed differences)

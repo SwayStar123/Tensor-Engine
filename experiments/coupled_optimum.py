@@ -612,7 +612,7 @@ def check_controls(record, controls):
 
 
 def difference_quotients(cube, grid, steps):
-    """(D, K), seeds x widths: P28 eq. (55)'s central differences D = (L(h) − L(−h)) / 2h, K = (L(h) − 2 L(0) + L(−h)) / h²
+    """(D, K), seeds x widths: the central differences D = (L(h) − L(−h)) / 2h, K = (L(h) − 2 L(0) + L(−h)) / h²
     of each seed's losses at the grid's centre (an odd, uniform grid), h = ``steps`` grid steps."""
     step, centre = grid[1] - grid[0], len(grid) // 2
     if len(grid) % 2 == 0 or not np.allclose(np.diff(grid), step) or steps > centre:
@@ -838,7 +838,7 @@ def render_combinations(result):
         "(eq. 66), the t power rule at U's measured spread (exact only at kappa-hat = kappa); h: the finite-difference "
         "step of D, K, in grid steps. Control init: role norms of the init, exact mean 0. v: the per-seed variance of "
         "the statistic; information = tau^2 / v; cut "
-        f"= v_baseline / v (P28 eq. 43); count ratio = N_baseline / N. {coupled_widths.ESTIMATE}.", "",
+        f"= v_baseline / v (N ∝ 1 / information); count ratio = N_baseline / N. {coupled_widths.ESTIMATE}.", "",
         coupled_widths.gate_table(result["gate"], ("independent", "none", "per-seed")), "",
         "Ranked against the gate's count of the same design and control (N_gate / N; above 1: fewer seeds):", "",
         coupled_widths.table(["design", "control", "ranking"], ranking(result["combinations"])), "", *notes])

@@ -1,4 +1,4 @@
-"""A branch's review verdict as a GitHub commit status on its exact head sha (CLAUDE.md, "A separate agent reviews").
+"""A branch's review verdict as a GitHub commit status on its exact head sha (a separate agent reviews every change before it merges).
 
     python tools/verdict.py post SHA success|failure --task ID --branch BRANCH [--context te/statement-review]
 

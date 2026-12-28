@@ -1,8 +1,8 @@
-"""gpt-6-pro's p38 (MNAR-robust sign gates for gate 2.1) checked: its exact claims in rational arithmetic and its proofs'
-finite steps exhaustively, then the power of its Bonferroni sign box gate (Theorem 6) and of its joint sign-flip
+"""Checks of the sign gates for release gate 2.1 that stay valid when losses are missing not at random: the exact claims
+of their paper proofs (not formalised; theorem numbers are theirs) in rational arithmetic, the finite steps exhaustively, then the power of its Bonferroni sign box gate (Theorem 6) and of its joint sign-flip
 refinement (Theorems 12-13) against #148's t-reach (`t_reach`) on gate 2.1's calibration laws.
 
-``python -m experiments.p38_checks [--reps N]``. Measurement simplification (stated): the compared seeds' block is W's
+``python -m experiments.sign_gate_checks [--reps N]``. Measurement simplification (stated): the compared seeds' block is W's
 registered 7-point grid at every width (no seed 1, no extension); a diverged run is an unrestricted completion."""
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ LAW_OFFSETS = tuple(coupled_optimum.law_offsets())
 
 
 def not_a_knot(grid):
-    """p38's object, the not-a-knot spline's cardinal pieces on ``grid``: pieces × ascending power × points."""
+    """The proofs' object, the not-a-knot spline's cardinal pieces on ``grid``: pieces × ascending power × points."""
     return CubicSpline(grid, np.eye(len(grid))).c[::-1].transpose(1, 0, 2)
 
 
@@ -317,7 +317,7 @@ def observed_contrasts(basis, losses):
 def t_reach(losses, tau):
     """#148's gate 2.1 on fully observed blocks: per width `verdicts.argmin_reach` (t's only, slope and gaps at LEVEL /
     (2W) each) toward each side, the OLS-weighted bounds within ±``tau`` (TOST); a diverged run or no interior minimum
-    fails. The shipped interpolant, not p38's not-a-knot spline: their argmins agree on the cubic laws only."""
+    fails. The shipped interpolant, not the proofs' not-a-knot spline: their argmins agree on the cubic laws only."""
     if not np.isfinite(losses).all():
         return False
     z = np.log2(WIDTHS) - np.mean(np.log2(WIDTHS))

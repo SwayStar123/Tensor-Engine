@@ -115,10 +115,11 @@ numbers reproduced bit for bit.
 ## Amendment 3 after the PR #423 review (2026-11-23; criteria in `AMENDED_3`)
 
 Registered text above and below is kept as registered; where it differs from this section, this section is current.
-- Theory statements superseded by `docs/research/adam_eps_duration.md` (its T3 replaces the "(ii)", "T4", "T4a",
-  "T4d" cited in Round 4): no loss-optimal eps* or lr* along D is derived (the quadratic-toy rates are withdrawn); the
-  paper rule's ODE* value is a D -> infinity limit, not a predicted plateau at these sizes; sqrt(v_hat) ~ D^0 needs the
-  path-averaged second moment to carry no D power.
+- Theory statements superseded by a later derivation (not formalised), which replaces the "(ii)", "T4", "T4a", "T4d"
+  cited in Round 4: no loss-optimal eps* or lr* along D is derived (the quadratic-toy rates are withdrawn); the paper
+  rule's ODE* value (the loss of its D -> infinity limit, a bias-corrected heavy-ball gradient flow independent of D, B
+  and sigma) is not a predicted plateau at these sizes; sqrt(v_hat) ~ D^0 needs the path-averaged second moment to carry
+  no D power.
 - The weak family is realised approximately (only the label-noise part of the toy's noise is held fixed), and the
   invariance along D at fixed B is a limit statement. So "verify the invariance" and "the invariance holds" above
   read: C measures the finite-size departure from it on an approximate family.
@@ -172,7 +173,7 @@ the referee derivation's (ii), T4 and its prediction table.
 ## Round 4 results (preregistration and constants committed at 0760435 before the runs)
 
 `--stage eps_dominant`, `nonlinear`, `joint`: 164 s, 136 s, 1070 s. Seeds 400..404, 4 dof, SE = max(seed, null). The
-derivation cited above is `docs/research/adam_eps_duration.md`; its T3 is the "(ii)" and "T4" of this section. Every gate is
+later derivation of Amendment 3 replaces the "(ii)" and "T4" of this section. Every gate is
 reported as registered. Eight did not pass: P1, N1 (one of 12), N2 (three groups), J1 (B x1, B x4) and J2 (INVALID).
 - **P1 FAIL, P2 PASS, P3 PASS** (linear, eps x 16, measured log2 rho_b +4.64). Tail-loss D-slope over D x{4,16,64}:
   paper -0.062 (SE 0.002), resolved from the registered 0; engine -0.913 (SE 0.011). log2 (paper loss / ODE*'s) at D

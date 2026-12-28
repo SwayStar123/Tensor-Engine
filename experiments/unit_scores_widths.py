@@ -1,4 +1,4 @@
-"""The `unit_scores` puzzle (docs/todo.md P0.5): independent Q/K, head_dim growing, scores required to be unit at init.
+"""The `unit_scores` puzzle: independent Q/K, head_dim growing, scores required to be unit at init.
 
 Question: the limit seemed to say the scores grow ~ r^(1/2) at step 2, while finite width showed no growth up to r = 64.
 This script measures, at finite width (float64, `GraphModel` + `EngineOptimizer` with the engine's own rules) and in the

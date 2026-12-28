@@ -24,7 +24,7 @@ drifts? μP (TP5 Table 3) is the width baseline.
 
 ## Engine version
 
-The sweep runs on `cl-hdit` at the commit after task 48 item 1 (the merge / split derivation) lands. Before the first
+The sweep runs on the HDiT branch at the commit after the merge / split derivation (task 48 item 1) lands. Before the first
 sweep run, the change log records that commit, its `tensor_engine/` tree hash and `engine.txt` (rule table, stated
 assumptions, coupled entries); the 5cce0bd description below was then replaced by that table and the conditions and
 the engine-vs-μP differences are rechecked against it. The sweep starts after task 48 item 2's coordinate check has
@@ -163,7 +163,7 @@ coordinate x is the number of doublings of its grown axes from the proxy (equal 
 
 **A failure** is an engine finding to diagnose, never a reason to re-tune: the coordinate check along the failing
 sweep's axes (`experiments/coord_check_axes.py`) and `validate.module_conformance` at the failing condition, recorded
-in `docs/findings_log.md`. A rule changes only after a derivation, and is then validated by a new pre-registered sweep.
+as a finding. A rule changes only after a derivation, and is then validated by a new pre-registered sweep.
 
 ## Budget
 
@@ -177,7 +177,7 @@ proxy's 53 s.
   per arm at each target: 29.0 core-hours idle, 7.2 h wall at 4 runs.
 - **Worst case** (every grid extended 4 times and shifted twice, 3 transfer seeds per arm everywhere): 54.8
   core-hours, 13.7 h; the extension and shift caps bound it.
-- **Budget rule (time only, fixed now).** 8 h of wall time at 4 runs (the lead's allowance on this shared box) is
+- **Budget rule (time only, fixed now).** 8 h of wall time at 4 runs (the allowance on this shared box) is
   32 core-hours at load factor f = the median seconds of the non-diverged runs of the proxy's seed-1 grids (including
   their extensions) / 53, written to the results once, before any non-proxy run. Drops follow gating status, never
   a gated sweep: if f > 1.10, μP runs seed 1 only (27.2 core-hours); if f > 1.18, SP- and μP-transfer points also
@@ -243,12 +243,12 @@ proxy's 53 s.
   `optimum_shift`, `finite`, `fmt`, `span`, `check_adamw_executable`, `width_role`, `tree_hash`, ...), `gate` is split
   into `_verdict` / `_engine_noise` / `engine_verdict`, and the images are held as uint8 and converted per batch
   (identical values, a quarter of the memory per worker).
-- 2026-11-01, engine pin, before any sweep run: `cl-hdit` at b9386fae6 (`tensor_engine/` tree
+- 2026-11-01, engine pin, before any sweep run: the HDiT branch at b9386fae6 (`tensor_engine/` tree
   8c8a75364c8c24c6914ffd9eb662038a3a7d28505a20dda9920bd7a202a6965d, the tree the four-axis coordinate check ran on at
   ab7f8b4b2; its verdicts are in the 2026-10-31 HDiT merge / split finding). `engine.txt` sha256
   c331365ab926dae5672e0aaca3d4dc7901835128052cd336cb1ec9587ad121a2. The 5cce0bd descriptions (proxy, coupled entries,
   engine vs μP) are replaced by the pinned engine's. The engine fix was still under review at pin time; the analysis
-  reports whether the final head of `cl-hdit` derives the same `engine.txt` for this trace.
+  reports whether the branch's final head derives the same `engine.txt` for this trace.
 - 2026-11-01, before any sweep run: the pin line's promise is carried out by `python -m experiments.hdit_transfer engine
   --out <results dir>`, which derives `engine.txt` at the current tree and prints, per section, "identical" or the diff
   from the pinned one, with both tree hashes; no analysis step reads it.
@@ -256,7 +256,7 @@ proxy's 53 s.
   A container restart killed the sweep at about 07:21; it resumed at 09:04 from the saved runs, same commit (no run
   file was partial: they are written atomically). The proxy's load factor was 1.454 (4 workers beside other jobs), so
   both budget drops applied: μP ran seed 1 only, and SP- / μP-transfer points 1 seed. `hdit_transfer engine` at the
-  final head of `cl-hdit` (tree 42115c78): every rule section of `engine.txt` identical to the pin; the Stated list
+  branch's final head (tree 42115c78): every rule section of `engine.txt` identical to the pin; the Stated list
   differs in two entries (the grown-starts text reworded; "inits held on joint rays" added).
 - 2026-11-06, after the sweep (task 84): the range rules are replaced by the calibrated tests of
   `experiments/verdicts.py` (release PROTOCOL "Paired verdicts"), and `analyze` now judges these runs by them.
@@ -276,7 +276,7 @@ proxy's 53 s.
     seeds after seed 1 (2, 3 here; 2..n+1 sequentially), pairing on the seeds both rows ran; μP's one seed is seed 1,
     so its tuned row and "Tuned engine vs tuned μP" do not exist. With both budget drops (this sweep's), Engine vs
     SP / μP transfer is unpaired and untested.
-  - The CPU results in `docs/findings_log.md` (2026-11-01) were judged under the range rule. The JUPITER bundle is
+  - The CPU results (2026-11-01) were judged under the range rule. The JUPITER bundle is
     registered with the calibrated tests before any run.
 - 2026-11-08, after the sweep, analysis only (no run or selection changes): the engine verdict's residual-SE drift
   test (`verdicts.drift_fixed` / `drift_negative` on the seed-mean vertices) is removed; the verdict fails on an

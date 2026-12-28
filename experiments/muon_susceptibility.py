@@ -1,11 +1,11 @@
-"""Evidence for docs/research/adam_sde_theorem.md, Muon sections 5 and 6: the susceptibility J = E DPhi(G) of the
+"""Evidence on Muon's susceptibility: the susceptibility J = E DPhi(G) of the
 executed Newton-Schulz map Phi = `orthogonalise` under Gaussian noise G ~ N(0, Sigma) is not positive for every Sigma.
 
-    python -m experiments.muon_susceptibility cert                       # section 5 enclosures of L(eps0), ~5 min
-    python -m experiments.muon_susceptibility kgrid --draws 2000         # section 5 lambda_ts table (quick run)
+    python -m experiments.muon_susceptibility cert                       # enclosures of L(eps0), ~5 min
+    python -m experiments.muon_susceptibility kgrid --draws 2000         # lambda_ts table (quick run)
     python -m experiments.muon_susceptibility kgrid --draws 8000 --eps0 1e-5
     python -m experiments.muon_susceptibility kgrid --draws 200000 --eps0 1e-5 --deltas 0.1,0.01 --pathwise
-    python -m experiments.muon_susceptibility kron --draws 2000          # section 6 table (quick run)
+    python -m experiments.muon_susceptibility kron --draws 2000          # independent-entry and Kronecker Sigma (quick run)
 
 `cert` is rigorous interval arithmetic (mpmath.iv) on the shipped quintic; `kgrid` and `kron` are Monte Carlo through
 the shipped map.
@@ -261,12 +261,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--threads", type=int, default=2)
     sub = ap.add_subparsers(dest="command", required=True)
-    cert = sub.add_parser("cert", help="rigorous interval enclosure of L(eps0) (section 5)")
+    cert = sub.add_parser("cert", help="rigorous interval enclosure of L(eps0)")
     cert.add_argument("eps0", nargs="*", default=["1e-3", "1e-4", "1e-5", "1e-7"], help="decimal strings")
     cert.add_argument("--nx", type=int, default=100_000, help="pieces uniform in x on u <= 0.01")
     cert.add_argument("--nu", type=int, default=100_000, help="pieces uniform in u on [0.01, 8]")
     cert.set_defaults(run=run_cert)
-    kgrid = sub.add_parser("kgrid", help="lambda_ts along Sigma_delta, conditional reduction (section 5)")
+    kgrid = sub.add_parser("kgrid", help="lambda_ts along Sigma_delta, conditional reduction")
     kgrid.add_argument("--draws", type=int, default=50000)
     kgrid.add_argument("--eps0", type=float, default=0.0, help="0 is the exact eps -> 0 limit")
     kgrid.add_argument("--deltas", type=lambda t: [float(x) for x in t.split(",")],
@@ -275,7 +275,7 @@ def main():
     kgrid.add_argument("--fine", action="store_true", help="twice the s-grid (quadrature-error check)")
     kgrid.add_argument("--pathwise", action="store_true", help="plain pathwise draws instead (check on the reduction)")
     kgrid.set_defaults(run=lambda a: run_pathwise(a) if a.pathwise else run_kgrid(a))
-    kron = sub.add_parser("kron", help="independent-entry and Kronecker Sigma (section 6)")
+    kron = sub.add_parser("kron", help="independent-entry and Kronecker Sigma")
     kron.add_argument("--draws", type=int, default=200000)
     kron.add_argument("--eps0", type=float, default=1e-6)
     kron.add_argument("--only", default="", help="substring of the row label or shape")
