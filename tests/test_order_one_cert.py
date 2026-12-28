@@ -3,6 +3,8 @@ the ones `tools/order_one_cert/program.py` builds, and Window/Cert/*.lean are `g
 import re
 from pathlib import Path
 
+import pytest
+
 from tools.order_one_cert import generate
 from tools.order_one_cert.program import DEFS, lean_def
 
@@ -16,6 +18,7 @@ def test_integrand_programs_match_the_generator():
         assert lean_def(name, doc, prog) + "\n" in text, name
 
 
+@pytest.mark.generated("window certificate")
 def test_certificate_files_are_current():
     assert generate.stale() == []
 

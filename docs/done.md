@@ -1,4 +1,17 @@
 # Done
+- **`param_geometry` read once per graph state (2026-12-25).** `parameterize` re-read it outside any memo scope. Kept on the
+  graph, keyed on its whole state, logs replayed. Golden shards identical; DeepSeek-V4.1 1052 → 684 s, Kimi-K3 174 → 117 s (4-core VM).
+- **Train landing time (2026-12-27).** Train D0 spent 5 h after its 4:44 run re-running master files and scanning
+  prefixes linearly, and ended in a 'combination' stop on stale generated files. `tools/train.py` now: a
+  `generated`-marked preflight per branch alone on master and on the combined tree (`tools/regen.py --stale` reruns only
+  the generators of failed checks, never a golden), one parallel blame run of each failure's unit (train, each branch
+  alone, master; a twice-failed master node joins that sha's baseline) with prefix bisection as the fallback, the
+  tables' readers rerun on the landing commit, and a re-squash onto a moved master (land.py's rule).
+- **Resumable train runner (2026-12-25).** `tools/train.py` replaces `tools/land.py`: a systemd unit (state in
+  ~/train/N) that squashes reviewed branches (`tools/verdict.py` statuses), verifies once with checkpointed verdicts
+  (`tests/verdicts.py`: `--resume-from` after a box stop), excepts `tests/known_reds.txt`, and lands with its own
+  commit of generated files and the run's tables. The hour gate reads the measured wall time, not the replay (2.3x
+  low).
 - **torch 2.16 and LARS / LAMB first steps (2026-12-23).** torch 2.16 has no Python Meta kernel for add / mul, so every
   width-limit expansion raised; the engine now replaces only Python ones. `drawn_action` executed a weight-relative
   wrapper without its weight (`step_constants` raised for LARS and LAMB); it now draws the inner transform.
@@ -3206,6 +3219,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
   regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- **AutoP differential defects (2026-12-24).** Per-comparison non-lazy exemption (`solve._build_rows`), no O(1) row on a
+  free multiplier's placement-dependent tensors (`Graph.factor_interior`), a routed group's coherent member sum over its
+  active members (`grouped.SPARSE_MEMBERS`), a factor a parameter absorbs maximised with its init and no step cap on
+  the output between (`Graph.factor_absorbers`), every non-failed desideratum member stated.
 - ATen lowering I1 (2026-12-22): a traced call no frontend arm reads is lowered to Core ATen on each build's recorded
   operands (`aten_lowering`) and read as one term: registry activations by their ATen key, `SCALAR` definitions over
   existing leaves (each value/VJP spot-checked), Scalar literals; reductions (`REDUCTIONS`: amin = −amax(−x), var over
@@ -3278,3 +3295,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Fixed-memory covariance at the dominant moment (T07 rule A).** `prepare` reads Gamma = 2(u - b + s) - v, so the
+  mean-dominated rows match on the family: 740 golden refusals become lr = Delta B D^-1 rows (joint where the noise
+  response is nonzero, drift-only under `COVARIANCE_BOUND` where it vanishes, diffusion refused there); the readout
+  filter's sum is certified at the mean state. Proofs: `Proofs/Core/TimeProgramMean.lean`; claim
+  `sde_fixed_integrated_covariance` restated. 3,544 underived rows unchanged (todo O10).
+- **Certificate trust boundary (2026-12-25).** The core's verdict is prefix-closed (`verdict_prefix`) over the lex
+  order it derives from the op lines (`Cert.objective`; the `order` line is gone, an unjustified pin stays an
+  objective), so a certified value is the only lex maximum (`certified_unique`); `var` lines naming no exponent of the
+  graph are refused (`Cert.varFault`), unset init coherence is undecided, a given exponent reads `given` and is echoed
+  by each step holding it. The `point` line is bound and `check` refuses a value other than the engine's. Strict:
+  71 → 67 of 355 (four sat behind an uncertified earlier step). Duplicate `structures` / `activation_alignments`
+  entries are refused. A graph exponent with no `var` line is refused (`Cert.unnumbered`, `Divisor.absent`; the op line
+  says whether its parameter is trained). The library carries its sources' digest (`core_sources`); `core` loads no
+  other and the disk cache keys on it. What an op adds is read from its program (`Core/Sums.lean`), never sent.
+  A noise source (the op line's `noise`) is refused, its draw and the trained scales required as variables.
