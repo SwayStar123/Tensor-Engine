@@ -58,7 +58,7 @@ MATH_CONSTANTS = {"math.pi", "math.e", "math.tau", "math.inf", "math.nan"}
 ROLE = re.compile(r"(attn|attention|embed\w*|wte|wpe|lm_head|head|heads|norm|ln_?\w?|layernorm|mlp|ffn|fc|proj|"
                   r"[qkvo]_proj|qkv|query|key|value|router|gate|experts?|up|down|readout|unembed|bias|weight|"
                   r"c_attn|c_proj|c_fc)\d*")         # one dotted component of a parameter or module name
-BUDGET = re.compile(r"#\s*budget:.*\bfindings (\d{4}-\d{2}-\d{2})\b")  # a stated approximation budget: its finding
+BUDGET = re.compile(r"#\s*budget:.*\bmeasured (\d{4}-\d{2}-\d{2})\b")  # a stated approximation budget: its finding
 BOUNDARY = re.compile(r"#\s*boundary:\s*float(?:\s*—|\s+-)\s+(.+)")
 NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buffers"}
 READ_LOG_FORMS = {"__dict__", "_args", "_kwargs", "raw_modules"}     # attributes that reach around the read log
@@ -1689,7 +1689,7 @@ def literal(project: Project, src: Source, node) -> bool:
 
 def parameter(project: Project, src: Source, b: Binding, tolerance: set) -> bool:
     """A constant the test also computes with (read outside the tolerance), or a `# budget:` constant: a stated
-    approximation budget citing a dated finding (the maintainers' tests check that the entry names it)."""
+    approximation budget citing the date it was measured (the maintainers' tests check that date's entry names it)."""
     if isinstance(b.node, ast.Name) and BUDGET.match(src.comments.get(b.node.lineno, "")):
         return True
     return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n not in tolerance and n.id == b.node.id

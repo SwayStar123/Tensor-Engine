@@ -30,7 +30,7 @@ def findings_by_date() -> dict[str, str]:
 
 
 def uncited_budgets(sources: dict[str, str], findings: dict[str, str]) -> list[str]:
-    """`path: NAME (findings DATE)` for each `NAME = ...  # budget: ...` (`code_check.BUDGET`) whose cited entry does not
+    """`path: NAME (measured DATE)` for each `NAME = ...  # budget: ...` (`code_check.BUDGET`) whose cited entry does not
     name it."""
     found = []
     for path, text in sources.items():
@@ -39,19 +39,19 @@ def uncited_budgets(sources: dict[str, str], findings: dict[str, str]) -> list[s
             assignment = re.match(r"\s*([A-Za-z_]\w*)\s*(?::[^=]*)?=", name)
             cited = BUDGET.match("#" + comment)
             if assignment and cited and not re.search(rf"\b{assignment.group(1)}\b", findings.get(cited.group(1), "")):
-                found.append(f"{path}: {assignment.group(1)} (findings {cited.group(1)})")
+                found.append(f"{path}: {assignment.group(1)} (measured {cited.group(1)})")
     return found
 
 
 def test_uncited_budgets_fires_on_an_entry_not_naming_the_budget_and_passes_one_that_does():
     findings = {"2026-11-06": "## 2026-11-06 - the SIGNAL_BUDGET error\n"}
-    assert uncited_budgets({"t.py": "SLACK = 0.1  # budget: error (findings 2026-11-06)\n"}, findings) == [
-        "t.py: SLACK (findings 2026-11-06)"]
-    assert uncited_budgets({"t.py": "SIGNAL_BUDGET = 0.1  # budget: error (findings 2026-11-06)\n"}, findings) == []
+    assert uncited_budgets({"t.py": "SLACK = 0.1  # budget: error (measured 2026-11-06)\n"}, findings) == [
+        "t.py: SLACK (measured 2026-11-06)"]
+    assert uncited_budgets({"t.py": "SIGNAL_BUDGET = 0.1  # budget: error (measured 2026-11-06)\n"}, findings) == []
 
 
 def test_every_budget_names_itself_in_its_cited_finding():
-    """`code_check` accepts a `# budget:` constant citing a dated finding; the entry must name the constant."""
+    """`code_check` accepts a `# budget:` constant citing the date it was measured; that date's findings entry must name the constant."""
     tracked = subprocess.run(["git", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True,
                              check=True).stdout.split()
     sources = {path: (ROOT / path).read_text(encoding="utf-8") for path in tracked}

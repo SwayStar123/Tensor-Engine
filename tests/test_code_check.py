@@ -528,14 +528,14 @@ CASES = [
      "from tests import bands\nfrom tensor_engine.sampling import draw\nBAND = 0.05\ndef test_x(xs):\n"
      "    assert abs(draw() - 1) < BAND * xs.mean() + bands.mean(xs)\n    assert abs(draw()) < BAND * xs.max()\n",
      "import math\nfrom tensor_engine.sampling import draw, step\nB1 = 0.9\nUNVERIFIED_SIGNAL_BUDGET = 0.1  # budget: "
-     "engine error (findings 2026-11-06)\ndef test_x(xs):\n    bound = (1 - B1) / math.sqrt(xs.mean())\n    step(B1)\n"
+     "engine error (measured 2026-11-06)\ndef test_x(xs):\n    bound = (1 - B1) / math.sqrt(xs.mean())\n    step(B1)\n"
      "    assert abs(draw()) <= bound\n    assert abs(draw() - 1) <= UNVERIFIED_SIGNAL_BUDGET * xs.mean()\n"
      "    assert abs(draw() - 1) <= UNVERIFIED_SIGNAL_BUDGET\n"),
-    ("bare-tolerance", "tests/test_a.py",             # a budget cites a dated finding
+    ("bare-tolerance", "tests/test_a.py",             # a budget cites the date it was measured
      "from tests import bands\nfrom tensor_engine.sampling import draw\nSLACK = 0.1  # budget: engine error, underived\n"
      "def test_x(xs):\n    assert bands.mean(xs) + SLACK * xs.mean() > abs(draw() - 1) and draw() > 0\n",
      "from tests import bands\nfrom tensor_engine.sampling import draw\n"
-     "UNVERIFIED_SIGNAL_BUDGET = 0.1  # budget: engine error (findings 2026-11-06)\ndef test_x(xs):\n"
+     "UNVERIFIED_SIGNAL_BUDGET = 0.1  # budget: engine error (measured 2026-11-06)\ndef test_x(xs):\n"
      "    assert bands.mean(xs) + UNVERIFIED_SIGNAL_BUDGET * xs.mean() > abs(draw() - 1) and draw() > 0\n"),
     ("bare-tolerance", "tests/test_a.py",             # 2 x a standard error, a slack factor, divisor or exponent on a band
      "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs, se):\n"
