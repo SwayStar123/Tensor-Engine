@@ -10,12 +10,6 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
 
 
-def _model(graph, base, seed):
-    d = derive_for(graph, ADAM)
-    torch.manual_seed(seed)
-    return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {})).double()
-
-
 def _rho(t, T):
     """The mean cosine of two positions' features over the Gram of a batch, (batch, T, ...)."""
     f = t.double().reshape(t.shape[0], T, -1)
@@ -41,8 +35,11 @@ def _attention():
 def _measure(graph, base, T, batch, names, statistic, seeds):
     """``statistic`` of each named tensor per seed, and the model's (rms, rho) predictions."""
     draws = {name: [] for name in names}
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
     for seed in range(seeds):
-        model = _model(graph, base, seed)
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, rules, Shape(base, {"width": 1.0}, {})).double()
         gen = torch.Generator().manual_seed(100 + seed)
         ids = torch.randint(0, base["vocab"], (batch, T), generator=gen)
         with torch.no_grad():

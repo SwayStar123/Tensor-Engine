@@ -3,12 +3,15 @@ verdict holds only for the statements Lean judged, and the check of the core's c
 refuses planted faults."""
 from dataclasses import replace
 
+import pytest
+
 from tensor_engine.claims import CLAIMS, credit
 from tensor_engine.verification import CREDITED
 from tests.lean_runner import failure, lake, lean_file, requires_lean
 from tools import formalization_map as fmap
 
 
+@pytest.mark.generated("claim credit")
 def test_the_credit_file_is_current():
     assert fmap.CREDIT.read_text(encoding="utf-8") == fmap.credit_text(credit.TOTAL), (
         "stale: python -m tools.formalization_map --credit")
