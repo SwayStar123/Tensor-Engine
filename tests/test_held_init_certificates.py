@@ -15,7 +15,6 @@ from tensor_engine.assumptions import Decision, NotMaximal
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, prenorm_attention_block
 from tensor_engine.validate import BATCH, SEQ, measure
-from tests.cached import cache
 from tests.derivation_grid import ASSUMPTIONS
 
 HELD = "inits held on joint rays"
@@ -34,23 +33,15 @@ def rules(d) -> dict:
 
 def unchecked(monkeypatch, make, optimizer, **kwargs):
     """The derivation with the held inits not floated (the engine before the check)."""
-    with monkeypatch.context() as patch:
-        patch.setattr(solve, "_float_held", lambda rows, branches, variables, order, axes, pins, inits, *rest:
-                      solve.HeldCheck(tuple(axes), tuple(inits), unchecked="disabled"))
-        return derive_for(make(), optimizer, **kwargs)
+    monkeypatch.setattr(solve, "_float_held", lambda rows, branches, variables, order, axes, pins, inits, *rest:
+                        solve.HeldCheck(tuple(axes), tuple(inits), unchecked="disabled"))
+    return derive_for(make(), optimizer, **kwargs)
 
 
-def given(d) -> Assumptions:
-    """Give the derived built shares and grown starts as constants that do not move with an init."""
+def given(make, **kwargs) -> Assumptions:
+    """The built shares and grown starts ``make``'s derivation derives, given: constants that do not move with an init."""
+    d = derive_for(make(), ADAM, **kwargs)
     return Assumptions(propagation=d.assumptions.propagation, grown_starts=d.assumptions.grown_starts)
-
-
-@cache
-def _clean_pair(make):
-    """The clean derivations with computed and supplied constants, before any checker is patched."""
-    d = derive_for(make(), ADAM)
-    assumptions = given(d)
-    return d, assumptions, derive_for(make(), ADAM, assumptions)
 
 
 # deep_transformer's restricted multiplier (scores: width) is pinned at 0 by Graph.along, at its width rule on a joint
@@ -58,7 +49,8 @@ def _clean_pair(make):
 @pytest.mark.parametrize("make, rays", [(hourglass, RAYS), (deep_transformer, ())])
 def test_held_inits_proved_maximal_are_not_stated(monkeypatch, make, rays):
     """The floated atlas takes every returned rule: the statement is gone at every held init, no rule changes."""
-    _, assumptions, d = _clean_pair(make)
+    assumptions = given(make)
+    d = derive_for(make(), ADAM, assumptions)
     check = d.held_check
     assert d.held_inits and d.held_maximal == d.held_inits and not check.unchecked and check.held is None
     assert not [s for s in d.stated if s.name == HELD] and not held_stated(d)
@@ -79,7 +71,7 @@ def test_held_inits_proved_maximal_are_not_stated(monkeypatch, make, rays):
 
 def test_a_check_missing_a_held_init_proves_none(monkeypatch):
     """A check whose floated rules lack one held init's sigma does not cover it: no held init is proved maximal."""
-    _, assumptions, _ = _clean_pair(hourglass)
+    assumptions = given(hourglass)
     original = solve._float_held
 
     def dropping(*args):
@@ -95,12 +87,12 @@ def test_a_check_missing_a_held_init_proves_none(monkeypatch):
 def test_constants_derived_at_the_held_inits_keep_them_stated(make):
     """Derived, the built shares (and deep_transformer's grown starts) would move with floated inits: no atlas is
     floated (it could prove nothing) and the statement stays."""
-    d, _, supplied = _clean_pair(make)
+    d = derive_for(make(), ADAM)
     check = d.held_check
     assert "the built shares are derived at the held inits" in check.unchecked
     assert check.floated is None and check.held is None
     assert not d.held_maximal and held_stated(d) == set(d.held_inits)
-    assert rules(d) == rules(supplied)
+    assert rules(d) == rules(derive_for(make(), ADAM, given(make)))
 
 
 def two_branch() -> Graph:
@@ -123,13 +115,8 @@ def gaps(d) -> list:
     return [issue for issue in d.issues if isinstance(issue, NotMaximal) and "held on the joint rays" in issue]
 
 
-@pytest.fixture(scope="module")
-def branch_constants():
-    return given(derive_for(two_branch(), ADAM, init=INIT))
-
-
 @pytest.mark.parametrize("optimizer", [None, SGD, ADAM])
-def test_a_held_init_below_the_joint_maximum_stays_stated_with_its_gap(optimizer, branch_constants):
+def test_a_held_init_below_the_joint_maximum_stays_stated_with_its_gap(optimizer):
     """With the built shares given, the floated atlas proves W's held init below the joint maximum: a `NotMaximal`
     with the gap. Derived, they would move with W's init: no atlas is floated and there is no gap."""
     def run(assumptions):
@@ -139,7 +126,7 @@ def test_a_held_init_below_the_joint_maximum_stays_stated_with_its_gap(optimizer
     derived = run(Assumptions())
     assert derived.held_check.unchecked and derived.held_check.floated is None and not gaps(derived)
     assert held_stated(derived) == {"A", "B", "W"}
-    d = run(branch_constants)
+    d = run(given(two_branch, init=INIT))
     check = d.held_check
     assert not check.unchecked and check.inits == ("W",) and check.held is not None and not d.held_maximal
     assert held_stated(d) == {"A", "B", "W"}
@@ -154,7 +141,7 @@ def test_a_held_init_below_the_joint_maximum_stays_stated_with_its_gap(optimizer
         assert along.params["W"].sigma.get("t") == floated.at(rates) > returned.at(rates)
 
 
-def test_the_gap_executes(branch_constants):
+def test_the_gap_executes():
     """Through the shipped ops on the diagonal, orthogonal inits: W's output is Theta(1) at the floated init and
     vanishes by the gap at the held one (W's init moved by it, every other rule the diagonal's own).
 
@@ -162,7 +149,7 @@ def test_the_gap_executes(branch_constants):
     x seq rows of z is N(0, (s_A^2 + s_B^2) I_d); W square orthogonal keeps every norm times s_W^2. So W's output mean
     square is s_W^2 (s_A^2 + s_B^2) chi2_{N d} / (N d), and at independent seeds the ratio at r to the base is
     F(N d, N d) times r^(2 sigma_W + exponent of z's mean square): the band is its quantiles at ALPHA."""
-    d = derive_for(two_branch(), SGD, branch_constants, init=INIT)
+    d = derive_for(two_branch(), SGD, given(two_branch, init=INIT), init=INIT)
     assert not d.held_check.unchecked and gaps(d)
     rates = dict.fromkeys(d.held_check.axes, Fraction(1))
     gap = d.params["W"].sigma.at(rates) - d.held_check.floated["sigma[W]"].at(rates)
@@ -249,6 +236,7 @@ def test_certified_previous_solve_reads_let_the_held_inits_float(monkeypatch, op
     assert all(solve.same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
     before = unchecked(monkeypatch, attention_block, optimizer, assumptions=INIT_GRADS)
     assert rules(before) == rules(d) and held_stated(before) == set(d.held_inits)
+    monkeypatch.undo()
     monkeypatch.setattr(frozen_reads, "greatest", lambda *args: False)
     refused = derive_for(attention_block(), optimizer, INIT_GRADS)
     assert refused.held_check.reads == ("res",) and not refused.held_check.reads_certified
@@ -264,7 +252,7 @@ def test_uncertified_previous_solve_reads_keep_the_held_inits_stated():
     """attn_plain under independent activations (shares given): `frozen_reads.greatest` does not certify the reads (a
     desideratum reads the held divisor), so the atlas proves nothing and the statement stays at every held init."""
     independent = ASSUMPTIONS["indep_act_beta_half"]
-    shares = given(derive_for(attention_block(), ADAM, assumptions=independent))
+    shares = given(attention_block, assumptions=independent)
     d = derive_for(attention_block(), ADAM, replace(independent, propagation=shares.propagation,
                                                     grown_starts=shares.grown_starts))
     check = d.held_check
@@ -277,8 +265,7 @@ def test_certified_reads_give_no_gap():
     """prenorm_attention_block (ADAM, shares given): the reads are certified but the atlas at reads 1 moves past the
     returned rules. That relaxation's maximum need not be self-consistent: no `NotMaximal`, the statement stays.
     Executed: along joint rays a held init really is below the single-axis maximum (and above the relaxation's)."""
-    shares = given(derive_for(prenorm_attention_block(), ADAM))
-    d = derive_for(prenorm_attention_block(), ADAM, shares)
+    d = derive_for(prenorm_attention_block(), ADAM, given(prenorm_attention_block))
     check = d.held_check
     assert check.reads and check.reads_certified and not check.unchecked
     assert any(not solve.same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
