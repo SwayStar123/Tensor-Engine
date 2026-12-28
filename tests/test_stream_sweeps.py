@@ -449,17 +449,11 @@ def _form_reads(source: str) -> set[str]:
             return set()
         return set().union(*map(named, ast.iter_child_nodes(node)))
 
-    # Gather candidate reads in the same pass as bindings. Resolve aliases before inspecting either kind of match.
-    bindings, alternatives, candidates = [], [], []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             aliases |= {a.asname: aliases[a.name] for a in node.names if a.asname and a.name in aliases}
-        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            bindings.append((node.targets[0].id, node.value))
-        elif isinstance(node, ast.MatchOr):
-            alternatives.append(node)
-        elif isinstance(node, (ast.Call, ast.Compare, ast.MatchClass)):
-            candidates.append(node)
+    bindings = [(node.targets[0].id, node.value) for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)]
     grown = True
     while grown:        # a binding can name another: until no binding adds a class
         grown = False
@@ -474,9 +468,10 @@ def _form_reads(source: str) -> set[str]:
 
     def classes(pattern) -> set[str]:
         return named(pattern.cls) if isinstance(pattern, ast.MatchClass) else set()
-    both = {id(c) for node in alternatives if len(set().union(*map(classes, node.patterns))) == 2 for c in node.patterns}
+    both = {id(c) for node in ast.walk(tree) if isinstance(node, ast.MatchOr)
+            and len(set().union(*map(classes, node.patterns))) == 2 for c in node.patterns}
     found = set()
-    for node in candidates:
+    for node in ast.walk(tree):
         test = isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None))
         if test in ("isinstance", "issubclass"):
             reads = len(node.args) < 2 or len(named(node.args[1])) == 1
