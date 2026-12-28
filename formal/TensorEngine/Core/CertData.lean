@@ -18,6 +18,7 @@ import TensorEngine.Core.Selection
 import TensorEngine.Core.Sums
 import TensorEngine.Core.SliceParity
 import TensorEngine.Core.TermEvalApi
+import TensorEngine.Generated.Readings
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen
 import TensorEngine.Rules.Step
@@ -276,13 +277,6 @@ def unboundKey (c : Cert) (g : GOp) (fn : String) (f : Protocol.Fields) : Except
       if !(unknowns e).all (isVar c · (fun _ => true) t) then return some s!"the deviation of {t} reads another tensor"
   return Option.none
 
-/-- The fields of a call of op `g` with factor `factor` and activation alignment `aa`: whether its op selects
-    (`Lookup.selects` on the graph), its op's (the graph's), the certificate's assumptions, its own, its factor and
-    activation alignment. A field is read at its first entry: `selects` is the core's, whatever the rest set. -/
-def callFields (c : Cert) (g : GOp) (call : Call) (factor aa : String) : Protocol.Fields :=
-  ("selects", if Lookup.selects (produced c) g.ins g.encs then "1" else "0") ::
-    g.fields ++ c.assume.filter (·.1 != "aa") ++ call.fields ++ [("factor", factor), ("aa", aa)]
-
 /-- Parameter `n`'s transform descriptor: its last `xf` line's. -/
 def Cert.xfOf (c : Cert) (n : String) : Option Structure.Desc := (c.xfs.reverse.find? (·.1 == n)).map (·.2)
 
@@ -497,6 +491,27 @@ def fieldVars (v : String) : List Nat :=
     let ds := s.toList.takeWhile Char.isDigit
     if ds.isEmpty then Option.none else parseNatChars ds
 
+/-- Op `g`'s lookup read share (`Lookup.readShare`) at its input 0's encoding and its op line's counts on the ray
+    (`lookup_ids`, `lookup_uses`: the ids it reaches and an example's uses, trusted as the traced graph), its ids' law
+    stated for it where the share rests on it (`Lookup.needsLaw`); none: not decided. -/
+def Cert.readShare (c : Cert) (g : GOp) : Option Exp := do
+  guard (Lookup.selects (produced c) g.ins g.encs)
+  let enc ← g.encs.head?
+  let ids ← (Protocol.parseMono (Protocol.str g.fields "lookup_ids" "_")).toOption
+  let uses ← (Protocol.parseMono (Protocol.str g.fields "lookup_uses" "_")).toOption
+  let share ← Lookup.readShare enc ids uses
+  guard (!Lookup.needsLaw enc share || c.premised g.out Generated.uniformIdGrowth)
+  pure share
+
+/-- The fields of a call of op `g` with factor `factor` and activation alignment `aa`: whether its op selects
+    (`Lookup.selects` on the graph) and its read share where the core decides it (`Cert.readShare`), its op's (the
+    graph's), the certificate's assumptions, its own, its factor and activation alignment. A field is read at its first
+    entry: `selects` and a decided `read_share` are the core's, whatever the rest set. -/
+def callFields (c : Cert) (g : GOp) (call : Call) (factor aa : String) : Protocol.Fields :=
+  ("selects", if Lookup.selects (produced c) g.ins g.encs then "1" else "0") ::
+    ((c.readShare g).map fun e => ("read_share", e.toStr)).toList ++
+    g.fields ++ c.assume.filter (·.1 != "aa") ++ call.fields ++ [("factor", factor), ("aa", aa)]
+
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
     and its floored-divisor branch a stated premise. -/
@@ -529,7 +544,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
                 coherent := c.coreCoherent call.op, overlap := (c.coreOverlap call.op).isSome,
                 depth := DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry,
                 fixedAverage := c.coreAverage call.op,
-                floorPremised := c.floorPremised g f, meanZero := c.meanZero.getD call.op false })
+                floorPremised := c.floorPremised g f, meanZero := c.meanZero.getD call.op false,
+                readShare := (c.readShare g).isSome })
 
 /-- A regime read at an ordinary operand (none: the op's parameter). -/
 structure RegimeRead where
@@ -987,6 +1003,7 @@ def sameField (k v w : String) : Bool :=
     | "pin" | "pout" | "over" | "outsize" | "positions" | "action_positions" | "backward_action_positions"
     | "keys" | "queries" | "depth" | "size" | "top" | "rows" | "block" | "stack_depth" | "read_share"
     | "mean_collision" | "hidden_diagonal" | "targets" | "kernel" | "group" | "support" | "support_over"
+    | "lookup_ids" | "lookup_uses"
     | "memory" | "defect" | "copy_axis_size" | "routed_output" | "prd" => mono v w
     | _ => false
 

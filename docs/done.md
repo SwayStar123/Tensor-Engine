@@ -3300,3 +3300,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   says whether its parameter is trained). The library carries its sources' digest (`core_sources`); `core` loads no
   other and the disk cache keys on it. What an op adds is read from its program (`Core/Sums.lean`), never sent.
   A noise source (the op line's `noise`) is refused, its draw and the trained scales required as variables.
+- **Lookup read share decided by the core (2026-12-28).** `Cert.readShare` computes a lookup's `read_share` from the op
+  line's bound counts (`lookup_ids`, IdMap included; `lookup_uses`, batch removed) and its encoding's law, stating
+  `uniform id growth` only where shared ids' share falls; `readShare_sound` proves it the largest read row's share up to
+  constants, both sides. 7 step coefficients certified (mlp, lookup_mlp, gpt).

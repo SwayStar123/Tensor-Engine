@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
 from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
-                           SYMMETRIC_ACT_INPUT, Assumptions)
+                           SYMMETRIC_ACT_INPUT, UNIFORM_GROWTH, Assumptions)
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
@@ -895,6 +895,8 @@ def readings_lean() -> str:
             ",\n".join(f"  ({_string(n)}, {_strings(gates)})" for n, gates in decided) + "\n]\n\n"
             "/-- The premise under which a lower replay of a change may keep its attained terms only. -/\n"
             f"def noncancellingChange : String := {_string(NONCANCELLING_CHANGE_TERMS.name)}\n\n"
+            "/-- The premise a lookup's falling share of shared ids rests on (`Lookup.needsLaw`). -/\n"
+            f"def uniformIdGrowth : String := {_string(UNIFORM_GROWTH.name)}\n\n"
             "end TensorEngine.Generated\n")
 
 

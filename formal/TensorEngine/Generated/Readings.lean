@@ -1127,4 +1127,7 @@ def unattainedClaims : List (String × List String) := [
 /-- The premise under which a lower replay of a change may keep its attained terms only. -/
 def noncancellingChange : String := "change terms not anticorrelated"
 
+/-- The premise a lookup's falling share of shared ids rests on (`Lookup.needsLaw`). -/
+def uniformIdGrowth : String := "uniform id growth"
+
 end TensorEngine.Generated

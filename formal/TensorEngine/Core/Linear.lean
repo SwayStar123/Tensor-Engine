@@ -230,6 +230,8 @@ structure Own where
   accepts : String → Bool := fun _ => false
   /-- The core shows the op's writes mean zero given the earlier blocks (`Core/DepthTie.lean`). -/
   meanZero : Bool := false
+  /-- The core decides the op's lookup read share from its bound counts (`Cert.readShare`): the replay reads it. -/
+  readShare : Bool := false
 
 /-- Init coherence read where the core does not decide the op's (`Assumptions.init_coherent`: the engine's entry, or
     unset, which the engine resolves itself and no line may pass off as every sum incoherent). -/
@@ -261,7 +263,8 @@ def Env.tieDecided (env : Env) (own : Own) (how : Bool) : Option String :=
   else some "depth tying (Assumptions.depth_tied)"
 
 def Var.decided (env : Env) (own : Own) : Var → Option String
-  | .readShare => some "read_share (overlap.read_share)"
+  | .readShare => if own.readShare then none else
+    some "read_share (vocabulary.read_share: no bound lookup counts, or its ids' law not stated)"
   | .hiddenDiagonal => some "hidden_diagonal (keymask.hidden_diagonal)"
   | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
   | .rank => if own.rank then none else

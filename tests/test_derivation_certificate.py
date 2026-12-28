@@ -943,11 +943,12 @@ def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_the_for
     assert any(assumptions.RANDOM_FORWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
 
 
-def test_the_cores_lookup_encodings_are_the_engines():
-    """`Core/Lookup.lean`'s `encodings` are `param_geometry.LOOKUP_ENCODINGS`."""
+def test_the_cores_lookup_laws_are_the_engines():
+    """`Core/Lookup.lean`'s `laws` are `param_geometry.LOOKUP_ENCODINGS`, ids injective where two uses never collide."""
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Lookup.lean").read_text(encoding="utf-8")
-    listed = re.search(r"def encodings : List String := \[(.*?)\]", source).group(1)
-    assert set(re.findall(r'"([^"]+)"', listed)) == set(param_geometry.LOOKUP_ENCODINGS)
+    listed = re.search(r"def laws : List \(String × Bool\) := \[(.*?)\]\n", source).group(1)
+    laws = {encoding: injective == "true" for encoding, injective in re.findall(r'\("([^"]+)", (\w+)\)', listed)}
+    assert laws == {encoding: law.collision is None for encoding, law in param_geometry.LOOKUP_ENCODINGS.items()}
 
 
 @needs_core
@@ -1794,7 +1795,8 @@ def _stepped(optimizer=ADAM):
 @needs_core
 def test_step_coefficients_certify_at_the_rendered_rules_or_name_their_first_rejection():
     """Adam's lr and weight decay rest on the step claims alone; its eps on the gradient the backward rows rebuild; a
-    lookup's gradient reads the engine's `read_share`, which no core fact checker decides."""
+    lookup's gradient on the read share the core decides from its bound counts (`Cert.readShare`), which with its
+    shared ids' share falling rests on the uniform id law: unstated, the engine's share is read and refused."""
     derivation, emitted = _stepped()
     report, = certificate.check([emitted])
     rendered = parameterize(derivation, ADAM)
@@ -1806,8 +1808,13 @@ def test_step_coefficients_certify_at_the_rendered_rules_or_name_their_first_rej
     assert {"decay step stationarity", "decay equilibrium"} <= set(report.step_reads["wd", "W_h1"][1])
     assert "adam_damping" in report.step_reads["eps", "W_h1"][0]
     assert report.steps["grad", "W_h1"] == "certified"
-    assert report.step_blockers["grad", "W_in"] == ("read_share", True)
+    assert report.steps["grad", "W_in"] == "certified"
     assert report.steps["lr", "W_in"] == "certified"
+    counts = " lookup_ids=1 lookup_uses=1"
+    lines = [line.replace(counts, " lookup_ids=width:1 lookup_uses=width:1") for line in emitted.text.split("\n")]
+    assert sum(counts in line for line in emitted.text.split("\n")) == 1
+    falling = plants._checked(lines, frozenset(), rebound=True, of=lambda: emitted)
+    assert falling.step_blockers["grad", "W_in"] == ("read_share", True)
 
 
 @needs_core
