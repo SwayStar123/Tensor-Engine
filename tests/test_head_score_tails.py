@@ -31,18 +31,18 @@ CHANGE_ANGLES = 512     # midpoints over the polar angle of `_change_moment`
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
-def _heads(H, d, S, seed, identical=False):
-    """(q, k, v, b): per-head features (1, S, H, d) and a readout gradient (H, d)."""
-    gen = torch.Generator().manual_seed(seed)
-
-    def draw():
-        x = torch.randn(1, 1 if identical else S, H, d, generator=gen, dtype=D64)
-        return x.expand(1, S, H, d).clone()
-    return draw(), draw(), draw(), torch.randn(H, d, generator=gen, dtype=D64)
+def _feature(gen, H, d, identical=False):
+    x = torch.randn(1, 1 if identical else 2, H, d, generator=gen, dtype=D64)
+    return x.expand(1, 2, H, d).clone() if identical else x
 
 
 def _scores(q, k):
     return torch_ops.contract(q, k, 1, q.shape[-1] ** -0.5)
+
+
+def _head_scores(H, d, seed, identical=False):
+    gen = torch.Generator().manual_seed(seed)
+    return _scores(_feature(gen, H, d, identical), _feature(gen, H, d, identical))
 
 
 @functools.cache
@@ -109,7 +109,7 @@ def test_growing_heads_state_the_head_average_reading():
     assert d.forward["scores"].powers == ()
     heads = (10 ** 3, 10 ** 5)
     for H in heads:
-        ms = _scores(*_heads(H, 1, 2, 0)[:2])[0, 1, 0].pow(2).mean().item()
+        ms = _head_scores(H, 1, 0)[0, 1, 0].pow(2).mean().item()
         assert _allotted(len(heads)) <= _mean_square_cdf(ms, H, 1) <= 1 - _allotted(len(heads)), (H, ms)
 
 
@@ -123,7 +123,7 @@ def test_head_mean_square_converges_while_the_max_follows_the_product_law(d):
     tail = _allotted(2 * len(heads) * len(SEEDS))       # the mean square's and the max's check per H and seed
     for H in heads:
         for seed in SEEDS:
-            s = _scores(*_heads(H, d, 2, seed)[:2])[0, 1, 0]
+            s = _head_scores(H, d, seed)[0, 1, 0]
             ms = s.pow(2).mean().item()
             assert tail <= _mean_square_cdf(ms, H, d) <= 1 - tail, (H, seed, ms)
             top = s.abs().max().item()
@@ -142,21 +142,23 @@ def test_smallest_weight_over_heads_is_a_power_of_heads(d):
         return math.log1p(math.exp(_max_median(h, d, 2.0))) / math.log(h)
     assert abs(exponent(10 ** 9) - beta) < abs(exponent(10 ** 3) - beta)
     for seed in SEEDS:
-        q, k, _, _ = _heads(H, d, 2, seed)
-        top = math.log(1 / causal_softmax(_scores(q, k))[0, 1, :2].min().item() - 1)
+        top = math.log(1 / causal_softmax(_head_scores(H, d, seed))[0, 1, :2].min().item() - 1)
         assert _allotted(len(SEEDS)) <= _max_cdf(top, H, d, 2.0) <= 1 - _allotted(len(SEEDS)), (seed, top)
-        q, k, _, _ = _heads(H, d, 2, seed, identical=True)
-        assert torch.equal(causal_softmax(_scores(q, k))[0, 1], torch.full((2, H), 0.5, dtype=D64))
+        scores = _head_scores(H, d, seed, identical=True)
+        assert torch.equal(causal_softmax(scores)[0, 1], torch.full((2, H), 0.5, dtype=D64))
 
 
 def _changes(H, seed):
     """One SGD step on the queries only (keys and values frozen: the change is linear in the readout gradient b) of
     f = sum_h b_h . A^h_1 (S = 2, d = 1, canonical rate): the head score changes D^h."""
-    q, k, v, b = _heads(H, 1, 2, seed)
+    gen = torch.Generator().manual_seed(seed)
+    q, k, v = (_feature(gen, H, 1) for _ in range(3))
+    b = torch.randn(H, 1, generator=gen, dtype=D64)
     q.requires_grad_(True)
-    (attend(causal_softmax(_scores(q, k)), v)[0, 1] * b).sum().backward()
+    scores = _scores(q, k)
+    (attend(causal_softmax(scores), v)[0, 1] * b).sum().backward()
     causal = torch.ones(2, 2, dtype=D64).tril()[:, :, None]
-    return ((_scores(q.detach() - q.grad, k) - _scores(q.detach(), k))[0] * causal).pow(2).sum((0, 1))
+    return ((_scores(q.detach() - q.grad, k) - scores.detach())[0] * causal).pow(2).sum((0, 1))
 
 
 @functools.cache
@@ -173,13 +175,14 @@ def _change_moment(k):
     def double_factorial(m):
         return math.prod(range(m, 0, -2))
 
+    terms = [(math.comb(k, j), k - j, double_factorial(2 * j - 1)) for j in range(k + 1)]
     total = 0.0
     for theta in (torch.arange(CHANGE_ANGLES, dtype=D64) + 0.5) * 2 * math.pi / CHANGE_ANGLES:
         s, c2 = math.sin(2 * theta) / math.sqrt(2), math.cos(theta) ** 2
 
         def density(rho):
             u2 = rho * c2
-            w_moment = sum(math.comb(k, j) * u2 ** (k - j) * double_factorial(2 * j - 1) for j in range(k + 1))
+            w_moment = sum(a * u2 ** power * b for a, power, b in terms)
             return math.exp(-rho / 2) / 2 * sigma_prime(rho * s) ** (2 * k) * (2 * u2) ** k * w_moment
         total += integrate.quad(density, 0, math.inf, epsabs=0, epsrel=1e-12, limit=400)[0]
     return double_factorial(2 * k - 1) ** 2 * 2 ** k * total / CHANGE_ANGLES
