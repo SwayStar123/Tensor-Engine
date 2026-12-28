@@ -517,13 +517,12 @@ def test_optimizer_state_dicts_load_with_weights_only():
     from tensor_engine.calculus import transform_named
     from tensor_engine.torch_optim import EngineOptimizer
 
-    setup = _tiny_setup(HYPERP)
-    a = _tiny_model(*setup)
+    a = _tiny_model(*_tiny_setup(HYPERP))
     opt_a = EngineOptimizer(param_groups(a, 1e-2, 1e-8, optimizer=HYPERP, base_betas=(0.9, 0.99)))
     _train(a, opt_a, 2)
     saved = torch.load(io.BytesIO(_saved({"model": {k: p.detach().clone() for k, p in a.params.items()},
                                           "opt": opt_a.state_dict()})), weights_only=True)
-    b = _tiny_model(*setup)
+    b = _tiny_model(*_tiny_setup(HYPERP))
     with torch.no_grad():
         for k, p in b.params.items():
             p.copy_(saved["model"][k])
