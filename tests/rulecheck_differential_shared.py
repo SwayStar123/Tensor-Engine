@@ -1859,6 +1859,10 @@ def test_the_queries_reach_every_kind_channel_and_reading():
                    for q in lines), kind
     assert any(re.search(r" dxs_g=\S*[^_;\-\s]", q) for q in lines if q.startswith("delta_terms ")), \
         "a delta_terms query with a prop_grown change"
+    # the tied streams and the copy sums with and without a common part (`dt` / `cc`)
+    assert any(" dt=" in q and " dt=- " not in q for q in lines), "no tied stream among the queries"
+    assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in lines)
+    assert any(" cc=- " in q and " kind=expand " in q for q in lines), "no copy sum without a common part"
     # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
     for fn in ("forward", "delta", "backward"):
         for per in ("coordinate", "example"):
