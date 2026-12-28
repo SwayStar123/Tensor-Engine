@@ -22,13 +22,8 @@ UNBOUNDED = "derives neither a bounded range nor a sub-Gaussian law at init for 
 
 
 @cache
-def derived(build, form, layouts=(("x", "BTF"),), example=tokens_example, use_export=False):
-    traced = trace(lambda width: build(width, form), example, None, dict(layouts), axes=AXES, use_export=use_export)
-    return derive_for(traced.graph, ADAM)
-
-
-def _log_variance(width, _):
-    return LogVariance(width)
+def derived(build, form, layouts=(("x", "BTF"),), example=tokens_example):
+    return derive_for(trace(lambda width: build(width, form), example, None, dict(layouts), axes=AXES).graph, ADAM)
 
 
 def stated(d):
@@ -82,7 +77,7 @@ def test_a_prefix_sum_over_growing_positions_is_refused():
 
 
 def test_exp_of_a_log_variance_head_reading_a_layer_norm_traces_on_its_sub_gaussian_law():
-    assert "sub-Gaussian input at exp" in stated(derived(_log_variance, None))
+    assert "sub-Gaussian input at exp" in stated(derived(lambda width, _: LogVariance(width), None))
 
 
 @pytest.mark.parametrize("build", [lambda width: LogVariance(width, random_gain=True), Stacked],
@@ -95,7 +90,7 @@ def test_exp_of_a_map_of_an_input_without_a_bounded_mean_square_is_refused(build
 def test_a_linear_map_of_a_layer_norm_output_is_at_the_scale_of_one_under_the_engine_s_init():
     """The law is scale-free: exp reads it at its input's derived scale, which the init rule keeps at one (no
     calibrated band for a pre-activation RMS exists, so the exponent is checked, not a measurement)."""
-    d = derived(_log_variance, None)
+    d = derived(lambda width, _: LogVariance(width), None)
     assert d.forward["b.bias"] == ONE and set(exp_scales(d).values()) == {ONE}
 
 
@@ -137,7 +132,10 @@ def test_a_map_has_the_rules_of_the_composition_it_equals(form, equal):
                                          ("clamp_max_", "clamp_max")])
 def test_a_clamp_spelling_has_the_rules_of_the_clamp_with_its_bound(form, equal, use_export):
     """An in-place clamp no other node reads is the clamp; the graph check compares values."""
-    assert rendered(derived(Gated, form, use_export=use_export)) == rendered(derived(Gated, equal, use_export=use_export))
+    def derivation(name):
+        return derive_for(trace(lambda width: Gated(width, name), tokens_example, None, TOKENS, axes=AXES,
+                                use_export=use_export).graph, ADAM)
+    assert rendered(derivation(form)) == rendered(derivation(equal))
 
 
 CLAMP_REFUSAL = "has no rule: only clamp_min\\(x, 0\\) = relu\\(x\\) and clamp_max\\(x, 0\\) = -relu\\(-x\\)"
@@ -174,12 +172,13 @@ def test_a_traced_clamp_is_torch_s_at_every_value_of_its_dtype(lo, hi, lowered, 
     """The lowering's value and gradient are torch's clamp's: at every bfloat16 and float16 value, and in float32 and
     float64 at 0, at 4096 ulps stepped outward on each side and at every power of two."""
     if dtype in (torch.float32, torch.float64):
-        # Positive IEEE encodings 0..4096 are zero and its first 4096 successive subnormals.
-        steps = torch.arange(4097, dtype=torch.int32 if dtype is torch.float32 else torch.int64).view(dtype)
+        steps = [torch.zeros((), dtype=dtype)]
+        for _ in range(4096):
+            steps.append(torch.nextafter(steps[-1], torch.tensor(1.0, dtype=dtype)))
         info = torch.finfo(dtype)
         powers = 2.0 ** torch.arange(math.floor(math.log2(info.smallest_normal)) - info.bits,
                                      math.floor(math.log2(info.max)), dtype=torch.float64).to(dtype)
-        x = torch.cat([steps, powers]).unique()
+        x = torch.cat([torch.stack(steps), powers]).unique()
         x = torch.cat([x, -x])
     else:
         bits = torch.arange(-2 ** 15, 2 ** 15, dtype=torch.int32).to(torch.int16).view(dtype)
