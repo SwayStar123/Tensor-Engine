@@ -627,7 +627,7 @@ FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_he
 SLOW = {"hdit": ("adam", "hyperp"), "moe": ("adam",), "moe_unnormalized": ("adam",)}
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
-SHARDS = 12    # the corpus' shards: each is built, and compared with the Lean model, as its own test
+SHARDS = 16    # the corpus' shards: each is built, and compared with the Lean model, as its own test
 
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Query.lean) -------------------------------------------
@@ -901,23 +901,34 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             along_assumed[key] = a, solve._along_assumptions(a, rates, graph, h)
         return along_assumed[key][1]
 
-    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies) -> bool:
-        """Add the call's queries; whether it is piecewise (made along rays)."""
-        axis, devs = copies
-        piecewise = False
+    made: dict = {}     # a call's arguments (by value; op and assumptions by id) -> (its calls, piecewise, op, a)
+
+    def made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs) -> tuple[list, bool]:
+        """The call's (query, answer) pairs, along rays where it is piecewise (`_rays`), and whether it is; made once
+        per arguments: the rules are pure, and a call is often repeated (one ray call of many piecewise calls, one
+        move or missing parameter of many calls)."""
+        key = (fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
+               exact_key(factor), exact_key(exact), id(a), channel, axis,
+               None if devs is None else tuple(None if d is None else exact_key(d) for d in devs))
+        if key in made:
+            return made[key][:2]
         try:
-            calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)]
+            calls, piecewise = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)], False
         except rf.Piecewise:
-            piecewise = True
-            calls = []
+            calls, piecewise = [], True
             for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()),
                                      *(t for d in devs or () for t in d or ()))):
                 h, hop, graph = along(op, rates)
-                calls.append(_call(real, fn, hop, [_along(x, rates) for x in xs],
-                                   [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
-                                   _along(factor, rates), _along(exact, rates),
-                                   along_assumptions(a, rates, graph, h), channel, axis,
-                                   _map_devs(devs, lambda t: _along(t, rates))))
+                calls += made_calls(fn, hop, [_along(x, rates) for x in xs], [_along(d, rates) for d in dxs],
+                                    _along(g, rates), _along_param(p, rates), _along(factor, rates),
+                                    _along(exact, rates), along_assumptions(a, rates, graph, h), channel, axis,
+                                    _map_devs(devs, lambda t: _along(t, rates)))[0]
+        made[key] = calls, piecewise, op, a
+        return calls, piecewise
+
+    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies) -> bool:
+        """Add the call's queries; whether it is piecewise (made along rays)."""
+        calls, piecewise = made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, *copies)
         for q, expected in calls:
             if checked:
                 assert expected != ERROR, q
@@ -1835,6 +1846,7 @@ def test_the_queries_reach_every_kind_channel_and_reading():
     kinds = {q.split(" kind=", 1)[1].split(" ", 1)[0] for q in lines if " kind=" in q}
     from tests.test_rulecheck import MODELLED_KINDS
     assert kinds >= MODELLED_KINDS, kinds
+    assert (missing := _new_kind_directions_failure(lines)) is None, missing
     assert all(any(q.startswith("delta ") and f" channel={c} " in q for q in lines)
                for c in ("shared", "local", "prop", "prop_grown", "deviation", "noise", "example_noise"))
     # the kinds whose change routes a map's init / grown parts (`Acting`) or reads the coherence the channel picks over
@@ -1885,6 +1897,21 @@ def _rewired(kind: str, fn: str, wrong):
     return patched
 
 
+@cached.cache
+def _plant_args(gname: str):
+    """The graph's final evaluation under the real rules (a plant derives before it patches: the cache is shared)."""
+    return _final_evaluation(GRAPHS[gname](), ADAM, Assumptions())
+
+
+def _plant_queries(derived: list) -> dict:
+    """The rule calls of these final evaluations (`_plant_args`) under the rules as patched now, unmoved (the corpus
+    moves every scale; a plant needs only a call whose answer it changes)."""
+    queries: dict = {}
+    for args in derived:
+        _record(cached.deepcopy(args), queries, moves=False)
+    return queries
+
+
 # Re-introduce the two rule bugs found earlier (and one more wiring slip) into rules.py, in memory: the comparison must
 # see each one. 1: attention backward to the values without the sum over the keys; 2: sigmoid read as a bounded
 # activation (output scale = the input's); 3: contract backward with the operands swapped.
@@ -1900,6 +1927,7 @@ WIRING_BUGS = {
 @pytest.mark.parametrize("bug", sorted(WIRING_BUGS))
 @requires_lean
 def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
+    derived = [_plant_args(gname) for gname in ("attn_norm_unit", "structural")]
     name, value = WIRING_BUGS[bug]
     if value is None:      # the claim without the sum: count's coefficient dropped from the coherent term
         original = getattr(claims, name)
@@ -1909,65 +1937,48 @@ def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
         original = getattr(rules, name)
     # Patch every module that holds the object (rules may move into per-primitive modules), not only `rules`.
     patch_everywhere(monkeypatch, name, original, value)
-    queries: dict = {}
-    for gname in ("attn_norm_unit", "structural"):
-        _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
-    assert _mismatches(queries), bug
+    assert _mismatches(_plant_queries(derived)), bug
 
 
 @requires_lean
 def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
     """The `dt` / `cc` assumptions reach the Lean model: the tied graphs and the copy-sum graphs agree with the real rules,
     and a rule that ignores which streams are tied, or which copy sums have a common part, is seen."""
-    def queries() -> dict:
-        found: dict = {}
-        for gname in ("deep_tied", "copy_sum_trainable", "copy_sum_frozen"):
-            _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), found)
-        return found
-    assert not _mismatches(queries())
-    assert any(" dt=" in q and " dt=- " not in q for q in queries()), "no tied stream among the queries"
-    assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in queries())
-    assert any(" cc=- " in q and " kind=expand " in q for q in queries()), "no copy sum without a common part"
+    derived = [_plant_args(gname) for gname in ("deep_tied", "copy_sum_trainable", "copy_sum_frozen")]
+    clean = _plant_queries(derived)       # their clean comparison is the corpus' (`test_lean_rule_model_equals_rules_py`)
+    assert any(" dt=" in q and " dt=- " not in q for q in clean), "no tied stream among the queries"
+    assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in clean)
+    assert any(" cc=- " in q and " kind=expand " in q for q in clean), "no copy sum without a common part"
     with monkeypatch.context() as m:
         m.setitem(vocabulary.FLAGS, "copy_common", lambda env: True)            # every sum read as having a common part
-        assert _mismatches(queries())
+        assert _mismatches(_plant_queries(derived))
     with monkeypatch.context() as m:
         m.setattr(rules, "stream_depth_tied", lambda op, a: False)               # every stream read as untied
-        assert _mismatches(queries())
-
-
-def _dropout_queries() -> dict:
-    queries: dict = {}
-    for gname in ("dropout_mlp_example", "dropout_stack"):
-        _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
-    return queries
+        assert _mismatches(_plant_queries(derived))
 
 
 @requires_lean
 def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
-    """The dropout cases are compared: with the real rules the dropout graphs agree, and a per-example mask injecting
+    """The dropout cases are compared (with the real rules they agree: the corpus), and a per-example mask injecting
     into the per-coordinate channel (the channel its noise term goes to is a wiring choice), or the noise claim read
     without the ratio (as a Python-side claim edit the model copies), is seen by the comparison where the model's
     own reading differs."""
-    assert not _mismatches(_dropout_queries())
+    derived = [_plant_args(gname) for gname in ("dropout_mlp_example", "dropout_stack")]
     with monkeypatch.context() as m:
         m.setitem(vocabulary.STRS, "per", lambda env: "coordinate")
-        assert _mismatches(_dropout_queries())
+        assert _mismatches(_plant_queries(derived))
     original = claims.DROPOUT_FORWARD       # the forward identity read as if the mask had no noise ratio
     patch_everywhere(monkeypatch, "DROPOUT_FORWARD", original,
                      replace(original, terms=original.terms[:1]))
-    assert _mismatches(_dropout_queries())
+    assert _mismatches(_plant_queries(derived))
 
 
 @pytest.mark.parametrize("direction", ("forward", "delta", "backward"))
 @requires_lean
 def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypatch):
     """Every newly modelled direction is present and a one-axis exponent mutation is rejected."""
-    queries: dict = {}
-    args = _final_evaluation(depth_stack_graph(), ADAM, Assumptions())
-    _record(args, queries)
-    selected = {q: answer for q, answer in queries.items()
-                if q.startswith(direction + " ") and " kind=depth_stack " in q}
+    args, queries = _kind_mutation_baseline(depth_stack_graph)
+    selected = [q for q in queries if q.startswith(direction + " ") and " kind=depth_stack " in q]
     assert selected, direction
     if direction == "delta":
         # Check present and absent input changes: the stack's state starts as its input (a stream's start).
@@ -1991,9 +2002,7 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
 
     monkeypatch.setattr(rules, direction, wrong)
     changed: dict = {}
-    _record(args, changed)
-    changed = {q: answer for q, answer in changed.items() if q.startswith(direction + " ") and
-               " kind=depth_stack " in q}
+    _record(cached.deepcopy(args), changed, only=(direction, "depth_stack"))
     assert _mismatches(changed)
 
 
@@ -2035,37 +2044,49 @@ def _kind_mutation_baseline(factory):
     args = _final_evaluation(factory(), ADAM, Assumptions())
     queries: dict = {}
     _record(args, queries)
-    fields = tuple(f" kind={kind} " for kind, build in NEW_KIND_GRAPHS.items() if build is factory)
-    return args, tuple(q for q in queries if any(field in q for field in fields))
+    return args, tuple(queries)
 
 
-@pytest.mark.parametrize(("kind", "direction"), [
-    (kind, direction)
-    for kind in NEW_KIND_GRAPHS
-    for direction in (("forward", "delta", "backward", "param_activation") if kind in
-                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax", "score_bias"}
-                      else ("forward", "delta", "backward"))
-])
+# The kinds whose rules answer in every direction (`NEW_KIND_GRAPHS`'s with a `param_activation`).
+DIRECTIONS = {kind: ("forward", "delta", "backward", "param_activation") if kind in
+              {"pool", "depth_read", "grouped", "shortconv", "sink_softmax", "score_bias"}
+              else ("forward", "delta", "backward") for kind in NEW_KIND_GRAPHS}
+
+
+def _new_kind_directions_failure(lines) -> str | None:
+    """The first new kind and direction the queries ``lines`` never ask (a delta: with an absent and a nonempty
+    change), or None."""
+    for kind, directions in DIRECTIONS.items():
+        for direction in directions:
+            selected = [q for q in lines if q.startswith(direction + " ") and f" kind={kind} " in q]
+            if not selected:
+                return f"{kind} {direction}"
+            if direction == "delta":
+                changes = [q.split(" dxs=", 1)[1].split(" ", 1)[0].split(";")[0] for q in selected]
+                if "_" not in changes or not set(changes) - {"_"}:
+                    return f"{kind} delta: an absent and a nonempty change"
+    return None
+
+
+# The comparison is one exact check of every answer field, whatever the kind: its plant is one kind answering in every
+# direction and emitting in its delta (grouped: its delta mutant moves only the emitted terms). That every new kind and
+# direction is queried is `test_the_queries_reach_every_kind_channel_and_reading`'s, on the corpus.
+@pytest.mark.parametrize("direction", DIRECTIONS["grouped"])
 @requires_lean
-def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):
-    """Every new rule direction is queried, and changing its result is detected by the Lean comparison."""
+def test_comparison_sees_each_new_kind_direction_mutated(direction, monkeypatch):
+    """A changed result of every rule direction is detected by the Lean comparison."""
+    kind = "grouped"
     baseline, queries = _kind_mutation_baseline(NEW_KIND_GRAPHS[kind])
-    selected = [q for q in queries if q.startswith(direction + " ") and f" kind={kind} " in q]
-    assert selected, (kind, direction)
-    if direction == "delta":
-        changes = [q.split(" dxs=", 1)[1].split(" ", 1)[0].split(";") for q in selected]
-        assert any(parts[0] == "_" for parts in changes), (kind, "absent")
-        assert any(parts[0] != "_" for parts in changes), (kind, "nonempty")
+    assert any(q.startswith(direction + " ") and f" kind={kind} " in q for q in queries), direction
 
     real = getattr(rules, direction)
 
     def wrong(op, *args):
         if op.kind != kind:
             return real(op, *args)
-        if direction == "delta":        # emitted terms too: a routing emit moves a term, it is still the rule's result
-            result = real(op, *args[:-1], _EmitShifted(args[-1]))
-        else:
-            result = real(op, *args)
+        if direction == "delta":        # only the emitted terms move: the answer's emit field is compared too
+            return real(op, *args[:-1], _EmitShifted(args[-1]))
+        result = real(op, *args)
         if direction == "param_activation":
             return result + Mono.of(width=1)
         if direction == "backward":
