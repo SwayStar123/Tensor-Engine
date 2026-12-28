@@ -788,7 +788,7 @@ def classified(op, classes: ScoreClasses | None, score_rms: float, visible: np.n
             op.kind, op, "keys correlated across positions beside a sink: the row law reads them (the shared part "
                          "against the sink's mass is one Gaussian), but the first-step gradients miss execution "
                          "(head 16, Adam, 3 seeds: W_k 2.06 +- 0.01, b_k 1.68 +- 0.05 against predicted), the cause "
-                         "unfound (docs/todo.md, R10: the sink misses)")
+                         "unfound (open)")
     rms = score_rms * classes.row_scale
     shared = coupled & (visible & classes.constant).any(axis=1)
     for row in np.flatnonzero(shared):

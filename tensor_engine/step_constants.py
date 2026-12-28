@@ -1436,7 +1436,7 @@ DRAWN_STEP = Stated(
     "law's Gaussian ensemble: within O(1 / sqrt(rows cols)) of the ensemble's expectation by random matrix theory (not "
     "proved); its i.i.d. Gaussian entries miss non-Gaussian signals and inputs and a scale a row or column shares "
     "across uses: on K << rows, cols uses the factored gain goes as rho = E||a|| / sqrt(E||a||^2) of a row's "
-    "(column's) K-use vector, which the draw reads as a Gaussian's (docs/findings_log.md, 2026-11-04).")
+    "(column's) K-use vector, which the draw reads as a Gaussian's (measured).")
 
 
 def _row_scale(law: GradientLaw) -> np.ndarray:

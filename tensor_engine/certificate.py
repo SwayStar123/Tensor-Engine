@@ -1,4 +1,4 @@
-"""Derivation certificates (`docs/research/derivation_certificates.md`): each final solve of a derivation written over
+"""Derivation certificates: each final solve of a derivation written over
 the derivation's graph IR with what justifies every LP row, for the verified core's checker
 (`formal/TensorEngine/Core/Chain.lean`) to report each solved exponent certified or uncertified with its first rejected
 row, including exponents pinned to inputs or to products of earlier solves.

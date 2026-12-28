@@ -386,7 +386,7 @@ NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "norm-gradient susceptibility",
     "The readout is its unit ball's LMO, the gradient of the convex dual norm N (a damped line norm: its convex "
     "smoothing), so its mean susceptibility E Hess N(R) is positive definite under a nondegenerate Gaussian R (derived "
-    "here, unreviewed: docs/research/optimizer_calculus.md; for the exact polar factor, not verified).",
+    "on paper, unreviewed; for the exact polar factor, not verified).",
 )
 MEAN_STATE_NOISE_RESPONSE = Stated(
     "mean-state noise response",
@@ -689,8 +689,8 @@ def _mehler_covariance(taps: str) -> Stated:
         "Mehler covariance sandwich",
         f"For a non-constant readout T of a Gaussian filtered state with nonnegative filter taps (checked {taps}), "
         "rho_j^k0 ||J_k0 T||^2 <= Cov(T(R_0), T(R_j)) <= rho_j Var T (k0 its lowest nonzero chaos), so its accumulated "
-        "covariance has its filter's exponent (derived here, unreviewed: docs/research/optimizer_calculus.md; sign's "
-        "arcsine law not verified).")
+        "covariance has its filter's exponent (derived on paper, unreviewed; sign's arcsine law not "
+        "verified).")
 
 
 def _long_run_covariance(taps: str | None) -> Stated:

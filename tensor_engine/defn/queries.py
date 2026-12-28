@@ -315,7 +315,8 @@ def _rows(y):
 
 @dependent
 def carries(op, y):
-    """P36 evidence for Core.Overlap; the core checks paths, draw freshness and zero starts."""
+    """Score-value covariance evidence (exact carries) for Core.Overlap; the core checks paths, draw freshness and
+    zero starts."""
     from .. import coordinates
     from ..overlap import Carry, Role
     from ..primitives import of

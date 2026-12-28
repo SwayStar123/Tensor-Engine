@@ -32,7 +32,6 @@ PREFIX_PRODUCT_ROWS = Stated(
     "every row of a prefix product over a fixed count is read at its input's scale: exact for Theta(1) factors; with "
     "factors of size N^e (e < 0) row q has size N^((q+1)e), so the rule is an upper bound on the later rows")
 
-# measured: docs/findings_log.md, 2026-11-06, "A readout after a prefix sum over a growing width ..."
 GROWING_FEATURES = ("a readout's own init map reads the change of a prefix sum over a growing feature count about "
                     "n^1/2 below the aligned reading's Theta(1) (measured: the backprop alignment does not survive the "
                     "sum's non-orthogonal map), and no rule derives that alignment")

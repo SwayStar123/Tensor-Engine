@@ -512,8 +512,7 @@ HEAD_CHANGE = ("the head's per-step change approaches its width-independent limi
 FINAL_GAIN_MEAN = ("the final norm gain's gradient has a mean over random targets (smaller logits lower the expected "
                    "loss): sigma_head^2 (1 - 1/V) per position (Stein on the head), coherent over the B T positions "
                    "where the CLT part is not, at ms ratio R = B T l^2 (1 - 1/V) / n to it (l the logits' RMS: n^-2 "
-                   "under the head's init); the slope bends toward 2x the exponent where R is O(1) (docs/findings_log.md, "
-                   "2026-11-05)")
+                   "under the head's init); the slope bends toward 2x the exponent where R is O(1), measured)")
 
 
 def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, batch: int, seq: int, ratios,
