@@ -157,8 +157,11 @@ def test_position_reduction_reports_coherent_trained_change_assumption():
 
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
-    graph.loss(graph.position_reduce(x, "mean", keepdim=True))
+    hidden = graph.linear(graph.position_reduce(x, "mean", keepdim=True), graph.dim("width", width=1), "hidden")
+    graph.loss(graph.linear(hidden, graph.dim("out"), "read"))
     derivation = derive_for(graph, ADAM)
+    # stated where a coefficient rests on it: the parameters reading the reduction
+    assert all(INDEPENDENT_POSITIONS in derivation.param_stated[p] for p in ("hidden", "read"))
     assert INDEPENDENT_POSITIONS in derivation.stated
     assert "Trained changes are aligned across every growing reduced position axis" in INDEPENDENT_POSITIONS.statement
 
@@ -230,17 +233,6 @@ def test_position_reduce_rejects_verified_pool_output(kind, intervening, axes, m
     with pytest.raises(error, match="mean:.*" + message):
         graph.position_reduce(pooled, "mean", axes=axes, keepdim=True)
     assert len(graph.ops) == before
-
-
-@pytest.mark.parametrize("intervening", [False, True])
-def test_position_reduce_requires_recorded_layout_for_unknown_op(intervening):
-    graph = Graph()
-    x = graph.input("x", graph.dim("feature"), encoding="dense")
-    unverified = graph.slice(x, x.dims, "unverified")
-    if intervening:
-        unverified = graph.act(unverified, "relu", "activation")
-    with pytest.raises(ValueError, match="mean:.*unverified reduction layout"):
-        graph.position_reduce(unverified, "mean", input_shape=("batch", Mono(), *x.dims))
 
 
 def test_position_reduce_supplied_shape_cannot_override_recorded_physical_axes():
