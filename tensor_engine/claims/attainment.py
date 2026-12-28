@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
 from fractions import Fraction
 from typing import NamedTuple
 
@@ -195,28 +195,36 @@ def _in_slot(role: str) -> str | None:
     return None if match is None else match[1]
 
 
-def _names_operands(op: Op, role: str) -> bool:
+@lru_cache(maxsize=1024)
+def _role_symbols(role: str) -> tuple[tuple[str, str], ...]:
+    """Each symbol's input name and the symbol without its coefficient, in role order."""
+    parts = re.split(r"[+-]", role.rpartition(": ")[2])
+    return tuple((m[1], m[0].rpartition("*")[2]) for m in map(_SYMBOL.fullmatch, parts) if m)
+
+
+def _names_operands(op: Op, role: str, gone=frozenset()) -> bool:
     """Whether a role (its prefix stripped) names only op's inputs (its slot) and operands (its symbols): a row of
     another configuration (an absent slot) names one op lacks."""
     slot = _in_slot(role)
     if slot is not None and slot not in input_names(op):
         return False
     names = operand_names(op)
-    return all(m is None or m[1] in names for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", role.rpartition(": ")[2])))
+    return all(name in names and symbol not in gone for name, symbol in _role_symbols(role))
 
 
-def _by_reading() -> dict[tuple, list[tuple[Key, tuple[str, str]]]]:
-    """`attains_table`'s entries by (op kind, direction, source, index)."""
-    rows: dict[tuple, list[tuple[Key, tuple[str, str]]]] = {}
+def _by_reading() -> dict[tuple, dict[tuple, list[tuple[Key, tuple[str, str]]]]]:
+    """Group by (kind, direction) for gaps, then (source, index) for individual readings."""
+    rows = {}
     for key, value in attains_table().items():
-        rows.setdefault(key[:4], []).append((Key(*key), value))
+        rows.setdefault(key[:2], {}).setdefault(key[2:4], []).append((Key(*key), value))
     return rows
 
 
 def _entries(table: dict, name: str, indices: tuple[int, ...], op: Op, direction: str) -> dict[int, list]:
     """By term index of a reading of ``name`` at op, ``table``'s entries naming it."""
     prefix = role_prefix(op)
-    return {i: [(key, value) for key, value in table.get((op.kind, direction, name, i), ())
+    rows = table.get((op.kind, direction), {})
+    return {i: [(key, value) for key, value in rows.get((name, i), ())
                 if key.role.startswith(prefix) and _names_operands(op, key.role[len(prefix):])]
             for i in indices}
 
@@ -283,14 +291,12 @@ class Unattained:
             head = role_prefix(op).partition(" (")[0].removesuffix(": ")
             gone = {f"dx{n}" for n in absent}
             listed, reached = set(), set()
-            for (kind, d, claim, _), rows in self.rows.items():
-                if (kind, d) != (op.kind, direction) or claim not in claims:
+            for (claim, _), rows in self.rows.get((op.kind, direction), {}).items():
+                if claim not in claims:
                     continue
                 for entry, value in rows:
                     variant, role = entry.role.split(": ", 1) if head else ("", entry.role)
-                    symbols = {m[0].rpartition("*")[2]
-                               for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", role.rpartition(": ")[2])) if m}
-                    if variant.partition(" (")[0] != head or not _names_operands(op, role) or symbols & gone:
+                    if variant.partition(" (")[0] != head or not _names_operands(op, role, gone):
                         continue
                     listed.add((claim, variant, role))
                     if gated(entry, value, lambda: self.structure().met(op))[0] != "upper_only":
@@ -863,8 +869,7 @@ def readings_lean() -> str:
         kind, direction, claim, index, role = key
         variant, _, rest = role.partition(": ") if kind in variants else ("", "", role)
         slot = _in_slot(rest)
-        names = [slot] * (slot is not None) + [m[1] for m in map(_SYMBOL.fullmatch, re.split(r"[+-]",
-                                                                 rest.rpartition(": ")[2])) if m is not None]
+        names = [slot] * (slot is not None) + [name for name, _ in _role_symbols(rest)]
         attained = how in ("exact", "lower", "conditional")
         gates = list(STRUCTURAL.get(key, {}))
         rests = _rests(key, detail)
