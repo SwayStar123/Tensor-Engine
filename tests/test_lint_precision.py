@@ -23,7 +23,7 @@ from tensor_engine.precision.rounding import rounding_noise
 from tensor_engine.precision.stagnation import DOMINANT_PART
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.sde import Undetermined, parameter_schedules
-from tests.cached import cache
+from tests.cached import cache, copied
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -347,8 +347,8 @@ def test_loss_scale_per_regime():
     init = {t.name: t.rms for t in tensors if t.kind is Kind.GRADIENT and t.regime is Regime.INIT}
     assert init == {"embed": Mono.of(width=Fraction(-1, 2)), "ln": Mono.of(width=Fraction(-1, 2)),
                     "W_r": Mono.of(width=Fraction(1, 2))}
-    findings = lint(d.source, SGD, derivation=d, precision=Precision(FP16, FP16))
-    found = {f.reason.split(":")[0]: f for f in of_kind(findings, "range") if f.reason.startswith("one loss scale")}
+    found = {f.reason.split(":")[0]: f for f in of_kind(lint(normed_graph(), SGD, precision=Precision(FP16, FP16)),
+                                                        "range") if f.reason.startswith("one loss scale")}
     trained, at_init = found["one loss scale shared by checked groups (trained)"], found[
         "one loss scale shared by checked groups (init)"]
     assert set(found) == {"one loss scale shared by checked groups (trained)",
@@ -510,9 +510,8 @@ def test_fp8_precision():
 def test_lint_refuses_temporal_second_moment_windows(memory_class):
     optimizer = Chain(Elementwise(memory_class=memory_class))
     graph = dense_mlp()
-    d = derive_for(graph, optimizer)
     for fmt in (FP16, BF16, E4M3):
-        found = lint(graph, optimizer, derivation=d, precision=Precision(fmt, fmt))
+        found = lint(graph, optimizer, precision=Precision(fmt, fmt))
         assert not [f for f in of_kind(found, "range") if f.reason.startswith("stored second moment")]
         refused = [f for f in of_kind(found, "precision unchecked")
                    if f.reason.startswith("range (second moment")]
@@ -546,7 +545,7 @@ def test_batch_statistics_sums():
     assert sums == {"mean": (k, k, (SHARED_BATCH_MEAN,)), "mean square": (k, k, ()),
                     "mean gradient": trained, "radial gradient": trained,
                     "weight gradient": (k, Mono.of(batch=Fraction(1, 2), seq=1), (TRAINED_GAIN_READING,))}
-    found = [f for f in of_kind(lint(g, ADAM, derivation=d, precision=Precision(FP32, FP32, BF16)), "accumulation")
+    found = [f for f in of_kind(lint(g, ADAM, precision=Precision(FP32, FP32, BF16)), "accumulation")
              if f.params == ("nrm",)]
     assert {f.reason.split(" sums")[0]: f.scaling for f in found} == dict.fromkeys(
         ("mean", "mean square", "mean gradient", "radial gradient"), "K like B seq")
@@ -604,7 +603,7 @@ def test_analyses_that_cannot_run_are_unchecked():
     assert [f.params for f in of_kind(found, "stagnation")] == [("W_h1",)]     # width is still checked
 
 
-@cache
+@copied
 def _moe_derivation():
     return derive_for(moe_block(), ADAM)
 
