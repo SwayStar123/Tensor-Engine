@@ -35,13 +35,20 @@ from .errors import DerivationError
 from .mehler_tail import correlation, square
 
 
-def integer_partitions(n: int, largest: int | None = None):
-    """Every partition of ``n`` into parts, descending."""
+def integer_partitions(n: int, largest: int | None = None, max_parts: int | None = None):
+    """Descending partitions of ``n``, optionally limited by the number of available keys."""
+    if max_parts is not None and max_parts < 0:
+        return
     if n == 0:
         yield ()
         return
-    for first in range(min(n, largest or n), 0, -1):
-        for rest in integer_partitions(n - first, first):
+    if max_parts == 0:
+        return
+    # All remaining parts are at most the first, so first * max_parts must cover n.
+    stop = 0 if max_parts is None else (n - 1) // max_parts
+    remaining = None if max_parts is None else max_parts - 1
+    for first in range(min(n, largest or n), stop, -1):
+        for rest in integer_partitions(n - first, first, remaining):
             yield (first,) + rest
 
 
@@ -617,11 +624,10 @@ def _patterns(n: int, letters: int, order: int):
     prod mult!)."""
     for used in range(order + 1):
         for taken in _compositions(used, letters):
-            for rest in integer_partitions(order - used):
-                if len(rest) <= n - letters:
-                    multiplicity = math.prod(math.factorial(rest.count(size)) for size in set(rest))
-                    yield (Fraction(math.perm(n - letters, len(rest)),
-                                    math.prod(map(math.factorial, taken + rest)) * multiplicity), taken + rest)
+            for rest in integer_partitions(order - used, max_parts=n - letters):
+                multiplicity = math.prod(math.factorial(rest.count(size)) for size in set(rest))
+                yield (Fraction(math.perm(n - letters, len(rest)),
+                                math.prod(map(math.factorial, taken + rest)) * multiplicity), taken + rest)
 
 
 def _energy(n: int, components, order: int, moments, level, squared: bool) -> Interval:
