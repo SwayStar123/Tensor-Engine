@@ -9,13 +9,12 @@ import pytest
 import torch
 
 from experiments import calculus_transfer
-from tensor_engine import ADAM, LION, MUON, SGD, Sphere, calculus, derive_for, parameterize
+from tensor_engine import ADAM, LION, MUON, SGD, Assumptions, Sphere, calculus, derive_for, parameterize
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import Chain, with_settings
 from tensor_engine.contract import UndeclaredContract, update_contract
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.parameterization import Rule
 from tensor_engine.solve import evaluate
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer, layout_item
@@ -34,24 +33,39 @@ def _derived(optimizer, seed=0, base_weight_decay=None):
                                       base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99))
 
 
-def test_an_audited_table_executes_under_the_optimizer_it_is_evaluated_for():
-    """`solve.evaluate` given an optimizer records its contract: the derived table, evaluated for Adam, renders
-    derive_for's coefficients and param groups (its premises are the evaluation's, not the solve's); rendered for
-    Lion (the same structures, another contract) it is refused."""
-    model, rules, groups = _derived(ADAM)
-    d = model.derivation
-    audited = evaluate(d.graph, d.scales, d.assumptions, dict(d.factors), optimizer=ADAM)
+def _order_free(rule) -> dict:
+    """``rule``'s fields, its premises and verification as sets (an evaluation states them in its own order)."""
+    def unordered(value):
+        return frozenset(value) if isinstance(value, tuple) else value
+    fields = {f.name: getattr(rule, f.name) for f in dataclasses.fields(rule)}
+    fields["assumes"], fields["qualified_by"] = frozenset(rule.assumes), frozenset(rule.qualified_by)
+    fields["verification"] = {part: {f.name: unordered(getattr(v, f.name)) for f in dataclasses.fields(v)}
+                              for part, v in rule.verification.items()}
+    return fields
+
+
+@pytest.mark.parametrize("optimizer, init, other, refused", [
+    (ADAM, {}, LION, "derived for adam, whose transform: .* is lion's transform"),
+    (SGD, {"W_h1": "zero"}, ADAM, "its eps are sized for sgd, not adam")],
+    ids=["adam", "sgd, a zero init"])
+def test_an_audited_table_renders_and_executes_as_derived(optimizer, init, other, refused):
+    """`solve.evaluate` given an optimizer finishes the table as derive_for finishes its own: the derived table, audited
+    from plain assumptions (a zeroed weight given no init scale: its zero set), records the same contract and renders
+    the same rules, premises and verification, and the same param groups; rendered for another optimizer, refused."""
+    graph = M.mlp(zero_bias=False)
+    d = derive_for(graph, optimizer, init=init)
+    audited = evaluate(graph, d.scales, Assumptions(), dict(d.factors), optimizer=optimizer)
     assert audited.contract == d.contract
-    own = parameterize(audited, ADAM)
-    coefficients = [f.name for f in dataclasses.fields(Rule) if f.name not in ("assumes", "qualified_by", "verification")]
-    assert {name: [getattr(r, f) for f in coefficients] for name, r in own.items()} == \
-        {name: [getattr(r, f) for f in coefficients] for name, r in rules.items()}
-    torch.manual_seed(0)
-    executed = param_groups(GraphModel(model.graph, audited, own, SHAPE), 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
-    assert [{k: v for k, v in g.items() if k != "params"} for g in executed] == \
-        [{k: v for k, v in g.items() if k != "params"} for g in groups]
-    with pytest.raises(ValueError, match="the derivation was derived for adam, whose transform: .* is lion's transform"):
-        parameterize(audited, LION)
+    derived, own = parameterize(d, optimizer), parameterize(audited, optimizer)
+    assert {name: _order_free(r) for name, r in own.items()} == {name: _order_free(r) for name, r in derived.items()}
+
+    def groups(derivation, rules):
+        torch.manual_seed(0)
+        return [{k: v for k, v in g.items() if k != "params"} for g in param_groups(
+            GraphModel(graph, derivation, rules, SHAPE), 1e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99))]
+    assert groups(audited, own) == groups(d, derived)
+    with pytest.raises(ValueError, match=refused):
+        parameterize(audited, other)
 
 
 def _train(model, optimizer, steps, seed):

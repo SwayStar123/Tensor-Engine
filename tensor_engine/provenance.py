@@ -498,8 +498,9 @@ def scoped(init: dict):
 
 
 def zero_set(d) -> dict:
-    """The zero set derivation ``d`` was derived under (`derive`'s ``init``; none for an evaluation)."""
-    return d.derived_with[1] if d.derived_with else {}
+    """The zero set derivation ``d`` was derived under (`derive`'s ``init``; an evaluation's own,
+    `Derivation.evaluated_zero`)."""
+    return d.derived_with[1] if d.derived_with else d.evaluated_zero
 
 
 @contextmanager
