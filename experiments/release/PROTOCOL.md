@@ -934,7 +934,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   at the sizes the row states; both now measure every quantity (fused SDPA internals on a checked reference path). A
   stack is measured from 2 blocks and every top-k selection is held through the measured step, as the engine's rules
   assume, so selection flips are not tested; a measurement error fails. CPU result: Llama passes, DeepSeek fails
-  (findings 2026-10-30, "Release-model conformance").
+  (DeepSeek's misses: the step-0 reading and open mHC items).
 - 2026-10-31, before any stage ran: the σ_init law in "Where σ comes from" now carries the measured n^-0.38 (σ² ∝
   n^-0.76) instead of n^-½, says the rate after init is assumed, and marks the gate 1a.3 fp32-escape prediction
   unmeasured at release widths. Changes no arm, gate, grid or seed count.
@@ -1005,7 +1005,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   each crossover's direction and reach are derived (`Derivation.crossover_reach`). Cause: a rule may read a claim's
   value with a negative coefficient, e.g. P_eff (claims.ROUTED_EFFECTIVE_POSITIONS, an identity) in a sign update's
   coherent part fan_in²/P_eff: its dropped term raises the row's slope (the MoE block's routed change along experts
-  measured +0.27 above the engine, findings 2026-11-04). Rule: the derivation's sweep is re-run at its scales on the
+  measured +0.27 above the engine). Rule: the derivation's sweep is re-run at its scales on the
   ray (every scale an exponent of width alone) with the crossover's claim readings probed: their value lowered and raised by 1/1024 of the gap
   (raising catches a tie, a max of equal terms), and lowered by the whole gap. A row is reached where its slope
   moves, lowered where it moves with the claim, raised where against it (the monotone path between the probes is
@@ -1044,8 +1044,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   cutoff. Arms, widths, levels and thresholds unchanged.
 - 2026-11-05, before any stage ran (train 11): gate 1a.1's `module_conformance` check keeps |error| ≤ 0.4 at 3 seeds,
   now on the mean of the seeds' per-seed log-slopes (`validate.fit`: `Check.measured`) instead of the slope of
-  the seeds' mean RMS, the one estimator validate keeps (Jensen shift measured: median 0.001, 99th percentile 0.034,
-  findings_log 2026-11-05). Not `validate.off`: its k standard errors at 3 seeds (Student-t, 2 df, Bonferroni over the
+  the seeds' mean RMS, the one estimator validate keeps (Jensen shift measured: median 0.001, 99th percentile 0.034).
+  Not `validate.off`: its k standard errors at 3 seeds (Student-t, 2 df, Bonferroni over the
   checks) exceed 0.4, so every check would fail as underpowered; a power-ruled seed count for it is open. The low-side
   rows' slope is unchanged (the seeds' mean RMS). Arms, widths, levels and thresholds unchanged.
 - 2026-11-06, before any stage ran (user decisions: derive DeepSeek's stream-row coefficient, then keep the
@@ -1160,7 +1160,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   over widths as if independent; a mixed row's null the noncentral F at λ₀ = n·|b|²/σ², a plug-in) is replaced by a
   distance-to-null Hotelling test. Reason: the coupled-design runs (`experiments/coupled_widths.py`) found the
   registered design (seed s at every width) correlating a row's widths strongly, so the F rejected ≈ 0 at nominal 0.05
-  on the law and fired at 0.002–0.39 on n^−0.3 at 32 seeds (findings 2026-11-07). Test (`coord.low_side`, `tested_null`,
+  on the law and fired at 0.002–0.39 on n^−0.3 at 32 seeds. Test (`coord.low_side`, `tested_null`,
   `lack_of_fit`): per seed z = Qᵀ(y / m_p), m_p the pilot's per-width mean (disjoint seeds), Q the complement of the
   law's columns T / m_p. With m the true mean, m = Tc + ρ ⊙ m and E z = Qᵀ(ρ ⊙ m / m_p): 0 on an exact law whatever m_p
   (K = {0}); under `crossover.PATH_MIX`'s family |ρ_w| ≤ b_w, so E z ∈ K' = {Qᵀρ' : |ρ'_w| ≤ b_w (1 + e_w)} whenever m_w

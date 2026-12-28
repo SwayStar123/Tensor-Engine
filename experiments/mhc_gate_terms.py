@@ -37,7 +37,7 @@ from tests.coverage_replica import _example, derived
 # an intervention, not the engine's application: master leaves an open lr envelope unapplied (OpenBranchConstants) and
 # PR #501's `finite_width.branch` leaves a straddling transfer unresolved; this executes each envelope on the branch
 # #501's derived meeting (P_eff = 64, 3.11x the base width) selects, so the routed W_down lr jumps ~1.76x between the
-# ratios 2 and 4. The router measures the same with the coherent branch at every ratio (findings 2026-12-01).
+# ratios 2 and 4. The router measures the same with the coherent branch at every ratio.
 W_DOWN_MEETING = 3.11
 ALPHAS = ("alpha_pre", "alpha_post", "alpha_res")
 DAMPED = ("hc.base_res", "hc.alpha_res", "hc.base_pre", "hc.fn.weight", "collapse.fn.weight")   # #501's eps rows

@@ -6,10 +6,10 @@ Trains `deep_transformer` in the Tensor Programs limit (width -> infinity at fix
 Also runs the engine with an imposed alpha = 1/2 branch multiplier (Depth-muP) for contrast. Validation only.
 
 Read the slopes with `Trace.fill` (printed) small, and mind that the RMS over layers of a coherently accumulating
-stream drifts with L at small depth (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a
-layer-average transient'). ``--seeds`` > 1 adds a p-value per slope against the engine's exponent (depth labels
-permuted within each seed); ``--finite R`` runs the executed network (`tp.finite`) at width ratio R instead;
-``--batch`` sets the sequences per step (each adds columns to the Gaussian bases, so fill).
+stream drifts with L at small depth (a layer-average transient; the particle fit's spurious part, independent per
+block, also inflates small-L changes at high fill). ``--seeds`` > 1 adds a p-value per slope against the engine's
+exponent (depth labels permuted within each seed); ``--finite R`` runs the executed network (`tp.finite`) at width
+ratio R instead; ``--batch`` sets the sequences per step (each adds columns to the Gaussian bases, so fill).
 
     python -m experiments.tp_depth --opt adam
 """

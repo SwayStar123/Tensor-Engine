@@ -1,5 +1,5 @@
 """The DeepSeek-V4.1 replica's router logits s = W x over one engine-parameterised Adam step, split into the router's
-own step (dW x), its input's change through the init weight (W0 dx) and the total (findings 2026-12-02).
+own step (dW x), its input's change through the init weight (W0 dx) and the total.
 
 Top-k selections are held over the step as conformance holds them (`validate.HeldSelection`; ``--free`` re-selects in
 the after-step pass: a different quantity, which adds the flip term). Each open lr envelope runs on its coherent
