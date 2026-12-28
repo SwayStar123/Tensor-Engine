@@ -290,9 +290,10 @@ re-derivation, with settled variables and credited claims (`coefVerdict_sound`, 
 gradients are the least meeting the rows that rebuilt (`sweep_least` over `MaxPlus.solve_holds` / `solve_least`). The
 mean-free rewrite changes no evaluated term at the bound mean (`meanFree_eval`). Not proved: that a `none` from
 `MaxPlus.solve` means no solution, that `Derived.vars` lists every variable other than a minimum read (it lists the
-forward scale and table scales a lookup-led average reads at `x*`, `Cert.ledVars`), that the clearing of minima leaves
-the lines at `x*` unchanged, that the mean-free rewrite holds at every mean at most the bound one (`meanFree_terms`
-gives the guard's facts). The multipliers, init
+table scales a lookup-led average's lookups are read at, `Cert.ledVars`; the normed sum's `F` at `x*` only picks the
+averages read from both sides, each re-checked against the sum's replayed scale: `ledFault`, `gradOf_led`), that the
+clearing of minima leaves the lines at `x*` unchanged, that the mean-free rewrite holds at every mean at most the bound
+one (`meanFree_terms` gives the guard's facts). The multipliers, init
 and 1 - beta clocks are not checked.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as

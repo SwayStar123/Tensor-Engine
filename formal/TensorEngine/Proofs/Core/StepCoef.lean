@@ -5,11 +5,14 @@
    (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
    (`sweep_least`). The step lines do not depend on the point's exact-minimum coordinates (`stepLines_minima`: the
    solve's verdicts, steps and pins and the certificate's other fields, its limit mask among them, held fixed), so
-   `vars` lists no minimum. Not proved: that they equal the lines re-derived at `x*` itself, minima uncleared; that
-   the rebuilt rows are the engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and
-   attainment checks, that `vars` lists every other variable read (`readVars`), that a row which did not rebuild
-   cannot reach a certified gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims
-   themselves (`Generated/Credit.lean` credits those). -/
+   `vars` lists no minimum. A re-derived gradient's lookup-led averages read from both sides have a lookup reaching
+   their normed sum's replayed forward scale (`gradOf_led`, `ledFault_sound`): `F` at `x*` only picks which averages
+   are tried both sides. Not
+   proved: that they equal the lines re-derived at `x*` itself, minima uncleared; that the rebuilt rows are the
+   engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that
+   `vars` lists every other variable read (`readVars`), that a row which did not rebuild cannot reach a certified
+   gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims themselves
+   (`Generated/Credit.lean` credits those). -/
 import TensorEngine.Core.StepCoef
 import TensorEngine.Proofs.Core.MaxPlus
 
@@ -78,6 +81,45 @@ theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c 
     ∀ w, MaxPlus.holds (edgesOf (sweep c ss).names (sweep c ss).sent) (seedsOf c (sweep c ss).names) w = true →
       MaxPlus.Below v w :=
   ⟨MaxPlus.solve_holds h, fun _ hw => MaxPlus.solve_least h hw⟩
+
+/-- `ledFault` passes only where every lookup-led average among the ops `outs` descend from, read from both sides, has
+    a lookup whose scale at `x*` reaches its normed sum's replayed forward scale. -/
+theorem ledFault_sound {c : Cert} {ss : Scales} {outs : List String} (h : ledFault c ss outs = none) {j : Nat}
+    {g : GOp} {x : String} {los : List String} (hg : c.ops[j]? = some g) (hl : c.leads.getD j none = some (x, los))
+    (hn : g.out ∈ c.needed outs) (ha : c.coreAverage j = some true) :
+    ∃ q, scaleAt c ss x = .ok q ∧
+      ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧ q.get c.axis ≤ s := by
+  have hj : j < c.ops.length := by
+    rcases List.getElem?_eq_some_iff.mp hg with ⟨hj, _⟩
+    exact hj
+  have := List.findSome?_eq_none_iff.mp h j (List.mem_range.mpr hj)
+  simp only [hg, hl] at this
+  have hn' : (c.needed outs).contains g.out = true := List.contains_iff_mem.mpr hn
+  simp only [hn', ha, Bool.not_true, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ite_false] at this
+  cases hs : scaleAt c ss x with
+  | error e => simp [hs] at this
+  | ok q =>
+    simp only [hs] at this
+    split at this
+    · next hany =>
+      obtain ⟨o, ho, hs'⟩ := List.any_eq_true.mp hany
+      cases hsc : (c.ops.find? (·.out == o)).bind c.lookupScale with
+      | none => simp [hsc] at hs'
+      | some s => exact ⟨q, rfl, o, ho, s, hsc, by simpa [hsc] using hs'⟩
+    · simp at this
+
+/-- A gradient that re-derives passed `ledFault` on the ops whose rows it reads. -/
+theorem gradOf_led {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
+    (h : gradOf c rs ss w p = .ok d) : ledFault c ss d.ops = none := by
+  unfold gradOf at h
+  cases hr : gradRows c rs ss w p with
+  | error e => simp [hr, bind, Except.bind] at h
+  | ok d' =>
+    cases hf : ledFault c ss d'.ops with
+    | none =>
+      simp [hr, hf, bind, Except.bind, pure, Except.pure] at h
+      exact h ▸ hf
+    | some why => simp [hr, hf, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
 
 /-- `c` at another point `x`. -/
 def atPoint (c : Cert) (x : List Rat) : Cert := { c with lp := { c.lp with point := x } }

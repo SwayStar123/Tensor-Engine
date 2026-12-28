@@ -431,15 +431,15 @@ def Cert.lookupScale (c : Cert) (g : GOp) : Option Rat := do
   pure (c.lp.at s + f)
 
 /-- A lookup-led average's lookups (`Overlap.leads`) have a Theta(1) share of the normed sum: some lookup's output
-    scale reaches the sum's forward scale (its upper bound, a recipe row x* meets) at x*. True at any other op. -/
+    scale reaches the sum's forward scale (its upper bound, a recipe row x* meets) at x*. True at any other op. The
+    step coefficients re-check it at the sum's replayed scale (`ledFault`); the exponent solve reads it as is. -/
 def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
   (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
     outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)
 
-/-- The variables `ledTied` reads at op `j` at `x*`: its normed sum's forward scale, and its lookups' table scales and
-    multipliers (`lookupScale`). -/
+/-- The variables `lookupScale` reads at op `j`'s lookups at `x*`: their table scales and multipliers. -/
 def Cert.ledVars (c : Cert) (j : Nat) : List Nat :=
-  ((c.leads.getD j none).map fun (x, outs) => (varOf c "F" x).toList ++ outs.flatMap fun o =>
+  ((c.leads.getD j none).map fun (_, outs) => outs.flatMap fun o =>
     ((c.ops.find? (·.out == o)).bind (·.param) |>.bind (varOf c "sigma")).toList ++ (varOf c "alpha" o).toList).getD []
 
 /-- Op `j`'s average over width-free keys per query, where the core decides its values' scale: both sides (`some true`) or

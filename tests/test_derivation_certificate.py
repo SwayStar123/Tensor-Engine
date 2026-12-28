@@ -69,11 +69,17 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     assert not refused.reads and all(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
 
 
+@cache
+def _transformer_steps() -> certificate.Emitted:
+    """The transformer's certificate with its Adam step coefficients."""
+    return certificate.emit(lambda: derive_for(M.transformer(), ADAM), ADAM)[1][0]
+
+
 @needs_core
 def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
     """`free`: the core refuses a call field naming an `M` variable (call lines are outside the digest) and a listed row
     reading one; a capped variable relabelled `M` (digest recomputed) loses its bound and rows, so it certifies nothing."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    e = _transformer_steps()
     lines = e.text.split("\n")
     minimum = next(line.split()[1] for line in lines if line.startswith("var ") and line.split()[2] == "M")
     call = next(i for i, line in enumerate(lines) if line.startswith("call ") and " sigma=$" in line)
@@ -1923,6 +1929,24 @@ def test_no_step_coefficient_reads_an_exact_minimum():
     assert any(report.verdicts.get(v) != "certified" and v not in report.justified for v in minima)
     assert report.steps["grad", "W_q"] == report.steps["eps", "W_o"] == "certified"
     assert not {v for reads in report.step_reads.values() for v in reads[2]} & set(minima)
+
+
+@needs_core
+def test_a_lookup_led_average_short_of_its_replayed_scale_refuses_the_steps_reading_it():
+    """`ledFault`: the transformer's second attention average is lookup-led (its values a norm of the embedding plus
+    the first block's maps). With the embedding's init scale and the normed sum's `F` lowered at x*, `F` still passes
+    `ledTied`, but the lookup falls short of the sum's replayed scale, so a gradient reading it (W_q1's) is refused."""
+    e = _transformer_steps()
+    lines = e.text.split("\n")
+    at = next(i for i, line in enumerate(lines) if line.startswith("point "))
+    point = lines[at].split()[1:]
+    for v, by in (("sigma", "embed"), -1 / 2), (("F", "res_mlp0"), -5):
+        i = next(i for i, var in enumerate(e.variables) if (var.kind, var.owner) == v)
+        point[i] = str(Fraction(point[i]) + Fraction(by))
+    lines[at] = " ".join(["point", *point])
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    report, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])
+    assert report.step_blockers["grad", "W_q1"] == ("lookup share", True), report.steps["grad", "W_q1"]
 
 
 @needs_core

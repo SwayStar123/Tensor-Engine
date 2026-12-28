@@ -191,12 +191,30 @@ structure Derived where
   vars : List Nat := []
   ops : List String := []
 
+/-- The tensors `outs` and every tensor they descend from. -/
+def Cert.needed (c : Cert) (outs : List String) : List String :=
+  c.ops.foldr (init := outs) fun g needed => if needed.contains g.out then g.ins ++ needed else needed
+
+/-- The first lookup-led average among the ops `outs` descend from, read from both sides (`Cert.coreAverage`, decided
+    against its normed sum's `F` at `x*`), none of whose lookups reaches the sum's replayed forward scale (`ss`, the
+    scale its rows read): so no step rests on that `F`. -/
+def ledFault (c : Cert) (ss : Scales) (outs : List String) : Option Rejection :=
+  (List.range c.ops.length).findSome? fun j => match c.ops[j]?, c.leads.getD j none with
+    | some g, some (x, los) =>
+      if !(c.needed outs).contains g.out || c.coreAverage j != some true then none else
+        match scaleAt c ss x with
+        | .error e => some (e.prefixed s!"the lookup share of {g.out}: ")
+        | .ok q => if los.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (q.get c.axis ≤ ·) then
+            none
+          else some ⟨"lookup share", s!"no lookup of {g.out}'s average reaches {x}'s replayed forward scale"⟩
+    | _, _ => none
+
 /-- The variables the rows of ops `outs` read at `x*`: the parameter and multiplier variables of the ops and of every
     op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the
-    forward scales (read at `scales`) and the exact minima (cleared: `Cert.offMinima`), plus those a lookup-led average
-    among these ops reads at `x*` (`Cert.ledVars`). -/
+    forward scales (read at `scales`) and the exact minima (cleared: `Cert.offMinima`), plus the lookups' scales a
+    lookup-led average among these ops reads at `x*` (`Cert.ledVars`). -/
 def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs : List String) : List Nat :=
-  let needed := c.ops.foldr (init := outs) fun g needed => if needed.contains g.out then g.ins ++ needed else needed
+  let needed := c.needed outs
   let owners := needed ++ (c.ops.filter (needed.contains ·.out)).filterMap (·.param)
   let forms := c.ops.zipIdx.flatMap fun (g, j) => if !needed.contains g.out then [] else
     (((forwardTerms c rs j g true).toOption.getD []).flatMap fun p => p.1.form ++ p.2.form) ++
@@ -208,7 +226,7 @@ def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs :
     ((free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i)) || led.contains i)
 
 /-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. -/
-def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
+def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
   if let some t := repeatedRead c then
     throw (unbuilt s!"{t} is read once per block: its gradient's depth sum is not rebuilt")
   if let some g := c.ops.find? fun g => g.loss && !g.ignored && g.seed.isNone then
@@ -230,6 +248,12 @@ def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) 
   let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
   pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (read.flatMap (·.premises) ++ scaled).eraseDups,
          vars := readVars c rs ex above, ops := above }
+
+/-- `gradRows`, where every lookup-led average its ops read from both sides passes `ledFault`. -/
+def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
+  let d ← gradRows c rs ss w p
+  if let some why := ledFault c ss d.ops then throw why
+  pure d
 
 /-- The (claim, premise) pairs step claims `claims` rest on at parameter `p`'s uses, each stated for the use or for
     `p`'s step (`stepStated`: its rendered rule's, which no exponent row reads) and not decided there by the engine. -/
