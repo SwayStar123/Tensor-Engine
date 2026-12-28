@@ -1976,18 +1976,19 @@ def _sharing(model: nn.Module, outside: Mapping[str, frozenset[str]],
         tensors.setdefault(identity(parameter), []).append(_sharing_key(outside, original_parameter_name(name)))
     out: dict[str, set[tuple[str, ...]]] = {}
     for names in tensors.values():
+        shared = tuple(sorted(names))
         for name in names:
-            out.setdefault(name, set()).add(tuple(sorted(names)))
+            out.setdefault(name, set()).add(shared)
     return out
 
 
-def _parameter_fact(model: nn.Module, sharing: Mapping[str, set], common: set, outside: Mapping[str, frozenset[str]],
+def _parameter_fact(parameters: Mapping, sharing: Mapping[str, set], common: set, outside: Mapping[str, frozenset[str]],
                     name: str, fact: str):
-    """``model``'s parameter ``name``'s ``fact`` (`Reads.parameter`): its requires_grad, or the names of ``common``
+    """Parameter ``name``'s ``fact`` (`Reads.parameter`): its requires_grad, or the names of ``common``
     (those every build holds: a fold holds only the modules its graph calls) sharing its tensor (``sharing``, its
     `_sharing`); None where it has no such parameter."""
     if fact == "requires_grad":
-        parameter = dict(model.named_parameters(remove_duplicate=False)).get(name)
+        parameter = parameters.get(name)
         return None if parameter is None else parameter.requires_grad
     tensors = sharing.get(_sharing_key(outside, name))
     return None if tensors is None else sorted(tuple(n for n in names if n in common) for names in tensors)
@@ -2094,7 +2095,9 @@ def _copied_storage(x: torch.Tensor, copies: dict, kept: set) -> torch.Tensor:
         return x.detach().clone().requires_grad_(x.requires_grad)
     if (key := (x.device, x.untyped_storage().data_ptr())) in kept:
         return x
-    storage = copies.setdefault(key, x.untyped_storage().clone())
+    if key not in copies:
+        copies[key] = x.untyped_storage().clone()
+    storage = copies[key]
     view = torch.empty(0, dtype=x.dtype, device=x.device).set_(storage, x.storage_offset(), x.shape, x.stride())
     view = torch._neg_view(view) if x.is_neg() else view
     view = view.conj() if x.is_conj() else view
@@ -2158,17 +2161,26 @@ def _stored_reshaped(traced: Traced, engine, name: str) -> bool:
         for op in engine.graph.ops)
 
 
+def _check_aliases(traced: Traced, tensors: Mapping) -> dict[str, list[str]]:
+    """Names in registration order, before filtering by the requested layer."""
+    aliases: dict[str, list[str]] = {}
+    for name in tensors:
+        aliases.setdefault(traced.engine_name(name), []).append(name)
+    return aliases
+
+
 def _load_check_parameters(traced: Traced, model: nn.Module, engine,
                            members: Mapping[str, tuple[str, ...]] | None = None) -> dict[str, torch.Tensor]:
     """Copy module leaves into their engine copies, including repeated and aliased parameters."""
     parameters = {original_parameter_name(name): value
                   for name, value in model.named_parameters(remove_duplicate=False)}
     with torch.no_grad():
+        aliases = _check_aliases(traced, parameters) if engine.params else {}
         for key, target in engine.params.items():
             engine_name, layer_text = key.rsplit("__", 1)
             layer = int(layer_text)
-            candidates = [name for name in parameters if traced.engine_name(name) == engine_name
-                          and _stack_layer(traced, name, members) == layer]
+            candidates = [name for name in aliases.get(engine_name, ())
+                          if _stack_layer(traced, name, members) == layer]
             if not candidates:
                 raise FrontendError(f"graph check: no module parameter maps to {key!r}")
             raw_values = [parameters[name] for name in candidates]
@@ -2191,11 +2203,12 @@ def _load_check_buffers(traced: Traced, model: nn.Module, engine,
                         members: Mapping[str, tuple[str, ...]] | None = None) -> None:
     buffers = dict(model.named_buffers(remove_duplicate=False))
     with torch.no_grad():
+        aliases = _check_aliases(traced, buffers) if engine._fixed_buffer_names else {}
         for (graph_name, layer), storage in engine._fixed_buffer_names.items():
             # a buffer outside every stack (e.g. a rotary frequency buffer on the top module) serves every layer
-            candidates = [name for name in buffers if traced.engine_name(name) == graph_name
-                          and (_stack_layer(traced, name, members) == layer
-                               or stack_member(traced.stack_outside, name) is None)]
+            candidates = [name for name in aliases.get(graph_name, ())
+                          if _stack_layer(traced, name, members) == layer
+                          or stack_member(traced.stack_outside, name) is None]
             if not candidates:
                 raise FrontendError(f"graph check: no module buffer maps to {graph_name!r} at layer {layer}")
             values = [buffers[name] for name in candidates]
@@ -2441,7 +2454,9 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
             differences = (expected - actual).abs()
             difference = float(differences.detach().max())
         budget = 1e-8 * expected.abs() + 1e-12 * global_scale if not missing else torch.zeros(())
-        if not missing and math.isfinite(difference) and torch.any(differences > budget):
+        if not missing and math.isfinite(difference):
+            if not torch.any(differences > budget):
+                continue
             if not graphed:
                 try:
                     graphed.update(dense(differentiable_gradients()))
@@ -2496,9 +2511,9 @@ class _RowMajorDropout(torch.overrides.TorchFunctionMode):
     graph's entrywise norm keeps its input's strides), so the same draw would land on other coordinates."""
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
-        kwargs = dict(kwargs or {})
         if func not in _MASKED and func not in _MASKED_INPLACE:
-            return func(*args, **kwargs)
+            return func(*args, **(kwargs or {}))
+        kwargs = dict(kwargs or {})
         x, rest = (args[0], args[1:]) if args else (kwargs.pop("input"), ())
         if x.is_contiguous():
             return func(x, *rest, **kwargs)
@@ -2537,12 +2552,21 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
         return False
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
-        if self.in_leaf():
-            return func(*args, **(kwargs or {}))
-        kwargs = dict(kwargs or {})
-        if isinstance(kwargs.get("dtype"), torch.dtype) and kwargs["dtype"].is_floating_point:
-            kwargs["dtype"] = self.dtype
+        kwargs = kwargs or {}
+        requested = kwargs.get("dtype")
+        explicit = isinstance(requested, torch.dtype) and requested.is_floating_point
+        if explicit:
+            if self.in_leaf():
+                return func(*args, **kwargs)
+            kwargs = {**kwargs, "dtype": self.dtype}
         result = func(*args, **kwargs)
+        # Without a floating dtype argument only a result needing conversion depends on the caller.
+        if not explicit:
+            if type(result) is torch.Tensor and not torch._C._is_torch_function_mode_enabled() \
+                    and result.dtype == self.dtype:
+                return result
+            if self.in_leaf():
+                return result
         if not isinstance(result, torch.Tensor) or not result.is_floating_point() or result.dtype == self.dtype:
             return result
         if func in self.CASTS:
@@ -4277,6 +4301,8 @@ def stack_block(prefix: str, outside: frozenset[str], path: str) -> str | None:
 
 def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str, str] | None:
     """(stack, block) for a ``path`` inside a block of one of the stacks ``outside`` is keyed by (`stack_block`)."""
+    if not outside:
+        return None
     return next(((prefix, block) for prefix, names in outside.items()
                  if (block := stack_block(prefix, names, path)) is not None), None)
 
@@ -4294,6 +4320,8 @@ def module_paths(node) -> list[str]:
 
 def node_block(node, outside: Mapping[str, frozenset[str]]) -> tuple[str, str] | None:
     """(stack, block) of the repeated block FX ``node`` lies in, None outside every block (`stack_member`)."""
+    if not outside:
+        return None
     return next((member for path in module_paths(node) if (member := stack_member(outside, path)) is not None), None)
 
 
@@ -5615,10 +5643,12 @@ class _Builder:
         self.refuse_other_feedback()
         self.tie_outside_reads()
         self.hide_shared_layout_grads()
-        uses = {name: [op for op in self.g.ops if op.param is param]
-                for name, param in self.g.params.items()}
-        detached_only = {name for name, ops in uses.items()
-                         if ops and all(op.attrs.get("parameter_detached") for op in ops)}
+        uses: dict[Param, list[Op]] = {}
+        for op in self.g.ops:
+            if op.param is not None:
+                uses.setdefault(op.param, []).append(op)
+        detached_only = {name for name, param in self.g.params.items()
+                         if param in uses and all(op.attrs.get("parameter_detached") for op in uses[param])}
         self.g.freeze(*(name for name in self.g.params if self.frozen(name) or name in detached_only),
                       pretrained=self.pretrained)
 
@@ -6522,6 +6552,11 @@ class _Builder:
         builds, outside = len(self.models), self.traced.stack_outside
         sharing = [_sharing(self.raw_modules[k][""], outside, parameter_identity) for k in range(builds)]
         common = set.intersection(*(set(names) for names in sharing))
+        parameters = [dict(modules[""].named_parameters(remove_duplicate=False)) for modules in self.raw_modules]
+        calls: dict[str, list[fx.Node]] = {}
+        for node in self.by_name[0].values():
+            if node.op == "call_module":
+                calls.setdefault(node.target, []).append(node)
         found: dict[tuple, set] = {}
         for kind, where, slot, build in self.read_log.seen:
             found.setdefault((kind, where, slot), set()).add(build)
@@ -6529,12 +6564,17 @@ class _Builder:
             if 0 in read and len(read) < builds:
                 name = {"setting": f"{where}.{slot}", "parameter": f"{where} {slot}"}.get(
                     kind, f"{where} {'.'.join(map(str, slot))}")
-                self.compare(name, [_parameter_fact(self.raw_modules[k][""], sharing[k], common, outside, where, slot)
+                if (kind, where, slot) in self.carried_readings:
+                    readers = None
+                elif kind == "setting":
+                    readers = calls.get(where, [])
+                else:
+                    readers = [self.by_name[0][where]] if where in self.by_name[0] else []
+                self.compare(name, [_parameter_fact(parameters[k], sharing[k], common, outside, where, slot)
                                     if kind == "parameter"
                                     else self.read_log.value(kind, where, slot, k, self.raw_modules)
                                     for k in range(builds)],
-                             None if (kind, where, slot) in self.carried_readings else self.reading_nodes(kind, where),
-                             kind == "arg" and len(slot) > 2)
+                             readers, kind == "arg" and len(slot) > 2)
 
     def compare(self, name: str, values: list, readers: list[fx.Node] | None = None, nested: bool = False) -> None:
         """``values`` of the reading ``name`` in each build; ``readers``: the base build's nodes reading it if the graph
@@ -6559,12 +6599,6 @@ class _Builder:
             if _state_of(value) != _state_of(values[0]):
                 raise FrontendError(f"{name}: {label} reads {value!r}, the base build {values[0]!r}")
         self.reads.append((name, tuple(values[:self.probe_count]), None))
-
-    def reading_nodes(self, kind: str, where: str) -> list[fx.Node]:
-        """The base build's nodes that read a module setting (its call sites; ``where``: its path) or a node's
-        argument (that node; ``where``: its name)."""
-        return [n for n in self.gms[0].graph.nodes
-                if (n.op == "call_module" and n.target == where if kind == "setting" else n.name == where)]
 
     def carry(self, n: fx.Node, *path) -> None:
         """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
