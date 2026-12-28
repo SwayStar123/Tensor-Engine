@@ -804,7 +804,11 @@ def distinct_ops(ops, defaults) -> list:
 
 
 @cache
-def _built() -> list[Graph]:
+def _built() -> list:
+    return [make() for make in GRAPHS]
+
+
+def _instrumented() -> list[Graph]:
     """The GRAPHS, each with the use attrs `derive_for` refreshes (`refresh_use_attrs`: e.g. ``coherent_members``)."""
     graphs = [make() for make in GRAPHS]
     for graph in graphs:
@@ -818,7 +822,7 @@ def _both_returned() -> tuple[dict, dict]:
     (`provenance.memoized`): the graphs are unchanged, so their facts are computed once."""
     defaults = {}
     with memoized({}):
-        ops = distinct_ops(((op, graph) for graph in _built() for op in graph.ops), defaults)
+        ops = distinct_ops(((op, graph) for graph in _instrumented() for op in graph.ops), defaults)
         sets = [_assumption_sets(op, graph, defaults) for op, graph in ops]
         return rule_keys(ops, sets=sets), rule_keys(ops, copy=True, sets=sets)
 
