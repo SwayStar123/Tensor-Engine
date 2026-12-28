@@ -1,7 +1,7 @@
 """Builds the verified core's library into the package where a Lean toolchain is present (`tools/build_core.py`); the
-wheel is then platform-tagged and Python-independent (`py3-none`, the core is called through ctypes). On Linux and macOS such a
-wheel built directly is not portable (gmp and libuv are not inside it): release wheels come from cibuildwheel
-(`pyproject.toml`)."""
+wheel is then platform-tagged and Python-independent (`py3-none`, the core is called through ctypes). On Linux and
+macOS such a wheel built directly is not portable (gmp and libuv are not inside it): release wheels come from
+cibuildwheel (`pyproject.toml`)."""
 import importlib.util
 import shutil
 from pathlib import Path
