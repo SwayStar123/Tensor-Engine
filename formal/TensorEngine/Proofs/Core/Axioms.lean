@@ -926,6 +926,8 @@ namespace TensorEngine.Core.Cert
 #print axioms Derived.uncredited_sound
 #print axioms coefLines_rejected
 #print axioms sweep_least
+#print axioms offMinima_atPoint
+#print axioms stepLines_minima
 
 end TensorEngine.Core.Cert
 

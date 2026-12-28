@@ -190,8 +190,8 @@ optimizer passed). `Core/StepCoef.lean` re-derives each and reports `coef ... ce
 - **wd**: `weight_decay_equilibrium` at ratio 1 and the lr.
 
 Certified: the re-derived value is the stated one, every LP variable read is settled (the prefix-closed step
-verdicts and justified pins), step claims are credited exact and backward-row claims from above (their lower side is
-the attained readings'; a reading-carried or what-if-accepted claim is exempt, as for rows). Families: `step value`
+verdicts and justified pins; an exact minimum is cleared from `x*` first, so none is read: `stepLines_minima`), step
+claims are credited exact and backward-row claims from above (their lower side is the attained readings'; a reading-carried or what-if-accepted claim is exempt, as for rows). Families: `step value`
 (another value than stated) and `step reading` (an `sx` entry claim reading the gradient at another power than the
 `xf` descriptor's) are refusals; `not implemented` (a refinement the rows do not rebuild: a repeated read's depth sum,
 a bounded copy sum, a manifold, count-reading, weight-relative or non-entrywise step, a step sized at the peak
@@ -288,8 +288,8 @@ of `parameterize`, the lr, eps and weight decay are checked ("Step coefficients"
 re-derivation, with settled variables and credited claims (`coefVerdict_sound`, `Derived.uncredited_sound`), and the
 gradients are the least meeting the rows that rebuilt (`sweep_least` over `MaxPlus.solve_holds` / `solve_least`). The
 mean-free rewrite changes no evaluated term at the bound mean (`meanFree_eval`). Not proved: that a `none` from
-`MaxPlus.solve` means no solution, that `Derived.vars` lists every variable read, that the mean-free rewrite holds at
-every mean at most the bound one (`meanFree_terms` gives the guard's facts). The multipliers, init
+`MaxPlus.solve` means no solution, that `Derived.vars` lists every variable other than a minimum read, that the
+mean-free rewrite holds at every mean at most the bound one (`meanFree_terms` gives the guard's facts). The multipliers, init
 and 1 - beta clocks are not checked.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as

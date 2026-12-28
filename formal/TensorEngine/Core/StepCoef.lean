@@ -8,12 +8,14 @@
    sharing one. A parameter's gradient is its uses' largest. Step: lr, eps and weight decay are read off their claims
    on the parameter's step reading (`Rules/Step.lean`).
 
-   A coefficient is certified where its rows give the stated value, every reading is attained with its premises
-   stated, every LP variable it reads is settled, its step claims are credited exact and its backward rows' from above
-   (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's gate, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows are the generated rules' (the
-   engine's refinements of them are not rebuilt: where one moves a value the coefficient is uncertified), the `sx`
-   readings' damping and flags are the transforms' (`readingOf` checks the entry against `xf`), the seeds the
-   objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules. Lean core only. -/
+   A coefficient is certified where its rows give the stated value, every reading is attained with its premises stated,
+   every LP variable it reads is settled (an exact minimum is cleared first: `Cert.offMinima`), its step claims are
+   credited exact and its backward rows' from above (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's
+   gate and that no minimum is read, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
+   are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient
+   is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
+   `xf`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
+   Lean core only. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.MaxPlus
 import TensorEngine.Core.Pins
@@ -191,7 +193,7 @@ structure Derived where
 
 /-- The variables the rows of ops `outs` read at `x*`: the parameter and multiplier variables of the ops and of every
     op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the
-    forward scales (read at `scales`), and every exact minimum. -/
+    forward scales (read at `scales`) and the exact minima (cleared: `Cert.offMinima`). -/
 def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs : List String) : List Nat :=
   let needed := c.ops.foldr (init := outs) fun g needed => if needed.contains g.out then g.ins ++ needed else needed
   let owners := needed ++ (c.ops.filter (needed.contains ·.out)).filterMap (·.param)
@@ -201,7 +203,7 @@ def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs :
       | some (.ok (some (fs, _))) => (fs.filterMap (termRow c.axis · [])).flatMap (·.form)
       | _ => []
   (List.range c.vars.length).filter fun i => (c.vars[i]?).any fun (kind, owner) =>
-    kind == "M" || (free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i))
+    !c.minimum i && ((free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i)))
 
 /-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. -/
 def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
@@ -343,9 +345,17 @@ def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales
       encode (d.vars.map toString)}"]
   | some why, _ | none, .error why => rejectedLines kind p why
 
-/-- The report's lines for the certificate's `coef` lines, in order. -/
-def stepLines (s : Solved) (rs : List Replay) (solve : List Source) : List String :=
+/-- `c` with `x*` cleared at every exact minimum: the point the step coefficients are re-derived at, so that none
+    reads one (`stepLines_minima`). Clearing changes nothing read: `fieldsOf` refuses a call field naming a minimum. -/
+def Cert.offMinima (c : Cert) : Cert :=
+  { c with lp := { c.lp with point := (List.range c.vars.length).map fun i => if c.minimum i then 0 else c.lp.at i } }
+
+/-- The report's lines for the certificate's `coef` lines, in order, re-derived (with their replays) on
+    `Cert.offMinima`. -/
+def stepLines (s : Solved) (solve : List Source) : List String :=
   if s.cert.coefs.isEmpty then [] else
+    let s := { s with cert := s.cert.offMinima }
+    let rs := replays s.cert
     let ss := scales s.cert rs (exacts s.cert)
     let w := sweep s.cert ss
     s.cert.coefs.flatMap (coefLines s rs solve ss w)

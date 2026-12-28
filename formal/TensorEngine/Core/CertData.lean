@@ -488,8 +488,11 @@ def Cert.averagePremised (c : Cert) (g : GOp) (a : Assumptions) : Bool :=
   averagedPremised a g.out !g.sums.isEmpty && Generated.rests.any fun (key, premise) =>
     key == averagedReading && c.stated.contains premise && (c.decided.lookup premise).isNone
 
-/-- The form reads an exact minimum `M` (a kind no replay term, listed row or call field may read: `free`). -/
-def readsMinimum (c : Cert) (f : Form) : Bool := (clean f).any fun e => (c.vars[e.1]?).any (·.1 == "M")
+/-- Variable `i` is an exact minimum `M` (a kind no replay term, listed row or call field may read: `free`). -/
+def Cert.minimum (c : Cert) (i : Nat) : Bool := (c.vars[i]?).any (·.1 == "M")
+
+/-- The form reads an exact minimum. -/
+def readsMinimum (c : Cert) (f : Form) : Bool := (clean f).any (c.minimum ·.1)
 
 /-- The `$i` indices a call field's text names. -/
 def fieldVars (v : String) : List Nat :=

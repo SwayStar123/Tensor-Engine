@@ -1878,11 +1878,17 @@ def _attention_steps():
     return certificate.emit(lambda: derive_for(M.attention_block(), ADAM), ADAM)[1]
 
 
+@cache
+def _attention_report() -> certificate.Report:
+    """attention_block's second solve, checked strictly."""
+    return certificate.check(_attention_steps())[1]
+
+
 @needs_core
 def test_an_average_read_coherent_is_credited_by_its_claim():
     """`claims.COHERENT_SUM`: attention_block's attend average, read coherent on `coherent averages`, credits the rows
     reading it, so its second solve certifies W_o's exponents and step."""
-    report = certificate.check(_attention_steps())[1]
+    report = _attention_report()
     for name in ("sigma[W_o]", "mu[W_o]"):
         assert _verdict(report, name) == "certified"
         claims_read, premises = {str(v): r for v, r in report.reads.items()}[name][:2]
@@ -1896,8 +1902,32 @@ def test_a_norm_gains_gradient_reads_no_claim_of_a_branch_it_does_not_take(gain)
     """`Expr.specialize`: an rms norm's gain gradient drops its coherent term (mean-free) and a decided choice between
     agreeing branches, noting only the claims of the branches they take, so no l2 output claim's unattained role is
     charged."""
-    report = certificate.check(_attention_steps())[1]
-    assert report.step_blockers.get(("grad", gain), ("certified",))[0] != "unattained"
+    assert _attention_report().step_blockers.get(("grad", gain), ("certified",))[0] != "unattained"
+
+
+@needs_core
+def test_no_step_coefficient_reads_an_exact_minimum():
+    """`stepLines_minima`: the steps are re-derived with x*'s exact minima cleared, so attention_block's gradients
+    through its norm, whose saturated change is an unsettled minimum, certify without reading it."""
+    report = _attention_report()
+    minima = [v for v in _attention_steps()[1].variables if v.kind == "M"]
+    assert minima and report.steps["grad", "W_q"] == report.steps["eps", "W_o"] == "certified"
+    assert not {v for reads in report.step_reads.values() for v in reads[2]} & set(minima)
+
+
+@needs_core
+def test_a_step_reading_an_unsettled_variable_is_refused():
+    """`coefVerdict`: mlp's W_h1 gradient reads the variable the solve's last lex step settles; with that step's dual
+    cut short the variable is unsettled and the gradient is refused on reading it."""
+    _, emitted = _stepped()
+    lines = emitted.text.split("\n")
+    last = [line for line in lines if line.startswith("step ")][-1]
+    target = int(last.split()[1])
+    report, = certificate.check([emitted])
+    assert target in [emitted.variables.index(v) for v in report.step_reads["grad", "W_h1"][2]]
+    planted, = certificate.check([replace(emitted, text="\n".join(f"step {target} 0:1" if line == last else line
+                                                                  for line in lines))])
+    assert planted.steps["grad", "W_h1"].startswith(f"uncertified: reads variable {target}: "), planted.steps
 
 
 @cache

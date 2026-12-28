@@ -58,7 +58,7 @@ def report (s : Solved) : List String :=
   let gain := s.gain rs solve
   s.lines (covered s.cert rs) (s.stepRead rs solve gain)
     (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits)) ++
-    stepLines s rs solve
+    stepLines s solve
 
 /-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
 def prepare (c : Cert) : Cert × Lift :=

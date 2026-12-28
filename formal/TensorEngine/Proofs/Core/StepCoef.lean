@@ -3,10 +3,11 @@
    credited exact and its backward rows' from above, a reading-carried or what-if-accepted claim aside
    (`coefVerdict_sound`, `Derived.uncredited_sound`); a rejected one's report lines are its rejection
    (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
-   (`sweep_least`). Not proved: that the rebuilt rows are the engine's (the generated rules are trusted, as in
-   `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that `vars` lists every variable read, that a row
-   which did not rebuild cannot reach a certified gradient (`gradOf` refuses every such row above the parameter's
-   uses), nor the claims themselves (`Generated/Credit.lean` credits those). -/
+   (`sweep_least`). The step lines read no exact minimum (`stepLines_minima`), so `vars` lists none. Not proved: that
+   the rebuilt rows are the engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and
+   attainment checks, that `vars` lists every other variable read, that a row which did not rebuild cannot reach a
+   certified gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims themselves
+   (`Generated/Credit.lean` credits those). -/
 import TensorEngine.Core.StepCoef
 import TensorEngine.Proofs.Core.MaxPlus
 
@@ -75,5 +76,33 @@ theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c 
     ∀ w, MaxPlus.holds (edgesOf (sweep c ss).names (sweep c ss).sent) (seedsOf c (sweep c ss).names) w = true →
       MaxPlus.Below v w :=
   ⟨MaxPlus.solve_holds h, fun _ hw => MaxPlus.solve_least h hw⟩
+
+/-- `c` at another point `x`. -/
+def atPoint (c : Cert) (x : List Rat) : Cert := { c with lp := { c.lp with point := x } }
+
+/-- Points that agree off the exact minima clear to one certificate. -/
+theorem offMinima_atPoint {c : Cert} {x : List Rat}
+    (h : ∀ i < c.vars.length, c.minimum i = false → x.getD i 0 = c.lp.at i) :
+    (atPoint c x).offMinima = c.offMinima := by
+  simp only [Cert.offMinima, atPoint]
+  congr 2
+  refine List.map_congr_left fun i hi => ?_
+  have hi := List.mem_range.mp hi
+  by_cases hm : c.minimum i = true
+  · simp [Cert.minimum] at hm ⊢
+    simp [hm]
+  · have := h i hi (by simpa using hm)
+    simp only [Bool.not_eq_true] at hm
+    simp [Cert.minimum, Solver.Certificate.at] at hm this ⊢
+    simp [hm, this]
+
+/-- The step lines read no exact minimum: they are the same at every point that agrees with `x*` off the minima. -/
+theorem stepLines_minima {s : Solved} {solve : List Source} {x : List Rat}
+    (h : ∀ i < s.cert.vars.length, s.cert.minimum i = false → x.getD i 0 = s.cert.lp.at i) :
+    stepLines { s with cert := atPoint s.cert x } solve = stepLines s solve := by
+  have hc := offMinima_atPoint h
+  simp only [stepLines] at hc ⊢
+  rw [hc]
+  rfl
 
 end TensorEngine.Core.Cert
