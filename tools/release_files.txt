@@ -5038,7 +5038,6 @@ tests/test_claims_linear.py
 tests/test_claims_lora_onset.py
 tests/test_claims_muon_batch.py
 tests/test_claims_net_law.py
-tests/test_claims_nonsmooth.py
 tests/test_claims_norm.py
 tests/test_claims_norm_adam.py
 tests/test_claims_norm_limit.py

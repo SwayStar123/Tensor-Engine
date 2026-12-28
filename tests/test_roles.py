@@ -43,7 +43,8 @@ def _role_replica(labels=("tokens", "norm", "gate", "up", "down", "head"), gated
 
 
 def test_dense_llama_rules_have_unit_data_exposure():
-    traced_llama = trace(Llama, lambda model: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"})
+    traced_llama = trace(lambda width: Llama(width, n_layer=1), lambda model: (torch.randint(0, 64, (2, 32)),), (32, 64),
+                         {"idx": "BT"})
     rendered = parameterize(derive_for(traced_llama.graph, ADAM), ADAM)
     for name, rule in rendered.items():
         assert rule.exposure == Exposure(), name
