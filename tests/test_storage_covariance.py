@@ -1,10 +1,12 @@
 """Covariance of executed optimizer updates under fixed parameter storage maps."""
+from fractions import Fraction
+
 import pytest
 import torch
 
 from tensor_engine.calculus import transform_named, Chain
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine import ADAM
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 
 D = torch.float64
 
@@ -59,30 +61,31 @@ def test_dense_rotation_is_not_an_adam_storage_symmetry():
         ov.step()
     assert not torch.allclose(w, rotation @ v, rtol=1e-6, atol=1e-8)
 
-@pytest.mark.parametrize("optimizer_name", ["adam", "sgd"])
-@pytest.mark.parametrize("axis,power", [("width", -2), ("width", -0.5), ("depth", 1), ("depth", 1.5)])
-def test_engine_rules_are_covariant_under_fixed_scalar_storage(optimizer_name, axis, power):
-    """A fused fixed scale is the storage map W=sV; effective coefficients are invariant."""
-    from fractions import Fraction
-    from tensor_engine import Graph, Mono, derive_for, parameterize
-    from tensor_engine.calculus import ADAM, SGD
 
-    p = Fraction(str(power))
+def _storage_rules(optimizer_name, scale):
     optimizer = ADAM if optimizer_name == "adam" else SGD
+    g = Graph()
+    inp, out = g.dim("in", width=1), g.dim("out")
+    x = g.input("x", inp)
+    target = g.linear(x, out, "target", scale=scale)
+    control = g.linear(x, out, "control")
+    g.loss(g.add(target, control, "sum"))
+    return parameterize(derive_for(g, optimizer), optimizer)
 
-    def rules(scale):
-        g = Graph()
-        inp, out = g.dim("in", width=1), g.dim("out")
-        x = g.input("x", inp)
-        target = g.linear(x, out, "target", scale=scale)
-        control = g.linear(x, out, "control")
-        g.loss(g.add(target, control, "sum"))
-        return parameterize(derive_for(g, optimizer), optimizer)
 
-    direct, stored = rules(Mono()), rules(Mono.from_dict({axis: p}))
+@pytest.fixture(scope="module")
+def direct(optimizer_name):
+    return _storage_rules(optimizer_name, Mono())
+
+
+@pytest.mark.parametrize("optimizer_name", ["adam", "sgd"], scope="module")
+@pytest.mark.parametrize("axis,power", [("width", -2), ("width", -0.5), ("depth", 1), ("depth", 1.5)])
+def test_engine_rules_are_covariant_under_fixed_scalar_storage(optimizer_name, axis, power, direct):
+    """A fused fixed scale is the storage map W=sV; effective coefficients are invariant."""
+    shift = Mono.from_dict({axis: Fraction(str(power))})
+    stored = _storage_rules(optimizer_name, shift)
     assert stored["control"] == direct["control"]
     a, b = direct["target"], stored["target"]
-    shift = Mono.from_dict({axis: p})
     assert shift + b.init_std == a.init_std
     if optimizer_name == "adam":
         assert shift + b.lr == a.lr
