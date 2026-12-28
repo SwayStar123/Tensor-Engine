@@ -84,6 +84,8 @@ def credits : List Credit := [
   ⟨"capture_frame", .lower, [], [("TensorEngine.capture_frame_identity_holds", "TensorEngine.capture_frame_identity")]⟩,
   ⟨"chart_transfer", .exact, [], [("TensorEngine.chart_transfer_identity_holds", "TensorEngine.chart_transfer_identity"), ("TensorEngine.chart_transfer_scaling_holds", "TensorEngine.chart_transfer_scaling"), ("TensorEngine.chart_transfer_unit_holds", "TensorEngine.chart_transfer_unit")]⟩,
   ⟨"coefficient_gradient", .upper, [], [("TensorEngine.coefficient_gradient_identity_holds", "TensorEngine.coefficient_gradient_identity"), ("TensorEngine.coefficient_gradient_scaling_holds", "TensorEngine.coefficient_gradient_scaling")]⟩,
+  ⟨"coherent_sum", .upper, [], [("TensorEngine.coherent_sum_identity_holds", "TensorEngine.coherent_sum_identity")]⟩,
+  ⟨"coherent_sum", .lower, ["coherent averages"], [("TensorEngine.coherent_sum_lower_holds", "TensorEngine.coherent_sum_lower")]⟩,
   ⟨"column_substochastic_transport", .upper, [], [("TensorEngine.column_substochastic_transport_identity_holds", "TensorEngine.column_substochastic_transport_identity"), ("TensorEngine.column_substochastic_transport_scaling_holds", "TensorEngine.column_substochastic_transport_scaling")]⟩,
   ⟨"concat_forward", .exact, [], [("TensorEngine.concat_forward_identity_holds", "TensorEngine.concat_forward_identity"), ("TensorEngine.concat_forward_scaling_holds", "TensorEngine.concat_forward_scaling")]⟩,
   ⟨"contract_backward_keys", .upper, ["gradient independence"], [("TensorEngine.contract_backward_keys_identity_holds", "TensorEngine.contract_backward_keys_identity"), ("TensorEngine.contract_backward_keys_scaling_holds", "TensorEngine.contract_backward_keys_scaling")]⟩,

@@ -1789,13 +1789,18 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
     """The ops' decided obligations (`Primitive.decided`, and the readings `measurable` certifies), one per name and
-    outcome, their reasons joined."""
+    outcome, their reasons joined and their ops united (every op if one names none)."""
     facts = measurable.analyse(graph)
     reasons: dict[tuple[str, Decision], set[str]] = {}
+    scopes: dict[tuple[str, Decision], set[str] | None] = {}
     for op in graph.ops:
         for item in primitives.of(op).decided(op, assumptions) + measurable.decided(op, facts, assumptions):
-            reasons.setdefault((item.name, item.outcome), set()).add(item.reason)
-    return tuple(Decided(name, outcome, "; ".join(sorted(why))) for (name, outcome), why in sorted(reasons.items()))
+            key = (item.name, item.outcome)
+            reasons.setdefault(key, set()).add(item.reason)
+            scope = scopes.setdefault(key, set())
+            scopes[key] = None if scope is None or not item.at else scope | set(item.at)
+    return tuple(Decided(name, outcome, "; ".join(sorted(why)), at=tuple(sorted(scopes[name, outcome] or ())))
+                 for (name, outcome), why in sorted(reasons.items()))
 
 
 def unattained_below(d: Derivation, name: str) -> bool:
@@ -4748,7 +4753,8 @@ def _decide_grown_operators(d: Derivation, bounded: set[str]) -> None:
 
 
 def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reason: str) -> None:
-    """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`), joining the reasons of one outcome."""
+    """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`) at every op, joining the reasons of one
+    outcome."""
     ray = obligation.ray if isinstance(obligation, Decided) else None
     same = [o for o in d.decided if o.name == obligation.name and o.outcome is outcome and o.ray == ray]
     rest = tuple(o for o in d.decided if o not in same)
@@ -8364,7 +8370,7 @@ def _moment_decisions(contexts: list) -> tuple[Decided, ...]:
     for ctx in contexts:
         for premise, out in ctx.moment_decisions:
             found[premise].add(out)
-    return tuple(Decided(name, Decision.DERIVED, f"{', '.join(sorted(ops))}: `Cert.moment`")
+    return tuple(Decided(name, Decision.DERIVED, f"{', '.join(sorted(ops))}: `Cert.moment`", at=tuple(sorted(ops)))
                  for name, ops in sorted(found.items()))
 
 

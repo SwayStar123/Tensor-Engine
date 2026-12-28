@@ -430,16 +430,20 @@ class Decision(Choice):
 @dataclass(frozen=True)
 class Decided:
     """An obligation the engine decided itself (`Derivation.decided`): its ``name``, ``outcome`` and ``reason`` (the
-    derivation, bound or failure). A failed reading with a ``ray`` is refuted only on that witnessed ray."""
+    derivation, bound or failure). A failed reading with a ``ray`` is refuted only on that witnessed ray. ``at``: the op
+    outputs it was decided at (empty: every op; the certificate checker reads a premise's statement elsewhere)."""
     name: str
     outcome: Decision
     reason: str
     ray: str | None = None
+    at: tuple[str, ...] = ()
 
     def __post_init__(self):
         object.__setattr__(self, "outcome", _parse(self.outcome, Decision, False, "decision"))
         if not self.name or not self.reason or (self.ray is not None and not isinstance(self.ray, str)):
             raise ValueError(f"decided obligation {self.name!r}: a name and a reason, with an optional ray label")
+        if self.outcome is Decision.FAILED and self.at:
+            raise ValueError(f"decided obligation {self.name!r}: a failure is not scoped to ops")
 
 
 EXCHANGE_EXECUTION_ARITHMETIC = Stated(
@@ -1518,8 +1522,10 @@ ROW_QUOTIENT_MOMENTS = Stated(
 
 INIT_SUM_SEPARATION = Stated(
     "init sum separation",
-    "The square-integrable summands at init satisfy E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform 0 ≤ ρ < 1. "
-    "Then noncancel_correlated gives the lower bound without requiring orthogonality.")
+    "A sum of exactly two square-integrable summands X, Y at init has E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform "
+    "0 ≤ ρ < 1. Then noncancel_correlated gives the lower bound without requiring orthogonality (pairwise ρ < 1 does "
+    "not keep three or more summands apart: three at pairwise correlation -1/2 can sum to zero). Where the core does "
+    "not show orthogonal addends, even where the engine decided them, the certificate reads this weaker premise.")
 
 SUM_SEPARATION = Stated(
     "signed sum separation",
@@ -2541,7 +2547,8 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
     "The terms a sum's, a product's or a linear's change rule adds (an input's change beside another's, a factor's "
     "change on the other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`; a linear's own "
-    "update dW x beside the grown part acting on the input's change, and their product) are pairwise nonnegatively "
+    "update dW x beside the grown part acting on the input's change, and their product; a norm gain's own update "
+    "y dG beside the gain acting on the normalised entries' change) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it.")
 
 NONCANCELLING_SUM_TERMS = Stated(
@@ -3269,8 +3276,10 @@ COHERENT_AVERAGE = Stated(
     "also needs T <= c (q + 1), which leaves out the first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), "
     "and for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2]; so "
     "the derived multipliers and lrs are on the stable side."
-    " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
-    " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
+    " It is attained while that cross moment is Theta(1) with one sign across the averaged positions, each term's"
+    " second moment within a constant of its square (`coherent_sum_lower`: means of alternating sign cancel), and the"
+    " effective count is the declared one (a decayed memory averages O(1) positions: the read is smaller). The cross"
+    " moment's size is a statistic of the data and init laws,"
     " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
     "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned")
 

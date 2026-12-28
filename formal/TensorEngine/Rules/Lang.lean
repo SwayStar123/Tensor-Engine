@@ -36,9 +36,10 @@ inductive StrVar
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
   | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
+  | nearIdentity
   | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
   | memberValues | heldSelection | selectsAll | subgaussianInput | coherentMembers | nonpositiveInput | floorBound
-  | selectsEntries | nearIdentity
+  | selectsEntries | jointLaw
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -283,9 +284,10 @@ def Env.flag (env : Env) : Flag → Bool
   | .subgaussianInput => env.op.subgaussianInput
   | .coherentMembers => env.op.coherentMembers
   | .nonpositiveInput => env.op.nonpositiveInput
+  | .nearIdentity => env.op.nearIdentity
   | .floorBound => env.op.floorBound
   | .selectsEntries => env.op.selectsEntries
-  | .nearIdentity => env.op.nearIdentity
+  | .jointLaw => env.ctx.jointLaw
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))

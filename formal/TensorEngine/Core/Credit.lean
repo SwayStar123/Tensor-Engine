@@ -3,7 +3,6 @@
    A claim the table lacks is undeclared; a one-sided claim backs rows of its side only; a credit row's conditions must
    be premises of the row, stated for its ops and undecided; any row of a claim suffices. Lean core only. -/
 import TensorEngine.Core.Lazy
-import TensorEngine.Generated.Credit
 
 namespace TensorEngine.Core.Cert
 
@@ -28,19 +27,18 @@ def rowOps (c : Cert) : Why → List String
   | .rule _ calls | .require calls => calls.filterMap fun k => (c.calls[k]?).bind fun call => (c.ops[call.op]?).map (·.out)
   | _ => c.ops.map (·.out)
 
-/-- `cond` is stated for each of the row's ops and not decided by the engine. -/
+/-- `cond` may be read at each of the row's ops (`Cert.premised`), and for a row of no op is decided nowhere. -/
 def conditionStated (c : Cert) (ops : List String) (cond : String) : Bool :=
-  ops.all (c.statedFor · cond) && (c.decided.lookup cond).isNone
+  ops.all (c.premised · cond) && (!ops.isEmpty || (c.decided.lookup cond).isNone)
 
 /-- Why `cr`, read by a row of ops `ops` resting on `premises`, is not credited (`none`: all its conditions are). -/
 def conditionFault (c : Cert) (ops premises : List String) (cr : Credit) : Option String :=
   (cr.conditions.find? fun cond => !(premises.contains cond && conditionStated c ops cond)).map
     fun cond => s!"conditional on {cond}, not a stated premise of the row"
 
-/-- Why claim `name`, read on `side` by row `w` resting on `premises`, is not credited (`none`: it is): some credit row
-    of the claim fits the side with all its conditions stated for the row's ops. -/
-def creditFault (c : Cert) (side : Side) (w : Why) (premises : List String) (name : String) : Option String :=
-  let ops := rowOps c w
+/-- Why claim `name`, read on `side` by a row of ops `ops` resting on `premises`, is not credited (`none`: it is): some
+    credit row of the claim fits the side with all its conditions stated for the row's ops. -/
+def creditFault (c : Cert) (side : Side) (ops premises : List String) (name : String) : Option String :=
   match credits.find? fun cr => cr.claim == name && cr.fits side && (conditionFault c ops premises cr).isNone with
   | some _ => none
   | none =>
@@ -55,12 +53,16 @@ def creditFault (c : Cert) (side : Side) (w : Why) (premises : List String) (nam
 def lowerConditions : List (String × String) :=
   (credits.filter (·.side == .lower)).flatMap fun cr => cr.conditions.map (cr.claim, ·)
 
-/-- The first claim of justified row `read` not credited for it, of family `credit <claim>` (what-ifs may accept it).
-    A reading no claim carries (`Generated.readingsAt`) is exempt: `restsOn` and `floorPremised` check its premise. -/
+/-- A reading no claim carries, so no credit is due (`Generated.readingsAt`, `Generated.claimlessReadings`): `restsOn`
+    and `floorPremised` check its premise. -/
+def claimless (name : String) : Bool := readingsAt.any (·.1 == name) || claimlessReadings.contains name
+
+/-- The first claim of justified row `read` not credited for it, of family `credit <claim>` (what-ifs may accept it):
+    on the side it is pinned to (`reread`), else the row's. A `claimless` reading is exempt. -/
 def uncredited (c : Cert) (w : Why) (read : Read) : Option Rejection :=
-  read.1.findSome? fun name =>
-    if readingsAt.any (·.1 == name) || c.accepts s!"credit {name}" then none
-    else (creditFault c (rowSide c w) w (read.2.1.map (·.premise)) name).map fun why =>
+  read.1.findSome? fun (name, pin) =>
+    if claimless name || c.accepts s!"credit {name}" then none
+    else (creditFault c (pin.getD (rowSide c w)) (rowOps c w) (read.2.1.map (·.premise)) name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
 end TensorEngine.Core.Cert
