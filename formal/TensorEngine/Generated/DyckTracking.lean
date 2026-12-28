@@ -147,7 +147,7 @@ def dyck_feedback_rate_identity : Prop :=
         ε ≤ ‖U.skeleton.parameters .input n K W - thetaStar U n K‖} ≤
         ENNReal.ofReal (B / (minDim n.val : ℝ) ^ s)
 
-/-- Convention II on an admissible simple finite prefix with local polynomial theta-jets near the centres (LocalJets) and each gate of the first K instructions inactive or active on the Dyck region (Dich, as in dyck_feedback_rate). The pivot of every inactive step vanishes at every profile of the region. The pivot of every active step is bounded below by a positive constant, one per step, at every profile of the region. The size at step K (refocus mass over pivot floor) is bounded over the region, and the profiles share one inactivity radius: at a zero pivot the gate vanishes almost everywhere at every scalar vector within that radius of the population one. The scalar maps are not assumed continuous. dyck_feedback_witness has a program at L = 1 meeting Admissible, LocalJets and Dich on every region of finite radius.
+/-- Convention II on an admissible simple finite prefix with local polynomial theta-jets near the centres (LocalJets) and each gate of the first K instructions inactive or active on the Dyck region of finite radius R (Dich, as in dyck_feedback_rate; dich_of_zero_iff gives Dich when whether each gate is zero does not depend on the scalars). The pivot of every inactive step vanishes at every profile of the region. The pivot of every active step is bounded below by a positive constant, one per step, at every profile of the region. The size at step K (refocus mass over pivot floor) is bounded over the region, and the profiles share one inactivity radius, at most one: at a zero pivot the gate vanishes almost everywhere at every scalar vector within that radius of the population one. The scalar maps are not assumed continuous. dyck_feedback_witness has a program at L = 1 meeting Admissible, LocalJets and Dich on every region of finite radius.
     Used by: No rule reads it: what the gate dichotomy of dyck_feedback_rate gives uniformly on the Dyck region. -/
 def dyck_dichotomy_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : ℝ} {U : Usage C M L},
@@ -156,13 +156,6 @@ def dyck_dichotomy_identity : Prop :=
     (∀ k < K, Active U K R k → ∃ δ > 0, ∀ n ∈ DyckRegion U K R, δ ≤ pivot U n k) ∧
     (∃ r : ℝ, ∀ n ∈ DyckRegion U K R, size U K n ≤ r) ∧
     ∃ r > 0, InactiveRadius U K (fun i : Region U K R => i.val) (fun _ => r)
-
-/-- If, for every step of the first K instructions and every row, whether the gate is zero does not depend on the scalars, then every such gate is inactive or active on the Dyck region of any radius (Dich). The condition is sufficient only; with no scalars it always holds.
-    Used by: No rule reads it: a sufficient condition for the gate dichotomy assumed by dyck_feedback_rate. -/
-def dyck_dich_of_zero_iff_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] {M L K : ℕ} {R : WithTop ℝ} {U : Usage C M L},
-    (∀ k < K, ∀ (u : BorelFeedback.Row k) (θ θ' : BorelFeedback.Row L),
-      U.skeleton.gate k u θ = 0 ↔ U.skeleton.gate k u θ' = 0) → Dich U K R
 
 /-- The in-probability rate of P479 Theorem 1 (Convention II); the sample-coefficient clause is not formalised. On simple usages with moment-free Borel gates, measurable and polynomially bounded at theta = 0 (MomentFreeRegular, no jet condition), respecting the declared reads, every polynomially bounded Borel class average tracks its population centre at the exact input/output ratios. For each positive tolerance and every order s, the failure probability is at most B times the minimum width to power -s uniformly over the Dyck region. B may depend on the gates, but not on the width profile. Individual Stein ratios need not be bounded (dyck_region_unbounded_witness).
     Used by: No rule reads it: the in-probability rate of P479 Theorem 1 on the executed rectangular Borel program. -/

@@ -47,9 +47,6 @@ theorem dyck_dichotomy_identity_holds : dyck_dichotomy_identity := by
   · obtain ⟨r, hr⟩ := (hs K le_rfl).1
     exact ⟨r, fun n hn => hr ⟨n, hn⟩⟩
 
-theorem dyck_dich_of_zero_iff_identity_holds : dyck_dich_of_zero_iff_identity :=
-  DyckTracking.dich_of_zero_iff
-
 theorem vardim_dyck_moment_free_rate_identity_holds : vardim_dyck_moment_free_rate_identity :=
   fun h hr c f hm hg _ hε s => DyckTracking.vardim_dyck_moment_free_rate h hr c f hm hg hε s
 

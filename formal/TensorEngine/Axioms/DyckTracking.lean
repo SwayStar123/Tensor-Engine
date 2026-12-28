@@ -18,7 +18,6 @@ namespace TensorEngine
 #print axioms dyck_rate_subpoly_identity_holds
 #print axioms dyck_feedback_rate_identity_holds
 #print axioms dyck_dichotomy_identity_holds
-#print axioms dyck_dich_of_zero_iff_identity_holds
 #print axioms vardim_dyck_moment_free_rate_identity_holds
 #print axioms dyck_schedule_as_identity_holds
 #print axioms dyck_region_unbounded_witness_identity_holds

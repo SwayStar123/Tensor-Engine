@@ -318,13 +318,15 @@ DYCK_DICHOTOMY = Claim(
     used_by="No rule reads it: what the gate dichotomy of dyck_feedback_rate gives uniformly on the Dyck region",
     statement=(
         "Convention II on an admissible simple finite prefix with local polynomial theta-jets near the centres "
-        "(LocalJets) and each gate of the first K instructions inactive or active on the Dyck region (Dich, as in "
-        "dyck_feedback_rate). The pivot of every inactive step vanishes at every profile of the region. The pivot of "
-        "every active step is bounded below by a positive constant, one per step, at every profile of the region. "
-        "The size at step K (refocus mass over pivot floor) is bounded over the region, and the profiles share one "
-        "inactivity radius: at a zero pivot the gate vanishes almost everywhere at every scalar vector within that "
-        "radius of the population one. The scalar maps are not assumed continuous. dyck_feedback_witness has a "
-        "program at L = 1 meeting Admissible, LocalJets and Dich on every region of finite radius."),
+        "(LocalJets) and each gate of the first K instructions inactive or active on the Dyck region of finite "
+        "radius R (Dich, as in dyck_feedback_rate; dich_of_zero_iff gives Dich when whether each gate is zero does "
+        "not depend on the scalars). The pivot of every inactive step vanishes at every profile of the region. The "
+        "pivot of every active step is bounded below by a positive constant, one per step, at every profile of the "
+        "region. The size at step K (refocus mass over pivot floor) is bounded over the region, and the profiles "
+        "share one inactivity radius, at most one: at a zero pivot the gate vanishes almost everywhere at every "
+        "scalar vector within that radius of the population one. The scalar maps are not assumed continuous. "
+        "dyck_feedback_witness has a program at L = 1 meeting Admissible, LocalJets and Dich on every region of "
+        "finite radius."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : ℝ} {U : Usage C M L},
@@ -333,21 +335,6 @@ DYCK_DICHOTOMY = Claim(
   (∀ k < K, Active U K R k → ∃ δ > 0, ∀ n ∈ DyckRegion U K R, δ ≤ pivot U n k) ∧
   (∃ r : ℝ, ∀ n ∈ DyckRegion U K R, size U K n ≤ r) ∧
   ∃ r > 0, InactiveRadius U K (fun i : Region U K R => i.val) (fun _ => r)
-""",
-)
-
-DYCK_DICH_OF_ZERO_IFF = Claim(
-    name="dyck_dich_of_zero_iff",
-    used_by="No rule reads it: a sufficient condition for the gate dichotomy assumed by dyck_feedback_rate",
-    statement=(
-        "If, for every step of the first K instructions and every row, whether the gate is zero does not depend on "
-        "the scalars, then every such gate is inactive or active on the Dyck region of any radius (Dich). The "
-        "condition is sufficient only; with no scalars it always holds."),
-    terms=(),
-    lean_identity="""
-∀ {C : Type} [DecidableEq C] {M L K : ℕ} {R : WithTop ℝ} {U : Usage C M L},
-  (∀ k < K, ∀ (u : BorelFeedback.Row k) (θ θ' : BorelFeedback.Row L),
-    U.skeleton.gate k u θ = 0 ↔ U.skeleton.gate k u θ' = 0) → Dich U K R
 """,
 )
 
@@ -495,8 +482,8 @@ Admissible expUsage 2 ∧ (∀ ℓ : Fin 1, expUsage.skeleton.time ℓ ≤ 2) �
 
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
           DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_REUSE_REGION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM,
-          DYCK_RATE_SUBPOLY, DYCK_FEEDBACK_RATE, DYCK_DICHOTOMY, DYCK_DICH_OF_ZERO_IFF, VARDIM_DYCK_MOMENT_FREE_RATE,
-          DYCK_SCHEDULE_AS,
-          DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_CONT_MAP_WITNESS, DYCK_LOCAL_JET_WITNESS, DYCK_REUSE_WITNESS)
+          DYCK_RATE_SUBPOLY, DYCK_FEEDBACK_RATE, DYCK_DICHOTOMY, VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS,
+          DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_CONT_MAP_WITNESS, DYCK_LOCAL_JET_WITNESS,
+          DYCK_REUSE_WITNESS)
 
 __all__ = claim_exports(globals())
