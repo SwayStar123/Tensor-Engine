@@ -12,7 +12,6 @@ from tensor_engine.parameterization import PRODUCT_COEFFICIENTS, rule_for
 from tensor_engine.primitives.base import derived_factor
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
-from tests.cached import cache
 from tests.generality_probes import NOVEL, RESPELLINGS, TEMPERATURE_VARIANTS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -98,16 +97,6 @@ def check_first_step(g, result, base):
     assert not validate.off(checks, validate.SMALL_SIZES)
 
 
-@cache
-def _reference(layout, shipped):
-    """The same shipped graph is the oracle for several independent spellings of a term."""
-    graph, xs, finish = surround(layout)
-    output = shipped(graph, *xs)
-    finish(output)
-    result, _, coefficients = derive(graph)
-    return coefficients, output_scales(result, output)
-
-
 def run(probe):
     g, inputs, finish = surround(probe.layout)
     key = t.Label("k", t.KEY)
@@ -130,9 +119,13 @@ def run(probe):
         check_execution(model, ops, inputs, output, probe.torch_fn)
 
     if probe.shipped is not None:
-        expected, expected_scales = _reference(probe.layout, probe.shipped)
+        ref, xs, finish_ref = surround(probe.layout)
+        ref_output = probe.shipped(ref, *xs)
+        finish_ref(ref_output)
+        reference, _, expected = derive(ref)
         assert actual == expected, "parameter coefficients differ"
         scales = output_scales(result, output)
+        expected_scales = output_scales(reference, ref_output)
         assert scales == expected_scales, f"output scale and multiplier: {scales} != {expected_scales}"
     if probe.shipped is None or probe.also_first_step:
         check_first_step(g, result, base)
