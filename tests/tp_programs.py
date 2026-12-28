@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import torch_ops
 
-from .tp_helpers import _chol_rec_c, _cls_g, _gam, _moment, _opp_g
+from .tp_helpers import _limit_rows, _moment
 
 D = torch.float64
 
@@ -43,26 +43,9 @@ def _limit_g(samples=1_000_000, seed=0):
     Σ_(t<s, opposite) c_ts dir_t), dir_k = λ_k (x~^k − Σ_(u<k, same) L_ku dir_u), c_tk = E[ξ_t x~^k] −
     Σ_u L_ku E[ξ_t dir_u] (= E[ξ_t res_k]), λ_k = 1/L_kk for a use whose matrix is used again."""
     mat, tr, sig, inputs = _prog_g()
-    K = len(mat)
-    cl = [_cls_g(mat, tr, s) for s in range(K)]
-    xi = np.random.default_rng(seed).standard_normal((K, samples))
-    z, dirs, L, lam, c = [], [], {}, {}, {}
-    for k in range(K):
-        xs = [sig[b] * inputs(z, b, samples, np) for b in range(k + 1)]
-        gram = [[float(np.mean(xs[a_] * xs[b])) for b in range(k + 1)] for a_ in range(k + 1)]
-        memo = {}
-        for t in range(k + 1):
-            L[k, t] = _chol_rec_c(gram, cl, k, t, memo)
-        same = [s for s in range(k) if cl[s] == cl[k]]
-        opp = [t for t in range(k) if cl[t] == _opp_g(mat, tr, k)]
-        for t in opp:
-            c[k, t] = float(np.mean(xi[t] * xs[k])) - sum(L[k, u] * float(np.mean(xi[t] * dirs[u])) for u in same)
-        used_later = any(mat[j] == mat[k] for j in range(k + 1, K))
-        lam[k] = 1.0 / L[k, k] if used_later and L[k, k] != 0 else 0.0
-        z.append(L[k, k] * xi[k] + sum(L[k, s] * _gam(s, lam, L, xi, c, dirs, cl, mat, tr) for s in same)
-                 + sum(c[k, t] * dirs[t] for t in opp))
-        dirs.append(lam[k] * (xs[k] - sum(L[k, u] * dirs[u] for u in same)))
-    return c, L, z
+    xi = np.random.default_rng(seed).standard_normal((len(mat), samples))
+    prog = mat, tr, sig, lambda g, m, k, n, lib: inputs(g, k, n, lib), lambda *_: None
+    return _limit_rows(prog, xi)[:3]
 
 
 def _stats_g(g, lib):
@@ -175,57 +158,15 @@ def _mlp_sgd_step(U, W, v):
 _PIV_TOL = 1e-7
 
 
-def _chol_rec_tol(gram, cl, k, s, memo):
-    """`Programs.cholRec` with a class map (division by 0 read as 0), zero pivots detected up to _PIV_TOL."""
-    key = (k, s)
-    if key in memo:
-        return memo[key]
-    if s < k:
-        if cl[s] == cl[k]:
-            acc = sum(_chol_rec_tol(gram, cl, s, t, memo) * _chol_rec_tol(gram, cl, k, t, memo)
-                      for t in range(s) if cl[t] == cl[k])
-            piv = _chol_rec_tol(gram, cl, s, s, memo)
-            val = (gram[k][s] - acc) / piv if piv != 0 else 0.0
-        else:
-            val = 0.0
-    elif s == k:
-        acc = sum(_chol_rec_tol(gram, cl, k, t, memo) ** 2 for t in range(k) if cl[t] == cl[k])
-        rad = gram[k][k] - acc
-        val = math.sqrt(rad) if rad > _PIV_TOL * max(1.0, gram[k][k]) else 0.0
-    else:
-        val = 0.0
-    memo[key] = val
-    return val
+def _chol_rec_tol(rad, diag):
+    """`Programs.cholRec` diagonal with zero pivots detected up to _PIV_TOL."""
+    return math.sqrt(rad) if rad > _PIV_TOL * max(1.0, diag) else 0.0
 
 
 def _limit_deg(prog, exact_m=None, samples=1_000_000, seed=0, with_m=False):
     """As `_limit_m`, with zero pivots read as 0 (`_chol_rec_tol`), antithetic ξ, and limit moments overridden by their
     exact values where given (a moment that is 0 in the limit must be 0 exactly for its pivot to be 0)."""
-    exact_m = exact_m or {}
-    mat, tr, sig, inputs, _ = prog
-    K = len(mat)
-    cl = [_cls_g(mat, tr, s) for s in range(K)]
-    half = np.random.default_rng(seed).standard_normal((K, samples // 2))
+    half = np.random.default_rng(seed).standard_normal((len(prog[0]), samples // 2))
     xi = np.concatenate([half, -half], axis=1)
-    z, dirs, L, lam, c, m = [], [], {}, {}, {}, []
-    for k in range(K):
-        m.append(exact_m.get(k, _moment(prog, z, m, k, np)))
-        xs = {b: sig[b] * inputs(z, m, b, xi.shape[1], np) for b in range(k + 1) if cl[b] == cl[k]}
-        gram = [[float(np.mean(xs[a_] * xs[b])) if (a_ in xs and b in xs) else 0.0 for b in range(k + 1)]
-                for a_ in range(k + 1)]
-        memo = {}
-        for t in range(k + 1):
-            L[k, t] = _chol_rec_tol(gram, cl, k, t, memo)
-        same = [s for s in range(k) if cl[s] == cl[k]]
-        opp = [t for t in range(k) if cl[t] == _opp_g(mat, tr, k)]
-        for t in opp:
-            c[k, t] = float(np.mean(xi[t] * xs[k])) - sum(L[k, u] * float(np.mean(xi[t] * dirs[u])) for u in same)
-        used_later = any(mat[j] == mat[k] for j in range(k + 1, K))
-        lam[k] = 1.0 / L[k, k] if used_later and L[k, k] != 0 else 0.0
-        z.append(L[k, k] * xi[k] + sum(L[k, s] * _gam(s, lam, L, xi, c, dirs, cl, mat, tr) for s in same)
-                 + sum(c[k, t] * dirs[t] for t in opp))
-        dirs.append(lam[k] * (xs[k] - sum(L[k, u] * dirs[u] for u in same)))
-    if with_m:
-        m.append(exact_m.get(K, _moment(prog, z, m, K, np)))
-        return L, z, m
-    return L, z
+    _, L, z, m = _limit_rows(prog, xi, exact_m=exact_m, pivot=_chol_rec_tol, terminal=with_m)
+    return (L, z, m) if with_m else (L, z)

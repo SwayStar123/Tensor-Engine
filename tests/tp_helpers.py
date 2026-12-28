@@ -26,26 +26,17 @@ def _opp_g(mat, tr, s):
     return 2 * mat[s] + 1 - int(tr[s])
 
 
-def _chol_rec_c(gram, cl, k, s, memo):
-    """`Programs.cholRec` with a class map cl (division by 0 read as 0)."""
-    key = (k, s)
-    if key in memo:
-        return memo[key]
-    if s < k:
-        if cl[s] == cl[k]:
-            acc = sum(_chol_rec_c(gram, cl, s, t, memo) * _chol_rec_c(gram, cl, k, t, memo)
-                      for t in range(s) if cl[t] == cl[k])
-            piv = _chol_rec_c(gram, cl, s, s, memo)
-            val = (gram[k][s] - acc) / piv if piv != 0 else 0.0
+def _chol_row(L, k, same, xs, pivot):
+    """Extend `Programs.cholRec` by one row. Earlier inputs depend only on their own prefixes."""
+    for s in range(k):
+        if s not in same or L[s, s] == 0:
+            L[k, s] = 0.0
         else:
-            val = 0.0
-    elif s == k:
-        acc = sum(_chol_rec_c(gram, cl, k, t, memo) ** 2 for t in range(k) if cl[t] == cl[k])
-        val = math.sqrt(max(gram[k][k] - acc, 0.0))
-    else:
-        val = 0.0
-    memo[key] = val
-    return val
+            acc = sum(L[s, t] * L[k, t] for t in same if t < s)
+            L[k, s] = (float(np.mean(xs[k] * xs[s])) - acc) / L[s, s]
+    diag = float(np.mean(xs[k] * xs[k]))
+    rad = diag - sum(L[k, t] ** 2 for t in same)
+    L[k, k] = math.sqrt(max(rad, 0.0)) if pivot is None else pivot(rad, diag)
 
 
 def _gam(s, lam, L, xi, c, dirs, cl, mat, tr):
@@ -67,31 +58,40 @@ def _limit_m(prog, samples=1_000_000, seed=0):
 
 def _limit_m_xi(prog, samples=1_000_000, seed=0):
     """`_limit_m` and the K x samples Gaussian rows ξ it ran on."""
+    xi = np.random.default_rng(seed).standard_normal((len(prog[0]), samples))
+    return (*_limit_rows(prog, xi), xi)
+
+
+def _limit_rows(prog, xi, *, exact_m=None, pivot=None, terminal=True):
+    """The limit on the given draws. Inputs live until the last use in their class, directions until the matrix's."""
     mat, tr, sig, inputs, _ = prog
     K = len(mat)
     cl = [_cls_g(mat, tr, s) for s in range(K)]
-    xi = np.random.default_rng(seed).standard_normal((K, samples))
-    z, dirs, L, lam, c, m = [], [], {}, {}, {}, []
+    last_class, last_matrix = dict(zip(cl, range(K))), dict(zip(mat, range(K)))
+    exact_m = exact_m or {}
+    z, dirs, L, lam, c, m, xs = [], {}, {}, {}, {}, [], {}
     for k in range(K):
-        m.append(_moment(prog, z, m, k, np))
-        # only the inputs of k's class enter the Cholesky row of k (other Gram entries are never read)
-        xs = {b: sig[b] * inputs(z, m, b, samples, np) for b in range(k + 1) if cl[b] == cl[k]}
-        gram = [[float(np.mean(xs[a_] * xs[b])) if (a_ in xs and b in xs) else 0.0 for b in range(k + 1)]
-                for a_ in range(k + 1)]
-        memo = {}
-        for t in range(k + 1):
-            L[k, t] = _chol_rec_c(gram, cl, k, t, memo)
+        m.append(exact_m.get(k, _moment(prog, z, m, k, np)))
+        xs[k] = sig[k] * inputs(z, m, k, xi.shape[1], np)
         same = [s for s in range(k) if cl[s] == cl[k]]
         opp = [t for t in range(k) if cl[t] == _opp_g(mat, tr, k)]
+        _chol_row(L, k, same, xs, pivot)
         for t in opp:
             c[k, t] = float(np.mean(xi[t] * xs[k])) - sum(L[k, u] * float(np.mean(xi[t] * dirs[u])) for u in same)
-        used_later = any(mat[j] == mat[k] for j in range(k + 1, K))
-        lam[k] = 1.0 / L[k, k] if used_later and L[k, k] != 0 else 0.0
         z.append(L[k, k] * xi[k] + sum(L[k, s] * _gam(s, lam, L, xi, c, dirs, cl, mat, tr) for s in same)
                  + sum(c[k, t] * dirs[t] for t in opp))
-        dirs.append(lam[k] * (xs[k] - sum(L[k, u] * dirs[u] for u in same)))
-    m.append(_moment(prog, z, m, K, np))
-    return c, L, z, m, xi
+        if k < last_matrix[mat[k]]:
+            lam[k] = 1.0 / L[k, k] if L[k, k] != 0 else 0.0
+            dirs[k] = lam[k] * (xs[k] - sum(L[k, u] * dirs[u] for u in same))
+        else:
+            for s in same + opp:
+                del dirs[s]
+        if k == last_class[cl[k]]:
+            for s in same + [k]:
+                del xs[s]
+    if terminal:
+        m.append(exact_m.get(K, _moment(prog, z, m, K, np)))
+    return c, L, z, m
 
 
 class Lin:
