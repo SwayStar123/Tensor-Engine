@@ -604,6 +604,23 @@ class Run:
 Steps = Run | Fraction | tuple[Fraction, Fraction] | None     # `SelectionTail.refusal`'s runs
 
 
+def executed_steps(reference, target, steps: Steps) -> tuple[Fraction, Fraction] | str:
+    """The executed steps of the builds at ``reference`` and ``target`` from ``steps`` (`SelectionTail.refusal`), or
+    why they are not known. A move of the tokens per step off the batch is the caller's to refuse."""
+    if steps is None:
+        return "the run's steps are not declared (base_steps)"
+    if isinstance(steps, tuple):
+        return Fraction(steps[0]), Fraction(steps[1])
+    if not isinstance(steps, Run):      # a bare T: the same D / B executes the same steps under any rule
+        if _moves(reference, target, RUN_STEPS):
+            return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
+                    "declared (declare a Run, the floor or ceil of D / B, or each build's steps)")
+        return Fraction(steps), Fraction(steps)
+    moved = certified.exact_product(_moved(reference, target, RUN_STEPS))
+    runs = Fraction(steps.steps()), Fraction(steps.steps(moved))
+    return "a build's run executes no step" if 0 in runs else runs
+
+
 def _selected(op: Op, uses: Mono, base: int | None) -> tuple[Mono, Fraction | None] | None:
     """A routed use's expected per-step count selecting a member, c = P k / N (rational: a mean count), as (scale, base
     value) from its per-step count ``uses`` (base ``base``); None where its route records no exposure."""
@@ -675,23 +692,13 @@ class SelectionTail:
             return None
 
     def _runs(self, reference, target, steps: Steps) -> tuple[Fraction, Fraction] | str:
-        """Each build's executed steps from ``steps`` (`refusal`), or why they are not known."""
-        if steps is None:
-            return "the run's steps are not declared (base_steps)"
-        if isinstance(steps, tuple):
-            return Fraction(steps[0]), Fraction(steps[1])
-        if per_step := [axis for axis, order in self.positions[1] if order and axis not in dict(RUN_STEPS)
-                        and _moves(reference, target, ((axis, Fraction(1)),))]:
+        """Each build's `executed_steps`, or why they are not known for this tail's positions."""
+        if steps is not None and not isinstance(steps, tuple) and (per_step := [
+                axis for axis, order in self.positions[1] if order and axis not in dict(RUN_STEPS)
+                and _moves(reference, target, ((axis, Fraction(1)),))]):
             return (f"the run's steps at the target are not derived: its tokens per optimizer step move along "
                     f"{per_step}, not the batch (declare each build's steps)")
-        if not isinstance(steps, Run):      # a bare T: the same D / B executes the same steps under any rule
-            if _moves(reference, target, RUN_STEPS):
-                return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
-                        "declared (declare a Run, the floor or ceil of D / B, or each build's steps)")
-            return Fraction(steps), Fraction(steps)
-        moved = certified.exact_product(_moved(reference, target, RUN_STEPS))
-        runs = Fraction(steps.steps()), Fraction(steps.steps(moved))
-        return "a build's run executes no step" if 0 in runs else runs
+        return executed_steps(reference, target, steps)
 
     def refusal(self, reference, target, steps: Steps) -> str | None:
         """Why its eps does not transfer from a build at ``reference`` to one at ``target`` (ratios to the base build;

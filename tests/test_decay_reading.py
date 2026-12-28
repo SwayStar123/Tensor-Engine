@@ -16,6 +16,7 @@ from tensor_engine.decay_reading import (DECAY_BOX, DECAY_EDGE, DECAY_FIXED_POIN
                                          DecayRun, holds_at, readings, step_shares)
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.primitives.route import Run
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.validate import _ratios
@@ -229,6 +230,29 @@ def test_param_groups_refuse_an_infeasible_decay_step():
     with pytest.raises(DerivationError, match="lr \\* weight_decay"):
         param_groups({name: torch.zeros(2, requires_grad=True)}, {name: rule}, _ratios("depth", 1e-3), run.lr, 1e-8,
                      base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps, stock=True)
+
+
+def test_param_groups_read_a_decay_reading_s_range_at_this_build_s_steps():
+    """The run record is the base run's; the retention q = (1 - lr wd)^T is this build's: a horizon reading chosen at
+    40 steps does not hold over 4e6, given as a pair's second count or by a trainer's rule at a moved D / B."""
+    run = RUNS[0]
+    name, rule = next(iter(_lazy(run).items()))
+    assert rule.decay_reading is DecayReading.HORIZON
+    params = {name: torch.zeros(2, requires_grad=True)}
+
+    def groups(steps, **moved):
+        return param_groups(params, {name: rule}, {"depth": 1.0, "width": 1.0, **moved}, run.lr, 1e-8,
+                            base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=steps, stock=True)
+
+    trainer = Run(Fraction(int(run.steps)), math.floor)
+    for steps in (run.steps, (run.steps, run.steps), trainer):
+        assert groups(steps)[0]["weight_decay"] == run.weight_decay
+    assert groups((run.steps, run.steps), tokens=1e5)[0]["weight_decay"] == run.weight_decay
+    for steps, moved in (((run.steps, 1e5 * run.steps), {}), (trainer, {"tokens": 1e5})):
+        with pytest.raises(DerivationError, match="undetermined in c"):
+            groups(steps, **moved)
+    with pytest.raises(DerivationError, match="executed steps at the target are not derived"):
+        groups(run.steps, tokens=1e5)
 
 
 def test_the_range_reads_the_actual_share_and_recurrence():
