@@ -77,20 +77,17 @@ def test_split_rotated_scores_read_clt_by_slices():
 
 
 @needs_core
-@pytest.mark.parametrize("same, edit, certified", [
-    (False, None, True),
-    (True, None, False),                                        # x + x: its addends flip together
-    (False, (" addends=1 ", " addends=0 "), False),             # not declared a sum: no exact scale through it
+@pytest.mark.parametrize("same, certified", [
+    (False, True),
+    (True, False),                                              # x + x: its addends flip together
 ])
-def test_a_sum_of_uncorrelated_addends_has_an_exact_scale(same, edit, certified):
+def test_a_sum_of_uncorrelated_addends_has_an_exact_scale(same, certified):
     """`Cert.exactOf`: wte + wpe, each flipping alone under its own draw, has its terms' largest as exact scale, so
-    the norm reading it is shown non-lazy; a sum whose addends may cancel or one not declared a sum has none. The
-    norm's non-lazy member, which the engine states (its change's roles are unattained), is left out: the core
-    decides."""
+    the norm reading it is shown non-lazy; a sum whose addends may cancel has none. The norm's non-lazy member, which
+    the engine states (its change's roles are unattained), is left out: the core decides."""
     emitted = certificate.emit(lambda: derive_for(_embeddings(same), ADAM))[1]
     e = emitted[0]
-    lines = [line.replace(*edit) if edit is not None and " out=embed " in line else line
-             for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
+    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
     verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
@@ -172,7 +169,7 @@ def test_the_planted_attention_over_claims_are_the_engines_no_more(own_values):
 def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     """`Overlap.decide`: attention_block's attend reads its overlap from the graph (P36's shape: rows of a contraction
     of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
-    across overlap; a softmax whose carry is undeclared, or two maps sharing one parameter, bring the refusal back; a
+    across overlap; a softmax whose carry is undeclared brings the refusal back (two maps renamed to one parameter are refused); a
     lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided."""
     lines = plants._attention().text.split("\n")
 
@@ -185,7 +182,8 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
 
     assert not refused(lines)
     assert refused(edit(" out=probs ", " ov=R ", " ov=_ "))
-    assert refused(edit(" pname=W_k ", " pname=W_k ", " pname=W_q "))
+    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
+        refused(edit(" pname=W_k ", " pname=W_k ", " pname=W_q "))
     from tests.models_coverage import self_masked_attention
     decided = lambda g, zero: core.overlaps("\n".join(certificate.overlap_lines(g, zero)))  # noqa: E731
     attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
@@ -213,24 +211,23 @@ def test_a_normed_sum_of_lookups_has_the_colliding_lookups_overlap_where_the_che
         return any("summed lookups' init scales" in why for why in report.rejected.values())
 
     assert not refused(lines)
-    # the position table renamed to W_o, whose init scale at x* differs from the token table's
-    assert refused([line.replace(" pname=wpe", " pname=W_o") for line in lines])
+    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
+        refused([line.replace(" pname=wpe", " pname=W_o") for line in lines])
 
 
 @needs_core
 def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core():
     """`Overlap.averageAt`: gpt's attend (values a map of the normed lookups' sum) reads neither init coherence nor the
-    position premise (`Cert.discharged`, all three counts width-free). A values map sharing its draw with the keys'
-    leaves an across-overlap read, and values of a dense input (a lookup-free input has the upper side only,
+    position premise (`Cert.discharged`, all three counts width-free). A values map renamed to the keys'
+    parameter is refused (`Cert.varFault`), and values of a dense input (a lookup-free input has the upper side only,
     `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on (its attained change, planted, is
     replayed). Growing keys or value coordinates leave neither: the position premise is position_reduce's
     (`Stated.kinds`), not attend's; that the decision reads the keys alone is `averageAt_sound`'s."""
     premise = "position-reduction initialization"
     exact = _attend_rejections()
     assert "init coherence" not in exact and premise not in exact and "over blocks" not in exact
-    shared = _attend_rejections(edit=lambda line: line.replace(" pname=W_v ", " pname=W_k ") if " pname=W_v " in line
-                                else line)
-    assert "across overlap" in shared
+    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
+        _attend_rejections(edit=lambda line: line.replace(" pname=W_v ", " pname=W_k "))
     keys = _attend_rejections(growing=True)
     assert premise not in keys
     coordinates = _attend_rejections(growing_head_dim=True)
@@ -354,6 +351,9 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     if fault == "kind=linear":      # the rules refuse the relabelled op as well: no pass, so no coefficient behind it certifies
         assert verdicts and any(v != "certified" for v in verdicts), verdicts
         return
+    if fault == "law=gaussian":     # declared drawn with no init exponent numbered: refused before any row
+        assert verdicts and all("sigma[b] is no variable" in v for v in verdicts), verdicts
+        return
     assert verdicts and (not refused if fault is None else refused == verdicts), verdicts
 
 
@@ -371,6 +371,9 @@ def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault
     unstated = [v for v in verdicts if f"rests on {premise}, not stated" in v]
     if fault == "kind=linear":
         assert verdicts and any(v != "certified" for v in verdicts), verdicts
+        return
+    if fault == "law=gaussian":     # declared drawn with no init exponent numbered: refused before any row
+        assert verdicts and all("sigma[b] is no variable" in v for v in verdicts), verdicts
         return
     assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
 

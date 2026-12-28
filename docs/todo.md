@@ -1551,7 +1551,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Extent certificate (`_Builder.extent_free`) is a finite check.** Baked operands, fixed tables and literal
   scalars and copy sizes replay at batch extents 2B + 1 (rows repeated) and B - 1 (none at B = 1) and position extent
   T // 2 only: a value equal at B - 1, B and 2B + 1 (resized alike; positions on the common prefix) passes though it
-  depends on the extent elsewhere, e.g. `min(B, c)` with c < B. A symbolic replay (sizes as symbols) would close it.
+  depends on the extent elsewhere, e.g. `min(B, c)` with c < B. An attention mask's law is also compared at T // 2 and
+  2T + 1 (`mask_law_replayed`), finite too. A symbolic replay (sizes as symbols) would close it.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
 - **ATen lowering I2 leftovers.** argmax/argmin (a winner index read as `Stop`) and the `max_eq` mask (needs amax);
   isnan/isinf; the score-mask `masked_fill`/`where` arm and `MASK_HINT` (a non-finite fill) stay until step 5; the

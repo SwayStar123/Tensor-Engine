@@ -55,6 +55,7 @@ def test_removed_schedule_vocabulary_is_absent():
                 for hit in removed_vocabulary_in(REPO / root)]
 
 
+@pytest.mark.generated("claims")
 @pytest.mark.parametrize("path", sorted(GENERATED), ids=lambda p: p.relative_to(FORMAL).as_posix())
 def test_generated_lean_is_current(path):
     assert path.exists() and path.read_text(encoding="utf-8") == GENERATED[path],         f"{path.name} is stale: run `python -m tensor_engine.claims --write` (then re-check the proofs)"
@@ -69,6 +70,7 @@ def test_generated_layer_norm_backward_states_only_the_centred_share():
     assert claim.lean() in generated, "run `python -m tensor_engine.claims --write`"
 
 
+@pytest.mark.generated("claims")
 def test_no_stale_generated_files():
     assert not claims.stale_files(), "run `python -m tensor_engine.claims --write` to remove them"
 

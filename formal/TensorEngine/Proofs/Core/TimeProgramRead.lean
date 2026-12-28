@@ -9,7 +9,7 @@ namespace TensorEngine.Core.Time.Program
 open TensorEngine.Rules Exp Forms
 
 def Early : Reason → Prop
-  | .rows | .unasserted _ | .damping _ => False
+  | .rows | .unasserted _ | .damping _ | .bounded => False
   | _ => True
 
 variable {i : Input} {r : Reading}
@@ -192,8 +192,11 @@ structure Prepared (i : Input) (r : Reading) (a : Exp) (mom step : Option Filter
     if r.v.isSome || i.fixed then fixed_mean_response i.mean r.gain (filtered i r a) (response i r a)
     else response i r a
   covariance : r.cov = if i.declared then i.covariance else
-    if r.v.isSome || i.fixed then some (fixed_integrated_covariance (response i r a) (r.v.getD [])) else none
-  premises : r.rests = clockPremises i ++ whenP (!i.executable) .filter ++ whenP (mb || sb) .filterBase
+    if (r.v.isSome || i.fixed) && !i.atMean r.b r.g (some false) then
+      some (fixed_integrated_covariance (response i r a) r.b i.stepNoise (r.v.getD [])) else none
+  premises : ∃ db, r.rests = clockPremises i ++ whenP (!i.executable) .filter ++ whenP (mb || sb || db) .filterBase ∧
+    (db → i.clocks.base.isSome) ∧
+    (i.fixed && regime i r.b == .drift → ∃ p, CheckedFilter i false true db (some p))
 
 def ReadingSpec (i : Input) (r : Reading) := ∃ a mom step mb sb, Prepared i r a mom step mb sb
 
@@ -214,6 +217,16 @@ private theorem needed_bind {step useSum signs : Bool} {src : Source} {ps : List
   | ok pair =>
     rcases pair with ⟨out,b⟩
     exact h out b (needed_ok he)
+
+private theorem passes_bind {c : Bool} {src : Source} {ps : List Premise}
+    {f : Option Filter.Report × Bool → Except Failure Reading}
+    (srcOk : src ≠ .derived) (init : Granted i ps)
+    (h : ∀ out (b : Bool), (b → i.clocks.base.isSome) → (c → CheckedFilter i false true b out) →
+      prepResult i (f (out,b))) :
+    prepResult i (passes i c src ps >>= f) := by
+  cases c
+  · exact h none false (by simp) (by simp)
+  · exact needed_bind srcOk init fun out b hc => h out b hc.recorded fun _ => hc
 
 private theorem test {q : Prop} [Decidable q] {u v : Except Failure Reading}
     (a : q → prepResult i u) (b : ¬q → prepResult i v) : prepResult i (if q then u else v) := by
@@ -292,15 +305,18 @@ private theorem prepare_result (i : Input) : prepResult i (prepare i) := by
       intro mom mb hm
       refine needed_bind src qs ?_
       intro step sb hs
+      refine passes_bind src qs ?_
+      intro dc db hdb hd
       generalize hk : step.elim (.ok []) (gain i) = k
       cases k with
       | error e =>
         refine ⟨True.intro,src,granted_append.mpr ⟨qs,granted_when.mpr ?_⟩⟩
         intro he
-        exact (Bool.or_eq_true_iff.mp he).elim hm.recorded hs.recorded
+        simp only [Bool.or_eq_true] at he
+        exact he.elim (Or.rec hm.recorded hs.recorded) hdb
       | ok k =>
         refine ⟨a,mom,step,mb,sb,ht.2,ht.1,guards,hg,ha,hb,?_,dominant_sound hb,?_,hm,hs,
-          rfl,hk,rfl,rfl,?_,?_,rfl,rfl,rfl⟩
+          rfl,hk,rfl,rfl,?_,?_,rfl,rfl,⟨db,rfl,hdb,?_⟩⟩
         · intro hn
           rw [ite_eq_right hn] at ha
           exact dominant_sound ha
@@ -331,6 +347,11 @@ private theorem prepare_result (i : Input) : prepResult i (prepare i) := by
                 contradiction
         · intro e he
           exact early_readout he
+        · intro hc
+          have hf := hd hc
+          cases dc with
+          | none => exact absurd hf.shape (by simp)
+          | some p => exact ⟨p,hf⟩
 
 theorem prepare_spec (h : prepare i = .ok r) : ReadingSpec i r := by
   have hh := prepare_result i

@@ -222,6 +222,7 @@ def test_shift_bracket_supporting_lemmas_are_audited_directly():
     assert expected <= set(coefficients.EXTRA_THEOREMS)
 
 
+@pytest.mark.generated("coefficient certificates")
 def test_no_stale_certificate_files():
     expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean", "ActSups.lean",
                 "ShiftBracket.lean"} | {f"{name}.lean" for name in CERTIFIED}

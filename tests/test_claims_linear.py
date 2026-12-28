@@ -17,7 +17,7 @@ from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang.vocabulary import read_share
-from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, mlp, transformer
 from tests import bands
 from tests.cached import cache, deepcopy
 from tests.coherence import coherent
@@ -403,6 +403,44 @@ def test_an_own_component_no_rule_derives_keeps_the_full_scale_reading_and_says_
     assert d.assumptions.init_coherent == coherent(d.graph, "unembed")
     assert "unembed" not in d.own_fractions
     assert any("LINEAR_INIT_COHERENT" in i and "with no own rule" in i for i in d.issues)
+
+
+def _zdot_carried(fed_twice: bool) -> Graph:
+    """A's own rows reach its transposed use At through B's Z-dot term (Bt after B), fed t0 once or also sin(t0)."""
+    g = Graph()
+    f, t, h = g.dim("F", width=1), g.dim("T", width=1), g.dim("H", width=1)
+    x0 = g.expand(g.input("x", g.dim("scalar"), encoding="dense"), (f,), "x0", new=())
+    t0 = g.act(g.linear(x0, t, "A"), "tanh", name="t0")
+    z1 = g.linear(t0, h, "B")
+    if fed_twice:
+        z1 = g.add(z1, g.linear(g.act(t0, "sin", name="s0"), h, "B2", shared="B"), "z1b")
+    z2 = g.linear(g.act(z1, "tanh", name="t1"), t, "Bt", shared="B")
+    g.loss(g.linear(g.linear(g.act(z2, "tanh", name="t2"), f, "At", shared="A"), g.dim("classes"), "readout"))
+    return g
+
+
+@pytest.mark.parametrize("fed_twice", [False, True], ids=["one_fed", "two_fed"])
+def test_a_z_dot_carrier_states_its_upper_bound_outside_one_reuse(fed_twice):
+    """The own component carried by a Z-dot term (`solve._zdot_own`) rests on claims.TRANSPOSE_REUSE_STEIN alone for
+    one fed vector; with two it states `Z-dot own term` and the upper bound."""
+    from tensor_engine import SGD, derive_for
+    from tensor_engine.assumptions import ZDOT_OWN_TERM
+    rests = derive_for(_zdot_carried(fed_twice), SGD).own_fractions["At"].inexact
+    assert "linear Bt: a Z-dot term, read on exponents (smooth Z-dot input premised)" in "; ".join(rests)
+    stated = [why for why in rests if ZDOT_OWN_TERM.name in why]
+    assert bool(stated) is fed_twice
+    assert all("t0, s0" in why and "an upper bound" in why for why in stated)
+
+
+def test_a_z_dot_site_under_a_non_gaussian_init_states_the_z_dot_own_term():
+    """claims.TRANSPOSE_REUSE_STEIN's Stein step needs Gaussian entries: a uniform or orthogonal init restates
+    `Z-dot own term` (`init_law.stated`) on a graph with a Z-dot site, not on one without."""
+    from tensor_engine.assumptions import ZDOT_OWN_TERM
+    from tensor_engine.init_law import InitLaw, stated
+    graph = _zdot_carried(False)
+    assert ZDOT_OWN_TERM not in stated(InitLaw.GAUSSIAN, graph)
+    assert all(ZDOT_OWN_TERM in stated(law, graph) for law in (InitLaw.UNIFORM, InitLaw.ORTHOGONAL))
+    assert ZDOT_OWN_TERM not in stated(InitLaw.UNIFORM, mlp(depth=2))
 
 
 @pytest.mark.parametrize("variant", [{}, {"prefix": "m_"}, {"writes": 2}, {"final_norm": False}],
