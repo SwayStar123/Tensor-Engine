@@ -641,6 +641,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "contract": None if (contract := rendered[name].contract) is None else {
                 "optimizer": contract.optimizer, "update": list(contract.update)},
             "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
+            "step_positions": None if rule.step_positions is None else sorted(rule.step_positions),
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
             "deduplicated": [{"child": _stated(r.child), "parent": _stated(r.parent), "claim": r.claim}
@@ -935,6 +936,9 @@ def load_rules(data: Mapping) -> LoadedRules:
         if constant <= 0:
             raise ValueError(f"{name}.exposure.constant: expected a positive rational")
         exposure = Exposure(_decode_monomial_expression(exposure_data["scale"], f"{name}.exposure.scale"), constant)
+        positions = parameter.get("step_positions", ...)
+        if positions is not None and (not isinstance(positions, list) or not all(isinstance(a, str) for a in positions)):
+            raise ValueError(f"{name}.step_positions: expected null or a list of axis names")
         role_data = parameter["role"]
         if (not isinstance(role_data, Mapping) or not isinstance(role_data.get("key"), list)
                 or not role_data["key"] or not all(isinstance(item, str) for item in role_data["key"])):
@@ -978,7 +982,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             capture=_load_capture(parameter["capture"], name, tuple(r.child for r in deduplicated)),
                             deduplicated=deduplicated,
                             past_crossover=tuple(map(_load_past, parameter["past_crossover"])), ray_limits=limits,
-                            exposure=exposure,
+                            exposure=exposure, step_positions=None if positions is None else frozenset(positions),
                             role=role,
                             stock=_load_stock(parameter["stock"], name, parameter["gradient_coupled_l2"],
                                               values["lr"], values["eps"], update),

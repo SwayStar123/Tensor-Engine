@@ -83,6 +83,14 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
     return graph.batch + sequence_uses(op), step_count(graph, graph.base_uses.get(op.output.name), op.output.name)
 
 
+def step_positions(graph, name: str) -> frozenset[str]:
+    """The axes parameter ``name``'s positions per optimizer step grow along: its uses' (`step_uses`), the graph's
+    positions and sequence."""
+    uses = {axis for op in graph.ops if op.param is not None and op.param.name == name
+            for axis in step_uses(op, graph)[0].axes}
+    return frozenset(uses | graph.positions.axes | graph.counts.seq.axes)
+
+
 def step_count(graph, base: int | None, name: str) -> int | None:
     """``name``'s ``base`` traced uses at the step's batch (`Graph.step_batch`); None: no base count."""
     if base is None:

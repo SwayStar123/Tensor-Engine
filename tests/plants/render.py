@@ -216,6 +216,8 @@ LOAD_FAULTS = (
     lambda data, p: p["entries"]["lr"].pop("level"),
     lambda data, p: p["exposure"]["constant"].update(denominator=0),
     lambda data, p: p["exposure"]["constant"].update(numerator=-1),
+    lambda data, p: p.update(step_positions="seq"),
+    lambda data, p: p.pop("step_positions"),
     lambda data, p: p["role"].update(key=[]),
     lambda data, p: p["role"].update(gates=[1]),
     lambda data, p: p["role"].update(gates=["ghost"]),

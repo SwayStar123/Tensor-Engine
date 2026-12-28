@@ -20,7 +20,7 @@ from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined, base_of
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
-from .param_geometry import ParamGeometry, param_geometry, step_uses
+from .param_geometry import ParamGeometry, param_geometry, step_positions
 from .primitives.route import Run, executed_steps
 from .roles import stream_sides
 from .solve import refreshed
@@ -179,7 +179,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, own_decay)
         if chosen:     # the retention reads this build's steps, the record above the base run's
             runs = executed_steps(branch_reference or {}, ratios if branch_ratios is None else branch_ratios,
-                                  base_steps, None if graph is None else _per_step_positions(graph, name))
+                                  base_steps, rule.step_positions if graph is None else step_positions(graph, name))
             outside = runs if isinstance(runs, str) else _decay_range(rule, ratios, group["lr"], own_lr,
                                                                       group["weight_decay"], float(runs[1]))
             if outside:
@@ -285,13 +285,6 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     side = {"in": "out", "out": "in"}[config["side"]]
     transform = config["transform"].transposed()
     return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": rows}
-
-
-def _per_step_positions(graph, name: str) -> set[str]:
-    """The axes ``name``'s positions per optimizer step grow along: its uses' (`step_uses`), the graph's positions."""
-    uses = {axis for op in graph.ops if op.param is not None and op.param.name == name
-            for axis in step_uses(op, graph)[0].axes}
-    return uses | graph.positions.axes | graph.counts.seq.axes
 
 
 def _decay_range(rule: Rule, ratios, lr: float, base_lr: float, weight_decay: float, steps: float) -> str | None:

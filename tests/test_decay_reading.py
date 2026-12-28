@@ -16,7 +16,7 @@ from tensor_engine.decay_reading import (DECAY_BOX, DECAY_EDGE, DECAY_FIXED_POIN
                                          DecayRun, holds_at, readings, step_shares)
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.model_zoo.models import deep_transformer
-from tensor_engine.primitives.route import Run, executed_steps
+from tensor_engine.primitives.route import Run
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.validate import _ratios
@@ -240,7 +240,7 @@ def test_param_groups_read_a_decay_reading_s_range_at_this_build_s_steps():
     assert rule.decay_reading is DecayReading.HORIZON
     params = {name: torch.zeros(2, requires_grad=True)}
 
-    def groups(steps, **moved):
+    def groups(steps, rule=rule, **moved):
         return param_groups(params, {name: rule}, {"depth": 1.0, "width": 1.0, **moved}, run.lr, 1e-8,
                             base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=steps, stock=True)
 
@@ -253,10 +253,12 @@ def test_param_groups_read_a_decay_reading_s_range_at_this_build_s_steps():
             groups(steps, **moved)
     with pytest.raises(DerivationError, match="executed steps at the target are not derived"):
         groups(run.steps, tokens=1e5)
-    with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['seq'\]"):
-        groups(trainer, seq=4.0)            # no graph: which axes carry the positions per step is not known
+    assert rule.step_positions == {"batch"} and groups(trainer, width=2.0)[0]["weight_decay"] == run.weight_decay
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step move along \['seq'\]"):
+        groups(trainer, seq=4.0, rule=replace(rule, step_positions=frozenset({"seq"})))
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['width'\]"):
+        groups(trainer, width=2.0, rule=replace(rule, step_positions=None))     # not rendered: any axis
     assert groups((run.steps, run.steps), seq=4.0)[0]["weight_decay"] == run.weight_decay
-    assert executed_steps({}, {"seq": 4}, trainer, []) == (run.steps, run.steps)
 
 
 def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions():
