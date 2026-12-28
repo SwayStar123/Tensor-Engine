@@ -16,7 +16,7 @@ from tensor_engine.decay_reading import (DECAY_BOX, DECAY_EDGE, DECAY_FIXED_POIN
                                          DecayRun, holds_at, readings, step_shares)
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.model_zoo.models import deep_transformer
-from tensor_engine.primitives.route import Run
+from tensor_engine.primitives.route import Run, executed_steps
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.validate import _ratios
@@ -253,6 +253,11 @@ def test_param_groups_read_a_decay_reading_s_range_at_this_build_s_steps():
             groups(steps, **moved)
     with pytest.raises(DerivationError, match="executed steps at the target are not derived"):
         groups(run.steps, tokens=1e5)
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['seq'\]"):
+        groups(trainer, seq=4.0)            # no graph: which axes carry the positions per step is not known
+    assert groups((run.steps, run.steps), seq=4.0)[0]["weight_decay"] == run.weight_decay
+    assert "move along ['seq']" in executed_steps({}, {"seq": 4}, trainer, ["seq"])     # T = D / B misses seq
+    assert executed_steps({}, {"seq": 4}, trainer, []) == (run.steps, run.steps)
 
 
 def test_the_range_reads_the_actual_share_and_recurrence():

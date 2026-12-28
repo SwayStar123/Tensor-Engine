@@ -179,7 +179,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, own_decay)
         if chosen:     # the retention reads this build's steps, the record above the base run's
             runs = executed_steps(branch_reference or {}, ratios if branch_ratios is None else branch_ratios,
-                                  base_steps)
+                                  base_steps, None if graph is None else graph.counts.seq.axes)
             outside = runs if isinstance(runs, str) else _decay_range(rule, ratios, group["lr"], own_lr,
                                                                       group["weight_decay"], float(runs[1]))
             if outside:
