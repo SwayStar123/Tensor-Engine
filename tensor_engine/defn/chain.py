@@ -61,14 +61,21 @@ def factor(kind: type, key: Mono) -> tuple[str, Mono]:
     (`EFFECTIVE_MEMORY`, `DELTA_RULE_STATE_CAP`)."""
     if kind is Gate:
         return "gap", -mono_max(claim_registry.DELTA_RULE_DECAY_WEIGHTS.exponent(horizon=ONE))
-    return "horizon", mono_max(claim_registry.DELTA_RULE_STATE_CAP.exponent(key=key))
+    if kind is Erase:
+        return "horizon", mono_max(claim_registry.DELTA_RULE_STATE_CAP.exponent(key=key))
+    raise DerivationError(f"{kind!r} is not a chain factor kind (Gate, Erase): no premised contraction")
 
 
 def memory(count: Mono, kinds, key: Mono) -> Scale:
-    """The effective count of a chain with factors of ``kinds``: min(count, their horizons); refused without the core."""
+    """The effective count of a chain with factors of ``kinds`` (`Gate`, `Erase`): min(count, their horizons); refused
+    without the core, and where the core refuses (a shrinking count)."""
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: a chain's effective count is the core's")
-    return core.chain_memory(count, [factor(kind, key) for kind in kinds])
+    factors = [factor(kind, key) for kind in kinds]
+    try:
+        return core.chain_memory(count, factors)
+    except core.CoreError as error:
+        raise DerivationError(f"a chain's effective count: {error}") from error
 
 
 def prefix_sum(t: term.Rec) -> bool:
@@ -76,6 +83,7 @@ def prefix_sum(t: term.Rec) -> bool:
     operand the write, the output the next state, both with the operand's labels."""
     parts = split(t)
     position = next((lab for lab in t.labels if lab.sort == term.POSITION), None)
-    return (len(t.args) == 1 and not t.reverse and parts is not None and not parts.factors
+    return (position is not None and len(t.args) == 1 and not t.reverse and parts is not None and not parts.factors
             and parts.write is t.at[0] and split(replace(t, next=t.out)) == parts and t.labels == t.args[0].labels
-            and t.state.labels == tuple(lab for lab in t.labels if lab is not position) and t.memory == ONE)
+            and t.state.labels == t.at[0].labels == tuple(lab for lab in t.labels if lab is not position)
+            and t.memory == ONE)

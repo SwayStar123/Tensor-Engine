@@ -217,6 +217,42 @@ def test_erasure_horizon_reads_the_state_cap_claim(monkeypatch):
     assert chain.memory(seq, [chain.Erase], key) == mono_min([seq, Mono.of(width=F(1, 2))])
 
 
+def test_chain_memory_reads_split_factor_kinds_and_refuses_others():
+    """A split chain's factors are read by kind (a gate's gap Theta(1), not an erasure's horizon); anything else (a
+    factor instance, an unknown kind) and a shrinking count are refused, never credited a horizon."""
+    from tensor_engine.defn import chain, term
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import ONE
+    seq, key = Mono.of(seq=1), Mono.of(width=1)
+    d = term.feature(Graph().dim("d", width=1))
+    labels, state = (term.B, term.P, d), (term.B, d)
+    gate, x = term.Input(labels, 0), term.Input(labels, 1)
+    rec = term.recurrence((gate, x), state, labels, ONE,
+                          lambda s, a, xi: (term.co("add", term.co("mul", a, s), xi),) * 2, "gated")
+    parts = chain.split(rec)
+    assert [type(f) for f in parts.factors] == [chain.Gate]
+    assert chain.memory(seq, [type(f) for f in parts.factors], key) == ONE
+    for kinds in (parts.factors, [object]):
+        with pytest.raises(DerivationError, match="not a chain factor kind"):
+            chain.memory(seq, kinds, key)
+    with pytest.raises(DerivationError, match="shrinking count"):
+        chain.memory(Mono.of(seq=-1), [], key)
+
+
+def test_a_recurrence_without_a_position_is_refused_not_lowered_as_a_prefix_sum():
+    """`chain.prefix_sum` needs the position it sums along: a position-free add-chain is refused by the reader."""
+    from tensor_engine.defn import chain, rules as defn_rules, term
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import ONE
+    labels = (term.B, term.feature(Graph().dim("d", width=1)))
+    state, at = term.Slot(labels), term.Slot(labels)
+    total = term.co("add", state, at)
+    rec = term.Rec(labels, (term.Input(labels, 0),), state, (at,), total, total, ONE, "unplaced")
+    assert not chain.prefix_sum(rec)
+    with pytest.raises(DerivationError, match="transition bound"):
+        defn_rules.read(rec)
+
+
 def test_forward_reads_the_unroll_claim(monkeypatch):
     op = _op(_graph(), "delta_rule")
     xs = [W("-1/2"), W("-1/2"), Mono(), Mono(), Mono()]

@@ -488,11 +488,16 @@ PLANTS["tensor_engine.defn.regions:_unit"] = Plant(
     lambda: _unit_power(2**18), lambda: _unit_power(2), raises=DerivationError, core=True)
 
 
-def _chain_memory(built: bool):
-    """An erasing chain's effective count over the positions, the core reported built or not."""
+def _chain_memory(built: bool, count: int = 1):
+    """An erasing chain's effective count over ``count`` growing positions, the core reported built or not."""
     with mock.patch.object(core, "available", lambda: built):
-        return chain.memory(Mono.of(seq=1), [chain.Erase], Mono.of(width=1))
+        return chain.memory(Mono.of(seq=count), [chain.Erase], Mono.of(width=1))
 
 
-PLANTS["tensor_engine.defn.chain:memory"] = Plant(
-    lambda: _chain_memory(False), lambda: _chain_memory(True), raises=DerivationError, core=True)
+PLANTS["tensor_engine.defn.chain:memory"] = (
+    Plant(lambda: _chain_memory(False), lambda: _chain_memory(True), raises=DerivationError, core=True),
+    Plant(lambda: _chain_memory(True, -1), lambda: _chain_memory(True), raises=DerivationError, core=True))
+# a factor instance (`chain.split`'s) is not a kind: refused, never credited an erasure's horizon
+PLANTS["tensor_engine.defn.chain:factor"] = Plant(
+    lambda: chain.factor(chain.Gate(term.Input((), 0)), Mono()), lambda: chain.factor(chain.Gate, Mono()),
+    raises=DerivationError)
