@@ -21,6 +21,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, derive, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Assumptions
+from tensor_engine.defn import term
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Cut, executed, liveness
@@ -339,7 +340,8 @@ def scalar_gain_graph():
 
 def elementwise_graph():
     """The elementwise ops with and without parameters: gains (one per head), biases, offsets, lerp, products,
-    scales, a normalised residual, a layer norm over one head's features, and a zero branch."""
+    scales, a cube (a pointwise region of degree 3), a normalised residual, a layer norm over one head's features, and
+    a zero branch."""
     g = Graph()
     h, d = dense(g)
     heads, hd = g.dim("heads", width=1), g.dim("head_dim")
@@ -348,6 +350,9 @@ def elementwise_graph():
     shifted = g.offset(g.bias(gated, "bias"), "shifted", value=1.0)
     mixed = g.lerp(shifted, g.norm(x, "ln", over=(hd,), kind="layer"), "lerp", "lerp_w", dims=(hd,))
     flat = g.reshape(g.scale(mixed, None, "scaled"), (d,), "flat")
+    lifted = g.linear(h, d, "W_cube")
+    v = term.Input((term.B, term.P, *term.features(lifted.dims)), 0)
+    flat = g.add(flat, g.define(term.Defn(term.co("mul", v, term.co("mul", v, v))), (lifted,), "cubed"), "with_cube")
     stream = g.stream(h, "stream", Mono.of(depth=1))
     stream = g.residual(stream, g.add(flat, g.zero(flat, "nothing"), "branch"), "res", normalized="step")
     g.loss(g.linear(g.dropout(stream, name="drop"), g.dim("out"), "W_out"))
