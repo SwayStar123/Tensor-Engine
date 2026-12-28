@@ -187,11 +187,12 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,
   Monte Carlo of a Lean-proved claim no engine rule reads, one rule repeated over sizes, seeds or optimizers it does not
   read.
-- Protect the last effective check, not every check: a test may be deleted, shrunk or relaxed when a named
+- Protect the last effective check, not every check: a test may be deleted, shrunk or relaxed only when a named
   surviving check (a test, a plant, the derivation golden, a Lean proof the engine reads) still catches every regression a
-  user could observe. Numerical illustrations of a proved theorem and pins of internal representation (generated-code
-  numbering, prose, ordinals) can go; proof meaning, statistical power at its calibrated operating point and the
-  certificate's soundness cannot. Each cut names its surviving check; no blanket tolerance increase.
+  user could observe. Numerical illustrations of proved theorems and pins of internal representation (generated-code
+  numbering, prose, ordinals) go under the same condition, not as an exemption from it. Never weaken a proof's meaning,
+  a check's statistical power at its calibrated operating point or certificate soundness. Each cut names its surviving
+  check; no blanket tolerance increase.
 - Experiments that validated a finding are not kept as tests; the finding stays in `docs/findings*`. The release
   replicas' rules are frozen by the derivation golden (`tests/golden/`); their width gate is an experiment
   (`experiments/release/replica_gate.py`).
