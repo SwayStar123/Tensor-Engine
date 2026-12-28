@@ -818,13 +818,21 @@ def _norm_net(after_norm=None, kind="rms", gain=True, *, square=False):
     return g
 
 
+@cache
+def _square_feedback_case(kind, gain):
+    d, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_post", kind, gain, square=True), ADAM))
+    report, = certificate.check([e])
+    return d, e, report
+
+
 @needs_core
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
 def test_a_positive_floor_preserves_pivots_but_not_the_exact_forward_gauge(kind, gain):
     """The earlier square layer scales exactly. The next one reads a centred or uncentred row times a
     positive feedback scalar: it has a positive pivot, but scaling its input also changes the denominator."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_post", kind, gain, square=True), ADAM))
-    report, = certificate.check([e])
+    d, e, report = _square_feedback_case(kind, gain)
+    for name in ("W_h", "W_post"):
+        assert d.scales[name].sigma.get("width") == -0.5
     why = "no input-gauge invariance certificate for a map with a fixed positive floor"
     # One square matrix, then one moment per reduction in the normalizer's term.
     moments = sum(unquote(word).split().count("red") for line in e.text.splitlines() if line.startswith("op ")
@@ -842,7 +850,7 @@ def test_a_positive_floor_preserves_pivots_but_not_the_exact_forward_gauge(kind,
 @needs_core
 def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     """Both a nonzero constant and a Gaussian column preserve positive support; undrawn has no single value."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_post", square=True), ADAM))
+    _, e, report = _square_feedback_case("rms", True)
 
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
@@ -856,7 +864,7 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
                  for line in e.text.split("\n")]
         return certificate.check([certificate.rebound(e, lines)])[0].limit
 
-    constant = limit("const")
+    constant = report.limit
     assert limit("gaussian") == constant
     assert constant["forward"][0] == ("W_h",) and constant["gradient"][0] == ("W_post",)
     assert "fixed positive floor" in constant["forward"][2]
@@ -878,9 +886,10 @@ def test_a_relu_at_an_atom_after_feedback_stays_out_of_the_limit_class():
 
 
 @needs_core
-def test_the_core_compiles_past_a_norm():
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_the_core_compiles_past_a_norm(kind):
     """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up"), ADAM))
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
     report, = certificate.check([e])
     refused = ((), None, "W_up: W_up is not square")
     assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}

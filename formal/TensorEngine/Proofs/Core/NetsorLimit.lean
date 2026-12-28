@@ -70,7 +70,7 @@ theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} 
   induction e with
   | g j =>
     have hj : j < b := by simpa [Expr.homog] using h
-    simp only [Prog.lower, Term.eval, Expr.fac, hu j hj (by simpa [Expr.path, Expr.fold] using hp)]
+    simp only [Prog.lower, Term.eval, Expr.fac, hu j hj (by simpa [Expr.path, Expr.pathStep, Expr.fold] using hp)]
   | v i => exact hvec _ hb
   | c q | lit q => simp [Expr.fac, Prog.lower, Term.eval]
   | seed | vjp _ _ _ _ _ => simp [Expr.homog] at h
@@ -78,7 +78,7 @@ theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} 
     simp only [Expr.fac, one_mul]
     exact p.fixed_eval μ μ μ.dOut (stable := p.atInit.steady) h u m u' m' r hm
   | mul x y ix iy =>
-    simp only [Expr.homog, Expr.path, Expr.fold, Bool.and_eq_true] at h hp
+    simp only [Expr.homog, Expr.path, Expr.pathStep, Expr.fold, Bool.and_eq_true] at h hp
     simp only [Prog.lower, Term.eval, Expr.fac, ix h.1 hp.1 hb.1, iy h.2 hp.2 hb.2]
     ring
   | act k e ih =>
@@ -235,7 +235,7 @@ theorem Expr.path_of {ok : ℕ → Bool} {b : ℕ} (h : ∀ i < b, ok i = true) 
   | act k x ih =>
     cases k <;> first | rfl | exact ih hx
   | mul x y ix iy =>
-    simp only [Expr.path, Expr.fold, Expr.homog, Bool.and_eq_true] at hx ⊢
+    simp only [Expr.path, Expr.pathStep, Expr.fold, Expr.homog, Bool.and_eq_true] at hx ⊢
     exact ⟨ix hx.1, iy hx.2⟩
   | _ => rfl
 

@@ -88,7 +88,7 @@ theorem Prog.lower_facK (p : Prog) (μ : Model) {b : ℕ} {e tg : ℕ → ℝ} (
     simp only [Expr.facK, one_mul]
     exact p.fixed_eval μ (μ.scaleκ e) μ.dOut (stable := p.atInit.steady) h u m u' m' 0 hm
   | mul a c ia ic =>
-    simp only [Expr.homog, Expr.path, Expr.fold, Bool.and_eq_true] at h hp
+    simp only [Expr.homog, Expr.path, Expr.pathStep, Expr.fold, Bool.and_eq_true] at h hp
     simp only [Prog.lower, Term.eval, Expr.facK, ia h.1 hp.1 hb.1, ic h.2 hp.2 hb.2]
     exact mul_mul_mul_comm _ _ _ _
   | act k y ih =>

@@ -181,29 +181,53 @@ def Expr.nonneg (ins : List Instr) : Expr → Bool :=
   Expr.checkFold false (nonnegRule fun b =>
     (ins[b]?.map fun i => decide (i = Instr.moment i.input) && i.input.sqLike).getD false)
 
-def Instr.squareInput (i : Instr) : Expr := if i.mom then i.input else .seed
+namespace Positivity
+open Dag
 
-theorem Instr.squareInput_eq (i : Instr) :
-    (decide (i = Instr.moment i.input) && i.squareInput.sqLike) =
-    (decide (i = Instr.moment i.input) && i.input.sqLike) := by
-  by_cases h : i = Instr.moment i.input
-  · have hm : i.mom = true := congrArg Instr.mom h
-    simp [squareInput, hm]
-  · simp [h]
+abbrev Squares := Cache (Expr.fold false (sqStep Expr.sqRule))
+abbrev Slots (ins : List Instr) := Thunk {a : Array Instr // a = ins.toArray}
+abbrev Next (ins : List Instr) (e : Expr) (γ : Type) :=
+  Answer (Expr.nonneg ins) e → Cache (Expr.nonneg ins) → Squares → γ
 
-/-- Preclassify moment inputs with one shared comparison table. -/
-def Expr.nonnegIndexed (ins : List Instr) : Expr → Bool :=
-  let slots := (Dag.checkBatch false Instr.squareInput (fun i a => decide (i = Instr.moment i.input) && a)
-    sqRule ins).val.toArray
-  Expr.checkFold false (nonnegRule fun b => slots[b]?.getD false)
+theorem slot_eq {ins : List Instr} (a : Slots ins) (i : Nat) :
+    a.get.val[i]? = ins[i]? := by rw [a.get.property, List.getElem?_toArray]
 
-@[csimp] theorem Expr.nonneg_eq_indexed : Expr.nonneg = Expr.nonnegIndexed := by
-  funext ins
-  unfold nonnegIndexed nonneg
-  rw [(Dag.checkBatch false Instr.squareInput (fun i a => decide (i = Instr.moment i.input) && a) sqRule ins).property]
-  have h (i : Instr) := i.squareInput_eq
-  unfold sqLike checkFold at h
-  simp only [List.getElem?_toArray, List.getElem?_map, sqLike, checkFold, h]
+/-- Only summands can require a moment check. Read the instruction array lazily
+    and share square verdicts and structural numbers across all queried summands. -/
+def visit {γ : Type} [Subsingleton γ] {ins : List Instr} (slots : Slots ins) (e : Expr)
+    (m : Cache (Expr.nonneg ins)) (k : Next ins e γ) : Squares → γ :=
+  memo e m k fun save sq =>
+    match e with
+    | .add x y =>
+      visit slots x m (fun l s => visit slots y s (fun r t =>
+        save ⟨l.val && r.val, by rw [l.property, r.property]; rfl⟩ t)) sq
+    | .mom i =>
+      have he : Expr.nonneg ins (.mom i) =
+          (slots.get.val[i]?.map fun a => decide (a = Instr.moment a.input) && a.input.sqLike).getD false := by
+        rw [slot_eq]; rfl
+      match h : slots.get.val[i]? with
+      | none => save ⟨false, by rw [he, h]; rfl⟩ m sq
+      | some a =>
+        Dag.visit false (sqStep Expr.sqRule) (checkMul Expr.sqRule) a.input sq fun v u =>
+          save ⟨decide (a = Instr.moment a.input) && v.val, by rw [he, h, v.property]; rfl⟩ m u
+    | .mul x y => compareNodes x y sq.comparisons fun d t =>
+      save ⟨@decide (x = y) d, by
+        by_cases h : x = y <;> simp [Expr.nonneg, Expr.checkFold, Expr.fold, sqStep, Expr.nonnegRule,
+          Expr.sqRule, h]⟩ m {sq with comparisons := t}
+    | .lit q => save ⟨decide (0 ≤ q), rfl⟩ m sq
+    | .g _ | .v _ | .c _ | .act .. | .map .. | .vjp .. | .seed => save ⟨false, rfl⟩ m sq
+
+def run (ins : List Instr) (e : Expr) : Answer (Expr.nonneg ins) e :=
+  haveI : Subsingleton (Answer (Expr.nonneg ins) e) :=
+    ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
+  visit (ins := ins) (Thunk.mk fun _ => ⟨ins.toArray, rfl⟩) e {} (fun a _ _ => a) {}
+
+end Positivity
+
+def Expr.nonnegIndexed (ins : List Instr) (e : Expr) : Bool := (Positivity.run ins e).val
+
+@[csimp] theorem Expr.nonneg_eq_indexed : Expr.nonneg = Expr.nonnegIndexed :=
+  funext fun ins => funext fun e => (Positivity.run ins e).property.symm
 
 /-- What one op's term compiles in: its certificate, op, term and label roles. -/
 structure Ctx where
@@ -628,19 +652,50 @@ def checks (c : Cert) (D : String) (p : Prog) : Bool :=
   | .ok (f, bw) => decide (termRows f bw = p.rows) && f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)
   | .error _ => false
 
-/-- `a * b` is a column `κ_q v_i` of a parameter's vector through its own base constant, or the seed through the readout's
-    (`sc`, where `sd`). -/
-def Expr.leafShape (P V : List String) (sc : Nat) (sd : Bool) (a b : Expr) : Bool := match a, b with
-  | .c q, .v i => (V[i]?).any fun x => P.contains x && q == P.idxOf x
+/-- The stored order resolves duplicates by the first occurrence of the name. -/
+@[macro_inline] def paramIndex (ps : List String) : String → Nat → Bool :=
+  let n := ps.length
+  let a := buckets Prod.fst n ps.zipIdx
+  fun p i => (((a[bucket n p]?.getD []).find? (·.1 == p)).map Prod.snd) == some i
+
+theorem paramIndex_eq (ps : List String) :
+    paramIndex ps = fun p i => ps.contains p && i == ps.idxOf p := by
+  funext p i
+  have he : (((buckets Prod.fst ps.length ps.zipIdx)[bucket ps.length p]?.getD []).find?
+      (·.1 == p)).map Prod.snd = ps.idxOf? p := by
+    rw [buckets_get, Option.getD_some, List.find?_filter, List.idxOf?, List.findIdx?_eq_fst_find?_zipIdx]
+    congr 2
+    funext x
+    rcases x with ⟨q,j⟩
+    by_cases h : q = p <;> simp [h]
+  unfold paramIndex
+  simp only [he]
+  apply Bool.eq_iff_iff.mpr
+  simp only [beq_iff_eq, Bool.and_eq_true, List.contains_iff_mem, List.idxOf?, List.findIdx?_eq_some_iff_findIdx_eq]
+  change i < ps.length ∧ ps.idxOf p = i ↔ _
+  rw [← List.idxOf_lt_length_iff]
+  constructor <;> rintro ⟨h, rfl⟩ <;> exact ⟨h, rfl⟩
+
+def Expr.leafWith (owns : String → Nat → Bool) (vec : Nat → Option String) (sc : Nat) (sd : Bool)
+    (a b : Expr) : Bool := match a, b with
+  | .c q, .v i => (vec i).any (fun x => owns x q)
   | .c q, .seed => sd && q == sc
   | _, _ => false
 
-def Expr.shapeStep (P V : List String) (sc : Nat) (sd : Bool) (e : Expr) (l r : Bool) : Bool := match e with
+/-- `a * b` is a column `κ_q v_i` of a parameter's vector through its own base constant, or the seed through the readout's
+    (`sc`, where `sd`). -/
+def Expr.leafShape (P V : List String) (sc : Nat) (sd : Bool) : Expr → Expr → Bool :=
+  leafWith (fun x q => P.contains x && q == P.idxOf x) (V[·]?) sc sd
+
+def Expr.shapeWith (leaf : Expr → Expr → Bool) (e : Expr) (l r : Bool) : Bool := match e with
   | .g _ => true
   | .act .. => l
   | .vjp .. | .add .. => l && r
-  | .mul a b => Expr.leafShape P V sc sd a b || (l && r)
+  | .mul a b => leaf a b || (l && r)
   | _ => false
+
+def Expr.shapeStep (P V : List String) (sc : Nat) (sd : Bool) :=
+  shapeWith (leafShape P V sc sd)
 
 /-- `e` reads each column and the seed (if `sd`) through its own base constant, over G-vars, maps, sums and products. -/
 def Expr.shape (P V : List String) (sc : Nat) (sd : Bool) : Expr → Bool :=
@@ -653,14 +708,17 @@ def Prog.shaped (p : Prog) : Bool :=
   p.readout.shape p.params p.vecs p.scale true && p.rows.all fun r => r.expr.shape p.params p.vecs p.scale true
 
 def Prog.shapedIndexed (p : Prog) : Bool :=
-  let step := Expr.shapeStep p.params p.vecs p.scale true
-  (Expr.batch false step Instr.input (fun i a =>
-    (p.mats[i.mat]?).any (fun q => p.params.contains q && i.scale == p.params.idxOf q) && a) p.instrs).all id &&
+  let owns := paramIndex p.params
+  let mats := p.mats.toArray
+  let vecs := p.vecs.toArray
+  let step := Expr.shapeWith (Expr.leafWith owns (vecs[·]?) p.scale true)
+  (Expr.batch false step Instr.input (fun i a => mats[i.mat]?.any (fun q => owns q i.scale) && a) p.instrs).all id &&
   p.readout.fold false step && (Expr.batch false step Row.expr (fun _ a => a) p.rows).all id
 
 @[csimp] theorem Prog.shaped_eq_indexed : Prog.shaped = Prog.shapedIndexed := by
   funext p
-  simp only [shaped, shapedIndexed, Expr.batch_eq_map, List.all_map, Function.comp_def, id_eq, Expr.shape]
+  simp only [shaped, shapedIndexed, Expr.batch_eq_map, List.all_map, Function.comp_def, id_eq, Expr.shape,
+    Expr.shapeStep, Expr.leafShape, paramIndex_eq, List.getElem?_toArray]
 
 /-- Tensor `t`'s first row (its gradient's if `bw`). -/
 def Prog.rowOf (p : Prog) (t : String) (bw : Bool) : Option Expr :=

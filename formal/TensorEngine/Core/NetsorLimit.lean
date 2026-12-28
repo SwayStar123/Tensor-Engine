@@ -7,6 +7,7 @@
    report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`); gradient, the
    update-attainment decision reads a marked op's output gradient as attained under them (`gradNode`) where its row is
    tied to its rules' form (`Prog.gradTie`). Soundness and the gauge lift: `Proofs/Core/Netsor{Limit,Backward,Grad}`. -/
+import TensorEngine.Core.NetsorCount
 import TensorEngine.Core.NetsorRowTie
 import TensorEngine.Core.NetsorStages
 
@@ -69,13 +70,14 @@ def Expr.homogFast (b : Nat) (x : Expr) (s : Nat → Bool) : Bool := (x.grade b 
   funext b x s
   rw [homogFast, grade_eq]
 
-/-- Every variable factor on a homogeneous path passes `ok`. -/
-def Expr.path (ok : Nat → Bool) : Expr → Bool :=
-  Expr.fold true fun e l r => match e with
+def Expr.pathStep (ok : Nat → Bool) (e : Expr) (l r : Bool) : Bool := match e with
   | .g j => ok j
   | .act .relu _ => l
   | .mul .. => l && r
   | _ => true
+
+/-- Every variable factor on a homogeneous path passes `ok`. -/
+def Expr.path (ok : Nat → Bool) : Expr → Bool := Expr.fold true (pathStep ok)
 
 def fixedTest : StageTest Bool := fun _ prior i => i.mom && i.input.fixed prior
 
@@ -110,12 +112,6 @@ def scaleTest (steady : Nat → Bool) : StageTest Bool :=
 
 def Prog.scaleTable (p : Prog) : Array Bool := p.scan false (scaleTest p.steady)
 
-def Expr.pathStep (ok : Nat → Bool) (e : Expr) (l r : Bool) : Bool := match e with
-  | .g j => ok j
-  | .act .relu _ => l
-  | .mul .. => l && r
-  | _ => true
-
 def scaleAlgebra (fixed : Nat → Bool) : Stages.Algebra Bool ((Bool × Bool) × Bool) where
   z := ((false,false),true)
   step a e x y :=
@@ -133,9 +129,7 @@ def scaleAlgebra (fixed : Nat → Bool) : Stages.Algebra Bool ((Bool × Bool) ×
 theorem scaleAlgebra_eq (a : Array Bool) (fixed : Nat → Bool) (e : Expr) :
     e.fold (scaleAlgebra fixed).z ((scaleAlgebra fixed).step a) =
       (e.grade a.size fixed, e.path (a[·]?.getD false)) := by
-  have he (f : Nat → Bool) : Expr.path f = Expr.fold true (Expr.pathStep f) := rfl
-  unfold Expr.grade
-  rw [he]
+  unfold Expr.grade Expr.path
   unfold scaleAlgebra
   induction e <;> simp only [Expr.fold, *]
 
@@ -286,6 +280,40 @@ def Prog.bwdGauge (p : Prog) := p.homog p.forward && p.readout.homog p.forward
 def Prog.homRow (p : Prog) (e : Expr) : Bool :=
   e.cot p.params.length p.vecs.length p.forward p.bwdHom && e.cotHom p.forward && e.cotDeps p.bwdHom
 
+theorem Expr.leaves_not_fixed (np nv b : Nat) (x : Expr) (l : List Expr)
+    (h : x.leaves np nv b = some l) : x.fixed = false := by
+  induction x generalizing l with
+  | g i => rfl
+  | mul u v _ _ =>
+    cases u <;> cases v <;> first | rfl | cases h
+  | add x y ix iy =>
+    rw [leaves] at h
+    cases ex : x.leaves np nv b with
+    | none => simp [ex] at h
+    | some a => simp [fixed, ix a ex]
+  | _ => cases h
+
+/-- A Gaussian sum with two or more leaves cannot have the multiplicative
+    gauge of a single atom. Avoid walking it at every queried gradient row. -/
+def Expr.singleGate : Expr → Bool
+  | .vjp _ _ (.add ..) => false
+  | _ => true
+
+def Prog.homRowFast (p : Prog) (e : Expr) := e.singleGate && p.homRow e
+
+@[csimp] theorem Prog.homRow_eq_fast : Prog.homRow = Prog.homRowFast := by
+  funext p e
+  unfold homRowFast
+  cases e <;> try rfl
+  rename_i k dy x
+  cases x <;> try rfl
+  rename_i l r
+  cases k <;> simp only [homRow, Expr.singleGate, Bool.false_and, Expr.cotHom] <;> try simp
+  simp only [Expr.cot, Expr.gauss, Expr.leaves, Expr.homog, Expr.fixed]
+  cases h : l.leaves p.params.length p.vecs.length p.forward with
+  | none => simp
+  | some xs => simp [Expr.leaves_not_fixed _ _ _ l xs h]
+
 /-- At fixed moments the seed is almost surely nonzero. Its products with nonzero
     deterministic scalars inherit this property, independently of order and bracketing.
     Products of diffuse factors may also be diffuse; the separate rule-form tie
@@ -376,17 +404,6 @@ def outsideClass (p : Prog) : String :=
     | some i => s!"instruction {i.val}: no positive forward pivot certificate"
     | none => if !init.readout.vjpFree then "the readout reads a VJP"
       else "a relu VJP's argument may have an atom at zero"
-
-/-- Whether rescaling the row would require a law for a fixed-floor map. -/
-def Expr.hasFloor (steady : Nat → Bool) (x : Expr) : Bool :=
-  (x.fold (false, false) fun e l r => match e with
-    | .lit _ => (true, false)
-    | .mom j => (steady j, false)
-    | .act .. => l
-    | .map .. => (l.1, !l.1)
-    | .add .. | .mul .. => (l.1 && r.1, l.2 || r.2)
-    | .vjp .. => (false, l.2 || r.2)
-    | _ => (false, false)).2
 
 def gaugeRefusal (floor : Bool) : String :=
   if floor then

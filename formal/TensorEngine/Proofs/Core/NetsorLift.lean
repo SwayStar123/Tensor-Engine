@@ -196,7 +196,7 @@ theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ
   let p : Prog := {vecs := ["v"], rows := chain.2, readout := x}
   p.wf && p.atInit.kinkFree && !({p with zvecs := ["v"]} : Prog).atInit.kinkFree
 
--- Overlapping unequal factors share comparison pairs; the last product is a square.
+-- Overlapping unequal factors share structural numbers; the last product is a square.
 #guard
   let t := Expr.v 0
   let f := (List.range 128).foldl (fun s _ => (s.2, Expr.mul s.2 s.1)) (t, .mul t t)
@@ -225,6 +225,17 @@ theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ
 
 -- The cost of a singleton query is independent of the number of available slots.
 #guard (Expr.g 0).gauss 0 0 1000000000
+
+-- Every row uses the same long sum of distinct Gaussian leaves. A sum is not
+-- a single homogeneous gate. The singleton at the same bound remains eligible.
+#guard
+  let n := 128
+  let x := (List.range (n-1)).foldl (fun x i => Expr.add x (.g (i+1))) (.g 0)
+  let gate := fun i y => Expr.vjp .relu (.mul (.c i) .seed) y
+  let p : Prog :=
+    { params := List.replicate n "W", forward := n
+      rows := (List.range n).map fun i => ⟨toString i, true, gate i x⟩ }
+  x.gauss n 0 n && p.rows.all (fun r => !p.homRow r.expr) && p.homRow (gate 0 (.g 0))
 
 /-- `sameForm` forms agree at every point. -/
 theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) : evalR f y = evalR g y := by

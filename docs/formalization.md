@@ -1551,6 +1551,7 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   semantics (`Expr.fold_eq_indexed`, `Prog.atInit_eq_indexed`, `Prog.kinkFree_eq_indexed`, `Expr.nonneg_eq_indexed`,
   `Prog.multiplicities_eq`, `gainForm_eval`). Child codes identify expressions in both directions (`Dag.Link.inj`,
   `Dag.Link.unique`); settled stage summaries persist under a new register (`Stages.stable`, `Stages.scan_eq`).
+  The homogeneous-gradient check excludes a sum before enumerating its leaves (`Prog.homRow_eq_fast`).
   Backward lifts and training still exclude moments, literals and scalar maps.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),

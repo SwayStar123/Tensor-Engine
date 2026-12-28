@@ -4,7 +4,7 @@
    loss law and the class checks the master theorem reads. Only one loss input, with a law of proved continuity and a
    nonzero gradient at every readout (`provedLoss`), compiles. -/
 import TensorEngine.Core.CertData
-import TensorEngine.Core.NetsorCount
+import TensorEngine.Core.NetsorDag
 
 namespace TensorEngine.Core.Netsor
 

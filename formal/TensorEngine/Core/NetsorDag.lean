@@ -451,12 +451,6 @@ def checked (step : Expr → α → α → Bool → α) (e : Expr) : Answer (Exp
     ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
   visit z (sqStep step) (checkMul step) e {} (fun a _ => a)
 
-def checkBatch (step : Expr → α → α → Bool → α) (items : List γ) :
-    {ys // ys = items.map fun x => emit x ((get x).fold z (sqStep step))} :=
-  haveI : Subsingleton {ys // ys = items.map fun x => emit x ((get x).fold z (sqStep step))} :=
-    ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
-  map z (sqStep step) get emit (checkMul step) items {} fun a _ => a
-
 end Dag
 
 def Expr.indexed {α : Type} (z : α) (step : Expr → α → α → α) (e : Expr) : α :=
