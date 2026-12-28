@@ -17,9 +17,8 @@ from tensor_engine.primitives.base import floor_certificate
 from tensor_engine.validate import _model_and_inputs
 
 from tests import bands
-from tests.cached import cache
 from tests.test_norm_eps_dominance import (P402_EPS, SEEDS, WIDTHS, _base_sizes, _derived, _diagnostic, _norm,
-                                           _passes, _scaled_mlp, _slope_failures)
+                                           _passes, _release_gdn, _scaled_mlp, _slope_failures)
 
 EVERY, SOME = measurable.EVERY, measurable.SOME
 VOCAB, WIDTH = 64, 32
@@ -92,16 +91,11 @@ def _moments(d, names, ratio: float, seed: int, weights=None) -> dict:
 
 # ----- positive -------------------------------------------------------------------------------------------------------
 
-@pytest.fixture(scope="module")
-def stream():
-    return derive_for(_stream(), ADAM)
-
-
-def test_stream_norms_behind_fresh_writes_are_certified_every_row_at_init_and_stated_in_training(stream):
+def test_stream_norms_behind_fresh_writes_are_certified_every_row_at_init_and_stated_in_training():
     """Each norm reads the looked-up stream plus fresh writes: the init statement of its output side is derived (every
     row), its training statement and both gradient-side statements stay, in the derivation and on every coefficient;
     with every floored op certified the init name leaves `verification.statuses`."""
-    d = stream
+    d = derive_for(_stream(), ADAM)
     norms = ("norm0", "norm1", "norm_f")
     assert {name: _level(d, name) for name in norms} == dict.fromkeys(norms, EVERY)
     for name in norms:
@@ -117,11 +111,11 @@ def test_stream_norms_behind_fresh_writes_are_certified_every_row_at_init_and_st
         assert {output.remainder.name, gradient.name, gradient.remainder.name} <= set(found.stated)
 
 
-def test_executed_rows_keep_the_looked_up_rows_moment_within_the_derived_failure_bound(stream):
+def test_executed_rows_keep_the_looked_up_rows_moment_within_the_derived_failure_bound():
     """Through l fresh writes a row keeps M_l >= M_0 (1 - delta)^l unless some cos^2(x, b) > delta, of probability
     at most l / (d delta) (E cos^2 <= 1 / d, `measurable.Rows.fresh`): at delta = 1/2, the share of rows with
     M_l < M_0 / 4^(l/2) is at most 2 l / d at every width."""
-    d = stream
+    d = derive_for(_stream(), ADAM)
     for ratio in WIDTHS:
         runs = [_moments(d, ("embed", "x1", "x2"), ratio, seed) for seed in range(SEEDS)]
         for writes, name in ((1, "x1"), (2, "x2")):
@@ -331,8 +325,9 @@ def test_a_normalised_residuals_interpolated_row_is_certified_at_a_fixed_depth_o
     assert growing == {"start": EVERY, "branch": None, "res": None, "ln": None}
 
 
-def test_the_gradient_side_has_no_certificate(stream):
-    assert all(floor_certificate(op, stream, "gradient") is None for op in stream.graph.ops)
+def test_the_gradient_side_has_no_certificate():
+    d = derive_for(_stream(), ADAM)
+    assert all(floor_certificate(op, d, "gradient") is None for op in d.graph.ops)
 
 
 # Conditional and joint row-level composition is proved by Core.InitMoment.combine_sound.
@@ -350,29 +345,18 @@ def _llama(mixers: tuple, axes: dict, **held):
     return derive_for(trace(build, example, None, {"idx": "BT"}, axes=axes, objective=CROSS_ENTROPY).graph, ADAM)
 
 
-def _fixed_llama(*mixers, depth=1):
-    return _llama(mixers, {"width": (32, 64)}, depth=depth)
-
-
-@cache
-def _gdn():
-    """Only this fixed-depth trace has a second reader."""
-    return _fixed_llama("gdn")
-
-
 def _wide(op) -> bool:
     """Whether a norm's statistic is over a growing group (the stream's width, not a head's fixed entries)."""
     return any(extent.size != ONE for extent in op.attrs["over"].extents)
 
 
-@pytest.mark.parametrize("build", [lambda: _fixed_llama("attention", depth=2), _gdn, lambda: _fixed_llama("kda"),
-                                   lambda: _fixed_llama("attention", "gdn", depth=2)],
+@pytest.mark.parametrize("mixers", [("attention",), ("gdn",), ("kda",), ("attention", "gdn")],
                          ids=["dense", "gdn", "kda", "hybrid"])
-def test_llama_stream_norms_are_certified_every_row_at_a_fixed_depth(build):
+def test_llama_stream_norms_are_certified_every_row_at_a_fixed_depth(mixers):
     """Traced at a fixed depth (the demos' protocol) the blocks are sums: every stream norm reads the token lookup
     plus fresh output projections, whatever the mixer computes. The per-head norms (fixed groups behind a view, the
     delta mixers' output norm) keep their statement."""
-    d = build()
+    d = _llama(mixers, {"width": (32, 64)}, depth=2 * len(mixers) if mixers == ("attention",) else len(mixers))
     norms = [op for op in d.graph.ops if op.kind == "norm"]
     writes = [op for op in d.graph.ops if op.kind == "add"]
     assert writes and len([op for op in norms if _wide(op)]) == len(writes) + 1      # one per write, and the first
@@ -391,7 +375,7 @@ def test_the_gdn_output_norm_keeps_its_statement():
     """The delta mixer's output norm (fixed group, behind the scan): no every-row floor (a width-free share of
     position-0 heads sits below eps, `test_norm_eps_dominance`'s control C), and no expectation-level certificate
     either: the scan output's scale is not attained in the derivation, which the fourth-moment route would need."""
-    d = _gdn()
+    d = _release_gdn()
     (op,) = [op for op in d.graph.ops if op.kind == "norm" and op.inputs[0].producer.kind == "delta_rule"]
     scan = op.inputs[0]
     assert _level(d, op.output.name) is None and measurable.rows(d).of(scan, op.attrs["over"].extents) is None
