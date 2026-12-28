@@ -14,7 +14,8 @@ import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
                            param_geometry, provenance, rules, solve)
-from tensor_engine.assumptions import ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Structure, attained_divisors
+from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ORTHOGONAL_ADDENDS, Assumptions,
+                                       Structure, attained_divisors)
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
@@ -59,12 +60,16 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
     strict, = certificate.check([e])
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
-    # Plant: the scores' contraction marked zero attains no change, so the member premise it stood in for is needed.
+    # Plant: the scores' contraction marked zero (its term replaced by `zero=1`, as `_members` marks op 0; init
+    # coherence, which the core decides from the term, accepted) has no exact init form and attains no change, so the
+    # member premise it stood in for is needed: every verdict the member changes then names it.
     member = assumptions.nondegenerate_read("scores0", "probs0", 0, "input").name
-    planted = replace(e, text="\n".join(line.replace("zero=0", "zero=1", 1) if line.startswith("op 5 ") else line
+    planted = replace(e, text="\n".join(re.sub(r"prog=\S+", "zero=1", line) if line.startswith("op 5 ") else line
                                         for line in e.text.splitlines()))
-    refused = _members(planted, frozenset(), drop=(member,))
-    assert not refused.reads and all(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
+    kept, refused = (_members(planted, frozenset({"init coherence"}), drop=drop) for drop in ((), (member,)))
+    changed = [v for v, w in refused.verdicts.items() if w != kept.verdicts[v]]
+    assert not refused.reads and changed, refused.verdicts
+    assert all(f"needs {member}," in refused.verdicts[v] for v in changed), refused.verdicts
 
 
 @needs_core
@@ -1550,11 +1555,12 @@ def _zero_bias_emitted() -> certificate.Emitted:
     return certificate.emit(lambda: derive_for(_zero_bias_residual(), ADAM))[1][0]
 
 
-def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificate.Emitted:
-    """The zero-bias residual's certificate without lines starting with ``drop``; ``fault`` plants a field of the bias op
-    (`law=gaussian`: drawn, not zero; `mapped=1`: read through a value map; `kind=linear`: no `add_forward` rule), after which the bias is no x + 0."""
+def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = (), add: tuple[str, ...] = ()) -> certificate.Emitted:
+    """The zero-bias residual's certificate without lines starting with ``drop``, with the lines ``add``; ``fault``
+    plants a field of the bias op (`law=gaussian`: drawn, not zero; `mapped=1`: read through a value map; `kind=linear`:
+    no `add_forward` rule), after which the bias is no x + 0."""
     e = _zero_bias_emitted()
-    lines = [line for line in e.text.split("\n") if not line.startswith(drop)]
+    lines = [line for line in e.text.split("\n") if not line.startswith(drop)] + list(add)
     assert any(" law=zero " in line for line in lines if line.startswith("op ") and " kind=bias " in line)
     if fault is not None:
         key, value = fault.split("=")
@@ -1569,8 +1575,13 @@ def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificat
 def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
     inputs; with the bias declared drawn or value-mapped the core decides no pass and the sum has no exact scale. The
-    norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    verdicts = [v for r in checked([_zero_bias_cert(fault, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
+    norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core
+    decides. res = wte + b reads its addends orthogonal (true: b is W ln(wte) at init, W an independent mean-zero
+    draw), which the core does not decide through the zero bias and the engine reads as `INIT_SUM_SEPARATION`
+    (`defn.rules.forward`): it is stated for res, so only the pass varies."""
+    orthogonal = f"stated {certificate.token(ORTHOGONAL_ADDENDS.name)} res"
+    emitted = _zero_bias_cert(fault, (_NON_LAZY,), (orthogonal,))
+    verdicts = [v for r in checked([emitted], ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
     if fault == "kind=linear":      # the rules refuse the relabelled op as well: no pass, so no coefficient behind it certifies
         assert verdicts and any(v != "certified" for v in verdicts), verdicts
