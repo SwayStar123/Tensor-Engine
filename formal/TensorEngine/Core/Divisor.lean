@@ -92,7 +92,7 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
     let bounds := match termReplay lowerCall c rs kind k with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
       -- a lower replay bounds an attained change only where the upper claims it reads are shown attained; a call
-      -- putting no term in the kind's channels in either replay bounds nothing there (`demands_unprojected`)
+      -- putting no term in the kind's channels in either replay bounds nothing there (else refused: `demands_refused`)
       | .ok rp => match lower, rp.upperOn with
         | true, .error why =>
           if unprojected kind upper rp then [] else [.error (.other s!"call {k}: {why}")]

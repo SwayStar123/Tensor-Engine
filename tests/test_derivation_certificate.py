@@ -1931,8 +1931,7 @@ def test_a_norm_gains_own_update_is_attained_only_on_its_products_moments():
 def test_a_norms_call_with_no_term_in_a_channel_bounds_nothing_there():
     """deep_transformer's norms also read their input's propagated change (channel `prop`, frozen gain), a call putting
     no term in `shared`: their gains' attained shared changes need no attained reading of it (`Core/Divisor.lean`,
-    `demands_unprojected`), so the rows' rebuild does not stop there. A call with a term there stays refused
-    (`demands_refused`)."""
+    `unprojected`), so the rows' rebuild does not stop there."""
     e = _deep_steps()
     lines = e.text.split("\n")
     norms = {line.split()[1] for line in plants._of(lines, "op ") if " kind=norm " in line}

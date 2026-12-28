@@ -112,53 +112,20 @@ theorem candidate_meets (hy : Satisfies lower lazyRead c rs s y) {k : Nat}
     · cases hu
   · simp at hi
 
-/-- A demand bounding a variable is a term call `k`'s term replay (the lower one for an attained kind) puts in the
-    kind's channels, own or emitted (`inChannels`). -/
-theorem demands_projected {i k : Nat} {kind : String} (h : .ok d ∈ demands lower c rs i kind k)
-    (hown : d.own.isSome) :
-    termReplay lower c rs kind k = .ok d.rp ∧
-    ∃ a ∈ inChannels (channelsOf kind) d.rp, operandRows c [(i, -1)] a = some (d.left, d.right) := by
-  unfold demands at h
-  dsimp only at h
-  split_ifs at h
-  all_goals try (simp at h; done)
-  all_goals
-    split at h
-    · simp at h
-    rcases List.mem_append.mp h with hb | hr
-    · split at hb
-      · simp at hb
-      rename_i rp ht
-      split at hb
-      · split at hb <;> simp at hb
-      · obtain ⟨a, ha, hm⟩ := List.mem_map.mp hb
-        split at hm
-        · cases hm
-          exact ⟨ht, a, ha, by assumption⟩
-        · cases hm
-    · split at hr
-      · simp at hr
-      obtain ⟨_, _, hm⟩ := List.mem_map.mp hr
-      split at hm
-      · cases hm
-        simp at hown
-      · cases hm
-
-/-- A call whose term replay puts no term in the kind's channels contributes no bound, only its requires. -/
-theorem demands_unprojected {i k : Nat} {kind : String} (h : .ok d ∈ demands lower c rs i kind k)
-    (he : inChannels (channelsOf kind) d.rp = []) : d.own = none := by
-  cases ho : d.own with
-  | none => rfl
-  | some _ =>
-    obtain ⟨_, a, ha, _⟩ := demands_projected h (by simp [ho])
-    simp [he] at ha
-
-/-- The converse boundary: an attained kind's call with a term in the kind's channels in either replay (own or emitted),
-    whose upper claims are not shown attained, is refused. -/
-theorem demands_refused {i k : Nat} {kind : String} {rp : Replayed} {why : String} (hl : kind.startsWith "A" = true)
-    (ht : termReplay lower c rs kind k = .ok rp) (hu : rp.upperOn = .error why)
-    (hn : unprojected kind (rs.getD k (.error (.other s!"no call {k}"))) rp = false) :
+/-- An attained kind's call whose upper claims are not shown attained is refused when either replay has a term in the
+    kind's channels, own or emitted: the lower one (`termReplay`) or the ordinary one. -/
+theorem demands_refused {i k : Nat} {kind : String} {rp : Replayed} {why : String}
+    (hl : kind.startsWith "A" = true) (ht : termReplay lower c rs kind k = .ok rp) (hu : rp.upperOn = .error why)
+    (hterm : inChannels (channelsOf kind) rp ≠ [] ∨
+      ∀ u, rs.getD k (.error (.other s!"no call {k}")) = .ok u → inChannels (channelsOf kind) u ≠ []) :
     ∃ e, .error e ∈ demands lower c rs i kind k := by
+  have hn : unprojected kind (rs.getD k (.error (.other s!"no call {k}"))) rp = false := by
+    unfold unprojected
+    rcases hterm with h | h
+    · simp [List.isEmpty_iff, h]
+    · cases hr : rs.getD k (.error (.other s!"no call {k}")) with
+      | error => simp [Except.toOption]
+      | ok u => simp [Except.toOption, List.isEmpty_iff, h u hr]
   unfold demands
   dsimp only
   split_ifs
@@ -696,8 +663,8 @@ private theorem forward_demand {j i : ℕ} {g : GOp} {b : Bool} {ps : List (Row 
   simp only [operandRows, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hs
   obtain ⟨l, hl, g, hg, rfl⟩ := hs
   refine ⟨k, hk, s!"a term of call {k} bounding variable {i}", rp, ?_⟩
-  simp only [demands, termReplay, hn, Option.toList_none, List.map_nil, List.append_nil, Option.map_some, Option.isNone_some,
-    Bool.and_false, Bool.false_eq_true, ite_false, Option.bind_none, hr]
+  simp only [demands, termReplay, hn, Option.toList_none, List.map_nil, List.append_nil, Option.map_some,
+    Option.isNone_some, Bool.and_false, Bool.false_eq_true, ite_false, Option.bind_none, hr]
   refine List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, ?_⟩)
   have h1 : termRow c.axis a.1 [(i, -1)] = some (deduct l i) := termRow_deduct i hl
   have h2 : termRow c.axis a.2 [(i, -1)] = some (deduct g i) := termRow_deduct i hg
