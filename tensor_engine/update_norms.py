@@ -167,10 +167,12 @@ class UnitRMS(Wrapper):
         return out
 
     def entry_crossovers(self, tensor, geometry):
-        # fixed by the step's own RMS, or a full-rank inner over its full-rank RMS
-        if self.by == "actual" or self.inner == self.inner.full_rank():
+        # fixed by the step's own RMS, or a full-rank inner over its full-rank RMS; else both entries' it reads
+        full = self.inner.full_rank()
+        if self.by == "actual" or self.inner == full:
             return ()
-        return self.inner.entry_crossovers(tensor, geometry)
+        return tuple(dict.fromkeys((*self.inner.entry_crossovers(tensor, geometry),
+                                    *full.entry_crossovers(tensor, geometry))))
 
     def below_damping_degree(self):
         if self.by == "actual" and self.inner.below_damping_degree() is not None:

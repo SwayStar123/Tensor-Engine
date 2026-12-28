@@ -944,6 +944,8 @@ def test_grafts_and_wrappers_carry_their_parts_size_crossovers():
     assert Corrected(sign).entry_crossovers(name, geometry) == sized
     assert set(sized) <= set(PostSecondMoment(Corrected(sign)).eps_crossovers(name, geometry))
     assert UnitRMS(sign).entry_crossovers(name, geometry) == ()                    # full rank over full rank: exact
+    one = SignOrthogonal(rank="one")                # its entry over the full-rank one's: the latter's crossover too
+    assert not one.entry_crossovers(name, geometry) and UnitRMS(one).entry_crossovers(name, geometry) == sized
     assert Relative(sign, normalised=False).entry_crossovers(name, geometry) == sized
     for fixed in (PostSecondMoment(sign), UnitRMS(sign, by="actual"), Relative(sign, normalised=True)):
         assert fixed.entry(ONE, geometry.read_fan_in, geometry.fan_out) == ONE
