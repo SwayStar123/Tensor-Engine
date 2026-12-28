@@ -678,7 +678,8 @@ class Transform:
     @property
     def damping(self) -> tuple[Expression, ...] | None:
         """The quantities of `damped_quantities`."""
-        return None if self.damped_quantities is None else tuple(q for q, _ in self.damped_quantities)
+        quantities = self.damped_quantities
+        return None if quantities is None else tuple(q for q, _ in quantities)
 
     @property
     def homogeneity(self) -> Homogeneity | None:
@@ -2631,6 +2632,15 @@ def _swapped(block):
     return None if block is None else (block[1], block[0])
 
 
+def _shifted_eigh(stat, eps):
+    """Keep the full eps * I addition (including signed zeros), scaling the fresh identity in its own dtype."""
+    import torch
+
+    eye = torch.eye(stat.shape[0], device=stat.device, dtype=stat.dtype)
+    shift = eye.mul_(eps) if type(eps) is float and stat.is_floating_point() else eps * eye
+    return torch.linalg.eigh(stat + shift)
+
+
 DECLARED_MOMENTUM_FILTER = Stated(
     "declared momentum filter",
     "A non-executed transform's first-moment filter is declared, not checked against an execution "
@@ -2789,12 +2799,9 @@ class Kronecker(Transform):
     def inverse_root(stat, power: float, eps: float, quantity=None):
         """(stat + eps I)^-power, eps also the eigenvalues' floor: one use of eps on ``quantity``
         (`damped.consumed`)."""
-        import torch
-
         eps = consumed(eps, quantity, stat, spectrum=True)
-        eye = torch.eye(stat.shape[0], device=stat.device, dtype=stat.dtype)
-        vals, vecs = torch.linalg.eigh(stat + eps * eye)
-        return (vecs * vals.clamp_min(eps).pow(-power)) @ vecs.T
+        vals, vecs = _shifted_eigh(stat, eps)
+        return (vecs * vals.clamp_min(eps).pow_(-power)) @ vecs.T
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
@@ -3096,13 +3103,14 @@ class Rotated(Transform):
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
         stat_correction = _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
+        working = None if (t - 1) % self.every else working_dtype(self.eigenbasis_formed, g.dtype)
         for side, key, gram in zip(("QL", "QR"), ("L", "R"), self.shifted_quantities):
-            if (t - 1) % self.every:
+            if working is None:
                 reused(gram)
                 continue
-            stat = (state[key] / stat_correction).to(working_dtype(self.eigenbasis_formed, g.dtype))
-            eye = torch.eye(stat.shape[0], device=g.device, dtype=stat.dtype)
-            state[side] = torch.linalg.eigh(stat + consumed(eps, gram, stat, spectrum=True) * eye)[1].to(g.dtype)
+            stat = (state[key] / stat_correction).to(working)
+            shift = consumed(eps, gram, stat, spectrum=True)
+            state[side] = _shifted_eigh(stat, shift)[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]
         rotated = ql.T @ g @ qr
         state["v"].mul_(b2).addcmul_(rotated, rotated, value=1 - b2)
