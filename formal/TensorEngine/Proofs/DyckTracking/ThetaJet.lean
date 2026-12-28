@@ -375,6 +375,92 @@ lemma polyJet_indep {α : Row k → ℝ} (hα : Measurable α) (hb : PolyBounded
 lemma polyJet_const (c : ℝ) : PolyJet Set.univ fun (_ : Row k) (_ : Row L) => c :=
   polyJet_indep measurable_const (PolyBounded.const c)
 
+/-- The positive part `max (a - θ) 0` along a segment, with its derivative away from the kink. -/
+lemma acPair_posPart_sub (a b : ℝ) {r : ℝ} (hr : 0 < r) :
+    acPair (fun t => max (a - (b + r * (2 * t - 1))) 0)
+      fun t => 2 * r * if b + r * (2 * t - 1) < a then -1 else 0 := by
+  have hL : LipschitzWith (Real.toNNReal (2 * r)) fun t => max (a - (b + r * (2 * t - 1))) 0 :=
+    LipschitzWith.of_dist_le_mul fun s t => by
+      rw [Real.dist_eq, Real.dist_eq, Real.coe_toNNReal _ (by positivity)]
+      refine (abs_max_sub_max_le_abs _ _ _).trans (le_of_eq ?_)
+      rw [show a - (b + r * (2 * s - 1)) - (a - (b + r * (2 * t - 1))) = -(2 * r * (s - t)) by ring, abs_neg,
+        abs_mul, abs_of_pos (by positivity : 0 < 2 * r)]
+  refine acPair.of_hasDerivAt hL.lipschitzOnWith.absolutelyContinuousOnInterval ?_
+  have h1 : ∀ᵐ t ∂(volume : Measure ℝ), t ≠ ((a - b) / r + 1) / 2 := by simp [ae_iff, measure_singleton]
+  filter_upwards [ae_restrict_of_ae h1] with t ht
+  have hin : HasDerivAt (fun t : ℝ => a - (b + r * (2 * t - 1))) (-(2 * r)) t :=
+    (((((hasDerivAt_id t).const_mul 2).sub_const 1).const_mul r).const_add b).const_sub a |>.congr_deriv (by
+      simp
+      ring)
+  have hc : Continuous fun t : ℝ => b + r * (2 * t - 1) := by fun_prop
+  have hne : b + r * (2 * t - 1) ≠ a := fun h => ht (by
+    rw [← h]
+    field_simp
+    ring)
+  rcases hne.lt_or_gt with hlt | hgt
+  · rw [ite_eq_left hlt, show 2 * r * (-1 : ℝ) = -(2 * r) by ring]
+    refine hin.congr_of_eventuallyEq ?_
+    filter_upwards [(isOpen_lt hc continuous_const).mem_nhds hlt] with s hs
+    exact max_eq_left (sub_nonneg.2 (le_of_lt hs))
+  · rw [ite_eq_right hgt.not_gt, mul_zero]
+    refine (hasDerivAt_const t (0 : ℝ)).congr_of_eventuallyEq ?_
+    filter_upwards [(isOpen_lt continuous_const hc).mem_nhds hgt] with s hs
+    exact max_eq_right (sub_nonpos.2 (le_of_lt hs))
+
+/-- A polynomially bounded row function minus the scalar, cut at zero, is a polynomial jet: the kink moves with the
+row and is crossed absolutely continuously. -/
+lemma polyJet_posPart_sub {α : Row k → ℝ} (hα : Measurable α) (hαb : PolyBounded α) :
+    PolyJet Set.univ fun (u : Row k) (θ : Row 1) => max (α u - θ 0) 0 := by
+  obtain ⟨A, hA, d, hd⟩ := hαb.exists_nonneg
+  have h0 : Measurable fun z : Row k × Row 1 => z.2 0 := (measurable_pi_apply 0).comp measurable_snd
+  have hm : Measurable fun z : Row k × Row 1 => max (α z.1 - z.2 0) 0 :=
+    ((hα.comp measurable_fst).sub h0).max measurable_const
+  have hm' : Measurable fun z : Row k × Row 1 => if z.2 0 < α z.1 then (-1 : ℝ) else 0 :=
+    Measurable.ite (measurableSet_lt h0 (hα.comp measurable_fst)) measurable_const measurable_const
+  refine ⟨A + 1, d, 1, hm, fun u a θ => if a 0 then (if θ 0 < α u then -1 else 0) else max (α u - θ 0) 0,
+    fun c r hr hr1 _ => ?_⟩
+  refine ⟨fun u => ?_, fun a => ?_, fun u => ?_, fun u a θ hθ => ?_⟩
+  · funext θ
+    simp [base]
+  · by_cases ha : a 0 = true
+    · simp only [ha, ↓reduceIte]
+      exact hm'
+    · simp only [ha]
+      exact hm
+  · refine ⟨fun x _ => ?_, fun _ _ _ => trivial⟩
+    have e0 : (fun t => slice (cubeJ c r fun a θ => if a 0 then (if θ 0 < α u then -1 else 0)
+        else max (α u - θ 0) 0) false t (base 0) x) = fun t => max (α u - (c 0 + r * (2 * t - 1))) 0 := by
+      funext t
+      simp [slice, cubeJ, front, Finset.filter_singleton]
+    have e1 : (fun t => slice (cubeJ c r fun a θ => if a 0 then (if θ 0 < α u then -1 else 0)
+        else max (α u - θ 0) 0) true t (base 0) x) =
+        fun t => 2 * r * if c 0 + r * (2 * t - 1) < α u then -1 else 0 := by
+      funext t
+      simp [slice, cubeJ, front, Finset.filter_singleton]
+    rw [e0, e1]
+    exact acPair_posPart_sub (α u) (c 0) hr
+  · have hu : |α u| ≤ A * (1 + ‖u‖) ^ d := hd u
+    have h1 : 1 ≤ (1 + ‖u‖) ^ d := one_le_pow₀ (by linarith [norm_nonneg u])
+    have hθ0 : |θ 0| ≤ 1 + ‖c‖ := by
+      refine (norm_le_pi_norm θ 0).trans ((norm_le_norm_add_norm_sub' θ c).trans ?_)
+      linarith
+    have key : (1 : ℝ) ≤ (A + 1) * (2 + ‖c‖) ^ 1 ∧
+        A * (1 + ‖u‖) ^ d + (1 + ‖c‖) ≤ (A + 1) * (2 + ‖c‖) ^ 1 * (1 + ‖u‖) ^ d := by
+      have hc := norm_nonneg c
+      rw [pow_one]
+      refine ⟨by nlinarith, ?_⟩
+      nlinarith [mul_nonneg (mul_nonneg hA (zero_le_one.trans h1)) (add_nonneg zero_le_one hc),
+        mul_le_mul_of_nonneg_left h1 (add_nonneg zero_le_one hc)]
+    split_ifs
+    · rw [abs_neg, abs_one]
+      exact key.1.trans (le_mul_of_one_le_right (zero_le_one.trans key.1) h1)
+    · rw [abs_zero]
+      exact mul_nonneg (zero_le_one.trans key.1) (zero_le_one.trans h1)
+    · refine le_trans ?_ key.2
+      rw [abs_of_nonneg (le_max_right _ _)]
+      refine max_le ?_ (add_nonneg (mul_nonneg hA (zero_le_one.trans h1)) (by positivity))
+      linarith [le_abs_self (α u), neg_abs_le (θ 0)]
+
 end Cube
 
 
