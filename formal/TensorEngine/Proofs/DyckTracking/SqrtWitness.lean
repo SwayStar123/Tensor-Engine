@@ -23,7 +23,7 @@ lemma continuous_sqrtMap (c : ℝ) : Continuous (sqrtMap c) :=
 lemma sqrtMap_locBdd (c : ℝ) : LocBdd (sqrtMap c) := fun x =>
   ⟨{y | sqrtMap c y < sqrtMap c x + 1},
     (isOpen_lt (continuous_sqrtMap c) continuous_const).mem_nhds (by simp), sqrtMap c x + 1, fun y hy => by
-      rw [abs_of_nonneg (by unfold sqrtMap; positivity)]
+      rw [abs_of_nonneg (show 0 ≤ sqrtMap c y from Real.sqrt_nonneg _)]
       exact hy.le⟩
 
 /-- The map is not polynomially Lipschitz: at `c` its difference quotient is unbounded. -/
@@ -42,7 +42,9 @@ lemma not_polyLip_sqrtMap (c : ℝ) : ¬ PolyLip (sqrtMap c) := by
     intro i
     rw [Real.norm_eq_abs]
     calc |c + t| ≤ |c| + |t| := abs_add_le _ _
-      _ ≤ |c| + 1 := by rw [abs_of_pos ht0]; linarith
+      _ ≤ |c| + 1 := by
+        rw [abs_of_pos ht0]
+        linarith
   have hy : ‖(fun _ : Fin 1 => c)‖ = |c| := by simp
   have hd : ‖(fun _ : Fin 1 => c + t) - fun _ => c‖ = t := by
     have e : ((fun _ : Fin 1 => c + t) - fun _ => c) = fun _ => t := funext fun _ => by simp
@@ -51,7 +53,9 @@ lemma not_polyLip_sqrtMap (c : ℝ) : ¬ PolyLip (sqrtMap c) := by
   simp only [sqrtMap, add_sub_cancel_left, sub_self, abs_zero, Real.sqrt_zero, sub_zero, hd,
     abs_of_pos ht0, abs_of_nonneg (Real.sqrt_nonneg _)] at h
   have h2 : (1 + ‖(fun _ : Fin 1 => c + t)‖ + ‖(fun _ : Fin 1 => c)‖) ^ e ≤ (2 + 2 * |c|) ^ e :=
-    pow_le_pow_left₀ (by positivity) (by rw [hy]; linarith) _
+    pow_le_pow_left₀ (by positivity) (by
+      rw [hy]
+      linarith) _
   have hs : √t = 1 / (C + 1) := by
     rw [ht, one_div, Real.sqrt_inv, Real.sqrt_sq (by positivity), one_div]
   have h3 : A * (1 + ‖(fun _ : Fin 1 => c + t)‖ + ‖(fun _ : Fin 1 => c)‖) ^ e * t ≤ C * t :=
