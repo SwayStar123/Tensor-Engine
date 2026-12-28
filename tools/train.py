@@ -13,8 +13,8 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
 - verify: the pre-merge selection (`tools/premerge.py`: the units the train's change can reach, else the whole
   suite), checkpointed (`tests/verdicts.py`). Excepted: master's `tests/known_reds.txt`, its baseline
   and what this train saw fail on master. Each other failure reruns, its node alone, on the train (passing there and
-  in its unit: flaky), each branch alone and master (in its unit only when it needed it to fail; Lean items one at a
-  time across the trees): master failing it excepts it (reported, never blamed); a branch reproducing it is dropped;
+  in its unit: flaky), each branch alone and master (failing alone: again with its unit; Lean items one at a time
+  across the trees): master failing it excepts it (reported, never blamed); a branch reproducing it is dropped;
   else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new round.
 - land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
   reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
@@ -509,33 +509,52 @@ class Train:
         fails is never blamed on a branch (`on_master`).
 
         A rerun selects the failing node ids only (a fixture or collection error is one: a bare file id selects its
-        file). One thing they miss: a node failing only after others of its unit (shared process state). So a node
-        passing alone on the train reruns there with its unit, and only if it fails so is its unit its context."""
+        file). Alone, a node may miss what its unit sets up or leaves behind, so: one passing alone on the train reruns
+        there with its unit, and only if it fails so is its unit its context; one failing alone elsewhere counts only
+        if it fails with its unit too."""
         judged = {"flaky": [], "red": [], "drop": {}}
         if not nodes:
             return judged
-        tag = f"blame-{self.state.get('round', 1)}"
-
-        def rerun(runs: dict, context: list[str], name: str) -> dict:
-            say(self.n, f"rerunning {len(context)} node(s) on {', '.join(runs)} (logs {self.logs / name}-*)")
-            results = finished(self.parallel({label: (tree, context) for label, tree in runs.items()}, name), runs, name)
-            for result in results.values():     # a bare file id (a collection error) stands for its file's tests
-                for outcome in ("failed", "passed"):
-                    result[outcome] = {*result[outcome], *(node.split("::")[0] for node in result[outcome])}
-                result["passed"] -= result["failed"]
-            return results
+        tag, ordered = f"blame-{self.state.get('round', 1)}", set()
 
         def with_units(of: set[str]) -> set[str]:
-            return {node for unit in summary["units"].values() if set(unit) & of for node in unit}
+            return of | {node for unit in summary["units"].values() if set(unit) & of for node in unit}
 
-        def on_train(context: list[str], name: str) -> dict:
-            result = rerun({"train": self.tree}, context, name)["train"]
-            if unrun := sorted(set(nodes) & set(context) - result["passed"] - result["failed"]):
+        def rerun(runs: dict[str, tuple[Path, set[str]]], name: str) -> dict:
+            say(self.n, f"rerunning on {', '.join(runs)} (logs {self.logs / name}-*)")
+            listed = {label: (tree, sorted(context)) for label, (tree, context) in runs.items()}
+            results, excepted = finished(self.parallel(listed, name), runs, name), self.excepted()
+            for result in results.values():
+                failed, passed = set(result["failed"]), set(result["passed"])
+                # a bare file id (a collection error) passes if its file ran with no failure but excepted ones
+                passed |= {premerge.schedule.file_of(node) for node in passed | failed & excepted}
+                passed -= failed | {premerge.schedule.file_of(node) for node in failed - excepted}
+                result.update(failed=failed, passed=passed)
+            return results
+
+        def failing(trees: dict[str, Path], of: set[str], name: str) -> dict[str, tuple[set[str], Path]]:
+            """The nodes of ``of`` each tree fails, and the log showing it."""
+            context = of - ordered | with_units(of & ordered)
+            first = rerun({label: (tree, context) for label, tree in trees.items()}, name)
+            doubted = {label: first[label]["failed"] & (of - ordered) for label in trees}
+            again = {label: (trees[label], with_units(found)) for label, found in doubted.items() if found}
+            second = rerun(again, f"{name}-unit") if again else {}
+            found = {}
+            for label in trees:
+                confirmed = doubted[label] & second[label]["failed"] if label in second else set()
+                log = self.logs / f"{name}{'-unit' if confirmed else ''}-{label}.log"
+                found[label] = confirmed | first[label]["failed"] & of & ordered, log
+            return found
+
+        def on_train(context: set[str], name: str) -> dict:
+            result = rerun({"train": (self.tree, context)}, name)["train"]
+            if unrun := sorted(set(nodes) & context - result["passed"] - result["failed"]):
                 raise Refused(f"the rerun did not run {', '.join(unrun)}: see {self.logs / f'{name}-train.log'}")
             return result
 
-        passed = set(nodes) & on_train(nodes, tag)["passed"]
-        ordered = passed & on_train(sorted(with_units(passed)), f"{tag}-unit")["failed"] if passed else set()
+        passed = set(nodes) & on_train(set(nodes), tag)["passed"]
+        if passed:
+            ordered |= passed & on_train(with_units(passed), f"{tag}-unit")["failed"]
         judged["flaky"] = sorted(passed - ordered)
         rest = set(nodes) - set(judged["flaky"])
         if self.state["baseline"]:
@@ -543,36 +562,36 @@ class Train:
             return judged
         if not rest:
             return judged
-        context = sorted(rest | with_units(ordered))
         alone = {branch: Path(self.state["alone"][branch][0]) for branch, _ in self.state["train"]}
-        results = rerun({tree.name: tree for tree in alone.values()} | {"master": self.master_tree()}, context, tag)
-        failing = {label: results[label]["failed"] & rest for label in results}
-        again = failing["master"] | with_units(failing["master"] & ordered)
-        self.on_master(failing["master"], sorted(again), tag)
-        rest -= failing["master"]
+        trees = {tree.name: tree for tree in alone.values()} | {"master": self.master_tree()}
+        found = failing(trees, rest, tag)
+        masters = found["master"][0]
+        self.on_master(masters, sorted(with_units(masters)), tag)
+        rest -= masters
         for branch, tree in alone.items():
-            if mine := rest & failing[tree.name]:
-                judged["drop"][branch] = f"fails alone on master: {', '.join(sorted(mine))} " \
-                                         f"(see {self.logs / f'{tag}-{tree.name}.log'})"
+            mine, log = found[tree.name]
+            if mine := rest & mine:
+                judged["drop"][branch] = f"fails alone on master: {', '.join(sorted(mine))} (see {log})"
         if rest and not judged["drop"]:     # (with a drop, the next round shows what remains)
-            branch, log = self.bisect(sorted(rest), context)
+            log = self.logs / f"{tag}{'-unit' if rest & ordered else ''}-train.log"
+            branch, log = self.bisect(sorted(rest), failing, log)
             judged["drop"][branch] = f"first fails {', '.join(sorted(rest))} in the train up to it (see {log})"
         return judged
 
-    def bisect(self, nodes: list[str], context: list[str]) -> tuple[str, Path]:
-        """The branch ending the shortest prefix of the train that fails one of ``nodes`` (run in ``context``; the
-        whole train does), and the log showing it."""
+    def bisect(self, nodes: list[str], failing, log: Path) -> tuple[str, Path]:
+        """The branch ending the shortest prefix of the train that fails one of ``nodes`` (`judge`'s ``failing``; the
+        whole train does, ``log``), and the log showing it."""
         train = [branch for branch, _ in self.state["train"]]
-        low, high, log = 1, len(train), self.logs / f"blame-{self.state.get('round', 1)}-train.log"
+        low, high = 1, len(train)
         while low < high:
             middle = (low + high) // 2
             tag, tree = f"bisect-{self.state.get('round', 1)}-{middle}", self.trees / "prefix"
             say(self.n, f"bisecting: the train up to {train[middle - 1]}")
             self.compose(tree, train[:middle])
             self.assemble(tree, tag)
-            result = finished(self.parallel({"prefix": (tree, context)}, tag), ["prefix"], tag)["prefix"]
-            if set(result["failed"]) & set(nodes):
-                high, log = middle, self.logs / f"{tag}-prefix.log"
+            found, shown = failing({"prefix": tree}, set(nodes), tag)["prefix"]
+            if found:
+                high, log = middle, shown
             else:
                 low = middle + 1
         return train[high - 1], log

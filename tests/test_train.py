@@ -1,10 +1,10 @@
 """tools/train.py on a toy repository: it lands one squash commit per branch and its own commit of generated files and
 tables after one checkpointed run, skips (each against its clean case) an unreviewed or conflicting branch, one stale
-alone on master, one failing alone on master (rerun node by node, in its unit where the order matters), one ending the shortest failing prefix and one
-breaking a check regen has no mark for; master's failures are excepted, twice-failed ones per master sha; it
-re-squashes onto a moved master, and refuses a blame run that does not finish, generated files regen cannot fix
-(before the full run), tables failing their readers, a stale base, a conflict with a moved master and a tree mismatch;
-a killed run resumes without rerunning finished units. `tools/verdict.py` posts a review only on the
+alone on master, one failing alone on master (rerun node by node, with its unit where that matters), one ending the
+shortest failing prefix and one breaking a check regen has no mark for; master's failures are excepted, twice-failed
+ones per master sha; it re-squashes onto a moved master, and refuses a blame run that does not finish, generated files
+regen cannot fix (before the full run), tables failing their readers, a stale base, a conflict with a moved master and
+a tree mismatch; a killed run resumes without rerunning finished units. `tools/verdict.py` posts a review only on the
 branch's current head and carries it over a clean master merge alone. GitHub's commit statuses are a fake `gh` over a
 JSON file."""
 import importlib.util
@@ -136,34 +136,56 @@ def test_killer():
         os._exit(1)
 """
 # a unit of three tests noting their tree, workers and span; the last two fail when x.txt is there, the last one a
-# Lean test (`lean_runner.requires_lean`'s mark)
+# Lean test (`lean_runner.requires_lean`'s mark). Beside the train, the plain ones wait for all three trees to be in.
 BIG = """import os, pathlib, time
 
 import pytest
 
 from tests.lean_runner import LEAN_SKIP_REASON
 
+LOG = pathlib.Path(os.environ["TRAIN_HOME"]) / "runs.log"
 
-def note(name):
-    for edge in ("in", "out"):
-        with open(pathlib.Path(os.environ["TRAIN_HOME"]) / "runs.log", "a") as log:
-            log.write(f"{name}:{pathlib.Path.cwd().name}:{os.environ['PYTEST_XDIST_WORKER_COUNT']}:{edge}\\n")
-        time.sleep(0.5 if edge == "in" else 0)
+
+def note(name, edge):
+    with open(LOG, "a") as log:
+        log.write(f"{name}:{pathlib.Path.cwd().name}:{os.environ['PYTEST_XDIST_WORKER_COUNT']}:{edge}\\n")
 
 
 def test_passing():
-    note("passing")
+    note("passing", "in")
 
 
 def test_plain():
-    note("plain")
+    note("plain", "in")
+    deadline = time.monotonic() + 30
+    beside = {"b0", "b1", "master"}
+    while pathlib.Path.cwd().name in beside and time.monotonic() < deadline:
+        if beside <= {line.split(":")[1] for line in LOG.read_text().split() if line.startswith("plain:")}:
+            break
+        time.sleep(0.05)
+    note("plain", "out")
     assert not pathlib.Path("x.txt").exists()
 
 
 @pytest.mark.skipif(False, reason=LEAN_SKIP_REASON)
 def test_lean():
-    note("lean")
+    note("lean", "in")
+    time.sleep(0.5)
+    note("lean", "out")
     assert not pathlib.Path("x.txt").exists()
+"""
+# test_b passes after test_a only, and fails after it when x.txt is there
+NEEDS = """import pathlib
+
+state = []
+
+
+def test_a():
+    state.append(1)
+
+
+def test_b():
+    assert state and not pathlib.Path("x.txt").exists()
 """
 # fails to collect when x.txt is there, once verifying (preflight collects every file too)
 IMPORT = """import os, pathlib
@@ -174,6 +196,10 @@ assert not (verifying and pathlib.Path("x.txt").exists())
 
 def test_fake():
     pass
+
+
+def test_red():
+    assert False
 """
 SKIPPED = "import pytest\n\n\ndef test_fake():\n    pytest.skip()\n"
 HEADER = "# known reds\n"
@@ -346,10 +372,13 @@ def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_num
 @pytest.mark.parametrize("fault", [False, True])
 def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the_whole_suite(toy, fault):
     """Reruns take the failing nodes alone: test_b of the order file passes so, and reruns with its unit, so it is not
-    flaky; a collection error is its file's node; the passing test of test_big never reruns. The three trees beside the
-    train (b0, b1, master) get 3 // 3 workers each; their plain tests overlap, their Lean ones never do."""
+    flaky; test_needs' test_b fails alone everywhere, so master's failing alone excuses nothing; a collection error is
+    its file's node, and a known red of that file on master excuses nothing; the passing test of test_big reruns only
+    in b0, which fails others of its unit. The three trees beside the train (b0, b1, master) get 3 // 3 workers each;
+    their plain tests overlap, their Lean ones never do."""
     bare, clone, home = toy
-    on_master(clone, {"tests/test_big.py": BIG, "tests/test_import.py": IMPORT})
+    on_master(clone, {"tests/test_big.py": BIG, "tests/test_import.py": IMPORT, "tests/test_needs.py": NEEDS,
+                      "tests/known_reds.txt": HEADER + "tests/test_import.py::test_red\n"})
     order = ORDER if fault else ORDER.replace("assert not state", "pass")
     branch(clone, "red", {"tests/test_order.py": order, **({"x.txt": "x"} if fault else {})})
     branch(clone, "good", {"tests/test_other.py": NOTED.replace("{name}", "other")})
@@ -357,7 +386,8 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
     assert done.returncode == 0, done.stdout + done.stderr
     assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["other", "init"]
     assert ("skipped red (fails alone on master: tests/test_big.py::test_lean, tests/test_big.py::test_plain, "
-            "tests/test_import.py, tests/test_order.py::test_b (see" in report(home)) == fault
+            "tests/test_import.py, tests/test_needs.py::test_b, tests/test_order.py::test_b (see"
+            in report(home)) == fault
     assert ("2 rounds" in report(home)) == fault
     assert runs(home).count("other") == (3 if fault else 2)       # the cost run, then each verify round
     if not fault:
@@ -365,7 +395,8 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
     lines = [line.split(":") for line in runs(home) if ":" in line]
     beside = {"b0", "b1", "master"}
     assert {(name, tree) for name, tree, _, _ in lines} == \
-        {("passing", "tree")} | {(name, tree) for name in ("plain", "lean") for tree in {"tree"} | beside}
+        {("passing", "tree"), ("passing", "b0")} | \
+        {(name, tree) for name in ("plain", "lean") for tree in {"tree"} | beside}
     assert {(tree, workers) for _, tree, workers, _ in lines} == {("tree", "3")} | {(tree, "1") for tree in beside}
 
     def at_once(test):
@@ -378,18 +409,17 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
     assert at_once("lean") == 1 < at_once("plain")
 
 
-@pytest.mark.parametrize("fault", [False, True])
-def test_a_blame_run_that_does_not_finish_refuses_the_train_instead_of_dropping_a_branch(toy, fault):
+def test_a_blame_run_that_does_not_finish_refuses_the_train_instead_of_dropping_a_branch(toy):
     """The red test kills its session when it runs alone on master (under ~/train/N/trees), as an OOM kill would."""
     bare, clone, home = toy
     red = FAILING.replace("    assert False", "    import os, signal\n    if '/trees/' in os.getcwd():\n"
                                                "        os.kill(os.getppid(), signal.SIGKILL)\n    assert False")
-    branch(clone, "red", {"tests/test_red.py": red if fault else FAILING})
+    branch(clone, "red", {"tests/test_red.py": red})
     branch(clone, "good", {"a.txt": "a"})
     done = start(clone, home, "red", "good")
-    assert done.returncode == (2 if fault else 0), done.stdout + done.stderr
-    assert ("refused: b0 did not finish" in report(home)) == fault
-    assert log(bare).count("work") == (0 if fault else 1)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "refused: b0 did not finish" in report(home)
+    assert "work" not in log(bare)
 
 
 def test_a_train_with_every_branch_red_is_refused_and_nothing_lands(toy):
@@ -463,16 +493,16 @@ def test_a_failure_of_masters_is_excepted_and_one_failing_twice_there_joins_its_
     bare, clone, home = toy
     earlier = "    runs = (home / 'runs.log').read_text().split() if (home / 'runs.log').exists() else []\n"
     broken = NOTED.replace("{name}", "broken").replace("    with open", earlier + "    with open") + \
-        ("\n    assert False\n" if fault else "\n    assert runs.count('broken') == 4\n")
+        ("\n    assert False\n" if fault else "\n    assert runs.count('broken') == 6\n")
     on_master(clone, {"tests/test_broken.py": broken})
     branch(clone, "one", {"a.txt": "a"})
     assert start(clone, home, "one", "--until", "verify").returncode == 0
-    first = runs(home).count("broken")      # the full run, its unit on the train, alone, on master and again
+    first = runs(home).count("broken")      # full run, train, b0 and master alone, both in unit, master again
     baseline = home / "baselines" / f"{git(bare, 'rev-parse', 'master')}.json"
     assert json.loads(baseline.read_text()) == ["tests/test_broken.py::test_broken"] if fault else not baseline.exists()
     branch(clone, "two", {"b.txt": "b"})
     assert start(clone, home, "two", n=2).returncode == 0
-    assert (first, runs(home).count("broken") - first) == (5, 1 if fault else 5)
+    assert (first, runs(home).count("broken") - first) == (7, 1 if fault else 7)
     assert "fails on master too, not listed: tests/test_broken.py::test_broken" in report(home, 2)
 
 
