@@ -596,6 +596,17 @@ def _routed(fault=None) -> Graph:
     return g
 
 
+def _fresh_rows(mapped: bool):
+    """`selection.fresh_rows` of `_routed`'s route, its router read as drawn (it fires) or through 1 + w (silent)."""
+    from tensor_engine.defn.selection import fresh_rows
+    from tensor_engine.frontend import ParameterMap
+    g = _routed()
+    if mapped:
+        g.tensors["router"].producer.attrs["parameter_map"] = ParameterMap(1.0, 1.0, lambda v: v + 1,
+                                                                           value_changing=True)
+    return fresh_rows(g.tensors["routed"].producer, g)
+
+
 def _routed_limit(fault=None):
     buffers = {"bias": torch.arange(4.0)} if fault == "biased" else {}
     return _limit(_routed(fault), buffers=buffers).forward(
@@ -668,6 +679,7 @@ ROUTE = {
     "tensor_engine.primitives.route:Route.trace": _keyed(_route_trace, [
         {"fault": f} for f in ("configured", "transposed", "values", "normalize", "eps", "bias")], FrontendError),
     "tensor_engine.defn.selection:exposure": guards(_share, (2,), [(5,), (None,)], DerivationError),
+    "tensor_engine.defn.selection:fresh_rows": Plant(lambda: _fresh_rows(False), lambda: _fresh_rows(True), core=True),
     "tensor_engine.primitives.route:carried_selections": _keyed(_selections, [{"fault": "mixed"}, {"fault": "twice"}],
                                                                 DerivationError),
     "tensor_engine.defn.term:ScaledCount.resolve": guards(_executed_k, ("mono", {"experts": 1}), [
