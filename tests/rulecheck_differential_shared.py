@@ -2972,8 +2972,9 @@ class _SharedCopies:
 
 
 def _shallow(value):
-    """``value``, a container copied (its items not)."""
-    return type(value)(value) if type(value) in (list, dict, set) else value
+    """``value``, a container copied (its items not); a graph-owned container (`attributes._List`, `_Nested`) too."""
+    base = next((base for base in (list, dict, set) if isinstance(value, base)), None)
+    return value if base is None else base.copy(value)
 
 
 def _fields(obj) -> dict:
@@ -3340,9 +3341,9 @@ def _encoding_witness(key, args, owner, values, fields):
     saved = owner.attrs.copy()
     try:
         if attr == "support_over":
-            if not op.param.out_dims:
+            if owner.param is None or not owner.param.out_dims:
                 return None
-            pair = (None, op.param.out_dims[0])
+            pair = (None, owner.param.out_dims[0])
             owner.attrs["support"] = Mono()
         elif attr == "copy_axis" and attr not in owner.attrs:
             return None                     # read as absent: witnessed where an op has one
@@ -3368,6 +3369,10 @@ def _encoding_witness(key, args, owner, values, fields):
             for value in pair:
                 owner.attrs[attr] = value
                 answers.append(_expected_answer(*args))
+                try:
+                    rf.op_fields(op, a)
+                except ValueError:
+                    return None     # a dim the op's term cannot place on its tensors (`term.feature_order`): no op
             if answers[0] == answers[1] or ERROR in answers:
                 return None
             for value in pair:
