@@ -1,4 +1,5 @@
 import TensorEngine.Generated.DyckTracking
+import TensorEngine.Proofs.DyckTracking.DichWitness
 import TensorEngine.Proofs.DyckTracking.ReuseRegion
 import TensorEngine.Proofs.DyckTracking.RmsFit
 import TensorEngine.Proofs.DyckTracking.Theorem
@@ -78,6 +79,7 @@ theorem dyck_reuse_region_identity_holds : dyck_reuse_region_identity :=
 #print axioms DyckTracking.inactive_radius_of_dich
 #print axioms DyckTracking.exp_gate_not_polyJet
 #print axioms DyckTracking.LocalJets.jetBoxes
+#print axioms DyckTracking.dich_usage_witness
 
 theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
   DyckTracking.rms_usage_witness

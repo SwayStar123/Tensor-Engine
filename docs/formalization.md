@@ -1249,6 +1249,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `LocalJets.jetBoxes` turns it into uniform-radius `JetBoxes`): a profile-dependent test under one θ-jet envelope
       on a neighbourhood of the final centres, chosen after the tolerance; `exp_usage_witness` has a gate `u₀ e^{-θ}`
       on the moment `E u₀²` that is no global `PolyJet` (`exp_gate_not_polyJet`) and satisfies it, on nonempty regions;
+      `dich_usage_witness` has a gate `u₀ max(θ - 2, 0)` on the same moment (value 1 at every profile), so its zero set
+      depends on θ: `Dich` holds through `Inactive`, outside `dich_of_zero_iff`; no claim cites it.
       Theorem 1 below is its L = 0 case. The rates `dyck_rate_uniform`, `dyck_rate_subpoly` keep polynomial maps
       (`PolyMaps`).
       `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
