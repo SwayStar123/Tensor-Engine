@@ -36,10 +36,10 @@ def capped_gate_net() -> Graph:
     return g
 
 
-def grad_rms(graph, derivation, width: int, shift: float | None, seed: int = 0) -> dict[str, float]:
+def grad_rms(graph, derivation, rules, width: int, shift: float | None, seed: int = 0) -> dict[str, float]:
     torch.manual_seed(seed)
     shape = Shape({"in": 8, "hidden": WIDTHS[0], "out": 4}, {"width": width / WIDTHS[0]}, {})
-    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).double()
+    model = GraphModel(graph, derivation, rules, shape).double()
     if shift is not None:
         with torch.no_grad():
             model.get_parameter("params.b__0").fill_(shift)
@@ -55,15 +55,16 @@ def test_relu6s_attained_backward_rests_on_the_centred_input_the_shift_breaks():
     d = derive_for(g, ADAM)
     assert attains_table()[("act", "backward", "act_backward", 0, "relu6: in0: g")] == ("lower", "act_backward_lower")
     assert ACT_GRADIENT_INDEPENDENCE in d.stated and "W" not in d.unattained_grads[0]
-    reference = {w: grad_rms(g, d, w, None) for w in WIDTHS}
-    killed = {w: grad_rms(g, d, w, SHIFT) for w in WIDTHS}
-    for name in ("W",):
-        predicted = np.array([d.grad[name].value({"width": w / WIDTHS[0]}) for w in WIDTHS])
-        # the reading is the unshifted network's (its measured slope, over seed sets, matches), the shifted one is far
-        # below it
-        measured = [log_slope(WIDTHS, [grad_rms(g, d, w, None, seed)[name] for w in WIDTHS]) for seed in range(SETS)]
-        assert Mean.of(measured).conforms(log_slope(WIDTHS, predicted))
-        assert all(killed[w][name] < 1e-6 * predicted[i] * reference[WIDTHS[0]][name] for i, w in enumerate(WIDTHS))
+    rules = parameterize(d, ADAM)
+    predicted = np.array([d.grad["W"].value({"width": w / WIDTHS[0]}) for w in WIDTHS])
+    reference = [grad_rms(g, d, rules, w, None)["W"] for w in WIDTHS]
+    killed = [grad_rms(g, d, rules, w, SHIFT)["W"] for w in WIDTHS]
+    # The unshifted reference is already the first seed set.
+    measured = [log_slope(WIDTHS, reference)]
+    measured.extend(log_slope(WIDTHS, [grad_rms(g, d, rules, w, None, seed)["W"] for w in WIDTHS])
+                    for seed in range(1, SETS))
+    assert Mean.of(measured).conforms(log_slope(WIDTHS, predicted))
+    assert all(value < 1e-6 * predicted[i] * reference[0] for i, value in enumerate(killed))
 
 
 def test_the_decay_gates_attained_backward_rests_on_a_stated_premise():
@@ -75,6 +76,7 @@ def test_the_decay_gates_attained_backward_rests_on_a_stated_premise():
         "conditional", f"act_bounded_decay_backward_lower given {ATTAINED_GATE_GRADIENT.name}")
     assert "W" in d.unattained_grads[0] or ATTAINED_GATE_GRADIENT in d.stated
     predicted = [d.grad["W"].value({"width": w / WIDTHS[0]}) for w in WIDTHS]
-    measured = [log_slope(WIDTHS, [grad_rms(g, d, w, None, seed)["W"] for w in WIDTHS]) for seed in range(SETS)]
+    rules = parameterize(d, ADAM)
+    measured = [log_slope(WIDTHS, [grad_rms(g, d, rules, w, None, seed)["W"] for w in WIDTHS]) for seed in range(SETS)]
     assert Mean.of(measured).conforms(log_slope(WIDTHS, predicted))
-    assert all(grad_rms(g, d, w, CAP_SHIFT)["W"] == 0.0 for w in WIDTHS)
+    assert all(grad_rms(g, d, rules, w, CAP_SHIFT)["W"] == 0.0 for w in WIDTHS)
