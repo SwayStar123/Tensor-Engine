@@ -188,6 +188,11 @@ def test_path_keyed_json_listings_lose_the_dropped_paths():
     assert release_tree.unlisted(b'{ "lib/a.md":2}', {"lib/a.md"}) == b'{ "lib/a.md":2}'  # not reproducible: kept
 
 
+def test_gitattributes_lose_the_dropped_paths_lines():
+    attributes = b"*.sh text eol=lf\nlib/a.md merge=union\nlib/a.mdx merge=union\n"
+    assert release_tree.attributes(attributes, {"lib/a.md"}) == b"*.sh text eol=lf\nlib/a.mdx merge=union\n"
+
+
 def _manifest(*paths: str) -> dict[str, tuple[int, bytes]]:
     listing = "".join(f"{path}\n" for path in sorted({*paths, release_tree.MANIFEST}))
     return {release_tree.MANIFEST: (0o644, listing.encode())}

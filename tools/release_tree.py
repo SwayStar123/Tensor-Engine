@@ -171,12 +171,19 @@ def ignores(data: bytes, blocks: tuple[str, ...]) -> bytes:
     return text.encode()
 
 
+def attributes(data: bytes, dropped: set[str]) -> bytes:
+    """A .gitattributes without the lines whose pattern is a dropped path."""
+    return b"".join(line for line in data.splitlines(keepends=True)
+                    if line.split(maxsplit=1)[:1] not in ([path.encode()] for path in dropped))
+
+
 def export(head: dict[str, tuple[int, bytes]], rules) -> dict[str, tuple[int, bytes]]:
-    """The public files of ``head``: cited, path-keyed JSON listings without the dropped paths, the .gitignore without
-    private local material."""
+    """The public files of ``head``: cited, path-keyed JSON listings without the dropped paths, the .gitattributes
+    without their lines, the .gitignore without private local material."""
     files = {path: head[path] for path in public(head, rules.EXCLUDE)}
     dropped = set(head) - set(files)
-    kept = {path: unlisted(data, dropped) if path.endswith(".json") else data for path, (_, data) in files.items()}
+    kept = {path: unlisted(data, dropped) if path.endswith(".json") else
+            attributes(data, dropped) if path == ".gitattributes" else data for path, (_, data) in files.items()}
     cited = cite(kept, rules.citations(head)) | {".gitignore": ignores(files[".gitignore"][1], rules.LOCAL_IGNORES)}
     return {path: (mode, cited[path]) for path, (mode, _) in files.items()}
 
