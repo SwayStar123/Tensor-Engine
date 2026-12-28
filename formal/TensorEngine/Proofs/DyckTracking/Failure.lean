@@ -42,7 +42,7 @@ include F
 /-- The jets hold at the population scalars of the profile. -/
 lemma jet : Jetted U K (fun _ : Unit => i.val) := by
   rw [F.setup.site]
-  exact (F.fitted.jets.boxes.comap fun _ : Unit => ix).jetted
+  exact ⟨_, F.fitted.jets.boxes.comap fun _ : Unit => ix⟩
 
 lemma record {k : ℕ} (hk : k ≤ K) {e : StageSeed i k} (hc : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k)) :
     Record E.B E.c (F.σ.ev k) (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R k) ∧

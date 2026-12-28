@@ -18,10 +18,6 @@ lemma rms_link : ∀ j < 2, Link rmsUsage j 0 := by
   · exact .inl ⟨rfl, by simp [Usage.partners]⟩
   · exact .inr ⟨by omega, by decide⟩
 
-/-- The jets of every polynomial gate and moment of the RMS usage on every box of radius one. -/
-lemma rms_boxes {ι : Type} (N : ι → PosProfile Bool) : JetBoxes rmsUsage 2 N (fun _ => 1) :=
-  .of_univ (fun _ => ⟨one_pos, le_rfl⟩) gate_jet moment_jet
-
 /-- The θ-jets of the features of both steps, with their reads and zeros. -/
 lemma rms_gammas {ι : Type} (N : ι → PosProfile Bool) : ∃ Γ : ∀ j, Row j → Mask 1 → Row 1 → ℝ, ∀ j, j < 2 →
     (∃ (S : Set (Row 1)) (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧

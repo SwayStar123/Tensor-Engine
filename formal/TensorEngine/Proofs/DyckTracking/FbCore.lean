@@ -213,7 +213,7 @@ theorem fb_bad {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admis
     one_le_size.trans (le_div_self (zero_le_one.trans one_le_size) (hr i).1 (hr i).2)
   have hρ : ∀ i, size U K (N i) ≤ D.ρ i := fun i =>
     le_div_self (zero_le_one.trans one_le_size) (hr i).1 (hr i).2
-  have H : Population U N D.ρ K := dyck_population h hb.jetted hg hbr le_rfl hρ
+  have H : Population U N D.ρ K := dyck_population h ⟨_, hb⟩ hg hbr le_rfl hρ
   obtain ⟨hκ, hκ', hκκ', -⟩ := fbFit_distinct (U := U) (K := K) N r a tt Γ
   have hF : D.Fitted K := ⟨h, hg, hJ, fun j _ => htt j, fun _ => one_pos, hκ, hκ', hκκ'⟩
   obtain ⟨B, c, σ, Cm, cm, Mf, cf, hB, hch⟩ := D.exists_fb_chains (R := ⊤) hF hρ1 hρ H hbr hS₀ A q e

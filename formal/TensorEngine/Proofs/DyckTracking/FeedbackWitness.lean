@@ -248,8 +248,11 @@ lemma gate_eq_zero_iff {k : ℕ} (hk : k < 2) (u : Row k) (θ θ' : Row 1) :
   · simp [gate_zero]
   · simp [gate_one, (rmsScale_pos _).ne']
 
-lemma rms_jetted {ι : Type} (N : ι → PosProfile Bool) : Jetted rmsUsage 2 N :=
-  .of_univ gate_jet moment_jet
+/-- The jets of every polynomial gate and moment of the RMS usage on every box of radius one. -/
+lemma rms_boxes {ι : Type} (N : ι → PosProfile Bool) : JetBoxes rmsUsage 2 N (fun _ => 1) :=
+  .of_univ (fun _ => ⟨one_pos, le_rfl⟩) gate_jet moment_jet
+
+lemma rms_jetted {ι : Type} (N : ι → PosProfile Bool) : Jetted rmsUsage 2 N := ⟨_, rms_boxes N⟩
 
 theorem rms_localJets {R : WithTop ℝ} : LocalJets rmsUsage 2 R :=
   .of_univ gate_jet moment_jet
@@ -277,7 +280,7 @@ theorem rms_usage_witness : Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 
     (∃ (u θ θ' : Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
     (∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k) ∧
     PolyMaps rmsUsage ∧ (∀ R, MapsCont rmsUsage 2 R) ∧ ∀ R, LocalJets rmsUsage 2 R := by
-  refine ⟨rms_admissible, rms_inactive, rms_jetted _, .of_univ (fun _ => ⟨one_pos, le_rfl⟩) gate_jet moment_jet,
+  refine ⟨rms_admissible, rms_inactive, rms_jetted _, rms_boxes _,
     fun _ => Nat.le_succ 1, fun _ => rms_dich, ⟨fun _ => 1, 0, fun _ => 3, ?_⟩,
     fun N ρ k hk => rms_branched N ρ hk, polyMaps, fun R => polyMaps.mapsCont 2 R, fun R => rms_localJets⟩
   rw [gate_one, gate_one]

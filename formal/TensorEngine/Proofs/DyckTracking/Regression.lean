@@ -48,21 +48,18 @@ structure Reusable (K : ℕ) : Prop where
     gate U k u θ = gate U k v θ
   map_bdd : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → LocBdd Φ
 
-/-- Gates and moments have θ-jets on sets whose interior contains the population scalars of the profiles `N i`; the
-gate of step `k` is read at the scalars of every step `k` to `K`. -/
-structure Jetted {ι : Type} (K : ℕ) (N : ι → PosProfile C) : Prop where
-  gates : ∀ k < K, ∃ S, PolyJet S (gate U k) ∧ ∀ i j, k ≤ j → j ≤ K → thetaStar U (N i) j ∈ interior S
-  moments : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ S : Set (Row ℓ.val), PolyJet S (fun u θ => ψ (u, θ)) ∧
-    ∀ i, prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ)) ∈ interior S
-
-/-- The jets of `Jetted` hold on the balls of radius `r i` around those scalars, and the radii are positive and at most
-one. -/
+/-- Gates and moments have θ-jets on sets containing the balls of radius `r i` around the population scalars of the
+profiles `N i`, with positive radii at most one; the gate of step `k` is read at the scalars of every step `k` to
+`K`. -/
 structure JetBoxes {ι : Type} (K : ℕ) (N : ι → PosProfile C) (r : ι → ℝ) : Prop where
   pos : ∀ i, 0 < r i ∧ r i ≤ 1
   gates : ∀ k < K, ∃ S, PolyJet S (gate U k) ∧
     ∀ i j, k ≤ j → j ≤ K → Metric.closedBall (thetaStar U (N i) j) (r i) ⊆ S
   moments : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ S : Set (Row ℓ.val), PolyJet S (fun u θ => ψ (u, θ)) ∧
     ∀ i, Metric.closedBall (prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))) (r i) ⊆ S
+
+/-- `JetBoxes` at some radii. -/
+def Jetted {ι : Type} (K : ℕ) (N : ι → PosProfile C) : Prop := ∃ r : ι → ℝ, JetBoxes U K N r
 
 /-- Reusable, with every matrix orientation used at most once on the executed prefix. -/
 structure Admissible (K : ℕ) : Prop extends Reusable U K where
@@ -154,28 +151,6 @@ lemma PolyJet.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skeleto
             reg := fun _ => trivial
             growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }
 
-/-- Gates and moments with polynomial jets on the whole scalar space are jetted at every family of profiles. -/
-lemma Jetted.of_univ {ι : Type} {N : ι → PosProfile C} (hg : ∀ k < K, PolyJet Set.univ (gate U k))
-    (hm : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet Set.univ fun u θ => ψ (u, θ)) : Jetted U K N where
-  gates k hk := ⟨Set.univ, hg k hk, fun _ _ _ _ => by simp⟩
-  moments ℓ ψ hs := ⟨Set.univ, hm ℓ ψ hs, fun _ => by simp⟩
-
-omit [Fintype C] [DecidableEq C] [Nonempty C] in
-/-- A ball inside a set puts its centre in the interior. -/
-lemma mem_interior_of_closedBall {m : ℕ} {S : Set (Row m)} {c : Row m} {ρ : ℝ} (hρ : 0 < ρ)
-    (h : Metric.closedBall c ρ ⊆ S) : c ∈ interior S :=
-  mem_interior.2 ⟨Metric.ball c ρ, Metric.ball_subset_closedBall.trans h, Metric.isOpen_ball,
-    Metric.mem_ball_self hρ⟩
-
-omit [Fintype C] [Nonempty C] in
-lemma JetBoxes.jetted {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : JetBoxes U K N r) : Jetted U K N where
-  gates k hk := by
-    obtain ⟨S, hS, hB⟩ := h.gates k hk
-    exact ⟨S, hS, fun i j hkj hjK => mem_interior_of_closedBall (h.pos i).1 (hB i j hkj hjK)⟩
-  moments ℓ ψ hs := by
-    obtain ⟨S, hS, hB⟩ := h.moments ℓ ψ hs
-    exact ⟨S, hS, fun i => mem_interior_of_closedBall (h.pos i).1 (hB i)⟩
-
 omit [Fintype C] [Nonempty C] in
 lemma Reusable.gate_meas (h : Reusable U K) (hk : k < K) (θ : Row L) : Measurable fun u => gate U k u θ :=
   (h.borel.1.1 k hk).comp (measurable_id.prodMk measurable_const)
@@ -235,9 +210,11 @@ them. -/
 lemma Jetted.gate_bound (hk : k < K) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (i : ι) (j : ℕ), k ≤ j → j ≤ K → ∀ u : Row k,
       |gate U k u (thetaStar U (N i) j)| ≤ A * (2 + ‖thetaStar U (N i) j‖) ^ e * (1 + ‖u‖) ^ d := by
-  obtain ⟨S, hS, hB⟩ := hj.gates k hk
+  obtain ⟨r, h⟩ := hj
+  obtain ⟨S, hS, hB⟩ := h.gates k hk
   obtain ⟨A, d, e, hA, hb⟩ := hS.bound
-  exact ⟨A, d, e, hA, fun i j hkj hjK u => hb _ (hB i j hkj hjK) u⟩
+  exact ⟨A, d, e, hA, fun i j hkj hjK u => hb _ (mem_interior_iff_mem_nhds.2
+    (Filter.mem_of_superset (Metric.closedBall_mem_nhds _ (h.pos i).1) (hB i j hkj hjK))) u⟩
 
 omit [Fintype C] [Nonempty C] in
 /-- The envelope of a moment function at the prior of the population scalars of its step is polynomial in them. -/
@@ -246,9 +223,11 @@ lemma Jetted.moment_bound {ℓ : Fin L} {ψ : Row (U.skeleton.time ℓ) × Row �
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (i : ι) (u : Row (U.skeleton.time ℓ)),
       |ψ (u, prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ)))| ≤
         A * (2 + ‖prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖) ^ e * (1 + ‖u‖) ^ d := by
-  obtain ⟨S, hS, hB⟩ := hj.moments ℓ ψ hs
+  obtain ⟨r, h⟩ := hj
+  obtain ⟨S, hS, hB⟩ := h.moments ℓ ψ hs
   obtain ⟨A, d, e, hA, hb⟩ := hS.bound
-  exact ⟨A, d, e, hA, fun i u => hb _ (hB i) u⟩
+  exact ⟨A, d, e, hA, fun i u => hb _ (mem_interior_iff_mem_nhds.2
+    (Filter.mem_of_superset (Metric.closedBall_mem_nhds _ (h.pos i).1) (hB i))) u⟩
 
 omit [Fintype C] [Nonempty C] in
 /-- With `touched` weights, a gate has a coordinate oscillation at the population scalars of every profile. -/

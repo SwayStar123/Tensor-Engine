@@ -184,7 +184,7 @@ lemma Mn_centre (hJ : D.Jets K) (h : Admissible U K) (hj : j < K) (ht : Link U j
   rcases live_or_dead h hj (N i) with hp | hz
   · simp only [lc, lr, hp, ite_true]
     ring
-  · simp only [lc, lr, (not_lt.mpr hz.le), ite_false, slope_dead h hj ht (hJ.boxes.jetted.growth i) hz]
+  · simp only [lc, lr, (not_lt.mpr hz.le), ite_false, slope_dead h hj ht (Jetted.growth ⟨_, hJ.boxes⟩ i) hz]
     ring
 
 lemma Sd_centre (h : Admissible U K) (hj : j < K) (i : ι) :
