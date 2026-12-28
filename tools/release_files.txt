@@ -4977,7 +4977,6 @@ tests/sweep_context.py
 tests/test_absint_deps.py
 tests/test_absint_obligations.py
 tests/test_activations.py
-tests/test_adam_batch_feature_counterexample.py
 tests/test_adam_sde_limit.py
 tests/test_adam_sde_variants.py
 tests/test_adam_uniform_constants.py
@@ -5429,7 +5428,6 @@ tests/test_tp_claim_bridge.py
 tests/test_tp_clamped_norm.py
 tests/test_tp_compare_conventions.py
 tests/test_tp_exact_zeros.py
-tests/test_tp_finite_slopes.py
 tests/test_tp_grouped.py
 tests/test_tp_limit.py
 tests/test_tp_lora.py
