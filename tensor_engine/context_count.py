@@ -3,12 +3,13 @@
 One sequence's gradient G = sum_u g_u x_u^T has P_eff = T sum_u |x_u|^2 |g_u|^2 / tr(K_x K_g): a joint Gram statistic of
 inputs and cotangents (findings 2026-12-25), the product of their own counts only where the two are independent. The
 engine derives no count along the context from its read analysis, which only refuses: a parameter whose cotangent mixes
-positions on some path (`mixing_reads`) has its step not derived where the context moves, up or down (`Rule.step_limits`);
-the others read the declared P_eff under `CONTEXT_JOINT_COUNT` and `CONTEXT_IN_BATCH`. Clocks and decay along the
+positions on some path (`mixing_reads`, decided in the verified core) has its step not derived where the context moves,
+up or down (`Rule.step_limits`); the others read the declared P_eff under `CONTEXT_JOINT_COUNT` and `CONTEXT_IN_BATCH`. Clocks and decay along the
 context are not derived (`CONTEXT_CLOCKS`).
 """
 from __future__ import annotations
 
+from . import core
 from .assumptions import Stated
 from .exponents import ONE, Mono, is_mono
 
@@ -29,74 +30,70 @@ CONTEXT_CLOCKS = Stated(
     "default, not a derived rule and not the batch axis's SDE clock.")
 
 
-def _mixes(consumer, slot: int, m) -> str | None:
-    """Why ``consumer`` reading its input ``slot`` through Map ``m`` mixes its cotangent over positions; None: each entry
-    reads its own position (a pairwise output's: its query's)."""
-    from .index_maps import KEY_KEEPS
-    from .primitives.base import laid_out_pairwise
-    if m.kind == "identity" and m.keys in KEY_KEEPS and not (m.moves or m.through or m.unsure):
-        return None
-    side = "a pairwise score's key side" if laid_out_pairwise(consumer.output) else "a read across positions"
-    return f"{side} at {consumer.output.name}"
-
-
-def _couples_keys(consumer, slot: int, m) -> str | None:
-    """Why ``consumer``, reading a pairwise input into a pairwise output at its own query, couples the cotangents of one
-    query's keys (a softmax over keys: its Jacobian mixes the row); None: it reads each key at its own."""
-    from .primitives.base import laid_out_pairwise
-    if laid_out_pairwise(consumer.output) and laid_out_pairwise(consumer.inputs[slot]) and m.keys != "identity":
-        return f"a coupling across keys at {consumer.output.name}"
-    return None
-
-
-def mixing_reads(graph) -> dict[int, frozenset[tuple[str, bool]]]:
-    """Per tensor (by id), every mixing read some path of its cotangent reaches, as (why, keyed): position mixing
-    (`_mixes`, an op of no index map counting as one) or, keyed, a coupling of one query's keys (`_couples_keys`). A
-    keyed read stays at its query, so it is dropped where a pairwise output reads a per-position input (a score's
-    query). One pass over the ops in reverse (topological) order."""
+def mixing_reads(graph) -> dict[int, frozenset[str]] | None:
+    """Per tensor (by id), why each mixing read some path of its cotangent reaches does: the verified core's closure
+    (`core.context_reads`, `ContextReads.run_sound`) over each op's index map (an op of none mixing), each stream
+    update reaching its stream start (whose later layers read it); None without that closure."""
+    from .graph import Graph
     from .primitives import of
     from .primitives.base import laid_out_pairwise
-    reads: dict[int, set[tuple[str, bool]]] = {}
-    for op in reversed(graph.ops):
-        downstream = reads.setdefault(id(op.output), set())
+    ids: dict[int, int] = {}
+
+    def tensor(t):
+        return ids.setdefault(id(t), len(ids))
+
+    ops, mapped = [], []
+    for op in graph.ops:
         try:
             maps = of(op).index_map(op).inputs
         except (NotImplementedError, ValueError):
             maps = None
-        for slot, x in enumerate(op.inputs):
-            found = reads.setdefault(id(x), set())
-            if maps is None:
-                found.add((f"an op of no index map at {op.output.name}", False))
-            elif maps[slot].detached:
-                continue
-            elif (why := _mixes(op, slot, maps[slot])) is not None:
-                found.add((why, False))
-            else:
-                if (keyed := _couples_keys(op, slot, maps[slot])) is not None:
-                    found.add((keyed, True))
-                summed = laid_out_pairwise(op.output) and not laid_out_pairwise(x)
-                found.update(r for r in downstream if not (summed and r[1]))
-    return {key: frozenset(value) for key, value in reads.items()}
+        mapped.append(maps is not None)
+        ops.append((tensor(op.output), laid_out_pairwise(op.output), [
+            (tensor(x), False, "top", "top", False, False, False, False, laid_out_pairwise(x)) if maps is None else
+            (tensor(x), True, m.kind, m.keys, m.moves, m.through, m.unsure, m.detached, laid_out_pairwise(x))
+            for x, m in zip(op.inputs, maps or [None] * len(op.inputs))]))
+    streams = [(tensor(op.output), tensor(Graph.stream_of(op.output))) for op in graph.ops if op.stream_role == "update"]
+    found = core.context_reads(ops, streams)
+    if found is None:
+        return None
+
+    def why(i, keyed):
+        out = graph.ops[i].output
+        if keyed:
+            return f"a coupling across keys at {out.name}"
+        if not mapped[i]:
+            return f"an op of no index map at {out.name}"
+        return ("a pairwise score's key side" if laid_out_pairwise(out) else "a read across positions") + f" at {out.name}"
+
+    return {key: frozenset(why(*read) for read in found[n]) for key, n in ids.items()}
 
 
 def context_growths(graph) -> tuple[Mono, ...]:
-    """How the context grows: the declared seq, each traced input's position extent and each op's key count."""
-    found = [graph.counts.seq, *(scale for _, scale in graph.counts.position_extents.values() if scale is not None),
-             *(op.attrs["keys"] for op in graph.ops if is_mono(op.attrs.get("keys")))]
+    """How the context grows: the declared seq, P_eff and hard use count net of the batch (`batch_factor`), each traced
+    input's position extent and each op's key and query counts."""
+    from .graph import batch_factor
+    found = [graph.counts.seq, graph.positions, graph.uses - batch_factor(graph.uses, None, "the graph's uses"),
+             *(scale for _, scale in graph.counts.position_extents.values() if scale is not None),
+             *(op.attrs[key] for op in graph.ops for key in ("keys", "queries") if is_mono(op.attrs.get(key)))]
     return tuple(dict.fromkeys(g for g in found if g != ONE))
 
 
 def context_reading(graph) -> tuple[tuple[Mono, ...], dict[str, str]]:
     """(the context's growths, each trained parameter whose cotangent mixes positions -> why); ((), {}) where the context
-    is fixed."""
+    is fixed. Without the core's closure every trained parameter is limited (`core.UNAVAILABLE`)."""
     growths = context_growths(graph)
     if not growths:
         return (), {}
     reads = mixing_reads(graph)
+    trained = [op for op in graph.ops if op.param is not None and op.param.trainable]
+    if reads is None:
+        return growths, {op.param.name: f"not derived along the context: {core.UNAVAILABLE.name}: cannot decide which "
+                         "cotangents mix positions" for op in trained}
     found: dict[str, set[str]] = {}
-    for op in graph.ops:
-        if op.param is not None and op.param.trainable and reads[id(op.output)]:
-            found.setdefault(op.param.name, set()).update(why for why, _ in reads[id(op.output)])
+    for op in trained:
+        if reads[id(op.output)]:
+            found.setdefault(op.param.name, set()).update(reads[id(op.output)])
     return growths, {name: "not derived along the context: its cotangent mixes positions through "
                      + ", ".join(sorted(why)[:3]) + (f" and {len(why) - 3} more" if len(why) > 3 else "")
                      for name, why in found.items()}

@@ -139,3 +139,50 @@ def test_the_declared_count_is_stated_only_where_a_step_reads_seq_and_the_clocks
             assert (cc.CONTEXT_CLOCKS in rule.assumes) == (rule.lr is not None)
         assert cc.CONTEXT_JOINT_COUNT in rules["W_q"].assumes and cc.CONTEXT_JOINT_COUNT not in rules["W_k"].assumes
         assert rules["W_k"].one_minus_beta1.at({"seq": Fraction(1)}) == 0       # the clock's seq exponent: not derived
+
+
+def _stream_block():
+    """A pre-norm transformer layer repeated along depth: its stream update feeds the next layer's attention."""
+    g = Graph(seq=SEQ, positions=SEQ, uses=SEQ)
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim, d_ff = g.dim("heads"), g.dim("head_dim", width=1), g.dim("d_ff", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    a = g.norm(h, "ln_attn")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs", mask="causal"), v, "attn")
+    h = g.residual(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
+    h = g.residual(h, g.linear(g.act(g.linear(g.norm(h, "ln_mlp"), d_ff, "W_up"), "gelu", name="act"), d, "W_down"),
+                   "res_mlp")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_stream_update_reaches_the_next_layers_mixing_reads():
+    mixed = cc.context_reading(_stream_block())[1]
+    assert {"W_q", "W_o", "ln_mlp", "W_up", "W_down"} <= set(mixed)
+    assert "unembed" not in mixed and "ln_f" not in mixed      # read after the last layer, at its own position
+
+
+def _pooled(positions, uses):
+    """A projection pooled over a sequence whose length grows only as the declared P_eff or use count."""
+    g = Graph(positions=positions, uses=uses)
+    x = g.input("x", g.dim("feature", width=1), encoding=DENSE)
+    pooled = g.position_reduce(g.linear(x, g.dim("hidden", width=1), "W"), "pooled", keepdim=True)
+    g.loss(g.linear(pooled, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("positions,uses", [(SEQ, FIXED), (FIXED, SEQ), (SEQ, Mono.of(seq=1, batch=1))])
+def test_a_context_growing_only_as_the_declared_counts_limits_the_pooled_step(positions, uses):
+    growths, mixed = cc.context_reading(_pooled(positions, uses))
+    assert growths == (SEQ,) and "across positions at pooled" in mixed["W"] and "head" not in mixed
+
+
+def test_without_the_core_every_trained_parameter_is_limited_along_a_moving_context(monkeypatch):
+    from tensor_engine import core
+    g = _block(SEQ, SEQ)        # attention's key views need the core to build
+    monkeypatch.setattr(core, "_LIB", None)
+    mixed = cc.context_reading(g)[1]
+    assert set(mixed) == {op.param.name for op in g.ops if op.param is not None and op.param.trainable}
+    assert all(core.UNAVAILABLE.name in why for why in mixed.values())
