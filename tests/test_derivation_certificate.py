@@ -1219,8 +1219,12 @@ def _tanh():
 
 
 @cache
+def _stack_chain() -> list:
+    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1]
+
+
 def _stack():
-    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1][0]
+    return _stack_chain()[0]
 
 
 def _rejections(report) -> set[str]:
@@ -1263,6 +1267,25 @@ def test_a_stream_updates_depth_read_is_the_cores_only_at_its_streams_declared_d
     assert "depth" not in blocked(lines)
     faulty = [fault(line) for line in lines]
     assert faulty != lines and "depth" in blocked(faulty)
+
+
+@needs_core
+def test_a_rejected_exact_minimum_row_gives_way_to_the_recipe_operand_the_core_justifies():
+    """`Cert.relaxedRows`: the stack's final norm bounds its change by an exact minimum, a row no justification may
+    read; the emitter lists the cap-relaxed recipe operand the core proposes in its place, so with the stack's depth
+    premises stated every exponent certifies. That row forged back to the minimum's leaves `sigma[W_out]` refused."""
+    premises = ("per-layer buffers differ", "writes mean zero over depth", "depth-tied blocks")
+    chain = [e.text.split("\n") + [f"stated {certificate.token(p)}" for p in premises] for e in _stack_chain()]
+    check = lambda texts: certificate.check([certificate.rebound(e, t) for e, t in zip(_stack_chain(), texts)])
+    assert all(v == "certified" for report in check(chain) for v in report.verdicts.values())
+    lines = chain[1]
+    rows, whys = plants._of(lines, "row "), plants._of(lines, "why ")
+    minimum = {int(line.split()[1]) for line in plants._of(lines, "var ") if line.split()[2] == "M"}
+    read = next(i for i, row in enumerate(rows) if minimum & set(certificate.entries(row.split()[2]))
+                and whys[i] == whys[-1])
+    forged = [rows[read] if line == rows[-1] else line for line in lines]
+    sigma = next(v for v in _stack_chain()[1].variables if str(v) == "sigma[W_out]")
+    assert "reads an exact minimum" in check([chain[0], forged, chain[2]])[1].verdicts[sigma]
 
 
 @needs_core

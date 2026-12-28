@@ -706,6 +706,31 @@ theorem masked_holds (c : Cert) {s y : ℕ → ℝ} (hs : CappedScales c s) (hy 
     cases hr'
     exact justified_holds hs hy hok hstrict
 
+/-- A fold that keeps or appends each element keeps only elements of its start and its list. -/
+theorem mem_foldl_kept {α : Type} (f : List α → α → List α) (hf : ∀ k p, ∀ x ∈ f k p, x ∈ k ∨ x = p) :
+    ∀ (l k : List α) (x : α), x ∈ l.foldl f k → x ∈ k ∨ x ∈ l
+  | [], _, _, h => .inl h
+  | p :: ps, k, x, h => by
+    rcases mem_foldl_kept f hf ps (f k p) x h with h | h
+    · rcases hf k p x h with h | rfl
+      · exact .inl h
+      · exact .inr (List.mem_cons_self ..)
+    · exact .inr (List.mem_cons_of_mem _ h)
+
+/-- Strict check only. Every row `relaxedRows` proposes holds at every point meeting the recipe at capped divisor
+    scales: it checks as a listed row with its justification (`rowError` none), so listing it certifies nothing more. -/
+theorem relaxedRows_holds {c : Cert} {s y : ℕ → ℝ} (hs : CappedScales c s) (hy : Holds c (replays c) s y)
+    (hstrict : c.whatIf = []) {p : Row × Why} (hp : p ∈ relaxedRows c) : evalR p.1.form y ≤ p.1.bound := by
+  unfold relaxedRows at hp
+  rcases mem_foldl_kept _ (fun k q x hx => by split at hx <;> simp_all) _ [] p hp with h | h
+  · simp at h
+  obtain ⟨⟨⟨_, w⟩, e⟩, -, hm⟩ := List.mem_flatMap.mp h
+  rcases e with _ | e <;> cases w <;> simp only [List.mem_map, List.mem_filter, List.not_mem_nil] at hm
+  all_goals
+    obtain ⟨r, ⟨-, hf⟩, rfl⟩ := hm
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hf
+    exact justified_holds hs hy hf.1.1 hstrict
+
 /-- Strict check only. No competitor at any capped divisor scales improves the target while preserving
     its closure's earlier targets and pins. The solved point meets the recipe at its own scales. `exactPoint` defaults
     unavailable scales to 0; `entry_scales` shows every divisor read by a checked entry is available. -/

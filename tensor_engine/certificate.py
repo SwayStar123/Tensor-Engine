@@ -606,11 +606,12 @@ def entries(text: str) -> dict[int, Fraction]:
 
 
 def redual(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Emitted]:
-    """Re-solve over accepted rows, repeating downstream as earlier duals justify new pins."""
+    """List the rows the core justifies in place of rejected ones, then re-solve over accepted rows, repeating
+    downstream as earlier duals justify new pins."""
     if not core.available():
         return emitted
     previous = {}
-    out = emitted.copy()
+    out = relaxed(emitted)
     while True:
         reports = check(out, accept)
         changed = False
@@ -624,8 +625,52 @@ def redual(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Emit
             return out
 
 
+def relaxed(emitted: list[Emitted]) -> list[Emitted]:
+    """Each solve with the rows the core proposes (`Cert.relaxedRows`) listed after its own, the split alternatives its
+    proofs weigh renumbered past them."""
+    separator = "\nsolve\n"
+    replies = core.ask("cert-relaxed\n" + separator.join(e.text for e in emitted)).split(separator)
+    if len(replies) != len(emitted):
+        raise core.CoreError(f"cert-relaxed: {len(replies)} replies for {len(emitted)} solves")
+    return [_listed(e, [line.split(" ", 2) for line in reply.split("\n") if line]) for e, reply in zip(emitted, replies)]
+
+
+def _listed(emitted: Emitted, proposed: list[list[str]]) -> Emitted:
+    if not proposed:
+        return emitted
+    lines = emitted.text.split("\n")
+    count = sum(line.startswith("row ") for line in lines)
+    last = {kind: max(i for i, line in enumerate(lines) if line.startswith(kind)) for kind in ("row ", "why ")}
+
+    def shifted(tokens: list[str]) -> list[str]:
+        """A proof's tokens with each alternative row (index past the listed rows) moved past the proposed ones."""
+        out = tokens[:]
+        for i, t in enumerate(tokens[:-1]):
+            if t in ("L", "E"):
+                dual = {r + len(proposed) if r >= count else r: q for r, q in entries(tokens[i + 1]).items()}
+                out[i + 1] = sc.form_text(dual)
+        return out
+
+    out = []
+    for i, line in enumerate(lines):
+        head, _, rest = line.partition(" ")
+        if head == "proof":
+            k, _, tokens = rest.partition(" ")
+            line = " ".join(["proof", k, *shifted(tokens.split(" "))])
+        elif head == "ub":
+            form, _, tokens = rest.partition(" ")
+            line = " ".join(["ub", form, *shifted(tokens.split(" "))])
+        out.append(line)
+        if i == last["row "]:
+            out += [f"row {b} {form}" for b, form, _ in proposed]
+        if i == last["why "]:
+            out += [f"why {w}" for _, _, w in proposed]
+    return replace(emitted, text="\n".join(out))
+
+
 def _redual(emitted: Emitted, report: Report) -> Emitted:
-    """An untrusted choice of duals fixing justified pins and earlier targets bounded using accepted rows."""
+    """An untrusted choice of duals fixing justified pins and earlier targets bounded using accepted rows; a proof of
+    a target the core did not certify gives way to duals where they bound it."""
     lines = emitted.text.split("\n")
     rows = [(entries(form), Fraction(b)) for _, b, form in (line.split() for line in lines if line.startswith("row "))]
     point = [Fraction(q) for q in next(line for line in lines if line.startswith("point ")).split()[1:]]
@@ -634,7 +679,9 @@ def _redual(emitted: Emitted, report: Report) -> Emitted:
     poly = Polyhedron(kept, len(emitted.variables))
     accepted = {i: q for i, q in emitted.solution.items() if emitted.variables[i] in report.justified}
     proved = {int(line.split()[1]) for line in lines if line.startswith("proof ")}
+    certified = {v for v, verdict in report.verdicts.items() if verdict == "certified"}
     out = []
+    dropped = set()
     step = -1
     for line in lines:
         if not line.startswith("step "):
@@ -643,7 +690,7 @@ def _redual(emitted: Emitted, report: Report) -> Emitted:
         step += 1
         _, target, form = line.split()
         t = int(target)
-        if step in proved:
+        if step in proved and emitted.variables[t] in certified:
             out.append(line)
             continue
         try:
@@ -653,7 +700,10 @@ def _redual(emitted: Emitted, report: Report) -> Emitted:
         if z is not None and dual_value(kept, z, {t: Fraction(1)}, point) <= point[t]:
             accepted[t] = point[t]
             form = sc.form_text({keep[r]: q for r, q in z.items()})
+            if step in proved:
+                dropped.add(step)
         out.append(f"step {t} {form}")
+    out = [line for line in out if not (line.startswith("proof ") and int(line.split()[1]) in dropped)]
     return replace(emitted, text="\n".join(out))
 
 

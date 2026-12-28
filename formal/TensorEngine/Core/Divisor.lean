@@ -139,6 +139,13 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
         | .ok _ => (incomplete c k).map Rejection.other
       .error (why.getD mismatch)
 
+/-- The rows `matching` can accept for `own` from `calls`: each demand's cap-relaxed operand below the other. -/
+def relaxedOperands (c : Cert) (rs : List Replay) (own : Option Nat) (calls : List Nat) : List Row :=
+  (calls.flatMap fun k => (candidates lowerCall c rs own k).filterMap Except.toOption).flatMap fun d =>
+    let a := relax c d.own d.left
+    let b := relax c d.own d.right
+    if d.own != own then [] else (if belowOther c a b then [a] else []) ++ if belowOther c b a then [b] else []
+
 /-- Row `r` against its justification: what it read, else why it is rejected. -/
 def rowCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row) : Why → Checked Read
   | .rule var calls => do
