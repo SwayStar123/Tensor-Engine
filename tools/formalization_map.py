@@ -76,6 +76,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import hashlib
 import importlib
 import inspect
@@ -959,6 +960,12 @@ ASSUMPTION_DISPOSITIONS = {
     "contraction forward moments": ("conditional modelling assumption — conditional isotropy, trace, integrability "
                                     "and uniform positive two-sided moment bounds are unproved from marginal RMS"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
+    "Z-dot own term": ("approximation, an upper bound — outside one fed vector reading no W under a Gaussian init, "
+                       "Yang's Z-dot is exact only in the width limit and each fed vector is paired with the rows' "
+                       "largest scale"),
+    "smooth Z-dot input": ("conditional modelling assumption — Stein's lemma needs x continuous in h with polynomially "
+                           "bounded partials off a countable set; the Theta reading's concentration is proved for x "
+                           "coordinatewise in h only, premised through other layers"),
     "undrawn init read as a draw": ("conditional modelling approximation — a constant or kept init is read with the "
                                     "random-matrix readings of an i.i.d. zero-mean draw, which it does not satisfy"),
     "attained divisors at " + PREFIX_MARK: ("conditional modelling assumption — a divisor's upper bound is read as "
@@ -2529,7 +2536,23 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     every ``Stated(...)`` call in tensor_engine whose name is literal (`_literal_names`), joined with the constants and
     class ``assumes`` holding one (`held_stateds`), and with the claims resting on it (`_resting`). And the sites of
     the calls whose name is computed."""
-    package = ROOT / "tensor_engine"
+    calls, computed = _source_scan(ROOT / "tensor_engine")
+    computed = list(computed)
+    sites = _sites(calls)
+    for name, holders in held_stateds().items():
+        sites.setdefault(name, {"sites": [], "rests": [], "special_cases": [], "entails": []})["sites"] += holders
+    for name, resting in _resting(CLAIMS.values()).items():
+        sites[name]["rests"] += resting
+    for info in sites.values():
+        info["sites"] = list(dict.fromkeys(info["sites"]))
+        info["rests"] = list(dict.fromkeys(info["rests"]))
+    return sites, computed
+
+
+@functools.cache
+def _source_scan(package: Path) -> tuple[tuple, tuple]:
+    """The ``Stated(...)`` calls of ``package``'s sources and the sites of those whose name is computed, scanned once
+    a process (`stated_sites` runs per claim)."""
     computed, calls = [], []
     for path in sorted(package.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -2540,15 +2563,7 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
         visitor.visit(tree)
         computed += visitor.computed
         calls += visitor.calls
-    sites = _sites(calls)
-    for name, holders in held_stateds().items():
-        sites.setdefault(name, {"sites": [], "rests": [], "special_cases": [], "entails": []})["sites"] += holders
-    for name, resting in _resting(CLAIMS.values()).items():
-        sites[name]["rests"] += resting
-    for info in sites.values():
-        info["sites"] = list(dict.fromkeys(info["sites"]))
-        info["rests"] = list(dict.fromkeys(info["rests"]))
-    return sites, computed
+    return tuple(calls), tuple(computed)
 
 
 def _sites(calls) -> dict[str, dict]:

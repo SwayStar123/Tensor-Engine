@@ -419,7 +419,8 @@ class InitProvenance:
     transposes: dict[str, set] = field(default_factory=dict)         # tensor -> W^T products it depends on
     lineage: dict[str, dict] = field(default_factory=dict)           # tensor -> the source entries it reads (`lineage`)
     contractions: list[Contraction] = field(default_factory=list)
-    zdot: list[str] = field(default_factory=list)                    # W x products with a W^T input (TP's Z-dot)
+    zdot: dict[str, tuple[str, ...]] = field(default_factory=dict)   # W x products with a W^T input (TP's Z-dot): the
+                                                                     # vectors fed to W's other side
     pretrained: frozenset = frozenset()                              # pretrained parameters (rows not independent)
     reread: frozenset = frozenset()     # parameters whose entries more than one read sees (`reread_params`)
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
@@ -697,7 +698,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
                          mixed=mixed, zeros=zeros)
     deterministic = set(zeros)
     par, data, trans, lin = out.parity, out.data_parity, out.transposes, out.lineage
-    sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot=[]), data=True)
+    sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot={}), data=True)
     for t in graph.tensors.values():
         if t.producer is None:
             par[t.name], trans[t.name], lin[t.name] = Parity(), set(), lineage.source(t.name, t.dims)
@@ -2129,8 +2130,8 @@ class CopySum:
 
 def _routed_members(op: Op) -> str | None:
     """Why identical members of a routed group (`Graph.route` set its ``support`` k over its group of G) are a bound:
-    the gradient reaches k of them, so their coherent sum is sqrt(k G) times its RMS over all, below the G it is read
-    at (claims.GROUPED_MEMBER_SUM)."""
+    the gradient reaches k of them, so their coherent sum, sqrt(k G) times its RMS over all (claims.SPARSE_ALIGNED_SUM),
+    is attained only by equal terms."""
     over = op.attrs.get("support_over")
     if over is None or over not in op.param.group_dims or op.attrs["support"] == op.param.group:
         return None

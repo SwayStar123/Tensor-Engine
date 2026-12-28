@@ -314,7 +314,7 @@ def test_a_stack_beside_other_children_of_its_container(build, stack, siblings, 
     for name, rule in derived[0].items():      # assumption statements name the tensors they concern
         listed = derived[1][renamed(name)]
         assert replace(rule, param=renamed(name), assumes=()) == replace(listed, assumes=()), name
-        assert [s.name for s in rule.assumes] == [s.name for s in listed.assumes], name
+        assert [" ".join(map(renamed, s.name.split())) for s in rule.assumes] == [s.name for s in listed.assumes], name
     scale = {"width": 32, "depth": 4}
     groups = [[(group["lr"], group["eps"], group["params"][0].shape) for group in t.param_groups(
         model, rules, scale, base_lr=1e-2, base_eps=1e-8, base_betas=(0.9, 0.99), reference=t.bases, stock=True)]

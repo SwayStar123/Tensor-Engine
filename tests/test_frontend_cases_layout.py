@@ -79,6 +79,11 @@ def test_a_fixed_mask_filled_into_the_scores_is_sdpas_mask(form, kind):
     assert rendered(derived("masked", form, kind)) == rendered(derived("masked", "sdpa", kind))
 
 
+def test_a_score_fill_at_the_scores_own_dtype_minimum_is_sdpas_mask():
+    """Hugging Face's ``masked_fill(mask == 0, torch.finfo(scores.dtype).min)``, the dtype read in forward."""
+    assert rendered(derived("masked", "finfo_min", "causal")) == rendered(derived("masked", "sdpa", "causal"))
+
+
 def test_sdpas_causal_flag_matches_a_visible_lower_triangle():
     assert rendered(derived("masked", "is_causal")) == rendered(derived("masked", "sdpa", "causal"))
 
