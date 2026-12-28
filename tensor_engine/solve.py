@@ -86,7 +86,7 @@ from .primitives.route import (coherence_bands, coherence_crossovers, refresh_ro
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
-                          shifted, shifting, unlogged)
+                          shifted, unlogged)
 from .claims import TRANSPOSE_REUSE_STEIN, rests as premises_table
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
@@ -744,7 +744,7 @@ class Derivation(DesiderataReport):
         """By forward or change row, the probed crossovers along ``axis`` that move its slope and how (`_reach`)."""
         if axis not in self.reach:
             from .provenance import scoped, zero_set     # cycle: provenance imports solve
-            with scoped(zero_set(self)), structural.scope():   # every probe reads the same init provenance and terms
+            with scoped(zero_set(self)):        # every probe's sweep reads the same init provenance
                 self.reach[axis] = _reach(self, axis)
         return self.reach[axis]
 
@@ -1874,7 +1874,7 @@ def _delta_readings(unattained: Unattained, op: Op, inputs: dict, params: dict, 
                   for c in CHANNELS)
     presents = tuple(tuple(inputs[t][c] is not None for t in operands) for c in CHANNELS)
 
-    def compute() -> dict:
+    def readings() -> dict:
         out = {}
         for c, read, present in zip(CHANNELS, reads, presents):
             found = rule_memo.once(("symbolic delta", op, id(same), c, read, present), same, lambda: Symbolic().run(
@@ -1885,9 +1885,9 @@ def _delta_readings(unattained: Unattained, op: Op, inputs: dict, params: dict, 
             absent = frozenset(n for n, on in zip(operand_names(op), present) if not on)
             out[c] = found, unattained.gaps(op, "delta", claims, absent)
         return out
-    # what it reads: the op, the assumptions, which parameter scales and operand changes are present, ``unattained``
-    return rule_memo.once(("delta readings", op, id(same), id(unattained), reads, presents), (same, unattained),
-                          compute)
+    # all channels at once: what each reads is in the key (`Unattained.gaps` is memoised per object, kept alive)
+    return dict(rule_memo.once(("delta readings", op, id(same), id(unattained), reads, presents),
+                               (same, unattained), readings))
 
 
 def _role_gaps(readings: dict) -> bool:
@@ -6294,6 +6294,7 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
     return assumptions, issues
 
 
+@structural.scope()
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """`_fill_derived` in one provenance scope (outside a derive: the graph's declared zero set), so its reads share one
     `init_provenance` per graph."""
@@ -7816,9 +7817,7 @@ class _EvalContext(_Channels):
         try:
             shift = None if carried is None else crossover.probe(
                 carried, op.output.name, kept_as or quantity, probe[1], primitives.of(op).base_counts(op, self.graph))
-            # `shifted(None)` changes nothing where no shift is open
-            with claim_reads() as reads, captured_regimes() as logged, (
-                    shifted(shift) if shift is not None or shifting() else nullcontext()):
+            with claim_reads() as reads, captured_regimes() as logged, shifted(shift):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
             if logged:
@@ -8387,7 +8386,6 @@ def _sweep(*args, **kwargs):
     return out
 
 
-@structural.scope()     # a sweep outside a derivation (a probe, a reading) shares its structural facts too
 def _swept(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
            sweeps: int | None = None, weak: tuple | None = None, ceiling: dict | None = None,
@@ -10720,16 +10718,15 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         def delta_at(xs, on=probe, op=op, name=name):
             return rule_memo.delta_terms(_delta_terms, op, xs, change, scales.get(name), frozen.get(name), on)
         free = _falling(lambda xs: _by_channel(delta_at(xs)), operand_xs, free)
+        corner_ctx = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)    # the other corners' requirements
+        corner_ctx.deviations, corner_ctx.checking = ctx.deviations, ctx.checking
         with claims_used() as used, ctx.rule(op, "delta"):
             terms = delta_at(operand_xs, ctx)
-            if free:
-                corner_ctx = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)    # the other corners' requirements
-                corner_ctx.deviations, corner_ctx.checking = ctx.deviations, ctx.checking
-                with corner_ctx.rule(op, "delta"):
-                    for corner in _corners(operand_xs, free)[1:]:      # the change at the box's other corners
-                        terms = {c: found + terms[c] for c, found in delta_at(corner, corner_ctx).items()}
+            with corner_ctx.rule(op, "delta"):
+                for corner in _corners(operand_xs, free)[1:]:      # the change at the box's other corners
+                    terms = {c: found + terms[c] for c, found in delta_at(corner, corner_ctx).items()}
+        _box_issues(ctx, op, [t.name for t in operands], free, corner_ctx.issues, "at a corner of")
         if free:
-            _box_issues(ctx, op, [t.name for t in operands], free, corner_ctx.issues, "at a corner of")
             _boxed(ctx, op, [t.name for t in operands], graph.stream_of(out).name if _in_stream(op) else None, free,
                    _by_channel(terms), lambda xs: _by_channel(delta_at(xs)), operand_xs)
         if ctx.fell is not None:
@@ -11104,7 +11101,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
 
         def run(corners, op=op, g=g, p=p, factor=factor):
             if symmetry is None:
-                return (_largest([rules.backward(op, xs, g, p, factor, ctx.assumptions) for xs in corners]),
+                return (_largest([_backward_rule(op, xs, g, p, factor, ctx.assumptions) for xs in corners]),
                         [{} for _ in op.inputs])
             out = {a: centered[(op.output, a)] for a in axes(op.output)}
             found = [rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
@@ -11124,7 +11121,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         u = mono_max(elsewhere[op.output]) if _partial(positions.get(op.output)) and elsewhere[op.output] else None
 
         def unread_run(corners=corners, op=op, u=u, p=p, factor=factor):
-            return _largest([rules.backward(op, xs, u, p, factor, ctx.assumptions) for xs in corners])
+            return _largest([_backward_rule(op, xs, u, p, factor, ctx.assumptions) for xs in corners])
         uxs = unread_run() if u is not None else [None] * len(op.inputs)
         lowered = None
         if lower is not None and any((id(op), i) in lower.sites for i in range(len(op.inputs))):
@@ -11289,6 +11286,13 @@ def _falls(run: Callable[[list], list], xs: list, free: dict[int, Scale], larges
                 found.append(i)
                 break
     return found
+
+
+def _backward_rule(op: Op, xs: list, g: Scale, p: ParamScales | None, factor: Mono | None, a: Assumptions) -> list:
+    """`rules.backward`, once per exact arguments within a `rule_memo` scope: it reads only them, the graph and claims."""
+    same = rule_memo.token(a)
+    return list(rule_memo.once(("backward", op, id(same), exact_key(xs), exact_key(g), rule_memo.param_key(p),
+                                exact_key(factor)), same, lambda: rules.backward(op, xs, g, p, factor, a)))
 
 
 def _largest(readings: list[list]) -> list:
