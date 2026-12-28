@@ -1284,7 +1284,7 @@ GROWING = [("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, False),
 
 
 @pytest.mark.parametrize("name, builder, base, ray, typical", GROWING, ids=[c[0] for c in GROWING])
-def test_derived_exponents_at_growing_shapes_are_powers(name, builder, base, ray, typical):
+def test_derived_growth_exponents_are_powers(name, builder, base, ray, typical):
     """Every constant's derived growth is a power law (gpt's worst case grows: its first layer's sources like width^3,
     worst-case inputs concentrating in one head; its typical case does not; the stack's block parameters fall like
     1 / depth). That a constant the draw does not enter converges to it at growing shapes is unverified: no bound on a

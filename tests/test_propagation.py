@@ -8,11 +8,13 @@ through that layer's own weight transpose, and what the engine does with its siz
 import json
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from contextlib import contextmanager
 
 import pytest
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, parameterize, rules, solve
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, parameterize, rules,
+                           solve)
 from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, PROPAGATION_START, Checked, Verdict, nested_share
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
@@ -246,6 +248,20 @@ def test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_und
     assert all(e <= share.at(ray) for e, ray in zip(exact, rays))
     assert share.at(rays[0]) < 0                # below the operator-norm bound where width grows alone
     assert any(e > SHIPPED_PER_AXIS.at(ray) for e, ray in zip(exact, rays))
+
+
+def test_without_the_bound_a_jumping_built_evaluation_does_not_settle(monkeypatch):
+    """Negative control: with `fixpoint.bounded` a no-op, jumping_stream's built evaluation of W_a is refused by the
+    exact solver (unsettled) and its share read as the whole change built."""
+    _, d = jumping_stream()
+
+    @contextmanager
+    def exact():
+        yield []
+    monkeypatch.setattr(fixpoint, "bounded", exact)
+    (p,) = [p for p in built_parts(d) if p.use == "W_a"]
+    assert not p.settled and not p.bounded
+    assert derive_propagation(d).share("W_a") == ONE
 
 
 def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):
