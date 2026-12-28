@@ -286,10 +286,11 @@ class EngineOptimizer(torch.optim.Optimizer):
             members, rows = self._members(group, p)
             point = p.detach().clone()
             for m in point.view(members, rows, -1):
-                if not m.norm() > 0:
+                radius = m.norm()
+                if not radius > 0:
                     raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: stiefel needs a nonzero "
                                                       "init")
-                self._retract(m, group, {"radius": m.norm().clone()})
+                self._retract(m, group, {"radius": radius})
             points.append(point)
         return points
 
@@ -403,8 +404,10 @@ class EngineOptimizer(torch.optim.Optimizer):
             self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
             return
         views, grads = p.view(members, rows, -1), grad.reshape(members, rows, -1)
-        states = self.state[p].setdefault("members", [{} for _ in range(members)])
-        for matrix, grad, state in zip(views, grads, states):
+        stacked = self.state[p]
+        if "members" not in stacked:
+            stacked["members"] = [{} for _ in range(members)]
+        for matrix, grad, state in zip(views, grads, stacked["members"]):
             self._step_matrix(group, matrix, grad, state)
 
     def _keep_damped(self, group, p, found: Recording) -> None:
@@ -415,19 +418,26 @@ class EngineOptimizer(torch.optim.Optimizer):
         name, transform = group.get("name", "<unnamed>"), group["transform"]
         declared = transform.damping or ()
         shifted = transform.shifted_quantities
-        if len({id(q) for q in (*declared, *shifted)}) != len(declared) + len(shifted):
+        quantities = (*declared, *shifted)
+        by_id = {id(q): [] for q in quantities}
+        if len(by_id) != len(quantities):
             raise UnsupportedMeasurementError(f"parameter group {name!r}: {transform} declares one quantity twice, so "
                                               "its uses cannot be told apart")
         undamped = group.get("eps") is None or self._undamped_step(group)
-        stray = [str(q) for q, _ in found.events if undamped or not any(q is d for d in (*declared, *shifted))]
+        stray = []
+        for q, event in found.events:
+            if undamped or (uses := by_id.get(id(q))) is None:
+                stray.append(str(q))
+            else:
+                uses.append(event)
         if stray:
             raise UnsupportedMeasurementError(f"parameter group {name!r}: its step used eps on {stray}, which {transform} "
                                               "does not declare")
         if undamped:
             return
         kept, now = self.damped.get(p), []
-        for i, quantity in enumerate((*declared, *shifted)):
-            events = [event for q, event in found.events if q is quantity]
+        for i, quantity in enumerate(quantities):
+            events = by_id[id(quantity)]
             fresh = [event for event in events if event is not REUSED]
             if not events or (fresh and len(fresh) != len(events)):
                 raise UnsupportedMeasurementError(f"parameter group {name!r}: {transform}'s step neither used eps on "
@@ -445,7 +455,7 @@ class EngineOptimizer(torch.optim.Optimizer):
         if not state:
             state["t"] = 0
             if sphere:
-                state["radius"] = self._norms(matrix, per, side).clone()
+                state["radius"] = self._norms(matrix, per, side)
             elif group["constraint"] == "spectral_ball":
                 # the init's norm: `step` has already applied the decay factor
                 state["radius"] = torch.linalg.matrix_norm(matrix, ord=2) / (1 - group["lr"] * group["weight_decay"])
@@ -472,10 +482,9 @@ class EngineOptimizer(torch.optim.Optimizer):
         """The update direction (per unit lr; sphere-normalised if the group's step is) of one (rows, cols) matrix
         gradient g of the stored matrix ``weight`` at step state["t"] (already incremented); the transform keeps its
         moments in ``state``."""
-        rows = g.shape[0]
-        # eps None: an undamped or tangent group (`add_param_group` checked it)
-        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group.get("eps"),
-                                       weight=weight.reshape(rows, -1))
+        # _step_matrix already made g a matrix. Give the transform its own view of the weight we still update.
+        u = group["transform"].execute(g, state, state["t"], group["betas"], group.get("eps"),
+                                       weight=weight.reshape(g.shape[0], -1))
         if group["sphere"] and group["step"] == "normalized":
             u = _onto(u, state["radius"], self._norms(u, group["per"], group["side"]))
         return u
