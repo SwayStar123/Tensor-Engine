@@ -103,7 +103,7 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
 # below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS = powered_seeds(29)       # 29 needed at 14 seeds (a relative Adafactor's damped W_in, of degree 2)
-TRANSFORMER_SEEDS = powered_seeds(18)    # 18 needed at 16 seeds (the damped q / k norm gains)
+TRANSFORMER_SEEDS = powered_seeds(18)    # 18 needed at 16 seeds (the damped q / k norm gains; measured under uniform)
 DEPTH_SEEDS = powered_seeds(13)     # 13 needed at 12 seeds (the damped q norm gain)
 CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
@@ -668,12 +668,13 @@ def _tangent(opt, manifold):
 
 
 @pytest.mark.parametrize("opt", [_tangent(o, Manifold(step="tangent")) for o in (LION, MUON)]
-                         + [_tangent(MUON, Stiefel(step="tangent"))], ids=lambda v: v.name)
+                         + [_tangent(MUON, Stiefel(step="tangent")), _tangent(DUAL, Stiefel(step="tangent"))],
+                         ids=lambda v: v.name)
 @pytest.mark.usefixtures("one_thread")
 def test_mlp_width_tangent_step(opt):
     """One transform per unit-ball block shape (`Transform.unit_ball`: Lion's entries, Muon's matrix) taking the tangent
-    step on the Frobenius sphere, and Muon's on the Stiefel manifold (the step's rule reads the ball, not the filter:
-    MARS and DUAL execute it in tests/test_tangent.py): the measured
+    step on the Frobenius sphere (the step's rule reads the ball, not the filter: MARS's balls are these), and Muon's and
+    DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
     slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
     transform's step size). A tangent class's first displacement is undetermined (that premise is not derived at a
     first step); every other row is read. The seeds are the pilot's power rule's (`Check.seeds_needed`), confirmed on
