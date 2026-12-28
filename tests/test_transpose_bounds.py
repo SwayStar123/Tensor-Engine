@@ -221,19 +221,31 @@ def test_the_per_token_release_epsilon_covers_the_smallest_certified_one(n_out):
     assert eps <= constants["eps"] < eps + 1e-3, (eps, constants["eps"])
 
 
-@pytest.mark.parametrize("target", [2.0, 0.0])
-def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leaves_the_ordered_sandwich(target):
+TARGETS = (2.0, 0.0)
+
+
+@pytest.fixture(scope="module")
+def unordered_draws():
+    generator = torch.Generator().manual_seed(1)
+    observed = {target: [] for target in TARGETS}
+    for _ in range(DRAWS):
+        w = _weight(generator, WIDTH, WIDTH)
+        x0 = _linear(torch.ones(WIDTH, dtype=torch.float64), w, transpose=True).requires_grad_()
+        h = _linear(x0, w)
+        for target in TARGETS:
+            delta = h - target
+            (grad,) = torch.autograd.grad((delta.pow(2) / 2).sum(), x0, retain_graph=target != TARGETS[-1])
+            observed[target].append((grad.pow(2).sum().item() / WIDTH, delta.detach().pow(2).sum().item() / WIDTH))
+    return observed
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leaves_the_ordered_sandwich(
+        target, unordered_draws):
     """A square W used transposed in the forward pass (x0 = W^T 1, a tied use), then forward (h = W x0), loss
     |h - c|^2 / 2: the gradient W^T (h - c) over its CLT size tends to ((2 - c)^2 + 1) / ((1 - c)^2 + 1) (P39's
     limit row map). c = 2 cancels it to 1/2, below the ordered lower end 1; c = 0 gives 5/2, above the ordered upper end
     1 + rho = 2 (`transpose_sandwich`)."""
-    generator, observed = torch.Generator().manual_seed(1), []
-    for _ in range(DRAWS):
-        w = _weight(generator, WIDTH, WIDTH)
-        x0 = _linear(torch.ones(WIDTH, dtype=torch.float64), w, transpose=True).requires_grad_()
-        delta = _linear(x0, w) - target
-        (grad,) = torch.autograd.grad((delta.pow(2) / 2).sum(), x0)
-        observed.append((grad.pow(2).sum().item() / WIDTH, delta.detach().pow(2).sum().item() / WIDTH))
     # e = 1 / sqrt(n), A = W W^T / n: delta = sqrt(n) d, d = A e - c e, the gradient W^T d; the ratio is N / D with
     # N = d^T A d = |grad|^2 / n, D = |d|^2 = |delta|^2 / n
     gram, c, e = ((("W", False), ("W", True)), -1), Fraction(target), [(Fraction(1), 0, ())]
@@ -243,34 +255,47 @@ def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leave
     lower, upper = TRANSPOSE_UNORDERED.evaluate(q=rho, h=rho)
     assert lower <= rho * limit <= upper
     ordered = [TRANSPOSE_SANDWICH.evaluate(rho=rho, projected=p) / rho for p in (0.0, 1.0)]
-    _contrast(_inner(d, _apply(*gram, d)), _inner(d, d), observed, limit,
+    _contrast(_inner(d, _apply(*gram, d)), _inner(d, d), unordered_draws[target], limit,
               Fraction(ordered[0] if target == 2.0 else ordered[1]))
 
 
+@pytest.fixture(scope="module")
+def radial_draws():
+    generator = torch.Generator().manual_seed(2)
+    observed = {1: [], 2: []}
+    for _ in range(DRAWS):
+        a, b = _weight(generator, WIDTH, WIDTH), _weight(generator, WIDTH, WIDTH)
+        x = torch.randn(WIDTH, generator=generator, dtype=torch.float64, requires_grad=True)
+        y = torch_ops.norm(x, (-1,), eps=EPS)
+        loss = (_linear(y, a).pow(2) / 2).sum()
+        size, ms = y.pow(2).sum().item(), _ms(x)
+        r = ms / (ms + EPS)
+        for consumers in (1, 2):
+            if consumers == 2:
+                with torch.no_grad():
+                    pilot = _linear(_linear(y, a), a, transpose=True) - y
+                by = _linear(y, b)
+                loss = loss + (by.pow(2) / 4).sum() - (by * _linear(pilot, b)).sum() / 2
+            u, dx = torch.autograd.grad(loss, (y, x), retain_graph=consumers == 1)
+            radial, energy = torch.dot(u, y).item() ** 2, u.pow(2).sum().item()
+            kept = _ms(dx) * (ms + EPS) / _ms(u)
+            predicted = 1 - radial / (energy * size) * r * (2 - r)
+            observed[consumers].append((kept, predicted, radial / size ** 2, energy / size))
+    return observed
+
+
 @pytest.mark.parametrize("consumers", [1, 2])
-def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consumers):
+def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consumers, radial_draws):
     """y = RMSNorm(x) feeding square matrices, each used forward before transposed. One consumer, loss |A y|^2 / 2:
     cos^2(u, y) -> 1/2. Two (P39's witness: |A y|^2 / 2 + |B y|^2 / 4 - <B y, B U> / 2, U = A^T A y - y held fixed):
     -> 3/4. Both are 1 - prod_w (1 + rho_w)^-1 (`radial_share_bound`), Theta(1), not ~1/n; the two-consumer share is
     above the sum bound R / (1 + R) = 2/3. The executed norm backward keeps 1 - cos^2 r (2 - r) of its bound
     (`rms_norm_backward`), here prod_w (1 + rho_w)^-1."""
     bound = RADIAL_SHARE_BOUND.evaluate(ratios=(1.0,) * consumers)
-    generator, observed = torch.Generator().manual_seed(2), []
-    for _ in range(DRAWS):
-        a, b = _weight(generator, WIDTH, WIDTH), _weight(generator, WIDTH, WIDTH)
-        x = torch.randn(WIDTH, generator=generator, dtype=torch.float64, requires_grad=True)
-        y = torch_ops.norm(x, (-1,), eps=EPS)
-        loss = (_linear(y, a).pow(2) / 2).sum()
-        if consumers == 2:
-            with torch.no_grad():
-                pilot = _linear(_linear(y, a), a, transpose=True) - y
-            by = _linear(y, b)
-            loss = loss + (by.pow(2) / 4).sum() - (by * _linear(pilot, b)).sum() / 2
-        u, dx = torch.autograd.grad(loss, (y, x))
-        size, radial, energy = y.pow(2).sum().item(), torch.dot(u, y).item() ** 2, u.pow(2).sum().item()
-        r = _ms(x) / (_ms(x) + EPS)       # the norm backward keeps 1 - share r (2 - r) of its bound
-        assert math.isclose(_ms(dx) * (_ms(x) + EPS) / _ms(u), 1 - radial / (energy * size) * r * (2 - r), rel_tol=1e-9)
-        observed.append((radial / size ** 2, energy / size))
+    observed = []
+    for kept, predicted, radial, energy in radial_draws[consumers]:
+        assert math.isclose(kept, predicted, rel_tol=1e-9)
+        observed.append((radial, energy))
     # u is linear in y: at e = y / |y|, u / |y| = P e (one consumer) or P e + Q e - Q P e / 2, P = A^T A / n,
     # Q = B^T B / n; X = <u, e>^2 / |y|^2, Y = |u|^2 / |y|^2, share = X / Y
     p, q = (("A", True), ("A", False)), (("B", True), ("B", False))
