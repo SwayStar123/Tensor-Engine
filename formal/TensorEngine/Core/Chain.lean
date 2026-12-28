@@ -101,11 +101,11 @@ def passesAnswer (text : String) : Except String String := do
   let c ← parse text
   pure ("\n".intercalate (c.ops.filterMap fun g => g.passes.map fun i => s!"{Protocol.pctEncode g.out} {i}"))
 
-/-- Op `g`'s parameter where, in the analysis `a` of the lines, it is a fresh draw for the op: a draw at every use, no
-    use's output decided zero, and no input of the op depends on it across layers (`Dependence.Analysis.fresh`,
-    `Dependence.dependents`; `fresh_sound`). -/
+/-- Op `g`'s parameter where, in the analysis `a` of the lines, it is a fresh draw for the op: read unmapped (its
+    draw's own entries), a draw at every use, no use's output decided zero, and no input of the op depends on it
+    across layers (`Dependence.Analysis.fresh`, `Dependence.dependents`; `fresh_sound`). -/
 def Cert.fresh (c : Cert) (a : Dependence.Analysis) (g : GOp) : Option String :=
-  g.param.filter fun p => a.fresh (g.node c) p
+  g.param.filter fun p => !g.mapped && a.fresh (g.node c) p
 
 /-- The fresh-draw decision (`Cert.fresh`) of the same lines: `<output> <parameter>` for each op it decides. -/
 def freshAnswer (text : String) : Except String String := do

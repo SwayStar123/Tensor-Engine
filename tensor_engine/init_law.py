@@ -95,12 +95,15 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
 
 def _uncertified(graph) -> tuple[Stated, ...]:
     """The regimes read for Gaussian draws only (`backward_scale`'s backward ones, the propagation split's), restated
-    where a random matrix reads."""
-    from .assumptions import RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
+    where a random matrix reads; a fresh read's selection laws (`selection.fresh_decided`) where a route reselects."""
+    from .assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTE_MARGIN_EXPONENT, SELECTION_EXPOSURE_AT_INIT,
+                              SPLIT_DRAW_LAW, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
     from .primitives import of
+    from .rules import reselects
     drawn = any(of(op).applies_matrix(op) and not op.param.zero_init for op in graph.ops if op.param is not None)
     regimes = (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW)
-    return regimes if drawn else ()
+    selected = (SELECTION_EXPOSURE_AT_INIT, ROUTE_MARGIN_EXPONENT) if any(map(reselects, graph.ops)) else ()
+    return (regimes if drawn else ()) + selected
 
 
 def _subgaussian_sites(graph) -> list[str]:

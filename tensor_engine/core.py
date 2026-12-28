@@ -474,8 +474,8 @@ def _fresh_reply(lines: str) -> str:
 
 @verified(_no_graph_facts)
 def fresh_draws(lines: str) -> dict[str, str]:
-    """Output -> its parameter, where that is a draw at every use and the op's inputs do not depend on it across layers
-    (`Cert.fresh`, `Proofs/Core/Fresh.lean`: `fresh_sound`)."""
+    """Output -> its parameter, where the op reads it unmapped, it is a draw at every use and the op's inputs do not
+    depend on it across layers (`Cert.fresh`, `Proofs/Core/Fresh.lean`: `fresh_sound`)."""
     return _pairs(_fresh_reply(lines))
 
 

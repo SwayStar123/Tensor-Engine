@@ -427,7 +427,10 @@ def refresh_routed_support(graph: Graph) -> None:
     ``member_values`` (`member_values`), from the whole graph (`solve.derive` re-runs it, so a consumer added after the
     route counts). A support declared on a use no route carries keeps its attrs, its spread `SPREAD_ROUTING` unless
     declared."""
-    groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
+    routes = [op for op in graph.ops if op.kind == Route.kind]
+    groups = {op.inputs[0].dims[0] for op in routes}
+    # each route's share k / N at the current base sizes, checked whether or not a member parameter reads it
+    shares = {id(op): selection.exposure(chosen(op)) for op in routes}
     with provenance.refreshing(graph, SELECTION_ATTRS + ("member_values", "selects_all")):
         for op in graph.ops:
             if op.kind != Route.kind and op.attrs.get("support_over") in groups:
@@ -442,7 +445,7 @@ def refresh_routed_support(graph: Graph) -> None:
                 if "support_over" in op.attrs:
                     raise DerivationError(f"{op.output.name} carries the selections of routes over "
                                           f"{op.attrs['support_over']} and {over}: nested routing is not derived")
-                share = selection.exposure(chosen(route))
+                share = shares[id(route)]
                 op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], share.scale, share.constant,
                                                    spreads(route))))   # Mono attrs: `Graph.along` maps them
                 op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)

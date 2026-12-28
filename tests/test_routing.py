@@ -275,6 +275,18 @@ def _rebased(graph, sizes):
     return g
 
 
+def test_a_rebased_route_without_member_parameters_still_refuses_k_above_n():
+    """`rebase_routes` checks each route's share k / N at the new base sizes, also where no member parameter reads it."""
+    g = Graph()
+    experts = g.dim("experts", base_size=4)
+    scores = g.act(g.input("s", experts, encoding="dense"), "sigmoid", "scores")
+    routed = g.route(scores, g.input("v", (experts, g.dim("d", width=1)), encoding="dense"), experts,
+                     g.dim("top", base_size=4), "routed")
+    g.loss(g.linear(routed, g.dim("classes"), "readout"))
+    with pytest.raises(DerivationError, match="reference k = 4 of N = 2 is not a known share"):
+        _rebased(g, {"experts": 2})
+
+
 def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow():
     """moe_block's k grows with granularity only: at its reference k = 2 the renormalised router is trained on every
     ray; at a reference k = 1 it is untrained where only the experts grow (`Graph.along`) and trained where k grows, so
@@ -3627,13 +3639,16 @@ def test_held_reading_states_boundary_avoidance_once(case):
 @pytest.mark.parametrize("case, exposure, margin", [
     ("fresh", True, True), ("decreasing", True, True), ("training", True, False), ("beta 2", True, False),
     ("held", True, False), ("bias", False, False), ("sum", False, False), ("every member", False, False),
-    ("sphere", False, False), ("pretrained", False, False), ("reached", False, False)])
+    ("sphere", False, False), ("pretrained", False, False), ("reached", False, False), ("mapped", False, False)])
 def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, exposure, margin):
-    """`selection.fresh_decided`: a bias-free ranking of one unconstrained Gaussian router's read is decided k / N
-    (`SELECTION_EXPOSURE_AT_INIT`, Exposure.linear_rate) and, at the init reading under the default beta, beta = 1
+    """`selection.fresh_decided`: a bias-free ranking of one unconstrained Gaussian router's unmapped read is decided
+    k / N (`SELECTION_EXPOSURE_AT_INIT`, Exposure.linear_rate) and, at the init reading under the default beta, beta = 1
     (`ROUTE_MARGIN_EXPONENT`, RouteFlips.Gaussian; reversed through Exposure.neg_fresh); `route margin` and
-    `balanced exposure` stay stated. Freshness is the core's (`provenance.core_fresh`)."""
+    `balanced exposure` stay stated; a non-Gaussian init law restates both. Freshness is the core's
+    (`provenance.core_fresh`)."""
     from tensor_engine.assumptions import ROUTE_MARGIN, ROUTE_MARGIN_EXPONENT, SELECTION_EXPOSURE_AT_INIT, Decision
+    from tensor_engine.frontend import ParameterMap
+    from tensor_engine.init_law import InitLaw, stated
     g = Graph()
     x = g.input("x", g.dim("in"), encoding="dense")
     members, n = g.dim("members", base_size=4), g.dim("n", width=1)
@@ -3652,6 +3667,9 @@ def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, ex
     g.loss(g.linear(routed, g.dim("classes"), "readout"))
     if case == "pretrained":
         g.freeze("router", pretrained=True)
+    if case == "mapped":        # the router read through a value-changing map: its draw's entries are not what ranks
+        g.tensors["router"].producer.attrs["parameter_map"] = ParameterMap(1.0, 1.0, lambda v: v + 1,
+                                                                           value_changing=True)
     assumptions = Assumptions(gradient_scale="training" if case == "training" else "init",
                               route_margin_exponent=2 if case == "beta 2" else 1, held_selection=case == "held")
     optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, SPHERE)], "sphere") if (
@@ -3662,3 +3680,6 @@ def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, ex
             [Decision.DERIVED] if expected else [])
     assert (ROUTE_MARGIN in d.stated) == (case not in ("every member", "held", "pretrained"))   # frozen: no flip
     assert BALANCED_EXPOSURE in d.stated
+    if exposure:
+        for law in (InitLaw.UNIFORM, InitLaw.ORTHOGONAL):
+            assert {SELECTION_EXPOSURE_AT_INIT, ROUTE_MARGIN_EXPONENT} <= set(stated(law, d.graph))
