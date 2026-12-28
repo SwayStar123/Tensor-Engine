@@ -191,7 +191,7 @@ RESIDUAL_T_STEPS_LIMIT = Claim(
     name="residual_t_steps_limit",
     used_by=("the training dynamics of the engine's no-norm residual stream at the infinite-width limit (fixed depth L): every "
              "degree-1 average of the program's G-vars and every moment converge, and so does the executed network's "
-             "output along T SGD steps (tests/test_claims_residual_limit.py: Monte Carlo over the limit row map)"),
+             "output along T SGD steps"),
     statement=(
         _TRAIN_NET + " The program of `residual_t_steps_executed`. Hypotheses: act, act' (`dact`) and ℓ' (`dl`) Lipschitz and "
         "act' bounded (tanh with the logistic loss; relu is excluded: act' is not Lipschitz); NOT assumed: act injective or "
@@ -248,8 +248,7 @@ RESIDUAL_T_STEPS_LIMIT = Claim(
 RESIDUAL_STEP_DEPTH_UNIFORM = Claim(
     name="residual_step_depth_uniform",
     used_by=("the depth claim of the engine's SGD rule for the no-norm residual stream: with the multiplier c0 L^-α and hidden learning rate η0 L^(2α-1), "
-             "one SGD step moves the stream x_L by an amount bounded uniformly in L when α = 1 "
-             "(tests/test_claims_residual_limit.py: the bound against the measured change)"),
+             "one SGD step moves the stream x_L by an amount bounded uniformly in L when α = 1"),
     statement=(
         _TRAIN_NET + " Deterministic finite-width estimate plus its probability. Pointwise hypotheses (`Programs.ResNet.Bounds`): "
         "act(0) = 0, |act x − act y| ≤ A|x − y|, |act'| ≤ B_d, |ℓ'| ≤ B_ℓ (relu, tanh with the logistic loss). "

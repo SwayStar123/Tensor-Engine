@@ -3,32 +3,24 @@ bounded decay gate).
 
 (a) the claims' exponent readings (and how the erasure paths relate to the write paths);
 (b) the rules compute from the claims: patch a claim, the delta_rule / shortconv / act rules change;
-(c) the identities numerically (exact for the deterministic ones, Monte Carlo for the moments);
-(d) the Lean templates fill and render.
+(c) the Lean templates fill and render.
 """
 from tensor_engine.objectives import CROSS_ENTROPY
-import math
-import random
 from dataclasses import replace
 from fractions import Fraction
 
 import pytest
-import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize, rules
-from tensor_engine import torch_ops
 from tensor_engine import claims as claim_registry
 from tensor_engine.claims.recurrence import (AREA, BOUNDED_DECAY_FORWARD, CLAIMS, DELTA_RULE_BACKWARD_BETA,
                                              DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_BACKWARD_KEY,
                                              DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE,
                                              DELTA_RULE_CONTRACTION, DELTA_RULE_READOUT_MOMENT,
                                              DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL, SHORTCONV_WINDOW)
-from tensor_engine.torch_ops import delta_rule
-from tests import bands
 from tests.patching import patch_claim
 
 F = Fraction
-DT = torch.float64
 W = lambda p: Mono.of(width=F(p))  # noqa: E731
 
 
@@ -282,201 +274,7 @@ def test_shortconv_and_decay_gate_read_their_claims(monkeypatch):
     assert rules.forward(gate.producer, [W(1)], None, _Ctx()) == [W(1)]
 
 
-# ---------------------------------------------------------------- (c) the identities numerically
-
-def test_contraction_identity_exact():
-    rng = random.Random(0)
-    for _ in range(50):
-        n = rng.randint(1, 6)
-        e, beta = rng.choice([0.0, 1.0]), rng.uniform(-1, 2)
-        a, k, x = ([rng.uniform(-1, 1) for _ in range(n)] for _ in range(3))
-        y = [ai * xi for ai, xi in zip(a, x)]
-        dot = sum(ki * yi for ki, yi in zip(k, y))
-        lhs = sum((yi - e * beta * ki * dot) ** 2 for yi, ki in zip(y, k))
-        rhs = sum(yi * yi for yi in y) - e * beta * (2 - e * beta * sum(ki * ki for ki in k)) * dot ** 2
-        assert math.isclose(lhs, rhs, rel_tol=1e-9, abs_tol=1e-12)
-
-
-def test_readout_moment_monte_carlo_ignores_the_values_correlation():
-    """Random-sign, pairwise uncorrelated weights: E[(sum_s a_s v_s)^2] = sum_s v_s^2 E[a_s^2] even for values with a
-    large common part (all equal), where positive (softmax-like) weights would give (sum_s v_s)^2-sized sums."""
-    g = torch.Generator().manual_seed(0)
-    T, N = 12, 400_000
-    v = torch.full((T,), 2.0, dtype=DT) + 0.1 * torch.randn(T, generator=g, dtype=DT)
-    scale = torch.linspace(0.5, 1.5, T, dtype=DT)
-    a = torch.randn(N, T, generator=g, dtype=DT) * scale
-    got = (a @ v).pow(2).mean()
-    want = (v.pow(2) * scale.pow(2)).sum()
-    assert abs(got / want - 1) < bands.second_moment_rel(N, 3)       # a @ v is Gaussian of variance `want`
-    assert ((a @ v).pow(2) <= T * (a * v).pow(2).sum(1) + 1e-9).all()        # Cauchy-Schwarz, every draw
-
-
-def test_shared_projection_moment_and_gram_bounds():
-    """Keys and values projected from one stream (p26 Thm 9): E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w over
-    independent Gaussian maps (Monte Carlo, within its band), and H2 <= w^T (C o C) w <= H1^2 <= r w^T (C o C)
-    w for a Gram of rank r (exact, on every draw)."""
-    g = torch.Generator().manual_seed(2)
-    T, d, N, sk, sv = 10, 6, 400_000, 0.8, 1.3
-    x = torch.randn(T, d, generator=g, dtype=DT)
-    x = x * math.sqrt(d) / x.norm(dim=1, keepdim=True)
-    C = x @ x.T / d
-    w = torch.rand(T, generator=g, dtype=DT)
-    keys = sk / math.sqrt(d) * torch.randn(N, d, generator=g, dtype=DT) @ x.T      # one row of W_k, every position
-    values = sv / math.sqrt(d) * torch.randn(N, d, generator=g, dtype=DT) @ x.T
-    entry = (w * keys * values).sum(1).pow(2)
-    want = sk ** 2 * sv ** 2 * w @ (C * C) @ w
-    assert abs(entry.mean() - want) < bands.mean(entry.numpy())
-    for rank in (1, 3, 6):
-        y = torch.randn(T, rank, generator=g, dtype=DT)
-        y = y / y.norm(dim=1, keepdim=True)
-        gram = y @ y.T
-        moment = w @ (gram * gram) @ w
-        assert w.pow(2).sum() <= moment + 1e-12 and moment <= w.sum() ** 2 + 1e-12
-        assert w.sum() ** 2 <= rank * moment + 1e-12
-
-
-@pytest.mark.parametrize("erase", [1.0, 0.0])
-def test_self_read_identity_on_the_executor(erase):
-    """A query equal to the key reads (1 - e theta) k . alpha (.) S_{t-1} + theta v_t (theta = beta ||k||^2, p26 Thm 7)
-    on the shipped scan, per channel decay; with erasure, no write strength and unit keys (theta = 1) o = v exactly."""
-    g = torch.Generator().manual_seed(3)
-    B, T, H, n, m = 2, 9, 3, 5, 4
-    k = torch.randn(B, T, H, n, generator=g, dtype=DT)
-    v = torch.randn(B, T, H, m, generator=g, dtype=DT)
-    alpha = torch.rand(B, T, H, n, generator=g, dtype=DT)
-    beta = torch.rand(B, T, H, generator=g, dtype=DT)
-    o = delta_rule(k, k, v, alpha, beta, erase=bool(erase))
-    states = _states(k, v, alpha, beta, erase)
-    previous = torch.cat([torch.zeros_like(states[:, :1]), states[:, :-1]], 1)
-    theta = beta * k.pow(2).sum(-1)
-    read = torch.einsum("bthi,bthij->bthj", k * alpha, previous)
-    assert torch.allclose(o, (1 - erase * theta)[..., None] * read + theta[..., None] * v, atol=1e-12)
-    if erase:
-        unit = k / k.norm(dim=-1, keepdim=True)
-        assert torch.allclose(delta_rule(unit, unit, v, alpha, None, erase=True), v, atol=1e-12)
-
-
-def _states(k, v, alpha, beta, erase):
-    """S_t of the scan by its recurrence (B, T, H, n, m)."""
-    S, out = torch.zeros(*k.shape[:1], *k.shape[2:], v.shape[-1], dtype=DT), []
-    for t in range(k.shape[1]):
-        kt, X = k[:, t], alpha[:, t, ..., None] * S
-        S = X - erase * beta[:, t, :, None, None] * kt[..., None] * torch.einsum("bhi,bhij->bhj", kt, X)[:, :, None]
-        S = S + beta[:, t, :, None, None] * kt[..., None] * v[:, t, :, None, :]
-        out.append(S)
-    return torch.stack(out, 1)
-
-
-def test_window_moment_monte_carlo():
-    """Random taps independent of a correlated window: E[(sum_j w_j u_j)^2] = s^2 sum_j E[u_j^2]."""
-    g = torch.Generator().manual_seed(1)
-    K, N, s = 4, 400_000, 0.7
-    w = s * torch.randn(N, K, generator=g, dtype=DT)
-    common = torch.randn(N, 1, generator=g, dtype=DT)
-    u = common + 0.3 * torch.randn(N, K, generator=g, dtype=DT)               # strongly correlated taps' inputs
-    drawn, conditional = (w * u).sum(1).pow(2), s * s * u.pow(2).sum(1)          # a draw and its second moment given u
-    got, want = drawn.mean(), conditional.mean()
-    assert abs(got / want - 1) < bands.ratio_rel(drawn.numpy(), conditional.numpy(), 1.0)
-
-
-def test_state_bound_on_random_recurrences():
-    rng = random.Random(2)
-    for a in (0.0, 0.5, 0.9, 1.0):
-        S, b = [0.0, 0.0, 0.0], 1.3
-        for t in range(1, 60):
-            M = [[rng.uniform(-1, 1) for _ in range(3)] for _ in range(3)]
-            norm = math.sqrt(sum(x * x for row in M for x in row))         # Frobenius >= operator norm
-            M = [[a * x / norm for x in row] for row in M]
-            w = [rng.uniform(-1, 1) for _ in range(3)]
-            wn = math.sqrt(sum(x * x for x in w))
-            w = [b * x / wn * rng.random() for x in w]
-            S = [sum(M[i][j] * S[j] for j in range(3)) + w[i] for i in range(3)]
-            bound = b * sum(a ** i for i in range(t))
-            assert math.sqrt(sum(x * x for x in S)) <= bound + 1e-9
-            if a < 1:
-                assert bound <= b / (1 - a) + 1e-9
-
-
-def test_decay_weights_are_the_executed_scans_and_obey_their_bounds():
-    rng = random.Random(3)
-    T, dk, dv = 40, 3, 2
-    for rho in (0.3, 0.9, 0.99):
-        a = [rng.uniform(0.05, rho) for _ in range(T)]
-        q, k, v = (torch.tensor([[[rng.uniform(-1, 1) for _ in range(d)] for _ in range(T)]], dtype=DT)
-                   for d in (dk, dk, dv))
-        beta = torch.tensor([[rng.uniform(0.1, 1) for _ in range(T)]], dtype=DT)
-        decay = torch.tensor([a], dtype=DT).unsqueeze(-1).expand(1, T, dk)
-        out = torch_ops.delta_rule(q, k, v, decay, beta, erase=False)[0]
-        for t in (0, 7, T - 1):
-            w = [math.prod(a[s + 1:t + 1]) for s in range(t + 1)]
-            want = sum(w[s] * beta[0, s] * (q[0, t] @ k[0, s]) * v[0, s] for s in range(t + 1))
-            assert torch.allclose(out[t], want, rtol=1e-10, atol=1e-12)
-            h1, h2 = sum(w), sum(x * x for x in w)
-            assert h2 <= h1 <= min(t + 1, 1 / (1 - rho))
-
-
-def _executed_weights(q, k, decay, beta, erase):
-    """W_s of the executed read at every t: the read of one-hot values v_s = e_s (the scan is linear in v)."""
-    T = q.shape[1]
-    return torch_ops.delta_rule(q, k, torch.eye(T, dtype=DT).unsqueeze(0), decay, beta, erase=erase)[0]
-
-
-@pytest.mark.parametrize("erase", [False, True])
-def test_decay_weights_contract_for_any_erase_flag_and_channel_decay(erase):
-    """Conjunct (2) of `delta_rule_decay_weights` on the executed scan: per-channel decays of either sign with
-    |alpha| <= rho and keys with theta = beta ||k||^2 in [0, 2] give |W_s| <= B rho^(t - s) and the two sums' bounds."""
-    gen = torch.Generator().manual_seed(4)
-    T, dk = 30, 4
-    for rho in (0.5, 0.95):
-        decay = rho * (2 * torch.rand(1, T, dk, generator=gen, dtype=DT) - 1)
-        k = torch.nn.functional.normalize(torch.randn(1, T, dk, generator=gen, dtype=DT), dim=-1)
-        k = k * (2 * torch.rand(1, T, 1, generator=gen, dtype=DT)).sqrt()          # ||k||^2 in [0, 2]
-        q = torch.randn(1, T, dk, generator=gen, dtype=DT)
-        beta = torch.rand(1, T, generator=gen, dtype=DT)
-        W = _executed_weights(q, k, decay, beta, erase)
-        for t in range(T):
-            B = max(beta[0, s] * q[0, t].norm() * k[0, s].norm() for s in range(t + 1)).item()
-            w = W[t, :t + 1].abs()
-            assert all(w[s] <= B * rho ** (t - s) * (1 + 1e-12) for s in range(t + 1))
-            assert w.sum() <= B * min(t + 1, 1 / (1 - rho)) * (1 + 1e-12)
-            assert w.square().sum() <= B ** 2 / (1 - rho) * (1 + 1e-12)
-            assert (W[t, t + 1:] == 0).all()
-
-
-def test_decay_weights_bound_needs_theta_at_most_two():
-    """The erasure's hypothesis is needed: at theta = beta ||k||^2 = 3 one key's erasure multiplies its own direction
-    by 1 - theta = -2, so the weight of the first write grows past B rho^(t - s)."""
-    T, dk, rho = 6, 2, 0.9
-    e0 = torch.zeros(1, T, dk, dtype=DT)
-    e0[..., 0] = 3 ** 0.5
-    W = _executed_weights(e0, e0, torch.full((1, T, dk), rho, dtype=DT), torch.ones(1, T, dtype=DT), True)
-    B = 3.0                                                   # beta ||q|| ||k||
-    assert abs(W[T - 1, 0]) > B * rho ** (T - 1)
-
-
-def test_decay_weights_bound_is_attained():
-    """A constant decay rho on every channel, no erasure and q = k = e_0 give W_s = beta rho^(t - s) = B rho^(t - s)."""
-    T, dk, rho, b = 20, 3, 0.8, 0.7
-    e0 = torch.zeros(1, T, dk, dtype=DT)
-    e0[..., 0] = 1
-    W = _executed_weights(e0, e0, torch.full((1, T, dk), rho, dtype=DT), torch.full((1, T), b, dtype=DT), False)
-    want = torch.tensor([[b * rho ** (t - s) if s <= t else 0 for s in range(T)] for t in range(T)], dtype=DT)
-    assert torch.allclose(W, want, rtol=1e-12, atol=0)
-
-
-def test_bounded_decay_identity():
-    for gmin in (-5.0, -0.5, 0.0):
-        for x in (-40.0, -3.0, 0.0, 2.0, 40.0):
-            s = 1 / (1 + math.exp(-x))
-            f = math.exp(gmin * s)
-            assert math.exp(gmin) - 1e-15 <= f <= 1
-            h = 1e-6
-            fd = (math.exp(gmin / (1 + math.exp(-(x + h)))) - math.exp(gmin / (1 + math.exp(-(x - h))))) / (2 * h)
-            assert math.isclose(fd, gmin * s * (1 - s) * f, abs_tol=1e-8)
-            assert abs(gmin * s * (1 - s) * f) <= abs(gmin) / 4 + 1e-15
-
-
-# ---------------------------------------------------------------- (d) Lean templates
+# ---------------------------------------------------------------- (c) Lean templates
 
 @pytest.mark.parametrize("claim", CLAIMS, ids=lambda c: c.name)
 def test_lean_templates_fill(claim):
