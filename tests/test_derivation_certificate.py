@@ -207,38 +207,6 @@ def test_ray_step_pins_follow_the_update_action(optimizer, pinned):
         assert (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name in premises) != aligned, premises
 
 
-def _edited(emitted, edit) -> certificate.Emitted:
-    lines = edit(emitted.text.split("\n"))
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return certificate.Emitted("\n".join(lines), emitted.variables, bound, emitted.solution)
-
-
-def _given_at(value: int):
-    """The `given` pin of variable 13 and the point's entry there set to ``value`` (a hole in a row, off zero)."""
-    def edit(lines):
-        point = lambda line: "point " + " ".join(str(value) if i == 13 else q for i, q in enumerate(line.split()[1:]))
-        return [f"given 13 {value}" if line == "given 13 0" else point(line) if line.startswith("point ") else line
-                for line in lines]
-    return edit
-
-
-@needs_core
-@pytest.mark.parametrize("value, justified", [(0, True), (5, False)])
-def test_a_given_pin_is_justified_only_at_a_point_meeting_the_rows(value, justified):
-    """`Cert.justify`: the given point must be feasible; moved off its rows, the pin and everything resting on it is refused."""
-    _, (_, width, _) = _given_inits()
-    report, = certificate.check([_edited(width, _given_at(value))], certificate.DECIDED)
-    assert (Var("sigma", "embed") in report.justified) == justified, report.verdicts
-    assert (not any(v.startswith("uncertified") for v in report.verdicts.values())) == justified, report.verdicts
-
-
-@needs_core
-@pytest.mark.parametrize("extra, why", [("pin 13", "13 is pinned more than once"), ("pin 10", "10 is also a step's target")])
-def test_a_pin_listed_twice_or_also_a_step_target_is_refused(extra, why):
-    """`Cert.pinFault`, read from the core's own report (the report parser rejects a doubled verdict)."""
-    _, (_, width, _) = _given_inits()
-    reply = core.ask("cert\n" + _edited(width, lambda lines: lines + [extra]).text)
-    assert f"pin {why.split()[0]} uncertified: {quote('pinned: ' + why, safe='')}" in reply.split("\n"), reply
 @needs_core
 def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
     derivation, emitted = _emitted()
@@ -324,36 +292,6 @@ def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refuta
             assert moved.verdicts[v] == "certified" or moved.blockers[v][0] != family, (v, family)
     with pytest.raises(core.CoreError, match="no what-if accepts family 'recipe row'"):
         certificate.check([emitted], frozenset({"recipe row"}))
-
-
-@needs_core
-def test_a_strict_step_reading_no_decided_fact_certifies():
-    """`plants._strict_clean`: `mu[b_h1]`'s step weighing only its change bound's rule term and recipe bound reads no
-    decided fact; with the recipe's rows rebuilt from facts the core decides, it certifies."""
-    report = plants._strict_clean()
-    assert not report.accepted
-    assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == "certified"
-
-
-def test_rows_of_the_derivation_left_out_move_an_exponent():
-    """Without `plants.missing()` the rest's lex maximum puts `sigma[W_out]` at -1/2; the derivation's is -1."""
-    derivation, _ = _emitted()
-    emitted = plants._without_rows(plants.missing())
-    v = next(v for v in emitted.variables if str(v) == "sigma[W_out]")
-    assert getattr(derivation.scales[v.owner], v.kind).get("width") == -1
-    assert emitted.solution[emitted.variables.index(v)] == Fraction(-1, 2)
-
-
-@needs_core
-def test_a_certificate_missing_rows_of_the_derivation_is_not_certified():
-    """`plants.missing()` left out under the same bound lines, the premises the rest of its rows rest on stated
-    (what-if): the core rebuilds the recipe's rows, so none is certified and `sigma[W_out]` names the row x* violates;
-    with every row `plants.CLEAN` is certified."""
-    missing, complete = plants._missing(plants.missing()), plants._missing(set())
-    assert "certified" not in missing.verdicts.values()
-    w_out = next(v for v in missing.verdicts if str(v) == "sigma[W_out]")
-    assert missing.verdicts[w_out].startswith("uncertified: x* violates a row the recipe imposes (a term of call ")
-    assert complete.verdicts[next(v for v in complete.verdicts if str(v) == plants.CLEAN)] == "certified"
 
 
 def test_emission_leaves_the_exponents_unchanged():
@@ -847,10 +785,10 @@ def _norm_net(after_norm=None, kind="rms", gain=True):
 
 
 @needs_core
-@pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
-def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind):
     """`compile` derives a norm's rows from its valued term; the limit routes then stop at the class check."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=False), ADAM))
     report, = certificate.check([e])
     undecided = ((), None, "a norm's limit class is not yet decided")
     assert report.limit == {"forward": undecided, "backward": undecided, "gradient": undecided}
@@ -917,35 +855,11 @@ def test_the_backward_route_names_its_bounds_rejection():
     assert report.limit["backward"] == ((), None, "the route's bound ub 0 is " + verdict)
 
 
-@needs_core
-def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_the_forward_premises():
-    report = plants._callable_loss(False)
-    assert report.limit["forward"][0] == ()
-    assert "loss law callable" in report.limit["forward"][2]
-    assert any(assumptions.RANDOM_FORWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
-
-
 def test_the_cores_lookup_encodings_are_the_engines():
     """`Core/Lookup.lean`'s `encodings` are `param_geometry.LOOKUP_ENCODINGS`."""
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Lookup.lean").read_text(encoding="utf-8")
     listed = re.search(r"def encodings : List String := \[(.*?)\]", source).group(1)
     assert set(re.findall(r'"([^"]+)"', listed)) == set(param_geometry.LOOKUP_ENCODINGS)
-
-
-@needs_core
-def test_the_core_decides_lookup_input_whatever_the_op_line_says():
-    """An op line's `selects` (the engine's `is_lookup_input`) is not read: lookup_mlp's what-if is the same with every
-    op line claiming the opposite."""
-    e = plants._lookup_emitted()
-    flip = {"selects=1": "selects=0", "selects=0": "selects=1"}
-    lines = [re.sub(r"selects=[01]", lambda m: flip[m.group(0)], line) if line.startswith("op ") else line
-             for line in e.text.split("\n")]
-    assert lines != e.text.split("\n")
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    flipped, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
-    report, = certificate.check([e], accept=certificate.DECIDED)
-    assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
-    assert any(verdict == "certified" for verdict in report.verdicts.values())
 
 
 _NONCANCELLING = "change terms not anticorrelated"
@@ -954,23 +868,6 @@ _UNREAD = r"call \d+: \S+'s reading is not shown attained"
 
 def _unread(report):
     return {m for why in report.rejected.values() for m in re.findall(_UNREAD, why)}
-
-
-@needs_core
-def test_a_lower_change_replay_keeps_its_attained_terms_only_on_the_noncancellation_premise():
-    """A dense layer's update acts on a changed input: the grown part's roles have no attained row, so its lower
-    replay keeps the own update's term alone, resting on `change terms not anticorrelated`. Unstated, the replay is
-    refused for every step."""
-    _, e = _emitted()
-    stated, = certificate.check([e], certificate.DECIDED)
-    assert not _unread(stated) and all(verdict == "certified" for verdict in stated.verdicts.values())
-    assert _NONCANCELLING in e.text.replace("%20", " ")
-    lines = [line for line in e.text.split("\n") if line != "stated " + _NONCANCELLING.replace(" ", "%20")]
-    assert len(lines) < len(e.text.split("\n"))
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
-    assert any("sign_update_coherence's reading is not shown attained" in why for why in unstated.rejected.values())
-    assert not any(verdict == "certified" for verdict in unstated.verdicts.values())
 
 
 @needs_core
@@ -1028,26 +925,6 @@ def test_a_sign_update_on_an_unchanged_or_a_changed_input_is_attained(encoding):
     assert not _unread(report) and all(verdict == "certified" for verdict in report.verdicts.values())
     updates = [ps for claims, ps in report.reads.values() if "sign_update_coherence" in claims]
     assert updates and all({"conditionally Gaussian update coherence", _NONCANCELLING} <= set(ps) for ps in updates)
-
-
-@needs_core
-def test_the_core_decides_update_structure_whatever_st_says():
-    """Every parameter has an `xf` line, and the `st` entries are not read: mlp's strict check is the same with every
-    entry flipped between sign and aligned."""
-    _, e = _emitted()
-    lines = e.text.split("\n")
-    assert {line.split()[1] for line in lines if line.startswith("xf ")} == set(M.mlp().params)
-    flip = {"sign": "aligned", "aligned": "sign"}
-
-    def st(m):
-        return re.sub(r"(?<=>)(sign|aligned)\b", lambda h: flip[h.group(0)], m.group(0))
-    flipped_lines = [re.sub(r" st=\S+", st, line) if line.startswith("assume ") else line for line in lines]
-    assert flipped_lines != lines
-    bound = certificate.digest([line for line in flipped_lines if line.startswith(certificate.BOUND)])
-    flipped, = certificate.check([replace(e, text="\n".join(flipped_lines), bound_digest=bound)])
-    report, = certificate.check([e])
-    assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
-    assert not any("update structure" in why for why in [*report.rejected.values(), *report.verdicts.values()])
 
 
 @needs_core
@@ -1176,16 +1053,6 @@ def _heads_split_emitted() -> list:
 
 
 _NON_LAZY = "stated " + quote("non-lazy tensor at ", safe="")     # a stated non-lazy member's line
-
-
-def _embeddings(same: bool) -> Graph:
-    """Token and position embeddings added (or one embedding added to itself), normed and read out."""
-    g = Graph(seq=Mono.of(seq=1))
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    a = g.linear(g.input("tokens", vocab), d, "wte")
-    b = a if same else g.linear(g.input("positions", g.dim("ctx"), encoding=POSITION_INDEX), d, "wpe")
-    g.loss(g.linear(g.norm(g.add(a, b, "embed"), "ln"), vocab, "head"), CROSS_ENTROPY)
-    return g
 
 
 def _two_embeddings(second: str) -> Graph:

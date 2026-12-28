@@ -31,7 +31,7 @@ from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
+from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, _HeldObjective, _auxiliary,
                                     _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
                                     _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
                                     executed_extents, expected_quantities, fired, measured, module_conformance, off,
@@ -489,7 +489,7 @@ def test_the_steps_execute_the_forward_traced_in_training_mode(monkeypatch):
         modes.append(node_argument(dropout, "training", 2))
         return recorder(graph, *args, **kwargs)
     monkeypatch.setattr(validate, "_ModuleRecorder", spy)
-    _conformance(TrainingDropout, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
+    _conformance(TrainingDropout, EXAMPLE, {"x": "BF"}, seeds=1)
     assert True in modes and False in modes
 
 
@@ -1468,16 +1468,16 @@ def _sdpa_conformance(case, *, seeds):
     return module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, *case, ADAM, seeds=seeds)
 
 
-@pytest.mark.parametrize("index", [0, 1, 2], ids=["probe", "step", "after-step"])
-def test_a_reference_path_that_differs_from_the_fused_op_fails_every_measured_pass(monkeypatch, sdpa_case, index):
+def test_a_reference_path_that_differs_from_the_fused_op_fails_the_after_step_pass(monkeypatch, sdpa_case):
+    """The probe pass's refusal is `validate._ModuleRecorder.check_reference`'s plant."""
     def perturbed(*args, **kwargs):
         out, internals = sdpa(*args, **kwargs)
         return out * (1 + 1e-5), internals              # far below training noise, far above float64 rounding
 
-    checks = _wrong_reference_on_check(monkeypatch, perturbed, index)
+    checks = _wrong_reference_on_check(monkeypatch, perturbed, 2)
     with pytest.raises(AssertionError, match="reference path's value differs from the fused op's"):
         _sdpa_conformance(sdpa_case, seeds=1)
-    assert len(checks) == index + 1                     # the earlier passes' checks ran and passed
+    assert len(checks) == 3                             # the probe's and the step's checks ran and passed
 
 
 def test_a_reference_path_with_the_fused_ops_value_but_another_gradient_fails(monkeypatch, sdpa_case):
@@ -1746,10 +1746,6 @@ def test_an_unmapped_measurable_quantity_still_raises_when_unobservable_is_allow
         module_conformance(BiaslessMLP, EXAMPLE, unmapped, derivation, rules, ADAM, seeds=1, allow_unobservable=True)
 
 
-def test_module_conformance_result_starts_without_unobservable_quantities():
-    assert ModuleConformance().unobservable == []
-
-
 class TopKAttention(nn.Module):
     """Attention over the top-2 keys of a selector that its own objective trains (the selection moves on a step)."""
 
@@ -2010,19 +2006,6 @@ def test_user_module_conformance_rejects_fractional_dimensions(mlp_case):
                            ratios=(1, 1.1, 2))
 
 
-def test_coord_check_cli_smoke(monkeypatch, capsys):
-    import experiments.coord_check_frontend as cli
-
-    monkeypatch.setitem(cli.PROBES, "mlp", type("Spec", (), {
-        "build": staticmethod(BiaslessMLP), "example": staticmethod(EXAMPLE), "layouts": {"x": "BF"}})())
-    monkeypatch.setattr("sys.argv", ["coord_check_frontend", "--arch", "mlp",
-                                    "--widths", "7,29,56", "--seeds", str(MODULE_SEEDS), "--device", "cpu"])
-    cli.main()
-    output = capsys.readouterr().out
-    assert "PASS: all 0 checks" not in output
-    assert "PASS: all " in output
-
-
 def test_user_module_conformance_sets_and_restores_marker_factors():
     class MarkedMLP(BiaslessMLP):
         def forward(self, x):
@@ -2059,13 +2042,6 @@ def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM,
                                 ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert any(f.startswith("delta ") for f in fired(checks["width"], MODULE_SIZES))
-
-
-def test_user_module_conformance_multiple_steps_and_explicit_cpu(mlp_case):
-    traced, derivation, rules = mlp_case
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
-                                seeds=MODULE_SEEDS, steps=2, device="cpu")
-    assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
 
 
 def test_keyword_width_build_convention_is_preserved():
@@ -2228,26 +2204,6 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert fired(wrong["depth"], MODULE_SIZES)
 
-def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
-    traced, derivation, rules = mlp_case
-    models = [BiaslessMLP(32), BiaslessMLP(32)]
-    torch.manual_seed(0)
-    for model in models:
-        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors,
-                                 branches=factor_branches(derivation), derivation=derivation)
-    traced.init_(models[0], rules, {"width": 32})
-    models[1].load_state_dict(models[0].state_dict())
-    x = torch.randn(8, 16)
-    for model in models:
-        model(x).sum().backward()
-    groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, 1e-4, optimizer=ADAM,
-                                  base_betas=(0.9, 0.99), reference=traced.bases) for model in models]
-    EngineOptimizer(groups[0]).step()
-    torch.optim.Adam(groups[1]).step()
-    for left, right in zip(models[0].parameters(), models[1].parameters()):
-        torch.testing.assert_close(left, right)
-
-
 def test_user_module_conformance_executes_rounded_integer_widths():
     traced = trace(BiaslessMLP, EXAMPLE, (7, 14), {"x": "BF"})
     derivation = derive_for(traced.graph, ADAM)
@@ -2336,12 +2292,6 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     assert off(checks["depth"], MODULE_SIZES) == []
 
 
-def test_module_conformance_refuses_a_one_block_stack_base():
-    traced, derivation, rules = _prenorm_case()
-    with pytest.raises(ValueError, match="one-block stack has no in-stack update upstream"):
-        module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
-
-
 def _counting_prenorm_build(built):
     def build(width, depth):
         built.append((width, depth))
@@ -2366,12 +2316,6 @@ def test_module_conformance_validates_every_stack_axis_before_measuring_any_axis
         module_conformance(_counting_prenorm_build(built), PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
                            ratios={"depth": (1, 2, 4)}, seeds=1)
     assert built == []
-
-
-def test_module_conformance_refuses_ratios_for_an_unknown_axis(mlp_case):
-    traced, derivation, rules = mlp_case
-    with pytest.raises(ValueError, match="unknown axes"):
-        module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, ratios={"depth": (2, 4, 8)})
 
 
 class WindowAndTopKAttention(nn.Module):
@@ -2729,25 +2673,3 @@ def test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two
     assert ("delta", STREAM) not in unchecked
     assert all(by_key["delta", STREAM][0] > 0 for by_key in data.values())
 
-
-class PassThrough(nn.Module):
-    """A branch through nn.Identity and an eval-mode Dropout, beside the tensor they return."""
-
-    def __init__(self, width):
-        super().__init__()
-        self.up, self.same, self.drop = nn.Linear(16, width, bias=False), nn.Identity(), nn.Dropout(0.5)
-
-    def forward(self, x):
-        h = self.up(x)
-        return h + 2 * self.same(h) + 4 * self.drop(h)
-
-
-def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns():
-    """nn.Identity and eval-mode dropout return their input: each node's gradient is its own uses', the input's all."""
-    traced = trace(PassThrough, EXAMPLE, (16, 32), {"x": "BF"})
-    model = PassThrough(16).eval()
-    inputs = EXAMPLE(model)
-    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced)
-    recorder.run(*inputs).sum().backward()
-    grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
-    assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}

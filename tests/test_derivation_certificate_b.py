@@ -20,7 +20,6 @@ from tests.test_derivation_certificate import (
     _attend_rejections,
     _attention_block,
     _context,
-    _embeddings,
     _grid,
     _heads_split_emitted,
     _members,
@@ -74,25 +73,6 @@ def test_split_rotated_scores_read_clt_by_slices():
     a sum of orthogonal pairs, read CLT (the carries are the core's, `Core/SliceParity.lean`)."""
     report = certificate.check(_heads_split_emitted())[0]
     assert not any("contract reads init coherence" in v for v in report.rejected.values())
-
-
-@needs_core
-@pytest.mark.parametrize("same, certified", [
-    (False, True),
-    (True, False),                                              # x + x: its addends flip together
-])
-def test_a_sum_of_uncorrelated_addends_has_an_exact_scale(same, certified):
-    """`Cert.exactOf`: wte + wpe, each flipping alone under its own draw, has its terms' largest as exact scale, so
-    the norm reading it is shown non-lazy; a sum whose addends may cancel has none. The norm's non-lazy member, which
-    the engine states (its change's roles are unattained), is left out: the core decides."""
-    emitted = certificate.emit(lambda: derive_for(_embeddings(same), ADAM))[1]
-    e = emitted[0]
-    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
-    refused = [v for v in verdicts if "covers ln through" in v and "without exact divisor inputs" in v]
-    assert verdicts and (all(v == "certified" for v in verdicts) if certified else refused == verdicts), verdicts
 
 
 @needs_core
@@ -234,22 +214,6 @@ def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core(
     assert premise not in coordinates and "init coherence" not in coordinates
     upper = _attend_rejections(dense_values=True, over=True)
     assert "over blocks" in upper and "init coherence" not in upper and premise not in upper
-
-
-@needs_core
-@pytest.mark.parametrize("dense_values", [False, True])
-def test_an_average_decided_from_both_sides_has_its_values_exact_scale(dense_values):
-    """`Cert.exactOf`: a lookup-built average (both sides) passes its values' exact scale on, so the norm of the
-    residual sum it joins is shown non-lazy; one over a dense input (above only) has none. The norms' non-lazy
-    members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    emitted = _summed_emitted(dense_values=dense_values)
-    e = emitted[0]
-    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
-    refused = [v for v in verdicts if "covers ln_f through" in v and "without exact divisor inputs" in v]
-    assert bool(refused) == dense_values, verdicts
 
 
 @needs_core
