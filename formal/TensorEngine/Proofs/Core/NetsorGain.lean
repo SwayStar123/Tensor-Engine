@@ -59,50 +59,45 @@ theorem Prog.exec_v_resc0 (κ' η' : ℕ → ℝ) (W : Idx (p.matrices μ) n →
     (i : Fin n) : coord (p.exec p.zeroVec (μ.rescale κ' η') W i) x = coord (p.exec p.zeroVec μ W i) x :=
   (Prog.exec_v_unit (μ := μ.rescale κ' η') (fun _ => 0) W hx i).symm.trans (Prog.exec_v_resc κ' η' _ W hx i)
 
+/-- The factor law at arbitrary row and moment arrays. -/
+theorem Prog.lower_facK (p : Prog) (μ : Model) {b : ℕ} {e tg : ℕ → ℝ} (he : ∀ q, 0 ≤ e q) (htg : ∀ i, 0 ≤ tg i)
+    {u u' m m' : ℕ → ℝ} {ok : ℕ → Bool}
+    (hu : ∀ j < b, ok j = true → u' (p.gStage μ.dOut j) = tg j * u (p.gStage μ.dOut j))
+    (hv : ∀ i < p.vecs.length, u' i = u i) (x : Expr) (h : x.homog b = true)
+    (hp : x.path ok = true) (hb : x.Below b p.vecs.length false) :
+    (p.lower μ.dOut x).eval (μ.scaleκ e) u' m' 0 =
+      x.facK e tg * (p.lower μ.dOut x).eval μ u m 0 := by
+  induction x with
+  | g j => exact hu j (by simpa [Expr.homog] using h) hp
+  | v i => simpa [Prog.lower, Term.eval, Expr.facK] using hv i hb
+  | c q => rfl
+  | lit q => simp [Prog.lower, Term.eval, Expr.facK]
+  | seed | mom _ | vjp _ _ _ _ _ | add _ _ _ _ => simp [Expr.homog] at h
+  | map f y _ =>
+    simp only [Expr.facK, one_mul]
+    exact p.fixed_eval μ (μ.scaleκ e) μ.dOut (x := .map f y) h u m u' m' 0
+  | mul a c ia ic =>
+    simp only [Expr.homog, Expr.path, Bool.and_eq_true] at h hp
+    simp only [Prog.lower, Term.eval, Expr.facK, ia h.1 hp.1 hb.1, ic h.2 hp.2 hb.2]
+    exact mul_mul_mul_comm _ _ _ _
+  | act k y ih =>
+    cases k <;> simp [Expr.homog] at h
+    simp only [Prog.lower, Term.eval, Kernel.fn, Ops.relu_real, Expr.facK, ih h hp hb]
+    rw [← mul_zero (y.facK e tg), ← mul_max_of_nonneg _ _ (Expr.facK_nonneg he htg y)]
+    simp
+
 /-- A homogeneous map reads with its atoms' factors at the model with scaled base constants. -/
 theorem Prog.ev_facK (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ) (W : Idx (p.matrices μ) n → ℝ)
     {b : ℕ} {ok : ℕ → Bool} (hg : ∀ j < b, ok j = true → ∀ x, p.ev p.zeroVec (μ.scaleκ e) W (.g j) x = tg j * p.ev p.zeroVec μ W (.g j) x)
     (htg : ∀ j, 0 ≤ tg j) :
     ∀ {x : Expr}, x.homog b = true → x.path ok = true → x.Below b p.vecs.length false → ∀ i,
       p.ev p.zeroVec (μ.scaleκ e) W x i = x.facK e tg * p.ev p.zeroVec μ W x i := by
-  intro x
-  induction x with
-  | g j =>
-    intro h hp _ i
-    exact hg j (by simpa [Expr.homog] using h) hp i
-  | v i =>
-    intro _ _ hb x
-    simp only [Expr.facK, one_mul]
-    exact Prog.exec_v_resc0 (μ := μ) (μ.scaleκ e).κ μ.η W (Prog.vecs_lt_vectors hb) x
-  | c q =>
-    intro _ _ _ i
-    rfl
-  | lit q =>
-    intro _ _ _ i
-    simp only [Expr.facK, one_mul]
-    rfl
-  | seed | mom _ | vjp _ _ _ _ _ | add _ _ _ _ => intro h; simp [Expr.homog] at h
-  | map f y _ =>
-    intro h _ _ i
-    simp only [Expr.facK, one_mul]
-    exact p.fixed_eval μ (μ.scaleκ e) μ.dOut (x := .map f y) h
-      (coord (p.exec p.zeroVec μ W i)) (coord (p.moments p.zeroVec μ W))
-      (coord (p.exec p.zeroVec (μ.scaleκ e) W i)) (coord (p.moments p.zeroVec (μ.scaleκ e) W)) 0
-  | mul a c ia ic =>
-    intro h hp hb i
-    simp only [Expr.homog, Expr.path, Bool.and_eq_true] at h hp
-    exact (congrArg₂ (· * ·) (ia h.1 hp.1 hb.1 i) (ic h.2 hp.2 hb.2 i)).trans
-      (mul_mul_mul_comm _ _ _ _)
-  | act k y ih =>
-    intro h hp hb i
-    cases k <;> simp [Expr.homog] at h
-    have hf : 0 ≤ y.facK e tg := Expr.facK_nonneg he htg y
-    refine (Prog.ev_act p (μ.scaleκ e) W .relu y i).trans ?_
-    refine Eq.trans (congrArg (Kernel.fn .relu) (ih h hp hb i)) ?_
-    refine Eq.trans ?_ (congrArg (y.facK e tg * ·) (Prog.ev_act p μ W .relu y i).symm)
-    simp only [Kernel.fn, Ops.relu_real]
-    rw [← mul_zero (y.facK e tg), ← mul_max_of_nonneg _ _ hf]
-    simp
+  intro x h hp hb i
+  exact p.lower_facK μ he htg
+    (u := coord (p.exec p.zeroVec μ W i)) (m := coord (p.moments p.zeroVec μ W))
+    (u' := coord (p.exec p.zeroVec (μ.scaleκ e) W i)) (m' := coord (p.moments p.zeroVec (μ.scaleκ e) W))
+    (fun j hj hj' => hg j hj hj' i)
+    (fun j hj => Prog.exec_v_resc0 (μ := μ) (μ.scaleκ e).κ μ.η W (Prog.vecs_lt_vectors hj) i) x h hp hb
 
 /-- G-var `j`'s gain when the base constants scale by `e`: its constant's factor times its input's. -/
 def Prog.gainK (p : Prog) (e : ℕ → ℝ) (j : ℕ) : ℝ :=
