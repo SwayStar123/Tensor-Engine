@@ -22,7 +22,7 @@ from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, FLOORED_DIVIS
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
-from tensor_engine.parameterization import Status
+from tensor_engine.parameterization import Status, factor_branches, require_factor_branch
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
@@ -267,6 +267,24 @@ def test_a_malformed_factor_expression_is_refused_by_its_field(expression, match
     data["factors"]["gain"]["expression"] = expression
     with pytest.raises(ValueError, match=r"factors\.gain\.expression.*" + match):
         load_rules(data)
+
+
+def test_a_factor_s_past_crossovers_round_trip_without_ray_limits():
+    """A factor with no joint-ray domain keeps its floored-divisor crossover: loaded it refuses where live does."""
+    graph = Graph()
+    d_in, n, d_out = graph.dim("in", base_size=16), graph.dim("hidden", base_size=32, width=1), graph.dim("out",
+                                                                                                      base_size=8)
+    h = graph.scale(graph.linear(graph.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled")
+    gained = graph.scale(graph.norm(h, "norm", eps=1e-1), None, "free")
+    graph.loss(graph.linear(gained, d_out, "W_out"), CROSS_ENTROPY)
+    derivation = derive_for(graph, ADAM)
+    assert not derivation.ray_limits and factor_branches(derivation)["free"]
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.factor_branches == factor_branches(derivation)
+    require_factor_branch(loaded.factor_branches, ["free"], {"width": 2})
+    with pytest.raises(DerivationError, match="free: "):
+        require_factor_branch(loaded.factor_branches, ["free"], {"width": 100})
 
 
 def test_a_factor_s_axes_need_their_reference_sizes():

@@ -58,7 +58,7 @@ class LoadedRules:
     factor_verification: dict[str, Verification]    # `verification.verified`, by factor
     base_gains: dict[str, float]            # a unit gauge's: each parameter use's base gain, by op (`base_gains`)
     ray_limits: tuple[RayLimit, ...]
-    factor_branches: dict[str, FactorBranch | Undetermined]
+    factor_branches: dict[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined]   # `factor_branches`
 
 
 def _mono_data(value: Mono) -> dict:
@@ -682,7 +682,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if derivation.ray_limits:
         domains = {"ray_limits": [{"output": limit.output, "growth": _expression(limit.growth), "reason": limit.reason}
                                   for limit in derivation.ray_limits]}
-    branches = factor_branches(derivation) if domains else {}
+    past = {name: branch.past if isinstance(branch, FactorBranch) else branch
+            for name, branch in factor_branches(derivation).items() if not isinstance(branch, Undetermined)}
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, **domains,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
@@ -699,8 +700,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                "level": (Level.UNDETERMINED if isinstance(factor, Undetermined)
                                          else factors[name].level).value,
                                "verification": _links({name: factors[name]}),
-                               **({"past_crossover": [_past_data(c) for c in branches[name].past]}
-                                  if isinstance(branches.get(name), FactorBranch) else {})}
+                               **({"past_crossover": [_past_data(c) for c in past[name]]} if name in past else {})}
                         for name, factor in sorted(derivation.factors.items())}}
 
 
@@ -1033,13 +1033,19 @@ def load_rules(data: Mapping) -> LoadedRules:
     if mismatch := [name for name, items in premises.items()
                     if bool(limits) != any(item.name == EXCLUDED_RULE_DIRECTIONS for item in items)]:
         raise ValueError(f"factors {mismatch}: a restricted factor and its ray_limits must accompany each other")
-    branches = {name: factor if isinstance(factor, Undetermined) else
-                FactorBranch(limits, tuple(map(_load_past, data["factors"][name]["past_crossover"])))
-                for name, factor in factors.items() if limits}
     if differ := sorted(name for name in premises.keys() & result.keys()
                         if premises[name] != result[name].qualified_by):
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
     premises |= {name: rule.qualified_by for name, rule in result.items()}
+    branches = {}
+    for name, factor in factors.items():
+        if isinstance(factor, Undetermined):
+            branches[name] = factor
+            continue
+        if "past_crossover" not in data["factors"][name]:
+            raise ValueError(f"factors.{name}: missing past_crossover")
+        past = tuple(map(_load_past, data["factors"][name]["past_crossover"]))
+        branches[name] = FactorBranch(limits, past) if limits else past
     factor_verification = {name: _load_verification(entry.get("level"), entry.get("verification"), f"factors.{name}",
                                                     undetermined=isinstance(factors[name], Undetermined))
                            for name, entry in data["factors"].items()}

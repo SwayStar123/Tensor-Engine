@@ -229,6 +229,8 @@ LOAD_FAULTS = (
     lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
                                                            "premises": []}}),
     lambda data, p: data.update(base_gains={"fc1": 1.0}),
+    lambda data, p: data["factors"].update({"plant": {"expression": {"kind": "mono", "exponents": {}},
+                                                      "premises": []}}),     # determined, its crossovers missing
 )
 
 
