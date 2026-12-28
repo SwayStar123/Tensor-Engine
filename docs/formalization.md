@@ -1251,6 +1251,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       on the moment `E u₀²` that is no global `PolyJet` (`exp_gate_not_polyJet`) and satisfies it, on nonempty regions;
       Theorem 1 below is its L = 0 case. The rates `dyck_rate_uniform`, `dyck_rate_subpoly` keep polynomial maps
       (`PolyMaps`).
+      `dyck_dichotomy` (S10): under `Admissible`, `LocalJets` and `Dich`, inactive steps have zero pivot and active
+      ones a uniform pivot floor on the region, with a bounded size and one inactivity radius.
+      `dyck_dich_of_zero_iff`: gates whose zero sets ignore the scalars satisfy `Dich`.
       `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
       sample-coefficient clause is not formalised.
       `dyck_schedule_as`: almost sure tracking of the moving centre under every coupling, on schedules whose inverse
