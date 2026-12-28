@@ -934,6 +934,11 @@ namespace TensorEngine.Core.Cert
 #print axioms Derived.uncredited_sound
 #print axioms coefLines_rejected
 #print axioms sweep_least
+#print axioms stepRule_reads
+#print axioms Derived.least_value
+#print axioms otherScale_gs
+#print axioms otherGrad_seeds
+#print axioms epsOf_sized
 
 end TensorEngine.Core.Cert
 

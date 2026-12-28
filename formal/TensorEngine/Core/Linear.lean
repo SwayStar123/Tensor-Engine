@@ -576,13 +576,13 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     noteClaims env c.claims
     let takesA ← holds env c
     let other := if takesA then b else a
-    -- a decided choice between branches that agree is no read; the other's own reads and claims stay (unless the
-    -- read is accepted: noting it is then the weaker charge)
+    -- a decided choice between branches that agree is no read; the other's own reads and claims stay, as its
+    -- evaluation reads them, as if taken (unless the read is accepted: noting it is then the weaker charge)
     let read := c.decided env own
     if !read.isEmpty && !read.all (own.accepts ∘ label) && branchesAgree env a b then
+      let other ← if takesA then b.specialize env own tainted else a.specialize env own tainted
       noteDecided (other.decided env own)
-      -- a term no result keeps reads the claims of the branches it takes, as a kept one does
-      noteClaims env (← if takesA then b.specialize env own tainted else a.specialize env own tainted).claims
+      noteClaims env other.claims
     else noteDecided read
     if takesA then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do

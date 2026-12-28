@@ -6,7 +6,8 @@
    `x*`, its output gradient a stand-in axis, so each term is that gradient times a gain; the tensors' gradients are the
    least values meeting those rows and the loss seeds (`MaxPlus.solve`, `Proofs/Core/MaxPlus.lean`), a stream's ops
    sharing one. A parameter's gradient is its uses' largest. Step: lr, eps and weight decay are read off their claims
-   on the parameter's step reading (`Rules/Step.lean`).
+   on the parameter's step reading (`Rules/Step.lean`); an eps the engine sizes at another reading than the stored
+   gradient (`size_eps`) at the smaller of its gradients at both gradient scales, the second replayed at the other.
 
    A coefficient is certified where its rows give the stated value, every reading is attained with its premises
    stated, every LP variable it reads is settled, its step claims are credited exact and its backward rows' from above
@@ -16,6 +17,7 @@
    objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules. Lean core only. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.MaxPlus
+import TensorEngine.Core.Netsor
 import TensorEngine.Core.Pins
 
 namespace TensorEngine.Core.Cert
@@ -188,6 +190,14 @@ structure Derived where
   premises : List Source := []
   vars : List Nat := []
   ops : List String := []
+  -- the engine may size it at a reading not rebuilt (a step of its run): a stated value off it is open, not refuted
+  runRead : Bool := false
+
+/-- The smaller of two re-derived gradients, resting on both (each exact, so their minimum is). -/
+def Derived.least (a b : Derived) : Derived :=
+  { value := min a.value b.value, rows := (a.rows ++ b.rows).eraseDups, claims := (a.claims ++ b.claims).eraseDups,
+    premises := (a.premises ++ b.premises).eraseDups, vars := (a.vars ++ b.vars).eraseDups,
+    ops := (a.ops ++ b.ops).eraseDups }
 
 /-- The variables the rows of ops `outs` read at `x*`: the parameter and multiplier variables of the ops and of every
     op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the
@@ -277,15 +287,40 @@ def lrOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := d
   let some i := varOf c "mu" p | throw (unbuilt s!"no update variable of {p}")
   stepRule c p [r.entry] (Rules.Step.lr r (c.along (c.lp.at i))) grad { value := 0, vars := [i] }
 
-/-- Parameter `p`'s eps exponent (`Step.eps`) at its gradient. -/
+/-- `c` with its gradients read at its other gradient scale (`gs`): init for training, training for init. -/
+def Cert.otherScale (c : Cert) : Cert :=
+  let gs := if Protocol.str c.assume "gs" "training" == "training" then "init" else "training"
+  { c with assume := c.assume.filter (·.1 != "gs") ++ [("gs", gs)] }
+
+/-- The first loss input whose law is not proved to have a nonzero gradient at every readout (`Netsor.provedLoss`): its
+    seed, which the rows read as attained, may vanish at init. -/
+def unprovedSeed (c : Cert) : Option String :=
+  (c.ops.find? fun g => g.loss && !g.ignored && !Netsor.provedLoss (Protocol.str g.fields "lossLaw" "-")
+    ((Protocol.str g.fields "lossDim" "0").toNat?.getD 0)).map (·.out)
+
+/-- Parameter `p`'s gradient at `c`'s other gradient scale (`Cert.otherScale`): its forward scales and backward rows
+    replayed there. At init, every loss input's law must be proved to keep its seed. -/
+def otherGrad (c : Cert) (p : String) : Checked Derived := do
+  let o := c.otherScale
+  if Protocol.str o.assume "gs" == "init" then
+    if let some t := unprovedSeed c then
+      throw (unbuilt s!"the loss input {t}'s law is not proved to keep its seed at init")
+  let rs := replays o
+  let ss := scales o rs (exacts o)
+  (gradOf o rs ss (sweep o ss) p).mapError (·.prefixed "at the other gradient scale: ")
+
+/-- Parameter `p`'s eps exponent (`Step.eps`) at its gradient; where the engine sizes it at another reading than the
+    stored gradient (`epsSized`: its run's smallest, `size_eps`), at the smaller of its gradients at both scales
+    (`otherGrad`), the readings rebuilt here. -/
 def epsOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
   let r ← readingOf c p
   let some (claim, _) := r.eps | throw ⟨"step reading", s!"{p}'s step reading is undamped, the certificate states an eps"⟩
-  if r.epsSized then throw (unbuilt s!"{p}'s eps is sized at another gradient than the stored one, not rebuilt")
-  stepRule c p [claim] (fun g => do
+  let sized := if r.epsSized then (do pure ((← grad).least (← otherGrad c p))) else grad
+  let d ← stepRule c p [claim] (fun g => do
     match ← Rules.Step.eps r g with
     | some e => pure e
-    | none => throw "undamped") grad { value := 0 }
+    | none => throw "undamped") sized { value := 0 }
+  pure { d with runRead := r.epsSized }
 
 /-- Parameter `p`'s weight-decay exponent (`Step.weightDecay`) at its lr. -/
 def wdOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
@@ -319,7 +354,8 @@ def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (s
   | .error e => some e
   | .ok d =>
     if some d.value != stated then
-      some ⟨"step value", s!"its rows give {d.value}, the certificate states {stated.getD 0}"⟩
+      some (if d.runRead then unbuilt s!"its rebuilt readings give {d.value}, the engine's size {stated.getD 0
+        } reads one not rebuilt" else ⟨"step value", s!"its rows give {d.value}, the certificate states {stated.getD 0}"⟩)
     else match d.vars.find? (!settled.contains ·) with
       | some i => some ((refusal i).prefixed s!"reads variable {i}: ")
       | none => d.uncredited c

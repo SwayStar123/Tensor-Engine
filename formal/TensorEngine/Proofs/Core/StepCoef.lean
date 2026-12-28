@@ -3,7 +3,9 @@
    credited exact and its backward rows' from above, a reading-carried or what-if-accepted claim aside
    (`coefVerdict_sound`, `Derived.uncredited_sound`); a rejected one's report lines are its rejection
    (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
-   (`sweep_least`). Not proved: that the rebuilt rows are the engine's (the generated rules are trusted, as in
+   (`sweep_least`). An eps the engine sizes at another reading is read at the smaller of its gradients at both
+   gradient scales (`epsOf_sized`), the other replayed with only `gs` flipped (`otherScale_gs`) and, at init, every
+   loss law proved to keep its seed (`otherGrad_seeds`). Not proved: that the rebuilt rows are the engine's (the generated rules are trusted, as in
    `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that `vars` lists every variable read, that a row
    which did not rebuild cannot reach a certified gradient (`gradOf` refuses every such row above the parameter's
    uses), nor the claims themselves (`Generated/Credit.lean` credits those). -/
@@ -11,6 +13,8 @@ import TensorEngine.Core.StepCoef
 import TensorEngine.Proofs.Core.MaxPlus
 
 namespace TensorEngine.Core.Cert
+
+open TensorEngine.Rules
 
 /-- A certified coefficient was stated at the derived value, reads only settled variables and has no uncredited
     claim. -/
@@ -75,5 +79,87 @@ theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c 
     ∀ w, MaxPlus.holds (edgesOf (sweep c ss).names (sweep c ss).sent) (seedsOf c (sweep c ss).names) w = true →
       MaxPlus.Below v w :=
   ⟨MaxPlus.solve_holds h, fun _ hw => MaxPlus.solve_least h hw⟩
+
+/-- A step rule that reads the gradient (its probe's power is not 0) is the rule at the rebuilt gradient's value. -/
+theorem stepRule_reads {c : Cert} {p : String} {claims : List String} {rule : Exp → Except String Exp}
+    {grad : Checked Derived} {base d : Derived} {probe : Exp} (h : stepRule c p claims rule grad base = .ok d)
+    (hp : rule [(gradAxis, 1)] = .ok probe) (hg : probe.get gradAxis ≠ 0) :
+    ∃ g e, grad = .ok g ∧ rule (c.along g.value) = .ok e ∧ c.gain 0 e = some d.value := by
+  simp only [stepRule, hp, Except.mapError, bind, Except.bind] at h
+  simp only [show (probe.get gradAxis == 0) = false from by simpa using hg, Bool.false_eq_true, ite_false] at h
+  cases grad with
+  | error _ => simp at h
+  | ok g =>
+    cases he : rule (c.along g.value) with
+    | error _ => simp [he] at h
+    | ok e =>
+      simp only [he, pure, Except.pure] at h
+      cases hv : c.gain 0 e with
+      | none => simp [hv] at h
+      | some v =>
+        cases hs : stepRests c p claims with
+        | error _ => simp [hv, hs] at h
+        | ok _ =>
+          simp only [hv, hs, Except.ok.injEq] at h
+          exact ⟨g, e, rfl, he, by rw [hv, ← h]⟩
+
+/-- The least of two re-derived gradients is the smaller value. -/
+theorem Derived.least_value (a b : Derived) : (a.least b).value = min a.value b.value := rfl
+
+/-- The other scale's certificate reads its gradients at the other gradient scale: init for training, else training. -/
+theorem otherScale_gs (c : Cert) :
+    Protocol.lookupField c.otherScale.assume "gs" =
+      some (if Protocol.str c.assume "gs" "training" == "training" then "init" else "training") := by
+  simp only [Cert.otherScale, Protocol.lookupField, List.find?_append]
+  rw [List.find?_eq_none.mpr (fun x hx => by simpa using (List.mem_filter.mp hx).2)]
+  simp
+
+/-- A gradient re-derived at init rests on loss laws each proved to keep its seed (`Netsor.provedLoss`). -/
+theorem otherGrad_seeds {c : Cert} {p : String} {d : Derived} (h : otherGrad c p = .ok d)
+    (hi : Protocol.str c.otherScale.assume "gs" = "init") :
+    ∀ g ∈ c.ops, g.loss = true → g.ignored = false →
+      Netsor.provedLoss (Protocol.str g.fields "lossLaw" "-") ((Protocol.str g.fields "lossDim" "0").toNat?.getD 0) := by
+  intro g hg hl hn
+  have hs : unprovedSeed c = none := by
+    cases hu : unprovedSeed c with
+    | none => rfl
+    | some t => simp [otherGrad, hi, hu, bind, Except.bind, throw, throwThe, MonadExcept.throw] at h
+  simp only [unprovedSeed, Option.map_eq_none_iff, List.find?_eq_none] at hs
+  simpa [hl, hn] using hs g hg
+
+/-- An eps the engine sizes at another reading than its stored gradient (`epsSized`), where its damping claim reads
+    the gradient: both gradients (stored, and at the other scale) are rebuilt and the eps is its step rule at their
+    smaller value; a stated value off it is open, never refuted (`runRead`). -/
+theorem epsOf_sized {c : Cert} {grad : Checked Derived} {p : String} {d : Derived} {r : Rules.Step.Reading}
+    {claim : String} {power : Rat} {probe : Exp} (hr : readingOf c p = .ok r) (hs : r.epsSized = true)
+    (he : r.eps = some (claim, power)) (hp : Rules.Step.eps r [(gradAxis, 1)] = .ok (some probe))
+    (hg : probe.get gradAxis ≠ 0) (h : epsOf c grad p = .ok d) :
+    ∃ gT gI e, grad = .ok gT ∧ otherGrad c p = .ok gI ∧
+      Rules.Step.eps r (c.along (min gT.value gI.value)) = .ok (some e) ∧ c.gain 0 e = some d.value ∧
+      d.runRead = true := by
+  simp only [epsOf, hr, he, hs, bind, Except.bind, ite_true] at h
+  split at h
+  · simp at h
+  · next s hstep =>
+    simp only [pure, Except.pure, Except.ok.injEq] at h
+    subst h
+    obtain ⟨g, e, hgr, hrule, hgain⟩ := stepRule_reads hstep (by simp [hp]; rfl) hg
+    cases hT : grad with
+    | error _ => simp [hT] at hgr
+    | ok gT =>
+      cases hI : otherGrad c p with
+      | error _ => simp [hT, hI] at hgr
+      | ok gI =>
+        simp only [hT, hI, pure, Except.pure, Except.ok.injEq] at hgr
+        subst hgr
+        cases hx : Rules.Step.eps r (c.along (gT.least gI).value) with
+        | error _ => simp [hx] at hrule
+        | ok o =>
+          cases o with
+          | none => simp [hx] at hrule
+          | some e' =>
+            simp only [hx, pure, Except.pure, Except.ok.injEq] at hrule
+            subst hrule
+            exact ⟨gT, gI, e', rfl, rfl, hx, hgain, rfl⟩
 
 end TensorEngine.Core.Cert

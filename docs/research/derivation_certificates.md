@@ -186,7 +186,9 @@ optimizer passed). `Core/StepCoef.lean` re-derives each and reports `coef ... ce
 - **lr**: the stored update less the entry claim at the gradient (`Rules/Step.lean`); a scale-invariant entry reads no
   backward row.
 - **eps**: the damped claim at the gradient, to the reading's power. No eps row sits in the LP: it is sized at its
-  division from the certified gradient.
+  division from the certified gradient. One the engine sizes at its run's smallest reading (`size_eps`) is read at
+  the smaller of its gradients at both gradient scales, the other replayed with only `gs` flipped (at init, every
+  loss law proved to keep its seed); a stated value off it reads a step reading not rebuilt (open).
 - **wd**: `weight_decay_equilibrium` at ratio 1 and the lr.
 
 Certified: the re-derived value is the stated one, every LP variable read is settled (the prefix-closed step
@@ -195,11 +197,12 @@ the attained readings'; a reading-carried or what-if-accepted claim is exempt, a
 (another value than stated) and `step reading` (an `sx` entry claim reading the gradient at another power than the
 `xf` descriptor's) are refusals; `not implemented` (a refinement the rows do not rebuild: a repeated read's depth sum,
 a bounded copy sum, a manifold, count-reading, weight-relative or non-entrywise step, a step sized at the peak
-gradient, an eps sized at another gradient) and `unstated coefficient` are open: a limitation, never a refutation or a
+gradient, an eps sized at an onset step's reading) and `unstated coefficient` are open: a limitation, never a refutation or a
 value. Trusted beside the boundary above: the `sx` line's damped claim, power and flags (its entry claim is checked
 against `xf`), the op lines' `seed` (the objective's), and that the generated rules are the engine's rows. Debt:
 `Rules/Step.lean` is hand-written over the generated claims, a second source of `calculus.Optimizer`'s lr, eps and
-weight decay; it omits `step_gradient`'s peak and `eps_gradient` (hence the two flags). A certified coefficient's
+weight decay; it omits `step_gradient`'s peak and `eps_gradient` (hence the two flags; the core rebuilds the latter's two
+gradient scales, not its onset steps). A certified coefficient's
 premises are its claims' rests (`Generated/Rests.lean`), each stated. Not certified: the 1 - beta clocks (the SDE
 schedules are outside the solves' LPs).
 
@@ -264,8 +267,8 @@ and two nontrivial class partitions never compose, so a class never outgrows the
 but one flip alone: `Slices.uncorrelated`; `Primitive.sums_operands` or `adds_param` declare it) has exact scale its
 largest term (`Cert.exactOf`; an added zero-init parameter, decided by `GOp.passes` from its kind's forward rule and `law=zero`, leaves its input's; an average decided from both sides, its values' operand's): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
 choice of the inputs' forms (`choices`). A sum whose addends may cancel (x - x) has none. A decided choice between branches that evaluate to the same terms, with no
-effects, is no read; the untaken branch's reads and claims stay (`branchesAgree_eval`: transformer's attend, a count
-the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
+effects, is no read; the untaken branch's reads and claims stay, as if it were taken (`branchesAgree_eval`:
+transformer's attend, a count the axis does not grow; a mean-free broadcast mean in it is none). An averaged count the engine reads coherent rests on `coherent averages` stated
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
 `random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
