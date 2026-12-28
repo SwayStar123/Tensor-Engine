@@ -10,6 +10,7 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.LocalWitness",
     "TensorEngine.Proofs.DyckTracking.MapCont",
     "TensorEngine.Proofs.DyckTracking.Matrices",
+    "TensorEngine.Proofs.DyckTracking.PathWitness",
     "TensorEngine.Proofs.DyckTracking.Reuse",
     "TensorEngine.Proofs.DyckTracking.ReuseWitness",
     "TensorEngine.Proofs.DyckTracking.RootWitness",
@@ -230,6 +231,46 @@ FreeReusable AllRoots.cancelUsage 7 ∧
       AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 4 2 = 1) ∧
     ∀ t, AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 5 t = 0) ∧
   Filter.Tendsto (fun j => AllRoots.cancelUsage.edgeRatio 5 (wideProfile j)) Filter.atTop Filter.atTop
+""",
+)
+
+DYCK_PATH_JETS = Claim(
+    name="dyck_path_jets",
+    used_by="No rule reads it: support of mixed derivatives under reuse",
+    statement=(
+        "For moment-free polynomial-growth Borel gates, a causal projection and compatible shift tables, "
+        "the Gaussian integral of the next input has all directional jets. A nonzero source response jet "
+        "requires a read path. Each occurrence of a zero-valued label consumes one matching derivative."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K L : ℕ}
+  {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage (K+1))
+  {B : PathJet.Table L} {d : BorelFeedback.Row K}
+  {hd_row_projection : BorelFeedback.Row K →L[ℝ] BorelFeedback.Row K}
+  (hd_compatible_shift : PathJet.Compatible hd_usage B d hd_row_projection (xg hd_usage K))
+  (hd_hat_whitener : BorelFeedback.Row K ≃L[ℝ] BorelFeedback.Row K) (c : ℝ),
+  PathJet.HasJets (PathJet.inputMean hd_usage B d hd_row_projection hd_hat_whitener c) ∧
+  ∀ (α : List (Fin L)) (p : PathJet.Knobs L),
+    PathJet.response α (PathJet.inputMean hd_usage B d hd_row_projection hd_hat_whitener c) p = 0 ∨
+    ∃ ls, PathJet.Path hd_usage B d K ls ∧ ∀ i, p.2 i = 0 → ls.count i ≤ α.count i
+""",
+)
+
+DYCK_PATH_JETS_WITNESS = Claim(
+    name="dyck_path_jets_witness",
+    used_by="No rule reads it: the number of occurrences matters",
+    statement=(
+        "A threshold reads a discarded copy. Two links carry one label, and no path uses it only once. "
+        "At zero the first derivative of the Gaussian source response vanishes but the second is positive."),
+    terms=(),
+    lean_identity="""
+FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsage 2) ∧
+  (∀ hd_positive_profile : PosProfile Bool, pivot PathJet.repeatUsage hd_positive_profile 1 = 0) ∧
+  ¬ Function.Injective PathJet.copyRow ∧
+  PathJet.Compatible PathJet.repeatUsage PathJet.twice PathJet.both PathJet.copyRow (xg PathJet.repeatUsage 6) ∧
+  PathJet.HasJets PathJet.repeatMean ∧
+  (¬ ∃ ls, PathJet.Path PathJet.repeatUsage PathJet.twice PathJet.both 6 ls ∧ ∀ i, ls.count i ≤ [0].count i) ∧
+  PathJet.response [0] PathJet.repeatMean 0 = 0 ∧ 0 < PathJet.response [0,0] PathJet.repeatMean 0
 """,
 )
 
@@ -534,6 +575,7 @@ CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CU
           DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_REUSE_REGION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM,
           DYCK_RATE_SUBPOLY, DYCK_FEEDBACK_RATE, DYCK_DICHOTOMY, VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS,
           DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_CONT_MAP_WITNESS, DYCK_LOCAL_JET_WITNESS,
-          DYCK_REUSE_WITNESS, DYCK_REUSE_ZERO, DYCK_REUSE_ZERO_WITNESS)
+          DYCK_REUSE_WITNESS, DYCK_REUSE_ZERO, DYCK_REUSE_ZERO_WITNESS,
+          DYCK_PATH_JETS, DYCK_PATH_JETS_WITNESS)
 
 __all__ = claim_exports(globals())

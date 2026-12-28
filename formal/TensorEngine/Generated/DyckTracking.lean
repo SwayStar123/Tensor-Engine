@@ -5,6 +5,7 @@ import TensorEngine.Proofs.DyckTracking.Fluctuation
 import TensorEngine.Proofs.DyckTracking.LocalWitness
 import TensorEngine.Proofs.DyckTracking.MapCont
 import TensorEngine.Proofs.DyckTracking.Matrices
+import TensorEngine.Proofs.DyckTracking.PathWitness
 import TensorEngine.Proofs.DyckTracking.Reuse
 import TensorEngine.Proofs.DyckTracking.ReuseWitness
 import TensorEngine.Proofs.DyckTracking.RootWitness
@@ -248,5 +249,30 @@ def dyck_reuse_zero_witness_identity : Prop :=
         AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 4 2 = 1) ∧
       ∀ t, AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 5 t = 0) ∧
     Filter.Tendsto (fun j => AllRoots.cancelUsage.edgeRatio 5 (wideProfile j)) Filter.atTop Filter.atTop
+
+/-- For moment-free polynomial-growth Borel gates, a causal projection and compatible shift tables, the Gaussian integral of the next input has all directional jets. A nonzero source response jet requires a read path. Each occurrence of a zero-valued label consumes one matching derivative.
+    Used by: No rule reads it: support of mixed derivatives under reuse. -/
+def dyck_path_jets_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K L : ℕ}
+    {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage (K+1))
+    {B : PathJet.Table L} {d : BorelFeedback.Row K}
+    {hd_row_projection : BorelFeedback.Row K →L[ℝ] BorelFeedback.Row K}
+    (hd_compatible_shift : PathJet.Compatible hd_usage B d hd_row_projection (xg hd_usage K))
+    (hd_hat_whitener : BorelFeedback.Row K ≃L[ℝ] BorelFeedback.Row K) (c : ℝ),
+    PathJet.HasJets (PathJet.inputMean hd_usage B d hd_row_projection hd_hat_whitener c) ∧
+    ∀ (α : List (Fin L)) (p : PathJet.Knobs L),
+      PathJet.response α (PathJet.inputMean hd_usage B d hd_row_projection hd_hat_whitener c) p = 0 ∨
+      ∃ ls, PathJet.Path hd_usage B d K ls ∧ ∀ i, p.2 i = 0 → ls.count i ≤ α.count i
+
+/-- A threshold reads a discarded copy. Two links carry one label, and no path uses it only once. At zero the first derivative of the Gaussian source response vanishes but the second is positive.
+    Used by: No rule reads it: the number of occurrences matters. -/
+def dyck_path_jets_witness_identity : Prop :=
+  FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsage 2) ∧
+    (∀ hd_positive_profile : PosProfile Bool, pivot PathJet.repeatUsage hd_positive_profile 1 = 0) ∧
+    ¬ Function.Injective PathJet.copyRow ∧
+    PathJet.Compatible PathJet.repeatUsage PathJet.twice PathJet.both PathJet.copyRow (xg PathJet.repeatUsage 6) ∧
+    PathJet.HasJets PathJet.repeatMean ∧
+    (¬ ∃ ls, PathJet.Path PathJet.repeatUsage PathJet.twice PathJet.both 6 ls ∧ ∀ i, ls.count i ≤ [0].count i) ∧
+    PathJet.response [0] PathJet.repeatMean 0 = 0 ∧ 0 < PathJet.response [0,0] PathJet.repeatMean 0
 
 end TensorEngine

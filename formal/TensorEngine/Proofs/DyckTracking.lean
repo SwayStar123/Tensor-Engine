@@ -1,5 +1,6 @@
 import TensorEngine.Generated.DyckTracking
 import TensorEngine.Proofs.DyckTracking.DichWitness
+import TensorEngine.Proofs.DyckTracking.PathProducts
 import TensorEngine.Proofs.DyckTracking.ReuseRegion
 import TensorEngine.Proofs.DyckTracking.RmsFit
 import TensorEngine.Proofs.DyckTracking.Theorem
@@ -118,5 +119,20 @@ theorem dyck_reuse_zero_witness_identity_holds : dyck_reuse_zero_witness_identit
 #print axioms DyckTracking.AllRoots.tree_bounds
 #print axioms DyckTracking.AllRoots.reuse_zero_region
 #print axioms DyckTracking.AllRoots.cancel_witness
+
+theorem dyck_path_jets_identity_holds : dyck_path_jets_identity := by
+  intro C _ _ _ M K L U h B d R hc A c
+  obtain ⟨hj, hp⟩ := DyckTracking.PathJet.usage_path_jets h hc A c
+  exact ⟨hj, fun α p => or_iff_not_imp_left.mpr (hp α p)⟩
+
+theorem dyck_path_jets_witness_identity_holds : dyck_path_jets_witness_identity :=
+  DyckTracking.PathJet.repeat_witness
+
+#print axioms DyckTracking.PathJet.usage_path_jets
+#print axioms DyckTracking.PathJet.usage_face
+#print axioms DyckTracking.PathJet.borel_vanish
+#print axioms DyckTracking.PathJet.labelled_bound
+#print axioms DyckTracking.PathJet.usage_refocus
+#print axioms DyckTracking.PathJet.repeat_witness
 
 end TensorEngine

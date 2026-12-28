@@ -27,5 +27,7 @@ namespace TensorEngine
 #print axioms dyck_reuse_witness_identity_holds
 #print axioms dyck_reuse_zero_identity_holds
 #print axioms dyck_reuse_zero_witness_identity_holds
+#print axioms dyck_path_jets_identity_holds
+#print axioms dyck_path_jets_witness_identity_holds
 
 end TensorEngine

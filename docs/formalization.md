@@ -1269,6 +1269,14 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       concentration under these zero pivots are paper-only.
       `dyck_reuse_zero_witness`: a read zero pivot with both retained members read; a later edge ratio
       diverges within the unit region.
+      `dyck_path_jets`: for moment-free polynomial-growth Borel gates, the Gaussian next-input integral
+      on a compatible causal support has all directional derivatives. A nonzero mixed source response
+      requires a syntactic path, counting repeated labels at zero (`usage_face`: all labels on Taylor
+      faces). `dyck_path_jets_witness`: threshold behind a discarded copy, first derivative zero and
+      second positive. `PathJet.usage_refocus` bounds the ratio times the source derivative by the
+      all-root tree sum for fixed Gaussian and compatible tables, opposite source and parameters
+      bounded by their active pairs’ tree sums. The projection and tables are supplied, not derived
+      from the pivots.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.
