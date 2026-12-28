@@ -1133,7 +1133,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
 - 2026-11-07, before any stage ran (drift test): gate 2.1's residual-SE drift test (`verdicts.drift_fixed` /
   `drift_negative` on the seed-mean vertices, 2 df) is replaced by bounds on the drift of the spline argmins
   (`verdicts.optimum_drift`; method, proof, size and power in "Gate 2.1, size and power"). Reason: the coupled-width
-  measurements (`experiments/coupled_widths.py`) found it passing 6.7–7.3 % at nominal 5 % on the toy's loss covariance
+  measurements (`experiments/coupled_optimum.py`) found it passing 6.7–7.3 % at nominal 5 % on the toy's loss covariance
   (a seed moves every width's vertex together, which the residuals do not see). The Engine's and SP's compared seeds run
   seed 1's whole W grid (`budget_runs` W = 4·3·7 per arm and architecture already counts three seeds on seven lrs; μP's
   stay at best ± 1): 144 GPU-h per compared seed for Engine and SP at small (62 at best ± 1).
@@ -1158,13 +1158,13 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     is the user's decision before any stage runs.
 - 2026-11-07, before any stage ran (lack of fit; two reviews): gate 1a.1's lack-of-fit F (pure error pooled
   over widths as if independent; a mixed row's null the noncentral F at λ₀ = n·|b|²/σ², a plug-in) is replaced by a
-  distance-to-null Hotelling test. Reason: the same measurements found the registered design (seed s at every width)
-  correlating a row's widths strongly, so the F rejected ≈ 0 at nominal 0.05 on the law and fired at 0.002–0.39 on
-  n^−0.3 at 32 seeds (findings 2026-11-07). Test (`coord.low_side`, `tested_null`, `lack_of_fit`): per seed z = Qᵀ(y /
-  m_p), m_p the pilot's per-width mean (disjoint seeds), Q the complement of the law's columns T / m_p. With m the true
-  mean, m = Tc + ρ ⊙ m and E z = Qᵀ(ρ ⊙ m / m_p): 0 on an exact law whatever m_p (K = {0}); under `crossover.PATH_MIX`'s
-  family |ρ_w| ≤ b_w, so E z ∈ K' = {Qᵀρ' : |ρ'_w| ≤ b_w (1 + e_w)} whenever m_w / m_p,w ≤ 1 + e_w,
-  e_w the one-sided
+  distance-to-null Hotelling test. Reason: the coupled-design runs (`experiments/coupled_widths.py`) found the
+  registered design (seed s at every width) correlating a row's widths strongly, so the F rejected ≈ 0 at nominal 0.05
+  on the law and fired at 0.002–0.39 on n^−0.3 at 32 seeds (findings 2026-11-07). Test (`coord.low_side`, `tested_null`,
+  `lack_of_fit`): per seed z = Qᵀ(y / m_p), m_p the pilot's per-width mean (disjoint seeds), Q the complement of the
+  law's columns T / m_p. With m the true mean, m = Tc + ρ ⊙ m and E z = Qᵀ(ρ ⊙ m / m_p): 0 on an exact law whatever m_p
+  (K = {0}); under `crossover.PATH_MIX`'s family |ρ_w| ≤ b_w, so E z ∈ K' = {Qᵀρ' : |ρ'_w| ≤ b_w (1 + e_w)} whenever m_w
+  / m_p,w ≤ 1 + e_w, e_w the one-sided
   t_{n_p−1}(1 − γ/W) bound from the pilot (Bonferroni over W widths, probability ≥ 1 − γ, γ = α/2). Given the pilot, z
   is linear in the gate's seeds, so D² = min_{m∈K'} n(z̄ − m)ᵀS⁻¹(z̄ − m) ≤ n(z̄ − E z)ᵀS⁻¹(z̄ − E z) ~ T²(p, n − 1):
   tested at α/2 (α for K = {0}), the level is ≤ α at every covariance (Gaussian seeds the approximation). The first
