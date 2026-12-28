@@ -26,6 +26,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "DyckTracking.polynomial_eval_energy",
     "DyckTracking.reuse_polynomial_floor",
     "DyckTracking.li_polynomial",
+    "DyckTracking.square_floor_witness",
 )
 
 DYCK_PROJECTED_EXPONENTIAL = Claim(

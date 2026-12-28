@@ -1,6 +1,6 @@
 /- A polynomial gate span can be tested on a fixed cube without paying for the Gaussian
    probability of landing there. -/
-import TensorEngine.Proofs.DyckTracking.ReuseDensity
+import TensorEngine.Proofs.DyckTracking.ReuseFloor
 import TensorEngine.Proofs.DyckTracking.ReuseInnovate
 import TensorEngine.Proofs.DyckTracking.ReusePolyEnergy
 
@@ -59,12 +59,11 @@ private lemma innovation_preimage {r Y : ℝ} (hr : 0 ≤ r) (hY : 0 ≤ Y) (hp 
 
 /-- At every profile the inverse Gram floor of a polynomial gate block costs at most a
 polynomial in the size of the preceding prefix. -/
-theorem polynomial_gate_floor (h : FreeReusable U K) (hp : ∀ n : PosProfile C, ∀ j < K, 0 < pivot U n j)
+theorem polynomial_gate_floor (h : FreeReusable U K) (hn₀ : ∃ n : PosProfile C, ∀ j < K, 0 < pivot U n j)
     (hg : RowPolynomial U K) (hk : k < K) :
     ∃ (B : ℝ) (a : ℕ), 0 < B ∧ ∀ n : PosProfile C, GateFloor U k (lawAt U n k) (B * size U k n ^ a)⁻¹ := by
-  let n₀ : PosProfile C := ⟨fun _ => 1, fun _ => Nat.one_pos⟩
-  obtain ⟨r, b, hr, hb, hbox⟩ := gateFloor_box h (gateIndep_of_pivot h (hp n₀)) hk
-  obtain ⟨S, c, hS, hs⟩ := kernel_envelope h hp hk.le hr
+  obtain ⟨⟨r, b, S, c⟩, hr, hb, hbox, hS, hs⟩ := exists_floorStep h hn₀ hk
+  dsimp only at hr hb hbox hS hs
   obtain ⟨D, hD⟩ := block_polynomial hg hk
   obtain ⟨A, hA, hev⟩ := polynomial_eval_energy k D
   let d := D * 2
@@ -94,7 +93,7 @@ theorem polynomial_gate_floor (h : FreeReusable U K) (hp : ∀ n : PosProfile C,
   let F (u : Row k) := ∑ t ∈ classBlock U k w, v t * xg U k t u
   let E := ∫ u, F u ^ 2 ∂lawAt U n k
   have hE : 0 ≤ E := integral_nonneg fun _ => sq_nonneg _
-  have hp' : ∀ j < k, 0 < pivot U n j := fun j hj => hp n j (hj.trans hk)
+  have hp' : ∀ j < k, 0 < pivot U n j := fun j hj => reuse_all_profiles h hn₀.choose_spec n j (hj.trans hk)
   obtain ⟨p, hdeg, he⟩ := hD n v w
   have hid : E = ∫ z, (MvPolynomial.eval z p) ^ 2 ∂stdPi k := by
     have hint (i j) : Integrable (fun u => xg U k i u * xg U k j u) (lawAt U n k) := by

@@ -1,6 +1,6 @@
 /- Quantitative nondegeneracy on the Dyck region under matrix reuse. -/
-import TensorEngine.Proofs.DyckTracking.ReuseFloor
 import TensorEngine.Proofs.DyckTracking.ReusePoly
+import TensorEngine.Proofs.DyckTracking.ReuseWitness
 import TensorEngine.Proofs.DyckTracking.Uniform
 
 open MeasureTheory Finset Real
@@ -194,7 +194,7 @@ private lemma ctl_massCap : Ctl ρ (massCap U K) := by
 
 /-- Each step multiplies the preceding inverse floor by at most a polynomial in that floor
 and the radius. -/
-private lemma polynomial_prefix (h : FreeReusable U K) (hp : ∀ n : PosProfile C, ∀ j < K, 0 < pivot U n j)
+private lemma polynomial_prefix (h : FreeReusable U K) (hn₀ : ∃ n : PosProfile C, ∀ j < K, 0 < pivot U n j)
     (hg : RowPolynomial U K) : ∀ k ≤ K, ∃ F, Ctl ρ F ∧ ∀ R, FamilyFloor U K R k (F R)⁻¹ := by
   intro k hk
   induction k with
@@ -203,7 +203,7 @@ private lemma polynomial_prefix (h : FreeReusable U K) (hp : ∀ n : PosProfile 
   | succ k ih =>
     have hk' : k < K := hk
     obtain ⟨F, hf, H⟩ := ih hk'.le
-    obtain ⟨B, a, hB, hfloor⟩ := polynomial_gate_floor h hp hg hk'
+    obtain ⟨B, a, hB, hfloor⟩ := polynomial_gate_floor h hn₀ hg hk'
     let G (R : ℝ) := B * (massCap U K R * F R)^a
     have hG : Ctl ρ G := (Ctl.const ρ B).mul radius_one
       ((ctl_massCap.mul radius_one hf).pow radius_one a)
@@ -232,13 +232,23 @@ the radius, even with repeated orientations. -/
 theorem reuse_polynomial_floor (h : FreeReusable U K)
     (hn₀ : ∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) (hg : RowPolynomial U K) :
     ∃ (B : ℝ) (a : ℕ), 0 < B ∧ ∀ R : ℝ, RegionFloor U K R (B * (1 + max R 0)^a)⁻¹ := by
-  obtain ⟨F, ⟨B, a, hB, hf⟩, H⟩ := polynomial_prefix h (reuse_all_profiles h hn₀.choose_spec) hg K le_rfl
+  obtain ⟨F, ⟨B, a, hB, hf⟩, H⟩ := polynomial_prefix h hn₀ hg K le_rfl
   refine ⟨1+B, a, by positivity, fun R => ?_⟩
   have hf0 : 0 < F R := inv_pos.mp (H R).pos
   have hle : F R ≤ (1+B) * (1 + max R 0)^a :=
     ((le_abs_self _).trans (hf R)).trans (mul_le_mul_of_nonneg_right
       (le_add_of_nonneg_left zero_le_one) (pow_nonneg (zero_le_one.trans (radius_one R)) _))
   exact ((H R).weaken (inv_pos.mpr (hf0.trans_le hle)) (inv_anti₀ hf0 hle)).region h hn₀
+
+/-- The gate z₁² gives a positive fourth pivot with both 1 and z₁ retained in the forward block. -/
+theorem square_floor_witness :
+    FreeReusable squareUsage 4 ∧ RowPolynomial squareUsage 4 ∧
+    (∀ n : PosProfile Bool, (∀ j < 4, 0 < pivot squareUsage n j) ∧
+      squareUsage.skeleton.keep (moving squareUsage n) 3
+        (cls squareUsage.skeleton.mat squareUsage.skeleton.tr 3) = {0, 2}) ∧
+    ∃ (B : ℝ) (a : ℕ), 0 < B ∧ ∀ R : ℝ, RegionFloor squareUsage 4 R (B * (1 + max R 0)^a)⁻¹ :=
+  ⟨square_reusable, square_polynomial, fun n => ⟨square_positive n, square_keep n⟩,
+    reuse_polynomial_floor square_reusable ⟨⟨fun _ => 1, fun _ => Nat.one_pos⟩, square_positive _⟩ square_polynomial⟩
 
 end Polynomial
 

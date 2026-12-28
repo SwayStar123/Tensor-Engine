@@ -29,5 +29,6 @@ namespace TensorEngine
 #print axioms DyckTracking.polynomial_eval_energy
 #print axioms DyckTracking.reuse_polynomial_floor
 #print axioms DyckTracking.li_polynomial
+#print axioms DyckTracking.square_floor_witness
 
 end TensorEngine
