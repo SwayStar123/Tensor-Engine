@@ -113,7 +113,7 @@ private lemma stepRow_clip (hk : k < K) :
   rw [limLaw_clip hk.le, lawAt_eq_limLaw]
   exact stepRow_congr_inp _ (inp_clip_stage hk)
 
-private lemma zRow_clip {m : ℕ} (hm : m ≤ K) :
+lemma zRow_clip {m : ℕ} (hm : m ≤ K) :
     zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m = rowAt U n m := by
   induction m with
   | zero => rfl
@@ -129,11 +129,11 @@ private lemma cholStar_clip {m : ℕ} (hm : m ≤ K) {a : ℕ} (ha : a < m) (s :
   simp only [popGram]
   rw [inp_clippedFrozen_eq (j := m) (hc.trans_lt (ha.trans_le hm)), inp_clippedFrozen_eq (j := m) (hd.trans_lt (ha.trans_le hm))]
 
-private lemma zHat_clip {m : ℕ} (hm : m ≤ K) {j : ℕ} (hj : j < m) :
+lemma zHat_clip {m : ℕ} (hm : m ≤ K) {j : ℕ} (hj : j < m) :
     zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m j = hatAt U n m j :=
   funext fun ξ => sum_congr rfl fun s _ => congrArg (· * ξ s) (cholStar_clip hm hj s)
 
-private lemma xRow_clip {m : ℕ} (hm : m ≤ K) {t : ℕ} (ht : t < K) :
+lemma xRow_clip {m : ℕ} (hm : m ≤ K) {t : ℕ} (ht : t < K) :
     xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t = xAt U n m t := by
   funext ξ
   simp only [xAt, xRow]
@@ -151,7 +151,7 @@ private lemma testClass : TestClass U.skeleton.mat U.skeleton.tr (moving U n).σ
   polyClass (measurable_clippedFrozen h.borel) (polynomial_clippedFrozen (h.growth n))
 
 omit h in
-private lemma gamma_cls {a b : ℕ} (hab : cls U.skeleton.mat U.skeleton.tr a = cls U.skeleton.mat U.skeleton.tr b) :
+lemma gamma_cls {a b : ℕ} (hab : cls U.skeleton.mat U.skeleton.tr a = cls U.skeleton.mat U.skeleton.tr b) :
     (moving U n).γ a = (moving U n).γ b := by
   obtain ⟨hm, ht⟩ := (cls_eq_iff U.skeleton.mat U.skeleton.tr).1 hab
   change U.edgeRatio a n = U.edgeRatio b n
@@ -234,7 +234,7 @@ section Reusable
 variable (h : FreeReusable U K)
 include h
 
-private lemma hatCov_eq (hk : k ≤ K) {i j : Fin k}
+lemma hatCov_eq (hk : k ≤ K) {i j : Fin k}
     (hij : cls U.skeleton.mat U.skeleton.tr i = cls U.skeleton.mat U.skeleton.tr j) :
     (hatMat U n k * (hatMat U n k)ᵀ) i j = ∫ ξ, xAt U n k i ξ * xAt U n k j ξ ∂stdPi k := by
   have hT := testClass (n := n) h
@@ -379,7 +379,7 @@ private lemma integral_hat_xAt (hkm : k ≤ m) (hmK : m ≤ K) (hk : k < K) {j :
   exact Finset.measurable_sum _ fun s _ => (measurable_pi_apply s).const_mul _
 
 /-- One row decomposes as Ż_k = Σ_t b_t x_t over the earlier opposite uses, with the normal equations in the hats. -/
-private lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
+lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
     ∃ b : oppIdx U.skeleton.mat U.skeleton.tr k → ℝ,
       (∀ ξ : Fin m → ℝ, rowAt U n m ξ ⟨k, hkm⟩ = hatAt U n m k ξ + ∑ t, b t * xAt U n m t.1 ξ) ∧
       ∀ t' : oppIdx U.skeleton.mat U.skeleton.tr k,
