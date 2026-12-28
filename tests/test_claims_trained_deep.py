@@ -14,6 +14,8 @@ Adam (`EngineOptimizer`) with the engine's derived parameterization (`derive_for
 """
 from __future__ import annotations
 
+from functools import cache
+
 import numpy as np
 import pytest
 
@@ -76,13 +78,15 @@ def _measure(n, L, alpha, seeds=2, steps=3, tied=False):
         net = PrenormStack(n, L, alpha, seed, tied=tied)
         dec = net.decomposition(net.train(steps))
         P = [db[2] for db in dec["db"]]
-        diag = sum(mean_square(p) for p in P)
-        rows.append({"sL": mean_square(dec["sL"]), "s_avg": np.mean([mean_square(s) for s in dec["s"]]),
-                     "xL": mean_square(dec["xL"]), "s_max": max(mean_square(s) for s in dec["s"]),
+        prop_ms = [mean_square(p) for p in P]
+        diag = sum(prop_ms)
+        stream_ms = [mean_square(s) for s in dec["s"]]
+        rows.append({"sL": mean_square(dec["sL"]), "s_avg": np.mean(stream_ms),
+                     "xL": mean_square(dec["xL"]), "s_max": max(stream_ms),
                      "x_max": max(mean_square(x) for x in dec["x"]),
                      "db0": np.mean([mean_square(db[0]) for db in dec["db"]]),
                      "db1": np.mean([mean_square(db[1]) for db in dec["db"]]),
-                     "db2": np.mean([mean_square(p) for p in P]),
+                     "db2": np.mean(prop_ms),
                      "cross": (mean_square(sum(P)) - diag) / diag})
     return rows
 
@@ -93,8 +97,9 @@ def test_trained_stack_has_the_engine_exponents(alpha):
     blocks and final), the base-point stream and the blocks' prop changes are O(1) in width and in depth; the blocks' own
     (shared, local) changes are O(1) at alpha = 1 and O(L^-1) in mean square at alpha = 1/2."""
     widths, depths = (32, 64, 128), (2, 4, 8, 16)
-    by_w = [_measure(n, 4, alpha, seeds=SEEDS) for n in widths]
-    by_d = [_measure(64, L, alpha, seeds=SEEDS) for L in depths]
+    measure = cache(lambda n, L: _measure(n, L, alpha, seeds=SEEDS))  # the sweeps share (64, 4)
+    by_w = [measure(n, 4) for n in widths]
+    by_d = [measure(64, L) for L in depths]
     keys = ("sL", "s_avg", "xL", "db2", "s_max", "x_max", "db0", "db1")
     tests = len(keys) * 2                                       # one banded slope per key and axis
 
