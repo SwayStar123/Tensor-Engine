@@ -40,7 +40,8 @@ lemma polyBounded_norm_rowOf (hk : k ≤ K) : PolyBounded fun z : Row k => ‖ro
     have hlast : PolyBounded fun z : Row (k + 1) => z (Fin.last k) + yangShift U n k (rowOf U n k (Fin.init z)) := by
       refine PolyBounded.add ⟨1, 1, fun z => ?_⟩ (PolyBounded.comp_norm (polyBounded_yangShift h hk') hinit)
       simpa using (norm_le_pi_norm z (Fin.last k)).trans (le_add_of_nonneg_left zero_le_one)
-    refine PolyBounded.of_abs_le (PolyBounded.add hinit (PolyBounded.of_abs_le hlast fun z => (abs_abs _).le)) fun z => ?_
+    refine PolyBounded.of_abs_le
+      (PolyBounded.add hinit (PolyBounded.of_abs_le hlast fun z => (abs_abs _).le)) fun z => ?_
     rw [rowOf_succ, abs_norm]
     exact (Limits.norm_snoc_le _ _).trans (le_abs_self _)
 

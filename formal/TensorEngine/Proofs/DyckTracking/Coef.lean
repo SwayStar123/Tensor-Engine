@@ -136,7 +136,8 @@ lemma sum_abs_hatCoef_le (h : FreeReusable U K) (hk : k < K) {Λ D : ℝ} (hΛ :
     (hΓ : ∀ t ≤ k, popGram (moving U n).σ (frz U n) (lawAt U n k) t t ≤ Λ)
     (hDp : ∀ j < k, 1 ≤ D * √(pivot U n j)) : ∑ a, |hatCoef U n k a| ≤ (1 + D * (1 + Λ)) ^ k := by
   have hL2 := population_inp_memLp h.borel (h.growth n) hk
-  have eL : cholRec (cls U.skeleton.mat U.skeleton.tr) (popGram (moving U n).σ (frz U n) (lawAt U n k)) = cholAt U n k := by
+  have eL : cholRec (cls U.skeleton.mat U.skeleton.tr) (popGram (moving U n).σ (frz U n) (lawAt U n k))
+      = cholAt U n k := by
     simp only [cholAt, cholStar]
     rw [lawAt_eq_limLaw]
   set S := U.skeleton.keep (moving U n) k (cls U.skeleton.mat U.skeleton.tr k) with hS

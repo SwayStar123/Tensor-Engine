@@ -3,7 +3,7 @@
 import Mathlib.Algebra.MvPolynomial.Funext
 import Mathlib.RingTheory.MvPolynomial.Basic
 import Mathlib.Topology.Algebra.MvPolynomial
-import TensorEngine.Proofs.DyckTracking.GramFloor
+import TensorEngine.Proofs.GramFloor
 import TensorEngine.Proofs.Programs.Defs
 import TensorEngine.Proofs.Programs.GaussianGrowth
 

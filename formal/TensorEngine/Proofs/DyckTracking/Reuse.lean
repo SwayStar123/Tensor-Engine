@@ -135,7 +135,8 @@ lemma yangBound_step (hk : k < K) (H : HatCtl U N ρ k) (hY : YangBound U N ρ k
     rw [pow_mul, ← mul_pow]
     refine pow_le_pow_left₀ (by positivity) ?_ k
     nlinarith [one_le_pow₀ (n := cy) hρ0]
-  calc yangW U (N i) k t ≤ U.edgeRatio k (N i) * (Bd * ρ i ^ cd * A * ((1 + Λ0) ^ k * budget U (N i) k t (touched U k))) :=
+  calc yangW U (N i) k t ≤ U.edgeRatio k (N i) *
+        (Bd * ρ i ^ cd * A * ((1 + Λ0) ^ k * budget U (N i) k t (touched U k))) :=
         hw ▸ mul_le_mul_of_nonneg_left (hyang.trans (mul_le_mul_of_nonneg_left hbud (by positivity))) hγ
     _ = (Bd * ρ i ^ cd * A * (1 + Λ0) ^ k) * (U.edgeRatio k (N i) * budget U (N i) k t (touched U k)) := by ring
     _ = (Bd * ρ i ^ cd * A * (1 + Λ0) ^ k) * U.refocusSum (N i) k t := by rw [budget_close ht]

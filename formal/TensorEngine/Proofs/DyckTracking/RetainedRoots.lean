@@ -210,14 +210,14 @@ theorem reuse_zero_region (h : FreeReusable U K) (hl : ∀ j < K, PolyLip (gate�
     ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ), ∀ k < K,
       Normal U n K k (retainedLink U n K k) ∧
         ∀ t, |retainedLink U n K k t| ≤ B * ∑ r ∈ U.partners k, U.refocusSum n k r := by
-  let Λ := 1 + ∑ j ∈ range K, ∑ t ∈ range j, Fintype.card (Refocusing U j t) * max R 0
+  let Λ := massCap U K R
   have hp (k) (hk : k < K) : ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ),
       Normal U n K k (retainedLink U n K k) ∧
         ∀ t, |retainedLink U n K k t| ≤ B * ∑ r ∈ U.partners k, U.refocusSum n k r := by
     obtain ⟨A, p, hA, ha⟩ := tree_bounds h hl k hk
     obtain ⟨D, hd, he⟩ := reduce_bound h hk
     have hΛ : 0 ≤ Λ := by
-      unfold Λ
+      unfold Λ massCap
       positivity
     refine ⟨D * (A * Λ ^ p), by positivity, fun n hn => ?_⟩
     obtain ⟨b, hb, hbo⟩ := ha n

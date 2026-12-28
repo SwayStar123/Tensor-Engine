@@ -38,7 +38,7 @@ lemma edgeRatio_budget_le {k t : ℕ} (hk : k < K) (ht : U.Opp t k) (n : PosProf
       have := refocusSum_le_size (U := U) (n := n) (k := K) (hk'.trans_lt hk) ho.1
       linarith [profFloor_le_one n (U.skeleton.outputClass k')]) ht le_rfl (edgeRatio_mul_profFloor n k)
 
-/-- A parametrised test `F` read through the chain `G` of class `a`: at a matching cube parameter within `d` of the centre,
+/-- A test `F` read through the chain `G` of class `a`: at a matching cube parameter within `d` of the centre,
 the average of `F` over a sample is within the summed local errors and `p * Cb * d` of its population average at the
 centre. -/
 def SlotTest (K : ℕ) (R : WithTop ℝ) (E : FitData U N p) (ix : ι) (a : C) (k : ℕ) (G : ∀ j, Row j → Jet p)

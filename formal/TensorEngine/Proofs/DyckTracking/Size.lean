@@ -16,6 +16,10 @@ variable {C : Type} [DecidableEq C] {M L : ℕ} (U : Usage C M L)
 def refocusMass (k : ℕ) (n : PosProfile C) : ℝ :=
   1 + ∑ j ∈ range k, ∑ t ∈ range j, U.refocusSum n j t
 
+/-- One plus the number of refocusing trees ending before `k` times the nonnegative radius. -/
+def massCap (k : ℕ) (R : ℝ) : ℝ :=
+  1 + ∑ j ∈ range k, ∑ t ∈ range j, Fintype.card (Refocusing U j t) * max R 0
+
 /-- The smallest positive pivot among the first k, capped at one. -/
 def pivotFloor (k : ℕ) (n : PosProfile C) : ℝ :=
   (insert 1 (((range k).filter fun j => 0 < pivot U n j).image (pivot U n))).min' (insert_nonempty _ _)

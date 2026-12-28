@@ -88,7 +88,8 @@ lemma gapPoly_nonneg {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1)
   have hρ := h1 ix
   have hBj := hB j
   unfold gapPoly
-  exact mul_nonneg (by positivity) (gapCoef_nonneg _ ((σ m).gcoef_nonneg a (by positivity)) (hV j) (by positivity) (by positivity))
+  exact mul_nonneg (by positivity)
+    (gapCoef_nonneg _ ((σ m).gcoef_nonneg a (by positivity)) (hV j) (by positivity) (by positivity))
 
 lemma stepPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1) → FitData.PkgBounds L) (k : Fin K) (ix : ι) :
     stepPoly E σ k ix ≤ polyBound E σ V ix := by
@@ -96,7 +97,8 @@ lemma stepPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1) �
     gapPoly_nonneg h1 hB hV σ m a j ix))
   exact single_le_sum (f := fun k : Fin K => stepPoly E σ k ix) (fun k _ => stepPoly_nonneg h1 hB σ k ix) (mem_univ k)
 
-lemma gapPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1) → FitData.PkgBounds L) (m : Fin (K + 1)) (a : TestIdx L)
+lemma gapPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1) → FitData.PkgBounds L) (m : Fin (K + 1))
+    (a : TestIdx L)
     {j : ℕ} (hj : j < m) (ix : ι) : gapPoly E σ V m a j ix ≤ polyBound E σ V ix := by
   refine le_trans ?_ (le_add_of_nonneg_left (sum_nonneg fun k _ => stepPoly_nonneg h1 hB σ k ix))
   have h3 := single_le_sum (f := fun j => gapPoly E σ V m a j ix) (fun j _ => gapPoly_nonneg h1 hB hV σ m a j ix)
@@ -156,7 +158,8 @@ lemma gapErr_nonneg (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ℕ 
   split_ifs with hm
   · have hρ := h1 ix
     have := hB j
-    exact div_nonneg (mul_nonneg (gapCoef_nonneg _ ((ch.pkg m hm.1).gcoef_nonneg a (by positivity)) (hV j) (by positivity) (by positivity)) hT)
+    exact div_nonneg (mul_nonneg
+        (gapCoef_nonneg _ ((ch.pkg m hm.1).gcoef_nonneg a (by positivity)) (hV j) (by positivity) (by positivity)) hT)
       (Real.sqrt_nonneg _)
   · exact le_rfl
 

@@ -6,7 +6,7 @@ open MeasureTheory Finset
 
 noncomputable section
 
-namespace TensorEngine.DyckTracking
+namespace TensorEngine
 
 /-- A positive definite quadratic form on a finite-dimensional space is bounded below by a multiple of the squared
 Euclidean norm. -/
@@ -128,4 +128,4 @@ lemma exists_pos_le_fin {κ : Type} [Fintype κ] (f : κ → ℝ) (hf : ∀ a, 0
   obtain ⟨a₀, -, h0⟩ := univ.exists_min_image f univ_nonempty
   exact ⟨f a₀, hf a₀, fun a => h0 a (mem_univ a)⟩
 
-end TensorEngine.DyckTracking
+end TensorEngine
