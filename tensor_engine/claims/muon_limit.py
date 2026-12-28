@@ -136,8 +136,7 @@ _HYPS_TEXT = ("Hypotheses: act, act' (dact), ℓ' (dl) Lipschitz; act' bounded (
               "(`continuousAt_nzExec`). For ε0 > 0 there is no condition on the limit; for ε0 = 0, τ*_w > 0 holds under "
               "`muon_mlp_t_steps_pivots`. The hypothesis `0 < ε0 ∨ τ*_w > 0` cannot be removed "
               "(`muon_tau_alternative_needed`: one witness, the squared loss with target 0, one step, f*_0 = 0 and "
-              "τ*_0 = 0, satisfies every other hypothesis at ε0 = 0 and conclusion (3) fails there; regression check: "
-              "tests/test_claims_muon_limit.py::test_tau_condition_is_needed_at_eps0_zero). NO "
+              "τ*_0 = 0, satisfies every other hypothesis at ε0 = 0 and conclusion (3) fails there). NO "
               "pivot, injectivity or nondegeneracy condition, any μ and η (act = silu, not injective, is checked against "
               "the shipped optimizer).")
 
