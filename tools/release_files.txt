@@ -1811,6 +1811,7 @@ formal/TensorEngine/Proofs/DyckTracking/AcCalc.lean
 formal/TensorEngine/Proofs/DyckTracking/ActLeb.lean
 formal/TensorEngine/Proofs/DyckTracking/Active.lean
 formal/TensorEngine/Proofs/DyckTracking/Affine.lean
+formal/TensorEngine/Proofs/DyckTracking/AllRoots.lean
 formal/TensorEngine/Proofs/DyckTracking/Avoid.lean
 formal/TensorEngine/Proofs/DyckTracking/BackwardChain.lean
 formal/TensorEngine/Proofs/DyckTracking/Bounds.lean
@@ -1891,14 +1892,18 @@ formal/TensorEngine/Proofs/DyckTracking/Prime.lean
 formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
+formal/TensorEngine/Proofs/DyckTracking/RetainedRoots.lean
 formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseLeast.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseMean.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseRegion.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/RmsFit.lean
+formal/TensorEngine/Proofs/DyckTracking/RootBounds.lean
+formal/TensorEngine/Proofs/DyckTracking/RootWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Scalars.lean
 formal/TensorEngine/Proofs/DyckTracking/Sched.lean
+formal/TensorEngine/Proofs/DyckTracking/ShiftBox.lean
 formal/TensorEngine/Proofs/DyckTracking/Size.lean
 formal/TensorEngine/Proofs/DyckTracking/Skip.lean
 formal/TensorEngine/Proofs/DyckTracking/Smoothing.lean
