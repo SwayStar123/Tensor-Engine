@@ -32,6 +32,7 @@ import torch
 FORMAL = Path(__file__).resolve().parent.parent / "formal"
 TOL = 1e-12
 LAKE = shutil.which("lake")
+BUILD_LOCK = FORMAL / ".lake" / "build.lock"     # held by every build of this checkout (`lake`)
 LEAN_SKIP_REASON = "Lean toolchain (lake) not installed"
 requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
 
@@ -49,7 +50,7 @@ def lake(*args: str, timeout: float | None = None) -> subprocess.CompletedProces
     object files) by an OS lock under `formal/.lake`, released if the process dies; `timeout` bounds the lock wait and the run each."""
     if args[0] == "build":
         (FORMAL / ".lake").mkdir(exist_ok=True)
-        lock = filelock.FileLock(FORMAL / ".lake" / "build.lock", timeout=-1 if timeout is None else timeout)
+        lock = filelock.FileLock(BUILD_LOCK, timeout=-1 if timeout is None else timeout)
     else:
         lock = contextlib.nullcontext()
     with lock:
@@ -93,7 +94,7 @@ def run_exe(exe: Path, lines: list[str], timeout: float = 300) -> list[str]:
     """Feed `lines` to the executable (one query per line); one output line per query."""
     out = subprocess.run([str(exe)], input="\n".join(lines) + "\n", capture_output=True, text=True,
                          encoding="utf-8", timeout=timeout)
-    assert out.returncode == 0, out.stderr
+    assert out.returncode == 0, (out.returncode, out.stderr[-4000:])     # a negative code: killed by that signal
     answers = out.stdout.splitlines()
     assert len(answers) == len(lines), (len(answers), len(lines), out.stdout[-2000:])
     return answers

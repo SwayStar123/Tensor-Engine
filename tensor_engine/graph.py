@@ -4,7 +4,7 @@ The graph records *what* each op does to scales, not its numerical values. A
 `Dim` says how a feature dimension grows with the scaling axes (``width`` for
 hidden sizes, nothing for fixed sizes such as vocabulary or input features). A
 tensor has a tuple of feature dims, e.g. ``(heads, head_dim)``. Batch and
-sequence positions are fixed-size and implicit.
+sequence positions are implicit (no dim); how they grow is declared on `Graph` (``seq``, ``positions``) and in `sde`.
 
 Parameters get no roles or names that carry meaning: an "embedding", "hidden" or
 "readout" matrix is just a linear op whose input and output dims happen to be
@@ -21,6 +21,7 @@ import math
 import weakref
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
+from collections import Counter
 from collections.abc import Callable
 from typing import Any, Union
 
@@ -506,6 +507,11 @@ class Graph:
         self.base_depths: dict[str, int] = {}
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
         self.init_constants: dict[str, float] = {}      # a traced "const" base init's value (`Param.init_constant`)
+        self.geometry_memo = None       # `param_geometry`'s reading of this graph (a `rule_memo.OnceMemo`)
+
+    def __getstate__(self) -> dict:
+        """A copy or pickle carries no memo."""
+        return {**self.__dict__, "geometry_memo": None}
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, built_gcd: int | None = None, **axes: Number) -> Dim:
@@ -1034,6 +1040,77 @@ class Graph:
     def free_scales(self) -> list[Op]:
         """Ops carrying a multiplier the engine must derive (``factor=None``)."""
         return [op for op in self.ops if op.is_free_scale]
+
+    def factor_interior(self) -> frozenset[str]:
+        """The tensors whose value depends on where a free multiplier (`free_scales`) is written: those its factor moves
+        past, through parameter-free ops exactly positively homogeneous of degree one in them (`Rescaling.homogeneous`,
+        no premise on the slot), reading them against no O(1) reference (a regime read), each the tensor's only reader
+        (e.g. q . k before a logit multiplier, g q before the product). A parameter's use stops it (`factor_absorbers`),
+        as does another free multiplier: the two would trade without limit, so the outputs between them keep their O(1)
+        rows as the gauge."""
+        return self._factor_walk(frozenset())[0]
+
+    def factor_absorbers(self, zero: set[str]) -> dict[str, tuple[str, str]]:
+        """Per free multiplier (by output), the parameter its factor moves into and that parameter's use's output, where
+        the `factor_interior` walk back from it is one path (no product it could split over) ending at such a use: an op
+        exactly homogeneous of degree one in a parameter with no other use and a free, nonzero init (not held,
+        `fixed_inits`, pretrained or in ``zero``). The factor and that init then trade (alpha (W x) = (alpha W) x): the
+        output's O(1) init row is only their gauge."""
+        return self._factor_walk(frozenset(zero))[1]
+
+    def _factor_walk(self, zero: frozenset) -> tuple[frozenset[str], dict[str, tuple[str, str]]]:
+        from .primitives import of
+        from .primitives.base import PARAM
+        from .rulelang import semantics
+        ends = {id(t) for t in (*self.loss_inputs, *self.return_inputs)}
+        readers: dict[int, list[tuple[Op, int]]] = {}
+        for op in self.ops:
+            for i, t in enumerate(op.inputs):
+                readers.setdefault(id(t), []).append((op, i))
+        uses = Counter(op.param.name for op in self.ops if op.param is not None)
+        held = self.fixed_inits | set(zero)
+
+        def exact(op: Op) -> tuple:         # the slots op's output is exactly degree-one homogeneous in, read plainly
+            p = of(op)
+            rescaling = p.rescaling(op)
+            regime = {r.input_index for r in semantics.regime_reads(p.rule_set, op)} if p.rule_set else set()
+            return tuple(s for s in rescaling.homogeneous if not rescaling.stated.get(s)
+                         and (s == PARAM or s not in regime and op.inputs.count(op.inputs[s]) == 1))
+
+        def passes(op: Op) -> tuple[int, ...]:       # the input slots a factor moves through op along
+            return () if op.param is not None else exact(op)
+
+        def absorbs(op: Op) -> bool:
+            return (op.param is not None and not op.is_free_scale and PARAM in exact(op) and uses[op.param.name] == 1
+                    and op.param.name not in held and not op.param.pretrained)
+
+        def alone(t: Tensor) -> list[tuple[Op, int]] | None:
+            found = readers.get(id(t), [])
+            return found if id(t) not in ends and len(found) == 1 else None
+
+        interior: set[str] = set()
+        absorbers: dict[str, tuple[str, str]] = {}
+        for op in self.free_scales:
+            t, moved = op.output, []
+            while (read := alone(t)) and read[0][1] in passes(read[0][0]) and not read[0][0].is_free_scale:
+                moved.append(t.name)
+                t = read[0][0].output
+            if not (read and read[0][0].is_free_scale and read[0][1] in passes(read[0][0])):
+                interior.update(moved)
+            stack, found, branched = [op.inputs[i] for i in passes(op)], [], len(passes(op)) > 1
+            while stack:
+                t = stack.pop()
+                if t.producer is None or t.producer.is_free_scale or not alone(t):
+                    continue
+                if slots := passes(t.producer):
+                    interior.add(t.name)
+                    stack += [t.producer.inputs[i] for i in slots]
+                    branched |= len(slots) > 1
+                elif absorbs(t.producer):
+                    found.append((t.producer.param.name, t.name))
+            if found and not branched:
+                absorbers[op.output.name], = found
+        return frozenset(interior), absorbers
 
 
 def graph_inputs(ts) -> list[Tensor]:

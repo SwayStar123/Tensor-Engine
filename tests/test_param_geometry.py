@@ -1,19 +1,21 @@
 """Parameter geometry (`param_geometry`) and geometry-keyed optimizer assignments (`calculus.Assignment`)."""
 from dataclasses import replace
+from copy import deepcopy
 from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize
+from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, core, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import Assignment, Manifold
 from tensor_engine.compounding import exponents
 from tensor_engine.errors import DerivationError
 from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, NGPT
 from tensor_engine.graph import along_scale
-from tensor_engine.param_geometry import (ParamGeometry, both_fans_grow, is_class_readout, is_matrix, param_geometry,
-                                         reads_ids)
+from tensor_engine.param_geometry import (ParamGeometry, _param_geometry, both_fans_grow, is_class_readout, is_matrix,
+                                         param_geometry, reads_ids)
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from tensor_engine.model_zoo import models as M
@@ -369,3 +371,30 @@ def test_projected_uses_per_example_read_the_recorded_batch():
     assert embed.lookup_only and embed.uses == Mono.of(t=1)
     assert embed.uses_per_example == along_scale(param_geometry(g)["embed"].uses_per_example, rates) == Mono()
     assert embed.read_fan_in == Mono()
+
+
+def _tie(g: Graph) -> None:
+    g.tie_depth("W_q")
+
+
+def _reread(g: Graph) -> None:
+    """An in-place edit of one op's attributes."""
+    op = next(op for op in g.ops if op.param is not None)
+    op.attrs["uses"] = Mono.of(width=2)
+
+
+@pytest.mark.parametrize("make, edit", [(M.deep_transformer, _tie), (moe_block, _reread)])
+def test_cached_reading_agrees_with_a_fresh_one_and_follows_graph_edits(make, edit, monkeypatch):
+    g = make()
+    first = param_geometry(g)
+    assert param_geometry(g) == first == _param_geometry(g)
+    assert g.geometry_memo.hits == 1
+    assert deepcopy(g).geometry_memo is None
+    edit(g)
+    edited = param_geometry(g)
+    assert edited == _param_geometry(g) != first
+    assert g.geometry_memo.hits == 1
+    monkeypatch.setattr(core, "_LIB", None)        # the same graph, already read with the core
+    without = param_geometry(g)
+    assert without == _param_geometry(g) != edited
+    assert all(geometry.gradient_support is None for geometry in without.values())

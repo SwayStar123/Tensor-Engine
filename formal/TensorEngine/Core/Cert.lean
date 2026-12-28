@@ -352,7 +352,7 @@ def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Ex
   let some outs := outs.mapM id | return Option.none
   let terms := (outs.flatMap (·.1)).eraseDups
   -- a sum's terms may cancel (x - x) unless its addends are uncorrelated
-  if terms.isEmpty || ((g.addends || terms.length > 1) && !c.uncorrelatedSum j g) then return Option.none
+  if terms.isEmpty || ((g.joins || terms.length > 1) && !c.uncorrelatedSum j g) then return Option.none
   pure (some (terms, (ps ++ outs.flatMap (·.2)).eraseDups))
 
 /-- Each op output's exact scale, in graph order. -/
@@ -395,7 +395,7 @@ def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : Li
 def lazyData (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Checked (List Lazy) := do
   let inputs ← inputExacts ex g
   -- every call of the op at its inputs' forward variables (those at other points are the reruns' to rebuild)
-  let calls := (List.range c.calls.length).filter fun k => (c.calls[k]?).any fun call => call.op == j &&
+  let calls := (List.range c.calls.size).filter fun k => (c.calls[k]?).any fun call => call.op == j &&
     match fieldsOf c k call with
     | .ok (g, f, _) => match unboundKey c g call.fn f with
       | .ok none => true
@@ -447,6 +447,20 @@ def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
     -- an empty change with a dropped part is a lower bound, not no change: `uncovered` leaves the op a gap
     if l.own.isEmpty && !l.reruns.any (·.dropped) then noChange c rs j g l
   pure ls
+
+/-- Each op's `lazyOf`, by index. -/
+def lazyTable (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : Array (Checked (List Lazy)) :=
+  (c.ops.mapIdx (lazyOf c rs ex)).toArray
+
+/-- The table at the exact scales, built on its first lazy read; a settle and a report each share one. -/
+def lazyThunk (c : Cert) (rs : List Replay) : Thunk (Array (Checked (List Lazy))) :=
+  Thunk.mk fun _ => lazyTable c rs (exacts c)
+
+/-- `lazyOf c rs (exacts c)` read from its table `t` at an op (`tableRead_eq`: the same at every op). -/
+def tableRead (c : Cert) (rs : List Replay) (t : Thunk (Array (Checked (List Lazy)))) : LazyRead :=
+  fun _ j g => match t.get[j]? with
+    | some ls => ls
+    | Option.none => lazyOf c rs (exacts c) j g
 
 /-- The op outputs shown covered by the non-laziness desideratum, where the derivation enables it. -/
 def covered (c : Cert) (rs : List Replay) : List String :=
@@ -574,13 +588,16 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry := (assessment
 
 def lowerCall (c : Cert) : Lower := fun k call => replay c k call Option.none true
 
-def checkRow (c : Cert) (rs : List Replay) (r : Row) (w : Why) : Checked Read :=
+/-- Row `r`'s check; `t` is `lazyThunk c rs`, which a caller checking many rows shares. -/
+def checkRow (c : Cert) (rs : List Replay) (r : Row) (w : Why) (t := lazyThunk c rs) : Checked Read :=
   if readsMinimum c r.form then throw (Rejection.other "a row reads an exact minimum, which no justification may")
-  else rowCheck (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs r w
+  else rowCheck (lowerCall c) (tableRead c rs t) c rs r w
 
-/-- Row `r`'s rejection (`none`: justified with Lean-credited claims, or of a family the what-if accepts). -/
-def rowError (c : Cert) (replays : List Replay) (r : Row) (w : Why) : Option Rejection :=
-  match checkRow c replays r w with
+/-- Row `r`'s rejection (`none`: justified with Lean-credited claims, or of a family the what-if accepts); `t` as in
+    `checkRow`. -/
+def rowError (c : Cert) (replays : List Replay) (r : Row) (w : Why) (t := lazyThunk c replays) :
+    Option Rejection :=
+  match checkRow c replays r w t with
   | .ok read => uncredited c w read
   | .error e => if c.accepts e.family then Option.none else some e
 
@@ -590,8 +607,8 @@ def rowError (c : Cert) (replays : List Replay) (r : Row) (w : Why) : Option Rej
 variable of a capped kind: its bound `x ≤ 0` and, for each op owning it, the terms in its kind's channels (own and
 emitted) and the requires of the op's calls reading every input as the recipe does (`recipeCall`), in every channel its
 kind's rows are built from (`callChannels`). The graph fixes such a call but for what the engine decides (an attained
-update): the certificate's calls supply that, the strict check refuses it. Also: a mapped parameter's step bound. Not
-rebuilt, so refused: a variable of another kind than these and the free ones (a trained stream read `T`; an exact minimum `M` is read by
+update): the certificate's calls supply that, the strict check refuses it. Also: a mapped parameter's step bound, and a refusal of each variable
+the graph has and the certificate lacks (`lacking`, `absent`). Not rebuilt, so refused: a variable of another kind than these and the free ones (a trained stream read `T`; an exact minimum `M` is read by
 no replay, as `fieldsOf` refuses a call field naming one), an exactly
 unit tensor, an op whose forward reads are split, and in the strict check an op with a copy axis (its deviations are
 decided). -/
@@ -601,34 +618,36 @@ def entries (c : Cert) (rs : List Replay) : List Entry :=
   let desiderata := (desideratumEntries c rs).filter fun e => match e with
     | .error why => !c.accepts why.family
     | .ok _ => true
+  -- what the op lines alone show missing leads, so it is the reason named
+  let lacking := ((lacking c).filter fun why => !c.accepts why.family).map .error
+  let absent := ((absent c rs).filter fun why => !c.accepts why.family).map .error
   let refused := c.ops.filterMap fun g => (refusedOp c g).map .error
   let ss := scales c rs (exacts c)
-  let byVar := (List.range c.vars.length).flatMap fun i => match c.vars[i]? with
+  let byVar := (List.range c.vars.size).flatMap fun i => match c.vars[i]? with
     | some (kind, _) =>
       if capped kind then varEntries (lowerCall c) c rs ss i kind
       else if free kind || c.accepts s!"kind {kind}" then []
       else [.error ⟨s!"kind {kind}", s!"variable {i} is of kind {kind}, whose rows the checker does not rebuild"⟩]
     | Option.none => []
-  desiderata ++ refused ++ byVar ++ c.ops.flatMap fun g => if g.mapped then mappedEntries c g else []
+  lacking ++ desiderata ++ absent ++ refused ++ byVar ++ c.ops.flatMap fun g => if g.mapped then mappedEntries c g else []
 
 /-- The rows the recipe imposes on the bound graph, each with what it is; or the first reason one is not rebuilt. -/
 def required (c : Cert) (rs : List Replay) : Checked (List (String × Row)) := (entries c rs).mapM id
 
 /-! ### The report -/
 
-def replays (c : Cert) : List Replay := (List.range c.calls.length).zipWith (replay c) c.calls
+def replays (c : Cert) : List Replay := (List.range c.calls.size).zipWith (replay c) c.calls.toList
 
-/-- Why `x*` is not shown to satisfy every row the recipe imposes (`none`: it is). -/
-def unmet (c : Cert) : Option Rejection :=
-  match required c (replays c) with
+/-- Why `x*` is not shown to satisfy every row the recipe imposes (`none`: it is); `rs` is `replays c`. -/
+def unmet (c : Cert) (rs := replays c) : Option Rejection :=
+  match required c rs with
   | .error e => some (e.prefixed "the recipe's rows are not rebuilt: ")
   | .ok rows => (rows.find? fun (_, r) => !decide (Solver.eval r.form c.lp.at ≤ r.bound)).map fun (what, _) =>
     ⟨"recipe row", s!"x* violates a row the recipe imposes ({what})"⟩
 
-/-- Each row's rejection (`none`: justified). -/
-def errors (c : Cert) : List (Option Rejection) :=
-  let rs := replays c
-  (c.lp.rows.zip c.whys).map fun (r, w) => rowError c rs r w
+/-- Each row's rejection (`none`: justified); `rs` is `replays c`, `t` as in `checkRow`. -/
+def errors (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Option Rejection) :=
+  (c.lp.rows.zip c.whys).map fun (r, w) => rowError c rs r w t
 
 def solvePremises (c : Cert) (rs : List Replay) : List Source :=
   let members := assessments c rs
@@ -636,28 +655,32 @@ def solvePremises (c : Cert) (rs : List Replay) : List Source :=
   let scaled := (scalePremises c rs ex (members.flatMap (·.roots))).map fun premise => ({ premise } : Source)
   (members.flatMap (·.assumed) ++ scaled ++ divisorPremises (lowerCall c) c rs ex).eraseDups
 
-/-- The disjunctions a proof may split on (`splits`). -/
-def splitsOf (c : Cert) (rs : List Replay) : List (List Row) := splits (fun _ => lazyOf c rs (exacts c)) c rs
+/-- The disjunctions a proof may split on (`splits`); `t` as in `checkRow`. -/
+def splitsOf (c : Cert) (rs : List Replay) (t := lazyThunk c rs) : List (List Row) := splits (tableRead c rs t) c rs
 
 /-- The claims the rows `rows` read (with the disjunctions `used` their proofs split on) and the stated premises they
-rest on. -/
-def readsFrom (c : Cert) (rs : List Replay) (solve : List Source) (rows used : List Nat) : Read :=
+rest on; `t` as in `checkRow`. -/
+def readsFrom (c : Cert) (rs : List Replay) (solve : List Source) (rows used : List Nat) (t := lazyThunk c rs) :
+    Read :=
   let read := rows.filterMap fun i => match c.lp.rows[i]?, c.whys[i]? with
-    | some r, some w => (checkRow c rs r w).toOption
+    | some r, some w => (checkRow c rs r w t).toOption
     | _, _ => Option.none
-  let unions := used.eraseDups.filterMap
-    fun d => ((matched (fun _ => lazyOf c rs (exacts c)) c rs).getD d Option.none).map (·.2)
+  let unions := if used.isEmpty then [] else
+    let ms := matched (tableRead c rs t) c rs
+    used.eraseDups.filterMap fun d => (ms.getD d Option.none).map (·.2)
   let read := read ++ unions
   ((read.flatMap (·.1)).eraseDups, (solve ++ read.flatMap (·.2.1)).eraseDups, read.all (·.2.2))
 
 /-- Coefficient `k`'s reads: those of the rows its steps' duals weigh and the disjunctions its proofs split on. -/
-def readsOf (c : Cert) (rs : List Replay) (solve : List Source) (k : Nat) (ds := splitsOf c rs) : Read :=
+def readsOf (c : Cert) (rs : List Replay) (solve : List Source) (k : Nat) (ds := splitsOf c rs)
+    (t := lazyThunk c rs) : Read :=
   let steps := closure c ds k
   readsFrom c rs solve (steps.flatMap (c.stepRows ds))
-    (steps.flatMap fun j => (c.proofAt j).elim [] (·.used (ds.length + 2)))
+    (steps.flatMap fun j => (c.proofAt j).elim [] (·.used (ds.length + 2))) t
 
 /-- Bound `j`'s reads: those of the rows its multipliers weigh and the disjunctions its proof splits on. -/
-def readsOfUb (c : Cert) (rs : List Replay) (solve : List Source) (j : Nat) (ds := splitsOf c rs) : Read :=
-  readsFrom c rs solve (c.ubRows ds j) (((c.ubs[j]?).map fun (_, p) => p.used (ds.length + 2)).getD [])
+def readsOfUb (c : Cert) (rs : List Replay) (solve : List Source) (j : Nat) (ds := splitsOf c rs)
+    (t := lazyThunk c rs) : Read :=
+  readsFrom c rs solve (c.ubRows ds j) (((c.ubs[j]?).map fun (_, p) => p.used (ds.length + 2)).getD []) t
 
 end TensorEngine.Core.Cert

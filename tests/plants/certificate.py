@@ -10,12 +10,13 @@ from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_TRAINING_GRADIENT_SUM,
-                                       GAUSSIAN_INIT_DRAWS, RANDOM_BACKWARD_INDEPENDENCE, GradientScale)
+                                       GAUSSIAN_INIT_DRAWS, RANDOM_BACKWARD_INDEPENDENCE, GradientScale,
+                                       non_lazy_tensor)
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
-from tensor_engine.objectives import MSE, Objective
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tests.plants import Plant
 from tools.derivation_certificate import knocked_reports
 
@@ -35,7 +36,7 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
 
 LIMITS = "limit forward - planted\nlimit backward - planted\nlimit gradient - planted\n"
 OK = ("ok rows 1 1 graph g\nassume %2D\nindep -\n" + LIMITS + "covered -\n"
-      "0 0 certified 0 fragment - - -")
+      "0 0 certified 0 fragment - - - -")
 UNEMITTED = frozenset({"unemitted"})
 BLOCKED = ("ok rows 1 1 graph g\nassume %2D\nindep -\n" + LIMITS + "covered -\n"
            "0 0 uncertified: planted\nblocker 0 unemitted open")
@@ -141,7 +142,7 @@ def _uncertified(name, reason: str = ""):
     """A reading: the exponent ``name`` (or the one ``name()`` gives) uncertified, its verdict naming ``reason``."""
     def read(report) -> bool:
         verdict = _verdict(report, name() if callable(name) else name)
-        return verdict != "certified" and reason in verdict
+        return verdict.startswith("uncertified") and reason in verdict
     return read
 
 
@@ -164,7 +165,7 @@ def _strict_clean_lines() -> list[str]:
     return _pin(_lines(), _index(CLEAN), _v("Dshared[b_h1]"))
 
 
-CONTROL = "bad row\nsolve\n0 0 certified 0 fragment - - -\x00tail"
+CONTROL = "bad row\nsolve\n0 0 certified 0 fragment - - - -\x00tail"
 
 
 def _unemitted_lines() -> list[str]:
@@ -457,7 +458,7 @@ def _input_below_its_change(below: bool = True):
 
 
 BOUNDED = "step 0 0:1\nub 0:1 L -\npoint 3 0"        # one upper bound, on a form whose value at x* is 3
-BOUND_OK = OK + "\nub 0 certified 3 syntactic - - -"
+BOUND_OK = OK + "\nub 0 certified 3 syntactic - - - -"
 
 
 def _routed(reply: str) -> str:
@@ -591,18 +592,178 @@ def _calls_in(lines: list[str], pattern: str, replacement) -> list[str]:
     return [re.sub(pattern, replacement, line) if line.startswith("call ") else line for line in lines]
 
 
-def _swap_steps(lines: list[str]) -> list[str]:
-    steps = [i for i, line in enumerate(lines) if line.startswith("step ")]
-    out = list(lines)
-    out[steps[0]], out[steps[1]] = lines[steps[1]], lines[steps[0]]
-    return out
+def _dropped_changes():
+    """Mlp's certificate from an engine whose `solve._bound_var` makes no change variable of h1, checked strictly."""
+    made = solve._bound_var
+
+    def lossy(ctx, terms, var, *rest, **options):
+        return None if var.kind.startswith("D") and var.owner == "h1" else made(ctx, terms, var, *rest, **options)
+    with mock.patch.object(solve, "_bound_var", lossy):
+        return certificate.check([certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]])[0]
 
 
-def _reordered() -> list[str]:
-    """The first two steps swapped, and the bound order with them."""
-    lines = _swap_steps(_lines())
-    order = ",".join(line.split()[1] for line in _of(lines, "step "))
-    return [f"order {order}" if line.startswith("order ") else line for line in lines]
+@cache
+def _frozen() -> certificate.Emitted:
+    """The certificate of mlp with W_h1 frozen: no update scale of it."""
+    graph = M.mlp()
+    graph.freeze("W_h1")
+    return certificate.emit(lambda: derive_for(graph, ADAM))[1][0]
+
+
+def _relabelled(old: str = "", new: str = ""):
+    """`_frozen` with ``old`` replaced by ``new`` in its op lines (a frozen parameter read as trained, a zero start as
+    drawn), checked strictly as a derivation whose bound lines these are."""
+    lines = [line.replace(old, new) if old and line.startswith("op ") else line for line in _frozen().text.split("\n")]
+    return certificate.check([certificate.rebound(_frozen(), lines)])[0]
+
+
+@cache
+def _joined(how: str) -> certificate.Emitted:
+    """Two lookups' outputs joined into a normed sum: a bare ``"add"``, an interpolation (``"lerp"``), or one output
+    added to itself (``"self"``)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    a = g.linear(g.input("x", g.dim("in")), d, "wa")
+    b = g.linear(g.input("y", g.dim("in2")), d, "wb")
+    s = g.lerp(a, b, "s", "fac") if how == "lerp" else g.add(a, a if how == "self" else b, "s")
+    g.loss(g.linear(g.norm(s, "ln"), g.dim("out"), "head"), CROSS_ENTROPY)
+    return certificate.emit(lambda: derive_for(g, ADAM))[1][0]
+
+
+def _sum(how: str):
+    """`_joined`'s derivation without its stated non-laziness of the norm, checked strictly: its row rests on the
+    core's coverage alone."""
+    e = _joined(how)
+    premise = "stated " + rulecheck_fields.token(non_lazy_tensor("ln").name)
+    return certificate.check([certificate.rebound(e, [line for line in e.text.split("\n") if line != premise])])[0]
+
+
+def _declared(field: str = ""):
+    """The self-sum's certificate with ``field`` sent on the sum's op line (the core decides what an op adds)."""
+    e = _joined("self")
+    lines = [line + field if line.startswith("op ") and " out=s " in line else line for line in e.text.split("\n")]
+    return certificate.check([certificate.rebound(e, lines)])
+
+
+NOISE = frozenset({"noise channel"})      # the what-if under which a noise source's rows are not asked for
+
+
+def _unswept(skipped: bool):
+    """A dropout mlp's certificate, from an engine that ``skipped`` the noise sweep (no noise or trained-scale
+    variable), checked with the noise channel's rows accepted unrebuilt."""
+    with mock.patch.object(solve, "_noise_channels", (lambda graph: ()) if skipped else solve._noise_channels):
+        emitted = certificate.emit(lambda: derive_for(M.dropout_mlp(), ADAM))[1][0]
+    return certificate.check([emitted], NOISE)[0]
+
+
+@cache
+def _streamed() -> certificate.Emitted:
+    """A one-block residual stream with a free branch multiplier."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in")), d, "embed"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W"), "block", scale=None)
+    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    return certificate.emit(lambda: derive_for(g, ADAM))[1][0]
+
+
+def _moved(kind: str = ""):
+    """`_streamed`'s certificate with its first ``kind`` variable renamed to the input's, or for ``"alpha"`` the
+    activation's op line declared a free multiplier (none: unedited), checked with depth tying accepted."""
+    e = _streamed()
+    lines = e.text.split("\n")
+    if kind == "alpha":
+        lines = [line.replace(" factor=_ ", " factor=free ") if line.startswith("op ") and " out=a " in line else line
+                 for line in lines]
+    elif kind:
+        at = next(i for i, line in enumerate(lines) if line.startswith("var ") and line.split()[2] == kind)
+        lines[at] = " ".join(lines[at].split()[:3] + ["x"])
+    return certificate.check([certificate.rebound(e, lines)], frozenset({"depth tying", "depth"}))[0]
+
+
+def _unnumbered(name: str = ""):
+    """A reading: every exponent uncertified by the graph's exponent ``name`` being no variable (none named: by any)."""
+    return lambda report: all(f"{name} is no variable" in v for v in report.verdicts.values())
+
+
+EARLIER, LATER = "sigma[W_out]", "mu[W_out]"      # consecutive lex steps of mlp
+
+
+def _traded(permuted: bool = False):
+    """A proposer's certificate of mlp with the row `EARLIER + LATER <= (their sum at x*) - 1` no rule emits (accepted
+    in a what-if) and x* one lower in `EARLIER`: the lex maximum keeps `EARLIER` and has `LATER` one lower, so this x*
+    is maximal only with `LATER` first. ``permuted``: its steps in that order, each then bounded by its duals."""
+    emitted, lines = _emitted(), _strict_clean_lines()
+    rows = [(certificate.entries(line.split()[2]), Fraction(line.split()[1])) for line in _of(lines, "row ")]
+    point = [Fraction(q) for q in _of(lines, "point ")[0].split()[1:]]
+    order = [int(line.split()[1]) for line in _of(lines, "step ")]
+    e, t = _index(EARLIER), _index(LATER)
+    trade = ({e: Fraction(1), t: Fraction(1)}, point[e] + point[t] - 1)
+    x = complete_point([*rows, trade], len(point), {**{i: point[i] for i in order}, e: point[e] - 1})
+    lines = _appended(lines, f"row {trade[1]} {sc.form_text(trade[0])}", "why none unemitted planted", e,
+                      "{new}:1" if permuted else _of(lines, f"step {e} ")[0].split()[2])
+    lines = ["point " + " ".join(map(str, x)) if line.startswith("point ") else line for line in lines]
+    if permuted:
+        at = {int(line.split()[1]): i for i, line in enumerate(lines) if line.startswith("step ")}
+        lines[at[e]], lines[at[t]] = lines[at[t]], lines[at[e]]
+    forged = replace(emitted, solution={i: x[i] for i in order})
+    return certificate.check([certificate.rebound(forged, lines)], UNEMITTED | CREDIT)[0]
+
+
+@cache
+def _coherent_emitted() -> certificate.Emitted:
+    """A feature sum of relu outputs, coherent at init (`provenance.coherent_reads`), derived by an engine told to read
+    it CLT (`init_coherent=()`)."""
+    def graph() -> Graph:
+        g = Graph()
+        width = g.dim("width", width=1)
+        hidden = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "relu", name="y")
+        g.loss(g.linear(g.feature_reduce(hidden, width, g.dim("one", base_size=1), "sum", "sum", (2,), True),
+                        g.dim("out"), "W_out"), CROSS_ENTROPY)
+        return g
+    return certificate.emit(lambda: derive_for(graph(), ADAM, Assumptions(init_coherent=())))[1][0]
+
+
+def _coherent_sum(unset: bool):
+    """`_coherent_emitted` checked strictly; ``unset``: its assumptions leaving `init_coherent` unset, as bound lines."""
+    emitted = _coherent_emitted()
+    lines = [line.replace(" ic=- ", " ic=_ ") if unset and line.startswith("assume ") else line
+             for line in emitted.text.split("\n")]
+    return certificate.check([certificate.rebound(emitted, lines)])[0]
+
+
+def _sum_row_undecided(report) -> bool:
+    """The row bounding the sum's forward scale is rejected as reading init coherence the core does not decide."""
+    emitted = _coherent_emitted()
+    forward = [str(v) for v in emitted.variables].index("F[sum]")
+    row = [why.split()[1:3] for why in _of(emitted.text.split("\n"), "why ")].index(["rule", str(forward)])
+    return "reads init coherence" in report.rejected.get(row, "")
+
+
+def _given(name: str, relabel: str = "", given: bool = True):
+    """A proposer's certificate of mlp with exponent ``name`` given its solved value (``given``) and pinned in place of
+    its step; ``relabel``: its `var` line naming it that kind (a fitted update passed off as a given init)."""
+    emitted, lines = _emitted(), _strict_clean_lines()
+    t = _index(name)
+    kind, owner = _of(lines, f"var {t} ")[0].split()[2:]
+    out = []
+    for line in lines:
+        if line.startswith(f"step {t} "):
+            continue
+        out.append(f"var {t} {relabel} {owner}" if relabel and line == f"var {t} {kind} {owner}" else line)
+        if line.startswith("axis "):
+            out += [f"given {t} {_point()[t]}"] * given + [f"pin {t}"]
+    return certificate.check([certificate.rebound(emitted, out)])[0]
+
+
+def _echoed(name: str):
+    """A reading: ``name`` reported given, never certified, and echoed with its value by every step holding it fixed."""
+    def read(report) -> bool:
+        given = {str(v): tuple((str(p), q) for p, q in held) for v, held in report.given.items()}
+        held = [v for v, pins in report.pins.items() if name in map(str, pins)]
+        return (_verdict(report, name) == "given"
+                and all((name, _point()[_index(name)]) in given[str(v)] for v in held))
+    return read
 
 
 def _split(make):
@@ -745,7 +906,8 @@ def _weighted(rate: str):
 def _reads_unbound(report) -> bool:
     """A recipe call missing: no call of an op reads its inputs as its rows do (its forward call or a change call)."""
     return any(phrase in v for v in report.verdicts.values()
-               for phrase in ("reads its inputs as", "reads its inputs at their forward scales"))
+               for phrase in ("reads its inputs as", "reads its inputs at their forward scales",
+                              "shows it has no term"))
 
 
 def _rank_source(rank: Mono):
@@ -781,12 +943,55 @@ PLANTS = {
                 core=True) for edit in (_twice, _unparsable, _no_parameter)),
         Plant(lambda: _weighted("x"), lambda: _weighted("1"), raises=core.CoreError,
               silent=_clean_chain, core=True),
-        Plant(lambda: _checked(_swap_steps(_lines())), _clean, raises=core.CoreError, silent=_clean_chain,
-              core=True),
+        # a variable is what the graph says its name is (`Cert.varFault`)
+        Plant(lambda: _given("mu[b_h1]", relabel="alpha"), lambda: [_strict_clean()], raises=core.CoreError,
+              silent=lambda rs: _certified(CLEAN)(rs[0]), core=True),
+        # what an op adds is the core's reading of its program, never a sent field (x + x declared no sum)
+        Plant(lambda: _declared(" addends=0"), _declared, raises=core.CoreError,
+              silent=lambda rs: all(v.startswith("uncertified") for v in rs[0].verdicts.values()), core=True),
     ),
     "tensor_engine.certificate:_report": (
         Plant(_control, _strict_clean, fired=lambda r: CONTROL in r.rejected.values() and
               _uncertified(CLEAN, CONTROL)(r), silent=_certified(CLEAN), core=True),
+        # the trust boundary: a later lex step never certifies past an uncertified earlier one (`verdict_prefix`); the
+        # lex order is the core's, from the graph; unset init coherence is a decided read; a variable is what the graph
+        # says its name is; a given exponent is reported given, with every coefficient resting on it
+        Plant(_traded, lambda: _checked(_strict_clean_lines(), UNEMITTED),
+              fired=lambda r: _uncertified(EARLIER)(r) and _uncertified(LATER, "lex step")(r),
+              silent=_certified(LATER), core=True),
+        Plant(lambda: _traded(permuted=True), lambda: _checked(_strict_clean_lines(), UNEMITTED),
+              fired=lambda r: all(_uncertified(name, "not the graph's lex order")(r) for name in (EARLIER, LATER)),
+              silent=_certified(LATER), core=True),
+        Plant(lambda: _coherent_sum(unset=True), _strict_clean, fired=_sum_row_undecided, silent=_certified(CLEAN),
+              core=True),
+        # a variable the graph has and the certificate lacks is refused, never read as no term, frozen or zero
+        Plant(_dropped_changes, _strict_clean, fired=_unnumbered("Dshared[h1], which"), silent=_certified(CLEAN),
+              core=True),
+        Plant(lambda: _relabelled(" tr=0", " tr=1"), _relabelled, fired=_unnumbered("mu[W_h1]"),
+              silent=lambda r: not any("is no variable" in v for v in r.verdicts.values()), core=True),
+        Plant(lambda: _relabelled(" law=zero", " law=const"), _relabelled, fired=_unnumbered("sigma[b_in]"),
+              silent=lambda r: not any("is no variable" in v for v in r.verdicts.values()), core=True),
+        # an interpolation's terms may cancel: no exact scale through it for the norm that reads it
+        Plant(lambda: _sum("lerp"), lambda: _sum("add"),
+              fired=lambda r: all("the non-lazy desideratum covers ln through" in v for v in r.verdicts.values()),
+              silent=lambda r: set(r.verdicts.values()) == {"certified"}, core=True),
+        # a noise source's draw and the trained scales are variables, whatever the engine swept
+        Plant(lambda: _unswept(True), lambda: _unswept(False), fired=_unnumbered("Nnoise[drop0]"),
+              silent=lambda r: not any("is no variable" in v for v in r.verdicts.values()), core=True),
+        # a stream's change variables and a free multiplier's exponent, renamed away
+        *(Plant(lambda kind=kind: _moved(kind), _moved,
+                fired=lambda r, kind=kind: any(v.endswith(f"has no variable {kind}") for v in r.verdicts.values()),
+                silent=lambda r: not any("no variable" in v for v in r.verdicts.values()), core=True)
+          for kind in ("Sprop", "S")),
+        Plant(lambda: _moved("alpha"), _moved,
+              fired=lambda r: any(v.endswith("alpha[a] is no variable") for v in r.verdicts.values()),
+              silent=lambda r: not any("no variable" in v for v in r.verdicts.values()), core=True),
+        # a pin with no justification stays a lex objective: no step from its place on certifies without it
+        Plant(lambda: _given("sigma[W_h1]", given=False), _strict_clean,
+              fired=lambda r: _certified("mu[b_in]")(r) and _uncertified("mu[W_h1]", "pinned: not given")(r),
+              silent=_certified("mu[W_h1]"), core=True),
+        Plant(lambda: _given("sigma[W_h1]"), _strict_clean, fired=_echoed("sigma[W_h1]"),
+              silent=_certified("sigma[W_h1]"), core=True),
         Plant(lambda: _stand_in(OK + "\nforged line"), lambda: _stand_in(OK), raises=core.CoreError),
         Plant(lambda: _bound_report(True), lambda: _bound_report(False),
               fired=lambda r: r.bounds[0].verdict.startswith("uncertified"),
@@ -795,20 +1000,20 @@ PLANTS = {
               lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
         Plant(lambda: _stand_in(OK, text=BOUNDED), lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
         # the backward route names a certified bound
-        Plant(lambda: _stand_in(_routed(BOUND_OK.replace("certified 3 syntactic - - -", "uncertified: planted")),
+        Plant(lambda: _stand_in(_routed(BOUND_OK.replace("certified 3 syntactic - - - -", "uncertified: planted")),
                                 text=BOUNDED),
               lambda: _stand_in(_routed(BOUND_OK), text=BOUNDED), raises=core.CoreError,
               silent=lambda r: r.limit["backward"] == (("x",), 0, "")),
-        Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
-              lambda: _stand_in(OK + "\npin 1 certified 2 product", solution={0: Fraction(0), 1: Fraction(2)}),
-              raises=core.CoreError, silent=lambda r: r.justified == {"y": "product"}),
         Plant(lambda: _stand_in(OK.replace("covered -\n", "")), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"} and r.covered == ()),
         Plant(lambda: _stand_in(OK.replace("graph g", "graph h")), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
-        # break-it: a certified value is the engine's, a verdict one per solved exponent
+        # break-it: a certified, given or product value is the engine's, a verdict one per solved exponent
         Plant(lambda: _stand_in(OK.replace("certified 0", "certified 1")), lambda: _stand_in(OK),
-              raises=core.CoreError, silent=lambda r: r.verdicts == {"x": "certified"}),
+              raises=core.CoreError, silent=lambda r: r.verdicts == {"x": "certified"} and r.values == {"x": 0}),
+        Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
+              lambda: _stand_in(OK + "\npin 1 certified 2 product", solution={0: Fraction(0), 1: Fraction(2)}),
+              raises=core.CoreError, silent=lambda r: r.justified == {"y": "product"}),
         Plant(lambda: _stand_in(OK + "\n1 0 uncertified: planted"), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
         # M5: a report is of the mode asked
@@ -993,8 +1198,6 @@ PLANTS = {
               fired=_uncertified(CLEAN, "x* misses the non-lazy row of W_h1, and the core does not show the "
                                         "desideratum covers W_h1: call 17's claim readings are not shown attained"),
               silent=_certified(CLEAN), core=True),
-        # M4: the steps follow the bound lex order, which the digest binds
-        Plant(lambda: _checked(_reordered()), _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
         # an unknown of another tensor
         Plant(lambda: _calls(r"xs=\$(\d+):1", lambda m: f"xs=${_index('sigma[W_in]')}:1"), _clean,
               fired=_uncertified(CLEAN, "not read at its forward variable"), silent=_certified(CLEAN), core=True),
