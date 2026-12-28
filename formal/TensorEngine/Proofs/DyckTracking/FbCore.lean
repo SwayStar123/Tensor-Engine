@@ -53,6 +53,7 @@ lemma fbFit_distinct {ι : Type} {U : Usage C M L} (N : ι → PosProfile C) (r 
        simp only [fbFit] at this
        omega)
 
+omit [Fintype C] [Nonempty C] in
 /-- Every step of an admissible program has a θ-jet of its link feature: some scalar jets make `fbFit` jet-regular. -/
 lemma fbFit_jets {ι : Type} {U : Usage C M L} (N : ι → PosProfile C) {r : ι → ℝ} (hb : JetBoxes U K N r)
     (h : Reusable U K) (a : C) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
