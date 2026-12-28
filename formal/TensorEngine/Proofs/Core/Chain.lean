@@ -47,7 +47,13 @@ theorem chain_sound {cs : List (Cert × Lift)} {k i : Nat} {s : Solved}
   · obtain ⟨_, hm, rfl⟩ := List.mem_map.mp step
     obtain ⟨hm, hok⟩ := List.mem_filter.mp hm
     obtain ⟨⟨t, n⟩, ht, rfl⟩ := List.mem_map.mp hm
-    have hv : verdict c (splitsOf c (replays c)) (errors c) (unmet c) (pinWhy ((chain cs).take k) c) n = none := by simpa using hok
+    have hn' : n < c.lp.steps.length := (List.getElem?_eq_some_iff.mp (List.mem_zipIdx_iff_getElem?.mp ht)).1
+    have hv : verdict c (splitsOf c (replays c)) (errors c) (unmet c) (pinWhy ((chain cs).take k) c) n = none := by
+      rw [verdict, prefixVerdict_congr (own' := (List.range c.lp.steps.length).map
+        (stepVerdict c (splitsOf c (replays c)) (errors c) (unmet c) (pinWhy ((chain cs).take k) c))) fun j hj => by
+          simp [List.getD_eq_getElem?_getD, List.getElem?_range (show j < n + 1 by omega),
+            List.getElem?_range (show j < c.lp.steps.length by omega)]]
+      simpa using hok
     obtain ⟨hp, hcert⟩ := certified c n hv
     have hn : c.lp.steps[n]? = some t := List.mem_zipIdx_iff_getElem?.mp ht
     obtain ⟨u, hu, hm⟩ := hcert.1

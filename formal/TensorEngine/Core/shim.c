@@ -32,3 +32,6 @@ LEAN_EXPORT lean_object *te_core_request(const char *request, size_t size) {
 LEAN_EXPORT const char *te_core_text(lean_object *reply) { return lean_string_cstr(reply); }
 
 LEAN_EXPORT void te_core_release(lean_object *reply) { lean_dec_ref(reply); }
+
+/* The digest of the sources this library was built from (`tensor_engine/core_sources.py`). */
+LEAN_EXPORT const char *te_core_sources(void) { return TE_CORE_SOURCES; }

@@ -632,11 +632,11 @@ def _spectral(kind="spectral"):
 
 
 def _geometry(*uses):
-    """`param_geometry` of `tied_roundtrip` with W's uses declaring ``uses`` (one per use, then left as built)."""
+    """`_param_geometry` of `tied_roundtrip` with W's uses declaring ``uses`` (one per use, then left as built)."""
     g = M.tied_roundtrip()
     for op, count in zip((op for op in g.ops if op.param is not None and op.param.name == "W"), uses):
         op.attrs["uses"] = count
-    return PG.param_geometry(g)
+    return PG._param_geometry(g)
 
 
 VOCAB = Mono.of(vocab=1)
@@ -655,8 +655,8 @@ PARAM_GEOMETRY = {
     "tensor_engine.param_geometry:_use_read": guards(_use_read, (), [(("out",),)]),
     "tensor_engine.param_geometry:norm_value": guards(lambda kind: PG.norm_value(_spectral(kind), 0, torch.eye(4)),
                                                       ("spectral",), [(None,)], DerivationError),
-    "tensor_engine.param_geometry:param_geometry": guards(_geometry, (), [(-WIDE,), (WIDE, SEQ)],
-                                                          (ValueError, DerivationError)),
+    "tensor_engine.param_geometry:_param_geometry": guards(_geometry, (), [(-WIDE,), (WIDE, SEQ)],
+                                                           (ValueError, DerivationError)),
     "tensor_engine.param_geometry:routed_share": guards(PG.routed_share, (4, Fraction(1, 2), "w"),
                                                         [(3, Fraction(1, 2), "w")], DerivationError),
     "tensor_engine.param_geometry:slice_bounds": guards(PG.slice_bounds, ((Fraction(1, 3), Fraction(2, 3)), 6),

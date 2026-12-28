@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, MSE, SGD, derive_for, parameterize
 from tensor_engine import topk_dispatch
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
@@ -899,3 +899,29 @@ def test_rows_shared_by_two_dispatches_reject():
         trace(_SharedRows, TOKENS, (8, 16), {"tokens": "BT"})
     assert str(error.value) == "unsqueeze_3: top-k dispatch from topk: rows repeated for this dispatch are also read " \
                                "without its selection (e.g. shared with another top-k's dispatch)"
+
+
+def test_top_k_experts_leave_the_input_weight_gradient_free_of_the_expert_count():
+    """Protects the rules below a top-k router: only k experts send gradient back, however many there are."""
+    width, inputs, k = 16, 8, 2
+    data = torch.randn(8, inputs)
+
+    class MoE(nn.Module):
+        def __init__(self, experts):
+            super().__init__()
+            self.W0 = nn.Linear(inputs, width, bias=False)
+            self.router = nn.Linear(width, experts, bias=False)
+            self.up = nn.Parameter(torch.randn(experts, 2 * width, width) / width ** 0.5)
+            self.down = nn.Parameter(torch.randn(experts, width, 2 * width) / (2 * width) ** 0.5)
+            self.readout = nn.Linear(width, 1, bias=False)
+
+        def forward(self, x):
+            h = torch.relu(self.W0(x))
+            probs = torch.softmax(self.router(h), -1)
+            values = grouped_linear(torch.relu(grouped_linear(h, self.up)), self.down, batched=True)
+            return self.readout(h + route(probs, values, k))
+
+    traced = trace(MoE, lambda m: (data,), None, {"x": "BF"}, axes={"experts": (4, 8)}, objective=MSE)
+    derivation = derive_for(traced.graph, SGD)
+    assert derivation.grad["W0.weight"].get("experts") == 0
+    assert parameterize(derivation, SGD)["W0.weight"].lr.get("experts") == 0

@@ -91,26 +91,28 @@ def test_optimizer_values_are_the_base_constants_at_the_reference():
 
 
 def test_an_envelope_eps_moves_from_the_reference_where_every_branch_moves_alike():
-    """merge's eps min(inner^-1, (inner outer)^-1/2): A -> C scales both by 1/16; B -> C moves them by 1 and 1/4, so
-    the factor rests on their open constants and is refused by name."""
-    traced, d = _traced(**A)
+    """W_b's eps min(inner^-1, outer^-1): A -> C scales both by 1/16; B -> C moves them by 1 and 1/16, so the factor
+    rests on their open constants and is refused by name (merge frozen: its lr envelope would be refused first)."""
+    traced, d = _traced(**A, frozen=("merge",))
     rules = parameterize(d, ADAM)
-    assert rules["merge.weight"].eps == mono_min([Mono.of(inner=-1), Mono.of(inner="-1/2", outer="-1/2")])
-    assert _groups(traced, d, rules, C, A)["merge.weight"]["eps"] == pytest.approx(1 / 16, rel=1e-12)
-    with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.eps = .*\(0\.25 to 1\)"):
-        _groups(traced, d, rules, C, B)
+    assert rules["W_b.weight"].eps == mono_min([Mono.of(inner=-1), Mono.of(outer=-1)])
+    model = _hourglass(**C, frozen=("merge",))
+    assert _groups(traced, d, rules, C, A, model)["W_b.weight"]["eps"] == pytest.approx(1 / 16, rel=1e-12)
+    with pytest.raises(OpenBranchConstants, match=r"W_b\.weight\.eps = .*\(0\.0625 to 1\)"):
+        _groups(traced, d, rules, C, B, _hourglass(**C, frozen=("merge",)))
 
 
 def test_hourglass_init_moves_from_the_traced_build_only_where_its_branches_agree():
-    """merge's init min(outer^-1/2, inner^1/2 / outer) from the traced build: A -> C is 1/4 (both branches); A -> B
-    moves them by 1 and 4, B -> C by 1/16 and 1/4: refused (normalising them at the trace gave 1 x 1/16, not 1/4)."""
+    """split's init max(inner^-1/2, outer^1/2 / inner) from the traced build: A -> C is 1/4 (both branches); A -> B
+    moves them by 1/4 and 1/16, B -> C by 1 and 4: refused (normalising them at the trace gave 1/16 x 4, not 1/4)."""
     traced_a, d = _traced(**A)
     rules = parameterize(d, ADAM)
-    assert _init(traced_a, rules, C)["merge.weight"] / _init(traced_a, rules, A)["merge.weight"] == pytest.approx(1 / 4)
-    with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.init_std = .*\(1 to 4\)"):
+    assert rules["split.weight"].init_std == mono_max([Mono.of(inner="-1/2"), Mono.of(inner=-1, outer="1/2")])
+    assert _init(traced_a, rules, C)["split.weight"] / _init(traced_a, rules, A)["split.weight"] == pytest.approx(1 / 4)
+    with pytest.raises(OpenBranchConstants, match=r"split\.weight\.init_std = .*\(0\.0625 to 0\.25\)"):
         _init(traced_a, rules, B)
     traced_b, d = _traced(**B)
-    with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.init_std = .*\(0\.0625 to 0\.25\)"):
+    with pytest.raises(OpenBranchConstants, match=r"split\.weight\.init_std = .*\(1 to 4\)"):
         _init(traced_b, parameterize(d, ADAM), C)
 
 
@@ -134,16 +136,17 @@ def test_param_groups_check_only_the_coefficients_they_read():
 
 
 def test_gauge_multipliers_move_from_the_traced_build():
-    """A multiplier carrying merge's init envelope (as `UnitInit` moves it): 1/4 at C, refused at B before any change."""
+    """A multiplier carrying split's init envelope (as `UnitInit` moves it): 1/4 at C, refused at B before any
+    change."""
     traced, d = _traced(**A)
     rules = parameterize(d, ADAM)
-    rules = {**rules, "merge.weight": replace(rules["merge.weight"], multiplier=rules["merge.weight"].init_std)}
-    assert parameterize(d, ADAM, UnitInit())["merge.weight"].multiplier == rules["merge.weight"].multiplier
+    rules = {**rules, "split.weight": replace(rules["split.weight"], multiplier=rules["split.weight"].init_std)}
+    assert parameterize(d, ADAM, UnitInit())["split.weight"].multiplier == rules["split.weight"].multiplier
     model = Hourglass(**C)
     traced.apply_multipliers(model, rules, C, factors=d.factors, branches=factor_branches(d))
-    assert model.merge.parametrizations.weight[0].value == pytest.approx(1 / 4)
+    assert model.split.parametrizations.weight[0].value == pytest.approx(1 / 4)
     model = Hourglass(**B)
-    with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.multiplier = .*\(1 to 4\)"):
+    with pytest.raises(OpenBranchConstants, match=r"split\.weight\.multiplier = .*\(0\.0625 to 0\.25\)"):
         traced.apply_multipliers(model, rules, B, factors=d.factors, branches=factor_branches(d))
     assert not any(hasattr(module, "parametrizations") for module in model.modules())
 
@@ -166,11 +169,11 @@ def test_a_parameter_multiplier_off_one_must_be_applied_before_init_and_groups_u
 
 
 def test_unit_factors_check_each_rule_coefficient_beside_a_factor_of_its_name():
-    """Under `UnitInit` merge's multiplier is an envelope: a derived factor named ``merge.weight.multiplier`` does not
+    """Under `UnitInit` split's multiplier is an envelope: a derived factor named ``split.weight.multiplier`` does not
     stand in for its check."""
     traced, d = _traced(**A)
-    shadow = replace(d, factors={**d.factors, "merge.weight.multiplier": ONE})
-    with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.multiplier = min\("):
+    shadow = replace(d, factors={**d.factors, "split.weight.multiplier": ONE})
+    with pytest.raises(OpenBranchConstants, match=r"split\.weight\.multiplier = max\("):
         traced.unit_factors(Hourglass(**B), parameterize(d, ADAM, UnitInit()), traced.ratios(B), shadow, 1)
 
 
@@ -206,7 +209,7 @@ def test_generate_renders_reference_relative_groups_and_refuses_what_setup_refus
                   factors=d.factors, branches=factor_branches(d), derivation=d)
     code = generate(traced, model, rules, C, 1.0, 1.0, reference=A, **common)
     assert {g["name"]: g["eps"] for g in code.groups}["merge.weight"] == pytest.approx(1 / 16, rel=1e-12)
-    with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.eps"):
+    with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.lr = .*\(0\.0625 to 0\.25\)"):
         generate(traced, model, rules, C, 1.0, 1.0, reference=B, **common)
 
 
@@ -230,13 +233,13 @@ def test_moved_takes_the_joint_move_of_every_branch():
 
 
 def test_a_constant_factor_is_checked_against_the_branch_of_the_row_it_feeds():
-    """A derived factor with no axes (the markers here are 1) still feeds rows a floored divisor's crossover can end:
+    """A derived factor with no axes (merged held at 1 here) still feeds rows a floored divisor's crossover can end:
     its branch is checked like a moving factor's, and passing no branches is refused."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import PastCrossover
     traced, d = _traced(**A)
     rules = parameterize(d, ADAM)
-    assert d.factors["merged"] == ONE
+    d = replace(d, factors={**d.factors, "merged": ONE})
     ended = PastCrossover(("factor",), "merged", "outer", "past", 1.0, "eps-free", Fraction(0),
                           (("outer", Fraction(1)),))
     branches = {**factor_branches(d), "merged": (ended,)}

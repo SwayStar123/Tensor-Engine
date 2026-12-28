@@ -1,7 +1,5 @@
 """A tied or packed parameter's max-norm step (`dual.DUAL`, `max_norm`) moves each use's output by at most Θ(1):
 lr + the use's multiplier + log sup n_use / n_governing <= 0 along the scaling axes (`overdrive`)."""
-from fractions import Fraction
-
 import pytest
 
 from tensor_engine import ADAM, MUON, Mono, UnitInit, derive_for, lint, parameterize
@@ -85,17 +83,21 @@ def test_only_a_max_of_uses_norms_step_is_checked(optimizer):
 
 @pytest.mark.parametrize("gauge", [None, UnitInit()])
 def test_the_totals_are_gauge_invariant(gauge):
-    """tied_roundtrip has init scale n^-1/2, so the unit-init gauge moves n^-1/2 from the init into the parameter's
-    multiplier and n^1/2 into the lr: in either gauge the rule's lr + multiplier plus the use's own multiplier and norm
-    ratio is the use's total."""
+    """tied_roundtrip's tied W has a width-dependent derived init, which the unit-init gauge moves into its multiplier
+    and the inverse into its lr: in either gauge the rule's lr + multiplier plus the use's own multiplier and norm ratio
+    is the use's total."""
     d = derive_for(M.tied_roundtrip(), DUAL)
+    base = parameterize(d, DUAL)
     rules = parameterize(d, DUAL, *([gauge] if gauge else []))
     drives = use_drives(d, DUAL)
     assert drives
     assert [u.total for u in drives] == [rules[u.param].lr + rules[u.param].multiplier + u.multiplier + u.ratio
                                          for u in drives]
-    shifted = (Mono.of(width=Fraction(1, 2)), Mono.of(width=Fraction(-1, 2)))      # the init's n^-1/2 moved
-    assert (rules["W"].lr, rules["W"].multiplier) == ((ONE, ONE) if gauge is None else shifted)
+    sigma = base["W"].init_std
+    assert sigma != ONE
+    moved = ONE if gauge is None else sigma
+    assert (rules["W"].init_std, rules["W"].lr, rules["W"].multiplier) == (
+        sigma - moved, base["W"].lr - moved, base["W"].multiplier + moved)
 
 
 def test_lint_reports_the_overdriven_tied_pair():
