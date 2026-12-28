@@ -48,6 +48,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
 - **Calculus first.** New capability lands as a rule or an instance of a calculus proved once (primitive, axis,
   assumption, limit, moment, time; todo R10), never as a bespoke per-case procedure or proof. Per-case code and
   proofs migrate into the calculi and are deleted, with their tests, in the same change.
+  A port's gate is sound and at least as tight on the goldens, not equal to the shipped value: a moved coefficient
+  lands with its reason (shipped was wrong, or tighter) and a review; the port is net-negative in its area.
 - **Assumptions are explicit** (`assumptions.py`, `Derivation.stated`), derived from structure where possible.
 - **Formal work verifies the engine.** Each proof says what engine computation or assumption it verifies; a theorem
   about a separate model counts only as far as that model is tied to the shipped code.
@@ -123,13 +125,20 @@ or stated, never filled in empirically. Results resting on an approximation say 
   "Statement quality bar").
   Verified-core code gets one statement review and one code review, never a review-and-fix loop: a hole found
   later becomes a failing test or a corrected statement.
+  The lead that finishes a branch may spawn its reviewer as a native subagent from `docs/cloud_leads/review_prompt.md`
+  (inputs: branch, base and head sha; it reads the diff, never the author's notes). The reviewer posts its verdict as a
+  commit status on the branch's current head (`python tools/verdict.py post <sha> success|failure --task <id> --branch
+  <branch>`: `te/review`, and `te/statement-review` when `formal/TensorEngine/{Proofs,Core}` change); a train squashes
+  a branch only with a success at its head. The verdict holds for that exact head sha only; the author cannot post,
+  override or dismiss it, and disputed findings go to the orchestrator, which re-reviews one in five landed verdicts
+  with another model.
 - **Claude** leads, verifies (suites, goldens, probes, all in the cloud), adjudicates review findings, and runs the
   Windows execution golden here. Claude workers run on Sonnet when their output is checkable (tests, Lean build,
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
   and pool dispatch names its model.
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
-  (`git commit -- <paths>`), land only with `python tools/land.py <branches...>` in a sandbox or cloud session (see its
-  docstring); push branches freely (never force-push).
+  (`git commit -- <paths>`), land only with `python tools/train.py start N <branches...>` on a sandbox or cloud box
+  (see its docstring); push branches freely (never force-push).
   `docs/done.md` and `docs/findings_log.md` are append-only and `merge=union` (`.gitattributes`); `todo.md` and
   `findings.md` are edited in place, never union-merged.
 
@@ -174,14 +183,15 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 
 ## Tests and experiment protocol
 
-- One suite, one command, no tiers, which must fit 1 h on one xlarge box at `-n 14` (`tests/schedule.py`'s projection;
-  the current one is in `docs/todo.md`); `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
-  projected `-n 14` run above 1 h. Splitting
-  work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
-  A task branch is verified by the train's full run, never by its own full-suite run (a lead may run the tests it
-  touched while developing): `python tools/land.py <branches...>` lands a batch after one full run of the combined tree,
-  baseline-relative (a node seen failing on master, even once, is never blamed on a branch; flaky ones are reported), and
-  blames a reproduced failure on its branch by a prefix scan. The release still runs the full suite.
+- The pre-merge gate (`tools/premerge.py` via `python tools/train.py start N <branches...>`) must fit 15 min on one
+  xlarge at `-n 14`: it runs the always-on behaviour gates plus the tests whose recorded coverage reaches the change,
+  and falls back to the full suite when the change is unmapped. The full suite runs after each landed train on the new
+  master (and at release), records the coverage map and times; a red master is fixed or reverted before the next
+  train. Details: `premerge.py`'s and `train.py`'s docstrings. `tests/test_file_times.py` fails a scheduling unit
+  above 1,200 s. Master's known failures live in `tests/known_reds.txt` (it only shrinks; an addition needs a
+  reviewed PR).
+- No change increases suite time: a branch that adds test cost removes at least as much elsewhere
+  (`tests/suite_budget.json` ratchets down after each landed train; the train refuses a positive delta).
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,
@@ -237,8 +247,8 @@ paper's rule from memory.
   `python tools/behaviour_dump.py derivation --update [--only SHARD]` (one file per grid graph), `... execution
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
-- Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--record-times LOG` refreshes
-  `tests/file_times.json`.
+- Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--verdicts PATH --record-times`
+  refreshes `tests/file_times.json` (a train does it).
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.

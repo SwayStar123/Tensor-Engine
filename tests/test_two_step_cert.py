@@ -142,6 +142,7 @@ def test_splits_are_the_channels(run):
         assert sp[cert.split_name(ch)][1] == ts.split_of(ch), ch.name
 
 
+@pytest.mark.generated("two-step programs")
 @pytest.mark.parametrize("path", list(cert.COMMITTED))
 def test_committed_files_are_current(path):
     """formal/.../Instance/TwoStep/Check/{Programs,Nodes}.lean are what `two_step_cert --programs` emits."""
@@ -209,6 +210,7 @@ def test_tiling_checks_fail_on_a_gap_and_an_overlap(run):
     assert tiling_2d(unclaim_first(two.part)) == {"root": True, "sound": True, "area": False}
 
 
+@pytest.mark.generated("two-step certificates")
 def test_emitted_cert_files_are_current(run):
     """Cert/*.lean is exactly what `two_step_cert --write` emits from the shipped run (no stale or extra file)."""
     bs, checks, _ = run
