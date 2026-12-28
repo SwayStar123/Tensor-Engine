@@ -125,6 +125,7 @@ namespace TensorEngine.Core
 #print axioms DepthTie.residual_forward_of_flips
 #print axioms DepthTie.residual_depth_bound_of_flips
 #print axioms DepthTie.flipShown_bridged
+#print axioms DepthTie.flips_rademacher
 #print axioms Fold.history_sound
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation

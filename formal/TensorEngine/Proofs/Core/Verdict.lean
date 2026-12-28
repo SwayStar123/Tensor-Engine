@@ -62,7 +62,8 @@ theorem alternative_eq_some_iff (c : Cert) (out claim premise : String) (a : Gen
 
 /-- The core shows claim `claim`'s premise `premise` unneeded at op `op` only at an op it decides mean zero over depth
     (`DepthTie.decide_sound`), which the derivation does not read depth tied, for a pair of `Generated.flipShown`
-    (whose claims follow from that fact: `DepthTie.flipShown_bridged`). -/
+    (the five pairs of `DepthTie.flipShown_bridged`, whose claims follow from flipping writes; that the decision gives
+    flipping writes is trusted: `Core/DepthTie.lean`). -/
 theorem flipShows_iff (c : Cert) (op : Nat) (claim premise : String) :
     c.flipShows op claim premise = true ↔
       c.meanZero.getD op false = true ∧ (claim, premise) ∈ Generated.flipShown ∧
