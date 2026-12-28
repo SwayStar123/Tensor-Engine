@@ -476,7 +476,7 @@ def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
 @pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
 def test_qk_norm_gains_take_the_full_first_step(tied):
     """Their init gradient sums independent heads (measured r^-0.49 untied; tied, a Stein term through ln_f gives r^0
-    that the INIT reading misses: todo item 5, findings 2026-10-25): eps sized at it (`solve.size_eps`) damps
+    that the INIT reading misses, open): eps sized at it (`solve.size_eps`) damps
     neither."""
     r = _report(deep_transformer(tied=tied), ADAM)
     assert r.damped == {}

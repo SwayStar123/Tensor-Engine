@@ -42,7 +42,7 @@ EXPERT_STEP = ("an expert's change is read on the stacked rows its gradient reac
 HEAD_STACK = ("a per-head stack's change is read on its stacked rows (heads x head_dim = n, "
               "`grouped.PROPAGATION_FAN_OUT`): no contraction, so LINEAR_INIT_FORWARD's n^-1/2 and no use row")
 ROUTER_VANISHES = ("under orthogonalised updates the router's joint rule is not returned (the residual streams do not "
-                   "settle; findings 2026-10-12): it keeps its per-axis product, at which its output change vanishes "
+                   "settle): it keeps its per-axis product, at which its output change vanishes "
                    "where width and the experts grow together, a degenerate read the derivation reports")
 ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale on the ray experts=1, width=1: the read "
                 "(trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there")
@@ -223,7 +223,7 @@ def _at(value, path):
 
 NON_LAZY_TIED = ("8566d08bf5: the non-lazy exact check reads an attained-compared row's attained terms, so it excludes "
                  "the frozen point (W init n^-1/2: the tied uses' attained change below the forward's); non-lazy along "
-                 "width takes W's init n^-1 (findings 2026-12-28)")
+                 "width takes W's init n^-1")
 # key -> (reason, {path: (frozen, amended)})
 AMENDED = {f"tied_roundtrip/{opt}": (NON_LAZY_TIED, {
     ("params", "R"): (["1", "n^(-1/2)"], ["1", "1"]),
@@ -275,7 +275,7 @@ def test_every_change_from_the_preregistered_default_is_explained(key):
 
 @pytest.mark.parametrize("optimizer", ["adam", "muon"])
 def test_attnres_takes_its_pre_norm_twins_rules(optimizer):
-    """A depth stack is a residual stream read over n (findings 2026-11-19): every parameter Kimi K3's AttnRes replica
+    """A depth stack is a residual stream read over n: every parameter Kimi K3's AttnRes replica
     shares with its plain residual twin has the twin's frozen init and lr, its block writers' L^-1 included."""
     stacked, residual = (DERIVED[f"{model}/{optimizer}"]["engine"]["params"]
                          for model in ("kimi_k3", "kimi_k3_residual"))
@@ -295,7 +295,7 @@ def test_readouts_keep_the_spectral_reading(key):
     assert DERIVED[key]["engine"]["uses"] != OLD[key]["readings"]["independent"]["engine"]["uses"]
 
 
-OLD_NOISE = "noise (shrinks like N^-1/2)"      # the uncalibrated 1.4x rule's label, replaced (findings 2026-10-25)
+OLD_NOISE = "noise (shrinks like N^-1/2)"      # the uncalibrated 1.4x rule's label, replaced
 # Re-run (`propagation_prereg.py derived-tp`) after the particle-noise test was calibrated: the old rule's noise rows,
 # real seed-random terms (A x's kept CLT fluctuation), now agree; the run also records the gradient rows `tp_rows`
 # keeps since the record was made.

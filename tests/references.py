@@ -399,7 +399,7 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "the weak limit's eps on its iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) and keeps "
     "eps / sqrt(v) on a fixed noise-dominated loss whose path-averaged v carries no D power (assumed); the paper's "
     "D^1/2 is the limit's eps when one-sample noise grows as D^1/2, and on a fixed loss raises eps / sqrt(v) by "
-    "sqrt(m_D). Neither is a proved final-loss optimum on a fixed loss. Measured: findings 2026-11-23."
+    "sqrt(m_D). Neither is a proved final-loss optimum on a fixed loss."
 
 )
 
@@ -493,7 +493,7 @@ for _paper in ("DEPTH_MUP", "BORDELON", "YAO_NFD"):
 # u-muP's attention op (`docs/papers/u_mup.md:94,101`); Bordelon et al., Result 1: a stable feature-learning N -> infinity
 # limit requires alpha_A = 1 (`docs/papers/multihead_limits.md:13,96-107`). Unit Scaling (`docs/papers/unit_scaling.md:82`)
 # and muS (`docs/papers/munit.md:24`) use 1/sqrt(d) but state no growing head_dim, so they claim nothing here; with head_dim
-# growing, 1/sqrt(d) at muP rates blows the logits up (findings 2026-10-12). Modula: q k^T / d_Q with 8 fixed heads, so
+# growing, 1/sqrt(d) at muP rates blows the logits up. Modula: q k^T / d_Q with 8 fixed heads, so
 # d_Q = d / 8 grows (`docs/papers/modular_norm.md`, [appB:290], [appD:24]).
 ATTENTION_LOGIT_SCALE = {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1), "MODULA": n(-1)}
 # With head_dim fixed and heads growing the multiplier is constant: TP5 (`docs/papers/tp5.md:129`), DiT-muP

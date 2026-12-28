@@ -102,7 +102,7 @@ BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradie
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
 POSITION_TABLE_SIZES = 0.1  # 8-128 positions at d 32: a position row's B-term sum has no position-count correction
 GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrated max |slope - exponent| (seeds 0-63,
-                            # GAT 0-612 / held-out 1000+): GCN 0.06 / 0.08, GAT 0.15 / 0.11 (findings 2026-11-07).
+                            # GAT 0-612 / held-out 1000+): GCN 0.06 / 0.08, GAT 0.15 / 0.11.
 # GAT's max, delta gelu, is -0.154 / -0.111 / -0.135 se 0.02 on seeds 0 / 1000 / 2000 (+612): pooled 0.133 se 0.011,
 # below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
@@ -261,7 +261,7 @@ def test_mlp_width(opt, init_law):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
     DUAL's step is resolved per parameter (no bare executed instance).
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
-    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). No init law changes an exponent
+    noise in the rotated gradient (`validate.BASE_EPS`). No init law changes an exponent
     (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
     checks it is undetermined), so its biases start at unit scale."""
     graph = mlp(zero_bias=not opt.transform.weight_relative)
@@ -1063,7 +1063,7 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
 def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_crossover():
     """Under torch's default bias the base std read from its two entries is 0.008 against W h's 0.09 at width 32, so
     over widths 32-128 the readout's output scales as W h, the derivation's head.weight forward (n^-1/2), not as the
-    bias (n^0; the probe's -0.48 miss, findings 2026-11-07): a finite-size crossover, near width 4000."""
+    bias (n^0; the probe's -0.48 miss): a finite-size crossover, near width 4000."""
     traced, checks = _node_map_checks("index_add", **BIASED)
     (check,) = (c for c in checks if (c.quantity, c.name) == ("forward", "head.bias"))
     weight = validate.engine_slope(derive(traced.graph).forward["head.weight"], "width", (1, 2, 4))
@@ -1757,7 +1757,7 @@ def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_
 @pytest.mark.parametrize("copied", [True, False])
 def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_reading_is_the_bound(copied):
     """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`defn.contract_premises.unattained_inputs`),
-    on streams that start apart too (findings_log 2026-11-24). Grad B is an upper bound where its exponent is the
+    on streams that start apart too. Grad B is an upper bound where its exponent is the
     full count's Cauchy-Schwarz bound: along depth, and along width in the training reading. Along width at init it is
     the sqrt(count) reading of `COEFFICIENT_GRADIENT_INDEPENDENCE`, stated and two-sided. The write's (C) gradient is
     bounded nowhere; a mix weight's (A) wherever the write's branch input is cut (its training reading, the coherent

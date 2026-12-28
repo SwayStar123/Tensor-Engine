@@ -1506,7 +1506,7 @@ def _slope(low, high, ratio):
 def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
     """The executed route with router-dependent normalised weights and nonlinear value / score paths: the measured
     effective count has the slopes of the same selection with uniform weights, and is not the graph's P (slopes 1 and
-    0). The gap of both to the count's slopes (0.12 along P, -0.98 along N) is open (findings 2026-10-24)."""
+    0). The gap of both to the count's slopes (0.12 along P, -0.98 along N) is open."""
     top, ratio = 2, 4
     measured = {}
     for uniform in (False, True):
