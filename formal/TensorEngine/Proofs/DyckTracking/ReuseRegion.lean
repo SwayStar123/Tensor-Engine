@@ -118,4 +118,46 @@ theorem reuse_region (h : FreeReusable U K) (hn₀ : ∃ n₀ : PosProfile C, �
     obtain ⟨h1, h2, -⟩ := mem_retained_iff.1 ha
     exact ⟨h1, h2⟩) v
 
+/-- A common positive density on the entire row space for an arbitrary bounded-mass family. -/
+theorem reuse_minor {ι : Type} {N : ι → PosProfile C} {Λ : ℝ} (h : FreeReusable U K)
+    (hn₀ : ∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) (hΛ : ∀ i, refocusMass U K (N i) ≤ Λ) :
+    ∀ k ≤ K, ∃ w, Minor (lawsAt U N k) univ w := by
+  let R := max Λ 1
+  have hL i : refocusMass U K (N i) ≤ R := (hΛ i).trans (le_max_left _ _)
+  have hR : 0 ≤ R := zero_le_one.trans (le_max_right _ _)
+  have hN (i) : N i ∈ DyckRegion U K (R : WithTop ℝ) := by
+    intro j hj t T
+    exact WithTop.coe_le_coe.mpr ((single_le_sum (f := fun S : Refocusing U j t => S.monomial U (N i))
+      (fun S _ => (S.monomial_pos U _).le) (mem_univ T)).trans ((refocusSum_le_mass hj T.root.1).trans (hL i)))
+  have hp := reuse_all_profiles h hn₀.choose_spec
+  have H := FamilyFloor.all h hn₀ R K le_rfl
+  let δ := reuseFloor h hn₀ R K
+  have hδ : 0 < δ := H.pos
+  obtain ⟨B, c, hB, he⟩ := hat_envelope h hp le_rfl
+  let S := B * (R / δ) ^ c
+  have hS (i) : B * priorSize U K (N i) ^ c ≤ S := by
+    have hu : priorSize U K (N i) ≤ R / δ :=
+      div_le_div₀ hR ((refocusMass_mono (Nat.sub_le K 1)).trans (hL i)) hδ (H.piv ⟨N i, hN i⟩)
+    exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (zero_le_one.trans (one_le_priorSize _)) hu c) hB
+  have hS0 : 0 ≤ S := mul_nonneg hB (pow_nonneg (div_nonneg hR hδ.le) _)
+  obtain ⟨A, d, hd, hg⟩ := h.gate_osc_all
+  intro k hk
+  induction k with
+  | zero =>
+    refine ⟨1, measurable_const, fun _ => one_pos, fun i => ?_⟩
+    rw [actLeb_zero, withDensity_one]
+    exact le_rfl
+  | succ k ih =>
+    have hk' : k < K := hk
+    obtain ⟨w, hw⟩ := ih hk'.le
+    have hl i := (H.piv ⟨N i, hN i⟩).trans (pivotFloor_le_pivot hk' (hp (N i) k hk'))
+    have hy i j (hj : j < K) : ∑ t : Fin j, |yangLink U (N i) j t| ≤ S * R :=
+      (he j hj (N i)).2.2.trans (mul_le_mul (hS i) (hL i) (zero_le_one.trans one_le_refocusMass) hS0)
+    exact Minor.extend_live (m := fun i => rowMean U (N i) k) (s := fun i => √(pivot U (N i) k))
+      hw (by simp) (mem_univ _) (sqrt_pos.mpr hδ) (show 0 < 1 + S by positivity)
+      (fun i => measurable_rowMean h hk'.le)
+      (fun i => abs_rowMean_le (hg k hk').nonneg hd hg le_rfl (hy i) hk' ((he k hk' (N i)).2.1.trans (hS i)))
+      (fun i => ⟨sqrt_le_sqrt (hl i), (he k hk' (N i)).1.trans ((hS i).trans (le_add_of_nonneg_left one_pos.le))⟩)
+      fun i => lawAt_succ_eq h hk' (fun j hj => hp (N i) j (hj.trans_le hk))
+
 end TensorEngine.DyckTracking

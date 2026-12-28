@@ -11,7 +11,7 @@ noncomputable section
 namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
-open BorelFeedback.VarDim.Tower (Witness gateMeas gatePos windowBound tailBound)
+open BorelFeedback.VarDim.Tower (Witness gatePos windowBound tailBound)
 
 /-- Upper bound on the window pivot and its successive tail pivots. -/
 def rarePivot (R : ℝ) : ℕ → ℝ
@@ -132,28 +132,18 @@ private lemma roots : (chain p).Q n 0 = 1 ∧ (chain p).Q n 1 = 1 ∧
     change _ * (Derivation.leaf _).weight _ _ = _
     rw [Derivation.weight_leaf, mul_one]
 
-private lemma next_q {i : ℕ} (hi : i+2 < p+3) {m : ℝ} (hm : ∀ u, (chain p).mean n (i+1) u = m) :
-    (chain p).Q n (i+2) = (gaussianReal 0 1).real
-      (Tower.gate (i+2 == 2) m (√((chain p).Q n (i+1)))) := by
-  let W := chain p
-  have he : W.stop = p+3 := finish p
-  have h : Measurable (fun x => Witness.bit (i+2 == 2) x ^ 2) :=
-    (measurable_const.indicator (gateMeas ..)).pow_const _
-  rw [W.energy n (show i+2 < W.stop by omega)]
-  simp only [W.readX n (adjacent p (i+1) hi), ite_eq_right (by omega : ¬ i+2 ≤ 1)]
-  change (∫ u, Witness.bit (i+2 == 2) (eg u (i+1)) ^ 2 ∂W.μ n) = _
-  rw [W.marginal n (by omega) hm h]
-  have hi' (z : ℝ) : Witness.bit (i+2 == 2) (m+√(W.Q n (i+1))*z)^2 =
-      (Tower.gate (i+2 == 2) m (√(W.Q n (i+1)))).indicator 1 z := by
-    cases (i+2 == 2) <;> simp [Witness.bit, Tower.gate, Set.indicator]
-  simp_rw [hi']
-  rw [integral_indicator_one (gateMeas ..)]
-
-private lemma fresh {i : ℕ} (hi : i+2 < p+3) : ∀ u, (chain p).mean n (i+2) u = 0 := by
-  apply (chain p).freshMean n
+private lemma in_path {i : ℕ} (hi : i+2 < p+3) : i+2 ∈ (chain p).path := by
   change i+2 ∈ List.range' 2 (p+1)
   simp only [List.mem_range'_1]
   omega
+
+private lemma next_q {i : ℕ} (hi : i+2 < p+3) {m : ℝ} (hm : ∀ u, (chain p).mean n (i+1) u = m) :
+    (chain p).Q n (i+2) = (gaussianReal 0 1).real
+      (Tower.gate (i+2 == 2) m (√((chain p).Q n (i+1)))) :=
+  (chain p).gateProbability n (adjacent p (i+1) hi) (in_path p hi) hm
+
+private lemma fresh {i : ℕ} (hi : i+2 < p+3) : ∀ u, (chain p).mean n (i+2) u = 0 :=
+  (chain p).freshMean n (in_path p hi)
 
 theorem positive : ∀ j < p+3, 0 < pivot (usage p) n j := by
   change ∀ j < p+3, 0 < (chain p).Q n j

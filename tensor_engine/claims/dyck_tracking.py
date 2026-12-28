@@ -166,8 +166,9 @@ DYCK_REUSE_REGION = Claim(
     name="dyck_reuse_region",
     used_by="No rule reads it: quantitative nondegeneracy for the population bounds under matrix reuse",
     statement=(
-        "On a reusable executed prefix with no scalars and polynomially bounded Borel gates, positivity of all "
-        "population pivots at a profile is equivalent to linear independence within each orientation modulo row "
+        "On a reusable executed prefix with no scalars and polynomially bounded Borel gates respecting their "
+        "declared reads, positivity of all population pivots at a profile is equivalent to linear independence "
+        "within each orientation modulo row "
         "Lebesgue null sets. If true at one profile it holds at all. On the Dyck region of finite radius R, "
         "reuseFloor bounds every pivot and retained population Gram quadratic form below (relative to squared "
         "coefficient norm). Starting at 1, step k takes the minimum of the old floor d and "

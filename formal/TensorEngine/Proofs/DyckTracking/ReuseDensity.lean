@@ -56,7 +56,7 @@ local notation "ρ" => priorSize U k
 local notation "L" => refocusMass U k
 
 /-- A common envelope for the hat parameters, with the links divided by the refocusing mass. -/
-private lemma hat_envelope :
+lemma hat_envelope :
     ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ j < k, ∀ n, √(pivot U n j) ≤ B * ρ n ^ c ∧
       (∑ a, |hatCoef U n j a|) ≤ B * ρ n ^ c ∧
       (∑ t : Fin j, |yangLink U n j t|) ≤ B * ρ n ^ c * L n := by
