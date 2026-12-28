@@ -72,11 +72,10 @@ theorem Prog.ev_facK (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ
     exact hg j (by simpa [Expr.homog] using h) hp i
   | v i =>
     intro _ _ hb x
-    simp only [Prog.ev_v, Expr.facK, one_mul]
-    exact Prog.exec_v_resc0 _ _ W (Prog.vecs_lt_vectors hb) x
+    simp only [Expr.facK, one_mul]
+    exact Prog.exec_v_resc0 (μ := μ) (μ.scaleκ e).κ μ.η W (Prog.vecs_lt_vectors hb) x
   | c q =>
     intro _ _ _ i
-    rw [Prog.ev_c, Prog.ev_c]
     rfl
   | lit q =>
     intro _ _ _ i
@@ -86,12 +85,14 @@ theorem Prog.ev_facK (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ
   | map f y _ =>
     intro h _ _ i
     simp only [Expr.facK, one_mul]
-    exact p.fixed_eval μ (μ.scaleκ e) μ.dOut (x := .map f y) h _ _ _ _ 0
+    exact p.fixed_eval μ (μ.scaleκ e) μ.dOut (x := .map f y) h
+      (coord (p.exec p.zeroVec μ W i)) (coord (p.moments p.zeroVec μ W))
+      (coord (p.exec p.zeroVec (μ.scaleκ e) W i)) (coord (p.moments p.zeroVec (μ.scaleκ e) W)) 0
   | mul a c ia ic =>
     intro h hp hb i
     simp only [Expr.homog, Expr.path, Bool.and_eq_true] at h hp
-    rw [Prog.ev_mul, Prog.ev_mul, ia h.1 hp.1 hb.1, ic h.2 hp.2 hb.2, Expr.facK]
-    ring
+    exact (congrArg₂ (· * ·) (ia h.1 hp.1 hb.1 i) (ic h.2 hp.2 hb.2 i)).trans
+      (mul_mul_mul_comm _ _ _ _)
   | act k y ih =>
     intro h hp hb i
     cases k <;> simp [Expr.homog] at h

@@ -114,7 +114,7 @@ theorem Prog.train0_noKink (hU : p.unshared = true) (hκ : ∀ q < p.params.leng
   rw [Prog.exprAt_zero]
   have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
     p.tape_length (z := p.zeroVec) μ.dOut (Prog.unshared_forward hU)
-  have := (p.train_prefix (μ := μ) 2).1
+  have hpre : (p.denote p.zeroVec μ).K ≤ (p.trained μ).K := (p.train_prefix 2).1
   have hf := Prog.unshared_forward hU
   refine (Prog.ae_not_kinked hU hG hκ le_rfl (fun j hj => ?_) (by omega)
     (fun ξ => coord ((p.trained μ).row (p.trained μ).K ξ)) (fun ξ c hc ha => p.trained_own hU hc ha ξ)

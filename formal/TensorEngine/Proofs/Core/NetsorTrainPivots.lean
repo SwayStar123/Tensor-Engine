@@ -287,8 +287,8 @@ theorem Prog.aff_free {a b R r : ℕ} {e : Term} (he : e.Below μ.dOut R b) (m :
     (hr : r < R) : AffIn t (fun ξ => e.eval μ (coord ((p.trained μ).row a ξ)) m r) 0 := fun ξ x => by
   simp [p.trained_free he m ht hr ξ x]
 
-theorem Prog.useOf_isSome {k : ℕ} {i : Instr} (hi : p.instrs[k]? = some i) : (p.useOf i.mat i.tr).isSome :=
-  List.find?_isSome.2 ⟨i, List.mem_of_getElem? hi, by simp⟩
+theorem Prog.useOf_isSome (hg : p.Good) {k : ℕ} {i : Instr} (hi : p.instrs[k]? = some i) : (p.useOf i.mat i.tr).isSome :=
+  List.find?_isSome.2 ⟨i, List.mem_of_getElem? hi, by simp [(Prog.plain_instr hg.plain hi).1]⟩
 
 /-- A column's step-1 row reads only the init tape. -/
 theorem Prog.col1_below (hg : p.Good) {q w : ℕ} (hw : w < p.vecs.length) (R : ℕ) :
@@ -314,7 +314,7 @@ theorem Prog.g1_split (hg : p.Good) {j : ℕ} {i b : Instr} (hj : j < p.forward)
   have hF := hg.fwd
   obtain ⟨-, -, -, htr⟩ := Prog.input_below hg hi
   have htr' : i.tr = false := by simp [htr, hj]
-  obtain ⟨f, hf⟩ := Option.isSome_iff_exists.1 (htr' ▸ p.useOf_isSome hi)
+  obtain ⟨f, hf⟩ := Option.isSome_iff_exists.1 (htr' ▸ p.useOf_isSome hg hi)
   obtain ⟨kb, hkb⟩ := Prog.useOf_mem hb
   obtain ⟨hkl, hbb, -, hbtr⟩ := Prog.input_below hg hkb
   have hbt : b.tr = true := by simpa using (by simpa using List.find?_some hb : _ ∧ _).2
@@ -728,7 +728,7 @@ theorem Prog.train_pivots (h : p.Env μ)
     have hit' : i'.tr = true := by simpa [hit] using hne
     left
     exact p.fwd1_pivot h hfr h8 k hk i hi
-      (List.find?_isSome.2 ⟨i', List.mem_of_getElem? hi', by simp [hm'.symm.trans hmj, hit']⟩)
+      (List.find?_isSome.2 ⟨i', List.mem_of_getElem? hi', by simp [(Prog.plain_instr h.good.plain hi').1, hm'.symm.trans hmj, hit']⟩)
   · have hit : i.tr = true := by simp [htr, not_lt.1 hk]
     have hk' : k' < p.forward := by
       have hit' : i'.tr = false := by simpa [hit] using hne
