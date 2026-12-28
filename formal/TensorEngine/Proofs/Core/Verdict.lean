@@ -53,7 +53,7 @@ theorem withLimit_limit {c : Cert} {op : Nat}
   | ok p =>
     simp only [hc] at h ⊢
     by_cases hu : (p.unshared && p.atInit.kinkFree) = true
-    · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h ⊢
+    · simp only [hu, ite_true, List.getD_eq_getElem?_getD, List.getElem?_toArray] at h ⊢
       by_cases ho : op < c.ops.length
       · simp only [List.getElem?_map, List.getElem?_range ho, Option.map_some, Option.getD_some, Bool.and_eq_true] at h
         cases hl : (p.limitOps c .forward)[op]? with

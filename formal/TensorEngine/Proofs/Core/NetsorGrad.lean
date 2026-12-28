@@ -20,7 +20,7 @@ variable {p : Prog}
 theorem gradLift_row {c : Cert} (hl : p.chainGauge = true) (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .gradient)[i]? = some true) :
     ∃ g q r, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧ p.HomGrad g.out r := by
   obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
-  simp only [Prog.marked, hl, ite_true, Prog.gradMarked] at hm
+  simp only [Prog.marked, hl, ite_true, Prog.gradMarked, Prog.findRow_true] at hm
   simp only [Prog.chainGauge, Bool.and_eq_true] at hl
   obtain ⟨⟨hp, hh⟩, hro⟩ := hl
   rcases hpar : g.param with _ | q
@@ -54,7 +54,7 @@ theorem Prog.seedMarked_row {g : GOp} (h : p.seedMarked g = true) :
     ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
       p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r ∧
       (r.expr.init p.zeroVec).support (fun _ => false) p.params.length .diffuse = .diffuse := by
-  simp only [Prog.seedMarked, Bool.and_eq_true, rowOf_true] at h
+  simp only [Prog.seedMarked, Bool.and_eq_true, Prog.findRow_true] at h
   obtain ⟨hq, hr⟩ := h
   obtain ⟨q, hq, hm⟩ := (Option.any_eq_true _ _).mp hq
   obtain ⟨e, he, hs⟩ := (Option.any_eq_true _ _).mp hr

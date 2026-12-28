@@ -1545,8 +1545,8 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] Compiled init programs with scalar feedback: at frozen moments `Prog.support_sound` certifies
   positive support for forward matrix inputs and excludes atoms at relu kinks. Moment stages have zero matrix input.
   `limitOps_sound`, `limitOps_gauge` and `limitOps_modelAt` cover homogeneous forward paths; `gradNode_route_sound`
-  includes direct seeds at init. A fixed positive floor gives no exact input homogeneity: the backward lift and
-  trained tape still require moment-free programs.
+  includes direct seeds at init. Maps of invariant moments scale exactly (`Prog.Wf.steady_eq`); a fixed positive
+  floor does not confer input homogeneity. The backward lift and trained tape still require moment-free programs.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
   v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)

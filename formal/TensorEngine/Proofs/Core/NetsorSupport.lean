@@ -170,17 +170,18 @@ theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {gaussian : Exp
       Support.Holds .affine (fun ξ => (p.lower μ.dOut x).eval μ (U ξ) M r)) :
     ∀ e : Expr, e.ZFree p.zeroVec →
       Support.Holds (e.support gaussian p.params.length seedLaw) (fun ξ => (p.lower μ.dOut e).eval μ (U ξ) M r) := by
+  unfold Expr.support
   intro e
   induction e with
   | lit q =>
     intro _
-    simp only [Expr.support, Prog.lower, Term.eval]
+    simp only [Expr.summary, resolve, Prog.lower, Term.eval]
     split
     · exact Support.fixed_holds _
     · exact Support.unit_holds (by exact_mod_cast ‹q ≠ 0›)
   | c q =>
     intro _
-    simp only [Expr.support, Prog.lower, Term.eval]
+    simp only [Expr.summary, resolve, Prog.lower, Term.eval]
     by_cases h : q < p.params.length
     · rw [ite_eq_left h]
       exact Support.unit_holds (hκ q h)
@@ -190,7 +191,8 @@ theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {gaussian : Exp
   | mom j => exact fun _ => Support.fixed_holds _
   | map k e ih =>
     intro hz
-    simp only [Expr.support, Prog.lower, Term.eval]
+    rw [Expr.summary, resolve]
+    simp only [Prog.lower, Term.eval]
     split
     · rename_i hs
       obtain ⟨c, h⟩ := (ih hz).const hs
@@ -199,7 +201,8 @@ theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {gaussian : Exp
     · exact Support.unknown_holds
   | act k e ih =>
     intro hz
-    simp only [Expr.support, beq_iff_eq]
+    rw [Expr.summary, resolve]
+    simp only [beq_iff_eq]
     split
     · rename_i he
       have h := ih hz
@@ -208,23 +211,28 @@ theorem Prog.support_with_seed {p : Prog} {μ : Model} {a : ℕ} {gaussian : Exp
     · exact Support.unknown_holds
   | add x y ix iy =>
     intro hz
-    rw [Expr.support]
+    rw [Expr.summary]
     split
-    · exact hline _ ‹_› hz
+    · rw [resolve]
+      split
+      · exact hline _ ‹_› hz
+      · exact Support.unknown_holds
     · exact (ix hz.1).add (iy hz.2)
   | mul x y ix iy =>
     intro hz
-    rw [Expr.support]
+    rw [Expr.summary]
     split
-    · exact hline _ ‹_› hz
+    · rename_i hg
+      rw [resolve, ite_eq_left hg]
+      exact hline _ hg hz
     · exact (ix hz.2.1).mul (iy hz.2.2)
-  | g j =>
+  | g j | v j =>
     intro hz
-    rw [Expr.support]
+    simp only [Expr.summary, resolve]
     split
     · exact hline _ ‹_› hz
     · exact Support.unknown_holds
-  | _ => exact fun _ => Support.unknown_holds
+  | vjp _ _ _ _ _ => exact fun _ => Support.unknown_holds
 
 theorem Prog.support_sound {p : Prog} {μ : Model} {a b : ℕ} (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     (U : (Fin a → ℝ) → ℕ → ℝ) (M : ℕ → ℝ) (r : ℕ)

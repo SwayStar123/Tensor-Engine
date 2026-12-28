@@ -21,11 +21,13 @@ def Model.rescale (μ : Model) (κ η : ℕ → ℝ) : Model := { μ with κ := 
 /-- The draw with matrix `m` scaled entrywise by `t m`. -/
 def scaleDraw {M n : ℕ} (t : ℕ → ℝ) (W : Idx M n → ℝ) : Idx M n → ℝ := fun x => t x.1 * W x
 
-theorem Prog.fixed_eval (p : Prog) (μ ν : Model) (d : ℕ) {x : Expr} (hx : x.fixed = true)
-    (u m u' m' : ℕ → ℝ) (r : ℕ) :
+theorem Prog.fixed_eval (p : Prog) (μ ν : Model) (d : ℕ) {x : Expr} {stable : ℕ → Bool}
+    (hx : x.fixed stable = true) (u m u' m' : ℕ → ℝ) (r : ℕ)
+    (hm : ∀ i, stable i = true → m' (p.gStage d i) = m (p.gStage d i)) :
     (p.lower d x).eval ν u' m' r = (p.lower d x).eval μ u m r := by
   induction x with
   | lit => rfl
+  | mom j => exact hm j hx
   | map k x ih | act k x ih => simp only [Prog.lower, Term.eval, ih hx]
   | mul x y ix iy | add x y ix iy =>
     simp only [Expr.fixed, Bool.and_eq_true] at hx
@@ -51,7 +53,9 @@ theorem Expr.fac_nonneg {tg tv : ℕ → ℝ} (hg : ∀ j, 0 ≤ tg j) (hv : ∀
 /-- A homogeneous map's term scales with its atom's factor, for G-var and column rows scaled by `tg` and `tv`. -/
 theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} (hg : ∀ j, 0 ≤ tg j) (hv : ∀ i, 0 ≤ tv i)
     {u u' m m' : ℕ → ℝ} {ok : ℕ → Bool} (hu : ∀ j < b, ok j = true → u' (p.gStage μ.dOut j) = tg j * u (p.gStage μ.dOut j))
-    (hvec : ∀ i < p.vecs.length, u' i = tv i * u i) {r : ℕ} (e : Expr) (h : e.homog b = true)
+    (hvec : ∀ i < p.vecs.length, u' i = tv i * u i)
+    (hm : ∀ i, p.atInit.steady i = true → m' (p.gStage μ.dOut i) = m (p.gStage μ.dOut i))
+    {r : ℕ} (e : Expr) (h : e.homog b p.atInit.steady = true)
     (hp : e.path ok = true) (hb : e.Below b p.vecs.length false) :
     (p.lower μ.dOut e).eval μ u' m' r = e.fac tg tv * (p.lower μ.dOut e).eval μ u m r := by
   induction e with
@@ -60,10 +64,10 @@ theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} 
     simp only [Prog.lower, Term.eval, Expr.fac, hu j hj (by simpa [Expr.path] using hp)]
   | v i => exact hvec _ hb
   | c q | lit q => simp [Expr.fac, Prog.lower, Term.eval]
-  | mom _ | seed | vjp _ _ _ _ _ | add _ _ _ _ => simp [Expr.homog] at h
-  | map f x _ =>
+  | seed | vjp _ _ _ _ _ => simp [Expr.homog] at h
+  | map _ _ _ | mom _ | add _ _ _ _ =>
     simp only [Expr.fac, one_mul]
-    exact p.fixed_eval μ μ μ.dOut (x := .map f x) h u m u' m' r
+    exact p.fixed_eval μ μ μ.dOut (stable := p.atInit.steady) h u m u' m' r hm
   | mul x y ix iy =>
     simp only [Expr.homog, Expr.path, Bool.and_eq_true] at h hp
     simp only [Prog.lower, Term.eval, Expr.fac, ix h.1 hp.1 hb.1, iy h.2 hp.2 hb.2]
@@ -136,43 +140,79 @@ theorem Prog.exec_v_scale {z : ℕ → Bool} (κ' η' t : ℕ → ℝ) {n : ℕ}
   have h2 := (p.tape z μ.dOut).row_vec (μ.rescale κ' η') (scaleDraw t W) hs hm i
   exact h2.trans ((linear_blk_scale t W ⟨_, hm⟩ _ _ _).trans (congrArg _ h1.symm))
 
-theorem scale_size (l : List Instr) (a : Array Bool) : (l.foldl scaleStep a).size = a.size + l.length := by
+theorem scan_size (test : StageTest) (l : List Instr) (a : Array Bool) : (l.foldl (scanStep test) a).size = a.size + l.length := by
   induction l generalizing a with
   | nil => simp
   | cons i l ih =>
     rw [List.foldl_cons, ih]
-    simp only [scaleStep, Array.size_push, List.length_cons]
+    simp only [scanStep, Array.size_push, List.length_cons]
     omega
 
-theorem scale_prefix (l : List Instr) (a : Array Bool) {j : ℕ} (hj : j < a.size) :
-    (l.foldl scaleStep a)[j]? = a[j]? := by
+theorem scan_prefix (test : StageTest) (l : List Instr) (a : Array Bool) {j : ℕ} (hj : j < a.size) :
+    (l.foldl (scanStep test) a)[j]? = a[j]? := by
   induction l generalizing a with
   | nil => rfl
   | cons i l ih =>
-    rw [List.foldl_cons, ih (scaleStep a i) (by simp only [scaleStep, Array.size_push]; omega)]
-    simp [scaleStep, Array.getElem?_push, hj.ne]
+    rw [List.foldl_cons, ih (scanStep test a i) (by simp only [scanStep, Array.size_push]; omega)]
+    simp [scanStep, Array.getElem?_push, hj.ne]
 
-theorem Prog.scales_eq {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
-    p.scales j = (!i.mom && i.input.homog j && i.input.path fun k => if k < j then p.scales k else false) := by
+theorem Prog.scan_eq (test : StageTest) {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
+    (p.scan test)[j]?.getD false = test j (fun k => if k < j then (p.scan test)[k]?.getD false else false) i := by
   obtain ⟨hl, rfl⟩ := List.getElem?_eq_some_iff.mp hi
-  let a := (p.instrs.take j).foldl scaleStep #[]
-  have ha : a.size = j := by simp [a, scale_size, Nat.min_eq_left hl.le]
-  have htab : p.scaleTable = (p.instrs.drop (j + 1)).foldl scaleStep (scaleStep a p.instrs[j]) := by
-    unfold Prog.scaleTable
+  let a := (p.instrs.take j).foldl (scanStep test) #[]
+  have ha : a.size = j := by simp [a, scan_size, Nat.min_eq_left hl.le]
+  have htab : p.scan test = (p.instrs.drop (j + 1)).foldl (scanStep test) (scanStep test a p.instrs[j]) := by
+    unfold Prog.scan
     conv_lhs => rw [← List.take_append_drop (j + 1) p.instrs, List.take_succ_eq_append_getElem hl]
     simp only [List.foldl_append, List.foldl_cons, List.foldl_nil, a]
-  have hv : (fun k => a[k]?.getD false) = fun k => if k < j then p.scales k else false := by
+  have hv : (fun k => a[k]?.getD false) = fun k => if k < j then (p.scan test)[k]?.getD false else false := by
     funext k
     by_cases hk : k < j
     · have hka : k < a.size := by omega
-      have hks : k < (scaleStep a p.instrs[j]).size := by
-        simp only [scaleStep, Array.size_push]
+      have hks : k < (scanStep test a p.instrs[j]).size := by
+        simp only [scanStep, Array.size_push]
         omega
-      rw [ite_eq_left hk, Prog.scales, htab, scale_prefix _ _ hks, scaleStep, Array.getElem?_push, ite_eq_right hka.ne]
+      rw [ite_eq_left hk, htab, scan_prefix test _ _ hks, scanStep, Array.getElem?_push, ite_eq_right hka.ne]
     · simp [hk, Array.getElem?_eq_none (show a.size ≤ k by omega)]
-  have hj : j < (scaleStep a p.instrs[j]).size := by simp [scaleStep, ha]
-  rw [Prog.scales, htab, scale_prefix _ _ hj, scaleStep, Array.getElem?_push, ha, hv]
+  have hj : j < (scanStep test a p.instrs[j]).size := by simp [scanStep, ha]
+  conv_lhs => rw [htab, scan_prefix test _ _ hj, scanStep, Array.getElem?_push, ha, hv]
   simp
+
+theorem Prog.scales_eq {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
+    p.scales j = (!i.mom && i.input.homog j p.steady &&
+      i.input.path fun k => if k < j then p.scales k else false) :=
+  p.scan_eq (scaleTest p.steady) hi
+
+theorem Prog.fixed_at {j : ℕ} (hj : p.steady j = true) :
+    ∃ i, p.instrs[j]? = some i ∧ i.mom = true ∧
+      i.input.fixed (fun k => if k < j then p.steady k else false) = true := by
+  cases hi : p.instrs[j]? with
+  | none =>
+    have hlen : (p.scan fixedTest).size ≤ j := by
+      simpa [Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
+    simp [Prog.steady, Array.getElem?_eq_none hlen] at hj
+  | some i =>
+    have h : (p.scan fixedTest)[j]?.getD false = true := hj
+    rw [p.scan_eq fixedTest hi] at h
+    exact ⟨i, rfl, Bool.and_eq_true_iff.mp h⟩
+
+theorem Expr.fixed_mono {x : Expr} (h : x.fixed = true) (s : ℕ → Bool) : x.fixed s = true := by
+  induction x with
+  | map k x ih | act k x ih => exact ih h
+  | mul a b ia ib | add a b ia ib =>
+    simp only [Expr.fixed, Bool.and_eq_true] at h ⊢
+    exact ⟨ia h.1, ib h.2⟩
+  | lit => rfl
+  | _ => simp [Expr.fixed] at h
+
+theorem Expr.homog_mono {x : Expr} {b : ℕ} (h : x.homog b = true) (s : ℕ → Bool) : x.homog b s = true := by
+  induction x with
+  | map _ _ _ | add _ _ _ _ | mom _ => exact Expr.fixed_mono h s
+  | mul a b ia ib =>
+    simp only [Expr.homog, Bool.and_eq_true] at h ⊢
+    exact ⟨ia h.1, ib h.2⟩
+  | act k e ih => cases k <;> first | exact ih h | exact h
+  | _ => exact h
 
 theorem Expr.path_of {ok : ℕ → Bool} {b : ℕ} (h : ∀ i < b, ok i = true) {x : Expr} (hx : x.homog b = true) :
     x.path ok = true := by
@@ -194,12 +234,12 @@ theorem Prog.Good.scales (h : p.Good) (hh : p.atInit.homog p.forward = true) {j 
     have hi := p.atInit_instr hk
     have he := Prog.homog_instr (p := p.atInit) hj (Prog.homog_le hj.le hh) hi
     rw [Prog.scales_eq hi]
-    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨rfl, he⟩, Expr.path_of ?_ he⟩
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨rfl, Expr.homog_mono he _⟩, Expr.path_of ?_ he⟩
     exact fun k hk => by simpa [hk] using ih k hk (hk.trans hj)
 
 theorem Prog.Wf.scales_instr (hG : p.Wf) {j : ℕ} (hj : j < p.forward) (hh : p.atInit.scales j = true) :
     ∃ m sc e, p.instrs[j]? = some (Instr.mk m (decide (p.forward ≤ j)) sc e false) ∧ m < p.mats.length ∧
-      e.Below j p.vecs.length (decide (p.forward ≤ j)) ∧ (e.init p.zeroVec).homog j = true ∧
+      e.Below j p.vecs.length (decide (p.forward ≤ j)) ∧ (e.init p.zeroVec).homog j p.atInit.steady = true ∧
       (e.init p.zeroVec).path (fun i => if i < j then p.atInit.scales i else false) = true := by
   obtain ⟨i, hk, hb, hi⟩ := hG.instr j (hj.trans_le hG.fwd)
   rw [Prog.scales_eq (p.atInit_instr hk)] at hh
@@ -209,6 +249,38 @@ theorem Prog.Wf.scales_instr (hG : p.Wf) {j : ℕ} (hj : j < p.forward) (hh : p.
   refine ⟨i.mat, i.scale, i.input, ?_, hlt, hb, hhom, hpath⟩
   rw [← ht, ← hm]
   exact hk
+
+theorem Prog.Wf.moment_eq (hg : p.Wf) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
+    {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) (hm : i.mom = true) :
+    coord (p.moments p.zeroVec μ W) (p.gStage μ.dOut k) =
+      (∑ j, p.ev p.zeroVec μ W (i.input.init p.zeroVec) j) / n := by
+  obtain ⟨i', h, hb, -⟩ := hg.instr k (List.getElem?_eq_some_iff.mp hk).1
+  obtain rfl := Option.some.inj (h.symm.trans hk)
+  simp only [Prog.ev_init]
+  exact (p.tape p.zeroVec μ.dOut).mom_at μ W (p.stage_mom μ hg.fwd h hm) (p.lower_below_gStage μ hb)
+
+/-- A certified invariant register agrees for any two draws and base constants at the same width. -/
+theorem Prog.Wf.steady_eq (hg : p.Wf) (μ ν : Model) (hd : ν.dOut = μ.dOut) {n : ℕ}
+    (W : Idx (p.matrices μ) n → ℝ) (V : Idx (p.matrices ν) n → ℝ) (k : ℕ) (hk : p.atInit.steady k = true) :
+    coord (p.moments p.zeroVec ν V) (p.gStage μ.dOut k) =
+      coord (p.moments p.zeroVec μ W) (p.gStage μ.dOut k) := by
+  induction k using Nat.strong_induction_on with
+  | _ k ih =>
+    obtain ⟨i, hi, hm, hf⟩ := Prog.fixed_at hk
+    simp only [Prog.atInit, List.getElem?_map, Option.map_eq_some_iff] at hi
+    obtain ⟨i, hi, rfl⟩ := hi
+    have hv := hg.moment_eq ν V hi hm
+    rw [hd] at hv
+    rw [hv, hg.moment_eq μ W hi hm]
+    congr 1
+    refine Finset.sum_congr rfl fun j _ => ?_
+    unfold Prog.ev Prog.rowMap
+    rw [hd]
+    refine p.fixed_eval μ ν μ.dOut hf _ _ _ _ 0 ?_
+    intro l hl
+    split at hl
+    · exact ih l ‹_› hl
+    · contradiction
 
 /-- **A homogeneous forward G-var scales exactly with its chain**: with each matrix (and each column's) draw scaled
     entrywise by a positive `t`, the G-var is its gain times the unscaled one, at every width and coordinate. -/
@@ -245,7 +317,8 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Wf) {j : �
         (fun y hy hsy => by
           simp only [hy, ↓reduceDIte, ↓reduceIte] at hsy ⊢
           exact ih y hy (lt_trans hy hj) hsy x)
-        (fun y hy => Prog.exec_v_scale μ.κ μ.η t W (Prog.vecs_lt_vectors hy) x) _ hhom hpath (hb'.init _)
+        (fun y hy => Prog.exec_v_scale μ.κ μ.η t W (Prog.vecs_lt_vectors hy) x)
+        (hG.steady_eq μ μ rfl W (scaleDraw t W)) _ hhom hpath (hb'.init _)
     rw [hge, hge, Prog.gain, hk']
     dsimp only
     simp only [hev, linear_mul, Prog.atInit_mats]
@@ -294,6 +367,34 @@ theorem Prog.val_forward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Stri
   rw [e, h]
   rfl
 
+/-- A bucket contains exactly the rows with this hash index, in listing order. -/
+theorem rowBuckets_get (n : ℕ) (rows : List Row) (t : String) :
+    (rowBuckets n rows)[rowBucket n t]? =
+      some (rows.filter fun r => rowBucket n r.tensor == rowBucket n t) := by
+  induction rows with
+  | nil => simp [rowBuckets, Array.getElem?_replicate, rowBucket, Nat.mod_lt _ (Nat.succ_pos _)]
+  | cons r rs ih =>
+    simp only [rowBuckets, List.foldr_cons, Array.getElem?_modify] at ih ⊢
+    rw [ih]
+    by_cases h : rowBucket n r.tensor = rowBucket n t <;> simp [h]
+
+/-- A collision cannot change which row is first for a tensor and pass. -/
+theorem Prog.findRow_eq (p : Prog) (t : String) (bw : Bool) :
+    p.findRow t bw = p.rows.find? (fun r => r.tensor == t && r.backward == bw) := by
+  simp only [Prog.findRow, rowBuckets_get, Option.getD_some, List.find?_filter]
+  congr 1
+  funext r
+  by_cases h : r.tensor = t <;> simp [h]
+  cases r.backward <;> cases bw <;> rfl
+
+theorem Prog.findRow_true (p : Prog) (t : String) :
+    p.findRow t true = p.rows.find? (fun r => r.tensor == t && r.backward) := by
+  simp [Prog.findRow_eq]
+
+theorem Prog.findRow_false (p : Prog) (t : String) :
+    p.findRow t false = p.rows.find? (fun r => r.tensor == t && !r.backward) := by
+  simp [Prog.findRow_eq]
+
 /-- An op `limitOps` marks in pass `pass`: the program is in the unshared, kink-free class and `Prog.marked` holds at
     init. -/
 theorem limitOps_marked {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass : Pass} {i : ℕ}
@@ -313,7 +414,7 @@ theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (h
       p.atInit.scales j = true := by
   obtain ⟨hU, hK, g, hg, hf⟩ := limitOps_marked hc hi
   refine ⟨hU, hK, ?_⟩
-  simp only [Prog.marked] at hf
+  simp only [Prog.marked, Prog.findRow_false] at hf
   rcases hfind : p.atInit.rows.find? (fun r => r.tensor == g.out && !r.backward) with _ | r'
   · simp [hfind] at hf
   · obtain ⟨r, hr, he⟩ := p.atInit_find (fun _ => rfl) hfind

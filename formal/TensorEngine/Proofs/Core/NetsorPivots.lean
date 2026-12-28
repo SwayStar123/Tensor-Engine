@@ -54,7 +54,7 @@ theorem Prog.unshared_sep (h : p.unshared = true) {i j : ℕ} (hi : i < p.instrs
     exact absurd (Option.some.inj x).symm hij.ne
 
 @[simp] theorem Prog.init_slot (j : ℕ) : p.atInit.gSlot j = p.gSlot j := by
-  simp only [Prog.gSlot, Prog.atInit, List.getElem?_map]
+  simp only [Prog.gSlot, Prog.atInit, List.getElem?_toArray, List.getElem?_map]
   cases p.instrs[j]? <;> rfl
 
 theorem Prog.gSlot_iff {k : ℕ} (hl : k < p.instrs.length) :
@@ -83,7 +83,7 @@ theorem Expr.reluAll_of_vjpFree {ok : Expr → Bool} : ∀ {e : Expr}, e.vjpFree
 theorem Prog.reluAll_iff {ok : ℕ → Expr → Bool} : p.reluAll ok = true ↔
     (∀ k (i : Instr), p.instrs[k]? = some i → i.input.reluAll (ok (min k p.forward)) = true) ∧
       ∀ r ∈ p.rows, r.expr.reluAll (ok p.forward) = true := by
-  simp only [Prog.reluAll, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies]
+  simp only [Prog.reluAll, List.getElem_toArray, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies]
   refine and_congr_left' ⟨fun h k i hi => ?_, fun h k => h k _ (List.getElem?_eq_getElem k.2)⟩
   obtain ⟨hk, rfl⟩ := List.getElem?_eq_some_iff.1 hi
   exact h ⟨k, hk⟩
@@ -506,6 +506,20 @@ theorem Prog.lin (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
   have hV : p.vecs.length ≤ p.vectors μ := by simp [Prog.vectors]
   have hg : ∀ j < b, p.gStage μ.dOut j = p.vectors μ + j := fun j hj => by
     simp [Prog.gStage, Prog.vectors, show j < p.forward by omega]
+  by_cases hv : ∃ i, e = .v i
+  · obtain ⟨i, rfl⟩ := hv
+    have hlive : i < p.vecs.length ∧ p.zeroVec i = false := by
+      simp only [Prog.gaussAt, Expr.leaves, Array.getElem?_map, List.getElem?_toArray, Prog.atInit] at he
+      simp only [Prog.zeroVec]
+      by_cases hi : i < p.vecs.length
+      · simpa [hi] using he
+      · simp [List.getElem?_eq_none (not_lt.mp hi)] at he
+    have hi : i < a := hlive.1.trans_le hva
+    have hvi : i < p.vectors μ := Prog.vecs_lt_vectors hlive.1
+    have hpi := hpos i (by omega) (Or.inl hvi) hlive.2
+    let j : Fin a := ⟨i, hi⟩
+    refine ⟨Pi.single j ((p.denote p.zeroVec μ).pivotStar i), ⟨j, by simp [hpi.ne']⟩, fun ξ m r => ?_⟩
+    simp [Prog.lower, Term.eval, hR ξ i (by omega) (Or.inl hvi), Pi.single_apply, coord, hi, j]
   have hga : e.gauss p.params.length p.vecs.length b = true ∧
       ∀ l, e.leaves p.params.length p.vecs.length b = some l → ∀ j, Expr.g j ∈ l → p.gSlot j = true := by
     unfold Prog.gaussAt at he
@@ -518,7 +532,9 @@ theorem Prog.lin (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
       refine ⟨hnd, fun l' hl' j hj => ?_⟩
       obtain rfl := Option.some.inj hl'
       simpa [Expr.key] using List.all_eq_true.mp hs (.g j) hj
-    · contradiction
+    · split at he
+      · exact absurd ⟨_, rfl⟩ hv
+      · contradiction
   have hgj : ∀ j < b, p.gSlot j = true → p.IsG μ (p.gStage μ.dOut j) := by
     intro j hj hs
     rw [hg j hj]

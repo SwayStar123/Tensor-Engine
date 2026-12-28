@@ -825,7 +825,7 @@ def test_a_positive_floor_preserves_pivots_but_not_the_exact_forward_gauge(kind,
     positive feedback scalar: it has a positive pivot, but scaling its input also changes the denominator."""
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_post", kind, gain, square=True), ADAM))
     report, = certificate.check([e])
-    why = "no exact gauge through a scalar map with a fixed positive floor"
+    why = "no input-gauge invariance certificate for a map with a fixed positive floor"
     # One square matrix, then one moment per reduction in the normalizer's term.
     moments = sum(unquote(word).split().count("red") for line in e.text.splitlines() if line.startswith("op ")
                   for word in line.split() if word.startswith("vt="))
@@ -834,8 +834,9 @@ def test_a_positive_floor_preserves_pivots_but_not_the_exact_forward_gauge(kind,
         "backward": ((), None, why),
         "gradient": (("W_post",), None, ""),
     }
-    assert _verdict(report, "sigma[W_h]") == "certified"
-    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[Var("sigma", "W_h")][1]
+    for target in (Var("sigma", "W_h"), Var("mu", "W_post")):
+        assert report.verdicts[target] == "certified"
+        assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
 
 
 @needs_core
@@ -853,10 +854,14 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     def limit(law):
         lines = [line.replace(" law=const ", f" law={law} ", 1) if line == gain else line
                  for line in e.text.split("\n")]
-        return certificate.check([certificate.rebound(e, lines)])[0].limit["forward"]
+        return certificate.check([certificate.rebound(e, lines)])[0].limit
 
-    assert limit("const")[0] == limit("gaussian")[0] == ("W_h",)
-    assert limit("undrawn")[2].endswith("'s init law undrawn is outside the program")
+    constant = limit("const")
+    assert limit("gaussian") == constant
+    assert constant["forward"][0] == ("W_h",) and constant["gradient"][0] == ("W_post",)
+    assert "fixed positive floor" in constant["forward"][2]
+    refused = limit("undrawn")["forward"]
+    assert refused[:2] == ((), None) and refused[2].endswith("'s init law undrawn is outside the program")
 
 
 @needs_core

@@ -95,10 +95,10 @@ def Expr.init (z : Nat → Bool) : Expr → Expr
   | .map f e => .map f (e.init z)
   | e => e
 
-/-- The program at init: every instruction input, row and the readout read through `Expr.init`, so no vector starts
-    at zero. The init deciders (`gaussFwd`, `kinkFree`, `bwdOk`, `Prog.marked`, `Prog.logitAtoms`) read this view. -/
+/-- The program at init: every instruction input, row and the readout read through `Expr.init`, retaining the zero mask
+    for bare vector reads. The init deciders (`gaussFwd`, `kinkFree`, `bwdOk`, `Prog.marked`, `Prog.logitAtoms`) read this view. -/
 def Prog.atInit (p : Prog) : Prog :=
-  { p with zvecs := [], instrs := p.instrs.map fun i => { i with input := i.input.init p.zeroVec },
+  { p with instrs := p.instrs.map fun i => { i with input := i.input.init p.zeroVec },
            rows := p.rows.map fun r => { r with expr := r.expr.init p.zeroVec }, readout := p.readout.init p.zeroVec }
 
 /-- A monomial's exponent along the certificate's axis; none if it grows along another key. -/
@@ -222,13 +222,21 @@ def Prog.unshared (p : Prog) : Bool :=
     i.mom || slots[if k < p.forward then i.mat else p.mats.length + i.mat]? == some k
 
 /-- A matrix instruction, not a scalar register. -/
-def Prog.gSlot (p : Prog) (j : Nat) : Bool := p.instrs[j]?.any (!·.mom)
+def Prog.gSlot (p : Prog) : Nat → Bool :=
+  let slots := p.instrs.toArray
+  fun j => slots[j]?.any (!·.mom)
 
-/-- A nondegenerate Gaussian sum whose G-vars point to actual matrix instructions. -/
-def Prog.gaussAt (p : Prog) (b : Nat) (e : Expr) : Bool :=
-  match e.leaves p.params.length p.vecs.length b with
-  | some l => decide (l.map Expr.key).Nodup && l.all fun x => x.key.1 || p.gSlot x.key.2
-  | none => false
+/-- A live column or a nondegenerate Gaussian sum whose G-vars point to actual matrix instructions. -/
+def Prog.gaussAt (p : Prog) : Nat → Expr → Bool :=
+  let slot := p.gSlot
+  let nv := p.vecs.length
+  let np := p.params.length
+  let live := p.vecs.toArray.map fun v => !p.zvecs.contains v
+  fun b e => match e.leaves np nv b with
+  | some l => decide (l.map Expr.key).Nodup && l.all fun x => x.key.1 || slot x.key.2
+  | none => match e with
+    | .v i => live[i]?.getD false
+    | _ => false
 
 /-- At fixed moments: a constant, nonzero constant, continuous row affine in a coordinate,
     a.s. nonzero row, or row nonzero on positive measure. -/
@@ -259,37 +267,60 @@ def Support.mul (x y : Support) : Support :=
   else if x.ae && y.positive || y.ae && x.positive then .live
   else .unknown
 
-/-- Propagate support at arbitrary deterministic moments. The affine case also tracks
-    translations (in particular, subtraction of a mean) and nonzero scalar gains. -/
-def Expr.support (gaussian : Expr → Bool) (np : Nat) (seedLaw : Support) : Expr → Support
-  | .lit q => if q = 0 then .fixed else .unit
-  | .c q => if q < np then .unit else .fixed
-  | .mom _ => .fixed
-  | .seed => seedLaw
-  | .map _ e => if (e.support gaussian np seedLaw).scalar then .unit else .unknown
-  | .act _ e => if e.support gaussian np seedLaw == .affine then .live else .unknown
-  | .add x y => if gaussian (.add x y) then .affine else (x.support gaussian np seedLaw).add (y.support gaussian np seedLaw)
-  | .mul x y => if gaussian (.mul x y) then .affine else (x.support gaussian np seedLaw).mul (y.support gaussian np seedLaw)
-  | .g j => if gaussian (.g j) then .affine else .unknown
-  | _ => .unknown
+/-- A pending sum (`none`) is tested for distinct Gaussian leaves only at its root. -/
+def resolve (gaussian : Expr → Bool) (x : Expr) : Option Support → Support
+  | none => if gaussian x then .affine else .unknown
+  | some s => s
 
-def Prog.support (p : Prog) (b : Nat) (x : Expr) : Support := x.support (p.gaussAt b) p.params.length .unknown
+def Expr.summary (gaussian : Expr → Bool) (np : Nat) (seedLaw : Support) : Expr → Option Support
+  | .lit q => some (if q = 0 then .fixed else .unit)
+  | .c q => some (if q < np then .unit else .fixed)
+  | .mom _ => some .fixed
+  | .seed => some seedLaw
+  | .g _ => none
+  | .v i => some (if gaussian (.v i) then .affine else .unknown)
+  | .map _ e => some (if (resolve gaussian e (e.summary gaussian np seedLaw)).scalar then .unit else .unknown)
+  | .act _ e => some (if resolve gaussian e (e.summary gaussian np seedLaw) == .affine then .live else .unknown)
+  | .add x y =>
+    let l := x.summary gaussian np seedLaw
+    let r := y.summary gaussian np seedLaw
+    if l.isNone && r.isNone then none else some ((resolve gaussian x l).add (resolve gaussian y r))
+  | .mul x y =>
+    if gaussian (.mul x y) then none else
+      some ((resolve gaussian x (x.summary gaussian np seedLaw)).mul (resolve gaussian y (y.summary gaussian np seedLaw)))
+  | .vjp .. => some .unknown
+
+/-- Propagate support at arbitrary deterministic moments, including translations and scalar gains. -/
+def Expr.support (gaussian : Expr → Bool) (np : Nat) (seedLaw : Support) (x : Expr) : Support :=
+  resolve gaussian x (x.summary gaussian np seedLaw)
+
+def Prog.support (p : Prog) : Nat → Expr → Support :=
+  let gaussian := p.gaussAt
+  let np := p.params.length
+  fun b x => x.support (gaussian b) np .unknown
 
 /-- Every forward matrix multiplies a row of positive support through a parameter's scale.
     A moment has no scale and no pivot to certify. -/
-def Prog.forwardOk (p : Prog) (i : Fin p.instrs.length) : Bool :=
-  decide (p.forward ≤ i.val) || p.instrs[i].mom ||
-    (decide (p.instrs[i].scale < p.params.length) && (p.support i p.instrs[i].input).positive)
+def Prog.forwardOk (p : Prog) : Fin p.instrs.length → Bool :=
+  let ins := p.instrs.toArray
+  let classify := p.support
+  let np := p.params.length
+  fun k =>
+    let i := ins[k.val]'(by simpa [ins] using k.isLt)
+    decide (p.forward ≤ k.val) || i.mom || (decide (i.scale < np) && (classify k i.input).positive)
 
 def Prog.gaussFwd (p : Prog) : Bool := (List.finRange p.instrs.length).all p.forwardOk
 
 /-- Every instruction's (at bound `min i forward`) and row's (at `forward`) relu VJPs pass `ok` at that bound. -/
 def Prog.reluAll (p : Prog) (ok : Nat → Expr → Bool) : Bool :=
-  (List.finRange p.instrs.length).all (fun i => p.instrs[i].input.reluAll (ok (min i p.forward))) &&
+  let ins := p.instrs.toArray
+  (List.finRange p.instrs.length).all (fun i =>
+    (ins[i.val]'(by simpa [ins] using i.isLt)).input.reluAll (ok (min i p.forward))) &&
   p.rows.all fun r => r.expr.reluAll (ok p.forward)
 
 /-- No relu VJP sees a pre-activation with an unexcluded atom at zero. -/
 def Prog.kinkFree (p : Prog) : Bool :=
-  p.gaussFwd && p.readout.vjpFree && p.reluAll fun b x => (p.support b x).ae
+  let classify := p.support
+  p.gaussFwd && p.readout.vjpFree && p.reluAll fun b x => (classify b x).ae
 
 end TensorEngine.Core.Netsor
