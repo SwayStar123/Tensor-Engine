@@ -9,7 +9,8 @@
    on the parameter's step reading (`Rules/Step.lean`).
 
    A coefficient is certified where its rows give the stated value, every reading is attained with its premises stated,
-   every LP variable it reads is settled (an exact minimum is cleared first: `Cert.offMinima`), its step claims are
+   every LP variable it reads is settled (an exact minimum is cleared first: `Cert.offMinima`; a lookup-led sum's `F`
+   is re-checked against its replayed scale instead: `ledFault`), its step claims are
    credited exact and its backward rows' from above (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's
    gate and that the lines do not depend on the minima's coordinates, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
    are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient

@@ -53,13 +53,22 @@ def test_clean_certifies_the_derivations_exponents():
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
 
 
+@cache
+def _transformer_steps() -> certificate.Emitted:
+    """The transformer's certificate with its Adam step coefficients."""
+    return certificate.emit(lambda: derive_for(M.transformer(), ADAM), ADAM)[1][0]
+
+
 @needs_core
 def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_trained_witness():
     """The norm's saturated change is an exact minimum `M` (no replay term holds it: the masked LP never reads it) and
-    its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`)."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`).
+    Its second block's queries read a lookup-led average whose lookup reaches the sum's replayed scale (`ledFault`), so
+    their gradient certifies."""
+    e = _transformer_steps()
     strict, = certificate.check([e])
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
+    assert strict.steps["grad", "W_q1"] == "certified"
     # Plant: `W_q`'s draw marked not sign-symmetric attains no witness, so the member premise it stood in for is needed.
     member = assumptions.nondegenerate_read("scores0", "probs0", 0, "input").name
     planted = replace(e, text="\n".join(line.replace(" draw=1 ", " draw=0 ") if " out=W_q0 " in line else line
@@ -67,12 +76,6 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     assert planted.text != e.text
     refused = _members(planted, frozenset(), drop=(member,))
     assert not refused.reads and all(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
-
-
-@cache
-def _transformer_steps() -> certificate.Emitted:
-    """The transformer's certificate with its Adam step coefficients."""
-    return certificate.emit(lambda: derive_for(M.transformer(), ADAM), ADAM)[1][0]
 
 
 @needs_core
@@ -1935,7 +1938,9 @@ def test_no_step_coefficient_reads_an_exact_minimum():
 def test_a_lookup_led_average_short_of_its_replayed_scale_refuses_the_steps_reading_it():
     """`ledFault`: the transformer's second attention average is lookup-led (its values a norm of the embedding plus
     the first block's maps). With the embedding's init scale and the normed sum's `F` lowered at x*, `F` still passes
-    `ledTied`, but the lookup falls short of the sum's replayed scale, so a gradient reading it (W_q1's) is refused."""
+    `ledTied`, but the lookup falls short of the sum's replayed scale, so a gradient reading it (W_q1's) is refused.
+    The planted x* also violates recipe rows, so the test pins the rejection family `ledFault` gives (clean case: the
+    transformer test above certifies W_q1's gradient)."""
     e = _transformer_steps()
     lines = e.text.split("\n")
     at = next(i for i, line in enumerate(lines) if line.startswith("point "))
