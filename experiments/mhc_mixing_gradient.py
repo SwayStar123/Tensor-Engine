@@ -1,5 +1,5 @@
-"""The DeepSeek-V4.1 replica's mHC mixing-logit and collapse gradients at init, per width
-(the base_res and enc_collapse rows). Engine init and rules; one backward on random tokens.
+"""The DeepSeek-V4.1 replica's mHC mixing-logit and collapse gradients at init, per width.
+Engine init and rules; one backward on random tokens.
 
 Sinkhorn sublayers: the matrix cotangent G_t = dL/dM_t (G_jk = <g_k, X_j>, checked against autograd), formed in
 float64 from the executed values, is split into its doubly centred part cc(G_t) = <dg_k, D_j> (D_j = X_j - mean X,

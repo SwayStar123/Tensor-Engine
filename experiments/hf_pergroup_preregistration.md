@@ -42,8 +42,9 @@ ViT "other" is the **null role**: a 10-entry logit bias on balanced classes shou
 - **Base lr** of phase B: the engine's proxy-optimal grid point (`transfer_indices`), read from phase A's run files by
   code. If it is undetermined, phase B does not run and this is reported. The residual (fitted optimum − grid point,
   ≤ 0.25 octave) is reported.
-- **Reproduction check** (reported, gates nothing): a loss agrees with the follow-up's iff |mean − mean₅₃| ≤ max(range,
-  range₅₃), for engine-transfer and tuned SP at d 512; the proxy optimum agrees iff it is the same grid point (-10.0).
+- **Reproduction check** (reported, gates nothing): a loss agrees with the follow-up's iff its mean is within the larger of its
+  range and the follow-up's range of the follow-up's mean, for engine-transfer and tuned SP at d 512; the proxy optimum
+  agrees iff it is the same grid point (-10.0).
   Runs are not bit-reproducible across processes, so agreement is statistical.
 - The engine's global shift (phase A fit, d 512 − d 128) is reported beside the per-role shifts: a global drift
   enters every role's shift.

@@ -454,7 +454,8 @@ def measure(reps, seed=11):
 
 
 def refinement(reps, seed=11):
-    """The box route's certifiable k and the null witnesses that block a smaller one, at n = 16."""
+    """At n = 16: whether the box route can certify k = 13, 14, and, on draws the Bonferroni box gate fails, how often a null
+    witness has p_J > α (there the joint refinement cannot pass either)."""
     tau = analyze.drift_tolerance("llama")
     joint = Flips(16)
     basis = Basis(len(GRID) // 2)

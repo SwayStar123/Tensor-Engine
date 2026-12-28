@@ -42,7 +42,7 @@ INCONCLUSIVE, UNDETERMINED = "inconclusive", "undetermined"
 FLAGGED = (WIDTH_OFF, BASE_OFF)                # the verdicts that the null role's firing marks
 NOISE, NULL_FIRED = "noise-limited", "null fired"
 # the earlier matched follow-up at d512 (test loss: 3-seed mean, range) and its proxy optimum (log2 lr)
-PR53 = {"vit": {"engine_transfer": (1.720, 0.064), "tuned_sp": (1.632, 0.035), "proxy_log2_lr": -10.0}}
+FOLLOWUP = {"vit": {"engine_transfer": (1.720, 0.064), "tuned_sp": (1.632, 0.035), "proxy_log2_lr": -10.0}}
 
 
 class RolePoint(NamedTuple):
@@ -387,8 +387,8 @@ def phase_a_summary(runs_a: h.Runs, p: h.Protocol, base_k: int, model: str) -> d
     lr = base_k * h.LOG2_STEP
     out = {"k": base_k, "log2_lr": lr, "optimum": engine[0].optimum, "residual": engine[0].optimum - lr,
            "global_shift": h.optimum_shift(engine), "seed_shifts": h.seed_shifts(engine)}
-    if model in PR53:
-        ref = PR53[model]
+    if model in FOLLOWUP:
+        ref = FOLLOWUP[model]
         rows = {"engine_transfer": h.loss_row(runs_a, "engine", conds[-1], base_k, h.SEEDS),
                 "tuned_sp": h.tuned_row(runs_a, "sp", conds[-1], fits["sp"][-1], h.SEEDS)}
         out["reproduction"] = {name: {"mean": row and row["mean"], "range": row and row["range"], "ref": ref[name],

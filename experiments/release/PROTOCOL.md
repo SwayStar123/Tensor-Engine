@@ -428,9 +428,9 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     architectures, 5.6 GPU-h per variant for 3 × 32, plus each short run's start-up (about 25 GPU-h at 2 minutes per
     run unless batched).
   - **Executor pending.** The release recorder of the reads at these updates (`validate.module_conformance` on the
-    release models with real batches), its sweep phase, the finite-size prediction and collect's reading are not built
-    (todo): until they are, gate 2.1 reads MISSING whatever the regret shows, and `advance.sh` refuses to launch
-    (`gates.launch`).
+    release models with real batches), its sweep phase, the finite-size prediction and collect's reading are not built.
+    Building these is open: until they are, gate 2.1 reads MISSING whatever the regret shows, and `advance.sh`
+    refuses to launch     (`gates.launch`).
 - **Gate 2.1, size and power** (`verdicts.optimum_drift`: since 2026-11-24 the reported slope lines; `collect._arm21` walks it for `coupled_optimum`'s power; this bullet is the method's
   one explanation, change log 2026-11-07 "drift test" says why it replaced the residual-SE test).
   - **Estimand.** Per width k, m*_k is the argmin over the grid's span of the local interpolant through the expected
