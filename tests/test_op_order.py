@@ -20,7 +20,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
 from tensor_engine.claims import CLAIMS
-from tensor_engine.assumptions import INIT_KINK_DENSITY, NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
+from tensor_engine.assumptions import INIT_KINK_DENSITY, NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT, non_lazy_tensor
 from tensor_engine.claims.positivity import ATTAINS, READINGS
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
@@ -199,8 +199,9 @@ def test_a_tied_weight_is_derived_at_its_most_upstream_use(optimizer):
     expected = rules(graph, optimizer)
     assert not expected[2]
     assert rules(reordered, optimizer) == expected
-    owned = rules(two_reads(HeadFirst), optimizer)          # (statements name the parameter: not compared)
-    assert owned[0].pop("lm.weight") == expected[0].pop("emb.weight") and owned[:3] == expected[:3]
+    # (the traces name the head's dense output and the parameter differently: statements compared by name)
+    owned, named = rules(two_reads(HeadFirst), optimizer, False), rules(graph, optimizer, False)
+    assert owned[0].pop("lm.weight") == named[0].pop("emb.weight") and owned[:3] == named[:3]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -234,7 +235,8 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     cancelled' also lists the carriers' outputs) are the bare graph's plus the premises a relu brings: its backward's
     pairing, on the rules its gradient passes, a kinked program's rank stability, on its two-sided hidden matrices
     (`kernel_regularity`), the density of a kink whose input is not one Gaussian map's (#670, ec0afb0a), on the rules
-    reading that input, and the relu's outputs as non-lazy members (098d3409), on the rules the non_lazy family binds."""
+    reading that input, and every carrier's output as a non-lazy member (each learning tensor is one,
+    `non_lazy_tensor`), on the rules the non_lazy family binds."""
     expected = rules(equal_depth(tied=tied), ADAM, texts=False)
     bare = {s.name for s in derive_for(equal_depth(tied=tied), ADAM).stated}
     for swap in (False, True):
@@ -242,7 +244,10 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
         d = derive_for(graph, ADAM)
         stated = {s.name: s for s in d.stated}
         found, brought = rules(graph, ADAM, texts=False), stated.keys() - bare
-        assert found[1:3] == expected[1:3] and bool(brought) == ("relu" in on_u + on_w)
+        members = {non_lazy_tensor(f"{side}{i}").name for side, ops in (("u", on_u), ("w", on_w))
+                   for i in range(len(ops))}
+        assert {s for s in brought if stated[s].family == "non-lazy tensor"} == members
+        assert found[1:3] == expected[1:3] and bool(brought - members) == ("relu" in on_u + on_w)
         assert found[0].keys() == expected[0].keys()
         for name, rule in found[0].items():
             assert rule[:-1] == expected[0][name][:-1] and set(rule[-1]) - brought == set(expected[0][name][-1]), name

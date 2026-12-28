@@ -97,6 +97,12 @@ def _measure(post, rules=None):
                               ratios=DEPTH, seeds=SEEDS)
 
 
+@cache
+def _measured_planted(coefficient, exponent):
+    """The pre-norm stack's run with `_planted`'s fault, shared by the tests reading it."""
+    return _measure(False, _planted(coefficient, exponent))
+
+
 def _fired(result, quantities):
     return {(line.split()[0], line.split()[1]) for line in fired(result["depth"], ALLOWANCE)
             if line.split()[0] in quantities}
@@ -136,7 +142,7 @@ def test_a_planted_coefficient_fault_fires_its_check(coefficient):
     """One pre-norm class's coefficient off by L^2 (eps: L^-2, below its gradient) fires that class's check: beyond
     the slack of the one-sided bounds at these sizes (a block class's decay sits near L^-1/2 below its bound)."""
     exponent = -2 if coefficient == "eps" else 2
-    assert (FAULTS[coefficient], PLANTED) in _fired(_measure(False, _planted(coefficient, exponent)), CLASS_CHECKS)
+    assert (FAULTS[coefficient], PLANTED) in _fired(_measured_planted(coefficient, exponent), CLASS_CHECKS)
 
 
 def test_a_too_small_decay_is_at_best_consistent():
@@ -144,7 +150,8 @@ def test_a_too_small_decay_is_at_best_consistent():
     too small does not fail it, and its cell is consistent (or underpowered), never bounded or passed."""
     _, traced, derivation, _ = _case(False)
     planted = _planted("weight_decay", -2)
-    cell = coverage(derivation, planted, _measure(False, planted), traced.build_axes)[PLANTED]["weight_decay"]["depth"]
+    cells = coverage(derivation, planted, _measured_planted("weight_decay", -2), traced.build_axes)
+    cell = cells[PLANTED]["weight_decay"]["depth"]
     assert cell.status in (Outcome.CONSISTENT, Outcome.UNDERPOWERED), cell
 
 
@@ -175,8 +182,7 @@ def test_coverage_names_every_coefficient_and_fails_none_on_either_stack(post, m
 
 
 def test_coverage_of_a_planted_lr_fault_fails_and_lists_it():
-    planted = _planted("lr", 2)
-    _assert_coverage(False, planted, _measure(False, planted), failing=True)
+    _assert_coverage(False, _planted("lr", 2), _measured_planted("lr", 2), failing=True)
 
 
 def test_a_refused_rule_is_measured_but_never_credited(measured, post):
@@ -379,11 +385,19 @@ def _mlp(optimizer=ADAM):
     return traced, derivation, parameterize(derivation, optimizer)
 
 
+@cache
+def _mlp_result(optimizer=ADAM):
+    """The clean run of the MLP's rules, shared by the tests reading it."""
+    traced, derivation, rules = _mlp(optimizer)
+    return module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, optimizer, seeds=MLP_SEEDS)
+
+
 def _mlp_cells(planted=None, coefficient=None, exponent=0, optimizer=ADAM):
     traced, derivation, rules = _mlp(optimizer)
-    if planted is not None:
-        rule = rules[planted]
-        rules = {**rules, planted: replace(rule, **{coefficient: getattr(rule, coefficient) + Mono.of(width=exponent)})}
+    if planted is None:
+        return coverage(derivation, rules, _mlp_result(optimizer), traced.build_axes)
+    rule = rules[planted]
+    rules = {**rules, planted: replace(rule, **{coefficient: getattr(rule, coefficient) + Mono.of(width=exponent)})}
     result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, optimizer, seeds=MLP_SEEDS)
     return coverage(derivation, rules, result, traced.build_axes)
 
@@ -490,7 +504,7 @@ def test_the_damped_row_decides_the_eps_cell_and_the_rules_recorded_conformance(
     conformance though the eps law check passes; with units the run could not read (`Check.unmeasured`) the cell is
     undetermined, as `gate` leaves the row unresolved."""
     traced, derivation, rules = _mlp()
-    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=MLP_SEEDS)
+    result = _mlp_result()
     name = "fc2.weight"
     (damped,) = [c for c in result["width"] if (c.quantity, c.name) == ("damped", name)]
     (law,) = [c for c in result["width"] if (c.quantity, c.name) == ("eps", name)]

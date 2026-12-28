@@ -6,11 +6,14 @@ date): the exponents at every contraction under the old default 'spectral' readi
 one, the Tensor Programs limit's verdicts under each, and measured width slopes where the graph executes. Under
 "derived" it holds the same snapshot of the derived reading.
 
-* the derived predictions are frozen (a rule change that moves one is a finding to be recorded, not a patch);
+* the derived predictions are frozen (a rule change that moves one is a finding to be recorded, not a patch: an
+  amendment in `AMENDED`, with its reason; the record keeps the frozen value);
 * every prediction the derivation changed from the old default is listed here with its explanation, and nothing else
   changed (`CHANGED`);
 * the readings the old engine could be configured with disagree exactly where the derivation says the choice matters.
 """
+
+import copy
 
 import pytest
 
@@ -216,12 +219,47 @@ def _at(value, path):
     return value
 
 
+# ----- amendments: a later rule change that moved a frozen prediction (a recorded finding; the record is never rewritten)
+
+NON_LAZY_TIED = ("8566d08bf5: the non-lazy exact check reads an attained-compared row's attained terms, so it excludes "
+                 "the frozen point (W init n^-1/2: the tied uses' attained change below the forward's); non-lazy along "
+                 "width takes W's init n^-1 (findings 2026-12-28)")
+# key -> (reason, {path: (frozen, amended)})
+AMENDED = {f"tied_roundtrip/{opt}": (NON_LAZY_TIED, {
+    ("params", "R"): (["1", "n^(-1/2)"], ["1", "1"]),
+    ("params", "W"): (["n^(-1/2)", "n^-1"], ["n^-1", "n^-1"]),
+    ("uses", "R", "grad"): ("n^(-1/2)", "n^-1"),
+    ("uses", "R", "input_delta"): ("n^(-1/2)", "n^-1"),
+    ("uses", "R", "mu"): ("n^(-1/2)", "1"),
+    ("uses", "W", "sigma"): ("n^(-1/2)", "n^-1"),
+    ("uses", "Wf", "input_delta"): ("n^(-1/2)", "n^-1"),
+    ("uses", "Wf", "output_delta"): ("1", "n^-1"),
+    ("uses", "Wf", "sigma"): ("n^(-1/2)", "n^-1")}) for opt in ("adam", "muon", "sgd")}
+
+
+def amended(key: str, frozen: dict) -> dict:
+    """``frozen`` with ``AMENDED[key]`` applied, each amendment checked to replace its frozen value by another."""
+    reason, ledger = AMENDED.get(key, ("", {}))
+    out = copy.deepcopy(frozen)
+    for path, (before, after) in ledger.items():
+        assert reason and _at(frozen, path) == before != after, (key, path)
+        parent = out
+        for part in path[:-1]:
+            parent = parent[part]
+        parent[path[-1]] = after
+    return out
+
+
+def test_every_amendment_is_of_a_frozen_entry():
+    assert AMENDED.keys() <= DERIVED.keys() | DATA["derived_posthoc"].keys()
+
+
 @pytest.mark.parametrize("key", CASE_KEYS)
 def test_derived_predictions_are_frozen(key):
     name, opt = key.rsplit("/", 1)
     case = {c.name: c for c in P.CASES}[name]
     got = P.snapshot(case.build(), P.OPTIMIZERS[opt], Assumptions(**case.assumptions))
-    assert got == DERIVED[key]["engine"]
+    assert got == amended(key, DERIVED[key]["engine"])
 
 
 @pytest.mark.parametrize("key", sorted(DERIVED))
@@ -310,7 +348,8 @@ NARROW_EXPERTS = ("gate / up narrow along granularity, but their change is read 
 def test_posthoc_derived_predictions_are_frozen(key):
     from tensor_engine import Assumptions
     case = {c.name: c for c in P.POSTHOC}[key.split("/")[0]]
-    assert P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ()) == POSTHOC_DERIVED[key]["engine"]
+    got = P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ())
+    assert got == amended(key, POSTHOC_DERIVED[key]["engine"])
 
 
 # Besides NARROW_EXPERTS, under Muon the router's mu is min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1) (a polar
@@ -320,7 +359,8 @@ POSTHOC_CHANGED = {
     "moe_granularity/sgd": {"W_gate", "W_up"},
     "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
     # R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no
-    # coordinate of R^T g (`solve._backward_sweep`'s cut) and R takes the CLT init 1 (a is n^-1/2), the TP limit's order
+    # coordinate of R^T g (`solve._backward_sweep`'s cut) and R takes the CLT init 1, the TP limit's order. Frozen
+    # with a at n^-1/2; W's later init n^-1 (a and R's input change at n^-1) is in AMENDED, not here
     **{f"tied_roundtrip/{optimizer}": {"R"} for optimizer in ("adam", "sgd", "muon")},
 }
 

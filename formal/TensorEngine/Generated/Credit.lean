@@ -304,6 +304,7 @@ def credits : List Credit := [
   ⟨"trained_nonvacuous_history_muon", .upper, [], [("TensorEngine.trained_nonvacuous_history_muon_identity_holds", "TensorEngine.trained_nonvacuous_history_muon_identity")]⟩,
   ⟨"trained_opnorm_gain", .upper, [], [("TensorEngine.trained_opnorm_gain_identity_holds", "TensorEngine.trained_opnorm_gain_identity")]⟩,
   ⟨"trained_output_in_probability", .upper, [], [("TensorEngine.trained_output_in_probability_identity_holds", "TensorEngine.trained_output_in_probability_identity")]⟩,
+  ⟨"transpose_reuse_stein", .exact, [], [("TensorEngine.transpose_reuse_stein_identity_holds", "TensorEngine.transpose_reuse_stein_identity"), ("TensorEngine.transpose_reuse_stein_scaling_holds", "TensorEngine.transpose_reuse_stein_scaling")]⟩,
   ⟨"unit_rms_rescale", .exact, [], [("TensorEngine.unit_rms_rescale_identity_holds", "TensorEngine.unit_rms_rescale_identity"), ("TensorEngine.unit_rms_rescale_scaling_holds", "TensorEngine.unit_rms_rescale_scaling")]⟩,
   ⟨"update_gains_cover", .upper, [], [("TensorEngine.update_gains_cover_identity_holds", "TensorEngine.update_gains_cover_identity")]⟩,
   ⟨"used_once_init_rate", .upper, [], [("TensorEngine.used_once_init_rate_identity_holds", "TensorEngine.used_once_init_rate_identity")]⟩,
