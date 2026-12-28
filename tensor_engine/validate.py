@@ -2481,9 +2481,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
-    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held) for name in damped}
+    crossing_memo = rule_memo.OnceMemo()
+    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held, _memo=crossing_memo)
+                   for name in damped}
     own = [name for quantity, name in data[ratios[0]] if quantity == "own" and unread is None]
-    own_rows = _own_rows(own, derived, grads, rules, axis, ratios, step, executed, budget=own_row_budget)
+    own_args = derived, grads, rules, axis, ratios, step, executed, crossing_memo
+    own_rows = _own_rows(own, *own_args, budget=own_row_budget)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -2547,7 +2550,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             probes = readings[True][0]
             m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
         elif quantity == "own":
-            found = _own_at(name, own_rows, derived, grads, rules, axis, ratios, step, executed)
+            found = _own_at(name, own_rows, *own_args)
             if isinstance(found, str):
                 checks.append(undetermined(found))
                 continue
@@ -2563,7 +2566,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
                 else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
         _, delta_unsound, delta_crossed, change_unread, eps_damped = readings[quantity in STEP_QUANTITIES]
-        if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
+        if violated := [v.issue for k in rows for v in delta_unsound.get(k, unsound.get(k, ()))]:
             checks.append(undetermined(f"its derived exponent rests on rule requirements violated along {axis}, so "
                                        f"bounds nothing: {violated}"))
             continue
@@ -2578,7 +2581,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
             continue
-        crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
+        crossings = ([c for k in rows for c in delta_crossed.get(k, crossed.get(k, ()))]
                      + (own_crossed if quantity == "own" else [])
                      + (eps_crossed[name] if quantity == "damped" else []))
         if crossings:
@@ -2622,7 +2625,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
                for key, why in executed.unread.items()]
     if unread is None:
-        checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
+        checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed,
+                                 crossing_memo=crossing_memo)
     # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
             if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
@@ -2630,7 +2634,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
 
 
 def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str, ratios, step: int,
-             executed: "Executed") -> tuple | str:
+             executed: "Executed", crossing_memo: rule_memo.OnceMemo | None = None) -> tuple | str:
     """Parameter ``name``'s own row's (derived exponent, `Bound`, crossovers, stated), or why it is unread."""
     first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
     gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
@@ -2648,7 +2652,8 @@ def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str
         m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
                                                  executed=executed)
         if first_step is not None:
-            own_crossed += first_step_crossings(derived, name, first_step, axis, ratios, executed.held)
+            own_crossed += first_step_crossings(derived, name, first_step, axis, ratios, executed.held,
+                                                _memo=crossing_memo)
     except UNSOLVED as error:
         return (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
                 f"{type(error).__name__}: {error}")
@@ -4114,28 +4119,38 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
     return out, skipped
 
 
+def _crossing_input(memo: rule_memo.OnceMemo | None, compute: Callable, *args) -> dict:
+    """Replay a whole-graph input at each row of one `_checks` call, including its claim and search logs."""
+    if memo is None:
+        return compute(*args)
+    return memo.call((compute, *map(id, args)), args, lambda: compute(*args),
+                     remaining_steps=search_steps_remaining())
+
+
 def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios, step: int = 1,
-                     held: Mapping[str, float] = MappingProxyType({})) -> list:
+                     held: Mapping[str, float] = MappingProxyType({}), *,
+                     _memo: rule_memo.OnceMemo | None = None) -> list:
     """The crossovers ``name``'s damped row crosses along ``axis`` over ``ratios`` at ``step``, the other axes at
     ``held`` (`Executed.held`; a count moving along one unlocates its crossover, `_held_located`): it is its step's
     denominator, crossed where its eps reading or its uses' step is (a routed member's selection, a rank floor:
     `solve.step_crossovers`), and the selection tails its eps operand leaves (`route.eps_selections`)."""
-    r, geometry = d.params[name], param_geometry(d.graph)
+    r, geometry = d.params[name], _crossing_input(_memo, param_geometry, d.graph)
     found = optimizer.eps_crossovers(r.param, r.geometry) + tuple(
         c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
     return ([c for c in map(partial(_held_located, held=held), found) if c.axis == axis and c.applies(step)
              and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
-            + [tail for tail in eps_selections(d, optimizer).get(name, ())
+            + [tail for tail in _crossing_input(_memo, eps_selections, d, optimizer).get(name, ())
                if tail.crossed_by(axis, ratios, step, held)])
 
 
 @structural.scope()
 def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios,
-                         held: Mapping[str, float] = MappingProxyType({})) -> list:
+                         held: Mapping[str, float] = MappingProxyType({}), *,
+                         _memo: rule_memo.OnceMemo | None = None) -> list:
     """The crossovers ``name``'s first step crosses along ``axis`` over ``ratios``, the other axes at ``held``
     (`_held_located`): its first step's rank (`step_one_rank`) and its uses' step crossovers
     (`solve.step_crossovers`)."""
-    r, geometry = d.params[name], param_geometry(d.graph)
+    r, geometry = d.params[name], _crossing_input(_memo, param_geometry, d.graph)
     one = step_one_rank(r.geometry) if first_step_reads_counts(optimizer, r) else None
     found = (() if one is None else one.crossovers_at(name)) + tuple(
         c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
@@ -4144,7 +4159,7 @@ def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: s
 
 
 def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads: Derivation,
-                   executed: Executed) -> list:
+                   executed: Executed, *, crossing_memo: rule_memo.OnceMemo | None = None) -> list:
     """Each stepped class's first stored displacement, made effective by its multiplier (shared by the lr and multiplier
     cells, `coverage.READS`), against `first_update` at ``grads``' first gradient. Premises: a step of gradient degree e
     (`calculus.step_degree`) is read net of e times its "param" check's measured error, seed by seed, exact for an
@@ -4205,7 +4220,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                     offset = offset + rate * (seed_slopes(x, gradient, _POWER["param"],
                                                           varying=("param", name) in executed.varying) - c.engine)
                     stated = c.stated
-        if crossed := first_step_crossings(d, name, optimizer, axis, ratios, executed.held):
+        if crossed := first_step_crossings(d, name, optimizer, axis, ratios, executed.held, _memo=crossing_memo):
             why.append(f"{Unresolved.FIRST_STEP_CROSSOVER.value}: {'; '.join(map(str, crossed))}")
             unresolved.add(Unresolved.FIRST_STEP_CROSSOVER)
             crossings += crossed
