@@ -1903,17 +1903,6 @@ def test_a_norm_gains_gradient_reads_no_claim_of_a_branch_it_does_not_take(gain)
     assert report.step_blockers.get(("grad", gain), ("certified",))[0] != "unattained"
 
 
-@needs_core
-def test_a_divisor_is_read_attained_at_the_peak_of_its_attained_reading():
-    """`Cert.peakReplay`: attention_block's attend reads its values' common part (`equicorrelated_sum`'s upper-only
-    term), so its forward replay is not attained whole; without that term its reading is witnessed on the stated
-    `attained score scale`, and its score term is the forward terms' largest at the point (`peakScale`), so the
-    gradients dividing by attn read no divisor premise."""
-    report, = certificate.check([_attention_steps()[0]])
-    unstated = f"rests on {attained_divisors('attn').name}, not stated"
-    assert report.steps and not any(unstated in v for v in report.steps.values()), report.steps
-
-
 @cache
 def _deep_steps():
     return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)[1][0]

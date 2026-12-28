@@ -167,10 +167,11 @@ def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : L
   guard (carries (← c.taggedValues (tag terms eff)) (← c.taggedValues (tag ts' eff')))
   pure (es, gone, ts', eff')
 
-/-- A claim term no row attains at op `g`'s forward use: it has rows, none attained (`readingAttained`). -/
+/-- A claim term not attained at op `g`'s forward use: some row of the term itself, in some variant, is unattained
+    (`readingAttained`); a role another term attains does not cover it. -/
 def unattainedTerm (c : Cert) (g : GOp) (claim : String) (i : Nat) : Bool :=
   let rows := (variants g).flatMap fun v => readingRows g ((claimRows g "forward" claim).filter (·.term == i)) v none
-  !rows.isEmpty && !rows.any (readingAttained c g)
+  !rows.all (readingAttained c g)
 
 /-- A node that reads an unattained claim term (`bad`): a `scale` by one, a claim with one, or a gain helper (whose
     claim terms are not named). -/
