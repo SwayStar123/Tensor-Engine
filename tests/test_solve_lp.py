@@ -6,7 +6,7 @@ import threading
 import traceback
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import fields, replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -38,8 +38,10 @@ A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")
 
 
 def _results(d) -> dict:
-    """``d``'s fields, each parameter by name: a derive steps its own copy of the graph (`solve.unstepped_graph`)."""
-    return {**vars(d), "graph": None, "params": {name: replace(r, param=name) for name, r in d.params.items()}}
+    """``d``'s compared fields, each parameter by name and no graph: a derive steps its own copy of the graph
+    (`solve.unstepped_graph`)."""
+    return {**{f.name: getattr(d, f.name) for f in fields(d) if f.compare}, "graph": None,
+            "params": {name: replace(r, param=name) for name, r in d.params.items()}}
 
 
 def _rows(rows):
