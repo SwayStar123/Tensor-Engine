@@ -23,6 +23,7 @@ def _lean_sources(root: Path) -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in root.rglob("*.lean"))
 
 
+@pytest.mark.generated("obligations")
 @pytest.mark.parametrize("path", sorted(generated_files()), ids=lambda p: p.name)
 def test_generated_obligations_are_current(path):
     assert path.exists() and path.read_text(encoding="utf-8") == generated_files()[path], \

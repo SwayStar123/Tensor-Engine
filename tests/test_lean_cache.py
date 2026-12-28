@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import conftest
 from tests.fake_leantar import archive, fake_executable, install_leantar
 from tests.lean_runner import requires_lean
 from tools import lean_artifact, lean_cache, lean_identity
@@ -1795,6 +1796,22 @@ def test_a_build_directory_without_a_record_has_unknown_provenance_and_is_cleare
     assert lean_cache.build([], False) == 0
     assert seen == [False] and "no compiler record" in capsys.readouterr().err
     assert record(project)["toolchain"] == "fake"
+
+
+def test_a_suite_records_the_compiler_at_its_start_so_a_later_cache_build_keeps_what_the_run_built(project, store):
+    """A fresh tree (no build, no record): conftest records the compiler before any worker builds
+    (`record_lean_compiler`), so a cache build after the run's own `lake build`s (`primcheck_audit.coverage_build`) keeps
+    their executables, which other workers run and read (unrecorded, the build above is emptied)."""
+    (lean_cache.BUILD.parent / "compiler.json").unlink()
+    shutil.rmtree(lean_cache.BUILD)
+    conftest.record_lean_compiler()
+    built = lean_cache.BUILD / "bin" / "rulecheck"     # a worker's `lake build rulecheck`
+    built.parent.mkdir(parents=True)
+    built.write_bytes(b"exe")
+    seen = []
+    project.on_build = lambda: seen.append(built.exists())
+    assert lean_cache.build([], False) == 0
+    assert seen == [True] and built.read_bytes() == b"exe"
 
 
 def test_the_record_exists_before_the_build_so_a_failed_build_keeps_it(project, store):

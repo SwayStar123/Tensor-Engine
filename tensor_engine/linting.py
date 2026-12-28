@@ -32,7 +32,7 @@ from .assumptions import (EXACT_CANCELLATION, ONE_SIDED, Assumptions, NotDerived
                           one_sided_gradient_coefficients)
 from .calculus import ADAM
 from .errors import DerivationError
-from .exponents import ONE, mono_max, ray_label, witness
+from .exponents import ONE, Mono, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
 from .finite_width import SignAction, fan_in
 from .graph import Graph
@@ -313,13 +313,16 @@ def _fading_fix(op, depth) -> str:
 
 
 def _lazy(graph, derivation) -> list[Finding]:
-    by_change: dict[str, list[str]] = {}
+    """One finding per offending change; None (no attained change to compare, `Derivation._lazy_change`): not shown
+    to learn."""
+    by_change: dict[Mono | None, list[str]] = {}
     for tensor, change in derivation.lazy().items():
-        by_change.setdefault(str(change), []).append(tensor)
+        by_change.setdefault(change, []).append(tensor)
     return [Finding("lazy", nearest_params(graph, *tensors),
-                    f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
-                    "(init, at most 1)",
-                    f"changes like {change} per step",
+                    f"{', '.join(sorted(tensors))} "
+                    + ("are not shown to learn: no part of their per-step change is attained" if change is None else
+                       "do not learn: their per-step change is below their scale (init, at most 1)"),
+                    "no attained change per step" if change is None else f"changes like {change} per step",
                     "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
                     "so the desiderata can raise their change, or accept the lazy regime")
             for change, tensors in by_change.items()]

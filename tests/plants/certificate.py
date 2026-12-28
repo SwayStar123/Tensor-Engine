@@ -10,7 +10,8 @@ from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_TRAINING_GRADIENT_SUM,
-                                       GAUSSIAN_INIT_DRAWS, RANDOM_BACKWARD_INDEPENDENCE, GradientScale)
+                                       GAUSSIAN_INIT_DRAWS, RANDOM_BACKWARD_INDEPENDENCE, GradientScale,
+                                       non_lazy_tensor)
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
@@ -595,8 +596,8 @@ def _dropped_changes():
     """Mlp's certificate from an engine whose `solve._bound_var` makes no change variable of h1, checked strictly."""
     made = solve._bound_var
 
-    def lossy(ctx, terms, var, why, kind="term"):
-        return None if var.kind.startswith("D") and var.owner == "h1" else made(ctx, terms, var, why, kind)
+    def lossy(ctx, terms, var, *rest, **options):
+        return None if var.kind.startswith("D") and var.owner == "h1" else made(ctx, terms, var, *rest, **options)
     with mock.patch.object(solve, "_bound_var", lossy):
         return certificate.check([certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]])[0]
 
@@ -630,8 +631,11 @@ def _joined(how: str) -> certificate.Emitted:
 
 
 def _sum(how: str):
-    """`_joined`'s derivation, checked strictly."""
-    return certificate.check([_joined(how)])[0]
+    """`_joined`'s derivation without its stated non-laziness of the norm, checked strictly: its row rests on the
+    core's coverage alone."""
+    e = _joined(how)
+    premise = "stated " + rulecheck_fields.token(non_lazy_tensor("ln").name)
+    return certificate.check([certificate.rebound(e, [line for line in e.text.split("\n") if line != premise])])[0]
 
 
 def _declared(field: str = ""):

@@ -204,7 +204,7 @@ def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs :
       | some (.ok (some (fs, _))) => (fs.filterMap (termRow c.axis · [])).flatMap (·.form)
       | _ => []
   let led := c.ops.zipIdx.flatMap fun (g, j) => if needed.contains g.out then c.ledVars j else []
-  (List.range c.vars.length).filter fun i => (c.vars[i]?).any fun (kind, owner) => !c.minimum i &&
+  (List.range c.vars.size).filter fun i => (c.vars[i]?).any fun (kind, owner) => !c.minimum i &&
     ((free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i)) || led.contains i)
 
 /-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. -/
@@ -351,7 +351,7 @@ def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales
     depend on the minima's coordinates (`stepLines_minima`). That clearing leaves the lines at `x*` unchanged is not
     proved (`fieldsOf` refuses a call field naming a minimum). -/
 def Cert.offMinima (c : Cert) : Cert :=
-  { c with lp := { c.lp with point := (List.range c.vars.length).map fun i => if c.minimum i then 0 else c.lp.at i } }
+  { c with lp := { c.lp with point := (List.range c.vars.size).map fun i => if c.minimum i then 0 else c.lp.at i } }
 
 /-- The report's lines for the certificate's `coef` lines, in order, re-derived (with their replays) on
     `Cert.offMinima`. -/

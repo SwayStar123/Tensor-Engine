@@ -84,7 +84,7 @@ def atPoint (c : Cert) (x : List Rat) : Cert := { c with lp := { c.lp with point
 
 /-- Points that agree off the exact minima clear to one certificate. -/
 theorem offMinima_atPoint {c : Cert} {x : List Rat}
-    (h : ∀ i < c.vars.length, c.minimum i = false → x.getD i 0 = c.lp.at i) :
+    (h : ∀ i < c.vars.size, c.minimum i = false → x.getD i 0 = c.lp.at i) :
     (atPoint c x).offMinima = c.offMinima := by
   simp only [Cert.offMinima, atPoint]
   congr 2
@@ -100,7 +100,7 @@ theorem offMinima_atPoint {c : Cert} {x : List Rat}
 
 /-- The step lines read no exact minimum: they are the same at every point that agrees with `x*` off the minima. -/
 theorem stepLines_minima {s : Solved} {solve : List Source} {x : List Rat}
-    (h : ∀ i < s.cert.vars.length, s.cert.minimum i = false → x.getD i 0 = s.cert.lp.at i) :
+    (h : ∀ i < s.cert.vars.size, s.cert.minimum i = false → x.getD i 0 = s.cert.lp.at i) :
     stepLines { s with cert := atPoint s.cert x } solve = stepLines s solve := by
   have hc := offMinima_atPoint h
   simp only [stepLines] at hc ⊢

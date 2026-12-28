@@ -230,8 +230,11 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         return {}
     algebra = slot_facts(prim, op)
     odd = set(algebra.odd)
-    # At zero the certified parameter image drops out, leaving the input unchanged.
+    # x + L(w) (`adds_sound`): at a zero parameter the image drops out, leaving x; at an exactly zero x it is L(w),
+    # linear in the parameter alone.
     direct = algebra.shift if w is None else algebra.plain
+    if algebra.adds and w is not None and all(s is None for s in ins):
+        odd.add(PARAM)
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
     single = len(nonzero) - (w is not None and not varies) == 1
     keeps = single and (direct or prim.scalar_function(op) is not None)
