@@ -109,10 +109,14 @@ def test_broadcast_coefficients_below_any_parent(case):
                 out = co("tanh", out)
             if case == "shifted_parent":
                 out = co("sin", co("add", out, co("tanh", x)))
-        return _coefficients(g, g.define(t.Defn(out), [h], "probe"))
+        try:
+            return _coefficients(g, g.define(t.Defn(out), [h], "probe"))[:2]
+        except DerivationError as e:     # a reciprocal of a reduction has no onset certificate: the same requirement
+            return str(e).split(": ", 1)[1]
 
-    # Coefficients and numeric scales; the statements name probes, which the spellings number differently.
-    assert written(False)[:2] == written(True)[:2]
+    # Coefficients and numeric scales (the statements name probes, which the spellings number differently), or the
+    # requirement both refuse on.
+    assert written(False) == written(True)
 
 
 # Without a positive floor the reciprocal has no chart on the whole half-line; a max reduction has no moment law.
