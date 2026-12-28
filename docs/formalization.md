@@ -1249,6 +1249,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `LocalJets.jetBoxes` turns it into uniform-radius `JetBoxes`): a profile-dependent test under one θ-jet envelope
       on a neighbourhood of the final centres, chosen after the tolerance; `exp_usage_witness` has a gate `u₀ e^{-θ}`
       on the moment `E u₀²` that is no global `PolyJet` (`exp_gate_not_polyJet`) and satisfies it, on nonempty regions;
+      `sqrt_usage_witness` feeds the same mean square to `Φ(x) = √|x - c| + 1{x ≥ 2}`, continuous at the population
+      input 1 but not at 2. The transpose gate reads `u₀ · rmsScale(Φ(x))`; its output average tracks the Stein ratio
+      times `rmsScale(Φ(1))` jointly with both scalars, even at c = 1 (`dyck_cont_map_witness`).
       `dich_usage_witness` has a gate `max(u₀ - θ, 0)` on the same moment (value 1 at every profile): `Active` holds,
       and on regions of radius at least one no neighbourhood of the centre has a.e.-constant zero set, so no local form
       of `dich_of_zero_iff` applies; no claim cites it.

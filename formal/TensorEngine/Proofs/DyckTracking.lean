@@ -2,7 +2,6 @@ import TensorEngine.Generated.DyckTracking
 import TensorEngine.Proofs.DyckTracking.DichWitness
 import TensorEngine.Proofs.DyckTracking.ReuseRegion
 import TensorEngine.Proofs.DyckTracking.RmsFit
-import TensorEngine.Proofs.DyckTracking.Theorem
 
 namespace TensorEngine
 

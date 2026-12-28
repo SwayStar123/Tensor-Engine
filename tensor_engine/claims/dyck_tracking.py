@@ -439,22 +439,39 @@ Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) �
 
 DYCK_CONT_MAP_WITNESS = Claim(
     name="dyck_cont_map_witness",
-    used_by=("No rule reads it: shows the scalar-map hypothesis of dyck_feedback_rate (continuity at the centres) "
-             "holds for a map that is not polynomially Lipschitz, which the polynomial rates exclude"),
+    used_by=("No rule reads it: dyck_feedback_rate permits a discontinuous feedback map when it is continuous "
+             "at the population inputs"),
     statement=(
-        "For every real c, the program with one matrix used forward then transposed and two scalars, the moment "
-        "E u_0^2 of the first row coordinate and the scalar map x -> sqrt |x_0 - c| of that moment, whose gates "
-        "ignore the scalars, is a simple admissible usage on the first two instructions. The map is continuous "
-        "everywhere and locally bounded, so it is continuous at the centres of every Dyck region of finite radius "
-        "(MapsCont), its gates and moment are polynomial jets (LocalJets) and every gate is inactive or active there, "
-        "the hypotheses of dyck_feedback_rate. The map has "
-        "an unbounded difference quotient at c, so the maps are not polynomially Lipschitz and the polynomial rates "
-        "do not apply."),
+        "For every real c, one forward use of a matrix on ones feeds its empirical mean square x to "
+        "Phi(x) = sqrt |x - c| + 1{x >= 2}. The transposed use reads u_0 times rmsScale(Phi(x)). Raising the "
+        "map input from c by t > 0 raises the mapped slot by at least sqrt t and strictly lowers the gate at "
+        "u_0 = 1 even with the other slot fixed. The population input is exactly 1 at every profile. Phi is "
+        "continuous there but jumps at 2 and is not polynomially Lipschitz. All program hypotheses of "
+        "dyck_feedback_rate hold. Every region of radius at least one contains every positive constant width. "
+        "On each finite-radius region the input-normalised transpose average tracks its Stein ratio times "
+        "rmsScale(Phi(1)) and both scalars track (1, Phi(1)), jointly at every inverse power of the minimum "
+        "width for each fixed positive tolerance."),
     terms=(),
     lean_identity="""
-∀ c : ℝ, Admissible (sqrtUsage c) 2 ∧ (∀ ℓ : Fin 2, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
+∀ c : ℝ, Admissible (sqrtUsage c) 2 ∧ (∀ ℓ, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
   (∀ R : ℝ, LocalJets (sqrtUsage c) 2 R ∧ MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧
-    ¬ PolyMaps (sqrtUsage c)
+  (∀ R : ℝ, 1 ≤ R → ∀ (w : ℕ) (hw : 0 < w), (⟨fun _ => w, fun _ => hw⟩ : PosProfile (Fin 2)) ∈
+    DyckRegion (sqrtUsage c) 2 R) ∧
+  (∀ n, thetaStar (sqrtUsage c) n 1 = ![1, √|1 - c|]) ∧
+  (∀ n : PosProfile (Fin 2), ∀ (G : Fin (Width n) → BorelFeedback.Row 1) (u : BorelFeedback.Row 1),
+    (sqrtUsage c).skeleton.gate 1 u ((sqrtUsage c).skeleton.scalars n G) =
+      u 0 * rmsScale (sqrtMap c (fun _ => winAvg (n.1 1) fun i => G i 0 ^ 2))) ∧
+  (∀ t : ℝ, 0 < t → √t ≤ sqrtMap c (fun _ => c + t) - sqrtMap c (fun _ => c) ∧
+    ∀ a : ℝ, (sqrtUsage c).skeleton.gate 1 1 ![a, sqrtMap c (fun _ => c + t)] <
+      (sqrtUsage c).skeleton.gate 1 1 ![a, sqrtMap c (fun _ => c)]) ∧
+  ¬ ContinuousAt (sqrtMap c) (fun _ => 2) ∧ ¬ Continuous (sqrtMap c) ∧ ¬ PolyMaps (sqrtUsage c) ∧
+  ∀ R ε : ℝ, 0 < ε → ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion (sqrtUsage c) 2 R,
+    matsLaw 1 (Width n) {W |
+      ε ≤ |(sqrtUsage c).skeleton.average .input n 0
+        (fun x : BorelFeedback.Row 2 × BorelFeedback.Row 2 => x.1 1) W -
+        (sqrtUsage c).edgeRatio 1 n * rmsScale (√|1 - c|)| ∨
+      ε ≤ ‖(sqrtUsage c).skeleton.parameters .input n 2 W - ![1, √|1 - c|]‖} ≤
+        ENNReal.ofReal (B / (minDim n.val : ℝ) ^ s)
 """,
 )
 
