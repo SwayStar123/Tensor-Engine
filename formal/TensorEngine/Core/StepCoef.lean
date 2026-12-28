@@ -39,7 +39,7 @@ def Cert.varAt (c : Cert) (kind owner : String) : Option Exp :=
 
 /-- Tensor `t`'s forward scale at `x*`: an op output's attained scale (`scales`), a graph input's 1. -/
 def scaleAt (c : Cert) (ss : Scales) (t : String) : Checked Exp :=
-  if !produced c t then pure Exp.one else match ss.lookup t with
+  if !produced c t then pure Exp.one else match scaleIn c ss t with
     | some (.ok q) => pure (c.along q)
     | some (.error e) => throw (e.prefixed s!"the forward scale of {t}: ")
     | none => throw (unbuilt s!"no forward scale of {t}")
@@ -190,24 +190,6 @@ structure Derived where
   premises : List Source := []
   vars : List Nat := []
   ops : List String := []
-
-/-- The tensors `outs` and every tensor they descend from. -/
-def Cert.needed (c : Cert) (outs : List String) : List String :=
-  c.ops.foldr (init := outs) fun g needed => if needed.contains g.out then g.ins ++ needed else needed
-
-/-- The first lookup-led average among the ops `outs` descend from, read from both sides (`Cert.coreAverage`, decided
-    against its normed sum's `F` at `x*`), none of whose lookups reaches the sum's replayed forward scale (`ss`, the
-    scale its rows read): so no step rests on that `F`. -/
-def ledFault (c : Cert) (ss : Scales) (outs : List String) : Option Rejection :=
-  (List.range c.ops.length).findSome? fun j => match c.ops[j]?, c.leads.getD j none with
-    | some g, some (x, los) =>
-      if !(c.needed outs).contains g.out || c.coreAverage j != some true then none else
-        match scaleAt c ss x with
-        | .error e => some (e.prefixed s!"the lookup share of {g.out}: ")
-        | .ok q => if los.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (q.get c.axis ≤ ·) then
-            none
-          else some ⟨"lookup share", s!"no lookup of {g.out}'s average reaches {x}'s replayed forward scale"⟩
-    | _, _ => none
 
 /-- The variables the rows of ops `outs` read at `x*`: the parameter and multiplier variables of the ops and of every
     op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the

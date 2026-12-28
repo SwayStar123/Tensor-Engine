@@ -824,4 +824,28 @@ theorem scales_capped (hy : Satisfies lower lazyRead c rs (exactPoint c (scales 
     | error => simp [Except.toOption]
     | ok q => exact (bound [] (by simpa using hy) i t q hv hs).trans (hy.caps i "F" t hv rfl)
 
+/-- `ledFault` passes only where every lookup-led average among the ops `outs` descend from, read from both sides, has
+    a lookup whose scale at `x*` reaches its normed sum's replayed forward scale. -/
+theorem ledFault_sound {c : Cert} {ss : Scales} {outs : List String} (h : ledFault c ss outs = none) {j : Nat}
+    {g : GOp} {x : String} {los : List String} (hg : c.ops[j]? = some g) (hl : c.leads.getD j none = some (x, los))
+    (hn : g.out ∈ c.needed outs) (ha : c.coreAverage j = some true) :
+    ∃ q, scaleIn c ss x = some (.ok q) ∧
+      ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧ q ≤ s := by
+  have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
+  have := List.findSome?_eq_none_iff.mp h j (List.mem_range.mpr hj)
+  simp only [hg, hl] at this
+  have hn' : (c.needed outs).contains g.out = true := List.contains_iff_mem.mpr hn
+  simp only [hn', ha, Bool.not_true, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ite_false] at this
+  rcases hs : scaleIn c ss x with _ | (e | q)
+  · simp [hs] at this
+  · simp [hs] at this
+  · simp only [hs] at this
+    split at this
+    · next hany =>
+      obtain ⟨o, ho, hs'⟩ := List.any_eq_true.mp hany
+      cases hsc : (c.ops.find? (·.out == o)).bind c.lookupScale with
+      | none => simp [hsc] at hs'
+      | some s => exact ⟨q, rfl, o, ho, s, hsc, by simpa [hsc] using hs'⟩
+    · simp at this
+
 end TensorEngine.Core.Cert
