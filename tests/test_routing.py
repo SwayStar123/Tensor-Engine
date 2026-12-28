@@ -3680,6 +3680,6 @@ def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, ex
             [Decision.DERIVED] if expected else [])
     assert (ROUTE_MARGIN in d.stated) == (case not in ("every member", "held", "pretrained"))   # frozen: no flip
     assert BALANCED_EXPOSURE in d.stated
-    if exposure:
-        for law in (InitLaw.UNIFORM, InitLaw.ORTHOGONAL):
-            assert {SELECTION_EXPOSURE_AT_INIT, ROUTE_MARGIN_EXPONENT} <= set(stated(law, d.graph))
+    fresh = {SELECTION_EXPOSURE_AT_INIT, ROUTE_MARGIN_EXPONENT}
+    for law in (InitLaw.UNIFORM, InitLaw.ORTHOGONAL):     # restated where a fresh read ranks (a sphere's too)
+        assert fresh & set(stated(law, d.graph)) == (fresh if exposure or case == "sphere" else set())

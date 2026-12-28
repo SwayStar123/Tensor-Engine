@@ -1951,7 +1951,8 @@ EXPERT_CONTRAST = Stated(
     "The post-step members' Gram form is at least lambda > 0 on zero-sum weights over A u B (on paper): the flip "
     "term's lower side, which no rule reads.")
 
-# decided, never stated: what a fresh Gaussian read of a route's ranking proves (`defn.selection.fresh_decided`)
+# what a fresh Gaussian read of a route's ranking proves (`defn.selection.fresh_decided`): decided; restated by
+# `init_law.stated` under another law
 ROUTE_MARGIN_EXPONENT = Stated(
     "route margin exponent",
     "At a fresh Gaussian read (the derivation's init law; `init_law.stated` restates others), on an input independent "

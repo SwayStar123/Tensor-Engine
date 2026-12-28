@@ -155,22 +155,32 @@ def _decided(op, assumptions):
     return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
 
 
-def fresh_decided(op, d, optimizer) -> tuple[Decided, ...]:
-    """What ranking ``op``'s unbiased re-selection by an unconstrained parameter's rows (`route.private_rows`), a fresh
-    draw for that use (the core's `provenance.core_fresh`), proves: each member's chance k / N at init through any
-    order-preserving map (`Exposure.linear_rate`) and, at the init reading under the default beta, beta = 1
-    (`Gaussian.linear_fresh`, `fresh_margin_one`; reversed by a decreasing map, `Exposure.neg_fresh`)."""
+def fresh_rows(op, graph) -> str | None:
+    """The parameter whose rows rank ``op``'s unbiased re-selection (`route.private_rows`), a fresh unmapped draw for
+    that use (the core's `provenance.core_fresh`); None otherwise."""
     from .. import rules
     from ..primitives.route import private_rows
     from ..provenance import core_fresh
+    if not rules.reselects(op) or op.attrs["selection_bias"]:
+        return None
     ranked = rules.ranked(op)
-    producer = rules.ranking_tensor(ranked).producer if rules.reselects(op) else None
-    fresh = producer is not None and core_fresh(d.graph).get(producer.output.name)
-    r = d.params.get(fresh) if fresh and private_rows(producer, ranked.dims[-1]) else None
-    if r is None or op.attrs["selection_bias"] or r.param.ball is not None or optimizer.manifold_for(
-            r.param, r.geometry) is not None:
+    producer = rules.ranking_tensor(ranked).producer
+    fresh = producer is not None and core_fresh(graph).get(producer.output.name)
+    return fresh if fresh and private_rows(producer, ranked.dims[-1]) else None
+
+
+def fresh_decided(op, d, optimizer, ordered: bool = False) -> tuple[Decided, ...]:
+    """What a fresh read of an unconstrained parameter's rows (`fresh_rows`) proves: each member's chance k / N at init
+    through any order-preserving map (`Exposure.linear_rate`) and, at the init reading under the default beta, beta = 1
+    (`Gaussian.linear_fresh`, `fresh_margin_one`; reversed by a decreasing map, `Exposure.neg_fresh`); ``ordered``: a
+    map orders only within `ORDERED_SCORE_RANGE`, on which both then rest."""
+    name = fresh_rows(op, d.graph)
+    r = d.params.get(name) if name else None
+    if r is None or r.param.ball is not None or optimizer.manifold_for(r.param, r.geometry) is not None:
         return ()
     read = f"{op.output.name}: ranked by {r.param.name}'s Gaussian init rows on a nonzero (trusted) input free of them"
+    if ordered:
+        read += ", under 'ordered score range'"
     a = d.assumptions
     margin = (Decided(ROUTE_MARGIN_EXPONENT.name, Decision.DERIVED, f"{read}: beta = 1"),) if (
         a.gradient_scale == GradientScale.INIT and a.route_margin_exponent == 1 and not a.held_selection) else ()
@@ -226,10 +236,9 @@ def upstream(op, d, optimizer, parts_):
             f"normaliser's eps = {floor.value} vanishes on some ray: the weights leave s / S for "
             "s / eps, which no rule reads", names),)
 
-    if rules.reselects(op) and any(math.isfinite(of(p).ordered_below(p))
-                                   for p in rules.ranking_maps(rules.ranked(op))):
-        premises += (ORDERED_SCORE_RANGE,)
-    premises += fresh_decided(op, d, optimizer)
+    ordered = rules.reselects(op) and any(math.isfinite(of(p).ordered_below(p))
+                                          for p in rules.ranking_maps(rules.ranked(op)))
+    premises += (ORDERED_SCORE_RANGE,) * ordered + fresh_decided(op, d, optimizer, ordered)
 
     reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
     r = None if reader is None else d.params.get(reader.param.name)
