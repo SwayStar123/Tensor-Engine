@@ -12,7 +12,6 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import hourglass, transformer
 from tensor_engine.solve import InvalidState
-from tests.cached import cache
 from tests.test_delta_mixers_gate import mixer, smallest_readings
 from tests.test_fused_slices import Attention, derived
 from tests.test_gradient_peak import normalised_projection
@@ -21,16 +20,6 @@ from tests.tp_models import attention_graph
 
 def stated(d) -> set[str]:
     return {name for name, items in d.param_stated.items() if EPS_DAMPED_ONSET in items}
-
-
-@cache
-def _transformer(optimizer):
-    return derive_for(transformer(), optimizer)
-
-
-@cache
-def _attention():
-    return derive_for(attention_graph(scale_heads=False), ADAM)
 
 
 def damped(d, optimizer=ADAM) -> set[str]:
@@ -99,7 +88,7 @@ def test_a_falling_step_keeps_eps_at_its_sizing_gradient_and_states_its_onset():
     """Shampoo2's matrices step with gradient degree -1 (`calculus.FALLING_STEP`): eps caps them at the training
     gradient, so where a reading falls below it (attention's W_q / W_k at init) the onset is stated and eps not
     lowered."""
-    d = _transformer(SHAMPOO2)
+    d = derive_for(transformer(), SHAMPOO2)
     smallest = smallest_readings(d, SHAMPOO2)
     below = {n for n, g in smallest.items() if g != d.params[n].grad and SHAMPOO2.noise_powers(
         d.params[n].param, d.params[n].geometry)[0] < 0}
@@ -196,7 +185,7 @@ def test_an_eps_below_the_trained_gradient_is_stated_exactly_where_sized_below_i
     """Here the init-scale reading is the run's smallest (the softmax score's gradient below the trained one at W_q,
     W_k): an eps sized there falls relative to the trained gradient in training (its share n^(e_min - e_trained)),
     stated on exactly those parameters (`EPS_BELOW_TRAINED_GRADIENT`), nowhere else."""
-    d = _attention()
+    d = derive_for(attention_graph(scale_heads=False), ADAM)
     at_init = solve._at_other_scale(d)
     lowered = {n for n, r in d.params.items() if not r.grad.le(at_init.params[n].grad)}
     assert lowered and lowered != set(d.params)
@@ -206,7 +195,7 @@ def test_an_eps_below_the_trained_gradient_is_stated_exactly_where_sized_below_i
 def test_an_onset_eps_under_the_batch_law_is_stated():
     """With batch / duration factors, an eps sized below the trained gradient takes the training noise's law, which the
     first gradients it sits at need not follow: stated on exactly those rules (`ONSET_EPS_SCHEDULE`)."""
-    d = _attention()
+    d = derive_for(attention_graph(scale_heads=False), ADAM)
     rules = parameterize(d, ADAM, training=TrainingScale())
     lowered = {n for n, r in d.params.items() if r.eps_gradient is not None and not r.grad.le(r.eps_gradient)}
     assert lowered and {n for n, rule in rules.items() if ONSET_EPS_SCHEDULE in rule.assumes} == lowered
@@ -218,10 +207,10 @@ def test_eps_sized_for_one_optimizer_are_refused_for_another():
     at the training gradient), so Shampoo2 refuses that derivation and takes the one derived for it; SOAP sizes the
     same gradients as Adam, but reads other update structures, so `parameterize` refuses it there
     (`solve.structure_mismatch`)."""
-    adam = _transformer(ADAM)
+    adam = derive_for(transformer(), ADAM)
     with pytest.raises(ValueError, match="its eps are sized for adam, not shampoo2: W_k0, W_k1, W_q0, W_q1 sized"):
         parameterize(adam, SHAMPOO2)
-    shampoo = _transformer(SHAMPOO2)
+    shampoo = derive_for(transformer(), SHAMPOO2)
     assert solve.eps_mismatch(shampoo, SHAMPOO2) is None and parameterize(shampoo, SHAMPOO2)
     names = solve.eps_params(adam, SOAP)
     resized = solve.eps_sized_for(adam, SOAP)
@@ -235,7 +224,7 @@ def test_a_derivation_without_an_optimizer_has_its_eps_sized_by_parameterize():
     """`derive` without an optimizer sizes no eps (each sits at its gradient): `parameterize` sizes them for its
     optimizer on a copy, as `derive(optimizer=...)` and `derive_for` size them (Adam's W_q / W_k at their smaller init
     reading). It derives what the optimizer's sizing needs and nothing of another optimizer, so sizing is not refused."""
-    plain, sized = derive(transformer()), _transformer(ADAM)
+    plain, sized = derive(transformer()), derive_for(transformer(), ADAM)
     lowered = sorted(n for n, r in sized.params.items() if r.eps_gradient not in (None, r.grad))
     assert lowered
     rules, expected = parameterize(plain, ADAM), parameterize(sized, ADAM)
@@ -249,7 +238,7 @@ def test_a_derivation_without_an_optimizer_has_its_eps_sized_by_parameterize():
 def test_a_copied_derivation_keeps_the_sizes_of_its_own_optimizer():
     """An optimizer is its descriptor, not its object: a deep copy of a derivation sized for Adam (its optimizer copied
     with it) is Adam's, so its eps sizes and row steps are kept, not re-read; another optimizer's sizing still differs."""
-    d = _transformer(ADAM)
+    d = derive_for(transformer(), ADAM)
     copied = copy.deepcopy(d)
     assert copied.eps_sized is not ADAM and copied.eps_sized == ADAM == copy.deepcopy(ADAM) != SHAMPOO2
     assert solve.eps_sized_for(copied, ADAM) is copied and solve.eps_mismatch(copied, ADAM) is None
