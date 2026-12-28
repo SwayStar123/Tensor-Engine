@@ -993,8 +993,7 @@ def _check(found: Reads, out: Reads, n_out: int, pre, n_in: int):
     sure, maybe = _concrete(found, n_in)
     least_reads = [certain] if certain or not out.some else [{p} for p in possible]
     for actual in least_reads:
-        reached = pre(actual)
-        assert sure <= reached and (reached or not found.some), (out, found, n_out, n_in, actual)
+        assert sure <= pre(actual) and (pre(actual) or not found.some), (out, found, n_out, n_in, actual)
     assert pre(possible) <= maybe, (out, found, n_out, n_in)
 
 
@@ -1019,13 +1018,10 @@ def test_a_slice_read_is_sound_at_every_extent(index, floor):
                                    (LEAF, LEAF, ("slice", 1, 1, None, None)), (LEAF, ("floordiv", LEAF, 2), OTHER),
                                    (MOD, LEAF), (LEAF, MOD, OTHER)])
 def test_a_positions_concat_read_is_sound_at_every_extent(parts, floor):
-    # The concrete pullback reads only the part sizes. Several assignments can have the same sizes.
-    extents = {tuple(count_value(p, lambda leaf: {LEAF: x, OTHER: y}[leaf]) for p in parts)
-               for x, y in itertools.product(range(floor, 6), repeat=2)}
-    inputs = _concat_inputs(parts)
     for out in _outputs():
-        found, _ = transfer(inputs, ("add", *parts), (), out, floor)
-        for sizes in extents:
+        found, _ = transfer(_concat_inputs(parts), ("add", *parts), (), out, floor)
+        for x, y in itertools.product(range(floor, 6), repeat=2):
+            sizes = [count_value(p, lambda leaf: {LEAF: x, OTHER: y}[leaf]) for p in parts]
             for i, size in enumerate(sizes):
                 offset = sum(sizes[:i])
                 _check(found[i], out, sum(sizes), lambda ps: {p - offset for p in ps if offset <= p < offset + size},
