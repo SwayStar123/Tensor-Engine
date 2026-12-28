@@ -1,6 +1,6 @@
 # Per-role lr diagnostic of the ViT width gap: pre-registration
 
-Task 42. **Post hoc:** designed after PR #53's matched follow-up showed the transferred engine trailing tuned SP at
+**Post hoc:** designed after PR #53's matched follow-up showed the transferred engine trailing tuned SP at
 ViT d 512 (test 1.720 ± 0.064 vs 1.632 ± 0.035, 3 seeds; ε and ≥2-D decay ruled out by its diagnostic). Written and
 committed before any run of `experiments/hf_pergroup.py` and before phase A's runs. Changes after the first run go in
 the change log at the end, each with its reason; the rules are never edited after a run.

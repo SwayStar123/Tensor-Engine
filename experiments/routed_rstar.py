@@ -1,7 +1,8 @@
 """The routed product's limiting correlation ratio r* (D = P = F = 1, V = 2, kappa = 1), numerically (CPU, numpy;
 equation numbers are the paper derivation's).
 
-    python -m experiments.routed_rstar mc 400000          # Monte Carlo of r*'s quadrature: A, B, r* (outer x, two inner draws)
+    python -m experiments.routed_rstar mc 400000          # Monte Carlo of r*'s quadrature: A, B, r* (outer x, two inner
+    draws)
     python -m experiments.routed_rstar approach 512,2048,8192,32768 100000   # rho_0(k) - r*, j terms only sampled
     python -m experiments.routed_rstar bound              # the error bound at k = 32 ... 1e9
 

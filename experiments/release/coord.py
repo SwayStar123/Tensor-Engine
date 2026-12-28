@@ -341,11 +341,11 @@ def family_refusal(atoms_by_factors, widths) -> str | None:
 
 
 def mix_atoms(reached) -> dict | str:
-    """A one-gap mix's null family (`crossover.PATH_MIX`; `experiments.path_mix_null_checks`): {"rate": p (leading − dropped),
-    "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover read
-    s_k = 1 or 2 times (a path reads each at most once), every subset of them, as multisets (the constant: no factor).
-    An atom is f = r^lead prod_k (1 + beta_k u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate on its
-    own (`low_side` adds lead = power e). Equal factors are combined first: per distinct factor, how many of its
+    """A one-gap mix's null family (`crossover.PATH_MIX`; `experiments.path_mix_null_checks`): {"rate": p (leading −
+    dropped), "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover
+    read s_k = 1 or 2 times (a path reads each at most once), every subset of them, as multisets (the constant: no
+    factor). An atom is f = r^lead prod_k (1 + beta_k u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate
+    on its own (`low_side` adds lead = power e). Equal factors are combined first: per distinct factor, how many of its
     copies are read once and twice. Why the family is refused instead (a string): a reaching crossover's ratio is
     unknown, an atom reading every reach has more than MAX_FACTORS factors (`polar_support` could not halve each
     beta once within SUPPORT_SPLITS), or its grid columns, counted before any is built (`family_refusal`, at the

@@ -12,7 +12,6 @@ for a ladder of width ratios r and several seeds, and fits the slope of log RMS(
 from __future__ import annotations
 
 import argparse
-import math
 from pathlib import Path
 import sys
 

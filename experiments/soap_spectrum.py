@@ -14,7 +14,6 @@ is the mechanism.
 from __future__ import annotations
 
 import argparse
-import math
 from pathlib import Path
 import sys
 

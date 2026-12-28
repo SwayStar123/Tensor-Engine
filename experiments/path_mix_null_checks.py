@@ -1,5 +1,6 @@
 """Checks of the path-mix null sets of release gate 1a.1's lack-of-fit test (the amplitude cone K_amp and the two-cone
-statistic T±; theorem and equation numbers are the paper derivation's, not formalised). Each line is one claim: VERIFIED / REFUTED / NOT CHECKED and its method.
+statistic T±; theorem and equation numbers are the paper derivation's, not formalised). Each line is one claim: VERIFIED
+/ REFUTED / NOT CHECKED and its method.
 
     python -m experiments.path_mix_null_checks
 
@@ -419,8 +420,8 @@ def scalar_contrast_iv(m):
 
 
 def check_scalar_hull() -> Record:
-    """W = 5, K = 3, γ = 1, α = 1/2, S = 6, β̄ = 40: the derivation's three bounds at β = 40, and every singleton contrast over
-    β ∈ [0, 40] above the mixture's (interval cover), so the mixture lies outside the singleton hull."""
+    """W = 5, K = 3, γ = 1, α = 1/2, S = 6, β̄ = 40: the derivation's three bounds at β = 40, and every singleton
+    contrast over β ∈ [0, 40] above the mixture's (interval cover), so the mixture lies outside the singleton hull."""
     u = [iv.mpf(1) / 2 ** w for w in range(5)]
     q = [1 + 40 * x for x in u]
     f = [iv.sqrt(x) for x in q]

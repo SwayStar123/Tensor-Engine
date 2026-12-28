@@ -5,7 +5,7 @@ executed Newton-Schulz map Phi = `orthogonalise` under Gaussian noise G ~ N(0, S
     python -m experiments.muon_susceptibility kgrid --draws 2000         # lambda_ts table (quick run)
     python -m experiments.muon_susceptibility kgrid --draws 8000 --eps0 1e-5
     python -m experiments.muon_susceptibility kgrid --draws 200000 --eps0 1e-5 --deltas 0.1,0.01 --pathwise
-    python -m experiments.muon_susceptibility kron --draws 2000          # independent-entry and Kronecker Sigma (quick run)
+    python -m experiments.muon_susceptibility kron --draws 2000          # independent / Kronecker Sigma (quick run)
 
 `cert` is rigorous interval arithmetic (mpmath.iv) on the shipped quintic; `kgrid` and `kron` are Monte Carlo through
 the shipped map.

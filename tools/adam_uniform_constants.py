@@ -28,7 +28,8 @@ def constants(eps, beta1, Y, written_proof=False) -> dict:
     P = 16 + 2 * M * Sbar / eps
     B = (P + 2) * (M + 1)
     C = 2 * (P + 1) + M + 2 * M ** 2 + P * M * (M + P) + 4 * P ** 2 * M * L * (P + 1)
-    sec, rd = (2, 1) if written_proof else (8, 8)     # fractions 1/sec, 1/rd of progress / readout budget spent on errors
+    sec, rd = (2, 1) if written_proof else (8, 8)     # fractions 1/sec, 1/rd of progress / readout budget spent on
+                                                      # errors
     deltas = min(1, (eps * nu ** 2 / (sec * Ds * C)) ** 2, nu / (rd * (P + 1)))
     eta0 = min(eps * mpf(2) ** -25 / R, eps * b1 / (8 * B ** 2), eps * b1 * deltas / (4 * R * B))
     rate = (1 - mpf(1) / sec) * eta0 * nu ** 2 / Ds

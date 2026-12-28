@@ -1,4 +1,5 @@
-"""Selection flips in top-k routing, measured through the public API against the engine and a paper analysis of the flips (unverified).
+"""Selection flips in top-k routing, measured through the public API against the engine and a paper analysis of the
+flips (unverified).
 
 One optimizer step of a traced sigmoid-router MoE block (`trace` -> `derive_for` -> `parameterize` -> `EngineOptimizer`)
 splits exactly as Delta y = H + J: H the routed output's change with the pre-step selection held
@@ -8,9 +9,9 @@ r (RMS over positions of the oscillation over the experts of the logits' change)
 minus the (k+1)-th logit; selecting on the sigmoid scores is selecting on the logits). Slopes are log-log over the
 sizes, one per seed (`fit`); `tests/test_route_flips.py` calibrates their test.
 
-That analysis: p ~ (r / G)^beta (beta = 1, Gaussian logits), ||J|| ~ sqrt(p) x contrast, so at a small step over a fixed gap the
-flips give r^1/2 against the smooth part's r. The engine's route change carries both (claims.ROUTE_FLIP); its held
-reading (`Assumptions.held_selection`) is H alone.
+That analysis: p ~ (r / G)^beta (beta = 1, Gaussian logits), ||J|| ~ sqrt(p) x contrast, so at a small step over a fixed
+gap the flips give r^1/2 against the smooth part's r. The engine's route change carries both (claims.ROUTE_FLIP); its
+held reading (`Assumptions.held_selection`) is H alone.
 
 Cases:
 * ``duration``: the engine's batch / duration schedule (`TrainingScale.noise_dominated`, gamma_D = -1/2) scales every

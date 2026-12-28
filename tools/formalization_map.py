@@ -291,7 +291,9 @@ ASSUMPTION_DISPOSITIONS = {
     "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
-    "sign_term_count": "conditional modelling assumption with proved parts: the kernel lower bound and its k = 2 spectrum (paper proofs, not formalised), Newton-Schulz's mode count numerical; the flat window's width j* under geometric weights is undetermined",
+    "sign_term_count": ("conditional modelling assumption with proved parts: the kernel lower bound and its k = 2 "
+                        "spectrum (paper proofs, not formalised), Newton-Schulz's mode count numerical; the flat "
+                        "window's width j* under geometric weights is undetermined"),
     "sign_rank_one_step": "exact case: the first step of a one-use run (or zero momentum) is rank one and aligned",
     "sign_shared_input": "open limitation, not proved: a shared input component acts coherently on the spread Sign step (relu deviates at step 4)",
     "uncertified input capture": "conditional modelling assumption, not proved: a step no certified capture describes (a graft's norm part, a manifold's retraction) captures a Theta(1) input share",
@@ -399,7 +401,8 @@ ASSUMPTION_DISPOSITIONS = {
                                                      "centring does not give it"),
     "fast-state diffusion limit": ("conditional transfer regime — a readout of a filter faster than the run converges "
                                    "jointly with the parameters to a diffusion with a corrector drift; proved on paper "
-                                   "in subclasses only (a < 1/4; an unverified derivation covers every a < 1); refused where a run-clock tail carries the filter's DC gain"),
+                                   "in subclasses only (a < 1/4; an unverified derivation covers every a < 1); "
+                                   "refused where a run-clock tail carries the filter's DC gain"),
     "nondegenerate Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with "
                                            "lambda_min(Sigma) > 0 and a Lipschitz mean gradient, read by the "
                                            "fixed-memory readout certificate"),
@@ -475,7 +478,8 @@ ASSUMPTION_DISPOSITIONS = {
         "lemma is open)"),
     "trained random backward independence": ("conditional modelling assumption, refuted in general — past the query "
         "budget at fan_out / fan_in >= 1 gradient descent can drive W0^T g to s_min^2 ~ d^-2 or into W0^T's kernel "
-        "(shown on paper, not in Lean); natural training stayed within [0.58, 3.6]; stated where `backward_scale` does not certify the use"),
+        "(shown on paper, not in Lean); natural training stayed within [0.58, 3.6]; stated where `backward_scale` "
+        "does not certify the use"),
     "product scale coefficient": ("conditional modelling assumption, refuted as stated — the paper results "
         "(refereed, not in Lean) certify a Gaussian source's product scale by shape or within its query budget, not "
         "its coefficient 1 (natural training measures 0.58 to 3.6)"),
@@ -521,7 +525,9 @@ ASSUMPTION_DISPOSITIONS = {
                                      "can grow with the width (fuzz 25 / 34, experiments/onset_attainment.py)"),
     "attainment unknown: recurrence refused": ("conditional modelling assumption — onset's recurrence refuses a "
                                                "state, so no order's attainment step is derived"),
-    "attained step magnitude": "conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain (a batch: under an aggregated-cotangent condition), trained attainment is not derived",
+    "attained step magnitude": ("conditional modelling assumption — damping claims are upper bounds; step-1 "
+                                "attainment at init is proved for a norm gain (a batch: under an "
+                                "aggregated-cotangent condition), trained attainment is not derived"),
     "exact cancellation": "conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py)",
     "Gaussian gate seeds": "distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove the rejection's form from that law, given its computed bounds (exact annihilator, interval T², polar_support's branch and bound, certified quantiles: Python only)",
     "Gaussian drift seeds": "distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove the bounds' form from that law, given the t / sign interval cuts and certified quantiles (Python only)",
@@ -562,7 +568,11 @@ ASSUMPTION_DISPOSITIONS = {
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "checked at init on the sampled statistics of the base build (`validate.bounded_radial_share`) — what follows a norm may read only its output's magnitude",
-    "bounded radial share beyond the sample": "conditional modelling assumption — the radial component depends on the current input and update, along the scaling axes and in training; at init, ordered consumers, an unverified bound caps it in the width limit by 1 - prod_w (1 + rho_w)^-1, and it can be Theta(1) (measured); Lean has only the algebraic core",
+    "bounded radial share beyond the sample": ("conditional modelling assumption — the radial component depends on "
+                                               "the current input and update, along the scaling axes and in "
+                                               "training; at init, ordered consumers, an unverified bound caps it in "
+                                               "the width limit by 1 - prod_w (1 + rho_w)^-1, and it can be Theta(1) "
+                                               "(measured); Lean has only the algebraic core"),
     "bounded centred share": "conditional modelling assumption — a centred norm's backward annihilates the constant direction and shrinks the output's to its eps scale (layer_norm_backward); the cotangent's share there depends on the consumers and the current input, at init it is ~2/n for a pairwise uncorrelated cotangent (layer_norm_backward_lower_init)",
     "crossed-fan inits held": "decided, never stated (`Derivation.decided`) — bounded: a held crossed-fan init is an `assumptions.NotMaximal` below its joint stable bound (`solve._crossed_init_held`), failed where not below it",
     "tied update read whole": "decided, never stated (`Derivation.decided`) — bounded: an exact copy tie (`copies.ties`, decided in the verified core) has an update identical across copies (proved under the core's trusted hypotheses); the copy pass reads that zero difference at the whole update, an `assumptions.NotMaximal` upper bound (`solve._tied_updates`); its pairing with an operand's copy deviation is not formalised",
@@ -768,7 +778,8 @@ ASSUMPTION_DISPOSITIONS = {
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
-    "damped normalisation floor": "conditional modelling assumption — the filtered gradient staying above Muon's damping is a trained-weight property, the damping part of attained step magnitude",
+    "damped normalisation floor": ("conditional modelling assumption — the filtered gradient staying above Muon's "
+                                   "damping is a trained-weight property, the damping part of attained step magnitude"),
     "dictionary frame gap": "conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights",
     "cotangent mean share": "conditional modelling assumption — the cotangent position mean can vanish or decay with width",
     "centred-gradient remainder dominance": ("conditional modelling assumption — the centred gradient can dominate its "
@@ -846,8 +857,8 @@ ASSUMPTION_DISPOSITIONS = {
     "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
                                 "output's maximality does not force it (a paper theorem, unverified)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
-                           "margin (unverified paper theorem, at init only, and counterexamples); neither established nor "
-                           "refuted in general: a run measured the tie on the engine's own router, "
+                           "margin (unverified paper theorem, at init only, and counterexamples); neither established "
+                           "nor refuted in general: a run measured the tie on the engine's own router, "
                            "on the vanishing ray with N - k >= 2; graphs were found keeping "
                            "the cutoff after one step (sigmoid with fixed values, shared softmax denominator, "
                            "bias after raw scores with an auxiliary loss on them, raw scores with that loss)"),
@@ -890,15 +901,40 @@ ASSUMPTION_DISPOSITIONS = {
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — stated where the run's peak (`onset.peak_gradients`) exceeds the training-scale gradient: the trained step is then below the update the derivation reads as attained (the gap itself is an `assumptions.NotMaximal` issue); and where the readings rest on a premise",
     "eps below the trained gradient": "conditional numerical regime — an eps sized below the trained gradient (`solve.size_eps`) falls relative to it along width: a premise reading eps against the gradient (roundoff, cancellation) holds only up to a width ratio",
-    "rank-stable limit": "conditional limit hypothesis — (RS_lim) on a two-sided hidden matrix where the program reads a kernel that is not pseudo-Lipschitz (`kernel_regularity`): beyond Tier 1 the moment bound is refuted there and the limit is proved on paper under (RS_lim), which the engine does not check; Tier 1 and all-PL programs need nothing",
-    "sign-type step through a norm and a kink": "conditional limit in law — a sign-type step on a parameter feeding a normalisation and then a kink with dead entries (`kernel_regularity`): the dead rows' step-1 update has a global random sign, so the first-step readings hold per branch, not deterministically",
+    "rank-stable limit": ("conditional limit hypothesis — (RS_lim) on a two-sided hidden matrix where the program "
+                          "reads a kernel that is not pseudo-Lipschitz (`kernel_regularity`): beyond Tier 1 the "
+                          "moment bound is refuted there and the limit is proved on paper under (RS_lim), which the "
+                          "engine does not check; Tier 1 and all-PL programs need nothing"),
+    "sign-type step through a norm and a kink": ("conditional limit in law — a sign-type step on a parameter feeding "
+                                                 "a normalisation and then a kink with dead entries "
+                                                 "(`kernel_regularity`): the dead rows' step-1 update has a global "
+                                                 "random sign, so the first-step readings hold per branch, not "
+                                                 "deterministically"),
     "eps-damped onset": "conditional modelling assumption — an allowlist: stated wherever a step's eps is not certified sized at its run's exact smallest gradient (`solve.size_eps`: a reading not attained, `solve.EpsReading.upper`, decided per reading by `solve.reading_attained`; refused, unsettled or exactly zero; a falling step's below its sizing gradient; a concat's column blocks unread; one lowered by a step still damped): the derived update is reached only where the gradient grows back, which is not derived",
-    "boxed rule peaks at a corner": "conditional modelling assumption — the interval recurrence reads a boxed rule at its box's corners, the box's largest value for a max-plus rule (proved on paper) but not shown for a min envelope or damping min; one centre probe (`solve._boxed`) checks it",
-    "init kinks at bounded density": "conditional modelling assumption — a kink's step-1 response is read as at a bounded input density; derived for an affine map of one Gaussian tensor (`scalar_maps.scalar_map_of`), stated elsewhere, where a singular density moves it by a log or an exponent",
-    "normaliser input attained": "conditional modelling assumption — a rule falling in an input nothing bounds below (zero at init, an earliest layer, a dropped box) is read at the input's upper order, an upper bound only if that order is attained (`onset.Orders.interval_inputs`)",
-    "normaliser input init order attained": "conditional modelling assumption — the interval read's lower bound at an input's init order, stated where the init attainment rows (`Derivation.attained_forward`) do not show that order attained",
-    "normaliser input init order attained by its rows": "derived from the init attainment rows (`Derivation.attained_forward`) with training's change strictly below (proved on paper); stated because it rests on those rows' own premises, which an exactly cancelling sum breaks",
-    "normaliser input not cancelled, generic constants": "conditional modelling assumption — where training's change is not shown strictly below the init order, it cancels the init part only at isolated constants: the interval read's lower bound holds for generic constants",
+    "boxed rule peaks at a corner": ("conditional modelling assumption — the interval recurrence reads a boxed rule "
+                                     "at its box's corners, the box's largest value for a max-plus rule (proved on "
+                                     "paper) but not shown for a min envelope or damping min; one centre probe "
+                                     "(`solve._boxed`) checks it"),
+    "init kinks at bounded density": ("conditional modelling assumption — a kink's step-1 response is read as at a "
+                                      "bounded input density; derived for an affine map of one Gaussian tensor "
+                                      "(`scalar_maps.scalar_map_of`), stated elsewhere, where a singular density "
+                                      "moves it by a log or an exponent"),
+    "normaliser input attained": ("conditional modelling assumption — a rule falling in an input nothing bounds "
+                                  "below (zero at init, an earliest layer, a dropped box) is read at the input's "
+                                  "upper order, an upper bound only if that order is attained "
+                                  "(`onset.Orders.interval_inputs`)"),
+    "normaliser input init order attained": ("conditional modelling assumption — the interval read's lower bound at "
+                                             "an input's init order, stated where the init attainment rows "
+                                             "(`Derivation.attained_forward`) do not show that order attained"),
+    "normaliser input init order attained by its rows": ("derived from the init attainment rows "
+                                                         "(`Derivation.attained_forward`) with training's change "
+                                                         "strictly below (proved on paper); stated because it rests "
+                                                         "on those rows' own premises, which an exactly cancelling "
+                                                         "sum breaks"),
+    "normaliser input not cancelled, generic constants": ("conditional modelling assumption — where training's "
+                                                          "change is not shown strictly below the init order, it "
+                                                          "cancels the init part only at isolated constants: the "
+                                                          "interval read's lower bound holds for generic constants"),
     "falling step's memory constant under hybrid memory": "conditional modelling assumption — under hybrid memory `calculus.FALLING_STEP`'s C_m grows to C_inf ~ H^(1/2), attained by a spike after a quiet stretch: the horizon exponents hold up to that factor (onset referee B, O10 (c))",
     "onset eps under the batch law": "conditional modelling assumption — an eps sized at an onset reading takes the training noise's batch / duration factor; a mean-dominated first gradient's batch law differs, not derived",
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
@@ -914,7 +950,8 @@ ASSUMPTION_DISPOSITIONS = {
     "visible token variation": "data premise — visible IDs or blocks differ where a masked read needs competition",
     "spread attention": "checked at init on the base build (`validate.spread_attention`) — the scores' within-row variance need not stay at the derived score mean square",
     "spread attention beyond the sample": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), at every size and through training, and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
-    "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss",
+    "key-count score rate": ("conditional modelling assumption — the logit lr along a growing count depends on the "
+                             "input Gram and the loss"),
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
                               "the largest weights; sharp logits violate the 1/N weights",
     "spread feature softmax derivative": "conditional modelling assumption — a signal concentrated on its mean over "
@@ -1092,7 +1129,8 @@ ASSUMPTION_DISPOSITIONS = {
                                    "advisory past step one, without an error bound for non-Gaussian inputs; it "
                                    "locates where the derived lr exponent is measurable, not the exponent"),
     "Gaussian sign response": ("conditional modelling assumption, not proved here — a sign or first-step Adam step's "
-                               "P_eff is the conditionally Gaussian count: conditionally Gaussian input coordinates independent "
+                               "P_eff is the conditionally Gaussian count: conditionally Gaussian input coordinates "
+                               "independent "
                                "across coordinates, cotangents independent of the inputs, a uniform tested use"),
     "declared positions law": ("user declaration — a P_eff given with the law it was derived under "
                                "(`effective_positions.declared`), not checked"),
@@ -1298,7 +1336,8 @@ RESEARCH_AREA_REASONS = {
     "AdamSde": "the duration rule names the response claims (`response_claims`) but computes nothing from them",
     "AdamSdeLimit": "the duration rule names the limit claims but computes nothing from them",
     "AdamSdeVariants": "the duration rule names AdEMAMix's response claims but computes nothing from them",
-    "FilterKernels": "finite-level facts for sde.BETA_CLOCK_KEPT / FILTERED_RMS; cited by assumptions, not read by a rule",
+    "FilterKernels": ("finite-level facts for sde.BETA_CLOCK_KEPT / FILTERED_RMS; cited by assumptions, not read by "
+                      "a rule"),
     "FilterStates": "finite-step facts for sde.FIXED_MEMORY_RESPONSE / SLOW_MEMORY_RESPONSE; cited, not read by a rule",
     "FilterWitnesses": "counterexamples to universal response readings; cited by assumptions, not read by a rule",
     "GateLevel": "the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule; the bounds the levels assume are computed in Python only",
@@ -1308,10 +1347,11 @@ RESEARCH_AREA_REASONS = {
     "DyckTower": "VarDim moving-centre obstructions and pivot floors for the TP calculator, not a shipped rule",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
-    "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions; no rule reads them",
+    "StepShare": ("special cases of the step-one attainment, damping-floor and rank-window assumptions; no rule "
+                  "reads them"),
     "SignStein": "special cases of the sign-update coherence and noncancellation assumptions; no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
-    "BPLikePlus": "TP2's BP-like NETSOR⊤⁺ master theorem (#398, G2⁺), not a shipped rule",
+    "BPLikePlus": "TP2's BP-like NETSOR⊤⁺ master theorem, not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "ProgramsMeasurable": ("The master theorem for Borel polynomially bounded / controlled "
                            "nonlinearities; no rule reads it (all five claims research), not a shipped rule"),
@@ -1325,10 +1365,10 @@ RESEARCH_AREA_REASONS = {
     "Pairing": "update-pairing research, not a shipped rule",
     "Coefficients": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Stability": "program-stability research, not a shipped rule",
-    "TP4bDich": "TP4b abcd stability, dichotomy, NT, clipping and weight-decay limits (#417, #428), not a shipped rule",
-    "TP4bMu": "TP4b μ-limits for entrywise optimizers and their corrections (#414), not a shipped rule",
-    "TPCor": "TP / TP2b GP, NTK and training-limit corollaries (#415), not a shipped rule",
-    "TPRMT": "TP3's matrix laws (semicircle, Marchenko–Pastur, freeness, Jacobian spectra; #411), not a shipped rule",
+    "TP4bDich": "TP4b abcd stability, dichotomy, NT, clipping and weight-decay limits, not a shipped rule",
+    "TP4bMu": "TP4b μ-limits for entrywise optimizers and their corrections, not a shipped rule",
+    "TPCor": "TP / TP2b GP, NTK and training-limit corollaries, not a shipped rule",
+    "TPRMT": "TP3's matrix laws (semicircle, Marchenko–Pastur, freeness, Jacobian spectra), not a shipped rule",
     "Outer": "TP4b NE⊗OR⊤ master theorem, research toward the Adam / outer-product limits, not a shipped rule",
     "NoRank": "NETSOR⊤+ master-theorem research without rank stability, not a shipped rule",
     "AdamLimit": "optimizer limit research, not a shipped rule",
@@ -1356,10 +1396,11 @@ RESEARCH_AREA_REASONS = {
               "`DECAY_EQUILIBRIUM_TANGENT`'s decision, and the certificates and witnesses refuting K_a = Theta(1) in "
               "general; no rule computes from them"),
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
-    "VardimZdot": "TP3's ZVarDim identification for local feedback and initial vectors (G3), not a shipped rule",
-    "VardimModes": "TP3's VarDim modes beyond proportional schedules and the coupling equivalence (G9), not a shipped rule",
-    "VardimStretched": "Sharp stretched-exponential VarDim concentration and the exact a.s. schedule condition (G9), not a shipped rule",
-    "WidthRegion": "the exact width region of the two-use transposed slice (G5), not a shipped rule",
+    "VardimZdot": "TP3's ZVarDim identification for local feedback and initial vectors, not a shipped rule",
+    "VardimModes": "TP3's VarDim modes beyond proportional schedules and the coupling equivalence, not a shipped rule",
+    "VardimStretched": ("Sharp stretched-exponential VarDim concentration and the exact a.s. schedule condition, not "
+                        "a shipped rule"),
+    "WidthRegion": "the exact width region of the two-use transposed slice, not a shipped rule",
     "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",
@@ -1390,7 +1431,8 @@ RESEARCH_AREA_REASONS = {
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
     "TransposeBounds": ("Hilbert-space cores of the ordered transposed-use and radial-share bounds, the ordered "
-                        "sandwich for VardimReal's limit row map (which reaches no engine graph) and the ordered-transposed-vector bound on "
+                        "sandwich for VardimReal's limit row map (which reaches no engine graph) and the "
+                        "ordered-transposed-vector bound on "
                         "GenX programs (per-vector bounds with probability >= 1 - delta at d_w >= 64 ln 9 (1 + rho) cap "
                         "/ eps^2 or more, no realistic width; research toward the open sum lemma), behind the stated "
                         "random backward independence and bounded radial share beyond the sample; the unordered bounds "

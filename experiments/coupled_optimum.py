@@ -220,7 +220,7 @@ def mean_curve_fit(grid, axis, cube):
 
 
 def mean_curve_statistics(cube, grid, widths):
-    """The seed-mean-curve drift statistic (`mean_curve_fit`, task 94's design comparison) with its variance and
+    """The seed-mean-curve drift statistic (`mean_curve_fit`, a design compared here) with its variance and
     cross-width covariance by the delete-one-seed jackknife over all seeds (none excluded) and the per-seed spread
     sqrt(n x slope variance)."""
     axis, n = [math.log2(w) for w in widths], cube.shape[2]

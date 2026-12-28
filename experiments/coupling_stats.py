@@ -111,7 +111,7 @@ def control_adjust(values, controls, pilot):
 
 
 def derivative_drift(D, K, z, tolerance, level=verdicts.LEVEL):
-    """Gate 2.1's TOST on U_s = −Σ_j w_j D_sj / κ_j w the OLS slope weights over ``z`` (Σw = 0, Σwz = 1)
+    """Gate 2.1's TOST on U_s = −Σ_j w_j D_sj / κ_j, w the OLS slope weights over ``z`` (Σw = 0, Σwz = 1)
     and κ_j the seed-mean K_j plugged in: U is a fixed linear functional, so exact (`verdicts.interval`, n − 1 df), only
     given κ, and E U = τ only at κ̂ = κ. ``variance`` is v_τ; the seed count is `drift_count` at its square root, the
     exact-t form of N ≥ v_τ (z_{1−α} + z_{1−β/2})² / τ², adapted from (67) to TOST at a true slope 0."""

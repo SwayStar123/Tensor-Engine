@@ -1,9 +1,10 @@
 """Checks of the sign gates for release gate 2.1 that stay valid when losses are missing not at random: the exact claims
-of their paper proofs (not formalised; theorem numbers are theirs) in rational arithmetic, the finite steps exhaustively, then the power of its Bonferroni sign box gate (Theorem 6) and of its joint sign-flip
-refinement (Theorems 12-13) against #148's t-reach (`t_reach`) on gate 2.1's calibration laws.
+of their paper proofs (not formalised; theorem numbers are theirs) in rational arithmetic, the finite steps
+exhaustively, then the power of its Bonferroni sign box gate (Theorem 6) and of its joint sign-flip refinement (Theorems
+12-13) against #148's t-reach (`t_reach`) on gate 2.1's calibration laws.
 
-``python -m experiments.sign_gate_checks [--reps N]``. Measurement simplification (stated): the compared seeds' block is W's
-registered 7-point grid at every width (no seed 1, no extension); a diverged run is an unrestricted completion."""
+``python -m experiments.sign_gate_checks [--reps N]``. Measurement simplification (stated): the compared seeds' block is
+W's registered 7-point grid at every width (no seed 1, no extension); a diverged run is an unrestricted completion."""
 
 from __future__ import annotations
 
