@@ -1,8 +1,10 @@
 /- A derivative along the innovations gives a functional on the image of the hat matrix.
    Separate a box to represent it without inverting that matrix. -/
 import Mathlib.Analysis.LocallyConvex.Separation
-import TensorEngine.Proofs.Gaussian.CameronMartin
+import TensorEngine.Proofs.AdamSde.Shift
+import TensorEngine.Proofs.Programs.GaussianGrowth
 import TensorEngine.Proofs.Programs.Measurable.Moments
+import TensorEngine.Proofs.Programs.Training.Law
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped Topology Matrix
@@ -16,16 +18,6 @@ open Programs Programs.Measurable
 namespace ShiftBox
 
 variable {K : ℕ}
-
-private lemma dual_eq_sum (f : StrongDual ℝ (Fin K → ℝ)) (x : Fin K → ℝ) :
-    f x = ∑ i, f (Pi.single i 1) * x i := by
-  have he : x = ∑ i, x i • (Pi.single i (1 : ℝ) : Fin K → ℝ) := by
-    funext j
-    simp [Finset.sum_apply, Pi.single_apply]
-  calc f x = f (∑ i, x i • (Pi.single i (1 : ℝ) : Fin K → ℝ)) := congrArg f he
-    _ = _ := by
-      rw [map_sum]
-      exact sum_congr rfl fun i _ => by rw [map_smul, smul_eq_mul, mul_comm]
 
 /-- Linear functionals bounded by a weighted sum of absolute linear forms are combinations
 of those very forms with coefficients in the indicated box, even for dependent forms. -/
@@ -43,7 +35,8 @@ lemma represent (L : Fin K → Fin K → ℝ) (w y : Fin K → ℝ) (hw : ∀ i,
     obtain ⟨f, u, hu, huy⟩ := geometric_hahn_banach_closed_point
       ((convex_Icc (-w) w).linear_image T) (isCompact_Icc.image T.continuous_of_finiteDimensional).isClosed hn
     let d : Fin K → ℝ := fun i => f (Pi.single i 1)
-    have hd (x : Fin K → ℝ) : f x = x ⬝ᵥ d := (dual_eq_sum f x).trans (dotProduct_comm d x)
+    have hd (x : Fin K → ℝ) : f x = x ⬝ᵥ d :=
+      (congrFun (Training.dual_eq_sum f) x).trans (dotProduct_comm d x)
     let b : Fin K → ℝ := fun j => if 0 ≤ L j ⬝ᵥ d then w j else -w j
     have hb : b ∈ Set.Icc (-w) w := by
       constructor <;> intro i <;> simp only [b, Pi.neg_apply] <;> split <;> linarith [hw i]

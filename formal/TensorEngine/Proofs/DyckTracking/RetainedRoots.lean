@@ -1,6 +1,5 @@
 /- Recover the unique retained Yang coefficients from a solution on all opposite uses.
    The change of coordinates only involves exact input relations, fixed across profiles. -/
-import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
 import TensorEngine.Proofs.DyckTracking.RootBounds
 import TensorEngine.Proofs.DyckTracking.Uniform
 
@@ -139,6 +138,29 @@ lemma Normal.reduce (hk : k < K) {b c : ℕ → ℝ} (hb : Normal U n K k b)
   rw [Matrix.mulVec_mulVec, Matrix.nonsing_inv_mul _ hd, Matrix.one_mulVec] at hh
   rw [retainedLink, solveMat, dite_eq_left ht]
   exact (congrFun hh ⟨t,ht⟩).symm
+
+/-- The retained solution agrees with the dual-hat link whenever the earlier pivots are positive.
+The step being fitted may itself have zero pivot. -/
+theorem retainedLink_eq_yangLink (hk : k < K) (hp : ∀ j < k, 0 < pivot U n j) (t : Fin k) :
+    retainedLink U n K k t = yangLink U n k t := by
+  have hs : basisAt U n k = U.partners k := by
+    ext j
+    rw [basisAt, mem_keep_iff_positive h.borel (h.growth n) hk, U.mem_partners]
+    exact ⟨fun hj => ⟨hj.1, hj.2.1⟩, fun hj => ⟨hj.1, hj.2, hp j hj.1⟩⟩
+  let b := eg (yangLink U n k)
+  have hb : Normal U n K k b := by
+    intro i hi
+    have ho := U.mem_partners.mp hi
+    rw [← sum_partners]
+    refine Eq.trans ?_ ((yangLink_step h le_rfl hk hp).2 ⟨⟨i,ho.1⟩,ho.2⟩)
+    exact sum_congr rfl fun r _ => by rw [show b r.1 = yangLink U n k r.1 from GenX.eg_fin _ r.1.isLt]
+  by_cases ht : t.val ∈ basisAt U n k
+  · refine (hb.reduce h hk (c := b) ?_ ht).trans (GenX.eg_fin _ t.isLt)
+    intro i _
+    rw [hs]
+    exact sum_congr rfl fun _ _ => mul_comm _ _
+  · rw [retainedLink, solveMat_of_not_mem ht, yangLink, ite_eq_right]
+    exact fun he => ht (hs.symm ▸ U.mem_partners.mpr ⟨t.isLt, he⟩)
 
 /-- Re-rooting costs only a fixed change of basis, not a change of the tree system. -/
 lemma reduce_bound (hk : k < K) :

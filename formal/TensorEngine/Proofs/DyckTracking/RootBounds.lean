@@ -2,7 +2,6 @@
    pseudo-Lipschitz gates is the mass of the syntactic trees, not an inverse Gram eigenvalue. -/
 import TensorEngine.Proofs.DyckTracking.AllRoots
 import TensorEngine.Proofs.DyckTracking.HatChain
-import TensorEngine.Proofs.DyckTracking.Size
 
 open MeasureTheory ProbabilityTheory Finset Real Filter
 open scoped Matrix Topology

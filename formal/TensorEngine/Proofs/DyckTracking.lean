@@ -114,6 +114,7 @@ theorem dyck_reuse_zero_identity_holds : dyck_reuse_zero_identity :=
 theorem dyck_reuse_zero_witness_identity_holds : dyck_reuse_zero_witness_identity :=
   DyckTracking.AllRoots.cancel_witness
 
+#print axioms DyckTracking.AllRoots.retainedLink_eq_yangLink
 #print axioms DyckTracking.AllRoots.tree_bounds
 #print axioms DyckTracking.AllRoots.reuse_zero_region
 #print axioms DyckTracking.AllRoots.cancel_witness

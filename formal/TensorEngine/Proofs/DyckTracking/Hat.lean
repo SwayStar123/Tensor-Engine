@@ -405,8 +405,13 @@ lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
     rw [zHat_clip hmK (t'.1.isLt.trans hkm), xRow_clip hmK hkK] at h
     exact h
 
-private lemma row_step (hmK : m ≤ K) {k : ℕ} (hkm : k < m) (hp : ∀ j < k, 0 < pivot U n j) (ξ : Fin m → ℝ) :
-    rowAt U n m ξ ⟨k, hkm⟩ = hatAt U n m k ξ + ∑ t : Fin k, yangLink U n k t * xAt U n m t ξ := by
+/-- On a nonsingular prefix the dual-hat links both reconstruct the row and solve the opposite normal equations. -/
+lemma yangLink_step (hmK : m ≤ K) {k : ℕ} (hkm : k < m) (hp : ∀ j < k, 0 < pivot U n j) :
+    (∀ ξ : Row m, rowAt U n m ξ ⟨k, hkm⟩ = hatAt U n m k ξ + ∑ t : Fin k, yangLink U n k t * xAt U n m t ξ) ∧
+    ∀ i : oppIdx U.skeleton.mat U.skeleton.tr k,
+      ∑ t : oppIdx U.skeleton.mat U.skeleton.tr k, yangLink U n k t.1 *
+        ∫ ξ, xAt U n m i.1 ξ * xAt U n m t.1 ξ ∂stdPi m =
+      U.edgeRatio k n * ∫ ξ, hatAt U n m i.1 ξ * xAt U n m k ξ ∂stdPi m := by
   obtain ⟨b, hb, hnorm⟩ := row_normal h (n := n) hmK hkm
   have hkK : k < K := hkm.trans_le hmK
   obtain ⟨b', h1, h0⟩ : ∃ b' : Fin k → ℝ, (∀ t : oppIdx U.skeleton.mat U.skeleton.tr k, b' t.1 = b t) ∧
@@ -440,8 +445,13 @@ private lemma row_step (hmK : m ≤ K) {k : ℕ} (hkm : k < m) (hp : ∀ j < k, 
         _ = _ := by rw [integral_hat_xAt h hkm.le hmK hkK i.isLt le_rfl]
     · rw [yangLink, if_neg ht]
       exact h0 t ht
-  rw [hb ξ, sum_oppIdx b b' h1 h0 (fun t => xAt U n m t ξ)]
-  exact congrArg _ (sum_congr rfl fun t _ => by rw [hyl t])
+  constructor
+  · intro ξ
+    rw [hb ξ, sum_oppIdx b b' h1 h0 (fun t => xAt U n m t ξ)]
+    exact congrArg _ (sum_congr rfl fun t _ => by rw [hyl t])
+  · intro i
+    refine Eq.trans ?_ (hnorm i)
+    exact sum_congr rfl fun t _ => by rw [← hyl, h1]
 
 lemma row_eq {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) (ξ : Fin k → ℝ) :
     rowAt U n k ξ = rowOf U n k (hatMat U n k *ᵥ ξ) := by
@@ -455,7 +465,7 @@ lemma row_eq {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) (ξ : Fi
       funext fun j => hatAt_restr h (Nat.le_succ k) hk j.isLt ξ
     have hlast : rowAt U n (k + 1) ξ (Fin.last k) = (hatMat U n (k + 1) *ᵥ ξ) (Fin.last k) +
         ∑ t : Fin k, yangLink U n k t * inpAt U n k t (rowAt U n k (Fin.init ξ)) := by
-      refine (row_step h hk (Nat.lt_succ_self k) hp' ξ).trans (congrArg₂ (· + ·) rfl
+      refine ((yangLink_step h hk (Nat.lt_succ_self k) hp').1 ξ).trans (congrArg₂ (· + ·) rfl
         (sum_congr rfl fun t _ => ?_))
       exact congrArg (yangLink U n k t * ·) (xAt_restr (Nat.le_succ k) t.isLt.le ξ)
     have hs := Fin.snoc_init_self (rowAt U n (k + 1) ξ)

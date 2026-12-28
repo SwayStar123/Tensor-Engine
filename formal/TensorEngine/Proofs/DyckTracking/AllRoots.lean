@@ -69,12 +69,6 @@ lemma outCost_eq (hk : k < K) (v : Row K) :
   exact sum_congr rfl fun t _ => mul_assoc _ _ _
 
 omit [Fintype C] [Nonempty C] [DecidableEq C] in
-lemma close {r : ℕ} (hr : r ∈ U.partners k) :
-    U.edgeRatio k n * incoming U n k r = U.refocusSum n k r := by
-  rw [incoming, ← sum_derivation]
-  exact (sum_refocusing U (U.mem_partners.mp hr) n).symm
-
-omit [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma incoming_zero {r : ℕ} (hr : k ≤ r) : incoming U n k r = 0 := by
   rw [incoming, ← sum_derivation]
   exact sum_eq_zero fun D _ => absurd D.lt (not_lt.mpr hr)
@@ -182,7 +176,8 @@ lemma solve (hk : k < K) (hm : Measurable (xAt U n K k)) (hg : PolyBounded (xAt 
   · have := ha j
     rw [incoming_zero hj, mul_zero] at this
     exact abs_nonpos_iff.mp this
-  · rw [GenX.eg_fin _ ((U.mem_partners.mp hr).1.trans hk), abs_mul, abs_of_pos (U.edgeRatio_pos k n), ← close hr]
+  · rw [GenX.eg_fin _ ((U.mem_partners.mp hr).1.trans hk), abs_mul, abs_of_pos (U.edgeRatio_pos k n),
+      Usage.refocusSum, ← refocusing_path_sum U (U.mem_partners.mp hr) n]
     rw [mul_left_comm (A * ShiftBox.cost K p)]
     exact mul_le_mul_of_nonneg_left (ha _) (U.edgeRatio_pos k n).le
 
