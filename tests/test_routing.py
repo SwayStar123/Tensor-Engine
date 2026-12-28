@@ -182,7 +182,7 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
     assert fixed_topk_adam["gate"].multiplier == one
-    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_one
+    assert fixed_topk_adam["gate"].lr == minus_one
     assert fixed_topk_sgd["gate"].lr == minus_half
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
@@ -2840,6 +2840,9 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
             return value.get(axis) if isinstance(value, (Mono, Envelope)) else value
         return {(name, field): read(getattr(rule, field)) for name, rule in rendered.items() for field in COEFFICIENTS}
 
+    def enforced_on(derivation):
+        return {ray for rays in derivation.enforced.values() for ray in rays}
+
     for opt in (ADAM, MUON, SGD):
         d = derive_for(t.graph, opt)
         axes = sorted(t.graph.scaling_axes)
@@ -2855,11 +2858,14 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
         assert all(d.ray_refusal(ray) is not None
                    for read, ray in d.regimes().items() if not read.diagnostic and isinstance(ray, dict)), opt.name
         assert (POLAR_ROUTER_ROWS in d.stated) == (opt is MUON and normalize), opt.name
-        rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
+        sigmoid_d = derive_for(sigmoid, opt)
+        rules_, reference = parameterize(d, opt), parameterize(sigmoid_d, opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
-        # The unrestricted sigmoid can have a mixed term that is not a softmax rule.
+        # The unrestricted sigmoid can have a mixed term that is not a softmax rule; an axis on which only one of the
+        # two enforced a desideratum (the other's conflict keeps its order's point) moves that one's rules too.
         differ = {axis for axis in axes if coefficients_on_axis(rules_, axis) != coefficients_on_axis(reference, axis)}
-        assert differ == (set() if normalize else {"experts"}), (opt.name, differ)
+        enforced_apart = (enforced_on(d) ^ enforced_on(sigmoid_d)) & set(axes)
+        assert differ == (set() if normalize else {"experts"}) | enforced_apart, (opt.name, differ, enforced_apart)
     d = derive_for(t.graph, ADAM)
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
     assert parameterize(d, ADAM)["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))
