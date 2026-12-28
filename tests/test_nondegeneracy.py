@@ -7,14 +7,15 @@ import pytest
 
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, copies, derive, derive_for, parameterize, primitives, rules, solve
+from tensor_engine import (ADAM, MUON, SGD, Graph, Mono, copies, derive, derive_for, parameterize, primitives, rule_memo,
+                           rules, solve)
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import Affine, Var, mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, GROWN_MAP_ATTAINMENT,
                                        LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
-from tensor_engine.onset import DegenerateInit, zero_at_init
+from tensor_engine.onset import DegenerateInit, loss_ignored, zero_at_init
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.lp import verify
 from tests.solver_corpus import NEGATIVE_DELTA, perturbed
@@ -935,3 +936,17 @@ def test_an_unevaluated_constant_meeting_a_random_operand_derives(through):
          "dropout": lambda: g.dropout(g.offset(h, "a", value=1.0), 0.1, "b")}[through]()
     g.loss(g.linear(b, g.dim("out"), "V"))
     derive_for(g, ADAM)
+
+
+def test_a_reading_cached_under_a_deferred_refusal_is_not_served_after_it():
+    """Onset defers its refusal of b * b - 1 to after its degeneracies, computing `loss_ignored` meanwhile: within one
+    derivation's memo a later call recomputes it, and refuses, instead of replaying the unrefused reading."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    b = g.act(g.offset(g.linear(x, d, "Z", zero_init=True), "a", value=1.0), "sigmoid", "b")
+    g.loss(g.mul(g.offset(g.mul(b, b, "m"), "q", value=-1.0), g.linear(x, d, "W"), "out"))
+    with rule_memo.scope():
+        with pytest.raises(DerivationError, match="q: computed from constants at init"):
+            nd.onset(g)
+        with pytest.raises(DerivationError, match="q: computed from constants at init"):
+            loss_ignored(g, ("Z",))

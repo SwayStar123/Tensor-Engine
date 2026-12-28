@@ -341,9 +341,10 @@ def _collected(error: DerivationError, graph: Graph, pzero: dict[str, bool]) -> 
     if (undecided := _UNDECIDED.get()) is not None:
         undecided.append(str(error))
         return True
-    token = _UNDECIDED.set([])
+    token = _UNDECIDED.set(deferred := [])
     try:
-        _onset(graph, [p for p, z in pzero.items() if z], (), True)
+        with rule_memo.discarding(lambda: deferred):
+            _onset(graph, [p for p, z in pzero.items() if z], (), True)
     finally:
         _UNDECIDED.reset(token)
     return False
@@ -896,7 +897,8 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     undecided: list[str] = []                       # raised after the degeneracies, which refuse more specifically
     token = _UNDECIDED.set(undecided)
     try:
-        result = _onset(graph, zero, stepping, strict)
+        with rule_memo.discarding(lambda: undecided):     # what was read under a deferred refusal is not replayed
+            result = _onset(graph, zero, stepping, strict)
     finally:
         _UNDECIDED.reset(token)
     if undecided:
