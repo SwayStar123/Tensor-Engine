@@ -84,7 +84,7 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
       | .error e => [.error (e.prefixed s!"call {k}: ")]
       -- a lower replay bounds an attained change only where the upper claims it reads are shown attained
       | .ok rp => match lower, rp.upperOn with
-        | true, .error claim => [.error (.other s!"call {k}: {claim}'s reading is not shown attained")]
+        | true, .error why => [.error (.other s!"call {k}: {why}")]
         | _, _ => (inChannels (channelsOf kind) rp).map
           (make s!"a term of call {k} bounding variable {i}" rp (some i) (if kind == "F" then .forward else .change) [(i, -1)])
     let requires := match upper with

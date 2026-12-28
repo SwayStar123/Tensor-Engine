@@ -309,4 +309,50 @@ def gradientCounts : List ((String × String × String × String) × Rules.Expr)
    (.need (.attr .keys) "attrs[keys]"))
 ]
 
+/-- (kind, direction, claim) read under a counted sum, resting on `sum term moments` at every count. -/
+def termMoments : List (String × String × String) := [
+  ("attend", "backward", "attend_backward_probs"),
+  ("attend", "backward", "attend_backward_values"),
+  ("bias", "param_activation", "broadcast_backward_sum"),
+  ("contract", "backward", "contract_backward_keys"),
+  ("contract", "backward", "contract_backward_queries"),
+  ("delta_rule", "backward", "delta_rule_backward_beta"),
+  ("delta_rule", "backward", "delta_rule_backward_decay"),
+  ("delta_rule", "backward", "delta_rule_backward_key"),
+  ("delta_rule", "backward", "delta_rule_backward_query"),
+  ("delta_rule", "backward", "delta_rule_backward_value"),
+  ("delta_rule", "backward", "delta_rule_readout_moment"),
+  ("depth_read", "param_activation", ""),
+  ("depth_read", "param_activation", "depthmix_spread_weights"),
+  ("expand", "backward", "broadcast_backward_sum"),
+  ("gain", "param_activation", "gain_param_gradient"),
+  ("grouped", "backward", "grouped_member_sum"),
+  ("grouped", "backward", "linear_backward_aligned"),
+  ("grouped", "backward", "linear_backward_random"),
+  ("grouped", "backward", "routed_effective_positions"),
+  ("grouped", "backward", "sparse_aligned_sum"),
+  ("grouped", "param_activation", "broadcast_backward_sum"),
+  ("hyper_residual", "backward", "coefficient_gradient"),
+  ("hyper_residual", "backward", "weighted_sum_coherent"),
+  ("hyper_residual", "backward", "weighted_sum_orthogonal"),
+  ("lerp", "param_activation", "gain_param_gradient"),
+  ("linear", "backward", "linear_backward_aligned"),
+  ("linear", "backward", "routed_effective_positions"),
+  ("linear", "backward", "sparse_aligned_sum"),
+  ("linear", "param_activation", "broadcast_backward_sum"),
+  ("mix", "backward", "coefficient_gradient"),
+  ("mix", "backward", "weighted_sum_vjp"),
+  ("norm", "param_activation", "gain_param_gradient"),
+  ("norm", "param_activation", "l2_norm_output"),
+  ("residual", "param_activation", "gain_param_gradient"),
+  ("route", "backward", "route_normalizer"),
+  ("route", "backward", "route_weight_change"),
+  ("route", "backward", "sparse_rms"),
+  ("score_bias", "param_activation", "broadcast_backward_sum"),
+  ("shortconv", "backward", "shortconv_window"),
+  ("sink_softmax", "param_activation", "convex_mean_plus_noise")
+]
+
+def sumTermMoments : String := "sum term moments"
+
 end TensorEngine.Generated

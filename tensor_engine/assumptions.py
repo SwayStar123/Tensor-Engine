@@ -3249,8 +3249,10 @@ COHERENT_AVERAGE = Stated(
     "also needs T <= c (q + 1), which leaves out the first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), "
     "and for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2]; so "
     "the derived multipliers and lrs are on the stable side."
-    " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
-    " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
+    " It is attained while that cross moment is Theta(1) with one sign across the averaged positions, each term's"
+    " second moment within a constant of its square (`coherent_sum_lower`: means of alternating sign cancel), and the"
+    " effective count is the declared one (a decayed memory averages O(1) positions: the read is smaller). The cross"
+    " moment's size is a statistic of the data and init laws,"
     " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
     "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned")
 

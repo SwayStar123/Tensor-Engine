@@ -360,8 +360,26 @@ def witnesses (c : Cert) (rt : Routing) (direction : String) (taken : List Expr)
     (fun claim => attainedAt c rt.g direction claim slot rt.unchanged skip)
   pure (direct ++ claims).eraseDups
 
+/-- The claims of `claims` an op of `kind` reads under a counted sum in `direction`, and `kind` itself where its rule sums
+    a count with no claim (`Generated.termMoments`' `""`). -/
+def countedReads (kind direction : String) (claims : List String) : List String :=
+  (claims.filter fun cl => Generated.termMoments.contains (kind, direction, cl)).eraseDups ++
+    if Generated.termMoments.contains (kind, direction, "") then [kind] else []
+
+/-- Each counted read rests on its terms' moments, at every count (two terms of a fixed count can cancel); the engine
+    states that premise on parameter uses, not the summing op, so it is read stated for the derivation and undecided. -/
+def termMomentRests (c : Cert) (kind direction : String) (claims : List String) :
+    Except Rejection (List (String × String)) :=
+  match countedReads kind direction claims with
+  | [] => .ok []
+  | read@(claim :: _) =>
+    if c.statedAny Generated.sumTermMoments && (c.decided.lookup Generated.sumTermMoments).isNone then
+      .ok (read.map (·, Generated.sumTermMoments))
+    else .error ⟨"unstated premise", s!"{claim} rests on {Generated.sumTermMoments}, not stated or decided"⟩
+
 /-- The (claim, premise) pairs `claims` rest on at op `j` in `pass` (`restsOn`), less a sum's premise where its count
-    does not grow: `read_under` states it only for a growing count. An unknown count still needs it. -/
+    does not grow: `read_under` states it only for a growing count. An unknown count still needs it. Its terms'
+    moments bind at every count (`termMomentRests`). -/
 def gradientRests (c : Cert) (j : Nat) (pass : Pass) (direction : String) (env : Env) (claims : List String) :
     List (String × String) :=
   (restsOn c j pass claims).filter fun (claim, premise) =>
@@ -381,6 +399,7 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
   let rests := gradientRests c j pass direction env claims
   guard (unstated c j rests).isNone
+  let rests := rests ++ (← (termMomentRests c env.op.kind direction claims).toOption)
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot
   pure ((ps.map fun premise => ({ premise } : Source)) ++ rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups
 

@@ -18,7 +18,7 @@ from ..defn.term import Start
 from ..primitives.base import backward_cuts, default_start, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
-from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS, render_role
+from .positivity import OFFSET_FORWARD_READINGS, READINGS, ROW_RESTS, STRUCTURAL, SYMMETRIC_READS, render_role
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -841,10 +841,11 @@ def concrete(term, values: dict[str, object]) -> Affine | None:
 
 
 def _rests(key, detail: str) -> list[str]:
-    """The premises row ``key`` is attained on: its READINGS entry's and those its ``given`` names (`'; '`-joined)."""
+    """The premises row ``key`` is attained on: its READINGS entry's, those its ``given`` names (`'; '`-joined) and its
+    `ROW_RESTS`."""
     given = re.search(r"(?:^| )given (.+)$", detail)
     return list(dict.fromkeys([r.name for r in READINGS.get(key, ())]
-                              + (given[1].split("; ") if given else [])))
+                              + (given[1].split("; ") if given else []) + list(ROW_RESTS.get(key, ()))))
 
 
 def readings_lean() -> str:

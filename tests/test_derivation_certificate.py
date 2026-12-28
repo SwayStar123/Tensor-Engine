@@ -994,7 +994,8 @@ def test_a_lower_change_replay_keeps_its_attained_terms_only_on_the_noncancellat
 @needs_core
 def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_premise():
     """A bias's change (`add_bound`) read in a lower-bound row is credited by the claim's lower credit on
-    `change terms not anticorrelated`; with the premise unstated the read is refused and fewer rows are justified."""
+    `change terms not anticorrelated`; with the premise unstated, the lower condition of its credit, the read is refused
+    and fewer rows are justified."""
     _, (e,) = certificate.emit(lambda: derive_for(M.mlp(zero_bias=False), ADAM))
     stated, = certificate.check([e], certificate.DECIDED)
     assert any("add_bound" in claims for claims, _ in stated.reads.values())
@@ -1002,7 +1003,7 @@ def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_pr
     lines = [line for line in e.text.split("\n") if line != "stated " + _NONCANCELLING.replace(" ", "%20")]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
-    assert any("add_bound's reading is not shown attained" in why for why in unstated.rejected.values())
+    assert any(f"the lower condition {_NONCANCELLING} is not stated" in why for why in unstated.rejected.values())
     assert unstated.rows[0] < stated.rows[0]
 
 
@@ -1028,13 +1029,18 @@ def _gated() -> Graph:
     return g
 
 
+@cache
+def _gated_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(_gated(), ADAM))[1][0]
+
+
 @needs_core
 def test_a_shared_input_product_reads_the_monomial_law_and_rebuilds_its_attained_change_without_the_gate():
     """The engine reads the factors' monomial law on its stated premises; the core gives `mul_forward`'s independence
     way to them (`Generated.momentAlternatives`), and rebuilds the product's attained change with the gate's change,
     which has no attained part (no `A` variable), read absent (`recipeCall`). Everything certifies; with
     `monomial scales` unstated at the product its forward row is refused."""
-    _, (e,) = certificate.emit(lambda: derive_for(_gated(), ADAM))
+    e = _gated_emitted()
     report, = certificate.check([e])
     names = {line.split(" ", 3)[3] for line in e.text.split("\n") if line.startswith("var ") and " A" in line}
     assert "glu" in names and "gate" not in names, names
@@ -1044,6 +1050,17 @@ def test_a_shared_input_product_reads_the_monomial_law_and_rebuilds_its_attained
     assert any(f"mul_forward rests on {assumptions.INDEPENDENT_FACTORS.name}, not stated" in why
                for why in without.rejected.values())
     assert without.rows[0] < report.rows[0]
+
+
+@needs_core
+def test_a_lower_replay_shows_its_upper_claims_attained_only_on_its_lower_conditions():
+    """The product's attained change bounds its recipe's demand only where `mul_delta`'s lower conditions are stated at
+    the product (`Core/Cert.lean`'s `lowerUnmet` gates `upperOn`, as the witness): with `product change moments`
+    withdrawn there, the surviving `a db` role does not witness the demand."""
+    without = _unstated(_gated_emitted(), {assumptions.PRODUCT_CHANGE_MOMENTS.name}, "glu")
+    assert any(f"the lower condition {assumptions.PRODUCT_CHANGE_MOMENTS.name} is not stated" in why
+               for why in without.rejected.values()), _rejections(without)
+    assert not any(verdict == "certified" for verdict in without.verdicts.values())
 
 
 @needs_core
@@ -1386,12 +1403,12 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
     calls = _attend_calls(emitted[0].text)
     rejected = [why for r in reports for why in r.rejected.values()]
     assert calls and not any(why.split(":")[0] in calls for why in rejected)      # none at attend's own calls
-    # its lowered change's `mul_delta` read is credited on `product change moments` stated for attend: stated only at
-    # the scores op (also stating it) it is refused, one row fewer justified
+    # its lowered change's `mul_delta` read rests on `product change moments` stated for attend, the lower condition of
+    # its credit: stated only at the scores op (also stating it), the change bounds no demand
     moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
     without = _unstated(emitted[0], {moments}, "attn")
-    assert without.rows[0] == reports[0].rows[0] - 1
-    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values())
+    assert without.rows[0] == reports[0].rows[0] - 1                                  # the one product read at attn
+    assert any(f"the lower condition {moments} is not stated" in why for why in without.rejected.values())
     assert not any("mul_delta: " in why for why in rejected)
     assert not any("attend reads init coherence" in why for why in whys)
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
@@ -1575,8 +1592,8 @@ def test_attends_prune_over_unknowns_replays():
 def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation():
     """With its member premises dropped and the downstream norm's supplied, attend's lower change replay drops the two
     first-order terms of `mul_delta` the table leaves unattained and keeps `dx0 dx1`, resting on the stated
-    noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments it is
-    refused for that conditional credit; with noncancellation unstated, as unattained. Attend's attained change is
+    noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments, its
+    credit's lower condition, it bounds no demand; likewise with noncancellation unstated. Attend's attained change is
     planted (the engine drops it: softmax's change is unattained)."""
     e = plants.over_claimed(lambda: derive_for(M.attention_block(), ADAM))[1][0]
     product = "contraction forward product law"
@@ -1596,11 +1613,12 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
     assert not any("mul_delta: " in why for why in report.rejected.values()), _rejections(report)
     moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
     without = _members(e, accept, drop=(*drop, moments), add=add)
-    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values()), \
+    assert any(f"the lower condition {moments} is not stated" in why for why in without.rejected.values()), \
         _rejections(without)
     unstated = _members(e, accept, drop=(*drop, noncancelling), add=add)
     assert noncancelling not in unstated.stated
-    assert any(re.search(unattained, why) for why in unstated.rejected.values()), _rejections(unstated)
+    assert any(f"the lower condition {noncancelling} is not stated" in why for why in unstated.rejected.values()), \
+        _rejections(unstated)
     assert not any("prune" in v for v in _rejections(report))
 
 
@@ -1793,6 +1811,23 @@ def test_step_coefficients_certify_at_the_rendered_rules_or_name_their_first_rej
 
 
 @needs_core
+def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
+    """Two terms of a counted gradient sum can cancel whatever the count (a norm gain broadcast over
+    two rows), so a broadcast parameter's gradient rests on `sum term moments` at every count
+    (`Core/Attained.lean`'s `termMomentRests`): it reports it, and with it unstated its gradient is refused."""
+    _, emitted = _stepped()
+    premise = assumptions.SUM_TERM_MOMENTS.name
+    report, = certificate.check([emitted])
+    assert report.steps["grad", "b_h1"] == "certified"
+    assert premise in report.step_reads["grad", "b_h1"][1]
+    lines = [line for line in emitted.text.split("\n") if line.split()[:2] != ["stated", quote(premise, safe="")]]
+    assert len(lines) < len(emitted.text.split("\n"))
+    without = plants._checked(lines, frozenset(), rebound=True, of=lambda: emitted)
+    assert without.step_blockers["grad", "b_h1"][0] == "unstated premise"
+    assert premise in without.steps["grad", "b_h1"]
+
+
+@needs_core
 def test_plant_a_misstated_step_coefficient_is_uncertified():
     _, emitted = _stepped()
     stated = f"coef lr W_h1 {emitted.steps['lr', 'W_h1']}"
@@ -1868,6 +1903,28 @@ def test_a_norm_gains_gradient_reads_no_claim_of_a_branch_it_does_not_take(gain)
 @cache
 def _deep_steps():
     return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)[1][0]
+
+
+@needs_core
+def test_a_norm_gains_own_update_is_attained_only_on_its_products_moments():
+    """A gain shared by norms of complementary entries can step where one norm's entries are small, so
+    a norm gain's own update rows (`positivity.NORM_OWN_UPDATE`) rest on `product change moments`, which the
+    engine states at each trainable norm: withdrawn there, the rows reading that update attained are refused, and the
+    norm's desideratum is no longer covered by it."""
+    e = _deep_steps()
+    premise = quote(assumptions.PRODUCT_CHANGE_MOMENTS.name, safe="")
+    norms = {op.output.name for op in M.deep_transformer().ops if op.kind == "norm" and op.param is not None}
+    lines = e.text.split("\n")
+    kept = [line for line in lines if not (line.split()[:2] == ["stated", premise] and line.split()[-1] in norms)]
+    assert len(lines) - len(kept) == len(norms)
+    report, = certificate.check([e])
+    without = plants._checked(kept, frozenset(), rebound=True, of=lambda: e)
+    refused = {i: why for i, why in without.rejected.items() if why != report.rejected.get(i)}
+    passthrough = r"call \d+: passthrough mu's reading is not shown attained"
+    covers = rf"the core does not show the desideratum covers ({'|'.join(norms)}): .*"
+    assert any(re.fullmatch(passthrough, why) for why in refused.values()), refused
+    assert any(re.fullmatch(covers, why) for why in refused.values()), refused
+    assert all(re.fullmatch(passthrough, why) or re.fullmatch(covers, why) for why in refused.values()), refused
 
 
 def _q_norm_grad(edit=lambda line: line) -> tuple:

@@ -167,6 +167,10 @@ def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : L
   guard (carries (← c.taggedValues (tag terms eff)) (← c.taggedValues (tag ts' eff')))
   pure (es, gone, ts', eff')
 
+/-- The first of a lower replay's `conditions` (`lowerConditions`) not stated for op `g` (`none`: all are). -/
+def lowerUnmet (c : Cert) (g : GOp) (conditions : List String) : Option String :=
+  conditions.find? (!conditionStated c [g.out] ·)
+
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
     `lower_share_le`), so it refuses an over-stated read (`boundRead`). -/
@@ -271,7 +275,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     -- a lower replay's reads rest on the conditions of the lower credit rows of the claims it reads, each stated for
     -- this op (`lowerConditions`); a replay missing one is unattained
     let conditions := if lower then ((lowerConditions.filter (read.contains ·.1)).map (·.2)).eraseDups else []
-    let stated := conditions.all (conditionStated c [g.out])
+    let unmet := lowerUnmet c g conditions
+    let stated := unmet.isNone
     let conditions := if stated then conditions else []
     let extra := if lowered.isSome then (Generated.noncancellingChange :: conditions).eraseDups else conditions
     let witness := (if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip)).bind fun ps =>
@@ -282,10 +287,14 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
       { op := call.op, channel, terms,
         effects := eff, claims, used, frag := runs.all (·.2.substFrag),
         attained := witness.isSome, premises := witness.getD [],
-        upperOn := if blocked then Except.error "a CLT reading over blocks" else do
-          let direct ← directPremises c rt call.fn Option.none exprs
+        -- the upper claims a lower replay reads are shown attained only on its lower conditions, as its witness
+        upperOn := if blocked then Except.error "a CLT reading over blocks is an upper bound only"
+          else if let some cond := unmet then Except.error s!"the lower condition {cond} is not stated" else do
+          let direct ← (directPremises c rt call.fn Option.none exprs).mapError
+            (s!"{·}'s reading is not shown attained")
           let claims ← read.flatMapM fun cl =>
-            (attainedAt c g call.fn cl Option.none rt.unchanged skip).elim (Except.error cl) Except.ok
+            (attainedAt c g call.fn cl Option.none rt.unchanged skip).elim
+              (Except.error s!"{cl}'s reading is not shown attained") Except.ok
           pure (direct ++ claims ++ extra).eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups,

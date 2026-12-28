@@ -31,6 +31,7 @@ import TensorEngine.Proofs.Core.Premised
 import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
+import TensorEngine.Proofs.Core.ReadPremises
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
@@ -667,6 +668,13 @@ namespace TensorEngine.Core.Lookup
 #print axioms sign_update_onehot_abs
 
 end TensorEngine.Core.Lookup
+
+namespace TensorEngine.Core.Cert
+
+#print axioms termMomentRests_ok
+#print axioms norm_passthrough_premises
+
+end TensorEngine.Core.Cert
 
 namespace TensorEngine.Core.NormEntries
 
