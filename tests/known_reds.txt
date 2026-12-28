@@ -1,0 +1,6 @@
+# Node ids failing on master (one per line): a train passes when its failures are a subset. The train runner removes
+# the ids that pass; ids enter only through a reviewed PR (`python tools/train.py start N --baseline` writes the list).
+# Seeded with the nodes known to fail on master's tables (no reference run has measured a wall time yet; units above
+# 1,200 s); the first baseline run replaces the seed.
+tests/test_file_times.py::test_no_unit_takes_longer_than_its_share_of_the_run
+tests/test_file_times.py::test_the_full_suite_fits_one_box_in_an_hour

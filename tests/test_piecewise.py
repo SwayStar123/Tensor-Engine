@@ -248,7 +248,8 @@ ROUTED_OWN_UPDATE = tuple(("linear", "delta", "routed_effective_positions", term
 def test_a_routed_block_with_small_scores_reads_them_at_their_scale(monkeypatch):
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
     The router's own update unattained (`ROUTED_OWN_UPDATE`), the read rests on its vanishing init: unknown, its
-    desideratum unmet. Read attained, its Theta(1) change makes the read nondegenerate."""
+    desideratum unmet, and the conflict keeps W_down's attained change below its init scale (non-lazy unmet). Read
+    attained, its Theta(1) change makes the read nondegenerate and the enforced solve non-lazy."""
     def derived():
         d = derive_for(_routed_block(-N), ADAM)
         assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
@@ -256,10 +257,12 @@ def test_a_routed_block_with_small_scores_reads_them_at_their_scale(monkeypatch)
         assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE
         return d, next(read for read in d.reads if read.op == "gate")
     d, read = derived()
-    assert d.regimes()[read] == "unknown" and set(d.unmet()) == {"conflict", "nondegenerate"}
+    unmet = d.unmet()
+    assert d.regimes()[read] == "unknown" and set(unmet) == {"conflict", "nondegenerate", "non_lazy"}
+    assert unmet["non_lazy"] == {"W_down": d.attained_own["W_down"]} and d.attained_own["W_down"].strictly_below(ONE)
     _exempt(monkeypatch, *ROUTED_OWN_UPDATE)
     d, read = derived()
-    assert d.regimes()[read] is None and d.unmet() == {}
+    assert d.regimes()[read] is None and d.unmet() == {} and d.enforced == {"non_lazy": ("width",)}
 
 
 # ----- sampled projections agree with one-axis evaluations ----------------------------------------------------------

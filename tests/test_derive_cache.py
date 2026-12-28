@@ -11,7 +11,8 @@ import warnings
 import pytest
 
 import tensor_engine
-from tensor_engine import ADAM, derive_for, solve
+from tensor_engine import ADAM, SGD, derive_for, solve
+from tensor_engine.defn import memo
 from tensor_engine.exponents import _counter, search_budget
 from tensor_engine.rulelang.semantics import record_branches
 from tensor_engine.model_zoo.models import mlp
@@ -105,10 +106,12 @@ def test_a_memo_the_engine_rebuilds_after_an_undone_patch_leaves_the_engine_pris
     assert pristine.intact()
 
 
-def test_an_observer_or_an_open_budget_leaves_the_engine_not_pristine():
+def test_an_observer_or_an_open_budget_leaves_the_engine_not_pristine_but_an_open_fact_memo_does_not():
     pristine = derive_cache.pristine
     _counter()        # the step meter a derive sets and keeps
     assert pristine.intact()
+    with memo.scope():      # the memo of pure facts `validate.conformance` opens
+        assert pristine.intact()
     with solve.solve_log():
         assert not pristine.intact()
     with search_budget(10):
@@ -153,6 +156,24 @@ def test_the_run_shares_a_derivation_and_binds_what_it_shares_to_the_callers_arg
     assert again is not computed
     assert exponents(again) == exponents(computed)
     assert derive_cache.encode_plain(graph) == key and again.graph is not graph
+
+
+STATED = ("assumed", "stated", "param_stated", "op_stated", "issues", "unsound", "violations", "certification")
+
+
+def test_a_derivation_made_in_an_open_fact_memo_is_shared_and_equals_a_fresh_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
+    original = getattr(solve.derive_for, "__wrapped__", solve.derive_for)
+    shared = derive_cache.wrap(original)
+    fresh, graph = original(mlp(), ADAM), mlp()
+    with memo.scope():
+        original(graph, SGD)       # the memo holds the graph's facts
+        made = shared(graph, ADAM)
+    assert len(list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.pkl"))) == 1
+    for found in (made, shared(mlp(), ADAM)):
+        assert exponents(found) == exponents(fresh)
+        assert [repr(getattr(found, part)) for part in STATED] == [repr(getattr(fresh, part)) for part in STATED]
 
 
 def test_a_derivation_made_after_a_monkeypatch_is_not_shared(tmp_path, monkeypatch):
@@ -214,6 +235,33 @@ def test_a_result_held_by_a_filled_memo_loads_for_a_caller_whose_memo_is_unfille
     fresh = _Memoed(1)
     assert shared(fresh) == [1, 1]
     assert "pair" not in vars(fresh)
+
+
+class _Held:
+    """Its pickle drops ``held`` (a memo of a reading, as `Graph.geometry_memo`)."""
+
+    def __init__(self, value):
+        self.value, self.held = value, None
+
+    def __getstate__(self):
+        return {**vars(self), "held": None}
+
+
+def held_of(argument):
+    argument.held = argument.held or [argument.value]
+    return argument.held
+
+
+def test_a_result_held_by_a_field_the_key_drops_loads_for_a_caller_without_it(tmp_path, monkeypatch):
+    """A shared result is never bound to the caller through a field its pickle drops: an equal key need not hold it."""
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
+    shared = derive_cache.wrap(held_of)
+    assert shared(_Held(1)) == [1]
+    assert len(list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.pkl"))) == 1
+    fresh = _Held(1)
+    assert shared(fresh) == [1]
+    assert fresh.held is None
 
 
 def test_a_result_naming_a_global_of_an_engine_module_the_reader_has_not_imported_loads(tmp_path, monkeypatch):

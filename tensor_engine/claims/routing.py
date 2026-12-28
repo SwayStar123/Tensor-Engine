@@ -474,6 +474,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- grouped: per member the linear map's terms (copied below); its own member sum -----
     ("grouped", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
     ("grouped", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    ("grouped", "backward", "sparse_aligned_sum", 0, "in0: factor+g+sigma"):
+        ("upper_only: the routed members' random parts read coherent (copy_sums: neither identical nor of mean zero "
+         "derived), summed over the active members: attained only by equal terms"),
     **{("grouped", "backward", "routed_effective_positions", term, "in0: factor+g+gain+grown"): _POSITIONS
        for term in (0, 1)},
     **{("grouped", "forward", "routed_effective_positions", term, "factor+gain+grown+x0"): _POSITIONS
