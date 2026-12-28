@@ -104,6 +104,14 @@ theorem hasJets_mean (hg : Regular R g) (i : ι) : HasJets (mean U B d R g (Q i)
   rw [mixed_mean hq hc hr hp hg i (vs ++ [v]), funext (mixed_mean hq hc hr hp hg i vs)]
   exact kernelJet_step hq hc hr hp hg i vs v p
 
+/-- A common jet bound on every bounded parameter set for the whole family of densities. -/
+theorem response_bound (hg : Regular R g) (c : ℝ) (α : List (Fin L)) :
+    ∃ T : ℝ, 0 ≤ T ∧ ∀ i p, ‖p‖ ≤ c → |response α (mean U B d R g (Q i)) p| ≤ T := by
+  obtain ⟨b,hb,hb'⟩ := majorant hq hc hr hp c (source :: α.map axis)
+  refine ⟨|∫ z, b z|, abs_nonneg _, fun i p h => ?_⟩
+  rw [response, mixed_mean hq hc hr hp hg i, ← Real.norm_eq_abs]
+  exact (norm_integral_le_of_norm_le hb (ae_of_all _ fun z => hb' i p z h)).trans (le_abs_self _)
+
 end Majorant
 
 /-- Borel path jets at a rapidly decaying density. -/
