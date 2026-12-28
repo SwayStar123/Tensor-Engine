@@ -231,13 +231,11 @@ def mlp_noise(per, seeds) -> tuple[dict, dict]:
     runs = {"init": [], "trained": []}
     for seed in seeds:
         per_w = {"init": [], "trained": []}
-        batches, probe = mlp_task(64, seed)
-        # Every width sees the same 30 batches from the task's private generator.
-        data = [batches(step) for step in range(30)]
         for w in widths:
             model = build(graph, d, rules, {"in": 32, "hidden": 64, "out": 10}, {"width": w / 64}, seed=seed)
+            batches, probe = mlp_task(64, seed)
             per_w["init"].append(measure(model, probe, MLP_NAMES, 4))
-            train(model, data.__getitem__, len(data))
+            train(model, batches, 30)
             per_w["trained"].append(measure(model, probe, MLP_NAMES, 4))
         for phase in runs:
             runs[phase].append(per_w[phase])
@@ -459,17 +457,11 @@ def probs_noise(T: int, score_scale: float, p: float = 0.2, rows: int = 256, dra
             (variance - exact).numpy(), (outs.mean(0) - 1).numpy())
 
 
-@pytest.fixture(scope="module")
-def probability_draws():
-    """The row checks and the slope consume the same independent generator per (length, scale, seed)."""
-    return functools.cache(probs_noise)
-
-
 @pytest.mark.parametrize("score_scale", [0.5, 30.0], ids=["spread", "sharp"])
-def test_attention_probability_noise_is_rho_sqrt_sum_of_squared_weights(score_scale, probability_draws):
+def test_attention_probability_noise_is_rho_sqrt_sum_of_squared_weights(score_scale):
     tests = 6       # noise and signal at each key count
     for T in (16, 64, 256):
-        runs = [probability_draws(T, score_scale, seed=seed) for seed in range(PROBS_SEEDS)]
+        runs = [probs_noise(T, score_scale, seed=seed) for seed in range(PROBS_SEEDS)]
         noise, predicted, signal = (math.sqrt(np.mean([run[i] ** 2 for run in runs])) for i in range(3))
         variance_error, mean_error = (np.concatenate([run[i] for run in runs]) for i in (3, 4))
         # RMS of the rows' unbiased variances: half the relative band of their mean about the exact variance
@@ -479,10 +471,9 @@ def test_attention_probability_noise_is_rho_sqrt_sum_of_squared_weights(score_sc
         assert signal == pytest.approx(1 + predicted ** 2 / (2 * PROBS_DRAWS), abs=bands.mean(mean_error, tests))
 
 
-def _probs_noise_slopes(probability_draws, score_scale: float, seed: int,
-                        lengths=(16, 64, 256, 1024)) -> tuple[float, float]:
+def _probs_noise_slopes(score_scale: float, seed: int, lengths=(16, 64, 256, 1024)) -> tuple[float, float]:
     """(measured, predicted) slope of noise / signal vs the number of keys: the predicted one from rho sqrt(sum p^2)."""
-    draws = [probability_draws(T, score_scale, seed=seed) for T in lengths]
+    draws = [probs_noise(T, score_scale, seed=seed) for T in lengths]
     return tuple(slope(lengths, [d[i] / d[2] for d in draws]) for i in (0, 1))
 
 
@@ -497,14 +488,13 @@ def _formula_limit_slope(score_scale: float, seed: int, lengths=(4096, 16384, 65
     return slope(lengths, ys)
 
 
-def test_attention_probability_noise_ratio_scales_as_the_inverse_square_root_of_the_keys_when_spread(probability_draws):
+def test_attention_probability_noise_ratio_scales_as_the_inverse_square_root_of_the_keys_when_spread():
     """The measured slope follows rho sqrt(sum p^2) for spread and sharp scores (paired per seed). Spread: that
     formula's limit exponent is the engine's noise ratio exponent along the sequence (its spread-attention reading).
     Sharp (O(1) keys carry the weight, no averaging): the engine's exponent is rejected."""
     from tensor_engine.model_zoo.models import dropout_attention
     engine = float(ratios(derive_for(dropout_attention(), ADAM), "seq")["attn"])
-    pairs = {scale: [_probs_noise_slopes(probability_draws, scale, seed) for seed in range(SETS)]
-             for scale in (0.5, 30.0)}
+    pairs = {scale: [_probs_noise_slopes(scale, seed) for seed in range(SETS)] for scale in (0.5, 30.0)}
     for scale, slopes in pairs.items():
         assert Mean.of([m - f for m, f in slopes]).conforms(0), (scale, slopes)
     limit = Mean.of([_formula_limit_slope(0.5, seed) for seed in range(SETS)])
