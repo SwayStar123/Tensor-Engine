@@ -80,13 +80,14 @@ theorem matches_implied (hs : CappedScales c s) (hy : CappedPoint c y)
   · apply sameRow_implied he
     exact hd.elim (fun h => belowOther_implied hy hb (relax_implied hs h)) (relax_implied hs)
 
-/-- Only calls read by a recipe slot constrain a competing point; `desired` holds of each lazy of an op whose lazies are all covered. -/
+/-- Only calls read by a recipe slot constrain a competing point, and only their facts (`Demand.fact`; the others the
+    solved point alone meets); `desired` holds of each lazy of an op whose lazies are all covered. -/
 structure Satisfies (lower : Lower) (lazyRead : LazyRead) (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop where
   caps : CappedPoint c y
   calls : ∀ i kind o, c.vars[i]? = some (kind, o) → capped kind = true →
     ∀ j g, c.ops[j]? = some g → ownedBy c g i = true →
     ∀ ch ∈ callChannels kind, ∀ k ∈ recipeCalls c kind j ch,
-    ∀ d, .ok d ∈ demands lower c rs i kind k → Meets c s y d
+    ∀ d, .ok d ∈ demands lower c rs i kind k → d.fact = true → Meets c s y d
   desired : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
     ∀ j g ls, c.ops[j]? = some g → g.stream.isNone = true →
     lazyRead () j g = .ok ls → (∀ l ∈ ls, uncovered c rs g l = none) → ∀ l ∈ ls,
@@ -96,7 +97,7 @@ structure Satisfies (lower : Lower) (lazyRead : LazyRead) (c : Cert) (rs : List 
 variable {lower : Lower} {lazyRead : LazyRead} {read : Read}
 
 theorem candidate_meets (hy : Satisfies lower lazyRead c rs s y) {k : Nat}
-    (h : .ok d ∈ candidates lower c rs own k) : Meets c s y d := by
+    (h : .ok d ∈ candidates lower c rs own k) (hf : d.fact = true) : Meets c s y d := by
   obtain ⟨i, _, hi⟩ := List.mem_flatMap.mp h
   split at hi
   · rename_i kind hf
@@ -108,7 +109,7 @@ theorem candidate_meets (hy : Satisfies lower lazyRead c rs s y) {k : Nat}
       simp only [Bool.and_eq_true, List.any_eq_true] at hh
       obtain ⟨⟨hc, ho⟩, ch, hch, hr⟩ := hh
       exact hy.calls i knd o hv hc call.op g hg ho ch hch k
-        (List.mem_filter.mpr ⟨List.mem_range.mpr (Array.getElem?_eq_some_iff.mp hk).1, hr⟩) d hi
+        (List.mem_filter.mpr ⟨List.mem_range.mpr (Array.getElem?_eq_some_iff.mp hk).1, hr⟩) d hi hf
     · cases hu
   · simp at hi
 
@@ -124,7 +125,7 @@ theorem matching_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
     obtain ⟨out, ho, he⟩ := List.mem_map.mp hj
     cases he
     simp only [Bool.and_eq_true] at hm
-    exact matches_implied hs hy.caps (candidate_meets hy ho) hm.2
+    exact matches_implied hs hy.caps (candidate_meets hy ho hm.1.1) hm.2
   · split at h <;> cases h
 
 theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead c rs s y) {w : Why}
@@ -648,7 +649,7 @@ private theorem termRow_deduct {a : String} {t : Exp} (i : ℕ) (h : termRow a t
 private theorem forward_demand {j i : ℕ} {g : GOp} {b : Bool} {ps : List (Row × Row)} {p : Row × Row}
     (ht : forwardTerms c rs j g b = .ok ps) (hp : p ∈ ps) :
     ∃ k ∈ recipeCalls c "F" j "forward", ∃ what rp,
-      .ok ⟨what, rp, some i, .forward, deduct p.1 i, deduct p.2 i, []⟩ ∈ demands lower c rs i "F" k := by
+      .ok ⟨what, rp, some i, .forward, deduct p.1 i, deduct p.2 i, [], true⟩ ∈ demands lower c rs i "F" k := by
   simp only [forwardTerms, bind, Except.bind] at ht
   split at ht
   · cases ht
@@ -674,8 +675,8 @@ private theorem forward_demand {j i : ℕ} {g : GOp} {b : Bool} {ps : List (Row 
   simp only [operandRows, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hs
   obtain ⟨l, hl, g, hg, rfl⟩ := hs
   refine ⟨k, hk, s!"a term of call {k} bounding variable {i}", rp, ?_⟩
-  simp only [demands, hn, Option.toList_none, List.map_nil, List.append_nil, Option.map_some, Option.isNone_some,
-    Bool.and_false, Bool.false_eq_true, ite_false, Option.bind_none, hr]
+  simp only [demands, hn, Option.toList_none, List.map_nil, List.append_nil, Option.map_some, Option.isSome_some,
+    Bool.true_or, Bool.false_eq_true, ite_false, Option.bind_none, hr]
   refine List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, ?_⟩)
   have h1 : termRow c.axis a.1 [(i, -1)] = some (deduct l i) := termRow_deduct i hl
   have h2 : termRow c.axis a.2 [(i, -1)] = some (deduct g i) := termRow_deduct i hg
@@ -751,7 +752,7 @@ private theorem scale_step {j i : ℕ} {g : GOp} {more : Scales} (hg : c.ops[j]?
     (h : scaleOf c rs ex ss ups j g = .ok q) : (q : ℝ) ≤ solved c i := by
   obtain ⟨_, terms, ht, ⟨⟨p, hp, hkp, rfl⟩, -, -⟩, -⟩ := scaleOf_max h
   obtain ⟨k, hk, _, _, hd⟩ := forward_demand (lower := lower) (i := i) ht hp
-  have hb := hy.calls i "F" g.out hv rfl j g hg (by simp [ownedBy, hv]) "forward" (by simp [callChannels]) k hk _ hd
+  have hb := hy.calls i "F" g.out hv rfl j g hg (by simp [ownedBy, hv]) "forward" (by simp [callChannels]) k hk _ hd rfl
   have hx : ∀ e ∈ p.1.form ++ p.2.form,
       InputAt c (exactPoint c (ss ++ more)) (solved c) (scalePoint c ss) i e.1 := by
     intro e he

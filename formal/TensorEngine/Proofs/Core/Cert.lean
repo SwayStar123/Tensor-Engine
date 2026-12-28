@@ -20,7 +20,8 @@
    `law`, `mapped` and `split` are Python analyses it trusts, as is each `prog` being the op's term (the encoder) and
    the kernel keeping the value laws the term decisions read (`Scalar.CopyLaw`, `Scalar.Sample.Equation`).
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
-   `certified_maximal` and `certified_ub` also compare against points satisfying the recipe at arbitrary capped divisor scales.
+   `certified_maximal` and `certified_ub` also compare against points satisfying the recipe's facts (`Holds`) at arbitrary
+   capped divisor scales.
    Not proved: that a checked replay is the rule model's term at every point
    (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from `rowError`
    none to it is open). -/
@@ -564,8 +565,9 @@ theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
     cases hr'
     exact Or.inr ⟨hr'', w, hw, hok⟩
 
-/-- Recipe feasibility with actual divisor reads: the calls (lower replay for attained changes),
-    each capped bound, and one alternative of each covered non-lazy row. -/
+/-- Recipe feasibility with actual divisor reads: the calls' facts (lower replay for attained changes; a change whose
+    update the core does not show attained is no fact, imposed on the solved point only), each capped bound, and one
+    alternative of each covered non-lazy row. -/
 def Holds (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop :=
   Satisfies (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs s y
 
@@ -614,7 +616,7 @@ theorem justified_holds {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} {r : R
 theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict : c.whatIf = [])
     (hi : Imposed c rs rows) (hd : Desired c rs rows) (hf : Feasible rows (solved c)) :
     Holds c rs (exactPoint c (scales c rs (exacts c))) (solved c) := by
-  refine ⟨fun i k o hv hc => ?_, fun i kind o hv hc j g hg ho ch hch k hk d hm => ?_,
+  refine ⟨fun i k o hv hc => ?_, fun i kind o hv hc j g hg ho ch hch k hk d hm _ => ?_,
     fun hn j g ls hg hs hl hu l hmem alts ha hne => ?_⟩
   · simpa [evalR] using hf _ (hi.1 i k o hv hc).1
   · have he : entry c (scales c rs (exacts c)) d ∈ callRows (lowerCall c) c rs (scales c rs (exacts c)) i kind k := by
