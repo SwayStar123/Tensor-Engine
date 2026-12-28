@@ -83,7 +83,7 @@ from .errors import DerivationError, FrontendError
 from .read_log import REGISTRIES, Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
                             rounds_power_law)
-from .exponents import ONE, Envelope, Mono, joint, moved
+from .exponents import ONE, Envelope, Mono, joint, moved, same_type
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      VARYING_READS, Recorded, Written, attribute, call_key, identity_root, node_argument, op_key,
@@ -570,7 +570,7 @@ def _replayed_equal(value, recorded, resize: str | None) -> bool:
     if isinstance(recorded, (tuple, list)):
         return isinstance(value, (tuple, list)) and len(value) == len(recorded) and all(
             _replayed_equal(v, r, resize) for v, r in zip(value, recorded))
-    return type(value) is type(recorded) and value == recorded
+    return same_type(value, recorded) and value == recorded
 
 
 def _certificate_inputs(n) -> list:
