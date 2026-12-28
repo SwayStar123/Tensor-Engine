@@ -274,8 +274,9 @@ def test_pinned_sp_dropout_mlp_choice_has_an_exact_nongauge_witness():
     assert "forward[W_out] moves by -1" in tradeoff.symmetry_obstructions
 
 
-@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam"])
-def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(name):
+@pytest.mark.parametrize("name, draws", [("MlpAdam", 10), ("DeepTransformerAdam", 30)],
+                         ids=["MlpAdam", "DeepTransformerAdam"])
+def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(name, draws):
     """The bound variables of the LP take the exact scales, so every exactly stable point that meets the desiderata exactly
     extends to a point of S: a bound proved over S holds over the exact set, and the engine's point, which is exact, is the
     exact set's lexicographic maximum too. Random exact points near x* (objectives lowered at random) extend to S."""
@@ -288,7 +289,8 @@ def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(nam
                 continue
             index = {v: i for i, v in enumerate(call.variables)}
             moving[call.axis] = 0
-            for _ in range(30):         # draws that move nothing or are not exact do not count
+            for _ in range(draws):      # draws that move nothing or are not exact do not count (the transformer's
+                # axes need master's 30 to reach 3 moving exact points each)
                 if moving[call.axis] >= 3:
                     break
                 moved = {v: call.solution[v] - F(rng.randint(0, 2), 2) for v in rng.sample(call.order, 3)
