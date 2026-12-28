@@ -187,8 +187,10 @@ optimizer passed). `Core/StepCoef.lean` re-derives each and reports `coef ... ce
   backward row.
 - **eps**: the damped claim at the gradient, to the reading's power. No eps row sits in the LP: it is sized at its
   division from the certified gradient. One the engine sizes at its run's smallest reading (`size_eps`) is read at
-  the smaller of its gradients at both gradient scales, the other replayed with only `gs` flipped (at init, every
-  loss law proved to keep its seed); a stated value off it reads a step reading not rebuilt (open).
+  the smaller of its gradients at both gradient scales, the other replayed with `gs` flipped (the other lines, the
+  trained evaluation's, trusted there; at init every loss law proved to keep its seed). A size below that minimum
+  reads a reading not rebuilt (open), one above it is a `step value` refusal; a certified one trusts the engine that
+  no onset-step, layer or slice reading lies lower.
 - **wd**: `weight_decay_equilibrium` at ratio 1 and the lr.
 
 Certified: the re-derived value is the stated one, every LP variable read is settled (the prefix-closed step
@@ -267,8 +269,8 @@ and two nontrivial class partitions never compose, so a class never outgrows the
 but one flip alone: `Slices.uncorrelated`; `Primitive.sums_operands` or `adds_param` declare it) has exact scale its
 largest term (`Cert.exactOf`; an added zero-init parameter, decided by `GOp.passes` from its kind's forward rule and `law=zero`, leaves its input's; an average decided from both sides, its values' operand's): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
 choice of the inputs' forms (`choices`). A sum whose addends may cancel (x - x) has none. A decided choice between branches that evaluate to the same terms, with no
-effects, is no read; the untaken branch's reads and claims stay, as if it were taken (`branchesAgree_eval`:
-transformer's attend, a count the axis does not grow; a mean-free broadcast mean in it is none). An averaged count the engine reads coherent rests on `coherent averages` stated
+effects, is no read; the untaken branch's reads and claims stay (`branchesAgree_eval`: transformer's attend, a count
+the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
 `random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a

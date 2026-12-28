@@ -4,8 +4,10 @@
    (`coefVerdict_sound`, `Derived.uncredited_sound`); a rejected one's report lines are its rejection
    (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
    (`sweep_least`). An eps the engine sizes at another reading is read at the smaller of its gradients at both
-   gradient scales (`epsOf_sized`), the other replayed with only `gs` flipped (`otherScale_gs`) and, at init, every
-   loss law proved to keep its seed (`otherGrad_seeds`). Not proved: that the rebuilt rows are the engine's (the generated rules are trusted, as in
+   gradient scales (`epsOf_sized`), the other replayed with the `gs` assumption flipped (`otherScale_gs`; the other
+   certificate lines, the trained evaluation's, are trusted to hold there) and, at init, every loss law proved to keep
+   its seed (`otherGrad_seeds`). Not proved: that no step, layer or slice reading the engine also reads lies below
+   both (the engine is trusted there), that the rebuilt rows are the engine's (the generated rules are trusted, as in
    `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that `vars` lists every variable read, that a row
    which did not rebuild cannot reach a certified gradient (`gradOf` refuses every such row above the parameter's
    uses), nor the claims themselves (`Generated/Credit.lean` credits those). -/
@@ -68,9 +70,9 @@ theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = 
 
 /-- A rejected coefficient's report lines are its rejection and blocker: never a certified line. -/
 theorem coefLines_rejected {s : Solved} {rs : List Replay} {solve : List Source} {ss : Scales} {w : Swept}
-    {kind p : String} {stated : Option Rat} {why : Rejection}
-    (h : coefVerdict s.cert s.settled s.refusal stated (derive s.cert rs ss w kind p) = some why) :
-    coefLines s rs solve ss w (kind, p, stated) = rejectedLines kind p why := by
+    {o : Thunk Rescaled} {kind p : String} {stated : Option Rat} {why : Rejection}
+    (h : coefVerdict s.cert s.settled s.refusal stated (derive s.cert rs ss w o kind p) = some why) :
+    coefLines s rs solve ss w o (kind, p, stated) = rejectedLines kind p why := by
   simp only [coefLines, h]
 
 /-- A swept backward pass's gradients meet every rebuilt row and seed, and are at most any other values that do. -/
@@ -103,9 +105,6 @@ theorem stepRule_reads {c : Cert} {p : String} {claims : List String} {rule : Ex
           simp only [hv, hs, Except.ok.injEq] at h
           exact ⟨g, e, rfl, he, by rw [hv, ← h]⟩
 
-/-- The least of two re-derived gradients is the smaller value. -/
-theorem Derived.least_value (a b : Derived) : (a.least b).value = min a.value b.value := rfl
-
 /-- The other scale's certificate reads its gradients at the other gradient scale: init for training, else training. -/
 theorem otherScale_gs (c : Cert) :
     Protocol.lookupField c.otherScale.assume "gs" =
@@ -115,8 +114,8 @@ theorem otherScale_gs (c : Cert) :
   simp
 
 /-- A gradient re-derived at init rests on loss laws each proved to keep its seed (`Netsor.provedLoss`). -/
-theorem otherGrad_seeds {c : Cert} {p : String} {d : Derived} (h : otherGrad c p = .ok d)
-    (hi : Protocol.str c.otherScale.assume "gs" = "init") :
+theorem otherGrad_seeds {c : Cert} {o : Rescaled} {p : String} {d : Derived} (h : otherGrad c o p = .ok d)
+    (hi : Protocol.str o.cert.assume "gs" = "init") :
     ∀ g ∈ c.ops, g.loss = true → g.ignored = false →
       Netsor.provedLoss (Protocol.str g.fields "lossLaw" "-") ((Protocol.str g.fields "lossDim" "0").toNat?.getD 0) := by
   intro g hg hl hn
@@ -129,12 +128,13 @@ theorem otherGrad_seeds {c : Cert} {p : String} {d : Derived} (h : otherGrad c p
 
 /-- An eps the engine sizes at another reading than its stored gradient (`epsSized`), where its damping claim reads
     the gradient: both gradients (stored, and at the other scale) are rebuilt and the eps is its step rule at their
-    smaller value; a stated value off it is open, never refuted (`runRead`). -/
-theorem epsOf_sized {c : Cert} {grad : Checked Derived} {p : String} {d : Derived} {r : Rules.Step.Reading}
+    smaller value, marked as reading the run (`runRead`). -/
+theorem epsOf_sized {c : Cert} {grad : Checked Derived} {other : Unit → Checked Derived} {p : String} {d : Derived}
+    {r : Rules.Step.Reading}
     {claim : String} {power : Rat} {probe : Exp} (hr : readingOf c p = .ok r) (hs : r.epsSized = true)
     (he : r.eps = some (claim, power)) (hp : Rules.Step.eps r [(gradAxis, 1)] = .ok (some probe))
-    (hg : probe.get gradAxis ≠ 0) (h : epsOf c grad p = .ok d) :
-    ∃ gT gI e, grad = .ok gT ∧ otherGrad c p = .ok gI ∧
+    (hg : probe.get gradAxis ≠ 0) (h : epsOf c grad other p = .ok d) :
+    ∃ gT gI e, grad = .ok gT ∧ other () = .ok gI ∧
       Rules.Step.eps r (c.along (min gT.value gI.value)) = .ok (some e) ∧ c.gain 0 e = some d.value ∧
       d.runRead = true := by
   simp only [epsOf, hr, he, hs, bind, Except.bind, ite_true] at h
@@ -147,7 +147,7 @@ theorem epsOf_sized {c : Cert} {grad : Checked Derived} {p : String} {d : Derive
     cases hT : grad with
     | error _ => simp [hT] at hgr
     | ok gT =>
-      cases hI : otherGrad c p with
+      cases hI : other () with
       | error _ => simp [hT, hI] at hgr
       | ok gI =>
         simp only [hT, hI, pure, Except.pure, Except.ok.injEq] at hgr
