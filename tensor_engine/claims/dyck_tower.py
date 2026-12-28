@@ -113,7 +113,7 @@ VARDIM_BOREL_PIVOT_FLOOR = Claim(
                "≤ (2Λ·max(1, earlier 1/π))^a then every pivot is positive with 1/π ≤ a height-K tower in Λ. "
                "That prefix Stein bound is assumed, not proved; Λ is free, not 1+max_T M_T, so "
                "1/π_n ≤ T_K(Λ_n) is not established."),
-    conditional_on=("P479 Lemma 2(1) prefix Stein estimate for the chosen Λ",),
+    conditional_on=("the prefix Stein estimate (every Stein coefficient ≤ (2Λ·max(1, earlier 1/π))^a) for the chosen Λ",),
     bounds=Bounds.UPPER,
     terms=(),
     lean_identity=_PROGRAM + """

@@ -664,7 +664,7 @@ SHAMPOO_STEP_BOUND = Claim(
     name="shampoo_step_bound",
     bounds=Bounds.UPPER,
     conditional_on=("gradients diagonal in a common basis (the only slice proved; the general-matrix bound is checked "
-                    "on the executed step, tests/test_claims_calculus.py, and open in Lean: docs/todo.md)",),
+                    "on the executed step, tests/test_claims_calculus.py, and open in Lean)",),
     used_by="calculus.Kronecker.also_reads (Shampoo's beta domain: the step's moments are Adam's)",
     statement=("The executed Shampoo step with fresh roots (`Kronecker.execute`, `every` = 1) is "
                "(L^ + eps I)^-e_left M^ (R^ + eps I)^-e_right with L^, R^ the bias-corrected EMAs (beta2) of G G^T and "
