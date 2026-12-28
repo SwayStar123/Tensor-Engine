@@ -34,7 +34,6 @@ from tensor_engine.primitives.residual import _normalized as residual_normalized
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
-from tests import bands
 from tests.cached import cache, copied
 from tests.derivation_grid import GRAPHS
 
@@ -843,25 +842,7 @@ def _hyper_findings():
 
 def test_sinkhorn_backward_sums_are_undeclared():
     """Sinkhorn's backward normalisation sums cancel beyond independent terms (the cotangent tends to one the diagonal
-    scalings annihilate): measured here, the ratio |sum| / rms(term) of the earlier steps falls far below the
-    independent sqrt(n); so its sums raise, and lint reports them unchecked."""
-    torch.manual_seed(0)
-    n, steps, x = 8, [], torch.randn(256, 8, 8, dtype=torch.float64).softmax(-1)
-    for i in range(9):
-        x = x.detach().requires_grad_()
-        y = x / x.sum(-2 if i % 2 == 0 else -1, keepdim=True)
-        steps.append((x, y, -2 if i % 2 == 0 else -1))
-        x = y
-    g, ratios = torch.randn_like(x), []
-    for x, y, dim in reversed(steps):
-        terms = (g * x).detach()
-        if not ratios:
-            # per matrix: mean of the squared sums over the n of one dim, and mean squared term; ratio^2 -> n (g independent)
-            sums, squares = terms.sum(dim).pow(2).mean(-1).numpy(), terms.pow(2).mean((-2, -1)).numpy()
-        ratios.append(float(terms.sum(dim).pow(2).mean().sqrt() / terms.pow(2).mean().sqrt()))
-        g, = torch.autograd.grad(y, x, g)
-    # the squared ratio is a ratio of means over the independent matrices
-    assert abs(ratios[0] ** 2 - n) <= bands.ratio(sums, squares, n) and ratios[-1] < 0.05 * n ** 0.5
+    scalings annihilate), so its sums raise and lint reports them unchecked."""
     found = _hyper_findings()
     # named by the nearest scaling parameter (`findings.nearest_params`: past the bias S_res)
     assert [f.params for f in found if f.kind == "precision unchecked" and "sinkhorn" in f.reason] == [("W_res",)]

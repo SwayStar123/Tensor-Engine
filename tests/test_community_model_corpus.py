@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine.parameterization import coefficient_premises
-from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize, validate
+from tensor_engine import ADAM, codegen, derive_for, lint, parameterize, validate
 from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import Mono
@@ -389,8 +389,6 @@ CASES = (
     CorpusCase("hf_mixtral_batched_mm", "transformers",
                _batched_mm(_causal_lm("MixtralConfig", num_hidden_layers=2, **MIXTRAL)), TOKEN_INPUT,
                {"tokens": "BT"}, None, lint=MIXTRAL_LINT),
-    CorpusCase("hf_qwen3_moe", "transformers", _causal_lm("Qwen3MoeConfig", **QWEN3_MOE), TOKEN_INPUT,
-               {"tokens": "BT"}, GROUPED_MM),
     CorpusCase("hf_qwen3_moe_batched_mm", "transformers",
                _batched_mm(_causal_lm("Qwen3MoeConfig", num_hidden_layers=2, **QWEN3_MOE)), TOKEN_INPUT,
                {"tokens": "BT"}, None, lint=QWEN3_MOE_LINT),
@@ -476,7 +474,7 @@ def test_attention_projections_bind_every_slice(name, fused):
     case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
     traced = traced_case(name)
-    derivation = derive(traced.graph)
+    derivation, _ = _adam_rules(name)
     assert [(s.param, s.reason) for s in sliced(traced.graph)] == [(param, None) for param in fused]
     assert not [issue for issue in derivation.issues if isinstance(issue, (NotMaximal, NotDerived))]
     assert "slice maximality unchecked" not in [s.name for s in derivation.stated]

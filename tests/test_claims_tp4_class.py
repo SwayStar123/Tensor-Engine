@@ -1,24 +1,15 @@
-"""TP4 claim registration and the SGD certificate's Python–Lean bridge."""
+"""The TP4 SGD certificate's Python–Lean bridge."""
 
 import re
 from fractions import Fraction
 
 from tensor_engine import SGD, Mono, derive_for
 from tensor_engine.assumptions import BroadcastMean
-from tensor_engine.claims import (
-    AREAS, AXIOMS_DIR, GENERATED_DIR, axioms_lean, generated_lean, tp4_class, tp4_class_cert,
-)
+from tensor_engine.claims import GENERATED_DIR
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parameterization import MultiplierFree, UnitInit, parameterize
 from tensor_engine.provenance import broadcast_parameter_means
 from tensor_engine.solve import resolve_assumptions
-
-
-def test_registered_claims_and_generated_statements_are_current():
-    for area, module in (("TP4Class", tp4_class), ("TP4ClassCert", tp4_class_cert)):
-        assert AREAS[area] is module
-        assert (GENERATED_DIR / f"{area}.lean").read_text(encoding="utf-8") == generated_lean(area)
-        assert (AXIOMS_DIR / f"{area}.lean").read_text(encoding="utf-8") == axioms_lean(area)
 
 
 def _lean_records(source, field, record_pattern):

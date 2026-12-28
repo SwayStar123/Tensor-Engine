@@ -249,7 +249,7 @@ def test_a_vector_control_leaves_the_unused_matrix_transform_alone():
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 def test_unknown_uses_need_no_count_without_a_lift(optimizer):
     """Adam's and Muon's readings are the same at rank one: an unknown count leaves nothing to refuse (ADAMUON's lift
-    is refused, `test_an_unknown_use_count_refuses_a_lift`)."""
+    is refused: `tests/plants/refusals_9.py`, "uses unknown")."""
     d = derive_for(dense_tanh_mlp(), optimizer)
     assert all(r.geometry.base_uses is None for r in d.params.values())
     assert rank_one_lifts(d, "width", optimizer) == {}
@@ -720,14 +720,6 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
         with pytest.raises(ValueError, match="use-count: executed 2 outer-product terms"):
             _verify_use_counts(g, {"W": 1}, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
                                lambda dim: dim.base_size, first=True)
-
-
-def test_an_unknown_use_count_refuses_a_lift():
-    """Without the measured counts a first gradient's rank is not decided: a nonzero lift is refused, not assumed."""
-    d = derive_for(mlp(biases=False), ADAMUON)
-    assert d.params["W_h1"].geometry.base_uses is None
-    with pytest.raises(UnsupportedMeasurementError, match="uses per step at the measured counts are unknown"):
-        rank_one_lifts(d, "width", ADAMUON)
 
 
 def _tied_block(depths):

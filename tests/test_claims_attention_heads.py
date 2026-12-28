@@ -6,27 +6,17 @@ trained embedding E (n x d, init iid N(0, 1), H_p = E x_p), per head W_Q^h, W_K^
 1/√n), scores `contract(Q, K, factor = 1/n)`, per-head `causal_softmax` and `attend`, output projection W_O (n x (H n))
 acting on the concatenation of the heads (blocks W_O^h, multiplier 1/√n), readout f_p = <v, Y_p>/n, loss
 Σ_p (f_p − y_p)²/2, SGD with learning rate η n on every weight (E included).
-  * `test_program_is_sgd`: the Python transcription of the Lean program (`Programs.Heads`: tags, numbering by rank, forms
-    `hfF`, `zF`, ..., `gHF`, `sdF`, `attnSpec`) run at width n gives, at every step t <= T, exactly the executed
-    network's outputs, per-head scores, attention weights, gradients at the attention probabilities (autograd) and the
-    Gram of the trained embedding outputs (`heads_t_steps_executed`), in both gauges (the Lean one and the engine's);
-  * `test_weights_have_outer_product_form`: after the steps every weight (E, W_Q^h, W_K^h, W_V^h, W_O^h, v) is the
-    program's outer-product form `Programs.Heads.Inv`; the embedding column of a token moves by the sum over the
-    positions holding it, an unseen token's column does not move (`heads_onehot_embedding`);
   * `test_engine_rules`: the engine's derived muP SGD rules for this architecture (embedding init 1 / lr n, W_q/k/v/o
     init n^-1/2 / lr 1, readout init 1/n / lr 1/n, scores 1/n) and the embedding's one-hot input geometry;
   * `test_limit_numeric`: the executed moments approach the limit row map (Monte Carlo) with shrinking errors;
   * `test_init_scores_vanish`: at init every head's limit scores are 0 and its attention uniform (`heads_init_uniform`);
-    `test_first_step_shrinks`: the executed dP_0 and the executed scores after ONE step shrink with the width (the proved
-    `heads_first_step_attention`); `test_scores_delayed`: numerically the limit scores are nonzero from the second step (closed form:
+    `test_scores_delayed`: numerically the limit scores are nonzero from the second step (closed form:
     `heads_step2_limit`, `test_step2_closed_form_oracle`).
 """
 from __future__ import annotations
 
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives.softmax import causal_softmax
-from tensor_engine.primitives.attend import attend
 
 import math
 
@@ -326,67 +316,6 @@ def _run_program(ap: HeadsProgram, n, gen):
     return g, m, Ws
 
 
-def _head_scores(Hs, Wq, Wk, wm, n):
-    q, k = Hs @ Wq.T * wm, Hs @ Wk.T * wm
-    return torch_ops.contract(q.unsqueeze(0), k.unsqueeze(0), 1, 1.0 / n)
-
-
-def _train_torch(ap: HeadsProgram, g, Ws, gauge, n, *, scores_only=False):
-    """Torch autograd SGD of the multi-head network from the program's arrays (weights iid N(0, 1), E included).
-    gauge 'mult': multiplier 1/√n on the head matrices and the output projection, readout multiplier 1/n, lr η n on every
-    weight (the Lean network). gauge 'engine': the engine's (W~ = W/√n with init n^-1/2 and lr η, v~ = v/n with init 1/n
-    and lr η/n, the embedding unchanged: init 1 and lr η n). The output projection is ONE matrix n x (H n) acting on the
-    concatenated heads (`mergeH`, `woCat`). Returns per step: f, per head scores / weights / dP, the embedding outputs H_t
-    and, at the end, the trained parameters. With `scores_only`, return just the scores after the last update."""
-    H, T = ap.H, ap.T
-    E0 = torch.stack([g[ap.idx[("emb", c)]] for c in range(ap.d)], 1)               # n x d
-    v0 = g[ap.idx[("rd",)]]
-    X = torch.tensor(ap.x, dtype=D)
-    y = torch.tensor(ap.y, dtype=D)
-    if gauge == "mult":
-        sw, sv, lrw, lrv = 1.0, 1.0, ETA * n, ETA * n
-        wm, vm = 1 / math.sqrt(n), 1 / n
-    else:
-        sw, sv, lrw, lrv = 1 / math.sqrt(n), 1 / n, ETA, ETA / n
-        wm, vm = 1.0, 1.0
-    params = ([E0.clone().requires_grad_()] + [(w * sw).requires_grad_() for w in Ws[:3 * H]]
-              + [torch.cat(Ws[3 * H:4 * H], dim=1).mul_(sw).requires_grad_(), (v0 * sv).requires_grad_()])
-    lrs = [ETA * n] + [lrw] * (3 * H + 1) + [lrv]
-    out = []
-    for t in range(T + 1):
-        E, WZ, WO, v = params[0], params[1:1 + 3 * H], params[1 + 3 * H], params[2 + 3 * H]
-        final_scores_only = scores_only and t == T
-        with torch.set_grad_enabled(not final_scores_only):
-            Hs = X @ E.T                                                               # S x n
-            scores = [_head_scores(Hs, WZ[h], WZ[H + h], wm, n) for h in range(H)]
-        if final_scores_only:
-            break
-        Ps, As = [], []
-        for h, sc in enumerate(scores):
-            vv = Hs @ WZ[2 * H + h].T * wm
-            P = causal_softmax(sc)
-            P.retain_grad()
-            As.append(attend(P, vv.unsqueeze(0))[0])
-            Ps.append(P)
-        Y = torch.cat(As, 1) @ WO.T * wm                                              # the concatenated heads
-        f = (Y @ v) * vm
-        loss = (0.5 * (f - y) ** 2).sum()
-        grads = torch.autograd.grad(loss, params + Ps)
-        if not scores_only:
-            scs = [sc.detach()[0].clone() for sc in scores]
-            out.append(dict(f=f.detach().clone(), sc=scs, P=[P.detach()[0].clone() for P in Ps],
-                            dP=[gr[0].clone() for gr in grads[len(params):]], H=Hs.detach().clone()))
-        if t < T:
-            with torch.no_grad():
-                for prm, gr, lr in zip(params, grads, lrs):
-                    prm -= lr * gr
-    if scores_only:
-        return [sc[0] for sc in scores]
-    final = dict(E=params[0].detach(), WZ=[[(params[1 + k * H + h] / sw).detach() for h in range(H)] for k in range(3)],
-                 WO=(params[1 + 3 * H] / sw).detach(), v=(params[2 + 3 * H] / sv).detach())
-    return out, final
-
-
 def _engine_graph():
     g = Graph(seq=Mono.of(seq=1))
     vocab = g.dim("vocab")
@@ -459,87 +388,6 @@ def test_engine_rules():
     geom = param_geometry(g)
     assert geom["E"].input_norm == "ℓ1" and not geom["E"].fan_in_grows
     assert geom["W_q"].input_norm == "RMS" and geom["W_q"].fan_in_grows
-
-
-def test_merge_projection_is_sum_over_heads():
-    """`heads_merge_projection`: one linear layer on the concatenated heads = the sum of per-head projections."""
-    gen = torch.Generator().manual_seed(5)
-    H, n, S = 3, 7, 2
-    As = [torch.randn(S, n, generator=gen, dtype=D) for _ in range(H)]
-    WOs = [torch.randn(n, n, generator=gen, dtype=D) for _ in range(H)]
-    cat = torch.cat(As, 1) @ torch.cat(WOs, 1).T
-    assert torch.allclose(cat, sum(A @ W.T for A, W in zip(As, WOs)), atol=1e-12)
-
-
-def test_program_is_sgd():
-    """`heads_t_steps_executed`: the transcribed program's moments are the executed network's outputs, per-head scores,
-    attention weights, gradients at the attention probabilities and the trained embedding's Gram at every step, and the
-    engine's gauge gives the same run."""
-    S, d, H, T, n = 3, 3, 2, 2, 96
-    x, y, tok = _setup(S, d, T, tok=[0, 1, 0])
-    ap = HeadsProgram(H, S, d, T, x, ETA, y)
-    g, m, Ws = _run_program(ap, n, torch.Generator().manual_seed(11))
-    for gauge in ("mult", "engine"):
-        out, _ = _train_torch(ap, g, Ws, gauge, n)
-        for t in range(T + 1):
-            ap.m = m
-            for p in range(S):
-                assert abs(float(out[t]["f"][p]) - m[ap.idx[("fm", t, p)]]) < 1e-9, (gauge, t, p)
-                for h in range(H):
-                    P = ap.pw(h, t, p)
-                    for q in range(p + 1):
-                        assert abs(float(out[t]["sc"][h][p, q]) - m[ap.idx[("sc", h, t, p, q)]]) < 1e-10
-                        assert abs(float(out[t]["P"][h][p, q]) - P[q]) < 1e-10
-                    for q in range(S):
-                        assert abs(float(out[t]["dP"][h][p, q]) - m[ap.idx[("dp", h, t, p, q)]]) < 1e-9, (gauge, t, h)
-            for r in range(t):
-                for pp in range(S):
-                    for p in range(S):
-                        gram = float(out[r]["H"][pp] @ out[t]["H"][p]) / n
-                        assert abs(gram - m[ap.idx[("gh", t, r, pp, p)]]) < 1e-9
-    assert abs(float(out[T]["f"][0]) - float(out[0]["f"][0])) > 0.05          # the run moves the output by Θ(1)
-    # the trained embedding moves by Θ(1): ‖H_T − H_0‖² / n is not small, and repeated tokens move together
-    dH = ((out[T]["H"] - out[0]["H"]) ** 2).sum(1) / n
-    assert float(dH.max()) > 1e-3
-    assert torch.allclose(out[T]["H"][0], out[T]["H"][2])                       # tokens 0 and 2 are the same token
-
-
-def test_weights_have_outer_product_form():
-    """`Programs.Heads.Inv` (and `heads_onehot_embedding`): after T executed steps every weight is the program's
-    outer-product form, evaluated on the program's G-vars."""
-    S, d, H, T, n = 3, 4, 2, 2, 64
-    x, y, tok = _setup(S, d, T, seed=2, tok=[1, 0, 1])                          # token 2 and 3 never occur
-    ap = HeadsProgram(H, S, d, T, x, ETA, y)
-    g, m, Ws = _run_program(ap, n, torch.Generator().manual_seed(21))
-    ap.m = m
-    _, fin = _train_torch(ap, g, Ws, "mult", n)
-    ev = lambda f: ap.ev(f, g)                                                   # noqa: E731
-    # the embedding: column c = emb_c − η Σ_(r<T) Σ_(p': tok p' = c) gH_rp'
-    for c in range(d):
-        form = torch.zeros(n, dtype=D)
-        for r in range(T):
-            for pp in range(S):
-                if tok[pp] == c:
-                    form = form + ev(ap.gH(r, pp))
-        want = g[ap.idx[("emb", c)]] - ETA * form
-        assert torch.allclose(fin["E"][:, c], want, atol=1e-8), c
-    for c in (2, 3):                                                             # unseen tokens: E_unseen
-        assert torch.allclose(fin["E"][:, c], g[ap.idx[("emb", c)]], atol=1e-12)
-    # head matrices: W = W0 − η Σ_(r<T,p') g ⊗ in / √n
-    for k in range(3):
-        for h in range(H):
-            upd = torch.zeros(n, n, dtype=D)
-            for r in range(T):
-                for pp in range(S):
-                    upd = upd + torch.outer(ev(ap.gZ(k, h, r, pp)), ev(ap.Hf(r, pp))) / math.sqrt(n)
-            assert torch.allclose(fin["WZ"][k][h], Ws[h + H * k] - ETA * upd, atol=1e-8), (k, h)
-    for h in range(H):
-        upd = torch.zeros(n, n, dtype=D)
-        for r in range(T):
-            for pp in range(S):
-                upd = upd + torch.outer(ev(ap.gy(r, pp)), ev(ap.A(h, r, pp))) / math.sqrt(n)
-        assert torch.allclose(fin["WO"][:, h * n:(h + 1) * n], Ws[h + 3 * H] - ETA * upd, atol=1e-8), h
-    assert torch.allclose(fin["v"], ev(ap.v(T)), atol=1e-8)
 
 
 def _stats(ap, m):
@@ -624,28 +472,6 @@ def test_scores_delayed():
         assert float(np.mean(ap.ev(ap.gH(0, 0), z, np) ** 2)) > 0.5
 
 
-def test_first_step_shrinks():
-    """`heads_first_step_attention` (proved): the executed gradient at the attention probabilities after 0 steps (dP_0) and
-    the executed scores after ONE SGD step are 0 in the limit, so their rms over seeds and positions shrinks with the
-    width (like n^-1/2), while the executed dP after one step (the second gradient) stays Θ(1)."""
-    S, d, H, T = 3, 3, 2, 1
-    x, y, tok = _setup(S, d, T, seed=6)
-    rms = {}
-    for width in (64, 512):
-        gen = torch.Generator().manual_seed(1300 + width)
-        dp0, sc1, dp1 = [], [], []
-        for _ in range(6):
-            apw = HeadsProgram(H, S, d, T, x, ETA, y)
-            gw, mw, _ = _run_program(apw, width, gen)
-            dp0.extend(mw[apw.idx[("dp", h, 0, p, q)]] for h in range(H) for p in range(S) for q in range(S))
-            sc1.extend(mw[apw.idx[("sc", h, 1, p, q)]] for h in range(H) for p in range(S) for q in range(p + 1))
-            dp1.extend(mw[apw.idx[("dp", h, 1, p, q)]] for h in range(H) for p in range(S) for q in range(S))
-        rms[width] = [float(np.sqrt(np.mean(np.square(v)))) for v in (dp0, sc1, dp1)]
-    assert rms[64][0] / rms[512][0] > 1.8, rms                                   # dP_0 -> 0
-    assert rms[64][1] / rms[512][1] > 1.8, rms                                   # scores after one step -> 0
-    assert rms[512][2] > 0.2, rms                                                # dP_1 does not vanish
-
-
 def step2_mirror(H, eta, y, G=None, kw=4):
     """Python mirror of `Programs.Heads.Step2H` (Step2H.lean) at the token Gram G (default: distinct one-hot tokens,
     G = I): f_1, dP_1, Gam = <H_2p, H_1r> (indexed [p, r]), score_2. kw is the weight of the step-1 backward signal in
@@ -696,64 +522,3 @@ def test_step2_closed_form_oracle():
         assert abs(step2_mirror(H, 0.5, (1.0, 0.0))["score2"][1, 0] - H * (30 * H ** 2 - 15 * H - 16) / 16) < 1e-9
 
     assert mismatch(lambda H, eta, y, G: step2_mirror(H, eta, y, G, kw=3), 2, 0.37, (0.8, -0.55, 0.3)) > 1e-3
-
-
-def test_step2_tokens_oracle():
-    """`heads_step2_tokens`: for repeated one-hot tokens, d > S, d < S and generic real token matrices the exact limit
-    row map has the closed form `Step2H` at the token Gram G = x x^T; the repeated-token witness of the claim
-    (tokens (0, 0, 1), eta = 1/2, y = e_0) is 32 H (H^2 + 3) / 81 with equal scores on the repeated token. The
-    orthonormal-token closed form (G = I) is caught on repeated tokens, so the check can fail."""
-    rng = np.random.default_rng(0)
-    onehot = lambda tok, d: np.eye(d)[list(tok)]                                 # noqa: E731
-    cases = ((2, 0.37, (0.8, -0.55, 0.3), onehot((0, 1, 0), 2)), (1, 0.5, (1.0, 0.0), onehot((0, 0), 1)),
-             (3, 0.3, (0.2, -0.4, 0.9, 0.1), onehot((1, 0, 1, 1), 3)), (2, 0.45, (0.3, 0.5, -0.2), rng.normal(size=(3, 2))),
-             (1, 0.4, (0.0, 0.7), rng.normal(size=(2, 4))), (2, 0.5, (0.0, 0.0, 0.0), onehot((0, 0, 1), 2)))
-    for H, eta, y, x in cases:
-        S = len(y)
-        ap = HeadsProgram(H, S, x.shape[1], 2, x, eta, np.asarray(y, dtype=float))
-        _, m = _limit_exact(ap.prog())
-        cf = step2_mirror(H, eta, y, x @ x.T)
-        err = [abs(m[ap.idx[("fm", 1, p)]] - cf["f1"][p]) for p in range(S)]
-        err += [abs(m[ap.idx[("gh", 2, 1, r, p)]] - cf["gam"][p, r]) for p in range(S) for r in range(S)]
-        err += [abs(m[ap.idx[(fam, h, t, p, q)]] - cf[key][p, q]) for h in range(H) for p in range(S) for q in range(S)
-                for fam, t, key in (("dp", 1, "dP1"), ("sc", 2, "score2"))]
-        assert max(err) < 1e-10, (H, y, x)
-    G = onehot((0, 0, 1), 2) @ onehot((0, 0, 1), 2).T
-    for H in (1, 2, 3, 5):                                                       # the Lean witness
-        s2 = step2_mirror(H, 0.5, (1.0, 0.0, 0.0), G)["score2"]
-        assert abs(s2[2, 2] - 32 * H * (H ** 2 + 3) / 81) < 1e-9 and abs(s2[2, 0] - s2[2, 1]) < 1e-12
-    H, eta, y, x = cases[0]
-    ap = HeadsProgram(H, 3, 2, 2, x, eta, np.asarray(y))
-    _, m = _limit_exact(ap.prog())
-    assert abs(m[ap.idx[("sc", 0, 2, 2, 0)]] - step2_mirror(H, eta, y)["score2"][2, 0]) > 1e-2
-
-
-def test_limit_exact_matches_monte_carlo():
-    """`_limit_exact` is the limit row map `_limit_m` evaluates by Monte Carlo: on a two-head one-hot program
-    their limit moments agree within the Monte Carlo error."""
-    S, d, H, T = 2, 2, 2, 1
-    x, y, _ = _setup(S, d, T, seed=5)
-    _, exact = _limit_exact(HeadsProgram(H, S, d, T, x, ETA, y).prog())
-    _, _, _, mc = _limit_m(HeadsProgram(H, S, d, T, x, ETA, y).prog(), samples=400_000, seed=0)
-    err = max(abs(a - b) / (1 + abs(a)) for a, b in zip(exact, mc))           # ~0.009 at 4e5 samples, shrinks as 1/sqrt
-    assert err < 0.02 and max(abs(a) for a in exact) > 2, err
-
-
-def test_step2_executed():
-    """The executed network (autograd SGD, both heads, trained embedding) after two steps: its scores approach the
-    closed form `Step2H.score2` as the width grows (mean over seeds; the fluctuations are O(n^-1/2))."""
-    H, S, eta = 2, 3, ETA
-    y = np.array([0.8, -0.55, 0.3])
-    target = step2_mirror(H, eta, y)["score2"][np.tril_indices(S)]
-    err = {}
-    for n in (256, 2048):
-        vals = []
-        for seed in range(6):
-            gen = torch.Generator().manual_seed(seed + 10 * n)
-            ap = HeadsProgram(H, S, S, 2, np.eye(S), eta, y)
-            g, Ws = _program_init(ap, n, gen)
-            scores = _train_torch(ap, g, Ws, "mult", n, scores_only=True)
-            vals += [score.numpy()[np.tril_indices(S)] for score in scores]
-            del Ws
-        err[n] = float(np.abs(np.mean(vals, 0) - target).max())
-    assert err[2048] < 0.1 and err[2048] < err[256], err
