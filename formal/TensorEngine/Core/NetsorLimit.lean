@@ -8,6 +8,7 @@
    update-attainment decision reads a marked op's output gradient as attained under them (`gradNode`) where its row is
    tied to its rules' form (`Prog.gradTie`). Soundness and the gauge lift: `Proofs/Core/Netsor{Limit,Backward,Grad}`. -/
 import TensorEngine.Core.NetsorRowTie
+import TensorEngine.Core.NetsorStages
 
 namespace TensorEngine.Core.Netsor
 
@@ -76,19 +77,32 @@ def Expr.path (ok : Nat → Bool) : Expr → Bool :=
   | .mul .. => l && r
   | _ => true
 
-/-- Each stage is checked once, with random access to the preceding results. -/
-abbrev StageTest (α : Type) := Nat → (Nat → α) → Instr → α
-
-def scanStep {α : Type} (z : α) (test : StageTest α) (a : Array α) (i : Instr) : Array α :=
-  a.push (test a.size (a[·]?.getD z) i)
-
-def Prog.scan {α : Type} (p : Prog) (z : α) (test : StageTest α) : Array α :=
-  p.instrs.foldl (scanStep z test) #[]
-
 def fixedTest : StageTest Bool := fun _ prior i => i.mom && i.input.fixed prior
 
+def fixedAlgebra : Stages.Algebra Bool (Bool × Bool) where
+  z := (false,false)
+  step a := Expr.gradeStep 0 (a[·]?.getD false)
+  emit i v := i.mom && v.1
+  stable := by
+    intro a v e h l r
+    cases e <;> try rfl
+    rename_i j
+    have hj : j < a.size := h
+    simp [Expr.gradeStep, Array.getElem?_push, hj, Nat.ne_of_lt hj]
+
+def Prog.fixedArray (p : Prog) := p.scan false fixedTest
+
+def Prog.fixedIndexed := Stages.scan fixedAlgebra
+
+@[csimp] theorem Prog.fixedArray_eq : Prog.fixedArray = Prog.fixedIndexed := by
+  funext p
+  symm
+  apply Stages.scan_eq
+  intro a i
+  exact congrArg (fun x => a.push (i.mom && x.1)) (i.input.grade_eq 0 (a[·]?.getD false))
+
 @[macro_inline] def Prog.steady (p : Prog) : Nat → Bool :=
-  let fixed := p.scan false fixedTest
+  let fixed := p.fixedArray
   fun k => fixed[k]?.getD false
 
 def scaleTest (steady : Nat → Bool) : StageTest Bool :=
@@ -96,12 +110,106 @@ def scaleTest (steady : Nat → Bool) : StageTest Bool :=
 
 def Prog.scaleTable (p : Prog) : Array Bool := p.scan false (scaleTest p.steady)
 
+def Expr.pathStep (ok : Nat → Bool) (e : Expr) (l r : Bool) : Bool := match e with
+  | .g j => ok j
+  | .act .relu _ => l
+  | .mul .. => l && r
+  | _ => true
+
+def scaleAlgebra (fixed : Nat → Bool) : Stages.Algebra Bool ((Bool × Bool) × Bool) where
+  z := ((false,false),true)
+  step a e x y :=
+    (Expr.gradeStep a.size fixed e x.1 y.1, Expr.pathStep (a[·]?.getD false) e x.2 y.2)
+  emit i p := !i.mom && p.1.2 && p.2
+  stable := by
+    intro a v e h l r
+    cases e <;> try rfl
+    case act k _ => cases k <;> rfl
+    rename_i j
+    have hj : j < a.size := h
+    simp only [Expr.gradeStep, Expr.pathStep, Array.size_push, Array.getElem?_push, Nat.ne_of_lt hj, ite_false,
+      decide_eq_true hj, decide_eq_true (Nat.lt_succ_of_lt hj)]
+
+theorem scaleAlgebra_eq (a : Array Bool) (fixed : Nat → Bool) (e : Expr) :
+    e.fold (scaleAlgebra fixed).z ((scaleAlgebra fixed).step a) =
+      (e.grade a.size fixed, e.path (a[·]?.getD false)) := by
+  have he (f : Nat → Bool) : Expr.path f = Expr.fold true (Expr.pathStep f) := rfl
+  unfold Expr.grade
+  rw [he]
+  unfold scaleAlgebra
+  induction e <;> simp only [Expr.fold, *]
+
+def Prog.scaleIndexed (p : Prog) := Stages.scan (scaleAlgebra p.steady) p
+
+@[csimp] theorem Prog.scaleTable_eq_indexed : Prog.scaleTable = Prog.scaleIndexed := by
+  funext p
+  symm
+  apply Stages.scan_eq
+  intro a i
+  rw [Stages.step, scaleAlgebra_eq, Expr.grade_eq]
+  rfl
+
 def Prog.scales (p : Prog) (j : Nat) : Bool := p.scaleTable[j]?.getD false
 
 /-- Every forward matrix up to `j` reads a homogeneous map of the G-vars before it. -/
 def Prog.homog (p : Prog) (j : Nat) : Bool :=
   let stages := p.instrs.toArray
   (List.range (j + 1)).all fun i => !decide (i < p.forward) || (stages[i]?).all fun ins => ins.mom || ins.input.homog i
+
+def Expr.gaugeBoundStep (e : Expr) (x y : Bool × Gates) : Bool × Gates := match e with
+  | .lit _ => (true, {})
+  | .g j => (false, ⟨j+1,true⟩)
+  | .c _ | .v _ => (false, {})
+  | .mul .. => (x.1 && y.1, x.2.both y.2)
+  | .act .relu _ => x
+  | .act _ _ | .map .. => (x.1, ⟨0,x.1⟩)
+  | .add .. => (x.1 && y.1, ⟨0,x.1 && y.1⟩)
+  | _ => (false, ⟨0,false⟩)
+
+def Expr.gaugeBound : Expr → Bool × Gates := Expr.fold (false,{}) gaugeBoundStep
+
+theorem Expr.gaugeBound_eq (e : Expr) (b : Nat) :
+    (e.gaugeBound.1, e.gaugeBound.2.allows b) = e.grade b (fun _ => false) := by
+  unfold gaugeBound grade
+  induction e with
+  | act k _ ih =>
+    cases k <;> rw [Expr.fold, Expr.fold, ← ih] <;> simp [gaugeBoundStep, gradeStep, Gates.allows]
+    · rfl
+    · intro h; cases h
+    · intro h; cases h
+  | add x y ix iy | mul x y ix iy =>
+    rw [Expr.fold, Expr.fold, ← ix, ← iy]
+    simp only [gaugeBoundStep, gradeStep, Gates.both_eq]
+    try simp [Gates.allows]
+  | map _ _ ih =>
+    rw [Expr.fold, Expr.fold, ← ih]
+    simp [gaugeBoundStep, gradeStep, Gates.allows]
+  | g j =>
+    by_cases hj : j < b
+    · simp [fold, gaugeBoundStep, gradeStep, Gates.allows, hj, show j + 1 ≤ b from hj]
+    · simp [fold, gaugeBoundStep, gradeStep, Gates.allows, hj, show ¬j + 1 ≤ b from hj]
+  | _ => simp [Expr.fold, gaugeBoundStep, gradeStep, Gates.allows]
+
+theorem Expr.gaugeBound_allows (e : Expr) (b : Nat) : e.gaugeBound.2.allows b = e.homog b := by
+  have h := e.gaugeBound_eq b
+  rw [grade_eq] at h
+  exact congrArg Prod.snd h
+
+def Prog.homogIndexed (p : Prog) (j : Nat) : Bool :=
+  let slots := (Expr.batch (false,{}) Expr.gaugeBoundStep Instr.input (fun i a => (i.mom,a.2)) p.instrs).toArray
+  (List.range (j+1)).all fun i => !decide (i < p.forward) || slots[i]?.all fun s => s.1 || s.2.allows i
+
+@[csimp] theorem Prog.homog_eq_indexed : Prog.homog = Prog.homogIndexed := by
+  funext p j
+  simp only [homog, homogIndexed, Expr.batch_eq_map, List.getElem?_toArray, List.getElem?_map]
+  congr 1
+  funext i
+  cases p.instrs[i]? with
+  | none => rfl
+  | some ins =>
+    simp only [Option.map_some, Option.all_some]
+    rw [← Expr.gaugeBound_allows]
+    rfl
 
 /-- The gradient a backward instruction starts from: the seed or an earlier marked backward G-var. -/
 def Expr.cotBase (np : Nat) (ok : Nat → Bool) : Expr → Bool
@@ -180,7 +288,8 @@ def Prog.homRow (p : Prog) (e : Expr) : Bool :=
 
 /-- At fixed moments the seed is almost surely nonzero. Its products with nonzero
     deterministic scalars inherit this property, independently of order and bracketing.
-    The separate rule-form tie checks that the chain has the compiled readout's scale. -/
+    Products of diffuse factors may also be diffuse; the separate rule-form tie
+    restricts consumption to a chain with the compiled readout's scale. -/
 def Prog.seedMarked (p : Prog) : GOp → Bool :=
   let rows := p.findRow
   let drawn := members (p.mats ++ p.vecs)
@@ -284,28 +393,55 @@ def gaugeRefusal (floor : Bool) : String :=
     "no input-gauge invariance certificate for a map with a fixed positive floor"
   else "no homogeneous chain for the row's exact gauge"
 
-def Prog.blocked (p : Prog) : Option (Instr × Nat) :=
-  let fixed := p.steady
-  (p.instrs.take p.forward).zipIdx.find? fun (i, j) => !i.mom && !i.input.homog j fixed
+/-- A gauge failure on this path, distinguishing a fixed floor from
+    other non-homogeneous maps. Only G-var edges carry a prior refusal. -/
+structure GaugeCheck where
+  grade : Bool × Bool := (false,false)
+  floor : Bool := false
+  prior : Option Bool := none
+
+def GaugeCheck.reason (x : GaugeCheck) : Option Bool :=
+  if x.grade.2 then x.prior else some x.floor
+
+def diagnose (fixed : Nat → Bool) : Stages.Algebra GaugeCheck GaugeCheck where
+  z := {}
+  step a e l r :=
+    { grade := Expr.gradeStep a.size fixed e l.grade r.grade
+      floor := match e with
+        | .map .. => !l.grade.1
+        | .act .. => l.floor
+        | .add .. | .mul .. | .vjp .. => l.floor || r.floor
+        | _ => false
+      prior := match e with
+        | .g j => a[j]?.bind GaugeCheck.reason
+        | .mul .. => l.prior.or r.prior
+        | .act .relu _ => l.prior
+        | _ => none }
+  emit i x := if i.mom then {grade := (true,true)} else x
+  stable := by
+    intro a v e h l r
+    cases e <;> try rfl
+    case act k _ => cases k <;> rfl
+    rename_i j
+    have hj : j < a.size := h
+    simp only [Expr.gradeStep, Array.size_push, Array.getElem?_push, Nat.ne_of_lt hj, ite_false,
+      decide_eq_true hj, decide_eq_true (Nat.lt_succ_of_lt hj)]
+
+def Prog.blocked (p : Prog) : Option (GaugeCheck × Nat) :=
+  let slots := Stages.scan (diagnose p.steady) p
+  (slots.toList.take p.forward).zipIdx.find? fun (x, _) => !x.grade.2
 
 def Prog.liftRefusal (p : Prog) : String :=
-  let fixed := p.steady
-  let reason := fun (e : Expr) (k : Nat) (prior : Nat → Option Bool) =>
-    if !e.homog k fixed then some (e.hasFloor fixed)
-    else e.fold none fun x l r => match x with
-      | .g j => prior j
-      | .mul .. => l.or r
-      | .act .relu _ => l
-      | _ => none
-  let missing := p.scan none (fun k prior i => if i.mom then none else reason i.input k prior)
-  match reason p.readout p.forward (fun j => missing[j]?.getD none) with
-    | some floor => gaugeRefusal floor
-    | none => "the backward gauge lift excludes moment instructions and literal, moment or scalar-map reads"
+  let a := diagnose p.steady
+  let slots := Stages.scan a p
+  match (p.readout.fold a.z (a.step slots)).reason with
+  | some floor => gaugeRefusal floor
+  | none => "the backward gauge lift excludes moment instructions and literal, moment or scalar-map reads"
 
 /-- A skipped forward matrix is reported even when earlier rows are marked. -/
 def Prog.forwardWhy (p : Prog) (mask : List Bool) : String :=
   match p.blocked with
-  | some (i, j) => s!"instruction {j}: {gaugeRefusal (i.input.hasFloor p.steady)}"
+  | some (i, j) => s!"instruction {j}: {gaugeRefusal i.floor}"
   | none => if mask.any id then "" else "no op's init forward row is read through the master theorem"
 
 /-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
@@ -399,8 +535,35 @@ def Expr.circuit (tg : Nat → Expr) : Expr → Expr :=
 def circuitTest : StageTest Expr :=
   fun _ prior i => .mul (.c i.scale) (i.input.circuit prior)
 
+def circuitAlgebra : Stages.Algebra Expr Expr where
+  z := .seed
+  step a e l _r := match e with
+    | .g j => a[j]?.getD .seed
+    | .c q => .c q
+    | .mul .. => .mul l _r
+    | .act .. | .vjp .. => l
+    | _ => .seed
+  emit i v := .mul (.c i.scale) v
+  stable := by
+    intro a v e h l r
+    cases e <;> try rfl
+    rename_i j
+    have hj : j < a.size := h
+    simp [Array.getElem?_push, hj, Nat.ne_of_lt hj]
+
+def Prog.circuits (p : Prog) := p.scan .seed circuitTest
+
+def Prog.circuitIndexed := Stages.scan circuitAlgebra
+
+@[csimp] theorem Prog.circuits_eq : Prog.circuits = Prog.circuitIndexed := by
+  funext p
+  symm
+  apply Stages.scan_eq
+  intro a i
+  rfl
+
 def Prog.logitCircuit (p : Prog) : Expr :=
-  let stages := p.scan .seed circuitTest
+  let stages := p.circuits
   .mul (.c p.scale) (p.readout.circuit (stages[·]?.getD .seed))
 
 @[macro_inline] def Prog.multiplicities (p : Prog) : Nat → Nat :=

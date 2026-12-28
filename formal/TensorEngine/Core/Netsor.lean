@@ -211,73 +211,59 @@ def leafIndex (k : Bool × Nat) := 2 * k.2 + k.1.toNat
 theorem leafIndex_inj (x y : Bool × Nat) : leafIndex x = leafIndex y ↔ x = y := by
   rcases x with ⟨_ | _, i⟩ <;> rcases y with ⟨_ | _, j⟩ <;> simp [leafIndex] <;> omega
 
-/-- A sum of leaves as a count circuit, or none if the Gaussian grammar fails. -/
-def Expr.leafCircuit (np nv b : Nat) : Expr → Option Expr :=
-  Expr.fold none fun e x y => match e with
-  | .add .. => x.bind fun l => y.map (Expr.mul l)
-  | _ => (e.leaves np nv b).map fun _ => .c (leafIndex e.key)
+/-- Reject on the first repeated leaf. If an additive subtree is shared, its
+    second visit therefore stops no later than its first leaf. -/
+def insertLeaf (s : Dag.Tree Unit) (i : Nat) : Option (Dag.Tree Unit) :=
+  if (s.get i).isSome then none else some (s.put () i)
 
-theorem Expr.leafCircuit_eq (np nv b : Nat) (e : Expr) :
-    match e.leaves np nv b with
-    | none => e.leafCircuit np nv b = none
-    | some l => ∃ c, e.leafCircuit np nv b = some c ∧
-        ∀ q, Counts.weight (2 * (b + nv)) q c = ((l.map Expr.key).map leafIndex).count q := by
-  induction e with
+theorem insertLeaf_iff (xs : List Nat) (s : Dag.Tree Unit) :
+    (xs.foldlM insertLeaf s).isSome = true ↔ xs.Nodup ∧ ∀ i ∈ xs, s.get i = none := by
+  induction xs generalizing s with
+  | nil => simp
+  | cons i l ih =>
+    rw [List.foldlM_cons]
+    by_cases h : s.get i = none
+    · simp only [insertLeaf, h, Option.isSome_none, Bool.false_eq_true, ite_false,
+        List.nodup_cons, List.forall_mem_cons, true_and]
+      change (l.foldlM insertLeaf (s.put () i)).isSome = true ↔ _
+      rw [ih]
+      simp only [Dag.Tree.get_put]
+      constructor
+      · rintro ⟨hl, hm⟩
+        refine ⟨⟨fun hi => ?_, hl⟩, fun j hj => ?_⟩
+        · simpa using hm i hi
+        · specialize hm j hj
+          split at hm <;> simp_all
+      · rintro ⟨⟨hi, hl⟩, hm⟩
+        exact ⟨hl, fun j hj => by rw [ite_eq_right (show j ≠ i by rintro rfl; contradiction), hm j hj]⟩
+    · simp [insertLeaf, h, Option.isSome_iff_ne_none]
+
+def Expr.scanLeaves (np nv b : Nat) : Expr → Dag.Tree Unit → Option (Dag.Tree Unit)
+  | .add x y, s => (x.scanLeaves np nv b s).bind (y.scanLeaves np nv b)
+  | e, s => (e.leaves np nv b).bind fun l => ((l.map key).map leafIndex).foldlM insertLeaf s
+
+theorem Expr.scanLeaves_eq (np nv b : Nat) (e : Expr) (s : Dag.Tree Unit) :
+    e.scanLeaves np nv b s =
+      (e.leaves np nv b).bind fun l => ((l.map key).map leafIndex).foldlM insertLeaf s := by
+  induction e generalizing s with
   | add x y ix iy =>
-    rw [Expr.leaves]
-    have eq : (x.add y).leafCircuit np nv b =
-        (x.leafCircuit np nv b).bind fun l => (y.leafCircuit np nv b).map (Expr.mul l) := rfl
-    simp only [eq]
-    cases hx : x.leaves np nv b <;> cases hy : y.leaves np nv b <;> simp only [hx, hy] at ix iy ⊢
-    · simp [ix]
-    · simp [ix]
-    · obtain ⟨_, hl, _⟩ := ix
-      simp [hl, iy]
-    · obtain ⟨l, hl, il⟩ := ix
-      obtain ⟨r, hr, ir⟩ := iy
-      refine ⟨.mul l r, by simp [hl, hr], fun q => ?_⟩
-      simp [Counts.weight, il, ir, List.count_append]
-  | g j =>
-    by_cases hj : j < b
-    · simp [Expr.leafCircuit, Expr.fold, Expr.leaves, hj, Expr.key, Counts.weight, leafIndex,
-        Nat.min_eq_left (show 2*j ≤ 2*(b+nv) by omega), List.count_singleton]
-    · simp [Expr.leafCircuit, Expr.fold, Expr.leaves, hj]
-  | mul x y ix iy =>
-    clear ix iy
-    cases x <;> cases y <;> try rfl
-    rename_i k i
-    by_cases h : k < np ∧ i < nv
-    · simp [Expr.leafCircuit, Expr.fold, Expr.leaves, h.1, h.2, Expr.key, Counts.weight, leafIndex,
-        Nat.min_eq_left (show 2*i+1 ≤ 2*(b+nv) by omega), List.count_singleton]
-    · simp [Expr.leafCircuit, Expr.fold, Expr.leaves, h]
+    rw [scanLeaves, ix, leaves]
+    cases hx : x.leaves np nv b <;> cases hy : y.leaves np nv b <;>
+      simp [funext iy, hy, List.foldlM_append, Function.comp_def]
   | _ => rfl
 
-def Expr.gaussIndexed (np nv b : Nat) (e : Expr) : Bool :=
-  match e.leafCircuit np nv b with
-  | none => false
-  | some tree =>
-    let n := 2 * (b + nv)
-    let w := Counts.total n tree
-    (List.range (n+1)).all fun i => decide (w i ≤ 1)
+def Expr.gaussIndexed (np nv b : Nat) (e : Expr) : Bool := (e.scanLeaves np nv b .empty).isSome
 
 @[csimp] theorem Expr.gauss_eq_indexed : Expr.gauss = Expr.gaussIndexed := by
   funext np nv b e
-  have h := e.leafCircuit_eq np nv b
-  unfold Expr.gauss Expr.gaussIndexed
-  cases hl : e.leaves np nv b <;> simp only [hl] at h
-  · rw [h]
-  · rename_i l
-    obtain ⟨c, hc, hw⟩ := h
-    rw [hc]
-    have hn : (l.map Expr.key).Nodup ↔ ((l.map Expr.key).map leafIndex).Nodup := by
-      simp only [List.Nodup, List.pairwise_map, ne_eq, leafIndex_inj]
-    apply Bool.eq_iff_iff.mpr
-    simp only [decide_eq_true_eq, hn, List.nodup_iff_count, List.all_eq_true, List.mem_range, ← hw, Counts.total_eq]
-    refine ⟨fun h i _ => h i, fun h i => ?_⟩
-    by_cases hi : i < 2 * (b + nv) + 1
-    · exact h i hi
-    · rw [Counts.weight_out _ (by omega)]
-      decide
+  apply Bool.eq_iff_iff.mpr
+  unfold gauss gaussIndexed
+  rw [scanLeaves_eq]
+  cases e.leaves np nv b with
+  | none => simp
+  | some l =>
+    simp only [Option.bind_some, insertLeaf_iff, Dag.Tree.get, implies_true, and_true, decide_eq_true_eq]
+    simp only [List.Nodup, List.pairwise_map, ne_eq, leafIndex_inj]
 
 /-- Every relu VJP in `e` passes `ok` at its pre-activation. -/
 def Expr.reluAll (ok : Expr → Bool) : Expr → Bool :=

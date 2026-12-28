@@ -115,7 +115,7 @@ theorem Prog.multiplicities_eq (p : Prog) (q : ℕ) :
         rw [h]
         rfl
   rw [Prog.multiplicities, Counts.total_eq]
-  simp only [Prog.logitCircuit, Counts.weight]
+  simp only [Prog.logitCircuit, Prog.circuits, Counts.weight]
   rw [Expr.circuit_weight _ _ hw]
   rfl
 
@@ -202,6 +202,29 @@ theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ
   let f := (List.range 128).foldl (fun s _ => (s.2, Expr.mul s.2 s.1)) (t, .mul t t)
   let sq := Expr.mul f.2 f.2
   !(Expr.mul f.2 f.1).sqLike && sq.sqLike && (Expr.mom 0).nonneg [.moment sq]
+
+-- Prefixes used by many different matrix instructions share the same settled
+-- subexpressions, including their contribution to the readout's exponent.
+#guard
+  let z := Expr.mul (.c 0) (.v 0)
+  let pair := (List.range 128).foldl (fun (t : Expr × List Instr) i =>
+    (Expr.mul z t.1, ⟨i,false,1,t.1,false⟩ :: t.2)) (z,[])
+  let p : Prog :=
+    { vecs := ["v"], params := ["v","W"], mats := List.replicate 128 "W"
+      instrs := pair.2.reverse, forward := 128
+      readout := (List.range 128).foldl (fun x i => .mul x (.g i)) (.lit 1) }
+  p.scaleTable.all id && p.forwardWhy [true] == "" && p.multiplicities 0 == 8257
+
+-- Comparing a chain with every one of its shorter prefixes needs only the
+-- structural numbers of the prefixes, not every pair of descendants.
+#guard
+  let layers := (List.range 128).foldl (fun (t : Expr × List Expr) _ =>
+    (.act .tanh t.1, t.1 :: t.2)) (.v 0, [])
+  let e := layers.2.foldl (fun s a => Expr.add s (.mul layers.1 a)) (.lit 0)
+  !e.sqLike && (Expr.mul e e).sqLike
+
+-- The cost of a singleton query is independent of the number of available slots.
+#guard (Expr.g 0).gauss 0 0 1000000000
 
 /-- `sameForm` forms agree at every point. -/
 theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) : evalR f y = evalR g y := by

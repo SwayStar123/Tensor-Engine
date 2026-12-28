@@ -1549,7 +1549,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   floor does not confer input homogeneity. Equal leading ranks keep a dependence bound (`Support.Holds.add_bounded`).
   Indexed folds over shared roots, joint support and gate checks, and reverse gauge counts agree with the tree
   semantics (`Expr.fold_eq_indexed`, `Prog.atInit_eq_indexed`, `Prog.kinkFree_eq_indexed`, `Expr.nonneg_eq_indexed`,
-  `Prog.multiplicities_eq`, `gainForm_eval`). Backward lifts and training still exclude moments, literals and scalar maps.
+  `Prog.multiplicities_eq`, `gainForm_eval`). Child codes identify expressions in both directions (`Dag.Link.inj`,
+  `Dag.Link.unique`); settled stage summaries persist under a new register (`Stages.stable`, `Stages.scan_eq`).
+  Backward lifts and training still exclude moments, literals and scalar maps.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
   v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)

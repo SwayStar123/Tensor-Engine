@@ -181,17 +181,29 @@ def Expr.nonneg (ins : List Instr) : Expr → Bool :=
   Expr.checkFold false (nonnegRule fun b =>
     (ins[b]?.map fun i => decide (i = Instr.moment i.input) && i.input.sqLike).getD false)
 
+def Instr.squareInput (i : Instr) : Expr := if i.mom then i.input else .seed
+
+theorem Instr.squareInput_eq (i : Instr) :
+    (decide (i = Instr.moment i.input) && i.squareInput.sqLike) =
+    (decide (i = Instr.moment i.input) && i.input.sqLike) := by
+  by_cases h : i = Instr.moment i.input
+  · have hm : i.mom = true := congrArg Instr.mom h
+    simp [squareInput, hm]
+  · simp [h]
+
 /-- Preclassify moment inputs with one shared comparison table. -/
 def Expr.nonnegIndexed (ins : List Instr) : Expr → Bool :=
-  let slots := (Dag.checkBatch false Instr.input (fun i a => decide (i = Instr.moment i.input) && a)
+  let slots := (Dag.checkBatch false Instr.squareInput (fun i a => decide (i = Instr.moment i.input) && a)
     sqRule ins).val.toArray
   Expr.checkFold false (nonnegRule fun b => slots[b]?.getD false)
 
 @[csimp] theorem Expr.nonneg_eq_indexed : Expr.nonneg = Expr.nonnegIndexed := by
   funext ins
   unfold nonnegIndexed nonneg
-  rw [(Dag.checkBatch false Instr.input (fun i a => decide (i = Instr.moment i.input) && a) sqRule ins).property]
-  simp only [List.getElem?_toArray, List.getElem?_map, sqLike, checkFold]
+  rw [(Dag.checkBatch false Instr.squareInput (fun i a => decide (i = Instr.moment i.input) && a) sqRule ins).property]
+  have h (i : Instr) := i.squareInput_eq
+  unfold sqLike checkFold at h
+  simp only [List.getElem?_toArray, List.getElem?_map, sqLike, checkFold, h]
 
 /-- What one op's term compiles in: its certificate, op, term and label roles. -/
 structure Ctx where

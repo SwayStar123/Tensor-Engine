@@ -203,7 +203,7 @@ theorem Prog.fixed_at {j : ℕ} (hj : p.steady j = true) :
   | none =>
     have hlen : (p.scan false fixedTest).size ≤ j := by
       simpa [Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
-    simp [Prog.steady, Array.getElem?_eq_none hlen] at hj
+    simp [Prog.steady, Prog.fixedArray, Array.getElem?_eq_none hlen] at hj
   | some i =>
     have h : (p.scan false fixedTest)[j]?.getD false = true := hj
     rw [p.scan_eq false fixedTest hi] at h

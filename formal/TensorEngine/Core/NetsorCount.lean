@@ -5,66 +5,6 @@ import TensorEngine.Core.NetsorDag
 
 namespace TensorEngine.Core.Netsor
 
-namespace Dag.Index
-
-variable {α : Type} {P Q : α → Prop}
-
-def All (P : α → Prop) : Index α → Prop
-  | .empty => True
-  | .entry _ v => P v
-  | .branch l r => l.All P ∧ r.All P
-
-theorem All.mono {m : Index α} (h : m.All P) (f : ∀ a, P a → Q a) : m.All Q := by
-  induction m with
-  | empty => trivial
-  | entry k v => exact f _ h
-  | branch l r il ir => exact ⟨il h.1, ir h.2⟩
-
-theorem All.get_some {m : Index α} (h : m.All P) {k : Nat} {v : α} (hv : m.get k = some v) : P v := by
-  induction m generalizing k with
-  | empty => cases hv
-  | entry i a =>
-    rw [get] at hv
-    split at hv <;> cases hv
-    exact h
-  | branch l r il ir =>
-    rw [get] at hv
-    split at hv
-    · exact il h.1 hv
-    · exact ir h.2 hv
-
-theorem All.put {m : Index α} (h : m.All P) {v : α} (hv : P v) (fuel key : Nat) :
-    (m.put v fuel key).All P := by
-  induction fuel generalizing m key with
-  | zero => exact hv
-  | succ n ih =>
-    cases m with
-    | empty => exact hv
-    | branch l r =>
-      rw [Index.put]
-      split
-      · exact ⟨ih h.1 _, h.2⟩
-      · exact ⟨h.1, ih h.2 _⟩
-    | entry k w =>
-      rw [Index.put]
-      split
-      · exact hv
-      · have hl : All P (if k % 2 == 0 then .entry (k/2) w else .empty) := by
-          split
-          · exact h
-          · trivial
-        have hr : All P (if k % 2 == 0 then .empty else .entry (k/2) w) := by
-          split
-          · trivial
-          · exact h
-        by_cases hkey : (key % 2 == 0) = true
-        · simp only [hkey, ite_true]
-          exact ⟨ih hl _, hr⟩
-        · simp only [hkey]
-          exact ⟨hl, ih hr _⟩
-
-end Dag.Index
-
 namespace Counts
 
 /-- Slot `n` collects any out-of-range parameter. -/
