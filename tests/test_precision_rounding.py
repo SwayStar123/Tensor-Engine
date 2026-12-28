@@ -297,6 +297,22 @@ def test_ratio_exponents_on_model_zoo(graph, optimizer):
 BASE = {"width": 1, "batch": 1, "tokens": 1}
 
 
+@pytest.mark.parametrize("law", [None, *StepLaw])
+def test_accumulated_matches_per_step_variance(law):
+    """Two unequal steps straddle the bound's crossover; the last sees no later steps."""
+    record = RoundingNoise("W", BF16, Quantity(Mono.of(width="-1/2"), 0.05), Quantity(Mono(), 1e-4),
+                           Quantity(Mono.of(width=-1), 3e-4), Mono(), Mono(), ())
+    ratios = {"width": 4}
+    first, last = 0.75, 0.25
+    keep = math.exp(-1.6 / 2)
+    tail = (1 - keep) * last
+    reach = (1 - keep) * first + keep * tail
+    total = sum(record.variance(ratios, s, law) for s in (first, last))
+    diffusion = record.diffusion.at(ratios)
+    expected = total / sum((diffusion * w) ** 2 for w in (tail, reach))
+    assert record.accumulated(ratios, lambda t: 1 - t, 1.6, law, points=2) == expected
+
+
 def test_mup_hidden_matrix_values_and_crossings():
     record = rounding_noise(derive(mlp()), ADAM, WEAK, BF16, base={"W_h1": (0.05, 1e-4, 3e-4)})["W_h1"]
     assert record.exponents == (Mono.of(width="1/2"), Mono.of(width=1, tokens=1, batch=-1), ())

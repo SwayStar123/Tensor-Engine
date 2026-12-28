@@ -16,6 +16,7 @@ from fractions import Fraction
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import Optimizer
 from ..claims import STOCHASTIC_ROUNDING_VARIANCE
+from ..claims.core import attribution, change_regimes_active, regimes_active
 from ..errors import DerivationError
 from ..exponents import Mono, Scale, is_mono
 from ..formats import Format
@@ -168,6 +169,13 @@ class RoundingNoise:
                 axes[part.open.why] = axes.get(part.open.why, frozenset()) | part.open.axes
         return *self._pieces(known), tuple(Open(opened, why) for why, opened in axes.items())
 
+    def _variance_at_weight(self, w: float, law: StepLaw | None) -> Callable[[float], float]:
+        if law is not None:
+            return lambda du: expected_variance(self.format, w, du, law)
+        linear, square = self._bound()
+        slope, ceiling = linear * w, square * w ** 2
+        return lambda du: min(slope * du, ceiling)
+
     def variance(self, ratios: Mapping[str, float], lr_scale: float = 1.0, law: StepLaw | None = None) -> float:
         """Per-entry SR variance at the sizes and lr scale: the bound (`RMS_READING`), or its expectation under ``law``
         (`expected_variance`: GAUSSIAN_ENTRIES, INDEPENDENT_STEP, ROUNDING_POSITION)."""
@@ -175,10 +183,7 @@ class RoundingNoise:
         if isinstance(known, Undetermined):
             raise DerivationError(f"{self.param}: {known}")
         w, du = known[0].at(ratios), known[1].at(ratios) * lr_scale
-        if law is not None:
-            return expected_variance(self.format, w, du, law)
-        linear, square = self._bound()
-        return min(linear * w * du, square * w ** 2)
+        return self._variance_at_weight(w, law)(du)
 
     def ratio(self, ratios: Mapping[str, float], law: StepLaw | None = None) -> float:
         """SR variance over the step's batch diffusion at the sizes, at constant lr and away from the run's end."""
@@ -196,6 +201,16 @@ class RoundingNoise:
         for s in reversed(scales):     # w_k = (1 - q) s_k + q w_(k+1), w = 0 past the end
             reach = (1 - keep) * s + keep * reach
             seen.append(reach)
+        # Once the schedule has run, only the step scale varies. Keep per-cell reads for observers and custom maps.
+        if (type(self) is RoundingNoise and type(ratios) is dict and scales and attribution() is None
+                and not regimes_active() and not change_regimes_active()):
+            known = self._known()
+            if not isinstance(known, Undetermined):
+                weight, peak = known[0].at(ratios), known[1].at(ratios)
+                variance = self._variance_at_weight(weight, law)
+                total = sum(variance(peak * s) for s in scales)
+                diffusion = known[2].at(ratios)
+                return total / sum((diffusion * w) ** 2 for w in seen)
         return (sum(self.variance(ratios, s, law) for s in scales)
                 / sum((self.diffusion.at(ratios) * w) ** 2 for w in seen))
 
