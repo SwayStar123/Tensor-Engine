@@ -69,7 +69,7 @@ def test_quadratic_coefficients(case):
 
 
 # Without a positive floor the reciprocal has no chart on the whole half-line; a max reduction has no moment law.
-# (powermean4 and mean_abs_norm, with a floor, derive: tests/generality_probes.py.)
+# (powermean4 and mean_abs_norm, with a floor, chart but refuse at onset: tests/generality_known_failures.txt.)
 @pytest.mark.parametrize("case", ["pow4", "mean_abs", "max_norm", "max_neg", "two_axis_max"])
 def test_missing_profile_refuses_coefficients(case):
     g, h, x = _problem(case == "two_axis_max")

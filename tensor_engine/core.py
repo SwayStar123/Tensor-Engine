@@ -951,7 +951,6 @@ class Profile:
     slope: Fraction
     value_outer: Fraction | None
     slope_outer: Fraction | None
-    nonvanishing: bool      # value and slope nonzero on the whole input domain
 
 
 @verified(lambda out, positive, negative, rounded=None: None)
@@ -972,8 +971,7 @@ def chart_profile(out, positive, negative, rounded=None):
         n = next(tokens)
         return None if n == "_" else Fraction(int(n, 0), int(next(tokens), 0))
 
-    result = Profile(next(tokens), _read_fraction(tokens), _read_fraction(tokens), outer(), outer(),
-                     all([_truth(next(tokens)), _truth(next(tokens))]))
+    result = Profile(next(tokens), _read_fraction(tokens), _read_fraction(tokens), outer(), outer())
     slots = list(walk(out))
     for _ in range(int(next(tokens))):
         fn = next(tokens)

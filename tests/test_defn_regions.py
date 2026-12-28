@@ -172,16 +172,16 @@ def test_replacing_an_executor_invalidates_the_cached_profile(monkeypatch):
 @pytest.mark.parametrize("expr,reference,expected", [
     # x²+2x has a simple zero and a quadratic tail.
     pytest.param(lambda x: co("add", co("sq", x), co("mul", c(2), x)),
-                 lambda x: (x+1)**2-1, ("free", 1, 0, 2, 1, False), id="bent_quadratic"),
+                 lambda x: (x+1)**2-1, ("free", 1, 0, 2, 1), id="bent_quadratic"),
     # A decaying oscillatory tail has no nonnegative chart degree.
     pytest.param(lambda x: co("div", co("cos", x), co("add", c(1), co("sq", x))),
-                 lambda x: x.cos() / (1+x*x), ("unit", 0, 0, None, None, False), id="damped_cos"),
+                 lambda x: x.cos() / (1+x*x), ("unit", 0, 0, None, None), id="damped_cos"),
     # x(x²−2)² starts at 4x and ends at x⁵.
     pytest.param(lambda x: co("mul", x, co("sq", co("sub", co("sq", x), c(2)))),
-                 lambda x: x**5-4*x**3+4*x, ("free", 1, 0, 5, 4, False), id="quintic_bump"),
+                 lambda x: x**5-4*x**3+4*x, ("free", 1, 0, 5, 4), id="quintic_bump"),
     # 1−cos x cancels the available constant jet, but the fifth power wins at infinity.
     pytest.param(lambda x: co("add", co("sub", x, co("sin", x)), co("pow", x, c(5))),
-                 lambda x: x-x.sin()+x**5, ("growing", 5, 4, None, None, False), id="sine_remainder"),
+                 lambda x: x-x.sin()+x**5, ("growing", 5, 4, None, None), id="sine_remainder"),
 ])
 def test_novel_region(expr, reference, expected):
     from tensor_engine.defn import regions
@@ -828,14 +828,16 @@ def test_flat_registry_leaves_need_a_support_law_after_composition():
         g.define(t.Defn(co("relu", co("neg", x))), [a], "dead")
 
 
-def test_separate_chart_applications_do_not_reset_the_reverse_seed():
+# A nonvanishing outer chart (shift 1) composes the same fp16 reverse overflow (1024 * 128) as a scaling one.
+@pytest.mark.parametrize("shift", [None, 1])
+def test_separate_chart_applications_do_not_reset_the_reverse_seed(shift):
     from tensor_engine.onset import onset
     g, h, x = _lift()
     out = x
     for q in (2**-7, 2**-7, 128):
         out = co("mul", out, c(q))
     a = g.act(g.define(t.Defn(out), [h], "inner"), "abs", "middle")
-    y = g.define(t.Defn(co("mul", co("mul", x, c(128)), c(8))), [a], "outer")
+    y = g.define(t.Defn(co("mul", co("mul", x if shift is None else co("add", x, c(shift)), c(128)), c(8))), [a], "outer")
     g.loss(g.linear(y, g.dim("out"), "last"))
     with pytest.raises(DerivationError, match="uniform-input onset"):
         onset(g)

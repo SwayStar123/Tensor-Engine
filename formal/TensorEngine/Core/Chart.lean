@@ -664,9 +664,6 @@ def runLeaf : Parser String := do
   let some (.unary op i) := decode #[] ⟨.co fn, [0]⟩ | return "_"
   return if (localSlope op i 1).isSome then "slope" else "value"
 
-/-- The program's sign excludes zero on its whole (half-)line. -/
-def nonvanishing (p : List Code) : Bool := (table calculus p).back?.join.any (·.sign.nonzero)
-
 /-- The input's half-line from its floor and ceiling flags; none when both hold. -/
 def readSide : Parser (Option (Option Bool)) := do
   let pos ← flag
@@ -684,8 +681,7 @@ def runProfile : Parser String := do
     if !(result matches .unit) && (profile (onSide sign v) (onSide sign rounded) sign).show != result.show then
       return "_"
   let ext := d.drop v.length
-  let roots := [onSide sign v, onSide sign d].map (toString ∘ nonvanishing)
-  return " ".intercalate (result.show :: roots ++ toString ext.length :: ext.map showCode)
+  return " ".intercalate (result.show :: toString ext.length :: ext.map showCode)
 
 def run : Parser String := do
   let some sign ← readSide | return "_"

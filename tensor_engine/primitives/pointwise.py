@@ -73,14 +73,13 @@ class Pointwise(Primitive):
         value = super().forward_value(op, values, pz)
         x, = values
         source, = op.inputs
-        # A constant Jacobian cannot acquire a new root, nor can a value and slope nonzero on the whole input domain.
-        # Otherwise an unknown value after a zero start may hide a saddle across a graph boundary.
+        # A constant Jacobian cannot acquire a new root. Otherwise an unknown
+        # value after a zero start may hide a saddle across a graph boundary.
         if x is not None:
             ok = value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
         else:
             paths = scalar.uniform_paths()
-            ok = op.output in paths and (not paths.get(source, source.producer is not None) and not _copy_path(source)
-                                         or regions.nonvanishing(op.attrs["region"].out, source))
+            ok = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
         require(ok, op.attrs["region"].out, "a uniform-input onset certificate for the value and derivative")
         # A local moment does not certify support at a later flat piece.
         scalar.uniform_paths()[op.output] = True

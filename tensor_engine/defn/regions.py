@@ -248,14 +248,6 @@ def profile(out, x):
     return result
 
 
-def nonvanishing(out, x):
-    """Whether the certified chart's value and slope are nonzero on x's whole domain; False where none is certified."""
-    try:
-        return certificates(out, x)[0].nonvanishing
-    except DerivationError:
-        return False
-
-
 def certificates(out, x):
     torch_ops = sys.modules.get("tensor_engine.torch_ops")
     from ..param_geometry import is_lookup_input
@@ -357,8 +349,7 @@ def _profile(out, result, tangent, positive, negative):
             continue
         reply = core.chart_profile(rounded, positive, negative, slope)
         # The unit regime consumes no asymptotic witnesses, only domain and moment certificates.
-        require(reply is not None and (reply[0] == result or result.mode == "unit" and (
-            reply[0].nonvanishing or not result.nonvanishing)),
+        require(reply is not None and (reply[0] == result or result.mode == "unit"),
                 out, f"the same certified scalar profile at {dtype} precision")
         _unit((rounded, reply[1]), side, dtype)
         _unit((rounded, slope), side, dtype)

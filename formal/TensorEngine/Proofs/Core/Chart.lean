@@ -357,14 +357,6 @@ theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :
     contradiction
   contradiction
 
-theorem nonvanishing_sound {p : List Code} (h : nonvanishing p = true) :
-    ∃ f, eval reals p = some f ∧ ∀ z, f z ≠ 0 := by
-  obtain ⟨x,hx,hn⟩ := Option.any_eq_true _ _ |>.mp h
-  have e : eval calculus p = some x := by
-    simpa only [eval, table] using hx
-  obtain ⟨f,hf,good⟩ := eval_sound p x e
-  exact ⟨f, hf, fun z => (good.sign z).nonzero hn⟩
-
 private theorem project_eval {α : Type} {a : Algebra α} {small : α → Bool} {p : List Code}
     {x : α} (hp : project a small p = some x) :
     (table a p).all Option.isSome ∧ eval a p = some x := by

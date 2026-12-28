@@ -1,5 +1,7 @@
 abs_max: Co(max)[b, p, d]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
 cumsum_mixer: Rec[b, p, d]: need a differentiated transition bound for this recurrence
+mean_abs_norm: Co(div)[b, p]: need a uniform-input onset certificate for the value and derivative
+powermean4: Co(div)[b, p]: need a uniform-input onset certificate for the value and derivative
 rms_pool: Co(sqrt)[b, d]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
 scores_ein: Ein[b, p, k]: need a Gram law for this contraction and its two adjoint sums
 scores_reduce: Ein[b, p, k]: need a Gram law for this contraction and its two adjoint sums
