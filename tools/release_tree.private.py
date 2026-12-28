@@ -28,7 +28,7 @@ TERMS = {
         r"\b(?:train|task \d+|fix|[\w-]+-conformance) leads?\b",
         r"\bthe leads?(?:'s)?\b(?!\s+(?:\([^)]*\)\s+)?(?:axis|axes|dims?|entr(?:y|ies)|terms?|order|coefficient|"
         r"branch)\b|\s+[-−]?\d)",
-        r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)")),
+        r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)", r"\btasks? \d+\b", r"\bgaps? G\d+[a-z]?\b")),
     # a path into the gitignored dir of reference implementations and paper sources (a dir or file in it, or a repo @
     # commit), at the root or behind `./`
     "local material": (re.compile(r"(?<![\w.-])(?<![\w-]/)references/[\w-]+(?:\.\w+\b|/| @)"),),
