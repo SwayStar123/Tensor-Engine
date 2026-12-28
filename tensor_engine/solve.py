@@ -2526,8 +2526,9 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     init_terms, trained_terms = terms(inits, trains)
     if primitives.of(op).deviation_depth(op, axis) is not None:
         alone = terms(copies.cut_stream(op, inits), copies.cut_stream(op, trains))
-        for found, kept in zip((init_terms, trained_terms), copies.kept_over_depth(op, axis, *alone, ctx.assumptions)):
-            found += kept
+        kept = copies.kept_over_depth(graph, op, axis, *alone, ctx.assumptions)
+        for found, more in zip((init_terms, trained_terms), kept):
+            found += more
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
     if not init_terms and not trained_terms and not (_in_stream(op) and graph.stream_of(out).name in flow.streams):
         ctx.frozen = False
@@ -4779,7 +4780,10 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
                       and primitives.of(o).forward_zero(o, [False] * len(o.inputs), False))
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable,
                        inert=inert, structural_vjp=True)
-    params = tuple(sorted(p for p in trainable if ("param", p) in closure))
+    # a frozen parameter's coefficients are its init and multiplier: withheld where one of its uses' forward rests on it
+    frozen = {o.param.name for o in d.graph.ops if o.param is not None and o.param.name not in trainable
+              and ("forward", o.output.name) in closure}
+    params = tuple(sorted({p for p in trainable if ("param", p) in closure} | (frozen & d.params.keys())))
     why, ray = failure
     where = f" on ray {ray}" if ray else ""
     reason = f"{name}: {why}{where}"

@@ -140,7 +140,7 @@ class HyperResidual(Primitive):
     unit_constant = False
     gradient_order = first_order
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
-    reads_paired = True                     # the mixing's deviation is from c1 I + c2 11^T, the fixed point of that
+    paired_inputs = frozenset({1})          # the mixing's deviation is from c1 I + c2 11^T, the fixed point of that
     stream_hint = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
@@ -263,6 +263,32 @@ class HyperResidual(Primitive):
         every block's added deviation along the stream axis (`DEVIATION_DELTA`'s reading) over the depth."""
         return op.attrs["depth"] if op.attrs.get("near_identity") and op.attrs[AXIS].name == axis else None
 
+    def block_deviations_odd(self, op, graph):
+        """A block adds its learned mixing part D's deviation on the incoming streams (which read none of its draws)
+        and its write's on the branch: odd in its own draws where D is mean zero given the earlier blocks
+        (`roles.write_means`) and the write times the branch is odd in one of its sign-symmetric draws."""
+        from .. import roles
+        from ..provenance import init_provenance, odd_sources
+        block = roles.blocks(graph).get(Graph.stream_of(op.output).name)
+        means = roles.write_means(graph, op)
+        if not op.attrs.get("near_identity") or block is None or means is None:
+            return False
+        local, _ = roles.local_draws(graph, block)
+        parity = init_provenance(graph).parity
+        write, branch = op.inputs[2:]
+        return (means.get(id(op.inputs[1].producer.inputs[0])) == roles.ZERO_MEAN
+                and bool(local & set(odd_sources(parity[write.name], parity[branch.name]))))
+
+    def mean_drift(self, op, fwd, change, factor, a):
+        """At init the writes summed coherently over the depth relative to the stream (an upper bound whatever part of
+        them is identical in every block); in training the stream's change relative to it."""
+        from ..claims import HYPER_DEPTH_SUM_COHERENT
+        stream, _, write, branch = op.inputs
+        init = mono_max(HYPER_DEPTH_SUM_COHERENT.exponent(factor=factor, depth=op.attrs["depth"], write=fwd[write],
+                                                          branch=fwd[branch], stream=fwd[stream]))
+        moved = [v for v in change[op.output].values() if v is not None]
+        return init, (mono_max(moved) - fwd[op.output] if moved else None)
+
     def own_stated(self, op, assumptions=None):
         consensus = () if op.attrs.get("near_identity") else (STREAM_CONSENSUS,)
         return self.assumes + consensus + op.attrs["mixing_bound"]
@@ -304,8 +330,8 @@ class HyperResidual(Primitive):
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
         are not normalised, so a copy-constant cotangent reaches the streams unequally); the mixing's source-centered
-        part <g_k, X_j - mean X> is first order in the streams' deviation; the write's is the output's centered part
-        on the branch."""
+        part <g_k, X_j - mean X> is first order in the streams' deviation, plus for a near-identity mixing the
+        target-centered part; the write's is the output's centered part on the branch."""
         from .. import copies
         grads = rules.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
@@ -317,8 +343,14 @@ class HyperResidual(Primitive):
         common = rules.gradient_common(count, a)       # backward's reading of the same gradients: it states the premise
         cen[0][axis] = grads[0]
         if axis in sym.axes[1]:
-            cen[1][axis] = None if dev is None else mono_max(
+            terms = [] if dev is None else list(
                 COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=dev + common, noise=dev, factor=ONE))
+            if c is not None and op.attrs.get("near_identity"):
+                # the target-centered <g_k - mean g, mean X>: a bounded mixing's producer reads that source-constant
+                # cotangent itself (`alternating.copy_backward`); a near-identity table passes it
+                terms += COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[0] + common, noise=xs[0],
+                                                       factor=ONE)
+            cen[1][axis] = mono_max(terms) if terms else None
         if axis in sym.axes[2]:
             cen[2][axis] = None if c is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))

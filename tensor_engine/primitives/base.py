@@ -1731,6 +1731,18 @@ class Primitive:
         Top: None, its deviation rule's reading (one block's) holds."""
         return None
 
+    def block_deviations_odd(self, op: Op, graph: Graph) -> bool:
+        """For a stream update with a `deviation_depth`: whether each block's added copy deviation at init is odd in a
+        draw of the block's own (mean zero given the earlier blocks), so the blocks' add orthogonally
+        (claims.HYPER_DEVIATION_SUM). Top: False, they add coherently."""
+        return False
+
+    def mean_drift(self, op: Op, fwd: dict, change: dict, factor, a) -> tuple[Mono, Mono | None]:
+        """For a stream update whose deviation rule hands back a part along the copies' mean (`Channel.RESCALING`):
+        the drift of that mean over the later blocks relative to it, at init and in training (None: no change), which
+        a read blind to the copies' scale sees that part through (`copies.projected`). Top: the whole mean, ONE."""
+        return ONE, None
+
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
         not a stream mixing.
@@ -1753,7 +1765,7 @@ class Primitive:
         arbitrary pairs of output values have nonnegative product. Not a proof of attainment."""
         return slot_algebra.coherence(self, op, own)
 
-    reads_paired = False        # its copy rules read an operand's deviation from c1 I + c2 11^T (`copies.flows`)
+    paired_inputs: frozenset[int] = frozenset()     # inputs its copy rules read off c1 I + c2 11^T (`copies.flows`)
 
     def alike_at(self, op: Op, axis: str) -> bool:
         """`equivariant` along the dims named ``axis`` with its slices alike (a variant of the kind, or a fixed table,

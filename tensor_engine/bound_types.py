@@ -266,6 +266,7 @@ def _depth_sums(d):
 
 
 def _gradients(d, quantities):
+    from .copies import rescaled
     from .rules import gradient_common
     from .solve import unattained_paths
     weak, tensors = d.unattained_grads
@@ -281,8 +282,9 @@ def _gradients(d, quantities):
                 for i, (t, cut) in enumerate(zip(op.inputs, backward_cuts(op)[0])):
                     if not cut:
                         readers.setdefault(t.name, []).append((op, i))
+        carrying = rescaled(d.graph)
         for name in sorted(tensors):
-            counts = _independence_counts(d, readers.get(name, ()), uncounted)
+            counts = _independence_counts(d, readers.get(name, ()), uncounted, carrying)
             yield ("grad", name), QuantityType(d.grad.get(name), None, UNREACHED_GRADIENT, discounted=tuple(
                 gradient_common(count, d.assumptions) for count in counts))
     if "param" in quantities:
@@ -291,20 +293,21 @@ def _gradients(d, quantities):
             yield ("param", name), QuantityType(None if r is None else r.grad, None, UNREACHED_GRADIENT)
 
 
-def _independence_counts(d, readers, uncounted: frozenset[tuple[int, int]]) -> tuple[Mono, ...]:
+def _independence_counts(d, readers, uncounted: frozenset[tuple[int, int]],
+                         carrying: frozenset[str]) -> tuple[Mono, ...]:
     """The counts of the unattained claims a tensor's ``readers`` (op, input) read it by, where those are its only cut
     (a reader sending it no gradient, `onset.gradient_reach` or `primitives.base.backward_cuts`, is none): each reader's
     own gradient is attained, and it reads ``name`` by unattained claims over counts (`_unattained_counts`) and by no
     other unattained source (``uncounted``, `solve.unattained_paths`: an upper-only term, a coherent copy sum, a weight
     zero at init). Along an axis the gradient scale discounts every count on (`rules.gradient_common`: sqrt(count) at
     init) the gradient is the rule's stated independence reading, below the claim's bound (the full count): EXACT.
-    None (an empty tuple) where a reader fails that, or reads the copies through a part along their mean a reader blind
-    to its scale projects out (`copies.rescales_at`): the independence reading meets that mean, which it does not
-    attain."""
-    from .copies import rescales_at
+    None (an empty tuple) where a reader fails that, or reads beside it an operand whose copies may deviate along their
+    mean (``carrying``, `copies.rescaled`), which a reader blind to its scale projects out: the independence reading
+    meets that mean, which it does not attain."""
     counts = []
     for op, i in readers:
-        if (op.output.name in d.unattained_grads[1] or (id(op), i) in uncounted or rescales_at(op)
+        if (op.output.name in d.unattained_grads[1] or (id(op), i) in uncounted
+                or any(t.name in carrying for k, t in enumerate(op.inputs) if k != i)
                 or not (found := _unattained_counts(d.graph, op, i))):
             return ()
         counts += found

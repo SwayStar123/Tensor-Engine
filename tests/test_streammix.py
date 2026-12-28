@@ -17,10 +17,11 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine.assumptions import FORCING_ALONG_THE_MEAN
+from tensor_engine.assumptions import FORCING_ALONG_THE_MEAN, GradientScale
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules
+from tensor_engine import (ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, bound_types, claims, copies, parameterize,
+                           roles, rules)
 from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, attainment, positivity
 from tensor_engine.codegen import generate
@@ -30,7 +31,7 @@ from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import key_axis
 from tensor_engine.primitives.expand import expand_copies, placed_sources
-from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.primitives.hyper_residual import HyperResidual, conformance_graph, identity
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
@@ -172,13 +173,21 @@ def test_a_near_identity_mixing_needs_a_recorded_identity_table(table, why):
             call()
 
 
-@pytest.mark.parametrize("learned", ["sigmoid", "sinkhorn"])
-def test_a_near_identity_mixing_refuses_a_learned_part_order_one_at_init(learned):
+def test_an_offset_adds_a_scalar_or_a_table_not_both():
+    """The executor adds a recorded scalar in place of the table (c J, not I): a table check on such an offset would
+    pass an eye(n) the run never adds."""
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    with pytest.raises(ValueError, match="M: an offset adds a scalar or a table, not both"):
+        g.offset(g.input("x", (n, n), encoding="dense"), "M", value=2.0, table="eye", table_value=[[1., 0.], [0., 1.]])
+
+
+@pytest.mark.parametrize("learned, frozen", [("sigmoid", False), ("sinkhorn", False), ("sigmoid", True)])
+def test_a_near_identity_mixing_refuses_a_learned_part_order_one_at_init(learned, frozen):
     """I + D with D Theta(1) at init (a sigmoid gate, a Sinkhorn projection) compounds over the L blocks: the skip's
-    init check (D's solved init scale times the depth O(1)) fails, so the coefficients reading it are withheld; the
-    affine D of
-    `conformance_graph(near_identity=True)` derives (`test_a_near_identity_mixing_derives_its_depth_budget`, no
-    issue)."""
+    init check (D's solved init scale times the depth O(1)) fails, so the coefficients reading it are withheld, a
+    frozen map's init among them; the affine D of `conformance_graph(near_identity=True)` derives
+    (`test_a_near_identity_mixing_derives_its_depth_budget`, no issue)."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=2)
     X = g.stream(g.input("streams", (n, d), encoding="dense"), "s", depth=L)
@@ -189,9 +198,12 @@ def test_a_near_identity_mixing_refuses_a_learned_part_order_one_at_init(learned
     X = g.hyper_residual(X, g.offset(part, "M", table="eye", table_value=[[1., 0.], [0., 1.]]), c,
                          g.linear(g.mix(c, X, n, "read"), d, "Wb"), "res")
     g.loss(g.linear(g.mix(c, X, n, "out"), vocab, "head"))
-    issues = [str(issue) for issue in derive_for(g, ADAM).issues]
-    (refused,) = [issue for issue in issues if "refuted premise: near-identity mixing" in issue]
-    assert "the learned part D of its near-identity mixing is" in refused and "not O(1)" in refused
+    if frozen:
+        g.freeze("Wm")
+    (refused,) = [issue for issue in derive_for(g, ADAM).issues
+                  if "refuted premise: near-identity mixing" in str(issue)]
+    assert "the learned part D of its near-identity mixing is" in str(refused) and "not O(1)" in str(refused)
+    assert "Wm" in refused.params
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
@@ -215,6 +227,63 @@ def test_a_near_identity_mixing_derives_its_depth_budget(optimizer):
         assert FORCING_ALONG_THE_MEAN in d.param_stated[name] and FORCING_ALONG_THE_MEAN in rules[name].assumes
         assert all(v.level is Level.STATED and FORCING_ALONG_THE_MEAN.name in v.stated
                    for v in rules[name].verification.values())
+
+
+def test_a_near_identity_copy_deviation_adds_coherently_unless_each_block_s_is_odd_in_its_draws():
+    """Each block adds (c_k - mean c) b: with c computed once before the stream and b a ReLU (mean positive) that is the
+    same sign in every block, so the blocks' add as L, not sqrt(L) (claims.HYPER_DEVIATION_SUM's orthogonality; the
+    conformance graph's: `test_copies.test_a_block_s_added_deviation_sums_over_the_blocks_so_far`)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    c = g.act(g.linear(e, (n,), "Wc"), "sigmoid", name="c")
+    X = g.stream(g.expand(e, (n, d), "copies", new=(0,)), "s", depth=L)
+    D = g.scale(g.linear(g.norm(X, "xh", gain=False), (n, n), "Wm"), Mono.of(depth=-1), "D")
+    branch = g.act(g.linear(g.norm(g.mix(c, X, n, "read"), "h"), d, "W_up"), "relu", name="b")
+    X = g.hyper_residual(X, g.offset(D, "M", table="eye", table_value=identity(n)), c, branch, "res")
+    g.loss(g.linear(g.mix(c, X, n, "out"), vocab, "head"), CROSS_ENTROPY)
+    op = next(o for o in g.ops if o.kind == "hyper_residual")
+    assert copies.kept_over_depth(g, op, "n", [ONE], [], Assumptions())[0] == [L]
+
+
+def test_the_head_read_sees_the_copies_rescaling_through_the_mean_s_drift(monkeypatch):
+    """A norm after the collapse sees the copies' rescaling s_k m only through the stream mean's drift over the later
+    blocks: at init (the writes summed over depth, small next to the stream) its weights' gradient is below the whole
+    deviation's reading; in training the stream's change is the stream's scale, so it is the whole one."""
+    def grads(gradient_scale):
+        d = derive_for(conformance_graph(near_identity=True, streams=4), SGD,
+                       Assumptions(gradient_scale=gradient_scale))
+        return [d.grad[name] for name in ("W_head_pre", "S_head_pre")], d
+
+    (init, _), (trained, d) = grads(GradientScale.INIT), grads(GradientScale.TRAINING)
+    assert d.delta["res"] == d.forward["res"]
+    monkeypatch.setattr(HyperResidual, "mean_drift", lambda *args: (ONE, ONE))
+    (whole_init, _), (whole_trained, _) = grads(GradientScale.INIT), grads(GradientScale.TRAINING)
+    assert all(a.le(b) and a != b for a, b in zip(init, whole_init)) and trained == whole_trained
+
+
+def test_a_mixing_reading_a_rescaled_stream_is_typed_an_upper_bound():
+    """A Sinkhorn update after a near-identity one on the same stream reads copies that deviate along their mean, which
+    the head's norm projects out: like the near-identity mixing's, its gradient keeps no independence discount, an
+    upper bound along width, not a two-sided prediction."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
+    xh = g.norm(X, "xh", gain=False)
+
+    def gate(dims, name):
+        return g.bias(g.linear(xh, dims, "W_" + name), "S_" + name, zero_init=True)
+
+    h = g.norm(g.mix(g.act(gate((n,), "pre"), "sigmoid", name="A"), X, n, "read"), "ln")
+    for k, mixing in enumerate((g.offset(gate((n, n), "res"), "B", table="identity", table_value=identity(n)),
+                                g.sinkhorn(gate((n, n), "res2"), n, n, "B2", eps=0.0))):
+        branch = g.linear(g.act(g.linear(h, d, f"W_up{k}"), "relu", name=f"act{k}"), d, f"W_down{k}")
+        X = g.hyper_residual(X, mixing, g.act(gate((n,), f"post{k}"), "sigmoid", name=f"C{k}"), branch, f"res{k}")
+    pre = g.act(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "sigmoid", name="head_pre")
+    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    types = bound_types.quantity_types(d, ("grad",))
+    assert all(t.upper("width") for name in ("B", "B2") for t in types[("grad", name)])
 
 
 def test_a_near_identity_mixing_premises_a_producer_it_cannot_bound():

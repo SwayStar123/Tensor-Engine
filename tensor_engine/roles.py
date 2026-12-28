@@ -283,7 +283,7 @@ def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, 
                   lambda: _computed_block_means(graph, block, buffers_differ))
 
 
-def _local_draws(graph: Graph, block: Block) -> tuple[set[str], set[str]]:
+def local_draws(graph: Graph, block: Block) -> tuple[set[str], set[str]]:
     """The block's own sign-symmetric draws (a copy per layer, `provenance.local_sources`), and those no other op reads."""
     from .provenance import local_sources      # cycle: provenance reads the roles
     reads = Counter(op.param.name for op in graph.ops if op.param is not None)
@@ -295,7 +295,7 @@ def _local_draws(graph: Graph, block: Block) -> tuple[set[str], set[str]]:
 def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
     from .provenance import init_provenance      # cycle: provenance reads the roles
     found = init_provenance(graph)
-    local, draws = _local_draws(graph, block)
+    local, draws = local_draws(graph, block)
     means = {id(block.stream): _Mean(False, "the stream evolves with depth")}
     for op in block.ops:
         xs = [means.get(id(t), WHOLE) for t in op.inputs]
@@ -368,7 +368,7 @@ def tied_gradient_means(graph: Graph) -> dict[str, tuple[_Mean, frozenset[str]]]
     def compute():
         out, found = {}, init_provenance(graph)
         for block in blocks(graph).values():
-            means, (local, draws) = _block_means(graph, block, True), _local_draws(graph, block)
+            means, (local, draws) = _block_means(graph, block, True), local_draws(graph, block)
             for op in block.ops:
                 if op.param is not None and op.param.depth_tied:
                     out[op.output.name] = _contribution_mean(graph, block, op, means, draws, local, found)

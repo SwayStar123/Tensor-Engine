@@ -51,6 +51,8 @@ class Offset(Primitive):
             raise ValueError(f"{name}: a buffer needs its name, family and physical rank together")
         if table_value is not None and table is None:
             raise ValueError(f"{name}: table values need the table's name")
+        if value is not None and (table or buffer) is not None:
+            raise ValueError(f"{name}: an offset adds a scalar or a table, not both")
         # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)
         attrs = {k: v for k, v in (("value", value), ("table", table or buffer), ("buffer", buffer),
                                    ("buffer_family", family), ("physical_rank", physical_rank),

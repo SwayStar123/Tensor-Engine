@@ -1794,8 +1794,9 @@ ROW_SPACE_SHARE = Stated(
 
 COPY_TIE_PAIRING = Stated(
     "tied update read whole",
-    "The update of a parameter whose copies are an exact tie (`copies.ties`) is identical across them in exact "
-    "arithmetic, under `Core/Ties.lean`'s trusted hypotheses (`tied_trajectory`). Its pairing with an operand's copy "
+    "The update of a parameter with one dim on a copy axis that is an exact tie (`copies.ties`) is identical across "
+    "the copies in exact arithmetic, under `Core/Ties.lean`'s trusted hypotheses (`tied_trajectory`; over two dims it "
+    "is only c1 I + c2 11^T, read per copy). Its pairing with an operand's copy "
     "deviation is then zero but not formalised: the copy pass reads it at the whole update, an upper bound (BOUNDED, "
     "`NotMaximal`).",
 )
@@ -3484,16 +3485,16 @@ ORTHOGONAL_BLOCK_DEVIATIONS = Stated(
     "orthogonal block deviations",
     "a stream's copy deviation under mixings without a consensus contraction (a near-identity mixing) keeps every "
     "block's added deviation, transported by the later blocks' mixings; its init part takes them pairwise orthogonal "
-    "across blocks (claims.HYPER_DEVIATION_SUM): each is odd in its own block's draws (the mixing's per-copy draws, or "
-    "the branch's output weights; a coherent branch mean breaks it), which the later blocks also read through the "
-    "stream (assumed away, as the mixings' dependence on the writes is)")
+    "across blocks (claims.HYPER_DEVIATION_SUM) where each is odd in its own block's draws (checked from structure, "
+    "`Primitive.block_deviations_odd`; else read coherent), which the later blocks also read through the stream "
+    "(assumed away, as the mixings' dependence on the writes is)")
 
 FORCING_ALONG_THE_MEAN = Stated(
     "forcing along the mean",
     "a near-identity mixing's column-sum forcing moves copy k by s_k m_l along block l's input mean; a reader blind to "
     "the scale of the copies' combination (a norm after a mix over them) sees it only through m_l's part off the "
-    "read's mean, the later writes' drift of the mean times s, taken below the copies' orthogonal deviation (not "
-    "derived: it holds while the writes' summed drift is small next to the stream; `copies.projected`)")
+    "read's mean, the later writes' drift of the mean times s (`Primitive.mean_drift`: the writes summed over depth "
+    "at init, the stream's change in training; `copies.projected`), that drift read in full off the read's mean")
 
 TYPICAL_MASK_COUNTS = Stated(
     "typical masked counts",
