@@ -30,6 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import Assumptions
+from .defn import memo as structural
 from .exponents import Mono, moved, scale_context_key, search_steps_remaining
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -102,7 +103,10 @@ class _Params(torch.nn.ParameterDict):
         super().__setitem__(key.replace(".", self.DOT), value)
 
     def __getitem__(self, key):
-        return super().__getitem__(key.replace(".", self.DOT))
+        name = key.replace(".", self.DOT)
+        # Read the live registry, including any torch.func.functional_call substitutions.
+        params = self._parameters
+        return params[name] if name in params else super().__getitem__(name)
 
     def __contains__(self, key):
         return super().__contains__(key.replace(".", self.DOT))
@@ -155,8 +159,9 @@ class GraphModel(torch.nn.Module):
             for extent in op.attrs.get("physical_shape", ()):
                 validate_lineage(extent, op)
         self.base_std = dict(base_std or {})
+        ctx = self.ctx
         for op in graph.ops:
-            of(op).validate_shape(op, self.ctx)
+            of(op).validate_shape(op, ctx)
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
@@ -480,6 +485,7 @@ class GraphModel(torch.nn.Module):
         value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)
 
+    @structural.scope()    # share the initialising use's term across law, gain and layers, before unit fact recording
     def initial_params(self) -> dict[str, torch.nn.Parameter]:
         """Every stored parameter at a fresh engine init (`_init`), drawn in graph order from the global RNG; a shared
         parameter at its first use."""
@@ -632,8 +638,11 @@ class GraphModel(torch.nn.Module):
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
         w = None if op.param is None else self.used_parameter(op, layer)
-        out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
-        return out * self.op_scale[(op, layer)] if (op, layer) in self.op_scale else out
+        ctx = self.ctx
+        if layer:
+            ctx.buffer = lambda name: self.fixed_buffer(name, layer)
+        out = of(op).run(op, xs, w, ctx)
+        return out * self.op_scale[op, layer] if self.op_scale and (op, layer) in self.op_scale else out
 
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]
