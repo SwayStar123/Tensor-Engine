@@ -495,51 +495,22 @@ theorem Prog.row_zero (hU : p.unshared = true) {a i : ℕ} (hz : p.zeroVec i = t
 
 /-- A Gaussian pre-activation read at a row map whose vector and forward coordinates are their pivots times their own
     coordinates is a nonzero linear form of ξ, given positive pivots below. -/
-theorem Prog.lin (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
+theorem Prog.lin (good : p.Good) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
     (hb : b ≤ p.forward) (hba : ∀ j < b, p.gStage μ.dOut j < a) (hva : p.vecs.length ≤ a)
     (hpos : ∀ t < p.vectors μ + b, p.IsG μ t → p.zeroVec t = false → 0 < (p.denote p.zeroVec μ).pivotStar t)
     (R : (Fin a → ℝ) → ℕ → ℝ)
     (hR : ∀ ξ c, c < p.vectors μ + b → p.IsG μ c → R ξ c = (p.denote p.zeroVec μ).pivotStar c * coord ξ c) {e : Expr}
-    (he : p.atInit.gaussAt b e = true) (h0 : e.ZFree p.zeroVec) :
+    (he : e.gauss p.params.length p.vecs.length b = true) (h0 : e.ZFree p.zeroVec) :
     ∃ w : Fin a → ℝ, (∃ j, w j ≠ 0) ∧ ∀ (ξ : Fin a → ℝ) (m : ℕ → ℝ) (s : ℕ),
       (p.lower μ.dOut e).eval μ (R ξ) m s = ∑ j, w j * ξ j := by
   have hV : p.vecs.length ≤ p.vectors μ := by simp [Prog.vectors]
   have hg : ∀ j < b, p.gStage μ.dOut j = p.vectors μ + j := fun j hj => by
     simp [Prog.gStage, Prog.vectors, show j < p.forward by omega]
-  by_cases hv : ∃ i, e = .v i
-  · obtain ⟨i, rfl⟩ := hv
-    have hlive : i < p.vecs.length ∧ p.zeroVec i = false := by
-      simp only [Prog.gaussAt, Expr.leaves, Array.getElem?_map, List.getElem?_toArray, Prog.atInit] at he
-      simp only [Prog.zeroVec]
-      by_cases hi : i < p.vecs.length
-      · simpa [hi] using he
-      · simp [List.getElem?_eq_none (not_lt.mp hi)] at he
-    have hi : i < a := hlive.1.trans_le hva
-    have hvi : i < p.vectors μ := Prog.vecs_lt_vectors hlive.1
-    have hpi := hpos i (by omega) (Or.inl hvi) hlive.2
-    let j : Fin a := ⟨i, hi⟩
-    refine ⟨Pi.single j ((p.denote p.zeroVec μ).pivotStar i), ⟨j, by simp [hpi.ne']⟩, fun ξ m r => ?_⟩
-    simp [Prog.lower, Term.eval, hR ξ i (by omega) (Or.inl hvi), Pi.single_apply, coord, hi, j]
-  have hga : e.gauss p.params.length p.vecs.length b = true ∧
-      ∀ l, e.leaves p.params.length p.vecs.length b = some l → ∀ j, Expr.g j ∈ l → p.gSlot j = true := by
-    unfold Prog.gaussAt at he
-    simp only [Prog.atInit_params, Prog.atInit_vecs] at he
-    unfold Expr.gauss
-    split at he
-    · rename_i l hl
-      rw [hl]
-      obtain ⟨hnd, hs⟩ := Bool.and_eq_true_iff.mp he
-      refine ⟨hnd, fun l' hl' j hj => ?_⟩
-      obtain rfl := Option.some.inj hl'
-      simpa [Expr.key] using List.all_eq_true.mp hs (.g j) hj
-    · split at he
-      · exact absurd ⟨_, rfl⟩ hv
-      · contradiction
-  have hgj : ∀ j < b, p.gSlot j = true → p.IsG μ (p.gStage μ.dOut j) := by
+  have hgj : ∀ j < b, True → p.IsG μ (p.gStage μ.dOut j) := by
     intro j hj hs
     rw [hg j hj]
-    exact Or.inr (by simpa using hs)
-  refine Prog.gauss_lin μ.dOut hga.1 h0 (fun j => p.gSlot j = true) hga.2 (p.denote p.zeroVec μ).pivotStar hκ
+    exact Or.inr (by simpa using good.slot (hj.trans_le hb))
+  refine Prog.gauss_lin μ.dOut he h0 (fun _ => True) (fun _ _ _ _ => trivial) (p.denote p.zeroVec μ).pivotStar hκ
     (fun j hj hs => ⟨hba j hj, (hpos _ (by rw [hg j hj] <;> omega) (hgj j hj hs)
       (p.zeroVec_ge (by rw [hg j hj] <;> omega))).ne'⟩)
     (fun i hi hz => ⟨by omega, (hpos i (by omega) (Or.inl (by omega)) hz).ne'⟩)
@@ -554,18 +525,44 @@ theorem Prog.lin (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
   · exact hR _ _ (by omega) (Or.inl (by omega))
   · exact hR _ _ (by rw [hg j hj]; omega) (hgj j hj hs)
 
-/-- In an all-matrix program every Gaussian sum reads actual matrix coordinates. -/
-theorem Prog.Good.gaussAt (h : p.Good) {e : Expr} {b : ℕ} (hb : b ≤ p.forward)
-    (he : e.gauss p.params.length p.vecs.length b = true) : p.atInit.gaussAt b e = true := by
-  simp only [Prog.gaussAt, Prog.atInit_params, Prog.atInit_vecs]
-  unfold Expr.gauss at he
-  split at he
-  · rename_i l hl
-    refine Bool.and_eq_true_iff.mpr ⟨he, List.all_eq_true.mpr fun x hx => ?_⟩
-    rcases (Expr.leaves_valid hl).2 x hx with ⟨j, hj, rfl⟩ | ⟨q, _, i, _, rfl⟩
-    · simp [Expr.key, h.slot (hj.trans_le hb)]
-    · rfl
-  · contradiction
+/-- The diagonal part of the limit row, with the readout coordinates removed from its ordering. -/
+theorem Prog.support_sound (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
+    (hb : b ≤ p.forward) (hba : ∀ j < b, p.gStage μ.dOut j < a) (hva : p.vecs.length ≤ a)
+    (hpos : ∀ t < p.vectors μ + b, p.IsG μ t → p.zeroVec t = false → 0 < (p.denote p.zeroVec μ).pivotStar t)
+    (U : (Fin a → ℝ) → ℕ → ℝ)
+    (hU : ∀ ξ c, c < p.vectors μ + b → p.IsG μ c → U ξ c = (p.denote p.zeroVec μ).pivotStar c * coord ξ c)
+    (M : ℕ → ℝ) (r : ℕ) (e : Expr) :
+    Support.Holds (p.atInit.support b e) (fun j : Fin a => if j.val < p.vecs.length then j.val else j.val - μ.dOut)
+      (fun ξ => (p.lower μ.dOut e).eval μ (U ξ) M r) := by
+  let rank := fun j : Fin a => if j.val < p.vecs.length then j.val else j.val - μ.dOut
+  have coord_ok : ∀ i (hi : i < a), i < p.vectors μ + b → p.IsG μ i → p.zeroVec i = false →
+      Support.Holds (.affine (rank ⟨i, hi⟩)) rank (fun ξ => U ξ i) := by
+    intro i hi hlt hg hz
+    simp only [hU _ i hlt hg, coord, hi, dite_true]
+    exact (Support.coord_holds rank ⟨i, hi⟩).scale (hpos i hlt hg hz).ne'
+  unfold Prog.support
+  refine Prog.support_with_seed hκ U M r Support.unknown_holds (fun j => ?_) (fun i => ?_) e
+  · split
+    · rename_i h
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Prog.init_slot] at h
+      have hj := hba j h.1
+      have st : p.gStage μ.dOut j = p.vectors μ + j := by
+        simp [Prog.gStage, h.1.trans_le hb, Prog.vectors]
+      have key : rank ⟨_, hj⟩ = p.atInit.vecs.length + j := by
+        simp only [rank, st, Prog.atInit_vecs, Prog.vectors]
+        split <;> omega
+      rw [← key]
+      exact coord_ok _ hj (by rw [st]; omega) (Or.inr (by simpa [st] using h.2))
+        (p.zeroVec_ge (by rw [st]; unfold Prog.vectors; omega))
+    · exact Support.unknown_holds
+  · split
+    · rename_i h
+      have hlive : i < p.vecs.length ∧ p.zeroVec i = false := by
+        simpa [Prog.atInit, Prog.zeroVec] using h
+      have hi := hlive.1.trans_le hva
+      have hvi : i < p.vectors μ := Prog.vecs_lt_vectors hlive.1
+      simpa only [rank, hlive.1, ite_true] using coord_ok i hi (by omega) (Or.inl hvi) hlive.2
+    · exact Support.unknown_holds
 
 /-- The forward matrix and live vector pivots are positive: their inputs have positive support. -/
 theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
@@ -606,15 +603,9 @@ theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
     let s := p.vectors μ + k
     let U := fun ξ : Fin s → ℝ => coord ((p.denote p.zeroVec μ).row s ξ)
     let M := coord fun c : Fin s => pg ((p.denote p.zeroVec μ).star s) 4 c c
-    have hline : ∀ x, p.atInit.gaussAt k x = true → x.ZFree p.zeroVec →
-        Support.Holds .affine (fun ξ => (p.lower μ.dOut x).eval μ (U ξ) M 0) := by
-      intro x hx hx0
-      obtain ⟨w, hw, hev⟩ := Prog.lin hκ hk.le hba
-        (Nat.le_add_right_of_le (Nat.le_add_right _ _)) (fun t ht => ih t ht (by omega))
-        U (fun ξ c hlt hg => p.denote_own hU (by omega) hg ξ) hx hx0
-      simp only [hev]
-      exact Support.affine_holds hw
-    have hp := Prog.support_sound hκ U M 0 hline _ (Expr.zfree_init p.zeroVec p.instrs[k].input)
+    have hp := Prog.support_sound hκ hk.le hba
+      (Nat.le_add_right_of_le (Nat.le_add_right _ _)) (fun t ht => ih t ht (by omega))
+      U (fun ξ c hlt hg => p.denote_own hU (by omega) hg ξ) M 0 (p.instrs[k].input.init p.zeroVec)
     refine lt_of_lt_of_eq (hp.integral_pos hpre.2 hc) (integral_congr_ae (ae_of_all _ fun ξ => ?_))
     dsimp only
     rw [Prog.lower_init (u := U ξ) μ μ.dOut (fun i hi => Prog.row_zero hU hi ξ)]
@@ -632,12 +623,8 @@ theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.atInit.gaussFwd = tr
     (he : e.reluAll (fun x => (p.atInit.support b x).ae) = true) (h0 : e.ZFree p.zeroVec) (M : ℕ → ℝ)
     (r : ℕ) : ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut e).Kinked μ (U ξ) M r := by
   refine Prog.ae_not_kinked_expr μ.dOut U M r (fun x hx hx0 => ?_) e h0 he
-  refine (Prog.support_sound hκ U M r ?_ x hx0).nz hx
-  intro y hy hy0
-  obtain ⟨w, hw, hev⟩ := Prog.lin hκ hb hba hva (fun t ht => Prog.pivot_pos hU hG hκ t (by omega))
-    U (fun ξ c hc => hU' ξ c (by omega)) hy hy0
-  simp only [hev]
-  exact Support.affine_holds hw
+  exact (Prog.support_sound hκ hb hba hva (fun t ht => Prog.pivot_pos hU hG hκ t (by omega))
+    U (fun ξ c hc => hU' ξ c (by omega)) M r x).nz hx
 
 /-- A backward stage is its instruction's G-var. -/
 theorem Prog.bwd_stage (hU : p.unshared = true) (hp : p.plain = true) {a : ℕ} (h1 : p.vectors μ + p.forward + μ.dOut ≤ a)

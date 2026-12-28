@@ -76,8 +76,8 @@ theorem Prog.lin0 (hg : p.Good) (hU : p.unshared = true) (hG : p.atInit.gaussFwd
   have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
     p.tape_length (z := p.zeroVec) μ.dOut (Prog.unshared_forward hU)
   have hF := Prog.unshared_forward hU
-  refine Prog.lin hκ le_rfl (fun j hj => ?_) ?_ (Prog.pivot_pos hU hG hκ) _
-    (fun ξ c hc ha => p.trained_own hU hc ha ξ) (hg.gaussAt le_rfl hx) h0
+  refine Prog.lin hg hκ le_rfl (fun j hj => ?_) ?_ (Prog.pivot_pos hU hG hκ) _
+    (fun ξ c hc ha => p.trained_own hU hc ha ξ) hx h0
   · simp only [Prog.gStage, hj, ite_true]
     omega
   · omega

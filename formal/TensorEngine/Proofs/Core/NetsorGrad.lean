@@ -25,7 +25,7 @@ theorem gradLift_row {c : Cert} (hl : p.chainGauge = true) (hc : compile c = .ok
   obtain ⟨⟨hp, hh⟩, hro⟩ := hl
   rcases hpar : g.param with _ | q
   · simp [hpar] at hm
-  simp only [hpar, Bool.and_eq_true, Bool.or_eq_true, List.contains_iff_mem] at hm
+  simp only [hpar, Bool.and_eq_true, members_eq, List.contains_iff_mem, List.mem_append] at hm
   obtain ⟨hq, hany⟩ := hm
   rcases hfind' : p.atInit.rows.find? (fun r => r.tensor == g.out && r.backward) with _ | r'
   · simp [hfind'] at hany
@@ -53,7 +53,7 @@ theorem gradLimitOps_lift_bounded {c : Cert} (hc : compile c = .ok p) {i : ℕ}
 theorem Prog.seedMarked_row {g : GOp} (h : p.seedMarked g = true) :
     ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
       p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r ∧
-      (r.expr.init p.zeroVec).support (fun _ => false) p.params.length .diffuse = .diffuse := by
+      (r.expr.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse = .diffuse := by
   simp only [Prog.seedMarked, Bool.and_eq_true, Prog.findRow_true] at h
   obtain ⟨hq, hr⟩ := h
   obtain ⟨q, hq, hm⟩ := (Option.any_eq_true _ _).mp hq
@@ -63,7 +63,7 @@ theorem Prog.seedMarked_row {g : GOp} (h : p.seedMarked g = true) :
 
 theorem Prog.seed_cv (hU : p.unshared = true) (hK : p.atInit.kinkFree = true) {t : String} {r : Row}
     (hfind : p.rows.find? (fun r => r.tensor == t && r.backward) = some r)
-    (he : (r.expr.init p.zeroVec).support (fun _ => false) p.params.length .diffuse = .diffuse)
+    (he : (r.expr.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse = .diffuse)
     (μ : Model) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hne : ∀ v, ∃ i, μ.loss v i ≠ 0)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ L : ℝ, 0 < L ∧ CvI I (matsLaw (p.matrices μ))
@@ -85,12 +85,12 @@ theorem Prog.seed_cv (hU : p.unshared = true) (hK : p.atInit.kinkFree = true) {t
     let S := p.denote p.zeroVec μ
     let m := coord fun b : Fin (S.K + 1) => S.mstar b
     let U := fun ξ : Fin S.K → ℝ => coord (S.row S.K ξ)
-    have hs : Support.Holds .diffuse (fun ξ => (p.lower μ.dOut .seed).eval μ (U ξ) m 0) := by
+    have hs : Support.Holds .diffuse Fin.val (fun ξ => (p.lower μ.dOut .seed).eval μ (U ξ) m 0) := by
       refine fun _ => ⟨hlead.1, ?_⟩
       rw [ae_iff]
       simpa only [not_not] using NonSmooth.stdPi_zero_null_of_affine j hlead.1.1 hlead.2
-    have h := Prog.support_with_seed (p := p) (gaussian := fun _ => false) hκ U m 0 hs
-      (fun _ h => by contradiction) _ (Expr.zfree_init _ r.expr)
+    have h := Prog.support_with_seed (p := p) (g := fun _ => .unknown) (v := fun _ => .unknown) hκ U m 0 hs
+      (fun _ => Support.unknown_holds) (fun _ => Support.unknown_holds) (r.expr.init p.zeroVec)
     rw [he] at h
     refine lt_of_lt_of_eq (h.integral_pos rfl one_ne_zero) (integral_congr_ae (ae_of_all _ fun ξ => ?_))
     simp only [one_mul, Prog.rowMap, Prog.lower_init (u := U ξ) μ μ.dOut
@@ -172,7 +172,7 @@ theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List S
         exact ⟨q, r, hq, hqm, hf⟩
     simp only [Prog.gradTie, Bool.and_eq_true] at ht
     obtain ⟨⟨htie, hrd⟩, hch⟩ := ht
-    rw [rowOf_true, hfind, Option.map_some, Option.any_some] at hch
+    rw [Prog.findRow_true, hfind, Option.any_some] at hch
     obtain ⟨f, hf, hfe⟩ := bwdForm_eval hc htie (readsFrom_sound hrd) hfind (chainRow_sound hch)
     have he : (withLimit c).1.ops[j] = g := by simpa [withLimit, hgj] using (List.getElem?_eq_getElem hj).symm
     refine ⟨j, (Option.some.inj hg).symm, by simpa [Cert.statedFor, wholePremises, withLimit] using hs,

@@ -207,11 +207,11 @@ theorem Prog.cot_pos (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + �
     have hba : ∀ j < p.forward, p.gStage μ.dOut j < s := fun j hj => by
       simp only [Prog.gStage, if_pos hj, Prog.vectors] at hs ⊢
       omega
-    obtain ⟨w, hw, hev⟩ := Prog.lin (a := s) h.kappa le_rfl hba
+    obtain ⟨w, hw, hev⟩ := Prog.lin (a := s) h.good h.kappa le_rfl hba
       (by simp only [Prog.vectors] at hs; omega)
       (Prog.pivot_pos h.unshared h.gaussFwd h.kappa) (fun ξ c => coord ((p.denote p.zeroVec μ).row s ξ) c)
       (fun ξ c hc hg => p.denote_own h.unshared hc hg ξ) (e := x)
-      (h.good.gaussAt le_rfl (by simpa [Expr.gauss] using he.2)) h0.2
+      (by simpa [Expr.gauss] using he.2) h0.2
     have := Lead.vjp_pos ht k hw hc
     simpa only [Prog.lower, Term.eval, hev] using this
   | _ =>

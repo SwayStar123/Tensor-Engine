@@ -466,6 +466,7 @@ theorem Prog.kinkFree_refuses :
     ({ vecs := ["v"], params := ["v"],
        rows := [{ tensor := "x", backward := true, expr := .vjp .relu .seed (.act .tanh (.mul (.c 0) (.v 0))) }] } :
       Prog).kinkFree = false := by
+  simp only [Prog.kinkFree, Prog.support, Prog.zeroVec, members_fun]
   rfl
 
 /-- `Prog.trainKinkFresh`'s planted refusal, on a `kinkFree` program: the relu VJP's column has no gradient row. -/
@@ -473,7 +474,8 @@ theorem Prog.trainKinkFresh_refuses :
     let p : Prog :=
       { vecs := ["v"], params := ["v"],
         rows := [{ tensor := "x", backward := true, expr := .vjp .relu .seed (.mul (.c 0) (.v 0)) }] }
-    p.kinkFree = true ∧ p.trainKinkFresh = false :=
-  ⟨rfl, rfl⟩
+    p.kinkFree = true ∧ p.trainKinkFresh = false := by
+  simp only [Prog.kinkFree, Prog.support, Prog.trainKinkFresh, Prog.zeroVec, members_fun]
+  exact ⟨rfl, rfl⟩
 
 end TensorEngine.Core.Netsor

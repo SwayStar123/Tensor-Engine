@@ -107,16 +107,10 @@ def Prog.bwdHom (p : Prog) (j : Nat) : Bool :=
 termination_by j
 decreasing_by omega
 
-/-- Rows sharing a hash bucket keep their original order. Lookup still compares full keys. -/
-def rowBucket (n : Nat) (name : String) : Nat := (hash name).toNat % (n + 1)
-
-def rowBuckets (n : Nat) (rows : List Row) : Array (List Row) :=
-  rows.foldr (fun r a => a.modify (rowBucket n r.tensor) (r :: ·)) (Array.replicate (n + 1) [])
-
 def Prog.findRow (p : Prog) : String → Bool → Option Row :=
   let n := p.rows.length
-  let a := rowBuckets n p.rows
-  fun name bw => (a[rowBucket n name]?.getD []).find? fun r => r.tensor == name && r.backward == bw
+  let a := buckets Row.tensor n p.rows
+  fun name bw => (a[bucket n name]?.getD []).find? fun r => r.tensor == name && r.backward == bw
 
 /-- The row an op returns to its input in a backward call, when it is the op's own matrix's transposed G-var or the
     readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale
@@ -143,9 +137,10 @@ def Prog.homRow (p : Prog) (e : Expr) : Bool :=
     The separate rule-form tie checks that the chain has the compiled readout's scale. -/
 def Prog.seedMarked (p : Prog) : GOp → Bool :=
   let rows := p.findRow
-  fun g => g.param.any (fun q => p.mats.contains q || p.vecs.contains q) &&
+  let drawn := members (p.mats ++ p.vecs)
+  fun g => g.param.any drawn &&
     ((rows g.out true).map Row.expr).any fun e =>
-      (e.init p.zeroVec).support (fun _ => false) p.params.length .diffuse == .diffuse
+      (e.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse == .diffuse
 
 /-- The extra premise for the bounded-logits lift: exact scaling of a moment-free
     chain, including its readout. The direct seed at init does not need this premise. -/
@@ -155,8 +150,9 @@ def Prog.chainGauge (p : Prog) : Bool :=
 /-- A drawn parameter's output gradient on a homogeneous chain. -/
 def Prog.gradMarked (p : Prog) : GOp → Bool :=
   let rows := p.findRow
+  let drawn := members (p.mats ++ p.vecs)
   fun g => match g.param with
-  | some q => (p.mats.contains q || p.vecs.contains q) &&
+  | some q => drawn q &&
     (rows g.out true).any (p.homRow ·.expr)
   | none => false
 
@@ -245,8 +241,10 @@ def Expr.chainRow (ok : Nat → Bool) : Expr → Bool
 
 /-- The row tie at op `g`'s output gradient: `Prog.tie` holds, every backward call downstream of `g.out` reads
     (`readsFrom`) and its gradient row is a chain, so its rules' form is its base constants' gauges (`bwdForm_eval`). -/
-def Prog.gradTie (p : Prog) (c : Cert) (g : GOp) : Bool :=
-  p.tie c && readsFrom c g.out && (p.rowOf g.out true).any (·.chainRow p.bwdOk)
+def Prog.gradTie (p : Prog) (c : Cert) : GOp → Bool :=
+  let tied := p.tie c
+  let rows := p.findRow
+  fun g => tied && readsFrom c g.out && (rows g.out true).any (·.expr.chainRow p.bwdOk)
 
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
     core shows its premises) and the gradient mask (a homogeneous chain or direct seed, with `Prog.gradTie`), each with why it
@@ -261,7 +259,8 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
       let mask := (List.range c.ops.length).map fun i =>
         marks[i]?.getD false && !(independent[i]?.getD false)
       let grads := p.limitOps c .gradient
-      let grad := grads.zipWith (· && p.gradTie c ·) c.ops
+      let tied := p.gradTie c
+      let grad := grads.zipWith (· && tied ·) c.ops
       { mask, why := p.atInit.forwardWhy mask,
         grad, gradWhy := if grad.any id then ""
           else if grads.any id then "no init gradient the master theorem reads is tied to its rules' form"

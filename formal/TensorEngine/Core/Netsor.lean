@@ -76,8 +76,22 @@ deriving BEq, Repr
 
 abbrev Refusal := String
 
+/-- The order inside a bucket is the original order; lookup compares full keys. -/
+def bucket (n : Nat) (name : String) : Nat := (hash name).toNat % (n + 1)
+
+def buckets {α : Type} (key : α → String) (n : Nat) (xs : List α) : Array (List α) :=
+  xs.foldr (fun x a => a.modify (bucket n (key x)) (x :: ·)) (Array.replicate (n + 1) [])
+
+def members (xs : List String) : String → Bool :=
+  let n := xs.length
+  let a := buckets id n xs
+  fun name => (a[bucket n name]?.getD []).contains name
+
 /-- Initial vector `i` starts at zero: its init row is the constant 0, not a draw. -/
-def Prog.zeroVec (p : Prog) (i : Nat) : Bool := (p.vecs[i]?).any p.zvecs.contains
+def Prog.zeroVec (p : Prog) : Nat → Bool :=
+  let zero := members p.zvecs
+  let vecs := p.vecs.toArray
+  fun i => vecs[i]?.any zero
 
 /-- `e` is a column of an initial vector `z` marks. -/
 def Expr.zcol (z : Nat → Bool) : Expr → Bool
@@ -226,22 +240,11 @@ def Prog.gSlot (p : Prog) : Nat → Bool :=
   let slots := p.instrs.toArray
   fun j => slots[j]?.any (!·.mom)
 
-/-- A live column or a nondegenerate Gaussian sum whose G-vars point to actual matrix instructions. -/
-def Prog.gaussAt (p : Prog) : Nat → Expr → Bool :=
-  let slot := p.gSlot
-  let nv := p.vecs.length
-  let np := p.params.length
-  let live := p.vecs.toArray.map fun v => !p.zvecs.contains v
-  fun b e => match e.leaves np nv b with
-  | some l => decide (l.map Expr.key).Nodup && l.all fun x => x.key.1 || slot x.key.2
-  | none => match e with
-    | .v i => live[i]?.getD false
-    | _ => false
-
-/-- At fixed moments: a constant, nonzero constant, continuous row affine in a coordinate,
-    a.s. nonzero row, or row nonzero on positive measure. -/
+/-- Fixed moments: constants, nonzero constants, rows with a leading coordinate,
+    almost surely nonzero rows and rows nonzero on positive measure. A leading row
+    has nonzero slope in its last coordinate and ignores all later coordinates. -/
 inductive Support
-  | unknown | fixed | unit | affine | diffuse | live
+  | unknown | fixed | unit | affine (last : Nat) | diffuse | live
 deriving DecidableEq
 
 def Support.scalar : Support → Bool
@@ -249,15 +252,18 @@ def Support.scalar : Support → Bool
   | _ => false
 
 def Support.ae : Support → Bool
-  | .unit | .affine | .diffuse => true
+  | .unit | .affine _ | .diffuse => true
   | _ => false
 
 def Support.positive (x : Support) : Bool := x.ae || x == .live
 
+/-- At unequal leading coordinates the higher slope survives the sum. -/
 def Support.add (x y : Support) : Support :=
-  if x.scalar && y.scalar then .fixed
-  else if x.scalar && y == .affine || y.scalar && x == .affine then .affine
-  else .unknown
+  if x.scalar && y.scalar then .fixed else
+  match x, y with
+  | .affine i, .affine j => if i < j then .affine j else if j < i then .affine i else .unknown
+  | .affine i, s | s, .affine i => if s.scalar then .affine i else .unknown
+  | _, _ => .unknown
 
 def Support.mul (x y : Support) : Support :=
   if x == .unit then y
@@ -267,37 +273,38 @@ def Support.mul (x y : Support) : Support :=
   else if x.ae && y.positive || y.ae && x.positive then .live
   else .unknown
 
-/-- A pending sum (`none`) is tested for distinct Gaussian leaves only at its root. -/
-def resolve (gaussian : Expr → Bool) (x : Expr) : Option Support → Support
-  | none => if gaussian x then .affine else .unknown
-  | some s => s
+def Support.act : Support → Support
+  | .affine _ => .live
+  | .unit | .fixed => .fixed
+  | _ => .unknown
 
-def Expr.summary (gaussian : Expr → Bool) (np : Nat) (seedLaw : Support) : Expr → Option Support
-  | .lit q => some (if q = 0 then .fixed else .unit)
-  | .c q => some (if q < np then .unit else .fixed)
-  | .mom _ => some .fixed
-  | .seed => some seedLaw
-  | .g _ => none
-  | .v i => some (if gaussian (.v i) then .affine else .unknown)
-  | .map _ e => some (if (resolve gaussian e (e.summary gaussian np seedLaw)).scalar then .unit else .unknown)
-  | .act _ e => some (if resolve gaussian e (e.summary gaussian np seedLaw) == .affine then .live else .unknown)
-  | .add x y =>
-    let l := x.summary gaussian np seedLaw
-    let r := y.summary gaussian np seedLaw
-    if l.isNone && r.isNone then none else some ((resolve gaussian x l).add (resolve gaussian y r))
-  | .mul x y =>
-    if gaussian (.mul x y) then none else
-      some ((resolve gaussian x (x.summary gaussian np seedLaw)).mul (resolve gaussian y (y.summary gaussian np seedLaw)))
-  | .vjp .. => some .unknown
+/-- A binary node can reuse its first operand's answer when its two arguments
+    coincide. Pointer equality can witness equality; it never witnesses inequality. -/
+def Expr.both (op : Support → Support → Support) (x y : Expr) (a : Support) (b : Unit → Support) : Support :=
+  @ite _ (x = y) (withPtrEqDecEq x y (fun _ => inferInstance)) (op a a) (op a (b ()))
 
-/-- Propagate support at arbitrary deterministic moments, including translations and scalar gains. -/
-def Expr.support (gaussian : Expr → Bool) (np : Nat) (seedLaw : Support) (x : Expr) : Support :=
-  resolve gaussian x (x.summary gaussian np seedLaw)
+/-- Support at arbitrary deterministic moments, with the law of each input coordinate. -/
+def Expr.support (g v : Nat → Support) (np : Nat) (seedLaw : Support) : Expr → Support
+  | .lit q => if q = 0 then .fixed else .unit
+  | .c q => if q < np then .unit else .fixed
+  | .mom _ => .fixed
+  | .seed => seedLaw
+  | .g j => g j
+  | .v i => v i
+  | .map _ e => if (e.support g v np seedLaw).scalar then .unit else .unknown
+  | .act _ e => (e.support g v np seedLaw).act
+  | .add x y => both Support.add x y (x.support g v np seedLaw) fun _ => y.support g v np seedLaw
+  | .mul x y => both Support.mul x y (x.support g v np seedLaw) fun _ => y.support g v np seedLaw
+  | .vjp .. => .unknown
 
+/-- The order on hidden coordinates omits the readout rows, so it is independent of loss width. -/
 def Prog.support (p : Prog) : Nat → Expr → Support :=
-  let gaussian := p.gaussAt
+  let slots := p.gSlot
+  let nv := p.vecs.length
   let np := p.params.length
-  fun b x => x.support (gaussian b) np .unknown
+  let zero := p.zeroVec
+  fun b => Expr.support (fun j => if j < b && slots j then .affine (nv + j) else .unknown)
+    (fun i => if i < nv && !zero i then .affine i else .unknown) np .unknown
 
 /-- Every forward matrix multiplies a row of positive support through a parameter's scale.
     A moment has no scale and no pivot to certify. -/

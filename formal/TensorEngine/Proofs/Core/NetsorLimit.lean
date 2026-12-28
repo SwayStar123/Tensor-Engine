@@ -345,16 +345,14 @@ theorem Prog.forward_ms_pos {p : Prog} {μ : Model} (hU : p.unshared = true) (hG
   have hg : p.IsG μ (p.vectors μ + j) := Or.inr (by simpa using hslot)
   have hpos := Prog.pivot_pos hU hG hκ _ hs hg (p.zeroVec_ge (by unfold Prog.vectors; omega))
   set k0 : Fin (p.denote p.zeroVec μ).K := ⟨_, hK⟩
-  set c := (p.denote p.zeroVec μ).pivotStar (p.vectors μ + j)
-  have key : ∀ ξ : Fin (p.denote p.zeroVec μ).K → ℝ, coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) (p.gStage μ.dOut j) ^ 2 =
-      (c * ∑ k, (Pi.single k0 1 : Fin (p.denote p.zeroVec μ).K → ℝ) k * ξ k) *
-        (c * ∑ k, (Pi.single k0 1 : Fin (p.denote p.zeroVec μ).K → ℝ) k * ξ k) := by
+  have key : ∀ ξ : Fin (p.denote p.zeroVec μ).K → ℝ,
+      coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) (p.gStage μ.dOut j) =
+        (p.denote p.zeroVec μ).pivotStar (p.vectors μ + j) * ξ k0 := by
     intro ξ
     rw [hst, Spec.coord_row _ (Prog.fresh hU hs hg)]
-    simp [coord, hK, sq, Pi.single_apply, k0]
-    rfl
-  simp only [key]
-  exact (Support.affine_holds (w := Pi.single k0 1) ⟨k0, by simp⟩).integral_pos rfl hpos.ne'
+    simp [coord, hK, k0]
+  simp only [key, sq]
+  exact (Support.coord_holds Fin.val k0).integral_pos rfl hpos.ne'
 
 /-- The compiled value of a forward tensor is its row's map, at the first row for it. -/
 theorem Prog.val_forward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : String) (x : Fin n) {r : Row}
@@ -367,21 +365,10 @@ theorem Prog.val_forward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Stri
   rw [e, h]
   rfl
 
-/-- A bucket contains exactly the rows with this hash index, in listing order. -/
-theorem rowBuckets_get (n : ℕ) (rows : List Row) (t : String) :
-    (rowBuckets n rows)[rowBucket n t]? =
-      some (rows.filter fun r => rowBucket n r.tensor == rowBucket n t) := by
-  induction rows with
-  | nil => simp [rowBuckets, Array.getElem?_replicate, rowBucket, Nat.mod_lt _ (Nat.succ_pos _)]
-  | cons r rs ih =>
-    simp only [rowBuckets, List.foldr_cons, Array.getElem?_modify] at ih ⊢
-    rw [ih]
-    by_cases h : rowBucket n r.tensor = rowBucket n t <;> simp [h]
-
 /-- A collision cannot change which row is first for a tensor and pass. -/
 theorem Prog.findRow_eq (p : Prog) (t : String) (bw : Bool) :
     p.findRow t bw = p.rows.find? (fun r => r.tensor == t && r.backward == bw) := by
-  simp only [Prog.findRow, rowBuckets_get, Option.getD_some, List.find?_filter]
+  simp only [Prog.findRow, buckets_get, Option.getD_some, List.find?_filter]
   congr 1
   funext r
   by_cases h : r.tensor = t <;> simp [h]
