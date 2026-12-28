@@ -28,7 +28,8 @@ theorem Expr.facK_atoms (e : ℕ → ℝ) {tg : ℕ → ℝ} {ta : ℕ → List 
   | .v _ | .c _ | .add _ _ | .seed | .lit _ | .mom _ | .map .. => by simp [Expr.facK, Expr.atoms]
   | .act _ x => by simpa [Expr.facK, Expr.atoms] using Expr.facK_atoms e h x
   | .vjp _ dy _ => by simpa [Expr.facK, Expr.atoms] using Expr.facK_atoms e h dy
-  | .mul a b => by cases a <;> cases b <;> simp [Expr.facK, Expr.atoms]
+  | .mul a b => by
+    simp only [Expr.facK, Expr.atoms, List.map_append, List.prod_append, Expr.facK_atoms e h a, Expr.facK_atoms e h b]
 
 /-- `Prog.gainK` is the product of `Prog.gainAtoms`' factors. -/
 theorem Prog.gainK_atoms (p : Prog) (e : ℕ → ℝ) (j : ℕ) : p.gainK e j = ((p.gainAtoms j).map e).prod := by
