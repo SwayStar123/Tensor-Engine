@@ -363,6 +363,8 @@ def carryLead (size : Nat) (fetch : String → Option Op) (fresh : String → Li
   return (path, seed)
 
 structure Cache where
+  fetch : ByName (Option Op)
+  fresh : ByName (List String → Bool)
   norm : ByName (Option NormAt)
   table : ByName (Option Bool)
   stream : ByName (Option Lead)
@@ -374,7 +376,7 @@ def carried (a : Analysis) (ops : List Op) (cs : List Carry) : Cache :=
   let stream := index (cs.flatMap fun c => match carryLead ops.length fetch fresh table c with
     | none => []
     | some (path, seed) => path.map fun t => (t, c.output, [seed]))
-  ⟨norms ops, table, stream⟩
+  ⟨fetch, fresh, norms ops, table, stream⟩
 
 def normSource (cache : Cache) (m : MapAt) (h : String) : Option String := do
   let n ← cache.norm h
@@ -389,13 +391,22 @@ def streamLead (cache : Cache) (m : MapAt) (h : String) : Option Lead :=
 def fixedSupport (cache : Cache) (m : MapAt) (h : String) : Bool :=
   cache.table h == some true || (normSource cache m h).any fun x => cache.table x == some true
 
+/-- The extra growing-count case uses direct map outputs only. Fixed counts retain
+    their existing exact-carry walk. -/
+def valueMap (ops : List Op) (cs : List Carry) (cache : Cache) (o : Op) (v : String) : Option MapAt := do
+  if o.data.sizes[0]? == some Exp.one then mapBehind ops cs v else
+    let w ← cache.fetch v
+    let some [Role.map axes kept] := w.declared | none
+    guard w.node.stream.isNone
+    return ⟨w, axes, kept⟩
+
 /-- Evidence for the lower side. An empty inner option needs no scale test. -/
 def bothSides (a : Analysis) (ops : List Op) (cs : List Carry) (cache : Cache)
     (o : Op) (w : String) : Option (Option Lead) := do
-  let m ← mapBehind ops cs (← o.node.ins[1]?)
+  let m ← valueMap ops cs cache o (← o.node.ins[1]?)
   let p ← m.op.node.param
   let h ← m.op.node.ins[0]?
-  guard (a.fresh m.op.node p && a.fresh { o.node with ins := [w] } p)
+  guard (cache.fresh p m.op.node.ins && cache.fresh p [w])
   if o.data.sizes[0]? != some Exp.one then
     guard (fixedSupport cache m h)
     return none
