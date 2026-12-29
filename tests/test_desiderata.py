@@ -440,10 +440,10 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 
 
-@pytest.mark.parametrize("gain", [ONE, Mono.of(width=-1)])
+@pytest.mark.parametrize("gain", [ONE, Mono.of(width=-1, depth=-1)])
 def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch):
     """The map's n^-1 init witnesses only gain/n. Its unit update passes through a Lipschitz bound, so the read
-    might reach gain. At unit gain this is open; after division by n even the upper bound cannot reach one."""
+    might reach gain. At unit gain this is open; after division by nL even the upper bound cannot reach one."""
     g = Graph()
     x = g.linear(g.input("x", g.dim("in")), g.dim("n", width=1), "map")
     t = g.scale(g.act(x, "silu", "smooth"), gain, "scaled")
@@ -461,6 +461,7 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
         assert "unwitnessed" in stated.line and premise.name not in _decisions(d)
     else:
         assert d.unmet()["nondegenerate"] == {read: gain}
+        assert set(d.desiderata_conflicts) == {"width=1", "depth=1", "depth=1, width=1"}
         assert _decisions(d)[premise.name].outcome is Decision.FAILED
         conflict = d.desiderata_conflicts["width=1"].conflict
         assert d.desiderata_conflicts["width=1"].conditional
@@ -473,6 +474,20 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
         fallback = derive_for(g, ADAM, d.assumptions, init={"map": small})
     assert core.UNAVAILABLE in fallback.stated and _same_rules(d, fallback)
     assert fallback.unmet() == d.unmet() and _decisions(fallback) == _decisions(d)
+
+
+def test_without_the_core_witness_search_cannot_promote_a_held_read_or_placement(monkeypatch):
+    from tests.test_tied_head_gauge import shared_free
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(solve.CoreUnavailableWarning):
+        d = derive_for(tied_roundtrip(), ADAM)
+    assert core.UNAVAILABLE in d.stated and d.params["W"].sigma == Mono.of(width=-1)
+    assert d.enforced == {"non_lazy": ("width",)}
+    with pytest.warns(solve.CoreUnavailableWarning), pytest.raises(DerivationError, match="verified core unavailable"):
+        derive_for(readout_into_stack(), ADAM)
+    for scale in (None, ONE):
+        with pytest.raises(ValueError, match="keys are restricted upstream .*verified core unavailable"):
+            shared_free(scale)
 
 
 def test_partial_reads_through_user_gates_and_scale_respellings():
