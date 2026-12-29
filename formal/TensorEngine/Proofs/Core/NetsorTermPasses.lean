@@ -1469,6 +1469,11 @@ theorem compile_packed {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GOp} 
       simp [outCoord, labelWith_oneOf (by decide) h.1, show s.f = f by rfl, hne']
     · simp [hu] at hi
 
+/-- At the solved point the network equations use exactly the model of the row limits. -/
+theorem modelAt_solved (c : Cert) (p : Prog) (μ : Model) (n : ℕ) :
+    modelAt c p μ (solved c) n = μ := by
+  simp [modelAt, Model.scaleκ, Model.rescale, gaugeGain]
+
 /-- A factorisation of a term's rows, with an inverse on the input, output and readout coordinates
     queried by the network equations. These are index conditions only. -/
 structure Layout (c : Cert) (g : GOp) (t : Valued) (E : Env ℝ) where
@@ -1561,7 +1566,7 @@ end Network
 /-- A single digit signature per growing dimension; every known total equals one base width.
     Zero is the wire's unknown-size sentinel. -/
 theorem compile_fans {c : Cert} {p : Prog} (hc : compile c = .ok p) :
-    ∃ (digits : String → List String) (base : ℕ), ∀ x ∈ featureFans c,
+    ∃ (digits : String → List Term.Size) (base : ℕ), ∀ x ∈ featureFans c,
       x.digits = digits x.dim ∧ (x.base ≠ 0 → x.base = base) := by
   obtain ⟨_, _, _, _, _, _, h, -⟩ := compile_spec hc
   let xs := featureFans c

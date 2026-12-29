@@ -397,7 +397,9 @@ theorem packed_witness {t : Valued} {raw : ℕ → Option Ax} {f : ℕ}
           rw [size, Array.size_replicate]
         rw [← le]
         exact (Array.getElem?_eq_some_iff.mp hx).1
-      refine ⟨w, fun he => by subst w; simp [hf] at hw, ⟨hen, ?_⟩, by simp [hwlt, packedAxis, hw]⟩
+      refine ⟨w, fun he => by subst w; simp [hf] at hw, ⟨hen, ?_⟩, ?_⟩
+      swap
+      · cases hsize : (labelOf t.term w).extent <;> simp [hwlt, packedAxis, hw, hsize]
       intro i ls hi
       let labels := fun i : ℕ × Bool => if i.2 then match t.nd i.1 with
         | .red _ over .. => over
@@ -418,7 +420,7 @@ theorem packed_witness {t : Valued} {raw : ℕ → Option Ax} {f : ℕ}
         fun l => ⟨fun ⟨ls', hh, hm⟩ => unique ls' hh ▸ hm, fun hm => ⟨ls, hi, hm⟩⟩
       rw [← exists_mem f, ← exists_mem w, ← incidence t f hfl, ← incidence t w hwlt,
         Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?, heq]
-    · cases hp
+    · split at hp <;> simp at hp
   · cases hp
 
 /-- Move a program row coordinate to its two digits. -/

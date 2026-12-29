@@ -81,11 +81,13 @@ def companions (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) :
 
 /-- Fixed digits packed with a width have canonical extent one: the growing digit carries the
     entire product. `Split` transports values and cotangents to arbitrary factorisations. -/
-def packedAxis (raw : Nat → Option Ax) (uses : Array Incidence) (mate : Nat → Option Nat)
+def packedAxis (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) (mate : Nat → Option Nat)
     (enabled : Bool) (l : Nat) : Option Ax :=
   if raw l == some .fixed && enabled && (mate l).any fun w =>
       raw w == some .width && uses[w]?.isSome && uses[w]? == uses[l]? then some .unit
-  else raw l
+  else match (labelOf t.term l).extent with
+    | .lit _ => if raw l == some .fixed then none else raw l
+    | _ => raw l
 
 /-- Prepare label roles once per term, not once per use in the two sweeps. -/
 def roles (c : Cert) (g : GOp) (D : String) (t : Valued) : Array (Option Ax) :=
@@ -93,6 +95,8 @@ def roles (c : Cert) (g : GOp) (D : String) (t : Valued) : Array (Option Ax) :=
   t.term.labels.mapIdx fun l lab =>
     match lab.sort, lab.extent, sizes.getD l none with
     | .batch, _, _ | .position, _, _ => some .unit
+    | .feature, .lit k, some e =>
+      if k > 0 && k.toNat == lab.base && along c e == some 0 then some .fixed else none
     | .feature, .dim _, some e =>
       if e == [(D, 1)] then some .width else if along c e == some 0 then some .fixed else none
     | _, _, _ => none
@@ -100,7 +104,7 @@ def roles (c : Cert) (g : GOp) (D : String) (t : Valued) : Array (Option Ax) :=
 def axes (t : Valued) (raw : Nat → Option Ax) : Prepared (Nat → Option Ax) :=
   let uses := occurrences t
   let table := (Array.range t.term.labels.size).map
-    (packedAxis raw uses (companions t raw uses).read (packable t))
+    (packedAxis t raw uses (companions t raw uses).read (packable t))
   ⟨fun l => table.getD l none⟩
 
 @[macro_inline] def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) : Nat → Option Ax :=
@@ -946,7 +950,7 @@ def Prog.stepsAll (c : Cert) (p : Prog)
 /-- A feature dimension's fixed companions and the total fan size when declared (zero otherwise). -/
 structure Fan where
   dim : String
-  digits : List String
+  digits : List Size
   base : Nat
 
 def featureFans (c : Cert) : List Fan :=
@@ -958,9 +962,7 @@ def featureFans (c : Cert) : List Fan :=
       let [w] := ls.filter (raw.getD · none == some .width) | none
       let .dim d := (labelOf t.term w).extent | none
       let fs := ls.filter fun l => raw.getD l none == some .fixed && ax l == some .unit
-      let digits ← fs.mapM fun l => match (labelOf t.term l).extent with
-        | .dim name => some name
-        | _ => none
+      let digits := fs.map fun l => (labelOf t.term l).extent
       return ⟨d, digits, (w :: fs).foldl (fun n l => n * (labelOf t.term l).base) 1⟩
 
 /-- Every occurrence of a growing dimension uses the same fixed digits, and declared totals
