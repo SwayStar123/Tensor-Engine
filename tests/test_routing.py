@@ -2244,10 +2244,10 @@ def _detached_router(nondegenerate):
     """A router reading a detached h = A x (x a scalar 1) that a second loss input moves: h and the route over 8 frozen
     distinct member values, k = 2, along width only."""
     g = Graph(positions=Mono.of(positions=1))
-    one, d = g.dim("one", base_size=1), g.dim("d", width=1)
+    one, hidden = g.dim("one", base_size=1), g.dim("d", width=1)
     experts = g.dim("experts", base_size=8, experts=1, top=1)
     x = g.input("x", one, encoding="dense")
-    h = g.linear(x, d, "A")
+    h = g.linear(x, hidden, "A")
     z = g.linear(g.stop_gradient(h, "detached"), experts, "U")
     routed = g.route(g.act(z, "sigmoid", "scores"), g.grouped(x, experts, one, "V"), experts,
                      g.dim("top", base_size=2, top=1), "routed")
@@ -2257,7 +2257,17 @@ def _detached_router(nondegenerate):
     g = g.along({"width": 1, "positions": 0, "experts": 0, "top": 0})
     g.params["V"].trainable = False
     assumptions = Assumptions() if nondegenerate else Assumptions(desiderata=("non_lazy",))
-    return derive_for(g, SGD, assumptions, init={"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))})
+    d = derive_for(g, SGD, assumptions, init={"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))})
+    (read, ray), = _margin_reads(d).items()
+    assert read.tensor == "U" and ray == {"t": 1}
+    assert row_keeping_use(d.graph.tensors["routed"].producer, d.graph).output.name == "U"
+    assert not d.unmet()
+    assert d.forward["detached"] == d.forward["U"] == Mono.of(t=-1) and d.trained("U") == ONE
+    dh, du = d.delta["detached"], d.scales["U"].mu
+    assert d.trained("detached") == dh and Mono.of(t=1) + du + dh == ONE
+    assert (du if nondegenerate else dh) == ONE
+    assert BOUNDARY_AVOIDANCE in d.stated and (TWO_SCALE_SELECTION in d.stated) == nondegenerate
+    return d
 
 
 @pytest.mark.parametrize("ratio", [1, 4])
@@ -2266,17 +2276,7 @@ def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
     (28407915f). Stability of n dU dh then caps dh at 1/n. Without that requirement upstream-first gives dh ~ 1:
     even a never-selected row reads an order-one change, precluding two-scale selection. Both routes re-select."""
     for nondegenerate in (True, False):
-        d = _detached_router(nondegenerate)
-        (read, ray), = _margin_reads(d).items()
-        assert read.tensor == "U" and ray == {"t": 1}
-        assert row_keeping_use(d.graph.tensors["routed"].producer, d.graph).output.name == "U"
-        assert not d.unmet()
-        assert d.forward["detached"] == d.forward["U"] == Mono.of(t=-1) and d.trained("U") == ONE
-        dh, du = d.delta["detached"], d.scales["U"].mu
-        assert d.trained("detached") == dh and Mono.of(t=1) + du + dh == ONE
-        assert (du if nondegenerate else dh) == ONE
-        assert BOUNDARY_AVOIDANCE in d.stated and (TWO_SCALE_SELECTION in d.stated) == nondegenerate
-        _check_detached_step(d, ratio)
+        _check_detached_step(_detached_router(nondegenerate), ratio)
 
 
 def _check_detached_step(d, ratio):
@@ -2306,9 +2306,12 @@ def _check_detached_step(d, ratio):
     grad = model.params["U__0"].grad
     assert set(grad.any(dim=1).nonzero().flatten().tolist()) == {6, 7}
     optimizer.step()
-    (h, _), rec = model(None, inputs=x, record=True)
+    (h, routed), rec = model(None, inputs=x, record=True)
     z = rec["U"][0].flatten()
-    selected = set(torch.topk(z, 2).indices.tolist())
+    # Distinct values and two positive weights give both selected rows a gradient, even on the second draw.
+    grad, = torch.autograd.grad(routed.sum(), model.params["U__0"])
+    selected = set(grad.any(dim=1).nonzero().flatten().tolist())
+    assert selected == set(torch.topk(z, 2).indices.tolist())
     assert selected != {6, 7} and member not in selected
     assert torch.equal(model.params["U__0"][member], u0[member])
     dh = (h.detach() - h0).flatten()
