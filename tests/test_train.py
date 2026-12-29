@@ -338,13 +338,13 @@ def test_the_post_merge_run_maps_only_once_master_is_refresh_commits_past_its_ne
     assert start(clone, home, "one", "--until", "postmerge").returncode == 0
     mapped = git(bare, "rev-parse", "master")
     assert (home / "maps" / f"{mapped}.json.gz").exists() and not (home / "tables" / mapped).exists()
-    for k in range(runner_module().REFRESH - 2):        # train 2 lands its branch alone (its run changes no table)
+    for k in range(runner_module().premerge.REFRESH - 2):        # train 2 lands its branch alone (its run changes no table)
         on_master(clone, {f"d{k}.txt": "d"})
     branch(clone, "two", {"b.txt": "b"})
     done = start(clone, home, "two", "--until", "postmerge", n=2)
     assert done.returncode == 0, done.stdout + done.stderr
     final = git(bare, "rev-parse", "master")
-    assert int(git(bare, "rev-list", "--count", "--first-parent", f"{mapped}..{final}")) == runner_module().REFRESH - 1
+    assert int(git(bare, "rev-list", "--count", "--first-parent", f"{mapped}..{final}")) == runner_module().premerge.REFRESH - 1
     assert "post-merge green (tables)" in report(home, 2) and not (home / "maps" / f"{final}.json.gz").exists()
     ratcheted = json.loads((home / "tables" / final / "suite_budget.json").read_text())
     assert ratcheted["worker_seconds"] < 1e6 and ratcheted["wall"] < 1e6      # the post-merge run's, lowered

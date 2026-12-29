@@ -58,6 +58,9 @@ from tests import schedule      # noqa: E402
 HOME = Path(os.environ.get("TRAIN_HOME", Path.home() / "train"))
 MAPS = HOME / "maps"
 MAX_CHURN = 30      # commits from the map's commit to the base before the map counts as stale
+# commits from master's newest map at which its post-merge run maps (`due`; below `MAX_CHURN`, so a map stays in reach
+# while one refresh is resumed without storing a map)
+REFRESH = MAX_CHURN // 2
 SOURCES = ("tensor_engine", "tests", "tools", "experiments")
 ALWAYS = ("tests/test_core.py",)       # the core's smoke test is the whole file (one unit)
 # paths deciding how every test runs or is recorded: a change to one runs the whole suite
@@ -137,6 +140,15 @@ def newest(repo: Path, base: str) -> tuple[int, str] | None:
     """The newest stored map on ``base``'s first-parent line within `MAX_CHURN` commits: (its distance, its commit)."""
     line = git(repo, "rev-list", "--first-parent", f"--max-count={MAX_CHURN + 1}", base).split()
     return next(((k, sha) for k, sha in enumerate(line) if (MAPS / f"{sha}.json.gz").exists()), None)
+
+
+def due(tree: Path, base: str) -> str | None:
+    """Why the post-merge run of ``base`` (checked out in ``tree``) maps: no map within `REFRESH` commits, or the
+    newest one selects the whole suite; None: it need not."""
+    found = newest(tree, base)
+    if found is None or found[0] >= REFRESH:
+        return f"no coverage map within {REFRESH} commits"
+    return select(tree, json.loads(gzip.decompress((MAPS / f"{found[1]}.json.gz").read_bytes())), base).full
 
 
 def latest(repo: Path, base: str) -> tuple[dict | None, str]:

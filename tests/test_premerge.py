@@ -171,12 +171,20 @@ def test_an_unmappable_change_runs_the_whole_suite(repo, name, reason):
 
 
 def test_a_stale_or_missing_map_runs_the_whole_suite(repo, tmp_path_factory, monkeypatch):
+    """No map within `MAX_CHURN` commits: the whole suite. The post-merge run maps (`due`) once master is `REFRESH`
+    commits past its map or the map selects the whole suite."""
     maps = tmp_path_factory.mktemp("maps")
     monkeypatch.setattr(premerge, "MAPS", maps)
     monkeypatch.setattr(premerge, "MAX_CHURN", 1)
+    monkeypatch.setattr(premerge, "REFRESH", 2)
     data = mapped(repo)
     (maps / f"{data['sha']}.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
-    assert premerge.latest(repo, change(repo, "docs/notes.md", "1\n"))[0] == data
+    assert premerge.due(repo, data["sha"]) is None
+    head = change(repo, "tests/conftest.py", "X = 1\n")
+    assert "decides how every test runs" in premerge.due(repo, head)
+    monkeypatch.setattr(premerge, "REFRESH", 1)
+    assert premerge.due(repo, head) == "no coverage map within 1 commits"
+    assert premerge.latest(repo, head)[0] == data
     head = change(repo, "docs/notes.md", "2\n")
     found, why = premerge.latest(repo, head)
     assert found is None and "no coverage map within 1 commits" in why
