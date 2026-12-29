@@ -478,11 +478,12 @@ private theorem gridJets_sound {t : Term} {b : Build} (lit : Literals t b) (i k 
         cases hn
         refine ⟨_,_,.input h,by decide,?_⟩
         intro bit
-        split at bit <;> simp [Nat.testBit_two_pow] at bit
-        subst j
-        rename_i active
-        rw [h] at ho
-        exact ⟨by simp,_,ls,o,h,active,ho,.here⟩
+        by_cases active : unitGrid t ls
+        · simp [active, Nat.testBit_two_pow] at bit
+          subst j
+          rw [h] at ho
+          exact ⟨by simp,_,ls,o,h,active,ho,.here⟩
+        · simp [active] at bit
       · rename_i dst a axes ix h
         rw [h] at ho
         split at hn <;> try contradiction
