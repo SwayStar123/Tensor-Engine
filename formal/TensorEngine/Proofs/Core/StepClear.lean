@@ -1,6 +1,6 @@
-/- Compare the report with a full re-derivation at x* itself. Replays, exact expressions
-   and the backward sweep at fixed scales are unchanged unconditionally. Only evaluation
-   of forward row pairs and exact forms needs the variable support hypothesis StepClean. -/
+/- Compare the report with a full re-derivation at x* itself. Replays and exact
+   expressions are unchanged unconditionally. Evaluating forward rows and exact forms
+   (including the shared sweep's scale premises) uses the support hypothesis StepClean. -/
 import TensorEngine.Proofs.Core.StepCoef
 
 namespace TensorEngine.Core.Cert
