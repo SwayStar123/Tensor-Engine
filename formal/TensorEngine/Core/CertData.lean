@@ -17,7 +17,6 @@ import TensorEngine.Core.ScalarInit
 import TensorEngine.Core.Selection
 import TensorEngine.Core.Sums
 import TensorEngine.Core.SliceParity
-import TensorEngine.Core.TermEvalApi
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen
 import TensorEngine.Rules.Step

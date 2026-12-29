@@ -306,11 +306,12 @@ def scaleIn (c : Cert) (ss : Scales) (t : String) : Option (Checked Rat) :=
     against its normed sum's `F` at `x*`), none of whose lookups reaches the sum's replayed forward scale (`ss`, the
     scale the rows read): with none, `F` at `x*` only picks which averages are read from both sides. -/
 def ledFault (c : Cert) (ss : Scales) (outs : List String) : Option Rejection :=
+  let needed := c.needed outs
   (List.range c.ops.length).findSome? fun j => match c.ops[j]?, c.leads.getD j none with
     | some g, some (x, los) =>
-      if !(c.needed outs).contains g.out || c.coreAverage j != some true then none else
+      if !needed.contains g.out || c.coreAverage j != some true then none else
         -- A carry's terminal scale need not be an ancestor of the average in the one-block DAG.
-        if !(c.needed outs).contains x then some (.other s!"the lookup share of {g.out}: unread scale of {x}") else
+        if !needed.contains x then some (.other s!"the lookup share of {g.out}: unread scale of {x}") else
         match scaleIn c ss x with
         | none => some (.other s!"the lookup share of {g.out}: no forward scale of {x}")
         | some (.error e) => some (e.prefixed s!"the lookup share of {g.out}: ")
