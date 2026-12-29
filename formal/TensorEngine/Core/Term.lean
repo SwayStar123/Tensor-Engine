@@ -790,6 +790,137 @@ def sourceLabels (t : Term) (i : Nat) (r : Reach) : List Nat :=
   | some n => n.labels.filter fun l => !squeezed t r.indices l
   | none => []
 
+/-- A position grid containing just the zero tuple, with no hidden key. -/
+def unitGrid (t : Term) (ls : List Nat) : Bool :=
+  let ps := ls.filter fun l => (labelOf t l).sort == .position
+  !ps.isEmpty && !(ls.any fun l => (labelOf t l).sort == .key) &&
+    ps.all fun l => unitPosition t l && !(node t t.root).labels.contains l
+
+/-- A copy, possibly broadcasting a new axis, or a selection of the sole entry of a position axis. -/
+def gridMove (t : Term) (src dst axes : List Nat) (ix : Action) : Bool :=
+  (ix == .copy && axes.isEmpty || ix == .pick 0) &&
+    src.all fun l => if axes.contains l then unitPosition t l else dst.contains l
+
+/-- At all-one inputs, a positive polynomial and the input slots with a positive tangent.
+    One word of witnesses; beyond its capacity the entire expression is unknown. No leaf of unknown
+    value, signed operation, predicate, partition or masked path gets a positive certificate. -/
+def gridStep (t : Term) (seen : Array (Option Nat)) : Option Nat :=
+  match node t seen.size with
+  | .input i ls => if i < 64 then some (if unitGrid t ls then 2^i else 0) else none
+  | .move dst [(a, axes, ix)] =>
+    if gridMove t (node t a).labels dst axes ix then seen[a]?.join else none
+  | .co dst fn [a,b] =>
+    if (fn == "add" || fn == "mul") && (node t a).labels.all dst.contains &&
+        (node t b).labels.all dst.contains then do
+      return (← seen[a]?.join) ||| (← seen[b]?.join)
+    else none
+  | _ => none
+
+def gridJets (t : Term) : Nat → Array (Option Nat)
+  | 0 => #[]
+  | n+1 =>
+    let seen := gridJets t n
+    seen.push (gridStep t seen)
+
+/-- The term wire uses pick 0 for both a checked singleton Drop and an integer selection.
+    Only the former verifies that the selected axis is a singleton at execution. -/
+def checkedPicks (t : Term) (drops : Array Bool) : Bool :=
+  (List.range t.nodes.size).all fun n => match node t n with
+    | .move _ [(_, _, .pick 0)] => drops[n]? == some true
+    | _ => true
+
+def gridMask (t : Term) (drops : Array Bool) : Nat :=
+  if checkedPicks t drops then ((gridJets t t.nodes.size)[t.root]?.join).getD 0 else 0
+
+/-- For an output position to determine an operand position, each digit of the
+    latter must be copied or decoded using only digits of the output position. -/
+def rowDigit (t : Term) (src dst : List Nat) (l : Nat) : Action → Bool
+  | .copy => dst.contains l
+  | .radix ins outs =>
+      ins.contains l && decide ins.Nodup && ins.all src.contains &&
+      outs.all fun d => dst.contains d && (labelOf t d).sort == .position
+  | _ => false
+
+def separatesRows (t : Term) : Bool :=
+  (List.range t.nodes.size).all fun n =>
+    (arcs t (node t n)).all fun e =>
+      let src := (node t e.arg).labels
+      src.all fun l => if (labelOf t l).sort == .position then
+        rowDigit t src (node t n).labels l (e.action l) else true
+
+/-- Feed-side guard. A private port is a parameter site or source; the
+    graph contains a vertex for the parameter too, shared across uses. -/
+structure Feed where
+  uses : Nat
+  parents : List Nat
+  deriving Inhabited
+
+def privateFeeds (g : Array Feed) : Nat → Array Bool
+  | 0 => #[]
+  | k+1 =>
+    let seen := privateFeeds g k
+    let x := g.getD k default
+    seen.push (x.uses == 1 && x.parents.all fun i => seen.getD i false)
+
+/-- A direct reader, in reverse topological order. Its frame is the result
+    at the target. A change of row must be functional (separatesRows);
+    a copy must preserve the whole position tuple. Axis zero means no cut. -/
+structure RowReader where
+  target : Nat
+  frame : Nat
+  copy : Bool
+  axis : Nat
+  lo : Rat
+  hi : Rat
+
+/-- A linear scan over adjacent cuts, not an all-pairs check. -/
+def apartCuts (axis : Nat) (prev : Rat) : List RowReader → Bool
+  | [] => true
+  | e :: es => e.axis == axis && decide (prev ≤ e.lo ∧ e.lo < e.hi) && apartCuts axis e.hi es
+
+/-- 0: unsupported, 1: competing paths, n+2: the common frame starts at n.
+    A non-copy starts a fresh frame, so two routes agree only if they
+    join before either changes rows. The synthetic root (node 0) supplies
+    each unspecified objective with a separate frame via a non-copy. -/
+def rowFrame (n : Nat) (es : List RowReader) : Nat :=
+  if es.any fun e => e.frame == 0 then 0
+  else if es.any fun e => e.frame == 1 then 1
+  else match es with
+    | [] => if n == 0 then 2 else 0
+    | [e] => if e.copy then e.frame else n + 2
+    | e :: _ :: _ =>
+      if e.axis != 0 && es.all (fun r => r.copy && r.frame == e.frame) && apartCuts e.axis 0 es
+      then e.frame else 1
+
+/-- A radix change of coordinates inside an example. The other coordinates are copied.
+    A successful reshape supplies equal products of the two radix blocks. -/
+def regroupFrame (t : Term) (src dst ins outs : List Nat) : Bool :=
+  let keep := fun (ls axes : List Nat) => ls.filter fun l => !axes.contains l
+  let data := fun l => (labelOf t l).sort == .position || (labelOf t l).sort == .feature
+  match src, dst with
+  | b :: xs, c :: ys =>
+    (labelOf t b).sort == .batch && b == c && xs.all data && ys.all data &&
+    decide (ins.Nodup ∧ outs.Nodup) && ins.all xs.contains && outs.all ys.contains &&
+    decide ((keep xs ins).Perm (keep ys outs))
+  | _, _ => false
+
+/-- An equal list on both sides is the identity on those digits (as in arcs). -/
+def radixStep (t : Term) (src dst ins outs : List Nat) : Bool :=
+  if ins == outs then regroupFrame t src dst [] [] else regroupFrame t src dst ins outs
+
+/-- A physical full read passes only through a chain of bijective edges. Each has
+    just one operand: the traversal never duplicates a shared subterm. -/
+def regroups (t : Term) (i : Nat) : Nat → Nat → Bool
+  | 0, _ => false
+  | fuel+1, n => match node t n with
+    | .input j _ => j == i
+    | .move dst [(a, axes, .radix ins outs)] =>
+      a < n && axes == ins && radixStep t (node t a).labels dst ins outs && regroups t i fuel a
+    | _ => false
+
+def coversRegroup (t : Term) (i : Nat) (dense cut : Bool) : Bool :=
+  dense && !cut && regroups t i t.nodes.size t.root
+
 def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
     let ls := sourceLabels t i r
     let (base, unsure) := relation t ls r.ctx

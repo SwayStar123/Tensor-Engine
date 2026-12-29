@@ -507,3 +507,210 @@ def test_a_wrongly_declared_regroup_is_refuted_on_execution(fault):
         except ValueError:      # the encoder refuses a regroup whose cells are not its major's
             refuted = True
         assert refuted, f"{fault}: not refuted"
+
+
+def test_a_reconverging_transpose_can_cancel_the_entire_broadcast_adjoint():
+    """Even a free cotangent contracts to zero: d(z-zᵀ)/dW vanishes entry by entry."""
+    from tensor_engine import ADAM, Graph, Mono, Objective, derive
+    from tensor_engine.errors import DerivationError
+
+    for reverse, view in ((False, "direct"), (True, "direct"), (False, "reshape"), (False, "repeated")):
+        g = Graph()
+        f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
+        x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
+        x.layout, y.layout = ("batch", 1, 1, f), ("batch", 2, 2, n)
+        a = g.linear(x, n, "W")
+        z = g.add(a, y, "z") if reverse else g.add(y, a, "z")
+        other = g.add(y, a, "repeat") if view == "repeated" else z
+        t = g.reshape(other, (n,), "transpose", order=(0, 2, 1, 3))
+        if view == "reshape":
+            t = g.reshape(t, (n,), "another_view")
+        neg = g.scale(t, Mono(), "neg", base_factor=-1)
+        g.loss(g.add(neg, z, "out") if reverse else g.add(z, neg, "out"), Objective(None, "sum", "mean", "mean"))
+        model, inputs = liveness.executed(g, {"f": 3, "n": 5}, seq=2, batch=1)
+        (out,), _ = model(None, inputs=inputs)
+        seed = torch.arange(out.numel(), dtype=out.dtype).view_as(out)
+        grad, = torch.autograd.grad(out, model.params[model.key("W", 0)], seed)
+        assert not grad.any() and position_reads(g)[0][a].unknown
+        with pytest.raises(DerivationError, match="fixed-grid adjoint"):
+            derive(g, optimizer=ADAM)
+
+
+def test_a_recorded_feature_cut_never_updates_the_other_projection():
+    """A multi-position chunk is a cut in exactly the same interval as a canonical feature slice."""
+    from fractions import Fraction
+    from tensor_engine import ADAM, Graph, Mono, Objective, derive
+
+    for k in (0, 1):
+        g = Graph()
+        f, n, j = (g.dim(key, base_size=b) for key, b in (("f", 3), ("n", 5), ("j", 10)))
+        x = g.input("x", f, encoding="dense")
+        x.layout = ("batch", 2, 3, f)
+        outputs = [g.linear(x, n, w) for w in ("W", "V")]
+        both = g.concat(outputs, (j,), "cat")
+        both.layout = ("batch", 2, 3, j)
+        part = g.slice(both, (n,), "part")
+        part.producer.attrs["feature_select"] = {0: (Fraction(k, 2), Fraction(k + 1, 2))}
+        part.layout = ("batch", 2, 3, n)
+        g.loss(part, Objective(None, "sum", "mean", "mean"))
+        reads, _ = position_reads(g)
+        assert reads[outputs[1 - k]].unread and reads[outputs[k]].some
+        params = derive(g, optimizer=ADAM).params
+        assert set(params) == {outputs[k].name} and params[outputs[k].name].grad == Mono()
+        with mock.patch.object(core, "_LIB", None):
+            unknown, _ = position_reads(g)
+            assert all(unknown[x].unknown for x in outputs)
+
+
+def test_a_singleton_grid_has_a_conditional_step_in_both_operand_orders():
+    """A transpose after the product is harmless without a second path."""
+    from tensor_engine import ADAM, Graph, Mono, Objective, derive
+
+    for reverse, operation in ((True, "transpose"), (False, "transpose"), (False, "views")):
+        g = Graph()
+        f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
+        x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
+        x.layout, y.layout = ("batch", 1, 1, f), ("batch", 2, 3, n)
+        a = g.linear(x, n, "W")
+        z = g.mul(a, y, "z") if reverse else g.mul(y, a, "z")
+        out = g.reshape(z, (n,), "transpose", order=(0, 2, 1, 3))
+        if operation == "views":
+            out = g.reshape(out, (n,), "another_view")
+        g.loss(out, Objective(None, "sum", "mean", "mean"))
+        model, inputs = liveness.executed(g, {"f": 3, "n": 5}, seq=2, batch=1)
+        (value,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
+        grad, = torch.autograd.grad(value.sum(-1).mean(), model.params[model.key("W", 0)])
+        torch.testing.assert_close(grad, torch.ones_like(grad))
+        d = derive(g, optimizer=ADAM)
+        r = d.params["W"]
+        assert not r.unproven and r.eps_gradient == r.grad == Mono()
+        premise, = (p for p in d.param_stated["W"] if p.name == "fixed-grid adjoint noncancellation")
+        assert premise in d.stated and premise.at == ("z → W",)
+        assert position_reads(g)[0][a].unknown
+        with mock.patch.object(core, "_LIB", None):
+            assert solve._sweep_reads(g)[0][a].unknown
+        g.objectives[out] = Objective("value", "sum", "mean", "mean")
+        assert solve._sweep_reads(g)[0][a].unknown
+
+
+def test_full_physical_seed_crosses_regroups_but_not_a_crop():
+    """The last position is reached through two inverse views, even with a zero-angle rotation, unless sliced off."""
+    from tensor_engine import Graph
+
+    for identity, crop in ((False, False), (True, False), (True, True)):
+        g = Graph()
+        d = g.dim("d", base_size=4)
+        x = g.input("x", d, encoding="dense")
+        x.layout = ("batch", 4, d)
+        split = g.reshape(x, (d,), "split")
+        split.producer.attrs.update(physical_shape=("batch", 2, 2, d), source_batch_axis=0)
+        flat = g.reshape(split, (d,), "flat")
+        flat.producer.attrs.update(physical_shape=("batch", 4, d), source_batch_axis=0)
+        y = g.rope(flat, "rotation", d, position_scale=0) if identity else flat
+        g.loss(g.slice(y, (d,), "crop", position_index=(1, slice(0, 3))) if crop else y)
+        model, inputs = liveness.executed(g, seq=4)
+        value = inputs["x"].requires_grad_()
+        (out,), _ = model(None, inputs=inputs)
+        grad, = torch.autograd.grad(out.sum(), value)
+        assert bool(grad.all()) == (not crop)
+        assert (position_reads(g)[0][x] == index_maps.ALL) == bool(grad.all())
+        with mock.patch.object(core, "_LIB", None):
+            assert position_reads(g)[0][x].unknown
+
+
+def test_a_growing_broadcast_does_not_size_eps_from_one_summand():
+    """The T copies cancel the mean's 1/T exactly. A position witness alone cannot size this update."""
+    from tensor_engine import ADAM, Graph, Mono, derive
+    from tensor_engine.objectives import Objective
+
+    for reverse in (False, True):
+        for growing in (True, False):
+            g = Graph(seq=Mono.of(seq=1))
+            f, h = g.dim("in", base_size=3), g.dim("n", base_size=5)
+            x, y = g.input("x", f, encoding="dense"), g.input("y", h, encoding="dense")
+            x.layout = ("batch", 1, f)
+            if not growing:
+                y.layout = ("batch", 2, h)
+            a = g.linear(x, h, "W")
+            z = g.add(y, a, "z") if reverse else g.add(a, y, "z")
+            g.loss(z, Objective(None, "sum", "mean", "mean"))
+            r = derive(g, optimizer=ADAM).params["W"]
+            if growing:
+                assert r.unproven and r.eps_gradient is None
+            else:
+                assert not r.unproven and r.eps_gradient == Mono()
+            for length in (2, 8):
+                model, inputs = liveness.executed(g, seq=length, batch=1)
+                (out,), _ = model(None, inputs=inputs)
+                assert out.shape[1] == (length if growing else 2)
+                grad, = torch.autograd.grad(out.sum(-1).mean(), model.params[model.key("W", 0)])
+                torch.testing.assert_close(grad, inputs["x"][0, 0].expand_as(grad))
+
+
+def test_a_zero_extent_anywhere_in_the_grid_withholds_a_broadcast_read():
+    from tensor_engine import Graph
+
+    for reverse in (False, True):
+        for sliced in (False, True):
+            g = Graph()
+            f = g.dim("f", base_size=3)
+            x, y = (g.input(k, f, encoding="dense") for k in ("x", "y"))
+            x.layout, y.layout = ("batch", 1, 1, f), ("batch", 2, int(sliced), f)
+            a = g.slice(x, (f,), "empty", position_index=(2, slice(1, 2))) if sliced else x
+            z = g.add(y, a, "z") if reverse else g.add(a, y, "z")
+            g.loss(z)
+            model, inputs = liveness.executed(g, seq=1)
+            inputs["x"].requires_grad_()
+            (out,), _ = model(None, inputs=inputs)
+            grad, = torch.autograd.grad(out.sum(), inputs["x"])
+            assert not out.numel() and not grad.any()
+            assert not position_reads(g)[0][a].some and not solve._sweep_reads(g)[0][a].some
+
+
+def test_conditional_grid_threshold_includes_the_second_spatial_axis():
+    """The first entry of the slice exists iff T >= 5, regardless of the other axis."""
+    from tensor_engine import Graph, Mono, Objective
+
+    g = Graph(seq=Mono.of(seq=1))
+    f = g.dim("f", base_size=3)
+    x, y = (g.input(k, f, encoding="dense") for k in ("x", "y"))
+    x.layout = ("batch", 1, 1, f)
+    y.layout = ("batch", ("add", 1, 1), Mono.of(seq=1), f)
+    a = g.linear(x, f, "W")
+    b = g.slice(y, (f,), "b", position_index=(2, slice(4, 6)))
+    g.loss(g.add(a, b, "z"), Objective(None, "sum", "mean", "mean"))
+    assert index_maps.certified_from(g) == 1 and index_maps.certified_from(g, grid=True) == 5
+    for length in (4, 5):
+        model, inputs = liveness.executed(g, seq=length, batch=1)
+        inputs["y"] = torch.ones(1, 2, length, 3)
+        (out,), _ = model(None, inputs=inputs)
+        grad, = torch.autograd.grad(out.sum(), model.params[model.key("W", 0)])
+        assert bool(grad.any()) == index_maps._reads_at(g, frozenset(), length, True)[0][a].some == (length == 5)
+
+
+def test_bijective_position_packing_can_kill_a_broadcast_inside_a_feature_row():
+    """Softmax erases a common shift on the packed pair for every cotangent."""
+    from tensor_engine import Graph, Objective
+
+    g = Graph()
+    f, n, j = (g.dim(k, base_size=b, width=int(k == "n")) for k, b in (("f", 3), ("n", 5), ("j", 2)))
+    x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
+    x.layout, y.layout = ("batch", 1, f), ("batch", 2, n)
+    a = g.linear(x, n, "W")
+    z = g.add(y, a, "z")
+    h = g.reshape(z, (j, n), "fold")
+    h.producer.attrs.update(physical_shape=("batch", 1, j, n), source_batch_axis=0)
+    h.layout = ("batch", 1, j, n)
+    fold = h.producer
+    h = g.reshape(h, (n, j), "perm", order=(0, 1, 3, 2))
+    h.layout = ("batch", 1, n, j)
+    g.loss(g.feature_softmax(h, j, "sm"), Objective(None, "sum", "mean", "mean"))
+    assert index_maps._pull_seed(fold, 0, True, False)
+    assert solve._sweep_reads(g)[0][a].unknown
+    # Equal inputs give exactly representable probabilities of 1/2. Independent
+    # integer cotangents on the two features give opposite derivatives.
+    model, inputs = liveness.executed(g, {"n": 5, "f": 3, "j": 2}, seq=2, batch=1)
+    (out,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
+    seed = torch.arange(out.numel(), dtype=out.dtype).reshape_as(out)
+    grad, = torch.autograd.grad(out, model.params[model.key("W", 0)], seed)
+    assert not grad.any()

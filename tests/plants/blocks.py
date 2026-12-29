@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest import mock
 
 from tensor_engine import Graph, index_maps
+from tensor_engine.errors import DerivationError
 from tensor_engine.index_maps import _Count
 from tensor_engine.index_maps import ALL, NONE, Map
 from tests.plants import Plant
@@ -18,7 +19,7 @@ def _gate(read):
     floors = {x: (1, frozenset()), pooled: (1, frozenset({pooled}))}
     with mock.patch.object(index_maps, "_spans", lambda graph: {}), \
             mock.patch.object(index_maps, "_floors", lambda graph, spans: floors), \
-            mock.patch.object(index_maps, "reads", lambda graph, cut: ({x: ALL, pooled: read}, {})):
+            mock.patch.object(index_maps, "reads", lambda graph, cut, *, grid: ({x: ALL, pooled: read}, {})):
         return index_maps.rests_on_fitted(g, frozenset())
 
 
@@ -30,11 +31,25 @@ def _counted(read):
     floors = {x: (_Count("x"), frozenset({_Count("x")}))}
     with mock.patch.object(index_maps, "_spans", lambda graph: {}), \
             mock.patch.object(index_maps, "_floors", lambda graph, spans: floors), \
-            mock.patch.object(index_maps, "reads", lambda graph, cut: ({x: read}, {})):
+            mock.patch.object(index_maps, "reads", lambda graph, cut, *, grid: ({x: read}, {})):
         return index_maps.rests_on_counts(g, frozenset())
 
 
+def _fork(shared):
+    """The same broadcast read twice through one row and its transpose, versus one path."""
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    x.layout, y.layout = ("batch", 1, 1, d), ("batch", 2, 2, d)
+    z = g.add(x, y, "z")
+    t = g.reshape(z, (d,), "t", order=(0, 2, 1, 3))
+    g.loss(g.add(z, t, "both") if shared else t)
+    return index_maps.reads(g, grid=True)
+
+
 PLANTS = {
+    "tensor_engine.index_maps:_backward.<locals>.pull": Plant(lambda: _fork(True), lambda: _fork(False),
+                                                             raises=DerivationError, core=True),
     # a lag has a position to start from only on an identity or prefix map
     "tensor_engine.index_maps:lagged": Plant(lambda: index_maps.lagged(Map("across", lag=1)),
                                              lambda: index_maps.lagged(Map("identity", lag=1)), raises=ValueError),

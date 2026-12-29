@@ -428,6 +428,7 @@ Ix = Aff | Mod | Gat | Cat | Radix | Bc | Drop
 class Move(Term):
     args: tuple[Term, ...]
     ix: Ix
+    recorded: bool = True   # False: a shape surrogate, not an executable coordinate map
 
     @property
     def operands(self):

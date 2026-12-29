@@ -1569,10 +1569,10 @@ def _cut_edges(graph: Graph, a: Assumptions, zero: set[str]) -> frozenset[tuple[
     return frozenset((names[o], i) for o, i in paths.edges | paths.zeroed)
 
 
-def unproven_edges(graph: Graph) -> frozenset[tuple[int, int]]:
+def unproven_edges(graph: Graph, *, grid=False) -> frozenset[tuple[int, int]]:
     """The edges (id(op), input index) whose read is unknown (`index_maps.Reads.unknown`: possibly none, no stream's
     branch read): the gradient they send may not reach their input."""
-    _, edges = position_reads(graph)
+    _, edges = _sweep_reads(graph) if grid else position_reads(graph)
     branch = {key for _, keys in _branch_reads(graph) for key in keys}
     return frozenset(key for key, read in edges.items() if read.unknown and key not in branch)
 
@@ -1610,6 +1610,39 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
     return {name: proven.get(name) for name, g in full.items() if proven.get(name) != g}
 
 
+def _sweep_reads(graph: Graph) -> tuple[dict, dict]:
+    """The solver's conditional reading, not the structural `position_reads` certificate."""
+    return rule_memo.once(("conditional position reads", graph), graph,
+                          lambda: index_maps.reads(graph, _branched(graph), grid=True))
+
+
+def _grid_sums(graph: Graph) -> tuple[frozenset, tuple, set]:
+    """The actual fixed-grid reads of the partial-position sweep. State the sum *before* it reaches
+    a parameter use (the use-sum check sees it already pooled). Include every rule feeding a loss
+    with such a read: even another branch's solved coefficients can depend on that gradient."""
+    def find():
+        placed = index_maps.grid_edges(graph, _branched(graph))
+        if not placed:
+            return frozenset(), (), set()
+        _, reads = _sweep_reads(graph)
+        edges = frozenset(k for k in placed if reads[k].some)
+        if not edges:
+            return edges, (), set()
+        uses = [(op.output, t) for op in graph.ops for i, t in enumerate(op.inputs) if (id(op), i) in edges]
+        premise = Stated("fixed-grid adjoint noncancellation",
+                         "For an unspecified loss only: the objective, graph and data must supply a generic "
+                         "cotangent at each listed output → input. At every gradient reading used, its products "
+                         "with the local derivatives sum over the fixed broadcast positions at the predicted "
+                         "single-position order. This assumes live row responses and no cancellation in the "
+                         "total adjoint across all paths, including other uses and stream branches; neither "
+                         "coordinate participation nor separation of the direct rows establishes this.",
+                         at=tuple(f"{y.name} → {t.name}" for y, t in uses))
+        reached = downstream(graph, [y for y, _ in uses])
+        owners = upstream_params([t for t in graph.loss_inputs if t in reached])
+        return edges, (premise,), owners
+    return rule_memo.once(("fixed grid sums", graph), graph, find)
+
+
 def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
     """Live index-map reads whose certainty rests on the same premise."""
     from .assumptions import DENSE_GRADIENT_SUPPORT, READER_TOUCHES_SHOWN, VISIBLE_TOKEN_VARIATION
@@ -1618,9 +1651,12 @@ def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
         return read.some or read.must is None or bool(read.must)
 
     def find():
-        _, reads = position_reads(graph)
+        _, reads = _sweep_reads(graph)
         groups = defaultdict(set)
-        if varied := index_maps.token_reads(graph, _branched(graph), reads):
+        promoted, sums, _ = _grid_sums(graph)
+        for premise in sums:
+            groups[premise].update(promoted)
+        if varied := index_maps.token_reads(graph, _branched(graph), reads, grid=True):
             groups[VISIBLE_TOKEN_VARIATION].update(varied)
         for op in graph.ops:
             decl = primitives.of(op).index_map(op)
@@ -8822,7 +8858,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     for key, found in _param_crossovers(graph, ctx).items():
         crossovers[key] = _union(crossovers.get(key, ()), found)
-    uncertain = unproven_edges(graph)
+    uncertain = unproven_edges(graph, grid=True)
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen, uncertain)
     support = _eps_support(graph, acts, scales, ctx, symmetry, seen, param_grads, proven, uncertain)
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
@@ -8888,6 +8924,12 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                           for t in graph.tensors.values()} if noise else {},
                    deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
                    scales=scales, evaluated_factors=dict(factors), unsettled=tuple(ctx.unsettled))
+    # The partial-position sweep affects gradients and steps even without epsilon (e.g. SGD).
+    _, sums, owners = _grid_sums(graph)
+    if sums:
+        d.stated = _union(d.stated, sums)
+        for name in d.params.keys() & owners:
+            d.param_stated[name] = _union(d.param_stated.get(name, ()), sums)
     return _settled(d, unsettled)
 
 
@@ -9611,11 +9653,11 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     # an evaluation does not see which readings take the buffered writes' coherent sum as attained: any may
     if buffered := _buffered_updates(graph, assumptions):
         stated.append(_buffers_coincide(buffered))
-    if below := index_maps.uncertified_builds(graph, _branched(graph)):
+    if below := index_maps.uncertified_builds(graph, _branched(graph), grid=True):
         stated.append(_built_below_certified(below))
-    if index_maps.rests_on_fitted(graph, _branched(graph)):
+    if index_maps.rests_on_fitted(graph, _branched(graph), grid=True):
         stated.append(BLOCKS_FIT)
-    if index_maps.rests_on_counts(graph, _branched(graph)):
+    if index_maps.rests_on_counts(graph, _branched(graph), grid=True):
         stated.append(EXTENTS_AT_LEAST_ONE)
     return tuple(dict.fromkeys(stated))
 
@@ -10945,7 +10987,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     from .onset import loss_ignored           # cycle: onset imports solve
     repeated = _repeated_reads(graph, ctx.assumptions)
     # the loss's seeds only: other seeds read other positions
-    unread = None if seeds is not None else (position_reads(graph),
+    unread = None if seeds is not None else (_sweep_reads(graph),
                                              _depth_sums(graph, ctx.assumptions, _branch_reads(graph)))
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
     ignored = loss_ignored(graph)

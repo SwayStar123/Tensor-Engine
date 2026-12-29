@@ -914,6 +914,9 @@ ASSUMPTION_DISPOSITIONS = {
                                     "not checked from exponents or base constants, and not proved by the "
                                     "bounded-score Lean theorem",
     "at least two visible keys": "conditional read premise — used for epsilon sizing when a softmax row's nonzero logit read is not proved by its declared key extent",
+    "fixed-grid adjoint noncancellation": ("conditional modelling premise, not proved — at each stated broadcast, "
+                                          "the full loss pull keeps the single-position order across the fixed grid; "
+                                          "row separation and a local positive tangent do not prove this"),
     "visible token variation": "data premise — visible IDs or blocks differ where a masked read needs competition",
     "spread attention": "checked at init on the base build (`validate.spread_attention`) — the scores' within-row variance need not stay at the derived score mean square",
     "spread attention beyond the sample": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), at every size and through training, and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",

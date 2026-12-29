@@ -412,6 +412,493 @@ theorem sweep_upper {b : Build} {f : Hit → List Hit} {edge : Nat → Coord →
 def Step (t : Term) (b : Build) (n : Nat) (y : Coord) (a : Nat) (z : Coord) : Prop :=
   ∃ e ∈ arcs t (node t n), e.arg = a ∧ ∀ l ∈ (node t a).labels, (e.action l).Read b l y z
 
+def Inside (b : Build) (ls : List Nat) (x : Coord) := ∀ l ∈ ls, x l < b.extent l
+
+private def Literals (t : Term) (b : Build) :=
+  ∀ l, (labelOf t l).extent = .lit 1 → b.extent l = 1
+
+/-- Primal and directional derivative at all-one inputs, in the nonnegative
+    polynomial fragment of the executed DAG. The direction is one on slot i.
+    A positive tangent is a witness against an identically zero pullback, not a
+    non-cancellation claim at a particular sample. -/
+inductive GridJet (t : Term) (b : Build) (i : Nat) : Nat → Coord → Nat → Nat → Prop
+  | input {n j ls o} : node t n = .input j ls → GridJet t b i n o 1 (if i = j then 1 else 0)
+  | move {n ls a axes ix o z v d} : node t n = .move ls [(a, axes, ix)] →
+      (ix = .copy ∨ ix = .pick 0) → Step t b n o a z → Inside b (node t a).labels z →
+      GridJet t b i a z v d → GridJet t b i n o v d
+  | add {n ls a c o v w d e} : node t n = .co ls "add" [a,c] →
+      GridJet t b i a o v d → GridJet t b i c o w e → GridJet t b i n o (v+w) (d+e)
+  | mul {n ls a c o v w d e} : node t n = .co ls "mul" [a,c] →
+      GridJet t b i a o v d → GridJet t b i c o w e → GridJet t b i n o (v*w) (d*w+v*e)
+
+private def UnitWitness (t : Term) (b : Build) (i n : Nat) (o : Coord) :=
+  ∃ a ls x, node t a = .input i ls ∧ unitGrid t ls ∧ Inside b ls x ∧ Depends (Step t b) a x n o
+
+private theorem gridMove_sound {t : Term} {b : Build} (lit : Literals t b) {n a : Nat}
+    {dst axes : List Nat} {ix : Action} (hn : node t n = .move dst [(a, axes, ix)])
+    (ht : gridMove t (node t a).labels dst axes ix) (o : Coord) (ho : Inside b dst o) :
+    (ix = .copy ∨ ix = .pick 0) ∧ ∃ z, Inside b (node t a).labels z ∧ Step t b n o a z := by
+  simp only [gridMove, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.isEmpty_iff] at ht
+  let z : Coord := fun l => if axes.contains l then 0 else o l
+  have both (l) (hl : l ∈ (node t a).labels) :
+      z l < b.extent l ∧ (if axes.contains l then ix else Action.copy).Read b l o z := by
+    have hh := List.all_eq_true.mp ht.2 l hl
+    by_cases h : l ∈ axes
+    · have pick : ix = .pick 0 := ht.1.resolve_left (by
+        rintro ⟨_,rfl⟩
+        simp at h)
+      simp [h, unitPosition] at hh
+      simp [z, h, pick, lit l hh.2, Action.Read, fromEnd]
+    · simp [h] at hh
+      simp [z, h, ho l hh, Action.Read]
+  have ix' : ix = .copy ∨ ix = .pick 0 := ht.1.imp_left And.left
+  refine ⟨ix',z,fun l h => (both l h).1,?_⟩
+  have via := fun l h => (both l h).2
+  rcases ix' with rfl | rfl <;> simpa [Step, hn, arcs] using via
+
+private def GridSound (t : Term) (b : Build) (i n m : Nat) :=
+  ∀ o, Inside b (node t n).labels o → ∃ v d, GridJet t b i n o v d ∧ 0 < v ∧
+    (m.testBit i → 0 < d ∧ UnitWitness t b i n o)
+
+private theorem gridJets_sound {t : Term} {b : Build} (lit : Literals t b) (i k : Nat) :
+    ∀ n m, (gridJets t k)[n]? = some (some m) → GridSound t b i n m := by
+  induction k with
+  | zero => simp [gridJets]
+  | succ k ih =>
+    intro n m hn
+    rw [gridJets, Array.getElem?_push] at hn
+    split at hn
+    · rename_i eq
+      subst n
+      simp only [Option.some.injEq, gridStep] at hn
+      intro o ho
+      split at hn <;> try contradiction
+      · rename_i j ls h
+        split at hn <;> try contradiction
+        cases hn
+        refine ⟨_,_,.input h,by decide,?_⟩
+        intro bit
+        by_cases active : unitGrid t ls
+        · simp [active, Nat.testBit_two_pow] at bit
+          subst j
+          rw [h] at ho
+          exact ⟨by simp,_,ls,o,h,active,ho,.here⟩
+        · simp [active] at bit
+      · rename_i dst a axes ix h
+        rw [h] at ho
+        split at hn <;> try contradiction
+        rename_i held
+        obtain ⟨ok,z,hz,step⟩ := gridMove_sound lit h held o ho
+        have prev := Option.join_eq_some_iff.mp hn
+        obtain ⟨v,d,jet,pos,live⟩ := ih a m prev z hz
+        refine ⟨v,d,.move h ok step hz jet,pos,fun hm => ?_⟩
+        obtain ⟨hd,u,ls,x,hu,hg,hx,dep⟩ := live hm
+        exact ⟨hd,u,ls,x,hu,hg,hx,.via (Array.getElem?_eq_some_iff.mp prev).choose step dep⟩
+      · rename_i dst fn a c h
+        rw [h] at ho
+        split at hn <;> try contradiction
+        rename_i valid
+        simp [Option.bind_eq_some_iff, Option.join_eq_some_iff] at hn
+        obtain ⟨ma,ha,mc,hc,rfl⟩ := hn
+        simp at valid
+        obtain ⟨⟨how,la⟩,lc⟩ := valid
+        obtain ⟨v,d,jv,pv,lv⟩ := ih a ma ha o fun l hl => ho l (la l hl)
+        obtain ⟨w,e,jw,pw,lw⟩ := ih c mc hc o fun l hl => ho l (lc l hl)
+        have va : a < (gridJets t k).size := (Array.getElem?_eq_some_iff.mp ha).choose
+        have vc : c < (gridJets t k).size := (Array.getElem?_eq_some_iff.mp hc).choose
+        have step (p) (hp : p = a ∨ p = c) : Step t b (gridJets t k).size o p o := by
+          rcases how with hf | hf <;> rcases hp with rfl | rfl <;>
+            simp [Step, h, hf, arcs, Action.Read]
+        have live (bit : (ma ||| mc).testBit i) :
+            (0 < d ∨ 0 < e) ∧ UnitWitness t b i (gridJets t k).size o := by
+          rcases Bool.or_eq_true_iff.mp (Nat.testBit_or _ _ _ ▸ bit) with hv | hw
+          · obtain ⟨hd,u,ls,x,hu,hg,hx,dep⟩ := lv hv
+            exact ⟨.inl hd,u,ls,x,hu,hg,hx,.via va (step a (.inl rfl)) dep⟩
+          · obtain ⟨he,u,ls,x,hu,hg,hx,dep⟩ := lw hw
+            exact ⟨.inr he,u,ls,x,hu,hg,hx,.via vc (step c (.inr rfl)) dep⟩
+        rcases how with rfl | rfl
+        · refine ⟨_,_,.add h jv jw,by omega,fun bit => ⟨?_, (live bit).2⟩⟩
+          have := (live bit).1
+          omega
+        · refine ⟨_,_,.mul h jv jw,Nat.mul_pos pv pw,fun bit => ⟨?_, (live bit).2⟩⟩
+          rcases (live bit).1 with hd | he
+          · have := Nat.mul_pos hd pw
+            omega
+          · have := Nat.mul_pos pv he
+            omega
+    · exact ih n m hn
+
+/-- At every output entry a positive tangent and a complete path to the
+    selected slot at its sole position. -/
+theorem unitGrid_sound {t : Term} {drops : Array Bool} {i : Nat} (h : (gridMask t drops).testBit i)
+    (b : Build) (lit : ∀ l, (labelOf t l).extent = .lit 1 → b.extent l = 1)
+    (o : Coord) (ho : Inside b (node t t.root).labels o) :
+    (∀ n, n < t.nodes.size → ∀ dst a axes, node t n = .move dst [(a, axes, .pick 0)] →
+      drops[n]? = some true) ∧
+    (∃ v d, GridJet t b i t.root o v d ∧ 0 < d) ∧
+    ∃ a ls x, node t a = .input i ls ∧ Inside b ls x ∧ Depends (Step t b) a x t.root o ∧
+      ∀ l ∈ ls, (labelOf t l).sort = .position → b.extent l = 1 ∧ x l = 0 := by
+  unfold gridMask at h
+  split at h
+  case isFalse => simp at h
+  rename_i checked
+  refine ⟨?_,?_⟩
+  · intro n hn dst a axes he
+    have hc := List.all_eq_true.mp checked n (List.mem_range.mpr hn)
+    simpa [he] using hc
+  cases hm : (gridJets t t.nodes.size)[t.root]? with
+  | none => simp [hm] at h
+  | some mask =>
+    cases mask with
+    | none => simp [hm] at h
+    | some m =>
+      simp [hm] at h
+      obtain ⟨v,d,jet,_,live⟩ := gridJets_sound lit i _ _ _ hm o ho
+      obtain ⟨hd,a,ls,x,ha,hg,hx,dep⟩ := live h
+      refine ⟨⟨v,d,jet,hd⟩,a,ls,x,ha,hx,dep,?_⟩
+      intro l hl hp
+      have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hg).2 l (List.mem_filter.mpr ⟨hl, by
+        rw [hp]
+        rfl⟩)
+      simp only [unitPosition, Bool.and_eq_true, beq_iff_eq] at hh
+      have hlt := hx l hl
+      rw [lit l hh.1.2] at hlt
+      exact ⟨lit l hh.1.2, by omega⟩
+
+private theorem offset_append (b : Build) (ls : List Nat) (l : Nat) (x : Coord) :
+    flatIndex b (ls ++ [l]) x = flatIndex b ls x * b.extent l + x l := by
+  simp [flatIndex, List.foldl_append]
+
+/-- Row-major offsets are a bijection. The inverse writes only the digits of the block. -/
+private theorem offsets (b : Build) (ls : List Nat) (nd : ls.Nodup) :
+    (∀ x, Inside b ls x → flatIndex b ls x < (ls.map b.extent).prod) ∧
+    (∀ (x : Coord) k, k < (ls.map b.extent).prod → ∃ y, Inside b ls y ∧ flatIndex b ls y = k ∧
+      (∀ j, j ∉ ls → y j = x j) ∧
+      ∀ z, Inside b ls z → flatIndex b ls z = k → ∀ j ∈ ls, z j = y j) := by
+  rw [← List.reverse_reverse ls] at nd ⊢
+  generalize ls.reverse = ds at nd ⊢
+  induction ds with
+  | nil =>
+    simp [Inside, flatIndex]
+    exact fun x => ⟨x, fun _ => rfl⟩
+  | cons l ds ih =>
+    rw [List.reverse_cons] at nd ⊢
+    obtain ⟨hn, -, hd⟩ := List.nodup_append.mp nd
+    obtain ⟨bound, inv⟩ := ih hn
+    have split (x : Coord) : Inside b (ds.reverse ++ [l]) x ↔ Inside b ds.reverse x ∧ x l < b.extent l := by
+      simp [Inside]
+      grind
+    simp only [List.map_append, List.map_singleton, List.prod_append, List.prod_singleton, offset_append, split]
+    constructor
+    · rintro x ⟨hx, h⟩
+      have hh := Nat.mul_le_mul_right (b.extent l) (Nat.succ_le_of_lt (bound x hx))
+      rw [Nat.succ_mul] at hh
+      omega
+    intro x k hk
+    have pos := Nat.pos_of_lt_mul_left hk
+    obtain ⟨y, hy, he, same, uniq⟩ := inv (fun j => if j = l then k % b.extent l else x j)
+      (k / b.extent l) ((Nat.div_lt_iff_lt_mul pos).mpr hk)
+    have yl : y l = k % b.extent l := by
+      rw [same l (fun h => hd l h l (by simp) rfl)]
+      simp
+    refine ⟨y, ⟨hy, yl ▸ Nat.mod_lt _ pos⟩, ?_, ?_, ?_⟩
+    · rw [he, yl, Nat.mul_comm, Nat.add_comm, Nat.mod_add_div]
+    · intro j hj
+      rw [same j (fun h => hj (List.mem_append_left _ h))]
+      simp [show j ≠ l from fun h => hj (by simp [h])]
+    · rintro z ⟨hz, hl⟩ eq j hj
+      rw [← eq, Nat.mul_comm, Nat.mul_add_div pos, Nat.div_eq_of_lt hl, Nat.add_zero] at uniq
+      rcases List.mem_append.mp hj with h | h
+      · exact uniq z hz rfl j h
+      · obtain rfl := List.mem_singleton.mp h
+        rw [yl, ← eq, Nat.mul_add_mod_of_lt hl]
+
+private theorem sameOffset (b : Build) (x y : Coord) (ls : List Nat) (h : ∀ l ∈ ls, x l = y l) :
+    flatIndex b ls x = flatIndex b ls y := by
+  unfold flatIndex
+  generalize 0 = k
+  induction ls generalizing k with
+  | nil => rfl
+  | cons l ls ih =>
+    simp only [List.foldl_cons, h l (by simp)]
+    exact ih (fun j hj => h j (by simp [hj])) _
+
+/-- On every arc, two entries in the same output position can read only one
+    operand position. This composes along a fixed path through the DAG. In
+    particular a regroup accepted here cannot hide different positions amongst
+    the channels of one row, irrespective of how those channels are later mixed. -/
+theorem separatesRows_sound {t : Term} (h : separatesRows t) (b : Build) {n : Nat}
+    (hn : n < t.nodes.size) {e : Arc} (he : e ∈ arcs t (node t n))
+    {x y u v : Coord} (hu : Inside b (node t e.arg).labels u) (hv : Inside b (node t e.arg).labels v)
+    (hx : ∀ l ∈ (node t e.arg).labels, (e.action l).Read b l x u)
+    (hy : ∀ l ∈ (node t e.arg).labels, (e.action l).Read b l y v)
+    (same : ∀ l ∈ (node t n).labels, ((labelOf t l).sort == .position) = true → x l = y l) :
+    ∀ l ∈ (node t e.arg).labels, ((labelOf t l).sort == .position) = true → u l = v l := by
+  intro l hl hp
+  have nodeOK := List.all_eq_true.mp h n (List.mem_range.mpr hn)
+  have arcOK := List.all_eq_true.mp nodeOK e he
+  have digit := List.all_eq_true.mp arcOK l hl
+  simp only [hp, ite_true] at digit
+  specialize hx l hl
+  specialize hy l hl
+  cases eq : e.action l <;> simp only [eq, rowDigit, Action.Read] at digit hx hy <;> try contradiction
+  · exact hx.trans ((same l (List.contains_iff_mem.mp digit) hp).trans hy.symm)
+  · rename_i ins outs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at digit
+    obtain ⟨⟨⟨mem, nd⟩, src⟩, dst⟩ := digit
+    have flat : flatIndex b ins u = flatIndex b ins v := by
+      rw [hx, hy]
+      apply sameOffset
+      intro j hj
+      have hh := Bool.and_eq_true_iff.mp (List.all_eq_true.mp dst j hj)
+      exact same j (List.contains_iff_mem.mp hh.1) hh.2
+    have sub (j) (hj : j ∈ ins) := List.contains_iff_mem.mp (List.all_eq_true.mp src j hj)
+    have iu : Inside b ins u := fun j hj => hu j (sub j hj)
+    have iv : Inside b ins v := fun j hj => hv j (sub j hj)
+    obtain ⟨bound, invert⟩ := offsets b ins nd
+    obtain ⟨z, _, _, _, unique⟩ := invert u _ (bound u iu)
+    have hit := List.contains_iff_mem.mp mem
+    exact (unique u iu rfl l hit).trans (unique v iv flat.symm l hit).symm
+
+/-- Every route back to a port, including the empty route. -/
+inductive Feeds (g : Array Feed) : Nat → Nat → Prop
+  | here {i} : Feeds g i i
+  | via {i j k} : j ∈ (g.getD i default).parents → Feeds g j k → Feeds g i k
+
+/-- No contributing port or intervening vertex is shared. In particular
+    duplicating the broadcast expression cannot hide a fork at its input. -/
+theorem privateFeeds_sound {g : Array Feed} {n i j : Nat}
+    (h : (privateFeeds g n).getD i false = true) (path : Feeds g i j) :
+    (g.getD j default).uses = 1 := by
+  have size (k : Nat) : (privateFeeds g k).size = k := by
+    induction k with
+    | zero => rfl
+    | succ k ih => simp [privateFeeds, ih]
+  induction n generalizing i j with
+  | zero => simp [privateFeeds, Array.getD] at h
+  | succ n ih =>
+    rw [privateFeeds, Array.getD_eq_getD_getElem?, Array.getElem?_push, size] at h
+    split at h
+    · subst i
+      simp only [Option.getD_some, Bool.and_eq_true, beq_iff_eq] at h
+      cases path with
+      | here => exact h.1
+      | via mem prev => exact ih (List.all_eq_true.mp h.2 _ mem) prev
+    · exact ih (by rw [Array.getD_eq_getD_getElem?]; exact h) path
+
+/-- All direct paths, at one arbitrary seed coordinate. The graph walk
+    passes each target's checked frame as part of the reader record.
+    A row function may be arbitrary, but has only one outgoing edge at
+    a successful change of frame. Copies use the same row on every edge. -/
+inductive RowPath (g : Nat → List RowReader) {α : Type} (seed : α) (change : Nat → α → α) :
+    Nat → α → Prop
+  | root : g 0 = [] → RowPath g seed change 0 seed
+  | via {n e x} : e ∈ g n → e.target < n → e.frame = rowFrame e.target (g e.target) →
+      RowPath g seed change e.target x →
+      RowPath g seed change n (if e.copy then x else change n x)
+
+private theorem rowStep {n : Nat} {es : List RowReader} {e : RowReader}
+    (valid : 2 ≤ rowFrame n es) (mem : e ∈ es) :
+    2 ≤ e.frame ∧ (if e.copy then rowFrame n es = e.frame else
+      rowFrame n es = n + 2 ∧ es = [e]) := by
+  unfold rowFrame at valid
+  split at valid <;> try omega
+  next h =>
+    split at valid <;> try omega
+    next h' =>
+      have good : 2 ≤ e.frame := by
+        have hn : e.frame ≠ 0 := fun eq => h (List.any_eq_true.mpr ⟨e,mem,beq_iff_eq.mpr eq⟩)
+        have ho : e.frame ≠ 1 := fun eq => h' (List.any_eq_true.mpr ⟨e,mem,beq_iff_eq.mpr eq⟩)
+        omega
+      refine ⟨good, ?_⟩
+      simp only [rowFrame, ite_eq_right h, ite_eq_right h']
+      match es with
+      | [] => contradiction
+      | [a] =>
+        obtain rfl := List.mem_singleton.mp mem
+        cases hx : e.copy <;> simp [hx]
+      | a :: b :: rest =>
+        simp only at valid
+        split at valid <;> try omega
+        next ok =>
+          have he := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2 e mem
+          simp [Bool.and_eq_true, beq_iff_eq] at he
+          simp only [he.1, ite_true, ok, he.2]
+
+private theorem anchor {g : Nat → List RowReader} {α : Type} {seed : α} {change : Nat → α → α}
+    {n : Nat} {x : α} (p : RowPath g seed change n x) {k : Nat}
+    (h : rowFrame n (g n) = k + 2) :
+    k ≤ n ∧ ((k = 0 ∧ x = seed) ∨ ∃ e y, g k = [e] ∧ e.target < k ∧
+      2 ≤ rowFrame e.target (g e.target) ∧ RowPath g seed change e.target y ∧ x = change k y) := by
+  induction p with
+  | root hg =>
+    simp [hg, rowFrame] at h
+    subst k
+    simp
+  | @via n e x mem lt sent path ih =>
+    obtain ⟨good, step⟩ := rowStep (by omega : 2 ≤ rowFrame n (g n)) mem
+    split at step
+    · rename_i same
+      obtain ⟨le, result⟩ := ih (sent.symm.trans (step.symm.trans h))
+      exact ⟨by omega, by simpa [same] using result⟩
+    · rename_i different
+      have eq : k = n := by omega
+      subst k
+      exact ⟨Nat.le_refl n, .inr ⟨e, x, step.2, lt, sent ▸ good, path, ite_eq_right different⟩⟩
+
+/-- Joint separation: the two paths from the seed need not agree at ANY
+    intermediate node. The same seed coordinate can reach only one row. -/
+theorem rowFrame_sound {g : Nat → List RowReader} {α : Type} {seed : α} {change : Nat → α → α}
+    {n : Nat} (valid : 2 ≤ rowFrame n (g n)) {x y : α}
+    (p : RowPath g seed change n x) (q : RowPath g seed change n y) : x = y := by
+  induction n using Nat.strongRecOn generalizing x y with
+  | ind n ih =>
+    obtain ⟨k, hk⟩ : ∃ k, rowFrame n (g n) = k + 2 := ⟨rowFrame n (g n) - 2, by omega⟩
+    obtain ⟨le, a⟩ := anchor p hk
+    have b := (anchor q hk).2
+    rcases a with ⟨rfl,rfl⟩ | ⟨e,u,he,lt,ok,pu,rfl⟩ <;>
+      rcases b with ⟨_,rfl⟩ | ⟨f,v,hf,lt',_,pv,rfl⟩ <;> try omega
+    · rfl
+    · have eq : e = f := by simpa using he.symm.trans hf
+      subst f
+      exact congrArg _ (ih _ (by omega) ok pu pv)
+
+private theorem cuts_ordered {axis : Nat} {prev : Rat} {es : List RowReader}
+    (h : apartCuts axis prev es) :
+    (∀ e ∈ es, e.axis = axis ∧ prev ≤ e.lo) ∧ es.Pairwise (fun a b => a.hi ≤ b.lo) := by
+  induction es generalizing prev with
+  | nil => simp
+  | cons e es ih =>
+    simp only [apartCuts, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    obtain ⟨⟨eq, le, lt⟩, rest⟩ := h
+    obtain ⟨all, pw⟩ := ih rest
+    refine ⟨?_, List.pairwise_cons.mpr ⟨fun f hf => (all f hf).2, pw⟩⟩
+    intro f hf
+    rcases List.mem_cons.mp hf with rfl | m
+    · exact ⟨eq, le⟩
+    · exact ⟨(all f m).1, Rat.le_trans le (Rat.le_trans (Rat.le_of_lt lt) (all f m).2)⟩
+
+/-- Every accepted fan-out is a disjoint family of half-open intervals on
+    one feature coordinate, also after any monotone rounding of endpoints. -/
+theorem rowFrame_cuts {n : Nat} {a b : RowReader} {es : List RowReader}
+    (valid : 2 ≤ rowFrame n (a :: b :: es)) (edge : Rat → Nat)
+    (mono : ∀ x y, x ≤ y → edge x ≤ edge y) :
+    a.axis ≠ 0 ∧ (∀ r ∈ a :: b :: es, r.axis = a.axis) ∧
+      (a :: b :: es).Pairwise (fun r s => edge r.hi ≤ edge s.lo) := by
+  unfold rowFrame at valid
+  split at valid <;> try omega
+  split at valid <;> try omega
+  simp only at valid
+  split at valid <;> try omega
+  next h =>
+    simp only [Bool.and_eq_true, bne_iff_ne] at h
+    obtain ⟨all,pw⟩ := cuts_ordered h.2
+    exact ⟨h.1.1, fun r hr => (all r hr).1, pw.imp (fun le => mono _ _ le)⟩
+
+/-- Every input entry is read at the same batch coordinate, at exactly one output
+    coordinate of the new radix. Equal block volumes are the runtime reshape check. -/
+private theorem frame_cover {t : Term} {before after axes outs : List Nat}
+    (hf : regroupFrame t before after axes outs) (b : Build)
+    (size : (axes.map b.extent).prod = (outs.map b.extent).prod)
+    (x : Coord) (hx : Inside b before x) :
+    ∃ y, Inside b after y ∧ y (before.headD 0) = x (before.headD 0) ∧
+      (∀ l ∈ before, (if axes.contains l then Action.radix axes outs else .copy).Read b l y x) ∧
+      ∀ z, Inside b outs z → flatIndex b outs z = flatIndex b axes x → ∀ l ∈ outs, z l = y l := by
+  unfold regroupFrame at hf
+  split at hf <;> try contradiction
+  rename_i batch src c dst
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨hb,rfl⟩,-⟩,ht⟩,⟨hi,ho⟩⟩,si⟩,so⟩,keep⟩ := hf
+  have batchSort : (labelOf t batch).sort = .batch := by
+    cases e : (labelOf t batch).sort <;> rw [e] at hb <;> first | rfl | contradiction
+  have outside : batch ∉ outs := by
+    intro hm
+    have ht' := List.all_eq_true.mp ht batch (List.contains_iff_mem.mp (List.all_eq_true.mp so batch hm))
+    rw [batchSort] at ht'
+    contradiction
+  have bound := (offsets b axes hi).1 x fun l hl =>
+    hx l (List.mem_cons_of_mem _ (List.contains_iff_mem.mp (List.all_eq_true.mp si l hl)))
+  rw [size] at bound
+  obtain ⟨y,hy,eq,rest,uniq⟩ := (offsets b outs ho).2 x _ bound
+  have fixed (l) (hl : l ∈ src) (hn : l ∉ axes) : y l = x l := by
+    have mem : l ∈ src.filter (fun j => !axes.contains j) := by simp [hl, hn]
+    exact rest l (by simpa using (List.mem_filter.mp (keep.mem_iff.mp mem)).2)
+  refine ⟨y, ?_, rest batch outside, ?_, uniq⟩
+  · intro l hl
+    rcases List.mem_cons.mp hl with rfl | hm
+    · rw [rest _ outside]
+      exact hx _ (by simp)
+    by_cases hn : l ∈ outs
+    · exact hy l hn
+    have mem : l ∈ dst.filter (fun j => !outs.contains j) := by simp [hm, hn]
+    have mem := keep.mem_iff.mpr mem
+    rw [rest l hn]
+    exact hx _ (List.mem_cons_of_mem _ (List.mem_filter.mp mem).1)
+  · intro l hl
+    by_cases hin : l ∈ axes
+    · simpa [hin, Action.Read] using eq.symm
+    simp [hin, Action.Read]
+    rcases List.mem_cons.mp hl with rfl | hm
+    · exact (rest _ outside).symm
+    exact (fixed l hm hin).symm
+
+/-- For every executed radix move the two blocks have equal volumes (the runtime
+    reshape check). No equality of individual dimensions is assumed. -/
+def Volumes (t : Term) (b : Build) := ∀ n dst a ins outs,
+    node t n = .move dst [(a, ins, .radix ins outs)] →
+    (ins.map b.extent).prod = (outs.map b.extent).prod
+
+private theorem regroup_path {t : Term} {i : Nat} (b : Build) (hv : Volumes t b)
+    (fuel n : Nat) (h : regroups t i fuel n) :
+    ∃ a ls, node t a = .input i ls ∧ ∀ x, Inside b ls x →
+      ∃ y, Inside b (node t n).labels y ∧ Depends (Step t b) a x n y := by
+  induction fuel generalizing n with
+  | zero => contradiction
+  | succ fuel ih =>
+    rw [regroups] at h
+    split at h <;> try contradiction
+    · rename_i j ls hn
+      obtain rfl := beq_iff_eq.mp h
+      exact ⟨n,ls,hn,fun x hx => ⟨x, by rwa [hn], .here⟩⟩
+    · rename_i dst m axes ins outs hn
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+      obtain ⟨⟨⟨lt,rfl⟩,frame⟩,prev⟩ := h
+      obtain ⟨a,ls,ha,go⟩ := ih m prev
+      refine ⟨a,ls,ha,?_⟩
+      intro x hx
+      obtain ⟨z,hz,path⟩ := go x hx
+      have step : ∃ y, Inside b dst y ∧ Step t b n y m z := by
+        unfold radixStep at frame
+        split at frame
+        · rename_i same
+          obtain ⟨y,hy,_,he,_⟩ := frame_cover frame b rfl z hz
+          refine ⟨y,hy,?_⟩
+          simp [Step, hn, arcs, beq_iff_eq.mp same]
+          simpa [Action.Read] using he
+        · rename_i ne
+          obtain ⟨y,hy,_,he,_⟩ := frame_cover frame b (hv _ _ _ _ _ hn) z hz
+          refine ⟨y,hy,?_⟩
+          simp only [Step, hn, arcs, List.map_cons, List.map_nil, List.mem_singleton,
+            exists_eq_left, ite_eq_right ne]
+          exact ⟨trivial, he⟩
+      obtain ⟨y,hy,hs⟩ := step
+      exact ⟨y, by rwa [hn], .via lt hs path⟩
+
+/-- Physical read transfer. If the output seed reads the entire coordinate space,
+    so does its pullback, not merely every visible point. Thus the operand can use
+    seedAt_holds / seedEventually_holds with its own view and floor. -/
+theorem coversRegroup_sound {t : Term} {i : Nat} {dense cut : Bool} (h : coversRegroup t i dense cut)
+    (b : Build) (hv : Volumes t b) (read : Coord → Prop)
+    (seed : dense → ∀ y, Inside b (node t t.root).labels y → read y) :
+    cut = false ∧ ∃ a ls, node t a = .input i ls ∧ ∀ x, Inside b ls x →
+      ∃ y, Inside b (node t t.root).labels y ∧ read y ∧ Depends (Step t b) a x t.root y := by
+  simp only [coversRegroup, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨a,ls,ha,go⟩ := regroup_path b hv _ _ h.2
+  refine ⟨h.1.2,a,ls,ha,?_⟩
+  intro x hx
+  obtain ⟨y,hy,hd⟩ := go x hx
+  exact ⟨y,hy,seed h.1.1 y hy,hd⟩
+
 theorem onLabels_get (ls : List Nat) (f : Nat → Mode) (l : Nat) :
     (onLabels ls f).get l = if l ∈ ls then f l else .top := by
   induction ls with

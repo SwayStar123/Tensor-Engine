@@ -21,6 +21,11 @@
    `whole` gives value classes, siblings give lag and separation. Returns need, unlocated flag, lag (`_` if unsure).
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
+   `reads.grid` adds a bit per node (a checked Drop), returning the mask of live single-position inputs.
+   `reads.regroup` takes the same term, slot, physical seed bit and cut bit, returning the pulled seed bit.
+   `reads.private` takes the feed DAG (use count, parent list) and returns one exclusivity bit per vertex.
+   `reads.frame` joins all direct readers: vertex, count, then (target, frame, copy, axis, lo, hi).
+   `reads.rows` checks that positions cannot be packed into the features of a row.
    `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in `showReading`'s order:
    relation, block, kept, features, whole dims, passes, detached, lag, unsure, moves, covers; then keys, consumed,
@@ -441,9 +446,27 @@ def op : Parser String := do
       let F ← nat
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
+  | "reads.private" =>
+      let g ← repeatP (do
+        let uses ← nat
+        pure (⟨uses, ← repeatP nat (← nat)⟩ : Feed)) (← nat)
+      return " ".intercalate ((privateFeeds g.toArray g.length).toList.map showBit)
+  | "reads.frame" =>
+      let n ← nat
+      let es ← repeatP (do
+        let target ← nat
+        let frame ← nat
+        let copy ← bit
+        let axis ← nat
+        let lo ← rat
+        pure (⟨target, frame, copy, axis, lo, ← rat⟩ : RowReader)) (← nat)
+      return toString (rowFrame n es)
   | "reads.pairs" => return showBit (aligned (← repeatP origin (← nat)))
-  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" => do
+  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" | tag@"reads.regroup" | tag@"reads.rows" | tag@"reads.grid" => do
       let (t, xs, y) ← termDims
+      if tag == "reads.grid" then return toString (gridMask t (← repeatP bit t.nodes.size).toArray)
+      if tag == "reads.rows" then return showBit (separatesRows t)
+      if tag == "reads.regroup" then return showBit (coversRegroup t (← nat) (← bit) (← bit))
       if tag == "reads.member" then
         let i ← nat
         let k ← nat

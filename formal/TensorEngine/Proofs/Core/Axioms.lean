@@ -786,6 +786,12 @@ namespace TensorEngine.Core.Term
 #print axioms aligned_sound
 #print axioms analyse_certain
 #print axioms analyse_position
+#print axioms unitGrid_sound
+#print axioms coversRegroup_sound
+#print axioms separatesRows_sound
+#print axioms privateFeeds_sound
+#print axioms rowFrame_sound
+#print axioms rowFrame_cuts
 #print axioms certain_projection
 #print axioms time_upper
 #print axioms time_certain
