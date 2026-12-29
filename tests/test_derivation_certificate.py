@@ -806,6 +806,67 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
+def _refused_size(report, size):
+    for direction in ("forward", "backward", "gradient"):
+        marked, bound, why = report.limit[direction]
+        assert not marked and bound is None and size in why, report.limit
+
+
+@needs_core
+@pytest.mark.parametrize("recorded", [True, False])
+def test_width_limit_requires_the_traced_position_count(recorded):
+    g = M.mlp()
+    if recorded:
+        g.counts.position_extents[("tokens", 1)] = (4, Mono.of(width=1))
+    else:
+        x = g.tensors["x"]
+        x.layout = ("batch", ("input", "tokens", 1), *x.dims)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    _refused_size(report, "tokens[1]" if recorded else "position x[1]")
+    assert ("grows" if recorded else "unknown") in report.limit["forward"][2]
+
+
+@needs_core
+@pytest.mark.parametrize("other", ["seq", "batch"])
+def test_width_limit_checks_counts_after_renaming_a_mixed_ray(other):
+    g = M.mlp()
+    g.counts.seq = Mono.of(seq=1)
+    _, (e,) = certificate.emit(lambda: derive_for(g.along({"width": 1, other: 1}), ADAM))
+    assert "axis t" in e.text.splitlines()
+    report, = certificate.check([e])
+    _refused_size(report, "sequence" if other == "seq" else "batch")
+
+
+@needs_core
+def test_width_limit_needs_the_actual_loop_count_even_on_a_joint_solve():
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("in")), d, "embed"), "stack", depth=Mono.of(layers=1))
+    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W"), "block", scale=None)
+    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
+               for e, r in zip(emitted, certificate.check(emitted), strict=True)}
+    _refused_size(reports["axis ray layers:1,width:1"], "stack loop")
+    assert "grows" in reports["axis layers"].limit["forward"][2]
+    assert "repeated block" in reports["axis width"].limit["forward"][2]
+
+
+@needs_core
+def test_width_limit_needs_a_size_for_each_label_including_positions():
+    _, e = _emitted()
+    plain, = certificate.check([e])
+    assert plain.limit["forward"][0] == ("W_h1", "b_h1")
+    assert _verdict(plain, "sigma[W_h1]") == "certified"
+    lines = e.text.splitlines()
+    # Leave the feature sizes in place but remove the position label's count.
+    lines = [re.sub(r"( vd=[^;]+;)[^;]+;", r"\1_;", line) if " out=W_h1 " in line else line for line in lines]
+    unknown, = certificate.check([certificate.rebound(e, lines)])
+    _refused_size(unknown, "W_h1: position")
+    assert "unknown" in unknown.limit["forward"][2]
+
+
 def _norm_net(after_norm=None, kind="rms", gain=True, *, square=False):
     g = Graph()
     n = g.dim("hidden", width=1)
@@ -1619,6 +1680,7 @@ def test_without_the_core_nothing_is_certified():
     with mock.patch.object(core, "available", lambda: False):
         report, = certificate.check([emitted])
     assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
+    assert not report.limit
 
 
 def _zero_bias_residual() -> Graph:

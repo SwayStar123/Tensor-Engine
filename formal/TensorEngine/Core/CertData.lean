@@ -146,6 +146,7 @@ structure Cert where
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
+  counts : Option (List (String × Option Exp)) := none  -- unprojected count sources (none: missing)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   limit : Limit := {}                     -- the ops whose init forward rows the master theorem reads (`withLimit`)
@@ -920,7 +921,7 @@ def sameField (k v w : String) : Bool :=
     | _, _ => false
   v == w || match k with
     | "pr" | "ao" | "bm" | "ur" | "ic" => parts "|" entry v w
-    | "insizes" | "infeat" | "vd" => parts ";" mono v w
+    | "insizes" | "infeat" => parts ";" mono v w
     | "pin" | "pout" | "over" | "outsize" | "positions" | "action_positions" | "backward_action_positions"
     | "keys" | "queries" | "depth" | "size" | "top" | "rows" | "block" | "stack_depth" | "read_share"
     | "mean_collision" | "hidden_diagonal" | "targets" | "kernel" | "group" | "support" | "support_over"
@@ -1046,9 +1047,16 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | "op" :: i :: fs => do
     if (← nat i) != c.ops.length then throw s!"op {i} out of order"
     pure { c with graph := c.graph ++ [l], ops := c.ops ++ [← gop fs] }
-  | ["stream", start, output, own, block] => do
+  | "counts" :: batch :: seq :: pos :: uses :: n :: rest => do
+    let fields := [("batch", batch), ("sequence", seq), ("effective positions", pos), ("uses", uses)] ++
+      Protocol.parseFields rest
+    let counts ← fields.mapM fun (name, value) => do
+      pure (← Protocol.pctDecode name, (Protocol.parseMono value).toOption)
+    pure { c with graph := c.graph ++ [l], counts := if n.toNat? == some rest.length then some counts else none }
+  | "stream" :: start :: output :: own :: block :: size => do
     let carry : Dependence.Carry :=
-      ⟨← Protocol.pctDecode start, ← Protocol.pctDecode output, ← names own, ← names block⟩
+      ⟨← Protocol.pctDecode start, ← Protocol.pctDecode output, ← names own, ← names block,
+        match size with | [e] => e | _ => "_"⟩
     pure { c with graph := c.graph ++ [l], streams := c.streams ++ [carry] }
   | ["var", i, k, o] => do
     if (← nat i) != c.vars.size then throw s!"variable {i} out of order"
