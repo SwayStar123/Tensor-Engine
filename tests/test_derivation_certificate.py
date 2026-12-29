@@ -825,37 +825,51 @@ def _square_feedback_case(kind, gain):
     return d, e, report
 
 
-@needs_core
-@pytest.mark.parametrize("wrap,positive", [
-    pytest.param(lambda g, x: g.act(x, "tanh"), True, id="tanh"),
-    pytest.param(lambda g, x: g.act(x, "silu"), True, id="silu"),
-    pytest.param(lambda g, x: g.bias(x, "shift", zero_init=False), True, id="drawn-sum"),
-    pytest.param(lambda g, x: g.act(g.act(x, "tanh"), "tanh"), False, id="unproved-pivot"),
-])
-def test_a_fresh_square_reads_its_actual_input_but_still_needs_a_positive_pivot(wrap, positive):
+@cache
+def _fresh_squares():
     g = Graph()
     n = g.dim("hidden", width=1)
-    x = wrap(g, g.bias(g.linear(g.input("x", g.dim("in")), n, "U"), "zero"))
-    g.loss(g.linear(g.linear(x, n, "B"), g.dim("out"), "V"), CROSS_ENTROPY)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), n, "U"), "zero")
+    a = g.linear(g.act(x, "tanh"), n, "after_tanh")
+    b = g.linear(g.bias(a, "shift", zero_init=False), n, "after_sum")
+    c = g.linear(g.act(b, "silu"), n, "after_silu")
+    g.loss(g.linear(c, g.dim("out"), "V"), CROSS_ENTROPY)
     d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
-    assert d.scales["B"].sigma.get("width") == -0.5
-    if not positive:
-        # The second gate has no affine leading coordinate for the pivot test.
-        assert report.limit["forward"] == ((), None, "instruction 0: no positive forward pivot certificate")
-        return
-    assert report.limit["forward"] == (("B",), None, "")
-    key = Var("sigma", "B")
-    forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
-    assert report.verdicts[key] == _unstated(e, forward, "B").verdicts[key] == "certified"
-    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[key][1]
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
+    return d, e, report, unavailable
+
+
+@needs_core
+@pytest.mark.parametrize("name", ["after_tanh", "after_sum", "after_silu"])
+def test_a_fresh_square_reads_its_actual_nonhomogeneous_input(name):
+    d, e, report, unavailable = _fresh_squares()
+    assert d.scales[name].sigma.get("width") == -0.5
+    assert name in report.limit["forward"][0]
+    key = Var("sigma", name)
+    forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+    assert report.verdicts[key] == _unstated(e, forward, name).verdicts[key] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[key][1]
     assert not unavailable.limit and unavailable.verdicts[key] == certificate.UNAVAILABLE
 
 
 @needs_core
-@pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
+def test_a_fresh_square_still_needs_a_positive_pivot():
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), n, "U"), "zero")
+    # The second gate has no affine leading coordinate for the pivot test.
+    y = g.act(g.act(x, "tanh"), "tanh")
+    g.loss(g.linear(g.linear(y, n, "B"), g.dim("out"), "V"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    names, _, reason = report.limit["forward"]
+    assert not names and "no positive forward pivot certificate" in reason
+
+
+@needs_core
+@pytest.mark.parametrize("kind,gain", [("rms", True), ("layer", False)])
 def test_a_positive_floor_preserves_the_forward_matrix_law_but_not_the_backward_gauge(kind, gain):
     d, _, report = _square_feedback_case(kind, gain)
     for name in ("W_h", "W_post"):

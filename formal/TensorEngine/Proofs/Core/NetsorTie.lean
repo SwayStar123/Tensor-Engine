@@ -41,37 +41,121 @@ theorem limitOps_modelAt (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .f
     ((Prog.ev_gainK (μ := μ) (compile_wf hc) ((gaugeGain_bwdClass c p μ y).pos n) W j hj hh x).trans
       (congrArg (_ * ·) (hv μ W).symm))
 
-/-- At each op where `restsOn` may replace forward premises, the valued term itself
-    applies a fresh Gaussian matrix at every LP point. Its input is the compiled
-    instruction's input at that point, not a homogeneity approximation. -/
-theorem withLimit_forward {i : ℕ} (hi : (withLimit c).1.limit.mask.getD i false = true) :
-    ∃ p g j, compile c = .ok p ∧ c.ops[i]? = some g ∧ j < p.forward ∧
+private theorem forward_operands {g : GOp} {r : Row} {j : ℕ}
+    (ht : (p.forwardTies p.atInit c).read g = true)
+    (hr : p.rows.find? (fun row => row.tensor == g.out && !row.backward) = some r)
+    (he : r.expr.init p.zeroVec = .g j) :
+    ∃ q x i s f, g.param = some q ∧ g.ins = [x] ∧ p.instrs[j]? = some i ∧
+      q ∈ p.mats ∧ i.mat = p.mats.idxOf q ∧ q ∈ p.params ∧ i.scale = p.params.idxOf q ∧
+      p.rows.find? (fun row => row.tensor == x && !row.backward) = some s ∧ s.expr = i.input ∧
+      (size c g "pin").toOption = some 1 ∧ gaugeForm c q = some f ∧
+      Solver.eval f c.lp.at + fixedFactor c g = -1/2 := by
+  have hout : p.atInit.findRow g.out false = some {r with expr := .g j} := by
+    simp only [Prog.findRow_false, Prog.atInit, List.find?_map, Function.comp_def, hr, Option.map_some, he]
+  simp only [Prog.forwardTies, hout] at ht
+  simp only [paramIndex_eq, indexedGauge_eq, List.getElem?_toArray,
+    Prog.findRow_false, Intern.equalRows_eq] at ht
+  split at ht
+  · rename_i q x _ _ k hq hx hrow
+    have hj : j = k := by simpa [Row.mk.injEq] using (congrArg (fun o => o.map Row.expr) hrow)
+    subst k
+    simp only [Option.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq,
+      decide_eq_true_eq, List.cons.injEq, and_true] at ht
+    obtain ⟨i, hi, ⟨⟨⟨⟨hm, em⟩, hp, ep⟩, s, hs, es⟩, hn⟩, f, hf, ef⟩ := ht
+    have point : (fun k => c.lp.point[k]?.getD 0) = c.lp.at := by
+      funext k
+      simp only [Certificate.at, List.getD_eq_getElem?_getD]
+    rw [point] at ef
+    exact ⟨q, x, i, s, f, hq, hx, hi, hm, em, hp, ep, hs, congrArg Row.expr es, hn, hf, ef⟩
+  · contradiction
+
+private theorem forward_scale {g : GOp} {q : String} {f : Form} (hc : compile c = .ok p)
+    (hg : g ∈ c.ops) (hq : g.param = some q) (hp : q ∈ p.params)
+    (hf : gaugeForm c q = some f) (he : Solver.eval f c.lp.at + fixedFactor c g = -1/2)
+    (μ : Model) (y : ℕ → ℝ) {n : ℕ} (hn : 0 < n) :
+    (modelAt c p μ y n).κ (p.params.idxOf q) / Real.sqrt n =
+      μ.κ (p.params.idxOf q) * (n : ℝ) ^ (sigmaAt c y q + factorAt c y g) := by
+  have hgo : gaugeOf c p (p.params.idxOf q) = f := by
+    simp [gaugeOf, List.getElem?_idxOf hp, hf]
+  have hy : evalR f y = sigmaAt c y q + (factorAt c y g - fixedFactor c g) := by
+    have hfind := find?_param (by simpa [sharedParam] using (compile_spec hc).2.2.1) hg hq
+    simp only [gaugeForm, gaugeFrom, hfind, Option.bind_eq_bind, Option.bind_some] at hf
+    cases hs : varOf c "sigma" q with
+    | none => simp [hs] at hf
+    | some sv =>
+      simp only [hs, Option.bind_some] at hf
+      unfold sigmaAt factorAt
+      rw [hs]
+      rcases hfac : g.factor with _ | _ | e
+      · simp [hfac] at hf
+        rw [← hf]
+        simp [evalR_single, fixedFactor, hfac]
+      · cases ha : varOf c "alpha" g.out with
+        | none => simp [hfac, ha] at hf
+        | some a =>
+          simp [hfac, ha] at hf
+          rw [← hf]
+          simp [evalR_pair, fixedFactor, hfac]
+      · simp [hfac] at hf
+        rw [← hf]
+        simp [evalR_single, fixedFactor, hfac]
+  have hz : evalR f (solved c) + fixedFactor c g = -1/2 := by
+    unfold solved
+    rw [evalR_cast]
+    exact_mod_cast he
+  have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
+  unfold modelAt Model.scaleκ Model.rescale gaugeGain
+  simp only [hgo, max_eq_left (show 1 ≤ n from hn)]
+  rw [div_eq_mul_inv, Real.sqrt_eq_rpow, ← Real.rpow_neg hn'.le, mul_comm _ (μ.κ _), mul_assoc,
+    ← Real.rpow_add hn']
+  congr 2
+  linarith
+
+/-- At every replacement in `restsOn`, the valued output uses the call's own
+    matrix, its σ and factor, and its sole input at the same LP point. -/
+theorem withLimit_forward {i : ℕ} (hi : (withLimit c).1.limit.replaces i = true) :
+    ∃ p g q x, compile c = .ok p ∧ c.ops[i]? = some g ∧ g.param = some q ∧ g.ins = [x] ∧
+      q ∈ p.mats ∧ q ∈ p.params ∧ (size c g "pin").toOption = some 1 ∧
       ∀ μ : Model, μ.Proved c → ∀ (y : ℕ → ℝ) (n : ℕ), 0 < n →
-        ∃ (t : _root_.TensorEngine.Core.Term.Valued) (m sc : ℕ) (e : Expr) (hm : m < p.matrices μ),
-          termOf g = some t ∧ p.instrs[j]? = some ⟨m, false, sc, e, false⟩ ∧
-          FreshRow (n := n) ⟨m, hm⟩ ((modelAt c p μ y n).κ sc / Real.sqrt n)
-            (fun W => p.ev p.zeroVec (modelAt c p μ y n) W e)
-            (fun W x => t.eval (envOf c p μ y W g t) (outCoord c g t x)) := by
-  have h := withLimit_limit hi
+        ∃ (t : _root_.TensorEngine.Core.Term.Valued) (hm : p.mats.idxOf q < p.matrices μ),
+          termOf g = some t ∧
+          FreshRow (n := n) ⟨p.mats.idxOf q, hm⟩
+            (μ.κ (p.params.idxOf q) * (n : ℝ) ^ (sigmaAt c y q + factorAt c y g))
+            (fun W => p.val p.zeroVec (modelAt c p μ y n) W x false)
+            (fun W z => t.eval (envOf c p μ y W g t) (outCoord c g t z)) := by
+  obtain ⟨hmask, hop⟩ := Bool.and_eq_true_iff.mp hi
+  have h := withLimit_limit hmask
   cases hc : compile c with
   | error why => simp [limitOps, hc, List.getElem?_replicate] at h
   | ok p =>
-    obtain ⟨g, r, j, hg, hr, -, hj, hlaw, -⟩ := limitOps_modelAt hc h
-    refine ⟨p, g, j, rfl, hg, hj, fun μ hμ y n hn => ?_⟩
+    obtain ⟨g, r, j, hg, hr, he, hj, hlaw, -⟩ := limitOps_modelAt hc h
+    obtain ⟨hu, hk, -⟩ := limitOps_marked hc h
+    have htie : (p.forwardTies p.atInit c).read g = true := by
+      simpa only [withLimit, limitOf, hc, hu, hk, Bool.and_self, ite_true, List.getElem?_toArray,
+        List.getElem?_map, hg, Option.map_some, Option.getD_some] using hop
+    obtain ⟨q, x, ins, s, f, hq, hx, hins, hmat, em, hp, ep, hs, es, hpin, hf, ef⟩ :=
+      forward_operands htie hr he
+    refine ⟨p, g, q, x, rfl, hg, hq, hx, hmat, hp, hpin, fun μ hμ y n hn => ?_⟩
     have ha := List.any_eq_true.mpr ⟨r, List.mem_of_find?_eq_some hr, List.find?_some hr⟩
-    have eq (W : Idx (p.matrices μ) n → ℝ) (x : Fin n) :=
-      (compile_sound hc μ y n hn W).1 _ (List.mem_of_getElem? hg) x ha
+    have eq (W : Idx (p.matrices μ) n → ℝ) (z : Fin n) :=
+      (compile_sound hc μ y n hn W).1 _ (List.mem_of_getElem? hg) z ha
     obtain ⟨t, ht, -⟩ := eq 0 ⟨0, hn⟩
-    obtain ⟨m, sc, e, hm, he, law⟩ := hlaw μ y hμ n
+    obtain ⟨m, sc, e, hm, hi', law⟩ := hlaw μ y hμ n
+    obtain rfl := Option.some.inj (hins.symm.trans hi')
+    simp only at em ep es
+    subst m sc e
     have one (W : Idx (p.matrices (modelAt c p μ y n)) n → ℝ) : scaleDraw (fun _ => 1) W = W := by
       funext a
       simp [scaleDraw]
-    simp only [one, one_mul] at law
-    refine ⟨t, m, sc, e, hm, ht, he, law.measurable, law.independent, fun W => ?_⟩
-    refine Eq.trans ?_ (law.linear W)
-    funext x
-    obtain ⟨u, hu, hx⟩ := eq W x
+    have input (W : Idx (p.matrices (modelAt c p μ y n)) n → ℝ) :
+        p.ev p.zeroVec (modelAt c p μ y n) W s.expr =
+          p.val p.zeroVec (modelAt c p μ y n) W x false :=
+      funext fun z => (Prog.val_forward W _ z hs).symm
+    simp only [one, one_mul, input, forward_scale hc (List.mem_of_getElem? hg) hq hp hf ef μ y hn] at law
+    refine ⟨t, hm, ht, law.measurable, law.independent, fun W => Eq.trans ?_ (law.linear W)⟩
+    funext z
+    obtain ⟨u, hu, hz⟩ := eq W z
     obtain rfl := Option.some.inj (ht.symm.trans hu)
-    exact hx.symm
+    exact hz.symm
 
 end TensorEngine.Core.Netsor

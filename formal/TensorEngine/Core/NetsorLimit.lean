@@ -630,35 +630,6 @@ def tieCheck (c : Cert) (rows : String → Bool) (tied : Bool) (g : GOp) :=
   let rows := p.tiedRows
   fun g => tieCheck c rows.read tied g
 
-/-- The gauge scan diagnoses the backward lift only. Output cotangents are
-    candidates until the update reader checks their premise. -/
-def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
-  match r with
-  | .error e => ({ why := e, gradWhy := e }, e)
-  | .ok p =>
-    let init := p.atInit
-    if p.unshared && init.kinkFree then
-      let marks := (c.ops.map init.forwardMarks.read).toArray
-      let independent := c.indep.toArray
-      let mask := (List.range c.ops.length).map fun i =>
-        marks[i]?.getD false && !(independent[i]?.getD false)
-      let plain := p.plain
-      let choice := init.gradientTable (plain && init.bwdGauge)
-      let grads := c.ops.map choice.1.read
-      let tied := p.gradTie c
-      let grad := grads.zipWith (· && tied ·) c.ops
-      let why := if plain then bwdRefusal else
-        let fixed := init.steady
-        init.liftRefusal fixed (init.scaleTable fixed)
-      let forwardWhy := if mask.any id then "" else "no op's init forward row is read through the master theorem"
-      let gradWhy := if grad.any id then ""
-        else if grads.any id then "no eligible init output cotangent is tied to its rules' form"
-        else choice.2
-      ({ mask, why := forwardWhy, grad, gradWhy }, why)
-    else
-      let why := outsideClass p
-      ({ why, gradWhy := why }, why)
-
 /-- The base constants (by index) whose factors `Expr.facK` multiplies, with multiplicity, `tg` a G-var's. -/
 def Expr.atoms (tg : Nat → List Nat) : Expr → List Nat
   | .g j => tg j
@@ -776,6 +747,57 @@ def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
   if p.plain && p.unshared && p.atInit.kinkFree then
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
+
+/-- Match a forward claim to the instruction at its output: the same matrix,
+    scale index and input row. An alias alone cannot discharge a claim.
+    Intern the two sets of roots once, including unequal comparisons. -/
+def Prog.forwardTies (p : Prog) (init : Prog) (c : Cert) : Prepared (GOp → Bool) :=
+  let names := p.instrs.foldl (fun s i => Intern.classify s i.input) Intern.empty
+  let names := p.rows.foldl (fun s r => Intern.classify s r.expr) names
+  let rows := p.findRow
+  let outputs := init.findRow
+  let ins := p.instrs.toArray
+  let mat := paramIndex p.mats
+  let scale := paramIndex p.params
+  let forms := indexedGauge c
+  let point := c.lp.point.toArray
+  ⟨fun g => match g.param, g.ins, outputs g.out false with
+    | some q, [x], some ⟨_, _, .g j⟩ =>
+      (ins[j]?).any fun i => mat q i.mat && scale q i.scale &&
+        (rows x false).any (fun r => Intern.equalRows names [r] [{r with expr := i.input}]) &&
+        (size c g "pin").toOption == some 1 &&
+        (forms q).any fun f => Solver.eval f (point[·]?.getD 0) + fixedFactor c g == -1/2
+    | _, _, _ => false⟩
+
+/-- The gauge scan diagnoses the backward lift only. Output cotangents are
+    candidates until the update reader checks their premise. -/
+def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
+  match r with
+  | .error e => ({ why := e, gradWhy := e }, e)
+  | .ok p =>
+    let init := p.atInit
+    if p.unshared && init.kinkFree then
+      let marks := (c.ops.map init.forwardMarks.read).toArray
+      let independent := c.indep.toArray
+      let mask := (List.range c.ops.length).map fun i =>
+        marks[i]?.getD false && !(independent[i]?.getD false)
+      let plain := p.plain
+      let choice := init.gradientTable (plain && init.bwdGauge)
+      let grads := c.ops.map choice.1.read
+      let tied := p.gradTie c
+      let grad := grads.zipWith (· && tied ·) c.ops
+      let why := if plain then bwdRefusal else
+        let fixed := init.steady
+        init.liftRefusal fixed (init.scaleTable fixed)
+      let forwardWhy := if mask.any id then "" else "no op's init forward row is read through the master theorem"
+      let gradWhy := if grad.any id then ""
+        else if grads.any id then "no eligible init output cotangent is tied to its rules' form"
+        else choice.2
+      let operands := (c.ops.map (p.forwardTies init c).read).toArray
+      ({ mask, operands, why := forwardWhy, grad, gradWhy }, why)
+    else
+      let why := outsideClass p
+      ({ why, gradWhy := why }, why)
 
 /-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
     hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/
