@@ -1,0 +1,95 @@
+/- Quantitative checks on the threshold after the discarded copy. The
+   first-column Gaussian law is exact on the active window at every width. -/
+import TensorEngine.Proofs.DyckTracking.EmpWitness
+
+open MeasureTheory ProbabilityTheory Finset Real Matrix
+open scoped ENNReal Classical
+
+noncomputable section
+
+namespace TensorEngine.DyckTracking.Empirical
+
+open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward GenX PathJet
+
+local notation "V" => repeatUsage
+local notation "γ" => gaussianReal 0 1
+
+variable (i : Region V 7 1)
+
+def firstWindow (e : StageSeed i 2) : Row (width i true) :=
+  trim (le_outerWidth i.val.val true) fun j => e j 0
+
+lemma firstWindow_law : MeasurePreserving (firstWindow i) (seedLaw i 2) (stdPi (width i true)) := by
+  have hc : MeasurePreserving (fun e : StageSeed i 2 => fun j => e j 0) (seedLaw i 2)
+      (stdPi (Width i.val)) :=
+    measurePreserving_pi (fun _ => stdPi 2) (fun _ => γ)
+      (fun _ => measurePreserving_eval (μ := fun _ : Fin 2 => γ) 0)
+  have ht : MeasurePreserving (trim (le_outerWidth i.val.val true))
+      (stdPi (Width i.val)) (stdPi (width i true)) :=
+    ⟨measurable_pi_iff.mpr fun _ => measurable_pi_apply _, stdPi_map_castLE _ _ _⟩
+  exact ht.comp hc
+
+def sizeMoment (r : ℕ) (u : ℝ) := (1 + 2 * |u|)^r
+
+def gaussianMoment (r : ℕ) := ∫ u, sizeMoment r u ∂γ
+
+/-- This threshold also contains the small-column event of the positive
+fluctuation example; unlike that event it does not shrink with width. -/
+def checkCap (r : ℕ) := max (3^r) (2 * gaussianMoment r)
+
+private lemma sizeMoment_lp (r : ℕ) : MemLp (sizeMoment r) 2 γ := by
+  have hm : Measurable (sizeMoment r) := by
+    unfold sizeMoment
+    fun_prop
+  rw [memLp_two_iff_integrable_sq hm.aestronglyMeasurable]
+  refine Integrable.mono' ((Limits.integrable_one_add_abs_pow (r*2) 1).const_mul ((2:ℝ)^(r*2)))
+    (hm.pow_const 2).aestronglyMeasurable (ae_of_all _ fun u => ?_)
+  rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _), sizeMoment, ← pow_mul, ← mul_pow]
+  exact pow_le_pow_left₀ (by positivity) (by linarith) _
+
+lemma gaussianMoment_pos (r : ℕ) : 0 < gaussianMoment r := by
+  have h := integral_mono (integrable_const (1:ℝ)) ((sizeMoment_lp r).integrable one_le_two)
+    (show (fun _ : ℝ => (1:ℝ)) ≤ sizeMoment r from fun _ =>
+      one_le_pow₀ (le_add_of_nonneg_right (by positivity)))
+  exact one_pos.trans_le (by simpa [gaussianMoment] using h)
+
+def observedMoment {n : ℕ} (r : ℕ) (x : Row n) := (∑ j, sizeMoment r (x j)) / n
+
+lemma checks_of_window (r : ℕ) (e : StageSeed i 2)
+    (he : observedMoment r (firstWindow i e) ≤ checkCap r) :
+    Checks r 1 1 (checkCap r) (⟨i,e⟩ : Sample V 7 1 2) := by
+  refine checks_of_moment _ r ((pow_le_pow_left₀ (by norm_num) (by norm_num : (2:ℝ) ≤ 3) r).trans
+    (le_max_left _ _)) ?_
+  exact ((div_le_iff₀ (width_pos i true)).mp he).trans_eq (mul_comm _ _)
+
+/-- The probability of passing all empirical diagnostics through the copy
+is at least one half for every order, uniformly in the two widths. -/
+theorem diagnostic_success (r : ℕ) :
+    1 / 2 ≤ (seedLaw i 2).real {e | Checks r 1 1 (checkCap r) (⟨i,e⟩ : Sample V 7 1 2)} := by
+  let m := width i true
+  let S := {u : Row m | checkCap r ≤ observedMoment r u}
+  have hs : MeasurableSet S := by
+    unfold S
+    refine measurableSet_le measurable_const ?_
+    unfold observedMoment sizeMoment
+    fun_prop
+  obtain ⟨hi, he, _⟩ := Limits.pi_avg γ (sizeMoment_lp r) (i.val.property true)
+  have hn : ∀ u : Row m, 0 ≤ observedMoment r u := by
+    intro u
+    unfold observedMoment sizeMoment
+    positivity
+  have h := mul_meas_ge_le_integral_of_nonneg (ae_of_all (stdPi m) hn) (hi.integrable one_le_two) (checkCap r)
+  change checkCap r * (stdPi m).real S ≤ ∫ u, observedMoment r u ∂stdPi m at h
+  rw [show (∫ u, observedMoment r u ∂stdPi m) = gaussianMoment r from he] at h
+  have hh : (stdPi m).real S ≤ 1 / 2 := by
+    have hc : 0 < checkCap r := lt_max_of_lt_left (by positivity)
+    rw [← mul_le_mul_iff_right₀ hc]
+    exact h.trans (by linarith [show 2 * gaussianMoment r ≤ checkCap r from le_max_right _ _])
+  refine le_trans (b := (seedLaw i 2).real (firstWindow i ⁻¹' Sᶜ)) ?_
+    (measureReal_mono (fun e he => checks_of_window i r e
+      (not_le.mp (show ¬checkCap r ≤ observedMoment r (firstWindow i e) from he)).le))
+  rw [Measure.real, (firstWindow_law i).measure_preimage hs.compl.nullMeasurableSet, ← Measure.real,
+    measureReal_compl hs, probReal_univ]
+  linarith
+
+end TensorEngine.DyckTracking.Empirical
