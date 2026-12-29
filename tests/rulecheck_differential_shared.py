@@ -1686,12 +1686,66 @@ def collected():
     return queries, failed, arms
 
 
+def _tail_flag_queries():
+    """Probe the actual range guards, including the loss of the draw law after loading a weight.
+
+    No exponent answer is requested at an unsupported activation. This protocol query asks
+    precisely which premises hold. Bind the independent ceiling proof before measuring the
+    flag readers; their tail computations (including a tied or loaded map) are cold.
+    """
+    from types import SimpleNamespace
+    from tensor_engine.primitives.base import entry_ceiling
+
+    def cases():
+        yield upstream_tails_graph().tensors["bounded"].producer, (False, False)
+        yield range_graph().tensors["nonpositive_exp"].producer, (False, True)
+        g = Graph()
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W")
+        op = g.act(h, "exp").producer
+        yield op, (True, False)
+        g.freeze("W", pretrained=True)
+        yield op, (False, False)
+
+    queries = {}
+    names = ("subgaussian_input", "nonpositive_input")
+    for op, expected in cases():
+        x, = op.inputs
+        env = SimpleNamespace(op=op)
+        with term_memo.scope():
+            entry_ceiling(x)
+            with window():
+                flags = {name: vocabulary.FLAGS[name](env) for name in names}
+            assert tuple(flags.values()) == expected
+            args = next(_attribute_rule_args({"forward": rules.forward}, op))
+            fields = _call_fields(*args[1:])
+            fields["names"] = "|".join(map(camel, names))
+            assert all(fields[name] == str(int(flags[name])) for name in names)
+            queries[rf.query("flags", fields)] = "forward", flags
+        # The same projection and dependency check as in a full recorded evaluation.
+        observed = {}
+        with term_memo.scope(), _attribute_accesses([observed]):
+            assert {name: vocabulary.FLAGS[name](env) for name in names} == flags
+        assert not any(observed.values()), observed
+    return queries
+
+
+@requires_lean
+def test_the_range_flags_distinguish_loaded_weights():
+    mismatches = _flag_mismatches(_tail_flag_queries())
+    assert not mismatches, mismatches
+
+
 @pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
 @READS
 def test_every_branch_of_a_modelled_rule_is_exercised():
     from tests.test_rulecheck import GROWN_PART, UNEXERCISED_BRANCHES
     queries, failed, arms = collected()
     assert not failed, failed
+    # Include the direct flag differential, not just flags reached indirectly via exponent answers.
+    with BranchRecorder(*recorder_scope()) as recorder:
+        _tail_flag_queries()
+        flags = recorder.arms()
+    arms = _merged_arms([arms, flags])
     taken = {arm.key: was_taken for arm, was_taken in arms}
     assert len(taken) == len(arms), "two branches with the same source text in one function: key them apart"
     # the universe did not collapse: the rules' dispatchers and the grown-part branch are in (every kind's own rules are

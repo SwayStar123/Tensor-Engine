@@ -12,6 +12,7 @@ from tests.rulecheck_differential_shared import (
     test_attribute_snapshots_reuse_owners_across_read_sets,
     test_rule_attribute_values_cannot_be_discarded,
     test_every_branch_of_a_modelled_rule_is_exercised,
+    test_the_range_flags_distinguish_loaded_weights,
     test_every_rule_set_branch_is_exercised,
     test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs,
     test_serialization_caches_equal_fresh_formatting,
