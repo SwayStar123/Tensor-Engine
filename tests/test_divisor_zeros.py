@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono
+from tensor_engine.errors import DerivationError
 from tensor_engine.onset import eps_dominated, zero_at_init
 from tensor_engine.primitives import of
 from tensor_engine.primitives.dependence import Step
@@ -47,8 +48,10 @@ def _norm(eps: float, entries: Mono | int, constant_gain: float = 1.0):
 
 
 def test_a_norm_of_a_zero_input_is_eps_set_only_over_a_floor():
+    """Over a floor it is eps-set; without one 0 / 0, a constant neither evaluated nor certified nonzero: refused."""
     assert "n" in eps_dominated(_norm(1e-6, Mono()), {"W"})
-    assert "n" not in eps_dominated(_norm(0.0, Mono()), {"W"})
+    with pytest.raises(DerivationError, match="n: computed from constants at init"):
+        eps_dominated(_norm(0.0, Mono()), {"W"})
 
 
 def test_an_eps_free_one_entry_layer_norm_claims_no_zero():

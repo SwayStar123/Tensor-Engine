@@ -43,7 +43,7 @@ from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, default_start, gets_gradient,
-                              pairwise_contractions, passes, signed, term_for, unknown_value)
+                              pairwise_contractions, parameter_law, passes, signed, term_for, unknown_value)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
@@ -203,8 +203,8 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
         pz = pzero[op.param.name] if op.param else None
         known = [values[t.name] for t in op.inputs]
         value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
-        if (value is not None or not known or None in known or _draws(op)
-                or (op.param is not None and unknown_value(op) is not None)):
+        if (value is not None or not known or None in known or _draws(op) or (op.param is not None and (
+                unknown_value(op) is not None or not pz and parameter_law(op) == "zero"))):     # drawn or moved
             return value
         if SOME in (signs := _op_signs(op, known, pz)):
             return _Unevaluated(signs)
