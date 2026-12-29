@@ -1176,7 +1176,7 @@ def core_overlaps(graph: Graph, init: dict | None = None) -> dict[str, tuple[Mon
 def across_overlaps(graph: Graph) -> tuple[tuple[str, Mono], ...]:
     """`Assumptions.across_overlaps` derived from structure: the score readers meeting across positions through an
     input whose overlap is derived."""
-    readers = score_readers(graph)
+    readers = frozenset(score_readers(graph))
     return tuple(sorted((c.op, c.overlap) for c in correlated_operands(graph)[0]
                         if c.overlap is not None and c.op in readers))
 
