@@ -120,7 +120,7 @@ theorem gradOf_stream_bound {c : Cert} {rs : List Replay} {ss : Scales} {w : Swe
     {p : String} {d : Derived} {j : Nat} {g : GOp} {los : List String} {carry : Dependence.Carry}
     (h : gradOf c rs ss w p = .ok d) (hg : c.ops[j]? = some g)
     (hc : carry ∈ c.streams) (hl : c.leads.getD j none = some (carry.output, los))
-    (hn : g.out ∈ c.needed d.ops) (ha : c.coreAverage j = some true) :
+    (hn : g.out ∈ c.needed d.ops) (ha : c.divisorAverage j = some true) :
     ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧
       ∀ T, DepthLaws c rs (c.needed d.ops) T → T carry.output ≤ s := by
   obtain ⟨_, _, _, hb, o, ho, s, hs, hle⟩ := ledFault_sound (gradOf_led h) hg hl hn ha

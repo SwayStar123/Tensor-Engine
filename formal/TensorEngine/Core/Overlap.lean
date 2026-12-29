@@ -103,6 +103,8 @@ structure Data where
   sizes : List Exp := []
   passes : Option Nat := none
   fold : Option (Nat × Option Nat) := none  -- Fold slots from the valued term (additive)
+  view : Bool := false                    -- feature-only coordinate pullback, not Role.same
+  column : Bool := false                  -- direct unmapped table action, not P36 evidence
   fixedIds : Bool := false                 -- trusted input size (`insizes=1`) on this solve
   rowAxis : Option Nat := none             -- position kept, or key slot summed from values
 deriving BEq

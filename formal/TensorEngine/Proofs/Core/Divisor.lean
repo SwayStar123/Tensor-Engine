@@ -245,7 +245,7 @@ end Congr
     the terms, so `ScaleAt.op.inputs` supplies its own recursive attainment proof. -/
 def ValueAtPeak (c : Cert) (j : ℕ) (g : GOp) (terms : List (Row × Row))
     (x : ℕ → ℚ) (kn : ℕ → Bool) (q : ℚ) : Prop :=
-  c.coreAverage j = some true ∧ g.split = false ∧ (g.node c).zero = false ∧
+  c.divisorAverage j = some true ∧ g.split = false ∧ (g.node c).zero = false ∧
   ∃ v, g.overlap.valueInput g.ins = some v ∧ ∃ p ∈ terms, ∃ e ∈ p.1.form ++ p.2.form,
     c.vars[e.1]? = some ("F", v) ∧ kn e.1 = true ∧ x e.1 = q
 
@@ -1066,7 +1066,7 @@ theorem DepthUpper.covers {needed : List String} {T : String → ℚ}
 theorem ledFault_sound {c : Cert} {rs : List Replay} {ss : Scales} {outs : List String}
     (h : ledFault c rs ss outs = none) {j : Nat} {g : GOp} {x : String} {los : List String}
     (hg : c.ops[j]? = some g) (hl : c.leads.getD j none = some (x, los))
-    (hn : g.out ∈ c.needed outs) (ha : c.coreAverage j = some true) :
+    (hn : g.out ∈ c.needed outs) (ha : c.divisorAverage j = some true) :
     x ∈ c.needed outs ∧ ∃ q, scaleIn c ss x = some (.ok q) ∧
       (∀ carry ∈ c.streams, carry.output = x → ∃ u, DepthUpper c rs (c.needed outs) x u ∧ u ≤ q) ∧
       ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧ q ≤ s := by

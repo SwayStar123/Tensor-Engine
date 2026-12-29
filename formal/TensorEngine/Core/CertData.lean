@@ -8,7 +8,7 @@ import TensorEngine.Core.DepthTie
 import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
-import TensorEngine.Core.Overlap
+import TensorEngine.Core.ValueRows
 import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ScalarApi
@@ -414,9 +414,18 @@ def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
 /-- The op as read by the product law decision. -/
 def GOp.productOp (g : GOp) (c : Cert) : Product.Op := ⟨g.node c, g.unknown⟩
 
+/-- Unmodified iid storage in the checked column orientation. Require positive
+    evidence of absence of a parameter view, reuse, grouping and norm ball. -/
+def GOp.rawTable (g : GOp) : Bool :=
+  g.draw && !g.mapped && g.param.isSome && g.factor.isSome &&
+    Protocol.str g.fields "law" "-" == "gaussian" &&
+    ["ball", "groups", "pview", "reused", "transpose"].all fun k => g.fields.lookup k == some "0"
+
 /-- The op as read by the overlap decision. -/
 def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op :=
-  ⟨g.node c, { g.overlap with passes := g.passes, fixedIds := Protocol.str g.fields "insizes" "-" == "1" }⟩
+  ⟨g.node c, { g.overlap with
+    passes := g.passes, fixedIds := Protocol.str g.fields "insizes" "-" == "1"
+    column := g.overlap.column && g.rawTable && Lookup.selects (produced c) g.ins g.encs }⟩
 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
@@ -445,6 +454,12 @@ def Cert.ledVars (c : Cert) (j : Nat) : List Nat :=
 /-- Op `j`'s average over width-free keys or ids, where the core decides its values' scale: both sides (`some true`) or
     from above only (a lookup-led one also where its lookups' share is not shown Theta(1) at x*). -/
 def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := (c.averages.getD j none).map (· && c.ledTied j)
+
+/-- A supplemental lead is for `averageScale` only. Require a replay peak at
+    the viewed input's scale. Keep `coreUpperOnly` for all other witnesses. -/
+def Cert.divisorAverage (c : Cert) (j : Nat) : Option Bool :=
+  if c.averages.getD j none == some false && (c.leads.getD j none).isSome then some (c.ledTied j)
+  else c.coreAverage j
 
 /-- Op `j`'s CLT reading bounds its sums from above only: a block of terms may cancel inside. So does a fixed-count
     average that lacks lower-side evidence or fails the lookup share check. -/
@@ -1011,10 +1026,12 @@ private def termCarries (f : Protocol.Fields) (param pz : Bool) (ov : Overlap.Da
   | "term" :: ts => match Term.Valued.parseDims.run ts with
     | .ok ((t, xs, y), []) =>
       let rowAxis := match ov.roles with
-        | [some .lookup] | [some (.map ..)] | [some (.norm ..)] => Overlap.keepsPosition t.term
+        | [none] | [some .lookup] | [some (.map ..)] | [some (.norm ..)] => Overlap.keepsPosition t.term
         | [some .weights, some .values] => Overlap.keySlot t ov.roles
         | _ => none
-      pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis })
+      let view := !param && ov.roles == [none] && rowAxis.any (ValueRows.view t)
+      let column := param && rowAxis == some 1 && ValueRows.column t
+      pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis, view, column })
     | _ => throw "a malformed valued term"
   | _ => throw "a malformed valued term"
 
@@ -1210,9 +1227,11 @@ def parse (text : String) : Except String Cert := do
   if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.size) then throw s!"no variable {e.1}"
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
-  let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams
-  let (averages, leads) := Overlap.averages (c.ops.map (·.overlapOp c)) c.streams
-  let freeCounts := Overlap.freeCounts (c.ops.map (·.overlapOp c))
+  let ops := c.ops.map (·.overlapOp c)
+  let overlaps := Overlap.decide ops c.streams
+  let (averages, leads) := Overlap.averages ops c.streams
+  let leads := ValueRows.supplement ops c.streams averages leads
+  let freeCounts := Overlap.freeCounts ops
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
   let meanZero := DepthTie.decide (c.ops.map (·.node c)) c.streams
   pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, freeCounts

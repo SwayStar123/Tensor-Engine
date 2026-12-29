@@ -171,6 +171,34 @@ def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : L
 def lowerUnmet (c : Cert) (g : GOp) (conditions : List String) : Option String :=
   conditions.find? (!conditionStated c [g.out] ·)
 
+def pairMoments : String := "contraction forward moments"
+
+/-- The joined feature volume, not the size of the parity classes. -/
+def pairVolume (d : Overlap.Data) : Option Exp := do
+  let [some (.queries qa), some (.keys ka)] := d.roles | none
+  guard (!qa.isEmpty && qa == ka)
+  let sizes ← qa.mapM (d.sizes[·]?)
+  return sizes.foldl (· + ·) Exp.one
+
+/-- Block flips alone allow cancellation. A conditional isotropic moment **after**
+    the transforms, and the core's product law, give both sides for the forward
+    dot product. Check the actual term and that this reading keeps that premise;
+    no change witness, alternative moment law or backward coherence follows. -/
+def pairWitness (c : Cert) (j : Nat) (g : GOp) (claims : List String)
+    (xs : List Exp) (factor : Option Exp) (ts : List (Exp × Exp)) : Bool :=
+  match xs, factor, pairVolume g.overlap with
+  | [x,y], some f, some d =>
+    let e := f + x + y + d.smul (1/2)
+    ts == [(e,e)] && c.product.getD j false && c.premised g.out pairMoments &&
+      (restsOn c j .forward claims).any fun (cl, p) =>
+        p == pairMoments && (claimRests c j claims).contains (cl, productPremise)
+  | _, _, _ => false
+
+def blocksWitness (c : Cert) (k : Nat) (call : Call) (g : GOp) (claims : List String)
+    (xs : List Exp) (factor : Option Exp) (ts : List (Exp × Exp)) (ordinary : Bool) : Bool :=
+  c.coreUpperOnly call.op && !(ordinary && call.fn == "forward" && (c.coreAverage call.op).isNone &&
+    recipeCall c "F" call.op "forward" k && pairWitness c call.op g claims xs factor ts)
+
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
     `lower_share_le`), so it refuses an over-stated read (`boundRead`). -/
@@ -249,8 +277,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     let terms ← if drops || taken.any (·.has fun | .saturate .. => true | _ => false) then
         (pairedRuns kept).mapError .other
       else pure (ts.map fun t => (t, t))
-    -- a CLT reading over blocks of terms bounds the sums from above only: no lower witness rests on it
-    let blocked := c.coreUpperOnly call.op
+    let blocked := blocksWitness c k call g claims xs ctx.factor terms
+      (exact.isNone && !lower && eff.emits.isEmpty)
     -- an operand with no change in this call has none of the terms that read it
     let rt : Routing :=
       { g, channel := ctx.channel,

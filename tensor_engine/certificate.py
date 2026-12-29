@@ -232,6 +232,10 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
                 "law": _law(op, zero_params),
+                # Raw storage metadata for the core's column check, not an overlap carry.
+                **({} if op.param is None else {
+                    "ball": str(int(op.param.ball is not None)), "groups": str(len(op.param.group_dims)),
+                    "pview": str(int(op.attrs.get("parameter_map") is not None)), "reused": str(int(op.param.tied))}),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
                 "ord": str(rank[id(op)]),
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",

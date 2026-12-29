@@ -280,7 +280,7 @@ def formScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : 
 def averageScale (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat)
     (g : GOp) : Option (Rat × List String) := do
   let v ← g.overlap.valueInput g.ins
-  guard (c.coreAverage j == some true && !g.split && !(g.node c).zero)
+  guard (c.divisorAverage j == some true && !g.split && !(g.node c).zero)
   let terms ← (forwardTerms c rs j g true).toOption
   guard (terms.any fun p => (p.1.form ++ p.2.form).any fun e => c.vars[e.1]? == some ("F", v))
   let q ← (termsPeak c ss ups g terms).toOption
@@ -371,7 +371,7 @@ def depthBounds (c : Cert) (rs : List Replay) (needed : List String) : Uppers :=
     | some q => (g.out, q) :: ups
     | none => ups
 
-/-- The first lookup-led average among the ops `outs` descend from, read from both sides (`Cert.coreAverage`, decided
+/-- The first lookup-led average among the ops `outs` descend from, read from both sides (`Cert.divisorAverage`, decided
     against its sum's `F` at `x*`), whose sum or terminal carry is outside the needed set or whose
     replayed scale is missing, lacks a depth bound or exceeds the lookup scales. -/
 def ledFault (c : Cert) (rs : List Replay) (ss : Scales) (outs : List String) : Option Rejection :=
@@ -381,7 +381,7 @@ def ledFault (c : Cert) (rs : List Replay) (ss : Scales) (outs : List String) : 
   let bounds := if c.streams.isEmpty then [] else depthBounds c rs needed
   c.ops.zipIdx.findSome? fun (g, j) => match c.leads.getD j none with
     | some (x, los) =>
-      if !used g.out || c.coreAverage j != some true then none else
+      if !used g.out || c.divisorAverage j != some true then none else
         -- A carry's terminal scale need not be an ancestor of the average in the one-block DAG.
         if !used x then some (.other s!"the lookup share of {g.out}: unread scale of {x}") else
         match scaleIn c ss x with
