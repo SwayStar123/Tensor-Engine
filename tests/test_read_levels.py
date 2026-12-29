@@ -1672,3 +1672,68 @@ def test_a_copied_position_cannot_acquire_a_new_extent_by_respellings():
                 assert not index_maps._pull_seed(v.producer, 0, True, False)
                 with pytest.raises(ValueError, match="spatial extents"):
                     rule.run(v.producer, [torch.ones(1, 1, 6, 4)], None, ctx)
+
+
+def test_a_spatial_radix_is_not_a_logical_feature_partition():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    j, p, q, one = (g.dim(k, width=w, base_size=b) for k, w, b in
+                    (("j", 1, 4), ("p", 0, 2), ("q", 1, 2), ("one", 0, 1)))
+    x = g.input("x", j, encoding="dense")
+    x.layout = x.placement = ("batch", 2, j)
+    v = g.reshape(x, (p, q), "view")
+    v.producer.attrs.update(physical_shape=("batch", "infer", p, q), source_batch_axis=0)
+    y = g.slice(v, (one, q), "half", select={0: (0, .5)})
+    ctx = type("Sizes", (), {"size": staticmethod({j: 8, p: 2, q: 2, one: 1}.__getitem__)})()
+    data = torch.arange(16.).reshape(1, 2, 8).requires_grad_()
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            rule = primitives.of(v.producer)
+            assert not rule.index_map(v.producer).inputs[0].regroups
+            view = rule.run(v.producer, [data], None, ctx)
+            out = primitives.of(y.producer).run(y.producer, [view], None, ctx)
+            grad, = torch.autograd.grad(out[0, 1, 0, 0], data)
+            assert grad.nonzero().tolist() == [[0, 0, 4]]
+
+
+def test_separate_inferred_extents_do_not_cancel_in_a_stride():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d, "infer")
+    v = g.reshape(x, (d,), "view")
+    v.producer.attrs.update(physical_shape=("batch", 3, d, "infer"), source_batch_axis=0)
+    rule = primitives.of(v.producer)
+    data = torch.arange(24.).reshape(1, 2, 2, 6).requires_grad_()
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            out = rule.run(v.producer, [data], None, ctx)
+            grad, = torch.autograd.grad(out[0, 0, 1, 0], data)
+            assert grad.nonzero().tolist() == [[0, 0, 0, 4]]
+            assert rule.local_along(v.producer, d, 0) is not True
+            assert not rule.index_map(v.producer).inputs[0].passes
+
+
+def test_an_empty_peer_cannot_use_another_grids_witness():
+    from tensor_engine import Graph, primitives
+    from tensor_engine.defn.run import UnboundLayout
+
+    for reverse in (False, True):
+        g = Graph()
+        d = g.dim("d", base_size=3)
+        x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+        x.layout, y.layout = ("batch", 1, d), ("batch", 2, d)
+        op = (g.add(y, x, "sum") if reverse else g.add(x, y, "sum")).producer
+        for n in (0, 2):
+            xs = [torch.ones(1, 1, 3), torch.ones(1, n, 3)]
+            if reverse:
+                xs.reverse()
+            if n:
+                assert primitives.of(op).run(op, xs, None, None).shape == (1, 2, 3)
+            else:
+                with pytest.raises(UnboundLayout, match="broadcast grid"):
+                    primitives.of(op).run(op, xs, None, None)

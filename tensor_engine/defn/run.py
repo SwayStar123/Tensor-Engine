@@ -30,6 +30,32 @@ class _Value:
         return "".join(names[lab][:n] for lab, n in self.axes)
 
 
+def grid_matches(t, value):
+    """Fixed spatial extents on the executed axes. A logical singleton
+    position may be absent from the storage placement (e.g. BF)."""
+    from ..graph import exact_count
+    from ..physical_layout import holds_features
+    from .term import placement
+    layout = t.physical_layout
+    if layout is None:
+        return True
+    if len(layout) != value.ndim:
+        layout = placement(t)
+    return layout is not None and len(layout) == value.ndim and all(
+        n == size for axis, n in zip(layout, value.shape)
+        if not holds_features(axis) and (size := exact_count(axis)) is not None)
+
+
+def require_grid(op, out, xs, result):
+    """Fixed extents apply to both sides of the adjoint, not just its singleton."""
+    from .pointwise import checked_drops
+    if not checked_drops(out):
+        return
+    for t, value in zip((*op.inputs, op.output), (*xs, result), strict=True):
+        if not grid_matches(t, value):
+            raise UnboundLayout(f"{t.name}: broadcast grid differs from the declared spatial extents")
+
+
 def require_drops(op, out, xs):
     """Enforce singleton bindings before native kernels can silently broadcast.
     A clamped-empty slice has no entry and never supplies a grid witness."""

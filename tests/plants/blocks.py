@@ -125,7 +125,7 @@ def _view(count):
     return of(op).run(op, [torch.ones(1, 2, count)], None, ctx)
 
 
-def _drop(count):
+def _drop(count, peer=2):
     import torch
     from tensor_engine.primitives import of
     g = Graph()
@@ -133,10 +133,11 @@ def _drop(count):
     x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
     x.layout, y.layout = ("batch", 1, d), ("batch", 2, d)
     op = g.add(x, y, "z").producer
-    return of(op).run(op, [torch.ones(1, count, 3), torch.ones(1, 2, 3)], None, None)
+    return of(op).run(op, [torch.ones(1, count, 3), torch.ones(1, peer, 3)], None, None)
 
 
 PLANTS = {
+    "tensor_engine.defn.run:require_grid": Plant(lambda: _drop(1, 0), lambda: _drop(1), raises=ValueError),
     "tensor_engine.primitives.reshape:_execute": Plant(lambda: _extent(3), lambda: _extent(2), raises=ValueError),
     "tensor_engine.primitives.reshape:_view_value": Plant(lambda: _view(3), lambda: _view(4), raises=ValueError),
     "tensor_engine.defn.run:require_drops": Plant(lambda: _drop(2), lambda: _drop(1), raises=ValueError),

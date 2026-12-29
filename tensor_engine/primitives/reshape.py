@@ -237,18 +237,16 @@ def _copied_extents(op):
     attrs = op.attrs
     if {"position_index", "physical_index", "physical_shape"} & attrs.keys():
         return True
-    for before in (x.physical_layout, term.placement(x)):
-        if before is None:
-            continue
-        if "order" in attrs:
-            if len(attrs["order"]) != len(before):
-                return False
-            before = tuple(before[j] for j in attrs["order"])
-        source = tuple(a for a in before if not holds_features(a))
-        for after in (op.output.physical_layout, term.placement(op.output)):
-            if after is not None and source != tuple(a for a in after if not holds_features(a)):
-                return False
-    return True
+    # Placement names slots; only the physical layout declares lengths.
+    before, after = x.physical_layout, op.output.physical_layout
+    if before is None or after is None:
+        return True
+    if "order" in attrs:
+        if len(attrs["order"]) != len(before):
+            return False
+        before = tuple(before[j] for j in attrs["order"])
+    return (tuple(a for a in before if not holds_features(a))
+            == tuple(a for a in after if not holds_features(a)))
 
 
 def _bound_frames(op):
@@ -285,9 +283,10 @@ def _same_stride(before, after, dim):
     """Cancel common factors in the exact physical suffix, never just
     coincident base sizes or equal scaling powers."""
     left, right = (Counter(layout[layout.index(dim) + 1:]) for layout in (before, after))
-    residual = (left - right, right - left)
-    if any(not isinstance(e, (Dim, int)) for tail in residual for e in tail):
+    # "infer" is a fresh variable at each occurrence, never an identity.
+    if any(not isinstance(e, (Dim, int)) for tail in (left, right) for e in tail):
         return None
+    residual = (left - right, right - left)
     if len({sum((e.size for e in t.elements() if isinstance(e, Dim)), ONE) for t in residual}) > 1:
         return False
     if any(isinstance(e, Dim) and e.extent is None for t in residual for e in t):
@@ -342,6 +341,12 @@ def _regroups(op) -> tuple[Regroup, ...]:
     """The row-major merge or split of adjacent feature dims a plain regroup makes (its input and output dims differ
     in one run of dims between identical ones), with the major dim's exact extent; none where that is not fixed."""
     if {"order", "position_index", "physical_index"} & set(op.attrs) or _cuts(op).reading is not None:
+        return ()
+    # A logical feature partition is row-local. A physical radix that
+    # consumes or emits a spatial digit only supplies whole-seed evidence.
+    action = _reshape(op, None)
+    if isinstance(action, term.Move) and isinstance(action.ix, term.Radix) and any(
+            lab.sort != term.FEATURE for lab in (*action.ix.axes, *action.ix.outs)):
         return ()
     for t in (op.inputs[0], op.output):         # the dims are the layout's feature axes in order
         layout = t.physical_layout
@@ -652,11 +657,10 @@ def _run(op, xs, ctx):
 def _execute(op, xs, ctx):
     """Verify every declared fixed spatial extent, including copied
     coordinates. Dynamic coordinates use their runtime shape equations."""
+    from ..defn.run import grid_matches
     value = _run(op, xs, ctx)
     for t, actual in ((op.inputs[0], xs[0]), (op.output, value)):
-        if t.physical_layout is not None and (len(t.physical_layout) != actual.ndim or any(
-                n != size for axis, n in zip(t.physical_layout, actual.shape)
-                if not holds_features(axis) and (size := exact_count(axis)) is not None)):
+        if not grid_matches(t, actual):
             raise ValueError(f"{op.output.name}: spatial extents disagree with the executed layout of {t.name}")
     return value
 
@@ -829,6 +833,10 @@ class Reshape(Gather, Primitive):
                          else (x.dims, op.output.dims))
         if before is None or dim not in before or dim not in after:
             return None if before is None else False
+        if "physical_shape" in op.attrs:
+            from ..defn import reads
+            if reads.reads(op, self.defn(op)).local_along(op, dim, index) is not True:
+                return None
         return _same_stride(before, after, dim)
 
     def keeps_entries(self, op):

@@ -2021,9 +2021,11 @@ class Primitive:
         defn = term_for(self, op)
         if defn is None:
             raise NotImplementedError(self.kind)
-        from ..defn.run import require_drops
+        from ..defn.run import require_drops, require_grid
         require_drops(op, defn.out, xs)
-        return defn.executes_as(xs, w, ctx)
+        result = defn.executes_as(xs, w, ctx)
+        require_grid(op, defn.out, xs, result)
+        return result
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
         """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the
