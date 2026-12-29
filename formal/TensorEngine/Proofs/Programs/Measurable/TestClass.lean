@@ -1,4 +1,4 @@
-/- Integrability and Gaussian smoothing of Borel test classes (P76 §5 and §6). -/
+/- Integrability and Gaussian smoothing of Borel test classes. -/
 import TensorEngine.Proofs.Programs.Measurable.SmoothStar
 import TensorEngine.Proofs.Programs.Measurable.ACZero
 
@@ -11,7 +11,7 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-/-- Order-r moment and Lipschitz envelopes H, L of f at k + 1 on the box ‖a‖ ≤ B, s ∈ [s₀, S] (P76 (4.13)–(4.14)). -/
+/-- Order-r moment and Lipschitz envelopes H, L of f at k + 1 on the box ‖a‖ ≤ B, s ∈ [s₀, S]. -/
 def Envelope {k : ℕ} {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (v : (Fin k → ℝ) → E)
     (f : (Fin (k + 1) → ℝ) → ℝ) (r : ℕ) (B s₀ S : ℝ) (H L : (Fin k → ℝ) → ℝ) : Prop :=
   ∀ u a s, ‖a‖ ≤ B → s₀ ≤ s → s ≤ S →
@@ -90,7 +90,7 @@ lemma integrable_resStar_sq :
     Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2) (limLaw mat tr σ φ θ k) :=
   hT.integrable ((measurable_resStar hφm).pow_const 2) (hT.pow_mem (hT.resStar_mem _) 2)
 
-/-- (2.4) for a Borel test of the class: μ_(k+1) f = μ_k F_*. -/
+/-- The limit-law recursion for a Borel test of the class: μ_(k+1) f = μ_k F_*. -/
 lemma integral_limLaw_succ {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f) (hfT : T (k + 1) f) :
     ∫ y, f y ∂(limLaw mat tr σ φ θ (k + 1)) =
       ∫ u, smoothStar mat tr σ φ θ (limLaw mat tr σ φ θ k) f u ∂(limLaw mat tr σ φ θ k) :=

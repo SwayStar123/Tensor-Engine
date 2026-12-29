@@ -414,7 +414,7 @@ lemma truncated_to_original (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
     from funext fun _ => traceDistance_symm _ _]
   exact hn
 
-/-- Theorem B: the original two marked marginals with a shared initial draw and small tensor cost. -/
+/-- `theorem_B`: the original two marked marginals with a shared initial draw and small tensor cost. -/
 theorem theorem_B (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded K) (E : EntryLaws M)
     (c : Fin d → ℝ) (hnd : NonDegenerateKets P K c) {p δ : ℝ} (hp : 1 ≤ p) (hδ : 0 < δ) :
     MarkedRate V K (fun n => markedOutputs P K c (drawLaw E V n))

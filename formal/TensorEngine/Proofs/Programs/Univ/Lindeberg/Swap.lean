@@ -1,4 +1,4 @@
-/- Lindeberg replacement (task 41), step 5: swapping one coordinate of the weighted sum. For independent entries
+/- Lindeberg replacement, step 5: swapping one coordinate of the weighted sum. For independent entries
    with the laws ν₁, ν₂ of one class `InClass m` (equal except at coordinate j, where the first two moments agree) and
    a C³ test function ψ on ℝ^B with ‖D³ψ‖ ≤ C (1 + ‖u‖)^p, E ψ(Σ_i w_i X_i) changes by at most
    (C / 6) (E₁ + E₂)[|x|³ (1 + |x|)^p] ‖X_j‖³ 2^p (K + 1) (1 + Σ_i ‖X_i‖²)^p, K = `momentConst B p m`. -/

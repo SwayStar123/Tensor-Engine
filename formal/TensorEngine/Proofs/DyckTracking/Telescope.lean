@@ -101,7 +101,7 @@ def Bounded (a : C) (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (η : ℕ �
   | k+1, x => (∀ z, inside z → |localErr a (tt k) x (fun u => G (k+1) u (base p) z)| ≤ η k) ∧
       Bounded a tt G η x.prev
 
-/-- Lemma 10.1: at any parameter that reproduces the empirical kernels, the empirical average of the terminal
+/-- Telescoping: at any parameter that reproduces the empirical kernels, the empirical average of the terminal
 test equals the composed integral up to the sum of the local errors. -/
 theorem telescope {p : ℕ} (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (η : ℕ → ℝ) {z : Param p} (hz : inside z) :
     ∀ {k} (x : Sample U K R k), Fits tt (fun j u => G j u (base p) z) x → Bounded a tt G η x →

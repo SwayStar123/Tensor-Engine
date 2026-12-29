@@ -1,6 +1,7 @@
 /- A cube parameter that reproduces the fitted shift and scale of every prefix of a sample makes the chain of
    kernel steps fit the sample (the hypothesis `Fits` of the telescoping lemma), and the empirical average of a
-   parametrised test is then within the summed local errors of the integral of its chain at that parameter. -/
+   parametrised test is then within the summed local errors of the integral of its chain at that parameter
+   (`Telescope.lean`). -/
 import TensorEngine.Proofs.DyckTracking.Telescope
 
 open MeasureTheory Finset

@@ -33,7 +33,8 @@ Scope and approximations (each one says where a mismatch with finite width could
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
 * Gaussian conditioning and Z-dot regressions are in-sample over the particles: their error grows with `Trace.fill`,
   which every step raises
-  (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient');
+  (after four steps at virtual 8 the bases span 0.75 of 128 particles and depth slopes drift:
+  `experiments/tp_depth.py`);
 * a random init (one that differs between two seeds) is assumed sign-symmetric: it is a parity
   source (true of the registry's Gaussian inits).
 """
@@ -414,8 +415,8 @@ class LimitModel:
     particles per unit of base size of a growing dim; ``sample``: coordinate sample for Adam's
     entrywise updates; ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
     (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
-    floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
-    `docs/findings_log.md`); untested, an update sum that parity cannot prove zero keeps its sampled mean;
+    floor at few particles reads as zero (measured on K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the
+    test, none without); untested, an update sum that parity cannot prove zero keeps its sampled mean;
     ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the mean-field network,
     every mask replaced by its mean). ``window``: the orders kept below each leading one (`series.WINDOW`); a run
     whose unknown parts climb with each step (a CLT-sized gradient's unknown part read through an LLN sum) needs a

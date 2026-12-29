@@ -1,4 +1,4 @@
-/- Lindeberg replacement (task 41), step 4: splitting one coordinate off a finite product of laws on ℝ.
+/- Lindeberg replacement, step 4: splitting one coordinate off a finite product of laws on ℝ.
    `split_coord`: ∫ g d(⊗ ν) = ∫ w', ∫ x, g (w' with coordinate j := x) dν_j dρ, where ρ = ⊗ (ν with ν_j := δ_0). -/
 import Mathlib.MeasureTheory.Integral.Prod
 

@@ -424,7 +424,7 @@ SPREAD = "spread|"   # a premise symbol's prefix: a bound on the ratio of a head
 
 def normaliser(op, eps: float, clamped: bool, root: Bound) -> Bound:
     """The RMS -> RMS constant d(f) of u -> u d(s) per group, s its mean (or sum) square of u, d = 1 / sqrt(s + eps)
-    (``clamped``: 1 / max(sqrt s, eps)) (P489 (1)): d(0), attained near 0, or, between points whose groups of u have
+    (``clamped``: 1 / max(sqrt s, eps)): d(0), attained near 0, or, between points whose groups of u have
     RMS at least 1/r (r the premise symbol ``1/rms|<op output>``), at most ``root`` r (``root`` = sqrt(c / n), c the
     mean's n or the sum's 1)."""
     globally = (const(1 / (eps if clamped else math.sqrt(eps))) if eps > 0

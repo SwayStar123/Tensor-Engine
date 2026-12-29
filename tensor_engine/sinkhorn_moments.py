@@ -1,16 +1,15 @@
 """Certified small-sigma enclosures of the executed Sinkhorn map's (`torch_ops.sinkhorn`) moments over i.i.d.
-N(0, sigma^2) logits, n = 4 (results/pro_answers/P474 as refereed: corrections C1-C7 and its "Engine needs").
+N(0, sigma^2) logits, n = 4 (a certificate refereed on paper, not formalised).
 
 Each moment is sum_(k <= 5) c_k sigma^(2k) + R. The c_k are exact: the integer-node cubature E p_2k = D^k p(0) /
-(2^k k!) over the 225 orbit representatives of the row-centred Gaussian (P474 4.1, (21)) on interval Taylor jets of the
-executed map and its Jacobian (4.2); k <= 1 are P472 2.1's sigma^0 and sigma^2 coefficients. |R| is at most the degree
->= 12 tail of the majorant series on t = ||Z H||_F <= R* (3.3-3.5 with (19)'s allowance for every T >= 20; 4.4 with
-the angular L2 improvement (27)-(30)) plus the Gaussian complement t > R* (4.5: C4's global Jacobian bound, C5's
-(t / R*)^4), added linearly, at the actual sigma. A cotangent second-moment matrix S enters exactly in the c_k
-(E[J_ca J_db] by the same cubature, contracted with S: the referee's (a)) and through ||S||_2 and the linear term
-||S G0 e_b|| in R. Arithmetic is arb (python-flint, outward rounded). Whether an enclosure is accepted
-(`step_constants.ENCLOSURE_TOLERANCE` of the whole moment) is decided here in Python, like `key_share`'s; it would
-belong in the verified core with its arithmetic, which is not ported there.
+(2^k k!) over the 225 orbit representatives of the row-centred Gaussian on interval Taylor jets of the executed map and
+its Jacobian; k <= 1 are the closed-form sigma^0 and sigma^2 coefficients. |R| is at most the degree >= 12 tail of the
+majorant series on t = ||Z H||_F <= R* (one majorant allowing every T >= 20, with an angular L2 improvement) plus the
+Gaussian complement t > R* (a global Jacobian bound and a (t / R*)^4 factor), added linearly, at the actual sigma. A
+cotangent second-moment matrix S enters exactly in the c_k (E[J_ca J_db] by the same cubature, contracted with S) and
+through ||S||_2 and the linear term ||S G0 e_b|| in R. Arithmetic is arb (python-flint, outward rounded). Whether an
+enclosure is accepted (`step_constants.ENCLOSURE_TOLERANCE` of the whole moment) is decided here in Python, like
+`key_share`'s; it would belong in the verified core with its arithmetic, which is not ported there.
 """
 from __future__ import annotations
 
@@ -28,13 +27,13 @@ from flint import arb, arb_mat, arb_series, ctx
 from .checks import Passed
 from .errors import FirstStepRefused
 
-STREAMS = 4         # n: the cubature (row-centred R^(4 x 3), 225 orbits) and P474 3's constants are n = 4
-MIN_ITERS = 20      # (19): one majorant for every T >= 20
-EPS_MAX = 1e-6      # (17)'s 1.1e-6 bounds the column defect eps / (m + eps) up to it
-SIGMA_MAX = 0.05    # P474's certified range at R* = 0.65
+STREAMS = 4         # n: the cubature (row-centred R^(4 x 3), 225 orbits) and the majorant's constants are n = 4
+MIN_ITERS = 20      # one majorant for every T >= 20
+EPS_MAX = 1e-6      # the certificate's 1.1e-6 bounds the column defect eps / (m + eps) up to it
+SIGMA_MAX = 0.05    # the certified range at R* = 0.65
 PREC, DEGREE, ORDER = 128, 10, 5    # arb bits (the jets' radii stay near 1e-23); top cubature degree 2 ORDER
 CELLS = STREAMS * STREAMS
-SERIES = 120        # majorant series length (P474 4.4 sums to degree 48, then the value at R*)
+SERIES = 120        # majorant series length (the certificate sums to degree 48, then the value at R*)
 
 
 @contextmanager
@@ -48,7 +47,7 @@ def _arb():
 
 
 def premises(iters: int, eps: float, sigma: float) -> None:
-    """Refuses an executed map or logit RMS outside P474's certificate."""
+    """Refuses an executed map or logit RMS outside the certificate."""
     if iters < MIN_ITERS:
         raise FirstStepRefused(f"sinkhorn moments: {iters} iterations; the refereed majorant is uniform from "
                                f"{MIN_ITERS}")
@@ -59,7 +58,7 @@ def premises(iters: int, eps: float, sigma: float) -> None:
         raise FirstStepRefused(f"sinkhorn moments: logit RMS {sigma:g} outside the certified [0, {SIGMA_MAX:g}]")
 
 
-# ----- cubature (P474 4.1) --------------------------------------------------------------------------------------------
+# ----- cubature -------------------------------------------------------------------------------------------------------
 def _canonical(x):
     return min(tuple(sorted((s[0] * r[p[0]], s[1] * r[p[1]], s[2] * r[p[2]]) for r in x))
                for p in permutations(range(3)) for s in product((-1, 1), repeat=3))
@@ -106,7 +105,7 @@ def _twirl(values: list, slots: int) -> list:
     return [sums[i] / int(counts[i]) for i in ids]
 
 
-# ----- jets (P474 4.2) ------------------------------------------------------------------------------------------------
+# ----- jets -----------------------------------------------------------------------------------------------------------
 def _coeffs(s, n: int = DEGREE + 1) -> list:
     c = s.coeffs()
     return [c[k] if k < len(c) else arb(0) for k in range(n)]
@@ -272,9 +271,10 @@ def _trace_contraction(m: arb_mat) -> arb_mat:
                           / CELLS for c in range(CELLS) for d in range(CELLS)])
 
 
-# ----- majorants (P474 3.3-3.5, 4.4) ----------------------------------------------------------------------------------
+# ----- majorants ------------------------------------------------------------------------------------------------------
 def _majorant_step(x, q, p, g, one):
-    """(17): one normalisation, n = 4 (0.289 > 1/sqrt(12), 1.1e-6 >= eps / (m + eps))."""
+    """The majorant recursion over one normalisation (a row or a column pass), n = 4 (0.289 > 1/sqrt(12), 1.1e-6 >=
+    eps / (m + eps))."""
     d = one / (one - g / 4)
     h = arb("0.289") * q + g / 4 + q * q * d / 16
     x = (x + p * q * d / 4) * (one / (one - h))
@@ -285,15 +285,15 @@ def _majorant_step(x, q, p, g, one):
 
 @functools.cache
 def _majorant_series():
-    """(19)'s w_k (all components, with the 2e-17 allowance at 0.7) and the grand-mean component's, after 39
-    normalisations from (16), and W(0.7), G(0.7)."""
+    """The majorant series w_k (all components, with the 2e-17 allowance at 0.7) and the grand-mean component's, after
+    39 normalisations from the start (lam, (lam + t) / 2, 0, 0), and their values W(0.7), G(0.7)."""
     saved = ctx.cap
     ctx.cap = SERIES
     try:
         one, t = arb_series([1]), arb_series([0, 1])
         c = arb("0.578")
         lam = [arb(0), arb(1)]
-        for k in range(2, SERIES):             # (15)
+        for k in range(2, SERIES):             # the start's series lam_k
             lam.append((c * lam[k - 1] + sum((lam[i] * lam[k - 1 - i] for i in range(1, k - 1)), arb(0)) / 4) / k)
         lam = arb_series(lam)
         state = (lam, (lam + t) / 2, arb_series([0]), arb_series([0]))
@@ -329,7 +329,7 @@ def _chi12_moment(k: int, sigma) -> arb:
 
 
 def _chi12_tail(p: int, lam, r, sigma) -> arb:
-    """(32): E[t^p e^(lam t); t > r], infinite where its denominator is not positive."""
+    """E[t^p e^(lam t); t > r], infinite where its denominator is not positive."""
     den = r / sigma ** 2 - lam - (11 + p) / r
     if not den > 0:
         return arb("inf")
@@ -350,7 +350,7 @@ def _power(a, p: int, n: int) -> list:
 
 
 def _angular(a, ratio: dict, p: int, k: int) -> arb:
-    """(29): over the compositions of k into p parts, prod a_j times the two smallest ratios (one for p = 1)."""
+    """Over the compositions of k into p parts, prod a_j times the two smallest ratios (one for p = 1)."""
     total = arb(0)
     for parts in _compositions(k, p):
         term = arb(1)
@@ -363,7 +363,7 @@ def _angular(a, ratio: dict, p: int, k: int) -> arb:
 
 
 def _ratios(a, ell: dict) -> dict:
-    """(28): r_j = min(1, ell_j / (a_j sqrt(E chi_12^(2j))))."""
+    """The angular ratios r_j = min(1, ell_j / (a_j sqrt(E chi_12^(2j))))."""
     out = {}
     for j, norm in ell.items():
         r = norm / (a[j] * _chi12_moment(2 * j, arb(1)).sqrt())
@@ -372,12 +372,12 @@ def _ratios(a, ell: dict) -> dict:
 
 
 class _Bounds:
-    """P474 4.4-4.5 at one sigma > 0: majorants scaled by the zero-logit b and g (C1 / C4's Gamma(t))."""
+    """The remainder bounds at one sigma > 0: majorants scaled by the zero-logit b and g (Jacobian bound Gamma(t))."""
 
     def __init__(self, c: _Coefficients, eps: float, sigma: float):
         self.s, self.r = arb(sigma), arb("0.65")
         w, mean, w07, g07 = _majorant_series()
-        geo = c.b * arb(3).sqrt() / 2 / c.g.sqrt()            # b ||e_b H||_F / sqrt(g) (P474 4.4)
+        geo = c.b * arb(3).sqrt() / 2 / c.g.sqrt()            # b ||e_b H||_F / sqrt(g)
         self.w = w
         self.mean = mean
         self.d = [arb(0)] + [geo * (j + 1) * w[j + 1] for j in range(1, SERIES - 1)]
@@ -389,7 +389,7 @@ class _Bounds:
         self.mean_r = _value(mean, self.r, g07)
         root = c.g.sqrt()
         delta = arb(eps) / arb("0.99")
-        self.gam = [12 / root, 16 / root, 32 * delta / root, 16 * delta ** 2 / root]   # C4, in y = e^(4t)
+        self.gam = [12 / root, 16 / root, 32 * delta / root, 16 * delta ** 2 / root]   # Gamma, in y = e^(4t)
         self.vmax = 1 / c.b - 1
         ell = lambda name: {j: c.scalars[f"{name}_{j}"][j].sqrt() for j in range(1, ORDER + 1)}
         self.ell_g = ell("G")
@@ -420,7 +420,7 @@ class _Bounds:
         return sum((cf * _chi12_tail(4, arb(4 * m), self.r, self.s) for m, cf in enumerate(poly)), arb(0)) / self.r ** 4
 
     def tail(self, a, ratio, p: int, a_r) -> arb:
-        """(29)-(31): the even degrees >= 12 of (series a)^p on t <= R* (angular to 24, scalar to 48, then a(R*))."""
+        """The even degrees >= 12 of (series a)^p on t <= R* (angular to 24, scalar to 48, then a(R*))."""
         total = sum((self.moment(k) * _angular(a, ratio, p, k) for k in range(12, 25, 2)), arb(0))
         powered = _power(a, p, 49)
         total += sum((self.moment(k) * powered[k] for k in range(26, 49, 2)), arb(0))
@@ -438,12 +438,13 @@ class _Bounds:
         return inner + self.out_const(self.vmax) + self.out_poly([arb(0)] + [x / 4 for x in self.mean[1:DEGREE + 1]])
 
     def u_series(self, lin) -> list:
-        """(26) with the linear term scaled: u's coefficient majorant 2 lin D* + D*^2."""
+        """u's coefficient majorant 2 lin D* + D*^2."""
         square = _power(self.d, 2, SERIES - 1)
         return [2 * lin * x + y for x, y in zip(self.d, square)]
 
     def u_power(self, p: int, lin, ell: dict | None) -> tuple[arb, arb]:
-        """(tail, complement) of u^p, u = (q - q0) / ||S||: (30) for p = 1, (29) with u's own ratios above;
+        """(tail, complement) of u^p, u = (q - q0) / ||S||: for p = 1 its linear term plus its square's angular
+        bound at G's ratios, above with u's own ratios;
         |u|^p <= Gamma^2p + 1 (q / ||S|| <= Gamma^2, q0 / ||S|| <= 1)."""
         u = self.u_series(lin)
         u_r = 2 * lin * self.d_r + self.d_r ** 2
@@ -510,7 +511,7 @@ class _Entries:
     square: arb     # E v^2
     pairs: list     # E[v_a v_b], 16 x 16
     fourth: arb     # E (1 + v)^4
-    explained: arb  # (E[v_1 v])^2 / E v_1^2: v's projection on its linear part (P474 5.4)
+    explained: arb  # (E[v_1 v])^2 / E v_1^2: v's projection on its linear part
 
 
 @functools.cache
@@ -567,7 +568,7 @@ def forward(iters: int, eps: float, sigma: float) -> Forward:
 def _correlation_map(what: str, whole: arb, chaos0: arb, explained: arb, rest: arb):
     """The vectorised map c -> E[F(Z) F(Z')] / E F^2, Z' = c Z + sqrt(1 - c^2) Y (Y an independent copy), of a
     functional with E F^2 = ``whole``, chaos-0 energy ``chaos0``, ``explained`` on one first-chaos direction and
-    ``rest`` beyond (chaos >= 1): by Mehler (P474 (40)) E F^2 - E F F' = sum_j (1 - c^j) |F^[j]|^2, with 1 - c^j
+    ``rest`` beyond (chaos >= 1): by Mehler's formula E F^2 - E F F' = sum_j (1 - c^j) |F^[j]|^2, with 1 - c^j
     exactly 1 - c on the explained part and in [1 - c, 1] (c >= 0) or [1 - |c|, 1 + |c|] (c < 0) on the rest; 1 at
     c = 1. Accepted against the centred part (whole - chaos0) / whole that a fluctuation correlation reads; the
     affine bounds are evaluated in float from the arb parts."""
@@ -603,7 +604,7 @@ def _symmetric(s: np.ndarray) -> np.ndarray:
 @dataclass(frozen=True)
 class _Cotangent:
     """S (the cotangent's second moments over the 16 entries) in arb: vec(S), ||S||_2 <= sqrt(||S||_1 ||S||_inf),
-    and ``linear`` = max_b |S G0 e_b|, the linear term of R (the referee's (a)); divided by the norm a majorant
+    and ``linear`` = max_b |S G0 e_b|, the linear term of R; divided by the norm a majorant
     is in."""
     vec: arb_mat
     norm: arb
@@ -667,7 +668,7 @@ def positive_semidefinite(s: np.ndarray) -> Passed:
 
 def backward_correlation(iters: int, eps: float, sigma: float, s: np.ndarray):
     """The vectorised map c -> E tr(J(Z)^T S J(Z')) / E tr(J^T S J) (`_correlation_map` in the S semi-inner product:
-    chaos 0 is |E G|_S^2, the explained direction G's linear part; P474 5.5 with S)."""
+    chaos 0 is |E G|_S^2, the explained direction G's linear part)."""
     premises(iters, eps, sigma)
     s = _symmetric(s)
     if not positive_semidefinite(s):
@@ -785,7 +786,7 @@ def _roots(iters: int, eps: float, sigma: float, coords: tuple) -> tuple[arb, ar
     square_cs = [2 * lam2 * x + y for x, y in zip(cs["u"], cs["u2"])]
     square = (q0 ** 2 + norm ** 2 * (_at(square_cs, sigma)
                                      + _plusminus(2 * lam2 * sum(parts[1], arb(0)) + sum(parts[2], arb(0))))) * c.g ** 2
-    rho = norm / q0                         # u' = q / q0 - 1 = rho u (P474 5.3; the referee's (b))
+    rho = norm / q0                         # u' = q / q0 - 1 = rho u
     u = bound.u_series(lin)
     taylor = [_power(u, p, DEGREE + 1) for p in (1, 2, 3)]
     p3 = [rho * x / 2 - rho ** 2 * y / 8 + rho ** 3 * z / 16 for x, y, z in zip(cs["u"], cs["u2"], cs["u3"])]
@@ -794,7 +795,7 @@ def _roots(iters: int, eps: float, sigma: float, coords: tuple) -> tuple[arb, ar
              + rho.sqrt() * bound.out_gamma(1) + bound.out_const(arb(2))
              + bound.out_poly([rho * x / 2 + rho ** 2 * y / 8 + rho ** 3 * z / 16 for x, y, z in zip(*taylor)]))
     polynomial = _at(p3, sigma) + _plusminus(tail + outer)
-    # sqrt(1 + u') = 1 + P3(u') - R, 0 <= R <= 5 u'^4 / 16 (38); E[u'^4; t <= R*] from u^4's coefficients and tail
+    # sqrt(1 + u') = 1 + P3(u') - R, 0 <= R <= 5 u'^4 / 16; E[u'^4; t <= R*] from u^4's coefficients and tail
     quartic = rho ** 4 * (_at(cs["u4"], sigma) + parts[4][0] + bound.out_poly(_power(u, 4, DEGREE + 1)))
     low = 1 + polynomial.lower() - 5 * quartic.upper() / 16
     root = (q0 * c.g).sqrt() * arb(low).union(arb(1 + polynomial.upper()))

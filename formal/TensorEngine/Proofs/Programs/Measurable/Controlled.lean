@@ -1,8 +1,8 @@
-/- Controlled functions (P76 (1.1), §6.1; gap G5a, Theorem B).
+/- Controlled functions (for `netsor_controlled_master_rate`).
 
    f is controlled if |f(u)| ≤ A e^{B‖u‖^β} for some A, B and 0 < β < 2 (TP1's controlled class with exponent
    2 − ε, 0 < ε < 2). A bound at β₀ gives one at every β ∈ [β₀, 2) (r^β₀ ≤ 1 + r^β, `Controlled.exists_bound`), so
-   controlled functions contain the constants, ‖u‖ and e^{D‖u‖^β} and are closed under sums and products ((6.1)). -/
+   controlled functions contain the constants, ‖u‖ and e^{D‖u‖^β} and are closed under sums and products. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 open Real

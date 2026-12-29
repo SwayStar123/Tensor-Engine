@@ -173,7 +173,7 @@ lemma stepRow_base {F : Row (k+1) → Jet p} {M : Row k → Jet p} {Sj : Jet p} 
   rw [integral_mul_hn (G := fun y => F (append u y) (base p) x) hG hs 0 (M u (base p) x)]
   simp [he]
 
-/-- Lemma 4.1: one step of a parametrised transition maps parametrised oscillations to parametrised oscillations,
+/-- One step of a parametrised transition maps parametrised oscillations to parametrised oscillations,
 and is the kernel at every parameter. -/
 theorem PTransition.step (H : PTransition μ ν d V l S b M Sj) (h1 : ∀ i, 1 ≤ ρ i) (hV : Ctl ρ V) (hS : Ctl ρ S)
     (hl : Ctl ρ fun i => (l i)⁻¹) (q : ℕ) :

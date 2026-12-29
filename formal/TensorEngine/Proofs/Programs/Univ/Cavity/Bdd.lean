@@ -1,4 +1,4 @@
-/- Cavity coordinate moments (task 41, C1): the algebra of row arrays with uniformly bounded moments. `MomBdd μ Y`:
+/- Cavity coordinate moments: the algebra of row arrays with uniformly bounded moments. `MomBdd μ Y`:
    Y n W γ is measurable in W and every absolute moment of Y n · γ under the iid law is integrable, with a bound uniform
    in n and the row γ. Closed under domination, sums, products (Cauchy–Schwarz: |XY|^q ≤ (|X|^2q + |Y|^2q) / 2),
    powers and constants. -/

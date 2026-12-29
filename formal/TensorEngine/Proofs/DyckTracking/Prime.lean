@@ -23,7 +23,7 @@ lemma rate_of_large {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProba
     rw [le_div_iff₀ (by positivity)]
     linarith [abs_nonneg K', pow_le_pow_left₀ hν.le (not_le.mp hl).le s]
 
-/-- For every profile `N i` of a family with an inactivity radius, `ν ≥ 2` and
+/-- Feedback tracking: for every profile `N i` of a family with an inactivity radius, `ν ≥ 2` and
 `(size/r)^c₀ ≤ √ν / C₀`, the average of every observable with the polynomial θ-jet envelope `(A, q, e)` and the
 terminal scalars are within `ν^(-κ) (size/r)^cc` of their limits except on probability `K' / ν^s`. The constants `cc`,
 `c₀`, `C₀` depend on the program, the class, the family with its radius and the envelope, `K'` also on `s`, and none

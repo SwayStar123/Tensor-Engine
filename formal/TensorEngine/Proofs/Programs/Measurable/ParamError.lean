@@ -1,4 +1,4 @@
-/- The parameter error of the smoothing split (P76 (5.33)–(5.34); gap G5a).
+/- The parameter error of the smoothing split.
 
    The coefficients a = (c, d) are one function of two Gram functions: Γ (inputs × inputs) and the cross Gram Ξ
    (G-vars × inputs): c = (Γ|_SX)⁻¹Γ_·k and d = (Γ|_SU)⁻¹(Ξ_·k − Σ_j c_j Ξ_·j) (`coefF`). Empirically

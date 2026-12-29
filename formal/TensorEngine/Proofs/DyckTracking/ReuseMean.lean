@@ -1,6 +1,6 @@
-/- The row kernel: the population row law of a reusable prefix without zero pivots is the Gaussian
+/- The row kernel under reuse: the population row law of a reusable prefix without zero pivots is the Gaussian
    step with the mean "Yang shift plus regression on the hats recovered from the row", and that mean grows polynomially
-   with constants given by the hat controls of Corollary 2*(1). -/
+   with constants given by the hat controls of `Reuse.lean`. -/
 import TensorEngine.Proofs.DyckTracking.HatChain
 import TensorEngine.Proofs.DyckTracking.HatRow
 

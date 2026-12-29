@@ -1,4 +1,4 @@
-/- Splitting the matrix family of a layered program (task 41): `iidLaw μ M n` is the product of the law of the n × n
+/- Splitting the matrix family of a layered program: `iidLaw μ M n` is the product of the law of the n × n
    iid array of block m (`blockLaw`, written as n iid rows) and the law of the other entries (`restLaw`), by the
    measurable equivalence `splitEquiv` with inverse `join`. The same holds with the other entries iid ρ
    (`measurePreserving_split_mix`); `measure_split` is the measure form for `iidLaw`. -/

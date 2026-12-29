@@ -68,7 +68,7 @@ def qHat :=
   let z := W.block.run n W.source (pack n Z W.tree.derive W.source)
   ip z.2 z.2
 
-/-- Lemma 0 at the root on the actual resampling array. -/
+/-- The scale-free return (`close`) at the root on the actual resampling array. -/
 lemma rootRows {o : C} (ho : U.skeleton.outputClass k = o) :
     takeCol n (W.rows n Z) o k =
       fun i => W.dHat n Z + √(W.qHat n Z) * perp 1 (takeCol n Z o k) i := by

@@ -24,7 +24,7 @@ _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
 _ONCE: ContextVar[OnceMemo | None] = ContextVar("rule_memo_once", default=None)
 # Keys before `_call`, `once` or `fixpoint`'s solves empty their memo: a memory bound only (an unsettled sweep keys anew
-# each pass); `docs/research/engine_speed.md` P0.12 has the measured sizes and peak memory
+# each pass)
 MAX_KEYS = 1 << 16
 # `_TOKENS` stays unbounded per scope (it holds the ids the keys rely on): 8 to 170 entries (deep, HDiT, MoE)
 _TOKENS: ContextVar[tuple[dict, dict] | None] = ContextVar("rule_memo_tokens", default=None)

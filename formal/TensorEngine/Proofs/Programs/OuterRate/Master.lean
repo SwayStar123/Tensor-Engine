@@ -74,7 +74,8 @@ theorem ket_coupling_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
       fun_prop
     exact (rootRate_map_iff (ρ := γ) pair hp (fun _ => rfl) hd).2 hx
 
-/-- P74 Thm 1.2 (V), complete dequivalence in TP4b Rem 2.6.11 [TP4b:1241-1246] and Lem 4.8.2 (`lem:otimes_tp_comparison`). -/
+/-- Vector rate: complete dequivalence in TP4b Rem 2.6.11 [TP4b:1241-1246] and Lem 4.8.2 (`lem:otimes_tp_comparison`).
+-/
 theorem encoded_vector_rate (hμ : GaussianInputs μ) (hi : RootRate I μ fun _ x => ‖x.2‖) (K : ℕ) :
     ∃ π : ∀ n, Measure (Rows n (K + K) × Rows n (K + K)),
       (∀ n, (π n).map Prod.fst = (μ n).map (inputRows P K n)) ∧
@@ -83,7 +84,7 @@ theorem encoded_vector_rate (hμ : GaussianInputs μ) (hi : RootRate I μ fun _ 
   obtain ⟨γ, hc, hx⟩ := executed_driver_rate P hμ hi K
   exact ket_coupling_of_driver P hc hx
 
-/-- P74 §5 (12), Avg contributes a centered iid fluctuation in addition to the row error. -/
+/-- Avg contributes a centered iid fluctuation in addition to the row error. -/
 theorem readout_rate_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
     (hc : DriverCoupling μ γ) (hx : ExecutedApprox P I γ (k := K) le_rfl)
     (hi : RootRate I μ fun _ x => ‖x.2‖) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
@@ -138,7 +139,7 @@ theorem readout_rate_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
   intro ε hε δ hδ
   simpa only [hms, Real.sqrt_sq_eq_abs, abs_abs, input] using hr ε hε δ hδ
 
-/-- P74 Thm 1.2 (S), the complete-rate form of TP4b Thm 2.6.10 [TP4b:1219-1239] for Gaussian initialization. -/
+/-- Scalar rate: the complete-rate form of TP4b Thm 2.6.10 [TP4b:1219-1239] for Gaussian initialization. -/
 theorem encoded_scalar_rate (hμ : GaussianInputs μ) (hi : RootRate I μ fun _ x => ‖x.2‖)
     (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
     RootRate I μ fun n x => P.avg (fun u => f (x.2, u)) x.2 n x.1 - P.ketAvg (fun u => f (0, u)) 0 := by
@@ -164,7 +165,7 @@ theorem encoded_scalar_rate_as (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) �
   exact he.mono fun ω hω => hω.mono fun n hn =>
     congrArg (fun x : Input M d n => P.avg (fun u => f (x.2, u)) x.2 n x.1 - P.ketAvg (fun u => f (0, u)) 0) hn
 
-/-- TP4b Rem 2.6.11 and P74 §8, with the entire original sample retained on the extension. -/
+/-- TP4b Rem 2.6.11 almost surely, with the entire original sample retained on the extension. -/
 theorem encoded_vector_rate_as (K : ℕ) :
     ∃ Q : Measure (Ω × (∀ n, Rows n (K + K))), Q.map Prod.fst = ρ ∧
       (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => ketLaw P 0 K) ∧

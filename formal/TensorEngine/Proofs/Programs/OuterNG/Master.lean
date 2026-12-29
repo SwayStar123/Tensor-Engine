@@ -227,7 +227,7 @@ theorem nongaussian_scalar_in_probability (hs : SmoothPrefix P.encoded K) (hf : 
     CvP μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) :=
   readout_cvI P E hs hf rateIdeal_probRate hX hθ
 
-/-- Complete initial scalars give complete scalar convergence, P73 (iii) for [TP4b:1073-1090]. -/
+/-- Complete initial scalars give complete scalar convergence, for [TP4b:1073-1090]. -/
 theorem nongaussian_scalar_complete (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : ∀ a, CvI SummableRate μ (fun n ω => θ n ω a) (c₀ a)) :
@@ -563,7 +563,7 @@ theorem rootRate_of_local_bound {T : ℕ → Type*} [∀ n, MeasurableSpace (T n
       (measure_mono hsub).trans (measure_union_le _ _)
     _ ≤ _ := add_le_add (measure_union_le _ _) ((hZ n).measure_preimage_le (uTail n))
 
-/-- P74's coupling-free scalar rate transfers under complete-rate inputs [TP4b:1219-1239]. -/
+/-- The coupling-free scalar rate (`OuterRate/Master.lean`) transfers under complete-rate inputs [TP4b:1219-1239]. -/
 theorem nongaussian_scalar_rate (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : RootRate .summable μ (fun n ω => ‖θ n ω - c₀‖)) :

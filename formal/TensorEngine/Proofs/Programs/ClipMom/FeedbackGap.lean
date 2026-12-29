@@ -1,4 +1,5 @@
-/- P71 Lemma 8 for feedback programs, bias-free: the clipped program's gaps obey `GapRec`, and (4.20) follows. -/
+/- The clipping-gap bound (`mean_square_col_gap`) for feedback programs, bias-free: the clipped program's gaps obey
+`GapRec`, and the mean-square gap bound `clipErr` follows. -/
 import TensorEngine.Proofs.Programs.ClipMom.Feedback
 import TensorEngine.Proofs.Programs.ClipMom.ProfileMoments
 import TensorEngine.Proofs.VardimPL.ClipError
@@ -13,7 +14,7 @@ open Programs.ClipMom
 
 variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ} (N : C → ℕ)
 
-/-- P71 (4.18) for an input on a history `G`: defect plus clipped Lipschitz constant times scalar and history gaps. -/
+/-- Gap of an input on a history `G`: defect plus clipped Lipschitz constant times scalar and history gaps. -/
 theorem FeedbackPLProgram.input_gap_le (P : FeedbackPLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) {j : ℕ} (hj : j < T)
     (W : WIdx S N → ℝ) (G : Fin j → ℕ → ℝ) :
     rowNorm N (S.inputClass j) (input S N (execute S N W j) - input (S.clipped K) N G) ≤
@@ -42,7 +43,7 @@ theorem FeedbackPLProgram.input_gap_le (P : FeedbackPLProgram S T L p) {K : ℝ}
     · exact norm_history_sub_le S c (execute S N W j) G l
   exact (norm_le_norm_add_norm_sub' d (clipDefect S N K W j)).trans (add_le_add le_rfl hf)
 
-/-- P71 (4.19) for a moment on a history `G`: defect mean plus clipped Lipschitz constant times earlier gaps. -/
+/-- Gap of a moment on a history `G`: defect mean plus clipped Lipschitz constant times earlier gaps. -/
 theorem FeedbackPLProgram.moment_gap_le (P : FeedbackPLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) {b : ℕ} (hb : b < T)
     (hn : 0 < N (S.momentClass b)) (W : WIdx S N → ℝ) (G : Fin b → ℕ → ℝ) :
     |outMoment S N W b - moments (S.clipped K) N G b| ≤
@@ -159,7 +160,8 @@ theorem clipGap_sq_eq (S : Spec C) (K : ℝ) (W : WIdx S N → ℝ) (k : ℕ) :
     specRun, clipRun, sq_abs]
   rfl
 
-/-- P71 (4.20), with the propagation constants of the recursion; AM-GM in `K^β` replaces Hölder. -/
+/-- The mean-square clipping-gap constant, with the propagation constants of the recursion; AM-GM in `K^β` replaces
+Hölder. -/
 def clipErr (R J L : ℝ) (p : ℕ) (Mo Ms : ℕ → ℕ → ℝ) (k β : ℕ) : ℝ :=
   (1 + Real.sqrt R * (L * 3 ^ p)) ^ (2 * (k + 1)) / 2 *
     ((1 + Kstar R J + 2 * Real.sqrt (2 * (2 * (k + 2) : ℕ))) ^ (4 * (k + 2)) +
@@ -172,7 +174,7 @@ private theorem add_pow_four_le {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) : (x +
   norm_num [Fin.sum_univ_two] at h
   linarith
 
-/-- P71 Lemma 8, squared: `E clipGap_k² ≤ clipErr · K^{2(k+1)p} / K^{2β}` from predecessor moment tables only. -/
+/-- The clipping gap, squared: `E clipGap_k² ≤ clipErr · K^{2(k+1)p} / K^{2β}` from predecessor moment tables only. -/
 theorem prefix_clipping_error_from_predecessor_moments (P : FeedbackPLProgram S T L p) {R ν J : ℝ}
     (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) {k : ℕ} (hk : k < T) {Mo Ms : ℕ → ℕ → ℝ}
     (hMo : ∀ j < k, ∀ r : ℕ,
@@ -195,7 +197,7 @@ theorem prefix_clipping_error_from_predecessor_moments (P : FeedbackPLProgram S 
     positivity
   have hA : 0 ≤ A := by positivity
   have hQ0 : 0 ≤ Q := mul_nonneg hA (sum_nonneg fun j _ => mul_nonneg zero_le_two (hb0 j _))
-  -- P71 (4.17): the weighted fourth powers of both defects are paid by the defect budgets.
+  -- The weighted fourth powers of both defects are paid by the defect budgets.
   have hdef (W : WIdx S N → ℝ) : (K ^ (2 * β)) ^ 2 * ∑ j ∈ range (k + 1),
       ((‖clipDefect S N K W j‖ + ‖momentDefect S N K W j‖) / Real.sqrt ν) ^ 4 ≤
         A * ∑ j ∈ range (k + 1), budget W j := by

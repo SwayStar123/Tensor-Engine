@@ -1,4 +1,4 @@
-/- Empirical moments of a Haar rotation of a fixed vector (task 41). For O coupled with the single input x,
+/- Empirical moments of a Haar rotation of a fixed vector. For O coupled with the single input x,
    O x = (‖x‖/‖A u‖) A u with u = x/‖x‖ (`couple_single`), so mom_{2r}(O x) = (‖x‖²/n)^r mom_{2r}(A u)/(‖A u‖²/n)^r.
    A u has iid N(0, 1) coordinates: its empirical 2r-th moment is bounded in expectation (sub-Gaussian moments,
    Markov) and its mean square is ≥ 1/2 outside probability O(1/n) (`gram_dev_le`). So under `haarLaw n` the moment is

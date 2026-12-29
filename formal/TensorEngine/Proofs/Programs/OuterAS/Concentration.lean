@@ -54,7 +54,7 @@ private theorem rowMoment_near_reference (K q : ℕ) {B : ℝ} (hB : 0 ≤ B) :
   exact (hnear n R c c' W V hR hRn hop hcR (ProgramsAS.rows_le_of_rowMom hD hn hraw)
     hd (hcc.trans hR)).trans_lt hsmall
 
-/-- P73 (21) in the tail form needed at a single grid point. -/
+/-- Row-moment concentration in the tail form needed at a single grid point. -/
 theorem rowMoment_tail_on_cube (K q k : ℕ) {B : ℝ} (hB : 0 ≤ B) :
     ∃ t C : ℝ, 0 ≤ C ∧ ∀ᶠ n in atTop, ∀ c : Fin d → ℝ, ‖c‖ ≤ B →
       matsLaw M n {W | t ≤ Outer.momA q (P.rows K c n W)} ≤ ENNReal.ofReal (C / (n : ℝ) ^ k) := by
@@ -106,7 +106,7 @@ theorem rowMoment_tail_on_cube (K q k : ℕ) {B : ℝ} (hB : 0 ≤ B) :
   rw [← ofReal_measureReal]
   exact ENNReal.ofReal_le_ofReal (by simpa only [habs, hpow] using hdev)
 
-/-- One higher moment controls interpolation from the mesh of spacing 1/n, as in P73 (22)–(26). -/
+/-- One higher moment controls interpolation from the mesh of spacing 1/n. -/
 theorem rowMoment_grid_bound (K q : ℕ) {B : ℝ} (hB : 0 ≤ B) :
     ∃ Q : ℕ, ∀ (k : ℕ) (t C : ℝ), 0 ≤ C →
       (∀ᶠ n : ℕ in atTop, ∀ z : Fin d → Fin (2 * ⌈(n : ℝ) * B⌉₊ + 1),
@@ -180,7 +180,7 @@ theorem rowMoment_grid_bound (K q : ℕ) {B : ℝ} (hB : 0 ≤ B) :
     refine prob_le_one.trans (le_add_left ?_)
     simpa only [ENNReal.ofReal_one] using ENNReal.ofReal_le_ofReal hone
 
-/-- P73 (26): grid tails of order k+d leave order k and a single exponential operator tail. -/
+/-- Grid tails of order k+d leave order k and a single exponential operator tail. -/
 theorem rowMoment_cube (K q k : ℕ) {B : ℝ} (hB : 0 ≤ B) :
     ∃ t C : ℝ, 0 ≤ C ∧ ∀ n, 1 ≤ n → matsLaw M n
       {W | ∃ c : Fin d → ℝ, ‖c‖ ≤ B ∧ t < Outer.momA q (P.rows K c n W)} ≤
@@ -202,7 +202,8 @@ theorem rowMoment_cube_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : Rat
 
 variable {K : ℕ} {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
 
-/-- P68 (20)–(24) upgrade the existing in-probability theorem at a fixed scalar vector. -/
+/-- Gaussian concentration around a typical set (`ProgramsAS.cvI_of_typical`) upgrades the existing in-probability
+theorem at a fixed scalar vector. -/
 theorem fixed_avg_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hf : PseudoLipschitz f L p) (c : Fin d → ℝ) :
     CvI I (fun n => matsLaw M n) (fun n W => P.avg f c n W) (P.ketAvg f c) := by
@@ -260,7 +261,7 @@ theorem fixed_avg_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdea
     _ < ε / 2 + ε / 2 := add_lt_add (hgap.trans_lt hsmall) href
     _ = ε := add_halves ε
 
-/-- P73 §5 stability at the limiting scalars, with a deterministic radius for each tolerance. -/
+/-- Stability at the limiting scalars, with a deterministic radius for each tolerance. -/
 theorem local_avg_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hf : PseudoLipschitz f L p) (c₀ : Fin d → ℝ) (ε : ℝ) (hε : 0 < ε) :
     ∃ δ > (0 : ℝ), I fun n => matsLaw M n

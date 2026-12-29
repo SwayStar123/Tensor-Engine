@@ -109,7 +109,7 @@ structure Clipping (Fc : ℝ → ProfileRun S N) (T : ℕ) (Λ : ℝ) (P : ℕ)
     rowSize N (S.inputClass k) (F.input k (F.paddedHistory W k) - (Fc K).input k (F.paddedHistory W k)) ^ 4 ≤
       D s / K ^ s * (1 + ∑ b : Fin k, StableDeg.mom (m s) (F.col W b))
 
-/-- P71 (4.18)–(4.19) at seed `W`: input and scalar gaps are a defect `τ` plus `ℓ` times the earlier gaps. -/
+/-- Gap recursion at seed `W`: input and scalar gaps are a defect `τ` plus `ℓ` times the earlier gaps. -/
 structure GapRec (Y : ProfileRun S N) (W : WIdx S N → ℝ) (ν ℓ : ℝ) (τ g : ℕ → ℝ) (k : ℕ) : Prop where
   τ_nonneg : ∀ j, 0 ≤ τ j
   g_nonneg : ∀ j, 0 ≤ g j
@@ -119,7 +119,7 @@ structure GapRec (Y : ProfileRun S N) (W : WIdx S N → ℝ) (ν ℓ : ℝ) (τ 
 
 variable {F} {T : ℕ} {ℓ β R ν : ℝ}
 
-/-- P71 (4.7), (4.12) with the fan-in of the original matrix in either orientation. -/
+/-- Class energy of a column, with the fan-in of the original matrix in either orientation. -/
 theorem BoundedLip.col_energy (h : F.BoundedLip T ℓ β) (hB : Balanced N R ν) {k : ℕ} (hk : k < T)
     (W : WIdx S N → ℝ) : vn (F.col W k) ≤ opNormMax S N W * (β * Real.sqrt (R * ν)) := by
   let x := F.input k (F.paddedHistory W k)
@@ -137,7 +137,7 @@ theorem BoundedLip.col_energy (h : F.BoundedLip T ℓ β) (hB : Balanced N R ν)
       oriented_operator_bound S W k x hM (hW (S.mat k))
     _ ≤ _ := mul_le_mul_of_nonneg_left (hin.trans (mul_le_mul_of_nonneg_left hwidth h.β_nonneg)) hM
 
-/-- P71 Lemma 6, unnormalised column differences on the operator event. -/
+/-- Unnormalised column differences on the operator event. -/
 theorem BoundedLip.col_seed_lipschitz (h : F.BoundedLip T ℓ β) (hB : Balanced N R ν) {k : ℕ} (hk : k < T)
     {H : ℝ} (hH : 0 ≤ H) {W W' : WIdx S N → ℝ} (hW : opNormMax S N W ≤ H) :
     vn (F.col W k - F.col W' k) ≤
@@ -146,7 +146,7 @@ theorem BoundedLip.col_seed_lipschitz (h : F.BoundedLip T ℓ β) (hB : Balanced
   let d := Real.sqrt (∑ x, (W x - W' x) ^ 2)
   have hd : 0 ≤ d := Real.sqrt_nonneg _
   have hEvent := (mem_operatorEvent_iff S N hH).2 hW
-  -- P71 (4.9) sums the earlier column gaps with coefficient H ℓ.
+  -- Sum the earlier column gaps with coefficient H ℓ.
   refine rec_bound (e := gap) (A := Real.sqrt R * β * d) (mul_nonneg hH h.nonneg) fun j hj => ?_
   have hjT : j < T := lt_of_le_of_lt hj hk
   let x := F.input j (F.paddedHistory W j)
@@ -181,7 +181,7 @@ theorem BoundedLip.col_seed_lipschitz (h : F.BoundedLip T ℓ β) (hB : Balanced
       vn_le_of_abs_le (x := fun i : Fin (N (S.inputClass j)) => y i) h.β_nonneg
         (h.bounded j hjT (F.paddedHistory W' j))
     _ ≤ _ := mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (hB.upper _)) h.β_nonneg
-  -- In (4.8) the original fan-in absorbs the bounded input's width in either orientation.
+  -- In the direct operator bound the original fan-in absorbs the bounded input's width in either orientation.
   have hdirect : rowNorm N (S.outputClass j) (applyOp S N (W - W') j y) ≤ Real.sqrt R * β * d := calc
     _ ≤ f * d * rowNorm N (S.inputClass j) y :=
       oriented_operator_bound S (W - W') j y (mul_nonneg hf hd) hmatrix
@@ -206,7 +206,7 @@ theorem BoundedLip.col_seed_lipschitz (h : F.BoundedLip T ℓ β) (hB : Balanced
     _ ≤ H * ℓ * (∑ b ∈ range j, gap b) + Real.sqrt R * β * d := add_le_add hhistory hdirect
     _ = _ := add_comm _ _
 
-/-- P71 (4.13)–(4.14) bound a coordinate's conditional mean by the class energy. -/
+/-- A coordinate's conditional mean is bounded by the class energy. -/
 theorem BoundedLip.eventMean_col (h : F.BoundedLip T ℓ β) (hB : Balanced N R ν) {k : ℕ} (hk : k < T)
     {H : ℝ} (hH : 0 ≤ H) (i : Fin (N (S.outputClass k))) :
     |eventMean S N H (fun W => F.col W k i)| ≤ Real.sqrt R * H * β := by
@@ -262,7 +262,7 @@ theorem BoundedLip.eventMean_col (h : F.BoundedLip T ℓ β) (hB : Balanced N R 
   · rw [abs_div, abs_of_pos hpos, div_le_iff₀ hpos]
     exact hI
 
-/-- P71 (4.18)–(4.20), pathwise: the column gap is `(1 + V)^(k+2) (1 + ℓ)^(k+1)` times the summed defects. -/
+/-- Pathwise, the column gap is `(1 + V)^(k+2) (1 + ℓ)^(k+1)` times the summed defects. -/
 theorem Executes.col_gap_le {Y : ProfileRun S N} (hx : F.Executes T) (hy : Y.Executes T) {k : ℕ} (hk : k < T)
     {W : WIdx S N → ℝ} {τ g : ℕ → ℝ} (hℓ : 0 ≤ ℓ) (h : F.GapRec Y W ν ℓ τ g k) :
     vn (F.col W k - Y.col W k) / Real.sqrt ν ≤

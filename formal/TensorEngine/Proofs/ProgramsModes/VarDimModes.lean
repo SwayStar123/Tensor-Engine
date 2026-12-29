@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.ProgramsModes.RatioModes
 
-/-! P71 modes along proportional schedules. The complete rate is the ratio-schedule tail at `w = m`, `s = 2`
-    (`feedback_ratio_tail`). -/
+/-! Modes of `netsor_plus_master_vardim_real_feedback_pl` along proportional schedules. The complete rate is the
+    ratio-schedule tail at `w = m`, `s = 2` (`feedback_ratio_tail`). -/
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -17,7 +17,7 @@ variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ} (
   (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a)))
 
 include P hρ hn in
-/-- Along a positive real-ratio path, class averages have P68's summable deviations. -/
+/-- Along a positive real-ratio path, class averages have summable deviations (complete convergence). -/
 theorem classAverage_complete (c : C) : (classRowModel S T c ρ n).CompleteAverages := by
   have : Nonempty C := ⟨c⟩
   rintro f ⟨Lf, pf, hf⟩ ε hε
@@ -28,14 +28,14 @@ theorem classAverage_complete (c : C) : (classRowModel S T c ρ n).CompleteAvera
   exact hm
 
 include P hρ hn in
-/-- P71 mean and sampling modes along any diverging reindexing of a real-ratio profile (TP3 [A:311]). -/
+/-- Mean and sampling modes along any diverging reindexing of a real-ratio profile (TP3 [A:311]). -/
 theorem vardim_modes_reindex.{u} (c : C) {s : ℕ → ℕ} (hs : Tendsto s atTop atTop) :
     RowModel.MeanModes.{u} (classRowModel S T c ρ (n ∘ s)) :=
   vardim_ratio_modes.{u} P hρ (w := fun m => (s m : ℝ)) (fun a => (hn a).comp hs)
     (tendsto_natCast_atTop_iff.2 hs) c
 
 include P hρ hn in
-/-- Linear width growth in the experiment index gives moving-field a.s. convergence by P68 (27). -/
+/-- Linear width growth in the experiment index gives moving-field a.s. convergence by the Gaussian distance tail. -/
 theorem vardim_modes.{u} (c : C) : RowModel.Modes.{u} (classRowModel S T c ρ n) :=
   vardim_ratio_modes_as.{u} P hρ (w := fun m => (m : ℝ)) hn tendsto_natCast_atTop_atTop c (s := 2)
     (by simpa only [inv_pow] using (Real.summable_nat_pow_inv (p := 2)).2 (by norm_num))
@@ -102,7 +102,7 @@ private theorem historyAverage_powerMeans (Q : PLProgram S T L p) (c : C) :
   fun f ⟨_, _, hf⟩ r hr => (netsor_master_vardim_real_pl S Q c f hf ρ hρ n hn).2.2 r hr
 
 include hρ hn in
-/-- Project away the zero moments in the equivalent feedback program (P71 Theorem 1). -/
+/-- Project away the zero moments in the equivalent feedback program (`netsor_plus_master_vardim_real_feedback_pl`). -/
 theorem historyAverage_complete (Q : PLProgram S T L p) (c : C) :
     (historyRowModel S T c ρ n).CompleteAverages := by
   rintro f ⟨Lf, pf, hf⟩

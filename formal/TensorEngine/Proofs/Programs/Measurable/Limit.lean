@@ -1,9 +1,9 @@
-/- The limit row law of a row-wise measurable NETSOR⊤ program (P76 §2, (2.2)–(2.4); gap G5a).
+/- The limit row law of a row-wise measurable NETSOR⊤ program.
 
    Instruction k reads x_k = σ_k φ_k(u_(<k)) from the prefix row u. Under the prefix law ν the retained earlier
-   inputs of a class are those with a nonzero population Gram–Schmidt pivot (P76 §2: bases chosen from the
-   population law); c_* = C_*⁻¹b_*, R = x − c_*ᵀX, q_* = E R², d_* = D_*⁻¹θ_k E[V R] ((2.2)–(2.3) at θ ≡ 1; at
-   unequal widths θ_k = √(ρ_in/ρ_out) scales the d-term). The limit law is defined by (2.4): μ_0 = δ,
+   inputs of a class are those with a nonzero population Gram–Schmidt pivot (bases chosen from the
+   population law); c_* = C_*⁻¹b_*, R = x − c_*ᵀX, q_* = E R², d_* = D_*⁻¹θ_k E[V R] (at θ ≡ 1 for equal widths; at
+   unequal widths θ_k = √(ρ_in/ρ_out) scales the d-term). The limit law is defined by: μ_0 = δ,
    μ_(k+1) = law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1) independent (q_* = 0 gives the
    zero-innovation branch). For pseudo-Lipschitz φ it is the law of the PL theory's limit row
    (`limLaw_eq_map_zG`). `limLaw_hnull` turns μ_(k+1)(B) = 0 into the section-null input of `restricted_ac_step`. -/
@@ -60,7 +60,7 @@ def resStar (u : Fin k → ℝ) : ℝ :=
 /-- q_* = E R². -/
 def qStar : ℝ := ∫ u, resStar mat tr σ φ ν u ^ 2 ∂ν
 
-/-- d_* = D_*⁻¹ θ_k E[V R] on the retained opposite-class inputs (θ ≡ 1: P76). -/
+/-- d_* = D_*⁻¹ θ_k E[V R] on the retained opposite-class inputs (θ ≡ 1 at equal widths). -/
 def dStar : ℕ → ℝ :=
   solveMat (popGram σ φ ν) (retained mat tr σ φ ν (oppClass mat tr k)) fun t =>
     θ k * ∫ u, eg u t * resStar mat tr σ φ ν u ∂ν
@@ -76,7 +76,7 @@ def stepRow (p : (Fin k → ℝ) × ℝ) : Fin (k + 1) → ℝ :=
 
 end Pop
 
-/-- **The limit row law** ((2.4)): μ_(k+1) is the law of (u, m_*(u) + √q_* N) for u ~ μ_k, N ~ N(0, 1). -/
+/-- **The limit row law** (the recursion): μ_(k+1) is the law of (u, m_*(u) + √q_* N) for u ~ μ_k, N ~ N(0, 1). -/
 def limLaw : (k : ℕ) → Measure (Fin k → ℝ)
   | 0 => Measure.dirac Fin.elim0
   | k + 1 => ((limLaw k).prod (gaussianReal 0 1)).map (stepRow mat tr σ φ θ (limLaw k))

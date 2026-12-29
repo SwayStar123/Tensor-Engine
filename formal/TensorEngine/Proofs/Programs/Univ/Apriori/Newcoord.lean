@@ -1,4 +1,4 @@
-/- A-priori bounds for the universality programme (task 41), G8 part 1: the new coordinate of a program row
+/- A-priori bounds for the universality programme: the new coordinate of a program row
    `g_α = (σ/√n) Σ_β W(κ_β) X_β` is tame when the inputs `X_β` are (Golikov–Yang J.3, new-coordinate step). The
    scaled partials of `g_α` split into a sum `Σ_β w_β z_β` and a one-entry remainder; the sum's moments are
    bounded by expanding the power, cancelling each product with `cancel_bound` and counting with

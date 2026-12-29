@@ -1,4 +1,4 @@
-/- P71 expectation bounds and tight empirical moments for clippable square programs. -/
+/- Expectation bounds and tight empirical moments for clippable square programs. -/
 import TensorEngine.Proofs.Programs.ClipMom.Lip
 import TensorEngine.Proofs.Programs.ClipMom.ProfileMoments
 import TensorEngine.Proofs.Programs.NoRank.Zdot
