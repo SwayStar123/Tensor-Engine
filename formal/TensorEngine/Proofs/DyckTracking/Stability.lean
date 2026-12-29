@@ -1,4 +1,4 @@
-/- P484 Lemma 8.1: population integrals are Lipschitz in the parameter, with the descended jet as the derivative. -/
+/- Population integrals are Lipschitz in the parameter, with the descended jet as the derivative. -/
 import TensorEngine.Proofs.DyckTracking.PCancellation
 
 open MeasureTheory ProbabilityTheory Set Real
@@ -69,7 +69,7 @@ section Stability
 variable {ι C : Type} {M L k t : ℕ} {p : ℕ} {U : Usage C M L} {ρ : ι → ℝ} {bw : ι → ℕ → ℕ → ℝ}
   {Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
-/-- Lemma 8.1 (43): an integral of a parametrised test moves by `p` times the descended bound per unit of parameter. -/
+/-- An integral of a parametrised test moves by `p` times the descended bound per unit of parameter. -/
 theorem stability_integral (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
     (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x))
     (hΛ0 : ∀ i x, Λ 0 i x = Measure.dirac Fin.elim0) (q : ℕ) :
@@ -85,7 +85,7 @@ theorem stability_integral (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ 
   have hn : ‖(Fin.elim0 : Row 0)‖ = 0 := by rw [Subsingleton.elim (Fin.elim0 : Row 0) 0, norm_zero]
   exact (hG.reg _).lipschitz (fun a y hy => by simpa [hn] using hG.growth Fin.elim0 a y hy) hx hx' hd
 
-/-- Lemma 8.1 (44): the same for the cross moment with a first use, with the read-path budget. -/
+/-- The same for the cross moment with a first use, with the read-path budget. -/
 theorem stability_cross (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
     (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x))
     (hΛ0 : ∀ i x, Λ 0 i x = Measure.dirac Fin.elim0) (q : ℕ) :

@@ -331,7 +331,7 @@ private theorem momentAt_parameterOnly {b n : ℕ} (hb : b ≤ K) (hn : 0 < n)
   simp only [fixed, hF, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   exact mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn.ne')
 
-/-- P67 R2(a) substitutes the continuous scalar after establishing convergence of its predecessors. -/
+/-- The continuous scalar is substituted after establishing convergence of its predecessors. -/
 theorem pathLimits_substitute {b : ℕ} (hb : b ≤ K) (h : ParameterOnly (P.ψ b)) (c₀ : Fin r → ℝ)
     (ho : ∀ o : Readout r d K, o.Regular → o.ignoreExtra.Regular)
     (hfree : PathLimits (P.freeMoment b) μ S ν Q K (Fin.snoc c₀ (P.starMoment μ S K c₀ b))) :

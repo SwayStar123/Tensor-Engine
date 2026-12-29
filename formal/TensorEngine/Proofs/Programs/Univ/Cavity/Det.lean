@@ -1,4 +1,4 @@
-/- Cavity coordinate moments (task 41, C1), the deterministic estimates. Fix matrices with every effective matrix of
+/- Cavity coordinate moments, the deterministic estimates. Fix matrices with every effective matrix of
    operator norm ≤ Θ (Θ ≥ 1) and Lipschitz nonlinearities. Then
    * `sum_sq_xv_le`: the summed squared inputs of instruction k are ≤ n c Θ^(2k);
    * `abs_gv_sub_cavA_le`: the k-th G-var of row γ differs from its cavity part `cavA` (the same linear form with the

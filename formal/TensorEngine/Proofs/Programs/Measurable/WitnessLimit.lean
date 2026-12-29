@@ -1,4 +1,4 @@
-/- The witnesses' limits are nondegenerate (gap G5a).
+/- The witnesses' limits are nondegenerate.
 
    In both witnesses g⁰ ~ N(0, 1) in the limit (`integral_limLaw_one`). For `witness_rate`'s program (g¹ = Wᵀ𝟏{g⁰ > 0})
    the retained opposite-class input of g¹ is x⁰ = 1, and its Stein coefficient d_* = E[g⁰𝟏{g⁰ > 0}] > 0 is the

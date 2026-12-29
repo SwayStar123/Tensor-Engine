@@ -384,6 +384,24 @@ def routeGrad (c : Cert) (j : Nat) (g : GOp) : Option (List Source) :=
     some [{ premise := limitPremise, site := some (j, .gradient) }]
   else none
 
+/-- A limit mark is only a candidate. The Gaussian premise must remain
+    stated for the whole derivation, not discharged or stated at one site. -/
+def Cert.gradRefusal (c : Cert) : Option String :=
+  if !c.stated.contains limitPremise then some s!"{limitPremise} not stated for the whole derivation"
+  else if (c.decided.lookup limitPremise).isSome then some s!"{limitPremise} listed as decided"
+  else none
+
+def Cert.routedGrad (c : Cert) : List Bool :=
+  if c.gradRefusal.isSome then [] else c.limit.grad
+
+/-- The mask printed by the report is exactly the op-output cotangent
+    route selected at each gradient node. -/
+theorem routedGrad_eq (c : Cert) (j : Nat) (g : GOp) :
+    c.routedGrad.getD j false = (routeGrad c j g).isSome := by
+  unfold Cert.routedGrad Cert.gradRefusal routeGrad Cert.statedFor
+  cases c.stated.contains limitPremise <;> cases c.decided.lookup limitPremise <;>
+    cases he : c.limit.grad.getD j false <;> simp [wholePremises] <;> simpa using he
+
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
     scales, its parameter zero at init without a `sigma` variable, and its output gradient's `routeGrad`. An edge is
     attained where the op sends a gradient there outside a bounded copy sum and its backward rule gives one there on

@@ -1,4 +1,4 @@
-/- Mixed matrix laws (task 41): `mixLaw μ S` draws the matrices in S iid μ and the others iid N(0, 1). It is `iidLaw μ`
+/- Mixed matrix laws: `mixLaw μ S` draws the matrices in S iid μ and the others iid N(0, 1). It is `iidLaw μ`
    for S = univ and `matsLaw` for S = ∅; entries stay standardised and in a common `InClass`, and for a sub-Gaussian μ
    every matrix has operator norm ≤ 8 √(max c 1) with probability → 1. -/
 import TensorEngine.Proofs.Programs.Univ.OpNorm

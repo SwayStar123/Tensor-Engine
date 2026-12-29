@@ -38,7 +38,8 @@ private lemma gaussMinor_le {m : Row k → ℝ} {s : ℝ} (hg : ∀ u, |m u| ≤
     · exact (abs_sub _ _).trans ((add_le_add le_rfl (hg u)).trans (le_abs_self _))
     · gcongr
 
-private lemma gaussMinor_pos (V : ℝ) (d : ℕ) {l S : ℝ} (hS : 0 < S) (u : Row k) (y : ℝ) : 0 < gaussMinor V d l S u y := by
+private lemma gaussMinor_pos (V : ℝ) (d : ℕ) {l S : ℝ} (hS : 0 < S) (u : Row k) (y : ℝ) :
+    0 < gaussMinor V d l S u y := by
   unfold gaussMinor
   positivity
 

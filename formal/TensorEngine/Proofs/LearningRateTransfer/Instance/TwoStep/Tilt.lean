@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Reduce
 
-/-! The Gaussian tilt identities (P5e (41)) and the erf-mixture first row. For H₁ = m + jV + √v₀ E with (E, V)
+/-! The Gaussian tilt identities (41) and the erf-mixture first row. For H₁ = m + jV + √v₀ E with (E, V)
 standard, a quadratic in (E, V) against c e^{−A H₁²} integrates in closed form (`tilt`, via the rotation of
 `Reduce` and a completed square); conditioning the row law on x then gives the mixture moments ϱ̃, S̃₁₁, τ̃, ε̃ of
 d̃ = Σ c_j e^{−κ_j² x²} as one-dimensional integrals of `rhoInt`, `s11Int`, `tauInt`, `epsInt` (`rho_mix` …). -/
@@ -124,7 +124,7 @@ lemma integrable_poly_mul {g : ℝ → ℝ} (hg : Continuous g) {B : ℝ} (hb : 
     (integrable_sq_gaussian.const_mul a₂)).mul_bdd hg.aestronglyMeasurable
     (ae_of_all _ fun z => by simpa only [Real.norm_eq_abs] using hb z)
 
-/-- **The Gaussian tilt (P5e (41))**: for (E, V) standard, H₁ = m + √v₀ E + jV and A ≥ 0,
+/-- **The Gaussian tilt**: for (E, V) standard, H₁ = m + √v₀ E + jV and A ≥ 0,
     E[quad(E, V) · c e^{−AH₁²}] = `tiltQuad`. Rotating (z, r) ↦ (E, V) = (νz − tr, tz + νr) makes H₁ = m + σz,
     σ = √(v₀ + j²); r integrates out and z by the completed square. -/
 theorem tilt {A : ℝ} (hA : 0 ≤ A) (m j : ℝ) {v₀ : ℝ} (hv : 0 < v₀) (c p₀ p₁ p₂ p₃ p₄ : ℝ) :
@@ -412,7 +412,7 @@ lemma row_close {ι : Type*} [Fintype ι] (s x : ℝ) (c A : ι → ℝ) (p₀ p
             (tiltB (A j) (rowV s q (C s) (Q s) (D s) x) ^ 2 * rowMu q (C s) x ^ 2 -
               tiltB (A j) (rowV s q (C s) (Q s) (D s) x)))) := rfl
 
-/-- ϱ̃ (P5e (42)): the mixture moment E[V d(H) a₁ d̃(H₁)] is ∫ rhoInt. -/
+/-- ϱ̃: the mixture moment E[V d(H) a₁ d̃(H₁)] is ∫ rhoInt. -/
 theorem rho_mix {s : ℝ} (hs : s ≠ 0) :
     ∫ x, rhoInt s q (C s) (Q s) (D s) x ∂γ = ∫ w, w.2 * d (H w.1.1) * a1 s w * dT (Hplus s w) ∂rowLaw := by
   have h := row_moment hs mixC (fun j => (mixK j : ℝ) ^ 2) (fun j => sq_nonneg _) (p₀ := fun _ => 0)

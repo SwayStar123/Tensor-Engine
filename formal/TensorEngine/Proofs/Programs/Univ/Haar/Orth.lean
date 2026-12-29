@@ -1,4 +1,4 @@
-/- The Gaussian matrix almost surely has all Gram-Schmidt residuals nonzero (task 41), hence `gsCols G` is almost
+/- The Gaussian matrix almost surely has all Gram-Schmidt residuals nonzero, hence `gsCols G` is almost
    surely orthogonal: `gsCols_mem_orthogonalGroup_ae`. A column misses a proper subspace of ℝⁿ with probability 1
    (`stdGaussian_subspace_null`: a Gaussian has no atom on a hyperplane), and column i is independent of the others. -/
 import TensorEngine.Proofs.Programs.Univ.Haar.Defs

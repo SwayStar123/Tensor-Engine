@@ -729,7 +729,7 @@ def test_participation_slope_reads_the_flat_null(seed):
 
 def test_momentum_history_breaks_the_per_direction_polar_premise_from_step_two(monkeypatch):
     """Every first-step Muon gradient of the MLP's limit is polar (`spectrum_status`); from step 2 the momentum history
-    over the same batch adds directions below a^-K (findings 2026-10-25), so `orthogonal_saturated_branch`'s
+    over the same batch adds directions below a^-K, so `orthogonal_saturated_branch`'s
     per-direction premise fails for the hidden (grown) and the one-growing-side (explicit) matrices. Pinned."""
     record = record_muon(monkeypatch)
     graph = mlp(depth=2)

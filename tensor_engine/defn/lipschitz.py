@@ -228,9 +228,9 @@ class _Walk:
 
     def normalised(self, t) -> _State | None:
         """u d(s), s a group's statistic of u (`structure.core`), u = P z with P the matched centring
-        (`contractions.centred_source`) or I: P489's rule. Constants per its table (1), its floor premise on u's RMS
-        (`numerator_rms`), sizes its whole-space ones, changes L_{N,N} times z's (the denominator's own nodes are not
-        read). None: not this shape."""
+        (`contractions.centred_source`) or I: a rule on paper, not formalised. Constants per `normaliser` and
+        `_max_gains`, its floor premise on u's RMS (`numerator_rms`), sizes its whole-space ones, changes L_{N,N} times
+        z's (the denominator's own nodes are not read). None: not this shape."""
         found = core(t)
         if found is None:
             return None
@@ -251,7 +251,7 @@ class _Walk:
         root = (c / n) ** 0.5
         a = normaliser(self.op, eps, clamped, root)
         clamp_k, added_k = _max_gains(int(count), centred)
-        half = (n ** 0.5).scale            # K grows like sqrt(n) (P489 4.4)
+        half = (n ** 0.5).scale            # K grows like sqrt(n)
         k = a * const(clamp_k, half)
         if not clamped and eps > 0:
             k = least(const(added_k / math.sqrt(eps), half), k)
@@ -392,7 +392,7 @@ def numerator_rms(primitive, op, xs: list, w, ctx):
 
 
 def _max_gains(n: int, centred: bool) -> tuple[float, float]:
-    """K / a clamped and K sqrt(eps) added at zero floor (P489 (3), (4)), over its pairs (A, B) (2), enumerated."""
+    """K / a clamped and K sqrt(eps) added at zero floor, over the rule's pairs (A, B), enumerated."""
     pairs = ([(2 * k / n, 2 * math.sqrt((n - 1) * k * (n - k)) / n) for k in range(1, n)] if centred
              else [(1.0, math.sqrt(n))])
 

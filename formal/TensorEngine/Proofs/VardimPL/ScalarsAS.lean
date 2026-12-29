@@ -1,7 +1,8 @@
 /- VarDim programs with random initial scalar registers, with no initial vectors; the `vardim_initial_scalars_*`
    claims add them (`BPLikePlus/VarDimScalars.lean`). Proof: clipping costs `D / K` in L¹
-   uniformly over registers (`classAverage_clip_l1`); P68 (27) on a grid of the register ball, the clipped
-   programs' register-Lipschitz bounds give a clipping error uniform over registers off an event of mass
+   uniformly over registers (`classAverage_clip_l1`); Gaussian concentration around a typical set
+   (`concentration_of_typical`) on a grid of the register ball, the clipped programs' register-Lipschitz bounds give a
+   clipping error uniform over registers off an event of mass
    `O((min N)⁻ˢ)` on balanced boxes (`clip_error_box`); the clipped average is Lipschitz in the registers and tracks
    the moving limit at `c₀` (`scalars_balanced_rate`). Borel–Cantelli on these outer bad events needs no
    measurability of the registers (`ae_tendsto_of_register_tails`). -/
@@ -54,7 +55,7 @@ theorem measurable_avg_clipAvg (P : FeedbackPLProgram S T L p) (hf : Limits.Pseu
     (hf.continuous.comp (continuous_pi fun j => ?_))⟩
   exact (continuous_const.max (continuous_const.min (continuous_apply j)))
 
-/-- P71 (1.2) uniformly over a feedback family: `P(some read exceeds U) ≤ R ν H / U^q`. -/
+/-- The uniform scalar moments, uniformly over a feedback family: `P(some read exceeds U) ≤ R ν H / U^q`. -/
 theorem boundedReads_compl_case {J : ℕ} {B R₀ : ℝ} (q : ℕ) :
     ∃ H : ℝ, 0 ≤ H ∧ ∀ (z : Programs.ClipMom.FeedbackCase C T J p L B R₀) (U : ℝ), 0 < U →
       law z.spec z.width (boundedReads z.spec T z.width U)ᶜ ≤ ENNReal.ofReal (R₀ * z.floor * H / U ^ q) := by
@@ -92,7 +93,7 @@ theorem boundedReads_compl_case {J : ℕ} {B R₀ : ℝ} (q : ℕ) :
   exact ENNReal.div_le_div_right (lintegral_ofReal_mul_le hw0 hmean) _
 
 omit [DecidableEq C] in
-/-- P68 (27) around a typical set: if `P(Gᶜ), P(|X| ≥ t) ≤ 1/4` and `X` is `Λ`-Lipschitz on `G`, then
+/-- Gaussian concentration around a typical set: if `P(Gᶜ), P(|X| ≥ t) ≤ 1/4` and `X` is `Λ`-Lipschitz on `G`, then
     `P(G, |X| ≥ t + ε) ≤ (k + √2)^{2k} / (ε / Λ)^{2k}`. -/
 theorem concentration_of_typical {N : C → ℕ} {X : (WIdx S N → ℝ) → ℝ} {G : Set (WIdx S N → ℝ)} {t ε Λ : ℝ}
     (hε : 0 < ε) (hΛ : 0 < Λ) (hG : law S N Gᶜ ≤ ENNReal.ofReal (1 / 4))

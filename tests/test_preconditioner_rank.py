@@ -217,7 +217,8 @@ def _llama():
 
 
 def test_llama_kv_projections_read_the_fixed_token_count_past_their_fan_out():
-    """P157 llama-precond: wk / wv's fan-out (64, 128 at the trace widths) is below the 256 tokens per step at every
+    """A blind Llama preconditioner case: wk / wv's fan-out (64, 128 at the trace widths) is below the 256 tokens per
+    step at every
     trace width, but the fixed token count is their gradient's rank in the limit. Shampoo's eps there is an explicit
     fixed rank's, as at wq (whose fans reach the token count), not the full-rank one the trace widths alone read, and
     the reading reports where its regime starts: 256 / 64 = 4x the base width."""

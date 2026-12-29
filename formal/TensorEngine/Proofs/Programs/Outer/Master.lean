@@ -1,4 +1,4 @@
-/- NE⊗OR⊤ master theorem given bounded G-var moments (P73 §5: executed versus integrated-frozen program), in
+/- NE⊗OR⊤ master theorem given bounded G-var moments (executed versus integrated-frozen program), in
    probability, every test degree, outer nonlinearities of every order, any reuse and transposes, no rank hypothesis.
 
    By induction over the G-vars (`Stab.gvars_msClose`, the frozen program on the same matrices) and, inside, over the

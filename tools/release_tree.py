@@ -50,7 +50,8 @@ GENERIC = {
     # .invalid, .localhost top levels, with their subdomains) or a no-reply one (not `\n@decorator`)
     "email": (re.compile(r"@(?<=[\w.%+-]@)(?<!\\[a-z]@)(?<!noreply@)"
                          r"(?!(?:[\w-]+\.)*(?:example\.(?:com|net|org)|example|test|invalid|localhost)(?![\w-]|\.\w))"
-                         r"[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b"),),
+                         # a TLD (lower, upper or a title-case common one), not a CamelCase Lean name
+                         r"[\w-]+(?:\.[\w-]+)*\.(?:[a-z]{2,}|[A-Z]{2,}|Com|Org|Net|Edu|Gov|Io)\b"),),
     # a known token format, or such a value assigned to a credential-named key
     "secret": tuple(map(re.compile, (
         r"AKIA[0-9A-Z]{16}(?![0-9A-Z])", r"ASIA[0-9A-Z]{16}(?![0-9A-Z])", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
@@ -145,19 +146,44 @@ def cite(texts: dict[str, bytes], citations: dict[str, str]) -> dict[str, bytes]
 
 
 def unlisted(data: bytes, dropped: set[str]) -> bytes:
-    """A JSON object keyed by repository paths without the dropped ones' keys, when re-serialising it reproduces the
-    committed bytes (else unchanged: its mentions then block the export)."""
+    """A JSON object keyed by repository paths (at any depth) without the dropped ones' keys: each such key's line,
+    when the object holds one key per line, or the whole object re-serialised, when that reproduces the committed
+    bytes; else unchanged (its mentions then block the export)."""
     try:
         listing = json.loads(data)
     except ValueError:
         return data
-    if not isinstance(listing, dict) or not set(listing) & dropped:
+    kept = _without(listing, dropped)
+    if kept == listing:
         return data
+    lines = data.decode("utf-8").splitlines(keepends=True)
+    key = re.compile(r'\s*"((?:[^"\\]|\\.)*)":')
+    out: list[str] = []
+    for line in lines:
+        found = key.match(line)
+        if found and json.loads(f'"{found[1]}"') in dropped:
+            continue
+        if line.lstrip().startswith(("}", "]")) and out and out[-1].rstrip().endswith(","):
+            out[-1] = out[-1].rstrip()[:-1] + out[-1][len(out[-1].rstrip()):]
+        out.append(line)
+    try:
+        if json.loads("".join(out)) == kept:
+            return "".join(out).encode()
+    except ValueError:
+        pass
     for indent, end in itertools.product((None, 1, 2, 4), ("", "\n")):
         if (json.dumps(listing, indent=indent, ensure_ascii=False) + end).encode() == data:
-            kept = {key: value for key, value in listing.items() if key not in dropped}
             return (json.dumps(kept, indent=indent, ensure_ascii=False) + end).encode()
     return data
+
+
+def _without(value, dropped: set[str]):
+    """``value`` with every dict key in ``dropped`` removed, at any depth."""
+    if isinstance(value, dict):
+        return {k: _without(v, dropped) for k, v in value.items() if k not in dropped}
+    if isinstance(value, list):
+        return [_without(v, dropped) for v in value]
+    return value
 
 
 def ignores(data: bytes, blocks: tuple[str, ...]) -> bytes:
@@ -171,12 +197,19 @@ def ignores(data: bytes, blocks: tuple[str, ...]) -> bytes:
     return text.encode()
 
 
+def attributes(data: bytes, dropped: set[str]) -> bytes:
+    """A .gitattributes without the lines whose pattern is a dropped path."""
+    return b"".join(line for line in data.splitlines(keepends=True)
+                    if line.split(maxsplit=1)[:1] not in ([path.encode()] for path in dropped))
+
+
 def export(head: dict[str, tuple[int, bytes]], rules) -> dict[str, tuple[int, bytes]]:
-    """The public files of ``head``: cited, path-keyed JSON listings without the dropped paths, the .gitignore without
-    private local material."""
+    """The public files of ``head``: cited, path-keyed JSON listings without the dropped paths, the .gitattributes
+    without their lines, the .gitignore without private local material."""
     files = {path: head[path] for path in public(head, rules.EXCLUDE)}
     dropped = set(head) - set(files)
-    kept = {path: unlisted(data, dropped) if path.endswith(".json") else data for path, (_, data) in files.items()}
+    kept = {path: unlisted(data, dropped) if path.endswith(".json") else
+            attributes(data, dropped) if path == ".gitattributes" else data for path, (_, data) in files.items()}
     cited = cite(kept, rules.citations(head)) | {".gitignore": ignores(files[".gitignore"][1], rules.LOCAL_IGNORES)}
     return {path: (mode, cited[path]) for path, (mode, _) in files.items()}
 

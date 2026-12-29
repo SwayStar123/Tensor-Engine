@@ -126,7 +126,7 @@ lemma beta_jensen : (1 - chi) ^ 2 ≤ beta := by
   rw [hexp] at hnon
   nlinarith
 
-/-- The elementary bound (34) of docs/research/lr_transfer_instance.md. -/
+/-- The elementary bound 2/3 ≤ K ≤ 1 on the one-step slope at zero. -/
 theorem K_bounds : 2 / 3 ≤ K ∧ K ≤ 1 := by
   have hqa := combined_moment_bounds (h := id) measurable_id
   have hcb := combined_moment_bounds continuous_H.measurable
@@ -181,11 +181,11 @@ def G (s : ℝ) (w : ℝ × ℝ) : ℝ :=
 /-- The second-layer preactivation with the corrected update. -/
 def Hplus (s : ℝ) (w : (ℝ × ℝ) × ℝ) : ℝ := G s w.1 + J s * w.2 * d (H w.1.1)
 
-/-- The one-step output law (3) of docs/research/lr_transfer_instance.md. -/
+/-- The one-step output law F(s) = E[(V + s φ(H)) φ(H_s⁺)], f₁^∞(η; y) = F(ηy). -/
 def F (s : ℝ) : ℝ :=
   ∫ w, (w.2 + s * Real.tanh (H w.1.1)) * Real.tanh (Hplus s w) ∂rowLaw
 
-/-- The Stein coefficient (32) of docs/research/lr_transfer_instance.md. -/
+/-- The Stein coefficient A(s) = (C + D) E[d(H) d(H_s⁺)] + E[φ(H) φ(H_s⁺)]. -/
 def A (s : ℝ) : ℝ :=
   (C s + D s) * (∫ w, d (H w.1.1) * d (Hplus s w) ∂rowLaw) +
     ∫ w, Real.tanh (H w.1.1) * Real.tanh (Hplus s w) ∂rowLaw

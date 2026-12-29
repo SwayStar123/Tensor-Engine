@@ -79,9 +79,9 @@ without it the session fails at start.
 names, plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
 stale entry, and on an entry absent from the merge base's list (needs `origin/master` fetched). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
-A tolerance the theory does not derive is a named constant with a `# budget: <what it allows> (findings DATE)`
-comment citing a dated finding that names it, which the maintainer records (a contributor proposes the budget and its
-reason); the source checker accepts it as stated, not derived.
+A tolerance the theory does not derive is a named constant with a `# budget: <what it allows> (measured DATE)`
+comment giving the date it was measured; the maintainer records the measurement in a dated finding (a contributor
+proposes the budget and its reason); the source checker accepts it as stated, not derived.
 
 ```bash
 python -m pytest -n 14 --dist loadfile --basetemp=<dir> tests                         # the suite, on its reference box

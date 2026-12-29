@@ -185,9 +185,11 @@ theorem Prog.instr_unique (hU : p.unshared = true) (hg : p.Good) {k k' : ℕ} {i
   rw [htr, htr'] at ht
   rcases lt_trichotomy k k' with h | h | h
   · obtain ⟨h1, h2⟩ := Prog.unshared_sep hU hl hl' h hm
+      (Prog.plain_matrix hg.plain hl) (Prog.plain_matrix hg.plain hl')
     simp [not_le.2 h1, h2] at ht
   · exact h
   · obtain ⟨h1, h2⟩ := Prog.unshared_sep hU hl' hl h hm.symm
+      (Prog.plain_matrix hg.plain hl') (Prog.plain_matrix hg.plain hl)
     simp [not_le.2 h1, h2] at ht
 
 /-- An init stage applying an instruction's matrix in its orientation is that instruction's. -/
@@ -202,7 +204,7 @@ theorem Prog.init_use (hU : p.unshared = true) (hg : p.Good) {k a : ℕ} {i : In
         (p.lower μ.dOut p.instrs[k'].input)) → a = p.gStage μ.dOut k := fun k' hl ha' hst => by
     have hm' : ((p.denote p.zeroVec μ).mat a : ℕ) = p.instrs[k'].mat := by
       rw [(Prog.denote_gvar hst).2.2]
-      exact Nat.mod_eq_of_lt ((Prog.unshared_mat hU k' hl).trans Prog.matrices_gt)
+      exact Nat.mod_eq_of_lt ((Prog.unshared_mat hU k' hl (Prog.plain_matrix hg.plain hl)).trans Prog.matrices_gt)
     have ht' : (p.denote p.zeroVec μ).tr a = p.instrs[k'].tr := by
       simp only [Prog.denote, Tape.denote, hst]
     rw [ha', p.instr_unique hU hg (List.getElem?_eq_getElem hl) hi (hm'.symm.trans hm) (ht'.symm.trans htr)]
@@ -210,7 +212,7 @@ theorem Prog.init_use (hU : p.unshared = true) (hg : p.Good) {k a : ℕ} {i : In
   · have := Prog.vec_mat (μ := μ) hav
     omega
   by_cases haf : a < p.vectors μ + p.forward
-  · obtain ⟨hl, hst, -⟩ := Prog.fwd_stage (μ := μ) hU (show a - p.vectors μ < p.forward by omega)
+  · obtain ⟨hl, hst, -⟩ := Prog.fwd_stage (μ := μ) hU (show a - p.vectors μ < p.forward by omega) (hg.slot (by omega))
     rw [show p.vectors μ + (a - p.vectors μ) = a by omega] at hst
     have hga : a = p.gStage μ.dOut (a - p.vectors μ) := by
       have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
@@ -223,7 +225,7 @@ theorem Prog.init_use (hU : p.unshared = true) (hg : p.Good) {k a : ℕ} {i : In
       simp only [Prog.denote, Tape.denote, hmom, Option.map_some, Option.getD_some, Stage.mat]
       exact Nat.mod_eq_of_lt (by simp [Prog.tape, Prog.vectors])
     omega
-  obtain ⟨hl, hst, -⟩ := Prog.bwd_stage (μ := μ) hU (by omega) ha
+  obtain ⟨hl, hst, -⟩ := Prog.bwd_stage (μ := μ) hU hg.plain (by omega) ha
   have hga : a = p.gStage μ.dOut (a - p.vectors μ - μ.dOut) := by
     have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
     rw [Prog.gStage, ite_eq_right_iff.2 fun h' => absurd h' (show ¬ a - p.vectors μ - μ.dOut < p.forward by omega)]
@@ -325,7 +327,8 @@ theorem Prog.trained_coord {s i : ℕ} (hs : (p.denote p.zeroVec μ).K ≤ s) (h
   exact (p.train_prefix 2).row hs ξ ⟨i, hi⟩
 
 /-- An initial vector's or forward G-var's coordinate of any limit row is its pivot times its own coordinate. -/
-theorem Prog.trained_own (hU : p.unshared = true) {s i : ℕ} (hi : i < p.vectors μ + p.forward) (ξ : Fin s → ℝ) :
+theorem Prog.trained_own (hU : p.unshared = true) {s i : ℕ} (hi : i < p.vectors μ + p.forward)
+    (hg : p.IsG μ i) (ξ : Fin s → ℝ) :
     coord ((p.trained μ).row s ξ) i = (p.denote p.zeroVec μ).pivotStar i * coord ξ i := by
   have hK : i < (p.denote p.zeroVec μ).K := by
     have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
@@ -336,14 +339,14 @@ theorem Prog.trained_own (hU : p.unshared = true) {s i : ℕ} (hi : i < p.vector
   have hP := p.train_prefix (μ := μ) 2
   have hf : ∀ t < i, (p.trained μ).mat t ≠ (p.trained μ).mat i := fun t ht => by
     rw [← (hP.2 t (ht.trans hK)).1, ← (hP.2 i hK).1]
-    exact Prog.fresh hU hi t ht
+    exact Prog.fresh hU hi hg t ht
   rw [Spec.coord_row _ hf, hP.pivotStar hK]
 
 /-- A zero-start vector's coordinate of any limit row is 0. -/
 theorem Prog.trained_zero (hU : p.unshared = true) {s i : ℕ} (hz : p.zeroVec i = true) (ξ : Fin s → ℝ) :
     coord ((p.trained μ).row s ξ) i = 0 := by
   have hi : i < p.vectors μ := Prog.vecs_lt_vectors (p.zeroVec_lt hz)
-  rw [p.trained_own hU (by omega) ξ, Prog.pivotStar_zero hU hz, zero_mul]
+  rw [p.trained_own hU (by omega) (Or.inl hi) ξ, Prog.pivotStar_zero hU hz, zero_mul]
 
 /-- An initial vector's coordinate of a later limit row is its own coordinate. -/
 theorem Prog.trained_vec (hU : p.unshared = true) {s i : ℕ} (hs : (p.denote p.zeroVec μ).K ≤ s) (hi : i < p.vectors μ)
@@ -426,7 +429,8 @@ theorem Prog.seed1_lead (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {
         · omega
         · simp only [Prog.gStage, hj', ite_true]
           omega
-      rw [p.trained_own h.unshared hi', p.trained_own h.unshared hi', coord_update_ne ξ hne x]
+      rw [p.trained_own h.unshared hi' (Prog.plain_isG h.good hi'),
+        p.trained_own h.unshared hi' (Prog.plain_isG h.good hi'), coord_update_ne ξ hne x]
     have hrd := (Prog.eval_rd p μ (fun ξ => coord ((p.trained μ).row s ξ)) M r ⟨p.vecs.length + r0, hv r0⟩
       p.forward p.vecs.length (fun i _ => p.pb_trained_coord h hsK i) hI p.readout h.good.readout h.vjpFree).2 ξ x
     simp only [hR, Term.eval, hrd, rate2]
@@ -614,7 +618,7 @@ theorem Prog.step1_gram_pos (h : p.Env μ) (hz : p.zvecs = []) (hne : ∀ v, ∃
   unfold Prog.bwdOk at hj'
   rw [hi] at hj'
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hj'
-  obtain ⟨⟨-, hsc⟩, hcot⟩ := hj'
+  obtain ⟨⟨-, hsc, -⟩, hcot⟩ := hj'
   have hst := p.train_gvar (z := p.zeroVec) μ h.good (T := 2) (t := 1) (by norm_num) hi
   obtain ⟨hσ, hφ, -⟩ := Tape.denote_gvar (μ := μ) hst
   have hKa : (p.denote p.zeroVec μ).K ≤ p.gS μ.dOut 2 1 j := by

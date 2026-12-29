@@ -91,7 +91,7 @@ def test_released_model_refuses_at_the_qsa_indexer():
 
 
 def test_structural_split_puts_the_sources_adamw_matrices_on_muon():
-    """findings 2026-11-26: the source keeps GR's W_d / W_u, the output gates and the router on AdamW (report p16);
+    """The source keeps GR's W_d / W_u, the output gates and the router on AdamW;
     `BLOCK_UNIT_RMS` gives them RMS-matched Muon (the router while experts grow with width), and AdamW to the
     embedding, the head and the vectors as the source does."""
     graph = _traced().graph

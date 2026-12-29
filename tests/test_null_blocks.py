@@ -310,7 +310,7 @@ def test_negative_control_rows_another_live_reader_overlaps_are_not_null():
 
 
 def test_the_replicas_first_attention_gate_chain_reads_its_later_blocks_only():
-    """DeepSeek-V4.1's enc.0.attn read gate (todo O21): block 0's streams are copies, so its pre rows of hc.fn take no
+    """DeepSeek-V4.1's enc.0.attn read gate: block 0's streams are copies, so its pre rows of hc.fn take no
     step there; the gate use's change row reads block 1 alone."""
     from experiments.models.frontier import REPLICAS
     from tests.coverage_replica import _example_of

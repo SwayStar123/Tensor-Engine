@@ -1,4 +1,4 @@
-"""Codegen: the engine's rules for one concrete model, rendered as a standalone Python file (done P3.19, docs/done.md).
+"""Codegen: the engine's rules for one concrete model, rendered as a standalone Python file.
 
 `generate` computes a traced model's `setup_plan.SetupPlan` at a target scale (its init, the marker multipliers, the
 parameter and ``free`` module multipliers, the numeric op constants and the param groups) and `Generated.source()`

@@ -1,6 +1,6 @@
-/- P71 Lemma 8 for class averages: a test's clipped class average is within `D / K` of the original one in L¹,
-   uniformly over a feedback family. Pathwise, P71 (4.19) (`moment_gap_le`) is solved by `rec_bound`; `local_defects`,
-   `mean_gap` and `moment_tables` integrate it. -/
+/- Clipping error of class averages: a test's clipped class average is within `D / K` of the original one in L¹,
+   uniformly over a feedback family. Pathwise, the moment-gap recursion (`moment_gap_le`) is solved by `rec_bound`;
+   `local_defects`, `mean_gap` and `moment_tables` integrate it. -/
 import TensorEngine.Proofs.VardimPL.Scalars
 
 open MeasureTheory Finset
@@ -32,8 +32,9 @@ variable {f : (Fin (T + T) → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ}
 
 variable {f : (Fin (T + T) → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ}
 
-/-- Pathwise P71 Lemma 8 for a class average of (moments, row): the test's tail against `defectBudget`, plus
-    `L_f(K) (T+1) (1 + L_K)^(T+1)` times the moment defects and the vector clipping gaps (P71 (4.19) solved). -/
+/-- Pathwise clipping error of a class average of (moments, row): the test's tail against `defectBudget`, plus
+    `L_f(K) (T+1) (1 + L_K)^(T+1)` times the moment defects and the vector clipping gaps (the moment-gap recursion
+    solved). -/
 theorem classAverage_clip_le (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf) {N : C → ℕ}
     {R₀ ν : ℝ} (hB : Balanced N R₀ ν) (cl : C) {K : ℝ} (hK : 1 ≤ K) (W : WIdx S N → ℝ) :
     |(∑ i : Fin (N cl), f (classRows S T cl N W i)) / N cl -
@@ -72,7 +73,7 @@ theorem classAverage_clip_le (P : FeedbackPLProgram S T L p) (hf : Limits.Pseudo
           exact mul_le_mul_of_nonneg_left ((sum_le_sum_of_subset_of_nonneg (range_subset_range.2 hm)
             fun j _ _ => hg j).trans_eq (Fin.sum_univ_eq_sum_range _ T).symm) (Real.sqrt_nonneg _)
   set e := fun b : ℕ => |outMoment S N W b - outMoment (S.clipped K) N W b|
-  -- P71 (4.19) on the clipped execution: `e_b ≤ D + L_K √R₀ G + L_K Σ_{a<b} e_a`.
+  -- The moment-gap recursion on the clipped execution: `e_b ≤ D + L_K √R₀ G + L_K Σ_{a<b} e_a`.
   have hrec (b : ℕ) (hb : b < T) : e b ≤ (D + LK * (Real.sqrt R₀ * G)) + LK * ∑ a ∈ range b, e a := by
     have h := P.moment_gap_le N hK0 hb (hB.pos _) W (execute (S.clipped K) N W b)
     have hsum : ∑ a : Fin b, |outMoment S N W a - moments (S.clipped K) N (execute (S.clipped K) N W b) a| =
@@ -161,7 +162,7 @@ theorem FeedbackPLProgram.measurable_clipGap (P : FeedbackPLProgram S T L p) (N 
   exact ((Finset.measurable_sum _ fun i _ => ((((Programs.ClipMom.specRun_executes P N).meas k hk i).sub
     ((Programs.ClipMom.clipRun_executes P N hK).meas k hk i)).abs.pow_const 2)).div_const _).sqrt
 
-/-- P71 Lemma 8 for class averages, uniformly over a feedback family: `E|A - A^K| ≤ D / K` for every `K ≥ 1`. -/
+/-- Clipping error of class averages, uniformly over a feedback family: `E|A - A^K| ≤ D / K` for every `K ≥ 1`. -/
 theorem classAverage_clip_l1 {J : ℕ} {B R₀ : ℝ} (hf : Limits.PseudoLipschitz f Lf pf) (cl : C) :
     ∃ D : ℝ, 0 ≤ D ∧ ∀ (z : Programs.ClipMom.FeedbackCase C T J p L B R₀) (K : ℝ), 1 ≤ K →
       ∫⁻ W, ENNReal.ofReal |(∑ i : Fin (z.width cl), f (classRows z.spec T cl z.width W i)) / z.width cl -
@@ -210,7 +211,7 @@ theorem classAverage_clip_l1 {J : ℕ} {B R₀ : ℝ} (hf : Limits.PseudoLipschi
       _ = _ := by
           simp only [c, e₀, pow_add K pf]
           ring
-  -- Each moment defect is `(1 + A vB) / K^(e₀+1)` by P71 (4.17).
+  -- Each moment defect is `(1 + A vB) / K^(e₀+1)` by its fourth-power budget (`ClipError`).
   have hD (W : WIdx z.spec z.width → ℝ) : ∑ b : Fin T, ‖momentDefect z.spec z.width K W b‖ / Real.sqrt z.floor ≤
       T * ((1 + A * z.vectorBudget W T m) / K ^ (e₀ + 1)) := by
     have hb (b : Fin T) : ‖momentDefect z.spec z.width K W b‖ / Real.sqrt z.floor ≤

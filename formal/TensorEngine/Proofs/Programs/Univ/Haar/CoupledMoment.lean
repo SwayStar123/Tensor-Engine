@@ -1,5 +1,5 @@
 /- Empirical moments of the coupled program (`Haar/Layered.lean`) for pseudo-Lipschitz nonlinearities of any degree
-   (task 41). G-var k of the coupled program is σ_k O x^H_k with x^H_k = φ_k(earlier G-vars) and O Haar given the
+  . G-var k of the coupled program is σ_k O x^H_k with x^H_k = φ_k(earlier G-vars) and O Haar given the
    blocks < mat k, so mom_{2r}(σ_k O x^H_k) ≤ B (ms x^H_k)^r outside probability ε (`haar_mom_le`). By the growth of
    φ_k, ms x^H_k is bounded by the moments of order 2(d+1) of the earlier G-vars (`ms_xin_le`): induction over the
    instructions bounds EVERY empirical moment of EVERY G-var in probability (`bddInProb_mom_coupled`), with no

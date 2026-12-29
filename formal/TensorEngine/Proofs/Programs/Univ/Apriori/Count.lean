@@ -1,4 +1,4 @@
-/- SMC counting (task 41, Golikov-Yang I.4): the weighted bound `Σ_{f : Fin t → Fin n} Π_{β ∈ range f} p_β ≤ t!` for
+/- SMC counting (Golikov-Yang I.4): the weighted bound `Σ_{f : Fin t → Fin n} Π_{β ∈ range f} p_β ≤ t!` for
    weights p ≥ 0 of total mass ≤ 1, its case `Σ_f n^{-|range f|} ≤ q!`, the resulting moment bound
    `E(Σ_β x_β)^q ≤ C q!` from the product-moment bound `C n^{-|range f|}`, and `2|range f| ≤ q + #{β : |f⁻¹ β| = 1}`. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic

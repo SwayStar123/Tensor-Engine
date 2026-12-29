@@ -1,4 +1,4 @@
-"""Area TrainedStack (tensor_engine/claims/trained_stack.py): the trained pre-norm stack under Muon (T1 part C).
+"""Area TrainedStack (tensor_engine/claims/trained_stack.py): the trained pre-norm stack under Muon.
 
 The Lean theorems (`prenorm_muon_trained_alpha_one`, `prenorm_muon_trained_alpha_half_sym`) read the optimizer through
 the layers' flat operator-norm gains k^2 (1.21 eta)^2 fan_in / fan_out. Validated here (float64, CPU):

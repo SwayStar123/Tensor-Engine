@@ -1,7 +1,7 @@
 """Golden behaviour dumps (`tools/behaviour_dump.py`): refactors must reproduce them byte for byte.
 
 A mismatch is either a bug or an intended change. After an intended change, regenerate and commit
-the golden with the change (and a docs/findings.md entry if it changes behaviour):
+the golden with the change (saying why, if it changes behaviour):
 
     python tools/behaviour_dump.py derivation --update [--only SHARD ...]   # rules changed
     python tools/behaviour_dump.py execution --update     # the torch side changed

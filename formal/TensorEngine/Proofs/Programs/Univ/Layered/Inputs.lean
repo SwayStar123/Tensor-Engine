@@ -1,4 +1,4 @@
-/- The inputs of the last block as functions of the prefix row (task 41): X_j b = (√n)⁻¹ · `inpFn b (R_j)` with
+/- The inputs of the last block as functions of the prefix row: X_j b = (√n)⁻¹ · `inpFn b (R_j)` with
    `inpFn b r = σ_(K0+b) φ_(K0+b) (r padded)` pseudo-Lipschitz in r (layeredness). Gives the Gram matrix of X as a row
    average of PL test functions, and the bound Σ_j ‖X_j‖³ ≤ C n^(-1/2) · avg (1 + ‖R_j‖)^e. -/
 import TensorEngine.Proofs.Blocks.PL

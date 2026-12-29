@@ -1,4 +1,4 @@
-"""Equivalent spellings of broadcasts over inserted size-1 axes (wave 7: Mamba-2's state write, DiT's tokens-first
+"""Equivalent spellings of broadcasts over inserted size-1 axes (Mamba-2's state write, DiT's tokens-first
 modulate, a GNN's pairwise message input, a U-Net's single-head attention), each with the form the frontend already
 traced."""
 import torch

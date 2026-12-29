@@ -73,7 +73,7 @@ ATTENTION = {"fused_qkv": {"qkv"}, "fused_qkv_adam": {"qkv"}, "separate_qkv": {"
 
 @pytest.mark.parametrize("name", ATTENTION)
 def test_the_attention_choice_at_the_input_projection_is_reported(name):
-    """Lowering the input projection's init is a choice (todo P0.10.3, wave 7 U) whose move reaches the attention
+    """Lowering the input projection's init is a choice whose move reaches the attention
     projections."""
     _, report = reported(name)
     found = report.undetermined()
@@ -94,12 +94,12 @@ def test_what_the_report_calls_a_choice_is_one_by_its_certificate_and_says_when_
 
 
 INEXACT = pytest.mark.xfail(strict=True, raises=AssertionError, reason="the witness is a point of S, not exact: any "
-                            "step along it leaves the softmax probs lazy (todo P0.10.3, wave 7 U)")
+                            "step along it leaves the softmax probs lazy; an exact witness is open")
 
 
 # film: the upper-typed rows it lost leave sigma[blocks.0.emb.weight] a choice whose witness is provisional
 FILM_INEXACT = pytest.mark.xfail(strict=True, raises=AssertionError, reason="the emb / conv choice's witness is a point "
-                                 "of S, not exact, since the bound types dropped the rows that fixed it (docs/todo.md: "
+                                 "of S, not exact, since the bound types dropped the rows that fixed it (open: "
                                  "Film's emb / conv choice)")
 
 

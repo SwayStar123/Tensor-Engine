@@ -1,8 +1,8 @@
 import TensorEngine.Generated.AttentionScale
 import TensorEngine.Proofs.AttentionScale.Remainder
-/-! Proofs of the AttentionScale claims (`tensor_engine/claims/attention_scale.py`): p36 Theorem A on the executed
-    attention ops (`Proofs/AttentionScale/Moment.lean`) and its pointwise remainder bound B1 (9)
-    (`Proofs/AttentionScale/Remainder.lean`). -/
+/-! Proofs of the AttentionScale claims (`tensor_engine/claims/attention_scale.py`): the linearised output's exact
+    second moment on the executed attention ops (`Proofs/AttentionScale/Moment.lean`) and its pointwise remainder
+    bound (`Proofs/AttentionScale/Remainder.lean`). -/
 
 namespace TensorEngine
 

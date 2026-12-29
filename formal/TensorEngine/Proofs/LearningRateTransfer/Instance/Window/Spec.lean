@@ -2,7 +2,8 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.OrderOne
 import TensorEngine.OpsReal.Gelu
 import TensorEngine.Proofs.Core.Midpoint
 
-/-! Interface of the order-one window certificate at target 1 on [1/4, 5] (p4b §2–§4).
+/-! Interface of the order-one window certificate at target 1 on [1/4, 5]. Numbered items (1)–(19) are the
+propositions of this file, labelled where they are defined.
 
 The window `OrderOneWindow (1/4) 3 5 (1/20) (1/1024)` rests on two packages that meet only through the propositions
 below:
@@ -19,7 +20,7 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window
 
-/-! ### The erf mixture (p4b §3.1–§3.2) -/
+/-! ### The erf mixture -/
 
 /-- The mixture scales κ_j. -/
 def mixK : Fin 3 → ℚ := ![53697034 / 10 ^ 8, 85457706 / 10 ^ 8, 132747250 / 10 ^ 8]
@@ -58,7 +59,7 @@ def mixMv (μ v : ℝ) : ℝ := -∑ j, mixGj j μ v * ((mixK j : ℝ) ^ 2 * μ 
 def mixGv (μ v : ℝ) : ℝ :=
   ∑ j, mixGj j μ v * (2 * (mixK j : ℝ) ^ 4 * μ ^ 2 / mixR j v ^ 2 - (mixK j : ℝ) ^ 2 / mixR j v)
 
-/-! ### The one-dimensional integrands (p4b §3.3–§3.4); `b` stands for β, `s` for the step -/
+/-! ### The one-dimensional integrands; `b` stands for β, `s` for the step -/
 
 /-- v_s(u) = β s² d(u)². -/
 def innerV (b s u : ℝ) : ℝ := b * s ^ 2 * d u ^ 2
@@ -111,10 +112,10 @@ def outerInt (s p c dd e x : ℝ) : ℝ :=
     s * Real.tanh (Real.sqrt p * x) *
       mixM (c / p * (Real.sqrt p * x)) (e + (s * (c + dd)) ^ 2 * d (Real.sqrt p * x) ^ 2)
 
-/-- F̃ (§3.4). -/
+/-- F̃. -/
 def Fout (s p c dd e : ℝ) : ℝ := ∫ x, outerInt s p c dd e x ∂γ
 
-/-! ### The monotonicity quantities (p4b §2) over the true C, Q, D -/
+/-! ### The monotonicity quantities over the true C, Q, D -/
 
 /-- e′ = Q′ − 2 C C′ / q. -/
 def eD (s : ℝ) : ℝ := Q' s - 2 * C s * C' s / q
@@ -125,7 +126,7 @@ def Nn (s : ℝ) : ℝ := J' s * (1 + 2 * sigmaSq s) - J s * eD s
 /-- 𝓑 = C′ D − C D′. -/
 def Bb (s : ℝ) : ℝ := C' s * D s - C s * D' s
 
-/-! ### The Gaussian smoothings of d and tanh (p4b §2.1), with the derivative forms of `outerSlope` -/
+/-! ### The Gaussian smoothings of d and tanh, with the derivative forms of `outerSlope` -/
 
 /-- k(μ, v) = E d(μ + √v Z). -/
 def kS (μ v : ℝ) : ℝ := ∫ z, d (μ + Real.sqrt v * z) ∂γ
@@ -200,7 +201,7 @@ def OuterBoundAt (δ₀ δ₁ : ℝ) : Prop :=
 def OuterBound : Prop :=
   ∀ s : ℝ, |F s - Fout s q (C s) (D s) (sigmaSq s)| ≤ tol * (|J s| + |s| * Real.sqrt q)
 
-/-- The Gaussian tail (§4.3): an even continuous integrand bounded by 32 loses at most 2^−40 outside [−8, 8]. -/
+/-- The Gaussian tail: an even continuous integrand bounded by 32 loses at most 2^−40 outside [−8, 8]. -/
 def GaussianTail : Prop :=
   ∀ g : ℝ → ℝ, Continuous g → (∀ x, g (-x) = g x) → (∀ x, |g x| ≤ 32) →
     |(∫ x, g x ∂γ) - 2 * ∫ x in (0 : ℝ)..8, g x * gaussianPDFReal 0 1 x| ≤ 2 ^ (-40 : ℤ)
@@ -222,7 +223,7 @@ def IntegrandRegular : Prop :=
 def AnalyticInputs : Prop :=
   Core.Interval.MidpointRule ∧ GaussianTail ∧ IntegrandRegular ∧ LedgerValue ∧ LedgerDeriv ∧ OuterBound
 
-/-! ### What the certificate establishes (p4b (9), (21), (22), extended to [1/4, 3]) -/
+/-! ### What the certificate establishes -/
 
 /-- The gates: the criterion's hypotheses on [1/4, 5], the slope constants on [3, 5], and the endpoint values. -/
 def WindowGates : Prop :=

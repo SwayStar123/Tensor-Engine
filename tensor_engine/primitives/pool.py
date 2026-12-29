@@ -491,7 +491,7 @@ def _through_logits(graph: Graph, op) -> list[str]:
     """The trainable parameters every path of whose gradient to the loss passes through pool ``op``'s logits: its bias
     and the logits' own maps (upstream of the logits, not of the values, reaching no loss input but through ``op``).
     Not every parameter with the init-noise deviation: with random logits or a bias after the pool others carry it
-    too (docs/todo.md)."""
+    too (open: which ones is not derived)."""
     values, losses = set(Graph.upstream_ops(op.inputs[:1])), set(graph.loss_inputs)
 
     def bypasses(t) -> bool:
@@ -587,7 +587,7 @@ def _uncorrelated_outputs(op, correlation: np.ndarray, across: float):
 
 def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float) -> _Shared:
     """The readings of values and logits of one input h (C its slots' normalised Gram) over the independent ones. Zero
-    logits: the logit map's Wishart factor. Random logits (`gram_softmax` midpoints, P476): the logit map's
+    logits: the logit map's Wishart factor. Random logits (`gram_softmax` midpoints): the logit map's
     E tr(JCJC) / E tr(J^2), the value map's E p^T C p / E p^T p, the output's E p^T C p and 3 E (p^T C p)^2 / its
     square, each map l below (E_l / w_l) / (E p^T p + sigma^2 E tr(J^2))."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT

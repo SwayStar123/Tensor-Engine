@@ -612,7 +612,7 @@ def test_norm_bounds_branch_and_jacobian():
 def test_claims_registered():
     from tensor_engine import claims
     names = {c.name for c in claims.prenorm_limit.CLAIMS}
-    # a superset: round 6 (tests/test_claims_prenorm_depth.py) adds claims to the area
+    # a superset: the area has further claims, checked in tests/test_claims_prenorm_depth.py
     assert names >= {"prenorm_init_depth", "prenorm_init_limit", "prenorm_t_steps_executed", "prenorm_sgd_gradients",
                      "prenorm_t_steps_limit", "prenorm_step_depth_uniform", "prenorm_step_alpha1_uniform",
                      "prenorm_step_depth_uniform_scaled", "prenorm_step_alpha1_uniform_scaled"}

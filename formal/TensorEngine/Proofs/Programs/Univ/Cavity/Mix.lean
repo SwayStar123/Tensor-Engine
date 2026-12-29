@@ -1,4 +1,4 @@
-/- Cavity coordinate moments (task 41, C1), independence of the cavity part from the cavity program. `mix T W W'` takes
+/- Cavity coordinate moments, independence of the cavity part from the cavity program. `mix T W W'` takes
    the entries in T from W' and the others from W; for two independent iid families it is again an iid family
    (`measurePreserving_mix`). With T the border of row γ and column γ, the cavity program of `mix T W W'` is that of
    W while the row-γ entries are those of W', so `cavA` becomes a linear form of independent sub-Gaussian

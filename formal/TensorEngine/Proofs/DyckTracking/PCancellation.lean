@@ -1,4 +1,4 @@
-/- P484 Lemma 4.3: the cross moment with a first use carries the read-path weight, parameter derivatives included. -/
+/- The cross moment with a first use carries the read-path weight, parameter derivatives included. -/
 import TensorEngine.Proofs.DyckTracking.PBackward
 
 open MeasureTheory ProbabilityTheory Real Filter Finset
@@ -139,7 +139,7 @@ def CancelAt (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (k t q : ℕ
       ∀ a x, inside x → |G a x| ≤ X * A * wbudget (bw i) k t w
 
 variable (U ρ bw) in
-/-- Lemma 4.3, uniformly over first uses and indices. -/
+/-- Cross-moment cancellation, uniformly over first uses and indices. -/
 def PCancellation (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (k : ℕ) : Prop :=
   ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ t < k, ∀ i, CancelAt U bw Λ k t q i (B * ρ i ^ c)
 

@@ -1,4 +1,4 @@
-/- A-priori bounds for the universality programme (task 41), G8 part 2: Golikov–Yang's Lemma J.3 for general
+/- A-priori bounds for the universality programme: Golikov–Yang's Lemma J.3 for general
    NETSOR⊤ programs. Every coordinate of every row is `Tame` (induction on the instruction, `newcoord_tame` for the
    new coordinate and `Tame.comp` for the nonlinear input), hence so is every `PolySmooth` function of a row, and
    every moment of a row is bounded uniformly in the width, the row and the entry laws of the class. -/

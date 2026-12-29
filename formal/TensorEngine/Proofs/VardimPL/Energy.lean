@@ -1,7 +1,7 @@
-/- p7c §3, parts A and D, with moment feedback (P71 Lemma 6): width-uniform energy (3.7), the pointwise bound (3.17)
-   and the W-Lipschitz bound (3.8) of the shipped evaluator for jointly Lipschitz programs, at `Λ = max(L, √R Lm)`. Discharges
-   #96's hypotheses for the evaluator: XiLipschitz (`execute_xiLipschitz`), boundedness (`execute_bounded`), the
-   average (B7) (`execute_average_bound`) and the pointwise bound h317 (`outVec_norm_le_opNormMax`,
+/- With moment feedback: width-uniform energy, the pointwise bound and the W-Lipschitz bound of the shipped evaluator
+   for jointly Lipschitz programs, at `Λ = max(L, √R Lm)`. Discharges the generic real-ratio argument's hypotheses for
+   the evaluator: XiLipschitz (`execute_xiLipschitz`), boundedness (`execute_bounded`), the average bound
+   (`execute_average_bound`) and the pointwise bound h317 (`outVec_norm_le_opNormMax`,
    `abs_execute_le`). -/
 import TensorEngine.Proofs.VardimPL.FeedbackStep
 import TensorEngine.Proofs.VardimReal.UniformNet
@@ -157,8 +157,8 @@ private theorem energy_le (P : FeedbackLipProgram S T L Lm)
       oriented_operator_bound S W k (input S N (execute S N W k)) hK0 (hW (S.mat k))
     nlinarith [mul_le_mul_of_nonneg_left hI hK0]
 
-/-- p7c (3.7) with moment feedback, unnormalised: on the operator event every executed vector has Euclidean norm at
-most `√(Rν) B (1+Λ)^k (1+K)^(k+1)`, `Λ = max(L, √R Lm)`. -/
+/-- Width-uniform energy with moment feedback, unnormalised: on the operator event every executed vector has Euclidean
+norm at most `√(Rν) B (1+Λ)^k (1+K)^(k+1)`, `Λ = max(L, √R Lm)`. -/
 theorem outVec_norm_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     {W : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
@@ -170,7 +170,7 @@ theorem outVec_norm_le (P : FeedbackLipProgram S T L Lm)
       rw [mul_pow]
       ring
 
-/-- p7c (3.7): the normalised norm `‖h^k‖_{2,n}` on the operator event. -/
+/-- Width-uniform energy: the normalised norm `‖h^k‖_{2,n}` on the operator event. -/
 theorem outVec_rowSize_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     {W : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
@@ -188,7 +188,7 @@ theorem outVec_rowSize_le (P : FeedbackLipProgram S T L Lm)
     _ = Real.sqrt R * (B * (1 + max L (Real.sqrt R * Lm)) ^ k) * (1 + K) ^ (k + 1) * Real.sqrt ν := by ring
     _ ≤ _ := mul_le_mul_of_nonneg_left hs hX
 
-/-- p7c (3.7), averaged: the mean absolute coordinate on the operator event. -/
+/-- Width-uniform energy, averaged: the mean absolute coordinate on the operator event. -/
 theorem outVec_mean_abs_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     {W : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
@@ -198,7 +198,7 @@ theorem outVec_mean_abs_le (P : FeedbackLipProgram S T L Lm)
   exact (mean_abs_le_rowSize _ hn (next S N W (execute S N W k))).trans
     (outVec_rowSize_le S P hb hB hK0 hW hk)
 
-/-- (3.17) for vectors: every seed lies in the operator event at its own `V = opNormMax`. -/
+/-- The pointwise bound for vectors: every seed lies in the operator event at its own `V = opNormMax`. -/
 theorem outVec_norm_le_opNormMax (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (W : WIdx S N → ℝ) {k : ℕ}
     (hk : k < T) :
@@ -234,7 +234,7 @@ theorem abs_execute_le (W : WIdx S N → ℝ) (k : Fin T) (i : ℕ) :
   · simpa only [Real.norm_eq_abs] using PiLp.norm_apply_le (outVec S N W k) ⟨i, h⟩
   · simp
 
-/-- p7c (3.8)'s constant: `(k+1) √R B ((1+K)(1+L))^k`. -/
+/-- The W-Lipschitz bound's constant: `(k+1) √R B ((1+K)(1+L))^k`. -/
 def lipD (R B L K : ℝ) (k : ℕ) : ℝ := (k + 1) * Real.sqrt R * B * ((1 + K) * (1 + L)) ^ k
 
 omit [DecidableEq C] in
@@ -245,7 +245,7 @@ private theorem rowNorm_sub_comm (c : C) (x y : ℕ → ℝ) : rowNorm N c (x - 
   simp only [rowNorm, ← rowVec_sub]
   exact norm_sub_rev _ _
 
-/-- One step of (3.8) against an execution with moment maps `ψ'`: `h' - h = A'(x' - x) + (A' - A)x`. -/
+/-- One step of the W-Lipschitz bound against an execution with moment maps `ψ'`: `h' - h = A'(x' - x) + (A' - A)x`. -/
 private theorem outVec_sub_step (hK0 : 0 ≤ K) (ψ' : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
     {W W' : WIdx S N → ℝ} (hW' : W' ∈ operatorEvent S N K) (k : ℕ) :
     rowNorm N (S.outputClass k)
@@ -275,7 +275,7 @@ private theorem outVec_sub_step (hK0 : 0 ≤ K) (ψ' : (k : ℕ) → (Fin k → 
   rw [rowNorm_sub_comm, rowNorm_sub_comm (S.inputClass k), he, applyOp_sub]
   exact (norm_add_le (rowVec N (S.outputClass k) _) (rowVec N (S.outputClass k) _)).trans (add_le_add h1 h2)
 
-/-- P71 Lemma 6 against an execution at seed `W'` with moment maps `ψ'` within `e` of `ψ`: the vector gap and the
+/-- Feedback stability against an execution at seed `W'` with moment maps `ψ'` within `e` of `ψ`: the vector gap and the
     scaled moment gap grow from the seed gap and from `e`. -/
 theorem outVec_outMoment_sub_le_with (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
@@ -373,7 +373,8 @@ theorem outVec_outMoment_sub_le_with (P : FeedbackLipProgram S T L Lm)
     nlinarith [mul_le_mul_of_nonneg_left hx hK0, mul_le_mul_of_nonneg_right hKL hY0,
       mul_le_mul_of_nonneg_left hsum (by linarith : 0 ≤ Q - 1)]
 
-/-- P71 Lemma 6 controls the vector gap and the scaled moment gap in the same induction. -/
+/-- Feedback stability (`outVec_outMoment_sub_le_with` at `e = 0`) controls the vector gap and the scaled moment gap in
+    the same induction. -/
 theorem outVec_outMoment_sub_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     {W W' : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) (hW' : W' ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
@@ -392,9 +393,10 @@ theorem outVec_sub_norm_le (P : FeedbackLipProgram S T L Lm)
   (le_add_of_nonneg_right (mul_nonneg (Real.sqrt_nonneg ν) (abs_nonneg _))).trans
     (outVec_outMoment_sub_le S P hb hB hK0 hW hW' hk)
 
-/-! ### #96's open hypotheses for the shipped evaluator -/
+/-! ### The generic real-ratio argument's hypotheses for the shipped evaluator -/
 
-/-- (3.9) holds with any constants: there are no initial arrays, so there is no ξ to vary. -/
+/-- The initial-array Lipschitz hypothesis holds with any constants:
+    there are no initial arrays, so there is no ξ to vary. -/
 theorem execute_xiLipschitz (T : ℕ) (k : Fin T) (K H : ℝ) :
     XiLipschitz S (Fin.elim0 : Fin 0 → C) (S.outputClass k) K H (executeStat S N T k) := by
   intro W _ ξ ξ' i
@@ -421,7 +423,8 @@ theorem execute_average_bound (P : FeedbackLipProgram S T L Lm)
   simp only [he, univ_eq_empty, sum_empty, add_zero, mul_one]
   exact outVec_mean_abs_le S P hb hB hK0 hW k.isLt
 
-/-- (3.14)'s deterministic part for the shipped evaluator: `eventMean_abs_le` with no program hypotheses left. -/
+/-- The averaged bound's deterministic part for the shipped evaluator:
+    `eventMean_abs_le` with no program hypotheses left. -/
 theorem eventMean_execute_abs_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B)
     (hB : Balanced N R ν) (hK0 : 0 ≤ K) (hP : 0 < law S N (operatorEvent S N K)) (k : Fin T)

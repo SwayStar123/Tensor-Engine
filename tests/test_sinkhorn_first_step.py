@@ -1,5 +1,5 @@
 """Sinkhorn's first step (`Sinkhorn.first_step`, `sinkhorn_moments`): its sigma^2 coefficients and remainders against
-the refereed P474 table, predicted gains against float64 execution, and its refusals end to end."""
+an independently checked table, predicted gains against float64 execution, and its refusals end to end."""
 from fractions import Fraction
 
 import numpy as np
@@ -30,8 +30,8 @@ def _values(sigma: float) -> dict:
 
 
 def _referee(zero: dict) -> dict:
-    """P474's referee table (n = 4, T = 20, eps = 1e-6): each moment's sigma^2 coefficient and its K, |E f - f(0) -
-    coef sigma^2| <= K sigma^4 for 0 < sigma <= 0.05 (b = B(0), g = |J(0) e_b|^2)."""
+    """The independently checked table (n = 4, T = 20, eps = 1e-6): each moment's sigma^2 coefficient and its K, |E f -
+    f(0) - coef sigma^2| <= K sigma^4 for 0 < sigma <= 0.05 (b = B(0), g = |J(0) e_b|^2)."""
     b2, g = zero["E B^2"], zero["E q"]
     return {"E B^2": (0.03515589844, 0.2814 * b2), "E B^4": (0.01318343555, 0.9506 * b2 ** 2),
             "E q": (-0.01318349707, 0.3533 * g), "E q^2": (-3.776477509e-4, 0.5725 * g ** 2),

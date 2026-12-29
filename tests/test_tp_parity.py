@@ -727,7 +727,7 @@ def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean(rows):
         model.train(torch.tensor([[0]]), torch.tensor([[1]]), 1)
         logits = model.forward(torch.tensor([[1]]), step=1)[("head", 0)]
         # the head update's moment with token 1's features is summed out (no LLN term); its CLT is not represented and
-        # lands at r^-1/2 too, so that order is the floor: undetermined (master kept r^-1/2 and refused it alike)
+        # lands at r^-1/2 too, so that order is the floor: undetermined (keeping r^-1/2 would refuse it alike)
         assert logits.value.undetermined and logits.value.floor.order == Fraction(-1, 2)
         assert logits.refused == {f"head@0: {UNDETERMINED}"}
         assert f"E__0[{rows - 1}]" in model.layout.sources

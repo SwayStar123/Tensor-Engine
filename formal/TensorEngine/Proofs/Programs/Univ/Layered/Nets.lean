@@ -1,4 +1,4 @@
-/- Feed-forward networks on a batch are layered programs (task 41), with a general input Gram. The program has d input
+/- Feed-forward networks on a batch are layered programs, with a general input Gram. The program has d input
    maps (matrices 0..d-1, each applied to the constant vector, so g^{0,j} = σ U_j 1/√n), then L hidden matrices, each
    used once per input of a batch of B. The input x_b ∈ ℝ^d enters inside the first nonlinearity as the linear map
    Σ_j x_{bj} g^{0,j}, so the batch has an arbitrary input Gram. `batchMlpPhi` is the depth-L MLP on top and

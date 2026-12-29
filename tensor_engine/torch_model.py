@@ -41,7 +41,7 @@ from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, Primitive, weight_std
 from .primitives.route import Run
-from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped
+from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped, zero_set
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, _growth_limits, forward_scales, require_ray_domain, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
@@ -175,7 +175,7 @@ class GraphModel(torch.nn.Module):
         }
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
-        self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
+        self.derivation_init = {} if derivation is None else zero_set(derivation)
         # the sums over copies read coherent at init (a derivation's: on its stepped graph, the uses it pruned pass no
         # gradient; unsupplied: the graph's defaults): the first step's backward reads them so
         if derivation is None:

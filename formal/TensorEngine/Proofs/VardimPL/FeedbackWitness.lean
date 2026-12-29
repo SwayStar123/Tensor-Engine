@@ -1,6 +1,6 @@
-/- A witness for P71 Proposition 9 with genuine moment feedback, of RMSNorm type: h⁰ = A·1, h¹ = A h⁰,
-   μ₁ = (1/n) Σ_i (h⁰_i)², h² = A (h⁰ / √(max μ₁ 0 + 1)). Its third input reads the moment μ₁, it is jointly
-   pseudo-Lipschitz (degree 1, L = 2), and so it has width-uniform moments of every order. -/
+/- A witness for the uniform moments of feedback programs (`uniform_moments_feedback`) with genuine moment feedback, of
+   RMSNorm type: h⁰ = A·1, h¹ = A h⁰, μ₁ = (1/n) Σ_i (h⁰_i)², h² = A (h⁰ / √(max μ₁ 0 + 1)). Its third input reads the
+   moment μ₁, it is jointly pseudo-Lipschitz (degree 1, L = 2), and so it has width-uniform moments of every order. -/
 import TensorEngine.Proofs.VardimPL.Moments
 import TensorEngine.Proofs.VardimReal.Plus
 
@@ -103,7 +103,7 @@ theorem rmsSpec_reads_moment : rmsSpec.φ 2 (fun _ => 1) (fun _ => 1) ≠ rmsSpe
   rw [show max (1 : ℝ) 0 + 1 = 2 by norm_num]
   simp [h2]
 
-/-- P71 Proposition 9 for the RMSNorm-type witness: its vectors' and its scalars' moments. -/
+/-- Uniform moments for the RMSNorm-type witness: its vectors' and its scalars' moments. -/
 theorem rmsSpec_uniform_moments (R : ℝ) :
     (∃ M : ℕ → ℕ → ℝ, ∀ (N : Unit → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < 3, ∀ q : ℕ,
       Integrable (fun W => empMoment rmsSpec N W k q) (law rmsSpec N) ∧

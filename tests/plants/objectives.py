@@ -27,7 +27,7 @@ def _head(objective: Objective, second: Objective | None = None) -> Graph:
 
 def _gated(objective: Objective):
     """x -> readout R -> a gate alpha over fixed outputs, the loss under ``objective``: under a regression at target 0
-    the seed vanishes with the init output (P452 T5 Ex Z), under cross-entropy it is attained."""
+    the seed vanishes with the init output, under cross-entropy it is attained."""
     g = Graph()
     d, out = g.dim("d", width=1), g.dim("out")
     g.loss(g.gain(g.linear(g.input("x", d, "dense"), out, "R"), "alpha", (out,)), objective)
@@ -36,7 +36,7 @@ def _gated(objective: Objective):
 
 def _normed(entries: int):
     """x -> embed -> a LayerNorm over a fixed ``entries`` -> a readout to two classes, cross-entropy: two entries have
-    no tangent, so embed's gradient is an upper bound by structure (P452 T5 B2)."""
+    no tangent, so embed's gradient is an upper bound by structure."""
     g = Graph()
     d = g.dim("d", base_size=entries)
     h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed")

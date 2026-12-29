@@ -102,7 +102,7 @@ BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradie
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
 POSITION_TABLE_SIZES = 0.1  # 8-128 positions at d 32: a position row's B-term sum has no position-count correction
 GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrated max |slope - exponent| (seeds 0-63,
-                            # GAT 0-612 / held-out 1000+): GCN 0.06 / 0.08, GAT 0.15 / 0.11 (findings 2026-11-07).
+                            # GAT 0-612 / held-out 1000+): GCN 0.06 / 0.08, GAT 0.15 / 0.11.
 # GAT's max, delta gelu, is -0.154 / -0.111 / -0.135 se 0.02 on seeds 0 / 1000 / 2000 (+612): pooled 0.133 se 0.011,
 # below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
@@ -261,7 +261,7 @@ def test_mlp_width(opt, init_law):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
     DUAL's step is resolved per parameter (no bare executed instance).
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
-    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). No init law changes an exponent
+    noise in the rotated gradient (`validate.BASE_EPS`). No init law changes an exponent
     (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
     checks it is undetermined), so its biases start at unit scale."""
     graph = mlp(zero_bias=not opt.transform.weight_relative)
@@ -919,7 +919,8 @@ def _transformer_width(opt, init_law):
 
 
 # the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): under the uniform law W_down's
-# own row detects the same miss (-0.35 se 0.013, as when #476 listed these); under the others it stays in the allowance
+# own row detects the same miss (-0.35 se 0.013, as when these were first listed); under the others it stays in the
+# allowance
 WIDTH_MISSES = {("adamuon", law): lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is "
                                           "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
                                           *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up",
@@ -976,7 +977,7 @@ def test_transformer_depth(init_law):
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
-    # falls below, as the blocks' changes add incoherently at init (docs/findings.md, depth coherence); the other
+    # falls below, as the blocks' changes add incoherently at init (depth coherence); the other
     # bounds are the unattained readings' (`attainment.Unattained`), upper too
     updates = {("delta", op.output.name) for op in graph.ops if of(op).stream_role == "update"}
     assert {(c.quantity, c.name) for c in checks if c.bound and c.bound.stated is GROWN_MAP_ATTAINMENT} == updates
@@ -1063,7 +1064,7 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
 def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_crossover():
     """Under torch's default bias the base std read from its two entries is 0.008 against W h's 0.09 at width 32, so
     over widths 32-128 the readout's output scales as W h, the derivation's head.weight forward (n^-1/2), not as the
-    bias (n^0; the probe's -0.48 miss, findings 2026-11-07): a finite-size crossover, near width 4000."""
+    bias (n^0; the probe's -0.48 miss): a finite-size crossover, near width 4000."""
     traced, checks = _node_map_checks("index_add", **BIASED)
     (check,) = (c for c in checks if (c.quantity, c.name) == ("forward", "head.bias"))
     weight = validate.engine_slope(derive(traced.graph).forward["head.weight"], "width", (1, 2, 4))
@@ -1757,7 +1758,7 @@ def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_
 @pytest.mark.parametrize("copied", [True, False])
 def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_reading_is_the_bound(copied):
     """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`defn.contract_premises.unattained_inputs`),
-    on streams that start apart too (findings_log 2026-11-24). Grad B is an upper bound where its exponent is the
+    on streams that start apart too. Grad B is an upper bound where its exponent is the
     full count's Cauchy-Schwarz bound: along depth, and along width in the training reading. Along width at init it is
     the sqrt(count) reading of `COEFFICIENT_GRADIENT_INDEPENDENCE`, stated and two-sided. The write's (C) gradient is
     bounded nowhere; a mix weight's (A) wherever the write's branch input is cut (its training reading, the coherent
@@ -1943,7 +1944,7 @@ SEEDS_FROM_EIGHT = 16      # the queries' damped rows within the allowance at 8-
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="the queries' gradient rests on the unattained `propagation_split`: their damped rows are "
-                          "undetermined (docs/todo.md: Damped rows over upper-only gradients)")
+                          "undetermined (open: damped rows over upper-only gradients)")
 def test_attnres_query_eps_holds_from_eight_blocks():
     """The AttnRes queries' damped rows, their eps sized on the earliest layer's step-1 reading (`solve.earliest_layer`,
     two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's
@@ -2212,7 +2213,8 @@ def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
 
 
 def _o22(check: Check) -> None:
-    """The O22 row present, powered, and either conforming or below its exponent (the diagnosed init reading)."""
+    """The readout's first-step change row present, powered, and either conforming or below its exponent (the diagnosed
+    init reading)."""
     failing, underpowered = gate([check], MLP_SIZES)
     assert underpowered == [], underpowered
     expect_departure(bool(failing), (check.error,), -1, str(check))
@@ -2231,7 +2233,7 @@ def test_the_o22_xfails_expect_only_their_diagnosed_departure(measured, se, expe
 
 
 @pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
-                   reason="owner: lead of PR 489 (todo O22): the readout's first-step change reads its input at init, "
+                   reason="open: the readout's first-step change reads its input at init, "
                           "n^-1/2 below the grown branch's n^0 (measured -0.24); no first-step change reading is derived")
 def test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step():
     _o22(_grown_branch_checks("training")["delta", "W_out"])
@@ -2598,7 +2600,7 @@ def test_uniform_weights_over_values_of_ids_are_read_coherent():
 
 @pytest.mark.parametrize("own_values", [False, True])
 def test_a_growing_memory_over_a_fixed_vocabularys_ids_reads_coherent_as_executed(own_values):
-    """`test_recurrence`'s ids memory (P52): the read over values of the same ids or of ids of their own grows as seq,
+    """`test_recurrence`'s ids memory: the read over values of the same ids or of ids of their own grows as seq,
     as executed past the crossover (4 ids; at 64, T^-1/2 lies below it)."""
     base = {"vocab": 4, "d": 16, "heads": 1, "dk": 8, "dv": 8, "hv": 8, "out": 3}
     check = _read_conformance(_ids_graph(own_values), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
@@ -2671,7 +2673,7 @@ def _holds(check, derivation, axis: str, ratios, data) -> bool:
 @contextlib.contextmanager
 def _aligned_members():
     """The route's reading of values that are not member-private (`route.member_values` false): every member's change
-    summed aligned, the reading before task 37."""
+    summed aligned, the reading before routed members' own changes were summed as incoherent."""
     from tensor_engine.primitives import route as module
     saved, module.member_values = module.member_values, lambda op: False
     try:

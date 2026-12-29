@@ -1,4 +1,4 @@
-/- Lindeberg replacement (task 41), step 2: the one-coordinate swap. Two probability laws on ℝ with the same first
+/- Lindeberg replacement, step 2: the one-coordinate swap. Two probability laws on ℝ with the same first
    and second moments and finite moments of order p + 3 give expectations of a C³ function f (|f'''(t)| ≤ M (1 + |t|)^p)
    that differ by at most (M / 6) (E_μ |x|³ (1 + |x|)^p + E_ν |x|³ (1 + |x|)^p). -/
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Taylor

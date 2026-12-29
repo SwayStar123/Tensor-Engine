@@ -1,6 +1,6 @@
 """Decisions made on floats, against an independent reference: exact `Fraction` arithmetic or mpmath at 60 digits.
 Inputs are drawn at extremes (near ties built exactly, tiny and huge magnitudes, betas near 1); each test asserts the
-exact decision, and records in its docstring the input master's float code got wrong."""
+exact decision, and records in its docstring the input the earlier float code got wrong."""
 from __future__ import annotations
 
 import itertools
@@ -52,8 +52,8 @@ def _nearest_float(x: Fraction, step: int = 0) -> float:
 
 
 def test_offset_verdict_is_exact():
-    """Master: rho3 = 0.1, one tap, constant 1, D = 9, B = 3, eps_bias = 0.2: the float lhs 0.20000000000000004 gave
-    FAILED, the exact 2 Fraction(0.1) = Fraction(0.2) <= eps_bias is PASSED."""
+    """Earlier code: rho3 = 0.1, one tap, constant 1, D = 9, B = 3, eps_bias = 0.2: the float lhs 0.20000000000000004
+    gave FAILED, the exact 2 Fraction(0.1) = Fraction(0.2) <= eps_bias is PASSED."""
     rng = random.Random(1)
     for _ in range(300):
         a, b = rng.choice([(3.0, 4.0), (5.0, 12.0), (8.0, 15.0), (7.0, 24.0), (1.0, 0.0)])
@@ -88,8 +88,8 @@ def _corner_signs(r, powers, points):
 
 
 def test_dominance_is_exact():
-    """Master: A/sigma = nextafter(m) against batch^(-1/2) at batch = m^2 sits one ulp from 1, inside its 1e-12 log
-    tolerance, so it reported 'meet at a boundary' where the ratio is exactly above (or below) 1."""
+    """Earlier code: A/sigma = nextafter(m) against batch^(-1/2) at batch = m^2 sits one ulp from 1, inside its 1e-12
+    log tolerance, so it reported 'meet at a boundary' where the ratio is exactly above (or below) 1."""
     rng = random.Random(2)
     for _ in range(300):
         m = rng.randint(1, 3000)
@@ -109,8 +109,8 @@ def test_dominance_is_exact():
 
 
 def test_second_moment_atoms_are_decided_exactly():
-    """Master: gain 0.12945911622973139 and eps = 7.356716261841702e-23 in fp32 gave eps / flush = 1.0 (not > 1)
-    though eps^2 > tiny / (2 gain) exactly; the onsets are rounded outward once (master's float pow is not)."""
+    """Earlier code: gain 0.12945911622973139 and eps = 7.356716261841702e-23 in fp32 gave eps / flush = 1.0 (not > 1)
+    though eps^2 > tiny / (2 gain) exactly; the onsets are rounded outward once (the platform's float pow is not)."""
     rng = random.Random(3)
     tiny = FP32.min_subnormal
     statistic = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1), damped=True)
@@ -141,7 +141,7 @@ def test_second_moment_atoms_are_decided_exactly():
 
 
 def test_structural_zero_of_a_use_trace_is_exact():
-    """Master: S = equicorrelated(4, 1), G = equicorrelated(4, -1/3 + 1e-10): tr(G S) = 1.2e-9 > 0 was zeroed (its
+    """Earlier code: S = equicorrelated(4, 1), G = equicorrelated(4, -1/3 + 1e-10): tr(G S) = 1.2e-9 > 0 was zeroed (its
     1e-9 K tolerance), and a clearly negative -1.2e-11 was zeroed instead of refused."""
     rng = random.Random(4)
     s_matrix = equicorrelated(4, 1.0)
@@ -161,8 +161,8 @@ def test_structural_zero_of_a_use_trace_is_exact():
 
 def test_a_use_trace_zeroed_in_the_band_is_reported():
     """The 2^-48 band zeroes an exact positive trace: all-ones S, unit-diagonal G with off-diagonal -1 + 2^-51 has
-    tr(G S) = 2^-50 (master returned 0.0 silently); it is read as 0 and flagged, and the first-step context states
-    `USE_TRACE_ROUNDING`; an exact zero is not flagged."""
+    tr(G S) = 2^-50 (the earlier code returned 0.0 silently); it is read as 0 and flagged, and the first-step context
+    states `USE_TRACE_ROUNDING`; an exact zero is not flagged."""
     from tensor_engine.assumptions import USE_TRACE_ROUNDING
     from tensor_engine.step_constants import StepContext
     s = Uses(np.ones((2, 2)), 0.0)
@@ -180,7 +180,7 @@ def test_a_use_trace_zeroed_in_the_band_is_reported():
 
 
 def test_the_cross_coherence_consumes_the_decided_template_trace():
-    """Review of #451: two positions with a loss-kernel off-diagonal -1 + 2^-51 have tr(S Gamma) = 2^-50, zeroed by the
+    """Regression: two positions with a loss-kernel off-diagonal -1 + 2^-51 have tr(S Gamma) = 2^-50, zeroed by the
     band in `coherence`, yet `cross_shared` reread the raw trace and returned 2^52 into `ParamStep.cross_factor`."""
     from tensor_engine import use_kernels as K
     from tensor_engine.step_constants import ParamStep
@@ -230,8 +230,8 @@ def test_the_float_filter_of_a_use_trace_agrees_with_the_exact_decision(monkeypa
 
 
 def test_one_sigma_is_exact():
-    """Master: two blocks whose sigma differ by one ulp (relative 1e-16, inside isclose's 1e-12) were accepted as the
-    same sigma by `_residual_shape`."""
+    """Earlier code: two blocks whose sigma differ by one ulp (relative 1e-16, inside isclose's 1e-12) were accepted as
+    the same sigma by `_residual_shape`."""
     rng = random.Random(5)
     phi = Nonlin("relu", Fraction(1), 0.0)
 
@@ -259,7 +259,7 @@ def _momentum_reference(growth: float, beta: float, decay: float):
 
 
 def test_momentum_log_growth_sign_and_value():
-    """Master: momentum_log_growth(1e-17, 0.0) returned 0.0 (exact growth 1e-17 > 0), so escape_steps raised; it
+    """Earlier code: momentum_log_growth(1e-17, 0.0) returned 0.0 (exact growth 1e-17 > 0), so escape_steps raised; it
     rounded x = expm1(growth) to a float first: (2^-60, 0, 2^-60) returned 0.0 (true ~2^-121), and many draws were an
     ulp off."""
     rng = random.Random(6)
@@ -281,7 +281,7 @@ def test_momentum_log_growth_sign_and_value():
 
 
 def test_escape_steps_decide_growth_on_the_exact_coupling():
-    """Review of #451: `EscapeScaling.steps` rounded log1p(coupling) before deciding growth, so at unit ratios with
+    """Regression: `EscapeScaling.steps` rounded log1p(coupling) before deciding growth, so at unit ratios with
     beta = 0 and coupling = lr wd = 0.01 (growth factor exactly 1) it returned ~1.58e19 steps; with irrational factors
     on that boundary (x = e c = 0.01 / sqrt 2) the decision is a product identity, not an enclosure. Random rational
     couplings, ratios and decays against mpmath on the exact inputs."""
@@ -313,7 +313,8 @@ def test_escape_steps_decide_growth_on_the_exact_coupling():
 
 
 def test_gamma_ratio_is_accurate_at_large_and_small_shape():
-    """Master: gamma_root_var(1e4, 1e-9) = 103.375 (mpmath 99.99999999999875): the log-gamma difference cancels."""
+    """Earlier code: gamma_root_var(1e4, 1e-9) = 103.375 (mpmath 99.99999999999875): the log-gamma difference
+    cancels."""
     rng = random.Random(7)
     for _ in range(300):
         s = 10.0 ** rng.uniform(-322, 18)
@@ -329,8 +330,8 @@ def test_gamma_ratio_is_accurate_at_large_and_small_shape():
 
 
 def test_an_unreachable_stall_level_is_refused():
-    """Master: stall_ratio(FP16, 3e4, GAUSSIAN, 0.99) (the largest stalled fraction is 0.971) returned the bracket's
-    1e-30."""
+    """Earlier code: stall_ratio(FP16, 3e4, GAUSSIAN, 0.99) (the largest stalled fraction is 0.971) returned the
+    bracket's 1e-30."""
     rng = random.Random(8)
     for _ in range(10):
         weight = 10.0 ** rng.uniform(4.5, 5)       # an overflow mass keeps the largest stalled fraction below 1
@@ -346,7 +347,7 @@ def test_an_unreachable_stall_level_is_refused():
 
 
 def test_the_null_threshold_is_an_upper_bound():
-    """Master: epoch 7 (budget 4096 16^7) returned 8.597667604762504, below z = 8.59766760476250..5."""
+    """Earlier code: epoch 7 (budget 4096 16^7) returned 8.597667604762504, below z = 8.59766760476250..5."""
     rng = random.Random(9)
     for k in list(range(40)) + [rng.randint(0, 200) for _ in range(40)]:
         alpha = rng.choice([0.05, rng.uniform(1e-9, 0.5)]) / 2 ** (k + 1)
@@ -357,7 +358,7 @@ def test_the_null_threshold_is_an_upper_bound():
 
 
 def test_a_crossover_meeting_is_correctly_rounded():
-    """Master: (b / a) ** (1 / dp) in floats is off by an ulp for many draws."""
+    """Earlier code: (b / a) ** (1 / dp) in floats is off by an ulp for many draws."""
     rng = random.Random(10)
     for _ in range(400):
         a, b = rng.randint(1, 10 ** 6), rng.randint(1, 10 ** 6)
@@ -370,8 +371,8 @@ def test_a_crossover_meeting_is_correctly_rounded():
 
 
 def test_a_filter_has_memory_exactly():
-    """Master: a lag amplitude of 1e-30 (L = 1 + 1e-60) was read as sup L = 1 by `math.isclose`. A lift is constant
-    (L = 1, `read_rank`'s rank one) only where no lag past the first carries weight, as a tap or a tail."""
+    """Earlier code: a lag amplitude of 1e-30 (L = 1 + 1e-60) was read as sup L = 1 by `math.isclose`. A lift is
+    constant (L = 1, `read_rank`'s rank one) only where no lag past the first carries weight, as a tap or a tail."""
     rng = random.Random(11)
     for _ in range(50):
         first, lag = rng.uniform(0.1, 10), rng.choice([0.0, 10.0 ** rng.uniform(-300, -1)])
@@ -381,7 +382,8 @@ def test_a_filter_has_memory_exactly():
 
 
 def test_a_block_factor_is_one_exactly():
-    """Master: constant parts summing to 1 - 2^-53 (49 * float(1/49)) or 1 + 2^-52 were taken as 1 (isclose 1e-12)."""
+    """Earlier code: constant parts summing to 1 - 2^-53 (49 * float(1/49)) or 1 + 2^-52 were taken as 1 (isclose
+    1e-12)."""
     rng = random.Random(12)
     stack = L.Stack("s", Mono.of(depth=1), 4, None, None, frozenset(), {})
     leaf = {"w": G.power(0)}.__getitem__
@@ -401,8 +403,8 @@ def test_a_block_factor_is_one_exactly():
 
 
 def test_a_log_bound_is_at_most_one_exactly():
-    """Master: `max_norm.solves` read a log bound as 0 below 1e-12; the sign of sum q_i log n_i is now decided exactly
-    (ties by the integers' powers, the rest by the reference's 60 digits)."""
+    """Earlier code: `max_norm.solves` read a log bound as 0 below 1e-12; the sign of sum q_i log n_i is now decided
+    exactly (ties by the integers' powers, the rest by the reference's 60 digits)."""
     rng = random.Random(13)
     slice_ = (Fraction(0), Fraction(1))
     for kinds in itertools.permutations(("spectral", "sign", "columns", "rows"), 2):
@@ -417,7 +419,7 @@ def test_a_log_bound_is_at_most_one_exactly():
 
 
 def test_a_sum_of_deterministic_parts_is_deterministic():
-    """Master: deterministic parts of RMS 0.67, 1.32, 1.49, one with an explicit (zero) covariance, summed to mean
+    """Earlier code: deterministic parts of RMS 0.67, 1.32, 1.49, one with an explicit (zero) covariance, summed to mean
     0.9999999999999999 and a covariance of 2.2e-16, so `fluctuation` read -2.25e15 for a deterministic sum."""
     from tensor_engine.along import Along, fluctuation, summed
     rng = random.Random(9)
@@ -434,9 +436,9 @@ def test_a_sum_of_deterministic_parts_is_deterministic():
 
 
 def test_a_summand_is_oblique_exactly_where_its_cross_term_is_nonzero():
-    """Master: parts (mean 0.5, RMS 2) and (mean 1e-17, RMS 1) read the first summand as not oblique ((1 + 1e-17) - 1
-    rounds to 0); the cross term m_i r_i sum_{j != i} m_j r_j is decided exactly, and cos^2 rounded once from the
-    exact moments (master: float, refused only past 1 + 1e-9)."""
+    """Earlier code: parts (mean 0.5, RMS 2) and (mean 1e-17, RMS 1) read the first summand as not oblique ((1 + 1e-17)
+    - 1 rounds to 0); the cross term m_i r_i sum_{j != i} m_j r_j is decided exactly, and cos^2 rounded once from the
+    exact moments (earlier code: float, refused only past 1 + 1e-9)."""
     from tensor_engine.along import Along, summand_cosines
     rng = random.Random(10)
     for _ in range(1000):
@@ -454,8 +456,9 @@ def test_a_summand_is_oblique_exactly_where_its_cross_term_is_nonzero():
 
 
 def test_a_sum_mean_ratio_is_exact_at_extreme_rms():
-    """Master: Along(1.0) at RMS 2^-600 summed to mean ratio 0.0 (its square underflows; the ratio is exactly 1), and
-    the RMS of the sum read 0.0; with a covariance, two parts of RMS 2^-600 read as independent zero-mean entries."""
+    """Earlier code: Along(1.0) at RMS 2^-600 summed to mean ratio 0.0 (its square underflows; the ratio is exactly 1),
+    and the RMS of the sum read 0.0; with a covariance, two parts of RMS 2^-600 read as independent zero-mean
+    entries."""
     from tensor_engine.along import Along, sum_rms, summed
     rng = random.Random(14)
     for _ in range(300):
@@ -476,7 +479,7 @@ def test_a_sum_mean_ratio_is_exact_at_extreme_rms():
 
 
 def test_a_sum_keeps_fluctuations_under_cancelling_means():
-    """Review of #451: unit-RMS means 1 and -1 + 2^-53, the second with covariance diagonal 2^-52 and off-diagonal
+    """Regression: unit-RMS means 1 and -1 + 2^-53, the second with covariance diagonal 2^-52 and off-diagonal
     2^-53, normalised to off-diagonal 1.0 (true 0.5): the small covariance was added to the mean terms before they
     cancelled. Random cancelling sums against exact rationals."""
     from tensor_engine.along import Along, summed
@@ -500,9 +503,9 @@ def test_a_sum_keeps_fluctuations_under_cancelling_means():
 
 
 def test_the_flush_level_bounds_the_chi_square_quantile():
-    """Master froze the float `gammaincinv(1/2, level)` into the level: below the quantile for some draws (the flush
-    region then too small), 0 at level 1e-300 (a ZeroDivisionError). The level is over / (2 x), x a certified lower
-    bound on x* = erfinv(level)^2 (one square), within a relative 2^-64 of it."""
+    """The earlier code froze the float `gammaincinv(1/2, level)` into the level: below the quantile for some draws (the
+    flush region then too small), 0 at level 1e-300 (a ZeroDivisionError). The level is over / (2 x), x a certified
+    lower bound on x* = erfinv(level)^2 (one square), within a relative 2^-64 of it."""
     from tensor_engine.compounding import _flush_level
     statistic = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1), damped=False)
     rng = random.Random(15)

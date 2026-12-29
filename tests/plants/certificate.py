@@ -346,23 +346,15 @@ UNSTATED = ("non-lazy tensor at W_in",)     # the premise mlp's rows rest on, un
 PROPAGATION = "propagation split's draw law"      # the premise of the propagation split a gain helper reads
 
 
-@cache
-def _tanh_emitted() -> certificate.Emitted:
-    """mlp's certificate with tanh layers: no homogeneous chain, so no op's forward row takes the limit route and
-    `sigma[W_h1]` reads `FORWARD` at W_h1."""
-    return certificate.emit(lambda: derive_for(M.mlp(act="tanh"), ADAM))[1][0]
-
-
-def _forward(how: str = ""):
-    """The tanh certificate with `FORWARD` (stated for W_h1) also listed decided ``how``, when given."""
-    lines = _tanh_emitted().text.split("\n")
-    return _checked(lines + [f"decided {quote(FORWARD, safe='')} {how}"] * bool(how), rebound=True, of=_tanh_emitted)
-
-
-def _forward_dropped(of):
-    """``of()``'s certificate without `FORWARD` stated for W_h1: only the limit route may leave sigma[W_h1] free of it."""
-    token = f"stated {quote(FORWARD, safe='')} W_h1"
-    return _checked([line for line in of().text.split("\n") if line != token], rebound=True, of=of)
+def _forward(how: str = "", *, drop: bool = False):
+    """A callable loss keeps W_h1 outside the limit route, so its row still reads ``FORWARD``."""
+    lines = _callable_emitted().text.split("\n")
+    token = quote(FORWARD, safe="")
+    if how:
+        lines.append(f"decided {token} {how}")
+    if drop:
+        lines.remove(f"stated {token} W_h1")
+    return _checked(lines, rebound=True, of=_callable_emitted)
 
 
 @cache
@@ -1008,7 +1000,7 @@ PLANTS = {
               silent=lambda r: r.verdicts == {"x": "certified"} and r.covered == ()),
         Plant(lambda: _stand_in(OK.replace("graph g", "graph h")), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
-        # break-it: a certified, given or product value is the engine's, a verdict one per solved exponent
+        # a certified, given or product value is the engine's, a verdict one per solved exponent
         Plant(lambda: _stand_in(OK.replace("certified 0", "certified 1")), lambda: _stand_in(OK),
               raises=core.CoreError, silent=lambda r: r.verdicts == {"x": "certified"} and r.values == {"x": 0}),
         Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
@@ -1036,7 +1028,7 @@ PLANTS = {
         # hole 2: a desideratum row is rebuilt, not named
         Plant(_desideratum, _clean, fired=_uncertified(_uncapped_name, "single own-change term"),
               silent=_certified(CLEAN), core=True),
-        # break-it: a split proves a bound only over the disjunctions the desiderata give (the core rebuilds them)
+        # a split proves a bound only over the disjunctions the desiderata give (the core rebuilds them)
         Plant(lambda: _unrebuilt(True), lambda: _unrebuilt(False), fired=_uncertified(CLEAN, "does not check"),
               silent=_certified(CLEAN), core=True),
         # hole 5: the bounded variable is of the call's op output; a bound only on a capped kind
@@ -1051,12 +1043,12 @@ PLANTS = {
               silent=_certified(CLEAN), core=True),
         # hole 7: the core digests the graph lines it read
         Plant(_graph_edited, _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
-        # break-it: the axis, assumptions and premises are bound too; the assumptions set no call or op field
+        # the axis, assumptions and premises are bound too; the assumptions set no call or op field
         Plant(lambda: _assume("ic=-", "ic=_", rebound=False), _clean, raises=core.CoreError, silent=_certified(CLEAN),
               core=True),
         Plant(lambda: _checked(_lines() + [f"stated {quote(FORWARD, safe='')}"]), _clean, raises=core.CoreError,
               silent=_certified(CLEAN), core=True),
-        # break-it: a call's parameter scales and input changes are its op's, in its channel
+        # a call's parameter scales and input changes are its op's, in its channel
         Plant(lambda: _added(_call_of(4, "local", f"${_v('Dlocal[W_h1]')}:1").replace("mu=_",
                                                                                 f"mu=${_v('mu[b_h1]')}:1"),
                              f"row 0 {_v('Dlocal[b_h1]')}:-1,{_v('mu[b_h1]')}:1",
@@ -1114,15 +1106,9 @@ PLANTS = {
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
         # E2: a premise stated for some ops is not stated for another op's rows (W_h1's forward reads it)
-        Plant(lambda: _forward_dropped(_tanh_emitted), _forward,
+        Plant(lambda: _forward(drop=True), _forward,
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
-        # the limit route drops `FORWARD` only where its theorem's hypotheses hold: at relu's homogeneous chain, not
-        # at tanh's
-        Plant(lambda: _forward_dropped(_tanh_emitted), lambda: _forward_dropped(_emitted),
-              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
-              silent=lambda r: "W_h1" in r.limit["forward"][0] and FORWARD not in _verdict(r, "sigma[W_h1]"),
-              core=True),
         # the update-attainment decision reads a gradient-route op's output gradient as attained under the stated
         # Gaussian init draws in place of random backward independence (`gradNode_route_sound`), not without them
         Plant(lambda: _knocked(RANDOM_BACKWARD_INDEPENDENCE, GAUSSIAN_INIT_DRAWS),

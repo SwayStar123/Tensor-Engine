@@ -1,4 +1,4 @@
-"""`assumptions.HEAD_AVERAGED_SCORES` against P43 (external derivation P43): over H heads of a
+"""`assumptions.HEAD_AVERAGED_SCORES` against an external derivation: over H heads of a
 fixed head dimension d the engine's exponents read scores and shares as head averages, which converge, while no bound
 uniform over heads holds. Executed through the shipped ops (`torch_ops.contract` at the factor d^-1/2, `causal_softmax`,
 `attend`) on the exact init law of the projected queries / keys / values given the tokens (iid N(0, 1) per head and
@@ -214,7 +214,8 @@ def test_changes_only_head_shares_grow_with_heads():
 
 def _raw_query_gram(n, seed):
     """(smallest eigenvalue, Rayleigh bound f^2 |y|^2 / (2 n)) of the readout's raw history Gram (1/n)[v0, v1]^T [v0, v1]
-    after one SGD step on l(f) = f^2 / 2, f = <v, y> / n, y = n^-1/2 M0 a (P43's S = 2, d = 1 example, rate n)."""
+    after one SGD step on l(f) = f^2 / 2, f = <v, y> / n, y = n^-1/2 M0 a (the derivation's S = 2, d = 1 example, rate
+    n)."""
     gen = torch.Generator().manual_seed(seed)
     v0, a = (torch.randn(n, generator=gen, dtype=D64) for _ in range(2))
     y = torch_ops.linear(a, torch.randn(n, n, generator=gen, dtype=D64), 1, 1, n ** -0.5)

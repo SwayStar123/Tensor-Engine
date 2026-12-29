@@ -1,4 +1,4 @@
-/- Universality (task 41): the operator norm of a matrix with independent sub-Gaussian entries.
+/- Universality: the operator norm of a matrix with independent sub-Gaussian entries.
 
    `bilinear_tail_subG`: P(Σ_ij u_i W_ij v_j ≥ s) ≤ exp(−s²/(2c)) when every entry is sub-Gaussian with parameter c
    and ‖u‖² ‖v‖² ≤ 1 (the only step of `Stab.opNorm_bad_le` that used the Gaussian law).

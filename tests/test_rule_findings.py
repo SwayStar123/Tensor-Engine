@@ -1,5 +1,5 @@
-"""Decisions on the open rule findings (todo P2.13-15), as derivation checks: 5 positions sum and batch noise, 6 batch /
-token eps, 7 concat part sizes (the numeric checks of sections 1-3 are in docs/findings_log.md, 2026-10-29; section 4's
+"""Decisions on open rule findings, as derivation checks: 5 positions sum and batch noise, 6 batch /
+token eps, 7 concat part sizes (section 4's
 derivation grid is `test_rule_findings_grid.py`)."""
 from fractions import Fraction
 

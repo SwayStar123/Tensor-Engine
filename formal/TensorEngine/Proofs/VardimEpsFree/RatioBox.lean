@@ -131,7 +131,8 @@ private theorem measurable_empiricalAbsPower_add_input [DecidableEq C] {S : Spec
     ((Finset.measurable_sum univ fun (i : Fin (N (S.inputClass k))) _ =>
       (hin i).abs.pow_const q).div_const _)
 
-/-- P71 Prop 17 extends to every balanced profile by measurability at the finitely many small widths. -/
+/-- Uniform tightness on the ratio box extends to every balanced profile by measurability at the finitely many small
+    widths. -/
 theorem uniform_tight_empiricalAbsPower [DecidableEq C] (S : Spec C) {T : ℕ} {R : ℝ} (hR : 1 ≤ R)
     (hlocal : ∀ ρ : C → ℝ, (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) → (∃ c, ρ c = 1) →
       ∃ (r L : ℝ) (p : ℕ), LocalFeedbackPLProgram S T (S.alpha ρ) r L p)

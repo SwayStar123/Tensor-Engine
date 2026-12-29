@@ -1,10 +1,10 @@
-"""Kernel regularity of the trained program (P450 round 2), decided from declarations, never names.
+"""Kernel regularity of the trained program (results on paper, not formalised), decided from declarations, never names.
 
 * `RANK_STABLE_LIMIT`: the Master Theorem holds for all-PL programs; a kernel that is not pseudo-Lipschitz (a kinked op
-  below a trained parameter, `Primitive.kinked`; a sign-type step, `Transform.sign_type`) refutes its moment bound
-  (Prop R), and each two-sided hidden matrix then rests on (RS_lim).
+  below a trained parameter, `Primitive.kinked`; a sign-type step, `Transform.sign_type`) refutes its moment bound,
+  and each two-sided hidden matrix then rests on (RS_lim).
 * `KINKED_NORM_STEP`: a parameter feeding a normalisation (`Primitive.projects_backward`) and then, coordinatewise, a
-  kink with dead entries (`Primitive.dead_entries`) under a sign-type step has an in-law step-1 update (Example K).
+  kink with dead entries (`Primitive.dead_entries`) under a sign-type step has an in-law step-1 update.
 
 A step is sign-type at a parameter whose eps is sized below its trained gradient (its relative eps vanishes along
 width: `EPS_BELOW_TRAINED_GRADIENT`) or at every eps (sign, Lion)."""

@@ -1,4 +1,4 @@
-"""Break-it checks of `solve.size_eps` (`EPS_DAMPED_ONSET` unstated where eps sits at the run's smallest gradient
+"""Adversarial checks of `solve.size_eps` (`EPS_DAMPED_ONSET` unstated where eps sits at the run's smallest gradient
 reading), executed through the shipped path (`GraphModel`, `parameterize`, `param_groups`, `EngineOptimizer`): a
 parameter whose executed eps / Q grows with width at a fixed step beyond the same run's undamped parameters must carry
 `EPS_DAMPED_ONSET`. Q is the damped quantity read off the optimizer state (`experiments.eps_onset_check`)."""

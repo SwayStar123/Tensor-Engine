@@ -1,4 +1,4 @@
-/- A-priori bounds for the universality programme (task 41), G7: the cancellation lemma (Golikov–Yang J.4). The mean
+/- A-priori bounds for the universality programme: the cancellation lemma (Golikov–Yang J.4). The mean
    of `(∏ e, W e ^ c e) * Z` against a product law of the class is small, `(1/√n)^k`, when the monomial has k
    singletons `c e = 1` and `Z` has scaled partials of order ≤ k in L². Each singleton is peeled by one
    fundamental theorem of calculus in its entry (`sub_update_zero_eq`): the zeroth term dies by independence, and the

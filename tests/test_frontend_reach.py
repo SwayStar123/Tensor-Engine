@@ -457,7 +457,8 @@ class _HandWrittenStack(nn.Module):
 
 def test_rewritten_nodes_keep_their_block():
     """The norm and activation a rewrite inserts stay in their block: outside the stack each build has the same nodes,
-    so the returned value's structural position is the same at every depth (P420 gemma: conformance refused it)."""
+    so the returned value's structural position is the same at every depth (conformance once refused a Gemma model over
+    it)."""
     outside = []
     for depth in (1, 3):
         x = (torch.randn(2, 4, 8),)

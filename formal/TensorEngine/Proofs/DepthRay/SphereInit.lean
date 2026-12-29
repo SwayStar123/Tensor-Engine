@@ -1,4 +1,5 @@
-/- (BF0) of the normalised-stream transport (`Sphere.lean`, S4a) at a Gaussian init (task 45).
+/- The init branch floor ((BF) at the init states) of the normalised-stream transport (`Sphere.lean`) at a
+   Gaussian init.
 
    `ngpt_mlp_transport` needs the init branch W_b relu(W_a x_l) to have RMS ≥ 2β at every init stream state x_l. For
    iid N(0, 1) weights (factors 1/√n, 1/√m, the engine's init) this holds with β = β₀ = 1/64 except with probability
@@ -9,7 +10,7 @@
    ≥ 1/4 on every sample, so no event on the stream is needed (`init_mlp_branch_lower`: a union over the L blocks).
    With the Gaussian operator norm of a square block (`opNorm_bad_le`) `ngpt_mlp_transport_init` gives the transport
    bound with probability ≥ 1 − L(2 e^(−n/8) + (81 e^(−8))^n) → 1 on every ray with log L = o(n). The operator-norm
-   event is proved for square blocks (m = n) only; the (BF0) tail holds for all m, n. -/
+   event is proved for square blocks (m = n) only; the init branch-floor tail holds for all m, n. -/
 import TensorEngine.Proofs.DepthRay.ReluTail
 import TensorEngine.Proofs.DepthRay.Sphere
 import TensorEngine.Proofs.DepthRay.SuffixBound
@@ -244,7 +245,7 @@ lemma initStream_ms {A d0 : ℝ} (heps : 0 ≤ eps) (heps' : eps ≤ 1 / 4) (hep
   simp only [initStream]
   linarith
 
-/-- **(BF0) at a Gaussian init**: along the realised init stream of the executed α = 1 nGPT MLP stack
+/-- **(BF) at the init states, Gaussian init**: along the realised init stream of the executed α = 1 nGPT MLP stack
     (`prenorm_mlp_stack(stream="normalized")`: step init L^-1, block weights iid Gaussian), some block has branch RMS
     below 2β₀ = 1/32 (the `hbf0` of `ngpt_mlp_transport`) with probability at most 2L e^(−min(n, m)/8). Block l's
     weights are independent of its input (`indep_block`) and the input has ms ≥ 1/4 (`initStream_ms`). -/
@@ -366,7 +367,7 @@ def InitGood (eps epsB factor ka kb aA : ℝ) (step : ℕ → Fin n → ℝ) (x0
     ∀ l < L, 2 * (1 / 64) ≤ nrm (ngptMlp ka kb (wa ω l) (wb ω l) (initStream eps epsB factor ka kb step x0 ω l))
 
 /-- **Init event at a Gaussian square MLP stack**: the failure probability of (the W_a operator envelope 8 and the
-    (BF0) lower bound) is at most L(2 e^(−n/8) + (81 e^(−8))^n), which → 0 whenever log L = o(n). -/
+    init branch-floor lower bound) is at most L(2 e^(−n/8) + (81 e^(−8))^n), which → 0 whenever log L = o(n). -/
 theorem initGood_prob {A d0 eps epsB factor : ℝ} {step : ℕ → Fin n → ℝ} {x0 : Fin n → ℝ} (hn : 0 < n)
     (heps : 0 ≤ eps) (heps' : eps ≤ 1 / 4) (hepsB : 0 ≤ epsB) (hA : 0 ≤ A) (hL : 32 * A ≤ L) (hd0 : 0 ≤ d0)
     (hd0' : d0 ≤ 1 / 8) (hx0 : SInv eps d0 x0) (hstep : ∀ l < L, ∀ i, |factor * step l i| ≤ A / L) :
@@ -410,7 +411,7 @@ theorem initGood_prob {A d0 eps epsB factor : ℝ} {step : ℕ → Fin n → ℝ
 /-- **The α = 1 nGPT MLP transport at a Gaussian init**: with probability ≥ 1 − L(2 e^(−n/8) + (81 e^(−8))^n) the init
     weights satisfy `hA` (W_a gain ≤ 8) and `hbf0` (β = 1/64) of `ngpt_mlp_transport`, so its trained-stream and per-block
     bounds hold for every trained history meeting the remaining (deterministic) hypotheses. Verifies the engine's α = 1
-    nGPT rows (step init and lr L^-1) with S4a's (BF) discharged at init. -/
+    nGPT rows (step init and lr L^-1) with the transport's (BF) discharged at init. -/
 theorem ngpt_mlp_transport_init {A d0 eps epsB factor S lam : ℝ} {step : ℕ → Fin n → ℝ} {x0 : Fin n → ℝ}
     (hn : 0 < n) (heps : 0 ≤ eps) (heps' : eps ≤ 1 / 4) (hepsB : 0 ≤ epsB) (hA : 0 ≤ A) (hL : 32 * A ≤ L)
     (hd0 : 0 ≤ d0) (hd0' : d0 ≤ 1 / 8) (hx0 : SInv eps d0 x0) (hS : 0 ≤ S) (hlam : 0 ≤ lam)

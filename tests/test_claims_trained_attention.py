@@ -11,7 +11,7 @@ logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive
   * `test_trained_block_has_the_engine_exponents`: the Lean MODEL's channel decomposition of the trained block (hybrid base
     point: matrices at W0, last step dW, grown part G; `lchg` and the ops executed at the moved inputs) has every tensor's
     and change's mean square at most N^(2e) up to a small slope tolerance, e the engine's exponent; and the attention part of
-    the head_dim block is far BELOW its bound (engine finding 9: attention learns one step late; the theorems are upper
+    the head_dim block is far BELOW its bound (attention learns one step late; the theorems are upper
     bounds and assert no attainment);
   * `test_adam_entries_are_bounded`: the shipped Adam's executed step has entries <= lr adamBound (`Cond.eE`), the init
     matrices have the operator norm^2 <= 64 s^2 (m + n) (`Cond.opE`);
@@ -20,14 +20,14 @@ logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive
   * `test_heads_concentration`: the deterministic finding (`oneRow`: a bounded change of the input puts the whole output
     into one head, H times the average share, inside the operator-norm event) and its numerical counterpart: an Adam-trained
     block with H heads of fixed head_dim has a head share that grows only like a logarithm, the per-head score maxima
-    grow slowly (polylogarithmically: P43, `test_head_score_tails.py`); with bounded heads the share is at most H;
+    grow slowly (polylogarithmically: `test_head_score_tails.py`); with bounded heads the share is at most H;
   * `test_repeated_tokens_break_value_independence`: at init the attention output's scale is ms(v) / T only for DISTINCT tokens
     (the base-point claim `fZ`), Theta(ms v) when tokens repeat (why the witness does not grow `seq`);
   * `test_base_point_claims_at_init`: the scores' / logits' CLT bounds `fS` / `fU` at init.
 The Gaussian-witness and probability-bound Monte Carlo of `trained_attention_gaussian_witness` is not kept (no
 engine rule reads it); `probBound`'s arithmetic is:
   * `test_lower_event_bound_has_proved_mass_at_realistic_widths`: the crossing of `probBound` with 1/2 (N = 201 for T = H = 2,
-    the Lean threshold 270; round 6's bound crossed at ~2^24) for several shapes.
+    the Lean threshold 270; a bound from operator-norm constants crossed at ~2^24) for several shapes.
 """
 from __future__ import annotations
 
@@ -109,7 +109,7 @@ def test_scales_are_the_derived_rules(grow):
     """`Scales` is stated with the engine's derived scales: init std width^-1/2 and lr width^-1 for W_q, W_k, W_v, W_o, the
     embedding / norm gains at init 1 and lr 1, the unembedding at init and lr width^-1; and the forward exponents are those
     of `Attn.vals` (heads) / `AttnHd.vals` (head_dim): the scores width^0 resp. width^-1/2, attention weights seq^-1,
-    the attention output, merge and W_o one read (P36, `test_attention_read_is_the_lean_models`) at most the coherent
+    the attention output, merge and W_o one read (`test_attention_read_is_the_lean_models`) at most the coherent
     end 1 the Lean claims record, logits width^-1/2."""
     d, rules = _derived(grow)
     val = lambda m, n: m.value({"width": float(n), "seq": float(SEQ)})   # noqa: E731
@@ -120,7 +120,7 @@ def test_scales_are_the_derived_rules(grow):
     fwd = {k: str(v) for k, v in d.forward.items()}
     assert fwd["scores"] == ("1" if grow == "heads" else "n^(-1/2)")
     read = d.forward["attn"]
-    # P36: the values' common part seq^(-beta/2) or sd(scores) P^1/2 over the lookup's rows (P ~ max(1 / vocab,
+    # The values' common part seq^(-beta/2) or sd(scores) P^1/2 over the lookup's rows (P ~ max(1 / vocab,
     # 1 / d_model)); its fixed vocabulary also floors m at 1 / vocab, even when scores shrink.
     common = Mono()
     assert read == mono_max([common, d.forward["scores"] + dict(across_overlaps(d.graph))["attn"]])
@@ -143,7 +143,7 @@ def _componentwise(scale) -> Mono:
 def test_attention_read_is_the_lean_models(grow, name):
     """The hand-written Lean models `Attn.ops` / `AttnHd.ops` evaluate (`rulecheck`'s `sweep_builtin`) every tensor's
     forward scale and change to the engine's derivation: equal where it is one power law, its componentwise max where it
-    is piecewise (the attention read, P36), which bounds it on every ray."""
+    is piecewise (the attention read), which bounds it on every ray."""
     from .lean_runner import build_exe, run_exe
     from .rulecheck_differential_shared import _parse_opt, final_values
     (answer,) = run_exe(build_exe("rulecheck"), [f"sweep_builtin name={name} strict=0 cap={MAX_STREAM_ITERATIONS}"])
@@ -319,7 +319,7 @@ def test_trained_block_has_the_engine_exponents(grow):
             if max(vals) > 0:                                                   # the prop channel of a one-block graph is 0
                 assert loglog_slope(widths, vals) <= tol, (name, c)
     if grow == "head_dim":
-        # engine finding 9: the attention part is far below the envelope after three steps (no attainment asserted)
+        # attention learns one step late: its part is far below the envelope after three steps (no attainment asserted)
         for name in ("dS1", "dP1"):
             assert loglog_slope(widths, [rows[n][name] for n in widths]) < -0.5, name
 
@@ -462,7 +462,7 @@ def test_base_point_claims_at_init():
             assert mean_square(dec["lg"]) <= 4 * bound_U                   # K_U of order 1 (CLT: ms(lg) ~ sU^2 n ms(y))
 
 
-# ---- round 6: the Gaussian witness -----------------------------------------------------------------------------------
+# ---- the Gaussian witness -----------------------------------------------------------------------------------
 
 def _prob_bound(N, T, H):
     """`Rules.TrainedAttn.Gw.probBound` (GaussProb.lean), as a float."""
@@ -488,7 +488,7 @@ def _exact_crossing(T, H, level=0.5):
 def test_lower_event_bound_has_proved_mass_at_realistic_widths():
     """`probBound` (trained_attention_lower_event): the event E_N^c has probability at most 6 (9 e^-8)^d + T chi^d +
     1024 T d / (49 N^2) + H T kappa^2 D d^2 / N^2, which is below 1/2 from N = 201 (T = H = 2) and, as a Lean theorem
-    (`probBound_le_half`), from N = (5/2) T H (22 + (5/4) H^2) = 270; round 6's bound crossed 1/2 at N ~ 2^24."""
+    (`probBound_le_half`), from N = (5/2) T H (22 + (5/4) H^2) = 270."""
     crossings = {(2, 2): 201, (4, 2): 400, (8, 2): 798, (16, 2): 1595, (2, 3): 360, (2, 4): 592, (4, 4): 1182}
     for (T, H), c in crossings.items():
         assert _prob_bound(c, T, H) <= 0.5 < _prob_bound(c - 1, T, H), (T, H, c)
@@ -500,7 +500,7 @@ def test_lower_event_bound_has_proved_mass_at_realistic_widths():
         assert all(_prob_bound(float(N), T, H) <= 0.5 for N in Ns), (T, H)
     assert _lean_half_threshold(2, 2) == 270 and _lean_half_threshold(4, 2) == 540
     assert _lean_half_threshold(16, 2) <= 4096 and _lean_half_threshold(4, 4) <= 4096     # realistic widths
-    # round 6: the old bound (2^20 constant from operator-norm bounds) crossed 1/2 only at ~2^24
+    # the old bound (2^20 constant from operator-norm bounds) crossed 1/2 only at ~2^24
     old = lambda N: (6 * (9 * math.exp(-8)) ** (2 * (math.ceil(N) + 1)) + 2 * (math.exp(0.25) / math.sqrt(2)) ** (2 * (math.ceil(N) + 1))
                      + 1048576 * (2 + 2 * (math.ceil(N) + 1)) / N ** 2)
     assert old(2 ** 20) > 0.5 > old(2 ** 25)
@@ -521,8 +521,8 @@ def _cited_assumptions(text):
 
 def test_fixed_head_bounds_are_not_the_head_averaged_premise():
     """A claim taking a per-head bound with an N-independent constant (`HeadSup`, |S| <= M0) does not cite
-    `head-averaged scores`, which P43 restricts to head averages; the heads-growing graph, which reaches the rule,
-    states the averaged premise."""
+    `head-averaged scores`, which is restricted to head averages (`test_head_score_tails.py`); the heads-growing graph,
+    which reaches the rule, states the averaged premise."""
     fixed = [claim for claim in CLAIMS.values()
              if "HeadSup" in claim.lean_identity or "S hd s| ≤ M0" in claim.lean_identity]
     assert {RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL} <= set(fixed)

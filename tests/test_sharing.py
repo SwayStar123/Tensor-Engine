@@ -15,7 +15,7 @@ def test_tied_embeddings_get_mup_head_multiplier():
     assert d.issues == [] and d.lazy() == {}
     assert d.factors["unembed"] == Mono.of(width=-1)
     # O(1) at init: the tied head reads its own embedding, a coherent sum (provenance.init_coherence,
-    # claims.LINEAR_INIT_COHERENT; round 2: was n^-1/2 under the CLT reading, which the TP limit contradicts)
+    # claims.LINEAR_INIT_COHERENT; the CLT reading's n^-1/2 contradicts the TP limit)
     assert d.forward["unembed"] == Mono()
     assert rules["embed"].init_std == Mono() and rules["embed"].lr == Mono()
     assert rules["embed"].eps == Mono.of(width=-1)                # largest gradient over both uses

@@ -1,4 +1,4 @@
-/- P51 §2.1 Lemma 2 (adaptive Gaussian conditioning) on the executed general NETSOR⊤ program `GenX`: for a matrix
+/- Adaptive Gaussian conditioning on the executed general NETSOR⊤ program `GenX`: for a matrix
    whose forward uses precede its transposed uses, √N g^k = Σ_{s∈T} c_s a_s + Σ_{t∈F} ⟨a_t, x⟩ q_t for any answers
    (`gvar_bwd_eq`), the resampled answers are e_t or Π_F e_s (`ansS_col_fwd`, `ansS_col_bwd`), with the class facts
    (orthonormal q, Σ c_s² = ‖x‖², support) and their prefix identities. -/
@@ -268,7 +268,7 @@ lemma colOf_Fprog {k K : ℕ} (hk : k < K) (A : Fin N → Fin K → ℝ) :
 
 end Prefix
 
-/-! ### Lemma 2: the transposed use of an ordered matrix -/
+/-! ### Adaptive conditioning: the transposed use of an ordered matrix -/
 
 section Chron
 

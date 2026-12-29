@@ -58,7 +58,7 @@ MATH_CONSTANTS = {"math.pi", "math.e", "math.tau", "math.inf", "math.nan"}
 ROLE = re.compile(r"(attn|attention|embed\w*|wte|wpe|lm_head|head|heads|norm|ln_?\w?|layernorm|mlp|ffn|fc|proj|"
                   r"[qkvo]_proj|qkv|query|key|value|router|gate|experts?|up|down|readout|unembed|bias|weight|"
                   r"c_attn|c_proj|c_fc)\d*")         # one dotted component of a parameter or module name
-BUDGET = re.compile(r"#\s*budget:.*\bfindings (\d{4}-\d{2}-\d{2})\b")  # a stated approximation budget: its finding
+BUDGET = re.compile(r"#\s*budget:.*\bmeasured (\d{4}-\d{2}-\d{2})\b")  # a stated budget: its measurement date
 BOUNDARY = re.compile(r"#\s*boundary:\s*float(?:\s*—|\s+-)\s+(.+)")
 NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buffers"}
 READ_LOG_FORMS = {"__dict__", "_args", "_kwargs", "raw_modules"}     # attributes that reach around the read log
@@ -1623,7 +1623,7 @@ def hand_picked(project: Project, src: Source, node) -> bool:
     factor, divisor or exponent other than 1/2; a written factor of a band other than 1/2 (a root); an integer of 2 or
     more times a standard error (a hand-set z) beside no round-off scale (one at or below TIGHT, finfo); a fractional
     level given to a quantile; or a band at a level other than the declared one. Engine-stated allowances, a test's own parameters (constants it also
-    computes with) and `# budget:` constants citing their finding are operands, not hand-set numbers."""
+    computes with) and `# budget:` constants citing the date they were measured are operands, not hand-set numbers."""
     terms = list(arithmetic(project, src, node, None, True, set(ast.walk(node))))
     roundoff = any(isinstance(leaf, ast.Attribute) and leaf.attr in ("eps", "epsilon")
                    or isinstance(value, (int, float)) and 0 < abs(value) <= TIGHT for _, leaf, value, _, _ in terms)
@@ -1689,7 +1689,7 @@ def literal(project: Project, src: Source, node) -> bool:
 
 def parameter(project: Project, src: Source, b: Binding, tolerance: set) -> bool:
     """A constant the test also computes with (read outside the tolerance), or a `# budget:` constant: a stated
-    approximation budget citing a dated finding (the maintainers' tests check that the entry names it)."""
+    approximation budget citing the date it was measured (the maintainers' tests check that date's entry names it)."""
     if isinstance(b.node, ast.Name) and BUDGET.match(src.comments.get(b.node.lineno, "")):
         return True
     return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n not in tolerance and n.id == b.node.id

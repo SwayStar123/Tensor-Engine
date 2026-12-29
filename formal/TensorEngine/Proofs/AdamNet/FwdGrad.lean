@@ -1,4 +1,5 @@
-/- Reverse-mode correctness of the generated AdamNet network `FNet.net` (G3 of the limit calculus).
+/- Reverse-mode correctness of the generated AdamNet network `FNet.net` (the gradients the limit calculus
+   reads).
 
    At every width n the generated gradients `gmgrad`, `gvgrad` are the gradients of the loss `FNet.lossW`: the
    directional derivative of the loss along a line W + s dW, w + s dw is Σ gradient · direction. Proof: forward

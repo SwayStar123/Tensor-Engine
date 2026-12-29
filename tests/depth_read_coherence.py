@@ -1,7 +1,8 @@
 """The sign step of a depth read's pseudo-query, executed on a traced AttnRes stack (`finite_width.counted` prediction).
 
-Its action on the tensor behind the read's normaliser is P300's A^2 = n <s> (1 + (2/pi)(n - 1)/P_eff) with n the
-features (`finite_width`), so a measured A^2 over the own term (the same action of data-independent sign steps) gives
+Its action on the tensor behind the read's normaliser is the finite-width sign law's
+A^2 = n <s> (1 + (2/pi)(n - 1)/P_eff) with n the features (`finite_width`), so a measured A^2 over the own term (the
+same action of data-independent sign steps) gives
 1/P_eff(N) = (A^2 / own - 1) / ((2/pi)(N - 1)). The step is the shipped path's: `Traced.param_groups` and
 `EngineOptimizer` at an eps negligible against |g| (the sign limit, refused otherwise). At finite N the keys' own
 coordinate in the cotangents lowers P_eff by O(S/N), so the population count is the intercept of 1/P_meas on 1/N."""

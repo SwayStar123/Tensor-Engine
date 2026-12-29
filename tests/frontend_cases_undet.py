@@ -1,4 +1,4 @@
-"""Wave 7's minimal modules on which `Derivation.undetermined` raised: three with a parameter whose rows are sliced
+"""Minimal modules on which `Derivation.undetermined` raised: three with a parameter whose rows are sliced
 (a chunked modulation, a FiLM linear, a fused QKV) and an attention whose key bias no gradient reaches."""
 import torch
 import torch.nn as nn

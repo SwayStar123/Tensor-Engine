@@ -1,4 +1,4 @@
-"""`finite_width`: the sign step's finite-width law (P300 (8), (10), (14), (15)) and its reading of a derivation at a
+"""`finite_width`: the sign step's finite-width law and its reading of a derivation at a
 declared P_eff (`declare`, `report`): the meeting, the sides and drifts, the reads the law's premise covers, and that no
 rule moves."""
 import json
@@ -31,13 +31,13 @@ def law(p_eff: float, damping: float = 0.0) -> fw.SignAction:
 
 
 def secant(a: fw.SignAction, low: float, high: float) -> float:
-    """The log-log slope of A between two fan-ins (P300 (15))."""
+    """The log-log slope of A between two fan-ins."""
     return math.log(a.action_sq(high) / a.action_sq(low)) / (2 * math.log(high / low))
 
 
 def test_the_sign_law_is_p300_8_and_its_terms_meet_at_h():
     """A^2 = n s (1 + (2/pi)(n - 1) / P_eff) at every fan-in, its two terms equal at h = pi P_eff / 2 - 1; the claim's
-    static constants (2/pi, 1) put the meeting one fan-in higher (P300 #7)."""
+    static constants (2/pi, 1) put the meeting one fan-in higher."""
     for p in (1.0, 28.0, 85.3, 170.5, 42206.0):
         a = law(p)
         for n in (1, 8, 256, 2048):
@@ -80,7 +80,7 @@ def test_the_diagnosis_table_at_the_demo_widths(p_eff, h, slope, step):
 
 
 def test_onsets_invert_the_two_term_law():
-    """P300 (14): at each onset the amplitude, the lr and the slope are off the coherent term's by the tolerance."""
+    """At each onset the amplitude, the lr and the slope are off the coherent term's by the tolerance."""
     a, tol = law(85.3), 0.07
     coherent = lambda n: math.sqrt(a.coherent * a.positions.inverse) * n       # noqa: E731
     onsets = a.onsets(tol)
@@ -415,8 +415,9 @@ def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
 
 def test_a_p_eff_above_the_use_count_is_admitted_unless_its_law_bounds_it():
     """P_eff <= T holds only where the input law establishes it (`EffectivePositions.bounded`): two unit-variance uses
-    at correlation 0.75 with Gaussian cotangents on their difference have P_eff = 8 at T = 2 by P300 (9) (the
-    reviewer's example), read by both; a declared count above T is refused only where its law is declared bounded."""
+    at correlation 0.75 with Gaussian cotangents on their difference have P_eff = 8 at T = 2 (the
+    finite-width law's effective positions), read by both; a declared count above T is refused only where its law is
+    declared bounded."""
     v = np.array([1.0, -1.0]) / math.sqrt(2)
     p = gaussian([[1, 0.75], [0.75, 1]], np.outer(v, v))
     assert p.value == pytest.approx(8, rel=1e-10) and not p.bounded
@@ -436,7 +437,7 @@ def test_a_p_eff_above_the_use_count_is_admitted_unless_its_law_bounds_it():
 
 
 def test_still_rows_scale_the_action_not_the_meeting():
-    """P300 normalises by all m output rows: a row with d'Sd = 0 has a zero gradient and step. One moving and one
+    """The law normalises by all m output rows: a row with d'Sd = 0 has a zero gradient and step. One moving and one
     still row: the executed sign step's A^2 = E ||U x_q||^2 / m (seeded draws) is the moving row's law times 1/2,
     within its t band; without the share (the pooled law alone) it is rejected."""
     s = np.array([[1.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 1.0]])     # uses 1 and 2 identical

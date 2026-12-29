@@ -1,4 +1,4 @@
-"""A first step's readings (findings 2026-11-25): an activation sum read aligned through a gradient not yet at its
+"""A first step's readings: an activation sum read aligned through a gradient not yet at its
 steady order is an upper bound, its independent reading the floor (`bounds._unbuilt_alignment`), and each parameter
 moves its own output at its step-1 update (`validate.first_updates`). The random-architecture fuzzer's attention-scores
 bucket, shrunk: SGD, an un-normed residual attention with d_head growing with the width."""

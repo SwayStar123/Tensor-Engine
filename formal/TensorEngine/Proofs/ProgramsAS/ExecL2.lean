@@ -1,5 +1,5 @@
 /- Euclidean norms of width-n vectors and of one executed instruction (1/√n) W x (or Wᵀ x): the estimates of the
-   deterministic execution-stability lemma (P68 (12)–(17)). -/
+   deterministic execution-stability lemma (`ExecStable.lean`). -/
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.Programs.Stability.Basic
 
@@ -136,7 +136,7 @@ lemma sum_blk_sub_sq_le {M : ℕ} (V W : Idx M n → ℝ) (w : Fin M) :
   exact single_le_sum (f := fun w' => ∑ i, ∑ j, (V (w', i, j) - W (w', i, j)) ^ 2)
     (fun _ _ => by positivity) (mem_univ w)
 
-/-- **One instruction** (P68 (16)–(17)): with ‖W_w / √n‖ ≤ 8 and Euclidean distance ‖V − W‖ ≤ R ≤ √n,
+/-- **One instruction**: with ‖W_w / √n‖ ≤ 8 and Euclidean distance ‖V − W‖ ≤ R ≤ √n,
 ‖op_V x' − op_W x‖ ≤ 9 ‖x' − x‖ + R ‖x‖ / √n. -/
 lemma l2_opB_sub_le {M : ℕ} (b : Bool) {V W : Idx M n → ℝ} (w : Fin M) {R : ℝ}
     (hW : OpNormLe (fun i j => blk W w i j / √n) 8) (hd : √(∑ e, (V e - W e) ^ 2) ≤ R) (hRn : R ≤ √n)

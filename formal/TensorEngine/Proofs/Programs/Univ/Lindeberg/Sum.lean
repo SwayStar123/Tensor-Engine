@@ -1,4 +1,4 @@
-/- Lindeberg replacement (task 41), step 6: `lindeberg_sum`. For a standardised law μ with every absolute moment
+/- Lindeberg replacement, step 6: `lindeberg_sum`. For a standardised law μ with every absolute moment
    finite and a C³ test function ψ on ℝ^B with ‖D³ψ‖ ≤ C (1 + ‖u‖)^p, the expectations of ψ(Σ_j w_j X_j) over iid μ
    and iid N(0, 1) weights differ by at most K C (1 + Σ_j ‖X_j‖²)^p Σ_j ‖X_j‖³ (K depends only on B, p, μ; sup norm
    on ℝ^B). Proof: telescoping over the hybrid laws (first j entries ~ μ, the rest Gaussian) with `swap_coord`. -/

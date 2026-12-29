@@ -33,7 +33,7 @@ SD3_READOUT = ("never reaches the loss (all of it): spatial_transform 'hidden_st
                "19 of input 0")
 SD3 = [
     *(("dead", (SD3_ATTN + f"add_q_proj.{s}",), SD3_READOUT) for s in ("bias", "weight")),
-    # the feed-forward's first projection: only an upper bound reaches its gradient (#484), its eps read from it
+    # the feed-forward's first projection: only an upper bound reaches its gradient, its eps read from it
     ("one_sided", tuple(f"model.transformer_blocks.0.ff.net.0.proj.{s}" for s in ("bias", "weight"))),
     # the text stream is read through parameter-free norms only
     ("gauge", ("model.context_embedder.bias", "model.context_embedder.weight")),
@@ -93,7 +93,7 @@ MARGIN = ("vanishing", (ROUTER,), f"selection margin {ROUTER!r} below its traine
                                   "vanishing on the ray width=1")
 # with experts growing too, the coupled joint-ray derivation fails its evaluation (the stream sweep stops unconverged),
 # so the per-axis product n^-1 is held below its joint stable bound (`assumptions.CROSSED_FAN_INITS`); a softmax
-# router's joint rays are instead undetermined (O29, #726: its count and its logits' sum grow together), so none is held
+# router's joint rays are instead undetermined (its count and its logits' sum grow together), so none is held
 HELD_ROUTER = ("not_maximal", (ROUTER,), "held at n^-1, the product of its per-axis rules")
 # unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed
 # write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too

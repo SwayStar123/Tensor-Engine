@@ -61,7 +61,7 @@ def _slopes(rules, derivation) -> tuple[float, float]:
 
 def test_one_steps_executed_decay_and_update_of_an_in_stream_gain_scale_as_rendered():
     """Executed on 2-16 blocks: the update's displacement falls exactly as lr and the decay's as lr * wd of the gain (at
-    "update" a depth factor above its update: findings 2026-11-23), also at a decay a depth factor off."""
+    "update" a depth factor above its update), also at a decay a depth factor off."""
     graph = GAINS()
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)

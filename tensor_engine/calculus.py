@@ -759,8 +759,8 @@ class Transform:
 
     def matched_memory(self) -> bool:
         """Whether its damped statistic carries every gradient its momentum does at every step, so a falling step stays
-        within its cap (P452 onset Thm O10.1 (ii); beta2 = 0 < beta1 is refused by `check_betas`). False where no rule
-        says so: the step then reads its window's largest gradient (Thm O10.1 (i), `TimeStep.lean` `stepOrder`)."""
+        within its cap (a theorem on paper; beta2 = 0 < beta1 is refused by `check_betas`). False where no rule
+        says so: the step then reads its window's largest gradient (`TimeStep.lean` `stepOrder`)."""
         return False
 
     def below_damping_degree(self) -> int | None:
@@ -1404,10 +1404,11 @@ ADAM_RESPONSE_SCOPE = ResponseScope(
            "within two-sided bounds, and, for every memory class (any beta clocks with beta2 >= bmin > 0), the "
            "horizon increment's drift and diffusion of order sqrt(K) and K, so lr ~ (B/D)^(1/2), and decay ~ B/D for a "
            "fixed retention over the horizon (the trajectory-matching convention), with explicit bounds for K >= phi^2 "
-           "(thresholds in docs/formalization.md; Theta only, no limit constants), all at a frozen parameter with "
+           "(the lower bounds turn positive at K ~ 2.4e4 for drift and 1.4e7 for diffusion at beta_min = 0.999, "
+           "phi = 1; Theta only, no limit constants), all at a frozen parameter with "
            "the weak force f/s = phi/sqrt(K) of K executed steps and eps = e s co-scaled with the noise s",
-    gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the sharp (1 - beta2) log N regime (C5, and its "
-         "block converse C6), the Var M_K asymptotics beyond Theta(K) (D3). Not derived: the beta-clock exponents (no "
+    gaps="Paper proofs only, not formalised: the sharp (1 - beta2) log N regime (and its "
+         "block converse), the Var M_K asymptotics beyond Theta(K). Not derived: the beta-clock exponents (no "
          "claim derives 1 - beta ~ B/D; the frozen model is indifferent to the clocks, they come from the memory "
          "class), the moving-parameter SDE limit (Lean proves the frozen-parameter horizon increment, so the joint "
          "limit stays assumed), non-Gaussian innovations.",
@@ -1490,7 +1491,7 @@ class Elementwise(Transform):
     second_moment_entrywise = entrywise
 
     def sign_type(self, eps_vanishing):
-        # sign / Lion at every eps; m / (sqrt(V) + eps) once eps vanishes against sqrt(V) (P450 R2-A §7)
+        # sign / Lion at every eps; m / (sqrt(V) + eps) once eps vanishes against sqrt(V) (on paper)
         return not self.damped or eps_vanishing
 
     @property
@@ -1752,9 +1753,9 @@ class Elementwise(Transform):
         return StepMap.LINEAR if self.moment.whole_vector(law) else None
 
     def action_law(self, geometry, declared, damping: float | None = None):
-        """The entrywise sign or first-step Adam step's at a declared P_eff (`finite_width.SignAction`: P300 (8), (10));
+        """The entrywise sign or first-step Adam step's at a declared P_eff (`finite_width.SignAction`);
         the row, column, block and factored estimators have no derived finite law. A damped step needs ``damping``
-        u = eps / sqrt(Var G) declared (0: the sign limit); u > 0 is (10)'s only for eps on sqrt(V) (power 1) of a
+        u = eps / sqrt(Var G) declared (0: the sign limit); u > 0 is that law's only for eps on sqrt(V) (power 1) of a
         bias-corrected V: refused elsewhere."""
         from .effective_positions import EffectivePositions
         from .finite_width import SignAction
@@ -2332,10 +2333,12 @@ POST_FILTER_NORMALISATION_MEMORY = Stated(
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
     "A rotated step (SOAP) normalises each rotated coordinate, so the eigh roundoff left off the gradient's own "
-    "diagonal (u ||L|| over an eigenvalue gap) is made O(1) wherever it exceeds eps: it needs eps / ||G||_op >~ C u r, u "
-    "the eigenbasis's working dtype's unit roundoff, r the counted rank, C a numerical constant set by the spectrum's "
-    "gaps (tests/test_soap_premises.py). At a fixed eps base the floor grows with r, a width crossover the derivation "
-    "reports undetermined, past which the operator gains up to sqrt(r) (findings 2026-10-02, 2026-11-19).",
+    "diagonal (u ||L|| over an eigenvalue gap) is made O(1) wherever it exceeds eps: it needs eps / ||G||_op >~ C u r, "
+    "u the eigenbasis's working dtype's unit roundoff, r the counted rank, C a numerical constant set by the "
+    "spectrum's gaps (tests/test_soap_premises.py). At a fixed eps base the floor grows with r, a width crossover the "
+    "derivation reports undetermined, past which the operator gains up to sqrt(r). Even at r = 1 rounding noise "
+    "dominates a too-small eps: a float32 step on a rank-one gradient fl(delta h^T) at eps = 1e-12 ||G||_F measured "
+    "||u||_F 660 at n = 32, 7000 at n = 512 (noise coordinates made O(1), not the sqrt(r) bound).",
     gradient_rank=True, rank_floor=True)
 
 UNCERTIFIED_INPUT_CAPTURE = Stated(
@@ -2383,7 +2386,7 @@ class Orthogonal(Transform):
     covariant = True            # the exact polar's rank cut is relative to the top singular value
 
     def sign_type(self, eps_vanishing):
-        return False        # normalised as a whole: the polar factor (P450: Muon reads no non-PL kernel)
+        return False        # normalised as a whole: the polar factor (Muon reads no non-PL kernel, on paper)
 
     def __post_init__(self):
         object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
@@ -3705,7 +3708,7 @@ class Constraint:
     caps_spectral_norm = False  # `Assignment.lr` checks the derived step fits under the init's spectral norm
     # its retraction is the Frobenius nearest point of a convex set holding the decayed W: ||P(x) - W||_F <= ||x - W||_F
     nonexpansive_retraction = False
-    # the step leaves the transform's row space by a share no bound controls (docs/todo.md item 13): a retraction adds
+    # the step leaves the transform's row space by a share no bound controls (open): a retraction adds
     # -(<W, U> / r^2) W to first order (Stiefel: -W sym(W^T U) / s^2), a binding clip changes the singular values
     keeps_row_space = False
     undamped = False            # its step drops the transform's damping (eps None): nothing to attain

@@ -1,6 +1,6 @@
-/- Init-transport item 1 of `docs/research/normalized_stream.md` (moving frame), the parts that do not need the
+/- The moving-frame step of the init transport (`NORMALIZED_STREAM_TRANSPORT`), the parts that do not need the
    block law: the frame change of an interval product and its norm, the scalar mean of a reflection-invariant random
-   operator (Schur), and Doob over intervals (item 2) for the transports themselves once the frame maps are
+   operator (Schur), and Doob over intervals for the transports themselves once the frame maps are
    independent. -/
 import TensorEngine.Proofs.StreamTransport.IndepProduct
 import Mathlib.Analysis.InnerProductSpace.Adjoint

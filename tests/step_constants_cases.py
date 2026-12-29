@@ -26,7 +26,7 @@ def predict(graph, optimizer, base, ratios, batch, seq, data=None, init_law="gau
 
 def hashed_seeds(count, block):
     """``count`` torch seeds, hashed (`numpy.random.SeedSequence` of ``block``): consecutive integer seeds of torch's
-    generator give first-step statistics correlated over thousands of seeds (findings 2026-11-02)."""
+    generator give first-step statistics correlated over thousands of seeds."""
     return tuple(int(seed) for seed in np.random.SeedSequence(block).generate_state(count, np.uint64))
 
 
@@ -126,7 +126,7 @@ def _correlated_rows(a):
 ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
 SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradient: the loss kernel is not the identity
 # UNVERIFIED: the signal-covariance model's error relative to each measured matrix (`softmax.SCORE_ROWS`). The measured
-# deficit grows with T (1800 seeds, findings 2026-10-24). With three jackknife standard errors added (3-9% of the
+# deficit grows with T (1800 seeds). With three jackknife standard errors added (3-9% of the
 # within-sequence matrix's norm for W_q and W_k), the effective within budget is 20-35% for them, 13-17% for W_v.
 def _with_zero_slot(g, projected, label, suffix):
     """``projected`` with one zero position appended: a slice of its first position, zeroed, concatenated along the

@@ -1,4 +1,4 @@
-/- When conditional means converge a.s. under every coupling and every σ-algebra sequence (P449d Thm 8.1): exactly
+/- When conditional means converge a.s. under every coupling and every σ-algebra sequence: exactly
    when the L¹ tails are summable. `WidthConditioning` proves sufficiency; necessity tests one coupling with an
    independent uniform coordinate. A moving centre ℓ n reduces to c = 0 through X n − ℓ n. -/
 import Mathlib.MeasureTheory.Constructions.UnitInterval
@@ -142,7 +142,7 @@ private lemma exists_typewriter_sets {p : ℕ → ℝ} (hp0 : ∀ n, 0 ≤ p n) 
     have hn_lt : x < S (n + 1) := by rwa [hn_succ]
     exact ⟨n, hn_ge, by linarith [hS_step n], hJ_mem n u hu1 ⟨k, hn_le, hn_lt⟩⟩
 
-/-- P449d Thm 8.1 (3) ⇒ (4): a.s. convergence on one coupling times a uniform coordinate, for the ambient and every
+/-- Necessity: a.s. convergence on one coupling times a uniform coordinate, for the ambient and every
 one-set σ-algebra, forces summable L¹ tails. -/
 theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Measure Ω₀} [IsProbabilityMeasure P₀]
     {W : ∀ n, Ω₀ → A n} (hX : ∀ n, Measurable (X n)) (hi : ∀ n, Integrable (X n) (μ n))
@@ -453,7 +453,7 @@ private lemma meanPower_one_of_tails [∀ n, IsProbabilityMeasure (μ n)]
   rw [Real.dist_eq, sub_zero, abs_of_nonneg hnonneg]
   exact htot
 
-/-- P449d Thm 8.1: a.s. and complete convergence of conditional means under every coupling and every σ-algebra
+/-- A.s. and complete convergence of conditional means under every coupling and every σ-algebra
 sequence are each equivalent to summable L¹ tails. -/
 theorem condMean_ae_iff_tails [∀ n, IsProbabilityMeasure (μ n)] (hX : ∀ n, Measurable (X n))
     (hi : ∀ n, Integrable (X n) (μ n)) :
@@ -521,7 +521,7 @@ theorem condMean_ae_iff_tails [∀ n, IsProbabilityMeasure (μ n)] (hX : ∀ n, 
   exact ⟨⟨h_ae_imp_tails, fun h => h_comp_imp_ae (h_tails_imp_comp h)⟩,
     ⟨fun h => h_ae_imp_tails (h_comp_imp_ae h), h_tails_imp_comp⟩⟩
 
-/-- P449d Cor 8.2: for uniformly bounded variables, summable L¹ tails are complete convergence. -/
+/-- For uniformly bounded variables, summable L¹ tails are complete convergence. -/
 theorem tails_iff_complete_of_bounded [∀ n, IsProbabilityMeasure (μ n)] (hX : ∀ n, Measurable (X n)) {K : ℝ}
     (hK : ∀ n, ∀ᵐ a ∂μ n, |X n a| ≤ K) :
     (∀ δ > 0, Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n)) ↔ CvI SummableRate μ X c := by
@@ -564,7 +564,7 @@ theorem tails_iff_complete_of_bounded [∀ n, IsProbabilityMeasure (μ n)] (hX :
         setIntegral_mono_ae (habs_int n).integrableOn (integrable_const _).integrableOn (hbound n)
       _ = (K + |c|) * (μ n).real (s n) := by rw [setIntegral_const, smul_eq_mul, mul_comm]
 
-/-- P449d Cor 8.3: a uniform Lʳ bound (r > 1) and summable tail probabilities to the power 1 − 1/r give summable
+/-- A uniform Lʳ bound (r > 1) and summable tail probabilities to the power 1 − 1/r give summable
 L¹ tails. -/
 theorem tails_of_eLpNorm_le {r : ℝ} (hr : 1 < r) {M : ℝ≥0}
     (hM : ∀ n, eLpNorm (fun a => X n a - c) (ENNReal.ofReal r) (μ n) ≤ M)

@@ -1,4 +1,4 @@
-/- P484 §11.4: exact null relations along an empirical prefix, as explicit seed-law bounds. A live step needs leverage
+/- Exact null relations along an empirical prefix, as explicit seed-law bounds. A live step needs leverage
 at most one half and a positive fitted scale; a dead step (zero pivot) needs the empirical scalars within the inactive
 radius, and then fits exactly zero. -/
 import TensorEngine.Proofs.DyckTracking.Skip

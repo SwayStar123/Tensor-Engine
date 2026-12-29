@@ -16,8 +16,8 @@
    An input whose key parts or key relation the map does not track (`keys` part or top) is `unsure`.
    A masked map's read rests on `Shows` per product (`ShowsBy`). From the lag on, each read output entry shares
    its points with a shown read entry of its product
-   (`mask_shows`, from #752's row demand and the downstream need, `hneed`, a Python premise). Only an identity or prefix
-   map has a lag (`Extents.lagged`).
+   (`mask_shows`, from the row demand `Reads.demand` and the downstream need, `hneed`, a Python premise). Only an
+   identity or prefix map has a lag (`Extents.lagged`).
    A dropout map's support is the eval-mode network's, under the dropout premise Python states.
 
    A certain read is support. That the gradient there is nonzero needs non-cancellation across paths and generic
@@ -598,9 +598,9 @@ theorem pullEventually_holds {ins : List Input} {outSpan : Span} {yDims : List S
     ∃ r, (pullEventually ins outSpan yDims out).1[j]? = some r ∧ r.Holds vi (readBy D A) := by
   exact pullAt_holds (ev := true) hF hx vo hA j h vi hD hS
 
-/-- A masked map's `Shows` from #752's row demand: where `demand` places the lag, every row from it on realizes its
-    rows' facts with `count q` shown entries at each point (`RealizesRow`), and the downstream need puts a shown read
-    entry at each point of a read row holding one, the read output entries show from the lag on. -/
+/-- A masked map's `Shows` from the row demand (`Reads.demand`): where `demand` places the lag, every row from it on
+    realizes its rows' facts with `count q` shown entries at each point (`RealizesRow`), and the downstream need puts a
+    shown read entry at each point of a read row holding one, the read output entries show from the lag on. -/
 theorem mask_shows {use : Use} {x y : Rows} {ds : List Need} {others : List (Option Nat × Bool)}
     {key inherited full uniform : Bool} {lag : Nat} {act sep other : Prop}
     (h : (demand use x y ds others key inherited full uniform).2.2 = some lag) (edge : onScore use x y)

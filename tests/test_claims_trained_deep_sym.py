@@ -1,4 +1,4 @@
-"""Area TrainedDeep, round 6 (tensor_engine/claims/trained_deep.py): HDEPTH and HORTH derived from the sign symmetry of the
+"""Area TrainedDeep (tensor_engine/claims/trained_deep.py): HDEPTH and HORTH derived from the sign symmetry of the
 blocks' second init matrices (`prenorm_hdepth_from_symmetry`, `prenorm_adam_trained_alpha_half_sym`).
 
 Numerical validation (float64, CPU) on the Lean model's channel decomposition of the pre-norm stack (`PNNet.state`, `db`, ...:
