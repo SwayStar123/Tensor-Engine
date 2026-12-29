@@ -654,7 +654,7 @@ def replays (c : Cert) : List Replay := (List.range c.calls.size).zipWith (repla
 def unmet (c : Cert) (rs := replays c) : Option Rejection :=
   match required c rs with
   | .error e => some (e.prefixed "the recipe's rows are not rebuilt: ")
-  | .ok rows => (ledFault c (scales c rs (exacts c)) (c.ops.map (·.out))).orElse fun _ =>
+  | .ok rows => (ledFault c (scales c rs (exacts c))).orElse fun _ =>
     (rows.find? fun (_, r) => !decide (Solver.eval r.form c.lp.at ≤ r.bound)).map fun (what, _) =>
       ⟨"recipe row", s!"x* violates a row the recipe imposes ({what})"⟩
 
@@ -665,7 +665,7 @@ def errors (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Option Rej
 def solvePremises (c : Cert) (rs : List Replay) : List Source :=
   let members := assessments c rs
   let ex := exacts c
-  let scaled := (scalePremises c rs ex (members.flatMap (·.roots))).map fun premise => ({ premise } : Source)
+  let scaled := (scalePremises c rs ex (members.flatMap (·.roots) ++ c.ledSums)).map fun premise => ({ premise } : Source)
   (members.flatMap (·.assumed) ++ scaled ++ divisorPremises (lowerCall c) c rs ex).eraseDups
 
 /-- The disjunctions a proof may split on (`splits`); `t` as in `checkRow`. -/

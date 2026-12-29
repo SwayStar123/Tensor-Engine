@@ -508,7 +508,7 @@ theorem unmet_none (c : Cert) (h : unmet c = none) : ∃ rows, required c (repla
 /-- `unmet` none: every lookup-led average read from both sides has a lookup reaching its normed sum's replayed
     forward scale (`ledFault_sound`), not only its `F` at `x*`; definitional. -/
 theorem unmet_led (c : Cert) (h : unmet c = none) :
-    ledFault c (scales c (replays c) (exacts c)) (c.ops.map (·.out)) = none := by
+    ledFault c (scales c (replays c) (exacts c)) = none := by
   unfold unmet at h
   split at h
   · simp at h

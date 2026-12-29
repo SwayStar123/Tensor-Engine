@@ -40,7 +40,7 @@ def Cert.varAt (c : Cert) (kind owner : String) : Option Exp :=
 
 /-- Tensor `t`'s forward scale at `x*`: an op output's attained scale (`scales`), a graph input's 1. -/
 def scaleAt (c : Cert) (ss : Scales) (t : String) : Checked Exp :=
-  if !produced c t then pure Exp.one else match scaleIn c ss t with
+  if !produced c t then pure Exp.one else match ss.lookup t with
     | some (.ok q) => pure (c.along q)
     | some (.error e) => throw (e.prefixed s!"the forward scale of {t}: ")
     | none => throw (unbuilt s!"no forward scale of {t}")
@@ -195,7 +195,7 @@ structure Derived where
 /-- The variables the rows of ops `outs` read at `x*`: the parameter and multiplier variables of the ops and of every
     op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the
     forward scales (read at `scales`) and the exact minima (cleared: `Cert.offMinima`), plus the lookups' scales a
-    lookup-led average among these ops reads at `x*` (`Cert.ledVars`). -/
+    lookup-led average reads at `x*` (`Cert.ledVars`), including every active lead in the shared sweep. -/
 def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs : List String) : List Nat :=
   let needed := c.needed outs
   let owners := needed ++ (c.ops.filter (needed.contains ·.out)).filterMap (·.param)
@@ -204,7 +204,8 @@ def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs :
       match ex.lookup g.out with
       | some (.ok (some (fs, _))) => (fs.filterMap (termRow c.axis · [])).flatMap (·.form)
       | _ => []
-  let led := c.ops.zipIdx.flatMap fun (g, j) => if needed.contains g.out then c.ledVars j else []
+  let led := (List.range c.leads.length).flatMap fun j =>
+    if (c.ops[j]?).any (needed.contains ·.out) || (c.activeLead j).isSome then c.ledVars j else []
   (List.range c.vars.size).filter fun i => (c.vars[i]?).any fun (kind, owner) => !c.minimum i &&
     ((free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i)) || led.contains i)
 
@@ -228,14 +229,15 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
     | throw (unbuilt s!"no gradient reaches {p}")
   let read := rows ++ own.map (·.1)
   let ex := exacts c
-  let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
+  let roots := above ++ c.ledSums
+  let scaled := (scalePremises c rs ex roots).map fun premise => ({ premise } : Source)
   pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (read.flatMap (·.premises) ++ scaled).eraseDups,
-         vars := readVars c rs ex above, ops := above }
+         vars := readVars c rs ex roots, ops := above }
 
-/-- `gradRows`, where every lookup-led average its ops read from both sides passes `ledFault`. -/
+/-- `gradRows`, where every lookup-led average the shared sweep reads from both sides passes `ledFault`. -/
 def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
   let d ← gradRows c rs ss w p
-  if let some why := ledFault c ss d.ops then throw why
+  if let some why := ledFault c ss then throw why
   pure d
 
 /-- The (claim, premise) pairs step claims `claims` rest on at parameter `p`'s uses, each stated for the use or for

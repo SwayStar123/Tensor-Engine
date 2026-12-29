@@ -421,18 +421,21 @@ def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
 
+/-- The factor on a lookup: unit, fixed on the ray, or an LP multiplier. -/
+def Cert.lookupFactor (c : Cert) (g : GOp) : Option Rat :=
+  match g.factor with
+  | none => some 0
+  | some (some e) => some ((e.filter (·.1 == c.axis)).foldl (· + ·.2) 0)
+  | some none => (varOf c "alpha" g.out).map c.lp.at
+
 /-- A lookup's output scale at x*: its table's init scale times its factor (none: a variable missing). -/
 def Cert.lookupScale (c : Cert) (g : GOp) : Option Rat := do
   let s ← varOf c "sigma" (← g.param)
-  let f ← match g.factor with
-    | Option.none => some 0
-    | some (some e) => some ((e.filter (·.1 == c.axis)).foldl (· + ·.2) 0)
-    | some Option.none => (varOf c "alpha" g.out).map c.lp.at
+  let f ← c.lookupFactor g
   pure (c.lp.at s + f)
 
-/-- A lookup-led average's lookups (`Overlap.leads`) have a Theta(1) share of the normed sum: some lookup's output
-    scale reaches the sum's forward scale (its upper bound, a recipe row x* meets) at x*. True at any other op. The
-    step coefficients re-check it at the sum's replayed scale (`ledFault`); the exponent solve reads it as is. -/
+/-- A candidate lower read: a lookup reaches the sum's LP coordinate. This coordinate alone need not
+    bound the sum. Both the exponent and gradient gates re-check at the replayed scale (`ledFault`). -/
 def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
   (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
     outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)

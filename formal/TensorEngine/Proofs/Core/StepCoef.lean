@@ -5,11 +5,10 @@
    (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
    (`sweep_least`). The step lines do not depend on the point's exact-minimum coordinates (`stepLines_minima`: the
    solve's verdicts, steps and pins and the certificate's other fields, its limit mask among them, held fixed), so
-   `vars` lists no minimum. A re-derived gradient's lookup-led averages read from both sides have a lookup reaching
-   their normed sum's replayed forward scale (`gradOf_led`, `ledFault_sound`, both definitional): `F` at `x*` only
-   picks which averages are tried both sides. Not proved: that `c.needed d.ops` covers every two-sided decision the
-   gradient or its scales use, that `ss[x]` bounds the sum's true scale, the Gram law's link to the lookups' scale,
-   that they equal the lines re-derived at `x*` itself, minima uncleared; that the rebuilt rows are the
+   `vars` lists no minimum. The shared sweep and all its replays are covered by a solve-wide gate, not just
+   ancestry of retained edges. Every successful gradient rechecks all two-sided leads at their sums' replayed
+   scales; a certified gradient settles their lookup variables (`gradOf_led`, `ledFault_sound`, `stepLines_grad`).
+   Not proved: that the lines equal the lines re-derived at `x*` itself, minima uncleared; that the rebuilt rows are the
    engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that
    `vars` lists every other variable read (`readVars`), that a row which did not rebuild cannot reach a certified
    gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims themselves
@@ -83,18 +82,96 @@ theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c 
       MaxPlus.Below v w :=
   ⟨MaxPlus.solve_holds h, fun _ hw => MaxPlus.solve_least h hw⟩
 
-/-- A gradient that re-derives passed `ledFault` on the ops whose rows it reads. -/
+
+private theorem gradRows_vars {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
+    (h : gradRows c rs ss w p = .ok d) :
+    d.vars = readVars c rs (exacts c) (d.ops ++ c.ledSums) := by
+  simp only [gradRows, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
+  repeat' split at h
+  all_goals cases h
+  rfl
+
+private theorem varOf_read {c : Cert} {k o : String} {i : Nat} (h : varOf c k o = some i) :
+    c.vars[i]? = some (k, o) := by
+  obtain ⟨hi, he, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp h
+  simp only [Bool.and_eq_true, beq_iff_eq] at he
+  rw [Array.getElem?_eq_getElem hi]
+  exact congrArg some (Prod.ext he.1 he.2)
+
+/-- Even a lead outside the ancestry of a parameter's retained rows contributes its lookup variables. -/
+theorem ledVars_read {c : Cert} {rs : List Replay} {ex : List (String × Exact)} {outs : List String} {j i : Nat}
+    (ha : c.coreAverage j = some true) (hv : i ∈ c.ledVars j) : i ∈ readVars c rs ex outs := by
+  cases hl : c.leads.getD j none with
+  | none => simp only [Cert.ledVars, hl, Option.map_none, Option.getD_none, List.not_mem_nil] at hv
+  | some l =>
+    have hj : j < c.leads.length := by
+      by_contra hle
+      simp [List.getD, List.getElem?_eq_none (Nat.le_of_not_gt hle)] at hl
+    have act : c.activeLead j = some l := by simp only [Cert.activeLead, ha, beq_self_eq_true, ite_true, hl]
+    have hvar : ∃ k o, c.vars[i]? = some (k, o) ∧ k ≠ "M" := by
+      simp only [Cert.ledVars, hl, Option.map_some, Option.getD_some] at hv
+      obtain ⟨o, _, h⟩ := List.mem_flatMap.mp hv
+      simp only [List.mem_append, Option.mem_toList, Option.bind_eq_some_iff] at h
+      rcases h with ⟨n, _, hs⟩ | he
+      · exact ⟨"sigma", n, varOf_read hs, by decide⟩
+      · exact ⟨"alpha", o, varOf_read he, by decide⟩
+    obtain ⟨k, o, hvo, hm⟩ := hvar
+    unfold readVars
+    refine List.mem_filter.mpr ⟨List.mem_range.mpr (Array.getElem?_eq_some_iff.mp hvo).1, ?_⟩
+    simp only [hvo, Option.any_some, Cert.minimum, beq_eq_false_iff_ne.mpr hm, Bool.not_false, Bool.true_and,
+      Bool.or_eq_true, List.contains_iff_mem]
+    exact .inr (List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, by simpa [act] using hv⟩)
+
+/-- A gradient that re-derives passed the solve-wide lead gate and read the lead sums' dependencies. -/
 theorem gradOf_led {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
-    (h : gradOf c rs ss w p = .ok d) : ledFault c ss d.ops = none := by
+    (h : gradOf c rs ss w p = .ok d) :
+    ledFault c ss = none ∧ d.vars = readVars c rs (exacts c) (d.ops ++ c.ledSums) := by
   unfold gradOf at h
   cases hr : gradRows c rs ss w p with
   | error e => simp [hr, bind, Except.bind] at h
   | ok d' =>
-    cases hf : ledFault c ss d'.ops with
+    cases hf : ledFault c ss with
     | none =>
       simp [hr, hf, bind, Except.bind, pure, Except.pure] at h
-      exact h ▸ hf
+      subst d
+      exact ⟨rfl, gradRows_vars hr⟩
     | some why => simp [hr, hf, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+
+/-- On the replays, scales and sweep actually used by the report: either the gradient is
+    rejected or *every* two-sided lead passes and all its table and multiplier variables
+    are settled. The quantifier includes calls outside the retained backward edges. -/
+theorem stepLines_grad {s : Solved} {p : String} {stated : Option Rat} (solve : List Source)
+    (mem : ("grad", p, stated) ∈ s.cert.coefs) :
+    let c := s.cert.offMinima
+    let rs := replays c
+    let ss := scales c rs (exacts c)
+    let w := sweep c ss
+    (∃ why, coefVerdict c s.settled s.refusal stated (gradOf c rs ss w p) = some why ∧
+      rejectedLines "grad" p why ⊆ stepLines s solve) ∨
+    ∃ d, gradOf c rs ss w p = .ok d ∧ stated = some d.value ∧ ledFault c ss = none ∧
+      (∀ j, c.coreAverage j = some true → ∀ i ∈ c.ledVars j, i ∈ s.settled) ∧
+      s!"coef grad {Rules.Protocol.pctEncode p} certified {d.value} {encode (d.claims ++ d.rows)} {
+        encode ((solve ++ d.premises).map (·.premise)).eraseDups} {encode (d.vars.map toString)}" ∈ stepLines s solve := by
+  intro c rs ss w
+  have ne := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem mem)
+  cases hv : coefVerdict c s.settled s.refusal stated (gradOf c rs ss w p) with
+  | some why =>
+    refine .inl ⟨why, rfl, fun l h => ?_⟩
+    simp only [stepLines, ne, Bool.false_eq_true, ite_false]
+    refine List.mem_flatMap.mpr ⟨_, mem, ?_⟩
+    rw [coefLines_rejected (why := why) (by exact hv)]
+    exact h
+  | none =>
+    obtain ⟨d, hg, hd, ht, _⟩ := coefVerdict_sound hv
+    obtain ⟨hf, hr⟩ := gradOf_led hg
+    refine .inr ⟨d, hg, hd, hf, fun j ha i hi => ht i ?_, ?_⟩
+    · rw [hr]
+      exact ledVars_read ha hi
+    · simp only [stepLines, ne, Bool.false_eq_true, ite_false]
+      refine List.mem_flatMap.mpr ⟨_, mem, ?_⟩
+      simp only [coefLines, derive]
+      erw [hv, hg]
+      exact List.mem_singleton_self _
 
 /-- `c` at another point `x`. -/
 def atPoint (c : Cert) (x : List Rat) : Cert := { c with lp := { c.lp with point := x } }
