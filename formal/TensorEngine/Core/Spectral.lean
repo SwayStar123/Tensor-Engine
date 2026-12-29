@@ -34,7 +34,7 @@ def Fans.matchesRay (f : Fans) (c : Cert) (g : GOp) : Bool :=
 
 /-- The selected ray itself must send fan-in to infinity. -/
 def Fans.grows (f : Fans) (weights : Exp) : Bool :=
-  Exp.one.le weights && Exp.one.le f.inp &&
+  Exp.one.le weights && Exp.one.le f.out && Exp.one.le f.inp &&
     f.inp.axes.any fun x => 0 < f.inp.get x && 0 < weights.get x
 
 /-- Only the random matrix term of a backward edge. No patch scatter,
