@@ -111,4 +111,54 @@ lemma CovClose.falls (hc : CovClose W V δ) (hw : Envelope W A) (hv : Envelope V
     integral_const_mul, density_unit, density_unit]
   ring
 
+/-- The precision pairing is the negative logarithmic derivative. -/
+lemma density_line (T : Row k ≃L[ℝ] Row k) (v x : Row k) :
+    HasDerivAt (fun t : ℝ => density T (x + t • v)) (density T x * (-precision T v x)) 0 := by
+  let a := (-1/2) * precision T x x
+  let b := -precision T v x
+  let c := (-1/2) * precision T v v
+  have he (t : ℝ) : (-1/2) * precision T (x + t • v) (x + t • v) = a + t*b + t*(t*c) := by
+    simp only [a, b, c, precision, map_add, map_smul, dotProduct_add, add_dotProduct,
+      dotProduct_smul, smul_dotProduct, smul_eq_mul, dotProduct_comm (T.symm x) (T.symm v)]
+    ring
+  change HasDerivAt (fun t : ℝ => jac T * (baseWeight k *
+    exp ((-1/2) * precision T (x + t • v) (x + t • v)))) (jac T * (baseWeight k * exp a) * b) 0
+  simp_rw [he]
+  have h := hasDerivAt_id' (0:ℝ)
+  have hd := (((h.mul_const b).const_add a).add (h.mul (h.mul_const c))).exp
+  simpa only [Pi.add_apply, Pi.mul_apply, zero_mul, one_mul, add_zero, mul_assoc] using (hd.const_mul (baseWeight k)).const_mul (jac T)
+
+private def score (T : Row k ≃L[ℝ] Row k) (v : Row k) : Row k →L[ℝ] ℝ :=
+  ∑ j : Fin k, precVec T v j • (ContinuousLinearMap.proj j : Row k →L[ℝ] ℝ)
+
+private lemma score_eq (T : Row k ≃L[ℝ] Row k) (v x : Row k) : score T v x = precision T v x := by
+  rw [← prec_dot, score, _root_.sum_apply]
+  rfl
+
+/-- All mixed density derivatives vary at the covariance scale, with uniform
+rapid decay. There is no smallness requirement on the aligned factors. -/
+theorem CovClose.rapid (hc : CovClose W V δ) (hw : Envelope W A) (hv : Envelope V A)
+    (hd : ∀ i, 0 < δ i) : Rapid (fun i x => (density (V i) x - density (W i) x) / δ i) := by
+  refine rapid_step (fun i => ((hv.rapid.smooth i).sub (hw.rapid.smooth i)).div_const _)
+    (hc.falls hw hv hd) hw.rapid fun v => ?_
+  let B := k * A * A
+  have hA := hw.pos
+  have hB : 0 ≤ B := by
+    unfold B
+    positivity
+  refine ⟨fun i => -score (V i) v, fun i => (δ i)⁻¹ • (score (W i) v - score (V i) v),
+    max (B * ‖v‖) (B^2 * ‖v‖), by positivity, fun i x => ?_, fun i x => ?_, fun i => ?_⟩
+  · rw [_root_.neg_apply, score_eq, abs_neg]
+    exact (hv.prec_bound i v x).trans (mul_le_mul_of_nonneg_right (le_max_left _ _) (norm_nonneg _))
+  · rw [_root_.smul_apply, smul_eq_mul, _root_.sub_apply,
+      score_eq, score_eq, abs_mul, abs_of_pos (inv_pos.mpr (hd i)), abs_sub_comm]
+    refine le_trans ?_ (mul_le_mul_of_nonneg_right (le_max_right _ _) (norm_nonneg _))
+    rw [inv_mul_le_iff₀ (hd i)]
+    simpa only [mul_assoc, B] using hc.precision_le hw hv i (hd i).le v x
+  · funext x
+    rw [D, lineDeriv, _root_.neg_apply, _root_.smul_apply,
+      _root_.sub_apply, score_eq, score_eq, smul_eq_mul,
+      (((density_line (V i) v x).fun_sub (density_line (W i) v x)).div_const (δ i)).deriv]
+    ring
+
 end TensorEngine.DyckTracking.AllRoots
