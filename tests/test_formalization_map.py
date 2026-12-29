@@ -5,7 +5,7 @@ the release checks it current (`--check`)."""
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS
 from tensor_engine.claims.core import Bounds
-from tests.lean_runner import failure, lake, requires_lean
+from tests.lean_runner import requires_lean
 from tools import formalization_map as fm
 from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
 from tensor_engine.claims.tp4_fixture import CERTIFIED
@@ -617,7 +617,12 @@ _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
 
 
 @pytest.fixture(scope="module")
-def fixture_dump(tmp_path_factory):
+def dump_source():
+    return fm.build_dump()
+
+
+@pytest.fixture(scope="module")
+def fixture_dump(tmp_path_factory, dump_source):
     """One `lean_decl_deps.lean` run over the classifier fixtures (loading the environment dominates its cost)."""
     tmp = tmp_path_factory.mktemp("fixture_dump")
     roots, areas, dump, demote = tmp / "roots.txt", tmp / "areas.txt", tmp / "deps.txt", tmp / "demote.txt"
@@ -627,8 +632,6 @@ def fixture_dump(tmp_path_factory):
                      + "".join(f"{group} {_NAME(n)} Fixtures\n" for group, n in _CREDIT_ROOTS), encoding="utf-8")
     areas.write_text(f"{_FIXTURES} Fixtures\n", encoding="utf-8")
     demote.write_text(f"{_DEMOTED} {fm.CONDITIONAL}\n", encoding="utf-8")
-    build = lake("build", "TensorEngine")
-    assert build.returncode == 0, failure(build)
     proc = _dump(roots, areas, dump, demote)
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
     return dump, probes, (roots, areas, demote)
@@ -658,10 +661,10 @@ def test_lean_dump_fails_on_a_root_that_exhausts_the_unfolding_fuel(fixture_dump
 
 
 @pytest.fixture(scope="module")
-def claim_statements(tmp_path_factory, fixture_dump):
-    """The statement lines of every claim theorem of the real tree, from one Lean run (after ``fixture_dump`` built it)."""
+def claim_statements(tmp_path_factory, dump_source):
+    """The statement lines of every claim theorem of the real tree, from one Lean run."""
     dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
-    fm.run_lean(fm.roots(NO_TOTAL), dump, None)
+    fm.run_lean(fm.roots(NO_TOTAL), dump, None, source=dump_source)
     return fm.read_statements(dump)
 
 
