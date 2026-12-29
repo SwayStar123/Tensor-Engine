@@ -524,23 +524,32 @@ def test_a_branch_changing_proofs_also_needs_the_statement_review(toy, statement
     assert ("skipped proof (no te/statement-review success at" in report(home)) != statement
 
 
-@pytest.mark.parametrize("evil", [False, True])
-def test_a_review_carries_over_a_clean_master_merge_only(toy, evil):
-    """A merge of master into a reviewed head keeps its verdict when its tree is merge-tree's; one that also edits a
-    file (an evil merge) does not."""
-    bare, clone, home = toy
-    branch(clone, "one", {"a.txt": "a"})
-    on_master(clone, {"z.txt": "z"})
+@pytest.mark.parametrize("then", ["conflicted master", "reviewed branch", "fix", "unreviewed branch", "only master"])
+def test_a_review_carries_over_merges_only(toy, monkeypatch, then):
+    """Over a reviewed head, a merge of master (conflict resolved by hand) or of a reviewed branch keeps the verdict;
+    an ordinary commit or a merge of an unreviewed branch does not, nor does a merge with no parent outside master."""
+    _, clone, home = toy
+    branch(clone, "one", {"shared.txt": "one"})
+    branch(clone, "two", {"b.txt": "b"}, review="success" if then == "reviewed branch" else None)
+    on_master(clone, {"shared.txt": "master"})
     git(clone, "checkout", "-q", "one")
-    git(clone, "merge", "-q", "--no-edit", "master")
-    if evil:
-        (clone / "a.txt").write_text("unreviewed")
-        git(clone, "commit", "-q", "-a", "--amend", "--no-edit")
-    git(clone, "push", "-q", "origin", "one")
-    git(clone, "checkout", "-q", "master")
-    done = start(clone, home, "one")
-    assert done.returncode == (2 if evil else 0), done.stdout + done.stderr
-    assert ("skipped one (no te/review success at" in report(home)) == evil
+    if then == "conflicted master":
+        assert subprocess.run(["git", "merge", "-q", "master"], cwd=clone, capture_output=True).returncode == 1
+        commit(clone, {"shared.txt": "resolved"})
+    elif then == "fix":
+        commit(clone, {"a.txt": "after the review"})
+    elif then == "only master":
+        git(clone, "checkout", "-q", "--detach", "master~1")
+        git(clone, "merge", "-q", "--no-ff", "--no-edit", "master")
+    else:
+        git(clone, "merge", "-q", "--no-edit", "two")
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+    import verdict
+    monkeypatch.setenv("TRAIN_HOME", str(home))
+    monkeypatch.setenv("TE_GITHUB_REPO", "toy/repo")
+    monkeypatch.setenv("PATH", str(home / "bin"), prepend=os.pathsep)
+    carried = then in ("conflicted master", "reviewed branch")
+    assert verdict.missing(clone, "master", git(clone, "rev-parse", "HEAD")) == ([] if carried else ["te/review"])
 
 
 @pytest.mark.parametrize("moved", [False, True])
