@@ -115,7 +115,8 @@ private lemma lintegral_actLeb_snoc (hA : ∀ j : Fin k, j.castSucc ∈ A' ↔ j
 lemma map_extend_live (hm : Measurable m) (hs : 0 < s) (hd : Measurable d)
     (hA : ∀ j : Fin k, j.castSucc ∈ A' ↔ j ∈ A) (hl : Fin.last k ∈ A') :
     (((actLeb A).withDensity d).prod γ).map (extend m s) =
-      (actLeb A').withDensity fun w => d (Fin.init w) * ENNReal.ofReal (gaussDens (m (Fin.init w)) s (w (Fin.last k))) := by
+      (actLeb A').withDensity fun w => d (Fin.init w) *
+        ENNReal.ofReal (gaussDens (m (Fin.init w)) s (w (Fin.last k))) := by
   have hE := measurable_extend hm s
   have hD : Measurable fun w : Row (k+1) =>
       d (Fin.init w) * ENNReal.ofReal (gaussDens (m (Fin.init w)) s (w (Fin.last k))) :=

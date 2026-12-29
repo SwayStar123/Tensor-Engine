@@ -6,7 +6,7 @@ import TensorEngine.Proofs.DyckTracking.Control
 import TensorEngine.Proofs.Programs.Measurable.Moments
 import TensorEngine.Proofs.Programs.Measurable.Smoothing
 
-open MeasureTheory ProbabilityTheory Real Filter
+open MeasureTheory ProbabilityTheory Real
 open scoped RealInnerProductSpace Classical
 
 noncomputable section

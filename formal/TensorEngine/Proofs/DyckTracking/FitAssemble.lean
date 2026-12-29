@@ -18,14 +18,15 @@ variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k p : ℕ
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
 
-/-- The empirical Gram, fourth moment, gate square and tagged cross moment of one step, at the sample's scalars, are within
+/-- The empirical Gram, fourth moment, gate square and tagged cross moment at the sample's scalars are within
 `Q` of their populations at the population scalars (the cross moment after the Stein factor, within `Q` of the span),
 and a dead pivot has exactly zero fit. -/
 structure TestsClose (y : Sample U K R k) (t : ℕ) (Q : ℝ) : Prop where
   gram : |empiricalD y t - pop y.i fun u => feature U k t (thetaStar U y.i.val k) u ^ 2| ≤ Q
   fourth : |emp y outC (fun u => (feature U k t (thetaHat y) u ^ 2) ^ 2) -
     pop y.i fun u => (feature U k t (thetaStar U y.i.val k) u ^ 2) ^ 2| ≤ Q
-  scale : |emp y inC (fun u => gate U k u (thetaHat y) ^ 2) - pop y.i fun u => gate U k u (thetaStar U y.i.val k) ^ 2| ≤ Q
+  scale : |emp y inC (fun u => gate U k u (thetaHat y) ^ 2) -
+    pop y.i fun u => gate U k u (thetaStar U y.i.val k) ^ 2| ≤ Q
   cross : |U.edgeRatio k y.i.val * (emp y inC (tag t fun u => gate U k u (thetaHat y)) -
     pop y.i (tag t fun u => gate U k u (thetaStar U y.i.val k)))| ≤ Q * span y.i k t
   dead_gate : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y t = 0
@@ -137,21 +138,17 @@ lemma slope_close (h : Admissible U K) (hg : FrozenPoly U K (Set.range N)) {t : 
 
 /-- The record of one step from the closeness of its tests, with the constants fixed before the sample and `ε`. -/
 theorem step_record_close (h : Admissible U K) (hj : Jetted U K N) {ρ : ι → ℝ}
-    (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) {t : ℕ} (hk : k < K) (ht : Link U k t)
-    (hbr : ∀ j < K, Branched U N ρ j) (hθ : ∀ j < K, Ctl ρ fun i => ‖thetaStar U (N i) j‖) (h1 : ∀ i, 1 ≤ ρ i)
+    (H : Population U N ρ K) {t : ℕ} (hk : k < K) (ht : Link U k t)
+    (hθ : Ctl ρ fun i => ‖thetaStar U (N i) k‖) (h1 : ∀ i, 1 ≤ ρ i)
     (hsz : ∀ i, size U K (N i) ≤ ρ i) {Bt : ℝ} (hBt : 0 ≤ Bt) (ct : ℕ) :
     ∃ (B : ℝ) (c : ℕ), 0 < B ∧ ∀ (y : Sample U K R k) {i : ι}, y.i.val = N i → ∀ ε : ℝ, 0 ≤ ε →
       ρ i * (ε * (Bt * ρ i ^ ct)) ≤ 1 / 2 → TestsClose y t (ε * (Bt * ρ i ^ ct)) → StepRecord B c ε (ρ i) t y := by
-  have Hk := dyck_population (N := N) h hj hg (fun j hj => hbr j (hj.trans hk)) hk.le fun i =>
-    (size_mono hk.le).trans (hsz i)
-  have Hk1 := dyck_population (N := N) h hj hg (fun j hj => hbr j (hj.trans_le (Nat.succ_le_of_lt hk)))
-    (Nat.succ_le_of_lt hk) fun i =>
-    (size_mono (Nat.succ_le_of_lt hk)).trans (hsz i)
-  obtain ⟨Bp, cp, hBp, hpv⟩ := (Hk1.pivots k (Nat.lt_succ_self k)).2
+  have hreg := H.regular k hk.le
+  obtain ⟨Bp, cp, hBp, hpv⟩ := (H.pivots k hk).2
   obtain ⟨Af, df, ef, hAf, -, hof⟩ := ht.feature_osc h.toReusable hj hk
-  obtain ⟨Be4, ce4, hBe4, hE4⟩ := (ctl_amp h1 (hθ k hk) Af ef).pow h1 4
-  obtain ⟨Bm4, cm4, hBm4, hm4⟩ := Hk.regular.moments (df * 4)
-  obtain ⟨Bs, cs, hBs, hsl⟩ := slope_ctl Hk1 (Nat.lt_succ_self k) ht
+  obtain ⟨Be4, ce4, hBe4, hE4⟩ := (ctl_amp h1 hθ Af ef).pow h1 4
+  obtain ⟨Bm4, cm4, hBm4, hm4⟩ := hreg.moments (df * 4)
+  obtain ⟨Bs, cs, hBs, hsl⟩ := slope_ctl H hk ht
   have h1' : 0 ≤ Be4 * Bm4 := mul_nonneg hBe4 hBm4
   have h2' : 0 ≤ Bt * (1 + Bs) := mul_nonneg hBt (by linarith)
   have h3' : 0 ≤ Bt * Bs := mul_nonneg hBt hBs
@@ -176,7 +173,7 @@ theorem step_record_close (h : Admissible U K) (hj : Jetted U K N) {ρ : ι → 
       (feature U k t (thetaStar U y.i.val k)) := by
     rw [hi]
     exact hof i
-  have hpoly : PolyMoments (lawAt U y.i.val k) := hi ▸ Hk.regular.poly i
+  have hpoly : PolyMoments (lawAt U y.i.val k) := hi ▸ hreg.poly i
   have hpop4 : pop y.i (fun u => (feature U k t (thetaStar U y.i.val k) u ^ 2) ^ 2) ≤
       Be4 * Bm4 * ρ i ^ (ce4 + cm4) := by
     have hb : ∀ u, (feature U k t (thetaStar U y.i.val k) u ^ 2) ^ 2 ≤
@@ -270,7 +267,7 @@ namespace FitData
 variable (D : FitData U N p)
 
 /-- The tagged cross moment of a return, through the chain `T`: at a matching parameter within `d` of the centre, under
-the good local events, it is within the summed local errors and `d` times the read-path budget after the Stein factor. -/
+local good events, it is within the summed local errors and `d` times the read-path budget after the Stein factor. -/
 def CrossClose (K : ℕ) (R : WithTop ℝ) (k : ℕ) (T : TestChain U p D.ρ (U.skeleton.inputClass k) k) : Prop :=
   ∀ (x : Sample U K R k) {m : ι}, x.i.val = N m → ∀ (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), 0 ≤ d → inside z →
     (∀ j, |z j - 1 / 2| ≤ d) → D.AtTheta m x z → Matches m D.tt D.Mn D.Sd z x →
@@ -329,7 +326,7 @@ lemma test_eq {Q : Fin L → Prop} {F : Row k → Jet p} {g : Row k → Row L �
   field_simp
   ring
 
-/-- A test with a θ-jet, at the sample's scalars against the population scalars, through its backward chain: closeness at
+/-- A test with a θ-jet, at the sample's scalars against the population scalars, via its backward chain: closeness at
 a matching parameter near the cube centre. -/
 theorem test_pkg (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun m => ‖thetaStar U (N m) j‖) (h : Admissible U K)
     (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m) (hB : ∀ j, 0 ≤ D.B j)

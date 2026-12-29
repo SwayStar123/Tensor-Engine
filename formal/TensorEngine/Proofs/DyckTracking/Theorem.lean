@@ -1,4 +1,4 @@
-/- Tracking on the Dyck region from the feedback tracking rate (`Prime.lean`) and the bounded size, and its L = 0 case,
+/- Tracking on the Dyck region from `fb_rate_cont` and the size bound, and its L = 0 case,
 moment-free Borel tracking under input normalization, with the schedule corollary. -/
 import TensorEngine.Proofs.DyckTracking.DichRadius
 import TensorEngine.Proofs.DyckTracking.FbCont

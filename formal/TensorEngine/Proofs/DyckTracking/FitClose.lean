@@ -63,7 +63,8 @@ theorem fit_core (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn S
   have hfit : Fits tt (fun j u => G j u (base p) z) x := fits_of_chain x (fun j hj => hrel j hj z hz) hm
   have htel := telescope (a := a) tt G η hz x hfit hb
   have h0 : G 0 0 (base p) z = ∫ u, F u (base p) z ∂Λ k i z := by
-    have h := chain_pair hz hs (fun j hj i' => hp j hj i' z hz) hG (fun j hj => hrel j hj z hz) (ψ := fun _ : Row 0 => (1 : ℝ))
+    have h := chain_pair hz hs (fun j hj i' => hp j hj i' z hz) hG (fun j hj => hrel j hj z hz)
+      (ψ := fun _ : Row 0 => (1 : ℝ))
       measurable_const (PolyBounded.const 1) k (Nat.zero_le k) le_rfl
     rw [hΛ0 i z] at h
     simp only [one_mul, hGk, integral_dirac] at h

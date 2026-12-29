@@ -20,7 +20,8 @@ variable {H k p d : ℕ} {A V S l s Cc : ℝ} {w b : ℕ → ℝ} {c : Fin H →
 /-- A mask of the earlier hats as a mask of the hats with one more. -/
 def liftMask (β : Finset (Fin H)) : Finset (Fin (H+1)) := β.map Fin.castSuccEmb
 
-private lemma liftMask_insert (i : Fin H) (β : Finset (Fin H)) : insert i.castSucc (liftMask β) = liftMask (insert i β) :=
+private lemma liftMask_insert (i : Fin H) (β : Finset (Fin H)) :
+    insert i.castSucc (liftMask β) = liftMask (insert i β) :=
   (Finset.map_insert _ _ _).symm
 
 private lemma castSucc_notMem_lift {i : Fin H} {β : Finset (Fin H)} (hi : i ∉ β) : i.castSucc ∉ liftMask β := by
@@ -185,7 +186,7 @@ lemma abs_prod_le (hc : ∑ a, |c a| ≤ Cc) (t : Finset (Fin H)) : |∏ a ∈ t
   refine (Finset.prod_le_prod₀ (fun a _ => abs_nonneg _) fun a _ => ?_).trans_eq (prod_const _)
   exact (single_le_sum (f := fun a => |c a|) (fun a _ => abs_nonneg _) (mem_univ a)).trans hc
 
-/-- The cost of testing a degree `p` polynomial against the `n`-th mean derivative of a kernel with scale in `[l, S]`. -/
+/-- Cost of testing a degree `p` polynomial against the `n`-th mean derivative of a kernel with scale in `[l, S]`. -/
 def growCost (p : ℕ) (V Cc l S : ℝ) (n : ℕ) : ℝ := 2^p * ((1 + V + Cc + S)^p * hCost n p / l^n)
 
 /-- The cost of the shift lemma for the row-slot oscillation at Hermite order `n`. -/

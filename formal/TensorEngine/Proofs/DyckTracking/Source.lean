@@ -131,7 +131,7 @@ private lemma source_deviation (j : ℕ) (a : ℝ) :
     change 1 ≤ |x-a|
     exact le_abs.mpr (.inl (by linarith [show 1 < x from hx]))
 
-/-- Convention I (source normalization), not `vardim_dyck_moment_free_rate`: even order one can fail with no return. -/
+/-- Under source normalization (Convention I), even order one can fail with no return. -/
 theorem source_obstruction :
     Admissible oneUsage 1 ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded fun u => firstRead (u,0)) ∧
     (∀ j, wideTarget j ∈ DyckRegion oneUsage 1 1 ∧ minDim (stepProfile j) = j+1 ∧

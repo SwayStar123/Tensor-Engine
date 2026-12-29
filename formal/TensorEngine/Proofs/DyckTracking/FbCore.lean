@@ -1,6 +1,4 @@
-/- The tracking rate of the observable and of the scalars of a feedback program on the good event,
-   at every profile of a family whose gates are all dead or all live, for observables with a polynomial θ-jet
-   envelope. -/
+/- Transfer population estimates to the feedback program via a scalar tolerance schedule. -/
 import TensorEngine.Proofs.DyckTracking.ChkTheorem
 import TensorEngine.Proofs.DyckTracking.FbWitness
 import TensorEngine.Proofs.DyckTracking.Matrices
@@ -55,27 +53,19 @@ lemma fbFit_distinct {ι : Type} {U : Usage C M L} (N : ι → PosProfile C) (r 
        simp only [fbFit] at this
        omega)
 
+omit [Fintype C] [Nonempty C] in
 /-- Every step of an admissible program has a θ-jet of its link feature: some scalar jets make `fbFit` jet-regular. -/
 lemma fbFit_jets {ι : Type} {U : Usage C M L} (N : ι → PosProfile C) {r : ι → ℝ} (hb : JetBoxes U K N r)
     (h : Reusable U K) (a : C) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
     ∃ Γ, (fbFit U N r K a tt Γ).Jets K := by
-  have H : ∀ j, ∃ Γ : Row j → Mask L → Row L → ℝ, j < K → (∃ (S : Set (Row L)) (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧
-      (∀ i, Metric.closedBall (thetaStar U (N i) j) (r i) ⊆ S) ∧ ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
-        Metric.closedBall c r ⊆ S → TJet (A * (2 + ‖c‖) ^ e) d c r (fun u θ => feature U j (tt j) θ u) Γ) ∧
-      (∀ u v : Row j, (∀ i : Fin j, i.val ∈ U.reads (tt j) → u i = v i) → Γ u = Γ v) ∧
-      (tt j = j → ∀ u a θ, Γ u a θ = 0) := fun j => by
-    by_cases hj : j < K
-    · obtain ⟨S, Γ, A, d, e, hA, hd, hB, hT, hS, hz⟩ := (htt j hj).tjet hb h hj
-      exact ⟨Γ, fun _ => ⟨⟨S, A, d, e, hA, hd, hB, hT⟩, hS, hz⟩⟩
-    · exact ⟨fun _ _ _ => 0, fun hj' => absurd hj' hj⟩
-  choose Γ hΓ using H
+  choose! S Γ A d e hA hd₁ hB hT hS hz using fun j hj => (htt j hj).tjet hb h hj
   have hd := fbFit_distinct (U := U) (K := K) N r a tt Γ
   exact ⟨Γ, hd.2.2.2.2.2, fun l j hj => ⟨hd.2.2.2.1 l j hj, hd.2.2.2.2.1 l j hj⟩,
     fun i => by
       simp only [fbFit]
       rw [mul_div_cancel₀ _ (hb.pos i).1.ne']
       exact one_le_size,
-    hb, fun j hj => (hΓ j hj).1, fun j hj => (hΓ j hj).2.1, fun j hj => (hΓ j hj).2.2⟩
+    hb, fun j hj => ⟨S j, A j, d j, e j, hA j hj, hd₁ j hj, hB j hj, hT j hj⟩, hS, hz⟩
 
 omit [Fintype C] [Nonempty C] in
 /-- The observable of a class has the polynomial θ-jet envelope of the observable. -/
@@ -103,96 +93,60 @@ lemma reads_observe {U : Usage C M L} (a : C) (F : Observable K L) (θ : Row L) 
 
 variable {U : Usage C M L}
 
-/-- The constants of a schedule at a profile of controlled size: moments multiply by `Cm ρ^cm` and maps by their
-polynomial Lipschitz modulus at the population scalars. -/
-lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ} (hp : PolyMaps U)
-    (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U (N i) K‖)
-    (Cm : Fin L → ℝ) (cm : Fin L → ℕ) :
-    ∃ (Q : ℝ) (E : ℕ) (ω : ι → Fin L → ℝ → ℝ), 1 ≤ Q ∧ (∀ i, MapModulus U (N i) 1 (ω i)) ∧
+/-- The moment multipliers and the slopes from the population inputs admit a common polynomial bound. -/
+lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ r : ι → ℝ} (hl : MapsLipAt U N r)
+    (hr : ∀ i, r i ≤ 1) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) (h1 : ∀ i, 1 ≤ ρ i)
+    (hθ : Ctl ρ fun i => ‖thetaStar U (N i) K‖) (Cm : Fin L → ℝ) (cm : Fin L → ℕ) :
+    ∃ (Q : ℝ) (E : ℕ) (ω : ι → Fin L → ℝ → ℝ), 1 ≤ Q ∧ (∀ i, MapModulus U (N i) (r i) (ω i)) ∧
       ∀ (i : ι) (ε₀ : ℝ), 0 ≤ ε₀ → ∀ σ : Sched U ε₀ (ρ i) Cm cm (ω i), σ.τ L ≤ Q * ρ i ^ E * ε₀ := by
-  obtain ⟨Zθ, cθ, hZθ0, hZθ⟩ := hθ
-  have hmapd : ∀ ℓ : Fin L, ∃ (Am : ℝ) (em : ℕ), 0 ≤ Am ∧ ∀ Φ, U.skeleton.scalar ℓ = .map Φ →
-      ∀ x y : Row ℓ.val, |Φ x - Φ y| ≤ Am * (1 + ‖x‖ + ‖y‖) ^ em * ‖x - y‖ := fun ℓ => by
+  have H (ℓ : Fin L) : ∃ f : ι → ℝ, Ctl ρ f ∧
+      (∀ ψ, U.skeleton.scalar ℓ = .moment ψ → ∀ i, Cm ℓ * ρ i ^ cm ℓ ≤ f i) ∧
+      ∀ Φ, U.skeleton.scalar ℓ = .map Φ → ∀ i (y : Row ℓ.val),
+        let x := prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))
+        ‖y - x‖ ≤ r i → |Φ y - Φ x| ≤ f i * ‖y - x‖ := by
     cases hs : U.skeleton.scalar ℓ with
-    | moment ψ => exact ⟨0, 0, le_rfl, fun Φ h' => by cases h'⟩
+    | moment ψ =>
+      exact ⟨_, (Ctl.const ρ (Cm ℓ)).mul h1 ((Ctl.size ρ fun i => zero_le_one.trans (h1 i)).pow h1 (cm ℓ)),
+        fun _ _ _ => le_rfl, fun _ h => nomatch h⟩
     | map Φ =>
-      obtain ⟨Am, em, hAm, -, hlip⟩ := hp ℓ Φ hs
-      refine ⟨Am, em, hAm, fun Φ' h' x y => ?_⟩
-      cases h'
-      exact hlip x y
-  choose Am em hAm hlip using hmapd
-  set Kn : ℕ → ℝ := fun n => if hn : n < L then |Cm ⟨n, hn⟩| + Am ⟨n, hn⟩ * (2 + 2 * Zθ) ^ em ⟨n, hn⟩ else 0 with hKn
-  set en : ℕ → ℕ := fun n => if hn : n < L then cm ⟨n, hn⟩ + cθ * em ⟨n, hn⟩ else 0 with hen
-  have hKℓ (ℓ : Fin L) : Kn ℓ = |Cm ℓ| + Am ℓ * (2 + 2 * Zθ) ^ em ℓ := by simp [hKn, ℓ.2]
-  have heℓ (ℓ : Fin L) : en ℓ = cm ℓ + cθ * em ℓ := by simp [hen, ℓ.2]
-  have hZ0 := hZθ0
-  refine ⟨∏ j ∈ range L, max 1 (Kn j), ∑ j ∈ range L, en j, fun i ℓ t => Am ℓ * (2 + 2 *
-      ‖thetaStar U (N i) K‖) ^ em ℓ * t,
-    Finset.prod_induction _ (fun x => 1 ≤ x) (fun a b ha hb => one_le_mul_of_one_le_of_one_le ha hb) le_rfl
-      (fun j _ => le_max_left _ _), fun i ℓ Φ hΦ t ht0 ht1 y hy => ?_, fun i ε₀ h0 σ => ?_⟩
-  · have hyn : ‖y - prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖ ≤ t :=
-      (pi_norm_le_iff_of_nonneg ht0).2 fun l => by simpa using hy l
-    have hstar : ‖prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖ ≤ ‖thetaStar U (N i) K‖ :=
-      (norm_prior_le _ _).trans (norm_thetaStar_le (U := U) (N i) (htime ℓ))
-    have hy1 : ‖y‖ ≤ ‖prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖ + 1 := by
-      calc ‖y‖ = ‖(y - prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))) +
-            prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖ := by rw [sub_add_cancel]
-        _ ≤ _ := (norm_add_le _ _).trans (by linarith)
-    refine (hlip ℓ Φ hΦ y _).trans ?_
-    have hb : 1 + ‖y‖ + ‖prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖ ≤ 2 + 2 * ‖thetaStar U (N i) K‖ := by
-      linarith
-    exact mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hb _) (hAm ℓ)) hyn
-      (norm_nonneg _) (by
-        have := hAm ℓ
-        positivity)
-  · have hρ1 := h1 i
-    have hρ0 : 0 ≤ ρ i := by linarith
-    have hnorm : 2 + 2 * ‖thetaStar U (N i) K‖ ≤ (2 + 2 * Zθ) * ρ i ^ cθ := by
-      have := (le_abs_self _).trans (hZθ i)
-      have h2 : 1 ≤ ρ i ^ cθ := one_le_pow₀ hρ1
-      nlinarith [mul_le_mul_of_nonneg_left h2 hZ0]
-    refine σ.le_poly h0 hρ1 Kn en (fun j => ?_) (fun ℓ ψ hψ => ?_) (fun ℓ Φ hΦ t ht => ?_)
-    · by_cases hj : j < L
-      · simp only [hKn, dif_pos hj]
-        have := hAm ⟨j, hj⟩
-        positivity
-      · simp [hKn, hj]
-    · rw [hKℓ, heℓ, pow_add]
-      have : 0 ≤ Am ℓ * (2 + 2 * Zθ) ^ em ℓ := by
-        have := hAm ℓ
-        positivity
-      have h3 : 1 ≤ ρ i ^ (cθ * em ℓ) := one_le_pow₀ hρ1
-      have h4 : 0 ≤ ρ i ^ cm ℓ := by positivity
-      nlinarith [mul_nonneg (abs_nonneg (Cm ℓ)) h4, mul_nonneg this h4,
-          mul_le_mul_of_nonneg_left h3 (abs_nonneg (Cm ℓ)),
-        le_abs_self (Cm ℓ), mul_nonneg (abs_nonneg (Cm ℓ)) (mul_nonneg h4 (sub_nonneg.2 h3))]
-    · rw [hKℓ, heℓ, pow_add]
-      have hA' := hAm ℓ
-      calc Am ℓ * (2 + 2 * ‖thetaStar U (N i) K‖) ^ em ℓ * t ≤
-            Am ℓ * ((2 + 2 * Zθ) * ρ i ^ cθ) ^ em ℓ * t :=
-            mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hnorm _) hA') ht
-        _ = Am ℓ * (2 + 2 * Zθ) ^ em ℓ * ρ i ^ (cθ * em ℓ) * t := by
-          rw [mul_pow, ← pow_mul]
-          ring
-        _ ≤ _ := by
-          refine mul_le_mul_of_nonneg_right ?_ ht
-          have h3 : 0 ≤ ρ i ^ cm ℓ := by positivity
-          have h5 : 0 ≤ ρ i ^ (cθ * em ℓ) := by positivity
-          have h6 : 0 ≤ Am ℓ * (2 + 2 * Zθ) ^ em ℓ := by positivity
-          nlinarith [mul_nonneg (abs_nonneg (Cm ℓ)) (mul_nonneg h3 h5), mul_nonneg h6 h5,
-            one_le_pow₀ (n := cm ℓ) hρ1, mul_le_mul_of_nonneg_left (one_le_pow₀ (n := cm ℓ) hρ1) (mul_nonneg h6 h5)]
+      obtain ⟨A, e, hA, hf⟩ := hl ℓ Φ hs
+      refine ⟨_, ctl_amp h1 ((Ctl.const ρ 2).mul h1 hθ) A e, (fun _ h => nomatch h), fun Φ' h i y => ?_⟩
+      intro x hy
+      cases h
+      have hx : ‖x‖ ≤ ‖thetaStar U (N i) K‖ :=
+        (norm_prior_le _ _).trans (norm_thetaStar_le U _ (htime ℓ))
+      have hy' := (norm_le_norm_add_norm_sub' y x).trans (add_le_add hx (hy.trans (hr i)))
+      exact (hf i y hy).trans (mul_le_mul_of_nonneg_right
+        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith) _) hA) (norm_nonneg _))
+  choose f hf hm hmap using H
+  obtain ⟨B, c, hB, hsum⟩ := Ctl.sum h1 univ (f := fun ℓ i => |f ℓ i|)
+    fun ℓ _ => (hf ℓ).mono fun _ => (abs_abs _).le
+  have hb (ℓ : Fin L) (i : ι) : f ℓ i ≤ (1 + B) * ρ i ^ c :=
+    (le_abs_self _).trans ((single_le_sum (f := fun j => |f j i|) (fun _ _ => abs_nonneg _) (mem_univ ℓ)).trans
+      ((le_abs_self _).trans ((hsum i).trans (mul_le_mul_of_nonneg_right (by linarith)
+        (pow_nonneg (zero_le_one.trans (h1 i)) _)))))
+  have hB1 : 1 ≤ 1 + B := le_add_of_nonneg_right hB
+  refine ⟨(1 + B) ^ L, c * L, fun i _ t => (1 + B) * ρ i ^ c * t, one_le_pow₀ hB1,
+    fun i ℓ Φ hs t ht htr y hy => ?_, fun i ε₀ h0 σ => ?_⟩
+  · have hd : ‖y - prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖ ≤ t :=
+      (pi_norm_le_iff_of_nonneg ht).2 fun j => by simpa using hy j
+    exact (hmap ℓ Φ hs i y (hd.trans htr)).trans (mul_le_mul (hb ℓ i) hd (norm_nonneg _)
+      (zero_le_one.trans (one_le_mul_of_one_le_of_one_le hB1 (one_le_pow₀ (h1 i)))))
+  · rw [pow_mul, ← mul_pow]
+    exact σ.le_pow h0 (one_le_mul_of_one_le_of_one_le hB1 (one_le_pow₀ (h1 i)))
+      (fun ℓ ψ hs => (hm ℓ ψ hs i).trans (hb ℓ i)) fun _ _ _ _ _ => le_rfl
 
+omit [Fintype C] [Nonempty C] in
+lemma JetBoxes.size_le {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (hb : JetBoxes U K N r) (i : ι) :
+    size U K (N i) ≤ size U K (N i) / r i :=
+  le_div_self (zero_le_one.trans one_le_size) (hb.pos i).1 (hb.pos i).2
 
-/-- The tracking bound of `fb_rate_core` at one profile with the schedule's end left to the caller: constants from the
-chains and `chk_rate`, then for each `s` a `Ks` such that, for a schedule `σs` started at `ν^(-3/8)` whose end `τ` is
-within the inactivity radius, has `τ` times the step polynomial bound at most one and `(|Mf| + 1) ρ^cf τ` below the
-error threshold `X`, the probability that the observable or the final scalars are off by `X` is at most `Ks / ν^s`. -/
+/-- The probability bound for any map modulus whose schedule stays inside the radius and error budget. -/
 theorem fb_bad {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K)
-    (hg : PolyMaps U ∨ ∃ s, ∀ i, size U K (N i) / r i ≤ s) (hI : InactiveRadius U K N r) (hb : JetBoxes U K N r)
-    (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) (hbr : ∀ j < K, Branched U N (fun i => size U K (N i) / r i) j)
+    (H : Population U N (fun i => size U K (N i) / r i) K) (hI : InactiveRadius U K N r) (hb : JetBoxes U K N r)
+    (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
     {S₀ : Set (Row L)} (hS₀ : ∀ i, Metric.closedBall (thetaStar U (N i) K) (r i) ⊆ S₀) (a : C) (A : ℝ) (q e : ℕ) :
     ∃ (Cm : Fin L → ℝ) (cm : Fin L → ℕ) (Mf : ℝ) (cf c₀ : ℕ) (C₀ Zp : ℝ) (Ep : ℕ),
-      (∀ i, 1 ≤ size U K (N i) / r i) ∧ Ctl (fun i => size U K (N i) / r i) (fun i => ‖thetaStar U (N i) K‖) ∧
       0 < c₀ ∧ 1 ≤ C₀ ∧ 0 ≤ Zp ∧ 32 * Ep ≤ c₀ ∧ Zp ^ 32 ≤ C₀ ∧
       ∀ s : ℕ, ∃ Ks : ℝ, ∀ (ω : Fin L → ℝ → ℝ) (F : ι → Observable K L),
         (∀ i, PolyJetBy A q e S₀ fun u θ => F i (u, θ)) → ∀ (i : ι) (X : ℝ)
@@ -206,20 +160,15 @@ theorem fb_bad {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admis
           X ≤ ‖U.skeleton.parameters .input (N i) K W - thetaStar U (N i) K‖} ≤
           ENNReal.ofReal (Ks / (minDim (N i).val : ℝ) ^ s) := by
   choose! tt htt using fun j : ℕ => Link.exists U j
-  have hr := hI.pos
   obtain ⟨Γ, hJ⟩ := fbFit_jets N hb h.toReusable a (fun j _ => htt j)
   set D := fbFit U N r K a tt Γ with hD
-  have hρ1 : ∀ i, 1 ≤ D.ρ i := fun i =>
-    one_le_size.trans (le_div_self (zero_le_one.trans one_le_size) (hr i).1 (hr i).2)
-  have hρ : ∀ i, size U K (N i) ≤ D.ρ i := fun i =>
-    le_div_self (zero_le_one.trans one_le_size) (hr i).1 (hr i).2
-  have H : Population U N D.ρ K := dyck_population h hb.jetted hg hbr le_rfl hρ
+  have hρ1 : ∀ i, 1 ≤ D.ρ i := fun i => one_le_size.trans (hb.size_le i)
   obtain ⟨hκ, hκ', hκκ', -⟩ := fbFit_distinct (U := U) (K := K) N r a tt Γ
-  have hF : D.Fitted K := ⟨h, hg, hJ, fun j _ => htt j, fun _ => one_pos, hκ, hκ', hκκ'⟩
-  obtain ⟨B, c, σ, Cm, cm, Mf, cf, hB, hch⟩ := D.exists_fb_chains (R := ⊤) hF hρ1 hρ H hbr hS₀ A q e
+  have hF : D.Fitted K := ⟨h, hJ, fun j _ => htt j, fun _ => one_pos, hκ, hκ', hκκ'⟩
+  obtain ⟨B, c, σ, Cm, cm, Mf, cf, hB, hch⟩ := D.exists_fb_chains (R := ⊤) hF hρ1 hb.size_le H hS₀ A q e
   obtain ⟨c₀, C₀, Zp, Ep, hc₀, hC₀, hZp, hEp, hZpC, hstep, Hs⟩ :=
-    chk_rate (R := ⊤) (E := D.withB B c) (hF.withB c hB) hρ1 hρ H hI σ
-  refine ⟨Cm, cm, Mf, cf, c₀, C₀, Zp, Ep, hρ1, D.ctl_thetaStar H le_rfl, hc₀, hC₀, hZp, hEp, hZpC, fun s => ?_⟩
+    chk_rate (R := ⊤) (E := D.withB B c) (hF.withB c hB) hρ1 hb.size_le H hI σ
+  refine ⟨Cm, cm, Mf, cf, c₀, C₀, Zp, Ep, hc₀, hC₀, hZp, hEp, hZpC, fun s => ?_⟩
   obtain ⟨Ks, hK⟩ := Hs s
   refine ⟨Ks, fun ω F hFJ i X σs hν hsz hmapi hTlow hcapτ hεr hX => ?_⟩
   have hν0 : 0 < (minDim (N i).val : ℝ) := by linarith
@@ -250,11 +199,10 @@ theorem fb_bad {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admis
       (pi_norm_le_iff_of_nonneg hT0).2 fun ℓ => hb2 ℓ
     exact absurd (he.trans (this.trans hTX)) (not_le.2 hX)
 
-/-- Feedback tracking: on a family of profiles whose gates are all dead or all live, every observable with the
-polynomial θ-jet envelope `(A, q, e)` and every scalar is within `ν^(-κ) (size/r)^cc` of its limit except on probability
-`K' / ν^s`, for `ν ≥ 2` and `(size/r)^c₀ ≤ √ν / C₀`; the constants depend on the program, the class and the envelope,
-`K'` also on `s`, and none on `κ` or the observables. -/
-theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K) (hp : PolyMaps U)
+/-- Tracking at a polynomial rate for a family with a common pivot pattern. Only slopes from the
+population inputs within the jet boxes enter the tolerance schedule. -/
+theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K)
+    (hc : MapsCtl U fun i => size U K (N i) / r i) (hl : MapsLipAt U N r)
     (hI : InactiveRadius U K N r) (hb : JetBoxes U K N r) {S₀ : Set (Row L)}
     (hS₀ : ∀ i, Metric.closedBall (thetaStar U (N i) K) (r i) ⊆ S₀) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
     (hbr : ∀ j < K, Branched U N (fun i => size U K (N i) / r i) j) (a : C) (A : ℝ) (q e : ℕ) :
@@ -267,9 +215,11 @@ theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h :
           ‖U.skeleton.parameters .input (N i) K W - thetaStar U (N i) K‖} ≤
         ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s) := by
   have hr := hI.pos
-  obtain ⟨Cm, cm, Mf, cf, c₀', C₀', Zp, Ep, hρ1, hctl, hc₀', hC₀', hZp, hEp, hZpC, hbad⟩ :=
-    fb_bad h (Or.inl hp) hI hb htime hbr hS₀ a A q e
-  obtain ⟨Q, E, ω, hQ, hmap, hτ⟩ := exists_sched_consts hp htime hρ1 hctl Cm cm
+  have hρ1 i := one_le_size.trans (hb.size_le i)
+  have H := dyck_population h ⟨_, hb⟩ hc hbr le_rfl hb.size_le
+  obtain ⟨Cm, cm, Mf, cf, c₀', C₀', Zp, Ep, hc₀', hC₀', hZp, hEp, hZpC, hbad⟩ :=
+    fb_bad h H hI hb htime hS₀ a A q e
+  obtain ⟨Q, E, ω, hQ, hmap, hτ⟩ := exists_sched_consts hl (fun i => (hr i).2) htime hρ1 H.theta Cm cm
   set Z : ℝ := (|Mf| + 1) * Q with hZ
   have hZ1 : 1 ≤ Z := one_le_mul_of_one_le_of_one_le (by linarith [abs_nonneg Mf]) hQ
   refine ⟨cf + E, c₀' + 32 * (E + 1), max (max 1 C₀') (Z ^ 32), lt_max_of_lt_left (lt_max_of_lt_left one_pos),
@@ -330,8 +280,6 @@ theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h :
       _ = 1 := by
         rw [← Real.rpow_add hν0]
         simp
-  have hmapi : MapModulus U (N i) (r i) (ω i) := fun ℓ Φ hΦ t ht0 htr y hy =>
-    hmap i ℓ Φ hΦ t ht0 (htr.trans (hr i).2) y hy
   have hX : (|Mf| + 1) * ρ ^ cf * σs.τ L < ν ^ (-κ) * ρ ^ (cf + E) := by
     calc (|Mf| + 1) * ρ ^ cf * σs.τ L ≤ (|Mf| + 1) * ρ ^ cf * (Q * ρ ^ E * ν ^ (-(3 / 8) : ℝ)) :=
           mul_le_mul_of_nonneg_left hTup (by positivity)
@@ -347,6 +295,6 @@ theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h :
       _ < ρ ^ (cf + E) * ν ^ (-κ) :=
           mul_lt_mul_of_pos_left (Real.rpow_lt_rpow_of_exponent_lt hν1 (by linarith)) (by positivity)
       _ = _ := by ring
-  exact hK (ω i) F hFJ i _ σs hν hsz' hmapi hTlow hcapτ hεr hX
+  exact hK (ω i) F hFJ i _ σs hν hsz' (hmap i) hTlow hcapτ hεr hX
 
 end TensorEngine.DyckTracking
