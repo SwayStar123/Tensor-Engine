@@ -28,7 +28,7 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rule_memo, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
-from .defn import reads, term
+from .defn import memo, reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
@@ -193,6 +193,7 @@ def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
     return fields
 
 
+@memo.scope()
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
                 zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
@@ -237,6 +238,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     return lines
 
 
+@memo.scope()
 def overlap_lines(graph, zero: frozenset[str]) -> list[str]:
     """The bound lines the core's overlap decision reads (`Core/Overlap.lean`, the `overlap` request) for a graph whose
     parameters ``zero`` are zero at init (`onset.zero_at_init`): each op's `node_fields` and parameter, the repeated

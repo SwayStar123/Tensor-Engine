@@ -588,7 +588,7 @@ def test_standalone_overlap_shares_the_weight_copy_walk():
     """The public query needs no caller-supplied memo to share the path back to a normalised row."""
     from collections import Counter
     from unittest.mock import patch
-    from tensor_engine import overlap
+    from tensor_engine import certificate, overlap
 
     g = _normed_attention(False, N(1))
     w = g.tensors["probs"]
@@ -603,6 +603,11 @@ def test_standalone_overlap_shares_the_weight_copy_walk():
     assert found == {name: Mono() for name in ("o", *(f"read{i}" for i in range(8)))}
     counts = Counter(c.args[0] for c in visits.call_args_list)
     assert all(counts[op] == 1 for op in copies)
+    with patch.object(overlap, "_declared", wraps=overlap._declared) as visits:
+        lines = certificate.overlap_lines(g, frozenset())
+    counts = Counter(c.args[0] for c in visits.call_args_list)
+    assert all(counts[op] == 1 for op in copies)
+    assert {line.split(" out=")[1].split()[0] for line in lines if " ov=W;V " in line} == found.keys()
 
 
 def test_an_init_identity_on_probabilities_preserves_the_score_read():
