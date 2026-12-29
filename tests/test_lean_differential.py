@@ -126,3 +126,11 @@ def test_rope(lean):
     case(_randn(g, 1, 5, 1, 4), 1, 2, position_scale=0.0)
     case(_randn(g, 1, 1200, 1, 4), 1, 2, inverse=True, position_scale=1.3)
     _check(lean(cases), refs, "rope")
+
+
+def test_concat_size(lean):
+    """Observe the length outside the elementwise runner, where it also indexes concatParts' result type."""
+    sizes = (2, 0, 5, 1)
+    joined = torch.cat([torch.empty(n) for n in sizes])
+    cases = [["concat_size", str(len(sizes)), *map(str, sizes)]]
+    _check(lean(cases), [torch.tensor(joined.numel())], "concat length", tol=0)
