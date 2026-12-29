@@ -207,6 +207,10 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     ignored, cuts = gradient_cuts(graph)
     inputs, own = solve.copy_cut_sites(graph, a)
     losses = {t.name for t in graph.loss_inputs}
+    # Unprojected counts: the rule fields may describe just the earliest layer.
+    loop_sizes = {name: monos([primitives.of(b.stream.producer).stream_depth(b.stream.producer),
+                               graph.counts.seq, graph.positions])
+                  for name, b in blocks(graph).items()}
     for i, op in enumerate(graph.ops):
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         reads = rules.operands(op)[len(op.inputs):]
@@ -230,6 +234,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "ord": str(rank[id(op)]),
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",
                 "noise": primitives.of(op).noise_channel(op) or "-"}
+        if op.output.name in loop_sizes:
+            head["loopSizes"] = loop_sizes[op.output.name]
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)

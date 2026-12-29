@@ -1550,6 +1550,10 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   `routeGrad` (`routedGrad_eq`). Backward lifts and training still exclude feedback. Construction and replay
   preserve first-match lookup (`Draft.emit_eq`, `Intern.verify_eq`); shared folds, stage summaries and compact
   gauge counts agree with the tree semantics (`Expr.fold_eq_indexed`, `Stages.scan_eq`, `Prog.multiplicities_eq`).
+- [x] Repeated init blocks at fixed counts: `Netsor.Stream.mark_eq` identifies each marked occurrence of the
+  unrolled terms and VJPs at every LP point with a Gaussian tape projection. `mark_gauge` and `mark_sound`
+  transfer exact scaling and positive limit mean square. No lift through a changed carry or cotangent sum;
+  the trained tape still excludes streams.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
   v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)

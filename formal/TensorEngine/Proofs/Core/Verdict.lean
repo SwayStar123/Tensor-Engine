@@ -58,7 +58,7 @@ theorem withLimit_limit {c : Cert} {op : Nat}
       · simp only [List.getElem?_map, List.getElem?_range ho, List.getElem?_eq_getElem ho, Option.map_some,
           Option.getD_some, Bool.and_eq_true] at h
         simp only [Netsor.Prog.limitOps, hu, ite_true, List.getElem?_map, List.getElem?_eq_getElem ho,
-          Option.map_some, Option.some.injEq]
+          Option.map_some, Option.some.injEq, Bool.and_eq_true]
         exact h.1
       · simp [List.getElem?_eq_none (by simpa using ho : (List.range c.ops.length).length ≤ op)] at h
     · simp [hu] at h

@@ -128,14 +128,26 @@ theorem withLimit_grad {c : Cert} {j : ℕ} (h : (withLimit c).1.limit.grad.getD
     by_cases hu : (p.unshared && p.atInit.kinkFree) = true
     · simp only [hu, ite_true, List.getD_eq_getElem?_getD, List.getElem?_zipWith] at h
       rw [← Prog.chainGauge] at h
-      rcases hl : (c.ops.map (p.atInit.gradientTable p.chainGauge).1.read)[j]? with _ | m
-      · simp [hl] at h
       rcases hg : c.ops[j]? with _ | g
-      · simp [hl, hg] at h
-      simp only [hl, hg, Option.getD_some, Bool.and_eq_true] at h
-      obtain ⟨rfl, ht⟩ := h
-      exact ⟨p, g, rfl, rfl, by simp [limitOps, hc, Prog.limitOps, hu, Prog.marked, Prog.markedTable, hl], ht⟩
+      · simp [hg] at h
+      simp only [List.getElem?_map, hg, Option.map_some, Option.getD_some, Bool.and_eq_true] at h
+      exact ⟨p, g, rfl, rfl, by
+        simp [limitOps, hc, Prog.limitOps, hu, Prog.marked, Prog.markedTable, hg, h.1.1, h.1.2], h.2⟩
     · simp [hu] at h
+
+theorem gradLimitOps_find {c : Cert} {g : GOp} {j : ℕ} (hc : compile c = .ok p)
+    (hgj : c.ops[j]? = some g) (hl : (limitOps c .gradient)[j]? = some true) :
+    ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
+      p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r := by
+  by_cases hgau : p.chainGauge = true
+  · obtain ⟨g', q, r, hg', hq, hqm, h⟩ := gradLift_row hgau hc hl
+    obtain rfl : g = g' := Option.some.inj (hgj.symm.trans hg')
+    exact ⟨q, r, hq, hqm, h.find⟩
+  · obtain ⟨-, -, g', hg', hm⟩ := limitOps_marked hc hl
+    obtain rfl : g = g' := Option.some.inj (hgj.symm.trans hg')
+    simp [Prog.marked, Prog.markedTable, Prog.gradientTable, hgau, Prog.seedTable_eq] at hm
+    obtain ⟨q, r, hq, hqm, hf, -⟩ := Prog.seedMarked_row hm
+    exact ⟨q, r, hq, hqm, hf⟩
 
 /-- A routed node reads the stated Gaussian premise. Its op has a matrix or
     vector parameter (including zero-start vectors). Its output cotangent has
@@ -159,17 +171,7 @@ theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List S
     simp only [Bool.and_eq_true] at hr
     obtain ⟨⟨hm, hs⟩, -⟩ := hr
     obtain ⟨p, g, hc, hgj, hl, ht⟩ := withLimit_grad hm
-    obtain ⟨q, r, hq, hqm, hfind⟩ : ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
-        p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r := by
-      by_cases hgau : p.chainGauge = true
-      · obtain ⟨g', q, r, hg', hq, hqm, h⟩ := gradLift_row hgau hc hl
-        obtain rfl : g = g' := Option.some.inj (hgj.symm.trans hg')
-        exact ⟨q, r, hq, hqm, h.find⟩
-      · obtain ⟨-, -, g', hg', hm⟩ := limitOps_marked hc hl
-        obtain rfl : g = g' := Option.some.inj (hgj.symm.trans hg')
-        simp [Prog.marked, Prog.markedTable, Prog.gradientTable, hgau, Prog.seedTable_eq] at hm
-        obtain ⟨q, r, hq, hqm, hf, -⟩ := Prog.seedMarked_row hm
-        exact ⟨q, r, hq, hqm, hf⟩
+    obtain ⟨q, r, hq, hqm, hfind⟩ := gradLimitOps_find hc hgj hl
     simp only [Prog.gradTie, tieCheck, Prog.tiedRows_eq, Bool.and_eq_true] at ht
     obtain ⟨⟨htie, hrd⟩, hch⟩ := ht
     rw [Prog.findRow_true, hfind, Option.any_some] at hch

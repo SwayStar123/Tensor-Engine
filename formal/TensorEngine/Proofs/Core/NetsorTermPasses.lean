@@ -351,8 +351,8 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
   obtain ⟨h3, h⟩ := ite_throw h
   have hgd : Guarded g := by
     simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at h1
-    obtain ⟨⟨⟨hs, hm⟩, hsp⟩, hu⟩ := h1
-    refine ⟨by simpa using hs, hm, hsp, hu, fun b hb => ?_⟩
+    obtain ⟨⟨hm, hsp⟩, hu⟩ := h1
+    refine ⟨hm, hsp, hu, fun b hb => ?_⟩
     simp only [List.any_eq_true, not_exists, not_and] at h2
     simpa using h2 b hb
   have htopo : ∀ u ∈ g.ins, produced c u = true → ((c.ops.take j).any (·.out == u)) = true := fun u hu hp => by

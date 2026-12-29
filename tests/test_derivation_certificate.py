@@ -778,6 +778,32 @@ def _unstated(e, premises: set[str], op: str | None):
 
 
 @needs_core
+def test_the_stream_limit_keeps_the_layer_local_slice_but_not_the_carried_sum():
+    """The independent branch repeats with its own draw. Only its zero-bias alias needs a limit mark.
+    The tied draw sees the previous layer; the first layer's homogeneity does not survive the sum."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("hidden", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.stream(x, "state", depth=Mono.of(depth=1))
+    a = g.linear(h, d, "A")
+    b = g.bias(g.linear(x, d, "B"), "shift", zero_init=True)
+    y = g.residual(h, g.add(a, b, "sum"), "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
+    g.tie_depth("A")
+    derivation, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
+               for e, r in zip(emitted, certificate.check(emitted))}
+    width = reports["axis width"]
+    assert derivation.scales["B"].sigma.get("width") == Fraction(-1, 2)
+    assert width.limit["forward"] == (("shift",), None, "no exact gauge across the stream carry")
+    assert width.limit["gradient"][0] == ()
+    assert "B" in width.indep and "A" not in width.indep
+    refusal = ((), None, "depth varies: the width limit fixes depth, positions and experts")
+    assert reports["axis depth"].limit["forward"] == refusal
+    assert reports["axis ray depth:1,width:1"].limit["forward"] == refusal
+
+
+@needs_core
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
     forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
     law = assumptions.GAUSSIAN_INIT_DRAWS.name

@@ -4,6 +4,7 @@
    Backward lifting remains restricted to plain homogeneous chains. -/
 import TensorEngine.Core.NetsorCount
 import TensorEngine.Core.NetsorRowTie
+import TensorEngine.Core.NetsorStream
 
 namespace TensorEngine.Core.Netsor
 
@@ -465,7 +466,10 @@ def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
 
 /-- Per op, whether pass `pass` reads it through the master theorem; none outside the unshared, kink-free class. -/
 def Prog.limitOps (p : Prog) (c : Cert) (pass : Pass) : List Bool :=
-  if p.unshared && p.atInit.kinkFree then c.ops.map (p.marked pass)
+  if p.unshared && p.atInit.kinkFree then
+    let mark := p.marked pass
+    let eligible := Stream.eligible c p pass
+    c.ops.map fun g => mark g && eligible g
   else List.replicate c.ops.length false
 
 /-- The marks of `Prog.limitOps`; none where `c` does not compile. -/
@@ -645,20 +649,30 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
     if p.unshared && init.kinkFree then
       let fixed := init.steady
       let slots := init.scaleTable fixed
-      let marks := (c.ops.map (init.forwardMarks slots).read).toArray
+      let fwd := (init.forwardMarks slots).read
+      let eligible := Stream.eligible c p .forward
+      let marks := (c.ops.map fun g => fwd g && eligible g).toArray
       let independent := c.indep.toArray
       let mask := (List.range c.ops.length).map fun i =>
         marks[i]?.getD false && !(independent[i]?.getD false)
       let plain := p.plain
       let choice := init.gradientTable (plain && init.bwdGauge)
-      let grads := c.ops.map choice.1.read
+      let rev := Stream.eligible c p .gradient
+      let grads := c.ops.map fun g => choice.1.read g && rev g
       let tied := p.gradTie c
       let grad := grads.zipWith (· && tied ·) c.ops
       let why := if plain then bwdRefusal else init.liftRefusal fixed slots
       let gradWhy := if grad.any id then ""
+        else if !c.streams.isEmpty && c.ops.any (fun g => choice.1.read g && !rev g) then
+          "no closed cotangent slice across the stream carry"
         else if grads.any id then "no eligible init output cotangent is tied to its rules' form"
         else choice.2
-      ({ mask, why := forwardWhy p.forward slots mask, grad, gradWhy }, why)
+      let fwWhy := forwardWhy p.forward slots mask
+      let openRow := !c.streams.isEmpty && c.ops.any (fun g => fwd g && !eligible g)
+      let fwWhy := if openRow then
+          "no exact gauge across the stream carry" ++ (if fwWhy.isEmpty then "" else "; " ++ fwWhy)
+        else fwWhy
+      ({ mask, why := fwWhy, grad, gradWhy }, why)
     else
       let why := outsideClass p
       ({ why, gradWhy := why }, why)
@@ -777,7 +791,7 @@ def sameForm (f g : Solver.Form) : Bool := (Solver.clean (f ++ g.map fun e => (e
 /-- The backward route: the first `ub` line on the logits' gain form (`gainForm`), and the ops `limitOps` marks
     backward; none outside the unshared, kink-free class or without such a bound. -/
 def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
-  if p.plain && p.unshared && p.atInit.kinkFree then
+  if c.streams.isEmpty && p.plain && p.unshared && p.atInit.kinkFree then
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
 

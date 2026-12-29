@@ -15,12 +15,22 @@ namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Rules Cert TensorEngine.Core.Term
 
+/-- The value and VJP of one Fold iteration are those of its step. The carry edge
+    (not a second argument of the step) is wired between iterations by the stream. -/
+def iteration (g : GOp) (t : Valued) : Option Valued :=
+  match t.nd t.term.root with
+  | .fold ls step _ =>
+    if g.stream.isSome && t.labelsOf step == ls then
+      some {t with term.nodes := t.term.nodes.setIfInBounds t.term.root (.co ls "identity" [step])}
+    else none
+  | _ => some t
+
 /-- Op `g`'s valued term (`vt`), none if absent or malformed. -/
 def termOf (g : GOp) : Option Valued :=
   match Protocol.pctDecode (Protocol.str g.fields "vt" "-") with
   | .ok text => match Protocol.tokens text with
     | "term" :: ts => match Valued.parse.run ts with
-      | .ok (t, []) => some t
+      | .ok (t, []) => iteration g t
       | _ => none
     | _ => none
   | .error _ => none
@@ -38,9 +48,9 @@ deriving DecidableEq, Repr
 def widthDim (c : Cert) : Option String :=
   c.ops.findSome? fun g => (termOf g).bind fun t =>
     ((List.range t.term.labels.size).zip (labelSizes g)).findSome? fun (l, e) =>
-      match (labelOf t.term l).extent, e with
-      | .dim d, some e => if e == [(c.axis, 1)] then some d else none
-      | _, _ => none
+      match (labelOf t.term l).sort, (labelOf t.term l).extent, e with
+      | .feature, .dim d, some e => if e == [(c.axis, 1)] then some d else none
+      | _, _, _ => none
 
 /-- Label `l` of op `g`'s term `t`: batch and position labels are one example at one position; a feature label is the
     width (its dim `D` and size exactly the axis) or fixed (its size constant along the axis); none otherwise. -/
@@ -527,7 +537,7 @@ def addGrad (bw : List (String × Expr)) (t : String) (e : Expr) : List (String 
     or (reading the readout) its zero bias, recorded (`Entries.bias`) with a base constant where the loss reads it. -/
 def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
   | (g, j) => do
-    if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
+    if g.mapped || g.split || g.unit then throw s!"{g.out}: a mapped, split or unit op"
     if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
     if g.ins.any fun u => produced c u && !(c.ops.take j).any (·.out == u) then throw s!"{g.out}: reads a later op"
     if f.readout.any (g.ins.contains ·.2.1) then
@@ -888,11 +898,48 @@ def Prog.checkShape (p : Prog) (c : Cert)
     (has : Instr → Bool := fun x => p.instrs.any fun i => decide (i = x)) : Except Refusal Unit := do
   if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
   if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
+  if !c.streams.isEmpty then
+    let row := members ((p.rows.filter (!·.backward)).map (·.tensor))
+    if c.streams.any fun b => !row b.start || !b.block.all row then
+      throw "a stream requires width rows throughout the block"
+
+/-- Actual block count, key positions and effective positions, before any
+    earliest-layer simplification. Project each size along the solve ray. -/
+def fixedCounts (c : Cert) (g : GOp) : Bool :=
+  let sizes := (Protocol.str g.fields "loopSizes" "_").splitOn ";"
+  sizes.length == 3 && sizes.all fun x =>
+    (Protocol.parseMono x).toOption.any fun e => e.foldl (fun r (a,v) =>
+      r + v * (c.weights.lookup a).getD 0) 0 == 0
+
+/-- Width is a feature dimension; counts along the ray must stay fixed.
+    The depth field can describe just the earliest layer, hence the rate check too. -/
+def widthOnly (c : Cert) : Except Refusal Unit := do
+  if let some (a, _) := c.weights.find? fun (a, r) =>
+      r != 0 && ["depth", "seq", "positions", "experts"].contains a then
+    throw s!"{a} varies: the width limit fixes depth, positions and experts"
+  if !c.streams.isEmpty then
+    let starts := members (c.streams.map (·.start))
+    if c.ops.any fun g => starts g.out && !fixedCounts c g then
+      throw "the width limit requires fixed stream depth and positions"
+
+/-- One iteration of every declared stream. Blocks are disjoint, with local
+    parameters scoped to their own block. The loss is outside all blocks. -/
+def streamCheck (c : Cert) : Except Refusal Unit := do
+  widthOnly c
+  if c.streams.isEmpty then
+    if c.ops.any (·.stream.isSome) then throw "stream without a carry"
+  else
+    if !Dependence.wellFormed (c.ops.map (·.node c)) c.streams then
+      throw "overlapping or incomplete stream blocks"
+    let inside := members (c.streams.flatMap (·.block))
+    if c.ops.any fun g => g.loss && inside g.out then throw "loss inside a repeated block"
+    if c.streams.any fun b => inside b.start || b.block.getLast? != some b.output then
+      throw "a stream needs an external start and a terminal carry"
 
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
 def compile (c : Cert) : Except Refusal Prog := do
-  if !c.streams.isEmpty then throw "a repeated block (stream)"
+  streamCheck c
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c
