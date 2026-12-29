@@ -300,16 +300,12 @@ mean-free rewrite preserves evaluation at every resolved mean at most 1 or absen
 even after substitution under `Env.Fixed` as in `eval_subst`. That the omission loses no other read or claim is
 by inspection of `Expr.specialize`, not a theorem about claim accounting.
 
-For both tests below the unshifted operands must satisfy `Expr.meanOperand` (pure substitution fragment,
-no mean reads or references) and each yield a singleton at each relevant scale:
-- At fixed inputs, independence for all resolved means at most 1 or absent holds iff the independent term is
-  canonical and dominates the unshifted coherent one (`broadcast_pick_invariant_iff`). This is not a symbolic
-  substitution test. For K growing copies and a common factor, the independent order is reached at absence or
-  relative mean at most K^(-1/2), the full coherent order only at relative order one (`broadcastValue_endpoints`).
-- At a single use with fixed output-gradient exponents, the two-scale minimum stays at the independent minimum
-  iff a minimizing scale reaches its independent order (`broadcast_pick_min_iff`). With equal independent
-  readings and a training-only mean, init fixes this minimum however large the training mean. An upper
-  bound alone does not establish that init absence (`broadcast_growing_witness`).
+Fix singleton `Expr.meanOperand` readings x (coherent) and y (independent). The result equals y for every
+mean at most 1 or absent iff y is canonical and dominates x (`broadcast_pick_invariant_iff`). On one axis
+the independent order holds exactly at absence or mean exponent ≤ y − x (`broadcastValue_endpoints`).
+At one use with fixed output gradients, the two-scale minimum stays at the independent minimum iff a
+minimizing scale keeps its independent order (`broadcast_pick_min_iff`).
+The `broadcast mean` refusal stands: an upper bound alone need not fix grad or eps (`broadcast_growing_witness`).
 
 Not proved: that a `none` from `MaxPlus.solve` means no solution or that `Derived.vars` lists every variable read.
 The multipliers, init and 1 - beta clocks are not checked.
