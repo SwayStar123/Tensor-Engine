@@ -197,7 +197,7 @@ def paired(op, axis):
     """Only this matrix occurrence maps constant streams to constant streams under the joint permutation null."""
     from .fold import transport
     w = transport(op)
-    return frozenset({w.matrix}) if w and w.source.dim.name == axis else frozenset()
+    return frozenset(w.deferred) if w and w.source.dim.name == axis else frozenset()
 
 
 def alike(op, defn, axis):

@@ -11,7 +11,7 @@ from ..capture import CaptureScales, factor_scale
 from ..checks import Record
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max, ray_label
-from ..graph import Dim, Tensor
+from ..graph import Dim, Graph, Tensor
 from ..index_maps import ask
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
@@ -41,7 +41,8 @@ class Write:
     coefficients: tuple[int, ...]
     deferred: tuple[int, ...]
     scaled: tuple[int, ...]
-    transport: Transport | None = None
+    source: term.Label | None = None
+    product: Product | None = None
 
     def scale(self, op, scales):
         value = mono_max(scales[op.inputs[i].name] for i in self.subjects)
@@ -57,9 +58,9 @@ class Write:
         return value
 
 
-def _scope(op, query):
+def _scope(op, query, native):
     """No fallback may guess the subjects of a sum or an Euler projection."""
-    if not core.available():
+    if not native:
         raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}; cannot establish stream write or history scope")
     reply = ask(query)
     if reply == "_":
@@ -91,6 +92,15 @@ def _not_identity(fixed, x, out, n) -> str | None:
     if n.extent is None:
         return f"cannot be checked against {n.name}, whose extent is not recorded"
     import numpy as np
+    from ..attributes import _List
+
+    def literal(value):
+        if type(value) in (tuple, _List):
+            return all(map(literal, value))
+        return type(value) in (int, float, bool)
+
+    if not literal(fixed.value):
+        return "records no fixed values"
     table = np.asarray(fixed.value)
     axes = fixed.labels[-2:]
     if (x.labels == out.labels and fixed.labels == x.labels[len(x.labels) - table.ndim:]
@@ -136,105 +146,87 @@ def product(mixing, axis, depth):
 
 @dataclass(frozen=True)
 class BoundPort:
-    """Construction receipt. Tensor.source survives structural graph copies."""
+    """Source tokens check live edges but do not distinguish isomorphic wirings."""
     index: int
-    source: object = field(repr=False)
-    state: object = field(repr=False)
+    source: object = field(repr=False, compare=False)
+    state: object = field(repr=False, compare=False)
     axis: Dim
-    evidence: EntryFloor | Summable
-    stated: tuple[Stated, ...] = field(repr=False)
-
-
-@dataclass(frozen=True)
-class Transport:
-    state: int
-    matrix: int
-    coefficient: int
-    subject: int
-    source: term.Label
-    depth: Mono
-    product: Product
+    evidence: EntryFloor | Summable = field(compare=False)
+    extra: tuple[Stated, ...] = field(repr=False)
 
 
 def _binding(op):
     bound = op.attrs.get("mixing_port")
-    if not isinstance(bound, BoundPort):
+    if not isinstance(bound, BoundPort) or type(bound.index) is not int or not 0 <= bound.index < len(op.inputs):
         return "_ 0 0"
     sources = [x.source for x in op.inputs]
     ids = {x: j for j, x in enumerate([bound.source, *sources])}
     return f"{bound.index} {ids[bound.source]} {_identities(sources, ids)}"
 
 
-@dependent
-def _start(state):
-    op = state.producer
-    if op is not None:
-        if op.stream_role == "start":
-            return op
-        if op.stream_role == "update":
-            return _start(op.inputs[op.stream_input])
-    return None
-
-
-def _transport(op, out, write, source):
-    """Core.Fold binds the ports and the replacement label, not the live count or product evidence."""
+def _transport(op, out, w, source):
+    """Core.Fold checks labels and port indices. Bind these to executed placements, count and product premises."""
     from ..primitives import of
     port = op.attrs["mixing_port"]
-    matrix, = write.deferred
-    coefficient, = write.coefficients
-    subject, = write.subjects
+    matrix, = w.deferred
     n = source.dim
-    state, = (t for t in term.walk(out.stream) if isinstance(t, term.Input))
-    if (max(write.state, coefficient, subject) >= len(op.inputs) or write.state != op.stream_input
-            or op.inputs[write.state].source is not port.state or port.axis != n or source not in state.labels
-            or op.inputs[matrix].dims != (n, n) or out.labels != out.step.labels
-            or not any(l.extent == source and l.dim == n for l in out.labels)):
+    state, mixing = op.inputs[w.state], op.inputs[matrix]
+    leaf, = (t for t in term.walk(out.stream) if isinstance(t, term.Input))
+    if (w.state != op.stream_input or state.source is not port.state or port.axis != n or source not in leaf.labels
+            or tuple(l.dim for l in leaf.labels if l.sort == term.FEATURE) != state.dims
+            or any(i >= len(op.inputs) for i in w.coefficients + w.subjects)
+            or mixing.dims != (n, n) or out.labels != out.step.labels
+            or not any(l.extent == source and l.dim == n for l in out.labels)
+            or any(term.leading(t) == (term.UNPLACED,) for t in (state, mixing))):
         raise DerivationError(f"{op.output.name}: mixed Fold ports do not bind the same stream and copy axis")
-    start = _start(op.inputs[write.state])
-    if (start is None or write.depth != of(start).stream_depth(start) or write.depth != op.attrs.get("depth")
-            or start.output.name != op.attrs.get("stream")):
+    start = Graph.stream_of(state)
+    if (start.name != op.attrs.get("stream") or w.depth != of(start.producer).stream_depth(start.producer)
+            or w.depth != op.attrs.get("depth")):
         raise DerivationError(f"{op.output.name}: mixed Fold count does not match the live stream")
-    live = product(op.inputs[matrix], n, write.depth)
-    # Graph copies share the receipt's premise objects with the rule; never compare their rendered text.
+    live = product(mixing, n, w.depth)
     stated = op.attrs.get("mixing_bound")
     if (not isinstance(live, Product) or live.evidence != port.evidence
             or op.attrs.get("near_identity") is not isinstance(live.evidence, Summable)
             or "defect" not in op.attrs or op.attrs["defect"] != live.defect
             or op.attrs.get("doubly_stochastic") is not live.doubly_stochastic
-            or not isinstance(stated, tuple) or not stated or len(stated) != len(port.stated)
-            or any(a is not b for a, b in zip(stated, port.stated))):
+            or not isinstance(stated, tuple) or not all(isinstance(s, Stated) for s in stated)
+            or tuple(s.name for s in stated) != tuple(s.name for s in live.stated + port.extra)):
         raise DerivationError(f"{op.output.name}: mixed Fold lacks its declared product bound on the live matrix")
-    return Transport(write.state, matrix, coefficient, subject, source, write.depth, live)
+    return replace(w, source=source, product=live)
+
+
+def update(primitive, op):
+    if op.stream_role != "update" and primitive.stream_role != "update":
+        return None
+    # Core availability can change without a graph edit, even within a structural memo scope.
+    try:
+        return _update(primitive, op, core.available())
+    except (ValueError, IndexError, KeyError, core.CoreError) as e:
+        raise DerivationError(f"{op.output.name}: no verified stream write with these bindings: {e}") from e
 
 
 @dependent
-def update(primitive, op):
-    if op.stream_role != "update" and "mixing_port" not in op.attrs:
-        return None
-    try:
-        defn = term_for(primitive, op)
-        if op.stream_role != "update" or defn is None or not isinstance(defn.out, term.Fold):
-            raise DerivationError(f"{op.output.name}: no verified stream write without a Fold update")
-        wire, labels = valued(op, defn, "fold")
-    except (ValueError, IndexError, KeyError) as e:
-        raise DerivationError(f"{op.output.name}: no verified stream write with these port axes: {e}") from e
-    # Only an axis explicitly bound to a transport contract can compose over depth.
+def _update(primitive, op, native):
+    defn = term_for(primitive, op)
+    if op.stream_role != "update" or defn is None or not isinstance(defn.out, term.Fold):
+        raise DerivationError(f"{op.output.name}: no verified stream write without a Fold update")
+    wire, labels = valued(op, defn, "fold")
     copies = [i for i, lab in enumerate(labels) if lab.attr == ("copy_axis", 0) and lab.dim is not None
               and lab.dim == op.attrs.get("copy_axis") and "mixing_bound" in op.attrs]
     request = " ".join([wire, str(len(copies)), *map(str, copies), _binding(op)])
-    state, mode, *ports = _scope(op, request).split()
+    state, mode, *ports = _scope(op, request, native).split()
     w = Write(defn.out.count, int(state), mode, *(tuple(map(int, p.split(","))) if p != "_" else () for p in ports))
     if w.deferred:
         i, = copies
-        return replace(w, transport=_transport(op, defn.out, w, labels[i]))
+        return _transport(op, defn.out, w, labels[i])
     return w
 
 
-@dependent
 def transport(op):
+    """The graph-dependent mixed Write, with its source label and live product evidence."""
     from ..primitives import of
     w = update(of(op), op)
-    return w.transport if w else None
+    return w if w and w.deferred else None
 
 
 def kept_count(op, axis):
@@ -287,7 +279,7 @@ def state_projection(op, defn, i, premise):
     origin, _ = valued(start, term_for(of(start), start), "fold.history")
     ids = {x: j for j, x in enumerate((*start.inputs, *op.inputs))}
     request = " ".join([wire, origin.partition(" ")[2], str(i), _identities(op.inputs, ids), _identities(start.inputs, ids)])
-    return tuple(map(int, _scope(op, request).split(","))), premise
+    return tuple(map(int, _scope(op, request, core.available()).split(","))), premise
 
 
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"

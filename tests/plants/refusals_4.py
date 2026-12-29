@@ -782,11 +782,12 @@ def _not_identity(attrs):
     return fold._not_identity(fixed, x, out, n)
 
 
-def _hyper(fault: str | None = None):
+def _hyper(fault: str | None = None, *, same_extent=False):
     """A copy-constant stream of n copies of d features mixed by a Sinkhorn projection (`tests.test_copies`), with one
     operand of the builder call made wrong by ``fault``."""
     g = Graph()
-    d, n = g.dim("d", width=1), g.dim("n", base_size=2, width=fault == "growing streams")
+    d = g.dim("d", base_size=2) if same_extent else g.dim("d", width=1)
+    n = g.dim("n", base_size=2, width=fault == "growing streams")
     copies = g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,))
     stream = g.stream(g.input("raw", (n, d), encoding="dense") if fault == "not copies" else copies, "stream",
                       depth=Mono.of(depth=1))
@@ -803,43 +804,61 @@ def _hyper(fault: str | None = None):
     return g.hyper_residual(*operands.values(), "res")
 
 
-def _live_transport(fault=None):
+def _live_transport(fault=None, expected=None):
     """Edit a receipt, the program or its producer after binding, without changing the matrix's source token."""
     from tensor_engine import core
     from tensor_engine.defn import fold, memo
-    op = _hyper("identity table").producer
+    op = _hyper(None if fault == "eps" else "identity table", same_extent=True).producer
     state, matrix, _, _ = op.inputs
     port = op.attrs["mixing_port"]
     d = SimpleNamespace(forward={"logits": -op.attrs["depth"]})
     with memo.scope(), ExitStack() as stack:
         if fault == "no core":
+            fold.transport(op)
             stack.enter_context(mock.patch.object(core, "_LIB", None))
         elif fault == "unknown":
             stack.enter_context(mock.patch.object(core, "le", return_value=core.UNKNOWN))
+        elif fault == "missing scale":
+            d.forward.clear()
         elif fault == "stale port":
             op.attrs["mixing_port"] = replace(port, source=state.source)
+        elif fault == "negative":
+            op.attrs["mixing_port"] = replace(port, index=-1)
         elif fault == "wrong axis":
             op.attrs["mixing_port"] = replace(port, axis=replace(port.axis, name="same_extent"))
         elif fault == "role":
             op.stream_role = None
+            del op.attrs["mixing_port"]
         elif fault == "wrong matrix":
             matrix.dims = (port.axis, replace(port.axis, name="other"))
+        elif fault == "matrix layout":
+            matrix.layout = ("batch", port.axis, ONE, port.axis)
+        elif fault == "state layout":
+            state.layout = ("batch", ONE, *reversed(state.dims))
         elif fault == "count":
             definition = of(op).defn(op)
             wrong = replace(definition, out=replace(definition.out, count=ONE))
             stack.enter_context(mock.patch.object(of(op), "defn", return_value=wrong))
         elif fault == "replaced D":
             matrix.producer.inputs = (replace(matrix.producer.inputs[0]),)
+        elif fault == "missing D":
+            matrix.producer.inputs = ()
+        elif fault == "eps":
+            del matrix.producer.attrs["eps"]
         elif fault == "stale table":
             fold.transport(op)
             matrix.producer.attrs["table_value"][0][1] = 1.
         elif fault == "flag":
             op.attrs["near_identity"] = False
         elif fault == "premises":
-            op.attrs["mixing_bound"] = ()
+            op.attrs["mixing_bound"] = op.attrs["mixing_bound"][1:]
         elif fault == "defect":
             del op.attrs["defect"]
-        return of(op).post_solve_premises(op, d, {})
+        try:
+            return of(op).post_solve_premises(op, d, {})
+        except DerivationError as e:
+            assert expected in str(e)
+            raise
 
 
 @cache
@@ -897,13 +916,18 @@ PRIMITIVES = {
     "tensor_engine.primitives.hyper_residual:conformance_graph": Plant(
         lambda: conformance_graph(near_identity=True), lambda: conformance_graph(near_identity=True, streams=4),
         raises=ValueError),
-    "tensor_engine.defn.fold:update": guards(
-        _live_transport, (), [("wrong matrix",), ("stale port",), ("role",)], DerivationError),
-    "tensor_engine.defn.fold:_transport": guards(_live_transport, (), [
-        ("wrong axis",), ("count",), ("replaced D",), ("stale table",), ("flag",), ("premises",), ("defect",)
+    "tensor_engine.defn.fold:update": guards(_live_transport, (), [
+        (f, "no verified stream write") for f in ("wrong matrix", "stale port", "negative", "missing D", "eps")
     ], DerivationError),
-    "tensor_engine.defn.premises:post_solve_premises": guards(
-        _live_transport, (), [("unknown",), ("no core",)], DerivationError),
+    "tensor_engine.defn.fold:_update": guards(_live_transport, (), [("role", "without a Fold")], DerivationError),
+    "tensor_engine.defn.fold:_transport": guards(_live_transport, (), [
+        *((f, "copy axis") for f in ("wrong axis", "matrix layout", "state layout")), ("count", "Fold count"),
+        *((f, "product bound") for f in ("replaced D", "stale table", "flag", "premises", "defect"))
+    ], DerivationError),
+    "tensor_engine.defn.premises:post_solve_premises": guards(_live_transport, (), [
+        ("unknown", "cannot decide near-identity mixing"), ("missing scale", "cannot decide near-identity mixing"),
+        ("no core", "verified core unavailable")
+    ], DerivationError),
     "tensor_engine.defn.fold:_not_identity": tuple(
         Plant(lambda t=t: _not_identity(t), lambda: _not_identity({"table_value": [[[1., 0.], [0., 1.]]]}))
         for t in ({"table_value": [[1., 1.], [1., 1.]]}, {"table_value": [[2., 0.], [0., 2.]]},

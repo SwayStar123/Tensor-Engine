@@ -49,8 +49,12 @@ class Offset(Primitive):
         dims (a trace records them in x's executed layout)."""
         if (buffer is None) != (family is None) or (buffer is None) != (physical_rank is None):
             raise ValueError(f"{name}: a buffer needs its name, family and physical rank together")
-        if table_value is not None and table is None:
-            raise ValueError(f"{name}: table values need the table's name")
+        if table_value is not None:
+            if table is None:
+                raise ValueError(f"{name}: table values need the table's name")
+            import numpy as np
+            if isinstance(table_value, np.ndarray):
+                table_value = table_value.tolist()  # graph-owned lists invalidate structural facts on edit
         if value is not None and (table or buffer) is not None:
             raise ValueError(f"{name}: an offset adds a scalar or a table, not both")
         # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)

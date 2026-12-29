@@ -298,11 +298,19 @@ def test_history_projection_requires_the_same_key(monkeypatch, fault):
         p.state_projection(op, 0)
 
 
-@pytest.mark.parametrize("reverse", [False, True])
-def test_transport_coefficients_follow_rebound_ports_and_labels(monkeypatch, reverse):
-    """Same step on fresh labels with all ports moved. L D = 1 is admissible in either operand order."""
+def _init_term(g, op):
+    """The LP and numerical pass both use this coefficient of a coherent L^-2 forcing."""
+    from tensor_engine import Assumptions, copies
+    a = Assumptions(depth_tied=(op.output.name,))
+    return copies.kept_over_depth(g, op, "n", [Mono.of(depth=-2)], [], a)
+
+
+@pytest.mark.parametrize("spell", ["reversed", "labels", "ports"])
+def test_transport_coefficients_follow_rebound_ports_and_labels(monkeypatch, spell):
+    """Read L * L^-2 under three independent respellings. Check both sides of D's budget on the live port."""
     from dataclasses import replace
     from types import SimpleNamespace
+    from tensor_engine import Assumptions
     from tensor_engine.defn import copy, fold
     from tensor_engine.primitives import of
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -311,47 +319,56 @@ def test_transport_coefficients_follow_rebound_ports_and_labels(monkeypatch, rev
     op = g.tensors["res"].producer
     stream, matrix, weight, branch = op.inputs
     n, d = stream.dims
-    op.inputs = (weight, branch, stream, matrix)
-    op.stream_input = 2
-    op.attrs["mixing_port"] = replace(op.attrs["mixing_port"], index=3)
-    x = t.feature(n, "/old", attr=("copy_axis", 0))
-    y = t.feature(n, "/new", extent=x)
-    f = t.feature(d, "/channel")
-    lead = t.leading(stream)
-    state = t.Input((*lead, x, f), 2)
-    through = t.ein((*lead, y, f), state, t.Input((*lead, x, y), 3))
-    write = t.co("mul", t.Input((*lead, y), 0), t.Input((*lead, f), 1))
-    step = t.co("add", through, t.co("mul", t.Fac(), write))
     depth = Mono.of(depth=1)
-    out = t.Fold(step.labels, step, state, depth)
-    monkeypatch.setitem(vars(of(op)), "defn", lambda _: t.Defn(out))
-
+    assert _init_term(g, op) == ([-depth], [])
     producer = matrix.producer
     add = of(producer).defn(producer).out
     part, eye = add.args
-    producer.inputs = (g.tensors["W_res"], *producer.inputs)
-    operands = (replace(part, index=1), eye)
-    # Keep the executed output grid even with a broadcast operand first.
-    add = replace(add, args=operands[::-1] if reverse else operands)
+    if spell == "reversed":
+        # Explicit leading singleton broadcasts preserve the executed output grid even with I first.
+        add = t.co("add", replace(eye, labels=part.labels, value=((eye.value,),)), part)
+    if spell == "ports":
+        op.inputs = (weight, branch, stream, matrix)
+        op.stream_input = 2
+        op.attrs["mixing_port"] = replace(op.attrs["mixing_port"], index=3)
+        producer.inputs = (g.tensors["W_res"], *producer.inputs)
+        add = replace(add, args=(replace(part, index=1), eye))
     monkeypatch.setitem(vars(of(producer)), "defn", lambda _: t.Defn(add))
 
+    i, j, k, v = (2, 3, 0, 1) if spell == "ports" else (0, 1, 2, 3)
+    old, new = ("/old", "/new") if spell == "labels" else ("/source", "/target")
+    x = t.feature(n, old, attr=("copy_axis", 0))
+    y = t.feature(n, new, extent=x)
+    f = t.feature(d)
+    lead = t.leading(stream)
+    state = t.Input((*lead, x, f), i)
+    through = t.ein((*lead, y, f), state, t.Input((*lead, x, y), j))
+    write = t.co("mul", t.Input((*lead, y), k), t.Input((*lead, f), v))
+    step = t.co("add", through, t.co("mul", t.Fac(), write))
+    out = t.Fold(step.labels, step, state, depth)
+    monkeypatch.setitem(vars(of(op)), "defn", lambda _: t.Defn(out))
+
+    assert _init_term(g, op) == ([-depth], [])
+    solved = SimpleNamespace(graph=g, assumptions=Assumptions(), params={}, forward={"S_res": -depth})
+    assert of(op).post_solve_premises(op, solved, {}) == ()
+    solved.forward["S_res"] = Mono()
+    decision, refusal = of(op).post_solve_premises(op, solved, {})
+    assert decision.name == "near-identity mixing" and "learned part S_res" in str(refusal)
     w = fold.transport(op)
-    assert (w.state, w.matrix, w.coefficient, w.subject, w.source) == (2, 3, 0, 1, x)
-    assert copy.paired(op, n.name) == frozenset({3}) and not copy.paired(op, d.name)
+    assert (w.state, w.deferred, w.coefficients, w.subjects, w.source) == (i, (j,), (k,), (v,), x)
+    assert copy.paired(op, n.name) == frozenset({j}) and not copy.paired(op, d.name)
     assert fold.kept_count(op, n.name) == depth and fold.kept_count(op, d.name) is None
-    d = SimpleNamespace(forward={"S_res": -depth})
-    assert of(op).post_solve_premises(op, d, {}) == ()
 
 
 @pytest.mark.parametrize("variant", ["transpose", "biased_exp", "two_axis_rms"])
 def test_a_changed_transport_cannot_borrow_the_deviation_count(monkeypatch, variant):
     """The producer's product bound alone does not cover composing a different map."""
     from dataclasses import replace
-    from tensor_engine.defn import fold
     from tensor_engine.primitives import of
     from tensor_engine.primitives.hyper_residual import conformance_graph
 
-    op = conformance_graph(near_identity=True, streams=2).tensors["res"].producer
+    g = conformance_graph(near_identity=True, streams=2)
+    op = g.tensors["res"].producer
     out = of(op).defn(op).out
     mixed, write = out.step.args
     state, m = mixed.args
@@ -365,7 +382,7 @@ def test_a_changed_transport_cannot_borrow_the_deviation_count(monkeypatch, vari
     step = t.co("add", replace(mixed, args=(state, m)), write)
     monkeypatch.setitem(vars(of(op)), "defn", lambda _: t.Defn(replace(out, step=step)))
     with pytest.raises(DerivationError, match="no verified stream write"):
-        fold.kept_count(op, "n")
+        _init_term(g, op)
 
 
 def test_a_second_unpaired_use_of_the_transport_matrix_excludes_both_results():
@@ -385,6 +402,7 @@ def test_a_second_unpaired_use_of_the_transport_matrix_excludes_both_results():
 
 def test_a_live_transport_uses_the_mapped_count_and_rechecks_the_entry_floor():
     from tensor_engine.defn import copy, fold, memo
+    from tensor_engine.primitives import of
     from tensor_engine.primitives.hyper_residual import conformance_graph
 
     with memo.scope():
@@ -395,6 +413,7 @@ def test_a_live_transport_uses_the_mapped_count_and_rechecks_the_entry_floor():
         g = conformance_graph(eps=1e-6).along({"depth": 2})
         op = g.tensors["res"].producer
         assert copy.paired(op, "n") == frozenset({1}) and fold.kept_count(op, "n") is None
+        assert any("numeric eps has scale t^-2" in s.statement for s in of(op).stated(op))
         g.tensors["B"].producer.attrs["eps"] = 0.
         with pytest.raises(DerivationError, match="product bound"):
             fold.kept_count(op, "n")
@@ -406,8 +425,36 @@ def test_no_core_cannot_grant_a_paired_input_or_a_deviation_count(monkeypatch):
     from tensor_engine.primitives.hyper_residual import conformance_graph
 
     op = conformance_graph(near_identity=True, streams=2).tensors["res"].producer
-    monkeypatch.setattr(core, "_LIB", None)
     with memo.scope():
+        assert fold.kept_count(op, "n") == Mono.of(depth=1)
+        monkeypatch.setattr(core, "_LIB", None)
         for read in (copy.paired, fold.kept_count):
             with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
                 read(op, "n")
+
+
+def test_scoped_matrix_receipts_are_owned_but_not_part_of_the_parameter_permutation():
+    import numpy as np
+    from tensor_engine.defn import fold, memo
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d, n = g.dim("d", base_size=2), g.dim("n", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    state = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "s", depth=Mono.of(depth=1))
+    weight = g.input("c", n, encoding="dense")
+    table = np.eye(2)
+    for name in ("a", "b"):
+        matrix = g.offset(g.linear(x, (n, n), name), "M" + name, table="I", table_value=table)
+        op = g.hyper_residual(state, matrix, weight, x, "r" + name).producer
+    assert g.automorphism({"a": "b", "b": "a"})["ra"] == "rb"
+    with memo.scope():
+        assert fold.kept_count(op, "n") == Mono.of(depth=1)
+        table[0, 0] = 0.
+        assert matrix.producer.attrs["table_value"][0][0] == 1.
+        matrix.producer.attrs["table_value"][0][0] = 0.
+        with pytest.raises(DerivationError, match="product bound"):
+            fold.kept_count(op, "n")
+        op.attrs["mixing_port"] = None
+        with pytest.raises(DerivationError, match="no verified stream write"):
+            of(op).stated(op)

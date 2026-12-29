@@ -87,8 +87,11 @@ def post_solve_premises(out, primitive, op, d, readers):
         return found
     learned = w.product.learned
     premise = w.product.evidence.premise
-    over = core.scale_add(d.forward[learned.name], w.depth)
-    holds = core.le(over, ONE)
+    try:
+        over = core.scale_add(d.forward[learned.name], w.depth)
+        holds = core.le(over, ONE)
+    except (KeyError, core.CoreError):
+        holds = core.UNKNOWN
     if holds is core.UNKNOWN:
         raise DerivationError(f"{op.output.name}: the verified core cannot decide {premise.name}'s init scale bound")
     if holds:
