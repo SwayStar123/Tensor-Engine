@@ -3,7 +3,6 @@
 Lean: statements generated into `formal/TensorEngine/Generated/NormLimit.lean`; proofs in
 `formal/TensorEngine/Proofs/NormLimit.lean` (lemmas under `formal/TensorEngine/Proofs/NormLimit/`).
 
-
 The network is the MLP of `netsor_mlp_t_steps` with an RMSNorm (executed `Ops.rmsnormGain`) between the first activation and
 the hidden matrix, trained by T muP SGD steps through the executed norm backward (`Ops.rmsnormGainVjp`). The
 engine's norm rules (`rms_norm_output`, `rms_norm_backward`, `l2_norm_*` in claims/norm.py) say: the output has the scale

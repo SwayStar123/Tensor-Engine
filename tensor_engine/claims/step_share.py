@@ -28,7 +28,7 @@ ENTRY_ATTAINMENT_CRITERION = Claim(
                "m^T A m = sum_i (sum_j G_ij x_j)^2 <= M tr(A B_X) and tr(A B_X) > 0 implies tr(A B) > 0, so spectral "
                "=> entry => Frobenius attainment (the m^T A m > 0 band criterion itself is not formalised). (2) Neither "
                "converse holds: u = (1, -1), v in {(1, 0), (1, 1)}, x = v_2 (a training coordinate) has G != 0 and "
-               "tr(A B) > 0 but zero weighted share (the discrete form of the reconciled counterexample "
+               "tr(A B) > 0 but zero weighted share (the discrete form of the counterexample "
                "V = (|Z|, (-Z)_+), X = V_2); u = 1, v = 1, x = +-1 has tr(A B_X) = 2 but m = 0."),
     terms=(),
     lean_identity=f"""

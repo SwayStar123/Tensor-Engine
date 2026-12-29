@@ -1,5 +1,5 @@
-"""Fixed-memory and slow-memory filter states of the executed Adam moments (an external derivation, reconciled
-with the engine), at finite step: what holds exactly, with no diffusion limit. Lean: statements in
+"""Fixed-memory and slow-memory filter states of the executed Adam moments,
+at finite step: what holds exactly, with no diffusion limit. Lean: statements in
 `Generated/FilterStates.lean`, proofs in `Proofs/FilterStates.lean`."""
 from __future__ import annotations
 

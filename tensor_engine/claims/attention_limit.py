@@ -4,7 +4,6 @@ training.
 Lean: statements generated into `formal/TensorEngine/Generated/AttentionLimit.lean`; proofs in
 `formal/TensorEngine/Proofs/AttentionLimit.lean` (lemmas under `formal/TensorEngine/Proofs/AttentionLimit/`).
 
-
 The network (`Programs.AttnNet`): S fixed positions, fixed token representations H_p = Σ_c x_pc u_c (u_c iid N(0, 1)^n
 columns of the embedding; frozen, not trained), one causal head, n x n matrices W_Q, W_K, W_V, W_O with iid N(0, 1)
 entries, the muP forward `Ops.linear (1/√n)`, scores `Ops.contract (1/n)` (the 1/d attention scaling), `Ops.causalSoftmax`,

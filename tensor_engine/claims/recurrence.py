@@ -223,7 +223,7 @@ DELTA_RULE_SHARED_PROJECTION = Claim(
                "`_read_moment`, Lean-only): W_k independent of W_v with covariances delta_ab sigma^2 / "
                "d, state E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w (C = Gram / d), read with an independent query "
                "E[o_j^2] = n sigma_q^2 sigma_k^2 sigma_v^2 w^T (C o C) w, and w^T (C o C) w >= (sum w)^2 / d for any "
-               "weights (erasing or decayed scans not covered). Refereed on paper, not proved here: i.i.d. unit "
+               "weights (erasing or decayed scans not covered). Proved on paper, not formalised: i.i.d. unit "
                "inputs of "
                "second moment M give E[w^T (C o C) w] = H2 + tr(M^2) (H1^2 - H2) (H1, H2 the weights' sum and sum of "
                "squares), (1 - 1/d) H2 + H1^2 / d on the sphere."),

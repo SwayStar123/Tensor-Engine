@@ -3,8 +3,7 @@
 Lean: statements generated into `formal/TensorEngine/Generated/ErfBridge.lean`; proofs in
 `formal/TensorEngine/Proofs/ErfBridge.lean` (lemmas under `formal/TensorEngine/Proofs/ErfBridge/`).
 
-
-The executable exact GELU is proved to be is x Phi(x) over the reals, where erf is the true one; on Float Lean's core
+The executable exact GELU is proved to be x Phi(x) over the reals, where erf is the true one; on Float Lean's core
 has no erf, so `Ops.floatErf` computes it (Maclaurin series on |t| < 1, Laplace's continued fraction on 1 <= |t| < 6,
 +-1 beyond). Float rounding is not proved for any op in this project, so the bridge proved here is the one that
 removes everything except rounding: the SAME algorithm (same 40 series terms, depth-300 continued fraction, branch

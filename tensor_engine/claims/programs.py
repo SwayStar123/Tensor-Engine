@@ -579,7 +579,8 @@ NETSOR_RANK_STABILITY_GENERAL = Claim(
                "(pseudo-Lipschitz φ), where y, f_i cover G-vars, inputs and other vectors. Proof: zero-pivot uses "
                "are exact (`Programs.GenX.exact_of_momentFree`), so their G-var relation holds at every limit row "
                "(master theorem on the squared residual, continuity), then `Programs.GenX.rowmap_surj`; a "
-               "continuous function vanishing a.e. on the limit rows vanishes on all. Z is Lean's (G3); "
+               "continuous function vanishing a.e. on the limit rows vanishes on all. Z is Lean's (Yang's Z: "
+               "`netsor_zdot_identification`); "
                "discontinuous y, f are not covered."),
     terms=(),
     lean_identity="""

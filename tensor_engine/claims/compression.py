@@ -2,7 +2,6 @@
 softmax with a learned sink slot (DeepSeek-V4's compressed attention and GPT-OSS's per-head sink; StreamingLLM's
 fixed-zero `Zero Sink` is its non-learned special case).
 
-
 Every claim here is about a softmax over a finite set of slots and what it is applied to:
 
 * a block softmax over n entries (``block_softmax_weights``, ``block_softmax_derivative``): the per-channel weights of

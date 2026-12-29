@@ -29,7 +29,7 @@ LINEAR_INIT_FORWARD = Claim(
                "a fixed x is the special case; the proof uses only the factorisation E[W_ij W_ij' x_j x_j'] = "
                "E[W_ij W_ij'] E[x_j x_j'] that this implies). Independence among the W_ij, their mean, and any "
                "structure of x across j are not needed. Then E[y_i^2] = k^2 s^2 sum_j E[x_j^2] (the special case of "
-               "fixed x and independent mean-zero W_ij, is the corollary `linear_init_forward_independent`). With "
+               "fixed x and independent mean-zero W_ij is the corollary `linear_init_forward_independent`). With "
                "n = N^f inputs of RMS N^x, s = N^sigma and k = N^factor, the output's scale exponent is "
                "sigma + f/2 + x + factor."),
     terms=((("sigma", F(1)), ("fan_in", F(1, 2)), ("x", F(1)), ("factor", F(1))),),

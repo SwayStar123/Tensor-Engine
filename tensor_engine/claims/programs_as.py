@@ -514,7 +514,8 @@ NETSOR_ASRANKSTAB_BRIDGE = Claim(
                "x̃^u is in the span of the earlier ones, its empirical pivot 0 a.s. for large n; then a.s. eventually "
                "-> in probability, and second Borel–Cantelli (`as_coupling`). (2) by induction over u: summable "
                "earlier pivots give summable, hence a.s., Gram convergence, the premise with C̊ = the limit Gram. "
-               "Z is Lean's (G3). Not vacuous beyond `DegMomentFree` and `NonDegenerateG`: "
+               "Z is Lean's (Yang's Z: `netsor_zdot_identification`). Not vacuous beyond `DegMomentFree` and "
+               "`NonDegenerateG`: "
                "`netsor_asrankstab_witness`."),
     terms=(),
     lean_identity="""

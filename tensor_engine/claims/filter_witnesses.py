@@ -1,5 +1,5 @@
-"""Witnesses refuting universal readings of the engine's response assumptions (an external derivation, reconciled
-with the engine). Lean: statements in `Generated/FilterWitnesses.lean`, proofs in
+"""Witnesses refuting universal readings of the engine's response assumptions.
+Lean: statements in `Generated/FilterWitnesses.lean`, proofs in
 `Proofs/FilterWitnesses.lean`."""
 from __future__ import annotations
 

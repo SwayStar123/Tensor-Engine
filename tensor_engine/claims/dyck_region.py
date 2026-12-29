@@ -49,7 +49,7 @@ DYCK_PRIMITIVE_BLOCK = Claim(
 
 DYCK_STRUCTURAL_PIVOT = Claim(
     name="dyck_structural_pivot",
-    used_by="No rule reads it: removing structural zero pivots under the reuse tracking (`dyck_reuse_region`)",
+    used_by="No rule reads it: removing structural zero pivots from a usage without shrinking its Dyck region",
     statement=(
         "A pivot u over earlier same-matrix, same-orientation uses B whose reads u contains. The "
         "eliminated usage keeps u with a zero gate, no reads and no readers, and every read of u becomes the reads of "

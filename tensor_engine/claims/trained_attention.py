@@ -15,9 +15,10 @@ The consistency with the finding that attention learns one step late in the muP 
 these theorems are UPPER bounds and assert no attainment; none of their hypotheses implies that the scores are nonzero
 after one step.
 
-A GAUSSIAN witness (`trained_attention_gaussian_witness`: independent Gaussian init arrays with
-nonzero attention weights, nonzero Adam history on every matrix) and the probability of the norm-input lower-bound event
-(`trained_attention_lower_event`): the embedding's chi-square lower tail and the residual sum's non-cancellation.
+A GAUSSIAN witness is proved (`trained_attention_gaussian_witness`: independent Gaussian init arrays with
+nonzero attention weights, nonzero Adam history on every matrix), and so is the probability of the norm-input
+lower-bound event (`trained_attention_lower_event`): the embedding's chi-square lower tail and the residual sum's
+non-cancellation.
 Both are stated for ANY number T >= 2 of distinct tokens and H >= 2 heads (the shape `Gw.Cfg`): the
 claim `fZ` is then proved at its common part's size 1/T (the T embedding columns are near-orthogonal and the attention
 weights at most e^2 / T on the score event), with constants independent of T, and the probability of the event is bounded
@@ -315,17 +316,19 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
     bounds=Bounds.UPPER,
     used_by=("solve.evaluate on the behaviour dump's `attn_plain` (heads growing at a fixed head_dim, `Attn.ops`) + Adam: "
              "no gradient independence, no assumed actions; conditional on N-independent per-head bounds that fail "
-             "at growing heads, so it does not verify the rule, which reads head averages instead"),
+             "at growing heads (on paper, not formalised), so it does not verify the rule, which reads head averages "
+             "instead"),
     statement=(_ATTN_STATEMENT + "Head structure: heads H ~ N^(width 1) at fixed head_dim (D ~ N^0), kappa ~ N^0 "
                "(`derive_for`: factor 1), contraction aligned gain 1. For a growing number of heads the per-head "
                "conditions `HeadSup` (no head carries more than beta times the average share of q, k, v and of their "
                "changes) and the uniform bounds M0, M1 on |S|, |dS| are HYPOTHESES (`RandHyps.head`, `hM0`, `hM1`) "
                "with constants independent of N. They are stronger than the engine's premise, which bounds only "
-               "head averages, and they fail at growing heads: at Gaussian init the max |S| over heads grows like "
-               "ln H / sqrt D, so the event has probability -> 0 (under canonical-rate SGD the trained maxima are bounded by "
-               "ln^3 H and ln^5 H after one and two steps, attained in particular examples; S = 2 positions improve the "
-               "first-step power to 2 and identical tokens have zero score change) and the theorem does not certify the rule; restating them "
-               "as polylog-in-H bounds is open. They are not implied by the operator-norm event "
+               "head averages, and they fail at growing heads (on paper, not formalised): at Gaussian init the max |S| "
+               "over heads grows like ln H / sqrt D, so the event has probability -> 0 (under canonical-rate SGD the "
+               "trained maxima are bounded by ln^3 H and ln^5 H after one and two steps, attained in particular "
+               "examples; S = 2 positions improve the first-step power to 2 and identical tokens have zero score "
+               "change; also on paper only) and the theorem does not certify the rule; restating them as polylog-in-H "
+               "bounds is open. They are not implied by the operator-norm event "
                "(`trained_attention_heads_finding`); numerically the engine's exponents hold up to logarithmic "
                "factors (tests/test_claims_trained_attention.py). Conclusion: "
                "`Realised`, `BaseFwd` and `ChangeR` for every tensor of the evaluation of `Attn.ops`. " + _NOT_COVERED),
@@ -347,15 +350,17 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
 RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
     name="rule_model_attn_plain_adam_trained_natural",
     bounds=Bounds.UPPER,
-    used_by=("the natural form of `rule_model_attn_plain_adam_trained` (heads growing, Adam and Gaussian init): `Cond` "
-             "derived, the N-independent per-head bounds still hypotheses, which fail at growing heads"),
+    used_by=("the natural form of `rule_model_attn_plain_adam_trained` (heads growing, Adam and Gaussian init): "
+             "`Cond` derived, the N-independent per-head bounds still hypotheses, which fail at growing heads (on paper, "
+             "not formalised)"),
     statement=(_SEMANTICS + " " + _QUANTITIES + " As `rule_model_attn_plain_adam_trained` with `Cond` DERIVED as in "
                "`rule_model_attn_hd_adam_trained_natural` (`AdamNet`, `GaussInit`, `Struct`, E a measurable event inside "
                "the operator-norm event of the six init matrices and the lower-bound event): the operator-norm, "
                "entry-bound and gain hypotheses follow; what remains for the heads-growing block beyond the "
                "base-point claims is the per-head conditions `HeadSup` on E and the uniform bounds M0, M1 on |S|, "
                "|dS|, with N-independent constants (stronger than the engine's head averages and failing at "
-               "growing heads: the event has probability -> 0; `trained_attention_heads_finding`: not implied by the "
+               "growing heads, on paper, not formalised: the event has probability -> 0; "
+               "`trained_attention_heads_finding`: not implied by the "
                "operator-norm event). " + _NOT_COVERED),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
@@ -543,8 +548,9 @@ TRAINED_ATTENTION_LOWER_EVENT = Claim(
                "it: E <h, o>^2 = N^-1 E[|h|^2 |Z|^2] <= T d^3 / N^2 EXACTLY (`trained_attention_glin`, used twice: W_o's "
                "array, and W_v's array for E[(h_i v_(s,j))^2] <= d/N, with Z_j^2 <= sum_s v_(s,j)^2 by Jensen); Markov; "
                "(4) the score event's complement: P(|S| > 1) <= E S^2 <= kappa^2 D d^2 / N^2 per head and key (Markov on "
-               "the CLT second moment), union over the H T pairs. No operator-norm bound enters (3) or (4), so the constants "
-               "are the true ones up to small factors (bound had 2^20 and crossed 1/2 only at N ~ 2^24). The "
+               "the CLT second moment), union over the H T pairs. No operator-norm bound enters (3) or (4), so the "
+               "constants are the true ones up to small factors (an earlier, looser bound, constant 2^20, crossed 1/2 "
+               "only at N ~ 2^24). The "
                "bound tends to 0, and it is at most 1/2 for all N >= (5/2) T H (22 + (5/4) H^2) (a Lean theorem): P(E_N) >= 1/2 "
                "from N = 270 for T = H = 2, 540 for T = 4, H = 2, 1080 for T = 8, H = 2, 2160 for T = 16, H = 2, 1680 for "
                "T = H = 4. The formula itself crosses 1/2 earlier, at N = 201, 400, 798, 1595 and 1182 for the same shapes "

@@ -240,7 +240,7 @@ TRANSFORMER_ADAM_LIMIT = Claim(
              "the shipped Adam finite and width-independent from the network's own initialization (the upper side, "
              "ε > 0 assumed; Θ(1) needs the lower side); `transformer_adam_limit_program` transported to the "
              "network's iid init"),
-    statement=("Probabilistic (`Programs.Transformer.LimitStatement`, G1). Under " + _REG + ", for every L, H, S, d, O, "
+    statement=("Probabilistic (`Programs.Transformer.LimitStatement`). Under " + _REG + ", for every L, H, S, d, O, "
                "inputs and loss, for the network of `transformer_adam_executed` from its own initialization "
                "(embedding, matrices and readout iid N(0, 1), gains 1, zero Adam moments): at every step t the "
                "outputs, every layer's and head's scores and attention weights, ms of the stream and ms of every "
@@ -343,7 +343,7 @@ TRANSFORMER_ADAM_FEATURE_LEARNING = Claim(
              "side of Θ(1) at the witness, only below a non-constructive base lr η₀ that depends on T and the whole "
              "config, for W_O, W_V, W_down, W_up, E, γ_A (when H ≥ 1), γ_M, γ_F and R; not W_Q / W_K "
              "(`transformer_adam_qk_step1_law`), not the depth exponents"),
-    statement=("Probabilistic (`FeatureLearningStatement`, G2). At the witness (`Witness`: orthonormal inputs, act "
+    statement=("Probabilistic (`FeatureLearningStatement`). At the witness (`Witness`: orthonormal inputs, act "
                "gelu or tanh, a loss whose derivative is Lipschitz and nonzero at f = 0 (squared or logistic with a "
                "nonzero label, softmax cross-entropy with y_po ≠ 1/O somewhere: `Loss.squared`, `Loss.logistic`, "
                "`Loss.ce`), c₀ ≠ 0, ε_norm > 0, 0 ≤ β₁ < 1, "
@@ -379,7 +379,7 @@ TRANSFORMER_ADAM_QK_STEP1_LAW = Claim(
              "normalised update is ~ C/(ε₀√n) with C = O(1) (the L in ε cancels the residual factor c₀/L), so the "
              "limit binds only for n ≳ (C/ε₀)², astronomical at the default ε₀ = 1e-12; at practical widths the step-1"
              " update is plausibly sign-like"),
-    statement=("Probabilistic (`QKStep1Statement`, G3). `transformer_adam_qk_step1` for the network's own iid "
+    statement=("Probabilistic (`QKStep1Statement`). `transformer_adam_qk_step1` for the network's own iid "
                "initialization (embedding, matrices and readout iid N(0, 1), gains 1, zero Adam moments): under "
                + _REG + ", every L, H, S, d, O, inputs and loss, every lr, layer l and head h, Σ_p ms of the step-1 "
                "own updates of W_Q^{lh} and W_K^{lh} → 0, the step-1 scores → 0 and the step-1 attention weights → "

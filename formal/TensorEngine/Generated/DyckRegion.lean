@@ -25,7 +25,7 @@ def dyck_primitive_block_identity : Prop :=
       ∀ n : PosProfile C, T.monomial U n = (((zs ++ [b]).map v).map fun j => U.edgeRatio j n).prod
 
 /-- A pivot u over earlier same-matrix, same-orientation uses B whose reads u contains. The eliminated usage keeps u with a zero gate, no reads and no readers, and every read of u becomes the reads of B. Every refocusing tree of the eliminated usage maps to one of the original with the same monomial (a block-mate `Sim` u standing in for u), so the original's Dyck region lies in the eliminated one's. If u's gate is the combination sum c_a gate_a of B's gates, then at every width, convention and matrix draw the original's G-var u is sum c_a g^a, and the eliminated run equals it in every other G-var and is zero at u. If the gates depend only on the reads, so do the eliminated gates.
-    Used by: No rule reads it: removing structural zero pivots under the reuse tracking (`dyck_reuse_region`). -/
+    Used by: No rule reads it: removing structural zero pivots from a usage without shrinking its Dyck region. -/
 def dyck_structural_pivot_identity : Prop :=
   ∀ {C : Type} {M : ℕ} [Fintype C] [DecidableEq C] [Nonempty C] (U : Usage C M 0) (u : ℕ) (B : Finset ℕ)
       (c : ℕ → ℝ) (h : U.Pivot u B),

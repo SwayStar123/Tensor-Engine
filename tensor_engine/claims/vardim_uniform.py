@@ -39,7 +39,8 @@ TAIL_MOMENTS = Claim(
     used_by=_USED,
     statement=(
         "A nonnegative measurable V on a probability space with P(V > K + s) <= e^(-s^2/8) for all s >= 0 satisfies "
-        "||c + V||_(L^2a) <= c + K + 2 sqrt(2a) for every integer a >= 1 and c >= 0 (c = 0, 1 are the cases used). Abstract in "
+        "||c + V||_(L^2a) <= c + K + 2 sqrt(2a) for every integer a >= 1 and c >= 0 (c = 0, 1 are the cases used). "
+        "Abstract in "
         "V; instantiated for V = opNormMax by operator_norm_moments."),
     terms=(),
     lean_identity="""

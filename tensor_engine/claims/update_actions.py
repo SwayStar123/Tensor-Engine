@@ -7,7 +7,6 @@ Lean: statements generated into `formal/TensorEngine/Generated/UpdateActions.lea
 `StepBound` (`step_bound`: the Cauchy-Schwarz constant of a filter over a second moment), `Actions` (the `actions` field of `LinLayer.Claims` from operator-norm bounds), `Entries`, `Adam`, `Muon`, `Sgd`,
 `SignCoherence`, `Statements` (the layer-level statements, as named Props)).
 
-
 The rule-level verification (`Proofs/RuleCheck/`) discharges a linear layer's per-op
 hypotheses from proven claims except the `actions` field of `LinLayer.Claims` (Proofs/RuleCheck/LinkNode.lean): the
 step dW acting on the layer's input X and on the shared change, and the grown part G (the sum of the past steps)
