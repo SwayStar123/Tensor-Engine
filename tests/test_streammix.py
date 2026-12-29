@@ -317,6 +317,27 @@ def test_extended_floors_reach_the_constant_reader_and_diagnostics(kind, ratio):
     assert _smallest_ratio(op, [([row], None, step.ctx)]) == (ratio, 1, 0)
 
 
+def test_clamp_evidence_and_adjoint_use_the_executed_threshold():
+    from types import SimpleNamespace
+    from tensor_engine.defn import diff, run, term
+    from tensor_engine.validate import _evidence, _smallest_ratio
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    op = g.norm(x, "norm", gain=False, kind="l2", clamp=True, eps=Fraction(1, 10)).producer
+    rows = torch.tensor([[[.05, 0.], [.1, 0.], [.2, 0.]]], dtype=torch.float64, requires_grad=True)
+    ctx = SimpleNamespace(dtype=rows.dtype)
+    actual, = torch.autograd.grad(of(op).run(op, [rows], None, ctx).sum(), rows)
+    adjoint = diff.adjoint(of(op).defn(op))[0]
+    predicted = run.interpret(term.Defn(adjoint), op, [rows], None, ctx, seed=torch.ones_like(rows))
+    assert torch.equal(actual, predicted)
+    tie = rows[:, 1:2].detach()
+    assert _smallest_ratio(op, [([tie], None, ctx)]) == (1., 1, 0)
+    evidence = _evidence(g, {"x": [tie]})
+    assert "norm" not in evidence.above_eps(g) and "norm" not in evidence.on_branch(g)
+
+
 def test_duplicate_affine_operand_refuses_at_the_owner():
     from tensor_engine.defn import fold
 

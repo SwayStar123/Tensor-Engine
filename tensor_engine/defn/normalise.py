@@ -290,7 +290,7 @@ def measure(r, op, xs, w, ctx):
             g = g - g.mean(ds, keepdim=True)
         return (torch.sum if r.summed else torch.mean)(g.square(), ds, keepdim=True)
 
-    return per_group(x, axes, split, reduce), float(r.against(op)), floor
+    return per_group(x, axes, split, reduce), float(r.floor) * float(r.floor) if r.clamp else float(r.against(op)), floor
 
 
 def grouping(r, x):
