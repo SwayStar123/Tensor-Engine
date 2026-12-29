@@ -2,14 +2,14 @@
    `Core/TermEval`'s term of the op) to a NETSOR⊤+ program: one recursion over the term's nodes per op forward, one
    reverse sweep per op backward mirroring `Valued.cotangents`. A node compiles to a row over the program's width (its
    value n^x times an `Expr` at its width coordinate), a constant (n^x times an `Expr`), a parameter leaf a contraction
-   reads, a fixed input or the readout; anything else is refused with a reason. The exponent x tracks the powers
+   reads, a finite family, a fixed input or the readout; anything else is refused with a reason. The exponent x tracks the powers
    of n a node's value carries apart from its row (init scales, factors, sums over the width); every row the program
    keeps carries none. The passes run twice: once adding the program's entries as they are met (`Entries.build`), then
    reading them from the built program alone (`Entries.lookup`), which the proofs read; the program's shape checks
    (`Prog.shaped`, `Prog.steps`) follow. Trusted op fields besides the term: `law` (a parameter's start: `zero`,
    `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `constStart` (the declared constant per unit
    scale for `const`), `factorBase` and `factorNorm` (factor scalar and normalizing count),
-   `vd` (each term label's size), and `lossLaw`,
+   `vl` (physical layouts), `vs` (shape factors), `vd` (each term label's size), and `lossLaw`,
    `lossDim` (`lossLaw`). Proofs: `Proofs/Core/NetsorProg.lean`, `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
 import TensorEngine.Core.NetsorIntern
 
@@ -144,9 +144,10 @@ def packFault (name : String) (physical digits : Option PackSize) : Option Refus
   | some a, some b => if a = b then none else some s!"{name}: packed extent differs from its factors"
   | _, _ => some s!"{name}: unknown packed extent or factor"
 
-/-- A term label's role: one example at one position (`unit`), the program's width, or a fixed feature size. -/
+/-- The selected example and position (`unit`), the growing feature dimension (`width`),
+    a selected input or loss feature (`fixed`), or an internal finite family of scalars (`band`). -/
 inductive Ax
-  | unit | width | fixed
+  | unit | width | fixed | band
 deriving DecidableEq, Repr
 
 /-- Select a candidate width from rate-one feature dimensions. Only `widthOnly` checks the other sizes. -/
@@ -211,15 +212,41 @@ def packedAxis (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) (
       if r = some 0 then some .fixed else if D = c.axis ∧ r = some 1 then some .width else none
     | _, _ => none
 
-def axes (t : Valued) (raw : Nat → Option Ax) : Prepared (Nat → Option Ax) :=
+/-- The reference count is exact for a label fixed on this solve. -/
+def countOf (t : Valued) (l : Nat) := (labelOf t.term l).base
+
+/-- Reserve only the loss output coordinates and actual external-input axes.
+    A graph input on one label cannot reclassify another input's label. -/
+def boundary (made : String → Bool) (terminal : Bool) (g : GOp) (t : Valued) : Array Bool :=
+  let mark := fun (a : Array Bool) (ls : List Nat) => ls.foldl (fun b l => b.setIfInBounds l true) a
+  let a := Array.replicate t.term.labels.size false
+  let a := if terminal then mark a (t.labelsOf t.term.root) else a
+  let ins := g.ins.toArray
+  t.term.nodes.foldl (fun a nd => match nd with
+    | .input k ls => if ins[k]?.any (!made ·) then mark a ls else a
+    | _ => a) a
+
+abbrev Axes := GOp → Valued → Prepared (Nat → Option Ax)
+
+/-- Compute the boundary flags and the label table once per term. The prepared
+    wrapper prevents partial application from rebuilding the table at each query. -/
+def labelTable (c : Cert) (D : String) (made frontier : String → Bool) (g : GOp) (t : Valued) :
+    Prepared (Nat → Option Ax) :=
+  let edges := boundary made (g.loss || frontier g.out) g t
+  let raw := roles c g D t
   let uses := occurrences t
-  let table := (Array.range t.term.labels.size).map
-    (packedAxis t raw uses (companions t raw uses).read (packable t))
+  let pack := packedAxis t raw uses (companions t raw uses).read (packable t)
+  let table := (Array.range t.term.labels.size).map fun l =>
+    if pack l == some .fixed && !(edges[l]?.getD false) then some Ax.band else pack l
   ⟨fun l => table.getD l none⟩
 
-@[macro_inline] def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) : Nat → Option Ax :=
-  let raw := roles c g D t
-  (axes t raw).read
+/-- All input-boundary and loss-frontier queries in the two sweeps share these indices. -/
+def axes (c : Cert) (D : String) : Prepared Axes :=
+  let made := members (c.ops.map GOp.out)
+  let frontier := members ((c.ops.filter GOp.loss).flatMap GOp.ins)
+  ⟨labelTable c D made frontier⟩
+
+abbrev axOf (c : Cert) (g : GOp) (D : String) (t : Valued) := ((axes c D).read g t).read
 
 /-- All optional exponent fields of `OpInfo` except the shape product `over` below.
     In the rule protocol `_` means no declaration, not an unknown count as in `vd`. -/
@@ -245,9 +272,8 @@ def shapeRate (c : Cert) (width : List String) (shape : String) : Option Rat := 
 
 /-- Projected tensor and parameter sizes and reduction domain, paired with the rates of
     their original factors (`vs`). Only a width reduction can have a growing `over`. -/
-def replayShapes (c : Cert) (D : String) (g : GOp) (t : Valued) (op : OpInfo) :
-    List (String × Exp × Option Rat) :=
-  let ax := axOf c g D t
+def replayShapes (c : Cert) (D : String) (g : GOp) (t : Valued) (op : OpInfo)
+    (ax : Nat → Option Ax) : List (String × Exp × Option Rat) :=
   let widthDim := fun l => match ax l, (labelOf t.term l).extent with
     | some .width, .dim d => (Protocol.pctDecode d).toOption
     | _, _ => none
@@ -276,22 +302,56 @@ def labelName (lab : Label) : String :=
   | .key, _ => "key"
   | .entries, _ => "entries"
 
+/-- The box sums in `Valued.send` for tensor cotangents. Like a leaf, a
+    scalar reduction of a literal sends nothing to any tensor input. The
+    reduction's own axes are still checked by `sumAxes`. -/
+def scatterAxes (t : Valued) (domain args : List Nat) : List Nat :=
+  args.flatMap fun a =>
+    let missing := domain.filter fun l => !(t.labelsOf a).contains l
+    match t.nd a with
+    | .leaf _ => []
+    | .red [] _ b _ => match t.nd b, t.val b with
+      | .leaf _, .lit _ => []
+      | _, _ => missing
+    | _ => missing
+
+/-- All labels summed by a value or its tensor VJP, including reverse broadcasts. -/
+def sumAxes (t : Valued) : Node → List Nat
+  | .red _ over .. => over
+  | .ein ls args =>
+    let over := t.summed ls args
+    over ++ scatterAxes t (ls ++ over) args
+  | .co ls _ args => scatterAxes t ls args
+  | _ => []
+
+/-- A fixed growth rate does not establish a singleton summation domain.
+    A one-position program cannot sum over other examples or positions. -/
+def sumFault (out : String) (t : Valued) (nd : Node) : Option Refusal :=
+  (sumAxes t nd).findSome? fun l =>
+    let lab := labelOf t.term l
+    match lab.sort with
+    | .batch | .position =>
+      if lab.extent = .lit 1 then none
+      else some s!"{out}: a sum over {labelName lab} label {l} without a proved singleton extent"
+    | _ => none
+
 /-- Check every label, including reduction domains, not just the coordinates surviving at the root. -/
-def opSizeFault (c : Cert) (D : String) (g : GOp) : Option Refusal :=
+def opSizeFault (c : Cert) (D : String) (plan : Axes) (g : GOp) : Option Refusal :=
   match termOf g with
   | none => some s!"{g.out}: no valued term"
   | some t =>
     let sizes := labelSizes g t
-    let ax := axOf c g D t
+    let ax := (plan g t).read
     ((packedSizes g t).findSome? fun (name, a, b) => packFault s!"{g.out}: {name}" a b) <|>
     ((List.range t.term.labels.size).findSome? fun l =>
       sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
         ((sizes.getD l none).map (Structure.rate c.weights)) (if ax l == some .width then 1 else 0)) <|>
+    t.term.nodes.toList.findSome? (sumFault g.out t) <|>
     match Protocol.opInfo g.fields with
     | .error why => some s!"{g.out}: unknown replay counts: {why}"
     | .ok op =>
       ((replayCounts op).findSome? fun (name, e) => sizeFault s!"{g.out}: {name}" (along c e)) <|>
-      (replayShapes c D g t op).findSome? fun (name, e, expected) =>
+      (replayShapes c D g t op ax).findSome? fun (name, e, expected) =>
         match expected with
         | none => some s!"{g.out}: unknown or inconsistent {name} shape"
         | some r => sizeFault s!"{g.out}: {name}" (along c e) r
@@ -304,7 +364,7 @@ def widthOnly (c : Cert) (D : String) : Option Refusal :=
   (match c.counts with
     | none => some "unknown graph counts"
     | some counts => counts.findSome? fun (name, e) => sizeFault name (e.map (Structure.rate c.weights))) <|>
-  c.ops.findSome? (opSizeFault c D)
+  c.ops.findSome? (opSizeFault c D (axes c D).read)
 
 /-- The one label of `ls` with role `r`, the rest units. -/
 def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
@@ -330,25 +390,63 @@ theorem indexedSources_eq (c : Cert) : (indexedSources c).read = source c := by
   simp only [indexedSources, he]
   rfl
 
-/-- A compiled node: a row over width label `w` (value n^x · `e` at coordinate `c w`), a constant (n^x · `e`), a
-    parameter leaf only a contraction reads, an input over fixed label `f`, or the readout over fixed label
-    `o` with base constant `k` (n^x · κ_k · (1/n) Σ_j u_{c o, j} · `e`_j, `u` the readout's rows). -/
+/-- A row or scalar carries an expression and a power of n. A finite family (`band`)
+    carries one scalar per coordinate. Only the loss readout (`ro`) seeds the reverse pass.
+    The other classes describe a parameter leaf or the selected external input. -/
 inductive Cls
   | row (w : Nat) (e : Expr) (x : Rat)
   | scal (e : Expr) (x : Rat)
   | param
   | sel (f : Nat)
   | ro (o k : Nat) (e : Expr) (x : Rat)
+  | band (o : Nat) (es : Array Expr) (x : Rat)
 deriving Inhabited, Repr
 
-/-- A node's cotangent: none yet, a row over `w` (n^x · `e`), a constant (n^x · `e`), or the readout's (n^x times the
-    loss gradient at the readout coordinate). -/
+/-- A cotangent of the corresponding shape and gauge. The loss readout uses
+    the loss gradient at its fixed coordinate instead of a stored expression. -/
 inductive Cot
   | zero
   | row (w : Nat) (e : Expr) (x : Rat)
   | scal (e : Expr) (x : Rat)
   | ro (x : Rat)
+  | band (o : Nat) (es : Array Expr) (x : Rat)
 deriving Inhabited, Repr
+
+/-- Op boundaries distinguish width rows from finite scalar families. A family's
+    cotangent is stored divided by n, like the loss gradient in the seed. -/
+inductive Port
+  | row (e : Expr)
+  | band (es : Array Expr)
+deriving Inhabited
+
+abbrev Wires := List (String × Port)
+
+def Port.row? : Port → Option Expr
+  | .row e => some e
+  | _ => none
+
+/-- Accumulate a tensor contribution. A mismatched shape or cardinality is not a sum. -/
+def Port.plus : Option Port → Port → Option Port
+  | none, e => some e
+  | some (.row d), .row e => some (.row (.add d e))
+  | some (.band ds), .band es =>
+    if ds.size == es.size then some (.band (ds.zipWith Expr.add es)) else none
+  | _, _ => none
+
+def Expr.scalarStep (e : Expr) (l r : Bool) : Bool := match e with
+  | .v _ | .g _ | .seed => false
+  | _ => l && r
+
+/-- Coordinate independence at fixed moment registers. -/
+def Expr.scalar := Expr.fold true scalarStep
+
+def Port.coordinates : Port → List Expr
+  | .row _ => []
+  | .band es => es.toList
+
+/-- One memo per pass, shared by every finite coordinate and every map prefix. -/
+def scalarPorts (w : Wires) : Bool :=
+  (Expr.batch true Expr.scalarStep id (fun _ x => x) (w.flatMap (·.2.coordinates))).all id
 
 /-- Where the passes get an entry's index in the program (a base constant's, a vector's, a matrix's, an
     instruction's): the build adds an entry it lacks, the check reads the program it is given. -/
@@ -356,6 +454,8 @@ structure Entries (m : Type → Type) where
   const : String → m Nat
   /-- A vector's index from its parameter, its op's output, and whether it starts at zero. -/
   vec : String → String → Bool → m Nat
+  /-- First index of a block of d Gaussian vectors with the same scale. -/
+  block : String → String → Nat → m Nat
   mat : String → m Nat
   emit : Instr → m Nat
   /-- Parameter `q` is the readout's zero bias. -/
@@ -370,11 +470,141 @@ def idxIn {α : Type} [DecidableEq α] (l : List α) (x : α) : Except Refusal N
   | some i => pure i
   | none => throw "an entry the program lacks"
 
+/-- Bucket once, preserving the first occurrence even in a block with many identical names. -/
+def firstSlot (ps : List String) : Prepared (String → Option Nat) :=
+  let n := ps.length
+  let a := buckets Prod.fst n ps.zipIdx
+  ⟨fun p => ((a[bucket n p]?.getD []).find? (·.1 == p)).map Prod.snd⟩
+
+theorem firstSlot_eq (ps : List String) : (firstSlot ps).read = ps.idxOf? := by
+  funext p
+  simp only [firstSlot, buckets_get, Option.getD_some, List.find?_filter, List.idxOf?,
+    List.findIdx?_eq_fst_find?_zipIdx]
+  congr 2
+  funext x
+  rcases x with ⟨q,j⟩
+  by_cases h : q = p <;> simp [h]
+
+/-- A batch/position coordinate is common to the batch, has an exact length,
+    or is the same axis of the same upstream tensor. Equal growth is not an extent. -/
+inductive PhysicalAxis
+  | batch
+  | fixed (length : Nat)
+  | source (tensor : String) (slot : Nat)
+  | traced (tensor : String) (slot base : Nat) (scale : Exp)
+deriving DecidableEq, Repr
+
+abbrev Domain := List PhysicalAxis
+abbrev Domains := String → Option Domain
+
+def retained (t : Valued) (ls : List Nat) : List Nat :=
+  ls.filter fun l => match (labelOf t.term l).sort with
+    | .batch | .position => true
+    | _ => false
+
+/-- Interpret the physical source at a position slot. A monomial alone supplies
+    no length: use its producer's checked axis or a distinct input coordinate.
+    A traced base length is constant only for an unscaled count. -/
+def positionAxis (u : String) (prev : Option Domain) (i : Nat) (s : String) : Option PhysicalAxis := do
+  match s.splitOn ":" with
+  | ["n", n] => return .fixed (← n.toNat?)
+  | ["i", name, slot, n, size] =>
+    let j ← slot.toNat?
+    let d ← n.toNat?
+    let rate ← (rawMono (← (Protocol.pctDecode size).toOption)).toOption
+    if rate.isEmpty then return .fixed d
+    return .traced (← (Protocol.pctDecode name).toOption) j d rate
+  | ["m"] => return (prev.bind (·[i]?)).getD (.source u i)
+  | _ => none
+
+def PhysicalAxis.fits (a : PhysicalAxis) (lab : Label) : Bool :=
+  let role := match a with
+    | .batch => lab.sort == .batch
+    | _ => lab.sort == .position
+  role && match lab.extent with
+    | .lit n => match a with
+      | .fixed d => n == (d : Int)
+      | _ => false
+    | _ => true
+
+/-- Bind an input node's labels to its own physical layout (`vl`), in storage
+    order. Only an already checked producer can supply an unrecorded layout.
+    Require one physical axis per label; do not flatten position runs. -/
+def operandDomain (t : Valued) (u : String) (prev : Option Domain) (ls : List Nat) (raw : Option String) :
+    Option Domain := do
+  let kept := retained t ls
+  if kept.isEmpty then return []
+  let s ← raw
+  let ds ← if s == "-" then prev else do
+    let shape := s.splitOn "|"
+    guard (shape.length == ls.length)
+    let mut ds := #[]
+    for (l, cell) in ls.zip shape do
+      match (labelOf t.term l).sort with
+      | .batch =>
+        guard (cell == "b")
+        ds := ds.push PhysicalAxis.batch
+      | .position => ds := ds.push (← positionAxis u prev ds.size cell)
+      | _ => guard (cell == "f")
+    pure ds.toList
+  guard (ds.length == kept.length && (ds.zip kept).all fun (a, l) => a.fits (labelOf t.term l))
+  return ds
+
+def layouts (g : GOp) : Array String :=
+  ((Protocol.str g.fields "vl" "_").splitOn ";").toArray
+
+/-- Propose one domain per produced tensor in topological order. Only the
+    all-input check below can validate a proposal. -/
+def domainTable (c : Cert) : Prepared Domains :=
+  let slots := (firstSlot (c.ops.map GOp.out)).read
+  let read := fun (ds : Array Domain) (u : String) => (slots u).bind (ds[·]?)
+  let table := c.ops.foldl (fun ds g =>
+    let ins := g.ins.toArray
+    let dims := layouts g
+    let proposed := (termOf g).bind fun t => t.term.nodes.toList.findSome? fun nd => do
+      let .input k ls := nd | none
+      let u ← ins[k]?
+      operandDomain t u (read ds u) ls dims[k]?
+    ds.push (proposed.getD [])) #[]
+  ⟨read table⟩
+
+/-- Unit labels not explicitly summed must actually have the same physical
+    extent on every operand. A literal may have singleton digits but cannot enlarge a domain. -/
+def sameDomains (table : Domains) (g : GOp) (t : Valued) (d : Domain) : Bool :=
+  let ins := g.ins.toArray
+  let dims := layouts g
+  let root := retained t (t.labelsOf t.term.root)
+  (List.range t.term.nodes.size).all fun j => match t.nd j with
+    | .input k ls => ins[k]?.any fun u =>
+      let prev := table u
+      retained t ls == root && prev.all (fun ds => decide (ds = d)) &&
+        decide (operandDomain t u prev ls dims[k]? = some d)
+    | .leaf ls => (retained t ls).all fun l =>
+      (labelOf t.term l).extent == .lit 1 && match t.val j with | .lit _ => true | _ => false
+    | _ => true
+
+def domainFault (c : Cert) : Option Refusal :=
+  let table := (domainTable c).read
+  c.ops.findSome? fun g =>
+    if (termOf g).any fun t => (table g.out).any (sameDomains table g t) then none
+    else some s!"{g.out}: unequal or unknown physical batch/position domains; no summed broadcast VJP"
+
+/-- Read back every slot of the requested Gaussian block from the final vector array. -/
+def blockReader (p : Prog) : Prepared (String → String → Nat → Except Refusal Nat) :=
+  let first := (firstSlot p.vecs).read
+  let zero := members p.zvecs
+  let vecs := p.vecs.toArray
+  ⟨fun q _ d => do
+    let why := s!"{q}: no block of {d} Gaussian vectors"
+    let some j := first q | throw why
+    if !zero q && (List.range d).all (fun r => vecs[j + r]? == some q) then pure j else throw why⟩
+
 /-- The check: every index read from `p`, nothing added. -/
 def Entries.lookup (p : Prog) : Entries (Except Refusal) where
   const := idxIn p.params
   vec q _ z := if p.zvecs.contains q == z then idxIn p.vecs q
     else throw s!"{q}: its init law {if z then "zero" else "gaussian"} is not the program's"
+  block := (blockReader p).read
   mat := idxIn p.mats
   emit := idxIn p.instrs
   bias q := if p.rbias == some q then pure () else throw s!"{q}: not the program's readout bias"
@@ -387,8 +617,10 @@ structure Draft where
   prog : Prog
   ins : Array Instr
   token : Intern.Token ins.toList
+  vecs : Array String
+  blocks : Dag.Tree (List (String × Nat × Nat × Bool))
 
-def Draft.start : Draft := ⟨{}, #[], Intern.empty⟩
+def Draft.start : Draft := ⟨{}, #[], Intern.empty, #[], .empty⟩
 
 abbrev BM := StateT Draft (Except Refusal)
 
@@ -407,7 +639,7 @@ def Draft.emit (d : Draft) (i : Instr) : Nat × Draft :=
   | some j => (j, {d with token := t})
   | none =>
     let t' := Intern.push t i (pos.property.symm.trans h)
-    (d.ins.size, ⟨d.prog, d.ins.push i, by simpa only [Array.toList_push] using t'⟩)
+    (d.ins.size, ⟨d.prog, d.ins.push i, by simpa only [Array.toList_push] using t', d.vecs, d.blocks⟩)
 
 theorem Draft.emit_eq (d : Draft) (i : Instr) :
     (d.emit i).1 = (Intern.first d.ins.toList i).getD d.ins.size ∧
@@ -417,13 +649,27 @@ theorem Draft.emit_eq (d : Draft) (i : Instr) :
   obtain ⟨⟨j,h⟩,t⟩ := a
   cases j <;> simp [← h]
 
+/-- Register both single vectors and blocks by parameter. Names in the same hash
+    bucket are compared in full. Reuse requires the same cardinality and zero mask.
+    Replay independently checks all returned indices against the frozen vector list. -/
+def BM.columns (q out : String) (n : Nat) (zero : Bool) : BM Nat := fun d =>
+  let key := (hash q).toNat
+  let entries := (d.blocks.get key).getD []
+  match entries.lookup q with
+  | some (j, m, z) =>
+    if n == m && z == zero then .ok (j, d) else .error s!"{q}: inconsistent initial vector block"
+  | none =>
+    let j := d.vecs.size
+    let prog := {d.prog with vecOut := (q, out) :: d.prog.vecOut,
+                             zvecs := if zero then q :: d.prog.zvecs else d.prog.zvecs}
+    let blocks := d.blocks.put ((q, j, n, zero) :: entries) key
+    .ok (j, {d with prog, blocks, vecs := d.vecs ++ Array.replicate n q})
+
 /-- The build: a missing entry appended. -/
 def Entries.build : Entries BM where
   const q := BM.find (·.params) (fun p => { p with params := p.params ++ [q] }) q
-  vec q out z := BM.find (·.vecs)
-    (fun p => { p with vecs := p.vecs ++ [q], vecOut := p.vecOut ++ [(q, out)],
-                       zvecs := p.zvecs ++ if z then [q] else [] })
-    q
+  vec q out z := BM.columns q out 1 z
+  block q out n := BM.columns q out n false
   mat q := BM.find (·.mats) (fun p => { p with mats := p.mats ++ [q] }) q
   emit i := modifyGet (·.emit i)
   bias q := modify fun d => {d with prog := {d.prog with rbias := some q}}
@@ -521,8 +767,23 @@ def joinedIndexed (summed labels : List Nat) : Bool :=
   apply Bool.eq_iff_iff.mpr
   simp [List.all_eq_true, buckets_get]
 
+/-- Moments against Gaussian rows; also the transpose of a finite fan-in.
+    For a fresh centred row independent of the operand, the limit is exactly zero:
+    at nondegenerate RMS the finite value fluctuates on the n⁻¹ᐟ² scale. This is
+    not a gate certificate. Downstream marks still require gauge and support checks. -/
+def analyse (d j k : Nat) (e : Expr) : m (Array Expr) := do
+  let xs ← (List.range d).mapM fun r => do
+    let i ← E.emit (.moment (.mul (.v (j + r)) e))
+    pure (Expr.mul (.c k) (.mom i))
+  pure xs.toArray
+
+/-- The transpose map from coefficients to a width row. -/
+def synthesise (j k : Nat) (es : Array Expr) : Expr :=
+  .mul (.c k) ((List.finRange es.size).foldr
+    (fun (r : Fin es.size) acc => .add (.mul (.v (j + r.val)) es[r]) acc) (.lit 0))
+
 /-- Contraction `ls` of a row `e` (`x`, width `w`) with matrix leaf `lf` (labels fan-out, fan-in): a G-var (a square
-    matrix contracted on its fan-in) or the readout (fan-out fixed). -/
+    matrix contracted on its fan-in), a finite family of moments, or the loss readout. -/
 def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
   let q ← liftE C.param
   if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
@@ -542,6 +803,12 @@ def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
       pure (.row b (.g j) (x + s + 1/2))
     else if C.ax b == some .fixed && oneOf C.ax .fixed ls == some b then
       pure (.ro b (← E.const q) e (x + (← liftE (sigma C.c C.g q)) + 1))
+    else if C.ax b == some .band && oneOf C.ax .band ls == some b then
+      let d := countOf C.t b
+      if d == 0 then throw s!"{C.g.out}: an internal moment needs a declared fixed fan-out"
+      let s ← liftE (sigma C.c C.g q)
+      let es ← analyse E d (← E.block q C.g.out d) (← E.const q) e
+      pure (.band b es (x + s + 1))
     else throw s!"{C.g.out}: {q} has no single output row or readout"
   | _ => throw s!"{C.g.out}: {q} does not have two packed fans"
 
@@ -556,6 +823,15 @@ def einSel (ls args : List Nat) (lf f : Nat) : m Cls := do
     pure (.row w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out false))) (← liftE (sigma C.c C.g q)))
   | _, _ => throw s!"{C.g.out}: {q} is not an input layer"
 
+/-- A finite family contracts with Gaussian columns over its own label alone. -/
+def einBand (ls args : List Nat) (lf f : Nat) (es : Array Expr) (x : Rat) : m Cls := do
+  let q ← liftE C.param
+  let some w := oneOf C.ax .width ls | throw s!"{C.g.out}: no fixed-to-fixed matrix law"
+  if C.law != "gaussian" || C.t.labelsOf lf != [w, f] || C.t.summed ls args != [f] then
+    throw s!"{C.g.out}: expected Gaussian columns contracted over one fixed label"
+  pure (.row w (synthesise (← E.block q C.g.out es.size) (← E.const q) es)
+    (x + (← liftE (sigma C.c C.g q))))
+
 /-- The row or constant shape of a `co` node's operands: their width label, none if all constants. -/
 def shapeOf : List Cls → Except Refusal (Option Nat × List (Expr × Rat))
   | [] => pure (Option.none, [])
@@ -566,6 +842,7 @@ def shapeOf : List Cls → Except Refusal (Option Nat × List (Expr × Rat))
   | .scal e x :: cs => do
     let (w, es) ← shapeOf cs
     pure (w, (e, x) :: es)
+  | .band .. :: _ => throw "no multivariate finite-coordinate map and VJP law"
   | _ :: _ => throw "a map of a parameter, the input or the readout"
 
 /-- An `rsqrt` operand: node `a` is `s + q`, q a positive literal, `s` a non-negative exponent-0 row or constant. -/
@@ -610,6 +887,27 @@ def coRow (cs : Array Cls) (ls : List Nat) (f : Fn) (args : List Nat) : m Cls :=
     else throw s!"{C.g.out}: rsqrt off the O(1) gauge"
   | _, _ => throw s!"{C.g.out}: a map outside the program at its operands' gauges"
 
+/-- Unary maps with a continuous forward law and a VJP checked by the existing support pass. -/
+inductive Point
+  | kernel (k : Kernel)
+  | sigmoid
+
+/-- Reuse the kernel registry. Sigmoid additionally lowers to the tanh identity. -/
+def point (fn : String) : Option Point :=
+  match Kernel.ofName fn with
+  | some k => some (.kernel k)
+  | none => if fn == "sigmoid" then some .sigmoid else none
+
+def Point.apply (a : Expr) : Point → Expr
+  | .kernel k => .act k a
+  | .sigmoid => .mul (.lit (1/2)) (.add (.lit 1) (.act .tanh (.mul (.lit (1/2)) a)))
+
+def Point.pull (d a : Expr) : Point → Expr
+  | .kernel k => .vjp k d a
+  | .sigmoid =>
+    let s := Point.sigmoid.apply a
+    .mul (.mul d (.add (.lit 1) (.mul (.lit (-1)) s))) s
+
 /-- A `co` node's value: the catalogue map of its operands' rows and constants; the readout times a factor. -/
 def co (cs : Array Cls) (ls : List Nat) (fn : String) (args : List Nat) : m Cls := do
   let some f := Fn.ofName fn | throw s!"{C.g.out}: map {fn} outside the catalogue"
@@ -617,6 +915,15 @@ def co (cs : Array Cls) (ls : List Nat) (fn : String) (args : List Nat) : m Cls 
   | .mul, [.ro o k e x, .scal b y] | .mul, [.scal b y, .ro o k e x] =>
     if b.isLit 1 && oneOf C.ax .fixed ls == some o then pure (.ro o k e (x + y))
     else throw s!"{C.g.out}: the readout times a row or a broadcast"
+  | .mul, [.band o es x, .scal b y] | .mul, [.scal b y, .band o es x] =>
+    if b.isLit 1 && oneOf C.ax .band ls == some o then pure (.band o es (x + y))
+    else throw s!"{C.g.out}: a finite family times a non-unit factor or broadcast"
+  | _, [.band o es x] =>
+    match point fn with
+    | some a =>
+      if x == 0 && oneOf C.ax .band ls == some o then pure (.band o (es.map a.apply) 0)
+      else throw s!"{C.g.out}: a fixed map needs moment-scale inputs on one label"
+    | none => throw s!"{C.g.out}: no fixed-coordinate limit and VJP law for {fn}"
   | _, _ => C.coRow E cs ls f args
 
 /-- Node `n` is a mean (else a sum). -/
@@ -630,13 +937,17 @@ def isMax (n : Nat) : Bool := match C.t.val n with
   | _ => false
 
 /-- Node `n`, its operands compiled to `cs`, the forward rows `fw`. -/
-def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
+def node (fw : Wires) (cs : Array Cls) (n : Nat) : m Cls := do
   let ls := C.t.labelsOf n
   match C.t.nd n with
   | .input k _ =>
     let some u := C.read k | throw s!"{C.g.out}: no input {k}"
     match fw.lookup u, oneOf C.ax .width ls, oneOf C.ax .fixed ls with
-    | some e, some w, _ => pure (.row w e 0)
+    | some (.row e), some w, _ => pure (.row w e 0)
+    | some (.band es), _, _ =>
+      let some o := oneOf C.ax .band ls | throw s!"{C.g.out}: a finite input off its fixed label"
+      if es.size == countOf C.t o then pure (.band o es 0)
+      else throw s!"{C.g.out}: inconsistent finite scalar family"
     | Option.none, _, some f =>
       if C.src.get == some u then pure (.sel f)
       else throw s!"{C.g.out}: no single external input direction"
@@ -656,6 +967,7 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
   | .ein _ args => match args, args.map (cs.getD · default) with
     | [_, lf], [.row w e x, .param] | [lf, _], [.param, .row w e x] => C.einRow E ls args lf w e x
     | [_, lf], [.sel f, .param] | [lf, _], [.param, .sel f] => C.einSel E ls args lf f
+    | [_, lf], [.band f es x, .param] | [lf, _], [.param, .band f es x] => C.einBand E ls args lf f es x
     | _, _ => throw s!"{C.g.out}: a contraction outside the program"
   | .co _ fn args => C.co E cs ls fn args
   | .red _ over a _ =>
@@ -666,12 +978,15 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
         let b ← E.emit (Instr.moment e)
         pure (.scal (.mom b) (if C.isMean n then x else x + 1))
       else throw s!"{C.g.out}: a reduction not over the width"
-    | .scal e x => if units C.ax over then liftE (C.shaped ls Option.none e x) else throw s!"{C.g.out}: a reduction of a constant"
+    | .scal e x =>
+      if units C.ax over then liftE (C.shaped ls Option.none e x)
+      else throw s!"{C.g.out}: a reduction of a constant"
+    | .band .. => throw s!"{C.g.out}: no finite-coordinate reduction and VJP law"
     | _ => throw s!"{C.g.out}: a reduction of a parameter, the input or the readout"
   | _ => throw s!"{C.g.out}: a node outside the program"
 
 /-- Every node of the term, in order. -/
-def nodes (fw : List (String × Expr)) : m (Array Cls) :=
+def nodes (fw : Wires) : m (Array Cls) :=
   (List.range C.t.term.nodes.size).foldlM (fun cs n => do pure (cs.push (← C.node E fw cs n))) #[]
 
 /-- Add cotangents. -/
@@ -680,6 +995,7 @@ def Cot.plus : Cot → Cot → Except Refusal Cot
   | d, .zero => pure d
   | .row w e x, .row v d y => if w == v && x == y then pure (.row w (e.plus d) x) else throw "gradients of different gauges"
   | .scal e x, .scal d y => if x == y then pure (.scal (e.plus d) x) else throw "gradients of different gauges"
+  | .band .., .band .. => throw "no intra-term finite cotangent join law"
   | _, _ => throw "gradients of different shapes"
 
 /-- The cotangent `n` (class `cl`) sends operand `a` (class `ca`) as `dy · e` at exponent `x`: a row or a constant,
@@ -690,7 +1006,7 @@ def toward (cl ca : Cls) (e : Expr) (x : Rat) : m Cot := match cl, ca with
   | .scal .., .scal .. => pure (.scal e x)
   | _, _ => throw s!"{C.g.out}: a gradient outside the program"
 
-/-- The partial of map `f` in operand `k` at operand rows `es`, as a factor of the cotangent `d`: its row and exponent. -/
+/-- Map partial in operand `k`, as a factor of the cotangent `d`: its row and exponent. -/
 def partialRow (cs : Array Cls) (args : List Nat) (f : Fn) (k : Nat) (d : Expr) (es : List (Expr × Rat)) :
     m (Expr × Rat) := do
   match f, k, es with
@@ -715,7 +1031,7 @@ def partialRow (cs : Array Cls) (args : List Nat) (f : Fn) (k : Nat) (d : Expr) 
 /-- Node `a` carries a cotangent the sweep tracks: a row or constant that is no leaf, or the readout. -/
 def tracked (cs : Array Cls) (a : Nat) : Bool :=
   !(match C.t.nd a with | .leaf _ => true | _ => false) && match cs.getD a default with
-    | .row .. | .scal .. | .ro .. => true
+    | .row .. | .scal .. | .ro .. | .band .. => true
     | _ => false
 
 /-- What node `n` with cotangent `dy` sends its operands; untracked operands (leaves, the selected input) get none. -/
@@ -736,8 +1052,26 @@ def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
       if !C.tracked cs a then return Option.none
       let (e, y) ← C.partialRow E cs args f k d es
       pure (some (a, ← C.toward E cl (cs.getD a default) e (xd + y)))
+  | .band o ds xd, .co _ fn args => match Fn.ofName fn, args, args.map (cs.getD · default) with
+    | some .mul, [a, b], [.band .., .scal e y] | some .mul, [b, a], [.scal e y, .band ..] =>
+      if e.isLit 1 && !C.tracked cs b then pure [(a, .band o ds (xd + y))] else fail
+    | some _, [a], [.band _ es x] =>
+      let some k := point fn | fail
+      if x == 0 then pure [(a, .band o (ds.zipWith k.pull es) xd)]
+      else fail
+    | _, _, _ => fail
+  | .band _ ds xd, .ein _ args => args.filterMapM fun a => do
+    if !C.tracked cs a then return Option.none
+    let .row w _ _ := cs.getD a default | throw s!"{C.g.out}: a gradient outside the program"
+    let q ← liftE C.param
+    let e := synthesise (← E.block q C.g.out ds.size) (← E.const q) ds
+    pure (some (a, .row w e (xd + (← liftE (sigma C.c C.g q)))))
   | .row _ d xd, .ein _ args => args.filterMapM fun a => do
     if !C.tracked cs a then return Option.none
+    if let .band o es _ := cs.getD a default then
+      let q ← liftE C.param
+      let xs ← analyse E es.size (← E.block q C.g.out es.size) (← E.const q) d
+      return some (a, .band o xs (xd + (← liftE (sigma C.c C.g q)) + 1))
     let .row w _ _ := cs.getD a default | throw s!"{C.g.out}: a gradient outside the program"
     let q ← liftE C.param
     let j ← E.emit (Instr.mk (← E.mat q) true (← E.const q) d false)
@@ -811,17 +1145,16 @@ def Valued.addsLeaf (t : Valued) (ax : Nat → Option Ax) : Bool :=
   | .co _ "add" [a, b] => input a && leaf b || input b && leaf a
   | _ => false
 
-/-- The forward pass so far: each width tensor's row, each compiled op's node classes, and the readout (its op's
-    index, output, base constant and row). -/
+/-- Ports, node classes and the readout (index, output, base constant and row). -/
 structure Fwd where
-  fw : List (String × Expr) := []
+  fw : Wires := []
   cls : List (String × Array Cls) := []
   readout : Option (Nat × String × Nat × Expr) := none
 
-/-- Add `e` to `t`'s gradient row (a tensor read by several ops sums their VJPs). -/
-def addGrad (bw : List (String × Expr)) (t : String) (e : Expr) : List (String × Expr) :=
+/-- Record the new total of the reader contributions without changing port order. -/
+def setGrad (bw : Wires) (t : String) (e : Port) : Wires :=
   match List.lookup t bw with
-  | some d => bw.map fun (u, x) => (u, if u == t then .add d e else x)
+  | some _ => bw.map fun (u, x) => (u, if u == t then e else x)
   | Option.none => bw ++ [(t, e)]
 
 /-- The body runs at a single example and position. A reduction across those axes
@@ -831,15 +1164,15 @@ def localReductions (t : Valued) : Bool :=
     | .red _ over .. => over.all fun l => (labelOf t.term l).sort == .feature
     | _ => true
 
-/-- One op (index `j`, reading only earlier ops) of the forward pass: its term's nodes; its output a row, the readout,
-    or (reading the readout) its zero bias, recorded (`Entries.bias`) with a base constant where the loss reads it. -/
-def fwdBy (c : Cert) (D : String) (src : GOp → Option String) (f : Fwd) : GOp × Nat → m Fwd
+/-- Compile a topologically ordered op to a width row or finite family, reserving
+    the readout and its optional zero bias for the loss frontier. -/
+def fwdWith (c : Cert) (plan : Axes) (src : GOp → Option String) (f : Fwd) : GOp × Nat → m Fwd
   | (g, j) => do
     if g.mapped || g.split || g.unit then throw s!"{g.out}: a mapped, split or unit op"
     if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
     if g.ins.any fun u => produced c u && !(c.ops.take j).any (·.out == u) then throw s!"{g.out}: reads a later op"
     if f.readout.any (g.ins.contains ·.2.1) then
-      if !(termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) || f.readout.any (g.ins != [·.2.1]) then
+      if !(termOf g).any (fun t => Valued.addsLeaf t ((plan g t).read)) || f.readout.any (g.ins != [·.2.1]) then
         throw s!"{g.out}: an op after the readout"
       if Protocol.str g.fields "law" "-" != "zero" then throw s!"{g.out}: a drawn readout bias"
       if g.factor.isSome then throw s!"{g.out}: a readout bias with a factor"
@@ -853,7 +1186,7 @@ def fwdBy (c : Cert) (D : String) (src : GOp → Option String) (f : Fwd) : GOp 
     if !localReductions t then throw s!"{g.out}: a width program cannot reduce over positions or examples"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
       throw s!"{g.out}: a free factor its base constant cannot carry off x*"
-    let C := ctxOf c g t D src
+    let C : Ctx := ⟨c, g, t, (plan g t).read, Thunk.mk fun _ => src g, ⟨g.ins.toArray, rfl⟩⟩
     let cs ← C.nodes E f.fw
     if (cs.any fun cl => match cl with | .sel _ => true | _ => false) &&
         (t.labelsOf t.term.root).any (C.ax · == some .fixed) then
@@ -862,7 +1195,10 @@ def fwdBy (c : Cert) (D : String) (src : GOp → Option String) (f : Fwd) : GOp 
     match cs.getD t.term.root default with
     | .row _ e x =>
       if x != 0 then throw s!"{g.out}: a row off the O(1) gauge (n^{x})"
-      pure { f with fw := f.fw ++ [(g.out, e)] }
+      pure { f with fw := f.fw ++ [(g.out, .row e)] }
+    | .band _ es x =>
+      if x != 0 then throw s!"{g.out}: an internal readout off the moment gauge (n^{x}); no fluctuation law"
+      pure { f with fw := f.fw ++ [(g.out, .band es)] }
     | .ro _ k e x =>
       if x != 0 then throw s!"{g.out}: a readout off the μP gauge (its value is not a moment)"
       if f.readout.isSome then throw s!"{g.out}: a second readout"
@@ -870,46 +1206,72 @@ def fwdBy (c : Cert) (D : String) (src : GOp → Option String) (f : Fwd) : GOp 
       if (size c g "pin").toOption != some 1 || (size c g "pout").toOption != some 0 ||
           (gauge c g q).toOption != some readoutGauge then
         throw s!"{g.out}: a readout whose fields disagree with its term"
-      if g.ins.length != 1 || (g.ins.head?.bind (List.lookup · f.fw)).all fun e' => decide (e' ≠ e) then
+      if g.ins.length != 1 || ((g.ins.head?.bind (List.lookup · f.fw)).bind Port.row?).all fun e' => decide (e' ≠ e) then
         throw s!"{g.out}: a readout of more than its input's row"
       if (← E.const q) != k then throw s!"{g.out}: a readout off its parameter's base constant"
       pure { f with readout := some (j, g.out, k, e) }
     | _ => throw s!"{g.out}: its value is no row"
 
-abbrev fwdOp (c : Cert) (D : String) := fwdBy E c D (source c)
-
-/-- Node `n`'s cotangent (`cots`) added to its op input's gradient row, where `n` reads the input as a row. -/
-def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : List (String × Expr)) (n : Nat) :
-    m (List (String × Expr)) :=
-  match C.t.nd n, cs.getD n default with
-  | .input k _, .row .. => match cots.getD n .zero, C.read k with
-    | .zero, _ => pure bw
-    | .row _ e x, some u =>
-      if x == 0 then pure (addGrad bw u e) else throw s!"{C.g.out}: an input gradient off the O(1) gauge"
-    | _, _ => throw s!"{C.g.out}: an input gradient off the O(1) gauge"
-  | _, _ => pure bw
+/-- Add an input node’s cotangent in its port’s gauge. -/
+def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : Wires) (n : Nat) :
+    m Wires := do
+  let .input k _ := C.t.nd n | return bw
+  let some u := C.g.ins[k]? | throw s!"{C.g.out}: missing input"
+  let d ← match cots.getD n .zero, cs.getD n default with
+    | .zero, _ | _, .sel _ => return bw
+    | .row _ e x, .row .. =>
+      if x == 0 then pure (Port.row e)
+      else throw s!"{C.g.out}: an input gradient off the O(1) gauge"
+    | .band _ es x, .band .. =>
+      if x == 1 then pure (Port.band es)
+      else throw s!"{C.g.out}: a finite input gradient off the moment gauge"
+    | _, _ => throw s!"{C.g.out}: inconsistent input gradient"
+  let some total := Port.plus (bw.lookup u) d | throw s!"{C.g.out}: gradients of different shapes"
+  pure (setGrad bw u total)
 
 /-- One op of the backward pass, its output's gradient complete: its term swept from its output's gradient row (the
     readout's: the loss gradient), its inputs' cotangents added to their gradient rows. -/
-def bwdOp (c : Cert) (D : String) (f : Fwd) (bw : List (String × Expr)) (g : GOp) : m (List (String × Expr)) := do
+def bwdWithAxes (c : Cert) (plan : Axes) (f : Fwd) (bw : Wires) (g : GOp) : m Wires := do
   let some cs := List.lookup g.out f.cls | return bw
   let some t := termOf g | return bw
-  let C := ctxOf c g t D
+  let C : Ctx := ⟨c, g, t, (plan g t).read, Thunk.mk fun _ => source c g, ⟨g.ins.toArray, rfl⟩⟩
   let dy ← if f.readout.any (·.2.1 == g.out) then pure (Cot.ro (-readoutGauge))
     else match List.lookup g.out bw, cs.getD t.term.root default with
-      | some d, .row w _ _ => pure (Cot.row w d 0)
-      | _, _ => return bw
+      | some (.row d), .row w _ _ => pure (Cot.row w d 0)
+      | some (.band ds), .band o es _ =>
+        if ds.size == es.size then pure (Cot.band o ds 1)
+        else throw s!"{g.out}: inconsistent finite cotangent"
+      | Option.none, _ => return bw
+      | _, _ => throw s!"{g.out}: inconsistent cotangent"
   let cots ← C.sweep E cs dy
   (List.range t.term.nodes.size).foldlM (inputGrad C cs cots) bw
 
+abbrev fwdOp (c : Cert) (D : String) := fwdWith E c (axes c D).read (source c)
+
+abbrev bwdOp (c : Cert) (D : String) := bwdWithAxes E c (axes c D).read
+
+/-- Both passes expose a single value at each name. Count within its own bucket
+    only, comparing complete names even on hash collisions. -/
+def distinctPorts (w : Wires) : Bool :=
+  let xs := w.map Prod.fst
+  let n := xs.length
+  let index := buckets id n xs
+  xs.all fun x => ((index[bucket n x]?).getD []).count x == 1
+
+theorem distinctPorts_iff (w : Wires) : distinctPorts w = true ↔ (w.map Prod.fst).Nodup := by
+  simp [distinctPorts, List.nodup_iff_count_of_mem, buckets_get, List.count_filter]
+
 /-- The forward pass, then the backward pass over the ops up to the readout, in reverse. -/
-def passesBy (c : Cert) (D : String) (src : GOp → Option String) : m (Fwd × List (String × Expr)) := do
-  let f ← c.ops.zipIdx.foldlM (fwdBy E c D src) {}
+def passesBy (c : Cert) (D : String) (src : GOp → Option String) : m (Fwd × Wires) := do
+  let plan := (axes c D).read
+  let f ← c.ops.zipIdx.foldlM (fwdWith E c plan src) {}
   let some (r, o, _, _) := f.readout | throw "no readout"
   if !(c.ops.filter (·.loss)).all fun l => l.out == o || l.ins == [o] then
     throw "a loss input other than the readout or its bias"
   E.mark
-  let bw ← (c.ops.take (r + 1)).reverse.foldlM (bwdOp E c D f) []
+  let bw ← (c.ops.take (r + 1)).reverse.foldlM (bwdWithAxes E c plan f) []
+  if !distinctPorts f.fw || !distinctPorts bw then throw "duplicate port"
+  if !scalarPorts f.fw || !scalarPorts bw then throw "a finite port depends on the width coordinate"
   pure (f, bw)
 
 def passes (c : Cert) (D : String) := passesBy E c D (source c)
@@ -942,8 +1304,9 @@ def projected (c : Cert) (p : Prog) (g : GOp) : Bool :=
       (f.cls.lookup g.out).any fun cs => (List.range t.term.nodes.size).any (C.projection p cs)
 
 /-- The compiled rows: each width tensor's forward row, then each gradient row. -/
-def termRows (f : Fwd) (bw : List (String × Expr)) : List Row :=
-  f.fw.map (fun (t, e) => Row.mk t false e) ++ bw.map fun (t, e) => Row.mk t true e
+def termRows (f : Fwd) (bw : Wires) : List Row :=
+  f.fw.filterMap (fun (t, e) => e.row?.map (Row.mk t false)) ++
+    bw.filterMap fun (t, e) => e.row?.map (Row.mk t true)
 
 /-- The passes read back from `p` alone give its rows, readout and base constant. -/
 def checks (c : Cert) (D : String) (p : Prog) : Bool :=
@@ -964,6 +1327,7 @@ def lift (e : Except Refusal α) : M σ α :=
 def entries (σ : Type) (e : Entries (Except Refusal)) : Entries (M σ) where
   const p := lift (e.const p)
   vec p t z := lift (e.vec p t z)
+  block p t d := lift (e.block p t d)
   mat p := lift (e.mat p)
   emit i := lift (e.emit i)
   bias q := lift (e.bias q)
@@ -1025,25 +1389,39 @@ local macro "commute" ids:ident* : tactic => `(tactic|
     | (intro)
     | split)
 
+theorem map_eq (l : List α) (f : α → Except Refusal β) :
+    lift (σ := σ) (l.mapM f) = l.mapM (fun a => lift (f a)) := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    simp only [List.mapM_cons, bind_eq, ih]
+    rfl
+
+theorem analyse (d j k x) : lift (Ctx.analyse e d j k x) = Ctx.analyse (entries σ e) d j k x := by
+  unfold Ctx.analyse
+  rw [bind_eq, map_eq]
+  simp only [bind_eq]
+  rfl
+
 theorem rsqrt (cs a) : lift (C.rsqrtArg cs e.positive a) =
     C.rsqrtArg cs (entries σ e).positive a := by
   unfold Ctx.rsqrtArg
   commute
 
 theorem node (fw cs n) : lift (C.node e fw cs n) = C.node (entries σ e) fw cs n := by
-  unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einSel Ctx.co Ctx.coRow Ctx.act
-  commute rsqrt
+  unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einSel Ctx.einBand Ctx.co Ctx.coRow Ctx.act
+  commute rsqrt analyse
 
 theorem send (cs n dy) : lift (C.send e cs n dy) = C.send (entries σ e) cs n dy := by
   unfold Ctx.send Ctx.partialRow Ctx.toward
-  commute rsqrt
+  commute rsqrt analyse
 
 theorem fwd (c D f i) : lift (fwdOp e c D f i) = fwdOp (entries σ e) c D f i := by
-  unfold fwdOp fwdBy Ctx.nodes
+  unfold fwdOp fwdWith Ctx.nodes
   commute node
 
 theorem bwd (c D f bw g) : lift (bwdOp e c D f bw g) = bwdOp (entries σ e) c D f bw g := by
-  unfold bwdOp Ctx.sweep Ctx.gather inputGrad
+  unfold bwdOp bwdWithAxes Ctx.sweep Ctx.gather inputGrad
   commute send
 
 theorem passesComm (c D) : lift (passes e c D) = passes (entries σ e) c D := by
@@ -1132,22 +1510,13 @@ end Intern
 
 /-- The stored order resolves duplicates by the first occurrence of the name. -/
 @[macro_inline] def paramIndex (ps : List String) : String → Nat → Bool :=
-  let n := ps.length
-  let a := buckets Prod.fst n ps.zipIdx
-  fun p i => (((a[bucket n p]?.getD []).find? (·.1 == p)).map Prod.snd) == some i
+  let slots := (firstSlot ps).read
+  fun p i => slots p == some i
 
 theorem paramIndex_eq (ps : List String) :
     paramIndex ps = fun p i => ps.contains p && i == ps.idxOf p := by
   funext p i
-  have he : (((buckets Prod.fst ps.length ps.zipIdx)[bucket ps.length p]?.getD []).find?
-      (·.1 == p)).map Prod.snd = ps.idxOf? p := by
-    rw [buckets_get, Option.getD_some, List.find?_filter, List.idxOf?, List.findIdx?_eq_fst_find?_zipIdx]
-    congr 2
-    funext x
-    rcases x with ⟨q,j⟩
-    by_cases h : q = p <;> simp [h]
-  unfold paramIndex
-  simp only [he]
+  simp only [paramIndex, firstSlot_eq]
   apply Bool.eq_iff_iff.mpr
   simp only [beq_iff_eq, Bool.and_eq_true, List.contains_iff_mem, List.idxOf?, List.findIdx?_eq_some_iff_findIdx_eq]
   change i < ps.length ∧ ps.idxOf p = i ↔ _
@@ -1372,6 +1741,11 @@ def Prog.checkShape (p : Prog) (c : Cert)
     if c.streams.any fun b => !row b.start || !b.block.all row then
       throw "a stream requires width rows throughout the block"
 
+/-- Freeze the append-only instruction and vector tables in slot order.
+    Replay checks the resulting program without consulting the build indices. -/
+def Draft.finish (d : Draft) (k : Nat) (e : Expr) (rows : List Row) : Prog :=
+  {d.prog with instrs := d.ins.toList, readout := e, scale := k, rows,
+               vecs := d.vecs.toList, vecOut := d.prog.vecOut.reverse, zvecs := d.prog.zvecs.reverse}
 
 /-- The first variable at a (kind, owner) key. Bucketing by owner keeps the certificate's
     order even for repeated keys. The cut and the gauge table share this index. -/
@@ -1539,7 +1913,7 @@ def compile (c : Cert) : Except Refusal Prog := do
   let some D := widthAxis cut.body | throw "no width label"
   let ((f, bw), d) ← (passes Entries.build cut.body D).run Draft.start
   let some (_, _, k, e) := f.readout | throw "no readout"
-  let p := {d.prog with instrs := d.ins.toList, readout := e, scale := k, rows := termRows f bw}
+  let p := d.finish k e (termRows f bw)
   let names := p.rows.foldl (fun t r => Intern.classify t r.expr) (Intern.classify d.token e)
   if let some g := cut.free then
     throw s!"{g.out}: a fixed feature needs given zero pins for its init and multiplier exponents"
@@ -1547,6 +1921,7 @@ def compile (c : Cert) : Except Refusal Prog := do
   if !Intern.verify cut.body D p names then throw "a program its own check does not read back"
   if !p.wf then throw "an ill-formed program"
   p.checkShape c (Intern.contains names)
+  if let some why := domainFault c then throw why
   pure p
 
 /-- State the optional Gaussian substitution only for a compiled solve with a matrix instruction. -/

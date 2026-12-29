@@ -216,42 +216,6 @@ theorem Prog.ev_mom (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Id
     p.ev z μ W (.mom b) i = (∑ j, p.ev z μ W e j) / n :=
   (p.tape z μ.dOut).mom_at μ W (p.stage_mom μ hg.fwd hb rfl) (Prog.lower_below_gStage p μ hbe)
 
-theorem find_rows (l : List (String × Expr)) (b : Bool) (t : String) :
-    (l.map fun (u, e) => Row.mk u b e).find? (fun r => r.tensor == t && r.backward == b) =
-      (l.lookup t).map fun e => Row.mk t b e := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    obtain ⟨u, e⟩ := a
-    by_cases hu : t = u
-    · subst hu
-      simp
-    · have h1 : (u == t) = false := by simpa using Ne.symm hu
-      have h2 : (t == u) = false := by simpa using hu
-      simp [List.lookup, h1, h2, ih]
-
-theorem find_rows_ne (l : List (String × Expr)) {b b' : Bool} (hb : b ≠ b') (t : String) :
-    (l.map fun (u, e) => Row.mk u b e).find? (fun r => r.tensor == t && r.backward == b') = none := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    obtain ⟨u, e⟩ := a
-    simp [hb, ih]
-
-theorem any_rows (l : List (String × Expr)) (b : Bool) (t : String) :
-    ((l.map fun (u, e) => Row.mk u b e).any fun r => r.tensor == t && r.backward == b) = (l.lookup t).isSome := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    obtain ⟨u, e⟩ := a
-    by_cases hu : t = u
-    · subst hu
-      simp
-    · have h1 : (u == t) = false := by simpa using Ne.symm hu
-      have h2 : (t == u) = false := by simpa using hu
-      simp [List.lookup, h1, h2, ih]
-
-
 theorem Prog.ev_add (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
     p.ev z μ W (.add a b) i = p.ev z μ W a i + p.ev z μ W b i := rfl
 
@@ -354,7 +318,8 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
       (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ (inputCut c).separate p = true ∧
       widthOnly c ((widthAxis c).getD "") = none ∧ (∀ g ∈ c.ops, representedFactor g = true) ∧
       (inputCut c).free = none ∧ Packing.fault c = none ∧
-      c.ops.findSome? constantFault = none ∧ lateRead c = none ∧ ∃ D f bw, widthAxis (inputCut c).body = some D ∧
+      c.ops.findSome? constantFault = none ∧ lateRead c = none ∧ domainFault c = none ∧
+      ∃ D f bw, widthAxis (inputCut c).body = some D ∧
       passes (Entries.lookup p) (inputCut c).body D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc
@@ -401,9 +366,12 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   rename_i hwf
   split at hc <;> try contradiction
   rename_i hcs
+  split at hc <;> try contradiction
+  rename_i hdomains
   cases hc
   obtain ⟨hsd, hst, hpack⟩ := Prog.checkShape_ok hcs
-  refine ⟨by simpa using hwf, hnd, rfl, ⟨x, rfl⟩, hsd, hst, by simpa using hsep, rfl, hbase, rfl, hpack, rfl, rfl, D, ?_⟩
+  refine ⟨by simpa using hwf, hnd, rfl, ⟨x, rfl⟩, hsd, hst, by simpa using hsep, rfl, hbase, rfl, hpack, rfl, rfl,
+    Option.eq_none_iff_forall_ne_some.mpr hdomains, D, ?_⟩
   unfold checks at hck
   split at hck
   · rename_i f bw hp

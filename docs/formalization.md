@@ -1554,6 +1554,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] `Netsor.compile_width` guards the bound label, loop and count data on the solve ray. In the representative
   tape's forward and VJP environments, rate-one labels have extent n and rate-zero labels have unchanged extent
   (`compile_ext`). These are still one-example, one-position equations, not full fixed-batch reductions.
+  `compile_positionLocal` requires a proved singleton for any batch or position label summed by a
+  reduction, contraction or broadcast VJP into a tensor. `compile_domains` also requires the retained
+  batch and position labels to have matching physical domains across tensor operands.
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
   ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
   `limitOps_sound`, `limitOps_gauge` and `limitOps_modelAt` cover the marked forward row and its matrix slot.
@@ -1566,6 +1569,12 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   `Netsor.Stream.mark_eq` identifies each marked **forward** occurrence with a Gaussian tape projection
   for arbitrary values at the stream ports. `mark_gauge` and `mark_sound` transfer exact scaling and positive
   limit mean square. No claim for the carry itself, stream gradients, backward lifts or training.
+- [x] Internal Gaussian contractions at moment scale with a declared fixed fan-out:
+  `analyse_eq` and `synthesise_eq` give the empirical moments and their transpose. `compile_sound`
+  includes the finite coordinates and all their readers' VJPs (`BandSound`). For a fresh centred
+  Gaussian row independent of an operand of nondegenerate order-one RMS, the moment has limit
+  **exactly zero**. Its finite value is an n⁻¹ᐟ² fluctuation. The gate itself is not certified, nor
+  is a CLT proved: downstream marks still require the gauge, support and no-kink checks.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
   v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)

@@ -426,13 +426,13 @@ theorem move_co (ht : t.evaluable) (H : factorMove c y g = 0 ∨ (weights t).isS
     (f = .add ∨ f = .sub → ∀ a b, args = [a, b] →
       nodeMove c y g t a = nodeMove c y g t k ∧ nodeMove c y g t b = nodeMove c y g t k) ∧
     (f = .neg ∨ f = .identity → ∀ a, args = [a] → nodeMove c y g t k = nodeMove c y g t a) ∧
-    (f = .relu ∨ f = .tanh ∨ f = .silu ∨ f = .rsqrt → ∀ a, args = [a] →
+    (f = .relu ∨ f = .tanh ∨ f = .silu ∨ f = .rsqrt ∨ f = .sigmoid → ∀ a, args = [a] →
       nodeMove c y g t k = 0 ∧ nodeMove c y g t a = 0) := by
   refine move_of ht H hk (P := fun δ =>
       (f = .mul → ∀ a b, args = [a, b] → δ k = δ a + δ b) ∧ (f = .sq → ∀ a, args = [a] → δ k = 2 * δ a) ∧
       (f = .add ∨ f = .sub → ∀ a b, args = [a, b] → δ a = δ k ∧ δ b = δ k) ∧
       (f = .neg ∨ f = .identity → ∀ a, args = [a] → δ k = δ a) ∧
-      (f = .relu ∨ f = .tanh ∨ f = .silu ∨ f = .rsqrt → ∀ a, args = [a] → δ k = 0 ∧ δ a = 0))
+      (f = .relu ∨ f = .tanh ∨ f = .silu ∨ f = .rsqrt ∨ f = .sigmoid → ∀ a, args = [a] → δ k = 0 ∧ δ a = 0))
     (fun _ => by simp) fun ws hw => ?_
   simp only [weightOf, hnd, hf] at hw
   beta_reduce
@@ -457,7 +457,7 @@ theorem move_co (ht : t.evaluable) (H : factorMove c y g = 0 ∨ (weights t).isS
   · rintro (rfl | rfl) a rfl <;>
     · simp only [List.map_cons, List.map_nil, Option.some.injEq] at hw
       rw [← hw]
-  · rintro (rfl | rfl | rfl | rfl) a rfl <;>
+  · rintro (rfl | rfl | rfl | rfl | rfl) a rfl <;>
     · simp only [List.map_cons, List.map_nil, List.all_cons, List.all_nil, Bool.and_true, beq_iff_eq] at hw
       split_ifs at hw with ha
       simp only [Option.some.injEq] at hw
@@ -620,6 +620,10 @@ def FInv (k : Nat) : Cls → Prop
         (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) * p.ev p.zeroVec (modelAt c p μ y n) W e ⟨cc w, h⟩
   | .scal e x => units (axAt c g t) (t.labelsOf k) = true ∧ ∀ (cc : Coord) (i : Fin n),
       t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) * p.ev p.zeroVec (modelAt c p μ y n) W e i
+  | .band o es x => oneOf (axAt c g t) .band (t.labelsOf k) = some o ∧ es.size = countOf t o ∧
+      ∀ (cc : Coord), cc o < es.size → ∀ i : Fin n,
+        t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) *
+          p.ev p.zeroVec (modelAt c p μ y n) W (es.getD (cc o) (.lit 0)) i
   | .param => (∃ ls, t.nd k = .leaf ls) ∧ t.val k = .param
   | .sel f => oneOf (axAt c g t) .fixed (t.labelsOf k) = some f ∧ (∃ i ls, t.nd k = .input i ls) ∧
       ∀ cc, t.v (envOf c p μ y W g t) k cc = (featureOf c μ g).value (cc f)
@@ -639,9 +643,10 @@ structure Setup (n : ℕ) (D : String) : Prop where
   move : factorMove c y g = 0 ∨ (weights t).isSome
 
 /-- The forward rows the node lemmas read: each a produced tensor's row in the program. -/
-def FwOk (fw : List (String × Expr)) : Prop :=
-  ∀ u e, fw.lookup u = some e → produced c u = true ∧
-    ∀ i, p.val p.zeroVec (modelAt c p μ y n) W u false i = p.ev p.zeroVec (modelAt c p μ y n) W e i
+def FwOk (fw : Wires) : Prop :=
+  ∀ u port, fw.lookup u = some port → produced c u = true ∧ (wires c p false).lookup u = some port ∧
+    (∀ es, port = .band es → es.all Expr.scalar = true) ∧
+    ∀ e, port = .row e → ∀ i, p.val p.zeroVec (modelAt c p μ y n) W u false i = p.ev p.zeroVec (modelAt c p μ y n) W e i
 
 /-- A contraction of row `a` (width `w`): with a Gaussian matrix leaf `lf` (packed labels `[b, w]`) over `w` alone, a G-var
     (`b` the node's width) or the readout (`b` its fixed label). -/
@@ -650,13 +655,16 @@ def EinW (ls args : List Nat) (a w : Nat) : Prop :=
     (t.labelsOf lf).filter (axAt c g t · != some Ax.unit) = [b, w] ∧
     (∀ l ∈ t.summed ls args, l ∈ t.labelsOf a) ∧ g.param = some q ∧
     Protocol.str g.fields "law" "-" = "gaussian" ∧
-    ((axAt c g t b = some .width ∧ oneOf (axAt c g t) .width ls = some b) ∨
-      (axAt c g t b = some .fixed ∧ oneOf (axAt c g t) .fixed ls = some b))
+    ∃ r, oneOf (axAt c g t) r ls = some b
+
+def Cls.lane : Cls → Option Nat
+  | .row w .. | .band w .. => some w
+  | _ => none
 
 /-- What the backward sweep reads of node `k`'s forward compile, its operands' classes `cls`: a contraction's shape;
     a reduction's kind (no max) and labels (a row's width and units, or units). -/
 def Wit (cls : Nat → Cls) (k : Nat) : Prop :=
-  (∀ ls args, t.nd k = .ein ls args → ∀ a ∈ args, ∀ w e x, cls a = .row w e x → EinW c g t ls args a w) ∧
+  (∀ ls args, t.nd k = .ein ls args → ∀ a ∈ args, ∀ w, (cls a).lane = some w → EinW c g t ls args a w) ∧
   (∀ ls over a b, t.nd k = .red ls over a b → t.val k ≠ .how .max ∧
     (∀ w e x, cls a = .row w e x → w ∈ over ∧ units (axAt c g t) (over.erase w) = true) ∧
     (∀ e x, cls a = .scal e x → units (axAt c g t) over = true))
@@ -740,6 +748,27 @@ theorem source_external {u : String} (h : source c g = some u) : produced c u = 
   simpa using List.find?_some (show g.ins.find? (!produced c ·) = some u from h)
 
 theorem inv_input (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : FwOk c p μ y W fw)
+
+theorem Expr.scalar_eval {e : Expr} (he : e.scalar = true) (i j : Fin n) :
+    p.ev p.zeroVec μ W e i = p.ev p.zeroVec μ W e j := by
+  induction e <;> simp only [Expr.scalar, Expr.fold, Expr.scalarStep, Bool.and_eq_true] at he
+  all_goals try contradiction
+  all_goals try rfl
+  case act k a ih => exact congrArg k.fn (ih he.1)
+  case map f a ih => exact congrArg f.fn (ih he.1)
+  case vjp k d a ih₁ ih₂ => exact congrArg₂ k.vjp (ih₁ he.1) (ih₂ he.2)
+  case add a b ih₁ ih₂ => rw [Prog.ev_add, Prog.ev_add, ih₁ he.1, ih₂ he.2]
+  case mul a b ih₁ ih₂ => rw [Prog.ev_mul, Prog.ev_mul, ih₁ he.1, ih₂ he.2]
+
+theorem bandValue_eq {es : Array Expr} (h : es.all Expr.scalar = true) {r : Nat} (hr : r < es.size) (i : Fin n) :
+    bandValue c p μ y W es r = p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0)) i := by
+  unfold bandValue coord
+  rw [dif_pos (show 0 < n from Nat.zero_lt_of_lt i.isLt)]
+  apply Expr.scalar_eval
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hr]
+  exact Array.all_eq_true.1 h r hr
+
+theorem inv_input (S : Setup c p y g t n D) {fw : Wires} (hfw : FwOk c p μ y W fw)
     {pre : Array Cls} {k i : Nat} {ls : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .input i ls)
     {cl : Cls} (h : (ctxOf c g t D).node (Entries.lookup p) fw pre k = .ok cl) : FInv c p μ y W g t k cl := by
   have hδ := move_input S.ev S.move hk hnd
@@ -755,21 +784,38 @@ theorem inv_input (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : 
   | none => simp [hu] at h
   | some u =>
     simp only [hu] at h
-    cases he : fw.lookup u with
-    | some e =>
+    rcases he : fw.lookup u with _ | (e | es)
+    rotate_right
+    ·
+      simp only [he] at h
+      split at h
+      next o ho =>
+        split at h
+        next hs =>
+          obtain rfl := ((pure_ok_iff _ _).1 h).symm
+          obtain ⟨hp, hw, hsc, -⟩ := hfw _ _ he
+          simp only [beq_iff_eq] at hs
+          refine ⟨ho, hs, fun cc hc i => ?_⟩
+          rw [hv, hδ]
+          simp only [envOf, hu, hp, ite_true, hin, hw]
+          rw [← hls, coordWith_map (by decide) ho, bandValue_eq (hsc _ rfl) hc i]
+          simp
+        · refuse h
+      · refuse h
+    rotate_right
+    ·
       cases hw : oneOf (axAt c g t) .width (t.labelsOf k) with
       | none => cases hf : oneOf (axAt c g t) .fixed (t.labelsOf k) <;> simp [he, hw, hf] at h
       | some w =>
         simp only [he, hw] at h
         obtain rfl := ((pure_ok_iff _ _).1 h).symm
-        obtain ⟨hprod, hval⟩ := hfw u e he
+        obtain ⟨hprod, hp, -, hval⟩ := hfw u _ he
         refine ⟨hw, fun cc hc => ?_⟩
         rw [hv, hδ]
-        simp only [envOf, hu, hprod, ite_true, hin]
-        rw [← hls, coordWith_map (by decide) hw, coord, dif_pos hc, hval]
+        simp only [envOf, hu, hprod, ite_true, hin, hp]
+        rw [← hls, coordWith_map (by decide) hw, coord, dif_pos hc, hval e rfl]
         simp
-    | none =>
-      cases hf : oneOf (axAt c g t) .fixed (t.labelsOf k) with
+    · cases hf : oneOf (axAt c g t) .fixed (t.labelsOf k) with
       | none => cases hw : oneOf (axAt c g t) .width (t.labelsOf k) <;> simp [he, hw, hf] at h
       | some f =>
         simp only [he, hf] at h
@@ -822,6 +868,9 @@ theorem paramAt_leaf {q : String} (hq : g.param = some q) {ls : List Nat} (cc : 
       | "gaussian", [(some Ax.width, i), (some Ax.fixed, j)] =>
         μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q *
           (featureOf c μ g).row (μ.table q i) (coord (p.vector p.zeroVec μ W q) i) j
+      | "gaussian", [(some Ax.band, r), (some Ax.width, i)]
+      | "gaussian", [(some Ax.width, i), (some Ax.band, r)] =>
+        μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q * coord (p.column μ W q r) i
       | "gaussian", [(some Ax.width, i), (some Ax.width, j)] =>
         μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q * if h : i < n ∧ j < n then p.square μ W q ⟨i, h.1⟩ ⟨j, h.2⟩ else 0
       | "gaussian", [(some Ax.fixed, r), (some Ax.width, j)] =>
@@ -942,7 +991,7 @@ theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : 
        exact ⟨⟨ls, hnd⟩, hv⟩)
     | simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
 
-theorem inv_leaf (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Array Cls} {k : Nat} {ls : List Nat}
+theorem inv_leaf (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : Nat} {ls : List Nat}
     (hk : k < t.term.nodes.size) (hnd : t.nd k = .leaf ls) {cl : Cls}
     (h : (ctxOf c g t D).node (Entries.lookup p) fw pre k = .ok cl) : FInv c p μ y W g t k cl := by
   have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
@@ -970,7 +1019,7 @@ theorem inv_leaf (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : A
     exact inv_leafParam S hk hnd hv h
   · refuse h
 
-theorem inv_stop (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Array Cls} {k a : Nat}
+theorem inv_stop (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k a : Nat}
     {ls : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .stop ls a)
     (ha : FInv c p μ y W g t a (pre.getD a default)) {cl : Cls}
     (h : (ctxOf c g t D).node (Entries.lookup p) fw pre k = .ok cl) : FInv c p μ y W g t k cl := by
@@ -1009,6 +1058,11 @@ theorem gvar_alg (hn : 0 < n) (x s δa Δ K : ℝ) (E Wt : Fin n → ℝ) :
   rw [h1, Finset.sum_mul, Finset.mul_sum]
   refine Finset.sum_congr rfl fun j _ => ?_
   field_simp
+
+theorem rpow_pair (hn : 0 < n) (x y a b : ℝ) :
+    (n : ℝ) ^ (x - a) * (n : ℝ) ^ (y - b) = (n : ℝ) ^ ((x + y) - (a + b)) := by
+  rw [← Real.rpow_add (Nat.cast_pos.2 hn)]
+  ring_nf
 
 theorem ro_alg (hn : 0 < n) (x s δa Δ K : ℝ) (E R : Fin n → ℝ) :
     ∑ j, (n : ℝ) ^ (x - δa) * E j * (K * (n : ℝ) ^ (s - Δ) * R j) =
@@ -1073,6 +1127,109 @@ theorem v_ein_bundle (S : Setup c p y g t n D) {k a lf w b : Nat} {ls args : Lis
     rcases hargs with rfl | rfl <;> simp only [List.map_cons, List.map_nil, prodList_pair, hr, hp, mul_comm]
   · intro z l j hl hz
     rw [Term.Coord.set_ne _ _ (fun h : b = l => (t.mem_summed.mp hl).2 (h ▸ hb)), hz]
+
+theorem envOf_ext_band {o : Nat} (ho : axAt c g t o = some Ax.band) :
+    (envOf c p μ y W g t).ext o = countOf t o := by simp [envOf, ho]
+
+/-- The block occupies distinct initial-vector slots under its own parameter;
+    none of these slots reads a zero-start vector. -/
+theorem lookup_block {q out : String} {d j : Nat} (h : (Entries.lookup p).block q out d = .ok j) :
+    j = p.vecs.idxOf q ∧ ∀ r < d, p.vecs[j + r]? = some q ∧ p.zeroVec (j + r) = false := by
+  simp only [Entries.lookup, blockReader, firstSlot_eq, members_fun] at h
+  split at h
+  next i hi =>
+    split at h
+    next hc =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true, List.mem_range,
+        List.getElem?_toArray, beq_iff_eq] at hc
+      obtain rfl := ((pure_ok_iff _ _).1 h).symm
+      rw [List.idxOf?, List.findIdx?_eq_some_iff_findIdx_eq] at hi
+      refine ⟨hi.2.symm, fun r hr => ?_⟩
+      have hs := hc.2 r hr
+      exact ⟨hs, by simpa [Prog.zeroVec, hs] using hc.1⟩
+    · refuse h
+  · refuse h
+
+theorem ev_column {q out : String} {d j : Nat} (h : (Entries.lookup p).block q out d = .ok j)
+    {r : Nat} (hr : r < d) (i : Fin n) :
+    p.ev p.zeroVec (modelAt c p μ y n) W (.v (j + r)) i = p.column μ W q r i := by
+  obtain ⟨rfl, hslot⟩ := lookup_block h
+  have := (List.getElem?_eq_some_iff.1 (hslot _ hr).1).1
+  rw [evAt_v, Prog.column]
+  exact Prog.exec_v_resc0 _ _ W (by unfold Prog.vectors; omega) i
+
+theorem mapM_idx {α β : Type} {xs : List α} {ys : List β} {f : α → Except Refusal β}
+    (h : xs.mapM f = .ok ys) : ys.length = xs.length ∧
+      ∀ (j : Nat) x, xs[j]? = some x → ∃ y, ys[j]? = some y ∧ f x = .ok y := by
+  induction xs generalizing ys with
+  | nil =>
+    simp only [List.mapM_nil, pure_ok_iff] at h
+    subst ys
+    simp
+  | cons a xs ih =>
+    rw [List.mapM_cons, Time.bind_ok] at h
+    obtain ⟨b, hb, h⟩ := h
+    rw [Time.bind_ok] at h
+    obtain ⟨bs, hs, h⟩ := h
+    obtain rfl := ((pure_ok_iff _ _).1 h).symm
+    obtain ⟨hl, hi⟩ := ih hs
+    refine ⟨by simp [hl], ?_⟩
+    rintro (_|j) x hx
+    · simp at hx
+      exact ⟨b, rfl, hx ▸ hb⟩
+    · exact hi j x hx
+
+/-- Each slot is the empirical moment of the corresponding Gaussian row and the operand.
+    The same identity computes the cotangent sent by a contraction over the finite axis. -/
+theorem analyse_eq {q out : String} {d j k : Nat} {e : Expr} {es : Array Expr} (hwf : p.Wf)
+    (hj : (Entries.lookup p).block q out d = .ok j)
+    (h : Ctx.analyse (Entries.lookup p) d j k e = .ok es) :
+    es.size = d ∧ ∀ r < d, ∀ i : Fin n,
+      p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0)) i =
+        (modelAt c p μ y n).κ k * ((∑ z, p.column μ W q r z * p.ev p.zeroVec (modelAt c p μ y n) W e z) / n) := by
+  unfold Ctx.analyse at h
+  rw [Time.bind_ok] at h
+  obtain ⟨xs, hxs, h⟩ := h
+  obtain rfl := ((pure_ok_iff _ _).1 h).symm
+  obtain ⟨hl, hi⟩ := mapM_idx hxs
+  refine ⟨by simpa using hl, fun r hr i => ?_⟩
+  obtain ⟨x, hx, h⟩ := hi r r (by simp [hr])
+  rw [Time.bind_ok] at h
+  obtain ⟨b, hb, hx'⟩ := h
+  obtain rfl := ((pure_ok_iff _ _).1 hx').symm
+  have hins := (idxIn_ok hb).1
+  obtain ⟨ins, hins', hbe, -⟩ := hwf.instr b (List.getElem?_eq_some_iff.1 hins).1
+  obtain rfl := Option.some.inj (hins'.symm.trans hins)
+  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, hx, Option.getD_some, evAt_mulc,
+    Prog.ev_mom p (modelAt c p μ y n) W hwf hins hbe]
+  simp only [evAt_mul, ev_column (μ := μ) (W := W) (c := c) (y := y) hj hr]
+
+theorem list_sum_range (N : Nat) (f : Nat → ℝ) : ((List.range N).map f).sum = ∑ k ∈ Finset.range N, f k := by
+  induction N with
+  | zero => simp
+  | succ N ih => simp [List.range_succ, Finset.sum_range_succ, ih]
+
+/-- A contraction over a finite feature label uses the transpose of the same block. -/
+theorem synthesise_eq {q out : String} {j : Nat} {es : Array Expr}
+    (hj : (Entries.lookup p).block q out es.size = .ok j) (k : Nat) (i : Fin n) :
+    p.ev p.zeroVec (modelAt c p μ y n) W (Ctx.synthesise j k es) i =
+      (modelAt c p μ y n).κ k * ∑ r : Fin es.size,
+        p.column μ W q r i * p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0)) i := by
+  unfold Ctx.synthesise
+  rw [evAt_mulc]
+  congr 1
+  have aux : ∀ l : List (Fin es.size),
+      p.ev p.zeroVec (modelAt c p μ y n) W (l.foldr
+        (fun r acc => .add (.mul (.v (j + r.val)) es[r]) acc) (.lit 0)) i =
+      (l.map fun (r : Fin es.size) =>
+        p.column μ W q r i * p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0)) i).sum := by
+    intro l
+    induction l with
+    | nil => simp [evAt_lit]
+    | cons r rs ih =>
+      rw [List.foldr_cons, evAt_add, evAt_mul, ev_column hj r.isLt, ih]
+      simp [Array.getD_eq_getD_getElem?]
+  rw [aux, Fin.sum_univ_def]
 
 theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Nat} {e : Expr} {x : ℚ}
     (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args) (hargs : args = [a, lf] ∨ args = [lf, a])
@@ -1194,7 +1351,42 @@ theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Na
       push_cast
       ring_nf
     rw [if_neg hb2] at h
-    refuse h
+    split at h
+    next hb =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hb
+      split at h
+      · refuse h
+      rw [Time.bind_ok] at h
+      obtain ⟨s, hs, h⟩ := h
+      rw [Time.bind_ok] at h
+      obtain ⟨j, hj, h⟩ := h
+      rw [Time.bind_ok] at h
+      obtain ⟨kk, hkk, h⟩ := h
+      rw [Time.bind_ok] at h
+      obtain ⟨es, hes, h⟩ := h
+      obtain rfl := ((pure_ok_iff _ _).1 h).symm
+      obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
+      have hsc := param_scale S.pos S.mem S.sh hq' hs hmem (μ := μ) (y := y)
+      rw [hidx] at hsc
+      obtain ⟨hsize, he⟩ := analyse_eq (μ := μ) (W := W) (c := c) (y := y) S.wf hj hes
+      refine ⟨by rw [hls]; exact hb.2, hsize, fun cc hc i => ?_⟩
+      rw [hv, hδk, ← Fin.sum_univ_eq_sum_range, he _ (hsize ▸ hc)]
+      have hrow : ∀ z : Fin n, t.v (envOf c p μ y W g t) a (cc.set a' z) = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) *
+          p.ev p.zeroVec (modelAt c p μ y n) W e z := fun z => by
+        rw [ha.2 _ (by simp)]
+        simp
+      have hpar : ∀ z : Fin n, t.v (envOf c p μ y W g t) lf (cc.set a' z) =
+          (modelAt c p μ y n).κ kk * (n : ℝ) ^ ((s : ℝ) - factorMove c y g) * p.column μ W q (cc b) z := fun z => by
+        rw [v_param S (hlfk.trans hk) hlf, hlb, paramAt_leaf hq']
+        simp only [List.map_cons, List.map_nil, Term.Coord.set_apply, if_neg hbw, ite_true]
+        rw [List.filter_cons_of_pos (by simp [hb.1]), List.filter_cons_of_pos (by simp [haxw]), List.filter_nil]
+        simp only [List.map_cons, List.map_nil, hb.1, haxw, hlaw, Term.Coord.set_apply, if_neg hbw, ite_true]
+        rw [hidx, hsc, coord, dif_pos z.2]
+      simp only [hrow, hpar]
+      rw [ro_alg S.pos]
+      push_cast
+      ring_nf
+    · refuse h
   next => refuse h
 
 theorem inv_einSel (S : Setup c p y g t n D) {k a lf f : Nat} {ls args : List Nat}
@@ -1301,7 +1493,7 @@ theorem shapeOf_ok : ∀ {cls : List Cls} {w : Option Nat} {es : List (Expr × �
     obtain ⟨⟨w', es'⟩, h1, h⟩ := h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((pure_ok_iff _ _).1 h)
     exact .cons (Or.inr rfl) (shapeOf_ok h1)
-  | .param :: _, _, _, h | .sel _ :: _, _, _, h | .ro .. :: _, _, _, h => by
+  | .param :: _, _, _, h | .sel _ :: _, _, _, h | .ro .. :: _, _, _, h | .band .. :: _, _, _, h => by
     simp [Ctx.shapeOf] at h
 
 /-- A map's operands at a row coordinate `i` of its shape. -/
@@ -1341,11 +1533,6 @@ theorem v_co (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} {fn : String} {
   unfold Valued.step
   rw [hnd]
   simp [hf]
-
-theorem rpow_pair (hn : 0 < n) (x y a b : ℝ) :
-    (n : ℝ) ^ (x - a) * (n : ℝ) ^ (y - b) = (n : ℝ) ^ ((x + y) - (a + b)) := by
-  rw [← Real.rpow_add (Nat.cast_pos.2 hn)]
-  ring_nf
 
 /-- An `rsqrt` operand the check accepts: `s + q`, `q` a positive literal, `s` a non-negative exponent-0 row or constant. -/
 theorem rsqrtArg_ok {C : Ctx} {cs : Array Cls} {ins : List Instr} {a : Nat} {e : Expr} {sm : ScalarMap}
@@ -1543,7 +1730,7 @@ theorem inv_coRow (S : Setup c p y g t n D) {pre : Array Cls} {k : Nat} {ls : Li
     exact inv_act S hls h (fun cc => by rw [hv]; rfl) (hmv.2.2.2.2 (Or.inr (Or.inr (Or.inl rfl))) a₁ rfl) H
   next a x =>
     obtain ⟨a₁, rfl⟩ := one_of_length hlen
-    obtain ⟨hk0, ha0⟩ := hmv.2.2.2.2 (Or.inr (Or.inr (Or.inr rfl))) a₁ rfl
+    obtain ⟨hk0, ha0⟩ := hmv.2.2.2.2 (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) a₁ rfl
     by_cases hx : (x == 0) = true
     · rw [if_pos hx] at h
       obtain rfl := beq_iff_eq.1 hx
@@ -1595,7 +1782,45 @@ theorem inv_coRow (S : Setup c p y g t n D) {pre : Array Cls} {k : Nat} {ls : Li
       refuse h
   all_goals refuse h
 
-theorem inv_co (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Array Cls} {k : Nat} {ls : List Nat}
+/-- Tie the finite pointwise compiler to the valued term's map catalogue. -/
+theorem point_cases {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
+    (hb : Ctx.point fn = some b) :
+    (f = .relu ∧ b = .kernel .relu) ∨ (f = .tanh ∧ b = .kernel .tanh) ∨
+    (f = .silu ∧ b = .kernel .silu) ∨ (f = .sigmoid ∧ b = .sigmoid) := by
+  cases h : Kernel.ofName fn with
+  | none =>
+    simp only [Ctx.point, h] at hb
+    split at hb
+    next hn =>
+      obtain rfl := beq_iff_eq.mp hn
+      simp_all [Fn.ofName]
+    · contradiction
+  | some k =>
+    simp only [Ctx.point, h, Option.some.injEq] at hb
+    subst b
+    unfold Kernel.ofName at h
+    split at h <;> simp_all [Fn.ofName]
+
+theorem point_move {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
+    (hb : Ctx.point fn = some b) :
+    f = .relu ∨ f = .tanh ∨ f = .silu ∨ f = .rsqrt ∨ f = .sigmoid := by
+  rcases point_cases hf hb with ⟨rfl,_⟩ | ⟨rfl,_⟩ | ⟨rfl,_⟩ | ⟨rfl,_⟩ <;> simp
+
+theorem ev_sigmoid (a : Expr) (i : Fin n) :
+    p.ev p.zeroVec μ W (Ctx.Point.sigmoid.apply a) i = Ops.sigmoid (p.ev p.zeroVec μ W a i) := by
+  rw [Ctx.Point.apply, Prog.ev_mul, Prog.ev_add, Prog.ev_act, Prog.ev_mul,
+    Prog.ev_lit, Prog.ev_lit, Ops.sigmoid_real, ActLower.sigmoid_eq_tanh_half]
+  simp only [Kernel.fn, Ops.tanhAct_real]
+  push_cast
+  ring_nf
+
+theorem ev_point {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
+    (hb : Ctx.point fn = some b) (a : Expr) (i : Fin n) :
+    p.ev p.zeroVec μ W (b.apply a) i = f.apply [p.ev p.zeroVec μ W a i] := by
+  rcases point_cases hf hb with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+  all_goals first | rfl | exact ev_sigmoid _ _
+
+theorem inv_co (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : Nat} {ls : List Nat}
     {fn : String} {args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .co ls fn args)
     (hfi : ∀ a < k, FInv c p μ y W g t a (pre.getD a default)) {cl : Cls}
     (h : (ctxOf c g t D).node (Entries.lookup p) fw pre k = .ok cl) : FInv c p μ y W g t k cl := by
@@ -1652,6 +1877,70 @@ theorem inv_co (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Arr
       ring
     · rw [if_neg hc] at h
       refuse h
+  next o e x b y hcl =>
+    obtain ⟨a₁, a₂, rfl⟩ : ∃ a₁ a₂, args = [a₁, a₂] := List.length_eq_two.1 (by simpa using congrArg List.length hcl)
+    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hcl
+    have ha₁ := hargs a₁ (by simp)
+    have ha₂ := hargs a₂ (by simp)
+    rw [hcl.1] at ha₁
+    rw [hcl.2] at ha₂
+    by_cases hc : (b.isLit 1 && oneOf (axOf c g D t) .band ls == some o) = true
+    · rw [if_pos hc] at h
+      obtain rfl := ((pure_ok_iff _ _).1 h).symm
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      obtain rfl := Expr.isLit_eq hc.1
+      refine ⟨by rw [hls, axAt_eq S.wd]; exact hc.2, ha₁.2.1, fun cc hc' i => ?_⟩
+      rw [hv]
+      simp only [List.map_cons, List.map_nil, Fn.apply_real_mul]
+      rw [ha₁.2.2 cc hc' i, ha₂.2 cc ⟨0, S.pos⟩, hmv.1 rfl a₁ a₂ rfl, evAt_lit,
+        show ((x + y : ℚ) : ℝ) = x + y by push_cast; ring, ← rpow_pair S.pos]
+      push_cast
+      ring
+    · rw [if_neg hc] at h
+      refuse h
+  next b y o e x hcl =>
+    obtain ⟨a₁, a₂, rfl⟩ : ∃ a₁ a₂, args = [a₁, a₂] := List.length_eq_two.1 (by simpa using congrArg List.length hcl)
+    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hcl
+    have ha₁ := hargs a₁ (by simp)
+    have ha₂ := hargs a₂ (by simp)
+    rw [hcl.1] at ha₁
+    rw [hcl.2] at ha₂
+    by_cases hc : (b.isLit 1 && oneOf (axOf c g D t) .band ls == some o) = true
+    · rw [if_pos hc] at h
+      obtain rfl := ((pure_ok_iff _ _).1 h).symm
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      obtain rfl := Expr.isLit_eq hc.1
+      refine ⟨by rw [hls, axAt_eq S.wd]; exact hc.2, ha₂.2.1, fun cc hc' i => ?_⟩
+      rw [hv]
+      simp only [List.map_cons, List.map_nil, Fn.apply_real_mul]
+      rw [ha₁.2 cc ⟨0, S.pos⟩, ha₂.2.2 cc hc' i, hmv.1 rfl a₁ a₂ rfl, evAt_lit,
+        show ((x + y : ℚ) : ℝ) = y + x by push_cast; ring, ← rpow_pair S.pos]
+      push_cast
+      ring
+    · rw [if_neg hc] at h
+      refuse h
+  next o es x hcl =>
+    obtain ⟨a, rfl⟩ := one_of_length (l := args) (by simpa using congrArg List.length hcl)
+    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hcl
+    have ha := hargs a (by simp)
+    rw [hcl] at ha
+    split at h
+    next b hb =>
+      split at h
+      next hc =>
+        obtain rfl := ((pure_ok_iff _ _).1 h).symm
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨rfl, ho⟩ := hc
+        obtain ⟨hk0,ha0⟩ := hmv.2.2.2.2 (point_move hf hb) a rfl
+        refine ⟨by rw [hls, axAt_eq S.wd]; exact ho, by simp [ha.2.1], fun cc hr i => ?_⟩
+        rw [Array.size_map] at hr
+        rw [hv]
+        simp only [List.map_cons, List.map_nil, ha.2.2 _ hr i, ha0, hk0, Rat.cast_zero, sub_zero, Real.rpow_zero,
+          one_mul, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_eq_getElem hr, Option.map_some,
+          Option.getD_some]
+        exact (ev_point (μ := modelAt c p μ y n) (p := p) (W := W) hf hb _ i).symm
+      · refuse h
+    · refuse h
   next => exact inv_coRow S hk hnd hls hfi hf h
 
 /-! ### Reductions -/
@@ -1677,7 +1966,7 @@ theorem count_row (ext : Nat → Nat) {over : List Nat} (hnd : over.Nodup) {w n 
     · rw [h1 l List.mem_cons_self hl, one_mul]
       exact ih hnd.2 ((List.mem_cons.1 hw).resolve_left (Ne.symm hl)) fun l' hl' => h1 l' (List.mem_cons_of_mem _ hl')
 
-theorem inv_red (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Array Cls} {k a : Nat}
+theorem inv_red (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k a : Nat}
     {ls over : List Nat} {b : Bool} (hk : k < t.term.nodes.size) (hnd : t.nd k = .red ls over a b)
     (ha : FInv c p μ y W g t a (pre.getD a default)) {cl : Cls}
     (h : (ctxOf c g t D).node (Entries.lookup p) fw pre k = .ok cl) : FInv c p μ y W g t k cl := by
@@ -1751,9 +2040,69 @@ theorem inv_red (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Ar
       rw [hv, hbox, hδ, count_ones env.ext h1]
       all_goals simp
     all_goals refuse h
+  all_goals refuse h
+
+theorem einBand_ok {ls args : List Nat} {lf o : Nat} {es : Array Expr} {x : ℚ} {cl : Cls}
+    (hD : widthAxis c = some D)
+    (h : (ctxOf c g t D).einBand (Entries.lookup p) ls args lf o es x = .ok cl) :
+    ∃ q w j k s, g.param = some q ∧ oneOf (axAt c g t) .width ls = some w ∧
+      Protocol.str g.fields "law" "-" = "gaussian" ∧ t.labelsOf lf = [w,o] ∧ t.summed ls args = [o] ∧
+      (Entries.lookup p).block q g.out es.size = .ok j ∧ idxIn p.params q = .ok k ∧ sigma c g q = .ok s ∧
+      cl = .row w (Ctx.synthesise j k es) (x + s) := by
+  unfold Ctx.einBand at h
+  simp only [ctxOf, liftE_except, ← axAt_eq hD, Ctx.law] at h
+  rw [Time.bind_ok] at h
+  obtain ⟨q, hq, h⟩ := h
+  split at h
+  next w hw =>
+    split at h
+    · refuse h
+    next hc =>
+      simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, not_not] at hc
+      rw [Time.bind_ok] at h
+      obtain ⟨j, hj, h⟩ := h
+      rw [Time.bind_ok] at h
+      obtain ⟨k, hk, h⟩ := h
+      rw [Time.bind_ok] at h
+      obtain ⟨sg, hs, h⟩ := h
+      exact ⟨q,w,j,k,sg,param_ok hq,hw,hc.1.1,hc.1.2,hc.2,hj,hk,hs,((pure_ok_iff _ _).1 h).symm⟩
   · refuse h
 
-theorem inv_ein (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Array Cls} {k : Nat}
+theorem inv_einBand (S : Setup c p y g t n D) {k a lf o : Nat} {ls args : List Nat} {es : Array Expr} {x : ℚ}
+    (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args) (hargs : args = [a, lf] ∨ args = [lf, a])
+    (hlfk : lf < k) (ha : FInv c p μ y W g t a (.band o es x)) (hlf : FInv c p μ y W g t lf .param)
+    {cl : Cls} (h : (ctxOf c g t D).einBand (Entries.lookup p) ls args lf o es x = .ok cl) :
+    FInv c p μ y W g t k cl := by
+  obtain ⟨q,w,j,kk,s,hq,hw,hlaw,hlb,hsum,hj,hkk,hs,rfl⟩ := einBand_ok S.wd h
+  have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
+  have hδlf := (move_leaf S.ev S.move (hlfk.trans hk) hlf.1.choose_spec).1 hlf.2
+  have hδk : nodeMove c y g t k = nodeMove c y g t a + factorMove c y g := by
+    rw [move_ein S.ev S.move hk hnd]
+    rcases hargs with rfl | rfl <;> simp [hδlf, add_comm]
+  have haxo := (oneOf_mem ha.1).2.1
+  have haxw := (oneOf_mem hw).2.1
+  have hwo : w ≠ o := by
+    rintro rfl
+    rw [haxo] at haxw
+    contradiction
+  obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
+  have hsc := param_scale S.pos S.mem S.sh hq hs hmem (μ := μ) (y := y)
+  rw [hidx] at hsc
+  refine ⟨by rw [hls]; exact hw, fun cc hc => ?_⟩
+  have hext : (envOf c p μ y W g t).ext o = es.size := (envOf_ext_band haxo).trans ha.2.1.symm
+  rw [v_ein_pair S hk hnd hargs hsum hext, ← Fin.sum_univ_eq_sum_range, synthesise_eq hj, hδk,
+    Finset.mul_sum, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun r _ => ?_
+  rw [ha.2.2 _ (by simp) ⟨cc w, hc⟩, v_param S (hlfk.trans hk) hlf, hlb, paramAt_leaf hq]
+  simp only [List.map_cons, List.map_nil, Term.Coord.set_apply, if_neg hwo, ite_true]
+  rw [List.filter_cons_of_pos (by simp [haxw]), List.filter_cons_of_pos (by simp [haxo]), List.filter_nil]
+  simp only [List.map_cons, List.map_nil, haxw, haxo, hlaw, Term.Coord.set_apply, if_neg hwo, ite_true]
+  rw [hidx, hsc, coord, dif_pos hc]
+  push_cast
+  rw [← rpow_pair S.pos]
+  ring
+
+theorem inv_ein (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : Nat}
     {ls args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args)
     (hfi : ∀ a < k, FInv c p μ y W g t a (pre.getD a default))
     (hrf : ∀ a < k, ∀ f, pre.getD a default = .sel f → rootFixed c g t = false) {cl : Cls}
@@ -1802,6 +2151,24 @@ theorem inv_ein (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Ar
     rw [hcl.1] at hlf
     exact inv_einSel S hk hnd (Or.inr hargs) (hops a (by simp [hargs])) (hops lf (by simp [hargs])) ha hlf
       (hrf a (hops a (by simp [hargs])) f hcl.2.1) h
+  next a lf w e x hcl =>
+    rw [← hA] at h
+    have hargs := hA
+    simp only [List.map_cons, List.map_nil, List.cons.injEq] at hcl
+    have ha := hfi a (hops a (by simp [hargs]))
+    have hlf := hfi lf (hops lf (by simp [hargs]))
+    rw [hcl.1] at ha
+    rw [hcl.2.1] at hlf
+    exact inv_einBand S hk hnd (Or.inl hargs) (hops lf (by simp [hargs])) ha hlf h
+  next lf a w e x hcl =>
+    rw [← hA] at h
+    have hargs := hA
+    simp only [List.map_cons, List.map_nil, List.cons.injEq] at hcl
+    have ha := hfi a (hops a (by simp [hargs]))
+    have hlf := hfi lf (hops lf (by simp [hargs]))
+    rw [hcl.2.1] at ha
+    rw [hcl.1] at hlf
+    exact inv_einBand S hk hnd (Or.inr hargs) (hops lf (by simp [hargs])) ha hlf h
   · refuse h
 
 theorem ein_wit (S : Setup c p y g t n D) {a lf w : Nat} {ls args : List Nat} {e : Expr} {x : ℚ} {cl : Cls}
@@ -1833,22 +2200,24 @@ theorem ein_wit (S : Setup c p y g t n D) {a lf w : Nat} {ls args : List Nat} {e
     subst ha'
     by_cases hb1 : (axAt c g t b == some Ax.width && oneOf (axAt c g t) Ax.width ls == some b) = true
     · simp only [Bool.and_eq_true, beq_iff_eq] at hb1
-      exact ⟨lf, b, q, hargs, hlf.1, hlf.2, hlb,
-        hsum.2 a (by rcases hargs with rfl | rfl <;> simp), param_ok hq, hlaw, Or.inl hb1⟩
+      exact ⟨lf, b, q, hargs, hlf.1, hlf.2, hlb, hsum.2 a (by rcases hargs with rfl | rfl <;> simp), param_ok hq, hlaw, .width, hb1.2⟩
     rw [if_neg hb1] at h
     by_cases hb2 : (axAt c g t b == some Ax.fixed && oneOf (axAt c g t) Ax.fixed ls == some b) = true
     · simp only [Bool.and_eq_true, beq_iff_eq] at hb2
-      exact ⟨lf, b, q, hargs, hlf.1, hlf.2, hlb,
-        hsum.2 a (by rcases hargs with rfl | rfl <;> simp), param_ok hq, hlaw, Or.inr hb2⟩
+      exact ⟨lf, b, q, hargs, hlf.1, hlf.2, hlb, hsum.2 a (by rcases hargs with rfl | rfl <;> simp), param_ok hq, hlaw, .fixed, hb2.2⟩
     rw [if_neg hb2] at h
-    refuse h
+    split at h
+    next hb =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hb
+      exact ⟨lf, b, q, hargs, hlf.1, hlf.2, hlb, hsum, param_ok hq, hlaw, .band, hb.2⟩
+    · refuse h
   next => refuse h
 
-theorem wit_node (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Array Cls} {k : Nat} {cl : Cls}
+theorem wit_node (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : Nat} {cl : Cls}
     (hk : k < t.term.nodes.size) (hfi : ∀ a < k, FInv c p μ y W g t a (pre.getD a default))
     (h : (ctxOf c g t D).node (Entries.lookup p) fw pre k = .ok cl) : Wit c g t (pre.getD · default) k := by
   have hops : ∀ a ∈ (t.nd k).operands, a < k := (t.evaluable_node S.ev hk).2.1
-  refine ⟨fun ls args hnd a ha w e x hcl => ?_, fun ls over a b hnd => ?_⟩
+  refine ⟨fun ls args hnd a ha w hcl => ?_, fun ls over a b hnd => ?_⟩
   · beta_reduce at hcl
     have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
     unfold Ctx.node at h
@@ -1907,6 +2276,40 @@ theorem wit_node (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : A
         cases hcl
       · rw [hcls.2.1] at hcl
         cases hcl
+    next a' lf w' e' x' hcls =>
+      rw [← hA] at h
+      have hargs := hA
+      simp only [List.map_cons, List.map_nil, List.cons.injEq] at hcls
+      obtain rfl : a = a' := by
+        rw [hargs] at ha
+        rcases List.mem_pair.1 ha with rfl | rfl
+        · rfl
+        · rw [hcls.2.1] at hcl
+          cases hcl
+      rw [hcls.1] at hcl
+      cases hcl
+      have hlf := hfi lf (hops lf (by simp [hnd, Term.Node.operands, hargs]))
+      rw [hcls.2.1] at hlf
+      subst hargs
+      obtain ⟨q,b,_,_,_,hq,hb,hlaw,hlb,hsum,-⟩ := einBand_ok S.wd h
+      exact ⟨lf,b,q,Or.inl rfl,hlf.1,hlf.2,hlb,hsum,hq,hlaw,.width,hb⟩
+    next lf a' w' e' x' hcls =>
+      rw [← hA] at h
+      have hargs := hA
+      simp only [List.map_cons, List.map_nil, List.cons.injEq] at hcls
+      obtain rfl : a = a' := by
+        rw [hargs] at ha
+        rcases List.mem_pair.1 ha with rfl | rfl
+        · rw [hcls.1] at hcl
+          cases hcl
+        · rfl
+      rw [hcls.2.1] at hcl
+      cases hcl
+      have hlf := hfi lf (hops lf (by simp [hnd, Term.Node.operands, hargs]))
+      rw [hcls.1] at hlf
+      subst hargs
+      obtain ⟨q,b,_,_,_,hq,hb,hlaw,hlb,hsum,-⟩ := einBand_ok S.wd h
+      exact ⟨lf,b,q,Or.inr rfl,hlf.1,hlf.2,hlb,hsum,hq,hlaw,.width,hb⟩
     · refuse h
   · have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
     unfold Ctx.node at h
@@ -1933,7 +2336,7 @@ theorem wit_node (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : A
       · rw [if_neg hcond] at h
         refuse h
 
-theorem nodes_finv (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : FwOk c p μ y W fw) {cs : Array Cls}
+theorem nodes_finv (S : Setup c p y g t n D) {fw : Wires} (hfw : FwOk c p μ y W fw) {cs : Array Cls}
     (hsz : cs.size = t.term.nodes.size)
     (hstep : ∀ k < t.term.nodes.size, ∃ pre : Array Cls, pre.size = k ∧
       (∀ a < k, pre.getD a default = cs.getD a default) ∧
@@ -1964,7 +2367,7 @@ theorem nodes_finv (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw :
       simp [ctxOf, hnd] at hnode
 
 /-- **The forward node invariant**: every node the check compiles meets `FInv`. -/
-theorem nodes_inv (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : FwOk c p μ y W fw) {cs : Array Cls}
+theorem nodes_inv (S : Setup c p y g t n D) {fw : Wires} (hfw : FwOk c p μ y W fw) {cs : Array Cls}
     (h : (ctxOf c g t D).nodes (Entries.lookup p) fw = .ok cs)
     (hrf : rootFixed c g t = true → ∀ a < t.term.nodes.size, ∀ f, cs.getD a default ≠ .sel f) :
     cs.size = t.term.nodes.size ∧ ∀ k < t.term.nodes.size, FInv c p μ y W g t k (cs.getD k default) ∧
@@ -1975,7 +2378,7 @@ theorem nodes_inv (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : 
   obtain ⟨pre, -, hpre, hnode⟩ := hstep k hk
   have hops : ∀ a ∈ (t.nd k).operands, a < k := (t.evaluable_node S.ev hk).2.1
   have hw := wit_node S hk (fun a ha => by rw [hpre a ha]; exact hinv a (ha.trans hk)) hnode
-  refine ⟨fun ls args hnd a ha w e x hcl => hw.1 ls args hnd a ha w e x ?_, fun ls over a b hnd => ?_⟩
+  refine ⟨fun ls args hnd a ha w hcl => hw.1 ls args hnd a ha w ?_, fun ls over a b hnd => ?_⟩
   · beta_reduce at hcl ⊢
     rw [hpre a (hops a (by simp [hnd, Term.Node.operands, ha]))]
     exact hcl

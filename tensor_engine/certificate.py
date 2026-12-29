@@ -262,8 +262,25 @@ def _label_size(graph, lab):
     return ONE if isinstance(extent, int) else extent
 
 
+def _physical_source(graph, axis):
+    """Storage-axis declarations, not broadcast decisions. A monomial alone has no exact length."""
+    if axis == "batch":
+        return "b"
+    if isinstance(axis, Dim):
+        return "f"
+    if is_mono(axis):
+        return "m"
+    if type(axis) is int:
+        return f"n:{axis}"
+    if isinstance(axis, tuple) and len(axis) == 3 and axis[0] == "input":
+        _, name, slot = axis
+        base, scale = graph.counts.position_extents.get((name, slot), (None, None))
+        return f"i:{token(name)}:{slot}:{base}:{token(_raw_mono(scale))}"
+    return "_"
+
+
 def valued_fields(op: Op, graph) -> dict[str, str]:
-    """Valued term (`vt`), its logical sizes (`vd`), and physical packings (`vp`, - for none)."""
+    """Valued term (`vt`), its logical sizes (`vd`), physical packings (`vp`), shape factors (`vs`) and layouts (`vl`)."""
     defn = term_for(primitives.of(op), op)
     labels = () if defn is None else tuple(_labels(defn))
     # The wire has no sort for storage labels.
@@ -274,6 +291,9 @@ def valued_fields(op: Op, graph) -> dict[str, str]:
             _size_source(graph, _label_size(graph, lab)) for lab in valued[1])
         fields["vp"] = "-" if valued is None else "|".join(_packs(graph, labels, valued[1])) or "-"
         fields["vs"] = _shapes(graph, op)
+        fields["vl"] = ";".join(
+            "-" if x.physical_layout is None else "|".join(_physical_source(graph, axis) for axis in x.physical_layout)
+            for x in op.inputs) or "_"
     return fields
 
 
