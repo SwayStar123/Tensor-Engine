@@ -157,7 +157,7 @@ theorem adaptive_energy (ν : Measure X) [IsProbabilityMeasure ν]
     ← integral_map hm.aemeasurable hf.aestronglyMeasurable, hj, Measure.integral_compProd hi]
   exact ⟨hi, integral_congr_ae (ae_of_all _ fun h => (posterior_entry q t k j g d B h).2)⟩
 
-/-- A width-independent bound on RMS divided by mean, applied to nonnegative energies.
+/-- A bound on RMS divided by mean for a nonnegative energy. A width family needs a common C.
     On a squared gate this is a normalized fourth-moment bound. -/
 def Spread (μ : Measure X) (A : X → ℝ) (C : ℝ) : Prop :=
   MemLp A 2 μ ∧ Real.sqrt (∫ x, A x ^ 2 ∂μ) ≤ C * ∫ x, A x ∂μ
