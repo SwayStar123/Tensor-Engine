@@ -8,6 +8,7 @@ from ..assumptions import JointLaw
 from ..capture import Law
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
+from ..defn.memo import term_for
 from ..defn.scalar import powers
 from ..defn import rules as exponents
 from .base import (Dependence, Primitive, Sums, heavier,
@@ -60,7 +61,7 @@ class Mul(Primitive):
             return Law.UNKNOWN
         if Law.DIFFUSE not in laws:
             return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
-        counts = powers((op.output,))
+        counts = powers(op.inputs, term_for(self, op).out)
         if counts is None:
             return Law.UNKNOWN
         if counts[0]:

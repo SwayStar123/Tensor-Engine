@@ -21,14 +21,37 @@ theorem project_compose (p q : Projection) (x : List Nat) :
 variable {M : Type} [CommMonoid M]
 abbrev Values (M : Type) := Nat → List Nat → M
 
-def evaluate (v : Values M) (x : List Nat) (es : Row) : M :=
-  (es.map fun e => v e.1 (project e.2 x)).prod
+/-- All axes of a projected port have width one. The run, if present, must
+    bind the one axis left by the fixed labels in its recorded physical rank. -/
+def Admissible : View → Prop
+  | .direct _ => True
+  | .port rank widths n axes =>
+    widths.length = axes.length ∧ (∀ i ∈ axes, i ≤ n) ∧ widths.count 0 ≤ 1 ∧
+    (∀ w ∈ widths, w ≤ 1) ∧ (∀ r ∈ rank, r = widths.length) ∧
+    (0 ∈ widths → ∃ r, rank = some r ∧ r - (widths.length - widths.count 0) = 1)
 
-/-- Slot j is the product of its operand entries, not a product of the operands at an
-    unrelated common index. Slots below n are arbitrary tensors. -/
-def Realizes (v : Values M) (n : Nat) : List Row → Prop
-  | [] => True
-  | es :: rest => (∀ x, v (n + rest.length) x = evaluate v x es) ∧ Realizes v n rest
+theorem valid_sound (p : View) (h : p.valid) : Admissible p := by
+  cases p with
+  | direct => trivial
+  | port rank ws n axes =>
+    simp only [View.valid, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨len, bounds⟩, runs⟩, widths⟩, size⟩ := h
+    refine ⟨len, bounds, runs, widths, ?_, ?_⟩
+    · cases rank <;> simp_all
+    · intro present
+      have pos := List.count_pos_iff.mpr present
+      have le := List.count_le_length (a := 0) (l := ws)
+      cases rank with
+      | none => simp [present] at size
+      | some r =>
+        simp at size
+        exact ⟨r, rfl, by omega⟩
+
+def rowValue (v : Values M) (x : List Nat) (es : Row) : M :=
+  (es.map fun e => v e.1 (project e.2.2 x) ^ e.2.1).prod
+
+def evaluate (v : Values M) (x : List Nat) (args : Product) : M :=
+  (args.map fun a => rowValue v (project a.1.projection x) a.2).prod
 
 def factor (v : Values M) (x : List Nat) (s : Table) (i : Nat) : M :=
   v i (project (get s i).2 x) ^ (get s i).1
@@ -49,24 +72,24 @@ private theorem change_one (f g : Nat → M) (a : M) (i : Nat) (same : ∀ j, i 
         (fun j hj => same j (List.mem_range.mp hj).ne'), changed, mul_assoc]
     · rw [ih (by omega), same _ h, mul_right_comm]
 
-private theorem send_sound (v : Values M) (x : List Nat) (r : Read) (es : Row) {s t : Table}
-    (ok : send s r es = some t) :
-    t.size = s.size ∧ value v x t = value v x s * evaluate v (project r.2 x) es ^ r.1 := by
+private theorem send_sound (v : Values M) (x : List Nat) (p : Projection) (es : Row) {s t : Table}
+    (ok : send s p es = some t) :
+    t.size = s.size ∧ value v x t = value v x s * rowValue v (project p x) es := by
   induction es generalizing s with
   | nil =>
     simp only [send, Option.some.injEq] at ok
     subst t
-    simp [evaluate]
+    simp [rowValue]
   | cons e es ih =>
-    obtain ⟨i,q⟩ := e
+    obtain ⟨i,n,q⟩ := e
     rw [send] at ok
     split at ok
     · rename_i hi
       dsimp only at ok
       split at ok
       · rename_i guard
-        let u := s.set i (s[i].1 + r.1, compose r.2 q)
-        have update : value v x u = value v x s * v i (project q (project r.2 x)) ^ r.1 := by
+        let u := s.set i (s[i].1 + n, compose p q)
+        have update : value v x u = value v x s * v i (project q (project p x)) ^ n := by
           unfold value
           rw [show u.size = s.size by simp [u]]
           apply change_one _ _ _ i _ _ _ hi
@@ -80,72 +103,68 @@ private theorem send_sound (v : Values M) (x : List Nat) (r : Read) (es : Row) {
         obtain ⟨size, val⟩ := ih (s := u) ok
         refine ⟨by simpa [u] using size, ?_⟩
         rw [val, update, mul_assoc]
-        simp [evaluate, mul_pow]
+        simp [rowValue]
       · contradiction
     · contradiction
 
-private theorem pop_value (v : Values M) (x : List Nat) (s : Table) (n : Nat) (size : s.size = n+1) :
-    value v x s = value v x s.pop * factor v x s n := by
-  unfold value
-  rw [size, List.prod_range_succ, Array.size_pop, size, Nat.add_sub_cancel]
-  congr 2
-  apply List.map_congr_left
-  intro i hi
-  have h : i < s.size - 1 := by simpa [size] using List.mem_range.mp hi
-  simp only [factor, get, Array.getElem?_pop, h, ite_true]
-
-private theorem expand_sound (v : Values M) (x : List Nat) (n : Nat) (rows : List Row)
-    {s t : Table} (size : s.size = n + rows.length) (ok : expand s rows = some t)
-    (law : Realizes v n rows) : t.size = n ∧ value v x t = value v x s := by
-  induction rows generalizing s with
+private theorem merge_sound (v : Values M) (x : List Nat) (args : Product) {s t : Table}
+    (ok : merge s args = some t) :
+    (∀ a ∈ args, Admissible a.1) ∧ t.size = s.size ∧
+    value v x t = value v x s * evaluate v x args := by
+  induction args generalizing s with
   | nil =>
-    simp only [expand, Option.some.injEq] at ok
+    simp only [merge, Option.some.injEq] at ok
     subst t
-    exact ⟨by simpa using size, rfl⟩
-  | cons es rest ih =>
-    rw [expand, Option.bind_eq_some_iff] at ok
-    obtain ⟨u, sent, done⟩ := ok
-    obtain ⟨su, vu⟩ := send_sound v x _ _ sent
-    have sz : s.size = n + rest.length + 1 := by simpa [Nat.add_assoc] using size
-    obtain ⟨st, vt⟩ := ih (s := u) (by simp [su, sz]) done law.2
-    refine ⟨st, ?_⟩
-    rw [vt, vu, pop_value v x s _ sz]
-    simp [sz, factor, law.1]
+    simp [evaluate]
+  | cons a rest ih =>
+    obtain ⟨p, row⟩ := a
+    rw [merge] at ok
+    split at ok
+    · rename_i good
+      rw [Option.bind_eq_some_iff] at ok
+      obtain ⟨u, sent, done⟩ := ok
+      obtain ⟨su, vu⟩ := send_sound v x _ _ sent
+      obtain ⟨valid, st, vt⟩ := ih done
+      refine ⟨by simpa only [List.forall_mem_cons] using And.intro (valid_sound p good) valid, st.trans su, ?_⟩
+      rw [vt, vu, mul_assoc]
+      simp [evaluate]
+    · contradiction
 
-/-- Every realization, over any commutative monoid, gives the product with the collected
-    leaf multiplicities. In particular formal products can track occurrences rather than values. -/
-theorem collect_sound {n : Nat} {rows : List Row} {roots : Row} {s : Table}
-    (ok : collect n rows roots = some s) (v : Values M) (law : Realizes v n rows) (x : List Nat) :
-    s.size = n ∧ value v x s = evaluate v x roots := by
-  rw [collect, Option.bind_eq_some_iff] at ok
-  obtain ⟨u, sent, done⟩ := ok
-  obtain ⟨su, vu⟩ := send_sound v x _ _ sent
-  obtain ⟨st, vt⟩ := expand_sound v x n rows (by simpa using su) done law
-  refine ⟨st, ?_⟩
-  rw [vt, vu]
-  have init : value v x (Array.replicate (n + rows.length) (0, none)) = 1 := by
+/-- At every coordinate the returned row represents precisely the product of the
+    projected operand rows. Hence the row can itself be reused as a factor. -/
+theorem collect_sound {n : Nat} {args : Product} {s : Table} {bits : Bool × Bool}
+    (ok : answer n args = some (s, bits)) (v : Values M) (x : List Nat) :
+    (∀ a ∈ args, Admissible a.1) ∧ s.size = n ∧ rowValue v x (summary s) = evaluate v x args := by
+  rw [answer, Option.map_eq_some_iff] at ok
+  obtain ⟨t, collected, eq⟩ := ok
+  cases eq
+  obtain ⟨valid, sz, val⟩ := merge_sound v x _ collected
+  have init : value v x (Array.replicate n (0, none)) = 1 := by
     unfold value
     apply List.prod_eq_one
     intro a ha
     obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
-    have lt : i < n + rows.length := by simpa using List.mem_range.mp hi
+    have lt : i < n := by simpa using List.mem_range.mp hi
     simp [factor, get, lt]
-  simp [init, project]
+  rw [init, one_mul] at val
+  refine ⟨valid, by simpa using sz, ?_⟩
+  simp only [rowValue, summary, List.map_map, Function.comp_def]
+  exact val
 
-theorem answer_sound {n : Nat} {rows : List Row} {roots : Row} {bits : Bool × Bool}
-    (ok : answer n rows roots = some bits) :
-    (∃ s, collect n rows roots = some s ∧ (bits.1 ↔ ∃ k ∈ counts s, 1 < k) ∧
-      (bits.2 ↔ ∀ k ∈ counts s, k % 2 = 0)) ∧
-    (bits.2 → ∀ v : Values ℝ, Realizes v n rows → ∀ x, 0 ≤ evaluate v x roots) := by
-  rw [answer, Option.map_eq_some_iff] at ok
-  obtain ⟨s, collected, rfl⟩ := ok
+theorem answer_sound {n : Nat} {args : Product} {s : Table} {bits : Bool × Bool}
+    (ok : answer n args = some (s, bits)) :
+    (bits.1 ↔ ∃ k ∈ counts s, 1 < k) ∧ (bits.2 ↔ ∀ k ∈ counts s, k % 2 = 0) ∧
+    (bits.2 → ∀ v : Values ℝ, ∀ x, 0 ≤ evaluate v x args) := by
+  have h := ok
+  rw [answer, Option.map_eq_some_iff] at h
+  obtain ⟨t, _, eq⟩ := h
+  cases eq
   obtain ⟨rep, even, pos⟩ := multiplicities_sound (counts s)
-  refine ⟨⟨s, collected, rep, even⟩, ?_⟩
-  intro all v law x
-  rw [← (collect_sound collected v law x).2]
+  refine ⟨rep, even, ?_⟩
+  intro all v x
+  rw [← (collect_sound ok v x).2.2]
   let values := (List.range s.size).map fun i => (v i (project (get s i).2 x), (get s i).1)
   have nonneg := pos all values (by simp [values, counts, Function.comp_def])
-  simp only [values, List.map_map, Function.comp_def] at nonneg
-  exact nonneg
+  simpa only [values, rowValue, summary, List.map_map, Function.comp_def] using nonneg
 
 end TensorEngine.Core.Scalar.Powers

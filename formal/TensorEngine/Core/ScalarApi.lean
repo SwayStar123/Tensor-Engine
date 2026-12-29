@@ -146,22 +146,35 @@ def guarded : Parser ((Program × Bool × Bool) × Labelling) := do
 def opProgram (text : String) : Except String ((Program × Bool × Bool) × Labelling) :=
   guarded.run' (Protocol.tokens text)
 
-def productRow : Parser Powers.Row := do
-  repeatP (do
+def productInput : Parser (Powers.View × Powers.Row) := do
+  let rank ← if ← flag then some <$> nat else pure none
+  let view ← if ← flag then
+      Powers.View.port rank <$> ids <*> nat <*> ids
+    else
+      pure (Powers.View.direct rank)
+  let row ← repeatP (do
     let i ← nat
+    let n ← nat
     let axes ← if ← flag then some <$> ids else pure none
-    pure (i, axes)) (← nat)
+    pure (i, n, axes)) (← nat)
+  return (view, row)
 
-/-- Leaves followed by products in dependency order; the wire walks products last to first. -/
+/-- The returned reads have exactly the format of operand reads, in leaf-slot order. -/
+def renderRead (r : Powers.Read) : String :=
+  match r.2 with
+  | none => s!"{r.1} 0"
+  | some axes => " ".intercalate ([toString r.1, "1", toString axes.length] ++ axes.map toString)
+
 def powers : Parser String := do
   let leaves ← nat
   if leaves > (← get).length then throw "invalid product size"
-  let rows ← repeatP productRow (← nat)
-  let roots ← productRow
+  let args ← repeatP productInput (← nat)
   if !(← get).isEmpty then throw "trailing input"
-  match Powers.answer leaves rows roots with
+  match Powers.answer leaves args with
   | none => return "?"
-  | some (repeated, even) => return bit repeated ++ bit even
+  | some (s, repeated, even) =>
+    return ";".intercalate ((bit repeated ++ bit even) :: s.toList.map renderRead)
+
 
 def uniform : Parser String := do
   let fn ← token

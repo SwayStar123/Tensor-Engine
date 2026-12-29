@@ -1,16 +1,37 @@
-/- Product multiplicities. One slot per physical tensor, leaves first, then products in dependency
-   order. Expand products last to first, accumulating all uses before expanding a shared slot. -/
+/- Product multiplicities. An operand is a row of leaf reads, initially one identity read.
+   Merge the operands at their physical projections; the resulting row can itself be an operand. -/
 import TensorEngine.Core.Scalar
 
 namespace TensorEngine.Core.Scalar.Powers
 
 /-- Input axes in physical order: zero for a dropped singleton, otherwise the one-based output
-    axis. An identity can carry an unplaced run of axes without knowing its length. -/
+    axis. A bare leaf is read in place. -/
 abbrev Projection := Option (List Nat)
-abbrev Edge := Nat × Projection
-abbrev Row := List Edge
 abbrev Read := Nat × Projection
+abbrev Row := List (Nat × Read)
 abbrev Table := Array Read
+
+/-- An in-place query on tensors, or an operand of a labelled product. Width zero denotes
+    a position run binding the axes left by the fixed-width labels (defn.run._spread). -/
+inductive View where
+  | direct (rank : Option Nat)
+  | port (rank : Option Nat) (widths : List Nat) (outRank : Nat) (axes : List Nat)
+
+def View.projection : View → Projection
+  | .direct rank => rank.map (fun n => List.range' 1 n)
+  | .port _ _ _ axes => some axes
+
+/-- Project by label ordinal only when each label binds a single physical axis.
+    In particular a run needs a recorded rank leaving exactly one axis for it. -/
+def View.valid : View → Bool
+  | .direct rank => rank.all (· ≤ 256)
+  | .port rank widths n axes =>
+    widths.length == axes.length && axes.all (· ≤ n) && (widths.count 0 ≤ 1) &&
+      widths.all (· ≤ 1) && match rank with
+        | some r => r == widths.length
+        | none => !(widths.contains 0)
+
+abbrev Product := List (View × Row)
 
 def pick (xs : List Nat) : Nat → Nat
   | 0 => 0
@@ -31,31 +52,30 @@ def fits : Projection → Projection → Bool
   | _, _ => true
 
 /-- Require agreement of every path to a shared tensor, not just of the outermost broadcast. -/
-def send (s : Table) (r : Read) : Row → Option Table
+def send (s : Table) (p : Projection) : Row → Option Table
   | [] => some s
-  | (i, q) :: rest =>
+  | (i, n, q) :: rest =>
     if h : i < s.size then
       let old := s[i]
-      let p := compose r.2 q
-      if fits r.2 q ∧ (old.1 = 0 ∨ old.2 = p) then
-        send (s.set i (old.1 + r.1, p)) r rest
+      let atLeaf := compose p q
+      if fits p q ∧ (old.1 = 0 ∨ old.2 = atLeaf) then
+        send (s.set i (old.1 + n, atLeaf)) p rest
       else none
+    else none
+
+def merge (s : Table) : Product → Option Table
+  | [] => some s
+  | (view, row) :: rest =>
+    if view.valid then (send s view.projection row).bind fun next => merge next rest
     else none
 
 def get (s : Table) (i : Nat) : Read := s[i]?.getD (0, none)
 
-def expand (s : Table) : List Row → Option Table
-  | [] => some s
-  | row :: rest =>
-    let r := get s (s.size - 1)  -- read first so pop can consume the array in place
-    (send s.pop r row).bind fun next => expand next rest
-
-def collect (leaves : Nat) (rows : List Row) (roots : Row) : Option Table :=
-  (send (Array.replicate (leaves + rows.length) (0, none)) (1, none) roots).bind fun s => expand s rows
+def summary (s : Table) : Row := (List.range s.size).map fun i => (i, get s i)
 
 def counts (s : Table) : List Nat := (List.range s.size).map fun i => (get s i).1
 
-def answer (leaves : Nat) (rows : List Row) (roots : Row) : Option (Bool × Bool) :=
-  (collect leaves rows roots).map fun s => multiplicities (counts s)
+def answer (leaves : Nat) (args : Product) : Option (Table × Bool × Bool) :=
+  (merge (Array.replicate leaves (0, none)) args).map fun s => (s, multiplicities (counts s))
 
 end TensorEngine.Core.Scalar.Powers

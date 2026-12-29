@@ -666,7 +666,8 @@ def test_primitive_capture_laws_by_branch():
     independent = Scales()
     independent.assumptions = joint
     assert of(product).capture_law(product, [D, D], independent) is D
-    assert of(square).capture_law(square, [D, D], Scales()) is M          # x * x >= 0: a mean whatever the joint law
+    assert of(square).capture_law(square, [D, D], Scales()) is M
+    assert of(square).capture_stated(square, [D, D], Scales()) == (PRODUCT_MEAN_SHARE,)
     assert law("route", [F, D], assumptions=joint) is D
     assert law("pool", [D, F], assumptions=joint) is D
     assert [law("delta_rule", [F, F, x], assumptions=joint) for x in (F, M, D, U)] == [M, M, D, U]

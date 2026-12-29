@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import threading
 import weakref
+from collections import Counter
 from numbers import Real
 from dataclasses import dataclass
 from fractions import Fraction
@@ -262,37 +263,27 @@ def _port(arg):
     return (arg, dropped) if isinstance(arg, term.Input) else None
 
 
+def _rank(x):
+    layout = x.physical_layout
+    return "0" if layout is None else f"1 {len(layout)}"
+
+
 def _operands(inputs, out):
-    """A pure product's input axes, numbered from one in output order (zero: singleton).
-    An empty tuple marks an opaque leaf. None means a projection could not be established."""
+    """For a pure product, encode each port's rank evidence, label widths and projected axes.
+    A run has width zero on the wire. Axis zero is a dropped singleton, not an output axis."""
+    from .run import is_run
     if not isinstance(out, term.Co) or out.fn != "mul":
         return ()
     ports = tuple(_port(arg) for arg in out.args)
     if None in ports:
         return ()
-    from .run import is_run
-    if all(arg.labels == out.labels and not dropped for arg, dropped in ports):
-        tensors = [inputs[arg.index] for arg, _ in ports]
-        if any(map(is_run, out.labels)):
-            # A missing layout establishes the same rank only for repeated reads of that very tensor.
-            ranks = {len(layout) if (layout := x.physical_layout) is not None else x for x in tensors}
-            if len(ranks) != 1:
-                return None
-        return tuple((x, None) for x in tensors)
-
     axes = {lab: i for i, lab in enumerate(out.labels, 1)}
     edges = []
     for arg, dropped in ports:
         x = inputs[arg.index]
-        # Only project by label ordinal where each label binds a single physical axis (run._spread).
-        if any((lab.width or 1) != 1 for lab in arg.labels) or (any(map(is_run, arg.labels)) and
-                (x.physical_layout is None or len(x.physical_layout) != len(arg.labels))):
-            return None
-        if any(lab not in axes and lab not in dropped for lab in arg.labels):
-            return None
-        projection = None if arg.labels == out.labels and not dropped else tuple(
-            0 if lab in dropped else axes[lab] for lab in arg.labels)
-        edges.append((x, projection))
+        widths = _list(0 if is_run(lab) else lab.width or 1 for lab in arg.labels)
+        positions = _list(0 if lab in dropped else axes.get(lab, len(axes) + 1) for lab in arg.labels)
+        edges.append((x, f"{_rank(x)} 1 {widths} {len(axes)} {positions}"))
     return tuple(edges)
 
 
@@ -300,46 +291,85 @@ def powers(inputs, out=None):
     """Repeated and even factors of a product, or of inputs read in place when no root term is supplied."""
     if not core.available():
         return None
-    roots = _operands(inputs, out) if out is not None else tuple((x, None) for x in inputs)
+    roots = _operands(inputs, out) if out is not None else tuple((x, f"{_rank(x)} 0") for x in inputs)
     return _powers(roots) if roots else None
+
+
+def _merge(ports, known):
+    """Renumber tensor identities, passing the core's previous counts and projections back unmodified."""
+    slots = {}
+
+    def operand(x, view):
+        factors = _list(f"{slots.setdefault(t, len(slots))} {read}" for t, read in known[x])
+        return f"{view} {factors}"
+
+    rows = _list(operand(x, view) for x, view in ports)
+    reply = core.ask(f"scalar.powers {len(slots)} {rows}")
+    if reply == "?":
+        return None
+    bits, *reads = reply.split(";")
+    repeated, even = bits
+    return tuple(zip(slots, reads, strict=True)), (repeated == "1", even == "1")
 
 
 @dependent
 def _powers(roots):
     from ..primitives import of
     from ..primitives.base import scoped_memo, term_for
-    # Graph.executed() redirects reads without changing names or sources. Give each tensor its own slot.
+    # Graph.executed() redirects reads without changing names or sources. Key by the actual tensor.
     edges = scoped_memo("pointwise powers")
-    order = {}
-    stack = [x for x, _ in roots]
+    saved = scoped_memo("power summaries")
+    order, known = {}, {}
+
+    def combine(ports):
+        # Bound retained leaf entries by the number of visited nodes, not the sum of all prefix sizes.
+        result = _merge(ports, known)
+        row = None if result is None else result[0]
+        if ports not in saved:
+            cost = len(row) if row is not None else 1
+            if saved.get(None, 0) + cost > len(edges):
+                saved.clear()
+            saved[ports] = row
+            saved[None] = saved.get(None, 0) + cost
+        return result
+
+    uses = Counter(x for x, _ in roots)
+    stack = list(uses)
     while stack:
         x = stack[-1]
         if x not in edges:
             op = x.producer
             defn = None if op is None else term_for(of(op), op)
             edges[x] = () if defn is None else _operands(op.inputs, defn.out)
-        if edges[x] is None:
-            return None
-        if pending := [child for child, _ in edges[x] if child not in order]:
+        parts = edges[x]
+        if x in known or x in order:
+            stack.pop()
+        elif not parts:
+            known[x] = ((x, "1 0"),)  # one read in place
+        elif parts in saved:
+            if saved[parts] is None:
+                saved[roots] = None
+                return None
+            known[x] = saved[parts]
+        elif pending := [t for t, _ in parts if t not in known and t not in order]:
             stack.extend(pending)
         else:
-            order[x] = edges[x]
-            stack.pop()
+            order[x] = parts
+            uses.update(t for t, _ in parts)
 
-    # Leaves first, then products in dependency order. The core expands products in reverse.
-    leaves = [x for x in order if not order[x]]
-    products = [x for x in order if order[x]]
-    slots = {x: i for i, x in enumerate((*leaves, *products))}
-
-    def row(ports):
-        return _list(f"{slots[x]} 0" if axes is None else f"{slots[x]} 1 {_list(axes)}" for x, axes in ports)
-
-    steps = _list(row(order[x]) for x in reversed(products))
-    reply = core.ask(f"scalar.powers {len(leaves)} {steps} {row(roots)}")
-    if reply == "?":
-        return None
-    repeated, even = reply
-    return repeated == "1", even == "1"
+    # Keep a row live until its last consumer, not one expanded counter per prefix.
+    for x, parts in order.items():
+        merged = combine(parts)
+        if merged is None:
+            saved[roots] = None
+            return None
+        known[x] = merged[0]
+        for t, _ in parts:
+            uses[t] -= 1
+            if not uses[t]:
+                del known[t]
+    result = combine(roots)
+    return None if result is None else result[1]
 
 
 def lower(op, defn, floors, precision="exact"):

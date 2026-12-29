@@ -953,3 +953,29 @@ def test_late_stream_product_keeps_the_executed_average_coherent():
     with solve._scoped({}):
         fresh = solve._fill_derived(g, assumptions)
     assert resolved.init_coherent == fresh.init_coherent == ((second, (AVERAGED,)),)
+
+
+def test_a_floor_sweep_reuses_each_odd_product_prefix(monkeypatch):
+    """x*(x*x)^n can be negative. Checking its sign must not re-expand all earlier products at every step."""
+    from tensor_engine.defn import memo, scalar
+    from tensor_engine.primitives.base import entry_floor
+
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    square = g.mul(x, x, "square")
+    p = x
+    for i in range(8):
+        p = g.mul(p, square, f"p{i}")
+    merge = scalar._merge
+    visits = []
+
+    def counted(ports, known):
+        visits.append(tuple(t for t, _ in ports))
+        return merge(ports, known)
+
+    monkeypatch.setattr(scalar, "_merge", counted)
+    with memo.scope():
+        assert entry_floor(p) is None
+        assert p.producer.inputs in visits and len(visits) == len(set(visits))
+        p.producer.inputs = x, p.producer.inputs[0]
+        assert entry_floor(p) == "nonnegative"
