@@ -26,21 +26,27 @@ def observe(encode, check, active):
         live = active[0]
         if live is None:
             return encode(owner, *args, **kwargs)
+        original = owner
         trace = _Trace()
         active[0] = trace
         try:
             result = encode(owner, *args, **kwargs)
+            if not trace:
+                # A warm wire may not execute its reader. Demand the same result and the required reads
+                # on an equivalent fresh owner. A constant encoder still incurs the full obligation.
+                fresh = replace(owner)
+                assert encode(fresh, *args, **kwargs) == result, "cached chart wire differs from fresh"
+                owner = fresh
             active[0] = None
-            if trace:
-                expected = check(owner, result, lambda other: encode(other, *args, **kwargs), *args, **kwargs)
-                local = trace.pop(owner, _Lookups())
-                assert not expected - local, (expected, local)
-                for key in expected:
-                    assert local[key] == expected[key], (key, local, expected)
-                # No other owner, extra key or surrounding guard can spend this receipt.
-                live.setdefault(owner, set()).update(local - expected)
-                for source, keys in trace.items():
-                    live.setdefault(source, set()).update(keys)
+            expected = check(owner, result, lambda other: encode(other, *args, **kwargs), *args, **kwargs)
+            local = trace.pop(owner, _Lookups())
+            assert not expected - local, (expected, local)
+            for key in expected:
+                assert local[key] == expected[key], (key, local, expected)
+            # No other owner, extra key or surrounding guard can spend this receipt.
+            live.setdefault(original, set()).update(local - expected)
+            for source, keys in trace.items():
+                live.setdefault(source, set()).update(keys)
             return result
         finally:
             active[0] = live
@@ -52,7 +58,7 @@ def _mapped(op, sign):
     if sign is None:
         attrs.pop("parameter_map", None)
     else:
-        attrs["parameter_map"] = SimpleNamespace(sign=sign, value_changing=True)
+        attrs["parameter_map"] = SimpleNamespace(sign=sign or None, value_changing=bool(sign))
     return replace(op, attrs=attrs)
 
 
@@ -62,8 +68,8 @@ def check_draw(op, result, emit, zero=None):
         return Counter()
     bits = result.split()
     assert bits[2] == str(int(op.value_mapped))
-    for sign in (None, 1):
-        bits[2] = str(int(sign is not None))
+    for sign in (None, 0, 1):
+        bits[2] = str(int(bool(sign)))
         assert emit(_mapped(op, sign)).split() == bits, "parameter_map draw"
     return Counter(parameter_map=1)
 
@@ -82,7 +88,7 @@ def check_slots(op, result, emit, out, dims):
         return fields[len(head):]
 
     tail = rest(op, result)
-    for sign in (None, 1):
+    for sign in (None, 0, 1):
         for embedded in (False, True):
             other = _mapped(op, sign)
             if embedded:
@@ -103,7 +109,7 @@ def check_scalar(op, result, emit, out, floors, ceilings, precision):
     prefix = f" param {len(op.inputs)} "
     instruction = prefix + str(int(fixed_gain(raw))) + " "
     assert wire.count(instruction) == count
-    for other in (op, _mapped(op, 1), _mapped(op, -1)):
+    for other in (op, _mapped(op, 0), _mapped(op, 1), _mapped(op, -1)):
         mapping = other.attrs.get("parameter_map")
         if floors and mapping is not None:
             expected = f" leaf {int(mapping.sign == 1)} {int(mapping.sign == -1)} 0 0 0 "

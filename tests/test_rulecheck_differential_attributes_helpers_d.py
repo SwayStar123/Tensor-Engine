@@ -2,6 +2,7 @@ from tests.lean_runner import requires_lean
 from tests.rulecheck_differential_shared import (
     helper_only_attribute_read_test,
     test_a_coherent_mean_witnessed_on_a_snapshot_of_its_op_agrees_with_lean,
+    test_lean_consumes_the_slot_permutation,
     test_term_chart_reaches_lean,
     test_term_broadcast_pullbacks_reach_lean,
     test_every_attribute_witness_pair_is_consumed_by_protocol,
@@ -211,7 +212,7 @@ def test_unrelated_guard_is_not_a_domain_certificate(monkeypatch):
     bind = terms.instantiate
 
     def bogus(owner, *a, **kw):
-        if "unrelated" not in owner.attrs:
+        if owner is op and "unrelated" not in owner.attrs:
             raise s.solve.DerivationError("unrelated missing metadata")
         return bind(owner, *a, **kw)
 
@@ -280,3 +281,34 @@ def test_chart_evidence_follows_shared_ancestors_in_both_orders(monkeypatch):
                 reads = {}
                 s._chart_inputs(op, reads, active)
                 assert "shared_fact" in reads[parent.producer]
+
+
+def test_chart_evidence_requires_the_real_ports_and_each_encoder_read(monkeypatch):
+    import pytest
+    from tensor_engine.defn import scalar, slots, writes
+    from tests import rulecheck_differential_shared as s
+
+    g = s.chart_graph()
+    parent = g.tensors["lift"].producer
+    args = next(s._attribute_rule_args({"forward": s.rules.forward}, g.tensors["region0"].producer))
+    s._use_attribute_call(monkeypatch, args)
+    with monkeypatch.context() as fault:
+        fault.setattr(parent, "inputs", parent.inputs * 2)
+        with pytest.raises(AssertionError, match="chart evidence ports"):
+            s._build_attribute_encoding_witnesses()
+
+    d = s.primitives.of(parent).defn(parent)
+    for module, name, frozen in (
+        (slots, "_wire", slots._wire(parent, d.out, {})),
+        (scalar, "_encode", scalar.program(parent, d)),
+        (writes, "draw", writes.draw(parent)),
+    ):
+        with monkeypatch.context() as fault:
+            real = getattr(module, name)
+
+            def constant(owner, *a, **kw):
+                return frozen if owner.output is parent.output else real(owner, *a, **kw)
+
+            fault.setattr(module, name, constant)
+            with pytest.raises(AssertionError, match="parameter_map|embedding"):
+                s._build_attribute_encoding_witnesses()
