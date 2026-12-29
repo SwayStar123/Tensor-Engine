@@ -45,9 +45,7 @@ def exact_ratio(value) -> Fraction:
 
 def matches_ratio(value, expected: Rational) -> bool:
     """Exact identity of a represented scalar, not of its unrounded source expression."""
-    if hasattr(value, "new_tensor"):  # Scalar tensors compare a real setting at their own floating precision.
-        if value.is_floating_point():
-            expected = exact_ratio(value.new_tensor(float(expected)).item())
+    if not isinstance(value, Real) and hasattr(value, "item"):
         value = value.item()
     return (value is not None and (isinstance(value, Rational) or isfinite(value))
             and exact_ratio(value) == expected)
