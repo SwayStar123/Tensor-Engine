@@ -672,7 +672,7 @@ class Onset:
     block_null: frozenset[str] = frozenset()
     # re-selecting ops (`rules.reselects`) whose ranking tensor is identically zero at init in some block
     # (`_init_blocks`), each with the zero parameters it is computed from: every position ties there, the margin is 0
-    # surely (p22 eq. 38 fails at that query)
+    # surely (the margin's power-law small-ball bound, `assumptions.ROUTE_MARGIN`, fails at that query)
     tied: dict[str, list[str]] = field(default_factory=dict)
     # the other re-selecting ops whose ranking tensor is identical copies at init along the dim it ranks (its last) at
     # some query (`_init_blocks`, any block's; e.g. one score broadcast to every member), with that dim: it ties there
@@ -999,9 +999,9 @@ def _time_step(optimizer, param, geometry, mu: Scale, sized_by: Scale, eps_at: S
     """``param``'s step as the core's `round` reads it (`Core/TimeStep.lean` `stepOrder`): homogeneous of
     `Optimizer.noise_powers`' degree in the gradient, its lr sized at ``sized_by`` (`_recurrence`'s ``sized``), and
     below ``eps_at`` (None: no damping read) of `below_damping_degree`. A step nondecreasing in its gradient reads the
-    largest earlier one too (P448 §3's history-max form, P452 Thm 6); a falling step (degree < 0) is largest where its
-    damping meets eps (`calculus.FALLING_STEP`), read at that cap (Thm O10.1: times its window's largest gradient over
-    eps's size without matched memory)."""
+    largest earlier one too (a history-max form, on paper); a falling step (degree < 0) is largest where its
+    damping meets eps (`calculus.FALLING_STEP`), read at that cap (times its window's largest gradient over eps's size
+    without matched memory)."""
     return core.TimeStep(Fraction(optimizer.noise_powers(param, geometry)[0]),
                          None if (damped := optimizer.below_damping_degree(param, geometry)) is None
                          else Fraction(damped),
@@ -1222,7 +1222,7 @@ def peak_gradients(derivation, optimizer) -> dict[str, Scale]:
     """Each gradient-linear step's peak P (`Optimizer.sized_by_peak`, `ParamResult.grad_peak`), lr = mu - P: from its
     training-scale gradient, each undamped recurrence (both brackets) where a step over-steps raises P to that step's
     gradient, until none does. Nondecreasing on the exponent lattice; it need not stop at the least stable P (the
-    gradients need not be monotone in P: open, P59 Q5). Raises the recurrence's refusal, and refuses where a
+    gradients need not be monotone in P: open). Raises the recurrence's refusal, and refuses where a
     recurrence is cut before its fixed point (later steps unread) or no stable peak is found."""
     peak = {p: r.grad for p, r in derivation.params.items()
             if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}

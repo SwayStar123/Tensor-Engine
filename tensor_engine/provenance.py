@@ -492,8 +492,9 @@ def scoped(init: dict):
 
 
 def zero_set(d) -> dict:
-    """The zero set derivation ``d`` was derived under (`derive`'s ``init``; none for an evaluation)."""
-    return d.derived_with[1] if d.derived_with else {}
+    """The zero set derivation ``d`` was derived under (`derive`'s ``init``; an evaluation's own,
+    `Derivation.evaluated_zero`)."""
+    return d.derived_with[1] if d.derived_with else d.evaluated_zero
 
 
 @contextmanager
@@ -1720,8 +1721,9 @@ def _size(channels: dict) -> Mono | None:
 
 # the normal-form search steps (`exponents.search_budget`) one built sweep may take, past which it is refused as one
 # past the scale cap is: a tractability bound, not derived, that like `exponents.MAX_MONOMIALS` decides which uses are
-# derived and which read coarser or capped (so DeepSeek-V4.1's rules depend on it; sizes: findings 2026-11-16). A
-# replayed or cached search charges its steps, so the outcome is the computation's alone.
+# derived and which read coarser or capped (so DeepSeek-V4.1's rules depend on it: its over-cap expert sweeps ran
+# 0.3-2.7M steps, one for hours). A replayed or cached search charges its steps, so the outcome is the computation's
+# alone.
 BUILT_SEARCH_STEPS = 1_000_000
 
 

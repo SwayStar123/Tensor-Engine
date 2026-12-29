@@ -716,7 +716,7 @@ SINGULAR = "along a step its singularity in c sits at the eps scale, below what 
 
 def _degenerate(op, x, shape, coef, power, eps, held, particles=()) -> tuple[str, bool, object] | None:
     """(why, whether eps-dominated, which entries: None for all) the statistic the normaliser divides by is zero or
-    eps-dominated at init on some statistic (R1 / R2, `cross_arch_conversion.md` §2), or None: its input exactly zero;
+    eps-dominated at init on some statistic (a step moving such an input is refused), or None: its input exactly zero;
     its statistic a cancellation (at most `CANCELLED` of the input's mean square, e.g. LayerNorm of entries all equal);
     or, eps not held at the statistic's scale (`_held_eps`), the true statistic of order below r^0, or at the base
     shape (r = 1, its smallest value for an order at least 0) at most eps (`_against`; a clamp's clamped rows). Both
@@ -777,7 +777,7 @@ def _reach(op, x, init, shape, coef, power, eps):
     """The step's distance ratio rho toward the normaliser's nearest singularity in c, per entry (one per statistic): along
     x0 + c u a statistic's s(c) + eps (s `_statistic` at x0's leading order) has complex zeros at |c| = R =
     sqrt((s(x0) + eps) / s(u)), so rho = |c| / R = sqrt(s(x - x0) / (s(x0) + eps)); the normalisation is analytic in c
-    on the stencil iff rho < 1 at its largest c (`cross_arch_conversion.md` §2). A clamp x / max(|x|, eps), linear below
+    on the stencil iff rho < 1 at its largest c. A clamp x / max(|x|, eps), linear below
     its threshold and smooth above: |x - x0| / ||x0| - eps|, the distance to the kink. An entry of the change the
     statistic squares (LayerNorm's centred) within `MOVED_TOL` of its statistic's largest |x0| is rounding, zeroed. Zero
     for no change; infinite for a change where the distance is zero, one outgrowing x0's order, or an undetermined
