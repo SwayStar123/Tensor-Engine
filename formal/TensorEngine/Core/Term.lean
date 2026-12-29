@@ -790,11 +790,38 @@ def sourceLabels (t : Term) (i : Nat) (r : Reach) : List Nat :=
   | some n => n.labels.filter fun l => !squeezed t r.indices l
   | none => []
 
-/-- The selected position tuple is the entire grid. This does not make the broadcast pointwise. -/
-def unitGrid (t : Term) (ls : List Nat) (xs : Indices) : Bool :=
+/-- A position grid containing just the zero tuple, with no hidden key. -/
+def unitGrid (t : Term) (ls : List Nat) : Bool :=
   let ps := ls.filter fun l => (labelOf t l).sort == .position
-  !ps.isEmpty && !(ls.any fun l => (labelOf t l).sort == .key) &&
-    ps.all fun l => unitPosition t l && lookup xs l == [.apply l (.pick 0) .unknown]
+  !ps.isEmpty && !(ls.any fun l => (labelOf t l).sort == .key) && ps.all (unitPosition t)
+
+/-- Every result entry reads this operand. A partition or conditional edge cannot
+    witness that, even if a pick farther upstream is from a singleton. -/
+def totalEdge (t : Term) (n : Nat) (e : Arc) : Bool :=
+  let dst := node t n
+  let plain := match dst with
+    | .co .. | .move _ [_] => true
+    | _ => false
+  plain && !e.detached && !e.guarded && !e.zero && e.cut.isEmpty &&
+    (node t e.arg).labels.all fun l => match e.action l with
+      | .copy => dst.labels.contains l
+      | .pick 0 => unitPosition t l
+      | _ => false
+
+def unitStep (t : Term) (i : Nat) (seen : Array Bool) : Bool :=
+  let n := seen.size
+  match node t n with
+  | .input j ls => j == i && unitGrid t ls
+  | nd => (arcs t nd).any fun e => seen[e.arg]? == some true && totalEdge t n e
+
+/-- One bit per shared subterm, from the operand to the root. -/
+def unitPath (t : Term) (i : Nat) : Nat → Array Bool
+  | 0 => #[]
+  | n+1 =>
+    let seen := unitPath t i n
+    seen.push (unitStep t i seen)
+
+def readsUnit (t : Term) (i : Nat) := (unitPath t i t.nodes.size)[t.root]? == some true
 
 /-- A radix change of coordinates inside an example. The other coordinates are copied.
     A successful reshape supplies equal products of the two radix blocks. -/
@@ -805,16 +832,25 @@ def regroupFrame (t : Term) (src dst ins outs : List Nat) : Bool :=
   | b :: xs, c :: ys =>
     (labelOf t b).sort == .batch && b == c && xs.all data && ys.all data &&
     decide (ins.Nodup ∧ outs.Nodup) && ins.all xs.contains && outs.all ys.contains &&
-    decide ((keep xs ins).Perm (keep ys outs)) && (ins != outs || ins.isEmpty)
+    decide ((keep xs ins).Perm (keep ys outs))
   | _, _ => false
 
-def coversRegroup (t : Term) (i : Nat) : Bool :=
-  match node t t.root with
-  | .move dst [(a, axes, .radix ins outs)] =>
-    match node t a with
-    | .input j src => i == j && axes == ins && regroupFrame t src dst ins outs
+/-- An equal list on both sides is the identity on those digits (as in arcs). -/
+def radixStep (t : Term) (src dst ins outs : List Nat) : Bool :=
+  if ins == outs then regroupFrame t src dst [] [] else regroupFrame t src dst ins outs
+
+/-- A physical full read passes only through a chain of bijective edges. Each has
+    just one operand: the traversal never duplicates a shared subterm. -/
+def regroups (t : Term) (i : Nat) : Nat → Nat → Bool
+  | 0, _ => false
+  | fuel+1, n => match node t n with
+    | .input j _ => j == i
+    | .move dst [(a, axes, .radix ins outs)] =>
+      a < n && axes == ins && radixStep t (node t a).labels dst ins outs && regroups t i fuel a
     | _ => false
-  | _ => false
+
+def coversRegroup (t : Term) (i : Nat) (dense cut : Bool) : Bool :=
+  dense && !cut && regroups t i t.nodes.size t.root
 
 def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
     let ls := sourceLabels t i r
@@ -847,8 +883,8 @@ def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
       match lookup r.indices l with
       | [.apply _ (.roll w (.lit 0) true) (.output j)] => w != j || (labelOf t w).sort != .batch
       | _ => true
-    let broadcast := !batchMove && r.lag == 0 && direct.isNone && unitGrid t ls r.indices
-    let rel := if batchMove then Rel.top else if broadcast then .across else
+    let broadcast := base == .top && !batchMove && r.lag == 0 && direct.isNone && readsUnit t i
+    let rel := if batchMove then Rel.top else if broadcast then .all else
       if spatial || (reordered && base == .identity) then Rel.regroup else
       if block.isSome then Rel.block else if second.isSome && own then .identity else
       if regroup && direct.isNone then .window true else direct.getD

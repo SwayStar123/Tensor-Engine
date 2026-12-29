@@ -1031,17 +1031,28 @@ def token_reads(graph: Graph, cut, edges: dict) -> frozenset:
     return frozenset(k for k, r in edges.items() if r.some and not without[k].some)
 
 
-def _regroup(op: Op, slot: int) -> bool:
-    """A batch-preserving bijection of physical entries (not the stronger visible-point Map.covers)."""
+def _pull_seed(op: Op, slot: int, dense: bool, cut: bool) -> bool:
+    """Transport a physical seed, not an ALL record: the latter omits hidden coordinates."""
     from .defn import reads, term
     from .primitives import of
     from .primitives.base import term_for
-    primitive = of(op)
-    definition = term_for(primitive, op)
+    if not dense or len(op.inputs) != 1 or not core.available():
+        return False
+    definition = term_for(of(op), op)
     if definition is None or not isinstance(definition.out, term.Move) or reads._unplaced(definition):
         return False
-    # In particular, a slice without recorded coordinates has no executed map.
-    return primitive.keeps_entries(op) and ask(f"{reads._encode(op, definition, 'reads.regroup')} {slot}") == "1"
+    if any(not t.recorded for t in term.walk(definition.out) if isinstance(t, term.Move)):
+        return False
+    # A physical view can expose a different feature frame than its declared tensor.
+    # In that case the read wire cannot bind its slots: retain the ordinary transfer.
+    try:
+        reads.feature_labels(op.output, definition.out.labels)
+        for i, leaf in reads._inputs(definition).items():
+            reads.feature_labels(op.inputs[i], leaf.labels)
+    except ValueError:
+        return False
+    wire = reads._encode(op, definition, "reads.regroup")
+    return ask(f"{wire} {slot} {int(dense)} {int(cut)}") == "1"
 
 
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True) -> tuple[dict, dict]:
@@ -1087,13 +1098,12 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
                     managed.add(i)
                 if key:
                     unlocated.add(x)
+        for i, x in enumerate(op.inputs):
+            if _pull_seed(op, i, y in dense, (id(op), i) in cut):
+                dense.add(x)
+                return [seed(x)]
         found, recorded = _pull(op, out, spans, floors, at, maps, managed)
         thresholds.extend(recorded)
-        if y in dense:
-            for i, x in enumerate(op.inputs):
-                if (id(op), i) not in cut and _regroup(op, i):
-                    dense.add(x)
-                    found[i] = seed(x)
         return found
 
     # A loss seed reads every physical entry (seedAt_holds), including hidden slots. An ALL

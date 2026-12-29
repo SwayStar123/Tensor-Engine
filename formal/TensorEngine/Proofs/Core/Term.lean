@@ -412,21 +412,74 @@ theorem sweep_upper {b : Build} {f : Hit → List Hit} {edge : Nat → Coord →
 def Step (t : Term) (b : Build) (n : Nat) (y : Coord) (a : Nat) (z : Coord) : Prop :=
   ∃ e ∈ arcs t (node t n), e.arg = a ∧ ∀ l ∈ (node t a).labels, (e.action l).Read b l y z
 
-/-- A pullback through a selected singleton position tuple misses no position. This only
-    supplies the position part: the live-path, lag and feature checks still apply. -/
-theorem unitGrid_sound {t : Term} {ls : List Nat} {xs : Indices} (h : unitGrid t ls xs)
+def Inside (b : Build) (ls : List Nat) (x : Coord) := ∀ l ∈ ls, x l < b.extent l
+
+private def Literals (t : Term) (b : Build) :=
+  ∀ l, (labelOf t l).extent = .lit 1 → b.extent l = 1
+
+private theorem totalEdge_sound {t : Term} {b : Build} (lit : Literals t b) {n : Nat}
+    {e : Arc} (he : e ∈ arcs t (node t n)) (ht : totalEdge t n e)
+    (o : Coord) (ho : Inside b (node t n).labels o) :
+    ∃ z, Inside b (node t e.arg).labels z ∧ Step t b n o e.arg z := by
+  let z : Coord := fun l => if e.action l = .pick 0 then 0 else o l
+  have both (l) (hl : l ∈ (node t e.arg).labels) :
+      z l < b.extent l ∧ (e.action l).Read b l o z := by
+    have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ht).2 l hl
+    cases h : e.action l <;> rw [h] at hh <;> try contradiction
+    · exact ⟨by simpa [z, h] using ho l (List.contains_iff_mem.mp hh), by simp [Action.Read, z, h]⟩
+    · rename_i k
+      split at hh <;> try contradiction
+      rename_i eq
+      cases eq
+      simp only [unitPosition, Bool.and_eq_true, beq_iff_eq] at hh
+      simp [z, h, lit l hh.2, Action.Read, fromEnd]
+  exact ⟨z, fun l h => (both l h).1, e, he, rfl, fun l h => (both l h).2⟩
+
+private def UnitWitness (t : Term) (b : Build) (i n : Nat) :=
+  ∀ o, Inside b (node t n).labels o → ∃ a ls x,
+    node t a = .input i ls ∧ unitGrid t ls ∧ Inside b ls x ∧ Depends (Step t b) a x n o
+
+private theorem unitPath_sound {t : Term} {b : Build} (lit : Literals t b) (i k : Nat) :
+    ∀ n, (unitPath t i k)[n]? = some true → UnitWitness t b i n := by
+  induction k with
+  | zero => simp [unitPath]
+  | succ k ih =>
+    intro n hn
+    rw [unitPath, Array.getElem?_push] at hn
+    split at hn
+    · rename_i eq
+      subst n
+      simp only [Option.some.injEq, unitStep] at hn
+      split at hn
+      · rename_i j ls h
+        obtain ⟨rfl, grid⟩ := show j = i ∧ unitGrid t ls by simpa using hn
+        intro o ho
+        rw [h] at ho
+        exact ⟨_,ls,o,h,grid,ho,.here⟩
+      · obtain ⟨e, he, ht⟩ := List.any_eq_true.mp hn
+        obtain ⟨seen, edge⟩ := Bool.and_eq_true_iff.mp ht
+        have prev := beq_iff_eq.mp seen
+        intro o ho
+        obtain ⟨z,hz,step⟩ := totalEdge_sound lit he edge o ho
+        obtain ⟨a,ls,x,ha,hg,hx,dep⟩ := ih e.arg prev z hz
+        exact ⟨a,ls,x,ha,hg,hx,.via (Array.getElem?_eq_some_iff.mp prev).choose step dep⟩
+    · exact ih n hn
+
+/-- At every output entry a complete unguarded path reaches the input at its
+    unique position. In particular the pick need not be the last move on the path. -/
+theorem unitGrid_sound {t : Term} {i : Nat} (h : readsUnit t i)
     (b : Build) (lit : ∀ l, (labelOf t l).extent = .lit 1 → b.extent l = 1)
-    (o x : Coord) (hx : ∀ l ∈ ls, x l < b.extent l) :
-    ∀ l ∈ ls, (labelOf t l).sort = .position →
-      lookup xs l = [.apply l (.pick 0) .unknown] ∧ (Action.pick 0).Read b l o x := by
+    (o : Coord) (ho : Inside b (node t t.root).labels o) :
+    ∃ a ls x, node t a = .input i ls ∧ Inside b ls x ∧ Depends (Step t b) a x t.root o ∧
+      ∀ l ∈ ls, (labelOf t l).sort = .position → b.extent l = 1 ∧ x l = 0 := by
+  obtain ⟨a,ls,x,ha,hg,hx,dep⟩ := unitPath_sound lit i _ _ (beq_iff_eq.mp h) o ho
+  refine ⟨a,ls,x,ha,hx,dep,?_⟩
   intro l hl hp
-  have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 l (List.mem_filter.mpr ⟨hl, by rw [hp]; rfl⟩)
+  have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hg).2 l (List.mem_filter.mpr ⟨hl, by rw [hp]; rfl⟩)
   simp only [unitPosition, Bool.and_eq_true, beq_iff_eq] at hh
   have hlt := hx l hl
-  rw [lit l hh.1.2] at hlt
-  exact ⟨hh.2, by simp [Action.Read, fromEnd, show x l = 0 by omega]⟩
-
-private def Inside (b : Build) (ls : List Nat) (x : Coord) := ∀ l ∈ ls, x l < b.extent l
+  rw [lit l hh.2] at hlt
+  exact ⟨lit l hh.2, by omega⟩
 
 private theorem offset_append (b : Build) (ls : List Nat) (l : Nat) (x : Coord) :
     flatIndex b (ls ++ [l]) x = flatIndex b ls x * b.extent l + x l := by
@@ -478,32 +531,20 @@ private theorem offsets (b : Build) (ls : List Nat) (nd : ls.Nodup) :
 
 /-- Every input entry is read at the same batch coordinate, at exactly one output
     coordinate of the new radix. Equal block volumes are the runtime reshape check. -/
-theorem coversRegroup_sound {t : Term} {i : Nat} (h : coversRegroup t i) :
-    ∃ a batch src dst ins outs,
-      node t t.root = .move (batch :: dst) [(a, ins, .radix ins outs)] ∧
-      node t a = .input i (batch :: src) ∧ (labelOf t batch).sort = .batch ∧
-      ∀ b : Build, (ins.map b.extent).prod = (outs.map b.extent).prod →
-        ∀ x : Coord, (∀ l ∈ batch :: src, x l < b.extent l) →
-          ∃ y : Coord, (∀ l ∈ batch :: dst, y l < b.extent l) ∧ y batch = x batch ∧
-            Step t b t.root y a x ∧
-            ∀ z : Coord, (∀ l ∈ outs, z l < b.extent l) → flatIndex b outs z = flatIndex b ins x →
-              ∀ l ∈ outs, z l = y l := by
-  unfold coversRegroup at h
-  split at h <;> try contradiction
-  rename_i out a axes ins outs root
-  split at h <;> try contradiction
-  rename_i j input ha
-  simp only [Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨rfl, rfl⟩, hf⟩ := h
+private theorem frame_cover {t : Term} {before after axes outs : List Nat}
+    (hf : regroupFrame t before after axes outs) (b : Build)
+    (size : (axes.map b.extent).prod = (outs.map b.extent).prod)
+    (x : Coord) (hx : Inside b before x) :
+    ∃ y, Inside b after y ∧ y (before.headD 0) = x (before.headD 0) ∧
+      (∀ l ∈ before, (if axes.contains l then Action.radix axes outs else .copy).Read b l y x) ∧
+      ∀ z, Inside b outs z → flatIndex b outs z = flatIndex b axes x → ∀ l ∈ outs, z l = y l := by
   unfold regroupFrame at hf
   split at hf <;> try contradiction
   rename_i batch src c dst
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hb,rfl⟩,hs⟩,ht⟩,⟨hi,ho⟩⟩,si⟩,so⟩,keep⟩,diff⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨hb,rfl⟩,-⟩,ht⟩,⟨hi,ho⟩⟩,si⟩,so⟩,keep⟩ := hf
   have batchSort : (labelOf t batch).sort = .batch := by
     cases e : (labelOf t batch).sort <;> rw [e] at hb <;> first | rfl | contradiction
-  refine ⟨a,batch,src,dst,axes,outs,root,ha,batchSort,?_⟩
-  intro b size x hx
   have outside : batch ∉ outs := by
     intro hm
     have ht' := List.all_eq_true.mp ht batch (List.contains_iff_mem.mp (List.all_eq_true.mp so batch hm))
@@ -527,21 +568,70 @@ theorem coversRegroup_sound {t : Term} {i : Nat} (h : coversRegroup t i) :
     have mem := keep.mem_iff.mpr mem
     rw [rest l hn]
     exact hx _ (List.mem_cons_of_mem _ (List.mem_filter.mp mem).1)
-  · unfold Step
-    rw [root, ha]
-    simp only [arcs, List.map_cons, List.map_nil, List.mem_singleton, exists_eq_left]
-    refine ⟨trivial, ?_⟩
-    intro l hl
+  · intro l hl
     by_cases hin : l ∈ axes
-    · have ne : axes ≠ outs := by
-        rcases Bool.or_eq_true_iff.mp diff with hn | he
-        · exact bne_iff_ne.mp hn
-        · simp_all
-      simpa [hin, ne, Action.Read] using eq.symm
+    · simpa [hin, Action.Read] using eq.symm
     simp [hin, Action.Read]
     rcases List.mem_cons.mp hl with rfl | hm
     · exact (rest _ outside).symm
     exact (fixed l hm hin).symm
+
+/-- For every executed radix move the two blocks have equal volumes (the runtime
+    reshape check). No equality of individual dimensions is assumed. -/
+def Volumes (t : Term) (b : Build) := ∀ n dst a ins outs,
+    node t n = .move dst [(a, ins, .radix ins outs)] →
+    (ins.map b.extent).prod = (outs.map b.extent).prod
+
+private theorem regroup_path {t : Term} {i : Nat} (b : Build) (hv : Volumes t b)
+    (fuel n : Nat) (h : regroups t i fuel n) :
+    ∃ a ls, node t a = .input i ls ∧ ∀ x, Inside b ls x →
+      ∃ y, Inside b (node t n).labels y ∧ Depends (Step t b) a x n y := by
+  induction fuel generalizing n with
+  | zero => contradiction
+  | succ fuel ih =>
+    rw [regroups] at h
+    split at h <;> try contradiction
+    · rename_i j ls hn
+      obtain rfl := beq_iff_eq.mp h
+      exact ⟨n,ls,hn,fun x hx => ⟨x, by rwa [hn], .here⟩⟩
+    · rename_i dst m axes ins outs hn
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+      obtain ⟨⟨⟨lt,rfl⟩,frame⟩,prev⟩ := h
+      obtain ⟨a,ls,ha,go⟩ := ih m prev
+      refine ⟨a,ls,ha,?_⟩
+      intro x hx
+      obtain ⟨z,hz,path⟩ := go x hx
+      have step : ∃ y, Inside b dst y ∧ Step t b n y m z := by
+        unfold radixStep at frame
+        split at frame
+        · rename_i same
+          obtain ⟨y,hy,_,he,_⟩ := frame_cover frame b rfl z hz
+          refine ⟨y,hy,?_⟩
+          simp [Step, hn, arcs, beq_iff_eq.mp same]
+          simpa [Action.Read] using he
+        · rename_i ne
+          obtain ⟨y,hy,_,he,_⟩ := frame_cover frame b (hv _ _ _ _ _ hn) z hz
+          refine ⟨y,hy,?_⟩
+          simp only [Step, hn, arcs, List.map_cons, List.map_nil, List.mem_singleton,
+            exists_eq_left, ite_eq_right ne]
+          exact ⟨trivial, he⟩
+      obtain ⟨y,hy,hs⟩ := step
+      exact ⟨y, by rwa [hn], .via lt hs path⟩
+
+/-- Physical read transfer. If the output seed reads the entire coordinate space,
+    so does its pullback, not merely every visible point. Thus the operand can use
+    seedAt_holds / seedEventually_holds with its own view and floor. -/
+theorem coversRegroup_sound {t : Term} {i : Nat} {dense cut : Bool} (h : coversRegroup t i dense cut)
+    (b : Build) (hv : Volumes t b) (read : Coord → Prop)
+    (seed : dense → ∀ y, Inside b (node t t.root).labels y → read y) :
+    cut = false ∧ ∃ a ls, node t a = .input i ls ∧ ∀ x, Inside b ls x →
+      ∃ y, Inside b (node t t.root).labels y ∧ read y ∧ Depends (Step t b) a x t.root y := by
+  simp only [coversRegroup, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨a,ls,ha,go⟩ := regroup_path b hv _ _ h.2
+  refine ⟨h.1.2,a,ls,ha,?_⟩
+  intro x hx
+  obtain ⟨y,hy,hd⟩ := go x hx
+  exact ⟨y,hy,seed h.1.1 y hy,hd⟩
 
 theorem onLabels_get (ls : List Nat) (f : Nat → Mode) (l : Nat) :
     (onLabels ls f).get l = if l ∈ ls then f l else .top := by

@@ -367,7 +367,7 @@ def _reshape(op):
     features = term.features(x.dims)
     value = term.Input(lead + features, 0)
     if attrs.get("slice") and not selected and "position_index" not in attrs and not _same_features(op):
-        return _folded(value, lead, features, dims)
+        return replace(_folded(value, lead, features, dims), recorded=False)
     # A single cut with every other axis unchanged already has the requested feature shape.
     direct = len(selected) == 1 and len(x.dims) == len(dims) and all(
         j in selected or d == dims[j] for j, d in enumerate(x.dims))

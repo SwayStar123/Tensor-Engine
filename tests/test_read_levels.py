@@ -507,3 +507,30 @@ def test_a_wrongly_declared_regroup_is_refuted_on_execution(fault):
         except ValueError:      # the encoder refuses a regroup whose cells are not its major's
             refuted = True
         assert refuted, f"{fault}: not refuted"
+
+
+def test_a_broadcast_inside_a_partition_does_not_read_the_other_part():
+    """Selecting one part of two broadcast singletons reaches only that source."""
+    from tensor_engine.defn import reads, run, term
+    from tensor_engine.graph import Op, Tensor
+
+    p, q, r, s = (term.Label(k, term.POSITION, extent=n) for k, n in zip("pqrs", (1, 2, 2, 4)))
+
+    def repeat(i, axis):
+        x = term.Input((term.B, p), i)
+        one = term.move((term.B,), term.Drop(p), x)
+        return term.move((term.B, axis), term.Bc(axis, 2), one)
+
+    xs = tuple(Tensor(k, (), layout=("batch", 1)) for k in ("x", "y"))
+    op = Op("probe", xs, Tensor("joined", (), layout=("batch", 4)))
+    joined = term.Defn(term.move((term.B, s), term.Cat(s, (q, r)), repeat(0, q), repeat(1, r)))
+    maps = reads.reads(op, joined).index_map.inputs
+    ins = [index_maps.Input(index_maps.keyed(m), 1, 1, ()) for m in maps]
+    inputs = [torch.tensor([[v]], requires_grad=True) for v in (2., 3.)]
+    out = run.interpret(joined, op, inputs, None, None)
+    for k in (0, 3):
+        at = index_maps.exactly(frozenset({k}))
+        predicted, _ = index_maps.transfer(ins, 4, (), at, 1)
+        actual = torch.autograd.grad(out[0, k], inputs, retain_graph=True)
+        for read, grad in zip(predicted, actual):
+            assert not read.some or grad.item() != 0
