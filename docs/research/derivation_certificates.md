@@ -229,7 +229,8 @@ position and has no other non-feature labels. This sufficient condition can refu
 operations. `Token.signal_local`
 proves the derivative at a token depends on the draw only through that product row, given the other
 data. `Spectral.tokenReading` swaps only the initial random-product reading. Training still needs its
-own stated, undecided law. The decision scopes are separate; an init-only certificate is not a training
+own stated, undecided law. Only the solve's `assume` may set `gs`; the parser rejects it on an op,
+and the training guard reads the solve scale directly. An init-only certificate is not a training
 decision. The scope includes graph and solve axes. Both fans must grow on each, and their ratio cannot
 grow. A missing size or token count cannot certify a band.
 
@@ -240,8 +241,13 @@ upper factor uses the actual build's fan ratio, not the reference ratio. Separat
 leading fan sizes and polynomial token count on a covered ray. Trusted as graph data: execution order,
 terms, roles, loss declarations, base step uses and powers. Correspondence with the real term evaluator,
 the measurable loss pullback and independence from all exogenous data (targets included) are charged as
-`step-zero token pullback` at each certified token use. The vector band proves neither coordinate
-delocalisation nor the displayed floating-point constants.
+`step-zero token pullback` where a backward read consumes the band. The vector band proves neither
+coordinate delocalisation nor the displayed floating-point constants.
+
+The public budget tests the quantitative family before asking about downstream locality. A single
+`separable.all` request per budget propagates mixing reads back to their sources, including across
+stream feedback. `Separable.batch_agrees` proves that every granted start is token-local under the
+declared index maps. Strict replay still checks its own valued-term condition.
 
 A broadcast sum's mean is no decided read where its larger term evaluates to its independent term alone, its
 coherent and independent terms coincide and the mean is at most 1 (`meanFree`): a use without growing copies.

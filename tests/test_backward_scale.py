@@ -7,10 +7,10 @@ from functools import cache
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive, derive_for
+from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
-                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Assumptions, Decision)
+                                       TOKEN_PULLBACK, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Assumptions, Decision)
 from tensor_engine.backward_scale import Budget, band, budgets, width_threshold
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.calculus import Chain, Elementwise, Identity, Sphere
@@ -31,7 +31,7 @@ def chain(width: int = 256, out: int = 16, uses=None, base_uses: int | None = US
 
 
 def regimes(d) -> dict[str, set[str]]:
-    read = {RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, PRODUCT_SCALE_COEFFICIENT}
+    read = {RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, PRODUCT_SCALE_COEFFICIENT, TOKEN_PULLBACK}
     return {name: {s.name for s in found if s in read} for name, found in d.param_stated.items()}
 
 
@@ -263,7 +263,7 @@ MIXES = "an op downstream reads a tensor it reaches off its own token (`separabl
 
 
 RELEASE = ("used once, no op downstream mixes tokens: per token, eps ≈ 0.177 within the declared monomial envelope "
-           f"(Q = {TOKENS}, base eps 0.177; ln(3Q / delta) / fan nonincreasing along the family), "
+           f"(Q = {TOKENS}, base eps 0.177; ln(3Q / delta) / fan at most its base value inside the envelope), "
            "within [1 - eps, (1 + eps)(1 + rho)] of the CLT size (rho = this build's fan-out / fan-in) "
            "and about [10^0.00, 10^0.30] in the width limit; Q at the base build's batch: a batch "
            "transfer at fixed width is not checked, eps grows like sqrt(log B / d*) (claims.PER_TOKEN_STEP0_BACKWARD)")
@@ -276,9 +276,41 @@ def test_a_use_once_before_token_separable_ops_is_certified_per_token_at_init():
     assert budgets(separated(), INIT)["W"].reason == "W at W: " + RELEASE
     d = derive_for(separated(), ADAM, INIT)
     assert RANDOM_BACKWARD_INDEPENDENCE not in d.stated
-    assert PRODUCT_SCALE_COEFFICIENT.name in regimes(d)["V"]
+    assert {PRODUCT_SCALE_COEFFICIENT.name, TOKEN_PULLBACK.name} <= regimes(d)["V"]
+    assert TOKEN_PULLBACK in parameterize(d, ADAM)["V"].assumes
     assert RANDOM_BACKWARD_INDEPENDENCE.name not in regimes(d)["V"]
     assert "W at W: " + RELEASE in decided(d, RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
+
+
+def test_only_consumed_transposes_charge_token_pullbacks():
+    g = Graph()
+    d = g.dim("hidden", width=1, base_size=256)
+    x = g.linear(g.input("x", d, encoding="dense"), d, "first", base_uses=8192)
+    g.loss(x, MSE)
+    assert budgets(g, INIT)["first"].certified
+    derived = derive_for(g, ADAM)
+    assert TOKEN_PULLBACK not in derived.stated
+    assert TOKEN_PULLBACK not in parameterize(derived, ADAM)["first"].assumes
+
+
+def test_a_budget_scans_once_and_only_for_viable_sources():
+    from unittest import mock
+    from tensor_engine import core, separable
+
+    for size, grants in [(64, 0), (256, 8)]:
+        g = Graph()
+        d = g.dim("hidden", width=1, base_size=size)
+        x = g.input("x", d, encoding="dense")
+        for i in range(8):
+            x = g.linear(x, d, f"w{i}", base_uses=8192)
+        g.loss(x, MSE)
+        separable._decided.cache_clear()
+        with mock.patch.object(separable, "own", wraps=separable.own) as own, mock.patch.object(
+                core, "ask", wraps=core.ask) as ask:
+            found = budgets(g, INIT)
+        assert sum(b.certified for b in found.values()) == grants
+        assert own.call_count == grants
+        assert sum(c.args[0].startswith("separable") for c in ask.call_args_list) == bool(grants)
 
 
 def test_the_last_block_of_a_decoder_is_certified_per_token_at_a_release_token_count():
@@ -320,9 +352,12 @@ def test_an_op_mixing_tokens_downstream_keeps_the_query_budget(graph):
     """Attention (positions read as keys), a batch statistic, a scan and a short convolution over positions read W's
     output off its own token: the decider refuses through their index maps, so W keeps its failed query budget."""
     from tensor_engine.separable import separable
-    assert not separable(graph(), "W")
-    reason = budgets(graph(), INIT)["W"].reason
-    assert reason.startswith(EXCEEDED) and reason.endswith("; per token: " + MIXES)
+    g = graph()
+    assert not separable(g, "W")
+    result = budgets(g, INIT)["W"]
+    # A batch-only ray fixes the fans: numerical coverage refuses before the scan.
+    why = "the token band lacks a certified margin or growing fans on every scaling ray" if "batch" in g.scaling_axes else MIXES
+    assert not result.certified and result.reason.startswith(EXCEEDED) and result.reason.endswith("; per token: " + why)
 
 
 def test_a_delta_rule_downstream_is_not_token_separable():
@@ -379,11 +414,13 @@ def test_a_narrow_base_build_or_tokens_outgrowing_the_fans_are_not_certified_per
                           "ln(3Q / delta) = 27.39 times its fan-in's exponent 0: eps grows along it")
 
 
-def test_the_family_condition_is_exact_at_its_boundary():
+def test_the_family_condition_uses_a_conservative_log_lower_bound():
     """Positions per example growing as width^a with fans ~ width: ln(3Q / delta) / n stays at most its base value
-    exactly when a <= ln(3Q / delta) = 27.39 at the base build, so a = 27 certifies and a = 28 refuses."""
+    for a ≤ ln(3Q / delta) ≈ 27.39. The core uses 39 × .693 = 27.027, so 27.1 already refuses."""
     certified = budgets(separated(context=Mono.of(width=27)), INIT)["W"]
     assert certified.certified and certified.reason.endswith(RELEASE)
+    from fractions import Fraction
+    assert not budgets(separated(context=Mono.of(width=Fraction(271, 10))), INIT)["W"].certified
     refused = budgets(separated(context=Mono.of(width=28)), INIT)["W"].reason
     assert refused.endswith("; per token: its tokens per example grow along width as width^28, faster than "
                             "ln(3Q / delta) = 27.39 times its fan-in's exponent 1: eps grows along it")

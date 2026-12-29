@@ -262,18 +262,29 @@ def test_an_unproved_token_band_keeps_the_independence_gate(out, old, new):
     _, e = _tokens()
     edited = [l.replace(old, new, 1) if f" out={out} " in l else l for l in e.text.splitlines()]
     assert edited != e.text.splitlines()
-    result = _check_edit(e, edited).steps["grad", "first"]
-    assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in result, result
+    report = _check_edit(e, edited)
+    key = "grad", "first"
+    assert report.step_blockers[key] == ("decided premise", True)
+    assert report.steps[key].startswith(
+        "uncertified: the backward row of middle to first: linear_backward_random rests on "
+        "random backward independence, decided by the engine")
 
 
 def test_the_token_band_does_not_certify_the_training_read():
     _, e = _tokens()
     name = assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name
     lines = e.text.splitlines()
-    for changed in ([l for l in lines if not l.startswith(f"stated {certificate.token(name)}")],
+    assert any(l.startswith("assume ") and " gs=training " in l for l in lines)
+    law = f"stated {certificate.token(name)}"
+    missing = [l for l in lines if not l.startswith(law)]
+    for changed in (missing, [*missing, law + " project"],
                     [*lines, certificate.decided_line(name, "plant", ("middle",))]):
         result = _check_edit(e, changed).steps["grad", "first"]
-        assert name in result, result
+        assert name in result and "middle to first" in result, result
+        conflict = [l + " gs=init" if " out=middle " in l or (changed is missing and " out=project " in l)
+                    else l for l in changed]
+        with pytest.raises(core.CoreError, match="gs belongs to the solve"):
+            _check_edit(e, conflict)
 
 
 def test_token_band_requires_a_single_source_use():
