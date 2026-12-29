@@ -1932,7 +1932,7 @@ def test_an_eps_sized_at_another_reading_is_rebuilt_at_both_gradient_scales():
 @needs_core
 def test_a_broadcast_mean_above_one_stays_a_decided_read():
     """Even without growing copies, a relative mean of width would raise W_q's coherent term."""
-    verdict, blocker = _sized_eps(lambda line: line.replace("W_q>1>1", "W_q>width:1>0"))
+    verdict, blocker = _sized_eps(lambda line: line.replace("W_q>1>1", "W_q>width:1>1"))
     assert blocker == ("broadcast mean", True)
     assert verdict.startswith("uncertified: the parameter row of W_q:")
 

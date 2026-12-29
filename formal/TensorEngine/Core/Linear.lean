@@ -619,11 +619,12 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
   | .times b r => return .times (← b.specialize env own tainted) r
   | .maxOf (.cat (.sum t (.var .broadcastMean)) b) => do
     let b' ← b.specialize env own tainted
-    if meanFree env t b then
-      noteClaims env (← t.specialize env own tainted).claims
-      noteDecided (t.decided env own)
-      return .maxOf b'
-    return .maxOf (.cat (.sum (← t.specialize env own tainted) (.var .broadcastMean)) b')
+    let t' ← t.specialize env own tainted
+    -- Charge the coherent operand even on fallback: an enclosing prune can keep no returned term.
+    noteClaims env t'.claims
+    noteDecided (t.decided env own)
+    if meanFree env t b then return .maxOf b'
+    return .maxOf (.cat (.sum t' (.var .broadcastMean)) b')
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
   | .prune b => do
     -- Selecting only kept terms can erase a run that emitted all its results to another channel.

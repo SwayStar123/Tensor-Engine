@@ -299,6 +299,18 @@ theorem agreeingReads_subst {env : Env} {own : Own} {takesA : Bool} {c : Cond} {
     kept env (.absent mean) (.var .outputSize) (.input 0) &&
     kept (env.withMeans [("", some Exp.one, false)]) (.le mean .unit) .unit .unit
 
+-- A comparison outside the fragment takes the fallback; a zero-term prune cannot hide its depth read.
+#guard
+  let env : Env := {
+    op := { kind := "", stackDepth := some Exp.one }, xs := [], dxs := [none], p := none,
+    ctx := { assumptions := { broadcastMeans := [("", some Exp.one, false)] } } }
+  let t := Expr.maxOf (.need (.var .stackDepth) "depth")
+  let m := Expr.maxOf (.cat (.sum t (.var .broadcastMean)) .unit)
+  let e := Expr.cat .unit (.prune (.sum (.change 0) m))
+  match ((e.specialize env {} []).run ([], [])).run.run' {} with
+  | .ok (.ok (_, reads, _)) => reads.map label == ["stack_depth"]
+  | _ => false
+
 /-- A training-only mean is absent at init. With a width⁻¹ mean the coherent term is width, but the
     independent term still wins at width². -/
 theorem meanFree_witness :
