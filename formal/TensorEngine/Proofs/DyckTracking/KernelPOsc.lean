@@ -1,4 +1,4 @@
-/- P484 Lemma 4.1, analytic core: one Gaussian kernel step maps parametrised oscillations to parametrised
+/- One Gaussian kernel step maps parametrised oscillations to parametrised
 oscillations. -/
 import TensorEngine.Proofs.DyckTracking.KerJetLin
 import TensorEngine.Proofs.DyckTracking.KerJetMean
@@ -152,7 +152,7 @@ lemma osc_alg {A L Ym lam c1 c2 V wj wk bj : ℝ} (hA : 0 ≤ A) (hL : 0 ≤ L) 
       (by positivity)) (by positivity))
   nlinarith
 
-/-- One kernel step of a parametrised oscillation is a parametrised oscillation (P484 Lemma 4.1). -/
+/-- One kernel step of a parametrised oscillation is a parametrised oscillation. -/
 theorem kernel_posc (hF : POsc A q w F) (hM : POsc V d b M) (hs : Std S l Sj) (hd : 1 ≤ d) :
     POsc (A * posCost V S l q p) (d * (q + 2*p + 1)) (fun a j => w a j + b a j * w a k) (stepRow F M Sj) := by
   have hV := hM.nonneg
