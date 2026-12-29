@@ -715,12 +715,18 @@ def Cert.alternative (c : Cert) (out claim premise : String) : Option Generated.
   guard (!a.premises.isEmpty && !a.claims.isEmpty && !premised premise && a.premises.all premised)
   pure a
 
+/-- Claim `claim`'s premise `premise` is one its statement does not need at op `op` (`Generated.flipShown`): a stream
+    update whose writes the core shows mean zero over depth (`DepthTie.decide`), which the derivation reads untied. -/
+def Cert.flipShows (c : Cert) (op : Nat) (claim premise : String) : Bool :=
+  c.meanZero.getD op false && Generated.flipShown.contains (claim, premise) &&
+    (c.ops[op]?).any fun g => !((Protocol.str c.assume "dt" "-").splitOn "|").contains (Protocol.str g.fields "oname")
+
 /-- The (claim, premise) pairs `claims`, read by a call of op `op` in `pass`, keep: all but those the core shows
-    (`discharged`) and, at a forward call of an op in the forward limit mask, the two forward premises. -/
+    (`discharged`, `flipShows`) and, at a forward call of an op in the forward limit mask, the two forward premises. -/
 def kept (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let limit := pass == .forward && c.limit.mask.getD op false
-  (claimRests c op claims).filter fun (_, premise) =>
-    !(c.discharged op premise || limit && independentPremises.contains premise)
+  (claimRests c op claims).filter fun (claim, premise) =>
+    !(c.discharged op premise || c.flipShows op claim premise || limit && independentPremises.contains premise)
 
 /-- The alternative a kept premise of `claim` at op `op` gives way to, if any (`Cert.alternative`). -/
 def Cert.swap (c : Cert) (op : Nat) (pass : Pass) (claim : String) : Option Generated.MomentAlternative :=

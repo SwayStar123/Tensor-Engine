@@ -159,7 +159,7 @@ arms of its minimum must meet the bound and both rows enter the rebuild. Unresol
 | `why` | checked |
 |---|---|
 | `rule var calls` | a relaxed term in the owned variable's channels minus `var` |
-| `rule A<c> calls` | as above, inputs at attained parts, share none, live update shown attained |
+| `rule A<c> calls` | as above, inputs at attained parts, share none, live update shown attained; a call with no term in `c` (own or emitted) bounds nothing |
 | `require calls` | a relaxed require at the call's own replay |
 | `bound var` | `var`'s kind is one the recipe caps; the row is `var ≤ 0` |
 | `desideratum non_lazy` | enabled and stated, a covered op's `f - budget - o ≤ 0` with a single own term |

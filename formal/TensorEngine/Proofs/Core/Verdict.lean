@@ -60,31 +60,43 @@ theorem alternative_eq_some_iff (c : Cert) (out claim premise : String) (a : Gen
         simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true]
         exact ⟨⟨⟨hp, hc⟩, hn⟩, ha⟩
 
-/-- A call keeps every claim premise except those the core shows (`discharged_iff`) and, at a forward call of an op in
-    the forward master-theorem mask, the two forward premises. A kept premise is read as itself, or, where it gives way
-    to its `alternative` at the op's output, as each of the alternative's premises resting each of its claims (never
-    the replaced claim); at such a forward call it rests on `limitPremise` for each claim that rested on one of the
-    two. -/
+/-- The core shows claim `claim`'s premise `premise` unneeded at op `op` only at an op it decides mean zero over depth
+    (`DepthTie.decide_sound`), which the derivation does not read depth tied, for a pair of `Generated.flipShown`
+    (the five pairs of `DepthTie.flipShown_bridged`, whose claims follow from flipping writes; that the decision gives
+    flipping writes is trusted: `Core/DepthTie.lean`). -/
+theorem flipShows_iff (c : Cert) (op : Nat) (claim premise : String) :
+    c.flipShows op claim premise = true ↔
+      c.meanZero.getD op false = true ∧ (claim, premise) ∈ Generated.flipShown ∧
+        ∃ g, c.ops[op]? = some g ∧
+          Protocol.str g.fields "oname" ∉ (Protocol.str c.assume "dt" "-").splitOn "|" := by
+  simp [Cert.flipShows, Option.any_eq_true, and_assoc]
+
+/-- A call keeps every claim premise except those the core shows (`discharged_iff`, `flipShows_iff`) and, at a forward
+    call of an op in the forward master-theorem mask, the two forward premises. A kept premise is read as itself, or,
+    where it gives way to its `alternative` at the op's output, as each of the alternative's premises resting each of
+    its claims (never the replaced claim); at such a forward call it rests on `limitPremise` for each claim that rested
+    on one of the two. -/
 theorem restsOn_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (claim premise : String) :
     (claim, premise) ∈ restsOn c op pass claims ↔
       (∃ k q, (k, q) ∈ claimRests c op claims ∧
-        ¬(c.discharged op q = true ∨
+        ¬(c.discharged op q = true ∨ c.flipShows op k q = true ∨
           pass = .forward ∧ c.limit.mask.getD op false = true ∧ q ∈ independentPremises) ∧
         (c.alternative (((c.ops[op]?).map (·.out)).getD "") k q = none ∧ claim = k ∧ premise = q ∨
           ∃ a, c.alternative (((c.ops[op]?).map (·.out)).getD "") k q = some a ∧
             (∃ s, (claim, s) ∈ a.claims) ∧ premise ∈ a.premises)) ∨
       (pass = .forward ∧ c.limit.mask.getD op false = true ∧ claim ∈ claims ∧
         (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise) := by
-  have keep : ∀ q, (!(c.discharged op q || (pass == .forward && c.limit.mask.getD op false) &&
+  have keep : ∀ k q, (!(c.discharged op q || c.flipShows op k q || (pass == .forward && c.limit.mask.getD op false) &&
       independentPremises.contains q)) = true ↔
-      ¬(c.discharged op q = true ∨ pass = .forward ∧ c.limit.mask.getD op false = true ∧ q ∈ independentPremises) := by
-    intro q
-    cases c.discharged op q <;> cases c.limit.mask.getD op false <;> cases pass <;> simp
+      ¬(c.discharged op q = true ∨ c.flipShows op k q = true ∨
+        pass = .forward ∧ c.limit.mask.getD op false = true ∧ q ∈ independentPremises) := by
+    intro k q
+    cases c.discharged op q <;> cases c.flipShows op k q <;> cases c.limit.mask.getD op false <;> cases pass <;> simp
   simp only [restsOn, kept, List.mem_append, List.mem_flatMap, List.mem_filter]
   apply or_congr
   · constructor
     · rintro ⟨⟨k, q⟩, ⟨hm, hk⟩, hp⟩
-      refine ⟨k, q, hm, (keep q).1 hk, ?_⟩
+      refine ⟨k, q, hm, (keep k q).1 hk, ?_⟩
       cases ha : c.alternative (((c.ops[op]?).map (·.out)).getD "") k q with
       | none =>
         simp only [ha, List.mem_singleton, Prod.mk.injEq] at hp
@@ -96,8 +108,8 @@ theorem restsOn_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (
         obtain ⟨rfl, rfl⟩ := he
         exact Or.inr ⟨a, rfl, ⟨s, hn⟩, hq'⟩
     · rintro ⟨k, q, hm, hk, ⟨ha, rfl, rfl⟩ | ⟨a, ha, ⟨s, hn⟩, hq⟩⟩
-      · exact ⟨(claim, premise), ⟨hm, (keep premise).2 hk⟩, by simp [ha]⟩
-      · refine ⟨(k, q), ⟨hm, (keep q).2 hk⟩, ?_⟩
+      · exact ⟨(claim, premise), ⟨hm, (keep claim premise).2 hk⟩, by simp [ha]⟩
+      · refine ⟨(k, q), ⟨hm, (keep k q).2 hk⟩, ?_⟩
         simp only [ha, List.mem_flatMap, List.mem_map]
         exact ⟨(claim, s), hn, premise, hq, rfl⟩
   · generalize c.limit.mask.getD op false = l
