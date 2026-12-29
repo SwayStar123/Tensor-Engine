@@ -7,6 +7,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, is_mono
 from ..graph import Dim, exact_count, parameter_axes, position_pick
 from . import term
+from .memo import fact
 
 
 def _unit_slice(start, stop, step):
@@ -131,37 +132,23 @@ def inputs(op) -> tuple[term.Term, ...]:
     return tuple(args)
 
 
-def executable(op, out, kernel, **options):
-    """Native broadcasting does not enforce a singleton. Execute checked drops
-    in the interpreter, including when a peer happens to have the supplied size."""
-    if any(isinstance(t, term.Move) and isinstance(t.ix, term.Drop) for t in term.walk(out)):
-        from .run import interpret
-        body = term.Defn(out)
-
-        # A unit slice may clamp to empty. Only its own axis may omit
-        # the check there, never a singleton elsewhere on an empty grid.
-        checks = []
-        for i, axes in broadcasts(body).items():
-            source = op.inputs[i]
-            missing = _missing(op, source)
-            for k in axes:
-                if k >= missing:
-                    axis = k - missing
-                    layout = source.physical_layout
-                    extent = layout[axis] if layout is not None and axis < len(layout) else None
-                    count = exact_count(extent)
-                    clamped = count == 0 or (count is None and source.producer is not None
-                                             and isinstance(extent, tuple) and extent[0] == "slice")
-                    checks.append((i, axis, clamped))
-
-        def checked(xs, w, ctx):
-            if any(not x.numel() for x in xs) and all(
-                    axis < xs[i].ndim and (xs[i].shape[axis] == 1 or clamped and xs[i].shape[axis] == 0)
-                    for i, axis, clamped in checks):
-                return kernel(xs, w, ctx)
-            return interpret(body, op, xs, w, ctx)
-        return term.Defn(out, checked, **options)
-    return term.Defn(out, kernel, **options)
+@fact
+def checked_drops(out):
+    """Bind each checked Drop to its original operand and coordinate.
+    A copied axis keeps its binding. A new broadcast never inherits one."""
+    sources, checks = {}, {}
+    for t in term.walk(out):
+        if isinstance(t, term.Input):
+            sources[t] = t, frozenset(t.labels)
+        elif isinstance(t, term.Move) and isinstance(t.ix, (term.Drop, term.Bc)):
+            arg, = t.args
+            if arg not in sources:
+                continue
+            leaf, original = sources[arg]
+            if isinstance(t.ix, term.Drop) and t.ix.axis in original and t.ix.axis.width == 1:
+                checks[t] = leaf
+            sources[t] = leaf, original.intersection(t.labels) - {t.ix.axis}
+    return checks
 
 
 def broadcasts(defn):

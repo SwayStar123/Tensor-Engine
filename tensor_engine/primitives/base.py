@@ -2021,6 +2021,8 @@ class Primitive:
         defn = term_for(self, op)
         if defn is None:
             raise NotImplementedError(self.kind)
+        from ..defn.run import require_drops
+        require_drops(op, defn.out, xs)
         return defn.executes_as(xs, w, ctx)
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:

@@ -697,6 +697,7 @@ def _grid_reads(op, definition, maps, at=1, thresholds=None):
     """A positive tangent reaches the entire singleton grid. The ordinary term wire
     does not distinguish an executed singleton check (Drop) from selecting index zero."""
     from .defn import term
+    from .defn.pointwise import checked_drops
     from .defn.reads import movement_wire
     from .exponents import ONE
     if not core.available() or definition is None:
@@ -715,10 +716,10 @@ def _grid_reads(op, definition, maps, at=1, thresholds=None):
             extent = t.ix.extent
             if not (isinstance(extent, int) or isinstance(extent, term.Label) and fixed(extent)):
                 return maps
-    drops = [isinstance(t, term.Move) and isinstance(t.ix, term.Drop) for t in nodes]
-    if not any(drops) or (wire := movement_wire(op, definition, "reads.grid")) is None:
+    checks = checked_drops(definition.out)
+    if not checks or (wire := movement_wire(op, definition, "reads.grid")) is None:
         return maps
-    mask = int(ask(" ".join([wire, *(str(int(d)) for d in drops)])))
+    mask = int(ask(" ".join([wire, *(str(int(t in checks)) for t in nodes)])))
     if not mask:
         return maps
     # The shipped kernel broadcasts the actual shapes, even when a putative unit

@@ -30,6 +30,28 @@ class _Value:
         return "".join(names[lab][:n] for lab, n in self.axes)
 
 
+def require_drops(op, out, xs):
+    """Enforce singleton bindings before native kernels can silently broadcast.
+    A clamped-empty slice has no entry and never supplies a grid witness."""
+    from ..graph import exact_count
+    from .pointwise import checked_drops
+
+    for move, leaf in checked_drops(out).items():
+        value = _spread(xs[leaf.index], leaf.labels)
+        axis = _axis(value, move.ix.axis)
+        n = value.tensor.shape[axis]
+        if n == 1:
+            continue
+        source = op.inputs[leaf.index]
+        layout = source.physical_layout
+        extent = layout[axis] if layout is not None and axis < len(layout) else None
+        count = exact_count(extent)
+        if n == 0 and (count == 0 or count is None and source.producer is not None
+                       and isinstance(extent, tuple) and extent[0] == "slice"):
+            continue
+        raise UnboundLayout("cannot drop a non-singleton axis")
+
+
 def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
     """A derivative reads its free Slot from seed, not from a broadcast buffer."""
     interp = _Interpreter(op, xs, w, ctx, seed=seed)

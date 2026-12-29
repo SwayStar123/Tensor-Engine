@@ -22,7 +22,7 @@ class Add(Primitive):
         return same_axes(op, [0, 1])
 
     def defn(self, op):
-        return pointwise.executable(op, term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: xs[0] + xs[1])
+        return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: xs[0] + xs[1])
 
     builders = ("add",)
 

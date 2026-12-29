@@ -116,15 +116,13 @@ def _selection(op):
     attrs = op.attrs
     if "select" in attrs and "feature_select" in attrs:
         raise ValueError(f"{op.output.name}: multiple feature cut specifications")
-    if "select" in attrs:
-        selected = attrs["select"]
-    elif "feature_select" in attrs:
-        selected = attrs["feature_select"] if core.available() else {}
-    else:
+    if not {"select", "feature_select"} & attrs.keys():
         return {} if attrs.get("slice") else None
-    if selected and (attrs.get("physical_identity") or {"order", "physical_shape", "physical_index"} & attrs.keys()):
+    if attrs.get("physical_identity") or {"order", "physical_shape", "physical_index"} & attrs.keys():
         raise ValueError(f"{op.output.name}: separate the feature cut and physical coordinate change")
-    return selected
+    if "select" in attrs:
+        return attrs["select"]
+    return attrs["feature_select"] if core.available() else {}
 
 
 def _cuts(op):
@@ -420,7 +418,9 @@ def _reshape(op, selection):
         return value
     before = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
     targets = tuple(replace(l, name=l.name + ":out") for l in term.features(dims))
-    return _digits(value, before, dims, targets, dims)
+    moved = _digits(value, before, dims, targets, dims)
+    # Equal volumes alone do not turn an unrecorded cut into a physical seed edge.
+    return replace(moved, recorded=False) if selection == {} and axis is None else moved
 
 
 def _run(op, xs, ctx):

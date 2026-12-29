@@ -887,8 +887,14 @@ def test_an_empty_selection_does_not_add_a_regroup_without_the_core():
     g = Graph()
     f, p, q = (g.dim(key, base_size=b) for key, b in (("f", 6), ("p", 2), ("q", 3)))
     x = g.input("x", f, encoding="dense")
+    x.layout = ("batch", 2, f)
     selected = g.slice(x, (p, q), "selected", select={}).producer
     view = g.reshape(x, (p, q), "view").producer
+    for op, certified in ((selected, False), (view, True)):
+        assert index_maps._pull_seed(op, 0, True, False) is certified
+        value = torch.arange(12.).reshape(1, 2, 6)
+        ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+        torch.testing.assert_close(primitives.of(op).run(op, [value], None, ctx), value.view(1, 2, 2, 3))
     with mock.patch.object(core, "_LIB", None):
         assert not primitives.of(selected).index_map(selected).inputs[0].regroups
         assert primitives.of(view).index_map(view).inputs[0].regroups == (index_maps.Regroup(f, p, q, 2, True),)
@@ -948,3 +954,34 @@ def test_a_multicut_followed_by_a_radix_change_is_not_an_axiswise_window():
     torch.testing.assert_close(grad, expected)
     read = position_reads(g)[0][x]
     assert read.unknown and not read.features
+
+
+def test_a_native_polynomial_kernel_cannot_skip_a_checked_drop():
+    """The same singleton contract applies to an independently provided term and its optimized kernel."""
+    from tensor_engine import Graph
+    from tensor_engine.defn import pointwise, reads, term
+    from tensor_engine.defn.run import UnboundLayout
+    from tensor_engine.graph import Op, Tensor
+    from tensor_engine.primitives.base import Primitive
+
+    class ProductPlus(Primitive):
+        def defn(self, op):
+            a, b = pointwise.inputs(op)
+            out = term.co("add", term.co("mul", a, b), b)
+            return term.Defn(out, lambda xs, w, ctx: torch.addcmul(xs[1], xs[0], xs[1]))
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    x.layout, y.layout = ("batch", 1, d), ("batch", 2, d)
+    op = Op("probe", (x, y), Tensor("out", (d,), layout=y.layout))
+    rule = ProductPlus()
+    defn = rule.defn(op)
+    maps = reads.reads(op, defn).index_map.inputs
+    assert index_maps._grid_reads(op, defn, maps)[0].positions == "all"
+    a, b = torch.ones(1, 1, 3, requires_grad=True), torch.arange(6.).reshape(1, 2, 3)
+    out = rule.run(op, [a, b], None, None)
+    torch.testing.assert_close(out, 2 * b)
+    torch.testing.assert_close(torch.autograd.grad(out.sum(), a)[0], b.sum(1, keepdim=True))
+    with pytest.raises(UnboundLayout, match="non-singleton"):
+        rule.run(op, [a.expand_as(b), b], None, None)

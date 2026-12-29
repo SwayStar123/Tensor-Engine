@@ -30,7 +30,7 @@ class Mul(Primitive):
 
     def defn(self, op):
         out = _expression(*pointwise.inputs(op))
-        return pointwise.executable(op, out, lambda xs, w, ctx: xs[0] * xs[1], origins=pointwise.sources(op, out))
+        return term.Defn(out, lambda xs, w, ctx: xs[0] * xs[1], origins=pointwise.sources(op, out))
 
     sums = Sums.NONE  # elementwise
 

@@ -55,13 +55,30 @@ def _cut(physical):
     if physical == "both":
         op.attrs["feature_select"] = op.attrs["select"]
     elif physical:
-        op.attrs["physical_shape"] = ("batch", 2, h)
+        op.attrs["physical_shape"] = ("batch", 4, h)
+    if physical == "recorded":
+        from tensor_engine import core
+        op.attrs["feature_select"] = op.attrs.pop("select")
+        with mock.patch.object(core, "_LIB", None):
+            return of(op).defn(op)
     return of(op).defn(op)
 
 
+def _drop(count):
+    import torch
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    x.layout, y.layout = ("batch", 1, d), ("batch", 2, d)
+    op = g.add(x, y, "z").producer
+    return of(op).run(op, [torch.ones(1, count, 3), torch.ones(1, 2, 3)], None, None)
+
+
 PLANTS = {
+    "tensor_engine.defn.run:require_drops": Plant(lambda: _drop(2), lambda: _drop(1), raises=ValueError),
     "tensor_engine.primitives.reshape:_selection": (
-        Plant(lambda: _cut(True), lambda: _cut(False), raises=ValueError),
+        Plant(lambda: _cut("recorded"), lambda: _cut(False), raises=ValueError),
         Plant(lambda: _cut("both"), lambda: _cut(False), raises=ValueError)),
     "tensor_engine.index_maps:_backward.<locals>.pull": Plant(lambda: _fork(True), lambda: _fork(False),
                                                              raises=DerivationError, core=True),
