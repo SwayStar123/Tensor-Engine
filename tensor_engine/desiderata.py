@@ -104,12 +104,14 @@ class Read:
 
 @dataclass(frozen=True)
 class Below:
-    """A `Desideratum.form`: a witness term t's alternative ``offset - t``, ``-t`` without one (picklable, as a
-    derivation is)."""
+    """Each alternative t must reach the target offset (zero by default). For a capped target
+    min(offset, cap), reaching either suffices. Both alternatives are derived from the same t."""
     offset: Affine | None = None
+    cap: Affine | None = None
 
     def __call__(self, term) -> tuple:
-        return (-term if self.offset is None else self.offset - term,)
+        primary = -term if self.offset is None else self.offset - term
+        return (primary,) if self.cap is None else (primary, self.cap - term)
 
 
 @dataclass(frozen=True)
@@ -237,6 +239,7 @@ class DesiderataReport:
                 resolved = solve.resolve_assumptions(self.graph, self.assumptions)
                 built = solve.build(self.graph, resolved, {}, zero, grown, True)
             self.reads, self.exempt, self.attained_compared = built.reads, built.exempt, built.attained_compared
+            self.carried_reads, self.met = built.carried_reads, built.met
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them

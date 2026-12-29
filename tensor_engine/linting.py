@@ -326,9 +326,17 @@ def _lazy(graph, derivation) -> list[Finding]:
              for change, tensors in by_change.items()]
     # Report a shortage in either comparison even if the other has a full witness.
     open_changes = {}
-    for name in sorted(derivation.attained_compared - lazy.keys()):
+    for tensor in derivation._learning():
+        name = tensor.name
+        if name in lazy or derivation.delta[name] is None:
+            continue
+        comparisons = tuple(derivation._change_bounds(name, reported=True))
+        # Wholly unwitnessed members with no attempted lower comparison are premises, not failures of
+        # a partial witness. A missing witness on an actual attained comparison is itself a finding.
+        if name not in derivation.attained_compared and all(w is None for _, _, w, _ in comparisons):
+            continue
         natural = derivation.forward[name].min(ONE)
-        for part, _, change, gain in derivation._change_bounds(name):
+        for part, _, change, gain in comparisons:
             if change is None or not natural.le(change + gain):
                 open_changes.setdefault((part, change, gain), []).append(name)
                 if change is None and part == "total":    # no change witnessed at all
@@ -340,7 +348,7 @@ def _lazy(graph, derivation) -> list[Finding]:
         if gain != ONE:
             scaling += f" with budget {gain}"
         found.append(Finding("undetermined", nearest_params(graph, *tensors),
-                             f"{', '.join(tensors)} are not shown to learn: {what}", scaling,
+                             f"{', '.join(sorted(tensors))} are not shown to learn: {what}", scaling,
                              "the comparison is open; check the stated change assumptions"))
     return found
 

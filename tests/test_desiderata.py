@@ -515,6 +515,60 @@ def test_an_uncapped_change_can_supply_a_necessary_alternative():
         assert alt.forward["z"] == ONE and alt.forward["a"] == Mono.of(width=-1)
 
 
+def test_an_uncapped_forward_still_compares_with_the_unit_capped_target():
+    """Moving n from a free multiplier to its input makes raw's init n. Its change 1 still suffices:
+    the target is min(init, 1). The saturated read can reach one by transferring a power from a to z."""
+    def example(separate):
+        g = Graph()
+        w = g.dim("w", width=1)
+        x = g.input("x", w, encoding="dense")
+        s = g.stream(x, "stream", depth=ONE)
+        raw = g.scale(s, Mono.of(width=1), "raw") if separate else s
+        gate = g.scale(g.mul(raw, g.linear(s, w, "v"), "mix"), None, "gate")
+        r = g.residual(s, gate, "res", scale=Mono.of(width=-1))
+        a = g.linear(x, w, "a")
+        z = g.act(g.linear(r, w, "z"), "tanh", "sat")
+        g.loss(g.linear(g.scale(g.mul(a, z, "prod"), Mono.of(width=1), "boost"), g.dim("out"), "out"))
+        return g
+
+    plain, moved = (derive_for(example(separate), ADAM) for separate in (False, True))
+    assert moved.forward["raw"] == Mono.of(width=1) and moved.delta["raw"] == ONE
+    assert plain.scales == moved.scales and plain.factors["gate"] == moved.factors["gate"] + Mono.of(width=1)
+    for d in (plain, moved):
+        assert d.enforced == {"nondegenerate": ("width",)} and not d.unmet()
+        assert d.forward["z"] == ONE and d.forward["a"] == Mono.of(width=-1)
+
+
+def test_a_partial_read_at_settled_stream_pins_is_still_open():
+    """The stream's change settles at n^-1, not the initial unit LP bound. Its view multiplied by
+    n changes at 1. Neither the view nor the resulting stream pins rule out a unit SiLU change."""
+    g = Graph()
+    w = g.dim("w", width=1)
+    x = g.input("x", w, encoding="dense")
+    b = g.linear(g.input("b", g.dim("in")), w, "bmap")
+    p = g.act(g.act(b, "silu", "smooth"), "tanh", "read")
+    s = g.stream(x, "stream", depth=ONE)
+    raw = g.scale(s, Mono.of(width=1), "raw")
+    gate = g.scale(g.mul(raw, g.linear(s, w, "v"), "mix"), None, "gate")
+    r = g.residual(s, gate, "res", scale=Mono.of(width=-1))
+    g.loss(g.linear(g.add(r, p, "sum"), g.dim("out"), "out"))
+    d = derive_for(g, ADAM, init={"bmap": Mono.of(width=-1)})
+    assert d.delta["stream"] == Mono.of(width=-1) and d.delta["raw"] == ONE
+    assert not d.unmet() and d.open_rays == {"width=1"}
+    assert any(p.at == ("smooth",) and "unwitnessed" in p.line for p in d.stated)
+
+
+def test_an_evaluation_preserves_the_carried_start_premise():
+    from tests.test_identity_streams import stream_graph
+    g = stream_graph("plain")
+    d = derive_for(g, ADAM)
+    point = evaluate(g, d.scales, d.assumptions, d.factors)
+    assert point.carried_reads == d.carried_reads == {"pre": "stream"}
+    for at in (d, point):
+        assert any(p.name == UNCANCELLED and "pre: non-lazy, its stream stream's start change" in p.reasons
+                   for p in at.param_stated["embed"])
+
+
 def test_an_open_evaluation_retains_the_own_comparison():
     g = tied_roundtrip()
     order = derive_for(g, ADAM, OFF)
@@ -609,10 +663,14 @@ def test_an_inherited_change_cannot_witness_a_missing_own_update(monkeypatch):
 
 
 def test_a_block_budget_does_not_witness_the_whole_change():
+    from tensor_engine import linting
     from tensor_engine.primitives.stream_map import conformance_graph
     d = derive_for(conformance_graph(weights=True), ADAM)
+    gap, = [f for f in linting._lazy(d.graph, d) if "attained total change" in f.reason and "ln1" in f.reason]
+    assert gap.kind == "undetermined" and gap.scaling == "attained change L^-1 per step"
+    assert {"ln1", "ln2"} <= set(gap.params)
     for name in ("ln1", "ln2", "b1", "b2"):
-        assert d.forward[name] == d.delta[name] == ONE
+        assert name in gap.reason and d.forward[name] == d.delta[name] == ONE
         assert d.attained_delta[name] == d.attained_own[name] == -d._own_budget(name) == Mono.of(depth=-1)
         assert not d._lazy_change(name) and d._lazy_change(name, attained=True) == (Mono.of(depth=-1),)
         assert any(p.name == solve.non_lazy_tensor(name).name and "unwitnessed" in p.line for p in d.stated)

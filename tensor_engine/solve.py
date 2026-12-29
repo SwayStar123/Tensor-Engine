@@ -2025,12 +2025,13 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
 
-    def compare(family, why, offset, witness, whole):
+    def compare(family, why, offset, witness, whole, cap=None):
         # The lower replay can substitute attained input variables, not just remove alternatives.
-        alternatives = tuple(offset - t for t in witness.terms)
+        form = Below(offset, cap)
+        alternatives = tuple(a for t in witness.terms for a in form(t))
         seen = set(witness.terms)
-        possible = tuple(offset - t for t in dict.fromkeys(whole) if t not in seen)
-        desiderata.append(Desideratum(family, alternatives, why, witness=witness, form=Below(offset), possible=possible))
+        possible = tuple(a for t in dict.fromkeys(whole) if t not in seen for a in form(t))
+        desiderata.append(Desideratum(family, alternatives, why, witness=witness, form=form, possible=possible))
 
     imposed: list[tuple[frozenset[str], Desideratum]] = []
     reads: list[Read] = []
@@ -2325,7 +2326,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             budget = _own_budget(op, maps)
             for f in init if own else ():
                 possible = own_channels or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]
-                compare("non_lazy", why, Affine(ONE) + f - budget, own, possible)
+                # min(init, 1) is the target even where a multiplier's interior has no unit cap.
+                cap = Affine(-budget) if Var("F", out.name) in ctx.uncapped else None
+                compare("non_lazy", why, Affine(ONE) + f - budget, own, possible, cap)
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -6734,10 +6737,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         rows and stability): what a desiderata solve asks."""
         return desiderata_build().desiderata + desiderata_build().splits
 
-    def failure(error: Infeasible | tuple, axis, pinned, point, candidate=None) -> DesiderataConflict | str | None:
+    def failure(error: Infeasible | tuple, axis, pinned, point, candidate=None,
+                repinned=False) -> DesiderataConflict | str | None:
         """Failure of the witness search (infeasible or failed exact check). Only the necessary system can refute."""
         weights = {axis if isinstance(axis, str) else "t": Fraction(1)}
-        if point is not None and not _violates(point, assumptions, weights):
+        if not _violates(point, assumptions, weights):
             return None     # the order point itself meets every upper bound; state its open members
         if not isinstance(error, Infeasible):
             if missed := _violates(candidate, assumptions, weights):
@@ -6745,7 +6749,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             return f"order solution kept: no witness for {', '.join(error)} at the enforced point{NOT_SHOWN}"
         requested = stability + mandatory(axis) + enforced()
         core = error.conflict
-        if any(d.possible for d in (requested if core is None else core.desiderata)):
+        if repinned or any(d.possible for d in (requested if core is None else core.desiderata)):
             requested = stability + mandatory(axis) + desiderata_build().necessary
             since_check = _Since()
             try:
@@ -6756,7 +6760,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 return f"order solution kept: {limit}{NOT_SHOWN}"
             else:
                 since_check.keep((lambda c: False, lambda r: False))
-                return f"order solution kept: only the witnessed alternatives conflict{NOT_SHOWN}"
+                return f"order solution kept: witness search failed but the necessary system is feasible{NOT_SHOWN}"
         result = _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
         used = requested if result.conflict is None else result.conflict.desiderata
         return replace(result, conditional=any(item.family == "necessary" for item in used))
@@ -6764,24 +6768,15 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     opened: set[str] = set()
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}
-    # axis -> (pins, order, rules, evaluated point) where the order missed a witness
-    order_points: dict[str, tuple[dict, tuple, dict, Derivation]] = {}
+    # A stream's pins can change between the order point, the trial, and the final order point.
+    # Classify failed trials only against the last one and its actual pins.
+    failures: dict[str, tuple[dict, Infeasible | tuple, Derivation | None]] = {}
+    order_points: dict[str, tuple[dict, tuple, dict]] = {}
     # axis -> by desideratum, the rule variables an order-choice probe on it moved by meeting it (`probe`)
     probe_bound: dict[str, dict[str, set[Var]]] = {}
 
     def requested(axis) -> tuple[Desideratum, ...]:
         return stability + mandatory(axis) + (enforced() if mode[axis] == "enforced" else ())
-
-    def rejected(axis, error, candidate=None):
-        pinned = pins(axis)
-        previous, _, _, point = order_points[axis]
-        result = failure(error, axis, pinned, point if previous == pinned else None, candidate)
-        if isinstance(result, DesiderataConflict):
-            conflicts[axis] = result
-        elif result is None:
-            opened.add(ray_label({axis: Fraction(1)}))
-        else:
-            abandoned[axis] = result
 
     def attempt(axis) -> dict[Var, Fraction]:
         try:
@@ -6799,7 +6794,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             if isinstance(error, (CaseSplitLimitError, Unbounded)):
                 abandoned[axis] = f"order solution kept: {error}{NOT_SHOWN}"
             else:
-                rejected(axis, error)
+                failures[axis] = (pins(axis), error, None)
             return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
@@ -6825,10 +6820,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             failing = violated(derivation, {axis: Fraction(1)}) if mode[axis] != "rejected" else ()
             if failing:
                 if mode[axis] == "enforced":
-                    rejected(axis, failing, derivation)
+                    failures[axis] = (pins(axis), failing, derivation)
                 else:           # the order's point, which the desiderata's bind is read against (`bound_on`)
                     order_points[axis] = (pins(axis), tuple(order),
-                                          {v: values[v][axis] for v in order if v.kind in RULE_KINDS}, derivation)
+                                          {v: values[v][axis] for v in order if v.kind in RULE_KINDS})
                 mode[axis] = "enforced" if mode[axis] == "order" else "rejected"
                 lowered = True
         for v in [v for v in order if v.kind in ("S", "Sprop")]:
@@ -6907,6 +6902,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         abandoned.clear()
         opened.clear()
         conflicts.clear()
+        failures.clear()
         order_points.clear()
         probe_bound.clear()
         try:
@@ -6977,6 +6973,16 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
                                      for axis, found in probe_bound.items()})
+    if derivation.settled:
+        for axis, (tried, error, candidate) in failures.items():
+            pinned = pins(axis)
+            result = failure(error, axis, pinned, derivation, candidate, tried != pinned)
+            if isinstance(result, DesiderataConflict):
+                conflicts[axis] = result
+            elif result is None:
+                opened.add(ray_label({axis: Fraction(1)}))
+            else:
+                abandoned[axis] = result
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.open_rays = frozenset(opened)
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
@@ -7994,6 +8000,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         d = _evaluate(graph, scales, assumptions, factors, unsettled)
         if d.outside_domain is None and not d.unsettled:
             _report_desiderata(d)
+            d.issues.extend(_unresolved_meetings(d))
     if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation's
         _export_premises(d, d.gradient_sized, zero=zero)
     d.ray_limits = limits
