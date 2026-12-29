@@ -49,10 +49,12 @@ W = Mono.of(width=1)
 
 @copied
 def conformance_derivation(optimizer, assumptions=Assumptions(), init_independent_of=(), random_biases=False, eps=0.0,
-                           scale=None):
+                           scale=None, tied=False):
     """`derive_for` of `conformance_graph` with these arguments, a fresh copy per call."""
-    return derive_for(conformance_graph(scale=scale, random_biases=random_biases, eps=eps), optimizer, assumptions,
-                      init_independent_of)
+    g = conformance_graph(scale=scale, random_biases=random_biases, eps=eps)
+    if tied:
+        g.tie_depth(*{op.param.name for op in roles.blocks(g)["stream"].ops if op.param is not None})
+    return derive_for(g, optimizer, assumptions, init_independent_of)
 
 
 # ----- (a) rules -----------------------------------------------------------------------------------------------
@@ -331,9 +333,8 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
 def test_tied_hyper_residual_sums_its_writes_coherently():
     """Tied blocks write one vector: the writes' init depth sum (`depth_share`) is the coherent bound
     (claims.HYPER_DEPTH_SUM_COHERENT), the orthogonal one (claims.HYPER_DEPTH_BOUND) untied."""
-    graphs = [conformance_graph(), conformance_graph()]
-    graphs[1].tie_depth(*{op.param.name for op in roles.blocks(graphs[1])["stream"].ops if op.param is not None})
-    for derivation, claim in zip((derive_for(g, ADAM) for g in graphs), (HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT)):
+    for tied, claim in ((False, HYPER_DEPTH_BOUND), (True, HYPER_DEPTH_SUM_COHERENT)):
+        derivation = conformance_derivation(ADAM, tied=tied)
         op = derivation.graph.tensors["res"].producer
         forward = derivation.forward
         stream, _, write, branch = (forward[t.name] for t in op.inputs)
@@ -346,10 +347,7 @@ def test_tied_hyper_residual_sums_its_writes_coherently():
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
-    graph = conformance_graph()
-    block = roles.blocks(graph)["stream"]
-    graph.tie_depth(*{op.param.name for op in block.ops if op.param is not None})
-    untied, tied = conformance_derivation(ADAM), derive_for(graph, ADAM)
+    untied, tied = conformance_derivation(ADAM), conformance_derivation(ADAM, tied=True)
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("res",)
 
@@ -375,9 +373,7 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
 def test_tied_stable_stack_keeps_its_rules():
     """A tied stack the coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT) accepts derives the rules the orthogonal
     bound gave (the stream-change constraints already forced L^-1 here)."""
-    g = conformance_graph()
-    g.tie_depth(*{op.param.name for op in roles.blocks(g)["stream"].ops if op.param is not None})
-    tied = derive_for(g, ADAM)
+    tied = conformance_derivation(ADAM, tied=True)
     assert tied.factors == {"res": Mono.of(depth=-1)}
     expected = {"W_down": ("-1/2", -1, -1), "W_up": ("-1/2", -1, -1), "W_res": (-1, -1, 0), "W_post": (-1, -1, 0)}
     for name, (sigma, mu, grad) in expected.items():

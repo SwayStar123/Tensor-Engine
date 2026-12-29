@@ -12,16 +12,14 @@ from tensor_engine.solve import DerivationError
 
 def input_written_graph(scale, tied, eps=0.0):
     g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     x = g.linear(g.input("tokens", vocab), d, "embed")
     X = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
-    C = g.act(g.bias(g.linear(x, (n,), "W_post"), "S_post", zero_init=True), "sigmoid", name="C")
-    B = g.sinkhorn(g.bias(g.linear(x, (n, n), "W_res"), "S_res", zero_init=True), n, n, "B", eps=eps)
-    branch = g.linear(g.act(g.linear(x, d_ff, "W_up"), "relu", name="act"), d, "W_down")
+    C = g.act(g.linear(x, n, "W_post"), "sigmoid", name="C")
+    B = g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B", eps=eps)
+    branch = g.linear(x, d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)
-    head = g.bias(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "S_head_pre", zero_init=True)
-    pre = g.act(head, "sigmoid", name="head_pre")
-    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"))
+    g.loss(g.linear(X, vocab, "head"))
     if tied:
         g.tie_depth(*{op.param.name for op in roles.blocks(g)["stream"].ops if op.param is not None})
     return g
