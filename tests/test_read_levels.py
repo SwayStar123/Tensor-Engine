@@ -591,13 +591,21 @@ def test_crossed_singleton_grids_keep_the_peers_extent_in_both_orders():
             g.loss(z)
             xs = {x: torch.ones(1, 1, 4, 8) if crossed else torch.ones(1, 2, 1, 8),
                   y: torch.ones(1, 2, 1 if crossed else 4, 8, requires_grad=True)}
+            xs[x].requires_grad_()
             op = z.producer
-            out = run.interpret(term_for(of(op), op), op, [xs[t] for t in op.inputs], None, None)
+            definition = term_for(of(op), op)
+            operands = [xs[t] for t in op.inputs]
+            out = run.interpret(definition, op, operands, None, None)
             assert out.shape == (1, 2, 4, 8)
-            grad, = torch.autograd.grad(out[0, 0, 0, 0], xs[y])
-            assert grad[0, :, 0, 0].tolist() == [1., 0.]
-            read = index_maps.pulled(g, op, index_maps.exactly(frozenset({0})))[op.inputs.index(y)]
-            assert read.must is not None and 1 not in read.must and -1 not in read.must
+            grads = torch.autograd.grad(out[0, 0, 0, 0], operands)
+            maps = index_maps._grid_reads(op, definition, of(op).index_map(op).inputs)
+            inputs = [index_maps.Input(index_maps.keyed(m), count, count, t.dims)
+                      for t, m, count in zip(op.inputs, maps, [v.numel() // 8 for v in operands])]
+            predicted, _ = index_maps.transfer(inputs, 8, z.dims, index_maps.exactly(frozenset({0})), 1)
+            for grad, read in zip(grads, predicted):
+                flat = grad.flatten()
+                assert flat[0] == 1 and not flat[1:].any()
+                assert read.must is not None and read.must <= {0, -(flat.numel() // 8)}
 
 
 def test_a_growing_broadcast_does_not_size_eps_from_one_summand():
@@ -626,21 +634,26 @@ def test_opposing_position_parts_do_not_certify_the_broadcast_sum():
     from tensor_engine import ADAM, Graph, Mono, derive
     from tensor_engine.objectives import Objective
 
-    for reverse in (False, True):
+    for reverse, regroup in ((False, False), (True, False), (False, True), (True, True)):
         for sign in (-1, 1):
             g = Graph()
             f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
             x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
-            x.layout, y.layout = ("batch", 1, f), ("batch", 1, n)
+            x.layout, y.layout = ("batch", 1, f), ("batch", 2, n)
             a = g.linear(x, n, "W")
             other = g.scale(y, Mono(), "other", base_factor=sign)
             gate = g.concat([y, other], (n,), "gate", along="positions")
+            if regroup:
+                for key, shape in (("split", ("batch", 2, 2, n)), ("merge", ("batch", 4, n))):
+                    gate = g.reshape(gate, (n,), key)
+                    gate.producer.attrs.update(physical_shape=shape, source_batch_axis=0)
+                    gate.layout = shape
             z = g.mul(gate, a, "z") if reverse else g.mul(a, gate, "z")
             g.loss(z, Objective("value", "sum", "mean", "mean"))
-            model, inputs = liveness.executed(g, {"n": 5, "f": 3}, seq=1, batch=1)
+            model, inputs = liveness.executed(g, {"n": 5, "f": 3}, seq=2, batch=1)
             (out,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
             grad, = torch.autograd.grad(out.sum(), model.params[model.key("W", 0)])
-            assert torch.equal(grad, torch.full_like(grad, 1 + sign))
+            assert torch.equal(grad, torch.full_like(grad, 2 * (1 + sign)))
             r = derive(g, optimizer=ADAM).params["W"]
             assert r.unproven and r.eps_gradient is None
 

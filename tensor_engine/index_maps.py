@@ -1122,13 +1122,13 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
     from .primitives import of
     from .primitives.base import term_for
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
-    # Follow the partition of a position grid through the values on it. A contraction
-    # across positions starts a new grid. Inspect cotangent paths back from each loss too.
+    # Keep divisions through all coordinate changes, including unknown movements. A
+    # whole-key contraction consumes the weights as a row, not as pointwise values;
+    # continue tracking its values. Noncancellation of the mix is still a premise.
     divided = set()
     for op in graph.ops:
         decl = declarations[op.output]
-        if _divided(decl) or any(t in divided and m.kind == m.keys == "identity"
-                                 for t, m in zip(op.inputs, decl.inputs)):
+        if _divided(decl) or any(t in divided and m.row_use != "whole" for t, m in zip(op.inputs, decl.inputs)):
             divided.add(op.output)
     split_uses = set()
     track = core.available() and any(d.mask is not None for d in declarations.values())
