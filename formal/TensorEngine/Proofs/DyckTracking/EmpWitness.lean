@@ -130,33 +130,35 @@ private lemma next_basis (x : Sample V 7 1 1) : Basis x := by
 private lemma first_center (x : Sample V 7 1 0) (u : Row 0) : center x u = 0 := by
   rw [center, nil_prev, nil_opp _ (by decide : 0 < 2), sum_empty, sum_empty, add_zero]
 
+private lemma restore_row {k : ℕ} (x : Sample V 7 1 (k+1)) (j : Fin (Width x.i.val)) :
+    rows (push x.prev (lastCol x.e)) j = rows x j :=
+  congrArg (fun E => repeatUsage.skeleton.resampled .input x.i.val E j)
+    (eq_of_heq (Sample.mk.inj (push_prev x)).2)
+
 private lemma first_row (x : Sample V 7 1 1) (j : Fin (width x.i true)) :
     rows x (Fin.castLE (le_outerWidth _ true) j) 0 =
       x.e (Fin.castLE (le_outerWidth _ true) j) 0 := by
   have he := (first_basis x.prev).active (lastCol x.e) j
   dsimp only at he
-  have hi : rows (push x.prev (lastCol x.e)) (Fin.castLE (le_outerWidth x.i.val.val true) j) =
-      rows x (Fin.castLE (le_outerWidth _ true) j) :=
-    congrArg (fun E => repeatUsage.skeleton.resampled .input x.i.val E (Fin.castLE (le_outerWidth _ true) j))
-      (funext fun t => Fin.snoc_init_self (α := fun _ => ℝ) (x.e t))
-  erw [hi, first_center, zeroSigma, no_projection _ (by decide : 0 < 2), sub_zero, one_mulVec,
+  erw [restore_row x, first_center, zeroSigma, no_projection _ (by decide : 0 < 2), sub_zero, one_mulVec,
     one_mul, zero_add (M := ℝ)] at he
   exact congrFun he 0
 
-private lemma next_row (x : Sample V 7 1 2) (j : Fin (width x.i true)) :
+lemma next_row (x : Sample V 7 1 2) (j : Fin (width x.i true)) :
     rows x (Fin.castLE (le_outerWidth _ true) j) 1 =
       x.e (Fin.castLE (le_outerWidth _ true) j) 0 := by
   have he := (next_basis x.prev).active (lastCol x.e) j
   dsimp only at he
-  have hi : rows (push x.prev (lastCol x.e)) (Fin.castLE (le_outerWidth x.i.val.val true) j) =
-      rows x (Fin.castLE (le_outerWidth _ true) j) :=
-    congrArg (fun E => repeatUsage.skeleton.resampled .input x.i.val E (Fin.castLE (le_outerWidth _ true) j))
-      (funext fun t => Fin.snoc_init_self (α := fun _ => ℝ) (x.e t))
-  erw [hi, (second_center _).1, (second_center _).2, zero_mul, add_zero] at he
+  erw [restore_row x, (second_center _).1, (second_center _).2, zero_mul, add_zero] at he
   exact (congrFun he 1).trans (first_row x.prev j)
 
-lemma repeat_checks (x : Sample V 7 1 2) (r : ℕ) (hx : ∀ j, |x.e j 0| ≤ 1) :
-    Checks r 1 1 (3^r) x := by
+/-- The first diagnostic has size 2. At the second step the only random
+input to the diagnostic is the first column of standard normals. -/
+lemma checks_of_moment (x : Sample V 7 1 2) (r : ℕ) {H : ℝ} (hH : 2^r ≤ H)
+    (hm : ∑ j : Fin (width x.i true), (1 + 2 * |x.e (Fin.castLE (le_outerWidth _ true) j) 0|)^r ≤
+      width x.i true * H) :
+    Checks r 1 1 H x := by
+  have hn : 0 ≤ H := le_trans (by positivity) hH
   let y := x.prev
   let z := y.prev
   have h0 := first_basis z
@@ -169,23 +171,31 @@ lemma repeat_checks (x : Sample V 7 1 2) (r : ℕ) (hx : ∀ j, |x.e j 0| ≤ 1)
   · intro j
     rw [no_projection _ (by decide : 0 < 2), Matrix.zero_apply]
     positivity
-  · refine (sum_le_sum (g := fun _ => (3:ℝ)^r) fun j _ => ?_).trans_eq (by simp)
+  · refine (sum_le_sum (g := fun _ => H) fun j _ => ?_).trans_eq (by simp)
     rw [sizeAt, first_center, zeroSigma, Subsingleton.elim (focus z j) 0, norm_zero]
-    gcongr
     norm_num
+    exact hH
   · intro j
     rw [no_projection _ (by decide : 1 < 2), Matrix.zero_apply]
     positivity
-  · refine (sum_le_sum (g := fun _ => (3:ℝ)^r) fun j _ => ?_).trans_eq (by simp)
-    have hnorm : ‖focus y j‖ ≤ 1 := by
-      refine (norm_window_mask_le _ _).trans ((pi_norm_le_iff_of_nonneg zero_le_one).mpr fun t => ?_)
+  · refine le_trans (sum_le_sum fun j _ => ?_) hm
+    let a := x.e (Fin.castLE (le_outerWidth _ true) j) 0
+    have hnorm : ‖focus y j‖ ≤ |a| := by
+      refine (norm_window_mask_le _ _).trans ((pi_norm_le_iff_of_nonneg (abs_nonneg _)).mpr fun t => ?_)
       have ht : t = 0 := Subsingleton.elim _ _
       erw [ht, first_row y j]
-      exact hx _
-    have hcoord : |focus y j 0| ≤ 1 := (norm_le_pi_norm _ _).trans hnorm
+      exact le_rfl
+    have hcoord : |focus y j 0| ≤ |a| := (norm_le_pi_norm _ _).trans hnorm
     rw [sizeAt, (second_center _).1, (second_center _).2, abs_zero]
     refine pow_le_pow_left₀ (by positivity) ?_ _
+    change 1 + ‖focus y j‖ + |focus y j 0| + 0 ≤ 1 + 2 * |a|
     linarith
+
+lemma repeat_checks (x : Sample V 7 1 2) (r : ℕ) (hx : ∀ j, |x.e j 0| ≤ 1) :
+    Checks r 1 1 (3^r) x := by
+  refine checks_of_moment x r (pow_le_pow_left₀ (by norm_num) (by norm_num) r) ?_
+  refine (sum_le_sum (g := fun _ => (3:ℝ)^r) fun j _ => ?_).trans_eq (by simp)
+  exact pow_le_pow_left₀ (by positivity) (by linarith [hx (Fin.castLE (le_outerWidth _ true) j)]) _
 
 def threshold (u : Row 2) : ℝ := if 0 < u 1 then 1 else 0
 
@@ -198,12 +208,16 @@ lemma threshold_test : Measurable threshold ∧ PolyBounded threshold ∧ Reads 
   · unfold threshold
     rw [h 1 rfl]
 
-private lemma frozen_pos (x : Sample V 7 1 2) : 0 < frozen x threshold := by
+lemma frozen_eq (x : Sample V 7 1 2) :
+    frozen x threshold = ∫ y : ℝ, (if 0 < y then (1:ℝ) else 0) ∂γ := by
   rw [frozen, frozen, frozen]
   unfold kernel
   simp only [first_center, zeroSigma, (second_center x.prev).1, (second_center x.prev).2,
     zero_mul, add_zero, one_mul, zero_add, integral_const, probReal_univ, one_smul]
-  change 0 < ∫ y : ℝ, (if 0 < y then (1:ℝ) else 0) ∂γ
+  rfl
+
+private lemma frozen_pos (x : Sample V 7 1 2) : 0 < frozen x threshold := by
+  rw [frozen_eq]
   have hi : Integrable (fun y : ℝ => if 0 < y then (1:ℝ) else 0) γ :=
     (integrable_const 1).indicator (measurableSet_Ioi (a := 0))
   have hg : (γ).IsOpenPosMeasure :=
