@@ -92,4 +92,25 @@ theorem diagnostic_success (r : ℕ) :
     measureReal_compl hs, probReal_univ]
   linarith
 
+/-- For each fixed order the very same cutoff also gives failure probability
+O(1/n) as the active width n grows. The unused width never enters. -/
+theorem diagnostic_failure (r : ℕ) :
+    seedLaw i 2 {e | ¬ Checks r 1 1 (checkCap r) (⟨i,e⟩ : Sample V 7 1 2)} ≤
+      ENNReal.ofReal (variance (sizeMoment r) γ / width i true / (gaussianMoment r)^2) := by
+  let n := width i true
+  let S := {u : Row n | gaussianMoment r ≤ |observedMoment r u - gaussianMoment r|}
+  have ht : seedLaw i 2 {e | ¬ Checks r 1 1 (checkCap r) (⟨i,e⟩ : Sample V 7 1 2)} ≤ stdPi n S := by
+    refine le_trans (measure_mono (t := firstWindow i ⁻¹' S) ?_)
+      ((Measure.le_map_apply (firstWindow_law i).measurable.aemeasurable _).trans_eq
+        (congrArg (· S) (firstWindow_law i).map_eq))
+    intro e he
+    have hh := lt_of_not_ge (mt (checks_of_window i r e) he)
+    have h := (le_max_right _ _).trans hh.le
+    exact le_trans (show gaussianMoment r ≤ observedMoment r (firstWindow i e) - gaussianMoment r by
+      linarith) (le_abs_self _)
+  obtain ⟨hl, hm, hv⟩ := Limits.pi_avg γ (sizeMoment_lp r) (i.val.property true)
+  have he := meas_ge_le_variance_div_sq hl (gaussianMoment_pos r)
+  rw [hm, hv] at he
+  exact ht.trans he
+
 end TensorEngine.DyckTracking.Empirical
