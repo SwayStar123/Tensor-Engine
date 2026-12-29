@@ -584,7 +584,7 @@ theorem paired_perturbation :
     rw [moment_read k V, moment_read k W, ← sub_div, ← Finset.sum_sub_distrib]
     exact sqrt_mul_abs_avg_le _
   obtain ⟨C₀, hC₀, hseed⟩ := paired_seed_distance E
-  -- P68 R1: preserve all earlier rows and charge each Moment in units of √n.
+  -- Preserve all earlier rows and charge each Moment in units of √n.
   have prefix_bound (k : ℕ) (hk : k ≤ E.horizon) :
       ∃ (C : ℝ) (D : ℕ), 1 ≤ C ∧ 1 ≤ D ∧ ∀ n (u p q : I n → ℝ) R, Good n u p q R →
         err k (E.draw p q) (E.draw u u) ≤ C * R ^ D := by
@@ -793,7 +793,8 @@ theorem paired_perturbation :
 
 end Perturbation
 
-/-- Two perturbed executions can be compared to one tied reference draw by P68 (9), (12)-(18), R1. -/
+/-- Two perturbed executions can be compared to one tied reference draw (deterministic
+    execution stability, `execErr_le`). -/
 theorem paired_moment_stable {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω)
     (u : ∀ n, Ω → I n → ℝ) (hu : ∀ n, MeasurePreserving (u n) ν (stdG (I n))) :
     ∀ᵐ ω ∂ν, ∀ R ε : ℝ, 0 < ε → ∀ᶠ n in atTop, ∀ p q : I n → ℝ,

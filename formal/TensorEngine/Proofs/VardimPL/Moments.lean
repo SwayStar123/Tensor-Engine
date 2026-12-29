@@ -1,8 +1,8 @@
-/- P71 Proposition 9 (p7c Theorem 1 with moment feedback) on the shipped evaluator, for programs with no initial
+/- Uniform moments with moment feedback on the shipped evaluator, for programs with no initial
    arrays (the first input reads no vectors): if every input `σ_k φ_k` and moment map `ψ_b` is jointly
    pseudo-Lipschitz in (moments, history row), every executed vector has width-uniform empirical class-averaged
    moments of every natural order, and every scalar moment uniform absolute moments, over every balanced profile;
-   no rank hypothesis. ClipMom supplies the vector table for the whole family. Jensen's bound (4.23) gives
+   no rank hypothesis. ClipMom supplies the vector table for the whole family. Jensen's bound gives
    the scalar table, and dropping the unread moment maps gives the moment-free theorem. -/
 import TensorEngine.Proofs.Programs.ClipMom.FeedbackMoments
 import TensorEngine.Proofs.VardimPL.Witness
@@ -26,7 +26,7 @@ theorem one_add_clipLip_le {L : ℝ} (hL : 0 ≤ L) (p : ℕ) {K : ℝ} (hK : 1 
 
 variable {C : Type} [DecidableEq C] {T : ℕ} {L B R : ℝ} {p : ℕ}
 
-/-- P71 Proposition 9 (1.1)–(1.2) for TP3 [A:366-379], uniformly over programs with common PL and bias bounds. -/
+/-- Uniform vector and scalar moments for TP3 [A:366-379], uniformly over programs with common PL and bias bounds. -/
 theorem uniform_moments_family (J : ℕ) :
     ∃ Mv Ms : ℕ → ℕ → ℝ, ∀ S' : Spec C, S'.M = J → FeedbackPLProgram S' T L p →
       (∀ k < T, |S'.σ k * S'.φ k 0 0| ≤ B ∧ |S'.ψ k 0 0| ≤ B) → ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν →
@@ -54,7 +54,7 @@ theorem bias_le (S : Spec C) (T : ℕ) : ∀ k < T,
     (fun j _ => add_nonneg (abs_nonneg _) (abs_nonneg _)) (mem_range.2 hk)
   exact ⟨le_trans (le_add_of_nonneg_right (abs_nonneg _)) h, le_trans (le_add_of_nonneg_left (abs_nonneg _)) h⟩
 
-/-- P71 Proposition 9 (1.1) gives the balanced-profile vector moment estimate for TP3 [A:366-379]. -/
+/-- The balanced-profile vector moment estimate for TP3 [A:366-379]. -/
 theorem uniform_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
     (P : FeedbackPLProgram S T L p) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < T, ∀ q : ℕ,
@@ -62,7 +62,7 @@ theorem uniform_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : �
   obtain ⟨Mv, _, hM⟩ := uniform_moments_family (C := C) (T := T) (L := L) (B := _) (R := R) (p := p) S.M
   exact ⟨Mv, fun N ν hB k hk q => (hM S rfl P (bias_le S T) N ν hB k hk q).1⟩
 
-/-- P71 Proposition 9 (1.2) gives the balanced-profile scalar moment estimate for TP3 [A:366-379]. -/
+/-- The balanced-profile scalar moment estimate for TP3 [A:366-379]. -/
 theorem uniform_scalar_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
     (P : FeedbackPLProgram S T L p) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ b < T, ∀ q : ℕ,
@@ -99,7 +99,7 @@ private theorem abs_moment_of_ceil {Ω : Type*} [MeasurableSpace Ω] {μ : Measu
   rw [integral_add (integrable_const 1) hi, integral_const, probReal_univ, one_smul]
   exact add_le_add le_rfl hle
 
-/-- P71 Proposition 9 per coordinate and for real orders: every executed coordinate has `E|h_i^k|^q` bounded
+/-- Uniform moments per coordinate and for real orders: every executed coordinate has `E|h_i^k|^q` bounded
     uniformly over all balanced profiles, `q ≥ 0` real; a class's coordinates are exchangeable, so each one's
     moment is the expected class average. -/
 theorem uniform_coord_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
@@ -131,7 +131,7 @@ theorem uniform_coord_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {
     field_simp
   exact abs_moment_of_ceil (hc i).measurable hq (hint i) hi
 
-/-- p7c Theorem 1 for vector-only, moment-free programs with no initial arrays (the first input is the constant
+/-- Uniform moments for vector-only, moment-free programs with no initial arrays (the first input is the constant
     f₀·1): the feedback theorem without the unread moment maps. -/
 theorem uniform_moments_pl {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
     (P : PLProgram S T L p) :
@@ -145,14 +145,14 @@ theorem uniform_moments_pl {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L 
   rw [e] at h1 h2
   exact ⟨h1, h2⟩
 
-/-- Theorem 1 for the SwiGLU-type witness (pseudo-Lipschitz of degree 1). -/
+/-- Uniform moments (`uniform_moments_pl`) for the SwiGLU-type witness (pseudo-Lipschitz of degree 1). -/
 theorem swiglu_uniform_moments (R : ℝ) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : Bool → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < 5, ∀ q : ℕ,
       Integrable (fun W => empMoment swigluSpec N W k q) (law swigluSpec N) ∧
         ∫ W, empMoment swigluSpec N W k q ∂law swigluSpec N ≤ M k q :=
   uniform_moments_pl swigluSpec swigluSpec_pl
 
-/-- Theorem 1 for the transpose-reusing `Aᵀ ReLU(A·1)` witness. -/
+/-- Uniform moments (`uniform_moments_pl`) for the transpose-reusing `Aᵀ ReLU(A·1)` witness. -/
 theorem reluGram_uniform_moments (R : ℝ) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : Unit → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < 2, ∀ q : ℕ,
       Integrable (fun W => empMoment reluGramSpec N W k q) (law reluGramSpec N) ∧

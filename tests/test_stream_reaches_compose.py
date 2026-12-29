@@ -1,7 +1,7 @@
 """`crossover.PATH_MIX` keeps the products of every subset of a row's tied reaches. With D(S) the block output's change
 after AdamW steps training only the parameters in S (the others restored after every step), the shipped Llama at
 width 128 has a nonzero second difference D({a,b}) - D({a}) - D({b}) for every pair of the stream row's mixed reaches,
-far above the same pipeline's reading on a pair additive by construction (findings 2026-11-11). Whether it survives
+far above the same pipeline's reading on a pair additive by construction. Whether it survives
 width growth is open."""
 import argparse
 import copy

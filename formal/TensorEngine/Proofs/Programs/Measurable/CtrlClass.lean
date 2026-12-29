@@ -1,10 +1,11 @@
-/- Controlled tests form a test class when each matrix is used in one orientation (P76 §6.1–§6.3; gap G5a, Theorem B).
+/- Controlled tests form a test class when each matrix is used in one orientation (for `netsor_controlled_master_rate`).
 
    With one orientation per matrix no input is retained in the opposite class, so the regressors are the retained
    same-class G-vars and ‖v(u)‖ ≤ V‖u‖ (`norm_regVec_le`). The limit law then has every moment E e^{a‖u‖^β}
-   (`integrable_exp_limLaw`, by (6.10) along the recursion (6.6)), so Borel controlled tests are μ_k-integrable;
-   F_* is controlled by (6.16); and a controlled f at k + 1 has the controlled envelopes H_f = A^r e^{rD‖u‖^β}M₀(rE, β)
-   and L_f = A e^{D‖u‖^β}(V‖u‖M₁ + M₀ + M₂)/s₀ of (6.11)–(6.14) (`ctrlClass`). -/
+   (`integrable_exp_limLaw`, by the pointwise integrand bound along the limit-law recursion), so Borel controlled tests
+   are μ_k-integrable; F_* is controlled by the kernel bound `abs_smoothK_ctrl_le`; and a controlled f at k + 1 has the
+   controlled envelopes H_f = A^r e^{rD‖u‖^β}M₀(rE, β) and L_f = A e^{D‖u‖^β}(V‖u‖M₁ + M₀ + M₂)/s₀ of
+   `ControlledSmoothing.lean` (`ctrlClass`). -/
 import TensorEngine.Proofs.Programs.Measurable.ControlledSmoothing
 import TensorEngine.Proofs.Programs.Measurable.TestClass
 

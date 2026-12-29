@@ -42,7 +42,7 @@ def _evaluate(graph, scales, unsettled=False):
 
 
 def test_repeated_backward_growth_settles_at_its_cap(monkeypatch):
-    """A growth repeated in successive sweeps that later stops at a cap (master stopped it as unconverged): the free
+    """A growth repeated in successive sweeps that later stops at a cap (once stopped as unconverged): the free
     sweep, on a scratch context, solves the stream gradient and its centered part at their Kleene limits."""
     graph, scales = _block(0)
     ctx = solve._EvalContext(graph, Assumptions(), {})

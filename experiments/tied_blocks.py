@@ -1,4 +1,4 @@
-"""Depth-tied blocks: do the layers' propagated changes add coherently? (todo P0.7.1, engine finding 8.)
+"""Depth-tied blocks: do the layers' propagated changes add coherently?
 
 A change upstream of a residual stream is carried through every layer's block Jacobian J_l: the final stream's response is
 v + sum_l (the part block l adds). With independent weights per layer the contributions are uncorrelated and add like a random

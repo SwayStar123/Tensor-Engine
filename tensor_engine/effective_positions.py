@@ -1,10 +1,10 @@
-"""P_eff, the effective position count a sign-like first step reads (P300 (8)), as a declared engine input.
+"""P_eff, the effective position count a sign-like first step reads, as a declared engine input.
 
 A sign (or eps -> 0 first-step Adam) update U = sign(G), G = sum over T uses of d_u x_u^T, on a matrix of fan-in n moves
 its in-batch output by A^2 = n <s> (1 + (2/pi)(n - 1)/P_eff), crossover fan h = pi P_eff / 2 - 1, with
 1/P_eff = <z^2/w>/<s>: per row d, w = d'Sd, z = (Sd)_q for the uniform in-batch tested use q, so
 1/P_eff = E[d'S^2 d / d'S d] / E tr S (S the uses' input covariance). It is an expectation of a ratio, not a ratio of
-traces (which is its upper bound when the cotangents are isotropic, P300 #8).
+traces (which is its upper bound when the cotangents are isotropic).
 """
 from __future__ import annotations
 
@@ -272,8 +272,8 @@ def mixture(uses: int, sources: int, built: tuple[tuple[str, float], ...] = ()) 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:
     """1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over the moving rows of declared init kernels: input Gram
     ``gram`` (T x T, x x^T / n) and cotangent rows ``cotangents`` (T x m; a row with d'Sd = 0 has a zero gradient and
-    does not move: `EffectivePositions.moving`, as P300 normalises by all m rows). ``coordinates``: ``gram`` is the
-    sample Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
+    does not move: `EffectivePositions.moving`, though the law normalises by all m rows). ``coordinates``: ``gram`` is
+    the sample Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
     (1 - 1/n)/P_eff + 1/n, which is inverted. That is one draw's estimate: its error is not estimated, the ratio's bias
     from dividing by the sample trace is not removed, and a plug-in at or below the 1/n floor is refused (noise there
     does not determine P_eff), so the (uncertified) estimates it returns are selected above the floor: their mean over
@@ -328,7 +328,7 @@ def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:
 
 
 def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
-    """P300 (9): 1/P_eff = (1/tr S) int_0^inf tr[J (I + 2tL)^-1] det(I + 2tL)^-1/2 dt, L = Gamma^1/2 S Gamma^1/2,
+    """1/P_eff = (1/tr S) int_0^inf tr[J (I + 2tL)^-1] det(I + 2tL)^-1/2 dt, L = Gamma^1/2 S Gamma^1/2,
     J = Gamma^1/2 S^2 Gamma^1/2, for fixed Gaussian input covariance S across uses and cotangent covariance Gamma
     (None: identity)."""
     s = np.asarray(gram, dtype=float)
@@ -408,7 +408,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     Exact: the Laplace integral of the multinomial expectation, a coefficient extraction
     T! [x^T] prod_v sum_k phi_t(k) (p_v x)^k / k!, by nonnegative power-series products (relative accuracy kept),
     with M by a log-m trapezoid. Without a shared mean, a bracket (always): upper the trace ratio
-    1/T + (1 - 1/T) sum p^2 (P300 #8); lower Jensen over the other ids' energy,
+    1/T + (1 - 1/T) sum p^2; lower Jensen over the other ids' energy,
     E[Z_v^2/Q] >= E[Z^2 / (c_v Z^2 + T - c_v)].
     Above EXACT_BUDGET the value is an uncertified estimate (`EffectivePositions.certified`): the bracket's midpoint,
     read as the bracket, or with a shared mean `_poissonized`'s, which decides nothing. A point-mass target law

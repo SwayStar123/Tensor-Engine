@@ -736,7 +736,8 @@ def _unary(build):
     ("act", lambda g, x: g.act(x, "gelu", "y"), True),
     ("act", lambda g, x: g.act(x, "relu", "y"), False)])
 def test_a_bounded_input_change_is_required_where_masters_rule_requires_it(kind, build, bounded):
-    """Master's `rules._bounded(ctx, op, dx, "input change")`: softmax always, an activation of bounded input."""
+    """As the hand-written `rules._bounded(ctx, op, dx, "input change")`: softmax always, an activation of bounded
+    input."""
     from tensor_engine.primitives import PRIMITIVES
     op, ctx = _unary(build), _Ctx()
     PRIMITIVES[kind].delta(op, [W], [L], None, ctx)

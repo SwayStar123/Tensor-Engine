@@ -1,4 +1,4 @@
-/- E[Y_t R(Ψ(Ẑ))] is the derivative at 0 of E[R(Ψ(Ẑ + h e_t))] (Cameron–Martin), which the
+/- Dual cancellation: E[Y_t R(Ψ(Ẑ))] is the derivative at 0 of E[R(Ψ(Ẑ + h e_t))] (Cameron–Martin), which the
    hat chain turns into a single kernel step at the hat t whose row slot is shifted by h: the shift lemma bounds it by
    the oscillation of the chain at t, itself bounded by the read-path budget of the Yang links. -/
 import TensorEngine.Proofs.DyckTracking.HatChain
@@ -346,7 +346,7 @@ def DualCancellation (k : ℕ) : Prop :=
     |∫ x, dualAt U (N i) k t x * R (rowOf U (N i) k x) ∂hatLaw U (N i) k| ≤
       B * ρ i ^ c * A * wbudget (yangT U (N i)) k t w
 
-/-- Lemma 2*: the dual cancellation holds under the controlled hat laws. -/
+/-- The dual cancellation holds under the controlled hat laws. -/
 theorem dual_hat (hk : k ≤ K) (H : HatCtl U N ρ k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     DualCancellation U N ρ k := fun q => by
   have h1 : ∀ i, 1 ≤ ρ i := fun i => one_le_size.trans (hρ i)

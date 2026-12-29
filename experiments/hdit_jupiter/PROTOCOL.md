@@ -102,12 +102,13 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
 assumptions, coupled entries, base init stds, derived factors, unchecked joint optimality) and `pin.json` (HEAD commit and
 the hash of the `tensor_engine/` files on disk, committed or not: `hf_transfer.tree_hash`). Every job carries the pinned
 hash and `execute_job` refuses a worker whose hash differs, as the CPU pool's does; each slot also re-derives and refuses
-an `engine.txt` that differs; the analysis refuses mixed trees. The sweep runs on the commit the CPU sweep ran on (task 48
-items 1-3), unless the CPU result changes a rule, in which case the new commit is used and the change log says so. Before
-the first round the change log records that commit, the tree hash, the sha256 of `engine.txt` and the smoke time scale,
-and the engine-vs-muP differences are rechecked against that table; this recording is manual (nothing reads the
-change log). The slots' derivations equal the login node's `engine.txt` only if torch's RNG and the architecture
-agree (the base init stds are sample statistics); a mismatch refuses the run, it never runs unpinned.
+an `engine.txt` that differs; the analysis refuses mixed trees. The sweep runs on the commit the CPU sweep ran on (with
+its merge / split derivation and coordinate check), unless the CPU result changes a rule, in which case the new commit
+is used and the change log says so. Before the first round the change log records that commit, the tree hash, the sha256
+of `engine.txt` and the smoke time scale, and the engine-vs-muP differences are rechecked against that table; this
+recording is manual (nothing reads the change log). The slots' derivations equal the login node's `engine.txt` only if
+torch's RNG and the architecture agree (the base init stds are sample statistics); a mismatch refuses the run, it never
+runs unpinned.
 
 ## The engine at this proxy
 
@@ -188,20 +189,20 @@ directory and the results directory (their `protocol.json` refuses the new proto
 ## Change log
 
 - Before any stage ran: written.
-- Before any stage ran (2026-11-06, task 84): verdicts, Δ and seed counts are the calibrated tests ("Verdicts and
+- Before any stage ran (2026-11-06): verdicts, Δ and seed counts are the calibrated tests ("Verdicts and
   seeds"), replacing the CPU registration's range rules. The CPU results in findings were judged under the range rule;
   this bundle is registered with the calibrated tests before any run. The engine verdict's failures read drifts or
   unshown, and the test's expected power at these sweeps is stated (low at 3 conditions).
-- Before any stage ran (2026-11-06, task 84): the drift fit is weighted by each vertex's offset from its parabola's
+- Before any stage ran (2026-11-06): the drift fit is weighted by each vertex's offset from its parabola's
   centre point (equal weights had made the TOST anti-conservative: size 0.062 at r = 0.25, 4 conditions, now ≤ 0.059);
   κ comes from per-seed second differences (df s − 1) at looks of 4, 8, 16, 32, 64 seeds (2 seeds: df 1); tuned
   claim points and, sequentially, every claim point run seeds 2..n+1, not seed 1. The expected-power table is
   recalibrated.
-- Before any stage ran (2026-11-08, task 96 re-review): the engine verdict's residual-SE drift test (`drift_fixed` /
-  `drift_negative` on the seed-mean vertices) is removed and the verdict never passes ("Verdicts and seeds"). Reason:
-  per-seed tilts shared across conditions move every vertex along a line, leaving ~0 residual and an uncertain slope;
-  at a true drift τ = 0.125 the shipped planner → fits → verdict declared fixed in 229/500 draws (W sweep, tilt sd 0.2
-  octave per doubling, run and shift noise 0.002 nat, κ = 1; the reviewer's 228/500). Gate 2.1's calibrated test does
-  not fit the design (compared seeds off seed 1's whole window; 2 compared seeds, power 0 on that window: 0/200 at
-  drift 0 under those tilts with the window run), so the decision waits for a registered change. The expected-power
-  table (`optimum_power.hdit_power`) and the informative / gate-2.1 readings went with it.
+- Before any stage ran (2026-11-08, re-review of the calibrated tests): the engine verdict's residual-SE drift test
+  (`drift_fixed` / `drift_negative` on the seed-mean vertices) is removed and the verdict never passes ("Verdicts and
+  seeds"). Reason: per-seed tilts shared across conditions move every vertex along a line, leaving ~0 residual and an
+  uncertain slope; at a true drift τ = 0.125 the shipped planner → fits → verdict declared fixed in 229/500 draws (W
+  sweep, tilt sd 0.2 octave per doubling, run and shift noise 0.002 nat, κ = 1; the reviewer's 228/500). Gate 2.1's
+  calibrated test does not fit the design (compared seeds off seed 1's whole window; 2 compared seeds, power 0 on that
+  window: 0/200 at drift 0 under those tilts with the window run), so the decision waits for a registered change. The
+  expected-power table (`optimum_power.hdit_power`) and the informative / gate-2.1 readings went with it.

@@ -7,7 +7,7 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-/-! ### The complement part, p7c (3.17)-(3.19) -/
+/-! ### The complement part -/
 
 section Complement
 
@@ -99,7 +99,7 @@ theorem lintegral_tail_le {V : Ω → ℝ} (hV : Measurable V) (hV0 : ∀ ω, 0 
         rw [ENNReal.ofReal_rpow_of_nonneg (by positivity) (by norm_num), e1, e2,
           ← ENNReal.ofReal_pow hOp0, ← ENNReal.ofReal_mul (by positivity)]
 
-/-- p7c (3.18): the `r`-th moment of the output on `S^c = {V > K}`, `r = 2a`. -/
+/-- The `r`-th moment of the output on `S^c = {V > K}`, `r = 2a`. -/
 theorem lintegral_complement_le {V e h : Ω → ℝ} (hV : Measurable V) (he : Measurable e)
     (hV0 : ∀ ω, 0 ≤ V ω) (he0 : ∀ ω, 0 ≤ e ω) (hind : IndepFun V e P)
     {R ν K Ecoef Ip Op : ℝ} {a d : ℕ} (hR : 0 ≤ R) (hν : 0 ≤ ν) (ha : 1 ≤ a) (hd : 1 ≤ d)
@@ -166,7 +166,7 @@ theorem lintegral_complement_le {V e h : Ω → ℝ} (hV : Measurable V) (he : M
         congr 1
         ring
 
-/-- p7c (3.19): the `L^r` norm of the output on `S^c = {V > K}`, `r = 2a`, bounded by
+/-- The `L^r` norm of the output on `S^c = {V > K}`, `r = 2a`, bounded by
 `√(Rr/2)·E_k(1)·I·(o⁺)^d`; the factor `√(r/2)` comes from `ν^a e^{-ν} ≤ a^a`. -/
 theorem eLpNorm_complement_le {V e h : Ω → ℝ} (hV : Measurable V) (he : Measurable e)
     (hh : Measurable h) (hV0 : ∀ ω, 0 ≤ V ω) (he0 : ∀ ω, 0 ≤ e ω) (hind : IndepFun V e P)

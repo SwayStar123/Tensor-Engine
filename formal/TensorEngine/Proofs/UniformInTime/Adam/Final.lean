@@ -1,6 +1,6 @@
-/- p8 Theorem A: the executed μP tanh MLP under Adam (squared loss, 0 < η ≤ η₀) converges to its fixed-time width
-   limit uniformly over all steps, in probability over the iid Gaussian initialization (`netLawD 2`), and the limit
-   trajectory contracts to y (p8 (1.10)–(1.11), Lemmas 11–12). -/
+/- Uniform-in-time convergence: the executed μP tanh MLP under Adam (squared loss, 0 < η ≤ η₀) converges to its
+   fixed-time width limit uniformly over all steps, in probability over the iid Gaussian initialization (`netLawD 2`),
+   and the limit trajectory contracts to y. -/
 import TensorEngine.Proofs.UniformInTime.Adam.Closure
 import TensorEngine.Proofs.UniformInTime.Adam.Law
 
@@ -37,7 +37,7 @@ private lemma tail_on_event (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂
   (deterministic hθ.1 (traj_isTraj hθ.1 hβ₁ hβ₁' hβ₂ hβ₂' θ₀) hε hβ₁ hβ₁' hβ₂ hY hy hη
     hη0 hθ.2 t).1
 
-/-- p8 (1.10): the fixed-time limits contract to y, |f_t^∞ − y| ≤ |y| λ^t. -/
+/-- The fixed-time limits contract to y, |f_t^∞ − y| ≤ |y| λ^t. -/
 theorem adam_limit_tail (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1)
     (hε : 0 < ε)
     (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y) (t : ℕ) :
@@ -83,7 +83,7 @@ theorem adam_limit_tail (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0
   have := le_of_tendsto_of_tendsto tendsto_const_nhds hlim (Eventually.of_forall hle)
   norm_num at this
 
-/-- p8 Theorem A, (1.11): for 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y with Y ≥ 1 and 0 < η ≤ η₀(ε,
+/-- Uniform-in-time convergence: for 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y with Y ≥ 1 and 0 < η ≤ η₀(ε,
     β₁, Y), the executed output converges to the fixed-time Adam limit uniformly over all steps, in probability. -/
 theorem adam_uniform_in_time (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1)
     (hε : 0 < ε)

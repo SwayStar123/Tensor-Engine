@@ -374,7 +374,7 @@ theorem measurable_execute {T : ℕ} {n : C → ℕ} (hX : GenX.Meas (paddedInpu
   rw [h]
   exact (measurable_cropHistory S n).comp ((GenX.measurable_gvarsX (mat := S.mat) (tr := S.tr) hX k).comp hpad)
 
-/-- P72 Lemma 6, (21), with the transposes tr of S below T, including singular empirical histories. -/
+/-- Resampling with the transposes tr of S below T, including singular empirical histories. -/
 theorem resampled_law {T k : ℕ} {n : C → ℕ} (hX : GenX.Meas (paddedInput S T n)) {tr : ℕ → Bool}
     (htr : ∀ k < T, tr k = S.tr k) (hk : k ≤ T) (hn : ∀ c, 0 < n c) :
     (law S n).map (fun W => execute S n W k) = (Limits.weightLaw (outerWidth n) T).map
@@ -418,7 +418,7 @@ def sampleGram (n : C → ℕ) (T k : ℕ) (E : Seeds n T) : ℕ → ℕ → ℝ
 def sampleFactor (n : C → ℕ) (T k : ℕ) (E : Seeds n T) (a b : Fin k) : ℝ :=
   cholRec S.mat (sampleGram S n T k E) a b
 
-/-- P72 (22) in orthogonal innovation coordinates, before cropping the output class. -/
+/-- The resampled history in orthogonal innovation coordinates, before cropping the output class. -/
 theorem resampled_row (n : C → ℕ) {T k : ℕ} (hk : k ≤ T) (E : Seeds n T)
     (i : Fin (outerWidth n)) :
     resampled S (fun _ => false) n T k E i = mv (sampleFactor S n T k E) (prefixRows (n := n) k E i) := by

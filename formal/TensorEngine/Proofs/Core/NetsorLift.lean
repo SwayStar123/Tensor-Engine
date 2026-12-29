@@ -1,10 +1,11 @@
-/- The backward route across the LP's feasible set (O34 piece 3c: `Core/NetsorLimit.lean`'s `bwdRoute`, `bwdLift`;
-   `Core/Chain.lean`'s `Solved.relabelled`). The logits' gain is the product of its base constants' factors
-   (`Prog.logit_atoms`), so a point `y` of the LP moves it by `n` to the change of the gain form (`gainForm`); a certified
-   `ub` on that form keeps it at most 1 at every feasible point, where the lift holds (`ub_lift`). A report drops
-   `bwdPremise` only at reads whose every source is a claim's reading at a marked op's backward edge, the route's bound
-   certified in the strict solve with its pins among the read's (`report_relabel_sound`), and keeps every other premise
-   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). -/
+/- The backward route across the LP's feasible set (part of the point-to-network tie: `Core/NetsorLimit.lean`'s
+   `bwdRoute`, `bwdLift`; `Core/Chain.lean`'s `Solved.relabelled`). The logits' gain is the product of its base
+   constants' factors (`Prog.logit_atoms`), so a point `y` of the LP moves it by `n` to the change of the gain form
+   (`gainForm`); a certified `ub` on that form keeps it at most 1 at every feasible point, where the lift holds
+   (`ub_lift`). A report drops `bwdPremise` only at reads whose every source is a claim's reading at a marked op's
+   backward edge, the route's bound certified in the strict solve with its pins among the read's
+   (`report_relabel_sound`), and keeps every other premise (`relabelled_spec`, `named_relabelled`) and credit condition
+   (`relabel_credit`). -/
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.NetsorGain
 

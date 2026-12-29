@@ -1,4 +1,4 @@
-"""Adam's eps where a zero-init matrix gates a gradient at init (blind test P155, HDiT): a conditioning vector every
+"""Adam's eps where a zero-init matrix gates a gradient at init (from a blind test on HDiT): a conditioning vector every
 block reads through a zero-init matrix (AdaRMSNorm's), and a lerp factor read out through a zero-init readout. The
 init (CLT) reading of those gradients rests on the gate's randomness, which a zero-init matrix lacks: its value is its
 updates, built from what it reads (`solve._built_repeated_reads`, `provenance.read_out`). Each case has negative

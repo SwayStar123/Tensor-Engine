@@ -1,4 +1,4 @@
-/- One block step of the layered universality proof (task 41), abstractly. Rows i = 1..n of an iid block array a (law
+/- One block step of the layered universality proof, abstractly. Rows i = 1..n of an iid block array a (law
    `blockLaw μ n`) act on inputs X_j ∈ ℝ^B that depend on an independent sample ω: S_i = Σ_j a_ij X_j = `rowS X (a i)`.
    For test functions f_i(S) (C³ with bounded derivatives, depending on ω and i) the average (1/n) Σ_i f_i(S_i)
    converges in probability to c as soon as (1) the Gram matrix of X tends to that of a reference array Xs, (2)

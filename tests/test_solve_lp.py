@@ -1326,7 +1326,7 @@ def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
 
 def test_moe_block_derives_under_sgd():
     """The router is a crossed fan (width -> experts). Under SGD the coupled derivation does not verify (an open defect:
-    envelope-valued shares need not commute with the projection to an axis, docs/todo.md), so it derives again with the
+    envelope-valued shares need not commute with the projection to an axis), so it derives again with the
     crossed fans' inits held: the derivation completes, with the router at its per-axis rule. Its one issue is a lower
     bound: the held init below its joint bound (recorded bounded)."""
     d = derive_for(moe_block("sqrt_softplus"), SGD)

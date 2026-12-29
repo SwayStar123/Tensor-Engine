@@ -122,7 +122,7 @@ def test_slow_orthogonal_has_no_fixed_momentum_lag_lift():
 @pytest.mark.xfail(strict=True, raises=ValueError,
                    reason="GA2-O-4: a step normalised after a slow filter is refused by imposed fixed memory")
 def test_slow_lamb_is_derived_like_slow_lion():
-    """Unverified p15 theory (gpt-6-pro, task 79): a step normalised after a slow filter has lr ~ B/D, as slow Lion's."""
+    """Unverified theory: a step normalised after a slow filter has lr ~ B/D, as slow Lion's."""
     lion = schedule(Elementwise(damped=False, memory_class="slow"), MATCHED_SCALE)
     lamb = schedule(Relative(Elementwise()), MATCHED_SCALE)
     assert lamb.lr == lion.lr

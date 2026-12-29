@@ -214,7 +214,7 @@ from tensor_engine import ADAM
 
 
 BETAS = (0.9, 0.99)
-DENSITY_SHAPE_BUDGET = 0.25  # budget: the Adam limit density's jump and peak at 0, underived (findings 2026-11-25)
+DENSITY_SHAPE_BUDGET = 0.25  # budget: the Adam limit density's jump and peak at 0, underived (measured 2026-11-25)
 
 
 def _lip_seq(R, eta, b1, b2, eps, steps):

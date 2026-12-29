@@ -2,7 +2,11 @@
 exchangeable heads) and its incoherent part (the heads' spread), per layer, for the tied head, the untied head and the
 tied head without its final norm (the two nulls), at init and after ``--steps`` steps of the engine's rules on one batch
 (`EngineOptimizer` at the TP reference's lr and eps). ``--limit``: the TP limit's init-gradient series of the same gains
-per seed and virtual width. Findings 2026-10-25, 2026-11-07."""
+per seed and virtual width.
+
+Measured: at init the tied head's coherent part is flat over r = 64..256 while the incoherent part falls like r^-1
+(crossover r ~ 60); the two nulls' coherent parts are consistent with 0. After a step the untied head's common part is
+attained under SGD (`--case untied --optimizer sgd`) and not shown either way under Adam up to r = 64."""
 from __future__ import annotations
 
 import argparse

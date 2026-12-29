@@ -58,12 +58,12 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 ## Credit order (O6)
 
 The uncredited claims the emitted coefficients read most (`Rule.verification`; `python -m
-tools.formalization_map --credit-order --update`): a claim's share of a model's coefficients that read it, averaged
-over the derivation-grid graphs (their goldens) and over the release models, the release models weighted 3:1. Every
-coefficient is charged with every claim its derivation reads (no narrowing is proved), so a share is the fraction of
-the models whose derivation reads the claim. Credit them in this order, each tied to the shipped rule.
+tools.formalization_map --credit-order --update docs/formalization.md`): a claim's share of a model's coefficients that
+read it, averaged over the derivation-grid graphs (their goldens) and over the release models, the release models
+weighted 3:1. Every coefficient is charged with every claim its derivation reads (no narrowing is proved), so a share is
+the fraction of the models whose derivation reads the claim. Credit them in this order, each tied to the shipped rule.
 
-<!-- BEGIN CREDIT ORDER (python -m tools.formalization_map --credit-order --update) -->
+<!-- BEGIN CREDIT ORDER (python -m tools.formalization_map --credit-order --update FILE) -->
 
 | # | claim | bridge | release share | grid share |
 |---:|---|---|---:|---:|

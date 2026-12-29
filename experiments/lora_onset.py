@@ -1,6 +1,7 @@
 """Finite-width check of ``onset.orders`` on ``lora_stack``; writes per-seed width slopes.
 
-See findings 2026-10-12 for the pre-registration and outcome.
+The preregistered test failed for the Adam and Muon changes at steps 2-4 (and its init-logits null was mistakenly 0
+rather than -1/2); post-hoc two-term fits support a step-2 leading term beside an n^-1/2 transient.
 """
 from __future__ import annotations
 

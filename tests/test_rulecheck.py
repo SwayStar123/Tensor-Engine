@@ -61,7 +61,7 @@ NOT_EXPONENT_READS = {
     "ATTENTION_AVERAGE_ENERGY": "coefficient certificates, `Primitive.averaging`",
     "SINKHORN_COLUMN_SENSITIVITY": "the sinkhorn copy rule's stated assumptions (`sinkhorn._copy_defect`)",
 }
-# The registered activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md P0.8.1),
+# The registered activations the Lean rule model does not cover yet: an explicit, reviewed gap,
 # not a silent one; a new primitive must be added to the model, a new activation to the model or this list
 # (test_every_kind_is_modelled).
 MODELLED_ACTIVATIONS = {"abs", "bounded_decay", "exp", "gelu", "hardsigmoid", "hardswish", "identity", "leaky_relu",
@@ -87,7 +87,7 @@ def test_a_claim_outside_the_exponent_reads_has_no_exponent_terms(name):
 
 
 def test_every_kind_is_modelled():
-    """Coverage gate (docs/todo.md P0.8.1): every registered primitive kind is in the Lean rule model, and every
+    """Coverage gate: every registered primitive kind is in the Lean rule model, and every
     activation is in it or in the explicit not-yet-modelled list above, so a gap between the engine and the verified
     model can only open by a reviewed edit to this file."""
     from tensor_engine import activations, primitives
@@ -207,7 +207,7 @@ def test_model_reads_the_claims_rules_py_reads():
 # dispatchers and helpers, the modelled primitives' forward / delta / backward / param_activation and what they call)
 # must run while the differential test's queries are evaluated. These do not, each for a reviewed reason; the gate
 # fails on a branch that is neither exercised nor listed, and on a listed one that now is (a stale entry).
-_LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
+_LP = ("open: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
 _UNRESOLVED = ("an error path (the rule raises: the assumptions were not resolved, so the use has no broadcast mean); every "
                "query evaluates resolved assumptions and failing calls are not recorded (tests/test_provenance.py)")
@@ -267,7 +267,7 @@ GROWN_PART = ("tensor_engine/rules.py", "forward", "if",
               "p is not None and p.sigma is not None and p.mu is None and p.grown is not None", "true")
 
 def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_context_was_left_in():
-    """Engine bug the differential test found (T14 E): `rules.forward` reads a pretrained weight's grown part through the
+    """Engine bug the differential test found: `rules.forward` reads a pretrained weight's grown part through the
     primitive's delta rule, which ran in whatever channel the context was left in (`solve._delta_terms` ends in "prop"),
     so a pretrained normalized residual's step summed over depth with the stream's coherence, not the update's, and its
     forward terms depended on the order the ops were evaluated in. The grown part is a parameter update's: shared."""

@@ -86,7 +86,7 @@ transfer, reached by keeping the engine general and principled.
    `python tools/train.py start N <branch>`, whose one full run of the tree is the suite's (no separate full run of the
    integration branch). Per-PR merges of overlapping work have broken master before.
    Its last step, on the verified head with a clean tree, is
-   `python -m tools.formalization_map --write` (after `lake build TwoStepCert`), committed alone: the map is a
+   `python -m tools.formalization_map --write docs/formalization_map.md` (after `lake build TwoStepCert`), committed alone: the map is a
    whole-repo aggregate no task PR touches. Generated files are never hand-merged: `python tools/regen.py` rewrites
    them on the combined tree.
 3. **On the Windows machine,** run `tools/behaviour_dump.py execution --update`. Regenerate only if every diff line

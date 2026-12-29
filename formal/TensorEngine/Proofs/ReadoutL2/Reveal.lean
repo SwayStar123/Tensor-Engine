@@ -1,4 +1,4 @@
-/- One SGD step's transcript determines the reader's norm (gpt-6-pro p24, Prop 3.1), on the executed step
+/- One SGD step's transcript determines the reader's norm, on the executed step
    (`Training.outAfter`): an algebraic identity, not a theorem about conditional laws.
 
    Network with φ = id (so φ' = 1), any input ξ ∈ ℝ^d, any loss derivative ℓ', μP multiplier m = 1/n and learning
@@ -22,7 +22,7 @@ variable {n d : ℕ}
 /-- Normalised squared norm Q(w) = (1/n) Σ_i w_i². -/
 def qn (w : Fin n → ℝ) : ℝ := (∑ i, w i ^ 2) / n
 
-/-- **One executed SGD step of the linear-feature network (p24 (3.1)).** -/
+/-- **One executed SGD step of the linear-feature network.** -/
 theorem reveal_out_one (hn : n ≠ 0) (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
     (ξ ξ' : Fin d → ℝ) :
     outAfter id (fun _ => 1) dloss (1 / n) (ηu * n) (ηv * n) U v ξ ξ'
@@ -37,7 +37,7 @@ theorem reveal_out_one (hn : n ≠ 0) (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U :
   field_simp
   ring
 
-/-- **The transcript reveals Q(v) (p24 (3.2)):** for η_u χ ‖ξ‖²/d ≠ 0,
+/-- **The transcript reveals Q(v):** for η_u χ ‖ξ‖²/d ≠ 0,
     Q(v) = (f_0 − η_v χ Q(h) + η_u η_v χ² (‖ξ‖²/d) f_0 − f_1) / (η_u χ ‖ξ‖²/d). -/
 theorem reveal_norm (hn : n ≠ 0) (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
     (ξ : Fin d → ℝ) (hne : ηu * chi id dloss (1 / n) U v ξ * gram ξ ξ ≠ 0) :

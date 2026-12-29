@@ -40,7 +40,7 @@ class Grade:
     checks it on the executed step; the engine's lr reads `calculus.Transform.weight_relative`)."""
     first: Fraction = Fraction(0)
     second: Fraction = Fraction(0)
-    weight: Fraction = Fraction(0)    # the engine reads none; it records a weight-relative step's |W| (p15's |theta| u)
+    weight: Fraction = Fraction(0)    # the engine reads none; it records a weight-relative step's |W| (|theta| u)
 
     def __post_init__(self):
         for name in ("first", "second", "weight"):

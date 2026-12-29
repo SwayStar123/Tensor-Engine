@@ -251,8 +251,8 @@ paper's rule from memory.
   --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`,
   `python -m tools.formalization_map --credit` (the claims' Lean credit, `Rule.verification`); behaviour goldens:
   `python tools/behaviour_dump.py derivation --update [--only SHARD]` (one file per grid graph), `... execution
-  --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
-  train's verified head); task PRs never edit it.
+  --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write
+  docs/formalization_map.md` on a train's verified head); task PRs never edit it.
 - Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--verdicts PATH --record-times`
   refreshes `tests/file_times.json` (a train does it).
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;

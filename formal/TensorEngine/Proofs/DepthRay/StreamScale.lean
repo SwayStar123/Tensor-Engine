@@ -1,4 +1,4 @@
-/- The residual stream keeps its embedding scale at init on every depth ray (S0a, task 45).
+/- The residual stream keeps its embedding scale at init on every depth ray.
 
    A stream whose block k adds c (B_k/√n) y_k(stream), B_k a fresh Gaussian block of `Programs.matsLaw`, y_k causal
    (sees only earlier blocks and the side blocks) and of mean square ≤ Y, satisfies pathwise

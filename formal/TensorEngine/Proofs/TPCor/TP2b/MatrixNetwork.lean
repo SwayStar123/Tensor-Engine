@@ -235,7 +235,8 @@ theorem matrixNetwork_limits {G Θ : Matrix (Fin 1) (Fin 1) ℝ}
   exact ⟨hG, hG ▸ gp_le_ntk _ matrixNetwork_regular h 0⟩
 
 /-- TP2b `thm:main` [T:593-602] instantiated end to end on a matrix-bearing regular network, and its
-failure on TP1's independent-width product [L:4104] (tp2b §9a#7). -/
+failure on TP1's independent-width product [L:4104] (thm:main's a.s. reading; no coupling is
+stated). -/
 theorem matrixNetwork_dynamics :
     matrixNetwork.Regular ∧
     (∃ G Θ : Matrix (Fin 1) (Fin 1) ℝ, InitialLimits matrixNetwork unitInput G Θ ∧ G 0 0 = 6 ∧ 6 ≤ Θ 0 0 ∧

@@ -231,7 +231,7 @@ def _moe_at_init():
 def test_a_claim_read_with_a_negative_coefficient_raises_the_rows_it_reaches():
     """The MoE block along experts under Adam: P_eff (claims.ROUTED_EFFECTIVE_POSITIONS, 1 + P k / N, its dropped term
     P k / N leading at the base) enters a sign update's coherent part as fan_in^2 / P_eff, so each member's change
-    reads its value with coefficient -1/2: its crossover raises them (findings 2026-11-04, routed +0.27 above the
+    reads its value with coefficient -1/2: its crossover raises them (the routed change measured +0.27 above the
     engine), while the router's propagation split lowers them; the routed change gets both."""
     d = _moe_at_init()
     assert _reach_of(d, "experts", ("delta", "gate")) == {

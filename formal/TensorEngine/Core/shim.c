@@ -35,3 +35,7 @@ LEAN_EXPORT void te_core_release(lean_object *reply) { lean_dec_ref(reply); }
 
 /* The digest of the sources this library was built from (`tensor_engine/core_sources.py`). */
 LEAN_EXPORT const char *te_core_sources(void) { return TE_CORE_SOURCES; }
+
+/* The digest of the quadrature ops' sources, under which the quadrature table is read
+   (`tensor_engine/quad_table.py`). Compiled in, so it survives a wheel repair's rewrite of the library. */
+LEAN_EXPORT const char *te_core_quad_sources(void) { return TE_CORE_QUAD_SOURCES; }

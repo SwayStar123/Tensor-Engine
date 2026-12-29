@@ -1,4 +1,4 @@
-"""The toy's optimum drift along width (task 96 Goal 2): `coupled_optimum`'s registered-design toy over arms, steps,
+"""The toy's optimum drift along width: `coupled_optimum`'s registered-design toy over arms, steps,
 widths, lr grids and seeds (`run`), and the vertices, local slopes and weight-decay decomposition of the runs (`analyse`).
 
     python -m experiments.toy_optimum_drift run --arm engine --steps 200 --widths 32 64 128 --grid -6 -5.5 -5 --seeds 1 2 3

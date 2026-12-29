@@ -1,4 +1,4 @@
-/- Random initial scalars, the limit (P67 §8, Theorem 2 second half): if θ_n → θ° in probability (θ° deterministic,
+/- Random initial scalars, the limit: if θ_n → θ° in probability (θ° deterministic,
    no rate, any dependence on the matrices), the program executed at θ_n has the limits of the program at θ°. The
    executed G-vars have bounded moments (`momBdd_random_scalars`); by induction over instructions they stay close in
    mean square to the frozen program at θ° (`scalar_close_random`, the instance of `GenX.frozen_close_upto` whose
@@ -61,7 +61,7 @@ theorem scalar_close_random (hφ : JointPLS φ) (hψ : JointPLS ψ) (K : ℕ) {�
     simpa only [joinS_append] using cvp_avg_jointPL (h := joinS ψ b) hpl cols (cvp_append hθ hm)
       (weakTailUI_of_good (hGF b hb) (2 * p + 1)) (weakTailUI_of_momBdd (momBdd_stage mat tr _ hb hB) (2 * p + 1))
 
-/-- **NETSOR⊤+ master theorem with random initial scalars θ_n → θ° in probability** (P67 Theorem 2, §8; no rate, any
+/-- **NETSOR⊤+ master theorem with random initial scalars θ_n → θ° in probability** (no rate, any
 dependence on the matrices, no rank hypothesis): at every degree, every pseudo-Lipschitz test, every jointly
 pseudo-Lipschitz test of ((scalars, moments), row) and every moment converge to the limits of the program at θ°. -/
 theorem master_random_scalars (hφ : JointPLS φ) (hψ : JointPLS ψ) (K : ℕ) {θ : ∀ n, (Idx M n → ℝ) → Fin r → ℝ}

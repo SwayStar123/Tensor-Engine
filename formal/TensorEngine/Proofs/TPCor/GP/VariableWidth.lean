@@ -109,7 +109,8 @@ variable (hf : S.Forward T) (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (f
   (hF : ∀ a, ∃ L p, Limits.PseudoLipschitz (F a) L p)
 include hf hφ hF
 
-/-- P72 Thm 1(2), R2 transfers its profile bounds to the full conditional covariance [L:3763-3786]. -/
+/-- The PL rate with Gaussian initial rows transfers its profile bounds to the full conditional covariance
+    [L:3763-3786]. -/
 theorem gram_profile (a a' : Fin b) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ProfileBound s fun N => I.inputLaw S N {q | ε ≤ |(A N q * (A N q).transpose) a a' - G a a'|} := by
   by_cases h : reader a = reader a'
@@ -162,7 +163,7 @@ theorem gram_cvp (hmin : Tendsto (fun m => minDim (N m)) atTop atTop) (a a' : Fi
     (Eventually.of_forall fun _ => bot_le) (Eventually.of_forall fun m => by
       simpa only [pow_one] using hK (N m) (hN m))
 
-/-- TP1 `cor:GPConvergence` [L:538,3771,3873], PL networks and arbitrary diverging class widths (P72). -/
+/-- TP1 `cor:GPConvergence` [L:538,3771,3873], PL networks and arbitrary diverging class widths. -/
 theorem gp_marginal (hmin : Tendsto (fun m => minDim (N m)) atTop atTop) :
     Matrix.PosSemidef G ∧
     TendstoInDistribution (fun m (p : Sample I S (N m) × ((Σ j : Fin r, Fin (N m (cls j))) → ℝ)) =>
@@ -180,7 +181,7 @@ theorem gp_marginal (hmin : Tendsto (fun m => minDim (N m)) atTop atTop) :
       exact h.continuous.measurable) (N m)) _
     hg
 
-/-- Corrected TP1 [L:3811], all kernel entries converge a.s. on summable schedules (P72 Thm 1(3)). -/
+/-- Corrected TP1 [L:3811], all kernel entries converge a.s. on summable schedules. -/
 theorem kernel_ae {s : ℕ} (hs : (∑' m, ((minDim (N m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
     {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) (q : ∀ m, Ω → Sample I S (N m))
     (hq : ∀ m, MeasurePreserving (q m) ν (I.inputLaw S (N m))) :

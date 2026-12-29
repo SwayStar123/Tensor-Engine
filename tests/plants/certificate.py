@@ -1000,7 +1000,7 @@ PLANTS = {
               silent=lambda r: r.verdicts == {"x": "certified"} and r.covered == ()),
         Plant(lambda: _stand_in(OK.replace("graph g", "graph h")), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
-        # break-it: a certified, given or product value is the engine's, a verdict one per solved exponent
+        # a certified, given or product value is the engine's, a verdict one per solved exponent
         Plant(lambda: _stand_in(OK.replace("certified 0", "certified 1")), lambda: _stand_in(OK),
               raises=core.CoreError, silent=lambda r: r.verdicts == {"x": "certified"} and r.values == {"x": 0}),
         Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
@@ -1028,7 +1028,7 @@ PLANTS = {
         # hole 2: a desideratum row is rebuilt, not named
         Plant(_desideratum, _clean, fired=_uncertified(_uncapped_name, "single own-change term"),
               silent=_certified(CLEAN), core=True),
-        # break-it: a split proves a bound only over the disjunctions the desiderata give (the core rebuilds them)
+        # a split proves a bound only over the disjunctions the desiderata give (the core rebuilds them)
         Plant(lambda: _unrebuilt(True), lambda: _unrebuilt(False), fired=_uncertified(CLEAN, "does not check"),
               silent=_certified(CLEAN), core=True),
         # hole 5: the bounded variable is of the call's op output; a bound only on a capped kind
@@ -1043,12 +1043,12 @@ PLANTS = {
               silent=_certified(CLEAN), core=True),
         # hole 7: the core digests the graph lines it read
         Plant(_graph_edited, _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
-        # break-it: the axis, assumptions and premises are bound too; the assumptions set no call or op field
+        # the axis, assumptions and premises are bound too; the assumptions set no call or op field
         Plant(lambda: _assume("ic=-", "ic=_", rebound=False), _clean, raises=core.CoreError, silent=_certified(CLEAN),
               core=True),
         Plant(lambda: _checked(_lines() + [f"stated {quote(FORWARD, safe='')}"]), _clean, raises=core.CoreError,
               silent=_certified(CLEAN), core=True),
-        # break-it: a call's parameter scales and input changes are its op's, in its channel
+        # a call's parameter scales and input changes are its op's, in its channel
         Plant(lambda: _added(_call_of(4, "local", f"${_v('Dlocal[W_h1]')}:1").replace("mu=_",
                                                                                 f"mu=${_v('mu[b_h1]')}:1"),
                              f"row 0 {_v('Dlocal[b_h1]')}:-1,{_v('mu[b_h1]')}:1",

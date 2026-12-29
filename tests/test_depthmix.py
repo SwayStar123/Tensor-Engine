@@ -281,7 +281,7 @@ def _adjoint_gaps() -> list:
 def test_the_query_gradient_is_the_adjoint_of_its_logit_read():
     """sum_s alpha_s (g . (v_s - h)) u_s is J^T g for the J of the weights' change, sum_s dalpha_s v_s
     (`depth_read.QUERY_UPDATE`): the same weight and the sources summed as the state, no count over them; at init
-    the keys act on their own transpose's product (`_keys`). The static regression of #350's rule, which kept the
+    the keys act on their own transpose's product (`_keys`). The static regression of the earlier rule, which kept the
     independent count over the sources: an init gap of +1/2 of the stack's depth."""
     assert [(op.output.name, scale, gap) for op, scale, gap in _adjoint_gaps() if gap != Mono()] == []
 

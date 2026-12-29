@@ -285,7 +285,7 @@ def test_soap_rank_one_step_needs_a_damping_above_the_arithmetic_noise():
     """SOAP's rank-one step u v^T (claims.ROTATED_DAMPING: Frobenius ||G|| / (||G|| + eps) <= 1) holds for any eps > 0
     in exact arithmetic, but a float32 gradient a b^T is rank one only to ~1e-7 relative and the float32 rotation adds
     ~1e-7 ||G||_F per coordinate. Adam in the rotated basis makes every noise coordinate above eps O(1) or larger, so
-    the step needs eps / ||G||_F well above float32's unit roundoff (findings 2026-10-02, `validate.BASE_EPS`)."""
+    the step needs eps / ||G||_F well above float32's unit roundoff (`validate.BASE_EPS`)."""
     import torch
 
     from tensor_engine.calculus import transform_named

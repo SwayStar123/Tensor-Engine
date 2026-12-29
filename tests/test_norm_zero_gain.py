@@ -2,7 +2,7 @@
 Fixed (`F.layer_norm` / `F.rms_norm` with a zeros weight buffer, traced to ``constant_gain=0``): a structural zero
 (`Norm.backward_zero`) that never changes. Learned (a norm's weight, a broadcast multiplier, a selection of either): the
 rules read a gain at its init scale, so the frontend refuses it rather than read the gated gradient as live at step 1.
-Found by the break-it pass and the reviews of the centred norm backward."""
+Guards the centred norm backward."""
 import pytest
 import torch
 import torch.nn as nn

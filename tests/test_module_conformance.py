@@ -2444,7 +2444,7 @@ class _Heads(nn.Module):
 
 
 def test_a_build_transposing_other_axes_is_refused_before_any_node_is_read_there():
-    """Codex's case: node signatures hold no literal argument, so a build transposing other axes would correspond.
+    """A counterexample: node signatures hold no literal argument, so a build transposing other axes would correspond.
     Every build compared is set up by `Traced.init_`, whose forward check holds each literal to the probes' law: the
     other axes are refused there, even where the function is the same."""
     traced = trace(_Heads, lambda m: (torch.randn(2, 3, m.width),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)

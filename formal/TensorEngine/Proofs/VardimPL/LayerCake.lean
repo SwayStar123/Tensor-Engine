@@ -1,5 +1,5 @@
-/- p7c Lemma `adaptive_clipping_closes_moments`, (5.12)-(5.17): `4q`-moments of clipped approximants growing like
-   `K^(4qP)` and an `L²` error decaying like `K^(-2a(q+1))` bound the `q`-moment of `y`
+/- Adaptive clipping closes the moments (`adaptive_clipping_closes_moments`): `4q`-moments of clipped approximants
+   growing like `K^(4qP)` and an `L²` error decaying like `K^(-2a(q+1))` bound the `q`-moment of `y`
    (layer-cake at `K = t^(1/(2a))`). -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Integral
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
@@ -17,7 +17,7 @@ section Core
 
 variable {X : Type*} [MeasurableSpace X] {ρ : Measure X}
 
-/-- Tail bound (5.17) at a deterministic level `t ≥ 1`, with clipping level `K = t^(1/(2a))`. -/
+/-- Tail bound at a deterministic level `t ≥ 1`, with clipping level `K = t^(1/(2a))`. -/
 theorem clipped_tail_le {q a P : ℕ} (ha : 1 ≤ a) (hP : P ≤ a) {C₁ C₂ : ℝ} (hC₁ : 0 ≤ C₁)
     (hC₂ : 0 ≤ C₂) {Y : X → ℝ} {Z : ℝ → X → ℝ} (hZ : ∀ K, Measurable (Z K)) (hY : Measurable Y)
     (hmom : ∀ K : ℝ, 1 ≤ K →
@@ -122,7 +122,7 @@ theorem lintegral_Ioi_tail {q : ℕ} (hq : 1 ≤ q) {A B : ℝ} (hA : 0 ≤ A) (
   field_simp
   ring
 
-/-- Moment bound (5.13) on any probability space, from (5.14) and (5.15). -/
+/-- Moment bound on any probability space, from the clipped approximants' moments and their `L²` error. -/
 theorem moment_of_clipped_approx [IsProbabilityMeasure ρ] {q a P : ℕ} (hq : 1 ≤ q) (ha : 1 ≤ a)
     (hP : P ≤ a) {C₁ C₂ : ℝ} (hC₁ : 0 ≤ C₁) (hC₂ : 0 ≤ C₂) {Y : X → ℝ} {Z : ℝ → X → ℝ}
     (hZ : ∀ K, Measurable (Z K)) (hY : Measurable Y)
@@ -193,7 +193,8 @@ theorem lintegral_prod_uniform [MeasurableSpace ι] [MeasurableSingletonClass ι
     ENNReal.ofReal_div_of_pos (by exact_mod_cast Fintype.card_pos), ENNReal.ofReal_natCast,
     div_eq_mul_inv]
 
-/-- p7c (5.13): coordinate-averaged `q`-moment of `y` from (5.14) and (5.15) for all `K ≥ 1`. -/
+/-- Coordinate-averaged `q`-moment of `y` from the clipped approximants' moments and their `L²` error at every
+    `K ≥ 1`. -/
 theorem adaptive_clipping_closes_moments [IsProbabilityMeasure μ] {q a P : ℕ} (hq : 1 ≤ q)
     (ha : 1 ≤ a) (hP : P ≤ a) {C₁ C₂ : ℝ} (hC₁ : 0 ≤ C₁) (hC₂ : 0 ≤ C₂) {y : ι → Ω → ℝ}
     {z : ℝ → ι → Ω → ℝ} (hy : ∀ i, Measurable (y i)) (hz : ∀ K i, Measurable (z K i))

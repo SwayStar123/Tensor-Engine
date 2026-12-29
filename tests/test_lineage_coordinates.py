@@ -117,7 +117,7 @@ def test_permutation_moves_spread_regions_without_creating_own_coordinates():
 
 def test_a_drawn_bias_read_once_is_a_source_its_later_copies_share():
     """b added along every axis of an exact zero, then copied over a growing c and summed over it: sum_c b = C b, a
-    coherent sum (break-it: lineage once dropped a drawn bias with no copy axis of its own, reading it CLT)."""
+    coherent sum (regression: lineage once dropped a drawn bias with no copy axis of its own, reading it CLT)."""
     from tensor_engine.graph import Graph
     from tensor_engine.provenance import init_provenance
     g = Graph()

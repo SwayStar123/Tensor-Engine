@@ -63,7 +63,7 @@ abbrev PRel (i : ι) (j : ℕ) (G : Row j → Jet p) (G' : Row (j + 1) → Jet p
     kernel (fun y => Mn j i y (base p) x) (Sd j i (base p) x) (fun z => G' z (base p) x) u
 
 variable (ρ bw Mn Sd) in
-/-- Lemma 4.2 at every level: the chain of kernel steps from a parametrised test, all levels parametrised
+/-- Backward iteration at every level: the chain of kernel steps from a parametrised test, all levels parametrised
 oscillations. -/
 abbrev PChain (k : ℕ) : Prop :=
   LevelChain (T := fun j => Row j → Jet p) (fun _ A q w F => POsc A q w F) (PRel Mn Sd) ρ bw k

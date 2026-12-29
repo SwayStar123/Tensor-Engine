@@ -1,5 +1,5 @@
 """The pool's values and logits read through fresh Gaussian maps of one input at logit RMS > 0 (`pool._shared_input`):
-the certified moments (`gram_softmax`: P476's reduction, P475's certificate), their Stein tables and zero-logit limits,
+the certified moments (`gram_softmax`), their Stein tables and zero-logit limits,
 the first-step gains against execution (`validate.measure_first_step`, float64, hashed seeds) and the refusals."""
 import dataclasses
 import functools
@@ -21,18 +21,18 @@ from tests.step_constants_cases import assert_gains_within, hashed_seeds, predic
 
 SEED_BLOCK = 23                     # `hashed_seeds` block of this file
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
-# allowances on top of the seeds' k SE (`assert_gains_within`). Adam: the budget master applied to this shared pool graph
-# (9c0bad2d9c^:tests/test_first_step_pool.py, `BUDGETS[opt, True]`), inherited, not computed: the sign step's
+# allowances on top of the seeds' k SE (`assert_gains_within`). Adam: the budget an earlier version of the pool test
+# applied to this shared pool graph (`BUDGETS[opt, True]`), inherited, not computed: the sign step's
 # E ||G||_1 reads W_z's coupled gradient at one use's kurtosis (measured 6.0-6.7), about 10 points of W_z's 1.09-1.14;
-# the rest is open, and K = 3's 1.14 passes only on this allowance plus k SE (findings 2026-12-13). SGD: at READOUT
-# K = 2 reads 0.995-1.005, K = 3 0.974-0.991 (960 seeds, SE 0.01; findings 2026-12-13); its allowance must exceed its
+# the rest is open, and K = 3's 1.14 passes only on this allowance plus k SE. SGD: at READOUT
+# K = 2 reads 0.995-1.005, K = 3 0.974-0.991 (960 seeds, SE 0.01); its allowance must exceed its
 # seeds' k SE (0.03, 0.039)
 BUDGETS = {("adam", False): 0.12, ("adam", True): 0.12, ("sgd", False): 0.03, ("sgd", True): 0.04}   # (optimizer, chain)
 SEEDS = {"adam": 120, "sgd": 960}
 RMS = (0.5, 1.0, 2.0)
 BASES = {False: BASE, True: dict(BASE, d1=16)}    # chain widths (16, 32) and, through W_a, (16, 16, 32)
 # a readout this small keeps the bound on the target mean's coherent part under 5 % (`coupled_population`: 0.33-0.70
-# at 0.05); at the default readout the refusal holds (findings 2026-12-13)
+# at 0.05); at the default readout the refusal holds
 READOUT = 0.01
 
 
@@ -65,7 +65,8 @@ def _symmetric(table: dict, p: np.ndarray) -> float:
 
 
 def test_the_stein_tables_are_p476s_power_sum_forms_and_keep_the_two_slot_identities():
-    """`stein`'s E_a f(a, p) as powers of t (Gaussian integration by parts) against P476's refereed power-sum forms
+    """`stein`'s E_a f(a, p) as powers of t (Gaussian integration by parts) against independently derived power-sum
+    forms
     (P_k = sum p^k), at a point of the simplex; at m = 2, R = A T and U = T^2 sample by sample, so their tables agree."""
     p = np.random.default_rng(0).dirichlet(np.ones(5))
     P2, P3, P4, P5 = ((p ** k).sum() for k in (2, 3, 4, 5))
@@ -89,7 +90,8 @@ def test_the_stein_tables_are_p476s_power_sum_forms_and_keep_the_two_slot_identi
 
 @pytest.mark.parametrize("m,widths", [(2, (4,)), (4, (16, 32)), (16, (64, 8, 4))])
 def test_the_certified_moments_at_vanishing_logits_hold_their_wishart_limits(m, widths):
-    """At sigma = 2^-40 (uniform weights) each enclosure holds P476 (34)-(35): E p^T C p = 1 / m, E_l = w_l / m (maps),
+    """At sigma = 2^-40 (uniform weights) each enclosure holds the Wishart limits: E p^T C p = 1 / m, E_l = w_l / m
+    (maps),
     E (p^T C p)^2 = prod (1 + 2 / w) / m^2, and E tr(J C J C) over tr(J^2) = (m - 1) / m^2 the pool's zero-logit factor
     a + b m (`covariance_moments`)."""
     a, b = covariance_moments(widths)
@@ -141,7 +143,7 @@ def test_the_gain_gate_catches_the_chain_maps_read_independent(monkeypatch):
 def test_random_logits_at_the_default_readout_are_refused(chain):
     """At the default readout (logit RMS 0.65-0.67) the loss gradient's target mean follows the pooled input: over 64
     uses its coherent part (measured 0.9-5.9 % of each map's gradient energy with widths (16, 32), 5.4-8.3 % with
-    (16, 16, 32); findings 2026-12-13) is not derived (`coupled_population`)."""
+    (16, 16, 32)) is not derived (`coupled_population`)."""
     with pytest.raises(FirstStepRefused, match="coupled to its input whose loss gradient's target mean"):
         predict(_graph(1.0, chain, readout=None), SGD, BASES[chain], {}, BATCH, SEQ)
 

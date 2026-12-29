@@ -1,4 +1,4 @@
-"""Which propagation reading is right, measured (todo P0.7.1): two readouts of one hidden state, one attached and one that
+"""Which propagation reading is right, measured: two readouts of one hidden state, one attached and one that
 reads a stop-gradient copy (`tensor_engine.model_zoo.models.two_heads`).
 
 For the attached head W_side the hidden state's change is built through W_side^T (its gradient flows back through it), so

@@ -1,4 +1,4 @@
-/- Source normalization (Convention I), not input normalization. -/
+/- Source normalization (Convention I), not the input-normalized tracking theorem of `Theorem.lean`. -/
 import TensorEngine.Proofs.DyckTracking.Regression
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 import TensorEngine.Proofs.VardimRate.BorelWitness

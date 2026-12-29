@@ -335,7 +335,7 @@ def test_emission_leaves_the_exponents_unchanged(model):
 @needs_core
 def test_the_emitted_norm_rows_replay():
     """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate; they replay but for
-    the lower ones resting on a norm passthrough its table leaves unattained or does not classify (docs/todo.md, R0)."""
+    the lower ones resting on a norm passthrough its table leaves unattained or does not classify (open)."""
     lex = sc.capture(lambda: derive_for(M.attention_block(), ADAM))[0]
     frozen = {i for i, (_, why) in enumerate(lex.rows) if isinstance(why, solve.Frozen)}
     emitted = plants._attention()
@@ -570,7 +570,7 @@ def _attention():
 @needs_core
 def test_the_scores_updates_pass_the_softmax_only_where_its_spread_is_stated():
     """W_q and W_k reach the loss through the softmax's backward, attained under `spread attention beyond the sample`
-    (trained attention need not stay spread, P49) and the attend / contract backward rows' own premises
+    (trained attention need not stay spread) and the attend / contract backward rows' own premises
     (`ALIGNED_MEAN_READINGS`), with no position premise: `INDEPENDENT_POSITIONS` is position_reduce's
     (`Stated.kinds`), which no op here states. Without any one of the three no path passes (planted); W_v, which
     bypasses the softmax, keeps its path, and loses it without its own values-gradient independence."""
@@ -818,11 +818,7 @@ def test_a_fixed_input_projects_to_a_column_before_the_first_square_row(encoding
     assert report.limit["forward"] == (("H",), None, "")
     backward, bound, why = report.limit["backward"]
     assert not backward and bound is None and "lift across the LP's feasible set is unproved" in why
-    # The gradient rule tie still requires a row for each produced input.
-    if preprocess:
-        assert report.limit["gradient"] == ((), None, "no eligible init output cotangent is tied to its rules' form")
-    else:
-        assert report.limit["gradient"] == (("Z", "b", "H"), None, "")
+    assert report.limit["gradient"] == (("Z", "b", "H"), None, "")
     if preprocess or encoding == DENSE:
         assert "compiles false: the trained tape needs a selected input column, not a conditioned feature" in (
             core.ask("witness\n" + e.text).splitlines())
@@ -1604,11 +1600,12 @@ def test_a_projection_reads_one_whole_feature_row_in_both_passes(fixed_first):
         unavailable, = certificate.check([e])
     assert not unavailable.limit and _verdict(unavailable, "sigma[projection]") == certificate.UNAVAILABLE
     if fixed_first:
-        # Project out the unit batch/position labels: digit 0 must not be used as an absent readout coordinate.
+        # Keep the unit batch/position axes: digit 0 must not be used as an absent readout coordinate.
         from tensor_engine.defn import reads, term
-        port = term.Input(term.features(shape), 0)
-        wire, labels = reads.valued(g.tensors["gate"].producer, term.Defn(term.co("relu", port)))
-        vd = ";".join(certificate._size_source(g, lab.dim) for lab in labels)
+        features = term.features(shape)
+        port = term.Input(term.laid_out(y, features), 0)
+        wire, labels = reads.valued(g.tensors["gate"].producer, term.Defn(term.co("relu", port)), axes=features)
+        vd = ";".join(certificate._size_source(g, certificate._label_size(g, lab)) for lab in labels)
         lines = _with_fields(e.text.splitlines(), "gate", vt=certificate.token(wire), vd=vd)
         assert labels[0].dim == f and lines != e.text.splitlines()
         leading, = certificate.check([certificate.rebound(e, lines)])
@@ -2248,7 +2245,7 @@ def test_the_planted_attention_over_claims_are_the_engines_no_more(graph):
 
 @needs_core
 def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
-    """`Overlap.decide`: attention_block's attend reads its overlap from the graph (P36's shape: rows of a contraction
+    """`Overlap.decide`: attention_block's attend reads its overlap from the graph (rows of a contraction
     of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
     across overlap; a softmax whose carry is undeclared brings the refusal back (two maps renamed to one parameter are refused); a
     lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided."""
@@ -2559,7 +2556,7 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
 @pytest.mark.parametrize(("graph", "relu"), [(lambda: GRAPHS["mlp3_tanh_nobias"](), False),
                                              (lambda: M.mlp(2, biases=False), True)], ids=["tanh3", "relu2"])
 def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, relu):
-    """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
+    """Non-vacuity of `EndToEnd.end_to_end`: the core's witness deciders, sound
     by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
     certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
     `kinkFresh` inspect. Fails, not skips, without the core."""

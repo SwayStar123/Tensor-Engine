@@ -1,4 +1,4 @@
-/- Non-vacuity witnesses for `Std ∧ SubG` (task 41): the uniform law on [-√3, √3], the Rademacher law, and the
+/- Non-vacuity witnesses for `Std ∧ SubG`: the uniform law on [-√3, √3], the Rademacher law, and the
    standard normal truncated to [-a, a] and standardised by `std_map_div_sqrt`. -/
 import TensorEngine.Proofs.Programs.Univ.Laws
 

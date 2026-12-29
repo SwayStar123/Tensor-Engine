@@ -1,10 +1,11 @@
-/- TP3's NETSOR⊤ Master Theorem and Z with Gaussian initial vectors (G5a): thm:NetsorTMasterTheorem
+/- TP3's NETSOR⊤ Master Theorem and Z with Gaussian initial vectors: thm:NetsorTMasterTheorem
    [N:186-200], defn:Z [N:108-134] with ZInit [N:111]. Setting: d initial vectors with iid N(μ, S) rows
    independent of M matrices with iid N(0, 1) entries (`ivLaw`); g_k = W x_k/√n (W = W_(mat k), transposed when
    tr k), x_k = σ_k φ_k(v, g_(<k)), φ_k Borel polynomially bounded; Z = `zRowV K` ξ, ξ ~ N(0, I_(d+K)). Statements
    and differences from the paper: the claims `netsor_measurable_master_tp3`, `netsor_measurable_zdot_identification`.
-   Proof: the initial vectors are G-vars of d fresh matrices on the input 1 (`encMat`); Theorem A and
-   `Measurable.zdot_identification` on that encoding, read back through v = μ + √S ξ_(<d) (`encRow`). -/
+   Proof: the initial vectors are G-vars of d fresh matrices on the input 1 (`encMat`);
+   `Measurable.netsor_measurable_master_zRow` and `Measurable.zdot_identification` on that encoding, read back
+   through v = μ + √S ξ_(<d) (`encRow`). -/
 import TensorEngine.Proofs.Programs.Initial.ZDefs
 import TensorEngine.Proofs.Programs.Measurable.Identify
 import TensorEngine.Proofs.TPCor.Rows

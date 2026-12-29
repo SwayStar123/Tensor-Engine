@@ -1,4 +1,4 @@
-"""Planted faults of the wave-7 frontend rewrites', the refused rules' and the residual's layout checks."""
+"""Planted faults of the frontend rewrites', the refused rules' and the residual's layout checks."""
 from __future__ import annotations
 
 import dataclasses

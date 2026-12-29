@@ -1,5 +1,5 @@
-/- Compactness data: the closed centres of the population scalars and the positive minimum of the
-support integral of a gate family. -/
+/- Compactness data of the Dyck-region tracking theorem: the closed centres of the population scalars and the positive
+minimum of the support integral of a gate family. -/
 import TensorEngine.Proofs.DyckTracking.Regression
 
 open MeasureTheory Set Metric Filter Topology

@@ -53,7 +53,7 @@ lemma capped {R t : ℝ} (hR : 0 ≤ R) (ht : 1 < t) :
     (W.block.runMeas n W.source (Forest.goodMeas ..)) hz fun e he => ?_
   exact W.conditional n ht hE hM hr e he.2.1
 
-/-- P479 Theorem 4 (ρ = 1): failure with probability ≥ c > 0 at the iterated-log margin. -/
+/-- Moment-free obstruction (ρ = 1): failure with probability ≥ c > 0 at the iterated-log margin. -/
 theorem borel_tower_converse {R δ : ℝ} (hR : 0 ≤ R) (hδ : 0 < δ) :
     ∃ c : ℝ≥0∞, 0 < c ∧ ∀ᶠ N : ℕ in atTop, ∀ n : PosProfile C, (∀ i, N ≤ n.1 i) →
       bounded n R W.tree.derive →
@@ -122,7 +122,7 @@ theorem window_failure {R t : ℝ} (hR : 0 ≤ R) (ht : 1 < t) :
   rw [W.exact_failure n (hN.2.trans (hn.trans (minDim_le _ _)))]
   exact hN.1 n (fun i => hn.trans (minDim_le _ i)) hb hm hr
 
-/-- P479 Theorem 4 (ρ = 1): margin failure with probability ≥ c > 0 on the actual matrix draw. -/
+/-- Moment-free obstruction (ρ = 1): margin failure with probability ≥ c > 0 on the actual matrix draw. -/
 theorem vardim_borel_tower {R δ : ℝ} (hR : 0 ≤ R) (hδ : 0 < δ) :
     ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
       bounded n R W.tree.derive →

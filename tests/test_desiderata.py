@@ -185,7 +185,8 @@ def test_a_failed_desideratum_is_decided_not_stated(label, make, optimizer, assu
     counts = reach.counts(assessed)
     assert counts["failed records"] == sum(o.outcome is Decision.FAILED for o in d.decided)
     assert counts["derived records"] == sum(o.outcome is Decision.DERIVED for o in d.decided)
-    unstated = sum(o.outcome is Decision.FAILED and o.name not in assessed["stated"] for o in d.decided)   # #339's
+    # a failed record that no rule states
+    unstated = sum(o.outcome is Decision.FAILED and o.name not in assessed["stated"] for o in d.decided)
     assert counts["unchecked"] == sum(a["status"] not in reach.DISCHARGED
                                       for a in assessed["stated"].values()) + unstated
     assert names.isdisjoint(assessed["stated"])
@@ -1453,7 +1454,7 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="a non-lazy row's own change terms still witness while reading W_v's upper-only change, which "
-                          "derives W_v's seq^-1/4 and W_o's seq^1/4 (docs/todo.md: A row's own change terms)")
+                          "derives W_v's seq^-1/4 and W_o's seq^1/4 (open: a row's own change terms)")
 def test_plain_attention_under_independent_activations_leaves_attn_open():
     """Under independent activations and value independence 1/2 the attention output and its merge reach their natural
     scale only through W_v's change, an upper bound (its gradient is): no witnessed term, so no non-lazy row. The

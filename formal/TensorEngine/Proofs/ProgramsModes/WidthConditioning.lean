@@ -75,7 +75,7 @@ private lemma setIntegral_le_measure_rpow_of_fourth {α : Type*} [MeasurableSpac
         (Real.rpow_nonneg measureReal_nonneg _)
     _ = _ := one_mul _
 
-/-- Hölder on each bad event makes its first absolute error summable (P68 (4)–(5)). -/
+/-- Hölder on each bad event makes its first absolute error summable. -/
 theorem summable_tail_integrals (hX : ∀ n, Measurable (X n)) (h₄ : MeanPower μ X c 4)
     (hrate : CvI InvSqRate μ X c) {δ : ℝ} (hδ : 0 < δ) [∀ n, IsProbabilityMeasure (μ n)] :
     Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n) := by
@@ -186,7 +186,8 @@ theorem condMean_complete_of_tails (hX : ∀ n, Measurable (X n)) (h₁ : MeanPo
   have hreal (n : ℕ) : ENNReal.ofReal (P.real (D n)) = P (D n) := ofReal_measureReal (measure_ne_top P _)
   simpa only [hreal] using hsum.tsum_ofReal_ne_top
 
-/-- P68 (4)–(5) and P71 Theorem 1 strengthen TP3 [X:24] to width-dependent conditioning. -/
+/-- Complete convergence and `netsor_plus_master_vardim_real_feedback_pl` strengthen TP3 [X:24] to width-dependent
+conditioning. -/
 theorem conditional_modes_of_invSq [∀ n, IsProbabilityMeasure (μ n)]
     (hX : ∀ n, Measurable (X n)) (h₁ : MeanPower μ X c 1) (h₄ : MeanPower μ X c 4)
     (hrate : CvI InvSqRate μ X c) (hW : ∀ n, MeasurePreserving (W n) P (μ n))

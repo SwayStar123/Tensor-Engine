@@ -1,8 +1,8 @@
-/- The init backward call is linear in the seed (O34, `Core/NetsorLimit.lean`): the backward value at a `HomGrad` row
-   is `Σ_k s_k` times the same program's value at the unit seed `e_k`, `s` the loss gradient at the readout
-   (`Prog.val_seed_linear`), so its mean square is a quadratic form in `s` whose Gram matrix converges, with a positive
-   form, through fixed-loss applications of the master theorem (`Prog.HomGrad.gram`). The backward lift across the LP's
-   feasible set reads this. -/
+/- The init backward call is linear in the seed (for the point-to-network tie, `Core/NetsorLimit.lean`): the backward
+   value at a `HomGrad` row is `Σ_k s_k` times the same program's value at the unit seed `e_k`, `s` the loss gradient at
+   the readout (`Prog.val_seed_linear`), so its mean square is a quadratic form in `s` whose Gram matrix converges, with
+   a positive form, through fixed-loss applications of the master theorem (`Prog.HomGrad.gram`). The backward lift
+   across the LP's feasible set reads this. -/
 import TensorEngine.Proofs.Core.NetsorBackward
 
 open MeasureTheory

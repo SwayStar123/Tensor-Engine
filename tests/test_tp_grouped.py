@@ -22,8 +22,8 @@ def _derived(graph, optimizer):
 
 def _beyond_one_gradient(record) -> dict[int, set[str]]:
     """Per step, the kinds (`LAW_KINDS` aside) one of whose calls spans more directions than any step-1 call of its
-    kind, which reads one gradient. An assumption of these tests, not engine theory (todo 'Muon: the momentum
-    history's directions beyond one gradient'): from step 2 the history spans the earlier gradients too, and its
+    kind, which reads one gradient. An assumption of these tests, not engine theory (open: the momentum
+    history's directions beyond one gradient): from step 2 the history spans the earlier gradients too, and its
     directions beyond one gradient's span are that span's move in one step, small at these tests' lr (0.02, SGD's
     0.05 has no Muon calls) and placed below the polar edge by the pilot margins measured at it."""
     one = {}

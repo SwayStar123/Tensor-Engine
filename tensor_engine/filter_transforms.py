@@ -145,12 +145,12 @@ class AdEMAMix(Wrapper):
                    "((3 K2)^(1/4) sqrt(6K) + 8/bmin^(3/2)) (adam_sde_mixture_covariance_efree), its two-sided bounds "
                    "keeping 1/e^2 and (sqrt 3 + e)^-2 constants (K1, K2, K3: the beta2 row's negative moments, "
                    "adam_sde_ema_neg_moment)",
-            gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the covariance for r != 0 near 0, the "
-                 "Var M_K asymptotics beyond Var M_K >= K (D3 for the fast rows; the slow rows add at most alpha to "
-                 "each W_k), the sharp (1 - beta2) log N regime (C5, C6). Not derived: the horizon increment's "
-                 "exponents (adam_sde_limit_classes is Adam's rows, not the mixture's), the beta-clock exponents (no "
-                 "claim derives 1 - beta ~ B/D; the frozen model is indifferent to the clocks, they come from the "
-                 "memory class), the moving-parameter SDE limit, non-Gaussian innovations.",
+            gaps="Paper proofs only, not formalised: the covariance for r != 0 near 0, the "
+                 "Var M_K asymptotics beyond Var M_K >= K (for the fast rows; the slow rows add at most alpha to "
+                 "each W_k), the sharp (1 - beta2) log N regime and its block converse. Not derived: the horizon "
+                 "increment's exponents (adam_sde_limit_classes is Adam's rows, not the mixture's), the beta-clock "
+                 "exponents (no claim derives 1 - beta ~ B/D; the frozen model is indifferent to the clocks, they "
+                 "come from the memory class), the moving-parameter SDE limit, non-Gaussian innovations.",
             window=ADAM_RESPONSE_SCOPE.window,
             window_why="the remainder constants are uniform in t for beta2 > 0 (adam_sde_mixture_linear_response, "
                        "adam_sde_mixture_efree; the beta2 row alone sets the denominator), linear in 1 + alpha, with "

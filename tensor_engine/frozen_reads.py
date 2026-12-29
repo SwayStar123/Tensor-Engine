@@ -1,6 +1,6 @@
 """The previous-solve fixed point (`solve.Frozen` rows) re-read at the returned point (`mismatched`). `greatest` puts
 each read on a formal axis: every row tightening as a read falls, and the final system the formal one at reads 1, no
-self-consistent point is lexicographically greater (`docs/findings_log.md`; Lean: `Proofs/Solver/FixedPoint.lean`),
+self-consistent point is lexicographically greater (Lean: `Proofs/Solver/FixedPoint.lean`),
 and a desiderata solve refused at reads 1 is refused at every start (`stays_refused`, Python).
 """
 from __future__ import annotations

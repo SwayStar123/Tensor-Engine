@@ -1,6 +1,6 @@
-/- The soundness statement `compile` (`Core/NetsorTermCompile.lean`) meets (`CompileSound`, the O34 handoff's §3
-   shape): each forward row is its op's term's value (`Valued.eval`) at the op's environment (`envOf`), each gradient
-   row the sum over its readers of their terms' `vjpInput`. -/
+/- The soundness statement `compile` (`Core/NetsorTermCompile.lean`) meets (`CompileSound`, the shape the
+   point-to-network tie consumes): each forward row is its op's term's value (`Valued.eval`) at the op's environment
+   (`envOf`), each gradient row the sum over its readers of their terms' `vjpInput`. -/
 import TensorEngine.Proofs.Core.NetsorLift
 import TensorEngine.Proofs.Core.TermEval
 import TensorEngine.Proofs.Programs.Stability.Tail

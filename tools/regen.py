@@ -60,7 +60,7 @@ ELSEWHERE = {
     "-m experiments.demos.seed_design generate": "new seed-design numbers: the reference machine only",
     "tools/propagation_prereg.py": "frozen predictions: a prereg run, never a regeneration",
     "tools/lean_imports.py --write": "needs the Lean build of the regenerated files",
-    "-m tools.formalization_map --write": "a train's last step, on its verified head (needs Lean)",
+    "-m tools.formalization_map --write MAP": "a train's last step, on its verified head (needs Lean)",
 }
 
 

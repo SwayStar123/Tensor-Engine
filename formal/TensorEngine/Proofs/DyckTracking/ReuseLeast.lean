@@ -198,7 +198,7 @@ theorem gateIndep_of_pivot (hp : ∀ j < K, 0 < pivot U n j) : GateIndep U K := 
   simp only [← inpAt_eq_xg (n := n)] at hae
   exact positive_indep h hk s hsk hcl (fun a ha => hp a ((hsk a ha).trans_lt hk)) v (hν.ae_le hae) a₀ ha₀
 
-/-- **Corollary 2*(2)(a)**: positivity of every pivot at one profile gives positivity at every profile. -/
+/-- **Pivots under reuse**: positivity of every pivot at one profile gives positivity at every profile. -/
 theorem reuse_all_profiles {n₀ : PosProfile C} (hp : ∀ j < K, 0 < pivot U n₀ j) (n : PosProfile C) :
     ∀ j < K, 0 < pivot U n j :=
   pivot_pos_all_of_gateIndep h (gateIndep_of_pivot h hp) n

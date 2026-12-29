@@ -1,4 +1,5 @@
-"""Numerical checks for `docs/research/spectral_view.md` (S1, S2, S4, S5b, N1) on the shipped `torch_ops` maps."""
+"""Numerical checks of spectral statements on the shipped `torch_ops` maps: the Sinkhorn log-response (S1, S2, S4) and
+column-sum contraction (S5b), and the normalised stream's operator-norm reduction (N1)."""
 from __future__ import annotations
 
 import argparse
@@ -127,7 +128,7 @@ def _spread(u: torch.Tensor) -> float:
 
 
 def _round(N: torch.Tensor, Y: torch.Tensor, Xp: torch.Tensor, alpha: torch.Tensor) -> torch.Tensor:
-    """The exact pair-ratio round F_t: N = (P, R) -> (P+, R+) with P = x/x', R = y'/y (spectral_view.md S5b)."""
+    """The exact pair-ratio round F_t: N = (P, R) -> (P+, R+) with P = x/x', R = y'/y (S5b)."""
     n = Y.shape[0]
     P, R = N[:n], N[n:]
     P2 = (Y * alpha * R[None, :]).sum(1) + (1 - Y.sum(1)) * P

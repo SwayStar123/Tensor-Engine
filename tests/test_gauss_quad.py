@@ -106,9 +106,9 @@ def test_the_quad_table_was_generated_from_the_quad_ops_sources():
 
 
 def test_a_request_in_the_quad_table_is_read_without_the_core():
-    """The built library's stamp names it and the table's sources, so a table cell's Hermite requests make no core
-    `quad` request (its parity request is not tabled)."""
-    assert quad_table.entries(), "the built library's stamp does not name it and the table's sources"
+    """The built library is of the table's sources, so a table cell's Hermite requests make no core `quad` request (its
+    parity request is not tabled)."""
+    assert quad_table.entries(), "the built library is not of the table's sources"
     _, fn, r, degree, derivative = next(c for c in json.loads(quad_table.TABLE.read_text())["cells"] if c[0] == "hermite")
     gauss_quad._request.cache_clear()
     gauss_quad._hermite.cache_clear()
@@ -123,13 +123,11 @@ def test_a_request_in_the_quad_table_is_read_without_the_core():
     assert totals[0] is not None and len(coefficients) == degree + 1
 
 
-@pytest.mark.parametrize("stamp, read", [("{library} d", True), ("{library} e", False), ("0 d", False), (None, False)])
-def test_the_quad_table_is_read_only_under_a_stamp_naming_the_library_and_its_sources(tmp_path, stamp, read):
-    table, mark = tmp_path / "table.json", tmp_path / "stamp"
-    table.write_text(json.dumps({"core": "d", "cells": [], "replies": {"k": "ok 1 1"}}))
-    if stamp is not None:
-        mark.write_text(stamp.format(library=quad_table._file_digest(core.LIBRARY)) + "\n")
-    with mock.patch.multiple(quad_table, TABLE=table, STAMP=mark):
+@pytest.mark.parametrize("read", [True, False])
+def test_the_quad_table_is_read_only_by_a_library_of_its_sources(tmp_path, read):
+    table, sources = tmp_path / "table.json", core.quad_sources() if read else "0" * 64
+    table.write_text(json.dumps({"core": sources, "cells": [], "replies": {"k": "ok 1 1"}}))
+    with mock.patch.object(quad_table, "TABLE", table):
         assert quad_table.entries.__wrapped__() == ({"k": "ok 1 1"} if read else {})
 
 
@@ -348,7 +346,7 @@ def test_a_kinked_activation_keeps_its_correlation_on_the_totals_before_the_jump
     assert constants.act_corr(fn, 1.0, 0.5) == pytest.approx(master, abs=5e-6)
 
 
-# the derivative maps O17(h) refused near rho = 1 on the slope tail alone (width past `MOMENT_TOLERANCE`)
+# the derivative maps once refused near rho = 1 on the slope tail alone (width past `MOMENT_TOLERANCE`)
 NEAR_ONE = [("tanh", 1.0, 0.9), ("tanh", 1.0, 0.99), ("silu", 2.0, 0.9), ("gelu_tanh", 2.0, 0.99),
             ("sigmoid", 2.0, 0.99)]
 

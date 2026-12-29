@@ -11,7 +11,7 @@ namespace TensorEngine.VardimReal
 
 variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ} {L B : ℝ} {p : ℕ}
 
-/-- P71 (4.23), pathwise: `|μ_b|^q ≤ (B + L)^q · defectBudget`, by Jensen and pseudo-Lipschitz growth. -/
+/-- Scalar growth, pathwise: `|μ_b|^q ≤ (B + L)^q · defectBudget`, by Jensen and pseudo-Lipschitz growth. -/
 theorem abs_outMoment_pow_le (P : FeedbackPLProgram S T L p) (hbB : |S.ψ b 0 0| ≤ B) (hb : b < T)
     {N : C → ℕ} (hn : 0 < N (S.momentClass b)) (W : WIdx S N → ℝ) (q : ℕ) :
     |outMoment S N W b| ^ q ≤ (B + L) ^ q * defectBudget S N W b (S.momentClass b) ((p + 1) * q) := by
@@ -145,7 +145,7 @@ private theorem scalar_growth_of_emp_le (n q : ℕ) :
       refine (abs_outMoment_pow_le z.regular (z.bias k hkT).2 hkT (z.balanced.pos _) W q).trans ?_
       simpa only [c, r, abs_of_nonneg hBL, defectBudget, mul_assoc] using hbound
 
-/-- Iterating P71 (4.23) bounds an original scalar by moments of strictly earlier columns. -/
+/-- Iterating `abs_outMoment_pow_le` bounds an original scalar by moments of strictly earlier columns. -/
 theorem scalar_growth (q : ℕ) :
     ∃ (A : ℝ) (m : ℕ), 0 ≤ A ∧ ∀ (z : Case) k, k < T → ∀ W,
       |outMoment z.spec z.width W k| ^ q ≤ A * z.vectorBudget W k m := by

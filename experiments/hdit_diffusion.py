@@ -21,7 +21,7 @@ CIFAR_FILES = [f"data_batch_{i}" for i in range(1, 6)] + ["test_batch"]
 
 BASES = {"width_outer": 32, "width_mid": 64, "depth_outer": 1, "depth_mid": 1}
 LAYOUTS = {"x": "BCHW", "c_noise": "BF"}
-# HDiT's sliced-feature reshape has no executable rule yet (todo P0.10.1), so the graph-equals-model check cannot run
+# HDiT's sliced-feature reshape has no executable rule yet, so the graph-equals-model check cannot run
 TRACE_CHECK = False
 
 

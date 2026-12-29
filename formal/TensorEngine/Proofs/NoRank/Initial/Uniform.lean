@@ -42,7 +42,7 @@ variable {L : ℝ} {p : ℕ} (hφ : JointPLS φ) (hψ : JointPLS ψ) (hh : Pseud
 include hφ hψ hh
 
 open VardimReal in
-/-- P67 (42) bounds the second moment of the terminal average uniformly over deterministic parameters. -/
+/-- The second moment of the terminal average is bounded uniformly over deterministic parameters. -/
 theorem average_square_bound (R : ℝ) (hR : 0 ≤ R) :
     ∃ B : ℝ, ∀ n, 0 < n → ∀ c : Fin r → ℝ, ‖c‖ ≤ R →
       Integrable (T n c) (matsLaw M n) ∧ Integrable (fun W => (T n c W) ^ 2) (matsLaw M n) ∧
@@ -178,7 +178,7 @@ private lemma average_subseq_center {k : ℕ → ℕ} (hk : StrictMono k)
   filter_upwards [hb, hmean.eventually (gt_mem_nhds hε)] with j hj he
   exact ⟨hj.1, by simpa only [pow_one] using he⟩
 
-/-- P67 Theorem 2, (53)–(58), controls the uniform bias required in P68 R2 via mean absolute error. -/
+/-- The uniform bias the substitution needs, controlled via mean absolute error. -/
 theorem average_compact_center :
     Continuous t ∧ ∀ R : ℝ, 0 ≤ R → ∀ ε > 0,
       ∀ᶠ n in atTop, ∀ c : Fin r → ℝ, ‖c‖ ≤ R →
@@ -326,7 +326,8 @@ theorem average_parameter_tail (R : ℝ) (hR : 0 ≤ R) (ε : ℝ) (hε : 0 < ε
   rw [← ofReal_measureReal]
   exact ENNReal.ofReal_le_ofReal (hpow ▸ hdev)
 
-/-- P68 R2 and P73 (22)–(26) applied to the deterministic parameter family before substitution. -/
+/-- The uniform substitution bound and the unit-cube tail estimate, applied to the deterministic parameter family
+    before substitution. -/
 theorem average_cube_complete : UniformLimit (matsLaw M) T t := by
   classical
   have ht := (average_compact_center mat tr σ φ ψ K h hφ hψ hh).1

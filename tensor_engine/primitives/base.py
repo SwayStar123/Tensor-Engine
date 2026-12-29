@@ -185,8 +185,8 @@ class RegimeRead:
 
 def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
     """A re-selecting op's (`rules.reselects`) selection margin, read at init against its trained scale as a diagnostic:
-    where it vanishes on a ray the step re-ranks from a margin that is 0 in the limit, singular at lr -> 0 (p22
-    Counterexample B, `assumptions.BOUNDARY_AVOIDANCE`)."""
+    where it vanishes on a ray the step re-ranks from a margin that is 0 in the limit, singular at lr -> 0 (a
+    counterexample on paper, `assumptions.BOUNDARY_AVOIDANCE`)."""
     if not rules.reselects(op):
         return ()
     return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True),)
@@ -831,8 +831,9 @@ class Primitive:
         return scalar(op, defn).rms
 
     def overlap_carry(self, op: Op, i: int) -> Carry | None:
-        """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`),
-        derived from the Defn term (`defn.queries.carries`). Top (None): no overlap is read through the op."""
+        """How the output carries input i's values and positions exactly, for the score-value overlap read
+        (`overlap.Role`), derived from the Defn term (`defn.queries.carries`). Top (None): no overlap is read through
+        the op."""
         from ..defn.queries import carries
         defn = term_for(self, op)
         result = None if defn is None else carries(op, defn.out)

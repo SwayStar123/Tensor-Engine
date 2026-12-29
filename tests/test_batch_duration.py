@@ -861,7 +861,7 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
     assert scope.proved in response.statement and scope.gaps in response.statement
     for hypothesis in ("frozen parameter", "weak force", "co-scaled", "Theta only", "K >= phi^2"):
         assert hypothesis in scope.proved, hypothesis
-    assert "Paper proofs only" in response.statement and "(C5" in response.statement
+    assert "Paper proofs only" in response.statement
     assert "Var M_K asymptotics" in response.statement and "Lemma N" not in response.statement
     for gap in ("beta-clock exponents", "frozen model is indifferent to the clocks", "moving-parameter SDE limit",
                 "non-Gaussian innovations"):
@@ -1412,7 +1412,7 @@ def _geometric(transform) -> bool:
 
 
 # every executed transform whose step scales with one geometric first-moment filter,
-# plus grafts, whose scale is the norm's (a mixture's flag is its inner's: docs/todo.md)
+# plus grafts, whose scale is the norm's (a mixture's flag is its inner's)
 SCALED = [t for t in executed_transforms() if t.output.grade.first and _geometric(t)] + [
     Grafted(Elementwise(), Elementwise()), Grafted(Identity(), Elementwise())]
 
@@ -1570,7 +1570,7 @@ def _heavy_ball_run(batch, tokens, init, base_weight_decay=None, ungained=False)
     """The final weights of a W_h1 (20000 entries, all ``init``) after the k = D/B steps of shipped SGD
     (`EngineOptimizer` on `param_groups` of the rendered rule, base lr 0.01 and betas (0.9, 0.99) at B, D = 16, 2048),
     on gradients of mean 0.5 D^-1/2 plus noise of variance 1/B, and its param group. ``ungained``: decay without heavy
-    ball's gain (master's wd D^-1/2), the rendered wd times the rendered 1 - beta1 ratio."""
+    ball's gain (the earlier wd D^-1/2), the rendered wd times the rendered 1 - beta1 ratio."""
     graph = mlp(biases=False)
     rule = parameterize(derive_for(graph, SGD), SGD, training=WEAK)["W_h1"]
     ratios = {"width": 1, "batch": batch / 16, "tokens": tokens / 2048}
@@ -1614,8 +1614,8 @@ def test_heavy_ball_decay_equilibrium_is_iso_horizon(batch, tokens, one_thread):
     (1 - lr wd)^k toward the equilibrium -m / wd of the drift's first moment m = g / (1 - beta1) (`_relaxed_mean`).
     Under the rendered wd (heavy ball's gain carried) lr wd k and m / wd are the base's, so the final mean weight is the
     base's within 5% (the discrete (1 - lr wd)^k and beta1^k differ from their continuous limits by O(B/D) = 1/32).
-    Without the gain (master's wd D^-1/2) the run follows the same relaxation at lr wd k moved by B/D, so it misses the
-    base for the predicted reason."""
+    Without the gain (the earlier wd D^-1/2) the run follows the same relaxation at lr wd k moved by B/D, so it misses
+    the base for the predicted reason."""
     runs = {}
     for b, d, without in ((16, 2048, False), (batch, tokens, False), (batch, tokens, True)):
         weight, group = _heavy_ball_run(b, d, 1.0, 0.8, without)
@@ -1739,8 +1739,8 @@ def test_a_displacement_does_not_admit_a_fixed_force(transform):
 
 @pytest.mark.parametrize("transform", [Identity(), Elementwise()], ids=str)
 def test_one_step_at_fixed_force_is_refused(transform):
-    """p11 Thm 5.1 (fuzzer case "p11 one step"): one step at fixed A gives eta* ~ B^((d+1)/2), a loss optimum off the
-    iso-horizon family (K = 1 fixed); the engine gave B^1/2 (SGD) and B^0 (Adam)."""
+    """The fuzzer's one-step case (an unproved optimum): one step at fixed A gives eta* ~ B^((d+1)/2), a loss optimum
+    off the iso-horizon family (K = 1 fixed); the engine gave B^1/2 (SGD) and B^0 (Adam)."""
     one_step = TrainingScale(Mono(), axis_ranges=(("batch", 1, 8), ("tokens", 1, 8)), mean_noise_ratio=0.05)
     assert one_step.mean_gradient != _family_mean(one_step)
     assert schedule(transform, one_step).lr == Undetermined(NO_ISO_HORIZON_FAMILY)
@@ -1821,8 +1821,8 @@ def test_off_path_clocks_set_the_tails_sign_at_their_actual_powers():
 @pytest.mark.parametrize("first, second", [(DRIFT, DRIFT), (DRIFT, Mono()), (Mono(), DRIFT)],
                          ids=["both", "beta1", "beta2"])
 def test_a_mixed_tail_moves_iff_its_gap_vanishes(first, second):
-    """r = beta1 beta2, gap g1 + g2 - g1 g2: it moves iff both clocks move; a moving tail is required by a moving first
-    clock and refused on a fixed one (read numerically from r near t = 0)."""
+    """r = beta1 beta2, whose gap is g1 + g2 - g1 g2: it moves iff both clocks move; a moving tail is required by a
+    moving first clock and refused on a fixed one (read numerically from r near t = 0)."""
     ratio = (lambda beta1, beta2: beta1 * beta2)
     moves = 1 - _ratio_near_one(ratio, (first, second), (0.1, 0.01)) < 1e-6
     filt = _tailed(ratio).momentum_filter(Gaps.betas())
@@ -1911,7 +1911,7 @@ def test_a_fixed_or_hybrid_declaration_over_a_beta_filter_is_the_declared_classs
 
 def test_slow_lion_memory_follows_its_beta2_clock():
     """M9: slow Lion's sign argument decays at beta2, so its memory is the second clock's: a declared clock, read on
-    its own clock where a clock pair splits them (alpha = min(2 p1, p2), p15 (7.20))."""
+    its own clock where a clock pair splits them (alpha = min(2 p1, p2), unproved)."""
     lion = Elementwise(damped=False, memory_class="slow")
     assert [r for _, r in lion.momentum_filter((0.99, 0.999)).tails] == [0.999]
     H = Mono.of(batch=1, tokens=-1)
@@ -1931,7 +1931,7 @@ def test_iso_horizon_is_each_parameter_family_at_its_exposure():
     assert schedule(Elementwise(), stated, exposure=exposure).lr == Undetermined(NO_ISO_HORIZON_FAMILY)
 
 
-# ----- the readout's accumulated covariance alpha at the weak force (docs/research/optimizer_calculus.md) -----
+# ----- the readout's accumulated covariance alpha at the weak force -----
 
 def _clocked(transform, first, second=None):
     """``transform`` in the class its clocks (B/D)^first, (B/D)^second need, declaring them."""
@@ -1978,7 +1978,7 @@ def test_a_fixed_clock_has_no_accumulated_covariance_and_reads_its_taps_at_the_e
 @pytest.mark.parametrize("a", [Fraction(1, 12), Fraction(5, 12), Fraction(7, 9)], ids=str)
 def test_the_reading_is_exact_off_the_probes_asymptotics(a):
     """A slow gap read off two probes by a slope misreads small clocks; the leading monomials do not: Lion's argument
-    on (B/D)^a has alpha = min(2 a, a) = a (p15 (7.20)), lr = (B/D)^((1 + a)/2)."""
+    on (B/D)^a has alpha = min(2 a, a) = a (unproved), lr = (B/D)^((1 + a)/2)."""
     rule = ref.at_matched_horizon(_clocked(Elementwise(damped=False), a), WEAK, betas=(0.9, 0.999))
     assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=DRIFT * a, unit=DRIFT)[0]
 
@@ -2001,7 +2001,7 @@ DEGREE_ZERO = [Elementwise(damped=False), Dual(kind="sign"), Dual(kind="rows"), 
 @pytest.mark.parametrize("transform", DEGREE_ZERO, ids=lambda t: getattr(t, "kind", t.name))
 def test_a_degree_zero_readout_follows_the_joint_clock_algebra(transform, a):
     """lr = (1 + alpha)/2 in B/D (claim post_filter_joint_clock_algebra at kappa = alpha), alpha = min(a, 1) for the
-    EMA-type filters of sign, Lion and Muon's Nesterov momentum; p16 section 10 for sign (unverified)."""
+    EMA-type filters of sign, Lion and Muon's Nesterov momentum; for sign it rests on an unverified derivation."""
     rule = ref.at_matched_horizon(_clocked(transform, a), WEAK)
     kappa = DRIFT * min(a, 1)
     assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=kappa, unit=DRIFT)[0]
@@ -2018,7 +2018,7 @@ def test_a_degree_zero_readout_follows_the_joint_clock_algebra(transform, a):
 @pytest.mark.parametrize("a", QUARTERS, ids=str)
 def test_a_linear_readout_reads_its_gain_not_its_alpha(a):
     """p_a = 1: Gamma is the DC gain squared, so alpha drops out. Adam over a concentrated sqrt(v): lr = (B/D)^1/2 at
-    every clock; heavy ball (gain (1 - beta)^-1 = (D/B)^min(a, 1), noise B^-1/2): p15 (4.6) with u = -alpha/2,
+    every clock; heavy ball (gain (1 - beta)^-1 = (D/B)^min(a, 1), noise B^-1/2): u = -alpha/2,
     lr = B^1/2 (B/D)^((1 + alpha)/2 + alpha/2)."""
     alpha = min(a, 1)
     assert schedule(_clocked(Elementwise(), a), WEAK).lr == HALF

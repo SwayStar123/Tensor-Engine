@@ -403,7 +403,7 @@ def _biased_zero_map(bias_zero: bool) -> Graph:
 
 
 def test_a_random_bias_on_a_deterministic_input_is_not_deterministic():
-    """A random parameter makes its op's output random at init though its lineage hook records no source (todo O8 a)."""
+    """A random parameter makes its op's output random at init though its lineage hook records no source."""
     assert init_provenance(_biased_zero_map(bias_zero=False)).deterministic == {"W_in"}
 
 

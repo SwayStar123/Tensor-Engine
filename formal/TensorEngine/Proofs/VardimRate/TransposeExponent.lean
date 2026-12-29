@@ -1,4 +1,4 @@
-/- Pieces of the sharp transpose exponent for VarDim NETSOR⊤ PL programs (gap G9, P445).
+/- Pieces of the sharp transpose exponent for VarDim NETSOR⊤ PL programs.
    β* = min(1, (p+1)^{-⌊D/2⌋}, 2/((p_out+1)(p+1)^{⌊(D-1)/2⌋})) uses two facts proved here: the spike degrees of the
    conditioned row maps grow by p + 1 only once per two MatMuls (`spikeDegree_le`), and the refocusing round trip A Aᵀ
    keeps half of a spike with probability bounded below with no bulk control (`aat_row_eq`, `reflection_half`,
@@ -12,7 +12,7 @@ noncomputable section
 
 namespace TensorEngine.VardimRate
 
-/-- Spike-degree bound (P445, (2.2)). MatMul t refocuses the H-vars h^{r-1} of the earlier steps r ∈ `refocus t`
+/-- Spike-degree bound. MatMul t refocuses the H-vars h^{r-1} of the earlier steps r ∈ `refocus t`
     (same matrix, opposite orientation); h^t reads the G-vars g^r, r ∈ `reads t`. A G-var's degree is at most
     max(1, refocused H-var degrees) and an H-var's at most (p + 1) times the largest degree it reads; then g^t has
     degree at most (p+1)^{⌊(t-1)/2⌋} and h^t at most (p+1)^{⌊(t+1)/2⌋}. -/
@@ -55,7 +55,7 @@ theorem spikeDegree_le (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : �
         _ = (p + 1) ^ ((t + 1) / 2) := by rw [hexp]
     exact ⟨hdg, hdh⟩
 
-/-- Row 1 of A Aᵀ h (P444 Thm 1.7, P445 (3.1)): ‖v‖² h₁ + ⟨v, w⟩ with v the first row of A and w the image under Aᵀ
+/-- Row 1 of A Aᵀ h: ‖v‖² h₁ + ⟨v, w⟩ with v the first row of A and w the image under Aᵀ
     of h restricted to the other rows. -/
 theorem aat_row_eq {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ) :
     (A * A.transpose).mulVec h 0 =
@@ -76,7 +76,7 @@ theorem aat_row_eq {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (
   simp_rw [hsplit]
   rw [Finset.sum_add_distrib, ← Finset.sum_mul]
 
-/-- Reflection lemma (P445 (3.1)): if v has a sign-symmetric law and is independent of Y, then ⟨v, f Y⟩ ≥ 0 on at
+/-- Reflection lemma: if v has a sign-symmetric law and is independent of Y, then ⟨v, f Y⟩ ≥ 0 on at
     least half of the event {Y ∈ B, ‖v‖² ≥ a}. -/
 theorem reflection_half {Ω β : Type*} [MeasurableSpace Ω] [MeasurableSpace β] (P : Measure Ω)
     [IsProbabilityMeasure P] {N : ℕ} {v : Ω → Fin N → ℝ} {Y : Ω → β} {f : β → Fin N → ℝ} {B : Set β}

@@ -1,4 +1,4 @@
-"""The sign update's coherence is its actual response mu, not covariance (P41; claims in `claims/sign_stein.py`).
+"""The sign update's coherence is its actual response mu, not covariance (claims in `claims/sign_stein.py`).
 
 Counterexamples to the stronger readings `assumptions.TESTED_USE_NONCANCELLATION` and
 `assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE` once made: the reconciliation's tanh families (10)-(12) and the
@@ -290,7 +290,7 @@ def test_independent_rademacher_terms_cancel_on_half_the_draws():
     assert float(probes.optimizer_response_fraction(states, SIGN, betas=(0.0, 0.0), eps=0.0)) == 0.5
 
 
-# ReLU and exact-GELU families (P41 open answer §§3-4): latent positions (Z, -Z, W, -W), Z, W independent N(0, 1),
+# ReLU and exact-GELU families: latent positions (Z, -Z, W, -W), Z, W independent N(0, 1),
 # gradient G = g_1 act(Z) + g_2 act(-Z) + g_3 act(W) + g_4 act(-W), g = (g_1, g_2, -k, -k), tested input act(Z) raw or
 # centred (at a float c). ReLU's moments are exact: m = 1/sqrt(2 pi), q = 1/2, sigma^2 = q - m^2, Cov = -m^2.
 A_COEF, K_COEF = math.pi - 1, math.pi / 2

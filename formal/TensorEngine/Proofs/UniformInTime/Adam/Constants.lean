@@ -1,5 +1,5 @@
-/- Arithmetic of the constants (both progress fractions 1/8, so m* = ⌈9D_*/(7ε)⌉ against p8's ⌈4D_*/ε⌉; α =
-   2⁻³³, small-path budget 2⁻¹⁶): what the learning-rate bound η ≤ η₀ buys (Lemma 6, (8.4)–(8.11)). -/
+/- Arithmetic of the constants (both progress fractions 1/8, so m* = ⌈9D_*/(7ε)⌉ against ⌈4D_*/ε⌉ at fractions 1/2; α =
+   2⁻³³, small-path budget 2⁻¹⁶): what the learning-rate bound η ≤ η₀ buys (progress and the two phases' envelopes). -/
 import TensorEngine.Proofs.UniformInTime.Adam.Defs
 
 noncomputable section
@@ -107,7 +107,7 @@ theorem consts_pos (hε : 0 < ε) (hY : 1 ≤ Y) :
   ⟨ds_pos hε hY, alpha_pos hε hY, alpha_le hε hY, mc_ge hε hY, nu_pos hε hY, nu_le hε hY, sbar_pos hε hY,
     lc_ge hε hY, pc_ge hε hY, bc_ge hε hY, (cc_pos hε hY).le, deltas_pos hε hY, min_le_left _ _, Nat.le_ceil _⟩
 
-/-- p8 Lemma 6's arithmetic: d_* ≤ 1, the secant error is at most ν²/(8D_*), (P + 1) d_* ≤ ν/8,
+/-- The progress step's arithmetic: d_* ≤ 1, the secant error is at most ν²/(8D_*), (P + 1) d_* ≤ ν/8,
     4 η B²/(3 ε) ≤ (1 − β₁)/6, η R ≤ ε 2⁻²⁵, and 0 < λ < 1. -/
 theorem eta_consequences (hε : 0 < ε) (hβ₁ : β₁ < 1) (hY : 1 ≤ Y) (hη : 0 < η)
     (hη0 : η ≤ eta0 ε β₁ Y) :
@@ -183,7 +183,7 @@ theorem eta_consequences (hε : 0 < ε) (hβ₁ : β₁ < 1) (hY : 1 ≤ Y) (hη
     have : 0 < 7 * η * nu ε Y ^ 2 / (8 * Ds ε Y) := by positivity
     linarith
 
-/-- The envelope arithmetic of the two phases: (8.4), (8.9)–(8.11). -/
+/-- The envelope arithmetic of the two phases. -/
 theorem phase_arith (hε : 0 < ε) (hY : 1 ≤ Y) :
     2 ^ 19 / 7 * Ds ε Y * (5 / 4 * alpha ε Y) = 5 / 7 * ε * (2 ^ 16 : ℝ)⁻¹ ∧
     Mc ε Y / 2 = 2 * (Y / alpha ε Y) ^ mstar ε Y ∧

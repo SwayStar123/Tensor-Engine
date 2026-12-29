@@ -16,7 +16,7 @@ DEFAULT_INTERVAL = ("percentile", "basic", "jackknife_t")  # a verdict excludes 
 HALF = 0.5  # the sweep grid spacing in log2 lr
 
 
-# p23's conditional hypothesis (spectrum endpoint exponent q), not verified: only these maps' arithmetic is tested.
+# The conditional spectrum-endpoint hypothesis (exponent q), unproved: only these maps' arithmetic is tested.
 def q_of_gamma(g):
     """Spectrum-endpoint exponent q of the cosine gamma, inverting gamma = (3q - 2)/(3q + 1)."""
     return (2 + g) / (3 * (1 - g))
@@ -26,7 +26,7 @@ ENDPOINT = {"cosine": 2, "linear": 1, "constant": 0}  # p: s(1 - v) ~ v^p near t
 
 
 def gamma_of_q(q, p):
-    """p23 Theorem 5's duration exponent ((p + 1) q - p)/((p + 1) q + 1) for endpoint order p."""
+    """The spectrum-endpoint duration exponent ((p + 1) q - p)/((p + 1) q + 1) for endpoint order p."""
     return ((p + 1) * q - p) / ((p + 1) * q + 1)
 
 

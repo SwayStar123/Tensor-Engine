@@ -125,8 +125,9 @@ class Attend(Primitive):
     def dependence(self, op):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
         # share), averaged over the keys. Weights and values of one input meet across the keys through its Gram:
-        # o = mean(v) + Cov_s(z_s, v_s) + ..., read coherent, attained at Theta(1) scores (findings 2026-11-08); weights
-        # of no derived logits are read at their own scale
+        # o = mean(v) + Cov_s(z_s, v_s) + ..., read coherent, attained at Theta(1) scores (at n^-1/2 scores, along seq
+        # tied to width, T = 64..1024, o / W_v measured slope -0.37, not 0; flat along seq at a fixed width); weights of
+        # no derived logits are read at their own scale
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
                           logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))

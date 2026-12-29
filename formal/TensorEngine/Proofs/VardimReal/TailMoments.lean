@@ -55,7 +55,7 @@ private theorem two_mul_pos {a : ℕ} (ha : 1 ≤ a) : (0 : ℝ) < 2 * a := by
   have : (1 : ℝ) ≤ a := by exact_mod_cast ha
   linarith
 
-/-- Layer-cake step of p7c (2.4): `E ((V-K)₊)^{2a} ≤ 8^a a!`. -/
+/-- Layer-cake step of `eLpNorm_add_const_le`: `E ((V-K)₊)^{2a} ≤ 8^a a!`. -/
 theorem lintegral_pos_part_pow_le {V : Ω → ℝ} (hV : Measurable V) {K : ℝ}
     (htail : ∀ s : ℝ, 0 ≤ s → P {ω | K + s < V ω} ≤ ENNReal.ofReal (rexp (-(s ^ 2 / 8))))
     (a : ℕ) (ha : 1 ≤ a) :
@@ -76,7 +76,7 @@ theorem lintegral_pos_part_pow_le {V : Ω → ℝ} (hV : Measurable V) {K : ℝ}
   rw [this]
   exact htail t (le_of_lt ht)
 
-/-- Step of p7c (2.4): `‖(V-K)₊‖_{L^{2a}} ≤ 2√(2a)`, from `8^a a! ≤ (8a)^a`. -/
+/-- Step of `eLpNorm_add_const_le`: `‖(V-K)₊‖_{L^{2a}} ≤ 2√(2a)`, from `8^a a! ≤ (8a)^a`. -/
 theorem eLpNorm_pos_part_le {V : Ω → ℝ} (hV : Measurable V) {K : ℝ}
     (htail : ∀ s : ℝ, 0 ≤ s → P {ω | K + s < V ω} ≤ ENNReal.ofReal (rexp (-(s ^ 2 / 8))))
     (a : ℕ) (ha : 1 ≤ a) :
@@ -119,7 +119,7 @@ theorem eLpNorm_pos_part_le {V : Ω → ℝ} (hV : Measurable V) {K : ℝ}
 
 variable [IsProbabilityMeasure P]
 
-/-- p7c (2.4): `‖c+V‖_{L^{2a}} ≤ c+K+2√(2a)` for `c ≥ 0` (`c = 0` gives `‖V‖`, `c = 1` gives `‖1+V‖`). -/
+/-- `‖c+V‖_{L^{2a}} ≤ c+K+2√(2a)` for `c ≥ 0` (`c = 0` gives `‖V‖`, `c = 1` gives `‖1+V‖`). -/
 theorem eLpNorm_add_const_le {V : Ω → ℝ} (hV : Measurable V) (hV0 : ∀ ω, 0 ≤ V ω) {K : ℝ}
     (hK : 0 ≤ K)
     (htail : ∀ s : ℝ, 0 ≤ s → P {ω | K + s < V ω} ≤ ENNReal.ofReal (rexp (-(s ^ 2 / 8))))

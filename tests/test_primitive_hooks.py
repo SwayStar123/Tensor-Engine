@@ -1,5 +1,6 @@
 """Registered kinds' rules come only from their `Primitive.defn`, their required declarations and the allowlisted
-entries of `primitive_hooks.json`, which only shrink, by hand (todo O38). The allowlist has two keys: "hooks", name ->
+entries of `primitive_hooks.json`, which only shrink, by hand: no new per-kind hooks
+(per-kind logic goes in the Defn). The allowlist has two keys: "hooks", name ->
 registered kinds whose resolution of it is not `Primitive`'s own, and "dispatch", file -> kind -> count of places
 outside `primitives/` that name a kind (comparing an `.kind`, an alias of one or `PRIMITIVES[...]` with its name, naming
 `Class.kind`, or keying a dict by kind names only).

@@ -5,11 +5,11 @@ For them, criterion 2 is that the engine's DERIVED scales agree with the compose
 (forward at init for every optimizer; the input gradient with gradient_scale="init", the setting whose
 hypothesis the claim states). The Lean claims are about ONE two-layer net with a FIXED input x (and a fixed dy);
 for the first layer pair of an mlp graph that is exactly the setting, while for the interior pairs of deeper
-graphs (depth 2, 3) the pair's input is itself random (the previous layers' output). Round 3 proves that step:
-`deep_mlp_init` (any depth, any widths) conditions on the earlier layers (W_{l+1} is independent of h_l, a
+graphs (depth 2, 3) the pair's input is itself random (the previous layers' output). The claim that proves that step is
+`deep_mlp_init` (any depth, any widths), which conditions on the earlier layers (W_{l+1} is independent of h_l, a
 filtration argument) and gives the exact one-layer step, so the interior comparisons below are the proved forward
 reading (the backward ones still rest on gradient independence). The residual depth bound is the gap that
-rules.forward (residual) constrains: rules reads ``RESIDUAL_DEPTH_BOUND`` for it. The round-3 tests at the end
+rules.forward (residual) constrains: rules reads ``RESIDUAL_DEPTH_BOUND`` for it. The tests at the end
 check the new claims by Monte Carlo (float64): the deep MLP's closed form (relu) and step / bound (tanh), the
 MLP-branch stream's exact recursion (relu, eps = 0) and depth bound (tanh), and the attention-branch stream's
 per-token recursion and |zeta|^2 <= n gamma^2.
@@ -204,7 +204,7 @@ def test_filtration_bound_reading_composes_norm_linear_residual():
     assert claim == composed
 
 
-# ----- round 3: deep MLP, MLP-branch and attention-branch residual streams at init (Monte Carlo, float64) -----
+# ----- deep MLP, MLP-branch and attention-branch residual streams at init (Monte Carlo, float64) -----
 
 import math  # noqa: E402
 

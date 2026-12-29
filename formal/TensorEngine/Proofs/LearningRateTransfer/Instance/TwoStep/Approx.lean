@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Nodes
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Mixture
 
-/-! The two-step certificate's tolerances of the erf mixture (P5e (36)–(37)): |tanh − φ̃| ≤ 1/4800 and
+/-! The two-step certificate's tolerances of the erf mixture: |tanh − φ̃| ≤ 1/4800 and
 |d − d̃| ≤ 1/2850 everywhere, from the node checks at j/128 (`Check.nodes_ok`) by `Window.approx_within`. -/
 
 noncomputable section

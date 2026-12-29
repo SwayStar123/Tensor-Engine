@@ -748,7 +748,7 @@ def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
 
 
 def test_a_clamped_l2_norms_constant_is_one_over_eps():
-    """`F.normalize` (clamped at eps, width 8): its RMS -> RMS constant is 1/eps (P489 (1)), attained between (eps/10)
+    """`F.normalize` (clamped at eps, width 8): its RMS -> RMS constant is 1/eps, attained between (eps/10)
     e_1 and 0, where 1/sqrt(eps) would fail."""
     model = build(norms_graph(), {"d": 8})
     op = model.graph.tensors["normalize"].producer
@@ -785,8 +785,8 @@ def _pairs(kind: str, n: int) -> list:
 
 
 def _floor_supremum(kind: str, clamp: bool, n: int, eps: float, rho: float | None) -> float:
-    """The exact max -> max (= l1 -> l1) constant at the floor, enumerated over P489's pairs (2): (3) clamped, (4) added
-    (t >= t_f, f = n rho^2 / c); rho None: no floor."""
+    """The exact max -> max (= l1 -> l1) constant at the floor, enumerated over the extremal input pairs, clamped or
+    added (t >= t_f, f = n rho^2 / c); rho None: no floor."""
     pairs = _pairs(kind, n)
     f = 0.0 if rho is None else n * rho ** 2 / (1 if kind == "l2" else n)
     if clamp:
@@ -832,7 +832,7 @@ def test_a_normalisers_rms_constant_under_a_floor_is_attained_on_the_floor_spher
 @pytest.mark.parametrize("kind, clamp", NORM_KINDS)
 @pytest.mark.parametrize("rho", [None, 1.0])
 def test_a_normalisers_max_and_l1_constants_are_its_largest_jacobian_row_sum(kind, clamp, n, rho):
-    """The normaliser rule's max -> max and l1 -> l1 constant K (P489 (3), (4); one norm per group of n, eps 0.1): at
+    """The normaliser rule's max -> max and l1 -> l1 constant K (one norm per group of n, eps 0.1): at
     least the largest absolute Jacobian row (column) sum a gradient ascent over the input finds, and within 1% of it
     (no kind builds a centred clamped norm). With a floor rho on the numerator's group RMS the ascent keeps ||u||_2 >=
     rho sqrt(n), where the supremum sits on the boundary."""

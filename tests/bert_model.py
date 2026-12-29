@@ -1,4 +1,4 @@
-"""P420 blind wave 6 case `bert` (results/blind/P420_bert on cl-blind-w6): a post-norm BERT with a tied MLM head, kept
+"""A post-norm BERT with a tied MLM head, from a blind conformance run, kept
 as test data for its width conformance miss (`tests/known_misses.py`)."""
 import math
 

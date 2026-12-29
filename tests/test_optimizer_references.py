@@ -68,7 +68,7 @@ def _compare(name, engine, record_name=None):
     `record_name` (default `name`) picks the record, and `name` alone keys the disagreements (so a variant of a record
     exists only as a disagreement key)."""
     record_name = record_name or name
-    record = {**ref.PAPER_CLAIM_RECORDS, **ref.PRO_ANSWER_CLAIMS}[record_name]
+    record = {**ref.PAPER_CLAIM_RECORDS, **ref.UNPROVED_CLAIMS}[record_name]
     absent = {key[1:] for key in ref.NOT_ENGINE_COEFFICIENTS if key[0] == record_name}
     assert absent <= {_key(field) for field in record}, f"{name}: stale non-coefficients"
     assert engine.keys() == {field for field in record if _key(field) not in absent}
@@ -180,7 +180,7 @@ def _scg_engine(result):
 
 def test_scg_batch_against_the_normalised_after_filter_transforms():
     """The paper's beta ~ 1/K and alpha ~ B T^-2/3 against the sign and polar steps. Slow sign, slow Muon and slow
-    Dual take 1 - beta1 from the declared clock (docs/research/scg_batch.md M9)."""
+    Dual take 1 - beta1 from the declared clock."""
     bst = {"batch": Fraction(2, 3), "tokens": Fraction(1)}   # the paper's BS ~ T^2/3
     paper = ref.SCG_BATCH["one_minus_beta1"]
     assert paper.at(bst) == 0                                  # alpha constant at the BST point (main:365)
@@ -188,7 +188,7 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     slow_sign = _scg_engine(slow)
     assert slow_sign["one_minus_beta1"].at(bst) == -slow.steps.at(bst) != paper.at(bst)   # the slow clock, 1 / steps
     _compare("SCG_BATCH", slow_sign)
-    reader_clock, reader_lr = ref.PRO_ANSWER_CLAIMS["READER_SCG_BATCH_FAMILY"]["lr"]
+    reader_clock, reader_lr = ref.UNPROVED_CLAIMS["READER_SCG_BATCH_FAMILY"]["lr"]
     assert slow.lr == reader_lr and slow.one_minus_beta1 != reader_clock   # the same lr power at a different clock
     _compare("READER_SCG_BATCH_FAMILY", {"lr": (slow.one_minus_beta1, slow.lr), "one_minus_beta1": slow.one_minus_beta1,
                                          "weight_decay": slow.weight_decay})
@@ -211,21 +211,22 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
         _compare("SCG_BATCH", slow_muon)
 
 
-P16_READOUTS = {"sign": Elementwise(damped=False), "polar": Orthogonal(orthogonaliser="exact_polar")}
+EMA_READOUTS = {"sign": Elementwise(damped=False), "polar": Orthogonal(orthogonaliser="exact_polar")}
 
 
-def test_normalised_ema_lr_against_p16():
-    """p16's lr ~ ((1 - beta) B / D)^1/2 after an EMA of each clock (B/D)^gamma, at its mean ~ D^-1/2 (the weak force):
+def test_normalised_ema_lr_against_the_unproved_derivation():
+    """`normalised_ema_lr`'s lr ~ ((1 - beta) B / D)^1/2 after an EMA of each clock (B/D)^gamma, at its mean ~ D^-1/2
+    (the weak force):
     the engine reads the readout's alpha off the executed filter, fixed memory at gamma = 0, the slow class else."""
     engine = {}
-    for readout, gamma in ref.PRO_ANSWER_CLAIMS["P16_NORMALISED_EMA_LR"]:
+    for readout, gamma in ref.UNPROVED_CLAIMS["NORMALISED_EMA_LR"]:
         clock = H * gamma
         memory = MemoryClass.FIXED if gamma == 0 else MemoryClass.SLOW
-        data = transform_rule_data(replace(P16_READOUTS[readout], memory_class=memory),
+        data = transform_rule_data(replace(EMA_READOUTS[readout], memory_class=memory),
                                    memory_clocks=MemoryClocks(clock, clock))
         scale = TrainingScale.noise_dominated(duration_exponent=None)
         engine[(readout, gamma)] = ref.at_matched_horizon(data, scale).lr
-    _compare("P16_NORMALISED_EMA_LR", engine)
+    _compare("NORMALISED_EMA_LR", engine)
 
 
 def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():

@@ -2,7 +2,7 @@ import TensorEngine.Proofs.ProgramsAS.Witness
 import TensorEngine.Proofs.VardimRate.BalancedProfile
 import TensorEngine.Proofs.VardimRate.SlowMin
 
-/-! P72 CE 21 tests the transpose rule when the original row-to-column ratio grows like N. -/
+/-! The unbalanced counterexample tests the transpose rule when the original row-to-column ratio grows like N. -/
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology
@@ -36,7 +36,8 @@ theorem unbalanced_transpose_average_law (N : ℕ) (hN : 0 < N) :
 theorem unbalancedPrediction_zero (N : ℕ) : unbalancedPrediction N = 0 :=
   first_output_realLimit_coord (onesMatmulSpec true) (minimumRatios (unbalancedProfile N))
 
-/-- P72 CE 21 rules out dropping the ratio hypothesis of TP3 [A:311] and [A:356-364] even for tracking in probability. -/
+/-- The unbalanced counterexample rules out dropping the ratio hypothesis of TP3 [A:311] and [A:356-364] even for
+    tracking in probability. -/
 theorem vardim_unbalanced_transpose_not_prob :
     (∀ N, 0 < N → MeasurePreserving (onesMatmulAverage true (unbalancedProfile N))
       (law (onesMatmulSpec true) (unbalancedProfile N)) (gaussianReal 0 1) ∧ unbalancedPrediction N = 0) ∧

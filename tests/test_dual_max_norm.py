@@ -629,7 +629,7 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
         torch.testing.assert_close(d, g * 4 / g.norm())
 
 
-# the tied head at d << vocab (findings 2026-10-30): its RMS over vocab classes mixes k Θ(1) aligned logits (the
+# the tied head at d << vocab: its RMS over vocab classes mixes k Θ(1) aligned logits (the
 # input token's at init, the batch's tokens' in the update) with vocab - k CLT logits at n^-1/2, scaling like
 # sqrt(a k / vocab + b / n) with O(1) amplitudes a, b: -1/2 while the CLT classes dominate, as at these sizes, and the
 # engine's 0 once n >> vocab / k. The whole-vocab slope only shows the CLT part; the parts measured apart are the check

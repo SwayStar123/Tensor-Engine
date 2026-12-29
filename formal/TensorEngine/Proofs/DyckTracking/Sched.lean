@@ -133,7 +133,7 @@ lemma le_pow (h0 : 0 ≤ ε₀) {B : ℝ} (hB : 1 ≤ B)
 end Sched
 
 /-- A common modulus `ω` of the maps and a tolerance `ε₀ → 0` at bounded size give `τ L → 0` (the schedule of
-Theorem 3). -/
+the Dyck-region tracking theorem, `FbCont.lean`). -/
 theorem Sched.tendsto_zero {ι : Type*} {l : Filter ι} {Cm : Fin L → ℝ} {cm : Fin L → ℕ} {ω : Fin L → ℝ → ℝ}
     {ε₀ X : ι → ℝ} (σ : ∀ n, Sched U (ε₀ n) (X n) Cm cm ω) (h0 : ∀ n, 0 ≤ ε₀ n)
     (hε : Tendsto ε₀ l (𝓝 0)) {X₀ : ℝ} (hX : ∀ n, 0 ≤ X n ∧ X n ≤ X₀)

@@ -18,9 +18,9 @@ def _reader():
 
 @pytest.mark.parametrize("batch, micro, held", [(128, 16, ["s"]), (512, 16, []), (128, 32, [])])
 def test_the_reference_builds_evidence_is_read_on_the_references_batch(monkeypatch, tmp_path, batch, micro, held):
-    """Codex's case: T's reference premise run read its target's 512-window batch though the tuned reference trained
+    """A counterexample: T's reference premise run read its target's 512-window batch though the tuned reference trained
     on 128; a record of the reference build on another batch than the reference's is no evidence for it. Nor is one
-    split into other forwards than the run's (the reviewer's case: a check reads each forward whole)."""
+    split into other forwards than the run's (a check reads each forward whole)."""
     from types import SimpleNamespace
 
     from tensor_engine.assumptions import FLOOR_ROWS_CHECK
@@ -38,7 +38,7 @@ def test_the_reference_builds_evidence_is_read_on_the_references_batch(monkeypat
 
 
 def test_rank_zeros_gate_decision_is_every_ranks(monkeypatch, tmp_path):
-    """Codex's case: each rank scanned the records itself, so one could refuse while another trained on. Rank 0
+    """A counterexample: each rank scanned the records itself, so one could refuse while another trained on. Rank 0
     decides and every rank takes its decision, a failure (I/O included) raising on all of them. The collectives are
     stubbed (one process): this shows what each rank sends and does with what it receives."""
     sent = []
@@ -61,7 +61,7 @@ def test_rank_zeros_gate_decision_is_every_ranks(monkeypatch, tmp_path):
     def unwritable(record):
         raise OSError("log unwritable")
     sent.clear()
-    for rank in (0, 1):    # Codex's case: rank 0's log write failing after the decision went out
+    for rank in (0, 1):    # rank 0's log write failing after the decision went out
         with pytest.raises(DerivationError, match="the premise gate failed on rank 0.*log unwritable"):
             premises.gate(None, tmp_path, tmp_path, SOURCE, "x", _reader(), "w", rank, 2, unwritable)
     sent.clear()

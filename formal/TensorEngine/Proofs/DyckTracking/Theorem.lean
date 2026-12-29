@@ -1,5 +1,5 @@
-/- Theorem 3 on the Dyck region from Theorem 3′ and the bounded size, and its L = 0 case Theorem 1
-with the schedule corollary. -/
+/- Tracking on the Dyck region from `fb_rate_cont` and the size bound, and its L = 0 case,
+moment-free Borel tracking under input normalization, with the schedule corollary. -/
 import TensorEngine.Proofs.DyckTracking.DichRadius
 import TensorEngine.Proofs.DyckTracking.FbCont
 import TensorEngine.Proofs.DyckTracking.Prime
@@ -31,7 +31,7 @@ section Feedback
 
 variable {L : ℕ} {U : Usage C M L}
 
-/-- Theorem 3 on the Dyck region: with the gates and moments having θ-jets on a neighbourhood of the closure of
+/-- Tracking on the Dyck region: with the gates and moments having θ-jets on a neighbourhood of the closure of
 their population inputs, each gate inactive or active and each scalar map continuous at the closure of its population
 inputs, every family of observables with a common polynomial θ-jet envelope on a neighbourhood of the centres of
 the last step, and the terminal scalars, track their population values at every order of the minimum width, uniformly
@@ -73,7 +73,7 @@ variable {U : Usage C M 0} (h : Admissible U K) (hr : MomentFreeRegular U.skelet
 
 include h hr
 
-/-- Theorem 1: moment-free Borel tracking at the exact Convention II ratios, at every order. -/
+/-- Moment-free Borel tracking at the exact Convention II ratios, at every order. -/
 theorem vardim_dyck_moment_free_rate (f : Observable K 0)
     (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0))
     {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
@@ -99,7 +99,7 @@ private lemma dyck_tails (f : Observable K 0) (hm : Measurable fun u => f (u,0))
   · have hpos : 0 < (minDim n.val : ℝ) := Nat.cast_pos.2 (minDim_pos n.2)
     rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow hpos.le, ENNReal.ofReal_natCast]
 
-/-- Theorem 1 along schedules: almost sure tracking of the moving centre on summable inverse widths. -/
+/-- Moment-free Borel tracking along schedules: almost sure tracking of the moving centre on summable inverse widths. -/
 theorem dyck_schedule_as (f : Observable K 0) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
     BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M) :=
   box_as_of_tails _ _ c f (dyck_tails h hr c f hm hg)

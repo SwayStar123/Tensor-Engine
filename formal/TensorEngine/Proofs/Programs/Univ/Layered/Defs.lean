@@ -1,4 +1,4 @@
-/- Layered programs (task 41): no input of a use of matrix m depends on matrix m. Defines `Layered`, proves that the
+/- Layered programs: no input of a use of matrix m depends on matrix m. Defines `Layered`, proves that the
    G-var of instruction k then depends on the matrices only through the blocks w ≤ mat k
    (`gvarsR_indep_block`). -/
 import TensorEngine.Proofs.Programs.Defs

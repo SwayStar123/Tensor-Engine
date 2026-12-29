@@ -1,4 +1,4 @@
-/- Normalised-stream transport (the engine's nGPT interpretation) at α = 1 (task 45, S4a), on the executed op
+/- Normalised-stream transport (the engine's nGPT interpretation) at α = 1, on the executed op
    `Ops.normResidual` (= `torch_ops.normalized_residual`) with the branch normalised by `rmsnorm`, as in
    `prenorm_mlp_stack(stream="normalized")`: x_{l+1} = normResidual ε factor step_l x_l (rmsnorm ε_B (F_l x_l)).
 
@@ -19,7 +19,7 @@
    bootstrap: the trained branches keep RMS ≥ β through the transport bound itself); it holds outright for branches
    bounded below, e.g. orthogonal linear blocks moved by less than 1 in operator norm (`ngpt_transport_expanding`).
    `ngpt_mlp_transport` instantiates the executed ReLU MLP branch W_b relu(W_a x) with operator-norm envelopes. For a
-   Gaussian init (BF0) is `SphereInit.lean`. -/
+   Gaussian init, (BF) at the init states is `SphereInit.lean`. -/
 import TensorEngine.Proofs.DepthRay.Basic
 import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.TrainedStack.MlpSub
@@ -366,7 +366,7 @@ theorem transport_prefix (h : Hist L factor A S Δ K lam step step' F F') (heps 
         gcongr
     _ = _ := by ring
 
-/-- **nGPT transport at α = 1 (S4a)**: under (BF) along the realised states, the trained final stream is within
+/-- **nGPT transport at α = 1**: under (BF) along the realised states, the trained final stream is within
     λ·2(2S + AΔ/β)·exp(4d0 + (18 + 2K/β)A) of the init one in RMS (width- and depth-independent), and each block's own
     update moves its output by at most λ·2(2S + AΔ/β)/L. Verifies the engine's α = 1 normalised-stream rows (step init
     and lr L^-1, block matrices as the pre-norm table) as lr-linear transport. -/

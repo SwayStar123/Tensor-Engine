@@ -4,7 +4,7 @@ The adapter stack of `experiments.frozen_adapter_widths` (pretrained frozen base
 the candidates of `experiments.tp_frozen_order`: the engine's rules (every A at sigma n^-1: the solver maximises the
 stream's change before the init of the A that reads it), A at the reference LoRA's CLT init n^-1/2 with the solver's
 other rules ("upstream-first": a lazy stack), and that init with the engine's B rates ("LoRA+ rates": unstable).
-Findings (2026-10-03) measured only 10 steps, where the engine's A out change shrank with width. If that is the
+An earlier measurement covered only 10 steps, where the engine's A out change shrank with width. If that is the
 transient of an n^-1/2 init term still above the update's A out change, the slopes must reach the engine's exponent at
 a horizon that grows with width. Reported per candidate: the log-log slope against width of the RMS change of each
 tensor at step t (one step's change, as `frozen_adapter_widths`), next to the engine's exponent, at the listed steps.
@@ -23,7 +23,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from experiments.frozen_adapter_widths import BASE, WATCH, data, fine_tune, runs
+from experiments.frozen_adapter_widths import BASE, WATCH, fine_tune, runs
 from experiments.tp_frozen_order import OUT
 from tensor_engine import ADAM
 

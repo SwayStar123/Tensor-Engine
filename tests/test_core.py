@@ -638,13 +638,13 @@ def _flip_average(prog, a, b, n=5, seed=0):
     return total / 2 ** len(gens)
 
 
-# CX0 (P450 T2 §4(d)): h, h' two generators, x = (1 + h)(1 + h') - 1 against a constant: C2 certifies it only through
+# CX0: h, h' two generators, x = (1 + h)(1 + h') - 1 against a constant: C2 certifies it only through
 # constant folding (each side alone carries the trivial character)
 CX0 = ["g 0", "g 1", "q 1 1", "l 2 1 1 2 1 1 0", "l 2 1 1 2 1 1 1", "m 3 4", "l 2 1 1 5 -1 1 2", "k"]
-# P450 R2-E §1.1's D2 at an even phi: <W h, W phi(h) - (W h) phi'(h)>, h = U xi; phi(h) carries 0 and phi'(h) e_U, so
+# D2 at an even phi: <W h, W phi(h) - (W h) phi'(h)>, h = U xi; phi(h) carries 0 and phi'(h) e_U, so
 # W h carries e_W + e_U and the other side e_W
 D2_EVEN = ["g 0", "g 1", "k", "b 1 2", "e 2 1 3", "o 2 1 3", "b 0 3", "b 0 4", "m 6 5", "l 2 1 1 7 -1 1 8"]
-# T2 §4(d): C2 misses a = x + y, b = x y^2 - x^2 y (a zero inside one character); it must certify nothing
+# C2 misses a = x + y, b = x y^2 - x^2 y (a zero inside one character); it must certify nothing
 INSIDE_ONE_CHARACTER = ["g 0", "g 1", "l 2 1 1 0 1 1 1", "m 0 1", "m 3 1", "m 3 0", "l 2 1 1 4 -1 1 5"]
 # a wrapped bilinear value against a generator, and a map of a generator against it (a span holds 0)
 WRAPPED = ["g 0", "g 1", "b 0 1", "w 2", "k"]
@@ -660,7 +660,7 @@ def test_c2_certifies_a_flip_odd_sum(prog, a, b):
 
 
 def test_c2_refuses_a_zero_inside_one_character():
-    """C2 is incomplete (T2 §4(d)): this sum averages to zero over the flips, yet nothing is certified."""
+    """C2 is incomplete: this sum averages to zero over the flips, yet nothing is certified."""
     assert _flip_average(INSIDE_ONE_CHARACTER, 2, 6) == pytest.approx(0, abs=1e-9)
     assert _c2(INSIDE_ONE_CHARACTER, 2, 6) == "ok false"
 

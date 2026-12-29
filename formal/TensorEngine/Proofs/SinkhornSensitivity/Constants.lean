@@ -1,6 +1,7 @@
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Tactic.Positivity
-/-! The first block is p19's constants (1); the rest belong to that route. -/
+/-! The first block is the executed Sinkhorn's contraction constants (R, τ, D, h, δ, q); the rest serve the
+    differentiated-sweep bounds. -/
 
 namespace TensorEngine.SinkhornSensitivity
 

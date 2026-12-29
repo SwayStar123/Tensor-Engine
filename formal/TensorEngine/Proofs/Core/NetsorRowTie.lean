@@ -1,5 +1,4 @@
-/- On the checked suffix, the backward rules contribute one term
-   per row. Its unknown part moves exactly as the
+/- On the checked suffix, the backward rules contribute one term per row. Its unknown part moves exactly as the
    compiled row's base constants (`bwdForm_eval`, `row_tie_gain`). -/
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.Replay
@@ -974,7 +973,7 @@ theorem bwdForm_eval {t : String} (hc : compile c = .ok p) (ht : t ∈ p.tie c) 
     (by intros; omega) (fun d h => Option.some.inj (hd.symm.trans h) ▸ hch)
   exact ⟨unknownForm e, by simp [bwdForm, he], fun y => by rw [evalR_canon hec, hev, hd]; rfl⟩
 
-/-- **The row tie (O34).** A chain row's `bwdForm` moves between LP points exactly as its base constants' gauges.
+/-- **The row tie.** A chain row's `bwdForm` moves between LP points exactly as its base constants' gauges.
     The loss seed is `Exp.one` at every point (`RuleGraph.seed`): the open order-one-logit gap. -/
 theorem row_tie {t : String} (hc : compile c = .ok p) (ht : t ∈ p.tie c) {row : Row}
     (hrow : p.rows.find? (fun r => r.tensor == t && r.backward) = some row) (hch : Chain p row.expr) :

@@ -36,7 +36,8 @@ theorem abs_mean_sub_le_of_eqOn {Ω : Type*} [MeasurableSpace Ω] {μ : Measure 
   · exact norm_setIntegral_le_of_norm_le_const (measure_lt_top μ Gᶜ) (fun x _ => hKn x)
 
 omit [DecidableEq C] in
-/-- Markov's inequality applied to P72 Lemma 10 on the Euclidean raw weight space. -/
+/-- Markov's inequality applied to the Gaussian moment bound of a Lipschitz function on the Euclidean raw weight
+    space. -/
 theorem gaussian_seed_lipschitz_tail (n : C → ℕ) {F : (WIdx S n → ℝ) → ℝ} {D u : ℝ}
     (hD : 0 ≤ D) (hu : 0 < u)
     (hF : ∀ W W', |F W - F W'| ≤ D * Real.sqrt (∑ i, (W i - W' i) ^ 2))
@@ -156,7 +157,7 @@ theorem feedback_localization_failure (P : FeedbackPLProgram S T L p) (hR : 1 �
     ((hreads N ν U hB hU).trans (ENNReal.ofReal_le_ofReal hread))).trans_eq ?_)
   rw [← ENNReal.ofReal_add (by positivity) (by positivity), add_mul]
 
-/-- P72 Proposition 11 (37) for jointly pseudo-Lipschitz feedback and tests that read the moments: tails around
+/-- Gaussian concentration for jointly pseudo-Lipschitz feedback and tests that read the moments: tails around
     the finite-width mean at every order, uniformly over a balanced box. -/
 theorem feedback_balanced_centered_rate (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (hR : 1 ≤ R) (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :

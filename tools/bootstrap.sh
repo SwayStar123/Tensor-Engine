@@ -28,9 +28,9 @@ if ! command -v elan >/dev/null 2>&1; then
     sh "${TMPDIR:-/tmp}/elan-init.sh" -y --default-toolchain none
 fi
 elan toolchain install "$(cat formal/lean-toolchain)"
-# the core's runtime build needs cmake and the gmp and libuv headers
-if command -v apt-get >/dev/null 2>&1 && ! dpkg -s cmake libgmp-dev libuv1-dev >/dev/null 2>&1; then
-    apt-get update -q && apt-get install -y -q cmake libgmp-dev libuv1-dev
+# the core's runtime build needs cmake and the gmp, libuv and OpenSSL headers
+if command -v apt-get >/dev/null 2>&1 && ! dpkg -s cmake libgmp-dev libssl-dev libuv1-dev >/dev/null 2>&1; then
+    apt-get update -q && apt-get install -y -q cmake libgmp-dev libssl-dev libuv1-dev
 fi
 python tools/build_core.py
 if [ "$lean" = 1 ]; then

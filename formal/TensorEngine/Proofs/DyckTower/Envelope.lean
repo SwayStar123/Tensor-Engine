@@ -13,7 +13,7 @@ open Real
 
 variable {M K : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {φ : (j : ℕ) → Row j → ℝ}
 
-/-- Polynomial envelope on the population shifts, as supplied by the coefficient estimate in Lemma 2(1). -/
+/-- Polynomial envelope on the population shifts, as supplied by the prefix coefficient estimate. -/
 def Shifts (mat : ℕ → Fin M) (tr : ℕ → Bool) (φ : (j : ℕ) → Row j → ℝ)
     (γ : ℕ → ℝ) (K a b : ℕ) (x : ℝ) :=
   ∀ i < K, ∀ u, |shift mat tr φ γ i u| ≤ x^a * (1+‖u‖)^b

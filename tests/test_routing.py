@@ -635,7 +635,7 @@ def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(
         assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
         assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
     # the shared expert is not routed, yet reads rows resting on the route's premises and the routed members' change
-    # (by dependency, `solve._premises_by_rule`: todo O32)
+    # (by dependency, `solve._premises_by_rule`)
     shared = set(rules_by_param["W_shared_up"].assumes)
     assert "support_over" not in _op_of(d.graph, "W_shared_up").attrs and {BALANCED_EXPOSURE, SPREAD_ROUTING} <= shared
     assert (ROUTED_SIGN_COHERENCE in shared) == (positions != Mono())
@@ -696,8 +696,8 @@ def test_a_flat_router_the_route_does_not_read_is_not_refused(held):
 SPREAD_CASES = {     # (growing, positive, bias, N, k): the spread brackets hold only fixed, positive, unbiased
     "fixed": (False, True, False, 3, 2),
     "growing": (True, True, False, 3, 2),
-    "biased": (False, True, True, 3, 2),      # review #167: scores (1, 1/n, 1/n), bias (-2, 0, 0)
-    "signed": (False, False, False, 2, 2),    # review #168: scores (1, -1 + 1/n)
+    "biased": (False, True, True, 3, 2),      # scores (1, 1/n, 1/n), bias (-2, 0, 0)
+    "signed": (False, False, False, 2, 2),    # scores (1, -1 + 1/n)
 }
 
 
@@ -1506,7 +1506,7 @@ def _slope(low, high, ratio):
 def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
     """The executed route with router-dependent normalised weights and nonlinear value / score paths: the measured
     effective count has the slopes of the same selection with uniform weights, and is not the graph's P (slopes 1 and
-    0). The gap of both to the count's slopes (0.12 along P, -0.98 along N) is open (findings 2026-10-24)."""
+    0). The gap of both to the count's slopes (0.12 along P, -0.98 along N) is open."""
     top, ratio = 2, 4
     measured = {}
     for uniform in (False, True):
@@ -1686,7 +1686,7 @@ def _margin_reads(d):
 
 
 def test_a_route_ranking_identically_zero_at_init_is_refused():
-    """A zero-init router ties every position: the selection's margin is 0 surely (p22 eq. 38), refused as an exact
+    """A zero-init router ties every position: the selection's margin is 0 surely, refused as an exact
     degeneracy at init (`onset.Onset.tied`); k = N has no selection boundary, so the same init derives."""
     with pytest.raises(DegenerateInit, match=r"make the ranking of \['routed'\] identically zero at "
                                              r"init in some block"):
@@ -1933,7 +1933,7 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="a nondegeneracy desideratum is enforced on its witnessed part alone: the second tanh's read "
                           "of a route whose witnessed change is below its whole one makes the solve infeasible, "
-                          "reported as a stability conflict (docs/todo.md: Desiderata on a partial witness); control: "
+                          "reported as a stability conflict (open: desiderata on a partial witness); control: "
                           "test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller")
 def test_a_partly_witnessed_read_is_no_stability_conflict():
     """The squashed blocks are stable (with the experts' silu change attained nothing conflicts): a read whose change is
@@ -1944,7 +1944,7 @@ def test_a_partly_witnessed_read_is_no_stability_conflict():
 
 def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
     """The MoE block's router is output-like (its fan-out, the experts, fixed in width): its logits' init scale vanishes
-    against their trained scale along width, the singular lr -> 0 limit of p22 Counterexample B. `lint` reports it as a
+    against their trained scale along width, a singular lr -> 0 limit. `lint` reports it as a
     diagnostic, read from the derivation, apart from the derivation's failures (not enforced)."""
     d, _ = _moe_derived("sigmoid")
     op = next(op for op in d.graph.ops if op.kind == "route")
@@ -1995,10 +1995,11 @@ def _replaced(d):
 @pytest.mark.parametrize("pinned", [False, True], ids=["engine router", "pinned gap"])
 def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     """`route_flips`' MoE under the engine's router (init n^-1): its logits' init vanishes against their change, so a
-    member never selected keeps coarse score 0 and the derivation states p34 Theorem 8's lexicographic selection beside
-    boundary avoidance, which stays (Theorem 8 is not formalised: its replacement is recorded undecided); pinned to a
+    member never selected keeps coarse score 0 and the derivation states the two-scale (lexicographic) selection beside
+    boundary avoidance, which stays (that selection law is not formalised: its replacement is recorded undecided);
+    pinned to a
     Theta(1) gap the init does not vanish and the router's rule carries boundary avoidance alone (the route states it,
-    by dependency: todo O32). The trigger is the derivation's own forward and change at the ranking tensor."""
+    by dependency). The trigger is the derivation's own forward and change at the ranking tensor."""
     _, d, rendered = route_flips.traced_rules(pinned=pinned)
     (read, ray), = _margin_reads(d).items()
     vanishing = not d.trained(read.tensor).le(d.forward[read.tensor])     # the input is Theta(1) either way
@@ -2154,7 +2155,7 @@ def _mixed_ranking_reads():
 def test_selection_premises_follow_each_ranking_read_to_its_parameters():
     """Two-scale selection reaches the parameters upstream of the route whose rows stay at init, including one shared
     with the other route; boundary avoidance, which each re-selecting route states, reaches every parameter reading a
-    route's rows (by dependency, todo O32) and none of the independent branch."""
+    route's rows (by dependency) and none of the independent branch."""
     g = _mixed_ranking_reads()
     d = derive_for(g, ADAM, init={"excluded": Mono.of(width=-1), "read": Mono.of(width=-1)})
     for name in ("excluded", "read"):
@@ -2236,7 +2237,7 @@ def _never_selected_rows(model_class, opt):
 @pytest.mark.parametrize("model_class", [_SoftmaxRouterMoE, _AuxReadMoE], ids=["softmax", "aux reader"])
 def test_a_ranking_moving_unselected_rows_states_boundary_avoidance_alone(model_class):
     """A softmax's shared denominator under an unnormalised gate, or another reader of the logits, gives a never-selected
-    member's row a gradient (p34 Lemma 5 fails): its margin vanishes as for `route_flips.MoE`, yet two-scale selection
+    member's row a gradient: its margin vanishes as for `route_flips.MoE`, yet two-scale selection
     is not stated and boundary avoidance stays; Adam moves those rows off any common factor of their init."""
     d, factors, _ = _never_selected_rows(model_class, ADAM)
     (_, ray), = _margin_reads(d).items()
@@ -2289,7 +2290,7 @@ def test_a_depth_tied_router_keeps_boundary_avoidance_alone(tied):
 
 @pytest.mark.parametrize("coupled", [False, True], ids=["no l2", "gradient-coupled l2"])
 def test_gradient_coupled_l2_keeps_boundary_avoidance_alone(coupled):
-    """Gradient-coupled L2 gives a never-selected row the gradient lambda w (p34 Lemma 5 fails), read from the
+    """Gradient-coupled L2 gives a never-selected row the gradient lambda w, read from the
     optimizer: two-scale selection is not stated there and no replacement is recorded; boundary avoidance stays in
     both cases."""
     opt = Chain(Elementwise(), gradient_coupled_l2=coupled)
@@ -2388,7 +2389,7 @@ def _route_case_derivation(optimizer):
 
 
 def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
-    """A7 (docs/research/fuzz_report.md): along the experts at a fixed number of tokens per step each member is selected by
+    """Along the experts at a fixed number of tokens per step each member is selected by
     P k / N positions, which falls with N; below one a member goes unselected at some steps, which `balanced exposure`
     (conditioned on a selected position) does not read. Each member use states it and its change, and what reads it,
     leaves its exponent 0 for -1 at c = P k / N = 1 (B T k / N at the case's counts), along the experts only, and is
@@ -2988,7 +2989,7 @@ def test_aligned_routed_product_is_stated_where_the_product_is_read():
     """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, its members' cross-correlation derived in
     regimes) is in `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on
     a normalised route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is
-    frozen. Its statement carries the derived regimes' qualifiers (P106, P107, P117): the optimizer step, eta -> 0,
+    frozen. Its statement carries the derived regimes' qualifiers: the optimizer step, eta -> 0,
     each regime's limit and the cases where the count may fall below 1."""
     from tensor_engine.primitives.route import ALIGNED_ROUTED_PRODUCT
 
@@ -3282,8 +3283,8 @@ def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
 
 def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions():
     """A growing expert count with 16 fixed positions per step: the router reads a fixed rank above one, a flat Muon
-    update (master read it "one", aligned) whose use carries the selection, so its update is read on the selected
-    rows (`POLAR_ROUTER_ROWS`, #336), not refused as unsplit."""
+    update (once read "one", aligned) whose use carries the selection, so its update is read on the selected
+    rows (`POLAR_ROUTER_ROWS`), not refused as unsplit."""
     from tensor_engine.assumptions import UNSPLIT_ROUTER_UPDATE
     from tensor_engine.validate import at_measurement
 
@@ -3522,7 +3523,7 @@ def test_one_quantile_sweep_does_not_balance_top_k():
     assert (exact - 1 / 3).abs().max() > 0.15
 
 
-# Counterexamples of the #177 reviews to a "boundary avoidance refuted" statement: each router sits on a vanishing
+# Counterexamples to a "boundary avoidance refuted" statement: each router sits on a vanishing
 # margin ray (ranking n^-1/2 at init against a trained scale of 1) with N - k = 2 and no selection bias, yet one step
 # leaves the cutoff between the k-th and (k+1)-th ranking entries uncontested: the engine must keep stating avoidance.
 MEMBERS, TOP = 4, 2

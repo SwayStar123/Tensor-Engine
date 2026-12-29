@@ -1,4 +1,4 @@
-"""The cases that probe how a fixed init weight acts on a change of its input (todo P0.7.1): every graph in which some
+"""The cases that probe how a fixed init weight acts on a change of its input: every graph in which some
 linear use has fan_in > fan_out (a contraction: readouts, tied heads, GQA's shared K/V, LoRA's A, routers, MLA down
 projections), where a Gaussian W's action on a change is Theta(1) coherent only if the change was built through W^T.
 
@@ -41,14 +41,14 @@ def _lora() -> object:
 
 
 CASES: tuple[Case, ...] = (
-    # readouts: the layer's whole input change is built through its own transpose (engine finding 7)
+    # readouts: the layer's whole input change is built through its own transpose
     Case("mlp_readout", lambda: M.mlp(2), "readout of an MLP", MLP_BASE),
     Case("mlp_tanh_readout", lambda: M.mlp(3, "tanh"), "readout of a deeper tanh MLP", MLP_BASE),
     Case("mlp_zero_readout", T.mlp_zero_readout, "zero-init readout: hidden changes from step 2", MLP_BASE),
     Case("transformer_unembed", lambda: M.deep_transformer(), "an untied unembedding", TF_BASE, {"stream": 2}),
     Case("transformer_head_dim_unembed", lambda: M.deep_transformer(scale_heads=False),
          "an untied unembedding, width in head_dim", TF_BASE, {"stream": 2}),
-    # tied heads and shared QK (todo P0.5): weight reuse
+    # tied heads and shared QK: weight reuse
     Case("transformer_tied_head", lambda: M.deep_transformer(tied=True), "tied embedding / unembedding", TF_BASE,
          {"stream": 2}),
     Case("tied_unit_logits", T.unit(lambda: M.deep_transformer(tied=True), "unembed"),
@@ -58,7 +58,7 @@ CASES: tuple[Case, ...] = (
     Case("shared_qk", lambda: T.attention_graph(shared_qk=True), "shared query / key projection, heads grow", TF_BASE),
     Case("shared_qk_head_dim", lambda: T.attention_graph(shared_qk=True, scale_heads=False),
          "shared query / key projection, head_dim grows", TF_BASE),
-    # weight reuse across depth (tied blocks, engine finding 8): a looped matrix, and blocks sharing every weight
+    # weight reuse across depth (tied blocks): a looped matrix, and blocks sharing every weight
     Case("mlp_looped", T.mlp_looped, "one hidden matrix applied twice", MLP_BASE),
     Case("transformer_tied_blocks", lambda: M.deep_transformer(tied_depth=True),
          "blocks' propagated changes coherent over depth", TF_BASE, {"stream": 2}),

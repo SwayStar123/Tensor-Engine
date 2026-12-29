@@ -1,5 +1,5 @@
-"""Wave-7 constructs on a recorded physical layout (conv, keepdim, unsqueezed) or with a runtime-shape argument, each in
-the faithful form a case model wrote and the conceded equivalent form the frontend already traced."""
+"""Constructs from real models on a recorded physical layout (conv, keepdim, unsqueezed) or with a runtime-shape
+argument, each in the faithful form a case model wrote and the conceded equivalent form the frontend already traced."""
 import torch
 import torch.nn as nn
 import torch.nn.functional as F

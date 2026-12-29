@@ -1,4 +1,4 @@
-/- The frozen route under non-Gaussian entries (task 41): the NETSOR⊤+ master theorem for mean-square stable
+/- The frozen route under non-Gaussian entries: the NETSOR⊤+ master theorem for mean-square stable
    nonlinearities (`GenX.master_frozen_of_good`) holds under `mixLaw μ S` for a standardised sub-Gaussian μ and
    any S. The operator-norm bound is `opNormBound_mixLaw`. The frozen program is a moment-free NETSOR⊤ program
    (`gvarsT_xM_momentFree`), so its arrays are good under `mixLaw μ S` with the Gaussian limit: the master theorem

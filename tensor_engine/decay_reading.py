@@ -1,9 +1,10 @@
 """Which reading a group's weight decay takes. A group whose step is its stored weight's size (step share 1) has one
-rule, lr wd ~ X^0; one whose step is a share X^-rho < 1 of it has two (findings 2026-11-24): the horizon reading (lr wd
+rule, lr wd ~ X^0; one whose step is a share X^-rho < 1 of it has two: the horizon reading (lr wd
 ~ X^0, holding c = lr wd steps, the weight capped by a box falling as X^-rho) and the fixed-point reading (lr wd ~
 X^-rho, holding the box, its horizon falling as X^-rho). A declared run's c chooses the horizon reading below its edge
 (claim `decay_box`); past it a run declared coherent takes the fixed-point reading, any other is undetermined in c.
-The choice is a conditional policy on remnant dominance, not a loss-optimal transfer claim (`DECAY_BOX`)."""
+The choice is a conditional policy on remnant dominance, not a loss-optimal transfer claim (`DECAY_BOX`;
+`experiments/decay_regime.py` compares the two readings' loss-optimal decay over depth, descriptively)."""
 from __future__ import annotations
 
 import math

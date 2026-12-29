@@ -1,6 +1,6 @@
-"""Float64 checks of the external Muon capture follow-ups (docs/research/adam_clock_rule.md, sixth and seventh) that
+"""Float64 checks of the Muon capture constants derived on paper that
 `tests/test_capture.py` does not hold: attention nulls with and without per-token RMS spread, the gated-mean constants,
-the causal attention bound, the depth counterexamples. Prints each quantity next to the source's value.
+the causal attention bound, the depth counterexamples. Prints each quantity next to the derivation's value.
 
     python -m experiments.capture_claims
 """
@@ -63,7 +63,7 @@ def attention(n: int, seed: int, spread: float, q: float = 0.35, contexts: int =
 
 
 def main():
-    print("attention, per-token RMS spread 0 (sixth (11)) and 0.5 (refined): fresh kappa Q, K, V; own K; |G_K v|")
+    print("attention, per-token RMS spread 0 and 0.5: fresh kappa Q, K, V; own K; |G_K v|")
     for spread in (0.0, 0.5):
         for n in (64, 256, 1024):
             runs = [attention(n, seed, spread) for seed in (11, 23, 47)]

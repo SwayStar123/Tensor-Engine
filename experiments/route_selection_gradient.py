@@ -1,6 +1,7 @@
-"""A routed router's and members' gradient slopes along the experts: the order-statistic law of findings 2026-12-02,
-by quadrature on the graph's score op and the shipped route (autograd, i.i.d. N(0, sigma^2) logits at the engine's
-predicted RMS, an i.i.d. cotangent: tokens independent), against the gradients on `validate.measure`'s path.
+"""A routed router's and members' gradient slopes along the experts: a top-k route's order-statistic law
+(the selected logits climb the logit law's tail like sigma sqrt(2 ln(N / k)), so E Sum a^2 moves with N), by quadrature
+on the graph's score op and the shipped route (autograd, i.i.d. N(0, sigma^2) logits at the engine's predicted RMS, an
+i.i.d. cotangent: tokens independent), against the gradients on `validate.measure`'s path.
 
     PYTHONPATH=. python experiments/route_selection_gradient.py --router sqrt_softplus [--init 0.1] [--axis granularity]
     PYTHONPATH=. python experiments/route_selection_gradient.py --router softmax --no-normalize
