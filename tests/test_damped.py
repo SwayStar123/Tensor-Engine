@@ -356,8 +356,8 @@ def test_a_damped_row_dropping_different_units_at_roundoff_is_undetermined(read,
     dropped everywhere and the row is still judged (and passes, never as a pass: `Check.unmeasured`)."""
     real_smallest, calls = validate.smallest_damped, []
 
-    def smallest(steps, blocks):
-        sizes, _ = real_smallest(steps, blocks)
+    def smallest(steps, blocks, *null):
+        sizes, _ = real_smallest(steps, blocks, *null)
         return ({name: units + [math.inf] for name, units in sizes.items()},
                 {name: {len(units): {len(steps) - 1: validate.AtRoundoff(1e-7)}} for name, units in sizes.items()})
 

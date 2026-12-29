@@ -82,7 +82,8 @@
      floor_bound (bool: `primitives.base.floor_bound`), selects_entries (bool: a reshape's attrs["slice"], a selection).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
-     `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
+     `example_noise`; `rescaling` is emitted, never sent), factor (opt: ctx.factor(op), or the `factor` argument),
+     exact (opt: ctx.exact(op, xs[0])),
      deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by
      `DeviatingAlong`) and deviations (devList, sent for an op with a copy axis, `-` otherwise: per input i,
      `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`), joint_law

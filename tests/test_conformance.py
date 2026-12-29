@@ -1871,8 +1871,8 @@ def test_one_run_measures_every_selected_step_as_a_run_per_step(kind, monkeypatc
     if kind == "float64 rerun":
         real_smallest, real_resolved = validate.smallest_damped, validate.resolved_roundoff
 
-        def at_roundoff(steps, blocks):     # every parameter's unit 0 at roundoff at the last step
-            sizes, _ = real_smallest(steps, blocks)
+        def at_roundoff(steps, blocks, *null):     # every parameter's unit 0 at roundoff at the last step
+            sizes, _ = real_smallest(steps, blocks, *null)
             return sizes, {name: {0: {len(steps) - 1: validate.AtRoundoff(1e-7)}} for name, units in sizes.items()
                            if units}
 

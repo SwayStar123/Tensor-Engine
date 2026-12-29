@@ -292,7 +292,7 @@ def _shortconv_centered_case():
 
 def _centered(relative):
     op = _shortconv_centered_case()
-    sym = OpSymmetry((frozenset({"n"}),), ({"n": ONE},), frozenset({"n"}), {"n": ONE}, ONE, {"n": None},
+    sym = OpSymmetry((frozenset({"n"}),), ({"n": ONE},), ({"n": ONE},), frozenset({"n"}), {"n": ONE}, ONE, {"n": None},
                      {"n": relative}, frozenset())
     return PRIMITIVES["shortconv"].copy_backward(op, [ONE], ONE, rules.ParamScales(None, ONE), ONE, Assumptions(), {},
                                                   sym)

@@ -615,6 +615,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
                             ("dx0+dx1+gain", ""))},
     ("hyper_residual", "delta", "hyper_stream_deviation", 0, "dx1+gain+x0"):
         "upper_only: " + _HYPER_DEVIATION["dx1+gain+x0"] + _TIES,
+    # the same reading, sent as the part along the copies' mean (`Channel.RESCALING`)
+    ("hyper_residual", "delta", "hyper_stream_deviation", 0, "emit rescaling: dx1+x0"):
+        "upper_only: " + _HYPER_DEVIATION["dx1+gain+x0"] + _TIES,
     **{("hyper_residual", "delta", "equicorrelated_sum", term, prefix + "dev0+dx1+gain+gain"):
        _DEPTH_COHERENT if term == 0 else _DEPTH_CLT for term in (0, 1) for prefix in ("", "emit prop_grown: ")},
     **{("hyper_residual", "delta", "equicorrelated_sum", term, role): ALIGNED_ROW if term == 0 else _STREAMS_CLT
