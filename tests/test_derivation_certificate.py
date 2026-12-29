@@ -1228,6 +1228,18 @@ def _rejections(report) -> set[str]:
 
 
 @needs_core
+def test_an_untied_stacks_residual_claims_need_no_depth_premise_and_a_tied_one_stays_refused():
+    """`Cert.flipShows`: the core's mean-zero writes show the residual claims' depth premises at an untied update; read
+    depth tied, the update is refused."""
+    e = _stack()
+    (untied,) = certificate.check([e])
+    assert set(untied.verdicts.values()) == {"certified"}, untied.verdicts
+    (tied,) = certificate.check([_edited(e, lambda lines: [line.replace(" dt=- ", " dt=res ") for line in lines])])
+    refused = [verdict for verdict in tied.verdicts.values() if "reads depth tying (Assumptions.depth_tied)" in verdict]
+    assert len(refused) == len(tied.verdicts), tied.verdicts
+
+
+@needs_core
 def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
     """A split producer loses tanh's witness. A norm's scale-free read of a stream is not enforced."""
     e = _tanh()
