@@ -1,12 +1,11 @@
 """HDiT: an exotic architecture through the frontend (width) and as a multi-stack depth graph."""
-from dataclasses import replace
 from fractions import Fraction
 from functools import partial
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, solve
+from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, rule_memo, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Checked
 from tensor_engine.exponents import mono_max, mono_min
@@ -74,7 +73,8 @@ def _check_gate_gradients(build, random):
     """The smallest gradient reading sizes eps. Keep the two endpoint gradients and the placed-only reading
     separate: the last norm gain's gate reads can be unplaced, so its full gradient is not an eps floor."""
     _, d, _ = declared_stacks(build)
-    at_init = solve._at_other_scale(d)
+    with rule_memo.scope():
+        at_init = solve._at_other_scale(d)
 
     def check(name, trained, initial, placed=None):
         step, start = d.params[name], at_init.params[name]
@@ -220,14 +220,25 @@ def test_independent_level_widths_derive_cross_level_rules():
     assert r["mid.0.attn.norm.linear.weight"].lr == o(-1)       # fan-in: the (outer-width) conditioning
 
 
-def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
+def test_four_axis_mid_stack_is_sized_by_its_trained_stream(monkeypatch):
     """Widths and stack depths on four axes: the middle stack's stream starts at merge's output (w_outer^-1/2 at init
     along w_outer, Theta(1) after merge's first update), so its writers' lr is L_mid^-1 w_mid^-1 on every ray, with no
-    w_outer factor. The two-width envelopes alone violate merge's propagated change on a mixed depth/width ray."""
+    w_outer factor. The floated fit overshoots the two-width merge envelope on a mixed depth/width ray."""
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(build_hdit, images, None, LAYOUTS,
               axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)},
               check=False)
+    # Capture the actual rejected trial, not the held retry with different propagation shares.
+    evaluate, failed = solve._evaluated, []
+
+    def observe(graph, scales, *args, **kwargs):
+        trial = evaluate(graph, scales, *args, **kwargs)
+        for violation in trial.violations:
+            if violation.tensor == "merge.proj.weight" and violation.quantity == "delta":
+                failed.append((scales["merge.proj.weight"].sigma, scales["split.proj.weight"].sigma, violation.excess))
+        return trial
+
+    monkeypatch.setattr(solve, "_evaluated", observe)
     d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
     assert not d.unresolved and not d.violations
@@ -239,14 +250,13 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731
     m = lambda p: Mono.of(width_mid=p)    # noqa: E731
     assert (r["merge.proj.weight"].init_std, r["split.proj.weight"].init_std) == (o(-1), m(-1))
-    # On (outer width, mid width, depths) = (2,1,1,1), floating merge raises its init from -2 to -3/2.
-    floated = {"merge.proj.weight": mono_min([o("-1/2"), o(-1) + m("1/2")]),
-               "split.proj.weight": mono_min([m("-1/2"), m(-1) + o("1/2")])}
-    scales = d.scales | {name: replace(d.scales[name], sigma=value) for name, value in floated.items()}
-    candidate = solve.evaluate_resolved(d.graph, scales, d.assumptions, d.evaluated_factors)
+    # At (2,1,1,1) the fit gives -1 vs the two-width -3/2. Propagation exceeds its cap by exactly that gap.
     ray = {"width_outer": 2, "width_mid": 1, "depth_mid": 1, "depth_outer": 1}
-    assert any(v.tensor == "merge.proj.weight" and v.quantity == "delta" and v.excess.at(ray) == Fraction(1, 2)
-               for v in candidate.violations)
+    merge, split, excess = failed[0]
+    assert merge == mono_min([o("-1/2"), o(-1) + m(1)])
+    assert split == mono_min([m("-1/2"), m(-1) + o("1/2")])
+    two_widths = mono_min([o("-1/2"), o(-1) + m("1/2")])
+    assert excess.at(ray) == (merge - two_widths).at(ray) == Fraction(1, 2)
 
 
 def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
