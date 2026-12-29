@@ -15,7 +15,7 @@ from tensor_engine.defn.run import _Interpreter, _Value
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.primitives import of
 from tests.defn_corpus import ADVERSARIAL, corpus, graph
-from tests.lean_runner import TOL, decode, floats, run_exe, build_exe, requires_lean
+from tests.lean_runner import TOL, decode, floats, record, run_exe, build_exe, requires_lean
 from tests.lipschitz_harness import build
 from tests.test_defn import KINDS
 
@@ -281,6 +281,7 @@ def evaluate(ops):
     cases = [r for r in results if isinstance(r, Case)]
     for case, line in zip(cases, run_exe(exe, [" ".join(c.tokens) for c in cases])):
         assert not line.startswith("error"), (case.kind, case.name, line)
+        case.answer = line
         case.got = decode(line) if line else torch.zeros(0, dtype=torch.float64)
     return results
 
@@ -493,6 +494,8 @@ def test_a_hand_built_case_has_the_interpreters_values_and_autograds_cotangents(
     (result,) = evaluate([HAND[name]()])
     assert isinstance(result, Case), result
     compare(result)
+    # The coverage replay's queries: small and at the edge cases (the corpus's ~900 run past the replay's timeout).
+    record(PRIMCHECK, " ".join(result.tokens), result.answer)
 
 
 def test_a_max_over_an_empty_box_is_an_error():
