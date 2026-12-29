@@ -305,8 +305,9 @@ def Cert.activeLead (c : Cert) (j : Nat) : Option (String × List String) :=
 /-- First occurrence by name, matching list lookup even with repeated names or hash collisions.
     The native core links Init only. -/
 def nameIndex {α : Type} (xs : List (String × α)) : String → Option α :=
-  let slot := fun s : String => (hash s).toNat % (xs.length + 1)
-  let bins := xs.foldr (fun p a => a.modify (slot p.1) (p :: ·)) (Array.replicate (xs.length + 1) [])
+  let n := xs.length + 1
+  let slot := fun s : String => (hash s).toNat % n
+  let bins := xs.foldr (fun p a => a.modify (slot p.1) (p :: ·)) (Array.replicate n [])
   fun s => (bins[slot s]?).bind (List.lookup s)
 
 /-- The sparse support of the lead table, in graph order. -/
