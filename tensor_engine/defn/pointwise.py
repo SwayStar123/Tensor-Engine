@@ -138,10 +138,26 @@ def executable(op, out, kernel, **options):
         from .run import interpret
         body = term.Defn(out)
 
+        # A unit slice may clamp to empty. Only its own axis may omit
+        # the check there, never a singleton elsewhere on an empty grid.
+        checks = []
+        for i, axes in broadcasts(body).items():
+            source = op.inputs[i]
+            missing = _missing(op, source)
+            for k in axes:
+                if k >= missing:
+                    axis = k - missing
+                    layout = source.physical_layout
+                    extent = layout[axis] if layout is not None and axis < len(layout) else None
+                    count = exact_count(extent)
+                    clamped = count == 0 or (count is None and source.producer is not None
+                                             and isinstance(extent, tuple) and extent[0] == "slice")
+                    checks.append((i, axis, clamped))
+
         def checked(xs, w, ctx):
-            # A unit slice may clamp to empty. Native broadcasting decides
-            # compatibility there; the nonempty-grid witness does not apply.
-            if any(not x.numel() for x in xs):
+            if any(not x.numel() for x in xs) and all(
+                    axis < xs[i].ndim and (xs[i].shape[axis] == 1 or clamped and xs[i].shape[axis] == 0)
+                    for i, axis, clamped in checks):
                 return kernel(xs, w, ctx)
             return interpret(body, op, xs, w, ctx)
         return term.Defn(out, checked, **options)

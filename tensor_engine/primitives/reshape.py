@@ -109,14 +109,36 @@ def _selected(op) -> tuple:
     return position_pick(op.attrs) or (None, None)
 
 
+def _selection(op):
+    """Lower coordinate directives once. None is a plain regroup; even
+    an empty selection (no recorded intervals) is not a plain regroup."""
+    from .. import core
+    attrs = op.attrs
+    if "select" in attrs and "feature_select" in attrs:
+        raise ValueError(f"{op.output.name}: multiple feature cut specifications")
+    if "select" in attrs:
+        selected = attrs["select"]
+    elif "feature_select" in attrs:
+        selected = attrs["feature_select"] if core.available() else {}
+    else:
+        return {} if attrs.get("slice") else None
+    if selected and (attrs.get("physical_identity") or {"order", "physical_shape", "physical_index"} & attrs.keys()):
+        raise ValueError(f"{op.output.name}: separate the feature cut and physical coordinate change")
+    return selected
+
+
 def _cuts(op):
-    """The executed feature intervals, in input slot order, from the affine actions."""
+    """Physical crop intervals (None: not a selection, {}: no known cut).
+    A following radix change invalidates independent per-axis relations."""
     from ..defn.reads import interval
-    if not op.attrs.get("slice"):
-        return {}
+    selected = _selection(op)
+    if not selected:
+        return selected, True
     slots = {lab: i for i, lab in enumerate(term.features(op.inputs[0].dims))}
-    return {slots[t.ix.axis]: bounds for t in term.walk(_reshape(op))
-            if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and (bounds := interval(t.ix)) is not None}
+    moves = [t.ix for t in term.walk(_reshape(op, selected)) if isinstance(t, term.Move)]
+    cuts = {slots[ix.axis]: bounds for ix in moves if isinstance(ix, term.Aff)
+            and (bounds := interval(ix)) is not None}
+    return cuts, not any(isinstance(ix, term.Radix) for ix in moves)
 
 
 def _keeps_positions(op) -> bool:
@@ -124,7 +146,7 @@ def _keeps_positions(op) -> bool:
     x, attrs = op.inputs[0], op.attrs
     if attrs.get("physical_identity"):
         return True
-    if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not _cuts(op)):
+    if {"position_index", "physical_index"} & set(attrs) or _cuts(op)[0] == {}:
         return False                        # may select positions
     layout = x.physical_layout
     if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or _moves_positions(
@@ -178,7 +200,7 @@ def _swaps_positions(order, layout) -> bool:
 def _regroups(op) -> tuple[Regroup, ...]:
     """The row-major merge or split of adjacent feature dims a plain regroup makes (its input and output dims differ
     in one run of dims between identical ones), with the major dim's exact extent; none where that is not fixed."""
-    if {"order", "position_index", "physical_index", "select"} & set(op.attrs) or _cuts(op):
+    if {"order", "position_index", "physical_index"} & set(op.attrs) or _cuts(op)[0] is not None:
         return ()
     for t in (op.inputs[0], op.output):         # the dims are the layout's feature axes in order
         layout = t.physical_layout
@@ -362,14 +384,9 @@ def _view(op):
     return term.move(out, term.Radix(channels, (channel,), ("infer",)), value)
 
 
-def _reshape(op):
+def _reshape(op, selection):
     x, dims, attrs = op.inputs[0], op.output.dims, op.attrs
-    # Normalize both frontend spellings only here. Without the core a
-    # multi-position chunk remains an unsupported selection, as before.
-    from .. import core
-    selected = attrs.get("select", attrs.get("feature_select", {}) if core.available() else {})
-    if selected and (attrs.get("physical_identity") or {"order", "physical_shape", "physical_index"} & attrs.keys()):
-        raise ValueError(f"{op.output.name}: separate the feature cut and physical coordinate change")
+    selected = selection or {}
     if attrs.get("physical_identity"):
         return _view(op)
     if {"order", "physical_shape", "physical_index"} & attrs.keys():
@@ -381,7 +398,7 @@ def _reshape(op):
         lead = movement.at(axis if axis >= 0 else axis + len(x.dims))
     features = term.features(x.dims)
     value = term.Input(lead + features, 0)
-    if attrs.get("slice") and not selected and "position_index" not in attrs and not _same_features(op):
+    if selection == {} and "position_index" not in attrs and not _same_features(op):
         return replace(_folded(value, lead, features, dims), recorded=False)
     # A single cut with every other axis unchanged already has the requested feature shape.
     direct = len(selected) == 1 and len(x.dims) == len(dims) and all(
@@ -435,7 +452,7 @@ def _run(op, xs, ctx):
     if "physical_index" in op.attrs:
         axis, index = op.attrs["physical_index"]
         return value.select(axis, index)
-    select = _cuts(op)
+    select, _ = _cuts(op)
     if select:
         # Feature indices are recorded in the original executor layout; slice them before an integer
         # position selector can remove an axis and shift those indices.
@@ -459,7 +476,7 @@ def _run(op, xs, ctx):
         return value.reshape(*shape)
     prefix_rank = xs[0].dim() - len(op.inputs[0].dims)
     features = math.prod(xs[0].shape[prefix_rank:])
-    if op.attrs.get("slice") and math.prod(sizes) != features:
+    if select is not None and math.prod(sizes) != features:
         # which features it keeps (or which positions it folds in) is not recorded
         raise UnsupportedMeasurementError(f"slice {op.output.name} changes the number of features "
                                           f"({features} -> {math.prod(sizes)}): not executed")
@@ -489,7 +506,7 @@ class Reshape(Gather, Primitive):
             layout = x.physical_layout
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
                 raise UnlinkedAxes(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
-            selected = set(_cuts(op))
+            selected = _cuts(op)[0] or {}
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
         if x.physical_layout is not None:
@@ -550,9 +567,10 @@ class Reshape(Gather, Primitive):
         else:       # a fold or unfold between positions and features: an entry's position depends on its feature
             keys = _fold_keys(op)
             relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and _keeps_batch(op))
-        select = _cuts(op) if attrs.get("slice") else None
-        if select and len(x.dims) == len(op.output.dims) and all(
-                x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):
+        select, direct = _cuts(op)
+        if not direct:
+            return IndexMap((Map("top", "top", unsure=True),), None)
+        if select:
             relation = replace(relation, features=tuple(
                 ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items()))
         view = _slot_view(op)
@@ -615,9 +633,9 @@ class Reshape(Gather, Primitive):
         x = op.inputs[0]
         if op.attrs.get("physical_identity") or "order" in op.attrs:
             return dim in x.dims and dim in op.output.dims                  # same entries, axes permuted
-        if op.attrs.get("slice") and op.attrs.get("select") and "position_index" not in op.attrs:
+        if _cuts(op)[0] and "position_index" not in op.attrs:
             return super().local_along(op, dim, index)
-        if op.attrs.get("slice") or "physical_index" in op.attrs:
+        if _cuts(op)[0] is not None or "physical_index" in op.attrs:
             return None
         before, after = ((x.physical_layout, op.attrs["physical_shape"]) if "physical_shape" in op.attrs
                          else (x.dims, op.output.dims))
@@ -635,14 +653,14 @@ class Reshape(Gather, Primitive):
         return len({math.prod(e if isinstance(e, int) else e.base_size for e in t.elements()) for t in tails}) == 1
 
     def keeps_entries(self, op):
-        return not op.attrs.get("slice")
+        return _cuts(op)[0] is None
 
     def entry_tail(self, op, tails):
         # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails
         # kept. A regroup keeps the entries, independent along a dim whose coordinate it keeps (`local_along`: the
         # same slices), and along every output dim if they were along every input dim at one position each
         x, tail = op.inputs[0], tails[0]
-        if "position_index" in op.attrs and "select" not in op.attrs and op.output.dims == x.dims:
+        if "position_index" in op.attrs and not _cuts(op)[0] and op.output.dims == x.dims:
             return tail
         kept = super().entry_tail(op, tails)
         if kept is None:
@@ -706,8 +724,8 @@ class Reshape(Gather, Primitive):
         # (`_positions_from_positions`), or permuted or merged with every feature axis carried whole (`_executed_order`:
         # a flatten of positions), not one laying features over positions
         features_only = "physical_index" in op.attrs or (
-            "select" in op.attrs and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
-        regroup = not op.attrs.get("slice") and "position_index" not in op.attrs
+            bool(_cuts(op)[0]) and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
+        regroup = _cuts(op)[0] is None and "position_index" not in op.attrs
         kept = features_only or (regroup and (_positions_from_positions(op) or self._executed_order(op) is not None))
         return [passes(out, {POSITION} if kept else ())]
 
@@ -738,7 +756,7 @@ class Reshape(Gather, Primitive):
                        also={"max": x.size_in("max")})
 
     def defn(self, op):
-        return term.Defn(_reshape(op), lambda xs, w, ctx: _run(op, xs, ctx))
+        return term.Defn(_reshape(op, _selection(op)), lambda xs, w, ctx: _run(op, xs, ctx))
 
     limit_masked = True
 
@@ -806,6 +824,6 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
         if n_in.scale.le(n_out.scale):
             return const(count, n_out.scale - n_in.scale)
         return const(count, f"{op.output.name}: slots of incomparable growth regrouped")
-    if "select" in attrs and len(y.dims) > len(x.dims):
+    if _cuts(op)[0] and len(y.dims) > len(x.dims):
         return None                                   # the regroup may fold positions in
     return UNIT_BOUND                                     # a regroup (or a feature selection) within the slot

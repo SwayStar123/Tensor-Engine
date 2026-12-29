@@ -52,13 +52,17 @@ def _cut(physical):
     g = Graph()
     d, h = g.dim("d", base_size=4), g.dim("h", base_size=2)
     op = g.slice(g.input("x", d, encoding="dense"), (h,), "cut", select={0: (0, .5)}).producer
-    if physical:
+    if physical == "both":
+        op.attrs["feature_select"] = op.attrs["select"]
+    elif physical:
         op.attrs["physical_shape"] = ("batch", 2, h)
     return of(op).defn(op)
 
 
 PLANTS = {
-    "tensor_engine.primitives.reshape:_reshape": Plant(lambda: _cut(True), lambda: _cut(False), raises=ValueError),
+    "tensor_engine.primitives.reshape:_selection": (
+        Plant(lambda: _cut(True), lambda: _cut(False), raises=ValueError),
+        Plant(lambda: _cut("both"), lambda: _cut(False), raises=ValueError)),
     "tensor_engine.index_maps:_backward.<locals>.pull": Plant(lambda: _fork(True), lambda: _fork(False),
                                                              raises=DerivationError, core=True),
     # a lag has a position to start from only on an identity or prefix map

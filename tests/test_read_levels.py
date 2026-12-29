@@ -687,6 +687,7 @@ def test_a_zero_extent_anywhere_in_the_grid_withholds_a_broadcast_read():
 def test_conditional_grid_threshold_includes_the_second_spatial_axis():
     """The first entry of the slice exists iff T >= 5, regardless of the other axis."""
     from tensor_engine import Graph, Mono, Objective
+    from tensor_engine.defn.run import UnboundLayout
 
     g = Graph(seq=Mono.of(seq=1))
     f = g.dim("f", base_size=3)
@@ -703,6 +704,11 @@ def test_conditional_grid_threshold_includes_the_second_spatial_axis():
         (out,), _ = model(None, inputs=inputs)
         grad, = torch.autograd.grad(out.sum(), model.params[model.key("W", 0)])
         assert bool(grad.any()) == index_maps._reads_at(g, frozenset(), length, True)[0][a].some == (length == 5)
+    # At the certified size five, an empty tensor supplied *instead* of
+    # a declared singleton must not bypass Drop on the other operand.
+    inputs["x"] = inputs["x"].new_empty((1, 1, 0, 3))
+    with pytest.raises(UnboundLayout, match="non-singleton"):
+        model(None, inputs=inputs)
 
 
 def test_bijective_position_packing_can_kill_a_broadcast_inside_a_feature_row():
@@ -915,3 +921,30 @@ def test_slices_partition_a_projection_output_but_not_its_dense_inputs():
         else:
             with pytest.raises(DerivationError, match="fixed-grid adjoint"):
                 solve._sweep_reads(g)
+
+
+def test_a_multicut_followed_by_a_radix_change_is_not_an_axiswise_window():
+    """(8,12) → (4,6) → (2,12), then half of axis two, keeps rows 0 and 2, not columns 0:3."""
+    from fractions import Fraction
+    from tensor_engine import Graph
+
+    g = Graph()
+    r, c, p, q = (g.dim(k, base_size=b) for k, b in (("r", 8), ("c", 12), ("p", 2), ("q", 6)))
+    x = g.input("x", (r, c), encoding="dense")
+    x.layout = ("batch", 1, r, c)
+    half = (0, Fraction(1, 2))
+    a = g.slice(x, (p, c), "reshape", select={0: half, 1: half})
+    # The second crop is recorded without a redundant slice flag.
+    z = g.reshape(a, (p, q), "crop")
+    z.producer.attrs["feature_select"] = {1: half}
+    g.loss(z)
+    model, inputs = liveness.executed(g, {"r": 8, "c": 12, "p": 2, "q": 6}, seq=1, batch=1)
+    value = inputs["x"].requires_grad_()
+    (out,), _ = model(None, inputs=inputs)
+    torch.testing.assert_close(out, value[:, :, :4:2, :6])
+    grad, = torch.autograd.grad(out.sum(), value)
+    expected = torch.zeros_like(grad)
+    expected[:, :, :4:2, :6] = 1
+    torch.testing.assert_close(grad, expected)
+    read = position_reads(g)[0][x]
+    assert read.unknown and not read.features
