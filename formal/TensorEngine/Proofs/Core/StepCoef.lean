@@ -7,7 +7,13 @@
    solve's verdicts, steps and pins and the certificate's other fields, its limit mask among them, held fixed), so
    `vars` lists no minimum. A re-derived gradient's lookup-led averages read from both sides have a lookup reaching
    their normed sum's replayed forward scale (`gradOf_led`, `ledFault_sound`). For a carry,
-   `gradOf_stream_bound` checks the accumulated upper separately, without any average lower law. Not proved: that `c.needed d.ops` covers every two-sided decision the
+   `gradOf_stream_bound` checks the accumulated upper separately, without any average lower law. An eps the engine sizes at another reading is read at the smaller
+   of its gradients at both gradient scales (`epsOf_sized`), the other replayed with the `gs` assumption flipped
+   (`otherScale_gs`), which each replayed call reads where its op's fields set no `gs` (`fieldsOf_otherScale_gs`; that
+   `gop`'s refusal gives this of every parsed op is not proved; the other certificate lines, the trained evaluation's,
+   are trusted to hold there) and, at init, every loss law proved to keep its seed (`otherGrad_seeds`). Not proved:
+   that no step, layer or slice reading the engine also reads lies below both (the engine is trusted there),
+   that `c.needed d.ops` covers every two-sided decision the
    gradient or its scales use, that `ss[x]` bounds the sum's true scale, the Gram law's link to the lookups' scale,
    that they equal the lines re-derived at `x*` itself, minima uncleared; that the rebuilt rows are the
    engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that
@@ -19,6 +25,8 @@ import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.MaxPlus
 
 namespace TensorEngine.Core.Cert
+
+open TensorEngine.Rules
 
 /-- A certified coefficient was stated at the derived value, reads only settled variables and has no uncredited
     claim. -/
@@ -72,9 +80,9 @@ theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = 
 
 /-- A rejected coefficient's report lines are its rejection and blocker: never a certified line. -/
 theorem coefLines_rejected {s : Solved} {rs : List Replay} {solve : List Source} {ss : Scales} {w : Swept}
-    {kind p : String} {stated : Option Rat} {why : Rejection}
-    (h : coefVerdict s.cert s.settled s.refusal stated (derive s.cert rs ss w kind p) = some why) :
-    coefLines s rs solve ss w (kind, p, stated) = rejectedLines kind p why := by
+    {o : Thunk Rescaled} {kind p : String} {stated : Option Rat} {why : Rejection}
+    (h : coefVerdict s.cert s.settled s.refusal stated (derive s.cert rs ss w o kind p) = some why) :
+    coefLines s rs solve ss w o (kind, p, stated) = rejectedLines kind p why := by
   simp only [coefLines, h]
 
 /-- A swept backward pass's gradients meet every rebuilt row and seed, and are at most any other values that do. -/
@@ -154,5 +162,143 @@ theorem stepLines_minima {s : Solved} {solve : List Source} {x : List Rat}
   simp only [stepLines] at hc ⊢
   rw [hc]
   rfl
+
+/-- A step rule that reads the gradient (its probe's power is not 0) is the rule at the rebuilt gradient's value. -/
+theorem stepRule_reads {c : Cert} {p : String} {claims : List String} {rule : Exp → Except String Exp}
+    {grad : Checked Derived} {base d : Derived} {probe : Exp} (h : stepRule c p claims rule grad base = .ok d)
+    (hp : rule [(gradAxis, 1)] = .ok probe) (hg : probe.get gradAxis ≠ 0) :
+    ∃ g e, grad = .ok g ∧ rule (c.along g.value) = .ok e ∧ c.gain 0 e = some d.value := by
+  simp only [stepRule, hp, Except.mapError, bind, Except.bind] at h
+  simp only [show (probe.get gradAxis == 0) = false from by simpa using hg, Bool.false_eq_true, ite_false] at h
+  cases grad with
+  | error _ => simp at h
+  | ok g =>
+    cases he : rule (c.along g.value) with
+    | error _ => simp [he] at h
+    | ok e =>
+      simp only [he, pure, Except.pure] at h
+      cases hv : c.gain 0 e with
+      | none => simp [hv] at h
+      | some v =>
+        cases hs : stepRests c p claims with
+        | error _ => simp [hv, hs] at h
+        | ok _ =>
+          simp only [hv, hs, Except.ok.injEq] at h
+          exact ⟨g, e, rfl, he, by rw [hv, ← h]⟩
+
+/-- The other scale's certificate reads its gradients at the other gradient scale: init for training, else training. -/
+theorem otherScale_gs (c : Cert) :
+    Protocol.lookupField c.otherScale.assume "gs" =
+      some (if Protocol.str c.assume "gs" "training" == "training" then "init" else "training") := by
+  simp only [Cert.otherScale, Protocol.lookupField, List.find?_append]
+  rw [List.find?_eq_none.mpr (fun x hx => by simpa using (List.mem_filter.mp hx).2)]
+  simp
+
+/-- A replayed call's fields are its op's, then the assumptions, then its own, which never set `gs`. -/
+theorem fieldsOf_shape {c : Cert} {k : Nat} {call : Call} {g : GOp} {f : Protocol.Fields} {own : Own}
+    (h : fieldsOf c k call = .ok (g, f, own)) :
+    c.ops[call.op]? = some g ∧ Protocol.lookupField call.fields "gs" = none ∧
+      ∃ factor aa, f = callFields c g call factor aa := by
+  unfold fieldsOf at h
+  simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExcept.throw] at h
+  cases hop : c.ops[call.op]? with
+  | none => simp [hop] at h
+  | some o =>
+    simp only [hop, Option.elim_some, Except.pure] at h
+    split at h
+    · simp at h
+    · next hk =>
+      have hc : Protocol.lookupField call.fields "gs" = none := by
+        simp only [Protocol.lookupField, Option.map_eq_none_iff, List.find?_eq_none]
+        intro x hx hg
+        have hkey : ∀ y ∈ call.fields, callKeys.contains y.1 = true := by
+          cases hfind : call.fields.find? (fun y => !callKeys.contains y.1) with
+          | none => exact fun y hy => by simpa using List.find?_eq_none.mp hfind y hy
+          | some y => exact (hk _ _ hfind).elim
+        have := hkey x hx
+        rw [beq_iff_eq.mp hg] at this
+        exact absurd this (by decide)
+      repeat' split at h
+      all_goals first
+        | (simp only [reduceCtorEq] at h)
+        | (cases h; exact ⟨rfl, hc, _, _, rfl⟩)
+
+/-- The replay at the other scale reads the flip of the `gs` the certificate's own replay reads, for each call of an
+    op whose fields set none (`gop` refuses a line that does). -/
+theorem fieldsOf_otherScale_gs {c : Cert} {k : Nat} {call : Call} {g g' : GOp} {f f' : Protocol.Fields}
+    {own own' : Own} (h : fieldsOf c k call = .ok (g, f, own))
+    (h' : fieldsOf c.otherScale k call = .ok (g', f', own'))
+    (hg : Protocol.lookupField g.fields "gs" = none) :
+    Protocol.lookupField f' "gs" = some (if Protocol.str f "gs" "training" == "training" then "init" else "training") := by
+  obtain ⟨hop, hc, factor, aa, rfl⟩ := fieldsOf_shape h
+  obtain ⟨hop', -, factor', aa', rfl⟩ := fieldsOf_shape h'
+  obtain rfl : g = g' := Option.some.inj (hop.symm.trans hop')
+  have hsel : ∀ (v : String) (rest : Protocol.Fields),
+      Protocol.lookupField (("selects", v) :: rest) "gs" = Protocol.lookupField rest "gs" := by
+    simp [Protocol.lookupField]
+  have happ : ∀ a b : Protocol.Fields,
+      Protocol.lookupField (a ++ b) "gs" = (Protocol.lookupField a "gs").or (Protocol.lookupField b "gs") := by
+    intro a b
+    simp only [Protocol.lookupField, List.find?_append, Option.map_or]
+  have haa : ∀ a : Protocol.Fields,
+      Protocol.lookupField (a.filter (·.1 != "aa")) "gs" = Protocol.lookupField a "gs" := by
+    intro a
+    simp only [Protocol.lookupField, List.find?_filter]
+    congr 2
+    funext x
+    by_cases hx : x.1 = "gs" <;> simp [hx]
+  have htail : ∀ x y : String, Protocol.lookupField [("factor", x), ("aa", y)] "gs" = none := by
+    simp [Protocol.lookupField]
+  simp only [callFields, Protocol.str, hsel, happ, haa, hg, hc, htail, otherScale_gs, Option.none_or, Option.or_none]
+  rfl
+
+/-- A gradient re-derived at init rests on loss laws each proved to keep its seed (`Netsor.provedLoss`). -/
+theorem otherGrad_seeds {c : Cert} {o : Rescaled} {p : String} {d : Derived} (h : otherGrad c o p = .ok d)
+    (hi : Protocol.str o.cert.assume "gs" = "init") :
+    ∀ g ∈ c.ops, g.loss = true → g.ignored = false →
+      Netsor.provedLoss (Protocol.str g.fields "lossLaw" "-") ((Protocol.str g.fields "lossDim" "0").toNat?.getD 0) := by
+  intro g hg hl hn
+  have hs : unprovedSeed c = none := by
+    cases hu : unprovedSeed c with
+    | none => rfl
+    | some t => simp [otherGrad, hi, hu, bind, Except.bind, throw, throwThe, MonadExcept.throw] at h
+  simp only [unprovedSeed, Option.map_eq_none_iff, List.find?_eq_none] at hs
+  simpa [hl, hn] using hs g hg
+
+/-- An eps the engine sizes at another reading than its stored gradient (`epsSized`), where its damping claim reads
+    the gradient: both gradients (stored, and at the other scale) are rebuilt and the eps is its step rule at their
+    smaller value, marked as reading the run (`runRead`). -/
+theorem epsOf_sized {c : Cert} {grad : Checked Derived} {other : Unit → Checked Derived} {p : String} {d : Derived}
+    {r : Rules.Step.Reading}
+    {claim : String} {power : Rat} {probe : Exp} (hr : readingOf c p = .ok r) (hs : r.epsSized = true)
+    (he : r.eps = some (claim, power)) (hp : Rules.Step.eps r [(gradAxis, 1)] = .ok (some probe))
+    (hg : probe.get gradAxis ≠ 0) (h : epsOf c grad other p = .ok d) :
+    ∃ gT gI e, grad = .ok gT ∧ other () = .ok gI ∧
+      Rules.Step.eps r (c.along (min gT.value gI.value)) = .ok (some e) ∧ c.gain 0 e = some d.value ∧
+      d.runRead = true := by
+  simp only [epsOf, hr, he, hs, bind, Except.bind, ite_true] at h
+  split at h
+  · simp at h
+  · next s hstep =>
+    simp only [pure, Except.pure, Except.ok.injEq] at h
+    subst h
+    obtain ⟨g, e, hgr, hrule, hgain⟩ := stepRule_reads hstep (by simp [hp]; rfl) hg
+    cases hT : grad with
+    | error _ => simp [hT] at hgr
+    | ok gT =>
+      cases hI : other () with
+      | error _ => simp [hT, hI] at hgr
+      | ok gI =>
+        simp only [hT, hI, pure, Except.pure, Except.ok.injEq] at hgr
+        subst hgr
+        cases hx : Rules.Step.eps r (c.along (gT.least gI).value) with
+        | error _ => simp [hx] at hrule
+        | ok o =>
+          cases o with
+          | none => simp [hx] at hrule
+          | some e' =>
+            simp only [hx, pure, Except.pure, Except.ok.injEq] at hrule
+            subst hrule
+            exact ⟨gT, gI, e', rfl, rfl, hx, hgain, rfl⟩
 
 end TensorEngine.Core.Cert

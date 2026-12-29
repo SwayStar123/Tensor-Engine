@@ -79,6 +79,19 @@ def answer (text : String) (whatIf : List String := []) : Except String String :
     pure (prepare { (← parse block) with whatIf })
   return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
 
+/-- Per solve (separated as in `answer`), its `relaxedRows`: `<bound> <form> <why>` in the certificate's spelling. -/
+def relaxedAnswer (text : String) : Except String String := do
+  let nats := fun (ks : List Nat) => if ks.isEmpty then "-" else ",".intercalate (ks.map toString)
+  let blocks ← (text.splitOn "\nsolve\n").mapM fun block => do
+    let c := ready (← parse block)
+    pure ("\n".intercalate ((relaxedRows c).filterMap fun (r, w) =>
+      let form := if r.form.isEmpty then "-" else ",".intercalate (r.form.map fun (i, q) => s!"{i}:{q}")
+      match w with
+      | .rule var calls => some s!"{r.bound} {form} rule {var} {nats calls}"
+      | .require calls => some s!"{r.bound} {form} require {nats calls}"
+      | _ => Option.none))
+  return "\nsolve\n".intercalate blocks
+
 /-- The overlap decision (`Core/Overlap.lean`) of a bound graph's `op`, `stream` and `var` lines: `<output> <P^1/2's
     exponent|_> <collision|_>` for each average it decides, `<output> <Gram's P^1/2|_> _` for each pairwise
     contraction whose first operand's Gram it decides. -/

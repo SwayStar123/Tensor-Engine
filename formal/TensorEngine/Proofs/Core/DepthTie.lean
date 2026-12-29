@@ -4,8 +4,8 @@
    it: unrolled over the layers, flipping layer x's copy of those draws in an entry's class is a measure-preserving
    involution that negates that entry of layer x's write and fixes every earlier layer's (`FlipsOver`, entrywise).
    From `FlipsOver`, `flip_mean_zero` and `flipsOver_cross` give `residual_forward`'s hypotheses (mean-zero, pairwise
-   uncorrelated branches) and `depth_sum_second_moment` the orthogonal reading of `residual_depth_sums`; no theorem
-   instantiates those claims from it. `tieDecided_none` says what an accepted read rests on, `policy_tie_free` that a
+   uncorrelated branches) and `depth_sum_second_moment` the orthogonal reading of `residual_depth_sums`;
+   `DepthTieClaims.lean` instantiates `residual_forward` and `residual_depth_bound` from it (`Flips`). `tieDecided_none` says what an accepted read rests on, `policy_tie_free` that a
    reading the same tied or not does not read the engine's `depth_tied` list, `readings_premised` that each depth
    reading key is claimless with a premise in `Generated.rests`. -/
 import TensorEngine.Core.DepthTie

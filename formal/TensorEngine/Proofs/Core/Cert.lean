@@ -20,7 +20,8 @@
    `law`, `mapped` and `split` are Python analyses it trusts, as is each `prog` being the op's term (the encoder) and
    the kernel keeping the value laws the term decisions read (`Scalar.CopyLaw`, `Scalar.Sample.Equation`).
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
-   `certified_maximal` and `certified_ub` also compare against points satisfying the recipe at arbitrary capped divisor scales.
+   `certified_maximal` and `certified_ub` also compare against points satisfying the recipe's facts (`Holds`) at arbitrary
+   capped divisor scales.
    Not proved: that a checked replay is the rule model's term at every point
    (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from `rowError`
    none to it is open). -/
@@ -575,8 +576,9 @@ theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
     cases hr'
     exact Or.inr ⟨hr'', w, hw, hok⟩
 
-/-- Recipe feasibility with actual divisor reads: the calls (lower replay for attained changes),
-    each capped bound, and one alternative of each covered non-lazy row. -/
+/-- Recipe feasibility with actual divisor reads: the calls' facts (lower replay for attained changes; a change whose
+    update the core does not show attained is no fact, imposed on the solved point only), each capped bound, and one
+    alternative of each covered non-lazy row. -/
 def Holds (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop :=
   Satisfies (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs s y
 
@@ -625,7 +627,7 @@ theorem justified_holds {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} {r : R
 theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict : c.whatIf = [])
     (hi : Imposed c rs rows) (hd : Desired c rs rows) (hf : Feasible rows (solved c)) :
     Holds c rs (exactPoint c (scales c rs (exacts c))) (solved c) := by
-  refine ⟨fun i k o hv hc => ?_, fun i kind o hv hc j g hg ho ch hch k hk d hm => ?_,
+  refine ⟨fun i k o hv hc => ?_, fun i kind o hv hc j g hg ho ch hch k hk d hm _ => ?_,
     fun hn j g ls hg hs hl hu l hmem alts ha hne => ?_⟩
   · simpa [evalR] using hf _ (hi.1 i k o hv hc).1
   · have he : entry c (scales c rs (exacts c)) d ∈ callRows (lowerCall c) c rs (scales c rs (exacts c)) i kind k := by
@@ -716,6 +718,32 @@ theorem masked_holds (c : Cert) {s y : ℕ → ℝ} (hs : CappedScales c s) (hy 
     rw [hr''] at hr'
     cases hr'
     exact justified_holds hs hy hok hstrict
+
+/-- A fold that keeps or appends each element keeps only elements of its start and its list. -/
+theorem mem_foldl_kept {α : Type} (f : List α → α → List α) (hf : ∀ k p, ∀ x ∈ f k p, x ∈ k ∨ x = p) :
+    ∀ (l k : List α) (x : α), x ∈ l.foldl f k → x ∈ k ∨ x ∈ l
+  | [], _, _, h => .inl h
+  | p :: ps, k, x, h => by
+    rcases mem_foldl_kept f hf ps (f k p) x h with h | h
+    · rcases hf k p x h with h | rfl
+      · exact .inl h
+      · exact .inr (List.mem_cons_self ..)
+    · exact .inr (List.mem_cons_of_mem _ h)
+
+/-- Strict check only. Every row `relaxedRows` proposes holds at every point meeting the recipe at capped divisor
+    scales: it checks as a listed row with its justification (`rowError` none), so listing it adds no constraint the
+    recipe does not imply. The decider's own soundness; the certificate listing it is re-checked regardless. -/
+theorem relaxedRows_holds {c : Cert} {s y : ℕ → ℝ} (hs : CappedScales c s) (hy : Holds c (replays c) s y)
+    (hstrict : c.whatIf = []) {p : Row × Why} (hp : p ∈ relaxedRows c) : evalR p.1.form y ≤ p.1.bound := by
+  unfold relaxedRows at hp
+  rcases mem_foldl_kept _ (fun k q x hx => by split at hx <;> simp_all) _ [] p hp with h | h
+  · simp at h
+  obtain ⟨⟨⟨_, w⟩, e⟩, -, hm⟩ := List.mem_flatMap.mp h
+  rcases e with _ | e <;> cases w <;> simp only [List.mem_map, List.mem_filter, List.not_mem_nil] at hm
+  all_goals
+    obtain ⟨r, ⟨-, hf⟩, rfl⟩ := hm
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hf
+    exact justified_holds hs hy hf.1.1 hstrict
 
 /-- Strict check only. No competitor at any capped divisor scales improves the target while preserving
     its closure's earlier targets and pins. The solved point meets the recipe at its own scales. `exactPoint` defaults

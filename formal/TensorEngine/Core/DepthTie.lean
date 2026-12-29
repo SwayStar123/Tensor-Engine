@@ -1,14 +1,17 @@
 /- Depth tying: a stream update's writes mean zero given the earlier blocks. The update has one stream slot (produced by
    its stream's start or updates) and each other slot, a write, carries a slice fact (`Core/Slices.lean`) of draws
-   local to the update's block, read through that slot alone. Trusted, beyond `Slices`: unrolled over the layers,
-   flipping a layer's copy of those draws in an entry's class negates that entry of its write and fixes its stream
-   input and every earlier layer's tensors (the copies fresh per layer: the `stream` lines), so each write entry has
-   mean zero and is orthogonal to every earlier layer's (`FlipsOver`), the hypotheses of `residual_forward` and of
-   `residual_depth_sums`' orthogonal reading. Soundness: `Proofs/Core/DepthTie.lean`.
+   local to the update's block, read through that slot alone. Trusted, not proved: the slice kernels (`Slices`:
+   `GOp.decideOdd`, its parity table); unrolled over the layers, flipping a layer's copy of those draws in an entry's
+   class (jointly, where summed writes read disjoint draws) negates that entry of its write and fixes its stream input
+   and every earlier layer's tensors; the copies fresh per layer (the engine-written `stream ... own` lines); buffers
+   fixed and independent of the draws. Then each write entry has mean zero and is orthogonal to every earlier
+   layer's (`FlipsOver`, `Flips`), the hypotheses of `residual_forward`, `residual_depth_bound` and of
+   `residual_depth_sums`' orthogonal reading. Soundness: `Proofs/Core/DepthTie.lean`, `DepthTieClaims.lean`.
 
    The reads (`Own.meanZero`, `Linear.lean`'s `Env.tieDecided`): an update read untied where the core shows its writes
    mean zero; a `depth_how` read in a change channel names its premise (`readings`; the key-to-premise table is
-   `tensor_engine/claims/rests.py`'s, generated into `Generated.rests`). Lean core only. -/
+   `tensor_engine/claims/rests.py`'s, generated into `Generated.rests`); `Cert.flipShows` (`Core/CertData.lean`): the
+   residual claims' depth premises unneeded at such an untied update. Lean core only. -/
 import TensorEngine.Core.Linear
 import TensorEngine.Core.Slices
 

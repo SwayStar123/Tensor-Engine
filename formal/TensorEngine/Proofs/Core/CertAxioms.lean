@@ -27,6 +27,7 @@ namespace TensorEngine.Core.Cert
 #print axioms chain_sound
 #print axioms relax_implied
 #print axioms justified_holds
+#print axioms relaxedRows_holds
 #print axioms justify_fault
 #print axioms justify_ok
 #print axioms scales_sound

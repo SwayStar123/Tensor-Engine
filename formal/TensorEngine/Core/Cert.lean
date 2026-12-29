@@ -646,7 +646,8 @@ def rowError (c : Cert) (replays : List Replay) (r : Row) (w : Why) (t := lazyTh
 variable of a capped kind: its bound `x ≤ 0` and, for each op owning it, the terms in its kind's channels (own and
 emitted) and the requires of the op's calls reading every input as the recipe does (`recipeCall`), in every channel its
 kind's rows are built from (`callChannels`). The graph fixes such a call but for what the engine decides (an attained
-update): the certificate's calls supply that, the strict check refuses it. Also: a mapped parameter's step bound, and a refusal of each variable
+update): the certificate's calls supply that; where the core does not show the update attained, its rows bind x* only
+and the strict check refuses each row resting on them (`Demand.fact`). Also: a mapped parameter's step bound, and a refusal of each variable
 the graph has and the certificate lacks (`lacking`, `absent`). Not rebuilt, so refused: a variable of another kind than these and the free ones (a trained stream read `T`; an exact minimum `M` is read by
 no replay, as `fieldsOf` refuses a call field naming one), an exactly
 unit tensor, an op whose forward reads are split, and in the strict check an op with a copy axis (its deviations are
@@ -689,6 +690,21 @@ def unmet (c : Cert) (rs := replays c) : Option Rejection :=
 /-- Each row's rejection (`none`: justified); `rs` is `replays c`, `t` as in `checkRow`. -/
 def errors (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Option Rejection) :=
   (c.lp.rows.zip c.whys).map fun (r, w) => rowError c rs r w t
+
+/-- For each rejected rule or require row, the rows its calls' demands justify in its place (`relaxedOperands`) that
+    check, `x*` meets and no listed row repeats, with its justification: untrusted proposals a certificate may list. -/
+def relaxedRows (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Row × Why) :=
+  let fresh := fun (r : Row) (w : Why) => (rowError c rs r w t).isNone &&
+    decide (Solver.eval r.form c.lp.at ≤ r.bound) && !c.lp.rows.any (sameRow r)
+  let proposed := ((c.lp.rows.zip c.whys).zip (errors c rs t)).flatMap fun ((_, w), e) =>
+    let own := match w with
+      | .rule var calls => some (some var, calls)
+      | .require calls => some (Option.none, calls)
+      | _ => Option.none
+    match e, own with
+    | some _, some (own, calls) => ((relaxedOperands (lowerCall c) c rs own calls).filter (fresh · w)).map (·, w)
+    | _, _ => []
+  proposed.foldl (fun kept p => if kept.any (sameRow p.1 ·.1) then kept else kept ++ [p]) []
 
 def solvePremises (c : Cert) (rs : List Replay) : List Source :=
   let members := assessments c rs
