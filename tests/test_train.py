@@ -4,7 +4,8 @@ alone on master, one failing alone on master (rerun node by node, with its unit 
 shortest failing prefix and one breaking a check regen has no mark for; master's failures are excepted, twice-failed
 ones per master sha; it re-squashes onto a moved master, and refuses a blame run that does not finish, generated files
 regen cannot fix (before the full run), tables failing their readers, a stale base, a conflict with a moved master and
-a tree mismatch; a killed run resumes without rerunning finished units. `tools/verdict.py` posts a review only on the
+a tree mismatch; a killed run resumes without rerunning finished units; the post-merge run maps only once master is
+`REFRESH` commits past its newest map, else gives the tables. `tools/verdict.py` posts a review only on the
 branch's current head and carries it over a clean master merge alone. GitHub's commit statuses are a fake `gh` over a
 JSON file."""
 import importlib.util
@@ -241,6 +242,7 @@ def toy(tmp_path):
     files = {name: (ROOT / name).read_text() for name in COPIED}
     files |= {"tools/build_core.py": "", "tools/regen.py": REGEN, ".gitignore": "__pycache__/\n",
               "tests/__init__.py": "", "tests/conftest.py": CONFTEST, "tests/test_fake.py": PASSING,
+              "tests/test_core.py": PASSING,      # (`premerge.ALWAYS`)
               "tests/file_times.json": json.dumps({"seconds": {}, "wall": None}),
               "tests/file_memory.json": json.dumps({"fresh": 0.5, "units": {}}),
               "tests/suite_budget.json": json.dumps({"worker_seconds": 1e6, "wall": 1e6, "noise": {
@@ -324,7 +326,27 @@ def test_a_green_train_lands_each_branch_and_the_runners_commit(toy):
     assert "Co-Authored-By: Someone" in git(bare, "log", "-1", "--format=%B", "master~1")
     line = report(home)
     assert "landed one=" in line and " two=" in line and " runner=" in line and "wall " in line
-    ratcheted = json.loads((home / "tables" / git(bare, "rev-parse", "master") / "suite_budget.json").read_text())
+    assert "post-merge green (mapped)" in line
+
+
+def test_the_post_merge_run_maps_only_once_master_is_refresh_commits_past_its_newest_map(toy):
+    """No map: train 1's post-merge maps (no tables: map mode's times are not the suite's). Train 2 lands one commit
+    short of `REFRESH` past that map (its branch alone: a run changing no table lands the built commit): its post-merge
+    is a normal run, whose tables ratchet the budget down."""
+    bare, clone, home = toy
+    branch(clone, "one", {"a.txt": "a"})
+    assert start(clone, home, "one", "--until", "postmerge").returncode == 0
+    mapped = git(bare, "rev-parse", "master")
+    assert (home / "maps" / f"{mapped}.json.gz").exists() and not (home / "tables" / mapped).exists()
+    for k in range(runner_module().REFRESH - 2):        # train 2 lands its branch alone (its run changes no table)
+        on_master(clone, {f"d{k}.txt": "d"})
+    branch(clone, "two", {"b.txt": "b"})
+    done = start(clone, home, "two", "--until", "postmerge", n=2)
+    assert done.returncode == 0, done.stdout + done.stderr
+    final = git(bare, "rev-parse", "master")
+    assert int(git(bare, "rev-list", "--count", "--first-parent", f"{mapped}..{final}")) == runner_module().REFRESH - 1
+    assert "post-merge green (tables)" in report(home, 2) and not (home / "maps" / f"{final}.json.gz").exists()
+    ratcheted = json.loads((home / "tables" / final / "suite_budget.json").read_text())
     assert ratcheted["worker_seconds"] < 1e6 and ratcheted["wall"] < 1e6      # the post-merge run's, lowered
 
 
@@ -593,15 +615,15 @@ def test_a_train_tree_changed_after_verification_is_refused(toy, fault):
     assert ("work" in log(bare)) != fault
 
 
-@pytest.mark.parametrize("review", ["success", "failure", None])
+@pytest.mark.parametrize("review", ["failure", None])     # (success: every other landing)
 def test_a_branch_lands_only_with_a_review_success_at_its_head(toy, review):
     bare, clone, home = toy
     branch(clone, "one", {"a.txt": "a"}, review=review)
     branch(clone, "two", {"b.txt": "b"})
     done = start(clone, home, "one", "two")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert ("a.txt" in git(bare, "ls-tree", "--name-only", "master").split()) == (review == "success")
-    assert ("skipped one (no te/review success at" in report(home)) == (review != "success")
+    assert "a.txt" not in git(bare, "ls-tree", "--name-only", "master").split()
+    assert "skipped one (no te/review success at" in report(home)
 
 
 @pytest.mark.parametrize("statement", [False, True])
@@ -684,13 +706,20 @@ def test_only_masters_copy_of_the_runner_runs_a_train(toy):
     assert (home / "1/state.json").read_text() == state
 
 
-def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "tools"))      # its `import verdict`
-    spec = importlib.util.spec_from_file_location("train", ROOT / "tools/train.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+def runner_module():
+    sys.path.insert(0, str(ROOT / "tools"))      # its `import premerge, verdict`
+    try:
+        spec = importlib.util.spec_from_file_location("train", ROOT / "tools/train.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(ROOT / "tools"))
+    return module
+
+
+def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path):
     runner = tmp_path / "runner"
-    text = module.unit_text(3, sys.executable, runner, tmp_path / "env", user=False)
+    text = runner_module().unit_text(3, sys.executable, runner, tmp_path / "env", user=False)
     assert f"ExecStart={sys.executable} {runner / 'tools/train.py'} run 3" in text.splitlines()
     for line in ("OOMPolicy=continue", "Restart=on-failure", "SuccessExitStatus=2", "WantedBy=multi-user.target"):
         assert line in text.splitlines()

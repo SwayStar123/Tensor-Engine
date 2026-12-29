@@ -18,10 +18,12 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new round.
 - land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
   reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
-- postmerge: the whole suite on the pushed master in map mode (`tests/map_mode.py`), storing the coverage map the
-  next trains select from and its tables, the suite budget ratcheted down to them (committed by the next train); a
-  failure marks that master red (~/train/red/<sha>): no train starts on it; tables over the budget mark it over
-  (~/train/over/<sha>, reported: a slowdown through code unchanged tests run, fixed or reverted).
+- postmerge: the whole suite on the pushed master, once: a normal run, its tables (the suite budget ratcheted down
+  to them, committed by the next train); or, once master is `REFRESH` commits past its newest coverage map, in map
+  mode (`tests/map_mode.py`, whose times are not the suite's: no tables), storing the map the next trains select from.
+  A failure marks that master red (~/train/red/<sha>): the next train runs the whole suite and must pass it; tables
+  over the budget mark it over (~/train/over/<sha>, reported: a slowdown through code unchanged tests run, fixed or
+  reverted). No train starts on a master whose post-merge run has not finished.
 
 Master's baseline, ~/train/baselines/<sha>.json: the nodes seen failing on that sha twice (once, then on a rerun
 there). First run on a box: nothing to seed. Setup: the box's clone as in CLAUDE.md (venv, elan, core and Lean cache
@@ -64,6 +66,9 @@ PHASES = ("build", "preflight", "cost", "verify", "land", "postmerge")
 REDS = HOME / "red"        # <sha>: the nodes that master's post-merge run failed twice
 OVER = HOME / "over"       # <sha>: why that master's post-merge tables are over the suite budget
 RUNNING = HOME / "postmerge"    # <sha>: that master's post-merge run has not finished; no train starts on it
+# commits from master's newest coverage map at which its post-merge run maps (below `premerge.MAX_CHURN`, so a map
+# stays in reach while one refresh is resumed without storing a map)
+REFRESH = premerge.MAX_CHURN // 2
 TABLES_HOME = HOME / "tables"   # <sha>/: the tables of that master's post-merge run
 STALLS = 2      # segments in a row that add no verdict before the run counts as not finishing
 OVER_EXIT = 3   # `tests.suite_budget check`'s exit code for tables over the budget
@@ -705,45 +710,65 @@ class Train:
             self.save()
 
     def postmerge(self) -> None:
-        """The whole suite on the pushed master in map mode (`tests/map_mode.py`): its coverage map for the next trains
-        (`premerge.store`) and its tables
-        (``TABLES_HOME``/<sha>, committed by the next train). A failure that fails again on a rerun and is not
-        excepted marks the commit red (``REDS``/<sha>: the nodes); a resumed run stores no map (its coverage is
-        partial)."""
+        """The whole suite on the pushed master: a normal run giving its tables (``TABLES_HOME``/<sha>, committed by
+        the next train), or once master is `REFRESH` commits past its newest map, a map-mode run (`tests/map_mode.py`)
+        giving the next trains' map (`premerge.store`; a resumed run stores none: its coverage is partial). A failure
+        that fails again on a rerun outside map mode and is not excepted marks the commit red (``REDS``/<sha>: the
+        nodes); one passing there is flaky or fails only under map mode. A unit failing in a map's run, excepted or
+        not, is always selected (its record stops where it failed)."""
         sha, out = self.state["final"], self.dir / "postmerge"
         verdicts, log = out / "verdicts.jsonl", self.logs / "postmerge.log"
         resume = verdicts.exists()
         if not resume:
             shutil.rmtree(out, ignore_errors=True)
             (out / "reads").mkdir(parents=True)
+            found = premerge.newest(self.repo, sha)
+            self.state["mapping"] = found is None or found[0] >= REFRESH
+            self.save()
+        mapping = self.state["mapping"]
         self.checkout(self.tree, sha)
         self.core(self.tree, "postmerge")    # the clean checkout removed the built core
         RUNNING.mkdir(parents=True, exist_ok=True)
         (RUNNING / sha).touch()
-        env = {**self.env(self.tree), "TE_COVERAGE_MAP": str(out / "reads")}
-        say(self.n, f"post-merge: the whole suite on {sha[:10]} (log {log})")
+        env = {**self.env(self.tree), **({"TE_COVERAGE_MAP": str(out / "reads")} if mapping else {})}
+        say(self.n, f"post-merge: the whole suite on {sha[:10]}{' in map mode' if mapping else ''} (log {log})")
         with log.open("a", encoding="utf-8") as stream:
             code = subprocess.run(
-                [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "tests.map_mode", "--dist", "loadfile",
-                 "-n", str(self.state["workers"]), f"--basetemp={self.dir / 'basetemp-postmerge'}",
-                 f"--verdicts={verdicts}",
+                [sys.executable, "-m", "pytest", "-p", "no:cacheprovider",
+                 *(["-p", "tests.map_mode"] if mapping else []), "--dist", "loadfile", "-n", str(self.state["workers"]),
+                 f"--basetemp={self.dir / 'basetemp-postmerge'}", f"--verdicts={verdicts}",
                  *([f"--resume-from={verdicts}"] if resume else []), "tests"],
                 cwd=self.tree, env=env, text=True, stdout=stream, stderr=subprocess.STDOUT).returncode
         summary = self.summary(verdicts, self.tree) if verdicts.exists() else None
         if code not in (0, 1) or summary is None or summary["missing"] or not summary["whole"]:
             raise RuntimeError(f"the post-merge run did not finish (exit {code}): see {log}")    # a restart resumes
-        excepted, unmapped = self.excepted() | known_reds_at(self.repo, sha), set()
+        excepted = self.excepted() | known_reds_at(self.repo, sha)
         if failed := sorted(set(summary["failed"]) - excepted):
             again = finished(self.parallel({"postmerge": (self.tree, failed)}, "postmerge-again"), ["postmerge"],
                              "postmerge-again")["postmerge"]
-            unmapped = {premerge.schedule.unit_of(node) for node in set(failed) - set(again["failed"])}
-            self.state["map_only"] = sorted(set(failed) - set(again["failed"]))     # passed again outside map mode
+            passed = sorted(set(failed) - set(again["failed"]))
+            if mapping:
+                self.state["map_only"] = passed
+            else:
+                self.state["flaky"] = self.state.get("flaky", []) + [[node, str(log)] for node in passed]
             if red := sorted(set(failed) & set(again["failed"])):
                 REDS.mkdir(parents=True, exist_ok=True)
                 (REDS / sha).write_text(json.dumps(red), encoding="utf-8")
                 self.state["postmerge"] = f"red ({', '.join(red)}; see {log})"
                 say(self.n, f"post-merge: master {sha[:10]} is red: the next train runs the whole suite and must pass "
                             f"{', '.join(red)}")
+        if mapping and not resume:      # a failing unit's record stops where it failed: always selected
+            unmapped = {premerge.schedule.unit_of(node) for node in summary["failed"]}
+            premerge.store(premerge.build(out / "reads", sha, unmapped))
+        if not mapping:
+            self.tables(verdicts, sha)
+        kind = "mapped" if mapping and not resume else "resumed: no map stored" if mapping else "tables"
+        self.state.setdefault("postmerge", f"green ({kind})")
+        (RUNNING / sha).unlink(missing_ok=True)
+
+    def tables(self, verdicts: Path, sha: str) -> None:
+        """A normal post-merge run's tables (``TABLES_HOME``/<sha>), the suite budget ratcheted down to them; tables
+        over the budget mark master over (``OVER``/<sha>)."""
         done = self.python(self.tree, "-m", "tests.verdicts", "tables", str(verdicts), log=self.logs / "tables.log")
         if done.returncode == 0:
             ratchet = self.python(self.tree, "-m", "tests.suite_budget", "ratchet", log=self.logs / "ratchet.log")
@@ -760,10 +785,6 @@ class Train:
             for table in MEASURED:
                 shutil.copy(self.tree / table, TABLES_HOME / sha / Path(table).name)
         git(self.tree, "checkout", "HEAD", "--", *MEASURED)
-        if not resume:
-            premerge.store(premerge.build(out / "reads", sha, unmapped))
-        self.state.setdefault("postmerge", "green" if not resume else "green (resumed: no map stored)")
-        (RUNNING / sha).unlink(missing_ok=True)
 
     def tables_hold(self) -> None:
         """The tests reading the tables (`schedule.FILE_TIMES`, `FILE_MEMORY`), written after verification, pass on
@@ -777,8 +798,10 @@ class Train:
             raise Refused(f"the run's tables fail {', '.join(failed)}: see {self.logs / 'tables-final.log'}")
 
     def tables_only(self, commit: str) -> bool:
-        """``commit`` is the runner's commit on the built tree: its parent is built's (an amend of the generated
-        commit) or built, and it changes nothing but the tables."""
+        """``commit`` is built (no table changed) or the runner's commit on it: its parent is built's (an amend of the
+        generated commit) or built, and it changes nothing but the tables."""
+        if commit == self.state["built"]:
+            return True
         parents = (self.state["built"], git(self.tree, "rev-parse", f"{self.state['built']}~1"))
         return git(self.tree, "rev-parse", f"{commit}~1") in parents[:1 + self.state["generated"]] and \
             set(git(self.tree, "diff", "--name-only", self.state["built"], commit).split()) <= set(TABLES)

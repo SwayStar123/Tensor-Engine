@@ -32,9 +32,9 @@ a module's names are not read through a module object reached other than by an i
 or a loop over them; third-party imports do not change repository state.
 
 The map is relative to its own commit: the change is the diff from the map's commit to the train tree (master's own
-drift included). Maps live outside the source tree, ``~/train/maps/<sha>.json.gz`` (``TRAIN_HOME``), written by the
-post-merge full run (`python tools/premerge.py map RECORDS SHA`); `replay` measures the selection over master's
-commits."""
+drift included). Maps live outside the source tree, ``~/train/maps/<sha>.json.gz`` (``TRAIN_HOME``), written by a
+post-merge run in map mode (`tools/train.py`; `python tools/premerge.py map RECORDS SHA`); `replay` measures the
+selection over master's commits."""
 from __future__ import annotations
 
 import argparse
@@ -133,12 +133,16 @@ def git(repo: Path, *args: str) -> str:
     return done.stdout
 
 
+def newest(repo: Path, base: str) -> tuple[int, str] | None:
+    """The newest stored map on ``base``'s first-parent line within `MAX_CHURN` commits: (its distance, its commit)."""
+    line = git(repo, "rev-list", "--first-parent", f"--max-count={MAX_CHURN + 1}", base).split()
+    return next(((k, sha) for k, sha in enumerate(line) if (MAPS / f"{sha}.json.gz").exists()), None)
+
+
 def latest(repo: Path, base: str) -> tuple[dict | None, str]:
     """The newest stored map on ``base``'s first-parent line within `MAX_CHURN` commits, or why there is none."""
-    line = git(repo, "rev-list", "--first-parent", f"--max-count={MAX_CHURN + 1}", base).split()
-    for sha in line:
-        if (path := MAPS / f"{sha}.json.gz").exists():
-            return json.loads(gzip.decompress(path.read_bytes())), ""
+    if found := newest(repo, base):
+        return json.loads(gzip.decompress((MAPS / f"{found[1]}.json.gz").read_bytes())), ""
     return None, f"no coverage map within {MAX_CHURN} commits of {base[:10]} in {MAPS}"
 
 
