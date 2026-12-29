@@ -24,6 +24,7 @@ from .parameterization import Rule, parameterize
 from .primitives import of
 from .primitives.base import backward_cuts
 from .primitives.route import SELECTION_ATTRS
+from .rulelang.vocabulary import lookup_share
 from .provenance import backward_regimes_at
 from .solve import Derivation, path_change, state
 from .tp.spaces import index_spaces, param_spaces
@@ -256,13 +257,13 @@ def _fans(op: Op) -> tuple[Mono, Mono]:
     return (p.fan_out, p.fan_in) if of(op).param_transposed(op) else (p.fan_in, p.fan_out)
 
 
-def reductions(graph: Graph, name: str) -> dict[str, Mono]:
+def reductions(graph: Graph, name: str) -> dict[str, Scale]:
     """Lengths of the reductions parameter ``name``'s op runs each step: its matrix's forward fan-in (none for a column
     lookup) and backward fan-out (`_fans`; an op applying no matrix has neither), and its weight gradient's sum over
     examples, counted per entry in nonzero addends (zero addends add exactly, so they seed nothing): the batch
     (`Graph.batch`) times the use's hard uses per example (`sequence_uses`; positions and broadcast copies, not P_eff),
     times the share k / N of them a route's selection leaves nonzero (`use_terms`) and, for a column lookup, the share
-    holding one entry's id (`LookupLaw`). Refused unless the use apart from the selection declares full or column
+    holding a read entry's id (`rulelang.vocabulary.lookup_share`, on `reduction_stated`). Refused unless the use apart from the selection declares full or column
     `gradient_support`: another's gradient may carry its own share or within-use terms (a pool's slots, a depth
     read's sources)."""
     op = _use(graph, name)
@@ -278,18 +279,28 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
         raise DerivationError(f"{name}: its route records no exposure, so its weight gradient's nonzero addends are "
                               "not derived")
     examples = graph.batch + terms[0]
-    lookups = [t for t in op.inputs if is_lookup_input(t)]
+    lookups = _lookups(op)
     if lookups and of(op).gradient_support(op) != "columns":      # routed: the routing's dependence on the id
         raise DerivationError(f"{name}: {op.kind} {op.output.name} reads lookup input {lookups[0].name} without "
                               "declaring a column gradient, so the addends one entry's gradient sums are not derived")
     for t in lookups:
-        examples += LOOKUP_ENCODINGS[t.encoding].share(lookup_ids(t), sequence_uses(op))
+        examples += lookup_share(t, sequence_uses(op))
     if not of(op).applies_matrix(op):
         return {"examples": examples}
     fan_in, fan_out = _fans(op)
     if lookups:         # the forward selects a column: no sum
         return {"fan-out": fan_out, "examples": examples}
     return {"fan-in": fan_in, "fan-out": fan_out, "examples": examples}
+
+
+def _lookups(op: Op) -> list:
+    return [t for t in op.inputs if is_lookup_input(t)]
+
+
+def reduction_stated(graph: Graph, left: str, right: str) -> tuple[Stated, ...]:
+    """What both factors' `reductions` rest on: the id laws of the shares their lookups count (`LookupLaw.stated`)."""
+    return tuple(dict.fromkeys(s for name in (left, right) for op in (_use(graph, name),) for t in _lookups(op)
+                               for s in LOOKUP_ENCODINGS[t.encoding].stated(lookup_ids(t), sequence_uses(op))))
 
 
 def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
@@ -385,6 +396,7 @@ class EscapeScaling:
     decay: Mono | None = None
     curvature: Mono | None = None
     gradient_regimes: tuple[Stated, ...] = field(kw_only=True)
+    seed_stated: tuple[Stated, ...] = field(default=(), kw_only=True)    # what the seed's reductions rest on
 
     def __post_init__(self):
         _dominated(self.coupling, self.curvature)
@@ -401,7 +413,8 @@ class EscapeScaling:
     @property
     def stated(self) -> tuple[Stated, ...]:
         return tuple(dict.fromkeys((PAIR_SADDLE, ROUNDING_POSITION)
-                                   + ((PATH_CURVATURE,) if self.curvature is not None else ()) + self.gradient_regimes))
+                                   + ((PATH_CURVATURE,) if self.curvature is not None else ()) + self.gradient_regimes
+                                   + self.seed_stated))
 
     @property
     def growth(self) -> Scale:
@@ -462,4 +475,4 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
     cross, curvature = blocks(d, optimizer, left, right, rules)
     regimes = backward_regimes_at(d.graph, d.assumptions, d.scales, GradientScale.TRAINING, (left, right))
     return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature,
-                         gradient_regimes=regimes.flat)
+                         gradient_regimes=regimes.flat, seed_stated=reduction_stated(d.graph, left, right))

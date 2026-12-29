@@ -2323,7 +2323,7 @@ def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, 
     return Accumulation(what, declared[0].length, gain, assumes, forward=True)
 
 
-def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
+def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Scale = ONE,
                     spans: tuple[Mono, ...] = ()) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
     the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own

@@ -134,7 +134,7 @@ from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
 from .provenance import (PROJECTION_MOMENTS, DILUTED_READS, NONCANCELLING, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
-                         across_overlaps, core_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
+                         across_overlaps, core_overlaps, overlap_premises, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
@@ -1612,7 +1612,7 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
 
 def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
     """Live index-map reads whose certainty rests on the same premise."""
-    from .assumptions import DENSE_GRADIENT_SUPPORT, READER_TOUCHES_SHOWN, VISIBLE_TOKEN_VARIATION
+    from .assumptions import DENSE_GRADIENT_SUPPORT, READER_TOUCHES_SHOWN
 
     def certain(read):
         return read.some or read.must is None or bool(read.must)
@@ -1620,8 +1620,8 @@ def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
     def find():
         _, reads = position_reads(graph)
         groups = defaultdict(set)
-        if varied := index_maps.token_reads(graph, _branched(graph), reads):
-            groups[VISIBLE_TOKEN_VARIATION].update(varied)
+        for premise, lost in index_maps.premised_reads(graph, _branched(graph), reads).items():
+            groups[premise].update(lost)
         for op in graph.ops:
             decl = primitives.of(op).index_map(op)
             if decl.mask is not None and certain(reads[id(op), 0]):
@@ -9580,7 +9580,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     rows read them (`_export_premises`). ``required``: the requirements each rule applied and met
     (`_EvalContext.required`)."""
     copied = (copies.COPY_DEVIATION, copies.CENTERED_BUILT) if copies.flows(graph) else ()
-    stated = [*graph.stated, *copied, *correlated_operands(graph)[1],
+    stated = [*graph.stated, *copied, *correlated_operands(graph)[1], *overlap_premises(graph, assumptions),
               *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
               *((stated_for(COHERENT_AVERAGE, [(name, None) for name in read]),)
                 if (read := rules.coherent_average_names(assumptions)) else ()),

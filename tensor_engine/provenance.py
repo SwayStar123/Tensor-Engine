@@ -63,7 +63,7 @@ from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedA
 from .exponents import ONE, Envelope, Mono, Scale, _groups, exact_key, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import AVERAGED, DENSE, LAW_RHO, Dim, Graph, Op, Param, Tensor, along_scale, graph_inputs, total_size
-from .overlap import decide
+from .overlap import decide, premises
 from .param_geometry import is_lookup_input
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
@@ -1165,6 +1165,20 @@ def core_overlaps(graph: Graph, init: dict | None = None) -> dict[str, tuple[Mon
     """The core's overlap decision for ``graph`` (`overlap.decide`; ``init``: as for `init_provenance`), once per graph
     and zero set within a `memoized` scope."""
     return _cached("overlaps", graph, init, lambda given: decide(graph, zero_params(graph, given)))
+
+
+def overlap_premises(graph: Graph, assumptions) -> tuple[Stated, ...]:
+    """The lookup laws the core's overlap decisions read by ``assumptions`` (`Assumptions.across_overlaps`,
+    `hidden_diagonals`) rest on (`overlap.premises`), each at the ops reading it."""
+    read = [name for name, _ in (assumptions.across_overlaps or ()) + (assumptions.hidden_diagonals or ())]
+    if not read:
+        return ()
+    found = _cached("overlap premises", graph, None, lambda given: premises(graph, zero_params(graph, given)))
+    sites: dict[Stated, list] = {}
+    for name in dict.fromkeys(read):
+        for stated in found.get(name, ()):
+            sites.setdefault(stated, []).append((name, None))
+    return tuple(stated_for(stated, at) for stated, at in sites.items())
 
 
 def across_overlaps(graph: Graph) -> tuple[tuple[str, Mono], ...]:

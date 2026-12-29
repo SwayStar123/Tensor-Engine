@@ -5,13 +5,15 @@ input's values and positions exactly; an op that declares nothing refuses, and t
 in the core from the carries `fields` writes (`Core/Overlap.lean`)."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import Enum, auto
 
 from . import core
-from .exponents import Mono
+from .exponents import ONE, Mono
+from .assumptions import Stated
 from .graph import DENSE, Op, Tensor
-from .param_geometry import LOOKUP_ENCODINGS, lookup_ids
+from .param_geometry import LOOKUP_ENCODINGS, Collision, lookup_ids, sequence_uses
 
 
 class Role(Enum):
@@ -70,10 +72,10 @@ def positions(t: Tensor) -> Tensor:
     return t
 
 
-def _collision(ids: Tensor) -> Mono | None:
-    """The chance two positions hold one id (`LookupLaw.collision`; None: never, position indices)."""
-    collision = LOOKUP_ENCODINGS[ids.encoding].collision
-    return None if collision is None else collision(lookup_ids(ids))
+def _collision(op: Op) -> Collision | None:
+    """The chance two of lookup ``op``'s uses in an example hold one id (`LookupLaw.collision`; None: undetermined)."""
+    ids = op.inputs[0]
+    return LOOKUP_ENCODINGS[ids.encoding].collision(lookup_ids(ids), sequence_uses(op))
 
 
 def _fixed(t: Tensor) -> bool:
@@ -96,20 +98,24 @@ def _token(carry: Carry | None) -> str:
 
 
 def fields(op: Op, enc=None) -> dict[str, str]:
-    """The overlap data of ``op``'s certificate line (`Core/Overlap.lean`'s `Data`): ``ov`` each input's carry; ``ovc``
-    a lookup's collision exponent (`_`: never); ``ovf`` the inputs that are dense graph inputs of fixed size; ``ovs`` the
-    sizes of the dims the carry's axes index: a norm's output dims, a pairwise contraction's first operand's, or an
-    average's counts."""
+    """The overlap data of ``op``'s certificate line (`Core/Overlap.lean`'s `Data`): ``ov`` each input's carry, a
+    lookup's undeclared where its collision is undetermined; ``ovc`` a lookup's collision exponent (`_`: never);
+    ``ovf`` the inputs that are dense graph inputs of fixed size; ``ovs`` the sizes of the dims the carry's axes index:
+    a norm's output dims, a pairwise contraction's first operand's, or an average's counts."""
     from .primitives import of
     from .rulecheck_fields import mono, opt
     carries = [of(op).overlap_carry(op, i) for i in range(len(op.inputs))]
+    lookup = carries[:1] == [Carry(Role.LOOKUP)]
+    collision = _collision(op) if lookup else None
+    if lookup and collision is None:
+        carries[0] = None
     roles = {c.role for c in carries if c is not None}
     fixed = [_fixed(t) for t in op.inputs]
     dims = op.inputs[0].dims if Role.QUERIES in roles else op.output.dims
     sizes = [mono(d.size, enc) for d in dims] if {Role.NORM, Role.QUERIES} & roles else \
         [mono(n, enc) for c in carries if c is not None for n in c.counts]
     return {"ov": ";".join(map(_token, carries)) or "-",
-            "ovc": opt(_collision(op.inputs[0]), enc) if Role.LOOKUP in roles else "_",
+            "ovc": opt(collision.exponent, enc) if collision is not None else "_",
             "ovf": ";".join("1" if f else "0" for f in fixed) if any(fixed) else "-",
             "ovs": ";".join(sizes) if sizes else "-"}
 
@@ -121,3 +127,24 @@ def decide(graph, zero: frozenset[str]) -> dict[str, tuple[Mono | None, Mono | N
     operand's Gram, no floor. An op it cannot decide has no entry."""
     from . import certificate
     return core.overlaps("\n".join(certificate.overlap_lines(graph, zero)))
+
+
+def premises(graph, zero: frozenset[str]) -> dict[str, tuple[Stated, ...]]:
+    """Per op `decide` decides, the laws of the lookups its decision rests on (`Collision.stated`): those whose
+    collision, at its premise-free bound Theta(1) (a chance is at most 1; the premised one is its least), the core
+    decides otherwise. Its value and floor grow with each collision (`Overlap.lean`'s `lookupGram`, `maxCollision`), so
+    a decision both ends leave alone holds whatever the law."""
+    from . import certificate
+    from .rulecheck_fields import mono
+    lines = certificate.overlap_lines(graph, zero)
+    decided = core.overlaps("\n".join(lines))
+    found: dict[str, tuple[Stated, ...]] = {}
+    for i, op in enumerate(graph.ops):
+        if " ov=L " not in lines[i] or not (stated := _collision(op).stated):
+            continue
+        bound = re.sub(r" ovc=\S+ ", f" ovc={mono(ONE)} ", lines[i])
+        without = core.overlaps("\n".join(lines[:i] + [bound] + lines[i + 1:]))
+        for name in decided:
+            if without.get(name) != decided[name]:
+                found[name] = tuple(dict.fromkeys(found.get(name, ()) + stated))
+    return found

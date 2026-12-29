@@ -178,6 +178,37 @@ def test_a_position_tables_row_share_is_theta_one_unless_rows_and_uses_grow():
         read_share(use(_position_table(Mono.of(width=1))))
 
 
+def _summed_attention(rows: Mono) -> Graph:
+    """Token and position embeddings summed, normed and read by one attention, every axis on the width: the vocabulary,
+    the uses per example and the keys grow; the position table has ``rows``."""
+    g = Graph(seq=n, uses=n)
+    vocab, d = g.dim("vocab", width=1), g.dim("d", width=1)
+    heads, head = g.dim("heads", width=1), g.dim("head", base_size=8)
+    positions = g.input("positions", g.dim("ctx", base_size=8, **dict(rows.powers)), encoding=POSITION_INDEX)
+    h = g.add(g.linear(g.input("tokens", vocab), d, "wte"), g.linear(positions, d, "wpe"), "embed")
+    a = g.norm(h, "ln")
+    q, k, v = (g.linear(a, (heads, head), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, over=head, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def test_attention_over_a_fixed_position_table_reads_its_repeated_rows():
+    """Uses outgrowing a fixed position table repeat its rows (`LookupLaw.collision` Theta(1), no premise): the core reads
+    the summed lookups' Gram as Theta(1) (P36), not the tokens' 1 / vocabulary. A table growing with the uses never
+    collides on `DISTINCT_POSITIONS`, which the read of max(1 / vocabulary, 1 / width) rests on with the tokens'
+    `UNIFORM_GROWTH`; the derivation states both at the average."""
+    from tensor_engine.overlap import decide, premises
+    fixed, grown = _summed_attention(ONE), _summed_attention(n)
+    assert decide(fixed, frozenset())["attn"] == (ONE, ONE) and premises(fixed, frozenset()) == {}
+    assert decide(grown, frozenset())["attn"] == (Mono.of(width="-1/2"), -n)
+    assert set(premises(grown, frozenset())["attn"]) == {DISTINCT_POSITIONS, UNIFORM_GROWTH}
+    d = derive_for(grown, ADAM)
+    assert d.assumptions.across_overlaps == (("attn", Mono.of(width="-1/2")),)
+    assert {s.name for s in d.stated if s.at == ("attn",)} >= {DISTINCT_POSITIONS.name, UNIFORM_GROWTH.name}
+
+
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):

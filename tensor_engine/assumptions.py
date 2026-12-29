@@ -2800,9 +2800,10 @@ ROW_STEP_HITS = Stated(
 
 DISTINCT_POSITIONS = Stated(
     "distinct positions",
-    "A position table whose rows grow, read at a growing number of positions, is read at distinct positions within an "
-    "example: each row by at most one of its uses (no broadcast copies, repeated or clamped ids), so a row's share of "
-    "the uses is 1 / uses.")
+    "A position index is read at distinct positions within an example: each row by at most one of its uses (no "
+    "broadcast copies, repeated or clamped ids). So no two uses hold one row (its Gram across positions, `overlap`; "
+    "rows differing for the row analysis, `index_maps`) and, where the rows and the uses grow, a row's share of the "
+    "uses is 1 / uses. Refuted where the uses outgrow a fixed table, which is then read on no premise.")
 
 UNIFORM_GROWTH = Stated(
     "uniform id growth",

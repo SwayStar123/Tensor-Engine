@@ -9,13 +9,14 @@ from tensor_engine import ADAM, SGD, Mono, derive_for, lint, primitives, seeded
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
                                     SpectralBall, Sphere, Stiefel)
+from tensor_engine.assumptions import DISTINCT_POSITIONS, UNIFORM_GROWTH
 from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.filter_transforms import Corrected
 from tensor_engine.graph import ONE_HOT, POSITION_INDEX, Graph, along_scale
 from tensor_engine.linting import _seeded
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
-from tensor_engine.param_geometry import LOOKUP_ENCODINGS, op_share, sequence_uses
+from tensor_engine.param_geometry import op_share, sequence_uses
 from tensor_engine.parameterization import parameterize
 from tensor_engine.relative import Relative
 from tensor_engine.sde import TrainingScale, schedule
@@ -550,20 +551,20 @@ def test_examples_are_the_weight_gradients_hard_addends():
 
 
 def test_a_lookups_examples_count_one_entrys_addends():
-    """A table read at position ids gives each entry one use per sequence: B addends, not B seq; a token table's row
-    the uses holding its id (`LookupLaw`, under `FIXED_ID_LAW`). The forward selects a column: no fan-in sum."""
-    seq = Mono.of(seq=1)
-    for encoding, ids in ((POSITION_INDEX, Mono.of(seq=1)), (ONE_HOT, Mono.of(vocab=1))):
+    """A table read at position ids gives each entry one use per sequence: B addends, not B seq, on
+    `DISTINCT_POSITIONS`; a token table's row the uses holding its id, at least one per example (`read_share`'s floor:
+    B where the vocabulary outgrows the positions), on `UNIFORM_GROWTH`. The forward selects a column: no fan-in sum."""
+    seq, batch = Mono.of(seq=1), Mono.of(batch=1)
+    tokens = batch.max(Mono.of(batch=1, seq=1, vocab=-1))
+    for encoding, ids, examples, law in ((POSITION_INDEX, seq, batch, DISTINCT_POSITIONS),
+                                         (ONE_HOT, Mono.of(vocab=1), tokens, UNIFORM_GROWTH)):
         g = Graph(seq=seq, uses=seq)
         d = g.dim("d", width=1)
         x = g.input("ids", g.dim("ids", **dict(ids.powers)), encoding=encoding)
         g.loss(g.linear(g.linear(x, d, "table"), d, "W"))
-        table = next(op for op in g.ops if op.param.name == "table")
-        assert reductions(g, "table") == {
-            "fan-out": Mono.of(width=1),
-            "examples": g.batch + sequence_uses(table) + LOOKUP_ENCODINGS[encoding].share(ids, sequence_uses(table))}
+        assert reductions(g, "table") == {"fan-out": Mono.of(width=1), "examples": examples}
         assert reductions(g, "W")["examples"] == Mono.of(batch=1, seq=1)
-    assert reductions(g, "table")["examples"] == Mono.of(batch=1, seq=1, vocab=-1)
+        assert seeded.reduction_stated(g, "table", "W") == (law,)
     # a gain on the ids declares no column gradient: refused, not counted densely
     g = Graph(seq=seq, uses=seq)
     d = g.dim("d", width=1)

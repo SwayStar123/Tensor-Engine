@@ -811,6 +811,29 @@ def test_biased_token_projections_and_an_unmasked_score_table_keep_their_eps(mod
         assert rules["W"].eps == Mono.of(width="-1/2")
 
 
+@pytest.mark.parametrize("uses", [Mono(), Mono.of(seq=1)], ids=["fixed uses", "growing uses"])
+def test_windowed_position_projections_place_their_eps_on_distinct_positions(uses):
+    """A windowed score read over a position table's projections needs two keys' rows to differ: on
+    `DISTINCT_POSITIONS` where the uses fit in its rows (`LookupLaw.collision` never), placed and carried by Q and K;
+    uses outgrowing its fixed rows repeat them, so nothing places it (eps Theta(1)) and nothing is premised."""
+    from tensor_engine.assumptions import DISTINCT_POSITIONS
+    g = Graph(seq=uses, uses=uses)
+    d, head = g.dim("d", width=1), g.dim("head", base_size=4)
+    x = g.linear(g.input("ids", g.dim("rows", base_size=32), encoding="position_index"), d, "embed")
+    q, k = (g.bias(g.linear(x, head, name), name + "b") for name in ("Q", "K"))
+    scores = g.contract(q, g.rope(k, "rotated", over=head), head, "scores")
+    weights = g.softmax(g.keymask(scores, "window", "window", count=2), "probs", mask="none")
+    g.loss(g.linear(g.attend(weights, g.linear(x, head, "V"), "attended"), g.dim("classes"), "out"), CROSS_ENTROPY)
+    result = derive_for(g, ADAM)
+    rules = parameterize(result, ADAM)
+    distinct = uses == Mono()
+    for name in ("Q", "K"):
+        assert (result.params[name].eps_gradient is not None) is distinct
+        assert (DISTINCT_POSITIONS in rules[name].assumes) is distinct
+        assert rules[name].eps == (Mono.of(width=-1) if distinct else Mono())
+    assert DISTINCT_POSITIONS not in rules["V"].assumes
+
+
 def test_only_a_matching_window_selector_carries_its_support():
     g = Graph()
     d = g.dim("d")

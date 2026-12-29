@@ -44,12 +44,20 @@ from .unit_ball import UnitBall
 
 
 @dataclass(frozen=True)
+class Collision:
+    """The exponent (of the ids' size) of the chance two distinct uses of an example hold one id, None: never; and what
+    it rests on."""
+    exponent: Mono | None
+    stated: tuple[Stated, ...] = ()
+
+
+@dataclass(frozen=True)
 class LookupLaw:
-    """A column-lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the
-    input's size, the uses per example); ``collision``: the exponent (of the input's size) of the chance two distinct
-    uses hold one id, None: never; ``stated``: what they rest on, at (the ids' size, `lookup_ids`; the uses)."""
+    """A column-lookup encoding's laws at (the ids' size, `lookup_ids`; the uses per example): ``share``, the exponent
+    of the share of an example's uses holding one given id; ``collision``, two uses' (None: undetermined); ``stated``,
+    what the share rests on."""
     share: Callable[[Mono, Mono], Mono]
-    collision: Callable[[Mono], Mono | None]
+    collision: Callable[[Mono, Mono], Collision | None]
     stated: Callable[[Mono, Mono], tuple[Stated, ...]]
 
 
@@ -58,12 +66,21 @@ def _token_law(size: Mono, uses: Mono) -> tuple[Stated, ...]:
     return (FIXED_ID_LAW,) if size == ONE else (UNIFORM_GROWTH,)
 
 
+def _distinct(size: Mono, uses: Mono) -> bool | None:
+    """Whether an example's uses of a position index can hold distinct rows (`DISTINCT_POSITIONS`): not where they
+    outgrow a fixed table (they repeat, by the counts' sum); None where they outgrow growing rows, whose layout
+    (broadcast copies, wrapped or clamped ids) the graph does not record."""
+    if size == ONE:
+        return uses == ONE
+    return True if uses.le(size) else None
+
+
 def _position_share(size: Mono, uses: Mono) -> Mono:
     """A row's share c_t / U is at most 1 whatever the layout, and Theta(1) where the rows or the uses are fixed; where
-    both grow, 1 / uses on `DISTINCT_POSITIONS` (`claims.LINEAR_LOOKUP_ROWS`), which uses outgrowing the rows refute."""
+    both grow, 1 / uses on `DISTINCT_POSITIONS` (`claims.LINEAR_LOOKUP_ROWS`), refused past the rows (`_distinct`)."""
     if ONE in (size, uses):
         return ONE
-    if not uses.le(size):
+    if _distinct(size, uses) is None:
         raise DerivationError(f"a position index read by {uses} uses per example, not within its {size} rows: "
                               "positions repeat, and how (broadcast copies, wrapped or clamped ids) sets a row's share, "
                               "which the graph does not record")
@@ -74,11 +91,19 @@ def _position_law(size: Mono, uses: Mono) -> tuple[Stated, ...]:
     return () if ONE in (size, uses) else (DISTINCT_POSITIONS,)
 
 
-# the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
-# id holds 1 / size of the uses (two share it with chance 1 / size; size: the ids reached, `lookup_ids`), a position
-# index `_position_share` (positions within the rows never share one)
-LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, _token_law),
-                    POSITION_INDEX: LookupLaw(_position_share, lambda size: None, _position_law)}
+def _position_collision(size: Mono, uses: Mono) -> Collision | None:
+    """Never on `DISTINCT_POSITIONS`; Theta(1) where the uses outgrow a fixed table (the counts c_t sum to U over V
+    rows: sum c_t (c_t - 1) / (U (U - 1)) >= (U / V - 1) / (U - 1), and at most 1); undetermined past growing rows."""
+    distinct = _distinct(size, uses)
+    return None if distinct is None else Collision(None, (DISTINCT_POSITIONS,)) if distinct else Collision(ONE)
+
+
+# the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token id holds
+# 1 / size of the uses and two share it with chance 1 / size (size: the ids reached, `lookup_ids`); a position index
+# `_position_share` and `_position_collision`
+LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size,
+                                       lambda size, uses: Collision(-size, _token_law(size, uses)), _token_law),
+                    POSITION_INDEX: LookupLaw(_position_share, _position_collision, _position_law)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 

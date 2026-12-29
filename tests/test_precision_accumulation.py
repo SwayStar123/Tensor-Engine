@@ -928,8 +928,9 @@ def test_declared_lengths_and_gains():
     """Hand derivations (n: width, B: batch, G: groups, c: compression; gains at the training gradient scale):
 
     - lookup, id t's row: the output gradients at the positions holding t. A token id holds 1 / vocab of the B x uses
-      positions: K = B (uses, vocab fixed: any law held fixed, `FIXED_ID_LAW`), B seq (uses seq), B / n (vocab n:
-      `UNIFORM_GROWTH`); terms independent
+      positions, a read row at least one per example (`read_share`): K = B (uses, vocab fixed: any law held fixed,
+      `FIXED_ID_LAW`), B seq (uses seq), B (vocab n outgrowing the uses: the floor, on `UNIFORM_GROWTH`); terms
+      independent
       over batch x P_eff >= K: gain K / 2. A position index: once per sequence, K = B whatever seq, independent
       examples: B^1/2, on `DISTINCT_POSITIONS` where its rows grow with seq.
     - position_reduce over the seq positions of a graph input (no change): K = seq, independent at init
@@ -975,7 +976,7 @@ def test_declared_lengths_and_gains():
     assert sums(None, "embed", per_sequence) == {"row gradient": (b + seq, (b + seq) * half, (FIXED_ID_LAW,))}
     assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, (DISTINCT_POSITIONS,))}
     growing_vocab = derived(lookup_mlp())
-    assert sums(None, "embed", growing_vocab)["row gradient"] == (b - n, (b - n) * half, (UNIFORM_GROWTH,))
+    assert sums(None, "embed", growing_vocab)["row gradient"] == (b, b * half, (UNIFORM_GROWTH,))
     routed_graph = derived(topk_moe(True))
     assert sums(None, "expert_up", routed_graph)["input gradient"] == (n, n * half, (trained, ALIGNED_MEMBERS) + routed)
     assert sums(None, "gate", routed_graph)["input gradient"] == (Mono(), Mono(), (trained,) + routed)

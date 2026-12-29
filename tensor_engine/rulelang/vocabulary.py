@@ -64,8 +64,13 @@ def read_share(op) -> Mono:
     grows; an envelope where the two grow along different axes) and, for a position index, 1 where the size or the uses
     are fixed and 1 / uses where both grow (`DISTINCT_POSITIONS`). The rule model reads it as the op's input
     (`readShare`)."""
-    uses = sequence_uses(op)
-    share = LOOKUP_ENCODINGS[op.inputs[0].encoding].share(lookup_ids(op.inputs[0]), uses)
+    return lookup_share(op.inputs[0], sequence_uses(op))
+
+
+def lookup_share(t, uses: Mono):
+    """`read_share` of lookup input ``t`` read by ``uses`` uses per example: the share of them holding one id, at least
+    the one use reading it; what it rests on is the encoding's `LookupLaw.stated`."""
+    share = LOOKUP_ENCODINGS[t.encoding].share(lookup_ids(t), uses)
     return mono_max(LINEAR_LOOKUP_ROWS.exponent(share=share, uses=uses))
 
 
