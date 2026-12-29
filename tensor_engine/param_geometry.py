@@ -86,10 +86,10 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
 def step_positions(graph) -> frozenset[str] | None:
     """The axes the run's tokens per optimizer step grow along: every op's per-step uses (`step_uses`) without the
     feature dims a parameter is broadcast over (`Graph._parameter_uses` counts them), the graph's positions and
-    sequence. A property of the run, not of one parameter (a head after pooling sees fewer). A broadcast feature dim
-    is a feature where its axes are token axes or model axes (some parameter's dims grow along them, e.g. heads);
-    None, undecided, where one grows along neither (patches a channel MLP is broadcast over), or a use count is not
-    one scale."""
+    sequence. A property of the run, not of one parameter (a head after pooling sees fewer). A broadcast dim only a
+    parameter made (heads) carries no tokens; None, undecided, where one data can be laid out along (`_data_dims`:
+    patches a channel MLP is broadcast over) grows along an axis declared no token axis, or a use count is not one
+    scale."""
     tokens, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set()
     for op in graph.ops:
         count = op.attrs.get("uses", ONE)
@@ -99,9 +99,20 @@ def step_positions(graph) -> frozenset[str] | None:
             return None
         uses, dims = _tokens(op, graph)
         tokens |= uses.axes
-        broadcast |= {axis for dim in dims for axis in dim.size.axes}
-    model = {axis for p in graph.params.values() for dim in p.shape for axis in dim.size.axes}
-    return None if broadcast - tokens - model else frozenset(tokens)
+        broadcast |= set(dims)
+    data = _data_dims(graph)
+    return None if any(set(dim.size.axes) - tokens for dim in broadcast & data) else frozenset(tokens)
+
+
+def _data_dims(graph) -> set:
+    """The feature dims data can be laid out along: a graph input's, or one a parameter-free op makes from them (a
+    relayout of a dim it drops)."""
+    data = {dim for t in graph.tensors.values() if t.producer is None for dim in t.dims}
+    for op in graph.ops:
+        dims = {dim for t in op.inputs for dim in t.dims}
+        if op.param is None and dims & data - set(op.output.dims):
+            data |= set(op.output.dims) - dims
+    return data
 
 
 def _tokens(op, graph) -> tuple[Mono, list]:

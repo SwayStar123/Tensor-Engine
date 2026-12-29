@@ -953,15 +953,17 @@ def _constant_stream(constant: bool = True) -> Graph:
     return g
 
 
-def _moved_bias(scalar: bool = True) -> Graph:
-    """norm(Z x + b) with Z frozen at zero and b zero-init, moved at step 1: a scalar b is one value along d, which the
-    norm centres to an exact 0 (``scalar``); a vector b varies along d."""
+def _moved_bias(moved: bool = True) -> Graph:
+    """norm(Z x + b) over d, Z frozen at zero: b zero-init (``moved``), its step-1 gradient one value along d (the
+    loss reads s and n only through their mean over d, and the norm passes none), so n stays an exact 0; or drawn."""
     g = Graph()
-    x, d, out = g.input("x", g.dim("in")), g.dim("d", width=1), g.dim("out")
-    h = g.linear(x, d, "Z", zero_init=True)
+    x, p, d, out = g.input("x", g.dim("in")), g.dim("p", base_size=2), g.dim("d", width=1), g.dim("out")
+    h = g.linear(x, (p, d), "Z", zero_init=True)
     g.freeze("Z")
-    s = g.bias(h, "b", dims=() if scalar else None)
-    g.loss(g.add(g.linear(g.norm(s, "n", gain=False, kind="layer"), out, "U"), g.linear(s, out, "V"), "o"))
+    s = g.bias(h, "b", dims=(p, d), zero_init=moved)
+    n = g.norm(s, "n", gain=False, kind="layer")
+    mean = (lambda t, name: g.feature_reduce(t, (d,), (p,), name, "mean", (-1,), False))
+    g.loss(g.add(g.linear(mean(s, "ms"), out, "V"), g.linear(mean(n, "mn"), out, "U"), "o"))
     return g
 
 

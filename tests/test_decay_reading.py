@@ -275,24 +275,27 @@ def test_every_rule_carries_the_runs_tokens_per_step_not_its_own_uses():
                                                   rules["V"].step_positions)
 
 
-@pytest.mark.parametrize("case", ["patches", "mixed", "envelope"])
+@pytest.mark.parametrize("case", ["patches", "mixed", "heads", "envelope"])
 def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step_or_refuses(case):
-    """A channel bias broadcast over patches, which no parameter's dims grow along nor the graph declares positions:
-    whether they are tokens is undecided, so a Run moving them refuses; a token-mixing gain over them makes them a
-    model axis; a use count that is not one scale is undecided."""
+    """A bias broadcast over input patches the graph declares no positions: whether they are tokens is undecided (a
+    token-mixing gain over them too), so a Run moving them refuses; heads a linear makes carry no data, so no tokens;
+    a use count that is not one scale is undecided."""
     g = Graph()
     patches, c = g.dim("patches", patches=1), g.dim("c", width=1)
-    h = g.input("x", (patches, c), encoding="dense")
-    if case != "patches":
+    if case in ("heads", "envelope"):
+        h = g.linear(g.input("x", g.dim("in")), (patches, c), "W")
+    else:
+        h = g.input("x", (patches, c), encoding="dense")
+    if case == "mixed":
         h = g.gain(h, "mix", (patches, c))
     h = g.bias(h, "b", dims=(c,))
     g.loss(g.linear(g.feature_reduce(h, (patches,), (c,), "pool", "mean", (-2,), False), g.dim("out"), "V"))
     if case == "envelope":
         g.ops[-1].attrs["uses"] = mono_min([Mono.of(batch=1), Mono.of(seq=1)])
     positions = step_positions(g)
-    assert positions == ({"batch"} if case == "mixed" else None)
+    assert positions == ({"batch"} if case == "heads" else None)
     moved = executed_steps({}, {"patches": 4}, Run(Fraction(40), math.floor), positions)
-    assert (moved == (40, 40)) if case == "mixed" else "may move along ['patches']" in moved
+    assert (moved == (40, 40)) if case == "heads" else "may move along ['patches']" in moved
 
 
 def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions():
