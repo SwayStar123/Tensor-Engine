@@ -110,4 +110,61 @@ lemma Box.realize (hb : Box x l B) (h : FreeReusable U K) (hk : k < K) (n : PosP
       mul_div_cancel₀ _ (show (2:ℝ)*B ≠ 0 by positivity), he, crossCoeff]
     ring
 
+def Boxed (l B : ℝ) : ∀ {k}, Sample U K R k → Prop
+  | 0, _ => True
+  | _+1, y => Box y.prev l B ∧ Boxed l B y.prev
+
+def record (l B : ℝ) : ∀ {k}, Sample U K R k → ℕ → Slot K → ℝ
+  | 0, _, _, _ => 0
+  | j+1, y, t, w => if t = j then encode y.prev l B w else record l B y.prev t w
+
+def fitted (l B : ℝ) (x : Sample U K R k) : Param (dim K) :=
+  fun i => let t := (Fintype.equivFin (Fin K × Slot K)).symm i
+           record l B x t.1 t.2
+
+lemma Boxed.param (hb : Boxed l B x) (hl : 0 < l) (hB : 0 < B) : inside (fitted l B x) := by
+  have he (j w) : record l B x j w ∈ Set.Icc (0:ℝ) 1 := by
+    induction k with
+    | zero => exact ⟨le_rfl, zero_le_one⟩
+    | succ k ih =>
+      rw [record]
+      split
+      · exact hb.1.inside hl hB _
+      · exact ih hb.2
+  exact fun _ => he _ _
+
+lemma Boxed.realize (hb : Boxed l B x) (h : FreeReusable U K) (hk : k ≤ K) (n : PosProfile C)
+    (hB : 0 < B) : Realizes (means U n B) (scales U n l B) (fitted l B x) x := by
+  suffices hh : ∀ z : Param (dim K), (∀ (j : Fin K), j.val < k → ∀ w,
+      z (addr j w) = record l B x j w) → Realizes (means U n B) (scales U n l B) z x by
+    exact hh _ (fun j _ w => by simp [fitted, addr])
+  induction k with
+  | zero => exact fun _ _ => trivial
+  | succ k ih =>
+    intro z hz
+    obtain ⟨hc, hp⟩ := hb
+    have he (w) : z (addr ⟨k,hk⟩ w) = encode x.prev l B w := by
+      simpa only [record, ite_true] using hz ⟨k,hk⟩ (Nat.lt_succ_self k) w
+    obtain ⟨hm, hs⟩ := hc.realize h hk n hB z he
+    refine ⟨hm, hs, ih hp (Nat.le_of_succ_le hk) z (fun j hj w => ?_)⟩
+    simpa only [record, ite_eq_right hj.ne] using hz j (Nat.lt_succ_of_lt hj) w
+
+/-- All orders on the finite-width resampling law against the fully frozen
+retained-row recursion. The terminal test may use every fitted parameter. -/
+theorem fitted_tail (h : FreeReusable U K) (hk : k ≤ K) (hl : 0 < l) (hB : 0 < B)
+    {F : Row k → Jet (dim K)} (hf : Nice F) {a : C}
+    (hr : ∀ z, inside z → Reads U a (fun u => F u (base _) z)) :
+    ∃ (A : ℝ) (q : ℕ), ∀ (i : Region U K R) (η : ℝ), 0 < η → ∀ (s : ℕ) (Mo : ℝ),
+      seedLaw i k {e | let y : Sample U K R k := ⟨i,e⟩
+        let f := fun u => F u (base _) (fitted l B y)
+        Boxed l B y ∧ Safe a s q A Mo η y ∧
+          k * (2 * (η * floorScale i a)) < |emp y a f - frozen y f|} ≤
+        k * cost (dim K) s η Mo (least i) := by
+  let m : PosProfile C := ⟨fun _ => 1, fun _ => one_pos⟩
+  obtain ⟨A, q, ht⟩ := channel_tail (R := R) h hk
+    (fun j hj => channels h (hj.trans_le hk) m hl hB) hf hr
+  refine ⟨A, q, fun i η hη s Mo => (measure_mono ?_).trans (ht i η hη s Mo)⟩
+  rintro e ⟨hb, hs, he⟩
+  exact ⟨hs, _, hb.param hl hB, hb.realize h hk m hB, he⟩
+
 end TensorEngine.DyckTracking.Empirical
