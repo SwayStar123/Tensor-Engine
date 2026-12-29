@@ -10245,8 +10245,8 @@ class _Builder:
 
     def copy_extents(self, n) -> dict[int, str]:
         """Certificate for the sizes of copy / broadcast ``n`` (`COPIES`), whatever their spelling: they read no model
-        input's values (`value_free`), and with them replayed and its source sized at each step (`replays`; a source
-        the replayed sizes do not fit, e.g. literal ones, as recorded) each output axis keeps its recorded extent,
+        input's values (`value_free`), and with them replayed and its source sized at each step (`replays`), the call
+        must succeed on that source: substituting its record could hide a literal size. Each output axis keeps its extent,
         carries that of the source axis it aligns with (from the end), or follows the inputs' batch extent exactly
         (n -> 2n + 1 and n - 1) or their position extents alone. Returns the latter axes (from the end) with their
         role, "batch" or "pos", which the traced value must give them (`check_copy_roles`); refuses naming the axis
@@ -10265,15 +10265,7 @@ class _Builder:
             node, record = self.groups[n.name][k], self.records[k]
             replayed = {**record, **{self.groups[m.name][k].name: value for m, value in zip(inputs, values)}}
             operand = self.groups[source.name][k]
-            x, recorded = values[-1], record[operand.name]
-            # Among copies, only broadcasts share storage. Their non-source operands give the target
-            # (a tensor's shape, explicit extents, or -1 to keep a source extent).
-            if x.shape != recorded.shape and storages(record[node.name]) & storages(recorded):
-                request = fx.map_arg((node.args, node.kwargs), lambda m: () if m is operand else replayed[m.name])
-                target = [d for arg in torch.utils._pytree.tree_leaves(request)
-                          for d in (arg.shape if not counts and isinstance(arg, torch.Tensor) else (arg,))]
-                if any(s != 1 and d not in (-1, s) for s, d in zip(reversed(x.shape), reversed(target))):
-                    x = recorded
+            x = values[-1]
             try:
                 shape = _recorded_call(node, replayed, [operand], x).shape
             except (RuntimeError, IndexError, TypeError, ValueError) as error:

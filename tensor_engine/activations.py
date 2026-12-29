@@ -493,29 +493,33 @@ def _leaky_relu(slope: float) -> Activation:
 class _Registry(dict):
     """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
 
-    def _member(self, name: str) -> Activation | None:
+    def _selection(self, name: str) -> tuple[Parameter, float] | None:
         family, _, value = name.partition("@")
         parameter = self[family].parameter if value and family in self else None
         if parameter is None:
             return None
         v = float(value)
-        return parameter.member(v) if parameter.low < v < parameter.high else None
+        return (parameter, v) if parameter.low < v < parameter.high else None
 
     def __missing__(self, name: str) -> Activation:
-        member = self._member(name)
-        if member is None:
+        choice = self._selection(name)
+        if choice is None:
             raise KeyError(name)
-        return member
+        parameter, value = choice
+        return parameter.member(value)
 
     def probe(self, name: str) -> Activation | str:
         """A declared activation or constructed family member, otherwise the reason for refusing its key."""
         if name in self:
             return self[name]
         try:
-            member = self._member(name)
-        except ValueError as error:
+            choice = self._selection(name)
+        except ValueError as error:  # malformed numeric option
             return f"{name}: {error}"
-        return member if member is not None else f"unregistered activation {name!r}"
+        if choice is None:
+            return f"unregistered activation {name!r}"
+        parameter, value = choice
+        return parameter.member(value)
 
 
 def _parameter(fn: str, options: dict):
