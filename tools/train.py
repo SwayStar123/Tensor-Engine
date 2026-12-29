@@ -675,6 +675,7 @@ class Train:
             shutil.rmtree(out, ignore_errors=True)
             (out / "reads").mkdir(parents=True)
         self.checkout(self.tree, sha)
+        self.core(self.tree, "postmerge")    # the clean checkout removed the built core
         RUNNING.mkdir(parents=True, exist_ok=True)
         (RUNNING / sha).touch()
         env = {**self.env(self.tree), "TE_COVERAGE_MAP": str(out / "reads")}
