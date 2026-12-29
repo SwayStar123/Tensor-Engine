@@ -1,4 +1,10 @@
-"""Desiderata, their case-split enforcement, and derivation reporting."""
+"""Desiderata, their case-split enforcement, and derivation reporting.
+
+For a lower target b on a scale X, let L be the witnessed maximum and U the all-terms maximum.
+L <= X <= U under the recorded premises: L >= b suffices, U < b refutes, and the gap is open.
+Intersect over comparisons: the witness search may find a solution, but only infeasibility of the
+necessary system establishes a conflict. Upper-only terms never select a solution.
+"""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -126,6 +132,14 @@ class Desideratum:
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
     form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
+    # Additional alternatives for refutation only. Never lower bounds or used to select coefficients.
+    possible: tuple[Affine, ...] = field(default=(), repr=False)
+
+    def necessary(self) -> Desideratum:
+        """Allow every term, including upper-only paths."""
+        if not self.possible:
+            return self
+        return Desideratum("necessary", self.alternatives + self.possible, self.why)
 
     def __post_init__(self):
         if self.family not in WITNESSED:
@@ -139,7 +153,8 @@ class Desideratum:
     def mapped(self, fn: Callable, **changes) -> Desideratum:
         """This row with every alternative (and its form, so they stay derived from the witness) mapped by ``fn``."""
         form = None if self.form is None else _Mapped(self.form, fn)
-        return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form, **changes)
+        return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form,
+                       possible=tuple(map(fn, self.possible)), **changes)
 
 
 class DesiderataReport:
@@ -191,8 +206,7 @@ class DesiderataReport:
                 if r.enforced and ray not in (None, "unknown")}
 
     def unwitnessed(self) -> dict[Read, Mono]:
-        """The reads whose nondegenerate row the solver finds unmet (`unwitnessed`) on a ray, with their witnessed
-        scale: an open read met by its change is premised (`nondegenerate_read`), not violated."""
+        """The reads whose witness falls short on a ray. This alone does not establish degeneracy."""
         return {r: s for r in self.reads if (s := r.witnessed_scale(self)) is not None
                 and (ray := _vanishing_ray(s)) is not None and unwitnessed(r, self, ray)}
 
@@ -221,12 +235,12 @@ class DesiderataReport:
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
-        (``"nondegenerate"``: `unwitnessed`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
+        (``"nondegenerate"``: `degenerate`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
         ``"coupled"``: the rays where enforcement fell back to the order's solution (case split abandoned at its limit,
         or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
         desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
         self._structure()
-        found = {"nondegenerate": self.unwitnessed(),
+        found = {"nondegenerate": self.degenerate(),
                  "non_lazy": self.lazy(reported=True)}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:
@@ -418,20 +432,19 @@ def _held(entries, point) -> bool:
 
 
 def unwitnessed(read: Read, d, weights: dict[str, Fraction]) -> Fired:
-    """Whether the enforced ``read``'s nondegenerate row is unmet along ``weights``: its witnessed alternatives
-    (`Read.witnessed_scale`) vanish there; one with none violates nothing."""
+    """Whether an enforced read has a witness but that witness vanishes along ``weights``."""
     return read.enforced and (s := read.witnessed_scale(d)) is not None and s.at(weights) < 0
 
 
-def violates(d, a, weights: dict[str, Fraction]) -> tuple[str, ...]:
-    """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` (its `reads`, `exempt` and
-    `attained_compared` set) violates along ``weights`` (axis -> rate): `Derivation.degenerate` and `lazy` read exactly
-    on those axes' exponents."""
+def violates(d, a, weights: dict[str, Fraction], seek_witness: bool = False) -> tuple[str, ...]:
+    """Failures at the upper bound. With ``seek_witness``, also return shortages worth a witness search."""
     def lazy() -> bool:
-        return bool(d.lazy(weights, reported=True))
+        return any(d._lazy_change(t.name, weights, attained=seek_witness and t.name in d.attained_compared,
+                                  reported=True) for t in d._learning())
 
     def degenerate() -> bool:
-        return any(unwitnessed(r, d, weights) for r in d.reads)
+        return any(r.enforced and (r.scale(d).at(weights) < 0 or seek_witness and unwitnessed(r, d, weights))
+                   for r in d.reads)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())

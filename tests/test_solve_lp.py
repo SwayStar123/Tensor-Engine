@@ -432,7 +432,8 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
-                     conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
+                     conflicts=conflicts, describe=lambda error, w, pinned, point: (
+                         solve._conflict(error, "") if infeasible else solve._still_violates(error)))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}
@@ -589,7 +590,7 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
         return solve.Derivation(g, assumptions, {"weight": SimpleNamespace(mu=scales["weight"].mu, grad=Mono())},
                                 {}, {}, {}, {})
 
-    def violates(d, assumptions, weights):
+    def violates(d, assumptions, weights, seek_witness=False):
         rates = getattr(d.graph, "rates", weights)
         value = d.params["weight"].mu.get(next(iter(weights)))
         return ("non_lazy",) if all(value > -bound.at(rates) for bound in bounds) else ()

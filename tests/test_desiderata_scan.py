@@ -58,6 +58,15 @@ CONFLICT_ROWS = {
             f"term of Dlocal[drop]; {GROWN}, with desiderata: ln's own change is not below its init scale, under the "
             "pinned values of sigma[W_down], sigma[W_up], sigma[ln]"),
     },
+    # A coherent sum of L writes at L^-1/2 caps W's update at L^-1/2, below its imposed unit scale.
+    "prenorm_tanh_stack": {
+        "depth=1": (
+            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: residual op 'res' "
+            "has imposed scale on input 1 (parameter 'W'); W's own change is not below its init scale"),
+        "depth=1, width=1": (
+            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: W's own change is "
+            "not below its init scale, under the pinned values of sigma[W]"),
+    },
 }
 CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
              for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS}
@@ -70,4 +79,7 @@ def test_shipped_derivation_desiderata_outcomes_are_stable():
     expected = {label: {"enforced": {}, "coupled_unmet": {}, "conflicts": {}} for label in EXPECTED_LABELS}
     for label, rays in CONFLICTS.items():
         expected[label]["conflicts"] = rays
+    # Both tied uses have witnessed updates at sigma_W = n^-1, but not at the order's n^-1/2.
+    for optimizer in OPTIMIZERS:
+        expected[f"model_zoo/tied_roundtrip/{optimizer}"]["enforced"] = {"non_lazy": ("width",)}
     assert outcomes == expected

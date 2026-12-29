@@ -112,7 +112,7 @@ from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidation
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         normal, search_steps_remaining, sweeping, unswept, vanishes_where_grows, witness)
-from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
+from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run, unmarked
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
@@ -302,6 +302,12 @@ class Build:
     def splits(self) -> tuple[Desideratum, ...]:
         """What the desiderata solve adds to make them exact (`_term_splits`)."""
         return _term_splits(self.desiderata, self.terms, self.frozen_terms, self.pieces, self.held)
+
+    @cached_property
+    def necessary(self) -> tuple[Desideratum, ...]:
+        """For refutation only. Widen before pruning: a stronger witness may no longer imply its neighbour."""
+        rows = _pruned([d.necessary() for d in self.pruning.before]).after
+        return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held)
 
     @property
     def frozen_splits(self) -> tuple[Desideratum, ...]:
@@ -780,20 +786,19 @@ class Derivation(DesiderataReport):
     def _lazy_change(self, name: str, weights: dict[str, Fraction] | None = None, attained: bool = False,
                      reported: bool = False) -> Annotated[tuple[Mono | None, ...], Record]:
         """``(change,)``: the change ``name``'s non-lazy comparison finds below its natural scale (None: no such
-        change), else ``()``. Every tensor's whole change, an upper bound, is read; then an `attained_compared` tensor
-        (any tensor, with ``attained``) as its row reads it: its attained own channels' change, else its attained
-        inherited change, times its own budget (`_own_budget`); any other its own channels' part times that budget.
+        change), else ``()``. Compare the whole change, then the own channels with their budget. Only an upper
+        bound below the target proves laziness. With ``attained`` also check the witness, to identify open rows.
         ``reported``: an `exempt` tensor's whole change alone (exemption waives the part's comparison, never a proved
         laziness). ``weights``: along that ray (axis -> rate), not on every axis."""
         if self.delta[name] is None:
             return ()   # a function of the inputs only: no parameter can change it
         budget = self._own_budget(name)
         pairs = [(self.delta[name], ONE)]
-        if attained or name in self.attained_compared:
+        if self.own[name] is not None:
+            pairs.append((self.own[name], budget))
+        if attained:
             own = self.attained_own.get(name)
             pairs.append((self.attained_delta.get(name) if own is None else own, budget))
-        elif self.own[name] is not None:
-            pairs.append((self.own[name], budget))
         if reported and name in self.exempt:
             pairs = pairs[:1]
         natural = self.forward[name]
@@ -1765,12 +1770,16 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     """State each member that did not fail on the derivation and the rules its family moved. Failures are not premises.
     Every such member is stated, attained or open alike: an attained reading still relies on absorption being complete
     (`absorption`), so a member's premise depends on nothing but its own verdict."""
+    def resting(premise):
+        return replace(premise, reasons=(*premise.reasons, f"{premise.name}: open, rests on unwitnessed terms"))
+
     def member(r):
         return nondegenerate_read(r.tensor, r.op, r.input_index, r.what)
 
     for family in d.assumptions.desiderata:
         if family == "non_lazy":
-            members = [non_lazy_tensor(t.name) for t in d._learning() if d.delta[t.name] is not None]
+            members = [resting(non_lazy_tensor(t.name)) if d._lazy_change(t.name, attained=True)
+                       else non_lazy_tensor(t.name) for t in d._learning() if d.delta[t.name] is not None]
             failed = {non_lazy_tensor(t).name: t for t in d.lazy()}
             for op in graph.ops:
                 if op.attrs.get("silent"):
@@ -1778,8 +1787,10 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
                     failed[non_lazy_tensor(t).name] = f"{t} (absorbs every change)"
         else:
             reads = [r for r in d.reads if r.enforced]
-            members = [member(r) for r in reads]
-            failed = {member(r).name: f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
+            regimes = d.regimes()
+            members = [resting(member(r)) if regimes[r] == "unknown" else member(r) for r in reads]
+            failed = {member(r).name: f"{r.tensor} (read by {r.op})" for r in reads
+                      if regimes[r] not in (None, "unknown")}
         items = tuple(dict.fromkeys(s for s in members if s.name not in failed))
         d.stated += items
         for name in d.bound.get(family, ()):
@@ -1998,6 +2009,14 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     known = _Recorded(known)
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
+
+    def compare(family, why, offset, witness, whole):
+        # The lower replay can substitute attained input variables, not just remove alternatives.
+        alternatives = tuple(offset - t for t in witness.terms)
+        seen = set(witness.terms)
+        possible = tuple(offset - t for t in dict.fromkeys(whole) if t not in seen)
+        desiderata.append(Desideratum(family, alternatives, why, witness=witness, form=Below(offset), possible=possible))
+
     imposed: list[tuple[frozenset[str], Desideratum]] = []
     reads: list[Read] = []
     exempt: list[str] = []
@@ -2195,8 +2214,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 reads.append(read)
                 witness = lower(forward_scale + change_scale, why)
                 if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
-                    desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                                  why, witness=witness, form=Below(Affine(-gain))))
+                    compare("nondegenerate", why, Affine(-gain), witness, map(unmarked, forward_scale + change_scale))
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
@@ -2215,8 +2233,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             reads.append(read)
             witness = lower(forward_scale + change_scale, why)
             if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
-                desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                              why, witness=witness, form=Below(Affine(-gain))))
+                visible = change_terms_of[t] if read.change_seen else []
+                compare("nondegenerate", why, Affine(-gain), witness, [*map(unmarked, forward_scale), *visible])
         for read in primitives.of(op).regime_reads(op):
             if read.ratio_of is not None:
                 t = read.ratio_of
@@ -2288,8 +2306,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
             for f in init if own else ():
-                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - budget - o for o in own.terms), why,
-                                              witness=own, form=Below(Affine(ONE) + f - budget)))
+                possible = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or (
+                    at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN])
+                compare("non_lazy", why, Affine(ONE) + f - budget, own, possible)
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -6661,13 +6680,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         return d
 
     def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
-        return _violates(structured(d), assumptions, weights)
+        return _violates(structured(d), assumptions, weights, True)
 
-    # The desiderata bind only where the pure order violates one (checked exactly on the evaluated solution, per axis).
-    # Such an axis is solved again with them (`desiderata.enforce`), and the new solution kept only if it satisfies them exactly
-    # (a relaxation's maximum need not): so a derivation the order already makes nondegenerate and non-lazy is the
-    # order's, unchanged, and where nothing better is found the order's solution stays and `Derivation.unmet` says
-    # which desideratum it violates.
+    # Prefer a witnessed solution if there is one. When the search fails, keep the order solution and
+    # distinguish an open witness from a genuine violation (`failure`, `_decide_desiderata`).
     mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
     final: list[Build] = []      # the desiderata build: made by the first desiderata solve, else for the report
 
@@ -6685,19 +6701,47 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         rows and stability): what a desiderata solve asks."""
         return desiderata_build().desiderata + desiderata_build().splits
 
-    def conflict(error: Infeasible, axis) -> DesiderataConflict:
+    def failure(error: Infeasible | tuple, axis, pinned, point) -> DesiderataConflict | str | None:
+        """Failure of the witness search (infeasible or failed exact check). Only the necessary system can refute."""
+        weights = {axis if isinstance(axis, str) else "t": Fraction(1)}
+        if point is not None and not _violates(point, assumptions, weights):
+            return None     # the order point itself meets every upper bound; state its open members
+        if not isinstance(error, Infeasible):
+            return _still_violates(error)
         requested = stability + mandatory(axis) + enforced()
+        core = error.conflict
+        if any(d.possible for d in (requested if core is None else core.desiderata)):
+            requested = stability + mandatory(axis) + desiderata_build().necessary
+            since_check = _Since()
+            try:
+                _solve_axis_unlogged(rows, variables, [], axis, pinned, requested)
+            except Infeasible as refuted:
+                error = refuted
+            except CaseSplitLimitError as limit:
+                return f"order solution kept: {limit}{NOT_SHOWN}"
+            else:
+                since_check.keep((lambda c: False, lambda r: False))
+                return f"order solution kept: only the witnessed alternatives conflict{NOT_SHOWN}"
         return _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
 
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}
-    # axis -> (its pins, its order, its rules) when the order violated one; `solved` can drop streams from the order
-    order_points: dict[str, tuple[dict, tuple, dict]] = {}
+    # axis -> (pins, order, rules, evaluated point) where the order missed a witness
+    order_points: dict[str, tuple[dict, tuple, dict, Derivation]] = {}
     # axis -> by desideratum, the rule variables an order-choice probe on it moved by meeting it (`probe`)
     probe_bound: dict[str, dict[str, set[Var]]] = {}
 
     def requested(axis) -> tuple[Desideratum, ...]:
         return stability + mandatory(axis) + (enforced() if mode[axis] == "enforced" else ())
+
+    def rejected(axis, error):
+        pinned = pins(axis)
+        previous, _, _, point = order_points[axis]
+        result = failure(error, axis, pinned, point if previous == pinned else None)
+        if isinstance(result, DesiderataConflict):
+            conflicts[axis] = result
+        elif result:
+            abandoned[axis] = result
 
     def attempt(axis) -> dict[Var, Fraction]:
         try:
@@ -6715,7 +6759,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             if isinstance(error, (CaseSplitLimitError, Unbounded)):
                 abandoned[axis] = f"order solution kept: {error}{NOT_SHOWN}"
             else:
-                conflicts[axis] = conflict(error, axis)
+                rejected(axis, error)
             return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
@@ -6741,10 +6785,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             failing = violated(derivation, {axis: Fraction(1)}) if mode[axis] != "rejected" else ()
             if failing:
                 if mode[axis] == "enforced":
-                    abandoned[axis] = _still_violates(failing)
+                    rejected(axis, failing)
                 else:           # the order's point, which the desiderata's bind is read against (`bound_on`)
                     order_points[axis] = (pins(axis), tuple(order),
-                                          {v: values[v][axis] for v in order if v.kind in RULE_KINDS})
+                                          {v: values[v][axis] for v in order if v.kind in RULE_KINDS}, derivation)
                 mode[axis] = "enforced" if mode[axis] == "order" else "rejected"
                 lowered = True
         for v in [v for v in order if v.kind in ("S", "Sprop")]:
@@ -6925,7 +6969,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     envelopes, sampled, unchecked, floated, face_readings = _couplings(
         graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
-        conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits, bound=derivation.ray_binding,
+        conflicts=derivation.desiderata_conflicts, describe=failure, held=hold_inits, bound=derivation.ray_binding,
         limits=limits)
     derivation.floated_inits = tuple(floated)
     derivation.face_readings = face_readings
@@ -7247,13 +7291,17 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                             records.append((frozenset(a for a, x in w.items() if x), hold, (ray, w, enforced, found)))
                     solution, d = enforced, e
                 else:
-                    fallback = _still_violates(failing)
+                    fallback = describe(failing, w, pins(w, hold), d)
             except CertificateValidationError:
                 raise
             except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
                 if isinstance(error, Infeasible):
                     if record and conflicts is not None:
-                        conflicts[ray] = describe(error, w)
+                        result = describe(error, w, pins(w, hold), d)
+                        if isinstance(result, DesiderataConflict):
+                            conflicts[ray] = result
+                        else:
+                            fallback = result
                 else:
                     fallback = f"order solution kept: {_reason(error)}{NOT_SHOWN}"
             if record and fallback is not None and unmet is not None:

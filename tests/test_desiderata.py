@@ -310,7 +310,7 @@ def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     """The audit distinguishes reads whose every trained-scale bound vanishes from reads that vanish only at init (the
     attained Theta(1) update makes them nondegenerate). W_h1's input silu(h0) vanishes at init and its Theta(1) change
     is only silu's Lipschitz bound (`SILU_CHANGE`): W_h1's attained change, its update on that vanishing init, stays
-    below Theta(1), so its read is unknown and fails the desideratum at its attained scale; with that row exempted it
+    below Theta(1), so its read is open, not a failure; with that row exempted it
     is nondegenerate. The layers' grown parts are read attained on their input's change (`ALIGNED_ON_CHANGE`) to
     isolate silu's row."""
     _exempt(monkeypatch, ALIGNED_ON_CHANGE)
@@ -331,7 +331,8 @@ def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     assert regimes == {("h0", "W_in"): None, ("h1", "W_h1"): "unknown"}
     (read,) = [read for read in d.reads if read.op == "h1"]
     assert d.delta["W_h1"] == Mono() and not Mono().le(d.attained_delta["W_h1"])
-    assert d.unmet() == {"nondegenerate": {read: mono_max([d.forward["W_h1"], d.attained_delta["W_h1"]])}}
+    assert d.unwitnessed() == {read: mono_max([d.forward["W_h1"], d.attained_delta["W_h1"]])}
+    assert d.unmet() == {}
     assert derive_for(g, ADAM).degenerate() == {}
     _exempt(monkeypatch, SILU_CHANGE)
     d, regimes = audit()
@@ -400,10 +401,12 @@ def test_a_forced_laziness_is_derived_and_reported():
 
 @pytest.mark.parametrize("optimizer", [DUAL, ADAM], ids=["dual", "adam"])
 def test_the_tied_uses_non_laziness_sets_the_tied_init(optimizer):
-    """tied_roundtrip's W: the order's n^-1/2 init leaves its tied uses Wt and Wf lazy along width (their attained
+    """tied_roundtrip's W: the order's n^-1/2 init leaves its tied uses Wt and Wf open along width (their attained
     changes n^-1, n^-1/2 below their init scale), so the non-lazy desideratum is enforced there and W's init is n^-1."""
     off = derive_for(tied_roundtrip(), optimizer, OFF)
-    assert off.params["W"].sigma == Mono.of(width=F(-1, 2)) and set(off.lazy()) == {"Wt", "Wf"}
+    assert off.params["W"].sigma == Mono.of(width=F(-1, 2)) and not off.lazy()
+    assert {t: c for t in off.attained_compared if (c := off._lazy_change(t, attained=True))} == {
+        "Wt": (Mono.of(width=-1),), "Wf": (Mono.of(width="-1/2"),)}
     d = derive_for(tied_roundtrip(), optimizer)
     assert d.enforced == {"non_lazy": ("width",)} and d.lazy() == {} and d.unmet() == {}
     assert parameterize(d, optimizer)["W"].init_std == Mono.of(width=-1)
@@ -414,7 +417,7 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     """muP's vanishing initial logits have a Theta(1) change under the stated update alignment, driven by W_q / W_k's
     gradients, whose mean terms (`SCORE_GRADIENT_ROWS`) are attained under the alignment their rules state
     (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read rests on
-    its vanishing init alone and its desideratum conflicts with stability; the rules are the order's either way."""
+    its vanishing init alone. The total update can still reach one; the rules are the order's either way."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
     assert d.delta["scores0"] == Mono() and d.enforced == {} and d.unmet() == {}
@@ -426,11 +429,46 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
         monkeypatch.setitem(positivity.ATTAINS, key, "upper_only: the mean term read without its alignment")
     d = derive_for(transformer(), optimizer)
     assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
-    unmet = d.unmet()
-    assert set(unmet) == {"conflict", "nondegenerate"}
-    assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
-        (name, False, d.forward[name]) for name in ("scores0", "scores1")}
+    assert not d.unmet()
+    assert {(read.tensor, read.change is not None, scale, read.scale(d)) for read, scale in d.unwitnessed().items()} == {
+        (name, False, d.forward[name], ONE) for name in ("scores0", "scores1")}
+    assert {s.at[0] for s in d.stated if s.family == "nondegenerate read" and "unwitnessed" in s.line} == {
+        "scores0", "scores1"}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+
+
+@pytest.mark.parametrize("gain", [ONE, Mono.of(width=-1)])
+def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch):
+    """The map's n^-1 init witnesses only gain/n. Its unit update passes through a Lipschitz bound, so the read
+    might reach gain. At unit gain this is open; after division by n even the upper bound cannot reach one."""
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in")), g.dim("n", width=1), "map")
+    t = g.scale(g.act(x, "silu", "smooth"), gain, "scaled")
+    g.loss(g.linear(g.act(t, "tanh", "read"), g.dim("out"), "out"))
+    small = Mono.of(width=-1)
+    d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)), init={"map": small})
+    read, = [r for r in d.reads if r.op == "read"]
+    assert (d.params["map"].sigma, d.params["map"].mu) == (small, ONE)
+    assert (read.attained_scale(d), read.scale(d)) == (small + gain, gain)
+    premise = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what)
+    if gain == ONE:
+        assert d.regimes()[read] == "unknown" and not d.unmet() and not d.enforced
+        assert not desiderata_module.violates(d, d.assumptions, {"width": F(1)})
+        stated, = [s for s in d.stated if s.name == premise.name]
+        assert "unwitnessed" in stated.line and premise.name not in _decisions(d)
+    else:
+        assert d.unmet()["nondegenerate"] == {read: gain}
+        assert _decisions(d)[premise.name].outcome is Decision.FAILED
+        conflict = d.desiderata_conflicts["width=1"].conflict
+        assert "smooth changes by O(1) per step" in conflict.rows
+        assert any("scaled" in item.why and "read" in item.why for item in conflict.desiderata)
+
+    from tensor_engine import core
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(solve.CoreUnavailableWarning):
+        fallback = derive_for(g, ADAM, d.assumptions, init={"map": small})
+    assert core.UNAVAILABLE in fallback.stated and _same_rules(d, fallback)
+    assert fallback.unmet() == d.unmet() and _decisions(fallback) == _decisions(d)
 
 
 def test_an_open_read_is_premised_not_violated():
@@ -443,10 +481,10 @@ def test_an_open_read_is_premised_not_violated():
     assert read.change_open and d.regimes()[read] == "unknown"
     assert "scores (read by probs)" in _listed(d, "nondegenerate read")[0]
     assert d.unmet() == {} and not desiderata_module.unwitnessed(read, d, {"width": Fraction(1)})
-    shut = replace(read, change_open=False)         # the solver's check and `unmet` agree on the same read
+    shut = replace(read, change_open=False)         # its witness fails, not the upper comparison
     assert desiderata_module.unwitnessed(shut, d, {"width": Fraction(1)})
     with mock.patch.object(d, "reads", [shut]):
-        assert set(d.unmet()["nondegenerate"]) == {shut}
+        assert set(d.unwitnessed()) == {shut} and not d.unmet()
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
@@ -642,21 +680,24 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
     ]
     assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
-    # the canonical conflict: the scores read against the q / k norms' exchange midpoint; W_v's non-laziness has no
-    # desideratum (`PROPAGATION_ROWS`: W_v is exempt)
+    # The midpoint excludes the scores' *init* witness (checked below), not all their changes. Even allowing
+    # those, non-lazy unit probabilities would produce L coherent writes at L^-1/2: a genuine conflict.
     every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
                   "infeasible; conflicting ")
-    read = "scores is Theta(1) in training (read by probs)"
+    chain = ("rows: term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is O(1) per step; "
+             "term of F[W_v]; term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; "
+             "term of Dlocal[W_o]; term of Dlocal[res_attn_norm]; grown-map change of stream stream, "
+             "with desiderata: saturated change of res_attn_norm; ")
+    imposed = "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')"
+    update = "probs's own change is not below its init scale"
     assert set(derived.unmet()["conflict"]) == {"depth=1", "depth=1, width=1"}
     assert derived.unmet()["conflict"]["depth=1, width=1"] == (
-        f"{CONFLICT} ({every_case}desiderata: {read}, under the pinned values of alpha[scores], sigma[k_norm], "
-        "sigma[q_norm])")
+        f"{CONFLICT} ({every_case}{chain}{update}, under the pinned values of sigma[step_attn])")
     assert derived.unmet()["conflict"]["depth=1"] == str(derived.desiderata_conflicts["depth=1"]) == (
-        f"{CONFLICT} ({every_case}rows: term of F[k_norm]; k_norm is O(1) at init; the exchange of k_norm, q_norm at "
-        f"its midpoint, with desiderata: {read}, under the pinned values of alpha[scores])")
-    recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
-    assert {item.why for item in recorded.desiderata} == {read}
-    assert "the exchange of k_norm, q_norm at its midpoint" in recorded.rows
+        f"{CONFLICT} ({every_case}{chain}{imposed}; {update})")
+    recorded = derived.desiderata_conflicts["depth=1"].conflict
+    assert {item.why for item in recorded.desiderata} == {"saturated change of res_attn_norm", imposed, update}
+    assert "grown-map change of stream stream" in recorded.rows
     assert "W_v" in derived.exempt
     assert not any(CONFLICT in issue for issue in derived.issues)
 
