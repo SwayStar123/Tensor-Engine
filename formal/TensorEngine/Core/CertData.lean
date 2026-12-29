@@ -898,10 +898,23 @@ def why : List String → Except String Why
 def names (s : String) : Except String (List String) :=
   if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
 
-/-- Unprojected size or ray: decode axis names only after splitting the monomial. -/
+/-- Unprojected size or ray. Decode after splitting and add all contributions, even repeated axes
+    (`Mono.at`); parsing the whole string with `parseMono` would keep only the last power. -/
 def rawMono (s : String) : Except String Exp := do
-  let pairs ← (← Protocol.parseMono s).mapM fun (a, q) => do pure (← Protocol.pctDecode a, q)
-  pure (Exp.normalize pairs)
+  let parts ← (s.splitOn ",").mapM Protocol.parseMono
+  let pairs ← parts.flatten.mapM fun (a, q) => do pure (← Protocol.pctDecode a, q)
+  pure (pairs.foldl (fun e p => Exp.add e [p]) [])
+
+/-- A plain count or a dimension reference with its local and executor-registered scale and base.
+    An unknown scale, missing registration, or disagreement is not a size. -/
+def boundSize (s : String) : Option (Option String × Exp) := do
+  match s.splitOn "~" with
+  | [m] => return (none, ← (rawMono m).toOption)
+  | [name, m, base, reg, regBase] =>
+    let e ← (rawMono reg).toOption
+    guard (base == regBase && (rawMono m).toOption == some e)
+    return (some (← (Protocol.pctDecode name).toOption), e)
+  | _ => none
 
 /-- Compare the monomial slots of `Protocol.opInfo` and `Protocol.assumptions` modulo projection onto an axis.
     Names, flags, exact-rank markers and the structure of lists must still match. -/
@@ -1053,11 +1066,13 @@ def line (c : Cert) (l : String) : Except String Cert := do
     if (← nat i) != c.ops.length then throw s!"op {i} out of order"
     pure { c with graph := c.graph ++ [l], ops := c.ops ++ [← gop fs] }
   | "counts" :: batch :: seq :: pos :: uses :: n :: rest => do
+    if c.counts.isSome || n.toNat? != some rest.length then
+      return { c with graph := c.graph ++ [l], counts := some [("duplicate or malformed graph counts", none)] }
     let fields := [("batch", batch), ("sequence", seq), ("effective positions", pos), ("uses", uses)] ++
       Protocol.parseFields rest
     let counts ← fields.mapM fun (name, value) => do
-      pure (← Protocol.pctDecode name, (rawMono value).toOption)
-    pure { c with graph := c.graph ++ [l], counts := if n.toNat? == some rest.length then some counts else none }
+      pure (← Protocol.pctDecode name, (boundSize value).map Prod.snd)
+    pure { c with graph := c.graph ++ [l], counts := some counts }
   | "stream" :: start :: output :: own :: block :: size => do
     let carry : Dependence.Carry :=
       ⟨← Protocol.pctDecode start, ← Protocol.pctDecode output, ← names own, ← names block,

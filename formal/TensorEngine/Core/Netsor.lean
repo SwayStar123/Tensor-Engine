@@ -133,7 +133,7 @@ def Prog.initIndexed (p : Prog) := p.initRoots.val
 
 /-- A monomial's exponent along the certificate's axis; none if it grows along another key. -/
 def along (c : Cert) (e : Exp) : Option Rat :=
-  if e.all fun (k, _) => k == c.axis then some ((e.filter (·.1 == c.axis)).foldl (· + ·.2) 0) else none
+  if e.all fun (k, _) => k == c.axis then some (Structure.rate [(c.axis, 1)] e) else none
 
 /-- A size field's exponent along the axis. -/
 def size (c : Cert) (g : GOp) (key : String) : Except Refusal Rat := do

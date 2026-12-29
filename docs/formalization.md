@@ -1542,10 +1542,12 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] MLP at init, single fixed input, Gaussian weights, no biases, one σ: ms(h^l) → q_l and (1/n)Σψ(h^l_i) →
   E ψ(√q_l Z) in probability as n → ∞, for continuous polynomially bounded φ, ψ (`mlp_gaussian_process_limit`;
   diagonal kernel only; rates: see L4 — rates); exponent reading = `linear_init_forward` iterated (GP init keeps Θ(1))
-- [x] `Netsor.compile_width`: the term compiler's forward and VJP equations, and rate one for width labels,
-  zero for every other label and count on the solve ray. This fixes growth, not base lengths: the equations
-  are still for one example at one position. `compile_positionLocal` also requires a proved singleton
-  for any batch or position label summed by a reduction, contraction or broadcast VJP into a tensor.
+- [x] `Netsor.compile_width` guards the bound label, loop and count data on the solve ray. In the forward
+  and VJP environments, rate-one labels have extent n and rate-zero labels have unchanged extent
+  (`compile_ext`). These are still one-example, one-position equations, not full fixed-batch reductions.
+  `compile_positionLocal` requires a proved singleton for any batch or position label summed by a
+  reduction, contraction or broadcast VJP into a tensor. `compile_domains` also requires the retained
+  batch and position labels to have matching physical domains across tensor operands.
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
   ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
   `limitOps_sound`, `limitOps_gauge` and `limitOps_modelAt` cover the marked forward row and its matrix slot.

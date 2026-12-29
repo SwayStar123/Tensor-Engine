@@ -1002,8 +1002,66 @@ def _refused_size(report, size):
 
 
 @needs_core
-@pytest.mark.parametrize("scale", [Mono.of(width=1), Mono.from_dict({"width": 1, "z:1,width:0,a": 1}), None],
-                         ids=["opposite-rates", "axis-separators", "missing"])
+def test_width_limit_checks_the_executor_dimension_after_projection():
+    from copy import copy
+    from tensor_engine.torch_model import Shape
+
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.input("x", copy(g.dim("in", vocab=1)))
+    for i in range(2):
+        x = g.act(g.bias(g.linear(x, d, f"W{i}"), f"b{i}"), "relu")
+    g.loss(g.linear(x, g.dim("out"), "head"), CROSS_ENTROPY)
+    g = g.along({"width": 1, "vocab": 1})
+    source, = g.tensors["x"].dims
+    assert Shape({"in": 3}, {"t": 4}, {}).dim_size(g, source) == 12
+    assert source.size.at({"t": 4}) == 0
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    _refused_size(report, "W0")
+
+
+@needs_core
+def test_width_limit_does_not_replace_an_explicit_extent_with_a_count(monkeypatch):
+    from tensor_engine import primitives
+    from tensor_engine.defn import term
+    from tensor_engine.defn.run import interpret
+
+    g = M.mlp()
+    first = g.tensors["W_in"].producer
+    rule = primitives.of(first)
+    original = rule.defn
+    b = term.Label("extra", term.BATCH, count=Mono(), extent=("add", g.dims["hidden"], 1))
+    copies = term.red("sum", (b,), term.Const((b,), 1))
+    for n in (4, 8):
+        ctx = SimpleNamespace(dtype=None, size=lambda _: n)
+        assert interpret(term.Defn(copies), first, [], None, ctx).item() == n + 1
+
+    def scaled(op):
+        d = original(op)
+        if op.output.name != "W_in":
+            return d
+        out = term.co("mul", d.out, copies)
+        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(rule, "defn", scaled)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    _refused_size(report, "extra")
+
+
+@needs_core
+def test_width_limit_rejects_an_independent_growing_replay_size():
+    _, e = _emitted()
+    changed = _with_fields(e.text.splitlines(), "W_h1", rows="width:1")
+    report, = certificate.check([certificate.rebound(e, changed)])
+    _refused_size(report, "rows")
+
+
+@needs_core
+@pytest.mark.parametrize("scale", [Mono.of(width=1), Mono.from_dict({"width": 1, "z:1,width:0,a": 1}),
+                                  Mono((("width", Fraction(1)), ("width", Fraction(0)))), None],
+                         ids=["opposite-rates", "axis-separators", "duplicate-power", "missing"])
 def test_width_limit_requires_the_traced_position_count(scale):
     g = M.mlp()
     if scale is None:
@@ -1041,9 +1099,9 @@ def test_width_limit_needs_the_actual_loop_count_even_on_a_joint_solve():
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
                for e, r in zip(emitted, certificate.check(emitted), strict=True)}
-    _refused_size(reports["axis ray layers:1,width:1"], "stack loop")
-    assert "grows" in reports["axis layers"].limit["forward"][2]
-    assert "repeated block" in reports["axis width"].limit["forward"][2]
+    for axis in ("axis layers", "axis ray layers:1,width:1"):
+        _refused_size(reports[axis], "stack")
+        assert reports[axis].limit != reports["axis width"].limit
 
 
 @needs_core

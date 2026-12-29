@@ -9,7 +9,8 @@
    which the proofs read; the program's shape checks
    (`Prog.shaped`, `Prog.steps`) follow. Trusted op fields besides the term: `law` (a parameter's start: `zero`,
    `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `vd` (each term label's size), and `lossLaw`,
-   `lossDim` (`lossLaw`), and `vl` (input physical layouts). Proofs: `Proofs/Core/NetsorProg.lean`,
+   `lossDim` (`lossLaw`), `vs` (replay shape factors) and `vl` (physical layouts of inputs).
+   Proofs: `Proofs/Core/NetsorProg.lean`,
    `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
 import TensorEngine.Core.NetsorIntern
 
@@ -27,9 +28,14 @@ def termOf (g : GOp) : Option Valued :=
     | _ => none
   | .error _ => none
 
-/-- Unprojected sizes in term label order. An absent or malformed size stays unknown. -/
-def labelSizes (g : GOp) : Array (Option Exp) :=
-  ((Protocol.str g.fields "vd" "-").splitOn ";").toArray.map fun s => (rawMono s).toOption
+/-- Unprojected sizes in label order. A dimension in the term must have the corresponding
+    registered binding, not merely a monomial of the same growth. -/
+def labelSizes (g : GOp) (t : Valued) : Array (Option Exp) :=
+  ((Protocol.str g.fields "vd" "-").splitOn ";").toArray.mapIdx fun i s => do
+    let (d, e) ← boundSize s
+    if let .dim name := (labelOf t.term i).extent then
+      guard (d.isSome && d == (Protocol.pctDecode name).toOption)
+    return e
 
 /-- The selected example and position (`unit`), the growing feature dimension (`width`),
     a selected input or loss feature (`fixed`), or an internal finite family of scalars (`band`). -/
@@ -40,7 +46,7 @@ deriving DecidableEq, Repr
 /-- Select a candidate width from rate-one feature dimensions. Only `widthOnly` checks the other sizes. -/
 def widthDim (c : Cert) : Option String :=
   c.ops.findSome? fun g => (termOf g).bind fun t =>
-    let sizes := labelSizes g
+    let sizes := labelSizes g t
     (List.range t.term.labels.size).findSome? fun l =>
       let lab := labelOf t.term l
       match lab.sort, lab.extent, sizes.getD l none with
@@ -68,7 +74,7 @@ abbrev Axes := GOp → Valued → Prepared (Nat → Option Ax)
 def labelTable (c : Cert) (D : String) (made frontier : String → Bool) (g : GOp) (t : Valued) :
     Prepared (Nat → Option Ax) :=
   let edges := boundary made (g.loss || frontier g.out) g t
-  let sizes := labelSizes g
+  let sizes := labelSizes g t
   let roles := t.term.labels.mapIdx fun l lab =>
     let edge := edges[l]?.getD false
     let r := (sizes.getD l none).map (Structure.rate c.weights)
@@ -89,13 +95,43 @@ def axes (c : Cert) (D : String) : Prepared Axes :=
 
 abbrev axOf (c : Cert) (g : GOp) (D : String) (t : Valued) := ((axes c D).read g t).read
 
-/-- Count declarations in the rule replay, already projected onto `c.axis`. Descriptions are
-    for diagnostics only; no key of the ray determines which sizes to check. -/
+/-- All optional exponent fields of `OpInfo` except the shape product `over` below.
+    In the rule protocol `_` means no declaration, not an unknown count as in `vd`. -/
 def replayCounts (op : OpInfo) : List (String × Exp) :=
   [("positions", op.positions), ("action positions", op.actionPositions),
    ("backward action positions", op.backwardActionPositions), ("depth", op.depth),
-   ("stack depth", op.stackDepth), ("keys", op.keys), ("queries", op.queries), ("group", op.group)].filterMap
-    fun (name, e) => e.map (name, ·)
+   ("stack depth", op.stackDepth), ("keys", op.keys), ("queries", op.queries), ("group", op.group),
+   ("size", op.size), ("top", op.top), ("rows", op.rows), ("block", op.block), ("targets", op.targets),
+   ("kernel", op.kernel), ("support", op.support), ("support over", op.supportOver),
+   ("routed output", op.routedOutput), ("read share", op.readShare), ("mean collision", op.meanCollision),
+   ("hidden diagonal", op.hiddenDiagonal), ("memory", op.memory), ("copy axis", op.copyAxisSize),
+   ("defect", op.defect)].filterMap fun (name, e) => e.map (name, ·)
+
+/-- A shape can grow only by its factors that are the program width. Check every
+    binding before summing rates; opposite rates on distinct factors cannot cancel. -/
+def shapeRate (c : Cert) (width : Option String) (shape : String) : Option Rat := do
+  if shape == "-" then return 0
+  (shape.splitOn ";").foldlM (fun r s => do
+    let (d, e) ← boundSize s
+    let q := Structure.rate c.weights e
+    guard (q == 0 || q == 1 && d.isSome && d == width)
+    return r + q) 0
+
+/-- Projected tensor and parameter sizes and reduction domain, paired with the rates of
+    their original factors (`vs`). Only a width reduction can have a growing `over`. -/
+def replayShapes (c : Cert) (D : String) (g : GOp) (t : Valued) (op : OpInfo)
+    (ax : Nat → Option Ax) : List (String × Exp × Option Rat) :=
+  let w := fun l => ax l == some .width
+  let width := if (List.range t.term.labels.size).any w then (Protocol.pctDecode D).toOption else none
+  let reduces := t.term.nodes.any fun n => match n with
+    | .red _ over .. => over.any w
+    | _ => false
+  let shapes := (Protocol.str g.fields "vs" "_").splitOn "|" |>.toArray
+  let fields := [("fan-in", op.paramFanIn, width), ("fan-out", op.paramFanOut, width),
+    ("output", op.outputSize, width), ("over", op.over.getD [], if reduces then width else none)] ++
+    op.inputSizes.mapIdx (fun i e => (s!"input {i}", e, width)) ++
+    op.inFeatures.mapIdx (fun i e => (s!"input feature {i}", e.getD [], width))
+  fields.mapIdx fun i (name, e, dim) => (name, e, shapes[i]?.bind (shapeRate c dim))
 
 def sizeFault (name : String) (r : Option Rat) (expected : Rat := 0) : Option Refusal :=
   match r with
@@ -139,11 +175,11 @@ def sumFault (out : String) (t : Valued) (nd : Node) : Option Refusal :=
     | _ => none
 
 /-- Check every label, including reduction domains, not just the coordinates surviving at the root. -/
-def opSizeFault (c : Cert) (plan : Axes) (g : GOp) : Option Refusal :=
+def opSizeFault (c : Cert) (D : String) (plan : Axes) (g : GOp) : Option Refusal :=
   match termOf g with
   | none => some s!"{g.out}: no valued term"
   | some t =>
-    let sizes := labelSizes g
+    let sizes := labelSizes g t
     let ax := (plan g t).read
     ((List.range t.term.labels.size).findSome? fun l =>
       sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
@@ -151,7 +187,12 @@ def opSizeFault (c : Cert) (plan : Axes) (g : GOp) : Option Refusal :=
     t.term.nodes.toList.findSome? (sumFault g.out t) <|>
     match Protocol.opInfo g.fields with
     | .error why => some s!"{g.out}: unknown replay counts: {why}"
-    | .ok op => (replayCounts op).findSome? fun (name, e) => sizeFault s!"{g.out}: {name}" (along c e)
+    | .ok op =>
+      ((replayCounts op).findSome? fun (name, e) => sizeFault s!"{g.out}: {name}" (along c e)) <|>
+      (replayShapes c D g t op ax).findSome? fun (name, e, expected) =>
+        match expected with
+        | none => some s!"{g.out}: unknown or inconsistent {name} shape"
+        | some r => sizeFault s!"{g.out}: {name}" (along c e) r
 
 /-- First obstruction to a width limit on this ray. Check the actual loop sizes before the
     earliest-layer rule projections, and each count source separately before any products. -/
@@ -161,7 +202,7 @@ def widthOnly (c : Cert) (D : String) : Option Refusal :=
   (match c.counts with
     | none => some "unknown graph counts"
     | some counts => counts.findSome? fun (name, e) => sizeFault name (e.map (Structure.rate c.weights))) <|>
-  c.ops.findSome? (opSizeFault c (axes c D).read)
+  c.ops.findSome? (opSizeFault c D (axes c D).read)
 
 /-- The one label of `ls` with role `r`, the rest units. -/
 def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
