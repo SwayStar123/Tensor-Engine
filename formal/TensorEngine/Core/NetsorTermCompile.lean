@@ -1,4 +1,4 @@
-/- A certificate's init forward and backward passes compiled at x* from each op's valued term (`vt`, trusted like `law`:
+/- Representative init forward and backward passes at x* from each op's valued term (`vt`, trusted like `law`:
    `Core/TermEval`'s term of the op) to a NETSOR⊤+ program: one recursion over the term's nodes per op forward, one
    reverse sweep per op backward mirroring `Valued.cotangents`. A node compiles to a row over the program's width (its
    value n^x times an `Expr` at its width coordinate), a constant (n^x times an `Expr`), a parameter leaf a contraction
@@ -1023,8 +1023,9 @@ def streamCheck (c : Cert) : Except Refusal Unit := do
       throw "a stream needs an external start and a terminal carry"
     if !Stream.ordered c then throw "stream block order or closure disagrees with its inputs"
 
-/-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
-    the class. -/
+/-- The init tape or its first refusal. For streams this tape represents one
+    iteration; only the exported forward slice has proved per-occurrence
+    semantics (`Stream.mark_eq`), not the carried state or the reverse pass. -/
 def compile (c : Cert) : Except Refusal Prog := do
   let width := widthDim c
   if let some why := widthOnly c (width.getD "") then throw why

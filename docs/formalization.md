@@ -1542,7 +1542,7 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] MLP at init, single fixed input, Gaussian weights, no biases, one σ: ms(h^l) → q_l and (1/n)Σψ(h^l_i) →
   E ψ(√q_l Z) in probability as n → ∞, for continuous polynomially bounded φ, ψ (`mlp_gaussian_process_limit`;
   diagonal kernel only; rates: see L4 — rates); exponent reading = `linear_init_forward` iterated (GP init keeps Θ(1))
-- [x] `Netsor.compile_width`: the term compiler's forward and VJP equations, and rate one for width labels,
+- [x] `Netsor.compile_width`: the representative tape's forward and VJP equations, and rate one for width labels,
   zero for every other label and count on the solve ray. This fixes growth, not base lengths: the equations
   are still for one example at one position.
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes

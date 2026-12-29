@@ -14,8 +14,8 @@ abbrev Depth := String → Nat
 def layers (c : Cert) (d : Depth) (u : String) : List Nat :=
   List.range (((block c u).map d).getD 0 + 1)
 
-/-- The unrolled graph, by output occurrence. The input edges are `source`;
-    the term and its input labels are shared, not copied per use. -/
+/-- Enumerate occurrences op-major for indexing, not execution order.
+    `source` supplies the input edges; the valued terms remain shared. -/
 def unroll (c : Cert) (d : Depth) : List (GOp × Nat) :=
   c.ops.flatMap fun g => (layers c d g.out).map (g, ·)
 
