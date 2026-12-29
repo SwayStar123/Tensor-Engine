@@ -154,16 +154,16 @@ retained-row recursion. The terminal test may use every fitted parameter. -/
 theorem fitted_tail (h : FreeReusable U K) (hk : k ≤ K) (hl : 0 < l) (hB : 0 < B)
     {F : Row k → Jet (dim K)} (hf : Nice F) {a : C}
     (hr : ∀ z, inside z → Reads U a (fun u => F u (base _) z)) :
-    ∃ (A : ℝ) (q : ℕ), ∀ (i : Region U K R) (η : ℝ), 0 < η → ∀ (s : ℕ) (Mo : ℝ),
+    ∃ (A : ℝ) (q : ℕ), 0 ≤ A ∧ ∀ (i : Region U K R) (η : ℝ), 0 < η → ∀ (s : ℕ) (Mo : ℝ),
       seedLaw i k {e | let y : Sample U K R k := ⟨i,e⟩
         let f := fun u => F u (base _) (fitted l B y)
         Boxed l B y ∧ Safe a s q A Mo η y ∧
           k * (2 * (η * floorScale i a)) < |emp y a f - frozen y f|} ≤
         k * cost (dim K) s η Mo (least i) := by
   let m : PosProfile C := ⟨fun _ => 1, fun _ => one_pos⟩
-  obtain ⟨A, q, ht⟩ := channel_tail (R := R) h hk
+  obtain ⟨A, q, hA, ht⟩ := channel_tail (R := R) h hk
     (fun j hj => channels h (hj.trans_le hk) m hl hB) hf hr
-  refine ⟨A, q, fun i η hη s Mo => (measure_mono ?_).trans (ht i η hη s Mo)⟩
+  refine ⟨A, q, hA, fun i η hη s Mo => (measure_mono ?_).trans (ht i η hη s Mo)⟩
   rintro e ⟨hb, hs, he⟩
   exact ⟨hs, _, hb.param hl hB, hb.realize h hk m hB, he⟩
 

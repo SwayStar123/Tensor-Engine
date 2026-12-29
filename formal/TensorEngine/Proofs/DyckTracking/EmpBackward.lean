@@ -100,23 +100,23 @@ variable {m : ∀ j, Param p → Row j → ℝ} {sc : ℕ → Param p → ℝ}
 The regularity and growth envelopes are common to every prefix. -/
 theorem backward (hc : ∀ j < k, Channel U (m j) (sc j)) (hf : Nice F)
     (hr : ∀ z, inside z → Reads U a (fun u => F u (base p) z)) :
-    ∃ (G : ∀ j, Row j → Jet p) (A : ℝ) (q : ℕ), G k = F ∧ Chain U a k A q G ∧
+    ∃ (G : ∀ j, Row j → Jet p) (A : ℝ) (q : ℕ), 0 ≤ A ∧ G k = F ∧ Chain U a k A q G ∧
       ∀ j < k, ∀ z, inside z →
         kernel (m j z) (sc j z) (fun u => G (j+1) u (base p) z) = fun u => G j u (base p) z := by
   induction k with
   | zero =>
-    exact ⟨Function.update (fun _ _ => 0) 0 F, 1, 0, Function.update_self _ _ _,
+    exact ⟨Function.update (fun _ _ => 0) 0 F, 1, 0, zero_le_one, Function.update_self _ _ _,
       ⟨fun _ h => False.elim (Nat.not_lt_zero _ h), fun _ h => False.elim (Nat.not_lt_zero _ h)⟩,
       fun _ h => False.elim (Nat.not_lt_zero _ h)⟩
   | succ k ih =>
     obtain ⟨H, hh, hr', he⟩ := pullback (hc k (Nat.lt_succ_self _)) hf hr
-    obtain ⟨G, B, r, hG, hchain, hback⟩ :=
+    obtain ⟨G, B, r, _, hG, hchain, hback⟩ :=
       ih (fun j hj => hc j (hj.trans (Nat.lt_succ_self _))) hh hr'
     obtain ⟨A, q, ha⟩ := hf
     let T := Function.update G (k+1) F
     have htop : T (k+1) = F := Function.update_self _ _ _
     have ht (i) (hi : i ≤ k) : T i = G i := Function.update_of_ne (by omega) _ _
-    refine ⟨T, max B A, max r q, htop, ⟨fun j hj => ?_, fun j hj => ?_⟩, fun j hj z hz => ?_⟩
+    refine ⟨T, max B A, max r q, le_max_of_le_right ha.nonneg, htop, ⟨fun j hj => ?_, fun j hj => ?_⟩, fun j hj z hz => ?_⟩
     · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       · rw [ht _ hj]
         exact enlarge (hchain.regular _ hj) (le_max_left _ _) (le_max_left _ _)
@@ -157,14 +157,14 @@ lemma Realizes.matches {G : ∀ j, Row j → Jet p} {z : Param p} {x : Sample U 
 premise. It is simultaneous in all parameters encoding the sampled kernels. -/
 theorem channel_tail (h : FreeReusable U K) (hk : k ≤ K) (hc : ∀ j < k, Channel U (m j) (sc j))
     (hf : Nice F) (hr : ∀ z, inside z → Reads U a (fun u => F u (base p) z)) :
-    ∃ (A : ℝ) (q : ℕ), ∀ (i : Region U K R) (η : ℝ), 0 < η → ∀ (s : ℕ) (Mo : ℝ),
+    ∃ (A : ℝ) (q : ℕ), 0 ≤ A ∧ ∀ (i : Region U K R) (η : ℝ), 0 < η → ∀ (s : ℕ) (Mo : ℝ),
       seedLaw i k {e | let y : Sample U K R k := ⟨i,e⟩
         Safe a s q A Mo η y ∧ ∃ z, inside z ∧ Realizes m sc z y ∧
           k * (2 * (η * floorScale i a)) <
             |emp y a (fun u => F u (base p) z) - frozen y (fun u => F u (base p) z)|} ≤
         k * cost p s η Mo (least i) := by
-  obtain ⟨G, A, q, he, hg, hb⟩ := backward hc hf hr
-  refine ⟨A, q, fun i η hη s Mo => (measure_mono ?_).trans (frozen_tail i h hk hg hη s Mo)⟩
+  obtain ⟨G, A, q, hA, he, hg, hb⟩ := backward hc hf hr
+  refine ⟨A, q, hA, fun i η hη s Mo => (measure_mono ?_).trans (frozen_tail i h hk hg hη s Mo)⟩
   rintro e ⟨hs, z, hz, hm, hbad⟩
   exact ⟨hs, z, hz, hm.matches (fun j hj => hb j hj z hz), by simpa only [he] using hbad⟩
 
