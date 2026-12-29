@@ -1906,6 +1906,9 @@ def test_a_fixed_id_space_attains_the_average_even_over_growing_keys():
     """The sequence solve has growing positions but only a fixed table's worth of distinct values."""
     report = _attention_reports()[0]
     assert report.steps["grad", "W_q"] == "certified", report.steps["grad", "W_q"]
+    with mock.patch.object(core, "available", lambda: False):
+        absent = certificate.check(_attention_steps())[0]
+    assert absent.steps["grad", "W_q"] == certificate.UNAVAILABLE
 
 
 @needs_core
@@ -1990,7 +1993,10 @@ def test_the_streams_lookup_survives_the_writes_before_the_attention_average():
     """The W_q gradient gets past the divisor of the attention average even on later layers."""
     e = _deep_steps()
     grad = _deep_report().steps["grad", "W_q"]
-    assert grad == "certified" or grad.startswith("uncertified: reads variable "), grad
+    # Without the norm-channel fix the rebuilt gradient still needs a variable that the LP cannot certify.
+    if grad != "certified":
+        assert re.fullmatch(r"uncertified: reads variable \d+: the recipe's rows are not rebuilt: "
+                            r"call \d+: rms_norm_output's reading is not shown attained", grad), grad
     with mock.patch.object(core, "available", lambda: False):
         absent, = certificate.check([e])
     assert absent.steps["grad", "W_q"] == certificate.UNAVAILABLE
