@@ -111,9 +111,10 @@ class Pointwise(Primitive):
         return x if self.odd_slots(op) else provenance.par_generic(x)
 
     def conformance_case(self):
-        from ..validate import ConformanceCase, SMALL_SIZES
+        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
+        # The three-seed pilot needs up to eight seeds (Muon's own head change).
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
-                               kwargs=(("base", {"in": 16, "d": 32, "out": 8}),))
+                               kwargs=(("base", {"in": 16, "d": 32, "out": 8}), ("seeds", powered_seeds(8))))
 
 
 def build(graph, x, name, local):
