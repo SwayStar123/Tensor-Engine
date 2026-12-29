@@ -663,7 +663,7 @@ theorem tieFields_ok {j : ℕ} {g : GOp} (hj : c.ops[j]? = some g) :
   simp only [Option.elim, bind, Except.bind, pure, Except.pure]
   rcases hf : g.factor with _ | _ | v <;>
     cases ha : c.assume.lookup "aa" <;> cases hs : varOf c "alpha" g.out <;>
-    simp [hs, ha, tieFields, hf, hv, hd, callKeys, noiseChannels, callFields, Except.toOption, List.append_assoc,
+    simp [hs, ha, tieFields, tieParts, TieContext.first, hf, hv, hd, callKeys, noiseChannels, callFields, Except.toOption, List.append_assoc,
       throw, throwThe, MonadExceptOf.throw] <;> rfl
 
 def ruleInfo (c : Cert) (g : GOp) (op : OpInfo) :=
@@ -705,7 +705,7 @@ theorem readsFrom_sound (hax : Exp.unknownKey c.axis = none) {j : ℕ} {g : GOp}
       · cases hv : varOf c "alpha" g.out with
         | none =>
           have hv' := tieFields_ok hj
-          simp [hfields, tieFields, h, hv] at hv'
+          simp [hfields, tieFields, tieParts, h, hv] at hv'
         | some a => simp [envAt, ruleScales, h, hv]
       · simp [envAt, ruleScales, h]
   · intro k hk hn
@@ -728,7 +728,7 @@ theorem ruleGrad_linear (hax : Exp.unknownKey c.axis = none) {j : ℕ} {g : GOp}
     t ∈ g.ins ∧ Sole c j g t ∧ ∃ op a, opInfoAt c (varOf c) (produced c) g = some op ∧ (m = layer → (ruleInfo c g op).sigma = true ∧ (ruleInfo c g op).factor = true) ∧
       (∀ k, (ruleScales c g).2 = some k → g.factor ≠ some none → ∀ y : ℕ → ℝ, Exp.lin y k = 0) ∧
       ∀ G, ∃ E, contribution c j g t G = [E] ∧ Sound (envAt c g op a G) m E := by
-  unfold transfer at ht
+  unfold transfer transferFrom at ht
   obtain ⟨op, ho, ht⟩ := Option.bind_eq_some_iff.mp ht
   obtain ⟨rs, hrs, ht⟩ := Option.bind_eq_some_iff.mp ht
   split at ht
@@ -805,7 +805,7 @@ theorem layer_value {j : ℕ} {g : GOp} {q : String} {op : OpInfo}
   cases f with
   | none =>
     cases hal : varOf c "alpha" g.out with
-    | none => simp [opInfoAt, tieFields, hfac, hal] at ho
+    | none => simp [opInfoAt, tieFields, tieParts, hfac, hal] at ho
     | some al =>
       simp [value, envAt, layer, ruleScales, gaugeForm, gaugeFrom, hfind, hq, hs, hfac, hal, evalR, Exp.lin_var]
       ring

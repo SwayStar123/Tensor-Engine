@@ -445,6 +445,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.rateNondeg_of_single
 #print axioms Prog.rateOk_of_sign
 #print axioms Prog.pre1_lead
+#print axioms Prog.Env.cot_cv
 #print axioms Prog.HomGrad.cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear
@@ -475,6 +476,15 @@ namespace TensorEngine.Core.Netsor
 #print axioms gaugeGain_bwdClass
 #print axioms ruleGrad_linear
 #print axioms bwdOk_chain
+#print axioms RuleGraph.extend
+#print axioms TieContext.valid_eq
+#print axioms TieContext.alignments_eq
+#print axioms preparedInfo_eq
+#print axioms MoveScan.check_eq
+#print axioms Prog.tie_eq_indexed
+#print axioms Expr.keySet_gauss
+#print axioms CotScan.batch_eq
+#print axioms Prog.cotTable_eq_indexed
 #print axioms tie_sound
 #print axioms Tie.live
 #print axioms readsFrom_sound

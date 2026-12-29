@@ -60,3 +60,13 @@ private def stack {m : Type → Type} [Monad m] (e : Entries m) : m (List Row ×
   let d := Expr.vjp .relu (.mul (.c 0) .seed) (.act .tanh (.v 0))
   let p : Prog := {params := ["s"], vecs := ["v"], instrs := [⟨0,true,0,d,false⟩]}
   !p.bwdOk 0 && p.spine 0 && !p.homRow d
+
+-- Distinct roots reuse the same sum. Each fresh column is valid, while
+-- repeating one from the shared subtree must still reject the gate.
+#guard
+  let col := fun i => Expr.mul (.c 0) (.v i)
+  let x := (List.range 256).foldl (fun x i => .add x (col i)) (.g 0)
+  let gate := fun i => Expr.vjp .tanh (.mul (.c 0) .seed) (.add x (col i))
+  let rows := (List.range 512).map fun i => (Row.mk (toString i) true (gate i), Support.unknown)
+  let flags := (CotScan.annotate 1 512 1 (fun _ => false) rows).map Prod.snd
+  flags == List.replicate 256 false ++ List.replicate 256 true

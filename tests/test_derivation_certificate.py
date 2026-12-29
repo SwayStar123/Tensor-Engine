@@ -985,6 +985,10 @@ def test_a_residual_join_stops_the_rule_tie_but_preserves_the_suffix(suffix):
     assert report.verdicts[target] == "certified"
     assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
     assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name not in report.reads[target][1]
+    # Keep the readout's valued contraction, but give its rule no scale increment.
+    mismatch = _with_fields(e.text.splitlines(), "W_out", kind="bias")
+    refused, = certificate.check([certificate.rebound(e, mismatch)])
+    assert refused.limit["gradient"] == ((), None, "no eligible init output cotangent is tied to its rules' form")
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
     assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE

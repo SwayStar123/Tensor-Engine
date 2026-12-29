@@ -2,6 +2,7 @@
    parameter's init scale and the multiplier. Sizes along the axis contribute
    no unknowns. Read only the active branches of the generated rules. -/
 import TensorEngine.Core.NetsorTermCompile
+import TensorEngine.Core.NetsorTieContext
 
 namespace TensorEngine.Core.Netsor
 
@@ -84,20 +85,27 @@ def ports (i : Info) : List String → List Rules.Expr → Option (List (String 
 end Transfer
 open Transfer
 
-/-- Only the field projection of the backward call is needed, not its attainment metadata. -/
-def tieFields (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
-    (g : GOp) : Option Protocol.Fields := do
+/-- For the fixed shared backward call we need only the fields of `fieldsOf`,
+    not the `Own` attainment metadata (rank, overlap, coherence etc.). Keep
+    the portions before and after the shared assumptions separate for lookup. -/
+def tieParts (varAt : String → String → Option Nat) (makes : String → Bool)
+    (global : Option String) (own : String → Option String) (g : GOp) :
+    Option (Protocol.Fields × Protocol.Fields) := do
   let factor ← match g.factor with
     | none => some "_"
     | some (some e) => some e.toStr
     | some none => (varAt "alpha" g.out).map fun i => s!"${i}:1"
-  let entries := (Protocol.str c.assume "aas" "-").splitOn "|"
-  let own := entries.findSome? fun e => match e.splitOn ">" with
-    | [n, v] => if n == Protocol.str g.fields "oname" then some v else none
-    | _ => none
-  let aa ← c.assume.lookup "aa"
-  return ("selects", if Lookup.selects makes g.ins g.encs then "1" else "0") ::
-    g.fields ++ c.assume.filter (·.1 != "aa") ++ [("channel","shared"), ("factor",factor), ("aa",own.getD aa)]
+  let aa ← global
+  let alignment := (own (Protocol.str g.fields "oname")).getD aa
+  return (("selects", if Lookup.selects makes g.ins g.encs then "1" else "0") :: g.fields,
+    [("channel","shared"), ("factor",factor), ("aa",alignment)])
+
+/-- Field projection of the fixed call; the omitted `Own` record is not a rule input. -/
+def tieFields (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
+    (g : GOp) : Option Protocol.Fields := do
+  let own := TieContext.first ((Protocol.str c.assume "aas" "-").splitOn "|")
+  let (early, late) ← tieParts varAt makes (c.assume.lookup "aa") own g
+  return early ++ c.assume.filter (·.1 != "aa") ++ late
 
 def opInfoAt (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
     (g : GOp) : Option OpInfo := do
@@ -108,15 +116,50 @@ def opInfoAt (c : Cert) (varAt : String → String → Option Nat) (makes : Stri
   guard (g.factor.join.all fun e => e.all (·.1 == c.axis))
   return op
 
-def transfer (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
-    (g : GOp) : Option (String × Move) := do
-  let op ← opInfoAt c varAt makes g
+/-- Prepare one first-match alignment index and one column of context
+    verdicts. The op's own fields still take precedence over the column. -/
+def preparedInfo (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool) :
+    Prepared (GOp → Option OpInfo) :=
+  let global := c.assume.lookup "aa"
+  let own := TieContext.alignments ((Protocol.str c.assume "aas" "-").splitOn "|")
+  let base := c.assume.filter (·.1 != "aa")
+  let defaults := TieContext.prepare base
+  ⟨fun g => do
+    let (early, late) ← tieParts varAt makes global own.read g
+    let op ← (Protocol.opInfo (early ++ base ++ late)).toOption
+    guard (TieContext.valid defaults early late)
+    guard (op.paramFanIn.all (·.1 == c.axis) && op.paramFanOut.all (·.1 == c.axis))
+    guard (g.factor.join.all fun e => e.all (·.1 == c.axis))
+    return op⟩
+
+theorem preparedInfo_eq (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool) :
+    (preparedInfo c varAt makes).read = opInfoAt c varAt makes := by
+  funext g
+  simp only [preparedInfo, opInfoAt, tieFields, TieContext.alignments_eq, TieContext.valid_eq]
+  cases tieParts _ _ _ _ g with
+  | none => rfl
+  | some parts =>
+    obtain ⟨early,late⟩ := parts
+    simp only [bind, Option.bind, pure]
+    cases (Protocol.opInfo _).toOption with
+    | none => rfl
+    | some op =>
+      dsimp only
+      cases Protocol.context _ <;> rfl
+
+def transferFrom (varAt : String → String → Option Nat) (g : GOp) (input : Option OpInfo) :
+    Option (String × Move) := do
+  let op ← input
   let rs ← Gen.backwardRules op.kind
   let .inputs es := rs.backward | none
   let i := Info.mk op.fn op.transpose (g.param.bind (varAt "sigma")).isSome g.factor.isSome
   let [edge] ← ports i g.ins es | none
   guard (decide (edge.2 ≠ layer) || i.sigma && i.factor)
   return edge
+
+def transfer (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
+    (g : GOp) : Option (String × Move) :=
+  transferFrom varAt g (opInfoAt c varAt makes g)
 
 /-- Passes preserve the row or apply a VJP; a gauge increment must identify
     the scaled seed or a transposed instruction on the same base constant. -/
@@ -132,6 +175,86 @@ def matchesMove (sc : Nat) (owns : String → Nat → Bool) (mat : Nat → Optio
     | some (.g j), some e => (ins j).any fun i =>
       i.tr && !i.mom && owns q i.scale && mat i.mat == some q && decide (i.input = e)
     | _, _ => false
+
+namespace MoveScan
+
+/-- Only equality results escape the sweep, never a choice of codes. -/
+abbrev Table := Quot (fun _ _ : Dag.Names => True)
+
+instance : Subsingleton Table where
+  allEq a b := Quot.inductionOn a fun _ => Quot.inductionOn b fun _ => Quot.sound (show True from trivial)
+
+def empty : Table := Quot.mk _ Dag.Names.empty
+
+def compare (s : Table) (x y : Expr) : Decidable (x = y) × Table :=
+  Quot.liftOn s (fun names =>
+    Dag.compareNodes x y names fun d t => (d, Quot.mk _ t)) (fun _ _ _ => Subsingleton.elim _ _)
+
+def equal (s : Table) : Option Expr → Option Expr → Bool × Table
+  | none, none => (true, s)
+  | some x, some y =>
+    let r := compare s x y
+    (@decide (x = y) r.1, r.2)
+  | _, _ => (false, s)
+
+theorem equal_eq (s : Table) (x y : Option Expr) :
+    (equal s x y).1 = decide (x = y) := by
+  cases x <;> cases y <;> simp [equal]
+
+/-- The direct comparison and the VJP comparison share codes, as do
+    subsequent comparisons with the inputs of transpose instructions. -/
+def check (sc : Nat) (owns : String → Nat → Bool) (mat : Nat → Option String)
+    (ins : Nat → Option Instr) (g : GOp) (m : Move) (d dx : Option Expr) (s : Table) : Bool × Table :=
+  if m = pass then
+    let r := equal s d dx
+    if r.1 then r else match d with
+      | some (.vjp _ dy _) => equal r.2 (some dy) dx
+      | _ => r
+  else if m = layer then
+    match g.param, d, dx with
+    | some q, some d, none =>
+      if owns q sc then equal s (some d) (some (.mul (.c sc) .seed)) else (false, s)
+    | some q, some (.g j), some e =>
+      match ins j with
+      | some i => if i.tr && !i.mom && owns q i.scale && mat i.mat == some q then
+                    equal s (some i.input) (some e)
+                  else (false, s)
+      | none => (false, s)
+    | _, _, _ => (false, s)
+  else (false, s)
+
+theorem check_eq (sc : Nat) (owns : String → Nat → Bool) (mat : Nat → Option String)
+    (ins : Nat → Option Instr) (g : GOp) (m : Move) (d dx : Option Expr) (s : Table) :
+    (check sc owns mat ins g m d dx s).1 = matchesMove sc owns mat ins g m d dx := by
+  simp only [check, matchesMove, equal_eq]
+  split
+  · split
+    · simp [*, equal_eq]
+    · split <;> simp [*, equal_eq]
+  · split
+    · rename_i hl
+      rw [decide_eq_true hl, Bool.true_and]
+      cases g.param with
+      | none => rfl
+      | some q =>
+        rcases d with _ | d
+        · rfl
+        cases dx with
+        | none =>
+          simp only [Option.any_some]
+          split <;> simp [*, equal_eq]
+        | some x =>
+          cases d <;> try rfl
+          rename_i j
+          simp only [Option.any_some]
+          cases ins j with
+          | none => rfl
+          | some i =>
+            simp only [Option.any_some]
+            split <;> simp [*, equal_eq]
+    · simp [*]
+
+end MoveScan
 
 def Row.matches (name : String) (bw : Bool) (r : Row) : Bool := r.tensor == name && r.backward == bw
 
@@ -168,5 +291,56 @@ def Prog.tie (p : Prog) (c : Cert) : List String :=
     | none => []
     | some loss => if (rows loss.out true).isSome then [] else
       c.ops.foldr (tieStep (transfer c vars.read makes) check (fun t => (rows t true).map Row.expr)) [loss.out]
+
+namespace MoveScan
+
+def step (edge : GOp → Option (String × Move))
+    (test : GOp → Move → Option Expr → Option Expr → Table → Bool × Table)
+    (row : String → Option Expr) (g : GOp) (a : List String × Table) : List String × Table :=
+  if a.1.head? == some g.out then
+    match edge g with
+    | some (t,m) =>
+      let (ok,s) := test g m (row t) (row g.out) a.2
+      (if ok then t :: a.1 else a.1, s)
+    | none => a
+  else a
+
+theorem sweep_eq (sc : Nat) (owns : String → Nat → Bool) (mat : Nat → Option String)
+    (ins : Nat → Option Instr) (edge : GOp → Option (String × Move)) (row : String → Option Expr)
+    (ts : List String) (ops : List GOp) :
+    (ops.foldr (step edge (check sc owns mat ins) row) (ts, empty)).1 =
+      ops.foldr (tieStep edge (matchesMove sc owns mat ins) row) ts := by
+  induction ops with
+  | nil => rfl
+  | cons g ops ih =>
+    simp only [List.foldr_cons, step, tieStep, ih]
+    split
+    · split
+      · simp only [check_eq]
+      · exact ih
+    · exact ih
+
+end MoveScan
+
+def Prog.tieIndexed (p : Prog) (c : Cert) : List String :=
+  let rows := p.findRow
+  let vars := varIndex c
+  let makes := members (c.ops.map (·.out))
+  let owns := paramIndex p.params
+  let mats := p.mats.toArray
+  let ins := p.instrs.toArray
+  let test := MoveScan.check p.scale owns (mats[·]?) (ins[·]?)
+  if c.axis.toList.head? == some '$' then [] else
+    match c.ops.find? (·.loss) with
+    | none => []
+    | some loss => if (rows loss.out true).isSome then [] else
+      let info := preparedInfo c vars.read makes
+      let edge := fun g => transferFrom vars.read g (info.read g)
+      (c.ops.foldr (MoveScan.step edge test (fun t => (rows t true).map Row.expr)) ([loss.out], MoveScan.empty)).1
+
+@[csimp] theorem Prog.tie_eq_indexed : Prog.tie = Prog.tieIndexed := by
+  funext p c
+  simp only [tie, tieIndexed, MoveScan.sweep_eq, preparedInfo_eq]
+  rfl
 
 end TensorEngine.Core.Netsor

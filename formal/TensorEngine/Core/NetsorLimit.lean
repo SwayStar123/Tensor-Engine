@@ -3,6 +3,7 @@
    Gaussian premise; the direct seed at init does not require homogeneous logits.
    Backward lifting remains restricted to plain homogeneous chains. -/
 import TensorEngine.Core.NetsorCount
+import TensorEngine.Core.NetsorKeys
 import TensorEngine.Core.NetsorRowTie
 
 namespace TensorEngine.Core.Netsor
@@ -240,52 +241,36 @@ theorem check_eq (np nv fw : Nat) (prior : Nat → Bool) (e : Expr) :
     check np prior e ((argument e).gauss np nv fw) = e.cot np nv fw prior := by
   cases e <;> rfl
 
-/-- Cache the Gaussian verdict on the argument, not on the VJP or its cotangent.
-    The coordinate bounds are fixed across all instructions and rows. -/
-def fold {α β : Type} (np nv fw : Nat) (get : α → Expr) (emit : β → α → Bool → β)
-    (items : List α) (a : β) (m : Dag.Cache (Expr.gauss np nv fw)) :
-    {v // v = items.foldl (fun b i => emit b i ((argument (get i)).gauss np nv fw)) a} :=
-  haveI : Subsingleton {v // v = items.foldl (fun b i => emit b i ((argument (get i)).gauss np nv fw)) a} :=
-    ⟨fun x y => Subtype.ext (x.property.trans y.property.symm)⟩
-  match items with
-  | [] => ⟨a, rfl⟩
-  | i :: is =>
-    let x := argument (get i)
-    Dag.memo x m (fun ans t =>
-      let next := fold np nv fw get emit is (emit a i ans.val) t
-      ⟨next.val, by simp only [next.property, ans.property, x, List.foldl_cons]⟩)
-      fun save => save ⟨x.gauss np nv fw, rfl⟩ m
+/-- Share the sparse disjoint-leaf summaries below all gate arguments,
+    including subtrees shared by distinct sums. -/
+def batch {α β : Type} (np nv fw : Nat) (get : α → Expr) (emit : α → Bool → β) (items : List α) :=
+  Expr.batch none (Expr.keyStep np nv fw) (fun x => argument (get x)) (fun x s => emit x s.isSome) items
+
+theorem batch_eq {α β : Type} (np nv fw : Nat) (get : α → Expr) (emit : α → Bool → β) (items : List α) :
+    batch np nv fw get emit items = items.map fun x => emit x ((argument (get x)).gauss np nv fw) := by
+  simp only [batch, Expr.batch_eq_map, Expr.keySet_gauss]
 
 def emit (np fw : Nat) (a : Array Bool) (i : Instr) (gaussian : Bool) :=
   a.push (decide (fw ≤ a.size ∧ i.scale < np ∧ i.mom = false) &&
     check np (a[·]?.getD false) i.input gaussian)
 
 def annotate (np nv fw : Nat) (prior : Nat → Bool) (xs : List (Row × Support)) :=
-  (fold np nv fw (fun x => x.1.expr) (fun acc x g =>
-    (x.1, x.2 == .diffuse || check np prior x.1.expr g) :: acc) xs [] {}).val.reverse
+  batch np nv fw (fun x => x.1.expr) (fun x g =>
+    (x.1, x.2 == .diffuse || check np prior x.1.expr g)) xs
 
 theorem annotate_eq (np nv fw : Nat) (prior : Nat → Bool) (xs : List (Row × Support)) :
     annotate np nv fw prior xs = xs.map fun x => (x.1, x.2 == .diffuse || x.1.expr.cot np nv fw prior) := by
-  unfold annotate
-  generalize fold _ _ _ _ _ _ _ _ = ans
-  rw [ans.property]
-  simp only [check_eq]
-  rw [← List.foldl_map (f := fun x : Row × Support => (x.1, x.2 == .diffuse || x.1.expr.cot np nv fw prior))
-    (g := fun a b => b :: a)]
-  simp
+  simp only [annotate, batch_eq, check_eq]
 
 end CotScan
 
 def Prog.cotIndexed (p : Prog) :=
-  (CotScan.fold p.params.length p.vecs.length p.forward Instr.input
-    (CotScan.emit p.params.length p.forward) p.instrs #[] {}).val
+  let verdicts := CotScan.batch p.params.length p.vecs.length p.forward Instr.input Prod.mk p.instrs
+  verdicts.foldl (fun a z => CotScan.emit p.params.length p.forward a z.1 z.2) #[]
 
 @[csimp] theorem Prog.cotTable_eq_indexed : Prog.cotTable = Prog.cotIndexed := by
   funext p
-  unfold cotIndexed
-  generalize CotScan.fold _ _ _ _ _ _ _ _ = ans
-  rw [ans.property]
-  simp only [CotScan.emit, CotScan.check_eq]
+  simp only [cotIndexed, CotScan.batch_eq, List.foldl_map, CotScan.emit, CotScan.check_eq]
   rfl
 
 /-- A backward input's VJPs are relus at one forward atom (`Expr.homog`): each derivative is 0-homogeneous. -/
