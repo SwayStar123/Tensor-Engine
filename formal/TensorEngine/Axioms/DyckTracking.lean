@@ -50,7 +50,6 @@ namespace TensorEngine
 #print axioms DyckTracking.PathJet.labelled_variation
 #print axioms DyckTracking.PathJet.price_path_floor
 #print axioms DyckTracking.Empirical.ranked_support
-#print axioms DyckTracking.Empirical.Basis.active
 #print axioms DyckTracking.Empirical.Basis.local_floor
 #print axioms DyckTracking.Empirical.fitted_tail
 #print axioms DyckTracking.Empirical.frozen_tracking

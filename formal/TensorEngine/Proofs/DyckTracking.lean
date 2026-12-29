@@ -1,5 +1,6 @@
 import TensorEngine.Generated.DyckTracking
 import TensorEngine.Proofs.DyckTracking.DichWitness
+import TensorEngine.Proofs.DyckTracking.EmpWitness
 import TensorEngine.Proofs.DyckTracking.PopGrams
 import TensorEngine.Proofs.DyckTracking.PopWitness
 import TensorEngine.Proofs.DyckTracking.ReuseRegion
@@ -151,6 +152,10 @@ theorem dyck_reuse_borel_witness_identity_holds : dyck_reuse_borel_witness_ident
 #print axioms DyckTracking.AllRoots.Adapted.source_moment
 #print axioms DyckTracking.AllRoots.reuse_borel_regression
 #print axioms DyckTracking.AllRoots.reuse_borel_floors
+
+#print axioms DyckTracking.Empirical.Basis.active
+#print axioms DyckTracking.Empirical.threshold_test
+#print axioms DyckTracking.Empirical.frozen_witness
 
 theorem dyck_reuse_relative_identity_holds : dyck_reuse_relative_identity :=
   fun h hk R => DyckTracking.AllRoots.reuse_relative_region h hk R

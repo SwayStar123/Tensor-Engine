@@ -40,7 +40,6 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "DyckTracking.PathJet.labelled_variation",
     "DyckTracking.PathJet.price_path_floor",
     "DyckTracking.Empirical.ranked_support",
-    "DyckTracking.Empirical.Basis.active",
     "DyckTracking.Empirical.Basis.local_floor",
     "DyckTracking.Empirical.fitted_tail",
     "DyckTracking.Empirical.frozen_tracking",

@@ -1298,9 +1298,23 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_reuse_borel_witness`: at every positive profile, a threshold reading a discarded copy
       gives a positive retained link whose own tree sum vanishes. All equal-width profiles lie in
       the unit region. No scalar feedback or general lower bound on individual coefficients.
-      Empirical concentration under these zero pivots is paper-only;
-      the first missing estimate is relative continuity of the response under simultaneous
-      perturbations of the compatible tables and Gaussian covariance.
+      `dyck_reuse_relative`: at the actual population solution, vary the completed Gaussian
+      covariance by δ in bilinear norm (uniformly bounded factors, inverses and Jacobians) and the
+      compatible shift table by δ times a bounded multiple of the pair tree sum plus output-class
+      floor. One linear representative of the response change works on the whole support. Its
+      coefficients cost O(δ) times the incoming weights plus the input-class floor; after closing
+      a return this is the pair tree sum plus output-class floor. No alignment of factors is needed.
+      `dyck_frozen_tracking`: for moment-free Borel reuse with arbitrary zero pivots, on the
+      finite-width resampling law, the probability of passing `Empirical.Checks` and missing the
+      fully fitted frozen recursion by η times the class floor is O(min-width⁻ˢ) at every order.
+      Checks are retained Gram invertibility, bounds on live regressions and scales, maximum leverage
+      and a finite empirical moment. `ranked_support` and `checks_ae` recover the exact discarded
+      input and output relations almost surely; `fitted_tail` allows a fitted test on the whole cube.
+      `frozen_witness` has positive probability of passing the checks with a nonzero threshold
+      fluctuation at every equal width. This is a stopped bound, not tracking of the moving population
+      centre. Still needed: identify the empirical score pairing on the retained basis with the
+      fitted shift and its frozen expectation with the perturbed Gaussian response, then close the
+      high-probability induction on diagnostics and shift errors.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.
