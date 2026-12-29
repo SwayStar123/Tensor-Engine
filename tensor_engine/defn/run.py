@@ -46,14 +46,39 @@ def grid_matches(t, value):
         if not holds_features(axis) and (size := exact_count(axis)) is not None)
 
 
-def require_grid(op, out, xs, result):
+def _feature_grid(t, value, ctx, sizes):
+    """The same physical feature group must realize one nonempty extent
+    at every occurrence. The use context supplies growing feature sizes."""
+    from ..physical_layout import factors, holds_features
+
+    layout = t.physical_layout
+    if layout is None:
+        return True
+    if len(layout) != value.ndim:
+        from .term import placement
+        layout = placement(t)
+    if layout is None or len(layout) != value.ndim:
+        return False
+    for axis, n in zip(layout, value.shape):
+        if holds_features(axis):
+            digits = factors(axis)
+            declared = [ctx.size(d) if ctx is not None else d.extent for d in digits]
+            if n == 0 or sizes.setdefault(digits, n) != n or None not in declared and math.prod(declared) != n:
+                return False
+        elif axis == "batch" and n == 0:
+            return False
+    return True
+
+
+def require_grid(op, out, xs, result, ctx):
     """Fixed extents apply to both sides of the adjoint, not just its singleton."""
     from .pointwise import checked_drops
     if not checked_drops(out):
         return
+    sizes = {}
     for t, value in zip((*op.inputs, op.output), (*xs, result), strict=True):
-        if not grid_matches(t, value):
-            raise UnboundLayout(f"{t.name}: broadcast grid differs from the declared spatial extents")
+        if not grid_matches(t, value) or not _feature_grid(t, value, ctx, sizes):
+            raise UnboundLayout(f"{t.name}: broadcast grid differs from the declared coordinate extents")
 
 
 def require_drops(op, out, xs):

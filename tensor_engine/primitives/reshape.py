@@ -43,7 +43,7 @@ def _positions_kept(before, after) -> bool:
     starts = [next((k for k, axis in enumerate(layout) if isinstance(axis, Dim)), len(layout))
               for layout in (before, after)]
     prefixes = [[axis for axis in layout[:start] if not _single(axis)] for layout, start in zip((before, after), starts)]
-    return prefixes[0] == prefixes[1] and all(
+    return "infer" not in prefixes[0] and prefixes[0] == prefixes[1] and all(
         isinstance(axis, Dim) for layout, start in zip((before, after), starts) for axis in layout[start:])
 
 
@@ -433,7 +433,7 @@ def _slot_view(op):
         # even if one layout names it by a traced size and the other by an input axis.
         if len(old) != len(kept):
             return False
-        changed = [(a, b) for a, b in zip(old, kept) if a != b]
+        changed = [(a, b) for a, b in zip(old, kept) if a != b or a == "infer"]
         return not changed or len(changed) == 1 and all(
             t != "batch" and not holds_features(t) for t in changed[0])
     # No recorded layout: the canonical batch, position, features.
@@ -757,7 +757,12 @@ class Reshape(Gather, Primitive):
             relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and _keeps_batch(op))
         selection = _cuts(op)
         if not selection.direct or not selection.eligible or not _bound_frames(op):
-            return IndexMap((Map("top", "top", unsure=True),), None)
+            # A permutation of the declared feature slots still preserves
+            # their digits. It supplies no placement or row certificate.
+            order = attrs.get("order")
+            axes = (order is not None and selection.intervals is None and len(order) == len(x.dims)
+                    and term.placement(op.output) is None and tuple(x.dims[i] for i in order) == op.output.dims)
+            return IndexMap((Map("top", "top", passes=axes, unsure=True),), None)
         if select := selection.intervals:
             relation = replace(relation, features=tuple(
                 ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items()))

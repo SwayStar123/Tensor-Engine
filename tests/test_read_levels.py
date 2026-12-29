@@ -1715,7 +1715,8 @@ def test_separate_inferred_extents_do_not_cancel_in_a_stride():
             grad, = torch.autograd.grad(out[0, 0, 1, 0], data)
             assert grad.nonzero().tolist() == [[0, 0, 0, 4]]
             assert rule.local_along(v.producer, d, 0) is not True
-            assert not rule.index_map(v.producer).inputs[0].passes
+            decl = rule.index_map(v.producer)
+            assert not decl.inputs[0].passes and not decl.uniform and not decl.origins
 
 
 def test_an_empty_peer_cannot_use_another_grids_witness():
@@ -1737,3 +1738,23 @@ def test_an_empty_peer_cannot_use_another_grids_witness():
             else:
                 with pytest.raises(UnboundLayout, match="broadcast grid"):
                     primitives.of(op).run(op, xs, None, None)
+
+
+def test_a_native_broadcast_must_keep_each_copied_feature_extent():
+    from tensor_engine import Graph, primitives
+    from tensor_engine.defn.run import UnboundLayout
+
+    for growing in (True, False):
+        g = Graph()
+        d = g.dim("d", width=int(growing), base_size=1)
+        x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+        x.layout, y.layout = ("batch", 1, d), ("batch", 2, d)
+        op = g.add(x, y, "z").producer
+        a = torch.ones(1, 1, 1, requires_grad=True)
+        b = torch.ones(1, 2, 4 if growing else 0)
+        # Native broadcasting alone would introduce an unmodelled feature sum.
+        expected = 8 if growing else 0
+        assert torch.autograd.grad((a + b).sum(), a)[0].item() == expected
+        with pytest.raises(UnboundLayout, match="broadcast grid"):
+            primitives.of(op).run(op, [a, b], None, None)
+        assert primitives.of(op).run(op, [a, torch.ones_like(a).expand(1, 2, 1)], None, None).shape == (1, 2, 1)

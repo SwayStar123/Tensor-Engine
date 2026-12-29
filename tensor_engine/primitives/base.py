@@ -2024,7 +2024,7 @@ class Primitive:
         from ..defn.run import require_drops, require_grid
         require_drops(op, defn.out, xs)
         result = defn.executes_as(xs, w, ctx)
-        require_grid(op, defn.out, xs, result)
+        require_grid(op, defn.out, xs, result, ctx)
         return result
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
