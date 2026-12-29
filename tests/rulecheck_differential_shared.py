@@ -63,7 +63,8 @@ from tensor_engine.claims import core as claims_core
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo,
                            rulecheck_fields, rules, solve)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.defn import memo as term_memo, pointwise, rules as term_rules
+from tensor_engine.defn import memo as term_memo, pointwise, regions, rules as term_rules
+from tensor_engine.defn.term import FeaturePlacementError
 from tensor_engine.exponents import Affine, Envelope, Var, exact_key, sweeping
 from tensor_engine.claims.core import shifted, unlogged
 from tensor_engine.assumptions import BroadcastMean, ExactRank
@@ -779,7 +780,9 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
             fields.update(dxs=rf.monos(dxs))
     elif fn == "backward":
         fields.update(rf.param_fields(p), factor=rf.opt(factor), g=rf.mono(g))
-        if lengths := pointwise.pullback_lengths(primitives.of(op), op):
+        # Read the term labels, independently of pointwise.pullback's lengths from the physical layout.
+        if len(op.inputs) > 1 and (d := term_memo.term_for(primitives.of(op), op)) and (axes := pointwise.summed(d)):
+            lengths = {i: sum((d.out.labels[k].terms for k in ks), Mono()) for i, ks in axes.items()}
             fields["peer_copies"] = rf.monos([lengths.get(i) for i in range(len(op.inputs))])
     else:
         fields.update(factor=rf.mono(factor))
@@ -2918,15 +2921,6 @@ def _attribute_accesses(active_reads):
         if op is not None:
             term_memo.term_for(primitives.of(op), op)
 
-    theorem = primitives.forward_homogeneity_theorem
-
-    def homogeneity(op):
-        if primitives.of(op).rule_set.forward_homogeneity is None:
-            return theorem(op)
-        with term_memo.scope():
-            bind_term(op)
-            return theorem(op)
-
     def fixed(op, index, attr):
         # The query carries the term's fixed_sums. Leave the actual test (including upstream eps) instrumented.
         with term_memo.scope():
@@ -2942,11 +2936,9 @@ def _attribute_accesses(active_reads):
             patch.setitem(vocabulary.FLAGS, name, derived(vocabulary.FLAGS[name]))
         patch.setattr(keymask_module, "hidden_diagonal", derived(keymask_module.hidden_diagonal, branches=True))
         patch.setattr(term_rules, "instantiate", checked)  # tests/plants/leaves.py::_activation
-        # The homogeneity check only validates a registered theorem or refuses (no scale input).
-        patch.setattr(primitives, "forward_homogeneity_theorem", homogeneity)
-        # test_term_chart_reaches_lean, test_term_broadcast_pullbacks_reach_lean and the fixed-sum pairs
-        patch.setattr(vocabulary, "_chart", derived(vocabulary._chart))
-        patch.setattr(pointwise, "pullback_lengths", derived(pointwise.pullback_lengths))
+        # The core's chart certificate supplies the Str inputs (test_term_chart_reaches_lean).
+        patch.setattr(regions, "certificates", derived(regions.certificates))
+        patch.setattr(regions, "_input_law", derived(regions._input_law))
         patch.setattr(semantics, "fixes_sums", fixed)
         yield
 
@@ -2959,12 +2951,19 @@ def _instrument_attribute_call(args, reads):
 
 def _instrumented(impl, fn, reads, active_reads):
     """``impl`` with its rule ``fn`` recording the attribute reads it makes into ``reads``."""
-    def instrument(*rule_args):
-        active_reads[0] = reads
-        try:
-            return impl[fn](*rule_args)
-        finally:
-            active_reads[0] = None
+    def instrument(op, *rule_args):
+        with term_memo.scope():
+            # Bind the term before reading its broadcast axes or checking a homogeneity certificate.
+            primitive = primitives.of(op)
+            if ((fn == "backward" and len(op.inputs) > 1)
+                    or (fn == "forward" and primitive.rule_set.forward_homogeneity is not None)):
+                with outside():
+                    term_memo.term_for(primitive, op)
+            active_reads[0] = reads
+            try:
+                return impl[fn](op, *rule_args)
+            finally:
+                active_reads[0] = None
 
     return {**impl, fn: instrument}
 
@@ -3426,7 +3425,7 @@ def _encoding_witness(key, args, owner, values, fields):
                     owner.attrs[attr] = value
                     try:
                         calls.append(_call(*args))
-                    except ValueError:
+                    except FeaturePlacementError:
                         return None     # a dim the op's term cannot place on its tensors: no op
         except rf.Piecewise:
             return None                       # no witness here: this context's mutated answer is piecewise
@@ -3621,6 +3620,14 @@ def test_slots_attribute_witness_encoding(monkeypatch):
         fields = real(op, a)
         fields["slots"] = "q|k|v|beta|decay"
         return fields
+
+    def broken_encoder(op, a):
+        raise ValueError("unrelated encoder failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rf, "op_fields", broken_encoder)
+        with pytest.raises(ValueError, match="unrelated encoder failure"):
+            _build_attribute_encoding_witnesses(only=key)
 
     monkeypatch.setattr(rf, "op_fields", discard)
     with pytest.raises(AssertionError, match="slots"):
@@ -4278,28 +4285,47 @@ def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
 
 
 @requires_lean
-def test_term_broadcast_pullbacks_reach_lean():
-    """Moving a peer's leading feature axes from shared to absent sums exactly their product."""
+def test_term_broadcast_pullbacks_reach_lean(monkeypatch):
+    """A shorter operand sums over exactly the leading feature axes it lacks."""
+    import torch
+
     g = Graph()
-    d, e = g.dim("d", width=1), g.dim("e", depth=2)
-    lhs, rhs = [g.act(g.input(name, (d, e), encoding="dense"), "relu") for name in ("left", "right")]
-    queries = {}
+    d, e, f = g.dim("d", width=1, base_size=3), g.dim("e", depth=2, base_size=4), g.dim("f", base_size=5)
+    lhs = g.act(g.input("left", (d, e, f), encoding="dense"), "relu")
+    rhs = g.act(g.input("right", f, encoding="dense"), "relu")
+    lhs.producer.attrs.update(physical_shape=(d, e, "batch", 1, f), source_batch_axis=2)
+    rhs.producer.attrs.update(physical_shape=("batch", 1, f), source_batch_axis=0)
+    queries, dropped = {}, {}
     grad = Mono.of(batch=-1)
-    for inputs in ((lhs, rhs), (rhs, lhs)):
-        op = g.add(*inputs).producer
+    for i, inputs in enumerate(((lhs, rhs), (rhs, lhs))):
+        op = g._op("add", inputs, lhs.dims, f"sum{i}").producer
+        xs = {lhs: torch.ones(3, 4, 2, 1, 5, requires_grad=True), rhs: torch.ones(2, 1, 5, requires_grad=True)}
+        y = primitives.of(op).run(op, [xs[t] for t in inputs], None, None)
+        assert torch.equal(torch.autograd.grad(y.sum(), xs[rhs])[0], torch.full_like(xs[rhs], 3 * 4))
         for scale, power in (("training", 1), ("init", Fraction(1, 2))):
-            for axes in ((), (d,), (d, e)):
-                layout = (d, e, "batch", 1)
-                lhs.producer.attrs["physical_shape"] = layout
-                rhs.producer.attrs["physical_shape"] = layout[len(axes):]
-                query, answer = _call({"backward": rules.backward}, "backward", op, [Mono(), Mono()],
-                                      (), grad, None, None, None, Assumptions(gradient_scale=scale), "shared")
-                expected = tuple(grad + total_size(axes) * power if t is rhs else grad for t in inputs)
-                assert answer == (expected, (), ())
-                assert queries.setdefault(query, answer) == answer
+            query, answer = _call({"backward": rules.backward}, "backward", op, [Mono(), Mono()],
+                                  (), grad, None, None, None, Assumptions(gradient_scale=scale), "shared")
+            expected = tuple(grad + (d.size + e.size) * power if t is rhs else grad for t in inputs)
+            assert answer == (expected, (), ())
+            queries[query] = answer
+            dropped[re.sub(r" peer_copies=\S+", "", query)] = answer
     assert not _mismatches(queries)
-    dropped = {re.sub(r" peer_copies=\S+", "", q): v for q, v in queries.items() if " peer_copies=" in q}
-    assert _mismatches(dropped)
+    assert len(_mismatches(dropped)) == len(queries) == 4
+
+    # A new lookup in the pullback itself must not disappear behind the binding boundary.
+    real = pointwise.copies
+
+    def misread(owner, axes):
+        return real(owner, axes) + owner.attrs.get("extra_copies", Mono())
+
+    monkeypatch.setattr(pointwise, "copies", misread)
+    args = next(_attribute_rule_args({"backward": rules.backward}, op))
+    _use_attribute_call(monkeypatch, args)
+    key = (op.kind, "extra_copies")
+    witnesses = _build_attribute_encoding_witnesses(only=key)
+    assert key in witnesses
+    with pytest.raises(AssertionError, match="extra_copies"):
+        _assert_attribute_encoding(witnesses)
 
 
 @requires_lean

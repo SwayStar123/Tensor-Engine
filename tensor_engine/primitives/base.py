@@ -1024,7 +1024,9 @@ class Primitive:
         """The gradient scale of each input, given the output's ``g``, the op's fused multiplier ``factor`` (None
         without one) and the `Assumptions` ``a``."""
         grads = semantics.backward(self._rules(op), op, xs, g, p, factor, a)
-        return pointwise.pullback(pointwise.pullback_lengths(self, op), grads, a)
+        if len(op.inputs) > 1 and (defn := term_for(self, op)) is not None:
+            return pointwise.pullback(op, defn, grads, a)
+        return grads
 
     def param_activation(self, op: Op, xs: list, a, factor=ONE):
         """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only

@@ -70,6 +70,10 @@ def positions(n: int, first: Label = P) -> tuple[Label, ...]:
     return tuple(first if i == 0 else Label(f"{first.name}{i}", POSITION, width=1) for i in range(n))
 
 
+class FeaturePlacementError(ValueError):
+    """The executed feature axes are not a permutation of the declared ones."""
+
+
 def feature_order(dims, placed) -> tuple[int, ...]:
     """Logical slots of physical feature axes, binding the occurrences of a repeated dimension in order."""
     if tuple(dims) == tuple(placed):
@@ -78,9 +82,9 @@ def feature_order(dims, placed) -> tuple[int, ...]:
     try:
         order = tuple(slots[d, placed[:i].count(d)] for i, d in enumerate(placed))
     except KeyError:
-        raise ValueError(f"physical feature axes {placed} do not match {dims}") from None
+        raise FeaturePlacementError(f"physical feature axes {placed} do not match {dims}") from None
     if len(order) != len(dims):
-        raise ValueError(f"incomplete placement of feature axes {dims} in {placed}")
+        raise FeaturePlacementError(f"incomplete placement of feature axes {dims} in {placed}")
     return order
 
 
