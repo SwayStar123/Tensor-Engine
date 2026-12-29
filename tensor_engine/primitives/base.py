@@ -1041,6 +1041,7 @@ class Primitive:
         if declared is None:
             raise NotImplementedError(self.kind)
         if declared.source is None:
+            alternating.read(self, op)  # a declared rule still needs a valid bound schedule
             return declared
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)

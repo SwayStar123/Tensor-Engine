@@ -5,6 +5,10 @@ from math import isfinite
 from numbers import Integral, Rational, Real
 from operator import index
 
+import numpy as np
+
+from .errors import DerivationError
+
 
 def _temporal(value) -> bool:
     return getattr(getattr(value, "dtype", None), "kind", None) in ("m", "M")
@@ -41,3 +45,18 @@ def exact_ratio(value) -> Fraction:
     if isinstance(value, Rational):
         return Fraction(value)
     return Fraction(*value.as_integer_ratio())
+
+
+def real_literal(value, where, *, table=False):
+    """Own arrays before memoization; never coerce a missing or extended-precision entry to a float."""
+    if isinstance(value, np.ndarray) and value.dtype.kind in "biufO" and not np.ma.is_masked(value):
+        return real_literal(value.tolist(), where, table=table)
+    if table and type(value) in (tuple, list):
+        return [real_literal(x, where, table=True) for x in value]
+    if isinstance(value, np.generic) and type(value) is value.dtype.type and value.dtype.kind in "biuf":
+        value = value.item()
+        if isinstance(value, np.floating) and np.isfinite(value):
+            return exact_ratio(value)
+    if type(value) in (int, bool, Fraction) or type(value) is float and isfinite(value):
+        return value
+    raise DerivationError(f"{where}: expected a finite real literal, with no masked or missing entries")

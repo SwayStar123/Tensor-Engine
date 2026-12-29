@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from typing import Annotated
 
 from .. import core
@@ -87,21 +88,17 @@ class Product:
 
 def _not_identity(fixed, x, out, n) -> str | None:
     """Rejection guard for the stated skip. Only leading singleton broadcasts preserve the recorded matrix."""
-    if type(fixed) is not term.Const or fixed.value is None or callable(fixed.value):
-        return "records no fixed values"
-    if n.extent is None:
-        return f"cannot be checked against {n.name}, whose extent is not recorded"
     import numpy as np
     from ..attributes import _List
 
-    def literal(value):
-        if type(value) in (tuple, _List):
-            return all(map(literal, value))
-        return type(value) in (int, float, bool)
+    def literal(v):
+        return all(map(literal, v)) if type(v) in (tuple, _List) else type(v) in (int, float, bool, Fraction)
 
-    if not literal(fixed.value):
+    if type(fixed) is not term.Const or not literal(fixed.value):
         return "records no fixed values"
-    table = np.asarray(fixed.value)
+    if n.extent is None:
+        return f"cannot be checked against {n.name}, whose extent is not recorded"
+    table = np.asarray(fixed.value, dtype=object)
     axes = fixed.labels[-2:]
     if (x.labels == out.labels and fixed.labels == x.labels[len(x.labels) - table.ndim:]
             and len(fixed.labels) == table.ndim and tuple(l.dim for l in axes) == (n, n) and len(set(axes)) == 2

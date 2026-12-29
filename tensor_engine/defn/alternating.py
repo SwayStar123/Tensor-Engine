@@ -5,9 +5,9 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass
-from numbers import Rational
 
 from .. import core, rules
+from .._scalar import real_literal
 from ..assumptions import BOUNDED_LOGITS, STREAM_CONSENSUS, Stated
 from ..claims import SINKHORN_EXECUTED
 from ..errors import DerivationError
@@ -26,7 +26,7 @@ class Regularizer:
     iters: int
 
     def __call__(self, ctx):
-        return ctx.numeric(self.op, self.key)
+        return float(ctx.numeric(self.op, self.key))
 
 
 def matrix(x, rows, cols):
@@ -57,11 +57,6 @@ def projection(x, rows, cols, epsilon):
             raise DerivationError("alternating normalisation needs a square matrix")
         return sinkhorn(x, epsilon.iters, epsilon(ctx))
     return term.Defn(y, execute)
-
-
-@fact
-def _regularizer(out):
-    return next((t for t in term.walk(out) if isinstance(t, term.Const) and isinstance(t.value, Regularizer)), None)
 
 
 @fact
@@ -103,35 +98,33 @@ class Projection:
 
 
 def read(primitive, op, copies=frozenset()):
-    if len(op.inputs) != 1 or op.param is not None or op.inputs[0].dims != op.output.dims:
-        return None
     d = term_for(primitive, op)
-    if d is None or _regularizer(d.out) is None:
-        return None
-    if not core.available():
-        raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot verify alternating normalisation")
-    return checked(op, d.out, copies)
+    return checked(op, d.out, copies, core.available()) if d is not None else None
 
 
 @dependent
-def checked(op, out, copies=frozenset()):
-    eps_node = _regularizer(out)
-    if eps_node is None or eps_node.labels or eps_node.like is not None or len(out.labels) < 2:
+def checked(op, out, copies, native):
+    eps_node = next((t for t in term.walk(out) if isinstance(t, term.Const) and isinstance(t.value, Regularizer)), None)
+    if eps_node is None:
         return None
+    if not native:
+        raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot verify alternating normalisation")
     binding = eps_node.value
-    rows, cols = out.labels[-2:]
-    if (binding.op is not op or rows == cols or any(a.sort != term.FEATURE or a.packed for a in (rows, cols))
-            or rows.dim.size != cols.dim.size):
-        return None
+    pair = out.labels[-2:]
+    if (binding.op is not op or eps_node.labels or eps_node.like is not None or op.param is not None
+            or len(op.inputs) != 1 or any(x.dims != op.output.dims for x in op.inputs) or len(set(pair)) != 2
+            or type(binding.iters) is not int or binding.iters < 1 or not isinstance(binding.key, str)
+            or any(a.sort != term.FEATURE or a.packed or a.dim is None for a in pair)
+            or len({a.dim.size for a in pair}) != 1):
+        raise DerivationError(f"{op.output.name}: malformed alternating regularizer")
+    rows, cols = pair
     axes = feature_labels(op.output, out.labels)
     row, col = axes.index(rows), axes.index(cols)
-    eps = op.attrs.get(binding.key)
-    if not isinstance(eps, (Rational, float)) or not math.isfinite(eps):
-        return None
+    eps = real_literal(op.attrs.get(binding.key), f"{op.output.name}.{binding.key}")
     flags = f"{int(row in copies)} {int(col in copies)}"
     reply = core.ask(f"alternating {binding.iters} {_number(eps)} {flags} {_wire(out, eps_node)}")
     if reply == "_":
-        return None
+        raise DerivationError(f"{op.output.name}: invalid alternating schedule or negative epsilon")
     fixed, uniform = reply
     if fixed == "1" and "eps_zero_column_sums_one" not in SINKHORN_EXECUTED.facts:
         return None

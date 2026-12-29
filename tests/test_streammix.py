@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 import torch.nn as nn
@@ -137,6 +138,80 @@ def test_sinkhorn_requires_bounded_logits():
     assert d_.params["W"].sigma.get("width") <= -1                         # the engine shrinks W to keep logits O(1)
 
 
+@pytest.mark.parametrize("eps", [0., np.float32(0)])
+def test_exact_columns_annihilate_the_ordinary_mixing_gradient(eps):
+    """Mixing x with itself gives x times a unit column sum, independent of W."""
+    g = Graph()
+    v, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=3)
+    x = g.linear(g.input("tokens", v), d, "embed")
+    same = g.expand(x, (n, d), "copies", new=(0,))
+    b = g.sinkhorn(g.linear(x, (n, n), "W"), n, n, "B", iters=2, eps=eps)
+    g.loss(g.linear(g.mix(b, same, n, "mixed"), v, "head"))
+    r = derive_for(g, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert r.grad.get("W") is None
+    assert any("parameter W's gradient is identically zero at the copies' symmetric point" in str(i) for i in r.issues)
+    assert of(b.producer).fixed_sums(b.producer) == copies.exact_axes(g)["mixed"] == {0}
+
+
+@pytest.mark.parametrize("eps", [float("nan"), float("inf"), None, "bad", -0.5])
+def test_standalone_projection_refuses_an_invalid_live_epsilon(eps):
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    x = g.input("x", n, encoding="dense")
+    v = g.sinkhorn(g.linear(x, (n, n), "W"), n, n, "V", iters=2, eps=0.)
+    g.loss(g.linear(v, n, "head"))
+    v.producer.attrs["eps"] = eps
+    with pytest.raises(DerivationError, match="V.*eps"):
+        derive_for(g, ADAM)
+
+
+def test_bound_schedule_is_required_even_for_the_forward_rule():
+    from tensor_engine.defn import memo
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    op = g.sinkhorn(g.input("x", (n, n), encoding="dense"), n, n, "V", iters=2, eps=0.).producer
+    ctx = _Ctx(Assumptions())
+    with memo.scope():
+        assert rules.forward(op, [ONE], None, ctx) == [ONE]
+        op.attrs["eps"] = np.ma.masked
+        with pytest.raises(DerivationError, match="V.*eps"):
+            rules.forward(op, [ONE], None, ctx)
+        op.attrs["eps"] = 0.
+        del op.attrs["iters"]
+        with pytest.raises(DerivationError, match="V.*(schedule|iter)"):
+            rules.forward(op, [ONE], None, ctx)
+
+
+def test_regularizer_preserves_the_represented_value_across_spellings():
+    from tensor_engine.defn import alternating, memo
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    op = g.sinkhorn(g.input("x", (n, n), encoding="dense"), n, n, "B", iters=2, eps=0.).producer
+    tiny = np.nextafter(np.longdouble(0), np.longdouble(1))
+    with memo.scope():
+        zero = np.array(0.)
+        op.attrs["eps"] = zero
+        assert of(op).fixed_sums(op) == {0}
+        zero[()] = np.nan
+        assert op.attrs["eps"] == 0. and of(op).fixed_sums(op) == {0}
+        for eps, exact in [(np.int32(0), 0), (np.array(0.5), Fraction(1, 2)), (Fraction(1, 3), Fraction(1, 3)),
+                           (tiny, Fraction(*tiny.as_integer_ratio()))]:
+            op.attrs["eps"] = eps
+            p = alternating.read(of(op), op)
+            assert p.eps == exact and p.fixed == (exact == 0)
+
+
+def test_duplicate_affine_operand_refuses_at_the_owner():
+    from tensor_engine.defn import fold
+
+    g = conformance_graph(near_identity=True, streams=4)
+    g.tensors["S_res"].producer.inputs *= 2
+    with pytest.raises(DerivationError, match="S_res.*one input"):
+        fold.kept_count(g.tensors["res"].producer, "n")
+
+
 def test_hyper_residual_needs_a_substochastic_product_bound():
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
@@ -184,23 +259,33 @@ def test_an_offset_adds_a_scalar_or_a_table_not_both():
         g.offset(g.input("x", (n, n), encoding="dense"), "M", value=2.0, table="eye", table_value=[[1., 0.], [0., 1.]])
 
 
-@pytest.mark.parametrize("source, nested", [("Dstart", False), ("Dfinal", False), ("Dfinal", True)])
-def test_skip_checks_the_executed_perturbation(source, nested):
-    """A read outside the earlier block sees its final update, even if written as its start."""
-    import numpy as np
-    from tensor_engine.defn import fold
-
+def _perturbation_graph(source, table):
     g = Graph()
     d, n = g.dim("d", base_size=3), g.dim("n", base_size=2)
     x, c = g.input("x", d, encoding="dense"), g.input("c", n, encoding="dense")
     a = g.stream(g.linear(x, (n, n), "W"), "Dstart", depth=ONE)
     g.residual(a, g.linear(a, (n, n), "W2"), "Dfinal", scale=ONE)
-    table = [list(row) for row in np.eye(2)] if nested else identity(n)
     m = g.offset(g.tensors[source], "M", table="eye", table_value=table)
     s = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=L)
     h = g.hyper_residual(s, m, c, x, "res", scale=-L)
     g.loss(g.linear(h, d, "head"))
+    return g
 
+
+@pytest.mark.parametrize("table", [[[1., np.ma.masked], [0., 1.]],
+                                  np.ma.array(np.eye(2), mask=[[True, False], [False, False]])])
+def test_a_missing_entry_cannot_supply_a_checked_identity(table):
+    with pytest.raises(DerivationError, match="M.*table"):
+        derive_for(_perturbation_graph("Dfinal", table), ADAM)
+
+
+@pytest.mark.parametrize("source, nested", [("Dstart", False), ("Dfinal", False), ("Dfinal", True)])
+def test_skip_checks_the_executed_perturbation(source, nested):
+    """A read outside the earlier block sees its final update, even if written as its start."""
+    from tensor_engine.defn import fold
+
+    table = [list(row) for row in np.eye(2)] if nested else np.eye(2).tolist()
+    g = _perturbation_graph(source, table)
     result = derive_for(g, ADAM)
     assert not result.issues and result.forward["Dfinal"] == -L
     op = result.graph.tensors["res"].producer
@@ -215,7 +300,6 @@ def test_skip_checks_the_executed_perturbation(source, nested):
 
 
 def test_skip_table_preserves_extended_precision_and_rejects_time_intervals():
-    import numpy as np
     from tensor_engine.defn import fold
 
     g = Graph()
@@ -232,7 +316,10 @@ def test_skip_table_preserves_extended_precision_and_rejects_time_intervals():
     eye[0, 0] = np.nextafter(eye[0, 0], np.longdouble(2))
     assert isinstance(product("perturbed", eye), str)
     ticks = np.eye(2).astype("timedelta64[ns]")
-    assert isinstance(product("ticks", [list(row) for row in ticks]), str)
+    with pytest.raises(DerivationError, match="ticks.*table"):
+        product("ticks", [list(row) for row in ticks])
+    assert product("rational", [[Fraction(1), 0], [0, Fraction(1)]]).learned is d
+    assert isinstance(product("near", [[1 + Fraction(1, 2**80), 0], [0, 1]]), str)
 
 
 def test_long_affine_prefix_keeps_the_row_hypothesis_without_recursion():
@@ -1347,8 +1434,9 @@ def test_an_ineligible_max_is_not_the_executed_row_softmax():
     out = term.co("div", y, term.co("add", replace(denominator.args[0], arg=y), eps))
     ctx = SimpleNamespace(dtype=torch.float64, numeric=lambda op, key: op.attrs[key])
     assert interpret(term.Defn(out), op, [torch.zeros(1, 1, 2, 2)], None, ctx).isnan().all()
-    assert alternating.checked(op, d.out).fixed
-    assert alternating.checked(op, out) is None
+    assert alternating.read(of(op), op).fixed
+    with pytest.raises(DerivationError, match="invalid alternating schedule"):
+        alternating.read(SimpleNamespace(defn=lambda _: term.Defn(out)), op)
 
 
 def test_read_requests_use_the_entire_alternating_dag():

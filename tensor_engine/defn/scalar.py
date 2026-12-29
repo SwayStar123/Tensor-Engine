@@ -12,6 +12,7 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
+from .._scalar import exact_ratio
 from ..activations import ACTIVATIONS
 from . import term
 from .memo import dependent
@@ -54,7 +55,7 @@ def _list(items):
 
 
 def _number(x):
-    return core._fraction(Fraction(x))
+    return core._fraction(exact_ratio(x))
 
 
 def _extent(lab):
@@ -149,6 +150,8 @@ def _encode(op, out, floors, ceilings, precision):
             if not isinstance(t.value, Real):
                 return table(t.value)
             value = t.value
+            if precision == "exact" and type(value) in (int, Fraction):
+                return "const " + _number(value)
             if math.isinf(value) and value < 0:
                 return "mask"
             q = literal(value)

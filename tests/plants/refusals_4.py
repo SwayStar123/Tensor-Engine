@@ -966,9 +966,15 @@ PRIMITIVES = {
         *((f, "copy axis") for f in ("wrong axis", "matrix layout", "state layout", "short matrix", "unknown layout",
                                      "short weight", "branch layout")),
         *((f, "Fold count") for f in ("count", "depth")),
-        *((f, "product bound") for f in ("replaced D", "missing D", "extra D", "stale table", "flag", "defect",
-                                         "short logits", "short D", "eps", "null eps", "infinite eps", "iters",
-                                         "vector logits"))
+        ("extra D", "one input"),
+        *((f, "product bound") for f in ("replaced D", "missing D", "stale table", "flag", "defect",
+                                         "short logits", "short D"))
+    ], DerivationError),
+    "tensor_engine._scalar:real_literal": guards(_live_transport, (), [
+        (f, "mixing.eps") for f in ("eps", "null eps", "infinite eps")
+    ], DerivationError),
+    "tensor_engine.primitives.sinkhorn:Sinkhorn.defn": guards(_live_transport, (), [
+        ("iters", "iteration count"), ("vector logits", "matrix input")
     ], DerivationError),
     "tensor_engine.primitives.stream:Stream.defn": guards(_live_transport, (), [
         (f, "stream start") for f in ("start depth", "extra start operand")

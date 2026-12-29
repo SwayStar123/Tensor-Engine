@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from numbers import Integral
 
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
+from .._scalar import integer_count, real_literal
 from ..capture import Law
 from ..assumptions import BOUNDED_LOGITS, Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY
@@ -57,12 +57,13 @@ class Sinkhorn(Primitive):
     def defn(self, op):
         """softmax(x) + eps over the columns, its columns normalised, then iters - 1 rounds normalising the rows and the
         columns, each y / (sum + eps)."""
-        iters = op.attrs.get("iters")
-        if len(op.inputs) != 1 or not isinstance(iters, Integral) or iters < 1:
-            return None
+        try:
+            iters = integer_count(op.attrs.get("iters"), minimum=1)
+        except (TypeError, ValueError) as e:
+            raise DerivationError(f"{op.output.name}: invalid iteration count") from e
+        if len(op.inputs) != 1 or len(op.output.dims) < 2 or any(x.dims != op.output.dims for x in op.inputs):
+            raise DerivationError(f"{op.output.name}: expected one matching matrix input")
         x, = op.inputs
-        if len(x.dims) < 2:
-            return None
         rows, cols = term.features(x.dims)[-2:]
         rows, cols = replace(rows, attr=("rows", 0)), replace(cols, attr=("cols", 0))
         return alternating.projection(x, rows, cols, alternating.Regularizer(op, "eps", iters))
@@ -89,10 +90,9 @@ class Sinkhorn(Primitive):
                              f"{logits.dims}")
         if rows.size != cols.size:
             raise ValueError(f"sinkhorn {name}: a square projection needs rows and cols of one size")
-        if iters < 1:
-            raise ValueError(f"sinkhorn {name}: iters must be >= 1")
-        if not math.isfinite(eps) or eps < 0:
-            raise ValueError(f"sinkhorn {name}: eps must be finite and >= 0")
+        eps = real_literal(eps, f"{name}.eps")
+        if eps < 0:
+            raise DerivationError(f"sinkhorn {name}: eps must be >= 0")
         alternating.matrix(logits, *term.features(logits.dims)[-2:])
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 

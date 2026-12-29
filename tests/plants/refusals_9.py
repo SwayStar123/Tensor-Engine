@@ -339,7 +339,7 @@ def _projected_value(cols):
     return of(op).run(op, [torch.zeros(2, cols)], None, ctx)
 
 
-def _schedule(shift):
+def _schedule(shift, rebind=False):
     """Remove only the post-softmax epsilon; the denominator still has the right epsilon."""
     op = _sinkhorn_builder(iters=1).producer
     out = of(op).defn(op).out
@@ -348,7 +348,8 @@ def _schedule(shift):
         scores, eps = shifted.args
         total, _ = denominator.args
         out = term.co("div", scores, term.co("add", dataclasses.replace(total, arg=scores), eps))
-    return alternating.checked(op, out)
+    primitive = SimpleNamespace(defn=lambda _: term.Defn(out))
+    return alternating.read(primitive, dataclasses.replace(op) if rebind else op)
 
 
 def _projection_without_core():
@@ -449,14 +450,14 @@ SINKHORN_MOMENTS = {
 SINKHORN = {
     "tensor_engine.primitives.sinkhorn:_copy_defect": guards(_copy_defect, (True,), [(False,)], raises=DerivationError),
     "tensor_engine.primitives.sinkhorn:Sinkhorn.sinkhorn": guards(_sinkhorn_builder, (), [
-        ("m",), ("n", "m", 20, 1e-6, "m"), ("n", "n", 0), ("n", "n", 20, -1.0)]),
+        ("m",), ("n", "m", 20, 1e-6, "m"), ("n", "n", 0), ("n", "n", 20, -1.0)],
+        raises=(ValueError, ValueError, DerivationError, DerivationError)),
     "tensor_engine.defn.alternating:matrix": guards(_projection, (2,), [(3,)], DerivationError),
     "tensor_engine.defn.alternating:projection.<locals>.execute": guards(
         _projected_value, (2,), [(3,)], DerivationError),
-    "tensor_engine.defn.alternating:read": Plant(
-        _projection_without_core, lambda: _mixing_scales(False), raises=DerivationError, core=True),
-    "tensor_engine.defn.alternating:checked": Plant(
-        lambda: _schedule(False), lambda: _schedule(True), fired=lambda value: value is None, core=True),
+    "tensor_engine.defn.alternating:checked": (
+        Plant(_projection_without_core, lambda: _schedule(True), raises=DerivationError, core=True),
+        *guards(_schedule, (True,), [(False,), (True, True)], DerivationError)),
     "tensor_engine.defn.alternating:numeric_scales": guards(_mixing_scales, (False,), [(True,)], DerivationError),
 }
 

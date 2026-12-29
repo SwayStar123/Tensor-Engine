@@ -9,12 +9,13 @@ from numbers import Integral
 import numpy as np
 
 from .. import provenance
+from .._scalar import real_literal
 from ..activations import ACTIVATIONS
 from ..exponents import ONE
 from ..graph import total_size
 from ..primitives import base
 from . import diff
-from .memo import dependent, fact, term_for
+from .memo import dependent, fact, table, term_for
 from .contractions import fold_sum, mixture_axis
 from .term import (BATCH, ENTRIES, FEATURE, Aff, Bc, Buf, Co, Const, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label, Move,
                    Param, Pred, Radix, Rec, Red, Sel, Stop, Term, walk)
@@ -45,7 +46,6 @@ def projected_affine(tensor):
     from .. import core
     from ..primitives import of
     from . import bounds, slots
-    from .memo import table
     if not core.available():
         return None
     sources = table(projected_affine)
@@ -55,10 +55,8 @@ def projected_affine(tensor):
         if op is None or op.output is not tensor or not op.inputs or not (d := term_for(of(op), op)):
             break
         out = d.out
-        if scaled := bounds.spine(out):
-            i, _, _, summed = scaled
-            if summed:
-                break
+        if (scaled := bounds.spine(out)) and not scaled[-1]:
+            i, *_ = scaled
         elif _is(out, "add", "sub"):
             x = next((x for x, b in (out.args, out.args[::-1]) if isinstance(x, Input)
                       and (isinstance(b, (Param, Const, Buf)) or slots.read(op, out).adds)), None)
@@ -70,9 +68,8 @@ def projected_affine(tensor):
             break
         path.append(tensor)
         tensor = op.inputs[i]
-    state = sources.get(tensor)
-    sources.update(dict.fromkeys(path, state))
-    return state
+    sources.update(dict.fromkeys(path, sources.get(tensor)))
+    return sources.get(tensor)
 
 
 def _projected_state(op, out):
@@ -97,13 +94,10 @@ def _projected_state(op, out):
         return None
     # projected_cost needs a nonnegative epsilon for the unit-ball bound.
     eps = r.floor.value
-    if isinstance(eps, np.generic) and not callable(eps):
-        if eps.dtype.kind in "biu":
-            eps = int(eps)
-        elif isinstance(eps, np.floating):
-            eps = Fraction(*eps.as_integer_ratio()) if np.isfinite(float(eps)) else float(eps)
-    if eps is not scalar.machine_epsilon and type(eps) not in (float, int, Fraction):
+    if callable(eps) and eps is not scalar.machine_epsilon:
         return None
+    if eps is not scalar.machine_epsilon:
+        eps = real_literal(eps, f"{vector.name} RMS epsilon")
     if scalar.scalar(norm, term.Defn(Const((), eps))).lower is None:
         raise DerivationError(f"{vector.name}: an RMS projection needs finite nonnegative epsilon")
     state = norm.inputs[r.source.index]

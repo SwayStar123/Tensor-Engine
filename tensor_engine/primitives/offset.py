@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance
+from .._scalar import real_literal
 from ..buffers import BufferFamily
 from ..capture import shifted
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
@@ -11,24 +12,6 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import SHIFTS, Dependence, Primitive, Sums, loaded_table_tail, passes
-
-
-def _entries(value):
-    """Own mutable arrays and spell real scalar leaves exactly, before graph edit tracking."""
-    import numpy as np
-    if callable(value):
-        return value
-    if isinstance(value, np.ndarray):
-        value = np.asarray(value)
-        return list(map(_entries, value)) if value.ndim else _entries(value[()])
-    if type(value) in (tuple, list):
-        return type(value)(map(_entries, value))
-    if isinstance(value, np.floating):
-        number = float(value)
-        return number if number == value else value
-    if isinstance(value, np.generic) and value.dtype.kind in "biu":
-        return value.item()
-    return value
 
 
 def _expression(x, c):
@@ -46,9 +29,7 @@ class Offset(Primitive):
     builders = ("offset",)
 
     def defn(self, op):
-        if len(op.inputs) != 1:
-            return None
-        x, = pointwise.inputs(op)
+        x, = pointwise.inputs(op, unary=True)
         c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
         out = _expression(x, c)
         return term.Defn(out, lambda xs, w, ctx: xs[0] + _constant(op, xs[0], ctx), origins=(0,))
@@ -72,7 +53,7 @@ class Offset(Primitive):
         if table_value is not None:
             if table is None:
                 raise ValueError(f"{name}: table values need the table's name")
-            table_value = _entries(table_value)
+            table_value = real_literal(table_value, f"{name} table {table}", table=True)
         if value is not None and (table or buffer) is not None:
             raise ValueError(f"{name}: an offset adds a scalar or a table, not both")
         # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)

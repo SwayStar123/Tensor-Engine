@@ -30,7 +30,7 @@ class Scale(Primitive):
     builders = ("scale",)
 
     def defn(self, op):
-        x, = pointwise.inputs(op)
+        x, = pointwise.inputs(op, unary=True)
         table = None
         if "buffer" in op.attrs or "table_value" in op.attrs:
             root = "buffer_rsqrt_shift" in op.attrs     # a running variance (`LOADED_TABLE_ENTRIES`)

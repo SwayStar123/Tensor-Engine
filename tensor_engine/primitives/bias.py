@@ -78,7 +78,7 @@ class Bias(AddedParameter):
     builders = ("bias",)
 
     def defn(self, op):
-        x, = pointwise.inputs(op)
+        x, = pointwise.inputs(op, unary=True)
         part = op.attrs.get("param_slice")
         if part is None:
             b = pointwise.weight(op)
