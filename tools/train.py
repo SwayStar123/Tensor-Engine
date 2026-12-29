@@ -242,7 +242,8 @@ class Train:
     # cost
 
     def cost(self) -> None:
-        """Empty disk caches: both sides build what they read; new readers pay for shared builds (conservative)."""
+        """Each branch's paired test cost (`tests.suite_budget.costs`, once per cohort): a branch above its noise band,
+        or raising `tests/suite_budget.json`, is dropped with its number before verification."""
         if "dropping" in self.state:
             self.rebuild(round_=False)      # a drop cut short
         self.unmoved("stale base")
@@ -278,7 +279,8 @@ class Train:
             self.rebuild(round_=False)
 
     def time_costs(self, changed_tests: dict, trees: dict, branch_side: dict) -> None:
-        """Run the plan and save each cohort's own verdict paths for scoring and landing."""
+        """Run the plan, each session on an empty disk cache (both sides build what they read: an added reader of a
+        shared entry pays its build, overstating only), and save each cohort's verdict paths for scoring and landing."""
         master = self.master_tree()
         sides = {b: (paths, [p for p in changed_tests[b] if (master / p).exists()])
                  for b, paths in branch_side.items()}
