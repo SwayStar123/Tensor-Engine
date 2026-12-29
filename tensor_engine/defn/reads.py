@@ -484,6 +484,26 @@ def covers_members(op, defn, i, dim):
     return ask(f"{_encode(op, defn, 'reads.member')} {i} {dims.index(dim)}") == "1"
 
 
+def frame_matches(tensor, labels):
+    """Match physical roles in storage order, expanding packed feature runs.
+    Equal sizes never justify reclassifying a position as a feature."""
+    from ..physical_layout import expanded
+
+    def frame(ls):
+        return tuple((l.sort, l.dim) for lab in ls for l in lab.packed or (lab,))
+
+    for placement in (tensor.physical_layout, term.placement(tensor)):
+        if placement is None:
+            continue
+        try:
+            expected = term.bind_axes(expanded(placement), tensor.dims, term.features(tensor.dims))
+        except ValueError:
+            return False
+        if frame(labels) != frame(expected):
+            return False
+    return True
+
+
 def movement_wire(op, definition, query):
     """Unrecorded moves and incompatible physical feature frames have no coverage wire."""
     if definition is None or not definition.coordinates_recorded or _unplaced(definition):
@@ -497,9 +517,13 @@ def movement_wire(op, definition, query):
                 return None
         elif not isinstance(t, term.Input) and not (grid and isinstance(t, term.Co)):
             return None
+    if not frame_matches(op.output, definition.out.labels):
+        return None
     try:
         feature_labels(op.output, definition.out.labels)
         for i, leaf in _inputs(definition).items():
+            if not frame_matches(op.inputs[i], leaf.labels):
+                return None
             feature_labels(op.inputs[i], leaf.labels)
     except ValueError:
         return None

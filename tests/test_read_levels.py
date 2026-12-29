@@ -1275,3 +1275,46 @@ def test_a_retained_batch_digit_uses_the_real_batch_axis():
         index_maps._pull_seed(op, 0, True, False)
     with pytest.raises(UnlinkedAxes, match="batch"):
         rule.run(op, [data], None, ctx)
+
+
+def test_a_repeated_feature_selector_is_not_a_pure_position_gather():
+    from tensor_engine import Graph
+    from tensor_engine.errors import UnlinkedAxes
+
+    for axis in (2, -1):
+        for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+            with context, pytest.raises(UnlinkedAxes, match="lead"):
+                g = Graph()
+                d = g.dim("d", base_size=4)
+                x = g.input("x", d, encoding="dense")
+                x.layout = ("batch", 2, d)
+                g.slice(x, (d,), "repeat", select={}, position_index=(axis, [0] * 4))
+
+
+def test_a_view_cannot_change_row_roles_even_when_the_sizes_agree():
+    from tensor_engine import Graph, Objective, primitives
+    from tensor_engine.defn.reads import movement_wire
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    x.layout, y.layout = ("batch", 1, d), ("batch", 2, d)
+    a = g.linear(x, d, "W")
+    z = g.add(y, a, "z")
+    v = g.reshape(z, (d,), "view")
+    v.producer.attrs["physical_identity"] = True
+    v.layout = v.placement = ("batch", d, 2)
+    out = g.reshape(v, (d,), "transpose", order=(0, 2, 1))
+    out.layout = out.placement = ("batch", 2, d)
+    g.loss(out, Objective(None, "sum", "mean", "mean"))
+    model, inputs = liveness.executed(g, {"d": 2}, seq=2, batch=1)
+    data = torch.arange(4., dtype=torch.float64).reshape(1, 2, 2).requires_grad_()
+    inputs.update(x=torch.zeros_like(inputs["x"]), y=data)
+    (value,), _ = model(None, inputs=inputs)
+    torch.testing.assert_close(value, data.transpose(1, 2))
+    grad, = torch.autograd.grad(value[0, 0, 1], data)
+    assert grad.nonzero().tolist() == [[0, 1, 0]]
+    op = v.producer
+    assert movement_wire(op, primitives.of(op).defn(op), "reads.rows") is None
+    assert not index_maps._pull_seed(op, 0, True, False)
+    assert solve._sweep_reads(g)[0][a].unknown

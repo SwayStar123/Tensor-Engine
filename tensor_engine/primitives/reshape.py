@@ -116,6 +116,7 @@ class _Cuts:
     intervals: dict | None
     direct: bool
     eligible: bool
+    position_only: bool
 
     @property
     def reading(self):
@@ -141,8 +142,12 @@ def _selection(op, *, executing=False):
         if type(axis) is not int or any(not -len(layout) <= axis < len(layout) or layout[axis] != "batch"
                                         for layout in layouts if layout is not None):
             raise UnlinkedAxes(f"{op.output.name}: the reshape must read its declared batch coordinate")
+    if "position_index" in attrs:
+        for rank in {len(layout) for layout in layouts if layout is not None} or {
+                len(x.dims) + len(term.leading(x, laid_out_pairwise(x)))}:
+            _require_lead(op, rank)
     if not explicit:
-        return ({} if attrs.get("slice") else None), True
+        return ({} if attrs.get("slice") else None), True, "position_index" in attrs
     raw = attrs.get("select", attrs.get("feature_select"))
     if not isinstance(raw, Mapping):
         raise ValueError(f"{op.output.name}: a recorded feature cut needs an interval map")
@@ -159,32 +164,32 @@ def _selection(op, *, executing=False):
             if any(layout is not None and tuple(layout[-len(t.dims):]) != t.dims
                    for layout in (t.physical_layout, term.placement(t))):
                 raise UnlinkedAxes(f"{op.output.name}: the feature cut needs trailing feature axes in slot order")
-        if "position_index" in attrs:
-            for rank in {len(layout) for layout in layouts if layout is not None} or {2 + len(x.dims)}:
-                _require_lead(op, rank)
     if executing and "feature_select" in attrs and not core.available():
         raise UnsupportedMeasurementError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot execute the cut")
     # Eligibility for stronger reads never changes the coordinate instruction.
     eligible = core.available() or ("select" in attrs and bool(attrs.get("slice")))
-    return selected, eligible
+    return selected, eligible, False
 
 
 def _require_lead(op, rank):
     """The executor applies a position pick after cropping the trailing features."""
     axis, index = position_pick(op.attrs)
-    end = rank - len(op.inputs[0].dims)
-    if not -rank <= axis < rank or axis % rank >= end + int(index is None):
+    x, = op.inputs
+    end = rank - len(x.dims)
+    trailing = all(not x.dims or layout is None or tuple(layout[-len(x.dims):]) == x.dims
+                   for layout in (x.physical_layout, term.placement(x)))
+    if not trailing or not -rank <= axis < rank or axis % rank >= end + int(index is None):
         raise UnlinkedAxes(f"{op.output.name}: position selection must address a lead coordinate, not a feature")
 
 
 def _cuts(op, *, executing=False):
     """Physical crop intervals (None: not a selection, {}: no known cut).
     A following radix change invalidates independent per-axis relations."""
-    selected, eligible = _selection(op, executing=executing)
+    selected, eligible, pure = _selection(op, executing=executing)
     if not selected:
-        return _Cuts(selected, True, eligible)
+        return _Cuts(selected, True, eligible, pure)
     bounds, direct = _intervals(op, tuple(selected.items()))
-    return _Cuts(bounds, direct, eligible)
+    return _Cuts(bounds, direct, eligible, pure)
 
 
 @dependent
@@ -536,8 +541,7 @@ def _run(op, xs, ctx):
                 for k, n in enumerate(value.shape[lead:])]
         value = value[(*[slice(None)] * lead, *kept)]
     if "position_index" in op.attrs:
-        if select:
-            _require_lead(op, value.ndim)
+        _require_lead(op, value.ndim)
         axis, index = position_pick(op.attrs)
         kept = [slice(None)] * value.ndim
         kept[axis] = index
@@ -642,6 +646,10 @@ class Reshape(Gather, Primitive):
             keys = _fold_keys(op)
             relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and _keeps_batch(op))
         selection = _cuts(op)
+        if attrs.get("physical_identity") or "order" in attrs:
+            from ..defn.reads import frame_matches
+            if not frame_matches(op.output, self.defn(op).out.labels):
+                return IndexMap((Map("top", "top", unsure=True),), None)
         if not selection.direct or not selection.eligible:
             return IndexMap((Map("top", "top", unsure=True),), None)
         if select := selection.intervals:
@@ -734,7 +742,7 @@ class Reshape(Gather, Primitive):
         # kept. A regroup keeps the entries, independent along a dim whose coordinate it keeps (`local_along`: the
         # same slices), and along every output dim if they were along every input dim at one position each
         x, tail = op.inputs[0], tails[0]
-        if "position_index" in op.attrs and not _cuts(op).intervals and op.output.dims == x.dims:
+        if _cuts(op).position_only and op.output.dims == x.dims:
             return tail
         kept = super().entry_tail(op, tails)
         if kept is None:
@@ -830,7 +838,7 @@ class Reshape(Gather, Primitive):
                        also={"max": x.size_in("max")})
 
     def defn(self, op):
-        selection, eligible = _selection(op)
+        selection, eligible, _ = _selection(op)
         # A physical shape, permutation or bare identity cannot establish
         # that a separately requested, unrecorded selection kept all entries.
         recorded = eligible and selection != {} and (not op.attrs.get("physical_identity") or _same_features(op))
