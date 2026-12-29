@@ -91,7 +91,7 @@ def _viable(index, ports, owner):
                 pending.extend((b, a))
 
 
-def _source(index, routes, direct, op, owner):
+def _source(index, routes, direct, op, owner, private):
     """Prove a transferable shortest path, or require a witness specific to this owner pair.
 
     A direct edge is always shortest. Otherwise the only viable input is forced. At
@@ -99,17 +99,25 @@ def _source(index, routes, direct, op, owner):
     another pair may not transfer. The port index finds the first TWO viable inputs,
     even at high fan-in. Parallel edges to the same parent keep the earliest slot.
     """
-    path = []
+    path, prefix = [], []
     while (op, owner) not in direct:
+        if (op, owner) in private:
+            break
+        prefix.append((op, owner))
         choices = _viable(index, routes[op], owner)
         first = next(choices, None)
         assert first is not None, "unencoded owner"
         if next(choices, None) is not None:
-            return None
+            break
         slot, op = first
         path.append(slot)
-    path.append(direct[op, owner])
-    return tuple(path)
+    else:
+        path.append(direct[op, owner])
+        return tuple(path)
+    # A fork below a forced hop is still a fork for that hop's consumer. Retain
+    # the proof, not a path: each request still needs its own concrete witness.
+    private.update(prefix)
+    return None
 
 
 def index_sources(batch, paths):
@@ -117,7 +125,7 @@ def index_sources(batch, paths):
     forced prefix of each request, never a search of its reachable subgraph.
     """
     paths.clear()
-    requests = {(args[2], owner) for args, owner, _ in batch if args[2] is not owner}
+    requests = dict.fromkeys((args[2], owner) for args, owner, _ in batch if args[2] is not owner)
     owners = {owner for _, owner in requests}
     index, edges, routes, direct = Index(), {}, {}, {}
     stack = [(op, False) for op, _ in requests]
@@ -144,5 +152,6 @@ def index_sources(batch, paths):
                 root = index.add(root, node)
             routes[node] = root, left, right
 
+    private = set()
     for op, owner in requests:
-        paths[op, owner] = _source(index, routes, direct, op, owner)
+        paths[op, owner] = _source(index, routes, direct, op, owner, private)

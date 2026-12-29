@@ -150,7 +150,7 @@ FLAGS = {"subgaussian_input": partial(_range, act.SUBGAUSSIAN_LAW),
 
 @contextlib.contextmanager
 def observe_bypasses(active, wrapper):
-    """Catch rejected native dictionary operations even if the caller swallows their TypeError."""
+    """Require Python 3.12+ native CALL and RAISE events, including for standalone projections."""
     failures = []
 
     def raised(code, offset, exc):
@@ -165,30 +165,24 @@ def observe_bypasses(active, wrapper):
             if getattr(fn, "__objclass__", None) is dict:
                 failures.append(CoverageError(("native storage bypass", fn)))
 
-    if hasattr(sys, "monitoring"):
-        mon = sys.monitoring
-        tool = next((i for i in range(6) if mon.get_tool(i) is None), None)
-        if tool is None:
-            raise CoverageError("no monitoring tool available for the storage audit")
-        mon.use_tool_id(tool, "rulecheck reads")
-        try:
-            mon.register_callback(tool, mon.events.RAISE, raised)
-            mon.register_callback(tool, mon.events.CALL, native)
-            mon.set_events(tool, mon.events.RAISE | mon.events.CALL)
-            yield failures
-        finally:
-            mon.set_events(tool, 0)
-            mon.register_callback(tool, mon.events.RAISE, None)
-            mon.register_callback(tool, mon.events.CALL, None)
-            mon.free_tool_id(tool)
-    else:
-        def trace(frame, event, arg):
-            if event == "exception":
-                raised(frame.f_code, frame.f_lasti, arg[1])
-            return trace
-        old = sys.gettrace()
-        try:
-            sys.settrace(trace)
-            yield failures
-        finally:
-            sys.settrace(old)
+    mon = getattr(sys, "monitoring", None)
+    events = getattr(mon, "events", None)
+    if not hasattr(events, "CALL") or not hasattr(events, "RAISE"):
+        raise CoverageError("native storage audit requires sys.monitoring CALL and RAISE (Python 3.12+)")
+    tool = next((i for i in range(6) if mon.get_tool(i) is None), None)
+    if tool is None:
+        raise CoverageError("no sys.monitoring tool available for the storage audit")
+    mon.use_tool_id(tool, "rulecheck reads")
+    try:
+        mon.register_callback(tool, mon.events.RAISE, raised)
+        mon.register_callback(tool, mon.events.CALL, native)
+        mon.set_events(tool, mon.events.RAISE | mon.events.CALL)
+        yield failures
+    finally:
+        mon.set_events(tool, 0)
+        mon.register_callback(tool, mon.events.RAISE, None)
+        mon.register_callback(tool, mon.events.CALL, None)
+        mon.free_tool_id(tool)
+        if failures:
+            error = failures[0]
+            raise CoverageError(f"instrumentation changed the rule answer: bypass {error}") from error

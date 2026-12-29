@@ -996,3 +996,110 @@ def test_two_viable_routes_require_the_concrete_owner_pair(monkeypatch):
         monkeypatch.setattr(s, "_attribute_calls", lambda: iter((args, {}) for args in order))
         with pytest.raises(AssertionError, match="fork"):
             s._build_attribute_encoding_witnesses(only=key)
+
+
+def test_identical_answers_cannot_hide_a_dictionary_only_read(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    def conditional(owner, *args):
+        if isinstance(owner.attrs, dict):
+            return [owner.attrs.get("ordinary_only", s.Mono())]
+        return [s.Mono()]
+
+    args = s._focused_linear_args(s.rules.ParamScales(s.Mono(), None, None))
+    call = ({"forward": conditional}, *args[1:])
+    assert s._expected_answer(*call) == ((s.Mono(),), (), ())
+    s._use_attribute_call(monkeypatch, call)
+    with pytest.raises(AssertionError, match="ordinary_only"):
+        s._build_attribute_encoding_witnesses(only=(args[2].kind, "ordinary_only"))
+
+
+def test_binding_another_op_does_not_prebind_a_consumers_term(monkeypatch):
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    d = g.dim("d", width=1)
+    h = g.act(g.input("x", d, encoding="dense"), "relu")
+    op = g.linear(h, d, "W").producer
+    primitive = s.primitives.of(h.producer)
+    real = primitive.defn
+
+    def extra(owner):
+        owner.attrs.get("consumed_term")
+        return real(owner)
+
+    def consume(owner, *a):
+        s.term_memo.term_for(primitive, h.producer)
+        return [s.Mono()]
+
+    monkeypatch.setitem(vars(primitive), "defn", extra)
+    producer = next(s._attribute_rule_args({"forward": s.rules.forward}, h.producer))
+    consumer = next(s._attribute_rule_args({"forward": consume}, op))
+    for order in ((producer, consumer), (consumer, producer)):
+        active = [None]
+        with s.term_memo.scope(), s._attribute_accesses(active):
+            for args in order:
+                reads = {}
+                assert s._replay_attribute_reads(args, reads, active) != s.ERROR
+                if args is consumer:
+                    assert "consumed_term" in reads[h.producer]
+
+
+def test_standalone_range_flags_reject_untracked_storage(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    real = s.vocabulary.FLAGS["subgaussian_input"]
+
+    def extra(env):
+        vars(env.op)["attrs"].get("untracked_extra")
+        return real(env)
+
+    monkeypatch.setitem(s.vocabulary.FLAGS, "subgaussian_input", extra)
+    with pytest.raises(s.projections.CoverageError, match="untracked_extra"):
+        s._tail_flag_queries()
+
+
+def test_no_native_storage_monitor_is_an_explicit_failure(monkeypatch):
+    from types import SimpleNamespace
+    import sys
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    compat = SimpleNamespace(gettrace=sys.gettrace, settrace=sys.settrace)
+    monkeypatch.setattr(s.projections, "sys", compat)
+    with pytest.raises(s.projections.CoverageError, match="sys.monitoring"):
+        with s._attribute_accesses([None]):
+            pass
+
+
+def test_nontransferable_prefix_is_memoised_in_both_orders(monkeypatch):
+    from types import SimpleNamespace
+    from tests import rulecheck_dag as dag
+
+    class Node:
+        def __init__(self, *sources):
+            self.inputs = tuple(SimpleNamespace(producer=p) for p in sources)
+
+    transitions = []
+    real = dag._viable
+
+    def counted(*args):
+        for slot in real(*args):
+            transitions.append(slot)
+            yield slot
+
+    monkeypatch.setattr(dag, "_viable", counted)
+    owner = Node()
+    fork = Node(Node(owner), Node(owner))
+    requests, node = [], fork
+    for _ in range(32):
+        node = Node(node)
+        requests.append(((None, None, node), owner, "read"))
+    for batch in (requests, requests[::-1]):
+        paths = {}
+        transitions.clear()
+        dag.index_sources(batch, paths)
+        assert paths == {(args[2], owner): None for args, _, _ in batch}
+        assert len(transitions) == len(requests) + len(fork.inputs)
