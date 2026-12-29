@@ -53,11 +53,23 @@ def test_clean_certifies_the_derivations_exponents():
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
 
 
+@cache
+def _transformer_raw() -> list:
+    """The transformer's certificate as emitted before `redual`."""
+    with mock.patch.object(certificate, "redual", lambda emitted: emitted):
+        return certificate.emit(lambda: derive_for(M.transformer(), ADAM))[1]
+
+
+@cache
+def _transformer() -> certificate.Emitted:
+    return certificate.redual(_transformer_raw())[0]
+
+
 @needs_core
 def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_trained_witness():
     """The norm's saturated change is an exact minimum `M` (no replay term holds it: the masked LP never reads it) and
     its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`)."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    e = _transformer()
     strict, = certificate.check([e])
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
     # Plant: `W_q`'s draw marked not sign-symmetric attains no witness, so the member premise it stood in for is needed.
@@ -73,7 +85,7 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
 def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
     """`free`: the core refuses a call field naming an `M` variable (call lines are outside the digest) and a listed row
     reading one; a capped variable relabelled `M` (digest recomputed) loses its bound and rows, so it certifies nothing."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    e = _transformer()
     lines = e.text.split("\n")
     minimum = next(line.split()[1] for line in lines if line.startswith("var ") and line.split()[2] == "M")
     call = next(i for i, line in enumerate(lines) if line.startswith("call ") and " sigma=$" in line)
@@ -1286,6 +1298,32 @@ def test_a_rejected_exact_minimum_row_gives_way_to_the_recipe_operand_the_core_j
     forged = [rows[read] if line == rows[-1] else line for line in lines]
     sigma = next(v for v in _stack_chain()[1].variables if str(v) == "sigma[W_out]")
     assert "reads an exact minimum" in check([chain[0], forged, chain[2]])[1].verdicts[sigma]
+
+
+def test_listed_rows_go_after_the_solves_own_and_move_its_split_alternatives_past_them():
+    """`_listed`: a proposed row follows the listed rows, its justification theirs; a proof's or bound's alternative
+    row (an index past the listed rows) moves past it, a listed row's index stays."""
+    text = "\n".join(["row 0 0:1", "row 0 1:1", "point 0 0", "proof 0 S 0 2 L 0:1,2:1 L 1:1,2:1", "ub 1:1 E 2:1,1:1",
+                      "why bound 0", "why bound 1"])
+    e = certificate._listed(certificate.Emitted(text, [], "", {}), [["0", "0:1,1:-1", "rule 0 -"]])
+    assert e.text.split("\n") == ["row 0 0:1", "row 0 1:1", "row 0 0:1,1:-1", "point 0 0",
+                                  "proof 0 S 0 2 L 0:1,3:1 L 1:1,3:1", "ub 1:1 E 1:1,3:1", "why bound 0", "why bound 1",
+                                  "why rule 0 -"]
+    assert e.appended == 1
+
+
+@needs_core
+def test_listing_the_cores_proposals_leaves_the_certified_reads_of_a_transformer_unchanged():
+    """`_redual` bounds each target over the solve's own accepted rows first: the rows `relaxed` appends move no
+    certified coefficient's claims, premises or fragment."""
+    raw = _transformer_raw()
+    with mock.patch.object(certificate, "relaxed", lambda emitted: emitted):
+        base = certificate.check(certificate.redual(raw))
+    for old, new in zip(base, certificate.check(certificate.redual(raw))):
+        for v, verdict in old.verdicts.items():
+            if verdict == "certified":
+                assert new.verdicts[v] == verdict and new.reads.get(v) == old.reads.get(v), v
+                assert new.fragment.get(v) == old.fragment.get(v), v
 
 
 @needs_core

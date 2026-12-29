@@ -266,12 +266,13 @@ def digest(lines: list[str]) -> str:
 class Emitted:
     """One solve's certificate text, its variables (by index), the digest of its bound lines, the engine's value of
     each exponent the solve solved or pinned (by index) and of each step coefficient it states (by kind and
-    parameter)."""
+    parameter); ``appended``: the trailing rows `relaxed` listed (the solve's own come first)."""
     text: str
     variables: list
     bound_digest: str
     solution: dict
     steps: dict = field(default_factory=dict)
+    appended: int = 0
 
 
 def rebound(e: Emitted, lines: list[str]) -> Emitted:
@@ -611,7 +612,8 @@ def redual(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Emit
     if not core.available():
         return emitted
     previous = {}
-    out = relaxed(emitted)
+    listed = relaxed(emitted)
+    out = listed.copy()
     while True:
         reports = check(out, accept)
         changed = False
@@ -622,7 +624,38 @@ def redual(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Emit
                 changed |= new != out[k]
                 out[k] = new
         if not changed or not any("\npin " in e.text for e in out[1:]):
-            return out
+            if all(a.text.count("\nproof ") == b.text.count("\nproof ") for a, b in zip(listed, out)):
+                return out
+            final = check(out, accept) if changed else reports
+            return [_proofs_kept(a, b, r) for a, b, r in zip(listed, out, final)]
+
+
+_DUAL_FAULT = re.compile(r"^uncertified: (lex step \d+: )?(row \d+: |the LP certificate does not check)")
+
+
+def _proofs_kept(listed: Emitted, out: Emitted, report: Report) -> Emitted:
+    """``out`` with each proof `_redual` replaced by duals restored where the duals do not check (`Verdict.blame`: a
+    rejected row they weigh, or the LP); a target refused for another reason keeps them."""
+    def proofs(e: Emitted) -> dict[int, str]:
+        return {int(line.split()[1]): line for line in e.text.split("\n") if line.startswith("proof ")}
+
+    lost = {k: line for k, line in proofs(listed).items() if k not in proofs(out)}
+    steps = [line for line in listed.text.split("\n") if line.startswith("step ")]
+    def target(k: int):
+        return listed.variables[int(steps[k].split()[1])]
+
+    restore = {k for k in lost if _DUAL_FAULT.match(report.verdicts.get(target(k), ""))}
+    if not restore:
+        return out
+    lines, step = [], -1
+    for line in out.text.split("\n"):
+        if line.startswith("step "):
+            step += 1
+            line = steps[step] if step in restore else line
+        lines.append(line)
+    last = max(i for i, line in enumerate(lines) if line.startswith("step ") or line.startswith("proof "))
+    lines[last + 1:last + 1] = [lost[k] for k in sorted(restore)]
+    return replace(out, text="\n".join(lines))
 
 
 def relaxed(emitted: list[Emitted]) -> list[Emitted]:
@@ -665,18 +698,19 @@ def _listed(emitted: Emitted, proposed: list[list[str]]) -> Emitted:
             out += [f"row {b} {form}" for b, form, _ in proposed]
         if i == last["why "]:
             out += [f"why {w}" for _, _, w in proposed]
-    return replace(emitted, text="\n".join(out))
+    return replace(emitted, text="\n".join(out), appended=emitted.appended + len(proposed))
 
 
 def _redual(emitted: Emitted, report: Report) -> Emitted:
-    """An untrusted choice of duals fixing justified pins and earlier targets bounded using accepted rows; a proof of
-    a target the core did not certify gives way to duals where they bound it."""
+    """An untrusted choice of duals fixing justified pins and earlier targets bounded using accepted rows, the solve's
+    own before any `relaxed` appended; a proof of a target the core did not certify gives way to duals where they
+    bound it (`_proofs_kept` restores it where they do not certify it)."""
     lines = emitted.text.split("\n")
     rows = [(entries(form), Fraction(b)) for _, b, form in (line.split() for line in lines if line.startswith("row "))]
     point = [Fraction(q) for q in next(line for line in lines if line.startswith("point ")).split()[1:]]
-    keep = [r for r in range(len(rows)) if r not in report.rejected]
-    kept = [rows[r] for r in keep]
-    poly = Polyhedron(kept, len(emitted.variables))
+    own = len(rows) - emitted.appended
+    keeps = [[r for r in range(n) if r not in report.rejected] for n in (own, len(rows))]
+    polys = [Polyhedron([rows[r] for r in keep], len(emitted.variables)) for keep in keeps]
     accepted = {i: q for i, q in emitted.solution.items() if emitted.variables[i] in report.justified}
     proved = {int(line.split()[1]) for line in lines if line.startswith("proof ")}
     certified = {v for v, verdict in report.verdicts.items() if verdict == "certified"}
@@ -693,11 +727,10 @@ def _redual(emitted: Emitted, report: Report) -> Emitted:
         if step in proved and emitted.variables[t] in certified:
             out.append(line)
             continue
-        try:
-            z = bounding_dual(poly, accepted, {t: Fraction(1)})
-        except Inexact:
-            z = None
-        if z is not None and dual_value(kept, z, {t: Fraction(1)}, point) <= point[t]:
+        bound = next(((keep, z) for keep, poly in zip(keeps, polys)
+                      if (z := _bounding(poly, accepted, t, [rows[r] for r in keep], point)) is not None), None)
+        if bound is not None:
+            keep, z = bound
             accepted[t] = point[t]
             form = sc.form_text({keep[r]: q for r, q in z.items()})
             if step in proved:
@@ -705,6 +738,15 @@ def _redual(emitted: Emitted, report: Report) -> Emitted:
         out.append(f"step {t} {form}")
     out = [line for line in out if not (line.startswith("proof ") and int(line.split()[1]) in dropped)]
     return replace(emitted, text="\n".join(out))
+
+
+def _bounding(poly: Polyhedron, fixed: dict, t: int, rows: list, point: list) -> dict | None:
+    """Duals bounding target ``t`` by its value at ``point`` over ``rows`` with ``fixed`` held, if any."""
+    try:
+        z = bounding_dual(poly, fixed, {t: Fraction(1)})
+    except Inexact:
+        return None
+    return z if z is not None and dual_value(rows, z, {t: Fraction(1)}, point) <= point[t] else None
 
 
 def _decode(text: str) -> str:

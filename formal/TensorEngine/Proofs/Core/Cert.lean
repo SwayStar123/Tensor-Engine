@@ -718,7 +718,8 @@ theorem mem_foldl_kept {α : Type} (f : List α → α → List α) (hf : ∀ k 
     · exact .inr (List.mem_cons_of_mem _ h)
 
 /-- Strict check only. Every row `relaxedRows` proposes holds at every point meeting the recipe at capped divisor
-    scales: it checks as a listed row with its justification (`rowError` none), so listing it certifies nothing more. -/
+    scales: it checks as a listed row with its justification (`rowError` none), so listing it adds no constraint the
+    recipe does not imply. The decider's own soundness; the certificate listing it is re-checked regardless. -/
 theorem relaxedRows_holds {c : Cert} {s y : ℕ → ℝ} (hs : CappedScales c s) (hy : Holds c (replays c) s y)
     (hstrict : c.whatIf = []) {p : Row × Why} (hp : p ∈ relaxedRows c) : evalR p.1.form y ≤ p.1.bound := by
   unfold relaxedRows at hp
