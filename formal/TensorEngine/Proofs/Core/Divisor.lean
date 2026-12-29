@@ -240,11 +240,19 @@ end Congr
 
 /-! ### Forward values -/
 
+/-- The selected average's value input is known at the replay peak and appears in
+    the terms, so `ScaleAt.op.inputs` supplies its own recursive attainment proof. -/
+def ValueAtPeak (c : Cert) (j : ℕ) (g : GOp) (terms : List (Row × Row))
+    (x : ℕ → ℚ) (kn : ℕ → Bool) (q : ℚ) : Prop :=
+  c.coreAverage j = some true ∧ g.split = false ∧ (g.node c).zero = false ∧
+  ∃ v, g.ins[1]? = some v ∧ ∃ p ∈ terms, ∃ e ∈ p.1.form ++ p.2.form,
+    c.vars[e.1]? = some ("F", v) ∧ kn e.1 = true ∧ x e.1 = q
+
 mutual
 /-- The greatest of the recipe forward terms that read known scales only (`kn`). Every known forward variable used has
     its derivation for its owner; an unknown one is read, with a nonnegative coefficient, at a bound on its scale
     (`UpperAt`), so a term reading one is at most the greatest; all other coefficients come from the solved point.
-    Terms read without the divisor premise (`decided`) peak at the op's exact scale in `ex` (`exactScale`). -/
+    Terms read without the divisor premise (`decided`) peak at the exact forms' scale or a two-sided average's attained values (`exactScale`). -/
 inductive ScaleAt (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : String → ℚ → Prop where
   | op (j : ℕ) (g : GOp) (decided : Bool) (terms : List (Row × Row)) (x : ℕ → ℚ) (kn : ℕ → Bool) (q : ℚ)
       (hg : c.ops[j]? = some g) (ht : forwardTerms c rs j g decided = .ok terms)
@@ -257,8 +265,8 @@ inductive ScaleAt (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : 
       (others : ∀ i, (∀ t, c.vars[i]? ≠ some ("F", t)) → x i = c.lp.at i)
       (attains : ∃ p ∈ terms, (∀ e ∈ p.1.form ++ p.2.form, kn e.1 = true) ∧ valueAt x p = q)
       (bounds : ∀ p ∈ terms, valueAt x p ≤ q)
-      (exact : decided = true → ∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧
-        formsValue c forms = some q) :
+      (exact : decided = true → (∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧
+        formsValue c forms = some q) ∨ ValueAtPeak c j g terms x kn q) :
       ScaleAt c rs ex g.out q
 
 /-- `u` bounds op output `t`'s scale: its exact scale, or the greatest of its forward terms read without the divisor
@@ -389,11 +397,11 @@ private theorem termsValue_max {j : ℕ} {g : GOp} {b : Bool} (h : termsValue c 
 /-- The core decides a divisor attained only at its exact scale: the forward terms, read without the divisor premise,
     peak at the largest of the op's exact forms at `x*`. That the forms are attained is `Cert.exactOf`'s trust (its average
     law; `passes_spec` for `passes`), not proved here. -/
-theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
-    (h : exactScale c rs ex ss ups j g = some (q, ps)) :
+private theorem formScale_attained {j : ℕ} {g : GOp} {ps : List String}
+    (h : formScale c rs ex ss ups j g = some (q, ps)) :
     (∃ forms, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) ∧
       termsValue c rs ss ups j g true = .ok q := by
-  simp only [exactScale, bind, Option.bind] at h
+  simp only [formScale, bind, Option.bind] at h
   split at h
   · rename_i forms ps' hl
     cases hf : formsValue c forms with
@@ -410,16 +418,62 @@ theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
         · simp [hf, ht, Except.toOption, hq, guard] at h
   · cases h
 
+/-- Exact peak witnesses for the checker's divisor decision. A point-only average
+    takes no extra premises: its input scale's own checks remain in the derivation. -/
+theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
+    (h : exactScale c rs ex ss ups j g = some (q, ps)) :
+    termsValue c rs ss ups j g true = .ok q ∧
+    ∀ terms, forwardTerms c rs j g true = .ok terms →
+      (∃ forms, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) ∨
+      (ps = [] ∧ ValueAtPeak c j g terms (upperPoint c ss ups) (known c ss) q) := by
+  cases hf : formScale c rs ex ss ups j g with
+  | some z =>
+    have he : z = (q, ps) := by simpa [exactScale, hf] using h
+    subst z
+    obtain ⟨hl, ht⟩ := formScale_attained hf
+    exact ⟨ht, fun _ _ => .inl hl⟩
+  | none =>
+    have ha : averageScale c rs ss ups j g = some (q, ps) := by simpa [exactScale, hf] using h
+    simp only [averageScale, bind, Option.bind_eq_some_iff, guard, pure, Option.some.injEq, Prod.mk.injEq] at ha
+    obtain ⟨_, hg, v, hv, terms, ht, _, hm, q', hq, _, ha, rfl, rfl⟩ := ha
+    split at hg <;> try contradiction
+    rename_i hcond
+    split at hm <;> try contradiction
+    rename_i hval
+    split at ha <;> try contradiction
+    rename_i hread
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', and_assoc, List.any_eq_true] at hcond hval hread
+    obtain ⟨p, hp, e, he, hi⟩ := hval
+    have hq' : termsValue c rs ss ups j g true = .ok q' := by
+      cases hu : termsValue c rs ss ups j g true <;> simp [hu, Except.toOption] at hq
+      simp [hq]
+    refine ⟨hq', fun ts hs => .inr ⟨rfl, hcond.1, hcond.2.1, hcond.2.2, v, hv, ?_⟩⟩
+    rw [hs] at ht
+    cases ht
+    obtain ⟨qv, hss, heq⟩ := Option.bind_eq_some_iff.mp hread
+    cases qv with
+    | error => contradiction
+    | ok qv =>
+      cases heq
+      have hk : known c ss e.1 = true := by simp [known, scaleRead, hi, hss, Except.toOption]
+      refine ⟨p, hp, e, he, hi, hk, ?_⟩
+      rw [upperPoint_known hk]
+      simp [scalePoint, scaleRead, hi, hss, Except.toOption]
+
 private theorem scaleOf_max {j : ℕ} {g : GOp} (h : scaleOf c rs ex ss ups j g = .ok q) :
     ∃ b terms, forwardTerms c rs j g b = .ok terms ∧ TermsSpec c ss ups terms q ∧
-      (b = true → ∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) := by
+      (b = true → (∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) ∨
+        ValueAtPeak c j g terms (upperPoint c ss ups) (known c ss) q) := by
   simp only [scaleOf] at h
   split at h
   · rename_i q' ps he
     cases h
-    obtain ⟨⟨forms, hl, hf⟩, ht⟩ := exactScale_attained he
+    obtain ⟨ht, hw⟩ := exactScale_attained he
     obtain ⟨terms, h1, h2⟩ := termsValue_max ht
-    exact ⟨true, terms, h1, h2, fun _ => ⟨forms, ps, hl, hf⟩⟩
+    refine ⟨true, terms, h1, h2, fun _ => ?_⟩
+    rcases hw terms h1 with ⟨forms, hl, hf⟩ | ⟨_, hvalue⟩
+    · exact .inl ⟨forms, ps, hl, hf⟩
+    · exact .inr hvalue
   · obtain ⟨terms, h1, h2⟩ := termsValue_max h
     exact ⟨false, terms, h1, h2, by simp⟩
 
