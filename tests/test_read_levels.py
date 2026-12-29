@@ -1291,8 +1291,9 @@ def test_a_repeated_feature_selector_is_not_a_pure_position_gather():
                 g.slice(x, (d,), "repeat", select={}, position_index=(axis, [0] * 4))
 
 
-def test_a_view_cannot_change_row_roles_even_when_the_sizes_agree():
-    from tensor_engine import Graph, Objective, primitives
+@pytest.mark.parametrize("physical", [False, True])
+def test_a_view_cannot_change_row_roles_even_when_the_sizes_agree(physical):
+    from tensor_engine import ADAM, Graph, Objective, derive, primitives
     from tensor_engine.defn.reads import movement_wire
 
     g = Graph()
@@ -1302,7 +1303,8 @@ def test_a_view_cannot_change_row_roles_even_when_the_sizes_agree():
     a = g.linear(x, d, "W")
     z = g.add(y, a, "z")
     v = g.reshape(z, (d,), "view")
-    v.producer.attrs["physical_identity"] = True
+    if physical:
+        v.producer.attrs["physical_identity"] = True
     v.layout = v.placement = ("batch", d, 2)
     out = g.reshape(v, (d,), "transpose", order=(0, 2, 1))
     out.layout = out.placement = ("batch", 2, d)
@@ -1318,3 +1320,36 @@ def test_a_view_cannot_change_row_roles_even_when_the_sizes_agree():
     assert movement_wire(op, primitives.of(op).defn(op), "reads.rows") is None
     assert not index_maps._pull_seed(op, 0, True, False)
     assert solve._sweep_reads(g)[0][a].unknown
+    assert primitives.of(op).local_along(op, d, 0) is None
+    g.loss_inputs.clear()
+    g.objectives.clear()
+    g.loss(g.feature_softmax(out, d, "softmax"), Objective(None, "sum", "mean", "mean"))
+    model, inputs = liveness.executed(g, {"d": 2}, seq=2, batch=1)
+    (value,), _ = model(None, inputs={k: torch.ones_like(t) for k, t in inputs.items()})
+    seed = torch.arange(value.numel(), dtype=value.dtype).reshape_as(value)
+    grad, = torch.autograd.grad(value, model.params[model.key("W", 0)], seed)
+    assert not grad.any() and solve._sweep_reads(g)[0][a].unknown
+    r = derive(g, optimizer=ADAM).params["W"]
+    assert r.unproven and r.eps_gradient is r.proven_grad is None
+
+
+def test_a_repeated_position_relabelled_as_a_feature_does_not_inherit_independence():
+    from tensor_engine import Graph, primitives
+    from tensor_engine.primitives.base import SUBGAUSSIAN, Tail
+
+    for axis in (1, -2):
+        g = Graph()
+        d = g.dim("d", base_size=2)
+        x = g.input("x", d, encoding="dense")
+        x.layout = ("batch", 2, d)
+        y = g.slice(x, (d,), "repeat", position_index=(axis, [0, 0]))
+        y.layout = y.placement = ("batch", d, 2)
+        op, tail = y.producer, Tail(SUBGAUSSIAN, frozenset({d}))
+        ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+        for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+            with context:
+                rule = primitives.of(op)
+                out = rule.run(op, [torch.arange(4.).reshape(1, 2, 2)], None, ctx)
+                assert torch.equal(out[:, 0], out[:, 1])
+                assert rule.entry_tail(op, [tail]) is None
+                assert rule.local_along(op, d, 0) is None

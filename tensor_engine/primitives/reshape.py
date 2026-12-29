@@ -161,8 +161,8 @@ def _selection(op, *, executing=False):
         selected[k] = tuple(map(Fraction, cut))
     if selected:
         for t in (x, op.output):
-            if any(layout is not None and tuple(layout[-len(t.dims):]) != t.dims
-                   for layout in (t.physical_layout, term.placement(t))):
+            if t.dims and any(layout is not None and tuple(layout[-len(t.dims):]) != t.dims
+                              for layout in (t.physical_layout, term.placement(t))):
                 raise UnlinkedAxes(f"{op.output.name}: the feature cut needs trailing feature axes in slot order")
     if executing and "feature_select" in attrs and not core.available():
         raise UnsupportedMeasurementError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot execute the cut")
@@ -203,9 +203,20 @@ def _intervals(op, items):
     return cuts, not any(isinstance(ix, term.Radix) for ix in moves)
 
 
+def _bound_frames(op):
+    """No row, independence or locality claim may survive a change of
+    physical roles between a coordinate action and its declared tensors."""
+    from ..defn.reads import frame_matches
+    out = _reshape(op, _selection(op)[0])
+    return frame_matches(op.output, out.labels) and all(
+        frame_matches(op.inputs[t.index], t.labels) for t in term.walk(out) if isinstance(t, term.Input))
+
+
 def _keeps_positions(op) -> bool:
     """Whether the output at each position regroups the input's entries at that position only."""
     x, attrs = op.inputs[0], op.attrs
+    if not _bound_frames(op):
+        return False
     if attrs.get("physical_identity"):
         return True
     if {"position_index", "physical_index"} & set(attrs) or _cuts(op).reading == {}:
@@ -646,11 +657,7 @@ class Reshape(Gather, Primitive):
             keys = _fold_keys(op)
             relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and _keeps_batch(op))
         selection = _cuts(op)
-        if attrs.get("physical_identity") or "order" in attrs:
-            from ..defn.reads import frame_matches
-            if not frame_matches(op.output, self.defn(op).out.labels):
-                return IndexMap((Map("top", "top", unsure=True),), None)
-        if not selection.direct or not selection.eligible:
+        if not selection.direct or not selection.eligible or not _bound_frames(op):
             return IndexMap((Map("top", "top", unsure=True),), None)
         if select := selection.intervals:
             relation = replace(relation, features=tuple(
@@ -712,6 +719,8 @@ class Reshape(Gather, Primitive):
     claims = rule_set.claims()
 
     def local_along(self, op, dim, index):
+        if not _bound_frames(op):
+            return None
         x = op.inputs[0]
         if op.attrs.get("physical_identity") or "order" in op.attrs:
             return dim in x.dims and dim in op.output.dims                  # same entries, axes permuted
@@ -735,13 +744,15 @@ class Reshape(Gather, Primitive):
         return len({math.prod(e if isinstance(e, int) else e.base_size for e in t.elements()) for t in tails}) == 1
 
     def keeps_entries(self, op):
-        return _cuts(op).reading is None
+        return _cuts(op).reading is None and _bound_frames(op)
 
     def entry_tail(self, op, tails):
         # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails
         # kept. A regroup keeps the entries, independent along a dim whose coordinate it keeps (`local_along`: the
         # same slices), and along every output dim if they were along every input dim at one position each
         x, tail = op.inputs[0], tails[0]
+        if not _bound_frames(op):
+            return None
         if _cuts(op).position_only and op.output.dims == x.dims:
             return tail
         kept = super().entry_tail(op, tails)
@@ -809,7 +820,7 @@ class Reshape(Gather, Primitive):
             bool(_cuts(op).reading) and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
         regroup = _cuts(op).reading is None and "position_index" not in op.attrs
         kept = features_only or (regroup and (_positions_from_positions(op) or self._executed_order(op) is not None))
-        return [passes(out, {POSITION} if kept else ())]
+        return [passes(out, {POSITION} if kept and _bound_frames(op) else ())]
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
