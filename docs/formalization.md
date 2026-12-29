@@ -2403,7 +2403,8 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
 `Core/NetsorTermCompile` uses one total width n, independent of dimension names. For fixed digits carried
 together with a width throughout an op, `compile_packed` transports `compile_sound` to extents k,d with
 k·d = n in either digit order, including input VJPs (`Proofs/Core/NetsorPack`). `compile_layout` composes
-these index changes throughout both passes under a common edge layout. This is the square master
+these index changes throughout both passes. `compile_edge` gives agreement at the same packed index;
+using the same physical digit order on each edge remains a layout premise. This is the square master
 theorem on the whole row, not a result for unequal total widths or reductions within a block.
 
 ### VarDim (task 56; `claims/vardim.py`)

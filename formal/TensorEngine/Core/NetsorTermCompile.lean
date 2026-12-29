@@ -285,13 +285,27 @@ def leafParam (ls : List Nat) : m Cls := do
   if ls.any (C.ax · == Option.none) then throw s!"{C.g.out}: {q} has a feature size neither fixed nor the program width"
   pure .param
 
+/-- The operand supplies all contracted coordinates. -/
+def joined (summed labels : List Nat) : Bool := summed.all labels.contains
+
+def joinedIndexed (summed labels : List Nat) : Bool :=
+  let n := labels.length
+  let tab := buckets toString n labels
+  summed.all fun l => (tab[bucket n (toString l)]?.getD []).contains l
+
+@[csimp] theorem joined_eq : joined = joinedIndexed := by
+  funext summed labels
+  unfold joined joinedIndexed
+  apply Bool.eq_iff_iff.mpr
+  simp [List.all_eq_true, buckets_get]
+
 /-- Contraction `ls` of a row `e` (`x`, width `w`) with matrix leaf `lf` (labels fan-out, fan-in): a G-var (a square
     matrix contracted on its fan-in) or the readout (fan-out fixed). -/
 def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
   let q ← liftE C.param
   if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
   let summed := C.t.summed ls args
-  if oneOf C.ax .width summed != some w || !(args.all fun i => summed.all (C.t.labelsOf i).contains) then
+  if oneOf C.ax .width summed != some w || !(args.all fun i => joined summed (C.t.labelsOf i)) then
     throw s!"{C.g.out}: a contraction not over one whole width"
   if !(C.t.labelsOf lf).all (fun l => (labelOf C.t.term l).sort == .feature) then
     throw s!"{C.g.out}: a matrix indexed by a non-feature"
@@ -975,12 +989,18 @@ def compatible (xs : List Fan) : Bool :=
     ((tab[bucket n x.dim]?.getD []).find? (·.dim == x.dim)).any (·.digits == x.digits) &&
     (x.base == 0 || base.any (·.base == x.base))
 
+def fanRefusal (xs : List Fan) : String :=
+  if (xs.find? (·.base != 0)).any fun x => xs.any fun y => y.base != 0 && x.base != y.base then
+    "unequal declared total widths need a rectangular program"
+  else "changing a width's fixed digits needs a layout conversion"
+
 /-- A compiled program's shape checks: `Prog.shaped` where it is plain, and `Prog.stepsAll`. -/
 def Prog.checkShape (p : Prog) (c : Cert)
     (has : Instr → Bool := fun x => p.instrs.any fun i => decide (i = x)) : Except Refusal Unit := do
   if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
   if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
-  if !compatible (featureFans c) then throw "incompatible total widths need a rectangular program"
+  let xs := featureFans c
+  if !compatible xs then throw (fanRefusal xs)
 
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/

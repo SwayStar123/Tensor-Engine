@@ -1105,7 +1105,7 @@ theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Na
   · refuse h
   rename_i hsum
   simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.not_eq_false, bne_iff_ne, not_or, not_not,
-    List.all_eq_true, List.contains_iff_mem] at hsum
+    Ctx.joined, List.all_eq_true, List.contains_iff_mem] at hsum
   simp only [bne_iff_ne, not_not] at hlaw
   split at h
   · refuse h
@@ -1816,7 +1816,7 @@ theorem ein_wit (S : Setup c p y g t n D) {a lf w : Nat} {ls args : List Nat} {e
   · refuse h
   rename_i hsum
   simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.not_eq_false, bne_iff_ne, not_or, not_not,
-    List.all_eq_true, List.contains_iff_mem] at hsum
+    Ctx.joined, List.all_eq_true, List.contains_iff_mem] at hsum
   simp only [bne_iff_ne, not_not] at hlaw
   split at h
   · refuse h

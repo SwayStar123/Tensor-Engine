@@ -967,15 +967,21 @@ def test_the_position_axis_is_not_a_feature_width():
 
 
 @needs_core
-def test_a_fixed_factor_cannot_change_a_reused_dimensions_total_width():
+@pytest.mark.parametrize("reuse,reason", [
+    (True, "changing a width's fixed digits needs a layout conversion"),
+    (False, "unequal declared total widths need a rectangular program"),
+])
+def test_the_square_tape_requires_consistent_dimensions_and_equal_total_widths(reuse, reason):
     g = Graph()
-    d, f = g.dim("d", width=1), g.dim("factor", base_size=2)
+    d = g.dim("d", width=1, base_size=None if reuse else 4)
+    w = d if reuse else g.dim("w", width=1, base_size=3)
+    f = g.dim("factor", base_size=2)
     x = g.linear(g.input("x", g.dim("in")), d, "start")
-    y = g.linear(x, (f, d), "wide")
+    y = g.linear(x, (f, w), "wide")
     g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
-    absent = ((), None, "incompatible total widths need a rectangular program")
+    absent = ((), None, reason)
     assert report.limit == {"forward": absent, "backward": absent, "gradient": absent}
 
 
