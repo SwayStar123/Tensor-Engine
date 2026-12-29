@@ -524,13 +524,16 @@ def test_a_sizing_reading_the_steps_do_not_observe_leaves_the_row_one_sided_and_
     _planted(monkeypatch, Elementwise, Mono.of(depth=shift))
     checks = conformance(d.graph, ADAM, "depth", derivation=d, step=2, **STACK)
     level = ERROR_RATE / n_tests(checks)
-    failed, unresolved = validate.gate(_damped(checks), ALLOWANCE, level)
-    rows = {c.name: c for c in _damped(checks)}
+    damped = _damped(checks)
+    failed, unresolved = validate.gate(damped, ALLOWANCE, level)
+    assert len({c.name for c in damped}) == len(damped)
+    rows = {c.name: c for c in damped}
     blocked = rows.pop(late)
     assert blocked.undetermined and blocked.undetermined.startswith(validate.UPPER_ONLY_EPS)
     assert not failed and str(blocked) in unresolved
     assert rows.keys() == live
     for name, row in rows.items():
+        assert row.unmeasured is None
         assert row.engine == pytest.approx(engine_slope(clean[name].eps, "depth", STACK["ratios"]) + shift)
         assert row.undetermined is None and row.bound and row.bound.side == "lower"
         assert row.incomplete and row.ceiling is None
