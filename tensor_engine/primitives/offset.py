@@ -13,6 +13,20 @@ from ..defn import pointwise, term
 from .base import SHIFTS, Dependence, Primitive, Sums, loaded_table_tail, passes
 
 
+def _entries(value):
+    """Own mutable arrays and spell real scalar leaves exactly, before graph edit tracking."""
+    import numpy as np
+    if callable(value):
+        return value
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if type(value) in (tuple, list):
+        return type(value)(map(_entries, value))
+    if isinstance(value, (np.integer, np.floating, np.bool_)):
+        return value.item()
+    return value
+
+
 def _expression(x, c):
     return term.co("add", x, c)
 
@@ -52,9 +66,7 @@ class Offset(Primitive):
         if table_value is not None:
             if table is None:
                 raise ValueError(f"{name}: table values need the table's name")
-            import numpy as np
-            if isinstance(table_value, np.ndarray):
-                table_value = table_value.tolist()  # graph-owned lists invalidate structural facts on edit
+            table_value = _entries(table_value)
         if value is not None and (table or buffer) is not None:
             raise ValueError(f"{name}: an offset adds a scalar or a table, not both")
         # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)

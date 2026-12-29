@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from numbers import Integral
 
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
@@ -56,10 +57,13 @@ class Sinkhorn(Primitive):
     def defn(self, op):
         """softmax(x) + eps over the columns, its columns normalised, then iters - 1 rounds normalising the rows and the
         columns, each y / (sum + eps)."""
+        iters = op.attrs.get("iters")
+        if not isinstance(iters, Integral) or iters < 1:
+            return None
         x, = op.inputs
         rows, cols = term.features(x.dims)[-2:]
         rows, cols = replace(rows, attr=("rows", 0)), replace(cols, attr=("cols", 0))
-        return alternating.projection(x, rows, cols, alternating.Regularizer(op, "eps", op.attrs["iters"]))
+        return alternating.projection(x, rows, cols, alternating.Regularizer(op, "eps", iters))
 
     builders = ("sinkhorn",)
 

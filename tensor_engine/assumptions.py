@@ -3536,6 +3536,20 @@ NEAR_IDENTITY_SKIP = Stated(
     "(claims.COLUMN_SUBSTOCHASTIC_TRANSPORT's exponent) take that e^C bound, the backward one as the adjoint of the "
     "e^C-Lipschitz forward map (not formalised)")
 
+MIXER_ROW_BOUND = Stated(
+    "mixer row bound",
+    "the learned part of a near-identity mixing is W rmsnorm(stream) + b, whose per-step change has cost n (B + 2 K) "
+    "for K = max_jk sqrt(m) ||dW_jk||_2 (dW_jk the step of the row giving entry jk, m the stream's coordinates) and "
+    "B = max |db| (HyperDepth.Dynamic.projected_cost); the rows' step is taken aligned with the normalised stream, so "
+    "K is the change's entry scale (an unaligned step's entry change can be below K by up to sqrt(m))")
+
+MIXER_STREAM_SENSITIVITY = Stated(
+    "mixer stream sensitivity",
+    "the learned part of a near-identity mixing changes, per step, by a function of the stream whose stream "
+    "sensitivity is at most its entry change (n (u' + v') at most its entry scale, HyperDepth.Dynamic.Cost); proved "
+    "given row bounds for an RMS-normalised affine producer, W rmsnorm(stream) + b (HyperDepth.Dynamic."
+    "projected_cost: n (B + 2 K)), not this one")
+
 ORTHOGONAL_BLOCK_DEVIATIONS = Stated(
     "orthogonal block deviations",
     "At init under near-identity mixing, for untied blocks passing `roles.centered_additions` we assume that "

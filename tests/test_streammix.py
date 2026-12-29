@@ -184,6 +184,51 @@ def test_an_offset_adds_a_scalar_or_a_table_not_both():
         g.offset(g.input("x", (n, n), encoding="dense"), "M", value=2.0, table="eye", table_value=[[1., 0.], [0., 1.]])
 
 
+@pytest.mark.parametrize("source, nested", [("Dstart", False), ("Dfinal", False), ("Dfinal", True)])
+def test_skip_checks_the_executed_perturbation(source, nested):
+    """A read outside the earlier block sees its final update, even if written as its start."""
+    import numpy as np
+    from tensor_engine.defn import fold
+
+    g = Graph()
+    d, n = g.dim("d", base_size=3), g.dim("n", base_size=2)
+    x, c = g.input("x", d, encoding="dense"), g.input("c", n, encoding="dense")
+    a = g.stream(g.linear(x, (n, n), "W"), "Dstart", depth=ONE)
+    g.residual(a, g.linear(a, (n, n), "W2"), "Dfinal", scale=ONE)
+    table = [list(row) for row in np.eye(2)] if nested else identity(n)
+    m = g.offset(g.tensors[source], "M", table="eye", table_value=table)
+    s = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=L)
+    h = g.hyper_residual(s, m, c, x, "res", scale=-L)
+    g.loss(g.linear(h, d, "head"))
+
+    result = derive_for(g, ADAM)
+    assert not result.issues and result.forward["Dfinal"] == -L
+    op = result.graph.tensors["res"].producer
+    assert fold.transport(op).product.learned is result.graph.tensors["Dfinal"]
+    result.forward["Dfinal"] = ONE
+    _, refusal = of(op).post_solve_premises(op, result, {})
+    assert "learned part Dfinal" in str(refusal)
+    if source == "Dstart":
+        result.graph.tensors["M"].producer.inputs = (result.graph.tensors["Dstart"],)
+        with pytest.raises(DerivationError, match="product bound"):
+            fold.transport(op)
+
+
+def test_fold_reports_the_drift_hypothesis_even_if_the_primitive_omits_it(monkeypatch):
+    g = conformance_graph(near_identity=True, streams=4)
+    primitive = of(g.tensors["res"].producer)
+    own = primitive.own_stated
+
+    def omit(op, assumptions=None):
+        return tuple(s for s in own(op, assumptions) if s != FORCING_ALONG_THE_MEAN)
+
+    monkeypatch.setitem(vars(primitive), "own_stated", omit)
+    d = derive_for(g, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert not d.issues and d.grad["W_head_pre"] == Mono.of(depth="-1/2", width="-3/2")
+    assert FORCING_ALONG_THE_MEAN in d.stated
+    assert FORCING_ALONG_THE_MEAN in d.param_stated["W_head_pre"]
+
+
 @pytest.mark.parametrize("learned, frozen", [("sigmoid", False), ("sinkhorn", False), ("sigmoid", True)])
 def test_a_near_identity_mixing_refuses_a_learned_part_order_one_at_init(learned, frozen):
     """I + D with D Theta(1) at init (a sigmoid gate, a Sinkhorn projection) compounds over the L blocks: the skip's
@@ -288,22 +333,32 @@ def test_a_mixing_reading_a_rescaled_stream_is_typed_an_upper_bound():
     assert all(t.upper("width") for name in ("B", "B2") for t in types[("grad", name)])
 
 
-def test_a_near_identity_mixing_premises_a_producer_it_cannot_bound():
-    """A tanh between the projection and the table is not the affine producer `projected_cost` bounds: its stream
-    sensitivity is premised, not its row bound."""
-    g = conformance_graph(near_identity=True, streams=4)
-    affine = next(op for op in g.ops if op.kind == "hyper_residual").attrs["mixing_bound"]
-    g = Graph()
-    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=2)
-    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
-    xh = g.norm(X, "xh", gain=False)
-    m = g.act(g.linear(xh, (n, n), "Wm", zero_init=True), "tanh", name="m")
-    c = g.act(g.linear(xh, (n,), "Wc"), "sigmoid", name="c")
-    op = g.hyper_residual(X, g.offset(m, "M", table="eye", table_value=[[1., 0.], [0., 1.]]), c,
-                          g.mix(c, X, n, "read"), "res").producer
+def test_mixer_row_bound_follows_the_projection_not_its_kind(monkeypatch):
+    """Aliasing the same map preserves the row premise. Interposing tanh requires general sensitivity."""
+    from tensor_engine.defn import fold, memo
+    from tensor_engine.primitives import PRIMITIVES
+
+    g = conformance_graph(near_identity=True, streams=4, logit_scale=0.1)
+    op = g.tensors["res"].producer
+    w = g.tensors["W_res"]
+    nonlinear = g.act(w, "tanh", name="nonlinear")
+    monkeypatch.setitem(PRIMITIVES, "alias", of(w.producer))
     premises = ["near-identity mixing", "orthogonal block deviations", "forcing along the mean"]
-    assert [s.name for s in affine] == premises + ["mixer row bound"]
-    assert [s.name for s in op.attrs["mixing_bound"]] == premises + ["mixer stream sensitivity"]
+
+    def reported():
+        assert fold.kept_count(op, "n") == L
+        return [s.name for s in of(op).stated(op) if s not in of(op).assumes]
+
+    with memo.scope():
+        assert reported() == premises + ["mixer row bound"]
+        w.producer.kind = "alias"
+        assert reported() == premises + ["mixer row bound"]
+        w.producer.inputs = (g.tensors["stream"],)
+        assert reported() == premises + ["mixer stream sensitivity"]
+        w.producer.inputs = (g.tensors["xh"],)
+        assert reported() == premises + ["mixer row bound"]
+        g.tensors["S_res"].producer.inputs = (nonlinear,)
+        assert reported() == premises + ["mixer stream sensitivity"]
 
 
 def _assert_sinkhorn_reads_unknown(d, reported=()):
@@ -681,8 +736,7 @@ def test_finite_sinkhorn_obeys_schur_bound(iters):
 def test_hyper_residual_reports_the_executed_mixing():
     exact = conformance_derivation(ADAM)
     assert "finite Sinkhorn mixing" in {s.name for s in exact.stated}
-    positive = conformance_graph(eps=1e-6)
-    derived = derive_for(positive, ADAM)
+    derived = conformance_derivation(ADAM, eps=1e-6)
     assert derived.issues == []
     assert "finite Sinkhorn mixing with eps" in {s.name for s in derived.stated}
 

@@ -222,7 +222,7 @@ def test_an_unbound_feature_contraction_cannot_defer_its_weight():
     op = conformance_graph().tensors["res"].producer
     p = of(op)
     assert p.deferred_inputs(op) == (1,)
-    del op.attrs["mixing_bound"]
+    del op.attrs["mixing_port"]
     with pytest.raises(DerivationError, match="no verified stream write"):
         p.deferred_inputs(op)
 
@@ -350,12 +350,13 @@ def test_transport_coefficients_follow_rebound_ports_and_labels(monkeypatch, spe
 
     assert _init_term(g, op) == ([-depth], [])
     # Even at earliest the mean can drift for L blocks: -4 + 1 - 1 + 2 - 1 = -3; training sees 2 - 3.
-    a = Assumptions(earliest=(stream.name, op.output.name))
+    earliest = Assumptions(earliest=(stream.name, op.output.name))
+    assert copies.kept_over_depth(g, op, "n", [-depth], [], earliest) == ([-depth], [])
     fwd = {stream: depth, weight: -depth, branch: depth * 2, op.output: depth * 3}
     changes = {op.output: dict.fromkeys(rules.CHANGE_CHANNELS)}
-    assert copies.mean_drift(op, fwd, changes, depth * -4, a) == (depth * -3, None)
+    assert copies.mean_drift(op, fwd, changes, depth * -4) == (depth * -3, None)
     changes[op.output].update({rules.Channel.SHARED: depth, rules.Channel.LOCAL: depth * 2})
-    assert copies.mean_drift(op, fwd, changes, depth * -4, a) == (depth * -3, -depth)
+    assert copies.mean_drift(op, fwd, changes, depth * -4) == (depth * -3, -depth)
     solved = SimpleNamespace(graph=g, assumptions=Assumptions(), params={}, forward={"S_res": -depth})
     assert of(op).post_solve_premises(op, solved, {}) == ()
     solved.forward["S_res"] = Mono()
@@ -392,7 +393,7 @@ def test_a_changed_transport_cannot_borrow_the_deviation_count(monkeypatch, vari
     with pytest.raises(DerivationError, match="no verified stream write"):
         _init_term(g, op)
     with pytest.raises(DerivationError, match="no verified stream write"):
-        copies.mean_drift(op, {}, {}, Mono(), None)
+        copies.mean_drift(op, {}, {}, Mono())
 
 
 def test_a_second_unpaired_use_of_the_transport_matrix_excludes_both_results():
@@ -422,7 +423,7 @@ def test_a_live_transport_uses_the_mapped_count_and_rechecks_the_entry_floor():
         mapped = g.along({"depth": 2})
         assert fold.kept_count(mapped.tensors["res"].producer, "n") == Mono.of(t=2)
         # A producer without a transport cannot discount a rescaling.
-        assert copies.mean_drift(mapped.tensors["B"].producer, {}, {}, Mono(), None) == (Mono(), None)
+        assert copies.mean_drift(mapped.tensors["B"].producer, {}, {}, Mono()) == (Mono(), None)
         g = conformance_graph(eps=1e-6).along({"depth": 2})
         op = g.tensors["res"].producer
         assert copy.paired(op, "n") == frozenset({1}) and fold.kept_count(op, "n") is None
@@ -445,7 +446,7 @@ def test_no_core_cannot_grant_a_paired_input_or_a_deviation_count(monkeypatch):
             with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
                 read(op, "n")
         with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-            copies.mean_drift(op, {}, {}, Mono(), None)
+            copies.mean_drift(op, {}, {}, Mono())
 
 
 def test_scoped_matrix_receipts_are_owned_but_not_part_of_the_parameter_permutation():

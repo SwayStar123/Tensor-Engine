@@ -699,7 +699,10 @@ class Primitive:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
         remainder beside it (`assumptions.beside`)."""
         items = self.own_stated(op, assumptions)
+        # A local rule can add hypotheses but cannot waive those of a transport it uses.
         defn = term_for(self, op)
+        if defn is not None and isinstance(defn.out, term.Fold) and (w := fold.update(self, op)) and w.product:
+            items += tuple(s for s in w.product.stated if s not in items)
         if defn is not None and isinstance(defn.out, term.Co) and defn.out.fn == "add":
             if any(isinstance(t, term.Buf) for t in term.walk(defn.out)):
                 items += loaded_table_stated(self, op)

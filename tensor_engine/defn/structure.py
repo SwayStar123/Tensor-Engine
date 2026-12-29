@@ -40,6 +40,41 @@ def added(out):
     return None
 
 
+@dependent
+def projected_affine(tensor):
+    """The state in W rms(state) + b, allowing fixed row scales and additive shifts."""
+    from ..primitives import of
+    from . import bounds, laws, slots
+    op = tensor.producer
+    if op is None or op.output is not tensor or not (d := term_for(of(op), op)):
+        return None
+    out = d.out
+    if scaled := bounds.spine(out):
+        i, _, _, summed = scaled
+        return None if summed else projected_affine(op.inputs[i])
+    if _is(out, "add", "sub"):
+        for x, shift in (out.args, out.args[::-1]):
+            if isinstance(x, Input) and (isinstance(shift, (Param, Const, Buf)) or slots.read(op, out).adds):
+                return projected_affine(op.inputs[x.index])
+    matrix = laws.matrix(op, out)
+    if not matrix or not matrix.whole(op):
+        return None
+    use = parameter(out)
+    x = use.source
+    if not isinstance(x, Input) or use.labels("in") != tuple(l for l in x.labels if l.sort == FEATURE):
+        return None
+    vector = op.inputs[x.index]
+    norm = vector.producer
+    if norm is None or norm.output is not vector or vector.dims != matrix.fan or not (d := term_for(of(norm), norm)):
+        return None
+    r = laws.radial(d.out)
+    if (not r or r.centred or r.gains or r.clamp or r.summed or r.square.groups != 1
+            or r.square.over != tuple(l for l in r.source.labels if l.sort == FEATURE)):
+        return None
+    state = norm.inputs[r.source.index]
+    return state if r.dims == state.dims == vector.dims else None
+
+
 def activation(out):
     if isinstance(out, Co) and len(out.args) == 1 and isinstance(out.args[0], Input):
         if out.fn.partition("@")[0] in ACTIVATIONS:

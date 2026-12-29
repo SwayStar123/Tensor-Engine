@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass
+from numbers import Rational
 
 from .. import core, rules
 from ..assumptions import BOUNDED_LOGITS, STREAM_CONSENSUS, Stated
@@ -124,7 +125,9 @@ def checked(op, out, copies=frozenset()):
         return None
     axes = feature_labels(op.output, out.labels)
     row, col = axes.index(rows), axes.index(cols)
-    eps = op.attrs[binding.key]
+    eps = op.attrs.get(binding.key)
+    if not isinstance(eps, (Rational, float)) or not math.isfinite(eps):
+        return None
     flags = f"{int(row in copies)} {int(col in copies)}"
     reply = core.ask(f"alternating {binding.iters} {_number(eps)} {flags} {_wire(out, eps_node)}")
     if reply == "_":

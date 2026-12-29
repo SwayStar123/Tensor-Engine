@@ -706,7 +706,7 @@ def deviation_pass(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: di
     return parts
 
 
-def mean_drift(op: Op, fwd: dict, change: dict, factor, a) -> tuple[Exponent, Exponent | None]:
+def mean_drift(op: Op, fwd: dict, change: dict, factor) -> tuple[Exponent, Exponent | None]:
     """Relative drift seen through a rescaling. Even at earliest the full Fold count can lie ahead."""
     from .claims import HYPER_DEPTH_SUM_COHERENT
     w = fold.transport(op)
@@ -746,7 +746,7 @@ def _derived_parts(graph: Graph, op: Op, parts: dict, fwd: dict, trained: dict, 
     whole = run(None)
     if not rescales(op.kind):
         return whole + whole
-    init, moved = mean_drift(op, fwd, change, ctx.factor(op), ctx.assumptions)
+    init, moved = mean_drift(op, fwd, change, ctx.factor(op))
     return whole + run((init, init if moved is None else mono_max([init, moved])))
 
 

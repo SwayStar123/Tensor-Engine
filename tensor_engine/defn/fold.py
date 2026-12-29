@@ -5,8 +5,8 @@ from dataclasses import dataclass, field, replace
 from typing import Annotated
 
 from .. import core
-from ..assumptions import (FORCING_ALONG_THE_MEAN, NEAR_IDENTITY_SKIP, NORMALIZED_STREAM_TRANSPORT,
-                           ORTHOGONAL_BLOCK_DEVIATIONS, UNCORRELATED_WRITES, Stated)
+from ..assumptions import (FORCING_ALONG_THE_MEAN, MIXER_ROW_BOUND, MIXER_STREAM_SENSITIVITY, NEAR_IDENTITY_SKIP,
+                           NORMALIZED_STREAM_TRANSPORT, ORTHOGONAL_BLOCK_DEVIATIONS, UNCORRELATED_WRITES, Stated)
 from ..capture import CaptureScales, factor_scale
 from ..checks import Record
 from ..errors import DerivationError
@@ -113,17 +113,18 @@ def _not_identity(fixed, x, out, n) -> str | None:
 
 
 @dependent
-def product(mixing, axis, depth):
+def product(mixing, axis, depth, state):
     """A producer's entry floor or an aligned fixed table plus an input. A bad recorded table names the fault."""
     from ..primitives import of
-    from .structure import added_input
+    from .structure import added_input, projected_affine
     producer = mixing.producer
-    if producer is None or producer.output is not mixing:
+    if producer is None or producer.output is not mixing or not producer.inputs:
         return None
     primitive = of(producer)
     bound = primitive.mixing_bound(producer, axis.name, depth)
     if bound is not None and bound.gap is not None:
-        return Product(bound.gap, bound.gap.assumes + bound.stated, bound.defect, bound.doubly_stochastic)
+        stated = (bound.gap.premise,) + bound.gap.assumes + bound.stated
+        return Product(bound.gap, stated, bound.defect, bound.doubly_stochastic)
     d = term_for(primitive, producer)
     if d is None or not (pair := added_input(d.out)):
         return None
@@ -136,11 +137,13 @@ def product(mixing, axis, depth):
     if not 0 <= x.index < len(producer.inputs):
         return None
     learned = producer.inputs[x.index]
-    if learned.dims != mixing.dims:
+    source = producer.bound_source(x.index)
+    if source is None or learned.dims != mixing.dims:
         return None
-    evidence = Summable(learned.source)
+    evidence = Summable(source)
     # Column sums are free: a mixing change acts on the stream's mean in full.
-    stated = (evidence.premise, ORTHOGONAL_BLOCK_DEVIATIONS, FORCING_ALONG_THE_MEAN)
+    cost = MIXER_ROW_BOUND if projected_affine(learned) is state else MIXER_STREAM_SENSITIVITY
+    stated = (evidence.premise, ORTHOGONAL_BLOCK_DEVIATIONS, FORCING_ALONG_THE_MEAN, cost)
     return Product(evidence, stated, ONE, False, learned)
 
 
@@ -194,10 +197,10 @@ def _transport(op, out, w, source):
             or term.UNPLACED in lead or not _on_grid(op, out, lead)):
         raise DerivationError(f"{op.output.name}: mixed Fold ports do not bind the same stream and copy axis")
     start = Graph.stream_of(state)
-    if (start.name != op.attrs.get("stream") or w.depth != of(start.producer).stream_depth(start.producer)
-            or w.depth != op.attrs.get("depth")):
+    if (start.name != op.attrs.get("stream") or w.depth is None or w.depth != op.attrs.get("depth")
+            or w.depth != of(start.producer).stream_depth(start.producer)):
         raise DerivationError(f"{op.output.name}: mixed Fold count does not match the live stream")
-    live = product(mixing, n, w.depth)
+    live = product(mixing, n, w.depth, state)
     p = mixing.producer
     if (not isinstance(live, Product) or live.evidence != port.evidence
             or not _on_grid(p, term_for(of(p), p).out, lead)
@@ -212,23 +215,24 @@ def update(primitive, op):
     if op.stream_role != "update" and primitive.stream_role != "update":
         return None
     # Core availability can change without a graph edit, even within a structural memo scope.
-    try:
-        return _update(primitive, op, core.available())
-    except (ValueError, TypeError, OverflowError, IndexError, KeyError, core.CoreError) as e:
-        raise DerivationError(f"{op.output.name}: no verified stream write with these bindings: {e}") from e
+    return _update(primitive, op, core.available())
 
 
 @dependent
 def _update(primitive, op, native):
-    defn = term_for(primitive, op)
+    defn = term_for(primitive, op) if op.inputs else None
     if op.stream_role != "update" or defn is None or not isinstance(defn.out, term.Fold):
         raise DerivationError(f"{op.output.name}: no verified stream write without a Fold update")
-    wire, labels = valued(op, defn, "fold")
-    copies = [i for i, lab in enumerate(labels) if lab.attr == ("copy_axis", 0) and lab.dim is not None
-              and lab.dim == op.attrs.get("copy_axis") and "mixing_bound" in op.attrs]
-    request = " ".join([wire, str(len(copies)), *map(str, copies), _binding(op)])
-    state, mode, *ports = _scope(op, request, native).split()
-    w = Write(defn.out.count, int(state), mode, *(tuple(map(int, p.split(","))) if p != "_" else () for p in ports))
+    try:
+        wire, labels = valued(op, defn, "fold")
+        copies = [i for i, lab in enumerate(labels) if lab.attr == ("copy_axis", 0) and lab.dim is not None
+                  and lab.dim == op.attrs.get("copy_axis")]
+        request = " ".join([wire, str(len(copies)), *map(str, copies), _binding(op)])
+        state, mode, *ports = _scope(op, request, native).split()
+        args = (tuple(map(int, p.split(","))) if p != "_" else () for p in ports)
+        w = Write(defn.out.count, int(state), mode, *args)
+    except (ValueError, core.CoreError) as e:
+        raise DerivationError(f"{op.output.name}: no verified stream write with these bindings: {e}") from e
     if w.deferred:
         i, = copies
         return _transport(op, defn.out, w, labels[i])
@@ -238,15 +242,9 @@ def _update(primitive, op, native):
 def transport(op):
     """The graph-dependent mixed Write, with its source label and live product evidence."""
     from ..primitives import of
-    primitive = of(op)
     with scope():
-        w = update(primitive, op)
-        if w and w.deferred:
-            # The reader must state the live product law, including any use-specific hypotheses.
-            if w.product.evidence.premise.name not in {s.name for s in primitive.own_stated(op)}:
-                raise DerivationError(f"{op.output.name}: mixed Fold does not state its product premise")
-            return w
-    return None
+        w = update(of(op), op)
+        return w if w and w.product else None
 
 
 def kept_count(op, axis):

@@ -11,6 +11,7 @@ from tensor_engine.solve import DerivationError
 
 
 def input_written_graph(scale, tied, eps=0.0):
+    # Embedding-only gates and branch isolate the coherent forward bound from any stream Jacobian through the write.
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     x = g.linear(g.input("tokens", vocab), d, "embed")

@@ -47,10 +47,12 @@ def scope():
         _current.reset(token)
 
 
-def table(name):
+def table(name, *, observe=None):
     state = _current.get()
     if state is None:
         return {}
+    if observe is not None:
+        state.observe(observe)
     if name not in state.facts:
         state.facts[name] = {}
     return state.facts[name]

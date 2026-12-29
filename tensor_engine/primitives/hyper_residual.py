@@ -11,7 +11,6 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..defn import fold, term
-from ..defn.memo import dependent
 from ..defn.surface import Surface
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
@@ -31,21 +30,6 @@ FIXED_MIXING = Stated(
     "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
     "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
     "scale (mHC's alpha ~ 0.01 included): this assumes it away")
-
-
-MIXER_ROW_BOUND = Stated(
-    "mixer row bound",
-    "the learned part of a near-identity mixing is W rmsnorm(stream) + b, whose per-step change has cost n (B + 2 K) "
-    "for K = max_jk sqrt(m) ||dW_jk||_2 (dW_jk the step of the row giving entry jk, m the stream's coordinates) and "
-    "B = max |db| (HyperDepth.Dynamic.projected_cost); the rows' step is taken aligned with the normalised stream, so "
-    "K is the change's entry scale (an unaligned step's entry change can be below K by up to sqrt(m))")
-
-MIXER_STREAM_SENSITIVITY = Stated(
-    "mixer stream sensitivity",
-    "the learned part of a near-identity mixing changes, per step, by a function of the stream whose stream "
-    "sensitivity is at most its entry change (n (u' + v') at most its entry scale, HyperDepth.Dynamic.Cost); proved "
-    "given row bounds for an RMS-normalised affine producer, W rmsnorm(stream) + b (HyperDepth.Dynamic."
-    "projected_cost: n (B + 2 K)), not this one")
 
 
 MATRIX = 1
@@ -184,7 +168,7 @@ class HyperResidual(Primitive):
                              f"{stream.dims[1:]}")
         start = graph.stream_of(stream)
         depth = of(start.producer).stream_depth(start.producer)
-        product = fold.product(mixing, n, depth)
+        product = fold.product(mixing, n, depth, stream)
         if product is None:
             raise DerivationError(
                 f"hyper_residual {name}: mixing {mixing.name} lacks a product bound across depth, so constrain it "
@@ -208,18 +192,10 @@ class HyperResidual(Primitive):
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=product.defect,
                          near_identity=isinstance(port.evidence, fold.Summable), mixing_port=port,
-                         mixing_bound=_obligations(product, stream), doubly_stochastic=product.doubly_stochastic)
-
+                         doubly_stochastic=product.doubly_stochastic)
 
     def own_stated(self, op, assumptions=None):
-        w = fold.update(self, op)
-        bound = op.attrs.get("mixing_bound")
-        live = _obligations(w.product, op.inputs[w.state]) if w.product else ()
-        if (not live or not isinstance(bound, tuple) or not all(isinstance(s, Stated) for s in bound)
-                or tuple(s.name for s in bound) != tuple(s.name for s in live)):
-            raise DerivationError(f"{op.output.name}: missing or stale mixing product premises")
-        consensus = () if w.product.learned is not None else (w.product.evidence.premise,)
-        return self.assumes + consensus + live
+        return self.assumes + fold.update(self, op).product.stated
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's
@@ -337,7 +313,7 @@ class HyperResidual(Primitive):
         mixed = term.ein((*lead, target, *features), stream, mixing, name="streams")
         update = term.co("mul", write, branch)
         step = term.co("add", mixed, term.co("mul", term.Fac(), update))
-        out = term.Fold(step.labels, step, stream, op.attrs["depth"], "depth")
+        out = term.Fold(step.labels, step, stream, op.attrs.get("depth"), "depth")
 
         def execute(xs, w, ctx):
             from ..torch_ops import hyper_update
@@ -405,29 +381,6 @@ class HyperResidual(Primitive):
                                        ("seeds", powered_seeds(58)), ("gradient_scale", "init"),
                                        ("init_independent_of", ())),
                                known=known)
-
-
-@dependent
-def _obligations(product, stream):
-    if product.learned is None:
-        return product.stated
-    return product.stated + (MIXER_ROW_BOUND if _affine_of(product.learned, stream) else MIXER_STREAM_SENSITIVITY,)
-
-
-def _affine_of(x: Tensor, stream: Tensor) -> bool:
-    """``x`` is W rmsnorm(stream) + b up to fixed factors: a gain-free RMS norm over all of the stream's coordinates
-    read by one linear map, then biases and fixed scales (`HyperDepth.Dynamic.projected_cost`)."""
-    op = x.producer
-    while op is not None and (op.kind == "bias" or (op.kind == "scale" and op.param is None)):
-        op = op.inputs[0].producer
-    if op is None or op.kind != "linear" or tuple(op.param.in_dims) != tuple(stream.dims):
-        return False
-    norm = op.inputs[0].producer
-    if norm is None or norm.kind != "norm" or norm.inputs[0] is not stream or norm.param is not None:
-        return False
-    over, at = norm.attrs["over"], norm.attrs
-    return (at["norm_kind"] == "rms" and over.groups == 1 and tuple(over.extents) == tuple(stream.dims)
-            and not at.get("clamp") and "constant_gain" not in at)
 
 
 def identity(n) -> list[list[float]]:
