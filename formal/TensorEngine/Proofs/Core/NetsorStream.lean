@@ -48,6 +48,123 @@ theorem compile_scope (hc : compile c = .ok p) (hs : c.streams.isEmpty = false) 
         by_contra hno
         exact hf (List.any_eq_true.mpr ⟨a,ha,by simp [he,hno]⟩)
 
+/-! The semantics of one Fold, before compilation. The step computes the
+    value. Its incoming cotangent goes to the step alone; the port records
+    which value is carried and is not an extra summand. -/
+
+open _root_.TensorEngine.Core.Term (node Fn Coord)
+
+/-- One reverse sweep on the original DAG with the Fold's pullback at
+    its root. As in `Valued.vjpInput`, sum every occurrence of slot `i`. -/
+def foldVjp (t : Valued) (step : ℕ) (E : Env ℝ) (dy : Tensor ℝ) (i : ℕ) (xs : List ℕ) : ℝ :=
+  let ns := List.range t.term.nodes.size
+  let root := t.term.root
+  let atNode := fun (f : ℕ → Tensor ℝ) m => if m = root then f step else t.step E f m
+  let vs := ns.foldl (fun (vs : Array (Tensor ℝ)) m => vs.push (atNode (vs.getD · 0) m)) #[]
+  let init := (Array.replicate t.term.nodes.size (0 : Tensor ℝ)).set! root dy
+  let cs := ns.foldr (fun m cs =>
+    let sends := if m = root then [(step, cs.getD m 0)] else t.send E (vs.getD · 0) m (cs.getD m 0)
+    sends.foldl (fun cs (a, f) => cs.modify a (· + f)) cs) init
+  ns.foldl (fun acc m => match t.nd m with
+    | .input j ls => if j = i then acc + cs.getD m 0 (Coord.put (fun _ => 0) ls xs) else acc
+    | _ => acc) 0
+
+/-- At every environment, lowering a decoded Fold gives its step's
+    original value and the raw Fold sweep at every input and coordinate. -/
+theorem iteration_sound {t u : Valued} {ls : List ℕ} {a port : ℕ}
+    (ht : t.nd t.term.root = .fold ls a port) (hu : iteration g t = some u)
+    (hev : u.evaluable = true) (E : Env ℝ) :
+    u.eval E = t.v E a ∧ ∀ dy i xs, u.vjpInput E dy i xs = foldVjp t a E dy i xs := by
+  simp only [iteration,ht] at hu
+  split at hu
+  case isFalse => contradiction
+  rename_i h
+  have ha := beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).2
+  obtain rfl := Option.some.inj hu
+  let u := {t with term.nodes := t.term.nodes.setIfInBounds t.term.root (.co ls "identity" [a])}
+  have hr : t.term.root < t.term.nodes.size := by
+    simpa [u] using u.evaluable_root hev
+  have hroot : u.nd t.term.root = .co ls "identity" [a] := by
+    simp [u, Valued.nd, node, Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds_self_of_lt hr]
+  have hnd (m) (hm : m ≠ t.term.root) : u.nd m = t.nd m := by
+    simp [u, Valued.nd, node, Array.getD_eq_getD_getElem?, Ne.symm hm]
+  have hl : u.labelsOf = t.labelsOf := by
+    funext m
+    unfold Valued.labelsOf
+    by_cases hm : m = t.term.root
+    · rw [hm,ht,hroot]
+      rfl
+    · rw [hnd m hm]
+  have hv : u.val = t.val := rfl
+  have hp : u.pull = t.pull := by
+    funext ext m x axes act z
+    simp only [Valued.pull,Valued.flipOf,hl,hv]
+  have hstep (f : ℕ → Tensor ℝ) (m) : u.step E f m =
+      if m = t.term.root then f a else t.step E f m := by
+    by_cases hm : m = t.term.root
+    · simp [Valued.step,hm,hroot,Fn.ofName,Fn.apply]
+    · simp only [Valued.step,hnd m hm,Valued.summed,hp,hl,hv,hm,ite_false]
+  have hsend (f : ℕ → Tensor ℝ) (m) (v : Tensor ℝ) : u.send E f m v =
+      if m = t.term.root then [(a,v)] else t.send E f m v := by
+    by_cases hm : m = t.term.root
+    · have hls : (ls.filter fun l => !decide (l ∈ ls)) = [] := by simp [List.filter_eq_nil_iff]
+      simp [Valued.send,hm,hroot,hl,ha,Fn.ofName,Fn.partial,hls]
+    · simp only [Valued.send,hnd m hm,Valued.summed,hp,Valued.moved,hl,hv,hm,ite_false]
+  have size : u.term.nodes.size = t.term.nodes.size := by simp [u]
+  have root : u.term.root = t.term.root := rfl
+  change u.eval E = _ ∧ ∀ dy i xs, u.vjpInput E dy i xs = _
+  constructor
+  · have hlt : a < t.term.root := (u.evaluable_node hev (u.evaluable_root hev)).2.1 a (by
+      simp [root,hroot,TensorEngine.Core.Term.Node.operands])
+    have hn : t.term.root + 1 = t.term.nodes.size := by
+      have := hev
+      change u.evaluable = true at this
+      simp only [Valued.evaluable,Bool.and_eq_true,beq_iff_eq,size,root] at this
+      exact this.1.2
+    have same (b : ℕ) (hb : b ≤ t.term.root) :
+        (List.range b).foldl (fun (vs : Array (Tensor ℝ)) m => vs.push (u.step E (vs.getD · 0) m)) #[] =
+        (List.range b).foldl (fun (vs : Array (Tensor ℝ)) m => vs.push (t.step E (vs.getD · 0) m)) #[] ∧
+        ((List.range b).foldl (fun (vs : Array (Tensor ℝ)) m => vs.push (t.step E (vs.getD · 0) m)) #[]).size = b := by
+      induction b with
+      | zero => exact ⟨rfl,rfl⟩
+      | succ b ih =>
+        obtain ⟨he,hs⟩ := ih (by omega)
+        simp only [List.range_succ,List.foldl_append,List.foldl_cons,List.foldl_nil,he,Array.size_push,hs]
+        simp only [hstep, show b ≠ t.term.root by omega,ite_false, and_self]
+    obtain ⟨he,hs⟩ := same t.term.root le_rfl
+    change u.v E u.term.root = _
+    rw [u.v_fix hev E (u.evaluable_root hev),hstep,root,ite_eq_left rfl]
+    let pre := fun t' : Valued => (List.range t'.term.nodes.size).foldl
+      (fun (vs : Array (Tensor ℝ)) m => vs.push (t'.step E (vs.getD · 0) m)) #[]
+    change (pre u).getD a 0 = (pre t).getD a 0
+    simp only [pre,size,← hn,List.range_succ,List.foldl_append,List.foldl_cons,List.foldl_nil,he]
+    simp only [Array.getD_eq_getD_getElem?] at hs ⊢
+    simp only [Array.getElem?_push,hs,Nat.ne_of_lt hlt,ite_false]
+  · intro dy i xs
+    have read (cs : Array (Tensor ℝ)) (m : ℕ) (acc : ℝ) :
+        (match u.nd m with
+         | .input j ls => if j = i then acc + cs.getD m 0 (Coord.put (fun _ => 0) ls xs) else acc
+         | _ => acc) =
+        (match t.nd m with
+         | .input j ls => if j = i then acc + cs.getD m 0 (Coord.put (fun _ => 0) ls xs) else acc
+         | _ => acc) := by
+      by_cases hm : m = t.term.root
+      · rw [hm,hroot,ht]
+      · rw [hnd m hm]
+    simp only [Valued.vjpInput,Valued.cotangents,Valued.cotangentsWith,Valued.valuesWith,
+      foldVjp,size,root,hstep,hsend]
+    congr 1
+    funext acc m
+    exact read _ m acc
+
+/-- On each use of the declared start the re-bound input is exactly
+    the earlier output; the first copy sees the original start. -/
+theorem carry_eq {b : Dependence.Carry} (h : start c b.start = some b)
+    (hg : block c g.out = some b.start) (d : Depth) :
+    source c d g 0 b.start = (b.start,0) ∧
+    ∀ k, source c d g (k+1) b.start = (b.output,k) := by
+  simp [source,h,hg]
+
 def last (c : Cert) (d : Depth) := ((unroll c d).map Prod.snd).foldr max 0
 
 /-- Each slot has a bank of independent copies. A tied slot reads copy zero. -/

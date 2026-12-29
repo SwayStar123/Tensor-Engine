@@ -794,7 +794,7 @@ def test_the_stream_limit_keeps_the_layer_local_slice_but_not_the_carried_sum():
     reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
                for e, r in zip(emitted, certificate.check(emitted))}
     width = reports["axis width"]
-    assert derivation.scales["B"].sigma.get("width") == Fraction(-1, 2)
+    assert derivation.forward["shift"] == derivation.forward["B"]
     assert width.limit["forward"] == (("shift",), None, "no exact gauge across the stream carry")
     assert width.limit["gradient"][0] == ()
     assert "B" in width.indep and "A" not in width.indep

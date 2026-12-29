@@ -662,11 +662,12 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
       let tied := p.gradTie c
       let grad := grads.zipWith (· && tied ·) c.ops
       let why := if plain then bwdRefusal else init.liftRefusal fixed slots
-      let gradWhy := if grad.any id then ""
-        else if !c.streams.isEmpty && c.ops.any (fun g => choice.1.read g && !rev g) then
-          "no closed cotangent slice across the stream carry"
-        else if grads.any id then "no eligible init output cotangent is tied to its rules' form"
-        else choice.2
+      let gradWhy := if grad.any id then "" else
+        let tieWhy := "no eligible init output cotangent is tied to its rules' form"
+        let lost := !c.streams.isEmpty && c.ops.any (fun g => choice.1.read g && !rev g)
+        if lost then
+          "a cotangent slice is open across the stream carry" ++ (if grads.any id then "; " ++ tieWhy else "")
+        else if grads.any id then tieWhy else choice.2
       let fwWhy := forwardWhy p.forward slots mask
       let openRow := !c.streams.isEmpty && c.ops.any (fun g => fwd g && !eligible g)
       let fwWhy := if openRow then
