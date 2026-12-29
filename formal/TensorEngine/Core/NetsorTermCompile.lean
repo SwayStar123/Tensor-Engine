@@ -565,6 +565,13 @@ def addGrad (bw : List (String × Expr)) (t : String) (e : Expr) : List (String 
   | some d => bw.map fun (u, x) => (u, if u == t then .add d e else x)
   | Option.none => bw ++ [(t, e)]
 
+/-- The body runs at a single example and position. A reduction across those axes
+    cannot be interpreted there, even when their exponent is zero. -/
+def localReductions (t : Valued) : Bool :=
+  t.term.nodes.all fun nd => match nd with
+    | .red _ over .. => over.all fun l => (labelOf t.term l).sort == .feature
+    | _ => true
+
 /-- One op (index `j`, reading only earlier ops) of the forward pass: its term's nodes; its output a row, the readout,
     or (reading the readout) its zero bias, recorded (`Entries.bias`) with a base constant where the loss reads it. -/
 def fwdBy (c : Cert) (D : String) (src : GOp → Option String) (f : Fwd) : GOp × Nat → m Fwd
@@ -584,6 +591,7 @@ def fwdBy (c : Cert) (D : String) (src : GOp → Option String) (f : Fwd) : GOp 
       return f
     let some t := termOf g | throw s!"{g.out}: no valued term"
     if !t.evaluable then throw s!"{g.out}: its term is outside the value semantics"
+    if !localReductions t then throw s!"{g.out}: a width program cannot reduce over positions or examples"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
       throw s!"{g.out}: a free factor its base constant cannot carry off x*"
     let C : Ctx := ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => src g, ⟨g.ins.toArray, rfl⟩⟩
@@ -655,6 +663,24 @@ end Passes
   funext m inst h E c D
   rw [indexedPasses, indexedSources_eq]
   rfl
+
+/-- A projected parameter is identified by its checked contraction, not merely by an
+    external name on the input list. The operand classes are those of the replay. -/
+def Ctx.projection (C : Ctx) (p : Prog) (cs : Array Cls) (k : Nat) : Bool :=
+  let check := fun ls args (a lf : Nat) => match cs[a]?, cs[lf]? with
+    | some (.sel f), some .param => (C.einSel (Entries.lookup p) ls args lf f).isOk
+    | _, _ => false
+  match C.t.nd k with
+  | .ein ls [a,b] => check ls [a,b] a b || check ls [a,b] b a
+  | _ => false
+
+/-- Input projections in the replay for the real-valued table model. -/
+def projected (c : Cert) (p : Prog) (g : GOp) : Bool :=
+  let D := (widthDim c).getD ""
+  (termOf g).any fun t =>
+    let C : Ctx := ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => source c g, ⟨g.ins.toArray, rfl⟩⟩
+    (passes (Entries.lookup p) c D).toOption.any fun (f, _) =>
+      (f.cls.lookup g.out).any fun cs => (List.range t.term.nodes.size).any (C.projection p cs)
 
 /-- The compiled rows: each width tensor's forward row, then each gradient row. -/
 def termRows (f : Fwd) (bw : List (String × Expr)) : List Row :=

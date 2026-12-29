@@ -63,14 +63,16 @@ namespace Projection
 
 variable (c : Cert) (p : Prog) (μ : Model) {n : ℕ}
 
-/-- Only a parameter reading an external vector has an input scale. -/
-def port (q : String) : Option String := (c.ops.find? (·.param == some q)).bind (source c)
+/-- A scale changes only on a checked input contraction of the replay. -/
+def port (q : String) : Option String := do
+  let g ← c.ops.find? (·.param == some q)
+  if projected c p g then source c g else none
 
-def gain (q : String) : ℝ := (port c q).elim 1 (fun u => (μ.feature u).scale)
+def gain (q : String) : ℝ := (port c p q).elim 1 (fun u => (μ.feature u).scale)
 
 def model : Model :=
-  { μ with κ := fun k => μ.κ k * (p.params[k]?).elim 1 (gain c μ)
-           table := fun q i j => μ.table q i j / gain c μ q }
+  { μ with κ := fun k => μ.κ k * (p.params[k]?).elim 1 (gain c p μ)
+           table := fun q i j => μ.table q i j / gain c p μ q }
 
 theorem nonzero (hκ : ∀ k < p.params.length, μ.κ k ≠ 0) :
     ∀ k < p.params.length, (model c p μ).κ k ≠ 0 := by
@@ -87,7 +89,7 @@ theorem nonzero (hκ : ∀ k < p.params.length, μ.κ k ≠ 0) :
 def slot (k : ℕ) : Option (String × String) := do
   let q ← p.vecs[k - p.mats.length]?
   guard (k = p.mats.length + p.vecs.idxOf q)
-  return (q, ← port c q)
+  return (q, ← port c p q)
 
 theorem slot_index {k : ℕ} {q u : String} (h : slot c p k = some (q,u)) :
     k = p.mats.length + p.vecs.idxOf q := by
@@ -97,7 +99,7 @@ theorem slot_index {k : ℕ} {q u : String} (h : slot c p k = some (q,u)) :
   | some r =>
     rw [hq] at h
     by_cases hk : k = p.mats.length + p.vecs.idxOf r
-    · cases hu : port c r <;> simp [hu, hk] at h
+    · cases hu : port c p r <;> simp [hu, hk] at h
       rw [h.1] at hk
       exact hk
     · simp [hk] at h
@@ -237,7 +239,7 @@ theorem rows_law (hn : 0 < n) (y : ℕ → ℝ) {β : Type} [MeasurableSpace β]
 variable {c p μ}
 
 theorem vector (hn : 0 < n) (W : Idx (p.matrices μ) n → ℝ) {q u : String}
-    (hu : port c q = some u) (hv : q ∈ p.vecs) (hz : p.zeroVec (p.vecs.idxOf q) = false) (i : Fin n) :
+    (hu : port c p q = some u) (hv : q ∈ p.vecs) (hz : p.zeroVec (p.vecs.idxOf q) = false) (i : Fin n) :
     p.vector p.zeroVec (model c p μ) (pack c p μ W) q i =
       (μ.feature u).score (fun j => μ.table q i j) := by
   have ha : p.vecs.idxOf q < p.vecs.length + (model c p μ).dOut :=
@@ -257,7 +259,7 @@ theorem vector (hn : 0 < n) (W : Idx (p.matrices μ) n → ℝ) {q u : String}
 theorem entry (hn : 0 < n) (W : Idx (p.matrices μ) n → ℝ) (y : ℕ → ℝ)
     {g : GOp} {t : Valued} {q u : String} {w f : ℕ}
     (hq : g.param = some q) (hlaw : Protocol.str g.fields "law" "-" = "gaussian")
-    (hu : source c g = some u) (hport : port c q = some u)
+    (hu : source c g = some u) (hport : port c p q = some u)
     (hw : axAt c g t w = some Ax.width) (hf : axAt c g t f = some Ax.fixed)
     (hk : q ∈ p.params) (hv : q ∈ p.vecs) (hz : p.zeroVec (p.vecs.idxOf q) = false)
     (i : Fin n) (j : ℕ) :
@@ -286,6 +288,76 @@ theorem registered {C : Ctx} {ls args : List ℕ} {lf f : ℕ} {cl : Cls} {q : S
   obtain ⟨hv, hz⟩ := lookup_vec hj
   obtain ⟨hidx, hm⟩ := idxIn_idxOf hv
   exact ⟨by simpa using hL, (idxIn_idxOf hk).2, hm, by rw [hidx, zeroVec_idx hv, hz]⟩
+
+/-- A positive projection query is backed by the actual replayed classes and a successful
+    input contraction, not just an external name or a pair of dimension exponents. -/
+theorem projection_ok {C : Ctx} {cs : Array Cls} {k : ℕ} (h : C.projection p cs k = true) :
+    ∃ ls args a lf f cl, C.t.nd k = .ein ls args ∧ (args = [a,lf] ∨ args = [lf,a]) ∧
+      cs[a]? = some (.sel f) ∧ cs[lf]? = some .param ∧
+      C.einSel (Entries.lookup p) ls args lf f = .ok cl := by
+  unfold Ctx.projection at h
+  dsimp only at h
+  split at h
+  · rename_i ls a b hn
+    rw [Bool.or_eq_true] at h
+    rcases h with ha | hb
+    · split at ha
+      · rename_i f hfa hpb
+        cases he : C.einSel (Entries.lookup p) ls [a,b] b f with
+        | error _ => simp [he, Except.isOk, Except.toBool] at ha
+        | ok cl => exact ⟨ls,[a,b],a,b,f,cl,hn,Or.inl rfl,hfa,hpb,he⟩
+      · contradiction
+    · split at hb
+      · rename_i f hfb hpa
+        cases he : C.einSel (Entries.lookup p) ls [a,b] a f with
+        | error _ => simp [he, Except.isOk, Except.toBool] at hb
+        | ok cl => exact ⟨ls,[a,b],b,a,f,cl,hn,Or.inr rfl,hfb,hpa,he⟩
+      · contradiction
+  · contradiction
+
+/-- Conversely no successful input contraction of the replay misses its norm factor. -/
+theorem of_einSel {g : GOp} {t : Valued} {f : Fwd} {bw : List (String × Expr)} {cs : Array Cls}
+    (ht : termOf g = some t)
+    (h : passes (Entries.lookup p) c ((widthDim c).getD "") = .ok (f,bw))
+    (hcs : f.cls.lookup g.out = some cs) {k a lf j : ℕ} {ls args : List ℕ} {cl : Cls}
+    (hk : k < t.term.nodes.size) (hn : t.nd k = .ein ls args) (hargs : args = [a,lf] ∨ args = [lf,a])
+    (ha : cs[a]? = some (.sel j)) (hl : cs[lf]? = some .param)
+    (he : (ctxOf c g t ((widthDim c).getD "")).einSel (Entries.lookup p) ls args lf j = .ok cl) :
+    projected c p g = true := by
+  simp only [projected, ht, h, Except.toOption, Option.any_some, hcs, List.any_eq_true]
+  refine ⟨k, List.mem_range.mpr hk, ?_⟩
+  unfold ctxOf at he
+  rcases hargs with rfl | rfl <;> simp [Ctx.projection, hn, ha, hl, he, Except.isOk, Except.toBool]
+
+theorem projected_registered {g : GOp} {q : String} (hp : projected c p g = true) (hq : g.param = some q) :
+    Protocol.str g.fields "law" "-" = "gaussian" ∧ q ∈ p.params ∧ q ∈ p.vecs ∧
+      p.zeroVec (p.vecs.idxOf q) = false := by
+  unfold projected at hp
+  simp only [Option.any_eq_true, List.any_eq_true] at hp
+  obtain ⟨t, _, ⟨f,bw⟩, _, cs, _, k, _, hk⟩ := hp
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, he⟩ := projection_ok hk
+  exact registered hq he
+
+/-- An unrelated scale stays exactly as supplied, even if its op declares a data port
+    which the term does not use. -/
+theorem unchanged {g : GOp} {q : String} {k : ℕ} (hk : p.params[k]? = some q)
+    (hg : c.ops.find? (·.param == some q) = some g) (h : projected c p g = false) :
+    (model c p μ).κ k = μ.κ k := by
+  simp [model, gain, port, hk, hg, h]
+
+/-- In particular, a replay with only row inputs, including a square matrix with
+    an unused external port, has no projected table. -/
+theorem no_direction {g : GOp} {t : Valued} {f : Fwd} {bw : List (String × Expr)} {cs : Array Cls}
+    (ht : termOf g = some t)
+    (h : passes (Entries.lookup p) c ((widthDim c).getD "") = .ok (f,bw))
+    (hcs : f.cls.lookup g.out = some cs) (hn : ∀ a j : ℕ, cs[a]? ≠ some (Cls.sel j)) :
+    projected c p g = false := by
+  apply Bool.eq_false_iff.mpr
+  intro hp
+  simp only [projected, ht, h, Except.toOption, Option.any_some, hcs, List.any_eq_true] at hp
+  obtain ⟨_, _, hk⟩ := hp
+  obtain ⟨_, _, a, _, j, _, _, _, ha, _⟩ := projection_ok hk
+  exact hn a j ha
 
 end Projection
 

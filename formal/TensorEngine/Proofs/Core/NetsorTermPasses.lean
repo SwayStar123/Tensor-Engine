@@ -313,6 +313,21 @@ end Vjp
 
 /-! ### The forward step -/
 
+/-- Even a stationary position cannot be silently reduced as if it were a singleton
+    by a width instruction. This covers a joint position/width mean as well as a sum. -/
+theorem position_reduction {t : Valued} {ls over : List ℕ} {a l : ℕ} {b : Bool}
+    (h : TensorEngine.Core.Term.Node.red ls over a b ∈ t.term.nodes)
+    (hl : l ∈ over) (hp : (TensorEngine.Core.Term.labelOf t.term l).sort = .position) :
+    localReductions t = false := by
+  apply Bool.eq_false_iff.mpr
+  intro hd
+  obtain ⟨i, hi, he⟩ := Array.mem_iff_getElem.mp h
+  have ha := Array.all_eq_true.mp hd i hi
+  rw [he] at ha
+  have hu := List.all_eq_true.mp ha l hl
+  simp [hp] at hu
+  contradiction
+
 /-- One forward step `f` to `f'` of op `g` (index `j`): it is guarded and reads only earlier ops; it is the readout's
     zero bias (`f` unchanged), or its term's nodes compile to `cs` with a row root (a forward row) or a readout root (the
     readout, its fields agreeing). -/
@@ -321,7 +336,7 @@ def FwdStep (c : Cert) (p : Prog) (D : String) (f f' : Fwd) (g : GOp) (j : Nat) 
   ((∃ r o k e, f.readout = some (r, o, k, e) ∧ (termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) = true ∧
       g.ins = [o] ∧ Protocol.str g.fields "law" "-" = "zero" ∧ g.factor = none ∧
       (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q) ∧ f' = f) ∨
-    ∃ t cs, termOf g = some t ∧ t.evaluable = true ∧
+    ∃ t cs, termOf g = some t ∧ (t.evaluable = true ∧ localReductions t = true) ∧
       (g.factor = some none → (weights t).bind (·[t.term.root]?) = some 0) ∧
       (ctxOf c g t D).nodes (Entries.lookup p) f.fw = .ok cs ∧
       (∀ a < cs.size, ∀ f0, cs.getD a default = .sel f0 →
@@ -401,13 +416,14 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
   | some t =>
   simp only [ht] at h
   obtain ⟨h4, h⟩ := ite_throw h
+  obtain ⟨hloc, h⟩ := ite_throw h
   obtain ⟨h5, h⟩ := ite_throw h
   rw [Time.bind_ok] at h
   obtain ⟨cs, hcs, h⟩ := h
   obtain ⟨h6, h⟩ := ite_throw h
   have hfree : ∀ r o k e, f.readout = some (r, o, k, e) → o ∉ g.ins := fun r o k e hro hc => by
     simp [hro, hc] at hz
-  refine ⟨t, cs, rfl, by simpa using h4, fun hf => by simpa [hf] using h5, hcs, fun a ha f0 hs => ?_,
+  refine ⟨t, cs, rfl, ⟨by simpa using h4, by simpa using hloc⟩, fun hf => by simpa [hf] using h5, hcs, fun a ha f0 hs => ?_,
     hfree, ?_⟩
   · simp only [Bool.and_eq_true, not_and] at h6
     rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem ha, Option.getD_some] at hs
@@ -723,7 +739,7 @@ theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (h
   have htopo' : ∀ u ∈ g.ins, produced c u = true → ∃ k' < j, ∃ g', c.ops[k']? = some g' ∧ g'.out = u :=
     fun u hu hp => take_any (htopo u hu hp)
   rcases hcase with ⟨r, o, kk, e, hro, hkind, hins, hlaw, hfac0, hlink, rfl⟩ |
-    ⟨t, cs, ht, hev, hfac, hcs, hsel, hfree, hcls, hroot⟩
+    ⟨t, cs, ht, ⟨hev, _⟩, hfac, hcs, hsel, hfree, hcls, hroot⟩
   · obtain ⟨hrj, g₀, -, -, -, -, -, hg₀, ho, -⟩ := I.ro r o kk e hro
     subst ho
     refine ⟨hkeys, fun r' o' kk' e' h' => ?_, hdone ⟨hgd, htopo', Or.inl ⟨r, kk, e, g₀, hrj, hg₀, hm3 _ hro,
@@ -1431,9 +1447,8 @@ theorem compile_realized {c : Cert} {p : Prog} (hc : compile c = .ok p)
       ∀ k f, g.ins[k]? = some u → oneOf (axAt a g t) .fixed (inLabels t k) = some f →
         (m.feature u).dim = d.extent g t f ∧ (produced c u = false → ∀ j, (m.feature u).value j =
           d.input u ((inLabels t k).map fun l => if l = f then j else 0))) ∧
-    ∀ g ∈ a.ops, ∀ q u, g.param = some q → source a g = some u →
+    ∀ g ∈ a.ops, ∀ q u, g.param = some q → source a g = some u → projected a p g = true →
       ∀ t, termOf g = some t → ∀ w f, axAt a g t w = some Ax.width → axAt a g t f = some Ax.fixed →
-      ∀ ls args lf cl, (ctxOf a g t ((widthDim a).getD "")).einSel (Entries.lookup p) ls args lf f = .ok cl →
       ∀ n : ℕ, 0 < n → ∀ (W : Idx (p.matrices ν) n → ℝ) (y : ℕ → ℝ) (i : Fin n) (j : ℕ),
         paramAt a p m y (Projection.pack a p ν W) g t [w, f] [i, j] =
           μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt a y q * μ.table q i j := by
@@ -1457,14 +1472,14 @@ theorem compile_realized {c : Cert} {p : Prog} (hc : compile c = .ok p)
     · rename_i _ _ hs
       rw [hnone] at hs
       contradiction
-  intro g hg q u hq hu t _ w f hw hf ls args lf cl he n hn W y i j
-  obtain ⟨hlaw, hk, hv, hz⟩ := Projection.registered (C := ctxOf a g t ((widthDim a).getD "")) hq he
+  intro g hg q u hq hu hp t ht w f hw hf n hn W y i j
+  obtain ⟨hlaw, hk, hv, hz⟩ := Projection.projected_registered hp hq
   have hs : (c.ops.filterMap (·.param)).Nodup := by simpa [sharedParam] using (compile_spec hc).2.2.1
   have hfind := find?_param (hs.sublist ((Inputs.body_sublist c).filterMap _)) hg hq
-  have hport : Projection.port a q = some u := by
+  change a.ops.find? (·.param == some q) = some g at hfind
+  have hport : Projection.port a p q = some u := by
     unfold Projection.port
-    rw [hfind]
-    exact hu
+    simp [hfind, hp, hu]
   exact Projection.entry (μ := ν) hn W y hq hlaw hu hport hw hf hk hv hz i j
 
 end TensorEngine.Core.Netsor
