@@ -53,6 +53,7 @@ from collections.abc import Iterable, Mapping
 from fractions import Fraction
 from functools import reduce
 from itertools import product
+from types import MappingProxyType
 
 from . import core, exponents, fixpoint, lineage, rule_memo
 from .assumptions import (BroadcastMean, OWN_ROW, Checked, FINITE_PRODUCT_MOMENTS, GRAM_ACROSS_POSITIONS,
@@ -455,7 +456,14 @@ class Sweep:
 
 def zero_params(graph: Graph, init: dict) -> frozenset:
     """The parameters exactly zero at init: zero-initialised or given "zero" (`derive`'s ``init``), not pretrained."""
-    return frozenset(name for name, p in graph.params.items() if _zero(p, init))
+    def compute():
+        return frozenset(name for name, p in graph.params.items() if _zero(p, init))
+
+    # Only the enclosing snapshot is immutable. Explicit overrides can change between calls.
+    memo = _memo.get()
+    if memo is not None and init is memo["init"]:
+        return once_in_scope("zero params", id(graph), graph, compute, attrs=False)
+    return compute()
 
 
 def _zero(p: Param, init: dict) -> bool:
@@ -507,7 +515,7 @@ def memoized(init: dict):
     """Within it (one derive, the graph unchanged), `init_provenance` and `correlated_operands` run once per graph, for
     the parameters ``init`` zeroes. Op attributes are frozen inside it (`refreshing` checks only those a refresh writes);
     its memos (`once_in_scope`) hold their keys' objects, per-ray `Graph.along` copies included, until it exits."""
-    token = _memo.set({"init": init})
+    token = _memo.set({"init": MappingProxyType(dict(init))})
     try:
         yield
     finally:
