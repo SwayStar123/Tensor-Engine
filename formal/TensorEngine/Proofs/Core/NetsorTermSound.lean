@@ -90,11 +90,11 @@ def envOf (g : GOp) (t : Valued) : Env ℝ where
     | _ => 0        -- a literal is no environment leaf; `Ctx.node` refuses a buffer ("a buffer leaf")
   draw _ _ := 0     -- `Ctx.node` refuses a draw node ("a node outside the program")
 
-/-- Op `g`'s output coordinate `i`: its root's width label at `i`, the rest at 0. -/
+/-- Put every width label at `i`, all other labels at zero. The root reads only its own labels. -/
 def outCoord (g : GOp) (t : Valued) (i : ℕ) : Coord :=
   fun l => if axAt c g t l = some Ax.width then i else 0
 
-/-- Op `g`'s output coordinate `r` over its root's fixed label, the rest at 0. -/
+/-- Put every readout-role label at `r`, all other labels at zero. An absent role moves no label. -/
 def fixedAt (g : GOp) (t : Valued) (r : ℕ) : Coord :=
   fun l => if axAt c g t l = some Ax.fixed then r else 0
 

@@ -498,6 +498,8 @@ structure Realised (a : Spec) (m : ℕ) (E : Env ℝ) (v : Table) where
   fresh : ∀ l, a.ax l = some .unit → (v.getD l default).index = .zero → ∀ z, expand z l = z l
   inverse : ∀ z, (∀ l, a.ax l = some .unit → z l = 0) → pack (expand z) = z
   selector : ∀ i l, expand (a.row i) l = Index.eval i (v.getD l default).index
+  bound : ∀ i < a.total.base * m, ∀ l, a.ax l = some .unit ∨ a.ax l = some .width →
+    expand (a.row i) l < actual.ext l
 
 variable {a : Spec} {m : ℕ} {E : Env ℝ} {v : Table}
 
@@ -521,7 +523,7 @@ private theorem realise_put (R : Realised a m E v) (hev : a.t.evaluable)
     · change R.actual.ext w = k * (_ * m)
       rw [R.width w hwx, ← Nat.mul_assoc, Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hd)]
   refine ⟨⟨s.env a.t R.actual, R.pack ∘ s.pack, s.unpack ∘ R.expand, .split R.digits s ⟨hev, hpair, fit⟩,
-    ?_, ?_, ?_, ?_, ?_⟩⟩
+    ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro l hl
     have hlw : l ≠ w := fun eq => by rw [eq, hwx] at hl; contradiction
     rw [put_cell hf hw]
@@ -555,6 +557,21 @@ private theorem realise_put (R : Realised a m E v) (hev : a.t.evaluable)
     · subst l
       simp [s, Split.unpack, ne.symm, Index.eval, R.selector]
     simp [s, Split.unpack, hl, Ne.symm hl, hl', Ne.symm hl', R.selector]
+  · intro i hi l hl
+    have hu := R.bound i hi w (Or.inr hwx)
+    rw [show R.actual.ext w = k * s.d from fit.2] at hu
+    have hk : 0 < k := Nat.pos_of_ne_zero fun eq => by simp [eq] at hu
+    by_cases h : l = f
+    · subst l
+      simpa [Split.unpack, Split.env, Split.ext, s, ne.symm] using
+        Nat.mod_lt (R.expand (a.row i) w) hk
+    by_cases h' : l = w
+    · subst l
+      have q := (Nat.div_lt_iff_lt_mul hk).mpr (show R.expand (a.row i) w < s.d * k by
+        rw [Nat.mul_comm]
+        exact hu)
+      simpa [Split.unpack, Split.env, Split.ext, s, ne.symm] using q
+    simpa [s, Split.unpack, Split.env, Split.ext, h, h'] using R.bound i hi l hl
 
 theorem realise (hev : a.t.evaluable)
     (hu : ∀ l, a.ax l = some .unit → E.ext l = 1)
@@ -563,7 +580,7 @@ theorem realise (hev : a.t.evaluable)
     (pair : ∀ f w, a.digit f → a.mate f = some w → paired a.t f w)
     (hr : a.run = .ok v) : Nonempty (Realised a m E v) := by
   have ini : Nonempty (Realised a m E a.initial) := by
-    refine ⟨⟨E, id, id, .refl, ?_, ?_, fun _ _ _ _ => rfl, fun _ _ => rfl, ?_⟩⟩
+    refine ⟨⟨E, id, id, .refl, ?_, ?_, fun _ _ _ _ => rfl, fun _ _ => rfl, ?_, ?_⟩⟩
     · intro l hl
       have h := valid l (by simp [hl])
       simp [Spec.initial, Array.getD_eq_getD_getElem?, h, hl, hu l hl]
@@ -579,6 +596,10 @@ theorem realise (hev : a.t.evaluable)
         have hn : a.ax l = none := Classical.byContradiction fun h => hl (valid l h)
         simp [Spec.row, hn]
         rfl
+    · intro i hi l hl
+      rcases hl with h | h
+      · simp [Spec.row, h, hu l h]
+      · simpa [Spec.row, h, hw l h] using hi
   suffices ∀ (ls : List ℕ) (u : Table), Nonempty (Realised a m E u) →
       ls.foldlM a.step u = .ok v → Nonempty (Realised a m E v) from
     this _ _ ini hr

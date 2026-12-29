@@ -1456,6 +1456,8 @@ structure Declared {c : Cert} {g : GOp} {t : Valued} {E : Env ℝ} (A : Layout c
     roles c g ((widthAxis c).getD "") t l = some .fixed → axAt c g t l = some .unit →
     let lab := Term.labelOf t.term l
     0 < lab.base ∧ A.actual.ext l = lab.base ∧ ∀ d, lab.extent = .dim d → dim d = lab.base
+  bound : ∀ i < (Packing.total c).base * m, ∀ l, axAt c g t l = some .unit ∨ axAt c g t l = some .width →
+    A.expand (outCoord c g t i) l < A.actual.ext l
   count : ∀ j < t.term.nodes.size, ∀ w, oneOf (axAt c g t) .width (t.labelsOf j) = some w →
     Valued.count A.actual.ext (t.labelsOf j) = (Packing.total c).base * m
   output : ∀ i, A.features (t.labelsOf t.term.root) i = wire g.out i
@@ -1499,7 +1501,7 @@ theorem assigned {c : Cert} {g : GOp} {t : Valued} {E : Env ℝ} {m : ℕ} (hm :
     intro u ls hl i
     rw [wireAt, ← hl, Layout.features, shape, List.map_map]
     exact List.map_congr_left fun l _ => R.selector i l
-  refine ⟨A, fun l hl hw => ?_, fun l hl hf hu => ?_, fun j hj w hw => ?_, coord_eq _ _ ok.output,
+  refine ⟨A, fun l hl hw => ?_, fun l hl hf hu => ?_, R.bound, fun j hj w hw => ?_, coord_eq _ _ ok.output,
     fun j hj _ _ _ hi hk => coord_eq _ _ (ok.input hj hi hk)⟩
   · obtain ⟨d, hd, hs, hb, hv⟩ := ok.size_width hl hw
     have hm' : dimAt S d = (v.getD l default).base := by rw [dimAt, hv]; rfl
