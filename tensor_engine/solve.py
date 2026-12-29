@@ -10242,16 +10242,35 @@ def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str]
                 if part in children and owner.setdefault(part, owner[node]) != owner[node]:
                     owner[part] = part
 
-    members, included = defaultdict(set), defaultdict(set)
+    # Propagate the smaller boundary through the fused DAG. A large family of shared prefixes
+    # ending at a few floors should carry floor IDs, not materialize every prefix of readers.
+    groups = {node: set() for node in children if owner.get(node) == node}
     for node, parts in children.items():
         if node in owner:
             group = owner[node]
+            groups[group].update(part for part in parts if owner.get(part) != group)
+
+    members = defaultdict(set)
+    roots = {root for root, _ in queries}
+    if len(roots) < len(names):
+        consumers = defaultdict(set)
+        for root in roots:
+            consumers[root].add(root)
+        for group in reversed(groups):
+            targets = consumers.pop(group)
+            for part in groups[group]:
+                if part in groups:
+                    consumers[part].update(targets)
+                else:
+                    for root in targets:
+                        members[root].add(part)
+    else:
+        for group, parts in groups.items():
             for part in parts:
-                if part not in children:
-                    members[group].add(part)
-                elif owner[part] != group and part not in included[group]:
-                    included[group].add(part)
+                if part in groups:
                     members[group].update(members[part])
+                else:
+                    members[group].add(part)
     for root, floor in queries:
         for source in members[root] if root in children else (root,):
             eps[source].append(floor)
