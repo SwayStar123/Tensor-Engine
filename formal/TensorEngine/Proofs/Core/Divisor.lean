@@ -1,6 +1,7 @@
 /- A recipe demand bounds a minimum, with negative forward reads at exact scales. Its relaxation is
    necessary at every choice of capped scales; its entry checks exactly that minimum at the solved point. -/
 import TensorEngine.Core.Divisor
+import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Solver
 
 namespace TensorEngine.Core.Cert
@@ -883,32 +884,231 @@ theorem scales_capped (hy : Satisfies lower lazyRead c rs (exactPoint c (scales 
     | error => simp [Except.toOption]
     | ok q => exact (bound [] (by simpa using hy) i t q hv hs).trans (hy.caps i "F" t hv rfl)
 
-/-- `ledFault` passes only where every lookup-led average among the ops `outs` descend from, read from both sides, has
-    a lookup whose scale at `x*` reaches its normed sum's replayed forward scale. -/
-theorem ledFault_sound {c : Cert} {ss : Scales} {outs : List String} (h : ledFault c ss outs = none) {j : Nat}
-    {g : GOp} {x : String} {los : List String} (hg : c.ops[j]? = some g) (hl : c.leads.getD j none = some (x, los))
+/-! ### Independent bounds for additive carries -/
+
+/-- The forward requirements are present and checked independently of the listed LP rows. -/
+theorem depthRequires_sound {j : ℕ} {g : GOp} (h : depthRequires c rs ups j g = true) :
+    ∀ k ∈ recipeCalls c "F" j "forward", ∃ rp, rs[k]? = some (.ok rp) ∧
+      ∀ a b, (a,b) ∈ rp.effects.requires → ∃ r, termRow c.axis (a.sub b) [] = some r ∧
+        (∀ i v, (i,v) ∈ r.form → (upperRead c [] ups i).isSome ∧
+          (∀ t, c.vars[i]? = some ("F",t) → g.stream = none → 0 ≤ v)) ∧
+        residual r (upperPoint c [] ups) ≤ 0 := by
+  intro k hk
+  obtain ⟨rp, hr, hps⟩ := (Option.any_eq_true _ _).mp (List.all_eq_true.mp h k hk)
+  obtain ⟨p, hp, he⟩ := Option.bind_eq_some_iff.mp hr
+  cases p with
+  | error => contradiction
+  | ok p =>
+    cases he
+    refine ⟨_, hp, fun a b hab => ?_⟩
+    obtain ⟨r, hr, hu⟩ := (Option.any_eq_true _ _).mp (List.all_eq_true.mp hps _ hab)
+    obtain ⟨hall, hle⟩ := Bool.and_eq_true_iff.mp hu
+    refine ⟨_, hr, fun i v hiv => ?_, by simpa using hle⟩
+    have hh := List.all_eq_true.mp hall _ hiv
+    simp only at hh
+    split at hh
+    · rename_i t ht
+      simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hh
+      refine ⟨?_, fun _ _ hn => ?_⟩
+      · simpa [upperRead, scaleRead, ht] using hh.1
+      · simpa [hn] using hh.2
+    · rename_i kind t hne ht
+      simp [upperRead, scaleRead, ht, show kind ≠ "F" from by grind]
+    · contradiction
+
+/-- An upper-only replay tree. No leaf can appeal to an attained divisor.
+    A stream edge additionally carries both the incoming bound and an independently
+    derived bound for its write, including the multiplier and the declared depth. -/
+inductive DepthUpper (c : Cert) (rs : List Replay) (needed : List String) : String → ℚ → Prop where
+  | op (j : ℕ) (g : GOp) (ups : Uppers) (terms : List (Row × Row)) (q : ℚ)
+      (hg : c.ops[j]? = some g) (used : g.out ∈ needed)
+      (earlier : ∀ t u, ups.lookup t = some u → DepthUpper c rs needed t u)
+      (ht : forwardTerms c rs j g true = .ok terms)
+      (checks : depthRequires c rs ups j g = true)
+      (inputs : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t, c.vars[e.1]? = some ("F", t) →
+        0 ≤ e.2 ∧ ups.lookup t = some (upperPoint c [] ups e.1))
+      (bound : ∀ p ∈ terms, valueAt (upperPoint c [] ups) p ≤ q)
+      (transport : ∀ s, g.stream = some s → ∃ i update prev,
+        g.overlap.fold = some (i, update) ∧ g.ins[i]? = some prev ∧ ups.lookup prev = some q ∧
+        match update with
+        | none => g.out = s
+        | some k => ∃ write w f d, g.ins[k]? = some write ∧ ups.lookup write = some w ∧
+            writeFactor c g = some f ∧ DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry = true ∧
+            (Protocol.parseMono g.depthEntry.depth).toOption = some d ∧ w + f + d.get c.axis / 2 ≤ q) :
+      DepthUpper c rs needed g.out q
+
+private theorem depthStep_sound {j : ℕ} {g : GOp} {needed : List String}
+    (hg : c.ops[j]? = some g) (hu : g.out ∈ needed)
+    (ih : ∀ t u, ups.lookup t = some u → DepthUpper c rs needed t u)
+    (h : depthStep c rs ups j g = some q) : DepthUpper c rs needed g.out q := by
+  simp only [depthStep, bind, Option.bind_eq_some_iff, guard, pure] at h
+  obtain ⟨u, hq, _, hc, h⟩ := h
+  split at hc <;> try contradiction
+  rename_i hreq
+  have he : u = q := by
+    split at h
+    · simp only [Option.bind_eq_some_iff] at h
+      obtain ⟨⟨_, update⟩, _, _, _, _, _, _, _, h⟩ := h
+      cases update <;> simp only [Option.bind_eq_some_iff, Option.some.injEq] at h <;> grind
+    · exact Option.some.inj h
+  subst u
+  simp only [upperOf, bind, Option.bind_eq_some_iff] at hq
+  obtain ⟨terms, ht, hm⟩ := hq
+  have ht' : forwardTerms c rs j g true = .ok terms := by
+    cases hf : forwardTerms c rs j g true <;> simp [hf, Except.toOption] at ht
+    exact congrArg _ ht
+  obtain ⟨_, hguard, hmax⟩ := hm
+  simp only [guard] at hguard
+  split at hguard <;> try contradiction
+  rename_i hmo
+  have hb := (List.max?_eq_some_iff.mp hmax).2
+  refine .op j g ups terms q hg hu ih ht' hreq ?_ (fun p hp => hb _ (List.mem_map.mpr ⟨p, hp, rfl⟩)) ?_
+  · intro p hp e he t hv
+    exact monotone_unknown (List.all_eq_true.mp hmo _ hp) he hv (by simp [known, scaleRead, hv, Except.toOption])
+  intro s hs
+  simp only [hs, Option.bind_eq_some_iff] at h
+  obtain ⟨⟨i, update⟩, hi, prev, hp, u, hu, _, hguard, h⟩ := h
+  split at hguard <;> try contradiction
+  rename_i he
+  rw [eq_of_beq he] at hu
+  refine ⟨_, _, _, hi, hp, hu, ?_⟩
+  cases update with
+  | none =>
+    obtain ⟨_, hg, _⟩ := Option.bind_eq_some_iff.mp h
+    split at hg <;> try contradiction
+    exact eq_of_beq (by assumption)
+  | some k =>
+    simp only [Option.bind_eq_some_iff] at h
+    obtain ⟨_, hd, d, hdepth, write, hw, w, hw', f, hf, _, hg, _⟩ := h
+    split at hd <;> try contradiction
+    split at hg <;> try contradiction
+    exact ⟨_, _, _, _, hw, hw', hf, by assumption, hdepth, by assumption⟩
+
+theorem depthBounds_sound {needed : List String}
+    (h : (depthBounds c rs needed).lookup t = some q) : DepthUpper c rs needed t q := by
+  unfold depthBounds at h
+  suffices ∀ t q, (depthBounds c rs needed).lookup t = some q → DepthUpper c rs needed t q from this t q h
+  unfold depthBounds
+  refine List.foldlRecOn (motive := fun (ups : Uppers) => ∀ t q, ups.lookup t = some q → DepthUpper c rs needed t q)
+    _ _ (by simp) ?_
+  intro ups ih gj hgj t q ht
+  obtain ⟨g,j⟩ := gj
+  dsimp only at ht
+  split at ht
+  · exact ih _ _ ht
+  rename_i hused
+  split at ht
+  · rename_i u hstep
+    rw [List.lookup_cons] at ht
+    split at ht
+    · rename_i same
+      cases ht
+      have := depthStep_sound (List.mem_zipIdx_iff_getElem?.mp hgj)
+        (by simpa [Overlap.members_iff] using hused) ih hstep
+      exact (by simpa [eq_of_beq same] using this)
+    · exact ih _ _ ht
+  · exact ih _ _ ht
+
+/-- Interpret the upper rows at tensor scales T, never at the LP's feasible F. -/
+def depthPoint (c : Cert) (T : String → ℚ) (i : ℕ) : ℚ :=
+  match c.vars[i]? with
+  | some ("F", t) => T t
+  | _ => c.lp.at i
+
+/-- Local upper laws for the depth-summed model. The replay terms may bound a
+    Fold only after including its write with the full depth gain. No row lower
+    laws, stability of the stream, or divisor attainment hypotheses. -/
+def DepthLaws (c : Cert) (rs : List Replay) (needed : List String) (T : String → ℚ) : Prop :=
+  ∀ j g terms, c.ops[j]? = some g → g.out ∈ needed → forwardTerms c rs j g true = .ok terms →
+    (∃ p ∈ terms, T g.out ≤ valueAt (depthPoint c T) p) ∨
+    (∃ s i k write f d, g.stream = some s ∧ g.overlap.fold = some (i, some k) ∧
+      g.ins[k]? = some write ∧ writeFactor c g = some f ∧
+      (Protocol.parseMono g.depthEntry.depth).toOption = some d ∧
+      T g.out ≤ T write + f + d.get c.axis / 2)
+
+/-- The upper tree bounds a depth sum under the local upper laws alone. In particular
+    this does not use a lower bound for any of the stream's averages. -/
+theorem DepthUpper.covers {needed : List String} {T : String → ℚ}
+    (h : DepthUpper c rs needed t q) (law : DepthLaws c rs needed T) : T t ≤ q := by
+  induction h with
+  | op j g ups terms q hg hu _ ht _ inputs bound transport ih =>
+    rcases law j g terms hg hu ht with ⟨p, hp, hle⟩ | ⟨s, i, k, write, f, d, hs, hf, hw, hfac, hd, hle⟩
+    · have arm : ∀ r : Row, (∀ e ∈ r.form, e ∈ p.1.form ++ p.2.form) →
+          residual r (depthPoint c T) ≤ residual r (upperPoint c [] ups) := by
+        intro r hr
+        refine sub_le_sub ?_ le_rfl
+        unfold Solver.eval
+        apply List.sum_le_sum
+        intro e he
+        unfold depthPoint
+        split
+        · next x hx =>
+          obtain ⟨pos, hb⟩ := inputs p hp e (hr e he) x hx
+          exact mul_le_mul_of_nonneg_left (ih x _ hb) pos
+        · next hn =>
+          exact le_of_eq (by rw [(known_other (c := c) (ss := []) (ups := ups) hn).2])
+      exact hle.trans ((min_le_min (arm _ fun _ he => List.mem_append_left _ he)
+        (arm _ fun _ he => List.mem_append_right _ he)).trans (bound _ hp))
+    · obtain ⟨_, _, _, hfold, _, _, hwrite⟩ := transport s hs
+      rw [hf] at hfold
+      cases hfold
+      obtain ⟨_, w, _, _, ha, hb, hc, _, he, hsum⟩ := hwrite
+      rw [hw] at ha
+      rw [hfac] at hc
+      rw [hd] at he
+      cases ha
+      cases hc
+      cases he
+      exact hle.trans ((add_le_add_left (add_le_add_left (ih write w hb) _) _).trans hsum)
+
+/-- For a needed two-sided lead, the lookup covers the replay scale. At a carry
+    output that scale also covers the independent depth-summed upper derivation. -/
+theorem ledFault_sound {c : Cert} {rs : List Replay} {ss : Scales} {outs : List String}
+    (h : ledFault c rs ss outs = none) {j : Nat} {g : GOp} {x : String} {los : List String}
+    (hg : c.ops[j]? = some g) (hl : c.leads.getD j none = some (x, los))
     (hn : g.out ∈ c.needed outs) (ha : c.coreAverage j = some true) :
     x ∈ c.needed outs ∧ ∃ q, scaleIn c ss x = some (.ok q) ∧
+      (∀ carry ∈ c.streams, carry.output = x → ∃ u, DepthUpper c rs (c.needed outs) x u ∧ u ≤ q) ∧
       ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧ q ≤ s := by
-  have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
-  have := List.findSome?_eq_none_iff.mp h j (List.mem_range.mpr hj)
-  simp only [hg, hl] at this
-  have hn' : (c.needed outs).contains g.out = true := List.contains_iff_mem.mpr hn
-  simp only [hn', ha, Bool.not_true, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ite_false] at this
-  split at this
+  unfold ledFault at h
+  split at h
+  · rename_i hempty
+    rw [Array.getD_eq_getD_getElem?] at hl
+    cases hj : c.leads[j]? with
+    | none => simp [hj] at hl
+    | some l =>
+      have hm := Array.all_eq_true.mp hempty j (Array.getElem?_eq_some_iff.mp hj).1
+      simp [Array.getElem?_eq_some_iff.mp hj |>.2] at hm
+      simp [hj, hm] at hl
+  have hh := List.findSome?_eq_none_iff.mp h (g,j) (List.mem_zipIdx_iff_getElem?.mpr hg)
+  have hn' := Overlap.members_iff.mpr hn
+  simp only [hl, hn', ha, Bool.not_true, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ite_false] at hh
+  split at hh
   · contradiction
   rename_i hx
-  refine ⟨by simpa using hx, ?_⟩
+  refine ⟨by simpa [Overlap.members_iff] using hx, ?_⟩
   rcases hs : scaleIn c ss x with _ | (e | q)
-  · simp [hs] at this
-  · simp [hs] at this
-  · simp only [hs] at this
-    split at this
-    · next hany =>
-      obtain ⟨o, ho, hs'⟩ := List.any_eq_true.mp hany
-      cases hsc : (c.ops.find? (·.out == o)).bind c.lookupScale with
-      | none => simp [hsc] at hs'
-      | some s => exact ⟨q, rfl, o, ho, s, hsc, by simpa [hsc] using hs'⟩
-    · simp at this
+  · simp [hs] at hh
+  · simp [hs] at hh
+  · simp only [hs] at hh
+    generalize hb : (if c.streams.isEmpty then [] else depthBounds c rs (c.needed outs)) = bs at hh
+    split at hh <;> try contradiction
+    rename_i hd
+    refine ⟨q, rfl, ?_, ?_⟩
+    · intro carry hc hout
+      have hm : c.streams.any (·.output == x) = true :=
+        List.any_eq_true.mpr ⟨_, hc, by simp [hout]⟩
+      have hne : c.streams.isEmpty = false := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem hc)
+      rw [← hb] at hd
+      simp [hm, hne, Option.any_eq_true] at hd
+      obtain ⟨u, hu, hle⟩ := hd
+      exact ⟨_, depthBounds_sound hu, hle⟩
+    · split at hh
+      · next hany =>
+        obtain ⟨o, ho, hs'⟩ := List.any_eq_true.mp hany
+        cases hsc : (c.ops.find? (·.out == o)).bind c.lookupScale with
+        | none => simp [hsc] at hs'
+        | some s => exact ⟨o, ho, s, hsc, by simpa [hsc] using hs'⟩
+      · simp at hh
 
 end TensorEngine.Core.Cert

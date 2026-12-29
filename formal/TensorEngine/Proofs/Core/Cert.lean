@@ -508,7 +508,7 @@ theorem unmet_none (c : Cert) (h : unmet c = none) : ∃ rows, required c (repla
 /-- `unmet` none: every lookup-led average read from both sides has a lookup reaching its normed sum's replayed
     forward scale (`ledFault_sound`), not only its `F` at `x*`; definitional. -/
 theorem unmet_led (c : Cert) (h : unmet c = none) :
-    ledFault c (scales c (replays c) (exacts c)) (c.ops.map (·.out)) = none := by
+    ledFault c (replays c) (scales c (replays c) (exacts c)) (c.ops.map (·.out)) = none := by
   unfold unmet at h
   split at h
   · simp at h
@@ -783,7 +783,7 @@ theorem certified_ub (c : Cert) (j : ℕ) {why : Nat → Option Rejection}
     above and below), whatever its replay attains: the exact scale of its values' operand. -/
 theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) (hp : g.passes = none)
     (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
-    exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
+    exactOf c known j g = (g.overlap.valueInput g.ins).elim (pure Option.none) (exactInput known) := by
   simp [exactOf, hp, ha, hs, hz]
 
 private theorem addsParam_spec {e : Expr} {i : Nat} (h : addsParam e = some i) :

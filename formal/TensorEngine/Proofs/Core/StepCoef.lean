@@ -6,8 +6,8 @@
    (`sweep_least`). The step lines do not depend on the point's exact-minimum coordinates (`stepLines_minima`: the
    solve's verdicts, steps and pins and the certificate's other fields, its limit mask among them, held fixed), so
    `vars` lists no minimum. A re-derived gradient's lookup-led averages read from both sides have a lookup reaching
-   their normed sum's replayed forward scale (`gradOf_led`, `ledFault_sound`, both definitional): `F` at `x*` only
-   picks which averages are tried both sides. Not proved: that `c.needed d.ops` covers every two-sided decision the
+   their normed sum's replayed forward scale (`gradOf_led`, `ledFault_sound`). For a carry,
+   `gradOf_stream_bound` checks the accumulated upper separately, without any average lower law. Not proved: that `c.needed d.ops` covers every two-sided decision the
    gradient or its scales use, that `ss[x]` bounds the sum's true scale, the Gram law's link to the lookups' scale,
    that they equal the lines re-derived at `x*` itself, minima uncleared; that the rebuilt rows are the
    engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that
@@ -15,6 +15,7 @@
    gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims themselves
    (`Generated/Credit.lean` credits those). -/
 import TensorEngine.Core.StepCoef
+import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.MaxPlus
 
 namespace TensorEngine.Core.Cert
@@ -85,16 +86,46 @@ theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c 
 
 /-- A gradient that re-derives passed `ledFault` on the ops whose rows it reads. -/
 theorem gradOf_led {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
-    (h : gradOf c rs ss w p = .ok d) : ledFault c ss d.ops = none := by
+    (h : gradOf c rs ss w p = .ok d) : ledFault c rs ss d.ops = none := by
   unfold gradOf at h
   cases hr : gradRows c rs ss w p with
   | error e => simp [hr, bind, Except.bind] at h
   | ok d' =>
-    cases hf : ledFault c ss d'.ops with
+    cases hf : ledFault c rs ss d'.ops with
     | none =>
       simp [hr, hf, bind, Except.bind, pure, Except.pure] at h
       exact h ▸ hf
     | some why => simp [hr, hf, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+
+/-- Every free multiplier of a step's needed writes is among the listed reads,
+    including multipliers absent from the returned forward terms. -/
+theorem writeFactor_reads {c : Cert} {g : GOp} {f : Rat} {outs : List String}
+    (hu : g.out ∈ c.needed outs) (hf : writeFactor c g = some f) (hfree : g.factor = some none)
+    (rs : List Replay) (ex : List (String × Exact)) :
+    ∃ i, varOf c "alpha" g.out = some i ∧ i ∈ readVars c rs ex outs ∧ c.lp.at i = f := by
+  simp only [writeFactor, hfree, bind, Option.bind_some, Option.bind_eq_some_iff, pure, Option.some.injEq] at hf
+  obtain ⟨i, hi, rfl⟩ := hf
+  obtain ⟨hlt, hv, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp hi
+  have he : c.vars[i]? = some ("alpha", g.out) := by
+    rw [Array.getElem?_eq_getElem hlt]
+    simp only [Bool.and_eq_true, beq_iff_eq] at hv
+    exact congrArg some (Prod.ext hv.1 hv.2)
+  refine ⟨_, hi, List.mem_filter.mpr ⟨List.mem_range.mpr hlt, ?_⟩, rfl⟩
+  simp [he, free, Cert.minimum, hu]
+
+/-- At every needed stream lead of a successful gradient, a lookup covers the
+    depth-summed model. The only model hypothesis is the local upper laws; neither
+    recipe success nor any downstream lower law is assumed. -/
+theorem gradOf_stream_bound {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept}
+    {p : String} {d : Derived} {j : Nat} {g : GOp} {los : List String} {carry : Dependence.Carry}
+    (h : gradOf c rs ss w p = .ok d) (hg : c.ops[j]? = some g)
+    (hc : carry ∈ c.streams) (hl : c.leads.getD j none = some (carry.output, los))
+    (hn : g.out ∈ c.needed d.ops) (ha : c.coreAverage j = some true) :
+    ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧
+      ∀ T, DepthLaws c rs (c.needed d.ops) T → T carry.output ≤ s := by
+  obtain ⟨_, _, _, hb, o, ho, s, hs, hle⟩ := ledFault_sound (gradOf_led h) hg hl hn ha
+  obtain ⟨_, hu, hq⟩ := hb carry hc rfl
+  exact ⟨_, ho, _, hs, fun _ law => (hu.covers law).trans (hq.trans hle)⟩
 
 /-- `c` at another point `x`. -/
 def atPoint (c : Cert) (x : List Rat) : Cert := { c with lp := { c.lp with point := x } }

@@ -270,7 +270,22 @@ the axis does not grow). An averaged count the engine reads coherent rests on `c
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
 `random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
-contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from the other operand), and `position-reduction initialization independence...` at an average the core decides whose three counts (keys per query, queries per key, value coordinates) are all width-free. That average (`Overlap.averages_sound`: softmax rows, keys per query of size one) has its values' scale from above by convexity, whatever its values, and from below (its call's witnesses stay; otherwise `coreUpperOnly`) where `bothSides` holds: its values a map of a fresh draw neither the weights nor the map's input read, that input a lookup or a (normed) sum of lookups: E|out|^2 = sigma^2 p^T G p >= sigma^2/m (`convex_gram_lower`; the Gram law is trusted). A normed sum is decided by its `F` at `x*`; every coefficient also needs a lookup reaching the sum's replayed scale (`ledFault`: `unmet_led`, `gradOf_led`). The engine's init-coherence read there is the core's only where its flag reads incoherent. A zero is an exactly zero output
+contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from the other operand), and `position-reduction initialization independence...` at an average the core decides whose three counts (keys per query, queries per key, value coordinates) are all width-free. For a fixed key count, convexity gives the upper side. The lower side needs a fresh value map
+and noncancellation of its input (`Overlap.bothSides_sound`). A lookup-led normed sum requires a lookup reaching
+its replayed scale (`ledFault`). For an additive carry the forward term returns only the previous state. Even a
+fully pinned gradient must therefore also pass an independent upper sweep (`depthBounds`): no lower-side
+substitutions, every used forward requirement rechecked, and each write's upper exponent plus its multiplier
+and half the declared depth within the incoming bound (`gradOf_stream_bound`, relative to local upper laws).
+A branch may read the table **as input** to a different fresh local map: flipping that map's draw fixes both
+the input and the table. Writing the table itself or reusing an earlier write draw does not qualify.
+
+Growing keys instead require fixed id support (trusted single input size `insizes=1`, not collision probability).
+The valued terms must preserve the same position slot on the lookup, optional norm and map, and the average
+must contract that slot as its shared key (`keepsPosition_sound`, `keySlot_sound`, `fixedSupport_sound`).
+This does not waive the growing count's coherence premise. The network Gram law is trusted for both paths:
+the conditional expectation over the value matrix, the equality kernel, and the prefix normalization and
+cross-term estimates. The grouped-id bound is not a finite-width lower bound on the realized Gaussian Gram,
+including on a sequence-only ray. The engine's init-coherence read there is the core's only where its flag reads incoherent. A zero is an exactly zero output
 (`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
 and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 

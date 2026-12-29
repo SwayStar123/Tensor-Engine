@@ -184,10 +184,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   range R has smallest weight <= e^-R; a tied group's 1/|G| is attained as its score -> infinity (tied keys: SpreadAttention)
 - [x] head shares (`head_share_sup`): per-head shares <= beta of q, k, v and their changes give `HeadSup beta`
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
-  The certificate also checks lookup-led additive carries (`Overlap.carried_sound`), with share
-  checked against the depth-summed scale. `stream_gram_lower` bounds each convex row including
-  cross errors; `id_gram_lower` groups repeated ids. Open: instantiate the Gram and moment
-  hypotheses on the graph, first the joint row-flip law for the projected writes.
+- [ ] Connect the additive carry and fixed-id checks to the network Gram law (trusted).
+  `Overlap.carried_sound` proves the path; `gradOf_stream_bound` checks the depth bound under local upper laws.
+  `stream_gram_lower` and `id_gram_lower` are conditional inequalities. First missing: joint row flips for projected writes.
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
 - [x] lerp, offset, concat, expand (HDiT ops)

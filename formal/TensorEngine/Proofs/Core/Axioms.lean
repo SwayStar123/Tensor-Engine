@@ -23,7 +23,6 @@ import TensorEngine.Proofs.Core.NetsorTermPasses
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NormGroup
-import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.OverlapGram
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
@@ -646,6 +645,8 @@ namespace TensorEngine.Core.Overlap
 #print axioms tables_sound
 #print axioms normSource_sound
 #print axioms carried_sound
+#print axioms keepsPosition_sound
+#print axioms keySlot_sound
 #print axioms fixedSupport_sound
 #print axioms valueMap_sound
 #print axioms valueInput_sound
@@ -955,6 +956,11 @@ namespace TensorEngine.Core.Cert
 #print axioms offMinima_atPoint
 #print axioms stepLines_minima
 #print axioms gradOf_led
+#print axioms depthRequires_sound
+#print axioms depthBounds_sound
+#print axioms DepthUpper.covers
+#print axioms writeFactor_reads
+#print axioms gradOf_stream_bound
 #print axioms ledFault_sound
 #print axioms unmet_led
 
