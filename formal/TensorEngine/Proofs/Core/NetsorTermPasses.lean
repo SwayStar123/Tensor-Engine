@@ -1438,12 +1438,12 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     parameter entries are the supplied table entries at the original scale, not surrogate columns.
     Unproduced ports supply the same raw coordinates to both parts of the graph. -/
 theorem compile_realized {c : Cert} {p : Prog} (hc : compile c = .ok p)
-    (d : Inputs.Data) (μ : Model) (hl : d.Live c) (ha : d.Aligned c μ hl) :
+    (d : Inputs.Data) (μ : Model) (hl : d.Live c p) (ha : d.Aligned c p μ hl) :
     let a := (inputCut c).body
-    let ν := d.condition c μ hl
+    let ν := d.condition c p μ hl
     let m := Projection.model a p ν
     WidthSound a p m ∧
-    (∀ g ∈ a.ops, ∀ u, source a g = some u → ∀ t, termOf g = some t →
+    (∀ g ∈ a.ops, ∀ u, source a g = some u → projected a p g = true → ∀ t, termOf g = some t →
       ∀ k f, g.ins[k]? = some u → oneOf (axAt a g t) .fixed (inLabels t k) = some f →
         (m.feature u).dim = d.extent g t f ∧ (produced c u = false → ∀ j, (m.feature u).value j =
           d.input u ((inLabels t k).map fun l => if l = f then j else 0))) ∧
@@ -1455,8 +1455,8 @@ theorem compile_realized {c : Cert} {p : Prog} (hc : compile c = .ok p)
   intro a ν m
   have h := compile_sound hc
   refine ⟨h.passes m, ?_, ?_⟩
-  · intro g hg u hu t ht k f hk hf
-    obtain ⟨hd, hr⟩ := ha g hg u hu t ht k f hk hf
+  · intro g hg u hu hp t ht k f hk hf
+    obtain ⟨hd, hr⟩ := ha g hg u hu hp t ht k f hk hf
     refine ⟨hd, fun hraw j => ?_⟩
     have hn : (inputCut c).fixed.find? (·.out == u) = none := by
       apply List.find?_eq_none.mpr
@@ -1464,7 +1464,7 @@ theorem compile_realized {c : Cert} {p : Prog} (hc : compile c = .ok p)
       have hp : produced c u = true := List.any_eq_true.mpr
         ⟨b, (Inputs.fixed_sublist c).subset hb, he⟩
       exact Bool.false_ne_true (hraw.symm.trans hp)
-    have hnone : Inputs.Data.producer c u = none := by simp [Inputs.Data.producer, hn]
+    have hnone : Inputs.Data.producer c p u = none := by simp [Inputs.Data.producer, hn]
     change (ν.feature u).value j = _
     simp only [ν, Inputs.Data.condition]
     split

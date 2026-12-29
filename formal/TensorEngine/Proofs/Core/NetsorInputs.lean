@@ -334,9 +334,9 @@ theorem eval (hn : (c.ops.map (·.out)).Nodup) {g : GOp} (hg : g ∈ (inputCut c
     simp [step, ht]
 
 /-- The fixed output supplying `u`, only if it crosses the cut. -/
-def producer (c : Cert) (u : String) : Option (GOp × Valued) := do
+def producer (c : Cert) (p : Prog) (u : String) : Option (GOp × Valued) := do
   let g ← (inputCut c).fixed.find? (·.out == u)
-  guard ((inputCut c).body.ops.any fun b => source (inputCut c).body b == some u)
+  guard ((inputCut c).body.ops.any fun b => projected (inputCut c).body p b && source (inputCut c).body b == some u)
   return (g, ← termOf g)
 
 /-- A fixed output vector in its own root label order. -/
@@ -347,22 +347,43 @@ def size (c : Cert) (g : GOp) (t : Valued) : ℕ :=
   d.ext g (labelWith (axAt c g t) .fixed (t.labelsOf t.term.root))
 
 /-- The nonzero effective-scale premise applies only to actual input projections. -/
-def Live (c : Cert) : Prop :=
-  ∀ u g t, producer c u = some (g, t) →
+def Live (c : Cert) (p : Prog) : Prop :=
+  ∀ u g t, producer c p u = some (g, t) →
     ∑ j ∈ Finset.range (d.size c g t), d.column c g t j ^ 2 ≠ 0
 
-def condition (c : Cert) (μ : Model) (h : d.Live c) : Model :=
-  { μ with feature := fun u => match he : producer c u with
+/-- Even identically zero fixed computations need no liveness premise if all actual
+    projections read raw inputs. Declaring an unused port does not create a projection. -/
+theorem live_raw (h : ∀ u, ∀ b ∈ (inputCut c).body.ops, projected (inputCut c).body p b = true →
+    source (inputCut c).body b = some u → produced c u = false) : d.Live c p := by
+  intro u g t hu
+  unfold producer at hu
+  cases hf : (inputCut c).fixed.find? (·.out == u) with
+  | none => simp [hf] at hu
+  | some a =>
+    have hname := List.find?_some hf
+    have hp : produced c u = true :=
+      List.any_eq_true.mpr ⟨a, (fixed_sublist c).subset (List.mem_of_find?_eq_some hf), hname⟩
+    have hn : ((inputCut c).body.ops.any fun b => projected (inputCut c).body p b &&
+        source (inputCut c).body b == some u) = false := by
+      apply Bool.eq_false_iff.mpr
+      intro hx
+      obtain ⟨b,hb,hx⟩ := List.any_eq_true.mp hx
+      simp only [Bool.and_eq_true, beq_iff_eq] at hx
+      exact Bool.false_ne_true ((h u b hb hx.1 hx.2).symm.trans hp)
+    simp [hf, hn] at hu
+
+def condition (c : Cert) (p : Prog) (μ : Model) (h : d.Live c p) : Model :=
+  { μ with feature := fun u => match he : producer c p u with
     | none => μ.feature u
     | some (g, t) => ⟨d.size c g t, d.column c g t, h u g t he⟩ }
 
 /-- Trusted graph layout: each single-feature port of the body has the dimension of
     its producer. Raw inputs have the same supplied coordinates in both parts. -/
-def Aligned (c : Cert) (μ : Model) (hl : d.Live c) : Prop :=
+def Aligned (c : Cert) (p : Prog) (μ : Model) (hl : d.Live c p) : Prop :=
   ∀ b ∈ (inputCut c).body.ops, ∀ u, source (inputCut c).body b = some u →
-    ∀ t, termOf b = some t → ∀ k f, b.ins[k]? = some u →
+    projected (inputCut c).body p b = true → ∀ t, termOf b = some t → ∀ k f, b.ins[k]? = some u →
     oneOf (axAt (inputCut c).body b t) .fixed (inLabels t k) = some f →
-    ((d.condition c μ hl).feature u).dim = d.extent b t f ∧
+    ((d.condition c p μ hl).feature u).dim = d.extent b t f ∧
     (produced c u = false → ∀ j, (μ.feature u).value j =
       d.input u ((inLabels t k).map fun l => if l = f then j else 0))
 
@@ -389,15 +410,15 @@ structure CompileSound (c : Cert) (p : Prog) : Prop where
 /-- The width passes with the actual fixed-network outputs as inputs. No hypothesis about the
     values of the program rows or of the fixed network is needed beyond nonzero input norms. -/
 theorem CompileSound.conditioned {c : Cert} {p : Prog} (h : CompileSound c p)
-    (d : Inputs.Data) (μ : Model) (hl : d.Live c) :
-    WidthSound (inputCut c).body p (d.condition c μ hl) ∧
+    (d : Inputs.Data) (μ : Model) (hl : d.Live c p) :
+    WidthSound (inputCut c).body p (d.condition c p μ hl) ∧
     ∀ b ∈ (inputCut c).body.ops, ∀ g ∈ (inputCut c).fixed,
-      source (inputCut c).body b = some g.out →
+      source (inputCut c).body b = some g.out → projected (inputCut c).body p b = true →
         ∃ t, termOf g = some t ∧ ∀ j,
-          (featureOf (inputCut c).body (d.condition c μ hl) b).value j =
+          (featureOf (inputCut c).body (d.condition c p μ hl) b).value j =
             t.eval (d.env (d.values c) g) (Coord.put (fun _ => 0) (t.labelsOf t.term.root)
               ((t.labelsOf t.term.root).map (fixedAt c g t j))) := by
-  refine ⟨h.passes _, fun b hb g hg hs => ?_⟩
+  refine ⟨h.passes _, fun b hb g hg hs hp => ?_⟩
   obtain ⟨t, ht, _, hv⟩ := h.fixed d g hg
   have hf : (inputCut c).fixed.find? (·.out == g.out) = some g := by
     cases he : (inputCut c).fixed.find? (·.out == g.out) with
@@ -405,9 +426,9 @@ theorem CompileSound.conditioned {c : Cert} {p : Prog} (h : CompileSound c p)
     | some a =>
       exact congrArg some (List.inj_on_of_nodup_map h.unique (List.mem_of_find?_eq_some he)
         hg (by simpa using List.find?_some he))
-  have hr : ((inputCut c).body.ops.any fun a => source (inputCut c).body a == some g.out) = true :=
-    List.any_eq_true.mpr ⟨b, hb, by simp [hs]⟩
-  have he : Inputs.Data.producer c g.out = some (g,t) := by
+  have hr : ((inputCut c).body.ops.any fun a => projected (inputCut c).body p a && source (inputCut c).body a == some g.out) = true :=
+    List.any_eq_true.mpr ⟨b, hb, by simp [hp, hs]⟩
+  have he : Inputs.Data.producer c p g.out = some (g,t) := by
     simp [Inputs.Data.producer, hf, hr, ht]
   refine ⟨t, ht, fun j => ?_⟩
   simp only [featureOf, hs, Option.getD_some, Inputs.Data.condition]
