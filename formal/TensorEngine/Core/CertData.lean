@@ -430,10 +430,10 @@ def GOp.rawTable (g : GOp) : Bool :=
     g.tableLayout && ["ball", "groups", "reused", "transpose", "execTranspose"].all fun k => g.fields.lookup k == some "0"
 
 /-- The op as read by the overlap decision. -/
-def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op :=
+def GOp.overlapOp (g : GOp) (c : Cert) (made : String → Bool := fun _ => true) : Overlap.Op :=
   ⟨g.node c, { g.overlap with
     passes := g.passes, fixedIds := Protocol.str g.fields "insizes" "-" == "1"
-    column := g.overlap.column && g.rawTable && Lookup.selects (produced c) g.ins g.encs }⟩
+    column := g.overlap.column && g.rawTable && Lookup.selects made g.ins g.encs }⟩
 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
@@ -1038,7 +1038,7 @@ private def termCarries (f : Protocol.Fields) (param pz : Bool) (ov : Overlap.Da
         | [some .weights, some .values] => Overlap.keySlot t ov.roles
         | _ => none
       let view := !param && ov.roles == [none] && rowAxis.any (ValueRows.view t)
-      let column := param && rowAxis == some 1 && ValueRows.column t
+      let column := param && f.lookup "mapped" == some "0" && rowAxis == some 1 && ValueRows.column t
       let tableRank := if column then (t.labelsOf t.term.root).length - 1 else 0
       pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis, view, column, tableRank })
     | _ => throw "a malformed valued term"
@@ -1236,10 +1236,11 @@ def parse (text : String) : Except String Cert := do
   if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.size) then throw s!"no variable {e.1}"
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
-  let ops := c.ops.map (·.overlapOp c)
+  let made := Overlap.members (c.ops.map (·.out))
+  let ops := c.ops.map (·.overlapOp c made)
   let overlaps := Overlap.decide ops c.streams
-  let (averages, leads) := Overlap.averages ops c.streams
-  let leads := ValueRows.supplement ops c.streams averages leads
+  let (cache, averages, leads) := Overlap.assessed ops c.streams
+  let leads := ValueRows.supplement ops cache averages leads
   let freeCounts := Overlap.freeCounts ops
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
   let meanZero := DepthTie.decide (c.ops.map (·.node c)) c.streams

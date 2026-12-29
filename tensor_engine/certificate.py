@@ -204,7 +204,7 @@ def _storage_fields(op: Op) -> dict[str, str]:
     if op.param is None:
         return {}
     view = op.attrs.get("parameter_map")
-    order = view.apply.order if view is not None and isinstance(view.apply, StorageOrder) else ()
+    order = view.apply.order if view is not None and type(view.apply) is StorageOrder else ()
     return {"ball": str(int(op.param.ball is not None)), "groups": str(len(op.param.group_dims)),
             "pview": str(int(view is not None)), "rawOrder": ",".join(map(str, order)) or "-",
             "reused": str(int(op.param.tied)), "execTranspose": str(int(bool(op.attrs.get("execution_transpose"))))}

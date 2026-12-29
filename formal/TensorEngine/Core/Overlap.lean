@@ -437,9 +437,12 @@ def valueMap (ops : List Op) (cs : List Carry) (cache : Cache) (o : Op) (v : Str
     guard w.node.stream.isNone
     return ⟨w, axes, kept⟩
 
-/-- The value tensor named by the declared carries, shared with the divisor check. -/
+/-- An operand selected by its declared carry, ignoring extra reads. -/
+def Data.inputOf (d : Data) (ins : List String) (role : Role) : Option String :=
+  ((d.roles.zip ins).find? fun (r, _) => r == some role).map (·.2)
+
 def Data.valueInput (d : Data) (ins : List String) : Option String :=
-  ((d.roles.zip ins).find? fun (r, _) => r == some Role.values).map (·.2)
+  d.inputOf ins Role.values
 
 /-- Evidence for the lower side. An empty inner option needs no scale test. -/
 def bothSides (a : Analysis) (ops : List Op) (cs : List Carry) (cache : Cache)
@@ -466,11 +469,14 @@ def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (cache : Cache)
   if o.data.sizes[0]? == some Exp.one || lower.isSome then some (lower.isSome, lower.join) else none
 
 /-- One pass shares both the feedback evidence and each lower-side decision with its lead. -/
-def averages (ops : List Op) (cs : List Carry) : List (Option Bool) × List (Option Lead) :=
+def assessed (ops : List Op) (cs : List Carry) : Cache × List (Option Bool) × List (Option Lead) :=
   let a := analyse (ops.map (·.node)) cs
   let cache := carried a ops cs
   let ds := ops.map (averageAt a ops cs cache)
-  (ds.map fun d => d.map (·.1), ds.map fun d => d.bind (·.2))
+  (cache, ds.map fun d => d.map (·.1), ds.map fun d => d.bind (·.2))
+
+def averages (ops : List Op) (cs : List Carry) : List (Option Bool) × List (Option Lead) :=
+  (assessed ops cs).2
 
 /-- Per op: whether all three of an average's counts are width-free (its reductions over positions are then vacuous). -/
 def freeCounts (ops : List Op) : List Bool :=

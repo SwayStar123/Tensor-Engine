@@ -9,6 +9,18 @@ namespace TensorEngine.Core.ValueRows
 
 open Overlap TensorEngine.Rules
 
+/-- Evaluator coverage on a single-input term. Find the input once rather
+    than testing uniqueness against every other node at every step. -/
+def covered (t : Term.Valued) : Bool :=
+  let ns := List.range t.term.nodes.size
+  let src := ns.find? fun n => t.nd n matches .input ..
+  t.vals.size == t.term.nodes.size && t.term.root + 1 == t.term.nodes.size &&
+    ns.all fun n =>
+      t.nodeOk n && (t.nd n).refs.all (· < n) && (t.labelsOf n).Nodup &&
+      match t.nd n with
+      | .input .. => src == some n
+      | _ => true
+
 /-- A feature view is a unary chain of broadcasts and regroupings. Neither the
     written nor the read indices can touch a non-feature. -/
 def feature (t : Term.Valued) (l : Nat) : Bool := (Term.labelOf t.term l).sort == .feature
@@ -31,7 +43,7 @@ def viewAt (t : Term.Valued) (p i : Nat) : Nat → Nat → Bool
 
 def view (t : Term.Valued) (i : Nat) : Bool :=
   (position t.term (t.labelsOf t.term.root) .position).any fun (p, _) =>
-    viewAt t p i t.term.nodes.size t.term.root
+    viewAt t p i t.term.nodes.size t.term.root && covered t
 
 /-- All axes of the parameter leaf, once each. -/
 def orderOk (rank : Nat) (order : List Nat) : Bool :=
@@ -57,7 +69,7 @@ def column (t : Term.Valued) : Bool :=
   match t.nd t.term.root with
   | .co (b :: p :: ys) "mul" [e,f] =>
     (Term.labelOf t.term b).sort == .batch && (Term.labelOf t.term p).sort == .position &&
-      !ys.isEmpty && ys.all (feature t) && eitherOrder (scaled t b p ys) e f
+      !ys.isEmpty && ys.all (feature t) && eitherOrder (scaled t b p ys) e f && covered t
   | _ => false
 
 /-- A leading lookup, its normalised sum, or a fresh projection (also through
@@ -134,15 +146,14 @@ def rows (c : Cache) (ops : List Op) : ByName (Option State) :=
     The value draw must also be fresh for the weights. -/
 def lead (c : Cache) (get : Get) (o : Op) : Option Lead := do
   let v ← o.data.valueInput o.node.ins
-  let w ← o.node.ins[0]?
+  let w ← o.data.inputOf o.node.ins Role.weights
   let .value i q l ← get v | none
   guard (o.data.sizes[0]? == some Exp.one && o.data.rowAxis == some i && c.fresh q [w])
   return l
 
-def supplement (ops : List Op) (cs : List Dependence.Carry) (av : List (Option Bool))
+def supplement (ops : List Op) (c : Cache) (av : List (Option Bool))
     (leads : List (Option Lead)) : List (Option Lead) :=
   if !av.contains (some false) then leads else
-    let c := carried (Dependence.analyse (ops.map (·.node)) cs) ops cs
     let get := rows c ops
     (ops.zip (av.zip leads)).map fun (o, d, l) => if d == some false then lead c get o else l
 
