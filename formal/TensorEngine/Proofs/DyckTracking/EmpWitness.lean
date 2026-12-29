@@ -1,7 +1,8 @@
 /- A discarded copy is actually sampled. Its value enters a discontinuous
    test, and the stopped event is nonempty at arbitrarily large widths. -/
 import TensorEngine.Proofs.DyckTracking.EmpTail
-import TensorEngine.Proofs.DyckTracking.PathWitness
+import TensorEngine.Proofs.DyckTracking.PopWitness
+import TensorEngine.Proofs.DyckTracking.RelativeRegion
 
 open MeasureTheory ProbabilityTheory Finset Real Matrix
 open scoped ENNReal Classical
@@ -235,5 +236,65 @@ theorem frozen_witness (i : Region V 7 1) (r : ℕ) :
   unfold threshold
   erw [next_row x j]
   exact ite_eq_right (not_lt.mpr (he _).2.le)
+
+private def dilate (W : Row 2 ≃L[ℝ] Row 2) (c : ℝ) (hc : 0 < c) : Row 2 ≃L[ℝ] Row 2 where
+  toFun x := c • W x
+  invFun x := c⁻¹ • W.symm x
+  left_inv x := by simp [inv_smul_smul₀ hc.ne']
+  right_inv x := by simp [smul_inv_smul₀ hc.ne']
+  map_add' x y := by simp [smul_add]
+  map_smul' t x := by simp [smul_comm c t]
+  continuous_toFun := by fun_prop
+  continuous_invFun := by fun_prop
+
+private lemma dilate_close (W : Row 2 ≃L[ℝ] Row 2) :
+    ∃ c : ℝ, ∃ hc : 0 < c, 1 < c ∧
+      ∀ v x, |covForm (dilate W c hc) v x - covForm W v x| ≤ 1 * ‖v‖ * ‖x‖ := by
+  let L (j : Fin 2) := ∑ t, |W (Pi.single j 1) t|
+  let A := ∑ j, L j * L j
+  have ha : 0 ≤ A := sum_nonneg fun _ _ => mul_self_nonneg _
+  have hb (v x) : |covForm W v x| ≤ A * ‖v‖ * ‖x‖ := by
+    have ht (w : Row 2) (j) : |transposeAct W w j| ≤ L j * ‖w‖ := by
+      rw [transposeAct, dotProduct_comm]
+      exact CameronMartin.abs_dot_le le_rfl w
+    unfold covForm dotProduct A
+    rw [sum_mul, sum_mul]
+    refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun j _ => ?_)
+    rw [abs_mul]
+    exact (mul_le_mul (ht v j) (ht x j) (abs_nonneg _) ((abs_nonneg _).trans (ht v j))).trans_eq (by ring)
+  let c := √(1 + (1 + A)⁻¹)
+  have hc : 0 < c := by
+    unfold c
+    positivity
+  have he : c^2 = 1 + (1 + A)⁻¹ := sq_sqrt (by positivity)
+  have he' : 1 < c := by nlinarith [inv_pos.mpr (show 0 < 1 + A by positivity)]
+  refine ⟨c, hc, he', fun v x => ?_⟩
+  have ht (w) : transposeAct (dilate W c hc) w = c • transposeAct W w := by
+    ext j
+    change w ⬝ᵥ (c • W (Pi.single j 1)) = c • (w ⬝ᵥ W (Pi.single j 1))
+    rw [dotProduct_smul]
+  have hcov : covForm (dilate W c hc) v x - covForm W v x = (1 + A)⁻¹ * covForm W v x := by
+    unfold covForm
+    rw [ht, ht, smul_dotProduct, dotProduct_smul, smul_eq_mul, smul_eq_mul, ← mul_assoc, ← sq, he]
+    ring
+  rw [hcov, abs_mul, abs_of_pos (by positivity : 0 < (1+A)⁻¹)]
+  refine (mul_le_mul_of_nonneg_left (hb v x) (by positivity)).trans ?_
+  rw [← mul_assoc, ← mul_assoc]
+  exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right
+    ((inv_mul_le_iff₀ (by positivity)).mpr (by linarith)) (norm_nonneg _)) (norm_nonneg _)
+
+private lemma one_envelope (W : Row 2 ≃L[ℝ] Row 2) :
+    ∃ A : ℝ, Envelope (fun _ : Unit => W) A := by
+  let a := W.toContinuousLinearMap
+  let b := W.symm.toContinuousLinearMap
+  let A := max (max ‖a‖ ‖b‖) (max (jac W) (jac W)⁻¹)
+  have h1 : ‖a‖ ≤ A := (le_max_left _ _).trans (le_max_left _ _)
+  have h2 : ‖b‖ ≤ A := (le_max_right _ _).trans (le_max_left _ _)
+  have h3 : jac W ≤ A := (le_max_left _ _).trans (le_max_right _ _)
+  have h4 : (jac W)⁻¹ ≤ A := (le_max_right _ _).trans (le_max_right _ _)
+  exact ⟨A, (jac_pos _).trans_le h3, fun _ x => (a.le_opNorm x).trans
+    (mul_le_mul_of_nonneg_right h1 (norm_nonneg _)), fun _ x => (b.le_opNorm x).trans
+      (mul_le_mul_of_nonneg_right h2 (norm_nonneg _)), fun _ =>
+        ⟨(inv_anti₀ (inv_pos.mpr (jac_pos _)) h4).trans_eq (inv_inv _), h3⟩⟩
 
 end TensorEngine.DyckTracking.Empirical

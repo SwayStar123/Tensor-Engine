@@ -15,7 +15,7 @@ open BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward PathJe
 
 local notation "V" => repeatUsage
 
-private lemma first_partners : repeatUsage.partners 1 = ∅ := by
+lemma first_partners : repeatUsage.partners 1 = ∅ := by
   refine eq_empty_of_forall_notMem fun t ht => ?_
   have h := (repeatUsage.mem_partners.mp ht).1
   interval_cases t
@@ -40,7 +40,7 @@ private lemma first_inputs (n : PosProfile Bool) (x : Row 7) :
   rw [inpAt_eq (by decide : 0 ≤ 7), inpAt_eq (by decide : 1 ≤ 7)]
   exact ⟨rfl, rfl⟩
 
-private lemma cross_pos (n : PosProfile Bool) :
+lemma cross_pos (n : PosProfile Bool) :
     0 < ∫ ξ, hatAt V n 7 1 ξ * xAt V n 7 2 ξ ∂stdPi 7 := by
   let H := hatAt V n 7 1
   have hh : Continuous H := continuous_finsetSum _ fun i _ => continuous_const.mul (continuous_apply i)
