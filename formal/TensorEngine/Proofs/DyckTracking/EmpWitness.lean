@@ -88,4 +88,100 @@ private lemma second_center (x : Sample V 7 1 1) :
     rw [center, one_prev, nil_opp _ (by decide : 1 < 2), sum_empty, add_zero, sum_singleton, hc, one_mul]
     rfl
 
+private lemma no_projection {k : ℕ} (x : Sample V 7 1 k) (hk : k < 2) : restrictP x = 0 := by
+  ext i j
+  unfold restrictP padded
+  rw [nil_opp _ hk]
+  simp [projU, Matrix.mul_apply]
+
+private lemma empty_gram {k : ℕ} (x : Sample V 7 1 k) :
+    IsUnit (gramOn (inputCols x) ∅).det := by
+  rw [Matrix.det_isEmpty]
+  exact isUnit_one
+
+private lemma first_basis (x : Sample V 7 1 0) : Basis x := by
+  refine ⟨by intros; omega, by intros; omega, ?_, ?_⟩
+  · rw [nil_prev]
+    exact empty_gram x
+  · rw [nil_opp _ (by decide : 0 < 2)]
+    exact empty_gram x
+
+private lemma next_basis (x : Sample V 7 1 1) : Basis x := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro j hj _
+    have he : j = 0 := by omega
+    subst j
+    rw [one_prev]
+    exact ⟨fun _ => 1, by simp⟩
+  · intro j hj he
+    have e : j = 0 := by omega
+    subst j
+    exact absurd he (by decide)
+  · rw [one_prev, det_unique]
+    change IsUnit (ip (inputCols x 0) (inputCols x 0))
+    rw [zeroGram]
+    exact isUnit_one
+  · rw [nil_opp _ (by decide : 1 < 2)]
+    exact empty_gram x
+
+private lemma first_center (x : Sample V 7 1 0) (u : Row 0) : center x u = 0 := by
+  rw [center, nil_prev, nil_opp _ (by decide : 0 < 2), sum_empty, sum_empty, add_zero]
+
+private lemma first_row (x : Sample V 7 1 1) (j : Fin (width x.i true)) :
+    rows x (Fin.castLE (le_outerWidth _ true) j) 0 =
+      x.e (Fin.castLE (le_outerWidth _ true) j) 0 := by
+  have he := (first_basis x.prev).active (lastCol x.e) j
+  dsimp only at he
+  have hi : rows (push x.prev (lastCol x.e)) (Fin.castLE (le_outerWidth x.i.val.val true) j) =
+      rows x (Fin.castLE (le_outerWidth _ true) j) :=
+    congrArg (fun E => repeatUsage.skeleton.resampled .input x.i.val E (Fin.castLE (le_outerWidth _ true) j))
+      (funext fun t => Fin.snoc_init_self (α := fun _ => ℝ) (x.e t))
+  erw [hi, first_center, zeroSigma, no_projection _ (by decide : 0 < 2), sub_zero, one_mulVec,
+    one_mul, zero_add (M := ℝ)] at he
+  exact congrFun he 0
+
+private lemma next_row (x : Sample V 7 1 2) (j : Fin (width x.i true)) :
+    rows x (Fin.castLE (le_outerWidth _ true) j) 1 =
+      x.e (Fin.castLE (le_outerWidth _ true) j) 0 := by
+  have he := (next_basis x.prev).active (lastCol x.e) j
+  dsimp only at he
+  have hi : rows (push x.prev (lastCol x.e)) (Fin.castLE (le_outerWidth x.i.val.val true) j) =
+      rows x (Fin.castLE (le_outerWidth _ true) j) :=
+    congrArg (fun E => repeatUsage.skeleton.resampled .input x.i.val E (Fin.castLE (le_outerWidth _ true) j))
+      (funext fun t => Fin.snoc_init_self (α := fun _ => ℝ) (x.e t))
+  erw [hi, (second_center _).1, (second_center _).2, zero_mul, add_zero] at he
+  exact (congrFun he 1).trans (first_row x.prev j)
+
+lemma repeat_checks (x : Sample V 7 1 2) (r : ℕ) (hx : ∀ j, |x.e j 0| ≤ 1) :
+    Checks r 1 1 (3^r) x := by
+  let y := x.prev
+  let z := y.prev
+  have h0 := first_basis z
+  have h1 := next_basis y
+  refine ⟨⟨trivial, h0.same_det, h0.opp_det, fun _ => ?_, ?_, ?_⟩,
+    h1.same_det, h1.opp_det, fun h => absurd (repeat_zero _) h, ?_, ?_⟩
+  · refine ⟨by simp [zeroSigma], fun j => ?_, fun j => ?_⟩
+    · simp [sameCoeff, cReg, nil_prev, solveOn, solveMat]
+    · simp [crossCoeff, dReg, nil_opp _ (by decide : 0 < 2), solveOn, solveMat]
+  · intro j
+    rw [no_projection _ (by decide : 0 < 2), Matrix.zero_apply]
+    positivity
+  · refine (sum_le_sum (g := fun _ => (3:ℝ)^r) fun j _ => ?_).trans_eq (by simp)
+    rw [sizeAt, first_center, zeroSigma, Subsingleton.elim (focus z j) 0, norm_zero]
+    gcongr
+    norm_num
+  · intro j
+    rw [no_projection _ (by decide : 1 < 2), Matrix.zero_apply]
+    positivity
+  · refine (sum_le_sum (g := fun _ => (3:ℝ)^r) fun j _ => ?_).trans_eq (by simp)
+    have hnorm : ‖focus y j‖ ≤ 1 := by
+      refine (norm_window_mask_le _ _).trans ((pi_norm_le_iff_of_nonneg zero_le_one).mpr fun t => ?_)
+      have ht : t = 0 := Subsingleton.elim _ _
+      erw [ht, first_row y j]
+      exact hx _
+    have hcoord : |focus y j 0| ≤ 1 := (norm_le_pi_norm _ _).trans hnorm
+    rw [sizeAt, (second_center _).1, (second_center _).2, abs_zero]
+    refine pow_le_pow_left₀ (by positivity) ?_ _
+    linarith
+
 end TensorEngine.DyckTracking.Empirical
