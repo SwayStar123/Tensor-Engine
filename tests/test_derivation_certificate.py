@@ -813,14 +813,19 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
-def _moment_net(kernel, *, frozen=False, repeat=False, scale=0, count=3):
+def _moment_net(kernels=(), *, frozen=False, repeat=False, scale=0, count=3):
+    from tensor_engine.defn import term as t
+
     g = Graph()
     d, k = g.dim("d", width=1), g.dim("k", base_size=count)
     x = g.linear(g.input("x", g.dim("alphabet")), d, "start")
     h = g.linear(x if frozen else g.bias(x, "shift"), d, "square")
     u = g.linear(h, k, "gate", scale=Mono.of(width=scale))
-    if kernel:
-        u = g.act(u, kernel)
+    if kernels:
+        z = t.Input((t.B, t.P, *t.features(u.dims)), 0)
+        for kernel in kernels:
+            z = t.co(kernel, z)
+        u = g.define(t.Defn(z), (u,), "curve")
     v = g.linear(u, d, "return")
     if repeat:
         v = g.add(v, g.linear(u, d, "other"))
@@ -830,35 +835,83 @@ def _moment_net(kernel, *, frozen=False, repeat=False, scale=0, count=3):
     return g
 
 
+@pytest.fixture(scope="module", params=[
+    ((), {}),
+    (("tanh", "silu"), {"repeat": True}),
+    (("silu", "sigmoid"), {"scale": -1}),
+    (("sigmoid", "tanh", "sigmoid"), {"count": 1}),
+], ids=["direct", "bounded-swish", "sigmoid-of-swish", "double-sigmoid"])
+def moment_case(request):
+    kernels, kwargs = request.param
+    g = _moment_net(kernels, **kwargs)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    return g, kernels, kwargs.get("scale", 0), d, e
+
+
+def test_finite_feedback_without_the_core_never_marks_or_certifies(moment_case):
+    *_, e = moment_case
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and not unavailable.reads
+    for target in ("sigma[square]", "mu[return]"):
+        assert _verdict(unavailable, target) == certificate.UNAVAILABLE
+
+
 @needs_core
-@pytest.mark.parametrize("kernel,kwargs", [(None, {}), ("tanh", {"repeat": True}), ("silu", {"scale": -1}),
-                                           ("sigmoid", {"count": 1})])
-def test_internal_moments_preserve_the_square_layer_mark(kernel, kwargs):
+def test_internal_moments_preserve_the_square_layer_mark(moment_case):
     """The finite gate is not a positive pivot. The earlier square layer still is."""
-    d, (e,) = certificate.emit(lambda: derive_for(_moment_net(kernel, **kwargs), ADAM))
-    assert d.scales["gate"].sigma.get("width") + kwargs.get("scale", 0) == -1
+    _, kernels, scale, d, e = moment_case
+    assert d.scales["gate"].sigma.get("width") + scale == -1
     assert d.scales["square"].sigma.get("width") == Fraction(-1, 2)
     report, = certificate.check([e])
     assert report.limit["forward"] == (("square",), None, "")
     assert report.limit["backward"][0] == report.limit["gradient"][0] == ()
     # The square mark does not establish a nondegenerate input to the gate's activation.
     verdict = _verdict(report, "sigma[square]")
-    if kernel:
-        assert verdict.startswith("uncertified:") and f"nondegenerate read of gate at {kernel}(gate)" in verdict
+    if kernels:
+        assert verdict.startswith("uncertified:") and "nondegenerate read of gate" in verdict
     else:
         assert verdict == "certified"
-    with mock.patch.object(core, "available", lambda: False):
-        unavailable, = certificate.check([e])
-    assert not unavailable.limit and _verdict(unavailable, "sigma[square]") == certificate.UNAVAILABLE
+
+
+@needs_core
+def test_commuting_either_projection_or_the_finite_factor_preserves_coefficients_and_premises():
+    """Commute actual term operands before serialization; keep the two labels of each matrix in storage order."""
+    from tensor_engine.defn import reads
+    from tensor_engine.primitives import of
+
+    g = _moment_net()
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    emitted = [e]
+    for name, outer in (("gate", False), ("return", False), ("gate", True)):
+        op = g.tensors[name].producer
+        definition = of(op).defn(op)
+        product = definition.out
+        contraction, factor = product.args
+        args = (factor, contraction) if outer else (replace(contraction, args=contraction.args[::-1]), factor)
+        alternative = replace(definition, out=replace(product, args=args))
+        with mock.patch.object(certificate, "_valued", return_value=reads.valued(op, alternative)):
+            fields = certificate.valued_fields(op, certificate.Along("width", {"width": 1}, {}))
+        lines = e.text.split("\n")
+        i, = (i for i, line in enumerate(lines) if line.startswith("op ") and f" out={name} " in line)
+        words = lines[i].split()
+        lines[i] = " ".join(f"{key}={fields[key]}" if (key := word.partition("=")[0]) in fields else word for word in words)
+        assert lines[i] not in e.text
+        digest = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+        emitted.append(replace(e, text="\n".join(lines), bound_digest=digest))
+    base, *others = certificate.check(emitted)
+    assert base.limit["forward"][0] == ("square",) and _verdict(base, "sigma[square]") == "certified"
+    for other in others:
+        assert (other.verdicts, other.limit, other.reads) == (base.verdicts, base.limit, base.reads)
 
 
 @needs_core
 def test_internal_moments_do_not_certify_fluctuations_or_kinks():
-    d, (e,) = certificate.emit(lambda: derive_for(_moment_net("tanh", frozen=True), ADAM))
+    d, (e,) = certificate.emit(lambda: derive_for(_moment_net(("tanh",), frozen=True), ADAM))
     assert d.scales["gate"].sigma.get("width") == Fraction(-1, 2)
     report, = certificate.check([e])
     assert not report.limit["forward"][0] and "fluctuation" in report.limit["forward"][2]
-    _, (e,) = certificate.emit(lambda: derive_for(_moment_net("relu"), ADAM))
+    _, (e,) = certificate.emit(lambda: derive_for(_moment_net(("relu",)), ADAM))
     report, = certificate.check([e])
     assert report.limit["forward"] == ((), None, "a relu VJP's argument may have an atom at zero")
 

@@ -60,3 +60,10 @@ private def stack {m : Type → Type} [Monad m] (e : Entries m) : m (List Row ×
   let d := Expr.vjp .relu (.mul (.c 0) .seed) (.act .tanh (.v 0))
   let p : Prog := {params := ["s"], vecs := ["v"], instrs := [⟨0,true,0,d,false⟩]}
   !p.bwdOk 0 && p.spine 0 && !p.homRow d
+
+-- Every unary map exposes a longer shared prefix at the next finite port.
+#guard
+  let (_, ws) := (List.range 512).foldl (fun (es, ws) i =>
+    let ys := es.map (Ctx.Point.sigmoid.apply)
+    (ys, (toString i, Port.band ys) :: ws)) (#[Expr.mom 0, .mom 1], [])
+  scalarPorts ws && !scalarPorts (("bad", .band #[.v 0]) :: ws)

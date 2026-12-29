@@ -509,12 +509,32 @@ theorem find_width (l : Wires) (hn : (l.map Prod.fst).Nodup) (u : String) (b b' 
         simp [Port.row?]
       · simp [beq_eq_false_iff_ne.2 ht]
 
+theorem scalarPorts_lookup {w : Wires} {u : String} {es : Array Expr} (hu : scalarPorts w = true)
+    (h : w.lookup u = some (.band es)) : es.all Expr.scalar = true := by
+  have hm : (u, Port.band es) ∈ w := by
+    clear hu
+    induction w with
+    | nil => simp at h
+    | cons a l ih =>
+      obtain ⟨t,v⟩ := a
+      by_cases he : u = t
+      · subst t
+        simp [List.lookup] at h
+        simp [h]
+      · exact List.mem_cons_of_mem _ (ih (by simpa [List.lookup,beq_eq_false_iff_ne.2 he] using h))
+  simp only [scalarPorts, Expr.batch_eq_map, List.all_map, List.all_eq_true, id_eq, Function.comp_def] at hu
+  rw [Array.all_eq_true]
+  intro i hi
+  exact hu es[i] (List.mem_flatMap.2 ⟨_, hm, by simp [Port.coordinates]⟩)
+
 structure PortLayout (c : Cert) (p : Prog) (f : Fwd) (bw : Wires) : Prop where
   rows : termRows f bw = p.rows
   fwd : wires c p false = f.fw
   bwd : wires c p true = bw
   nd : (f.fw.map Prod.fst).Nodup
   nb : (bw.map Prod.fst).Nodup
+  sf : scalarPorts f.fw = true
+  sb : scalarPorts bw = true
 
 theorem PortLayout.find {c : Cert} {p : Prog} {f : Fwd} {bw : Wires} (hr : PortLayout c p f bw) (u : String) (b : Bool) :
     (p.rows.find? fun r => r.tensor == u && r.backward == b) =
@@ -784,7 +804,9 @@ theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (h
   have hfw : FwOk c p μ y W f.fw := fun u e he => by
     obtain ⟨k, -, g', hg', rfl⟩ := I.keys u (Or.inl (lookup_mem_keys he))
     have hl := lookup_prefix (hs1.trans hm1) he
-    refine ⟨produced_of hg', by rw [hr.fwd, hl], ?_⟩
+    refine ⟨produced_of hg', by rw [hr.fwd, hl], ?_, ?_⟩
+    · rintro es rfl
+      exact scalarPorts_lookup hr.sf hl
     rintro e' rfl i
     rw [Prog.val_termRows hr (modelAt c p μ y n) W, if_neg (by decide), hl]
     rfl
@@ -874,7 +896,7 @@ theorem bwdOp_ok {c : Cert} {p : Prog} {D : String} {F : Fwd} {bw bw' : Wires} {
           (∃ d w e x, bw.lookup g.out = some (.row d) ∧
             cs.getD t.term.root default = .row w e x ∧ dy = .row w d 0) ∨
           (∃ ds o es x, bw.lookup g.out = some (.band ds) ∧
-            cs.getD t.term.root default = .band o es x ∧ ds.size = es.size ∧ ds.all Expr.scalar = true ∧
+            cs.getD t.term.root default = .band o es x ∧ ds.size = es.size ∧
             dy = .band o ds 1)) ∧
         (ctxOf c g t D).sweep (Entries.lookup p) cs dy = .ok cots ∧
         (List.range t.term.nodes.size).foldlM (inputGrad (m := Except Refusal) (ctxOf c g t D) cs cots) bw = .ok bw' := by
@@ -915,11 +937,11 @@ theorem bwdOp_ok {c : Cert} {p : Prog} {D : String} {F : Fwd} {bw bw' : Wires} {
   · rename_i ds o es x hd hroot
     split at h
     next hs =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at hs
+      simp only [beq_iff_eq] at hs
       simp only [pure_bind] at h
       rw [Time.bind_ok] at h
       obtain ⟨cots,hcots,h⟩ := h
-      exact Or.inr ⟨cs,t,_,cots,rfl,rfl,Or.inr (Or.inr ⟨ds,o,es,x,hd,hroot,hs.1,hs.2,rfl⟩),hcots,h⟩
+      exact Or.inr ⟨cs,t,_,cots,rfl,rfl,Or.inr (Or.inr ⟨ds,o,es,x,hd,hroot,hs,rfl⟩),hcots,h⟩
     · refuse h
   all_goals contradiction
 
@@ -1147,7 +1169,7 @@ theorem bwd_step {F : Fwd} {BW bw bw' : Wires} (hr : PortLayout c p F BW) {g : G
   obtain rfl := Option.some.inj (hcs'.symm.trans hcs)
   obtain rfl := Option.some.inj (ht'.symm.trans ht)
   refine inputGrad_val O ht ?_ hsw hfold hu i hv
-  rcases hdy with ⟨htest, rfl⟩ | ⟨d,w,e,x,hd,hre,rfl⟩ | ⟨ds,o,es,x,hd,hre,hsize,hsc,rfl⟩
+  rcases hdy with ⟨htest, rfl⟩ | ⟨d,w,e,x,hd,hre,rfl⟩ | ⟨ds,o,es,x,hd,hre,hsize,rfl⟩
   · rcases hroot with ⟨w, e, -, htest'⟩ | ⟨o, hro, -⟩
     · rw [htest] at htest'
       cases htest'
@@ -1157,6 +1179,7 @@ theorem bwd_step {F : Fwd} {BW bw bw' : Wires} (hr : PortLayout c p F BW) {g : G
     rw [dyOf_row hf.1 (d := d) (by rw [hr.bwd,hfin,hd]) _ cc hc, hval, if_pos rfl, hfin, hd, O.root]
     simp [Port.row?, Option.elim]
   · rw [hre] at hf ⊢
+    have hsc := scalarPorts_lookup hr.sb (hfin.trans hd)
     refine ⟨⟨es,x,rfl,hsize⟩,fun cc hc i => ?_⟩
     simp only [dyOf, rootFixed_other (by decide) hf.1, Bool.false_eq_true, ite_false, hr.bwd,hfin,hd,
       labelWith_oneOf (by decide) hf.1, bandValue_eq hsc hc i, O.root, Rat.cast_one, add_zero, Real.rpow_one]
@@ -1445,7 +1468,7 @@ theorem addsLeaf_eval {t : Valued} {ax : Nat → Option Ax} (h : Valued.addsLeaf
 
 theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : Wires}
     (h : passes (Entries.lookup p) c D = .ok (f, BW)) :
-    (f.fw.map Prod.fst).Nodup ∧ (BW.map Prod.fst).Nodup ∧
+    (f.fw.map Prod.fst).Nodup ∧ (BW.map Prod.fst).Nodup ∧ scalarPorts f.fw = true ∧ scalarPorts BW = true ∧
     c.ops.zipIdx.foldlM (fwdOp (Entries.lookup p) c D) {} = .ok f ∧ ∃ r o kk e, f.readout = some (r, o, kk, e) ∧
       (∀ g ∈ c.ops, g.loss = true → g.out = o ∨ g.ins = [o]) ∧
       (c.ops.take (r + 1)).reverse.foldlM (bwdOp (Entries.lookup p) c D f) [] = .ok BW := by
@@ -1462,9 +1485,11 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : Wires}
   rw [Time.bind_ok] at h
   obtain ⟨bw, hbw, h⟩ := h
   obtain ⟨hn,h⟩ := ite_throw h
+  obtain ⟨hs,h⟩ := ite_throw h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj h)
   simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, not_or, not_not] at hn
-  refine ⟨hn.1, hn.2, hf, r, o, kk, e, hro, fun g hg hlg => ?_, hbw⟩
+  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hs
+  refine ⟨hn.1, hn.2, hs.1, hs.2, hf, r, o, kk, e, hro, fun g hg hlg => ?_, hbw⟩
   simp only [Bool.not_eq_true', List.all_eq_false, List.mem_filter, Bool.or_eq_true, beq_iff_eq, not_or,
     not_exists, not_and] at hl
   by_cases ho : g.out = o
@@ -1474,8 +1499,8 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : Wires}
 /-- **The term compiler is sound**: what it accepts meets `CompileSound`. -/
 theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
   obtain ⟨hwf, hnd, hsh, -, -, -, D, f, BW, hD, hp, hrows, hk⟩ := compile_spec hc
-  obtain ⟨hfnd, hbnd, hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
-  have hr : PortLayout c p f BW := ⟨hrows, by simp [wires,hD,hp], by simp [wires,hD,hp], hfnd, hbnd⟩
+  obtain ⟨hfnd, hbnd, hsf, hsb, hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
+  have hr : PortLayout c p f BW := ⟨hrows, by simp [wires,hD,hp], by simp [wires,hD,hp], hfnd, hbnd, hsf, hsb⟩
   rw [hro] at hk
   simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk
   obtain ⟨rfl, rfl⟩ := hk

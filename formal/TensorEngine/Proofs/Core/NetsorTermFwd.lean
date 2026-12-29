@@ -646,6 +646,7 @@ structure Setup (n : ℕ) (D : String) : Prop where
 /-- The forward rows the node lemmas read: each a produced tensor's row in the program. -/
 def FwOk (fw : Wires) : Prop :=
   ∀ u port, fw.lookup u = some port → produced c u = true ∧ (wires c p false).lookup u = some port ∧
+    (∀ es, port = .band es → es.all Expr.scalar = true) ∧
     ∀ e, port = .row e → ∀ i, p.val p.zeroVec (modelAt c p μ y n) W u false i = p.ev p.zeroVec (modelAt c p μ y n) W e i
 
 /-- A contraction of row `a` (width `w`): with a Gaussian matrix leaf `lf` (labels `[b, w]`) over `w` alone, a G-var
@@ -748,7 +749,7 @@ theorem labelsOf_input {k i : Nat} {ls : List Nat} (h : t.nd k = .input i ls) : 
 
 theorem Expr.scalar_eval {e : Expr} (he : e.scalar = true) (i j : Fin n) :
     p.ev p.zeroVec μ W e i = p.ev p.zeroVec μ W e j := by
-  induction e <;> simp only [Expr.scalar, Expr.fold, Bool.and_eq_true] at he
+  induction e <;> simp only [Expr.scalar, Expr.fold, Expr.scalarStep, Bool.and_eq_true] at he
   all_goals try contradiction
   all_goals try rfl
   case act k a ih => exact congrArg k.fn (ih he.1)
@@ -790,12 +791,12 @@ theorem inv_input (S : Setup c p y g t n D) {fw : Wires} (hfw : FwOk c p μ y W 
         split at h
         next hs =>
           obtain rfl := ((pure_ok_iff _ _).1 h).symm
-          obtain ⟨hp, hw, -⟩ := hfw _ _ he
-          simp only [Bool.and_eq_true, beq_iff_eq] at hs
-          refine ⟨ho, hs.1, fun cc hc i => ?_⟩
+          obtain ⟨hp, hw, hsc, -⟩ := hfw _ _ he
+          simp only [beq_iff_eq] at hs
+          refine ⟨ho, hs, fun cc hc i => ?_⟩
           rw [hv, hδ]
           simp only [envOf, hu, hp, ite_true, hin, hw]
-          rw [← hls, coordWith_map (by decide) ho, bandValue_eq hs.2 hc i]
+          rw [← hls, coordWith_map (by decide) ho, bandValue_eq (hsc _ rfl) hc i]
           simp
         · refuse h
       · refuse h
@@ -806,7 +807,7 @@ theorem inv_input (S : Setup c p y g t n D) {fw : Wires} (hfw : FwOk c p μ y W 
       | some w =>
         simp only [he, hw] at h
         obtain rfl := ((pure_ok_iff _ _).1 h).symm
-        obtain ⟨hprod, hp, hval⟩ := hfw u _ he
+        obtain ⟨hprod, hp, -, hval⟩ := hfw u _ he
         refine ⟨hw, fun cc hc => ?_⟩
         rw [hv, hδ]
         simp only [envOf, hu, hprod, ite_true, hin, hp]
@@ -1129,7 +1130,10 @@ theorem mapM_idx {α β : Type} {xs : List α} {ys : List β} {f : α → Except
     (h : xs.mapM f = .ok ys) : ys.length = xs.length ∧
       ∀ (j : Nat) x, xs[j]? = some x → ∃ y, ys[j]? = some y ∧ f x = .ok y := by
   induction xs generalizing ys with
-  | nil => simp only [List.mapM_nil, pure_ok_iff] at h; subst ys; simp
+  | nil =>
+    simp only [List.mapM_nil, pure_ok_iff] at h
+    subst ys
+    simp
   | cons a xs ih =>
     rw [List.mapM_cons, Time.bind_ok] at h
     obtain ⟨b, hb, h⟩ := h
@@ -2020,7 +2024,10 @@ theorem inv_einBand (S : Setup c p y g t n D) {k a lf o : Nat} {ls args : List N
     rcases hargs with rfl | rfl <;> simp [hδlf, add_comm]
   have haxo := (oneOf_mem ha.1).2.1
   have haxw := (oneOf_mem hw).2.1
-  have hwo : w ≠ o := by rintro rfl; rw [haxo] at haxw; contradiction
+  have hwo : w ≠ o := by
+    rintro rfl
+    rw [haxo] at haxw
+    contradiction
   obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
   have hsc := param_scale S.pos S.mem S.sh hq hs hmem (μ := μ) (y := y)
   rw [hidx] at hsc
