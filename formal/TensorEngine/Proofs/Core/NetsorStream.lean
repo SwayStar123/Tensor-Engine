@@ -3,7 +3,7 @@
    marked occurrence of the decoded terms still agrees pointwise with
    one representative tape on a measure-preserving projection. The loop
    sizes and schedule are trusted certificate data. -/
-import TensorEngine.Proofs.Core.NetsorTie
+import TensorEngine.Proofs.Core.NetsorTermPasses
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -307,13 +307,13 @@ theorem mark_sound (hc : compile c = .ok p) (hs : c.streams.isEmpty = false)
     (hg : c.ops[i]? = some g) (hi : (limitOps c .forward)[i]? = some true)
     (hμ : μ.Proved c) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {I : (ℕ → ℝ≥0∞) → Prop} {m : ℕ} (hI : RateIdeal I m) (d : Depth) :
-    ∃ L : ℝ, 0 < L ∧ ∀ k ∈ layers c d g.out, ∀ ports : ∀ n, Draw c p d μ n → Values n,
+    FixedSizes c ∧ ∃ L : ℝ, 0 < L ∧ ∀ k ∈ layers c d g.out, ∀ ports : ∀ n, Draw c p d μ n → Values n,
       CvI I (law c p d μ) (fun n V => (∑ x, values (solved c) V (ports n V) (g.out,k) x ^ 2) / n) L := by
   obtain ⟨a,ha,L,hL,hcv⟩ := limitOps_sound hc hi μ hμ hκ hI
   have haeq : a = g := Option.some.inj (ha.symm.trans hg)
   subst a
   have hp := view_preserving c p d μ
-  refine ⟨L,hL,fun k _ ports => CvI.congr (fun n V => ?_) (CvI.transport hI.toRateClosed
+  refine ⟨(compile_width hc).2,L,hL,fun k _ ports => CvI.congr (fun n V => ?_) (CvI.transport hI.toRateClosed
     (fun n => (hp n k).measurable) (fun n => (hp n k).map_eq) hcv)⟩
   have eq : values (solved c) V (ports n V) (g.out,k) = p.val p.zeroVec μ (view V k) g.out false :=
     (mark_eq (solved c) V hc hs hg hi (ports n V) k).trans (at_solution ..)

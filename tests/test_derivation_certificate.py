@@ -778,32 +778,6 @@ def _unstated(e, premises: set[str], op: str | None):
 
 
 @needs_core
-def test_the_stream_limit_keeps_the_layer_local_slice_but_not_the_carried_sum():
-    """The independent branch repeats with its own draw. Only its zero-bias alias needs a limit mark.
-    The tied draw sees the previous layer; the first layer's homogeneity does not survive the sum."""
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("hidden", width=1)
-    x = g.linear(g.input("tokens", vocab), d, "embed")
-    h = g.stream(x, "state", depth=Mono.of(depth=1))
-    a = g.linear(h, d, "A")
-    b = g.bias(g.linear(x, d, "B"), "shift", zero_init=True)
-    y = g.residual(h, g.add(a, b, "sum"), "res", scale=Mono.of(depth=-1))
-    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
-    g.tie_depth("A")
-    derivation, emitted = certificate.emit(lambda: derive_for(g, ADAM))
-    reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
-               for e, r in zip(emitted, certificate.check(emitted))}
-    width = reports["axis width"]
-    assert derivation.forward["shift"] == derivation.forward["B"]
-    assert width.limit["forward"] == (("shift",), None, "no exact gauge across the stream carry")
-    assert width.limit["gradient"][0] == ()
-    assert "B" in width.indep and "A" not in width.indep
-    refusal = ((), None, "depth varies: the width limit fixes depth, positions and experts")
-    assert reports["axis depth"].limit["forward"] == refusal
-    assert reports["axis ray depth:1,width:1"].limit["forward"] == refusal
-
-
-@needs_core
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
     forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
@@ -830,6 +804,177 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
+
+
+def _refused_size(report, size):
+    for direction in ("forward", "backward", "gradient"):
+        marked, bound, why = report.limit[direction]
+        assert not marked and bound is None and size in why, report.limit
+
+
+@needs_core
+@pytest.mark.parametrize("scale", [Mono.of(width=1), Mono.from_dict({"width": 1, "z:1,width:0,a": 1}), None],
+                         ids=["opposite-rates", "axis-separators", "missing"])
+def test_width_limit_requires_the_traced_position_count(scale):
+    g = M.mlp()
+    if scale is None:
+        x = g.tensors["x"]
+        x.layout = ("batch", ("input", "tokens", 1), *x.dims)
+    else:
+        g.counts.position_extents[("tokens", 1)] = (4, scale)
+        if scale == Mono.of(width=1):
+            # Two independent extents are not fixed just because their product is.
+            g.counts.position_extents[("tokens", 2)] = (4, -scale)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    _refused_size(report, "position x[1]" if scale is None else "tokens[1]")
+    assert ("unknown" if scale is None else "grows") in report.limit["forward"][2]
+
+
+@needs_core
+@pytest.mark.parametrize("other", ["seq", "batch"])
+def test_width_limit_checks_counts_after_renaming_a_mixed_ray(other):
+    g = M.mlp()
+    g.counts.seq = Mono.of(seq=1)
+    _, (e,) = certificate.emit(lambda: derive_for(g.along({"width": 1, other: 1}), ADAM))
+    assert "axis t" in e.text.splitlines()
+    report, = certificate.check([e])
+    _refused_size(report, "sequence" if other == "seq" else "batch")
+
+
+@needs_core
+def test_width_limit_needs_the_actual_loop_count_even_on_a_joint_solve():
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("in")), d, "embed"), "stack", depth=Mono.of(layers=1))
+    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W"), "block", scale=None)
+    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
+               for e, r in zip(emitted, certificate.check(emitted), strict=True)}
+    _refused_size(reports["axis ray layers:1,width:1"], "stack loop")
+    assert "grows" in reports["axis layers"].limit["forward"][2]
+    assert "a free factor" in reports["axis width"].limit["forward"][2]
+
+
+@needs_core
+def test_width_limit_needs_a_size_for_each_label_including_positions():
+    _, e = _emitted()
+    plain, = certificate.check([e])
+    assert plain.limit["forward"][0] == ("W_h1", "b_h1")
+    assert _verdict(plain, "sigma[W_h1]") == "certified"
+    lines = e.text.splitlines()
+    # Leave the feature sizes in place but remove the position label's count.
+    lines = [re.sub(r"( vd=[^;]+;)[^;]+;", r"\1_;", line) if " out=W_h1 " in line else line for line in lines]
+    unknown, = certificate.check([certificate.rebound(e, lines)])
+    _refused_size(unknown, "W_h1: position")
+    assert "unknown" in unknown.limit["forward"][2]
+    assert _verdict(unknown, "sigma[W_h1]") == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name not in unknown.reads[Var("sigma", "W_h1")][1]
+
+
+@cache
+def _stream_solves(positions=None):
+    from tensor_engine.graph import Count, Reduction
+
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("hidden", width=1)
+    tokens = g.input("tokens", vocab)
+    width = Mono.of(width=1)
+    if positions == "layout":
+        g.counts.position_extents[("tokens", 1)] = (4, width)
+        tokens.layout = ("batch", ("input", "tokens", 1), vocab)
+    x = g.linear(tokens, d, "embed")
+    h = g.stream(x, "state", depth=Mono.of(depth=1))
+    a = g.linear(h, d, "A", positions=width if positions == "use" else None)
+    if positions == "layout":
+        over = Reduction.of(g, (d, Count(width, ("input", "tokens", 1))), "rms", executed=((2, 1), 3))
+        a = g.norm(a, "rms", gain=False, over=over)
+    b = g.linear(g.bias(x, "z", zero_init=True), d, "B")
+    y = g.residual(h, g.add(a, g.bias(b, "shift", zero_init=True), "sum"), "res", scale=Mono.of(depth=-1))
+    logits = g.linear(y, vocab, "head")
+    g.loss(g.bias(logits, "offset", zero_init=True), CROSS_ENTROPY)
+    g.tie_depth("A")
+    derivation, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    return derivation, {next(l for l in e.text.splitlines() if l.startswith("axis ")): e for e in emitted}
+
+
+@needs_core
+def test_the_stream_limit_keeps_the_layer_local_slice_but_not_the_carried_sum():
+    """The zero-start input bias makes B itself need the limit route. The tied A reads the changing carry."""
+    derivation, solves = _stream_solves()
+    reports = dict(zip(solves, certificate.check(list(solves.values())), strict=True))
+    width = reports["axis width"]
+    assert derivation.scales["B"].sigma.get("width") == Fraction(-1, 2)
+    assert derivation.forward["shift"] == derivation.forward["B"]
+    assert width.limit["forward"] == (("B", "shift"), None, "no exact gauge across the stream carry")
+    assert not {"A", "B", "shift"} & set(width.indep)
+    assert width.limit["gradient"] == ((), None, "no unrolled cotangent sum and rule-form tie for stream gradients")
+    for axis in ("axis depth", "axis ray depth:1,width:1"):
+        _refused_size(reports[axis], "state loop grows")
+
+
+@needs_core
+@pytest.mark.parametrize("positions", ["layout", "use"])
+def test_stream_limit_refuses_positions_growing_with_width(positions):
+    """Both the actual reduction domain and per-use counts matter, not just the graph defaults."""
+    _, solves = _stream_solves(positions)
+    report, = certificate.check([solves["axis width"]])
+    _refused_size(report, "position tokens[1]" if positions == "layout" else "A: positions")
+
+
+@needs_core
+def test_stream_limit_checks_the_bound_schedule():
+    _, solves = _stream_solves()
+    e = solves["axis width"]
+    lines = e.text.splitlines()
+    stream = next(l for l in lines if l.startswith("stream "))
+
+    def refusal(changed):
+        report, = certificate.check([certificate.rebound(e, changed)])
+        names, _, why = report.limit["forward"]
+        assert not names
+        return why
+
+    def change_stream(new):
+        return refusal([new if l == stream else l for l in lines])
+
+    assert "overlapping" in refusal(lines + [stream])
+    assert "incomplete" in change_stream(stream.replace("sum;res", "missing;res"))
+    assert "loss inside" in refusal([l.replace("loss=0", "loss=1") if " out=sum " in l
+                                     else l.replace("loss=1", "loss=0") for l in lines])
+    assert "terminal carry" in change_stream(stream.replace("sum;res", "res;sum"))
+    # Missing sum makes res[0] read the final layer's A through sum; swapping B and its reader reverses an edge.
+    assert "block order" in change_stream(stream.replace("sum;res", "res"))
+    assert "block order" in change_stream(stream.replace("B;shift;sum", "shift;B;sum"))
+    assert "state loop: unknown size" in change_stream(stream.rsplit(" ", 1)[0])
+    # A Fold's input port cannot be changed from the carried state to the unrelated summand.
+    line = next(l for l in lines if " out=res " in l)
+    vt = next(f[3:] for f in line.split() if f.startswith("vt="))
+    ts = unquote(vt).split()
+    i = ts.index("fold")
+    ts[i + 3 + int(ts[i + 1])] = "1"
+    bad = line.replace("vt=" + vt, "vt=" + quote(" ".join(ts), safe=""))
+    assert "Fold port" in refusal([bad if l == line else l for l in lines])
+
+
+@needs_core
+def test_the_stream_cannot_repeat_a_fixed_width_readout():
+    """Put the readout inside the block with a zero bias outside it.
+    Keep the final update live on the wire to reach the row-domain check."""
+    _, solves = _stream_solves()
+    e = solves["axis width"]
+    lines = e.text.splitlines()
+    ops = [i for i, line in enumerate(lines) if line.startswith("op ")]
+    head = next(i for i in ops if " out=head " in lines[i])
+    end = next(i for i in ops if " out=res " in lines[i])
+    lines[end] = re.sub(r"prog=\S+", "prog=- sends=1;1 live=1 zero=0", lines[end])
+    lines.insert(end, lines.pop(head).replace("in=res ", "in=shift "))
+    for j, i in enumerate(ops):
+        lines[i] = f"op {j} " + lines[i].split(" ", 2)[2]
+    lines = [l.replace("sum;res", "sum;head;res") if l.startswith("stream ") else l for l in lines]
+    report, = certificate.check([certificate.rebound(e, lines)])
+    assert report.limit["forward"] == ((), None, "a stream requires width rows throughout the block")
 
 
 def _norm_net(after_norm=None, kind="rms", gain=True, *, square=False):
@@ -956,12 +1101,12 @@ def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
 
 @needs_core
 @pytest.mark.parametrize("kind", ["rms", "layer"])
-def test_the_core_compiles_past_a_norm(kind):
-    """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
+def test_a_second_growing_feature_after_a_norm_is_not_the_program_width(kind):
+    """The width reduction is allowed; the later non-square layer needs a second growing feature."""
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
     report, = certificate.check([e])
-    refused = ((), None, "W_up: W_up is not square")
-    assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}
+    _refused_size(report, "W_up: feature ff")
+    assert "grows at rate 1" in report.limit["forward"][2]
 
 
 @cache
@@ -1645,6 +1790,7 @@ def test_without_the_core_nothing_is_certified():
     with mock.patch.object(core, "available", lambda: False):
         report, = certificate.check([emitted])
     assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
+    assert not report.limit
 
 
 def _zero_bias_residual() -> Graph:
