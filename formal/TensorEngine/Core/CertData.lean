@@ -162,7 +162,7 @@ structure Cert where
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
   averages : List (Option Bool) := []    -- per op, an average's values' scale over width-free keys per query (`Overlap.averages`)
-  leads : List (Option (String × List String)) := []  -- per op, a lookup-led average's sum, lookups (`Overlap.leads`)
+  leads : List (Option (String × List String)) := []  -- per op, a lookup-led average's sum, lookups (`Overlap.averages`)
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   meanZero : List Bool := []              -- per op, whether its writes are mean zero over depth (`DepthTie.decide`)
@@ -431,7 +431,7 @@ def Cert.lookupScale (c : Cert) (g : GOp) : Option Rat := do
     | some Option.none => (varOf c "alpha" g.out).map c.lp.at
   pure (c.lp.at s + f)
 
-/-- A lookup-led average's lookups (`Overlap.leads`) have a Theta(1) share of the normed sum: some lookup's output
+/-- A lookup-led average's lookups (`Overlap.averages`) have a Theta(1) share of the normed sum: some lookup's output
     scale reaches the sum's forward scale at x*. For a stream use the depth-summed output.
     Both exponents and steps re-check the replayed scale (`ledFault`). True at any other op. -/
 def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
@@ -1208,8 +1208,7 @@ def parse (text : String) : Except String Cert := do
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams
-  let averages := Overlap.averages (c.ops.map (·.overlapOp c)) c.streams
-  let leads := Overlap.leads (c.ops.map (·.overlapOp c)) c.streams
+  let (averages, leads) := Overlap.averages (c.ops.map (·.overlapOp c)) c.streams
   let freeCounts := Overlap.freeCounts (c.ops.map (·.overlapOp c))
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
   let meanZero := DepthTie.decide (c.ops.map (·.node c)) c.streams

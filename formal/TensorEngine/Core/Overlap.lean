@@ -52,7 +52,7 @@ inductive Role
 deriving DecidableEq
 
 /-- A fold with identity state transport, giving the state slot and (for an update) the scaled write slot.
-    Reuse the term's split, but not its port views: a broadcast need not preserve fresh coordinates. -/
+    Reuse Fold's state + write * factor split, without port views (broadcasts can lose freshness). -/
 def additive (t : Term.Valued) : Option (Nat × Option Nat) := do
   let .fold ls step state := t.nd t.term.root | none
   let .input i xs := t.nd state | none
@@ -284,52 +284,62 @@ def ledBy (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : Stri
     some (x, (lookupsOf a ops cs leaves).map (·.2))
   else none
 
-/-- An additive step on the way back from the carry. The output of the write is fresh over the
-    contracted coordinates; its local draw can affect neither the write's input nor the previous state. -/
-def previous (a : Analysis) (ops : List Op) (cs : List Carry) (c : Carry) (n : NormAt) (seed t : String) :
-    Option String := do
-  let o ← producerOf ops cs t
+/-- Index the carry walk's producers and states once. Collisions still compare full names. -/
+def index {α : Type} (pairs : List (String × α)) : String → Option α :=
+  let size := pairs.length + 1
+  let bucket := fun s : String => (hash s).toNat % size
+  let table := pairs.foldl (fun bs p => bs.modify (bucket p.1) (p :: ·)) (Array.replicate size [])
+  fun s => (table.getD (bucket s) []).lookup s
+
+abbrev Lead := String × List String
+
+/-- An additive step on the way back from the carry. Require all output coordinates fresh,
+    so the evidence serves every norm without another walk. -/
+def previous (a : Analysis) (ops : List Op) (cs : List Carry) (fetch : String → Option Op)
+    (c : Carry) (seed t : String) : Option String := do
+  let o ← fetch t
   guard (o.node.stream == some c.start && c.block.contains t)
   let (i, some j) ← o.data.fold | none
   let prev ← o.node.ins[i]?
   let w ← mapBehind ops cs (← o.node.ins[j]?)
   let q ← w.op.node.param
-  guard (c.own.contains q && n.op.node.param != some q &&
-    n.axes.all (fun k => w.kept[k]? == some none) &&
+  guard (c.own.contains q && w.kept.all Option.isNone &&
     a.fresh w.op.node q && a.fresh { o.node with ins := [seed, prev] } q)
   return prev
 
 /-- All states on the feedback path, only if every step preserves the seed. -/
-def states (a : Analysis) (ops : List Op) (cs : List Carry) (c : Carry) (n : NormAt) (seed : String) :
-    Nat → String → Option (List String)
+def states (a : Analysis) (ops : List Op) (cs : List Carry) (fetch : String → Option Op)
+    (c : Carry) (seed : String) : Nat → String → Option (List String)
   | 0, _ => none
   | fuel + 1, t => if t == c.start then some [t] else do
-    let prev ← previous a ops cs c n seed t
-    return t :: (← states a ops cs c n seed fuel prev)
+    let prev ← previous a ops cs fetch c seed t
+    return t :: (← states a ops cs fetch c seed fuel prev)
 
 /-- Read the lookup share against the *completed* carry's depth-summed scale. In the Gram law
     the variances of successive fresh writes add, so this also bounds every prefix. -/
-def streamLead (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : String) :
-    Option (String × List String) := do
-  let n ← normBehind ops cs h
-  guard (!n.axes.isEmpty && sameAxes n.axes m.axes)
-  let x ← n.op.node.ins[0]?
-  let t := through ops cs ops.length x
-  let s ← (ops.find? (·.node.out == t)).bind (·.node.stream)
-  let c ← cs.find? (·.start == s)
-  let start ← ops.find? (·.node.out == c.start)
+def carryLead (a : Analysis) (ops : List Op) (cs : List Carry) (fetch : String → Option Op)
+    (c : Carry) : Option (List String × List String) := do
+  let start ← fetch c.start
   let (i, none) ← start.data.fold | none
   let seed ← start.node.ins[i]?
-  let path ← states a ops cs c n seed ops.length c.output
-  guard (path.contains t)
   let _ ← lookupsAt a ops cs seed
   let looks := lookupsOf a ops cs (summands ops cs ops.length seed)
   guard (!looks.isEmpty)
-  return (c.output, looks.map (·.2))
+  let path ← states a ops cs fetch c seed ops.length c.output
+  return (path, looks.map (·.2))
 
-def lead (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : String) :
-    Option (String × List String) :=
-  ledBy a ops cs m h <|> streamLead a ops cs m h
+def carried (a : Analysis) (ops : List Op) (cs : List Carry) : String → Option Lead :=
+  let fetch := index (ops.map fun o => (o.node.out, o))
+  index (cs.flatMap fun c => match carryLead a ops cs fetch c with
+    | none => []
+    | some (path, outs) => path.map fun t => (t, c.output, outs))
+
+/-- The norm's gain is not a draw, in particular none of the writes' draws. -/
+def streamLead (ops : List Op) (cs : List Carry) (cache : String → Option Lead) (m : MapAt) (h : String) :
+    Option Lead := do
+  let n ← normBehind ops cs h
+  guard (!n.op.node.draw && !n.axes.isEmpty && sameAxes n.axes m.axes)
+  cache (through ops cs ops.length (← n.op.node.ins[0]?))
 
 /-- A fixed id space behind a single lookup, directly or through the value map's norm.
     Use the size of the id space, not a lower bound on collision probability. -/
@@ -339,41 +349,36 @@ def fixedSupport (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h
   | none => fixed h
   | some n => sameAxes n.axes m.axes && n.op.node.ins[0]?.any fixed
 
-/-- The average `o` with weights `w` has its values' scale from below: its values are a map of a fresh draw that
-    neither the weights nor the map's input read, that input lookup-built or lookup-led (a fixed id space for growing counts). -/
-def bothSides (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) (w : String) : Bool :=
-  (do
-    let m ← mapBehind ops cs (← o.node.ins[1]?)
-    let p ← m.op.node.param
-    let h ← m.op.node.ins[0]?
-    guard (a.fresh m.op.node p && a.fresh { o.node with ins := [w] } p)
-    pure (if o.data.sizes[0]? == some Exp.one then lookupBuilt a ops cs m h || (lead a ops cs m h).isSome
-          else fixedSupport a ops cs m h)).getD false
+/-- Evidence for the lower side. An empty inner option needs no scale test. -/
+def bothSides (a : Analysis) (ops : List Op) (cs : List Carry) (cache : String → Option Lead)
+    (o : Op) (w : String) : Option (Option Lead) := do
+  let m ← mapBehind ops cs (← o.node.ins[1]?)
+  let p ← m.op.node.param
+  let h ← m.op.node.ins[0]?
+  guard (a.fresh m.op.node p && a.fresh { o.node with ins := [w] } p)
+  if o.data.sizes[0]? != some Exp.one then
+    guard (fixedSupport a ops cs m h)
+    return none
+  if lookupBuilt a ops cs m h then return none
+  return some (← ledBy a ops cs m h <|> streamLead ops cs cache m h)
 
 /-- A softmax average with fixed key count (upper bound always; lower if `bothSides`),
     or growing count with a fixed-support witness. -/
-def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) : Option Bool := do
+def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (cache : String → Option Lead)
+    (o : Op) : Option (Bool × Option Lead) := do
   let w ← o.node.ins[0]?
   let _ ← o.node.ins[1]?
   let _ ← rowsBehind ops cs w
   guard (o.data.roles == [some Role.weights, some Role.values] && o.data.sizes.length == 3)
-  let lower := bothSides a ops cs o w
-  if o.data.sizes[0]? == some Exp.one || lower then some lower else none
+  let lower := bothSides a ops cs cache o w
+  if o.data.sizes[0]? == some Exp.one || lower.isSome then some (lower.isSome, lower.join) else none
 
-/-- Per op: whether its average has its values' scale from both sides (`some true`) or above only, none: undecided. -/
-def averages (ops : List Op) (cs : List Carry) : List (Option Bool) :=
+/-- One pass shares both the feedback evidence and each lower-side decision with its lead. -/
+def averages (ops : List Op) (cs : List Carry) : List (Option Bool) × List (Option Lead) :=
   let a := analyse (ops.map (·.node)) cs
-  ops.map (averageAt a ops cs)
-
-/-- The sum (for streams, the whole carry) and lookup outputs whose share the checker
-    verifies at x* (`Cert.coreAverage`). -/
-def leads (ops : List Op) (cs : List Carry) : List (Option (String × List String)) :=
-  let a := analyse (ops.map (·.node)) cs
-  ops.map fun o => do
-    guard (averageAt a ops cs o == some true)
-    let m ← mapBehind ops cs (← o.node.ins[1]?)
-    let h ← m.op.node.ins[0]?
-    if lookupBuilt a ops cs m h then none else lead a ops cs m h
+  let cache := carried a ops cs
+  let ds := ops.map (averageAt a ops cs cache)
+  (ds.map fun d => d.map (·.1), ds.map fun d => d.bind (·.2))
 
 /-- Per op: whether all three of an average's counts are width-free (its reductions over positions are then vacuous). -/
 def freeCounts (ops : List Op) : List Bool :=
