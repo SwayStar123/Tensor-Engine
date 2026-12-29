@@ -409,6 +409,7 @@ def test_kernel_prediction_is_accurate(act):
         low, high = constants.act_moment_range(act, 2, r)
         reference = kernel_reference(act, r)
         assert low <= reference <= high and high - low <= constants.MOMENT_TOLERANCE * high, (act, rms, low, high)
+        assert abs(predicted - reference) <= (high - low) / 2 + 1e-14 * reference, (act, rms, predicted, reference)
 
 
 @pytest.mark.parametrize("act, rel", [("relu", 1e-12), ("tanh", 1e-6), ("sigmoid", 1e-6)])
