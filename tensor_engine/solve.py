@@ -85,7 +85,7 @@ from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_pat
 from .primitives.route import (coherence_bands, coherence_crossovers, refresh_routed_support, selection_crossovers,
                                support_stated)
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, RayScale, Read, SearchRows, desideratum_level,
-                         enforce as _enforce, violates as _violates)
+                         enforce as _enforce, point_violations as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
                           shifted, unlogged)
 from .claims import TRANSPOSE_REUSE_STEIN, rests as premises_table
@@ -686,6 +686,8 @@ class Derivation(DesiderataReport):
     def exponent_at(self, quantity: str, name: str, rates: Mapping[str, Fraction]) -> Fraction | None | Undetermined:
         """Read a tensor exponent or a rule variable on an admitted ray, not an extrapolation from a face."""
         from .sde import Undetermined
+        if self.settled and self.outside_domain is None:
+            self._validate_rates(rates)
         if quantity in ("sigma", "mu", "alpha"):
             point = self._point_along(rates)
             return point if isinstance(point, Undetermined) else self._coefficient_at(Var(quantity, name), rates, point)
@@ -856,11 +858,14 @@ class Derivation(DesiderataReport):
             raise DerivationError(str(self.outside_domain))
         _settled(self, False)
 
-    def _check_direction(self, rates):
-        self._require_comparison_point()
+    def _validate_rates(self, rates):
         if (not rates or not any(rates.values()) or set(rates) - self._comparison_axes
                 or any(not isinstance(rate, (int, Fraction)) or rate < 0 for rate in rates.values())):
             raise ValueError("expected a nonzero nonnegative rational direction on the scaling axes")
+
+    def _check_direction(self, rates):
+        self._require_comparison_point()
+        self._validate_rates(rates)
         if refusal := self.ray_refusal(rates):
             raise DerivationError(str(refusal))
 
@@ -1908,51 +1913,6 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
-class _MeetingOwners:
-    """Immutable sets of trainable owner indices, shared across every fan-out.
-    A root is an integer: 0 empty, 1 present leaf, else a pair of subtrees on
-    the next bit of the index. Intern identical pairs; never hash or copy a tree.
-    A union visits each distinct pair of nontrivial subproblems once. Recursion
-    is bounded by the index width, not the depth of the graph."""
-    def __init__(self, names):
-        self.names = sorted(set(names))
-        self.links = {}
-        self.children = [(), ()]
-        self.unions = {}
-        self.single = {}
-        depth = (len(self.names) - 1).bit_length()
-        for i, name in enumerate(self.names):
-            root = 1
-            for bit in range(depth):
-                root = self.link(0, root) if i & (1 << bit) else self.link(root, 0)
-            self.single[name] = root
-
-    def link(self, left, right):
-        pair = left, right
-        if pair not in self.links:
-            self.links[pair] = len(self.children)
-            self.children.append(pair)
-        return self.links[pair]
-
-    def union(self, a, b):
-        if not a or not b or a == b:
-            return a or b
-        key = (a, b) if a < b else (b, a)
-        if key not in self.unions:
-            x, y = self.children[a]
-            u, v = self.children[b]
-            self.unions[key] = self.link(self.union(x, u), self.union(y, v))
-        return self.unions[key]
-
-    def members(self, root, prefix=0):
-        if root == 1:
-            yield self.names[prefix]
-        elif root:
-            left, right = self.children[root]
-            yield from self.members(left, 2 * prefix)
-            yield from self.members(right, 2 * prefix + 1)
-
-
 def _meeting_step(op, roots, owners):
     root = owners.single[op.param.name] if op.param is not None and op.param.trainable else 0
     for t in op.inputs:
@@ -1966,7 +1926,8 @@ def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
         return []
     reached = {op.output for op in Graph.upstream_ops(tuple(d.graph.tensors[n] for n in d.met))}
     ops = [op for op in d.graph.ops if op.output in reached]
-    owners = _MeetingOwners(op.param.name for op in ops if op.param is not None and op.param.trainable)
+    from .findings import ParameterSets
+    owners = ParameterSets(op.param.name for op in ops if op.param is not None and op.param.trainable)
     roots, materialized = {}, {}
     for op in ops:
         roots[op.output] = _meeting_step(op, roots, owners)

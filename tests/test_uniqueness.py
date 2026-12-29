@@ -490,7 +490,7 @@ def test_an_open_score_can_lose_its_witness_while_its_upper_bound_stays_unit(mon
     slower = {Var("mu", name): F(-2) for name in ("W_q", "W_k")}
     assert uq.exact_at(d, call, {}) and uq.exact_at(d, call, slower) is False
     monkeypatch.setattr(core, "_LIB", None)
-    assert not uq.exact_at(d, call, slower)
+    assert uq.exact_at(d, call, {}) is None and uq.exact_at(d, call, slower) is None
 
 
 def test_an_override_and_a_declared_zero_init_have_the_same_exactness(monkeypatch):

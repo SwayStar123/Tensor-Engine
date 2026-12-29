@@ -856,9 +856,15 @@ def test_ray_labels_distinguish_axes_from_joint_supports():
     assert solve.ray_label(single) != solve.ray_label(joint)
     failed = {o.ray for o in d.decided if o.name == name}
     assert solve.ray_label(single) in failed and solve.ray_label(joint) not in failed
+    g.loss(g.act(g.tensors["readout"], "tanh", "sat"))
+    read_point = evaluate(g, d.scales)
+    read, = read_point.reads
     for invalid in ({}, {"a": 0}, {"a": -1}, {"unknown": 1}):
-        with pytest.raises(ValueError, match="nonzero nonnegative"):
-            d.desiderata_at(invalid)
+        for check in (d.desiderata_at, d.lazy, lambda w: d.exponent_at("forward", "readout", w),
+                      lambda w: desiderata_module.violates(read_point, read_point.assumptions, w),
+                      lambda w: desiderata_module.unwitnessed(read, read_point, w)):
+            with pytest.raises(ValueError, match="nonzero nonnegative"):
+                check(invalid)
     with pytest.raises(DerivationError, match="nonempty"):
         evaluate(g, {"readout": ParamScales(ONE, Mono.from_dict({"": -1}))})
     g = Graph()
@@ -866,6 +872,34 @@ def test_ray_labels_distinguish_axes_from_joint_supports():
     g.loss(g.linear(g.act(x, "tanh", "read"), g.dim("o"), "out"))
     with pytest.raises(DerivationError, match="nonempty"):
         derive_for(g, ADAM)
+
+
+def test_lint_groups_share_nearest_owners_on_a_fanout(monkeypatch):
+    from tensor_engine import findings, linting
+
+    g = Graph()
+    n = 16
+    w = g.dim("w", width=1)
+    a, b = [g.linear(g.input(name + "_in", g.dim("input" + name), encoding="dense"), w, name)
+            for name in ("A", "B")]
+    u = g.add(g.act(a, "silu", "smooth"), b, "join")
+    for j in range(n):
+        u = g.scale(u, ONE, f"chain{j}")
+    for j in range(n):
+        g.loss(g.scale(u, Mono.of(width=-j-1), f"arm{j}"), CROSS_ENTROPY)
+    d = evaluate(g, {"A": ParamScales(ONE, ONE), "B": ParamScales(ONE, Mono.of(width=-1))})
+    visits = []
+    actual = findings.of
+
+    def track(op):
+        visits.append(op)
+        return actual(op)
+
+    monkeypatch.setattr(findings, "of", track)
+    groups = linting._lazy(g, d)
+    arms = [f for f in groups if "arm" in f.reason]
+    assert len(arms) == 2 * n and all(f.params == ("A", "B") for f in arms)
+    assert len(visits) == 2   # one rescaling check per owner, not one per distinct shortage
 
 
 def test_stream_write_owners_do_not_rewalk_the_update_prefix():

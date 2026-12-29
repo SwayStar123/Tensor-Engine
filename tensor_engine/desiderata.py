@@ -487,25 +487,32 @@ def _held(entries, point) -> bool:
 
 def unwitnessed(read: Read, d, weights: dict[str, Fraction]) -> Fired:
     """Whether an enforced read has a witness but that witness vanishes along ``weights``."""
-    from .solve import _projected_le, _project_reads
-    d._require_comparison_point()
-    if d.ray_limits or d.face_readings is not None:
-        point, along = d._comparison_point(weights)
-        if point is not d:
-            read, = _project_reads((read,), weights)
-            d, weights = point, along
+    from .solve import _project_reads
+    point, along = d._comparison_point(weights)
+    if point is not d:
+        read, = _project_reads((read,), weights)
+    return _short_witness(read, point, along)
+
+
+def _short_witness(read, d, weights):
+    from .solve import _projected_le
     return (read.enforced and (s := read.witnessed_scale(d)) is not None
             and _projected_le(ONE, s, weights) is False)
 
 
 def violates(d, a, weights: dict[str, Fraction], seek_witness: bool = False) -> tuple[str, ...]:
     """Failures at the upper bound. With ``seek_witness``, also return shortages worth a witness search."""
+    point, along = d._comparison_point(weights)
+    return point_violations(point, a, along, seek_witness)
+
+
+def point_violations(d, a, weights, seek_witness=False):
+    """The solver has already projected to its own ray. Even a constant projected graph
+    (no remaining scaling axes) can have a comparison to check on that ray."""
     from .solve import _projected_le
     d._require_comparison_point()
     if not core_available():
         return ()    # no order comparison: retain the order point and state the members
-    if d.ray_limits or d.face_readings is not None:
-        d, weights = d._comparison_point(weights)
     if a.desiderata:
         d._structure()
 
@@ -515,7 +522,7 @@ def violates(d, a, weights: dict[str, Fraction], seek_witness: bool = False) -> 
 
     def degenerate() -> bool:
         return any(r.enforced and (_projected_le(ONE, r.scale(d), weights) is False
-                                   or seek_witness and unwitnessed(r, d, weights)) for r in d.reads)
+                                   or seek_witness and _short_witness(r, d, weights)) for r in d.reads)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())

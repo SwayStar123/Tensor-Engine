@@ -33,7 +33,7 @@ from .assumptions import (EXACT_CANCELLATION, ONE_SIDED, Assumptions, NotDerived
 from .calculus import ADAM
 from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max, ray_label, witness
-from .findings import KINDS, Finding, nearest_params
+from .findings import KINDS, Finding, NearestParams
 from .finite_width import SignAction, fan_in
 from .graph import Graph
 from .precision.lint import Precision, precision_findings
@@ -76,8 +76,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     unstepped = _unstepped(derivation, {p for f in found for p in f.params}, ran)
     found += unstepped
     whole |= {p for f in unstepped for p in f.params}     # no step, no drift: nothing to say of them but that
-    found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(derivation.graph, derivation),
-              *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(derivation.graph, rules, training),
+    nearest = NearestParams(graph)
+    found += [*_conflicts(derivation), *_vanishing(graph, derivation, nearest), *_fading(derivation.graph, derivation),
+              *_lazy(graph, derivation, nearest), *_seeded(derivation, optimizer, rules), *_starved(derivation.graph, rules, training),
               *_one_sided(derivation, optimizer),
               *_rank_saturated(limit),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
@@ -88,7 +89,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
              replace(f, params=tuple(p for p in f.params if p not in whole))) for f in found]
     found = [kept for f, kept in live if kept.params or not f.params]
     # a size_scalar is of the forward, not of its parameters: kept when every parameter it names is dead
-    found += [replace(f, params=tuple(p for p in f.params if p not in whole)) for f in _size_scalars(model, graph)]
+    found += [replace(f, params=tuple(p for p in f.params if p not in whole)) for f in _size_scalars(model, graph, nearest)]
     if precision is not None:
         found += precision_findings(derivation, optimizer, training, precision)
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason, f.scaling, f.fix,
@@ -237,12 +238,13 @@ def _conflicts(derivation) -> list[Finding]:
             for reason, found in rays.items()]
 
 
-def _vanishing(graph, derivation) -> list[Finding]:
+def _vanishing(graph, derivation, nearest=None) -> list[Finding]:
+    nearest = nearest or NearestParams(graph)
     found = []
     for read, ray in derivation.regimes().items():
         if ray in (None, "unknown"):
             continue
-        params = (read.tensor,) if read.parameter else nearest_params(graph, read.tensor)
+        params = (read.tensor,) if read.parameter else nearest(read.tensor)
         if read.ratio:      # a diagnostic: the tensor's init part against its trained part (e.g. head collapse)
             reason = f"{read.kind} {read.op!r} reads its {read.what} {read.tensor!r} below its trained scale"
             fix = (f"a diagnostic, not a failure: training dominates the init part of {read.tensor!r}; grow the axes "
@@ -312,9 +314,10 @@ def _fading_fix(op, depth) -> str:
             "(something else sets the stream's trained scale)")
 
 
-def _lazy(graph, derivation) -> list[Finding]:
+def _lazy(graph, derivation, nearest=None) -> list[Finding]:
     """Distinguish a proved shortfall from a missing or insufficient witness."""
     derivation._require_comparison_point()
+    nearest = nearest or NearestParams(graph)
     derivation._structure()
     by_change, open_changes = {}, {}
     for tensor in derivation._learning():
@@ -338,7 +341,7 @@ def _lazy(graph, derivation) -> list[Finding]:
         total = part == "total"
         what = "per-step change" if total else "budgeted own update"
         scale = f"changes like {change} per step" if total else f"own update {change} per step with budget {gain}"
-        found.append(Finding("lazy", nearest_params(graph, *tensors),
+        found.append(Finding("lazy", nearest(*tensors),
                              f"{', '.join(sorted(tensors))} do not learn: their {what} is below their scale "
                              "(init, at most 1)", scale,
                              "let the engine derive the fixed multipliers on their path (graph.scale, a residual's "
@@ -349,7 +352,7 @@ def _lazy(graph, derivation) -> list[Finding]:
         scaling = "no attained change per step" if change is None else f"attained change {change} per step"
         if gain != ONE:
             scaling += f" with budget {gain}"
-        found.append(Finding("undetermined", nearest_params(graph, *tensors),
+        found.append(Finding("undetermined", nearest(*tensors),
                              f"{', '.join(sorted(tensors))} are not shown to learn: {what}", scaling,
                              "the comparison is open; check the stated change assumptions"))
     return found
@@ -695,14 +698,15 @@ def _rank_saturated(limit) -> list[Finding]:
         for s in limit.rank_saturated.values()]
 
 
-def _size_scalars(model, graph) -> list[Finding]:
+def _size_scalars(model, graph, nearest=None) -> list[Finding]:
     """A trace's `Traced.unscaled`."""
+    nearest = nearest or NearestParams(graph)
     found = []
     for u in () if isinstance(model, Graph) else model.unscaled:
         law = " * ".join(f"{axis}^{e}" for axis, e in u.law.exponents.items())
         values = ", ".join(map(repr, u.law.values))
         found.append(Finding(
-            "size_scalar", nearest_params(graph, *u.tensors),
+            "size_scalar", nearest(*u.tensors),
             f"the forward reads {u.where} = {values} over the probe builds, a power law {law}, but the graph holds "
             f"{u.law.values[0]!r} at every size",
             "the derivation holds the base value while the forward (and setup's target check) follows the law: off "
