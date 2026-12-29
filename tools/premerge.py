@@ -58,8 +58,8 @@ from tests import schedule      # noqa: E402
 HOME = Path(os.environ.get("TRAIN_HOME", Path.home() / "train"))
 MAPS = HOME / "maps"
 MAX_CHURN = 30      # commits from the map's commit to the base before the map counts as stale
-# commits from master's newest map at which its post-merge run maps (`due`; below `MAX_CHURN`, so a map stays in reach
-# while one refresh is resumed without storing a map)
+# commits from master's newest map at which its post-merge run maps (`due`; below `MAX_CHURN`: a map stays in reach
+# while a refresh runs)
 REFRESH = MAX_CHURN // 2
 SOURCES = ("tensor_engine", "tests", "tools", "experiments")
 ALWAYS = ("tests/test_core.py",)       # the core's smoke test is the whole file (one unit)
@@ -93,10 +93,11 @@ class Selection:
 
 # the map
 
-def build(records: Path, sha: str, unmapped: set[str] = frozenset()) -> dict:
+def build(records: Path, sha: str, unmapped: set[str] = frozenset(), collected: set[str] = frozenset()) -> dict:
     """The map from the `tests.map_mode` records of a run: per unit its dependencies (with those of the wider fixtures
     it uses), per file the lines run outside any unit, per data file the modules that read it outside any unit;
-    ``unmapped``: units that failed under map mode alone (their record is not their normal run's), always selected."""
+    ``unmapped``, always selected: units whose record is not their normal run's (they failed under map mode) and the
+    units of ``collected`` with no record (their worker crashed)."""
     units: dict[str, set[str]] = defaultdict(set)
     fixtures: dict[str, set[str]] = defaultdict(set)
     users: dict[str, set[str]] = defaultdict(set)
@@ -111,6 +112,7 @@ def build(records: Path, sha: str, unmapped: set[str] = frozenset()) -> dict:
         for module, files in data["import_reads"].items():
             for path in files:
                 import_reads[path].add(module)
+    unmapped = set(unmapped) | (set(collected) - set(units))
     for fixture, using in users.items():
         for unit in using:
             units[unit] |= fixtures[fixture]

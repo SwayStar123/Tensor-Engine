@@ -1,5 +1,6 @@
 """Map mode (`-p tests.map_mode`, with ``TE_COVERAGE_MAP=<dir>``): each scheduling unit's dependencies for the coverage
-map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the session's end.
+map (`tools/premerge.py`), written per worker process to ``<dir>/<worker>-<pid>.json`` at the session's end (a worker
+that crashed writes none: its units have no record).
 
 - Executed files: a fresh sysmon coverage session per unit, per setup of a non-function-scoped fixture (its users get
   its files) and one for everything else (imports, collection). A sysmon session records a line on its first hit
@@ -291,4 +292,4 @@ def pytest_sessionfinish(session):
             "users": {fixture: sorted(units) for fixture, units in _users.items()},
             "import_lines": {name: sorted(lines) for name, lines in _import_lines.items()},
             "import_reads": {module: sorted(reads) for module, reads in _import_reads.items()}}
-    (DIR / f"{worker}.json").write_text(json.dumps(data), encoding="utf-8")
+    (DIR / f"{worker}-{os.getpid()}.json").write_text(json.dumps(data), encoding="utf-8")

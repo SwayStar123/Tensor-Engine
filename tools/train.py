@@ -710,10 +710,10 @@ class Train:
     def postmerge(self) -> None:
         """The whole suite on the pushed master: a normal run giving its tables (``TABLES_HOME``/<sha>, committed by
         the next train), or when `premerge.due`, a map-mode run (`tests/map_mode.py`) giving the next trains' map
-        (`premerge.store`; a resumed run stores none: its coverage is partial). A failure that fails again rerun with
-        its unit outside map mode and is not excepted marks the commit red (``REDS``/<sha>: the nodes); one passing
-        there is flaky or fails only under map mode. A unit failing in a map's run, excepted or not, is always
-        selected (its record stops where it failed)."""
+        (`premerge.store`). A failure that fails again rerun with its unit outside map mode and is not excepted marks
+        the commit red (``REDS``/<sha>: the nodes); one passing there is flaky or fails only under map mode. A unit
+        failing in a map's run, excepted or not, or without a record (its worker crashed: a restart resumes the run
+        across sessions) is always selected."""
         sha, out = self.state["final"], self.dir / "postmerge"
         verdicts, log = out / "verdicts.jsonl", self.logs / "postmerge.log"
         resume = verdicts.exists()
@@ -756,12 +756,11 @@ class Train:
                 self.state["postmerge"] = f"red ({', '.join(red)}; see {log})"
                 say(self.n, f"post-merge: master {sha[:10]} is red: the next train runs the whole suite and must pass "
                             f"{', '.join(red)}")
-        if mapping and not resume:      # a failing unit's record stops where it failed: always selected
+        if mapping:      # a failing unit's record stops where it failed
             unmapped = {premerge.schedule.unit_of(node) for node in summary["failed"]}
-            premerge.store(premerge.build(out / "reads", sha, unmapped))
+            premerge.store(premerge.build(out / "reads", sha, unmapped, set(summary["units"])))
         self.tables(None if mapping else verdicts, sha)
-        kind = "mapped" if mapping and not resume else "resumed: no map stored" if mapping else "tables"
-        self.state.setdefault("postmerge", f"green ({kind})")
+        self.state.setdefault("postmerge", f"green ({'mapped' if mapping else 'tables'})")
         (RUNNING / sha).unlink(missing_ok=True)
 
     def tables(self, verdicts: Path | None, sha: str) -> None:

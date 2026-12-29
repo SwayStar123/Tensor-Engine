@@ -8,6 +8,7 @@ a tree mismatch; a killed run resumes without rerunning finished units; the post
 `REFRESH` commits past its newest map, else gives the tables. `tools/verdict.py` posts a review only on the
 branch's current head and carries it over a clean master merge alone. GitHub's commit statuses are a fake `gh` over a
 JSON file."""
+import gzip
 import importlib.util
 import json
 import os
@@ -118,6 +119,16 @@ def test_{name}():
         os._exit(1)
     if "{name}" == "zcrash" and (home / "killed").exists() and not (home / "crashed").exists():
         (home / "crashed").write_text("")
+        os._exit(1)
+"""
+# under map mode only, its first run crashes its worker (records lost: `tests.map_mode`)
+CRASH = """import os, pathlib
+
+
+def test_crash():
+    marker = pathlib.Path(os.environ["TRAIN_HOME"]) / "crashed"
+    if "TE_COVERAGE_MAP" in os.environ and not marker.exists():
+        marker.write_text("")
         os._exit(1)
 """
 # notes its run; with KILLING, its first run kills the train runner (its session's parent) and the session
@@ -330,14 +341,20 @@ def test_a_green_train_lands_each_branch_and_the_runners_commit(toy):
 
 
 def test_the_post_merge_run_maps_only_once_master_is_refresh_commits_past_its_newest_map(toy):
-    """No map: train 1's post-merge maps (no tables: map mode's times are not the suite's). Train 2 lands one commit
-    short of `REFRESH` past that map (its branch alone: a run changing no table lands the built commit): its post-merge
+    """No map: train 1's post-merge maps (no tables: map mode's times are not the suite's); its worker crashing there,
+    the units it ran have no record and stay always selected. Train 2 lands one commit short of `REFRESH` past that
+    map (its branch alone: a run changing no table lands the built commit): its post-merge
     is a normal run, whose tables ratchet the budget down."""
     bare, clone, home = toy
+    on_master(clone, {"tests/test_a.py": PASSING, "tests/test_crash.py": CRASH})
     branch(clone, "one", {"a.txt": "a"})
     assert start(clone, home, "one", "--until", "postmerge").returncode == 0
     mapped = git(bare, "rev-parse", "master")
-    assert (home / "maps" / f"{mapped}.json.gz").exists() and not (home / "tables" / mapped).exists()
+    data = json.loads(gzip.decompress((home / "maps" / f"{mapped}.json.gz").read_bytes()))
+    assert (home / "crashed").exists() and not (home / "tables" / mapped).exists()
+    assert {"tests/test_a.py", "tests/test_crash.py"} <= set(data["unmapped"])      # ran on the crashed worker
+    suite = {f"tests/{name}.py" for name in ("test_a", "test_core", "test_crash", "test_fake")}
+    assert set(data["units"]) | set(data["unmapped"]) == suite and data["units"]
     for k in range(runner_module().premerge.REFRESH - 2):        # train 2 lands its branch alone (its run changes no table)
         on_master(clone, {f"d{k}.txt": "d"})
     branch(clone, "two", {"b.txt": "b"})
