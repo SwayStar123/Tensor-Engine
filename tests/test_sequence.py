@@ -9,7 +9,7 @@ import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.graph import AVERAGED, Count, Reduction, along_scale
+from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.provenance import across_overlaps, along_ray, core_overlaps
@@ -754,6 +754,10 @@ def test_an_overlap_assumption_replaces_the_derived_one():
     override = N("-1/4")
     d = derive(attention_block(vocab=N(1)), Assumptions(value_independence="1", across_overlaps=(("attn", override),)))
     assert d.forward["attn"] - d.forward["W_v"] == mono_max([T("-1/2"), d.forward["scores"] + override])
+    # Along seq alone both the lookup collision and the rows floor are fixed, as is the projected override.
+    ray = along_ray(d, {"seq": Fraction(1)})
+    assert across_overlaps(ray.graph) == (("attn", Mono()),)
+    assert ray.assumptions.across_overlaps == (("attn", Mono()),)
     with pytest.raises(DerivationError, match="across_overlaps names no average"):
         derive(attention_block(), Assumptions(across_overlaps=(("scores", Mono()),)))
     with pytest.raises(DerivationError, match="across_overlaps names averages not read coherent"):
@@ -762,13 +766,15 @@ def test_an_overlap_assumption_replaces_the_derived_one():
 
 
 def test_a_ray_keeps_an_overlap_override_the_structure_does_not_derive():
-    """Along seq the structure derives no overlap for attn (`provenance.across_overlaps`), but attn is still read
-    coherent along its averaged count: the user's overlap stays, mapped onto the ray (`solve._along_assumptions`)."""
-    override = N("-1/4")
-    d = derive(attention_block(vocab=N(1)), Assumptions(value_independence="1", across_overlaps=(("attn", override),)))
-    ray = along_ray(d, {"seq": Fraction(1)})
+    """Growing dense features leave P to the data law. At width=t², seq=t⁴ the stated width^-1/4 becomes
+    t^-1/2, so the covariance term t^-3/2 beats the common part t^-2."""
+    g = _normed_attention(False, T(1), features=1)
+    d = derive(g, Assumptions(value_independence="1", across_overlaps=(("o", N("-1/4")),)))
+    rates = {"width": Fraction(2), "seq": Fraction(4)}
+    ray = along_ray(d, rates)
     assert across_overlaps(ray.graph) == ()
-    assert ray.assumptions.across_overlaps == (("attn", along_scale(override, {"seq": Fraction(1)})),)
+    assert ray.assumptions.across_overlaps == (("o", Mono.of(t="-1/2")),)
+    assert (d.forward["o"] - d.forward["W_v"]).at(rates) == Fraction(-3, 2)
 
 
 def test_attention_over_growing_features_keeps_its_coherent_upper_bound():

@@ -948,9 +948,9 @@ class Correlated:
     (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
-    ``across``: a meeting only across positions (not at the same ones); ``overlap``: there, the exponent of P^1/2 of
-    its shared input (`overlap.decide`), None where not derived; ``along``: (operand, dim) of a reading of one
-    operand's entries along a dim as uncorrelated; ``law_mean``: averaged terms that may share a mean across positions
+    ``across``: a meeting only across positions (not at the same ones); ``overlap``: the exponent of P^1/2 across
+    positions even for a same-coordinate meeting (`overlap.decide`), None where not derived; ``along``: (operand, dim)
+    read as uncorrelated along that dim; ``law_mean``: averaged terms that may share a mean across positions
     (`Dependence.means`), carried by the op's `Dependence.across_moment` rule through its inputs' law rho
     (`graph.LAW_RHO`)."""
     op: str
@@ -1015,6 +1015,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated, given, rotated, gram = [], [], [], [], []
+    overlaps = None
     for op in graph.canonical_ops():
         dependence = of(op).dependence(op)
         coherent = {i for c in prov.contractions if c.coherent and not c.clt and c.op == op.output.name
@@ -1081,8 +1082,12 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                          "width past the crossover, an upper bound below it and where the width grows with the count "
                          "(a rule reading the score-value covariance decides it where `overlap.decide` derives P: "
                          "every op from one normed shared input declares its carry, `Primitive.overlap_carry`)")
+            # The Gram read conditions on the shared input, so meeting at the same coordinates does not invalidate it.
+            if overlaps is None:
+                overlaps = core_overlaps(graph, init)
             across = dict(issue=issue, repeated_ids=repeats, count=averaged,
-                          logits=None if dependence.logits is None else dependence.logits.name)
+                          logits=None if dependence.logits is None else dependence.logits.name,
+                          overlap=overlaps.get(op.output.name, (None, None))[0])
             if (i, j) in met_pairs:     # met at the same positions too: one record, carrying the across read's checks
                 found[met_pairs[i, j]] = replace(found[met_pairs[i, j]], **across)
             elif a is b:    # a tensor with itself: the op's rule reads its Gram aligned, a contraction, not an average
@@ -1093,7 +1098,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             else:
                 record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
-                       across=True, overlap=core_overlaps(graph, init).get(op.output.name, (None, None))[0], **across)
+                       across=True, **across)
             gram.append((op.output.name, None))
         means = tuple(op.inputs[i] for i in dependence.means)
         read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
@@ -1169,7 +1174,7 @@ def core_overlaps(graph: Graph, init: dict | None = None) -> dict[str, tuple[Mon
 
 
 def across_overlaps(graph: Graph) -> tuple[tuple[str, Mono], ...]:
-    """`Assumptions.across_overlaps` derived from structure: the score readers meeting only across positions through an
+    """`Assumptions.across_overlaps` derived from structure: the score readers meeting across positions through an
     input whose overlap is derived."""
     readers = score_readers(graph)
     return tuple(sorted((c.op, c.overlap) for c in correlated_operands(graph)[0]
