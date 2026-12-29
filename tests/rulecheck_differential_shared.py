@@ -3665,11 +3665,16 @@ def _live_direction_calls():
     op.attrs.update(support_over=members, support=Mono(), positions=members.size)
     yield g, ({"forward": rules.forward}, "forward", op, [Mono()], [], None, rules.ParamScales(None, None, Mono()),
            Mono(), None, Assumptions(update_alignment="sign"), "shared")
-    g = growing_sink_softmax_graph()
-    for op in g.ops:
-        if op.param is not None:
-            args = next(_attribute_rule_args({"param_activation": rules.param_activation}, op))
-            yield g, (*args[:9], Assumptions(broadcast_means=((op.output.name, BroadcastMean(None)),)), *args[10:])
+    for graph in (growing_sink_softmax_graph(), asymmetric_grouped_graph()):
+        for op in graph.ops:
+            if op.param is not None:
+                args = next(_attribute_rule_args({"param_activation": rules.param_activation}, op))
+                yield graph, _mean_call(args)
+
+
+def _mean_call(args):
+    a = Assumptions(broadcast_means=((args[2].output.name, BroadcastMean(None)),))
+    return *args[:9], a, *args[10:]
 
 
 def _attribute_supplemental_calls():
@@ -3747,6 +3752,8 @@ def _coordinated_cases():
     directions = ("forward", "backward", "delta")
     for direction in directions:
         yield "over", direction, suffixes
+    yield "over", "param_activation", tuple(
+        g.norm(x, f"gain{len(ds)}", gain=True, over=ds, kind="l2").producer for ds in ((b,), (a, b)))
 
     g = Graph()
     heads, key, val = g.dim("heads"), g.dim("key", width=1), g.dim("value", width=1)
@@ -3776,6 +3783,8 @@ def _coordinated_witnesses(active_reads, only, records):
         values = []
         for op in ops:
             call = next(_attribute_rule_args({fn: getattr(rules, fn)}, op))
+            if fn == "param_activation":
+                call = _mean_call(call)
             if fn == "delta":
                 # Exercise every actual port, including ranking or logits appended by rules.operands.
                 ports = rules.operands(op)
