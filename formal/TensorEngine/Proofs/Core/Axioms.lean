@@ -10,6 +10,7 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.DepthTie
+import TensorEngine.Proofs.Core.DepthTieClaims
 import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
@@ -122,6 +123,10 @@ namespace TensorEngine.Core
 #print axioms DepthTie.depth_sum_second_moment
 #print axioms DepthTie.flipsOver_cross
 #print axioms DepthTie.readings_premised
+#print axioms DepthTie.residual_forward_of_flips
+#print axioms DepthTie.residual_depth_bound_of_flips
+#print axioms DepthTie.flipShown_bridged
+#print axioms DepthTie.flips_rademacher
 #print axioms Fold.history_sound
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation
@@ -370,6 +375,7 @@ namespace TensorEngine.Core.Cert
 #print axioms add_forward_alternative
 #print axioms mul_forward_alternative
 #print axioms restsOn_iff
+#print axioms flipShows_iff
 #print axioms discharged_iff
 #print axioms moment_sound_mul
 #print axioms moment_sound_add
