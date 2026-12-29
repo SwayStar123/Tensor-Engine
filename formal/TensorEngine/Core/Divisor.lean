@@ -303,8 +303,8 @@ def scaleIn (c : Cert) (ss : Scales) (t : String) : Option (Checked Rat) :=
   if produced c t then ss.lookup t else some (.ok 0)
 
 /-- The first lookup-led average among the ops `outs` descend from, read from both sides (`Cert.coreAverage`, decided
-    against its normed sum's `F` at `x*`), none of whose lookups reaches the sum's replayed forward scale (`ss`, the
-    scale the rows read): with none, `F` at `x*` only picks which averages are read from both sides. -/
+    against its sum's `F` at `x*`), whose sum or terminal carry is outside the needed set or whose
+    replayed scale (`ss`) is missing or not reached by any of the lookups. -/
 def ledFault (c : Cert) (ss : Scales) (outs : List String) : Option Rejection :=
   let needed := c.needed outs
   (List.range c.ops.length).findSome? fun j => match c.ops[j]?, c.leads.getD j none with

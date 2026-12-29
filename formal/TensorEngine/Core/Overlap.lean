@@ -30,7 +30,7 @@
    where the checker finds a table's init scale at the sum's forward scale at x* (`Cert.ledTied`). The Gram law is
    trusted like the others. For an additive stream, check the entire feedback path (`streamLead`),
    not just the first layer: the read may precede writes from earlier blocks. Check the share at
-   the depth-summed output (`ledFault`); fresh writes add nonnegative energy, so this covers every prefix.
+   the depth-summed output (`ledFault`): under orthogonality the full second moment bounds each prefix.
    With growing keys a fixed id space behind a single lookup suffices instead: group p by id.
    This does not settle the coherence flag. The position premise still needs all three counts
    width-free (`freeCounts`). -/
