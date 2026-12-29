@@ -10,9 +10,9 @@ import torch
 from experiments.precision_emulation import recursive_sum
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, PRODUCT_CHANGE_MOMENTS,
-                                       ROUTED_SELECTION, FIXED_ID_LAW, SWAMPING_AT_RMS_VALUES, TRAINED_GAIN_READING,
-                                       UNIFORM_GROWTH, Assumptions)
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, DISTINCT_POSITIONS, NORMALIZED_STREAM_TRANSPORT,
+                                       PRODUCT_CHANGE_MOMENTS, ROUTED_SELECTION, FIXED_ID_LAW, SWAMPING_AT_RMS_VALUES,
+                                       TRAINED_GAIN_READING, UNIFORM_GROWTH, Assumptions)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
@@ -931,7 +931,7 @@ def test_declared_lengths_and_gains():
       positions: K = B (uses, vocab fixed: any law held fixed, `FIXED_ID_LAW`), B seq (uses seq), B / n (vocab n:
       `UNIFORM_GROWTH`); terms independent
       over batch x P_eff >= K: gain K / 2. A position index: once per sequence, K = B whatever seq, independent
-      examples: B^1/2, nothing stated.
+      examples: B^1/2, on `DISTINCT_POSITIONS` where its rows grow with seq.
     - position_reduce over the seq positions of a graph input (no change): K = seq, independent at init
       (`INDEPENDENT_POSITIONS`): seq^1/2.
     - feature_reduce, the mean over n of h = W_in x: h is Theta(1) with a Theta(1) aligned change, so mean = n^-1 (h
@@ -973,7 +973,7 @@ def test_declared_lengths_and_gains():
     assert sums("lookup", "pos_embed") == {"row gradient": (b, b * half, ())}
     per_sequence = derived(_per_sequence_lookups())
     assert sums(None, "embed", per_sequence) == {"row gradient": (b + seq, (b + seq) * half, (FIXED_ID_LAW,))}
-    assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, ())}
+    assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, (DISTINCT_POSITIONS,))}
     growing_vocab = derived(lookup_mlp())
     assert sums(None, "embed", growing_vocab)["row gradient"] == (b - n, (b - n) * half, (UNIFORM_GROWTH,))
     routed_graph = derived(topk_moe(True))
