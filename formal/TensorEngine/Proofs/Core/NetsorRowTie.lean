@@ -481,8 +481,7 @@ theorem Prog.spine_chain (p : Prog) (j : ℕ) (h : p.spine j = true) : Chain p (
     rw [Prog.spine_eq hi] at h
     refine Chain.g hi (chainRow_of (fun k hk => ?_) (Bool.and_eq_true_iff.mp h).2)
     split_ifs at hk with hkj
-    · exact ih k hkj hk
-    · cases hk
+    exact ih k hkj hk
 
 theorem chainRow_sound {p : Prog} {e : Expr} (h : e.chainRow p.spine = true) : Chain p e :=
   chainRow_of p.spine_chain h
