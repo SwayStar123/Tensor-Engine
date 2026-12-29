@@ -480,6 +480,10 @@ def test_an_override_and_a_declared_zero_init_have_the_same_exactness(monkeypatc
         assert "W" in d.exempt and moved.exempt == d.exempt
         fresh = dataclasses.replace(moved, reads=None, exempt=None, attained_compared=None)
         assert fresh.lazy()["W"] == Mono.of(t=-1) and fresh.exempt == d.exempt
+        from tensor_engine import linting
+        assert fresh.delta["W"] == Mono() and fresh.own["W"] == Mono.of(t=-1)
+        own, = [item for item in linting._lazy(fresh.graph, fresh) if item.kind == "lazy" and "W" in item.params]
+        assert "own update" in own.reason and own.scaling == "own update t^-1 per step with budget 1"
         solve._decide_desiderata(moved.graph, moved)
         assert any(x.name == non_lazy_tensor("W").name and x.outcome is Decision.FAILED for x in moved.decided)
         evaluate, seen = solve._evaluated, []

@@ -581,6 +581,17 @@ def test_joint_witness_shortages_do_not_survive_rejection_of_the_whole_vector(mo
             raise ScaleTooComplex("probe limit")
         return evaluate(graph, scales, *args, **kwargs)
 
+    # A boundary sample is labelled like an axis, but its diagnostic still belongs to the joint trial.
+    couplings = solve._couplings
+    boundary = solve.ray_label({"positions": F(1), "width": F(0)})
+    assert boundary == "positions=1"
+
+    def sampled(*args, **kwargs):
+        result = couplings(*args, **kwargs)
+        kwargs["opened"].add(boundary)
+        return result
+
+    monkeypatch.setattr(solve, "_couplings", sampled)
     monkeypatch.setattr(solve, "_evaluated", capped)
     kept = derive()
     assert not kept.coupled and kept.open_rays == {"width=1"}

@@ -2916,8 +2916,8 @@ def nondegenerate_read(tensor: str, op: str, index: int | None, what: str) -> St
 
 def non_lazy_tensor(tensor: str) -> Stated:
     return per_op("non-lazy tensor", tensor,
-                  "Each listed tensor changes under its own parameters' updates at least as much as its budget "
-                  "requires; not derived here.")
+                  "Each listed tensor's total change reaches its init scale capped at 1. Where its own update "
+                  "is compared, that update times its budget also reaches this scale; not derived here.")
 
 
 @dataclass(frozen=True)

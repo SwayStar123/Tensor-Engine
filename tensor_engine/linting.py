@@ -314,33 +314,34 @@ def _fading_fix(op, depth) -> str:
 
 def _lazy(graph, derivation) -> list[Finding]:
     """Distinguish a proved shortfall from a missing or insufficient witness."""
-    by_change: dict[Mono, list[str]] = {}
-    lazy = derivation.lazy()
-    for tensor, change in lazy.items():
-        by_change.setdefault(change, []).append(tensor)
-    found = [Finding("lazy", nearest_params(graph, *tensors),
-                     f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
-                     "(init, at most 1)", f"changes like {change} per step",
-                     "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
-                     "so the desiderata can raise their change, or accept the lazy regime")
-             for change, tensors in by_change.items()]
-    # Report a shortage in either comparison even if the other has a full witness.
-    open_changes = {}
+    derivation._structure()
+    by_change, open_changes = {}, {}
     for tensor in derivation._learning():
         name = tensor.name
-        if name in lazy or derivation.delta[name] is None:
+        if derivation.delta[name] is None:
             continue
-        comparisons = tuple(derivation._change_bounds(name, reported=True))
-        # Wholly unwitnessed members with no attempted lower comparison are premises, not failures of
-        # a partial witness. A missing witness on an actual attained comparison is itself a finding.
-        if name not in derivation.attained_compared and all(w is None for _, _, w, _ in comparisons):
+        if short := next(derivation._change_shortages(name), None):
+            by_change.setdefault(short, []).append(name)
             continue
-        natural = derivation.forward[name].min(ONE)
-        for part, _, change, gain in comparisons:
-            if change is None or not natural.le(change + gain):
-                open_changes.setdefault((part, change, gain), []).append(name)
-                if change is None and part == "total":    # no change witnessed at all
-                    break
+        # A wholly unwitnessed member not compared as attained remains a premise. A partial witness,
+        # or the absence of a witness on an actual attained comparison, is a lint finding.
+        if (name not in derivation.attained_compared
+                and all(w is None for _, _, w, _ in derivation._change_bounds(name, reported=True))):
+            continue
+        for short in derivation._change_shortages(name, attained=True, reported=True):
+            open_changes.setdefault(short, []).append(name)
+            if short[1] is None and short[0] == "total":
+                break
+    found = []
+    for (part, change, gain), tensors in by_change.items():
+        total = part == "total"
+        what = "per-step change" if total else "budgeted own update"
+        scale = f"changes like {change} per step" if total else f"own update {change} per step with budget {gain}"
+        found.append(Finding("lazy", nearest_params(graph, *tensors),
+                             f"{', '.join(sorted(tensors))} do not learn: their {what} is below their scale "
+                             "(init, at most 1)", scale,
+                             "let the engine derive the fixed multipliers on their path (graph.scale, a residual's "
+                             "scale=None) so the desiderata can raise their change, or accept the lazy regime"))
     for (part, change, gain), tensors in open_changes.items():
         what = "no part of their per-step change is attained" if change is None and part == "total" else (
             f"the attained {part} change does not reach their scale")

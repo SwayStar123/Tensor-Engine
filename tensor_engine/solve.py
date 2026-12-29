@@ -592,7 +592,8 @@ class Derivation(DesiderataReport):
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
     open_rays: frozenset[str] = frozenset()  # failed witness searches where the order meets the upper bounds
-    axis_reports: frozenset[str] = frozenset()  # diagnostics to retain if the whole joint vector is rejected
+    # The actual axis diagnostics, not just their labels: joint boundary samples can have the same labels.
+    axis_reports: tuple[frozenset[str], tuple, tuple] = (frozenset(), (), ())
     desiderata_built: tuple[Desideratum, ...] = field(default=(), repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
@@ -796,15 +797,21 @@ class Derivation(DesiderataReport):
         bound below the target proves laziness. With ``attained`` also check the witness, to identify open rows.
         ``reported``: an `exempt` tensor's whole change alone (exemption waives the part's comparison, never a proved
         laziness). ``weights``: along that ray (axis -> rate), not on every axis."""
+        for _, change, _ in self._change_shortages(name, weights, attained, reported):
+            return (change,)
+        return ()
+
+    def _change_shortages(self, name, weights=None, attained=False, reported=False):
+        """One shortfall per comparison with the evidence and budget it actually used."""
         if self.delta[name] is None:
-            return ()   # a function of the inputs only: no parameter can change it
+            return    # a function of the inputs only: no parameter can change it
         natural = self.forward[name]
-        for _, upper, witness, gain in self._change_bounds(name, reported):
+        for part, upper, witness, gain in self._change_bounds(name, reported):
             for change in (upper, witness) if attained else (upper,):
                 if change is None or (not natural.min(ONE).le(change + gain) if weights is None
                                       else (change + gain).at(weights) < min(natural.at(weights), Fraction(0))):
-                    return (change,)
-        return ()
+                    yield part, change, gain
+                    break
 
     def _change_bounds(self, name, reported=False):
         """Bounds and gain for each independent non-lazy comparison. Only own updates have a depth budget."""
@@ -1782,8 +1789,10 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     """State each member that did not fail on the derivation and the rules its family moved. Failures are not premises.
     Every such member is stated, attained or open alike: an attained reading still relies on absorption being complete
     (`absorption`), so a member's premise depends on nothing but its own verdict."""
-    def resting(premise):
+    def resting(premise, parts=()):
         why = f"{premise.name}: open, rests on unwitnessed terms"
+        for part in parts:
+            why += "; unwitnessed total change" if part == "total" else "; unwitnessed own update"
         if d.bound.get(family):
             why += "; coefficient choices using this comparison assume its bound is attained"
         return replace(premise, reasons=(*premise.reasons, why))
@@ -1793,8 +1802,12 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
 
     for family in d.assumptions.desiderata:
         if family == "non_lazy":
-            members = [resting(non_lazy_tensor(t.name)) if d._lazy_change(t.name, attained=True)
-                       else non_lazy_tensor(t.name) for t in d._learning() if d.delta[t.name] is not None]
+            members = []
+            for t in d._learning():
+                if d.delta[t.name] is not None:
+                    premise = non_lazy_tensor(t.name)
+                    parts = [part for part, _, _ in d._change_shortages(t.name, attained=True)]
+                    members.append(resting(premise, parts) if parts else premise)
             failed = {non_lazy_tensor(t).name: t for t in d.lazy()}
             for op in graph.ops:
                 if op.attrs.get("silent"):
@@ -1822,12 +1835,6 @@ def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ..
         for item in primitives.of(op).decided(op, assumptions) + measurable.decided(op, facts, assumptions):
             reasons.setdefault((item.name, item.outcome), set()).add(item.reason)
     return tuple(Decided(name, outcome, "; ".join(sorted(why))) for (name, outcome), why in sorted(reasons.items()))
-
-
-def unattained_below(d: Derivation, name: str) -> bool:
-    """Whether the unattained part of ``name``'s change (`Derivation.unattained_delta`) is shown strictly below its
-    attained part on every axis either grows on (`_strictly_below`). This does not exclude ties on other rays."""
-    return uncancelled(d.attained_delta.get(name), d.unattained_delta.get(name))
 
 
 def uncancelled(attained, rest) -> bool:
@@ -5445,7 +5452,12 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         )
         derivation.issues[:0] = [f"parameter {name} does not reach the loss"
                                  for name in unstepped if name in unreached] + pruned
-    if not core_available() and UNAVAILABLE not in derivation.stated:   # its fallbacks answered in its place
+    return _disclosed(derivation)
+
+
+def _disclosed(derivation):
+    """The same fallback disclosure for a derived point and a direct evaluation."""
+    if not core_available() and UNAVAILABLE not in derivation.stated:
         derivation.stated += (UNAVAILABLE,)
     return derivation
 
@@ -5979,9 +5991,8 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
                                                   "the whole cone") for label, verdict in d.coupled.items()]
         d.coupled = {}
         d.ray_binding = []      # the joint solutions are discarded, including their diagnostics
-        d.open_rays &= d.axis_reports
-        d.desiderata_conflicts = {k: v for k, v in d.desiderata_conflicts.items() if k in d.axis_reports}
-        d.coupled_unmet = {k: v for k, v in d.coupled_unmet.items() if k in d.axis_reports}
+        d.open_rays, conflicts, unmet = d.axis_reports
+        d.desiderata_conflicts, d.coupled_unmet = dict(conflicts), dict(unmet)
         return
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
                  "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
@@ -7014,7 +7025,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         solution = request[6]
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()}, weights)
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
-    derivation.axis_reports = frozenset(ray_label({axis: Fraction(1)}) for axis in axes)
+    derivation.axis_reports = (derivation.open_rays, tuple(derivation.desiderata_conflicts.items()),
+                               tuple(derivation.coupled_unmet.items()))
     envelopes, sampled, unchecked, floated, face_readings = _couplings(
         graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
@@ -7976,6 +7988,7 @@ class _EvalContext(_Channels):
 MAX_STREAM_ITERATIONS = 200
 
 
+@_warning_without_core
 def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
              factors: dict[str, Mono] | None = None, unsettled: bool = False) -> Derivation:
     """Propagate concrete (sigma, mu) exponents through the graph and check every desideratum.
@@ -7988,7 +8001,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     (`Derivation.unsettled`, its rows the last iterate's: no prediction). It evaluates `Graph.executed`.
     """
     if refused := _excluded_derivation(graph, assumptions):
-        return refused
+        return _disclosed(refused)
     limits = _growth_limits(graph)
     graph = graph.executed()                # a stream start read after its block is its final stream
     # a parameter given no init scale is zero at init (as `_resolved` reads it): the evaluation's zero set, which the
@@ -8004,7 +8017,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation's
         _export_premises(d, d.gradient_sized, zero=zero)
     d.ray_limits = limits
-    return d
+    return _disclosed(d)
 
 
 def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono] | None,

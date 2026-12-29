@@ -1,7 +1,5 @@
-"""The desiderata the solver enforces beyond stability (`Assumptions.desiderata`, `solve.Desideratum`): nondegenerate reads
-(an input an op reads against an O(1) scale of its own has trained scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
-empty). They are lower bounds on a max of terms, so each is a disjunction over the terms; the solver binds them where the
-pure upstream-first order violates one, by case split, and keeps a solution only if it satisfies them exactly."""
+"""The desiderata beyond stability: witness rows can establish a solution; only the necessary system
+can establish infeasibility. An upper alternative without a sufficient witness leaves a stated obligation."""
 import copy
 import dataclasses
 import re
@@ -477,6 +475,12 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
         fallback = derive_for(g, ADAM, d.assumptions, init={"map": small})
     assert core.UNAVAILABLE in fallback.stated and _same_rules(d, fallback)
     assert fallback.unmet() == d.unmet() and _decisions(fallback) == _decisions(d)
+    with pytest.warns(solve.CoreUnavailableWarning):
+        point = evaluate(g, d.scales, d.assumptions)
+    assert point.stated.count(core.UNAVAILABLE) == 1
+    assert point.degenerate() == d.degenerate() and _decisions(point) == _decisions(d)
+    if gain == ONE:
+        assert stated in point.stated
 
 
 def test_an_uncapped_change_can_supply_a_necessary_alternative():
@@ -659,7 +663,8 @@ def test_an_inherited_change_cannot_witness_a_missing_own_update(monkeypatch):
     assert d.unattained_delta["W"] == ONE
     for premises in (d.stated, d.param_stated["W"]):
         assert any(p.name == UNCANCELLED and "W" in p.at for p in premises)
-    assert any(s.name == "non-lazy tensor at W" and "unwitnessed" in s.line for s in d.stated)
+    statement, = [s for s in d.stated if s.name == "non-lazy tensor at W"]
+    assert "unwitnessed own update" in statement.line and "unwitnessed total change" not in statement.line
 
 
 def test_a_block_budget_does_not_witness_the_whole_change():
@@ -673,7 +678,9 @@ def test_a_block_budget_does_not_witness_the_whole_change():
         assert name in gap.reason and d.forward[name] == d.delta[name] == ONE
         assert d.attained_delta[name] == d.attained_own[name] == -d._own_budget(name) == Mono.of(depth=-1)
         assert not d._lazy_change(name) and d._lazy_change(name, attained=True) == (Mono.of(depth=-1),)
-        assert any(p.name == solve.non_lazy_tensor(name).name and "unwitnessed" in p.line for p in d.stated)
+        statement, = [p for p in d.stated if p.name == solve.non_lazy_tensor(name).name]
+        assert "total change" in statement.statement and "own update" in statement.statement
+        assert "unwitnessed total change" in statement.line and "unwitnessed own update" not in statement.line
         assert name in d.uncancelled_non_lazy()
     # Additive biases are owned by the nearest scaling parameters, the two norm gains.
     for gain, bias in (("ln1", "b1"), ("ln2", "b2")):
@@ -682,7 +689,8 @@ def test_a_block_budget_does_not_witness_the_whole_change():
     same = Mono.of(depth=-1)
     tied = replace(d, attained_delta={**d.attained_delta, "ln1": ONE},
                    unattained_delta={**d.unattained_delta, "ln1": same})
-    assert solve.unattained_below(tied, "ln1") and "ln1" in tied.uncancelled_non_lazy()
+    assert solve.uncancelled(tied.attained_delta["ln1"], tied.unattained_delta["ln1"])
+    assert "ln1" in tied.uncancelled_non_lazy()
     below = replace(tied, unattained_delta={**tied.unattained_delta, "ln1": same * 2})
     # The smaller depth power still ties both witnesses along width alone.
     assert below.unattained_delta["ln1"].get("width") == below.attained_own["ln1"].get("width")

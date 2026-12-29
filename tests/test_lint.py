@@ -41,7 +41,7 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 def test_imposed_depth_scaling_conflicts_and_is_lazy():
     """alpha = 1/2 imposed on a deep transformer: stability makes non-laziness infeasible on the depth rays, so the
-    blocks do not learn (change L^-1/2 per step) and the softmax reads scores that vanish like L^-1/2; conflicts rank
+    blocks' own updates are L^-1/2 and the softmax reads scores that vanish like L^-1/2; conflicts rank
     above vanishing reads, which rank above lazy tensors."""
     found = lint(deep_transformer(branch_scale=Mono.of(depth=Fraction(-1, 2))), ADAM, sizes={"d_model": 16})
     kinds = [f.kind for f in found]
@@ -54,8 +54,14 @@ def test_imposed_depth_scaling_conflicts_and_is_lazy():
     (vanishing,) = [f for f in found if f.kind == "vanishing"]
     assert vanishing.reason == "softmax 'probs' reads its input 'scores' below its own O(1) scale"
     assert vanishing.scaling == "the read is L^(-1/2), vanishing on the ray depth=1"
-    (lazy,) = [f for f in found if f.kind == "lazy"]
-    assert lazy.scaling == "changes like L^(-1/2) per step" and {"W_up", "W_down", "W_v"} <= set(lazy.params)
+    # The stream passes a unit inherited change through the maps. Only their own updates are
+    # depth-limited. The softmax probabilities also have a small total change (their scores vanish).
+    lazy = {f.scaling: f for f in found if f.kind == "lazy"}
+    assert set(lazy) == {"changes like L^(-1/2) per step", "own update L^(-1/2) per step with budget 1"}
+    total = lazy["changes like L^(-1/2) per step"]
+    assert total.params == ("k_norm", "q_norm") and total.reason.startswith("probs ")
+    own = lazy["own update L^(-1/2) per step with budget 1"]
+    assert {"W_up", "W_down", "W_v"} <= set(own.params) and "own update" in own.reason
 
 
 def _fading(graph, **kwargs):
