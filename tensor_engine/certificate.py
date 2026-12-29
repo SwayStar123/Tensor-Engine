@@ -198,24 +198,29 @@ def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
     return fields
 
 
-def _fan_fields(op: Op, reads: dict[str, str] | None) -> dict[str, str]:
+def _fan_fields(op: Op, reads: dict[str, str] | None, graph, axes: str) -> dict[str, str]:
     """Bind storage dimensions before orientation, multiplication or projection onto a ray."""
     if op.param is None or not primitives.of(op).applies_matrix(op):
         return {}
-    return {"fanRows": core.fan_side(op.param.out_dims), "fanCols": core.fan_side(op.param.in_dims),
+    from .param_geometry import sequence_uses
+    count = graph.base_uses.get(op.output.name, 0) * graph.step_batch
+    return {"tokenCount": str(count or 0), "tokenPowers": core.family_powers(sequence_uses(op)), "familyAxes": axes,
+            "detached": str(int(bool(op.attrs.get("parameter_detached")))), "depthTied": str(int(op.param.depth_tied)),
+            "fanRows": core.fan_side(op.param.out_dims), "fanCols": core.fan_side(op.param.in_dims),
             "groups": str(len(op.param.group_dims)), "ball": str(int(op.param.ball is not None)),
             "pview": str(int(op.attrs.get("parameter_map") is not None)),
             "weightRead": "_" if reads is None else str(int(op.param.name in reads))}
 
 
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
-                zeros: dict[str, bool]) -> list[str]:
+                zeros: dict[str, bool], solve_axes=frozenset()) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
     op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
     its rank in `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each
     LP variable's kind and owner."""
     lines = []
+    axes = ",".join(map(token, sorted(graph.scaling_axes | solve_axes))) or "-"
     weight_reads = None if a.weight_reads is None else dict(a.weight_reads)
     rank = {id(op): k for k, op in enumerate(graph.canonical_ops())}
     maps, mapped = stream_maps(graph), graph.fixed_inits
@@ -242,7 +247,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                         live="1" if op.output.name in live_uses else "0")),
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "law": _law(op, zero_params), **_fan_fields(op, weight_reads),
+                "law": _law(op, zero_params), **_fan_fields(op, weight_reads, graph, axes),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
                 "ord": str(rank[id(op)]),
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",
@@ -484,7 +489,7 @@ def emit(run: Callable, optimizer=None) -> tuple[object, list[Emitted]]:
             axis = lex.axis if isinstance(lex.axis, str) else "ray"
             weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-            lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
+            lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros, derivation.solve_axes)
             lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                       f"assume {_assume(derivation.assumptions, enc)}",
                       *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]

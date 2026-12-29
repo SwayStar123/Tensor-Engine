@@ -85,6 +85,47 @@ def Fans.grows (f : Fans) (weights : Exp) : Bool :=
   Exp.one.le weights && Exp.one.le f.out && Exp.one.le f.inp &&
     f.inp.axes.any fun x => 0 < f.inp.get x && 0 < weights.get x
 
+/-- Q at the base batch, and unprojected powers of its sequence count.
+    The log enclosure uses the integer part of log₂(3Q / 10⁻⁶). -/
+structure Tokens where
+  count : Nat
+  powers : Exp
+  axes : List String
+
+def Tokens.bits (t : Tokens) : Nat := (3000000 * t.count).log2
+
+def Tokens.lower (t : Tokens) : Rat := t.bits * (693 / 1000 : Rat)
+
+def Tokens.upper (t : Tokens) : Rat := (t.bits + 1 : Rat) * (694 / 1000)
+
+/-- 2√(U/n) + 2U/n < 1, tested without square roots. -/
+def margin (n : Nat) (u : Rat) : Bool :=
+  let d : Rat := n
+  2*u < d && 4*d*u < (d - 2*u)*(d - 2*u)
+
+/-- Nonshrinking individual extents, bounded aspect, both fans growing
+    on every ray, and the log count increasing no faster than either fan. -/
+def Tokens.accept (t : Tokens) (d : Family) : Bool :=
+  let f := d.fans
+  0 < t.count && 1 ≤ t.upper && d.nonshrinking && f.out.le f.inp &&
+    d.covers t.axes && t.axes.all (fun a => 0 < f.out.get a) &&
+    t.powers.le (f.out.smul t.lower) && t.powers.le (f.inp.smul t.lower) &&
+    margin f.cols t.upper && margin f.rows t.upper
+
+def tokenFamily (count seq : String) (axes : List String) : Option Tokens := do
+  let ps ← (Protocol.parseMono seq).toOption
+  let powers ← ps.mapM fun (a,p) => do pure (← (Protocol.pctDecode a).toOption, p)
+  return ⟨← count.toNat?, powers, ← axes.mapM fun a => (Protocol.pctDecode a).toOption⟩
+
+def tokenReply (rows cols count seq : String) (axes : List String) : Bool :=
+  match side rows, side cols, tokenFamily count seq axes with
+  | some a, some b, some t => t.accept ⟨a,b⟩
+  | _, _, _ => false
+
+def tokens (g : GOp) : Option Tokens :=
+  tokenFamily (Protocol.str g.fields "tokenCount") (Protocol.str g.fields "tokenPowers")
+    ((Protocol.str g.fields "familyAxes").splitOn ",")
+
 /-- Only the random matrix term of a backward edge. No patch scatter,
     grouped reduction, value map or in-place renormalisation. -/
 def eligible (c : Cert) (g : GOp) (pass : Pass) : Bool :=
@@ -97,6 +138,30 @@ def eligible (c : Cert) (g : GOp) (pass : Pass) : Bool :=
 def bandClaim : String := "tall_backward_scale"
 
 def randomProduct (cl : String) : Bool := Generated.rests.contains (cl, bwdPremise)
+
+/-- A whole fresh projection: no parameter sharing, kept coordinates,
+    detached use, parameter map, patch scatter, or compact feedback. -/
+def tokenEligible (c : Cert) (j : Nat) (g : GOp) (pass : Pass) : Bool :=
+  pass == .backward && !c.premised g.out bwdPremise && c.streams.isEmpty &&
+    c.tokenSites.getD j false && c.indep.getD j false && g.ins.length == 1 &&
+    g.param.isSome && g.draw && !g.mapped && Protocol.str g.fields "law" == "gaussian" &&
+    Protocol.str g.fields "kernel" == "_" &&
+    (["groups", "ball", "pview", "weightRead", "detached", "depthTied", "transpose"].all fun s =>
+      g.fields.lookup s == some "0") &&
+    (match g.overlap.roles with
+     | [some (.map axes kept)] => !axes.isEmpty && !kept.isEmpty && kept.all Option.isNone
+     | _ => false) &&
+    (family g).any fun d => d.fans.grows c.weights && d.fans.matchesRay c g &&
+      (tokens g).any fun t => t.accept d && c.weights.axes.all t.axes.contains
+
+def tokenClaim : String := "per_token_step0_backward"
+
+/-- Substitute only the initial product law. The pre-substitution list
+    still supplies every training obligation to trainedRests. -/
+def tokenReading (c : Cert) (j : Nat) (pass : Pass) (claims : List String) : List String :=
+  if claims.any randomProduct && (c.ops[j]?).any (tokenEligible c j · pass) then
+    claims.map fun cl => if randomProduct cl then tokenClaim else cl
+  else claims
 
 def trainedPremise : String := "trained random backward independence"
 

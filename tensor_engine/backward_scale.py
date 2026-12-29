@@ -139,7 +139,7 @@ def _queries(ops, geometry, per_step: int | None, snapshots: int | None, read: s
     return per_step * snapshots
 
 
-def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, float] | str:
+def _per_token(graph, ops, training: bool, tokens: int | None, axes) -> tuple[float, float] | str:
     """(the base build's eps, `PER_TOKEN_STEP0_BACKWARD.evaluate`; `_family_eps`, its bound at every build from the base
     up) where the source's backward at init (not ``training``) is inside the claim's hypotheses, else why not: its
     Gaussian draw read through products (`_refusal`), one use, not depth-tied or detached, reading each token's input
@@ -180,16 +180,19 @@ def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, f
     (k, out), (d, inp) = oriented(op, True)
     delta = PER_TOKEN_STEP0_BACKWARD.value("delta")
     u = per_token_u(tokens, delta)
-    if (why := _outgrown(op, u, out, inp)) is not None:
-        return why
-    eps = float(PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=d, n_out=k, tokens=tokens, delta=delta))
+    from .param_geometry import sequence_uses
     family = _family_eps(u, d, k)
-    if family >= 1:
-        return (f"eps = {family:.2f} >= 1 from the base build up (n_in = {d}, Q = {tokens}): the band bounds nothing "
-                "there")
+    if not core.token_band(*_sides(op, True), tokens, sequence_uses(op), axes):
+        # Explain a refusal; the floating-point figures never grant a band.
+        if (why := _outgrown(op, u, out, inp)) is not None:
+            return why
+        if family >= 1:
+            return (f"eps = {family:.2f} >= 1 from the base build up (n_in = {d}, Q = {tokens}): the band bounds "
+                    "nothing there")
+        return "the token band lacks a certified margin or growing fans on every scaling ray"
     if not separable(graph, op.output.name):
         return "an op downstream reads a tensor it reaches off its own token (`separable.separable`)"
-    return eps, family
+    return float(PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=d, n_out=k, tokens=tokens, delta=delta)), family
 
 
 def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
@@ -321,7 +324,7 @@ def _budgets(graph, snapshots, reads, training, solve_axes) -> dict[str, Budget]
             out.update({op.output.name: Budget(False, str(error)) for op in ops})
             continue
         queries = _queries(ops, geometry[name], per_step, snapshots, read(name), graph.params[name].depth_tied)
-        per_token = partial(_per_token, graph, ops, training, per_step)
+        per_token = partial(_per_token, graph, ops, training, per_step, axes)
         out.update({op.output.name: (Budget(False, f"{name}: its fans at the base build are unknown")
                                      if oriented(op, True) is None else
                                      _budget(op, axes, queries, per_step, per_token))
@@ -338,16 +341,16 @@ def reading(regime: Stated, use: str | None, certified: dict[str, Budget]) -> St
 
 def decided(graph, assumptions, *, solve_axes=frozenset()) -> tuple[Decided, ...]:
     """Both scales' certificates of the uses whose input depends on a trained parameter, one per outcome (undecided:
-    their regime stays stated); a derived one is at every use either scale certifies, where `reading` may swap its
+    their regime stays stated); each scope contains the uses that scale certifies: a step-0 band never swaps a training
     regime."""
     from .provenance import trainable_upstream
     upstream = trainable_upstream(graph)
     read = {op.output.name for op in graph.ops if op.param is not None and upstream[op.inputs[0].name]}
     found = {scale: budgets(graph, replace(assumptions, gradient_scale=scale), solve_axes=solve_axes)
              for scale in REGIMES}
-    swapped = tuple(sorted({use for b in found.values() for use, budget in b.items() if budget.certified}))
     out = []
     for scale, regime in REGIMES.items():
+        swapped = tuple(sorted(use for use, budget in found[scale].items() if budget.certified))
         for outcome, certified in ((Decision.DERIVED, True), (Decision.UNDECIDED, False)):
             if reasons := list(dict.fromkeys(b.reason for use, b in found[scale].items()
                                              if use in read and b.certified == certified)):

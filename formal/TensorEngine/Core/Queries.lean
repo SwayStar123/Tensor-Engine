@@ -148,6 +148,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.ParamUse.outer"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
    ("spectral", ["TensorEngine.Core.Cert.Spectral.classify_sound"]),
+   ("spectral-token", ["TensorEngine.Core.Cert.Spectral.tokenReply_sound"]),
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
@@ -239,6 +240,10 @@ def query (request : String) : Except String String :=
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail
     | some "param.support" => ParamUse.run.run' tokens.tail
+    | some "spectral-token" => match tokens.tail with
+      | rows :: cols :: count :: seq :: axes =>
+        .ok (toString (Cert.Spectral.tokenReply rows cols count seq axes))
+      | _ => .error "expected two matrix sides and a token count family"
     | some "spectral" => match tokens.tail with
       | rows :: cols :: axes => Cert.Spectral.reply rows cols axes
       | _ => .error "expected two matrix sides"

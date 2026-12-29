@@ -364,16 +364,14 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
                "(`TransposeBounds.per_token_witness`): every hypothesis discharged at n_out = 10923, n_in = 4096, Q = "
                "2^18 inputs h_q(theta) = (1 + q / 4096 + theta^2) e_{q mod 4096} spanning R^4096 and reading the theta "
                "~ N(0, 1) that g_q = (z_i^3 + q theta)_i also reads (nonconstant in z and theta), failure <= 10^-6 < "
-               "1. Not formalised: that the engine's traced graph meets the hypotheses (a Gaussian source used once, "
-               "every h_q independent of it, decided by `backward_scale._per_token`; a token-separable downstream, "
-               "decided in the verified core, `Core/Separable.lean`, from the primitives' index maps; each loss term "
-               "a function of its own token's boundary entry, premised from the declared per-entry laws "
-               "`objectives.LAWS`, a supplied cotangent law refused); that the family eps from the base build "
-               "(`backward_scale._family_eps`) bounds `evaluate` at every larger build while ln(3Q / delta) / n is "
-               "nonincreasing and n_in does not shrink (a hand argument, tested numerically); and floating-point "
-               "rounding."),
+               "1. For a checked token-local suffix, Core.Token proves locality of the real term evaluator and "
+               "of the partial derivatives of sums of per-token losses. Core.Cert.Spectral supplies the three "
+               "inequalities under a monomial envelope and, separately, eventually on every covered growing "
+               "ray at polynomial token counts with the declared limiting fan sizes. The exact rounded display "
+               "of eps, the trace and gradient semantics, measurability and independent draw law remain external."),
     terms=(),
     constants=(("eps", Fraction(177, 1000)), ("delta", Fraction(1, 1000000))),
+    rests=(GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES, PRODUCT_SCALE_COEFFICIENT),
     evaluator=_per_token_eps,
     facts={"any_token_count": _PER_TOKEN_BAND},
     bounds=Bounds.EXACT,

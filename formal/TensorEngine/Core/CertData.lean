@@ -18,6 +18,7 @@ import TensorEngine.Core.Selection
 import TensorEngine.Core.Sums
 import TensorEngine.Core.SliceParity
 import TensorEngine.Core.TermEvalApi
+import TensorEngine.Core.Token
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen
 import TensorEngine.Rules.Step
@@ -91,6 +92,9 @@ structure GOp where
   fields : Protocol.Fields
 deriving BEq
 
+def GOp.tokenOp (g : GOp) : Token.Op :=
+  ⟨g.out, g.ins, g.param, g.loss, Protocol.str g.fields "lossLaw", Protocol.str g.fields "vt"⟩
+
 structure Call where
   op : Nat
   fn : String
@@ -155,6 +159,7 @@ structure Cert where
   stepStated : List (String × String) := []   -- (premise, parameter): a rendered rule's, for its step coefficients only
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
+  tokenSites : Array Bool := #[]           -- single-use products in a token-local suffix
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   limit : Limit := {}                     -- the ops whose init forward rows the master theorem reads (`withLimit`)
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
@@ -1200,7 +1205,8 @@ def parse (text : String) : Except String Cert := do
   let freeCounts := Overlap.freeCounts (c.ops.map (·.overlapOp c))
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
   let meanZero := DepthTie.decide (c.ops.map (·.node c)) c.streams
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, leads, freeCounts
+  let tokenSites := if c.streams.isEmpty then (Token.flags (c.ops.map GOp.tokenOp)).toArray else #[]
+  pure { c with tokenSites, lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, leads, freeCounts
                 product, meanZero }
 
 end TensorEngine.Core.Cert

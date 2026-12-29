@@ -382,7 +382,7 @@ def termMomentRests (c : Cert) (kind direction : String) (claims : List String) 
     moments bind at every count (`termMomentRests`). Training adds its own random-product law. -/
 def gradientRests (c : Cert) (j : Nat) (pass : Pass) (direction : String) (env : Env) (claims : List String) :
     List (String × String) :=
-  let base := (restsOn c j pass claims).filter fun (claim, premise) =>
+  let base := (restsOn c j pass (Spectral.tokenReading c j pass claims)).filter fun (claim, premise) =>
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]

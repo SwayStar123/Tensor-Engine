@@ -128,13 +128,16 @@ def ask(text: str) -> str:
     return decode_reply(text, request(text))
 
 
+def family_powers(size) -> str:
+    """An unprojected scaling monomial on the certificate wire."""
+    from .rulecheck_fields import token
+    return ",".join(f"{token(axis)}:{power}" for axis, power in size.powers) or "1"
+
+
 def fan_side(dims) -> str:
     """One matrix side: extent count, then each size and unprojected powers (zero size: unknown)."""
-    from .rulecheck_fields import token
-
     def extent(dim):
-        powers = ",".join(f"{token(axis)}:{power}" for axis, power in dim.size.powers) or "1"
-        return f"{dim.base_size or 0}~{powers}"
+        return f"{dim.base_size or 0}~{family_powers(dim.size)}"
     return ";".join([str(len(dims)), *map(extent, dims)])
 
 
@@ -149,6 +152,15 @@ def spectral(rows, cols, axes) -> str | None:
     if reply not in {"tall", "partial", "other", "invalid"}:
         raise CoreError(f"unrecognized spectral reply: {reply!r}")
     return reply
+
+
+def token_band(rows, cols, count, sequence, axes) -> bool:
+    """Does the initial token bound cover this complete matrix family?"""
+    from .rulecheck_fields import token
+    if not available():
+        return False
+    scope = " ".join(map(token, axes))
+    return _truth(ask(f"spectral-token {fan_side(rows)} {fan_side(cols)} {count} {family_powers(sequence)} {scope}"))
 
 
 def equivalent(a: str, b: str) -> bool:
