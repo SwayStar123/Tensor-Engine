@@ -86,10 +86,8 @@ def _centred_single(op, shape=None) -> bool:
 
 def _eps(op, ctx=None) -> float:
     """The executed eps: the dtype's machine eps where it is the default (the traced dtype's without ``ctx``)."""
-    if op.attrs.get("default_eps") and ctx is not None:
-        return machine_epsilon(ctx)
-    eps = op.attrs["eps"]
-    return eps if callable(eps) else real_literal(eps, f"{op.output.name}.eps")
+    return machine_epsilon(ctx) if op.attrs.get("default_eps") and ctx is not None else float(
+        real_literal(op.attrs["eps"], f"{op.output.name}.eps"))
 
 
 def clamp_error(n: int, ms: float, floor: float) -> tuple[float, float]:
@@ -274,11 +272,11 @@ class Norm(Primitive):
         source, = op.inputs
         y, over, entries, centres = _projection(source, reduction, channel, kind, op.output.name)
         labels = y.labels
-        eps = term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op))
+        eps = term.Const((), radial.epsilon(op))
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y),
                           "mean square", reduction.groups, statistic=reduction)
         if op.attrs.get("clamp"):
-            y = term.co("div", y, term.co("clamp", term.co("sqrt0", square), attr=_eps(op)))
+            y = term.co("div", y, term.co("clamp", term.co("sqrt0", square), attr=eps.value))
         else:
             y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)))
         if op.param is not None:
@@ -958,7 +956,7 @@ def radial_share(op, x, eps):
         if kind == "layer":
             a = a - a.mean(axes, keepdim=True)
         ms = a.pow(2).sum(axes, keepdim=True) if kind == "l2" else a.pow(2).mean(axes, keepdim=True)
-        return eps / (ms + eps)
+        return float(eps) / (ms + float(eps))
     return per_group(x, dims, reduction.split(x.dim()), share)
 
 
@@ -991,7 +989,7 @@ def _normalise(op, x, w, ctx, eps=None):
                 or order[-width:] != reduction.extents or x.dim() < width):
             raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {rank}, "
                              f"got {x.dim()}")
-    out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=float(_eps(op, ctx)) if eps is None else eps,
+    out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else float(eps),
                          kind=op.attrs["norm_kind"], clamp=op.attrs.get("clamp", False),
                          channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim()))
     gain = op.attrs.get("constant_gain")            # absent for a unit gain (`norm`): no multiply by 1

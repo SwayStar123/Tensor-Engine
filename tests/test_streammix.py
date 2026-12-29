@@ -266,6 +266,41 @@ def test_a_standalone_floor_must_survive_conversion_to_the_kernel_argument(kind)
         of(op).run(op, [row], None, None)
 
 
+def test_fixed_width_fraction_components_are_normalized_at_each_literal_boundary():
+    from tensor_engine.defn import alternating, laws
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    x = g.input("x", (n, n), encoding="dense")
+    third = Fraction(np.int64(1), np.int64(3))
+    table = g.offset(x, "shift", table="T", table_value=[[third]]).producer
+    proj = g.sinkhorn(x, n, n, "B", eps=third).producer
+    norm = g.norm(x, "rms", gain=False, eps=third).producer
+    for value in (table.attrs["table_value"][0][0], alternating.read(of(proj), proj).eps,
+                  laws.radial(of(norm).defn(norm).out).floor.value):
+        assert value == Fraction(1, 3) and type(value.numerator) is type(value.denominator) is int
+
+
+def test_a_live_extended_floor_binds_exactly():
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    op = g.norm(g.input("x", n, encoding="dense"), "rms", gain=False).producer
+    op.attrs["eps"] = np.longdouble("0.25")
+    assert rules.forward(op, [ONE], None, _Ctx(Assumptions())) == [ONE]
+
+
+def test_held_floor_and_radial_share_use_the_executable_value():
+    from tensor_engine.primitives.norm import _eps, _normalise, _share
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    op = g.norm(g.input("x", n, encoding="dense"), "rms", gain=False, eps=np.longdouble("0.25")).producer
+    row = torch.ones(1, 1, 2, dtype=torch.float64)
+    eps = _eps(op)
+    assert torch.equal(_normalise(op, row, None, None, eps), torch.rsqrt(row + 0.25))
+    assert torch.equal(_share(op, eps)(row), torch.full((1, 1, 1), 0.2, dtype=row.dtype))
+
+
 def test_duplicate_affine_operand_refuses_at_the_owner():
     from tensor_engine.defn import fold
 

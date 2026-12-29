@@ -9,6 +9,7 @@ from fractions import Fraction
 from typing import Annotated
 
 from .. import affine_lineage, measurable, provenance
+from .._scalar import real_literal
 from ..checks import Record
 from ..graph import Count, Dim, Graph, Reduction, exact_count
 
@@ -52,8 +53,13 @@ def matches(variant, parts_):
             and (variant is None or variant == parts_[1]))
 
 
-def applies(op, parts_):
+def epsilon(op):
     from .scalar import machine_epsilon
+    eps = machine_epsilon if op.attrs.get("default_eps") else op.attrs["eps"]
+    return eps if callable(eps) else real_literal(eps, f"{op.output.name}.eps")
+
+
+def applies(op, parts_):
     x, _, square, gain, constant, floor, clamp = parts_
     reduction = op.attrs["over"]
     first = {l: sum(m.width or 1 for m in x.labels[:k]) for k, l in enumerate(x.labels)}
@@ -63,8 +69,7 @@ def applies(op, parts_):
             and axes == reduction.executed(sum(l.width or 1 for l in x.labels))
             and all(l in first for l in square.over) and sum((l.terms for l in square.over), ONE) == reduction.size
             and bool(op.attrs.get("clamp")) == clamp
-            and (floor if clamp else floor.value) == (
-                machine_epsilon if op.attrs.get("default_eps") else op.attrs["eps"])
+            and (floor if clamp else floor.value) == epsilon(op)
             and (None if constant is None else constant.value) == op.attrs.get("constant_gain"))
 
 

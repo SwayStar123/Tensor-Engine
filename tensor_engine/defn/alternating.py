@@ -238,7 +238,7 @@ def mixing_bound(projection, source, composition_depth):
     text = ("Under bounded logits and 4 exp(8H) eps <= 1, entries are uniformly Theta(1/n), deviations contract "
             "geometrically, and SINKHORN_EXECUTED's defect-sensitivity bound makes the column-defect variation "
             "eps times an iters-fixed function of the logit change "
-            f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
+            f"(iters={iters}, eps={float(eps):g}; {reading}; SINKHORN_EXECUTED)")
     retention = None if rows.base_size is None else functools.partial(mean_retention, rows.base_size, eps, iters)
     if scale is None:
         stated = Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
@@ -256,14 +256,14 @@ def _leakage(rows, iters, eps, scale) -> Stated:
     every logit (SINKHORN_LEAKAGE) and SINKHORN_STACK_SUP gives the write-free collapse (the "only if"); the
     leading-order reading with disagreement is not proved."""
     n = rows.base_size
-    bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
+    bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{float(1 - eps / (n * (1 + n * eps) + eps)):.12g}"
     cap = bound if iters == 1 else "1/(1 + eps/n + eps^2) (SINKHORN_LEAKAGE)"
     bounds = "" if iters == 1 else f"; at most {bound} for every iters"
     size = "" if n is None else f", n={n}"
     text = (f"under bounded sinkhorn logits, per block the consensus of identical copies (a copy-constant stream; "
             f"with disagreement at leading order) keeps between 1 - eps/(m+eps) and "
             f"{cap} (m >= 1/(4 exp(8H)) the pre-final column-sum floor, SINKHORN_EXECUTED; iters={iters}, "
-            f"eps={eps:g}{size}{bounds}), ~ 1 - eps near a doubly stochastic mixing (m ~ 1). Over L blocks the "
+            f"eps={float(eps):g}{size}{bounds}), ~ 1 - eps near a doubly stochastic mixing (m ~ 1). Over L blocks the "
             "loss is <= eta if 4 exp(8H) L eps <= eta (L eps <= eta at m ~ 1) and only if cap^L >= 1 - eta")
     if scale.powers:
         tail = "; the transfer keeps eps times the composed depth fixed: the loss is a fixed factor, not vanishing"

@@ -36,9 +36,7 @@ def added_input(out):
 
 def added(out):
     """The fixed leaf added to an input, if any."""
-    if pair := added_input(out):
-        return pair[0]
-    return None
+    return pair[0] if (pair := added_input(out)) else None
 
 
 def projected_affine(tensor):
@@ -48,8 +46,7 @@ def projected_affine(tensor):
     from . import bounds, slots
     if not core.available():
         return None
-    sources = table(projected_affine)
-    path = []
+    sources, path = table(projected_affine), []
     while tensor not in sources:
         op = tensor.producer
         if op is None or op.output is not tensor or not op.inputs or not (d := term_for(of(op), op)):
