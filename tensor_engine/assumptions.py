@@ -3538,11 +3538,11 @@ NEAR_IDENTITY_SKIP = Stated(
 
 ORTHOGONAL_BLOCK_DEVIATIONS = Stated(
     "orthogonal block deviations",
-    "a stream's copy deviation under mixings without a consensus contraction (a near-identity mixing) keeps every "
-    "block's added deviation, transported by the later blocks' mixings; its init part takes them pairwise orthogonal "
-    "across blocks (claims.HYPER_DEVIATION_SUM) where each is odd in its own block's draws (checked from structure, "
-    "`Primitive.block_deviations_odd`; else read coherent), which the later blocks also read through the stream "
-    "(assumed away, as the mixings' dependence on the writes is)")
+    "At init under near-identity mixing, for untied blocks passing `roles.centered_additions` we assume that "
+    "given earlier blocks the learned perturbation has zero mean and a law-preserving local flip gives the "
+    "recorded parities making the write times the branch odd. We also assume pairwise orthogonality across "
+    "blocks of the actual added copy deviations after transport, despite within-block reuse and possible "
+    "dependence of later mixings on earlier writes (claims.HYPER_DEVIATION_SUM); otherwise we sum coherently.")
 
 FORCING_ALONG_THE_MEAN = Stated(
     "forcing along the mean",

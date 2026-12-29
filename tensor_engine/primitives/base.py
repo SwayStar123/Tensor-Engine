@@ -1725,12 +1725,6 @@ class Primitive:
                 return frozenset({feature_labels(op.output, d.out.labels).index(axis)})
         return frozenset()
 
-    def block_deviations_odd(self, op: Op, graph: Graph) -> bool:
-        """For a stream update with a `fold.kept_count`: whether each block's added copy deviation at init is odd in a
-        draw of the block's own (mean zero given the earlier blocks), so the blocks' add orthogonally
-        (claims.HYPER_DEVIATION_SUM). Top: False, they add coherently."""
-        return False
-
     def mean_drift(self, op: Op, fwd: dict, change: dict, factor, a) -> tuple[Mono, Mono | None]:
         """For a stream update whose deviation rule hands back a part along the copies' mean (`Channel.RESCALING`):
         the drift of that mean over the later blocks relative to it, at init and in training (None: no change), which

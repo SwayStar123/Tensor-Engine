@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
+from .checks import Passed
 from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
@@ -335,6 +336,27 @@ def write_means(graph: Graph, op: Op, buffers_differ: bool = False) -> dict[int,
         return None
     block = blocks(graph).get(Graph.stream_of(op.output).name)
     return None if block is None or op not in block.updates else _block_means(graph, block, buffers_differ)
+
+
+def centered_additions(graph: Graph, op: Op, transport) -> Passed:
+    """Eligibility for stated orthogonality, not a proof of centering after transport or within-block reuse."""
+    from . import core, provenance
+    if not core.available() or transport is None or transport.product.learned is None:
+        return False
+    learned = transport.product.learned
+    c, = transport.coefficients
+    b, = transport.subjects
+
+    def compute():
+        block = blocks(graph).get(Graph.stream_of(op.output).name)
+        means = write_means(graph, op)
+        if block is None or means is None or means.get(id(learned)) != ZERO_MEAN:
+            return False
+        local, _ = local_draws(graph, block)
+        parity = provenance.init_provenance(graph).parity
+        return provenance.opposite_in(parity[op.inputs[c].name], parity[op.inputs[b].name], local)
+
+    return provenance.cached(("centered additions", id(op), id(learned), c, b), graph, compute)
 
 
 def buffered_parts(graph: Graph) -> list[str]:

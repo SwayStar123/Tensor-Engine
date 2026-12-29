@@ -210,22 +210,6 @@ class HyperResidual(Primitive):
                          near_identity=isinstance(port.evidence, fold.Summable), mixing_port=port,
                          mixing_bound=_obligations(product, stream), doubly_stochastic=product.doubly_stochastic)
 
-    def block_deviations_odd(self, op, graph):
-        """A block adds its learned mixing part D's deviation on the incoming streams (which read none of its draws)
-        and its write's on the branch: odd in its own draws where D is mean zero given the earlier blocks
-        (`roles.write_means`) and the write times the branch is odd in one of its sign-symmetric draws."""
-        from .. import roles
-        from ..provenance import init_provenance, odd_sources
-        block = roles.blocks(graph).get(Graph.stream_of(op.output).name)
-        means = roles.write_means(graph, op)
-        if not op.attrs.get("near_identity") or block is None or means is None:
-            return False
-        local, _ = roles.local_draws(graph, block)
-        parity = init_provenance(graph).parity
-        write, branch = op.inputs[2:]
-        return (means.get(id(op.inputs[1].producer.inputs[0])) == roles.ZERO_MEAN
-                and bool(local & set(odd_sources(parity[write.name], parity[branch.name]))))
-
     def mean_drift(self, op, fwd, change, factor, a):
         """At init the writes summed coherently over the depth relative to the stream (an upper bound whatever part of
         them is identical in every block); in training the stream's change relative to it."""

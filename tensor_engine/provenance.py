@@ -851,15 +851,25 @@ PRETRAINED_SOURCES = Stated(
     "and an alignment with its own inputs) does not determine")
 
 
+def opposite_in(a: Parity, b: Parity, local: set[str] | None = None) -> bool:
+    """Restrict the candidate flips, never the seen sets: a mixed occurrence also blocks a flip."""
+    from .defn.init import ask
+    if not core.available():
+        return False
+
+    def candidates(p):
+        return (k for k in p.odd_keys() if local is None or k in local)
+
+    return ask("opposite " + _source_lists(candidates(a), a, candidates(b), b)) == "1"
+
+
 def distinct_uses(p: lineage.Piece, q: lineage.Piece) -> bool:
     """Whether two pieces read independent uses of one matrix: in the width limit its Gaussian products W x and W y
     with E[x y] = 0 there (an odd product, `source`) are independent; over a fixed summed side or of a pretrained
     matrix (``via`` None) they stay dependent (E[(w.x)^2 (w.y)^2] carries (x.y)^2; its rows are not independent)."""
-    from .defn.init import ask
-    if not core.available() or p.via is None or q.via is None:
+    if p.via is None or q.via is None:
         return False
-    a, b = Parity.of(dict(p.via)), Parity.of(dict(q.via))
-    return ask("opposite " + _source_lists(a.odd_keys(), a, b.odd_keys(), b)) == "1"
+    return opposite_in(Parity.of(dict(p.via)), Parity.of(dict(q.via)))
 
 
 def met_sources(a: Tensor, b: Tensor, la: dict, lb: dict) -> list[str]:

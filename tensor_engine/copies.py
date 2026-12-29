@@ -610,13 +610,13 @@ def kept_over_depth(graph: Graph, op: Op, axis: str, init_terms: list, trained_t
                     a) -> tuple[list, list]:
     """A stream update's added deviation terms, each block's (its run without the incoming stream's deviation), kept
     over its `fold.kept_count` blocks (O(1) so far at its block's earliest layer, as `rulelang` reads a
-    stream op's depth): the init part's orthogonal across blocks (claims.HYPER_DEVIATION_SUM) where each block's is odd
-    in its own draws (`Primitive.block_deviations_odd`) and the blocks are not one (`rules.stream_depth_tied`), else
-    coherent; the trained part's as `rules.depth_coherence` reads the deviation channel's."""
+    stream op's depth). Untied blocks passing the centering screen assume orthogonality at init
+    (claims.HYPER_DEVIATION_SUM); otherwise add coherently. Training uses the deviation channel's coherence."""
+    from . import roles
     depth = ONE if vocabulary.earliest(op, op.output, a) else fold.kept_count(op, axis)
     gain = rules.aligned_gain(depth, rules.depth_coherence(Channel.DEVIATION, op, a))
-    odd = not rules.stream_depth_tied(op, a) and of(op).block_deviations_odd(op, graph)
-    init = ([e for t in init_terms for e in HYPER_DEVIATION_SUM.exponent(depth=depth, deviation=t)] if odd else
+    orthogonal = not rules.stream_depth_tied(op, a) and roles.centered_additions(graph, op, fold.transport(op))
+    init = ([e for t in init_terms for e in HYPER_DEVIATION_SUM.exponent(depth=depth, deviation=t)] if orthogonal else
             [t + depth for t in init_terms])
     return init, [t + gain for t in trained_terms]
 
