@@ -147,10 +147,20 @@ def opProgram (text : String) : Except String ((Program × Bool × Bool) × Labe
   guarded.run' (Protocol.tokens text)
 
 def productDomain : Parser String := do
-  let prec ← precision
   let p ← program
-  if !(← get).isEmpty then throw "trailing input"
-  return bit (Powers.domain prec p.nodes)
+  let masked ← flag
+  let empty ← flag
+  let inputs ← boundedList (do
+    match ← token with
+    | "r" => return Powers.Domain.real
+    | "m" => return Powers.Domain.masked
+    | "?" => return Powers.Domain.unknown
+    | _ => throw "invalid scalar domain")
+  if !(← get).isEmpty || inputs.length != p.arity then throw "invalid domain inputs"
+  return match Powers.domain inputs.toArray p masked empty with
+    | .real => "r"
+    | .masked => "m"
+    | .unknown => "?"
 
 def productInput : Parser (Powers.View × Powers.Row) := do
   let rank ← if ← flag then some <$> nat else pure none

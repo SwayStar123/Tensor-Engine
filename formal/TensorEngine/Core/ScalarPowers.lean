@@ -1,6 +1,6 @@
 /- Product multiplicities. An operand is a row of leaf reads, initially one identity read.
    Merge the operands at their physical projections; the resulting row can itself be an operand. -/
-import TensorEngine.Core.ScalarTerm
+import TensorEngine.Core.ScalarKeys
 
 namespace TensorEngine.Core.Scalar.Powers
 
@@ -11,19 +11,49 @@ abbrev Read := Nat × Projection
 abbrev Row := List (Nat × Read)
 abbrev Table := Array Read
 
-/-- Even powers have a sign over the reals, not over masked entries. Check every
-    instruction, so masking followed by arithmetic cannot hide a non-real intermediate. -/
-def domain (precision : Precision) (ns : List Node) : Bool :=
-  let st := facts { precision, zeros := [] } ns
-  -- There is no bound on product magnitudes in this abstraction. An exact sign does
-  -- not certify representability of an intermediate in a concrete execution dtype.
-  let representable := precision == .exact || ns.all fun n =>
-    match n.op with
-    | .co "mul" | .sharedMul | .ein => false
-    | _ => true
-  representable && (List.range ns.length).all fun i =>
-    let f := atNode st i
-    f.safe && f.range.finite
+/-- Domain of an entry in the exact graph, *conditional* on finite arithmetic on real
+    operands. A hidden -∞ is not an ordinary real. Arithmetic on it may yield NaN. -/
+inductive Domain where
+  | real | masked | unknown
+  deriving BEq, DecidableEq
+
+/-- How a scalar node can transport a hidden entry. Copies include choice of one
+    branch and padding by zero. The finite selector returns an indicator, not a score. -/
+inductive Flow where
+  | input (slot : Nat)
+  | mask | copy | indicator | arithmetic | unknown
+
+def flow : Op → Flow
+  | .input k _ => .input k
+  | .mask => .mask
+  | .copy | .radix | .patch | .stop | .alias | .cat | .co "where" => .copy
+  | .partialSel _ => .indicator
+  | .unsupported => .unknown
+  | _ => .arithmetic
+
+def readDomain (ds : Array Domain) (i : Nat) := ds[i]?.getD .unknown
+
+def propagate (ports st : Array Domain) (n : Node) : Domain :=
+  let real := n.args.all fun i => readDomain st i == .real
+  if n.args.any (fun i => readDomain st i == .unknown) then .unknown
+  else match flow n.op with
+    | .input k => readDomain ports k
+    | .mask => .masked
+    | .copy => if real then .real else .masked
+    | .indicator => .real
+    | .arithmetic => if real then .real else .unknown
+    | .unknown => .unknown
+
+def domains (ports : Array Domain) (ns : List Node) : Array Domain :=
+  ns.foldl (fun st n => st.push (propagate ports st n)) #[]
+
+/-- A normalized row can consume masked logits with the existing nonempty witness.
+    It cannot recover a value already lost to undefined arithmetic. -/
+def domain (ports : Array Domain) (p : Program) (masked empty : Bool) : Domain :=
+  if ports.contains .unknown then .unknown
+  else match normalized p.nodes.toArray p.labels with
+    | some (_, _, sink) => if rowSafe masked empty sink then .real else .unknown
+    | none => readDomain (domains ports p.nodes) (p.nodes.length - 1)
 
 /-- Width zero denotes a position run binding the axes left by fixed labels (defn.run._spread). -/
 structure View where

@@ -1317,8 +1317,9 @@ FRACTIONAL_UPDATE_OPERATOR = Stated(
 # and eps condition stated here.
 ZERO_PRODUCTS = Stated(
     "exact zero products",
-    "Every product sign used by a structural floor or divisor guard assumes finite operands and intermediates "
-    "and rounding that preserves weak signs (underflow to zero allowed). It does not certify against overflow. "
+    "Structural product signs and the input floors supplied to divisor guards assume that arithmetic on real "
+    "operands is defined, every such intermediate remains finite, and products round preserving weak signs "
+    "(underflow to zero allowed). They do not certify against overflow or turn hidden mask entries into reals. "
     "A gradient that is identically zero because a zero-initialised parameter multiplies it (`onset`: the exact saddle "
     "`DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any rounding, "
     "summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no eps vanishes "

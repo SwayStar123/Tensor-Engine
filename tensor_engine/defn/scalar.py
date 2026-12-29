@@ -286,33 +286,34 @@ def _operands(inputs, out):
     return tuple(edges)
 
 
-def _real(inputs, precision):
-    """The product sign theorem requires real entries, including below opaque factors."""
+def _real(inputs):
+    """Unmasked entries under the finite-arithmetic premise, not machine representability."""
     from ..primitives import of
     from ..primitives.base import _upstream, scoped_memo, term_for
-    checked = scoped_memo("real factors", precision)
+    checked = scoped_memo("entry domains")
 
-    def known(x):
-        return x.producer is None or checked[x.producer]
+    def domain(x):
+        return "r" if x.producer is None else checked[x.producer]
 
     for x in inputs:
         for op in _upstream(x, checked):
             defn = term_for(of(op), op)
-            if defn is None or not all(map(known, op.inputs)):
-                checked[op] = False
-            else:
-                _, wire, _ = program(op, defn, precision=precision)
-                checked[op] = core.ask(f"scalar.productDomain {precision} {wire}") == "1"
-    return all(map(known, inputs))
+            if defn is None:
+                checked[op] = "?"
+                continue
+            nodes, wire, _ = program(op, defn)
+            ports = _list(map(domain, op.inputs))
+            checked[op] = core.ask(f"scalar.productDomain {wire} {_visibility(op, defn, nodes)} {ports}")
+    return all(domain(x) == "r" for x in inputs)
 
 
-def powers(inputs, out, precision="exact"):
-    """Real product under ZERO_PRODUCTS, not a proof of finite intermediates in a concrete dtype."""
-    if not core.available() or precision != "exact":
+def powers(inputs, out):
+    """Repeated and even factors of the labelled product in the real graph."""
+    if not core.available():
         return None
     roots = _operands(inputs, out)
     bits = _powers(roots) if roots else None
-    if bits is not None and bits[1] and not _real(inputs, precision):
+    if bits is not None and bits[1] and not _real(inputs):
         return None
     return bits
 
@@ -369,16 +370,14 @@ def _powers(roots):
     return None if result is None else result[1]
 
 
-def lower(op, defn, floors, precision="exact"):
+def lower(op, defn, floors):
+    """Evaluate the exact sign once, with the input evidence of this reading."""
     from .bounds import scaled
-    if precision == "exact" and (result := scaled(op, defn.out, tuple(floors))):
-        bound = result.lower
-    else:
-        bound = scalar(op, defn, floors, None, (), precision).lower
+    result = scaled(op, defn.out, tuple(floors))
+    bound = result.lower if result else scalar(op, defn, floors).lower
     if bound is not None:
-        # Even an unconditional sign on reals (abs, relu, a square) cannot erase an upstream NaN.
-        return bound if _real((op.output,), precision) else None
-    facts = powers(op.inputs, defn.out, precision)
+        return bound if _real((op.output,)) else None
+    facts = powers(op.inputs, defn.out)
     return "nonnegative" if facts is not None and facts[1] else None
 
 
@@ -418,16 +417,34 @@ def _window(op, defn):
     return core.ask(f"scalar.window {wire} {masked} {_list(pieces)} {_list(pads)}")
 
 
+@dataclass(frozen=True)
+class FloorEvidence:
+    lower: str | None
+
+    @property
+    def stated(self):
+        from ..assumptions import ZERO_PRODUCTS
+        return () if self.lower is None else (ZERO_PRODUCTS,)
+
+
 @dependent
-def _guarded(op, defn, precision):
-    """The program the divisor guard reads (with input floors where a selection or root reads signs) and its key
-    visibility."""
-    from ..primitives.base import entry_floor
-    nodes, wire, _ = program(op, defn, precision=precision)
+def _guard_floors(op, defn):
+    """The same conditional facts supply both the guard wire and the premises of the reading."""
+    from ..primitives.base import floor_evidence
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
-                isinstance(t.args[0], term.Input) for t in nodes)
-    if signs:
-        _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs], precision=precision)
+                isinstance(t.args[0], term.Input) for t in term.walk(defn.out, auxiliary=True))
+    return tuple(map(floor_evidence, op.inputs)) if signs else ()
+
+
+def sign_premises(op, defn):
+    """State the evidence at the consumer, not at every product that could have supplied a sign."""
+    return tuple(dict.fromkeys(s for fact in _guard_floors(op, defn) for s in fact.stated))
+
+
+@dependent
+def _guarded(op, defn):
+    floors = tuple(fact.lower for fact in _guard_floors(op, defn))
+    nodes, wire, _ = program(op, defn, floors)
     return nodes, wire, _visibility(op, defn, nodes)
 
 
@@ -436,14 +453,14 @@ def _guard(op, defn, z):
     if isinstance(defn.out, term.Red) and defn.out.how == "sum":
         if (window := _window(op, defn)) != "_":
             return window == "1"
-    _, wire, visibility = _guarded(op, defn, "exact")
+    _, wire, visibility = _guarded(op, defn)
     return _reply(f"scalar exact {_list(map(int, z))} {wire} {visibility} 0 0").safe
 
 
 def guarded(op, defn) -> str:
     """The op's exact program, key visibility and labelling: a certificate op line's `prog` (`Core/ScalarApi.lean`
     `guarded`)."""
-    _, wire, visibility = _guarded(op, defn, "exact")
+    _, wire, visibility = _guarded(op, defn)
     return f"{wire} {visibility} {_labelling(op, defn)}"
 
 

@@ -2,21 +2,111 @@
    projected onto an operand's physical axes, including singleton zeros. -/
 import Mathlib.Algebra.BigOperators.Group.List.Basic
 import TensorEngine.Core.ScalarPowers
-import TensorEngine.Proofs.Core.ScalarTerm
+import TensorEngine.Proofs.Core.ScalarReply
 
 namespace TensorEngine.Core.Scalar.Powers
 
-/-- All entries of the checked execution, including every intermediate, are real. -/
-theorem domain_sound {prec ns K v} (ok : domain prec ns)
-    (run : Executes K { precision := prec, zeros := [] } ns v) :
-    ∀ i, i < ns.length → ¬ v i none := by
-  intro i hi masked
-  have checked := (Bool.and_eq_true_iff.mp ok).2
-  have fin := (Bool.and_eq_true_iff.mp
-    (List.all_eq_true.mp checked i (List.mem_range.mpr hi))).2
-  have bad := facts_sound run i none masked
-  unfold Contains at bad
-  exact Bool.noConfusion (fin.symm.trans bad)
+/-- A real, the hidden sentinel (-∞), or an undefined result such as 0 * -∞. -/
+abbrev EntryValue := Option (Option ℝ)
+abbrev Entries := Nat → EntryValue → Prop
+
+def RealEntry (x : EntryValue) := ∃ a : ℝ, x = some (some a)
+
+def Admits (d : Domain) (x : EntryValue) : Prop :=
+  match d with
+  | .real => RealEntry x
+  | .masked => x ≠ none
+  | .unknown => True
+
+/-- Only the behavior relevant to transporting hidden entries. The arithmetic
+    implication is the finite-intermediate premise, not a floating-point theorem. -/
+def Produces (ports : Array Domain) (v : Entries) (n : Node) (x : EntryValue) : Prop :=
+  match flow n.op with
+  | .input k => Admits (readDomain ports k) x
+  | .mask => x = some none
+  | .copy => RealEntry x ∨ ∃ i ∈ n.args, v i x
+  | .indicator => x = some (some 0) ∨ x = some (some 1)
+  | .arithmetic => (∀ i ∈ n.args, ∀ y, v i y → RealEntry y) → RealEntry x
+  | .unknown => True
+
+private theorem propagate_sound {ports st v n x}
+    (prev : ∀ i, ∀ y, v i y → Admits (readDomain st i) y)
+    (step : Produces ports v n x) : Admits (propagate ports st n) x := by
+  unfold propagate
+  dsimp only
+  split
+  · trivial
+  rename_i valid
+  have known : ∀ i ∈ n.args, readDomain st i ≠ .unknown := by
+    intro i hi e
+    exact valid (List.any_eq_true.mpr ⟨i,hi,by rw [e]; rfl⟩)
+  have real : (n.args.all fun i => readDomain st i == .real) →
+      ∀ i ∈ n.args, ∀ y, v i y → RealEntry y := by
+    intro all i hi y h
+    have eq := List.all_eq_true.mp all i hi
+    have e : readDomain st i = .real := by
+      cases h : readDomain st i <;> rw [h] at eq <;> first | rfl | contradiction
+    simpa [Admits, e] using prev i y h
+  unfold Produces at step
+  cases h : flow n.op <;> simp only [h] at step <;> try dsimp only
+  · exact step
+  · simp [Admits, step]
+  · split
+    · rename_i all
+      exact step.elim id fun ⟨i,hi,hx⟩ => real all i hi x hx
+    · rcases step with ⟨a,rfl⟩ | ⟨i,hi,hx⟩
+      · simp [Admits]
+      have h := prev i x hx
+      have ne := known i hi
+      cases e : readDomain st i <;> simp [e,Admits,RealEntry] at ne h ⊢
+      · obtain ⟨a,rfl⟩ := h
+        simp
+      · exact h
+  · rcases step with rfl | rfl <;> simp [Admits,RealEntry]
+  · split
+    · exact step (real ‹_›)
+    · trivial
+  · trivial
+
+private theorem domains_sound {ns : List Node} {ports v}
+    (steps : ∀ l n r, ns = l ++ n :: r → ∀ x, v l.length x → Produces ports v n x) :
+    (domains ports ns).size = ns.length ∧
+    ∀ i, ∀ x, v i x → Admits (readDomain (domains ports ns) i) x := by
+  induction ns using List.reverseRecOn with
+  | nil => exact ⟨rfl, fun i x _ => by simp [readDomain,domains,Admits]⟩
+  | append_singleton pre n ih =>
+    obtain ⟨size,ok⟩ := ih (fun l a r eq => steps l a (r ++ [n]) (by simp [eq]))
+    simp only [domains, List.foldl_append, List.foldl_cons, List.foldl_nil] at *
+    refine ⟨by simp [size], fun i x h => ?_⟩
+    unfold readDomain
+    rw [Array.getElem?_push,size]
+    split
+    · subst i
+      exact propagate_sound ok (steps pre n [] rfl x h)
+    exact ok i x h
+
+/-- The non-row case holds at every node. The row case uses the same visible-logit
+    execution and coverage as Scalar.analyze, not finiteness of the hidden logits. -/
+theorem domain_sound {ports} {p : Program} {m e} {v : Entries}
+    (steps : normalized p.nodes.toArray p.labels = none →
+      ∀ l n r, p.nodes = l ++ n :: r → ∀ x, v l.length x → Produces ports v n x)
+    (row : ∀ i k b, normalized p.nodes.toArray p.labels = some (i,k,b) →
+      ∀ x, v (p.nodes.length-1) x → ∃ y, x = some y ∧ Nonempty (RowExecution b m e y))
+    {x} (hx : v (p.nodes.length-1) x) : Admits (domain ports p m e) x := by
+  unfold domain
+  split
+  · trivial
+  split
+  · rename_i i k b eq
+    split
+    · rename_i safe
+      obtain ⟨y,rfl,⟨r⟩⟩ := row i k b eq x hx
+      have h := (row_execution_sound r).1
+      cases y with
+      | none => simp [Contains,rowFact,safe] at h
+      | some a => exact ⟨a,rfl⟩
+    · trivial
+  · exact (domains_sound (steps ‹_›)).2 _ x hx
 
 private theorem pick_map (xs ys : List Nat) (i : Nat) :
     pick xs (pick ys i) = pick (ys.map (pick xs)) i := by

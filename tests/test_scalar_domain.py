@@ -438,6 +438,7 @@ def test_rebroadcast_mask_times_zero_cannot_remove_an_average_premise(outer):
 def test_a_real_product_floor_does_not_certify_an_overflowing_dtype():
     """The real identity x²y²z² >= 0 says nothing about an overflow followed by multiplication by zero."""
     from tensor_engine.assumptions import ZERO_PRODUCTS
+    from tensor_engine.primitives.base import floor_evidence
 
     g = Graph()
     d = g.dim("d", base_size=2)
@@ -450,7 +451,10 @@ def test_a_real_product_floor_does_not_certify_an_overflowing_dtype():
     assert torch.isnan(values[product]).all()
     assert entry_floor(product, "float32") is None
     assert entry_floor(product) == "nonnegative"
-    assert ZERO_PRODUCTS in of(product.producer).stated(product.producer)
+    assert ZERO_PRODUCTS in floor_evidence(product).stated
+    # The guard consumes that conditional sign via the offset. The producer alone need not read it.
+    root = g.act(g.offset(product, "shift", 1.), "sqrt").producer
+    assert ZERO_PRODUCTS in of(root).stated(root)
 
 
 def test_product_sign_and_capture_are_unavailable_without_the_core(monkeypatch):
@@ -515,7 +519,22 @@ def test_an_ordinary_product_sign_reaches_the_final_divisor_premises(selected):
     else:
         out = g.act(g.offset(product, "shift", 1.), "sqrt")
     assert of(out.producer).divisor_nonzero(out.producer, [False] * len(out.producer.inputs))
+    assert ZERO_PRODUCTS in of(out.producer).stated(out.producer)
     g.loss(g.linear(out, g.dim("out", base_size=2), "head"), MSE)
     result = derive_for(g, ADAM)
     assert not result.issues and not result.unsound and not result.violations
     assert ZERO_PRODUCTS in result.stated
+
+
+def test_unread_square_sign_does_not_charge_the_derivation():
+    from tensor_engine.assumptions import ZERO_PRODUCTS
+    from tensor_engine.objectives import MSE
+
+    g = Graph()
+    h = _projection(g)
+    square = g.mul(h, h)
+    assert entry_floor(square) == "nonnegative"
+    g.loss(g.linear(square, g.dim("out", base_size=2), "head"), MSE)
+    result = derive_for(g, ADAM)
+    assert not result.issues and not result.unsound and not result.violations
+    assert ZERO_PRODUCTS not in result.stated

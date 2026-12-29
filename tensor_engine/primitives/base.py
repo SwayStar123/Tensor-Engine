@@ -69,8 +69,8 @@ from ..param_geometry import sequence_uses
 from ..rulelang import Flag, semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, INJECTIVE_SELECTION, KEY_COUNT_SCORE_RATE,
                            LOADED_TABLE_ENTRIES, REPRESENTATIVE_SELECTION, SHIFTED_ZEROS, TRAINED_GAIN_READING,
-                           ZERO_PRODUCTS, Assumptions, Coherence, Decided, Decision, GradientScale, Stated, beside,
-                           floor_attained, floor_branch)
+                           Assumptions, Coherence, Decided, Decision, GradientScale, Stated, beside, floor_attained,
+                           floor_branch)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -82,7 +82,7 @@ from ..defn.entrywise import read as scalar_program
 from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys, union_empty
-from ..defn.scalar import affine as affine_term, divisor, jet, lower, powers, scalar, uniform
+from ..defn.scalar import FloorEvidence, affine as affine_term, divisor, jet, lower, scalar, sign_premises, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -699,8 +699,8 @@ class Primitive:
         remainder beside it (`assumptions.beside`)."""
         items = self.own_stated(op, assumptions)
         defn = term_for(self, op)
-        if defn is not None and (counts := powers(op.inputs, defn.out)) and counts[1]:
-            items += (ZERO_PRODUCTS,)
+        if defn is not None:
+            items += sign_premises(op, defn)
         if defn is not None and isinstance(defn.out, term.Co) and defn.out.fn == "add":
             if any(isinstance(t, term.Buf) for t in term.walk(defn.out)):
                 items += loaded_table_stated(self, op)
@@ -3210,17 +3210,20 @@ def entry_tail(t, unassumed=None) -> Tail | None:
     return given(t)
 
 
-@memo.scope()
 def entry_floor(t, precision="exact") -> str | None:
-    """Exact graph arithmetic under ZERO_PRODUCTS. A dtype-specific reading must not assume a finite product."""
+    """The sign theorem assumes finite intermediates. It does not certify any execution dtype."""
+    return floor_evidence(t).lower if precision == "exact" else None
+
+
+@memo.scope()
+def floor_evidence(t) -> FloorEvidence:
+    """A graph floor, with its finite-arithmetic premise, regardless of which transfer gave the sign."""
     from . import of
-    out = scoped_memo("entry floors" if precision == "exact" else f"entry floors {precision}")
+    out = scoped_memo("entry floors")
     for op in _upstream(t, out):
         floors = [None if x.producer is None else out[x.producer] for x in op.inputs]
-        defn = term_for(of(op), op)
-        out[op] = (of(op).entry_floor(op, floors) if precision == "exact" or defn is None
-                   else lower(op, defn, floors, precision))
-    return None if t.producer is None else out[t.producer]
+        out[op] = of(op).entry_floor(op, floors)
+    return FloorEvidence(None if t.producer is None else out[t.producer])
 
 
 def entry_ceiling(t) -> str | None:

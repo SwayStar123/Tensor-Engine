@@ -13,7 +13,7 @@ import torch
 
 from tensor_engine import Assumptions, Graph, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
+from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE, ZERO_PRODUCTS
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Momentum, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
                                    DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW, PRODUCT_MEAN_SHARE,
@@ -209,7 +209,7 @@ def test_a_product_of_shared_factors_has_a_mean_only_for_even_powers():
     assert laws["W"] is Law.DIFFUSE
     assert (laws["square"], laws["cube"], laws["fourth"]) == (Law.MEAN, Law.UNKNOWN, Law.MEAN)
     # Nonnegativity alone is insufficient: a random signed coordinate vector's square has mean share 1/n.
-    assert stated["square"] == stated["fourth"] == (PRODUCT_MEAN_SHARE,)
+    assert stated["square"] == stated["fourth"] == (PRODUCT_MEAN_SHARE, ZERO_PRODUCTS)
     assert not stated["cube"]
 
 
@@ -667,7 +667,7 @@ def test_primitive_capture_laws_by_branch():
     independent.assumptions = joint
     assert of(product).capture_law(product, [D, D], independent) is D
     assert of(square).capture_law(square, [D, D], Scales()) is M
-    assert of(square).capture_stated(square, [D, D], Scales()) == (PRODUCT_MEAN_SHARE,)
+    assert of(square).capture_stated(square, [D, D], Scales()) == (PRODUCT_MEAN_SHARE, ZERO_PRODUCTS)
     assert law("route", [F, D], assumptions=joint) is D
     assert law("pool", [D, F], assumptions=joint) is D
     assert [law("delta_rule", [F, F, x], assumptions=joint) for x in (F, M, D, U)] == [M, M, D, U]

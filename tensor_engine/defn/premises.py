@@ -5,7 +5,7 @@ solved scales belong to the current use, not to the term.
 """
 from .. import provenance
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CONTRACTED_CONCAT_AXIS, FIXED_NORM_GROUP_ENTRIES,
-                           INPUT_PROPORTIONAL_UPDATE, JOINT_CAPTURE_INDEPENDENCE, UNCORRELATED_WRITES)
+                           INPUT_PROPORTIONAL_UPDATE, JOINT_CAPTURE_INDEPENDENCE, UNCORRELATED_WRITES, ZERO_PRODUCTS)
 from ..capture import PRODUCT_MEAN_SHARE, Law
 from . import contractions, fold, normalise, rules, scan, selection, structure, term
 from .contract_premises import product
@@ -30,7 +30,8 @@ def capture_stated(out, primitive, op, laws, scales):
         return ()
     law = primitive.capture_law(op, laws, scales)
     if guard is rules.JointCapture.DIFFUSE_PRODUCT and law is Law.MEAN:
-        return (PRODUCT_MEAN_SHARE,)
+        # Only a diffuse operand needed an even-power witness to establish this law.
+        return (PRODUCT_MEAN_SHARE, ZERO_PRODUCTS) if Law.DIFFUSE in laws else (PRODUCT_MEAN_SHARE,)
     used = (law is not Law.UNKNOWN if guard is rules.JointCapture.KNOWN
             else Law.DIFFUSE in laws and law is Law.DIFFUSE)
     return (JOINT_CAPTURE_INDEPENDENCE,) if used else ()
