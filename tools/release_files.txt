@@ -1889,6 +1889,7 @@ formal/TensorEngine/Proofs/DyckTracking/PBackward.lean
 formal/TensorEngine/Proofs/DyckTracking/PCancellation.lean
 formal/TensorEngine/Proofs/DyckTracking/POsc.lean
 formal/TensorEngine/Proofs/DyckTracking/PTransition.lean
+formal/TensorEngine/Proofs/DyckTracking/PairFrame.lean
 formal/TensorEngine/Proofs/DyckTracking/PathBorel.lean
 formal/TensorEngine/Proofs/DyckTracking/PathCompare.lean
 formal/TensorEngine/Proofs/DyckTracking/PathDecay.lean
