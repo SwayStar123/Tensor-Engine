@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
+import TensorEngine.Proofs.Core.Broadcast
 import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
@@ -25,7 +26,7 @@ import TensorEngine.Proofs.Core.NetsorTermPasses
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NormGroup
-import TensorEngine.Proofs.Core.Overlap
+import TensorEngine.Proofs.Core.OverlapGram
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premised
@@ -58,12 +59,23 @@ import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Transport
-import TensorEngine.Proofs.Core.Undecided
+import TensorEngine.Proofs.Core.ValueRows
+import TensorEngine.Proofs.Core.ValueView
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms Overlap.inputOf_sound
+#print axioms ValueRows.covered_sound
+#print axioms ValueRows.view_sound
+#print axioms ValueRows.column_sound
+#print axioms ValueRows.order_injective
+#print axioms ValueRows.value_energy
+#print axioms ValueRows.value_lower
+#print axioms ValueRows.rows_sound
+#print axioms ValueRows.lead_sound
+#print axioms ValueRows.supplement_at
 #print axioms Projection.place_sound
 #print axioms Projection.paired_sound
 #print axioms AxisImage.coverage
@@ -413,6 +425,9 @@ namespace TensorEngine.Core.Cert
 #print axioms violated_none
 #print axioms callFields_selects
 #print axioms fieldsOf_selects
+#print axioms readShare_spec
+#print axioms fieldsOf_readShare
+#print axioms restsOn_law
 #print axioms structureOf_withStructures
 #print axioms fieldsOf_xf
 #print axioms decided_structure_xf
@@ -650,6 +665,26 @@ namespace TensorEngine.Core.Overlap
 #print axioms averageAt_sound
 #print axioms summands_spec
 #print axioms ledBy_sound
+#print axioms additive_sound
+#print axioms previous_sound
+#print axioms states_sound
+#print axioms streamLead_sound
+#print axioms index_sound
+#print axioms members_iff
+#print axioms draws_sound
+#print axioms tables_sound
+#print axioms normSource_sound
+#print axioms carried_sound
+#print axioms keepsPosition_sound
+#print axioms keySlot_sound
+#print axioms fixedSupport_sound
+#print axioms valueMap_sound
+#print axioms valueInput_sound
+#print axioms id_gram_lower
+#print axioms id_average_upper
+#print axioms prefix_energy_le
+#print axioms stream_cross_bound
+#print axioms stream_gram_lower
 #print axioms leads_sound
 #print axioms averages_sound
 
@@ -688,6 +723,8 @@ namespace TensorEngine.Core.Lookup
 #print axioms selects_iff
 #print axioms sign_update_onehot
 #print axioms sign_update_onehot_abs
+#print axioms readShare_sound
+#print axioms readShare_sound_witness
 
 end TensorEngine.Core.Lookup
 
@@ -814,6 +851,9 @@ end TensorEngine.Core.Ties
 namespace TensorEngine.Core.Separable
 
 #print axioms of_certifies
+#print axioms ownInputs_iff
+#print axioms batch_certifies
+#print axioms batch_agrees
 #print axioms step_agrees
 #print axioms run_agrees
 #print axioms chain_witness
@@ -911,8 +951,16 @@ namespace TensorEngine.Rules
 #print axioms branchesAgree_eval
 #print axioms branchesAgree_pure
 #print axioms averaged_read
-#print axioms meanFree_eval
 #print axioms meanFree_terms
+#print axioms broadcast_eval
+#print axioms broadcastValue_mono
+#print axioms meanFree_every
+#print axioms meanFree_pick
+#print axioms meanFree_eval
+#print axioms agreeingReads_sound
+#print axioms agreeingReads_subst
+#print axioms agreeingReads_subst_witness
+#print axioms meanFree_witness
 #print axioms averagedPremised_entry
 
 end TensorEngine.Rules
@@ -948,6 +996,22 @@ namespace TensorEngine.Core.Cert
 #print axioms Derived.uncredited_sound
 #print axioms coefLines_rejected
 #print axioms sweep_least
+#print axioms offMinima_atPoint
+#print axioms stepLines_minima
+#print axioms gradOf_led
+#print axioms depthRequires_sound
+#print axioms depthBounds_sound
+#print axioms DepthUpper.covers
+#print axioms writeFactor_reads
+#print axioms gradOf_stream_bound
+#print axioms ledFault_sound
+#print axioms unmet_led
+#print axioms stepRule_reads
+#print axioms otherScale_gs
+#print axioms fieldsOf_shape
+#print axioms fieldsOf_otherScale_gs
+#print axioms otherGrad_seeds
+#print axioms epsOf_sized
 
 end TensorEngine.Core.Cert
 

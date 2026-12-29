@@ -1,6 +1,7 @@
 /- A recipe demand bounds a minimum, with negative forward reads at exact scales. Its relaxation is
    necessary at every choice of capped scales; its entry checks exactly that minimum at the solved point. -/
 import TensorEngine.Core.Divisor
+import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Solver
 
 namespace TensorEngine.Core.Cert
@@ -80,13 +81,14 @@ theorem matches_implied (hs : CappedScales c s) (hy : CappedPoint c y)
   · apply sameRow_implied he
     exact hd.elim (fun h => belowOther_implied hy hb (relax_implied hs h)) (relax_implied hs)
 
-/-- Only calls read by a recipe slot constrain a competing point; `desired` holds of each lazy of an op whose lazies are all covered. -/
+/-- Only calls read by a recipe slot constrain a competing point, and only their facts (`Demand.fact`; the others the
+    solved point alone meets); `desired` holds of each lazy of an op whose lazies are all covered. -/
 structure Satisfies (lower : Lower) (lazyRead : LazyRead) (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop where
   caps : CappedPoint c y
   calls : ∀ i kind o, c.vars[i]? = some (kind, o) → capped kind = true →
     ∀ j g, c.ops[j]? = some g → ownedBy c g i = true →
     ∀ ch ∈ callChannels kind, ∀ k ∈ recipeCalls c kind j ch,
-    ∀ d, .ok d ∈ demands lower c rs i kind k → Meets c s y d
+    ∀ d, .ok d ∈ demands lower c rs i kind k → d.fact = true → Meets c s y d
   desired : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
     ∀ j g ls, c.ops[j]? = some g → g.stream.isNone = true →
     lazyRead () j g = .ok ls → (∀ l ∈ ls, uncovered c rs g l = none) → ∀ l ∈ ls,
@@ -96,7 +98,7 @@ structure Satisfies (lower : Lower) (lazyRead : LazyRead) (c : Cert) (rs : List 
 variable {lower : Lower} {lazyRead : LazyRead} {read : Read}
 
 theorem candidate_meets (hy : Satisfies lower lazyRead c rs s y) {k : Nat}
-    (h : .ok d ∈ candidates lower c rs own k) : Meets c s y d := by
+    (h : .ok d ∈ candidates lower c rs own k) (hf : d.fact = true) : Meets c s y d := by
   obtain ⟨i, _, hi⟩ := List.mem_flatMap.mp h
   split at hi
   · rename_i kind hf
@@ -108,9 +110,35 @@ theorem candidate_meets (hy : Satisfies lower lazyRead c rs s y) {k : Nat}
       simp only [Bool.and_eq_true, List.any_eq_true] at hh
       obtain ⟨⟨hc, ho⟩, ch, hch, hr⟩ := hh
       exact hy.calls i knd o hv hc call.op g hg ho ch hch k
-        (List.mem_filter.mpr ⟨List.mem_range.mpr (Array.getElem?_eq_some_iff.mp hk).1, hr⟩) d hi
+        (List.mem_filter.mpr ⟨List.mem_range.mpr (Array.getElem?_eq_some_iff.mp hk).1, hr⟩) d hi hf
     · cases hu
   · simp at hi
+
+/-- An attained kind's call whose upper claims are not shown attained is refused when either replay has a term in the
+    kind's channels, own or emitted: the lower one (`termReplay`) or the ordinary one. -/
+theorem demands_refused {i k : Nat} {kind : String} {rp : Replayed} {why : String}
+    (hl : kind.startsWith "A" = true) (ht : termReplay lower c rs kind k = .ok rp) (hu : rp.upperOn = .error why)
+    (hterm : inChannels (channelsOf kind) rp ≠ [] ∨
+      ∀ u, rs.getD k (.error (.other s!"no call {k}")) = .ok u → inChannels (channelsOf kind) u ≠ []) :
+    ∃ e, .error e ∈ demands lower c rs i kind k := by
+  have hn : unprojected kind (rs.getD k (.error (.other s!"no call {k}"))) rp = false := by
+    unfold unprojected
+    rcases hterm with h | h
+    · simp [List.isEmpty_iff, h]
+    · cases hr : rs.getD k (.error (.other s!"no call {k}")) with
+      | error => simp [Except.toOption]
+      | ok u => simp [Except.toOption, List.isEmpty_iff, h u hr]
+  unfold demands
+  dsimp only
+  split_ifs
+  all_goals try exact ⟨_, List.mem_singleton_self _⟩
+  all_goals
+    split
+    · exact ⟨_, List.mem_singleton_self _⟩
+    refine ⟨.other s!"call {k}: {why}", List.mem_append_left _ ?_⟩
+    rw [ht]
+    simp only [hl, hu, hn]
+    exact List.mem_singleton_self _
 
 theorem matching_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead c rs s y) {calls : List Nat}
     (h : matching lower c rs r own calls = .ok read) : evalR r.form y ≤ r.bound := by
@@ -124,7 +152,7 @@ theorem matching_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
     obtain ⟨out, ho, he⟩ := List.mem_map.mp hj
     cases he
     simp only [Bool.and_eq_true] at hm
-    exact matches_implied hs hy.caps (candidate_meets hy ho) hm.2
+    exact matches_implied hs hy.caps (candidate_meets hy ho hm.1.1) hm.2
   · split at h <;> cases h
 
 theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead c rs s y) {w : Why}
@@ -240,11 +268,19 @@ end Congr
 
 /-! ### Forward values -/
 
+/-- The selected average's value input is known at the replay peak and appears in
+    the terms, so `ScaleAt.op.inputs` supplies its own recursive attainment proof. -/
+def ValueAtPeak (c : Cert) (j : ℕ) (g : GOp) (terms : List (Row × Row))
+    (x : ℕ → ℚ) (kn : ℕ → Bool) (q : ℚ) : Prop :=
+  c.divisorAverage j = some true ∧ g.split = false ∧ (g.node c).zero = false ∧
+  ∃ v, g.overlap.valueInput g.ins = some v ∧ ∃ p ∈ terms, ∃ e ∈ p.1.form ++ p.2.form,
+    c.vars[e.1]? = some ("F", v) ∧ kn e.1 = true ∧ x e.1 = q
+
 mutual
 /-- The greatest of the recipe forward terms that read known scales only (`kn`). Every known forward variable used has
     its derivation for its owner; an unknown one is read, with a nonnegative coefficient, at a bound on its scale
     (`UpperAt`), so a term reading one is at most the greatest; all other coefficients come from the solved point.
-    Terms read without the divisor premise (`decided`) peak at the op's exact scale in `ex` (`exactScale`). -/
+    Terms read without the divisor premise (`decided`) peak at the exact forms' scale or a two-sided average's attained values (`exactScale`). -/
 inductive ScaleAt (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : String → ℚ → Prop where
   | op (j : ℕ) (g : GOp) (decided : Bool) (terms : List (Row × Row)) (x : ℕ → ℚ) (kn : ℕ → Bool) (q : ℚ)
       (hg : c.ops[j]? = some g) (ht : forwardTerms c rs j g decided = .ok terms)
@@ -257,8 +293,8 @@ inductive ScaleAt (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : 
       (others : ∀ i, (∀ t, c.vars[i]? ≠ some ("F", t)) → x i = c.lp.at i)
       (attains : ∃ p ∈ terms, (∀ e ∈ p.1.form ++ p.2.form, kn e.1 = true) ∧ valueAt x p = q)
       (bounds : ∀ p ∈ terms, valueAt x p ≤ q)
-      (exact : decided = true → ∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧
-        formsValue c forms = some q) :
+      (exact : decided = true → (∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧
+        formsValue c forms = some q) ∨ ValueAtPeak c j g terms x kn q) :
       ScaleAt c rs ex g.out q
 
 /-- `u` bounds op output `t`'s scale: its exact scale, or the greatest of its forward terms read without the divisor
@@ -358,7 +394,7 @@ def TermsSpec (c : Cert) (ss : Scales) (ups : Uppers) (terms : List (Row × Row)
 
 private theorem termsValue_max {j : ℕ} {g : GOp} {b : Bool} (h : termsValue c rs ss ups j g b = .ok q) :
     ∃ terms, forwardTerms c rs j g b = .ok terms ∧ TermsSpec c ss ups terms q := by
-  simp only [termsValue, bind, Except.bind] at h
+  simp only [termsValue, termsPeak, bind, Except.bind] at h
   split at h
   · cases h
   rename_i terms ht
@@ -386,14 +422,13 @@ private theorem termsValue_max {j : ℕ} {g : GOp} {b : Bool} (h : termsValue c 
   rw [hall] at hk
   cases hk
 
-/-- The core decides a divisor attained only at its exact scale: the forward terms, read without the divisor premise,
-    peak at the largest of the op's exact forms at `x*`. That the forms are attained is `Cert.exactOf`'s trust (its average
-    law; `passes_spec` for `passes`), not proved here. -/
-theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
-    (h : exactScale c rs ex ss ups j g = some (q, ps)) :
+/-- The form branch peaks at the largest exact form at `x*`. Attainment of those forms
+    is `Cert.exactOf`'s trust, not proved here. -/
+private theorem formScale_attained {j : ℕ} {g : GOp} {ps : List String}
+    (h : formScale c rs ex ss ups j g = some (q, ps)) :
     (∃ forms, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) ∧
       termsValue c rs ss ups j g true = .ok q := by
-  simp only [exactScale, bind, Option.bind] at h
+  simp only [formScale, bind, Option.bind] at h
   split at h
   · rename_i forms ps' hl
     cases hf : formsValue c forms with
@@ -410,16 +445,68 @@ theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
         · simp [hf, ht, Except.toOption, hq, guard] at h
   · cases h
 
+/-- Exact peak witnesses for the checker's divisor decision. A point-only average
+    takes no extra premises: its input scale's own checks remain in the derivation. -/
+theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
+    (h : exactScale c rs ex ss ups j g = some (q, ps)) :
+    termsValue c rs ss ups j g true = .ok q ∧
+    ∀ terms, forwardTerms c rs j g true = .ok terms →
+      (∃ forms, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) ∨
+      (ps = [] ∧ ValueAtPeak c j g terms (upperPoint c ss ups) (known c ss) q) := by
+  cases hf : formScale c rs ex ss ups j g with
+  | some z =>
+    have he : z = (q, ps) := by simpa [exactScale, hf] using h
+    subst z
+    obtain ⟨hl, ht⟩ := formScale_attained hf
+    exact ⟨ht, fun _ _ => .inl hl⟩
+  | none =>
+    have ha : averageScale c rs ss ups j g = some (q, ps) := by simpa [exactScale, hf] using h
+    simp only [averageScale, bind, Option.bind_eq_some_iff, guard, pure, Option.some.injEq, Prod.mk.injEq] at ha
+    obtain ⟨v, hv, _, hg, terms, ht, _, hm, q', hq, _, ha, rfl, rfl⟩ := ha
+    split at hg <;> try contradiction
+    rename_i hcond
+    split at hm <;> try contradiction
+    rename_i hval
+    split at ha <;> try contradiction
+    rename_i hread
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', and_assoc, List.any_eq_true] at hcond hval hread
+    obtain ⟨p, hp, e, he, hi⟩ := hval
+    have hq' : termsValue c rs ss ups j g true = .ok q' := by
+      cases he : forwardTerms c rs j g true with
+      | error => simp [he, Except.toOption] at ht
+      | ok ts =>
+        simp only [he, Except.toOption, Option.some.injEq] at ht
+        subst ts
+        simp only [termsValue, he, bind, Except.bind]
+        cases hu : termsPeak c ss ups g terms <;> simp [hu, Except.toOption] at hq
+        simp [hq]
+    refine ⟨hq', fun ts hs => .inr ⟨rfl, hcond.1, hcond.2.1, hcond.2.2, v, hv, ?_⟩⟩
+    rw [hs] at ht
+    cases ht
+    obtain ⟨qv, hss, heq⟩ := Option.bind_eq_some_iff.mp hread
+    cases qv with
+    | error => contradiction
+    | ok qv =>
+      cases heq
+      have hk : known c ss e.1 = true := by simp [known, scaleRead, hi, hss, Except.toOption]
+      refine ⟨p, hp, e, he, hi, hk, ?_⟩
+      rw [upperPoint_known hk]
+      simp [scalePoint, scaleRead, hi, hss, Except.toOption]
+
 private theorem scaleOf_max {j : ℕ} {g : GOp} (h : scaleOf c rs ex ss ups j g = .ok q) :
     ∃ b terms, forwardTerms c rs j g b = .ok terms ∧ TermsSpec c ss ups terms q ∧
-      (b = true → ∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) := by
+      (b = true → (∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) ∨
+        ValueAtPeak c j g terms (upperPoint c ss ups) (known c ss) q) := by
   simp only [scaleOf] at h
   split at h
   · rename_i q' ps he
     cases h
-    obtain ⟨⟨forms, hl, hf⟩, ht⟩ := exactScale_attained he
+    obtain ⟨ht, hw⟩ := exactScale_attained he
     obtain ⟨terms, h1, h2⟩ := termsValue_max ht
-    exact ⟨true, terms, h1, h2, fun _ => ⟨forms, ps, hl, hf⟩⟩
+    refine ⟨true, terms, h1, h2, fun _ => ?_⟩
+    rcases hw terms h1 with ⟨forms, hl, hf⟩ | ⟨_, hvalue⟩
+    · exact .inl ⟨forms, ps, hl, hf⟩
+    · exact .inr hvalue
   · obtain ⟨terms, h1, h2⟩ := termsValue_max h
     exact ⟨false, terms, h1, h2, by simp⟩
 
@@ -648,7 +735,7 @@ private theorem termRow_deduct {a : String} {t : Exp} (i : ℕ) (h : termRow a t
 private theorem forward_demand {j i : ℕ} {g : GOp} {b : Bool} {ps : List (Row × Row)} {p : Row × Row}
     (ht : forwardTerms c rs j g b = .ok ps) (hp : p ∈ ps) :
     ∃ k ∈ recipeCalls c "F" j "forward", ∃ what rp,
-      .ok ⟨what, rp, some i, .forward, deduct p.1 i, deduct p.2 i, []⟩ ∈ demands lower c rs i "F" k := by
+      .ok ⟨what, rp, some i, .forward, deduct p.1 i, deduct p.2 i, [], true⟩ ∈ demands lower c rs i "F" k := by
   simp only [forwardTerms, bind, Except.bind] at ht
   split at ht
   · cases ht
@@ -674,8 +761,9 @@ private theorem forward_demand {j i : ℕ} {g : GOp} {b : Bool} {ps : List (Row 
   simp only [operandRows, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hs
   obtain ⟨l, hl, g, hg, rfl⟩ := hs
   refine ⟨k, hk, s!"a term of call {k} bounding variable {i}", rp, ?_⟩
-  simp only [demands, hn, Option.toList_none, List.map_nil, List.append_nil, Option.map_some, Option.isNone_some,
-    Bool.and_false, Bool.false_eq_true, ite_false, Option.bind_none, hr]
+  simp only [demands, termReplay, hn, Option.toList_none, List.map_nil, List.append_nil, Option.map_some,
+    Option.isNone_some, Bool.and_false, Option.isSome_some, Bool.true_or, Bool.false_eq_true, ite_false,
+    Option.bind_none, hr]
   refine List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, ?_⟩)
   have h1 : termRow c.axis a.1 [(i, -1)] = some (deduct l i) := termRow_deduct i hl
   have h2 : termRow c.axis a.2 [(i, -1)] = some (deduct g i) := termRow_deduct i hg
@@ -751,7 +839,7 @@ private theorem scale_step {j i : ℕ} {g : GOp} {more : Scales} (hg : c.ops[j]?
     (h : scaleOf c rs ex ss ups j g = .ok q) : (q : ℝ) ≤ solved c i := by
   obtain ⟨_, terms, ht, ⟨⟨p, hp, hkp, rfl⟩, -, -⟩, -⟩ := scaleOf_max h
   obtain ⟨k, hk, _, _, hd⟩ := forward_demand (lower := lower) (i := i) ht hp
-  have hb := hy.calls i "F" g.out hv rfl j g hg (by simp [ownedBy, hv]) "forward" (by simp [callChannels]) k hk _ hd
+  have hb := hy.calls i "F" g.out hv rfl j g hg (by simp [ownedBy, hv]) "forward" (by simp [callChannels]) k hk _ hd rfl
   have hx : ∀ e ∈ p.1.form ++ p.2.form,
       InputAt c (exactPoint c (ss ++ more)) (solved c) (scalePoint c ss) i e.1 := by
     intro e he
@@ -823,5 +911,232 @@ theorem scales_capped (hy : Satisfies lower lazyRead c rs (exactPoint c (scales 
     cases a with
     | error => simp [Except.toOption]
     | ok q => exact (bound [] (by simpa using hy) i t q hv hs).trans (hy.caps i "F" t hv rfl)
+
+/-! ### Independent bounds for additive carries -/
+
+/-- The forward requirements are present and checked independently of the listed LP rows. -/
+theorem depthRequires_sound {j : ℕ} {g : GOp} (h : depthRequires c rs ups j g = true) :
+    ∀ k ∈ recipeCalls c "F" j "forward", ∃ rp, rs[k]? = some (.ok rp) ∧
+      ∀ a b, (a,b) ∈ rp.effects.requires → ∃ r, termRow c.axis (a.sub b) [] = some r ∧
+        (∀ i v, (i,v) ∈ r.form → (upperRead c [] ups i).isSome ∧
+          (∀ t, c.vars[i]? = some ("F",t) → g.stream = none → 0 ≤ v)) ∧
+        residual r (upperPoint c [] ups) ≤ 0 := by
+  intro k hk
+  obtain ⟨rp, hr, hps⟩ := (Option.any_eq_true _ _).mp (List.all_eq_true.mp h k hk)
+  obtain ⟨p, hp, he⟩ := Option.bind_eq_some_iff.mp hr
+  cases p with
+  | error => contradiction
+  | ok p =>
+    cases he
+    refine ⟨_, hp, fun a b hab => ?_⟩
+    obtain ⟨r, hr, hu⟩ := (Option.any_eq_true _ _).mp (List.all_eq_true.mp hps _ hab)
+    obtain ⟨hall, hle⟩ := Bool.and_eq_true_iff.mp hu
+    refine ⟨_, hr, fun i v hiv => ?_, by simpa using hle⟩
+    have hh := List.all_eq_true.mp hall _ hiv
+    simp only at hh
+    split at hh
+    · rename_i t ht
+      simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hh
+      refine ⟨?_, fun _ _ hn => ?_⟩
+      · simpa [upperRead, scaleRead, ht] using hh.1
+      · simpa [hn] using hh.2
+    · rename_i kind t hne ht
+      simp [upperRead, scaleRead, ht, show kind ≠ "F" from by grind]
+    · contradiction
+
+/-- An upper-only replay tree. No leaf can appeal to an attained divisor.
+    A stream edge additionally carries both the incoming bound and an independently
+    derived bound for its write, including the multiplier and the declared depth. -/
+inductive DepthUpper (c : Cert) (rs : List Replay) (needed : List String) : String → ℚ → Prop where
+  | op (j : ℕ) (g : GOp) (ups : Uppers) (terms : List (Row × Row)) (q : ℚ)
+      (hg : c.ops[j]? = some g) (used : g.out ∈ needed)
+      (earlier : ∀ t u, ups.lookup t = some u → DepthUpper c rs needed t u)
+      (ht : forwardTerms c rs j g true = .ok terms)
+      (checks : depthRequires c rs ups j g = true)
+      (inputs : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t, c.vars[e.1]? = some ("F", t) →
+        0 ≤ e.2 ∧ ups.lookup t = some (upperPoint c [] ups e.1))
+      (bound : ∀ p ∈ terms, valueAt (upperPoint c [] ups) p ≤ q)
+      (transport : ∀ s, g.stream = some s → ∃ i update prev,
+        g.overlap.fold = some (i, update) ∧ g.ins[i]? = some prev ∧ ups.lookup prev = some q ∧
+        match update with
+        | none => g.out = s
+        | some k => ∃ write w f d, g.ins[k]? = some write ∧ ups.lookup write = some w ∧
+            writeFactor c g = some f ∧ DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry = true ∧
+            (Protocol.parseMono g.depthEntry.depth).toOption = some d ∧ w + f + d.get c.axis / 2 ≤ q) :
+      DepthUpper c rs needed g.out q
+
+private theorem depthStep_sound {j : ℕ} {g : GOp} {needed : List String}
+    (hg : c.ops[j]? = some g) (hu : g.out ∈ needed)
+    (ih : ∀ t u, ups.lookup t = some u → DepthUpper c rs needed t u)
+    (h : depthStep c rs ups j g = some q) : DepthUpper c rs needed g.out q := by
+  simp only [depthStep, bind, Option.bind_eq_some_iff, guard, pure] at h
+  obtain ⟨u, hq, _, hc, h⟩ := h
+  split at hc <;> try contradiction
+  rename_i hreq
+  have he : u = q := by
+    split at h
+    · simp only [Option.bind_eq_some_iff] at h
+      obtain ⟨⟨_, update⟩, _, _, _, _, _, _, _, h⟩ := h
+      cases update <;> simp only [Option.bind_eq_some_iff, Option.some.injEq] at h <;> grind
+    · exact Option.some.inj h
+  subst u
+  simp only [upperOf, bind, Option.bind_eq_some_iff] at hq
+  obtain ⟨terms, ht, hm⟩ := hq
+  have ht' : forwardTerms c rs j g true = .ok terms := by
+    cases hf : forwardTerms c rs j g true <;> simp [hf, Except.toOption] at ht
+    exact congrArg _ ht
+  obtain ⟨_, hguard, hmax⟩ := hm
+  simp only [guard] at hguard
+  split at hguard <;> try contradiction
+  rename_i hmo
+  have hb := (List.max?_eq_some_iff.mp hmax).2
+  refine .op j g ups terms q hg hu ih ht' hreq ?_ (fun p hp => hb _ (List.mem_map.mpr ⟨p, hp, rfl⟩)) ?_
+  · intro p hp e he t hv
+    exact monotone_unknown (List.all_eq_true.mp hmo _ hp) he hv (by simp [known, scaleRead, hv, Except.toOption])
+  intro s hs
+  simp only [hs, Option.bind_eq_some_iff] at h
+  obtain ⟨⟨i, update⟩, hi, prev, hp, u, hu, _, hguard, h⟩ := h
+  split at hguard <;> try contradiction
+  rename_i he
+  rw [eq_of_beq he] at hu
+  refine ⟨_, _, _, hi, hp, hu, ?_⟩
+  cases update with
+  | none =>
+    obtain ⟨_, hg, _⟩ := Option.bind_eq_some_iff.mp h
+    split at hg <;> try contradiction
+    exact eq_of_beq (by assumption)
+  | some k =>
+    simp only [Option.bind_eq_some_iff] at h
+    obtain ⟨_, hd, d, hdepth, write, hw, w, hw', f, hf, _, hg, _⟩ := h
+    split at hd <;> try contradiction
+    split at hg <;> try contradiction
+    exact ⟨_, _, _, _, hw, hw', hf, by assumption, hdepth, by assumption⟩
+
+theorem depthBounds_sound {needed : List String}
+    (h : (depthBounds c rs needed).lookup t = some q) : DepthUpper c rs needed t q := by
+  unfold depthBounds at h
+  suffices ∀ t q, (depthBounds c rs needed).lookup t = some q → DepthUpper c rs needed t q from this t q h
+  unfold depthBounds
+  refine List.foldlRecOn (motive := fun (ups : Uppers) => ∀ t q, ups.lookup t = some q → DepthUpper c rs needed t q)
+    _ _ (by simp) ?_
+  intro ups ih gj hgj t q ht
+  obtain ⟨g,j⟩ := gj
+  dsimp only at ht
+  split at ht
+  · exact ih _ _ ht
+  rename_i hused
+  split at ht
+  · rename_i u hstep
+    rw [List.lookup_cons] at ht
+    split at ht
+    · rename_i same
+      cases ht
+      have := depthStep_sound (List.mem_zipIdx_iff_getElem?.mp hgj)
+        (by simpa [Overlap.members_iff] using hused) ih hstep
+      exact (by simpa [eq_of_beq same] using this)
+    · exact ih _ _ ht
+  · exact ih _ _ ht
+
+/-- Interpret the upper rows at tensor scales T, never at the LP's feasible F. -/
+def depthPoint (c : Cert) (T : String → ℚ) (i : ℕ) : ℚ :=
+  match c.vars[i]? with
+  | some ("F", t) => T t
+  | _ => c.lp.at i
+
+/-- Local upper laws for the depth-summed model. The replay terms may bound a
+    Fold only after including its write with the full depth gain. No row lower
+    laws, stability of the stream, or divisor attainment hypotheses. -/
+def DepthLaws (c : Cert) (rs : List Replay) (needed : List String) (T : String → ℚ) : Prop :=
+  ∀ j g terms, c.ops[j]? = some g → g.out ∈ needed → forwardTerms c rs j g true = .ok terms →
+    (∃ p ∈ terms, T g.out ≤ valueAt (depthPoint c T) p) ∨
+    (∃ s i k write f d, g.stream = some s ∧ g.overlap.fold = some (i, some k) ∧
+      g.ins[k]? = some write ∧ writeFactor c g = some f ∧
+      (Protocol.parseMono g.depthEntry.depth).toOption = some d ∧
+      T g.out ≤ T write + f + d.get c.axis / 2)
+
+/-- The upper tree bounds a depth sum under the local upper laws alone. In particular
+    this does not use a lower bound for any of the stream's averages. -/
+theorem DepthUpper.covers {needed : List String} {T : String → ℚ}
+    (h : DepthUpper c rs needed t q) (law : DepthLaws c rs needed T) : T t ≤ q := by
+  induction h with
+  | op j g ups terms q hg hu _ ht _ inputs bound transport ih =>
+    rcases law j g terms hg hu ht with ⟨p, hp, hle⟩ | ⟨s, i, k, write, f, d, hs, hf, hw, hfac, hd, hle⟩
+    · have arm : ∀ r : Row, (∀ e ∈ r.form, e ∈ p.1.form ++ p.2.form) →
+          residual r (depthPoint c T) ≤ residual r (upperPoint c [] ups) := by
+        intro r hr
+        refine sub_le_sub ?_ le_rfl
+        unfold Solver.eval
+        apply List.sum_le_sum
+        intro e he
+        unfold depthPoint
+        split
+        · next x hx =>
+          obtain ⟨pos, hb⟩ := inputs p hp e (hr e he) x hx
+          exact mul_le_mul_of_nonneg_left (ih x _ hb) pos
+        · next hn =>
+          exact le_of_eq (by rw [(known_other (c := c) (ss := []) (ups := ups) hn).2])
+      exact hle.trans ((min_le_min (arm _ fun _ he => List.mem_append_left _ he)
+        (arm _ fun _ he => List.mem_append_right _ he)).trans (bound _ hp))
+    · obtain ⟨_, _, _, hfold, _, _, hwrite⟩ := transport s hs
+      rw [hf] at hfold
+      cases hfold
+      obtain ⟨_, w, _, _, ha, hb, hc, _, he, hsum⟩ := hwrite
+      rw [hw] at ha
+      rw [hfac] at hc
+      rw [hd] at he
+      cases ha
+      cases hc
+      cases he
+      exact hle.trans ((add_le_add_left (add_le_add_left (ih write w hb) _) _).trans hsum)
+
+/-- For a needed two-sided lead, the lookup covers the replay scale. At a carry
+    output that scale also covers the independent depth-summed upper derivation. -/
+theorem ledFault_sound {c : Cert} {rs : List Replay} {ss : Scales} {outs : List String}
+    (h : ledFault c rs ss outs = none) {j : Nat} {g : GOp} {x : String} {los : List String}
+    (hg : c.ops[j]? = some g) (hl : c.leads.getD j none = some (x, los))
+    (hn : g.out ∈ c.needed outs) (ha : c.divisorAverage j = some true) :
+    x ∈ c.needed outs ∧ ∃ q, scaleIn c ss x = some (.ok q) ∧
+      (∀ carry ∈ c.streams, carry.output = x → ∃ u, DepthUpper c rs (c.needed outs) x u ∧ u ≤ q) ∧
+      ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧ q ≤ s := by
+  unfold ledFault at h
+  split at h
+  · rename_i hempty
+    rw [Array.getD_eq_getD_getElem?] at hl
+    cases hj : c.leads[j]? with
+    | none => simp [hj] at hl
+    | some l =>
+      have hm := Array.all_eq_true.mp hempty j (Array.getElem?_eq_some_iff.mp hj).1
+      simp [Array.getElem?_eq_some_iff.mp hj |>.2] at hm
+      simp [hj, hm] at hl
+  have hh := List.findSome?_eq_none_iff.mp h (g,j) (List.mem_zipIdx_iff_getElem?.mpr hg)
+  have hn' := Overlap.members_iff.mpr hn
+  simp only [hl, hn', ha, Bool.not_true, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ite_false] at hh
+  split at hh
+  · contradiction
+  rename_i hx
+  refine ⟨by simpa [Overlap.members_iff] using hx, ?_⟩
+  rcases hs : scaleIn c ss x with _ | (e | q)
+  · simp [hs] at hh
+  · simp [hs] at hh
+  · simp only [hs] at hh
+    generalize hb : (if c.streams.isEmpty then [] else depthBounds c rs (c.needed outs)) = bs at hh
+    split at hh <;> try contradiction
+    rename_i hd
+    refine ⟨q, rfl, ?_, ?_⟩
+    · intro carry hc hout
+      have hm : c.streams.any (·.output == x) = true :=
+        List.any_eq_true.mpr ⟨_, hc, by simp [hout]⟩
+      have hne : c.streams.isEmpty = false := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem hc)
+      rw [← hb] at hd
+      simp [hm, hne, Option.any_eq_true] at hd
+      obtain ⟨u, hu, hle⟩ := hd
+      exact ⟨_, depthBounds_sound hu, hle⟩
+    · split at hh
+      · next hany =>
+        obtain ⟨o, ho, hs'⟩ := List.any_eq_true.mp hany
+        cases hsc : (c.ops.find? (·.out == o)).bind c.lookupScale with
+        | none => simp [hsc] at hs'
+        | some s => exact ⟨o, ho, s, hsc, by simpa [hsc] using hs'⟩
+      · simp at hh
 
 end TensorEngine.Core.Cert
