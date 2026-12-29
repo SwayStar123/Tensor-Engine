@@ -485,18 +485,16 @@ def covers_members(op, defn, i, dim):
 
 
 def frame_matches(tensor, labels):
-    """Match physical roles in storage order, expanding packed feature runs.
-    Equal sizes never justify reclassifying a position as a feature."""
-    from ..physical_layout import expanded
-
+    """Compare the ordered storage axes and the digits of each axis.
+    Equal sizes or the same flattened list of features do not suffice."""
     def frame(ls):
-        return tuple((l.sort, l.dim) for lab in ls for l in lab.packed or (lab,))
+        return tuple((lab.sort, tuple(d.dim for d in lab.packed or (lab,))) for lab in ls)
 
     for placement in (tensor.physical_layout, term.placement(tensor)):
         if placement is None:
             continue
         try:
-            expected = term.bind_axes(expanded(placement), tensor.dims, term.features(tensor.dims))
+            expected = term.bind_axes(placement, tensor.dims, term.features(tensor.dims))
         except ValueError:
             return False
         if frame(labels) != frame(expected):

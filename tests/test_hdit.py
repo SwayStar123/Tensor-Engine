@@ -83,6 +83,8 @@ def _check_gate_gradients(build, cell, trained, independent=None):
     initial = trained if independent is None else independent
     for name in P155_CELLS[cell]:
         step, start = d.params[name], at_init.params[name]
+        assert any(p.name == "fixed-grid adjoint noncancellation" and p in d.stated
+                   for p in d.param_stated[name]), name
         assert (step.grad, start.grad) == (trained, initial), name
         for reading in (start, step):
             assert (reading.unproven, reading.proven_grad) == (False, None), name

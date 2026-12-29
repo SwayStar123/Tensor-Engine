@@ -1616,6 +1616,10 @@ def _sweep_reads(graph: Graph) -> tuple[dict, dict]:
                           lambda: index_maps.reads(graph, _branched(graph), grid=True))
 
 
+def _certain_read(read):
+    return read.some or read.must is None or bool(read.must)
+
+
 def _grid_sums(graph: Graph) -> tuple[frozenset, tuple, set]:
     """The actual fixed-grid reads of the partial-position sweep. State the sum *before* it reaches
     a parameter use (the use-sum check sees it already pooled). Include every rule feeding a loss
@@ -1625,7 +1629,7 @@ def _grid_sums(graph: Graph) -> tuple[frozenset, tuple, set]:
         if not placed:
             return frozenset(), (), set()
         _, reads = _sweep_reads(graph)
-        edges = frozenset(k for k in placed if reads[k].some)
+        edges = frozenset(k for k in placed if _certain_read(reads[k]))
         if not edges:
             return edges, (), set()
         uses = [(op.output, t) for op in graph.ops for i, t in enumerate(op.inputs) if (id(op), i) in edges]
@@ -1647,9 +1651,6 @@ def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
     """Live index-map reads whose certainty rests on the same premise."""
     from .assumptions import DENSE_GRADIENT_SUPPORT, READER_TOUCHES_SHOWN, VISIBLE_TOKEN_VARIATION
 
-    def certain(read):
-        return read.some or read.must is None or bool(read.must)
-
     def find():
         _, reads = _sweep_reads(graph)
         groups = defaultdict(set)
@@ -1660,14 +1661,14 @@ def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
             groups[VISIBLE_TOKEN_VARIATION].update(varied)
         for op in graph.ops:
             decl = primitives.of(op).index_map(op)
-            if decl.mask is not None and certain(reads[id(op), 0]):
+            if decl.mask is not None and _certain_read(reads[id(op), 0]):
                 groups[DENSE_GRADIENT_SUPPORT].add((id(op), 0))
                 groups[READER_TOUCHES_SHOWN].add((id(op), 0))
             for i, m in enumerate(decl.inputs):
                 edge = id(op), i
-                if m.key_support is not None and certain(reads[edge]):
+                if m.key_support is not None and _certain_read(reads[edge]):
                     groups[m.key_support[1]].add(edge)
-                if certain(reads[edge]):
+                if _certain_read(reads[edge]):
                     for premise in m.assumes:
                         groups[premise].add(edge)
         return {premise: frozenset(edges) for premise, edges in groups.items()}

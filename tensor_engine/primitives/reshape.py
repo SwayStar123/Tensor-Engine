@@ -149,7 +149,8 @@ def _selection(op, *, executing=False):
                 len(x.dims) + len(term.leading(x, laid_out_pairwise(x)))}:
             _require_lead(op, rank)
     if not explicit:
-        return ({} if attrs.get("slice") else None), True, "position_index" in attrs
+        picked = "position_index" in attrs or "physical_index" in attrs
+        return ({} if picked or attrs.get("slice") else None), True, "position_index" in attrs
     raw = attrs.get("select", attrs.get("feature_select"))
     if not isinstance(raw, Mapping):
         raise ValueError(f"{op.output.name}: a recorded feature cut needs an interval map")
@@ -336,8 +337,12 @@ def _keeps_batch(op) -> bool:
     """Whether a fold keeps the batch axis as it is and makes no key or slot axis (an executed shape that states one
     starts with the batch and has at most one other axis that is no feature)."""
     shape = op.attrs["physical_shape"] if "physical_shape" in op.attrs else None
-    return shape is None or shape[0] == "batch" and sum(
-        not isinstance(a, Dim) and not _single(a) for a in shape[1:]) <= 1
+    if shape is None:
+        return True
+    x, = op.inputs
+    layouts = (x.physical_layout, term.placement(x))
+    return (shape[0] == "batch" and all(not layout or layout[0] == "batch" for layout in layouts)
+            and sum(not isinstance(a, Dim) and not _single(a) for a in shape[1:]) <= 1)
 
 
 def _fold_keys(op) -> str:
@@ -526,18 +531,17 @@ def _view_value(op, value, ctx):
     """A physical identity that changes logical factors must discharge the
     same digit-volume equation as a reshape, even though torch sees no move."""
     x, = op.inputs
-    if x.dims != op.output.dims:
-        before = math.prod(ctx.size(d) for d in x.dims)
-        after = math.prod(ctx.size(d) for d in op.output.dims)
-        # The unchanged tensor has to realize each storage axis, not
-        # only the product of all channel extents.
-        matches = all(
-            len(layout) == value.ndim and all(
-                value.shape[i] == math.prod(ctx.size(d) for d in factors(axis))
-                for i, axis in enumerate(layout) if holds_features(axis))
-            for t in (x, op.output) for layout in (t.physical_layout, term.placement(t)) if layout is not None)
-        if before != after or not matches:
-            raise ValueError(f"{op.output.name}: feature volume {before} cannot become {after} on storage {value.shape}")
+    before = math.prod(ctx.size(d) for d in x.dims)
+    after = math.prod(ctx.size(d) for d in op.output.dims)
+    # The unchanged tensor has to realize each storage axis, not
+    # only the product of all channel extents.
+    matches = all(
+        len(layout) == value.ndim and all(
+            value.shape[i] == math.prod(ctx.size(d) for d in factors(axis))
+            for i, axis in enumerate(layout) if holds_features(axis))
+        for t in (x, op.output) for layout in (t.physical_layout, term.placement(t)) if layout is not None)
+    if before != after or not matches:
+        raise ValueError(f"{op.output.name}: feature volume {before} cannot become {after} on storage {value.shape}")
     return value
 
 

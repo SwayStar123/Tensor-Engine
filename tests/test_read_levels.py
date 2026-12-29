@@ -1489,3 +1489,72 @@ def test_the_unplaced_input_batch_is_canonical_not_an_arbitrary_extent():
             op.attrs["source_batch_axis"] = 1
             with pytest.raises(UnlinkedAxes, match="batch"):
                 primitives.of(op).run(op, [data], None, ctx)
+
+
+def test_identity_cannot_regroup_storage_axes_even_with_the_same_logical_dims():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    a, b, c = (g.dim(k, base_size=2) for k in ("a", "b", "c"))
+    x = g.input("x", (a, b, c), encoding="dense")
+    x.layout = x.placement = ("batch", 1, ("mul", a, b), c)
+    v = g.reshape(x, x.dims, "v")
+    v.producer.attrs["physical_identity"] = True
+    v.layout = v.placement = ("batch", 1, a, ("mul", b, c))
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    data = torch.arange(8.).reshape(1, 1, 4, 2).requires_grad_()
+    # The required reshape before transpose changes the input row of the probe.
+    right = data.reshape(1, 1, 2, 4).transpose(2, 3)
+    wrong = data.transpose(2, 3)
+    assert torch.autograd.grad(right[0, 0, 0, 1], data)[0].nonzero().tolist() == [[0, 0, 2, 0]]
+    assert torch.autograd.grad(wrong[0, 0, 0, 1], data)[0].nonzero().tolist() == [[0, 0, 1, 0]]
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            assert not index_maps._pull_seed(v.producer, 0, True, False)
+            with pytest.raises(ValueError, match="feature volume"):
+                primitives.of(v.producer).run(v.producer, [data], None, ctx)
+
+
+def test_selecting_or_repeating_a_row_is_never_an_entry_preserving_view():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, 3, d)
+    data = torch.arange(24.).reshape(1, 2, 3, 4).requires_grad_()
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    for make in (g.reshape, g.slice):
+        for key, index, copies in (("physical_index", 0, 1), ("position_index", [0, 0], 2)):
+            y = make(x, (d,), f"pick{len(g.ops)}")
+            y.producer.attrs[key] = (1, index)
+            y.layout = y.placement = ("batch", 3, d) if copies == 1 else x.layout
+            op, rule = y.producer, primitives.of(y.producer)
+            for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+                with context:
+                    out = rule.run(op, [data], None, ctx)
+                    grad, = torch.autograd.grad(out.sum(), data)
+                    assert (grad[:, 0] == copies).all() and not grad[:, 1].any()
+                    assert not rule.keeps_entries(op)
+
+
+def test_the_extent_of_a_nonleading_batch_is_not_its_coordinate():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    u = g.reshape(x, (d,), "perm", order=(1, 0, 2))
+    u.layout = u.placement = (2, "batch", d)
+    v = g.reshape(u, (d,), "rows")
+    v.producer.attrs.update(physical_shape=("batch", 2, d), source_batch_axis=1)
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    data = torch.arange(24.).reshape(3, 2, 4).requires_grad_()
+    perm = primitives.of(u.producer).run(u.producer, [data], None, ctx)
+    rule = primitives.of(v.producer)
+    rows = rule.run(v.producer, [perm], None, ctx)
+    grad, = torch.autograd.grad(rows[0, 1, 0], data)
+    assert grad.nonzero().tolist() == [[1, 0, 0]]
+    assert not rule.index_map(v.producer).inputs[0].covers
+    assert not index_maps._pull_seed(v.producer, 0, True, False)

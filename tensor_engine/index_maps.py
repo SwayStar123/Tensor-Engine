@@ -1128,8 +1128,9 @@ def _reader(op, declaration, m, target, frame):
 
 def _feed_parents(op, declaration):
     """Retain every activation path not intercepted by a trainable contraction.
-    A port must have no direct pull with its parameter zero (Scalar.Sample.jet_sound).
-    Its live, parameter-mediated responses are subject to the total-sum premise."""
+    At a port the finite term must be affine, its divisors guarded and its
+    direct input pull zero at zero parameter (Scalar.Sample.jet_sound).
+    This is not independence; live responses need the total-sum premise."""
     from .defn import scalar
     from .primitives import of
     from .primitives.base import term_for
