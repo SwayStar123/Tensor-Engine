@@ -354,3 +354,53 @@ def test_unknown_run_lengths_cannot_identify_two_physical_axes(monkeypatch):
     g.loss(second)
     resolved = solve.resolve_assumptions(g, Assumptions(depth_tied=()))
     assert resolved.init_coherent == ((second, (AVERAGED,)),)
+
+
+def test_double_transpose_matches_a_direct_read_through_the_average(monkeypatch):
+    """P(z, P(y,x)) and x*P(z,y) read the same entries when P transposes its right argument."""
+    from tensor_engine import Assumptions, solve
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.exponents import ONE
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.primitives.mul import Mul
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    d = g.dim("d", width=1, base_size=4)
+    f = g.dim("f", base_size=2)
+    i, j = (t.Label(k, t.POSITION, width=1) for k in ("i", "j"))
+
+    class Transposed(Mul):
+        def defn(self, op):
+            left = t.Input((t.B, i, j, t.feature(n)), 0)
+            right = t.Input((t.B, j, i, t.feature(n)), 1)
+            return t.Defn(t.co("mul", left, right), lambda xs, w, ctx: xs[0] * xs[1].transpose(1, 2))
+
+    monkeypatch.setitem(PRIMITIVES, "transposed", Transposed())
+
+    def product(a, b, name):
+        p = g._op("transposed", (a, b), (n,), name)
+        p.layout = a.layout
+        return p
+
+    x, y, z = (g.input(k, n, encoding="dense") for k in "xyz")
+    for v in (x, y, z):
+        v.layout = ("batch", 2, 2, n)
+    values = {v: torch.arange(-4., 4.).reshape(1, 2, 2, 2) + k for k, v in enumerate([x, y, z])}
+    s = product(z, y, "s")
+    twice = product(z, product(y, x, "q"), "twice")
+    direct = g.mul(x, s, "direct")
+    scores = g.mul(g.mul(twice, s, "rs"), x, "scores")
+    for op in g.ops:
+        args = [values[t] for t in op.inputs]
+        values[op.output] = of(op).run(op, args, None, None)
+        torch.testing.assert_close(values[op.output], interpret(of(op).defn(op), op, args, None, None))
+    torch.testing.assert_close(values[twice], values[direct])
+    torch.testing.assert_close(values[scores], values[direct].square())
+    assert entry_floor(scores) == "nonnegative"
+    v = g.input("v", (n, d), encoding="dense")
+    v.layout = ("batch", 2, 2, n, d)
+    o = g.route(scores, g.zero(v), n, ONE, "route", eps=1., top_base_size=1)
+    copies = g.expand(o, (d, f), "copies", new=(1,))
+    g.loss(g.route(o, copies, d, d, "second", normalize=False))
+    assert solve.resolve_assumptions(g, Assumptions(depth_tied=())).init_coherent == ()
