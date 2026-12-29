@@ -44,6 +44,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -373,13 +374,14 @@ class Train:
 
     # runs
 
-    def pytest(self, tree: Path, args: list[str], log: Path, env: dict | None = None) -> subprocess.Popen:
+    def pytest(self, tree: Path, args: list[str], log: Path, env: dict | None = None, *,
+               start_new_session: bool = False) -> subprocess.Popen:
         with log.open("a", encoding="utf-8") as out:
             return subprocess.Popen(
                 [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--dist", "loadfile",
                  "--continue-on-collection-errors", f"--basetemp={self.dir / ('basetemp-' + log.stem)}", *args],
                 cwd=tree, env=self.env(tree) | (env or {}), text=True, stdout=out,
-                stderr=subprocess.STDOUT)
+                stderr=subprocess.STDOUT, start_new_session=start_new_session)
 
     def summary(self, verdicts: Path, tree: Path) -> dict:
         """Master's reading of ``verdicts`` (the runner's copy of `tests/verdicts.py`, not the train's)."""
@@ -394,9 +396,9 @@ class Train:
                  cohorts: list[tuple[int, list[str]]] | None = None, *,
                  private_cache: bool = False) -> dict[str, dict | None]:
         """Run node ids (None: the generated checks) in whole (width, labels) cohorts, default one equal split.
-        No reservation: a deferred wide cohort waits while narrower ones backfill. Multi-session runs split
-        memory by width and set TE_BOX_WORKERS. Logs: logs/<tag>-<label>.{log,jsonl}. Return each session's
-        summary or None if unfinished."""
+        No reservation: a deferred wide cohort waits while narrower ones backfill; an oversized cohort runs
+        alone. Multi-session runs split memory by width and set TE_BOX_WORKERS. Logs: logs/<tag>-<label>.{log,jsonl}.
+        Return each session's summary or None if unfinished."""
         slots = self.state["workers"]
         if cohorts is None:
             cohorts = [(max(1, slots // len(runs)), list(runs))]
@@ -445,7 +447,7 @@ class Train:
                         deferred.append(group)
                         continue
                     for label in group:
-                        running[label] = self.pytest(*jobs[label])
+                        running[label] = self.pytest(*jobs[label], start_new_session=True)
                     free -= needed
                 waiting = deferred
                 if running:
@@ -456,7 +458,10 @@ class Train:
                         ended[label] = code
         finally:
             for process in running.values():
-                process.terminate()
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)  # its xdist workers and their children too
+                except ProcessLookupError:
+                    pass  # finished since the last poll
             for process in running.values():
                 process.wait()
         for label, code in ended.items():
@@ -959,9 +964,9 @@ HEADER = """\
 
 def plan(sides: dict[str, tuple[list[str], list[str]]], rows: dict, workers: int) -> list[tuple[int, dict, list[str]]]:
     """Group (branch files, master files) into cohorts, heaviest side first: at most workers - 1 branches per
-    mirror (one on a single worker). Width is ceil(heaviest member's weight × workers / total), capped by
-    workers // members and the largest member's unit count. A file without rows weighs the median file and
-    imposes no unit cap."""
+    mirror. Width is ceil(heaviest member's weight × workers / total), capped by workers // members and the
+    largest member's unit count, but at least one (on one slot a pair runs alone). A file without rows weighs
+    the median file and imposes no unit cap."""
     files = {}
     for unit, (seconds, _) in rows.items():
         path = premerge.schedule.file_of(unit)

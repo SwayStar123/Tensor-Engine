@@ -13,8 +13,11 @@ import importlib.util
 import json
 import os
 import re
+import select
+import signal
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -788,7 +791,7 @@ def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
         nonlocal clock
         clock += 1
 
-    def launch(tree, args, log, env):
+    def launch(tree, args, log, env, **kwargs):
         label = log.stem.removeprefix("probe-")
         assert env["TE_BOX_WORKERS"] == box_workers
         Path(env["DISK_CACHE_ROOT"]).mkdir(parents=True)  # fails on a warm or shared cache
@@ -813,21 +816,42 @@ def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
     assert starts == {"a": (0, 1), "ma": (0, 1), "b": (3, 1)}
 
 
-def test_interrupted_pool_terminates_the_sessions_it_started(cost_train):
-    """An interrupted cohort launch leaves no earlier sessions running."""
-    _, train = cost_train
+def test_interrupted_pool_terminates_only_its_own_sessions(cost_train, monkeypatch):
+    """Interrupting a launch stops earlier controllers and workers, but not a bystander."""
+    runner, train = cost_train
     train.budget = lambda: 16
-    stopped = []
+    train.tree.mkdir()
+    sessions = []
+    # Only the worker holds stdout after the controller exits. EOF proves the worker stopped too.
+    script = """import os, sys
+if os.fork():
+    os.wait()
+else:
+    print("ready", flush=True)
+    sys.stdin.read()
+"""
 
-    def launch(tree, args, log, env):
-        if log.stem == "probe-c":
+    def launch(cmd, *, start_new_session=False, **kwargs):
+        if len(sessions) == 2:
             raise KeyboardInterrupt
-        return SimpleNamespace(terminate=lambda: stopped.append(log.stem), wait=lambda: 0)
+        assert start_new_session
+        process = children.enter_context(subprocess.Popen(
+            [sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            start_new_session=start_new_session))
+        sessions.append(process)
+        assert process.stdout.readline() == b"ready\n"
+        return process
 
-    train.pytest = launch
-    with pytest.raises(KeyboardInterrupt):
-        train.parallel({label: (train.tree, None) for label in "abc"}, "probe")
-    assert sorted(stopped) == ["probe-a", "probe-b"]
+    with ExitStack() as children:
+        bystander = children.enter_context(subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE))
+        monkeypatch.setattr(runner, "subprocess", SimpleNamespace(Popen=launch, STDOUT=subprocess.STDOUT))
+        with pytest.raises(KeyboardInterrupt):
+            train.parallel({label: (train.tree, None) for label in "abc"}, "probe")
+        for process in sessions:
+            assert process.returncode == -signal.SIGTERM
+            assert select.select([process.stdout], [], [], 5)[0] and process.stdout.read() == b""
+        assert bystander.poll() is None
 
 
 def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
