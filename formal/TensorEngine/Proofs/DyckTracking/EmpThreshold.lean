@@ -188,4 +188,33 @@ theorem threshold_exponential {η : ℝ} (hη : 0 < η) :
   norm_num [S, n] at ht ⊢
   exact ht
 
+/-- Specializing the projected variance estimate costs only 1/(2n),
+independently of the dimension of the fitted cube. -/
+theorem threshold_variance :
+    (∫ e, let x : Sample V 7 1 2 := ⟨i,e⟩
+      (emp x true threshold - frozen x threshold)^2 ∂seedLaw i 2) ≤ 1 / (2 * width i true) := by
+  let n := width i true
+  let f (z : Row n) := deviation 0 (fun _ => centered) z
+  have hi : MemLp centered 2 γ := MemLp.of_bound centered_meas.aestronglyMeasurable (1 / 2)
+    (ae_of_all _ fun y => by rw [Real.norm_eq_abs, centered_abs])
+  have ht := projected_variance (P := (0 : Matrix (Fin n) (Fin n) ℝ)) (by simp) (by simp)
+    (fun _ => by norm_num) (fun _ => centered_meas) (fun _ => hi)
+  have he (y) : centered y ^ 2 = (1/2:ℝ)^2 := by rw [← sq_abs, centered_abs]
+  simp only [he, integral_const, probReal_univ, one_smul, sum_const, card_univ, Fintype.card_fin,
+    nsmul_eq_mul] at ht
+  have hm : Measurable f := by
+    unfold f deviation
+    exact measurable_const.mul (Finset.measurable_sum _ fun j _ =>
+      (centered_meas.comp (show Measurable fun z : Row n => (projStd 0 *ᵥ z) j by
+        simp only [mulVec, dotProduct]
+        fun_prop)).sub measurable_const)
+  have heq : (∫ e, f (firstWindow i e)^2 ∂seedLaw i 2) = ∫ z, f z ^ 2 ∂stdPi n := by
+    rw [← integral_map (firstWindow_law i).measurable.aemeasurable
+      ((hm.pow_const 2).aestronglyMeasurable), (firstWindow_law i).map_eq]
+  simp_rw [frozen_half, threshold_deviation]
+  refine heq.trans_le (ht.trans_eq ?_)
+  have hn : (0:ℝ) < n := width_pos i true
+  change _ = 1 / (2 * (n:ℝ))
+  field_simp
+
 end TensorEngine.DyckTracking.Empirical
