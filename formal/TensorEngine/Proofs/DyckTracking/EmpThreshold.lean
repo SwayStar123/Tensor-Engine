@@ -217,4 +217,40 @@ theorem threshold_variance :
   change _ = 1 / (2 * (n:ℝ))
   field_simp
 
+/-- For the copied row the fully frozen mean equals the moving population
+mean exactly. In particular this comparison requires no stopping event. -/
+theorem threshold_population : pop i threshold = 1 / 2 := by
+  let w : Row 2 := hatMat V i.val 2 1
+  have hw : ∑ j, w j ^ 2 = 1 := by
+    have hc := hatCov_eq (n := i.val) repeat_free (by decide : 2 ≤ 7)
+      (i := (1 : Fin 2)) (j := 1) rfl
+    have hx (x) : xAt V i.val 2 1 x = 1 := by
+      change inpAt V i.val 2 1 _ = 1
+      rw [inpAt_eq (by decide : 1 ≤ 2)]
+      rfl
+    change (hatMat V i.val 2 * (hatMat V i.val 2)ᵀ) 1 1 =
+      ∫ x, xAt V i.val 2 1 x * xAt V i.val 2 1 x ∂stdPi 2 at hc
+    simpa [w, sq, Matrix.mul_apply, hx] using hc
+  have hlaw : (stdPi 2).map (hatAt V i.val 2 1) = γ := by
+    have he : hatAt V i.val 2 1 = fun x => x ⬝ᵥ w := funext fun _ => dotProduct_comm _ _
+    simp only [he, stdPi, dotProduct, Stab.map_sum_gaussian, hw, toNNReal_one]
+  have hnorm : AllRoots.Normal V i.val 2 1 0 :=
+    fun t ht => by simp [AllRoots.first_partners] at ht
+  have hrow : (fun x => rowAt V i.val 2 x 1) =ᵐ[stdPi 2] hatAt V i.val 2 1 := by
+    filter_upwards [hnorm.row_ae (AllRoots.prefix_free repeat_free (by decide)) (by decide)] with x he
+    simpa [AllRoots.first_partners] using! he
+  let g (y : ℝ) : ℝ := if 0 < y then 1 else 0
+  have hg : Measurable g := Measurable.ite (measurableSet_lt measurable_const measurable_id)
+    measurable_const measurable_const
+  have hh : Measurable (hatAt V i.val 2 1) :=
+    Finset.measurable_sum _ fun j _ => measurable_const.mul (measurable_pi_apply _)
+  have he : (∫ y, g y ∂γ) = 1 / 2 :=
+    (frozen_eq (⟨i,0⟩ : Sample V 7 1 2)).symm.trans (frozen_half _)
+  change (∫ u, threshold u ∂lawAt V i.val 2) = _
+  rw [AllRoots.lawAt_map repeat_free (by decide), integral_map
+    (AllRoots.measurable_rowAt repeat_free (by decide) _).aemeasurable threshold_test.1.aestronglyMeasurable]
+  refine Eq.trans ?_ he
+  rw [← hlaw, integral_map hh.aemeasurable hg.aestronglyMeasurable]
+  exact integral_congr_ae (hrow.mono fun _ hx => congrArg g hx)
+
 end TensorEngine.DyckTracking.Empirical
