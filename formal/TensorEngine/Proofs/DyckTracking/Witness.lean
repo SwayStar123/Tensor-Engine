@@ -1,4 +1,4 @@
-/- P449d2 CE 7.7 (Example Y): a self-cancelling return keeps the Dyck region while its own Stein ratio diverges. -/
+/- Example Y: a self-cancelling return keeps the Dyck region while its own Stein ratio diverges. -/
 import TensorEngine.Proofs.DyckTracking.Regression
 
 open Finset Filter Real
