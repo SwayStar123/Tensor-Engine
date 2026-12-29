@@ -42,40 +42,47 @@ def widthDim (c : Cert) : Option String :=
       | .dim d, some e => if e == [(c.axis, 1)] then some d else none
       | _, _ => none
 
-/-- At the loss frontier a fixed output is still the program's readout. -/
-def terminal (c : Cert) (g : GOp) : Bool :=
-  g.loss || c.ops.any (fun h => h.loss && h.ins.contains g.out)
-
 /-- The reference count is exact for a label fixed on this solve. -/
 def countOf (t : Valued) (l : Nat) := (labelOf t.term l).base
 
 /-- Reserve only the loss output coordinates and actual external-input axes.
     A graph input on one label cannot reclassify another input's label. -/
-def boundary (c : Cert) (g : GOp) (t : Valued) : Array Bool :=
+def boundary (made : String → Bool) (terminal : Bool) (g : GOp) (t : Valued) : Array Bool :=
   let mark := fun (a : Array Bool) (ls : List Nat) => ls.foldl (fun b l => b.setIfInBounds l true) a
   let a := Array.replicate t.term.labels.size false
-  let a := if terminal c g then mark a (t.labelsOf t.term.root) else a
+  let a := if terminal then mark a (t.labelsOf t.term.root) else a
   let ins := g.ins.toArray
   t.term.nodes.foldl (fun a nd => match nd with
-    | .input k ls => if ins[k]?.any (!produced c ·) then mark a ls else a
+    | .input k ls => if ins[k]?.any (!made ·) then mark a ls else a
     | _ => a) a
 
-/-- Batch and position labels are singleton axes. A feature label is the program width
-    (its dim D and size exactly the axis), fixed at a boundary, or finite internally. -/
-def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) : Nat → Option Ax :=
-  let edges := boundary c g t
+abbrev Axes := GOp → Valued → Prepared (Nat → Option Ax)
+
+/-- Compute the boundary flags and the label table once per term. The prepared
+    wrapper prevents partial application from rebuilding the table at each query. -/
+def labelTable (c : Cert) (D : String) (made frontier : String → Bool) (g : GOp) (t : Valued) :
+    Prepared (Nat → Option Ax) :=
+  let edges := boundary made (g.loss || frontier g.out) g t
   let sizes := (labelSizes g).toArray
-  fun l =>
-    let lab := labelOf t.term l
+  let roles := t.term.labels.mapIdx fun l lab =>
     let edge := edges[l]?.getD false
     match lab.sort, lab.extent, sizes[l]?.getD none with
-    | .batch, _, _ | .position, _, _ => some .unit
+    | .batch, _, _ | .position, _, _ => some Ax.unit
     | .feature, .dim d, some e =>
       if d == D && e == [(c.axis, 1)] then some .width
       else if along c e == some 0 then some (if edge then .fixed else .band) else none
     | .feature, .lit d, some e =>
       if d == (lab.base : Int) && along c e == some 0 && !edge then some .band else none
     | _, _, _ => none
+  ⟨fun l => roles[l]?.getD none⟩
+
+/-- All input-boundary and loss-frontier queries in the two sweeps share these indices. -/
+def axes (c : Cert) (D : String) : Prepared Axes :=
+  let made := members (c.ops.map GOp.out)
+  let frontier := members ((c.ops.filter GOp.loss).flatMap GOp.ins)
+  ⟨labelTable c D made frontier⟩
+
+abbrev axOf (c : Cert) (g : GOp) (D : String) (t : Valued) := ((axes c D).read g t).read
 
 /-- The one label of `ls` with role `r`, the rest units. -/
 def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
@@ -370,6 +377,7 @@ def shapeOf : List Cls → Except Refusal (Option Nat × List (Expr × Rat))
   | .scal e x :: cs => do
     let (w, es) ← shapeOf cs
     pure (w, (e, x) :: es)
+  | .band .. :: _ => throw "no multivariate finite-coordinate map and VJP law"
   | _ :: _ => throw "a map of a parameter, the input or the readout"
 
 /-- An `rsqrt` operand: node `a` is `s + q`, q a positive literal, `s` a non-negative exponent-0 row or constant. -/
@@ -504,6 +512,7 @@ def node (fw : Wires) (cs : Array Cls) (n : Nat) : m Cls := do
         pure (.scal (.mom b) (if C.isMean n then x else x + 1))
       else throw s!"{C.g.out}: a reduction not over the width"
     | .scal e x => if units C.ax over then liftE (C.shaped ls Option.none e x) else throw s!"{C.g.out}: a reduction of a constant"
+    | .band .. => throw s!"{C.g.out}: no finite-coordinate reduction and VJP law"
     | _ => throw s!"{C.g.out}: a reduction of a parameter, the input or the readout"
   | _ => throw s!"{C.g.out}: a node outside the program"
 
@@ -682,13 +691,13 @@ def addGrad (bw : Wires) (t : String) (e : Port) : Wires :=
 
 /-- One op (index `j`, reading only earlier ops) of the forward pass: its term's nodes; its output a row, the readout,
     or (reading the readout) its zero bias, recorded (`Entries.bias`) with a base constant where the loss reads it. -/
-def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
+def fwdWith (c : Cert) (plan : Axes) (f : Fwd) : GOp × Nat → m Fwd
   | (g, j) => do
     if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
     if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
     if g.ins.any fun u => produced c u && !(c.ops.take j).any (·.out == u) then throw s!"{g.out}: reads a later op"
     if f.readout.any (g.ins.contains ·.2.1) then
-      if !(termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) || f.readout.any (g.ins != [·.2.1]) then
+      if !(termOf g).any (fun t => Valued.addsLeaf t ((plan g t).read)) || f.readout.any (g.ins != [·.2.1]) then
         throw s!"{g.out}: an op after the readout"
       if Protocol.str g.fields "law" "-" != "zero" then throw s!"{g.out}: a drawn readout bias"
       if g.factor.isSome then throw s!"{g.out}: a readout bias with a factor"
@@ -701,7 +710,7 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
     if !t.evaluable then throw s!"{g.out}: its term is outside the value semantics"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
       throw s!"{g.out}: a free factor its base constant cannot carry off x*"
-    let C : Ctx := ⟨c, g, t, axOf c g D t⟩
+    let C : Ctx := ⟨c, g, t, (plan g t).read⟩
     let cs ← C.nodes E f.fw
     if (cs.any fun cl => match cl with | .sel _ => true | _ => false) &&
         (t.labelsOf t.term.root).any (C.ax · == some .fixed) then
@@ -746,10 +755,10 @@ def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : Wires) (n : Na
 
 /-- One op of the backward pass, its output's gradient complete: its term swept from its output's gradient row (the
     readout's: the loss gradient), its inputs' cotangents added to their gradient rows. -/
-def bwdOp (c : Cert) (D : String) (f : Fwd) (bw : Wires) (g : GOp) : m Wires := do
+def bwdWithAxes (c : Cert) (plan : Axes) (f : Fwd) (bw : Wires) (g : GOp) : m Wires := do
   let some cs := List.lookup g.out f.cls | return bw
   let some t := termOf g | return bw
-  let C : Ctx := ⟨c, g, t, axOf c g D t⟩
+  let C : Ctx := ⟨c, g, t, (plan g t).read⟩
   let dy ← if f.readout.any (·.2.1 == g.out) then pure (Cot.ro (-readoutGauge))
     else match List.lookup g.out bw, cs.getD t.term.root default with
       | some (.row d), .row w _ _ => pure (Cot.row w d 0)
@@ -761,15 +770,46 @@ def bwdOp (c : Cert) (D : String) (f : Fwd) (bw : Wires) (g : GOp) : m Wires := 
   let cots ← C.sweep E cs dy
   (List.range t.term.nodes.size).foldlM (inputGrad C cs cots) bw
 
+abbrev fwdOp (c : Cert) (D : String) := fwdWith E c (axes c D).read
+
+abbrev bwdOp (c : Cert) (D : String) := bwdWithAxes E c (axes c D).read
+
+/-- Both passes expose a single value at each name. Count within its own bucket
+    only, comparing complete names even on hash collisions. -/
+def distinctPorts (w : Wires) : Bool :=
+  let xs := w.map Prod.fst
+  let n := xs.length
+  let index := buckets id n xs
+  xs.all fun x => ((index[bucket n x]?).getD []).count x == 1
+
+theorem distinctPorts_iff (w : Wires) : distinctPorts w = true ↔ (w.map Prod.fst).Nodup := by
+  simp [distinctPorts, List.nodup_iff_count_of_mem, buckets_get, List.count_filter]
+
+/-- At one example and position, no independent count may grow alongside
+    the feature width. Counts are already projected along the solve's ray. -/
+def fixedCounts (c : Cert) : Bool :=
+  c.ops.all fun g =>
+    ["positions", "action_positions", "backward_action_positions", "depth", "stack_depth",
+     "keys", "queries", "group"].all fun key =>
+      Protocol.str g.fields key "_" == "_" || (size c g key).toOption == some 0
+
+def Fwd.hasBand (f : Fwd) : Bool :=
+  f.cls.any fun (_, cs) => cs.any fun cl => match cl with
+    | .band .. => true
+    | _ => false
+
 /-- The forward pass, then the backward pass over the ops up to the readout, in reverse. -/
 def passes (c : Cert) (D : String) : m (Fwd × Wires) := do
-  let f ← c.ops.zipIdx.foldlM (fwdOp E c D) {}
+  let plan := (axes c D).read
+  let f ← c.ops.zipIdx.foldlM (fwdWith E c plan) {}
+  if f.hasBand && !fixedCounts c then
+    throw "finite moments require a single width with fixed position, depth and group counts"
   let some (r, o, _, _) := f.readout | throw "no readout"
   if !(c.ops.filter (·.loss)).all fun l => l.out == o || l.ins == [o] then
     throw "a loss input other than the readout or its bias"
   E.mark
-  let bw ← (c.ops.take (r + 1)).reverse.foldlM (bwdOp E c D f) []
-  if !decide (f.fw.map Prod.fst).Nodup || !decide (bw.map Prod.fst).Nodup then throw "duplicate port"
+  let bw ← (c.ops.take (r + 1)).reverse.foldlM (bwdWithAxes E c plan f) []
+  if !distinctPorts f.fw || !distinctPorts bw then throw "duplicate port"
   if !scalarPorts f.fw || !scalarPorts bw then throw "a finite port depends on the width coordinate"
   pure (f, bw)
 
@@ -889,11 +929,11 @@ theorem send (cs n dy) : lift (C.send e cs n dy) = C.send (entries σ e) cs n dy
   commute rsqrt analyse
 
 theorem fwd (c D f i) : lift (fwdOp e c D f i) = fwdOp (entries σ e) c D f i := by
-  unfold fwdOp Ctx.nodes
+  unfold fwdOp fwdWith Ctx.nodes
   commute node
 
 theorem bwd (c D f bw g) : lift (bwdOp e c D f bw g) = bwdOp (entries σ e) c D f bw g := by
-  unfold bwdOp Ctx.sweep Ctx.gather inputGrad
+  unfold bwdOp bwdWithAxes Ctx.sweep Ctx.gather inputGrad
   commute send
 
 theorem passesComm (c D) : lift (passes e c D) = passes (entries σ e) c D := by

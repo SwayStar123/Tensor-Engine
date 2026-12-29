@@ -67,3 +67,27 @@ private def stack {m : Type → Type} [Monad m] (e : Entries m) : m (List Row ×
     let ys := es.map (Ctx.Point.sigmoid.apply)
     (ys, (toString i, Port.band ys) :: ws)) (#[Expr.mom 0, .mom 1], [])
   scalarPorts ws && !scalarPorts (("bad", .band #[.v 0]) :: ws)
+
+open TensorEngine.Rules TensorEngine.Core
+
+-- The actual two sweeps and replay, with a chain of finite activations in one valued term.
+private def finiteChain (m : Nat) : Except String Bool := do
+  let row := "f 0 2 d n"
+  let band := "f 2 1 i 2"
+  let projection := fun (i : Nat) (u v a b sizes extra : String) =>
+    let vt := s!"term 2 {a} {b} 0 3 in 0 1 0 leaf 2 1 0 ein 1 1 2 0 1 2 1 1 x 0 1 y 1 3 _ p _"
+    s!"op {i} in={u} out={v} pname={v} law=gaussian vd={sizes} vt={Protocol.pctEncode vt} {extra}"
+  let maps := String.intercalate " " ((List.range m).map fun i => s!"co 1 0 tanh 1 {i}")
+  let vals := String.intercalate " " (List.replicate (m+1) "_")
+  let vt := s!"term 1 {band} 0 {m+1} in 0 1 0 {maps} {m} 1 1 k 0 1 k 0 {m+1} {vals}"
+  let c ← Cert.parse (String.intercalate "\n" [
+    "axis width", "point 0 -1 0 -1", "var 0 sigma a", "var 1 sigma b", "var 2 sigma d", "var 3 sigma e",
+    projection 0 "x" "a" "f 0 1 d x" row "1;width:1" "enc=one_hot",
+    projection 1 "a" "b" row band "width:1;1" "",
+    s!"op 2 in=b out=c vd=1 vt={Protocol.pctEncode vt}",
+    projection 3 "c" "d" band row "1;width:1" "",
+    projection 4 "d" "e" row "f 0 1 d y" "width:1;1" "loss=1 lossLaw=value lossDim=1 pin=width:1 pout=1"])
+  let p ← compile c
+  pure (p.forward == 2 && p.instrs.length == 4 && p.instrs.all Instr.mom && (p.rowOf "a" true).isSome)
+
+#guard (finiteChain 128).toOption == some true

@@ -363,7 +363,7 @@ theorem ite_throw {α : Type} {c : Prop} [Decidable c] {e : Refusal} {b : Except
 
 theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : Nat}
     (h : fwdOp (Entries.lookup p) c D f (g, j) = .ok f') : FwdStep c p D f f' g j := by
-  unfold fwdOp at h
+  unfold fwdOp fwdWith at h
   dsimp only at h
   simp only [throw_bind] at h
   obtain ⟨h1, h⟩ := ite_throw h
@@ -900,7 +900,7 @@ theorem bwdOp_ok {c : Cert} {p : Prog} {D : String} {F : Fwd} {bw bw' : Wires} {
             dy = .band o ds 1)) ∧
         (ctxOf c g t D).sweep (Entries.lookup p) cs dy = .ok cots ∧
         (List.range t.term.nodes.size).foldlM (inputGrad (m := Except Refusal) (ctxOf c g t D) cs cots) bw = .ok bw' := by
-  unfold bwdOp at h
+  unfold bwdOp bwdWithAxes at h
   cases hc : F.cls.lookup g.out with
   | none =>
     simp only [hc, pure_ok_iff] at h
@@ -1468,6 +1468,7 @@ theorem addsLeaf_eval {t : Valued} {ax : Nat → Option Ax} (h : Valued.addsLeaf
 
 theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : Wires}
     (h : passes (Entries.lookup p) c D = .ok (f, BW)) :
+    (f.hasBand = true → fixedCounts c = true) ∧
     (f.fw.map Prod.fst).Nodup ∧ (BW.map Prod.fst).Nodup ∧ scalarPorts f.fw = true ∧ scalarPorts BW = true ∧
     c.ops.zipIdx.foldlM (fwdOp (Entries.lookup p) c D) {} = .ok f ∧ ∃ r o kk e, f.readout = some (r, o, kk, e) ∧
       (∀ g ∈ c.ops, g.loss = true → g.out = o ∨ g.ins = [o]) ∧
@@ -1475,6 +1476,8 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : Wires}
   unfold passes at h
   rw [Time.bind_ok] at h
   obtain ⟨f', hf, h⟩ := h
+  simp only [throw_bind] at h
+  obtain ⟨hwidth, h⟩ := ite_throw h
   rcases hro : f'.readout with _ | ⟨r, o, kk, e⟩
   · simp only [hro] at h
     refuse h
@@ -1487,19 +1490,27 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : Wires}
   obtain ⟨hn,h⟩ := ite_throw h
   obtain ⟨hs,h⟩ := ite_throw h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj h)
-  simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, not_or, not_not] at hn
+  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false, distinctPorts_iff] at hn
   simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hs
-  refine ⟨hn.1, hn.2, hs.1, hs.2, hf, r, o, kk, e, hro, fun g hg hlg => ?_, hbw⟩
+  refine ⟨fun hb => by simpa [hb] using hwidth, hn.1, hn.2, hs.1, hs.2, hf, r, o, kk, e, hro, fun g hg hlg => ?_, hbw⟩
   simp only [Bool.not_eq_true', List.all_eq_false, List.mem_filter, Bool.or_eq_true, beq_iff_eq, not_or,
     not_exists, not_and] at hl
   by_cases ho : g.out = o
   · exact Or.inl ho
   · exact Or.inr (by simpa using hl g ⟨hg, hlg⟩ ho)
 
+/-- Every checked pass with finite intermediate moments has constant position,
+    depth and group counts on the supplied solve, including on mixed rays. -/
+theorem compile_band_counts {c : Cert} {p : Prog} (hc : compile c = .ok p) :
+    ∃ D f bw, widthDim c = some D ∧ passes (Entries.lookup p) c D = .ok (f, bw) ∧
+      (f.hasBand = true → fixedCounts c = true) := by
+  obtain ⟨_, _, _, _, _, _, D, f, bw, hD, hp, _⟩ := compile_spec hc
+  exact ⟨D, f, bw, hD, hp, (passes_ok hp).1⟩
+
 /-- **The term compiler is sound**: what it accepts meets `CompileSound`. -/
 theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
   obtain ⟨hwf, hnd, hsh, -, -, -, D, f, BW, hD, hp, hrows, hk⟩ := compile_spec hc
-  obtain ⟨hfnd, hbnd, hsf, hsb, hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
+  obtain ⟨-, hfnd, hbnd, hsf, hsb, hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
   have hr : PortLayout c p f BW := ⟨hrows, by simp [wires,hD,hp], by simp [wires,hD,hp], hfnd, hbnd, hsf, hsb⟩
   rw [hro] at hk
   simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk

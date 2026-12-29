@@ -2,7 +2,6 @@
    terms' values: each node compiled to a row, a constant or the readout is, at every LP point `y`, n to its exponent
    (moved by its weight times its op's factor's move) times its `Expr` in the program at `modelAt` (`nodes_inv`, one
    induction over the term's nodes as `Valued.values` folds `step`). -/
-import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.Core.NetsorTermSound
 import TensorEngine.Proofs.Core.TimePoly
 
@@ -1983,7 +1982,7 @@ theorem inv_red (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k a : 
       rw [hv, hbox, hδ, count_ones env.ext h1]
       all_goals simp
     all_goals refuse h
-  · refuse h
+  all_goals refuse h
 
 theorem einBand_ok {ls args : List Nat} {lf o : Nat} {es : Array Expr} {x : ℚ} {cl : Cls}
     (hD : widthDim c = some D)

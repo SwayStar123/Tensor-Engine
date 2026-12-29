@@ -813,15 +813,18 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
-def _moment_net(kernels=(), *, frozen=False, repeat=False, scale=0, count=3):
+def _moment_net(kernels=(), *, frozen=False, repeat=False, scale=0, count=3, positions=False, variable=False):
     from tensor_engine.defn import term as t
 
-    g = Graph()
-    d, k = g.dim("d", width=1), g.dim("k", base_size=count)
+    g = Graph(positions=Mono.of(seq=1) if positions else Mono())
+    d = g.dim("d", width=1)
+    k = g.dim("k", base_size=count, **({"experts": 1} if variable else {}))
     x = g.linear(g.input("x", g.dim("alphabet")), d, "start")
     h = g.linear(x if frozen else g.bias(x, "shift"), d, "square")
     u = g.linear(h, k, "gate", scale=Mono.of(width=scale))
-    if kernels:
+    if len(kernels) == 1:
+        u = g.act(u, *kernels)
+    elif kernels:
         z = t.Input((t.B, t.P, *t.features(u.dims)), 0)
         for kernel in kernels:
             z = t.co(kernel, z)
@@ -835,21 +838,7 @@ def _moment_net(kernels=(), *, frozen=False, repeat=False, scale=0, count=3):
     return g
 
 
-@pytest.fixture(scope="module", params=[
-    ((), {}),
-    (("tanh", "silu"), {"repeat": True}),
-    (("silu", "sigmoid"), {"scale": -1}),
-    (("sigmoid", "tanh", "sigmoid"), {"count": 1}),
-], ids=["direct", "bounded-swish", "sigmoid-of-swish", "double-sigmoid"])
-def moment_case(request):
-    kernels, kwargs = request.param
-    g = _moment_net(kernels, **kwargs)
-    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
-    return g, kernels, kwargs.get("scale", 0), d, e
-
-
-def test_finite_feedback_without_the_core_never_marks_or_certifies(moment_case):
-    *_, e = moment_case
+def _check_unavailable(e):
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
     assert not unavailable.limit and not unavailable.reads
@@ -857,10 +846,28 @@ def test_finite_feedback_without_the_core_never_marks_or_certifies(moment_case):
         assert _verdict(unavailable, target) == certificate.UNAVAILABLE
 
 
+def test_finite_feedback_without_the_core_never_marks_or_certifies():
+    from tensor_engine import CoreUnavailableWarning
+
+    with mock.patch.object(core, "_LIB", None), pytest.warns(CoreUnavailableWarning):
+        _, (e,) = certificate.emit(lambda: derive_for(_moment_net(("sigmoid",)), ADAM))
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and _verdict(unavailable, "sigma[square]") == certificate.UNAVAILABLE
+
+
 @needs_core
-def test_internal_moments_preserve_the_square_layer_mark(moment_case):
+@pytest.mark.parametrize("kernels,kwargs", [
+    ((), {}),
+    (("tanh", "silu"), {"repeat": True}),
+    (("silu", "tanh"), {"scale": -1}),
+    (("tanh", "tanh"), {}),
+    (("sigmoid",), {"count": 1}),
+])
+def test_internal_moments_preserve_the_square_layer_mark(kernels, kwargs):
     """The finite gate is not a positive pivot. The earlier square layer still is."""
-    _, kernels, scale, d, e = moment_case
+    d, (e,) = certificate.emit(lambda: derive_for(_moment_net(kernels, **kwargs), ADAM))
+    _check_unavailable(e)
+    scale = kwargs.get("scale", 0)
     assert d.scales["gate"].sigma.get("width") + scale == -1
     assert d.scales["square"].sigma.get("width") == Fraction(-1, 2)
     report, = certificate.check([e])
@@ -875,7 +882,7 @@ def test_internal_moments_preserve_the_square_layer_mark(moment_case):
 
 
 @needs_core
-def test_commuting_either_projection_or_the_finite_factor_preserves_coefficients_and_premises():
+def test_commuting_either_projection_or_the_finite_factor_preserves_certificate_replay():
     """Commute actual term operands before serialization; keep the two labels of each matrix in storage order."""
     from tensor_engine.defn import reads
     from tensor_engine.primitives import of
@@ -897,12 +904,27 @@ def test_commuting_either_projection_or_the_finite_factor_preserves_coefficients
         words = lines[i].split()
         lines[i] = " ".join(f"{key}={fields[key]}" if (key := word.partition("=")[0]) in fields else word for word in words)
         assert lines[i] not in e.text
-        digest = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-        emitted.append(replace(e, text="\n".join(lines), bound_digest=digest))
+        emitted.append(certificate.rebound(e, lines))
     base, *others = certificate.check(emitted)
     assert base.limit["forward"][0] == ("square",) and _verdict(base, "sigma[square]") == "certified"
     for other in others:
         assert (other.verdicts, other.limit, other.reads) == (base.verdicts, base.limit, base.reads)
+
+
+@needs_core
+def test_internal_moments_require_one_width_and_no_growing_position_count():
+    """The finite fan-out may grow on a different solve, but not on this one."""
+    def solve(g, opt):
+        _, emitted = certificate.emit(lambda: derive_for(g, opt))
+        return {next(line for line in e.text.splitlines() if line.startswith("axis ")): r.limit["forward"]
+                for e, r in zip(emitted, certificate.check(emitted), strict=True)}
+
+    positions = solve(_moment_net(positions=True), ADAM)
+    variable = solve(_moment_net(variable=True), SGD)
+    assert positions["axis width"] == variable["axis width"] == (("square",), None, "")
+    assert positions["axis ray seq:1,width:1"] == (
+        (), None, "finite moments require a single width with fixed position, depth and group counts")
+    assert not variable["axis ray experts:1,width:1"][0]
 
 
 @needs_core
