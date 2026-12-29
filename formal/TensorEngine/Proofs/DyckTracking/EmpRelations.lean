@@ -104,4 +104,44 @@ lemma Support.exact (ht : Support i k) (hj : j ≤ k) (hp : pivot U i.val j = 0)
     show v j = 1 by simp [v, resVec], one_smul, ← sub_eq_add_neg, sub_eq_zero] at hc
   exact hc
 
+lemma Rank.basis (hr : Rank x) (he : ∀ j ≤ k, pivot U x.i.val j = 0 → Exact x j) : Basis x := by
+  have sub (j) (hj : j < k) {w} (hw : cl j = w) :
+      prev U x.i.val j ⊆ U.skeleton.keep (moving U x.i.val) k w := by
+    intro t ht
+    obtain ⟨hl, hc, hp⟩ :=
+      (mem_keep_iff_positive h.borel (h.growth x.i.val) (hj.trans hk)).mp ht
+    exact (mem_keep_iff_positive h.borel (h.growth x.i.val) hk).mpr ⟨hl.trans hj, hc.trans hw, hp⟩
+  have span (j) (hj : j < k) (hz : pivot U x.i.val j = 0)
+      (S : Finset ℕ) (hs : prev U x.i.val j ⊆ S) :
+      ∃ b : ℕ → ℝ, inputCols x j = ∑ t ∈ S, b t • inputCols x t := by
+    refine ⟨U.skeleton.coef (moving U x.i.val) j, (he j hj.le hz).trans (sum_subset hs ?_)⟩
+    intro t _ ht
+    have hz : U.skeleton.coef (moving U x.i.val) j t = 0 := by
+      unfold VarDim.Program.coef cStar
+      exact solveMat_of_not_mem ht
+    rw [hz, zero_smul]
+  refine ⟨fun j hj hc => ?_, fun j hj hc hn => ?_, hr.same, hr.opposite⟩
+  · rcases (pivot_nn U x.i.val j).eq_or_lt with hz | hp
+    · exact span j hj hz.symm _ (sub j hj hc)
+    have ht : j ∈ prev U x.i.val k :=
+      (mem_keep_iff_positive h.borel (h.growth x.i.val) hk).mpr ⟨hj, hc, hp⟩
+    exact ⟨fun i => if i = j then 1 else 0, by simp [ite_smul, ht]⟩
+  · have hz := le_antisymm (not_lt.mp fun hp => hn
+      ((mem_keep_iff_positive h.borel (h.growth x.i.val) hk).mpr ⟨hj, hc, hp⟩)) (pivot_nn U x.i.val j)
+    exact span j hj hz _ fun t ht => mem_filter.mpr ⟨sub j hj hc ht, (mem_keep_lt ht).1⟩
+
+lemma Support.basis (ht : Support i k) :
+    ∀ᵐ e ∂seedLaw i k, let x : Sample U K R k := ⟨i,e⟩
+      Ranked x → Rank x → Basis x ∧ (pivot U i.val k = 0 → DependentInput x) := by
+  have hall (j : ℕ) : ∀ᵐ e ∂seedLaw i k, Ranked (⟨i,e⟩ : Sample U K R k) →
+      j ≤ k → pivot U i.val j = 0 → Exact (⟨i,e⟩ : Sample U K R k) j := by
+    by_cases hj : j ≤ k
+    · by_cases hp : pivot U i.val j = 0
+      · exact (ht.exact h hk hj hp).mono fun _ he hr _ _ => he hr
+      exact ae_of_all _ fun _ _ _ hz => absurd hz hp
+    exact ae_of_all _ fun _ _ hj' => absurd hj' hj
+  filter_upwards [ae_all_iff.mpr hall] with e he
+  intro y hr hs
+  exact ⟨hs.basis h hk (fun j => he j hr), he k hr le_rfl⟩
+
 end TensorEngine.DyckTracking.Empirical
