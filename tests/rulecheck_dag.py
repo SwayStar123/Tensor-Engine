@@ -64,6 +64,7 @@ class _Route:
     """A lazy common path prefix on a whole owner map. Concatenation is a rope, never a path copy."""
     def __init__(self, tree, length=0, prefix=None):
         self.tree, self.length, self.prefix = tree, length, prefix
+        self.parts = None
 
     def before(self, suffix):
         if not self.length:
@@ -74,8 +75,10 @@ class _Route:
 
     def children(self, shift):
         if isinstance(self.tree, _Leaf):
-            return {(self.tree.index >> shift) & 15: self}
-        return {digit: self.before(part) for digit, part in self.tree.items()}
+            return {(self.tree.index >> shift) & 3: self}
+        if self.parts is None:
+            self.parts = {digit: self.before(part) for digit, part in self.tree.items()}
+        return self.parts
 
     def slots(self, leaf):
         node, shift = self, 0
@@ -91,27 +94,28 @@ class _Route:
             if isinstance(node.tree, _Leaf):
                 assert node.tree is leaf, "unencoded owner"
                 return
-            node = node.tree.get((leaf.index >> shift) & 15)
+            node = node.tree.get((leaf.index >> shift) & 3)
             assert node is not None, "unencoded owner"
-            shift += 4
+            shift += 2
 
 
-def _shortest(a, b, shift=0):
+def _shortest(a, b, memo, shift=0):
     """Pointwise minimum. Combine input maps in port order; on a tie keep the earlier prefix."""
     if a is None:
         return b
     if a.tree is b.tree:
         # The suffix is shared for every key. Neither route can win on only part of the subtree.
         return a if a.length <= b.length else b
-    left, right = a.children(shift), b.children(shift)
-    merged = left | right
-    for digit in left.keys() & right.keys():
-        merged[digit] = _shortest(left[digit], right[digit], shift + 4)
-    if merged == left:
-        return a
-    if merged == right:
-        return b
-    return _Route(merged)
+    # Map identities include the full prefixes (hence relative length), operand order
+    # captures the left-on-tie rule. Cache interior joins as well as root joins.
+    key = a, b, shift
+    if key not in memo:
+        left, right = a.children(shift), b.children(shift)
+        merged = left | right
+        for digit in left.keys() & right.keys():
+            merged[digit] = _shortest(left[digit], right[digit], memo, shift + 2)
+        memo[key] = a if merged == left else b if merged == right else _Route(merged)
+    return memo[key]
 
 
 def index_sources(batch, paths):
@@ -129,7 +133,7 @@ def index_sources(batch, paths):
             if owner not in owners:
                 owners[owner] = _Leaf(len(owners), owner)
 
-    routes, edges = {}, {}
+    routes, edges, extensions, merges = {}, {}, {}, {}
     stack = [(op, False) for op, _ in requests]
     while stack:
         node, returned = stack.pop()
@@ -142,8 +146,11 @@ def index_sources(batch, paths):
         else:
             route = _Route(owners[node]) if node in owners else None
             for i, parent in edges.pop(node):
-                if routes[parent] is not None:
-                    route = _shortest(route, _Route(None, 1, i).before(routes[parent]))
+                suffix = routes[parent]
+                if suffix is not None:
+                    if (i, suffix) not in extensions:
+                        extensions[i, suffix] = _Route(None, 1, i).before(suffix)
+                    route = _shortest(route, extensions[i, suffix], merges)
             routes[node] = route
     for op, owner in requests:
         assert routes[op] is not None, "unencoded owner"

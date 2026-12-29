@@ -539,3 +539,123 @@ def test_matching_answers_do_not_certify_another_export(monkeypatch):
     monkeypatch.setattr(s.rulelang_lean, "dispatch", lambda: dispatch)
     with pytest.raises(AssertionError, match="wrong exported declaration"):
         s._build_attribute_encoding_witnesses(only=(op.kind, "fn"))
+
+
+def test_memoised_evaluator_reads_cannot_cross_directions(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    op = s._focused_linear_args(s.rules.ParamScales(s.Mono(), None, None))[2]
+    key = op.kind, "positions"
+
+    @s.term_memo.dependent
+    def read(owner):
+        return owner.attrs.get("positions", s.Mono())
+
+    def forward(owner, *arguments):
+        return [read(owner)]
+
+    def backward(owner, *arguments):
+        read(owner)
+        return [s.Mono()]
+
+    first = next(s._attribute_rule_args({"forward": forward}, op))
+    second = next(s._attribute_rule_args({"backward": backward}, op))
+    s._use_attribute_call(monkeypatch, first)
+    assert key in s._build_attribute_encoding_witnesses(only=key)
+    for order in ((first, second), (second, first)):
+        monkeypatch.setattr(s, "_attribute_calls", lambda: iter((args, {}) for args in order))
+        with pytest.raises(AssertionError, match="backward"):
+            s._build_attribute_encoding_witnesses(only=key)
+
+
+def test_caught_native_bypass_is_still_an_instrumentation_failure(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    def caught(owner, *arguments):
+        at = owner.attrs
+        at.get("positions")
+        try:
+            return [dict.get(at, "absent", s.Mono())]
+        except TypeError:
+            return [s.Mono()]
+
+    args = s._focused_linear_args(s.rules.ParamScales(s.Mono(), None, None))
+    args = ({"forward": caught}, *args[1:])
+    assert s._expected_answer(*args) != s.ERROR
+    s._use_attribute_call(monkeypatch, args)
+    with pytest.raises(AssertionError, match="bypass"):
+        s._build_attribute_encoding_witnesses(only=(args[2].kind, "absent"))
+
+
+def test_equal_arm_flag_cannot_excuse_an_independent_lookup(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    op = s.selections_graph().tensors["repeated"].producer
+
+    def wrong(owner, *a):
+        owner.attrs.get("slice")
+        return s.rules.forward(owner, *a)
+
+    args = next(s._attribute_rule_args({"forward": wrong}, op))
+    s._use_attribute_call(monkeypatch, args)
+    with pytest.raises(AssertionError, match="slice"):
+        s._build_attribute_encoding_witnesses(only=(op.kind, "slice"))
+
+
+def test_a_declared_refusal_must_escape_the_actual_call():
+    from dataclasses import replace
+    from tests import rulecheck_differential_shared as s
+
+    op = next(x for x in s.hyper_residual_graph(eps=1e-6).ops if "defect" in x.attrs)
+    op.attrs["defect"] = s.Mono.of(depth=1)
+    args = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+    assert s._fails_by_rule(args, "defect")
+
+    def unrelated(*values):
+        try:
+            return s.rules.forward(*values)
+        except s.solve.DerivationError:
+            raise s.solve.DerivationError("unrelated") from None
+
+    def nested(owner, *values):
+        return s.rules.forward(replace(owner), *values)
+
+    for wrong in (unrelated, nested):
+        assert not s._fails_by_rule(({"forward": wrong}, *args[1:]), "defect")
+
+
+def test_a_lookup_inside_projected_proof_helpers_is_visible(monkeypatch):
+    from types import SimpleNamespace
+    import pytest
+    from tensor_engine.primitives import act, base, keymask
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    h = g.linear(g.input("x", g.dim("d"), encoding="dense"), g.dim("h", width=1), "W")
+    op = g.act(h, "exp").producer
+
+    def read(owner, *arguments):
+        for name in s.projections.FLAGS:
+            s.vocabulary.FLAGS[name](SimpleNamespace(op=owner))
+        keymask.hidden_diagonal(owner, s.Assumptions())
+        return s.rules.forward(owner, *arguments)
+
+    key = op.kind, "inside_certificate"
+    s._use_attribute_call(monkeypatch, next(s._attribute_rule_args({"forward": read}, op)))
+    assert not s._build_attribute_encoding_witnesses(only=key)
+
+    for module, name in ((act, "input_regime"), (base, "declared_base"),
+                         (base.Primitive, "eps_moment"), (keymask, "_hiding")):
+        real = getattr(module, name)
+
+        def extra(*a, **kw):
+            op.attrs.get("inside_certificate")
+            return real(*a, **kw)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(module, name, extra)
+            with pytest.raises(AssertionError, match="inside_certificate"):
+                s._build_attribute_encoding_witnesses(only=key)

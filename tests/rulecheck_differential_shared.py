@@ -50,7 +50,7 @@ import io
 import itertools
 import pickle
 import re
-from collections import Counter
+from collections import ChainMap, Counter
 from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote
@@ -2960,6 +2960,7 @@ class _RecordedAttrs:
 @dataclass(frozen=True)
 class _SelectorRead:
     key: str
+    field: str
 
 
 @contextlib.contextmanager
@@ -2975,6 +2976,42 @@ def _attribute_accesses(active_reads):
     uniform = functools.cache(_uniform_selectors)
     case, string = semantics._EVALUATORS[rulelang.Case], semantics._str
     selector = None
+    branch, holds = semantics._EVALUATORS[rulelang.If], semantics.holds
+    condition = None
+    exports = rulelang_lean.dispatch()
+
+    def decide(node, env):
+        nonlocal condition
+        before = condition
+        condition = None
+        try:
+            if (active_reads[0] is not None and isinstance(node.cond, rulelang.Flag)
+                    and env.rule_set is not None and env.rule_set is exports[env.direction].get(env.op.kind)
+                    and node.cond.name in _equal_reading_flags(env.op.kind)):
+                condition = node.cond
+            return branch(node, env)
+        finally:
+            condition = before
+
+    def read_flag(expr, env):
+        nonlocal condition
+        if condition is None or condition is not expr:
+            return holds(expr, env)
+        condition = None
+        saved, trace = active_reads[0], _Trace()
+        active_reads[0] = trace
+        try:
+            result = holds(expr, env)
+            if set(trace) == {env.op} and sum(trace[env.op].values()) == 1:
+                key, = trace[env.op]
+                if key is not None and result is bool(vars(env.op)["attrs"].get(key)):
+                    saved.setdefault(env.op, set()).add(_SelectorRead(key, expr.name))
+                    trace.clear()
+            return result
+        finally:
+            active_reads[0] = saved
+            for owner, keys in trace.items():
+                saved.setdefault(owner, set()).update(keys)
 
     def choose(node, env):
         # Scope the receipt to the single selector evaluation, not the chosen arm or Python helpers.
@@ -2984,7 +3021,7 @@ def _attribute_accesses(active_reads):
         try:
             if (active_reads[0] is not None and env.rule_set is not None
                     and node in uniform(env.rule_set, env.direction)
-                    and rulelang_lean.dispatch()[env.direction].get(env.op.kind) is env.rule_set):
+                    and exports[env.direction].get(env.op.kind) is env.rule_set):
                 selector = node.s
             return case(node, env)
         finally:
@@ -3000,7 +3037,7 @@ def _attribute_accesses(active_reads):
         try:
             result = string(expr, env)
             if trace == {env.op: Counter({expr.name: 1})} and result == vars(env.op)["attrs"][expr.name]:
-                saved.setdefault(env.op, set()).add(_SelectorRead(expr.name))
+                saved.setdefault(env.op, set()).add(_SelectorRead(expr.name, expr.name))
                 trace.clear()
             return result
         finally:
@@ -3037,6 +3074,8 @@ def _attribute_accesses(active_reads):
         return read
 
     with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(semantics._EVALUATORS, rulelang.If, decide)
+        patch.setattr(semantics, "holds", read_flag)
         patch.setitem(semantics._EVALUATORS, rulelang.Case, choose)
         patch.setattr(semantics, "_str", read_string)
         for cls in vars(graph_module).values():
@@ -3046,7 +3085,12 @@ def _attribute_accesses(active_reads):
             patch.setitem(vocabulary.FLAGS, name, projected(vocabulary.FLAGS[name], reference, flag=True))
         patch.setattr(keymask_module, "hidden_diagonal",
                       projected(keymask_module.hidden_diagonal, projections.diagonal))
-        yield
+        with projections.observe_bypasses(active_reads, _AttributeReads) as failures:
+            active_reads.append(failures)
+            try:
+                yield
+            finally:
+                active_reads.pop()
 
 
 def _instrument_attribute_call(args, reads):
@@ -3317,7 +3361,18 @@ def _rule_inputs(args, reads, active_reads):
     with term_memo.scope(), (provenance.memoized({}) if provenance.memoized_state() is None
                              else contextlib.nullcontext()):
         _bind_inputs(fn, op, reads, active_reads)
-        yield
+        # Reuse the certified bindings, not prior evaluator memo entries. An evaluator hit can
+        # otherwise consume a fact earned by a different direction without showing any of its reads.
+        state = copy.copy(term_memo._current.get())
+        state.facts = ChainMap({}, state.facts)
+        state.intrinsic = ChainMap({}, state.intrinsic)
+        token = term_memo._current.set(state)
+        try:
+            yield
+        finally:
+            term_memo._current.reset(token)
+            if len(active_reads) > 1 and active_reads[1]:
+                raise projections.CoverageError("instrumentation changed the rule answer: bypass") from active_reads[1][0]
 
 
 def _call_with_attribute_reads(args, reads, active_reads, tied=False):
@@ -3891,20 +3946,28 @@ def _fails_by_rule(args, attr):
     guards = _refusal_guards(rs, fn).get(attr)
     if not guards:
         return False
-    fired = []
+    fired, escaped = [], []
     real = semantics._EVALUATORS[rulelang.Fail]
 
     def observe(node, env):
         try:
             return real(node, env)
-        except solve.DerivationError:
-            if node in guards:
-                fired.append(node)
+        except solve.DerivationError as error:
+            if node in guards and env.op is op and env.rule_set is rs and env.direction == fn:
+                fired.append(error)
+            raise
+
+    def boundary(*values):
+        try:
+            return args[0][fn](*values)
+        except solve.DerivationError as error:
+            escaped.append(error)
             raise
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(semantics._EVALUATORS, rulelang.Fail, observe)
-        return _expected_answer(*args) == ERROR and bool(fired)
+        return (_expected_answer({fn: boundary}, *args[1:]) == ERROR and len(escaped) == 1
+                and any(escaped[0] is error for error in fired))
 
 
 def _probe_attribute(key, args, owner, values, fields, pair=None, chart=(), *, guard=False):
@@ -4045,15 +4108,12 @@ def _uniform_selectors(rs, direction):
     return matched
 
 
-def _equal_reading_exemption(key, args, owner, values, selector, observe) -> bool:
+def _equal_reading_exemption(key, args, owner, values, field, observe) -> bool:
     """The actual selector or a flag of equal readings must still change its encoded field."""
     kind, attr = key
     op, a = args[2], args[9]
     pair = values.get(key, values.get(attr))      # a flag's attribute has a declared pair of values
     if owner is not op or pair is None:
-        return False
-    selectors = {attr} if selector else set()
-    if not (_equal_reading_flags(kind) or selectors):
         return False
     saved = op.attrs.copy()
     encoded = []
@@ -4062,7 +4122,7 @@ def _equal_reading_exemption(key, args, owner, values, selector, observe) -> boo
             encoded.append(rf.op_fields(op, a))
     changed = {field for field in encoded[0].keys() | encoded[1].keys()
                if encoded[0].get(field) != encoded[1].get(field)}
-    if not changed or not changed <= (_equal_reading_flags(kind) | selectors):
+    if changed != {field}:
         return False
     for value in pair:
         with _argument(op, saved, attr, value):
@@ -4104,7 +4164,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     fields = {"support_over": ("support_over", "routed_group", "routed_output"), "over": "over",
               "transform": "inserts_constant", "constant_gain": "zero_gain", "copy_axis": "copy_axis_size",
               "uses": "read_share", "use_batch": "read_share"}
-    witnesses, exempt, directional = {}, set(), {}
+    witnesses, directional = {}, {}
     records, paths, extra_reads = [], {}, []
     selectors, raw = set(), set()
 
@@ -4165,9 +4225,9 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
                 if witness:
                     observe_pair(witness)
                     witnesses[obligation] = witness
-                elif (obligation not in (selectors if selector else exempt)
-                      and _equal_reading_exemption(key, args, owner, values, selector, observe)):
-                    (selectors if selector else exempt).add(obligation)
+                elif (selector and obligation not in selectors
+                      and _equal_reading_exemption(key, args, owner, values, read.field, observe)):
+                    selectors.add(obligation)
                 elif (owner is args[2] and obligation not in directional
                       and attr in _refusal_guards(primitives.of(owner).rule_set, args[1])):
                     if extra := _probe_attribute(key, args, owner, values, fields, guard=True):
@@ -4179,7 +4239,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     for obligation, extra in directional.items():
         if obligation[0] in positive:
             witnesses.setdefault(obligation, extra)
-    missing = obligations - witnesses.keys() - exempt - (selectors - raw)
+    missing = obligations - witnesses.keys() - (selectors - raw)
     missing.update((source, "domain") for source in guards - positive)
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
     result = {}

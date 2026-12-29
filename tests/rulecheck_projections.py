@@ -4,7 +4,8 @@ These fields are results of lower-level certificates, not general exemptions for
 read them. Trace the certificate operands independently and charge any other lookup to the calling rule.
 """
 from functools import partial
-from types import SimpleNamespace
+import contextlib
+import sys
 
 from tensor_engine import Mono, primitives
 from tensor_engine.activations import ACTIVATIONS
@@ -18,14 +19,32 @@ class CoverageError(AssertionError):
 def _range(regime, env):
     op = env.op
     x, = op.inputs
-    return (ACTIVATIONS[op.attrs["fn"]].on_range is not None
-            and act.input_regime(op.attrs["fn"], x) == regime)
+    if ACTIVATIONS[op.attrs["fn"]].on_range is None:
+        return False
+    activation = ACTIVATIONS[op.attrs["fn"]]
+    tail = base.entry_tail(x)
+    if base.bounded(tail):
+        return False
+    if activation.nonpositive is not None and base.entry_ceiling(x) == base.NONPOSITIVE:
+        return regime == act.NONPOSITIVE_RANGE
+    return (regime == act.SUBGAUSSIAN_LAW and base.subgaussian(tail)
+            and activation.subgaussian_claims is not None)
 
 
 def _floor(env):
     op = env.op
-    bounds = [base.declared_base(t) for t in op.inputs]
-    moment = primitives.of(op).eps_moment(op, [Mono()] * len(bounds), bounds)
+    from tensor_engine.defn import laws, normalise, queries
+    # The unpremised side, not the under-premises side of the upstream proof.
+    bounds = [base._bases(t, None)[0] for t in op.inputs]
+    rule = primitives.of(op)
+    d = normalise.divisor_term(rule, op)
+    if d is None:
+        return False
+    sizes = [Mono()] * len(bounds)
+    if radial := laws.radial(d.out):
+        moment = queries.eps_moment(radial, op, sizes, bounds) if rule.floored(op) else None
+    else:
+        moment = queries.composed_moment(d.out, op, sizes)
     if moment is None:
         return False
     _, ratio, side, *_ = moment
@@ -33,14 +52,53 @@ def _floor(env):
 
 
 def diagonal(op, assumptions):
-    # Reconstruct the one-mask projection from the graph-level certificate, independent of
-    # the vocabulary lookup. The verified Gram exponent is the first component of a decision.
-    grams = (assumptions.hidden_diagonals or ()) if assumptions is not None else ()
-    decisions = {name: (gram,) for name, gram in grams}
-    selected = keymask.derived_diagonals(SimpleNamespace(ops=(op,)), decisions)
-    return next((gram for _, gram in selected), None)
+    # A single blocking mask above a contraction of two views of the same source.
+    from tensor_engine import overlap
+    scores, *_ = op.inputs
+    pair = keymask.producer(overlap.through(scores), keymask.Role.QUERIES, keymask.Role.KEYS)
+    if pair is None:
+        return None
+    contraction, *_ = pair
+    a, b = contraction.inputs
+    if (overlap.through(a) is overlap.through(b) and keymask.own_position(op) is False
+            and assumptions is not None):
+        return dict(assumptions.hidden_diagonals or ()).get(contraction.output.name)
+    return None
 
 
 FLAGS = {"subgaussian_input": partial(_range, act.SUBGAUSSIAN_LAW),
          "nonpositive_input": partial(_range, act.NONPOSITIVE_RANGE),
          "floor_bound": _floor}
+
+@contextlib.contextmanager
+def observe_bypasses(active, wrapper):
+    """Catch rejected native dictionary operations even if the caller swallows their TypeError."""
+    failures = []
+
+    def raised(code, offset, exc):
+        if active[0] is not None and isinstance(exc, (TypeError, AttributeError)) and wrapper.__name__ in str(exc):
+            failures.append(exc)
+
+    if hasattr(sys, "monitoring"):
+        mon = sys.monitoring
+        tool = next(i for i in range(6) if mon.get_tool(i) is None)
+        mon.use_tool_id(tool, "rulecheck reads")
+        try:
+            mon.register_callback(tool, mon.events.RAISE, raised)
+            mon.set_events(tool, mon.events.RAISE)
+            yield failures
+        finally:
+            mon.set_events(tool, 0)
+            mon.register_callback(tool, mon.events.RAISE, None)
+            mon.free_tool_id(tool)
+    else:
+        def trace(frame, event, arg):
+            if event == "exception":
+                raised(frame.f_code, frame.f_lasti, arg[1])
+            return trace
+        old = sys.gettrace()
+        try:
+            sys.settrace(trace)
+            yield failures
+        finally:
+            sys.settrace(old)
