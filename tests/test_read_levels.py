@@ -1627,3 +1627,48 @@ def test_unrecorded_selection_cannot_promote_a_conditional_grid():
         decl = primitives.of(v.producer).index_map(v.producer)
         assert decl.rows is None and not decl.inputs[0].covers
         assert solve._sweep_reads(g)[0][a].unknown and not solve._grid_sums(g)[1]
+
+
+def test_a_physical_radix_changes_feature_stride_despite_unchanged_logical_dims():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d, h = g.dim("d", base_size=4), g.dim("h", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    x.layout = x.placement = ("batch", d, 2)
+    v = g.reshape(x, (d,), "view")
+    v.producer.attrs.update(physical_shape=("batch", 2, d), source_batch_axis=0)
+    v.layout = v.placement = ("batch", 2, d)
+    y = g.slice(v, (h,), "half", select={0: (0, .5)})
+    g.loss(y)
+    model, inputs = liveness.executed(g, {"d": 4, "h": 2}, seq=2, batch=1)
+    data = torch.arange(8.).reshape(1, 4, 2).requires_grad_()
+    (out,), _ = model(None, inputs={"x": data})
+    grad, = torch.autograd.grad(out[0, 1, 0], data)
+    assert grad.nonzero().tolist() == [[0, 2, 0]]
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            rule = primitives.of(v.producer)
+            assert not rule.index_map(v.producer).inputs[0].passes
+            assert rule.local_along(v.producer, d, 0) is not True
+            assert not position_reads(g)[0][x].features
+
+
+def test_a_copied_position_cannot_acquire_a_new_extent_by_respellings():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 1, 6, d)
+    for order in (None, (0, 1, 2, 3)):
+        v = g.reshape(x, (d,), f"view{len(g.ops)}", order=order)
+        v.layout = v.placement = ("batch", 2, 3, d)
+        ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+        for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+            with context:
+                rule = primitives.of(v.producer)
+                assert rule.index_map(v.producer).rows is None
+                assert not index_maps._pull_seed(v.producer, 0, True, False)
+                with pytest.raises(ValueError, match="spatial extents"):
+                    rule.run(v.producer, [torch.ones(1, 1, 6, 4)], None, ctx)

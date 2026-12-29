@@ -98,6 +98,19 @@ def _without_core(recorded):
         return of(op).run(op, [torch.ones(1, 2, 4)], None, ctx)
 
 
+def _extent(n):
+    import torch
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    op = g.reshape(x, (d,), "v", order=(0, 1, 2)).producer
+    op.output.layout = ("batch", n, d)
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    return of(op).run(op, [torch.ones(1, 2, 3)], None, ctx)
+
+
 def _view(count):
     import torch
     from tensor_engine.primitives import of
@@ -124,6 +137,7 @@ def _drop(count):
 
 
 PLANTS = {
+    "tensor_engine.primitives.reshape:_execute": Plant(lambda: _extent(3), lambda: _extent(2), raises=ValueError),
     "tensor_engine.primitives.reshape:_view_value": Plant(lambda: _view(3), lambda: _view(4), raises=ValueError),
     "tensor_engine.defn.run:require_drops": Plant(lambda: _drop(2), lambda: _drop(1), raises=ValueError),
     "tensor_engine.primitives.reshape:_require_lead": Plant(lambda: _cut("position"),

@@ -230,11 +230,32 @@ def _channel_block(op):
     return len(frames) <= 1
 
 
+def _copied_extents(op):
+    """Match the spatial prefix actually copied through a view. An axis
+    permutation copies its extents in the same order as its storage axes."""
+    x, = op.inputs
+    attrs = op.attrs
+    if {"position_index", "physical_index", "physical_shape"} & attrs.keys():
+        return True
+    for before in (x.physical_layout, term.placement(x)):
+        if before is None:
+            continue
+        if "order" in attrs:
+            if len(attrs["order"]) != len(before):
+                return False
+            before = tuple(before[j] for j in attrs["order"])
+        source = tuple(a for a in before if not holds_features(a))
+        for after in (op.output.physical_layout, term.placement(op.output)):
+            if after is not None and source != tuple(a for a in after if not holds_features(a)):
+                return False
+    return True
+
+
 def _bound_frames(op):
     """No row, independence or locality claim may survive a change of
     physical roles between a coordinate action and its declared tensors."""
     from ..defn.reads import frame_matches
-    if not _channel_block(op):
+    if not _channel_block(op) or not _copied_extents(op):
         return False
     selected, eligible, _ = _selection(op)
     if selected == {} and not eligible:
@@ -277,6 +298,13 @@ def _same_stride(before, after, dim):
 def _coordinates_kept(op) -> bool:
     """Each shared, unambiguous feature keeps its exact stride."""
     x, y = op.inputs[0].dims, op.output.dims
+    if "physical_shape" in op.attrs and set(x).intersection(y):
+        # The physical radix, not the logical shape, decides whether the
+        # shared feature labels are point reads (Term.passes_shared).
+        from ..defn import reads
+        body = term.Defn(_reshape(op, _selection(op)[0]))
+        if not reads.reads(op, body).index_map.inputs[0].passes:
+            return False
     return all(_same_stride(x, y, d) is True and all(e.base_size is not None for e in x[x.index(d) + 1:])
                for d in x if d in y and x.count(d) == y.count(d) == 1)
 
@@ -621,6 +649,18 @@ def _run(op, xs, ctx):
     return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
 
+def _execute(op, xs, ctx):
+    """Verify every declared fixed spatial extent, including copied
+    coordinates. Dynamic coordinates use their runtime shape equations."""
+    value = _run(op, xs, ctx)
+    for t, actual in ((op.inputs[0], xs[0]), (op.output, value)):
+        if t.physical_layout is not None and (len(t.physical_layout) != actual.ndim or any(
+                n != size for axis, n in zip(t.physical_layout, actual.shape)
+                if not holds_features(axis) and (size := exact_count(axis)) is not None)):
+            raise ValueError(f"{op.output.name}: spatial extents disagree with the executed layout of {t.name}")
+    return value
+
+
 class Reshape(Gather, Primitive):
     kind = "reshape"
     assumes = ()
@@ -902,9 +942,9 @@ class Reshape(Gather, Primitive):
         selection, eligible, _ = _selection(op)
         # A physical shape, permutation or bare identity cannot establish
         # that a separately requested, unrecorded selection kept all entries.
-        recorded = eligible and selection != {} and _channel_block(op) and (
+        recorded = eligible and selection != {} and _channel_block(op) and _copied_extents(op) and (
             not op.attrs.get("physical_identity") or _same_features(op))
-        return term.Defn(_reshape(op, selection), lambda xs, w, ctx: _run(op, xs, ctx),
+        return term.Defn(_reshape(op, selection), lambda xs, w, ctx: _execute(op, xs, ctx),
                          coordinates_recorded=recorded)
 
     limit_masked = True
