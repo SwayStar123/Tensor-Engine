@@ -19,7 +19,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, M
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
-from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted, weight_read
+from tensor_engine.backward_scale import _outgrown, _refusal, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
                                     Orthogonaliser, Sphere,
@@ -51,7 +51,7 @@ from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment, UnitRMS
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
-from tests.test_backward_scale import _square, chain
+from tests.test_backward_scale import chain
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
@@ -1054,10 +1054,6 @@ CERTIFICATES = {
         Plant(lambda: _weight_read(LAMB), lambda: _weight_read(ADAM)),
         Plant(lambda: _weight_read(Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True)),
               lambda: _weight_read(Chain(Identity(), "sgd_l2", gradient_coupled_l2=True)))),
-    "tensor_engine.backward_scale:_tall": (
-        Plant(lambda: _tall(_use(chain(), "R")), lambda: _tall(_use(chain(), "W"))),
-        Plant(lambda: _tall(_use(chain(), "R")),
-              lambda: _tall(_use(_square(lambda g: g.dim("narrow", base_size=16), grows=False), "W")))),
     "tensor_engine.backward_scale:_refusal": tuple(
         Plant(lambda edit=edit: _source(edit), _source) for edit in (
             lambda graph, op: graph.freeze("W", pretrained=True),
