@@ -1835,6 +1835,7 @@ formal/TensorEngine/Proofs/DyckTracking/Dichotomy.lean
 formal/TensorEngine/Proofs/DyckTracking/DualHat.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpAffine.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpBackward.lean
+formal/TensorEngine/Proofs/DyckTracking/EmpBox.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpFreeze.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpGap.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpLocal.lean
