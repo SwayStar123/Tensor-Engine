@@ -149,9 +149,12 @@ theorem pivot_pos_all_of_gateIndep (hli : GateIndep U K) (n : PosProfile C) : �
   induction j using Nat.strong_induction_on with
   | _ j ih => exact fun hj => pivot_pos_of_gateIndep h hli hj fun i hi => ih i hi (hi.trans hj)
 
-/-- Positivity of every pivot at one profile is independence of the gates modulo null sets. -/
-theorem gateIndep_of_pivot (hp : ∀ j < K, 0 < pivot U n j) : GateIndep U K := by
-  intro k hk s hsk hcl v hae a₀ ha₀
+/-- The positive-pivot members of any orientation are independent under the actual prefix law. -/
+lemma positive_indep (hk : k < K) (s : Finset ℕ) (hsk : ∀ a ∈ s, a ≤ k)
+    (hcl : ∀ a ∈ s, ∀ b ∈ s, cls U.skeleton.mat U.skeleton.tr a = cls U.skeleton.mat U.skeleton.tr b)
+    (hp : ∀ a ∈ s, 0 < pivot U n a) (v : ℕ → ℝ)
+    (hae : ∀ᵐ u ∂lawAt U n k, ∑ a ∈ s, v a * inpAt U n k a u = 0) : ∀ a ∈ s, v a = 0 := by
+  intro a₀ ha₀
   by_contra hv0
   have hne : (s.filter fun a => v a ≠ 0).Nonempty := ⟨a₀, mem_filter.2 ⟨ha₀, hv0⟩⟩
   set j := (s.filter fun a => v a ≠ 0).max' hne
@@ -165,12 +168,9 @@ theorem gateIndep_of_pivot (hp : ∀ j < K, 0 < pivot U n j) : GateIndep U K := 
   have hsum (u : Row k) : ∑ a ∈ s, v a * inpAt U n k a u = ∑ a ∈ T, v a * inpAt U n k a u :=
     (sum_subset (filter_subset _ _) fun a ha hna => by
       rw [hmax a ha (not_le.1 fun hle => hna (mem_filter.2 ⟨ha, hle⟩)), zero_mul]).symm
-  have hν := (lawAt_equiv_live h.toReusable hk.le n fun i hi => Or.inl (hp i (hi.trans hk))).1
-  rw [show live U n k = univ from filter_true_of_mem fun i _ => hp i (i.2.trans hk)] at hν
-  simp only [← inpAt_eq_xg (n := n)] at hae
   have hz : ∫ u, (∑ a ∈ T, v a * inpAt U n k a u) ^ 2 ∂lawAt U n k = 0 := by
     refine integral_eq_zero_of_ae ?_
-    filter_upwards [hν.ae_le hae] with u hu
+    filter_upwards [hae] with u hu
     rw [← hsum, hu]
     simp
   have hTj : ∀ a ∈ T, a ≤ j := fun a ha => (mem_filter.1 ha).2
@@ -187,8 +187,16 @@ theorem gateIndep_of_pivot (hp : ∀ j < K, 0 < pivot U n j) : GateIndep U K := 
     field_simp
   simp_rw [hpt] at hz
   rw [integral_const_mul] at hz
-  have := hp j hjK
+  have := hp j hjs
   nlinarith [sq_pos_of_ne_zero hvj, mul_le_mul_of_nonneg_left hle (sq_nonneg (v j))]
+
+/-- Positivity of every pivot at one profile is independence of the gates modulo null sets. -/
+theorem gateIndep_of_pivot (hp : ∀ j < K, 0 < pivot U n j) : GateIndep U K := by
+  intro k hk s hsk hcl v hae a₀ ha₀
+  have hν := (lawAt_equiv_live h.toReusable hk.le n fun i hi => Or.inl (hp i (hi.trans hk))).1
+  rw [show live U n k = univ from filter_true_of_mem fun i _ => hp i (i.2.trans hk)] at hν
+  simp only [← inpAt_eq_xg (n := n)] at hae
+  exact positive_indep h hk s hsk hcl (fun a ha => hp a ((hsk a ha).trans_lt hk)) v (hν.ae_le hae) a₀ ha₀
 
 /-- **Corollary 2*(2)(a)**: positivity of every pivot at one profile gives positivity at every profile. -/
 theorem reuse_all_profiles {n₀ : PosProfile C} (hp : ∀ j < K, 0 < pivot U n₀ j) (n : PosProfile C) :

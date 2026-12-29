@@ -1,5 +1,7 @@
 import TensorEngine.Generated.DyckTracking
 import TensorEngine.Proofs.DyckTracking.DichWitness
+import TensorEngine.Proofs.DyckTracking.PopGrams
+import TensorEngine.Proofs.DyckTracking.PopWitness
 import TensorEngine.Proofs.DyckTracking.ReuseRegion
 import TensorEngine.Proofs.DyckTracking.RmsFit
 
@@ -103,5 +105,51 @@ theorem dyck_local_jet_witness_identity_holds : dyck_local_jet_witness_identity 
 theorem dyck_reuse_witness_identity_holds : dyck_reuse_witness_identity :=
   ⟨DyckTracking.li_witness.1, DyckTracking.li_witness.2, DyckTracking.li_fails_witness.1,
     fun n => (DyckTracking.li_fails_witness.2 n).2⟩
+
+theorem dyck_reuse_zero_identity_holds : dyck_reuse_zero_identity :=
+  fun h hl => ⟨DyckTracking.AllRoots.tree_bounds h hl, fun R => by
+    obtain ⟨B, hB, hb⟩ := DyckTracking.AllRoots.reuse_zero_region h hl R
+    refine ⟨B, hB, fun n hn k hk => ?_⟩
+    obtain ⟨he, ht⟩ := hb n hn k hk
+    exact ⟨he, he.row_ae h hk, ht⟩⟩
+
+theorem dyck_reuse_zero_witness_identity_holds : dyck_reuse_zero_witness_identity :=
+  DyckTracking.AllRoots.cancel_witness
+
+#print axioms DyckTracking.AllRoots.retainedLink_eq_yangLink
+#print axioms DyckTracking.AllRoots.tree_bounds
+#print axioms DyckTracking.AllRoots.reuse_zero_region
+#print axioms DyckTracking.AllRoots.cancel_witness
+
+theorem dyck_path_jets_identity_holds : dyck_path_jets_identity := by
+  intro C _ _ _ M K L U h B d R hc A c
+  obtain ⟨hj, hp⟩ := DyckTracking.PathJet.usage_path_jets h hc A c
+  exact ⟨hj, fun α p => or_iff_not_imp_left.mpr (hp α p)⟩
+
+theorem dyck_path_jets_witness_identity_holds : dyck_path_jets_witness_identity :=
+  DyckTracking.PathJet.repeat_witness
+
+#print axioms DyckTracking.PathJet.usage_path_jets
+#print axioms DyckTracking.PathJet.usage_face
+#print axioms DyckTracking.PathJet.borel_vanish
+#print axioms DyckTracking.PathJet.labelled_bound
+#print axioms DyckTracking.PathJet.repeat_witness
+
+theorem dyck_reuse_borel_identity_holds : dyck_reuse_borel_identity :=
+  fun h R => by
+    obtain ⟨B, hB, hb⟩ := DyckTracking.AllRoots.reuse_borel_region h R
+    refine ⟨(DyckTracking.AllRoots.borel_population h R).2, B, hB, fun n hn k hk => ?_⟩
+    obtain ⟨he, ht⟩ := hb n hn k hk
+    exact ⟨he, he.row_ae h hk, ht⟩
+
+theorem dyck_reuse_borel_witness_identity_holds : dyck_reuse_borel_witness_identity :=
+  DyckTracking.AllRoots.borel_witness
+
+#print axioms DyckTracking.AllRoots.controlled_population
+#print axioms DyckTracking.AllRoots.Ready.adapt
+#print axioms DyckTracking.AllRoots.Fits.respects
+#print axioms DyckTracking.AllRoots.Adapted.source_moment
+#print axioms DyckTracking.AllRoots.reuse_borel_regression
+#print axioms DyckTracking.AllRoots.reuse_borel_floors
 
 end TensorEngine

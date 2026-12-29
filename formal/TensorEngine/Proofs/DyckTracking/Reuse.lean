@@ -215,10 +215,10 @@ lemma ctl_coef (hk : k < K) (hg : ∀ r < K, Osc A d (touched U r) (gate₀ U r)
     ((Ctl.const ρ (A ^ 2)).mul h1 hm)))))).pow h1 k
   refine hC.mono fun i => ?_
   rw [abs_of_nonneg (sum_nonneg fun _ _ => abs_nonneg _)]
-  refine (sum_abs_hatCoef_le h hk (hΛ i) (hD i) (fun t ht => (popGram_le_hatMoment h hk (hp i) hg ht))
-    fun j hj => ?_).trans (le_abs_self _)
+  refine (sum_abs_hatCoef_le_live h hk (hΛ i) (hD i) (fun t ht => popGram_le_hatMoment h hk (hp i) hg ht)
+    fun j hj hjp => ?_).trans (le_abs_self _)
   have hf := pivotFloor_pos (U := U) (k := k) (n := N i)
-  have hs : √(pivotFloor U k (N i)) ≤ √(pivot U (N i) j) := sqrt_le_sqrt (pivotFloor_le_pivot hj (hp i j hj))
+  have hs : √(pivotFloor U k (N i)) ≤ √(pivot U (N i) j) := sqrt_le_sqrt (pivotFloor_le_pivot hj hjp)
   rw [inv_mul_eq_div, le_div_iff₀ (sqrt_pos.2 hf)]
   linarith
 

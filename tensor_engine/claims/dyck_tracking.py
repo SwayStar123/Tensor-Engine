@@ -5,17 +5,16 @@ from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
-    "TensorEngine.Proofs.DyckTracking.FeedbackWitness",
-    "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.LocalWitness",
-    "TensorEngine.Proofs.DyckTracking.MapCont",
     "TensorEngine.Proofs.DyckTracking.Matrices",
+    "TensorEngine.Proofs.DyckTracking.PathWitness",
     "TensorEngine.Proofs.DyckTracking.ReuseFloor",
     "TensorEngine.Proofs.DyckTracking.ReuseSharp",
     "TensorEngine.Proofs.DyckTracking.ReuseWitness",
+    "TensorEngine.Proofs.DyckTracking.RootBounds",
+    "TensorEngine.Proofs.DyckTracking.RootWitness",
     "TensorEngine.Proofs.DyckTracking.Source",
     "TensorEngine.Proofs.DyckTracking.SqrtWitness",
-    "TensorEngine.Proofs.DyckTracking.Witness",
 )
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "TensorEngine.Programs",
                                "TensorEngine.DyckTracking", "TensorEngine.BorelFeedback.VarDim",
@@ -27,6 +26,12 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "DyckTracking.reuse_polynomial_floor",
     "DyckTracking.li_polynomial",
     "DyckTracking.square_floor_witness",
+    "DyckTracking.PathJet.usage_refocus",
+    "DyckTracking.AllRoots.borel_population",
+    "DyckTracking.AllRoots.reuse_borel_region",
+    "DyckTracking.AllRoots.reuse_borel_regression",
+    "DyckTracking.AllRoots.reuse_borel_floors",
+    "DyckTracking.AllRoots.borel_witness",
 )
 
 DYCK_PROJECTED_EXPONENTIAL = Claim(
@@ -185,6 +190,120 @@ DYCK_REUSE_REGION = Claim(
             ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤
               ∑ a ∈ U.skeleton.keep (moving U n) k w, ∑ b ∈ U.skeleton.keep (moving U n) k w,
                 v a * v b * popGram (moving U n).σ (frz U n) (lawAt U n k) a b)
+""",
+)
+
+DYCK_REUSE_ZERO = Claim(
+    name="dyck_reuse_zero",
+    used_by="No rule reads it: Convention II population bounds",
+    statement=(
+        "With moment-free pseudo-Lipschitz gates, arbitrary reuse and zero pivots, a solution on all opposite "
+        "uses obeys pairwise tree bounds polynomial in the refocusing mass. Retained Yang links give the "
+        "population shift a.s. and are bounded on each finite Dyck region by a constant times the all-root sum."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K : ℕ}
+  {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage K)
+  (hd_pl_gates : ∀ j < K, PolyLip (gate₀ hd_usage j)),
+    (∀ k (hd_program_index : k < K), AllRoots.TreeBound hd_usage K k) ∧
+    ∀ R : ℝ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion hd_usage K (R : WithTop ℝ),
+      ∀ k (hk : k < K),
+      AllRoots.Normal hd_usage n K k (AllRoots.retainedLink hd_usage n K k) ∧
+      (∀ᵐ ξ ∂stdPi K, rowAt hd_usage n K ξ ⟨k, hk⟩ = hatAt hd_usage n K k ξ +
+        ∑ r ∈ hd_usage.partners k, AllRoots.retainedLink hd_usage n K k r * xAt hd_usage n K r ξ) ∧
+      ∀ t, |AllRoots.retainedLink hd_usage n K k t| ≤ B * ∑ r ∈ hd_usage.partners k, hd_usage.refocusSum n k r
+""",
+)
+
+DYCK_REUSE_ZERO_WITNESS = Claim(
+    name="dyck_reuse_zero_witness",
+    used_by="No rule reads it: the retained bound needs other roots",
+    statement=(
+        "Reading only a zero pivot gives links -1 and 1 on two retained roots with empty tree sets. Both "
+        "roots are read later. All profiles lie in the unit region despite an unbounded edge ratio at step 5."),
+    terms=(),
+    lean_identity="""
+FreeReusable AllRoots.cancelUsage 7 ∧
+  (∀ j (hd_program_index : j < 7), PolyLip (gate₀ AllRoots.cancelUsage j)) ∧
+  AllRoots.cancelUsage.reads 3 = ∅ ∧ AllRoots.cancelUsage.reads 4 = {3} ∧
+  AllRoots.cancelUsage.reads 6 = {1,2} ∧
+  (∀ hd_positive_profile : PosProfile (Fin 2), hd_positive_profile ∈ DyckRegion AllRoots.cancelUsage 7 1 ∧
+    (∀ j (hd_program_index : j < 3), 0 < pivot AllRoots.cancelUsage hd_positive_profile j) ∧
+    pivot AllRoots.cancelUsage hd_positive_profile 3 = 0 ∧
+    AllRoots.basisAt AllRoots.cancelUsage hd_positive_profile 4 = {1,2} ∧
+    AllRoots.cancelUsage.refocusSum hd_positive_profile 4 1 = 0 ∧
+    AllRoots.cancelUsage.refocusSum hd_positive_profile 4 2 = 0 ∧
+    (AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 4 1 = -1 ∧
+      AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 4 2 = 1) ∧
+    ∀ t, AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 5 t = 0) ∧
+  Filter.Tendsto (fun j => AllRoots.cancelUsage.edgeRatio 5 (wideProfile j)) Filter.atTop Filter.atTop
+""",
+)
+
+DYCK_PATH_JETS = Claim(
+    name="dyck_path_jets",
+    used_by="No rule reads it: Gaussian-weighted input integral with compatible tables",
+    statement="A nonzero response jet needs a read path with one derivative per use of each zero-valued parameter.",
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K L : ℕ}
+  {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage (K+1))
+  {B : PathJet.Table L} {d : BorelFeedback.Row K}
+  {hd_row_projection : BorelFeedback.Row K →L[ℝ] BorelFeedback.Row K}
+  (hd_compatible_shift : PathJet.Compatible hd_usage B d hd_row_projection (xg hd_usage K))
+  (hd_hat_whitener : BorelFeedback.Row K ≃L[ℝ] BorelFeedback.Row K) (c : ℝ),
+  PathJet.HasJets (PathJet.inputMean hd_usage B d hd_row_projection hd_hat_whitener c) ∧
+  ∀ (α : List (Fin L)) (p : PathJet.Knobs L),
+    PathJet.response α (PathJet.inputMean hd_usage B d hd_row_projection hd_hat_whitener c) p = 0 ∨
+    ∃ ls, PathJet.Path hd_usage B d K ls ∧ ∀ i, p.2 i = 0 → ls.count i ≤ α.count i
+""",
+)
+
+DYCK_PATH_JETS_WITNESS = Claim(
+    name="dyck_path_jets_witness",
+    used_by="No rule reads it: the number of occurrences matters",
+    statement="For a threshold on a copied row, the first label derivative at zero vanishes; the second is positive.",
+    terms=(),
+    lean_identity="""
+FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsage 2) ∧
+  (∀ hd_positive_profile : PosProfile Bool, pivot PathJet.repeatUsage hd_positive_profile 1 = 0) ∧
+  ¬ Function.Injective PathJet.copyRow ∧
+  PathJet.Compatible PathJet.repeatUsage PathJet.twice PathJet.both PathJet.copyRow (xg PathJet.repeatUsage 6) ∧
+  PathJet.HasJets PathJet.repeatMean ∧
+  (¬ ∃ ls, PathJet.Path PathJet.repeatUsage PathJet.twice PathJet.both 6 ls ∧ ∀ i, ls.count i ≤ [0].count i) ∧
+  PathJet.response [0] PathJet.repeatMean 0 = 0 ∧ 0 < PathJet.response [0,0] PathJet.repeatMean 0
+""",
+)
+
+DYCK_REUSE_BOREL = Claim(
+    name="dyck_reuse_borel",
+    used_by="No rule reads it: moment-free Convention II with reuse and zero pivots",
+    statement="With polynomial-growth Borel gates, retained Yang links obey the all-root bound on finite Dyck regions.",
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K : ℕ}
+  {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage K) (R : ℝ),
+    (∀ k (hd_program_index : k < K), AllRoots.Priced hd_usage (fun i : Region hd_usage K R => i.val) k) ∧
+    ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion hd_usage K (R : WithTop ℝ), ∀ k (hk : k < K),
+      AllRoots.Normal hd_usage n K k (AllRoots.retainedLink hd_usage n K k) ∧
+      (∀ᵐ ξ ∂stdPi K, rowAt hd_usage n K ξ ⟨k, hk⟩ = hatAt hd_usage n K k ξ +
+        ∑ r ∈ hd_usage.partners k, AllRoots.retainedLink hd_usage n K k r * xAt hd_usage n K r ξ) ∧
+      ∀ t, |AllRoots.retainedLink hd_usage n K k t| ≤ B * ∑ r ∈ hd_usage.partners k, hd_usage.refocusSum n k r
+""",
+)
+
+DYCK_REUSE_BOREL_WITNESS = Claim(
+    name="dyck_reuse_borel_witness",
+    used_by="No rule reads it: a discarded read transfers a threshold response to a retained root",
+    statement="A threshold on a copy yields a positive retained link with zero tree sum at every positive profile.",
+    terms=(),
+    lean_identity="""
+FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsage 2) ∧
+  PathJet.repeatUsage.reads 2 = {1} ∧
+  (∀ w : ℕ, (⟨fun _ => w + 1, fun _ => Nat.succ_pos w⟩ : PosProfile Bool) ∈ DyckRegion PathJet.repeatUsage 7 1) ∧
+  ∀ hd_positive_profile : PosProfile Bool, pivot PathJet.repeatUsage hd_positive_profile 1 = 0 ∧
+    PathJet.repeatUsage.refocusSum hd_positive_profile 2 0 = 0 ∧
+    0 < AllRoots.retainedLink PathJet.repeatUsage hd_positive_profile 7 2 0
 """,
 )
 
@@ -509,6 +628,7 @@ CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CU
           DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_REUSE_REGION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM,
           DYCK_RATE_SUBPOLY, DYCK_FEEDBACK_RATE, DYCK_DICHOTOMY, VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS,
           DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_CONT_MAP_WITNESS, DYCK_LOCAL_JET_WITNESS,
-          DYCK_REUSE_WITNESS)
+          DYCK_REUSE_WITNESS, DYCK_REUSE_ZERO, DYCK_REUSE_ZERO_WITNESS,
+          DYCK_PATH_JETS, DYCK_PATH_JETS_WITNESS, DYCK_REUSE_BOREL, DYCK_REUSE_BOREL_WITNESS)
 
 __all__ = claim_exports(globals())
