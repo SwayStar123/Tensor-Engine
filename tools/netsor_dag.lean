@@ -81,7 +81,8 @@ private def finiteChain (m : Nat) : Except String Bool := do
   let vals := String.intercalate " " (List.replicate (m+1) "_")
   let vt := s!"term 1 {band} 0 {m+1} in 0 1 0 {maps} {m} 1 1 k 0 1 k 0 {m+1} {vals}"
   let text := String.intercalate "\n" [
-    "axis width", "counts 1 1 1 1 0", "point 0 -1 0 -1", "var 0 sigma a", "var 1 sigma b", "var 2 sigma d", "var 3 sigma e",
+    "axis width", "counts 1 1 1 1 0", "point 0 -1 0 -1",
+    "var 0 sigma a", "var 1 sigma b", "var 2 sigma d", "var 3 sigma e",
     projection 0 "x" "a" "f 0 1 d x" row "1;width:1" "enc=one_hot",
     projection 1 "a" "b" row band "width:1;1" "",
     s!"op 2 in=b out=c vd=1 vt={Protocol.pctEncode vt}",
@@ -97,3 +98,19 @@ private def finiteChain (m : Nat) : Except String Bool := do
     p.forward == 2 && p.instrs.length == 4 && p.instrs.all Instr.mom && (p.rowOf "a" true).isSome)
 
 #guard (finiteChain 128).toOption == some true
+
+-- Many disjoint vector blocks, also replayed in reverse order.
+private def blockChain {m : Type → Type} [Monad m] (e : Entries m) (ids : List Nat) : m (List Nat) :=
+  ids.mapM fun i => e.block (toString i) "" 3
+
+#guard
+  let ids := List.range 256
+  match (blockChain Entries.build ids).run Draft.start with
+  | .error _ => false
+  | .ok (slots, d) =>
+    let p := d.finish 0 .seed []
+    match (blockChain (Intern.replay p) ids.reverse).run d.token with
+    | .error _ => false
+    | .ok (back, _) => back == slots.reverse && slots == ids.map (3 * ·) &&
+      (((Entries.build.block "0" "" 4).run d).toOption.isNone) &&
+      ((Entries.lookup p).block "0" "" 4).toOption.isNone

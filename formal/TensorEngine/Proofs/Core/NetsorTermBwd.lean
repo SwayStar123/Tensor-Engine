@@ -1178,10 +1178,11 @@ theorem send_co_ro (S : Setup c p y g t n D) {cs : Array Cls}
   · refine .term (fun hb => absurd hb (by simp [Trk, hc.2])) (.pair (fun _ => ro_entry S hfi hk hnd (by simp)
       (by simp) hrf hfo hdy (by rw [hmv.1 rfl _ _ rfl, add_comm]) hcls.2 hc.1 hcls.1 fun cc => by simp [Fn.partial]) .nil)
 
-theorem ev_pull {f : Fn} {b : Ctx.Point} (hb : Ctx.point f = some b) (d a : Expr) (i : Fin n) :
+theorem ev_pull {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
+    (hb : Ctx.point fn = some b) (d a : Expr) (i : Fin n) :
     p.ev p.zeroVec μ W (b.pull d a) i =
       p.ev p.zeroVec μ W d i * f.partial 0 [p.ev p.zeroVec μ W a i] := by
-  cases f <;> simp only [Ctx.point, Option.some.injEq, reduceCtorEq] at hb <;> subst b
+  rcases point_cases hf hb with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
   all_goals first
     | rw [Ctx.Point.pull, Prog.ev_vjp, Kernel.vjp_one, Fn.partial_relu]
     | rw [Ctx.Point.pull, Prog.ev_vjp, Kernel.vjp_one, Fn.partial_tanh]
@@ -1265,20 +1266,21 @@ theorem send_co_band (S : Setup c p y g t n D) {cs : Array Cls}
         obtain rfl := ((pure_ok_iff _ _).1 h).symm
         have hfa := hop a (by simp)
         rw [hcls] at hfa
-        obtain ⟨hk0,ha0⟩ := hmv.2.2.2.2 (point_move hb) a rfl
+        obtain ⟨hk0,ha0⟩ := hmv.2.2.2.2 (point_move hf hb) a rfl
         have ha : o' = o := oneOf_unique (by decide) hfo (hsub a (by simp) _ (oneOf_mem hfa.1).1)
           (oneOf_mem hfa.1).2.1
         subst o'
         simp only [List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.map_nil]
-        refine .pair (fun _ => band_entry S hfo (hsub a (by simp)) hcls hfa (by simp [hfa.2.1]) ?_) .nil
+        have hlen : ds.size = xs.size := hl.trans hfa.2.1.symm
+        refine .pair (fun _ => band_entry S hfo (hsub a (by simp)) hcls hfa (by simp [hlen,hfa.2.1]) ?_) .nil
         intro _ cc hc i
-        rw [Array.size_ofFn] at hc
-        have hd : cc o < ds.size := by rw [hl, ← hfa.2.1]; exact hc
+        rw [Array.size_zipWith, hlen, Nat.min_self] at hc
+        have hd : cc o < ds.size := hlen.symm ▸ hc
         rw [hdy _ hd i, hfa.2.2 _ hc i, hk0, ha0]
         simp only [Rat.cast_zero, sub_zero, add_zero, Real.rpow_zero, one_mul, Array.getD_eq_getD_getElem?,
-          Array.getElem?_ofFn, hc, hd, Array.getElem?_eq_getElem, Option.getD_some, dite_true, ev_pull (p := p) (μ := modelAt c p μ y n) (W := W) hb]
-        rw [mul_assoc]
-        rfl
+          Array.getElem?_zipWith, Array.getElem?_eq_getElem hc, Array.getElem?_eq_getElem hd,
+          Option.getD_some, ev_pull (p := p) (μ := modelAt c p μ y n) (W := W) hf hb,
+          mul_assoc]
       · refuse h
     · refuse h
   all_goals rename_i hfm hcls
@@ -1405,42 +1407,6 @@ theorem sweep_inv (S : Setup c p y g t n D) {cs : Array Cls}
     have hrel := send_rel S hfi hw hk (fun hP => hI.2.2 k hk hP) hout
     exact gather_inv hrel (fun x hx => ((t.evaluable_node S.ev hk).2.1 _
       (t.send_ops _ k _ x hx)).trans hk) hI hs
-
-/-- At an input of row class, the term's `vjpInput` at width coordinate `i` is the sweep's cotangent there: zero, or
-    n to its exponent times its `Expr` at `i` (an input does not move). -/
-theorem input_vjp (S : Setup c p y g t n D) {cs : Array Cls}
-    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default))
-    (hw : ∀ k < t.term.nodes.size, Wit c g t (cs.getD · default) k) {dy : Cot} {dyT : Tensor ℝ}
-    (hB : BInv c p μ y W g t (lossAt c p μ y W) t.term.root (cs.getD t.term.root default) dy dyT)
-    {cots : Array Cot} (h : (ctxOf c g t D).sweep (Entries.lookup p) cs dy = .ok cots)
-    {m kk : Nat} {ls : List Nat} (hm : m < t.term.nodes.size) (hnd : t.nd m = .input kk ls) {w : Nat} {e : Expr}
-    {x : ℚ} (hcl : cs.getD m default = .row w e x) (i : Fin n) :
-    (cots.getD m .zero = .zero → t.vjpInput (envOf c p μ y W g t) dyT kk
-      (ls.map fun l => if axAt c g t l = some Ax.width then (i : Nat) else 0) = 0) ∧
-    ∀ w' e' x', cots.getD m .zero = .row w' e' x' → t.vjpInput (envOf c p μ y W g t) dyT kk
-      (ls.map fun l => if axAt c g t l = some Ax.width then (i : Nat) else 0) =
-        (n : ℝ) ^ (x' : ℝ) * p.ev p.zeroVec (modelAt c p μ y n) W e' i := by
-  rw [t.vjpInput_eq S.ev _ _ hm hnd]
-  have hP : Trk c g t D cs m := by simp [Trk, Ctx.tracked, hnd, hcl]
-  have hBm := (sweep_inv S hfi hw hB h).2.2 m hm hP
-  beta_reduce at hBm
-  rw [hcl] at hBm
-  have hfm := hfi m hm
-  rw [hcl] at hfm
-  have hwm := oneOf_mem (labelsOf_input hnd ▸ hfm.1)
-  have hnodup : ls.Nodup := labelsOf_input hnd ▸ (t.evaluable_node S.ev hm).2.2
-  have hcw : Coord.put (fun _ => 0) ls (ls.map fun l => if axAt c g t l = some Ax.width then (i : Nat) else 0) w =
-      i := by
-    rw [Coord.put_map _ _ hnodup hwm.1, if_pos hwm.2.1]
-  refine ⟨fun hz => ?_, fun w' e' x' hr => ?_⟩
-  · rw [hz] at hBm
-    exact hBm _
-  · rw [hr] at hBm
-    obtain ⟨⟨e0, x0, hc0⟩, hT⟩ := hBm
-    obtain rfl : w = w' := (Cls.row.inj hc0).1
-    rw [hT _ (by rw [hcw]; exact i.2), move_input S.ev S.move hm hnd, add_zero]
-    congr 2
-    exact Fin.ext hcw
 
 end Bwd
 

@@ -9,7 +9,7 @@ noncomputable section
 namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Rules Cert TensorEngine.Programs TensorEngine.Solver
-open _root_.TensorEngine.Core.Term (Valued Env Coord Tensor)
+open _root_.TensorEngine.Core.Term (Valued Env Coord Tensor labelOf)
 
 /-! ### Folds -/
 
@@ -117,16 +117,30 @@ def rowVal (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
   (l.lookup u).elim 0 (Port.val p μ W i r)
 
 theorem Port.val_plus (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) (r : Nat)
-    {a b : Port} (hs : a.shape = b.shape) :
-    (a.plus b).val p μ W i r = a.val p μ W i r + b.val p μ W i r := by
-  cases a <;> cases b <;> simp only [Port.shape, reduceCtorEq, Option.some.injEq] at hs
-  · exact p.ev_add _ _ _ _ _
-  · rename_i ds es
-    by_cases hr : r < ds.size
-    · have he : r < es.size := hs ▸ hr
-      simp [Port.plus, Port.val, Array.getD_eq_getD_getElem?, hr, he, Prog.ev_add, mul_add]
-    · have he : ¬r < es.size := hs ▸ hr
-      simp [Port.plus, Port.val, Array.getD_eq_getD_getElem?, hr, he, Prog.ev_lit]
+    {a : Option Port} {b total : Port} (hs : Port.plus a b = some total) :
+    total.val p μ W i r = a.elim 0 (Port.val p μ W i r) + b.val p μ W i r := by
+  rcases a with _ | (d | ds)
+  · obtain rfl := Option.some.inj hs
+    simp [Option.elim]
+  · cases b with
+    | row e =>
+      obtain rfl := Option.some.inj hs
+      exact p.ev_add _ _ _ _ _
+    | band _ => contradiction
+  cases b with
+  | row _ => contradiction
+  | band es =>
+    simp only [Port.plus] at hs
+    split at hs
+    next he =>
+      obtain rfl := Option.some.inj hs
+      have hsize := beq_iff_eq.mp he
+      by_cases hr : r < ds.size
+      · have h' : r < es.size := hsize ▸ hr
+        simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_add, mul_add]
+      · have h' : ¬r < es.size := hsize ▸ hr
+        simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_lit]
+    · contradiction
 
 theorem lookup_snoc_ne {β : Type} {l : List (String × β)} {u t : String} (hu : u ≠ t) (e : β) :
     (l ++ [(t, e)]).lookup u = l.lookup u := by
@@ -139,9 +153,9 @@ theorem lookup_snoc_ne {β : Type} {l : List (String × β)} {u t : String} (hu 
       exact ih
     · simp only [List.lookup, List.cons_append, hk]
 
-theorem lookup_addGrad (bw : Wires) (t : String) (e : Port) (u : String) :
-    (addGrad bw t e).lookup u = if u = t then some ((bw.lookup t).elim e fun d => d.plus e) else bw.lookup u := by
-  unfold addGrad
+theorem lookup_setGrad (bw : Wires) (t : String) (e : Port) (u : String) :
+    (setGrad bw t e).lookup u = if u = t then some e else bw.lookup u := by
+  unfold setGrad
   cases h : List.lookup t bw with
   | none =>
     split_ifs with hu
@@ -149,8 +163,8 @@ theorem lookup_addGrad (bw : Wires) (t : String) (e : Port) (u : String) :
       exact lookup_append_fresh h e
     · exact lookup_snoc_ne hu e
   | some d =>
-    have key : ∀ l : Wires, (l.map fun (v, x) => (v, if v == t then d.plus e else x)).lookup u =
-        (l.lookup u).map fun x => if u == t then d.plus e else x := by
+    have key : ∀ l : Wires, (l.map fun (v, x) => (v, if v == t then e else x)).lookup u =
+        (l.lookup u).map fun x => if u == t then e else x := by
       intro l
       induction l with
       | nil => rfl
@@ -168,16 +182,14 @@ theorem lookup_addGrad (bw : Wires) (t : String) (e : Port) (u : String) :
     · simp [hu]
 
 theorem rowVal_addGrad (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (bw : Wires)
-    (t : String) (e : Port) (u : String) (i : Fin n) (r : Nat)
-    (hs : ∀ a, bw.lookup t = some a → a.shape = e.shape) :
-    rowVal p μ W (addGrad bw t e) u i r = rowVal p μ W bw u i r + if u = t then e.val p μ W i r else 0 := by
+    (t : String) (e : Port) (u : String) (i : Fin n) (r : Nat) {total : Port}
+    (hs : Port.plus (bw.lookup t) e = some total) :
+    rowVal p μ W (setGrad bw t total) u i r = rowVal p μ W bw u i r + if u = t then e.val p μ W i r else 0 := by
   unfold rowVal
-  rw [lookup_addGrad]
+  rw [lookup_setGrad]
   split_ifs with hu
   · subst hu
-    cases h : bw.lookup u with
-    | none => simp [Option.elim]
-    | some a => exact Port.val_plus _ _ _ _ _ (hs _ h)
+    exact Port.val_plus _ _ _ _ _ hs
   · simp
 
 inductive Contribution : Cls → Cot → Port → Prop
@@ -187,8 +199,8 @@ inductive Contribution : Cls → Cot → Port → Prop
 theorem inputGrad_ok {C : Ctx} {cs : Array Cls} {cots : Array Cot} {bw bw' : Wires} {m : Nat}
     (h : inputGrad (m := Except Refusal) C cs cots bw m = .ok bw') :
     (bw' = bw ∧ ∀ k ls, C.t.nd m = .input k ls → (∀ f, cs.getD m default ≠ .sel f) → cots.getD m .zero = .zero) ∨
-      ∃ k ls d u, C.t.nd m = .input k ls ∧ Contribution (cs.getD m default) (cots.getD m .zero) d ∧
-        C.g.ins[k]? = some u ∧ (∀ a, bw.lookup u = some a → a.shape = d.shape) ∧ bw' = addGrad bw u d := by
+      ∃ k ls d u total, C.t.nd m = .input k ls ∧ Contribution (cs.getD m default) (cots.getD m .zero) d ∧
+        C.g.ins[k]? = some u ∧ Port.plus (bw.lookup u) d = some total ∧ bw' = setGrad bw u total := by
   unfold inputGrad at h
   split at h
   swap
@@ -215,12 +227,12 @@ theorem inputGrad_ok {C : Ctx} {cs : Array Cls} {cots : Array Cot} {bw bw' : Wir
     obtain rfl := beq_iff_eq.1 hx
     simp only [pure_bind] at h
     split at h
+    swap
     · refuse h
-    rename_i hs
-    refine Or.inr ⟨k,ls,_,u,hnd,?_,hu,fun a ha => ?_,((pure_ok_iff _ _).1 h).symm⟩
-    · rw [hd,hcl]
-      constructor
-    · simpa [ha] using hs
+    rename_i total hs
+    refine Or.inr ⟨k,ls,_,u,total,hnd,?_,hu,hs,((pure_ok_iff _ _).1 h).symm⟩
+    rw [hd,hcl]
+    constructor
 
 /-- A fold over the nodes that succeeds adds each step's increment. -/
 theorem foldlM_range_sum {β : Type} (F : β → Nat → Except Refusal β) (V : β → ℝ) (d : Nat → ℝ) :
@@ -1067,7 +1079,7 @@ def InRange (c : Cert) (p : Prog) (u : String) (r : Nat) : Prop :=
 
 /-- An input cotangent is the contribution of that term node, at any valid
     coordinate of the input. Reading a finite cotangent restores the factor n. -/
-theorem inputGrad_val {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g t cs)
+theorem input_vjp {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g t cs)
     (ht : termOf g = some t) {dy : Cot}
     (hB : BInv c p μ y W g t (lossAt c p μ y W) t.term.root (cs.getD t.term.root default) dy
       (dyOf c p μ y W g t readoutGauge))
@@ -1088,7 +1100,7 @@ theorem inputGrad_val {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ 
     · exact ⟨w,v,hv,hl⟩
     · rw [hu] at hp
       contradiction
-  rcases inputGrad_ok hst with ⟨rfl, hz⟩ | ⟨k, ls, d, u', hnd, hcl, hu', hs', rfl⟩
+  rcases inputGrad_ok hst with ⟨rfl, hz⟩ | ⟨k, ls, d, u', total, hnd, hcl, hu', hs', rfl⟩
   · suffices nodeVjp c p μ y W g t u readoutGauge i r m = 0 by simp [this]
     unfold nodeVjp
     split
@@ -1168,7 +1180,7 @@ theorem bwd_step {F : Fwd} {BW bw bw' : Wires} (hr : PortLayout c p F BW) {g : G
       cases htest'
   obtain rfl := Option.some.inj (hcs'.symm.trans hcs)
   obtain rfl := Option.some.inj (ht'.symm.trans ht)
-  refine inputGrad_val O ht ?_ hsw hfold hu i hv
+  refine input_vjp O ht ?_ hsw hfold hu i hv
   rcases hdy with ⟨htest, rfl⟩ | ⟨d,w,e,x,hd,hre,rfl⟩ | ⟨ds,o,es,x,hd,hre,hsize,rfl⟩
   · rcases hroot with ⟨w, e, -, htest'⟩ | ⟨o, hro, -⟩
     · rw [htest] at htest'
@@ -1190,9 +1202,9 @@ theorem inputGrad_frame {C : Ctx} {cs : Array Cls} {cots : Array Cot} {N : Nat} 
   foldlM_rel _ (fun b b' => b'.lookup u = b.lookup u) (fun _ => rfl)
     (fun _ _ _ h1 h2 => by exact h2.trans h1)
     (fun b m b' _ hst => by
-      rcases inputGrad_ok hst with ⟨rfl, -⟩ | ⟨k, ls, d, u', -, -, hu', -, rfl⟩
+      rcases inputGrad_ok hst with ⟨rfl, -⟩ | ⟨k, ls, d, u', _, -, -, hu', -, rfl⟩
       · rfl
-      · rw [lookup_addGrad, if_neg fun h' => hu (by rw [h']; exact List.mem_of_getElem? hu')]) h
+      · rw [lookup_setGrad, if_neg fun h' => hu (by rw [h']; exact List.mem_of_getElem? hu')]) h
 
 def PortSource (c : Cert) (p : Prog) (u : String) (s : Bool) : Prop :=
   produced c u = true ∧ ((wires c p false).lookup u).map (fun v => v.row?.isSome) = some s
@@ -1205,20 +1217,26 @@ theorem inputGrad_keys {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ
   refine foldlM_rel _ (fun (b b' : Wires) => (b'.lookup u).map (fun v => v.row?.isSome) = some s →
       (b.lookup u).map (fun v => v.row?.isSome) = some s ∨ (PortSource c p u s ∧ u ∈ g.ins))
     (fun _ h => Or.inl h) (fun _ _ _ h1 h2 hu => (h2 hu).elim h1 Or.inr) (fun b m b' hm hst hu => ?_) h hu
-  rcases inputGrad_ok hst with ⟨rfl, -⟩ | ⟨k, ls, d, u', hnd, hcl, hu', hs, rfl⟩
+  rcases inputGrad_ok hst with ⟨rfl, -⟩ | ⟨k, ls, d, u', total, hnd, hcl, hu', hs, rfl⟩
   · exact Or.inl hu
-  rw [lookup_addGrad] at hu
+  rw [lookup_setGrad] at hu
   split_ifs at hu with huu
   swap
   · exact Or.inl hu
   subst huu
   cases hb : b.lookup u with
   | some a =>
-    have ha := hs a hb
+    rw [hb] at hs
     left
-    cases a <;> cases d <;> simp [hb, Option.elim, Port.plus, Port.row?, Port.shape] at ha hu ⊢ <;> exact hu
+    cases a <;> cases d <;> simp only [Port.plus] at hs <;> try contradiction
+    all_goals
+      try split at hs <;> try contradiction
+      obtain rfl := Option.some.inj hs
+      exact hu
   | none =>
-    simp [hb, Option.elim] at hu
+    rw [hb] at hs
+    obtain rfl := Option.some.inj hs
+    simp only [Option.map_some, Option.some.injEq] at hu
     subst s
     refine Or.inr ⟨?_,List.mem_of_getElem? hu'⟩
     rcases O.ins m (List.mem_range.1 hm) k ls u hnd hu' with ⟨w,v,hv,hp,hl⟩ | ⟨_,f,hf⟩
@@ -1686,17 +1704,93 @@ theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthDim c).getD "") = non
       simp only [Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
         List.findSome?_eq_none_iff, List.mem_range, sizeFault_none, Option.map_eq_some_iff, beq_iff_eq] at hg'
       refine ⟨t, ht, hg'.1, ?_⟩
-      have hcounts := hg'.2
+      have hcounts := hg'.2.2
       split at hcounts
       · contradiction
       · rename_i op hop
         exact ⟨op, hop, by simpa only [List.findSome?_eq_none_iff, sizeFault_none] using hcounts⟩
+
+/-- A batch or position label in a sum is known to have exactly one element.
+    Zero growth alone is not sufficient. -/
+def SingletonSums (t : Valued) (domain : List Nat) : Prop :=
+  ∀ l ∈ domain, (labelOf t.term l).sort = .batch ∨ (labelOf t.term l).sort = .position →
+    (labelOf t.term l).extent = .lit 1
+
+/-- Domains of the tensor VJPs in `Valued.send` into non-leaf operands. -/
+def SingletonScatter (t : Valued) (domain args : List Nat) : Prop :=
+  ∀ a ∈ args, (∀ ls, t.nd a ≠ .leaf ls) →
+    SingletonSums t (domain.filter fun l => !(t.labelsOf a).contains l)
+
+/-- Reduction domains in the forward and reverse passes cannot mix batch or position coordinates. -/
+def PositionLocal (t : Valued) : Prop :=
+  ∀ k < t.term.nodes.size, match t.nd k with
+  | .red _ over .. => SingletonSums t over
+  | .ein ls args => SingletonSums t (t.summed ls args) ∧ SingletonScatter t (ls ++ t.summed ls args) args
+  | .co ls _ args => SingletonScatter t ls args
+  | _ => True
+
+private theorem scatter_singleton {t : Valued} {domain args : List Nat}
+    (h : SingletonSums t (scatterAxes t domain args)) : SingletonScatter t domain args := by
+  intro a ha hn l hl
+  apply h l
+  refine List.mem_flatMap.mpr ⟨a, ha, ?_⟩
+  split
+  · rename_i ls hs
+    exact absurd hs (hn ls)
+  · exact hl
+
+private theorem sumFault_local {t : Valued} {out : String}
+    (h : ∀ nd ∈ t.term.nodes.toList, sumFault out t nd = none) : PositionLocal t := by
+  intro k hk
+  have hm : t.nd k ∈ t.term.nodes.toList := by
+    simp only [Valued.nd, Term.node, Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hk, Option.getD_some]
+    simp
+  have he : SingletonSums t (sumAxes t (t.nd k)) := by
+    intro l hl hsort
+    have hu := h (t.nd k) hm
+    unfold sumFault at hu
+    have hu := List.findSome?_eq_none_iff.mp hu l hl
+    rcases hsort with hb | hp <;> simp [*] at hu <;> exact hu
+  cases hn : t.nd k <;> try trivial
+  · rw [hn, sumAxes] at he
+    exact ⟨fun l hl => he l (List.mem_append_left _ hl),
+      scatter_singleton (fun l hl => he l (List.mem_append_right _ hl))⟩
+  · rw [hn, sumAxes] at he
+    exact scatter_singleton he
+  · rw [hn, sumAxes] at he
+    exact he
+
+/-- A successful size check rules out non-singleton batch or position sums in every
+    valued term, including reverse broadcasts into tensor inputs. -/
+theorem widthOnly_local {c : Cert} {D : String} (h : widthOnly c D = none) :
+    ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧ PositionLocal t := by
+  simp only [widthOnly, Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
+    List.findSome?_eq_none_iff] at h
+  intro g hg
+  have hop := h.2.2 g hg
+  unfold opSizeFault at hop
+  split at hop
+  · contradiction
+  next t ht =>
+    simp only [Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
+      List.findSome?_eq_none_iff] at hop
+    exact ⟨t, ht, sumFault_local hop.2.1⟩
 
 /-- The checked forward and backward pass equations hold with all non-width sizes fixed on the solve ray. -/
 theorem compile_width {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p ∧ FixedSizes c := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
   exact ⟨compile_sound hc, widthOnly_sound h⟩
 
+/-- At every successful compile the actual pass equations hold, only width grows,
+    and the sum domains of the terms respect the one-example, one-position semantics. -/
+theorem compile_positionLocal {c : Cert} {p : Prog} (hc : compile c = .ok p) :
+    CompileSound c p ∧ FixedSizes c ∧ ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧ PositionLocal t := by
+  obtain ⟨hs, hw⟩ := compile_width hc
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
+  exact ⟨hs, hw, widthOnly_local h⟩
+
+#print axioms widthOnly_local
+#print axioms compile_positionLocal
 #print axioms axOf_unit
 #print axioms widthOnly_sound
 #print axioms compile_width

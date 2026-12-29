@@ -1544,7 +1544,8 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   diagonal kernel only; rates: see L4 — rates); exponent reading = `linear_init_forward` iterated (GP init keeps Θ(1))
 - [x] `Netsor.compile_width`: the term compiler's forward and VJP equations, and rate one for width labels,
   zero for every other label and count on the solve ray. This fixes growth, not base lengths: the equations
-  are still for one example at one position.
+  are still for one example at one position. `compile_positionLocal` also requires a proved singleton
+  for any batch or position label summed by a reduction, contraction or broadcast VJP into a tensor.
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
   ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
   `limitOps_sound`, `limitOps_gauge` and `limitOps_modelAt` cover the marked forward row and its matrix slot.
@@ -1555,8 +1556,10 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   gauge counts agree with the tree semantics (`Expr.fold_eq_indexed`, `Stages.scan_eq`, `Prog.multiplicities_eq`).
 - [x] Internal Gaussian contractions at moment scale with a declared fixed fan-out:
   `analyse_eq` and `synthesise_eq` give the empirical moments and their transpose. `compile_sound`
-  includes the finite coordinates and all their readers' VJPs (`BandSound`), not positive support
-  or a fluctuation law for a centred moment.
+  includes the finite coordinates and all their readers' VJPs (`BandSound`). For a fresh centred
+  Gaussian row independent of an operand of nondegenerate order-one RMS, the moment has limit
+  **exactly zero**. Its finite value is an n⁻¹ᐟ² fluctuation. The gate itself is not certified, nor
+  is a CLT proved: downstream marks still require the gauge, support and no-kink checks.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
   v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)

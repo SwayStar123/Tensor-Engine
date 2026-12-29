@@ -785,6 +785,7 @@ def _relu_sgd():
 
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
     """The SGD witness also checks training of hidden and readout biases. Fails without the core."""
+    assert core.available(), "the SGD bias witness requires the verified core"
     forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
     e = _relu_sgd()
@@ -813,14 +814,21 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
-def _moment_net(kernels=(), *, frozen=False, repeat=False, scale=0, count=3, positions=False, variable=False):
+def _moment_net(kernels=(), *, frozen=False, repeat=False, scale=0, count=3, positions=False,
+                variable=False, seq=Mono(), mix_axis=None):
     from tensor_engine.defn import term as t
 
-    g = Graph(positions=Mono.of(seq=1) if positions else Mono())
+    g = Graph(positions=Mono.of(seq=1) if positions else Mono(), seq=seq)
     d = g.dim("d", width=1)
     k = g.dim("k", base_size=count, **({"experts": 1} if variable else {}))
     x = g.linear(g.input("x", g.dim("alphabet")), d, "start")
     h = g.linear(x if frozen else g.bias(x, "shift"), d, "square")
+    if mix_axis is not None:
+        from tensor_engine.graph import Count, Reduction
+
+        extent = Count(g.batch, "batch") if mix_axis == 0 else Count(Mono(), 2)
+        over = Reduction.of(g, (extent, d), "mix", ((mix_axis, 2), 3))
+        h = g.norm(h, "mix", gain=False, over=over)
     u = g.linear(h, k, "gate", scale=Mono.of(width=scale))
     if len(kernels) == 1:
         u = g.act(u, *kernels)
@@ -924,6 +932,29 @@ def test_internal_moments_require_one_width_and_no_growing_position_count():
     assert positions["axis width"] == variable["axis width"] == (("square",), None, "")
     assert "positions" in positions["axis ray seq:1,width:1"][2] and not positions["axis ray seq:1,width:1"][0]
     assert not variable["axis ray experts:1,width:1"][0]
+
+
+@needs_core
+def test_internal_moments_reject_a_projected_growing_sequence():
+    g = _moment_net(seq=Mono.of(seq=1))
+
+    def projected(weights):
+        _, (e,) = certificate.emit(lambda: derive_for(g.along(weights, axis="width"), ADAM))
+        assert "axis width" in e.text.splitlines()
+        return certificate.check([e])[0]
+
+    control = projected({"width": 1})
+    assert control.limit["forward"] == (("square",), None, "")
+    assert _verdict(control, "sigma[square]") == "certified"
+    _refused_size(projected({"width": 1, "seq": 1}), "sequence grows")
+
+
+@needs_core
+@pytest.mark.parametrize("axis,label", [(1, "position"), (0, "batch")])
+def test_internal_moments_reject_a_norm_mixing_fixed_coordinates(axis, label):
+    _, (e,) = certificate.emit(lambda: derive_for(_moment_net(mix_axis=axis), ADAM))
+    report, = certificate.check([e])
+    _refused_size(report, f"mix: a sum over {label}")
 
 
 @needs_core

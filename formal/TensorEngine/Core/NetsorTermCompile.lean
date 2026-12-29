@@ -2,10 +2,11 @@
    `Core/TermEval`'s term of the op) to a NETSOR⊤+ program: one recursion over the term's nodes per op forward, one
    reverse sweep per op backward mirroring `Valued.cotangents`. A node compiles to a row over the program's width (its
    value n^x times an `Expr` at its width coordinate), a constant (n^x times an `Expr`), a parameter leaf a contraction
-   reads, a fixed family of scalars, the selected input or the readout; anything else is refused with a reason. The exponent x tracks the powers
-   of n a node's value carries apart from its row (init scales, factors, sums over the width); every row the program
-   keeps carries none. The passes run twice: once adding the program's entries as they are met (`Entries.build`), then
-   reading them from the built program alone (`Entries.lookup`), which the proofs read; the program's shape checks
+   reads, a fixed family of scalars, the selected input or the readout; anything else is refused with a reason.
+   The exponent x tracks the powers of n a node's value carries apart from its row (init scales, factors, sums
+   over the width); every row the program keeps carries none. The passes run twice: once adding the program's
+   entries as they are met (`Entries.build`), then reading them from the built program alone (`Entries.lookup`),
+   which the proofs read; the program's shape checks
    (`Prog.shaped`, `Prog.steps`) follow. Trusted op fields besides the term: `law` (a parameter's start: `zero`,
    `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `vd` (each term label's size), and `lossLaw`,
    `lossDim` (`lossLaw`). Proofs: `Proofs/Core/NetsorProg.lean`, `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
@@ -109,6 +110,33 @@ def labelName (lab : Label) : String :=
   | .key, _ => "key"
   | .entries, _ => "entries"
 
+/-- The box sums in `Valued.send` into non-leaf operands. The init passes compute
+    tensor cotangents, not a parameter derivative across a whole batch. -/
+def scatterAxes (t : Valued) (domain args : List Nat) : List Nat :=
+  args.flatMap fun a => match t.nd a with
+    | .leaf _ => []
+    | _ => domain.filter fun l => !(t.labelsOf a).contains l
+
+/-- All labels summed by a value or its tensor VJP, including reverse broadcasts. -/
+def sumAxes (t : Valued) : Node → List Nat
+  | .red _ over .. => over
+  | .ein ls args =>
+    let over := t.summed ls args
+    over ++ scatterAxes t (ls ++ over) args
+  | .co ls _ args => scatterAxes t ls args
+  | _ => []
+
+/-- A fixed growth rate does not establish a singleton summation domain.
+    A one-position program cannot sum over other examples or positions. -/
+def sumFault (out : String) (t : Valued) (nd : Node) : Option Refusal :=
+  (sumAxes t nd).findSome? fun l =>
+    let lab := labelOf t.term l
+    match lab.sort with
+    | .batch | .position =>
+      if lab.extent = .lit 1 then none
+      else some s!"{out}: a sum over {labelName lab} label {l} without a proved singleton extent"
+    | _ => none
+
 /-- Check every label, including reduction domains, not just the coordinates surviving at the root. -/
 def opSizeFault (c : Cert) (plan : Axes) (g : GOp) : Option Refusal :=
   match termOf g with
@@ -119,6 +147,7 @@ def opSizeFault (c : Cert) (plan : Axes) (g : GOp) : Option Refusal :=
     ((List.range t.term.labels.size).findSome? fun l =>
       sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
         ((sizes.getD l none).map (Structure.rate c.weights)) (if ax l == some .width then 1 else 0)) <|>
+    t.term.nodes.toList.findSome? (sumFault g.out t) <|>
     match Protocol.opInfo g.fields with
     | .error why => some s!"{g.out}: unknown replay counts: {why}"
     | .ok op => (replayCounts op).findSome? fun (name, e) => sizeFault s!"{g.out}: {name}" (along c e)
@@ -141,9 +170,9 @@ def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
 
 def units (ax : Nat → Option Ax) (ls : List Nat) : Bool := ls.all (ax · == some .unit)
 
-/-- A compiled node: a row over width label `w` (value n^x · `e` at coordinate `c w`), a constant (n^x · `e`), a
-    parameter leaf only a contraction reads, the selected input over fixed label `f`, or the readout over fixed label
-    `o` with base constant `k` (n^x · κ_k · (1/n) Σ_j u_{c o, j} · `e`_j, `u` the readout's rows). -/
+/-- A row or scalar carries an expression and a power of n. A finite family (`band`)
+    carries one scalar per coordinate. Only the loss readout (`ro`) seeds the reverse pass.
+    The other classes describe a parameter leaf or the selected external input. -/
 inductive Cls
   | row (w : Nat) (e : Expr) (x : Rat)
   | scal (e : Expr) (x : Rat)
@@ -153,8 +182,8 @@ inductive Cls
   | band (o : Nat) (es : Array Expr) (x : Rat)
 deriving Inhabited, Repr
 
-/-- A node's cotangent: none yet, a row over `w` (n^x · `e`), a constant (n^x · `e`), or the readout's (n^x times the
-    loss gradient at the readout coordinate). -/
+/-- A cotangent of the corresponding shape and gauge. The loss readout uses
+    the loss gradient at its fixed coordinate instead of a stored expression. -/
 inductive Cot
   | zero
   | row (w : Nat) (e : Expr) (x : Rat)
@@ -176,14 +205,13 @@ def Port.row? : Port → Option Expr
   | .row e => some e
   | _ => none
 
-def Port.shape : Port → Option Nat
-  | .row _ => none
-  | .band es => some es.size
-
-def Port.plus (a b : Port) : Port := match a, b with
-  | .row d, .row e => .row (.add d e)
-  | .band ds, .band es => .band (Array.ofFn fun i : Fin ds.size => .add ds[i] (es.getD i .seed))
-  | _, _ => a -- excluded by the shape check on accumulation
+/-- Accumulate a tensor contribution. A mismatched shape or cardinality is not a sum. -/
+def Port.plus : Option Port → Port → Option Port
+  | none, e => some e
+  | some (.row d), .row e => some (.row (.add d e))
+  | some (.band ds), .band es =>
+    if ds.size == es.size then some (.band (ds.zipWith Expr.add es)) else none
+  | _, _ => none
 
 def Expr.scalarStep (e : Expr) (l r : Bool) : Bool := match e with
   | .v _ | .g _ | .seed => false
@@ -222,15 +250,37 @@ def idxIn {α : Type} [DecidableEq α] (l : List α) (x : α) : Except Refusal N
   | some i => pure i
   | none => throw "an entry the program lacks"
 
+/-- Bucket once, preserving the first occurrence even in a block with many identical names. -/
+def firstSlot (ps : List String) : Prepared (String → Option Nat) :=
+  let n := ps.length
+  let a := buckets Prod.fst n ps.zipIdx
+  ⟨fun p => ((a[bucket n p]?.getD []).find? (·.1 == p)).map Prod.snd⟩
+
+theorem firstSlot_eq (ps : List String) : (firstSlot ps).read = ps.idxOf? := by
+  funext p
+  simp only [firstSlot, buckets_get, Option.getD_some, List.find?_filter, List.idxOf?,
+    List.findIdx?_eq_fst_find?_zipIdx]
+  congr 2
+  funext x
+  rcases x with ⟨q,j⟩
+  by_cases h : q = p <;> simp [h]
+
+/-- Read back every slot of the requested Gaussian block from the final vector array. -/
+def blockReader (p : Prog) : Prepared (String → String → Nat → Except Refusal Nat) :=
+  let first := (firstSlot p.vecs).read
+  let zero := members p.zvecs
+  let vecs := p.vecs.toArray
+  ⟨fun q _ d => do
+    let why := s!"{q}: no block of {d} Gaussian vectors"
+    let some j := first q | throw why
+    if !zero q && (List.range d).all (fun r => vecs[j + r]? == some q) then pure j else throw why⟩
+
 /-- The check: every index read from `p`, nothing added. -/
 def Entries.lookup (p : Prog) : Entries (Except Refusal) where
   const := idxIn p.params
   vec q _ z := if p.zvecs.contains q == z then idxIn p.vecs q
     else throw s!"{q}: its init law {if z then "zero" else "gaussian"} is not the program's"
-  block q _ d :=
-    let j := p.vecs.idxOf q
-    if !p.zvecs.contains q && (p.vecs.drop j).take d == List.replicate d q then pure j
-    else throw s!"{q}: no block of {d} Gaussian vectors"
+  block := (blockReader p).read
   mat := idxIn p.mats
   emit := idxIn p.instrs
   bias q := if p.rbias == some q then pure () else throw s!"{q}: not the program's readout bias"
@@ -243,8 +293,10 @@ structure Draft where
   prog : Prog
   ins : Array Instr
   token : Intern.Token ins.toList
+  vecs : Array String
+  blocks : Dag.Tree (List (String × Nat × Nat × Bool))
 
-def Draft.start : Draft := ⟨{}, #[], Intern.empty⟩
+def Draft.start : Draft := ⟨{}, #[], Intern.empty, #[], .empty⟩
 
 abbrev BM := StateT Draft (Except Refusal)
 
@@ -263,7 +315,7 @@ def Draft.emit (d : Draft) (i : Instr) : Nat × Draft :=
   | some j => (j, {d with token := t})
   | none =>
     let t' := Intern.push t i (pos.property.symm.trans h)
-    (d.ins.size, ⟨d.prog, d.ins.push i, by simpa only [Array.toList_push] using t'⟩)
+    (d.ins.size, ⟨d.prog, d.ins.push i, by simpa only [Array.toList_push] using t', d.vecs, d.blocks⟩)
 
 theorem Draft.emit_eq (d : Draft) (i : Instr) :
     (d.emit i).1 = (Intern.first d.ins.toList i).getD d.ins.size ∧
@@ -273,19 +325,27 @@ theorem Draft.emit_eq (d : Draft) (i : Instr) :
   obtain ⟨⟨j,h⟩,t⟩ := a
   cases j <;> simp [← h]
 
+/-- Register both single vectors and blocks by parameter. Names in the same hash
+    bucket are compared in full. Reuse requires the same cardinality and zero mask.
+    Replay independently checks all returned indices against the frozen vector list. -/
+def BM.columns (q out : String) (n : Nat) (zero : Bool) : BM Nat := fun d =>
+  let key := (hash q).toNat
+  let entries := (d.blocks.get key).getD []
+  match entries.lookup q with
+  | some (j, m, z) =>
+    if n == m && z == zero then .ok (j, d) else .error s!"{q}: inconsistent initial vector block"
+  | none =>
+    let j := d.vecs.size
+    let prog := {d.prog with vecOut := (q, out) :: d.prog.vecOut,
+                             zvecs := if zero then q :: d.prog.zvecs else d.prog.zvecs}
+    let blocks := d.blocks.put ((q, j, n, zero) :: entries) key
+    .ok (j, {d with prog, blocks, vecs := d.vecs ++ Array.replicate n q})
+
 /-- The build: a missing entry appended. -/
 def Entries.build : Entries BM where
   const q := BM.find (·.params) (fun p => { p with params := p.params ++ [q] }) q
-  vec q out z := BM.find (·.vecs)
-    (fun p => { p with vecs := p.vecs ++ [q], vecOut := p.vecOut ++ [(q, out)],
-                       zvecs := p.zvecs ++ if z then [q] else [] })
-    q
-  block q out n := do
-    let d ← get
-    let p := d.prog
-    if let some j := p.vecs.idxOf? q then return j
-    set {d with prog := {p with vecs := p.vecs ++ List.replicate n q, vecOut := p.vecOut ++ [(q, out)]}}
-    pure p.vecs.length
+  vec q out z := BM.columns q out 1 z
+  block q out n := BM.columns q out n false
   mat q := BM.find (·.mats) (fun p => { p with mats := p.mats ++ [q] }) q
   emit i := modifyGet (·.emit i)
   bias q := modify fun d => {d with prog := {d.prog with rbias := some q}}
@@ -358,7 +418,10 @@ def leafParam (ls : List Nat) : m Cls := do
   if ls.any (C.ax · == Option.none) then throw s!"{C.g.out}: {q} is not square"
   pure .param
 
-/-- Moments against independent rows of one parameter; used also by the transpose of a finite fan-in. -/
+/-- Moments against Gaussian rows; also the transpose of a finite fan-in.
+    For a fresh centred row independent of the operand, the limit is exactly zero:
+    at nondegenerate RMS the finite value fluctuates on the n⁻¹ᐟ² scale. This is
+    not a gate certificate. Downstream marks still require gauge and support checks. -/
 def analyse (d j k : Nat) (e : Expr) : m (Array Expr) := do
   let xs ← (List.range d).mapM fun r => do
     let i ← E.emit (.moment (.mul (.v (j + r)) e))
@@ -367,11 +430,11 @@ def analyse (d j k : Nat) (e : Expr) : m (Array Expr) := do
 
 /-- The transpose map from coefficients to a width row. -/
 def synthesise (j k : Nat) (es : Array Expr) : Expr :=
-  .mul (.c k) ((List.range es.size).foldr
-    (fun r acc => .add (.mul (.v (j + r)) (es.getD r .seed)) acc) (.lit 0))
+  .mul (.c k) ((List.finRange es.size).foldr
+    (fun (r : Fin es.size) acc => .add (.mul (.v (j + r.val)) es[r]) acc) (.lit 0))
 
 /-- Contraction `ls` of a row `e` (`x`, width `w`) with matrix leaf `lf` (labels fan-out, fan-in): a G-var (a square
-    matrix contracted on its fan-in) a finite family of moments, or the loss readout. -/
+    matrix contracted on its fan-in), a finite family of moments, or the loss readout. -/
 def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
   let q ← liftE C.param
   if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
@@ -476,12 +539,11 @@ inductive Point
   | kernel (k : Kernel)
   | sigmoid
 
-def point : Fn → Option Point
-  | .tanh => some (.kernel .tanh)
-  | .relu => some (.kernel .relu)
-  | .silu => some (.kernel .silu)
-  | .sigmoid => some .sigmoid
-  | _ => none
+/-- Reuse the kernel registry. Sigmoid additionally lowers to the tanh identity. -/
+def point (fn : String) : Option Point :=
+  match Kernel.ofName fn with
+  | some k => some (.kernel k)
+  | none => if fn == "sigmoid" then some .sigmoid else none
 
 def Point.apply (a : Expr) : Point → Expr
   | .kernel k => .act k a
@@ -503,8 +565,8 @@ def co (cs : Array Cls) (ls : List Nat) (fn : String) (args : List Nat) : m Cls 
   | .mul, [.band o es x, .scal b y] | .mul, [.scal b y, .band o es x] =>
     if b.isLit 1 && oneOf C.ax .band ls == some o then pure (.band o es (x + y))
     else throw s!"{C.g.out}: a finite family times a non-unit factor or broadcast"
-  | f, [.band o es x] =>
-    match point f with
+  | _, [.band o es x] =>
+    match point fn with
     | some a =>
       if x == 0 && oneOf C.ax .band ls == some o then pure (.band o (es.map a.apply) 0)
       else throw s!"{C.g.out}: a fixed map needs moment-scale inputs on one label"
@@ -560,7 +622,9 @@ def node (fw : Wires) (cs : Array Cls) (n : Nat) : m Cls := do
         let b ← E.emit (Instr.moment e)
         pure (.scal (.mom b) (if C.isMean n then x else x + 1))
       else throw s!"{C.g.out}: a reduction not over the width"
-    | .scal e x => if units C.ax over then liftE (C.shaped ls Option.none e x) else throw s!"{C.g.out}: a reduction of a constant"
+    | .scal e x =>
+      if units C.ax over then liftE (C.shaped ls Option.none e x)
+      else throw s!"{C.g.out}: a reduction of a constant"
     | .band .. => throw s!"{C.g.out}: no finite-coordinate reduction and VJP law"
     | _ => throw s!"{C.g.out}: a reduction of a parameter, the input or the readout"
   | _ => throw s!"{C.g.out}: a node outside the program"
@@ -586,7 +650,7 @@ def toward (cl ca : Cls) (e : Expr) (x : Rat) : m Cot := match cl, ca with
   | .scal .., .scal .. => pure (.scal e x)
   | _, _ => throw s!"{C.g.out}: a gradient outside the program"
 
-/-- The partial of map `f` in operand `k` at operand rows `es`, as a factor of the cotangent `d`: its row and exponent. -/
+/-- Map partial in operand `k`, as a factor of the cotangent `d`: its row and exponent. -/
 def partialRow (cs : Array Cls) (args : List Nat) (f : Fn) (k : Nat) (d : Expr) (es : List (Expr × Rat)) :
     m (Expr × Rat) := do
   match f, k, es with
@@ -635,9 +699,9 @@ def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
   | .band o ds xd, .co _ fn args => match Fn.ofName fn, args, args.map (cs.getD · default) with
     | some .mul, [a, b], [.band .., .scal e y] | some .mul, [b, a], [.scal e y, .band ..] =>
       if e.isLit 1 && !C.tracked cs b then pure [(a, .band o ds (xd + y))] else fail
-    | some f, [a], [.band _ es x] =>
-      let some k := point f | fail
-      if x == 0 then pure [(a, .band o (Array.ofFn fun i : Fin es.size => k.pull (ds.getD i .seed) es[i]) xd)]
+    | some _, [a], [.band _ es x] =>
+      let some k := point fn | fail
+      if x == 0 then pure [(a, .band o (ds.zipWith k.pull es) xd)]
       else fail
     | _, _, _ => fail
   | .band _ ds xd, .ein _ args => args.filterMapM fun a => do
@@ -725,21 +789,20 @@ def Valued.addsLeaf (t : Valued) (ax : Nat → Option Ax) : Bool :=
   | .co _ "add" [a, b] => input a && leaf b || input b && leaf a
   | _ => false
 
-/-- The forward pass so far: each width row or finite family, each compiled op's node classes, and the readout (its op's
-    index, output, base constant and row). -/
+/-- Ports, node classes and the readout (index, output, base constant and row). -/
 structure Fwd where
   fw : Wires := []
   cls : List (String × Array Cls) := []
   readout : Option (Nat × String × Nat × Expr) := none
 
-/-- Add `e` to `t`'s gradient row (a tensor read by several ops sums their VJPs). -/
-def addGrad (bw : Wires) (t : String) (e : Port) : Wires :=
+/-- Record the new total of the reader contributions without changing port order. -/
+def setGrad (bw : Wires) (t : String) (e : Port) : Wires :=
   match List.lookup t bw with
-  | some d => bw.map fun (u, x) => (u, if u == t then d.plus e else x)
+  | some _ => bw.map fun (u, x) => (u, if u == t then e else x)
   | Option.none => bw ++ [(t, e)]
 
-/-- One op (index `j`, reading only earlier ops) of the forward pass: its term's nodes; its output a row, the readout,
-    or (reading the readout) its zero bias, recorded (`Entries.bias`) with a base constant where the loss reads it. -/
+/-- Compile a topologically ordered op to a width row or finite family, reserving
+    the readout and its optional zero bias for the loss frontier. -/
 def fwdWith (c : Cert) (plan : Axes) (f : Fwd) : GOp × Nat → m Fwd
   | (g, j) => do
     if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
@@ -799,8 +862,8 @@ def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : Wires) (n : Na
       if x == 1 then pure (Port.band es)
       else throw s!"{C.g.out}: a finite input gradient off the moment gauge"
     | _, _ => throw s!"{C.g.out}: inconsistent input gradient"
-  if (bw.lookup u).any (·.shape != d.shape) then throw s!"{C.g.out}: gradients of different shapes"
-  pure (addGrad bw u d)
+  let some total := Port.plus (bw.lookup u) d | throw s!"{C.g.out}: gradients of different shapes"
+  pure (setGrad bw u total)
 
 /-- One op of the backward pass, its output's gradient complete: its term swept from its output's gradient row (the
     readout's: the loss gradient), its inputs' cotangents added to their gradient rows. -/
@@ -1056,22 +1119,13 @@ end Intern
 
 /-- The stored order resolves duplicates by the first occurrence of the name. -/
 @[macro_inline] def paramIndex (ps : List String) : String → Nat → Bool :=
-  let n := ps.length
-  let a := buckets Prod.fst n ps.zipIdx
-  fun p i => (((a[bucket n p]?.getD []).find? (·.1 == p)).map Prod.snd) == some i
+  let slots := (firstSlot ps).read
+  fun p i => slots p == some i
 
 theorem paramIndex_eq (ps : List String) :
     paramIndex ps = fun p i => ps.contains p && i == ps.idxOf p := by
   funext p i
-  have he : (((buckets Prod.fst ps.length ps.zipIdx)[bucket ps.length p]?.getD []).find?
-      (·.1 == p)).map Prod.snd = ps.idxOf? p := by
-    rw [buckets_get, Option.getD_some, List.find?_filter, List.idxOf?, List.findIdx?_eq_fst_find?_zipIdx]
-    congr 2
-    funext x
-    rcases x with ⟨q,j⟩
-    by_cases h : q = p <;> simp [h]
-  unfold paramIndex
-  simp only [he]
+  simp only [paramIndex, firstSlot_eq]
   apply Bool.eq_iff_iff.mpr
   simp only [beq_iff_eq, Bool.and_eq_true, List.contains_iff_mem, List.idxOf?, List.findIdx?_eq_some_iff_findIdx_eq]
   change i < ps.length ∧ ps.idxOf p = i ↔ _
@@ -1151,6 +1205,12 @@ def Prog.checkShape (p : Prog) (c : Cert)
   if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
   if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
 
+/-- Freeze the append-only instruction and vector tables in slot order.
+    Replay checks the resulting program without consulting the build indices. -/
+def Draft.finish (d : Draft) (k : Nat) (e : Expr) (rows : List Row) : Prog :=
+  {d.prog with instrs := d.ins.toList, readout := e, scale := k, rows,
+               vecs := d.vecs.toList, vecOut := d.prog.vecOut.reverse, zvecs := d.prog.zvecs.reverse}
+
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
 def compile (c : Cert) : Except Refusal Prog := do
@@ -1163,7 +1223,7 @@ def compile (c : Cert) : Except Refusal Prog := do
   let some D := width | throw "no width label"
   let ((f, bw), d) ← (passes Entries.build c D).run Draft.start
   let some (_, _, k, e) := f.readout | throw "no readout"
-  let p := {d.prog with instrs := d.ins.toList, readout := e, scale := k, rows := termRows f bw}
+  let p := d.finish k e (termRows f bw)
   let names := p.rows.foldl (fun t r => Intern.classify t r.expr) (Intern.classify d.token e)
   if !Intern.verify c D p names then throw "a program its own check does not read back"
   if !p.wf then throw "an ill-formed program"

@@ -1106,15 +1106,19 @@ theorem envOf_ext_band {o : Nat} (ho : axAt c g t o = some Ax.band) :
     none of these slots reads a zero-start vector. -/
 theorem lookup_block {q out : String} {d j : Nat} (h : (Entries.lookup p).block q out d = .ok j) :
     j = p.vecs.idxOf q ∧ ∀ r < d, p.vecs[j + r]? = some q ∧ p.zeroVec (j + r) = false := by
-  simp only [Entries.lookup] at h
+  simp only [Entries.lookup, blockReader, firstSlot_eq, members_fun] at h
   split at h
-  next hc =>
-    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hc
-    obtain rfl := ((pure_ok_iff _ _).1 h).symm
-    refine ⟨rfl, fun r hr => ?_⟩
-    have hs := congrArg (fun l => l[r]?) hc.2
-    simp [List.getElem?_drop, hr] at hs
-    exact ⟨hs, by simpa [Prog.zeroVec, hs] using hc.1⟩
+  next i hi =>
+    split at h
+    next hc =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true, List.mem_range,
+        List.getElem?_toArray, beq_iff_eq] at hc
+      obtain rfl := ((pure_ok_iff _ _).1 h).symm
+      rw [List.idxOf?, List.findIdx?_eq_some_iff_findIdx_eq] at hi
+      refine ⟨hi.2.symm, fun r hr => ?_⟩
+      have hs := hc.2 r hr
+      exact ⟨hs, by simpa [Prog.zeroVec, hs] using hc.1⟩
+    · refuse h
   · refuse h
 
 theorem ev_column {q out : String} {d j : Nat} (h : (Entries.lookup p).block q out d = .ok j)
@@ -1185,22 +1189,18 @@ theorem synthesise_eq {q out : String} {j : Nat} {es : Array Expr}
   unfold Ctx.synthesise
   rw [evAt_mulc]
   congr 1
-  have aux : ∀ l : List Nat, (∀ r ∈ l, r < es.size) →
+  have aux : ∀ l : List (Fin es.size),
       p.ev p.zeroVec (modelAt c p μ y n) W (l.foldr
-        (fun r acc => .add (.mul (.v (j + r)) (es.getD r .seed)) acc) (.lit 0)) i =
-      (l.map fun r => p.column μ W q r i * p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0)) i).sum := by
+        (fun r acc => .add (.mul (.v (j + r.val)) es[r]) acc) (.lit 0)) i =
+      (l.map fun (r : Fin es.size) =>
+        p.column μ W q r i * p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0)) i).sum := by
     intro l
     induction l with
     | nil => simp [evAt_lit]
     | cons r rs ih =>
-      intro hl
-      have hr := hl r List.mem_cons_self
-      rw [List.foldr_cons, evAt_add, evAt_mul, ev_column hj hr, ih (fun a ha => hl a (List.mem_cons_of_mem _ ha))]
-      simp [Array.getD_eq_getD_getElem?, hr]
-  rw [aux _ (fun r hr => List.mem_range.1 hr)]
-  rw [Fin.sum_univ_eq_sum_range (fun r => p.column μ W q r i *
-    p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0)) i)]
-  exact list_sum_range _ _
+      rw [List.foldr_cons, evAt_add, evAt_mul, ev_column hj r.isLt, ih]
+      simp [Array.getD_eq_getD_getElem?]
+  rw [aux, Fin.sum_univ_def]
 
 theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Nat} {e : Expr} {x : ℚ}
     (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args) (hargs : args = [a, lf] ∨ args = [lf, a])
@@ -1745,9 +1745,29 @@ theorem inv_coRow (S : Setup c p y g t n D) {pre : Array Cls} {k : Nat} {ls : Li
       refuse h
   all_goals refuse h
 
-theorem point_move {f : Fn} {b : Ctx.Point} (hb : Ctx.point f = some b) :
+/-- Tie the finite pointwise compiler to the valued term's map catalogue. -/
+theorem point_cases {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
+    (hb : Ctx.point fn = some b) :
+    (f = .relu ∧ b = .kernel .relu) ∨ (f = .tanh ∧ b = .kernel .tanh) ∨
+    (f = .silu ∧ b = .kernel .silu) ∨ (f = .sigmoid ∧ b = .sigmoid) := by
+  cases h : Kernel.ofName fn with
+  | none =>
+    simp only [Ctx.point, h] at hb
+    split at hb
+    next hn =>
+      obtain rfl := beq_iff_eq.mp hn
+      simp_all [Fn.ofName]
+    · contradiction
+  | some k =>
+    simp only [Ctx.point, h, Option.some.injEq] at hb
+    subst b
+    unfold Kernel.ofName at h
+    split at h <;> simp_all [Fn.ofName]
+
+theorem point_move {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
+    (hb : Ctx.point fn = some b) :
     f = .relu ∨ f = .tanh ∨ f = .silu ∨ f = .rsqrt ∨ f = .sigmoid := by
-  cases f <;> simp_all [Ctx.point]
+  rcases point_cases hf hb with ⟨rfl,_⟩ | ⟨rfl,_⟩ | ⟨rfl,_⟩ | ⟨rfl,_⟩ <;> simp
 
 theorem ev_sigmoid (a : Expr) (i : Fin n) :
     p.ev p.zeroVec μ W (Ctx.Point.sigmoid.apply a) i = Ops.sigmoid (p.ev p.zeroVec μ W a i) := by
@@ -1757,9 +1777,10 @@ theorem ev_sigmoid (a : Expr) (i : Fin n) :
   push_cast
   ring_nf
 
-theorem ev_point {f : Fn} {b : Ctx.Point} (hb : Ctx.point f = some b) (a : Expr) (i : Fin n) :
+theorem ev_point {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
+    (hb : Ctx.point fn = some b) (a : Expr) (i : Fin n) :
     p.ev p.zeroVec μ W (b.apply a) i = f.apply [p.ev p.zeroVec μ W a i] := by
-  cases f <;> simp only [Ctx.point, Option.some.injEq, reduceCtorEq] at hb <;> subst b
+  rcases point_cases hf hb with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
   all_goals first | rfl | exact ev_sigmoid _ _
 
 theorem inv_co (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : Nat} {ls : List Nat}
@@ -1873,14 +1894,14 @@ theorem inv_co (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : Nat
         obtain rfl := ((pure_ok_iff _ _).1 h).symm
         simp only [Bool.and_eq_true, beq_iff_eq] at hc
         obtain ⟨rfl, ho⟩ := hc
-        obtain ⟨hk0,ha0⟩ := hmv.2.2.2.2 (point_move hb) a rfl
+        obtain ⟨hk0,ha0⟩ := hmv.2.2.2.2 (point_move hf hb) a rfl
         refine ⟨by rw [hls, axAt_eq S.wd]; exact ho, by simp [ha.2.1], fun cc hr i => ?_⟩
         rw [Array.size_map] at hr
         rw [hv]
         simp only [List.map_cons, List.map_nil, ha.2.2 _ hr i, ha0, hk0, Rat.cast_zero, sub_zero, Real.rpow_zero,
           one_mul, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_eq_getElem hr, Option.map_some,
           Option.getD_some]
-        exact (ev_point (μ := modelAt c p μ y n) (p := p) (W := W) hb _ i).symm
+        exact (ev_point (μ := modelAt c p μ y n) (p := p) (W := W) hf hb _ i).symm
       · refuse h
     · refuse h
   next => exact inv_coRow S hk hnd hls hfi hf h

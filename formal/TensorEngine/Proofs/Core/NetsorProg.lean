@@ -216,42 +216,6 @@ theorem Prog.ev_mom (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Id
     p.ev z μ W (.mom b) i = (∑ j, p.ev z μ W e j) / n :=
   (p.tape z μ.dOut).mom_at μ W (p.stage_mom μ hg.fwd hb rfl) (Prog.lower_below_gStage p μ hbe)
 
-theorem find_rows (l : List (String × Expr)) (b : Bool) (t : String) :
-    (l.map fun (u, e) => Row.mk u b e).find? (fun r => r.tensor == t && r.backward == b) =
-      (l.lookup t).map fun e => Row.mk t b e := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    obtain ⟨u, e⟩ := a
-    by_cases hu : t = u
-    · subst hu
-      simp
-    · have h1 : (u == t) = false := by simpa using Ne.symm hu
-      have h2 : (t == u) = false := by simpa using hu
-      simp [List.lookup, h1, h2, ih]
-
-theorem find_rows_ne (l : List (String × Expr)) {b b' : Bool} (hb : b ≠ b') (t : String) :
-    (l.map fun (u, e) => Row.mk u b e).find? (fun r => r.tensor == t && r.backward == b') = none := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    obtain ⟨u, e⟩ := a
-    simp [hb, ih]
-
-theorem any_rows (l : List (String × Expr)) (b : Bool) (t : String) :
-    ((l.map fun (u, e) => Row.mk u b e).any fun r => r.tensor == t && r.backward == b) = (l.lookup t).isSome := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    obtain ⟨u, e⟩ := a
-    by_cases hu : t = u
-    · subst hu
-      simp
-    · have h1 : (u == t) = false := by simpa using Ne.symm hu
-      have h2 : (t == u) = false := by simpa using hu
-      simp [List.lookup, h1, h2, ih]
-
-
 theorem Prog.ev_add (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
     p.ev z μ W (.add a b) i = p.ev z μ W a i + p.ev z μ W b i := rfl
 
@@ -354,7 +318,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
       widthOnly c ((widthDim c).getD "") = none ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc
-  simp only [bind, Except.bind, pure, Except.pure, Intern.verify_eq, Intern.contains_eq] at hc
+  simp only [bind, Except.bind, pure, Except.pure, Intern.contains_eq] at hc
   split at hc <;> try contradiction
   rename_i hsize
   split at hc <;> try contradiction
@@ -377,6 +341,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   cases hc
   obtain ⟨hsd, hst⟩ := Prog.checkShape_ok hcs
   refine ⟨by simpa using hwf, by simpa using hnd, by simpa using hsh, ⟨x, hl⟩, hsd, hst, D, ?_⟩
+  erw [Intern.verify_eq] at hck
   unfold checks at hck
   split at hck
   · rename_i f bw hp
