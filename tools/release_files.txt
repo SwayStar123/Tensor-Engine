@@ -1896,6 +1896,7 @@ formal/TensorEngine/Proofs/DyckTracking/PathMollify.lean
 formal/TensorEngine/Proofs/DyckTracking/PathProducts.lean
 formal/TensorEngine/Proofs/DyckTracking/PathShear.lean
 formal/TensorEngine/Proofs/DyckTracking/PathTail.lean
+formal/TensorEngine/Proofs/DyckTracking/PathVary.lean
 formal/TensorEngine/Proofs/DyckTracking/PathWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Paths.lean
 formal/TensorEngine/Proofs/DyckTracking/PopDirections.lean
