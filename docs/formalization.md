@@ -1545,8 +1545,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] Conditioned input projections (`compile_sound`, `compile_realized`): the fixed subgraph evaluates
   on the original terms. Given consistent layouts, fixed nonzero feature norms and independent Gaussian
   draws, the normalized projections are jointly standard (`Feature.joint`); the pass model realizes the
-  original table entries (`Projection.entry`), including literal-size lookups. No training or width-row
-  claim for the fixed subgraph.
+  original table entries (`Projection.entry`), including literal-size lookups. Completing the projections
+  with the orthogonal Gaussian coordinates gives the tape's full iid law (`Projection.pack_law`).
+  No training or width-row claim for the fixed subgraph.
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
   ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
   `limitOps_sound`, `limitOps_gauge` and `limitOps_modelAt` cover the marked forward row and its matrix slot.

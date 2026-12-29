@@ -707,7 +707,7 @@ theorem v_lit {env : Env ℝ} (ht : t.evaluable) {k : Nat} (hk : k < t.term.node
   exact ofRat_real q
 
 /-- The context an op's term compiles in. -/
-abbrev ctxOf (c : Cert) (g : GOp) (t : Valued) (D : String) : Ctx := ⟨c, g, t, axOf c g D t, source c⟩
+abbrev ctxOf (c : Cert) (g : GOp) (t : Valued) (D : String) : Ctx := ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => source c g, ⟨g.ins.toArray, rfl⟩⟩
 
 theorem param_ok {C : Ctx} {q : String} (h : C.param = .ok q) : C.g.param = some q := by
   unfold Ctx.param at h
@@ -752,7 +752,7 @@ theorem inv_input (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : 
   have hls := labelsOf_input hnd
   have hin := inLabels_eq S.ev hk hnd
   unfold Ctx.node at h
-  simp only [ctxOf, hnd, ← axAt_eq S.wd] at h
+  simp only [Ctx.read_eq, ctxOf, hnd, ← axAt_eq S.wd, Thunk.get] at h
   cases hu : g.ins[i]? with
   | none => simp [hu] at h
   | some u =>
@@ -775,8 +775,10 @@ theorem inv_input (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : 
       | none => cases hw : oneOf (axAt c g t) .width (t.labelsOf k) <;> simp [he, hw, hf] at h
       | some f =>
         simp only [he, hf] at h
-        by_cases hsel : (source c g == some u) = true
-        · rw [if_pos hsel] at h
+        change (if source c g == some u then pure (.sel f) else
+          throw s!"{g.out}: no single external input direction" : Except Refusal Cls) = .ok cl at h
+        split at h
+        · rename_i hsel
           obtain rfl := ((pure_ok_iff _ _).1 h).symm
           refine ⟨hf, ⟨i, ls, hnd⟩, fun cc => ?_⟩
           have hs := beq_iff_eq.mp hsel
@@ -784,8 +786,7 @@ theorem inv_input (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : 
           simp only [envOf, hu, source_external hs, Bool.false_eq_true, ite_false, hin, featureOf, hs,
             Option.getD_some]
           rw [← hls, coordWith_map (by decide) hf]
-        · rw [if_neg hsel] at h
-          refuse h
+        · refuse h
 
 
 /-! ### Parameter leaves -/

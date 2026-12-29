@@ -812,7 +812,8 @@ def test_a_fixed_input_projects_to_a_column_before_the_first_square_row(encoding
     assert report.verdicts[target] == "certified"
     assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
     with mock.patch.object(core, "available", lambda: False):
-        off, = certificate.check([e])
+        _, (unavailable,) = certificate.emit(lambda: derive_for(g, ADAM))
+        off, = certificate.check([unavailable])
     assert not off.limit and off.verdicts[target] == certificate.UNAVAILABLE
 
 

@@ -42,11 +42,8 @@ def widthDim (c : Cert) : Option String :=
       | .dim d, some e => if e == [(c.axis, 1)] then some d else none
       | _, _ => none
 
-/-- Label `l` of op `g`'s term `t`: batch and position labels are one example at one position; a feature label is the
-    width (its dim `D` and size exactly the axis) or fixed (its size constant along the axis); none otherwise. -/
-def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
-  let lab := labelOf t.term l
-  match lab.sort, lab.extent, (labelSizes g).getD l none with
+def labelRole (c : Cert) (D : String) (lab : Label) (size : Option Exp) : Option Ax :=
+  match lab.sort, lab.extent, size with
   | .batch, _, e | .position, _, e =>
     if e.all (fun m => along c m == some 0) then some .unit else none
   | .feature, .lit d, some e => if d > 0 && along c e == some 0 then some .fixed else none
@@ -54,6 +51,26 @@ def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
     if d == D && e == [(c.axis, 1)] then some .width
     else if along c e == some 0 then some .fixed else none
   | _, _, _ => none
+
+/-- Label `l` of op `g`'s term `t`: batch and position labels are one example at one position; a feature label is the
+    width (its dim `D` and size exactly the axis) or fixed (its size constant along the axis); none otherwise. -/
+def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
+  labelRole c D (labelOf t.term l) ((labelSizes g).getD l none)
+
+/-- Parse the wire once and index label roles by node-local label number. -/
+def roles (c : Cert) (g : GOp) (D : String) (t : Valued) : Prepared (Nat → Option Ax) :=
+  let sizes := (labelSizes g).toArray
+  ⟨fun l => labelRole c D (labelOf t.term l) (sizes[l]?.getD none)⟩
+
+theorem roles_eq (c : Cert) (g : GOp) (D : String) (t : Valued) :
+    (roles c g D t).read = axOf c g D t := by
+  funext l
+  simp only [roles, axOf, List.getElem?_toArray, List.getD_eq_getElem?_getD]
+
+@[macro_inline] def fastAx (c : Cert) (g : GOp) (D : String) (t : Valued) := (roles c g D t).read
+
+@[csimp] theorem axOf_fast : axOf = fastAx :=
+  funext fun c => funext fun g => funext fun D => funext fun t => (roles_eq c g D t).symm
 
 /-- The one label of `ls` with role `r`, the rest units. -/
 def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
@@ -214,7 +231,13 @@ structure Ctx where
   g : GOp
   t : Valued
   ax : Nat → Option Ax
-  src : GOp → Option String
+  src : Thunk (Option String)
+  ports : {a : Array String // a = g.ins.toArray}
+
+def Ctx.read (C : Ctx) (k : Nat) := C.ports.val[k]?
+
+theorem Ctx.read_eq (C : Ctx) (k : Nat) : C.read k = C.g.ins[k]? := by
+  rw [read, C.ports.property, List.getElem?_toArray]
 
 namespace Ctx
 
@@ -355,11 +378,11 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
   let ls := C.t.labelsOf n
   match C.t.nd n with
   | .input k _ =>
-    let some u := C.g.ins[k]? | throw s!"{C.g.out}: no input {k}"
+    let some u := C.read k | throw s!"{C.g.out}: no input {k}"
     match fw.lookup u, oneOf C.ax .width ls, oneOf C.ax .fixed ls with
     | some e, some w, _ => pure (.row w e 0)
     | Option.none, _, some f =>
-      if C.src C.g == some u then pure (.sel f)
+      if C.src.get == some u then pure (.sel f)
       else throw s!"{C.g.out}: no single external input direction"
     | _, _, _ => throw s!"{C.g.out}: input {u} is no compiled row"
   | .leaf _ => match C.t.val n with
@@ -563,7 +586,7 @@ def fwdBy (c : Cert) (D : String) (src : GOp → Option String) (f : Fwd) : GOp 
     if !t.evaluable then throw s!"{g.out}: its term is outside the value semantics"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
       throw s!"{g.out}: a free factor its base constant cannot carry off x*"
-    let C : Ctx := ⟨c, g, t, axOf c g D t, src⟩
+    let C : Ctx := ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => src g, ⟨g.ins.toArray, rfl⟩⟩
     let cs ← C.nodes E f.fw
     if (cs.any fun cl => match cl with | .sel _ => true | _ => false) &&
         (t.labelsOf t.term.root).any (C.ax · == some .fixed) then
@@ -592,7 +615,7 @@ abbrev fwdOp (c : Cert) (D : String) := fwdBy E c D (source c)
 def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : List (String × Expr)) (n : Nat) :
     m (List (String × Expr)) :=
   match C.t.nd n, cs.getD n default with
-  | .input k _, .row .. => match cots.getD n .zero, C.g.ins[k]? with
+  | .input k _, .row .. => match cots.getD n .zero, C.read k with
     | .zero, _ => pure bw
     | .row _ e x, some u =>
       if x == 0 then pure (addGrad bw u e) else throw s!"{C.g.out}: an input gradient off the O(1) gauge"
@@ -604,7 +627,7 @@ def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : List (String �
 def bwdOp (c : Cert) (D : String) (f : Fwd) (bw : List (String × Expr)) (g : GOp) : m (List (String × Expr)) := do
   let some cs := List.lookup g.out f.cls | return bw
   let some t := termOf g | return bw
-  let C : Ctx := ⟨c, g, t, axOf c g D t, source c⟩
+  let C : Ctx := ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => source c g, ⟨g.ins.toArray, rfl⟩⟩
   let dy ← if f.readout.any (·.2.1 == g.out) then pure (Cot.ro (-readoutGauge))
     else match List.lookup g.out bw, cs.getD t.term.root default with
       | some d, .row w _ _ => pure (Cot.row w d 0)
@@ -926,11 +949,12 @@ def fixedOp (c : Cert) (D : String) (g : GOp) : Bool :=
   (factor c g).toOption == some 0 && g.param.all (fun q => (sigma c g q).toOption == some 0) &&
   (termOf g).any fun t =>
     let ax := axOf c g D t
+    let ports := g.ins.toArray
     t.term.nodes.all (fun a => a.labels.all fun l => (ax l).any (· != .width)) &&
     t.evaluable && (List.range t.term.nodes.size).all fun k => match t.nd k, t.val k with
       | .draw .., _ => false
       | .leaf _, .param => g.param.isSome
-      | .input j _, _ => (g.ins[j]?).isSome
+      | .input j _, _ => (ports[j]?).isSome
       | _, _ => true
 
 /-- Memoized data-only outputs. A produced input enters the set only after its own successful check. -/

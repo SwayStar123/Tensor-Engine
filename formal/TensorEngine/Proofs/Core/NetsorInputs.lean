@@ -135,7 +135,7 @@ theorem stationary (hn : (c.ops.map (·.out)).Nodup) {g : GOp} (hg : g ∈ (inpu
   simp only [fixedOp, ht, Option.any_some, Bool.and_eq_true] at hf
   have hax := List.all_eq_true.mp (Array.all_eq_true.mp hf.2.1.1 k hk) l hl
   by_contra hb
-  simp only [axOf, he] at hax
+  simp only [axOf, labelRole, he] at hax
   split at hax <;> simp [hb] at hax
   all_goals
     rename_i hsize
@@ -224,6 +224,7 @@ abbrev Values := String → List ℕ → ℝ
 structure Data where
   input : Values
   dimension : String → ℕ
+  count : GOp → ℕ → ℕ
   κ : String → ℝ
   start : Values
   buffer : GOp → ℕ → List ℕ → ℝ
@@ -232,16 +233,15 @@ namespace Data
 
 variable (d : Data)
 
-/-- Physical feature extents: positive literals or the supplied fixed dimension, with
-    batch and position evaluated at one example and one position. -/
-def extent (t : Valued) (j : ℕ) : ℕ :=
-  let l := TensorEngine.Core.Term.labelOf t.term j
-  match l.sort, l.extent with
-  | .feature, .lit k => k.toNat
-  | .feature, .dim a => d.dimension a
-  | _, _ => 1
+/-- The conditioned computation keeps the full stationary box, including positions summed
+    or gathered before choosing one output position. Implicit counts are supplied with the data. -/
+def extent (g : GOp) (t : Valued) (j : ℕ) : ℕ :=
+  match (TensorEngine.Core.Term.labelOf t.term j).extent with
+  | .lit k => k.toNat
+  | .dim a => d.dimension a
+  | _ => d.count g j
 
-def ext (g : GOp) (j : ℕ) : ℕ := (termOf g).elim 1 (fun t => d.extent t j)
+def ext (g : GOp) (j : ℕ) : ℕ := (termOf g).elim 1 (fun t => d.extent g t j)
 
 /-- At the solved point the fixed part has zero scale and factor exponents (`fixedOp`).
     Literal leaves are read directly by `Valued.step`; only buffer contents and actual
@@ -263,6 +263,17 @@ def env (xs : Values) (g : GOp) : Env ℝ where
   input k := (g.ins[k]?).elim (fun _ => 0) xs
   leaf := d.leaf g
   draw _ _ := 0
+
+/-- A fixed two-position sum reads both positions, even at a single output position. -/
+theorem sum_two {g : GOp} {t : Valued} (ht : termOf g = some t) (hev : t.evaluable)
+    {k a l : ℕ} (hk : k < t.term.nodes.size) {ls : List ℕ}
+    (hs : t.nd k = .red ls [l] a true) (hv : t.val k = .how .sum)
+    (hi : (TensorEngine.Core.Term.labelOf t.term l).extent = .unknown) (hn : d.count g l = 2)
+    (xs : Values) (z : Coord) :
+    t.v (d.env xs g) k z = t.v (d.env xs g) a (z.set l 0) + t.v (d.env xs g) a (z.set l 1) := by
+  have he : (d.env xs g).ext l = 2 := by simp [env, ext, ht, extent, hi, hn]
+  rw [t.v_fix hev _ hk]
+  simp [Valued.step, hs, hv, TensorEngine.Core.Term.boxSum_cons, he, Finset.sum_range_succ]
 
 def step (xs : Values) (g : GOp) : Values :=
   match termOf g with
@@ -351,7 +362,7 @@ def Aligned (c : Cert) (μ : Model) (hl : d.Live c) : Prop :=
   ∀ b ∈ (inputCut c).body.ops, ∀ u, source (inputCut c).body b = some u →
     ∀ t, termOf b = some t → ∀ k f, b.ins[k]? = some u →
     oneOf (axAt (inputCut c).body b t) .fixed (inLabels t k) = some f →
-    ((d.condition c μ hl).feature u).dim = d.extent t f ∧
+    ((d.condition c μ hl).feature u).dim = d.extent b t f ∧
     (produced c u = false → ∀ j, (μ.feature u).value j =
       d.input u ((inLabels t k).map fun l => if l = f then j else 0))
 

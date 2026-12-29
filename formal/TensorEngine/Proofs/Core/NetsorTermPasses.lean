@@ -167,6 +167,7 @@ theorem inputGrad_ok {C : Ctx} {cs : Array Cls} {cots : Array Cot} {bw bw' : Lis
       ∃ k ls w e x w' e' u, C.t.nd m = .input k ls ∧ cs.getD m default = .row w e x ∧
         cots.getD m .zero = .row w' e' 0 ∧ C.g.ins[k]? = some u ∧ bw' = addGrad bw u e' := by
   unfold inputGrad at h
+  simp only [Ctx.read_eq] at h
   by_cases hin : ∃ k ls w e x, C.t.nd m = .input k ls ∧ cs.getD m default = .row w e x
   · obtain ⟨k, ls, w, e, x, hnd, hcl⟩ := hin
     simp only [hnd, hcl] at h
@@ -571,12 +572,12 @@ theorem fw_later {c : Cert} {p : Prog} {D : String} (hnd : (c.ops.map (·.out)).
   · rw [hfw]
     exact hn
 
-theorem input_cls {p : Prog} {C : Ctx} (hsrc : C.src = source C.c) {fw : List (String × Expr)} {pre : Array Cls} {m k : Nat} {ls : List Nat}
+theorem input_cls {p : Prog} {C : Ctx} (hsrc : C.src.get = source C.c C.g) {fw : List (String × Expr)} {pre : Array Cls} {m k : Nat} {ls : List Nat}
     {cl : Cls} (hnd : C.t.nd m = .input k ls) (h : C.node (Entries.lookup p) fw pre m = .ok cl) :
     ∃ u, C.g.ins[k]? = some u ∧ ((∃ e w, fw.lookup u = some e ∧ cl = .row w e 0) ∨
       (fw.lookup u = none ∧ produced C.c u = false ∧ ∃ f, cl = .sel f)) := by
   unfold Ctx.node at h
-  simp only [hnd, hsrc] at h
+  simp only [hnd, hsrc, Ctx.read_eq] at h
   cases hu : C.g.ins[k]? with
   | none =>
     simp only [hu] at h
@@ -1428,7 +1429,7 @@ theorem compile_realized {c : Cert} {p : Prog} (hc : compile c = .ok p)
     WidthSound a p m ∧
     (∀ g ∈ a.ops, ∀ u, source a g = some u → ∀ t, termOf g = some t →
       ∀ k f, g.ins[k]? = some u → oneOf (axAt a g t) .fixed (inLabels t k) = some f →
-        (m.feature u).dim = d.extent t f ∧ (produced c u = false → ∀ j, (m.feature u).value j =
+        (m.feature u).dim = d.extent g t f ∧ (produced c u = false → ∀ j, (m.feature u).value j =
           d.input u ((inLabels t k).map fun l => if l = f then j else 0))) ∧
     ∀ g ∈ a.ops, ∀ q u, g.param = some q → source a g = some u →
       ∀ t, termOf g = some t → ∀ w f, axAt a g t w = some Ax.width → axAt a g t f = some Ax.fixed →
