@@ -234,7 +234,7 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     factors and issues are the bare graph's, in both sum orders. The rules' statements (by name: 'attained change not
     cancelled' also lists the carriers' outputs) are the bare graph's plus the premises a relu brings: its backward's
     pairing, on the rules its gradient passes, a kinked program's rank stability, on its two-sided hidden matrices
-    (`kernel_regularity`), the density of a kink whose input is not one Gaussian map's (#670, ec0afb0a), on the rules
+    (`kernel_regularity`), the density of a kink whose input is not one Gaussian map's (ec0afb0a), on the rules
     reading that input, and every carrier's output as a non-lazy member (each learning tensor is one,
     `non_lazy_tensor`), on the rules the non_lazy family binds."""
     expected = rules(equal_depth(tied=tied), ADAM, texts=False)

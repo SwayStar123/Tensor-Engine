@@ -1,4 +1,4 @@
-/- Gaussian moments of the distance to a set of probability at least ½ (P68 (26)–(27)), dimension-free: the distance
+/- Gaussian moments of the distance to a set of probability at least ½, dimension-free: the distance
    is 1-Lipschitz, so its centred moments obey the Gaussian Lipschitz moment bound; it vanishes on the set, so its
    mean is at most √2 (Poincaré); then Minkowski. -/
 import TensorEngine.Proofs.Poincare.StdGaussian
@@ -38,7 +38,7 @@ lemma integral_infDist_le_sqrt_two (hA : 1 / 2 ≤ (stdGaussian E).real A) :
   refine Real.le_sqrt_of_sq_le ?_
   nlinarith [sq_nonneg m]
 
-/-- **Distance moments** (P68 (26), constant `(k + √2)^(2k)` in place of `4^k (k!)²`): for `A` of standard Gaussian
+/-- **Distance moments** (constant `(k + √2)^(2k)`): for `A` of standard Gaussian
 probability at least ½, `E d_A^(2k) ≤ (k + √2)^(2k)`, in every dimension. -/
 theorem integral_infDist_pow_le (hA : 1 / 2 ≤ (stdGaussian E).real A) (k : ℕ) :
     ∫ x, infDist x A ^ (2 * k) ∂stdGaussian E ≤ (k + √2) ^ (2 * k) := by
@@ -53,7 +53,7 @@ theorem integral_infDist_pow_le (hA : 1 / 2 ≤ (stdGaussian E).real A) (k : ℕ
   · refine pow_le_pow_left₀ infDist_nonneg ?_ _
     linarith [le_abs_self (infDist x A - m)]
 
-/-- **Distance tail** (P68 (27)): `P(d_A ≥ r) ≤ (k + √2)^(2k) / r^(2k)`. -/
+/-- **Distance tail**: `P(d_A ≥ r) ≤ (k + √2)^(2k) / r^(2k)`. -/
 theorem measureReal_le_infDist_le (hA : 1 / 2 ≤ (stdGaussian E).real A) (k : ℕ) {r : ℝ} (hr : 0 < r) :
     (stdGaussian E).real {x | r ≤ infDist x A} ≤ (k + √2) ^ (2 * k) / r ^ (2 * k) := by
   have hd : LipschitzWith 1 (infDist · A) := lipschitz_infDist_pt A

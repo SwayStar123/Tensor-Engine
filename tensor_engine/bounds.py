@@ -13,7 +13,8 @@ axis, or:
   * a first step's unbuilt activation alignment: a contraction reads its change aligned through its own output's
     gradient (dq ~ sum_k dS k); where that gradient is below its steady order at step 1, the first step has not built
     the alignment, so a change that re-reading only those contractions independently puts lower (their term leads it)
-    is an upper bound floored there (findings 2026-11-25).
+    is an upper bound floored there (attention: W_q's own change measured n^-3/4 at step 1
+    against the trained n^-1/4; `tests/test_first_step_reading.py`).
 """
 from __future__ import annotations
 

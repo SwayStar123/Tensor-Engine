@@ -158,7 +158,7 @@ def _readout_coefficient(fn: str, step: dict[str, float], depth: int = 2, adam: 
 
 def test_the_witness_coefficient_changes_sign_with_the_hidden_step_constant(witness):
     """On the Lean model's step: for 1 + logsigmoid the coefficient is positive at W_h1's step constant 1 and negative
-    at 10 (W_in's 5), so it vanishes in between (findings_log 2026-10-31: near 3.1), where a larger readout init is
+    at 10 (W_in's 5), so it vanishes in between (near 3.1), where a larger readout init is
     stable. tanh and softplus keep the sign -l'(0) > 0 over W_in's constants 0.5 and 5, W_h1's 0.3 to 30, SGD and
     Adam, as their stated condition says."""
     import torch

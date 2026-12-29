@@ -16,7 +16,7 @@ theorem kernPLU_atWidth (hs : ∀ n, ‖s n‖ ≤ B) : Outer.KernPLU P.order fu
   obtain ⟨A, L, p, _, h⟩ := kernel_bounds_on_cube P b ((norm_nonneg (s 0)).trans (hs 0))
   exact ⟨A, L, p, fun n => h (s n) (hs n)⟩
 
-/-- This diagonal uses a deterministic parameter at each width, so P71 applies directly. -/
+/-- This diagonal uses a deterministic parameter at each width, so the clipped moment tables apply directly. -/
 theorem tight_rowMoment_atWidth (hs : ∀ n, ‖s n‖ ≤ B) (K q : ℕ) :
     Tight (fun n => matsLaw M n) (fun n W => Outer.momA q (P.rows K (s n) n W)) := by
   have hψ := kernPLU_atWidth P hs

@@ -142,7 +142,8 @@ KIMI_K2_MLA_QK_CLIP = {
     "q_nope": Fraction(1, 2), "k_nope": Fraction(1, 2), "q_rope": Fraction(1), "k_rope": Fraction(0),
 }
 
-# Modula (references/modula @ 3a0b776; the modular norm, `docs/papers/modular_norm.md` [02-descent:37-46],
+# Modula (github.com/modula-systems/modula @ 3a0b776; the modular norm, `docs/papers/modular_norm.md`
+# [02-descent:37-46],
 # [03-modules:48-80]): `dualize` gives each atom a step of norm target in its own norm (Linear: sqrt(fan_out / fan_in)
 # times the polar factor; Embed: unit-RMS token vectors), target = lr * mass_k / M / (the downstream sensitivities). Its
 # targets, measured by running that recursion on `compound.GPT` (widths 64, 256; blocks 2, 8: embed and head 1/7, block
@@ -320,8 +321,8 @@ COMPLETE_D_P_SCHEDULE = {
 
 # SCG, the Scion-style LMO with decoupled decay (Islamov et al., arXiv 2603.21191v2; `docs/papers/scg_batch.md`, §4.2-4.4,
 # [main:351-365, 1301]). Exponents over batch (B, S fixed) and tokens (T); K = T / (B S) steps. beta is the Frank-Wolfe
-# step x <- (1 - beta) x + ..., a per-step decay: lr * wd in our reading (`docs/research/scg_batch.md` §0); the paper
-# writes no lr or wd (no "lr" field) and has no manifold variant (§9b.1). beta = 1/K holds for general K (anchored at
+# step x <- (1 - beta) x + ..., a per-step decay: lr * wd in our reading; the paper
+# writes no lr or wd (no "lr" field) and has no manifold variant. beta = 1/K holds for general K (anchored at
 # main:351). alpha is the Theorem's mu^2 BS (eps / (rho sigma_*))^2 at the Corollary's eps [main:357], an upper-bound
 # choice that ignores the cap alpha <= 1 (9a.2); constant at the BST crossover BS ~ T^2/3.
 SCG_BATCH = {
@@ -391,14 +392,14 @@ for _name in ("alpha", "s_qk", "s_z"):
 COMPLETE_D_P_EPS_OVER_ENGINE = Mono.of(tokens="1/2")   # paper eps / engine eps on the noise-dominated family
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "Differing assumption, not a paper error, in tension with the paper's own eps-matches-gradient principle "
-    "[app:169,179,185] (audit cdp-ref-schedule_eps, arXiv 2512.22382v1; docs/research/adam_eps_duration.md). "
+    "[app:169,179,185] (arXiv 2512.22382v1). "
     "The paper's sqrt(m_D/m_B) [tab:47] "
     "is Malladi's batch rule at kappa = m_B/m_D ('B and D grown together need no change' [cdp:151-154] with the batch "
     "rule [cdp:173-174]); it claims no kept eps / sqrt(v) along D. Both agree along B. Along D the engine's D^0 is "
     "the weak limit's eps on its iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) and keeps "
     "eps / sqrt(v) on a fixed noise-dominated loss whose path-averaged v carries no D power (assumed); the paper's "
     "D^1/2 is the limit's eps when one-sample noise grows as D^1/2, and on a fixed loss raises eps / sqrt(v) by "
-    "sqrt(m_D). Neither is a proved final-loss optimum on a fixed loss. Measured: findings 2026-11-23."
+    "sqrt(m_D). Neither is a proved final-loss optimum on a fixed loss."
 
 )
 
@@ -492,7 +493,7 @@ for _paper in ("DEPTH_MUP", "BORDELON", "YAO_NFD"):
 # u-muP's attention op (`docs/papers/u_mup.md:94,101`); Bordelon et al., Result 1: a stable feature-learning N -> infinity
 # limit requires alpha_A = 1 (`docs/papers/multihead_limits.md:13,96-107`). Unit Scaling (`docs/papers/unit_scaling.md:82`)
 # and muS (`docs/papers/munit.md:24`) use 1/sqrt(d) but state no growing head_dim, so they claim nothing here; with head_dim
-# growing, 1/sqrt(d) at muP rates blows the logits up (findings 2026-10-12). Modula: q k^T / d_Q with 8 fixed heads, so
+# growing, 1/sqrt(d) at muP rates blows the logits up. Modula: q k^T / d_Q with 8 fixed heads, so
 # d_Q = d / 8 grows (`docs/papers/modular_norm.md`, [appB:290], [appD:24]).
 ATTENTION_LOGIT_SCALE = {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1), "MODULA": n(-1)}
 # With head_dim fixed and heads growing the multiplier is constant: TP5 (`docs/papers/tp5.md:129`), DiT-muP
@@ -610,44 +611,44 @@ KNOWN_DISAGREEMENTS.update({
 # papers: no transcribed source, so outside `PAPER_CLAIM_RECORDS` and its source check).
 
 
-def P16_LR(gamma: Fraction) -> Mono:
-    """p16 section 10 (unverified): sign or the exact polar factor after an EMA of memory h = 1 - beta on a noisy
+def normalised_ema_lr(gamma: Fraction) -> Mono:
+    """Unproved, unverified derivation: sign or the exact polar factor after an EMA of memory h = 1 - beta on a noisy
     quadratic with mean gradient ~ D^-1/2 has nondegenerate path laws iff lr / sqrt(h / K) stays bounded above and away
     from 0: lr = Theta(sqrt(h B / D)), B cancelling exactly besides; h ~ (B/D)^gamma gives (B/D)^((1 + gamma)/2)."""
     half = (1 + Fraction(gamma)) / 2
     return Mono.of(batch=half, tokens=-half)
 
 
-PRO_ANSWER_CLAIMS = {
-    # p9 Thm 14: sign of a slow EMA (beta = 1 - 1/K) of zero-force Gaussian noise has a nontrivial limit only at
-    # lr ~ K^-1 (fixed B; K^-1/2 is not tight). Engine agrees. A related check, not the theorem: the fuzzer's
+UNPROVED_CLAIMS = {
+    # Unproved (not formalised): sign of a slow EMA (beta = 1 - 1/K) of zero-force Gaussian noise has a nontrivial limit
+    # only at lr ~ K^-1 (fixed B; K^-1/2 is not tight). Engine agrees. A related check, not the theorem: the fuzzer's
     # loss-optimal lr of the undamped sign step with slow memory, beta1 = beta2, on a frozen quadratic with force,
     # measures K^-1.002.
-    "P9_SIGN_SLOW_EMA": {"lr_along_steps": Mono.of(tokens=-1)},
-    # p11 Thm 5.1, one-step optimal lr for B <= B_max(delta): B^((d+1)/2) for Gaussian noise, an odd update
+    "SIGN_SLOW_EMA": {"lr_along_steps": Mono.of(tokens=-1)},
+    # Unproved: the one-step optimal lr for B <= B_max(delta): B^((d+1)/2) for Gaussian noise, an odd update
     # homogeneous of degree d in the gradient, finite second moments and a nonzero first response. d = 1 for SGD,
     # 0 for Adam / Lion (sign) and Muon (polar).
-    "P11_ONE_STEP_LR": {update: Mono.of(batch=Fraction(d + 1, 2))
+    "ONE_STEP_LR": {update: Mono.of(batch=Fraction(d + 1, 2))
                         for update, d in (("sgd", 1), ("adam", 0), ("lion", 0), ("muon", 0))},
-    # p16 section 10 (`P16_LR`), the reference for the accumulated-covariance exponent r = (1 + alpha)/2 at the readout's
-    # alpha = gamma: K^-1/2 on a fixed clock (gamma = 0), K^-1 on the slow one (measured K^-1.00, findings
-    # 2026-11-04), keyed (readout, gamma).
-    "P16_NORMALISED_EMA_LR": {(readout, gamma): P16_LR(gamma) for readout in ("sign", "polar")
+    # `normalised_ema_lr`, the reference for the accumulated-covariance exponent r = (1 + alpha)/2 at the readout's
+    # alpha = gamma: K^-1/2 on a fixed clock (gamma = 0), K^-1 on the slow one (measured K^-1.00),
+    # keyed (readout, gamma).
+    "NORMALISED_EMA_LR": {(readout, gamma): normalised_ema_lr(gamma) for readout in ("sign", "polar")
                               for gamma in (Fraction(0), Fraction(1, 4), Fraction(1, 2), Fraction(3, 4), Fraction(1))},
     # Reader's derivation, unverified. B ~ T^b with 0 <= b <= 2/3 (alpha is capped at 1 for
     # b > 2/3), so steps ~ T^(1-b), alpha ~ T^(b-2/3), lr ~ 1/steps ~ T^(b-1), wd ~ T^-w; recorded
     # per axis, B and T as separate exponents. w = 0 is the reader's claim. The full theorem (main:1454-1473) admits
     # every w >= 0 only under the literal global A3, which leaves only constant f (papers 9a.1); w = 0 is forced
-    # under ball-A3, by an unreviewed argument (§8) that also leaves only vanishing-Delta problems in the class
-    # (docs/research/scg_batch.md §5). lr is recorded with the clock it holds at: (1 - beta1, lr).
+    # under ball-A3, by an unreviewed argument that also leaves only vanishing-Delta problems in the class
+    # lr is recorded with the clock it holds at: (1 - beta1, lr).
     "READER_SCG_BATCH_FAMILY": {
         "one_minus_beta1": Mono.of(batch=1, tokens="-2/3"),
         "lr": (Mono.of(batch=1, tokens="-2/3"), Mono.of(batch=1, tokens=-1)),
         "weight_decay": Mono(),
     },
 }
-KNOWN_DISAGREEMENTS[("P11_ONE_STEP_LR", "batch")] = (
-    "Unverified p11 Thm 5.1, measured B^1.008 (SGD), 0.507 (Adam, Lion), 0.518 (Muon) by the fuzzer. The engine "
+KNOWN_DISAGREEMENTS[("ONE_STEP_LR", "batch")] = (
+    "Unproved claim, measured B^1.008 (SGD), 0.507 (Adam, Lion), 0.518 (Muon) by the fuzzer. The engine "
     "refuses all four: a fixed A has no iso-horizon family (A3), and Lion / Muon's fixed memory is underived."
 )
 
@@ -661,13 +662,14 @@ KNOWN_DISAGREEMENTS.update({
         "alpha is the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed "
         "T, not a trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 the paper's "
         "alpha is constant and the engine's T^-1/3. With the full constants the BST alpha is exactly 1, the "
-        "no-momentum cap (`docs/papers/scg_batch.md` 9a.2). Measured (findings 2026-11-05) for EMA-then-sign at B = 1, "
+        "no-momentum cap (`docs/papers/scg_batch.md` 9a.2). Measured for EMA-then-sign at B = 1, "
         "with Lion's own bias band: on frozen quadratics the engine's B / D is consistent in its weak-force family "
         "(K^-1.02), and neither clock holds in a fixed problem (~ B^1/2 K^-1/2 at B = 1; T^0.18 on the BST ray, "
         "rejecting the paper's T^0 and T^-2/9 forms and the engine's T^-1/3). The slow sign step reads "
         "a tail on beta2 with a head on beta1, both on the same clock here. Slow Muon and slow `Dual` "
-        "execute beta1. p17 "
-        "(unverified): the lower-bound question is ill-posed (a minimiser outside the ball gives e(a) = 0 for every a), "
+        "execute beta1. By an "
+        "unverified argument the lower-bound question is ill-posed (a minimiser outside the ball gives e(a) = 0 "
+        "for every a), "
         "so the paper's alpha has no lower-bound support."),
     ("READER_SCG_BATCH_FAMILY", "one_minus_beta1"): (
         "The reader's derivation, not the paper's corollary, with the paper's alpha: a "
@@ -675,17 +677,16 @@ KNOWN_DISAGREEMENTS.update({
         "T^-2/3 is the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed "
         "T, not a trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 it is "
         "constant and the engine's T^-1/3. With the full constants the BST alpha is exactly 1, the no-momentum cap "
-        "(`docs/papers/scg_batch.md` 9a.2). Measured (findings 2026-11-05) for EMA-then-sign at B = 1, with Lion's own "
+        "(`docs/papers/scg_batch.md` 9a.2). Measured for EMA-then-sign at B = 1, with Lion's own "
         "bias band: on frozen quadratics the engine's B / D is consistent in its weak-force family (K^-1.02), and "
         "neither clock holds in a fixed problem (~ B^1/2 K^-1/2 at B = 1)."),
     ("READER_SCG_BATCH_FAMILY", "lr"): (
         "A differing clock. The reader's lr ~ 1/steps holds at its clock B T^-2/3; the engine's lr has the same power "
         "only at its slow clock B / D, and the engine has no memory class at the reader's clock. There the heuristic "
-        "of `docs/research/scg_batch.md` §7 (unreviewed) gives lr ~ (h1 B / D)^1/2 = B D^-5/6 under weak force, not "
-        "1/steps; the paper's 1/steps at its clock rests on a fixed force saturating the normalised step (research "
-        "M2)."),
+        "of an unreviewed argument gives lr ~ (h1 B / D)^1/2 = B D^-5/6 under weak force, not "
+        "1/steps; the paper's 1/steps at its clock rests on a fixed force saturating the normalised step."),
     ("SCG_BATCH_QUINTIC_MUON", "fw_stepsize"): (
-        "An engine gap (fuzzer finding A10, `docs/research/fuzz_report.md`): default Muon's executed Newton-Schulz quintic is "
+        "An engine gap: default Muon's executed Newton-Schulz quintic is "
         "not monotone, so its fixed-beta stationary response is underived and its decoupled decay Undetermined. Lion's "
         "monotone sign readout derives it and meets the paper's beta ~ 1/K = lr * wd."),
     ("SCG_BATCH_LION", "one_minus_beta1"): FIXED_MEMORY_ALPHA,

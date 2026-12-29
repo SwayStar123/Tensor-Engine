@@ -28,7 +28,7 @@ BASE = {"vocab": 64, "hidden": 32, "out": 32, "ctx": 16}
 LOOKUP_SIZES, LOOKUP_SEEDS = 0.15, 8
 # the stored matrix's gradient RMS includes the unused rows: the used fraction falls like n^-1, its RMS n^-1/2 below the
 # engine's per-row gradient (offsets by table: tests/known_misses.py); and how far from that offset the measured slope
-# may sit (master's band)
+# may sit (the band accepted before)
 SPARSE_SIZES = 0.1
 SPARSE = tuple(Deviation("param", name, UPPER, "the stored matrix's gradient RMS includes the vocabulary's unused rows",
                          offset=offset) for name, offset in listed("lookup growth sparse offsets").items())

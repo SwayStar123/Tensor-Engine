@@ -1,4 +1,4 @@
-/- The reference array of the block step (task 41): the limit Gram matrix `gramLim` of the block inputs is positive
+/- The reference array of the block step: the limit Gram matrix `gramLim` of the block inputs is positive
    semidefinite (a Gram matrix of the inputs as functions of the prefix limit Gaussian), hence is the Gram matrix of
    a finite array `Xs`, the weights of a Gaussian `rowS Xs g` with that covariance. -/
 import Mathlib.Analysis.InnerProductSpace.Positive

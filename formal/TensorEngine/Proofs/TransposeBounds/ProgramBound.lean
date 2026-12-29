@@ -1,7 +1,8 @@
-/- The deterministic step of P51 Theorem 1A (§2.3) on the resampled program: off the two Gram events of an ordered
-   matrix (forward table, fresh transposed table against I_d − Σ q_t q_tᵀ), every transposed use has
-   (1 − ε) ‖x‖² ≤ ‖crop_d √N g‖² / d ≤ (1 + m/d + ε) ‖x‖² (Lemma 2's `gvar_bwd_eq`, then the core's `event_band` and
-   `event_errors_le`). The split and the forward part's bound are proved here on the program, not by `event_core`. -/
+/- The deterministic step of the transpose sandwich (`event_program`) on the resampled program: off the two Gram events
+   of an ordered matrix (forward table, fresh transposed table against I_d − Σ q_t q_tᵀ), every transposed use has
+   (1 − ε) ‖x‖² ≤ ‖crop_d √N g‖² / d ≤ (1 + m/d + ε) ‖x‖² (adaptive conditioning's `gvar_bwd_eq`, then the core's
+   `event_band` and `event_errors_le`). The split and the forward part's bound are proved here on the program, not by
+   `event_core`. -/
 import TensorEngine.Proofs.TransposeBounds.Chronology
 import TensorEngine.Proofs.TransposeBounds.Event
 import TensorEngine.Proofs.TransposeBounds.ProgramEvent
@@ -15,7 +16,7 @@ noncomputable section
 namespace TensorEngine.TransposeBounds
 
 /-- The band at width d: ‖p‖² ≤ (m + 4√(mu) + 4u) Δ and ‖v‖² within (4√(du) + 4u) Δ of (d − r) Δ, r ≤ u, give
-    (1 − ε) Δ ≤ (‖p‖² + ‖v‖²) / d ≤ (1 + m/d + ε) Δ under condition (1.3): divided by d, the core's `event_band`
+    (1 − ε) Δ ≤ (‖p‖² + ‖v‖²) / d ≤ (1 + m/d + ε) Δ under the smallness condition: divided by d, the core's `event_band`
     and `event_errors_le`. -/
 theorem band_arith {m d u ε r Δ Pp V : ℝ} (hd : 0 < d) (hm : 0 ≤ m) (hr0 : 0 ≤ r) (hru : r ≤ u) (hε : 0 < ε)
     (hε1 : ε ≤ 1) (hray : u / d ≤ ε ^ 2 / (64 * (1 + m / d))) (hΔ : 0 ≤ Δ) (hP0 : 0 ≤ Pp)

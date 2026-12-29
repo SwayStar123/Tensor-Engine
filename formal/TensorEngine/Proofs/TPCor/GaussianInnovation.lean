@@ -68,7 +68,7 @@ lemma limStage_eq_cholRec_borel (hm : ∀ j, Measurable (φ j)) :
             (fun c d hc hd => hagree c d (hc.trans b.isLt.le) (hd.trans b.isLt.le)) s
         · rw [dif_neg hs, cholRec_gt (cls mat tr) _ (by omega)]
 
-/-- The regression residual must be orthogonal only to the retained opposite-class answers (P76 (2.3)). -/
+/-- The regression residual must be orthogonal only to the retained opposite-class answers. -/
 def OppositeOrthogonal (j : ℕ) : Prop :=
   let γ := choleskyLaw mat tr σ φ j
   ∀ t ∈ retained mat tr σ φ γ (oppClass mat tr j),

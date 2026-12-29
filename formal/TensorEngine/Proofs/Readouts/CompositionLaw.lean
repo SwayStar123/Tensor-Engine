@@ -4,7 +4,7 @@ import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 /-!
 # Random-readout composition in law
 
-The causal execution of readout fields that converge in law converges in law (p20 Theorem 3.1, (3.3)):
+The causal execution of readout fields that converge in law converges in law:
 the stage fields are a continuous function of a fluctuation part converging in law and a part converging
 in probability to a deterministic limit (drift and remainder), so Slutsky's theorem and the continuity of
 causal execution apply. Both parts must live in separable seminormed groups (Mathlib's Slutsky), e.g.

@@ -199,7 +199,7 @@ def _floored(g, out):
 def _checked(ratio=2, overlap=False, output=None, cancelling=False, values_rms=None):
     """`pool_output_floor` of a pool whose output feeds a floored norm through s (so its location rests on the
     premise), the executed output s reads mapped by ``output`` (None: as executed), its values map's base RMS
-    ``values_rms`` (None: its init's). ``cancelling``: Codex's counterexample, the pool executing values +1, -1 over
+    ``values_rms`` (None: its init's). ``cancelling``: the counterexample with the pool executing values +1, -1 over
     each block at equal logits 1, each RMS above its floor, so its output is 0."""
     g, out, values, _ = _graph(ratio, overlap)
     if values_rms is not None:
@@ -215,7 +215,7 @@ def _checked(ratio=2, overlap=False, output=None, cancelling=False, values_rms=N
 
     def executions(ops, seed):
         found = shipped.executions([*ops, pooling], seed)
-        if cancelling:      # Codex's inputs executed by the pool; s reads its output
+        if cancelling:      # the pool executes the cancelling inputs; s reads its output
             found[pooling] = [(cancelling_inputs(xs), w, ctx) for xs, w, ctx in found[pooling]]
             outs = [PRIMITIVES["pool"].run(pooling, xs, w, ctx) for xs, w, ctx in found[pooling]]
 
@@ -303,7 +303,7 @@ def test_a_pool_bound_whose_square_overflows_places_no_location():
 
 
 def test_a_dense_input_whose_moment_overflows_leaves_its_floored_norm_unread():
-    """Codex's case: a dense input of exact base RMS 1 scaled by 1e160 into a floored norm: the moment's square
+    """A dense input of exact base RMS 1 scaled by 1e160 into a floored norm: the moment's square
     overflows, so its ratio to eps is unknown: no floor-bound branch, the eps moment read at the unit base constant,
     its crossover unlocated."""
     g = Graph()
@@ -318,7 +318,7 @@ def test_a_dense_input_whose_moment_overflows_leaves_its_floored_norm_unread():
 
 
 def test_finite_entries_whose_squares_overflow_keep_their_rms():
-    """Codex's case at a premised value ~1.3e154: one entry 1.4e154, the rest 0, so the RMS is below the floor, though
+    """At a premised value ~1.3e154: one entry 1.4e154, the rest 0, so the RMS is below the floor, though
     the entry's square overflows: refuted, not passed on an infinite RMS."""
     def spike(x):
         y = torch.zeros_like(x)
@@ -331,7 +331,7 @@ def test_finite_entries_whose_squares_overflow_keep_their_rms():
 
 
 def test_a_pool_whose_output_cancels_is_refuted_though_its_values_and_logits_keep_their_floors():
-    """Codex's counterexample: values +1, -1 over a block at equal logits keep each input's RMS at 1, at least
+    """Values +1, -1 over a block at equal logits keep each input's RMS at 1, at least
     `LOGIT_SHARE` of its base value (what an input-RMS check read), yet the pooled output is 0: refuted."""
     reading, d, executions = _checked(cancelling=True)
     op = next(o for o in d.graph.ops if o.kind == "pool")

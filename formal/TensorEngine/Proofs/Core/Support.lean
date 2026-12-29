@@ -1,4 +1,4 @@
-/- Soundness of the C2 checker (`Core/Support.lean`, P450 T2 §4(d) C2).
+/- Soundness of the C2 checker (`Core/Support.lean`, the character-support certificate).
 
    The model. A flip is a sign per generator (`Signs`); character `χ` (a bit set of generators) is the product of
    the signs of its generators (`sgn`). A program's values lie in a commutative ℚ-algebra `R` (tensors of one shape,
@@ -12,8 +12,8 @@
    nontrivial characters only), `check_average` (its average over the flips is zero; this, not `check_sound` alone,
    carries the content where the pairing's values have 2-torsion), `values_flip` (flipping the init is flipping the
    signs) and `check_expectation` (so its expectation is zero under any flip-invariant init law). Not covered:
-   P450's limit step (a deterministic limit of a flip-symmetric statistic is 0, P450 Lemma 3.9; in law, T2 Lemma
-   5.2(i) with T1b's joint convergence), that the emitted program is the engine's, and the text protocol. -/
+   the limit step (a deterministic limit of a flip-symmetric statistic is 0; a limit in law needs the joint
+   convergence of the program's values), that the emitted program is the engine's, and the text protocol. -/
 import Mathlib.Data.LawfulXor.Basic
 import Mathlib.Data.Nat.Bitwise
 import Mathlib.MeasureTheory.Integral.Bochner.Basic

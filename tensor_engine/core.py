@@ -1006,7 +1006,8 @@ def chart_profile(out, positive, negative, rounded=None):
 
 @verified(lambda expr, s: None)
 def chart(expr, s) -> Chart | None:
-    """P494 analytic witness for one real input. No probabilistic transfer or float-rounding guarantee."""
+    """The core's analytic witness (`Core/Chart.lean`: tail and germ interval polynomials) for one real input. No
+    probabilistic transfer or float-rounding guarantee."""
     nodes = _chart_nodes(expr)
     if nodes is None:
         return None

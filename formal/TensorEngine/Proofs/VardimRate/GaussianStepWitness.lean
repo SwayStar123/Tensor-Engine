@@ -1,4 +1,4 @@
-/- A step-gate witness of the Borel VarDim theorems with TP1's Gaussian input vectors (gaps G5a, G9; target (a)).
+/- A step-gate witness of the Borel VarDim theorems with TP1's Gaussian input vectors.
 
    Three input coordinates: class true holds coordinate 0 (mean 1, loading 1), class false holds coordinates 1 and 2
    (mean 2 each) with the singular block [[1, 1], [1, 1]]. One fresh matrix maps the class-true input row through the

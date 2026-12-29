@@ -503,7 +503,7 @@ def traced_section() -> list[str]:
         "llama_gqa": lambda: trace(lambda w: Llama(w, kv_heads=max(1, w // 32)), llama_tokens, (32, 64),
                                     {"idx": "BT"}),
         "llama": lambda: trace(Llama, llama_tokens, (32, 64), {"idx": "BT"}),
-        # check=False (all three hdit entries): HDiT's sliced-feature physical reshape has no executable rule (todo P0.10.1).
+        # check=False (all three hdit entries): HDiT's sliced-feature physical reshape has no executable rule.
         "hdit": lambda: trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False),
         "hdit_stacks": lambda: trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"},
                                      stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False),

@@ -10,9 +10,9 @@ Saturation of the pair needs the finite-width dynamics to separate same-init run
 runs follow the same init-conditioned trajectory, so the pair's ceiling is the O(n^-1/2) fluctuation scale, the same
 order as the engine arm's seed null. S1 tests whether that ceiling is reached at all.
 
-**Seen before writing this.** The registered run's numbers (findings_log 2026-10-29). A step-1 probe of the engine bf16
-pair (3 seeds): D_f slope -0.45 over n = 64..8192 (-0.32 over 64..2048, -0.26 in the registered run), so sigma at step 1
-is below 1/2 by an amount comparable to its seed noise. The frontend reads base init stds off the traced modules'
+**Seen before writing this.** The registered run's numbers (`width_butterfly --report`). A step-1 probe of the engine
+bf16 pair (3 seeds): D_f slope -0.45 over n = 64..8192 (-0.32 over 64..2048, -0.26 in the registered run), so sigma at
+step 1 is below 1/2 by an amount comparable to its seed noise. The frontend reads base init stds off the traced modules'
 unseeded random draws, so the engine arm's constants differed by ~1-3 % between processes; the trace is now seeded
 (`torch.manual_seed(0)`), which changes no pair (both runs of a pair always shared one trace).
 

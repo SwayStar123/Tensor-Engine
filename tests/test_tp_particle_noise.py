@@ -1,6 +1,6 @@
 """The particle-noise test of the Tensor Programs limit (`tp.compare.particle_noise`, `tp.nulltest`): its power on a
 known residue (the dropout logits' fresh-mask noise) and its false alarms. Its level at the null's boundary is
-anti-conservative and not established (findings 2026-11-11, 2026-11-12), so no test asserts one."""
+anti-conservative and not established, so no test asserts one."""
 
 from fractions import Fraction
 import pytest

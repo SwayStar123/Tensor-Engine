@@ -1580,7 +1580,7 @@ def test_visibility_moments_read_each_rows_visible_keys():
 def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
     """Values = keys (V4's shared K = V head): the attention weights are not independent of the values, which the
     attend's init moment reads them as (claims.ATTEND_MEAN_PLUS_NOISE). The fixed-size input's norm also couples the
-    top-k selector with the scores it masks (findings 2026-11-01), which rejects first."""
+    top-k selector with the scores it masks, which rejects first."""
     from tensor_engine.primitives.keymask import conformance_graph
     from tensor_engine.torch_model import GraphModel, Shape
     g = conformance_graph()
@@ -1642,7 +1642,7 @@ def _v4_graph(growing_input: bool, separate_values: bool = True) -> Graph:
 
 def test_predicted_rms_runs_through_the_new_primitives():
     """From i.i.d. input coordinates nothing is read through a shared fixed-size norm: the prediction runs; from a
-    fixed-size input the selector and its scores share its norm (findings 2026-11-01) and reject."""
+    fixed-size input the selector and its scores share its norm and reject."""
     from tensor_engine.torch_model import GraphModel, Shape
     found, stated = correlated_operands(_v4_graph(False))
     assert [c.op for c in found] == ["far"]

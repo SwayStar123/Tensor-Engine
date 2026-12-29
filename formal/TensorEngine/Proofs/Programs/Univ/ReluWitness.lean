@@ -1,4 +1,4 @@
-/- Non-vacuity of the Lipschitz and layered universality theorems (task 41), whose test class and nonlinearities
+/- Non-vacuity of the Lipschitz and layered universality theorems, whose test class and nonlinearities
    include relu (not PolySmooth): g⁰ = σ₀ W₀ 1/√n, g¹ = σ₁ W₁ relu(g⁰)/√n on two distinct matrices. The limit of ms(g¹)
    is σ₁² σ₀² / 2 (`limit_relu_two`), positive for σ₀σ₁ ≠ 0, and ms(g¹) converges to it under iid uniform entries both by
    `netsor_general_master_univ_lip_deg` (`ms_relu_two_uniform_lip`) and by `netsor_layered_univ`

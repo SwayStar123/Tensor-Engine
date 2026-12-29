@@ -1,6 +1,5 @@
 """Input capture of Muon updates (`tensor_engine.capture`): the facts its certificates rest on, checked on the executed
-quintic and optimizer, and the certificates the graph rules produce (docs/research/adam_clock_rule.md, sixth and
-seventh follow-ups)."""
+quintic and optimizer, and the certificates the graph rules produce."""
 import dataclasses
 import json
 import math

@@ -1,7 +1,7 @@
 """The formalization map's generator (`tools/formalization_map.py`): the parts that need no Lean run. The roots cover
 every claim, a line counts for the best bridge of the roots that use it, and every Lean file of the project is
-attributed to an area. Nothing here reads `docs/formalization_map.md`: an integration train writes it (`--write`), and
-the release checks it current (`--check`)."""
+attributed to an area. Nothing here reads the written map: the tool writes it (`--write`) and
+checks it current (`--check`)."""
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS
 from tensor_engine.claims.core import Bounds
@@ -339,7 +339,7 @@ def test_every_lean_file_has_an_area():
     # a non-default library's proof root (`Claim.library`) attributes what it imports to its area
     assert areas["TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Final"] == "LrTransfer"
     assert areas["TensorEngine.Axioms.LrTransferTwoStepCert"] == "LrTransfer"
-    # FilterKernels (P47) imports Proofs.Schedules, so the schedule proofs are shared between the two areas
+    # FilterKernels imports Proofs.Schedules, so the schedule proofs are shared between the two areas
     assert areas["TensorEngine.Proofs.SchedulesNoise"] == "shared: FilterKernels, Schedules"
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
 
@@ -806,7 +806,7 @@ class P:
 
 def test_release_rules_render_every_release_model():
     """`release_rules` traces, derives and renders every release model as the engine arm does (the replica's
-    objective declared, which #441's batch rules read): one rule set per model, every stepped rule verified."""
+    objective declared, which the batch rules read): one rule set per model, every stepped rule verified."""
     from tests.known_misses import RELEASE_MODELS
     found = fm.release_rules()
     assert set(found) == set(RELEASE_MODELS)

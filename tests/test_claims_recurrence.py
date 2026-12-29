@@ -312,7 +312,7 @@ def test_readout_moment_monte_carlo_ignores_the_values_correlation():
 
 
 def test_shared_projection_moment_and_gram_bounds():
-    """Keys and values projected from one stream (p26 Thm 9): E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w over
+    """Keys and values projected from one stream: E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w over
     independent Gaussian maps (Monte Carlo, within its band), and H2 <= w^T (C o C) w <= H1^2 <= r w^T (C o C)
     w for a Gram of rank r (exact, on every draw)."""
     g = torch.Generator().manual_seed(2)
@@ -337,7 +337,7 @@ def test_shared_projection_moment_and_gram_bounds():
 
 @pytest.mark.parametrize("erase", [1.0, 0.0])
 def test_self_read_identity_on_the_executor(erase):
-    """A query equal to the key reads (1 - e theta) k . alpha (.) S_{t-1} + theta v_t (theta = beta ||k||^2, p26 Thm 7)
+    """A query equal to the key reads (1 - e theta) k . alpha (.) S_{t-1} + theta v_t (theta = beta ||k||^2)
     on the shipped scan, per channel decay; with erasure, no write strength and unit keys (theta = 1) o = v exactly."""
     g = torch.Generator().manual_seed(3)
     B, T, H, n, m = 2, 9, 3, 5, 4

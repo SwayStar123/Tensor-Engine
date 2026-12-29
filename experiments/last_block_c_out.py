@@ -1,6 +1,6 @@
 """Why does the last block's MLP output (c_out) change ~n^-1 slower than the engine predicts? (CPU validation)
 
-docs/findings.md (2026-10-02, Unrolled maximality order, item 3): in the traced LoRA GPT the last block's c_out adapter
+Measured while checking the unrolled maximality order: in the traced LoRA GPT the last block's c_out adapter
 changes ~n^-1 slower than predicted in every arm, the fully trained muP null included (-0.75 .. -1.07 against the engine's
 0). This script runs the *null*: the plain GPT (`tests/torch_models.GPT`, traced through the frontend), engine muP rules,
 AdamW with the rules' lr / eps, Python-source batches, and records for every block's c_out (module output, weight,

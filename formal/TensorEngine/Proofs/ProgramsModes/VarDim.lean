@@ -75,7 +75,8 @@ theorem classRows_clipped {N : C → ℕ} {U : ℝ} (hU : 0 ≤ U) {W : WIdx S N
 variable {L : ℝ} {p : ℕ} (P : FeedbackPLProgram S T L p)
 
 include P in
-/-- P71 Lemma 6 for the scalar reads, keeping the inverse square root of the class size. -/
+/-- The column-difference bound (`BoundedLip.col_seed_lipschitz`) for the scalar reads, keeping the inverse square root
+of the class size. -/
 theorem clipped_moment_sensitivity (R J : ℝ) (hJ : 0 ≤ J) :
     ∃ H : ℝ, ∃ e : ℕ, ∀ (N : C → ℕ) (ν U : ℝ), Balanced N R ν → 1 ≤ U →
       ∀ W ∈ operatorEvent S N J, ∀ W' ∈ operatorEvent S N J, ∀ b : Fin T,
@@ -181,8 +182,8 @@ private theorem clipped_lipD_le {R J B L U : ℝ} (hR : 1 ≤ R) (hJ : 0 ≤ J) 
       positivity)
 
 include P in
-/-- P71 Lemma 6 for the clipped class average: one inverse square root of width on the operator event, with no
-    bound on the reads. -/
+/-- The column-difference bound for the clipped class average: one inverse square root of width on the operator event,
+    with no bound on the reads. -/
 theorem clippedClassAverage_lipschitz (c : C) (R J : ℝ) (hJ : 0 ≤ J) :
     RowModel.ForPL (d := T + T) fun f =>
       ∃ H : ℝ, ∃ e : ℕ, ∀ (N : C → ℕ) (ν U : ℝ), Balanced N R ν → 1 ≤ U →
@@ -315,7 +316,7 @@ variable [Fintype C] {ρ : C → ℝ} {n : ℕ → C → ℕ} (hρ : ∀ a, 0 < 
   (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a)))
 
 include P hρ hn in
-/-- P71 (1.1)–(1.2) and (3.1) localize all reads at any positive polynomial cutoff. -/
+/-- The pseudo-Lipschitz growth bounds localize all reads at any positive polynomial cutoff. -/
 theorem classReads_localization :
     ∃ (a R J : ℝ), 0 < a ∧ 0 ≤ J ∧ (∀ᶠ m in atTop, Balanced (n m) R (a * m)) ∧
       ∀ δ : ℝ, 0 < δ → InvSqRate (fun m => law S (n m)
@@ -391,7 +392,8 @@ theorem classReads_localization :
 
 omit [DecidableEq C] [Fintype C] in
 open ProbabilityTheory Metric in
-/-- P68 (27) at order `2k` bounds the mass of raw seeds `r`-separated from a half-mass set. -/
+/-- The Gaussian distance tail (`measureReal_le_infDist_le`) at order `2k` bounds the mass of raw seeds `r`-separated
+from a half-mass set. -/
 theorem measureReal_le_of_separated_seeds {N : C → ℕ} {A B : Set (WIdx S N → ℝ)} (k : ℕ)
     {r : ℝ} (hr : 0 < r) (hA : 1 / 2 ≤ (law S N).real A)
     (hsep : ∀ V ∈ B, ∀ W ∈ A, r ≤ Real.sqrt (∑ i, (V i - W i) ^ 2)) :

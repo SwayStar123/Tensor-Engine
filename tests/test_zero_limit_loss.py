@@ -1,4 +1,4 @@
-"""A zero-limit loss factor behind Adam (P452 T5 referee B2, Ex Z): a regression's seed vanishes at a target equal to
+"""A zero-limit loss factor behind Adam: a regression's seed vanishes at a target equal to
 the init output's limit, so the gradient readings eps is sized at over-read it and the first step is damped. The
 engine certifies no exact order there (`solve.EpsReading.upper`) and states `EPS_DAMPED_ONSET` and `UNIT_LOSS_GRADIENT`.
 

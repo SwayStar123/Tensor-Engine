@@ -1,4 +1,4 @@
-/- P71 coordinate moment bounds for Lipschitz feedback on balanced profiles, with explicit constants. -/
+/- Coordinate moment bounds for Lipschitz feedback on balanced profiles, with explicit constants. -/
 import TensorEngine.Proofs.VardimPL.Bridge
 import TensorEngine.Proofs.VardimPL.Energy
 import TensorEngine.Proofs.VardimReal.UniformMoments
@@ -24,7 +24,7 @@ theorem eLpNorm_le_of_forall_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure �
 
 variable {C : Type} [DecidableEq C] (S : Spec C) {N : C → ℕ} {T : ℕ} {L Lm B R ν J : ℝ}
 
-/-- p7c (3.4)–(3.5): every executed coordinate has `L^{2a}` norm at most `lipMoment R J B a k · (1+Λ)^k`,
+/-- Every executed coordinate has `L^{2a}` norm at most `lipMoment R J B a k · (1+Λ)^k`,
 uniformly in the widths. -/
 theorem eLpNorm_outVec_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B)

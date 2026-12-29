@@ -55,7 +55,7 @@ theorem initialRows_decode :
 variable {φ ψ} (hφ : IV.JointPLV φ) (hψ : IV.JointPLV ψ)
 include hφ hψ
 
-/-- Exchangeability descends through the exact joint encoding of vectors and matrices (P67 R1). -/
+/-- Exchangeability descends through the exact joint encoding of vectors and matrices. -/
 theorem initialRows_symmetric : (initialRowModel mat tr σ φ ψ μ S K).SymmetricRows := by
   let D := initialRowModel mat tr σ φ ψ μ S K
   let A := CFC.sqrt S
@@ -191,14 +191,15 @@ theorem initialAverage_powerMeans : (initialRowModel mat tr σ φ ψ μ S K).Pow
       exact integral_map (hsplit n).measurable.aemeasurable (hm n).aestronglyMeasurable
     exact he.2.congr fun n => (hi n).symm
 
-/-- P68 (4)–(5) for a PL read of the actual initial vectors, G-vars and moments. -/
+/-- Complete convergence (`ProgramsAS/Complete.lean`) for a PL read of the actual initial vectors, G-vars and moments.
+-/
 theorem initialAverage_complete : (initialRowModel mat tr σ φ ψ μ S K).CompleteAverages := by
   have hc := (ProgramsAS.iv_master_complete mat tr σ μ S K Rate.rateIdeal_invSqRate hφ hψ).2.1
   rintro f ⟨L, p, hf⟩
   apply hc (fun m u => f (Fin.append m u)) L p
   simpa only [Fin.append_castAdd_natAdd] using hf
 
-/-- Gaussian input modes (P67 Theorem 1, P68 (5), TP3 [N:54], [X:11-32], [X:103-116], [X:148-161]). -/
+/-- Gaussian input modes (TP3 [N:54], [X:11-32], [X:103-116], [X:148-161]). -/
 theorem netsor_initial_vectors_modes.{u} : RowModel.Modes.{u} (initialRowModel mat tr σ φ ψ μ S K) :=
   (initialRowModel mat tr σ φ ψ μ S K).modes_of_estimates (plTests_testClass _) tendsto_id
     (initialRows_symmetric mat tr σ μ S K hφ hψ) (initialRows_integrable mat tr σ μ S K hφ hψ)

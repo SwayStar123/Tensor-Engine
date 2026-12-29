@@ -1,9 +1,9 @@
-/- Controlled Gaussian smoothing (P76 §6.3, (6.9)–(6.16); gap G5a, Theorem B).
+/- Controlled Gaussian smoothing (for `netsor_controlled_master_rate`).
 
    For |f(u, y)| ≤ A e^{B_f(‖u‖ + |y|)^β} (0 < β < 2), ‖v(u)‖ ≤ V‖u‖, ‖a‖ ≤ B and s ∈ [0, S]:
    |f(u, ⟪a, v(u)⟫ + sx)| ≤ A e^{D‖u‖^β} e^{E|x|^β} with D = B_f c_β (1 + BV)^β, E = B_f c_β S^β, c_β = 2^{max(β−1, 0)}
-   (`abs_ctrl_integrand_le`). Hence the order-r moment envelope H_f (6.11)–(6.12) (`ctrl_moment_le`), the bound (6.16)
-   (`abs_smoothK_ctrl_le`) and, for s, s' ∈ [s₀, S], the Lipschitz envelope (6.13)–(6.14) (`abs_smoothK_ctrl_sub_le`,
+   (`abs_ctrl_integrand_le`). Hence the order-r moment envelope H_f (`ctrl_moment_le`), the kernel bound
+   (`abs_smoothK_ctrl_le`) and, for s, s' ∈ [s₀, S], the Lipschitz envelope (`abs_smoothK_ctrl_sub_le`,
    from `abs_gauss_affine_sub_le`). -/
 import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.Programs.Measurable.Smoothing
@@ -64,7 +64,7 @@ theorem Controlled.comp_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (F
 variable {U H : Type*} [NormedAddCommGroup U] [NormedAddCommGroup H] [InnerProductSpace ℝ H]
   {f : U → ℝ → ℝ} {v : U → H} {A Bf β B S V : ℝ}
 
-/-- |f(u, ⟪a, v(u)⟫ + sx)| ≤ A e^{D‖u‖^β} e^{E|x|^β} (the pointwise form of (6.10)). -/
+/-- |f(u, ⟪a, v(u)⟫ + sx)| ≤ A e^{D‖u‖^β} e^{E|x|^β} (the pointwise integrand bound). -/
 lemma abs_ctrl_integrand_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β)) (hBf : 0 ≤ Bf)
     (hβ : 0 ≤ β) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) {a : H} (ha : ‖a‖ ≤ B) {s : ℝ} (hs0 : 0 ≤ s) (hsS : s ≤ S)
     (u : U) (x : ℝ) :
@@ -92,7 +92,7 @@ lemma abs_ctrl_integrand_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + 
 
 variable {a : H} {s : ℝ}
 
-/-- P76 (6.11)–(6.12) at order r: E|f(u, ⟪a, v(u)⟫ + sN)|^r ≤ H_f(u) = A^r e^{rD‖u‖^β} M₀(rE, β). -/
+/-- Smoothed moment at order r: E|f(u, ⟪a, v(u)⟫ + sN)|^r ≤ H_f(u) = A^r e^{rD‖u‖^β} M₀(rE, β). -/
 theorem ctrl_moment_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β)) (hBf : 0 ≤ Bf)
     (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s)
     (hsS : s ≤ S) (r : ℕ) (u : U) :
@@ -110,7 +110,7 @@ theorem ctrl_moment_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) 
     ((integrable_subquad 0 hE hβ0 hβ2).const_mul _) (Eventually.of_forall hpt)).trans_eq ?_
   rw [integral_const_mul, subquadM]
 
-/-- P76 (6.16): |K_f(a, s; u)| ≤ A e^{D‖u‖^β} M₀(E, β). -/
+/-- Smoothed kernel bound: |K_f(a, s; u)| ≤ A e^{D‖u‖^β} M₀(E, β). -/
 theorem abs_smoothK_ctrl_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β)) (hBf : 0 ≤ Bf)
     (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s)
     (hsS : s ≤ S) (u : U) :
@@ -124,7 +124,7 @@ theorem abs_smoothK_ctrl_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + 
       (by simp))).trans_eq ?_)
   rw [integral_const_mul, subquadM]
 
-/-- P76 (6.13)–(6.14): |K_f(a, s; u) − K_f(a', s'; u)| ≤ L_f(u)(‖a − a'‖ + |s − s'|) with
+/-- Smoothed kernel Lipschitz bound: |K_f(a, s; u) − K_f(a', s'; u)| ≤ L_f(u)(‖a − a'‖ + |s − s'|) with
     L_f(u) = A e^{D‖u‖^β}(V‖u‖M₁(E, β) + M₀(E, β) + M₂(E, β))/s₀. -/
 theorem abs_smoothK_ctrl_sub_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β))
     (hfm : ∀ u, Measurable (f u)) (hBf : 0 ≤ Bf) (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V)

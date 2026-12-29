@@ -24,8 +24,8 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   (~/train/over/<sha>, reported: a slowdown through code unchanged tests run, fixed or reverted).
 
 Master's baseline, ~/train/baselines/<sha>.json: the nodes seen failing on that sha twice (once, then on a rerun
-there). First run on a box: nothing to seed. Setup: the box's clone as in CLAUDE.md (venv, elan, core and Lean cache
-built: new trees copy its formal/core/.lake) and `gh auth login` (its own config) for the te/review statuses. The
+there). First run on a box: nothing to seed. Setup: the box's clone with its venv, elan, core and Lean cache
+built (new trees copy its formal/core/.lake) and `gh auth login` (its own config) for the te/review statuses. The
 systemd unit gets only the start shell's non-secret `ENV` variables (~/train/N/env), so no R2 keys: Lean builds
 locally. Without systemd: `start --foreground` (the whole shell environment) under a detached `boat exec`.
 
@@ -59,7 +59,7 @@ TABLES = (*MEASURED, KNOWN_REDS)
 # build state that survives a checkout: Lake rebuilds on content hashes
 KEEP = ["formal/.lake", "formal/core/.lake", "formal/core/lake-manifest.json"]
 COPY = ("formal/core/.lake",)       # what a new tree copies from the repository's checkout (a copy: never shared)
-TRAILER = re.compile(r"^(Co-Authored-By|Claude-Session|Signed-off-by):.*$", re.M | re.I)
+TRAILER = re.compile(r"^(Co-Authored-By|[\w-]+-Session|Signed-off-by):.*$", re.M | re.I)
 PHASES = ("build", "preflight", "cost", "verify", "land", "postmerge")
 REDS = HOME / "red"        # <sha>: the nodes that master's post-merge run failed twice
 OVER = HOME / "over"       # <sha>: why that master's post-merge tables are over the suite budget

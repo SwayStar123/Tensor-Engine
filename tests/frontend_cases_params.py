@@ -1,5 +1,5 @@
-"""Wave-7 constructs on parameters and contractions (a GNN pair layer, Mamba-2's skip, SSD and in_proj, an MLP-Mixer
-token map), each with the form its author conceded to."""
+"""Constructs from real models on parameters and contractions (a GNN pair layer, Mamba-2's skip, SSD and in_proj, an
+MLP-Mixer token map), each with the form its author conceded to."""
 import torch
 import torch.nn as nn
 import torch.nn.functional as F

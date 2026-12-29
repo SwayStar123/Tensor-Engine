@@ -703,7 +703,7 @@ def test_a_unit_tied_head_is_unit_through_one_of_its_terms(desiderata):
 
 
 def test_grown_rank_one_steps_on_the_executed_linear():
-    """`linear_zero_init_grown` (round 3): T batch-1 sign steps dW_s = sign(a_s x_s^T) = sign(a_s) sign(x_s)^T through
+    """`linear_zero_init_grown`: T batch-1 sign steps dW_s = sign(a_s x_s^T) = sign(a_s) sign(x_s)^T through
     torch_ops.linear: W x = sum_s c_s u_s with c_s = k <v_s, x>; ||W x||^2 = sum_st c_s c_t <u_s, u_t> <=
     (sum_s |c_s| ||u_s||)^2; aligned history (same u) attains the bound (T times one step), an orthogonal (Hadamard)
     history gives sum_s c_s^2 ||u_s||^2 (sqrt(T) times); the same input direction makes W one sign update A sign(x)^T

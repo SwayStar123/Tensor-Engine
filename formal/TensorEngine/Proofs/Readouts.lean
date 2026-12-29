@@ -1,4 +1,5 @@
-/- The readout claim's proof; the supporting lemmas toward p20 (`EXTRA_THEOREMS`) are imported for their axiom check. -/
+/- The readout claim's proof; the supporting lemmas toward random-readout composition in law (`EXTRA_THEOREMS`) are
+   imported for their axiom check. -/
 import TensorEngine.Generated.Readouts
 import TensorEngine.Proofs.Readouts.Certificate
 import TensorEngine.Proofs.Readouts.CompositionLaw

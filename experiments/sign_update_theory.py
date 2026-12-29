@@ -1,6 +1,6 @@
 """Check the sign-update action formula numerically (the derivation, not training).
 
-Claim (docs/findings.md): for G = sum_p g_p x_p^T over P positions with zero-mean, unit-variance,
+Claim: for G = sum_p g_p x_p^T over P positions with zero-mean, unit-variance,
 independent features x_p in R^n, the sign update dW = sign(G) acts on a training input x_q with
     RMS(dW x_q) ~= sqrt(n) * sqrt(1 + (2/pi) n / P_eff),    P_eff = 1 / < g_qi^2 / sum_p g_pi^2 >.
 So the lr keeping per-step changes O(1) is ~ n^-1/2 for n << P_eff and ~ sqrt(P_eff)/n for n >> P_eff.

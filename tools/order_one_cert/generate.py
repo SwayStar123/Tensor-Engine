@@ -40,7 +40,7 @@ CHUNK_COST = 120
 NODES = 193
 NODE_BLOCK = 16
 
-# Quadrature half-width budgets (p4b §4.2 as a guide; the gates decide): of q and β, of the inner integrals
+# Quadrature half-width budgets (a guide; the gates decide): of q and β, of the inner integrals
 # (C̃, ∫ qInt, D̃) at a point and of their s-derivatives over a slab, and of F̃ at an endpoint.
 BUDGET_Q = BUDGET_BETA = Fraction(1, 20000)
 BUDGET_PT = (Fraction(1, 1500), Fraction(1, 1000), Fraction(1, 1500))

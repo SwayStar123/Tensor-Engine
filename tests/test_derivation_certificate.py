@@ -8,7 +8,7 @@ from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import pytest
 
@@ -21,10 +21,11 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
-from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
+from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS
+from tests.lean_runner import requires_lean
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO, checked
 
@@ -34,8 +35,8 @@ needs_core = pytest.mark.skipif(not core.available(), reason="the verified core 
 
 
 @cache
-def _emitted():
-    derivation, (emitted,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
+def _emitted(optimizer=ADAM):
+    derivation, (emitted,) = certificate.emit(lambda: derive_for(M.mlp(), optimizer))
     return derivation, emitted
 
 
@@ -244,7 +245,9 @@ def test_an_ops_own_premise_is_stated_for_that_op_only():
         for s in measurable.stated(op, facts, derivation.assumptions):
             outs = {None} if s.whole else {certificate.token(op.output.name)}
             own.setdefault(certificate.token(s.name), set()).update(outs)
-    assert own and {None} in own.values()
+    assert own
+    law = certificate.token(assumptions.GAUSSIAN_INIT_DRAWS.name)
+    assert scoped.get(law) == ({None} if core.available() else None)
     for name, outs in own.items():
         assert scoped[name] == outs, name
     global_names = {certificate.token(s.name) for s in derivation.stated}
@@ -332,7 +335,7 @@ def test_emission_leaves_the_exponents_unchanged(model):
 @needs_core
 def test_the_emitted_norm_rows_replay():
     """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate; they replay but for
-    the lower ones resting on a norm passthrough its table leaves unattained or does not classify (docs/todo.md, R0)."""
+    the lower ones resting on a norm passthrough its table leaves unattained or does not classify (open)."""
     lex = sc.capture(lambda: derive_for(M.attention_block(), ADAM))[0]
     frozen = {i for i, (_, why) in enumerate(lex.rows) if isinstance(why, solve.Frozen)}
     emitted = plants._attention()
@@ -421,7 +424,7 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
 def test_a_covered_ops_non_lazy_row_needs_no_member_premise():
     """W_in (x is an input of exact scale 1) is covered: a listed non-lazy row is justified, none is refused for its
     member, and no read carries it, whether or not the derivation states it (the uncovered `ln` above needs it)."""
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))
+    _, e = _emitted()
     member = assumptions.non_lazy_tensor("W_in").name
     for drop in ((), (member,)):
         report = _members(e, certificate.DECIDED, drop=drop)
@@ -567,7 +570,7 @@ def _attention():
 @needs_core
 def test_the_scores_updates_pass_the_softmax_only_where_its_spread_is_stated():
     """W_q and W_k reach the loss through the softmax's backward, attained under `spread attention beyond the sample`
-    (trained attention need not stay spread, P49) and the attend / contract backward rows' own premises
+    (trained attention need not stay spread) and the attend / contract backward rows' own premises
     (`ALIGNED_MEAN_READINGS`), with no position premise: `INDEPENDENT_POSITIONS` is position_reduce's
     (`Stated.kinds`), which no op here states. Without any one of the three no path passes (planted); W_v, which
     bypasses the softmax, keeps its path, and loses it without its own values-gradient independence."""
@@ -777,23 +780,163 @@ def _unstated(e, premises: set[str], op: str | None):
     return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)])[0]
 
 
-@needs_core
-def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
-    forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
-    law = assumptions.GAUSSIAN_INIT_DRAWS.name
+FORWARD_PREMISES = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+
+
+@cache
+def _relu_sgd():
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    return e
+
+
+def _input_chain(*, encoding=DENSE, extent=2, preprocess=False, seq=Mono(), before=None, after=None):
+    g = Graph(seq=seq)
+    n = g.dim("n", width=1)
+    x = g.input("source", g.dim("id", base_size=extent), encoding=encoding)
+    if preprocess:
+        x = g.act(g.bias(g.linear(x, g.dim("hidden"), "U"), "b0"), "tanh")
+    if before is not None:
+        factor, base = before
+        x = g.act(g.scale(x, factor, name="S", base_factor=base), "relu", name="nonlin")
+    z = g.linear(x, n, "Z")
+    if after is not None:
+        z = g.scale(z, Mono(), name="S", base_factor=after)
+    h = g.linear(g.bias(z, "b"), n, "H")
+    g.loss(g.linear(h, g.dim("out", base_size=2), "R"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("encoding,extent,preprocess", [(ONE_HOT, 7, False), (DENSE, None, False), (ONE_HOT, None, True)])
+def test_a_fixed_input_projects_to_a_column_before_the_first_square_row(encoding, extent, preprocess):
+    """Traced lookup, dense data and a pinned fixed network (including a zero bias) feed the same square row."""
+    g = _input_chain(encoding=encoding, extent=extent, preprocess=preprocess)
+    init = {"U": Mono()} if preprocess else {}
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM, init=init))
+    report, = certificate.check([e])
+    assert d.scales["H"].sigma.get("width") == Fraction(-1, 2)
+    assert report.limit["forward"] == (("H",), None, "")
+    backward, bound, why = report.limit["backward"]
+    assert not backward and bound is None and "lift across the LP's feasible set is unproved" in why
+    assert report.limit["gradient"] == (("Z", "b", "H"), None, "")
+    if preprocess or encoding == DENSE:
+        assert "compiles false: the trained tape needs a selected input column, not a conditioned feature" in (
+            core.ask("witness\n" + e.text).splitlines())
+    target = Var("sigma", "H")
+    assert report.verdicts[target] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+    with mock.patch.object(core, "available", lambda: False):
+        _, (unavailable,) = certificate.emit(lambda: derive_for(g, ADAM, init=init))
+        off, = certificate.check([unavailable])
+    assert not off.limit and off.verdicts[target] == certificate.UNAVAILABLE
+
+
+@needs_core
+@pytest.mark.parametrize("free", ["U", "S"])
+def test_the_cut_requires_a_given_pin_not_just_a_zero_at_the_optimum(free):
+    g = _input_chain(preprocess=True) if free == "U" else _input_chain(before=(None, 1.))
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    exponent = d.scales["U"].sigma if free == "U" else d.factors["S"]
+    assert exponent.get("width") == 0
+    report, = certificate.check([e])
+    _limit_refusal(report, f"{free}: a fixed feature needs given zero pins")
+    assert all(assumptions.GAUSSIAN_INIT_DRAWS.name not in premises for _, premises in report.reads.values())
+
+
+@needs_core
+@pytest.mark.parametrize("project", [False, True])
+def test_the_input_boundary_rejects_an_implicit_position_growing_with_width(project):
+    g = _input_chain(seq=Mono.of(seq=1) if project else Mono.of(width=1), preprocess=project)
+    if project:
+        g = g.along({"width": Fraction(1), "seq": Fraction(1)})
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, init={"U": Mono()} if project else {}))
+    assert ("axis t" if project else "axis width") in e.text.splitlines()
+    report, = certificate.check([e])
+    _limit_refusal(report, "sequence grows")
+
+
+@needs_core
+def test_cutting_a_feature_does_not_hide_a_forward_reference():
+    _, (e,) = certificate.emit(lambda: derive_for(_input_chain(preprocess=True), ADAM, init={"U": Mono()}))
+    changed = e.text.replace(" in=source ", " in=Z ")
+    assert changed != e.text
+    assert "compiles false: U: reads a later op" in core.ask("witness\n" + changed).splitlines()
+
+
+@needs_core
+def test_cutting_a_feature_does_not_hide_a_shared_draw():
+    g = Graph()
+    n, fixed = g.dim("n", width=1), g.dim("d", base_size=3)
+    x = g.bias(g.input("source", fixed, encoding=DENSE), "earlier", param_name="b0", zero_init=False)
+    h = g.linear(g.bias(g.linear(x, n, "Z"), "b"), n, "H")
+    g.loss(g.bias(g.linear(h, fixed, "R"), "later", param_name="b0", zero_init=False), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, init={"b0": Mono()}))
+    report, = certificate.check([e])
+    _limit_refusal(report, "a parameter read by two ops")
+
+
+@needs_core
+@requires_lean
+def test_the_compiled_input_column_and_square_instruction_match_torch_execution():
+    """Compare real certificate execution at a non-unit input norm; guard both sides of the cut."""
+    import torch
+
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.lean_runner import check, decode, failure, floats, run_lean_file
+
+    raw = torch.tensor([[[2., 3., -1.]]], dtype=torch.float64)
+    shape = Shape({"id": raw.shape[-1], "n": 4, "out": 2}, {"width": 1.0}, {})
+
+    def execute(**kw):
+        g = _input_chain(extent=raw.shape[-1], **kw)
+        d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(151)
+            m = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+            _, vals = m(None, inputs={"source": raw}, record=True)
+        return e, m, vals
+
+    e, m, vals = execute(before=(Mono(), 1.))
+    report, = certificate.check([e])
+    assert report.limit["forward"] == (("H",), None, "")
+    z = m.params[m.key("Z", 0)] * m.multiplier("Z")
+    w = m.params[m.key("H", 0)] * m.multiplier("H")
+    # Supply the effective Z table and undo the tape's 1/√n scaling for the square draw.
+    n, d = z.shape
+    bits = ["H", str(d), str(n), *floats(raw), *floats(z), *floats(n**0.5 * w), "source"]
+    proc = run_lean_file("../tools/netsor_inputs.lean", " ".join(bits) + "\n" + e.text)
+    assert proc.returncode == 0 and not proc.stdout.startswith("error:"), failure(proc)
+    check([decode(proc.stdout)], [torch.cat([vals[name][0].flatten() for name in ("nonlin", "Z", "H")])],
+          "conditioned input and forward row")
+    neg, _, switched = execute(before=(Mono(), -1.))
+    zero, _, killed = execute(after=0.)
+    assert e.bound_digest != neg.bound_digest
+    assert not torch.equal(vals["Z"][0], switched["Z"][0])
+    assert torch.count_nonzero(killed["H"][0]) == 0
+    for bad in (neg, zero):
+        refused, = certificate.check([bad])
+        _limit_refusal(refused, "S: the program requires a unit factor base")
+
+
+def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
+    """The SGD witness also checks training of hidden and readout biases. Fails without the core."""
+    assert core.available(), "the SGD bias witness requires the verified core"
+    law = assumptions.GAUSSIAN_INIT_DRAWS.name
+    e = _relu_sgd()
     report, = certificate.check([e])
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
     # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
     reply = core.ask("witness\n" + e.text).split("\n")
-    assert {"gaussFwd true", "unshared true", "kinkFree true"} <= set(reply), reply
+    assert {"compiles true", "gaussFwd true", "unshared true", "kinkFree true"} <= set(reply), reply
+    assert all(line.endswith(" true") for line in reply if line), reply
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
-    assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
+    assert law in reads["sigma[W_h1]"] and FORWARD_PREMISES <= reads["mu[W_out]"]
     assert _verdict(report, "sigma[W_h1]") == "certified"
     # W_h1's init forward row needs its Gaussian init draws, not its forward premises (at the row: the emitted step of
     # sigma[W_h1] may read another row)
-    without = _unstated(e, forward, "W_h1")
+    without = _unstated(e, FORWARD_PREMISES, "W_h1")
     assert _verdict(without, "sigma[W_h1]") == _verdict(without, "mu[W_h1]") == "certified"
     f = str(e.variables.index(Var("F", "W_h1")))
     rows = {i for i, why in enumerate(plants._of(e.text.split("\n"), "why ")) if why.split()[1:3] == ["rule", f]}
@@ -804,85 +947,871 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name not in report.stated
 
 
-def _norm_net(after_norm=None, kind="rms", gain=True):
+def _moment_net(kernels=(), *, frozen=False, repeat=False, scale=0, count=3, positions=False,
+                variable=False, seq=Mono(), mix_axis=None):
+    from tensor_engine.defn import term as t
+
+    g = Graph(positions=Mono.of(seq=1) if positions else Mono(), seq=seq)
+    d = g.dim("d", width=1)
+    k = g.dim("k", base_size=count, **({"experts": 1} if variable else {}))
+    x = g.linear(g.input("x", g.dim("alphabet")), d, "start")
+    h = g.linear(x if frozen else g.bias(x, "shift"), d, "square")
+    if mix_axis is not None:
+        from tensor_engine.graph import Count, Reduction
+
+        extent = Count(g.batch, "batch") if mix_axis == 0 else Count(Mono(), 2)
+        over = Reduction.of(g, (extent, d), "mix", ((mix_axis, 2), 3))
+        h = g.norm(h, "mix", gain=False, over=over)
+    u = g.linear(h, k, "gate", scale=Mono.of(width=scale))
+    if len(kernels) == 1:
+        u = g.act(u, *kernels)
+    elif kernels:
+        z = t.Input((t.B, t.P, *t.features(u.dims)), 0)
+        for kernel in kernels:
+            z = t.co(kernel, z)
+        u = g.define(t.Defn(z), (u,), "curve")
+    v = g.linear(u, d, "return")
+    if repeat:
+        v = g.add(v, g.linear(u, d, "other"))
+    g.loss(g.linear(g.add(h, v), g.dim("classes"), "end"), CROSS_ENTROPY)
+    if frozen:
+        g.freeze("start", "square", "gate")
+    return g
+
+
+def _check_unavailable(e):
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and not unavailable.reads
+    for target in ("sigma[square]", "mu[return]"):
+        assert _verdict(unavailable, target) == certificate.UNAVAILABLE
+
+
+def test_finite_feedback_without_the_core_never_marks_or_certifies():
+    from tensor_engine import CoreUnavailableWarning
+
+    with mock.patch.object(core, "_LIB", None), pytest.warns(CoreUnavailableWarning):
+        _, (e,) = certificate.emit(lambda: derive_for(_moment_net(("sigmoid",)), ADAM))
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and _verdict(unavailable, "sigma[square]") == certificate.UNAVAILABLE
+
+
+@needs_core
+@pytest.mark.parametrize("kernels,kwargs", [
+    ((), {}),
+    (("tanh", "silu"), {"repeat": True}),
+    (("silu", "tanh"), {"scale": -1}),
+    (("tanh", "tanh"), {}),
+    (("sigmoid",), {"count": 1}),
+])
+def test_internal_moments_preserve_the_square_layer_mark(kernels, kwargs):
+    """The finite gate is not a positive pivot. The earlier square layer still is."""
+    d, (e,) = certificate.emit(lambda: derive_for(_moment_net(kernels, **kwargs), ADAM))
+    _check_unavailable(e)
+    scale = kwargs.get("scale", 0)
+    assert d.scales["gate"].sigma.get("width") + scale == -1
+    assert d.scales["square"].sigma.get("width") == Fraction(-1, 2)
+    report, = certificate.check([e])
+    assert report.limit["forward"] == (("square",), None, "")
+    assert report.limit["backward"][0] == report.limit["gradient"][0] == ()
+    # The square mark does not establish a nondegenerate input to the gate's activation.
+    verdict = _verdict(report, "sigma[square]")
+    if kernels:
+        assert verdict.startswith("uncertified:") and "nondegenerate read of gate" in verdict
+    else:
+        assert verdict == "certified"
+
+
+@needs_core
+def test_commuting_either_projection_or_the_finite_factor_preserves_certificate_replay():
+    """Commute actual term operands before serialization; keep the two labels of each matrix in storage order."""
+    from tensor_engine.defn import reads
+    from tensor_engine.primitives import of
+
+    g = _moment_net()
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    emitted = [e]
+    for name, outer in (("gate", False), ("return", False), ("gate", True)):
+        op = g.tensors[name].producer
+        definition = of(op).defn(op)
+        product = definition.out
+        contraction, factor = product.args
+        args = (factor, contraction) if outer else (replace(contraction, args=contraction.args[::-1]), factor)
+        alternative = replace(definition, out=replace(product, args=args))
+        with mock.patch.object(certificate, "term_for", return_value=alternative):
+            fields = certificate.valued_fields(op, g)
+        lines = e.text.split("\n")
+        i, = (i for i, line in enumerate(lines) if line.startswith("op ") and f" out={name} " in line)
+        words = lines[i].split()
+        lines[i] = " ".join(f"{key}={fields[key]}" if (key := word.partition("=")[0]) in fields else word for word in words)
+        assert lines[i] not in e.text
+        emitted.append(certificate.rebound(e, lines))
+    base, *others = certificate.check(emitted)
+    assert base.limit["forward"][0] == ("square",) and _verdict(base, "sigma[square]") == "certified"
+    for other in others:
+        assert (other.verdicts, other.limit, other.reads) == (base.verdicts, base.limit, base.reads)
+
+
+@needs_core
+def test_internal_moments_require_one_width_and_no_growing_position_count():
+    """The finite fan-out may grow on a different solve, but not on this one."""
+    def solve(g, opt):
+        _, emitted = certificate.emit(lambda: derive_for(g, opt))
+        return {next(line for line in e.text.splitlines() if line.startswith("axis ")): r.limit["forward"]
+                for e, r in zip(emitted, certificate.check(emitted), strict=True)}
+
+    positions = solve(_moment_net(positions=True), ADAM)
+    variable = solve(_moment_net(variable=True), SGD)
+    assert positions["axis width"] == variable["axis width"] == (("square",), None, "")
+    assert "positions" in positions["axis ray seq:1,width:1"][2] and not positions["axis ray seq:1,width:1"][0]
+    assert not variable["axis ray experts:1,width:1"][0]
+
+
+@needs_core
+def test_internal_moments_reject_a_projected_growing_sequence():
+    g = _moment_net(seq=Mono.of(seq=1))
+
+    def projected(weights):
+        _, (e,) = certificate.emit(lambda: derive_for(g.along(weights, axis="width"), ADAM))
+        assert "axis width" in e.text.splitlines()
+        return certificate.check([e])[0]
+
+    control = projected({"width": 1})
+    assert control.limit["forward"] == (("square",), None, "")
+    assert _verdict(control, "sigma[square]") == "certified"
+    _limit_refusal(projected({"width": 1, "seq": 1}), "sequence grows")
+
+
+@needs_core
+@pytest.mark.parametrize("axis,label", [(1, "position"), (0, "batch")])
+def test_internal_moments_reject_a_norm_mixing_fixed_coordinates(axis, label):
+    _, (e,) = certificate.emit(lambda: derive_for(_moment_net(mix_axis=axis), ADAM))
+    report, = certificate.check([e])
+    _limit_refusal(report, f"mix: a sum over {label}")
+
+
+@needs_core
+@pytest.mark.parametrize("lengths", [(1, 2), (2, 1), (2, 2)])
+def test_retained_positions_cannot_broadcast_a_finite_return_cotangent(lengths):
+    """Same labels and growth, but unequal physical lengths require summing the seed over positions."""
+    g = Graph()
+    d, v = g.dim("d", width=1), g.dim("alphabet")
+
+    def embed(name, length):
+        x = g.input(name, v)
+        g.counts.position_extents[name, 1] = (length, Mono())
+        x.layout = ("batch", ("input", name, 1), v)
+        return g.linear(x, d, "start" + name)
+
+    h = g.linear(g.bias(embed("x", lengths[0]), "shift"), d, "square")
+    y = embed("y", lengths[1])
+    u = g.linear(h, g.dim("k", base_size=3), "gate")
+    a = g.add(h, g.linear(u, d, "return"), "resid")
+    g.loss(g.linear(g.add(a, y, "mix"), g.dim("classes"), "end"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    if lengths == (2, 2):
+        assert report.limit["forward"] == (("square",), None, "")
+        assert _verdict(report, "sigma[square]") == "certified"
+    else:
+        _limit_refusal(report, "mix: unequal or unknown physical batch/position domains")
+
+
+@needs_core
+def test_internal_moments_do_not_certify_fluctuations_or_kinks():
+    d, (e,) = certificate.emit(lambda: derive_for(_moment_net(("tanh",), frozen=True), ADAM))
+    assert d.scales["gate"].sigma.get("width") == Fraction(-1, 2)
+    report, = certificate.check([e])
+    assert not report.limit["forward"][0] and "fluctuation" in report.limit["forward"][2]
+    _, (e,) = certificate.emit(lambda: derive_for(_moment_net(("relu",)), ADAM))
+    report, = certificate.check([e])
+    assert report.limit["forward"] == ((), None, "a relu VJP's argument may have an atom at zero")
+
+
+def _limit_refusal(report, reason):
+    for direction in ("forward", "backward", "gradient"):
+        marked, bound, why = report.limit[direction]
+        assert not marked and bound is None and reason in why, report.limit
+
+
+@needs_core
+def test_width_limit_checks_the_executor_dimension_after_projection():
+    from copy import copy
+    from tensor_engine.torch_model import Shape
+
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.input("x", copy(g.dim("in", vocab=1)))
+    for i in range(2):
+        x = g.act(g.bias(g.linear(x, d, f"W{i}"), f"b{i}"), "relu")
+    g.loss(g.linear(x, g.dim("out"), "head"), CROSS_ENTROPY)
+    g = g.along({"width": 1, "vocab": 1})
+    source, = g.tensors["x"].dims
+    assert Shape({"in": 3}, {"t": 4}, {}).dim_size(g, source) == 12
+    assert source.size.at({"t": 4}) == 0
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    _limit_refusal(report, "W0")
+
+
+@needs_core
+def test_width_limit_does_not_replace_an_explicit_extent_with_a_count(monkeypatch):
+    from tensor_engine import primitives
+    from tensor_engine.defn import term
+    from tensor_engine.defn.run import interpret
+
+    g = M.mlp()
+    first = g.tensors["W_in"].producer
+    rule = primitives.of(first)
+    original = rule.defn
+    b = term.Label("extra", term.BATCH, count=Mono(), extent=("add", g.dims["hidden"], 1))
+    copies = term.red("sum", (b,), term.Const((b,), 1))
+    for n in (4, 8):
+        ctx = SimpleNamespace(dtype=None, size=lambda _: n)
+        assert interpret(term.Defn(copies), first, [], None, ctx).item() == n + 1
+
+    def scaled(op):
+        d = original(op)
+        if op.output.name != "W_in":
+            return d
+        out = term.co("mul", d.out, copies)
+        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(rule, "defn", scaled)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    _limit_refusal(report, "extra")
+
+
+@needs_core
+@pytest.mark.parametrize("packing", ["copied", "physical", "mismatch", "unknown", "unit"])
+def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
+    from copy import copy
+    import torch
+    from tensor_engine import parameterize, primitives
+    from tensor_engine.defn import term
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = M.mlp()
+    c = copy(g.dim("copies", vocab=1))
+    g = g.along({"width": 1, "vocab": 1})
+    a = term.Label("slots", term.BATCH, count=Mono())
+    u = term.Label("one", term.BATCH, dim=g.dims["copies"], count=Mono(), extent=1)
+    b = term.Label("extra", term.BATCH, count=Mono(), extent=c, packed=(a, u))
+    if packing != "copied":
+        # Identical logical digits; only the physical extent changes.
+        digits = (replace(a, extent=1), replace(u, dim=None))
+        extent = {"physical": c, "mismatch": 2, "unknown": "infer", "unit": 1}[packing]
+        b = replace(b, extent=extent, packed=digits)
+    copies = term.red("sum", (b,), term.Const((b,), 1))
+    rule = primitives.of(g.tensors["W_in"].producer)
+    original = rule.defn
+
+    def scaled(op):
+        d = original(op)
+        if op.output.name != "W_in":
+            return d
+        out = term.co("mul", d.out, copies)
+        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+
+    with mock.patch.object(rule, "defn", scaled):
+        d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    if packing == "copied":
+        assert d.scales["W_in"].sigma.get("t") == 0
+        assert d.scales["W_h1"].sigma.get("t") == Fraction(-1, 2)
+        base = {"in": 3, "hidden": 4, "copies": 4, "out": 2}
+        tokens = torch.zeros((1, 1), dtype=torch.long)
+        rules = parameterize(d, ADAM)
+        with torch.random.fork_rng(devices=[]), torch.no_grad():
+            torch.manual_seed(0)
+            for ratio in (1, 2):
+                model = GraphModel(g, d, rules, Shape(base, {"t": ratio}, {})).double()
+                _, control = model(tokens, record=True)
+                with mock.patch.object(rule, "defn", scaled):
+                    _, actual = model(tokens, record=True)
+                n = 4 * ratio
+                for name in ("W_in", "W_h1", "b_h1"):
+                    assert control[name][0].count_nonzero()
+                    assert torch.equal(actual[name][0], n * control[name][0])
+    if packing == "unit":
+        # The packing passes; the single-example body still excludes the batch sum.
+        _limit_refusal(report, "W_in: a width program cannot reduce over positions or examples")
+    else:
+        _limit_refusal(report, "extra")
+
+
+@needs_core
+def test_width_limit_rejects_an_independent_growing_replay_size():
+    _, e = _emitted()
+    changed = _with_fields(e.text.splitlines(), "W_h1", rows="width:1")
+    report, = certificate.check([certificate.rebound(e, changed)])
+    _limit_refusal(report, "rows")
+
+
+@needs_core
+@pytest.mark.parametrize("scale", [Mono.of(width=1), Mono.from_dict({"width": 1, "z:1,width:0,a": 1}),
+                                  Mono((("width", Fraction(1)), ("width", Fraction(0)))), None],
+                         ids=["opposite-rates", "axis-separators", "duplicate-power", "missing"])
+def test_width_limit_requires_the_traced_position_count(scale):
+    g = M.mlp()
+    if scale is None:
+        x = g.tensors["x"]
+        x.layout = ("batch", ("input", "tokens", 1), *x.dims)
+    else:
+        g.counts.position_extents[("tokens", 1)] = (4, scale)
+        if scale == Mono.of(width=1):
+            # Two independent extents are not fixed just because their product is.
+            g.counts.position_extents[("tokens", 2)] = (4, -scale)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    _limit_refusal(report, "position x[1]" if scale is None else "tokens[1]")
+    assert ("unknown" if scale is None else "grows") in report.limit["forward"][2]
+
+
+@needs_core
+@pytest.mark.parametrize("other", ["seq", "batch"])
+def test_width_limit_checks_counts_after_renaming_a_mixed_ray(other):
+    g = M.mlp()
+    g.counts.seq = Mono.of(seq=1)
+    _, (e,) = certificate.emit(lambda: derive_for(g.along({"width": 1, other: 1}), ADAM))
+    assert "axis t" in e.text.splitlines()
+    report, = certificate.check([e])
+    _limit_refusal(report, "sequence" if other == "seq" else "batch")
+
+
+@needs_core
+def test_width_limit_needs_the_actual_loop_count_even_on_a_joint_solve():
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("in")), d, "embed"), "stack", depth=Mono.of(layers=1))
+    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W"), "block", scale=None)
+    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
+               for e, r in zip(emitted, certificate.check(emitted), strict=True)}
+    for axis in ("axis layers", "axis ray layers:1,width:1"):
+        _limit_refusal(reports[axis], "stack")
+        assert reports[axis].limit != reports["axis width"].limit
+    assert "a free factor" in reports["axis width"].limit["forward"][2]
+
+
+@needs_core
+def test_width_limit_needs_a_size_for_each_label_including_positions():
+    _, e = _emitted()
+    plain, = certificate.check([e])
+    assert plain.limit["forward"][0] == ("W_h1", "b_h1")
+    assert _verdict(plain, "sigma[W_h1]") == "certified"
+    lines = e.text.splitlines()
+    # Leave the feature sizes in place but remove the position label's count.
+    lines = [re.sub(r"( vd=[^;]+;)[^;]+;", r"\1_;", line) if " out=W_h1 " in line else line for line in lines]
+    unknown, = certificate.check([certificate.rebound(e, lines)])
+    _limit_refusal(unknown, "W_h1: position")
+    assert "unknown" in unknown.limit["forward"][2]
+    assert _verdict(unknown, "sigma[W_h1]") == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name not in unknown.reads[Var("sigma", "W_h1")][1]
+
+
+@cache
+def _stream_solves(positions=None):
+    from tensor_engine.graph import Count, Reduction
+
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("hidden", width=1)
+    tokens = g.input("tokens", vocab)
+    width = Mono.of(width=1)
+    if positions == "layout":
+        g.counts.position_extents[("tokens", 1)] = (4, width)
+        tokens.layout = ("batch", ("input", "tokens", 1), vocab)
+    x = g.linear(tokens, d, "embed")
+    h = g.stream(x, "state", depth=Mono.of(depth=1))
+    a = g.linear(h, d, "A", positions=width if positions == "use" else None)
+    if positions == "layout":
+        over = Reduction.of(g, (d, Count(width, ("input", "tokens", 1))), "rms", executed=((2, 1), 3))
+        a = g.norm(a, "rms", gain=False, over=over)
+    b = g.linear(g.bias(x, "z", zero_init=True), d, "B")
+    y = g.residual(h, g.add(a, g.bias(b, "shift", zero_init=True), "sum"), "res", scale=Mono.of(depth=-1))
+    logits = g.linear(y, vocab, "head")
+    g.loss(g.bias(logits, "offset", zero_init=True), CROSS_ENTROPY)
+    g.tie_depth("A")
+    derivation, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    return derivation, {next(l for l in e.text.splitlines() if l.startswith("axis ")): e for e in emitted}
+
+
+@needs_core
+def test_the_stream_limit_keeps_the_layer_local_slice_but_not_the_carried_sum():
+    """The zero-start input bias makes B itself need the limit route. The tied A reads the changing carry."""
+    derivation, solves = _stream_solves()
+    reports = dict(zip(solves, certificate.check(list(solves.values())), strict=True))
+    width = reports["axis width"]
+    assert derivation.scales["B"].sigma.get("width") == Fraction(-1, 2)
+    assert derivation.forward["shift"] == derivation.forward["B"]
+    assert width.limit["forward"] == (("B", "shift"), None, "no exact gauge across the stream carry")
+    assert not {"A", "B", "shift"} & set(width.indep)
+    assert width.limit["gradient"] == ((), None, "no unrolled cotangent sum and rule-form tie for stream gradients")
+    for axis in ("axis depth", "axis ray depth:1,width:1"):
+        _limit_refusal(reports[axis], "state loop grows")
+
+
+@needs_core
+@pytest.mark.parametrize("positions", ["layout", "use"])
+def test_stream_limit_refuses_positions_growing_with_width(positions):
+    """Both the actual reduction domain and per-use counts matter, not just the graph defaults."""
+    _, solves = _stream_solves(positions)
+    report, = certificate.check([solves["axis width"]])
+    _limit_refusal(report, "position tokens[1]" if positions == "layout" else "A: positions")
+
+
+@needs_core
+def test_stream_limit_checks_the_bound_schedule():
+    _, solves = _stream_solves()
+    e = solves["axis width"]
+    lines = e.text.splitlines()
+    stream = next(l for l in lines if l.startswith("stream "))
+
+    def refusal(changed):
+        report, = certificate.check([certificate.rebound(e, changed)])
+        names, _, why = report.limit["forward"]
+        assert not names
+        return why
+
+    def change_stream(new):
+        return refusal([new if l == stream else l for l in lines])
+
+    assert "overlapping" in refusal(lines + [stream])
+    assert "incomplete" in change_stream(stream.replace("sum;res", "missing;res"))
+    assert "loss inside" in refusal([l.replace("loss=0", "loss=1") if " out=sum " in l
+                                     else l.replace("loss=1", "loss=0") for l in lines])
+    assert "terminal carry" in change_stream(stream.replace("sum;res", "res;sum"))
+    # Missing sum makes res[0] read the final layer's A through sum; swapping B and its reader reverses an edge.
+    assert "block order" in change_stream(stream.replace("sum;res", "res"))
+    assert "block order" in change_stream(stream.replace("B;shift;sum", "shift;B;sum"))
+    assert "state loop: unknown size" in change_stream(stream.rsplit(" ", 1)[0])
+    # A Fold's input port cannot be changed from the carried state to the unrelated summand.
+    line = next(l for l in lines if " out=res " in l)
+    vt = next(f[3:] for f in line.split() if f.startswith("vt="))
+    ts = unquote(vt).split()
+    i = ts.index("fold")
+    ts[i + 3 + int(ts[i + 1])] = "1"
+    bad = line.replace("vt=" + vt, "vt=" + quote(" ".join(ts), safe=""))
+    assert "Fold port" in refusal([bad if l == line else l for l in lines])
+
+
+@needs_core
+def test_the_stream_cannot_repeat_a_fixed_width_readout():
+    """Put the readout inside the block with a zero bias outside it.
+    Keep the final update live on the wire to reach the row-domain check."""
+    _, solves = _stream_solves()
+    e = solves["axis width"]
+    lines = e.text.splitlines()
+    ops = [i for i, line in enumerate(lines) if line.startswith("op ")]
+    head = next(i for i in ops if " out=head " in lines[i])
+    end = next(i for i in ops if " out=res " in lines[i])
+    lines[end] = re.sub(r"prog=\S+", "prog=- sends=1;1 live=1 zero=0", lines[end])
+    lines.insert(end, lines.pop(head).replace("in=res ", "in=shift "))
+    for j, i in enumerate(ops):
+        lines[i] = f"op {j} " + lines[i].split(" ", 2)[2]
+    lines = [l.replace("sum;res", "sum;head;res") if l.startswith("stream ") else l for l in lines]
+    report, = certificate.check([certificate.rebound(e, lines)])
+    assert report.limit["forward"] == ((), None, "a stream requires width rows throughout the block")
+
+
+@cache
+def _feedback_case(kind, gain):
+    g = Graph()
+    n = g.dim("hidden", width=1, base_size=6)
+    x = g.linear(g.input("x", g.dim("in")), n, "W_in")
+    # Behind a zero-start bias the separate freshness check doesn't discharge W_h's premises.
+    h = g.norm(g.linear(g.bias(x, "b"), n, "W_h"), "ln", kind=kind, gain=gain)
+    h = g.linear(h, g.dim("ff", width=1, base_size=6), "W_post")
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    return d, e, report
+
+
+@cache
+def _fresh_squares():
     g = Graph()
     n = g.dim("hidden", width=1)
-    h = g.norm(g.linear(g.linear(g.input("x", g.dim("in")), n, "W_in"), n, "W_h"), "ln", kind=kind, gain=gain)
-    if after_norm:
-        h = g.linear(h, g.dim("ff", width=1), after_norm)
-    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
-    return g
+    x = g.bias(g.linear(g.input("x", g.dim("in")), n, "U"), "zero")
+    a = g.linear(g.act(x, "tanh"), n, "after_tanh")
+    b = g.linear(g.bias(a, "shift", zero_init=False), n, "after_sum")
+    c = g.linear(g.act(b, "silu"), n, "after_silu")
+    g.loss(g.linear(c, g.dim("out"), "V"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    return d, e, report, unavailable
+
+
+@needs_core
+@pytest.mark.parametrize("name", ["after_tanh", "after_sum", "after_silu"])
+def test_a_fresh_square_reads_its_actual_nonhomogeneous_input(name):
+    d, e, report, unavailable = _fresh_squares()
+    assert d.scales[name].sigma.get("width") == -0.5
+    assert name in report.limit["forward"][0]
+    key = Var("sigma", name)
+    assert report.verdicts[key] == _unstated(e, FORWARD_PREMISES, name).verdicts[key] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[key][1]
+    assert not unavailable.limit and unavailable.verdicts[key] == certificate.UNAVAILABLE
+
+
+@needs_core
+def test_a_fresh_square_still_needs_a_positive_pivot():
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), n, "U"), "zero")
+    # The second gate has no affine leading coordinate for the pivot test.
+    y = g.act(g.act(x, "tanh"), "tanh")
+    g.loss(g.linear(g.linear(y, n, "B"), g.dim("out"), "V"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    names, _, reason = report.limit["forward"]
+    assert not names and "no positive forward pivot certificate" in reason
 
 
 @needs_core
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
-def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
-    """`compile` derives a norm's rows from its valued term; the limit routes then stop at the class check."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
-    report, = certificate.check([e])
-    undecided = ((), None, "a norm's limit class is not yet decided")
-    assert report.limit == {"forward": undecided, "backward": undecided, "gradient": undecided}
+def test_a_positive_floor_preserves_the_forward_matrix_law_but_not_the_backward_gauge(kind, gain):
+    d, e, report = _feedback_case(kind, gain)
+    for name in ("W_h", "W_post"):
+        assert d.scales[name].sigma.get("width") == -0.5
+    why = "no input-gauge invariance certificate for a map with a fixed positive floor"
+    assert report.limit == {
+        "forward": (("W_h", "W_post"), None, ""),
+        "backward": ((), None, why),
+        "gradient": (("W_post",), None, ""),
+    }
+    without = _unstated(e, FORWARD_PREMISES, "W_post")
+    assert without.verdicts[Var("sigma", "W_post")] == "certified"
+    for target in (Var("sigma", "W_h"), Var("sigma", "W_post"), Var("mu", "W_post")):
+        assert report.verdicts[target] == "certified"
+        assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
 
 
 @needs_core
 def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
-    """The gain row follows the certificate's `law`: `const` (ones) and `gaussian` compile, `undrawn` (kept) is no one value."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(), ADAM))
+    """Both a nonzero constant and a Gaussian column preserve positive support; undrawn has no single value."""
+    _, e, report = _feedback_case("rms", True)
+
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and not unavailable.reads
+    for target in ("sigma[W_h]", "sigma[W_post]", "mu[W_post]"):
+        assert _verdict(unavailable, target) == certificate.UNAVAILABLE
+    gain, = (line for line in e.text.splitlines() if line.startswith("op ") and " law=const " in line)
 
     def limit(law):
-        lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 2 ") else line
+        lines = [line.replace(" law=const ", f" law={law} ", 1) if line == gain else line
                  for line in e.text.split("\n")]
-        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-        return certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])[0].limit["forward"][2]
+        return certificate.check([certificate.rebound(e, lines)])[0].limit
 
-    undecided = "a norm's limit class is not yet decided"
-    assert (limit("const"), limit("gaussian")) == (undecided, undecided)
-    assert limit("undrawn").endswith("'s init law undrawn is outside the program")
+    constant = report.limit
+    assert limit("gaussian") == constant
+    refused = limit("undrawn")["forward"]
+    assert refused[:2] == ((), None) and refused[2].endswith("'s init law undrawn is outside the program")
 
 
 @needs_core
 @pytest.mark.parametrize("kind", ["rms", "layer"])
-def test_the_core_compiles_past_a_norm(kind):
-    """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
+def test_feedback_bias_reports_only_the_routed_output_cotangent(kind):
+    """No square layer can consume Gaussian draws here. Remove backward independence too:
+    only the stated whole-model draw law can then certify the bias's update."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "ln", kind=kind)
+    g.loss(g.linear(g.bias(h, "b_post", zero_init=True), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    law = assumptions.GAUSSIAN_INIT_DRAWS.name
+    target = Var("mu", "b_post")
     report, = certificate.check([e])
-    refused = ((), None, "W_up: W_up is not square")
-    assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}
+    absent = ((), None, f"{law} not stated for the whole derivation")
+    assert report.limit["gradient"] == absent
+    assert law not in report.stated and all(law not in ps for _, ps in report.reads.values())
 
+    fallback = "stated " + quote(assumptions.RANDOM_BACKWARD_INDEPENDENCE.name, safe="")
+    lines = [line for line in e.text.split("\n") if not line.startswith(fallback)]
+    token = quote(law, safe="")
+    stated = certificate.rebound(e, lines + ["stated " + token])
+    routed, = certificate.check([stated])
+    assert not routed.limit["forward"][0] and routed.limit["gradient"] == (("b_post",), None, "")
+    assert routed.verdicts[target] == "certified" and law in routed.reads[target][1]
+    dropped = _unstated(stated, {law}, None)
+    assert dropped.limit["gradient"] == absent
+    assert "reads its update as attained" in dropped.verdicts[target]
 
-@cache
-def _adam_report(name: str) -> certificate.Report:
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
-    return certificate.check([e])[0]
+    decided, = certificate.check([certificate.rebound(e, lines + ["stated " + token, f"decided {token} failed"])])
+    assert decided.limit["gradient"] == ((), None, f"{law} listed as decided")
+    assert "reads its update as attained" in decided.verdicts[target]
 
 
 @needs_core
-def test_the_core_refuses_any_backward_row_until_its_lift_is_proved():
-    """No op's init backward call is read through the master theorem (`bwdRefusal`), even where a route has a bound."""
-    report = _adam_report("mlp2_relu")
+@pytest.mark.parametrize("relus", [0, 1, 2])
+def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
+    """Direct feedback and its first ReLU are in class. A second ReLU sees an atom at zero."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.linear(g.linear(g.input("x", g.dim("in")), n, "W_in"), n, "W_h")
+    y = g.norm(h, "scale")
+    for i in range(relus):
+        y = g.act(y, "relu", f"gate{i}")
+    g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    if relus == 2:
+        assert report.limit["forward"] == ((), None, "a relu VJP's argument may have an atom at zero")
+    else:
+        why = "no input-gauge invariance certificate for a map with a fixed positive floor"
+        assert report.limit["forward"] == ((), None, "no op's init forward row is read through the master theorem")
+        assert report.limit["backward"] == ((), None, why)
+        reason = "no op with a matrix or vector parameter has a certified direct-seed cotangent"
+        assert report.limit["gradient"] == ((), None, reason)
+
+
+@needs_core
+@pytest.mark.parametrize("fixed_first", [True, False])
+def test_a_projection_reads_one_whole_feature_row_in_both_passes(fixed_first):
+    """The two sides need not name the same dimension. A fixed digit may be on either side of the growing one."""
+    g = Graph()
+    d = g.dim("source", width=1, base_size=6)
+    w = g.dim("target", width=1, base_size=2)
+    f = g.dim("digit", base_size=3)
+    shape = (f, w) if fixed_first else (w, f)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), d, "start"), "shift")
+    y = g.linear(x, shape, "projection")
+    g.loss(g.linear(g.act(y, "relu", "gate"), g.dim("out"), "read"), CROSS_ENTROPY)
+    derv, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    assert derv.scales["projection"].sigma.get("width") == Fraction(-1, 2)
+    assert report.limit["forward"] == (("projection",), None, "")
+    assert report.limit["gradient"] == (("start", "shift", "projection"), None, "")
     assert report.limit["backward"][:2] == ((), None)
     assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
+    target = Var("sigma", "projection")
+    assert report.verdicts[target] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and _verdict(unavailable, "sigma[projection]") == certificate.UNAVAILABLE
+    if fixed_first:
+        # Keep the unit batch/position axes: digit 0 must not be used as an absent readout coordinate.
+        from tensor_engine.defn import reads, term
+        features = term.features(shape)
+        port = term.Input(term.laid_out(y, features), 0)
+        wire, labels = reads.valued(g.tensors["gate"].producer, term.Defn(term.co("relu", port)), axes=features)
+        vd = ";".join(certificate._size_source(g, certificate._label_size(g, lab)) for lab in labels)
+        lines = _with_fields(e.text.splitlines(), "gate", vt=certificate.token(wire), vd=vd)
+        assert labels[0].dim == f and lines != e.text.splitlines()
+        leading, = certificate.check([certificate.rebound(e, lines)])
+        assert leading.limit == report.limit
+        assert leading.verdicts[target] == "certified"
 
 
 @needs_core
-@pytest.mark.parametrize("name, gradient", [("mlp2_relu", ("W_in", "b_in", "W_h1", "b_h1")), ("mlp3_tanh_nobias", ())])
-def test_the_gradient_route_reads_a_relu_chains_output_gradients_without_random_backward_independence(name, gradient):
-    """The gradient route (`limitOps .gradient`, its row tie `Prog.gradTie`) marks the parameters of a relu chain, not
-    a tanh one's: the update-attainment decision reads the marked output gradients as attained under the Gaussian init
-    draws (`gradNode_route_sound`), so the relu chain's reads drop random backward independence, the tanh's keep it."""
+@pytest.mark.parametrize("packed", [True, False], ids=["unit-digit", "square"])
+@pytest.mark.parametrize("gain", [0.0, 1.0])
+def test_projection_after_a_constant_gain_needs_a_nonzero_start(packed, gain):
+    """The Gaussian substitution must not give W(0·x) a positive mean square, even at the row alone."""
+    g = Graph()
+    s = g.dim("source", width=1, base_size=6)
+    f = g.dim("digit", base_size=1)
+    g.init_laws["mult"] = "const"
+    g.init_constants["mult"] = gain
+    x = g.bias(g.linear(g.input("x", g.dim("in")), s, "start"), "shift")
+    x = g.gain(x, "mult", dims=(s,))
+    y = g.linear(x, (f, s) if packed else s, "projection")
+    z = g.norm(y, "norm", gain=False)
+    g.loss(g.linear(z, g.dim("out"), "read"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    r, = certificate.check([e])
+    law = assumptions.GAUSSIAN_INIT_DRAWS
+    fwd = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+    target = str(e.variables.index(Var("F", "projection")))
+    row, = (i for i, why in enumerate(plants._of(e.text.splitlines(), "why ")) if why.split()[1:3] == ["rule", target])
+    without_bound = _unstated(e, {assumptions.MULTIPLIER_SCALE_BOUNDS.name}, "mult")
+    without_fwd = _unstated(e, fwd, "projection")
+    assert row not in r.rejected and row not in without_bound.rejected
+    if gain == 0:
+        refusal = ((), None, "mult: a constant start needs a known nonzero value")
+        assert r.limit["forward"] == without_bound.limit["forward"] == refusal
+        assert law not in d.stated and law.name not in r.stated
+        assert all(law.name not in premises for _, premises in r.reads.values())
+        assert "linear_init_forward rests on random forward independence" in without_fwd.rejected[row]
+    else:
+        assert r.limit["forward"] == without_bound.limit["forward"] == (("projection",), None, "")
+        assert law in d.stated and law.name in r.stated
+        assert row not in without_fwd.rejected
+        lawless = _unstated(e, {law.name}, None)
+        assert lawless.rejected[row].endswith(f"linear_init_forward rests on {law.name}, not stated")
+
+
+def _rejected_program(g, why):
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    r, = certificate.check([e])
+    law = assumptions.GAUSSIAN_INIT_DRAWS
+    assert law not in d.stated and law.name not in r.stated
+    assert set(r.limit) == {"forward", "backward", "gradient"}
+    for rows, bound, reason in r.limit.values():
+        assert not rows and bound is None and why in reason, r.limit
+    assert all(law.name not in premises for _, premises in r.reads.values())
+    return e
+
+
+def _digit_projection(source, target, digit, *, seq=Mono(), share=False, partial=False, across=False):
+    g = Graph(seq=seq)
+    a = g.dim("a", width=1, base_size=source)
+    b = g.dim("b", width=1, base_size=target)
+    k = g.dim("k", base_size=digit)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), a, "start"), "shift")
+    y = g.linear(x, (k, b), "projection")
+    if share:
+        y = g.linear(y, (k, g.dim("c", width=1, base_size=3)), "other")
+    if partial:
+        y = g.norm(y, "partial", over=(b,), gain=False)
+    if across:
+        over = Reduction.of(g, (Count(g.counts.seq), k, b), "rms", ((1, 2, 3), 4))
+        y = g.norm(y, "rms", over=over, gain=False)
+    g.loss(g.linear(g.act(y, "relu"), g.dim("out"), "read"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("target,share", [(4, False), (2, True)])
+def test_undeclared_digit_does_not_hide_inconsistent_products(target, share):
+    """6 = 4k has no integral solution; 6 = 2k = 3k has no simultaneous solution."""
+    _rejected_program(_digit_projection(6, target, None, share=share), "undeclared fixed digit")
+
+
+@needs_core
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_the_core_compiles_past_a_norm_but_not_to_an_undeclared_different_width(kind):
+    """Equal exponents alone would allow an execution with ff = 4d."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.norm(g.linear(g.input("x", g.dim("in")), d, "start"), "norm", kind=kind)
+    y = g.linear(x, g.dim("ff", width=1), "W_post")
+    g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
+    _rejected_program(g, "undeclared width")
+
+
+@needs_core
+def test_a_partial_reduction_observes_the_fixed_digit():
+    _rejected_program(_digit_projection(6, 2, 3, partial=True), "separately observed fixed digits")
+
+
+@needs_core
+@pytest.mark.parametrize("across", [False, True])
+def test_a_renamed_mixed_ray_cannot_pack_the_projection(across):
+    g = _digit_projection(6, 2, 3, seq=Mono.of(seq=1), across=across)
+    e = _rejected_program(g.along({"width": 1, "seq": 1}), "sequence")
+    assert "axis t" in e.text.splitlines()
+    if across:
+        assert " over=t:2 " in e.text
+
+
+@needs_core
+def test_two_packed_fans_and_several_fixed_digits_share_the_full_width():
+    g = Graph()
+    a = g.dim("a", width=1, base_size=12)
+    b = g.dim("b", width=1, base_size=2)
+    c = g.dim("c", width=1, base_size=4)
+    f = g.dim("f", base_size=2)
+    h = g.dim("h", base_size=3)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), a, "start"), "shift")
+    y = g.linear(x, (h, b, f), "projection")
+    v = g.linear(y, (c, h), "other")
+    g.loss(g.linear(g.act(v, "relu"), g.dim("out"), "read"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    r, = certificate.check([e])
+    assert r.limit["forward"] == (("projection", "other"), None, "")
+    assert r.limit["gradient"] == (("start", "shift", "projection", "other"), None, "")
+    assert d.scales["other"].sigma.get("width") == Fraction(-1, 2)
+    assert r.verdicts[Var("sigma", "other")] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in r.stated
+
+
+@needs_core
+@pytest.mark.parametrize("reuse,reason", [
+    (True, "does not divide"),
+    (False, "unequal total widths need a rectangular program"),
+])
+def test_the_square_tape_requires_consistent_dimensions_and_equal_total_widths(reuse, reason):
+    g = Graph()
+    d = g.dim("d", width=1, base_size=None if reuse else 4)
+    w = d if reuse else g.dim("w", width=1, base_size=3)
+    f = g.dim("factor", base_size=2)
+    x = g.linear(g.input("x", g.dim("in")), d, "start")
+    y = g.linear(x, (f, w), "wide")
+    g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
+    _rejected_program(g, reason)
+
+
+@needs_core
+@pytest.mark.parametrize("name, gradient", [("mlp2_relu", ("W_in", "b_in", "W_h1", "b_h1")),
+                                            ("mlp3_tanh_nobias", ("W_in", "W_h1", "W_h2"))])
+def test_a_gaussian_gate_chain_needs_no_backward_independence_or_homogeneous_logit_gain(name, gradient):
+    """An init mark replaces the gradient premise, not the backward row's feasible-set lift."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
+    report, = certificate.check([e])
+    assert report.limit["gradient"] == (gradient, None, "")
+    assert report.limit["backward"][:2] == ((), None)
+    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
     backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
-    report = _adam_report(name)
-    assert report.limit["gradient"][0] == gradient
-    assert (report.limit["gradient"][2] == "") == bool(gradient)
-    assert any(backward in premises for _, premises in report.reads.values()) != bool(gradient)
+    assert all(backward not in premises for _, premises in report.reads.values())
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and not unavailable.reads
+    for param in gradient:
+        target = Var("mu", param)
+        assert unavailable.verdicts[target] == certificate.UNAVAILABLE
+        assert report.verdicts[target] == "certified"
+        assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+
+
+@needs_core
+@pytest.mark.parametrize("suffix", [True, False])
+def test_a_residual_join_stops_the_rule_tie_but_preserves_the_suffix(suffix):
+    """The join passes a scaled seed to both inputs, not just W_h.
+    A bias after the join reads only the readout rule."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    x = g.linear(g.input("x", g.dim("in")), n, "W_in")
+    joined = g.add(x, g.linear(x, n, "W_h"), "join")
+    y = g.bias(joined, "shift") if suffix else joined
+    g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    point = next(line.split()[1:] for line in e.text.splitlines() if line.startswith("point "))
+    assert d.scales["W_h"].mu.get("width") == Fraction(point[e.variables.index(Var("mu", "W_h"))])
+    if not suffix:
+        assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in report.reads[Var("mu", "W_h")][1]
+        assert report.limit["gradient"] == ((), None, "no eligible init output cotangent is tied to its rules' form")
+        return
+    assert report.limit["gradient"] == (("shift",), None, "")
+    target = Var("mu", "shift")
+    assert d.scales["shift"].mu.get("width") == Fraction(point[e.variables.index(target)])
+    assert report.verdicts[target] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+    assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name not in report.reads[target][1]
+    # Keep the readout's valued contraction, but give its rule no scale increment.
+    mismatch = _with_fields(e.text.splitlines(), "W_out", kind="bias")
+    refused, = certificate.check([certificate.rebound(e, mismatch)])
+    assert refused.limit["gradient"] == ((), None, "no eligible init output cotangent is tied to its rules' form")
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE
 
 
 @needs_core
 def test_the_backward_route_names_its_bounds_rejection():
     """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    _, e = _emitted(SGD)
     report, = certificate.check([e])
     verdict = report.bounds[0].verdict
     assert verdict.startswith("uncertified: ")
@@ -1316,7 +2245,7 @@ def test_the_planted_attention_over_claims_are_the_engines_no_more(graph):
 
 @needs_core
 def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
-    """`Overlap.decide`: attention_block's attend reads its overlap from the graph (P36's shape: rows of a contraction
+    """`Overlap.decide`: attention_block's attend reads its overlap from the graph (rows of a contraction
     of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
     across overlap; a softmax whose carry is undeclared brings the refusal back (two maps renamed to one parameter are refused); a
     lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided."""
@@ -1533,6 +2462,12 @@ def test_without_the_core_nothing_is_certified():
     with mock.patch.object(core, "available", lambda: False):
         report, = certificate.check([emitted])
     assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
+    assert not report.limit
+    with mock.patch.object(core, "available", lambda: False):
+        plain, (block,) = certificate.emit(lambda: derive_for(_digit_projection(6, 2, 3), ADAM))
+    law = assumptions.GAUSSIAN_INIT_DRAWS
+    assert law not in plain.stated
+    assert f"stated {certificate.token(law.name)}" not in block.text.splitlines()
 
 
 def _zero_bias_residual() -> Graph:
@@ -1621,7 +2556,7 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
 @pytest.mark.parametrize(("graph", "relu"), [(lambda: GRAPHS["mlp3_tanh_nobias"](), False),
                                              (lambda: M.mlp(2, biases=False), True)], ids=["tanh3", "relu2"])
 def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, relu):
-    """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
+    """Non-vacuity of `EndToEnd.end_to_end`: the core's witness deciders, sound
     by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
     certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
     `kinkFresh` inspect. Fails, not skips, without the core."""
@@ -1644,15 +2579,6 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
     assert core.passes("\n".join(certificate.overlap_lines(g, frozenset()))) == {}
 
 
-def test_the_training_check_trains_the_readout_bias():
-    """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and the readout bias (`Prog.rbias`, a program
-    parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
-    reply = core.ask("witness\n" + emitted.text).split("\n")
-    assert "compiles true" in reply, reply
-    assert all(line.endswith(" true") for line in reply if line), reply
-
-
 @pytest.mark.parametrize("out, edit, why", [
     # a scalar bias broadcast over the logits: under cross-entropy it never moves, one bias per logit would
     ("b_out", lambda line: line.replace("leaf%201%202%20co", "leaf%200%20co"), "b_out: an op after the readout"),
@@ -1662,7 +2588,7 @@ def test_the_training_check_trains_the_readout_bias():
 def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
     """`compile` trains a readout bias only with one entry per logit, no factor, and the loss reading the bias alone
     (`lossLaw`: one loss input, so never two biases)."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    _, emitted = _emitted(SGD)
     lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
              for line in emitted.text.split("\n")]
     assert lines != emitted.text.split("\n")

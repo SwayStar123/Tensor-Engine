@@ -77,7 +77,8 @@ theorem squareRun_executes {X : GenX.InMap} (hx : GenX.Meas X) (n T : ℕ) :
   · simpa only [if_pos ht, hinput] using (eg_of_lt (Ops.linearT c A x) i).symm
   · simpa only [if_neg ht, hinput] using (eg_of_lt (Ops.linear c A x) i).symm
 
-/-- P71 Lemma 6 at one class has no loss from comparing source and target widths. -/
+/-- The column-difference bound (`BoundedLip.col_seed_lipschitz`) at one class has no loss from comparing source and
+target widths. -/
 theorem squareRun_boundedLip_of_blip {X : GenX.InMap} {T : ℕ} {ℓ β : ℝ} (h : BLip X T ℓ β) (n : ℕ) :
     (squareRun mat tr X n).BoundedLip T ℓ β := by
   refine

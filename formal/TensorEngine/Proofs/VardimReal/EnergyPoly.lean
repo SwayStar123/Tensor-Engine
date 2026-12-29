@@ -7,7 +7,7 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-/-! ### Energy polynomials of p7c (3.1)-(3.3) and the bound (3.16) -/
+/-! ### Energy polynomials and their growth bound -/
 
 /-- Nonnegative coefficients. -/
 def NonnegCoeffs (p : ℝ[X]) : Prop :=
@@ -63,7 +63,7 @@ def cumEnergy : ℕ → ℝ[X]
   | 0 => 0
   | k + 1 => cumEnergy k + energyOf b ℓ isVec R (cumEnergy k) k
 
-/-- The energy polynomial `E_k` of p7c (3.1)-(3.3). -/
+/-- The energy polynomial `E_k`. -/
 def energy (k : ℕ) : ℝ[X] :=
   energyOf b ℓ isVec R (cumEnergy b ℓ isVec R k) k
 
@@ -86,7 +86,7 @@ theorem energyOf_spec (hb : 0 ≤ b k) (hℓ : 0 ≤ ℓ k) {c : ℝ[X]}
     omega
   · exact ⟨hx, hxd.trans (Nat.le_succ k)⟩
 
-/-- Nonnegative coefficients and degree bounds for the energies, p7c (3.16). -/
+/-- Nonnegative coefficients and degree bounds for the energies. -/
 theorem energy_spec (hb : ∀ k, 0 ≤ b k) (hℓ : ∀ k, 0 ≤ ℓ k) (k : ℕ) :
     NonnegCoeffs (energy b ℓ isVec R k) ∧ (energy b ℓ isVec R k).natDegree ≤ k + 1 := by
   have hcum : ∀ k, NonnegCoeffs (cumEnergy b ℓ isVec R k) ∧
@@ -99,7 +99,7 @@ theorem energy_spec (hb : ∀ k, 0 ≤ b k) (hℓ : ∀ k, 0 ≤ ℓ k) (k : ℕ
       exact ⟨ih.1.add h1, (natDegree_add_le _ _).trans (max_le (ih.2.trans (Nat.le_succ k)) h2)⟩
   exact energyOf_spec (hb k) (hℓ k) (hcum k).1 (hcum k).2
 
-/-- p7c (3.16): `E_k(t) ≤ E_k(1) (1+t)^(k+1)` for `t ≥ 0`. -/
+/-- `E_k(t) ≤ E_k(1) (1+t)^(k+1)` for `t ≥ 0`. -/
 theorem energy_le (hb : ∀ k, 0 ≤ b k) (hℓ : ∀ k, 0 ≤ ℓ k) (k : ℕ) {t : ℝ}
     (ht : 0 ≤ t) : (energy b ℓ isVec R k).eval t ≤
       (energy b ℓ isVec R k).eval 1 * (1 + t) ^ (k + 1) :=

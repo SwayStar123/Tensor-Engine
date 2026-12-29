@@ -1,4 +1,4 @@
-/- The heat-flow proof of the Gaussian product inequality (4.5), smooth case (P76 §4).
+/- The heat-flow proof of the Gaussian product inequality, smooth case.
 
    For T ~ N(0, R) with R_ii = 1, R ⪯ 2I, and g_i of class C² with g_i ≥ m > 0 and g_i, g_i', g_i'' bounded,
    F(t) = E Π_i √V_i(t, T_i), V_i(t, y) = E g_i(√t y + √(1−t) N), satisfies F' = ½ E[Π_i √V_i · αᵀ(R − 2I)α] ≤ 0 with

@@ -1,9 +1,9 @@
-/- The deterministic core of P51 Theorem 1A (the P51 depth-uniform sandwich
-   argument §2.3; constants as refereed): on the event of
-   Lemma 3 for the forward table (‖T s‖ ≤ (√ρ + 2√x) ‖s‖ on the forward span S) and for the fresh transpose table Ξ
-   (its complement part ‖P_S^⊥ Ξ c‖² within (4√x + 4x) ‖c‖² of (1 - q) ‖c‖², 0 ≤ q ≤ x; P51's q = dim S / d, a
-   free real here), a transposed output y = Tᵀδ that Lemma 2 writes as p + P_S^⊥ Ξ c (p ∈ S, ‖c‖ = ‖δ‖) has
-   (1 - 5x - 4√x) ‖δ‖² ≤ ‖y‖² ≤ (1 + ρ + 4 (1 + √ρ) √x + 8x) ‖δ‖². Dividing by d: R = ‖y‖² / d, ρ Q = ‖δ‖² / d. -/
+/- The deterministic core of the depth-uniform transpose sandwich (`event_program`): on the event of
+   the Gram concentration (`gram_tail`) for the forward table (‖T s‖ ≤ (√ρ + 2√x) ‖s‖ on the forward span S) and for the
+   fresh transpose table Ξ (its complement part ‖P_S^⊥ Ξ c‖² within (4√x + 4x) ‖c‖² of (1 - q) ‖c‖², 0 ≤ q ≤ x;
+   q = dim S / d in the program, a free real here), a transposed output y = Tᵀδ that adaptive conditioning
+   (`gvar_bwd_eq`) writes as p + P_S^⊥ Ξ c (p ∈ S, ‖c‖ = ‖δ‖) has (1 - 5x - 4√x) ‖δ‖² ≤ ‖y‖² ≤
+   (1 + ρ + 4 (1 + √ρ) √x + 8x) ‖δ‖². Dividing by d: R = ‖y‖² / d, ρ Q = ‖δ‖² / d. -/
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Analysis.SpecialFunctions.Sqrt
 
@@ -27,8 +27,8 @@ theorem event_band {ρ x q Δ P V : ℝ} (hq0 : 0 ≤ q) (hqx : q ≤ x) (hΔ : 
   · nlinarith [mul_le_mul_of_nonneg_right hqx hΔ]
   · nlinarith [mul_nonneg hq0 hΔ]
 
-/-- **Theorem 1A's deterministic core.** T the matrix, S the span of its forward inputs, y its transposed output on δ
-(⟪s, y⟫ = ⟪T s, δ⟫ on S), Ξ the fresh transpose table, Pc its projection off S (P_S^⊥), x = t / d. -/
+/-- **The transpose sandwich's deterministic core.** T the matrix, S the span of its forward inputs, y its transposed
+output on δ (⟪s, y⟫ = ⟪T s, δ⟫ on S), Ξ the fresh transpose table, Pc its projection off S (P_S^⊥), x = t / d. -/
 theorem event_core (S : Submodule ℝ F) (T : F →ₗ[ℝ] G) (Ξ : K →ₗ[ℝ] F) (Pc : F →ₗ[ℝ] F)
     (δ : G) (y p : F) (c : K) (ρ x q : ℝ) (hρ : 0 ≤ ρ) (hx : 0 ≤ x) (hq0 : 0 ≤ q) (hqx : q ≤ x)
     (hadj : ∀ s ∈ S, ⟪s, y⟫ = ⟪T s, δ⟫)
@@ -65,7 +65,8 @@ theorem event_core (S : Submodule ℝ F) (T : F →ₗ[ℝ] G) (Ξ : K →ₗ[�
   rw [hsplit]
   exact event_band hq0 hqx (sq_nonneg _) (sq_nonneg _) hp2 hg
 
-/-- Condition (1.3) with constant 64 (P51 has 1024; any constant ≥ 64 works): x ≤ ε²/(64 (1 + ρ)) makes both errors at most ε. -/
+/-- The smallness condition with constant 64 (any constant ≥ 64 works): x ≤ ε²/(64 (1 + ρ)) makes both errors at most
+    ε. -/
 theorem event_errors_le (ρ x ε : ℝ) (hρ : 0 ≤ ρ) (hx : 0 ≤ x) (hε : 0 < ε) (hε1 : ε ≤ 1)
     (hn : x ≤ ε ^ 2 / (64 * (1 + ρ))) :
     5 * x + 4 * √x ≤ ε ∧ 4 * (1 + √ρ) * √x + 8 * x ≤ ε := by
@@ -88,7 +89,7 @@ theorem event_errors_le (ρ x ε : ℝ) (hρ : 0 ≤ ρ) (hx : 0 ≤ x) (hε : 0
   constructor <;> nlinarith [sq_nonneg ε]
 
 /-- `event_core`'s hypotheses are jointly satisfiable (q a free real, not dim S / d = 1/2): in F = ℝ²,
-S = span e₀, ρ = 1, x = q = 1/2500 (condition (1.3) at ε = 1), T = ⟪e₀, ·⟫, Pc the projection on e₁ and
+S = span e₀, ρ = 1, x = q = 1/2500 (the smallness condition at ε = 1), T = ⟪e₀, ·⟫, Pc the projection on e₁ and
 Ξ c = √(1 - x) c e₁, the hypotheses hold at δ = c = 1 with y = e₀ + √(1 - x) e₁: both the forward part p = e₀ and the fresh part Pc (Ξ c)
 are nonzero. -/
 theorem event_core_witness :

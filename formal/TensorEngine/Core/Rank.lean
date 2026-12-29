@@ -24,9 +24,13 @@ def Cap.str : Cap → String
   | .exact => "exact"
   | .mono e => e.toStr
 
+/-- Dot product with the ray's growth rates, zero on axes held fixed. -/
+def rate (weights e : Exp) : Rat :=
+  e.foldl (fun s (a, p) => s + p * weights.get a) 0
+
 /-- A monomial's exponent on the ray of rates `weights`, under the key `axis` (`rulecheck_fields.Along`). -/
 def along (weights : Exp) (axis : String) (e : Exp) : Exp :=
-  Exp.build [axis] fun _ => e.foldl (fun s (a, p) => s + p * weights.get a) 0
+  Exp.build [axis] fun _ => rate weights e
 
 /-- The rank entry a replay on that ray reads for a mono cap; none: no entry (`withRanks` never asks for an exact
     rank's). -/

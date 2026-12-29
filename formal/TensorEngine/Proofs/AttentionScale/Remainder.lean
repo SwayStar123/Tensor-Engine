@@ -1,5 +1,5 @@
-/- p36 B1 (9) on the executed ops: at scores s0 + z the executed attention output differs from its linearisation
-   `attend w v + attend (causalSoftmaxBackRow t0 s0 z) v` (w = causalSoftmaxRow t0 s0) by at most
+/- The attention remainder bound on the executed ops: at scores s0 + z the executed attention output differs from its
+   linearisation `attend w v + attend (causalSoftmaxBackRow t0 s0 z) v` (w = causalSoftmaxRow t0 s0) by at most
    2 e^{2M} M² Σ_s w_s |v_s|, M bounding |z| on the attended keys. Proof: the output weights are w_s ψ_s(1),
    ψ_s(t) = e^{t z_s} / Σ_r w_r e^{t z_r}, and |ψ_s''| ≤ 4 M² e^{2M} on [0, 1]; integrate twice. -/
 import Mathlib.Analysis.Calculus.MeanValue
@@ -183,9 +183,9 @@ lemma causalSoftmaxRow_tilt {T : ℕ} (t0 : Fin T) (s0 z : Fin T → ℝ) (k : F
   rw [hL, tiltRatio, hD, causalSoftmaxRow_expW t0 s0 z k, h1, one_mul]
   field_simp
 
-/-- **p36 B1 (9) on the executed ops.** If `|z_k| ≤ M` on the attended keys `k ≤ t0`, the executed output at scores
-    `s0 + z` is within `2 e^{2M} M² Σ_k w_k |v_k|` of its linearisation `attend w v + attend (back z) v`,
-    `w = causalSoftmaxRow t0 s0`, `back = causalSoftmaxBackRow t0 s0`. -/
+/-- **The attention remainder bound on the executed ops.** If `|z_k| ≤ M` on the attended keys `k ≤ t0`, the executed
+    output at scores `s0 + z` is within `2 e^{2M} M² Σ_k w_k |v_k|` of its linearisation
+    `attend w v + attend (back z) v`, `w = causalSoftmaxRow t0 s0`, `back = causalSoftmaxBackRow t0 s0`. -/
 theorem attend_softmax_remainder {T : ℕ} (t0 : Fin T) (s0 z v : Fin T → ℝ) {M : ℝ}
     (hz : ∀ k, k ≤ t0 → |z k| ≤ M) :
     |attend (causalSoftmaxRow t0 (fun k => s0 k + z k)) v - attend (causalSoftmaxRow t0 s0) v

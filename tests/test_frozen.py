@@ -222,7 +222,7 @@ def test_pretrained_with_another_optimizer():
 
 
 def test_stream_change_is_maximised_before_the_block_that_reads_it():
-    """docs/findings.md 2026-10-02: in the unrolled order the earlier blocks' updates come before the init scales of
+    """In the unrolled order the earlier blocks' updates come before the init scales of
     the ops reading the stream. With a frozen embedding, upstream-first inside the representative block gave A its
     CLT init n^-1/2 (only the first block's input does not move), capping the stream's change at n^-1/2 (a lazy
     stack; logits n^-1/2 with a pretrained head). Maximising the stream's change first gives every A n^-1, B lr 1:

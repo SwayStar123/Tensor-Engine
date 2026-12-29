@@ -1,5 +1,5 @@
-/- Normalised-stream transport at α = 1 with the branch normalised by `rmsnorm ε_B` (gpt-6-pro p27, Theorem 8,
-   deterministic part), on the executed op: each block is `DepthRay.ngptBlock` = `Ops.normResidual`
+/- Normalised-stream transport at α = 1 with the branch normalised by `rmsnorm ε_B` (deterministic
+   part), on the executed op: each block is `DepthRay.ngptBlock` = `Ops.normResidual`
    (`torch_ops.normalized_residual`, stream eps ε ∈ [0, 1/4]) of the stream with the branch through `rmsnorm ε_B`.
 
    Verifies the transport part of `NORMALIZED_STREAM_TRANSPORT` for the engine's α = 1 rows (|factor·step| ≤ A/L, the
@@ -8,9 +8,10 @@
    K_l the branch's Lipschitz constant and Λ_l = min(1/√ε_B, 2/max(r(F x_l), r(F y_l))), r = √(ms + ε_B), the branch
    normaliser's local constant at the realised states (`ngpt_transport_local`). This is free of width and depth given
    the realised average of K_l Λ_l is O(1): the Lipschitz constant times the local normaliser constant, the quantity
-   the assumption's average clause bounds (the unproved probabilistic part, p27 (5.2)). The
-   global floor Λ_l ≤ 1/√ε_B (Theorem 8's proof, Λ = 1/ρ) is a corollary but vacuous at the executed ε_B = 1e-12.
-   The bound is metric (no Jacobians), so it covers ReLU branches; no lower bound on the raw branch RMS is assumed. -/
+   the assumption's average clause bounds (the unproved probabilistic part). The
+   global floor Λ_l ≤ 1/√ε_B (Λ = 1/ρ with ρ = √ε_B the smallest normaliser) is a corollary but vacuous at the executed
+   ε_B = 1e-12. The bound is metric (no Jacobians), so it covers ReLU branches; no lower bound on the raw branch RMS is
+   assumed. -/
 import TensorEngine.Proofs.DepthRay.Sphere
 
 open Finset
@@ -175,11 +176,11 @@ lemma stream_window {eps epsB factor : ℝ} (step : ℕ → Fin n → ℝ) (F : 
       rw [stream_window step F x0 j k]
       rfl
 
-/-- **α = 1 transport, local form (p27 Thm 8, deterministic part)**: with |factor·step| ≤ A/L, L ≥ 32A, stream
+/-- **α = 1 transport, local form (deterministic part)**: with |factor·step| ≤ A/L, L ≥ 32A, stream
     ε ∈ [0, 1/4], ε_B > 0, K_l-Lipschitz branches and starts in `SInv ε d0` with d0 + 4A/L ≤ 1/8, two streams' distance
     grows from block j to block m by at most exp(4(d0 + 4A/L) + (A/L) Σ_{j ≤ l < m} (17 + K_l Λ_l)), Λ_l = `branchLam`
     at the realised branch outputs. Free of width and depth given the realised average of K_l Λ_l is O(1) (the
-    unproved probabilistic part, p27 (5.2)). Verifies `NORMALIZED_STREAM_TRANSPORT`'s transport bound at α = 1. -/
+    unproved probabilistic part). Verifies `NORMALIZED_STREAM_TRANSPORT`'s transport bound at α = 1. -/
 theorem ngpt_transport_local {L : ℕ} {eps epsB factor A d0 : ℝ} {step : ℕ → Fin n → ℝ}
     {F : ℕ → (Fin n → ℝ) → Fin n → ℝ} {K : ℕ → ℝ} {x0 y0 : Fin n → ℝ} (heps : 0 ≤ eps) (heps' : eps ≤ 1 / 4)
     (hepsB : 0 < epsB) (hA : 0 ≤ A) (hL : 32 * A ≤ L) (hd0 : 0 ≤ d0) (hd : d0 + 4 * (A / L) ≤ 1 / 8)
@@ -212,7 +213,7 @@ theorem ngpt_transport_local {L : ℕ} {eps epsB factor A d0 : ℝ} {step : ℕ 
   rw [sum_Ico_eq_sum_range, Nat.add_sub_cancel_left]
   linarith
 
-/-- The global floor (Theorem 8's Λ = 1/ρ): the same with K_l/√ε_B in place of K_l Λ_l. Vacuous at the executed
+/-- The global floor (Λ = 1/ρ, ρ = √ε_B): the same with K_l/√ε_B in place of K_l Λ_l. Vacuous at the executed
     ε_B = 1e-12 unless K_l ≲ √ε_B. -/
 theorem ngpt_transport_floor {L : ℕ} {eps epsB factor A d0 : ℝ} {step : ℕ → Fin n → ℝ}
     {F : ℕ → (Fin n → ℝ) → Fin n → ℝ} {K : ℕ → ℝ} {x0 y0 : Fin n → ℝ} (heps : 0 ≤ eps) (heps' : eps ≤ 1 / 4)
@@ -241,7 +242,8 @@ theorem ngpt_transport_floor {L : ℕ} {eps epsB factor A d0 : ℝ} {step : ℕ 
 open TensorEngine.Rules.TrainedDeep (OpG)
 
 /-- **The local transport bound for the executed nGPT MLP** W_b relu(W_a x) (`prenorm_mlp_stack(stream="normalized")`)
-    with RMS operator envelopes aA_l, aB_l: K_l = aB_l aA_l (p27 (5.1) with M_ℓ's 1/ρ replaced by the realised Λ_l). -/
+    with RMS operator envelopes aA_l, aB_l: K_l = aB_l aA_l (the branch's Lipschitz constant, with the
+    global floor 1/ρ replaced by the realised Λ_l). -/
 theorem ngpt_mlp_transport_local {m L : ℕ} {ka kb eps epsB factor A d0 : ℝ} {step : ℕ → Fin n → ℝ}
     {Wa : ℕ → Fin m → Fin n → ℝ} {Wb : ℕ → Fin n → Fin m → ℝ} {aA aB : ℕ → ℝ} {x0 y0 : Fin n → ℝ}
     (haA : ∀ l < L, 0 ≤ aA l) (haB : ∀ l < L, 0 ≤ aB l) (hWa : ∀ l < L, OpG ka (Wa l) (aA l))

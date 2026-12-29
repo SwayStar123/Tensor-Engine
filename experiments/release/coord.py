@@ -341,11 +341,11 @@ def family_refusal(atoms_by_factors, widths) -> str | None:
 
 
 def mix_atoms(reached) -> dict | str:
-    """A one-gap mix's null family (`crossover.PATH_MIX`; p37 Theorems 8, 12): {"rate": p (leading − dropped),
-    "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover read
-    s_k = 1 or 2 times (a path reads each at most once), every subset of them, as multisets (the constant: no factor).
-    An atom is f = r^lead prod_k (1 + beta_k u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate on its
-    own (`low_side` adds lead = power e). Equal factors are combined first: per distinct factor, how many of its
+    """A one-gap mix's null family (`crossover.PATH_MIX`; `experiments.path_mix_null_checks`): {"rate": p (leading −
+    dropped), "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover
+    read s_k = 1 or 2 times (a path reads each at most once), every subset of them, as multisets (the constant: no
+    factor). An atom is f = r^lead prod_k (1 + beta_k u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate
+    on its own (`low_side` adds lead = power e). Equal factors are combined first: per distinct factor, how many of its
     copies are read once and twice. Why the family is refused instead (a string): a reaching crossover's ratio is
     unknown, an atom reading every reach has more than MAX_FACTORS factors (`polar_support` could not halve each
     beta once within SUPPORT_SPLITS), or its grid columns, counted before any is built (`family_refusal`, at the
@@ -443,7 +443,7 @@ def _wedge_nearest(centre, cov, low, high) -> np.ndarray:
 
 
 def two_cone_distance(centre, cov, generators) -> np.ndarray:
-    """p37's T± per seed: min(d²(centre, K), d²(−centre, K)) (`cone_distance`)."""
+    """The two-cone statistic T± per seed: min(d²(centre, K), d²(−centre, K)) (`cone_distance`)."""
     centre = np.asarray(centre, dtype=float)
     return np.minimum(cone_distance(centre, cov, generators)[0], cone_distance(-centre, cov, generators)[0])
 
@@ -472,7 +472,7 @@ def _float_above(value) -> float:
 
 def polar_support(c, fit, budget, limit) -> tuple[Fraction, bool]:
     """(a certified upper bound (a Fraction) on max c·f / f_W over ``fit``'s atoms and their betas, each in [0, its
-    bound] (p37 (24)), c per width as Fractions, for the stated family: rate, exponents, lead and ratios exact, u and
+    bound], c per width as Fractions, for the stated family: rate, exponents, lead and ratios exact, u and
     each bound in outward interval arithmetic (mpmath.iv; beta up to the bound's upper end). Branch and bound on each
     atom's box of betas: a term c_w (r_w / r_W)^lead prod_k ((1 + beta_k u_w) / (1 + beta_k u_W))^(s_k) multiplies
     positive factors each monotone in its own beta, so on a box it lies in the product of their end hulls, and a Taylor
@@ -837,12 +837,13 @@ def law_arguments(fit) -> tuple[Fraction, list[Fraction]]:
 def lack_of_fit(fit, level) -> Record:
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects", "D2_undetermined"} of ``fit``'s lack-of-fit test at ``level``
     (threshold `lack_of_fit_threshold` at p). An exact law: Hotelling's T², decided by `exact_hotelling`'s certified
-    lower bound against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K), d²(−Z̄, K)) (Theorem 9),
+    lower bound against `certified_threshold`. A mix: the two-cone T± = n min(d²(Z̄, K), d²(−Z̄, K)),
     rejected only on a certified lower bound past `certified_threshold`. Levels: `claims.CERTIFIED_REJECTION_LEVEL`, an
     exact law's `claims.EXACT_LAW_LEVEL`, given `assumptions.GAUSSIAN_GATE_SEEDS`. T± against the certified outer
     wedge K⁺ ⊇ K (`outer_section`; at most K's T±, floats) within the threshold passes ("numerical"), where its float
     covariance is well conditioned (else the screen is skipped): so a failure, a certificate run out included, needs
-    K's T± past the threshold, level ≤ α (Theorem 9) up to the screen's rounding and a skipped screen; else each
+    K's T± past the threshold, level ≤ α (the two-cone level bound)
+    up to the screen's rounding and a skipped screen; else each
     side's `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction) ("certified
     lower bound", their smaller); no certified rejection passes where each certificate decided (`family_slopes`) and
     is undetermined where one ran out undecided."""

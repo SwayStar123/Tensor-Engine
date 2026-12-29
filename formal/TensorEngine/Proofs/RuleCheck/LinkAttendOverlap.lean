@@ -20,7 +20,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
     on the executed ops: queries, keys and values `W_q h`, `W_k h`, `W_v h` of one input `h` (query row of squared
     norm `d`), the scores of row `t0` by `contract` (factor `c`) on base scores `s0`, `causalSoftmaxRow`, `attend`.
     Premises:
-    `attention_exact_moment_dominated`'s (Theorem A's moments, scores within `M ≤ M₀` on the attended keys for every
+    `attention_exact_moment_dominated`'s (linearised moments, scores within `M ≤ M₀` on the attended keys for every
     draw, `M⁴ √P ≤ K (m + λP)`), the overlap read `P ≤ C (N^(2e) + N^-keys)` (`hP`; the `1/T` part is the floor
     `P ≥ Σ w² ≥ 1/T` of normed inputs), `λ ≤ L` (`hL`), and the values' common part `m N^eff ≤ Km` (`hcommon`, the
     value-independence count capped by the lookup collision), with `w = causalSoftmaxRow t0 s0`, `m = wᵀCw`, `P = wᵀ(C∘C)w`,

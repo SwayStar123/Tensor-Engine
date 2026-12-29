@@ -1416,7 +1416,7 @@ def _exact_rank_unit(queries: dict) -> None:
         for channel in ("shared", "local"):
             queries.update(_direct_query(graph, "linear", "delta", [Mono.of(width=Fraction(-1, 4))], dxs=[None],
                                          p=scales, assumptions=a, channel=channel))
-    # its zero-init forward at a grown part, flat: the selected rows' gains (`defn.matrix._forward_gains`, #336)
+    # its zero-init forward at a grown part, flat: the selected rows' gains (`defn.matrix._forward_gains`)
     queries.update(_direct_query(graph, "linear", "forward", [Mono.of(width=Fraction(-1, 4))],
                                  p=rules.ParamScales(None, None, Mono()), assumptions=Assumptions(update_alignment="flat")))
 

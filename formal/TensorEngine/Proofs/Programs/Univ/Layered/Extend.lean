@@ -1,4 +1,4 @@
-/- From smooth to pseudo-Lipschitz tests (task 41), abstractly. Suppose the row averages of every C³ compactly supported
+/- From smooth to pseudo-Lipschitz tests, abstractly. Suppose the row averages of every C³ compactly supported
    test converge in probability to the integral of the test against the limit law (the law of `Zlim` under ρ, all
    moments finite), and the row moments (1/n) Σ_i (1 + ‖row_i‖)^q are bounded in probability for every q. Then every
    pseudo-Lipschitz test (every degree) converges to its integral against the limit law. Route: the smooth cutoff

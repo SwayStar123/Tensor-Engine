@@ -657,7 +657,7 @@ def test_symmetric_pairs_need_copies_and_equal_right_slices():
 def test_no_zoo_model_has_a_symmetric_saddle_for_lint_to_report(model):
     """`lint`'s seeded stage finds nothing in any zoo graph: a pair needs a computed copy axis indexing both factors,
     the right one starting equal along it, and the IR expresses equal slices only through `expand` and zero init
-    (an init override marking slices equal is open in `todo.md`). The finding has no real-model trigger yet."""
+    (an init override marking slices equal is open). The finding has no real-model trigger yet."""
     d = derive_for(MODEL_ZOO[model](), SGD)
     assert _seeded(d, SGD, parameterize(d, SGD)) == []
 

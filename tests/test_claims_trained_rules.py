@@ -11,7 +11,7 @@ shipped Adam (`EngineOptimizer`) with the parameterization the engine derives (`
     independent of W) it does not; for the square hidden layer both coincide;
   * the base point's forward claim (rows of W0 independent of the layer's input) holds at init and FAILS at a grown
     base point: the readout applied to the activations with the TRAINED biases is O(1) (width^0) while at init it is
-    width^-1/2 (the engine finding recorded in the report).
+    width^-1/2.
 """
 from __future__ import annotations
 

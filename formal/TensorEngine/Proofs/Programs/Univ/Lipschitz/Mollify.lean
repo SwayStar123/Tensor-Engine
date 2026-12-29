@@ -1,4 +1,4 @@
-/- Universality for Lipschitz nonlinearities (task 41, a2), step 1: mollification. `exists_polySmooth_close`: a
+/- Universality for Lipschitz nonlinearities, step 1: mollification. `exists_polySmooth_close`: a
    Lipschitz function of k variables is within δ, uniformly on ℝ^k, of a PolySmooth function (convolution with a
    normalised smooth bump of radius δ / (|L| + 1)). Every iterated derivative of the convolution of a compactly
    supported C^∞ kernel with a function of polynomial growth is polynomially bounded (`convolution_iteratedFDeriv_le`,

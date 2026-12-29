@@ -28,14 +28,16 @@ theorem nongaussian_empirical_cvI (hs : SmoothPrefix P.encoded K)
   transport_of_tests (fun n ω => P.rows K (θ n ω) (X n ω)) (ketRow_coordPL P K c₀)
     hI (fun _ hf => readout_cvI P E hs hf hI hX hθ) hq
 
-/-- Setup 2.6.4 empirical convergence in probability, P73 (6)–(7) and [TP4b:1073-1090,1219-1239]. -/
+/-- Setup 2.6.4 empirical convergence in probability, by the transport tests of `Transport.lean` and
+[TP4b:1073-1090,1219-1239]. -/
 theorem nongaussian_empirical_probability (hs : SmoothPrefix P.encoded K)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (c₀ a)) {q : ℝ} (hq : 1 ≤ q) :
     TransportConvergence ProbRate μ (fun n ω => empiricalKetDistance P K q c₀ (θ n ω) (X n ω)) :=
   nongaussian_empirical_cvI P E K hs rateIdeal_probRate hX hθ hq
 
-/-- Setup 2.6.4 empirical convergence completely, P73 (6)–(7) and [TP4b:1073-1090,1219-1239]. -/
+/-- Setup 2.6.4 empirical convergence completely, by the transport tests of `Transport.lean` and
+[TP4b:1073-1090,1219-1239]. -/
 theorem nongaussian_empirical_complete (hs : SmoothPrefix P.encoded K)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : ∀ a, CvI SummableRate μ (fun n ω => θ n ω a) (c₀ a)) {q : ℝ} (hq : 1 ≤ q) :
@@ -44,7 +46,7 @@ theorem nongaussian_empirical_complete (hs : SmoothPrefix P.encoded K)
 
 end WidthLaws
 
-/-- Empirical convergence on the original Setup 2.6.4 space, P73 E1 and [TP4b:1219-1239]. -/
+/-- Empirical convergence on the original Setup 2.6.4 space, extending [TP4b:1219-1239]. -/
 theorem nongaussian_empirical_ae_readout (hs : SmoothPrefix P.encoded K)
     {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
     {X : ∀ n, S → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n))

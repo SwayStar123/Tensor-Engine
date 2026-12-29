@@ -80,7 +80,7 @@ lemma targets_eq (n : PosProfile C) : W.targets n = (W.tree.monomial U n, 1) :=
   Prod.ext ((W.tree.monomial_eq U n).symm)
     (centre_one _ _ _ (sqrt_pos.mpr (zero_lt_one.trans_le (onePower n W.tree.derive))))
 
-/-- All independent draws in the Lemma 0 execution. -/
+/-- All independent draws in the scale-free chain execution (`run`). -/
 def trial (n : PosProfile C) :=
   (W.block.draws n W.source).pair (pathDraw (W.terminal n) (W.widths n) true)
 

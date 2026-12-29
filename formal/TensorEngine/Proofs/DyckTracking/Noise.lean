@@ -39,13 +39,16 @@ lemma focus_energy (x : Sample U K R k) (p : ℕ) :
     emp x outC (energy U outC p) = (width x.i outC : ℝ)⁻¹ * ∑ j, (1+‖focus x j‖)^p :=
   winAvg_eq (le_outerWidth _ _) _
 
-lemma on_fiber (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
-    (hr : Reads U outC f) (z : Row (Width x.i.val)) (j : Fin (width x.i outC)) :
-    f (rows (push x z) (Fin.castLE (le_outerWidth _ outC) j)) =
-      conditional x t f j ((projStd (proj x t) *ᵥ trim (le_outerWidth _ _) z) j) := by
-  erw [active_link ht ha hk x z j]
-  unfold conditional focus rowScale
-  rw [(ht.read (thetaHat x)).mask,projStd_row_scale ((h j).trans_lt (by norm_num)),mul_assoc]
+/-- The active row evaluated against an output-class test sees only the
+masked history and the standardized residual of the fresh column. -/
+lemma standardized_row (j : Fin (width x.i outC)) (e : Row (width x.i outC))
+    {P : Matrix (Fin (width x.i outC)) (Fin (width x.i outC)) ℝ}
+    (hlev : P j j < 1) (hr : Reads U outC f) {m : Row k → ℝ} (hm : Reads U outC m) (s : ℝ) :
+    f (append (rows x (Fin.castLE (le_outerWidth _ outC) j))
+      (m (rows x (Fin.castLE (le_outerWidth _ outC) j)) + s * ((1 - P) *ᵥ e) j)) =
+      f (append (focus x j) (m (focus x j) + s * √(1 - P j j) * ((projStd P *ᵥ e) j))) := by
+  unfold focus
+  rw [hm.mask, projStd_row_scale hlev, mul_assoc]
   apply hr
   intro l
   cases l using Fin.lastCases with
@@ -54,6 +57,15 @@ lemma on_fiber (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, 
     intro hi
     change U.skeleton.outputClass i = outC at hi
     simp [append,VarDim.Program.mask,hi]
+
+lemma on_fiber (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
+    (hr : Reads U outC f) (z : Row (Width x.i.val)) (j : Fin (width x.i outC)) :
+    f (rows (push x z) (Fin.castLE (le_outerWidth _ outC) j)) =
+      conditional x t f j ((projStd (proj x t) *ᵥ trim (le_outerWidth _ _) z) j) := by
+  erw [active_link ht ha hk x z j]
+  exact standardized_row j (trim (le_outerWidth _ _) z) ((h j).trans_lt (by norm_num)) hr
+    (m := fun u => slopeHat x t * feature U k t (thetaHat x) u)
+    (fun u v huv => congrArg (slopeHat x t * ·) (ht.read (thetaHat x) u v huv)) (scaleHat x)
 
 lemma centered_fiber (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
     (hr : Reads U outC f) (z : Row (Width x.i.val)) :

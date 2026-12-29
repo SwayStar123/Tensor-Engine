@@ -50,7 +50,7 @@ def seed_attained(graph, t) -> Passed:
     """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: a traced value's one, and
     cross-entropy's p - onehot over more than one class, its keys where it reads keys (`loss_key_count`: a count not
     capped at one that does not grow, as `solve._auxiliary_loss_premises` reads it), else its dims; mse's vanishes as
-    the output nears its target (P452 Ex Z), an undeclared or supplied law's is not known."""
+    the output nears its target, an undeclared or supplied law's is not known."""
     from .graph import Dim
     from .primitives.base import loss_key_count, pairwise_contractions     # cycle: primitives import objectives
     law = graph.objectives[t].law

@@ -28,7 +28,7 @@ def momentFreeRowModel (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ) :
   law_prob _ := inferInstance
   noise_prob := inferInstance
 
-/-- The executed G-vars of a Borel program with the limit row law μ_K of P76 (2.4). -/
+/-- The executed G-vars of a Borel program with the limit row law μ_K (`limLaw`). -/
 def measurableRowModel {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} (hφ : ∀ k, Measurable (φ k)) (K : ℕ) :
     RowModel (fun n => Idx M n → ℝ) (Fin K → ℝ) id K where
   law := matsLaw M

@@ -594,8 +594,8 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     return g
 
 
-# the largest miss the inconsistent declaration must show beyond: master's band, measured, not derived (the derived
-# misses, the read's and W_out's gradient's, are gated below)
+# the largest miss the inconsistent declaration must show beyond: the band accepted before, measured, not derived (the
+# derived misses, the read's and W_out's gradient's, are gated below)
 # The parameter gradients' mean over the T uses of init gradients that are incoherent across positions (gradient scale
 # init) is one use's / sqrt(T); the engine's exponent is the aligned reading, one use's (`rules.param_activation`).
 # Along width with the sequence tied to it (T = 16 x ratio^e): the values and gates of inputs of their own and an input
@@ -1627,7 +1627,7 @@ def _ids_graph(own_values: bool, zero: tuple = ()) -> Graph:
 
 @pytest.mark.parametrize("own_values", [False, True])
 def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_values):
-    """P52: ids of a fixed vocabulary have direction overlap f = pi + (1 - pi) / d >= pi, so the memory's mean square
+    """Ids of a fixed vocabulary have direction overlap f = pi + (1 - pi) / d >= pi, so the memory's mean square
     grows as its count's square (coherent), not the CLT count; values of ids of their own are independent of the
     scores but share their vocabulary's mean (no flip cancels it): coherent too, as executed past the crossover
     (`test_conformance`). The read over the values grows as seq."""
@@ -1646,7 +1646,7 @@ def test_a_memory_of_zero_keys_shares_no_mean():
 
 @pytest.mark.parametrize("own_values", [False, True])
 def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_values):
-    """`TRAINED_MEMORY` (P53: no universal trained alignment): stated where the memory grows, not over a fixed one,
+    """`TRAINED_MEMORY` (no universal trained alignment holds): stated where the memory grows, not over a fixed one,
     where its aligned and CLT readings agree in exponent. Stating it leaves the exponents: the read's one-step change
     gains the memory's whole derived count over the value's (the aligned reading), as does the init read."""
     growing = _ids_graph(own_values)

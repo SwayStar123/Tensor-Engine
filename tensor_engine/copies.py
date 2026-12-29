@@ -88,8 +88,8 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
     """The flows of the graph's copy axes with a tensor off the exact copies or a trainable per-copy parameter (whose
     updates make exact copies deviate; nothing to propagate otherwise). Keyed by dim name, unlike the init copy sets
     (`exact_axes`): a mix with targets carries one stream's deviation from block l's index space into block l+1's, so
-    index spaces would split it; every axis of the name joins the flow (docs/todo.md, task 99). Only equivariant ops
-    derive a flow tensor (the deviation rules are theirs)."""
+    index spaces would split it; every axis of the name joins the flow (open: a per-primitive "same copy axis"
+    declaration would key it). Only equivariant ops derive a flow tensor (the deviation rules are theirs)."""
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
     streams: dict[str, list[str]] = {}       # stream start -> its update ops' outputs (the typical layer carries them)
     for op in graph.ops:

@@ -20,8 +20,7 @@ LEVEL = 0.997   # two-sided coverage of the null band
 POWER = 0.99    # the least chance a detector has of firing at its competing exponent
 CHI_TAIL = 1e-12    # each tail of the spread's chi law left out of `Mean.power`'s integral
 SLOPE = "slope"     # the quantity of a `misses` check and of its recorded offsets
-FINDING = ("docs/findings_log.md 2026-11-06 'Measured slopes sit off their exponents at small sizes beyond the "
-           "seed-set band'")
+FINDING = "measured slopes sit off their exponents at small sizes beyond the seed-set band"
 
 
 def log_slope(xs, ys) -> float:

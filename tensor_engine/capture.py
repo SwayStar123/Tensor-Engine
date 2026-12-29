@@ -1,4 +1,5 @@
-"""Per-parameter Muon input-capture certificates derived from graph structure; see adam_clock_rule.md for the four obligations."""
+"""Per-parameter Muon input-capture certificates derived from graph structure: four obligations (`Capture`: own frame,
+population, persistence over steps, depth), each certified, structurally obstructed or undetermined."""
 from __future__ import annotations
 
 import sys

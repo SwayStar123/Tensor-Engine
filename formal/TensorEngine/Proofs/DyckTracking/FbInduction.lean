@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.DyckTracking.Good
 import TensorEngine.Proofs.DyckTracking.Sched
 
-/-! P485 §7 (Theorem 7.1): the forward induction on the quantitative record. At forward tolerances `σ.ev k` the record
+/-! The forward induction on the quantitative record. At forward tolerances `σ.ev k` the record
 of every prefix, the scalar errors of program order and the leverage bound hold on the good event; a moment scalar is
 read through the fitted slot chain of its function (`theta_test_close`), a map through its modulus. -/
 
@@ -199,8 +199,8 @@ theorem scalar_errors (hF : E.Fitted K) (S : ChkSetup ch i ix ε₀ εc thr ε' 
         (σ.mono hnℓ ℓ.2.le) _) (fun ℓ' hℓ' => ih ℓ'.val (hv ▸ hℓ') ℓ' rfl
         (U.skeleton.ordered (Fin.le_def.2 hℓ'.le))) hl
 
-/-- Lemma 12.1 at forward tolerances: on the good event, the record of every prefix at the tolerance `σ.ev k`, the
-errors of the scalars executed by step `k` (each within its `τ`) and the leverage bound at every prefix step. -/
+/-- The forward induction at forward tolerances: on the good event, the record of every prefix at the tolerance `σ.ev
+k`, the errors of the scalars executed by step `k` (each within its `τ`) and the leverage bound at every prefix step. -/
 theorem fb_record (hF : E.Fitted K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) (σ : Sched U ε₀ (E.ρ ix) Cm cm ω)
     (hcap : σ.τ L ≤ εc) (hrθ : εc ≤ E.rθ ix) (hmom : MomentSlot K R E ch ix Cm cm)
     (hmap : MapModulus U (N ix) (E.rθ ix) ω) :

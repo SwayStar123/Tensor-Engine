@@ -109,7 +109,7 @@ def test_the_quintic_singular_value_map_decreases_exactly():
 
 
 def test_a_frobenius_normalised_cubic_newton_schulz_step_is_not_monotone():
-    """Why no Frobenius-normalised Newton-Schulz polynomial is offered (pro answer p9 Lemma 11): one step
+    """Why no Frobenius-normalised Newton-Schulz polynomial is offered: one step
     Q(G) = 3/2 H - 1/2 H H^T H, H = G / ||G||_F, whose scalar map is increasing on [0, 1], has
     <M, DQ(U) M> = -21/800 at U = diag(1, 2) / sqrt(5), M = U - V / 4, V = diag(2, -1) / sqrt(5)."""
     def cubic(g):

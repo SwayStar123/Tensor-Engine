@@ -1,4 +1,4 @@
-"""P42 (external derivation P42) against the engine's softmax readings.
+"""An external derivation against the engine's softmax readings.
 
   * `test_three_updates_concentrate_at_the_critical_rate`: at beta = 2/3, rho = 1/2, eta = 1/100 the limit's final row
     is certified concentrated after three updates and spread after two.
@@ -35,7 +35,7 @@ SQUARED, LINEAR = (lambda f: (f - 1) ** 2 / 2), (lambda f: -f)
 
 
 def _step2_scores(gram: np.ndarray, a: float, dloss) -> np.ndarray:
-    """Limit scores after two SGD steps, sum loss with coefficient ``a`` on every weight (P42 F1; `closed_form` takes
+    """Limit scores after two SGD steps, sum loss with coefficient ``a`` on every weight (`closed_form` takes
     orthonormal tokens and squared targets only):
     w = C U^T e, e_p = l_p'(0); D_pq = -3a l_p'(-3a (U w)_p) U_pq (w_q - (U w)_p); s = -2a C D C."""
     size = len(gram)
@@ -56,11 +56,11 @@ def _softmax_rows(scores: np.ndarray) -> np.ndarray:
 
 
 def _step3_scores(cmul, size: int, a: float, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Limit scores of ``rows`` after two and after three SGD steps (P49 section 1, squared targets equal to 1, sum loss
+    """Limit scores of ``rows`` after two and after three SGD steps (squared targets equal to 1, sum loss
     with coefficient ``a`` on every weight); ``cmul(X)`` is C X for the token Gram C. u = U^T 1, w = C u; the value
-    readout after two steps is Lemma 1 (31); H = a G1, J = a G2 with G_pq = P_pq (f_p - 1)(b_q - f_p) for the
+    readout after two steps is closed form; H = a G1, J = a G2 with G_pq = P_pq (f_p - 1)(b_q - f_p) for the
     readout b and output f = P b of that step; s2 = -2 C H C and
-    s3 = s2 - 2CJC - CHCH^T CJC - CJCH^T CHC - 2CJCH^T CJC (P49 (49))."""
+    s3 = s2 - 2CJC - CHCH^T CJC - CJCH^T CHC - 2CJCH^T CJC."""
     count = np.arange(1, size + 1)
 
     def window(x):                                                      # U x
@@ -103,7 +103,8 @@ def _step3_scores(cmul, size: int, a: float, rows: np.ndarray) -> tuple[np.ndarr
 
 
 def _seq_exponent(rules, readout: str) -> float:
-    """The seq exponent of the one lr that every attention weight shares (P42 trains all of them at one lr)."""
+    """The seq exponent of the one lr that every attention weight shares (the derivation trains all of them at one
+    lr)."""
     along = {dict(rules[name].lr.powers).get("seq", 0) for name in ("W_q", "W_k", "W_v", "W_o", readout)}
     assert len(along) == 1
     return float(along.pop())
@@ -136,11 +137,11 @@ def _range_floor(row: np.ndarray) -> float:
 
 
 def test_three_updates_concentrate_at_the_critical_rate():
-    """P49 (30) in the deterministic limit: beta = 2/3 (a = eta S^(beta - 1)), equicorrelated tokens, squared targets
+    """In the deterministic limit: beta = 2/3 (a = eta S^(beta - 1)), equicorrelated tokens, squared targets
     equal to 1, eta = 1/100, final row. Concentration is certified, not read off a trend: at S = 8192 the bound
     `_certified_k_eff` on the t = 3 row lies below the floor `_range_floor` that the t = 2 row's range guarantees,
-    and the t = 2 row stays within that floor at every size (P49's range scale keys^(59/3) passes log S near 3000, so
-    the smaller sizes certify nothing at t = 3)."""
+    and the t = 2 row stays within that floor at every size (the proved range scale keys^(59/3) passes log S near 3000,
+    so the smaller sizes certify nothing at t = 3)."""
     rho, eta = RHO, 1 / 100
     c = 1 - rho
     for size in (2048, 4096, 8192):
@@ -155,9 +156,9 @@ def test_score_rate_depends_on_loss_and_gram():
 
     d = derive_for(M.attention_block(), SGD)
     rules = parameterize(d, SGD)
-    # P42's network trains every weight at one lr; the engine's sum-loss rule is it at fixed keys
+    # The derivation's network trains every weight at one lr; the engine's sum-loss rule is it at fixed keys
     # (tests/test_claims_attention_limit.py::test_program_is_sgd)
-    e = _seq_exponent(rules, "unembed")   # a = S^e; P42's beta (averaged loss) is 1 + e
+    e = _seq_exponent(rules, "unembed")   # a = S^e; the derivation's beta (averaged loss) is 1 + e
     c = 1 - RHO
     squared = (lambda f: f - 1, 6 * (1 + e) - 4, 2511 / 4 * RHO ** 4 * c ** 4)       # (l', growth, limit)
     linear = (lambda f: -np.ones_like(f), 4 * e, 31 / 16 * (6 * RHO * c ** 2) ** 2)

@@ -1,5 +1,5 @@
-/- P51 §2.2 (Lemma 3 input): for an orthogonal projection `P` of rank `D` and a unit vector `c`, the column
-   `P (E c)` of a standard Gaussian table `E` has squared norm distributed as χ²_D. -/
+/- Input of the Gram concentration (`gram_tail`): for an orthogonal projection `P` of rank `D` and a unit vector `c`,
+   the column `P (E c)` of a standard Gaussian table `E` has squared norm distributed as χ²_D. -/
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.Limits.Defs
@@ -57,7 +57,7 @@ lemma col_law {d r : ℕ} (c : Fin r → ℝ) (hc : ∑ l, c l ^ 2 = 1) :
   simp only [Programs.Stab.map_sum_gaussian, hc, Real.toNNReal_one] at h
   exact h
 
-/-- A projected Gaussian table column `P (E c)` has squared norm with the χ²_D law (P51 §2.2). -/
+/-- A projected Gaussian table column `P (E c)` has squared norm with the χ²_D law. -/
 theorem proj_sq_law {d r D : ℕ} (P : Fin d → Fin d → ℝ) (hPt : ∀ i j, P i j = P j i)
     (hPP : ∀ i j, ∑ k, P i k * P k j = P i j) (htr : ∑ i, P i i = D)
     (c : Fin r → ℝ) (hc : ∑ l, c l ^ 2 = 1) :

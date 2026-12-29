@@ -1,4 +1,4 @@
-/- The Gram-Schmidt defect of the coupling vanishes in probability, uniformly in the inputs (task 41). Under an iid
+/- The Gram-Schmidt defect of the coupling vanishes in probability, uniformly in the inputs. Under an iid
    N(0, 1) array A, the empirical Gram matrix (1/n) ⟨A u_a, A u_b⟩ of the first K adapted vectors concentrates at
    ⟨u_a, u_b⟩ (Chebyshev over the independent rows, `rows_lln`, with fourth moments of sub-Gaussian rows:
    `gram_dev_le`); Gram-Schmidt is stable (`norm_gramSchmidtNormed_sub_le`), so

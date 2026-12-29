@@ -1,7 +1,7 @@
-"""A first step's changes read every update at its step-1 order (`validate.first_updates`, findings 2026-11-25): a
+"""A first step's changes read every update at its step-1 order (`validate.first_updates`): a
 fixed-rank bottleneck's SGD step is sized by its init-scale gradient (a CLT backward sum over the fixed fan-in up's
 transpose), below the training-scale one its lr is set for. The random-architecture fuzzer's fixed-rank bottleneck
-buckets (#464, seeds 557 and 591), shrunk."""
+buckets (seeds 557 and 591), shrunk."""
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -146,7 +146,7 @@ def test_a_gradient_measured_at_init_whose_init_reading_does_not_settle_is_undet
 
 def test_a_gradient_measured_at_init_is_compared_two_sided_with_its_init_reading(monkeypatch):
     """readout_into_stack/SGD's stream gradient reads inner^-1 at its own (training) scale and min(inner^-1, (inner
-    outer)^-1/2) at init, which a step-1 measurement attains (findings_log 2026-12-16): its first-pass row is compared
+    outer)^-1/2) at init, which a step-1 measurement attains: its first-pass row is compared
     two-sided with the init reading. Clean: an RMS at that slope passes. Fault: a step-1 rule at outer^-1/5, between
     the init and steady readings, fails on it. mid.norm's rows are given above its eps, as `measure` records them."""
     d = derive_for(readout_into_stack(), SGD)

@@ -114,7 +114,7 @@ lemma integrable_Hplus_difference (s t : ℝ) :
     (((continuous_Hplus s).sub (continuous_Hplus t)).measurable.aestronglyMeasurable)
     (Filter.Eventually.of_forall (Hplus_difference s t))
 
-/-- The row increment bound (36) of docs/research/lr_transfer_instance.md. -/
+/-- The row increment bound E|H_s⁺ − H_t⁺| ≤ (3 + 3R) |s − t| for |t| ≤ R. -/
 theorem Hplus_increment_abs {R s t : ℝ} (ht : |t| ≤ R) :
     (∫ w, |Hplus s w - Hplus t w| ∂rowLaw) ≤ (3 + 3 * R) * |s - t| := by
   have hg : Integrable (fun w : (ℝ × ℝ) × ℝ => |G s w.1 - G t w.1|) rowLaw :=
@@ -196,7 +196,7 @@ lemma rowC_difference (s t : ℝ) :
     (fun x z => by simpa only [one_mul] using abs_tanh_sub_le x z)
     (integrable_rowC s) (integrable_rowC t) (integrable_Hplus_difference s t)
 
-/-- The coefficient bound (37) of docs/research/lr_transfer_instance.md. -/
+/-- The Stein coefficient is 20-Lipschitz near zero (|t| ≤ 1/8). -/
 theorem A_lipschitz (s t : ℝ) (ht : |t| ≤ 1 / 8) : |A s - A t| ≤ 20 * |s - t| := by
   have he : A s - A t = ((C s + D s) - (C t + D t)) * rowD s +
       (C t + D t) * (rowD s - rowD t) + (rowC s - rowC t) := by

@@ -1,4 +1,4 @@
-/- The Gaussian-Haar coupling of a layered program's matrices (task 41). On the Gaussian space (`matsLaw`), matrix m
+/- The Gaussian-Haar coupling of a layered program's matrices. On the Gaussian space (`matsLaw`), matrix m
    is coupled with the orthogonal matrix `couple W_m X_m` (`coupled`), X_m the inputs of the uses of m in the Gaussian
    program, which in a layered program read only the matrices < m (`inputs_congr`). Matrix by matrix
    (`measure_split`, `map_couple`) the coupled family is iid Haar (`map_coupled`), so the program on √n·O has the law

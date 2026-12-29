@@ -13,7 +13,7 @@ variable {C : Type} (S : Spec C) (n : C → ℕ)
 def spectralSeedBall (R : ℝ) : Set (EuclideanSpace ℝ (WIdx S n)) :=
   {x | WithLp.ofLp x ∈ operatorEvent S n (Kstar R ((S.M : ℝ) + 1))}
 
-/-- Frobenius projection onto all the normalized block constraints of P72 Lemma 9. -/
+/-- Frobenius projection onto all the normalized block constraints. -/
 def spectralProjection (R : ℝ) (x : EuclideanSpace ℝ (WIdx S n)) : EuclideanSpace ℝ (WIdx S n) :=
   Classical.epsilon fun y => y ∈ spectralSeedBall S n R ∧
     ‖x - y‖ = ⨅ z : spectralSeedBall S n R, ‖x - z.val‖
@@ -61,7 +61,7 @@ theorem spectralProjection_minimizes (R : ℝ) (x : EuclideanSpace ℝ (WIdx S n
   obtain ⟨hne, hclosed, hconv⟩ := spectralSeedBall_geometry S n R
   exact Classical.epsilon_spec (exists_norm_eq_iInf_of_complete_convex hne hclosed.isComplete hconv x)
 
-/-- P72 Lemma 9 uses the same nonexpansive projection for every use of a raw matrix. -/
+/-- The same nonexpansive projection serves for every use of a raw matrix. -/
 theorem spectralProjection_retraction (R : ℝ) :
     LipschitzWith 1 (spectralProjection S n R) ∧
       Set.EqOn (spectralProjection S n R) id (spectralSeedBall S n R) := by

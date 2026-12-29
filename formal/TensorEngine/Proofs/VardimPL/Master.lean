@@ -1,4 +1,4 @@
-/- p7c §9: the real-ratio VarDim master theorem for pseudo-Lipschitz programs and tests. The clipped program is
+/- The real-ratio VarDim master theorem for pseudo-Lipschitz programs and tests. The clipped program is
    Lipschitz, so the Lipschitz master theorem applies; the clipping error is O(1/K) in L¹, closing an ε/3 split. -/
 import TensorEngine.Proofs.VardimPL.Truncation
 import TensorEngine.Proofs.VardimReal.Identified
@@ -13,14 +13,14 @@ namespace TensorEngine.VardimReal
 open Programs
 open TensorEngine.Limits (clip clip_of_abs_le abs_clip_le_abs clip_lipschitz)
 
-/-! ### Limits in probability against L¹ bounds (p7 §5, p7c (9.5)) -/
+/-! ### Limits in probability against L¹ bounds -/
 
 section L1
 
 variable {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] {μ : ∀ m, Measure (Ω m)}
     [∀ m, IsProbabilityMeasure (μ m)]
 
-/-- p7 Lemma `deterministic_limits_l1_comparison`, for a difference dominated by integrable `g`. -/
+/-- Limits in probability compared through an L¹ bound, for a difference dominated by integrable `g`. -/
 theorem deterministic_limits_l1_comparison {U V : ∀ m, Ω m → ℝ} {u v d : ℝ} (hU : CvP μ U u) (hV : CvP μ V v)
     (hd : ∀ᶠ m in atTop, ∃ g : Ω m → ℝ, Integrable g (μ m) ∧ (∀ ω, |U m ω - V m ω| ≤ g ω) ∧
       ∫ ω, g ω ∂μ m ≤ d) :
@@ -51,7 +51,7 @@ theorem deterministic_limits_l1_comparison {U V : ∀ m, Ω m → ℝ} {u v d : 
 
 variable {A : ∀ m, Ω m → ℝ} {AK : ℕ → ∀ m, Ω m → ℝ} {ℓK : ℕ → ℝ} {ℓ Ctr : ℝ}
 
-/-- p7c (9.5): the ε/3 split between the clipping error, the clipped limits and their bias. -/
+/-- The ε/3 split between the clipping error, the clipped limits and their bias. -/
 theorem cvp_of_l1_truncation
     (htr : ∀ K : ℕ, 1 ≤ K → ∀ᶠ m in atTop,
       Integrable (fun ω => |A m ω - AK K m ω|) (μ m) ∧ ∫ ω, |A m ω - AK K m ω| ∂μ m ≤ Ctr / K)
@@ -85,7 +85,7 @@ theorem cvp_of_l1_truncation
     _ ≤ ENNReal.ofReal (r / 2) + ENNReal.ofReal (r / 2) := (measure_union_le _ _).trans (add_le_add hM hm)
     _ ≤ δ := by rw [← ENNReal.ofReal_add (by positivity) (by positivity), add_halves]; exact hrδ.le
 
-/-- p7 Lemma `limit_clip_bias`: the clipped limits are within the truncation bound of their limit. -/
+/-- The clipped limits are within the truncation bound of their limit. -/
 theorem limit_clip_bias
     (htr : ∀ K : ℕ, 1 ≤ K → ∀ᶠ m in atTop,
       Integrable (fun ω => |A m ω - AK K m ω|) (μ m) ∧ ∫ ω, |A m ω - AK K m ω| ∂μ m ≤ Ctr / K)
@@ -103,9 +103,9 @@ theorem limit_clip_bias
     (by simpa using tendsto_const_nhds.add (tendsto_const_div_atTop_nhds_zero_nat Ctr))
     ((eventually_ge_atTop 1).mono h)
 
-/-! ### `Lʳ` convergence (p7 §5, p7c (9.8)) -/
+/-! ### `Lʳ` convergence -/
 
-/-- p7c (9.8): convergence in probability with eventually bounded `2r`-th moments gives `Lʳ` convergence. -/
+/-- Convergence in probability with eventually bounded `2r`-th moments gives `Lʳ` convergence. -/
 theorem tendsto_integral_pow_of_cvp {A : ∀ m, Ω m → ℝ} {ℓ Mb : ℝ} (hA : CvP μ A ℓ)
     (hm : ∀ m, Measurable (A m)) {r : ℕ} (hr : 1 ≤ r)
     (hb : ∀ᶠ m in atTop, Integrable (fun ω => |A m ω - ℓ| ^ (2 * r)) (μ m) ∧
@@ -232,7 +232,7 @@ theorem pow_abs_empiricalAverage_sub_le {ψ : (Fin T → ℝ) → ℝ} {Lψ : �
 
 end Moments
 
-/-! ### Eventual balance (p7c (9.6)) -/
+/-! ### Eventual balance -/
 
 /-- Ratios `n_c / w → ρ_c > 0` eventually put the schedule in a box whose minimum is at least `a w`. -/
 theorem eventually_balanced_minDim {C : Type} [Fintype C] [Nonempty C] {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c)
@@ -282,7 +282,7 @@ theorem eventually_balanced {C : Type} [Fintype C] {ρ : C → ℝ} (hρ : ∀ c
   obtain ⟨R, _, -, h⟩ := eventually_balanced_minDim (w := fun m : ℕ => (m : ℝ)) hρ hn
   exact ⟨R, h.mono fun m hm => ⟨_, hm.1⟩⟩
 
-/-- p7c (9.8) for a class average: convergence in probability, continuity in the weights and empirical moments
+/-- `Lʳ` convergence for a class average: convergence in probability, continuity in the weights and empirical moments
     bounded uniformly over balanced profiles give `Lʳ` convergence, `r ∈ ℕ≥1`. -/
 theorem empiricalAverage_lr {C : Type} [DecidableEq C] [Fintype C] (S : Spec C) {T : ℕ} {c : C}
     {ψ : (Fin T → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) {ρ : C → ℝ}
@@ -321,7 +321,7 @@ theorem empiricalAverage_lr {C : Type} [DecidableEq C] [Fintype C] (S : Spec C) 
   gcongr with j
   exact (hmom j).2
 
-/-! ### Clipped programs and tests (p7c §§5, 9) -/
+/-! ### Clipped programs and tests -/
 
 /-- Clipping the arguments at a level `K ≥ 0` keeps the pseudo-Lipschitz data. -/
 theorem pseudoLipschitz_comp_clip {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
@@ -359,9 +359,10 @@ theorem tendsto_comp_clip {k : ℕ} {β : Type*} [TopologicalSpace β] (g : (Fin
     dsimp only
     rw [show (fun j => clip K (u j)) = u from funext fun j => clip_of_abs_le ((norm_le_pi_norm u j).trans hK)])
 
-/-! ### The master theorem (p7c (9.1)–(9.2)) -/
+/-! ### The master theorem -/
 
-/-- p7c Theorem `netsor_master_vardim_real_pseudoLipschitz` (9.1)–(9.2): in probability and in `Lʳ`, `r ∈ ℕ≥1`. -/
+/-- The real-ratio VarDim master theorem for pseudo-Lipschitz programs and tests: in probability and in `Lʳ`,
+    `r ∈ ℕ≥1`. -/
 theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S : Spec C) {T : ℕ} {L Lψ : ℝ}
     {p pψ : ℕ} (P : PLProgram S T L p) (c : C) (ψ : (Fin T → ℝ) → ℝ)
     (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ)

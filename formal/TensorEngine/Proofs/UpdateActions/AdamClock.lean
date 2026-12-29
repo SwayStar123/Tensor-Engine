@@ -1,8 +1,9 @@
-/- Adam's step bound along moving β clocks (claim `adam_clock_bound`; pro answer P45, reconciled). The executed step with per-step betas (`calculus.Elementwise.execute`, bias corrections by
-   the products of the betas, `calculus._bias_correction`) obeys |step| ≤ √C whenever every step's pair satisfies the
-   local criterion (1 - β₁)² ≤ C (1 - β₂)(1 - β₁²/β₂) (`abs_adamDirS_le`), with no regularity of the schedule. Every
-   fixed-beta, clock and box bound below is that criterion at a constant or clocked schedule; their sharpness and the
-   refutations come from the exact Cauchy-Schwarz constant `adamCS`, attained (`adamDir_extremal`). -/
+/- Adam's step bound along moving β clocks (claim `adam_clock_bound`). The executed step with per-step betas
+   (`calculus.Elementwise.execute`, bias corrections by the products of the betas, `calculus._bias_correction`) obeys
+   |step| ≤ √C whenever every step's pair satisfies the local criterion (1 - β₁)² ≤ C (1 - β₂)(1 - β₁²/β₂)
+   (`abs_adamDirS_le`), with no regularity of the schedule. Every fixed-beta, clock and box bound below is that
+   criterion at a constant or clocked schedule; their sharpness and the refutations come from the exact Cauchy-Schwarz
+   constant `adamCS`, attained (`adamDir_extremal`). -/
 import Mathlib.Analysis.SpecificLimits.Basic
 import TensorEngine.Proofs.UpdateActions.AdamSharp
 
@@ -120,7 +121,7 @@ theorem sum_emaW_ratio_le {a b : ℕ → ℝ} {C : ℝ} {t : ℕ} (hb0 : ∀ i <
     rw [hsum]
     nlinarith [mul_le_mul_of_nonneg_left ih' hr]
 
-/-- **The local criterion bounds the scheduled step** (pro answer P45, R4): if every step's betas satisfy
+/-- **The local criterion bounds the scheduled step**: if every step's betas satisfy
     (1 - a_i)² ≤ C (1 - b_i)(1 - a_i²/b_i), then |step| ≤ √C at count t, for every gradient sequence and ε ≥ 0, with no
     monotonicity or slow variation of the schedule. -/
 theorem abs_adamDirS_le {a b : ℕ → ℝ} {C ε : ℝ} (hC0 : 0 ≤ C) (hε : 0 ≤ ε) {t : ℕ} (ht : 1 ≤ t)

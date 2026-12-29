@@ -185,7 +185,7 @@ def _upper_tail_p(reference, observed):
 
 
 def test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_executed():
-    """p33 Thm 5.2: eps at the balanced gradient's own order (the rules' eps, which tracks an O(1) loss derivative,
+    """eps at the balanced gradient's own order (the rules' eps, which tracks an O(1) loss derivative,
     times the fluctuation's r^-1/2) makes the step a nonlinear odd function of the init fluctuation G, so the stepped
     logit is not Gaussian. The limit carries G through Adam's normalisation: the cubic part of its response to G is
     compared with execution at r = 2^18. The conditional null assumes exchangeable (G, f1) pairs across paths;

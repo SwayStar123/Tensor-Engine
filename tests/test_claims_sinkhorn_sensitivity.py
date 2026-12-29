@@ -3,8 +3,8 @@
 (a) names and Lean templates;
 (b) the claim's explicit parts, numerically on the executed `torch_ops.sinkhorn` (float64): the log-sensitivity,
     column-sum value and column-sum sensitivity bounds (with the explicit constants `sinkC1` and `sinkC1Bar`), the
-    uniform-in-eps inequalities of `Uniform.lean` on the constants, and p19's closed form at uniform logits (p19's
-    own unproved formula, checked only against autograd; not part of the claim);
+    uniform-in-eps inequalities of `Uniform.lean` on the constants, and a closed form at uniform logits (an
+    unproved formula, checked only against autograd; not part of the claim);
 (c) the sinkhorn primitive's copy-defect assumptions read the claim.
 """
 from __future__ import annotations
@@ -29,8 +29,8 @@ DT = torch.float64
 CASES = [(eps, k) for eps in (1e-6, 0.1, 0.3) for k in (1, 2, 5)]
 SHIPPED = tuple(inspect.signature(Sinkhorn.sinkhorn).parameters[k].default for k in ("eps", "iters"))
 HS = [0.25, 0.5]
-# float64 autograd at eps = 1e-6 loses about u n K / eps accuracy: p19's form is compared there at K = 1 only
-P19_CASES = [(1e-6, 1)] + [(eps, k) for eps in (1e-3, 0.3) for k in (1, 2, 5, 20)]
+# float64 autograd at eps = 1e-6 loses about u n K / eps accuracy: the closed form is compared there at K = 1 only
+CLOSED_FORM_CASES = [(1e-6, 1)] + [(eps, k) for eps in (1e-3, 0.3) for k in (1, 2, 5, 20)]
 
 
 # ----- hand mirrors of `Constants.lean` (checked only through the bounds below) --------------------------------------
@@ -174,8 +174,8 @@ def test_uniform_inequalities_of_the_constants(eps, H):
     assert 1 - constants(eps, H + 1).gap / 2 <= uniform_rate(H)
 
 
-def _p19_uniform_column_derivative(n, eps, K, e):
-    """p19 Proposition UniformLogitCounterexample (unverified in Lean): Dc_K[E]_j = (e_j / r) b_(2K-1)
+def _uniform_column_derivative(n, eps, K, e):
+    """Unverified in Lean: Dc_K[E]_j = (e_j / r) b_(2K-1)
     prod_(a<K) eps / (b_(2a) + eps) at Z = 0, E_ij = e_j with sum e_j = 0."""
     r = 1 + n * eps
     b = [r]
@@ -186,15 +186,15 @@ def _p19_uniform_column_derivative(n, eps, K, e):
 
 
 @pytest.mark.parametrize("n", [2, 4, 16])
-@pytest.mark.parametrize("eps,K", P19_CASES)
-def test_p19_closed_form_of_the_uniform_logit_column_derivative_matches_autograd(n, eps, K):
-    """Checks p19's unproved closed form against autograd; it is not a conjunct of the claim."""
+@pytest.mark.parametrize("eps,K", CLOSED_FORM_CASES)
+def test_closed_form_of_the_uniform_logit_column_derivative_matches_autograd(n, eps, K):
+    """Checks the unproved closed form against autograd; it is not a conjunct of the claim."""
     g = torch.Generator().manual_seed(n)
     e = torch.rand(n, generator=g, dtype=DT) * 2 - 1
     e = e - e.mean()
     z = torch.zeros(n, n, dtype=DT)
     _, d = _jvp(lambda x: sinkhorn(x, K, eps).sum(-2), z, e.expand(n, n).contiguous())
-    torch.testing.assert_close(d, _p19_uniform_column_derivative(n, eps, K, e), rtol=1e-9, atol=0)
+    torch.testing.assert_close(d, _uniform_column_derivative(n, eps, K, e), rtol=1e-9, atol=0)
     assert d.abs().max().item() > 0
 
 

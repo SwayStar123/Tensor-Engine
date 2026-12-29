@@ -1,4 +1,4 @@
-/- P444 §4 item 5 (A Thm 1.1(1), Thm 1.5; B Thm T1.A1(1), T1.B1): Lipschitz programs (degree 0) with transposes and
+/- Stretched rate β = 1 for Lipschitz programs (degree 0) with transposes and
    moment feedback and a Lipschitz test. On the operator-norm event the executed rows move by `O(1/√ν)` per unit
    seed distance with no polynomial factor, so the average composed with the spectral projection is
    `H / √ν`-Lipschitz; Gaussian concentration gives `exp (-a ν ε²)` around its mean, the operator tail `exp (-2ν)` covers the projection, and
@@ -243,7 +243,7 @@ theorem projectedAverage_lipschitz (P : FeedbackPLProgram S T L 0) (hf : Limits.
           gcongr
           linarith
 
-/-- P444 §4 item 5, Lipschitz programs with transposes and feedback and a Lipschitz test: on a balanced box the
+/-- Lipschitz programs with transposes and feedback and a Lipschitz test: on a balanced box the
     deviation from the moving limit has probability `K exp (-a ν min(ε², 1))` for `ν ≥ N₀(ε)`, `a` and `K`
     independent of `ε`. -/
 theorem vardim_lipschitz_balanced_rate (P : FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0)
@@ -382,7 +382,7 @@ theorem vardim_lipschitz_balanced_rate (P : FeedbackPLProgram S T L 0) (hf : Lim
             (mul_le_mul_of_nonneg_left h2 (by norm_num))
     _ = 5 / 2 * Real.exp (-(a * ν * min (ε ^ 2) 1)) := by ring
 
-/-- P444 §4 item 5, the iff (A Thm 1.5, B Thm T1.B1): on a ratio schedule, every Lipschitz program with transposes
+/-- Lipschitz programs, the iff: on a ratio schedule, every Lipschitz program with transposes
     and feedback, under every Lipschitz test and every coupling, converges a.s. to its class-row limit at `ρ` iff
     `Σ exp (-a w) < ∞` for every `a > 0`. Necessity is W1 (`g = A 1`, test `x`) under the product coupling. -/
 theorem vardim_lipschitz_stretched_iff {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}

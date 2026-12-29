@@ -1,4 +1,4 @@
-"""The abstract interpreter's open per-kind obligations (task 70), in prose: the ones not stated in Lean
+"""The abstract interpreter's open per-kind obligations, in prose: the ones not stated in Lean
 (`tensor_engine/claims/obligations.py` holds those, each proved). Each names the generated rule claims it bounds
 (``rule``); the queue renders their exponent formulas from the claims, or the kind's rule expression from rulelang when
 it names none; a conclusion states constants, and at most an instance of a rendered formula (tested: its claims are

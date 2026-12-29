@@ -1,7 +1,7 @@
-/- p8 Lemmas 6–9: on the initialization event the executed Adam trajectory contracts geometrically for all time,
-   with the envelopes (1.8), for the constants of `Adam.Defs` (p8's with tighter fractions). Two phases: before the
-   oriented output reaches α the accumulated step stays below ε 2⁻¹⁶ (Lemma 7); after, ‖a‖ₙ / f^{m*} does
-   not increase (Lemma 8). -/
+/- On the initialization event the executed Adam trajectory contracts geometrically for all time,
+   with the initial envelopes (`init_env`), for the constants of `Adam.Defs`. Two phases: before the
+   oriented output reaches α the accumulated step stays below ε 2⁻¹⁶ (the small-path estimate); after, ‖a‖ₙ / f^{m*}
+   does not increase (the readout invariant). -/
 import TensorEngine.Proofs.UniformInTime.Adam.Secant
 import TensorEngine.Proofs.UniformInTime.Adam.Constants
 import TensorEngine.Proofs.UniformInTime.Adam.Update
@@ -68,7 +68,7 @@ private lemma Ssum_nonneg (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁) {R : ℕ → �
     0 ≤ Ssum η β₁ R t :=
   (sum_range_zero _).ge.trans (Ssum_mono hη hβ₁ (Nat.zero_le t) h)
 
-/-- (5.8) summed: the path from θ₀ is controlled by S_t while the envelopes hold before t. -/
+/-- The per-step update bounds summed: the path from θ₀ is controlled by S_t while the envelopes hold before t. -/
 private lemma path_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
     (hβ₁ : 0 ≤ β₁)
     {Ma Pa : ℝ} {t : ℕ} (hpos : ∀ s < t, 0 < y - out (θ s))
@@ -105,7 +105,7 @@ private lemma near_init (hn : 0 < n) {θ₀ θ' : State n} (hE : InitEvent ε Y 
   · have := norm_sub_norm_le (A θ') (A θ₀)
     linarith [hE.operator, op_le_frob (A θ' - A θ₀)]
 
-/-! ### Lemma 7: the small-path estimate -/
+/-! ### The small-path estimate -/
 
 private lemma feature_init {θ₀ : State n}
     (hE : InitEvent ε Y θ₀) : (2 ^ 7 : ℝ)⁻¹ ≤ norm₂ (z θ₀) := by
@@ -113,7 +113,7 @@ private lemma feature_init {θ₀ : State n}
   have h0 := norm₂_nonneg (z θ₀)
   nlinarith
 
-/-- p8 Lemma 7: if S_t ≤ ε 2⁻¹⁶ then ‖a_t‖ₙ ≤ 2, ‖a_t‖₄,ₙ ≤ 2 + 2⁻¹⁶, ‖A_t‖ ≤ 9 and
+/-- The small-path estimate: if S_t ≤ ε 2⁻¹⁶ then ‖a_t‖ₙ ≤ 2, ‖a_t‖₄,ₙ ≤ 2 + 2⁻¹⁶, ‖A_t‖ ≤ 9 and
     ‖z_t‖ₙ ≥ 2⁻⁸. -/
 private lemma small_path (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
     (hβ₁ : 0 ≤ β₁)
@@ -169,9 +169,9 @@ private lemma small_path (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
   have := feature_init hE
   exact ⟨by linarith, by linarith, by linarith, by linarith⟩
 
-/-! ### Lemma 6: progress and slow residual decrease -/
+/-! ### Progress and slow residual decrease -/
 
-/-- The hypotheses of p8 Lemma 5 through time t, with the envelopes (1.8) and ‖z‖ₙ ≥ ν. -/
+/-- The hypotheses of the secant estimate (`secant`) through time t, with the envelopes and ‖z‖ₙ ≥ ν. -/
 private structure Good (β₁ ε Y y : ℝ) (θ : ℕ → State n) (t : ℕ) : Prop where
   pos : ∀ s ≤ t, 0 < y - out (θ s)
   le : ∀ s ≤ t, y - out (θ s) ≤ Rc Y
@@ -186,8 +186,8 @@ private lemma forall_le_succ {P : ℕ → Prop} {t : ℕ} (h : ∀ s ≤ t, P s)
     ∀ s ≤ t + 1, P s := fun s hs =>
   (Nat.of_le_succ hs).elim (h s) fun e => e ▸ h'
 
-/-- p8 Lemma 6 with θ = 1/8: with ℓ = η H_t, 0 ≤ ℓ ≤ ε 2⁻²⁵, the progress (6.1), the readout step (6.2),
-    the ratio (6.4) and the contraction (6.5). -/
+/-- Progress with θ = 1/8: with ℓ = η H_t, 0 ≤ ℓ ≤ ε 2⁻²⁵, the progress, the readout step, the ratio and the
+    contraction. -/
 private lemma progress (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 < η)
     (hβ₁ : 0 ≤ β₁)
     (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hY : 1 ≤ Y) (hη0 : η ≤ eta0 ε β₁ Y) {t : ℕ}
@@ -245,9 +245,9 @@ private lemma progress (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 
     ring
   linarith
 
-/-! ### Lemma 8: the readout invariant after the anchor -/
+/-! ### The readout invariant after the anchor -/
 
-/-- p8 Lemma 8 (8.2) and Bernoulli: N' ≤ N (f'/f)^m from f ≤ N Z, progress and the readout step. -/
+/-- The readout invariant and Bernoulli: N' ≤ N (f'/f)^m from f ≤ N Z, progress and the readout step. -/
 private lemma bernoulli_step {N N' f f' ℓ Z D : ℝ} {m : ℕ} (hε : 0 < ε) (hD : 0 < D) (hf : 0 < f) (hN : 0 ≤ N)
     (hℓ : 0 ≤ ℓ) (hZ : 0 ≤ Z) (hcs : f ≤ N * Z) (hprog : 7 * ℓ * Z ^ 2 / (8 * D) ≤ f' - f)
     (hstep : N' ≤ N + 9 * ℓ * Z / (8 * ε)) (hm : 9 * D / (7 * ε) ≤ m) : N' ≤ N * (f' / f) ^ m := by
@@ -276,9 +276,9 @@ private lemma bernoulli_step {N N' f f' ℓ Z D : ℝ} {m : ℕ} (hε : 0 < ε) 
   calc N' ≤ N * (1 + m * ((f' - f) / f)) := by linarith
     _ ≤ N * (f' / f) ^ m := mul_le_mul_of_nonneg_left hb hN
 
-/-! ### Lemma 9: the two-phase induction -/
+/-! ### The two-phase induction -/
 
-/-- The phase data (8.3) before the anchor and (8.7), (8.9) after it, as per-time bounds. -/
+/-- The phase data before and after the anchor, as per-time bounds. -/
 private def Phase (η β₁ ε Y y : ℝ) (θ : ℕ → State n) (t : ℕ) : Prop :=
   (out (θ t) < alpha ε Y ∧
       Ssum η β₁ (fun s => y - out (θ s)) t ≤ 2 ^ 19 / 7 * Ds ε Y * (out (θ t) + alpha ε Y / 4)) ∨
@@ -313,7 +313,7 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
     obtain ⟨a2, a4, aA, az⟩ := small_path hn hT hε hη.le hβ₁ hE hpos h
     exact ⟨a2, by linarith, by linarith, by linarith⟩
   rcases hP with ⟨hfα, hSt⟩ | ⟨hfα, hSt, hN⟩
-  · -- Phase I (8.4)–(8.6)
+  · -- Phase I
     have hS10 : S t ≤ 5 / 7 * ε * (2 ^ 16 : ℝ)⁻¹ := by
       have := mul_le_mul_of_nonneg_left (by linarith : out (θ t) + alpha ε Y / 4 ≤ 5 / 4 * alpha ε Y)
         (by positivity : (0 : ℝ) ≤ 2 ^ 19 / 7 * Ds ε Y)
@@ -338,7 +338,7 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
         mul_nonneg (by positivity) (by linarith)
       have hpow : 1 ≤ (out (θ (t + 1)) / alpha ε Y) ^ mstar ε Y := one_le_pow₀ ((one_le_div hα).2 hfα')
       exact ⟨Or.inr ⟨hfα', by linarith, by linarith⟩, by linarith, rest⟩
-  · -- Phase II (8.7)–(8.11)
+  · -- Phase II
     have hz := hG.feat t le_rfl
     have hfα' : alpha ε Y ≤ out (θ (t + 1)) := by linarith
     have hℓD : ℓ ≤ 2 * Ds ε Y / nu ε Y ^ 2 * (out (θ (t + 1)) - out (θ t)) := by
@@ -394,7 +394,7 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
       linarith only [p5, hMS0]
     exact ⟨Or.inr ⟨hfα', hS', hN'⟩, hM2, by linarith only [n4, hc, p4], hA', hZ'⟩
 
-/-- The initial envelopes (1.8) on E_n. -/
+/-- The initial envelopes on E_n. -/
 private lemma init_env (hε : 0 < ε) (hY : 1 ≤ Y) {θ₀ : State n} (hE : InitEvent ε Y θ₀) :
     norm₂ (a θ₀) ≤ Mc ε Y / 2 ∧ norm₄ (a θ₀) ≤ Lc ε Y ∧ ‖A θ₀‖ ≤ Pc ε Y
       ∧ nu ε Y ≤ norm₂ (z θ₀) := by
@@ -402,7 +402,7 @@ private lemma init_env (hε : 0 < ε) (hY : 1 ≤ Y) {θ₀ : State n} (hE : Ini
   have := feature_init hE
   exact ⟨by linarith [hE.readout], by linarith [hE.fourth], by linarith [hE.operator], by linarith⟩
 
-/-- p8 Lemma 9 in the oriented frame f_0 < y: every time is good and carries its phase data. -/
+/-- The two-phase induction in the oriented frame f_0 < y: every time is good and carries its phase data. -/
 private lemma oriented_good (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)
     (hβ₁' : β₁ < 1)
     (hβ₂ : 0 ≤ β₂) (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y)
@@ -490,7 +490,7 @@ private lemma out_congr {θ θ' : State n} (hu : u θ = u θ') (hA : A θ = A θ
     out θ = out θ' := by
   rw [out, out, z_congr hu hA, ha]
 
-/-- p8: if f_0 = y every residual vanishes, so every update does. -/
+/-- If f_0 = y every residual vanishes, so every update does. -/
 private lemma stationary (hT : IsTraj η β₁ β₂ ε y θ) (h0 : out (θ 0) = y) (t : ℕ) :
     u (θ t) = u (θ 0) ∧ A (θ t) = A (θ 0) ∧ a (θ t) = a (θ 0) := by
   suffices ∀ t, ∀ s ≤ t, u (θ s) = u (θ 0) ∧ A (θ s) = A (θ 0) ∧ a (θ s) = a (θ 0) from this t t le_rfl
@@ -511,7 +511,7 @@ private lemma stationary (hT : IsTraj η β₁ β₂ ε y θ) (h0 : out (θ 0) =
     · rw [hT.A_step, upd_zero hr, mul_zero, sub_zero, hA]
     · rw [hT.a_step, upd_zero hr, mul_zero, sub_zero, ha]
 
-/-- p8 (1.7)–(1.8) and monotonicity: |f_t − y| ≤ |f_0 − y| λ^t, f moves monotonically toward y without reaching
+/-- Contraction and monotonicity: |f_t − y| ≤ |f_0 − y| λ^t, f moves monotonically toward y without reaching
     it (unless f_0 = y), |f_t| ≤ Y, ‖a_t‖ₙ ≤ M/2, ‖a_t‖₄,ₙ ≤ L, ‖A_t‖ ≤ P, ‖z_t‖ₙ ≥
     ν. -/
 theorem deterministic (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)

@@ -1,4 +1,4 @@
-/- Lindeberg swap for a smooth functional of the entries (task 41, G11): if `F n` is smooth and bounded and its
+/- Lindeberg swap for a smooth functional of the entries: if `F n` is smooth and bounded and its
    per-entry cubic derivative `∂³_κ F` has L² norm `O(1/n)` (in the scaled-derivative normalisation of `Deriv.lean`)
    under every product law of the entry class, then `E F` under independent standardised entries (entry e ~ ν n e)
    and under Gaussian entries differ by `O(1/√n)`: the `M n²` entries are swapped one at a time (hybrid laws), each

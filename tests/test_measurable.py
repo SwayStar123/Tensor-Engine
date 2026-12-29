@@ -226,7 +226,7 @@ def test_gain_free_projection_has_no_parameter_slot():
     graph = Graph()
     x = graph.input("x", graph.dim("d", width=1), encoding="dense")
     op = graph.norm(x, "projection", gain=False).producer
-    # Master now decides certificate parity separately; the primitive still must not invent a parameter.
+    # Certificate parity is decided separately; the primitive still must not invent a parameter.
     assert of(op).odd_slots(op) == (0,)
 
 

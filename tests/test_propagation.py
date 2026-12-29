@@ -1,4 +1,4 @@
-"""The propagation reading is derived, not chosen (todo P0.7.1): which part of a change to a layer's input was built
+"""The propagation reading is derived, not chosen: which part of a change to a layer's input was built
 through that layer's own weight transpose, and what the engine does with its size.
 
 `provenance.built_parts` / `derive_propagation` (the derivation), `Assumptions.propagation` (where it lives), the rule
@@ -41,7 +41,7 @@ def parts(d) -> dict:
     return {p.use: p for p in built_parts(d)}
 
 
-# ----- readouts: the whole change is built (engine finding 7) ------------------------------------------------------
+# ----- readouts: the whole change is built ------------------------------------------------------
 
 @pytest.mark.parametrize("opt", [SGD, ADAM])
 def test_a_readout_is_the_losss_only_consumer_so_its_input_change_is_fully_built(opt):

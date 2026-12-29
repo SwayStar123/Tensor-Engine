@@ -215,12 +215,12 @@ def _equation(seed: int, stretch: int = 1) -> Mono:
 @pytest.mark.parametrize("edges", [True, False], ids=["edges", "cells only"])
 def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
     """x = max over groups of min over pieces c + a x, with or without another variable y as a parameter: the outcome
-    (solution or refusal with its text, and the search steps charged) is the one every cell gives (master's rule, the
-    jump exits off, values by the per-cell rule): with y, a +oo cell runs the check at y = 0, then refuses, and a jump
-    refuses when no cell is +oo (every group with a piece of slope below 1 or slope 1 and constant 0); without, the
-    first +oo cell diverges. Some draws stop at a +oo cell; with a jump, the others stop at one met on the simplex's
-    edges before any cell is found (`_Cells.jumps_on_edges`), or at one met among the cells (every jump with that off;
-    with it on, those on no edge)."""
+    (solution or refusal with its text, and the search steps charged) is the one every cell gives (the plain per-cell
+    rule: the jump exits off, values by the per-cell rule): with y, a +oo cell runs the check at y = 0, then refuses,
+    and a jump refuses when no cell is +oo (every group with a piece of slope below 1 or slope 1 and constant 0);
+    without, the first +oo cell diverges. Some draws stop at a +oo cell; with a jump, the others stop at one met on the
+    simplex's edges before any cell is found (`_Cells.jumps_on_edges`), or at one met among the cells (every jump with
+    that off; with it on, those on no edge)."""
     if not edges:
         monkeypatch.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
     stops = set()
@@ -246,7 +246,7 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
         if edges and read_early and early[0][0] == "_Parametric" and None not in values:
             stops.add("interior")       # a jump among the cells, none on an edge
         parameter = "y" in cells.axes
-        if parameter and (None in values or cells.jump(values)):     # master reads the equation at y = 0
+        if parameter and (None in values or cells.jump(values)):     # the per-cell rule reads the equation at y = 0
             least = []
             at_zero = _outcome(lambda: least.append(mono_max(mono_min(m - Mono.from_dict({"y": m.get("y")}) for m in g)
                                                              for g in _groups(scale))))

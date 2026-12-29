@@ -79,9 +79,9 @@ libgmp-dev, libssl-dev, libuv1-dev) and ends with `BOOTSTRAP OK`. The suite need
 names, plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
 stale entry, and on an entry absent from the merge base's list (needs `origin/master` fetched). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
-A tolerance the theory does not derive is a named constant with a `# budget: <what it allows> (findings DATE)`
-comment citing a dated finding that names it, which the maintainer records (a contributor proposes the budget and its
-reason); the source checker accepts it as stated, not derived.
+A tolerance the theory does not derive is a named constant with a `# budget: <what it allows> (measured DATE)`
+comment giving the date it was measured; the maintainer records the measurement in a dated finding (a contributor
+proposes the budget and its reason); the source checker accepts it as stated, not derived.
 
 ```bash
 python -m pytest -n 14 --dist loadfile --basetemp=<dir> tests                         # the suite, on its reference box
@@ -156,7 +156,7 @@ a secret-shaped string, a local path or a mention of a file the export drops; `t
 secrets and local paths out of the tree at every commit.
 
 1. Set the version in `tensor_engine/_version.py`. Check that the maintainers' formalization map is current
-   (`python -m tools.formalization_map --check`; the map does not ship).
+   (`python -m tools.formalization_map --check MAP`, MAP your copy of the map, which does not ship).
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
    It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
 3. In the exported tree (`git init`, one commit), on Linux:

@@ -1,4 +1,4 @@
-/- P76 Theorems A and B (gap G5a) at every polynomial rate n⁻ˢ (P76 states s = 2): the master theorem for Borel
+/- Measurable master theorems at every polynomial rate n⁻ˢ: the master theorem for Borel
    polynomially bounded nonlinearities and tests with any reuse of each matrix in either orientation (NETSOR⊤,
    `netsor_measurable_master_rate`), and for Borel controlled nonlinearities and tests with one orientation per matrix
    (NETSOR, `netsor_controlled_master_rate`).
@@ -31,8 +31,8 @@ private lemma rowProgram_rate {K : ℕ} {ψ : (Fin K → ℝ) → ℝ}
     BorelFeedback.Program.stat, BorelFeedback.Program.center, BorelFeedback.avg, winAvg_self, rowProgram_run,
     rowProgram_law, div_eq_inv_mul] using h ε hε
 
-/-- **P76 Theorem A**: for Borel polynomially bounded nonlinearities, any transposes and a Borel polynomially bounded
-    test ψ, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻ˢ) for every s. -/
+/-- **Theorem A (measurable master theorem)**: for Borel polynomially bounded nonlinearities, any transposes and a
+    Borel polynomially bounded test ψ, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻ˢ) for every s. -/
 theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a)) {K : ℕ}
     {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw M n
@@ -40,8 +40,9 @@ theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : �
   rowProgram_rate (square_constant_from_active.{0} _ (rowProgram_constant hφm hφ K)
     (fun x => ψ x.1) (BorelFeedback.h1_parameterFree hψm hψ _ _)).1 hε
 
-/-- **P76 Theorem B**: for Borel controlled nonlinearities, each matrix used in one orientation, and a Borel controlled
-    test ψ of the G-vars, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻ˢ) for every s. -/
+/-- **Theorem B (controlled master theorem)**: for Borel controlled nonlinearities, each matrix used in one
+    orientation, and a Borel controlled test ψ of the G-vars, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻ˢ) for every s.
+    -/
 theorem netsor_controlled_master_rate (h1 : Programs.Measurable.OneOrientation mat tr) (hφm : ∀ a, Measurable (φ a))
     (hφ : ∀ a, Controlled (φ a)) {K : ℕ} {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : Controlled ψ) {ε : ℝ}
     (hε : 0 < ε) :

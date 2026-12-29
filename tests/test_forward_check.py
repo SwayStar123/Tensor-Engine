@@ -1097,7 +1097,7 @@ class ClassStored(nn.Module):
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="contract limit (README, 'Setup check'): setup copies a target's own tensors; a write to "
-                          "storage its class shares reaches the caller's; owner: todo P0.10.1")
+                          "storage its class shares reaches the caller's; not fixed")
 def test_a_forward_writing_class_storage_leaves_it_as_it_was(monkeypatch):
     """(A fresh class table per run.)"""
     monkeypatch.setattr(ClassStored, "table", torch.zeros(4))

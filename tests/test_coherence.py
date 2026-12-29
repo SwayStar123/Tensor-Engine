@@ -1,5 +1,5 @@
 """Adam's update coherence: the engine derives lr ~ min(n^-1/2, sqrt(P_eff)/n) from the sign-update
-semantics alone (rules.update_gains), matching the Stein's-lemma formula in docs/findings.md. The joint rule is
+semantics alone (rules.update_gains), matching the Stein's-lemma formula. The joint rule is
 sampled (certificate-checked on the sampled rays), not exact."""
 import math
 from fractions import Fraction

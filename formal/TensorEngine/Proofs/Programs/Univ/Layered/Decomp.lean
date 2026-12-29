@@ -1,4 +1,4 @@
-/- The last block of a layered program (task 41). If the instructions K0, ..., K0 + B - 1 use the matrix m and the
+/- The last block of a layered program. If the instructions K0, ..., K0 + B - 1 use the matrix m and the
    earlier ones use matrices < m, then in the family `join m a ω` (block m = a, the other matrices = ω) the G-vars
    of the first K0 instructions and the inputs X_j of the last B uses depend on ω only, and the row i of the whole
    program is `Fin.append (prefix row) (rowS X (a i))`. -/

@@ -1,4 +1,4 @@
-/- The arrays of deterministic execution stability (P68 (7)–(13)): the moments `momV` of a stage-k array, the execution
+/- The arrays of deterministic execution stability: the moments `momV` of a stage-k array, the execution
    error `execErr` (the ℓ² norm of the row distances plus √n times the moment distance), the reference bounds `RefBdd`,
    and one jointly pseudo-Lipschitz nonlinearity read along two executions (`l2_joint_le`). -/
 import TensorEngine.Proofs.Programs.General.X.MMom
@@ -22,12 +22,12 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 /-- The moments m_<k of a stage-k array. -/
 def momV {n k : ℕ} (G : Fin n → Fin k → ℝ) : Fin k → ℝ := fun b => momF ψ G b
 
-/-- The execution error of G' against G (P68 (10)): the ℓ² norm of the row distances (sup norm) plus √n times the
+/-- The execution error of G' against G: the ℓ² norm of the row distances (sup norm) plus √n times the
 distance of the moments m_<k. -/
 def execErr {n k : ℕ} (G G' : Fin n → Fin k → ℝ) : ℝ :=
   l2 (fun i => ‖G' i - G i‖) + √n * ‖momV ψ G' - momV ψ G‖
 
-/-- The reference bounds at stage k (P68 (7)–(8)): every matrix has ‖W_w / √n‖ ≤ 8, the executed rows and the
+/-- The reference bounds at stage k: every matrix has ‖W_w / √n‖ ≤ 8, the executed rows and the
 moments m_<k are bounded by R. -/
 def RefBdd (n k : ℕ) (W : Idx M n → ℝ) (R : ℝ) : Prop :=
   (∀ w, OpNormLe (fun i j => blk W w i j / √n) 8) ∧ (∀ i, ‖gvarsT mat tr (xM σ φ ψ) n k W i‖ ≤ R) ∧
@@ -64,7 +64,7 @@ lemma norm_snoc_sub_le {k : ℕ} (u u' : Fin k → ℝ) (a a' : ℝ) :
   rw [e]
   exact norm_snoc_le _ _
 
-/-- One nonlinearity of (moments, row) read along two executions (P68 (12)–(13)). -/
+/-- One nonlinearity of (moments, row) read along two executions. -/
 lemma l2_joint_le {a k : ℕ} {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {L S R : ℝ} {p : ℕ} (hL : 0 ≤ L)
     (hh : ∀ m m' u u', |h m u - h m' u'| ≤ L * (1 + ‖m‖ + ‖u‖ + ‖m'‖ + ‖u'‖) ^ p * (‖m - m'‖ + ‖u - u'‖))
     {m m' : Fin a → ℝ} {G G' : Fin n → Fin k → ℝ} (hm : ‖m‖ ≤ R) (hG : ∀ i, ‖G i‖ ≤ R)

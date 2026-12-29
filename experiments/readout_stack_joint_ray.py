@@ -16,8 +16,7 @@ every path its gradient takes to the loss (a step-1 SGD change is linear in the 
 each derivative's RMS at that input's predicted init RMS (`GraphModel.predicted_rms`, `constants.act_derivative_rms`)
 over its value at 0, the asymptote the readings take. ``residual``: the measured slope minus the step-1 reading and
 finite_size; ``band``: the null rows' largest miss plus 2 SE. delta mid.res sums two branches, the start's change
-(t^-1/2) and the blocks' summed writes (t^-1, comparable at the base), so its slope is pre-asymptotic over this range
-(findings_log 2026-12-16).
+(t^-1/2) and the blocks' summed writes (t^-1, comparable at the base), so its slope is pre-asymptotic over this range.
 
     python -m experiments.readout_stack_joint_ray --seeds 96 --out results/readout_stack_joint_ray.json
 """

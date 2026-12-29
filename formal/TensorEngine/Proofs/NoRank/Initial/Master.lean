@@ -9,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.NoRank.Initial
 
-/-- P67's in-probability substitution follows by extracting an a.s. subsequence of the parameters. -/
+/-- In-probability substitution of the initial scalars follows by extracting an a.s. subsequence of the parameters. -/
 theorem cvp_of_pathwise_substitution {r : ℕ} {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
     (ν : ∀ n, Measure (X n)) [∀ n, IsProbabilityMeasure (ν n)]
     (T : ∀ n, (Fin r → ℝ) → X n → ℝ) (t : ℝ) (c₀ : Fin r → ℝ)
@@ -101,7 +101,7 @@ private theorem measurable_eval_comp {X : Type*} [MeasurableSpace X] {n : ℕ}
   change Measurable (f ∘ fun x : X => (θ x, Q x))
   exact hf.comp hz
 
-/-- Initial scalars may depend on the entire Gaussian draw at their width (P67 Thm 2, R2a). -/
+/-- Initial scalars may depend on the entire Gaussian draw at their width. -/
 theorem master_initial_in_probability {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
     (ν : ∀ n, Measure (X n)) [∀ n, IsProbabilityMeasure (ν n)] (Q : ∀ n, X n → Draw M d n)
     (hQ : GaussianDraws ν μ S Q)
@@ -114,7 +114,8 @@ theorem master_initial_in_probability {X : ℕ → Type*} [∀ n, MeasurableSpac
     (pathLimits_of_smoothThrough μ S (Measure.infinitePi ν) (fun n x => Q n (x n)) hd
       (K + 1) P c₀ (smooth_horizon P hφ hψ) o ho)
 
-/-- Initial scalars may depend on the draws on the given space (TP4 Thm 7.4 [TP4:1536-1549], P68 R2, P73 E1). -/
+/-- Initial scalars may depend on the draws on the given space (TP4 Thm 7.4 [TP4:1536-1549], extended to scalars
+    that read the draws). -/
 theorem master_initial_ae {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [IsProbabilityMeasure ν]
     (Q : ∀ n, Ω → Draw M d n) (hQ : GaussianDraws (fun _ => ν) μ S Q)
     (θ : ℕ → Ω → Fin r → ℝ) (c₀ : Fin r → ℝ)
@@ -141,7 +142,7 @@ theorem master_initial_vectors_ae {Ω : Type*} [MeasurableSpace Ω] (ν : Measur
     exact LocPL.of_pl hj
   exact master_initial_ae P μ S hφ hψ ν Q hQ θ c₀ hθ (.test H) (GenX.Plx.pl hH)
 
-/-- The completely convergent initial scalars may depend on the whole draw at their width (P73 E1). -/
+/-- The completely convergent initial scalars may depend on the whole draw at their width. -/
 theorem master_initial_complete {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
     (ν : ∀ n, Measure (X n)) [∀ n, IsProbabilityMeasure (ν n)] (Q : ∀ n, X n → Draw M d n)
     (hQ : GaussianDraws ν μ S Q)

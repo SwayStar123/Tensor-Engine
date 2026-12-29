@@ -448,7 +448,7 @@ def gate_counts(counts, info):
 def gate_table(gate, baseline):
     """The markdown table of `gate_counts`: per combination (design, control[, test], as long as ``baseline``) its count,
     the fits with none, ``v`` (the per-seed variance, where the entries carry it), information, the cut (information /
-    the ``baseline``'s: P28 eq. 43's count ratio where the count is ∝ 1 / information) and the count ratio
+    the ``baseline``'s: the count ratio where the count is ∝ 1 / information) and the count ratio
     N_baseline / N. The largest cut is marked."""
     base = gate.get(baseline, {"info": None, "n": None})
     cuts = {combo: g["info"] / base["info"] for combo, g in gate.items() if g["info"] and base["info"]}

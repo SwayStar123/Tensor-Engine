@@ -346,7 +346,7 @@ def test_a_kinked_activation_keeps_its_correlation_on_the_totals_before_the_jump
     assert constants.act_corr(fn, 1.0, 0.5) == pytest.approx(master, abs=5e-6)
 
 
-# the derivative maps O17(h) refused near rho = 1 on the slope tail alone (width past `MOMENT_TOLERANCE`)
+# the derivative maps once refused near rho = 1 on the slope tail alone (width past `MOMENT_TOLERANCE`)
 NEAR_ONE = [("tanh", 1.0, 0.9), ("tanh", 1.0, 0.99), ("silu", 2.0, 0.9), ("gelu_tanh", 2.0, 0.99),
             ("sigmoid", 2.0, 0.99)]
 

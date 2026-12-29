@@ -1,6 +1,6 @@
 """First sign steps of a released model's matrices, each stepped alone on the shipped path (`GraphModel` with the
-released rules, `param_groups`, `EngineOptimizer`), with the init kernels P300's law reads (input Gram, cotangents), and
-null steps: the same group's executed step on inputs drawn to the law's premises at those kernels."""
+released rules, `param_groups`, `EngineOptimizer`), with the init kernels the finite-width sign law reads (input Gram,
+cotangents), and null steps: the same group's executed step on inputs drawn to the law's premises at those kernels."""
 from __future__ import annotations
 
 from dataclasses import dataclass

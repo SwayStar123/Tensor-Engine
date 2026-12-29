@@ -113,13 +113,18 @@ structure Source where
   claim : Option String := none
 deriving DecidableEq
 
-/-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`, `Netsor.bwdLift`), and why none
-    is, when none is. -/
+/-- Init rows read through the master theorem and the reasons for empty passes.
+    Reports serialize the forward `mask`, including aliases. The premise swap
+    reads `Limit.replaces`, which also requires matching operands. -/
 structure Limit where
-  mask : List Bool := []
+  mask : List Bool := []    -- outputs with a certified limit, including aliases
+  operands : Array Bool := #[]   -- the output's instruction uses this call's matrix and input
   why : String := ""
-  grad : List Bool := []    -- the ops whose output's init gradient the master theorem reads (`limitOps .gradient`)
-  gradWhy : String := ""    -- why `grad` is empty
+  grad : List Bool := []    -- eligible op-output cotangents, before the whole-derivation premise check
+  gradWhy : String := ""    -- why no cotangent is eligible
+
+/-- A positive output limit alone says nothing about a particular call's operands. -/
+def Limit.replaces (l : Limit) (op : Nat) := l.mask.getD op false && l.operands[op]?.getD false
 
 /-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward
     edges' `bwdPremise` a report relabels (`Solved.liftMask`), or why there is none. No op is marked without a bound. -/
@@ -146,6 +151,7 @@ structure Cert where
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
+  counts : Option (List (String × Option Exp)) := none  -- unprojected count sources (none: missing)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   limit : Limit := {}                     -- the ops whose init forward rows the master theorem reads (`withLimit`)
@@ -673,11 +679,11 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
 /-- The two forward premises, the product law and the position premise are discharged where the core shows them
-    (`discharged`); at a forward call of an op in the forward limit mask, the two forward premises are replaced by
-    `limitPremise`, once per claim. -/
+    (`discharged`); at a forward call tied to a marked matrix slot, the two forward premises
+    are replaced by `limitPremise`, once per claim. -/
 def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
-  let limit := pass == .forward && c.limit.mask.getD op false
+  let limit := pass == .forward && c.limit.replaces op
   let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && independentPremises.contains q
   rests.filter (fun (_, premise) => !(c.discharged op premise || limit && independentPremises.contains premise)) ++
     (if limit then swapped.map (·, limitPremise) else [])
@@ -897,6 +903,24 @@ def why : List String → Except String Why
 def names (s : String) : Except String (List String) :=
   if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
 
+/-- Unprojected size or ray. Decode after splitting and add all contributions, even repeated axes
+    (`Mono.at`); parsing the whole string with `parseMono` would keep only the last power. -/
+def rawMono (s : String) : Except String Exp := do
+  let parts ← (s.splitOn ",").mapM Protocol.parseMono
+  let pairs ← parts.flatten.mapM fun (a, q) => do pure (← Protocol.pctDecode a, q)
+  pure (pairs.foldl (fun e p => Exp.add e [p]) [])
+
+/-- A plain count or a dimension reference with its local and executor-registered scale and base.
+    An unknown scale, missing registration, or disagreement is not a size. -/
+def boundSize (s : String) : Option (Option String × Exp) := do
+  match s.splitOn "~" with
+  | [m] => return (none, ← (rawMono m).toOption)
+  | [name, m, base, reg, regBase] =>
+    let e ← (rawMono reg).toOption
+    guard (base == regBase && (rawMono m).toOption == some e)
+    return (some (← (Protocol.pctDecode name).toOption), e)
+  | _ => none
+
 /-- Compare the monomial slots of `Protocol.opInfo` and `Protocol.assumptions` modulo projection onto an axis.
     Names, flags, exact-rank markers and the structure of lists must still match. -/
 def sameField (k v w : String) : Bool :=
@@ -920,7 +944,7 @@ def sameField (k v w : String) : Bool :=
     | _, _ => false
   v == w || match k with
     | "pr" | "ao" | "bm" | "ur" | "ic" => parts "|" entry v w
-    | "insizes" | "infeat" | "vd" => parts ";" mono v w
+    | "insizes" | "infeat" => parts ";" mono v w
     | "pin" | "pout" | "over" | "outsize" | "positions" | "action_positions" | "backward_action_positions"
     | "keys" | "queries" | "depth" | "size" | "top" | "rows" | "block" | "stack_depth" | "read_share"
     | "mean_collision" | "hidden_diagonal" | "targets" | "kernel" | "group" | "support" | "support_over"
@@ -1046,15 +1070,26 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | "op" :: i :: fs => do
     if (← nat i) != c.ops.length then throw s!"op {i} out of order"
     pure { c with graph := c.graph ++ [l], ops := c.ops ++ [← gop fs] }
-  | ["stream", start, output, own, block] => do
+  | "counts" :: batch :: seq :: pos :: uses :: n :: rest => do
+    if c.counts.isSome || n.toNat? != some rest.length then
+      return { c with graph := c.graph ++ [l], counts := some [("duplicate or malformed graph counts", none)] }
+    let fields := [("batch", batch), ("sequence", seq), ("effective positions", pos), ("uses", uses)] ++
+      Protocol.parseFields rest
+    let counts ← fields.mapM fun (name, value) => do
+      pure (← Protocol.pctDecode name, (boundSize value).map Prod.snd)
+    pure { c with graph := c.graph ++ [l], counts := some counts }
+  | "stream" :: start :: output :: own :: block :: size => do
     let carry : Dependence.Carry :=
-      ⟨← Protocol.pctDecode start, ← Protocol.pctDecode output, ← names own, ← names block⟩
+      ⟨← Protocol.pctDecode start, ← Protocol.pctDecode output, ← names own, ← names block,
+        match size with | [e] => e | _ => "_"⟩
     pure { c with graph := c.graph ++ [l], streams := c.streams ++ [carry] }
   | ["var", i, k, o] => do
     if (← nat i) != c.vars.size then throw s!"variable {i} out of order"
     pure { c with graph := c.graph ++ [l], vars := c.vars.push (k, ← Protocol.pctDecode o) }
-  | ["axis", a] => pure { c with graph := c.graph ++ [l], axis := a, weights := [(a, 1)] }
-  | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := a, weights := ← Protocol.parseMono w }
+  | ["axis", a] => do
+    let a ← Protocol.pctDecode a
+    pure { c with graph := c.graph ++ [l], axis := a, weights := [(a, 1)] }
+  | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := ← Protocol.pctDecode a, weights := ← rawMono w }
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
   | ["given", i, q] => pure { c with graph := c.graph ++ [l], given := c.given ++ [(← nat i, ← rat q)] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }

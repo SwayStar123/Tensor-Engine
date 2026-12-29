@@ -1,6 +1,6 @@
 # Per-role lr diagnostic of the ViT width gap: pre-registration
 
-Task 42. **Post hoc:** designed after PR #53's matched follow-up showed the transferred engine trailing tuned SP at
+**Post hoc:** designed after a matched follow-up showed the transferred engine trailing tuned SP at
 ViT d 512 (test 1.720 ± 0.064 vs 1.632 ± 0.035, 3 seeds; ε and ≥2-D decay ruled out by its diagnostic). Written and
 committed before any run of `experiments/hf_pergroup.py` and before phase A's runs. Changes after the first run go in
 the change log at the end, each with its reason; the rules are never edited after a run.
@@ -35,16 +35,17 @@ exponents in brackets; each block's parameters as block 0's:
 
 ViT "other" is the **null role**: a 10-entry logit bias on balanced classes should barely matter.
 
-## Phase A: reproduce #53's matched follow-up (existing code)
+## Phase A: reproduce the matched follow-up (existing code)
 
 - `python -m experiments.hf_transfer run --model vit --sweep W --followup --out results/hf_transfer_matched --data
-  <cifar>`, exactly #53's schedule and fits (SP, μP, engine; d 128 and 512).
+  <cifar>`, exactly its schedule and fits (SP, μP, engine; d 128 and 512).
 - **Base lr** of phase B: the engine's proxy-optimal grid point (`transfer_indices`), read from phase A's run files by
   code. If it is undetermined, phase B does not run and this is reported. The residual (fitted optimum − grid point,
   ≤ 0.25 octave) is reported.
-- **Reproduction check** (reported, gates nothing): a loss agrees with #53's iff |mean − mean₅₃| ≤ max(range,
-  range₅₃), for engine-transfer and tuned SP at d 512; the proxy optimum agrees iff it is the same grid point (-10.0).
-  Runs are not bit-reproducible across processes (todo 10.7), so agreement is statistical.
+- **Reproduction check** (reported, gates nothing): a loss agrees with the follow-up's iff its mean is within the larger of its
+  range and the follow-up's range of the follow-up's mean, for engine-transfer and tuned SP at d 512; the proxy optimum
+  agrees iff it is the same grid point (-10.0).
+  Runs are not bit-reproducible across processes, so agreement is statistical.
 - The engine's global shift (phase A fit, d 512 − d 128) is reported beside the per-role shifts: a global drift
   enters every role's shift.
 
@@ -73,7 +74,7 @@ ViT "other" is the **null role**: a 10-entry logit bias on balanced classes shou
 - Shifts: s(r) = o(r, 512) − o(r, 128); per seed s_s(r) = o_s(r, 512) − o_s(r, 128), paired by seed.
 - Gain: g(r, w) = V(0) − V(best), best as in the fit; per seed g_s likewise (may be negative).
 
-## Verdict per role (T = 0.5 octave; over two doublings, #53's 0.25 per doubling)
+## Verdict per role (T = 0.5 octave; over two doublings, the follow-up's 0.25 per doubling)
 
 "Positive" means > 0, "negative" < 0; an exact 0 is neither. The first rule that applies is the verdict:
 
@@ -89,7 +90,7 @@ ViT "other" is the **null role**: a 10-entry logit bias on balanced classes shou
 - **Null role:** ViT "other" gets a verdict like every role. If it is 2 or 3, every ViT verdict 2 or 3 is suffixed
   "(null fired)". A role's gain at w is "above null" iff g(r, w) > g(other, w) and all three g_s > 0. Llama has no
   null role; its gains carry no label.
-- An exponent verdict becomes a `docs/todo.md` theory item naming the role and the rules that set its step (lr, and
+- An exponent verdict becomes an open theory item naming the role and the rules that set its step (lr, and
   for ≥2-D roles weight decay). Nothing measured is fed back into the engine.
 
 ## Gap accounting (test loss, 3-seed mean ± range, paired-seed differences)
@@ -101,7 +102,7 @@ Points at width w, all chosen on val:
 - **tuned engine** and **tuned SP**: phase A's seed-averaged best grid points at w.
 
 Rules, at each width:
-- closes(X) iff mean(X) − mean(tuned SP) ≤ max(range X, range tuned SP) (#53's claim rule, one-sided).
+- closes(X) iff mean(X) − mean(tuned SP) ≤ max(range X, range tuned SP) (the follow-up's claim rule, one-sided).
 - The gap is present iff not closes(E). Fraction closed (E − X) / (E − tuned SP) on means only when the gap is
   present; per seed (E_s − X_s) / (E_s − SP_s), undefined where the denominator is ≤ 0.
 - Reading at 512: gap absent: "gap not reproduced". Else closes(C_T) and closes(C_P): "per-role base constants, and
@@ -121,7 +122,8 @@ phases A-B is dropped.
 
 ## Known limits, stated now
 
-- Power: 3 seeds, so "all s_s one sign" has a best two-sided sign-test p of 1/4, over 5 tested roles per model. #53's
+- Power: 3 seeds, so "all s_s one sign" has a best two-sided sign-test p of 1/4, over 5 tested roles per model.
+  The follow-up's
   per-seed engine shifts on ViT spanned +0.07..+1.00 octave on a finer grid; many verdicts may be noise-limited or
   inconclusive. A positive verdict is a lead for theory, not a fix.
 - A shift between two widths at 400 steps, far below TP5.tex:626's minimum scale, can be finite-width rather than a
@@ -131,7 +133,7 @@ phases A-B is dropped.
 - The null role's curve is nearly flat, so its location is poorly determined: it calibrates the selection bias of
   gains, not the noise of other roles' locations (read from per-seed straddles instead).
 - Init is not probed: a gap that C_T does not close points at init or interactions.
-- #53's limits: a quarter epoch of CIFAR-10, early-training optima.
+- The follow-up's limits: a quarter epoch of CIFAR-10, early-training optima.
 
 ## Follow-up: extended search for the undetermined roles (registered 2026-11-01, after every phase B result; before its own runs)
 

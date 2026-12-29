@@ -1,6 +1,6 @@
-"""Wave-7 constructs (`tests/frontend_cases_misc.py`): drawn noise, a label drop and a batch-mean loss trace to the
-rules of the form the frontend already traced; token mixing, data-dependent gathers, expert-choice routing, sorts and a
-SOAP spread at rank one or "auto" are refused by their reason."""
+"""Constructs from real models (`tests/frontend_cases_misc.py`): drawn noise, a label drop and a batch-mean loss trace
+to the rules of the form the frontend already traced; token mixing, data-dependent gathers, expert-choice routing, sorts
+and a SOAP spread at rank one or "auto" are refused by their reason."""
 import re
 from dataclasses import replace
 from fractions import Fraction
@@ -46,7 +46,7 @@ def label_drop(form):
                             {"x": "BF", "y": "B"}).graph, ADAM)
 
 
-# ----- R4: draws in the forward ---------------------------------------------------------------------------------------
+# ----- draws in the forward -------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("draw", ["randn_like", "randn", "normal_"])
 def test_reparameterisation_noise_drawn_in_the_forward_is_the_noise_input(draw):
@@ -130,7 +130,7 @@ def test_a_draw_that_is_not_a_standard_data_input_is_refused_by_its_reason(form,
               axes=AXES if form == "stacked" else {"width": WIDTHS})
 
 
-# ----- R17: the loss reduction ----------------------------------------------------------------------------------------
+# ----- the loss reduction ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("loss", ["mean", "sum"])
 def test_a_returned_batch_reduction_of_the_per_example_loss_is_the_module_s_objective(loss):
@@ -157,7 +157,7 @@ def test_a_loss_returned_in_parts_states_that_only_the_first_part_is_read():
     assert rendered(vae(loss="tuple")) != rendered(vae())
 
 
-# ----- R18, R20, R21: constructs that need a primitive ----------------------------------------------------------------
+# ----- constructs that need a primitive -------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("form", ["getitem", "index_select", "gather"])
 def test_a_gather_at_an_edge_list_input_is_refused_as_data_dependent(form):
@@ -210,7 +210,7 @@ def test_a_token_selection_is_expert_choice_exactly_when_it_routes_a_parameteris
     assert str(error.value) == expected
 
 
-# ----- R19, E1: typed and explained refusals --------------------------------------------------------------------------
+# ----- typed and explained refusals -----------------------------------------------------------------------------------
 
 def test_soap_with_a_spread_at_rank_one_on_a_multi_use_step_is_a_derivation_refusal():
     traced = trace(lambda width: SquaredError(width), lambda _m: (torch.randn(4, DATA),), WIDTHS, {"x": "BF"})

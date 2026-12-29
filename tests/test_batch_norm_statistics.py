@@ -304,7 +304,7 @@ CENTRED = {
 
 @pytest.mark.parametrize("case", CENTRED)
 def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
-    """Blind test P157 (cnn): a conv bias into training-mode BatchNorm, directly or through a map keeping a shift the
+    """From a blind CNN test: a conv bias into training-mode BatchNorm, directly or through a map keeping a shift the
     same at every position (an unpadded or reflect-padded conv, a flatten merging the positions), is removed by the
     norm's one mean per channel: its gradient is structurally zero, its executed fp64 gradient is rounding residue, and
     the engine gives it no lr, eps or decay, stating why (not the norm's eps premise: centring is exact). The controls
