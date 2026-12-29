@@ -39,6 +39,7 @@ from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
+from .param_geometry import is_lookup_input, sequence_uses
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
 from .provenance import local_sources
 from .roles import blocks, stream_maps
@@ -237,11 +238,21 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",
                 "noise": primitives.of(op).noise_channel(op) or "-"}
         # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
-        fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc)}
+        fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc), **lookup_counts(op, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
     return lines
+
+
+def lookup_counts(op, enc) -> dict:
+    """A lookup's counts the core decides its `read_share` from (`Cert.lookupShare`): the ids it reaches (its computed
+    ids' count, else the table's contracted side, never the input's prefix copies) and an example's uses."""
+    if op.param is None or not is_lookup_input(op.inputs[0]):
+        return {}
+    t, p = op.inputs[0], op.param
+    ids = t.ids.count if t.ids is not None else p.fan_out if op.attrs.get("transpose") else p.fan_in
+    return {"lookup_ids": mono(ids, enc), "lookup_uses": mono(sequence_uses(op), enc)}
 
 
 def overlap_lines(graph, zero: frozenset[str]) -> list[str]:

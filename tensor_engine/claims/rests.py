@@ -28,6 +28,13 @@ def pairs() -> tuple[tuple[str, str], ...]:
 
 
 @cache
+def flip_shown() -> tuple[tuple[str, str], ...]:
+    """(claim, premise): unneeded at an untied stream update whose writes flip (`Claim.flip_shown`)."""
+    from . import CLAIMS
+    return tuple(sorted((claim.name, p.name) for claim in CLAIMS.values() for p in claim.flip_shown))
+
+
+@cache
 def by_kind() -> tuple[tuple[str, str, str], ...]:
     """(kind, claim, premise) of a premise (`Stated.kinds`) only the readings of ops of that kind rest on, sorted."""
     from . import CLAIMS
@@ -163,6 +170,9 @@ def lean() -> str:
             "def rests : List (String × String) := [\n" + _table(pairs() + readings()) + "\n]\n\n"
             "/-- The readings in `rests`: no claim carries them, so no credit is due (`Core/Credit.lean`). -/\n"
             "def claimlessReadings : List String := [" + ", ".join(_string(r) for r, _ in readings()) + "]\n\n"
+            "/-- (claim, premise): unneeded at an untied stream update whose writes flip\n"
+            "    (`Proofs/Core/DepthTieClaims.lean`). -/\n"
+            "def flipShown : List (String × String) := [\n" + _table(flip_shown()) + "\n]\n\n"
             "def restsByKind : List (String × String × String) := [\n" + _triples(by_kind()) + "\n]\n\n"
             "def restsAt : List (String × String) := [\n" + _table(by_family()) + "\n]\n\n"
             "def readingsAt : List (String × String) := [\n" + _table(by_reading()) + "\n]\n\n"

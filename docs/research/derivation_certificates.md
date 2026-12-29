@@ -159,7 +159,7 @@ arms of its minimum must meet the bound and both rows enter the rebuild. Unresol
 | `why` | checked |
 |---|---|
 | `rule var calls` | a relaxed term in the owned variable's channels minus `var` |
-| `rule A<c> calls` | as above, inputs at attained parts, share none, live update shown attained |
+| `rule A<c> calls` | as above, inputs at attained parts, share none, live update shown attained; a call with no term in `c` (own or emitted) bounds nothing |
 | `require calls` | a relaxed require at the call's own replay |
 | `bound var` | `var`'s kind is one the recipe caps; the row is `var ≤ 0` |
 | `desideratum non_lazy` | enabled and stated, a covered op's `f - budget - o ≤ 0` with a single own term |
@@ -193,9 +193,10 @@ optimizer passed). `Core/StepCoef.lean` re-derives each and reports `coef ... ce
   no onset-step, layer or slice reading lies lower.
 - **wd**: `weight_decay_equilibrium` at ratio 1 and the lr.
 
-Certified: the re-derived value is the stated one, every LP variable read is settled (the prefix-closed step
-verdicts and justified pins), step claims are credited exact and backward-row claims from above (their lower side is
-the attained readings'; a reading-carried or what-if-accepted claim is exempt, as for rows). Families: `step value`
+Certified: the re-derived value is the stated one, every LP variable read is settled (the prefix-closed step verdicts
+and justified pins; an exact minimum is cleared from `x*` first, and the lines do not depend on its coordinate:
+`stepLines_minima`), step claims are credited exact and backward-row claims from above (their lower side is the attained
+readings'; a reading-carried or what-if-accepted claim is exempt, as for rows). Families: `step value`
 (another value than stated) and `step reading` (an `sx` entry claim reading the gradient at another power than the
 `xf` descriptor's) are refusals; `not implemented` (a refinement the rows do not rebuild: a repeated read's depth sum,
 a bounded copy sum, a manifold, count-reading, weight-relative or non-entrywise step, a step sized at the peak
@@ -274,7 +275,7 @@ the axis does not grow). An averaged count the engine reads coherent rests on `c
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
 `random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
-contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from the other operand), and `position-reduction initialization independence...` at an average the core decides whose three counts (keys per query, queries per key, value coordinates) are all width-free. That average (`Overlap.averages_sound`: softmax rows, keys per query of size one) has its values' scale from above by convexity, whatever its values, and from below (its call's witnesses stay; otherwise `coreUpperOnly`) where `bothSides` holds: its values a map of a fresh draw neither the weights nor the map's input read, that input a lookup or a (normed) sum of lookups: E|out|^2 = sigma^2 p^T G p >= sigma^2/m (`convex_gram_lower`; the Gram law is trusted). The engine's init-coherence read there is the core's only where its flag reads incoherent. A zero is an exactly zero output
+contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from the other operand), and `position-reduction initialization independence...` at an average the core decides whose three counts (keys per query, queries per key, value coordinates) are all width-free. That average (`Overlap.averages_sound`: softmax rows, keys per query of size one) has its values' scale from above by convexity, whatever its values, and from below (its call's witnesses stay; otherwise `coreUpperOnly`) where `bothSides` holds: its values a map of a fresh draw neither the weights nor the map's input read, that input a lookup or a (normed) sum of lookups: E|out|^2 = sigma^2 p^T G p >= sigma^2/m (`convex_gram_lower`; the Gram law is trusted). A normed sum is decided by its `F` at `x*`; every coefficient also needs a lookup reaching the sum's replayed scale (`ledFault`: `unmet_led`, `gradOf_led`). The engine's init-coherence read there is the core's only where its flag reads incoherent. A zero is an exactly zero output
 (`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
 and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 
@@ -293,8 +294,11 @@ of `parameterize`, the lr, eps and weight decay are checked ("Step coefficients"
 re-derivation, with settled variables and credited claims (`coefVerdict_sound`, `Derived.uncredited_sound`), and the
 gradients are the least meeting the rows that rebuilt (`sweep_least` over `MaxPlus.solve_holds` / `solve_least`). The
 mean-free rewrite changes no evaluated term at the bound mean (`meanFree_eval`). Not proved: that a `none` from
-`MaxPlus.solve` means no solution, that `Derived.vars` lists every variable read, that the mean-free rewrite holds at
-every mean at most the bound one (`meanFree_terms` gives the guard's facts). The multipliers, init
+`MaxPlus.solve` means no solution, that `Derived.vars` lists every variable other than a minimum read (it lists the
+table scales a lookup-led average's lookups are read at, `Cert.ledVars`; the normed sum's `F` at `x*` only picks the
+averages read from both sides, each re-checked against the sum's replayed scale: `ledFault`, `gradOf_led`), that the
+clearing of minima leaves the lines at `x*` unchanged, that the mean-free rewrite holds at every mean at most the bound
+one (`meanFree_terms` gives the guard's facts). The multipliers, init
 and 1 - beta clocks are not checked.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as
