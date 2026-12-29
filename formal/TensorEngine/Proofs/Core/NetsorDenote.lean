@@ -402,6 +402,13 @@ theorem Prog.stage_zero {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + d
   rw [p.stage_vecs d ha, Prog.vecStage, hz]
   rfl
 
+@[simp] theorem members_eq (xs : List String) (name : String) : members xs name = xs.contains name := by
+  apply Bool.eq_iff_iff.mpr
+  simp [members, buckets_get]
+
+@[simp] theorem members_fun (xs : List String) : members xs = xs.contains :=
+  funext (members_eq xs)
+
 /-- The readout's rows are drawn: no zero vector lies past `vecs`. -/
 theorem Prog.zeroVec_lt {a : ℕ} (hz : p.zeroVec a = true) : a < p.vecs.length := by
   by_contra h

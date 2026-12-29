@@ -419,8 +419,8 @@ def scope_failure(m: int, widths: tuple[int, ...], sigma: float) -> str | None:
 
 @lru_cache(maxsize=16)
 def _inner(m: int, K: int, sigma: float) -> tuple[np.ndarray, dict]:
-    """The conditional pattern probabilities at every retained node, one grid per (sigma, K, m) (C3), and each node's
-    row."""
+    """The conditional pattern probabilities at every retained node t = sigma e^(k h), one grid per (sigma, K, m), and
+    each node's row."""
     ks = _nodes(K)
     _, h = _outer(K)
     return (np.array([_conditional(float(t), m) for t in sigma * _exp(ks * float(h))]),

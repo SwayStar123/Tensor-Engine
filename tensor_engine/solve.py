@@ -8899,8 +8899,9 @@ EARLIEST_LAYER = Stated(
     "sized at the smaller (a parameter the layers share has one gradient, their sum). A layer between them reads "
     "between them: each reading monotone in the blocks so far, a coherent sum over the layers within a log")
 # the fewest blocks the earliest layer's reading is claimed from: an O(1) block against the representative's L, which
-# fewer blocks do not separate (the AttnRes queries' eps rows slope -0.73 .. -1.53 at 2-8 blocks against -2, -1.95 ..
-# -2.16 at 8-32; findings_log 2026-11-26)
+# fewer blocks do not separate (the AttnRes queries' eps rows measured slope -0.73 .. -1.53 at 2-8 blocks against -2,
+# -1.83 .. -2.15 at 8-32; `test_attnres_query_eps_holds_from_eight_blocks` is a strict xfail while those damped rows
+# are undetermined)
 EARLIEST_DEPTH = 8
 
 
@@ -10163,8 +10164,9 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
     """The coherent `Dependence.across` reads left an upper bound: by their inputs' Gram (`Correlated.issue`), else by
     their weights' logits shrinking on a ray where the count grows (the score-value covariance then falls with them, o ~
     max(count^-beta/2, sd(logits) r^-1/2) v over an input of rank r, the first the values' common part at
-    value_independence beta, findings 2026-11-08): at beta 0 that part is the values' scale, and the read holds. A rule
-    reading that covariance at a derived overlap (`Assumptions.across_overlaps`) decides both."""
+    value_independence beta; at n^-1/2 scores along seq tied to width, T = 64..1024, o / W_v measured slope -0.37,
+    flat along seq at a fixed width): at beta 0 that part is the values' scale, and the read holds. A rule reading
+    that covariance at a derived overlap (`Assumptions.across_overlaps`) decides both."""
     issues, beta = [], Beta(assumptions.value_independence)
     decided = dict(assumptions.across_overlaps or ())
     for c in correlated_operands(graph)[0]:

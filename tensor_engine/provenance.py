@@ -475,12 +475,6 @@ def drawn(p: Param) -> bool:
     return p.init_law in (None, "normal")
 
 
-def limit_square(p: Param) -> bool:
-    """Whether the certificate checker may read ``p``'s init forward row through the master theorem: one ungrouped square
-    matrix (its fan-in and fan-out one and the same dim)."""
-    return len(p.in_dims) == 1 and p.in_dims == p.out_dims and not p.group_dims
-
-
 def memoized_state() -> dict | None:
     """The enclosing `memoized`'s state (its ``init``: a zero set the rules read without an argument), or None."""
     return _memo.get()
@@ -1726,8 +1720,9 @@ def _size(channels: dict) -> Mono | None:
 
 # the normal-form search steps (`exponents.search_budget`) one built sweep may take, past which it is refused as one
 # past the scale cap is: a tractability bound, not derived, that like `exponents.MAX_MONOMIALS` decides which uses are
-# derived and which read coarser or capped (so DeepSeek-V4.1's rules depend on it; sizes: findings 2026-11-16). A
-# replayed or cached search charges its steps, so the outcome is the computation's alone.
+# derived and which read coarser or capped (so DeepSeek-V4.1's rules depend on it: its over-cap expert sweeps ran
+# 0.3-2.7M steps, one for hours). A replayed or cached search charges its steps, so the outcome is the computation's
+# alone.
 BUILT_SEARCH_STEPS = 1_000_000
 
 

@@ -1,8 +1,8 @@
-"""The scale certificates of a Gaussian source's backward product W0^T g (`PRODUCT_SCALE_COEFFICIENT`; results
-refereed on paper, not formalised): from its shape alone at a tall use, else within a query budget, else at init per
-token where its one use's downstream is token-separable (`claims.PER_TOKEN_STEP0_BACKWARD`). `budgets` decides each use at a gradient scale,
-`reading` swaps a certified use's backward regime for the coefficient. `width_threshold` is the premise and `band` the
-constant, each the one place a later result changes."""
+"""The scale certificates of a Gaussian source's backward product W0^T g (`PRODUCT_SCALE_COEFFICIENT`; results refereed
+on paper, not formalised): from its shape alone at a tall use, else within a query budget, else at init per token
+where its one use's downstream is token-separable (`claims.PER_TOKEN_STEP0_BACKWARD`). `budgets` decides each use at
+a gradient scale, `reading` swaps a certified use's backward regime for the coefficient. `width_threshold` is the
+premise and `band` the constant, each the one place a later result changes."""
 from __future__ import annotations
 
 import math
