@@ -1,4 +1,4 @@
-"""The derived propagation reading against the engine's pre-registered predictions (todo P0.7.1).
+"""The derived propagation reading against the engine's pre-registered predictions.
 
 `tests/golden/propagation_preregistered.json` holds, under "old", what the engine predicted for the cases of
 `tests/propagation_cases.py` BEFORE the reading was derived (committed first, before any rule changed: git holds its
@@ -42,27 +42,27 @@ EXPERT_STEP = ("an expert's change is read on the stacked rows its gradient reac
 HEAD_STACK = ("a per-head stack's change is read on its stacked rows (heads x head_dim = n, "
               "`grouped.PROPAGATION_FAN_OUT`): no contraction, so LINEAR_INIT_FORWARD's n^-1/2 and no use row")
 ROUTER_VANISHES = ("under orthogonalised updates the router's joint rule is not returned (the residual streams do not "
-                   "settle; findings 2026-10-12): it keeps its per-axis product, at which its output change vanishes "
+                   "settle): it keeps its per-axis product, at which its output change vanishes "
                    "where width and the experts grow together, a degenerate read the derivation reports")
 ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale on the ray experts=1, width=1: the read "
                 "(trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there")
-ROUTER_SELECTED = ("a polar router step reads its selected rows (claims.SELECTED_RMS, `POLAR_ROUTER_ROWS`, #336): its mu "
+ROUTER_SELECTED = ("a polar router step reads its selected rows (claims.SELECTED_RMS, `POLAR_ROUTER_ROWS`): its mu "
                    "gains experts^-1/2")
-MUON_HELD = "the routers' crossed inits are held as under Adam (#348)"
+MUON_HELD = "the routers' crossed inits are held as under Adam"
 # the atlas of the floated inits is not certified within its budget, so the routers' crossed inits are held
-# (`Checked.HELD`); master's capped-share issues are gone (the uses are read coarsened, and stated)
+# (`Checked.HELD`); the earlier capped-share issues are gone (the uses are read coarsened, and stated)
 HELD = ("the routers' crossed inits held (`MOE_ISSUES`; held on the floated atlas's work budget, before the coupled "
         "derivation is evaluated)")
 
-# from ed320f8b (Task 110) the coupled rules' evaluation does not settle (the stream's gradients grow every sweep)
+# the coupled rules' evaluation does not settle (the stream's gradients grow every sweep)
 KIMI_HELD = "DeepSeek's `HELD` on K3's routers"
 
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
-DEPTH_STACK = ("a depth stack is a residual stream read over n (Block AttnRes takes its pre-norm twin's depth rule, #350): "
+DEPTH_STACK = ("a depth stack is a residual stream read over n (Block AttnRes takes its pre-norm twin's depth rule): "
                "its block writers take the stream's L^-1, and the norms after its reads read L^-1, degenerate on depth=1 "
-               "(todo O7b)")
+               "(open: whether the stream gauge should move the branch's L^-1 onto the start)")
 DEPTH_NORM_ISSUE = ("degenerate: norm {} reads its input {} below its own O(1) scale on the ray depth=1: the read "
                     "(trained: init scale or change) L^-1 vanishes there")
 
@@ -223,7 +223,7 @@ def _at(value, path):
 
 NON_LAZY_TIED = ("8566d08bf5: the non-lazy exact check reads an attained-compared row's attained terms, so it excludes "
                  "the frozen point (W init n^-1/2: the tied uses' attained change below the forward's); non-lazy along "
-                 "width takes W's init n^-1 (findings 2026-12-28)")
+                 "width takes W's init n^-1")
 # key -> (reason, {path: (frozen, amended)})
 AMENDED = {f"tied_roundtrip/{opt}": (NON_LAZY_TIED, {
     ("params", "R"): (["1", "n^(-1/2)"], ["1", "1"]),
@@ -275,7 +275,7 @@ def test_every_change_from_the_preregistered_default_is_explained(key):
 
 @pytest.mark.parametrize("optimizer", ["adam", "muon"])
 def test_attnres_takes_its_pre_norm_twins_rules(optimizer):
-    """A depth stack is a residual stream read over n (findings 2026-11-19): every parameter Kimi K3's AttnRes replica
+    """A depth stack is a residual stream read over n: every parameter Kimi K3's AttnRes replica
     shares with its plain residual twin has the twin's frozen init and lr, its block writers' L^-1 included."""
     stacked, residual = (DERIVED[f"{model}/{optimizer}"]["engine"]["params"]
                          for model in ("kimi_k3", "kimi_k3_residual"))
@@ -287,7 +287,7 @@ def test_attnres_takes_its_pre_norm_twins_rules(optimizer):
 @pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if k.split("/")[0] in (
     "mlp_readout", "mlp_tanh_readout", "transformer_unembed", "transformer_head_dim_unembed")])
 def test_readouts_keep_the_spectral_reading(key):
-    """Engine finding 7: a readout's input change is built through its own transpose (it is the loss's only consumer),
+    """A readout's input change is built through its own transpose (it is the loss's only consumer),
     so the derived reading is the old default's, exponent for exponent; the 'independent' reading was not. Its only
     other changes are ledgered issues (`CHANGED`)."""
     assert changed_paths(key) == set(CHANGED.get(key, {})) <= {("issues",)}
@@ -295,7 +295,7 @@ def test_readouts_keep_the_spectral_reading(key):
     assert DERIVED[key]["engine"]["uses"] != OLD[key]["readings"]["independent"]["engine"]["uses"]
 
 
-OLD_NOISE = "noise (shrinks like N^-1/2)"      # the uncalibrated 1.4x rule's label, replaced (findings 2026-10-25)
+OLD_NOISE = "noise (shrinks like N^-1/2)"      # the uncalibrated 1.4x rule's label, replaced
 # Re-run (`propagation_prereg.py derived-tp`) after the particle-noise test was calibrated: the old rule's noise rows,
 # real seed-random terms (A x's kept CLT fluctuation), now agree; the run also records the gradient rows `tp_rows`
 # keeps since the record was made.

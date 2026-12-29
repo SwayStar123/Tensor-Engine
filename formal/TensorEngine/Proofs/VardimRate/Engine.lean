@@ -1,4 +1,5 @@
-/- The rank-free engine for P72's shared-innovation coupling (gap G9). On one test-free event of the innovation
+/- The rank-free engine for the shared-innovation coupling (every profile's history built from the same
+   innovation rows). On one test-free event of the innovation
    sequence (`Typical`: grid-cell frequencies and the envelopes e^{m‖u‖^β} have their Gaussian limits), or along any
    filter where they do (`TypicalAlong`), prefix averages of a measurable test family with a uniform controlled
    envelope, jointly continuous at almost every point, converge as the parameter converges

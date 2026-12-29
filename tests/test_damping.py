@@ -273,8 +273,8 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     retained); a normaliser makes its step-2 gradient (n^1/2) exceed its training one (1); SGD's lr is sized by that
     peak, so W_r's and embed's delayed steps fall n^1/2 short; Shampoo's falling step (degree -1) is sized by the
     training gradient, so with matched memory (its root refreshed every step) they are full. Reusing a root for 10
-    steps (Shampoo2's default) its step is read at its window's largest gradient (Thm O10.1 (i)): that upper reading
-    over-steps at step 2's n^1/2, and the derivation is unsettled."""
+    steps (Shampoo2's default) its step is read at its window's largest gradient (the max |G| / eps bound): that upper
+    reading over-steps at step 2's n^1/2, and the derivation is unsettled."""
     g = Graph()
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")
@@ -476,7 +476,7 @@ def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
 @pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
 def test_qk_norm_gains_take_the_full_first_step(tied):
     """Their init gradient sums independent heads (measured r^-0.49 untied; tied, a Stein term through ln_f gives r^0
-    that the INIT reading misses: todo item 5, findings 2026-10-25): eps sized at it (`solve.size_eps`) damps
+    that the INIT reading misses, open): eps sized at it (`solve.size_eps`) damps
     neither."""
     r = _report(deep_transformer(tied=tied), ADAM)
     assert r.damped == {}

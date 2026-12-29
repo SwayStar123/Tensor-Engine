@@ -249,7 +249,7 @@ class FeatureSoftmax(Primitive):
                                derived=cache(lambda: final_gain_mean(graph(), ADAM, dict(kwargs))))
 
 
-# deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")
+# deviations of the case from the rules (measured on a raw top-k of softmax router weights)
 SELECTED_WEIGHTS = "`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor of the Gaussian logit law"
 ROUTER_SUM = "the logit gradient's law summed over positions; above the law, not derived"
 ROUTED_CHANGE = ("`SPREAD_MEMBERS`' order-statistic factor (about +0.5, as on the routed output) and a rest not "

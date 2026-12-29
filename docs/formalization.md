@@ -1220,6 +1220,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `vardim_shifted_variance` bounds shifted polynomial variance by its top Hermite term.
       `vardim_polynomial_pivot_floor` gives a uniform floor for nonzero polynomial gates on simple graphs (no zero
       pivots, which Lemma 2(2′)(a) allows).
+      With matrix reuse, `reuse_polynomial_floor` instead gives an inverse-polynomial floor in the Dyck radius
+      for pivots and retained Gram blocks (moment-free row polynomials, positive pivots at one profile).
+      `square_floor_witness` applies it to the fourth gate z₁² with the two inputs 1 and z₁ retained.
       `vardim_borel_pivot_floor`: P479 Lemma 2(2′)(b), conditional: on a simple graph whose gates before K are all
       live Borel gates (no zero pivots, which (b) allows), if every Stein coefficient is
       ≤ (2Λ·max(1, earlier 1/π))^a then every pivot is positive with 1/π ≤ a height-K tower in Λ. Lemma 2(1)'s Stein
@@ -1239,8 +1242,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_rate_uniform` (P485 Theorem 3', from `fb_rate_core`): constants fixed by the program, class, family with
       its radius and θ-jet envelope (not by the observables); rate `ν^-κ (size/r)^cc` for the average and the scalars at every
       profile of the family with `(size/r)^c₀ ≤ √ν/C₀`. `dyck_rate_subpoly`: every-order tracking when `size/r` is
-      `ν^o(1)`. Both, with `fb_rate_core`, take uniform-radius `JetBoxes` (jets on the radius-`r i` balls, the
-      inactivity radius also), not `LocalJets`.
+      `ν^o(1)`. Both, with `fb_rate_core`, take `JetBoxes` with a shared inactivity and jet radius per profile
+      (`r i`), not `LocalJets`.
       `dyck_feedback_rate` (P484 Theorem 3 on the Dyck region, each gate inactive or active, maps locally bounded and
       continuous at their centres (`MapsCont`, via `fb_rate_cont`; no rate on the modulus, the tolerances are chosen
       backwards), gates and moments local θ-jets (`LocalJets`: `PolyJet S` on a neighbourhood `S` of the compact centres
@@ -1249,12 +1252,79 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `LocalJets.jetBoxes` turns it into uniform-radius `JetBoxes`): a profile-dependent test under one θ-jet envelope
       on a neighbourhood of the final centres, chosen after the tolerance; `exp_usage_witness` has a gate `u₀ e^{-θ}`
       on the moment `E u₀²` that is no global `PolyJet` (`exp_gate_not_polyJet`) and satisfies it, on nonempty regions;
-      Theorem 1 below is its L = 0 case. The rates `dyck_rate_uniform`, `dyck_rate_subpoly` keep polynomial maps
-      (`PolyMaps`).
+      `sqrt_usage_witness` feeds the same mean square to `Φ(x) = √|x - c| + 1{x ≥ 2}`, continuous at the population
+      input 1 but not at 2. The transpose gate reads `u₀ · rmsScale(Φ(x))`; its output average tracks the Stein ratio
+      times `rmsScale(Φ(1))` jointly with both scalars, even at c = 1 (`dyck_cont_map_witness`).
+      `dich_usage_witness` has a gate `max(u₀ - θ, 0)` on the same moment (value 1 at every profile): `Active` holds,
+      and on regions of radius at least one no neighbourhood of the centre has a.e.-constant zero set, so no local form
+      of `dich_of_zero_iff` applies; no claim cites it.
+      Theorem 1 below is its L = 0 case. Population bounds need only `MapsCtl`: scalar maps preserve polynomial
+      bounds in ρ (automatic for bounded ρ by local boundedness). The quantitative rates additionally need
+      `MapsLipAt`, polynomially bounded slopes from each population input within radius r. `PolyMaps` implies
+      both; `sqrt_usage_witness` has `MapsCtl` for every shift and, on positive-radius nonempty families,
+      `MapsLipAt` exactly for c ≠ 1, despite the jump at 2.
+      `dyck_dichotomy` (S10): under `Admissible`, `LocalJets` and `Dich`, inactive steps have zero pivot and active
+      ones a uniform pivot floor on the region (finite radius), with a bounded size and one inactivity radius
+      at most one.
       `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
       sample-coefficient clause is not formalised.
       `dyck_schedule_as`: almost sure tracking of the moving centre under every coupling, on schedules whose inverse
       minimum width is summable at some order (Theorem 1's coupling clause).
+      `dyck_reuse_zero` (moment-free, Convention II): for pseudo-Lipschitz gates, arbitrary reuse and
+      zero pivots, a solution on all earlier opposite uses is bounded pairwise by the original tree
+      sums times a polynomial in one plus their total mass. On each finite Dyck region the retained
+      Yang coefficients are bounded by a constant times the sum over all roots.
+      `dyck_reuse_zero_witness`: a read zero pivot with both retained members read; a later edge ratio
+      diverges within the unit region.
+      `dyck_path_jets`: for moment-free polynomial-growth Borel gates, the Gaussian next-input integral
+      on a compatible causal support has all directional derivatives. A nonzero mixed source response
+      requires a syntactic path, counting repeated labels at zero (`usage_face`: all labels on Taylor
+      faces). `dyck_path_jets_witness`: threshold behind a discarded copy, first derivative zero and
+      second positive. `PathJet.usage_refocus` is a bound on a supplied-table integral, not a
+      moving-centre coefficient theorem. Fix the Gaussian weight, projection, compatible tables,
+      opposite source direction and radius D₀ > 0. Require both `‖p‖ ≤ D₀` (including the source
+      coordinate) and `|p.2 l| ≤ D₀ * U.refocusSum n j r` for every active pair (`B l j r ≠ 0`).
+      The edge ratio times the absolute source derivative is bounded by the all-root tree sum
+      times a constant depending on D₀ and the fixed data, not on the width profile.
+      `dyck_reuse_borel` (moment-free, Convention II): for polynomial-growth Borel gates respecting
+      the declared reads, with arbitrary reuse and zero pivots, on each finite Dyck region there are
+      pairwise tree bounds before reduction. The actual retained Yang coefficients satisfy the
+      normal equations, give the moving row almost surely and obey the all-root bound. A fixed
+      reconstruction from the pivot relations and weighted elimination give compatible tables
+      and both parameter bounds above. Constants may depend on the region radius.
+      `reuse_borel_floors` gives one floor for positive pivots and retained Gram blocks at every
+      prefix length through K, including the block after the last instruction.
+      `reuse_borel_regression` bounds same-orientation regressions from above in absolute sum.
+      `dyck_reuse_borel_witness`: at every positive profile, a threshold reading a discarded copy
+      gives a positive retained link whose own tree sum vanishes. All equal-width profiles lie in
+      the unit region. No scalar feedback or general lower bound on individual coefficients.
+      `dyck_reuse_relative`: at the actual population solution, vary the completed Gaussian
+      covariance by δ in bilinear norm (uniformly bounded factors, inverses and Jacobians) and the
+      compatible shift table by δ times a bounded multiple of the pair tree sum plus output-class
+      floor. One linear representative of the response change works on the whole support. Its
+      coefficients cost O(δ) times the incoming weights plus the input-class floor; after closing
+      a return this is the pair tree sum plus output-class floor. No alignment of factors is needed.
+      `relative_witness` gives a strictly negative response change on a threshold reading a discarded
+      copy, for a dilation of the completed Gaussian at any profile in the unit region.
+      `dyck_frozen_tracking` (moment-free Borel reuse, arbitrary zero pivots) bounds the **joint**
+      resampling probability of passing `Empirical.Checks` and missing the fully frozen recursion by
+      at least η times the class floor. It is O(min-width⁻ˢ) at every order, not a conditional
+      guarantee or a general bound on check failure. Checks cover retained Gram invertibility,
+      live regressions and scales, maximum leverage and a finite empirical moment. `ranked_support`
+      requires leverages ≤ 1/2 and positive fitted scale at live steps; `checks_ae` recovers the
+      discarded relations almost surely. `fitted_tail` allows a fitted test on the whole cube.
+      Still needed: identify the empirical score pairing on the retained basis with the fitted
+      shift and its frozen expectation with the perturbed Gaussian response, then close the
+      high-probability induction on diagnostics and shift errors.
+      `dyck_frozen_threshold` (two sampled steps of `repeatUsage`, true-class width n): the
+      discarded copy gives a threshold average with frozen and population means 1/2. For every
+      profile in the unit region, the **unconditional** two-sided tail at η is ≤ 2 exp(−nη²)
+      and the mean-square error is ≤ 1/(2n). These direct projected estimates avoid the generic
+      cube constant: `dim 7 = 105` already contributes a factor **2⁴²⁰** at s = 1.
+      For each order r set μᵣ = E(1 + 2|Z|)ʳ for standard Gaussian Z. With Hᵣ = max(3ʳ, 2μᵣ)
+      the checks pass with probability ≥ 1/2 and fail with probability Oᵣ(1/n).
+      The separate `frozen_witness` with cutoff 3ʳ proves only positive probability of a checked
+      nonzero fluctuation at each width, not a uniform lower bound.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.
@@ -1542,6 +1612,45 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] MLP at init, single fixed input, Gaussian weights, no biases, one σ: ms(h^l) → q_l and (1/n)Σψ(h^l_i) →
   E ψ(√q_l Z) in probability as n → ∞, for continuous polynomially bounded φ, ψ (`mlp_gaussian_process_limit`;
   diagonal kernel only; rates: see L4 — rates); exponent reading = `linear_init_forward` iterated (GP init keeps Θ(1))
+- [x] Conditioned input projections (`compile_sound`, `compile_realized`): the fixed subgraph evaluates
+  on the original terms. Given consistent layouts, fixed nonzero feature norms and independent Gaussian
+  draws, the normalized projections are jointly standard (`Feature.joint`); the pass model realizes the
+  original table entries (`Projection.entry`), including literal-size lookups. Completing the projections
+  with the orthogonal Gaussian coordinates gives the tape's full iid law (`Projection.pack_law`).
+  `limitOps_atInputs` gives positive limiting mean square of the marked original forward term at
+  the solved point. Layout alignment is trusted. The cut requires unit factor bases and given zero
+  pins for its variable exponents, so its values are fixed across pin-respecting LP comparisons.
+  No training or width-row claim for the fixed subgraph.
+- [x] `Netsor.compile_width` guards the bound label, loop and count data on the solve ray. In the representative
+  tape's forward and VJP environments, rate-one labels have extent n and rate-zero labels have unchanged extent
+  (`compile_ext`). These are still one-example, one-position equations, not full fixed-batch reductions.
+  `compile_positionLocal` requires a proved singleton for any batch or position label summed by a
+  reduction, contraction or broadcast VJP into a tensor. `compile_domains` also requires the retained
+  batch and position labels to have matching physical domains across tensor operands.
+- [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
+  ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
+  `limitOps_sound` gives a positive limit at init. At a forward premise replacement the declared matrix is
+  independent of its input at every LP point, even after a sum or floored norm (`withLimit_forward`,
+  `FreshRow.gaussian`). Pointwise product gains in `limitOps_gauge` and `limitOps_modelAt` require a homogeneous chain.
+  `gradNode_route_sound` covers op-output cotangents; the report mask agrees with `routeGrad` (`routedGrad_eq`).
+  Only the matched suffix to the loss needs the rule tie (`RuleGraph.extend`, `Tie.live`).
+  The tie reads all generated backward ports and requires one contributing slot (`ruleGrad_linear`).
+  A residual join with two live inputs stops the walk, preserving the marks between the join and the loss.
+  Besides direct seeds, plain init rows allow VJPs at Gaussian sums without homogeneity (`Prog.Env.cot_cv`).
+  Backward lifts and training still exclude feedback. Construction and replay
+  preserve first-match lookup (`Draft.emit_eq`, `Intern.verify_eq`); shared folds, stage summaries and compact
+  gauge counts agree with the tree semantics (`Expr.fold_eq_indexed`, `Stages.scan_eq`, `Prog.multiplicities_eq`).
+- [x] Repeated init blocks: loop sizes and the schedule are trusted certificate data. At fixed counts,
+  `Netsor.Stream.mark_eq` identifies each marked **forward** occurrence with a Gaussian tape projection
+  for arbitrary values at the stream ports. `mark_gauge` transfers the fresh matrix law, and exact product
+  scaling on homogeneous chains. `mark_sound` gives positive limiting mean square. No claim for the carry
+  itself, stream gradients, backward lifts or training.
+- [x] Internal Gaussian contractions at moment scale with a declared fixed fan-out:
+  `analyse_eq` and `synthesise_eq` give the empirical moments and their transpose. `compile_sound`
+  includes the finite coordinates and all their readers' VJPs (`BandSound`). For a fresh centred
+  Gaussian row independent of an operand of nondegenerate order-one RMS, the moment has limit
+  **exactly zero**. Its finite value is an n⁻¹ᐟ² fluctuation. The gate itself is not certified, nor
+  is a CLT proved: downstream marks still require the gauge, support and no-kink checks.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
   v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)
@@ -2389,6 +2498,17 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
 - Limit statements (`block_master_theorem`, `block_master_free`, `block_moments`, `block_attention_heads`, `block_attention_backward`, `block_train_limit`, `block_train_all_one`, the random-stream and MoE theorems): convergence in probability for Gaussian weights, no rate (the block master theorem and moments also a.s. with bad events in any rate ideal: `block_master_rate`). Hypotheses that can fail: BlockPL (division by a moment, top-k and discontinuities need the piecewise route); rank stability of the embedded program with moments (vacuous without zero pivots, implied without moment-dependent inputs); `block_master_free` needs inputs that do not read moments; the limit is defined through the embedded row map, not a class-level recursion; the init theorems say nothing about the weights after training. `block_train_all_one` needs distinct tokens and exactly one step; `block_train_limit` freezes the stream and readout.
 - Witnesses (`block_zdot_ratio`, `block_attention_witness`, `block_mqa_conditional_limit`, `block_gqa_*`, `block_train_witness`, `block_moe_*_witness`): the Z-dot witness has a nonzero limit d with Chebyshev bound 2d/(eps^2 m), nontrivial from m ~ 2d/eps^2; the attention witnesses use deterministic orthogonal inputs and two positions (the stream is not random there), tau != 0 (exactly 0 at tau = 0), and rows exactly iid at every m; the MQA witness shows the limit is random (continuous conditional limit, 0 at K = 0, positive at K_0 = e_0); the trained witness has probe points with explicit nonzero values; the top-k witness shows a strict (0, 1) frequency, the exact value k/N is numerical only; no Lean witness exists for the all-trained program, for the trained MoE statistics (f1's limit is 0.17 numerically) or for the shared router's d -> infinity regime.
 - Prose limits: `block_attention_backward` has no separate computation that its own Z-dot contribution is nonzero (nondegeneracy by the general theorem plus Monte Carlo: the gradient energy's spread shrinks like 1/sqrt(m), 0.79 -> 0.086 for m = 8 -> 512); `block_moe_experts` and `block_moe_group_softmax` have Monte Carlo evidence only for a nonzero limit; `block_moe_train_step` needs an activation with a Lebesgue-null zero set; GQA witnesses read the key matrix as a submatrix of a square W_K and cover two-head statistics; MQA is bounded statistics and contiguous equal groups, with the spread Var(h)/G tested not proved; `block_random_*` are bounded statistics with `K_o` a master-theorem moment, not a closed form; test functions of two different block positions are not block statistics.
+
+### Packed feature coordinates in the verified core
+
+`Core/NetsorTermCompile` requires one total row width B·m. The digit table checks positive declared
+radices by exact division, the remaining growing bases, and the same feature indices on every
+wire. Distinct undeclared widths or unresolved fixed digits refuse. A common symbolic growing
+base may stand for m. `compile_layout` constructs simultaneous layouts for the accepted program
+at every m > 0 and proves its forward rows, readout and summed input VJPs. This uses the trusted
+valued terms, dimensions and init laws, one example and one position. Only emitted certificates
+for compiled matrix programs request the Gaussian premise; the plain derivation does not. This
+is the square master theorem, not a result for unequal widths or within-block reductions.
 
 ### VarDim (task 56; `claims/vardim.py`)
 - **Proved in Lean:** `Blocks.CDC.netsor_master_vardim_commensurate` for scalar `JointPL` maps and moment-free inputs:

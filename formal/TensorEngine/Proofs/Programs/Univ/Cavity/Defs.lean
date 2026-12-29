@@ -1,4 +1,4 @@
-/- Cavity coordinate moments (task 41, C1), definitions and deterministic building blocks. The cavity matrices are the
+/- Cavity coordinate moments, definitions and deterministic building blocks. The cavity matrices are the
    matrices with row γ and column γ zeroed (`cav`); the k-th G-var is `gv`, the input of instruction k is `xv`, and
    the effective matrix of instruction k (the transpose for a transposed use) is `eff`, so that
    g^k_α = σ_k Σ_β eff α β x^k_β. Here: how `cav` acts on `eff`, that an operator-norm bound passes to the cavity

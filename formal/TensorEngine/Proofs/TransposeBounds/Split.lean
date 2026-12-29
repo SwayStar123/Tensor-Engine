@@ -1,4 +1,4 @@
-/- A table column block independent of the other columns (P51 §2.2): under the iid Gaussian table law, a function of
+/- A table column block independent of the other columns: under the iid Gaussian table law, a function of
    columns outside the selected σ-columns is independent of the σ-block, so a slice bound on the fresh block bounds
    the joint event. -/
 import TensorEngine.Proofs.Limits.Defs

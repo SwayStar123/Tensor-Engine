@@ -1,6 +1,6 @@
-/- Superpolynomial rates: bad-event probabilities that are O(n⁻ˢ) for every s (P76 Theorem A at every polynomial
-   order, gap G5a). They are closed under domination, sums and finite sums, contain the indicator of n < N, and give
-   the rate n⁻². -/
+/- Superpolynomial rates: bad-event probabilities that are O(n⁻ˢ) for every s (`netsor_measurable_master_rate`
+   at every polynomial order). They are closed under domination, sums and finite sums, contain the indicator of n < N,
+   and give the rate n⁻². -/
 import TensorEngine.Proofs.Programs.Rate.Ideal
 
 open scoped ENNReal

@@ -39,7 +39,7 @@ VOCAB = 4096
 SEEDS = 16      # draws of the weights behind an executed statistic: its band is read from their spread
 POSITIONS = 8       # tokens per sequence of an executed forward
 EMBED_DIM = 16      # width of the embedding the growth builds read
-GROWTH_SEEDS = 256  # draws for a growth (64 left a 3.3 sigma null miss: findings 2026-11-25)
+GROWTH_SEEDS = 256  # draws for a growth (64 left a 3.3 sigma null miss)
 # the executed growths a lineage reading misses, by graph (tests/known_misses.py)
 GROWTH_MISSES = listed("lineage growth")
 
@@ -2618,7 +2618,7 @@ def test_two_fixed_size_readouts_of_one_fixed_code_s_transpose_reject_their_sum_
     """The roundtrips' logits add readouts of a = W^T c, c a fixed code: they share |c| (`lineage.normed`), so the sum's
     first-step kurtosis, which reads them as independent at fourth order, is wrong (as `mul`'s 1 + 2/k) and rejects. Its
     init moment needs only a vanishing cross moment, which R's sign flip gives, but a fixed-size readout's parity is its
-    LLN limit's (`Linear.init_parity`), which records no flip: it rejects too (conservative; todo 10.1)."""
+    LLN limit's (`Linear.init_parity`), which records no flip: it rejects too (conservative)."""
     from tensor_engine.model_zoo.models import tied_roundtrip
     graph = tied_roundtrip(tied)
     (found,) = [c for c in correlated_operands(graph)[0] if c.op == "logits"]

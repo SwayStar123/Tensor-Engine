@@ -528,14 +528,14 @@ CASES = [
      "from tests import bands\nfrom tensor_engine.sampling import draw\nBAND = 0.05\ndef test_x(xs):\n"
      "    assert abs(draw() - 1) < BAND * xs.mean() + bands.mean(xs)\n    assert abs(draw()) < BAND * xs.max()\n",
      "import math\nfrom tensor_engine.sampling import draw, step\nB1 = 0.9\nUNVERIFIED_SIGNAL_BUDGET = 0.1  # budget: "
-     "engine error (findings 2026-11-06)\ndef test_x(xs):\n    bound = (1 - B1) / math.sqrt(xs.mean())\n    step(B1)\n"
+     "engine error (measured 2026-11-06)\ndef test_x(xs):\n    bound = (1 - B1) / math.sqrt(xs.mean())\n    step(B1)\n"
      "    assert abs(draw()) <= bound\n    assert abs(draw() - 1) <= UNVERIFIED_SIGNAL_BUDGET * xs.mean()\n"
      "    assert abs(draw() - 1) <= UNVERIFIED_SIGNAL_BUDGET\n"),
-    ("bare-tolerance", "tests/test_a.py",             # a budget cites a dated finding
+    ("bare-tolerance", "tests/test_a.py",             # a budget cites the date it was measured
      "from tests import bands\nfrom tensor_engine.sampling import draw\nSLACK = 0.1  # budget: engine error, underived\n"
      "def test_x(xs):\n    assert bands.mean(xs) + SLACK * xs.mean() > abs(draw() - 1) and draw() > 0\n",
      "from tests import bands\nfrom tensor_engine.sampling import draw\n"
-     "UNVERIFIED_SIGNAL_BUDGET = 0.1  # budget: engine error (findings 2026-11-06)\ndef test_x(xs):\n"
+     "UNVERIFIED_SIGNAL_BUDGET = 0.1  # budget: engine error (measured 2026-11-06)\ndef test_x(xs):\n"
      "    assert bands.mean(xs) + UNVERIFIED_SIGNAL_BUDGET * xs.mean() > abs(draw() - 1) and draw() > 0\n"),
     ("bare-tolerance", "tests/test_a.py",             # 2 x a standard error, a slack factor, divisor or exponent on a band
      "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs, se):\n"
@@ -706,7 +706,7 @@ def test_constant_hooks_are_public_op_methods_of_primitive_with_a_constant_body(
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="todo: P0.14 (`constant_hooks` follows property aliases of two forms only)")
+                   reason="open: `constant_hooks` follows property aliases of two forms only")
 def test_a_property_bound_through_builtins_or_an_attribute_alias_is_a_constant_hook():
     source = (PRIMITIVE.replace("from functools import cached_property as cached_alias\n",
                                 "import functools\nfrom builtins import property as builtin_alias\n")
@@ -718,7 +718,7 @@ def test_a_property_bound_through_builtins_or_an_attribute_alias_is_a_constant_h
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="todo: P0.14 (`constant_hooks` folds a default argument only returned bare)")
+                   reason="open: `constant_hooks` folds a default argument only returned bare")
 def test_a_constant_computed_from_a_default_argument_is_a_constant_hook():
     sources = {p: code_check.Source(p, textwrap.dedent(t)) for p, t in SUPPORT.items()}
     assert "Primitive.computed" in [v.scope for v in code_check.check(sources) if v.rule == "constant-hook"]
@@ -1023,7 +1023,7 @@ def test_allowlist_only_shrinks_against_the_merge_base():
 
 
 def test_read_log_exceptions_match_builder_code_once_the_read_log_exists():
-    """Each agreed exception names a reach-around the builder makes; vacuous until #443 adds the read log."""
+    """Each agreed exception names a reach-around the builder makes; vacuous until the read log exists."""
     if not (code_check.ROOT / code_check.ACCESSOR).exists():
         return
     project = code_check.Project(code_check.load(code_check.ROOT))

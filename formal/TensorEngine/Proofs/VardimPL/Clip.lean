@@ -1,4 +1,4 @@
-/- P71 Lemma 5 (p7c (5.2)-(5.3), (5.8)): the `K`-clipped program, every argument clipped (moment reads included),
+/- Clipping: the `K`-clipped program, every argument clipped (moment reads included),
    is jointly `ℓ¹`-Lipschitz with constant `L (1 + 2K)^p`; the clipping defect of a pseudo-Lipschitz map is
    `O(K^{-β})` in the argument's size; executions are continuous in the seed. -/
 import TensorEngine.Proofs.VardimPL.Energy
@@ -28,7 +28,7 @@ theorem Limits.PseudoLipschitz.clip_l1 (hf : Limits.PseudoLipschitz f L p) {K : 
   refine (hf.abs_const _ _).trans ?_
   gcongr
 
-/-- p7c (5.8): the clipping defect is `O(K^{-β})` in the argument's size, and zero when `‖u‖ ≤ K`. -/
+/-- The clipping defect is `O(K^{-β})` in the argument's size, and zero when `‖u‖ ≤ K`. -/
 theorem Limits.PseudoLipschitz.clip_defect_le (hf : Limits.PseudoLipschitz f L p) (hL : 0 ≤ L) {K : ℝ}
     (hK : 1 ≤ K) (β : ℕ) (u : Fin m → ℝ) :
     |f u - f (fun j => clip K (u j))| ≤ L * 3 ^ p * (1 + ∑ j, |u j|) ^ (p + 1 + β) / K ^ β := by
@@ -74,7 +74,7 @@ theorem jointClip_lip (hF : Limits.PseudoLipschitz (fun v : Fin (a + a) → ℝ 
   simp only [Fin.append_left, Fin.append_right, sum_abs_append_sub, abs_of_nonneg hL] at h
   exact h
 
-/-- P71 (4.2): the joint clipping defect is `O(K^{-β})` in `1 + Σ|μ| + Σ|u|`. -/
+/-- The joint clipping defect is `O(K^{-β})` in `1 + Σ|μ| + Σ|u|`. -/
 theorem jointClip_defect_le (hF : Limits.PseudoLipschitz (fun v : Fin (a + a) → ℝ =>
     F (fun b => v (Fin.castAdd a b)) (fun c => v (Fin.natAdd a c))) L p) (hL : 0 ≤ L) {K : ℝ} (hK : 1 ≤ K)
     (β : ℕ) (μ u : Fin a → ℝ) :
@@ -86,11 +86,11 @@ theorem jointClip_defect_le (hF : Limits.PseudoLipschitz (fun v : Fin (a + a) �
 
 end Joint
 
-/-! ### The clipped program (P71 (4.4)) -/
+/-! ### The clipped program -/
 
 variable {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
 
-/-- p7c (5.3): a moment-free clipped program is `ℓ¹`-Lipschitz with constant `L (1 + 2K)^p`. -/
+/-- A moment-free clipped program is `ℓ¹`-Lipschitz with constant `L (1 + 2K)^p`. -/
 theorem PLProgram.clipped (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
     LipschitzProgram (S.clipped K) T (L * (1 + 2 * K) ^ p) where
   L_nonneg := mul_nonneg P.L_nonneg (by positivity)
@@ -101,7 +101,7 @@ theorem PLProgram.clipped (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
     rw [← abs_of_nonneg P.L_nonneg]
     exact Limits.PseudoLipschitz.clip_l1 (P.pl k hk) hK u v
 
-/-- P71 (4.1): the clipped feedback program is jointly `ℓ¹`-Lipschitz with constant `L (1 + 2K)^p`. -/
+/-- The clipped feedback program is jointly `ℓ¹`-Lipschitz with constant `L (1 + 2K)^p`. -/
 theorem FeedbackPLProgram.clipped (P : FeedbackPLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
     FeedbackLipProgram (S.clipped K) T (L * (1 + 2 * K) ^ p) (L * (1 + 2 * K) ^ p) where
   L_nonneg := mul_nonneg P.L_nonneg (by positivity)

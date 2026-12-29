@@ -288,7 +288,7 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
 
 CROSSOVER = ("a crossover of the case's own sizes: at 4-16 heads the output change is still below its width-independent "
              "exponent, and settles to it by 64-256 heads (`test_grouped_heads_crossover_settles_to_the_engines_"
-             "exponent`, findings 2026-10-23)")
+             "exponent`)")
 # the deviations DUAL adds to a case's own (`Primitive.conformance_case`, measured under Adam and Muon): (kind, axis,
 # quantity, name) -> its cap, measured, not derived (tests/known_misses.py)
 CROSSOVER_CAPS = listed("dual crossover caps")

@@ -78,7 +78,7 @@ private lemma selected_row_moment (hΦ : Outer.CoordPL Φ) {g : Rows s k × Rows
       ∫ z, H z ∂(stdPi j) := integral_comp_eval (μ := fun _ : Fin n => stdPi j) (i := idx t) hH.aestronglyMeasurable
   simp only [he, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
 
-/-- P74 (1)–(3), conditioning on the distinct pinned labels leaves an iid one-slot mean. -/
+/-- Conditioning on the distinct pinned labels leaves an iid one-slot mean. -/
 theorem pinned_mean_moment (hΦ : Outer.CoordPL Φ) {q : Rows s k × Rows 1 k → ℝ}
     {L : ℝ} {b p : ℕ} (hq : Limits.PLn q L b) (hp : 0 < p) : PinnedMoment Φ q p := by
   classical
@@ -245,7 +245,7 @@ theorem pinned_vstat_moment_succ (hΦ : Outer.CoordPL Φ) {p : ℕ} (hp : 0 < p)
       mul_le_mul_of_nonneg_left (add_le_add hMb hSb) hK
     _ = _ := by ring
 
-/-- P74 (2), arbitrary finite order and any prescribed pattern among the pinned rows. -/
+/-- Pinned V-statistic moments, arbitrary finite order and any prescribed pattern among the pinned rows. -/
 theorem pinned_vstat_moment (hΦ : Outer.CoordPL Φ) {p : ℕ} (hp : 0 < p) :
     ∀ (r s : ℕ) (q : Rows s k × Rows r k → ℝ) (L : ℝ) (b : ℕ),
       Limits.PLn q L b → PinnedMoment Φ q p := by
@@ -259,7 +259,7 @@ theorem pinned_vstat_moment (hΦ : Outer.CoordPL Φ) {p : ℕ} (hp : 0 < p) :
     intro s q L b hq
     exact pinned_vstat_moment_succ hΦ hp ih hq
 
-/-- P74 (2), the normalized error of the whole anchored vector, using one shared iid array. -/
+/-- The normalized error of the whole anchored vector, using one shared iid array. -/
 theorem iid_anchored_vstat_rate {I : TailIdeal} (hΦ : Outer.CoordPL Φ)
     {q : (Fin k → ℝ) × Rows r k → ℝ} {L : ℝ} {b : ℕ} (hq : Limits.PLn q L b) :
     RootRate I (fun n => Limits.weightLaw n j) fun _ E => Real.sqrt (Stab.ms fun i =>

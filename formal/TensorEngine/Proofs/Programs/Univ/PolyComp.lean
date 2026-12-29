@@ -1,4 +1,4 @@
-/- `PolySmooth` is closed under composition with a one-variable `PolySmooth` function and under subtraction (task 41):
+/- `PolySmooth` is closed under composition with a one-variable `PolySmooth` function and under subtraction:
    Faà di Bruno bound `norm_iteratedFDeriv_comp_le` at a point, with the derivative bounds of both sides polynomial in
    `1 + ‖u‖`. -/
 import Mathlib.Analysis.Calculus.ContDiff.Bounds

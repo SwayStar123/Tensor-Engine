@@ -260,7 +260,7 @@ def test_the_box_contains_the_executed_defaults(name):
 
 # ----- the enclosures are tight (the interval arithmetic gives away little) ------------------------------------------
 
-# Lower ends below TINY are reported (docs/todo.md), not hidden. Each is within 13x of the sampled minimum (slack,
+# Lower ends below TINY are reported here, not hidden. Each is within 13x of the sampled minimum (slack,
 # above), so the certified claim is the stated one over the whole box, not a constant to read off:
 # * mu[W_v] / mu[W_o] of the attend-fed linears: ms(x_bar) >= ms(x) / K (`attention_average_energy`, tight for K fully
 #   correlated keys) at K = 2^16 keys; the factor enters squared under SGD and once under Adam (through E|x_bar|).
@@ -276,7 +276,7 @@ REPORTED_TINY = {("DeepTransformerAdam", "mu[W_v]"), ("DeepTransformerAdam", "mu
 
 def test_every_tiny_certified_lower_end_is_reported():
     """The reported set is exactly the certified coefficients below TINY: a new tiny one must be added to the report
-    (docs/todo.md, the list above), and a reported one that grew past TINY removed."""
+    (the list above), and a reported one that grew past TINY removed."""
     tiny = {(name, label.split(":")[0]) for name in CERTIFIED for label, _, bound in _certified(name)[3].coefs
             if " side: " not in label and bound[0] < TINY}
     assert tiny == REPORTED_TINY

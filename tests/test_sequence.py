@@ -62,7 +62,7 @@ def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
 def test_attention_over_maps_of_one_token_input_reads_its_score_value_covariance(beta, common):
     """q, k and v of one normed token lookup meet across the keys (`Dependence.across`): the read is the values' common
     part (seq^-beta/2) or the score-value covariance sd(scores) P^1/2, P ~ max(1 / vocab, 1 / d_model) over the
-    lookup's rows (P36 3(b), `overlap.decide`); a vocabulary growing like the width gives P^1/2 = d_model^-1/2,
+    lookup's rows (`overlap.decide`); a vocabulary growing like the width gives P^1/2 = d_model^-1/2,
     Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided at the exponent level (no issue)."""
     d = derive(attention_block(vocab=N(1)), Assumptions(value_independence=beta))
     assert d.forward["scores"] == Mono()
@@ -73,7 +73,7 @@ def test_attention_over_maps_of_one_token_input_reads_its_score_value_covariance
 @pytest.mark.parametrize("beta", ["1", "13/20", "0"])
 def test_attention_over_a_fixed_vocabulary_keeps_its_values_scale(beta):
     """Over a fixed vocabulary two positions share an id with chance 1 / vocab = Theta(1), so P >= 1 / vocab is Theta(1)
-    (P36 3(b)) and the score-value covariance keeps sd(scores) = Theta(1) of the values' scale, decided (no issue).
+    and the score-value covariance keeps sd(scores) = Theta(1) of the values' scale, decided (no issue).
     A raw-torch draw at vocab 8, causal rows, d = 32, 128, 512 measured rms(attn) / rms(v) 0.50, 0.48, 0.48 (the d^-1/2
     read: 0.18, 0.09, 0.04)."""
     d = derive(attention_block(), Assumptions(value_independence=beta))
@@ -214,7 +214,7 @@ def _designed_score_value_read(ratio: int, g: Graph, d, base: dict, table, eps: 
                 scores += [z, -z]
                 executed.append((plus - minus) / (2 * eps))
                 linear.append(torch.einsum("sh,shi->hi", jacobian @ z, v))    # attend(back(z), v)
-                m = eps * z.abs().max(0).values       # p36 B1 (9) per side, so per difference
+                m = eps * z.abs().max(0).values       # the remainder bound per side, so per difference
                 bound.append((2 * torch.exp(2 * m) * m ** 2)[:, None] * (w[:, None, None] * v.abs()).sum(0) / eps)
     linear, executed, bound, scores = map(torch.stack, (linear, executed, bound, scores))
     assert ((executed - linear).abs() <= bound).all()
@@ -408,7 +408,7 @@ def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_pat
     of W_v's own change, relative to the change, keeps more than the CLT reading allows: its slope exceeds the
     keys-sign-shuffled null's (the finite-size CLT value, about -0.3) by 0.1 and lies in (-0.375, -0.05) (-0.375 is the
     midpoint of the CLT -1/2 and the value-change reading -1/4), so seq^-1/2 and the flat aligned reading both fail it
-    even when the null measures low (measured -0.13 +- 0.01, findings 2026-10-30; open, todo item 1: the data's P_eff
+    even when the null measures low (measured -0.13 +- 0.01; open: the data's P_eff
     grows with seq). Delta attn / attn has only the weak bound > -0.3 (excludes seq^-1/2)."""
     fits, d = _beta_half_fit()
     rules = parameterize(d, ADAM)
@@ -503,7 +503,7 @@ def _joint_check(engine: float, seeds, varying: bool) -> Check:
 @pytest.mark.parametrize("beta, read", [("0", "0"), ("1/2", "-1/4"), ("1", "-1/2")])
 def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
     """One fixed-size normed input, seq ~ width, derived scores width^-1/2: the read is max(seq^-beta/2, sd(scores)
-    P^1/2) of the values', P Theta(1) over a fixed-size input (P36), decided at the exponent level (no issue); values
+    P^1/2) of the values', P Theta(1) over a fixed-size input, decided at the exponent level (no issue); values
     of their own, the control, read their common part alone."""
     for own in (False, True):
         d = derive_for(_normed_attention(own, N(1)), ADAM, Assumptions(value_independence=beta))
@@ -514,8 +514,8 @@ def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
 
 
 def test_attention_over_an_unnormed_input_keeps_its_coherent_upper_bound():
-    """Without a norm between the input and the maps P36's model does not hold (|h|^2 = n): the read stays coherent and
-    the shrinking scores are reported."""
+    """Without a norm between the input and the maps the overlap model does not hold (|h|^2 = n): the read stays
+    coherent and the shrinking scores are reported."""
     d = derive_for(_normed_attention(False, N(1), normed=False), ADAM)
     assert d.forward["o"] == d.forward["W_v"]
     assert [i.split(";")[0] for i in d.issues] == [
@@ -523,8 +523,8 @@ def test_attention_over_an_unnormed_input_keeps_its_coherent_upper_bound():
 
 
 def test_attention_over_slot_coupled_norm_keeps_its_coherent_upper_bound():
-    """A norm whose statistic sums over positions leaves each position's |h|^2 free (not P36's |h|^2 = n): the read
-    stays coherent and the shrinking scores are reported."""
+    """A norm whose statistic sums over positions leaves each position's |h|^2 free (the overlap model needs |h|^2 = n):
+    the read stays coherent and the shrinking scores are reported."""
     g = _normed_attention(False, N(1), coupled=True)
     assert across_overlaps(g) == ()
     d = derive_for(g, ADAM)
@@ -566,8 +566,8 @@ def test_a_lookup_of_slotted_ids_keeps_the_coherent_upper_bound(encoding):
 @pytest.mark.parametrize("axis", [0, 1])
 def test_a_norm_executed_over_batch_or_positions_keeps_the_coherent_upper_bound(axis):
     """A norm whose statistic runs over the executed batch (0) or position (1) axis leaves each position's |h|^2 free
-    (not P36's |h|^2 = n): no overlap is read and the read stays coherent, reported; over d's own axis (2), the
-    control, the overlap is read."""
+    (the overlap model needs |h|^2 = n): no overlap is read and the read stays coherent, reported; over d's own axis
+    (2), the control, the overlap is read."""
     g = _slotted_lookup_attention("one_hot", axis)
     assert across_overlaps(g) == ()
     d = derive_for(g, ADAM)
@@ -578,8 +578,8 @@ def test_a_norm_executed_over_batch_or_positions_keeps_the_coherent_upper_bound(
 
 def test_keys_read_at_other_positions_than_the_values_keep_the_coherent_upper_bound():
     """Keys with batch and position swapped (equal counts) read h[s, b] where the values read h[b, s]: no score-value
-    covariance through one Gram (P36 needs q, k, v at corresponding positions), so the read stays coherent and the
-    shrinking scores are reported; the unpermuted control reads its overlap."""
+    covariance through one Gram (the overlap needs q, k, v at corresponding positions), so the read stays coherent and
+    the shrinking scores are reported; the unpermuted control reads its overlap."""
     permuted, control = (_normed_attention(False, N(1), key_order=order) for order in ((1, 0, 2, 3), None))
     assert across_overlaps(permuted) == () and across_overlaps(control) == (("o", Mono()),)
     d = derive_for(permuted, ADAM)
@@ -742,7 +742,8 @@ def _headed_lookup_attention(normed_over_heads: bool) -> Graph:
 
 def test_the_overlap_is_over_the_coordinates_the_maps_contract():
     """Maps over d keep heads apart: one Gram per head over d, P^1/2 = d^-1/2 (not (heads d)^-1/2); a norm over
-    (heads, d) leaves each head's |h|^2 free (not P36's |u|^2 = n over the contracted d), so no overlap is derived."""
+    (heads, d) leaves each head's |h|^2 free (the overlap needs |u|^2 = n over the contracted d), so no overlap is
+    derived."""
     g = _headed_lookup_attention(False)
     assert across_overlaps(g) == (("attn", g.tensors["ln"].dims[1].size * Fraction(-1, 2)),)
     assert across_overlaps(_headed_lookup_attention(True)) == ()

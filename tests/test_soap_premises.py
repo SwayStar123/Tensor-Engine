@@ -31,7 +31,8 @@ def test_the_engine_reports_the_flat_readings_premises_and_roundoff_crossover():
 def test_a_lookups_roundoff_crossover_reads_its_gradients_rank():
     """A lookup use reads one column (fan-in 0), but the gradient SOAP eigendecomposes has the rank of the rows a step
     reads: here min(vocab, uses) = width rows over a width fan-out, so the lookup's change row carries
-    `DAMPING_ABOVE_ROUNDOFF`'s width crossover like the dense layer's (master read the use's fan-in: rank exponent 0)."""
+    `DAMPING_ABOVE_ROUNDOFF`'s width crossover like the dense layer's (reading the use's fan-in would give rank exponent
+    0)."""
     g = Graph(uses=Mono.of(width=1))
     n = g.dim("hidden", width=1)
     x = g.linear(g.input("tokens", g.dim("vocab", width=1)), n, "embed")

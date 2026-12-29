@@ -1,4 +1,4 @@
-/- Deterministic execution stability of a NETSOR⊤+ program with jointly pseudo-Lipschitz nonlinearities (P68 (9)–(18)):
+/- Deterministic execution stability of a NETSOR⊤+ program with jointly pseudo-Lipschitz nonlinearities:
    around a reference draw W whose matrices have ‖W_w / √n‖ ≤ 8 and whose executed rows and moments are bounded by
    R ≥ 1, every draw V within Euclidean distance R ≤ √n executes with error `execErr` at most C R^D, with C, D
    depending only on (σ, φ, ψ) and the horizon k (`execErr_le`, the case r = 0 of `execErrS_le`); hence every average
@@ -38,7 +38,7 @@ section Program
 
 local notation "G" => gvarsT mat tr (xM σ φ ψ)
 
-/-- **Execution stability** (P68 (11)): E_k ≤ C R^D for every reference draw W with the bounds `RefBdd` at R ≥ 1 and
+/-- **Execution stability**: E_k ≤ C R^D for every reference draw W with the bounds `RefBdd` at R ≥ 1 and
 every V within Euclidean distance R ≤ √n; C and D depend only on the program. -/
 theorem execErr_le (hφ : JointPL φ) (hψ : JointPL ψ) (k : ℕ) :
     ∃ (C : ℝ) (D : ℕ), 1 ≤ C ∧ 1 ≤ D ∧ ∀ (n : ℕ) (R : ℝ) (W V : Idx M n → ℝ), 1 ≤ R → R ≤ √n →
@@ -56,7 +56,7 @@ theorem execErr_le (hφ : JointPL φ) (hψ : JointPL ψ) (k : ℕ) :
   rw [execErrS, hz, zero_add] at h
   exact h
 
-/-- **Stability of a terminal average** (P68 (9)): an average of a function h(m_<k; row) with the joint
+/-- **Stability of a terminal average**: an average of a function h(m_<k; row) with the joint
 pseudo-Lipschitz bound moves by at most C R^D / √n. -/
 theorem avgJ_stable (hφ : JointPL φ) (hψ : JointPL ψ) (k : ℕ) {h : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hL : 0 ≤ L)

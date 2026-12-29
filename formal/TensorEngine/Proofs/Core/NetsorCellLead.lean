@@ -1,4 +1,4 @@
-/- Cell leads (P488, Lemmas 1–3 and Corollary 1), for `Prog.GateOpen` (`NetsorTrainBackward`) and `Prog.TrainNoKink`
+/- Cell leads, for `Prog.GateOpen` (`NetsorTrainBackward`) and `Prog.TrainNoKink`
    (`NetsorTrain`): under `stdPi K`, on an a.e. cover by cells where `f` leads in a coordinate the cell does not read or
    is a nonzero linear form of the row,
    * `cellLead_null`, `cellLead_pos`: a cell lead maps null sets to null sets, and charges sets of positive length;

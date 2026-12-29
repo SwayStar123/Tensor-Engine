@@ -17,8 +17,8 @@ from tests.step_constants_cases import assert_gains_within, hashed_seeds, predic
 
 SEED_BLOCK = 31                     # `hashed_seeds` block of this file
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
-# allowances on top of the seeds' k SE (`assert_gains_within`): SGD 3 % (each map within 1.5 % at 300 seeds, findings
-# 2026-12-13); Adam the 15 % model error the step constants allow an MLP's sign gains (`step_constants` docstring)
+# allowances on top of the seeds' k SE (`assert_gains_within`): SGD 3 % (each map within 1.5 % at 300 seeds, measured);
+# Adam the 15 % model error the step constants allow an MLP's sign gains (`step_constants` docstring)
 BUDGETS, SEEDS = {"adam": 0.15, "sgd": 0.03}, {"adam": 120, "sgd": 960}
 BASE = {"feats": 16, "classes": 8, "d0": 32, "d1": 32}
 

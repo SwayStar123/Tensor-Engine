@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.All
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Nodes
 
-/-! The numeric gates of the order-one window (p4b (20)–(22), extended to [1/4, 3]) and the node checks (12): interval
+/-! The numeric gates of the order-one window (`WindowGates`) and the node checks (12): interval
 formulas for the gate quantities from the certificate's channel totals, the replacement-error ledger and the mean value
 step (20), proved sound, and the final `node_bounds` (from the certificate's node checks) and `numeric_gates`. -/
 
@@ -348,7 +348,8 @@ theorem cert_sound (hA : AnalyticInputs) {c : Cert} (hc : c.Ok) (hg : c.gates = 
 /-- The certificate's gates pass. -/
 theorem cert_gates : Data.cert.gates = true := by decide +kernel
 
-/-- The window gates from the analytic inputs (p4b (21), (22) on [3, 5], their extension to [1/4, 3]). -/
+/-- The window gates from the analytic inputs (`WindowGates`: the criterion's hypotheses on [1/4, 5], the slope
+    constants on [3, 5] and the endpoint values). -/
 theorem numeric_gates (h : AnalyticInputs) : WindowGates := cert_sound h Data.cert_ok cert_gates
 
 /-- The node checks (12). -/

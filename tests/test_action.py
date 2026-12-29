@@ -51,9 +51,9 @@ def _scale_free_share(k, rho):
 
 @pytest.mark.parametrize("batch, rho", [(1, 0.0), (8, 0.0), (8, 0.5)])
 def test_sgd_action_is_its_wick_value(batch, rho):
-    """SGD on Gaussian inputs: 1 + (n + 1) (rho^2 + (1 - rho^2) / K), n + 2 for one use (master read 1 there), with
-    and without the finite-width spread (the realised Gram's fluctuation is inside Wick's value already); a constant
-    input's is 1."""
+    """SGD on Gaussian inputs: 1 + (n + 1) (rho^2 + (1 - rho^2) / K), n + 2 for one use (the earlier code read 1 there),
+    with and without the finite-width spread (the realised Gram's fluctuation is inside Wick's value already); a
+    constant input's is 1."""
     n = 24
     expected = 1.0 + (n + 1) * (rho ** 2 + (1.0 - rho ** 2) / batch)
     s, g = Uses(equicorrelated(1, 0.0), rho), Uses(equicorrelated(1, 0.0), 0.0)
@@ -86,8 +86,8 @@ def test_a_closed_form_states_the_independent_coordinates_it_reads():
 @pytest.mark.parametrize("batch, rho", [(1, 0.0), (8, 0.0), (8, 0.5), (4, 0.9)])
 def test_sign_action_is_its_arcsine_value(batch, rho):
     """The sign step (Adam's first step): 1 + (n - 1) (2/pi) E[gamma_q^2 / w], the exact mean of the ratio (the Beta
-    law here), not the ratio of means, and not raised by the finite-width spread (master, n = 24, K = 8: 3.36 for 2.83
-    at rho = 0 with the spread; 6.03 for 4.90 at rho = 1/2)."""
+    law here), not the ratio of means, and not raised by the finite-width spread (the earlier code, n = 24, K = 8: 3.36
+    for 2.83 at rho = 0 with the spread; 6.03 for 4.90 at rho = 1/2)."""
     n = 24
     expected = 1.0 + (n - 1) * 2.0 / math.pi * _scale_free_share(batch, rho)
     s, g = Uses(equicorrelated(1, 0.0), rho), Uses(equicorrelated(1, 0.0), 0.0)
@@ -105,23 +105,23 @@ def test_sign_action_of_one_use_reads_the_inputs_own_law():
 
 
 @pytest.mark.parametrize("m, n, k, rho, expected", [
-    (16, 24, 1, 0.5, 24.0),         # one use: the step is along x, ||U x||^2 = ||x||^2 (master: 1.25)
-    (16, 24, 8, 0.6, 3.0),          # m >= K: U^T U projects on the inputs' span, n / K (master: 1.3)
-    (8, 24, 16, 0.0, 2.0),          # m < K, uncorrelated: (n + K - m) / K (master: 1)
-    (32, 8, 64, 0.0, 1.0),          # n <= m < K: U^T U = I (master: 1)
+    (16, 24, 1, 0.5, 24.0),         # one use: the step is along x, ||U x||^2 = ||x||^2 (earlier code: 1.25)
+    (16, 24, 8, 0.6, 3.0),          # m >= K: U^T U projects on the inputs' span, n / K (earlier code: 1.3)
+    (8, 24, 16, 0.0, 2.0),          # m < K, uncorrelated: (n + K - m) / K (earlier code: 1)
+    (32, 8, 64, 0.0, 1.0),          # n <= m < K: U^T U = I (earlier code: 1)
 ])
 def test_polar_action_projects_on_the_gradients_row_space(m, n, k, rho, expected):
     assert action_ratio(_law(m, n, k, rho), POLAR, BETAS) == pytest.approx(expected, rel=1e-12)
 
 
 def test_any_step_along_a_rank_one_gradient_acts_on_its_input_fully():
-    """One use: Muon's quintic (a positive multiple of G, degree 0) acts as n, its input's norm (master: 1)."""
+    """One use: Muon's quintic (a positive multiple of G, degree 0) acts as n, its input's norm (earlier code: 1)."""
     assert action_ratio(_law(16, 24, 1, 0.0), Orthogonal(), BETAS) == pytest.approx(24.0, rel=1e-12)
 
 
 def test_a_polar_step_on_correlated_many_uses_past_its_rank_is_read_isotropic_and_stated():
     """m < K with correlated inputs: E s_q^2 is not derived, and a draw of many uses keeps no correlated inputs: R = 1,
-    stated (master: 1 + rho (n - r) / r)."""
+    stated (earlier code: 1 + rho (n - r) / r)."""
     context = Context()
     assert action_ratio(replace(_law(4, 6, 64, 0.5), context=context), POLAR, BETAS) == 1.0
     assert context.stated == [UNDRAWN_ACTION]
@@ -145,7 +145,7 @@ def test_a_polar_step_onto_every_input_direction_is_isotropic_and_zero_rows_leav
 ])
 def test_polar_action_closes_on_a_coherence_from_its_structures_ranks(inputs, signals, k, expected):
     """The coherence every graph-built law carries (here at finite width) closes the polar step from the ranks of S and
-    Gamma S: master's branch returned None for every law with a coherence."""
+    Gamma S: the earlier branch returned None for every law with a coherence."""
     m, n = 8, 24
     coh = coherence(Uses(inputs, 0.0), Uses(signals, 0.0), k // 4, inputs=n)
     context = Context()
@@ -171,7 +171,7 @@ def test_many_uncorrelated_uses_are_drawn_through_their_span(transform, expected
 
 def test_a_quintic_muon_step_is_drawn_and_one_over_the_cap_is_read_isotropic(monkeypatch):
     """Muon's quintic declares no map: on K > 1 uses its action is the draw's; above the draw's cap of entries it is
-    1, stated, where master's ratio refused the composition."""
+    1, stated, where the earlier ratio refused the composition."""
     law = _law(16, 24, 8, 0.5)
     context = Context()
     ratio = action_ratio(replace(law, context=context), Orthogonal(), BETAS)
@@ -218,7 +218,7 @@ def test_a_use_structure_beyond_rounding_of_a_covariance_is_refused():
 
 def test_a_lookup_without_a_closed_action_states_its_average_column():
     """A polar step on fewer rows than a lookup's columns: the selected column read at the average energy, 1, under
-    its own premise (master stated the draw, which drew nothing)."""
+    its own premise (the earlier code stated the draw, which drew nothing)."""
     delta = sc.Stat(0.1)
     context = Context()
     law = sc.GradientLaw(16, sc.uniform_token_columns(32, 64, delta), 1.0, delta, 64.0, True, None, context=context)
@@ -228,7 +228,7 @@ def test_a_lookup_without_a_closed_action_states_its_average_column():
 
 def test_lookup_action_weighs_the_selected_column_by_its_count():
     """A token lookup (uniform over V, Binomial(K, 1/V) counts c): SGD's column energy is c, so the column a use selects
-    carries E c^2 / E c of it, A E c^2 / (K^2 / V) over the A active columns (master: 1 at every K); a sign step's
+    carries E c^2 / E c of it, A E c^2 / (K^2 / V) over the A active columns (earlier code: 1 at every K); a sign step's
     columns all have unit entries: 1."""
     vocab, k, delta = 32, 64, sc.Stat(0.1)
     law = sc.GradientLaw(64, sc.uniform_token_columns(vocab, k, delta), 1.0, delta, float(k), True, None)
@@ -267,7 +267,7 @@ def test_polar_action_closes_on_graph_built_laws():
 
 def test_a_muon_model_wider_than_the_draw_composes_its_first_step_stating_the_isotropic_action(monkeypatch):
     """The quintic's action is drawn on K > 1 uses; a model whose matrices pass the draw's cap (here lowered under an
-    MLP's) composes its first step with R = 1, stated, where master's draw refused the whole composition."""
+    MLP's) composes its first step with R = 1, stated, where the earlier draw refused the whole composition."""
     from tensor_engine import MUON
     monkeypatch.setattr(sc, "DRAWN_ENTRIES", 8)
     out = _mlp_steps(MUON)

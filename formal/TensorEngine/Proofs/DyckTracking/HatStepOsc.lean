@@ -1,4 +1,4 @@
-/- P479 Lemma 2* (C): one hat step maps hat oscillations to hat oscillations. The row-slot oscillation of the kernel
+/- One hat step maps hat oscillations to hat oscillations. The row-slot oscillation of the kernel
    integral is the sum of the oscillation of the test (weight `w j`) and the shift lemma applied to the shift
    `Ż z - Ż z'` of the new row slot (weight `w k * b j`). -/
 import TensorEngine.Proofs.DyckTracking.HatStep
@@ -99,7 +99,8 @@ lemma abs_integral_shift_hn_le (hD : HOsc A p w D) (hl : 0 < l) (hls : l ≤ s) 
     ⟨fun y => hasDerivAt_hn_y hs n 0 y, fun y => hE y⟩
   have hshift := ShiftLemma.abs_integral_shift_le (G := G) (G' := G') (ψ := fun y => hn n 0 s y)
     (ψ' := fun y => -hn (n+1) 0 s y) (hmeas _) hP hψ hb (m + a) Δ
-  have htr : ∫ y, (D (liftMask β) (append x y) (append z (y + a + Δ)) - D (liftMask β) (append x y) (append z (y + a))) *
+  have htr : ∫ y, (D (liftMask β) (append x y) (append z (y + a + Δ))
+        - D (liftMask β) (append x y) (append z (y + a))) *
         hn n m s y =
       ∫ y, (G y (y + (m + a) + Δ) - G y (y + (m + a))) * hn n 0 s y := by
     rw [← integral_add_left_eq_self (μ := volume) _ m]
@@ -126,7 +127,8 @@ private lemma abs_K1_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) 
   have hA := hD.nonneg
   have hwj := hD.weights j
   have hz1 : ‖z‖ ≤ ‖(z, z')‖ := norm_fst_le (z, z')
-  have hE : ∀ y, |D (liftMask β) (append x y) (append z (y + Ż z)) - D (liftMask β) (append x y) (append z' (y + Ż z))| ≤
+  have hE : ∀ y, |D (liftMask β) (append x y) (append z (y + Ż z))
+      - D (liftMask β) (append x y) (append z' (y + Ż z))| ≤
       A * w j * 2^p * (1 + (‖x‖ + ‖(z, z')‖ + |Ż z|) + |y|)^p := by
     intro y
     refine (hD.osc (liftMask β) j (hj.trans (Nat.lt_succ_self k)) _ _ _ (apart_append hz _)).trans ?_
@@ -271,7 +273,7 @@ lemma abs_hatTerm_sub_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d)
     mul_le_mul_of_nonneg_left hXN (by positivity)
   nlinarith [hpos, h1]
 
-/-- **One hat step.** Integrating the last hat out of a hat oscillation, against its Gaussian kernel with mean `c · x` and
+/-- Integrating the last hat out of a hat oscillation, against its Gaussian kernel with mean `c · x` and
 scale `s ∈ [l, S]`, with the new row slot `y + Ż z` for an oscillation `Ż`, is a hat oscillation: the row weights become
 `w j + w k * b j`, the amplitude grows by `stepCost`, and the degree becomes `stepDeg`. -/
 theorem HOsc.step (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc)
@@ -311,7 +313,8 @@ theorem HOsc.step (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : 
         _ = _ := by ring
     refine (sum_le_sum hterm).trans ?_
     rw [← mul_sum]
-    have := sum_powerset_le_stepCost (p := p) (V := V) (l := l) (S := S) hCc (fun n => growCost p V Cc l S n + shiftCost p V Cc l S n)
+    have := sum_powerset_le_stepCost (p := p) (V := V) (l := l) (S := S) hCc
+      (fun n => growCost p V Cc l S n + shiftCost p V Cc l S n)
       hg0 (fun n => le_rfl) α
     calc A * (w j + w k * b j) * (1 + ‖x‖ + ‖(z, z')‖)^(stepDeg H p d) *
           ∑ β ∈ α.powerset, Cc^(α \ β).card * (growCost p V Cc l S (α \ β).card +

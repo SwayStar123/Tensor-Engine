@@ -153,7 +153,7 @@ def copies(op, axes):
 def summed(defn):
     """The broadcast axes, per input, whose copies a gradient sums: all but the batch and positions, which
     `base.weight_gradient` counts (they are per example and position). A parameter behind an operand broadcast from a
-    singleton position is not corrected: the todo R10 gap."""
+    singleton position is not corrected (open)."""
     labels = defn.out.labels
     return {i: kept for i, ks in broadcasts(defn).items()
             if (kept := {k for k in ks if labels[k].sort not in (term.BATCH, term.POSITION)})}

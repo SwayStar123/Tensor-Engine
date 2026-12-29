@@ -572,7 +572,7 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
     samples can give a Gaussian mixture). Per output coordinate it is a global variable: a later LLN over other
     coordinates sees it as a constant factor, so its parity there is even (``collapse``, default ``{}``; a growing
     output keeps its own axes' sources, `tape.Layout.collapsed`); this assumes the later integrand odd under its source
-    for every value of the global (p33 Lemma 2, eq. (5)). Only odd pairs get a fluctuation: for others it is a relative
+    for every value of the global (a lemma on paper). Only odd pairs get a fluctuation: for others it is a relative
     r^-1/2 correction to a nonzero LLN term (not represented). The floor sums as a term of its parity does.
 
     ``sliced(ca, cb, square)``: fn(ca, cb) (fn(ca^2, cb^2) with ``square``) from a structure of a sliced operand

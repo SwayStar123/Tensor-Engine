@@ -437,7 +437,7 @@ def test_the_graph_check_reads_the_stream_entering_each_block(depth):
     assert len(found.margins) == 1 and found.refuted == tuple(found.margins) and not found.confirmed
 
 
-# ----- break-it pass (#168): confirmations resting on what the shipped model assumes, not on the user's model -----
+# ----- confirmations resting on what the shipped model assumes, not on the user's model -----
 
 DENSE_BASE = {"in": 16, "hidden": 32, "out": 8}
 
@@ -537,7 +537,7 @@ def test_negative_control_the_module_check_refutes_a_default_eps_the_module_atte
     assert found.refuted and not found.confirmed
 
 
-# ----- break-it pass #168, round 2: `validate.law_free` and `UserModule.inputs_are_data` -----
+# ----- `validate.law_free` and `UserModule.inputs_are_data` -----
 
 ID_BASE = {"vocab": 64, "d": 32}
 
@@ -679,15 +679,15 @@ def test_law_free_does_not_confirm_a_norm_reading_ids_with_their_positions():
     assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed
 
 
-# ----- P402 executed controls (results/pro_answers/verify/P402.md, item 4): measured width slopes = the derivation's
+# ----- floored-divisor executed controls: measured width slopes = the derivation's
 # exponents, the init diagnostic beside them. GraphModel, float64, SEEDS seeds; slopes gated as `validate.conformance`'s
 # (`Check.failure` at the `SMALL_SIZES` allowance plus k se, `validate.off`). -----
 
 WIDTHS = (1, 2, 4, 8)       # width ratios to the base build
-P402_EPS = 1e-6
+FLOOR_EPS = 1e-6
 
 
-def _scaled_mlp(factor, base_factor: float, kind: str = "rms", clamp: bool = False, eps: float = P402_EPS) -> Graph:
+def _scaled_mlp(factor, base_factor: float, kind: str = "rms", clamp: bool = False, eps: float = FLOOR_EPS) -> Graph:
     """x -> W_in -> a fixed multiplier ``factor`` (``base_factor`` at the base) -> norm (``eps``) -> W_out, its base
     sizes declared (the engine reads the base moment)."""
     g = Graph()
@@ -762,7 +762,7 @@ def _diagnostic(d, ratio: float, **kwargs):
 
 def _rms_norm_identity(x, u, eps: float) -> tuple[float, float]:
     """(output RMS, VJP gain) of a unit-gain RMS norm at ``eps`` on rows ``x`` with cotangent ``u``: y = x / D,
-    x̄ = (u_⊥ + ρ u_∥) / D, D² = m + eps, ρ = eps / D² (P402 1a, 1g)."""
+    x̄ = (u_⊥ + ρ u_∥) / D, D² = m + eps, ρ = eps / D²."""
     m = x.pow(2).mean(-1, keepdim=True)
     D, rho = (m + eps).sqrt(), eps / (m + eps)
     along = (u * x).sum(-1, keepdim=True) / x.pow(2).sum(-1, keepdim=True) * x
@@ -783,7 +783,7 @@ def test_p402_a_width_constant_moment_keeps_its_derived_slopes_with_eps_on_eithe
     passes = _passes(d, op, batch=4, seq=4)
     assert not _slope_failures(op, passes, _derived(d, op))
     for x, xbar, y, u in (run for seeds in passes for run in seeds):
-        out, gain = _rms_norm_identity(x, u, P402_EPS)
+        out, gain = _rms_norm_identity(x, u, FLOOR_EPS)
         assert _rms(y) == pytest.approx(out, rel=1e-10) and _rms(xbar) / _rms(u) == pytest.approx(gain, rel=1e-10)
         if base_factor < 1:     # the eps-free reading is ~10x off on both
             free = _rms_norm_identity(x, u, 0.0)
@@ -1168,7 +1168,7 @@ def _small_start_stream() -> Graph:
     vocab, n = g.dim("vocab", base_size=64), g.dim("d", base_size=32, width=1)
     x = g.scale(g.linear(g.input("tokens", vocab), n, "embed"), Mono.of(width=-1), "start", base_factor=1e-4)
     s = g.stream(x, "s", depth=ONE)
-    write = g.scale(g.linear(g.norm(s, "pre", eps=P402_EPS, gain=False), n, "W"), Mono.of(width=-1), "write")
+    write = g.scale(g.linear(g.norm(s, "pre", eps=FLOOR_EPS, gain=False), n, "W"), Mono.of(width=-1), "write")
     g.loss(g.linear(g.residual(s, write, "res", scale=ONE), vocab, "U"), CROSS_ENTROPY)
     return g
 
@@ -1206,7 +1206,7 @@ def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
 
 
 def test_a_divisor_after_one_that_crosses_is_placed_no_later_than_it_under_the_upstream_premise():
-    """Two floored norms, each after a multiplier width^-1, the first above eps at the base (break-it (a): the second's
+    """Two floored norms, each after a multiplier width^-1, the first above eps at the base (regression: the second's
     own reading put its end at 1e3, the true one ~1e6). The first's output base value is an upper bound (Jensen): it
     places the second's end only under `upstream floored rows above eps`, and no later than the first's own
     crossover, past which the second's moment moves at another order. With the first unfloored (an exact base value,
@@ -1218,16 +1218,16 @@ def test_a_divisor_after_one_that_crosses_is_placed_no_later_than_it_under_the_u
         d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
         h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "s1")
         h = g.scale(g.norm(h, "n1", eps=first_eps, gain=False), Mono.of(width=-1), "s2", base_factor=10.0)
-        g.loss(g.linear(g.norm(h, "n2", eps=P402_EPS, gain=False), d_out, "W_out"), CROSS_ENTROPY)
+        g.loss(g.linear(g.norm(h, "n2", eps=FLOOR_EPS, gain=False), d_out, "W_out"), CROSS_ENTROPY)
         return derive_for(g, ADAM)
 
     def located(d, name):
         return [(c.crossover, [s.name for s in c.under]) for c in d.crossovers[("forward", name)]
                 if c.claim == FLOORED_DIVISOR and c.tensor == name]
-    ((first, _),) = located(stacked(P402_EPS), "n1")
+    ((first, _),) = located(stacked(FLOOR_EPS), "n1")
     ((alone, rests),) = located(stacked(0.0), "n2")
     assert alone > first and not rests
-    assert located(stacked(P402_EPS), "n2") == [(pytest.approx(first), ["upstream floored rows above eps"])]
+    assert located(stacked(FLOOR_EPS), "n2") == [(pytest.approx(first), ["upstream floored rows above eps"])]
 
 
 def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrate():
@@ -1284,18 +1284,18 @@ def test_a_floored_norms_base_value_is_an_upper_bound_from_an_input_on_a_known_s
 
 
 def _onset_l2(base_size):
-    """Break-it A1: x -> W_in -> W_mid -> a multiplier width (1e-4 at the base) -> an L2 norm over the width at eps
+    """x -> W_in -> W_mid -> a multiplier width (1e-4 at the base) -> an L2 norm over the width at eps
     1e-6 (moment order +1, 3.7e-7 at the base build) -> W_out; ``base_size``: the width's declared base size."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=base_size), g.dim("out")
     h = g.linear(g.linear(g.input("x", d_in), n, "W_in"), n, "W_mid")
     h = g.scale(h, Mono.of(width=1), "scaled", base_factor=1e-4)
-    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS, kind="l2"), d_out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(h, "norm", eps=FLOOR_EPS, kind="l2"), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
 def test_a_moment_bounded_only_below_leaves_every_field_undetermined_below_its_onset():
-    """Break-it A1. With the width's base size undeclared the base moment is only bounded below (one entry): its
+    """With the width's base size undeclared the base moment is only bounded below (one entry): its
     eps-free reading holds only past an onset at most 100x away, so at the base build every field is undetermined
     below it, never read as determined (the executed output grows ~n^1/2 there against the eps-free 0). Declared,
     the floor-bound branch is proved and ends at 3.125x."""
@@ -1313,22 +1313,22 @@ def test_a_moment_bounded_only_below_leaves_every_field_undetermined_below_its_o
 
 
 def _relu_feed(relu: bool):
-    """Break-it A2: x -> W_in (-> ReLU) -> W_mid -> a multiplier width^-1 (1e-4 at the base) -> RMS norm (eps 1e-6)."""
+    """x -> W_in (-> ReLU) -> W_mid -> a multiplier width^-1 (1e-4 at the base) -> RMS norm (eps 1e-6)."""
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.linear(g.input("x", d_in), n, "W_in")
     h = g.linear(g.act(h, "relu", name="act") if relu else h, n, "W_mid")
     h = g.scale(h, Mono.of(width=-1), "scaled", base_factor=1e-4)
-    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS), d_out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(h, "norm", eps=FLOOR_EPS), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
 def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_selects():
-    """Break-it A2. A ReLU of a sign-symmetric draw has E relu(y)^2 = E y^2 / 2 (claims.ACT_RELU_FORWARD): the base
+    """A ReLU of a sign-symmetric draw has E relu(y)^2 = E y^2 / 2 (claims.ACT_RELU_FORWARD): the base
     value passes through it (7.07e-5, the executed RMS), so the norm reads the floor-bound branch its moment (~5e-9)
     is on, as without the ReLU, and the measured slopes are the derived ones (not the eps-free reading's -1). The rules
     are those without the ReLU but for its own premises their rows read (`assert_only_inserted_premises_added`) and,
-    the kink making the program non-PL, `RANK_STABLE_LIMIT` on its two-sided hidden matrices alone (b7f6a471, #669)."""
+    the kink making the program non-PL, `RANK_STABLE_LIMIT` on its two-sided hidden matrices alone."""
     d = derive_for(_relu_feed(True), ADAM)
     op = _norm(d, "norm")
     base = declared_base(op.inputs[0])
@@ -1348,7 +1348,7 @@ def test_an_underived_base_value_leaves_its_crossover_location_unknown():
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "gelu", name="act"), n, "W_mid")
-    g.loss(g.linear(g.norm(g.scale(h, Mono.of(width=-1), "scaled"), "norm", eps=P402_EPS), d_out, "W_out"),
+    g.loss(g.linear(g.norm(g.scale(h, Mono.of(width=-1), "scaled"), "norm", eps=FLOOR_EPS), d_out, "W_out"),
            CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert declared_base(_norm(d, "norm").inputs[0]) is None
@@ -1364,11 +1364,11 @@ def _gelu_feed(base_factor: float) -> Graph:
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "gelu", name="act"), n, "W_mid")
     h = g.scale(h, Mono.of(width=-1), "scaled", base_factor=base_factor)
-    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS, gain=False), d_out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(h, "norm", eps=FLOOR_EPS, gain=False), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
-# ----- break-it pass on 70cd14639: branch validity downstream, at the target, and across executors -----
+# ----- branch validity downstream, at the target, and across executors -----
 
 def test_a_downstream_location_outside_the_upstream_branch_is_unknown():
     """x -> RMS norm h0 -> width^-1 -> RMS norm h (eps 0.4) -> width^-1/4 -> clamped L2 q (eps^2 22.4): h's eps-free
@@ -1377,7 +1377,7 @@ def test_a_downstream_location_outside_the_upstream_branch_is_unknown():
     from tensor_engine.crossover import FLOORED_DIVISOR
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
-    h = g.scale(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h0", eps=P402_EPS, gain=False), Mono.of(width=-1),
+    h = g.scale(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h0", eps=FLOOR_EPS, gain=False), Mono.of(width=-1),
                 "s1")
     h = g.scale(g.norm(h, "h", eps=0.4, gain=False), Mono.of(width=Fraction(-1, 4)), "s2")
     g.loss(g.linear(g.norm(h, "q", eps=math.sqrt(22.4), kind="l2", clamp=True, gain=False), d_out, "W_out"),
@@ -1395,7 +1395,7 @@ def _machine_premised(dtype: torch.dtype) -> Graph:
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), ONE, "scaled", base_factor=2.0 ** -15)
     q = g.linear(g.norm(h, "h", eps=torch.finfo(dtype).eps, default_eps=True, gain=False), n, "W_q")
-    g.loss(g.linear(g.norm(q, "q", eps=P402_EPS, kind="l2", gain=False), d_out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(q, "q", eps=FLOOR_EPS, kind="l2", gain=False), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1512,7 +1512,7 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
                                  branches=factor_branches(derivation), derivation=derivation, seq_len=cfg.seq)
 
 
-# ----- own break-it pass on bfe0a67c2 -----
+# ----- moves along several axes and further branch checks -----
 
 def test_a_joint_move_along_several_axes_is_read_as_one():
     """A norm (eps 0.1) whose moment moves as width^-2 batch^-2: each axis alone ends the branch at ~3.16x, so 2x
@@ -1538,7 +1538,7 @@ def test_an_onset_below_the_base_build_refuses_a_target_below_it():
     from tensor_engine.parameterization import STEP_FIELDS, require_branch
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
-    q = g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=P402_EPS, gain=False), n, "W_q")
+    q = g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=FLOOR_EPS, gain=False), n, "W_q")
     g.loss(g.linear(g.norm(q, "q", eps=math.sqrt(8.0), kind="l2", clamp=True, gain=False), d_out, "W_out"),
            CROSS_ENTROPY)
     rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
@@ -1743,7 +1743,7 @@ def test_an_unbounded_branch_end_exports_as_strict_json():
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=Fraction(-1, 2000)), "scaled")
-    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS), d_out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(h, "norm", eps=FLOOR_EPS), d_out, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
     assert [p.at for p in rules["W_out"].past_crossover] == [sys.float_info.max]
@@ -1776,7 +1776,7 @@ def test_disjoint_upstream_intervals_leave_no_supported_region():
     assert _inside(1.0, None, "above") is None
 
 
-# ----- O26: base values through streams and centred writes -----
+# ----- base values through streams and centred writes -----
 
 def _centred_stream(write_source: str) -> Graph:
     """tokens -> embed (fresh) -> a stream whose block writes ``write_source``: "fresh" W(gelu(s)), "zero" a
@@ -1791,14 +1791,14 @@ def _centred_stream(write_source: str) -> Graph:
         if write_source == "zero":
             g.params["W"].zero_init = True
     h = g.residual(s, write, "res", scale=ONE)
-    g.loss(g.linear(g.norm(h, "ln", kind="layer", eps=P402_EPS, gain=False), vocab, "U"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(h, "ln", kind="layer", eps=FLOOR_EPS, gain=False), vocab, "U"), CROSS_ENTROPY)
     return g
 
 
 @pytest.mark.parametrize("write_source, side", [("fresh", AT_LEAST), ("zero", AT_LEAST), ("self", None)])
 def test_a_stream_keeps_its_starts_moment_only_under_a_write_independent_of_it(write_source, side):
     """A fresh or zero write keeps at least the embedding's mean square (a lookup: 1) on the stream and after the
-    update; a write computed from the stream itself (x - x/2, the break-it repro) keeps none."""
+    update; a write computed from the stream itself (x - x/2) keeps none."""
     d = derive_for(_centred_stream(write_source), ADAM, init_independent_of=("depth",))
     for name in ("s", "res"):
         base = declared_base(d.graph.tensors[name], d.graph)
@@ -2207,7 +2207,7 @@ def test_the_derived_lower_sides_hold_on_the_shipped_executor():
     d = derive_for(_centred_stream("fresh"), ADAM, init_independent_of=("depth",))
     ln = _norm(d, "ln")
     moment, ratio, side = of(ln).eps_moment(ln, [d.forward["res"]], [declared_base(ln.inputs[0], d.graph)])
-    assert side == AT_LEAST and ratio == pytest.approx(P402_EPS / (1 - 1 / 32))
+    assert side == AT_LEAST and ratio == pytest.approx(FLOOR_EPS / (1 - 1 / 32))
     found = {"s": [], "res": [], "var": []}
     for seed in range(4 * SEEDS):
         recorded = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=8, seq=8, seed=seed,
@@ -2541,7 +2541,7 @@ def test_each_equal_depth_stream_sharing_a_sinkhorn_reads_its_own_value(collapse
 
 @pytest.mark.parametrize("collapse", [1.0, 0.0])
 def test_a_shared_sinkhorn_stream_whose_final_write_cancels_it_refutes_the_sinkhorn(collapse):
-    """Codex's case: both streams healthy through every block's input, the second's last write cancelling it, so the
+    """A counterexample: both streams healthy through every block's input, the second's last write cancelling it, so the
     final norm reads 0: the carried output is placed only on the Sinkhorn's premise (`introduced_premises`), read
     where the norm reads it, and refutes the Sinkhorn; uncancelled it holds."""
     found = _collapsed_chain(collapse, shared=True, collapsed="cres")
@@ -2776,12 +2776,12 @@ def _clipped_to_a_floor_premise():
     a location resting on h's rows by inheritance, none of its own."""
     g = Graph()
     d_in, n = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1)
-    h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=P402_EPS, gain=False)
-    c = g.norm(g.linear(h, n, "W_q"), "c_norm", eps=P402_EPS, kind="l2", gain=False)
+    h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=FLOOR_EPS, gain=False)
+    c = g.norm(g.linear(h, n, "W_q"), "c_norm", eps=FLOOR_EPS, kind="l2", gain=False)
     dm = g.dim("dm", base_size=8, width=1)
     stream = g.stream(g.linear(g.input("t", g.dim("v", base_size=64)), dm, "embed"), "stream", depth=Mono.of(depth=1))
     g.base_depths["stream"] = 2
-    kv = g.norm(g.scale(g.residual(stream, g.linear(c, dm, "Wb"), "r"), Mono.of(width=-1), "s2"), "kv", eps=P402_EPS)
+    kv = g.norm(g.scale(g.residual(stream, g.linear(c, dm, "Wb"), "r"), Mono.of(width=-1), "s2"), "kv", eps=FLOOR_EPS)
     g.loss(g.linear(kv, g.dim("o", base_size=4), "Wo"), CROSS_ENTROPY)
     return derive_for(g, ADAM)
 
@@ -2790,8 +2790,8 @@ def _clipped_to_a_floor_premise():
 def test_premise_readings_need_both_builds_for_a_base_value_off_the_base(monkeypatch, base):
     """Every premise check is read (`assumptions.PREMISE_CHECKS`) at the target's build; off the base build a
     Sinkhorn's or a pool's (a premise about the base value, `parameterization.require_branch`) holds only where the
-    base build's reading holds it too: without one, or with one not covering the site (``another site``, Codex's
-    case), it is unmeasured, not held; floored rows need the target's alone."""
+    base build's reading holds it too: without one, or with one not covering the site (``another site``), it is
+    unmeasured, not held; floored rows need the target's alone."""
     from types import SimpleNamespace
 
     from tensor_engine import validate
@@ -2818,7 +2818,7 @@ def test_premise_readings_need_both_builds_for_a_base_value_off_the_base(monkeyp
 
 
 def test_a_target_build_cannot_stand_in_for_the_base_builds_reading():
-    """Codex's case: ``premise_readings(target, base=target)`` let a passing target vouch for the base build."""
+    """A counterexample: ``premise_readings(target, base=target)`` let a passing target vouch for the base build."""
     from types import SimpleNamespace
 
     from tensor_engine import validate
@@ -2828,7 +2828,7 @@ def test_a_target_build_cannot_stand_in_for_the_base_builds_reading():
 
 
 def test_another_derivations_base_build_cannot_stand_in_for_the_base_builds_reading():
-    """Codex's case: an unrelated model at its own base build (no ratios) with matching site names vouched for the
+    """A counterexample: an unrelated model at its own base build (no ratios) with matching site names vouched for the
     target's base build."""
     from types import SimpleNamespace
 
@@ -2887,7 +2887,7 @@ def test_a_divisor_is_on_its_branch_only_where_every_row_is(eps, rest, first, cl
 def test_a_sinkhorn_shared_by_streams_of_different_depths_is_checked_against_the_tightest_bound():
     """One Sinkhorn mixing chained streams of `BLOCKS` and 256 base blocks carries both streams' premises, of bounds
     H*(256) < H*(BLOCKS) (below 128 blocks H* is the retention's domain edge): its executed logits replayed between the
-    two refute it, past the tighter bound though within the looser (break-it on the chained stream rule)."""
+    two refute it, past the tighter bound though within the looser (a regression of the chained stream rule)."""
     from functools import partial
 
     from tensor_engine import validate
@@ -2913,8 +2913,8 @@ def _premised(input_factor: float) -> Graph:
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), ONE, "scaled", base_factor=input_factor)
-    q = g.linear(g.norm(h, "h", eps=P402_EPS, gain=False), n, "W_q")
-    g.loss(g.linear(g.norm(q, "q", eps=P402_EPS, kind="l2", gain=False), d_out, "W_out"), CROSS_ENTROPY)
+    q = g.linear(g.norm(h, "h", eps=FLOOR_EPS, gain=False), n, "W_q")
+    g.loss(g.linear(g.norm(q, "q", eps=FLOOR_EPS, kind="l2", gain=False), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2925,7 +2925,7 @@ class _Premised(nn.Module):
         super().__init__()
         self.factor = factor
         self.up = nn.Linear(16, width, bias=False)
-        self.h = nn.RMSNorm(width, eps=P402_EPS, elementwise_affine=False)
+        self.h = nn.RMSNorm(width, eps=FLOOR_EPS, elementwise_affine=False)
         self.mid = nn.Linear(width, width, bias=False)
         self.down = nn.Linear(width, 8, bias=False)
 

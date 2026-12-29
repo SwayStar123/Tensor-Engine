@@ -1,4 +1,5 @@
-"""Weight decay from the equilibrium-radius principle (claim `weight_decay_equilibrium`, todo P2.16).
+"""Weight decay from the equilibrium-radius principle (claim `weight_decay_equilibrium`; its GPU transfer
+validation is open).
 
 Coupled decay settles at a radius set by the long-run update contribution; momentum correlations inflate it.
 `parameterize(decay_radius=...)` reads the rule at the update scale ("update", the lr * wd invariant) or the init

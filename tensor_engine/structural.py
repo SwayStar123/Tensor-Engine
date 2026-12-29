@@ -1,5 +1,4 @@
-"""Structural facts read off an op's executable definition, not declared per primitive (design:
-docs/research/structural_facts.md).
+"""Structural facts read off an op's executable definition, not declared per primitive.
 
 The executor's per-op closure and its autograd backward run on float64 tensors at generic points while a dispatch mode
 interprets every ATen call in the domain *fixed / varies* per entry (`_rule`: one table of ATen op classes) and a

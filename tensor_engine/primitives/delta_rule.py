@@ -15,9 +15,9 @@ output (*lead, dv). Positions are implicit (the executor scans them).
 Theory (claims in `tensor_engine.claims.recurrence`). Unrolled exactly (claims.DELTA_RULE_UNROLL) the read is
 o_t = sum_s beta_s (q_t . Phi(t, s) k_s) v_s: a contraction over dk (q . k, like `contract`) followed by an
 unnormalised sum over the effective memory of positions (like `attend` without the softmax normalisation). At init
-both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT; the memory's coherent where P52 says,
-`UNCORRELATED_SCORES`), read aligned once trained (over a growing memory an upper bound, `TRAINED_MEMORY`). The
-memory is the op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk))
+both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT; the memory's coherent part on paper,
+`UNCORRELATED_SCORES`), read aligned once trained (over a growing memory an upper bound, `TRAINED_MEMORY`). The memory
+is the op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk))
 (`effective_memory`); an erasing scan whose memory grows, default or declared, is refused
 (`UNVALIDATED_ERASING_MEMORY`).
 With erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
@@ -298,7 +298,7 @@ class DeltaRule(Primitive):
         < min(dk, dv) (else every one). There V_t (t + 1 <= dv values) is injective, |w| <= |o| / sigma_min(V_t): a
         change of v moves o by dV w and of a per-head decay by V diag(c) w, both O(|o|); beta's at s too, erasing or
         not: it scales the solve's row s by d beta_s / beta_s through a unit lower-triangular map of entries at most 1
-        (P141). A per-channel decay enters P, and q, k move w itself: not radial."""
+        (on paper). A per-channel decay enters P, and q, k move w itself: not radial."""
         slots = op.attrs["slots"]
         dk, dv = (orders.numel(op.inputs[slots.index(s)].dims[-1:]) for s in ("q", "v"))
         if threshold >= min(dk, dv):

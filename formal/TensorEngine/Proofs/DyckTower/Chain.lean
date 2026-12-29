@@ -64,7 +64,7 @@ def draws : Forest C → C → Trial
 def close {m N : ℕ} (x : Row N) (f y : Row m) (w : Row N) : Row N :=
   (√((m:ℝ)/N) * ip f y) • x + √(ip x x * ip y y) • perp x w
 
-/-- Lemma 0 execution of the linear chain: opening and final rows, per unit input RMS. -/
+/-- Scale-free execution of the linear chain: opening and final rows, per unit input RMS. -/
 def run : (F : Forest C) → (o : C) → (F.draws n o).Ω → Row (n.1 o) × Row (n.1 o)
   | .leaf, _, e => (e,e)
   | .node a l p, o, e =>

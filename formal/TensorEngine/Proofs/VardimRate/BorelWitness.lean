@@ -1,4 +1,4 @@
-/- A step-nonlinearity witness of the Borel VarDim theorem at widths (m, m²) (gaps G5a, G9; target (a)).
+/- A step-nonlinearity witness of the Borel VarDim theorem at widths (m, m²).
 
    x⁰ = 1 on the width-m class, g⁰ = A x⁰ on the width-m² class, x¹ = 1{g⁰ > 0}, g¹ = B x¹ back on the width-m
    class. The step is Borel and bounded, not pseudo-Lipschitz (`stepGate_not_pl`), so only the Borel theorem

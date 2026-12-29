@@ -1,5 +1,5 @@
 """The sum over repeated uses (`expand` backward, `claims.BROADCAST_BACKWARD_SUM`): coherent where training has built a part of
-the copies' gradients that they share, a CLT sum otherwise (todo P0.7.1).
+the copies' gradients that they share, a CLT sum otherwise.
 
 The reading is derived per expand op from the graph (`provenance.copy_common`: a trainable weight, not upstream of the expand,
 on or after a consumer of its copies) and applies at the training gradient scale only; at init the sum is read CLT,

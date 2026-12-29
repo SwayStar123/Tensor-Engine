@@ -247,7 +247,7 @@ def test_a_fixed_boundary_needs_no_feature_reduction():
     rules = [parameterize(derive_for(_hand_built(Objective("mse", f, "mean", "mean"), lambda g: g.dim("out")), SGD),
                           SGD) for f in (None, "sum", "mean")]
     assert rules[0] == rules[1] == rules[2]
-    # mse's derivative vanishes as the output nears its target (P452 Ex Z): its Theta(1) seed is read, not derived
+    # mse's derivative vanishes as the output nears its target: its Theta(1) seed is read, not derived
     assert all(UNIT_LOSS_GRADIENT in rule.assumes for rule in rules[0].values())
 
 

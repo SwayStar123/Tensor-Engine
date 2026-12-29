@@ -21,7 +21,7 @@ abbrev resampledShadow (K : ℕ) {n : ℕ} (E : Rows n K) :=
   GenX.resGen P.mat P.tr
     (GenX.xM P.scale (Outer.phiFz P.mat P.tr P.scale P.order (P.kernel 0) K) psi0) K E
 
-/-- P74 §4, glue the driver over the full frozen G-var array while retaining the original joint inputs. -/
+/-- Glue the driver over the full frozen G-var array while retaining the original joint inputs. -/
 theorem glue_shadow_driver (hμ : GaussianInputs μ) (K : ℕ) :
     ∃ γ : ∀ n, Measure (CoupledInput M d K n), DriverCoupling μ γ ∧
       ∀ n, ∀ᵐ v ∂(γ n), Outer.frG P.mat P.tr P.scale P.order (P.kernel 0) K n K v.1.1 =
@@ -85,7 +85,7 @@ private theorem traceRate_rowMap {Ω : ℕ → Type*} [∀ n, MeasurableSpace (�
     (Finset.sum_sq_le_sq_sum_of_nonneg (s := Finset.univ) (f := fun c => e c n v)
       (fun c _ => Real.sqrt_nonneg _))
 
-/-- P74 §4.5, one frozen coupling controls the registers and G-vars of all its prefixes. -/
+/-- One frozen coupling controls the registers and G-vars of all its prefixes. -/
 theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
     (hmatch : ∀ n, ∀ᵐ v ∂(γ n), Outer.frG P.mat P.tr P.scale P.order (P.kernel 0) K n K v.1.1 =
       resampledShadow P K v.2) {k : ℕ} (hk : k ≤ K) : ShadowApprox P I γ hk := by
@@ -152,7 +152,7 @@ theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
     exact funext (GenX.zG_stage P.mat P.tr P.scale φ psi0 (K := K) hk (v.2 i))
   rwa [hleft, hright] at hrate
 
-/-- P74 §5 (11), the new executed register versus the integrated register on the iid prefix. -/
+/-- The new executed register versus the integrated register on the iid prefix. -/
 theorem executed_register_rate (hc : DriverCoupling μ γ) {k : ℕ} (hk : k ≤ K)
     (hi : RootRate I μ fun _ x => ‖x.2‖) (ih : ExecutedApprox P I γ hk) :
     RootRate I γ fun n v => Real.sqrt (Stab.ms fun i =>
@@ -337,7 +337,7 @@ private lemma executed_trace_step_lt {n k : ℕ} (hk : k < K) (v : CoupledInput 
       _ = _ := by ring
   exact (sq_lt_sq₀ (Real.sqrt_nonneg _) (mul_nonneg (Real.sqrt_nonneg _) ht)).1 out
 
-/-- P74 §5 (10)–(13), a shared MatMul transfers the new register error in either orientation. -/
+/-- A shared MatMul transfers the new register error in either orientation. -/
 theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ) {k : ℕ} (hk : k < K)
     (hs : ShadowApprox P I γ hk) (ih : ExecutedApprox P I γ hk.le)
     (hr : RootRate I γ fun n v => Real.sqrt (Stab.ms fun i =>
@@ -412,7 +412,7 @@ theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ
       exact h.not_ge (hv.trans_eq (abs_of_nonneg (Real.sqrt_nonneg _)))
     _ ≤ _ := (measure_union_le _ _).trans (add_le_add (measure_union_le _ _) (measure_union_le _ _))
 
-/-- P74 (13)–(14), the finite induction on one coupling from initialization through the final trace. -/
+/-- The finite induction on one coupling from initialization through the final trace. -/
 theorem executed_driver_rate (hμ : GaussianInputs μ) (hi : RootRate I μ fun _ x => ‖x.2‖) (K : ℕ) :
     ∃ γ : ∀ n, Measure (CoupledInput M d K n), DriverCoupling μ γ ∧ ExecutedApprox P I γ (k := K) le_rfl := by
   obtain ⟨γ, hc, hmatch⟩ := glue_shadow_driver P hμ K

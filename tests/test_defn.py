@@ -180,7 +180,7 @@ def test_a_sum_broadcast_over_the_batch_adds_no_copies_to_the_gradient_exponent(
 
 def test_a_position_broadcast_path_leaves_the_parameter_behind_the_scatter_as_without_it():
     """The first position's token added to every position: `W_in` has the coefficients it has without the path (the
-    token's own gradient is a `seq` sum at one position, an open case: docs/todo.md R10)."""
+    token's own gradient is a `seq` sum at one position, an open case)."""
     from tensor_engine import ADAM, SGD, derive_for, parameterize
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import DENSE, Graph

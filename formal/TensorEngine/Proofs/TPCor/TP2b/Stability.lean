@@ -134,7 +134,8 @@ theorem output_differentiable {n : ℕ} (hN : N.Regular) (y : Input s d) :
 private def sgdSegment {n : ℕ} (w : I n → ℝ) (y : Input s d) (χ r : ℝ) : I n → ℝ :=
   fun j => w j - (r * χ) * direction N w y j
 
-/-- The segment derivative uses the corrected SGD sign from TP2b §9a.5. -/
+/-- The segment derivative uses the corrected SGD sign (TP2b eqn:FOTaylor [T:213] expands at w0 − δw where
+    w0 + δw is meant; its +⟨∇f, δw⟩ and [T:219] are then right). -/
 private theorem sgd_segment_output {n : ℕ} (hN : N.Regular) (w : I n → ℝ) (a y : Input s d) (χ : ℝ) :
     ∃ r ∈ Set.Ioo (0 : ℝ) 1, output N (sgdSegment N w y χ 1) a - output N w a =
       -χ * mixedNTK N (sgdSegment N w y χ r) w a y := by

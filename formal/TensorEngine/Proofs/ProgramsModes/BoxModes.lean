@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.ProgramsModes.RatioModes
 
-/-! P444 T2(ii): TP3's modes uniformly over a balanced box as the minimum width grows, each profile centred at the
+/-! TP3's modes uniformly over a balanced box as the minimum width grows, each profile centred at the
     limit at its own ratios. -/
 
 open MeasureTheory Filter Topology
@@ -46,7 +46,8 @@ structure BoxModes (S : Spec C) (T : ℕ) (c : C) (R : ℝ) : Prop where
           ∂Measure.pi (fun _ : Fin r => (profileRowModel S T c N.val).noise)| < ε
 
 /-- One draw per box profile: under every coupling and every family of sub-σ-algebras, a.s. the conditional means
-    track the moving centre uniformly in the minimum width (P72 Proposition 19 for conditional means). -/
+    track the moving centre uniformly in the minimum width (the balanced-box count of `VardimRate/Summability.lean`, for
+    conditional means). -/
 def BoxConditionalAS (S : Spec C) (T : ℕ) (c : C) (R : ℝ) : Prop :=
   ∀ f ∈ plTests (T + T), ∀ {Ω : Type u} [mΩ : MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]
     (W : ∀ N : BoxProfile C R, Ω → WIdx S N.val → ℝ), (∀ N, MeasurePreserving (W N) P (law S N.val)) →

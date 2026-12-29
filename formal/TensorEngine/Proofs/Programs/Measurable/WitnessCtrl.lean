@@ -1,8 +1,8 @@
-/- A program covered by P76 Theorem B and not polynomially bounded (gap G5a).
+/- A program covered by `netsor_controlled_master_rate` and not polynomially bounded.
 
    φ_0 = 1 and φ_k(u) = e^{|u_0|} (k ≥ 1), test ψ(u) = e^{|u_1|}: Borel and controlled (β = 1), φ_1 and ψ are not
    polynomially bounded (`witnessCtrl_hyps`). With one matrix used forward twice (g⁰ = W1/√n, g¹ = We^{|g⁰|}/√n),
-   Theorem B gives the rate n⁻ˢ for every s (`witnessCtrl_rate`). -/
+   `netsor_controlled_master_rate` gives the rate n⁻ˢ for every s (`witnessCtrl_rate`). -/
 import TensorEngine.Proofs.Programs.Measurable.Master
 
 open MeasureTheory Real Filter
@@ -43,7 +43,8 @@ lemma controlled_exp_abs {k : ℕ} (i : Fin k) : Controlled fun u : Fin k → �
 lemma measurable_exp_abs {k : ℕ} (i : Fin k) : Measurable fun u : Fin k → ℝ => exp |u i| :=
   (continuous_exp.comp (continuous_abs.comp (continuous_apply i))).measurable
 
-/-- **The witness meets Theorem B's hypotheses and lies outside the polynomially bounded class.** -/
+/-- **The witness meets the hypotheses of `netsor_controlled_master_rate` and lies outside the polynomially bounded
+class.** -/
 theorem witnessCtrl_hyps : (∀ k, Measurable (phiE k)) ∧ (∀ k, Controlled (phiE k)) ∧ Measurable psiE ∧
     Controlled psiE ∧ ¬ PolyBounded (phiE 1) ∧ ¬ PolyBounded psiE := by
   have hphi : ∀ k, phiE k = if h : 0 < k then fun u => exp |u ⟨0, h⟩| else fun _ => 1 := fun k => by
@@ -58,7 +59,7 @@ theorem witnessCtrl_hyps : (∀ k, Measurable (phiE k)) ∧ (∀ k, Controlled (
     split_ifs
     exacts [controlled_exp_abs _, controlled_const 1]
 
-/-- **Theorem B on the witness**: one matrix, used forward twice (g⁰ then g¹). -/
+/-- **`netsor_controlled_master_rate` on the witness**: one matrix, used forward twice (g⁰ then g¹). -/
 theorem witnessCtrl_rate {ε : ℝ} (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw 1 n {Ws | ε ≤ |(∑ i, psiE (gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun _ => false)
       (fun _ => 1) phiE n 2 Ws i)) / n - ∫ u, psiE u ∂(limLaw (fun _ : ℕ => (0 : Fin 1)) (fun _ => false) (fun _ => 1)

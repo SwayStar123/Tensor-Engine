@@ -1,4 +1,4 @@
-/- Parametrised oscillations (P484 (14)-(16)): jet-valued families on a parameter cube, reducing to `Osc` at no
+/- Parametrised oscillations: jet-valued families on a parameter cube, reducing to `Osc` at no
 parameters. -/
 import TensorEngine.Proofs.DyckTracking.JetCalc
 import TensorEngine.Proofs.DyckTracking.Kernel

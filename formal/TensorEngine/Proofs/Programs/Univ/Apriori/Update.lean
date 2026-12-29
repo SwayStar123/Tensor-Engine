@@ -1,4 +1,4 @@
-/- A-priori bounds for the universality programme (task 41), G5: measure lemmas for resampling one entry of a product
+/- A-priori bounds for the universality programme: measure lemmas for resampling one entry of a product
    law (`measurePreserving_update`, `integral_update`, `lintegral_update`), the vanishing of `W κ * Y` when `Y` does
    not see entry κ, the push-forward of a product law under shrinking one entry, and the oblivious bound `momC` on
    the squared monomials `∏ W e ^ c e`. -/

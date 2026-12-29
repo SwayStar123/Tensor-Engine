@@ -1,5 +1,5 @@
-/- The probabilistic side for the iid network law `netLawD 2`: the initialization event of p8 (1.5) fails with
-   probability at most an explicit O(1/n) bound, hence → 0 (p8 Lemma 1, from UniformInTime's event pieces via the
+/- The probabilistic side for the iid network law `netLawD 2`: the initialization event fails with
+   probability at most an explicit O(1/n) bound, hence → 0 (from UniformInTime's event pieces via the
    law of the coordinates), the initial output → 0, and the fixed-time Adam limit (`adam_out_limit_netLaw` at
    horizon T = t) for the squared loss. -/
 import TensorEngine.Proofs.NetLaw.Adam
@@ -112,7 +112,7 @@ private lemma traj_zero (η β₁ β₂ ε y : ℝ)
     (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
     traj η β₁ β₂ ε y θ₀ 0 = coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩ := rfl
 
-/-- p8 Lemma 1 at width n: the initialization event fails with probability at most the sum of its five
+/-- At width n: the initialization event fails with probability at most the sum of its five
     component bounds. -/
 theorem event_bad_le {ε Y : ℝ} (hε : 0 < ε) (hY : 1 ≤ Y) (η β₁ β₂ y : ℝ) {n : ℕ} (hn : 0 < n) :
     netLawD 2 n {θ₀ | ¬ InitEvent ε Y (traj η β₁ β₂ ε y θ₀ 0)} ≤
@@ -142,7 +142,7 @@ theorem event_bad_le {ε Y : ℝ} (hε : 0 < ε) (hY : 1 ≤ Y) (η β₁ β₂ 
     ((netLaw_le fun θ => ¬ (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z θ) ^ 2).trans (second_feature_bad_le hn)))
     ((netLaw_le fun θ => ¬ |out θ| ≤ alpha ε Y / 4).trans (output_bad_le hn hα))
 
-/-- p8 Lemma 1: the initialization event fails with probability → 0. -/
+/-- The initialization event fails with probability → 0. -/
 theorem event_bad_tendsto {ε Y : ℝ} (hε : 0 < ε) (hY : 1 ≤ Y) (η β₁ β₂ y : ℝ) :
     Tendsto (fun n => netLawD 2 n {θ₀ | ¬ InitEvent ε Y (traj η β₁ β₂ ε y θ₀ 0)}) atTop (𝓝 0) := by
   have hgeo : Tendsto (fun n : ℕ => ENNReal.ofReal ((81 * Real.exp (-8)) ^ n)) atTop (𝓝 0) := by

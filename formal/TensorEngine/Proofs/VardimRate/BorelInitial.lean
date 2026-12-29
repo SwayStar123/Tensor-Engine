@@ -1,5 +1,4 @@
-/- TP1's VarDim master theorem with Gaussian input rows for Borel forward programs, at rate (min n)⁻ˢ for every s
-   (gaps G5a, G9; target (a)).
+/- TP1's VarDim master theorem with Gaussian input rows for Borel forward programs, at rate (min n)⁻ˢ for every s.
 
    The Gaussian inputs are prepended as fresh square seed instructions read through the affine decoder
    (`GaussianInputs.encoded`); its gates stay Borel and in class 𝒫 or 𝒞 (`encoded_gate_mem`, affine growth), so

@@ -1,4 +1,4 @@
-"""Break-it tests of SGD's peak-sized steps and of `TRAINED_ALIGNMENT` dropped where only a gradient rests on the
+"""Adversarial tests of SGD's peak-sized steps and of `TRAINED_ALIGNMENT` dropped where only a gradient rests on the
 training-built alignment (`onset.alignment_params`). Each counterexample fails, with its mechanism; the negative control
 (a gradient-coupled L2 decay, which keeps the statement) passes. Executed through the shipped path (`derive_for`,
 `parameterize`, `GraphModel`, `param_groups`, `EngineOptimizer`), beta1 = 0 so step k reads g_k alone."""

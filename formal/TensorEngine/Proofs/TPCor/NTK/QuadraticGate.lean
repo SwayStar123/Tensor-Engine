@@ -21,7 +21,7 @@ private theorem quadratic_activation : Activation (fun z => z ^ 2) (fun z => 2 *
     rw [abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2), pow_one]
     linarith⟩
 
--- TP2 eq:MLPGradKernelRec [M:254-257], tp2 §9a#23.
+-- TP2 eq:MLPGradKernelRec [M:254-257], whose printed covariance is wrong.
 /-- The second hidden bias has limiting squared gradient 16 where the printed covariance predicts 196. -/
 theorem quadratic_gate_covariance_index :
     let x : Fin 1 → Fin 1 → ℝ := 0

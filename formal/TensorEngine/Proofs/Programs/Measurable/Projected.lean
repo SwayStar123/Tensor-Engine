@@ -1,9 +1,10 @@
-/- Standardised projected innovations (P76 Cor. 4.2, gap G5a).
+/- Standardised projected innovations.
 
    For an orthogonal projection P (symmetric, idempotent) with leverages P_ii ≤ ½, put D = diag(1 − P_ii). The
    coordinatewise standardised vector D^{-1/2}(I − P)e of e ~ N(0, I_n) has law N(0, R) with
    R = D^{-1/2}(I − P)D^{-1/2} (`map_stdGaussian_projStd`), and R_ii = 1, 0 ⪯ R ⪯ 2I (`projCorr_diag`,
-   `projCorr_posSemidef`, `projCorr_le_two`): the hypotheses of Lemma 4.1. -/
+   `projCorr_posSemidef`, `projCorr_le_two`): the hypotheses of the row concentration
+   `projected_gaussian_measurable_concentration`. -/
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
 
 open MeasureTheory ProbabilityTheory Matrix
@@ -53,13 +54,13 @@ lemma projStd_mul_transpose (hs : Pᵀ = P) (hP : P * P = P) : projStd P * (proj
     simp
   rw [projStd, projCorr, transpose_mul, diagonal_transpose, ← mul_assoc, mul_assoc _ (1 - P), h1]
 
-/-- P76 Cor. 4.2, law: D^{-1/2}(I − P)e ~ N(0, R) for e ~ N(0, I). -/
+/-- Law: D^{-1/2}(I − P)e ~ N(0, R) for e ~ N(0, I). -/
 theorem map_stdGaussian_projStd (hs : Pᵀ = P) (hP : P * P = P) :
     (stdGaussian (EuclideanSpace ℝ ι)).map (toEuclideanCLM (𝕜 := ℝ) (projStd P)) =
       multivariateGaussian 0 (projCorr P) := by
   rw [map_stdGaussian_toEuclideanCLM, projStd_mul_transpose hs hP]
 
-/-- P76 Cor. 4.2: R_ii = 1 when the leverage P_ii is < 1. -/
+/-- R_ii = 1 when the leverage P_ii is < 1. -/
 theorem projCorr_diag {i : ι} (hlev : P i i < 1) : projCorr P i i = 1 := by
   have h : 0 < 1 - P i i := sub_pos.mpr hlev
   have hs := Real.mul_self_sqrt h.le
@@ -67,12 +68,12 @@ theorem projCorr_diag {i : ι} (hlev : P i i < 1) : projCorr P i i = 1 := by
   field_simp
   linarith
 
-/-- P76 Cor. 4.2: R ⪰ 0. -/
+/-- R ⪰ 0. -/
 theorem projCorr_posSemidef (hs : Pᵀ = P) (hP : P * P = P) : (projCorr P).PosSemidef := by
   rw [← projStd_mul_transpose hs hP]
   simpa [conjTranspose_eq_transpose_of_trivial] using posSemidef_self_mul_conjTranspose (projStd P)
 
-/-- P76 Cor. 4.2: R ⪯ 2I when every leverage is ≤ ½, since 2I − R = D^{-1/2}(diag(1 − 2P_ii) + P)D^{-1/2}. -/
+/-- R ⪯ 2I when every leverage is ≤ ½, since 2I − R = D^{-1/2}(diag(1 − 2P_ii) + P)D^{-1/2}. -/
 theorem projCorr_le_two (hs : Pᵀ = P) (hP : P * P = P) (hlev : ∀ i, P i i ≤ 1 / 2) :
     ((2 : ℝ) • 1 - projCorr P).PosSemidef := by
   have hsq : ∀ i, projScale P i * (1 - P i i) * projScale P i = 1 := fun i => by

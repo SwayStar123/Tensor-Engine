@@ -133,8 +133,8 @@ def test_one_minus_rounds_once():
 
 @pytest.mark.parametrize("seed", range(2))
 def test_a_mono_value_is_the_correctly_rounded_coefficient(seed):
-    """`Mono.value` at exact ratios and a base scale: one rounding of scale prod r^p (master: (1/3) power of 64 gave
-    3.9999999999999996, a (3/3)^(-1/2 + 1/2) multiplier 0.9999999999999999)."""
+    """`Mono.value` at exact ratios and a base scale: one rounding of scale prod r^p (earlier code: (1/3) power of 64
+    gave 3.9999999999999996, a (3/3)^(-1/2 + 1/2) multiplier 0.9999999999999999)."""
     rng = random.Random(seed)
     sizes = [96, 128, 256, 384, 704, 768, 1000, 1024, 4096, 3, 6, 64]
     for _ in range(300):
@@ -158,8 +158,8 @@ def test_an_envelope_value_is_the_extreme_of_its_rounded_pieces():
 
 
 def test_a_pair_crossover_is_rounded_up_and_compares_exactly():
-    """`_pair`'s crossover prod base^-diff/gap (master: base 2, diff 3, gap 1/2 gave 0.015625000000000003, above the
-    exact 1/64, so a float at 1/64 read as below it) against mpmath, rounded up."""
+    """`_pair`'s crossover prod base^-diff/gap (earlier code: base 2, diff 3, gap 1/2 gave 0.015625000000000003, above
+    the exact 1/64, so a float at 1/64 read as below it) against mpmath, rounded up."""
     rng = random.Random(3)
     for _ in range(200):
         base, gap = rng.randint(2, 64), Fraction(rng.randint(1, 6), rng.randint(1, 4))
@@ -184,7 +184,7 @@ class _Claim:
 
 def test_a_scaled_crossover_is_conservative_and_exact_on_ties():
     """`min_ratio` and `max_ratio` round the scaled crossover outward; a gap equal to a float tolerance is within it
-    (master compared float(3/10) with 0.3 and read the exact 3/10 > 0.3 as within)."""
+    (the earlier code compared float(3/10) with 0.3 and read the exact 3/10 > 0.3 as within)."""
     above = Crossover("t", "delta", "width", "c", "identity", Fraction(1), Fraction(0), (), 64.0, 2, None, (), False)
     for tolerance in (0.1, 0.25, 0.3):
         assert above.min_ratio(tolerance) == rounded([(Fraction(64), Fraction(1)),
@@ -198,7 +198,7 @@ def test_a_scaled_crossover_is_conservative_and_exact_on_ties():
 
 
 def test_an_eps_crossing_is_rounded_down():
-    """eps^(1/e) (master: eps 1e-6, e -3/2 gave 9999.999999999995 off the reference's float; 1e-200 overflowed; a
+    """eps^(1/e) (earlier code: eps 1e-6, e -3/2 gave 9999.999999999995 off the reference's float; 1e-200 overflowed; a
     value past the float range rounds down to the largest float)."""
     for eps in (1e-6, 1e-12, 1e-3, 1e-5, 1e-8, 3e-7):
         for e in (Fraction(-1, 2), Fraction(-3, 2), Fraction(-1), Fraction(-2, 3)):
@@ -218,8 +218,9 @@ def test_a_precision_crossing_is_rounded_down():
 
 def test_a_built_size_rounds_exactly():
     """`Mono.count` (nearest integer, half-even) and `certified.floor_ceil` on sizes base r^p built to land on, and
-    1e-30 beside, integers and half-integers (master: round((343/8)^(1/3)) = round(3.4999999999999996) = 3, the exact
-    7/2 rounds half-even to 4; 781 of 7200 exact half-integer sizes base (k/2)^q, q = 2, 3, were rounded wrong)."""
+    1e-30 beside, integers and half-integers (earlier code: round((343/8)^(1/3)) = round(3.4999999999999996) = 3, the
+    exact 7/2 rounds half-even to 4; 781 of 7200 exact half-integer sizes base (k/2)^q, q = 2, 3, were rounded
+    wrong)."""
     rng = random.Random(5)
     for _ in range(300):
         q = rng.randint(1, 4)
@@ -246,9 +247,9 @@ def test_exact_zeros_and_large_values_are_decided():
 
 
 def test_kronecker_exponents_are_one_rational():
-    """Master rationalised Kronecker's exponents two ways: `Fraction(str(x))` (eps, row blocks, the step's power sum)
-    and `Mono * x` (the entry's eigenvalue power), which disagree at a non-dyadic float (0.1 read as 1/10 and as
-    3602879701896397 / 2^55). Now they are exact rationals read once; a float is refused (0.3 + 0.2 is not 1/2 in
+    """The earlier code rationalised Kronecker's exponents two ways: `Fraction(str(x))` (eps, row blocks, the step's
+    power sum) and `Mono * x` (the entry's eigenvalue power), which disagree at a non-dyadic float (0.1 read as 1/10 and
+    as 3602879701896397 / 2^55). Now they are exact rationals read once; a float is refused (0.3 + 0.2 is not 1/2 in
     binary, so its spelling would decide the eps premise), and Shampoo's are exact."""
     from tensor_engine.calculus import SHAMPOO, Kronecker
     from tensor_engine.exponents import frac
@@ -308,7 +309,7 @@ def test_a_scaled_crossover_is_a_conservative_bound():
 
 def test_the_model_builder_sizes_a_dim_exactly():
     """Review (the shipped builder, `torch_model.Shape.size`): a dim of size width^(1/3) at the base 1 and the ratio
-    343/8 is 7/2, which rounds half-even to 4; master built round(3.4999999999999996) = 3."""
+    343/8 is 7/2, which rounds half-even to 4; the earlier code built round(3.4999999999999996) = 3."""
     from tensor_engine import Graph
     from tensor_engine.torch_model import Shape
     graph = Graph()

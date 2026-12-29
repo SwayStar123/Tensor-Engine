@@ -93,7 +93,7 @@ def Program.limit (o : Readout r d K) (c : Fin r → ℝ) : ℝ :=
       (P.limitRow μ S K c ξ) ∂(stdPi (d + K))
   | .moment b => P.starMoment μ S K c b
 
-/-- Setup 7.2 with initial vectors independent of all matrices, as in P67 §1's fresh-matrix construction. -/
+/-- Setup 7.2 with initial vectors independent of all matrices, as in the fresh-matrix construction. -/
 structure GaussianDraws {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)] (ν : ∀ n, Measure (X n))
     (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (Q : ∀ n, X n → Draw M d n) : Prop where
   covariance : S.PosSemidef

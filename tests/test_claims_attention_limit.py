@@ -14,7 +14,7 @@ f_p = <v, W_O A_p/√n>/n, loss Σ_p (f_p − y_p)²/2, SGD with learning rate �
   * `test_init_scores_vanish`: at initialisation the limit scores are 0 and the limit attention is uniform over the
     causal window, 1/(p+1) (`attention_init_uniform`); `test_feature_learning_in_attention`: the limit scores stay 0
     through the first step and are nonzero from the second (numeric only, not proved).
-Round 6 (T2 part B):
+The second step:
   * `test_step2_closed_form`: the exact second-step score of the limit calculus (`attention_step2_closed_form`, algebra
     checked in Lean) against the Monte Carlo of the limit row map and finite-width runs (3 seeds);
   * `test_step2_finite_width_bias_is_order_one_over_n`: the finite-width mean of the step-2 score is the closed form up
@@ -567,7 +567,7 @@ def test_lean_network_matches_torch_ops():
     assert abs(float(ref[T][0][0]) - float(ref[0][0][0])) > 1e-3                   # the run moves the output
 
 
-# ---- round 6: the second step, unit-scaled scores, Adam -------------------------------------------------------------
+# ---- the second step, unit-scaled scores, Adam ----------------------------------------------------------------------
 
 def test_step2_closed_form():
     """`attention_step2_closed_form`: f_1, dP_1 and score_2 of the limit calculus against the NETSOR-plus limit (Monte Carlo
@@ -747,7 +747,7 @@ def _exact(eta, y, x=None):
 
 def test_rowmap_oracle_gram_table_and_step2():
     """The exact limit row map (every G-var a linear form in the Gaussian row) gives the closed form and the Gram table
-    that the Lean proof of `attention_step2_limit` establishes (round 7, T14 A)."""
+    that the Lean proof of `attention_step2_limit` establishes."""
     pm = np.array([[1.0, 0.0], [0.5, 0.5]])
     mm = pm @ pm.T
     for eta, y in ((0.37, (0.8, -0.55)), (0.5, (1.0, 1.0)), (1.0, (0.7, -0.4))):
@@ -873,7 +873,7 @@ def test_rowmap_oracle_step2_witness_at_position_two():
 def test_round6_claims_say_what_they_do_not_prove():
     from tensor_engine.claims import attention_limit
     assert set(attention_limit.CLAIMS) >= {ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP}
-    # round 7 (T14 A): the closed form is only the polynomial algebra; that it is the limit moment is its own claim
+    # the closed form is only the polynomial algebra; that it is the limit moment is its own claim
     assert ATTENTION_STEP2_LIMIT in attention_limit.CLAIMS
     assert "only" in ATTENTION_STEP2_CLOSED_FORM.statement and "attention_step2_limit" in ATTENTION_STEP2_CLOSED_FORM.statement
     for needle in ("y_0 != 0", "converges in probability", "no finite-width rate"):

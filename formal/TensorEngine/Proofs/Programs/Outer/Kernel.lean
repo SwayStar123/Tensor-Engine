@@ -1,5 +1,5 @@
 /- Outer kernels (pseudo-Lipschitz on (outer row, summed rows), `Limits.PLn`): the integrated kernel
-   u ↦ ∫ f(u, W) dμ (P73 §2.1) is pseudo-Lipschitz of the same degree with constant |L| ∫ (1 + 2‖W‖)^p dμ. The order-r
+   u ↦ ∫ f(u, W) dμ is pseudo-Lipschitz of the same degree with constant |L| ∫ (1 + 2‖W‖)^p dμ. The order-r
    integrated kernel `vlim Φ r q` integrates the r summed rows against iid copies of a limit row Φ(ξ), ξ ~ N(0, I_j),
    one row at a time; it stays pseudo-Lipschitz in the parameters, of the same degree (`vlim_pl`). -/
 import TensorEngine.Proofs.Programs.GaussianGrowth
@@ -40,7 +40,7 @@ lemma _root_.TensorEngine.Limits.PLn.integrable_kernel (hg : PLn g L p) (hW : AE
         rw [mul_pow]
         ring
 
-/-- **The integrated kernel is pseudo-Lipschitz** (P73 §2.1 (2)): with F(u) = ∫ g(u, W) dμ,
+/-- **The integrated kernel is pseudo-Lipschitz**: with F(u) = ∫ g(u, W) dμ,
     |F u − F u'| ≤ |L| ∫ (1 + 2‖W‖)^p dμ · (1 + ‖u‖ + ‖u'‖)^p ‖u − u'‖. -/
 lemma _root_.TensorEngine.Limits.PLn.integral (hg : PLn g L p) (hW : AEStronglyMeasurable W μ)
     (hm : Integrable (fun ω => (1 + ‖W ω‖) ^ (p + 1)) μ) :

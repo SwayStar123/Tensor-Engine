@@ -296,7 +296,7 @@ def test_structured_grad_accumulation_stalls_at_constant_level():
         assert abs(next(t for t in range(1, count) if path[t] == path[t - 1]) - stopped) <= 1
 
 
-MEAN_FIELD_BUDGET = 0.01  # budget: the mean-field accumulation's own error, underived (findings 2026-11-25)
+MEAN_FIELD_BUDGET = 0.01  # budget: the mean-field accumulation's own error, underived (measured 2026-11-25)
 
 
 @pytest.mark.parametrize("sd", [0.3, 1.0])

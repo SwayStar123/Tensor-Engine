@@ -86,7 +86,8 @@ def Spec.feedbackAverage (N : C → ℕ) (W : WIdx S N → ℝ) (k : ℕ) (c : C
     (f : (Fin k → ℝ) → (Fin k → ℝ) → ℝ) : ℝ :=
   empiricalAverage S N (execute S N W k) c (f (fun b => outMoment S N W b))
 
-/-- P71 Lemma 11 and Proposition 12 transfer a jointly PL test of the registers and a CDC row. -/
+/-- Freezing the terminal scalars and passing to the final hat law transfer a jointly PL test of the registers and a
+CDC row. -/
 theorem feedback_average_cvp [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
     (n : ℕ → C → ℕ) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c)))
     (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ}
@@ -109,7 +110,7 @@ theorem feedback_average_cvp [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : 
   have hF := (netsor_master_vardim_real_pl F (P.freeze_pl _) c ψ hψ ρ hρ n hn).1
   exact ((hd.add hF).congr fun m W => sub_add_cancel _ _).congr_lim (zero_add _)
 
-/-- P71 Proposition 12 transfers the mixed output-input statistic to the final hat law. -/
+/-- Passing to the final hat law transfers the mixed output-input statistic. -/
 theorem output_input_cvp [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
     (n : ℕ → C → ℕ) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c)))
     (k : Fin T) (i : Fin k) (hi : S.reverse k i) :
@@ -306,7 +307,7 @@ theorem feedback_class_covariance (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 
       S.hatScale ρ i * ∫ u, (S.σ i * S.φ i (fun b => S.alpha ρ b) (fun t => u (Fin.castLE i.isLt.le t))) *
         (S.σ j * S.φ j (fun b => S.alpha ρ b) (fun t => u (Fin.castLE j.isLt.le t)))
         ∂(IV.ivRow 0 (S.classCov ρ T (S.inputClass i))) else 0 := by
-  -- P71's frozen stage already gives the joint second moment under the final hat law.
+  -- The frozen stage already gives the joint second moment under the final hat law.
   have hcov := (F).stage_cov_eq ρ (P.freeze_pl _) hρ le_rfl i.isLt j.isLt
   change ((F).stage ρ T).cov i j = (if S.sameClass i j then S.hatScale ρ i *
     ∫ h, ((F).stage ρ T).input F T i (padHats h) * ((F).stage ρ T).input F T j (padHats h) ∂ν else 0) at hcov

@@ -5,8 +5,11 @@
    Helpers here: the weighted Jensen inequality used by the Sinkhorn step (`weighted_mean_sq_le`), the executed
    `Ops.sinkhorn` as a final column step of a positive matrix (`cols_defect`, `rounds_cols`, `sinkhorn_exec_defect`),
    the softmax and executed-entry bounds (`sinkhornSoftmax_pos`, `sinkhorn_output_ratio`, `floor_of_ratio`), and the
-   floored stochastic kernels (`kernel_excess_mass`, `floor_kernel_osc`). Also the Sinkhorn spectral-view theorems
-   (`docs/research/spectral_view.md` §1). -/
+   floored stochastic kernels (`kernel_excess_mass`, `floor_kernel_osc`). Also the Sinkhorn response theorems: the
+   executed Sinkhorn keeps its input's cross ratios at every iteration count (`sinkhorn_cross_ratio_invariant`), a
+   normalisation step does not increase a weighted L² norm (`sinkhorn_step_weighted_contraction`), and the potential's
+   pairwise oscillation obeys a one-round recursion with an invariant bound (`sinkhorn_round_osc`,
+   `sinkhorn_round_osc_invariant`). -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Mul
@@ -1671,9 +1674,9 @@ theorem sinkhorn_executed_scaling_holds : sinkhorn_executed_scaling := by
   rw [← Real.rpow_neg hN.le]
   congr 1; ring
 
-/-! ### Sinkhorn spectral view (docs/research/spectral_view.md §1) -/
+/-! ### Sinkhorn response: cross ratios, weighted contraction, oscillation -/
 
-/-- S1: `Ops.sinkhorn` keeps the cross ratios of its softmax-plus-ε input, division-free; every factor is positive when
+/-- `Ops.sinkhorn` keeps the cross ratios of its softmax-plus-ε input, division-free; every factor is positive when
 `0 ≤ ε`. -/
 theorem sinkhorn_cross_ratio_invariant {n : ℕ} (K : ℕ) (ε : ℝ) (Z : Fin n → Fin n → ℝ) (i k j l : Fin n) :
     let M := Ops.sinkhorn K ε Z
@@ -1748,7 +1751,7 @@ private lemma row_weighted_contraction {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (x 
   rw [hexpand]
   linarith
 
-/-- S2′(a), the step's log-derivative (`sinkhorn_eps_step_hasDerivAt`) does not increase `Σ X W²`. -/
+/-- Weighted contraction: the step's log-derivative (`sinkhorn_eps_step_hasDerivAt`) does not increase `Σ X W²`. -/
 theorem sinkhorn_step_weighted_contraction {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε)
     (X W : Fin n → Fin n → ℝ) (hX : ∀ i j, 0 ≤ X i j) :
     ∑ i, ∑ j, X i j * (W i j - (∑ b, X i b * W i b) / ((∑ b, X i b) + ε)) ^ 2 ≤
@@ -1816,7 +1819,7 @@ private lemma floor_kernel_osc {n : ℕ} (hn : 1 ≤ n) (m D : ℝ) (K : Fin n �
   rw [abs_le]
   constructor <;> nlinarith [hbound i, hbound k]
 
-/-- S2's one-round pairwise-oscillation recursion for the potential. -/
+/-- The one-round pairwise-oscillation recursion for the potential. -/
 theorem sinkhorn_round_osc {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ)
     (P Qt : Fin n → Fin n → ℝ) (a b u : Fin n → ℝ)
     (hP : ∀ i j, mP / n ≤ P i j) (hQ : ∀ i j, mQ / n ≤ Qt i j)
@@ -1883,7 +1886,7 @@ theorem sinkhorn_round_osc_executed {n : ℕ} (hn : 1 ≤ n) (H : ℝ) (Z : Fin 
   obtain ⟨hP, hQ, hPs, hQs⟩ := sinkhorn_round_kernels_executed hn H Z hZ K
   exact sinkhorn_round_osc hn _ _ W0 D P Qt a b u hP hQ hPs hQs ha hb hu
 
-/-- S2's recursion keeps the oscillation bound `2 (2 - mP) W0 / (1 - (1 - mP) (1 - mQ))` from round to round. -/
+/-- The oscillation recursion keeps the bound `2 (2 - mP) W0 / (1 - (1 - mP) (1 - mQ))` from round to round. -/
 theorem sinkhorn_round_osc_invariant {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ) (hmP : 0 < mP) (hmQ : 0 ≤ mQ)
     (P Qt : Fin n → Fin n → ℝ) (a b u : Fin n → ℝ)
     (hP : ∀ i j, mP / n ≤ P i j) (hQ : ∀ i j, mQ / n ≤ Qt i j)

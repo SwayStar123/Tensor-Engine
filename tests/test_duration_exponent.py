@@ -1,4 +1,4 @@
-"""The batch / duration coefficients' duration premise: an asserted gamma_D (P135), and dominance at both ends."""
+"""The batch / duration coefficients' duration premise: an asserted gamma_D, and dominance at both ends."""
 import json
 from dataclasses import replace
 from fractions import Fraction
@@ -46,8 +46,8 @@ def _schedules(scale, exposure=Exposure()):
 
 @pytest.mark.parametrize("gamma", [MATCHED, OTHER])
 def test_adam_and_sgd_follow_the_reduction_rule(gamma):
-    """P135's rule: lr ~ B^(1 - a) D^gamma_D, a = 1/2 for Adam and 0 for SGD (heavy ball: lr times its gain), eps ~
-    B^-1/2 and per-step decay ~ B/D; the matched horizon is gamma_D = -1/2 for both, so -1/2 is the old rule."""
+    """The reduction rule: lr ~ B^(1 - a) D^gamma_D, a = 1/2 for Adam and 0 for SGD (heavy ball: lr times its gain), eps
+    ~ B^-1/2 and per-step decay ~ B/D; the matched horizon is gamma_D = -1/2 for both, so -1/2 is the old rule."""
     results = _schedules(te.TrainingScale.noise_dominated(duration_exponent=gamma))
     for label, a in (("adam_slow", Fraction(1, 2)), ("adam_hybrid", Fraction(1, 2)), ("adam_fixed", Fraction(1, 2)),
                      ("sgd_fixed", 0), ("heavy_ball", 0)):

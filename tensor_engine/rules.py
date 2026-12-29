@@ -406,7 +406,6 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
         input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff plus an O(1)
         fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Gaussian model; `positions` is the
         declared or derived covariance P_eff. The actual response mu is not read (claims.SIGN_RESPONSE_SUM).
-        Derivation and checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
     if part not in ("whole", "coherent", "own"):

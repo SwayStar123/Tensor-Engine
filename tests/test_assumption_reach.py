@@ -514,7 +514,7 @@ def test_a_decided_concat_is_counted_derived_and_its_gap_bounded():
     assert [i.params for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i] == [("W_c",)]
 
 
-# ----- checks run on the model (#168): only a confirming run discharges an assumption -----
+# ----- checks run on the model: only a confirming run discharges an assumption -----
 
 BRANCH = "floored divisor eps-free branch at norm"      # the shipped checked statement (`assumptions.floor_branch`)
 

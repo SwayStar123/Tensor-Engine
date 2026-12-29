@@ -1,5 +1,5 @@
-"""The default update reading is the per-step worst case (findings 2026-10-23 "A normalised-update default buys
-maximality, not safety"): the aligned gain bounds every structure's, and of the update readings only a declared weaker
+"""The default update reading is the per-step worst case (a normalised-update default buys
+maximality, not safety): the aligned gain bounds every structure's, and of the update readings only a declared weaker
 coherence oversizes a step."""
 from tensor_engine.objectives import CROSS_ENTROPY
 import itertools

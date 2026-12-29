@@ -1,11 +1,12 @@
-/- The conditional fluctuation of the error split (P76 (5.35)–(5.36), first term; gap G5a).
+/- The conditional fluctuation of the error split (its first term).
 
-   On a measurable set S of good prefixes with leverages ≤ ½, row i of the new array is (u_i, a_i + σ_i ζ_i) with
-   ζ = D^{-1/2}(I − P_U)e for the fresh column e ~ N(0, I_n) (`resGen_snocCol_row`). For a Borel test F, Lemma 4.1
-   through Cor. 4.2 bounds, prefix by prefix, the deviation of (1/n) Σ_i F(row_i) from its conditional mean
-   (1/n) Σ_i K_i, K_i = E F(u_i, a_i + σ_i N) (`condK`), by 𝒢(s, M, η)/nˢ when the average moment of order 4s + 4 is
-   ≤ M (`stdPi_projected_le`); integrating over the prefix gives the same bound on S (`cond_fluct_le`). Both hold for
-   the average over the first r ≤ n rows with r in place of n, the moments needed on those rows only. -/
+   On a measurable set S of good prefixes with leverages ≤ ½, row i of the new array is (u_i, a_i + σ_i ζ_i) with ζ =
+   D^{-1/2}(I − P_U)e for the fresh column e ~ N(0, I_n) (`resGen_snocCol_row`). For a Borel test F, row concentration
+   for projected innovations (`projected_innovation_concentration`) bounds, prefix by prefix, the deviation of (1/n) Σ_i
+   F(row_i) from its conditional mean (1/n) Σ_i K_i, K_i = E F(u_i, a_i + σ_i N) (`condK`), by 𝒢(s, M, η)/nˢ when the
+   average moment of order 4s + 4 is ≤ M (`stdPi_projected_le`); integrating over the prefix gives the same bound on S
+   (`cond_fluct_le`). Both hold for the average over the first r ≤ n rows with r in place of n, the moments needed on
+   those rows only. -/
 import TensorEngine.Proofs.Programs.Measurable.ACStep
 import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 
@@ -18,7 +19,7 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-/-- Lemma 4.1 through Cor. 4.2 on N(0, I_n), first r rows:
+/-- Row concentration for projected innovations on N(0, I_n), first r rows:
     P(|winAvg_r (g_i((D^{-1/2}(I − P)e)_i) − E g_i(N))| ≥ η) ≤ 𝒢(s, M, η)/rˢ. -/
 lemma stdPi_projected_le {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} (hs : Pᵀ = P) (hP : P * P = P)
     (hlev : ∀ i, P i i ≤ 1 / 2) (s : ℕ) {g : Fin n → ℝ → ℝ} (hg : ∀ i, Measurable (g i))
@@ -83,7 +84,7 @@ lemma measurable_condK {F : (Fin (k + 1) → ℝ) → ℝ} (hF : Measurable F) (
     Measurable fun f => condK mat tr X SX SU F f i :=
   (measurable_condF hX hF i).stronglyMeasurable.integral_prod_right'.measurable
 
-/-- **The conditional fluctuation** (P76 (5.35)) on the first r rows: on a measurable set S of good prefixes with
+/-- **The conditional fluctuation** on the first r rows: on a measurable set S of good prefixes with
     leverages ≤ ½ and window-average moment of order 4s + 4 of the new-coordinate tests ≤ M,
     P(S, |winAvg_r (F(row_i) − K_i)| ≥ η) ≤ 𝒢(s, M, η)/rˢ. -/
 theorem cond_fluct_le {S : Set (Fin n → Fin k → ℝ)} {r : ℕ} (hS : MeasurableSet S)

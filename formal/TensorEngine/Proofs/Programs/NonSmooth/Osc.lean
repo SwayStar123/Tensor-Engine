@@ -1,4 +1,4 @@
-/- Open-ball oscillation and `LocReg.comp_cont` (P447 Lemmas 1.1, 1.2): a Borel, polynomially bounded map that is
+/- Open-ball oscillation and `LocReg.comp_cont`: a Borel, polynomially bounded map that is
    continuous at the base row for a.e. row preserves local regularity. The envelope is the oscillation of g on an
    open ball whose radius is built from the envelopes of the arguments; the oscillation is jointly Borel in
    (centre, radius) because S(x, ρ) = sup g(B(x, ρ)) is lower semicontinuous on ρ > 0. This replaces `LocReg.eval`'s

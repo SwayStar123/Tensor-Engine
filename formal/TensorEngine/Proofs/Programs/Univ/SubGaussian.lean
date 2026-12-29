@@ -1,4 +1,4 @@
-/- Sub-Gaussian toolkit of the universality programme (task 41): the proxy is monotone, N(0, 1) is sub-Gaussian with
+/- Sub-Gaussian toolkit of the universality programme: the proxy is monotone, N(0, 1) is sub-Gaussian with
    proxy 1, a linear form Σ_i a_i w_(e i) of independent sub-Gaussian(c) coordinates is sub-Gaussian with proxy
    c Σ a_i² (`hasSubgaussianMGF_form`), and a sub-Gaussian variable with proxy c has E|Z|^q ≤ 2 q! e^{1/2} (√c)^q
    (from |z|^q ≤ q! s^{-q} (e^{sz} + e^{-sz}) at s = c^{-1/2}). -/

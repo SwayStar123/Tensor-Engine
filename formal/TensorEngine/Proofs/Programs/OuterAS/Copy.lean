@@ -6,7 +6,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterAS
 
-/-- P73 Prop. 2.1 broadcasts any chosen initial scalar without a MatMul. -/
+/-- The copy program broadcasts any chosen initial scalar without a MatMul. -/
 def copyProgram (M V : ℕ) {d : ℕ} (a : Fin d) : PrimitiveProgram M V d where
   step := fun _ => .register
   order := fun _ => 0
@@ -45,7 +45,7 @@ theorem copy_values (M V : ℕ) {d : ℕ} (a : Fin d) (c : Fin d → ℝ) :
 
 universe u
 
-/-- Testing complete convergence on all programs forces it on each input coordinate (P73 Prop. 2.2). -/
+/-- Testing complete convergence on all programs forces it on each input coordinate. -/
 theorem complete_inputs_of_all_programs {M V d : ℕ} {Ω : ℕ → Type u} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
     (X : ∀ n, Ω n → PrimitiveDraw M V n) (θ : ∀ n, Ω n → Fin d → ℝ) (c₀ : Fin d → ℝ)

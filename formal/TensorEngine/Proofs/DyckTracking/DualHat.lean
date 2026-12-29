@@ -1,4 +1,4 @@
-/- P479 Lemma 2* (A), (B), (D): E[Y_t R(Ψ(Ẑ))] is the derivative at 0 of E[R(Ψ(Ẑ + h e_t))] (Cameron–Martin), which the
+/- Dual cancellation: E[Y_t R(Ψ(Ẑ))] is the derivative at 0 of E[R(Ψ(Ẑ + h e_t))] (Cameron–Martin), which the
    hat chain turns into a single kernel step at the hat t whose row slot is shifted by h: the shift lemma bounds it by
    the oscillation of the chain at t, itself bounded by the read-path budget of the Yang links. -/
 import TensorEngine.Proofs.DyckTracking.HatChain
@@ -92,7 +92,8 @@ def shiftBound (p : ℕ) (V Cc l S : ℝ) : ℝ :=
   ShiftLemma.shiftConst (1 / (4 * S ^ 2)) (p + 1) * (envC 0 0 l + envC 1 0 l) * ((1 + Cc) ^ p * (2 + Cc + V) ^ (p + 1))
 
 lemma shiftBound_nonneg (hV : 0 ≤ V) (hC : 0 ≤ Cc) (hl : 0 < l) (p : ℕ) : 0 ≤ shiftBound p V Cc l S :=
-  mul_nonneg (mul_nonneg (ShiftLemma.shiftConst_nonneg _ _) (add_nonneg (envC_nonneg 0 le_rfl hl) (envC_nonneg 1 le_rfl hl)))
+  mul_nonneg (mul_nonneg (ShiftLemma.shiftConst_nonneg _ _)
+      (add_nonneg (envC_nonneg 0 le_rfl hl) (envC_nonneg 1 le_rfl hl)))
     (mul_nonneg (pow_nonneg (by linarith) _) (pow_nonneg (by linarith) _))
 
 section Ctl
@@ -130,7 +131,8 @@ private lemma abs_kernel_diff_le {D : Finset (Fin (t + 1)) → Row (t + 1) → R
   have key := abs_integral_shift_hn_le hD hl hls hsS (∅ : Finset (Fin t)) x z (yangShift U n t z) h' m 0
   simp only [liftMask, map_empty, hn_zero, zero_add] at key
   have e : ∫ y, gaussDens m (√(pivot U n t)) y * (D ∅ (append x y) (append z (y + yangShift U n t z + h')) -
-      D ∅ (append x y) (append z (y + yangShift U n t z))) = ∫ y, (D ∅ (append x y) (append z (y + yangShift U n t z + h')) -
+      D ∅ (append x y) (append z (y + yangShift U n t z))) =
+      ∫ y, (D ∅ (append x y) (append z (y + yangShift U n t z + h')) -
       D ∅ (append x y) (append z (y + yangShift U n t z))) * gaussDens m (√(pivot U n t)) y :=
     integral_congr_ae (ae_of_all _ fun y => mul_comm _ _)
   rw [e]
@@ -157,7 +159,8 @@ private lemma abs_kernel_diff_le {D : Finset (Fin (t + 1)) → Row (t + 1) → R
   have hp1 := pow_le_pow_left₀ (by positivity) a1 p
   have hp2 := pow_le_pow_left₀ (by positivity) a2 (p + 1)
   unfold shiftBound
-  calc ShiftLemma.shiftConst (1 / (4 * S ^ 2)) (p + 1) * (envC 0 0 l + envC 1 0 l) * (A * w t * (1 + ‖x‖ + |m| + ‖z‖) ^ p) *
+  calc ShiftLemma.shiftConst (1 / (4 * S ^ 2)) (p + 1) * (envC 0 0 l + envC 1 0 l) *
+        (A * w t * (1 + ‖x‖ + |m| + ‖z‖) ^ p) *
         |h'| * (1 + |m + yangShift U n t z| + |h'|) ^ (p + 1)
       ≤ ShiftLemma.shiftConst (1 / (4 * S ^ 2)) (p + 1) * (envC 0 0 l + envC 1 0 l) * (A * w t * ((1 + Cc) * X) ^ p) *
         |h'| * ((2 + Cc + V) * X ^ d) ^ (p + 1) := by gcongr
@@ -210,7 +213,8 @@ private lemma chain_level (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j)
   exact key k ht le_rfl
 
 /-- Shifting the last hat of the level `t + 1` by `h'` moves the integral by at most `|h'|` times the shift cost. -/
-private lemma abs_level_diff (ht : t < K) (hs : 0 < pivot U n t) {D : Finset (Fin (t + 1)) → Row (t + 1) → Row (t + 1) → ℝ}
+private lemma abs_level_diff (ht : t < K) (hs : 0 < pivot U n t)
+    {D : Finset (Fin (t + 1)) → Row (t + 1) → Row (t + 1) → ℝ}
     (hD : HOsc A p w D) (hŻ : Osc V d b (yangShift U n t)) (hd : 1 ≤ d) (hc : ∑ a, |hatCoef U n t a| ≤ Cc)
     (hl : 0 < l) (hls : l ≤ √(pivot U n t)) (hsS : √(pivot U n t) ≤ S) {h' : ℝ} (hh : |h'| ≤ 1) :
     |∫ x, D ∅ x (rowOf U n (t + 1) (x + Pi.single (Fin.last t) h')) ∂hatLaw U n (t + 1) -
@@ -247,7 +251,8 @@ private lemma abs_level_diff (ht : t < K) (hs : 0 < pivot U n t) {D : Finset (Fi
     have hk : kernel (fun x' => hatCoef U n t ⬝ᵥ x') (√(pivot U n t)) (fun x =>
         D ∅ x (rowOf U n (t + 1) (x + Pi.single (Fin.last t) h')) -
           D ∅ x (rowOf U n (t + 1) (x + Pi.single (Fin.last t) 0))) x =
-        ∫ y, gaussDens (hatCoef U n t ⬝ᵥ x) (√(pivot U n t)) y * (D ∅ (append x y) (append z (y + (yangShift U n t z + h'))) -
+        ∫ y, gaussDens (hatCoef U n t ⬝ᵥ x) (√(pivot U n t)) y *
+          (D ∅ (append x y) (append z (y + (yangShift U n t z + h'))) -
           D ∅ (append x y) (append z (y + yangShift U n t z))) := by
       unfold kernel
       rw [← integral_affine_gaussianReal (sqrt_pos.2 hs) _ hy]
@@ -334,14 +339,14 @@ private lemma dual_at (hk : k ≤ K) (H : HatCtl U N ρ k) (hρ : ∀ i, size U 
       ring
 
 variable (U N ρ) in
-/-- P479 Lemma 2*: for every degree, `Y_t R` has expectation at most a polynomial in `ρ` (an upper bound on the size) times
-the amplitude and the read-path budget of the row weights of `R`, uniformly in the position `t`, with the expectation over the Gaussian hats. -/
+/-- For every degree, `Y_t R` has expectation at most a polynomial in `ρ` (an upper bound on the size) times
+the amplitude and the read-path budget of the row weights of `R`, uniformly in `t` over the Gaussian hats. -/
 def DualCancellation (k : ℕ) : Prop :=
   ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ (t : Fin k) (i : ι) (A : ℝ) (w : ℕ → ℝ) (R : Row k → ℝ), Osc A q w R →
     |∫ x, dualAt U (N i) k t x * R (rowOf U (N i) k x) ∂hatLaw U (N i) k| ≤
       B * ρ i ^ c * A * wbudget (yangT U (N i)) k t w
 
-/-- Lemma 2*: the dual cancellation holds under the controlled hat laws. -/
+/-- The dual cancellation holds under the controlled hat laws. -/
 theorem dual_hat (hk : k ≤ K) (H : HatCtl U N ρ k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     DualCancellation U N ρ k := fun q => by
   have h1 : ∀ i, 1 ≤ ρ i := fun i => one_le_size.trans (hρ i)

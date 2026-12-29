@@ -1,5 +1,6 @@
-"""effective_positions: P300 (8)'s P_eff from a declared law, checked against closed forms, an independent quadrature
-over exhaustively enumerated id assignments, its own certified bracket and a seeded Gaussian draw."""
+"""effective_positions: the finite-width sign law's P_eff from a declared law, checked against closed forms, an
+independent quadrature over exhaustively enumerated id assignments, its own certified bracket and a seeded Gaussian
+draw."""
 import itertools
 import math
 
@@ -45,7 +46,7 @@ def _method(result):
 
 
 def test_gaussian_two_uses_at_half():
-    """P300 (8): two unit-variance uses at correlation 1/2, isotropic cotangents: 0.566987..., the trace ratio 0.625."""
+    """Two unit-variance uses at correlation 1/2, isotropic cotangents: 0.566987..., the trace ratio 0.625."""
     r = ep.gaussian([[1, 0.5], [0.5, 1]])
     assert r.inverse == pytest.approx(_two_mode(1.5, 0.5) / 2, rel=1e-12, abs=0)
     assert r.inverse == pytest.approx(0.566987298107780, rel=1e-12, abs=0)
@@ -398,7 +399,7 @@ def test_from_kernels_sample_gram_correction():
 
 
 def test_declared():
-    r = ep.declared(170.5, "Llama probe token law (P161)")
+    r = ep.declared(170.5, "Llama probe token law")
     assert r.value == pytest.approx(170.5) and "Llama probe" in r.stated[0].statement
     assert ep.declared(math.inf, "no overlap").inverse == 0 and ep.declared(math.inf, "no overlap").value == math.inf
     assert ep.declared(1, "rank one").inverse == 1

@@ -170,7 +170,7 @@ lemma mean_moment_of_sections {A : Type*} [MeasurableSpace A] (ν : Measure A) [
   exact singleton_integral ν a g w t (fun l h => ht (.inl ⟨l, h⟩))
     (fun u h e => ht (.inr ⟨u, h.symm, e.symm⟩)) hg hI
 
-/-- P74 (1), in a form uniform in the test when conditioning on a finite set of rows. -/
+/-- Even moments of an iid mean, in a form uniform in the test when conditioning on a finite set of rows. -/
 theorem iid_mean_even_moment {A : Type*} [MeasurableSpace A] (ν : Measure A) [IsProbabilityMeasure ν]
     {f : A → ℝ} {p n : ℕ} (hp : 0 < p) (hn : 0 < n) (hf : MemLp f (2 * p : ℕ) ν) :
     Integrable (fun x : Fin n → A => |(∑ i, f (x i)) / n - ∫ a, f a ∂ν| ^ (2 * p))

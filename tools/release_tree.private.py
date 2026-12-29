@@ -28,14 +28,29 @@ TERMS = {
         r"\b(?:train|task \d+|fix|[\w-]+-conformance) leads?\b",
         r"\bthe leads?(?:'s)?\b(?!\s+(?:\([^)]*\)\s+)?(?:axis|axes|dims?|entr(?:y|ies)|terms?|order|coefficient|"
         r"branch)\b|\s+[-−]?\d)",
-        r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)")),
+        r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)", r"\btasks? \d+\b", r"(?-i:\bgaps? G\d+[a-z]?\b)",
+        r"\b(?:blind )?wave[- ]\d+\b", r"\bbreak-it\b", r"(?-i:\bPRs? #?\d+\b)", r"\bengine findings? \d+\b")),
     # a path into the gitignored dir of reference implementations and paper sources (a dir or file in it, or a repo @
     # commit), at the root or behind `./`
     "local material": (re.compile(r"(?<![\w.-])(?<![\w-]/)references/[\w-]+(?:\.\w+\b|/| @)"),),
-    # a pro answer's id: P10-P999 outside code (=, call, power, binder, id list) and statistics (p99 latency), P1-P9 before a locator; not P0.7
+    # a pro answer's id: P10-P999 outside code (=, call, power, binder, id list) and statistics (p99 latency); any id
+    # with a part (p7c, P60c, P449d2) or possessive (p8's); P1-P9 before a locator or a cited name, or after "as in"
     "answer id": (re.compile(r"(?<![\w.\\/-])[pP](?:[1-9]\d{1,2}(?!\w|\.\d|[\[(]|\s*=(?!=)|\s+:|\)?\s*[²^]|"
-                             r",\s*[a-z]+\d|\s+(?:percentiles?|quantiles?|latency)\b)|[1-9](?=(?:'s)?\s+(?:§|Thms?\b|Theorems?\b|Lemmas?\b|Props?\b|"
-                             r"Corollary|Counterexample|item\b|\(\d+(?:\.\d+)*\))))"),),
+                             r",\s*[a-z]+\d|\s+(?:percentiles?|quantiles?|latency)\b)|[1-9]\d{0,2}[a-z]\d?\b|"
+                             r"[1-9]\d{0,2}(?:[a-z]\d?)?'s\b|[1-9](?=(?:'s)?\s+(?:§|Thms?\b|Theorems?\b|Lemmas?\b|"
+                             r"Props?\b|Cor\b|Corollary|Counterexample|item\b|`|\(\d+(?:\.\d+)*\))))"),
+                  # a bare P1-P9 opening a comment, docstring or sentence as a label (`p8:`), after "as in", before a
+                  # snake_case name it cites, or opening a parenthetical before a verb (`(p8 spends`)
+                  re.compile(r"(?:(?<=/-\s)|(?<=/--\s)|(?<=#\s)|(?<=\.\s)|(?<=^))[pP][1-9]:\s", re.M),
+                  re.compile(r"(?i:\bas in )[pP][1-9]\b"),
+                  re.compile(r"(?<![\w.\\/-])[pP][1-9]\s+[a-z]+_\w+"),
+                  re.compile(r"\([pP][1-9]\s+(?!(?:and|or|to|in|is|of|the|with|at)\b)[a-z]{3,}\b")),
+    # a dated pointer into a dropped working doc (`findings 2026-11-10`, `todo (2026-11-28)`), also across a comma, a
+    # line wrap, a comment marker or a string break
+    "dated working-doc pointer": (re.compile(r"\b(?:findings(?:_log)?|todo|done)(?: entry| log)?[\s,(#/*\"'-]{1,16}"
+                                             r"20\d\d-\d\d-\d\d", re.I),),
+    # an item id of the dropped todo list (`todo O22`, `todo P0.10.1`, `todo 10.1`, `todo: P0.14`)
+    "todo item pointer": (re.compile(r"(?-i:\btodo:? (?:[A-Z]{1,2})?\d+(?:\.\d+)*[a-z]?\b)"),),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }

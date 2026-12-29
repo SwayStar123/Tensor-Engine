@@ -1,5 +1,5 @@
-/- p7c (3.15)/(2.10) on the seed law: a statistic Lipschitz in the raw entries on the operator event has restricted
-   centred even moments bounded by Gaussian Poincaré, transported from `stdGaussian` along `toLp`. -/
+/- Restricted Poincaré moments on the seed law: a statistic Lipschitz in the raw entries on the operator event has
+   restricted centred even moments bounded by Gaussian Poincaré, transported from `stdGaussian` along `toLp`. -/
 import TensorEngine.Proofs.Poincare.StdGaussian
 import TensorEngine.Proofs.VardimReal.ComplementPart
 import TensorEngine.Proofs.VardimReal.SwapMean
@@ -46,7 +46,7 @@ theorem seed_transport {F : (WIdx S N → ℝ) → ℝ} {D : ℝ} (hD : 0 ≤ D)
   · rw [← map_law_toLp, MeasurableEquiv.map_apply]
     simp only [Set.preimage_ofPred_eq, Function.comp_apply, MeasurableEquiv.symm_apply_apply]
 
-/-- p7c (3.15) on the seed law: a statistic Lipschitz in the raw entries on the operator event has restricted
+/-- On the seed law: a statistic Lipschitz in the raw entries on the operator event has restricted
 centred even moments bounded by Poincaré. -/
 private theorem event_centered_moment_le {f : (WIdx S N → ℝ) → ℝ} {K D : ℝ} (hD : 0 ≤ D)
     (hf : ∀ W ∈ operatorEvent S N K, ∀ W' ∈ operatorEvent S N K,
@@ -68,7 +68,7 @@ private theorem event_centered_moment_le {f : (WIdx S N → ℝ) → ℝ} {K D :
   rw [hm, ← map_law_toLp, integral_map_equiv, measureReal_def, e.map_apply, hpre] at h
   exact h
 
-/-- p7c (2.3): the operator event at `K_*` has probability at least `1/2`. -/
+/-- The operator event at `K_*` has probability at least `1/2`. -/
 theorem half_le_operatorEvent_Kstar {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) :
     1 / 2 ≤ (law S N).real (operatorEvent S N (Kstar R J)) := by
   have hc := probReal_compl_eq_one_sub (μ := law S N) (measurableSet_operatorEvent S N (Kstar R J))
@@ -77,7 +77,7 @@ theorem half_le_operatorEvent_Kstar {R ν J : ℝ} (hB : Balanced N R ν) (hJ : 
   rw [← measureReal_def, hc] at h
   linarith
 
-/-- p7c (2.10) on the seed law: `‖1_S (f - E[f | S])‖_{2r} ≤ (r + √2) D` on the operator event at `K_*`. -/
+/-- On the seed law: `‖1_S (f - E[f | S])‖_{2r} ≤ (r + √2) D` on the operator event at `K_*`. -/
 theorem eLpNorm_event_centered_le {R ν J D : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J)
     {f : (WIdx S N → ℝ) → ℝ} (hD : 0 ≤ D)
     (hf : ∀ W ∈ operatorEvent S N (Kstar R J), ∀ W' ∈ operatorEvent S N (Kstar R J),

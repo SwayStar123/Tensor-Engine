@@ -66,7 +66,7 @@ TINY = F(1, 10 ** 10)       # below HiGHS's 1e-9 matrix tolerance: dropped from 
 def test_a_disjunction_holds_only_where_it_holds_exactly(certifying, memoised):
     """Maximise x0 with x0 <= 1, x1 pinned to -10^10, and x0 + 10^-10 x1 <= -2^-40 or <= -2^-39: the exact maximum is
     1 - 2^-40. At x0 = 1 both alternatives fail by 2^-40, which HiGHS's floats (x1's coefficient dropped) read as held.
-    Master and #451 before this check returned x0 = 1 (the float residual 2^-40 was below `enforce`'s 1e-9, and the
+    Before this check the solver returned x0 = 1 (the float residual 2^-40 was below `enforce`'s 1e-9, and the
     completion LP gave no exact point); memoised, the root's maximum comes from the plain solve's memo entry (warm) and
     the desiderata solve is then repeated (a hit)."""
     rows = [({0: F(1)}, F(1))]
@@ -81,9 +81,9 @@ def test_a_disjunction_holds_only_where_it_holds_exactly(certifying, memoised):
 
 def test_a_float_farkas_support_is_no_refutation():
     """x0 >= 1, x0 <= 10^-10 x1 is feasible (x1 = 10^10); HiGHS drops the 10^-10 and proposes the Farkas support of
-    both rows. `_refute` repairs it exactly or finds no refutation (undecided, a ValueError), and caches no core. Master
-    and #451 before this repair refuted the node and cached the core, pruning every later node holding both rows;
-    `_solve_axis` on these rows is undecided (master raised Infeasible)."""
+    both rows. `_refute` repairs it exactly or finds no refutation (undecided, a ValueError), and caches no core. Before
+    this repair the solver refuted the node and cached the core, pruning every later node holding both rows;
+    `_solve_axis` on these rows is undecided (the earlier code raised Infeasible)."""
     elements = [[({0: F(-1)}, F(-1))], [({0: F(1), 1: -TINY}, F(0))]]
     cores = []
     with pytest.raises(ValueError, match="could not repair an infeasibility witness"):
@@ -95,8 +95,9 @@ def test_a_float_farkas_support_is_no_refutation():
 def test_carriers_decide_each_alternative_exactly():
     """`carriers` keeps an alternative only where an exact point shows the piece feasible, and drops it only on an
     exact witness. x0 >= 1 with x0 <= 1 - 2^-40 is a tie in HiGHS's tolerance but infeasible: the second alternative
-    is the carrier (master took the first). x0 >= 1 with x0 <= 10^-10 x1 is feasible though HiGHS calls it infeasible:
-    undecided (master dropped it and, the other alternative infeasible too, reported no feasible choice)."""
+    is the carrier (the earlier code took the first). x0 >= 1 with x0 <= 10^-10 x1 is feasible though HiGHS calls it
+    infeasible: undecided (the earlier code dropped it and, the other alternative infeasible too, reported no feasible
+    choice)."""
     rows = [({0: F(-1)}, F(-1))]
     tie, wide = ({0: F(1)}, 1 - F(1, 2 ** 40)), ({0: F(1)}, F(2))
     assert carriers(rows, N, {}, [[tie, wide]]) == [wide]

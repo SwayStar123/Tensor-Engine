@@ -1,10 +1,11 @@
-"""Derivation certificates (`docs/research/derivation_certificates.md`): each final solve of a derivation written over
+"""Derivation certificates: each final solve of a derivation written over
 the derivation's graph IR with what justifies every LP row, for the verified core's checker
 (`formal/TensorEngine/Core/Chain.lean`) to report each solved exponent certified or uncertified with its first rejected
 row, including exponents pinned to inputs or to products of earlier solves.
 
 The bound lines (`op`: each op's fields, inputs, output, stream, factor, own-change budget, rank in the lex order's
-op order, whether its parameter is trained and the noise channel it injects; `stream`: the repeated blocks; `var`: the LP variables' numbering; axis and ray rates, assumptions, each
+op order, whether its parameter is trained and the noise channel it injects; `stream`: the repeated blocks and their counts;
+`counts`: other size sources; `var`: the LP variables' numbering; axis and ray rates, assumptions, each
 parameter's transform descriptor (`xf`, whose update structure and rank the core decides), pins, x* (`point`), given values and
 premises) are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the
 other mode, of other exponents than the solve's or of a value other than the engine's. The lex order is the core's, from the graph (`Cert.objective`): no
@@ -26,25 +27,26 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from . import core, measurable, overlap, primitives, rule_memo, rules, solve
-from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
+from .assumptions import GAUSSIAN_INIT_DRAWS, Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
-from .exponents import Mono, Var
-from .graph import Op
+from .exponents import ONE, Mono, Var, is_mono
+from .graph import Count, Dim, Op, Reduction
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
+from .physical_layout import expanded
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
 from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
-PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
-BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "pin ", "point ", "given ", "stated ", "decided ")
+PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, op-output cotangents
+BOUND = ("op ", "stream ", "counts ", "var ", "axis ", "assume ", "xf ", "pin ", "point ", "given ", "stated ", "decided ")
 
 
 @dataclass(frozen=True)
@@ -123,6 +125,19 @@ def _law(op, zero_params: frozenset[str]) -> str:
     return "gaussian" if sign_symmetric_draw(op) else "undrawn"
 
 
+def _const_start(p) -> str:
+    """Declared constant per unit scale (`primitives.base.start_value`): unit by default, otherwise the exact
+    traced value. Keep zero; the core checks it. An unrepresentable or missing value has no rational token."""
+    if p.init_law is None:
+        return "1"
+    if p.init_law != "const":
+        return "-"
+    try:
+        return str(Fraction(p.init_constant))
+    except (TypeError, ValueError, OverflowError):
+        return "-"
+
+
 def _loss_law(graph, op) -> tuple[str, str]:
     """The declared loss law of ``op``'s output when it is the loss input (`-` and 0 else): the objective's law name
     (`callable` for a supplied one) and the output width (2 for an undeclared dim: `seed_attained` reads an undeclared
@@ -161,43 +176,216 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
-            **valued_fields(op, enc),
+            **valued_fields(op, graph if enc is not None else None),
             "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
+def _raw_mono(size):
+    """Unprojected sizes and ray weights: escape each axis before joining terms (`Cert.rawMono`)."""
+    if not is_mono(size):
+        return "_"
+    return mono(Mono(tuple((token(axis), power) for axis, power in size.powers)))
+
+
+def _size_source(graph, source):
+    """Dimension references carry both declarations. Shape.dim_size looks up the second by name."""
+    if not isinstance(source, Dim):
+        return _raw_mono(source)
+    registered = graph.dims.get(source.name)
+    actual = "_~_" if registered is None else f"{_raw_mono(registered.size)}~{registered.base_size}"
+    return f"{token(source.name)}~{_raw_mono(source.size)}~{source.base_size}~{actual}"
+
+
+def _shapes(graph, op):
+    """Factors of the projected shape products in `Netsor.replayShapes` order."""
+    p = op.param
+    over = op.attrs.get("over")
+    if isinstance(over, Reduction):
+        over = tuple(e.scale if isinstance(e, Count) else e for e in over.extents)
+    elif not isinstance(over, tuple):
+        over = () if over is None else (over,)
+    shapes = (p.in_dims if p else (), p.out_dims if p else (), op.output.dims, over,
+              *(x.dims for x in op.inputs), *(x.dims[-1:] for x in op.inputs))
+    return "|".join(";".join(_size_source(graph, d) for d in dims) or "-" for dims in shapes)
+
+
 def stream_lines(graph) -> list[str]:
-    """The repeated blocks (`stream` lines): start, output, local parameters and ops."""
+    """Trusted certificate data for each repeated block: start, output, local parameters, ops and loop size."""
     return [f"stream {token(name)} {token(block.output.name)} "
             f"{';'.join(token(p) for p in sorted(local_sources(graph, block))) or '-'} "
-            f"{';'.join(token(op.output.name) for op in block.ops)}" for name, block in blocks(graph).items()]
+            f"{';'.join(token(op.output.name) for op in block.ops)} "
+            f"{_raw_mono(primitives.of(block.stream.producer).stream_depth(block.stream.producer))}"
+            for name, block in blocks(graph).items()]
 
 
-def _valued(op: Op) -> tuple | None:
-    """``op``'s valued term's wire and labels (`reads.valued`); none without a term or for one with storage labels,
-    which the wire has no sort for."""
+def _labels(defn):
+    """Physical labels before reads.valued unpacks them, and every factor's own declarations."""
+    seen = set()
+    for node in term.walk(defn.out):
+        pending = list(node.labels)
+        while pending:
+            lab = pending.pop()
+            if id(lab) not in seen:
+                seen.add(id(lab))
+                yield lab
+                pending.extend(lab.packed)
+
+
+def _packs(graph, labels, wire):
+    """Physical extent and the indices of its logical factors. A count is not an extent."""
+    indices = {lab: i for i, lab in enumerate(wire)}
+    for lab in labels:
+        if not lab.packed:
+            continue
+        extent = lab.dim if lab.extent == "infer" else lab.extent
+        parts = extent[1:] if isinstance(extent, tuple) and extent[:1] == ("mul",) else (extent,)
+        physical = ";".join(f"#{x}" if type(x) is int else _size_source(graph, x) for x in parts)
+        digits = ";".join(str(indices.get(u, "_")) for u in lab.packed)
+        yield f"{token(lab.name)}>{physical}>{digits}"
+
+
+def _label_size(graph, lab):
+    """A count supplies only an implicit extent. Unsupported explicit expressions stay unknown."""
+    extent = lab.extent
+    if extent == "infer":
+        if lab.dim is not None:
+            return lab.dim
+        if lab.count is not None:
+            return lab.count
+        return {term.BATCH: graph.batch, term.POSITION: graph.counts.seq}.get(lab.sort)
+    if extent is None:
+        return graph.counts.seq
+    if extent == "batch":
+        return graph.batch
+    if isinstance(extent, tuple) and extent[:1] == ("input",):
+        return graph.counts.position_extents.get(extent[1:], (None, None))[1]
+    return ONE if isinstance(extent, int) else extent
+
+
+def _physical_source(graph, axis):
+    """Storage-axis declarations, not broadcast decisions. A monomial alone has no exact length."""
+    if axis == "batch":
+        return "b"
+    if isinstance(axis, Dim):
+        return "f"
+    if is_mono(axis):
+        return "m"
+    if type(axis) is int:
+        return f"n:{axis}"
+    if isinstance(axis, tuple) and len(axis) == 3 and axis[0] == "input":
+        _, name, slot = axis
+        base, scale = graph.counts.position_extents.get((name, slot), (None, None))
+        return f"i:{token(name)}:{slot}:{base}:{token(_raw_mono(scale))}"
+    return "_"
+
+
+def valued_fields(op: Op, graph) -> dict[str, str]:
+    """Valued term (`vt`), its logical sizes (`vd`), physical packings (`vp`), shape factors (`vs`) and layouts (`vl`)."""
     defn = term_for(primitives.of(op), op)
-    if defn is None or any(lab.sort == term.STORAGE for t in term.walk(defn.out) for lab in t.labels):
-        return None
-    return reads.valued(op, defn)
-
-
-def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
-    """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles and
-    `Core/SliceParity.lean` reads its slice carries from, trusted like `law`) and, given ``enc``, its labels' sizes in
-    wire order (`vd`, `_`: no dim)."""
-    valued = _valued(op)
+    labels = () if defn is None else tuple(_labels(defn))
+    # The wire has no sort for storage labels.
+    valued = None if defn is None or any(lab.sort == term.STORAGE for lab in labels) else reads.valued(op, defn)
     fields = {"vt": "-" if valued is None else token(valued[0])}
-    if enc is not None:
+    if graph is not None:
         fields["vd"] = "-" if valued is None else ";".join(
-            "_" if lab.dim is None else mono(lab.dim.size, enc) for lab in valued[1])
+            _size_source(graph, _label_size(graph, lab)) for lab in valued[1])
+        fields["vp"] = "-" if valued is None else "|".join(_packs(graph, labels, valued[1])) or "-"
+        fields["vs"] = _shapes(graph, op)
+        fields["vl"] = ";".join(
+            "-" if x.physical_layout is None else "|".join(_physical_source(graph, axis) for axis in x.physical_layout)
+            for x in op.inputs) or "_"
     return fields
+
+
+def _count_leaves(graph, expr, seen):
+    """Runtime leaves of a position extent (possibly several physical axes under one term label)."""
+    if id(expr) in seen:
+        return
+    seen.add(id(expr))
+    if isinstance(expr, tuple) and expr:
+        if expr[0] == "input":
+            yield graph.counts.position_extents.get(expr[1:], (None, None))[1]
+        else:
+            for arg in expr[1:]:
+                yield from _count_leaves(graph, arg, seen)
+    elif expr is not None and expr != "batch" and not isinstance(expr, (int, float, Fraction)):
+        yield expr   # a dimension, size monomial or unknown extent
+
+
+def _count_sources(graph):
+    """Counts besides the label sizes, before ray projection or combining counts into a single reduction."""
+    for (name, axis), (_, scale) in graph.counts.position_extents.items():
+        yield f"position {name}[{axis}]", scale
+    seen = set()
+    for t in graph.tensors.values():
+        for i, expr in enumerate(expanded(t.physical_layout or ())):
+            if isinstance(expr, Dim) and expr in t.dims:
+                continue
+            for scale in _count_leaves(graph, expr, seen):
+                yield f"position {t.name}[{i}]", scale
+    for op in graph.ops:
+        out = op.output.name
+        if op.attrs.get("uses") is not None:
+            yield f"{out} uses", op.attrs["uses"]
+        # OpInfo's dimension-valued counts. The reduction domain has its own factors in vs.
+        for key, value in op.attrs.items():
+            if isinstance(value, Dim) and key != "over":
+                yield f"{out} {key}", value
+        for d in op.attrs.get("targets") or ():
+            yield f"{out} target {d.name}", d
+        if op.param is not None:
+            for d in op.param.group_dims:
+                yield f"{out} group {d.name}", d
+        defn = term_for(primitives.of(op), op)
+        if defn is None:
+            continue
+        for lab in _labels(defn):
+            if isinstance(lab.extent, tuple):
+                for leaf in _count_leaves(graph, lab.extent, seen):
+                    yield f"{out} {lab.name} extent", leaf
+            elif lab.packed and lab.sort != term.FEATURE:
+                yield f"{out} {lab.name} extent", _label_size(graph, lab)
+            if lab.extent != "infer" and lab.dim is not None:
+                yield f"{out} {lab.name} dimension", lab.dim
+            if lab.count is not None and (lab.dim is not None or lab.extent != "infer"):
+                yield f"{out} {lab.name} count", lab.count
+        for node in term.walk(defn.out):
+            if isinstance(node, term.Red) and node.statistic is not None:
+                for i, e in enumerate(node.statistic.extents):
+                    if isinstance(e, Count):
+                        yield f"{out} statistic[{i}]", e.scale
+                        for scale in _count_leaves(graph, e.expr, seen):
+                            yield f"{out} extent[{i}]", scale
+            if isinstance(node, term.Fold):
+                yield f"{out} loop", node.count
+            if isinstance(node, term.Rec):
+                yield f"{out} memory", node.memory
+            if isinstance(node, term.Sel):
+                yield f"{out} selection", node.executed_k if isinstance(node.executed_k, Dim) else node.k
+
+
+def _count_line(graph):
+    extra = [f"{token(name)}={_size_source(graph, size)}" for name, size in _count_sources(graph)]
+    counts = (graph.batch, graph.counts.seq, graph.positions, graph.uses)
+    return " ".join(["counts", *map(_raw_mono, counts), str(len(extra)), *extra])
+
+
+def _factor_base(value) -> str:
+    """Exact scalar supplied to GraphModel.factor, or the unknown wire value."""
+    if type(value) not in (int, float, Fraction):
+        return "_"
+    try:
+        return str(Fraction(value))
+    except (ValueError, OverflowError):
+        return "_"
 
 
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
                 zeros: dict[str, bool]) -> list[str]:
-    """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
+    """Bound graph IR (`Core/CertData.lean`'s `op`, `counts`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
-    op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
+    op's valued term, `factorBase` its scalar, `factorNorm` the number of labels normalizing its free factor,
+    and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
     its rank in `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each
     LP variable's kind and owner."""
     lines = []
@@ -209,9 +397,13 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
+        defn = term_for(primitives.of(op), op)
         reads = rules.operands(op)[len(op.inputs):]
+        law = _law(op, zero_params)
         head = {"reads": ";".join(token(t.name) for t in reads) or "-",
-                "factor": factor, "budget": enc(solve._own_budget(op, maps)),
+                "factor": factor, "factorBase": _factor_base(op.attrs.get("base_factor", 1.0)),
+                "factorNorm": str(len(defn.normalise)) if defn is not None else "_",
+                "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
@@ -219,19 +411,20 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "loss": "1" if op.output.name in losses else "0",
                 **(dict(ign="1" if op.output.name in ignored else "0",
                         cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
-                   if term_for(primitives.of(op), op) is not None else
+                   if defn is not None else
                    dict(sends=";".join("0" if stopped or op.output.name not in gradients else "1"
                                        for stopped in backward_cuts(op)[0]) or "-",
                         live="1" if op.output.name in live_uses else "0")),
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "law": _law(op, zero_params),
+                "law": law, **({"constStart": _const_start(op.param)} if law == "const" else {}),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
                 "ord": str(rank[id(op)]),
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",
                 "noise": primitives.of(op).noise_channel(op) or "-"}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
+    lines.append(_count_line(graph))
     lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
     return lines
@@ -295,10 +488,11 @@ class Report:
     non-laziness desideratum. ``indep``:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``, ``gradient``), the
     outputs whose init forward rows the core reads through the master theorem, whose backward edges' random backward
-    independence the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), or whose op's parameter's init
-    gradient it reads (no row reads that yet, and the reason says why); for the backward pass the index of the route's
-    bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and why none is,
-    when none is."""
+    independence the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), or whose init cotangents
+    the update-attainment reader takes through ``routeGrad`` under the stated Gaussian premise. These are gradients
+    at op outputs, not parameter gradients; a zero-start bias is eligible. The backward pass also gives the index of
+    its strictly certified bound (relabelled only with its pins held fixed). A reason explains an empty pass.
+    Forward marks include aliases; only a matching matrix, scale and input replace independence premises."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -391,7 +585,7 @@ def _decisions(d, lexes):
             rates = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             for t in d.lazy(rates):
                 if (name := non_lazy_tensor(t).name) in scoped:
-                    scoped[name].append(token(mono(Mono.from_dict(rates))))
+                    scoped[name].append(token(_raw_mono(Mono.from_dict(rates))))
     for item in d.decided:
         if item.outcome is Decision.UNDECIDED:      # not decided: the premise stays stated
             continue
@@ -404,7 +598,9 @@ def _decisions(d, lexes):
 
 
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
-    """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
+    """A certificate per final solve (`solver_certificates.capture`). The Gaussian substitution
+    is scoped to compiled matrix programs. The returned derivation lists the union of the
+    premises; each block states only what is offered on its own solve."""
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
@@ -418,6 +614,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
         ops = {id(op): i for i, op in enumerate(graph.ops)}
         out = []
+        program_law = False
         for k, lex in enumerate(lexes):
             build = log.builds[id(lex.rows)]
             cert = sc.certify(lex, f"solve{k}")
@@ -429,7 +626,8 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
             weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
             lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
-            lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
+            ray = "" if isinstance(lex.axis, str) else " " + _raw_mono(Mono.from_dict(weights))
+            lines += [f"axis {token(axis)}{ray}",
                       f"assume {_assume(derivation.assumptions, enc)}",
                       *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
             if isinstance(lex.axis, str):
@@ -454,7 +652,16 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
                             for alternatives in cert.disjunctions]
             step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
             text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
-            out.append(Emitted(text, list(lex.variables), bound, solution))
+            block = Emitted(text, list(lex.variables), bound, solution)
+            if core.available():
+                # Ask about the exact bound block, including the proposed premise, not a shape proxy.
+                proposed = f"{text}\nstated {token(GAUSSIAN_INIT_DRAWS.name)}"
+                if core.ask("netsor-draws\n" + proposed) == "1":
+                    block = rebound(block, proposed.split("\n"))
+                    program_law = True
+            out.append(block)
+    if program_law:
+        derivation = replace(derivation, stated=(*derivation.stated, GAUSSIAN_INIT_DRAWS))
     return derivation, redual(out)
 
 
@@ -682,10 +889,7 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             case ["limit", name, "-", why] if next_pass(name):                                 # none, and why
                 limit[name] = ((), None, _decode(why))
                 continue
-            case ["limit", "forward" as name, names] if next_pass(name) and names != "-":       # its outputs
-                limit[name] = (_names(names), None, "")
-                continue
-            case ["limit", "gradient" as name, names, why] if next_pass(name) and names != "-":  # outputs, why unread
+            case ["limit", ("forward" | "gradient") as name, names, why] if next_pass(name) and names != "-":
                 limit[name] = (_names(names), None, _decode(why))
                 continue
             case ["limit", "backward" as name, names, bound] if (

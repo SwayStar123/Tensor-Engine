@@ -4,7 +4,7 @@ import TensorEngine.Proofs.GateLevel.Certificate
 open MeasureTheory ProbabilityTheory Matrix
 namespace TensorEngine.GateLevel
 
-/-- p37 (28)'s inf over the line through mu in closed form (complete the square). -/
+/-- The projected quadratic form's inf over the line through mu in closed form (complete the square). -/
 theorem projected_form : TensorEngine.projected_form_identity := by
   intro d Sinv z μ hI _ ha
   set a := μ ⬝ᵥ (Sinv *ᵥ μ)

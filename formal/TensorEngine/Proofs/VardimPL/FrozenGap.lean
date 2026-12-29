@@ -1,10 +1,10 @@
-/- P71 Proposition 12 on the shipped evaluator: along widths n_c(m) / m → ρ_c > 0, a jointly pseudo-Lipschitz
+/- The executed–frozen gap on the shipped evaluator: along widths n_c(m) / m → ρ_c > 0, a jointly pseudo-Lipschitz
    feedback program and the program frozen at the limit scalars α (`Spec.alpha`), run on the same weights, agree
    asymptotically: every vector gap vanishes in every empirical Lᵠ, q ≥ 1, and every scalar μ_b → α_b, in
-   probability; no rank hypothesis. Instruction order: a map's gap is the transfer bound (Lemma 11) of the gaps it
-   reads against growth budgets bounded in probability by P71 Prop 9 (executed) and the moment-free bound (frozen);
-   a matrix moves the L² gap by its operator norm; higher orders by Cauchy–Schwarz against tight moments; a scalar's
-   gap is a transfer gap plus the frozen fluctuation, which vanishes by the moment-free master theorem. -/
+   probability; no rank hypothesis. Instruction order: a map's gap is the transfer bound (`rowGap_sq_le`) of the gaps it
+   reads against growth budgets bounded in probability by the uniform moments (executed) and the moment-free bound
+   (frozen); a matrix moves the L² gap by its operator norm; higher orders by Cauchy–Schwarz against tight moments; a
+   scalar's gap is a transfer gap plus the frozen fluctuation, which vanishes by the moment-free master theorem. -/
 import TensorEngine.Proofs.VardimPL.Master
 import TensorEngine.Proofs.VardimPL.Transfer
 
@@ -121,13 +121,13 @@ variable [DecidableEq C]
 variable (P : FeedbackPLProgram S T L p) (hB : ∀ᶠ m in atTop, ∃ ν, Balanced (n m) R ν)
 include P hB
 
-/-- Empirical moments are bounded in probability (P71 Prop 9). -/
+/-- Empirical moments are bounded in probability (`uniform_moments_feedback`). -/
 theorem FeedbackPLProgram.tight_empMoment {k : ℕ} (hk : k < T) (q : ℕ) :
     Tight (fun m => law S (n m)) fun m W => empMoment S (n m) W k q := by
   obtain ⟨M, hM⟩ := uniform_moments_feedback (R := R) S P
   exact tight_of_balanced hB (fun N W => empMoment_nonneg N W k q) fun N ν hν => hM N ν hν k hk q
 
-/-- Scalar moments' powers are bounded in probability (P71 Prop 9). -/
+/-- Scalar moments' powers are bounded in probability (`uniform_scalar_moments_feedback`). -/
 theorem FeedbackPLProgram.tight_outMoment {b : ℕ} (hb : b < T) (q : ℕ) :
     Tight (fun m => law S (n m)) fun m W => |outMoment S (n m) W b| ^ q := by
   obtain ⟨M, hM⟩ := uniform_scalar_moments_feedback (R := R) S P
@@ -144,7 +144,7 @@ theorem FeedbackPLProgram.tight_defectBudget {j : ℕ} (hj : j ≤ T) (c : C) (r
 
 omit hB
 
-/-- P71 (5.5), the frozen fluctuation: the moment-free master theorem at horizon `b`, frozen at α below `b`. -/
+/-- The frozen fluctuation: the moment-free master theorem at horizon `b`, frozen at α below `b`. -/
 theorem frozenGap_cvp_pl [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) {b : ℕ} (hb : b < T) :
     CvP (fun m => law S (n m)) (fun m W => frozenGap S (n m) W (S.alpha ρ) b) 0 := by
@@ -166,8 +166,8 @@ theorem frozenGap_cvp_pl [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
 variable [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c)))
 include hρ hn
 
-/-- P71 Lemma 11 in probability: once the scalar and vector gaps read by instruction `j ≤ T` vanish, a jointly
-    pseudo-Lipschitz map's class-`c` gap vanishes in every empirical Lᵠ, `q ≥ 1`. -/
+/-- The PL transfer (`rowGap_sq_le`) in probability: once the scalar and vector gaps read by instruction `j ≤ T` vanish,
+    a jointly pseudo-Lipschitz map's class-`c` gap vanishes in every empirical Lᵠ, `q ≥ 1`. -/
 theorem rowGap_cvp {j : ℕ} (hj : j ≤ T)
     (hgap : ∀ l < j, ∀ q : ℕ, 1 ≤ q →
       CvP (fun m => law S (n m)) (fun m W => gapMoment S (n m) W (S.alpha ρ) l q) 0)
@@ -260,7 +260,7 @@ private theorem gapMoment_sq_le {N : C → ℕ} (W : WIdx S N → ℝ) (α : ℕ
       field_simp
     _ ≤ _ := mul_le_mul_of_nonneg_right hsum (gapMoment_nonneg N W α k 2)
 
-/-- The vector step of P71 Prop 12: instruction `k`'s gap vanishes in every empirical Lᵠ, `q ≥ 1`. -/
+/-- The vector step of the executed–frozen gap: instruction `k`'s gap vanishes in every empirical Lᵠ, `q ≥ 1`. -/
 private theorem gapMoment_cvp_step {k : ℕ} (hk : k < T)
     (hgap : ∀ l < k, ∀ q : ℕ, 1 ≤ q →
       CvP (fun m => law S (n m)) (fun m W => gapMoment S (n m) W (S.alpha ρ) l q) 0)
@@ -286,7 +286,7 @@ private theorem gapMoment_cvp_step {k : ℕ} (hk : k < T)
   exact cvp_zero_of_sq_le_mul hY h2 (hB.mono fun m ⟨ν, hν⟩ W =>
     ⟨gapMoment_nonneg (n m) W α k 2, gapMoment_sq_le W α (hν.pos _) hq⟩)
 
-/-- The scalar step of P71 Prop 12 (5.5): `μ_b → α_b`. -/
+/-- The scalar step of the executed–frozen gap: `μ_b → α_b`. -/
 private theorem outMoment_cvp_step {b : ℕ} (hb : b < T)
     (hgap : ∀ l < b, ∀ q : ℕ, 1 ≤ q →
       CvP (fun m => law S (n m)) (fun m W => gapMoment S (n m) W (S.alpha ρ) l q) 0)
@@ -312,8 +312,8 @@ private theorem outMoment_cvp_step {b : ℕ} (hb : b < T)
     rfl
   exact ((hd.add (CvP.const (α b))).congr fun m W => sub_add_cancel _ _).congr_lim (zero_add _)
 
-/-- **P71 Proposition 12.** Along widths `n_c(m) / m → ρ_c > 0`, a jointly pseudo-Lipschitz feedback program and the
-    program frozen at the limit scalars α, run on the same weights, agree asymptotically: every vector gap vanishes
+/-- **The executed–frozen gap.** Along widths `n_c(m) / m → ρ_c > 0`, a jointly pseudo-Lipschitz feedback program and
+    the program frozen at the limit scalars α, run on the same weights, agree asymptotically: every vector gap vanishes
     in every empirical Lᵠ, `q ≥ 1`, and every scalar `μ_b → α_b`, in probability. No rank hypothesis. -/
 theorem executed_frozen_gap_tendsto :
     (∀ k < T, ∀ q : ℕ, 1 ≤ q →

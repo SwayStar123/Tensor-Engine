@@ -1,5 +1,5 @@
 /- The adjunction E[x_a Ż_k] = θ_k E[Ẑ_a x_k] over the opposite class (`adjoint`, by induction through `dotL_rec`) and
-   TP3's eq:ExpectationPartialDer: every solution of the normal equations, C⁺b among them, gives Ż_k a.s. (gap G5a). -/
+   TP3's eq:ExpectationPartialDer: every solution of the normal equations, C⁺b among them, gives Ż_k a.s.. -/
 import Mathlib.Probability.Independence.Integration
 import TensorEngine.Proofs.Programs.Measurable.IdentifyHat
 import TensorEngine.Proofs.VardimReal.CfcPinv
@@ -160,7 +160,7 @@ theorem base {K k : ℕ} (hk : k < K) {a : ℕ} (ha : a < K) (hac : cls mat tr a
         l2B_coordL_resL hφm hT hk.le ⟨u, huK⟩ (not_lt.1 huk), mul_zero, sub_zero]
     rw [h0, mul_zero]
 
-/-- **The adjunction** E[x_a Ż_k] = θ_k E[Ẑ_a x_k] for every a of the class opposite to k, θ constant on P76 classes
+/-- **The adjunction** E[x_a Ż_k] = θ_k E[Ẑ_a x_k] for every a of the class opposite to k, θ constant on width classes
     (TP3 `lemma:DtrxAdjunction` at θ ≡ 1). -/
 theorem adjoint (hθ : ∀ a b, cls mat tr a = cls mat tr b → θ a = θ b) {K : ℕ} :
     ∀ k < K, ∀ a < K, cls mat tr a = oppClass mat tr k →

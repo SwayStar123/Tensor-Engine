@@ -1,5 +1,5 @@
-/- TP1's VarDim master theorem for forward programs with Borel nonlinearities, at rate (min n)⁻ˢ for every s (gaps G5a, G9;
-   target (a) of the non-PL VarDim problem).
+/- TP1's VarDim master theorem for forward programs with Borel nonlinearities, at rate (min n)⁻ˢ for every s
+   (no pseudo-Lipschitz hypothesis on the nonlinearities).
 
    For a forward moment-free program whose gates σ_k φ_k are Borel and polynomially bounded (class 𝒫) or controlled
    (class 𝒞, |f(u)| ≤ A e^{B‖u‖^β}, β < 2), and a Borel test ψ of the same class, P(|(1/n_c) Σ_i ψ(Z_i) − ℓ| ≥ ε)
@@ -54,7 +54,7 @@ def ForwardGrowth (Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) : Prop
   (∀ k f, Tc k f → PolyBounded f) ∨ (∀ k f, Tc k f → Controlled f)
 
 /-- **TP1's VarDim master theorem for a test class** closed under constants and coordinate selections, made a
-    P76 test class by containing the gates: the class-c average of a Borel test in the class is within ε of TP1's
+    rate test class by containing the gates: the class-c average of a Borel test in the class is within ε of TP1's
     ratio-free limit except with probability ≤ K (min n)⁻ˢ, every s, on every positive profile. -/
 theorem forward_rate_of_class (P : MeasProgram S T) (hf : S.Forward T) {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
     (hclass : ForwardGrowth Tc)

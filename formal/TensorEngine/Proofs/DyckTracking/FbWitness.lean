@@ -26,7 +26,7 @@ lemma mask_eq_keepRow (a : C) (u : Row k) : U.skeleton.mask a u = keepRow (class
 omit [Fintype C] [Nonempty C] in
 lemma classRead_weight {a : C} {j : ℕ} (h : U.skeleton.outputClass j ≠ a) :
     (if j ∈ classRead U a k then (1 : ℝ) else 0) = 0 :=
-  if_neg (by simp [classRead, h])
+  ite_eq_right (by simp [classRead, h])
 
 omit [Fintype C] [Nonempty C] in
 lemma restrRow_self {u : Row k} : GenX.restrRow le_rfl u = u := rfl
@@ -47,9 +47,9 @@ lemma classJet {l : ℕ} {S : Set (Row l)} {g g' : Row k → Row l → ℝ} {A :
     rw [hg' u θ, mask_eq_keepRow]
   · refine congrArg Γ (funext fun i => ?_)
     by_cases hi : i.val ∈ classRead U a k
-    · simp only [keepRow, if_pos hi]
+    · simp only [keepRow, ite_eq_left hi]
       exact huv i hi
-    · simp only [keepRow, if_neg hi]
+    · simp only [keepRow, ite_eq_right hi]
 
 namespace FitData
 
@@ -93,16 +93,22 @@ theorem exists_slot_of_posc (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun m => 
   have := hX m
   rwa [show Bv * D.ρ m ^ cv * B * D.ρ m ^ c = Bv * B * D.ρ m ^ (cv + c) by ring] at this
 
+/-- The jet test for a scalar at its scheduled step, with its slot chain and error budget. -/
+def MomentTest (K : ℕ) (R : WithTop ℝ) {ℓ : Fin L} (hℓ : U.skeleton.time ℓ = k)
+    (G : ι → ∀ j, Row j → Jet p) (Bc : ℝ) (cc : ℕ) : Prop :=
+  ∀ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ F : ι → Row k → Jet p,
+    (∀ m u z, F m u (base p) z = ψ (GenX.restrRow hℓ.le (U.skeleton.mask (U.skeleton.momentClass ℓ) u),
+      prior ℓ (D.thz k m z))) ∧
+    ∀ m, SlotTest K R D m (U.skeleton.momentClass ℓ) k (G m) (F m) (Bc * D.ρ m ^ cc)
+
 /-- The slot of the function of a moment scalar at its own step: the parametrised test `ψ` of the cube through the
 θ-jet of the moment on the boxes. -/
 theorem moment_slot (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m)
     (H : Population U N D.ρ K) {ℓ : Fin L} (hℓ : U.skeleton.time ℓ = k) (hk : k ≤ K) :
     ∃ (S : Slot U p D.ρ (U.skeleton.momentClass ℓ) k) (Bc : ℝ) (cc : ℕ), 0 ≤ Bc ∧
-      ∀ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ F : ι → Row k → Jet p,
-        (∀ m u z, F m u (base p) z = ψ (GenX.restrRow hℓ.le (U.skeleton.mask (U.skeleton.momentClass ℓ) u),
-          prior ℓ (D.thz k m z))) ∧
-        ∀ m, SlotTest K R D m (U.skeleton.momentClass ℓ) k (S.G m) (F m) (Bc * D.ρ m ^ cc) := by
+      D.MomentTest K R hℓ S.G Bc cc := by
   subst hℓ
+  unfold MomentTest
   cases hs : U.skeleton.scalar ℓ with
   | map Φ => exact ⟨Slot.zero U p D.ρ _ _, 0, 0, le_rfl, fun ψ h => by cases h⟩
   | moment ψ =>
@@ -155,12 +161,8 @@ theorem observable_slot (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ 
 def SlotSpec (K : ℕ) (R : WithTop ℝ) (k : ℕ) (f : Row K → Row L → ℝ) (S : Slots U p D.ρ D.cls k)
     (Bc : Fin (L + 1) → ℝ) (cc : Fin (L + 1) → ℕ) : Prop :=
   (∀ x, 0 ≤ Bc x) ∧
-  (∀ (ℓ : Fin L) (hℓ : U.skeleton.time ℓ = k), k ≤ K → ∀ ψ, U.skeleton.scalar ℓ = .moment ψ →
-    ∃ F : ι → Row k → Jet p,
-      (∀ m u z, F m u (base p) z = ψ (GenX.restrRow hℓ.le (U.skeleton.mask (U.skeleton.momentClass ℓ) u),
-        prior ℓ (D.thz k m z))) ∧
-      ∀ m, SlotTest K R D m (U.skeleton.momentClass ℓ) k ((S ℓ.castSucc).G m) (F m)
-        (Bc ℓ.castSucc * D.ρ m ^ cc ℓ.castSucc)) ∧
+  (∀ (ℓ : Fin L) (hℓ : U.skeleton.time ℓ = k), k ≤ K →
+    D.MomentTest K R hℓ (S ℓ.castSucc).G (Bc ℓ.castSucc) (cc ℓ.castSucc)) ∧
   (∀ hkK : k = K, ∃ F : ι → Row k → Jet p, (∀ m u z, F m u (base p) z = f (hkK ▸ u) (D.thz k m z)) ∧
     ∀ m, SlotTest K R D m D.cls k ((S (Fin.last L)).G m) (F m) (Bc (Fin.last L) * D.ρ m ^ cc (Fin.last L)))
 
@@ -173,17 +175,10 @@ theorem exists_slots (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, 
       ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e S₀ f → (∀ θ, Reads U D.cls fun u => f u θ) →
         ∃ S : Slots U p D.ρ D.cls k, (∀ x, (S x).toSlotBounds = b x) ∧ D.SlotSpec K R k f S Bc cc := by
   have hm : ∀ ℓ : Fin L, ∃ (S : Slot U p D.ρ (slotClass U D.cls k ℓ.castSucc) k) (Bc : ℝ) (cc : ℕ), 0 ≤ Bc ∧
-      ∀ (hℓ : U.skeleton.time ℓ = k), k ≤ K → ∀ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ F : ι → Row k → Jet p,
-        (∀ m u z, F m u (base p) z = ψ (GenX.restrRow hℓ.le (U.skeleton.mask (U.skeleton.momentClass ℓ) u),
-          prior ℓ (D.thz k m z))) ∧
-        ∀ m, SlotTest K R D m (U.skeleton.momentClass ℓ) k (S.G m) (F m) (Bc * D.ρ m ^ cc) := fun ℓ => by
+      ∀ (hℓ : U.skeleton.time ℓ = k), k ≤ K → D.MomentTest K R hℓ S.G Bc cc := fun ℓ => by
     by_cases hh : U.skeleton.time ℓ = k ∧ k ≤ K
     · obtain ⟨S, Bc, cc, h0, hS⟩ := D.moment_slot (R := R) hF h1 hρ H hh.1 hh.2
-      refine ⟨S.cast (by simp [slotClass, hh.1]), Bc, cc, h0, fun hℓ _ ψ hψ => ?_⟩
-      obtain ⟨F, hv, hT⟩ := hS ψ hψ
-      refine ⟨F, hv, fun m => ?_⟩
-      rw [Slot.cast_G]
-      exact hT m
+      exact ⟨S.cast (by simp [slotClass, hh.1]), Bc, cc, h0, fun _ _ => hS⟩
     · exact ⟨Slot.zero U p D.ρ _ k, 0, 0, le_rfl, fun hℓ hk => absurd ⟨hℓ, hk⟩ hh⟩
   choose Sm Bm cm h0m hSm using hm
   have hl : ∃ (bl : SlotBounds) (Bl : ℝ) (cl : ℕ), 0 ≤ Bl ∧ ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e S₀ f →
@@ -199,29 +194,21 @@ theorem exists_slots (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, 
     · exact ⟨(Slot.zero U p D.ρ D.cls k).toSlotBounds, 0, 0, le_rfl, fun _ _ =>
         ⟨Slot.zero U p D.ρ D.cls k, rfl, fun h => absurd h hkK⟩⟩
   obtain ⟨bl, Bl, cl, h0l, hSl⟩ := hl
-  have hb (Sl : Slot U p D.ρ D.cls k) (x : Fin (L + 1)) : (Slots.ofParts Sl Sm x).toSlotBounds =
-      Fin.lastCases Sl.toSlotBounds (fun ℓ => (Sm ℓ).toSlotBounds) x := by
+  have hpos (x : Fin (L + 1)) : (0 : ℝ) ≤ Fin.lastCases Bl Bm x := by
     induction x using Fin.lastCases with
-    | last => simp [Slots.ofParts, Slot.cast_bounds]
-    | cast ℓ => simp [Slots.ofParts]
-  refine ⟨Fin.lastCases bl fun ℓ => (Sm ℓ).toSlotBounds, Fin.lastCases Bl Bm, Fin.lastCases cl cm, fun x => ?_,
+    | last => simpa using h0l
+    | cast ℓ => simpa using h0m ℓ
+  refine ⟨Fin.lastCases bl fun ℓ => (Sm ℓ).toSlotBounds, Fin.lastCases Bl Bm, Fin.lastCases cl cm, hpos,
     fun {f} hfJ hfR => ?_⟩
-  · induction x using Fin.lastCases with
-    | last => simpa using h0l
-    | cast ℓ => simpa using h0m ℓ
   obtain ⟨Sl, hSlb, hSlt⟩ := hSl hfJ hfR
-  refine ⟨Slots.ofParts Sl Sm, fun x => by rw [hb, hSlb], fun x => ?_, fun ℓ hℓ hk ψ hψ => ?_, fun hkK => ?_⟩
+  refine ⟨Slots.ofParts Sl Sm, fun x => ?_, hpos, fun ℓ hℓ hk => ?_, fun hkK => ?_⟩
   · induction x using Fin.lastCases with
-    | last => simpa using h0l
-    | cast ℓ => simpa using h0m ℓ
-  · obtain ⟨F, hv, hT⟩ := hSm ℓ hℓ hk ψ hψ
-    exact ⟨F, hv, fun m => by simpa [Slots.ofParts] using hT m⟩
-  · obtain ⟨F, hv, hT⟩ := hSlt hkK
-    refine ⟨F, hv, fun m => ?_⟩
-    rw [Slots.ofParts_last_G]
-    simpa using hT m
+    | last => simpa [Slots.ofParts, Slot.cast] using hSlb
+    | cast ℓ => simp [Slots.ofParts]
+  · simpa only [Slots.ofParts, Fin.lastCases_castSucc] using hSm ℓ hℓ hk
+  · simpa [Slots.ofParts, Slot.cast] using hSlt hkK
 
-omit [Fintype C] [Nonempty C] in
+omit [DecidableEq C] [Fintype C] [Nonempty C] in
 /-- The coefficient of a slot test with a controlled constant is controlled by the size. -/
 lemma slot_budget (h1 : ∀ m, 1 ≤ D.ρ m) (κ : ℝ) (cc k : ℕ) :
     ∃ (Cm : ℝ) (cm : ℕ), ∀ m, 1 + p * (κ * D.ρ m ^ cc) * (D.ρ m + ∑ j ∈ range k, D.coef m j * D.ρ m) ≤
@@ -264,22 +251,16 @@ polynomial θ-jet envelope: the slope-cube constants, the chain constants and th
 observable and the chains of an observable have the fixed constants. They are the witness of the hypotheses of
 `fb_good_error`, for the same `D.withB B c` that the induction consumes. -/
 theorem exists_fb_chains (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m)
-    (H : Population U N D.ρ K) (hbr : ∀ j < K, Branched U N D.ρ j) {S₀ : Set (Row L)}
+    (H : Population U N D.ρ K) {S₀ : Set (Row L)}
     (hS₀ : ∀ m, Metric.closedBall (thetaStar U (N m) K) (D.rθ m) ⊆ S₀) (A : ℝ) (d e : ℕ) :
     ∃ (B : ℕ → ℝ) (c : ℕ → ℕ) (σ : Fin (K + 1) → PkgBounds L) (Cm : Fin L → ℝ) (cm : Fin L → ℕ) (Mf : ℝ) (cf : ℕ),
       (∀ j, 0 < B j) ∧ ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e S₀ f → (∀ θ, Reads U D.cls fun u => f u θ) →
         ∃ ch : Chains (D.withB B c) K R, ch.bounds = σ ∧ ∀ ix, MomentSlot K R (D.withB B c) ch ix Cm cm ∧
           ObservableSlot K R (D.withB B c) ch ix f Mf cf := by
-  have hS : ∀ (k : ℕ) (B : ℕ → ℝ) (c : ℕ → ℕ), ∃ (b : Fin (L + 1) → SlotBounds) (Bc : Fin (L + 1) → ℝ)
-      (cc : Fin (L + 1) → ℕ), (∀ j, 0 < B j) → (∀ x, 0 ≤ Bc x) ∧ ∀ {f : Row K → Row L → ℝ},
-        PolyJetBy A d e S₀ f → (∀ θ, Reads U D.cls fun u => f u θ) → ∃ S : Slots U p D.ρ D.cls k,
-          (∀ x, (S x).toSlotBounds = b x) ∧ (D.withB B c).SlotSpec K R k f S Bc cc := fun k B c => by
-    by_cases hB : ∀ j, 0 < B j
-    · obtain ⟨b, Bc, cc, h0, hs⟩ := (D.withB B c).exists_slots (R := R) (hF.withB c hB) h1 hρ H hS₀ A d e k
-      exact ⟨b, Bc, cc, fun _ => ⟨h0, hs⟩⟩
-    · exact ⟨fun _ => (Slot.zero U p D.ρ D.cls k).toSlotBounds, 0, 0, fun h => absurd h hB⟩
-  choose bs Bc cc hsl using hS
-  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hF.jets hF.adm hF.maps hF.link h1 hρ H hbr hF.kap hF.kap' hF.kapkap'
+  have : Nonempty SlotBounds := ⟨(Slot.zero U p D.ρ D.cls 0).toSlotBounds⟩
+  choose! bs Bc cc hpos hsl using fun k B c hB =>
+    (D.withB B c).exists_slots (R := R) (hF.withB c hB) h1 hρ H hS₀ A d e k
+  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hF h1 hρ H
     (fun B c k x => bs k (cutB B k) (cutc c k) x) fun B B' c c' k h => by
       obtain ⟨e1, e2⟩ := cut_congr h
       simp only [e1, e2]
@@ -292,15 +273,15 @@ theorem exists_fb_chains (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀
   obtain ⟨Mf, cf, hMf⟩ := (D.withB B c).slot_budget h1 (Bc K (cutB B K) (cutc c K) (Fin.last L))
     (cc K (cutB B K) (cutc c K) (Fin.last L)) K
   refine ⟨B, c, σ, Cm, cm, Mf, cf, hB, fun {f} hfJ hfR => ?_⟩
-  choose S hSb hsp using fun k => ((hsl k (cutB B k) (cutc c k) (cutB_pos hB k)).2 hfJ hfR)
+  choose S hSb hsp using fun k => hsl k (cutB B k) (cutc c k) (cutB_pos hB k) hfJ hfR
   obtain ⟨ch, hσ, hG⟩ := hch S hSb
   refine ⟨ch, hσ, fun ix => ⟨fun ℓ hℓ ψ hψ => ?_, ?_⟩⟩
   · obtain ⟨F, hv, hT⟩ := (hsp (U.skeleton.time ℓ)).2.1 ℓ rfl hℓ ψ hψ
-    refine ⟨F ix, _, mul_nonneg ((hsl _ _ _ (cutB_pos hB _)).1 _) (pow_nonneg (h0 ix) _), hCm ℓ ix, hv ix, ?_⟩
+    refine ⟨F ix, _, mul_nonneg (hpos _ _ _ (cutB_pos hB _) _) (pow_nonneg (h0 ix) _), hCm ℓ ix, hv ix, ?_⟩
     rw [hG _ _ ℓ.castSucc]
     exact SlotTest.congr D (fun j hj => hBc _ j hj) (hT ix)
   · obtain ⟨F, hv, hT⟩ := (hsp K).2.2 rfl
-    refine ⟨F ix, _, mul_nonneg ((hsl K _ _ (cutB_pos hB _)).1 _) (pow_nonneg (h0 ix) _), hMf ix, hv ix, ?_⟩
+    refine ⟨F ix, _, mul_nonneg (hpos K _ _ (cutB_pos hB _) _) (pow_nonneg (h0 ix) _), hMf ix, hv ix, ?_⟩
     rw [hG _ _ (Fin.last L)]
     exact SlotTest.congr D (fun j hj => hBc _ j hj) (hT ix)
 

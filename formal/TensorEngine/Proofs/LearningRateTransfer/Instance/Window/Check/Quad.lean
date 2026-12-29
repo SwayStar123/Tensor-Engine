@@ -2,7 +2,7 @@ import TensorEngine.Proofs.Core.Cell
 import TensorEngine.Proofs.Core.Program
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
 
-/-! Enclosures of Gaussian expectations (p4b §4.2–§4.3) for all output slots of a program at once: per dyadic cell of
+/-! Enclosures of Gaussian expectations for all output slots of a program at once: per dyadic cell of
 [0, 8] the midpoint rule (the value at the midpoint, the error from the jet over the cell) or the flat rule (the
 width times an enclosure over the whole cell), chunks of consecutive cells with claimed partial sums, and channels
 composing chunks over [0, 8] with the Gaussian tail. -/

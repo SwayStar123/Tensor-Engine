@@ -1,9 +1,9 @@
 /- Complete convergence of a NETSOR⊤+ program with jointly pseudo-Lipschitz nonlinearities and no rank hypothesis,
-   given bounded empirical moments (P68 (19)–(24)). The typical set (20): every matrix has ‖W_w / √n‖ ≤ 8, the
-   empirical moment (1/n) Σ_i ‖g_i‖^(8D) is at most n (so every row is at most n^δ, δ = 1/(4D), (21)), the moments
+   given bounded empirical moments. The typical set: every matrix has ‖W_w / √n‖ ≤ 8, the
+   empirical moment (1/n) Σ_i ‖g_i‖^(8D) is at most n (so every row is at most n^δ, δ = 1/(4D)), the moments
    are within 1 of their limits, and the statistic within ε/2 of its limit; its complement has probability → 0
    (`NoRank.master_of_momBdd`, `opNormBoundC_eight`). Off it, `ExecStable` moves the statistic by at most
-   C n^(δD) / √n = C n^(−1/4) on the Euclidean n^δ-neighbourhood, and `cvI_of_typical` concludes (24), (4)–(5):
+   C n^(δD) / √n = C n^(−1/4) on the Euclidean n^δ-neighbourhood, and `cvI_of_typical` concludes:
    bad events in every rate ideal, hence a.s. under every coupling of the widths. -/
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Programs.NoRank.Master
@@ -62,7 +62,7 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 
 local notation "G" => gvarsT mat tr (xM σ φ ψ)
 
-/-- **From convergence in probability to complete convergence** (P68 (20)–(24)): a statistic of the executed
+/-- **From convergence in probability to complete convergence**: a statistic of the executed
 program that is stable in the sense of `ExecStable` and converges in probability has bad events in every rate ideal, given
 bounded empirical moments. -/
 theorem cvI_of_stable {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
@@ -134,7 +134,7 @@ theorem cvI_of_stable {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateId
       _ < ε / 2 + ε / 2 := add_lt_add_of_le_of_lt (hst.trans hsmall.le) hTW
       _ = ε := add_halves ε
 
-/-- Freezing the moments of a jointly pseudo-Lipschitz h gives a pseudo-Lipschitz function of the row (P68 (33)). -/
+/-- Freezing the moments of a jointly pseudo-Lipschitz h gives a pseudo-Lipschitz function of the row. -/
 lemma pl_freeze {a k : ℕ} {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hh : PseudoLipschitz (Programs.NoRank.stacked h) L p) (m0 : Fin a → ℝ) :
     PseudoLipschitz (h m0) (|L| * (1 + 2 * ‖m0‖) ^ p) p := fun u u' => by
@@ -170,7 +170,7 @@ theorem jointAvg_cvp (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
   rw [zero_add] at h3
   exact h3.congr fun n Ws => sub_add_cancel _ _
 
-/-- **NETSOR⊤+ master theorem, complete convergence, no rank hypothesis** (P68 (4)–(5), (24)): given bounded empirical
+/-- **NETSOR⊤+ master theorem, complete convergence, no rank hypothesis**: given bounded empirical
 moments, every pseudo-Lipschitz average of the executed rows, every average of a jointly pseudo-Lipschitz function
 of (moments m_<K, row) and every moment m_b, b ≤ K, has bad events in every rate ideal. -/
 theorem master_complete_of_momBdd {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
