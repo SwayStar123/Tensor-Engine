@@ -2048,6 +2048,21 @@ class _Member(NamedTuple):
     target: Scale
     comparisons: tuple    # (part, upper, witness, gain); none for a structural failure
     row_witness: Scale | None = None    # a read's LP witness can differ from its attained part
+    parameter_read: bool = False       # a parameter slot, never inferred from a tensor's spelling
+
+    def owners(self, graph, nearest):
+        """Actual parameter uses and factors carrying the scale of this open comparison."""
+        name, = self.premise.at
+        if self.parameter_read:
+            return {name}
+        producer = graph.tensors[name].producer
+        owners = set(nearest(name))
+        if producer is not None:
+            if producer.param is not None:     # also an additive use the nearest-scale walk passes
+                owners.add(producer.param.name)
+            if producer.is_free_scale:
+                owners.add(producer.output.name)
+        return owners
 
     def reading(self, rates, face):
         if face is None:
@@ -2084,7 +2099,7 @@ def _members(graph, d, family, *, diagnostics=False):
             if r.enforced or diagnostics:
                 yield _Member(nondegenerate_read(r.tensor, r.op, r.input_index, r.what),
                               f"{r.tensor} (read by {r.op})", ONE, (("read", r.scale(d), r.attained_scale(d), ONE),),
-                              r.witnessed_scale(d) if diagnostics else None)
+                              r.witnessed_scale(d) if diagnostics else None, parameter_read=r.parameter)
 
 
 def _propose_ray(d, weak, strong, *, face=None):
@@ -2231,32 +2246,32 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
         for label, rates in directions.items():
             if label not in faces and d._needs_face(rates) and not d.ray_refusal(rates):
                 faces[label] = d._face_members(rates)
+    by_owner = defaultdict(list)
     for family in d.assumptions.desiderata:
         members, failed = [], []
+        bound = frozenset(d.bound.get(family, ()))
         for member in _members(graph, d, family):
             premise, decisions, opened = _member_scopes(d, member, directions, faces)
             failed.extend(decisions)
             if premise is not None:
-                if d.bound.get(family) and premise != member.premise:
+                if bound and premise != member.premise:
                     why = "coefficient choices using this comparison assume its bound is attained"
                     premise = replace(premise, reasons=(*premise.reasons, why))
                 members.append(premise)
                 if opened:
                     # An opening need not bind an LP row. Put it on the local rules
                     # that carry its scale even at a supplied point with no solve.
-                    name, = premise.at
                     if nearest is None:
                         nearest = NearestParams(graph)
-                    owners = set(nearest(name)) if name in graph.tensors else set()
-                    if name in graph.params or name in d.factors:
-                        owners.add(name)
-                    for owner in sorted(owners.difference(d.bound.get(family, ()))):
-                        d.param_stated[owner] = d.param_stated.get(owner, ()) + (premise,)
+                    for owner in member.owners(graph, nearest) - bound:
+                        by_owner[owner].append(premise)
         items = tuple(dict.fromkeys(members))
         d.stated += items
-        for name in d.bound.get(family, ()):
-            d.param_stated[name] = d.param_stated.get(name, ()) + items
+        for name in bound:
+            by_owner[name].extend(items)
         d.decided += tuple(sorted(set(failed), key=lambda o: (o.name, o.ray or "")))
+    for name in sorted(by_owner):
+        d.param_stated[name] = d.param_stated.get(name, ()) + tuple(by_owner[name])
 
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
@@ -5892,8 +5907,14 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
 
 def _disclosed(derivation):
     """The same fallback disclosure for a derived point and a direct evaluation."""
-    if not core_available() and UNAVAILABLE not in derivation.stated:
-        derivation.stated += (UNAVAILABLE,)
+    if not core_available():
+        derivation.stated = _union(derivation.stated, (UNAVAILABLE,))
+        if derivation.assumptions.desiderata and derivation.outside_domain is None:
+            # There is no verified comparison identifying a smaller affected set.
+            # Qualify the entire stability-only vector, including free multipliers.
+            owners = (derivation.source or derivation.graph).params
+            for name in (*owners, *derivation.factors):
+                derivation.param_stated[name] = _union(derivation.param_stated.get(name, ()), (UNAVAILABLE,))
     return derivation
 
 
@@ -7370,7 +7391,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             return pinned
         with _probing():
             try:
-                if (kept and mode[axis] != "rejected" and ray_label({axis: Fraction(1)}) not in opened
+                if (kept and core_available() and mode[axis] != "rejected" and ray_label({axis: Fraction(1)}) not in opened
                         and enforced()):
                     try:
                         point = _solve_axis(rows, variables, objectives, axis, pinned, requested(axis) + enforced())
@@ -8236,7 +8257,7 @@ HELD_INITS = "inits held on joint rays"
 HELD_KINDS = (Checked.SAMPLED.value, Checked.KEPT.value, Checked.BOUNDED.value, HELD_INITS)
 # those of them qualifying a coefficient: a per-axis product kept, or read at a bounded built share (its maximality is
 # not checked either way)
-QUALIFYING_KINDS = (Checked.KEPT.value, Checked.BOUNDED.value, EXCLUDED_RULE_DIRECTIONS)
+QUALIFYING_KINDS = (Checked.KEPT.value, Checked.BOUNDED.value, EXCLUDED_RULE_DIRECTIONS, UNAVAILABLE.name)
 ATLAS = "certified fixed-support atlas"     # a component's provenance (`_couplings`)
 
 

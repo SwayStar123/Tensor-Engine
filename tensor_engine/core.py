@@ -40,7 +40,8 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
                      "update rank, so a flat or sign-like update's coefficients can differ from the core's, and "
-                     "a normalising term outside `norm` as having no floor")
+                     "a normalising term outside `norm` as having no floor. Where desiderata were requested, "
+                     "the returned order is stability-only: desiderata unchecked, not shown to hold.")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 

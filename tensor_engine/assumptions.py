@@ -2994,9 +2994,11 @@ class Assumptions:
         loss invariances and otherwise state a Theta(1) loss/data mean (`provenance.broadcast_parameter_means`).
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
         (a tensor read by a saturating op has trained scale Theta(1)) and "non_lazy" (no computed tensor outside a
-        residual stream is lazy). The solver tries the available witness rows together. If the search fails it
-        keeps the order solution. A witness shortage alone is open, not a violation (`Derivation.open_rays` for
-        failed trials; exempt and conditional members in `stated`). A conflict requires infeasibility even allowing
+        residual stream is lazy). Where the order meets the necessary bounds, witness shortages are open:
+        the order is kept without enforcing a stronger solution. An upper failure can trigger enforcement.
+        `Derivation.open_rays` records skipped or unsuccessful searches with sufficient upper bounds;
+        `Derivation.desiderata_at` checks the actual members on a ray, including at supplied scales.
+        Conditional members remain in `stated`. A conflict requires infeasibility even allowing
         upper-only paths and names any unchecked coverage assumption. ``()`` is the pure upstream-first order
         (what `docs/findings.md` 2026-10-03 analysed).
         ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
