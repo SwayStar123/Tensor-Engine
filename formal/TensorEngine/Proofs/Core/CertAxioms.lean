@@ -9,11 +9,16 @@ import TensorEngine.Proofs.Core.SliceParity
 
 namespace TensorEngine.Core.Cert
 
+#print axioms projectedTerms_sound
 #print axioms errors_none
+#print axioms scopeKeys_sound
+#print axioms memberStatus_iff
+#print axioms conditionalRow_sound
 #print axioms certified
 #print axioms nondegenerate_met
 #print axioms named_reported
 #print axioms named_reported_ub
+#print axioms checkedChain_records
 #print axioms chain_sound
 #print axioms relax_implied
 #print axioms justified_holds

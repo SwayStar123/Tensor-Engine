@@ -32,6 +32,49 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules TensorEngine.Solver
 
+/-- A terminal attained projection adds no term to the lower replay, keeps the terms
+    independent of the dropped input changes, and rebuilds exactly the listed rows at that
+    variable (up to `sameRow`). There are no downstream change reads, splits or pins on it. -/
+theorem projectedTerms_sound {c : Cert} {k : Nat} {call : Call} {rp : Replayed} {ts : List (Exp × Exp)}
+    (h : projectedTerms c k call rp = some ts) :
+    ts ≠ [] ∧ ts ⊆ rp.terms ∧
+    (∀ a b, (a, b) ∈ rp.terms → ((a, b) ∈ ts ↔ ∀ i ∈ unknowns (a ++ b), some i ∉ changeVars c k)) ∧
+    ∃ g i rows, c.ops[call.op]? = some g ∧ varOf c ("A" ++ rp.channel) g.out = some i ∧
+      c.statedFor g.out Generated.noncancellingChange ∧
+      c.decided.lookup Generated.noncancellingChange = none ∧
+      (∃ j other sparse, c.calls[j]? = some other ∧ changeVars c j = g.ins.map (fun _ => none) ∧
+        (replay c j other none true).toOption = some sparse ∧ sparse.terms = ts) ∧
+      ts.mapM (fun (a, b) => do
+        guard (a == b)
+        termRow c.axis a [(i, -1)]) = some rows ∧
+      (∀ r ∈ Row.mk [(i, 1)] 0 :: rows, ∃ l ∈ c.lp.rows, l.form.any (·.1 == i) ∧ sameRow r l) ∧
+      (∀ l ∈ c.lp.rows, l.form.any (·.1 == i) → ∃ r ∈ Row.mk [(i, 1)] 0 :: rows, sameRow l r) ∧
+      i ∉ c.lp.pins ∧ (∀ s ∈ c.lp.steps, s.target ≠ i) ∧
+      (∀ u ∈ c.ubs, ∀ q, (i, q) ∉ u.1) ∧ (∀ d ∈ c.disjs, ∀ r ∈ d, ∀ q, (i, q) ∉ r.form) ∧
+      ∀ j < c.calls.size, some i ∉ changeVars c j := by
+  simp only [projectedTerms, bind, Option.bind_eq_some_iff, Option.guard_eq_some', Bool.and_eq_true] at h
+  obtain ⟨_, _, g, hg, i, hi, _, ⟨⟨⟨_, hc⟩, hn⟩, _⟩, _, ⟨hne, -⟩, h⟩ := h
+  split at h
+  · rename_i j hj
+    have sparseCall := List.find?_some hj
+    simp only [Bool.and_eq_true, beq_iff_eq] at sparseCall
+    simp only [Option.bind_eq_some_iff, Option.guard_eq_some', Option.pure_def, Option.some.injEq] at h
+    obtain ⟨other, ho, sparse, hrp, _, ⟨heq, _⟩, rows, hr, _, ⟨hf, hb⟩, _, ⟨⟨⟨⟨hp, hs⟩, hu⟩, hd⟩, hcs⟩, rfl⟩ := h
+    refine ⟨by simpa using hne, fun _ h => (List.mem_filter.mp h).1, ?_, g, i, rows, hg, hi, hc,
+      Option.isNone_iff_eq_none.mp hn, ⟨j, other, sparse, ho, sparseCall.2, hrp, beq_iff_eq.mp heq⟩,
+      hr, ?_, ?_, by simpa using hp, ?_, ?_, ?_, ?_⟩
+    · intro a b hab
+      simp [hab]
+    · intro r hmem
+      obtain ⟨l, hl, he⟩ := List.any_eq_true.mp (List.all_eq_true.mp hf r hmem)
+      exact ⟨l, (List.mem_filter.mp hl).1, (List.mem_filter.mp hl).2, he⟩
+    · exact fun l hl hread => List.any_eq_true.mp (List.all_eq_true.mp hb l (List.mem_filter.mpr ⟨hl, hread⟩))
+    · simpa using hs
+    · simpa using hu
+    · simpa using hd
+    · simpa using hcs
+  · cases h
+
 /-- A row's rejection is `none` exactly where its justification checks. -/
 theorem errors_none (c : Cert) (i : Nat) (h : (errors c)[i]? = some none) :
     ∃ r w, c.lp.rows[i]? = some r ∧ c.whys[i]? = some w ∧ rowError c (replays c) r w = none := by
@@ -77,21 +120,130 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
         ∀ e ∈ callRows (lowerCall c) c rs (scales c rs (exacts c)) i kind k, ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
   ∀ g ∈ c.ops, g.mapped = true → ∀ e ∈ mappedEntries c g, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
-/-- A member premise is stated, undisputed and among every certified step's reads (`named_reported`); the report
-    prints it unless it is `bwdPremise` at a read that lifts (`named_relabelled`). -/
+/-- Every wire component has a canonical, positive rate vector; no skipped tokens, including
+    empty ones. Exactly that direction's key participates in the membership tests. -/
+theorem scopeKeys_sound {s : String} {ks : List Exp} (h : scopeKeys s = some ks) :
+    ks ≠ [] ∧ List.Forall₂ (fun t k => ∃ w : Exp, Protocol.pctDecode t = .ok w.toStr ∧
+      t = Protocol.pctEncode w.toStr ∧ Protocol.parseMono w.toStr = .ok w ∧ w ≠ [] ∧
+      (∀ a q, (a, q) ∈ w → a ≠ "" ∧ 0 < q) ∧ k = rayKey w) (s.splitOn "|") ks := by
+  simp only [scopeKeys, bind, Option.bind_eq_some_iff, Option.guard_eq_some', pure, Option.some.injEq] at h
+  obtain ⟨ks, hm, _, hn, rfl⟩ := h
+  refine ⟨by simpa using hn, ?_⟩
+  clear hn
+  generalize s.splitOn "|" = ts at *
+  induction ts generalizing ks with
+  | nil =>
+    have : [] = ks := Option.some.inj hm
+    exact this ▸ .nil
+  | cons t ts ih =>
+    simp only [List.mapM_cons, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hm
+    obtain ⟨k, hk, tail, ht, rfl⟩ := hm
+    refine .cons ?_ (ih tail ht)
+    simp only [Option.guard_eq_some', beq_iff_eq] at hk
+    obtain ⟨rates, hr, _, he, w, hw, rfl⟩ := hk
+    cases hp : Protocol.pctDecode t with
+    | error => simp [hp, Except.toOption] at hr
+    | ok u =>
+      have : u = rates := by simpa [hp, Except.toOption] using hr
+      subst u
+      cases hq : Protocol.parseMono rates with
+      | error => simp [parseWeights, hq, bind, Except.bind, Except.toOption] at hw
+      | ok v =>
+        simp only [parseWeights, hq, bind, Except.bind] at hw
+        split at hw
+        · cases hw
+        rename_i good
+        simp only [Bool.or_eq_true, not_or, bne_iff_ne, not_not, List.isEmpty_iff, List.any_eq_true] at good
+        have : v = w := Option.some.inj hw
+        subst w
+        refine ⟨v, by rw [good.1.1], by rw [good.1.1, he], by rw [good.1.1, hq], good.1.2, ?_, rfl⟩
+        intro a q hmem
+        have ha : a.isEmpty ≠ true := fun bad => good.2 ⟨(a, q), hmem, Or.inl (Or.inl bad)⟩
+        exact ⟨by simpa using ha, lt_of_not_ge fun bad => good.2 ⟨(a, q), hmem, Or.inr (decide_eq_true bad)⟩⟩
+
+/-- For a permitted fallback (`b = true`): either an unconditional statement without any decision,
+    or a unique scoped statement including the ray, paired with a unique scoped refutation excluding it.
+    Even when not using a premise (`b = false`), neither sort of failure may apply. -/
+def MemberAt (c : Cert) (name : String) (b : Bool) : Prop :=
+  (parseWeights c.weights.toStr).toOption = some c.weights ∧
+  let ds := c.decided.filter (·.1 == name)
+  let ss := c.statedOn.filter (·.1 == name)
+  (ds = [] ∧ ss = [] ∧ (b = true ↔ name ∈ c.stated)) ∨
+    ∃ d failed allowed, ds = [d] ∧ d.2.startsWith "failed:" ∧ name ∉ c.stated ∧
+      scopeKeys (d.2.dropPrefix "failed:").toString = some failed ∧
+      (match ss with
+       | [] | [(_, "-")] => allowed = []
+       | [(_, rates)] => scopeKeys rates = some allowed
+       | _ => False) ∧
+      (failed ++ allowed).Nodup ∧ rayKey c.weights ∉ failed ∧ (b = true ↔ rayKey c.weights ∈ allowed)
+
+/-- The check is exact, in particular a disjoint failure cannot veto a stated projection. -/
+theorem memberStatus_iff (c : Cert) (name : String) (b : Bool) :
+    memberStatus c name = some b ↔ MemberAt c name b := by
+  simp only [memberStatus, MemberAt, bind, Option.bind_eq_some_iff, Option.guard_eq_some',
+    beq_iff_eq, exists_const_iff, show Nonempty Unit from ⟨()⟩, true_and]
+  apply and_congr_right
+  intro _
+  generalize c.decided.filter (·.1 == name) = ds
+  generalize c.statedOn.filter (·.1 == name) = ss
+  rcases ds with _ | ⟨⟨n, how⟩, _ | ds⟩
+  · cases ss <;> cases b <;> simp
+  · rcases ss with _ | ⟨⟨a, raw⟩, _ | ss⟩
+    · cases b <;> simp [Option.bind_eq_some_iff, and_assoc]
+    · by_cases hr : raw = "-" <;> cases b <;>
+        simp [hr, Option.bind_eq_some_iff, and_assoc]
+    · simp
+  · simp
+
+/-- The premise is licensed here and carried by every certified step and upper bound. -/
 def Named (c : Cert) (rs : List Replay) (name : String) : Prop :=
-  name ∈ c.stated ∧ (c.decided.lookup name).isNone = true ∧ name ∈ (solvePremises c rs).map (·.premise)
+  MemberAt c name true ∧ name ∈ (solvePremises c rs).map (·.premise)
 
 def ForwardAt (c : Cert) (rs : List Replay) (r : RegimeRead) (t : String) (q : ℚ) : Prop :=
   if r.input.isNone then ∃ i, varOf c "sigma" t = some i ∧ q = c.lp.at i
   else if produced c t then ScaleAt c (witnessed c rs) (exacts c) t q else q = 0
 
+/-- The selected change arm is from the exact LP choice, rebuilt at this read's gain
+    from the init and own forms. It meets x* but lacks an update path: not a witness. -/
+def TrainedChoice (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r : RegimeRead)
+    (t : String) (xs : List Exp) (alt : Row) : Prop :=
+  r.input.isSome ∧ ∃ j g l own initial changes,
+    producerOf c t = some (j, g) ∧ lazyData c rs ex j g = .ok [l] ∧
+    ownPaths c l = none ∧ uncovered c rs g l false = none ∧ affine l.own = .ok own ∧
+    xs.mapM (nondegenerateRow c r) = some initial ∧ own.mapM (nondegenerateRow c r) = some changes ∧
+    (initial ++ changes) ∈ c.disjs ∧ alt ∈ changes ∧ Solver.eval alt.form c.lp.at ≤ alt.bound ∧
+    ∀ p ∈ alt.form, ∃ kind owner, c.vars[p.1]? = some (kind, owner) ∧ free kind ∧ kind ≠ "M"
+
+theorem conditionalRow_sound {c : Cert} {rs : List Replay} {ex : List (String × Exact)}
+    {r : RegimeRead} {t name : String} {xs : List Exp} {row alt : Row}
+    (h : conditionalRow c rs ex r t name xs row = some alt) :
+    MemberAt c name true ∧ TrainedChoice c rs ex r t xs alt := by
+  simp only [conditionalRow, bind, Option.bind_eq_some_iff, Option.guard_eq_some', Bool.and_eq_true] at h
+  obtain ⟨_, ⟨⟨_, hi⟩, hs⟩, ⟨j, g⟩, hg, h⟩ := h
+  split at h
+  · rename_i l hl
+    simp only [Option.bind_eq_some_iff, Option.guard_eq_some'] at h
+    obtain ⟨_, ⟨hn, hu⟩, own, ho, initial, ha, changes, hb, _, hv, _, hd, hf⟩ := h
+    have hm := List.mem_of_find?_eq_some hf
+    refine ⟨(memberStatus_iff ..).mp (beq_iff_eq.mp hs), hi, j, g, l, own, initial, changes, hg, hl,
+      Option.isNone_iff_eq_none.mp hn, Option.isNone_iff_eq_none.mp hu, ?_, ha, hb,
+      List.contains_iff_mem.mp hd, hm, by simpa using List.find?_some hf, ?_⟩
+    · cases hown : affine l.own <;> simp [hown, Except.toOption] at ho
+      exact congrArg Except.ok ho
+    · intro p hp
+      have hv' := List.all_eq_true.mp (List.all_eq_true.mp hv alt hm) p hp
+      simp only [Option.any_eq_true] at hv'
+      obtain ⟨⟨kind, owner⟩, hv, hg⟩ := hv'
+      exact ⟨kind, owner, hv, by simpa using hg⟩
+  · cases h
+
 /-- Exact operands contribute their row and its premises. Only without one may the point or a premise suffice. -/
 def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp : Replayed) (r : RegimeRead) : Prop :=
-  ∃ t, r.tensor g = some t ∧
+  ∃ t, r.tensor g = some t ∧ (∃ b, MemberAt c (regimePremise g r t) b) ∧
     ((∃ xs ps x row, regimeExact c rs (exacts c) rp r t = .ok (some (xs, ps)) ∧ x ∈ xs ∧
         nondegenerateRow c r x = some row ∧
-        row ∈ rows ∧ ∀ p ∈ ps, p ∈ (solvePremises c rs).map (·.premise)) ∨
+        (row ∈ rows ∨ ∃ alt ∈ rows, TrainedChoice c rs (exacts c) r t xs alt ∧ Named c rs (regimePremise g r t)) ∧
+        ∀ p ∈ ps, p ∈ (solvePremises c rs).map (·.premise)) ∨
       (regimeExact c rs (exacts c) rp r t = .ok none ∧
         ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t))))
 
@@ -106,7 +258,7 @@ def Nondegenerate (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
     only for an op with no change: no own terms and no dropped, inherited or carried change.
     The op has one `Lazy` per exact-scale choice: some one uncovered (with the premise), or every one's rows imposed. -/
 def LazyMember (c : Cert) (rs : List Replay) (rows : List Row) (j : Nat) (g : GOp) : Prop :=
-  failedHere c g = false ∧
+  (∃ b, MemberAt c (nonLazyPremise g) b) ∧
   match lazyOf c rs (exacts c) j g with
   | .error _ => Named c rs (nonLazyPremise g)
   | .ok ls => ((∃ l ∈ ls, uncovered c rs g l ≠ none) ∧ Named c rs (nonLazyPremise g)) ∨
@@ -163,8 +315,7 @@ private theorem fallback_sound {c : Cert} {rs : List Replay} {name : String} {es
   split at hm
   · rename_i ht
     have hs := (Bool.and_eq_true _ _).mp ht |>.2
-    simp only [statedMember, Bool.and_eq_true, List.contains_iff_mem] at hs
-    exact Or.inl ⟨hs.1, hs.2, assumed_solve hm (List.mem_cons_self ..)⟩
+    exact Or.inl ⟨(memberStatus_iff ..).mp (beq_iff_eq.mp hs), assumed_solve hm (List.mem_cons_self ..)⟩
   · rename_i hf
     rw [ite_eq_right hf] at h
     right
@@ -203,6 +354,12 @@ private theorem foldl_pick_mem {α : Type} [LT α] [DecidableRel (α := α) (· 
     · simpa only [List.headD_cons, h] using List.mem_cons_self ..
     · exact h
 
+private theorem clear_member {c : Cert} {name : String} (h : failedHere c name ≠ true) :
+    ∃ b, MemberAt c name b := by
+  cases he : memberStatus c name with
+  | none => exact absurd (by simp [failedHere, he]) h
+  | some b => exact ⟨b, (memberStatus_iff ..).mp he⟩
+
 private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : RegimeRead} {rp : Replayed}
     {rows : List Row} (hm : regimeAssessment c rs (exacts c) (scales c (witnessed c rs) (exacts c)) g rp r ∈ assessments c rs)
     (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : RegimeMember c rs rows g rp r := by
@@ -211,7 +368,11 @@ private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime
   · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
     cases he
   · rename_i t ht
-    refine ⟨t, ht, ?_⟩
+    split at hm
+    · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
+      cases he
+    rename_i hf
+    refine ⟨t, ht, clear_member hf, ?_⟩
     dsimp only at hm
     split at hm
     · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
@@ -221,10 +382,17 @@ private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime
     · rename_i xs ps hne hex
       split at hm
       · rename_i row hr
-        obtain ⟨_, _, he, hrow⟩ := valid _ hm _ (List.mem_singleton_self _)
-        cases he
-        exact Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ (fun h => hne h), hr, hrow, fun p hp =>
-          assumed_solve hm (List.mem_map.mpr ⟨p, hp, rfl⟩)⟩
+        refine Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ (fun h => hne h), hr, ?_⟩
+        split at hm
+        · rename_i alt ha
+          obtain ⟨hs, hc⟩ := conditionalRow_sound ha
+          obtain ⟨_, _, he, hrow⟩ := valid _ hm _ (List.mem_singleton_self _)
+          cases he
+          exact ⟨Or.inr ⟨alt, hrow, hc, hs, assumed_solve hm (List.mem_cons_self ..)⟩, fun p hp =>
+            assumed_solve hm (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨p, hp, rfl⟩))⟩
+        · obtain ⟨_, _, he, hrow⟩ := valid _ hm _ (List.mem_singleton_self _)
+          cases he
+          exact ⟨Or.inl hrow, fun p hp => assumed_solve hm (List.mem_map.mpr ⟨p, hp, rfl⟩)⟩
       · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
         cases he
     · rename_i hex
@@ -338,9 +506,9 @@ private theorem loop_noChange {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} 
 /-- Every `Lazy` the op yields is checked: each with no own change and no dropped part has no change at all. -/
 private theorem lazyOf_valid {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {ls : List Lazy}
     (h : lazyOf c rs (exacts c) j g = .ok ls) :
-    failedHere c g = false ∧
+    failedHere c (nonLazyPremise g) = false ∧
       ∀ l ∈ ls, (l.own.isEmpty && !l.reruns.any (·.dropped)) = true → noChange c rs j g l = .ok () := by
-  cases hf : failedHere c g with
+  cases hf : failedHere c (nonLazyPremise g) with
   | true => simp [lazyOf, hf, throw, bind, Except.bind] at h
   | false =>
     refine ⟨rfl, ?_⟩
@@ -369,10 +537,10 @@ private theorem lazyMember_of_valid {c : Cert} {rs : List Replay} {rows : List R
   | error =>
     simp only [h] at hm
     have hn := fallback_error hm (valid _ hm)
-    exact ⟨by simp [failedHere, Option.isNone_iff_eq_none.mp hn.2.1], hn⟩
+    exact ⟨⟨true, hn.1⟩, hn⟩
   | ok ls =>
     obtain ⟨hf, hc⟩ := lazyOf_valid h
-    refine ⟨hf, ?_⟩
+    refine ⟨clear_member (by simp [hf]), ?_⟩
     simp only [h] at hm
     have raw : ((∃ l ∈ ls, uncovered c rs g l ≠ none) ∧ Named c rs (nonLazyPremise g)) ∨
         Imposes rows (ls.flatMap fun l => (lazyRows c g l).flatMap (lazyChoice c g (ls.findSome? (uncovered c rs g)))) := by
@@ -512,14 +680,14 @@ theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = [
 
 theorem named_reported {c : Cert} {rs : List Replay} {name : String} (h : Named c rs name) (k : Nat) :
     name ∈ (readsOf c rs (solvePremises c rs) k).2.1.map (·.premise) :=
-  let ⟨s, hs, he⟩ := List.mem_map.mp h.2.2
+  let ⟨s, hs, he⟩ := List.mem_map.mp h.2
   List.mem_map.mpr ⟨s, List.mem_eraseDups.mpr (List.mem_append_left _ hs), he⟩
 
 /-- The premises a bound's reads carry are the same ones the solve's: a premise the solve names is reported with every
     certified upper bound, whichever rows its multipliers weigh, so a read of the bound rests on it. -/
 theorem named_reported_ub {c : Cert} {rs : List Replay} {name : String} (h : Named c rs name) (j : Nat) :
     name ∈ (readsOfUb c rs (solvePremises c rs) j).2.1.map (·.premise) :=
-  let ⟨s, hs, he⟩ := List.mem_map.mp h.2.2
+  let ⟨s, hs, he⟩ := List.mem_map.mp h.2
   List.mem_map.mpr ⟨s, List.mem_eraseDups.mpr (List.mem_append_left _ hs), he⟩
 
 /-- The strict check (`cert`, no families) accepts no family: every gate a what-if relaxes holds. -/
@@ -542,7 +710,8 @@ def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
 /-- The headline: a coefficient the report certifies (`verdict` none over `errors` and `unmet`) is lexicographically
     maximal, in closure order holding the pins read, over the listed rows together with the checker's rebuild of the
     rows the recipe imposes on the bound graph (`required`, holding every `Imposed` row, none of the families it
-    refuses present: `Rebuilt`); and the LP its bound rests on has only `0 ≤ 0` rows and listed rows whose
+    refuses present: `Rebuilt`). In the strict check every enabled read is clear of applicable failures
+    (`MemberAt`); a premise needs permission at these weights and is reported (`Named`). The LP its bound rests on has only `0 ≤ 0` rows and listed rows whose
     justification checked (`accepts_strict`: in the strict check). In a what-if (`whatIf ≠ []`) the rows, recipe rows,
     refusals, decided reads and call fields of the families it accepts are taken as given unchecked: a what-if, never
     a verdict. -/

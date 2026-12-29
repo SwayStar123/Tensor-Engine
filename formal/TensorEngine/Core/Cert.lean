@@ -441,7 +441,7 @@ def noChange (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (l : Lazy) : Chec
 
 def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) :
     Checked (List Lazy) := do
-  if failedHere c g then throw (Rejection.mk "recipe row" s!"{nonLazyPremise g} failed on this solve")
+  if failedHere c (nonLazyPremise g) then throw (Rejection.mk "recipe row" s!"{nonLazyPremise g} failed on this solve")
   let ls ← lazyData c rs ex j g
   for l in ls do
     -- an empty change with a dropped part is a lower bound, not no change: `uncovered` leaves the op a gap
@@ -505,13 +505,15 @@ def regimeScale (c : Cert) (ss : Scales) (r : RegimeRead) (t : String) : Option 
   else if produced c t then (ss.lookup t).bind Except.toOption
   else some 0
 
+def producerOf (c : Cert) (t : String) : Option (Nat × GOp) :=
+  (List.range c.ops.length).findSome? fun j => (c.ops[j]?).bind fun g =>
+    if g.out == t then some (j, g) else Option.none
+
 /-- What lower-bounds `t`'s trained scale beside its init forms (accounted structurally, with no semantic lower-bound
     theorem): its producer's attained own change, where the op has
     one choice of input forms and the non-laziness desideratum covers it (`uncovered`); with the premises it rests on. -/
 def changeWitness (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (t : String) : List Exp × List String :=
-  let producer := (List.range c.ops.length).findSome? fun j => (c.ops[j]?).bind fun g =>
-    if g.out == t then some (j, g) else Option.none
-  match producer with
+  match producerOf c t with
   | some (j, g) => match lazyData c rs ex j g with
     | .ok [l] => match uncovered c rs g l, affine l.own, ownPaths c l with
       | Option.none, .ok own, some paths => (own, l.exactPremises ++ paths.map (·.premise))
@@ -532,12 +534,32 @@ def regimeExact (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (rp 
 def nondegenerateRow (c : Cert) (r : RegimeRead) (x : Exp) : Option Row :=
   termRow c.axis (Exp.one.sub (x.add [(c.axis, r.gain)])) []
 
-/-- Impose the exact row even if missed. Otherwise require an attained value at x* or the member premise. -/
+/-- A trained read can have an exact *init* and a replayed own term but no certified
+    gradient path. Only on the read's own premise, and only for the actual, unrelaxed
+    choice in this LP: rebuild every arm and impose a change row. Never a witness,
+    a change to the forward scales, or a disjunction a dual may use. -/
+def conditionalRow (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r : RegimeRead)
+    (t name : String) (xs : List Exp) (row : Row) : Option Row := do
+  guard (decide (row.bound < Solver.eval row.form c.lp.at) && r.input.isSome && statedMember c name)
+  let (j, g) ← producerOf c t
+  let .ok [l] := lazyData c rs ex j g | none
+  guard ((ownPaths c l).isNone && (uncovered c rs g l false).isNone)
+  let own ← (affine l.own).toOption
+  let initial ← xs.mapM (nondegenerateRow c r)
+  let changes ← own.mapM (nondegenerateRow c r)
+  guard (changes.all fun a => a.form.all fun (i, _) => c.vars[i]?.any fun (kind, _) => free kind && kind != "M")
+  guard (c.disjs.contains (initial ++ changes))
+  changes.find? fun a => decide (Solver.eval a.form c.lp.at ≤ a.bound)
+
+/-- Impose a rebuilt arm for an exact read. Otherwise require an attained value at x* or the member premise. -/
 def regimeAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (g : GOp)
     (rp : Replayed) (r : RegimeRead) : Assessment :=
   match r.tensor g with
   | none => { rows := [.error (.other s!"missing regime operand at {g.out}")] }
   | some t =>
+    if failedHere c (regimePremise g r t) then
+      { rows := [.error ⟨"recipe row", s!"{regimePremise g r t} failed on this solve"⟩] }
+    else
     let what := s!"the nondegenerate read of {t} at {g.out}"
     match regimeExact c rs ex rp r t with
     | .error e => { rows := [.error (e.prefixed s!"{what}: ")] }
@@ -547,7 +569,11 @@ def regimeAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact))
       let valueAt := fun (x : Exp) => (c.valueAt x).getD 0
       let x := xs.foldl (fun m x => if valueAt x > valueAt m then x else m) (xs.headD Exp.one)
       match nondegenerateRow c r x with
-      | some row => { rows := [.ok (what, row)], assumed := ps.map fun premise => { premise } }
+      | some row =>
+        let name := regimePremise g r t
+        match conditionalRow c rs ex r t name xs row with
+        | some alt => { rows := [.ok (what, alt)], assumed := (name :: ps).map fun premise => { premise } }
+        | none => { rows := [.ok (what, row)], assumed := ps.map fun premise => { premise } }
       | none => { rows := [.error (.other s!"{what} is not along {c.axis}")] }
     | .ok none =>
       if (regimeScale c ss r t).any (fun q => 0 ≤ q + r.gain) then
@@ -586,7 +612,42 @@ def assessments (c : Cert) (rs : List Replay) : List Assessment :=
 
 def desideratumEntries (c : Cert) (rs : List Replay) : List Entry := (assessments c rs).flatMap (·.rows)
 
-def lowerCall (c : Cert) : Lower := fun k call => replay c k call Option.none true
+/-- A partial input with no attained part has a full D call and a rerun with no
+    input changes (`solve._attained_change`). For a terminal A slot only, check that
+    the latter replays to precisely the non-D terms and these are exactly its LP
+    rows. D still checks the full call. Keep *all* the original witness obligations. -/
+def projectedTerms (c : Cert) (k : Nat) (call : Call) (rp : Replayed) : Option (List (Exp × Exp)) := do
+  let ds := (changeVars c k).filterMap id
+  guard (!ds.isEmpty && ds.all fun i => c.vars[i]?.any (·.1.startsWith "D"))
+  let g ← c.ops[call.op]?
+  let i ← varOf c ("A" ++ rp.channel) g.out
+  guard (rp.effects.emits.isEmpty && c.statedFor g.out Generated.noncancellingChange &&
+    (c.decided.lookup Generated.noncancellingChange).isNone &&
+    rp.upperOn.toOption.any (·.contains Generated.noncancellingChange))
+  let kept := rp.terms.filter fun (a, b) => !(unknowns (a ++ b)).any ds.contains
+  guard (!kept.isEmpty && kept != rp.terms)
+  let fields := fun (x : Call) => x.fields.filter (·.1 != "dxs")
+  let some (_, j) := c.calls.toList.zipIdx.find? fun (x, j) =>
+    x.op == call.op && x.fn == call.fn && fields x == fields call &&
+    changeVars c j == g.ins.map (fun _ => Option.none) | none
+  let other ← c.calls[j]?
+  let sparse ← (replay c j other Option.none true).toOption
+  guard (sparse.terms == kept && sparse.effects.emits.isEmpty)
+  let rows ← kept.mapM fun (a, b) => do
+    guard (a == b)
+    termRow c.axis a [(i, -1)]
+  let reads := fun (f : Form) => f.any (·.1 == i)
+  let listed := c.lp.rows.filter fun r => reads r.form
+  let rebuilt := Row.mk [(i, 1)] 0 :: rows
+  guard (rebuilt.all (fun r => listed.any (sameRow r)) && listed.all (fun r => rebuilt.any (sameRow r)))
+  guard (!c.lp.pins.contains i && !c.lp.steps.any (·.target == i) && !c.ubs.any (reads ·.1) &&
+    !c.disjs.any (fun d => d.any (reads ·.form)) &&
+    !(List.range c.calls.size).any fun j => (changeVars c j).contains (some i))
+  return kept
+
+def lowerCall (c : Cert) : Lower := fun k call => do
+  let rp ← replay c k call Option.none true
+  return { rp with terms := (projectedTerms c k call rp).getD rp.terms }
 
 /-- Row `r`'s check; `t` is `lazyThunk c rs`, which a caller checking many rows shares. -/
 def checkRow (c : Cert) (rs : List Replay) (r : Row) (w : Why) (t := lazyThunk c rs) : Checked Read :=

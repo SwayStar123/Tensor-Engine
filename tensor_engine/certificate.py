@@ -26,13 +26,13 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from . import core, measurable, overlap, primitives, rule_memo, rules, solve
-from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
+from .assumptions import Assumptions, Decision, ExactRank
 from .claims import solver_certificates as sc
 from .defn import reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
-from .exponents import Mono, Var
+from .exponents import Mono, Var, ray_label
 from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
@@ -345,10 +345,10 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     return whys
 
 
-def _premise_lines(d) -> list[str]:
+def _premise_lines(d, members=None) -> list[str]:
     """The `stated` lines: a premise stated at an op (`Derivation.stated_at`) is stated for those ops, one only a
     parameter's set holds (`Derivation.param_stated`) for that parameter's uses, a premise on the whole model
-    (`Stated.whole`) and any other for the whole derivation."""
+    (`Stated.whole`) and any other for the whole derivation, with explicit directions for conditional members."""
     facts = measurable.analyse(d.graph)
     scopes: dict = {}
     for op in d.graph.ops:
@@ -361,12 +361,18 @@ def _premise_lines(d) -> list[str]:
             if s not in d.stated and not s.whole:
                 scopes.setdefault(s, []).extend(uses)
     every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
-    # Keep uncovered face obligations visible at their actual op. Only a global
-    # premise licenses Core.statedMember; do not invent a failure for unknown rays.
+    # Site-only face disclosures never permit fallback, even on a sampled direction.
     sites = d._face_obligations()
     scopes.update((s, [sites[s.name]]) for s in every if s.name in sites)
-    return list(dict.fromkeys(f"stated {token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
-                              for s in every for out in dict.fromkeys(scopes.get(s, [None]))))
+
+    def line(s, out):
+        if out is not None:
+            return f"stated {token(s.name)} {token(out)}"
+        if members and s.name in members:
+            return f"stated {token(s.name)} on {members[s.name][0]}"
+        return f"stated {token(s.name)}"
+
+    return list(dict.fromkeys(line(s, out) for s in every for out in scopes.get(s, [None])))
 
 
 def _rank_source(a: Assumptions) -> None:
@@ -386,34 +392,54 @@ def _given(d, axis: str, index: dict) -> list[str]:
     return [f"given {i} {given[v]}" for v, i in index.items() if v in given]
 
 
-def _decisions(d, lexes):
-    """Bind the same failure scopes throughout the chain. Absorption is structural, not a ray comparison."""
-    failed = {item.name for item in d.decided if item.outcome is Decision.FAILED}
-    scoped = {name: [] for t in d.lazy() if (name := non_lazy_tensor(t).name) in failed} if failed else {}
-    if scoped:
-        for lex in lexes:
-            rates = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
-            outcomes = d.desiderata_at(rates)
-            for name in scoped:
-                if outcomes.get(name) not in ("open", "witnessed"):
-                    scoped[name].append(token(mono(Mono.from_dict(rates))))
-    # One binding per failed member across the entire chain. Only non-lazy failures have
-    # a scoped wire representation. A mixed regime read keeps both its name in stated
-    # and its refutation here: the current core cannot assume that premise on any solve.
+def _projection(label: str) -> str:
+    """A Decided.ray (ray_label's escaped integer coordinates) as one escaped certificate monomial."""
+    pairs = (item.split("=") for item in label.split(", "))
+    rates = {untoken(axis): int(q) for axis, q in pairs}
+    if ray_label(rates) != label or any("," in a or ":" in a for a in rates):
+        raise ValueError(f"unrepresentable member ray {label!r}")
+    return token(mono(Mono.from_dict(rates)))
+
+
+def _member_scopes(d, lexes) -> dict[str, tuple[str, str]]:
+    """One (permitted, failed) pair per ray-refuted member. Include refutations even off the returned
+    solves; a structural failure is never qualified. Neither an unreported nor an undetermined ray permits use."""
+    failed = {}
+    for item in d.decided:
+        if item.outcome is Decision.FAILED:
+            failed.setdefault(item.name, set()).add(item.ray)
+    if not any(None not in rays for rays in failed.values()):
+        return {}
+    members = {m.premise.name for family in d.assumptions.desiderata for m in solve._members(d.graph, d, family)}
+    allowed = {name: set() for name, rays in failed.items() if name in members and None not in rays}
+    if not allowed:
+        return {}
+    for lex in lexes:
+        rates = sc._weights(lex)
+        label = ray_label(rates)
+        outcomes = d.desiderata_at(rates)
+        for name, permits in allowed.items():
+            if outcomes.get(name) == "failed":
+                failed[name].add(label)
+            elif outcomes.get(name) in ("open", "witnessed"):
+                permits.add(label)
+
+    def wire(labels):
+        return "|".join(map(_projection, sorted(labels))) or "-"
+
+    return {name: (wire(permits), wire(failed[name])) for name, permits in allowed.items()}
+
+
+def _decisions(d, members):
+    """One binding per failed obligation, never weakened by a second decision."""
     emitted = set()
     for item in d.decided:
         if item.outcome is Decision.FAILED:
-            if item.name in emitted:
-                continue
-            emitted.add(item.name)
-        if item.outcome is Decision.UNDECIDED:      # not decided: the premise stays stated
-            continue
-        if item.outcome is not Decision.FAILED:
+            if item.name not in emitted:
+                emitted.add(item.name)
+                yield item.name, "failed:" + members[item.name][1] if item.name in members else "failed"
+        elif item.outcome is not Decision.UNDECIDED:
             yield item.name, _deciders(item.reason)
-        elif item.name in scoped:
-            yield item.name, "failed:" + ("|".join(scoped[item.name]) or "-")
-        else:
-            yield item.name, "failed"
 
 
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
@@ -426,8 +452,9 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         _rank_source(derivation.assumptions)
         graph = derivation.graph
         zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
-        stated = _premise_lines(derivation)
-        decided = list(_decisions(derivation, lexes))
+        members = _member_scopes(derivation, lexes)
+        stated = _premise_lines(derivation, members)
+        decided = list(_decisions(derivation, members))
         passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
         ops = {id(op): i for i, op in enumerate(graph.ops)}
         out = []
@@ -439,7 +466,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
                 for call in made:
                     calls.setdefault(call, len(calls))
             axis = lex.axis if isinstance(lex.axis, str) else "ray"
-            weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
+            weights = sc._weights(lex)
             enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
             lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
             lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",

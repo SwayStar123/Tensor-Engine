@@ -592,9 +592,14 @@ def test_an_off_diagonal_face_failure_is_bound_on_the_wire(monkeypatch):
     assert any(o.name == name and o.ray == solve.ray_label(ray) and o.outcome is Decision.FAILED for o in d.decided)
     assert any("sumwidth" in f.reason and solve.ray_label(ray) in f.scaling for f in linting._vanishing(g, d))
     assert any(p.name == name and "open on width=1" in p.line for p in d.stated)
-    assert emitted and all(f"decided {token(name)} failed" in e.text.splitlines() for e in emitted)
-    # Site-scoped disclosures remain on both faces. Neither can be used as a
-    # whole-derivation fallback by the current checker.
+    # Preserve the actual off-diagonal refutation, not an unqualified structural failure.
+    assert emitted
+    for e in emitted:
+        decision, = [line.split()[2] for line in e.text.splitlines() if line.startswith(f"decided {token(name)} ")]
+        prefix, failures = untoken(decision).split(":", 1)
+        assert prefix == "failed"
+        assert token(certificate.mono(Mono.from_dict(ray))) in failures.split("|")
+    # Site-scoped disclosures on either face still cannot authorize fallback.
     other, = [r for r in d.reads if r.op == "readexperts"]
     pending = solve.nondegenerate_read(other.tensor, other.op, other.input_index, other.what).name
     assert any(p.name == pending and "joint coverage unchecked" in p.line for p in d.stated)
@@ -603,6 +608,7 @@ def test_an_off_diagonal_face_failure_is_bound_on_the_wire(monkeypatch):
         assert f"stated {token(pending)}" not in e.text.splitlines()
         assert f"stated {token(name)} {token(read.op)}" in e.text.splitlines()
         assert f"stated {token(name)}" not in e.text.splitlines()
+        assert not any(line.startswith(f"stated {token(n)} on ") for line in e.text.splitlines() for n in (name, pending))
 
 
 def test_a_stability_atlas_without_the_core_does_not_claim_a_desiderata_check(monkeypatch):
@@ -662,15 +668,66 @@ def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
     audit(d)
     audit(evaluate(g, d.scales, a))
     assert d.open_rays == {"width=1"} and set(d.desiderata_conflicts) == {"depth=1", "depth=1, width=1"}
-    # Until scoped regime premises are checkable, the same conservative refusal binds the entire chain.
-    assert {line for e in emitted for line in e.text.splitlines() if line.startswith("axis ")} == {
-        "axis width", "axis depth", "axis ray depth:1,width:1"}
-    for e, report in zip(emitted, certificate.check(emitted), strict=True):
+    # All projections bind one record. Only width may use the premise; the joint solve
+    # still carries the given init through the product pin, not a proof of the read.
+    target = Var("mu", "map")
+    permit = f"stated {token(name)} on {token('width:1')}"
+    failed = f"decided {token(name)} " + token("failed:" + token("depth:1") + "|" + token("depth:1,width:1"))
+    by_axis = {next(line for line in e.text.splitlines() if line.startswith("axis ")): (e, report)
+               for e, report in zip(emitted, certificate.check(emitted), strict=True)}
+    assert by_axis.keys() == {"axis width", "axis depth", "axis ray depth:1,width:1"}
+    for axis, (e, report) in by_axis.items():
         assert name in report.stated
-        assert e.text.splitlines().count(f"decided {token(name)} failed") == 1
-        target = Var("mu", "map")
-        assert report.verdicts[target].startswith("uncertified:") and name in report.verdicts[target]
-        assert target not in report.reads and target not in report.values
+        assert e.text.splitlines().count(permit) == e.text.splitlines().count(failed) == 1
+        if axis == "axis width":
+            assert report.verdicts[target] == "certified" and report.values[target] == 0
+            assert name in report.reads[target][1]
+        else:
+            assert f"{name} failed on this solve" in report.verdicts[target]
+            assert report.blockers[target] == ("recipe row", False)
+            assert target not in report.reads and target not in report.values
+    joint, carried = by_axis["axis ray depth:1,width:1"]
+    assert carried.justified[Var("sigma", "map")] == "product"
+    assert carried.values[Var("sigma", "map")] == -1
+
+    def change(e, old, new):
+        return certificate.rebound(e, e.text.replace(old, new).splitlines())
+
+    # Even a locally well-formed change to the common statement cannot be spliced into the chain.
+    edited = change(joint, permit, f"stated {token(name)} on -")
+    with pytest.raises(core.CoreError, match="different premise records"):
+        certificate.check([edited if e is joint else e for e in emitted])
+
+    width, certified = by_axis["axis width"]
+    # The earlier read has a small exact init. It needs both its own statement and
+    # the actual trained alternative (μ ≥ 0), not a Python discharge of the multiplier.
+    earlier = next(r for r in d.reads if r.op == "smooth")
+    trained = solve.nondegenerate_read(earlier.tensor, earlier.op, earlier.input_index, earlier.what).name
+    assert trained in certified.reads[target][1]
+    assert "multiplier scale bounds" in certified.verdicts[Var("mu", "out")]
+    choice, = [line for line in width.text.splitlines() if line.startswith("disj ")]
+    for line in (choice, f"stated {token(trained)}"):
+        missed, = certificate.check([change(width, line, "")])
+        assert "violates a row the recipe imposes (the nondegenerate read of map at smooth)" in missed.verdicts[target]
+
+    decision = f"decided {token(name)} "
+    for line, replacement in (
+        (permit, f"stated {token(name)}"), (permit, permit.replace(token("width:1"), "-")),
+        (permit, permit.replace(token("width:1"), token("width:1,depth:1"))),
+        (permit, permit + "|" + token("depth:1")), (permit, permit + "\n" + permit),
+        (failed, ""), (failed, decision + "derived"), (failed, decision + "failed"),
+        (failed, failed + "\n" + decision + "failed"), (failed, decision + token("failed:-")),
+        (failed, failed + token("|" + token("width:2"))),
+        (failed, failed + token("|" + token("depth:1,depth:2"))),
+        (failed, failed + token("|" + token("depth:0"))),
+    ):
+        rejected, = certificate.check([change(width, line, replacement)])
+        assert name in rejected.verdicts[target] and target not in rejected.values, replacement
+    for invalid in ("axis width width:0", "axis width width:-1", "axis width width:2,width:1",
+                    "axis depth\naxis width"):
+        with pytest.raises(core.CoreError, match="invalid"):
+            certificate.check([change(width, "axis width", invalid)])
+
     # An opening can be only on a proper face, not the axes or the equal-rate diagonal.
     # Plant min(n/L^2, L^2/n), which reaches one only for width:depth = 2:1, over a smaller init.
     tilt = Mono.of(width=1, depth=-2)
@@ -901,7 +958,7 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     from tensor_engine.rulecheck_fields import token
     lines = certificate._premise_lines(missing)
     assert f"stated {token(name)} {token(read.op)}" in lines and f"stated {token(name)}" not in lines
-    assert name not in dict(certificate._decisions(missing, []))
+    assert name not in dict(certificate._decisions(missing, {}))
 
     def bad_certificate(_):
         raise solve.CertificateValidationError("planted face rejection")

@@ -143,7 +143,8 @@ structure Cert where
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
   stated : List String                    -- premises stated for the whole derivation
   statedAt : List (String × String) := [] -- (premise, op output): stated for that op only
-  decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
+  statedOn : List (String × String) := [] -- conditional member statements and their permitted projections
+  decided : List (String × String)        -- Python decisions, including member refutations
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
@@ -1040,6 +1041,14 @@ def gop (tokens : List String) : Except String GOp := do
   let cs ← sliceCarries f g.param.isSome g.paramZero
   pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }
 
+/-- A nonempty rate vector in the monomial wire's canonical spelling. In particular `parseMono` alone
+    would silently drop zeroes and keep the last occurrence of a repeated coordinate. -/
+def parseWeights (s : String) : Except String Exp := do
+  let w ← Protocol.parseMono s
+  if w.toStr != s || w.isEmpty || w.any (fun (a, q) => a.isEmpty || a.contains '$' || q ≤ 0) then
+    throw s!"invalid ray weights '{s}'"
+  return w
+
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with
   | [] => pure c
@@ -1053,8 +1062,13 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["var", i, k, o] => do
     if (← nat i) != c.vars.size then throw s!"variable {i} out of order"
     pure { c with graph := c.graph ++ [l], vars := c.vars.push (k, ← Protocol.pctDecode o) }
-  | ["axis", a] => pure { c with graph := c.graph ++ [l], axis := a, weights := [(a, 1)] }
-  | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := a, weights := ← Protocol.parseMono w }
+  | "axis" :: a :: ws => do
+    if !c.axis.isEmpty || a.contains '$' || a.contains ':' || a.contains ',' then throw "invalid or repeated axis"
+    let weights ← match ws with
+      | [] => pure [(a, 1)]
+      | [w] => parseWeights w
+      | _ => throw "invalid axis line"
+    pure { c with graph := c.graph ++ [l], axis := a, weights }
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
   | ["given", i, q] => pure { c with graph := c.graph ++ [l], given := c.given ++ [(← nat i, ← rat q)] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }
@@ -1078,6 +1092,8 @@ def line (c : Cert) (l : String) : Except String Cert := do
       throw s!"the assumptions set {key}, a field of a call or op"
     pure { c with graph := c.graph ++ [l], assume := f }
   | ["stated", n] => pure { c with graph := c.graph ++ [l], stated := c.stated ++ [← Protocol.pctDecode n] }
+  | ["stated", n, "on", rates] => do
+    pure { c with graph := c.graph ++ [l], statedOn := c.statedOn ++ [(← Protocol.pctDecode n, rates)] }
   | ["stated", n, out] => do
     let out ← Protocol.pctDecode out
     if !c.ops.any (·.out == out) then throw s!"a stated line for {out}, no op's output"
@@ -1088,6 +1104,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
     pure { c with graph := c.graph ++ [l], xfs := c.xfs ++ [(n, ← Structure.Desc.parse d)] }
   | ["decided", n, how] =>
     let premise := (← Protocol.pctDecode n, ← Protocol.pctDecode how)
+    if Protocol.pctEncode premise.2 != how then throw "noncanonical decision"
     pure { c with graph := c.graph ++ [l], decided := c.decided ++ [premise] }
   | ts => throw s!"bad certificate line {ts.take 3}"
 

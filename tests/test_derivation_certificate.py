@@ -273,7 +273,7 @@ def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
 
     d = SimpleNamespace(decided=(Decided("p", Decision.UNDECIDED, "no certificate"), Decided("q", Decision.FAILED, "x"),
                                  Decided("r", Decision.DERIVED, "y")), lazy=lambda: ())
-    assert [name for name, _ in certificate._decisions(d, [])] == ["q", "r"]
+    assert [name for name, _ in certificate._decisions(d, {})] == ["q", "r"]
 
 
 @needs_core
@@ -413,6 +413,22 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
     assert member not in residual
     known = _members(es[0], accept, add=residual)
     assert known.reads and all(member in ps for _, ps in known.reads.values())
+    # The same projection protocol applies to a non-lazy member: a disjoint
+    # refutation preserves the need to report it; an applicable one is not waivable.
+    axis = next(line.split()[1] for line in es[0].text.splitlines() if line.startswith("axis "))
+    here, other = certificate.token(axis + ":1"), certificate.token("|" + axis + ":1")
+    key = certificate.token(member)
+
+    def scoped(permit, failure):
+        text = es[0].text.replace(f"stated {key}\n", f"stated {key} on {permit}\n")
+        lines = [*text.splitlines(), *(f"stated {certificate.token(p)}" for p in residual),
+                 f"decided {key} {certificate.token('failed:' + failure)}"]
+        return plants._checked(lines, accept, rebound=True, of=lambda: es[0])
+
+    on = scoped(here, other)
+    assert on.reads and all(member in ps for _, ps in on.reads.values())
+    off = scoped(other, here)
+    assert not off.reads and any(f"{member} failed" in w for w in off.verdicts.values())
     missing = _members(es[0], accept, drop=(member,), add=residual)
     assert not missing.reads and any("inherited change only" in w and member in w for w in missing.verdicts.values())
 
