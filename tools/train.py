@@ -105,22 +105,44 @@ def say(n: int, text: str) -> None:
     print(f"train {n}: {text}", flush=True)
 
 
+def stop_session(process: subprocess.Popen) -> int:
+    """Stop any remaining workers before reaping the controller, while it still reserves the group id."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    return process.wait()
+
+
+def poll_session(process: subprocess.Popen) -> int | None:
+    if os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+        return stop_session(process)
+    return None
+
+
 @contextmanager
-def defer_interrupt():
-    """Deliver SIGINT after the pool finishes registering or reaping sessions."""
+def session_pool(running: dict):
+    """Handle SIGINT only at safe points, never mid-launch or mid-cleanup."""
     pending = False
 
     def defer(signum, frame):
         nonlocal pending
         pending = True
 
+    def check():
+        if pending:
+            raise KeyboardInterrupt
+
     previous = signal.signal(signal.SIGINT, defer)
     try:
-        yield
+        yield check
     finally:
-        signal.signal(signal.SIGINT, previous)
-        if pending:
-            signal.raise_signal(signal.SIGINT)
+        try:
+            for process in running.values():
+                stop_session(process)
+        finally:
+            signal.signal(signal.SIGINT, previous)
+    check()
 
 
 class Train:
@@ -393,10 +415,12 @@ class Train:
 
     # runs
 
+    @contextmanager
     def pytest(self, tree: Path, args: list[str], log: Path, env: dict | None = None, *,
-               start_new_session: bool = False) -> subprocess.Popen:
+               start_new_session: bool = False):
+        """Hand off the controller before closing its log, so a failed close cannot lose the session."""
         with log.open("a", encoding="utf-8") as out:
-            return subprocess.Popen(
+            yield subprocess.Popen(
                 [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--dist", "loadfile",
                  "--continue-on-collection-errors", f"--basetemp={self.dir / ('basetemp-' + log.stem)}", *args],
                 cwd=tree, env=self.env(tree) | (env or {}), text=True, stdout=out,
@@ -456,8 +480,9 @@ class Train:
 
         waiting = [[label for label in labels if label in jobs] for _, labels in cohorts]
         running, ended = {}, {}
-        try:
+        with session_pool(running) as check:
             while waiting or running:
+                check()
                 free = slots - sum(widths[label] for label in running)
                 deferred = []
                 for group in waiting:
@@ -466,27 +491,17 @@ class Train:
                         deferred.append(group)
                         continue
                     for label in group:
-                        with defer_interrupt():
-                            running[label] = self.pytest(*jobs[label], start_new_session=True)
+                        with self.pytest(*jobs[label], start_new_session=True) as process:
+                            running[label] = process
+                        check()
                     free -= needed
                 waiting = deferred
                 if running:
                     time.sleep(0.2)
-                with defer_interrupt():
-                    for label, process in list(running.items()):
-                        if (code := process.poll()) is not None:
-                            del running[label]
-                            ended[label] = code
-        finally:
-            # Aborted sessions only. Kill the whole group before reaping its leader, so its id cannot be reused.
-            with defer_interrupt():
-                for process in running.values():
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass  # finished since the last poll
-                for process in running.values():
-                    process.wait()
+                for label, process in list(running.items()):
+                    if (code := poll_session(process)) is not None:
+                        del running[label]
+                        ended[label] = code
         for label, code in ended.items():
             verdicts = self.logs / f"{tag}-{label}.jsonl"
             summary = self.summary(verdicts, runs[label][0]) if code in (0, 1, 5) and verdicts.exists() else None
@@ -554,8 +569,9 @@ class Train:
             resume = [f"--resume-from={self.verdicts}"] if self.verdicts.exists() else []
             log = self.logs / f"verify-{segment}.log"
             say(self.n, f"verifying (round {self.state.get('round', 1)}, segment {segment}, log {log})")
-            code = self.pytest(self.tree, ["-n", str(self.state["workers"]), f"--verdicts={self.verdicts}", *resume,
-                                           *self.selected()], log).wait()
+            args = ["-n", str(self.state["workers"]), f"--verdicts={self.verdicts}", *resume, *self.selected()]
+            with self.pytest(self.tree, args, log) as process:
+                code = process.wait()
             ended = code in (0, 1) or code == 5 and bool(resume)
             summary = self.summary(self.verdicts, self.tree) if self.verdicts.exists() else \
                 {"verdicts": 0, "missing": None}

@@ -17,7 +17,7 @@ import select
 import signal
 import subprocess
 import sys
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -796,13 +796,14 @@ def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
         assert env["TE_BOX_WORKERS"] == box_workers
         Path(env["DISK_CACHE_ROOT"]).mkdir(parents=True)  # fails on a warm or shared cache
         starts[label] = (clock, int(args[1]))
-        return SimpleNamespace(poll=lambda: 0 if clock >= finishes.get(label, 1) else None)
+        return nullcontext(finishes.get(label, 1))
 
     def run(cohorts):
         runs = {label: (train.tree, None) for _, labels in cohorts for label in labels}
         train.parallel(runs, "probe", cohorts, private_cache=True)
 
     train.pytest = launch
+    monkeypatch.setattr(runner, "poll_session", lambda finish: 0 if clock >= finish else None)
     monkeypatch.setattr(runner, "time", SimpleNamespace(sleep=tick))
     box_workers = "8"
     run([(3, ["a", "ma"]), (2, ["b", "mb"]), (1, ["c", "mc"])])
@@ -817,7 +818,7 @@ def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
 
 
 def test_interrupted_pool_terminates_only_its_own_sessions(cost_train, monkeypatch):
-    """SIGINT during launch stops even the new controller and its workers, but not a bystander."""
+    """A controller crash and a later interrupted launch leave no workers, but spare a bystander."""
     runner, train = cost_train
     train.budget = lambda: 16
     train.tree.mkdir()
@@ -825,6 +826,8 @@ def test_interrupted_pool_terminates_only_its_own_sessions(cost_train, monkeypat
     # Only the worker holds stdout after the controller exits. EOF proves the worker stopped too.
     script = """import os, signal, sys
 if os.fork():
+    if sys.argv[1] == "0":
+        os._exit(2)
     os.wait()
 else:
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -833,14 +836,14 @@ else:
 """
 
     def launch(cmd, *, start_new_session=False, **kwargs):
-        assert len(sessions) < 2, "started a session after the interruption"
+        assert len(sessions) < 3, "started a session after the interruption"
         assert start_new_session
         process = children.enter_context(subprocess.Popen(
-            [sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            [sys.executable, "-c", script, str(len(sessions))], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             start_new_session=start_new_session))
         sessions.append(process)
         assert process.stdout.readline() == b"ready\n"
-        if len(sessions) == 2:
+        if len(sessions) == 3:
             signal.raise_signal(signal.SIGINT)  # launched but not yet registered
         return process
 
@@ -848,10 +851,11 @@ else:
         bystander = children.enter_context(subprocess.Popen(
             [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE))
         monkeypatch.setattr(runner, "subprocess", SimpleNamespace(Popen=launch, STDOUT=subprocess.STDOUT))
+        runs = {label: (train.tree, None) for label in "abcd"}
         with pytest.raises(KeyboardInterrupt):
-            train.parallel({label: (train.tree, None) for label in "abc"}, "probe")
+            train.parallel(runs, "probe", [(4, ["a", "b"]), (2, ["c", "d"])])
+        assert [p.returncode for p in sessions] == [2, -signal.SIGKILL, -signal.SIGKILL]
         for process in sessions:
-            assert process.returncode == -signal.SIGKILL
             assert select.select([process.stdout], [], [], 5)[0] and process.stdout.read() == b""
         assert bystander.poll() is None
 
