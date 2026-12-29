@@ -404,3 +404,35 @@ def test_double_transpose_matches_a_direct_read_through_the_average(monkeypatch)
     copies = g.expand(o, (d, f), "copies", new=(1,))
     g.loss(g.route(o, copies, d, d, "second", normalize=False))
     assert solve.resolve_assumptions(g, Assumptions(depth_tied=())).init_coherent == ()
+
+
+def test_rebroadcast_mask_times_zero_cannot_remove_an_average_premise():
+    """The staged and joint broadcasts agree on coordinates but 0 * -inf is not a real factor."""
+    from tensor_engine import Assumptions, solve
+    from tensor_engine.exponents import ONE
+    from tensor_engine.graph import AVERAGED
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    d = g.dim("d", width=1, base_size=4)
+    f = g.dim("f", base_size=2)
+    s, y, z = (g.input(k, n, encoding="dense") for k in "syz")
+    s.layout, y.layout, z.layout = (("batch", 2, 2, p, q, n) for p, q in ((1, 1), (1, 3), (4, 3)))
+    x = g.keymask(s, "k", "window", count=1)
+    stages = g.mul(z, g.mul(x, y, "xy"), "stages")
+    joint = g.mul(g.mul(x, z, "xz"), y, "joint")
+    result = g.mul(stages, joint, "result")
+    scores = g.stop_gradient(result, "stop")
+    values = {s: torch.ones(1, 2, 2, 1, 1, 2), y: torch.zeros(1, 2, 2, 1, 3, 2), z: torch.ones(1, 2, 2, 4, 3, 2)}
+    for op in g.ops:
+        values[op.output] = of(op).run(op, [values[t] for t in op.inputs], None, None)
+    assert torch.isnan(values[scores]).sum() == 48
+    assert entry_floor(scores) is None and entry_floor(scores, "float32") is None
+    v = g.input("v", (n, d), encoding="dense")
+    v.layout = ("batch", 2, 2, 4, 3, n, d)
+    o = g.route(scores, g.zero(v), n, ONE, "route", eps=1., top_base_size=1)
+    assert not scalar.divisor(o.producer, of(o.producer).defn(o.producer), [False, True])
+    copies = g.expand(o, (d, f), "copies", new=(1,))
+    second = g.route(o, copies, d, d, "second", normalize=False)
+    g.loss(second)
+    assert solve.resolve_assumptions(g, Assumptions(depth_tied=())).init_coherent == ((second, (AVERAGED,)),)

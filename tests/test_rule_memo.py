@@ -979,3 +979,32 @@ def test_a_floor_sweep_reuses_each_odd_product_prefix(monkeypatch):
         assert p.producer.inputs in visits and len(visits) == len(set(visits))
         p.producer.inputs = x, p.producer.inputs[0]
         assert entry_floor(p) == "nonnegative"
+
+
+def test_a_floor_sweep_reuses_a_shared_multileaf_product(monkeypatch):
+    """Every arm has an odd factor, but they share one checked product rather than one expansion per arm."""
+    from tensor_engine.defn import memo, scalar
+    from tensor_engine.primitives.base import entry_floor
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    xs = [g.input(f"x{i}", d, encoding="dense") for i in range(8)]
+    p = xs[0]
+    for i, x in enumerate(xs[1:]):
+        p = g.mul(p, x, f"p{i}")
+    arms = [g.mul(p, x, f"a{i}") for i, x in enumerate(xs)]
+    total = arms[0]
+    for i, arm in enumerate(arms[1:]):
+        total = g.add(total, arm, f"sum{i}")
+    merge = scalar._merge
+    visits = []
+
+    def counted(ports, known):
+        visits.append(tuple(t for t, _ in ports))
+        return merge(ports, known)
+
+    monkeypatch.setattr(scalar, "_merge", counted)
+    with memo.scope():
+        assert entry_floor(total) is None
+        assert p.producer.inputs in visits and len(visits) == len(set(visits))
+        assert entry_floor(g.mul(p, p, "square")) == "nonnegative"
