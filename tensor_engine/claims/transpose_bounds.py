@@ -344,8 +344,8 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
     name="per_token_step0_backward",
     used_by=("backward_scale._per_token: a Gaussian source used once whose downstream `separable.separable` finds "
              "token-separable reads at the CLT exponent at init per token, eps = `evaluate` at the base build's n_in, "
-             "n_out, per-step Q and delta, bounded within the monomial envelope while ln(3Q / delta) / fan does not grow "
-             "along any family axis (refused at eps >= 1), band(1, aspect) in the width limit, "
+             "n_out, per-step Q and delta, bounded within the monomial envelope where ln(3Q / delta) / fan is "
+             "at most its base value (refused at eps >= 1), band(1, aspect) in the width limit, "
              "PRODUCT_SCALE_COEFFICIENT"),
     statement=("The per-token step-0 backward band of a Gaussian weight used once (Lean "
                "`TransposeBounds.per_token_band`): W0 an n_out x n_in table of iid N(0, 1) entries "

@@ -870,7 +870,7 @@ PRODUCT_SCALE_COEFFICIENT = Stated(
     "causal products with Q queries per orientation fixed "
     "along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within `backward_scale.band`, or at init "
     "per token for a source used once whose downstream is token-separable into per-entry loss laws, ln(3Q / delta) / "
-    "fan nonincreasing along every family axis and eps < 1 within the declared monomial envelope "
+    "fan at most its base value and eps < 1 within the declared monomial envelope "
     "(`step-zero token pullback`), within band(1, aspect) in the width limit "
     "(claims.PER_TOKEN_STEP0_BACKWARD, in Lean; the trained budget's Q is unchanged): Q is the base build's per-step "
     "count, a batch transfer at fixed width is not checked (eps grows like sqrt(log B / d*)). In training that Q "

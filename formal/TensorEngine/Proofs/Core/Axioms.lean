@@ -800,6 +800,9 @@ end TensorEngine.Core.Ties
 namespace TensorEngine.Core.Separable
 
 #print axioms of_certifies
+#print axioms ownInputs_iff
+#print axioms batch_certifies
+#print axioms batch_agrees
 #print axioms step_agrees
 #print axioms run_agrees
 #print axioms chain_witness

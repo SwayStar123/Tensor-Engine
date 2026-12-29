@@ -151,6 +151,7 @@ def proved : List (String × List String) :=
    ("spectral-token", ["TensorEngine.Core.Cert.Spectral.tokenReply_sound"]),
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
+   ("separable.all", ["TensorEngine.Core.Separable.batch_agrees", "TensorEngine.Core.Separable.ownInputs_iff"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moments", ["TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
      "TensorEngine.Core.Cert.moment_sound_norm"]),
@@ -236,6 +237,7 @@ def query (request : String) : Except String String :=
     | some "ties" => TiesApi.run.run' tokens
     | some "premise" => Premises.run.run' tokens.tail
     | some "copies" => Copy.run.run' tokens.tail
+    | some "separable.all" => SeparableApi.runAll.run' tokens.tail
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail

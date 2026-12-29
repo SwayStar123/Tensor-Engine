@@ -140,19 +140,21 @@ def _queries(ops, geometry, per_step: int | None, snapshots: int | None, read: s
     return per_step * snapshots
 
 
-def _per_token(graph, ops, training: bool, tokens: int | None, axes) -> tuple[float, float] | str:
-    """(the base build's eps, `PER_TOKEN_STEP0_BACKWARD.evaluate`; `_family_eps`, its bound within the declared
-    monomial envelope) where the source's backward at init (not ``training``) is inside the claim's hypotheses, else why not: its
-    Gaussian draw read through products (`_refusal`), one use, not depth-tied or detached, reading each token's input
-    alone through the whole matrix (no prefix, no group, its input at its own token), every loss boundary's law a
-    declared per-entry law (`objectives.LAWS`: a supplied cotangent law sees the whole boundary; all boundaries, not
-    only those reached), ln(3Q / delta) over each fan nonincreasing along every family axis (`_outgrown`), the family
-    eps < 1 at the base build's ``tokens`` per step (its batch's: a batch transfer at fixed width is not checked), and
-    a token-separable downstream (`separable.separable`)."""
-    from . import core
+def _loss_refusal(graph) -> str | None:
     from .objectives import LAWS
+    for t in graph.loss_inputs:
+        if (law := graph.objectives[t].law) not in LAWS:
+            return (f"loss {t.name}'s objective law is "
+                    f"{'undeclared' if law is None else 'a supplied cotangent law, which can mix tokens'}")
+    return None
+
+
+def _per_token(batch, loss_refusal, ops, training: bool, tokens: int | None, axes) -> tuple[float, float] | str:
+    """Initial use only. Check the quantitative family before the public
+    index-map oracle. Strict replay separately checks the bound valued terms."""
+    from . import core
+    from .param_geometry import sequence_uses
     from .primitives.linear import use_axes
-    from .separable import own, separable
     if training:
         return "its band holds at init only"
     if "any_token_count" not in PER_TOKEN_STEP0_BACKWARD.facts:
@@ -170,30 +172,28 @@ def _per_token(graph, ops, training: bool, tokens: int | None, axes) -> tuple[fl
         return "its use keeps a prefix of its input, read by several output entries"
     if not core.available():
         return "the verified core is unavailable, so token separability is not decided"
-    if not all(own(op)):
-        return "its use reads its input off its own token"
-    for t in graph.loss_inputs:
-        if (law := graph.objectives[t].law) not in LAWS:
-            return (f"loss {t.name}'s objective law is "
-                    f"{'undeclared' if law is None else 'a supplied cotangent law, which can mix tokens'}")
+    if loss_refusal is not None:
+        return loss_refusal
     if not tokens:
         return "its tokens per step at the base build are unknown"
     (k, out), (d, inp) = oriented(op, True)
     delta = PER_TOKEN_STEP0_BACKWARD.value("delta")
     u = per_token_u(tokens, delta)
-    if not separable(graph, op.output.name):
-        return "an op downstream reads a tensor it reaches off its own token (`separable.separable`)"
-    from .param_geometry import sequence_uses
-    family = _family_eps(u, d, k)
     if not core.token_band(*_sides(op, True), tokens, sequence_uses(op), axes):
         # Explain a refusal; the floating-point figures never grant a band.
         if (why := _outgrown(op, u, out, inp)) is not None:
             return why
+        family = _family_eps(u, d, k)
         if family >= 1:
             return (f"eps = {family:.2f} >= 1 from the base build up (n_in = {d}, Q = {tokens}): the band bounds "
                     "nothing there")
         return "the token band lacks a certified margin or growing fans on every scaling ray"
-    return float(PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=d, n_out=k, tokens=tokens, delta=delta)), family
+    inputs, downstream = batch.flags
+    if not inputs[op.output.name]:
+        return "its use reads its input off its own token"
+    if not downstream[op.output.name]:
+        return "an op downstream reads a tensor it reaches off its own token (`separable.separable`)"
+    return float(PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=d, n_out=k, tokens=tokens, delta=delta)), _family_eps(u, d, k)
 
 
 def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
@@ -268,7 +268,7 @@ def _token_band(name: str, aspect: float, tokens: int | None, failed: str,
     low, high = band(1, aspect)
     return Budget(True, f"{name}: used once, no op downstream mixes tokens: per token, eps ≈ {family:.3f} within "
                         f"the declared monomial envelope (Q = {tokens}, base eps {base:.3f}; ln(3Q / delta) / fan "
-                        "nonincreasing along the family), within [1 - eps, (1 + eps)(1 + rho)] of the CLT size "
+                        "at most its base value inside the envelope), within [1 - eps, (1 + eps)(1 + rho)] of the CLT size "
                         "(rho = this build's fan-out / fan-in) and about "
                         f"[10^{low:.2f}, 10^{high:.2f}] in the width limit; Q at the base build's "
                         "batch: a batch transfer at fixed width is not checked, eps grows like sqrt(log B / d*) "
@@ -291,6 +291,7 @@ def budgets(graph, assumptions, *, solve_axes=frozenset()) -> dict[str, Budget]:
 
 def _budgets(graph, snapshots, reads, training, solve_axes) -> dict[str, Budget]:
     from .param_geometry import param_geometry, step_count
+    from .separable import Batch
     from .primitives import of
     from .provenance import zero_at_init
     uses: dict[str, list] = {}
@@ -312,6 +313,7 @@ def _budgets(graph, snapshots, reads, training, solve_axes) -> dict[str, Budget]
             return reads.get(name)
         return "no optimizer, so its step's reads are not known" if training and graph.params[name].trainable else None
     axes = sorted(graph.scaling_axes | solve_axes)
+    batch, loss_refusal = Batch(graph), _loss_refusal(graph) if not training else None
     out = {}
     for name, ops in sources.items():
         if (why := _refusal(ops[0].param, ops)) is not None:
@@ -326,7 +328,7 @@ def _budgets(graph, snapshots, reads, training, solve_axes) -> dict[str, Budget]
             out.update({op.output.name: Budget(False, str(error)) for op in ops})
             continue
         queries = _queries(ops, geometry[name], per_step, snapshots, read(name), graph.params[name].depth_tied)
-        per_token = partial(_per_token, graph, ops, training, per_step, axes)
+        per_token = partial(_per_token, batch, loss_refusal, ops, training, per_step, axes)
         out.update({op.output.name: (Budget(False, f"{name}: its fans at the base build are unknown")
                                      if oriented(op, True) is None else
                                      _budget(op, axes, queries, per_step, per_token))
@@ -335,7 +337,7 @@ def _budgets(graph, snapshots, reads, training, solve_axes) -> dict[str, Budget]
 
 
 def reading(regime: Stated, use: str | None, certified: dict[str, Budget]) -> Stated:
-    """What the backward of ``use`` reading ``regime`` states: the coefficient alone where it certifies it."""
+    """What the backward of ``use`` reading ``regime`` states: the coefficient at a certified use, alongside its route premises."""
     if regime in REGIMES.values() and use in certified and certified[use].certified:
         return PRODUCT_SCALE_COEFFICIENT
     return regime
@@ -358,10 +360,5 @@ def records(graph, assumptions, *, solve_axes=frozenset()) -> tuple[tuple[Decide
                                              if use in read and b.certified == certified)):
                 tail = " (Gaussian draws; `init_law.stated` restates the regime under another law)" if certified else ""
                 out.append(Decided(regime.name, outcome, "; ".join(reasons) + tail, at=swapped if certified else ()))
-    premises = {use: b.premises for bgt in found.values() for use, b in bgt.items() if b.premises}
+    premises = {use: b.premises for bgt in found.values() for use, b in bgt.items() if use in read and b.premises}
     return tuple(out), premises
-
-
-def decided(graph, assumptions, *, solve_axes=frozenset()) -> tuple[Decided, ...]:
-    """The decision records, without the per-use premises."""
-    return records(graph, assumptions, solve_axes=solve_axes)[0]
