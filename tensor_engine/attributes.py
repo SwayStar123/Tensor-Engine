@@ -6,7 +6,7 @@ from .defn.memo import invalidate, read
 
 def _owned(x):
     if isinstance(x, np.ndarray) and not x.ndim:
-        return x[()]  # snapshot the scalar, preserving a masked entry
+        return np.ma.masked if np.ma.is_masked(x) else _owned(x[()])
     if type(x) is dict:
         return _Nested(x)
     if type(x) is list:

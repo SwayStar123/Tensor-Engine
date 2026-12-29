@@ -971,10 +971,10 @@ PRIMITIVES = {
                                          "short logits", "short D"))
     ], DerivationError),
     "tensor_engine._scalar:real_literal": guards(_live_transport, (), [
-        (f, "mixing.eps") for f in ("eps", "null eps", "infinite eps")
+        ("iters", "iteration count"), *((f, "mixing.eps") for f in ("eps", "null eps", "infinite eps"))
     ], DerivationError),
     "tensor_engine.primitives.sinkhorn:Sinkhorn.defn": guards(_live_transport, (), [
-        ("iters", "iteration count"), ("vector logits", "matrix input")
+        ("vector logits", "matrix input")
     ], DerivationError),
     "tensor_engine.primitives.stream:Stream.defn": guards(_live_transport, (), [
         (f, "stream start") for f in ("start depth", "extra start operand")

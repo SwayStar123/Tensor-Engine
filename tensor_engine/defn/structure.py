@@ -58,11 +58,10 @@ def projected_affine(tensor):
         if (scaled := bounds.spine(out)) and not scaled[-1]:
             i, *_ = scaled
         elif _is(out, "add", "sub"):
-            x = next((x for x, b in (out.args, out.args[::-1]) if isinstance(x, Input)
+            i = next((x.index for x, b in (out.args, out.args[::-1]) if isinstance(x, Input)
                       and (isinstance(b, (Param, Const, Buf)) or slots.read(op, out).adds)), None)
-            if x is None:
+            if i is None:
                 break
-            i = x.index
         else:
             sources[tensor] = _projected_state(op, out)
             break
@@ -76,8 +75,7 @@ def _projected_state(op, out):
     from ..errors import DerivationError
     from ..primitives import of
     from . import laws, scalar, term
-    matrix = laws.matrix(op, out)
-    if not matrix or not matrix.whole(op):
+    if not (matrix := laws.matrix(op, out)) or not matrix.whole(op):
         return None
     use = parameter(out)
     x = use.source

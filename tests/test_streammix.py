@@ -184,23 +184,43 @@ def test_bound_schedule_is_required_even_for_the_forward_rule():
 
 
 def test_regularizer_preserves_the_represented_value_across_spellings():
+    from types import SimpleNamespace
     from tensor_engine.defn import alternating, memo
 
     g = Graph()
     n = g.dim("n", base_size=2)
     op = g.sinkhorn(g.input("x", (n, n), encoding="dense"), n, n, "B", iters=2, eps=0.).producer
-    tiny = np.nextafter(np.longdouble(0), np.longdouble(1))
+    ctx = SimpleNamespace(numeric=lambda op, key: op.attrs[key])
+    logits = torch.tensor([[0.5, 0.1], [-1., 0.4]], dtype=torch.float64)
     with memo.scope():
         zero = np.array(0.)
-        op.attrs["eps"] = zero
+        nested = np.empty((), dtype=object)
+        nested[()] = zero
+        op.attrs["eps"] = nested
         assert of(op).fixed_sums(op) == {0}
-        zero[()] = np.nan
-        assert op.attrs["eps"] == 0. and of(op).fixed_sums(op) == {0}
-        for eps, exact in [(np.int32(0), 0), (np.array(0.5), Fraction(1, 2)), (Fraction(1, 3), Fraction(1, 3)),
-                           (tiny, Fraction(*tiny.as_integer_ratio()))]:
+        for change in (1., np.nan):
+            zero[()] = change
+            assert op.attrs["eps"] == 0. and of(op).fixed_sums(op) == {0}
+            assert torch.equal(of(op).run(op, [logits], None, ctx), sinkhorn(logits, 2, 0.))
+        for eps, exact in [(np.int32(0), 0), (np.array(0.5), Fraction(1, 2)), (Fraction(1, 3), Fraction(1, 3))]:
             op.attrs["eps"] = eps
             p = alternating.read(of(op), op)
             assert p.eps == exact and p.fixed == (exact == 0)
+            assert torch.equal(of(op).run(op, [logits], None, ctx), sinkhorn(logits, 2, float(exact)))
+
+
+@pytest.mark.parametrize("eps", [Fraction(1, 2**1100), 2**1100], ids=["underflow", "overflow"])
+def test_unrepresentable_schedule_refuses_before_checking_or_executing(eps):
+    from types import SimpleNamespace
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    op = g.sinkhorn(g.input("x", (n, n), encoding="dense"), n, n, "B", iters=2).producer
+    op.attrs["eps"] = eps
+    with pytest.raises(DerivationError, match="B.*eps"):
+        of(op).fixed_sums(op)
+    with pytest.raises(DerivationError, match="B.*eps"):
+        of(op).run(op, [torch.zeros(2, 2)], None, SimpleNamespace(numeric=lambda op, k: op.attrs[k]))
 
 
 def test_duplicate_affine_operand_refuses_at_the_owner():
@@ -1460,4 +1480,6 @@ def test_rejected_matrix_does_not_consume_the_output_name():
     with pytest.raises(DerivationError, match="trailing axes"):
         g.sinkhorn(bad, n, m, "p")
     ok = g.input("ok", (n, n), encoding="dense")
+    with pytest.raises(DerivationError, match="iteration count"):
+        g.sinkhorn(ok, n, n, "p", iters=0)
     assert g.sinkhorn(ok, n, n, "p") is g.tensors["p"]

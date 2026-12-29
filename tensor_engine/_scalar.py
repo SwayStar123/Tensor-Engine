@@ -1,9 +1,10 @@
 """Scalar normalization at numeric domain boundaries."""
 
 from fractions import Fraction
-from math import isfinite
+from math import isfinite, ulp
 from numbers import Integral, Rational, Real
 from operator import index
+from sys import float_info
 
 import numpy as np
 
@@ -56,7 +57,8 @@ def real_literal(value, where, *, table=False):
     if isinstance(value, np.generic) and type(value) is value.dtype.type and value.dtype.kind in "biuf":
         value = value.item()
         if isinstance(value, np.floating) and np.isfinite(value):
-            return exact_ratio(value)
-    if type(value) in (int, bool, Fraction) or type(value) is float and isfinite(value):
+            value = exact_ratio(value)
+    # Encoding domain only: nonzero magnitudes must fit the host argument to Torch.
+    if type(value) in (int, bool, Fraction, float) and (value == 0 or ulp(0.) <= abs(value) <= float_info.max):
         return value
-    raise DerivationError(f"{where}: expected a finite real literal, with no masked or missing entries")
+    raise DerivationError(f"{where}: expected a finite, representable real literal without masked entries")

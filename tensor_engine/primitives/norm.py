@@ -989,7 +989,7 @@ def _normalise(op, x, w, ctx, eps=None):
                 or order[-width:] != reduction.extents or x.dim() < width):
             raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {rank}, "
                              f"got {x.dim()}")
-    out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
+    out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=float(_eps(op, ctx)) if eps is None else eps,
                          kind=op.attrs["norm_kind"], clamp=op.attrs.get("clamp", False),
                          channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim()))
     gain = op.attrs.get("constant_gain")            # absent for a unit gain (`norm`): no multiply by 1

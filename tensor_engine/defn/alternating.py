@@ -118,11 +118,14 @@ def checked(op, out, copies, native):
             or len({a.dim.size for a in pair}) != 1):
         raise DerivationError(f"{op.output.name}: malformed alternating regularizer")
     rows, cols = pair
-    axes = feature_labels(op.output, out.labels)
-    row, col = axes.index(rows), axes.index(cols)
     eps = real_literal(op.attrs.get(binding.key), f"{op.output.name}.{binding.key}")
-    flags = f"{int(row in copies)} {int(col in copies)}"
-    reply = core.ask(f"alternating {binding.iters} {_number(eps)} {flags} {_wire(out, eps_node)}")
+    try:
+        axes = feature_labels(op.output, out.labels)
+        row, col = axes.index(rows), axes.index(cols)
+        flags = f"{int(row in copies)} {int(col in copies)}"
+        reply = core.ask(f"alternating {binding.iters} {_number(eps)} {flags} {_wire(out, eps_node)}")
+    except (ValueError, core.CoreError) as e:
+        raise DerivationError(f"{op.output.name}: cannot encode the alternating schedule: {e}") from e
     if reply == "_":
         raise DerivationError(f"{op.output.name}: invalid alternating schedule or negative epsilon")
     fixed, uniform = reply

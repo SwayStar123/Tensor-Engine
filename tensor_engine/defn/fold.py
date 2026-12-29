@@ -126,16 +126,13 @@ def product(mixing, axis, depth, state):
     if d is None or not (pair := added_input(d.out)):
         return None
     fixed, x = pair
-    if fixed.table is None and not fixed.labels:
-        return None  # a scalar shift is not a recorded matrix
+    if not (fixed.table or fixed.labels) or not 0 <= x.index < len(producer.inputs):
+        return None  # require both a matrix and its live summand
     if why := _not_identity(fixed, x, d.out, axis):
         name = fixed.table.name if fixed.table else None
         return f"adds fixed table {name!r}, which {why}"
-    if not 0 <= x.index < len(producer.inputs):
-        return None
     learned = producer.inputs[x.index]
-    source = producer.bound_source(x.index)
-    if source is None or learned.dims != mixing.dims:
+    if learned.dims != mixing.dims or (source := producer.bound_source(x.index)) is None:
         return None
     evidence = Summable(source)
     # Column sums are free: a mixing change acts on the stream's mean in full.
