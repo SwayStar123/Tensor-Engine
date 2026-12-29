@@ -2400,12 +2400,14 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
 
 ### Packed feature coordinates in the verified core
 
-`Core/NetsorTermCompile` uses one total width n, independent of dimension names. For fixed digits carried
-together with a width throughout an op, `compile_packed` transports `compile_sound` to extents k,d with
-k·d = n in either digit order, including input VJPs (`Proofs/Core/NetsorPack`). `compile_layout` composes
-these index changes throughout both passes. `compile_edge` gives agreement at the same packed index;
-using the same physical digit order on each edge remains a layout premise. This is the square master
-theorem on the whole row, not a result for unequal total widths or reductions within a block.
+`Core/NetsorTermCompile` requires one total row width B·m. The digit table checks positive declared
+radices by exact division, the remaining growing bases, and the same feature indices on every
+wire. Distinct undeclared widths or unresolved fixed digits refuse. A common symbolic growing
+base may stand for m. `compile_layout` constructs simultaneous layouts for the accepted program
+at every m > 0 and proves its forward rows, readout and summed input VJPs. This uses the trusted
+valued terms, dimensions and init laws, one example and one position. Only emitted certificates
+for compiled matrix programs request the Gaussian premise; the plain derivation does not. This
+is the square master theorem, not a result for unequal widths or within-block reductions.
 
 ### VarDim (task 56; `claims/vardim.py`)
 - **Proved in Lean:** `Blocks.CDC.netsor_master_vardim_commensurate` for scalar `JointPL` maps and moment-free inputs:

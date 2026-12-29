@@ -26,7 +26,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from . import core, measurable, overlap, primitives, rule_memo, rules, solve
-from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
+from .assumptions import GAUSSIAN_INIT_DRAWS, Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import reads, term
 from .defn.memo import term_for
@@ -405,7 +405,9 @@ def _decisions(d, lexes):
 
 
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
-    """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
+    """A certificate per final solve (`solver_certificates.capture`). The Gaussian substitution
+    is scoped to compiled matrix programs. The returned derivation lists the union of the
+    premises; each block states only what is offered on its own solve."""
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
@@ -419,6 +421,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
         ops = {id(op): i for i, op in enumerate(graph.ops)}
         out = []
+        program_law = False
         for k, lex in enumerate(lexes):
             build = log.builds[id(lex.rows)]
             cert = sc.certify(lex, f"solve{k}")
@@ -455,7 +458,16 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
                             for alternatives in cert.disjunctions]
             step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
             text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
-            out.append(Emitted(text, list(lex.variables), bound, solution))
+            block = Emitted(text, list(lex.variables), bound, solution)
+            if core.available():
+                # Ask about the exact bound block, including the proposed premise, not a shape proxy.
+                proposed = f"{text}\nstated {token(GAUSSIAN_INIT_DRAWS.name)}"
+                if core.ask("netsor-draws\n" + proposed) == "1":
+                    block = rebound(block, proposed.split("\n"))
+                    program_law = True
+            out.append(block)
+    if program_law:
+        derivation = replace(derivation, stated=(*derivation.stated, GAUSSIAN_INIT_DRAWS))
     return derivation, redual(out)
 
 

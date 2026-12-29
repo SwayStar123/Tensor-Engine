@@ -336,7 +336,7 @@ theorem Prog.wf_sound {p : Prog} (h : p.wf = true) : p.Wf := by
   · exact h
 
 theorem Prog.checkShape_ok {p : Prog} {c : Cert} {u : Unit} (h : p.checkShape c = .ok u) :
-    (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ compatible (featureFans c) = true := by
+    (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ Packing.fault c = none := by
   unfold Prog.checkShape at h
   simp only [bind, Except.bind, pure, Except.pure] at h
   split at h <;> try contradiction
@@ -345,13 +345,13 @@ theorem Prog.checkShape_ok {p : Prog} {c : Cert} {u : Unit} (h : p.checkShape c 
   rename_i hst
   split at h <;> try contradiction
   rename_i hfan
-  exact ⟨fun hp => by simpa [hp] using hsd, by simpa using hst, by simpa using hfan⟩
+  exact ⟨fun hp => by simpa [hp] using hsd, by simpa using hst, Option.eq_none_iff_forall_ne_some.mpr hfan⟩
 
 /-- What a compiled program passed: the initial checks and loss law, well-formedness, its own check (the passes read
     back from it alone give its rows, readout and base constant) and its shape checks. -/
 theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ (∃ x, lossLaw c = .ok x) ∧
-      (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ compatible (featureFans c) = true ∧ ∃ D f bw, widthAxis c = some D ∧
+      (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ Packing.fault c = none ∧ ∃ D f bw, widthAxis c = some D ∧
       passes (Entries.lookup p) c D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc

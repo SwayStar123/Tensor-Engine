@@ -370,7 +370,7 @@ end Split
 /-- The compiler's only way to pack a fixed label is a witnessed pair with a growing label. -/
 theorem packed_witness {t : Valued} {raw : ℕ → Option Ax} {f : ℕ}
     (hf : raw f = some .fixed) (hp : (axes t raw).read f = some .unit) :
-    ∃ w, f ≠ w ∧ paired t f w ∧ (axes t raw).read w = some .width := by
+    ∃ w, (companions t raw (occurrences t)).read f = some w ∧ paired t f w := by
   simp only [axes, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_range] at hp ⊢
   split at hp
   · rename_i hfl
@@ -378,7 +378,7 @@ theorem packed_witness {t : Valued} {raw : ℕ → Option Ax} {f : ℕ}
     split at hp
     · rename_i h
       simp only [Bool.and_eq_true, Option.any_eq_true, Option.isSome_iff_exists, beq_iff_eq] at h
-      obtain ⟨⟨_, hen⟩, w, -, ⟨hw, ⟨xs, hx⟩⟩, heq⟩ := h
+      obtain ⟨⟨_, hen⟩, w, hm, ⟨hw, ⟨xs, hx⟩⟩, heq⟩ := h
       have hwlt : w < t.term.labels.size := by
         have le : (occurrences t).size = t.term.labels.size := by
           unfold occurrences
@@ -397,9 +397,7 @@ theorem packed_witness {t : Valued} {raw : ℕ → Option Ax} {f : ℕ}
           rw [size, Array.size_replicate]
         rw [← le]
         exact (Array.getElem?_eq_some_iff.mp hx).1
-      refine ⟨w, fun he => by subst w; simp [hf] at hw, ⟨hen, ?_⟩, ?_⟩
-      swap
-      · cases hsize : (labelOf t.term w).extent <;> simp [hwlt, packedAxis, hw, hsize]
+      refine ⟨w, hm, hen, ?_⟩
       intro i ls hi
       let labels := fun i : ℕ × Bool => if i.2 then match t.nd i.1 with
         | .red _ over .. => over
@@ -458,6 +456,15 @@ theorem Relayout.input {t : Valued} {E F : Env ℝ} {P : Coord → Coord} (h : R
     simp only [Valued.labelsOf, hi, Node.labels] at hd hl
     simp only [Split.env, inLabels_eq hs.ev hm hi, s.args_map hd hl, Function.comp_apply, ih]
 
+/-- The factorisation preserves the actual cardinality of every tensor, including contractions. -/
+theorem Relayout.count {t : Valued} {E F : Env ℝ} {P : Coord → Coord} (h : Relayout t E F P)
+    {j : ℕ} (hj : j < t.term.nodes.size) :
+    Valued.count F.ext (t.labelsOf j) = Valued.count E.ext (t.labelsOf j) := by
+  induction h with
+  | refl => rfl
+  | split _ s hs ih =>
+    exact (s.count hs.fit (t.evaluable_node hs.ev hj).2.2 (hs.node hj).1).trans ih
+
 theorem Relayout.equations {t : Valued} {E F : Env ℝ} {P : Coord → Coord} (h : Relayout t E F P) :
     (∀ z, t.eval F z = t.eval E (P z)) ∧ ∀ (dy : Tensor ℝ) i z,
       t.vjpInput F (dy ∘ P) i ((inLabels t i).map z) =
@@ -467,5 +474,261 @@ theorem Relayout.equations {t : Valued} {E F : Env ℝ} {P : Coord → Coord} (h
   | @split F P _ s hs ih =>
     refine ⟨fun z => (hs.eval z).trans (ih.1 _), fun dy i z => ?_⟩
     exact (hs.vjp (dy ∘ P) i z).trans (ih.2 _ _ _)
+
+
+namespace Packing
+
+def Index.eval (i : ℕ) : Index → ℕ
+  | .zero => 0
+  | .row => i
+  | .div j k => j.eval i / k
+  | .mod j k => j.eval i % k
+
+def Spec.row (a : Spec) (i : ℕ) : Coord := fun l => if a.ax l = some Ax.width then i else 0
+
+/-- Execution of the digit table at multiple m. A unit cell's base is its entire extent;
+    a growing cell's base multiplies m. The selector invariant is shared by all wire uses. -/
+structure Realised (a : Spec) (m : ℕ) (E : Env ℝ) (v : Table) where
+  actual : Env ℝ
+  pack : Coord → Coord
+  expand : Coord → Coord
+  digits : Relayout a.t E actual pack
+  unit : ∀ l, a.ax l = some .unit → actual.ext l = (v.getD l default).base
+  width : ∀ l, a.ax l = some .width → actual.ext l = (v.getD l default).base * m
+  fresh : ∀ l, a.ax l = some .unit → (v.getD l default).index = .zero → ∀ z, expand z l = z l
+  inverse : ∀ z, (∀ l, a.ax l = some .unit → z l = 0) → pack (expand z) = z
+  selector : ∀ i l, expand (a.row i) l = Index.eval i (v.getD l default).index
+
+variable {a : Spec} {m : ℕ} {E : Env ℝ} {v : Table}
+
+private theorem put_cell {f w : ℕ} (hf : f < v.size) (hw : w < v.size) (k l : ℕ) :
+    (put v f w k).getD l default =
+      if w = l then ⟨(v.getD w default).base / k, .div (v.getD w default).index k⟩
+      else if f = l then ⟨k, .mod (v.getD w default).index k⟩ else v.getD l default := by
+  simp only [put, Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds, Array.size_setIfInBounds]
+  split_ifs <;> simp_all
+
+private theorem realise_put (R : Realised a m E v) (hev : a.t.evaluable)
+    {f w k : ℕ} (hf : f < v.size) (hw : w < v.size) (hax : a.ax f = some .unit)
+    (hwx : a.ax w = some .width) (hpair : paired a.t f w) (hnew : v.getD f default = ⟨1, .zero⟩)
+    (hd : (v.getD w default).base % k = 0) : Nonempty (Realised a m E (put v f w k)) := by
+  have ne : f ≠ w := fun eq => by rw [eq, hwx] at hax; contradiction
+  let s : Split := ⟨f, w, ne, k, (v.getD w default).base / k * m, true⟩
+  have fit : s.Fits R.actual.ext := by
+    refine ⟨?_, ?_⟩
+    · change R.actual.ext f = 1
+      rw [R.unit f hax, hnew]
+    · change R.actual.ext w = k * (_ * m)
+      rw [R.width w hwx, ← Nat.mul_assoc, Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hd)]
+  refine ⟨⟨s.env a.t R.actual, R.pack ∘ s.pack, s.unpack ∘ R.expand, .split R.digits s ⟨hev, hpair, fit⟩,
+    ?_, ?_, ?_, ?_, ?_⟩⟩
+  · intro l hl
+    have hlw : l ≠ w := fun eq => by rw [eq, hwx] at hl; contradiction
+    rw [put_cell hf hw]
+    by_cases h : l = f
+    · subst l
+      simp [s, Split.env, Split.ext, ne.symm]
+    simp [s, Split.env, Split.ext, h, Ne.symm h, hlw, hlw.symm, R.unit l hl]
+  · intro l hl
+    have hlf : l ≠ f := fun eq => by rw [eq, hax] at hl; contradiction
+    rw [put_cell hf hw]
+    by_cases h : l = w
+    · subst l
+      simp [s, Split.env, Split.ext, ne.symm]
+    simp [s, Split.env, Split.ext, h, Ne.symm h, hlf, hlf.symm, R.width l hl]
+  · intro l hl hzero z
+    rw [put_cell hf hw] at hzero
+    split at hzero <;> try contradiction
+    rename_i hw'
+    split at hzero <;> try contradiction
+    rename_i hf'
+    simp [s, Split.unpack, Ne.symm hf', Ne.symm hw', R.fresh l hl hzero]
+  · intro z hz
+    have hz' : R.expand z s.f = 0 := (R.fresh f hax (by rw [hnew]) z).trans (hz f hax)
+    simp only [Function.comp_apply, s.roundtrip _ hz', R.inverse z hz]
+  · intro i l
+    rw [put_cell hf hw]
+    by_cases hl : l = f
+    · subst l
+      simp [s, Split.unpack, ne.symm, Index.eval, R.selector]
+    by_cases hl' : l = w
+    · subst l
+      simp [s, Split.unpack, ne.symm, Index.eval, R.selector]
+    simp [s, Split.unpack, hl, Ne.symm hl, hl', Ne.symm hl', R.selector]
+
+theorem realise (hev : a.t.evaluable)
+    (hu : ∀ l, a.ax l = some .unit → E.ext l = 1)
+    (hw : ∀ l, a.ax l = some .width → E.ext l = a.total.base * m)
+    (valid : ∀ l, a.ax l ≠ none → l < a.t.term.labels.size)
+    (pair : ∀ f w, a.digit f → a.mate f = some w → paired a.t f w)
+    (hr : a.run = .ok v) : Nonempty (Realised a m E v) := by
+  have ini : Nonempty (Realised a m E a.initial) := by
+    refine ⟨⟨E, id, id, .refl, ?_, ?_, fun _ _ _ _ => rfl, fun _ _ => rfl, ?_⟩⟩
+    · intro l hl
+      have h := valid l (by simp [hl])
+      simp [Spec.initial, Array.getD_eq_getD_getElem?, h, hl, hu l hl]
+    · intro l hl
+      have h := valid l (by simp [hl])
+      simp [Spec.initial, Array.getD_eq_getD_getElem?, h, hl, hw l hl]
+    · intro i l
+      simp only [Spec.initial, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_range]
+      split
+      · simp [Spec.row]
+        split <;> simp [Index.eval]
+      · rename_i hl
+        have hn : a.ax l = none := Classical.byContradiction fun h => hl (valid l h)
+        simp [Spec.row, hn]
+        rfl
+  suffices ∀ (ls : List ℕ) (u : Table), Nonempty (Realised a m E u) →
+      ls.foldlM a.step u = .ok v → Nonempty (Realised a m E v) from
+    this _ _ ini hr
+  intro ls
+  induction ls with
+  | nil =>
+    intro u h ht
+    simp only [List.foldlM_nil, pure_ok_iff] at ht
+    exact ht ▸ h
+  | cons f ls ih =>
+    rintro u ⟨R⟩ h
+    rw [List.foldlM_cons, Time.bind_ok] at h
+    obtain ⟨v', hs, ht⟩ := h
+    apply ih v' _ ht
+    unfold Spec.step at hs
+    dsimp only at hs
+    split at hs
+    · simp only [pure_ok_iff] at hs
+      exact hs ▸ ⟨R⟩
+    rename_i hf
+    have hf' : a.digit f := by simpa using hf
+    have hax : a.ax f = some .unit := by
+      simp only [Spec.digit, Bool.and_eq_true, beq_iff_eq] at hf'
+      exact hf'.2
+    split at hs <;> try refuse hs
+    rename_i w hm
+    split at hs
+    · refuse hs
+    split at hs
+    · refuse hs
+    rename_i h1
+    split at hs
+    · refuse hs
+    rename_i h2
+    simp only [Bool.not_eq_true, Bool.not_eq_false', Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h1
+    simp only [bne_iff_ne, not_not] at h2
+    simp only [pure_ok_iff] at hs
+    subst v'
+    exact realise_put R hev h1.1.1.1 h1.1.1.2 hax h1.1.2 (pair f w hf' hm) h1.2 h2
+
+/-- A common symbol (if any), integer divisibility at every split, and agreement
+    of ordered feature slots at each occurrence of a wire. -/
+structure Checked (g : Cert.GOp) (a : Spec) (v : Table) (signature : String → List Cell) : Prop where
+  run : a.run = .ok v
+  fits : ∀ l < a.t.term.labels.size, a.fault v l = none
+  same : ∀ p ∈ ports g a v, p.shape = signature p.key
+
+private theorem signatures {ps : List Port} (hc : coherent ps) :
+    ∃ S : String → List Cell, ∀ p ∈ ps, p.shape = S p.key := by
+  let n := ps.length
+  let tab := buckets Port.key n ps
+  let first := fun k => (tab[bucket n k]?.getD []).find? (·.key == k)
+  refine ⟨fun k => ((first k).map Port.shape).getD [], fun p hp => ?_⟩
+  have hh : (first p.key).any (fun y => decide (p.shape = y.shape)) = true :=
+    List.all_eq_true.mp hc p hp
+  obtain ⟨q, hq, he⟩ := Option.any_eq_true _ _ |>.mp hh
+  simpa [hq] using of_decide_eq_true he
+
+theorem checked {c : Cert.Cert} (h : fault c = none) :
+    0 < (total c).base ∧ ∃ S : String → List Cell, ∀ g ∈ c.ops, ∀ t, termOf g = some t →
+      ∃ v, Checked g (spec c (total c) g t) v S := by
+  unfold fault at h
+  dsimp only at h
+  split at h
+  · contradiction
+  rename_i hpos
+  refine ⟨Nat.pos_of_ne_zero (by simpa using hpos), ?_⟩
+  let rs := c.ops.map (inspectOp c (total c))
+  change (rs.findSome? Prod.fst <|> if coherent (rs.flatMap Prod.snd) then none else some _) = none at h
+  cases hr : rs.findSome? Prod.fst with
+  | some _ => simp [hr] at h
+  | none =>
+    have hc : coherent (rs.flatMap Prod.snd) := by
+      by_contra he
+      simp [hr, he] at h
+    obtain ⟨S, hs⟩ := signatures hc
+    refine ⟨S, fun g hg t ht => ?_⟩
+    let a := spec c (total c) g t
+    have hm : inspect g a ∈ rs := by
+      have he : inspectOp c (total c) g = inspect g a := by simp [inspectOp, ht, a]
+      rw [← he]
+      exact List.mem_map_of_mem hg
+    have hn : (inspect g a).1 = none := List.findSome?_eq_none_iff.mp hr _ hm
+    cases hv : a.run with
+    | error _ => simp [inspect, hv] at hn
+    | ok v =>
+      refine ⟨v, hv, ?_, ?_⟩
+      · simp only [inspect, hv] at hn
+        exact fun l hl => List.findSome?_eq_none_iff.mp hn _ (List.mem_range.mpr hl)
+      · intro p hp
+        exact hs p (List.mem_flatMap.mpr ⟨inspect g a, hm, by simpa [inspect, hv] using hp⟩)
+
+namespace Checked
+
+variable {g : Cert.GOp} {S : String → List Cell} (h : Checked g a v S)
+include h
+
+theorem size_width {l : ℕ} (hl : l < a.t.term.labels.size) (hw : a.ax l = some .width) :
+    ∃ d, (labelOf a.t.term l).extent = .dim d ∧
+      a.total.symbol = (if (labelOf a.t.term l).base == 0 then some d else none) ∧
+      (v.getD l default).base = (labelOf a.t.term l).base.max 1 ∧
+      S ("d" ++ d) = [⟨(v.getD l default).base, .zero⟩] := by
+  have ok := h.fits l hl
+  simp only [Spec.fault, hw, beq_self_eq_true, ite_true] at ok
+  split at ok
+  · rename_i d hd
+    generalize hu : (if (labelOf a.t.term l).base == 0 then some d else none) = sym at ok ⊢
+    split at ok
+    · contradiction
+    rename_i hsym
+    split at ok
+    · contradiction
+    rename_i hbase
+    refine ⟨d, hd, by simpa [← hu] using hsym, by simpa using hbase, ?_⟩
+    · symm
+      apply h.same ⟨"d" ++ d, [⟨(v.getD l default).base, .zero⟩]⟩
+      unfold ports
+      apply List.mem_append_right
+      exact List.mem_filterMap.mpr ⟨l, List.mem_range.mpr hl, by simp [hw, hd]⟩
+  · contradiction
+
+theorem size_digit {l : ℕ} (hl : l < a.t.term.labels.size) (hf : a.digit l) :
+    0 < (labelOf a.t.term l).base ∧ (v.getD l default).base = (labelOf a.t.term l).base ∧
+    ∀ d, (labelOf a.t.term l).extent = .dim d → S ("d" ++ d) = [⟨(v.getD l default).base, .zero⟩] := by
+  have hu := hf
+  simp only [Spec.digit, Bool.and_eq_true, beq_iff_eq] at hu
+  have ok := h.fits l hl
+  simp only [Spec.fault, hu.2, hf, ite_true] at ok
+  simp at ok
+  refine ⟨Nat.pos_of_ne_zero ok.1, by simpa using ok.2, fun d hd => ?_⟩
+  symm
+  apply h.same ⟨"d" ++ d, [⟨(v.getD l default).base, .zero⟩]⟩
+  unfold ports
+  apply List.mem_append_right
+  exact List.mem_filterMap.mpr ⟨l, List.mem_range.mpr hl, by simp [hf, hd]⟩
+
+theorem output :
+    shape a.t v (a.t.labelsOf a.t.term.root) = S ("o" ++ g.out) :=
+  h.same ⟨_, _⟩ (List.mem_append_left _ List.mem_cons_self)
+
+theorem input {k j : ℕ} {u : String} {ls : List ℕ}
+    (hj : j < a.t.term.nodes.size) (hi : a.t.nd j = .input k ls) (hk : g.ins[k]? = some u) :
+    shape a.t v ls = S ("o" ++ u) := by
+  apply h.same ⟨"o" ++ u, shape a.t v ls⟩
+  unfold ports
+  exact List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_filterMap.mpr
+    ⟨j, List.mem_range.mpr hj, by simp [hi, hk]⟩))
+
+end Checked
+
+end Packing
 
 end TensorEngine.Core.Netsor

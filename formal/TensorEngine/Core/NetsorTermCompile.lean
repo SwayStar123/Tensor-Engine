@@ -34,15 +34,9 @@ inductive Ax
   | unit | width | fixed
 deriving DecidableEq, Repr
 
-/-- Directions in which a single example, position and fixed computation graph are not a width limit. -/
-def nonWidth (c : Cert) : Option String :=
-  c.weights.findSome? fun (a, r) =>
-    if r != 0 && ["seq", "positions", "depth", "experts"].contains a then some a else none
-
 /-- A common width exists if a feature grows exactly as the solve axis. Dimension names do not identify
     coordinates: the term's label indices do. -/
 def widthAxis (c : Cert) : Option String :=
-  if (nonWidth c).isSome then none else
   c.ops.findSome? fun g => (termOf g).bind fun t =>
     ((List.range t.term.labels.size).zip (labelSizes g)).findSome? fun (l, e) =>
       let lab := labelOf t.term l
@@ -418,7 +412,8 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
     | Option.none, _, some f =>
       if k == 0 && Lookup.selects (produced C.c) C.g.ins C.g.encs then pure (.sel f)
       else throw s!"{C.g.out}: a dense fixed fan-in input"
-    | _, _, _ => throw (if ls.any (C.ax · == some .width) && ls.any (C.ax · == some .fixed)
+    | _, _, _ => throw (if ls.any (C.ax · == some .width) &&
+          ls.any (fun l => (roles C.c C.g C.c.axis C.t).getD l none == some Ax.fixed)
         then s!"{C.g.out}: input {u} needs a law for separately observed fixed digits"
         else s!"{C.g.out}: input {u} is no compiled row")
   | .leaf _ => match C.t.val n with
@@ -961,46 +956,152 @@ def Prog.stepsAll (c : Cert) (p : Prog)
     | some q, [t] => p.steps g q t has
     | _, _ => true
 
-/-- A feature dimension's fixed companions and the total fan size when declared (zero otherwise). -/
-structure Fan where
-  dim : String
-  digits : List Size
+namespace Packing
+
+/-- A common total B*m. If the growing base is not declared, m stands for that
+    particular dimension, not any other dimension with the same exponent. -/
+structure Total where
   base : Nat
+  symbol : Option String
 
-def featureFans (c : Cert) : List Fan :=
-  c.ops.flatMap fun g => (termOf g).toList.flatMap fun t =>
-    let raw := roles c g c.axis t
-    let ax := (axes t (raw.getD · none)).read
-    t.term.nodes.toList.filterMap fun node => do
-      let ls := node.labels
-      let [w] := ls.filter (raw.getD · none == some .width) | none
-      let .dim d := (labelOf t.term w).extent | none
-      let fs := ls.filter fun l => raw.getD l none == some .fixed && ax l == some .unit
-      let digits := fs.map fun l => (labelOf t.term l).extent
-      return ⟨d, digits, (w :: fs).foldl (fun n l => n * (labelOf t.term l).base) 1⟩
+/-- The first width row proposes a total. The check below verifies every label, including
+    any unknown digit that the proposal cannot account for. -/
+def total (c : Cert) : Total :=
+  (c.ops.findSome? fun g => (termOf g).bind fun t => do
+    let raw := roles c g ((widthAxis c).getD "") t
+    let ls := t.labelsOf t.term.root
+    let w ← ls.find? (raw.getD · none == some Ax.width)
+    let lab := labelOf t.term w
+    let .dim d := lab.extent | none
+    let k := ls.foldl (fun p l => if raw.getD l none == some Ax.fixed then
+      p * (labelOf t.term l).base else p) 1
+    return Total.mk (k * lab.base.max 1) (if lab.base == 0 then some d else none)).getD ⟨0, none⟩
 
-/-- Every occurrence of a growing dimension uses the same fixed digits, and declared totals
-    must agree. Symbolic extents are subject to the common-total premise of the square model. -/
-def compatible (xs : List Fan) : Bool :=
-  let n := xs.length
-  let tab := buckets Fan.dim n xs
-  let base := xs.find? (·.base != 0)
-  xs.all fun x =>
-    ((tab[bucket n x.dim]?.getD []).find? (·.dim == x.dim)).any (·.digits == x.digits) &&
-    (x.base == 0 || base.any (·.base == x.base))
+/-- A digit of a row index. Splits peel off the low digit; the other projection
+    keeps the quotient. The same index expressions must occur on both ends of a wire. -/
+inductive Index
+  | zero
+  | row
+  | div (src : Index) (k : Nat)
+  | mod (src : Index) (k : Nat)
+deriving DecidableEq, Inhabited
 
-def fanRefusal (xs : List Fan) : String :=
-  if (xs.find? (·.base != 0)).any fun x => xs.any fun y => y.base != 0 && x.base != y.base then
-    "unequal declared total widths need a rectangular program"
-  else "changing a width's fixed digits needs a layout conversion"
+structure Cell where
+  base : Nat
+  index : Index
+deriving DecidableEq, Inhabited
+
+abbrev Table := Array Cell
+
+structure Spec where
+  t : Valued
+  total : Total
+  raw : Nat → Option Ax
+  ax : Nat → Option Ax
+  mate : Nat → Option Nat
+
+def spec (c : Cert) (B : Total) (g : GOp) (t : Valued) : Spec :=
+  let raw := roles c g ((widthAxis c).getD "") t
+  ⟨t, B, (raw.getD · none), axOf c g ((widthAxis c).getD "") t,
+    (companions t (raw.getD · none) (occurrences t)).read⟩
+
+def Spec.initial (a : Spec) : Table :=
+  (Array.range a.t.term.labels.size).map fun l =>
+    if a.ax l == some .width then ⟨a.total.base, .row⟩ else ⟨1, .zero⟩
+
+def Spec.digit (a : Spec) (l : Nat) : Bool :=
+  a.raw l == some .fixed && a.ax l == some .unit
+
+def put (v : Table) (f w k : Nat) : Table :=
+  let src := v.getD w default
+  (v.setIfInBounds f ⟨k, .mod src.index k⟩).setIfInBounds w ⟨src.base / k, .div src.index k⟩
+
+/-- A successful division supplies one `Split` at every multiple of the base. -/
+def Spec.step (a : Spec) (v : Table) (f : Nat) : Except Refusal Table := do
+  if !a.digit f then return v
+  let some w := a.mate f | throw "a digit without a growing coordinate"
+  let lab := labelOf a.t.term f
+  let k := lab.base
+  if k == 0 then throw s!"undeclared fixed digit {repr lab.extent}: cannot determine a common width"
+  if !(f < v.size && w < v.size && a.ax w == some .width && decide (v.getD f default = ⟨1, .zero⟩)) then
+    throw "a digit does not split a fresh coordinate"
+  let b := (v.getD w default).base
+  if b % k != 0 then throw s!"fixed digit {k} does not divide the remaining width {b}"
+  return put v f w k
+
+def Spec.run (a : Spec) : Except Refusal Table :=
+  (List.range a.t.term.labels.size).foldlM a.step a.initial
+
+def Spec.fault (a : Spec) (v : Table) (l : Nat) : Option Refusal :=
+  let lab := labelOf a.t.term l
+  let b := (v.getD l default).base
+  if a.ax l == some .width then
+    match lab.extent with
+    | .dim d =>
+      if a.total.symbol != (if lab.base == 0 then some d else none) then
+        some s!"undeclared width cannot be equated to a different dimension ({d})"
+      else if b != lab.base.max 1 then
+        some s!"{d}: unequal total widths need a rectangular program"
+      else none
+    | _ => some "width without a dimension"
+  else if a.digit l then
+    if lab.base == 0 || b != lab.base then some s!"undeclared fixed digit {repr lab.extent}"
+    else none
+  else none
+
+/-- Each named wire has one ordered list of feature sizes and coordinate selectors.
+    Dimension entries also check repeated declarations of growing bases. -/
+structure Port where
+  key : String
+  shape : List Cell
+
+def shape (t : Valued) (v : Table) (ls : List Nat) : List Cell :=
+  (ls.filter fun l => (labelOf t.term l).sort == .feature).map (v.getD · default)
+
+def ports (g : GOp) (a : Spec) (v : Table) : List Port :=
+  let t := a.t
+  let output := Port.mk ("o" ++ g.out) (shape t v (t.labelsOf t.term.root))
+  let inputs := (List.range t.term.nodes.size).filterMap fun m => do
+    let .input k ls := t.nd m | none
+    let u ← g.ins[k]?
+    return Port.mk ("o" ++ u) (shape t v ls)
+  let dims := (List.range t.term.labels.size).filterMap fun l => do
+    guard (a.ax l == some .width || a.digit l)
+    let .dim d := (labelOf t.term l).extent | none
+    return Port.mk ("d" ++ d) [⟨(v.getD l default).base, .zero⟩]
+  output :: inputs ++ dims
+
+def inspect (g : GOp) (a : Spec) : Option Refusal × List Port :=
+  match a.run with
+  | .error msg => (some msg, [])
+  | .ok v => ((List.range a.t.term.labels.size).findSome? (a.fault v), ports g a v)
+
+def inspectOp (c : Cert) (B : Total) (g : GOp) : Option Refusal × List Port :=
+  match termOf g with
+  | none => (some "no valued term", [])
+  | some t => inspect g (spec c B g t)
+
+def coherent (ps : List Port) : Bool :=
+  let n := ps.length
+  let tab := buckets Port.key n ps
+  ps.all fun x =>
+    ((tab[bucket n x.key]?.getD []).find? (·.key == x.key)).any fun y => decide (x.shape = y.shape)
+
+def fault (c : Cert) : Option Refusal :=
+  let B := total c
+  if B.base == 0 then some "undeclared fixed digit in the common width" else
+  let rs := c.ops.map (inspectOp c B)
+  rs.findSome? Prod.fst <|>
+    if coherent (rs.flatMap Prod.snd) then none else some "inconsistent dimensions or edge coordinates"
+
+end Packing
 
 /-- A compiled program's shape checks: `Prog.shaped` where it is plain, and `Prog.stepsAll`. -/
 def Prog.checkShape (p : Prog) (c : Cert)
     (has : Instr → Bool := fun x => p.instrs.any fun i => decide (i = x)) : Except Refusal Unit := do
   if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
   if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
-  let xs := featureFans c
-  if !compatible xs then throw (fanRefusal xs)
+  if let some why := Packing.fault c then throw why
 
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
@@ -1009,7 +1110,7 @@ def compile (c : Cert) : Except Refusal Prog := do
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c
-  let some D := widthAxis c | throw ((nonWidth c).elim "no width label" fun a => s!"a non-width direction: {a}")
+  let some D := widthAxis c | throw "no width label"
   let ((f, bw), d) ← (passes Entries.build c D).run Draft.start
   let some (_, _, k, e) := f.readout | throw "no readout"
   let p := {d.prog with instrs := d.ins.toList, readout := e, scale := k, rows := termRows f bw}
@@ -1018,5 +1119,14 @@ def compile (c : Cert) : Except Refusal Prog := do
   if !p.wf then throw "an ill-formed program"
   p.checkShape c (Intern.contains names)
   pure p
+
+/-- State the optional Gaussian substitution only for a compiled solve with a matrix instruction. -/
+def needsDraws (c : Cert) : Bool :=
+  (compile c).toOption.any fun p => !p.mats.isEmpty
+
+theorem needsDraws_spec (c : Cert) :
+    needsDraws c = true ↔ ∃ p, compile c = .ok p ∧ p.mats ≠ [] := by
+  unfold needsDraws
+  cases compile c <;> simp [Except.toOption]
 
 end TensorEngine.Core.Netsor

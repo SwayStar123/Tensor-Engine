@@ -21,7 +21,7 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
-from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
+from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS
@@ -244,7 +244,9 @@ def test_an_ops_own_premise_is_stated_for_that_op_only():
         for s in measurable.stated(op, facts, derivation.assumptions):
             outs = {None} if s.whole else {certificate.token(op.output.name)}
             own.setdefault(certificate.token(s.name), set()).update(outs)
-    assert own and {None} in own.values()
+    assert own
+    law = certificate.token(assumptions.GAUSSIAN_INIT_DRAWS.name)
+    assert scoped.get(law) == ({None} if core.available() else None)
     for name, outs in own.items():
         assert scoped[name] == outs, name
     global_names = {certificate.token(s.name) for s in derivation.stated}
@@ -804,16 +806,17 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name not in report.stated
 
 
 @cache
 def _feedback_case(kind, gain):
     g = Graph()
-    n = g.dim("hidden", width=1)
+    n = g.dim("hidden", width=1, base_size=6)
     x = g.linear(g.input("x", g.dim("in")), n, "W_in")
     # Behind a zero-start bias the separate freshness check doesn't discharge W_h's premises.
     h = g.norm(g.linear(g.bias(x, "b"), n, "W_h"), "ln", kind=kind, gain=gain)
-    h = g.linear(h, g.dim("ff", width=1), "W_post")
+    h = g.linear(h, g.dim("ff", width=1, base_size=6), "W_post")
     g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
@@ -928,13 +931,13 @@ def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
 def test_a_projection_reads_one_whole_feature_row_in_both_passes(fixed_first):
     """The two sides need not name the same dimension. A fixed digit may be on either side of the growing one."""
     g = Graph()
-    d = g.dim("source", width=1, base_size=6 if fixed_first else None)
-    w = g.dim("target", width=1, base_size=2 if fixed_first else None)
-    f = g.dim("digit", base_size=3 if fixed_first else None)
+    d = g.dim("source", width=1, base_size=6)
+    w = g.dim("target", width=1, base_size=2)
+    f = g.dim("digit", base_size=3)
     shape = (f, w) if fixed_first else (w, f)
     x = g.bias(g.linear(g.input("x", g.dim("in")), d, "start"), "shift")
     y = g.linear(x, shape, "projection")
-    g.loss(g.linear(g.act(y, "relu"), g.dim("out"), "read"), CROSS_ENTROPY)
+    g.loss(g.linear(g.act(y, "relu", "gate"), g.dim("out"), "read"), CROSS_ENTROPY)
     derv, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
     assert derv.scales["projection"].sigma.get("width") == Fraction(-1, 2)
@@ -948,28 +951,106 @@ def test_a_projection_reads_one_whole_feature_row_in_both_passes(fixed_first):
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
     assert not unavailable.limit and _verdict(unavailable, "sigma[projection]") == certificate.UNAVAILABLE
+    if fixed_first:
+        # Project out the unit batch/position labels: digit 0 must not be used as an absent readout coordinate.
+        from tensor_engine.defn import reads, term
+        port = term.Input(term.features(shape), 0)
+        wire, labels = reads.valued(g.tensors["gate"].producer, term.Defn(term.co("relu", port)))
+        lines = _with_fields(e.text.splitlines(), "gate", vt=certificate.token(wire), vd="1;width:1")
+        assert labels[0].dim == f and lines != e.text.splitlines()
+        leading, = certificate.check([certificate.rebound(e, lines)])
+        assert leading.limit == report.limit
+        assert leading.verdicts[target] == "certified"
 
-    # Same projected sizes, but the direction also grows the number of positions.
-    mixed = certificate.rebound(e, ["axis ray seq:1,width:1" if line == "axis width" else line.replace("width:", "ray:")
-                                    for line in e.text.splitlines()])
-    refused, = certificate.check([mixed])
-    absent = ((), None, "a non-width direction: seq")
-    assert refused.limit == {"forward": absent, "backward": absent, "gradient": absent}
+
+def _rejected_program(g, why):
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    r, = certificate.check([e])
+    law = assumptions.GAUSSIAN_INIT_DRAWS
+    assert law not in d.stated and law.name not in r.stated
+    assert set(r.limit) == {"forward", "backward", "gradient"}
+    for rows, bound, reason in r.limit.values():
+        assert not rows and bound is None and why in reason, r.limit
+    assert all(law.name not in premises for _, premises in r.reads.values())
+    return e
+
+
+def _digit_projection(source, target, digit, *, seq=Mono(), share=False, partial=False, across=False):
+    g = Graph(seq=seq)
+    a = g.dim("a", width=1, base_size=source)
+    b = g.dim("b", width=1, base_size=target)
+    k = g.dim("k", base_size=digit)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), a, "start"), "shift")
+    y = g.linear(x, (k, b), "projection")
+    if share:
+        y = g.linear(y, (k, g.dim("c", width=1, base_size=3)), "other")
+    if partial:
+        y = g.norm(y, "partial", over=(b,), gain=False)
+    if across:
+        over = Reduction.of(g, (Count(g.counts.seq), k, b), "rms", ((1, 2, 3), 4))
+        y = g.norm(y, "rms", over=over, gain=False)
+    g.loss(g.linear(g.act(y, "relu"), g.dim("out"), "read"), CROSS_ENTROPY)
+    return g
 
 
 @needs_core
-def test_the_position_axis_is_not_a_feature_width():
-    e = plants._attention()
-    assert "axis seq" in e.text.splitlines()
-    report, = certificate.check([e])
-    absent = ((), None, "a non-width direction: seq")
-    assert report.limit == {"forward": absent, "backward": absent, "gradient": absent}
+@pytest.mark.parametrize("target,share", [(4, False), (2, True)])
+def test_undeclared_digit_does_not_hide_inconsistent_products(target, share):
+    """6 = 4k has no integral solution; 6 = 2k = 3k has no simultaneous solution."""
+    _rejected_program(_digit_projection(6, target, None, share=share), "undeclared fixed digit")
+
+
+@needs_core
+def test_the_core_compiles_past_a_norm_but_not_to_an_undeclared_different_width():
+    """Equal exponents alone would allow an execution with ff = 4d."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.norm(g.linear(g.input("x", g.dim("in")), d, "start"), "norm")
+    y = g.linear(x, g.dim("ff", width=1), "W_post")
+    g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
+    _rejected_program(g, "undeclared width")
+
+
+@needs_core
+def test_a_partial_reduction_observes_the_fixed_digit():
+    _rejected_program(_digit_projection(6, 2, 3, partial=True), "separately observed fixed digits")
+
+
+@needs_core
+@pytest.mark.parametrize("across", [False, True])
+def test_a_renamed_mixed_ray_cannot_pack_the_projection(across):
+    g = _digit_projection(6, 2, 3, seq=Mono.of(seq=1), across=across)
+    e = _rejected_program(g.along({"width": 1, "seq": 1}), "sequence")
+    assert "axis t" in e.text.splitlines()
+    if across:
+        assert " over=t:2 " in e.text
+
+
+@needs_core
+def test_two_packed_fans_and_several_fixed_digits_share_the_full_width():
+    g = Graph()
+    a = g.dim("a", width=1, base_size=12)
+    b = g.dim("b", width=1, base_size=2)
+    c = g.dim("c", width=1, base_size=4)
+    f = g.dim("f", base_size=2)
+    h = g.dim("h", base_size=3)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), a, "start"), "shift")
+    y = g.linear(x, (h, b, f), "projection")
+    v = g.linear(y, (c, h), "other")
+    g.loss(g.linear(g.act(v, "relu"), g.dim("out"), "read"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    r, = certificate.check([e])
+    assert r.limit["forward"] == (("projection", "other"), None, "")
+    assert r.limit["gradient"] == (("start", "shift", "projection", "other"), None, "")
+    assert d.scales["other"].sigma.get("width") == Fraction(-1, 2)
+    assert r.verdicts[Var("sigma", "other")] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in r.stated
 
 
 @needs_core
 @pytest.mark.parametrize("reuse,reason", [
-    (True, "changing a width's fixed digits needs a layout conversion"),
-    (False, "unequal declared total widths need a rectangular program"),
+    (True, "does not divide"),
+    (False, "unequal total widths need a rectangular program"),
 ])
 def test_the_square_tape_requires_consistent_dimensions_and_equal_total_widths(reuse, reason):
     g = Graph()
@@ -979,10 +1060,7 @@ def test_the_square_tape_requires_consistent_dimensions_and_equal_total_widths(r
     x = g.linear(g.input("x", g.dim("in")), d, "start")
     y = g.linear(x, (f, w), "wide")
     g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
-    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
-    report, = certificate.check([e])
-    absent = ((), None, reason)
-    assert report.limit == {"forward": absent, "backward": absent, "gradient": absent}
+    _rejected_program(g, reason)
 
 
 @cache
@@ -1666,6 +1744,11 @@ def test_without_the_core_nothing_is_certified():
     with mock.patch.object(core, "available", lambda: False):
         report, = certificate.check([emitted])
     assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
+    with mock.patch.object(core, "available", lambda: False):
+        plain, (block,) = certificate.emit(lambda: derive_for(_digit_projection(6, 2, 3), ADAM))
+    law = assumptions.GAUSSIAN_INIT_DRAWS
+    assert law not in plain.stated
+    assert f"stated {certificate.token(law.name)}" not in block.text.splitlines()
 
 
 def _zero_bias_residual() -> Graph:

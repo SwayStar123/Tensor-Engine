@@ -475,12 +475,6 @@ def drawn(p: Param) -> bool:
     return p.init_law in (None, "normal")
 
 
-def limit_candidate(p: Param) -> bool:
-    """State the whole-program Gaussian premise for matching fans or two potentially growing fans.
-    Only the core decides whether a particular solve and term can use it."""
-    return not p.group_dims and (p.in_dims == p.out_dims or bool(p.fan_in.powers and p.fan_out.powers))
-
-
 def memoized_state() -> dict | None:
     """The enclosing `memoized`'s state (its ``init``: a zero set the rules read without an argument), or None."""
     return _memo.get()

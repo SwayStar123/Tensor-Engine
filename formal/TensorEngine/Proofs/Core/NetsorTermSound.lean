@@ -92,11 +92,11 @@ def envOf (g : GOp) (t : Valued) : Env ℝ where
 
 /-- Op `g`'s output coordinate `i`: its root's width label at `i`, the rest at 0. -/
 def outCoord (g : GOp) (t : Valued) (i : ℕ) : Coord :=
-  fun l => if l = labelWith (axAt c g t) Ax.width (t.labelsOf t.term.root) then i else 0
+  fun l => if axAt c g t l = some Ax.width then i else 0
 
 /-- Op `g`'s output coordinate `r` over its root's fixed label, the rest at 0. -/
 def fixedAt (g : GOp) (t : Valued) (r : ℕ) : Coord :=
-  fun l => if l = labelWith (axAt c g t) Ax.fixed (t.labelsOf t.term.root) then r else 0
+  fun l => if axAt c g t l = some Ax.fixed then r else 0
 
 /-- The readout op's outputs: its term's value at each readout coordinate. -/
 def yOf (g : GOp) (t : Valued) (r : Fin μ.dOut) : ℝ := t.eval (envOf c p μ y W g t) (fixedAt c g t r)
