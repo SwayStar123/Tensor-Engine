@@ -862,6 +862,64 @@ def test_width_limit_does_not_replace_an_explicit_extent_with_a_count(monkeypatc
 
 
 @needs_core
+@pytest.mark.parametrize("packing", ["copied", "physical", "mismatch", "unknown", "unit"])
+def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
+    from copy import copy
+    import torch
+    from tensor_engine import parameterize, primitives
+    from tensor_engine.defn import term
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = M.mlp()
+    c = copy(g.dim("copies", vocab=1))
+    g = g.along({"width": 1, "vocab": 1})
+    a = term.Label("slots", term.BATCH, count=Mono())
+    u = term.Label("one", term.BATCH, dim=g.dims["copies"], count=Mono(), extent=1)
+    b = term.Label("extra", term.BATCH, count=Mono(), extent=c, packed=(a, u))
+    if packing != "copied":
+        # Identical logical digits; only the physical extent changes.
+        digits = (replace(a, extent=1), replace(u, dim=None))
+        extent = {"physical": c, "mismatch": 2, "unknown": "infer", "unit": 1}[packing]
+        b = replace(b, extent=extent, packed=digits)
+    copies = term.red("sum", (b,), term.Const((b,), 1))
+    rule = primitives.of(g.tensors["W_in"].producer)
+    original = rule.defn
+
+    def scaled(op):
+        d = original(op)
+        if op.output.name != "W_in":
+            return d
+        out = term.co("mul", d.out, copies)
+        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+
+    with mock.patch.object(rule, "defn", scaled):
+        d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    if packing == "copied":
+        assert d.scales["W_in"].sigma.get("t") == 0
+        assert d.scales["W_h1"].sigma.get("t") == Fraction(-1, 2)
+        base = {"in": 3, "hidden": 4, "copies": 4, "out": 2}
+        tokens = torch.zeros((1, 1), dtype=torch.long)
+        rules = parameterize(d, ADAM)
+        with torch.random.fork_rng(devices=[]), torch.no_grad():
+            torch.manual_seed(0)
+            for ratio in (1, 2):
+                model = GraphModel(g, d, rules, Shape(base, {"t": ratio}, {})).double()
+                _, control = model(tokens, record=True)
+                with mock.patch.object(rule, "defn", scaled):
+                    _, actual = model(tokens, record=True)
+                n = 4 * ratio
+                for name in ("W_in", "W_h1", "b_h1"):
+                    assert control[name][0].count_nonzero()
+                    assert torch.equal(actual[name][0], n * control[name][0])
+    if packing == "unit":
+        assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
+    else:
+        _refused_size(report, "extra")
+
+
+@needs_core
 def test_width_limit_rejects_an_independent_growing_replay_size():
     _, e = _emitted()
     changed = _with_fields(e.text.splitlines(), "W_h1", rows="width:1")
