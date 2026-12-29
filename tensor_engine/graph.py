@@ -377,6 +377,16 @@ class Op(Editable):
     stream_input: int | None = None
     stream_role: str | None = None     # invariant of the term, checked against the trace declaration at binding
 
+    _redirects: tuple = field(default=(), repr=False)    # (slot, original source, executed source)
+
+    def bound_source(self, index):
+        """The construction-time source of this edge, provided it still reads the executed operand."""
+        source = self.inputs[index].source
+        for slot, original, executed in self._redirects:
+            if slot == index:
+                return original if source is executed else None
+        return source
+
     @property
     def has_copies(self) -> bool:
         """A parameter use whose output is larger than the extent of the parameter it uses (a bias slice is only
@@ -578,11 +588,15 @@ class Graph:
     def stream_of(t: Tensor) -> Tensor:
         """The stream-start tensor that ``t`` is a (typical-layer) view of: the output of a stream-starting op,
         reached through the stream input of the ops updating it (`Primitive.stream_role`)."""
+        from .defn.memo import table
         role = t.producer.stream_role if t.producer is not None else None
         if role == "start":
             return t
         if role == "update":
-            return Graph.stream_of(t.producer.inputs[t.producer.stream_input])
+            origins = table(Graph.stream_of, observe=t.producer)
+            if t not in origins:
+                origins[t] = Graph.stream_of(t.producer.inputs[t.producer.stream_input])
+            return origins[t]
         raise ValueError(f"{t.name} is not a residual stream; start one with graph.stream()")
 
     def tie_depth(self, *names: str) -> None:
@@ -856,7 +870,9 @@ class Graph:
         g = copy.deepcopy(self)
         for i, j, final in late:
             op = g.ops[i]
-            op.inputs = (*op.inputs[:j], g.tensors[final], *op.inputs[j + 1:])
+            target = g.tensors[final]
+            op._redirects += ((j, op.inputs[j].source, target.source),)
+            op.inputs = (*op.inputs[:j], target, *op.inputs[j + 1:])
         final = {name: g.tensors[block.output.name] for name, block in found.items()}
         for t in g.loss_inputs:
             if t.name in final and final[t.name] in g.objectives:

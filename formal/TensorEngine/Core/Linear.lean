@@ -215,6 +215,8 @@ structure Own where
   lower : Bool := false
   /-- The core decides the op's init coherence (`Core/Coherence.lean`): its replay reads its sums CLT. -/
   coherent : Bool := false
+  /-- The core decides the op's `depth` read: its stream's declared depth (`Core/DepthRead.lean`). -/
+  depth : Bool := false
   /-- The core decides the op's score-value overlap and collision floor (`Core/Overlap.lean`): the replay reads them. -/
   overlap : Bool := false
   /-- The core decides the op's average over a width-free count has its values' scale (`Overlap.averages`): both sides
@@ -226,19 +228,37 @@ structure Own where
   averaged : Bool := false
   /-- The decided-read families the check accepts (`Cert.acceptsDecided`): such a read is noted, never charged. -/
   accepts : String → Bool := fun _ => false
+  /-- The core shows the op's writes mean zero given the earlier blocks (`Core/DepthTie.lean`). -/
+  meanZero : Bool := false
 
 /-- Init coherence read where the core does not decide the op's (`Assumptions.init_coherent`: the engine's entry, or
     unset, which the engine resolves itself and no line may pass off as every sum incoherent). -/
 def Own.coherenceDecided (own : Own) : Option String :=
   if own.coherent then none else some "init coherence (Assumptions.init_coherent)"
 
-/-- The reading an averaged count read coherent rests on (`provenance.AVERAGED_READING`, `Generated.rests`). -/
-def averagedReading : String := s!"init_coherent={averagedCount}"
+/-- The claim reading an average coherent (`claims.COHERENT_SUM`), credited on `coherent averages`. -/
+def averagedReading : String := "coherent_sum"
 
 /-- Op `out`'s `Assumptions.init_coherent` entry is its averaged count alone, and it sums no coordinate: the
     coherent (Cauchy-Schwarz) reading of the average, attained on its stated premise (`averagedReading`). -/
 def averagedPremised (a : Assumptions) (out : String) (sums : Bool) : Bool :=
   !sums && (a.initCoherent.bind (·.lookup out)).any fun dims => dims.map (·.1) == [averagedCount]
+
+/-- The update-built change channels, whose untied depth reading is the assumption's (`Assumptions.depth_coherence`;
+    so is `deviation`'s, no change channel, whose depth reads stay refused). -/
+def builtChannels : List String := ["shared", "local", "prop_grown"]
+
+/-- A depth tying read the core decides: the engine reads the writes untied where the core shows them mean zero
+    (`Own.meanZero`), or, for `depth_how` (`how`), a built channel whose reading is the same tied or not. A `depth_how`
+    read is decided only in a built channel or `prop`, where it names its premise (`DepthTie.readings`). -/
+def Env.tieDecided (env : Env) (own : Own) (how : Bool) : Option String :=
+  let ch := env.ctx.channel
+  let dc := env.ctx.assumptions.depthCoherence
+  let built := builtChannels.contains ch
+  let same := built && depthCoherencePolicy ch true dc == depthCoherencePolicy ch false dc
+  if !how && own.meanZero && !env.flag .depthTied ||
+      how && (built || ch == "prop") && (own.meanZero && !env.flag .depthTied || same) then none
+  else some "depth tying (Assumptions.depth_tied)"
 
 def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
@@ -253,8 +273,8 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .coherentSize => own.coherenceDecided
   | _ => none
 
-def Attr.decided : Attr → Option String
-  | .depth => some "depth (vocabulary.earliest)"
+def Attr.decided (own : Own) : Attr → Option String
+  | .depth => if own.depth then none else some "depth (vocabulary.earliest)"
   | _ => none
 
 /-- An update structure the core decides is not the engine's; one set in `st` without an `xf` line is. -/
@@ -264,7 +284,7 @@ def StrVar.decided (env : Env) (own : Own) : StrVar → Option String
         some "update structure (the optimizer's, rules.param_structure)" else none
     | none => none
   | .activationAlignment => if own.aa then some "activation alignment (Assumptions.activation_alignments)" else none
-  | .depthHow => some "depth tying (Assumptions.depth_tied)"
+  | .depthHow => env.tieDecided own true
   | _ => none
 
 def Flag.decided (env : Env) (own : Own) : Flag → Option String
@@ -275,7 +295,7 @@ def Flag.decided (env : Env) (own : Own) : Flag → Option String
   | .initCoherent => own.coherenceDecided
   | .coherentAverage =>
     if own.averaged || (own.fixedAverage.isSome && !env.flag .coherentAverage) then none else own.coherenceDecided
-  | .depthTied => some "depth tying (Assumptions.depth_tied)"
+  | .depthTied => env.tieDecided own false
   | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
     else none
   | _ => none
@@ -351,7 +371,7 @@ mutual
     result depends on (`Env.shareFree`) is not decided anywhere. -/
 def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List String
   | .var v => (v.decided env own).toList
-  | .attr a => a.decided.toList
+  | .attr a => (a.decided own).toList
   | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
   | .sum a b | .cat a b | .seq a b => a.decided env own mono ++ b.decided env own mono
   | .ite (.flag .floorBound) a b =>
@@ -526,6 +546,19 @@ def branchesAgree (env : Env) (a b : Expr) : Bool :=
     | .ok xs, .ok ys => xs == ys
     | _, _ => false
 
+/-- A broadcast sum's mean no result depends on: the larger of its coherent term `t` times the mean and its
+    independent term `b` evaluates to `b` alone (`meanFree_eval`, `Proofs/Core/Undecided.lean`), `t` and `b` being the
+    same one term (the copies do not grow) and the mean none or at most 1; a mean part is at most the whole, so the same
+    holds at every such mean (that last step is an argument, not a proof). -/
+def meanFree (env : Env) (t b : Expr) : Bool :=
+  !t.has Expr.effect &&
+    (match (eval env (.maxOf (.cat (.sum t (.var .broadcastMean)) b))).run' {}, (eval env (.maxOf b)).run' {} with
+      | .ok xs, .ok ys => xs == ys
+      | _, _ => false) &&
+    match (eval env t).run' {}, (eval env b).run' {}, (broadcastMeanOf env.op env.ctx.assumptions).run' {} with
+    | .ok [x], .ok [y], .ok m => x == y && m.all (·.le Exp.one)
+    | _, _, _ => false
+
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
     `holds`, `eval` and `Env.str`, so that `linear`, `claims` and `decided` see only what that evaluation reads; the
@@ -548,7 +581,8 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     let read := c.decided env own
     if !read.isEmpty && !read.all (own.accepts ∘ label) && branchesAgree env a b then
       noteDecided (other.decided env own)
-      noteClaims env other.claims
+      -- a term no result keeps reads the claims of the branches it takes, as a kept one does
+      noteClaims env (← if takesA then b.specialize env own tainted else a.specialize env own tainted).claims
     else noteDecided read
     if takesA then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do
@@ -575,6 +609,13 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
   | .regime a b s w => return .regime (← a.specialize env own tainted) (← b.specialize env own tainted) s w
   | .scale c n t b => return .scale c n t (← b.specialize env own tainted)
   | .times b r => return .times (← b.specialize env own tainted) r
+  | .maxOf (.cat (.sum t (.var .broadcastMean)) b) => do
+    let b' ← b.specialize env own tainted
+    if meanFree env t b then
+      noteClaims env (← t.specialize env own tainted).claims
+      noteDecided (t.decided env own)
+      return .maxOf b'
+    return .maxOf (.cat (.sum (← t.specialize env own tainted) (.var .broadcastMean)) b')
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
   | .prune b => do
     -- Selecting only kept terms can erase a run that emitted all its results to another channel.

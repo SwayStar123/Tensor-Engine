@@ -152,7 +152,7 @@ def untied (c : Cert) (tables : List String) : Option (List String) :=
 def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : List (Env × Expr)) (read : List String)
     (terms : List (Exp × Exp)) (eff : Effects) :
     Option (List (Env × Expr) × List String × List (Exp × Exp) × Effects) := do
-  guard (c.statedFor g.out Generated.noncancellingChange && (c.decided.lookup Generated.noncancellingChange).isNone)
+  guard (c.premised g.out Generated.noncancellingChange)
   let gone ← unattainedRoles c g "delta" read Option.none rt.unchanged
   guard (!gone.isEmpty)
   let rg := { rt with gains := true }
@@ -166,6 +166,10 @@ def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : L
     ts.map (channel, ·) ++ eff.emits.map fun (ch, t) => (ch, (t, t))
   guard (carries (← c.taggedValues (tag terms eff)) (← c.taggedValues (tag ts' eff')))
   pure (es, gone, ts', eff')
+
+/-- The first of a lower replay's `conditions` (`lowerConditions`) not stated for op `g` (`none`: all are). -/
+def lowerUnmet (c : Cert) (g : GOp) (conditions : List String) : Option String :=
+  conditions.find? (!conditionStated c [g.out] ·)
 
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
@@ -230,7 +234,9 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let body := (runs.zip taken).flatMap fun ((env, _), e) => e.claims.map (env, ·)
   let unresolved := Rejection.other s!"call {k} cannot resolve a gain helper's claims"
   let some names := replayClaims (body ++ branches) | throw unresolved
-  let claims := (names ++ floor ++ if own.averaged then [averagedReading] else []).eraseDups
+  -- a depth reading rests on its premise (`Core/DepthTie.lean`)
+  let depth := DepthTie.readings ((runs.zip taken).map fun ((env, _), e) => (env, e))
+  let claims := (names ++ floor ++ depth ++ if own.averaged then [averagedReading] else []).eraseDups
   let some used := (runs.zip taken).flatMapM (fun ((env, _), e) => (usedExpr env [] e).all) | throw unresolved
   -- the lower reading (share none) under-states: not an over-statement
   let over := { own with lower := false }
@@ -269,21 +275,26 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     -- a lower replay's reads rest on the conditions of the lower credit rows of the claims it reads, each stated for
     -- this op (`lowerConditions`); a replay missing one is unattained
     let conditions := if lower then ((lowerConditions.filter (read.contains ·.1)).map (·.2)).eraseDups else []
-    let stated := conditions.all (conditionStated c [g.out])
+    let unmet := lowerUnmet c g conditions
+    let stated := unmet.isNone
     let conditions := if stated then conditions else []
     let extra := if lowered.isSome then (Generated.noncancellingChange :: conditions).eraseDups else conditions
     let witness := (if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip)).bind fun ps =>
       if stated then some (ps ++ extra) else Option.none
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
-    let used := (read ++ floor ++ if own.averaged then [averagedReading] else []).eraseDups
+    let used := (read ++ floor ++ depth ++ if own.averaged then [averagedReading] else []).eraseDups
     let rp : Replayed :=
       { op := call.op, channel, terms,
         effects := eff, claims, used, frag := runs.all (·.2.substFrag),
         attained := witness.isSome, premises := witness.getD [],
-        upperOn := if blocked then Except.error "a CLT reading over blocks" else do
-          let direct ← directPremises c rt call.fn Option.none exprs
+        -- the upper claims a lower replay reads are shown attained only on its lower conditions, as its witness
+        upperOn := if blocked then Except.error "a CLT reading over blocks is an upper bound only"
+          else if let some cond := unmet then Except.error s!"the lower condition {cond} is not stated" else do
+          let direct ← (directPremises c rt call.fn Option.none exprs).mapError
+            (s!"{·}'s reading is not shown attained")
           let claims ← read.flatMapM fun cl =>
-            (attainedAt c g call.fn cl Option.none rt.unchanged skip).elim (Except.error cl) Except.ok
+            (attainedAt c g call.fn cl Option.none rt.unchanged skip).elim
+              (Except.error s!"{cl}'s reading is not shown attained") Except.ok
           pure (direct ++ claims ++ extra).eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups,

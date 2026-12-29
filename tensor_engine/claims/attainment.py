@@ -18,7 +18,7 @@ from ..defn.term import Start
 from ..primitives.base import backward_cuts, default_start, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
-from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS, render_role
+from .positivity import OFFSET_FORWARD_READINGS, READINGS, ROW_RESTS, STRUCTURAL, SYMMETRIC_READS, render_role
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -760,7 +760,7 @@ class Symbolic:
         axes = tuple(frozenset(d.name for d in t.dims) for t in op.inputs)
         out_axes = frozenset(d.name for d in op.output.dims)
         devs = tuple(dict.fromkeys(a, sym(f"dev{name}")) for a, name in zip(axes, input_names(op)))
-        state = OpSymmetry(axes, devs, out_axes, {}, sym("y"), dict.fromkeys(out_axes, g), {}, frozenset())
+        state = OpSymmetry(axes, devs, devs, out_axes, {}, sym("y"), dict.fromkeys(out_axes, g), {}, frozenset())
         grads, centered = rules.copy_backward(op, xs, g, params, sym("factor"), a, {}, state)
         return [[t for t in (grad, *parts.values()) if t is not None] for grad, parts in zip(grads, centered)]
 
@@ -841,17 +841,18 @@ def concrete(term, values: dict[str, object]) -> Affine | None:
 
 
 def _rests(key, detail: str) -> list[str]:
-    """The premises row ``key`` is attained on: its READINGS entry's and those its ``given`` names (`'; '`-joined)."""
+    """The premises row ``key`` is attained on: its READINGS entry's, those its ``given`` names (`'; '`-joined) and its
+    `ROW_RESTS`."""
     given = re.search(r"(?:^| )given (.+)$", detail)
     return list(dict.fromkeys([r.name for r in READINGS.get(key, ())]
-                              + (given[1].split("; ") if given else [])))
+                              + (given[1].split("; ") if given else []) + list(ROW_RESTS.get(key, ()))))
 
 
 def readings_lean() -> str:
     """`positivity.ATTAINS`' rows for the verified core (`Core/Attained.lean`'s `attainedAt`), each with its role (the
     term's value), its result slot (`_in_slot`), the operand names its role reads (`_names_operands`), whether it is
     attained (exact, lower or conditional), the `positivity.STRUCTURAL` conditions it needs (the core decides the ones
-    `Core/Attained.lean`'s `structuralHolds` names and refuses the rest) and the premises it is attained on
+    `Core/NormGroup.lean`'s `structural` names and refuses the rest) and the premises it is attained on
     (`positivity.READINGS` and its `given`); the UPPER claims a missing row makes unattained, with their
     term counts; and the claims whose unattainment the op decides (`Claim.unattained`)."""
     from . import CLAIMS
@@ -903,7 +904,7 @@ def _string(s: str) -> str:
 
 def _decision(claim: str) -> list[str]:
     """The structural conditions every STRUCTURAL row of ``claim`` needs: where they hold, the op's unattainment decision
-    (`Primitive.unattained_inputs`) leaves it attained (the norm's `backward_entries`, read by both)."""
+    (`Primitive.unattained_inputs`) leaves it attained (`normalise.backward_entries` here, `Core/NormGroup.lean`'s `normRoom` in the core)."""
     gates = [set(conditions) for key, conditions in STRUCTURAL.items() if key[2] == claim]
     return sorted(set.intersection(*gates)) if gates else []
 

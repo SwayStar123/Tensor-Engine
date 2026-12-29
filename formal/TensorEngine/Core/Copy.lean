@@ -27,19 +27,34 @@ def read (st : Array (List Nat)) (k : Nat) := st[k]?.getD [0]
 
 def step (st : Array (List Nat)) (n : Slice) := st.push (support (read st) n)
 
+/-- Slice (i, j) of a table's two axes of extent n, its ids row-major. -/
+def entry (n : Nat) (ids : List Nat) (i j : Nat) := ids.getD (i * n + j) 0
+
+def diagonal (n : Nat) (ids : List Nat) := (List.range n).map fun i => entry n ids i i
+
+def offDiagonal (n : Nat) (ids : List Nat) :=
+  (List.range n).flatMap fun i => ((List.range n).filter (· != i)).map (entry n ids i)
+
+/-- Both axes permuted together fix the table: c1 I + c2 11^T, slice by slice. -/
+def jointlySymmetric (n : Nat) (ids : List Nat) :=
+  ids.length == n * n && uniform (diagonal n ids) && uniform (offDiagonal n ids)
+
 /-- Permutation checks also visit *bound* labels, even if the free slice has no dependence on them.
-    An indexed instruction singles out coordinates; a port must follow its stored axis. -/
+    An indexed instruction singles out coordinates; a port must follow its stored axis; a paired table has two
+    axes on one label, permuted together. -/
 inductive Action
   | symmetric
   | indexed (axes : List Nat)
   | port (stored used : Nat)
   | table (axis : Nat) (rows : List Nat)
+  | pair (axis n : Nat) (ids : List Nat)
 
 def allows (axis : Nat) : Action → Bool
   | .symmetric => true
   | .indexed axes => !axes.contains axis
   | .port s u => (s == axis) == (u == axis)
   | .table a rows => a != axis || uniform rows
+  | .pair a n ids => a != axis || jointlySymmetric n ids
 
 /-- A pointwise pullback built from the seed, negation, addition, and
     multiplication by a broadcast weight. -/

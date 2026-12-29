@@ -1,7 +1,7 @@
 """Area HyperDepth: the claims in tensor_engine/claims/hyper_depth.py.
 
 (a) names and Lean templates;
-(b) the executed `torch_ops.sinkhorn` (float64): column sums at most n / (n + eps) for iters >= 2, which iters = 1
+(b) the executed `torch_ops.sinkhorn` (float64): column sums at most 1 / (1 + eps/n + eps^2) for iters >= 2, which iters = 1
     can exceed (so the hypothesis is needed); under bounded logits within 4 exp(8 H) eps of one; at zero logits
     a constant matrix with defect at least eps / (n + eps) (the witness);
 (c) the sup-norm bounds (discounted and geometric) on executed `torch_ops.sinkhorn` mixers run through the executed
@@ -57,7 +57,7 @@ def _logits(n, scale, seed, batch=20):
 @pytest.mark.parametrize("scale", [1.0, 100.0])
 def test_column_sums_follow_the_leakage_bound(n, eps, iters, scale):
     columns = sinkhorn(_logits(n, scale, n), iters, eps).sum(-2)
-    assert (columns <= n / (n + eps) * SLACK).all()
+    assert (columns <= 1 / (1 + eps / n + eps ** 2) * SLACK).all()
 
 
 @pytest.mark.parametrize("n", [1, 2, 4, 16])
@@ -80,7 +80,7 @@ def test_one_iteration_can_exceed_the_bound():
             logits = torch.zeros(8, n, n, dtype=DT)
             logits[:, :, 0] = 1000.0
             columns = sinkhorn(logits, 1, eps).sum(-2)
-            assert columns.max().item() > n / (n + eps)
+            assert columns.max().item() > n / (n + eps) > 1 / (1 + eps / n + eps ** 2)
 
 
 @pytest.mark.parametrize("n", [2, 4, 16])
@@ -102,7 +102,7 @@ def test_zero_logit_witness(n, eps, iters):
 def test_executed_sinkhorn_stack_sup_norm_upper_bound(n, d, L, iters, eps, scale):
     g = torch.Generator().manual_seed(n * L)
     sigma = 0.3
-    q = n / (n + eps)
+    q = 1 / (1 + eps / n + eps ** 2)
     x = [torch.randn(n, d, generator=g, dtype=DT)]
     writes = []
     for _ in range(L):
@@ -112,7 +112,7 @@ def test_executed_sinkhorn_stack_sup_norm_upper_bound(n, d, L, iters, eps, scale
         x.append(hyper_update(x[-1], mixing, c, b, sigma))
     for l in range(L + 1):
         bound = q ** l * x[0].abs().max().item() + sum(q ** (l - 1 - j) * writes[j] for j in range(l))
-        geometric = q ** l * x[0].abs().max().item() + max(writes) * (n + eps) / eps
+        geometric = q ** l * x[0].abs().max().item() + max(writes) / (1 - q)
         assert x[l].abs().max().item() <= min(bound, geometric) * SLACK
         assert bound <= geometric * SLACK
 

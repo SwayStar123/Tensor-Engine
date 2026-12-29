@@ -1,7 +1,6 @@
 /- Checking a derivation in solve order: the row checker (`Core/Cert.lean`) and pin checker (`Core/Pins.lean`). -/
-import TensorEngine.Core.Cert
 import TensorEngine.Core.NetsorLimit
-import TensorEngine.Core.Pins
+import TensorEngine.Core.StepCoef
 
 namespace TensorEngine.Core.Cert
 
@@ -45,7 +44,7 @@ def Solved.gain (s : Solved) (rs : List Replay) (solve : List Source) (t := lazy
 def Solved.relabelled (s : Solved) (gain : Read) (pins : List Nat) (r : Read) : List String × List String × Bool :=
   let mask := s.liftMask pins
   let lifted := Source.lifts mask r.2.1
-  (if lifted then (r.1 ++ gain.1).eraseDups else r.1, relabel mask (limitPremise :: gain.2.1.map (·.premise)) r.2.1,
+  (((if lifted then r.1 ++ gain.1 else r.1).map (·.1)).eraseDups, relabel mask (limitPremise :: gain.2.1.map (·.premise)) r.2.1,
     r.2.2 && (!lifted || gain.2.2))
 
 /-- Step `k`'s read as reported, `solve` the solve's premises and `gain` the route's bound's reads. -/
@@ -53,14 +52,16 @@ def Solved.stepRead (s : Solved) (rs : List Replay) (solve : List Source) (gain 
     (t := lazyThunk s.cert rs) : List String × List String × Bool :=
   s.relabelled gain (pinReads s.cert s.splits k) (readsOf s.cert rs solve k s.splits t)
 
-/-- The report: each certified read relabelled by the backward route (`Solved.relabelled`). -/
+/-- The report: each certified read relabelled by the backward route (`Solved.relabelled`), then the step coefficients
+    (`stepLines`). -/
 def report (s : Solved) : List String :=
   let rs := replays s.cert
   let t := lazyThunk s.cert rs
   let solve := s.solve rs
   let gain := s.gain rs solve t
   s.lines (covered s.cert rs) (fun k => s.stepRead rs solve gain k t)
-    (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t))
+    (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t)) ++
+    stepLines s rs solve
 
 /-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
 def prepare (c : Cert) : Cert × Lift :=

@@ -4,10 +4,12 @@ the derivation's graph IR with what justifies every LP row, for the verified cor
 row, including exponents pinned to inputs or to products of earlier solves.
 
 The bound lines (`op`: each op's fields, inputs, output, stream, factor, own-change budget, rank in the lex order's
-op order, whether its parameter is trained and the noise channel it injects; `stream`: the repeated blocks; `var`: the LP variables' numbering; axis and ray rates, assumptions, each
-parameter's transform descriptor (`xf`, whose update structure and rank the core decides), pins, x* (`point`), given values and
-premises) are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the
-other mode, of other exponents than the solve's or of a value other than the engine's. The lex order is the core's, from the graph (`Cert.objective`): no
+op order, whether its parameter is trained and the noise channel it injects; `stream`: the repeated blocks; `var`: the
+LP variables' numbering; axis and ray rates, assumptions, each parameter's transform descriptor (`xf`, whose update
+structure and rank the core decides), step reading (`sx`) and step premises (`sstated`), pins, x* (`point`), given
+values and premises) are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other
+lines, of the other mode, of other exponents than the solve's or of a value other than the engine's. The lex order is
+the core's, from the graph (`Cert.objective`): no
 line states it, and a step certifies only with every earlier lex step at the one x* (`verdict_prefix`,
 `certified_unique`). The core rebuilds from the bound lines the rows the recipe imposes (`op` lines carry `unit`,
 `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
@@ -28,23 +30,26 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rule_memo, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
-from .defn import reads, term
+from .defn import normalise, reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
-from .exponents import Mono, Var
+from .exponents import Mono, Var, is_envelope
 from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
+from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
 from .provenance import local_sources
 from .roles import blocks, stream_maps
-from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
+from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, opt, param_fields, token, untoken
 from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
 PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
-BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "pin ", "point ", "given ", "stated ", "decided ")
+BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "sx ", "sstated ", "pin ", "point ", "given ", "stated ",
+         "decided ")
+STEP_KINDS = ("grad", "lr", "eps", "wd")     # the step coefficients a certificate states (`coef` lines, `Core/StepCoef.lean`)
 
 
 @dataclass(frozen=True)
@@ -89,10 +94,10 @@ def _fields(call: Call, enc: Along) -> str:
 
 def _assume(a: Assumptions, enc: Along) -> str:
     """The derivation's assumptions as the core reads them (`assume`): rulecheck fields, each op's own activation
-    alignment (`aas`) and the enabled desiderata (`ds`)."""
+    alignment (`aas`), the enabled desiderata (`ds`) and the earliest-layer reads (`el`, `Core/DepthRead.lean`)."""
     fields = {**assumption_fields(a, None, enc),
               "aas": "|".join(f"{token(n)}>{how}" for n, how in a.activation_alignments) or "-",
-              "ds": "|".join(a.desiderata) or "-"}
+              "ds": "|".join(a.desiderata) or "-", "el": "|".join(token(n) for n in a.earliest) or "-"}
     return " ".join(f"{k}={v}" for k, v in fields.items())
 
 
@@ -162,7 +167,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
             **valued_fields(op, enc),
-            "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
+            "grp": group(op), **normalise.room_fields(op, graph), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
 def stream_lines(graph) -> list[str]:
@@ -217,6 +222,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
                 **node_fields(graph, op, zeros[op.output.name], enc),
                 "loss": "1" if op.output.name in losses else "0",
+                "seed": enc(objective_seed(graph, op.output)) if op.output.name in losses else "_",
                 **(dict(ign="1" if op.output.name in ignored else "0",
                         cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
                    if term_for(primitives.of(op), op) is not None else
@@ -230,7 +236,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "ord": str(rank[id(op)]),
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",
                 "noise": primitives.of(op).noise_channel(op) or "-"}
-        fields = {**head, **op_fields(op, a, enc)}
+        # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
+        fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
@@ -258,11 +265,13 @@ def digest(lines: list[str]) -> str:
 @dataclass(frozen=True)
 class Emitted:
     """One solve's certificate text, its variables (by index), the digest of its bound lines, the engine's value of
-    each exponent the solve solved or pinned (by index)."""
+    each exponent the solve solved or pinned (by index) and of each step coefficient it states (by kind and
+    parameter)."""
     text: str
     variables: list
     bound_digest: str
     solution: dict
+    steps: dict = field(default_factory=dict)
 
 
 def rebound(e: Emitted, lines: list[str]) -> Emitted:
@@ -316,6 +325,11 @@ class Report:
     given: dict = field(default_factory=dict)      # per certified step, the given exponents it holds fixed and their values
     values: dict = field(default_factory=dict)     # per certified or given exponent, the value the core certified or read
     bounds: tuple[BoundVerdict, ...] = ()          # per `ub` line, in order
+    # per stated step coefficient (kind, parameter): its verdict, a certified one's (claims, premises, variables read),
+    # an uncertified one's (family, whether a what-if may accept it)
+    steps: dict = field(default_factory=dict)
+    step_reads: dict = field(default_factory=dict)
+    step_blockers: dict = field(default_factory=dict)
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
@@ -382,6 +396,11 @@ def _given(d, axis: str, index: dict) -> list[str]:
     return [f"given {i} {given[v]}" for v, i in index.items() if v in given]
 
 
+def decided_line(name: str, how: str, at: tuple[str, ...]) -> str:
+    """A `decided` line, naming the ops it was decided at (none: every op)."""
+    return f"decided {token(name)} {token(how)}" + (f" {','.join(map(token, at))}" if at else "")
+
+
 def _decisions(d, lexes):
     """Bind the same failure scopes throughout the chain. Absorption is structural, not a ray comparison."""
     failed = {item.name for item in d.decided if item.outcome is Decision.FAILED}
@@ -396,15 +415,39 @@ def _decisions(d, lexes):
         if item.outcome is Decision.UNDECIDED:      # not decided: the premise stays stated
             continue
         if item.outcome is not Decision.FAILED:
-            yield item.name, _deciders(item.reason)
+            yield item.name, _deciders(item.reason), item.at
         elif item.name in scoped:
-            yield item.name, "failed:" + ("|".join(scoped[item.name]) or "-")
+            yield item.name, "failed:" + ("|".join(scoped[item.name]) or "-"), ()
         else:
-            yield item.name, "failed"
+            yield item.name, "failed", ()
 
 
-def emit(run: Callable) -> tuple[object, list[Emitted]]:
-    """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
+def _step_lines(d, optimizer, rendered: dict, weights: dict) -> tuple[list[str], list[str], dict]:
+    """The step coefficients along ``weights``. Bound: each parameter's step reading where its transform has one (`sx`:
+    `Optimizer.step_reading`, then whether its step is sized at its run's peak gradient and its eps at another
+    gradient than the stored one) and its rendered rule's premises, for its step coefficients only (`sstated`).
+    Unbound: each rendered parameter's gradient and its lr, eps and weight decay in the multiplier-free gauge
+    (`coef`; `-` where the engine states no one scale); those values by (kind, parameter)."""
+    bound, coefs, values = [], [], {}
+    for name, rule in rendered.items():
+        r = d.params.get(name)              # None: dropped or unreached (`Derivation.unstepped`), no scale stated
+        if r is not None and r.mu is not None and (
+                reading := optimizer.step_reading(r.param, r.geometry)) is not None:
+            peak = optimizer.step_gradient(r) != r.grad
+            sized = r.eps_gradient is not None and r.eps_gradient != r.grad
+            bound.append(f"sx {token(name)} {reading} {int(peak)} {int(sized)}")
+        bound += [f"sstated {token(s.name)} {token(name)}" for s in rule.assumes]
+        grad = None if r is None else r.grad
+        for kind, scale in zip(STEP_KINDS, (grad, rule.lr, rule.eps, rule.weight_decay)):
+            one = isinstance(scale, Mono) or is_envelope(scale)
+            values[kind, name] = scale.at(weights) if one else None
+            coefs.append(f"coef {kind} {token(name)} {values[kind, name] if one else '-'}")
+    return bound, coefs, values
+
+
+def emit(run: Callable, optimizer=None) -> tuple[object, list[Emitted]]:
+    """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`); with the
+    ``optimizer`` it was derived for, each certificate also states the step coefficients (`_step_lines`)."""
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
@@ -413,6 +456,8 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         _rank_source(derivation.assumptions)
         graph = derivation.graph
         zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
+        from .parameterization import parameterize        # cycle: parameterization imports this module's users
+        rendered = None if optimizer is None else parameterize(derivation, optimizer)
         stated = _premise_lines(derivation)
         decided = list(_decisions(derivation, lexes))
         passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
@@ -432,11 +477,14 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
             lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                       f"assume {_assume(derivation.assumptions, enc)}",
                       *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
+            readings, coefs, step_values = ([], [], {}) if optimizer is None else _step_lines(
+                derivation, optimizer, rendered, weights)
+            lines += readings
             if isinstance(lex.axis, str):
                 lines += _given(derivation, axis, enc.index)
             pins = [f"pin {i}" for i in cert.pins]
             premises = list(stated)
-            premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
+            premises += [decided_line(*item) for item in decided]
             point = "point " + " ".join(str(q) for q in cert.point)
             bound = digest(lines + pins + [point] + premises)
             lines += [f"row {b} {sc.form_text(form)}" for form, b in cert.rows[:cert.base_row_count]]
@@ -444,6 +492,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
             lines.append(point)
             tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
             tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
+            tail += coefs
             solution = {i: lex.solution[lex.variables[i]] for i in cert.pins + cert.order}
 
             space = Space(cert)
@@ -454,7 +503,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
                             for alternatives in cert.disjunctions]
             step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
             text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
-            out.append(Emitted(text, list(lex.variables), bound, solution))
+            out.append(Emitted(text, list(lex.variables), bound, solution, step_values))
     return derivation, redual(out)
 
 
@@ -633,7 +682,8 @@ def check(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Repor
     if not emitted:
         return []
     if not core.available():
-        return [Report(accept, None, "", (), {e.variables[i]: UNAVAILABLE for i in e.solution}) for e in emitted]
+        return [Report(accept, None, "", (), {e.variables[i]: UNAVAILABLE for i in e.solution},
+                       steps=dict.fromkeys(e.steps, UNAVAILABLE)) for e in emitted]
     request = f"cert-whatif {'|'.join(sorted(accept))}" if accept else "cert"
     separator = "\nsolve\n"
     replies = core.ask(request + "\n" + separator.join(e.text for e in emitted)).split(separator)
@@ -658,6 +708,7 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     targets = {str(i): emitted.variables[i] for i in emitted.solution}
     stated, indep, limit, covered, rejected, blocked = [], None, {}, None, {}, []
     verdicts, certified, reads, fragment, pins, given, justified_pins, bounds = {}, {}, {}, {}, {}, {}, {}, []
+    steps, step_reads, step_blockers = {}, {}, {}
     values = bound_values(emitted.text)
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
@@ -700,6 +751,20 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
                 continue
             case ["blocker", target, family, ("open" | "refused") as state]:
                 blocked.append((targets[target], (_decode(family), state == "open")))
+                continue
+            case ["coef", kind, name, "uncertified:", why] if (key := (kind, _decode(name))) not in steps:
+                steps[key] = "uncertified: " + _decode(why)
+                continue
+            case ["coef", kind, name, "certified", value, claims, premises, read] if (
+                    (key := (kind, _decode(name))) not in steps and rational.fullmatch(value)):
+                if Fraction(value) != emitted.steps.get(key):
+                    raise core.CoreError(f"cert: {kind} of {key[1]} certified at {value}, not the engine's value")
+                steps[key] = "certified"
+                step_reads[key] = (_names(claims), _names(premises), tuple(targets.get(i, i) for i in _names(read)))
+                continue
+            case ["cblocker", kind, name, family, ("open" | "refused") as state] if (
+                    (kind, _decode(name)) not in step_blockers):
+                step_blockers[kind, _decode(name)] = (_decode(family), state == "open")
                 continue
             case ["ub", j, "uncertified:", why] if j == str(len(bounds)):
                 bounds.append(BoundVerdict("uncertified: " + _decode(why)))
@@ -750,6 +815,10 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     blockers = dict(blocked)
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
         raise core.CoreError("cert: blocker lines not one per uncertified exponent")
+    if steps.keys() != emitted.steps.keys():
+        raise core.CoreError("cert: verdicts not of exactly the step coefficients the solve states")
+    if step_blockers.keys() != {key for key, verdict in steps.items() if verdict != "certified"}:
+        raise core.CoreError("cert: step blocker lines not one per uncertified step coefficient")
     return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
                   verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins, given,
-                  certified, tuple(bounds))
+                  certified, tuple(bounds), steps, step_reads, step_blockers)

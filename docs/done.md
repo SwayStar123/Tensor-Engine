@@ -3219,6 +3219,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
   regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- **The joint moment law in the rule model (2026-12-24).** A product's or sum's joint reading (claims.MONOMIAL_EXPONENT,
+  the separated sum) is a rule-language arm, `If(joint_law, joint, declared)`, not a Python-only rule-set swap: Lean's
+  `mul` / `add` read it through the `jointLaw` flag (context key `joint_law`, `defn.rules.joint_law` on the call's
+  graph), the differential test replays each forward call with its recorded decision. The joint product's soundness
+  drops independence: `forward_mul_joint_sound` takes ms(XY) ≤ K ms(X) ms(Y), which `fwdHyp_mulJoint_of_claim` derives
+  from claims.MONOMIAL_UPPER at k = (1, 1) for any coupling (K = (H_X H_Y)²); `forward_mul_sound` keeps the declared
+  arm's exact identity. `forward_add_sound`, `forward_add_lower` and the `add` / `mul` AbsInt kinds read both arms.
+- **Step coefficients certified (2026-12-25).** The certificate states each parameter's gradient, lr, eps and
+  weight-decay exponents; the core re-derives them (`Core/StepCoef.lean`: backward rules replayed at `x*` as max-plus rows,
+  `MaxPlus.solve_least`; lr / eps / wd off the generated step claims, `Rules/Step.lean`) and reports each certified or
+  uncertified with its first rejection. Zoo, Adam, strict, on the prefix-closed verdict: lr 32, wd 32, grad 7, eps 7
+  of 177 each (none before); exponents 67 of 355. `weight_decay_equilibrium` rests on decay step stationarity too.
 - **AutoP differential defects (2026-12-24).** Per-comparison non-lazy exemption (`solve._build_rows`), no O(1) row on a
   free multiplier's placement-dependent tensors (`Graph.factor_interior`), a routed group's coherent member sum over its
   active members (`grouped.SPARSE_MEMBERS`), a factor a parameter absorbs maximised with its init and no step cap on

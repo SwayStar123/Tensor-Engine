@@ -1528,6 +1528,7 @@ formal/TensorEngine/Proofs/Capture.lean
 formal/TensorEngine/Proofs/ChainBound.lean
 formal/TensorEngine/Proofs/ChainReverse.lean
 formal/TensorEngine/Proofs/CharSupport.lean
+formal/TensorEngine/Proofs/ChainBudget.lean
 formal/TensorEngine/Proofs/Chart.lean
 formal/TensorEngine/Proofs/Coefficients.lean
 formal/TensorEngine/Proofs/Coefficients/ActSups.lean

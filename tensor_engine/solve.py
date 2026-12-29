@@ -119,7 +119,7 @@ from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
 from .objectives import seed as objective_seed, seed_attained
 from .lp import Certificate as SolveCertificate
-from .defn import memo as structural
+from .defn import fold, memo as structural
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
                  rational_point, recession, witness_on)
@@ -1789,13 +1789,18 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
     """The ops' decided obligations (`Primitive.decided`, and the readings `measurable` certifies), one per name and
-    outcome, their reasons joined."""
+    outcome, their reasons joined and their ops united (every op if one names none)."""
     facts = measurable.analyse(graph)
     reasons: dict[tuple[str, Decision], set[str]] = {}
+    scopes: dict[tuple[str, Decision], set[str] | None] = {}
     for op in graph.ops:
         for item in primitives.of(op).decided(op, assumptions) + measurable.decided(op, facts, assumptions):
-            reasons.setdefault((item.name, item.outcome), set()).add(item.reason)
-    return tuple(Decided(name, outcome, "; ".join(sorted(why))) for (name, outcome), why in sorted(reasons.items()))
+            key = (item.name, item.outcome)
+            reasons.setdefault(key, set()).add(item.reason)
+            scope = scopes.setdefault(key, set())
+            scopes[key] = None if scope is None or not item.at else scope | set(item.at)
+    return tuple(Decided(name, outcome, "; ".join(sorted(why)), at=tuple(sorted(scopes[name, outcome] or ())))
+                 for (name, outcome), why in sorted(reasons.items()))
 
 
 def unattained_below(d: Derivation, name: str) -> bool:
@@ -2546,9 +2551,16 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     xs = [trained[t] for t in operands]
     ctx.used_known = False
     channels = {c: [change[t][c] for t in operands] for c in CHANNELS}
-    init_terms = [] if out.name in flow.exact else copies.init_terms(op, xs, inits, live, ctx, flow)
-    trained_terms = copies.trained_terms(op, xs, inits, trains, channels, live, None if live is None else live.mu,
-                                         ctx, flow)
+    def terms(inits: list, trains: list) -> tuple[list, list]:
+        return ([] if out.name in flow.exact else copies.init_terms(op, xs, inits, live, ctx, flow),
+                copies.trained_terms(op, xs, inits, trains, channels, live, None if live is None else live.mu, ctx,
+                                     flow))
+    init_terms, trained_terms = terms(inits, trains)
+    if fold.kept_count(op, axis) is not None:
+        alone = terms(copies.cut_stream(op, inits), copies.cut_stream(op, trains))
+        init, trained_part = copies.kept_over_depth(graph, op, axis, *alone, ctx.assumptions)
+        init_terms += init
+        trained_terms += trained_part
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
     if not init_terms and not trained_terms and not (_in_stream(op) and graph.stream_of(out).name in flow.streams):
         ctx.frozen = False
@@ -4741,7 +4753,8 @@ def _decide_grown_operators(d: Derivation, bounded: set[str]) -> None:
 
 
 def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reason: str) -> None:
-    """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`), joining the reasons of one outcome."""
+    """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`) at every op, joining the reasons of one
+    outcome."""
     ray = obligation.ray if isinstance(obligation, Decided) else None
     same = [o for o in d.decided if o.name == obligation.name and o.outcome is outcome and o.ray == ray]
     rest = tuple(o for o in d.decided if o not in same)
@@ -4808,7 +4821,10 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
                       and primitives.of(o).forward_zero(o, [False] * len(o.inputs), False))
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable,
                        inert=inert, structural_vjp=True)
-    params = tuple(sorted(p for p in trainable if ("param", p) in closure))
+    # a frozen parameter's coefficients are its init and multiplier: withheld where one of its uses' forward rests on it
+    frozen = {o.param.name for o in d.graph.ops if o.param is not None and o.param.name not in trainable
+              and ("forward", o.output.name) in closure}
+    params = tuple(sorted({p for p in trainable if ("param", p) in closure} | (frozen & d.params.keys())))
     why, ray = failure
     where = f" on ray {ray}" if ray else ""
     reason = f"{name}: {why}{where}"
@@ -7747,7 +7763,8 @@ class _EvalContext(_Channels):
         self.graph = graph
         self.assumptions = assumptions
         self.deviations = {}
-        self.deviation_parts = {}       # by (tensor, copy axis) its (init, trained) parts (`_trained_deviations`)
+        # by (tensor, copy axis) its `copies.deviation_pass` parts (`_trained_deviations`)
+        self.deviation_parts = {}
         self.factors = factors
         if like is None:
             self.numeric_records = {
@@ -8353,7 +8370,7 @@ def _moment_decisions(contexts: list) -> tuple[Decided, ...]:
     for ctx in contexts:
         for premise, out in ctx.moment_decisions:
             found[premise].add(out)
-    return tuple(Decided(name, Decision.DERIVED, f"{', '.join(sorted(ops))}: `Cert.moment`")
+    return tuple(Decided(name, Decision.DERIVED, f"{', '.join(sorted(ops))}: `Cert.moment`", at=tuple(sorted(ops)))
                  for name, ops in sorted(found.items()))
 
 
@@ -9008,20 +9025,19 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     if not flows:
         return None
     init = assumptions.gradient_scale == GradientScale.INIT
-    deviations, relative = {}, {}
+    deviations, shown, relative = {}, {}, {}
     for flow in flows:
         updates = {} if init else {name: scales[name].mu for name in flow.per_copy}
-        if init:
-            found = copies.deviations(graph, flow, fwd, {t: NO_CHANGE for t in fwd}, at_init(scales), updates, ctx)
-            deviations.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
-        else:
-            deviations.update({key: v for key, v in ctx.deviations.items() if key[1] == flow.axis})
+        found = (copies.deviations(graph, flow, fwd, {t: NO_CHANGE for t in fwd}, at_init(scales), updates, ctx)
+                 if init else {t: v for (t, axis), v in ctx.deviation_parts.items() if axis == flow.axis})
+        deviations.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
+        shown.update({(t, flow.axis): copies.projected(v) for t, v in found.items()})
         for name, random in flow.per_copy.items():
             s = scales[name]
             parts = [v for v in (s.sigma if random else None, updates.get(name)) if v is not None]
             size = [v for v in (s.sigma, None if init else s.grown) if v is not None]
             relative[(name, flow.axis)] = mono_max(parts) - mono_max(size) if parts and size else None
-    return copies.Symmetry(flows, deviations, relative, invariances(graph).kinds)
+    return copies.Symmetry(flows, deviations, shown, relative, invariances(graph).kinds)
 
 
 class Lowering(NamedTuple):
