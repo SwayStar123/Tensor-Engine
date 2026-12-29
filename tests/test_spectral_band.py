@@ -234,6 +234,7 @@ def test_token_band_keeps_the_trained_signal_law():
     claims, rests, _ = report.step_reads[key]
     assert "per_token_step0_backward" in claims and "linear_backward_random" not in claims
     assert {assumptions.PRODUCT_SCALE_COEFFICIENT.name, assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name,
+            assumptions.TOKEN_PULLBACK.name,
             assumptions.MATRIX_FAN_SIZES.name, assumptions.GAUSSIAN_INIT_DRAWS.name} <= set(rests)
     assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name not in rests
     init = assumptions.Assumptions(gradient_scale="init", weight_reads=())
@@ -278,3 +279,39 @@ def test_token_band_requires_a_single_source_use():
         "draw=0 unk=0", "draw=1 unk=1") if " out=smooth " in l else l for l in e.text.splitlines()]
     result = _check_edit(e, lines).steps["grad", "first"]
     assert "middle to first" in result and assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in result
+
+
+def test_a_second_position_is_not_a_feature_inside_a_product_row():
+    """Reducing R in [batch, position, R, feature] keeps the first two
+    labels but lets the cotangent at one matrix product see other products."""
+    g = Graph()
+    d = g.dim("hidden", width=1, base_size=256)
+    x = g.linear(g.input("x", d, encoding=DENSE), d, "first")
+    x.layout = ("batch", Mono(), Mono(), d)
+    s = g.linear(x, d, "source", base_uses=8192)
+    s.layout = x.layout
+    y = g.position_reduce(s, "reduce", axes=(2,), operation="sum")
+    y.layout = ("batch", Mono(), d)
+    g.loss(y, MSE)
+    init = assumptions.Assumptions(gradient_scale="init", weight_reads=())
+    assert not backward_scale.budgets(g, init)["source"].certified
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    # Even granting the external stochastic law and claiming the engine
+    # discharged independence must not suffice without the local evidence.
+    name = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
+    lines = [*e.text.splitlines(), certificate.decided_line(name, "plant", ("source",)),
+             "stated product%20scale%20coefficient", "stated step-zero%20token%20pullback source"]
+    result = _check_edit(e, lines).steps["grad", "first"]
+    assert "source to first" in result and name in result
+
+
+@pytest.mark.parametrize("premise", [
+    assumptions.TOKEN_PULLBACK, assumptions.GAUSSIAN_INIT_DRAWS,
+    assumptions.MATRIX_FAN_SIZES, assumptions.PRODUCT_SCALE_COEFFICIENT,
+], ids=lambda p: p.name)
+def test_a_token_read_charges_its_external_laws(premise):
+    _, e = _tokens()
+    lines = [l for l in e.text.splitlines() if not l.startswith(f"stated {certificate.token(premise.name)}")]
+    assert lines != e.text.splitlines()
+    result = _check_edit(e, lines).steps["grad", "first"]
+    assert f"per_token_step0_backward rests on {premise.name}, not stated" in result

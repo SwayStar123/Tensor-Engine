@@ -263,7 +263,7 @@ MIXES = "an op downstream reads a tensor it reaches off its own token (`separabl
 
 
 def per_token(family: str, base: str, finite: str) -> str:
-    return (f"used once, no op downstream mixes tokens: per token, eps = {family} at every build from the base up "
+    return (f"used once, no op downstream mixes tokens: per token, eps ≈ {family} within the declared monomial envelope "
             f"(Q = {TOKENS}, base eps {base}; ln(3Q / delta) / fan nonincreasing along the family), within {finite} of "
             "the CLT size and about [10^0.00, 10^0.30] in the width limit; Q at the base build's batch: a batch "
             "transfer at fixed width is not checked, eps grows like sqrt(log B / d*) (claims.PER_TOKEN_STEP0_BACKWARD)")
@@ -625,3 +625,19 @@ def test_each_token_of_a_certified_use_lies_in_the_per_token_band_on_graphmodel(
     eps = PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=n, n_out=n, tokens=batch * seq, delta=1e-3)
     assert batch * seq > n and eps < 0.3
     assert 1 - eps <= ratio.min() and ratio.max() <= (1 + eps) * 2
+
+
+def test_a_rounded_build_can_leave_the_finite_token_envelope():
+    """The full powers predict 192√2 but the growing extent still rounds to one.
+    This is not a finite certificate at every rounded intermediate build."""
+    from fractions import Fraction
+    from tensor_engine.claims import PER_TOKEN_STEP0_BACKWARD
+
+    g = Graph(seq=Mono.of(width=10), uses=Mono.of(width=10))
+    dims = (g.dim("fixed", base_size=192), g.dim("grow", base_size=1, width=Fraction(1, 2)))
+    g.loss(g.linear(g.input("x", dims, encoding="dense"), dims, "map", base_uses=8192), CROSS_ENTROPY)
+    found = budgets(g, INIT)["map"]
+    assert found.certified and "within the declared monomial envelope" in found.reason
+    n = 192 * round(math.sqrt(2))
+    bounds = [PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=n, n_out=n, tokens=8192 * r**10, delta=1e-6) for r in (1, 2)]
+    assert bounds[0] < 1 < bounds[1]
