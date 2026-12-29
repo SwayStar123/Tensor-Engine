@@ -10242,15 +10242,16 @@ def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str]
                 if part in children and owner.setdefault(part, owner[node]) != owner[node]:
                     owner[part] = part
 
-    members = defaultdict(set)
+    members, included = defaultdict(set), defaultdict(set)
     for node, parts in children.items():
         if node in owner:
             group = owner[node]
             for part in parts:
                 if part not in children:
                     members[group].add(part)
-                elif owner[part] != group:
-                    members[group].update(members[owner[part]])
+                elif owner[part] != group and part not in included[group]:
+                    included[group].add(part)
+                    members[group].update(members[part])
     for root, floor in queries:
         for source in members[root] if root in children else (root,):
             eps[source].append(floor)
