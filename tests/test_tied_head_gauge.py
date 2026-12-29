@@ -4,6 +4,7 @@ with the head's multiplier c). Expected values come from the derivation with the
 runs the user's module (`validate.module_conformance`) under both rule sets."""
 import copy
 import os
+from dataclasses import replace
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
@@ -18,7 +19,7 @@ from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, SHAMPOO, SOAP, der
 from tensor_engine.assumptions import Checked, NotDerived, Verdict
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine import rescaling
 from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
 from tensor_engine.sde import Undetermined
@@ -217,13 +218,14 @@ def test_a_refused_held_use_choice_is_reported_beside_the_placements_found(monke
 def test_a_failing_rederivation_propagates(monkeypatch):
     """lint does not swallow a failure of the freed graph's derivation."""
     def fail(*args, **kwargs):
-        raise RuntimeError("freed derivation failed")
+        raise failure("freed derivation failed")
 
     model = traced()
     default = derive_for(model.graph, ADAM)
     monkeypatch.setattr("tensor_engine.rescaling.derive_for", fail)
-    with pytest.raises(RuntimeError, match="freed derivation failed"):
-        lint(model, ADAM, derivation=default)
+    for failure in (RuntimeError, CertificateValidationError):
+        with pytest.raises(failure, match="freed derivation failed"):
+            lint(model, ADAM, derivation=default)
 
 
 def test_a_refused_rederivation_is_an_unchecked_finding(monkeypatch):
@@ -239,6 +241,14 @@ def test_a_refused_rederivation_is_an_unchecked_finding(monkeypatch):
     assert isinstance(found, NoPlacement) and not found.decided and "freed derivation refused" in found.reason
     (finding,) = [f for f in lint(model, ADAM, derivation=default) if f.kind == "unchecked"]
     assert "freed derivation refused" in finding.reason
+
+    # A refused fixed point may also come back as a diagnostic, with no usable factors or regime.
+    last = replace(default, unsettled=("fixed point not reached",), factors={})
+    found = placements(last, ADAM)
+    assert isinstance(found, NoPlacement) and not found.decided and "fixed point not reached" in found.reason
+    monkeypatch.setattr(rescaling, "derive_for", lambda *args: last)
+    (finding,) = [f for f in lint(model, ADAM, derivation=default) if f.kind == "unchecked"]
+    assert "fixed point not reached" in finding.reason
 
 
 class ManyReads(nn.Module):
