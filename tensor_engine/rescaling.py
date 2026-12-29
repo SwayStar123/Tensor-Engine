@@ -40,7 +40,7 @@ from .primitives.base import PARAM
 from .roles import blocks
 from .sde import Undetermined
 from .errors import CertificateValidationError, DerivationError
-from .solve import Unbounded, Unsettled, derive_for
+from .solve import Unbounded, derive_for
 
 Form = dict[str, Fraction]          # a log-scale: parameter -> coefficient of its log-factor
 LAYER, STREAM = "layer", "stream"   # a direction's scope (`Gauge.scopes`)
@@ -226,8 +226,10 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> Placed | N
     those the analysis could not decide). A freed graph the solve leaves unbounded finds none, and one the engine
     refuses (`DerivationError`), an unsettled derivation on either side or more than `MAX_HELD_COMBINATIONS`
     held-use choices are undecided. A failed certificate is an error, not a refusal."""
-    if not derivation.settled:
-        return NoPlacement(str(Unsettled(derivation.unsettled)), False)
+    try:
+        derivation._require_comparison_point()
+    except DerivationError as error:
+        return NoPlacement(str(error), False)
     graph = derivation.graph
     ops = graph.canonical_ops()
     uses: dict[str, list[Op]] = {}
@@ -265,8 +267,7 @@ def _placed(derivation, optimizer, fixed: dict[str, Mono], traded: dict[str, lis
             op.attrs.update(factor=None, free_axes=None)
     try:
         free = derive_for(freed, optimizer, derivation.assumptions, *derivation.derived_with)
-        if not free.settled:    # neither its factors nor its regimes can be read off a last iterate
-            raise Unsettled(free.unsettled)
+        free._require_comparison_point()    # no factors or regimes on an excluded graph or a last iterate
     except CertificateValidationError:
         raise
     except Unbounded as error:      # with these uses held, a multiplier trades with a scale: no parameterization

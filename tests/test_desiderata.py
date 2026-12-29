@@ -649,10 +649,32 @@ def test_a_last_iterate_gives_no_member_verdict():
         diagnostic.unmet()
 
 
+def test_an_excluded_graph_discloses_the_missing_core_at_every_entry_point(monkeypatch):
+    from tests.joint_router import EMPIRICAL_RAY, joint_router
+
+    g = joint_router(free=True).along(EMPIRICAL_RAY)
+    monkeypatch.setattr(core, "_LIB", None)
+    for run in (lambda: solve.derive(g), lambda: derive_for(g, ADAM), lambda: evaluate(g, {})):
+        with pytest.warns(solve.CoreUnavailableWarning):
+            d = run()
+        assert d.outside_domain is not None and d.stated.count(core.UNAVAILABLE) == 1
+        with pytest.raises(DerivationError, match="outside the rule domain"):
+            d.desiderata_at({"t": F(1)})
+
+
 def test_only_admitted_rays_can_refute_a_member():
     """The router rules forbid width and experts growing together. At max(1/n, 1/E) there is
     no vanishing read in-domain. At max(1/n, 1/(Ez)) width and z can still refute it."""
-    from tests.joint_router import joint_router
+    from tests.joint_router import EMPIRICAL_RAY, joint_router
+
+    # Projecting onto the excluded ray gives no point at all. The free multiplier is
+    # a refusal, not a scale from which to infer comparison axes.
+    excluded = derive_for(joint_router(free=True).along(EMPIRICAL_RAY), ADAM)
+    assert excluded.outside_domain is not None
+    for check in (excluded.regimes, excluded.degenerate, excluded.unmet, excluded.unwitnessed, excluded.lazy,
+                  lambda: excluded.lazy({"t": F(1)}), lambda: excluded.desiderata_at({"t": F(1)})):
+        with pytest.raises(DerivationError, match="outside the rule domain"):
+            check()
 
     a = Assumptions(desiderata=("nondegenerate",))
     tiny = Mono.of(z=F(-1, 10**9))
@@ -713,6 +735,8 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     rates = {"positions": F(1), "width": F(1)}
     assert d.scales["W_hwidth"].mu.at(rates) == -1
     assert d.exponent_at("mu", "W_hwidth", rates) == F(-1, 2)
+    assert d.exponent_at("delta", "smoothwidth", rates) == d.exponent_at("attained_delta", "W_hwidth", rates) == 0
+    assert d.exponent_at("param", "W_hwidth", rates) == d.exponent_at("grad", "smoothwidth", rates) == F(-1, 2)
     read, = [r for r in d.reads if r.op == "readwidth"]
     name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
     assert d.desiderata_at(rates)[name] == "open"
@@ -723,6 +747,7 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     assert not d.unmet()
     missing = replace(d, face_readings=solve.FaceReadings((frozenset(rates),), (), lambda _: None))
     assert missing.desiderata_at(rates)[name] == "undetermined"
+    assert "no certified joint point" in missing.exponent_at("delta", "smoothwidth", rates).reason
 
     def bad_certificate(_):
         raise solve.CertificateValidationError("planted face rejection")
@@ -730,6 +755,8 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     invalid = replace(d, face_readings=replace(missing.face_readings, _solve_point=bad_certificate))
     with pytest.raises(solve.CertificateValidationError, match="planted face rejection"):
         invalid.desiderata_at(rates)
+    with pytest.raises(solve.CertificateValidationError, match="planted face rejection"):
+        invalid.exponent_at("delta", "smoothwidth", rates)
 
     # A separate read is unit on each axis, vanishing on the admitted face itself.
     u = g.input("u", g.dim("inu"))
@@ -835,6 +862,27 @@ def test_each_meeting_keeps_its_upstream_parameters_in_a_single_walk(monkeypatch
     assert [call.args[0] for call in walk.call_args_list] == g.ops
     assert len(shared) == len(met)
     assert all(issue.params == ("embed",) for issue in shared)
+
+    # A long prefix with different owners must not be copied down each fan-out arm, not
+    # even when each arm adds its own owner. Only the final union needs a materialized list.
+    for extra in (False, True):
+        size = 64
+        g = Graph()
+        w = g.dim("w", width=1)
+        x = g.input("x", w)
+        for i in range(size):
+            x = g.linear(x, w, f"w{i:02}")
+        arms = [g.linear(x, w, f"p{i:02}") if extra else g.scale(x, ONE, f"s{i:02}") for i in range(size)]
+        result = arms[0]
+        for j, arm in enumerate(arms[1:]):
+            result = g.add(result, arm, f"add{j}")
+        again = replace(d, graph=g, met={result.name: ("parameter w00",)})
+        with mock.patch.object(solve, "_meeting_step", wraps=solve._meeting_step) as walk:
+            issue, = solve._unresolved_meetings(again)
+        assert issue.params == tuple(sorted(g.params))
+        assert walk.call_count == len(g.ops)
+        owners = walk.call_args.args[-1]
+        assert len(owners.links) + len(owners.unions) < 10 * len(g.ops)
 
 
 def test_an_uncapped_change_can_supply_a_necessary_alternative():

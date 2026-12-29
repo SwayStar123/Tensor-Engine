@@ -25,7 +25,7 @@ split) and the rows alone do not.
     gauge cone, with the exact rows' slack kept). No all-orders claim follows; see the counterexample in
     `tests/test_uniqueness.py`.
 
-    A **choice**: a pivot that no symmetry moves and that is not itself determined by the others. Lowering it raises a
+    A **choice**: a pivot with no certified gauge that is not itself determined by the others. Lowering it raises a
     later objective: a trade-off the constraints do not decide, which the order does (alpha = 1 against alpha = 1/2
     without the non-laziness desideratum). A `Tradeoff` reports the choice with the objective it competes with and a
     witness point, checked exact (`exact_at`: stable with no loss of evidence relative to x*); a choice whose
@@ -88,7 +88,7 @@ def axis_name(axis: str | dict) -> str:
 @dataclass
 class Tradeoff:
     """A choice the priority order makes: lowering the pivot ``objective`` raises ``partner`` above x*, and no
-    symmetry or bound fixes either (it is not a gauge)."""
+    certified gauge or bound fixes either. A tensor symmetry need not preserve every held alternative."""
     axis: str | dict
     objective: Var                         # the pivot that is lowered
     partner: Var                           # an objective that rises when it is
@@ -335,7 +335,7 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
     saturating op's knee: a rescaling moves what they see), negative on ``p``, positive on some
     other objective (it is compensated: a direction that only lowers ``p`` is no symmetry), every row with two or more
     variables kept exactly (a row of one variable, a bound on one tensor's scale, may gain slack; so may the rows
-    built from the previous solve's scales, `Certificate.frozen`), one alternative of every disjunction that holds
+    built from the previous solve's scales, `Certificate.frozen`), every alternative of each disjunction that holds
     at x* kept: HiGHS's least-l1 proposal made exact (no minimality is claimed). None if exact Farkas witnesses show
     there is none."""
     n, cert, x = space.n, space.cert, space.x

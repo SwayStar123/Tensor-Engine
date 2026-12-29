@@ -230,8 +230,7 @@ class DesiderataReport:
 
     def regimes(self) -> dict[Read, dict[str, Fraction] | None | str]:
         """Classify reads as a vanishing-ray witness, nondegenerate (`None`), or `"unknown"`."""
-        from .solve import _settled
-        _settled(self, False)
+        self._require_comparison_point()
         self._structure()
         result = {}
         for read in self.reads:
@@ -257,8 +256,7 @@ class DesiderataReport:
 
     def unwitnessed(self) -> dict[Read, Mono | RayScale]:
         """The reads whose witness falls short on a ray. This alone does not establish degeneracy."""
-        from .solve import _settled
-        _settled(self, False)
+        self._require_comparison_point()
         self._structure()
         found = {r: s for r in self.reads if (s := r.witnessed_scale(self)) is not None
                  and (ray := self._admitted_failure(ONE, s)) is not None and unwitnessed(r, self, ray)}
@@ -275,7 +273,7 @@ class DesiderataReport:
         return self._regime_messages(diagnostic=True)
 
     def _regime_messages(self, *, diagnostic: bool) -> list[str]:
-        if not self.settled:
+        if self.outside_domain is not None or not self.settled:
             return []
         return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below "
                 f"{'its trained scale' if r.ratio else 'its own O(1) scale'} on the ray {ray_label(ray)}: the read "
@@ -302,8 +300,7 @@ class DesiderataReport:
         ``"coupled"``: enforcement fell back without proving impossibility. ``"conflict"``: the necessary
         system is infeasible, subject to the reported qualifications. A witness shortage alone is open.
         An exempt own update is still diagnosed in lazy() and desiderata_at(), but only the total is enforced."""
-        from .solve import _settled
-        _settled(self, False)
+        self._require_comparison_point()
         self._structure()
         found = {"nondegenerate": self.degenerate(),
                  "non_lazy": self.lazy(reported=True)}

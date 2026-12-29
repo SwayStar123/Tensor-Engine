@@ -688,7 +688,16 @@ class Derivation(DesiderataReport):
             return point if isinstance(point, Undetermined) else self._coefficient_at(Var(quantity, name), rates, point)
         if refusal := self.ray_refusal(rates):
             return refusal
-        scale = self.params[name].grad if quantity == "param" else getattr(self, quantity)[name]
+        source = self
+        if self._needs_face(rates):
+            # Tensor scales depend on the face's solved steps too, not the product's.
+            try:
+                source, rates = self._comparison_point(rates)
+            except CertificateValidationError:
+                raise
+            except DerivationError as error:
+                return Undetermined(str(error))
+        scale = source.params[name].grad if quantity == "param" else getattr(source, quantity)[name]
         return None if scale is None else scale.at(rates)
 
     def _coefficient_at(self, v: Var, rates: Mapping[str, Fraction], point: Mapping[Var, Fraction]) -> Fraction | None:
@@ -780,7 +789,8 @@ class Derivation(DesiderataReport):
         """Tensors that go to zero with scale at init (fine for logits, suspicious elsewhere)."""
         return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
 
-    def lazy(self, weights: dict[str, Fraction] | None = None, reported: bool = False) -> dict[str, Mono | None]:
+    def lazy(self, weights: dict[str, Fraction] | None = None,
+             reported: bool = False) -> dict[str, Mono | RayScale | None]:
         """Computed tensors that do not learn: their change per step is small relative to their
         natural scale (their init scale, capped at 1), either in total or in the part caused
         by parameter updates (the layer is then asymptotically linear in its parameters,
@@ -788,7 +798,7 @@ class Derivation(DesiderataReport):
         change. ``weights``: compared along that ray (axis -> rate), not on every axis. ``reported``: those the
         non-lazy desideratum enforces (`unmet`, `desiderata.violates`): an exempt member's own
         update is diagnostic only. Its total change is still required."""
-        _settled(self, False)
+        self._require_comparison_point()
         if weights is not None:
             point, rates = self._comparison_point(weights)
             if point is not self:
@@ -799,7 +809,7 @@ class Derivation(DesiderataReport):
                                                                                           reported=reported))}
 
     def _lazy_change(self, name: str, weights: dict[str, Fraction] | None = None, attained: bool = False,
-                     reported: bool = False) -> Annotated[tuple[Mono | None, ...], Record]:
+                     reported: bool = False) -> Annotated[tuple[Mono | RayScale | None, ...], Record]:
         """``(change,)``: the change ``name``'s non-lazy comparison finds below its natural scale (None: no such
         change), else ``()``. Compare the whole change, then the own channels with their budget. Only an upper
         bound below the target proves laziness. With ``attained`` also check the witness, to identify open rows.
@@ -836,8 +846,14 @@ class Derivation(DesiderataReport):
         return {m.premise.name: m.reading(rates, face) for family in self.assumptions.desiderata
                 for m in _members(self.graph, self, family)}
 
-    def _check_direction(self, rates):
+    def _require_comparison_point(self):
+        """Neither an excluded axis (no solve) nor a last iterate has usable comparison scales."""
+        if self.outside_domain is not None:
+            raise DerivationError(str(self.outside_domain))
         _settled(self, False)
+
+    def _check_direction(self, rates):
+        self._require_comparison_point()
         if (not rates or not any(rates.values()) or set(rates) - self._comparison_axes
                 or any(not isinstance(rate, (int, Fraction)) or rate < 0 for rate in rates.values())):
             raise ValueError("expected a nonzero nonnegative rational direction on the scaling axes")
@@ -952,6 +968,7 @@ class Derivation(DesiderataReport):
     def uncancelled_non_lazy(self) -> list[str]:
         """Retain noncancellation for each comparison relying on a witness beside an unattained remainder.
         Strict separation on just the axes the two powers mention does not discharge it on other rays."""
+        self._require_comparison_point()
         self._structure()
         return [t.name for t in self._learning()
                 if self.delta[t.name] is not None and self.unattained_delta.get(t.name) is not None
@@ -1885,39 +1902,75 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
-def _meeting_step(op, remaining, live):
-    """Union input owners, taking over their storage on last use. Never mutate a shared set."""
-    parents, reusable = [], []
+class _MeetingOwners:
+    """Immutable sets of trainable owner indices, shared across every fan-out.
+    A root is an integer: 0 empty, 1 present leaf, else a pair of subtrees on
+    the next bit of the index. Intern identical pairs; never hash or copy a tree.
+    A union visits each distinct pair of nontrivial subproblems once. Recursion
+    is bounded by the index width, not the depth of the graph."""
+    def __init__(self, names):
+        self.names = sorted(set(names))
+        self.links = {}
+        self.children = [(), ()]
+        self.unions = {}
+        self.single = {}
+        depth = (len(self.names) - 1).bit_length()
+        for i, name in enumerate(self.names):
+            root = 1
+            for bit in range(depth):
+                root = self.link(0, root) if i & (1 << bit) else self.link(root, 0)
+            self.single[name] = root
+
+    def link(self, left, right):
+        pair = left, right
+        if pair not in self.links:
+            self.links[pair] = len(self.children)
+            self.children.append(pair)
+        return self.links[pair]
+
+    def union(self, a, b):
+        if not a or not b or a == b:
+            return a or b
+        key = (a, b) if a < b else (b, a)
+        if key not in self.unions:
+            x, y = self.children[a]
+            u, v = self.children[b]
+            self.unions[key] = self.link(self.union(x, u), self.union(y, v))
+        return self.unions[key]
+
+    def members(self, root, prefix=0):
+        if root == 1:
+            yield self.names[prefix]
+        elif root:
+            left, right = self.children[root]
+            yield from self.members(left, 2 * prefix)
+            yield from self.members(right, 2 * prefix + 1)
+
+
+def _meeting_step(op, roots, owners):
+    root = owners.single[op.param.name] if op.param is not None and op.param.trainable else 0
     for t in op.inputs:
-        if t in live:
-            remaining[t] -= 1
-            parents.append(live[t])
-            if not remaining[t]:
-                reusable.append(live.pop(t))
-    owners = max(reusable, key=len, default=set())
-    for parent in parents:
-        if parent is not owners:
-            owners.update(parent)
-    if op.param is not None and op.param.trainable:
-        owners.add(op.param.name)
-    return owners
+        root = owners.union(root, roots.get(t, 0))
+    return root
 
 
 def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
-    """Record every meeting's trainable owners. One step per upstream op, with only the
-    live frontier retained; materialize sorted owner tuples only at actual meetings."""
+    """Each upstream op once, one root per tensor. Enumerate only final meeting sets."""
     if not d.met:
         return []
     reached = {op.output for op in Graph.upstream_ops(tuple(d.graph.tensors[n] for n in d.met))}
     ops = [op for op in d.graph.ops if op.output in reached]
-    remaining = Counter(t for op in ops for t in op.inputs)
-    live, materialized = {}, {}
+    owners = _MeetingOwners(op.param.name for op in ops if op.param is not None and op.param.trainable)
+    roots, materialized = {}, {}
     for op in ops:
-        owners = _meeting_step(op, remaining, live)
-        if op.output.name in d.met:
-            materialized[op.output.name] = tuple(sorted(owners))
-        if remaining[op.output]:
-            live[op.output] = owners
+        roots[op.output] = _meeting_step(op, roots, owners)
+
+    @cache
+    def members(root):
+        return tuple(owners.members(root))
+
+    for name in d.met:
+        materialized[name] = members(roots[d.graph.tensors[name]])
     return [NotDerived(f"unresolved: {', '.join(params)}, upstream of {name}'s non-lazy row: copies of the "
                        f"change of {', '.join(sources)} meet there and may cancel (premise: change copies not "
                        "cancelling)", params)
@@ -6889,7 +6942,7 @@ def _excluded_derivation(graph, assumptions, limits=None) -> Derivation | None:
                        source=graph, issues=[refusal.reason],
                        factors={op.output.name: refusal for op in graph.free_scales})
         _state_ray_limits(d)
-        return d
+        return _disclosed(d)
     return None
 
 
@@ -8371,7 +8424,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     (`Derivation.unsettled`, its rows the last iterate's: no prediction). It evaluates `Graph.executed`.
     """
     if refused := _excluded_derivation(graph, assumptions):
-        return _disclosed(refused)
+        return refused
     supplied = [value for p in scales.values() for value in (p.sigma, p.mu, p.grown) if value is not None]
     if any("" in v.axes for v in (*supplied, *(factors or {}).values())):
         raise DerivationError("scaling axis names must be nonempty for verified comparisons")
