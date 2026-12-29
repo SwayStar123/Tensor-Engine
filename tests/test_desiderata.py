@@ -592,13 +592,17 @@ def test_an_off_diagonal_face_failure_is_bound_on_the_wire(monkeypatch):
     assert any(o.name == name and o.ray == solve.ray_label(ray) and o.outcome is Decision.FAILED for o in d.decided)
     assert any("sumwidth" in f.reason and solve.ray_label(ray) in f.scaling for f in linting._vanishing(g, d))
     assert any(p.name == name and "open on width=1" in p.line for p in d.stated)
-    # Preserve the actual off-diagonal refutation, not an unqualified structural failure.
+    # The wire uses primitive rates; the proposal can be a rational multiple.
+    def direction(vector):
+        pairs = (item.split(":") for item in untoken(vector).split(","))
+        return solve.ray_label({a: F(q) for a, q in pairs})
+
     assert emitted
     for e in emitted:
         decision, = [line.split()[2] for line in e.text.splitlines() if line.startswith(f"decided {token(name)} ")]
         prefix, failures = untoken(decision).split(":", 1)
         assert prefix == "failed"
-        assert token(certificate.mono(Mono.from_dict(ray))) in failures.split("|")
+        assert solve.ray_label(ray) in {direction(vector) for vector in failures.split("|")}
     # Site-scoped disclosures on either face still cannot authorize fallback.
     other, = [r for r in d.reads if r.op == "readexperts"]
     pending = solve.nondegenerate_read(other.tensor, other.op, other.input_index, other.what).name
