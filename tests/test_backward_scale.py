@@ -202,7 +202,7 @@ def test_a_broadcast_stack_is_tall_only_when_the_stacked_matrix_is():
     assert reason(stack(8)).startswith("certified: W at W: tall, fan_out / fan_in = 32/64")
     assert reason(stack(32)).startswith("certified: W at W: tall, fan_out / fan_in = 128/64")
     assert reason(stack(8, 1)).startswith("certified: W at W: tall, fan_out / fan_in = 32/64")
-    assert not reason(stack(32, 1)).startswith("certified: W at W: tall")
+    assert reason(stack(32, 1)).startswith("W at W: query budget exceeded")
 
 
 @pytest.mark.parametrize("steps", [-1, True, 2.5])

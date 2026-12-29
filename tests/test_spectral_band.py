@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from tensor_engine import ADAM, Graph, assumptions, certificate, core, derive_for
+from tensor_engine.exponents import Var
 from tensor_engine.graph import DENSE
 from tensor_engine.objectives import MSE
 
@@ -121,6 +122,8 @@ def test_a_training_sweep_needs_the_trained_premise_on_the_unbanded_edge(change)
     if change == "decided":
         lines.append(certificate.decided_line(trained, "plant", ("square",)))
     report = _check_edit(e, lines)
+    # Update attainment reads the square edge separately from the step coefficient replay.
+    assert (trained in report.reads[Var("mu", "first")][1]) == (change == "present")
     key = "grad", "first"
     if change == "present":
         assert report.steps[key] == "certified"
@@ -128,6 +131,7 @@ def test_a_training_sweep_needs_the_trained_premise_on_the_unbanded_edge(change)
         assert {"linear_backward_random", "tall_backward_scale"} <= set(read)
         assert {trained, assumptions.RANDOM_BACKWARD_INDEPENDENCE.name} <= set(premises)
     else:
+        assert any("first's own change reads its update as attained" in why for why in report.rejected.values())
         assert trained in report.steps[key] and "square" in report.steps[key]
         assert report.step_blockers[key][0] == ("unstated premise" if change == "removed" else "decided premise")
 
