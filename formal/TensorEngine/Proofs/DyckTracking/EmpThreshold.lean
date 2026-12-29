@@ -253,4 +253,20 @@ theorem threshold_population : pop i threshold = 1 / 2 := by
   rw [← hlaw, integral_map hh.aemeasurable hg.aestronglyMeasurable]
   exact integral_congr_ae (hrow.mono fun _ hx => congrArg g hx)
 
+/-- For this program there is a direct, unconditional population bound,
+not only a bound on a joint event with empirical diagnostics. -/
+theorem threshold_tracking {η : ℝ} (hη : 0 < η) :
+    seedLaw i 2 {e | η ≤ |emp (⟨i,e⟩ : Sample V 7 1 2) true threshold - pop i threshold|} ≤
+      ENNReal.ofReal (2 * exp (-(width i true * η^2))) ∧
+    (∫ e, (emp (⟨i,e⟩ : Sample V 7 1 2) true threshold - pop i threshold)^2 ∂seedLaw i 2) ≤
+      1 / (2 * width i true) := by
+  simpa only [frozen_half, threshold_population] using And.intro (threshold_exponential i hη) (threshold_variance i)
+
+/-- The general seven-step parameter cube already has this prefactor
+in its bounded term for tail order one. -/
+lemma threshold_cube_factor : dim 7 = 105 ∧
+    ((2:ℝ)^(2*(2*1 : ℕ)-1) * 2)^(dim 7) = 2^420 := by
+  have he : dim 7 = 105 := by simp [dim, Slot]
+  exact ⟨he, by rw [he, ← pow_succ, ← pow_mul]⟩
+
 end TensorEngine.DyckTracking.Empirical
