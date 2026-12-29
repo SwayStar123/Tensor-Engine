@@ -37,6 +37,47 @@ def labelSizes (g : GOp) (t : Valued) : Array (Option Exp) :=
       guard (d.isSome && d == (Protocol.pctDecode name).toOption)
     return e
 
+/-- Exact product of a positive literal and registered dimension symbols, not just a growth rate. -/
+abbrev PackSize := Nat × List String
+
+def packProduct (atom : String → Option (Nat ⊕ String)) (s : String) : Option PackSize :=
+  (s.splitOn ";").foldlM (fun (n, ds) a => do
+    match ← atom a with
+    | .inl k => guard (k > 0) *> pure (n * k, ds)
+    | .inr d => pure (n, d :: ds)) (1, [])
+
+/-- A physical extent atom: a literal or a dimension, using its literal extent if globally fixed. -/
+def physicalAtom (s : String) : Option (Nat ⊕ String) := do
+  if s.startsWith "#" then return .inl (← (s.drop 1).toString.toNat?)
+  let (some d, e) ← boundSize s | none
+  if e.isEmpty then
+    if let some k := (s.splitOn "~").getLast?.bind String.toNat? then return .inl k
+  return .inr d
+
+/-- An unpacked digit by its index in the valued term. A unit digit must actually be singleton. -/
+def digitAtom (t : Valued) (s : String) : Option (Nat ⊕ String) := do
+  let lab ← t.term.labels[← s.toNat?]?
+  match lab.sort, lab.extent with
+  | .feature, .dim d => return .inr (← (Protocol.pctDecode d).toOption)
+  | .feature, .lit k => return .inl k.toNat
+  | _, .lit 1 => return .inl 1
+  | _, _ => none
+
+/-- Physical label and its logical factorization before and after unpacking (`vp`). -/
+def packedSizes (g : GOp) (t : Valued) : List (String × Option PackSize × Option PackSize) :=
+  let packs := Protocol.str g.fields "vp" "_"
+  if packs == "-" then [] else (packs.splitOn "|").map fun entry =>
+    match entry.splitOn ">" with
+    | [name, physical, digits] =>
+      ((Protocol.pctDecode name).toOption.getD name, packProduct physicalAtom physical,
+        packProduct (digitAtom t) digits)
+    | _ => ("?", none, none)
+
+def packFault (name : String) (physical digits : Option PackSize) : Option Refusal :=
+  match physical, digits with
+  | some a, some b => if a = b then none else some s!"{name}: packed extent differs from its factors"
+  | _, _ => some s!"{name}: unknown packed extent or factor"
+
 /-- The selected example and position (`unit`), the growing feature dimension (`width`),
     a selected input or loss feature (`fixed`), or an internal finite family of scalars (`band`). -/
 inductive Ax
@@ -147,12 +188,18 @@ def labelName (lab : Label) : String :=
   | .key, _ => "key"
   | .entries, _ => "entries"
 
-/-- The box sums in `Valued.send` into non-leaf operands. The init passes compute
-    tensor cotangents, not a parameter derivative across a whole batch. -/
+/-- The box sums in `Valued.send` for tensor cotangents. Like a leaf, a
+    scalar reduction of a literal sends nothing to any tensor input. The
+    reduction's own axes are still checked by `sumAxes`. -/
 def scatterAxes (t : Valued) (domain args : List Nat) : List Nat :=
-  args.flatMap fun a => match t.nd a with
+  args.flatMap fun a =>
+    let missing := domain.filter fun l => !(t.labelsOf a).contains l
+    match t.nd a with
     | .leaf _ => []
-    | _ => domain.filter fun l => !(t.labelsOf a).contains l
+    | .red [] _ b _ => match t.nd b, t.val b with
+      | .leaf _, .lit _ => []
+      | _, _ => missing
+    | _ => missing
 
 /-- All labels summed by a value or its tensor VJP, including reverse broadcasts. -/
 def sumAxes (t : Valued) : Node → List Nat
@@ -181,6 +228,7 @@ def opSizeFault (c : Cert) (D : String) (plan : Axes) (g : GOp) : Option Refusal
   | some t =>
     let sizes := labelSizes g t
     let ax := (plan g t).read
+    ((packedSizes g t).findSome? fun (name, a, b) => packFault s!"{g.out}: {name}" a b) <|>
     ((List.range t.term.labels.size).findSome? fun l =>
       sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
         ((sizes.getD l none).map (Structure.rate c.weights)) (if ax l == some .width then 1 else 0)) <|>
@@ -391,17 +439,18 @@ def domainTable (c : Cert) : Prepared Domains :=
   ⟨read table⟩
 
 /-- Unit labels not explicitly summed must actually have the same physical
-    extent on every operand. A leaf cannot supply a competing position axis. -/
+    extent on every operand. A literal may have singleton digits but cannot enlarge a domain. -/
 def sameDomains (table : Domains) (g : GOp) (t : Valued) (d : Domain) : Bool :=
   let ins := g.ins.toArray
   let dims := layouts g
   let root := retained t (t.labelsOf t.term.root)
-  t.term.nodes.toList.all fun nd => match nd with
+  (List.range t.term.nodes.size).all fun j => match t.nd j with
     | .input k ls => ins[k]?.any fun u =>
       let prev := table u
       retained t ls == root && prev.all (fun ds => decide (ds = d)) &&
         decide (operandDomain t u prev ls dims[k]? = some d)
-    | .leaf ls => (retained t ls).isEmpty
+    | .leaf ls => (retained t ls).all fun l =>
+      (labelOf t.term l).extent == .lit 1 && match t.val j with | .lit _ => true | _ => false
     | _ => true
 
 def domainFault (c : Cert) : Option Refusal :=

@@ -1679,10 +1679,15 @@ def FixedSizes (c : Cert) : Prop :=
   ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧
     (∀ l < t.term.labels.size, ∃ e, (labelSizes g t).getD l none = some e ∧
       Structure.rate c.weights e = if axAt c g t l = some .width then 1 else 0) ∧
+    (∀ s ∈ packedSizes g t, ∃ extent, s.2.1 = some extent ∧ s.2.2 = some extent) ∧
     ∃ op, Protocol.opInfo g.fields = .ok op ∧
       (∀ s ∈ replayCounts op, along c s.2 = some 0) ∧
       ∀ s ∈ replayShapes c ((widthDim c).getD "") g t op (axAt c g t),
         ∃ r, s.2.2 = some r ∧ along c s.2.1 = some r
+
+private theorem packFault_none {name : String} {a b : Option PackSize} :
+    packFault name a b = none ↔ ∃ extent, a = some extent ∧ b = some extent := by
+  cases a <;> cases b <;> simp [packFault, eq_comm]
 
 private theorem sizeFault_none {name : String} {r : Option Rat} {q : Rat} :
     sizeFault name r q = none ↔ r = some q := by
@@ -1705,9 +1710,10 @@ theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthDim c).getD "") = non
     · contradiction
     · rename_i t ht
       simp only [Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
-        List.findSome?_eq_none_iff, List.mem_range, sizeFault_none, Option.map_eq_some_iff, beq_iff_eq] at hg'
-      refine ⟨t, ht, hg'.1, ?_⟩
-      have hcounts := hg'.2.2
+        List.findSome?_eq_none_iff, List.mem_range, sizeFault_none, packFault_none,
+        Option.map_eq_some_iff, beq_iff_eq] at hg'
+      obtain ⟨packs, labels, _, hcounts⟩ := hg'
+      refine ⟨t, ht, labels, packs, ?_⟩
       split at hcounts
       · contradiction
       · rename_i op hop
@@ -1725,9 +1731,11 @@ def SingletonSums (t : Valued) (domain : List Nat) : Prop :=
   ∀ l ∈ domain, (labelOf t.term l).sort = .batch ∨ (labelOf t.term l).sort = .position →
     (labelOf t.term l).extent = .lit 1
 
-/-- Domains of the tensor VJPs in `Valued.send` into non-leaf operands. -/
+/-- Beyond leaves, the only exception is a scalar whose sole operand is a
+    literal leaf, so the scatter cannot contribute to a tensor input VJP. -/
 def SingletonScatter (t : Valued) (domain args : List Nat) : Prop :=
   ∀ a ∈ args, (∀ ls, t.nd a ≠ .leaf ls) →
+    (∃ over b k ls q, t.nd a = .red [] over b k ∧ t.nd b = .leaf ls ∧ t.val b = .lit q) ∨
     SingletonSums t (domain.filter fun l => !(t.labelsOf a).contains l)
 
 /-- Reduction domains in the forward and reverse passes cannot mix batch or position coordinates. -/
@@ -1740,12 +1748,18 @@ def PositionLocal (t : Valued) : Prop :=
 
 private theorem scatter_singleton {t : Valued} {domain args : List Nat}
     (h : SingletonSums t (scatterAxes t domain args)) : SingletonScatter t domain args := by
-  intro a ha hn l hl
+  intro a ha hn
+  apply or_iff_not_imp_left.mpr
+  intro hc l hl
   apply h l
   refine List.mem_flatMap.mpr ⟨a, ha, ?_⟩
+  dsimp only
   split
   · rename_i ls hs
     exact absurd hs (hn ls)
+  · split
+    · exact False.elim (hc ⟨_, _, _, _, _, by assumption, by assumption, by assumption⟩)
+    · exact hl
   · exact hl
 
 private theorem sumFault_local {t : Valued} {out : String}
@@ -1783,7 +1797,7 @@ theorem widthOnly_local {c : Cert} {D : String} (h : widthOnly c D = none) :
   next t ht =>
     simp only [Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
       List.findSome?_eq_none_iff] at hop
-    exact ⟨t, ht, sumFault_local hop.2.1⟩
+    exact ⟨t, ht, sumFault_local hop.2.2.1⟩
 
 /-- The checked forward and backward pass equations hold with all non-width sizes fixed on the solve ray. -/
 theorem compile_width {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p ∧ FixedSizes c := by
@@ -1827,7 +1841,7 @@ def AlignedDomains (c : Cert) : Prop :=
       retained t ls = retained t (t.labelsOf t.term.root) ∧
       ∃ u, g.ins[k]? = some u ∧ table u = (if produced c u then some d else none) ∧
         operandDomain t u (table u) ls (layouts g)[k]? = some d
-    | .leaf ls => retained t ls = []
+    | .leaf ls => ∀ l ∈ retained t ls, (labelOf t.term l).extent = .lit 1 ∧ ∃ q, t.val j = .lit q
     | _ => True
 
 private theorem external_domain {c : Cert} {u : String} (h : produced c u = false) :
@@ -1856,12 +1870,19 @@ theorem domainFault_sound {c : Cert} (h : domainFault c = none) : AlignedDomains
   intro g hg
   obtain ⟨t,d,ht,hd,he⟩ := checked g hg
   refine ⟨t,d,ht,hd,fun j hj => ?_⟩
-  have hm : t.nd j ∈ t.term.nodes.toList := by
-    simp [Valued.nd, Term.node, Array.getD_eq_getD_getElem?, hj]
   unfold sameDomains at he
-  have hn := List.all_eq_true.mp he (t.nd j) hm
+  have hn := List.all_eq_true.mp he j (List.mem_range.mpr hj)
   cases hnd : t.nd j <;> try trivial
-  case leaf => simpa [hnd] using hn
+  case leaf ls =>
+    rw [hnd] at hn
+    intro l hl
+    have hc := List.all_eq_true.mp hn l hl
+    simp only [Bool.and_eq_true, beq_iff_eq] at hc
+    refine ⟨hc.1, ?_⟩
+    have hv := hc.2
+    split at hv
+    · exact ⟨_, by assumption⟩
+    · contradiction
   case input k ls =>
     rw [hnd] at hn
     simp only [List.getElem?_toArray] at hn

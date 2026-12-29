@@ -205,13 +205,30 @@ def stream_lines(graph) -> list[str]:
             for name, block in blocks(graph).items()]
 
 
-def _valued(op: Op) -> tuple | None:
-    """``op``'s valued term's wire and labels (`reads.valued`); none without a term or for one with storage labels,
-    which the wire has no sort for."""
-    defn = term_for(primitives.of(op), op)
-    if defn is None or any(lab.sort == term.STORAGE for t in term.walk(defn.out) for lab in t.labels):
-        return None
-    return reads.valued(op, defn)
+def _labels(defn):
+    """Physical labels before reads.valued unpacks them, and every factor's own declarations."""
+    seen = set()
+    for node in term.walk(defn.out):
+        pending = list(node.labels)
+        while pending:
+            lab = pending.pop()
+            if id(lab) not in seen:
+                seen.add(id(lab))
+                yield lab
+                pending.extend(lab.packed)
+
+
+def _packs(graph, labels, wire):
+    """Physical extent and the indices of its logical factors. A count is not an extent."""
+    indices = {lab: i for i, lab in enumerate(wire)}
+    for lab in labels:
+        if not lab.packed:
+            continue
+        extent = lab.dim if lab.extent == "infer" else lab.extent
+        parts = extent[1:] if isinstance(extent, tuple) and extent[:1] == ("mul",) else (extent,)
+        physical = ";".join(f"#{x}" if type(x) is int else _size_source(graph, x) for x in parts)
+        digits = ";".join(str(indices.get(u, "_")) for u in lab.packed)
+        yield f"{token(lab.name)}>{physical}>{digits}"
 
 
 def _label_size(graph, lab):
@@ -250,13 +267,17 @@ def _physical_source(graph, axis):
 
 
 def valued_fields(op: Op, graph) -> dict[str, str]:
-    """Valued term (`vt`), unprojected label sizes (`vd`), shape factors (`vs`) and input layouts by slot
+    """Valued term (`vt`), logical sizes (`vd`), packings (`vp`), shape factors (`vs`) and input layouts by slot
     (`vl`, `-`: unrecorded, `_`: unknown axis), bound with the certificate's op line."""
-    valued = _valued(op)
+    defn = term_for(primitives.of(op), op)
+    labels = () if defn is None else tuple(_labels(defn))
+    # The wire has no sort for storage labels.
+    valued = None if defn is None or any(lab.sort == term.STORAGE for lab in labels) else reads.valued(op, defn)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if graph is not None:
         fields["vd"] = "-" if valued is None else ";".join(
             _size_source(graph, _label_size(graph, lab)) for lab in valued[1])
+        fields["vp"] = "-" if valued is None else "|".join(_packs(graph, labels, valued[1])) or "-"
         fields["vs"] = _shapes(graph, op)
         fields["vl"] = ";".join(
             "-" if x.physical_layout is None else "|".join(_physical_source(graph, axis) for axis in x.physical_layout)
@@ -306,15 +327,17 @@ def _count_sources(graph):
         defn = term_for(primitives.of(op), op)
         if defn is None:
             continue
+        for lab in _labels(defn):
+            if isinstance(lab.extent, tuple):
+                for leaf in _count_leaves(graph, lab.extent, seen):
+                    yield f"{out} {lab.name} extent", leaf
+            elif lab.packed and lab.sort != term.FEATURE:
+                yield f"{out} {lab.name} extent", _label_size(graph, lab)
+            if lab.extent != "infer" and lab.dim is not None:
+                yield f"{out} {lab.name} dimension", lab.dim
+            if lab.count is not None and (lab.dim is not None or lab.extent != "infer"):
+                yield f"{out} {lab.name} count", lab.count
         for node in term.walk(defn.out):
-            for lab in node.labels:
-                if isinstance(lab.extent, tuple):
-                    for leaf in _count_leaves(graph, lab.extent, seen):
-                        yield f"{out} {lab.name} extent", leaf
-                if lab.extent != "infer" and lab.dim is not None:
-                    yield f"{out} {lab.name} dimension", lab.dim
-                if lab.count is not None and (lab.dim is not None or lab.extent != "infer"):
-                    yield f"{out} {lab.name} count", lab.count
             if isinstance(node, term.Red) and node.statistic is not None:
                 for i, e in enumerate(node.statistic.extents):
                     if isinstance(e, Count):
