@@ -2,6 +2,7 @@
    The good-prefix predicate itself need not have a measurability proof. -/
 import TensorEngine.Proofs.DyckTracking.EmpGap
 import TensorEngine.Proofs.DyckTracking.EmpMeas
+import TensorEngine.Proofs.DyckTracking.Telescope
 
 open MeasureTheory ProbabilityTheory Finset Filter Real Matrix
 open scoped ENNReal Classical

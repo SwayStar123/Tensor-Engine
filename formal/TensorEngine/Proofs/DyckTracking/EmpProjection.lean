@@ -2,7 +2,6 @@
    output window. The ambient padded width does not enter the fluctuation rate. -/
 import TensorEngine.Proofs.DyckTracking.PopProjection
 import TensorEngine.Proofs.DyckTracking.Link
-import TensorEngine.Proofs.Programs.Measurable.CondStep
 
 open MeasureTheory Finset Real Matrix
 open scoped Classical

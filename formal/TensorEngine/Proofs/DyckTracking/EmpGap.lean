@@ -1,7 +1,6 @@
 /- Compare the fitted marginal and common innovation laws in standardized
    coordinates. This works unchanged at scale zero: no inverse empirical pivot. -/
 import TensorEngine.Proofs.DyckTracking.EmpLocal
-import TensorEngine.Proofs.Programs.Measurable.SeedGood
 
 open MeasureTheory ProbabilityTheory Finset Filter Real Matrix
 open scoped ENNReal Classical

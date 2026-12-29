@@ -1,8 +1,6 @@
 /- The empirical kernel on the retained basis. The regression and innovation
    scale use the sampled columns, not their population limits. -/
-import TensorEngine.Proofs.Programs.Measurable.ACStep
 import TensorEngine.Proofs.DyckTracking.EmpProjection
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 
 open MeasureTheory Finset Real Matrix
 open scoped Classical

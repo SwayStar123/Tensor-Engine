@@ -1,7 +1,6 @@
 /- Build backward test families over the entire fitted parameter cube.
    Zero-scale steps use their fixed reconstruction, not density differentiation. -/
 import TensorEngine.Proofs.DyckTracking.EmpFreeze
-import TensorEngine.Proofs.DyckTracking.PTransition
 
 open MeasureTheory ProbabilityTheory Finset Real
 open scoped Classical
@@ -116,7 +115,8 @@ theorem backward (hc : ∀ j < k, Channel U (m j) (sc j)) (hf : Nice F)
     let T := Function.update G (k+1) F
     have htop : T (k+1) = F := Function.update_self _ _ _
     have ht (i) (hi : i ≤ k) : T i = G i := Function.update_of_ne (by omega) _ _
-    refine ⟨T, max B A, max r q, le_max_of_le_right ha.nonneg, htop, ⟨fun j hj => ?_, fun j hj => ?_⟩, fun j hj z hz => ?_⟩
+    refine ⟨T, max B A, max r q, le_max_of_le_right ha.nonneg, htop,
+      ⟨fun j hj => ?_, fun j hj => ?_⟩, fun j hj z hz => ?_⟩
     · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       · rw [ht _ hj]
         exact enlarge (hchain.regular _ hj) (le_max_left _ _) (le_max_left _ _)

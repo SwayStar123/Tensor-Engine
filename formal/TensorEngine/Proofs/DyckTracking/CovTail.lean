@@ -126,7 +126,8 @@ lemma density_line (T : Row k ≃L[ℝ] Row k) (v x : Row k) :
   simp_rw [he]
   have h := hasDerivAt_id' (0:ℝ)
   have hd := (((h.mul_const b).const_add a).add (h.mul (h.mul_const c))).exp
-  simpa only [Pi.add_apply, Pi.mul_apply, zero_mul, one_mul, add_zero, mul_assoc] using (hd.const_mul (baseWeight k)).const_mul (jac T)
+  simpa only [Pi.add_apply, Pi.mul_apply, zero_mul, one_mul, add_zero, mul_assoc] using
+    (hd.const_mul (baseWeight k)).const_mul (jac T)
 
 private def score (T : Row k ≃L[ℝ] Row k) (v : Row k) : Row k →L[ℝ] ℝ :=
   ∑ j : Fin k, precVec T v j • (ContinuousLinearMap.proj j : Row k →L[ℝ] ℝ)

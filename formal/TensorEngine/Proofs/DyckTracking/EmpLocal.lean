@@ -1,7 +1,8 @@
 /- Projected fluctuation at the fitted multiple-use kernel, uniformly in the
    entire future parameter. No independence of that parameter is assumed. -/
 import TensorEngine.Proofs.DyckTracking.EmpStep
-import TensorEngine.Proofs.DyckTracking.Telescope
+import TensorEngine.Proofs.DyckTracking.Fluctuation
+import TensorEngine.Proofs.DyckTracking.Noise
 
 open MeasureTheory ProbabilityTheory Finset Filter Real Matrix
 open scoped ENNReal Classical

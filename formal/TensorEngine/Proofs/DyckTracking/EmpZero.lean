@@ -1,7 +1,6 @@
 /- A discarded input satisfies the exact finite-width relation on the sampled
    support. The same coefficients then reconstruct its output, with zero noise. -/
 import TensorEngine.Proofs.DyckTracking.EmpBox
-import TensorEngine.Proofs.Programs.Measurable.SeedGood
 
 open MeasureTheory Finset Real Matrix
 open scoped Classical
