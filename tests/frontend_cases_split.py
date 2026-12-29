@@ -1,5 +1,5 @@
 """Modules for `tests/test_frontend_cases_split.py`: feature splits (head reshapes) of tensors in a recorded physical
-layout, from the wave-7 DiT, Mamba-2 and improved-DDPM U-Net cases."""
+layout, from the DiT, Mamba-2 and improved-DDPM U-Net cases."""
 import math
 
 import torch

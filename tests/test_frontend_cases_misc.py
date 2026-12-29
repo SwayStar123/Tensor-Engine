@@ -1,6 +1,6 @@
-"""Wave-7 constructs (`tests/frontend_cases_misc.py`): drawn noise, a label drop and a batch-mean loss trace to the
-rules of the form the frontend already traced; token mixing, data-dependent gathers, expert-choice routing, sorts and a
-SOAP spread at rank one or "auto" are refused by their reason."""
+"""Constructs from real models (`tests/frontend_cases_misc.py`): drawn noise, a label drop and a batch-mean loss trace
+to the rules of the form the frontend already traced; token mixing, data-dependent gathers, expert-choice routing, sorts
+and a SOAP spread at rank one or "auto" are refused by their reason."""
 import re
 from dataclasses import replace
 from fractions import Fraction
