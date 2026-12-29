@@ -26,10 +26,11 @@ ATTAINED = "Ashared[b_h1]"      # the attained change whose rule term and bound 
 CREDIT = frozenset({"credit add_bound", "credit gain_delta"})
 
 
-def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None, text: str = "step 0 0:1"):
+def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None, text: str = "step 0 0:1",
+              steps: dict | None = None):
     """`check` of a one-step certificate ``text`` of bound digest `g` (the engine's exponent 0, and ``solution``'s)
     against a stand-in core answering ``reply``."""
-    emitted = certificate.Emitted(text, ["x", "y"], "g", solution or {0: Fraction(0)})
+    emitted = certificate.Emitted(text, ["x", "y"], "g", solution or {0: Fraction(0)}, steps or {})
     with mock.patch.object(core, "available", lambda: True), mock.patch.object(core, "request", lambda text: reply):
         return certificate.check([emitted], accept)[0]
 
@@ -38,6 +39,9 @@ LIMITS = "limit forward - planted\nlimit backward - planted\nlimit gradient - pl
 OK = ("ok rows 1 1 graph g\nassume %2D\nindep -\n" + LIMITS + "covered -\n"
       "0 0 certified 0 fragment - - - -")
 UNEMITTED = frozenset({"unemitted"})
+STEPS = {("lr", "w"): Fraction(1)}
+STEPPED = OK + "\ncoef lr w certified 1 - - -"
+UNSTEPPED = OK + "\ncoef lr w uncertified: planted\ncblocker lr w unemitted open"
 BLOCKED = ("ok rows 1 1 graph g\nassume %2D\nindep -\n" + LIMITS + "covered -\n"
            "0 0 uncertified: planted\nblocker 0 unemitted open")
 
@@ -1033,6 +1037,15 @@ PLANTS = {
               lambda: _stand_in(OK + "\npin 1 uncertified: pinned\nblocker 1 pinned refused",
                                 solution={0: Fraction(0), 1: Fraction(1)}),
               raises=core.CoreError, silent=lambda r: r.verdicts == {"x": "certified", "y": "uncertified: pinned"}),
+        # a step coefficient's certified value is the engine's, a verdict one per stated step, a blocker per uncertified
+        Plant(lambda: _stand_in(STEPPED.replace("certified 1", "certified 2"), steps=STEPS),
+              lambda: _stand_in(STEPPED, steps=STEPS), raises=core.CoreError,
+              silent=lambda r: r.steps == {("lr", "w"): "certified"}),
+        Plant(lambda: _stand_in(OK, steps=STEPS), lambda: _stand_in(STEPPED, steps=STEPS), raises=core.CoreError,
+              silent=lambda r: r.steps == {("lr", "w"): "certified"}),
+        Plant(lambda: _stand_in(UNSTEPPED.rsplit("\n", 1)[0], steps=STEPS),
+              lambda: _stand_in(UNSTEPPED, steps=STEPS), raises=core.CoreError,
+              silent=lambda r: r.step_blockers == {("lr", "w"): ("unemitted", True)}),
         # hole 2: a desideratum row is rebuilt, not named
         Plant(_desideratum, _clean, fired=_uncertified(_uncapped_name, "single own-change term"),
               silent=_certified(CLEAN), core=True),

@@ -3,10 +3,17 @@
    credited exact and its backward rows' from above, a reading-carried or what-if-accepted claim aside
    (`coefVerdict_sound`, `Derived.uncredited_sound`); a rejected one's report lines are its rejection
    (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
-   (`sweep_least`). Not proved: that the rebuilt rows are the engine's (the generated rules are trusted, as in
-   `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that `vars` lists every variable read, that a row
-   which did not rebuild cannot reach a certified gradient (`gradOf` refuses every such row above the parameter's
-   uses), nor the claims themselves (`Generated/Credit.lean` credits those). -/
+   (`sweep_least`). The step lines do not depend on the point's exact-minimum coordinates (`stepLines_minima`: the
+   solve's verdicts, steps and pins and the certificate's other fields, its limit mask among them, held fixed), so
+   `vars` lists no minimum. A re-derived gradient's lookup-led averages read from both sides have a lookup reaching
+   their normed sum's replayed forward scale (`gradOf_led`, `ledFault_sound`, both definitional): `F` at `x*` only
+   picks which averages are tried both sides. Not proved: that `c.needed d.ops` covers every two-sided decision the
+   gradient or its scales use, that `ss[x]` bounds the sum's true scale, the Gram law's link to the lookups' scale,
+   that they equal the lines re-derived at `x*` itself, minima uncleared; that the rebuilt rows are the
+   engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that
+   `vars` lists every other variable read (`readVars`), that a row which did not rebuild cannot reach a certified
+   gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims themselves
+   (`Generated/Credit.lean` credits those). -/
 import TensorEngine.Core.StepCoef
 import TensorEngine.Proofs.Core.MaxPlus
 
@@ -75,5 +82,46 @@ theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c 
     ∀ w, MaxPlus.holds (edgesOf (sweep c ss).names (sweep c ss).sent) (seedsOf c (sweep c ss).names) w = true →
       MaxPlus.Below v w :=
   ⟨MaxPlus.solve_holds h, fun _ hw => MaxPlus.solve_least h hw⟩
+
+/-- A gradient that re-derives passed `ledFault` on the ops whose rows it reads. -/
+theorem gradOf_led {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
+    (h : gradOf c rs ss w p = .ok d) : ledFault c ss d.ops = none := by
+  unfold gradOf at h
+  cases hr : gradRows c rs ss w p with
+  | error e => simp [hr, bind, Except.bind] at h
+  | ok d' =>
+    cases hf : ledFault c ss d'.ops with
+    | none =>
+      simp [hr, hf, bind, Except.bind, pure, Except.pure] at h
+      exact h ▸ hf
+    | some why => simp [hr, hf, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+
+/-- `c` at another point `x`. -/
+def atPoint (c : Cert) (x : List Rat) : Cert := { c with lp := { c.lp with point := x } }
+
+/-- Points that agree off the exact minima clear to one certificate. -/
+theorem offMinima_atPoint {c : Cert} {x : List Rat}
+    (h : ∀ i < c.vars.size, c.minimum i = false → x.getD i 0 = c.lp.at i) :
+    (atPoint c x).offMinima = c.offMinima := by
+  simp only [Cert.offMinima, atPoint]
+  congr 2
+  refine List.map_congr_left fun i hi => ?_
+  have hi := List.mem_range.mp hi
+  by_cases hm : c.minimum i = true
+  · simp [Cert.minimum] at hm ⊢
+    simp [hm]
+  · have := h i hi (by simpa using hm)
+    simp only [Bool.not_eq_true] at hm
+    simp [Cert.minimum, Solver.Certificate.at] at hm this ⊢
+    simp [hm, this]
+
+/-- The step lines read no exact minimum: they are the same at every point that agrees with `x*` off the minima. -/
+theorem stepLines_minima {s : Solved} {solve : List Source} {x : List Rat}
+    (h : ∀ i < s.cert.vars.size, s.cert.minimum i = false → x.getD i 0 = s.cert.lp.at i) :
+    stepLines { s with cert := atPoint s.cert x } solve = stepLines s solve := by
+  have hc := offMinima_atPoint h
+  simp only [stepLines] at hc ⊢
+  rw [hc]
+  rfl
 
 end TensorEngine.Core.Cert

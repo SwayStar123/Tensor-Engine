@@ -43,6 +43,9 @@ structure Demand where
   left : Row
   right : Row
   path : List Source
+  /-- Read as a fact (`matching`): false for an attained change whose update the core does not show attained, a row
+      the solved point must still meet (`required`) but no listed row may rest on. -/
+  fact : Bool
 
 def matchesDemand (c : Cert) (r : Row) (d : Demand) : Bool :=
   let a := relax c d.own d.left
@@ -61,30 +64,41 @@ def droppedChange (c : Cert) (k : Nat) : Option (Nat × String) := do
   let (_, t) ← ((changeVars c k).zip g.ins).find? fun (d, t) => d.isNone && (changeVar c channel t).isSome
   pure (call.op, t)
 
+/-- Neither replay of a call (the ordinary `upper`, the lower `rp`) has an own term or an emission in `kind`'s
+    channels. -/
+def unprojected (kind : String) (upper : Replay) (rp : Replayed) : Bool :=
+  (inChannels (channelsOf kind) rp).isEmpty && upper.toOption.any fun u => (inChannels (channelsOf kind) u).isEmpty
+
+/-- The replay whose terms call `k` gives a `kind` variable's rows: the lower one for an attained kind. -/
+def termReplay (c : Cert) (rs : List Replay) (kind : String) (k : Nat) : Replay :=
+  if kind.startsWith "A" then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k)
+  else rs.getD k (.error (.other s!"no call {k}"))
+
 /-- Terms of a recipe call, and its requires. An attained change takes its terms from the lower replay, its upper
-    claims shown attained (their witnesses' premises then read), its requires from the ordinary one. -/
+    claims shown attained (their witnesses' premises then read), its requires from the ordinary one; where the core
+    does not show its update attained, they are no facts (`Demand.fact`). -/
 def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : List (Checked Demand) :=
   let upper := rs.getD k (.error (.other s!"no call {k}"))
   let lower := kind.startsWith "A"
   let dropped := if lower then droppedChange c k else Option.none
   let premise := Generated.noncancellingChange
   let path := (if lower then updatePath c k else some []).map (· ++ dropped.toList.map fun _ => { premise })
-  if !c.acceptsDecided "update attained" && path.isNone then
-    [.error ⟨"update attained", s!"call {k} {attainedUpdate}"⟩]
-  else if let some e := dropped.bind fun (op, t) => unstated c op [(s!"the absent change of {t}", premise)] then
+  let fact := path.isSome || c.acceptsDecided "update attained"
+  if let some e := dropped.bind fun (op, t) => unstated c op [(s!"the absent change of {t}", premise)] then
     [.error (e.prefixed s!"call {k}: ")]
   else
-    let terms := if lower then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k) else upper
     let make := fun what (rp : Replayed) own pass sub p => match operandRows c sub p with
       | some (l, g) =>
         let upperPs := if lower then (rp.upperOn.toOption.getD []).map fun premise => { premise } else []
-        Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ upperPs))
+        Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ upperPs) fact)
       | Option.none => .error (.other s!"{what} is not along {c.axis}")
-    let bounds := match terms with
+    let bounds := match termReplay lowerCall c rs kind k with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
-      -- a lower replay bounds an attained change only where the upper claims it reads are shown attained
+      -- a lower replay bounds an attained change only where the upper claims it reads are shown attained; a call
+      -- putting no term in the kind's channels in either replay bounds nothing there (else refused: `demands_refused`)
       | .ok rp => match lower, rp.upperOn with
-        | true, .error why => [.error (.other s!"call {k}: {why}")]
+        | true, .error why =>
+          if unprojected kind upper rp then [] else [.error (.other s!"call {k}: {why}")]
         | _, _ => (inChannels (channelsOf kind) rp).map
           (make s!"a term of call {k} bounding variable {i}" rp (some i) (if kind == "F" then .forward else .change) [(i, -1)])
     let requires := match upper with
@@ -114,7 +128,7 @@ def candidates (c : Cert) (rs : List Replay) (own : Option Nat) (k : Nat) : List
 def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls : List Nat) : Checked Read :=
   let tried := calls.flatMap fun k => (candidates lowerCall c rs own k).map (k, ·)
   let found := tried.find? fun (_, out) => match out with
-    | .ok d => d.own == own && matchesDemand c r d
+    | .ok d => d.fact && d.own == own && matchesDemand c r d
     | .error _ => false
   match found with
   | some (k, .ok d) =>
@@ -126,9 +140,10 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
   | _ =>
     -- An unrelated exact-input or attained call cannot explain a mismatch of a replayed recipe term.
     let mismatch := Rejection.other s!"no replayed term of calls {calls} in the variable's channels justifies the row"
-    let failure := tried.findSome? fun (_, out) => match out with
+    let failure := tried.findSome? fun (k, out) => match out with
       | .error e => some e
-      | .ok _ => Option.none
+      | .ok d => if d.own == own && matchesDemand c r d then some ⟨"update attained", s!"call {k} {attainedUpdate}"⟩
+        else Option.none
     if !tried.isEmpty then .error (failure.getD mismatch) else
       let why := calls.findSome? fun k => do
         let call ← c.calls[k]?
@@ -294,6 +309,28 @@ def scalesUppers (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : S
 
 def scales (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : Scales := (scalesUppers c rs ex).1
 
+/-- The tensors `outs` and every tensor they descend from. -/
+def Cert.needed (c : Cert) (outs : List String) : List String :=
+  c.ops.foldr (init := outs) fun g needed => if needed.contains g.out then g.ins ++ needed else needed
+
+/-- Tensor `t`'s replayed forward scale in `ss` (a graph input's 0; `none`: not replayed). -/
+def scaleIn (c : Cert) (ss : Scales) (t : String) : Option (Checked Rat) :=
+  if produced c t then ss.lookup t else some (.ok 0)
+
+/-- The first lookup-led average among the ops `outs` descend from, read from both sides (`Cert.coreAverage`, decided
+    against its normed sum's `F` at `x*`), none of whose lookups reaches the sum's replayed forward scale (`ss`, the
+    scale the rows read): with none, `F` at `x*` only picks which averages are read from both sides. -/
+def ledFault (c : Cert) (ss : Scales) (outs : List String) : Option Rejection :=
+  (List.range c.ops.length).findSome? fun j => match c.ops[j]?, c.leads.getD j none with
+    | some g, some (x, los) =>
+      if !(c.needed outs).contains g.out || c.coreAverage j != some true then none else
+        match scaleIn c ss x with
+        | none => some (.other s!"the lookup share of {g.out}: no forward scale of {x}")
+        | some (.error e) => some (e.prefixed s!"the lookup share of {g.out}: ")
+        | some (.ok q) => if los.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (q ≤ ·) then none
+          else some ⟨"lookup share", s!"no lookup of {g.out}'s average reaches {x}'s replayed forward scale"⟩
+    | _, _ => none
+
 /-- Only the forward calls behind the scales the solve uses; a decided one's exact scale's premises. -/
 def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (roots : List String) : List String :=
   let (ss, ups) := scalesUppers c rs ex
@@ -309,13 +346,14 @@ def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r
     | Option.none => (needed, used)
   (used.filter c.statedAny).eraseDups
 
-/-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
+/-- The solve depends on the forward calls behind every divisor, even when its dual does not, and on its facts'
+    paths (`Demand.fact`). -/
 def divisorPremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : List Source :=
   let used := (List.range c.calls.size).flatMap fun k =>
     (candidates lowerCall c rs Option.none k).filterMap Except.toOption
   let roots := used.flatMap fun d =>
     (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e => (c.vars[e.1]?).map (·.2)
-  ((scalePremises c rs ex roots).map fun premise => { premise }) ++ used.flatMap (·.path)
+  ((scalePremises c rs ex roots).map fun premise => { premise }) ++ (used.filter (·.fact)).flatMap (·.path)
 
 /-- Move a divisor's contribution to the bound. -/
 def substitute (c : Cert) (ss : Scales) (own : Option Nat) (r : Row) : Row :=
