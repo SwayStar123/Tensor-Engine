@@ -462,15 +462,30 @@ theorem atoms_below {f : ℕ → List ℕ} {gb vb : ℕ} {sd : Bool} :
   | .mul a b, h => by simp only [Expr.atoms, atoms_below a h.1, atoms_below b h.2]
   | .v _, _ | .c _, _ | .add _ _, _ | .seed, _ | .lit _, _ | .mom _, _ | .map .., _ => rfl
 
-/-- `Expr.chainRow` decides `Chain` (through `bwdOk_chain`). -/
-theorem chainRow_sound {p : Prog} {e : Expr} (h : e.chainRow p.bwdOk = true) : Chain p e := by
+/-- The row test uses only the cotangent input of a VJP. Gaussian support
+    of the argument is not a premise of the rule-form identity. -/
+theorem chainRow_of {p : Prog} {ok : ℕ → Bool} (hok : ∀ j, ok j = true → Chain p (.g j))
+    {e : Expr} (h : e.chainRow ok = true) : Chain p e := by
   induction e with
-  | g j => exact bwdOk_chain j h
+  | g j => exact hok j h
   | vjp k dy x ihdy _ => exact Chain.vjp (ihdy h)
   | mul a b _ _ =>
     cases a <;> cases b <;> simp only [Expr.chainRow, Bool.false_eq_true] at h
     exact Chain.seed _
   | _ => simp [Expr.chainRow] at h
+
+theorem Prog.spine_chain (p : Prog) (j : ℕ) (h : p.spine j = true) : Chain p (.g j) := by
+  induction j using Nat.strong_induction_on with
+  | _ j ih =>
+    obtain ⟨i, hi⟩ := Prog.spine_present h
+    rw [Prog.spine_eq hi] at h
+    refine Chain.g hi (chainRow_of (fun k hk => ?_) (Bool.and_eq_true_iff.mp h).2)
+    split_ifs at hk with hkj
+    · exact ih k hkj hk
+    · cases hk
+
+theorem chainRow_sound {p : Prog} {e : Expr} (h : e.chainRow p.spine = true) : Chain p e :=
+  chainRow_of p.spine_chain h
 
 /-! ### `Prog.tie`'s soundness -/
 

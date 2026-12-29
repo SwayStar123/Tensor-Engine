@@ -238,7 +238,7 @@ theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ
   x.gauss n 0 n && p.rows.all (fun r => !p.homRow r.expr) && p.homRow (gate 0 (.g 0))
 
 -- Distinct gradient rows share a nonhomogeneous Gaussian gate argument and
--- the preceding transposed stages. The final tie must use ordinary eligibility.
+-- the preceding transposed stages. The tie needs only a chain, not homogeneity.
 #guard
   let n := 128
   let x := (List.range (n-1)).foldl (fun x i => Expr.add x (.g (i+1))) (.g 0)
@@ -281,9 +281,31 @@ theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ
   let p : Prog :=
     { params := ["s"], vecs := ["v"], forward := n
       instrs := (List.range n).map (fun i => ⟨i,false,0,.mul (.c 0) (.v 0),false⟩) ++ xs.2.reverse }
-  let table := p.cotTable
+  let table := p.spineTable
   (List.range n).all (fun i => table[n+i]?.getD false) &&
     !(Expr.add (.add (.g 0) (.g 1)) (.add (.g 2) (.g 0))).gauss 0 0 n
+
+-- Distinct rejected product gates with shared prefixes, and composite
+-- Gaussian arguments whose two large interleaved index families are shared.
+#guard
+  let n := 128
+  let sum := fun j => (List.range (n-1)).foldl (fun x i => Expr.add x (.g (j+i+1))) (.g j)
+  let a := sum n
+  let b := sum (2*n)
+  let pairs := (List.range n).foldl (fun (t : Expr × List Expr) i =>
+    let s := t.1.add (.g (i+1))
+    (s, Expr.vjp .relu (.mul (.c 0) .seed) (.mul (.g 0) s) :: t.2)) (.g 0, [])
+  let fwd := (List.range (4*n)).map fun i => Instr.mk i false 0 (.mul (.c 0) (.v 0)) false
+  let bwd := (List.range n).map fun i =>
+    let d := if i = 0 then Expr.mul (.c 0) .seed else .g (4*n+i-1)
+    Instr.mk (n-1-i) true 0 (.vjp .relu d (.add a (.add b (.g (3*n+i))))) false
+  let p : Prog :=
+    { params := ["s"], vecs := ["v"], forward := 4*n, instrs := fwd ++ bwd
+      rows := (List.range n).map fun i => ⟨toString i, true, .g (4*n+i)⟩ }
+  let eligible := p.homRowFast
+  let ties := p.tiedRows
+  pairs.2.all (fun e => !eligible e) && (List.range n).all (fun i => ties.read (toString i)) &&
+    !(Expr.add a a).gauss 0 0 (4*n)
 
 -- The feedback can also enter the readout directly, with no later square matrix.
 #guard

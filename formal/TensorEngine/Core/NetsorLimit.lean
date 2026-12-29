@@ -226,73 +226,6 @@ def Prog.bwdOk (p : Prog) (j : Nat) : Bool :=
 termination_by j
 decreasing_by omega
 
-/-- Ordinary backward eligibility is intentionally weaker than homogeneous
-    eligibility: any accepted Gaussian preactivation suffices. -/
-def cotStep (np nv fw : Nat) : StageTest Bool :=
-  fun j prior i => decide (fw ≤ j ∧ i.scale < np ∧ i.mom = false) && i.input.cot np nv fw prior
-
-def Prog.cotTable (p : Prog) := p.scan false (cotStep p.params.length p.vecs.length p.forward)
-
-theorem Prog.cotTable_eq (p : Prog) (j : Nat) : p.cotTable[j]?.getD false = p.bwdOk j := by
-  induction j using Nat.strongRecOn with
-  | ind j ih =>
-    rw [Prog.bwdOk]
-    cases hi : p.instrs[j]? with
-    | none =>
-      have hn : p.cotTable.size ≤ j := by
-        simpa [Prog.cotTable, Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
-      simp [Array.getElem?_eq_none hn]
-    | some i =>
-      have hp : (fun k => if k < j then p.cotTable[k]?.getD false else false) =
-          fun k => if k < j then p.bwdOk k else false := by
-        funext k
-        split
-        · exact ih k (by assumption)
-        · rfl
-      unfold cotTable at hp ⊢
-      rw [p.scan_eq _ _ hi, hp]
-      rfl
-
-namespace CotScan
-
-def argument : Expr → Expr
-  | .vjp _ _ x => x
-  | _ => .seed
-
-def check (np fw : Nat) (a : Array Bool) (i : Instr) (gaussian : Bool) :=
-  let prior := fun j => a[j]?.getD false
-  decide (fw ≤ a.size ∧ i.scale < np ∧ i.mom = false) &&
-    match i.input with
-    | .vjp _ d _ => d.cotBase np prior && gaussian
-    | e => e.cotBase np prior
-
-theorem check_eq (np nv fw : Nat) (a : Array Bool) (i : Instr) :
-    a.push (check np fw a i ((argument i.input).gauss np nv fw)) =
-      scanStep false (cotStep np nv fw) a i := by
-  rcases i with ⟨_,_,_,e,_⟩
-  cases e <;> rfl
-
-/-- Batch every gate under the common coordinate bounds. The index covers
-    every subexpression of each sum, including prefixes shared across gates. -/
-def stages (np nv fw : Nat) (xs : List Instr) : Array Bool :=
-  let verdicts := Expr.batch none (Expr.keyStep np nv fw) (fun i : Instr => argument i.input)
-    (fun i s => (i, s.isSome)) xs
-  verdicts.foldl (fun a z => a.push (check np fw a z.1 z.2)) #[]
-
-theorem stages_eq (np nv fw : Nat) (xs : List Instr) :
-    stages np nv fw xs = xs.foldl (scanStep false (cotStep np nv fw)) #[] := by
-  have h (e : Expr) : (e.fold none (Expr.keyStep np nv fw)).isSome = e.gauss np nv fw := by
-    rw [Expr.gauss_eq_indexed]; rfl
-  simp only [stages, Expr.batch_eq_map, List.foldl_map, h, check_eq]
-
-end CotScan
-
-def Prog.cotIndexed (p : Prog) := CotScan.stages p.params.length p.vecs.length p.forward p.instrs
-
-@[csimp] theorem Prog.cotTable_eq_indexed : Prog.cotTable = Prog.cotIndexed := by
-  funext p
-  exact (CotScan.stages_eq _ _ _ _).symm
-
 /-- A backward input's VJPs are relus at one forward atom (`Expr.homog`): each derivative is 0-homogeneous. -/
 def Expr.cotHom (fw : Nat) : Expr → Bool
   | .vjp .relu _ x => x.homog fw
@@ -334,27 +267,39 @@ theorem Expr.leaves_not_fixed (np nv b : Nat) (x : Expr) (l : List Expr)
     | some a => simp [fixed, ix a ex]
   | _ => cases h
 
-/-- The homogeneity check requires a sum to be fixed, which a sum of
-    Gaussian leaves cannot be. Exclude it before enumerating its leaves. -/
-def Expr.singleGate : Expr → Bool
-  | .vjp _ _ (.add ..) => false
-  | _ => true
+/-- A fixed sum cannot consist of Gaussian leaves. The intersection of the
+    two grammars at a homogeneous gate therefore consists exactly of atoms. -/
+def Expr.gateAtom (np nv fw : Nat) : Expr → Bool
+  | .g j => decide (j < fw)
+  | .mul (.c q) (.v i) => decide (q < np ∧ i < nv)
+  | _ => false
 
-def Expr.gateCheck (np nv fw : Nat) (prior : Nat → Bool) (e : Expr) :=
-  e.singleGate && e.cot np nv fw prior && e.cotHom fw
+theorem Expr.gateAtom_eq (np nv fw : Nat) (x : Expr) :
+    x.gateAtom np nv fw = (x.gauss np nv fw && x.homog fw) := by
+  cases x with
+  | g j =>
+    by_cases h : j < fw <;> simp [gateAtom, gauss, leaves, h, homog]
+  | mul l r =>
+    cases l <;> cases r <;> try rfl
+    rename_i q i
+    by_cases h : q < np ∧ i < nv <;> simp [gateAtom, gauss, leaves, h, homog]
+  | add l r =>
+    simp only [gateAtom, gauss, leaves, homog, fixed]
+    cases h : l.leaves np nv fw with
+    | none => simp
+    | some xs => simp [Expr.leaves_not_fixed _ _ _ l xs h]
+  | _ => rfl
+
+def Expr.gateCheck (np nv fw : Nat) (prior : Nat → Bool) : Expr → Bool
+  | .vjp .relu d x => d.cotBase np prior && x.gateAtom np nv fw
+  | .vjp .. => false
+  | e => e.cotBase np prior
 
 theorem Expr.gateCheck_eq (np nv fw : Nat) (prior : Nat → Bool) (e : Expr) :
     e.gateCheck np nv fw prior = (e.cot np nv fw prior && e.cotHom fw) := by
-  unfold gateCheck
-  cases e <;> try rfl
-  rename_i k dy x
-  cases x <;> try rfl
-  rename_i l r
-  cases k <;> simp only [Expr.singleGate, Bool.false_and, Expr.cotHom] <;> try simp
-  simp only [Expr.cot, Expr.gauss, Expr.leaves, Expr.homog, Expr.fixed]
-  cases h : l.leaves np nv fw with
-  | none => simp
-  | some xs => simp [Expr.leaves_not_fixed _ _ _ l xs h]
+  cases e with
+  | vjp k d x => cases k <;> simp [gateCheck, gateAtom_eq, cot, cotHom, Bool.and_assoc]
+  | _ => simp [gateCheck, cot, cotHom]
 
 theorem Expr.cot_deps (np nv fw : Nat) (f g : Nat → Bool) (e : Expr)
     (h : ∀ i, g i = true → f i = true) :
@@ -647,10 +592,94 @@ theorem Expr.chainStep_eq (ok : Nat → Bool) (e : Expr) :
     e.fold false (chainStep ok) = e.chainRow ok := by
   induction e <;> simp only [fold, chainStep, *] <;> rfl
 
+/-- For the rule tie only the cotangent spine matters: its VJP inputs need
+    not be Gaussian. The limit mark independently checks support and kinks. -/
+def spineStep (np : Nat) : StageTest Bool :=
+  fun _ prior i => !i.mom && decide (i.scale < np) && i.input.chainRow prior
+
+def spineAlgebra (np : Nat) : Stages.Algebra Bool Bool where
+  z := false
+  step a := Expr.chainStep (a[·]?.getD false)
+  emit i v := !i.mom && decide (i.scale < np) && v
+  stable := by
+    intro a v e h l r
+    cases e <;> try rfl
+    case mul x y => cases x <;> cases y <;> rfl
+    rename_i j
+    have hj : j < a.size := h
+    simp [Expr.chainStep, Expr.chainRow, Array.getElem?_push, hj, Nat.ne_of_lt hj]
+
+def Prog.spineTable (p : Prog) := p.scan false (spineStep p.params.length)
+
+def Prog.spineIndexed (p : Prog) := Stages.scan (spineAlgebra p.params.length) p
+
+@[csimp] theorem Prog.spineTable_eq_indexed : Prog.spineTable = Prog.spineIndexed := by
+  funext p
+  symm
+  apply Stages.scan_eq
+  intro a i
+  simp only [Stages.step, spineAlgebra, Expr.chainStep_eq, scanStep, spineStep]
+
+def Prog.spine (p : Prog) (j : Nat) := p.spineTable[j]?.getD false
+
+theorem Prog.spine_eq {p : Prog} {j : Nat} {i : Instr} (hi : p.instrs[j]? = some i) :
+    p.spine j = (!i.mom && decide (i.scale < p.params.length) &&
+      i.input.chainRow (fun k => if k < j then p.spine k else false)) :=
+  p.scan_eq _ (spineStep p.params.length) hi
+
+theorem Prog.spine_present {p : Prog} {j : Nat} (h : p.spine j = true) :
+    ∃ i, p.instrs[j]? = some i := by
+  cases hi : p.instrs[j]? with
+  | none =>
+    have hn : p.spineTable.size ≤ j := by
+      simpa [spineTable, scan, scan_size] using List.getElem?_eq_none_iff.mp hi
+    simp [spine, Array.getElem?_eq_none hn] at h
+  | some i => exact ⟨i,rfl⟩
+
+theorem Expr.chainRow_mono {f g : Nat → Bool} (h : ∀ i, f i = true → g i = true)
+    (e : Expr) (he : e.chainRow f = true) : e.chainRow g = true := by
+  induction e with
+  | g i => exact h i he
+  | vjp _ _ _ ih _ => exact ih he
+  | mul x y _ _ => cases x <;> cases y <;> exact he
+  | _ => exact he
+
+theorem Expr.cot_chain {np nv fw : Nat} {f : Nat → Bool} {e : Expr}
+    (h : e.cot np nv fw f = true) : e.chainRow f = true := by
+  have base (x : Expr) (hx : x.cotBase np f = true) : x.chainRow f = true := by
+    cases x with
+    | g i => exact hx
+    | mul a b => cases a <;> cases b <;> first | rfl | cases hx
+    | _ => cases hx
+  cases e with
+  | vjp k d x => exact base d (Bool.and_eq_true_iff.mp h).1
+  | _ => exact base _ h
+
+/-- The structural tie retains every ordinary backward-eligible reference,
+    including gates on nonhomogeneous sums. -/
+theorem Prog.spine_of_bwdOk (p : Prog) (j : Nat) (h : p.bwdOk j = true) : p.spine j = true := by
+  induction j using Nat.strongRecOn with
+  | ind j ih =>
+    rw [bwdOk] at h
+    cases hi : p.instrs[j]? with
+    | none => simp [hi] at h
+    | some i =>
+      simp only [hi, Bool.and_eq_true] at h
+      rw [spine_eq hi, Bool.and_eq_true]
+      have hs := of_decide_eq_true h.1
+      refine ⟨by simp [hs.2.1, hs.2.2], Expr.chainRow_mono (fun k => ?_) _ (Expr.cot_chain h.2)⟩
+      by_cases hk : k < j
+      · simpa only [hk, ite_true] using ih k hk
+      · simp [hk]
+
+theorem Expr.chainRow_of_bwdOk {p : Prog} {e : Expr} (h : e.chainRow p.bwdOk = true) :
+    e.chainRow p.spine = true :=
+  e.chainRow_mono p.spine_of_bwdOk h
+
 /-- The rule tie uses the original (not zero-masked) program. Resolve
     backward references once and share the row spines across all queries. -/
 def Prog.tiedRows (p : Prog) : Prepared (String → Bool) :=
-  let chains := p.cotTable
+  let chains := p.spineTable
   let step := Expr.chainStep (chains[·]?.getD false)
   let n := p.rows.length
   let rows := Expr.batch false step Row.expr (fun r b => (r, b)) p.rows
@@ -658,9 +687,9 @@ def Prog.tiedRows (p : Prog) : Prepared (String → Bool) :=
   ⟨fun t => ((index[bucket n t]?.getD []).find? (fun a => a.1.tensor == t && a.1.backward == true)).any Prod.snd⟩
 
 theorem Prog.tiedRows_eq (p : Prog) (t : String) :
-    p.tiedRows.read t = (p.findRow t true).any (·.expr.chainRow p.bwdOk) := by
+    p.tiedRows.read t = (p.findRow t true).any (·.expr.chainRow p.spine) := by
   simp only [tiedRows, Expr.batch_eq_map, findRow, Row.matches, buckets_get, Option.getD_some,
-    List.find?_filter, List.find?_map, Function.comp_def, Expr.chainStep_eq, cotTable_eq]
+    List.find?_filter, List.find?_map, Function.comp_def, Expr.chainStep_eq]
   cases p.rows.find? _ <;> rfl
 
 def tieCheck (c : Cert) (rows : String → Bool) (tied : Bool) (g : GOp) :=

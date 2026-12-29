@@ -4,7 +4,7 @@
    loss law and the class checks the master theorem reads. Only one loss input, with a law of proved continuity and a
    nonzero gradient at every readout (`provedLoss`), compiles. -/
 import TensorEngine.Core.CertData
-import TensorEngine.Core.NetsorKeys
+import TensorEngine.Core.NetsorDag
 
 namespace TensorEngine.Core.Netsor
 
@@ -211,52 +211,59 @@ def leafIndex (k : Bool × Nat) := 2 * k.2 + k.1.toNat
 theorem leafIndex_inj (x y : Bool × Nat) : leafIndex x = leafIndex y ↔ x = y := by
   rcases x with ⟨_ | _, i⟩ <;> rcases y with ⟨_ | _, j⟩ <;> simp [leafIndex] <;> omega
 
-def Expr.keyStep (np nv b : Nat) (e : Expr) (x y : Option Keys.Set) : Option Keys.Set := match e with
-  | .add .. => Keys.combine x y
-  | _ => (e.leaves np nv b).map fun _ => Keys.one (Keys.bits (leafIndex e.key))
+/-- Reject on the first repeated leaf. If an additive subtree is shared, its
+    second visit therefore stops no later than its first leaf. -/
+def insertLeaf (s : Dag.Tree Unit) (i : Nat) : Option (Dag.Tree Unit) :=
+  if (s.get i).isSome then none else some (s.put () i)
 
-def Expr.keySet (np nv b : Nat) := Expr.fold none (Expr.keyStep np nv b)
+theorem insertLeaf_iff (xs : List Nat) (s : Dag.Tree Unit) :
+    (xs.foldlM insertLeaf s).isSome = true ↔ xs.Nodup ∧ ∀ i ∈ xs, s.get i = none := by
+  induction xs generalizing s with
+  | nil => simp
+  | cons i l ih =>
+    rw [List.foldlM_cons]
+    by_cases h : s.get i = none
+    · simp only [insertLeaf, h, Option.isSome_none, Bool.false_eq_true, ite_false,
+        List.nodup_cons, List.forall_mem_cons, true_and]
+      change (l.foldlM insertLeaf (s.put () i)).isSome = true ↔ _
+      rw [ih]
+      simp only [Dag.Tree.get_put]
+      constructor
+      · rintro ⟨hl, hm⟩
+        refine ⟨⟨fun hi => ?_, hl⟩, fun j hj => ?_⟩
+        · simpa using hm i hi
+        · specialize hm j hj
+          split at hm <;> simp_all
+      · rintro ⟨⟨hi, hl⟩, hm⟩
+        exact ⟨hl, fun j hj => by rw [ite_eq_right (show j ≠ i by rintro rfl; contradiction), hm j hj]⟩
+    · simp [insertLeaf, h, Option.isSome_iff_ne_none]
 
-def Expr.paths (l : List Expr) := ((l.map key).map leafIndex).map Keys.bits
+def Expr.scanLeaves (np nv b : Nat) : Expr → Dag.Tree Unit → Option (Dag.Tree Unit)
+  | .add x y, s => (x.scanLeaves np nv b s).bind (y.scanLeaves np nv b)
+  | e, s => (e.leaves np nv b).bind fun l => ((l.map key).map leafIndex).foldlM insertLeaf s
 
-theorem Expr.keySet_eq (np nv b : Nat) (e : Expr) :
-    match e.leaves np nv b with
-    | none => e.keySet np nv b = none
-    | some l => Keys.Represents (e.keySet np nv b) (paths l) := by
-  induction e with
+theorem Expr.scanLeaves_eq (np nv b : Nat) (e : Expr) (s : Dag.Tree Unit) :
+    e.scanLeaves np nv b s =
+      (e.leaves np nv b).bind fun l => ((l.map key).map leafIndex).foldlM insertLeaf s := by
+  induction e generalizing s with
   | add x y ix iy =>
-    rw [leaves]
-    have h : (x.add y).keySet np nv b = Keys.combine (x.keySet np nv b) (y.keySet np nv b) := rfl
-    simp only [h]
-    cases hx : x.leaves np nv b <;> cases hy : y.leaves np nv b <;> simp only [hx,hy] at ix iy ⊢
-    · simp [ix, Keys.combine]
-    · simp [ix, Keys.combine]
-    · simp [iy, Keys.combine]
-    · simpa only [paths, List.map_append] using ix.append iy
-  | g j =>
-    by_cases h : j < b
-    · simp [leaves,h,keySet,fold,keyStep,Keys.Represents,paths,Keys.has_one]
-    · simp [leaves,h,keySet,fold,keyStep]
-  | mul x y ihx ihy =>
-    clear ihx ihy
-    cases x <;> cases y <;> try rfl
-    rename_i q i
-    by_cases h : q < np ∧ i < nv
-    · simp [leaves,h.1,h.2,keySet,fold,keyStep,Keys.Represents,paths,Keys.has_one]
-    · simp [leaves,h,keySet,fold,keyStep]
+    rw [scanLeaves, ix, leaves]
+    cases hx : x.leaves np nv b <;> cases hy : y.leaves np nv b <;>
+      simp [funext iy, hy, List.foldlM_append, Function.comp_def]
   | _ => rfl
 
-def Expr.gaussIndexed (np nv b : Nat) (e : Expr) : Bool := (e.keySet np nv b).isSome
+def Expr.gaussIndexed (np nv b : Nat) (e : Expr) : Bool := (e.scanLeaves np nv b .empty).isSome
 
 @[csimp] theorem Expr.gauss_eq_indexed : Expr.gauss = Expr.gaussIndexed := by
   funext np nv b e
-  have h := e.keySet_eq np nv b
   apply Bool.eq_iff_iff.mpr
   unfold gauss gaussIndexed
-  cases hl : e.leaves np nv b <;> simp only [hl] at h
-  · simp [h]
-  · rw [h.1, decide_eq_true_eq]
-    simp only [paths, List.Nodup, List.pairwise_map, ne_eq, Keys.bits_inj, leafIndex_inj]
+  rw [scanLeaves_eq]
+  cases e.leaves np nv b with
+  | none => simp
+  | some l =>
+    simp only [Option.bind_some, insertLeaf_iff, Dag.Tree.get, implies_true, and_true, decide_eq_true_eq]
+    simp only [List.Nodup, List.pairwise_map, ne_eq, leafIndex_inj]
 
 /-- Every relu VJP in `e` passes `ok` at its pre-activation. -/
 def Expr.reluAll (ok : Expr → Bool) : Expr → Bool :=
