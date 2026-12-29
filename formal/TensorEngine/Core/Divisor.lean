@@ -263,13 +263,31 @@ def formsValue (c : Cert) (forms : List Exp) : Option Rat := do
 /-- A divisor the core decides attained: op `g`'s forward terms, read without the divisor premise, peak at its exact
     scale (`ex`, `Cert.exacts`) at the point; attainment rests on `Cert.exactOf`'s trust. The value and the exact
     scale's premises. -/
-def exactScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (ups : Uppers) (j : Nat)
+def formScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (ups : Uppers) (j : Nat)
     (g : GOp) : Option (Rat × List String) := do
   let some (.ok (some (forms, ps))) := ex.lookup g.out | Option.none
   let e ← formsValue c forms
   let q ← (termsValue c rs ss ups j g true).toOption
   guard (q == e)
   pure (q, ps)
+
+/-- A two-sided average can lack an affine form through a repeated input. At the point,
+    compare the replay peak with its values' attained input scale, not a feasible F.
+    Require that input in the terms themselves so the scale derivation covers it. -/
+def averageScale (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat)
+    (g : GOp) : Option (Rat × List String) := do
+  guard (c.coreAverage j == some true && !g.split && !(g.node c).zero)
+  let v ← g.ins[1]?
+  let terms ← (forwardTerms c rs j g true).toOption
+  guard (terms.any fun p => (p.1.form ++ p.2.form).any fun e => c.vars[e.1]? == some ("F", v))
+  let q ← (termsValue c rs ss ups j g true).toOption
+  guard (((ss.lookup v).bind Except.toOption) == some q)
+  return (q, [])
+
+/-- Either an exact form, or the value input of a two-sided average, reaches the replay peak. -/
+def exactScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (ups : Uppers) (j : Nat)
+    (g : GOp) : Option (Rat × List String) :=
+  formScale c rs ex ss ups j g <|> averageScale c rs ss ups j g
 
 def scaleOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (ups : Uppers) (j : Nat)
     (g : GOp) : Checked Rat := do
