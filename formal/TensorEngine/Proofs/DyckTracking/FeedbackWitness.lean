@@ -2,7 +2,7 @@
 import TensorEngine.Proofs.DyckTracking.MapCont
 import TensorEngine.Proofs.DyckTracking.NullSet
 
-open MeasureTheory Set Finset Real
+open MeasureTheory Real
 open scoped Classical
 
 noncomputable section
@@ -102,56 +102,13 @@ lemma acPair_rmsScale (b : ℝ) {r : ℝ} (hr : 0 < r) :
 
 end Normaliser
 
-section Jet
-
-variable {k : ℕ}
-
-/-- A gate factoring as a polynomially bounded row function times a scalar function that is bounded with its derivative
-on `T` and absolutely continuous along affine sections inside `T` is a polynomial jet in one scalar on the scalars
-reading `T`. -/
-lemma polyJet_mul {α : Row k → ℝ} {G G' : ℝ → ℝ} {T : Set ℝ} {B : ℝ} (hα : Measurable α) (hαb : PolyBounded α)
-    (hG : Measurable G) (hG' : Measurable G') (hb : ∀ s ∈ T, |G s| ≤ B ∧ |G' s| ≤ B)
-    (hac : ∀ b r : ℝ, 0 < r → Icc (b - r) (b + r) ⊆ T →
-      acPair (fun t => G (b + r * (2 * t - 1))) fun t => 2 * r * G' (b + r * (2 * t - 1))) :
-    PolyJet {θ : Row 1 | θ 0 ∈ T} fun (u : Row k) (θ : Row 1) => α u * G (θ 0) := by
-  obtain ⟨A, hA, d, hd⟩ := hαb.exists_nonneg
-  have hm : Measurable fun z : Row k × Row 1 => α z.1 * G (z.2 0) :=
-    (hα.comp measurable_fst).mul (hG.comp ((measurable_pi_apply 0).comp measurable_snd))
-  refine ⟨A * |B|, d, 0, hm, fun u a θ => α u * if a 0 then G' (θ 0) else G (θ 0), fun c r hr hr1 hc => ?_⟩
-  have hT (θ : Row 1) (hθ : ‖θ - c‖ ≤ r) : θ 0 ∈ T := hc (mem_closedBall_iff_norm.2 hθ)
-  refine ⟨fun u => ?_, fun a => ?_, fun u => ?_, fun u a θ hθ => ?_⟩
-  · funext θ
-    simp [base]
-  · by_cases ha : a 0 = true
-    · simp only [ha, ↓reduceIte]
-      exact (hα.comp measurable_fst).mul (hG'.comp ((measurable_pi_apply 0).comp measurable_snd))
-    · simp only [ha, ↓reduceIte]
-      exact hm
-  · refine ⟨fun x _ => ?_, fun _ _ _ => trivial⟩
-    have e0 : (fun t => slice (cubeJ c r fun a θ => α u * if a 0 then G' (θ 0) else G (θ 0)) false t (base 0) x) =
-        fun t => α u * G (c 0 + r * (2 * t - 1)) := by
-      funext t
-      simp [slice, cubeJ, front, Finset.filter_singleton]
-    have e1 : (fun t => slice (cubeJ c r fun a θ => α u * if a 0 then G' (θ 0) else G (θ 0)) true t (base 0) x) =
-        fun t => α u * (2 * r * G' (c 0 + r * (2 * t - 1))) := by
-      funext t
-      simp [slice, cubeJ, front, Finset.filter_singleton]
-      ring
-    rw [e0, e1]
-    refine (hac (c 0) r hr fun s hs => hT (fun _ => s) ?_).const_mul (α u)
-    refine (pi_norm_le_iff_of_nonneg hr.le).2 fun i => ?_
-    obtain rfl : i = 0 := Subsingleton.elim _ _
-    simpa [abs_le, sub_le_iff_le_add, le_sub_iff_add_le, add_comm] using hs
-  · have hg := hb (θ 0) (hT θ hθ)
-    have hu : |α u| ≤ A * (1 + ‖u‖) ^ d := hd u
-    have hi : |if a 0 = true then G' (θ 0) else G (θ 0)| ≤ |B| := by
-      split_ifs
-      exacts [hg.2.trans (le_abs_self B), hg.1.trans (le_abs_self B)]
-    rw [abs_mul, pow_zero, mul_one]
-    calc _ ≤ A * (1 + ‖u‖) ^ d * |B| := mul_le_mul hu hi (abs_nonneg _) (by positivity)
-      _ = _ := by ring
-
-end Jet
+/-- The clamped RMS scale multiplies any polynomially bounded Borel row factor. -/
+lemma polyJet_rmsScale {k : ℕ} {α : Row k → ℝ} (hm : Measurable α) (hb : PolyBounded α) :
+    PolyJet Set.univ fun u (θ : Row 1) => α u * rmsScale (θ 0) :=
+  (polyJet_mul (G := rmsScale) (G' := rmsDeriv) (T := Set.univ) (B := 1) hm hb
+    rmsScale_continuous.measurable measurable_rmsDeriv
+    (fun s _ => ⟨(abs_of_pos (rmsScale_pos s)).trans_le (rmsScale_le_one s), abs_rmsDeriv_le s⟩)
+    fun b _ hr _ => acPair_rmsScale b hr).mono_set (Set.subset_univ _)
 
 section Usage
 
@@ -181,50 +138,24 @@ def rmsUsage : Usage Bool 1 1 where
 
 lemma gate_zero (u : Row 0) (θ : Row 1) : rmsUsage.skeleton.gate 0 u θ = 1 := rfl
 
-lemma gate_one (u : Row 1) (θ : Row 1) : rmsUsage.skeleton.gate 1 u θ = eg u 0 * rmsScale (θ 0) := by
-  have hm : rmsUsage.skeleton.mask (rmsUsage.skeleton.inputClass 1) u = u := by
-    funext j
-    obtain rfl : j = 0 := Subsingleton.elim _ _
-    rfl
-  simp only [BorelFeedback.VarDim.Program.gate, hm]
-  rfl
+lemma gate_one (u : Row 1) (θ : Row 1) : rmsUsage.skeleton.gate 1 u θ = eg u 0 * rmsScale (θ 0) := rfl
 
 lemma gate_jet : ∀ k < 2, PolyJet Set.univ (rmsUsage.skeleton.gate k) := by
   intro k hk
   interval_cases k
-  · have e : rmsUsage.skeleton.gate 0 = fun (_ : Row 0) (_ : Row 1) => (1 : ℝ) := by
-      funext u θ
-      exact gate_zero u θ
-    rw [e]
-    exact polyJet_const 1
-  · have : PolyJet Set.univ fun (u : Row 1) (θ : Row 1) => eg u 0 * rmsScale (θ 0) :=
-      (polyJet_mul (k := 1) (α := fun u => eg u 0) (G := rmsScale) (G' := rmsDeriv) (T := Set.univ) (B := 1)
-        (measurable_eg _ _) (polyBounded_eg 0) rmsScale_continuous.measurable measurable_rmsDeriv
-        (fun s _ => ⟨(abs_of_pos (rmsScale_pos s)).trans_le (rmsScale_le_one s), abs_rmsDeriv_le s⟩)
-        fun b r hr _ => acPair_rmsScale b hr).mono_set (fun _ _ => trivial)
-    have e : rmsUsage.skeleton.gate 1 = fun (u : Row 1) (θ : Row 1) => eg u 0 * rmsScale (θ 0) := by
-      funext u θ
-      exact gate_one u θ
-    rw [e]
-    exact this
+  · exact polyJet_const 1
+  · exact polyJet_rmsScale (α := fun u : Row 1 => eg u 0) (measurable_eg _ _) (polyBounded_eg 0)
 
 lemma moment_jet : ∀ ℓ ψ, rmsUsage.skeleton.scalar ℓ = .moment ψ → PolyJet Set.univ fun u θ => ψ (u, θ) := by
   intro ℓ ψ h
   obtain rfl : ℓ = 0 := Subsingleton.elim _ _
   change (BorelFeedback.Scalar.moment fun x => eg x.1 0 ^ 2) = BorelFeedback.Scalar.moment ψ at h
   obtain rfl := BorelFeedback.Scalar.moment.inj h
-  obtain ⟨A, hA, d, hd⟩ := ((polyBounded_eg 0).pow 2).exists_nonneg
-  have hm : Measurable fun z : Row (rmsUsage.skeleton.time 0) × Row ((0 : Fin 1) : ℕ) => eg z.1 0 ^ 2 :=
-    ((measurable_eg _ _).comp measurable_fst).pow_const 2
-  exact ⟨A, d, 0, hm, fun u _ _ => eg u 0 ^ 2, fun c r _ _ _ =>
-    ⟨fun _ => rfl, fun _ => hm, fun _ => trivial, fun u _ _ _ => by simpa using hd u⟩⟩
+  exact polyJet_indep (α := fun u => eg u 0 ^ 2) ((measurable_eg _ _).pow_const 2) ((polyBounded_eg 0).pow 2)
 
 lemma borel : rmsUsage.skeleton.jointBorel 2 := by
   refine ⟨⟨fun k hk => (gate_jet k hk).measurable, fun j => ?_⟩, fun j => trivial⟩
-  have hm : ∀ x : Row 1 × Row 1, eg (rmsUsage.skeleton.mask true x.1) 0 = eg x.1 0 := fun x => rfl
-  change Measurable fun x : Row 1 × Row 1 => eg (rmsUsage.skeleton.mask true x.1) 0 ^ 2
-  simp only [hm]
-  exact ((measurable_eg _ _).comp measurable_fst).pow_const 2
+  exact ((measurable_pi_apply (0 : Fin 1)).comp measurable_fst).pow_const 2
 
 theorem rms_admissible : Admissible rmsUsage 2 where
   borel := borel
@@ -248,7 +179,7 @@ lemma gate_eq_zero_iff {k : ℕ} (hk : k < 2) (u : Row k) (θ θ' : Row 1) :
   · simp [gate_zero]
   · simp [gate_one, (rmsScale_pos _).ne']
 
-/-- The jets of every polynomial gate and moment of the RMS usage on every box of radius one. -/
+/-- The RMS gate and mean-square moment have polynomially bounded jets on every box of radius one. -/
 lemma rms_boxes {ι : Type} (N : ι → PosProfile Bool) : JetBoxes rmsUsage 2 N (fun _ => 1) :=
   .of_univ (fun _ => ⟨one_pos, le_rfl⟩) gate_jet moment_jet
 

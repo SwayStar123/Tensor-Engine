@@ -156,7 +156,8 @@ lemma zero_stein (n : PosProfile C) (hg : FrozenAt U K n)
   · exact h0 hp
   have he := gate_ae_zero_of h.simple h.borel hg hk hz
   apply mul_left_cancel₀ hp.ne'
-  rw [h1 hp, mul_zero, integral_congr_ae (g := fun _ => 0) (he.mono fun u hu => by simp [show gate U k u (thetaStar U n k) = 0 from hu])]
+  rw [h1 hp, mul_zero, integral_congr_ae (g := fun _ => 0)
+    (he.mono fun u hu => by simp [show gate U k u (thetaStar U n k) = 0 from hu])]
   simp
 
 omit h hj hk ht [Fintype C] [Nonempty C] [DecidableEq C] in

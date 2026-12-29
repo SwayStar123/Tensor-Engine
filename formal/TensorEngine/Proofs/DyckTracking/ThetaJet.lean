@@ -1,5 +1,5 @@
 /- θ-jets: Borel families whose mixed θ-derivatives, each coordinate differentiated at most once, live on a box and
-are controlled there; their cube form and the pull of cube jets into larger cubes (P484 §2, §10). -/
+are controlled there; their cube form and the pull of cube jets into larger cubes. -/
 import TensorEngine.Proofs.DyckTracking.POsc
 
 open MeasureTheory Set Finset Real
@@ -89,7 +89,8 @@ lemma JReg.pull : ∀ {p L : ℕ} {ι : Fin L → Fin p}, StrictMono ι → ∀ 
             cases l using Fin.cases with
             | zero => simpa using hz
             | succ l => simp⟩
-        have hι' : StrictMono ι' := fun a b hab => Fin.succ_lt_succ_iff.mp (by simpa using hι (Fin.succ_lt_succ_iff.mpr hab))
+        have hι' : StrictMono ι' := fun a b hab =>
+          Fin.succ_lt_succ_iff.mp (by simpa using hι (Fin.succ_lt_succ_iff.mpr hab))
         refine ⟨fun x hx => ?_, fun b t ht => ?_⟩
         · have := hJ.1 (fun l => x (ι' l)) fun l => hx _
           simp only [slice_pullJ_cons, pullJ_base]
@@ -375,6 +376,51 @@ lemma polyJet_indep {α : Row k → ℝ} (hα : Measurable α) (hb : PolyBounded
 lemma polyJet_const (c : ℝ) : PolyJet Set.univ fun (_ : Row k) (_ : Row L) => c :=
   polyJet_indep measurable_const (PolyBounded.const c)
 
+/-- A gate factoring as a polynomially bounded row function times a scalar function that is bounded with its derivative
+on `T` and absolutely continuous along affine sections inside `T` is a polynomial jet in one scalar on the scalars
+reading `T`. -/
+lemma polyJet_mul {α : Row k → ℝ} {G G' : ℝ → ℝ} {T : Set ℝ} {B : ℝ} (hα : Measurable α) (hαb : PolyBounded α)
+    (hG : Measurable G) (hG' : Measurable G') (hb : ∀ s ∈ T, |G s| ≤ B ∧ |G' s| ≤ B)
+    (hac : ∀ b r : ℝ, 0 < r → Icc (b - r) (b + r) ⊆ T →
+      acPair (fun t => G (b + r * (2 * t - 1))) fun t => 2 * r * G' (b + r * (2 * t - 1))) :
+    PolyJet {θ : Row 1 | θ 0 ∈ T} fun (u : Row k) (θ : Row 1) => α u * G (θ 0) := by
+  obtain ⟨A, hA, d, hd⟩ := hαb.exists_nonneg
+  have hm : Measurable fun z : Row k × Row 1 => α z.1 * G (z.2 0) :=
+    (hα.comp measurable_fst).mul (hG.comp ((measurable_pi_apply 0).comp measurable_snd))
+  refine ⟨A * |B|, d, 0, hm, fun u a θ => α u * if a 0 then G' (θ 0) else G (θ 0), fun c r hr hr1 hc => ?_⟩
+  have hT (θ : Row 1) (hθ : ‖θ - c‖ ≤ r) : θ 0 ∈ T := hc (mem_closedBall_iff_norm.2 hθ)
+  refine ⟨fun u => ?_, fun a => ?_, fun u => ?_, fun u a θ hθ => ?_⟩
+  · funext θ
+    simp [base]
+  · by_cases ha : a 0 = true
+    · simp only [ha, ↓reduceIte]
+      exact (hα.comp measurable_fst).mul (hG'.comp ((measurable_pi_apply 0).comp measurable_snd))
+    · simp only [ha]
+      exact hm
+  · refine ⟨fun x _ => ?_, fun _ _ _ => trivial⟩
+    have e0 : (fun t => slice (cubeJ c r fun a θ => α u * if a 0 then G' (θ 0) else G (θ 0)) false t (base 0) x) =
+        fun t => α u * G (c 0 + r * (2 * t - 1)) := by
+      funext t
+      simp [slice, cubeJ, front, Finset.filter_singleton]
+    have e1 : (fun t => slice (cubeJ c r fun a θ => α u * if a 0 then G' (θ 0) else G (θ 0)) true t (base 0) x) =
+        fun t => α u * (2 * r * G' (c 0 + r * (2 * t - 1))) := by
+      funext t
+      simp [slice, cubeJ, front, Finset.filter_singleton]
+      ring
+    rw [e0, e1]
+    refine (hac (c 0) r hr fun s hs => hT (fun _ => s) ?_).const_mul (α u)
+    refine (pi_norm_le_iff_of_nonneg hr.le).2 fun i => ?_
+    obtain rfl : i = 0 := Subsingleton.elim _ _
+    simpa [abs_le, sub_le_iff_le_add, le_sub_iff_add_le, add_comm] using hs
+  · have hg := hb (θ 0) (hT θ hθ)
+    have hu : |α u| ≤ A * (1 + ‖u‖) ^ d := hd u
+    have hi : |if a 0 = true then G' (θ 0) else G (θ 0)| ≤ |B| := by
+      split_ifs
+      exacts [hg.2.trans (le_abs_self B), hg.1.trans (le_abs_self B)]
+    rw [abs_mul, pow_zero, mul_one]
+    calc _ ≤ A * (1 + ‖u‖) ^ d * |B| := mul_le_mul hu hi (abs_nonneg _) (by positivity)
+      _ = _ := by ring
+
 /-- The positive part `max (a - θ) 0` along a segment, with its derivative away from the kink. -/
 lemma acPair_posPart_sub (a b : ℝ) {r : ℝ} (hr : 0 < r) :
     acPair (fun t => max (a - (b + r * (2 * t - 1))) 0)
@@ -423,7 +469,7 @@ lemma polyJet_posPart_sub {α : Row k → ℝ} (hα : Measurable α) (hαb : Pol
   · funext θ
     simp [base]
   · by_cases ha : a 0 = true
-    · simp only [ha, ↓reduceIte]
+    · simp only [ha]
       exact hm'
     · simp only [ha]
       exact hm
@@ -473,11 +519,11 @@ lemma JM.pull {ι : Fin L → Fin p} {Ω : Type} [MeasurableSpace Ω] {J : Ω �
   intro a
   by_cases hc : ∀ i, a i = true → i ∈ range ι
   · have : (fun z : Ω × Param p => pullJ ι (J z.1) a z.2) =
-        fun z => J z.1 (fun l => a (ι l)) fun l => z.2 (ι l) := funext fun _ => if_pos hc
+        fun z => J z.1 (fun l => a (ι l)) fun l => z.2 (ι l) := funext fun _ => ite_eq_left hc
     rw [this]
     exact (h fun l => a (ι l)).comp (measurable_fst.prodMk
       (measurable_pi_iff.mpr fun l => (measurable_pi_apply (ι l)).comp measurable_snd))
-  · have : (fun z : Ω × Param p => pullJ ι (J z.1) a z.2) = fun _ => 0 := funext fun _ => if_neg hc
+  · have : (fun z : Ω × Param p => pullJ ι (J z.1) a z.2) = fun _ => 0 := funext fun _ => ite_eq_right hc
     rw [this]
     exact measurable_const
 

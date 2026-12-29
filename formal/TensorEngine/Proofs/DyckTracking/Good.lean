@@ -1,4 +1,4 @@
-/- P483 §14, P484 §13: the good event of a sample and its probability. A record with leverage at most one half at
+/- The good event of a sample and its probability. A record with leverage at most one half at
    every prefix step lies on the stopped event of the integrated energy moments. -/
 import TensorEngine.Proofs.DyckTracking.FitPackage
 import TensorEngine.Proofs.DyckTracking.Leverage
@@ -168,7 +168,7 @@ lemma θerr_prev (x : Sample U K R (k+1)) {ℓ : Fin L} (hℓ : U.skeleton.time 
   rw [θerr, θerr, thetaHat_prev x hℓ, e]
   rfl
 
-/-- A good sample with a record, leverage conditions and the scalars of earlier steps within `ε` has the good local events
+/-- A good sample with a record, leverage conditions and the scalars of earlier steps within `ε` has local good events
 of every chain of a later step. -/
 lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → TestIdx L → ℕ → ℝ}
     {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε ε thr ε' En) {m : ℕ} (hm : m < K + 1) (a : TestIdx L) :

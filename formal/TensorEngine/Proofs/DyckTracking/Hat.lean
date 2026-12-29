@@ -1,4 +1,4 @@
-/- The hat bridge (P479 Lemma 2*, piece b): on a reusable prefix without zero pivots the population row is the triangular
+/- The hat bridge: on a reusable prefix without zero pivots the population row is the triangular
    image Ψ of Yang's Gaussian hats Ẑ = L ξ ~ N(0, L Lᵀ), Z_k = Ẑ_k + γ_k Σ_t κ_{k,t} x_t(Z_<k), κ_{k,t} = E[Y_t x_k],
    Y = Σ⁻¹ Ẑ the Cameron–Martin dual of the hats before k. -/
 import TensorEngine.Proofs.DyckTracking.Regression
@@ -127,7 +127,8 @@ lemma cholStar_clip {m : ℕ} (hm : m ≤ K) {a : ℕ} (ha : a < m) (s : ℕ) :
   refine cholRec_congr _ a (fun c d hc hd => ?_) s
   rw [limLaw_clip hm, ← lawAt_eq_limLaw]
   simp only [popGram]
-  rw [inp_clippedFrozen_eq (j := m) (hc.trans_lt (ha.trans_le hm)), inp_clippedFrozen_eq (j := m) (hd.trans_lt (ha.trans_le hm))]
+  rw [inp_clippedFrozen_eq (j := m) (hc.trans_lt (ha.trans_le hm)),
+    inp_clippedFrozen_eq (j := m) (hd.trans_lt (ha.trans_le hm))]
 
 lemma zHat_clip {m : ℕ} (hm : m ≤ K) {j : ℕ} (hj : j < m) :
     zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m j = hatAt U n m j :=
@@ -188,7 +189,8 @@ private lemma integrable_hat_mul (hk : k < K) (j : Fin k) :
     Integrable (fun ξ => hatAt U n k j ξ * xAt U n k k ξ) (stdPi k) := by
   have hT := hatTestClass (n := n) h
   have hmem := (memLp_l2Fun (hatL U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k j)).integrable_mul
-    (memLp_l2Fun (xL U.skeleton.mat U.skeleton.tr (moving U n).σ (moving U n).γ (measurable_clippedFrozen h.borel) hT k k))
+    (memLp_l2Fun (xL U.skeleton.mat U.skeleton.tr (moving U n).σ (moving U n).γ
+      (measurable_clippedFrozen h.borel) hT k k))
   refine Integrable.congr hmem (ae_of_all _ fun ξ => ?_)
   change zHat _ _ _ _ _ k j ξ * xRow _ _ _ _ _ k k ξ = _
   rw [zHat_clip hk.le j.isLt, xRow_clip hk.le hk]
@@ -306,8 +308,9 @@ private lemma sum_oppIdx {k : ℕ} (b : oppIdx U.skeleton.mat U.skeleton.tr k �
     (fun t => b' t * f t)]
   exact sum_congr rfl fun t _ => by rw [h1 t]
 
-/-- A vector supported on the class o with (S b) = θ β on o is θ S⁻¹ β there, for S invertible and class-block diagonal. -/
-private lemma coeff_unique {ι κ : Type*} [Fintype ι] [DecidableEq ι] [DecidableEq κ] (c : ι → κ) (o : κ) (S : Matrix ι ι ℝ)
+/-- For invertible class-block diagonal S, S b = θ β on class o implies b = θ S⁻¹ β there. -/
+private lemma coeff_unique {ι κ : Type*} [Fintype ι] [DecidableEq ι] [DecidableEq κ] (c : ι → κ) (o : κ)
+    (S : Matrix ι ι ℝ)
     (hS : IsUnit S.det) (hz : ∀ i j, c i ≠ c j → S i j = 0) (β b : ι → ℝ) (θ : ℝ)
     (hb : ∀ i, c i = o → (S *ᵥ b) i = θ * β i) (i : ι) (hi : c i = o) :
     b i = θ * (S⁻¹ *ᵥ β) i := by

@@ -1,4 +1,4 @@
-/- The slope and scale cubes of the fitted chain (P484 §10, P483 §14): the centre is the population chain, and the
+/- The slope and scale cubes of the fitted chain: the centre is the population chain, and the
    empirical slope and scale of a record sample sit at a cube parameter close to the centre. -/
 import TensorEngine.Proofs.DyckTracking.FitClose
 import TensorEngine.Proofs.DyckTracking.FitStep
@@ -119,7 +119,7 @@ namespace FitData
 
 variable (D : FitData U N p) {j : ℕ}
 
-/-- The cube parameter places the scalar coordinates at the sample's scalars: `z (κθ ℓ) = 1/2 + (θ̂ℓ - θ*ℓ) / (2 rθ)`. -/
+/-- The cube places the scalar coordinates at the sample's scalars: `z (κθ ℓ) = 1/2 + (θ̂ℓ - θ*ℓ) / (2 rθ)`. -/
 def AtTheta (i : ι) {k : ℕ} (x : Sample U K R k) (z : Param p) : Prop :=
   ∀ ℓ, U.skeleton.time ℓ ≤ k → z (D.κθ ℓ) = 1 / 2 + (thetaHat x ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i)
 

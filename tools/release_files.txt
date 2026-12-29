@@ -1850,7 +1850,6 @@ formal/TensorEngine/Proofs/DyckTracking/FitTest.lean
 formal/TensorEngine/Proofs/DyckTracking/Fluctuation.lean
 formal/TensorEngine/Proofs/DyckTracking/Gap.lean
 formal/TensorEngine/Proofs/DyckTracking/Good.lean
-formal/TensorEngine/Proofs/DyckTracking/GramFloor.lean
 formal/TensorEngine/Proofs/DyckTracking/Hat.lean
 formal/TensorEngine/Proofs/DyckTracking/HatChain.lean
 formal/TensorEngine/Proofs/DyckTracking/HatCost.lean
@@ -2000,6 +1999,7 @@ formal/TensorEngine/Proofs/Gelu/Elementwise.lean
 formal/TensorEngine/Proofs/Gelu/Gaussian.lean
 formal/TensorEngine/Proofs/Gelu/Pointwise.lean
 formal/TensorEngine/Proofs/Gram.lean
+formal/TensorEngine/Proofs/GramFloor.lean
 formal/TensorEngine/Proofs/GrownMap.lean
 formal/TensorEngine/Proofs/GrownMap/Core.lean
 formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean

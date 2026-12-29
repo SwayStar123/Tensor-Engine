@@ -1,4 +1,4 @@
-/- P479 Lemma 2: induction on the executed prefix, at the exact moving Convention II parameters, with constants
+/- Induction on the executed prefix, at the exact moving Convention II parameters, with constants
    polynomial in the size of each profile, and Lemma 2(3), the conditional expectation specified by its pairing with
    every polynomially bounded prefix test. -/
 import TensorEngine.Proofs.DyckTracking.Bounds
@@ -106,7 +106,8 @@ private lemma ctl_theta_at (hc : MapsCtl U ρ) (h1 : ∀ i, 1 ≤ ρ i) (hreg : 
     have hz : thetaStar U (N i) k j = 0 := windowPopulation_future_zero (moving U (N i)) j hgt
     simp [hz]
 
-private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U (N i) k‖) (hρ : ∀ i, size U (k+1) (N i) ≤ ρ i)
+private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U (N i) k‖)
+    (hρ : ∀ i, size U (k+1) (N i) ≤ ρ i)
     (hq : PivotBounds U N ρ k) (hd : ∀ t, U.Opp t k → SteinBound U N ρ k t) :
     BoundedStep U N ρ k := by
   have H : ∃ (d : ℕ) (V : ι → ℝ), 1 ≤ d ∧ Ctl ρ V ∧

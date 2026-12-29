@@ -2,8 +2,6 @@ import TensorEngine.Proofs.DyckTracking.FeedbackWitness
 
 /-! The forward-induction witness at the L = 1 RMS usage: a fitted cube exists, so `exists_fb_chains` applies. -/
 
-open Finset
-
 noncomputable section
 
 namespace TensorEngine.DyckTracking
@@ -66,10 +64,7 @@ theorem rms_fb_chains {ι : Type} {R : WithTop ℝ} (N : ι → PosProfile Bool)
       ∃ ch : Chains ((rmsFit N ρ).withB B c) 2 R, ∀ ix, MomentSlot 2 R ((rmsFit N ρ).withB B c) ch ix Cm cm ∧
         ObservableSlot 2 R ((rmsFit N ρ).withB B c) ch ix (fun _ θ => 1 * rmsScale (θ 0)) Mf cf := by
   have hJ : PolyJet Set.univ fun (_ : Row 2) (θ : Row 1) => 1 * rmsScale (θ 0) :=
-    (polyJet_mul (k := 2) (α := fun _ => 1) (G := rmsScale) (G' := rmsDeriv) (T := Set.univ) (B := 1)
-      measurable_const (PolyBounded.const 1) rmsScale_continuous.measurable measurable_rmsDeriv
-      (fun s _ => ⟨(abs_of_pos (rmsScale_pos s)).trans_le (rmsScale_le_one s), abs_rmsDeriv_le s⟩)
-      fun b r hr _ => acPair_rmsScale b hr).mono_set (fun _ _ => trivial)
+    polyJet_rmsScale (α := fun _ => 1) measurable_const (PolyBounded.const 1)
   obtain ⟨A, d, e, hJ⟩ := hJ
   obtain ⟨B, c, σ, Cm, cm, Mf, cf, hB, H⟩ := (rmsFit N ρ).exists_fb_chains (R := R) (rms_fitted N h1) h1 hρ
     (dyck_population rms_admissible (rms_jetted N) (polyMaps.mapsCtl h1) (fun k hk => rms_branched N ρ hk) le_rfl hρ)

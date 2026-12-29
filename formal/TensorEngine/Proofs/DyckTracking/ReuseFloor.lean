@@ -13,11 +13,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {U : Usage C M 0}
 
-variable (U) in
-/-- One plus the number of refocusing trees ending before `k` times the nonnegative radius. -/
-def massCap (k : ℕ) (R : ℝ) : ℝ :=
-  1 + ∑ j ∈ range k, ∑ t ∈ range j, Fintype.card (Refocusing U j t) * max R 0
-
 /-- Radius and Gram floor of a gate cube, and the kernel envelope on it. -/
 structure FloorStep where
   r : ℝ

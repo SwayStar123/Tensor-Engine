@@ -85,17 +85,11 @@ def Slot.zero (U : Usage C M L) (p : ℕ) (ρ : ι → ℝ) (c : C) (k : ℕ) : 
     exact ⟨le_rfl, fun _ => measurable_const, fun _ => JReg.zero, fun _ _ _ _ => by simp⟩
   reads _ _ _ _ _ _ _ _ _ := rfl
 
-/-- The same chain read through an equal class. -/
-def Slot.cast {p : ℕ} {ρ : ι → ℝ} {c c' : C} (h : c = c') (S : Slot U p ρ c k) : Slot U p ρ c' k := h ▸ S
-
-lemma Slot.cast_bounds {p : ℕ} {ρ : ι → ℝ} {c c' : C} (h : c = c') (S : Slot U p ρ c k) :
-    (S.cast h).toSlotBounds = S.toSlotBounds := by
-  subst h
-  rfl
-
-lemma Slot.cast_G {p : ℕ} {ρ : ι → ℝ} {c c' : C} (h : c = c') (S : Slot U p ρ c k) : (S.cast h).G = S.G := by
-  subst h
-  rfl
+/-- Only the read proof depends on the class; the bounds and the chain are unchanged by definition. -/
+def Slot.cast {p : ℕ} {ρ : ι → ℝ} {c c' : C} (h : c = c') (S : Slot U p ρ c k) : Slot U p ρ c' k :=
+  ⟨S.toSlotBounds, S.G, S.fam, by
+    subst c'
+    exact S.reads⟩
 
 /-- The controlled constants of the four tests of a step and of its slots. -/
 structure PkgBounds (L : ℕ) where
@@ -160,10 +154,6 @@ def ChainPkg.Claims (D : FitData U N p) (P : ChainPkg U p D.ρ D.cls k) (K : ℕ
 def Slots.ofParts {ρ : ι → ℝ} {c : C} (Sl : Slot U p ρ c k)
     (Sm : ∀ ℓ : Fin L, Slot U p ρ (slotClass U c k ℓ.castSucc) k) : Slots U p ρ c k :=
   Fin.lastCases (motive := fun x => Slot U p ρ (slotClass U c k x) k) (Sl.cast (slotClass_last U c k).symm) Sm
-
-@[simp] lemma Slots.ofParts_last_G {ρ : ι → ℝ} {c : C} (Sl : Slot U p ρ c k)
-    (Sm : ∀ ℓ : Fin L, Slot U p ρ (slotClass U c k ℓ.castSucc) k) : (Slots.ofParts Sl Sm (Fin.last L)).G = Sl.G := by
-  simp [Slots.ofParts, Slot.cast_G]
 
 /-- The package of four oscillating chains with the given slot chains. -/
 def ChainPkg.ofFour {ρ : ι → ℝ} {c : C} (Bsm : ℝ) (csm : ℕ) (hsm : 0 ≤ Bsm) (Bg : Fin 4 → ℝ) (cg : Fin 4 → ℕ)
