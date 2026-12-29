@@ -63,6 +63,7 @@ from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedA
 from .exponents import ONE, Envelope, Mono, Scale, _groups, exact_key, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import AVERAGED, DENSE, LAW_RHO, Dim, Graph, Op, Param, Tensor, along_scale, graph_inputs, total_size
+from .defn import memo as structural
 from .overlap import decide
 from .param_geometry import is_lookup_input
 
@@ -995,6 +996,7 @@ def without_sources(parity: dict, names: set | frozenset) -> dict:
     return {k: v for k, v in parity.items() if k.removesuffix(OWN) not in names}
 
 
+@structural.scope()
 def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Correlated], tuple[Stated, ...]]:
     """The ops whose rules read a dependence of their operands as absent (`Primitive.dependence`, the contractions
     `init_coherence` derives coherent), and the assumptions their exponents and the other operands rest on (``init``:
@@ -1167,12 +1169,14 @@ def score_readers(graph: Graph) -> tuple[str, ...]:
                  if (rule_set := of(graph.tensors[name].producer).rule_set) is not None and rule_set.reads_logits)
 
 
+@structural.scope()
 def core_overlaps(graph: Graph, init: dict | None = None) -> dict[str, tuple[Mono | None, Mono | None]]:
     """The core's overlap decision for ``graph`` (`overlap.decide`; ``init``: as for `init_provenance`), once per graph
     and zero set within a `memoized` scope."""
     return _cached("overlaps", graph, init, lambda given: decide(graph, zero_params(graph, given)))
 
 
+@structural.scope()
 def across_overlaps(graph: Graph) -> tuple[tuple[str, Mono], ...]:
     """`Assumptions.across_overlaps` derived from structure: the score readers meeting across positions through an
     input whose overlap is derived."""
@@ -1181,6 +1185,7 @@ def across_overlaps(graph: Graph) -> tuple[tuple[str, Mono], ...]:
                         if c.overlap is not None and c.op in readers))
 
 
+@structural.scope()
 def averages(graph: Graph) -> tuple[str, ...]:
     """The output names of the ops that average over a count (`Dependence.averaged`)."""
     from .primitives import of
