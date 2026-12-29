@@ -70,6 +70,22 @@ def test_runtime_built_causal_mask_is_a_fixed_causal_table():
     assert next(op for op in traced.graph.ops if op.kind == "softmax").attrs["mask"] == "causal"
 
 
+def test_multihead_attention_traces_a_causal_e5m2_mask():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+            self.register_buffer("mask", torch.full((5, 5), -torch.inf).triu(1).to(torch.float8_e5m2))
+            self.out = nn.Linear(width, 3)
+
+        def forward(self, x):
+            y, _ = self.attn(x, x, x, attn_mask=self.mask, need_weights=False, is_causal=True)
+            return self.out(y)
+
+    traced = trace(Attention, lambda m: (torch.randn(2, 5, m.attn.embed_dim),), (8, 16), {"x": "BTF"})
+    assert next(op for op in traced.graph.ops if op.kind == "softmax").attrs["mask"] == "causal"
+
+
 def test_runtime_built_window_mask_is_a_keymask():
     """transformers' sliding window: ``kv > q - window`` and ``kv <= q``, combined with ``&``."""
     traced = _trace(_attention(lambda q, k: (k > q - 2) & (k <= q)))

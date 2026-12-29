@@ -7064,6 +7064,8 @@ class _Builder:
         if mask.dtype == torch.bool:
             visible = mask if true_means_visible else ~mask
         elif mask.is_floating_point():
+            if mask.element_size() < 4:  # CPU lacks FP8 isneginf; binary32 represents the narrower formats exactly.
+                mask = mask.float()
             if torch.all((mask == 0) | torch.isneginf(mask)):
                 visible = mask == 0
             elif torch.isfinite(mask).all():
