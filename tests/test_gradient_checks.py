@@ -314,9 +314,9 @@ def _embedded() -> UserModule:
 
 def test_a_use_contributes_its_parameters_gradient():
     """`GradientPass.contribution` over a parameter's uses sums to its stored copies' gradients, on both models and on
-    a module's lookup from held ids (its table's column support is checked through it)."""
-    for model in (_shipped(deep_transformer(modern=True, tied=True), TRANSFORMER, {"stream": 2}), _module(),
-                  _embedded()):
+    a module's lookup from held ids, through which the table's stated column support is checked."""
+    embedded = _embedded()
+    for model in (_shipped(deep_transformer(modern=True, tied=True), TRANSFORMER, {"stream": 2}), _module(), embedded):
         d = model.derivation
         params = {op.param.name for op in d.graph.ops if op.param is not None and op.param.trainable}
         ops = [op for op in d.graph.ops if op.param is not None and op.param.name in params]
@@ -328,6 +328,8 @@ def test_a_use_contributes_its_parameters_gradient():
                     total = [t + g for t, g in zip(total, found.contribution(name, use))]
             for t, (_, leaf) in zip(total, found.stored[name]):
                 torch.testing.assert_close(t, leaf.grad, msg=name)
+    assert DENSE_GRADIENT_SUPPORT in embedded.derivation.param_stated["embed.weight"]
+    assert dense_gradient_support(embedded, seeds=SEEDS).confirmed
 
 
 def test_a_backward_the_graph_zeroes_at_init_is_unmeasured_not_refuted():

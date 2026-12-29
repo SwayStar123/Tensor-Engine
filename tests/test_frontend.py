@@ -2200,6 +2200,36 @@ def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(vie
         direct_plan["weight"] / direct.base_init["weight"][1], rel=1e-12)
 
 
+# views reading half of the stored weight's out rows: (view, stored shape at a width)
+CROPPED_VIEWS = {"transposed_step": (lambda w: w.t()[::2], lambda width: (width, 2 * width)),
+                 "row_slice": (lambda w: w[: w.shape[1]], lambda width: (2 * width, width)),
+                 "step_slice": (lambda w: w[::2], lambda width: (2 * width, width))}
+
+
+class CroppedViewNet(nn.Module):
+    """A hidden map read through a view of half of its stored weight's out rows."""
+
+    def __init__(self, width, view):
+        super().__init__()
+        self.view, shape = CROPPED_VIEWS[view]
+        self.weight = nn.Parameter(torch.randn(shape(width)))
+        self.head = nn.Linear(width, 5)
+
+    def forward(self, x):
+        return self.head(torch.relu(F.linear(x, self.view(self.weight))))
+
+
+@pytest.mark.parametrize("view", CROPPED_VIEWS)
+def test_a_cropping_view_declares_no_gradient_support(view):
+    """The unread rows' gradient is zero: a view reading part of the stored weight is no layout view, so the weight
+    declares no support and states no dense premise."""
+    traced = trace(lambda w: CroppedViewNet(w, view), lambda m: (torch.randn(2, m.head.in_features),), (8, 16),
+                   {"x": "BF"}, check=False)
+    d = derive_for(traced.graph, ADAM)
+    assert d.params["weight"].geometry.gradient_support is None
+    assert DENSE_GRADIENT_SUPPORT not in d.param_stated["weight"]
+
+
 class MatrixStackNet(nn.Module):
     """A residual stack of two matrices per block, stored (in, out) and read through layout views or stored
     (out, in) and read directly."""
