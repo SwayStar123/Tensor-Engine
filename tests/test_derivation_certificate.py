@@ -943,12 +943,35 @@ def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_the_for
     assert any(assumptions.RANDOM_FORWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
 
 
-def test_the_cores_lookup_laws_are_the_engines():
-    """`Core/Lookup.lean`'s `laws` are `param_geometry.LOOKUP_ENCODINGS`, ids injective where two uses never collide."""
-    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Lookup.lean").read_text(encoding="utf-8")
-    listed = re.search(r"def laws : List \(String × Bool\) := \[(.*?)\]\n", source).group(1)
-    laws = {encoding: injective == "true" for encoding, injective in re.findall(r'\("([^"]+)", (\w+)\)', listed)}
-    assert laws == {encoding: law.collision is None for encoding, law in param_geometry.LOOKUP_ENCODINGS.items()}
+def _lookup(encoding, ids):
+    """A lookup over a `table` of ``ids`` ids read by width-many uses per example, under two relu layers, with Adam."""
+    g = Graph()
+    table, out, d = g.dim("table", **ids), g.dim("out"), g.dim("d_model", width=1)
+    h = g.linear(g.input("ids", table, encoding=encoding), d, "table", uses=Mono.of(width=1))
+    h = g.linear(g.act(h, "relu", name="a"), d, "hid")
+    g.loss(g.linear(g.act(h, "relu", name="b"), out, "head"), CROSS_ENTROPY)
+    return certificate.emit(lambda: derive_for(g, ADAM), ADAM)[1][0]
+
+
+@needs_core
+def test_a_lookups_read_share_is_the_cores_from_its_counts_and_law():
+    """`Cert.lookupShare`: position ids fixed in number but read by growing uses are not distinct, so the core decides
+    no share (some id holds Theta(1) of them, not the engine's 1 / uses) and the gradient is refused; growing one-hot
+    ids whose share falls rest on the uniform id law, reported among the gradient's premises; the same counts read as
+    distinct position ids (each of the uses its own position) rest on no law."""
+    fixed = _lookup(POSITION_INDEX, {})
+    report, = certificate.check([fixed])
+    assert report.step_blockers["grad", "table"] == ("read_share", True)
+    growing = _lookup(ONE_HOT, {"width": 1})
+    report, = certificate.check([growing])
+    law = assumptions.UNIFORM_GROWTH.name
+    assert report.steps["grad", "table"] == "certified" and law in report.step_reads["grad", "table"][1]
+    op = next(line for line in growing.text.split("\n") if " lookup_ids=width:1 " in line)
+    distinct = op.replace(" enc=one_hot ", " enc=position_index ").replace(" positions=1 ", " positions=width:1 ")
+    assert distinct != op
+    lines = [distinct if line == op else line for line in growing.text.split("\n")]
+    report = plants._checked(lines, frozenset(), rebound=True, of=lambda: growing)
+    assert report.steps["grad", "table"] == "certified" and law not in report.step_reads["grad", "table"][1]
 
 
 @needs_core

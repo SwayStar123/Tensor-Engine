@@ -787,8 +787,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   counts sum to U, a read row's share is in [1/U, 1], injective ids give ≤ 1/U. `rulelang.vocabulary.read_share` reads it;
   `param_activation_lookup_sound` derives the lookup case of `param_activation_linear_sound`'s `hid` from it, leaving
   only the id law assumed (any law at a fixed V, UNIFORM_GROWTH where V grows). The certificate checker decides the
-  share from the bound counts (`Core/Lookup.readShare`): `readShare_sound` shows it is the largest read row's share up to
-  constants, both sides, needing UNIFORM_GROWTH only where shared ids' share falls below 1
+  share on one axis from the bound counts (`Core/Lookup.readShare`: contracted ids, uses, positions): `readShare_sound`
+  shows it is the largest read row's share up to constants, both sides; distinct position ids need no more uses than
+  ids or positions, and shared ids whose share falls rest on UNIFORM_GROWTH, reported on every row reading it
 - [x] Round 5, the TRAINED pre-norm residual stack without GIA, depth growing (`claims/trained_deep.py`; graph
   `Rules/PreNormStack.lean`: dense x → W_e → stream → [RMS norm → W_a → relu → W_b] over L = N^depth blocks, multiplier
   depth^−α → RMS norm → W_out, Adam, α = 1 derived and α = ½ imposed; `prenorm_stack_adam` / `prenorm_stack_half_adam` in the

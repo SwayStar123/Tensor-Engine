@@ -3,16 +3,17 @@
    Decided here from the bound graph (`Core/CertData.lean`'s `op` lines: each op's inputs, output and its inputs' declared
    encodings, trusted as the traced graph), never read from the engine. And the share of an example's uses a lookup's
    largest read row holds (the rules' `read_share`, claim `linear_lookup_rows`), from the op line's bound counts on the
-   certificate's ray. Soundness: `Proofs/Core/Lookup.lean`. Lean core only. -/
+   certificate's ray (one axis). Soundness: `Proofs/Core/Lookup.lean`. Lean core only. -/
+import TensorEngine.Generated.Readings
 import TensorEngine.Rules.Exp
 
 namespace TensorEngine.Core.Lookup
 
 open TensorEngine.Rules
 
-/-- `param_geometry.LOOKUP_ENCODINGS`: the declared encodings whose data a linear map reads one column of, each with
-    whether two uses of one example never hold one id (its `collision` None: a position index). -/
-def laws : List (String × Bool) := [("one_hot", false), ("position_index", true)]
+/-- The declared encodings whose data a linear map reads one column of, each with whether two uses of one example
+    never hold one id (generated from `param_geometry.LOOKUP_ENCODINGS`). -/
+def laws : List (String × Bool) := Generated.lookupLaws
 
 def encodings : List String := laws.map (·.1)
 
@@ -23,13 +24,18 @@ def selects (produced : String → Bool) (ins encs : List String) : Bool :=
   | t :: _, e :: _ => !produced t && encodings.contains e
   | _, _ => false
 
-/-- `vocabulary.read_share`: the exponent of the largest share of an example's `uses` one read row holds, a lookup of
-    encoding `enc` over `ids` reached ids (both counts, so neither falls). A row holds at most every use and, read, at
-    least one; ids never shared hold one use each (`1 / uses`); otherwise some row holds `1 / ids` (pigeonhole), so
-    the largest holds `max(1 / ids, 1 / uses)`. None: no lookup encoding, or a falling count. -/
-def readShare (enc : String) (ids uses : Exp) : Option Exp :=
+/-- `vocabulary.read_share` on one axis (`Exp.max` is componentwise): the exponent of the largest share of an
+    example's `uses` one read row holds, a lookup of encoding `enc` over `ids` ids (the contracted id space, both
+    counts, so neither falls), its uses at `positions` positions. A row holds at most every use and, read, at least
+    one; some row holds `1 / ids` (pigeonhole), so the largest holds `max(1 / ids, 1 / uses)`. Ids distinct within an
+    example (a position index) hold one use each, `1 / uses`, only with no more uses than ids or positions (no
+    broadcast copies). None: no lookup encoding, a falling count, or such ids with more uses. -/
+def readShare (enc : String) (ids uses : Exp) (positions : Option Exp) : Option Exp :=
   if Exp.one.le ids && Exp.one.le uses then
-    (laws.lookup enc).map fun injective => if injective then uses.neg else Exp.max ids.neg uses.neg
+    match laws.lookup enc with
+    | some false => some (Exp.max ids.neg uses.neg)
+    | some true => if uses.le ids && positions.any uses.le then some uses.neg else none
+    | none => none
   else none
 
 /-- Whether a `readShare` of `share` rests on the ids' law (`assumptions.UNIFORM_GROWTH`): shared ids whose share

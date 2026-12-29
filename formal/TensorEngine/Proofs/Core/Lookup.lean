@@ -87,14 +87,22 @@ theorem le_inv_of_le {N C X x : ℝ} (hN : 0 < N) (hC : 0 < C) (hX : 0 < X) (h :
     _ ≤ 1 / X := one_div_le_one_div_of_le hX h
 
 /-- `readShare` unfolded: injective ids read `1 / uses`, shared ids `max(1 / ids, 1 / uses)`. -/
-theorem readShare_get {enc : String} {ids uses r : Exp} (h : readShare enc ids uses = some r) (a : String) :
+theorem readShare_get {enc : String} {ids uses r : Exp} {pos : Option Exp} (h : readShare enc ids uses pos = some r)
+    (a : String) :
     ∃ injective, laws.lookup enc = some injective ∧
       r.get a = if injective then -uses.get a else max (-ids.get a) (-uses.get a) := by
   unfold readShare at h
   split at h
-  · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.1 h
-    refine ⟨b, hb, ?_⟩
-    cases b <;> simp
+  · split at h
+    · rename_i hl
+      cases h
+      exact ⟨false, hl, by simp⟩
+    · rename_i hl
+      split at h
+      · cases h
+        exact ⟨true, hl, by simp⟩
+      · cases h
+    · cases h
   · cases h
 
 /-- The read share the core decides (`readShare`, at `r`) on a ray `N`: an example's `U` uses of ids `ids` among `V`
@@ -102,7 +110,8 @@ theorem readShare_get {enc : String} {ids uses r : Exp} (h : readShare enc ids u
     and, where the share rests on the ids' law (`needsLaw`), every row within `C` of `max(1 / V, 1 / U)`
     (`UNIFORM_GROWTH`). Then every row's share is within `C^2` of `N^r` from above, some read row's within `C` from
     below, and every read row's at least `N^-uses / C`. -/
-theorem readShare_sound {enc : String} {idsE usesE r : Exp} (h : readShare enc idsE usesE = some r) (a : String)
+theorem readShare_sound {enc : String} {idsE usesE r : Exp} {pos : Option Exp}
+    (h : readShare enc idsE usesE pos = some r) (a : String)
     {N C : ℝ} (hN : 1 ≤ N) (hC : 1 ≤ C) {U V : ℕ} (hU : 0 < U) (ids : Fin U → Fin V)
     (hV : C⁻¹ * N ^ (idsE.get a : ℝ) ≤ V ∧ (V : ℝ) ≤ C * N ^ (idsE.get a : ℝ))
     (hUc : C⁻¹ * N ^ (usesE.get a : ℝ) ≤ U ∧ (U : ℝ) ≤ C * N ^ (usesE.get a : ℝ))
@@ -181,6 +190,21 @@ theorem readShare_sound {enc : String} {idsE usesE r : Exp} (h : readShare enc i
       rw [hr']
       exact floor _ u0
 
+/-- `readShare_sound` is not vacuous: a position index over `N = 4` ids read by its 4 positions, each once, meets
+    every hypothesis, and its conclusion is the exact share `1 / 4`. -/
+theorem readShare_sound_witness :
+    (∀ t, (count (id : Fin 4 → Fin 4) t : ℝ) / 4 ≤ 1 ^ 2 * (4 : ℝ) ^ (-1 : ℝ)) ∧
+    (∃ t, 0 < count (id : Fin 4 → Fin 4) t ∧ (1 : ℝ)⁻¹ * (4 : ℝ) ^ (-1 : ℝ) ≤ count (id : Fin 4 → Fin 4) t / 4) := by
+  have h : readShare "position_index" [("w", 1)] [("w", 1)] (some [("w", 1)]) = some [("w", -1)] := by
+    decide +kernel
+  have hp : ((4 : ℕ) : ℝ) = (4 : ℝ) ^ (((Exp.get [("w", 1)] "w" : ℚ)) : ℝ) := by simp [Exp.get]
+  obtain ⟨up, ⟨t, ht, lo⟩, -⟩ := readShare_sound h "w" (N := 4) (C := 1) (by norm_num) le_rfl (by norm_num)
+    (id : Fin 4 → Fin 4) (by rw [← hp]; norm_num) (by rw [← hp]; norm_num) (fun _ => Function.injective_id)
+    (fun hn => absurd hn (by decide +kernel))
+  have hr : (((Exp.get [("w", -1)] "w" : ℚ)) : ℝ) = -1 := by simp [Exp.get]
+  rw [hr] at up lo
+  exact ⟨fun t => by simpa using up t, t, ht, by simpa using lo⟩
+
 end TensorEngine.Core.Lookup
 
 namespace TensorEngine.Core.Cert
@@ -204,38 +228,48 @@ theorem fieldsOf_selects (c : Cert) (k : Nat) (call : Call) (g : GOp) (f : Proto
     | (cases h; exact callFields_selects ..)
 
 /-- The share `Cert.readShare` decides is `Lookup.readShare` at the op's input 0's encoding and its op line's counts,
-    its lookup input selected, with the uniform id law stated for the op where the share rests on it. -/
+    its lookup input selected, with the uniform id law premised for the op where the share rests on it. -/
 theorem readShare_spec {c : Cert} {g : GOp} {e : Exp} (h : c.readShare g = some e) :
     Lookup.selects (produced c) g.ins g.encs = true ∧ ∃ enc ids uses, g.encs.head? = some enc ∧
-      Protocol.parseMono (Protocol.str g.fields "lookup_ids" "_") = .ok ids ∧
-      Protocol.parseMono (Protocol.str g.fields "lookup_uses" "_") = .ok uses ∧
-      Lookup.readShare enc ids uses = some e ∧
+      g.mono "lookup_ids" = some ids ∧ g.mono "lookup_uses" = some uses ∧
+      Lookup.readShare enc ids uses (g.mono "positions") = some e ∧
+      c.lookupShare g = some (e, Lookup.needsLaw enc e) ∧
       (Lookup.needsLaw enc e = true → c.premised g.out Generated.uniformIdGrowth = true) := by
   unfold Cert.readShare at h
+  obtain ⟨⟨e', law⟩, hl, rfl⟩ := Option.map_eq_some_iff.1 h
+  have hl' := hl
+  unfold Cert.lookupShare at hl
   by_cases hs : Lookup.selects (produced c) g.ins g.encs = true
   swap
-  · simp [hs, guard, failure] at h
+  · simp [hs, guard, failure] at hl
   refine ⟨hs, ?_⟩
-  simp only [hs, guard, ↓reduceIte] at h
+  simp only [hs, guard, ↓reduceIte] at hl
   cases henc : g.encs.head? with
-  | none => simp [henc] at h
+  | none => simp [henc] at hl
   | some enc =>
-    cases hi : Protocol.parseMono (Protocol.str g.fields "lookup_ids" "_") with
-    | error => simp [henc, hi, Except.toOption] at h
-    | ok ids =>
-      cases hu : Protocol.parseMono (Protocol.str g.fields "lookup_uses" "_") with
-      | error => simp [henc, hi, hu, Except.toOption] at h
-      | ok uses =>
-        cases hr : Lookup.readShare enc ids uses with
-        | none => simp [henc, hi, hu, hr, Except.toOption] at h
+    cases hi : g.mono "lookup_ids" with
+    | none => simp [henc, hi] at hl
+    | some ids =>
+      cases hu : g.mono "lookup_uses" with
+      | none => simp [henc, hi, hu] at hl
+      | some uses =>
+        cases hr : Lookup.readShare enc ids uses (g.mono "positions") with
+        | none => simp [henc, hi, hu, hr] at hl
         | some s =>
-          simp only [henc, hi, hu, hr, Except.toOption, bind, Option.bind, pure] at h
-          by_cases hl : (!Lookup.needsLaw enc s || c.premised g.out Generated.uniformIdGrowth) = true
-          · simp only [hl, ↓reduceIte, Option.some.injEq] at h
-            subst h
-            refine ⟨enc, ids, uses, rfl, rfl, rfl, hr, fun hn => ?_⟩
-            simpa [hn] using hl
-          · simp [hl, failure] at h
+          simp only [henc, hi, hu, hr, bind, Option.bind, pure] at hl
+          by_cases hn : (!Lookup.needsLaw enc s || c.premised g.out Generated.uniformIdGrowth) = true
+          · simp only [hn, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hl
+            obtain ⟨rfl, rfl⟩ := hl
+            refine ⟨enc, ids, uses, rfl, rfl, rfl, hr, hl', fun hn' => ?_⟩
+            simpa [hn'] using hn
+          · simp [hn, failure] at hl
+
+/-- Every replay of a lookup op whose share the core reads on the ids' law rests on that law (`restsOn`): the premise
+    is reported wherever the share is read. -/
+theorem restsOn_law {c : Cert} {op : Nat} {g : GOp} {e : Exp} (pass : Pass) (claims : List String)
+    (hg : c.ops[op]? = some g) (h : c.lookupShare g = some (e, true)) :
+    (Generated.lookupRows, Generated.uniformIdGrowth) ∈ restsOn c op pass claims := by
+  simp [restsOn, hg, h]
 
 theorem callFields_readShare (c : Cert) (g : GOp) (call : Call) (factor aa : String) {e : Exp}
     (h : c.readShare g = some e) :

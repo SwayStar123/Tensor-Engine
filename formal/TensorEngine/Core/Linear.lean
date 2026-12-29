@@ -264,7 +264,7 @@ def Env.tieDecided (env : Env) (own : Own) (how : Bool) : Option String :=
 
 def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => if own.readShare then none else
-    some "read_share (vocabulary.read_share: no bound lookup counts, or its ids' law not stated)"
+    some "read_share (vocabulary.read_share: not decided from the bound counts and a stated id law)"
   | .hiddenDiagonal => some "hidden_diagonal (keymask.hidden_diagonal)"
   | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
   | .rank => if own.rank then none else

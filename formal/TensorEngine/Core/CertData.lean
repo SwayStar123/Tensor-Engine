@@ -491,17 +491,23 @@ def fieldVars (v : String) : List Nat :=
     let ds := s.toList.takeWhile Char.isDigit
     if ds.isEmpty then Option.none else parseNatChars ds
 
+/-- Op `g`'s monomial field `k`, if bound and well formed. -/
+def GOp.mono (g : GOp) (k : String) : Option Exp := (Protocol.parseMono (Protocol.str g.fields k "_")).toOption
+
 /-- Op `g`'s lookup read share (`Lookup.readShare`) at its input 0's encoding and its op line's counts on the ray
-    (`lookup_ids`, `lookup_uses`: the ids it reaches and an example's uses, trusted as the traced graph), its ids' law
-    stated for it where the share rests on it (`Lookup.needsLaw`); none: not decided. -/
-def Cert.readShare (c : Cert) (g : GOp) : Option Exp := do
+    (`lookup_ids`, `lookup_uses`, `positions`: the contracted ids, an example's uses and their positions, trusted as the
+    traced graph), with whether it rests on the ids' law (`Lookup.needsLaw`), then stated for it; none: not decided. -/
+def Cert.lookupShare (c : Cert) (g : GOp) : Option (Exp × Bool) := do
   guard (Lookup.selects (produced c) g.ins g.encs)
   let enc ← g.encs.head?
-  let ids ← (Protocol.parseMono (Protocol.str g.fields "lookup_ids" "_")).toOption
-  let uses ← (Protocol.parseMono (Protocol.str g.fields "lookup_uses" "_")).toOption
-  let share ← Lookup.readShare enc ids uses
-  guard (!Lookup.needsLaw enc share || c.premised g.out Generated.uniformIdGrowth)
-  pure share
+  let ids ← g.mono "lookup_ids"
+  let uses ← g.mono "lookup_uses"
+  let share ← Lookup.readShare enc ids uses (g.mono "positions")
+  let law := Lookup.needsLaw enc share
+  guard (!law || c.premised g.out Generated.uniformIdGrowth)
+  pure (share, law)
+
+def Cert.readShare (c : Cert) (g : GOp) : Option Exp := (c.lookupShare g).map (·.1)
 
 /-- The fields of a call of op `g` with factor `factor` and activation alignment `aa`: whether its op selects
     (`Lookup.selects` on the graph) and its read share where the core decides it (`Cert.readShare`), its op's (the
@@ -744,7 +750,7 @@ def reread (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (St
 
 /-- The kept premises (`kept`), a premise that gives way read as its alternative's premises, each resting each of the
     alternative's claims; at a forward call of an op in the forward limit mask, `limitPremise` once per claim that
-    rested on one of the two forward premises. -/
+    rested on one of the two forward premises; and the ids' law of a lookup share read on it. -/
 def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
   let out := ((c.ops[op]?).map (·.out)).getD ""
@@ -753,7 +759,8 @@ def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (S
   (kept c op pass claims).flatMap (fun (claim, premise) => match c.alternative out claim premise with
       | some a => a.claims.flatMap fun (name, _) => a.premises.map (name, ·)
       | none => [(claim, premise)]) ++
-    (if limit then swapped.map (·, limitPremise) else [])
+    (if limit then swapped.map (·, limitPremise) else []) ++
+    (if ((c.ops[op]?).bind c.lookupShare).any (·.2) then [(Generated.lookupRows, Generated.uniformIdGrowth)] else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided at this op is not stated, even if also listed stated, unless discharged at this

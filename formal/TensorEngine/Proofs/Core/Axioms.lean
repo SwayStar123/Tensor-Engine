@@ -401,6 +401,7 @@ namespace TensorEngine.Core.Cert
 #print axioms fieldsOf_selects
 #print axioms readShare_spec
 #print axioms fieldsOf_readShare
+#print axioms restsOn_law
 #print axioms structureOf_withStructures
 #print axioms fieldsOf_xf
 #print axioms decided_structure_xf
@@ -677,6 +678,7 @@ namespace TensorEngine.Core.Lookup
 #print axioms sign_update_onehot
 #print axioms sign_update_onehot_abs
 #print axioms readShare_sound
+#print axioms readShare_sound_witness
 
 end TensorEngine.Core.Lookup
 
