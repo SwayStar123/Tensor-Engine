@@ -1846,6 +1846,7 @@ formal/TensorEngine/Proofs/DyckTracking/EmpRelations.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpStep.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpStop.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpSupport.lean
+formal/TensorEngine/Proofs/DyckTracking/EmpTail.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpZero.lean
 formal/TensorEngine/Proofs/DyckTracking/Failure.lean
 formal/TensorEngine/Proofs/DyckTracking/Family.lean
