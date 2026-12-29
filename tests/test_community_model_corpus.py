@@ -14,7 +14,7 @@ import torch.nn as nn
 
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize, validate
-from tensor_engine.assumptions import NotDerived, NotMaximal
+from tensor_engine.assumptions import ACT_GRADIENT_INDEPENDENCE, NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import runtime_mask_reason, trace
@@ -38,6 +38,7 @@ class CorpusCase:
     options: dict = field(default_factory=dict)       # extra `trace` arguments
     lint: tuple[str, ...] | None = None               # expected `lint` finding kinds in order; None: not linted
     placed: tuple[dict[str, Mono], ...] = ()          # each multiplier placement's moved parameters, in order
+    activation_eps: dict[str, Mono] = field(default_factory=dict)  # Adam eps from attained activation gradients
 
 
 class _TokenOutput(nn.Module):
@@ -355,9 +356,11 @@ WHISPER_PLACED = ({**_moves(("model.model.decoder.layer_norm.bias", "model.model
                       "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4))
 # the one (last) block's text queries, which its image-only readout never reaches; gauges: the text stream (read
 # through norms only), the joint attention's q against k and v against to_out; a placement: the growing head's fixed
-# 1/sqrt(head dim). The first FF projection's gradients are attained: under activation gradient independence,
-# gelu_tanh passes at least 1/8 of the incoming second moment (act_backward_lower, #650).
+# 1/sqrt(head dim)
 SD3_LINT = ("dead", "dead", *("gauge",) * 4)
+# The readout's n^-1 gradient reaches the first FF projection: for centred Gaussian input and independent gradient,
+# gelu_tanh passes at least 1/8 of the incoming second moment (act_backward_lower, #650).
+SD3_FF_EPS = {f"model.transformer_blocks.0.ff.net.0.proj.{s}": Mono.of(width=-1) for s in ("bias", "weight")}
 # theory: as `ROPE_PLACED`, carried by the live q and k of both streams (weights and biases), n^(-1/4) each
 SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in ("add_k_proj", "to_k", "to_q")
                            for s in ("bias", "weight")), -1, 4),)
@@ -418,7 +421,7 @@ CASES = (
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
                {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"}, None, lint=SD3_LINT,
-               placed=SD3_PLACED),
+               placed=SD3_PLACED, activation_eps=SD3_FF_EPS),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},
@@ -472,6 +475,10 @@ def test_community_model_corpus(case, record_property):
     assert case.expected is None
     derivation, rules = _adam_rules(case.name)
     assert set(rules) == set(traced.graph.params)
+    for name, eps in case.activation_eps.items():
+        assert name in derivation.stepped and name not in derivation.unattained_grads[0]
+        assert derivation.params[name].grad == rules[name].eps == eps
+        assert ACT_GRADIENT_INDEPENDENCE in rules[name].assumes
     if case.lint is not None:
         findings = lint(traced, derivation=derivation)
         assert [finding.kind for finding in findings] == list(case.lint)
