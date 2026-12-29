@@ -128,6 +128,41 @@ def ask(text: str) -> str:
     return decode_reply(text, request(text))
 
 
+def family_powers(size) -> str:
+    """An unprojected scaling monomial on the certificate wire."""
+    from .rulecheck_fields import token
+    return ",".join(f"{token(axis)}:{power}" for axis, power in size.powers) or "1"
+
+
+def fan_side(dims) -> str:
+    """One matrix side: extent count, then each size and unprojected powers (zero size: unknown)."""
+    def extent(dim):
+        return f"{dim.base_size or 0}~{family_powers(dim.size)}"
+    return ";".join([str(len(dims)), *map(extent, dims)])
+
+
+def spectral(rows, cols, axes) -> str | None:
+    """The oriented family's band on all declared axes, only on growing rays, or absent."""
+    from .rulecheck_fields import token
+
+    if not available():
+        return None
+    scope = " ".join(map(token, axes))
+    reply = ask(f"spectral {fan_side(rows)} {fan_side(cols)} {scope}")
+    if reply not in {"tall", "partial", "other", "invalid"}:
+        raise CoreError(f"unrecognized spectral reply: {reply!r}")
+    return reply
+
+
+def token_band(rows, cols, count, sequence, axes) -> bool:
+    """Does the initial token bound cover this complete matrix family?"""
+    from .rulecheck_fields import token
+    if not available():
+        return False
+    scope = " ".join(map(token, axes))
+    return _truth(ask(f"spectral-token {fan_side(rows)} {fan_side(cols)} {count} {family_powers(sequence)} {scope}"))
+
+
 def equivalent(a: str, b: str) -> bool:
     """Two valued wires in common label and leaf coordinates. Unknown is not permission."""
     return available() and ask(f"equivalent {a} {b}") == "1"
@@ -1037,7 +1072,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
+        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "spectral ", "time.", "unit-shift ", "sign-log ",
                             "chart ", "chart.leaf ", "chart.action ", "chart.profile ")):
             if request(text) != logged:
                 differences += 1

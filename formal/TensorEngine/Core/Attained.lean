@@ -13,8 +13,8 @@
    `sign_update_coherence` is the engine's Adam / sign update model (`dW = rho * sign(G)`), the row's `mu` is this op's
    parameter, and `G_iJ != 0` (the gradient path, `ownPaths`); `Proofs/Core/Lookup.lean` proves the one-term identity
    only. -/
-import TensorEngine.Core.CertData
 import TensorEngine.Core.NormGroup
+import TensorEngine.Core.Spectral
 import TensorEngine.Generated.Readings
 
 namespace TensorEngine.Core.Cert
@@ -379,13 +379,15 @@ def termMomentRests (c : Cert) (kind direction : String) (claims : List String) 
 
 /-- The (claim, premise) pairs `claims` rest on at op `j` in `pass` (`restsOn`), less a sum's premise where its count
     does not grow: `read_under` states it only for a growing count. An unknown count still needs it. Its terms'
-    moments bind at every count (`termMomentRests`). -/
-def gradientRests (c : Cert) (j : Nat) (pass : Pass) (direction : String) (env : Env) (claims : List String) :
-    List (String × String) :=
-  (restsOn c j pass claims).filter fun (claim, premise) =>
+    moments bind at every count (`termMomentRests`). Training adds its own random-product law
+    on the claims before the step-zero substitution, not on the substituted list. -/
+def gradientRests (c : Cert) (j : Nat) (pass : Pass) (direction : String) (env : Env)
+    (claims read : List String) : List (String × String) :=
+  let base := (restsOn c j pass read).filter fun (claim, premise) =>
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
+  base ++ Spectral.trainedRests (Protocol.str c.assume "gs" "training") pass claims
 
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
@@ -397,7 +399,9 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   let fixed := (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·)
   let body := if fixed then taken else e
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
-  let rests := gradientRests c j pass direction env claims
+  let bands ← (Spectral.checkedReading c j pass claims).toOption
+  let read := Spectral.tokenReading c j pass bands
+  let rests := gradientRests c j pass direction env bands read
   guard (unstated c j rests).isNone
   let rests := rests ++ (← (termMomentRests c env.op.kind direction claims).toOption)
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot
