@@ -280,7 +280,8 @@ dependencies, replay gives its actual exponent, including through negative reads
 `led_gram_scale`: at width n ≥ 1, let the table and multiplier realize their separate powers with lower constants a, f,
 and the leading RMS at each position be bounded at the row exponent with constant b. The lookup variance fraction is
 in [(af/b)², 1] at each position. The quadratic form is ≥ (af/b)²/m minus the entrywise Gram error, even with unequal
-denominators. Proved for fresh Gaussian draws with the other inputs fixed: population lookup Gram, lookup–map cross
+denominators. This finite bound gives Θ(1) share for width-independent positive a, f, b. The physical scales
+realizing those powers, including the leading per-position RMS upper bound, are trusted, not derived from the LP. Proved for fresh Gaussian draws with the other inputs fixed: population lookup Gram, lookup–map cross
 second moment and conditional value projection identity (`LedGaussian.lean`). Trusted: the declared roles and axes,
 zero-mean maps, distinct draw independence and the empirical Gram approximation after normalization (including its
 O(n⁻¹ᐟ²) error), not an exact finite-width inequality without the error.

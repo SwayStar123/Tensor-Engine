@@ -1,7 +1,6 @@
 /- Compare the report with a full re-derivation at x* itself. Replays, exact expressions
    and the backward sweep at fixed scales are unchanged unconditionally. Only evaluation
    of forward row pairs and exact forms needs the variable support hypothesis StepClean. -/
-import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.StepCoef
 
 namespace TensorEngine.Core.Cert
@@ -54,7 +53,7 @@ theorem exacts_clear (c : Cert) : exacts c.offMinima = exacts c := by
 
 /-- Syntactic support of the two kinds of numerical forms used by scale replay. -/
 structure StepClean (c : Cert) : Prop where
-  terms : ∀ {j g b ts}, forwardTerms c (replays c) j g b = .ok ts →
+  terms : ∀ {j g b ts}, c.ops[j]? = some g → forwardTerms c (replays c) j g b = .ok ts →
     ∀ p ∈ ts, ∀ e ∈ p.1.form ++ p.2.form, OffMin c e.1
   forms : ∀ {t fs ps rows}, (exacts c).lookup t = some (.ok (some (fs, ps))) →
     fs.mapM (termRow c.axis · []) = some rows → ∀ r ∈ rows, ∀ e ∈ r.form, OffMin c e.1
@@ -113,7 +112,8 @@ private theorem knownTerm_clear (c : Cert) : knownTerm c.offMinima = knownTerm c
   funext ss p
   simp only [knownTerm, known_clear]
 
-private theorem termsValue_clear (h : StepClean c) (ss : Scales) (ups : Uppers) (j : ℕ) (g : GOp) (b : Bool) :
+private theorem termsValue_clear (h : StepClean c) (ss : Scales) (ups : Uppers) (j : ℕ) (g : GOp) (b : Bool)
+    (hg : c.ops[j]? = some g) :
     termsValue c.offMinima (replays c) ss ups j g b = termsValue c (replays c) ss ups j g b := by
   simp only [termsValue, terms_clear, knownTerm_clear, mono_clear, checkReads_clear, bind, Except.bind]
   cases ht : forwardTerms c (replays c) j g b with
@@ -121,20 +121,21 @@ private theorem termsValue_clear (h : StepClean c) (ss : Scales) (ups : Uppers) 
   | ok ts =>
     have hm : ∀ l : List (Row × Row), l ⊆ ts →
         l.map (valueAt (scalePoint c.offMinima ss)) = l.map (valueAt (scalePoint c ss)) :=
-      fun _ hs => List.map_congr_left fun p hp => (scalePoints_clear ss ups (h.terms ht p (hs hp))).1
+      fun _ hs => List.map_congr_left fun p hp => (scalePoints_clear ss ups (h.terms hg ht p (hs hp))).1
     have hu : ∀ q : ℚ, ts.filter (fun p => !monotone c ss ups p || decide (q < valueAt (upperPoint c.offMinima ss ups) p)) =
         ts.filter (fun p => !monotone c ss ups p || decide (q < valueAt (upperPoint c ss ups) p)) :=
-      fun _ => List.filter_congr fun p hp => by rw [(scalePoints_clear ss ups (h.terms ht p hp)).2]
+      fun _ => List.filter_congr fun p hp => by rw [(scalePoints_clear ss ups (h.terms hg ht p hp)).2]
     simp only [hm (ts.filter (knownTerm c ss)) (fun _ hp => (List.mem_filter.mp hp).1), hu]
 
-private theorem upperOf_clear (h : StepClean c) (ss : Scales) (ups : Uppers) (j : ℕ) (g : GOp) :
+private theorem upperOf_clear (h : StepClean c) (ss : Scales) (ups : Uppers) (j : ℕ) (g : GOp)
+    (hg : c.ops[j]? = some g) :
     upperOf c.offMinima (replays c) ss ups j g = upperOf c (replays c) ss ups j g := by
   simp only [upperOf, terms_clear, mono_clear]
   apply Option.bind_congr
   intro ts ht
   cases he : forwardTerms c (replays c) j g true <;> simp [he, Except.toOption] at ht
   subst ts
-  rw [List.map_congr_left (fun p hp => (scalePoints_clear ss ups (h.terms he p hp)).2)]
+  rw [List.map_congr_left (fun p hp => (scalePoints_clear ss ups (h.terms hg he p hp)).2)]
 
 private theorem forms_clear (h : StepClean c) {t fs ps} (he : (exacts c).lookup t = some (.ok (some (fs, ps)))) :
     formsValue c.offMinima fs = formsValue c fs := by
@@ -148,9 +149,10 @@ private theorem forms_clear (h : StepClean c) {t fs ps} (he : (exacts c).lookup 
   rw [hm]
   rfl
 
-private theorem exactScale_clear (h : StepClean c) (ss : Scales) (ups : Uppers) (j : ℕ) (g : GOp) :
+private theorem exactScale_clear (h : StepClean c) (ss : Scales) (ups : Uppers) (j : ℕ) (g : GOp)
+    (hg : c.ops[j]? = some g) :
     exactScale c.offMinima (replays c) (exacts c) ss ups j g = exactScale c (replays c) (exacts c) ss ups j g := by
-  simp only [exactScale, termsValue_clear h]
+  simp only [exactScale, termsValue_clear h ss ups j g true hg]
   rcases he : (exacts c).lookup g.out with _ | (_ | (_ | ⟨fs, ps⟩)) <;> try rfl
   simp only [forms_clear h he]
 
@@ -158,16 +160,29 @@ private theorem scalesUppers_clear (h : StepClean c) :
     scalesUppers c.offMinima (replays c) (exacts c) = scalesUppers c (replays c) (exacts c) := by
   have step : scaleStep c.offMinima (replays c) (exacts c) = scaleStep c (replays c) (exacts c) := by
     funext acc j
-    simp only [scaleStep, scaleOf, upperOf_clear h, exactScale_clear h, termsValue_clear h]
-    rfl
+    simp only [scaleStep, show c.offMinima.ops = c.ops from rfl]
+    cases hg : c.ops[j]? with
+    | none => rfl
+    | some g =>
+      simp only [scaleOf, upperOf_clear h _ _ j g hg, exactScale_clear h _ _ j g hg,
+        termsValue_clear h _ _ j g false hg]
   unfold scalesUppers
   rw [step]
   rfl
 
 private theorem premises_clear (h : StepClean c) (roots : List String) :
     scalePremises c.offMinima (replays c) (exacts c) roots = scalePremises c (replays c) (exacts c) roots := by
-  simp only [scalePremises, scalesUppers_clear h, exactScale_clear h, forwardRests_clear]
-  rfl
+  simp only [scalePremises, scalesUppers_clear h, forwardRests_clear, show c.offMinima.ops = c.ops from rfl,
+    show c.offMinima.statedAny = c.statedAny from rfl]
+  congr 5
+  funext j acc
+  obtain ⟨needed, used⟩ := acc
+  dsimp only
+  cases hg : c.ops[j]? with
+  | none => rfl
+  | some g =>
+    simp only [exactScale_clear h _ _ j g hg]
+    rfl
 
 private theorem varAt_clear (c : Cert) (k o : String) (hk : k ≠ "M") :
     c.offMinima.varAt k o = c.varAt k o := by
@@ -189,19 +204,20 @@ private theorem rowRun_clear (c : Cert) : rowRun c.offMinima = rowRun c := by
   rfl
 
 private theorem sweep_clear (c : Cert) (ss : Scales) : sweep c.offMinima ss = sweep c ss := by
-  simp only [sweep, backRow, backEnv_clear, rowRun_clear]
+  simp only [sweep, backRow, backEnv_clear, rowRun_clear, ledFault, Cert.ledSums, Cert.leadReads,
+    Cert.activeLead, coreAverage_offMinima, lookupScale_offMinima]
   rfl
 
 private theorem readVars_clear (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (roots : List String) :
     readVars c.offMinima rs ex roots = readVars c rs ex roots := by
-  simp only [readVars, terms_clear, Cert.activeLead, coreAverage_offMinima]
+  funext reads
+  simp only [readVars, terms_clear]
   rfl
 
 theorem grad_clear (h : StepClean c) (ss : Scales) (w : Swept) (p : String) :
     gradOf c.offMinima (replays c) ss w p = gradOf c (replays c) ss w p := by
   simp only [gradOf, gradRows, useRow, backEnv_clear, rowRun_clear, exacts_clear,
-    premises_clear h, readVars_clear, ledFault, Cert.ledSums, Cert.activeLead, coreAverage_offMinima,
-    lookupScale_offMinima]
+    premises_clear h, readVars_clear]
   rfl
 
 private theorem stepRule_clear (c : Cert) : stepRule c.offMinima = stepRule c := by

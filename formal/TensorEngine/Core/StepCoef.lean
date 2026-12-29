@@ -136,12 +136,22 @@ structure Sent where
   dst : String
   row : Checked BackRow
 
+/-- Each lead contributes its table variables unconditionally (none) when read from
+    both sides, otherwise only where its output is needed. Materialize once per sweep. -/
+def Cert.leadReads (c : Cert) : List (Option String × List Nat) :=
+  let ops := c.ops.toArray
+  c.leadIndices.map fun j =>
+    (if (c.activeLead j).isSome then none else (ops[j]?).map (·.out), c.ledVars j)
+
 /-- The backward pass: the tensors (op outputs, then graph inputs), every gradient edge, and the least gradients
     meeting the rebuilt rows and the loss seeds (`MaxPlus.solve`; none: they do not settle). -/
 structure Swept where
   names : List String
   sent : List Sent
   values : Option MaxPlus.Values
+  fault : Option Rejection
+  leadSums : List String
+  leadReads : List (Option String × List Nat)
 
 /-- The ops of each stream in turn, each sharing its gradient with the next and the last with the first. -/
 def streamEdges (c : Cert) : List Sent :=
@@ -175,7 +185,7 @@ def sweep (c : Cert) (ss : Scales) : Swept :=
       if g.ignored then [] else (List.range g.ins.length).filterMap fun i =>
         if g.sends.getD i false then (g.ins[i]?).map fun t => ⟨g.out, t, backRow c ss j g i⟩ else none) ++
     streamEdges c
-  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names)⟩
+  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names), ledFault c ss, c.ledSums, c.leadReads⟩
 
 /-- The tensors whose gradient reaches `ts`: those sending along a chain of edges into one of them. -/
 def Swept.above (w : Swept) (ts : List String) : List String :=
@@ -196,7 +206,8 @@ structure Derived where
     op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the
     forward scales (read at `scales`) and the exact minima (cleared: `Cert.offMinima`), plus the lookups' scales a
     lookup-led average reads at `x*` (`Cert.ledVars`), including every active lead in the shared sweep. -/
-def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs : List String) : List Nat :=
+def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs : List String)
+    (reads : List (Option String × List Nat)) : List Nat :=
   let needed := c.needed outs
   let owners := needed ++ (c.ops.filter (needed.contains ·.out)).filterMap (·.param)
   let forms := c.ops.zipIdx.flatMap fun (g, j) => if !needed.contains g.out then [] else
@@ -204,8 +215,7 @@ def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs :
       match ex.lookup g.out with
       | some (.ok (some (fs, _))) => (fs.filterMap (termRow c.axis · [])).flatMap (·.form)
       | _ => []
-  let led := (List.range c.leads.length).flatMap fun j =>
-    if (c.ops[j]?).any (needed.contains ·.out) || (c.activeLead j).isSome then c.ledVars j else []
+  let led := reads.flatMap fun (out, vs) => if out.all needed.contains then vs else []
   (List.range c.vars.size).filter fun i => (c.vars[i]?).any fun (kind, owner) => !c.minimum i &&
     ((free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i)) || led.contains i)
 
@@ -229,15 +239,15 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
     | throw (unbuilt s!"no gradient reaches {p}")
   let read := rows ++ own.map (·.1)
   let ex := exacts c
-  let roots := above ++ c.ledSums
+  let roots := above ++ w.leadSums
   let scaled := (scalePremises c rs ex roots).map fun premise => ({ premise } : Source)
   pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (read.flatMap (·.premises) ++ scaled).eraseDups,
-         vars := readVars c rs ex roots, ops := above }
+         vars := readVars c rs ex roots w.leadReads, ops := above }
 
 /-- `gradRows`, where every lookup-led average the shared sweep reads from both sides passes `ledFault`. -/
 def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
   let d ← gradRows c rs ss w p
-  if let some why := ledFault c ss then throw why
+  if let some why := w.fault then throw why
   pure d
 
 /-- The (claim, premise) pairs step claims `claims` rest on at parameter `p`'s uses, each stated for the use or for

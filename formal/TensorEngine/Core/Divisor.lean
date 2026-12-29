@@ -302,19 +302,33 @@ def Cert.needed (c : Cert) (outs : List String) : List String :=
 def Cert.activeLead (c : Cert) (j : Nat) : Option (String × List String) :=
   if c.coreAverage j == some true then c.leads.getD j none else none
 
+/-- First occurrence by name, matching list lookup even with repeated names or hash collisions.
+    The native core links Init only. -/
+def nameIndex {α : Type} (xs : List (String × α)) : String → Option α :=
+  let slot := fun s : String => (hash s).toNat % (xs.length + 1)
+  let bins := xs.foldr (fun p a => a.modify (slot p.1) (p :: ·)) (Array.replicate (xs.length + 1) [])
+  fun s => (bins[slot s]?).bind (List.lookup s)
+
+/-- The sparse support of the lead table, in graph order. -/
+def Cert.leadIndices (c : Cert) : List Nat :=
+  c.leads.zipIdx.filterMap fun (lead, j) => lead.map fun _ => j
+
 /-- The extra roots whose scale dependencies the lead checks read. -/
 def Cert.ledSums (c : Cert) : List String :=
-  (List.range c.leads.length).filterMap fun j => (c.activeLead j).map Prod.fst
+  c.leadIndices.filterMap fun j => (c.activeLead j).map Prod.fst
 
-/-- Both replays are solve-wide, even when only some rows reach a parameter. Re-check the entire
-    two-sided lead table at the replayed scales, never accepting a missing sum as a graph input. -/
+/-- Re-check the shared replays' entire two-sided lead table. The output and scale
+    indices are built once; a missing sum cannot pass as a graph input. -/
 def ledFault (c : Cert) (ss : Scales) : Option Rejection :=
-  (List.range c.leads.length).findSome? fun j => (c.activeLead j).bind fun (x, los) =>
-    let out := ((c.ops[j]?).map (·.out)).getD x
-    match ss.lookup x with
+  let ops := nameIndex (c.ops.map fun g => (g.out, g))
+  let scales := nameIndex ss
+  let outs := c.ops.toArray
+  c.leadIndices.findSome? fun j => (c.activeLead j).bind fun (x, los) =>
+    let out := ((outs[j]?).map (·.out)).getD x
+    match scales x with
     | none => some (.other s!"the lookup share of {out}: no forward scale of {x}")
     | some (.error e) => some (e.prefixed s!"the lookup share of {out}: ")
-    | some (.ok q) => if los.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (q ≤ ·) then none
+    | some (.ok q) => if los.any fun o => ((ops o).bind c.lookupScale).any (q ≤ ·) then none
       else some ⟨"lookup share", s!"no lookup of {out}'s average reaches {x}'s replayed forward scale"⟩
 
 /-- Only the forward calls behind the scales the solve uses; a decided one's exact scale's premises. -/

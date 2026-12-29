@@ -824,20 +824,60 @@ theorem scales_capped (hy : Satisfies lower lazyRead c rs (exactPoint c (scales 
     | error => simp [Except.toOption]
     | ok q => exact (bound [] (by simpa using hy) i t q hv hs).trans (hy.caps i "F" t hv rfl)
 
+theorem nameIndex_eq {α : Type} (xs : List (String × α)) (s : String) : nameIndex xs s = xs.lookup s := by
+  unfold nameIndex
+  generalize xs.length = n
+  let slot := fun k : String => (hash k).toNat % (n + 1)
+  let bins := fun l : List (String × α) =>
+    l.foldr (fun p a => a.modify (slot p.1) (p :: ·)) (Array.replicate (n + 1) [])
+  change (bins xs)[slot s]?.bind _ = _
+  have aux : ∀ l, ∃ bucket, (bins l)[slot s]? = some bucket ∧ List.lookup s bucket = List.lookup s l := by
+    intro l
+    induction l with
+    | nil => exact ⟨[], by simp [bins, slot, Nat.mod_lt _ (Nat.succ_pos n)], rfl⟩
+    | cons p l ih =>
+      obtain ⟨bucket, hb, hi⟩ := ih
+      change ∃ _, ((bins l).modify (slot p.1) (p :: ·))[slot s]? = _ ∧ _
+      rw [Array.getElem?_modify, hb]
+      cases p with
+      | mk k y =>
+        by_cases he : slot k = slot s
+        · exact ⟨(k, y) :: bucket, by simp [he], by simp [List.lookup_cons, hi]⟩
+        · have hn : s ≠ k := fun h => he (congrArg slot h.symm)
+          exact ⟨bucket, by simp [he], by simpa [List.lookup_cons, beq_eq_false_iff_ne.mpr hn] using hi⟩
+  obtain ⟨bucket, hb, hi⟩ := aux xs
+  rw [hb]
+  exact hi
+
+theorem op_index (ops : List GOp) (o : String) :
+    nameIndex (ops.map fun g => (g.out, g)) o = ops.find? (·.out == o) := by
+  rw [nameIndex_eq]
+  induction ops with
+  | nil => rfl
+  | cons g gs ih =>
+    simp only [List.map_cons, List.lookup_cons, List.find?_cons, ih]
+    by_cases h : g.out = o
+    · simp [h]
+    · simp [beq_eq_false_iff_ne.mpr h, beq_eq_false_iff_ne.mpr (Ne.symm h)]
+
+theorem lead_index {c : Cert} {j : ℕ} {l : String × List String}
+    (hl : c.leads.getD j none = some l) : j ∈ c.leadIndices := by
+  rw [List.getD_eq_getElem?_getD] at hl
+  cases he : c.leads[j]? <;> simp [he] at hl
+  subst_vars
+  exact List.mem_filterMap.mpr ⟨(some l, j), List.mem_zipIdx_iff_getElem?.mpr he, rfl⟩
+
 /-- No ancestry or call-index hypothesis: every two-sided lead in the certificate is rechecked,
     and its sum is a root for scale premises and variable reads. -/
 theorem ledFault_sound {c : Cert} {ss : Scales} (h : ledFault c ss = none) {j : Nat}
     {x : String} {los : List String} (hl : c.leads.getD j none = some (x, los)) (ha : c.coreAverage j = some true) :
     x ∈ c.ledSums ∧ ∃ q, ss.lookup x = some (.ok q) ∧
       ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧ q ≤ s := by
-  have hj : j < c.leads.length := by
-    by_contra! hle
-    simp [List.getD, List.getElem?_eq_none hle] at hl
-  have hj' := List.mem_range.mpr hj
+  have hj' := lead_index hl
   have he : c.activeLead j = some (x, los) := by simp only [Cert.activeLead, ha, beq_self_eq_true, ite_true, hl]
   refine ⟨List.mem_filterMap.mpr ⟨j, hj', by simp [he]⟩, ?_⟩
   have := List.findSome?_eq_none_iff.mp h j hj'
-  simp only [he, Option.bind_some] at this
+  simp only [he, Option.bind_some, op_index, nameIndex_eq ss] at this
   rcases hs : ss.lookup x with _ | (e | q)
   · simp [hs] at this
   · simp [hs] at this

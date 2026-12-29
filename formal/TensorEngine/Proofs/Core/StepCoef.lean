@@ -10,13 +10,15 @@
    scales; a certified gradient settles their lookup variables (`gradOf_led`, `ledFault_sound`, `stepLines_grad`).
    The lead decisions and lookup powers are unchanged by clearing (`coreAverage_offMinima`, `lookupScale_offMinima`).
    Under local row laws the scale is exact (`led_scale`); the lookup share and Gram lower bound are
-   `led_gram_scale`'s under the Gram law. The lines equal the lines re-derived at `x*` itself if forward
+   `led_gram_scale`'s under the Gram law. Still trusted: the row laws, realization of the table and factor
+   powers, and the per-position leading RMS upper bound at the row exponent. The lines equal the lines re-derived at `x*` itself if forward
    terms and exact forms use only in-range non-minimum variables (`stepLines_uncleared`). Not proved: that
    this syntactic condition follows from parsing; that the rebuilt rows are the engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that
    `vars` lists every other variable read (`readVars`), that a row which did not rebuild cannot reach a certified
    gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims themselves
    (`Generated/Credit.lean` credits those). -/
 import TensorEngine.Core.StepCoef
+import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.MaxPlus
 
 namespace TensorEngine.Core.Cert
@@ -88,7 +90,7 @@ theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c 
 
 private theorem gradRows_vars {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
     (h : gradRows c rs ss w p = .ok d) :
-    d.vars = readVars c rs (exacts c) (d.ops ++ c.ledSums) := by
+    d.vars = readVars c rs (exacts c) (d.ops ++ w.leadSums) w.leadReads := by
   simp only [gradRows, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
   repeat' split at h
   all_goals cases h
@@ -147,13 +149,10 @@ theorem coreAverage_offMinima (c : Cert) : c.offMinima.coreAverage = c.coreAvera
 
 /-- Even a lead outside the ancestry of a parameter's retained rows contributes its lookup variables. -/
 theorem ledVars_read {c : Cert} {rs : List Replay} {ex : List (String × Exact)} {outs : List String} {j i : Nat}
-    (ha : c.coreAverage j = some true) (hv : i ∈ c.ledVars j) : i ∈ readVars c rs ex outs := by
+    (ha : c.coreAverage j = some true) (hv : i ∈ c.ledVars j) : i ∈ readVars c rs ex outs c.leadReads := by
   cases hl : c.leads.getD j none with
   | none => simp only [Cert.ledVars, hl, Option.map_none, Option.getD_none, List.not_mem_nil] at hv
   | some l =>
-    have hj : j < c.leads.length := by
-      by_contra hle
-      simp [List.getD, List.getElem?_eq_none (Nat.le_of_not_gt hle)] at hl
     have act : c.activeLead j = some l := by simp only [Cert.activeLead, ha, beq_self_eq_true, ite_true, hl]
     have hvar : ∃ k o, c.vars[i]? = some (k, o) ∧ k ≠ "M" := by
       simp only [Cert.ledVars, hl, Option.map_some, Option.getD_some] at hv
@@ -167,21 +166,25 @@ theorem ledVars_read {c : Cert} {rs : List Replay} {ex : List (String × Exact)}
     refine List.mem_filter.mpr ⟨List.mem_range.mpr (Array.getElem?_eq_some_iff.mp hvo).1, ?_⟩
     simp only [hvo, Option.any_some, Cert.minimum, beq_eq_false_iff_ne.mpr hm, Bool.not_false, Bool.true_and,
       Bool.or_eq_true, List.contains_iff_mem]
-    exact .inr (List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, by simpa [act] using hv⟩)
+    exact .inr (List.mem_flatMap.mpr ⟨_, List.mem_map.mpr ⟨j, lead_index hl, rfl⟩, by simpa [act] using hv⟩)
 
-/-- A gradient that re-derives passed the solve-wide lead gate and read the lead sums' dependencies. -/
-theorem gradOf_led {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
-    (h : gradOf c rs ss w p = .ok d) :
-    ledFault c ss = none ∧ d.vars = readVars c rs (exacts c) (d.ops ++ c.ledSums) := by
+/-- A gradient from the actual sweep passed the shared gate and included its lead roots in readVars. -/
+theorem gradOf_led {c : Cert} {rs : List Replay} {ss : Scales} {p : String} {d : Derived}
+    (h : gradOf c rs ss (sweep c ss) p = .ok d) :
+    ledFault c ss = none ∧ d.vars = readVars c rs (exacts c) (d.ops ++ c.ledSums) c.leadReads := by
   unfold gradOf at h
-  cases hr : gradRows c rs ss w p with
+  have hw : (sweep c ss).fault = ledFault c ss := rfl
+  rw [hw] at h
+  cases hr : gradRows c rs ss (sweep c ss) p with
   | error e => simp [hr, bind, Except.bind] at h
   | ok d' =>
     cases hf : ledFault c ss with
     | none =>
       simp [hr, hf, bind, Except.bind, pure, Except.pure] at h
       subst d
-      exact ⟨rfl, gradRows_vars hr⟩
+      have hv := gradRows_vars hr
+      rw [show (sweep c ss).leadSums = c.ledSums from rfl, show (sweep c ss).leadReads = c.leadReads from rfl] at hv
+      exact ⟨rfl, hv⟩
     | some why => simp [hr, hf, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
 
 /-- On the replays, scales and sweep actually used by the report: either the gradient is

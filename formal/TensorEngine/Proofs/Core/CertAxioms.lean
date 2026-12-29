@@ -36,6 +36,9 @@ namespace TensorEngine.Core.Cert
 #print axioms parse_leadTables
 #print axioms coreAverage_closed
 #print axioms ScaleAt.realizes
+#print axioms nameIndex_eq
+#print axioms op_index
+#print axioms lead_index
 #print axioms lookupScale_reads
 #print axioms led_scale
 #print axioms quad_gram
