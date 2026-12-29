@@ -291,46 +291,59 @@ def index {α : Type} (pairs : List (String × α)) : String → Option α :=
   let table := pairs.foldl (fun bs p => bs.modify (bucket p.1) (p :: ·)) (Array.replicate size [])
   fun s => (table.getD (bucket s) []).lookup s
 
+/-- Membership and freshness queries on the block and the precomputed draw closures.
+    Build indices outside the walk; each write queries only its own inputs and predecessor. -/
+def members (names : List String) : String → Bool :=
+  let get := index (names.map (·, ()))
+  fun t => (get t).isSome
+
+def draws (a : Analysis) : String → List String → Bool :=
+  let get := index (a.draws.map fun (q, ts) => (q, members ts))
+  fun q ins => a.valid && (get q).any fun dep => ins.all (!dep ·)
+
 abbrev Lead := String × List String
 
 /-- An additive step on the way back from the carry. Require all output coordinates fresh,
-    so the evidence serves every norm without another walk. -/
-def previous (a : Analysis) (ops : List Op) (cs : List Carry) (fetch : String → Option Op)
-    (c : Carry) (seed t : String) : Option String := do
+    so the evidence serves every norm without another walk. Take the write directly at
+    the map output: no unverified view or broadcast. -/
+def previous (fetch : String → Option Op) (fresh : String → List String → Bool)
+    (inside owns : String → Bool) (start seed t : String) : Option String := do
   let o ← fetch t
-  guard (o.node.stream == some c.start && c.block.contains t)
+  guard (o.node.stream == some start && inside t)
   let (i, some j) ← o.data.fold | none
   let prev ← o.node.ins[i]?
-  let w ← mapBehind ops cs (← o.node.ins[j]?)
-  let q ← w.op.node.param
-  guard (c.own.contains q && w.kept.all Option.isNone &&
-    a.fresh w.op.node q && a.fresh { o.node with ins := [seed, prev] } q)
+  let w ← fetch (← o.node.ins[j]?)
+  let some [Role.map _ kept] := w.declared | none
+  let q ← w.node.param
+  guard (w.node.stream.isNone && owns q && kept.all Option.isNone &&
+    fresh q w.node.ins && fresh q [seed, prev])
   return prev
 
 /-- All states on the feedback path, only if every step preserves the seed. -/
-def states (a : Analysis) (ops : List Op) (cs : List Carry) (fetch : String → Option Op)
-    (c : Carry) (seed : String) : Nat → String → Option (List String)
+def states (back : String → Option String) (start : String) : Nat → String → Option (List String)
   | 0, _ => none
-  | fuel + 1, t => if t == c.start then some [t] else do
-    let prev ← previous a ops cs fetch c seed t
-    return t :: (← states a ops cs fetch c seed fuel prev)
+  | fuel + 1, t => if t == start then some [t] else do
+    let prev ← back t
+    return t :: (← states back start fuel prev)
 
 /-- Read the lookup share against the *completed* carry's depth-summed scale. In the Gram law
     the variances of successive fresh writes add, so this also bounds every prefix. -/
 def carryLead (a : Analysis) (ops : List Op) (cs : List Carry) (fetch : String → Option Op)
-    (c : Carry) : Option (List String × List String) := do
+    (fresh : String → List String → Bool) (c : Carry) : Option (List String × List String) := do
   let start ← fetch c.start
   let (i, none) ← start.data.fold | none
   let seed ← start.node.ins[i]?
   let _ ← lookupsAt a ops cs seed
   let looks := lookupsOf a ops cs (summands ops cs ops.length seed)
   guard (!looks.isEmpty)
-  let path ← states a ops cs fetch c seed ops.length c.output
+  let back := previous fetch fresh (members c.block) (members c.own) c.start seed
+  let path ← states back c.start ops.length c.output
   return (path, looks.map (·.2))
 
 def carried (a : Analysis) (ops : List Op) (cs : List Carry) : String → Option Lead :=
   let fetch := index (ops.map fun o => (o.node.out, o))
-  index (cs.flatMap fun c => match carryLead a ops cs fetch c with
+  let fresh := draws a
+  index (cs.flatMap fun c => match carryLead a ops cs fetch fresh c with
     | none => []
     | some (path, outs) => path.map fun t => (t, c.output, outs))
 

@@ -161,7 +161,7 @@ structure Cert where
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
-  averages : List (Option Bool) := []    -- per op, an average's values' scale over width-free keys per query (`Overlap.averages`)
+  averages : List (Option Bool) := []    -- per op, an average's scale over fixed keys or ids (`Overlap.averages`)
   leads : List (Option (String × List String)) := []  -- per op, a lookup-led average's sum, lookups (`Overlap.averages`)
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
