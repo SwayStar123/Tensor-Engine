@@ -195,9 +195,9 @@ def _summed_attention(rows: Mono) -> Graph:
 
 
 def test_attention_over_a_fixed_position_table_reads_its_repeated_rows():
-    """Uses outgrowing a fixed position table repeat its rows (`LookupLaw.collision` Theta(1), no premise): the core reads
-    the summed lookups' Gram as Theta(1) (P36), not the tokens' 1 / vocabulary. A table growing with the uses never
-    collides on `DISTINCT_POSITIONS`, which the read of max(1 / vocabulary, 1 / width) rests on with the tokens'
+    """Uses outgrowing a fixed position table repeat its rows (`LookupLaw.collision` Theta(1), no premise): the core
+    reads the summed lookups' Gram as Theta(1) (P36), not the tokens' 1 / vocabulary. A table growing with the uses
+    never collides on `DISTINCT_POSITIONS`, which the read of max(1 / vocabulary, 1 / width) rests on with the tokens'
     `UNIFORM_GROWTH`; the derivation states both at the average."""
     from tensor_engine.overlap import decide, premises
     fixed, grown = _summed_attention(ONE), _summed_attention(n)

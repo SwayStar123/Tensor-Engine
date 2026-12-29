@@ -263,9 +263,9 @@ def reductions(graph: Graph, name: str) -> dict[str, Scale]:
     examples, counted per entry in nonzero addends (zero addends add exactly, so they seed nothing): the batch
     (`Graph.batch`) times the use's hard uses per example (`sequence_uses`; positions and broadcast copies, not P_eff),
     times the share k / N of them a route's selection leaves nonzero (`use_terms`) and, for a column lookup, the share
-    holding a read entry's id (`rulelang.vocabulary.lookup_share`, on `reduction_stated`). Refused unless the use apart from the selection declares full or column
-    `gradient_support`: another's gradient may carry its own share or within-use terms (a pool's slots, a depth
-    read's sources)."""
+    holding a read entry's id (`rulelang.vocabulary.lookup_share`, on `reduction_stated`). Refused unless the use
+    apart from the selection declares full or column `gradient_support`: another's gradient may carry its own share or
+    within-use terms (a pool's slots, a depth read's sources)."""
     op = _use(graph, name)
     if op.attrs.get("parameter_detached"):
         raise DerivationError(f"{name}: its use is detached, so no weight gradient sums over its examples")

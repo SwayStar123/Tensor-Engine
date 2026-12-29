@@ -134,7 +134,8 @@ from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
 from .provenance import (PROJECTION_MOMENTS, DILUTED_READS, NONCANCELLING, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
-                         across_overlaps, core_overlaps, overlap_premises, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
+                         across_overlaps, core_overlaps, overlap_premises, along_ray, gradient_premises,
+                         backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,

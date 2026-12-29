@@ -244,7 +244,8 @@ def overlap_lines(graph, zero: frozenset[str], bounded: frozenset[str] = frozens
     collision (`overlap.premises`)."""
     zero_params, zeros = zero_at_init(graph, zero)
     lines = [f"op {i} " + " ".join(f"{k}={v}" for k, v in {
-        **node_fields(graph, op, zeros[op.output.name], bounded=op.output.name in bounded), "kind": op.kind, "law": _law(op, zero_params),
+        **node_fields(graph, op, zeros[op.output.name], bounded=op.output.name in bounded), "kind": op.kind,
+        "law": _law(op, zero_params),
         "mapped": "1" if op.param is not None and op.param.name in graph.fixed_inits else "0",
         "pname": token(op.param.name) if op.param is not None else "_"}.items()) for i, op in enumerate(graph.ops)]
     lines += stream_lines(graph)

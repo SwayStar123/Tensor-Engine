@@ -86,8 +86,8 @@ theorem param_activation_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     violate it), and the id law (`hshare`: the row's squared share (c_t / U)² within K `qs`, `qs` the square of
     `read_share`'s max(share, 1 / U): a token id's on FIXED_ID_LAW at a fixed V, UNIFORM_GROWTH where V grows; a
     position index's c_t / U ≤ 1 where V or U is fixed and, where both grow, `param_activation_lookup_injective_sound`
-    from injective ids, the stated DISTINCT_POSITIONS). The executed lookup has no prefix: the rule's prefix factor n² qm + n is at least one (its
-    exponent `hv` is nonnegative). -/
+    from injective ids, the stated DISTINCT_POSITIONS). The executed lookup has no prefix: the rule's prefix factor
+    n² qm + n is at least one (its exponent `hv` is nonnegative). -/
 theorem param_activation_lookup_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     (hk : op.kind = "linear" ∨ op.kind = "grouped")
     (hsel : op.selects = true) (a : Assumptions) (x k g : Exp) (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects)
