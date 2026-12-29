@@ -10,8 +10,8 @@ from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_TRAINING_GRADIENT_SUM,
-                                       GAUSSIAN_INIT_DRAWS, RANDOM_BACKWARD_INDEPENDENCE, GradientScale,
-                                       non_lazy_tensor)
+                                       DEPTH_TIED_BLOCKS, GAUSSIAN_INIT_DRAWS, RANDOM_BACKWARD_INDEPENDENCE,
+                                       GradientScale, non_lazy_tensor)
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
@@ -33,6 +33,15 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
     emitted = certificate.Emitted(text, ["x", "y"], "g", solution or {0: Fraction(0)}, steps or {})
     with mock.patch.object(core, "available", lambda: True), mock.patch.object(core, "request", lambda text: reply):
         return certificate.check([emitted], accept)[0]
+
+
+RELAXED = certificate.Emitted("step 0 0:1", ["x", "y"], "g", {0: Fraction(0)}, {})
+
+
+def _relaxed(reply: str):
+    """`relaxed` of one one-step solve against a stand-in core answering ``reply``."""
+    with mock.patch.object(core, "ask", return_value=reply):
+        return certificate.relaxed([RELAXED])
 
 
 LIMITS = "limit forward - planted\nlimit backward - planted\nlimit gradient - planted\n"
@@ -562,20 +571,26 @@ RESIDUAL_PREMISES = ("per-layer buffers differ", "writes mean zero over depth")
 
 
 @cache
-def _stack_emitted():
-    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1][2]
+def _stack_emitted(tied: bool = False):
+    """The pre-norm stack's third solve; ``tied``: W_b shared by every layer, so the core cannot show the block's
+    writes flip under its own draws (`DepthTie.decide`) and the residual claims keep their depth premises."""
+    graph = M.prenorm_mlp_stack()
+    if tied:
+        graph.tie_depth("W_b")
+    return certificate.emit(lambda: derive_for(graph, ADAM))[1][2]
 
 
-def _residual_depth_bound(drop: str = ""):
-    """The pre-norm stack's third solve with the other forward premises and the residual claims' premises stated, but
-    ``drop``: its require rows (`residual_depth_bound`'s `.require` arm) rest on both."""
+def _residual_depth_bound(drop: str = "", tied: bool = True):
+    """`_stack_emitted(tied)` with the other forward premises and the residual claims' premises stated, but
+    ``drop``: its require rows (`residual_depth_bound`'s `.require` arm) rest on both unless the writes flip."""
     gone = rulecheck_fields.token(drop)
-    lines = [line for line in _stack_emitted().text.splitlines()
+    lines = [line for line in _stack_emitted(tied).text.splitlines()
              if not line.startswith("decided ") and not (line.startswith("stated ") and line.split()[1] == gone)]
-    for name in (*RESIDUAL_PREMISES, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
+    for name in (*RESIDUAL_PREMISES, DEPTH_TIED_BLOCKS.name, "random forward independence",
+                 "unbuilt change independence", "vanishing Z-dot"):
         if name != drop and f"stated {rulecheck_fields.token(name)}" not in lines:
             lines.append(f"stated {rulecheck_fields.token(name)}")
-    return _checked(lines, certificate.DECIDED | {"decided premise"}, rebound=True, of=_stack_emitted)
+    return _checked(lines, certificate.DECIDED | {"decided premise"}, rebound=True, of=lambda: _stack_emitted(tied))
 
 
 def _require_unstated(report) -> bool:
@@ -922,6 +937,9 @@ PLANTS = {
     "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
                                                     lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
                                                     core=True),
+    # one proposal list per solve: a reply for a second solve that was never sent
+    "tensor_engine.certificate:relaxed": Plant(lambda: _relaxed("\nsolve\n"), lambda: _relaxed(""),
+                                               raises=core.CoreError, silent=lambda out: out == [RELAXED]),
     "tensor_engine.certificate:_decode": Plant(lambda: certificate._decode("%ZZ"), lambda: certificate._decode("%25"),
                                                raises=core.CoreError),
     "tensor_engine.certificate:check": (
@@ -1193,7 +1211,11 @@ PLANTS = {
               fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
         # a require row reads the claims its requirement expression reads (`usedExpr`), not only its bound's
-        Plant(lambda: _residual_depth_bound(RESIDUAL_PREMISES[1]), _residual_depth_bound,
+        # clean: the premise stated, or waived where the untied block's writes flip (`Cert.flipShows`)
+        Plant(lambda: _residual_depth_bound(RESIDUAL_PREMISES[0]), _residual_depth_bound,
+              fired=_require_unstated, silent=lambda r: not _require_unstated(r), core=True),
+        Plant(lambda: _residual_depth_bound(RESIDUAL_PREMISES[1]),
+              lambda: _residual_depth_bound(RESIDUAL_PREMISES[1], tied=False),
               fired=_require_unstated, silent=lambda r: not _require_unstated(r), core=True),
         # a share below 1 stays the engine's on a contraction (fan-in past fan-out): W_h1 made one reads it
         Plant(lambda: _contraction(True), lambda: _contraction(False),

@@ -19,7 +19,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, M
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
-from tensor_engine.backward_scale import _outgrown, _refusal, _uncounted, weight_read
+from tensor_engine.backward_scale import _loss_refusal, _outgrown, _refusal, _sides, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
                                     Orthogonaliser, Sphere,
@@ -34,7 +34,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import AVERAGED, SUMMED, Reduction
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset, rows_recur
 from tensor_engine.param_geometry import Share, param_geometry
@@ -51,7 +51,7 @@ from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment, UnitRMS
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
-from tests.test_backward_scale import chain
+from tests.test_backward_scale import _square, chain, separated
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
@@ -1045,6 +1045,20 @@ def _outgrowing(tokens: Mono, fan: Mono = Mono.of(width=1)):
     return _outgrown(op, 2.0, fan, fan)
 
 
+def _spectral(graph: Graph, name: str, reply: str | None = None):
+    """`core.spectral` of ``name``'s stacked matrix in ``graph`` on its scaling axes, the core's reply replaced by
+    ``reply`` when given."""
+    sides, axes = _sides(_use(graph, name), True), sorted(graph.scaling_axes)
+    if reply is None:
+        return core.spectral(*sides, axes)
+    with mock.patch.object(core, "available", lambda: True), mock.patch.object(core, "ask", return_value=reply):
+        return core.spectral(*sides, axes)
+
+
+def _tall(reply) -> bool:
+    return reply == "tall"
+
+
 CERTIFICATES = {
     "tensor_engine.bounds:_damping_change": (
         Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(ADAM)),
@@ -1063,6 +1077,22 @@ CERTIFICATES = {
     "tensor_engine.backward_scale:_outgrown": (
         Plant(lambda: _outgrowing(Mono.of(width=3)), lambda: _outgrowing(Mono.of(width=2))),
         Plant(lambda: _outgrowing(ONE, Mono.of(width=-1)), lambda: _outgrowing(ONE))),
+    # a supplied cotangent law or an undeclared one may mix tokens; clean: cross-entropy, declared per entry
+    "tensor_engine.backward_scale:_loss_refusal": (
+        Plant(lambda: _loss_refusal(separated(objective=Objective())), lambda: _loss_refusal(separated())),
+        Plant(lambda: _loss_refusal(separated(objective=Objective(lambda y, t: y.softmax(0) - t, "sum", "mean",
+                                                                  "mean"))),
+              lambda: _loss_refusal(separated()))),
+    # the tall decision (`Core/Spectral.lean`) as the engine's sides reach it: a fixed readout below the growing
+    # width is tall; a square growing matrix, or a wide-to-narrow one whose fan-in does not grow, is not
+    "tensor_engine.core:spectral": (
+        Plant(lambda: _spectral(chain(), "R"), lambda: _spectral(chain(), "W"), fired=_tall,
+              silent=lambda reply: not _tall(reply), core=True),
+        Plant(lambda: _spectral(chain(), "R"),
+              lambda: _spectral(_square(lambda g: g.dim("narrow", base_size=16), grows=False), "W"), fired=_tall,
+              silent=lambda reply: not _tall(reply), core=True),
+        Plant(lambda: _spectral(chain(), "R", "maybe"), lambda: _spectral(chain(), "R", "tall"),
+              raises=core.CoreError, silent=_tall)),
     "tensor_engine.backward_scale:_uncounted": (
         Plant(lambda: _counted_uses(tied=True), _counted_uses),
         Plant(lambda: _counted_uses(detached=True), _counted_uses)),
