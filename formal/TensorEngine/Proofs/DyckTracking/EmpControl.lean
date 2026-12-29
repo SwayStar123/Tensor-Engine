@@ -80,4 +80,25 @@ lemma Control.bias_bound (hc : Control x (q*(4*s+4)) H) (hA : 0 ≤ A) (hH : 0 �
   exact mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hj hp) hL)
     (hc.leverage j) (projU_diag_nonneg hc.opp_det _) (by positivity)
 
+/-- A sufficient minimum-width threshold, independent of all aspect ratios. -/
+def cutoff (A H η : ℝ) (q : ℕ) :=
+  max ⌈(2*H)^2⌉₊ ⌈(lipRaw A 0 0 1 (1/2) q * H * H / η)^2⌉₊
+
+lemma Control.guard (hc : Control x (q*(4*s+4)) H) (hA : 0 ≤ A) (hH : 0 ≤ H) (hη : 0 < η)
+    (hw : cutoff A H η q ≤ least x.i) :
+    Guard x s q A (momentBound A H q (4*s+4)) η := by
+  have hn := sqrt_pos.mpr (width_pos x.i outC)
+  have he (v : ℝ) (hv : ⌈v^2⌉₊ ≤ least x.i) : v ≤ √(least x.i) :=
+    (le_abs_self _).trans ((sqrt_sq_eq_abs _).symm.trans_le (sqrt_le_sqrt
+      ((Nat.le_ceil _).trans (Nat.cast_le.mpr hv))))
+  refine ⟨hc.toBasis, fun j => (hc.leverage j).trans ?_, hc.moment_bound hA,
+    (hc.bias_bound hA hH).trans ?_⟩
+  · have hh := (he _ ((le_max_left _ _).trans hw)).trans (sqrt_le_sqrt
+      (show (least x.i : ℝ) ≤ width x.i outC from Nat.cast_le.mpr (minDim_le _ _)))
+    rw [div_le_iff₀ hn]
+    linarith
+  · have hh := (div_le_iff₀ hη).mp (he _ ((le_max_right _ _).trans hw))
+    rw [floorScale, sqrt_div (Nat.cast_nonneg _), ← mul_div_assoc, ← mul_div_assoc]
+    exact div_le_div_of_nonneg_right (hh.trans_eq (mul_comm _ _)) hn.le
+
 end TensorEngine.DyckTracking.Empirical
