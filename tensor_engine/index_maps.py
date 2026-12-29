@@ -727,13 +727,8 @@ def _grid_reads(op, definition, maps, at=1, thresholds=None):
 
 
 def _pull(op: Op, out: Reads, spans: dict, floors: dict, at, maps, demanded=(),
-          witnessed=(), *, partitioned=False) -> tuple[list[Reads], tuple]:
-    from .primitives import of
-    from .primitives.base import term_for
-    grid = []
-    if not partitioned and core.available() and any(m.positions == "top" for m in maps):
-        maps = _grid_reads(op, term_for(of(op), op), maps, at, grid)
-    thresholds = tuple(grid)
+          witnessed=()) -> tuple[list[Reads], tuple]:
+    thresholds = ()
     # No key means no weight entry and no query gradient. This guard applies to every operand not ``witnessed``.
     for least in dict.fromkeys(_key_floors(op, spans, floors, at)) if not out.unread else ():
         witness, recorded = _seed(least, at)
@@ -1052,16 +1047,21 @@ def uncertified_builds(graph: Graph, cut=frozenset()) -> tuple:
     return tuple(found.values())
 
 
-def _eventually(graph: Graph, cut) -> tuple[tuple[dict, dict], tuple]:
-    """(`reads` at every large enough length, the (free leaves, threshold) pairs its transfers recorded): each
+def grid_edges(graph: Graph, cut) -> frozenset:
+    """Fixed-grid promotions in the actual eventual pull (before the final may/must combination)."""
+    return _eventually(graph, cut)[2]
+
+
+def _eventually(graph: Graph, cut) -> tuple[tuple[dict, dict], tuple, frozenset]:
+    """(`reads` at every large enough length, the threshold pairs and fixed-grid edges recorded): each
     transfer holds from its own threshold on, so all of them from the largest."""
     from .rule_memo import once, suspended
 
     def compute():
-        spans, thresholds = _spans(graph), []
+        spans, thresholds, promoted = _spans(graph), [], set()
         with suspended():       # every transfer runs, none replayed from a memo
-            found = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, thresholds)
-        return found, tuple(dict.fromkeys(thresholds))
+            found = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, thresholds, promoted=promoted)
+        return found, tuple(dict.fromkeys(thresholds)), frozenset(promoted)
     return once(("eventual index reads", graph, cut), graph, compute)
 
 
@@ -1110,12 +1110,27 @@ def _pull_seed(op: Op, slot: int, dense: bool, cut: bool) -> bool:
     return wire is not None and ask(f"{wire} {slot} {int(dense)} {int(cut)}") == "1"
 
 
-def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True) -> tuple[dict, dict]:
+def _divided(decl: IndexMap) -> bool:
+    """The fixed-grid premise is not offered across explicit position parts, selections or row weights.
+    This is a refusal, not a noncancellation test: even an unpartitioned sum needs its own premise."""
+    return (any(m.kind in {"part", "pick", "slice", "table"} or m.keys == "part" for m in decl.inputs)
+            or decl.rows != 1 and all(m.kind == m.keys == "identity" for m in decl.inputs))
+
+
+def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True,
+              promoted=None) -> tuple[dict, dict]:
     from .primitives import of
+    from .primitives.base import term_for
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
-    # A partition can assemble opposing contributions at different positions.
-    # No grid-sum noncancellation witness is available across those joins.
-    partitioned = any(m.kind == "part" or m.keys == "part" for d in declarations.values() for m in d.inputs)
+    # Follow the partition of a position grid through the values on it. A contraction
+    # across positions starts a new grid. Inspect cotangent paths back from each loss too.
+    divided = set()
+    for op in graph.ops:
+        decl = declarations[op.output]
+        if _divided(decl) or any(t in divided and m.kind == m.keys == "identity"
+                                 for t, m in zip(op.inputs, decl.inputs)):
+            divided.add(op.output)
+    split_uses = set()
     track = core.available() and any(d.mask is not None for d in declarations.values())
     if track:
         rows, uses = _flows(graph, declarations, spans, varied)
@@ -1163,7 +1178,14 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
                 thresholds.extend(recorded)
                 if present.some:
                     return [seed(x)]
-        found, recorded = _pull(op, out, spans, floors, at, maps, managed, partitioned=partitioned)
+        if not out.unread and (y in split_uses or y in divided):
+            split_uses.update(t for i, t in enumerate(op.inputs) if (id(op), i) not in cut and not maps[i].detached)
+        elif not out.unread and core.available() and any(m.positions == "top" for m in maps):
+            placed = _grid_reads(op, term_for(of(op), op), maps, at, thresholds)
+            if promoted is not None:
+                promoted.update((id(op), i) for i, (m, p) in enumerate(zip(maps, placed)) if m != p)
+            maps = placed
+        found, recorded = _pull(op, out, spans, floors, at, maps, managed)
         thresholds.extend(recorded)
         return found
 

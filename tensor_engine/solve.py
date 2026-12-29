@@ -1743,6 +1743,31 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
     return {name: proven.get(name) for name, g in full.items() if proven.get(name) != g}
 
 
+def _grid_sums(graph: Graph) -> tuple[frozenset, tuple, set]:
+    """The actual fixed-grid reads of the partial-position sweep. State the sum *before* it reaches
+    a parameter use (the use-sum check sees it already pooled). Include every rule feeding a loss
+    with such a read: even another branch's solved coefficients can depend on that gradient."""
+    def find():
+        placed = index_maps.grid_edges(graph, _branched(graph))
+        if not placed:
+            return frozenset(), (), set()
+        _, reads = position_reads(graph)
+        edges = frozenset(k for k in placed if reads[k].some)
+        if not edges:
+            return edges, (), set()
+        uses = [(op.output, t) for op in graph.ops for i, t in enumerate(op.inputs) if (id(op), i) in edges]
+        premise = Stated("fixed-grid adjoint noncancellation",
+                         "For each listed output → input, at every gradient reading used, the actual cotangent "
+                         "times the local derivative summed over the fixed broadcast positions attains the "
+                         "predicted single-position order. This assumes live operands and no cancellation within "
+                         "that adjoint sum; coordinate participation alone does not establish it.",
+                         at=tuple(f"{y.name} → {t.name}" for y, t in uses))
+        reached = downstream(graph, [y for y, _ in uses])
+        owners = upstream_params([t for t in graph.loss_inputs if t in reached])
+        return edges, (premise,), owners
+    return rule_memo.once(("fixed grid sums", graph), graph, find)
+
+
 def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
     """Live index-map reads whose certainty rests on the same premise."""
     from .assumptions import DENSE_GRADIENT_SUPPORT, READER_TOUCHES_SHOWN, VISIBLE_TOKEN_VARIATION
@@ -1753,6 +1778,9 @@ def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
     def find():
         _, reads = position_reads(graph)
         groups = defaultdict(set)
+        promoted, sums, _ = _grid_sums(graph)
+        for premise in sums:
+            groups[premise].update(promoted)
         if varied := index_maps.token_reads(graph, _branched(graph), reads):
             groups[VISIBLE_TOKEN_VARIATION].update(varied)
         for op in graph.ops:
@@ -1765,10 +1793,6 @@ def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
                 if m.key_support is not None and certain(reads[edge]):
                     groups[m.key_support[1]].add(edge)
                 if certain(reads[edge]):
-                    # A previously unplaced broadcast now witnessed on the whole
-                    # grid: its per-position pullbacks still have to add up.
-                    if m.positions == "top":
-                        groups[USE_SUM_NONCANCELLATION].add(edge)
                     for premise in m.assumes:
                         groups[premise].add(edge)
         return {premise: frozenset(edges) for premise, edges in groups.items()}
@@ -9394,6 +9418,12 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                           for t in graph.tensors.values()} if noise else {},
                    deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
                    scales=scales, evaluated_factors=dict(factors), unsettled=tuple(ctx.unsettled))
+    # The partial-position sweep affects gradients and steps even without epsilon (e.g. SGD).
+    _, sums, owners = _grid_sums(graph)
+    if sums:
+        d.stated = _union(d.stated, sums)
+        for name in d.params.keys() & owners:
+            d.param_stated[name] = _union(d.param_stated.get(name, ()), sums)
     return _settled(d, unsettled)
 
 

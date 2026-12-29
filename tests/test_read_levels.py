@@ -663,3 +663,45 @@ def test_a_zero_extent_anywhere_in_the_grid_withholds_a_broadcast_read():
             grad, = torch.autograd.grad(out.sum(), inputs["x"])
             assert not out.numel() and not grad.any()
             assert not position_reads(g)[0][a].some
+
+
+def test_fixed_grid_sums_are_conditional_and_local_to_their_loss():
+    """A signed reduction cancels even with positive pointwise derivatives. A separate loss cannot do that."""
+    from tensor_engine import ADAM, SGD, Graph, Mono, derive
+    from tensor_engine.objectives import Objective
+
+    for form, sign in (("table", -1), ("table", 1), ("slice", -1), ("slice", 1), ("plain", 1), ("independent", 1)):
+        g = Graph()
+        f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
+        x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
+        x.layout, y.layout = ("batch", 1, f), ("batch", 2, n)
+        a = g.linear(x, n, "W")
+        z = g.add(y, a, "z")
+        if form == "table":
+            z = g.scale(z, Mono(), "weighted")
+            z.producer.attrs["table_value"] = [[[1.], [float(sign)]]]
+        if form == "slice":
+            u, v = [g.slice(z, (n,), k, position_index=(1, slice(i, i + 1))) for i, k in enumerate(("u", "v"))]
+            z = g.add(u, g.scale(v, Mono(), "other", base_factor=sign), "sum")
+        objective = Objective("value", "sum", "mean", "mean")
+        g.loss(z, objective)
+        if form == "independent":
+            w = g.input("independent", n, encoding="dense")
+            w.layout = ("batch", 1, n)
+            g.loss(g.concat([w, w], (n,), "parts", along="positions"), objective)
+        model, inputs = liveness.executed(g, {"n": 5, "f": 3}, seq=1, batch=1)
+        outputs, _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
+        grad, = torch.autograd.grad(sum(y.sum() for y in outputs), model.params[model.key("W", 0)])
+        assert torch.equal(grad, torch.full_like(grad, 1 + sign))
+        for optimizer in (ADAM, SGD):
+            d = derive(g, optimizer=optimizer)
+            r = d.params["W"]
+            if form == "slice" or (form == "table" and sign < 0):
+                # The constant table has only one distinct row. Separate slices have no such witness.
+                assert r.unproven and r.eps_gradient is None
+            else:
+                assert not r.unproven and r.grad == Mono()
+                if optimizer == ADAM:
+                    assert r.eps_gradient == Mono()
+                premise, = (s for s in d.stated if s.name == "fixed-grid adjoint noncancellation")
+                assert premise.at == ("z → W",) and premise in d.param_stated["W"]
