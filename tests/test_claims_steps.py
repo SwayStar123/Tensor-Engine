@@ -7,7 +7,7 @@
 (b) the claims' exponent readings equal what the current rules compute (`rules.propagation_gain`, `update_gains`);
 (c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.PROPAGATION_SPLIT``
     and ``rules.LINEAR_INIT_FORWARD``);
-(d) round 3: which input changes attain the spectral gain (`transpose_reuse_mixed`: backprop part + independent part,
+(d) which input changes attain the spectral gain (`transpose_reuse_mixed`: backprop part + independent part,
     exact moments) and the gain bound for an input change with any dependence on W (`transpose_reuse_upper`).
 """
 import dataclasses
@@ -336,7 +336,7 @@ def test_independent_propagation_uses_init_claim(monkeypatch):
     assert rules.propagation_gain(n, n, None) == n / 3
 
 
-# ----- round 3: which input changes attain the spectral gain; the bound for every input change --------------
+# ----- which input changes attain the spectral gain; the bound for every input change --------------
 
 from tensor_engine.claims import TRANSPOSE_REUSE_MIXED, TRANSPOSE_REUSE_UPPER  # noqa: E402
 

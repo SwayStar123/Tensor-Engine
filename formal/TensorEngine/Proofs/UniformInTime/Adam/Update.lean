@@ -1,4 +1,4 @@
-/- The executed Adam run in normalized coordinates (p8 Lemma 2) and the orientation symmetry (p8 Lemma 3).
+/- The executed Adam run in normalized coordinates and the orientation symmetry.
 
    `cfg`: tanh, its derivative, the squared-loss derivative f − y. `traj θ₀ t`: the coordinates (u, A = W/√n, a)
    after t steps of `AdamMlp.run` from iid weights θ₀ with zero moments; bias correction turns the EMA moments into
@@ -133,7 +133,7 @@ theorem traj_out
         (AdamMlp.run (cfg η β₁ β₂ ε y) (AdamMlp.networkState θ₀) t).v AdamMlp.x0 :=
   (forward_coordinates hn _).2.2.2.2
 
-/-- p8 Lemma 2: the executed run is the normalized Adam recursion (3.6)–(3.7). -/
+/-- The executed run is the normalized Adam recursion. -/
 theorem traj_isTraj (hn : 0 < n) {η β₁ β₂ ε y : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
     (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
     (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
@@ -209,7 +209,7 @@ private lemma upd_neg (β₁ β₂ ε : ℝ) (t : ℕ) (g : ℕ → ℝ) : upd �
     β₁ β₂ ε t g := by
   simp only [upd, neg_sq, mul_neg, sum_neg_distrib, neg_div]
 
-/-- p8 Lemma 3: (a, y, f) ↦ (−a, −y, −f) preserves the executed dynamics. -/
+/-- Orientation symmetry: (a, y, f) ↦ (−a, −y, −f) preserves the executed dynamics. -/
 theorem isTraj_flipA {η β₁ β₂ ε y : ℝ} {θ : ℕ → State n} (h : IsTraj η β₁ β₂ ε y θ) :
     IsTraj η β₁ β₂ ε (-y) (fun t => flipA (θ t)) := by
   have hc (t : ℕ) := flipA_coords (θ t)

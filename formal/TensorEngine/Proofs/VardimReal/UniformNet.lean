@@ -69,10 +69,10 @@ theorem compl_operatorEvent_eq {K : ℝ} (hK : 0 ≤ K) :
   ext W
   simp [mem_operatorEvent_iff S N hK]
 
-/-- p7c (2.1): the uniform cut-off K_*. -/
+/-- The uniform cut-off K_*. -/
 def Kstar (R J : ℝ) : ℝ := Real.sqrt (48 * R + 8 * Real.log (4 * J) + 16)
 
-/-- p7c (2.5): net tail of one normalised matrix; the one-sided argument gives constant 1, not 2. -/
+/-- Net tail of one normalised matrix; the one-sided argument gives constant 1, not 2. -/
 theorem matrixNorm_tail (w : Fin S.M) (hb : 0 < N (S.source w)) {t : ℝ} (ht : 0 < t) :
     law S N {W | t < matrixNorm S N W w} ≤ ENNReal.ofReal (Real.exp
       (((N (S.target w) : ℝ) + N (S.source w)) * Real.log 9 - N (S.source w) * t ^ 2 / 8)) := by
@@ -169,7 +169,7 @@ theorem matrixNorm_tail (w : Fin S.M) (hb : 0 < N (S.source w)) {t : ℝ} (ht : 
         rw [sub_eq_add_neg, Real.exp_add, ← neg_div]
         exact mul_le_mul_of_nonneg_right h (Real.exp_pos _).le
 
-/-- Profile hypotheses of p7c (2.6): every class has size between ν and Rν. -/
+/-- Profile hypotheses of `opNormMax_tail`: every class has size between ν and Rν. -/
 structure Balanced (R ν : ℝ) : Prop where
   one_le : 1 ≤ ν
   R_one_le : 1 ≤ R
@@ -184,7 +184,7 @@ theorem Balanced.pos {C : Type} {N : C → ℕ} {R ν : ℝ} (hB : Balanced N R 
 theorem Balanced.const {C : Type} {n : ℕ} (hn : 1 ≤ n) : Balanced (fun _ : C => n) 1 n :=
   ⟨by exact_mod_cast hn, le_rfl, fun _ => le_rfl, fun _ => (one_mul _).ge⟩
 
-/-- `log 9 < 3`, the net-cardinality constant of (2.5) against `e³`. -/
+/-- `log 9 < 3`, the net-cardinality constant of `matrixNorm_tail` against `e³`. -/
 theorem log_nine_lt_three : Real.log 9 < 3 := by
   rw [Real.log_lt_iff_lt_exp (by norm_num), show (3 : ℝ) = 3 / 2 + 3 / 2 by norm_num, Real.exp_add]
   have := Real.quadratic_le_exp_of_nonneg (show (0 : ℝ) ≤ 3 / 2 by norm_num)
@@ -193,8 +193,8 @@ theorem log_nine_lt_three : Real.log 9 < 3 := by
 /-- `K_*` is nonnegative. -/
 theorem Kstar_nonneg (R J : ℝ) : 0 ≤ Kstar R J := Real.sqrt_nonneg _
 
-/-- p7c (2.6): tail of V = `opNormMax` beyond sqrt(48R), for J at least the number of matrices.
-Needs t ≥ 0, which p7c leaves implicit. -/
+/-- Tail of V = `opNormMax` beyond sqrt(48R), for J at least the number of matrices.
+Needs t ≥ 0 (`ht0`). -/
 theorem opNormMax_tail {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) {t : ℝ}
     (ht0 : 0 ≤ t) (ht : 48 * R ≤ t ^ 2) :
     law S N {W | t < opNormMax S N W} ≤
@@ -241,7 +241,8 @@ theorem opNormMax_tail {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) �
         have hJ0 : 0 ≤ J := (Nat.cast_nonneg _).trans hJ
         nlinarith
 
-/-- Beyond K_* the tail is sub-Gaussian with the extra factor of (2.3). -/
+/-- Beyond K_* the tail is sub-Gaussian with the extra factor of
+    `opNormMax_tail_Kstar_zero`. -/
 theorem opNormMax_tail_Kstar {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J)
     {s : ℝ} (hs : 0 ≤ s) :
     law S N {W | Kstar R J + s < opNormMax S N W} ≤
@@ -276,18 +277,18 @@ theorem opNormMax_tail_Kstar {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : 
         field_simp
         ring
 
-/-- p7c (2.3): P(V > K_*) <= (1/2) e^{-2 nu}. -/
+/-- P(V > K_*) <= (1/2) e^{-2 nu}. -/
 theorem opNormMax_tail_Kstar_zero {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) :
     law S N {W | Kstar R J < opNormMax S N W} ≤ ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν))) := by
   simpa using opNormMax_tail_Kstar S N hB hJ hJ1 le_rfl
 
-/-- p7c (2.3) as the complement of the shipped operator event at K_*. -/
+/-- The same tail as the complement of the shipped operator event at K_*. -/
 theorem operatorEvent_compl_Kstar {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) :
     law S N (operatorEvent S N (Kstar R J))ᶜ ≤ ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν))) := by
   rw [compl_operatorEvent_eq S N (Kstar_nonneg R J)]
   exact opNormMax_tail_Kstar_zero S N hB hJ hJ1
 
-/-- p7c's tail for Y = (V - K_*)_+: P(Y > s) <= e^{-s^2/8}. -/
+/-- The tail of Y = (V - K_*)_+: P(Y > s) <= e^{-s^2/8}. -/
 theorem opNormMax_excess_tail {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J)
     {s : ℝ} (hs : 0 ≤ s) :
     law S N {W | Kstar R J + s < opNormMax S N W} ≤ ENNReal.ofReal (Real.exp (-(s ^ 2 / 8))) := by

@@ -1,6 +1,6 @@
 """`Norm.first_step` reads its statistic m by its derived row law (`Stat.row`): over i.i.d. Gaussian rows of one variance it
 averages 1/(m + eps) over chi^2_dof (`step_constants.chi2_mean`; E 1/m = dof/(dof - 2) / E m, a third more at QK-norm's
-head_dim 8, findings 2026-11-12), over a normalised row m is fixed, over a growing group of other rows free of atoms at 0
+head_dim 8), over a normalised row m is fixed, over a growing group of other rows free of atoms at 0
 and per-use factors m is read at its mean (stated with its Jensen gap), else it refuses. An L2 norm is an RMS norm at
 eps / n times 1 / sqrt(n), a clamped one unclamped where its clamped rows are negligible. A norm's signal has no radial
 part left for the norm before it (the projection applies once). Checked on the executed op and on the shipped first
@@ -43,7 +43,7 @@ CONTROL_BUDGET = {ADAM: 0.15, SGD: 0.25}
 
 
 def concentrated(monkeypatch):
-    """Mutant: the statistic at its mean (the rule before findings 2026-11-12)."""
+    """Mutant: the statistic at its mean (the earlier rule)."""
     def at_mean(c, ms, dof, eps):
         return np.polynomial.polynomial.polyval(ms / (ms + eps), c) / (ms + eps)
 
@@ -169,7 +169,7 @@ def test_at_most_two_entries_at_the_eps_boundary_are_averaged(head, optimizer, m
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 def test_a_per_head_norm_raises_the_gain_of_the_map_before_it(optimizer, monkeypatch):
     """W's first-step gain with the per-head norm, absolutely and over the gain without it, paired by seed: the norm
-    raises it (QK-norm's sign flip, findings 2026-11-12), measured beyond its sampling margin and predicted; the
+    raises it (QK-norm's sign flip), measured beyond its sampling margin and predicted; the
     concentration mutant predicts the ratio below 1 and the gain 13-27% low."""
     graphs = {norm: per_head(norm) for norm in (True, False)}
     measured = {norm: measured_gains(g, optimizer) for norm, g in graphs.items()}

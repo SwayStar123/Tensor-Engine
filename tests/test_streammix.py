@@ -325,8 +325,8 @@ def test_copied_stream_mixing_gradient_is_column_constant_not_a_row_softmax_gaug
 def test_permutation_symmetric_logits_keep_a_contracting_copy_defect_only_with_positive_eps(state):
     """Copies are identical, so the loss sees the mixing only through its column sums. At permutation-symmetric logits
     exact normalisation makes the response exactly zero for every iteration count; with eps > 0 the symmetry does not
-    (the column sums are s / (s + eps)), and the response is a nonzero defect contracting per iteration (eps C rho^(K-1);
-    docs/research/spectral_view.md 1.5)."""
+    (the column sums are s / (s + eps)), and the response is a nonzero defect contracting per iteration (eps C
+    rho^(K-1))."""
     n = 4
     z0 = torch.zeros(n, n, dtype=torch.float64) if state == "uniform" else 0.7 * torch.eye(n, dtype=torch.float64)
     h = torch.randn(n, dtype=torch.float64, generator=torch.Generator().manual_seed(5))

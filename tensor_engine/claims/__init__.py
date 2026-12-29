@@ -43,19 +43,13 @@ from . import dropout
 from . import gate_level
 from . import recurrence
 from . import depthmix
-# round 4
 from . import (adam_batch, adam_relu, attention_adam, attention_limit, batch_limit, erf_bridge, muon_batch, norm_adam, norm_limit,
                rates_pair, residual_limit, stable_degree, training_noatom)
 from . import rule_bundles, trained_rules, update_actions
-# round 5
 from . import attention_heads, prenorm_limit, trained_attention, trained_deep
-# T1
 from . import trained_stack
-# T3
 from . import adam_positions
-# T10
 from . import blocks
-# T11
 from . import step_constants
 from . import position_pairing
 # frontier architectures

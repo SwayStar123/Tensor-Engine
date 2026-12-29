@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 
-/-! `SmoothingFacts` (p4b §2.1): positivity and reflection symmetries of the Gaussian smoothings of d and tanh, the
+/-! `SmoothingFacts` (2)–(5): positivity and reflection symmetries of the Gaussian smoothings of d and tanh, the
 sign of k_μ, μ k ≤ m, and the curvature bounds k_v ≥ −k/(1 + 2v), m_v ≥ −m/(1 + 2v), all from Stein's identity
 in the standard Gaussian coordinate z (E[z² d(Y)] ≥ E d(Y)/(1 + 2v), Y = μ + √v z, via tanh's 1-Lipschitz bound). -/
 

@@ -1,10 +1,10 @@
-/- Closed-form lemmas for the attained-step-magnitude assumption (`ATTAINED_STEP_MAGNITUDE`,
-   `docs/research/gain_cotangent_nondegeneracy.md` §4) about Adam sequences (u = m̂/(√v̂ + ε)): step-1 magnitude of the
+/- Closed-form lemmas for the attained-step-magnitude assumption (`ATTAINED_STEP_MAGNITUDE`)
+   about Adam sequences (u = m̂/(√v̂ + ε)): step-1 magnitude of the
    shipped first step `adamDir` (`adam_first_step_magnitude`), `v̂ ≤ G²` and the resulting floor on the shipped update
    `adamUpd` (`adam_second_moment_le`). The rest (bias-corrected momentum as a convex step, `adam_momentum_hat_step` and
-   its weights; the later-step pairing under the cone and persistence conditions, `adam_late_pairing`; Lemma S) are
-   about abstract sequences: they support the paper argument of the gain note §4 and are not bridged to the executed
-   update. -/
+   its weights; the later-step pairing under the cone and persistence conditions, `adam_late_pairing`; the column-norm
+   reduction `col_norm_sum_ge_spread`) are about abstract sequences and matrices: they support an unformalised argument
+   that the attained step magnitude holds for Adam, and are not bridged to the executed update. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Analysis.Matrix.PosDef
 import TensorEngine.Proofs.Programs.Training.Defs
@@ -185,10 +185,9 @@ theorem sum_sqrt_quad_ge_spread {d n : ℕ} (lam : Fin d → ℝ) (f : Fin d →
   exact le_of_mul_le_mul_left this hsq
 
 open Matrix in
-/-- Lemma S of `docs/research/gain_cotangent_nondegeneracy.md` §2, the deterministic reduction in the batch
-alignment theorem (Thm 2B) behind `attained step magnitude` (`ATTAINED_STEP_MAGNITUDE`): if every vector `x` in the
-row space of `M` satisfies `ψ √n ‖x‖₂ ≤ ∑ⱼ |xⱼ|`, then `ψ √n ‖M‖_F ≤ ∑ⱼ ‖M eⱼ‖₂` (sum of column norms).
-No probabilistic content. -/
+/-- The deterministic reduction in the (unformalised) batch alignment argument behind `attained step magnitude`
+(`ATTAINED_STEP_MAGNITUDE`): if every vector `x` in the row space of `M` satisfies `ψ √n ‖x‖₂ ≤ ∑ⱼ |xⱼ|`, then `ψ √n
+‖M‖_F ≤ ∑ⱼ ‖M eⱼ‖₂` (sum of column norms). No probabilistic content. -/
 theorem col_norm_sum_ge_spread {m n : ℕ} (M : Matrix (Fin m) (Fin n) ℝ) (ψ : ℝ)
     (hspread : ∀ y : Fin m → ℝ, ψ * Real.sqrt n * Real.sqrt (∑ j, (Mᵀ *ᵥ y) j ^ 2) ≤ ∑ j, |(Mᵀ *ᵥ y) j|) :
     ψ * Real.sqrt n * Real.sqrt (∑ i, ∑ j, M i j ^ 2) ≤ ∑ j, Real.sqrt (∑ i, M i j ^ 2) := by

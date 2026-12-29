@@ -40,7 +40,7 @@ theorem feedbackRows_eq_classRows (n : ℕ) (W : WIdx (sqSpec mat tr σ φ ψ) (
 variable {φ ψ} (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ)
 include hφ hψ
 
-/-- Transport the permutation action from the one-class rectangular evaluator (P67 Theorem 1, R1). -/
+/-- Transport the permutation action from the one-class rectangular evaluator through its exact encoding. -/
 theorem feedbackRows_symmetric : (feedbackRowModel mat tr σ φ ψ K).SymmetricRows := by
   let D := feedbackRowModel mat tr σ φ ψ K
   let S := VardimReal.sqSpec mat tr σ φ ψ
@@ -89,7 +89,7 @@ theorem feedbackRows_integrable : (feedbackRowModel mat tr σ φ ψ K).Integrabl
   simpa only [S, feedbackRows_eq_classRows, Function.comp_def] using hi
 
 open VardimReal in
-/-- The one-class P71 mean powers have the square program's Z and moment limits. -/
+/-- The one-class mean powers have the square program's Z and moment limits. -/
 theorem feedbackAverage_powerMeans : (feedbackRowModel mat tr σ φ ψ K).PowerMeans := by
   rintro f ⟨L, p, hf⟩ r hr
   let S := sqSpec mat tr σ φ ψ
@@ -136,7 +136,8 @@ theorem feedbackAverage_powerMeans : (feedbackRowModel mat tr σ φ ψ K).PowerM
     exact (toIdx_measurePreserving S n).integral_comp (toIdx_measurableEmbedding S n)
       (fun W => |D.average f n W - D.expectation f| ^ r)
 
-/-- P68 (4)–(5) for the joint terminal read, using the bounded moments of P67 Theorem 1. -/
+/-- Complete convergence (`ProgramsAS/Complete.lean`) for the joint terminal read, using the no-rank bounded moments
+(`NoRank.netsor_moment_mom_bdd_jointPL`). -/
 theorem feedbackAverage_complete : (feedbackRowModel mat tr σ φ ψ K).CompleteAverages := by
   have hb := NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K
   have hc := (ProgramsAS.master_complete_of_momBdd mat tr σ φ ψ Rate.rateIdeal_invSqRate hφ hψ K hb).2.1
@@ -144,7 +145,7 @@ theorem feedbackAverage_complete : (feedbackRowModel mat tr σ φ ψ K).Complete
   apply hc (fun m u => f (Fin.append m u)) L p
   simpa only [Fin.append_castAdd_natAdd] using hf
 
-/-- PL NETSOR⊤⁺ modes with moment feedback (P67 Theorem 1, P68 (4)–(5), TP3 [X:103-116], [X:148-161]). -/
+/-- PL NETSOR⊤⁺ modes with moment feedback (TP3 [X:103-116], [X:148-161]). -/
 theorem netsor_plus_modes.{u} : RowModel.Modes.{u} (feedbackRowModel mat tr σ φ ψ K) :=
   (feedbackRowModel mat tr σ φ ψ K).modes_of_estimates (plTests_testClass _) tendsto_id
     (feedbackRows_symmetric mat tr σ K hφ hψ) (feedbackRows_integrable mat tr σ K hφ hψ)

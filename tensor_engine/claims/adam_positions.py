@@ -1,6 +1,7 @@
 """Sign / Adam updates of a weight used at K > 1 positions (batch x sequence uses of one weight): the exact action in the
 Gaussian positions model, the effective number of positions P_eff derived from the positions' covariance, and the
-infinite-width statement. Engine finding 6 (`sign_coherent_actions`) rests on the coherence this area derives for the model.
+infinite-width statement. The sign-coherence claim `sign_coherent_actions` rests on the coherence this area derives
+for the model.
 
 Lean: statements generated into `formal/TensorEngine/Generated/AdamPositions.lean`; proofs in
 `formal/TensorEngine/Proofs/AdamPositions.lean` (lemmas under `formal/TensorEngine/Proofs/AdamPositions/`).
@@ -191,7 +192,7 @@ POSITIONS_EFFECTIVE = Claim(
                "`equiMat`, backward signals all equal): γ = 1 + (K − 1) ρ, w = K (1 + (K − 1) ρ), S_qq = 1, so "
                "P_eff = K / (1 + (K − 1) ρ) ∈ [1, K], P_eff ≤ 1/ρ: it SATURATES at 1/ρ however many positions "
                "are summed (the effective sample size of correlated positions); this is the closed form behind the "
-               "saturation measured for HDiT (findings 2026-09-30: P_eff levels off by width 512-1024). (d) Size "
+               "saturation measured for HDiT (P_eff levels off by width 512-1024). (d) Size "
                "certificate: for n ≥ 2, S ≥ 0 and c = γ²/w ≥ 0 (c = S/P_eff), (1/π)(n S + n² c) ≤ n (n − 1)(2/π) c + n S ≤ "
                "n S + n² c: the exact gain² of (1) is within the factor π of the engine's diluted gain S (n + n²/P_eff) "
                "for every n, P_eff, so its exponent reading is the engine's max(f − p/2, f/2) (n = N^f, P_eff = "

@@ -1,4 +1,4 @@
-/- Non-vacuity of the universality theorem (task 41): the program g⁰ = σ₀ W 1/√n, gᵏ = σₖ W tanh(gᵏ⁻¹)/√n (any
+/- Non-vacuity of the universality theorem: the program g⁰ = σ₀ W 1/√n, gᵏ = σₖ W tanh(gᵏ⁻¹)/√n (any
    matrix / transpose pattern) under the uniform and Rademacher entry laws (`Witnesses.lean`). The first input is the
    constant 1, so the G-vars are not identically 0: `limit_tanh_one` / `ms_tanh_uniform` show ms(g⁰) → σ₀².
    A nondegenerate second stage on two distinct matrices (`TwoMatrix.lean`): ms(g¹) → σ₁² E tanh(σ₀ ξ)² > 0 for

@@ -1,8 +1,8 @@
-"""Delta-rule mixers' decay gates along width against the Tensor Programs limit (task 133): Gated DeltaNet's per-head
+"""Delta-rule mixers' decay gates along width against the Tensor Programs limit: Gated DeltaNet's per-head
 gate (width -> heads, heads grow) and Kimi Delta Attention's per-channel decay through a fixed-rank bottleneck,
 f_up(f_down(h)) with f_down: width -> rank and f_up: rank -> heads x dk (heads grow, head dims and rank fixed).
 
-KDA's code c = f_down h is fixed-size, so #174's cut (`solve._backward_sweep`) stops at c any change built through a
+KDA's code c = f_down h is fixed-size, so the cut in `solve._backward_sweep` stops at c any change built through a
 weight's transpose. It removes nothing here: f_up reads c itself (fixed fan-in), W_out's input change is also built
 around c (through q, k, v), and h is upstream of c, so h's change is built through f_down^T (share 1). f_down takes
 the readout's rule (muP's n^-1), f_up the input layer's. The cut's reading of f_down (nothing built through its

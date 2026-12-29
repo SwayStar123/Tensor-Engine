@@ -456,7 +456,7 @@ def _slope(sizes, ys):
     return float(np.polyfit(np.log(sizes), np.log(ys), 1)[0])
 
 
-FINITE_SIZE_OFFSET = 0.024  # budget: post-moment slopes' measured finite-size offset, underived (findings 2026-11-25)
+FINITE_SIZE_OFFSET = 0.024  # budget: post-moment slopes' measured finite-size offset, underived (measured 2026-11-25)
 
 
 def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_entry_scale():
@@ -656,7 +656,7 @@ def test_a_full_rank_rms_is_fixed_by_the_shape_only_where_the_transform_says_so(
 
 
 def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere():
-    """A8 (docs/research/fuzz_report.md; the optimizer fuzzer's `sgd_clipped`): a clip leaves SGD's batch / duration rule
+    """The optimizer fuzzer's `sgd_clipped`: a clip leaves SGD's batch / duration rule
     alone only while it is inactive. Heavy-ball SGD on slow memory sums ~ D / B lags, so its derived step RMS (update
     over lr) grows along tokens: the clip binds there, refused. On fixed memory it falls along both: SGD's rule, on the
     stated clip premise. A gradient-free inner (Adam) is bounded, so it keeps its rule under the premise."""

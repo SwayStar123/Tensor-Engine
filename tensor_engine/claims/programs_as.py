@@ -419,7 +419,7 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
                "every moment m_b (b <= K), and every ε > 0, the bad event |average − limit| >= ε has probability "
                "<= C/n² (n >= 1, C < ∞ depending on the program, test and ε), the limit of the averages being E f(Z), "
                "E h(m*, Z) and m*_b (`Programs.GenX.momStar`). (b) The three families converge a.s. "
-               + _COUPLING_NOTE + "Proof (P68, execution stability): bounded moments "
+               + _COUPLING_NOTE + "Proof (execution stability): bounded moments "
                "(`netsor_moment_master_joint_pl`) and the in-probability master theorem make a typical set "
                "(every matrix operator norm <= 8, (1/n) Σ_i |g_i|^(8D) <= n, moments within 1 of m*) of "
                "probability -> 1; on it the executed statistic moves by at most C n^(-1/4) on the Euclidean "
@@ -429,7 +429,7 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
                "Order 2 gives the stated bound and a.s. convergence under every coupling "
                "(`ProgramsAS.master_as_of_momBdd`). For random initial scalars and A3(1) continuous parameter-only "
                "moments, `master_initial_ae` gives a.s. convergence on the given space and `master_initial_complete` "
-               "gives summability under complete scalar convergence (P70 §4); in NE⊗OR⊤, `nexort_ae` gives the "
+               "gives summability under complete scalar convergence; in NE⊗OR⊤, `nexort_ae` gives the "
                "given-space a.s. result and `nexort_as_init_not_complete` formalises the obstruction to complete "
                "convergence. Gaussian weights, square n x n matrices; the constant C is "
                "non-effective (it depends on the threshold N_ε of the in-probability statement): the rate serves "
@@ -463,7 +463,7 @@ NETSOR_MOMENT_NORM_COMPLETE = Claim(
     statement=("The program and limits of `netsor_moment_master_joint_pl` (sup norm on Fin K → ℝ); φ, ψ jointly "
                "pseudo-Lipschitz; no rank hypothesis. For every real q > 0 and ε > 0, P(|(1/n) Σ_i |g_i|^q − "
                "E |Z|^q| >= ε) <= C/n² (n >= 1, C < ∞ depending on the program, q and ε; non-effective, through the "
-               "threshold N_ε of the in-probability statement, so the rate serves summability). Proof (P68 (39)): "
+               "threshold N_ε of the in-probability statement, so the rate serves summability). Proof: "
                "`ProgramsAS.normRpow_complete`, which approximates |u|^q by pseudo-Lipschitz averages of "
                "`netsor_moment_master_complete` (a) and truncates by the bounded moments of "
                "`netsor_moment_master_joint_pl`."),
@@ -503,8 +503,7 @@ NETSOR_RANK_STABILITY_RATE = Claim(
 NETSOR_ASRANKSTAB_BRIDGE = Claim(
     name="netsor_asrankstab_bridge",
     used_by=("discharging the rank hypotheses `RankStableG` (`netsor_moment_master_theorem`, the piecewise and block "
-             "theorems) and `RankStableI SummableRate` (`netsor_moment_master_rate` part 2) from Yang's assumption "
-             "(docs/formalization.md, L4 coverage, G4)"),
+             "theorems) and `RankStableI SummableRate` (`netsor_moment_master_rate` part 2) from Yang's assumption"),
     statement=("NETSOR⊤+, φ, ψ jointly pseudo-Lipschitz, horizon K; H: the executed inputs of uses t <= u < K of "
                "the class of u. (1) TP3's form (`ProgramsAS.YangRankStable`, "
                "`assm:asRankStab` [A:103]: a.s. for large n, rank H = rank of the limit Gram matrix (E Z^a Z^b)) "
@@ -515,7 +514,8 @@ NETSOR_ASRANKSTAB_BRIDGE = Claim(
                "x̃^u is in the span of the earlier ones, its empirical pivot 0 a.s. for large n; then a.s. eventually "
                "-> in probability, and second Borel–Cantelli (`as_coupling`). (2) by induction over u: summable "
                "earlier pivots give summable, hence a.s., Gram convergence, the premise with C̊ = the limit Gram. "
-               "Z is Lean's (G3). Not vacuous beyond `DegMomentFree` and `NonDegenerateG`: "
+               "Z is Lean's (Yang's Z: `netsor_zdot_identification`). Not vacuous beyond `DegMomentFree` and "
+               "`NonDegenerateG`: "
                "`netsor_asrankstab_witness`."),
     terms=(),
     lean_identity="""

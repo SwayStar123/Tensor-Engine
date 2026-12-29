@@ -971,7 +971,7 @@ def test_known_cancellation_cases_are_upper_only():
     assert attains("act", "forward", "act_bounded_forward", 0, "gelu: x0") == ("lower", "act_gelu_lower")
     assert attains("act", "backward", "act_backward", 0, "gelu: in0: g") == ("lower", "act_gelu_backward_lower")
     # softmax backward: the e^(-4M) bound needs the spread and a noncancelling cotangent, which trained attention need
-    # not keep (P49): attained only under the stated premise
+    # not keep: attained only under the stated premise
     assert attains("softmax", "backward", "softmax_derivative", 0, "in0: g") == (
         "conditional", "softmax_derivative given spread attention beyond the sample")
     # norm backward: the at-init lower claims need an uncorrelated cotangent, which no graph check establishes (a
@@ -1553,7 +1553,7 @@ def test_structural_lower_entry_needs_every_condition():
 
 
 def _contracted_scale_witness(kind: str, eps: float) -> Graph:
-    """P39 re-review witness: x = c w, c = |a|^2 / n a contraction of a over m (its limit Theta(1)) carried along n,
+    """Witness: x = c w, c = |a|^2 / n a contraction of a over m (its limit Theta(1)) carried along n,
     a norm of x, read by n^-2 w (z shares w): u = n^-2 w is parallel to x."""
     g = Graph()
     one = g.dim("one", base_size=1)

@@ -1,6 +1,6 @@
-"""Wave-7 constructs (`tests/test_frontend_cases_misc.py`): a VAE's reparameterisation noise and loss reduction and a
-DiT-style label drop, each with the form the frontend already traced; edge-list message passing, MLP-Mixer token mixing
-and expert-choice routing in each spelling the cases wrote."""
+"""Constructs from real models (`tests/test_frontend_cases_misc.py`): a VAE's reparameterisation noise and loss
+reduction and a DiT-style label drop, each with the form the frontend already traced; edge-list message passing,
+MLP-Mixer token mixing and expert-choice routing in each spelling the cases wrote."""
 import torch
 import torch.nn as nn
 import torch.nn.functional as F

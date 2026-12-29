@@ -93,7 +93,7 @@ SPECTRAL_ENTRY_SCALE = Claim(
                "in r, so it is the min of this reading at rank = R and at rank = min(fan_in, fan_out): the rule "
                "applies the claim to each and takes the min (one power law when R and the fans are ordered on every "
                "axis, else an Envelope). About the mathematical matrix (Mathlib `Matrix`), not an executable op. "
-               "Second part (round 3), how far the executed Muon (`Ops.orthogonalise` = torch_optim.orthogonalise, k "
+               "Second part, how far the executed Muon (`Ops.orthogonalise` = torch_optim.orthogonalise, k "
                "Newton-Schulz steps of the quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 on the normalised "
                "singular values t = s / (||s||_2 + eps), `newton_schulz_spectral`) realises s = 1, with the band "
                f"[lo, hi] = [{_LO}, {_HI}] and growth g = {_GROWTH} of `newton_schulz_band`: (a) for t in [0, 1], "
@@ -615,7 +615,7 @@ ADAM_STEP_BOUND = Claim(
                "coherence of Adam's update is a separate matter, see the update-coherence item). It is about "
                "the per-entry recursion; Adafactor's factored second moment is not covered by the bound "
                "(only by the degree-0 homogeneity of the damped ratio). "
-               "Round 3, explicit constants and the two-sided regime: (a) if b1^2 < b2 the bound is at most its "
+               "Explicit constants and the two-sided regime: (a) if b1^2 < b2 the bound is at most its "
                "t -> infinity value (1 - b1) / ((1 - b1/sqrt(b2)) sqrt(1 - b2)) for EVERY t (about 31.8 at "
                "(0.9, 0.999)); (b) a constant gradient g gives u_t = g / (|g| + eps) exactly at every step (|u| = 1 "
                "at eps = 0: the O(1) reading is attained); (c) gradients of one sign with 0 < g_min <= g_t <= g_max "
@@ -664,7 +664,7 @@ SHAMPOO_STEP_BOUND = Claim(
     name="shampoo_step_bound",
     bounds=Bounds.UPPER,
     conditional_on=("gradients diagonal in a common basis (the only slice proved; the general-matrix bound is checked "
-                    "on the executed step, tests/test_claims_calculus.py, and open in Lean: docs/todo.md)",),
+                    "on the executed step, tests/test_claims_calculus.py, and open in Lean)",),
     used_by="calculus.Kronecker.also_reads (Shampoo's beta domain: the step's moments are Adam's)",
     statement=("The executed Shampoo step with fresh roots (`Kronecker.execute`, `every` = 1) is "
                "(L^ + eps I)^-e_left M^ (R^ + eps I)^-e_right with L^, R^ the bias-corrected EMAs (beta2) of G G^T and "
@@ -901,7 +901,7 @@ ROTATED_RANK_ONE = Claim(
                "QL (sign) QR^T = (a/|a|)(b/|b|)^T, a rank-one matrix with unit singular value, whose Frobenius "
                "norm is 1 (`spectral_entry_scale`, r = 1, sigma = 1). This is the model of the rule with "
                "spread 0 on both sides. "
-               "Round 3, what `spread` measures (SOAP's first step, zero-initialised EMAs, i.e. the Adam ratio "
+               "What `spread` measures (SOAP's first step, zero-initialised EMAs, i.e. the Adam ratio "
                "Phi(x) = x / (sqrt(x^2) + eps) of the rotated gradient R = QL^T G QR, rotated back): (1) for ANY "
                "orthogonal bases QL, QR (square, Q^T Q = 1), any G and eps >= 0, the step S = QL Phi(R) QR^T has "
                "||S||_F^2 = sum_kl Phi(R_kl)^2 <= #{R_kl != 0}, with equality at eps = 0 (a count of the rotated "

@@ -1,4 +1,4 @@
-/- p7c §7 (7.3) / p7 `execution_clip_l1`: a pseudo-Lipschitz test on a pseudo-Lipschitz program differs from its
+/- Whole-program and test clipping: a pseudo-Lipschitz test on a pseudo-Lipschitz program differs from its
    `K`-clipped version by `O(1/K)` in `L¹`, uniformly in width (test tail against moments, program via `clipGap`). -/
 import TensorEngine.Proofs.VardimPL.Moments
 
@@ -197,7 +197,8 @@ private theorem PLProgram.clipGap_dropMoments (P : PLProgram S T L p) {K : ℝ} 
   rw [outVec_dropMoments S P.momentFree N W hk, e]
   rfl
 
-/-- p7c Lemma `whole_program_and_test_clipping_L1` (7.3) / p7 `execution_clip_l1` (3.5). -/
+/-- Whole-program and test clipping in `L¹`: on balanced profiles the clipped test of the clipped program is within
+    `Ctr / K` of the original, uniformly in width. -/
 theorem truncation_l1 (S : Spec C) {T : ℕ} {L Lψ R : ℝ} {p pψ : ℕ} (P : PLProgram S T L p)
     {ψ : (Fin T → ℝ) → ℝ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
     ∃ Ctr : ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ (c : C) {K : ℝ}, 1 ≤ K →

@@ -1,6 +1,6 @@
-/- P71 Lemma 6, one instruction: a jointly `ℓ¹`-Lipschitz map of (moments, history row) moves an input vector by
-   `Lm √n Σ|Δμ| + L Σ‖Δh‖` and a moment by `Lm (Σ|Δμ| + Σ‖Δh‖ / √n)`: averaging divides the history's
-   Euclidean norms by `√n`, which cancels the `√n` of a moment's broadcast into a vector. -/
+/- Feedback stability (`outVec_outMoment_sub_le_with`), one instruction: a jointly `ℓ¹`-Lipschitz map of (moments,
+   history row) moves an input vector by `Lm √n Σ|Δμ| + L Σ‖Δh‖` and a moment by `Lm (Σ|Δμ| + Σ‖Δh‖ / √n)`: averaging
+   divides the history's Euclidean norms by `√n`, which cancels the `√n` of a moment's broadcast into a vector. -/
 import TensorEngine.Proofs.VardimPL.Defs
 import TensorEngine.Proofs.VardimReal.SwapMean
 

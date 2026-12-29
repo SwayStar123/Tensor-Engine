@@ -1,4 +1,4 @@
-/- The Tame calculus of the a-priori bounds (task 41), G4. A family of functions of the matrix entries is `Tame` if
+/- The Tame calculus of the a-priori bounds. A family of functions of the matrix entries is `Tame` if
    it is C^∞ and its scaled partials of every order have every moment bounded uniformly in the width, in the index
    and in every entry law of the class. Tame is closed under reindexing, unions, constants, sums, products and
    composition with `PolySmooth` functions; each closure peels one derivative (`TameUpTo.succ_of`) and applies the

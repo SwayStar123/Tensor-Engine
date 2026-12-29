@@ -6,7 +6,8 @@ positions sharing one input sharing logits; inputs Gaussian of RMS 1, independen
 weights' cotangent g i.i.d. Gaussian, independent of p and of the inputs; the logits' gradient J_p g; ds = U x with U
 the transform's executed first step at eps = 0. Its cotangent premise is assumed, not checked: a cross-entropy readout
 of p (as in `joint_router`) makes g depend on p, so the model is conditional there. The change through the logits'
-input (its own change) is outside it. Finding: docs/findings_log.md 2026-12-01.
+input (its own change) is outside it. Finding: the model agrees with the measured own-step factor (Adam and Muon, along
+width and the (width, experts) ray); it does not explain the whole step's gap.
 
     PYTHONPATH=. python experiments/softmax_change_audit.py
 """

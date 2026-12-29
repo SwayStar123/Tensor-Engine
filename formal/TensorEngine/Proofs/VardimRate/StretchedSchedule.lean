@@ -1,4 +1,4 @@
-/- P444 Cor 1.4 / Cor T1.9: a stretched rate gives complete convergence, hence a.s. convergence under every coupling,
+/- A stretched rate gives complete convergence, hence a.s. convergence under every coupling,
    on every profile sequence with `Σ exp (-a (min n)^β) < ∞` for every `a > 0`; on a ratio schedule this is
    `Σ exp (-a w^β) < ∞` for every `a > 0`. -/
 import TensorEngine.Proofs.VardimRate.BorelTails.Rate
@@ -87,7 +87,7 @@ theorem vardim_forward_stretched_rate (P : PLProgram S T L p) (hf : S.Forward T)
   rw [ENNReal.ofReal_mul hK.le] at ht
   exact ht
 
-/-- P444 §4 item 4, sufficiency on any profile sequence: forward moment-free programs converge a.s. under every
+/-- Sufficiency on any profile sequence: forward moment-free programs converge a.s. under every
     coupling when `Σ exp (-a (min n)^β) < ∞` for every `a > 0`, `β` the class-sharp forward exponent. -/
 theorem vardim_forward_stretched_as (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (n : ℕ → C → ℕ) (hpos : ∀ m b, 0 < n m b)

@@ -1,4 +1,4 @@
-/- The score-value overlap of an attention average at init (P36, `claims.attention_score_scale_moment`) and the Gram
+/- The score-value overlap of an attention average at init (`claims.attention_score_scale_moment`) and the Gram
    behind a self-contraction's off-diagonal scores (`claims.keymask_hidden_diagonal`), decided from the bound graph,
    never read from the engine. An average whose weights are a row-normalised pairwise contraction of two maps of one
    normed shared input H, its values a third map, reads P^1/2 of H's Gram across positions where the three maps are
@@ -13,10 +13,11 @@
    value and names the tied tables (`Decision.tied`); the certificate checker verifies the tie at x* (`Cert.untied`). A pairwise contraction's Gram is that of its first operand over the
    coordinates it contracts, the same read.
    What the decision's soundness is: structural. The shape it decided is present in the bound graph
-   (`Proofs/Core/Overlap.lean`). That P^1/2 is the exponent read at that shape is the claims' law (P36 for the average,
-   `keymask_hidden_diagonal` for the contraction), not proved here. Trusted: the per-op declared carries, zero init law and
-   emitted `kind` (the link from `add_forward`'s shape to `x + b`, `GOp.passes`), the ids'
-   collision exponent (a fixed law of the ids' encoding), the dense inputs of fixed size and the dims' sizes.
+   (`Proofs/Core/Overlap.lean`). That P^1/2 is the exponent read at that shape is the claims' law
+   (`attention_score_scale_moment` for the average, `keymask_hidden_diagonal` for the contraction), not proved here.
+   Trusted: the per-op declared carries, zero init law and emitted `kind` (the link from `add_forward`'s shape to
+   `x + b`, `GOp.passes`), the ids' collision exponent (a fixed law of the ids' encoding), the dense inputs of fixed
+   size and the dims' sizes.
 
    An average of softmax rows over m = Theta(1) keys per query (`averages`; the op's three counts are keys per query,
    queries per key, value coordinates, the first read) has its values' scale: out = sum_j p_j v_j with
@@ -136,7 +137,7 @@ structure Shared where
 
 def sameAxes (xs ys : List Nat) : Bool := xs.all ys.contains && ys.all xs.contains
 
-/-- P36's shape at average `o`: weights rows of `queries . keys` of maps of one norm's output, values a third map,
+/-- The overlap shape at average `o`: weights rows of `queries . keys` of maps of one norm's output, values a third map,
     the maps distinct draws that cannot affect it, its norm over the contracted coordinates. -/
 def shared (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) : Option Shared := do
   let w ← o.node.ins[0]?
@@ -225,7 +226,7 @@ def tied (a : Analysis) (ops : List Op) (cs : List Carry) (s : Shared) : List St
   | some ls => if ls.length < 2 then [] else ls.map (·.2)
   | none => []
 
-/-- Per op: the value read where P36's shape holds (none: undecided). -/
+/-- Per op: the value read where the overlap shape holds (none: undecided). -/
 def decide (ops : List Op) (cs : List Carry) : List (Option Decision) :=
   let a := analyse (ops.map (·.node)) cs
   ops.map fun o => (shared a ops cs o).map fun s => ⟨gram a ops cs s, collision a ops cs s, tied a ops cs s⟩

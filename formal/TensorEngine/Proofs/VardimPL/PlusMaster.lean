@@ -1,9 +1,9 @@
-/- P71 Theorem 1 (real-ratio convergence) on the shipped evaluator: for a program whose inputs and moment maps are
+/- Real-ratio convergence of feedback programs on the shipped evaluator: for a program whose inputs and moment maps are
    jointly pseudo-Lipschitz of any degree in (moments, history row), along widths n_c(m) / m → ρ_c > 0, every
    pseudo-Lipschitz class average converges to its limit under the program frozen at the limit scalars α, and every
-   scalar μ_b → α_b, in probability and in every Lʳ; no rank hypothesis. The executed–frozen gap vanishes by P71
-   Prop 12 (`executed_frozen_gap_tendsto`) and Lemma 11; the frozen program is moment free, so the moment-free
-   real-ratio master theorem gives its limit; Lʳ from the uniform moments of P71 Prop 9. -/
+   scalar μ_b → α_b, in probability and in every Lʳ; no rank hypothesis. The executed–frozen gap vanishes
+   (`executed_frozen_gap_tendsto`, with the transfer `rowGap_sq_le`); the frozen program is moment free, so the
+   moment-free real-ratio master theorem gives its limit; Lʳ from the uniform moments (`uniform_moments_feedback`). -/
 import TensorEngine.Proofs.VardimPL.FrozenGap
 
 open MeasureTheory Filter Topology Finset
@@ -16,7 +16,7 @@ open Programs
 
 variable {C : Type} [DecidableEq C] [Fintype C] (S : Spec C) {T : ℕ} {L : ℝ} {p : ℕ}
 
-/-- **P71 Theorem 1, real-ratio convergence.** For a program whose inputs `σ_k φ_k` and moment maps `ψ_b` are jointly
+/-- **Real-ratio convergence.** For a program whose inputs `σ_k φ_k` and moment maps `ψ_b` are jointly
     pseudo-Lipschitz of degree `p` in (moments, history row), a test `ψ` pseudo-Lipschitz of any degree and widths
     `n_c(m) / m → ρ_c > 0`: the class-`c` average of `ψ` converges to `E ψ(Z_ρ)` of the program frozen at the limit
     scalars α (`Spec.alpha`), and every scalar `μ_b → α_b`, in probability and in every `Lʳ`, `r ∈ ℕ≥1`. No rank
@@ -37,7 +37,7 @@ theorem netsor_plus_master_vardim_real_feedback_pl (P : FeedbackPLProgram S T L 
   set α := S.alpha ρ
   set ℓ := (S.freeze α).realLimit ρ c ψ
   obtain ⟨hgap, hmom⟩ := executed_frozen_gap_tendsto P ρ hρ hn
-  -- the executed and frozen class averages agree asymptotically (Lemma 11 with the moments unread)
+  -- the executed and frozen class averages agree asymptotically (the transfer `rowGap_sq_le` with the moments unread)
   have hd : CvP (fun m => law S (n m)) (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ -
       empiricalAverage S (n m) (execute (S.freeze α) (n m) W T) c ψ) 0 := by
     have hZ := rowGap_cvp P ρ hρ hn le_rfl hgap hmom (f := fun _ u => ψ u)

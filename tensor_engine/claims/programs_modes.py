@@ -177,8 +177,10 @@ NETSOR_MEASURABLE_MODES = Claim(
         "converges jointly in law to iid μ_K rows, uniformly over the selected indices. With 𝒱 encoded as below, this "
         "contains `thm:NetsorTMeanConvergenceLinearlyBounded` [X:50-71] (linearly bounded φ, quadratically bounded ψ; "
         "TP3 [X:40] prints both bounds one-sided, 9a#11) and the bounded and pseudo-Lipschitz cases. The limit is the "
-        "row law μ_K of P76 (2.4); that it is the law of TP3's Z is `netsor_measurable_pl_limit` for pseudo-Lipschitz "
-        "φ and on paper otherwise. The proof uses P76 Theorem A at every polynomial rate and Gaussian operator-norm "
+        "row law μ_K of `ProgramsModes.measurableRowModel`; that it is the law of TP3's Z is "
+        "`netsor_measurable_pl_limit` for pseudo-Lipschitz "
+        "φ and on paper otherwise. The proof uses `netsor_measurable_master_rate` at every polynomial rate and "
+        "Gaussian operator-norm "
         "tails, not the sub-Weibull tails TP3 expects [X:83-85]. "
     ) + _SQUARE_PROGRAM,
     terms=(),
@@ -215,7 +217,7 @@ CONDITIONAL_TAILS = Claim(
     name="conditional_tails",
     used_by="No rule consumes this claim",
     statement=(
-        "P449d Thm 8.1: for integrable X_n on probability spaces (A_n, μ_n) and a constant centre c, the conditional "
+        "For integrable X_n on probability spaces (A_n, μ_n) and a constant centre c, the conditional "
         "means E[X_n(W_n) | B_n] converge to c almost surely for every coupling W_n of law μ_n and every sequence of "
         "sub-σ-algebras B_n, iff they converge completely for all of them, iff the L¹ tails are summable: "
         "Σ_n ∫_{|X_n − c| ≥ δ} |X_n − c| dμ_n < ∞ for every δ > 0. So the tail condition behind the conditional "
@@ -242,7 +244,7 @@ CONDITIONAL_TAILS_BOUNDED = Claim(
     name="conditional_tails_bounded",
     used_by="No rule consumes this claim",
     statement=(
-        "P449d Cor 8.2: if |X_n| ≤ K μ_n-a.e. for every n, the summable L¹ tails of `conditional_tails` are "
+        "If |X_n| ≤ K μ_n-a.e. for every n, the summable L¹ tails of `conditional_tails` are "
         "equivalent to complete convergence (Σ_n μ_n(|X_n − c| ≥ ε) < ∞ for every ε > 0), and with `as_coupling` (2) "
         "to a.s. convergence under the independent product coupling. So for bounded tests, conditional a.s. "
         "convergence under every coupling and σ-algebra sequence is exactly complete convergence."

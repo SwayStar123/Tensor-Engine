@@ -11,7 +11,9 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "HyperFeedback.quadratic_gram_hypotheses_witness", "HyperFeedback.hyperUpdate_hypotheses_witness",
     "HyperFeedback.truncation_hypotheses_witness")
 
-_USED_BY = ("research context for the 2026-11-06 gain-1-cycle finding, not a rule: the engine's row is a law in y, and "
+_USED_BY = ("research context, not a rule, for the gain-1 cycle (a hyper-residual change rule whose exponent gain is "
+            "0 at the derived point, so the row's RMS is a mixture sum_k w_k y^(k mu / p) of distinct powers of y with "
+            "underived weights, no single power law): the engine's row is a law in y, and "
             "the pass marker z is not identified with y^(mu/p); the expansion in z bounds the state's norm and RMS by "
             "the nonnegative mixture sum_k |z|^k ||V_k||, with equality on a common ray")
 

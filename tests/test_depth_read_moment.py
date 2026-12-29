@@ -1,5 +1,5 @@
 """`key_share`: the share of its sources' mean square a depth read's query gradient sees, over independent uniform keys
-(results/pro_answers/P473: the exact integral; its 1 / N expansion and the n = 2 closed form are the checks)."""
+(an exact integral; its 1 / N expansion and the n = 2 closed form are the checks)."""
 import math
 
 import numpy as np

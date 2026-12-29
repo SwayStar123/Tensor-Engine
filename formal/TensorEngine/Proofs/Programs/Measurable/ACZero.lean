@@ -1,9 +1,9 @@
-/- Restricted absolute continuity through a zero-innovation instruction (P76 §5.3, (5.7)–(5.9); gap G5a).
+/- Restricted absolute continuity through a zero-innovation instruction.
 
    If q_* = 0 and R² is μ_k-integrable, then R = 0 μ_k-a.e. (`resStar_ae_zero`), d_* = 0, and μ_(k+1) is the law of
-   (u, c_*ᵀY(u)), u ~ μ_k (`limLaw_succ_apply_of_qStar_eq_zero`). For a row-weighted program, (5.7) makes
-   x_k = Σ_j c_*j x_j at every row on the event almost surely, so there the new G-var is Σ_j c_*j G_j ((5.8)), and
-   restricted absolute continuity passes from μ_k to μ_(k+1) ((5.9), `resGen_restricted_ac_zero`). -/
+   (u, c_*ᵀY(u)), u ~ μ_k (`limLaw_succ_apply_of_qStar_eq_zero`). For a row-weighted program, `relations_hold_on_event`
+   makes x_k = Σ_j c_*j x_j at every row on the event almost surely, so there the new G-var is Σ_j c_*j G_j, and
+   restricted absolute continuity passes from μ_k to μ_(k+1) (`resGen_restricted_ac_zero`). -/
 import TensorEngine.Proofs.Programs.Measurable.ACStep
 
 open Finset Matrix MeasureTheory ProbabilityTheory
@@ -84,7 +84,7 @@ lemma restrictedAC_initCol {k : ℕ} {S : Set (Fin n → Fin k → ℝ)}
     (S ∩ (fun f => GenX.resGen mat tr X k f j) ⁻¹' B')).trans_eq
       (by rw [weightLaw_map_initCol, hac B' hB' hν j])) bot_le
 
-/-- **(5.8) on the event**: with q_* = 0, the new column is Σ_j c_*j G_j on S almost surely. -/
+/-- **The zero-innovation column on the event**: with q_* = 0, the new column is Σ_j c_*j G_j on S almost surely. -/
 lemma resGen_zero_col_null (hφ : ∀ a, Measurable (φ a)) (hW : RowWeighted mat tr σ φ X n w) {k : ℕ}
     {S : Set (Fin n → Fin k → ℝ)}
     (hac : RestrictedAC (Limits.weightLaw n k) (limLaw mat tr σ φ θ k) S
@@ -117,7 +117,7 @@ lemma resGen_succ_row_of_col {k : ℕ} {E : Fin n → Fin (k + 1) → ℝ}
   simp [zeroRow, Finset.sum_apply, GenX.colOf, eg]
   rfl
 
-/-- **Restricted absolute continuity through a zero-innovation instruction** (P76 (5.9)): for a row-weighted
+/-- **Restricted absolute continuity through a zero-innovation instruction**: for a row-weighted
     program, rows restrictedly absolutely continuous w.r.t. μ_k on S, q_* = 0 and R² integrable give restricted
     absolute continuity of the new rows w.r.t. μ_(k+1) on S. -/
 theorem resGen_restricted_ac_zero (hφ : ∀ a, Measurable (φ a)) (hW : RowWeighted mat tr σ φ X n w) {k : ℕ}

@@ -110,7 +110,7 @@ AMENDED = {  # after review, 2026-11-23 (preregistration, "Amendment")
           "also >= K SE from 0",
     "C1, C3": "also >= K SE from the paper premise's slope (eps*: engine + PAPER_EPS tokens exponent; rho: minus it)",
 }
-AMENDED_2 = {  # after the second review (preregistration, "Amendment 2")
+AMENDED_2 = {  # after review (preregistration, "Amendment 2")
     "null": "every slope's stream-split null is the sd over seeds of the half-stream-difference slope / sqrt(n) "
             "(`_null_slope`: sum over cells of w_d w_d' Cov_dd', streams share their data seed across cells)",
     "G1, G2": "G1 keeps the gauge identity; its planted part becomes G2: the loss x PAPER_EPS across D x{1,4,16} (B x1, "
@@ -118,7 +118,7 @@ AMENDED_2 = {  # after the second review (preregistration, "Amendment 2")
               "eps* slope (bracketed, else INVALID)",
     "F3": "the retuned lr is a 0.5-octave grid argmin: lr-discretisation error up to 1/4 octave per rule (J supersedes)",
 }
-AMENDED_3 = {  # after the PR #423 review (preregistration, "Amendment 3"); C2 stays as registered, C2a beside it
+AMENDED_3 = {  # after review (preregistration, "Amendment 3"); C2 stays as registered, C2a beside it
     "C2a": "weak family, D x4 against x64, per B: per seed the contrast engine excess - paper excess / 10; a rule's "
            "excess is the collapse of the stream-mean curves at its shift (both on C2's window) minus that "
            "comparison's own stream-split null, the window mean of ((log a_hi - log b_hi)(c + shift) - "

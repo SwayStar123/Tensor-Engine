@@ -1,5 +1,6 @@
-"""Readout claims (`Proofs/Readouts/`): the aligned-update exponent at a readout. Supporting lemmas toward p20's
-random-readout composition (`docs/research/open_questions.md`) are checked as `EXTRA_THEOREMS`; nothing cites them."""
+"""Readout claims (`Proofs/Readouts/`): the aligned-update exponent at a readout. Supporting lemmas toward an
+unproved random-readout composition (freezing a network whose readouts do not concentrate) are checked as
+`EXTRA_THEOREMS`; nothing cites them."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports

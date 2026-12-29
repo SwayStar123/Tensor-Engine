@@ -7085,7 +7085,7 @@ class _Builder:
         """Certificate that mask node ``mask`` keeps each build's classified law (``laws``: mode and window width) as
         the position extents change: replayed with them cut and grown (`replays`), its visibility is that law at the
         replayed query and key counts. The prefix `extent_free` compares cannot tell a window as wide as the cut
-        length from a wider one. A finite check, as `extent_free` is (`docs/todo.md`)."""
+        length from a wider one. A finite check, as `extent_free` is (open: a symbolic replay would close it)."""
         if self.input_free(mask):
             return
         for k, (extent, _), (replayed,) in self.replays([mask], [mask], n.name, grown=True):
@@ -7819,7 +7819,8 @@ class _Builder:
         position axes cut to n // 2 (2 for n = 1), where it holds the record on the index range both cover (a number:
         equals it). Returns the tensor values; refuses naming the input or extent otherwise, or when a replay fails
         (state or an in-place write the record does not show fails the first replay). A finite check: a value equal at
-        those extents and not at others (``min(B, c)``, c < n) passes (`docs/todo.md`)."""
+        those extents and not at others (``min(B, c)``, c < n) passes (open: a symbolic replay, sizes as symbols,
+        would close it)."""
         if m.name in self.certified:
             return self.certified[m.name]
         input_free = self.input_free(m)

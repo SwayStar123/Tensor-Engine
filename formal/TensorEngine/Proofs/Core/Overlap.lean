@@ -1,13 +1,14 @@
-/- Verifies the core's overlap decision (`Core/Overlap.lean`) structurally: a decided average has P36's shape in the
-   bound graph, and a decided contraction the shape its Gram is read at. The weights are rows of a pairwise contraction
-   over the same coordinates; its two operands and the values are maps of one norm's output over exactly the
-   contracted coordinates; the three maps are distinct draws, each `Dependence.Independent` of what it is applied to
-   (across layers too); every op walked is declared (or equals its input at init, `GOp.passes`) and none is a stream's start. The Gram's value is the lookup law's
-   max(pi, 1 / |contracted|) read from the trusted collision exponent through a lookup that is nonzero at init, or
-   through a sum of such lookups of distinct fresh tables (at the largest collision, the tables named `tied`, whose
-   init scales the checker finds equal at x*), or Theta(1) for a dense input of fixed size through maps that are. What is not proved: that P^1/2 is the exponent
-   those shapes read (P36's law, `claims.attention_score_scale_moment`; `claims.keymask_hidden_diagonal`). Trusted: the
-   declared carries, the collision exponent, the fixed dense inputs and the dims' sizes, and the draws' independence
+/- Verifies the core's overlap decision (`Core/Overlap.lean`) structurally: a decided average has the score-value
+   overlap shape in the bound graph, and a decided contraction the shape its Gram is read at. The weights are rows of a
+   pairwise contraction over the same coordinates; its two operands and the values are maps of one norm's output over
+   exactly the contracted coordinates; the three maps are distinct draws, each `Dependence.Independent` of what it is
+   applied to (across layers too); every op walked is declared (or equals its input at init, `GOp.passes`) and none is a
+   stream's start. The Gram's value is the lookup law's max(pi, 1 / |contracted|) read from the trusted collision
+   exponent through a lookup that is nonzero at init, or through a sum of such lookups of distinct fresh tables (at the
+   largest collision, the tables named `tied`, whose init scales the checker finds equal at x*), or Theta(1) for a dense
+   input of fixed size through maps that are. What is not proved: that P^1/2 is the exponent those shapes read (the
+   overlap law, `claims.attention_score_scale_moment`; `claims.keymask_hidden_diagonal`). Trusted: the declared carries,
+   the collision exponent, the fixed dense inputs and the dims' sizes, and the draws' independence
    (`Proofs/Core/Dependence.lean`).
 
    An average of softmax rows over m = Theta(1) keys per query (`averages`): the structural shape is proved
@@ -218,7 +219,7 @@ theorem tied_spec {a : Analysis} {s : Shared} {ts : List String} (h : tied a ops
     · exact .inr ⟨ls, hls, h.symm⟩
   · exact .inl h.symm
 
-/-- P36's shape at `o`: what its decided shared input says of the bound graph. -/
+/-- The overlap shape at `o`: what its decided shared input says of the bound graph. -/
 theorem shared_sound {a : Analysis} {s : Shared} (ha : a = analyse (ops.map (·.node)) cs)
     (h : shared a ops cs o = some s) :
     o.data.roles = [some Role.weights, some Role.values] ∧

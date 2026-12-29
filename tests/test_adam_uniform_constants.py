@@ -29,9 +29,9 @@ def test_quoted_magnitudes():
     assert round(float(log(k["alpha"] / 4, 2))) == -37 and _quotes(CLAIM, -37)
 
 
-def test_p8_comparison():
-    """p8's own fractions give m* = 12, η₀ ≈ 2⁻¹⁷⁰⁰⁴ and width 2⁸⁷, and ours only improve η₀."""
-    _, _, _, mstar, eta0, _, width = row(1, "0.9", 1, p8=True)
+def test_the_written_proofs_fractions_are_looser():
+    """The written proof's own fractions give m* = 12, η₀ ≈ 2⁻¹⁷⁰⁰⁴ and width 2⁸⁷, and ours only improve η₀."""
+    _, _, _, mstar, eta0, _, width = row(1, "0.9", 1, written_proof=True)
     assert (mstar, eta0, round(width)) == (12, -17004, 87)
     for case in ((1, "0.9", 1), ("0.1", "0", 4), ("0.001", "0.999", 1), (100, "0.5", 1)):
-        assert constants(*case)["eta0"] > constants(*case, p8=True)["eta0"]
+        assert constants(*case)["eta0"] > constants(*case, written_proof=True)["eta0"]

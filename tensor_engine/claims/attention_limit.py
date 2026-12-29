@@ -3,7 +3,6 @@ training.
 
 Lean: statements generated into `formal/TensorEngine/Generated/AttentionLimit.lean`; proofs in
 `formal/TensorEngine/Proofs/AttentionLimit.lean` (lemmas under `formal/TensorEngine/Proofs/AttentionLimit/`).
-Formalization round 4.
 
 The network (`Programs.AttnNet`): S fixed positions, fixed token representations H_p = Σ_c x_pc u_c (u_c iid N(0, 1)^n
 columns of the embedding; frozen, not trained), one causal head, n x n matrices W_Q, W_K, W_V, W_O with iid N(0, 1)
@@ -142,7 +141,7 @@ ATTENTION_LIMIT = Claim(
                "stable and the moment averages have stable averages (`linprog_limit`, via `msStab_lev`, `avgStab_psi`) "
                "and `netsorGenM_master_frozen` applies. Scores are moments (averages of products of G-vars): "
                "in the limit they are expectations of products of Gaussian coordinates. NOT covered: S → ∞ (S, d, T "
-               "fixed; the engine's −keys softmax reading assumes spread attention, round-3 engine finding 1: here every "
+               "fixed; the engine's −keys softmax reading assumes spread attention: here every "
                "attention weight is a continuous function of the score moments, and for S fixed the weights are "
                "bounded below on every compact set of scores, so the reading holds, but nothing is claimed as S grows); "
                "test functions of degree > 1; trained embeddings (frozen here); Adam and several heads; "
@@ -225,7 +224,7 @@ ATTENTION_INIT_UNIFORM = Claim(
                "probability of a sequence with a measure-preserving sign-reversing symmetry is 0 "
                "(`cvp_zero_of_odd`); then the softmax of the constant scores 0 is uniform "
                "(`causalSoftmaxRow_const`). Fixed S: this says nothing about S → ∞ (the engine's −keys reading "
-               "assumes spread attention, round-3 engine finding 1; at init the limit attention IS spread, with "
+               "assumes spread attention; at init the limit attention IS spread, with "
                "K_eff = p + 1). Frozen embeddings; Gaussian init; width limit only."),
     terms=(),
     lean_identity="""

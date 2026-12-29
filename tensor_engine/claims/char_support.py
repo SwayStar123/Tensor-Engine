@@ -1,4 +1,4 @@
-"""P450's C2 certificate (character support): the soundness of the verified core's checker (`Core/Support.lean`).
+"""The C2 certificate (character support): the soundness of the verified core's checker (`Core/Support.lean`).
 
 Lean: statement generated into `formal/TensorEngine/Generated/CharSupport.lean`; proof in
 `formal/TensorEngine/Proofs/CharSupport.lean` from `Proofs/Core/Support.lean`."""
@@ -16,9 +16,9 @@ _SUM = "pair ((values I {flip} prog).getD a 0) ((values I {flip} prog).getD b 0)
 C2_CHARACTER_SUPPORT = Claim(
     name="c2_character_support",
     used_by=("the verified core's C2 checker (`Core/Support.lean`, request op `support`), which decides an alignment "
-             "step set empty only with a certificate (P450 Theorem E; follow-up task 5b). No engine caller yet: task "
-             "5a emits the unrolled forward, backward and update program"),
-    statement=("P450 T2 §4(d) C2, exact at every size. A program's values lie in a commutative ℚ-algebra R (a "
+             "step set empty only with a certificate. No engine caller yet: the engine does not emit "
+             "the unrolled forward, backward and update program"),
+    statement=("Exact at every size. A program's values lie in a commutative ℚ-algebra R (a "
                "broadcast or contraction is a bilinear op); its generator instructions (symmetric init tensors) are "
                "multiplied by a sign per generator (a flip σ), constants are left unchanged, its bilinear ops and maps "
                "are arbitrary and its odd (even) maps odd (even) under negating their whole argument list. If the "
@@ -27,8 +27,8 @@ C2_CHARACTER_SUPPORT = Claim(
                "the sum S(σ) = pair(a(σ), b(σ)) is, at every flip, a combination with flip-independent coefficients of "
                "nontrivial characters only; its average over all flips of the generators below any N bounding the "
                "program's is 0; and its expectation is 0 under any init law the flips preserve (S integrable). Not "
-               "covered: P450's limit step (a deterministic limit of a flip-symmetric statistic is 0, P450 Lemma 3.9; "
-               "in law T2 Lemma 5.2(i) with T1b's joint convergence) and that the emitted program is the engine's. "
+               "covered: the limit step (a deterministic limit of a flip-symmetric statistic is 0; in law, given the "
+               "joint convergence of the program's values) and that the emitted program is the engine's. "
                "Non-vacuous: CX0, x = (1 + h)(1 + h') - 1 against a constant, is certified only through constant "
                "folding, its sum 3 at the identity flip; D2, an even and an odd map of one generator's input, is "
                "certified, its sum -96 there."),

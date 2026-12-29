@@ -1,4 +1,4 @@
-/- P484 Lemma 10.1: telescoping the local errors of one sample along its prefixes, at the empirical parameters. -/
+/- Telescoping the local errors of one sample along its prefixes, at the empirical parameters. -/
 import TensorEngine.Proofs.DyckTracking.LocalEvent
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
@@ -50,26 +50,50 @@ lemma kernel_inactive {f : Row (k+1) → ℝ} (hr : Reads U a f) (hc : U.skeleto
     | cast i => simp [append]
   simp [kernel, hg]
 
-/-- A step of another class changes no average of a test reading class `a`: its local error vanishes. -/
-lemma localErr_inactive {y : Sample U K R (k+1)} {g : Row (k+1) → ℝ} (hr : Reads U a g)
-    (hc : U.skeleton.outputClass k ≠ a) : localErr a t y g = 0 := by
-  have hg (u : Row k) (v : ℝ) : g (append u v) = g (append u 0) := by
-    refine hr _ _ fun j hj => ?_
-    cases j using Fin.lastCases with
-    | last => exact absurd hj hc
-    | cast i => simp [append]
-  unfold localErr
-  rw [show smoothed U t (thetaHat y.prev) (slopeHat y.prev t) (scaleHat y.prev) g = fun u => g (append u 0) from
-    kernel_inactive hr hc _ _, sub_eq_zero]
-  unfold emp
-  refine winAvg_congr _ fun j _ => ?_
-  rw [rows_prev, hg]
+/-- A step of another class changes no average of a test reading class
+`a`, regardless of how its kernel was fitted. -/
+lemma emp_inactive {y : Sample U K R (k+1)} {f : Row (k+1) → ℝ} (hr : Reads U a f)
+    (hc : U.skeleton.outputClass k ≠ a) (m : Row k → ℝ) (s : ℝ) :
+    emp y a f = emp y.prev a (kernel m s f) := by
+  rw [kernel_inactive hr hc]
+  exact winAvg_congr _ fun j _ => by
+    rw [rows_prev]
+    apply hr
+    intro l
+    cases l using Fin.lastCases with
+    | last => exact fun hl => absurd hl hc
+    | cast => simp [append]
 
-/-- The test chain is the fitted kernel of every prefix of the sample. -/
-def Fits (tt : ℕ → ℕ) (Gs : ∀ j, Row j → ℝ) : ∀ {k}, Sample U K R k → Prop
+lemma localErr_inactive {y : Sample U K R (k+1)} {g : Row (k+1) → ℝ} (hr : Reads U a g)
+    (hc : U.skeleton.outputClass k ≠ a) : localErr a t y g = 0 :=
+  sub_eq_zero.mpr (emp_inactive hr hc _ _)
+
+/-- Test-chain consistency for an arbitrary fitted kernel at each prefix. -/
+def KernelFits (κ : ∀ j, Sample U K R j → (Row (j+1) → ℝ) → Row j → ℝ)
+    (G : ∀ j, Row j → ℝ) : ∀ {k}, Sample U K R k → Prop
   | 0, _ => True
-  | k+1, x => smoothed U (tt k) (thetaHat x.prev) (slopeHat x.prev (tt k)) (scaleHat x.prev) (Gs (k+1)) = Gs k ∧ Fits
-      tt Gs x.prev
+  | j+1, x => κ j x.prev (G (j+1)) = G j ∧ KernelFits κ G x.prev
+
+/-- Prefix-local error bounds telescope at any single choice of a consistent
+chain. The error budget can depend on the profile but not on the new column. -/
+lemma kernel_telescope (a : C) (κ : ∀ j, Sample U K R j → (Row (j+1) → ℝ) → Row j → ℝ)
+    (G : ∀ j, Row j → ℝ) (η : Region U K R → ℕ → ℝ) (H : ∀ j, Sample U K R j → Prop)
+    (step : ∀ j (y : Sample U K R (j+1)), H (j+1) y → H j y.prev ∧
+      |emp y a (G (j+1)) - emp y.prev a (κ j y.prev (G (j+1)))| ≤ η y.i j)
+    (x : Sample U K R k) (hm : KernelFits κ G x) (hx : H k x) :
+    |emp x a (G k) - G 0 0| ≤ ∑ j ∈ range k, η x.i j := by
+  induction k with
+  | zero => simp [emp_zero]
+  | succ k ih =>
+    obtain ⟨he, ht⟩ := hm
+    obtain ⟨hp, hb⟩ := step k x hx
+    rw [he] at hb
+    rw [sum_range_succ, add_comm (∑ j ∈ range k, η x.i j)]
+    exact (abs_sub_le _ _ _).trans (add_le_add hb (ih x.prev ht hp))
+
+/-- The test chain is the fitted simple-use kernel of every prefix. -/
+abbrev Fits (tt : ℕ → ℕ) (Gs : ∀ j, Row j → ℝ) {k : ℕ} (x : Sample U K R k) :=
+  KernelFits (fun j y => smoothed U (tt j) (thetaHat y) (slopeHat y (tt j)) (scaleHat y)) Gs x
 
 /-- Every prefix has local error at most `η` against the test chain of every parameter of the cube. -/
 def Bounded (a : C) (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (η : ℕ → ℝ) : ∀ {k}, Sample U K R k → Prop
@@ -77,29 +101,15 @@ def Bounded (a : C) (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (η : ℕ �
   | k+1, x => (∀ z, inside z → |localErr a (tt k) x (fun u => G (k+1) u (base p) z)| ≤ η k) ∧
       Bounded a tt G η x.prev
 
-/-- Lemma 10.1: at any parameter that reproduces the empirical kernels, the empirical average of the terminal
+/-- Telescoping: at any parameter that reproduces the empirical kernels, the empirical average of the terminal
 test equals the composed integral up to the sum of the local errors. -/
 theorem telescope {p : ℕ} (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (η : ℕ → ℝ) {z : Param p} (hz : inside z) :
     ∀ {k} (x : Sample U K R k), Fits tt (fun j u => G j u (base p) z) x → Bounded a tt G η x →
       |emp x a (fun u => G k u (base p) z) - G 0 0 (base p) z| ≤ ∑ j ∈ range k, η j := by
-  intro k
-  induction k with
-  | zero =>
-    intro x _ _
-    rw [emp_zero]
-    simp
-  | succ k ih =>
-    intro x hf hb
-    obtain ⟨h1, h2⟩ := hf
-    obtain ⟨h3, h4⟩ := hb
-    have e : emp x a (fun u => G (k+1) u (base p) z) - G 0 0 (base p) z =
-        localErr a (tt k) x (fun u => G (k+1) u (base p) z) +
-          (emp x.prev a (fun u => G k u (base p) z) - G 0 0 (base p) z) := by
-      unfold localErr
-      rw [h1]
-      ring
-    rw [e, sum_range_succ, add_comm]
-    exact (abs_add_le _ _).trans (add_le_add (ih x.prev h2 h4) (h3 z hz))
+  intro k x hf hb
+  exact kernel_telescope a (fun j y => smoothed U (tt j) (thetaHat y) (slopeHat y (tt j)) (scaleHat y))
+    (fun j u => G j u (base p) z) (fun _ => η) (fun _ y => Bounded a tt G η y)
+    (fun _ _ h => ⟨h.2, h.1 z hz⟩) x hf hb
 
 omit [DecidableEq C] [Nonempty C] in
 lemma prev_push (x : Sample U K R k) (z) : (push x z).prev = x := by

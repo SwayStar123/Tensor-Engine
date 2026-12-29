@@ -86,7 +86,7 @@ def plateau(derivation, optimizer, axis, uses_scale, traced, tolerance=plan.TAU)
     record the crossover still lists it). Its hard-uses crossover is the sign limit's at P_eff = T, its uses per step at
     the run's shape: the trace's times ``uses_scale``, its tokens per step over the trace's ``traced`` (refused where
     the uses are not per traced token). T is the gate's threshold, not a bound on every input law (correlated uses can
-    exceed it, P300 (9)), and certifies no trained optimum."""
+    exceed it), and certifies no trained optimum."""
     graph, reads, ray = derivation.graph, {}, {axis: Fraction(1)}
     for op in graph.ops:
         result = derivation.params.get(op.param.name) if op.param is not None else None

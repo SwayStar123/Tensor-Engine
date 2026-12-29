@@ -1,4 +1,4 @@
-/- P479 Corollary 2*: the regression coefficients and pivots of the hat recursion are polynomial in the Gram moments and
+/- The regression coefficients and pivots of the hat recursion are polynomial in the Gram moments and
    the inverse pivots, by Cholesky and back substitution. -/
 import TensorEngine.Proofs.DyckTracking.DualHat
 
@@ -132,11 +132,12 @@ lemma sum_abs_hatCoef (k : ℕ) : ∑ a, |hatCoef U n k a| =
   split_ifs <;> simp
 
 /-- The regression coefficients are polynomial in the diagonal Gram entries and the inverse root pivots. -/
-lemma sum_abs_hatCoef_le (h : FreeReusable U K) (hk : k < K) {Λ D : ℝ} (hΛ : 0 ≤ Λ) (hD : 0 ≤ D)
+lemma sum_abs_hatCoef_le_live (h : FreeReusable U K) (hk : k < K) {Λ D : ℝ} (hΛ : 0 ≤ Λ) (hD : 0 ≤ D)
     (hΓ : ∀ t ≤ k, popGram (moving U n).σ (frz U n) (lawAt U n k) t t ≤ Λ)
-    (hDp : ∀ j < k, 1 ≤ D * √(pivot U n j)) : ∑ a, |hatCoef U n k a| ≤ (1 + D * (1 + Λ)) ^ k := by
+    (hDp : ∀ j < k, 0 < pivot U n j → 1 ≤ D * √(pivot U n j)) : ∑ a, |hatCoef U n k a| ≤ (1 + D * (1 + Λ)) ^ k := by
   have hL2 := population_inp_memLp h.borel (h.growth n) hk
-  have eL : cholRec (cls U.skeleton.mat U.skeleton.tr) (popGram (moving U n).σ (frz U n) (lawAt U n k)) = cholAt U n k := by
+  have eL : cholRec (cls U.skeleton.mat U.skeleton.tr) (popGram (moving U n).σ (frz U n) (lawAt U n k))
+      = cholAt U n k := by
     simp only [cholAt, cholStar]
     rw [lawAt_eq_limLaw]
   set S := U.skeleton.keep (moving U n) k (cls U.skeleton.mat U.skeleton.tr k) with hS
@@ -150,7 +151,7 @@ lemma sum_abs_hatCoef_le (h : FreeReusable U K) (hk : k < K) {Λ D : ℝ} (hΛ :
       rw [cholRec_diag]
       exact sqrt_nonneg _
     rw [← Real.sqrt_sq hnn, cholAt_diag_sq h hk.le (hSk t ht)]
-    exact hDp t (hSk t ht)
+    exact hDp t (hSk t ht) ((mem_keep_iff_positive h.borel (h.growth n) hk).mp ht).2.2
   have key := one_add_sum_abs_le (L := cholAt U n k) (l := cholAt U n k k) (c := U.skeleton.coef (moving U n) k)
     (Λ := 1 + Λ) (D := D) (by positivity) hD (fun t s hts => cholRec_gt _ _ hts) S hdiag
     (fun t ht s => hLb t (hSk t ht).le s) (fun s _ => hLb k le_rfl s) fun s hs => by

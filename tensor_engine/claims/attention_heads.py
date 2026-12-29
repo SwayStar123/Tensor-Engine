@@ -2,7 +2,7 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/AttentionHeads.lean`; proofs in
 `formal/TensorEngine/Proofs/AttentionHeads.lean` (lemmas under `formal/TensorEngine/Proofs/AttentionHeads/`, namespace
-`TensorEngine.Programs.Heads`). Formalization round 5. This extends round 4's single frozen-embedding head
+`TensorEngine.Programs.Heads`). This extends the single frozen-embedding head
 (`attention_limit.py`, namespace `Programs.AttnNet`; the Lean development is an adaptation of it, with its generic
 linear-coefficient program library `LinProg` / `ExecGen` / `Softmax` reused unchanged).
 
@@ -180,7 +180,7 @@ HEADS_LIMIT = Claim(
                "in the moments (`attn_regular`: sums, products, the Lipschitz loss derivative of an output moment, the "
                "2-Lipschitz softmax of score moments, the constant input Grams), so the inputs are mean-square stable and "
                "the moment averages have stable averages (`linprog_limit`) and `netsorGenM_master_frozen` applies. NOT "
-               "covered: S → ∞ (the engine's −keys softmax reading assumes spread attention, round-3 engine finding 1; S "
+               "covered: S → ∞ (the engine's −keys softmax reading assumes spread attention; S "
                "fixed here); the number of heads H → ∞ (H fixed; head_dim = n is the width); test functions of degree > 1; "
                "Adam; non-Gaussian weights; rates; the lr η is the SGD one on every parameter."),
     terms=(),
@@ -218,8 +218,9 @@ HEADS_T_STEPS_LIMIT = Claim(
                "(`hdMomStar`). Proof: `heads_t_steps_executed` (they ARE program moments at every width) and "
                "`heads_limit`; (3) by continuity of the 2-Lipschitz softmax. So the embedding is a trained layer of the "
                "limit: its change is a Θ(1) update with the stated Gram limit, under the engine's rule (init 1, lr n). "
-               "The delayed-attention finding (round-4 engine finding 9) for H heads with a trained embedding is "
-               "split in two: that the limit scores are still 0 after ONE SGD step is PROVED (`heads_first_step_attention`), "
+               "The finding that attention learning is delayed by one step in the muP limit, for H heads with a "
+               "trained embedding, splits in two: that the limit scores are still 0 after ONE SGD step is PROVED "
+               "(`heads_first_step_attention`), "
                "and after two steps the limit scores have a proved closed form for any token matrix and the squared "
                "loss (`heads_step2_tokens`, `heads_step2_limit`; nonzero at witnesses, they can vanish at particular "
                "eta), with "
@@ -283,7 +284,7 @@ HEADS_INIT_UNIFORM = Claim(
 
 HEADS_FIRST_STEP_ATTENTION = Claim(
     name="heads_first_step_attention",
-    used_by=("round-4 engine finding 9 (attention learning is delayed by one step in the muP limit), proved for H heads "
+    used_by=("the finding that attention learning is delayed by one step in the muP limit, proved for H heads "
              "with a trained embedding: the first SGD update of W_Q, W_K vanishes in the limit and the scores after one "
              "step are still 0; tests/test_claims_attention_heads.py::test_scores_delayed (numerics; the step-2 closed form "
              "is `heads_step2_limit`, nonzero at a witness)"),
@@ -298,7 +299,7 @@ HEADS_FIRST_STEP_ATTENTION = Claim(
                "⟨Q^h_1p, K^h_1q⟩_n tend to 0 and the executed attention weights are still exactly uniform over the causal "
                "window, 1/(p+1) for q ≤ p and 0 for q > p. NOT covered here: the scores after two or more steps (step 2 is "
                "`heads_step2_tokens`: closed form for any token matrix and the squared loss, nonzero at witnesses), "
-               "S → ∞, Adam (round 6: `attention_adam_first_step` shows the one-step delay is an SGD / "
+               "S → ∞, Adam (`attention_adam_first_step` shows the one-step delay is an SGD / "
                "eps-above-noise statement: sign-like Adam moves W_Q, W_K at step 1). Proof (assumption-free): by "
                "`Programs.GenX.netsorGenM_master_frozen`'s frozen program (`phiFrozen`: every moment in the inputs replaced "
                "by its limit value, same limit by `thetaStar_frozen`, whose averages of pseudo-Lipschitz functions converge, "

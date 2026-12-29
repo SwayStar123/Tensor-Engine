@@ -1,6 +1,6 @@
 """Area StepShare: the claims in tensor_engine/claims/step_share.py, on the shipped code paths they bear on.
 
-`entry_attainment_criterion`: the reconciled P40 counterexample (u = (1, -1), V = (|Z|, (-Z)_+), x = V_2) has a nonzero
+`entry_attainment_criterion`: a counterexample (u = (1, -1), V = (|Z|, (-Z)_+), x = V_2) has a nonzero
 gradient and tr(A B) > 0 on a training input, yet the shipped Adam step's response on that input is exactly zero, as
 tr(A B_x) = 0 says; x = V_1 has tr(A B_x) > 0 and a positive response. `damped_entry_share` reads the executed first
 step under input-energy weights. `rank_window`'s endpoint: the executed damping of a flat spectrum at t = delta lands

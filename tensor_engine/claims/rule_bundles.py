@@ -3,7 +3,7 @@ L blocks with its depth sums (`ResidualClaims`), and the deep rule-level corolla
 
 Lean: statements generated into `formal/TensorEngine/Generated/RuleBundles.lean`; proofs in
 `formal/TensorEngine/Proofs/RuleBundles.lean` (lemmas under `formal/TensorEngine/Proofs/RuleBundles/`, namespace
-`TensorEngine.Rules.Bundles`). Formalization round 4.
+`TensorEngine.Rules.Bundles`).
 
 Semantics (Link3's, see `Proofs/RuleCheck/Link3.lean`): along a ray of the scaling axes, for each N a probability space
 carries the network's randomness; a tensor's quantity is its expected mean square, a change's the expected mean square of
@@ -50,8 +50,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Bundles.attn_witness_bounds",
     "Rules.Bundles.deep_witness_bounds",
     # the same rays for the primitive-hypothesis constructors: moving spread weights with a value change on their most
-    # peaked draws (p2's true constant above 1, the value change not concentrated), a nonzero propagated change through
-    # the last matrices
+    # peaked draws (E[ms(P) ms(dV)] above E ms(P) E ms(dV), the value change not concentrated), a nonzero propagated
+    # change through the last matrices
     "Rules.Bundles.asWitness_claims",
     "Rules.Bundles.asWitness_p2_gt",
     "Rules.Bundles.asDV_moments",
@@ -99,7 +99,7 @@ ATTEND_COHERENT_BOUND = Claim(
 ATTEND_RANDOM_WEIGHTS = Claim(
     name="attend_random_weights",
     bounds=Bounds.UPPER,
-    used_by=("rules.forward (attend) for a softmax of random scores; `AttendClaims` (its forward bound); round 4 "
+    used_by=("rules.forward (attend) for a softmax of random scores; `AttendClaims` (its forward bound); the "
              "extension of claims.ATTEND_MEAN_PLUS_NOISE, which fixes the weights"),
     statement=("Attention as executed with RANDOM probability weights: z = sum_k P_k V_k (`Ops.attend`) for one "
                "feature, P a random probability row (P_k >= 0, sum_k P_k = 1 for every draw, entries a.e. strongly "
@@ -203,7 +203,7 @@ ATTEND_CLAIMS_REAL = Claim(
     conditional_on=(GRADIENT_INDEPENDENCE,),
     witness=History.ZERO,
     used_by=("`deep_adam_bounds`: the per-op bundle `AttendClaims` (Proofs/RuleCheck/ConcreteAttn.lean), the only "
-             "rule-level bundle of the attention block that was not derived (round 3); not `attn_plain_adam_bounds`, "
+             "rule-level bundle of the attention block that was not derived; not `attn_plain_adam_bounds`, "
              "whose attend reads the score-value covariance and takes `AttendOverlapClaims` as a hypothesis (its "
              "witness `attn_witness_bounds` meets it from this bundle): for q, k, v of one fixed shared input W_v is "
              "independent of (W_q, W_k); what fails is the cross-mass bound rho at the values' common part when "
@@ -234,7 +234,7 @@ ATTEND_CLAIMS_REAL = Claim(
                "qw.1 chq qv c + chq qw c chq qv c). The bundle's aligned gain exponent ag equals keys. "
                "Not covered / assumed: value independence (the forward is NOT a worst case: coherent values give "
                "Theta(E avgMs V); this is "
-               "round-3 finding 1, spread attention for the keys reading), independence of P and V (at init with "
+               "spread attention for the keys reading), independence of P and V (at init with "
                "fixed tokens (W_q, W_k) are independent of W_v; in a trained network both depend on all weights), "
                "the cross-mass bound rho (a hypothesis here and of `deep_adam_bounds_derived`; it fails at the values' "
                "common part when lambda P is comparable), "
@@ -331,7 +331,7 @@ RESIDUAL_DEPTH_SUMS = Claim(
                "changes of different blocks having aggregate cross terms <= 0 (e.g. orthogonal), which holds at a "
                "base point where each block's last matrix is independent of the rest (`residual_branch_"
                "orthogonal`); it can fail (blocks sharing a matrix: measured prop factor ~ 0.65 L) and is not "
-               "proved for a trained network (docs/findings.md: blocks' own updates add coherently, c^2 ~ 0.5; "
+               "proved for a trained network (measured: blocks' own updates add coherently, c^2 ~ 0.5; "
                "measured propagated changes of a toy trained stack stay near orthogonal)."),
     terms=(),
     lean_identity=PROBABILITY + """
@@ -454,7 +454,7 @@ RESIDUAL_CLAIMS_REAL = Claim(
     conditional_on=(GRADIENT_INDEPENDENCE,),
     witness=History.ZERO,
     used_by=("`deep_adam_bounds`: the per-op bundle `ResidualClaims` (Proofs/RuleCheck/ConcreteDeep.lean) of both "
-             "residual sums, not derived in round 3; `rules.forward` / `rules.delta` (residual)"),
+             "residual sums, not otherwise derived; `rules.forward` / `rules.delta` (residual)"),
     statement=(_SEMANTICS + " For a real residual stack over L(N) blocks, a count of order N^d (c1 N^d <= L(N) <= c2 N^d "
                "for N >= 1, `SizeTheta`; L >= 1 follows, `hLpos`) (`Rules.Bundles.ResData`: output "
                "`Ops.residualStack`, change in channel c the executed stack at the moved inputs minus at the base "
@@ -481,7 +481,7 @@ RESIDUAL_CLAIMS_REAL = Claim(
                "change (prop) incoherently, L instead of L^2 (the dumped model's rule), which holds IF the "
                "aggregate cross terms of the propagated changes of different blocks are <= 0, e.g. they are "
                "orthogonal; trained blocks' updates are measured coherent "
-               "(docs/findings.md: c^2 ~ 0.5 after one step), and for the propagated changes the reading "
+               "(c^2 ~ 0.5 after one step), and for the propagated changes the reading "
                "assumes the later block's matrix independent of the earlier blocks' changes, which backpropagation "
                "can break; the bound with the L reading is therefore conditional on that orthogonality for a "
                "trained stack, and the unconditional bound is L^2 (a toy trained stack measured near-orthogonal "

@@ -1,5 +1,5 @@
 /- The executed trained pre-norm MLP stack x_(l+1) = x_l + c W_b,l φ(W_a,l rmsnormGain(x_l)) (`prenorm_mlp_stack`, no
-   attention) under AdamW at the engine's alpha = 1 scales (S3a, task 45). The network is the MLP half of `PNTf`: its
+   attention) under AdamW at the engine's alpha = 1 scales. The network is the MLP half of `PNTf`: its
    embedding, MLP layers, gains, activation and branch multiplier (the attention fields are not read). `substack_blocks`
    gives, for any stack of sublayers with a vanishing local channel, the stream's displacement and, per block, the own
    and total movement of the stream; `mlp_trained_one` instantiates it with `mlpSub` in every block and the AdamW

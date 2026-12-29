@@ -12,7 +12,7 @@ open Topology
 
 namespace TensorEngine
 
-/-- P479 Lemma 2c: Var(chain mean) ≥ 2M²/n for cut output width n if the root matrix is unused inside.
+/-- For a refocusing tree with monomial M: Var(chain mean) ≥ 2M²/n for cut output width n if the root matrix is unused inside.
     Used by: No rule reads it: a finite-width fluctuation floor for refocusing chains. -/
 def vardim_stein_inner_variance_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
@@ -22,7 +22,7 @@ def vardim_stein_inner_variance_identity : Prop :=
       ∀ n : PosProfile C, 2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u) ≤
         Var[chainMean U T.chain k n; matsLaw M (Width n)]
 
-/-- P479 2b: M ≥ n^δ: admissible downstream power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
+/-- Tree monomial M ≥ n^δ: admissible downstream power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
     Used by: No rule reads it: a downstream obstruction to VarDim tracking. -/
 def vardim_stein_downstream_converse_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
@@ -41,7 +41,7 @@ def vardim_stein_downstream_converse_identity : Prop :=
         ¬ Tendsto (fun j => matsLaw M (Width (n j))
           {W | 1/2 ≤ |chainPower U ((T.chain ++ t) ++ [a]) a p (n j) W - L j|}) atTop (𝓝 0)
 
-/-- P479 2: M ≥ n^δ: admissible closing power p+1 (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
+/-- Tree monomial M ≥ n^δ: admissible closing power p+1 (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
     Used by: No rule reads it: a closing-class obstruction to VarDim tracking. -/
 def vardim_stein_moving_centre_converse_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
@@ -59,7 +59,7 @@ def vardim_stein_moving_centre_converse_identity : Prop :=
         ¬ Tendsto (fun j => matsLaw M (Width (n j))
           {W | 1/2 ≤ |chainPower U T.chain k (p+1) (n j) W - L j|}) atTop (𝓝 0)
 
-/-- P479 2c: M ≥ n^δ, root unused inside: admissible power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
+/-- Tree monomial M ≥ n^δ, root unused inside: admissible power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
     Used by: No rule reads it: an inner-cut obstruction to VarDim tracking. -/
 def vardim_stein_inner_converse_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}

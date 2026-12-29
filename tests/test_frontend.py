@@ -3415,13 +3415,13 @@ def unread_params(graph) -> set[str]:
 
 def test_a_cls_token_is_an_embedding_of_one_constant_id():
     """The CLS model has the mean-read table model's rules, except the patch embedding's eps: the head reads the CLS
-    position only, so the patches' init gradient is what the blocks' branches send (blind wave 7, N3)."""
+    position only, so the patches' init gradient is what the blocks' branches send."""
     reference_trace, reference = vit_rules(TableViT)
     t, r = vit_rules(ClsViT)
     unread = unread_params(t.graph)
     assert unread == {"patch_embed.weight", "patch_embed.bias"} and not unread_params(reference_trace.graph)
     same_rules(r, reference, [k for k in reference if k != "shift" and k not in unread])
-    # the head reads no patch position through the stream (findings 2026-11-25, N3): there the gradient is the L
+    # the head reads no patch position through the stream (its patch embedding is unread): there the gradient is the L
     # blocks' branch reads (each the write's gain on the stream), summed at the depth sums' coherence per gradient
     # scale; eps is sized on the smaller reading (`solve.eps_readings`), the mean read's on the identity path
     d = derive(t.graph)

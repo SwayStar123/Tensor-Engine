@@ -1,4 +1,4 @@
-/- Polynomial moments of the limit row law (P76 §5.2; gap G5a).
+/- Polynomial moments of the limit row law.
 
    Polynomially bounded functions form an algebra containing the constants, the coordinates and, for polynomially
    bounded φ, the inputs and m_*. The limit law μ_k has every polynomial moment E(1 + ‖u‖)^p < ∞
@@ -171,7 +171,7 @@ lemma polyMoments_step {k d : ℕ} {μ : Measure (Fin k → ℝ)} (hμ : PolyMom
   exact pow_le_pow_left₀ (by positivity) (one_add_norm_snoc_le hA hs hb x.1 x.2) p
 
 include hφm hφ in
-/-- **Polynomial moments of the limit law** (P76 §5.2): E_μ_k(1 + ‖u‖)^p < ∞ for every p. -/
+/-- **Polynomial moments of the limit law**: E_μ_k(1 + ‖u‖)^p < ∞ for every p. -/
 theorem polyMoments_limLaw : ∀ k, PolyMoments (limLaw mat tr σ φ θ k)
   | 0 => fun p => by
     have h : (fun u : Fin 0 → ℝ => (1 + ‖u‖) ^ p) = fun _ => 1 :=

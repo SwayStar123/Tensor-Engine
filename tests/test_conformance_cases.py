@@ -26,13 +26,13 @@ from tests.slope_null import expected_miss
 
 @dataclasses.dataclass(frozen=True)
 class LrMiss:
-    """A diagnosed first-step miss the lr-conformance lead owns, on its ``rows`` ((quantity, name)) alone."""
+    """A diagnosed first-step miss, open under lr detection, on its ``rows`` ((quantity, name)) alone."""
     rows: frozenset
     diagnosis: str
 
 
 def lr_miss(diagnosis: str, *rows: tuple[str, str]) -> LrMiss:
-    return LrMiss(frozenset(rows), f"lr-conformance lead; docs/todo.md 'lr detection': {diagnosis}")
+    return LrMiss(frozenset(rows), f"open, lr detection: {diagnosis}")
 
 
 def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
@@ -96,8 +96,8 @@ UNDECIDED = {("grouped", "width", "adam"): {"W_block", "W_o", "unembed"}}
 
 
 def retired(kind) -> bool:
-    """A case retires once every claim its kind declares is Lean-credited and its op is primcheck-checked (CLAUDE.md,
-    `tests.primchecked`): in a run that has Lean, where that check runs."""
+    """A case retires once every claim its kind declares is Lean-credited and its op is primcheck-checked
+    (`tests.primchecked`): in a run that has Lean, where that check runs."""
     from tensor_engine import claims
     from tensor_engine.verification import credited
     declared = primitives.PRIMITIVES[kind].claims

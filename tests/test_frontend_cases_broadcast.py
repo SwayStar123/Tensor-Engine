@@ -44,7 +44,7 @@ def test_an_outer_product_or_sum_of_broadcast_operands_is_that_of_their_expansio
 
 
 def _unskipped_single_axes(monkeypatch):
-    """Plants #676's earlier reshape links: `reshape.row_major_kept` matching single-entry axes too, so one ends its
+    """Plants the earlier reshape links: `reshape.row_major_kept` matching single-entry axes too, so one ends its
     kept run."""
     kept = reshape.row_major_kept
 
@@ -56,7 +56,7 @@ def _unskipped_single_axes(monkeypatch):
 
 
 def _first_operands_axes(monkeypatch):
-    """Plants #676's earlier broadcast result: an implicit broadcast's axes its first operand's, not the operand's torch
+    """Plants the earlier broadcast result: an implicit broadcast's axes its first operand's, not the operand's torch
     does not broadcast (`_Builder.broadcast_result`)."""
     monkeypatch.setattr(frontend._Builder, "broadcast_result", lambda self, n, a, b: list(a.axes))
 

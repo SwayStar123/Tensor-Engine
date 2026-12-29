@@ -1,4 +1,4 @@
-"""The O17(d) scan gaps (`tests/scan_gaps.py`): master's grid search and cell scan are the faults, the new
+"""The scan gaps of `tests/scan_gaps.py`: the earlier grid search and cell scan are the faults, the current
 `_lifted_crossings` and `schedule_tail` the clean cases."""
 from __future__ import annotations
 

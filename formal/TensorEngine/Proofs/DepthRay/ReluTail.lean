@@ -1,6 +1,7 @@
 /- Gaussian tails of a relu row: E exp(−c relu(z)²) for z ~ N(0, v) (`integral_exp_neg_relu_sq`), the law of a row
    of iid N(0, 1) weights against a fixed input (`integral_row`), and the Chernoff lower tail of the mean square of
-   relu(W x/√n) (`lowerTail_relu_sq`), the (BF0) tail of the normalised-stream transport (`SphereInit.lean`). -/
+   relu(W x/√n) (`lowerTail_relu_sq`), the init branch-floor tail of the normalised-stream transport
+   (`SphereInit.lean`). -/
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Stability.Defs

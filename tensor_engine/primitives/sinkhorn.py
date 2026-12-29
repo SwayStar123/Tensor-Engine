@@ -121,10 +121,11 @@ class Sinkhorn(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        """The executed map's moments over Gaussian logits as certified small-sigma enclosures (`sinkhorn_moments`,
-        P474): the output's mean, covariance over its 16 entries, fourth moment and use correlations; the logits'
-        gradient from E[J^T S J] (S the cotangent's second moments over the entries), its use correlations, and where
-        a trained gradient reads its law, E sqrt((J^T S J)_bb) and E (J^T S J)_bb^2 (a Gaussian cotangent)."""
+        """The executed map's moments over Gaussian logits as certified small-sigma enclosures
+        (`sinkhorn_moments`): the output's mean, covariance over its 16 entries, fourth moment and use correlations;
+        the logits' gradient from E[J^T S J] (S the cotangent's second moments over the entries), its use
+        correlations, and where a trained gradient reads its law, E sqrt((J^T S J)_bb) and E (J^T S J)_bb^2 (a
+        Gaussian cotangent)."""
         from .. import sinkhorn_moments as moments
         from ..along import of_second
         from ..step_constants import StepRule, mapped_signal, mapped_uses, sign_mean
@@ -215,7 +216,7 @@ COPIED_COTANGENT = Stated(
 
 
 def _logit_rms(op, x, sc) -> float:
-    """sigma of logits P474's certificate covers (`SMALL_LOGITS`), else refused."""
+    """sigma of logits the certificate (`sinkhorn_moments`) covers (`SMALL_LOGITS`), else refused."""
     from .. import sinkhorn_moments as moments
     from ..along import fixed_size
     from .base import UnsupportedFirstStepError

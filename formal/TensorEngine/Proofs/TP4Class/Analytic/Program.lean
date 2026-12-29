@@ -967,7 +967,7 @@ theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u 
     fun _ z i => (initWeights p z).h N.act ξ l i
   let Y (kind : Feature) (j : ℕ) (l : Layer k) (ξ : Input d) : Rows k d :=
     fun n z i => change N kind u j l ξ z i / widthScale n (ρ l)
-  -- MP:357–361 uses preactivation adjoints in the weight updates (TP4 notes §9a-9).
+  -- MP:357–361 uses preactivation adjoints in the weight updates (the printed eq:delWl has h where dh is meant).
   let B (j : ℕ) (l : Layer k) : Rows k d :=
     fun n z i => (w z j).back N.act (u.sample j) l i / widthScale n m
   let G (j : ℕ) : Rows k d :=

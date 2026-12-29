@@ -2,7 +2,7 @@
 stack's branches send, summed over the blocks. A class token prepended to embedded tokens, L attention blocks with
 LayerScale, the head on the class token (first, appended last, between a prefix token and the patches, or as the mean
 of a one-position slice): the embedding's init gradient (its eps) carries L^-1/2, measured in plain torch at the
-engine's inits; read through the mean over positions it carries none (blind wave 7, N3)."""
+engine's inits; read through the mean over positions it carries none."""
 import itertools
 import math
 from dataclasses import replace

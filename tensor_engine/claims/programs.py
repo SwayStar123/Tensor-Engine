@@ -569,8 +569,7 @@ NETSOR_RANK_STABILITY = Claim(
 NETSOR_RANK_STABILITY_GENERAL = Claim(
     name="netsor_rank_stability_general",
     used_by=("TP3's rank stability (`thm:rankstabilitymain`) and TP1/TP2's zero stability "
-             "(`lemma:zerofunStability`) for any vectors of a general NETSOR⊤ program (docs/formalization.md, L4 "
-             "coverage, G4)"),
+             "(`lemma:zerofunStability`) for any vectors of a general NETSOR⊤ program"),
     statement=("Exact at every width and draw. (1) NETSOR⊤+ (φ, ψ jointly pseudo-Lipschitz) whose zero-limit-pivot "
                "uses and the earlier uses of their classes do not read the moments (`Programs.GenX.DegMomentFree`): "
                "(a) every executed G-var row is a limit row zG K θ* ξ; (b) rank stability: for continuous y, "
@@ -580,7 +579,8 @@ NETSOR_RANK_STABILITY_GENERAL = Claim(
                "(pseudo-Lipschitz φ), where y, f_i cover G-vars, inputs and other vectors. Proof: zero-pivot uses "
                "are exact (`Programs.GenX.exact_of_momentFree`), so their G-var relation holds at every limit row "
                "(master theorem on the squared residual, continuity), then `Programs.GenX.rowmap_surj`; a "
-               "continuous function vanishing a.e. on the limit rows vanishes on all. Z is Lean's (G3); "
+               "continuous function vanishing a.e. on the limit rows vanishes on all. Z is Lean's (Yang's Z: "
+               "`netsor_zdot_identification`); "
                "discontinuous y, f are not covered."),
     terms=(),
     lean_identity="""
@@ -688,14 +688,16 @@ NETSOR_MLP_SGD_STEP_LIMIT_FREE = Claim(
              "derivative: the limit pivot of Wᵀ is 0, its empirical pivot is not)"),
     statement=("The program of `netsor_mlp_sgd_step_limit` (one μP SGD step of x ↦ ⟨v, act(W act(U x)/√n)⟩_n, "
                "`Programs.GenX.mlpPhi`, `mlpPsi`). (1) Hypotheses: act, act' (`dact`) and ℓ' (`dl`) Lipschitz and "
-               "act' bounded (the logistic or the squared loss). " + _TANH_NOTE + " NOT assumed (round 2 needed them to prove "
-               "the limit pivots nonzero): act ≢ 0, act' ≢ 0, ℓ'(0) ≠ 0. Then every degree-1 pseudo-Lipschitz "
+               "act' bounded (the logistic or the squared loss). " + _TANH_NOTE + " NOT assumed "
+               "(`netsor_mlp_sgd_step_limit` needs them to prove the limit pivots nonzero): act ≢ 0, act' ≢ 0, "
+               "ℓ'(0) ≠ 0. Then every degree-1 pseudo-Lipschitz "
                "average of the seven G-vars and every moment m_b (b <= 7; the output after the step f' = m7) "
                "converge in probability to the limit row map values. Proof: the inputs and moments are mean-square "
                "stable at every moment vector (`Programs.GenX.msStab_mlpPhi`, `avgStab_mlpPsi`: δh2 = ℓ'(m4) v act'(h2) "
                "is a continuous coefficient times a bounded stable factor times a coordinate; act(h̄1') a Lipschitz "
                "composition), so `netsor_moment_master_stable` applies. The conclusion is restricted to test functions "
-               "of degree 1 (round 2's claim, under its hypotheses, has every degree); act' bounded is new. (2) For act = "
+               "of degree 1 (`netsor_mlp_sgd_step_limit`, under its hypotheses, has every degree); act' bounded is "
+               "new. (2) For act = "
                "tanh: |act'| = |1 − tanh²| <= 1."),
     terms=(),
     lean_identity="""
@@ -730,10 +732,11 @@ NETSOR_MLP_T_STEPS_FREE = Claim(
     name="netsor_mlp_t_steps_free",
     used_by=("T μP SGD steps of an MLP at the infinite-width limit without the pivot hypotheses of "
              "`netsor_mlp_t_steps`; the executed outputs, `netsor_mlp_t_steps_executed_free` (the program itself is "
-             "checked numerically in the round-2 setting, tests/test_claims_programs.py::test_tsteps_limit_numeric)"),
+             "checked numerically, tests/test_claims_programs.py::test_tsteps_limit_numeric)"),
     statement=("The program of `netsor_mlp_t_steps` (T μP SGD steps, U, W and v trained, `Programs.GenX.tPhi`, "
                "`tPsi`). Hypotheses: act, act' (`dact`) and ℓ' (`dl`) Lipschitz and act' bounded. NOT assumed "
-               "(round 2 needed them to prove the later-use pivots nonzero): act injective, act bounded, act' never 0, "
+               "(`netsor_mlp_t_steps` needs them to prove the later-use pivots nonzero): act injective, act bounded, "
+               "act' never 0, "
                "act' not constant, ℓ' never 0, η ≠ 0. Then every degree-1 pseudo-Lipschitz average of the G-vars and "
                "every moment (the outputs f_0, ..., f_T, the update inner products) converge in probability to the "
                "limit row map values. Proof: the recursively defined inputs h1_t, h2_t, v_t, δh2_t and the moments "
@@ -772,7 +775,7 @@ NETSOR_MLP_T_STEPS_FREE = Claim(
 
 NETSOR_MLP_T_STEPS_EXECUTED_FREE = Claim(
     name="netsor_mlp_t_steps_executed_free",
-    used_by=("the EXECUTED network's outputs along T μP SGD steps converge at infinite width without the round-2 pivot "
+    used_by=("the EXECUTED network's outputs along T μP SGD steps converge at infinite width without the pivot "
              "hypotheses (corollary of `netsor_mlp_t_steps_executed` (1) and `netsor_mlp_t_steps_free`)"),
     statement=("The executed network of `netsor_mlp_t_steps_executed` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained for T "
                "μP SGD steps on x0 = (1, 0), starting from the program's arrays, `Programs.GenX.tState`). Hypotheses: "
@@ -910,7 +913,7 @@ NETSOR_YANG_ZDOT = Claim(
 NETSOR_ZDOT_IDENTIFICATION = Claim(
     name="netsor_zdot_identification",
     used_by=("reading the limit of `netsor_moment_master_theorem` / `netsor_general_master_theorem` as Yang's Z of TP4 "
-             "Def 7.3 / Remark F.2 at every program, zero pivots included (gap G3 of docs/formalization.md); "
+             "Def 7.3 / Remark F.2 at every program, zero pivots included; "
              "`netsor_yang_zdot` is the nonzero-pivot special case"),
     statement=("Every NETSOR⊤+ program (`Programs.GenX`, moments allowed), φ jointly pseudo-Lipschitz, NO pivot "
                "hypothesis (0⁻¹ = 0). Stage-K limit row: ξ ~ N(0, I_K), Z = `zG`, x̃^a = `xStar`, Ẑ_j = `zHat` = "

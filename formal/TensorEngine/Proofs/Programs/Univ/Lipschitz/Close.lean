@@ -1,4 +1,4 @@
-/- Universality for Lipschitz nonlinearities (task 41, a2), step 2: quantitative closeness of two programs. For a
+/- Universality for Lipschitz nonlinearities, step 2: quantitative closeness of two programs. For a
    program with Lipschitz nonlinearities φ and a second program with nonlinearities φ' within δ of φ, uniformly, and
    any law of the matrices under which `OpNormBoundC M C` holds: the summed mean squares of the G-var differences are
    at most `δ² * closeT σ L C K + τ` with probability → 1, for every τ > 0 (`gvars_close_lip`, `Stab.gvars_msApprox`

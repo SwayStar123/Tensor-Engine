@@ -1,4 +1,4 @@
-/- The end-to-end statement every engine lemma composes into (`docs/research/end_to_end.md` maps its obligations):
+/- The end-to-end statement every engine lemma composes into (`Scope` below lists the hypotheses it still assumes):
    a certificate the verified checker accepts compiles, in the width limit, to a stable, maximal-update network whose
    emitted learning rates are the compiled run's, and no competitor parametrization does better on a certified
    coefficient. Its proof is the one deliberate `sorry`: a lemma that does not plug into it is misstated. Not a default
@@ -178,7 +178,7 @@ def Competitor.realises (k : Competitor) (c : Cert) (p : Prog) (μ : Model) (I :
 
 /-! ### Scope: width first -/
 
-/-- What the statement covers today, each a hypothesis an extension discharges (`docs/research/end_to_end.md`). -/
+/-- What the statement covers today, each a hypothesis an extension discharges. -/
 structure Scope (c : Cert) : Prop where
   /-- One scaling axis at rate one: batch, duration, heads and experts are not on the ray (the SDE calculus, lead 47;
       `Proofs/AdamSde`, `BatchLimit`; `AttentionHeads`, lead 37). -/
@@ -197,7 +197,7 @@ structure Scope (c : Cert) : Prop where
   plain : ∀ g ∈ c.ops, ∀ q, g.param = some q → c.xfOf q = some .plain
   /-- The graph lies in NETSOR's class at its own point (the O34 compiler's reach extends it). -/
   compiles : ∃ p, compile c = .ok p ∧ trainCheck c p = .ok ()
-  /-- At init (`Prog.atInit`), every forward instruction reads a Gaussian pre-activation through at most one map
+  /-- At init (`Prog.atInit`), every forward matrix input has positive support
       (`Prog.gaussFwd`). -/
   gaussFwd : ∀ p, compile c = .ok p → p.atInit.gaussFwd = true
   /-- Every backward instruction has a positive init limit pivot (`Prog.bwdOk` at init, `Prog.bwd_pivot`). -/
@@ -206,9 +206,9 @@ structure Scope (c : Cert) : Prop where
   fwdFresh : ∀ p, compile c = .ok p → ∀ k < p.forward, p.fwdFresh k = true
   /-- Every step-1 backward VJP gate is open for every kernel (`Prog.gateOpen`, with `fwdFresh` and positive rates). -/
   gateFresh : ∀ p, compile c = .ok p → p.gateFresh = true
-  /-- No matrix is applied twice in one pass and no norm-only form is read (`Prog.unshared`). -/
+  /-- No matrix is applied twice in one pass (`Prog.unshared`). -/
   unshared : ∀ p, compile c = .ok p → p.unshared = true
-  /-- At init, every relu VJP reads a Gaussian pre-activation and the readout applies none (`Prog.kinkFree`,
+  /-- At init, every relu VJP has an a.s. nonzero pre-activation and the readout applies none (`Prog.kinkFree`,
       `Prog.noKink`). -/
   kinkFree : ∀ p, compile c = .ok p → p.atInit.kinkFree = true
   /-- Every relu VJP's pre-activation is Gaussian at init and moved freshly by step 1 (`Prog.trainKinkFresh`,
@@ -239,8 +239,10 @@ theorem Scope.env {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c = .ok p) 
   have hU := hs.unshared p hc
   have hK := hs.kinkFree p hc
   have hl := Model.Proved.loss hc hμ
-  exact ⟨hU, hs.gaussFwd p hc, Expr.vjpFree_init (Prog.kinkFree_iff.1 hK).2.1,
-    compile_good hc (Prog.unshared_plain hU), hκ, hl.1, Prog.noKink hU hK hκ, hl.2 _⟩
+  obtain ⟨p', hc', ht⟩ := hs.compiles
+  obtain rfl := Except.ok.inj (hc'.symm.trans hc)
+  exact ⟨hU, hs.gaussFwd _ hc, Expr.vjpFree_init (Prog.kinkFree_iff.1 hK).2.1,
+    compile_good hc (trainCheck_plain ht), hκ, hl.1, Prog.noKink hU hK hκ, hl.2 _⟩
 
 /-- The two-step tape hits no relu kink for a graph in `Scope` at nonzero constants and positive rates. -/
 theorem Scope.trainNoKink {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c = .ok p) {μ : Model}

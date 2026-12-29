@@ -1,5 +1,5 @@
 """The gradient of a weight shared by r copies, measured: does the sum over copies add coherently (r) or as a CLT sum (r^1/2)?
-(todo P0.7.1, the gradient-side twin of the propagation split; `expand` backward, `claims.BROADCAST_BACKWARD_SUM`.)
+(the gradient-side twin of the propagation split; `expand` backward, `claims.BROADCAST_BACKWARD_SUM`.)
 
 For the shared K / V of grouped-query attention with kv heads fixed and r = heads / kv_heads ~ width, the gradient at the shared
 projection's output (RMS over its fixed size) after t optimizer steps is fitted by the claim's two terms,

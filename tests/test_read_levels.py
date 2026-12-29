@@ -33,7 +33,8 @@ REFUSED = {**dict.fromkeys(("cat features, first part", "cat features, second pa
                             "image cat features, second part"), GRAPH_CHECK),
            "stack slots, first": SELECTION, "stack slots, second": SELECTION,
            "stack positions, first": LAYOUT, "stack positions, second": LAYOUT}
-# the true certificates (the executed support reaches the projection) the analysis keeps, of 19 master had
+# the true certificates (the executed support reaches the projection) the analysis keeps, of the 19 the earlier analysis
+# had
 KEPT = (("cat features, one position, first part", "p"), ("cat features, half of the first part", "p"),
         ("cat features, across the join", "p"), ("cat features, across the join", "q"),
         ("cat positions, one position of the first", "p"), ("cat features, cropped from the start", "p"),

@@ -1,9 +1,9 @@
 """Muon (the executed Newton-Schulz orthogonalisation, Nesterov momentum) on n x n hidden matrices with a batch of
-B > 1 inputs per step: executed identity and infinite-width training limit, round 4.
+B > 1 inputs per step: executed identity and infinite-width training limit.
 
 Lean: statements generated into `formal/TensorEngine/Generated/MuonBatch.lean`; proofs in
 `formal/TensorEngine/Proofs/MuonBatch.lean` (lemmas under `formal/TensorEngine/Proofs/MuonBatch/`, namespace
-`Programs.GenX.MuonBatch`, nested under `Programs.GenX` like round 3's `Programs.GenX.Muon`, so that the NETSOR⊤+ names
+`Programs.GenX.MuonBatch`, nested under `Programs.GenX` like `Programs.GenX.Muon`, so that the NETSOR⊤+ names
 resolve to `GenX`). The batch-1 case is `muon_limit.py`.
 
 With batch size 1 the gradient of the hidden matrix is rank one and Muon's momentum after t steps is A C Bᵀ with one
@@ -81,7 +81,7 @@ MUON_BATCH_GRADIENT = Claim(
                "inputs x_b), act and every ℓ_b differentiable with derivatives dact and dl b (hypotheses of the claim). "
                + _NETWORK + " For the batch-mean loss L(W, U, v) = (1/B) Σ_(b<B) ℓ_b(f(x_b)) with f computed by the "
                "executed forward pass: the derivative at 0 of t ↦ L with v_i, resp. W_ij, resp. U_ik, replaced by its "
-               "value + t is `bGradV` i, resp. `bGradW` i j, resp. `bGradU` i k. The per-sample statements are round 2's "
+               "value + t is `bGradV` i, resp. `bGradW` i j, resp. `bGradU` i k. The per-sample statements are "
                "`netGrad*_hasDerivAt` with input dimension d instead of 2 (chain rule through `Ops.linear`)."),
     terms=(),
     lean_identity=lean_ns("""
@@ -110,7 +110,7 @@ MUON_BATCH_EXECUTED = Claim(
                "second layer is h2_(tB+b), the readout weights are v_t (`vB … (tB)`), all evaluated on the program's "
                "G-vars (`muRw`) and moments (`muMo`). The proof's invariant (`muInv`) also gives the buffer "
                "M_t = Σ_(s<t) μ^(t−1−s) G_s and W_t x/√n = W_0 x/√n − λ Σ_(w<t) A_w R_w B_wᵀ x/n (by "
-               "`muon_orthogonalise_core` of round 3 with K = (w + 1) B columns and the Gram matrices equal to the "
+               "`muon_orthogonalise_core` with K = (w + 1) B columns and the Gram matrices equal to the "
                "program's moments). The iid N(0, 1) network initialization: `muon_batch_network_law`. Division by 0 "
                "reads as 0 in the Lean op: at ε0 = 0 and a zero momentum input torch's orthogonalise returns NaN "
                "(0/0) where `Ops.orthogonalise` returns 0 (a null event under the Gaussian law)."),
@@ -213,8 +213,8 @@ MUON_BATCH_LIMIT = Claim(
                "image of the normalised singular values of the Nesterov input; the proved band [0.68, 1.21] after 5 "
                "steps (`newton_schulz_band`) needs each normalised singular value ≥ "
                f"{NEWTON_SCHULZ_BAND.value('delta')} = {float(NEWTON_SCHULZ_BAND.value('delta')):g}; with more aligned "
-               "gradients, batches of nearly parallel inputs or longer horizons a direction can stay below the band "
-               "(engine finding 2 of round 3). From iid N(0, 1) weights: `muon_batch_network_law`. Not formalized: "
+               "gradients, batches of nearly parallel inputs or longer horizons a direction can stay below the band. "
+               "From iid N(0, 1) weights: `muon_batch_network_law`. Not formalized: "
                "for the engine's Muon rules (rank-capped `Orthogonal(rank=...)`), that the update rank is "
                "min(B (w + 1), n)."),
     terms=(),
@@ -271,7 +271,7 @@ MUON_BATCH_PIVOTS = Claim(
                "limit row map values (the conclusions of `muon_batch_limit`, all degrees). Proof: the NETSOR⊤+ master "
                "theorem with all degrees for a CLIPPED program (normalisation 1/(√max(τ, κ) + ε0), κ > 0 below every τ*_w; a "
                "proof device, `nzClip`), jointly pseudo-Lipschitz and NONDEGENERATE (`mu_nonDegenerate`: the transposed "
-               "uses by round 2's later-use pivot lemma, the forward uses by `pivot_ne_of_shift` with rows in which the "
+               "uses by the later-use pivot lemma, the forward uses by `pivot_ne_of_shift` with rows in which the "
                "G-vars of the previous step's transposed uses (resp. the first-layer columns, at step 0) are moved: with "
                "a nonsingular Gram matrix along K⁻¹ e_b (`fwd_exists`); under RidgeSep, a zero forward pivot would give "
                "⟨w, x_a⟩ = 0 for every a with w = act'(⟨Z, x_b⟩) x_b − Σ_(i<b) β_i act'(⟨Z, x_i⟩) x_i in the span of the "

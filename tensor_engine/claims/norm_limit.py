@@ -2,7 +2,6 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/NormLimit.lean`; proofs in
 `formal/TensorEngine/Proofs/NormLimit.lean` (lemmas under `formal/TensorEngine/Proofs/NormLimit/`).
-Formalization round 4.
 
 The network is the MLP of `netsor_mlp_t_steps` with an RMSNorm (executed `Ops.rmsnormGain`) between the first activation and
 the hidden matrix, trained by T muP SGD steps through the executed norm backward (`Ops.rmsnormGainVjp`). The

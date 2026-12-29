@@ -1,4 +1,4 @@
-/- Left invariance of the orthogonal init (task 41): `(haarLaw n).map (U * ·) = haarLaw n` for every orthogonal U.
+/- Left invariance of the orthogonal init: `(haarLaw n).map (U * ·) = haarLaw n` for every orthogonal U.
    The Gaussian matrix is left invariant because each of its independent N(0, I) columns is rotation invariant
    (`stdGaussian_map`), and `gsCols` is equivariant (`gsCols_mul`). -/
 import TensorEngine.Proofs.Programs.Univ.Haar.Defs

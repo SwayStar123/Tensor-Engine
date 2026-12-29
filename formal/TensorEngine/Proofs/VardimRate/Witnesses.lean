@@ -51,7 +51,7 @@ lemma classPrefix_measurePreserving {k : ℕ} (hk : k ≤ T) (n : C → ℕ) (c 
   exact (measurePreserving_pi (fun _ : Fin (n c) => stdPi T) (fun _ => stdPi k)
     (f := fun _ x j => eg x j) (fun _ => prefix_measurePreserving hk)).comp hrows
 
-/-- P72 (16) for one fixed PL witness on the rows of its own class. -/
+/-- A fixed PL test of the rows of its own class tracks its Gaussian limit. -/
 theorem fixed_class_average_tracks {k : ℕ} (hk : k ≤ T) (c : C) (f : (Fin k → ℝ) → ℝ)
     {L : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f L p) :
     Tracks T (fun n E => (∑ i : Fin (n c), f (prefixRows (n := n) k E (rowIndex n c i))) / n c)

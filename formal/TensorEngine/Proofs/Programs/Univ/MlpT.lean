@@ -1,4 +1,4 @@
-/- The T-step SGD MLP program and its executed output under non-Gaussian hidden matrices (task 41): for act and act'
+/- The T-step SGD MLP program and its executed output under non-Gaussian hidden matrices: for act and act'
    PolySmooth, a standardised sub-Gaussian μ and any S, the matrices of the program in S iid μ and the others
    Gaussian, the program's limits are those of the Gaussian `mlpT_limit_free` (`mlpT_limit_univ`) and the executed
    network's output after t ≤ T steps converges in probability to the SAME Gaussian limit (`tExec_out_limit_univ`).

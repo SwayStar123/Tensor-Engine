@@ -1,5 +1,5 @@
-"""The upper reading of onset's recurrence on P448's counterexamples (`docs/research/p448_trained_alignment/README.md`
-section 3): the engine's reading against the truth, measured by executing the shipped model (`GraphModel`,
+"""The upper reading of onset's recurrence on counterexamples to trained alignment:
+the engine's reading against the truth, measured by executing the shipped model (`GraphModel`,
 `EngineOptimizer`) at widths 2^6 to 2^12 over seeds, each slope's band from its seeds' spread (`slope_null.Mean`).
 
 Model B: x = M u_t (a fresh Gaussian input each step), then RMSNorm, then a frozen readout, under SGD at a hand
@@ -191,7 +191,7 @@ def test_an_id_inputs_box_corner_rises_to_its_attained_change(monkeypatch):
 @pytest.mark.parametrize("optimizer", [ADAM, SGD])
 def test_the_box_peak_reaches_coefficients_only_outside_the_staircase_class(optimizer):
     """Model C's norm input is boxed in both runs, and the run states the box's premises for its upper readers (range
-    rows: the step-2 gradient of M is n^1/2, above the box-free reading, break-it 2026-12-12). Under Adam (degree 0:
+    rows: the step-2 gradient of M is n^1/2, above the box-free reading). Under Adam (degree 0:
     the staircase class, `onset._staircase`) no coefficient reads the box's largest value, so `BOX_CORNER_PEAK` reaches
     no parameter; its lower edge's premises size eps and do. Under SGD (degree 1, its peak is the box's max) all do."""
     e = model_c(gain=True, optimizer=optimizer)
@@ -288,7 +288,8 @@ def test_no_premise_where_no_rule_falls_in_a_changed_input(frozen):
 
 def test_a_norms_step_change_is_read_through_its_inputs_box():
     """The forward change rules read the box too: Model C's norm, M stepped by n^-5/2, changes by n^-1/2 with x at its
-    upper order n^-1, by n^0 with x's lower bound n^-3 (R5: u_dN <= min(0, u_dx - l_x)); the fall is recorded."""
+    upper order n^-1, by n^0 with x's lower bound n^-3 (u_dN <= min(0, u_dx - l_x): the change's upper order u_dx less
+    the input's lower order l_x); the fall is recorded."""
     e = model_c(gain=True)
     scales = {**e.scales, "M": ParamScales(n("-3/2"), n("-5/2"), n("-5/2"))}
     for low, change, bounded in (({}, n("-1/2"), False), ({"M": n(-3)}, n(0), True)):
@@ -299,7 +300,8 @@ def test_a_norms_step_change_is_read_through_its_inputs_box():
 
 def test_a_blocks_own_norm_input_at_its_earliest_layer_is_read_at_its_upper_order_and_states_it():
     """Model C as a residual stream's branch: the earliest layer re-reads the block's own tensors, which have no lower
-    bound there, so M's read rests on `NORMALISER_ATTAINED` (Cor 3b (N3)) beside the representative's box premise."""
+    bound there, so M's read rests on `NORMALISER_ATTAINED` (the input attains its upper order) beside the
+    representative's box premise."""
     g = Graph()
     d, o = g.dim("d", width=1), g.dim("o")
     x = g.stream(g.linear(g.input("u", d, "dense"), d, "E"), "stream", depth=Mono.of(depth=1))
@@ -311,7 +313,7 @@ def test_a_blocks_own_norm_input_at_its_earliest_layer_is_read_at_its_upper_orde
 
 def _cancelled_norm_input(dead_relu: bool) -> Graph:
     """x = h - h + n^-1/2 Z u (``dead_relu``: relu(-relu(W u)), zero too) into a norm, W frozen: x's init order is
-    below what `init_forward` reads, so a change of Z strictly below that order does not certify its read (break-it)."""
+    below what `init_forward` reads, so a change of Z strictly below that order does not certify its read."""
     g = Graph()
     d, o = g.dim("d", width=1), g.dim("o")
     u = g.input("u", d, "dense")
@@ -329,9 +331,9 @@ def _cancelled_norm_input(dead_relu: bool) -> Graph:
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
 @pytest.mark.parametrize("dead_relu, row_premise", [(False, NONCANCELLING), (True, SYMMETRIC_ACT_INPUT)])
 def test_a_change_below_an_unattained_init_order_states_the_premise(dead_relu, row_premise, optimizer):
-    """The break-it pass measured Z's gradient n^-1/2 (slopes -0.475 +- 0.035, -0.416 +- 0.095) where it is read n^-1:
+    """Measured: Z's gradient n^-1/2 (slopes -0.475 +- 0.035, -0.416 +- 0.095) where it is read n^-1:
     the read rests on x's init order, which the init attainment rows show attained only on a premise this graph
-    breaks (h - h cancels; relu(-relu(h)) has no symmetric input). Cor 3b (N1) is read off those rows, so Z states
+    breaks (h - h cancels; relu(-relu(h)) has no symmetric input). The read is taken off those rows, so Z states
     `NORMALISER_INIT_ROWS` and the row premise that fails, in the staircase class too (Adam): eps is sized there."""
     d = derive_for(_cancelled_norm_input(dead_relu), optimizer)
     run = orders(d, optimizer)
@@ -354,9 +356,9 @@ def test_a_momentum_step_reads_the_largest_gradient_so_far():
 def test_a_falling_step_reads_at_its_cap_whatever_its_gradient():
     """A step falling with its gradient (Shampoo2's matrices, degree -1) is largest where its damping meets eps
     (`calculus.FALLING_STEP`): with matched memory (its root refreshed every step) an upper reading of its gradient
-    bounds it from below, so it reads at that cap, above the reading at any gradient over eps (P452 T5 referee, B1).
+    bounds it from below, so it reads at that cap, above the reading at any gradient over eps.
     Reusing a root for 10 steps (Shampoo2's default) it reads the cap times its window's largest gradient over eps's
-    size (Thm O10.1 (i))."""
+    size."""
     d = derive_for(transformer(), SHAMPOO2_EVERY_STEP)
     r = next(r for r in d.params.values() if SHAMPOO2_EVERY_STEP.noise_powers(r.param, r.geometry)[0] < 0)
     degree, eps = SHAMPOO2_EVERY_STEP.noise_powers(r.param, r.geometry)[0], n(-1)
@@ -372,7 +374,7 @@ def test_a_falling_step_reads_at_its_cap_whatever_its_gradient():
 
 
 def _executed_falling_steps(transform, gradients, betas, eps):
-    """The executed step's size at each of ``gradients`` (1 x 1, so the step is m / (L + eps)), with Thm O10.1's
+    """The executed step's size at each of ``gradients`` (1 x 1, so the step is m / (L + eps)), with the falling-step
     bounds there: (ii) C_t K(-1, 2) eps^(-1/2) under matched memory, C_t^2 = sum a_l^2 / b_l over the bias-corrected
     filters (None where b has a zero weight: beta2 = 0), and (i) max |G| / eps, which holds without it."""
     state, out = {}, []
@@ -392,7 +394,7 @@ def _executed_falling_steps(transform, gradients, betas, eps):
     (1, (0.9, 0.0), [1.0] + [1e-6] * 9, False),                             # beta2 = 0: L forgets what m carries
 ])
 def test_an_executed_falling_step_stays_under_its_cap_only_with_matched_memory(every, betas, gradients, within):
-    """P452 onset Thm O10.1 on Shampoo2's executed step (d = -1, p = 2): every step is at most max |G| / eps (i), the
+    """On Shampoo2's executed step (d = -1, p = 2): every step is at most max |G| / eps (i), the
     engine's reading without matched memory; with it (`Kronecker.matched_memory`) at most C_t K eps^(-1/2) (ii),
     which a root reused while the gradient grows, or beta2 = 0 < beta1 (refused, `check_betas`) with a falling
     gradient, exceeds."""
@@ -491,7 +493,7 @@ def test_a_regressions_seed_is_stated_where_its_derivative_may_vanish(objective,
     """A fixed-size output's backward seed is read Theta(1): derived under cross-entropy over several classes
     (softmax - e_y), a premise under a regression, whose derivative vanishes at a target equal to the output's zero
     init limit, and under one class, where it is zero; there the gradients over-read and eps sized below them damps
-    (P452 Ex Z; T5 referee, B2)."""
+    (a zero-limit loss factor, `test_zero_limit_loss.py`)."""
     g = Graph()
     d, o = g.dim("d", width=1), g.dim("o", base_size=classes)
     g.loss(g.linear(g.input("u", d, "dense"), o, "W"), objective)
@@ -502,8 +504,8 @@ def test_a_regressions_seed_is_stated_where_its_derivative_may_vanish(objective,
 @pytest.mark.parametrize("entries, weak", [(2, True), (3, False)])
 def test_eps_states_its_onset_where_the_init_gradient_is_only_an_upper_bound(entries, weak):
     """A fixed two-entry LayerNorm has no tangent, so the gradient upstream of it is only an upper bound by structure
-    (`solve.unattained_gradients`); eps sized below it may damp, since the exact scale decides (P452 T5 Thm 1; T5
-    referee, B2): `EPS_DAMPED_ONSET` is stated there, not at three entries."""
+    (`solve.unattained_gradients`); eps sized below it may damp, since the exact scale decides: `EPS_DAMPED_ONSET` is
+    stated there, not at three entries."""
     d = derive_for(fixed_norm_graph("layer", entries, 1, False, objective=CROSS_ENTROPY), ADAM)
     assert (EPS_DAMPED_ONSET in d.param_stated["embed.weight"]) is weak
 
@@ -535,8 +537,8 @@ def test_eps_states_its_onset_where_the_gradient_is_an_upper_bound_by_order_alon
 @pytest.mark.parametrize("product", [True, False])
 def test_a_kink_reading_a_product_unit_states_its_density(product):
     """relu of a product of two Gaussian maps (a product unit: log-singular density at 0) is read at step 1 as for a
-    bounded density, low by a log; relu of one map is affine in a Gaussian, its density bounded (P452 Prop 5; T5
-    referee, B3). The premise reaches the maps' parameters."""
+    bounded density, low by a log; relu of one map is affine in a Gaussian, its density bounded. The premise reaches the
+    maps' parameters."""
     g = Graph()
     d, o = g.dim("d", width=1), g.dim("o")
     u = g.input("u", d, "dense")

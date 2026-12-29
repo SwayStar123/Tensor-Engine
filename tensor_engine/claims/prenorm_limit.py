@@ -2,7 +2,7 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/PreNormLimit.lean`; proofs in
 `formal/TensorEngine/Proofs/PreNormLimit.lean` (lemmas under `formal/TensorEngine/Proofs/PreNormLimit/`, namespace
-`TensorEngine.Programs.PreNorm`). Formalization round 5.
+`TensorEngine.Programs.PreNorm`).
 
 The network is the engine's pre-norm residual stream: x_0 = u (the embedding of a fixed input, an initial G-var),
 a_l = `Ops.rmsnormGain` ε (γ, ..., γ) x_l = γ x_l / sqrt(ms(x_l) + ε) (a norm with a FIXED scalar gain γ), x_(l+1) = x_l + c W_l
@@ -304,7 +304,7 @@ _STEP_TEXT = (
     "c0² η0), and |c| L = c0 L^(1−α): S is bounded in L iff α = 1 (not formalised: only the bound is). So for α = 1 the change of the "
     "stream is uniformly bounded in depth; for α < 1 the bound grows like exp(8 c0 A K L^(1−α)): this worst-case (spectral) argument "
     "does NOT prove depth-uniformity for α ∈ [1/2, 1). What it would take (not proved): the propagated changes W_l(z_l^1 − z_l^0)/√n "
-    "of different blocks must add in quadrature (orthogonality across blocks, engine finding 8: true for independently initialised "
+    "of different blocks must add in quadrature (orthogonality across blocks: true for independently initialised "
     "blocks, measured coherence ≈ 1/L) and the norm's Jacobian (1/sqrt(q_l) ≤ 1/sqrt(s0²) at ε = 0) must act on the stream change "
     "with its typical, not worst-case, gain; both are statements about the trained network, not covered here. "
     "(2) The operator-norm event holds except with probability ≤ L (81 e^(-8))^n (`gaussian_matrix_operator_norm`, union bound over "

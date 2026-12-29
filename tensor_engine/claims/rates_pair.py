@@ -1,5 +1,5 @@
 """O(1/n) rates for K inputs through the SAME weights of an MLP at init, with an UNBOUNDED Lipschitz activation
-(relu, gelu, silu included): the K x K kernel and K-input test functions (formalization round 4; closes the gaps of
+(relu, gelu, silu included): the K x K kernel and K-input test functions (closes the gaps of
 `rates.py`: boundedness of phi for pairs, and more than two inputs).
 
 Claims: `mlp_kernel_rate` (K inputs, Gram-matrix induction over depth), `mlp_pair_rate_unbounded` (its K = 2
@@ -18,7 +18,7 @@ generated into `formal/TensorEngine/Generated/RatesPair.lean`; proofs assembled 
   * `Layer.lean`: one layer for K inputs, conditionally on the previous layers (exact mean-square error of an iid
     row average, bounded through the previous two files);
   * `Depth.lean`, `Final.lean`: the induction over depth and the consequences for the pre-activations;
-  * `Pair.lean`: K = 2 in the Cholesky form of round 3 (`covMat`, `pairLam`, `kernelK_pair`);
+  * `Pair.lean`: K = 2 in Cholesky form (`covMat`, `pairLam`, `kernelK_pair`);
   * `Witness.lean`: the non-vacuity witness (phi = id, K = 2, `nonvacuity`);
   * `TrainDefs.lean`, `TrainAux.lean`, `Train.lean`: a rate for one muP SGD step of the one-hidden-layer network of
     `Programs.Training` (`mlp_training_step_rate`; constants `growD`, `mom4`, `trainConst`).
@@ -81,7 +81,8 @@ MLP_KERNEL_RATE = Claim(
                "of the scaled layer inputs (`Row.lean`; any n, any K), so the mean-square error of a row average "
                "of f is Var f(√G Z)/n + (E f(√G Z) − c)² EXACTLY; for the entry functions φ(y_a) φ(y_b) (at most "
                "quadratic growth, `PL1`: |f y − f y'| <= (A + B(‖y‖₁ + ‖y'‖₁))‖y − y'‖₁, which replaces the "
-               "boundedness of round 3) the variance is bounded by the fourth Gaussian moment of absolute linear "
+               "boundedness that `rates.py` needs) the variance is bounded by the fourth Gaussian moment of absolute "
+               "linear "
                "forms in terms of tr G, and the mean (E f(√G Z) − E f(√S Z)) is bounded by the coupling Z ↦ "
                "(√G Z, √S Z) with ‖√G − √S‖²_F <= ‖G − S‖²_F/lam (Sylvester equation, √S >= √lam I) and "
                "‖√G − √S‖²_F <= cStar ‖G − S‖_F (global growth in two regimes), so only the limit S enters the "
@@ -164,7 +165,8 @@ MLP_PAIR_RATE_UNBOUNDED = Claim(
                "(`Limits.pre d0 n σ φ x l z`, `... x' l z` on the same draw z, `Limits.law`: independent layers, iid "
                "N(0, 1) entries, executed `Ops.linear (σ/√fan_in)`, no biases), hypothesis on φ: only L-Lipschitz, |φ y "
                "- φ y'| <= L |y - y'| (relu, gelu, silu, ... included; φ 0 may be nonzero); width n >= 1 (the "
-               "dimension condition n >= 2 of round 3 is gone: the row law is identified by Gaussian covariance, not "
+               "dimension condition n >= 2 of `rates.py` is gone: the row law is identified by Gaussian covariance, "
+               "not "
                "by an orthonormal pair). Limit: the pair kernel Σ_l = `Rates.kernel2` (a, c, b) with `Rates.gauss2` "
                "(Cholesky form), exactly as in mlp_pair_rate; first conjuncts (all proved): (1) the K = 2 kernel of "
                "mlp_kernel_rate on the inputs ![x, x'] IS `covMat (Rates.kernel2 σ φ x x' k)` (the 2 x 2 matrix "
@@ -182,7 +184,7 @@ MLP_PAIR_RATE_UNBOUNDED = Claim(
                "diag(1/2, 1/2) at every depth, so the nondegeneracy hypotheses hold at every depth (and so do the `KPD` "
                "hypotheses of mlp_kernel_rate at K = 2 with lam = pairLam); the width n is universally quantified (every n >= 1). "
                "NOT covered: degenerate "
-               "limit kernels (the nondegeneracy hypothesis of round 3 is kept: det > 0 at every depth), "
+               "limit kernels (the nondegeneracy hypothesis of `rates.py` is kept: det > 0 at every depth), "
                "non-Gaussian weights, biases. No exponent reading."),
     terms=(),
     lean_identity="""

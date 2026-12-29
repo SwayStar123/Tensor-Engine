@@ -1,7 +1,7 @@
 /- TP3's Z with initial vectors (defn:Z [N:108-134] with ZInit [N:111]) for a moment-free program reading (v, g^(<k)):
-   the limit row (Z^v, Z^g) as a map of ξ ~ N(0, I_(d+K)), read from Theorem A's limit row of the encoding whose first
-   d G-vars are fresh matrices on the input 1 (`encMat`), through v = μ + √S ξ_(<d) (`encRow`). Proofs in
-   `TPCor/BorelZInit.lean`. -/
+   the limit row (Z^v, Z^g) as a map of ξ ~ N(0, I_(d+K)), read from the limit row of `netsor_measurable_master_rate` of
+   the encoding whose first d G-vars are fresh matrices on the input 1 (`encMat`), through v = μ + √S ξ_(<d) (`encRow`).
+   Proofs in `TPCor/BorelZInit.lean`. -/
 import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 import TensorEngine.Proofs.Programs.Initial.BPLikeDefs
 

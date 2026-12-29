@@ -123,7 +123,7 @@ def implied_decay(measured, other_decay, positions, widths=(128, 256, 512), beta
 
 
 def implied_table(positions=2048):
-    print("\nSpectral decay implied by the spread measured on the trained transformer (findings 2026-10-01: PR slopes "
+    print("\nSpectral decay implied by the spread measured on the trained transformer (participation-ratio slopes "
           "0.75 / 0.20 over widths 128-512), P = %d positions per step, beta = 0.99" % positions)
     print("  Inferred, not predicted: the spectra are structural inputs, and the transformer is not a Gaussian model.")
     print("  side     measured slope   a from the asymptote 2 (1 - a)   a from the finite-width theory   asymptotic spread there")

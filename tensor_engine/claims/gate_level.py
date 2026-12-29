@@ -1,6 +1,6 @@
 """The release gates' finite-sample levels, as the gates compute them: gate 1a.1's two-cone lack-of-fit test
-(`experiments/release/coord.lack_of_fit`, p37 Theorem 9) and gate 2.1's drift bounds (`experiments/verdicts.
-optimum_drift`, p38). Each level rests on a distributional law taken as a hypothesis (`assumptions.GAUSSIAN_GATE_SEEDS`,
+(`experiments/release/coord.lack_of_fit`) and gate 2.1's drift bounds (`experiments/verdicts.optimum_drift`). Each
+level rests on a distributional law taken as a hypothesis (`assumptions.GAUSSIAN_GATE_SEEDS`,
 `assumptions.GAUSSIAN_DRIFT_SEEDS`). What is proved is the rejection's form as the code composes it, given that law and
 the coverage of each computed bound as hypotheses; those computations are Python only: `exact_hotelling`'s exact
 annihilator B' and interval T² enclosure, `polar_support`'s branch and bound, gate 2.1's t / sign interval cuts, and the
@@ -26,7 +26,7 @@ TWO_CONE_LEVEL = Claim(
                "true mean mu (the PATH_MIX family). The gate rejects only when, for each sign sigma, some w polar to K "
                "(w.k <= 0 on K) has w.(sigma z) > 0 and n (w.(sigma z))^2 / (w' S w) > thr (Mahalanobis "
                "Cauchy-Schwarz: then n d^2(sigma z, K) > thr), with thr at least the Hotelling quantile q. As K and -K "
-               "hold the line through mu, the rejection forces n inf_t (z - t mu)' Sinv (z - t mu) > q (p37 (27)-(28)); "
+               "hold the line through mu, the rejection forces n inf_t (z - t mu)' Sinv (z - t mu) > q; "
                "given that statistic's law (its tail above q at most eta: the central T^2(p, n-1) law for Gaussian "
                "seeds, `assumptions.GAUSSIAN_GATE_SEEDS`), the rejection's probability is at most eta."),
     terms=(),
@@ -140,8 +140,8 @@ SIGN_TAIL_DOMINATION = Claim(
                "latent contrast positive), each of probability at most 1/2 (a null point of a symmetric law); a count "
                "at most the number of A_s that hold (a seed certifies only a positive latent contrast, and a seed with "
                "a missing loss certifies nothing, whatever made it diverge); then the count reaches k with probability "
-               "at most b_n(k) = 2^-n sum_{r >= k} C(n, r) (`sign_tail`; p38's completion lifting and binomial "
-               "domination)."),
+               "at most b_n(k) = 2^-n sum_{r >= k} C(n, r) (`sign_tail`; a missing seed counts as not "
+               "certifying, and the count is dominated by a binomial)."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n k : ℕ) (A : Fin n → Set Ω) (count : Ω → ℕ),
@@ -156,7 +156,8 @@ PROJECTED_FORM = Claim(
     name="projected_form",
     used_by=("`assumptions.GAUSSIAN_GATE_SEEDS` (the statistic whose Hotelling law it states) and `two_cone_level`'s "
              "hypothesis"),
-    statement=("p37 (28)'s statistic in closed form: with Sinv symmetric positive semidefinite and mu' Sinv mu > 0, "
+    statement=("The off-line Hotelling statistic in closed form: with Sinv symmetric positive semidefinite and mu' "
+               "Sinv mu > 0, "
                "inf_t (z - t mu)' Sinv (z - t mu) = z' Sinv z - (mu' Sinv z)^2 / (mu' Sinv mu), the Hotelling form of "
                "z's component off the line through mu."),
     terms=(),
@@ -180,7 +181,7 @@ CERTIFIED_REJECTION_LEVEL = Claim(
                "the true mean M' theta. The gate rejects when for each sign some w and shift s >= the atoms' bound "
                "(c.g <= s g_W, c = M w) give, for c' = c - s e_W and x_s = sign c'.y_s, a positive total and n total^2 "
                "(n - 1) / (n^2 spread) > thr >= q. Composed from `polar_shift`, `certified_distance_formula` and "
-               "`two_cone_level`; the hypothesis is p37 (28)'s statistic's tail (`projected_form`)."),
+               "`two_cone_level`; the hypothesis is the off-line Hotelling statistic's tail (`projected_form`)."),
     terms=(),
     lean_identity=PROBABILITY + """
   (W d n : ℕ) (thr q η v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W) (amp : Fin d)
@@ -265,7 +266,8 @@ SEQUENTIAL_REJECTION_LEVEL = Claim(
              "with G'"),
     statement=("The coded rejection, run at looks k < looks on the first n_k seeds of one seed stream (n_k >= 2, "
                "thresholds thr_k >= q_k), has probability at most alpha of rejecting at some look when at each look "
-               "p37 (28)'s statistic exceeds q_k with probability at most alpha / 2^(k+1) (the hypothesis of "
+               "the off-line Hotelling statistic (`projected_form`) exceeds q_k with probability at most alpha / "
+               "2^(k+1) (the hypothesis of "
                "`certified_rejection_level` at eta = alpha / 2^(k+1)); the looks' events need no independence "
                "(union bound, `spent_level`)."),
     terms=(),

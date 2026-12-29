@@ -1,4 +1,4 @@
-"""The abstract interpreter (task 70): the composition theorem over a graph, the per-kind obligations stated in Lean
+"""The abstract interpreter: the composition theorem over a graph, the per-kind obligations stated in Lean
 (`obligations.py`, each proved), and nondegenerate instances of it.
 
 Lean: statements in `formal/TensorEngine/Generated/AbsInt.lean` (each proved obligation reads `AbsInt.obl_<id>`,

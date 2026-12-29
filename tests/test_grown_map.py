@@ -1,4 +1,4 @@
-"""Grown-map operator decisions (P44): each use's `Derivation.grown_operators` reading (() certified, stated premises,
+"""Grown-map operator decisions: each use's `Derivation.grown_operators` reading (() certified, stated premises,
 None refuted), checked against executed steps (`EngineOptimizer`) where the engine reads the executed rule."""
 import math
 import sys

@@ -1,4 +1,4 @@
-/- P51 §2.2 Lemma 3: the Gram form of a projected Gaussian table `P E` concentrates on all `c` at once
+/- Gram concentration: the Gram form of a projected Gaussian table `P E` concentrates on all `c` at once
    (χ² tails per point, union over a ¼-net of 9^r points, `quad_le_of_net`), plus the transposed Gram bound and
    openness of the bad set in (P, E). -/
 import Mathlib.Analysis.SpecialFunctions.Sqrt
@@ -55,7 +55,7 @@ private lemma sq_add_sub (x y : Fin r → ℝ) :
 
 variable {Mq}
 
-/-- Deterministic ¼-net reduction for a symmetric quadratic form (P51 §2.2). -/
+/-- Deterministic ¼-net reduction for a symmetric quadratic form. -/
 theorem quad_le_of_net (hM : ∀ i j, Mq i j = Mq j i) {τ : ℝ}
     (N : Finset (Fin r → ℝ)) (hN1 : ∀ a ∈ N, ∑ l, a l ^ 2 ≤ 1)
     (hcov : ∀ c : Fin r → ℝ, ∑ l, c l ^ 2 ≤ 1 → ∃ a ∈ N, ∑ l, (c l - a l) ^ 2 ≤ (1/4) ^ 2)
@@ -385,7 +385,7 @@ theorem chi_band {D : ℕ} (P : Fin d → Fin d → ℝ) (hPt : ∀ i j, P i j =
       ≤ ENNReal.ofReal (2 * Real.exp (-u)) :=
   point_tail (fun c hc => point_chi hPt hPP htr hu c hc) a
 
-/-- Lemma 3 (P51 §2.2): for a rank-`D` orthogonal projection `P` and a Gaussian table `E`, all `c` at once
+/-- Gram concentration: for a rank-`D` orthogonal projection `P` and a Gaussian table `E`, all `c` at once
 satisfy `|‖P E c‖² - D‖c‖²| ≤ (4√(Du) + 4u)‖c‖²` outside probability `2·9^r e^{-u}`. -/
 theorem gram_tail {D : ℕ} (P : Fin d → Fin d → ℝ) (hPt : ∀ i j, P i j = P j i)
     (hPP : ∀ i j, ∑ k, P i k * P k j = P i j) (htr : ∑ i, P i i = D) {u : ℝ} (hu : 0 ≤ u) :

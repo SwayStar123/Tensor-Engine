@@ -1,9 +1,8 @@
 /- Exact mean-square memory of the executed erasing delta-rule scan with isotropic unit keys and random gates
-   (gpt-6-pro p26, Lemma 3 second moment and Thm 4, with gates): one step maps E‖S‖_F² to
-   a² (1 − (2 E[β] r² − E[β²] r⁴)/n) E‖S‖_F² + m E[β²] r² ν², which is `DeltaRule.predict`'s
-   `sigma_t = E[α²] ψ sigma_(t−1) + E[β²] k² v²` (`erasure_predict_sigma`), and the step's mean is predict's carry
-   `E[α] φ` (`erase_step_mean`). Isotropy E[u uᵀ] = I/n of the unit key directions is a hypothesis: the witness
-   (`ErasureWitness`) uses one isotropic law, uniform on {e₀, e₁}; the uniform sphere is not formalised here. -/
+   (with gates): one step maps E‖S‖_F² to a² (1 − (2 E[β] r² − E[β²] r⁴)/n) E‖S‖_F² + m E[β²] r² ν², which is
+   `DeltaRule.predict`'s `sigma_t = E[α²] ψ sigma_(t−1) + E[β²] k² v²` (`erasure_predict_sigma`), and the step's mean is
+   predict's carry `E[α] φ` (`erase_step_mean`). Isotropy E[u uᵀ] = I/n of the unit key directions is a hypothesis: the
+   witness (`ErasureWitness`) uses one isotropic law, uniform on {e₀, e₁}; the uniform sphere is not formalised here. -/
 import Mathlib.Probability.Independence.Integration
 import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.Algebra.Ring.GeomSum
@@ -24,7 +23,7 @@ lemma abs_le_one_of_unit {n : ℕ} {u : Fin n → ℝ} (hu : ∑ i, u i ^ 2 = 1)
 
 variable {Ω : Type*} [mΩ : MeasurableSpace Ω] {P : Measure Ω}
 
-/-- Lemma 3's second moment from isotropy: for a.e. unit-bounded `u` with `E[u_a u_b] = δ_ab / n` and
+/-- The key's second moment from isotropy: for a.e. unit-bounded `u` with `E[u_a u_b] = δ_ab / n` and
     square-integrable `Z`, the pairwise products `Z_a Z_b` independent of `u_a u_b`, `E (uᵀZ)² = E‖Z‖² / n`. -/
 theorem iso_quad {n : ℕ} {Z u : Fin n → Ω → ℝ}
     (hind : ∀ a b, IndepFun (fun ω => Z a ω * Z b ω) (fun ω => u a ω * u b ω) P)
@@ -191,7 +190,7 @@ lemma state_good [IsProbabilityMeasure P] (hU : ∀ p, Measurable (U p))
         (((hBtop p).mul_const _).neg.fun_mul hsum).add (((hBtop p).mul_const _).fun_mul (hV2 p j))
       exact ((hAtop p i).fun_mul (ih i j).2).add ((key_top hU hunit p i).fun_mul hin)
 
-/-- **p26 Thm 4 with random gates, one step.** The executed erasing scan with keys `r U_p` (`‖U_p‖ = 1` a.e.,
+/-- **Erasure memory with random gates, one step.** The executed erasing scan with keys `r U_p` (`‖U_p‖ = 1` a.e.,
     `E[U_p U_pᵀ] = I/n`), essentially bounded betas `B_p` (`E B = μ`, `E B² = μ₂`) and channel decays `A_p`
     (`E A_{p,i}² = a²` for every channel), centred values (`E V_j² = ν²`), all inputs of all positions mutually
     independent: `E‖S_{p+1}‖_F² = a² (1 − (2μ r² − μ₂ r⁴)/n) E‖S_p‖_F² + m μ₂ r² ν²`. -/
@@ -323,7 +322,7 @@ theorem erasure_step_energy [IsProbabilityMeasure P] (hU : ∀ p, Measurable (U 
     ← Finset.mul_sum, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   ring
 
-/-- **p26 Thm 4 with random gates, closed form** (same hypotheses as `erasure_step_energy`):
+/-- **Erasure memory with random gates, closed form** (same hypotheses as `erasure_step_energy`):
     `E‖S_s‖_F² = ρ^s ‖S0‖_F² + m μ₂ r² ν² Σ_{l<s} ρ^l`, `ρ = a² (1 − (2μ r² − μ₂ r⁴)/n)`. With `V = 0`, `A = 1`,
     `B = β` it is the propagation `E‖P_s S0‖_F² = (1 − θ(2−θ)/n)^s ‖S0‖_F²`, `θ = β r²`. -/
 theorem erasure_state_energy [IsProbabilityMeasure P] (hU : ∀ p, Measurable (U p)) (hV : ∀ p, Measurable (V p))

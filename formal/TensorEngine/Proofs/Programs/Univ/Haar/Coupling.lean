@@ -1,4 +1,4 @@
-/- The Gaussian-Haar coupling of one matrix (task 41). The K inputs X, followed by the standard basis (`fam`), are
+/- The Gaussian-Haar coupling of one matrix. The K inputs X, followed by the standard basis (`fam`), are
    orthonormalised into an orthonormal-or-zero basis u (`adapted`) whose first K vectors span the inputs. For a matrix
    A, Gram-Schmidt of the images A u_j (`gsImages`, ĝ) gives the coupled matrix `couple A X = Σ_j ĝ_j u_jᵀ`:
    * `couple_mul`: equivariant under left multiplication by an orthogonal U;

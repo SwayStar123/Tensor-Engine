@@ -14,7 +14,7 @@ open Limits (PseudoLipschitz)
 variable {M d K : ℕ} (P : ScalarProgram M d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
 variable {c₀ : Fin d → ℝ}
 
-/-- P73 Thm 1.1(iii), [TP4b:1219-1239], for deterministic inputs approaching their limit at any speed. -/
+/-- Complete convergence [TP4b:1219-1239] for deterministic inputs approaching their limit at any speed. -/
 theorem nexort_deterministic (hf : PseudoLipschitz f L p) {s : ℕ → Fin d → ℝ}
     (hs : Tendsto s atTop (𝓝 c₀)) :
     CvI InvSqRate (fun n => matsLaw M n) (fun n W => P.avg f (s n) n W) (P.ketAvg f c₀) := by
@@ -29,7 +29,7 @@ section WidthLaws
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
   {W : ∀ n, Ω n → Idx M n → ℝ} {θ : ∀ n, Ω n → Fin d → ℝ}
 
-/-- P73 Thm 1.1(i), estimate (26), [TP4b:1219-1239], controls empirical moments under tight inputs. -/
+/-- The grid estimate (`rowMoment_cube`), [TP4b:1219-1239], controls empirical moments under tight inputs. -/
 theorem nexort_tight_moments (hW : ∀ n, MeasurePreserving (W n) (μ n) (matsLaw M n))
     (hθ : Tight μ (fun n ω => ‖θ n ω‖)) (K q : ℕ) :
     Tight μ (fun n ω => Outer.momA q (P.rows K (θ n ω) n (W n ω))) := by
@@ -109,14 +109,14 @@ private lemma primitive_avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ�
     |P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀|})) at ht
   simpa only [mass] using ht
 
-/-- P73 Thm 1.1(i) for the supplied Gaussian vectors and matrices. -/
+/-- Convergence in probability for the supplied Gaussian vectors and matrices. -/
 theorem nexort_in_probability (hf : PseudoLipschitz f L p)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
     (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (c₀ a)) :
     CvP μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) :=
   primitive_avg_cvI P hf rateIdeal_probRate hX hθ
 
-/-- P73 Thm 1.1(iii) preserves complete convergence at every fixed tolerance. -/
+/-- The master theorem preserves complete convergence at every fixed tolerance. -/
 theorem nexort_complete (hf : PseudoLipschitz f L p)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
     (hθ : ∀ a, CvI SummableRate μ (fun n ω => θ n ω a) (c₀ a)) :
@@ -164,7 +164,7 @@ theorem encoded_ae (K : ℕ) (hW : ∀ n, MeasurePreserving (W n) ν (matsLaw M 
 
 end GivenSpace
 
-/-- P73 Thm 1.1(ii) on the original Setup 2.6.3 space, including empty primitive families. -/
+/-- Almost sure convergence on the original Setup 2.6.3 space, including empty primitive families. -/
 theorem nexort_ae_readout {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)
     {S : Type*} [MeasurableSpace S] {ν : Measure S}
     {X : ∀ n, S → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) ν (primitiveLaw M V n))
@@ -189,7 +189,7 @@ theorem nexort_ae_readout {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)
   exact congrArg (fun R : Fin n → Fin (K + K) → ℝ => (∑ i, f (R i)) / n)
     (rows_of_completion P (hmatch n (ω, z)) K (θ n ω))
 
-/-- P73 Thm 1.1(iii) transports complete inputs along any recoupling of their full one-width draws. -/
+/-- The master theorem transports complete inputs along any recoupling of their full one-width draws. -/
 theorem nexort_ae_every_coupling {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)
     {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     {X : ∀ n, Ω n → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))

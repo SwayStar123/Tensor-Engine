@@ -26,7 +26,7 @@ r_split = (|Sa_1 + Sb_1| / |Sc_1|)^2. Below r* the curve's premise (F, Sc flat) 
 whether it does (`terms`).
 
 The engine refuses its setup above ratio 1 along width_outer alone (`coord_check_axes.refusals`: merge.proj's init
-envelope moves its branches apart, #448), so `terms` runs only at ratio 1 and `compare` finds no engine records past it;
+envelope moves its branches apart), so `terms` runs only at ratio 1 and `compare` finds no engine records past it;
 `predict` reads ratio 1 only.
 
 |F| grows sublinearly in lr t at ratio 1 (x4 steps: x1.7), so the run below was chosen from ratio-1 decompositions.

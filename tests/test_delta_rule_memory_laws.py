@@ -192,7 +192,7 @@ def overlap_sq(x):
 
 
 def read_scale(mu):
-    """P52's averaged read: E (u^T o)^2 = beta^2 sigma_q^2 sigma_k^2 sigma_v^2 n mu."""
+    """The averaged read: E (u^T o)^2 = beta^2 sigma_q^2 sigma_k^2 sigma_v^2 n mu."""
     return BETA ** 2 * math.prod(s ** 2 for s in SIGMAS) * N_KEY * mu
 
 
@@ -216,7 +216,7 @@ def test_g_vocabulary_model_mean_read_scale():
 
 
 def test_h_crossover_bound_and_overlap_sandwich():
-    """On the shipped scan: mu lies in P52's [1/5, 2] x max{H2, H1^2 (m + 1/d)} (d >= 9), the interval excludes both
+    """On the shipped scan: mu lies in [1/5, 2] x max{H2, H1^2 (m + 1/d)} (d >= 9), the interval excludes both
     the CLT reading mu = H2 and the coherent reading H1^2 here, and mu = H2 + f (H1^2 - H2) at the measured f."""
     d, r, tau, T, B = 16, 3, 1.0, 40, 400000
     gen = torch.Generator().manual_seed(6)
@@ -275,7 +275,7 @@ def drawn(dk, r, theta, gen, isotropic, draws=DRAWS):
 @pytest.mark.parametrize("theta", [1.0, 0.6])
 @pytest.mark.parametrize("dk", [16, 64])
 def test_i_fixed_rank_keys_hold_the_rank_law_at_every_dk(dk, theta, seed):
-    """P54 Thm 10: centred i.i.d. keys of second-moment rank r hold E||R_T||^2 -> r / h whatever dk. Keys isotropic on
+    """Centred i.i.d. keys of second-moment rank r hold E||R_T||^2 -> r / h whatever dk. Keys isotropic on
     a random r-dim span follow (26) exactly; keys mapped from a fixed-size Gaussian input by a Gaussian map (a key
     projection of a fixed-size input) lie in [(r / h)(1 - E(1 - h lam_-)^T), r / h] (25)."""
     gen = torch.Generator().manual_seed(100 * seed + dk)

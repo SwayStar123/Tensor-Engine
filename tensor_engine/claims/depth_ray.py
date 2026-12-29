@@ -1,4 +1,4 @@
-"""Joint width-depth limit along the depth ray (task 45): the engine's depth exponents, the alpha = 1 SGD stability and
+"""Joint width-depth limit along the depth ray: the engine's depth exponents, the alpha = 1 SGD stability and
 lower bounds on the executed single-matrix pre-norm stack, the depth-coherence predicate, the init stream's scale and its
 joint limit, the init backward signal, the trained two-matrix MLP stack under AdamW and the normalised (nGPT) stream.
 
@@ -471,8 +471,8 @@ NGPT_MLP_TRANSPORT = Claim(
 
 NGPT_TRANSPORT_LOCAL = Claim(
     name="ngpt_transport_local",
-    used_by=("a special case of NORMALIZED_STREAM_TRANSPORT (its `special_cases`): the transport bound at alpha = 1 (p27 "
-             "Thm 8, deterministic core) on the executed `ngptStream`, conditional on the realised average of K_l Λ_l "
+    used_by=("a special case of NORMALIZED_STREAM_TRANSPORT (its `special_cases`): the transport bound at alpha = 1 "
+             "(its deterministic core) on the executed `ngptStream`, conditional on the realised average of K_l Λ_l "
              "being O(1), the assumption's own average clause; step init and lr L^-1, so |factor·step| <= A/L with A "
              "growing with the number of Adam steps"),
     statement=("For the executed normalised stream with |factor·step_l| <= A/L, L >= 32A, stream eps in [0, 1/4], "
@@ -480,7 +480,7 @@ NGPT_TRANSPORT_LOCAL = Claim(
                "ms <= 1, ms + eps >= 1 - d0, d0 + 4A/L <= 1/8: the distance of two streams grows from block j to m by at "
                "most exp(4(d0 + 4A/L) + (A/L) sum_(j<=k<m) (17 + K_k Λ_k)), Λ_k = min(1/√eps_B, 2/max(r(F x_k), r(F y_k))) "
                "the branch normaliser's local constant at the realised states, r = √(ms + eps_B). Free of width and depth "
-               "given the realised average of K_k Λ_k is O(1): that average (p27 (5.2)) is probabilistic and open here. "
+               "given the realised average of K_k Λ_k is O(1): that average is probabilistic and open here. "
                "No lower bound on the raw branch RMS is assumed; the global floor Λ <= 1/√eps_B is a corollary, vacuous "
                "at eps_B = 1e-12."),
     terms=(),

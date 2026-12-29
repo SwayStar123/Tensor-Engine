@@ -2,7 +2,6 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/BatchLimit.lean`; proofs in
 `formal/TensorEngine/Proofs/BatchLimit.lean` (lemmas under `formal/TensorEngine/Proofs/BatchLimit/`).
-Formalization round 4.
 
 The network is the MLP of `netsor_mlp_t_steps`, x -> <v, act(W act(U x)/sqrt(n))>_n (readout multiplier 1/n), now
 trained by T SGD steps on the MEAN gradient of a batch of B inputs (any Gram matrix, repeated inputs allowed), with the

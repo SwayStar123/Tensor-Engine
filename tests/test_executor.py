@@ -427,8 +427,8 @@ def _tied_logits_ms(graph, deriv, rules, shape, unit, seeds=_INITS_RMS, seq=16):
     return ms, model
 
 
-# how far the CLT reading alone misses at d >= vocab: master's band, measured, not derived (the engine's own term
-# there is 0.40-3.0 of the CLT mean square at these shapes, at most d / vocab of it, so no sqrt(2) - 1 follows)
+# how far the CLT reading alone misses at d >= vocab: the band accepted before, measured, not derived (the engine's own
+# term there is 0.40-3.0 of the CLT mean square at these shapes, at most d / vocab of it, so no sqrt(2) - 1 follows)
 OWN_TERM_MISS = 0.3
 
 
@@ -499,7 +499,7 @@ def test_a_tied_head_s_unit_constant_is_its_base_shape_s_and_its_multiplier_carr
 def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_carry():
     """The base-shape pass holds only the axes the head's derived multiplier carries (here the width): at depth 4 the
     constant differs from the base's, so the logits still start at RMS 1 where the stream is deeper, less the final
-    norm's spread on the own logit (O(1/n)): above master's edge 0.95 (not derived: `_own_row_approx` is no floor),
+    norm's spread on the own logit (O(1/n)): above the earlier edge 0.95 (not derived: `_own_row_approx` is no floor),
     and within the sampling band of `_own_row_approx`, a separate check."""
     from tensor_engine import UnitInit
     from tensor_engine.model_zoo.models import deep_transformer

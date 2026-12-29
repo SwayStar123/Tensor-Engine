@@ -1,4 +1,4 @@
-/- Exact second moment of a shared-matrix bilinear readout at init (gpt-6-pro p33 Theorem 3). With W the engine's iid
+/- Exact second moment of a shared-matrix bilinear readout at init. With W the engine's iid
    init array (`Limits.weightLaw m n`, scaled by the executed `Ops.linear` factor 1/√n) and u, v ~ N(0, I_n) independent
    of it, F = (1/√m) Σ_i (Wu)_i (Wv)_i has E F = 0 and E F² = 1 + (m+1)/n (`shared_second_moment`), whereas two
    independent matrices give E F² = 1 (`fresh_second_moment`): the shared matrix adds the cross-row covariance 1/n

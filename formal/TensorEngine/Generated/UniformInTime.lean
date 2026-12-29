@@ -11,7 +11,7 @@ open TensorEngine.UniformInTime.Tanh
 namespace TensorEngine
 
 /-- μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. Small-target basin (0 < η ≤ 1/784, |y| ≤ 2⁻⁷⁹): the executed output converges to the repo's fixed-time limit uniformly over all steps t, in probability over the Gaussian init.
-    Used by: solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration factors (§6). -/
+    Used by: solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the reading can fail at log n steps (tanh(12288 s) at lr 1, whose limit sits on an unstable fixed point; unverified); not sde's duration factors, which come from the noise-dominated SDE regime. -/
 def uniform_in_time_identity : Prop :=
   ∀ η y : ℝ, 0 < η → η ≤ 1 / 784 → |y| ≤ (2 ^ 79 : ℝ)⁻¹ →
     ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
@@ -19,7 +19,7 @@ def uniform_in_time_identity : Prop :=
         fixedLimit η y t|}) atTop (nhds 0)
 
 /-- μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. Order-one targets (|y| ≤ 1, 0 < η ≤ 2⁻⁹⁶⁰): the executed output converges to the repo's fixed-time limit uniformly over all steps t, in probability over the Gaussian init.
-    Used by: solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration factors (§6). -/
+    Used by: solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the reading can fail at log n steps (tanh(12288 s) at lr 1, whose limit sits on an unstable fixed point; unverified); not sde's duration factors, which come from the noise-dominated SDE regime. -/
 def uniform_in_time_order_one_identity : Prop :=
   ∀ η y : ℝ, 0 < η → η ≤ (2 ^ 960 : ℝ)⁻¹ → |y| ≤ 1 →
     ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤

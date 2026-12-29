@@ -1,6 +1,6 @@
 # Width and the butterfly — preregistration, 2026-10-29
 
-Written and committed before any run of `experiments/width_butterfly.py` (task 17 part 3). All outcomes are reported.
+Written and committed before any run of `experiments/width_butterfly.py`. All outcomes are reported.
 
 **Theory being tested.** Two runs a, b sharing init and data, differing only in rounding (precision or reduction
 order). If both converge, at fixed step t, to the same limit conditional on the shared init's fixed-dimensional random

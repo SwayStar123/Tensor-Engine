@@ -1,4 +1,4 @@
-"""The per-kind soundness obligations of the abstract interpreter stated in Lean (task 70): for each primitive kind
+"""The per-kind soundness obligations of the abstract interpreter stated in Lean: for each primitive kind
 and precondition, the transfer of the kind's generated rule is locally sound (`AbsInt.KindSound`, init;
 `StepKindSound`, t steps). Every one is stated in Lean (its precondition `pre` in `AbsInt/Pre/<module>.lean`) and
 proved (`proved_by`, a claim of area AbsInt, `absint.py`); the open ones are prose in `tools/absint_queue.py`.

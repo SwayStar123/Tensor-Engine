@@ -1,5 +1,6 @@
-/- P484 §12.1: scalar maps continuous on a neighbourhood of the closure of their population inputs share a continuity
-modulus over the Dyck region, and a forward schedule started small ends small. -/
+/- Local inputs of the bounded-size rate: with bounded population scalars the map centres are
+compact, local θ-jets give jet boxes of every small common radius, scalar maps continuous at the centres (`MapsCont`)
+share a continuity modulus over the Dyck region, and a forward schedule started small ends small. -/
 import TensorEngine.Proofs.DyckTracking.FbWitness
 
 open Filter Finset Metric
@@ -20,25 +21,11 @@ def MapsCont (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop :=
 omit [Fintype C] [Nonempty C] in
 /-- A polynomially Lipschitz map is continuous, so such maps satisfy the hypothesis at any centres. -/
 lemma PolyMaps.mapsCont (hp : PolyMaps U) (K : ℕ) (R : WithTop ℝ) : MapsCont U K R := fun ℓ Φ hs x _ => by
-  obtain ⟨A, e, hA, -, hl⟩ := hp ℓ Φ hs
-  refine Metric.continuousAt_iff.2 fun ε hε => ?_
-  set c : ℝ := A * (2 + 2 * ‖x‖) ^ e + 1 with hc
-  have hc0 : 0 < c := by positivity
-  refine ⟨min 1 (ε / c), lt_min one_pos (by positivity), fun y hy => ?_⟩
-  rw [dist_eq_norm] at hy
-  rw [Real.dist_eq]
-  have h1 : ‖y - x‖ ≤ 1 := (lt_min_iff.1 hy).1.le
-  have hn : ‖y‖ ≤ ‖x‖ + 1 := (norm_le_norm_add_norm_sub' y x).trans (by linarith)
-  have hA' : A * (1 + ‖y‖ + ‖x‖) ^ e ≤ c := by
-    have : A * (1 + ‖y‖ + ‖x‖) ^ e ≤ A * (2 + 2 * ‖x‖) ^ e :=
-      mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith) _) hA
-    linarith
-  calc |Φ y - Φ x| ≤ A * (1 + ‖y‖ + ‖x‖) ^ e * ‖y - x‖ := hl y x
-    _ ≤ c * ‖y - x‖ := mul_le_mul_of_nonneg_right hA' (norm_nonneg _)
-    _ < ε := by
-        have := (lt_min_iff.1 hy).2
-        rw [lt_div_iff₀ hc0] at this
-        linarith
+  obtain ⟨A, e, -, -, hl⟩ := hp ℓ Φ hs
+  have hc : Continuous fun y => A * (1 + ‖y‖ + ‖x‖) ^ e * ‖y - x‖ := by fun_prop
+  refine tendsto_iff_norm_sub_tendsto_zero.mpr (squeeze_zero (fun _ => norm_nonneg _)
+    (fun y => (Real.norm_eq_abs _).trans_le (hl y x)) ?_)
+  simpa using hc.tendsto x
 
 /-- The centres are compact when the population scalars are bounded over the region. -/
 lemma mapCentres_compact (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)

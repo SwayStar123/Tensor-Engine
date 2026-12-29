@@ -1,4 +1,4 @@
-/- Init-transport item 1 (moving frame) of `docs/research/normalized_stream.md` on an equivariant block model: if
+/- The moving-frame step of the init transport (`NORMALIZED_STREAM_TRANSPORT`) on an equivariant block model: if
    the weight law is invariant under `O(E)` and the block map, a map J (not required to be its derivative) and the
    frame rotation are `O(E)`-equivariant, the moving-frame maps are i.i.d. with a reflection-invariant law, so Doob
    over intervals holds for the transports. -/

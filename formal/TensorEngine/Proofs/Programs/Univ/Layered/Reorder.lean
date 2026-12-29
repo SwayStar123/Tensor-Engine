@@ -1,4 +1,4 @@
-/- Layered programs can be sorted by matrix (task 41): the stable sort of the instructions of a layered program by their
+/- Layered programs can be sorted by matrix: the stable sort of the instructions of a layered program by their
    matrix is a layered program sorted by matrix (the hypothesis `hmono` of `univ_prefix`) whose G-vars are those
    of the original program, permuted (`gvarsR_sort`). Under Gaussian entries the master theorem then gives the same limit
    up to the permutation (`integral_sort`), without Cholesky bookkeeping: the two test averages are equal at every width.

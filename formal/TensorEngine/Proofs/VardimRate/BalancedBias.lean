@@ -43,7 +43,7 @@ theorem extend_profiles_at_minima {n : ℕ → C → ℕ} {ρ : C → ℝ}
     · simp only [a, dif_pos hm, hm.choose_spec]
     · simp only [a, dif_neg hm]
 
-/-- Compactness tests uniformity on subsequences with increasing minima and a positive ratio limit (P72 R1). -/
+/-- Compactness tests uniformity on subsequences with increasing minima and a positive ratio limit. -/
 theorem uniform_of_balanced_subsequences {R : ℝ} (hR : 1 ≤ R) (g : (C → ℕ) → ℝ)
     (h : ∀ (n : ℕ → C → ℕ) (ρ : C → ℝ), (∀ j, Balanced (n j) R (minDim (n j))) →
       StrictMono (fun j => minDim (n j)) → (∀ c, 0 < ρ c) →
@@ -77,8 +77,8 @@ variable [DecidableEq C] (S : Spec C) {T p pf : ℕ} {L Lf R : ℝ} {f : (Fin (T
 
 open ProgramsModes
 
-/-- The L¹ clause of P71 Theorem 1 controls the signed finite-width means of a class average along the extracted
-    profiles. -/
+/-- The L¹ clause of the class-average power means (`classAverage_powerMeans`) controls the signed finite-width means
+    of a class average along the extracted profiles. -/
 theorem feedback_mean_tendsto_at_minima (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) {n : ℕ → C → ℕ} {ρ : C → ℝ} (hN : StrictMono fun j => minDim (n j))
     (hρ : ∀ c, 0 < ρ c) (hr : Tendsto (fun j => minimumRatios (n j)) atTop (𝓝 ρ)) :
@@ -109,8 +109,8 @@ theorem feedback_mean_tendsto_at_minima (P : FeedbackPLProgram S T L p) (hf : Li
   exact (hmean.comp hN.tendsto_atTop).congr fun j =>
     congrArg (fun b : C → ℕ => ∫ W, classAverage S T c b f W ∂law S b) (ha j)
 
-/-- P72 R1 for feedback programs: a qualitative onset for the bias, uniform even at ratios where a regression rank
-    changes. -/
+/-- Moving-limit tracking for feedback programs: a qualitative onset for the bias, uniform even at ratios where a
+    regression rank changes. -/
 theorem feedback_balanced_mean_bias (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (hR : 1 ≤ R) (c : C) {ε : ℝ} (hε : 0 < ε) :
     ∃ N₀ : ℕ, ∀ n : C → ℕ, Balanced n R (minDim n) → N₀ ≤ minDim n →

@@ -6,7 +6,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
 
-/-- P74 Lem 4.4, attach a second realization conditionally on the common observed array. -/
+/-- Attach a second realization conditionally on the common observed array. -/
 theorem couple_over_image {A B T : Type*} [MeasurableSpace A] [MeasurableSpace B]
     [MeasurableSpace T] [StandardBorelSpace B] [Nonempty B] [StandardBorelSpace T]
     (μ : Measure A) (ν : Measure B) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]

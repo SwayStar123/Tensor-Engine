@@ -1,4 +1,4 @@
-"""Break-it regressions for the TP limit's normaliser tail (`norm._tail_guard`, `Primitive.vanishing_order`).
+"""Regressions for the TP limit's normaliser tail (`norm._tail_guard`, `Primitive.vanishing_order`).
 
 Each case is a normaliser over a fixed statistic of 8 entries whose input vanishes with order <= 4 (measured on the
 executed model: P(||x|| <= rho) ~ rho^k, `order`) behind a producer that is not the delta rule

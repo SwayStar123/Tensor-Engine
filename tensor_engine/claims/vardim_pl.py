@@ -77,14 +77,15 @@ UNIFORM_MOMENTS_PL = Claim(
     name="uniform_moments_pl",
     used_by=_USED,
     statement=(
-        "p7c Theorem 1 on the shipped evaluator, for vector-only, moment-free programs with no initial arrays (the "
+        "On the shipped evaluator, for vector-only, moment-free programs with no initial arrays (the "
         "first input is the constant f0 1); empirical class-averaged moments, natural q: if the nonlinearities satisfy "
-        "p7c (1.1), |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such as SiLU(a) b allowed), "
+        "the pseudo-Lipschitz bound |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such as "
+        "SiLU(a) b allowed), "
         "with arbitrary matrix reuse and transposes, there are constants M k q such that at every width profile with "
         "class sizes in [nu, R nu] (nu >= 1, R >= 1) every instruction's empirical moment (1/n) sum_i |h_i^k|^q is "
         "integrable with mean <= M k q, for every order q. M does not depend on the widths. Proof: "
         "uniform_moments_feedback for the normalised program (psi = 0, phi = sigma phi(0, .)), which executes alike. "
-        "Per-coordinate bounds E|h_i^k|^q (p7c 1.5), real q and moment feedback are uniform_moments_feedback's. "
+        "Per-coordinate bounds E|h_i^k|^q, real q and moment feedback are uniform_moments_feedback's. "
         "NOT covered: initial arrays."),
     terms=(),
     lean_identity="""
@@ -129,7 +130,7 @@ LIPSCHITZ_PROGRAM_MOMENTS = Claim(
     name="lipschitz_program_moments",
     used_by=_USED,
     statement=(
-        "p7c (3.4)-(3.5) on the shipped evaluator with moment feedback: for a program whose inputs are l1-Lipschitz "
+        "On the shipped evaluator with moment feedback: for a program whose inputs are l1-Lipschitz "
         "with constant L in the history row and Lm in the moments, and whose moment maps are jointly l1-Lipschitz "
         "with constant Lm, biases |f(0, 0)| <= B, at class sizes in [nu, R nu] and J >= max(1, #matrices), every "
         "coordinate satisfies ||h_i^k||_(L^2a) <= lipMoment(R, J, B, a, k) (1 + max(L, sqrt R Lm))^k, the constant "
@@ -160,7 +161,7 @@ CLIPPING_DEFECT = Claim(
         "included; same seed), K >= 1, satisfies E e_k^2 <= clipErr K^(2(k+1)p) / K^(2 beta) for every integer beta, "
         "where clipErr uses only the empirical-moment bounds Mo j r of vectors j < k and the absolute-moment bounds "
         "Ms b r of scalars b < k (at order 4(p+1+beta)), never instruction k's own output nor regression "
-        "coefficients (p7b's no-moments obstruction)."),
+        "coefficients (which need not have moments)."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L : ℝ} {p : ℕ},
@@ -181,7 +182,7 @@ ADAPTIVE_CLIPPING = Claim(
     name="adaptive_clipping_closes_moments",
     used_by=_USED,
     statement=(
-        "p7c (5.13)-(5.17), abstract: if for every K >= 1 approximants z_K of a random vector y have "
+        "Abstract: if for every K >= 1 approximants z_K of a random vector y have "
         "E avg |z_K|^(4q) <= C1 K^(4qP) and E avg (y - z_K)^2 <= C2 / K^(2a(q+1)) with P <= a, then "
         "E avg |y|^q <= 1 + 2^(4q) C1 + (4q/3) C2 (K = t^(1/2a), Markov, layer cake). The clipped moments may grow "
         "polynomially in K as long as the root-moment exponent P does not grow with q."),
@@ -205,7 +206,7 @@ EVENT_POINCARE = Claim(
     name="event_poincare_moments",
     used_by=_USED,
     statement=(
-        "p7c (2.10)/(3.15) on the seed law: a statistic f that is D-Lipschitz in the raw Gaussian entries on the "
+        "On the seed law: a statistic f that is D-Lipschitz in the raw Gaussian entries on the "
         "shipped operator event S at K_* (J >= max(1, #matrices), class sizes in [nu, R nu]) satisfies "
         "||1_S (f - E[f | S])||_(L^2r) <= (r + sqrt 2) D. Via Mathlib's map_pi_eq_stdGaussian, the restricted-event "
         "Poincare moment bound and P(S) >= 1/2; f need not be measurable or Lipschitz off S."),
@@ -256,7 +257,7 @@ NETSOR_MASTER_VARDIM_REAL_PL = Claim(
              "LimitModel from base sizes rho = (sqrt 2, 1) on SwiGLU/GEGLU-type graphs with W^T reuse, checked against "
              "this claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it"),
     statement=(
-        "p7c Theorem 9.1-9.2 on the shipped evaluator: for a moment-free engine program (VardimReal.execute) whose "
+        "On the shipped evaluator: for a moment-free engine program (VardimReal.execute) whose "
         "nonlinearities are pseudo-Lipschitz, |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such "
         "as SiLU(a) b and GELU(a) b allowed, arbitrary matrix reuse and transposes), and a test psi pseudo-Lipschitz "
         "of any degree pPsi (the energy x^2, cross moments x_j x_l, polynomials), every width sequence with "
@@ -292,7 +293,7 @@ VARDIM_PL_LAW_STABILITY = Claim(
     name="vardim_pl_law_stability",
     used_by=_USED,
     statement=(
-        "p7 Theorem vardim_pl_law_stability: along ratios rho_j -> rho (all positive), nonlinearities phi_j -> phi "
+        "Along ratios rho_j -> rho (all positive), nonlinearities phi_j -> phi "
         "pointwise (sigma_k phi_j,k(0, u) -> sigma_k phi_k(0, u)) with common pseudo-Lipschitz constants (L, p) and "
         "tests psi_j -> psi pointwise with common constants (L_psi, p_psi), the real-ratio limits converge: E "
         "psi_j(Z_(rho_j) of S with phi_j) -> E psi(Z_rho of S). Through the Gaussian covariance square roots, the "
@@ -316,7 +317,7 @@ TRUNCATION_L1 = Claim(
     name="truncation_l1",
     used_by=_USED,
     statement=(
-        "p7c Lemma 7.3 / p7 execution_clip_l1 on the shipped evaluator: for a pseudo-Lipschitz moment-free program "
+        "On the shipped evaluator: for a pseudo-Lipschitz moment-free program "
         "and pseudo-Lipschitz test psi, there is Ctr such that at every width profile with class sizes in [nu, R nu] "
         "and every K >= 1 the class average of psi on the execution and the class average of psi o clip_K on the "
         "K-clipped execution (same seed) differ by an integrable quantity with L1 norm <= Ctr / K, Ctr independent "

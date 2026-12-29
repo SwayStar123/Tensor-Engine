@@ -699,7 +699,8 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
     if generic:
         out.append(Stated(READOUT_COHERENCE_GENERIC, condition + ". No sign argument covers every base constant, so "
                           "it is assumed for generic base constants only; where it vanishes a larger init of W is "
-                          "stable (docs/findings_log.md 2026-10-31).", at=tuple(generic),
+                          "stable (measured: a monotone, non-odd, sign-indefinite activation such as 1 + logsigmoid "
+                          "zeroes it at one constant).", at=tuple(generic),
                           reasons=tuple(f"{name}: {'; '.join(reasons)}" for name, reasons in generic.items())))
     return tuple(out)
 
@@ -769,9 +770,15 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "Every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
-    "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
-    "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
+    "Every draw read by the compiled init program is i.i.d. Gaussian. Every compiled parameter, including "
+    "each deterministic gain, has a nonzero base constant κ. Zero-law biases start at zero by a separate "
+    "mask, not by setting κ to zero. These conditions apply to the whole program (including the projected "
+    "input column and readout), not just the marked rows. The square-program limit concerns complete feature rows at "
+    "multiples of the checked common base, with one example and one position. It does not cover unequal "
+    "total widths or uniform or orthogonal initialization. Condition on "
+    "the data and fixed features, independent of these draws. The guarantee is per example, on the event that "
+    "each projected feature is nonzero (a fixed ReLU can vanish with positive probability). Its width-independent "
+    "norm, one for a lookup, enters the layer's base constant. The "
     "certificate checker then reads through the master theorem the init forward rows and output gradients the "
     "program's class allows (`Netsor.limitOps`; an output gradient where its row tie holds, `gradNode_route_sound`).",
     whole=True,
@@ -883,9 +890,10 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "batch x seq at least), so at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the "
     "engine's pass as such a program is not formalised. A fan ratio growing with width has only the operator-norm "
     "upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or exceed 1 + rho (on paper; "
-    "measured: tests/test_transpose_bounds.py, docs/findings_log.md 2026-11-10). Stated where `backward_scale` does "
-    "not certify its source at one snapshot (Q = its per-step uses), in any order; where it does, only the coefficient "
-    "(`product scale coefficient`). At training gradient scale: `trained random backward independence`.",
+    "measured at width 512: 1 + rho at rho = 2 in order, a tied square use cancelling it to 1/2, "
+    "tests/test_transpose_bounds.py). Stated where `backward_scale` does not certify its source at one snapshot (Q = "
+    "its per-step uses), in any order; where it does, only the coefficient (`product scale coefficient`). At training "
+    "gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich_limit", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
@@ -895,9 +903,9 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
 BACKWARD_CLT_CONSTANT = Stated(
     "backward CLT constant",
     "At init a random linear map's transposed read has mean square exactly k^2 sigma^2 fan-out ms(g), "
-    "not merely within a constant (`Linear.first_step`). Measured, not proved (docs/findings_log.md 2026-11-10): "
-    "the ratio to this CLT value exceeds 1 for the ordered tanh head, and the identity head's chi^2_{m + n - 1} law "
-    "puts it at 1 + rho in the width limit; the exponent-level init reading does not imply equality.",
+    "not merely within a constant (`Linear.first_step`). Measured, not proved (tests/test_transpose_bounds.py): the "
+    "identity head's chi^2_{m + n - 1} law puts the ratio to this CLT value at 1 + rho in the width limit; a tanh "
+    "head's ratio above 1 has no shipped measurement; the exponent-level init reading does not imply equality.",
 )
 
 TARGET_MEAN_INDEPENDENCE = Stated(
@@ -1715,7 +1723,7 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     "its damping, and the numerator keeps a fixed share of it (a coefficient-level `momentum numerator "
     "noncancellation`); a sign or normalised argument is not below a fixed share of its scale (no cancellation to "
     "zero). A normalised step (sphere, update RMS) has an exact total size but needs the same share. Otherwise the "
-    "derived change is an upper bound only (`docs/research/gain_cotangent_nondegeneracy.md`). At step one (G_ij = "
+    "derived change is an upper bound only. At step one (G_ij = "
     "u_i.v_j over the uses, A = E u u^T, B_x = E x^2 v v^T, F the limiting CDF of |G_ij| / rms(G), weighted by x_j^2 / "
     "E x^2) the width-limit entry share 1 - F(0) is positive exactly when tr(A B_x) > 0 (unformalised and not "
     "verified; given rms(G) -> s > 0, E x^2 > 0 and converging moments; uniform over small thresholds in probability, "
@@ -1808,7 +1816,7 @@ ROW_SPACE_SHARE = Stated(
     "per step), and holds about r / s (or more) of a training input, s the directions the inputs span (at most "
     "min(R, fan_in)): all of it once r >= s, the asymptote the rules read (claims.FLAT_UPDATE_ACTION's maximum). Since "
     "s <= min(R, fan_in), r < s means fan_out < s; along an axis growing fan_out from such a base the change rises "
-    "toward the rule by up to sqrt(s / r), which a base tuned there does not see (findings 2026-10-31).",
+    "toward the rule by up to sqrt(s / r), which a base tuned there does not see.",
     rise=_row_space_share)
 
 COPY_TIE_PAIRING = Stated(
@@ -1977,9 +1985,9 @@ ROUTE_MARGIN = Stated(
     "and the step there at its RMS (the lemma on paper that reads it needs its oscillation over the members), "
     "re-selecting a fraction min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (a result on "
     "paper), beta `Assumptions.route_margin_exponent` (default 1: Gaussian scores at init, any N and k for a step of "
-    "oscillation O(r), findings 2026-11-19; an RMS budget alone allows 2/3; after training beta needs a quantitative "
-    "non-collapse certificate, and an analytic non-vanishing contrast can have no power modulus at all, not verified); "
-    "a part common to the members makes sigma over-read.")
+    "oscillation O(r), derived on paper, not formalised; an RMS budget alone allows 2/3; after training beta needs a "
+    "quantitative non-collapse certificate, and an analytic non-vanishing contrast can have no power modulus at all, "
+    "not verified); a part common to the members makes sigma over-read.")
 
 ROUTER_MAXIMALITY = Stated(
     "router's own maximality",
@@ -2072,8 +2080,7 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
     "symmetry or pairwise independence alone does not.")
 
 
-# stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
-# formalization")
+# stated by the softmax and attend primitives
 SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
     "spread attention beyond the sample",
     "K_eff = 1 / sum_k p_k^2 is Theta(keys) supports only the aggregate reading (weights ~1/keys on average). The "
@@ -2088,8 +2095,9 @@ SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
     "simultaneous plain SGD at a fixed rate exponent and fixed T, realizable normalised Grams (PSD, unit diagonal, "
     "rank <= width), losses with |l'(0)| <= 1 and a common Lipschitz constant L on l', and keys ~ width^gamma below a "
     "threshold that falls with T are sufficient for the trained scores to reach their fixed-keys limits (not "
-    "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
-    "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\").",
+    "necessary: identical tokens reach them at any keys), and converged scores need not spread (at the critical "
+    "rate the third update concentrates the last rows: `softmax_score_comparison`, `softmax_concentration`, "
+    "tests/test_spread_attention.py).",
     special_cases=("softmax_uniform_init",))
 # the block softmaxes' spread premises (the pool and feature_softmax primitives): the weight bound every row of the op
 # rests on (`solve._premises_by_rule`), and the derivative's, its conditional reading's (`positivity.READINGS`)
@@ -2501,15 +2509,16 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "the block average (not the minimum) of K_l Lambda_l is at most K, K_l the branch's Lipschitz constant and "
     "Lambda_l <= min(1 / sqrt(eps_b), 2 / sqrt(ms + eps_b)) the local constant of the floored normaliser ending it, ms "
     "the mean square it divides by at the realised states (eps_b > 0; the raw branch RMS is not bounded below at fixed "
-    "width in general, findings log 2026-11-07); and every pre-normalisation sum has RMS at least 1/K. K is free of "
+    "width in general); and every pre-normalisation sum has RMS at least 1/K. K is free of "
     "depth at each fixed width, with high probability over a random initialization and uniformly over a bounded range "
     "of the base learning rate, and grows at most subpolynomially in width. Special case: at alpha = 1 the transport "
     "bound follows from the K_l Lambda_l average clause (`ngpt_transport_local`); that average is open. Risks: over "
     "the whole sphere the bound can fail polynomially in width for activations whose derivative grows polynomially. "
-    "Trained it is refuted as stated (findings 2026-11-18), asymptotically: one Adam step, a specific C^3 activation "
-    "(not every smooth one), a readout and loss fixed before the init, and inputs within O(1/n) of each other give S "
-    ">~ sqrt(n), V >~ n with probability bounded below in n; the width threshold is ~1e190 at the proof's constants, "
-    "the mechanism checked at larger constants in 320-bit arithmetic. The engine enforces none of these restrictions.",
+    "Trained it is refuted as stated (refereed on paper, not formalised), asymptotically: one Adam step, a "
+    "specific C^3 activation (not every smooth one), a readout and loss fixed before the init, and inputs within "
+    "O(1/n) of each other give S >~ sqrt(n), V >~ n with probability bounded below in n; the width threshold is "
+    "~1e190 at the proof's constants, the mechanism checked at larger constants in 320-bit arithmetic. The engine "
+    "enforces none of these restrictions.",
     special_cases=("ngpt_transport_local",))
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
@@ -2826,12 +2835,12 @@ INDEPENDENT_TOKENS = Stated(
 @dataclass(frozen=True)
 class DataLaw:
     """The data's own laws, a structural input of the first-step constants (`step_constants.step_constants`): not derivable
-    from the graph, so stated, and measured by a probe where they matter (as SOAP's spectral decay, todo P2.12).
+    from the graph, so stated, and measured by a probe where they matter (as SOAP's spectral decay).
 
     ``tokens``: the unigram law of the one-hot token inputs, i.i.d. over positions (None: uniform over the vocabulary).
     ``targets``: the law of the targets, drawn independently of the inputs (None: uniform, a *random target*: every use's
     cross-entropy gradient is independent of the others'); a skewed law gives every use the same mean gradient 1/V - pi, whose
-    shared part sums coherently across uses (the table of text laws against the random-target one: docs/findings_log.md).
+    shared part sums coherently across uses (measured: text unigram laws move the gains against the random-target law).
     Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
     law does not see, so the measured text law is a bound on how much the target law can matter. ``targets_filled``: the
     targets' law is the tokens' (`from_counts` without target counts), not declared."""
@@ -2891,7 +2900,7 @@ class SpectralProbe:
     feature (the tensor's feature dims flattened) and measured at the shape they are used at. A spectral transform (Muon,
     Shampoo, SOAP) acts on the singular values of the gradient G = Delta X^T, which depend on the two covariances' spectra and
     not only their traces; the engine's default is flat spectra (independent coordinates), which over-estimates the response
-    of Muon by 10-35% on a GPT's hidden matrices (docs/findings_log.md). Not derivable from the graph."""
+    of Muon by 10-35% on a GPT's hidden matrices (measured). Not derivable from the graph."""
     forward: dict = field(default_factory=dict, compare=False)
     backward: dict = field(default_factory=dict, compare=False)
 
@@ -2900,8 +2909,8 @@ class SpectralProbe:
 # canonical serialization order. Enforcement is all-or-nothing: if the requested requirements cannot all hold,
 # the solver keeps its upstream-first stability solution and reports the unmet requirements. Stability
 # alone leaves rescaling gauges and the residual multiplier against the block's learning rates undetermined; these
-# two are what the solver's upstream-first order used to supply silently (docs/findings.md 2026-10-03 "Is the derived
-# parameterization unique?"). This order does not define a priority or minimize violations.
+# two are what the solver's upstream-first order used to supply silently. This order does not define a priority or
+# minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
 def nondegenerate_read(tensor: str, op: str, index: int | None, what: str) -> Stated:
@@ -2949,8 +2958,8 @@ class Assumptions:
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). Values whose position mean no declared sign flip
         cancels (ids, fixed maps) are read coherent by derivation (`provenance.position_mean`), whatever beta. At init
-        (uniform attention) the output is then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
-        docs/findings.md for measured values.
+        (uniform attention) the output is then ~ T^(-beta/2) of the value scale; their change is read the same way
+        (`VALUE_CHANGE_COHERENCE`).
     depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream, the derivation's
         per-step sum standing for the horizon writes' Gram sum (`DEPTH_COHERENCE`): ALIGNED (default: a Gram ratio
         bounded below, `TRAINED_DEPTH_COHERENCE`, L terms add as L), or a user-stated beta in [0, 1] (a Gram ratio
@@ -2997,8 +3006,7 @@ class Assumptions:
         residual stream is lazy). If the upstream-first solution violates a requirement, the solver attempts to
         enforce all requested requirements together. If that attempt fails or its evaluated solution still violates
         a requirement, it keeps the upstream-first solution and reports the unmet requirements; it does not minimize
-        violations or prioritize requirements. ``()`` is the pure upstream-first order
-        (what `docs/findings.md` 2026-10-03 analysed).
+        violations or prioritize requirements. ``()`` is the pure upstream-first order.
         ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
         the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
     init_coherent: per op read coherent at init along some dim, its output tensor and those dims' names. A summed dim
@@ -3018,7 +3026,7 @@ class Assumptions:
         keys (one verdict), every growing summed one; one leaving out a bounded copy sum, the averaged count of a
         meeting average or an undecided sum refuses.
     across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
-        P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
+        P^1/2 of its input's Gram (`provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
         Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
     mean_collisions: per average whose shared input is a lookup of ids (`overlap.decide`), the exponent of the chance two
@@ -3031,7 +3039,7 @@ class Assumptions:
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
     route_margin_exponent: beta > 0 of the routes' margin law (`ROUTE_MARGIN`): a step r at the ranking tensor
-        re-selects a fraction min(1, (r / sigma)^beta). Default 1, the Gaussian scores' (p22 Lemma 8); a stated
+        re-selects a fraction min(1, (r / sigma)^beta). Default 1, the Gaussian scores' (a lemma on paper); a stated
         modelling choice, not derived.
     steps: the run's optimizer steps T, a fact of the user's run (the traced example is its step's batch and positions,
         `trace`): a Gaussian source's vector queries through T + 1 snapshots, which the trained backward scale's
@@ -3240,18 +3248,19 @@ BETA_CLOCK_KEPT = Stated(
     "The clock is a chosen convention, not a model fact, stated because it sets the transferred betas: each 1 - beta "
     "transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly and the memory rate -log "
     "beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (not verified) would keep the rate exactly "
-    "instead. Neither is proved to give the same nonlinear limit, at any rate (findings 2026-11-10). The rate follows "
-    "the clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate has no clock.",
+    "instead. Neither is proved to give the same nonlinear limit, at any rate: on a clock 1 - beta ~ h^a, h = B/D, the "
+    "two differ by O(h^(2a)) in beta, but no nonlinear weak-error rate is established. The rate follows the clock's "
+    "exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate has no clock.",
 )
 
 
 FILTERED_RMS = Stated(
     "filtered step RMS",
-    "One step's RMS is read (an exponent reading, not an identity: findings 2026-11-10) as lr times the transform "
-    "output at its states' RMS; the bias-corrected first moment's RMS^2 as its mean^2 plus independent per-step noise "
-    "times the step-scale filter's squared-weight ratio over the run, mean and noise compared "
-    "at the dominance's base A/sigma; an uncorrected filter times its "
-    "partial sum (heavy ball: min(steps, 1/(1 - beta))).")
+    "One step's RMS is read (an exponent reading, not an identity: a state's RMS does not substitute into a nonlinear "
+    "readout) as lr times the transform output at its states' RMS; the bias-corrected first moment's RMS^2 as its "
+    "mean^2 plus independent per-step noise times the step-scale filter's squared-weight ratio over the run, mean and "
+    "noise compared at the dominance's base A/sigma; an uncorrected filter times its partial sum (heavy ball: "
+    "min(steps, 1/(1 - beta))).")
 
 
 COHERENT_AVERAGE = Stated(
@@ -3447,10 +3456,11 @@ DEPTH_CONE_GEOMETRY = Stated(
 
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
-    "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
-    "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
-    "in part (the upper half for any spectrum, `RankCap.orthogonalise_frobenius_le`; the lower half under the "
-    "saturated branch's hypothesis); nothing is proved for calculus.Rotated.",
+    "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead sets "
+    "the effective rank by its decay (gradient singular values i^-1 at n = 2048: 75% of the executed output's below "
+    "0.68, the lower end of the saturated branch's [0.68, 1.21]). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved in "
+    "part (the upper half for any spectrum, `RankCap.orthogonalise_frobenius_le`; the lower half under the saturated "
+    "branch's hypothesis); nothing is proved for calculus.Rotated.",
     gradient_rank=True)
 
 
@@ -3531,5 +3541,5 @@ STEP_DIFFUSION_RESPONSE = Stated(
     "sde_step_diffusion); an update linear in its first moment (slow, hybrid) reads the batch noise times the second "
     "moment's factor and a bias-corrected EMA's weight as one (a log factor for steps inside the first filter "
     "memory); a fixed or declared response reads the root of its integrated covariance, which already sums the filter "
-    "(findings 2026-11-10).",
+    "(a reading, not an identity: no theorem covers every memory class and readout).",
 )

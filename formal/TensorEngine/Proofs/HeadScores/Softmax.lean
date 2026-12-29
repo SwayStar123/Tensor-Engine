@@ -1,5 +1,5 @@
-/- Deterministic softmax cores of P43 (`claims/head_scores.py`): a causal row's weights against its score gaps and
-   the attainment of the tied bound. -/
+/- Deterministic softmax cores of the head-score claims (`claims/head_scores.py`): a causal row's weights against its
+   score gaps and the attainment of the tied bound. -/
 import Mathlib.Analysis.SpecialFunctions.Exp
 import TensorEngine.Proofs.Attention
 

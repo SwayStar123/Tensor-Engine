@@ -1,6 +1,5 @@
 /- A derivation certificate's checker (`tensor_engine/certificate.py` emits it, `Core/CertData.lean` binds its lines,
-   `Core/Attained.lean` reads its claims' attainment, `Core/Verdict.lean` decides each coefficient;
-   `docs/research/derivation_certificates.md`).
+   `Core/Attained.lean` reads its claims' attainment, `Core/Verdict.lean` decides each coefficient).
 
    The bound graph, assumptions and generated rules are trusted. Replays justify listed rows; the core also
    rebuilds the recipe rows and checks feasibility. `Proofs/Core/Cert.lean` proves maximality holding justified pins;

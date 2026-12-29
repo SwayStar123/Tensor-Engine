@@ -194,7 +194,7 @@ def _chi() -> Program:
 
 
 def _tilt(b: Builder, a, r: int, mu: int, j: int, j2: int) -> tuple[int, int, int]:
-    """ξ = −2aμj/r, ζ = 1 − 2aj²/r and 2a/r of the tilt of a Gaussian component c e^{−a H₁²} (p5e (41))."""
+    """ξ = −2aμj/r, ζ = 1 − 2aj²/r and 2a/r of the tilt of a Gaussian component c e^{−a H₁²}."""
     bb = b.mul(b.rat(2 * a), b.inv(r))
     return b.neg(b.mul(bb, b.mul(mu, j))), b.sub(b.rat(1), b.mul(bb, j2)), bb
 
@@ -351,7 +351,7 @@ TWO_STEP_DEFS = {
     "finProg": ("`finInt` · φ(x)φ(z) (params s, q, β, C, Q, D, F, ϱ, S₁₁, k₀, k_h, Q₂, m_B, m_N, z).",
                 _plane(_final, 14)),
 }
-PROGRAMS = {name: prog for name, (_, prog) in DEFS.items()}  # #90's programs (the Lean differential covers these)
+PROGRAMS = {name: prog for name, (_, prog) in DEFS.items()}  # the Lean differential covers these
 TWO_STEP_PROGRAMS = {name: prog for name, (_, prog) in TWO_STEP_DEFS.items()}
 ALL_PROGRAMS = {**PROGRAMS, **TWO_STEP_PROGRAMS}
 

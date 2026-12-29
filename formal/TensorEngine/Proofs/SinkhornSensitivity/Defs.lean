@@ -1,6 +1,7 @@
 import TensorEngine.Ops.Sinkhorn
 import TensorEngine.OpsReal
-/-! Signed potentials of the executed Sinkhorn (`Ops.sinkhorn`, gpt-6-pro p19 §3.2): a state z = (x, y) stands for the matrix exp (B i j - x i + y j), with B the log of the softmax-plus-eps input. -/
+/-! Signed potentials of the executed Sinkhorn (`Ops.sinkhorn`): a state z = (x, y) stands for the matrix
+   exp (B i j - x i + y j), with B the log of the softmax-plus-eps input. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -9,11 +10,11 @@ variable {n : ℕ}
 /-- A potential state: row potentials `x`, column potentials `y`. -/
 abbrev State (n : ℕ) := (Fin n → ℝ) × (Fin n → ℝ)
 
-/-- Row potential after a row normalisation (p19 (10)). -/
+/-- Row potential after a row normalisation. -/
 noncomputable def rowPot (ε : ℝ) (B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ) (i : Fin n) : ℝ :=
   Real.log (∑ j, Real.exp (B i j + y j) + ε * Real.exp (x i))
 
-/-- Column potential after a column normalisation (p19 (11)); `x` is the row potential after the row step. -/
+/-- Column potential after a column normalisation; `x` is the row potential after the row step. -/
 noncomputable def colPot (ε : ℝ) (B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ) (j : Fin n) : ℝ :=
   -Real.log (∑ i, Real.exp (B i j - x i) + ε * Real.exp (-y j))
 
@@ -21,7 +22,7 @@ noncomputable def colPot (ε : ℝ) (B : Fin n → Fin n → ℝ) (x y : Fin n �
 noncomputable def sweep (ε : ℝ) (B : Fin n → Fin n → ℝ) (z : State n) : State n :=
   (rowPot ε B z.1 z.2, colPot ε B (rowPot ε B z.1 z.2) z.2)
 
-/-- The initial column step (p19 (12)). -/
+/-- The initial column step. -/
 noncomputable def initPot (ε : ℝ) (B : Fin n → Fin n → ℝ) : State n :=
   (0, fun j => -Real.log (∑ i, Real.exp (B i j) + ε))
 

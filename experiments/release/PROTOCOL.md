@@ -142,7 +142,7 @@ its gate's level ("Gate 2.1, transfer regret"; "Paired verdicts"):
   compared seeds there, a one-sided bound of 1 − α_k^(1/n) on its divergence rate (about 14.2% at the first look,
   6.5% at the last). Not claimed: regret against the best stable grid lr (one past a seed-1 divergence is not
   compared) or the continuous optimum, at other widths, or for a rarer divergence.
-- **Step conformance** (gate 2.1): not claimed until its executor and #418's prediction exist.
+- **Step conformance** (gate 2.1): not claimed until its executor and the finite-size prediction exist.
 - **Transfer** (gate 2.3, non-inferiority): the Engine's paired test loss not worse than tuned SP's (and, in small and
   medium, the retuned Engine's) by Δ at seeds c₁..c_n. A diverged Engine seed fails it; a seed where only the
   reference diverged is dropped.
@@ -162,7 +162,7 @@ tolerance Δ.
 - **Compared seeds never include seed 1.** Seed 1 chooses a grid point by its own loss (P's anchor and the Engine's
   lr, tuned SP's best target point), so its loss there is biased low (winner's curse). T's comparisons (Engine, β
   control, tuned SP, the retuned Engine) use confirmation seeds disjoint from every seed P can run (c₁..c_n =
-  2 + L..1 + L + n, L = 64 the last κ look's seeds, `sweep.confirmation_seeds`; CTO, 2026-11-25): n is derived from P's
+  2 + L..1 + L + n, L = 64 the last κ look's seeds, `sweep.confirmation_seeds`; 2026-11-25): n is derived from P's
   runs, so it is a fixed design for them.
 - **Tests,** each one-sided at 0.05 given Δ: non-inferiority (paired t: mean difference ≥ Δ rejected) for the one-sided
   uses; TOST (the 90% interval inside (−Δ, Δ)) for "matches". Δ's lower bound holds at 0.05 too, so a test's
@@ -267,7 +267,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   - **Tests.** A row's law must hold: its lack-of-fit test rejects only on a certified bound against the
     p-dimensional Hotelling quantile (`experiments.quantiles`), level ≤ α at any cross-width covariance. An unmixed
     row: Hotelling's T² of the seeds' residuals off the law (normaliser the law's leading power r^{qe}) against 0,
-    bounded below on an enclosed exact annihilator of the law's columns. A mixed row: gpt-6-pro's P37 two-cone
+    bounded below on an enclosed exact annihilator of the law's columns. A mixed row: the two-cone
     statistic T± against the exact cone K of `crossover.PATH_MIX`'s family (`coord.mix_atoms`), along certified polar
     directions; its float screen measures T± against a certified outer wedge K⁺ ⊇ K (`coord.outer_section`), so a
     rejection or a run-out certificate needs K's T± past the threshold, up to the screen's rounding and the
@@ -411,11 +411,11 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     (`Derivation.crossed_along`), bounded on one side only, or uncalibrated is reported, not tested. Both controls
     fire: the planted read's error shown beyond ⅛ on the planted side (one-sided 0.05).
   - **Executor requirements.** The change across update k itself (parameters before and after update k, on one
-    probe batch), not `validate.module_conformance(steps=k)`'s cumulative change from init. Before release, #418's
+    probe batch), not `validate.module_conformance(steps=k)`'s cumulative change from init. Before release, the
     finite-size prediction is validated on both release models at all four registered updates at the ±⅛ margin,
     with both controls.
   - **Prediction.** The derived exponent plus the finite-size term ½ log₂((1 + h_n/n)/(1 + h_2n/2n)) at the batch's
-    measured fan h (`finite_width.SignAction.delivered`, PR #418, not on master). The simulation shows the term is
+    measured fan h (`finite_width.SignAction.delivered`). The simulation shows the term is
     needed: without it the as-derived reads fail the TOST at update 1 half the time.
   - **Simulated** (MLP depth 3, Adam, widths 128..1024, 6 seeds, 10 repetitions): both controls fire 10 of 10 at
     updates 1 and 8 (16 and 32 not simulated), the seeds' slope sd 0.03 / 0.04; as derived, with no finite-size term,
@@ -428,9 +428,9 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     architectures, 5.6 GPU-h per variant for 3 × 32, plus each short run's start-up (about 25 GPU-h at 2 minutes per
     run unless batched).
   - **Executor pending.** The release recorder of the reads at these updates (`validate.module_conformance` on the
-    release models with real batches), its sweep phase, the finite-size prediction and collect's reading are not built
-    (todo): until they are, gate 2.1 reads MISSING whatever the regret shows, and `advance.sh` refuses to launch
-    (`gates.launch`).
+    release models with real batches), its sweep phase, the finite-size prediction and collect's reading are not built.
+    Building these is open: until they are, gate 2.1 reads MISSING whatever the regret shows, and `advance.sh`
+    refuses to launch (`gates.launch`).
 - **Gate 2.1, size and power** (`verdicts.optimum_drift`: since 2026-11-24 the reported slope lines; `collect._arm21` walks it for `coupled_optimum`'s power; this bullet is the method's
   one explanation, change log 2026-11-07 "drift test" says why it replaced the residual-SE test).
   - **Estimand.** Per width k, m*_k is the argmin over the grid's span of the local interpolant through the expected
@@ -439,18 +439,18 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     observable means, the argmin itself for curves cubic over the grid, otherwise off a smooth curve's argmin by its
     interpolation error. Under sub-grid shifts of the toy's seed-mean curves (natural spline, |d| ≤ h/2; the same
     protocol for both): max 0.076 / 0.059 / 0.028 octave at widths 32 / 64 / 128 against the not-a-knot spline's
-    0.074 / 0.040 / 0.015 (#148 quoted 0.035 from a scratch driver), 0.097 against 0.029 on the quartic double well: a
+    0.074 / 0.040 / 0.015 (an earlier scratch driver quoted 0.035), 0.097 against 0.029 on the quartic double well: a
     minimum at a knot can jump across it. The gate bounds θ = Σ a_k m*_k (a: the OLS coefficients over log₂ width). τ's
     transfer bound holds for θ, and for the true argmin only up to the slope of the interpolation errors, which the data
     do not bound (Σ|a_k| × 0.076 ≈ 0.06 per doubling at four widths with the toy's errors, half of Llama's τ). The local
-    support is what makes the gate usable where runs diverge (a missing loss enters only the tests reading it); P50 asks
-    for an interpolant with this locality and the not-a-knot accuracy. A grid read without such a convention (a vertex,
+    support is what makes the gate usable where runs diverge (a missing loss enters only the tests reading it); open: an
+    interpolant with this locality and the not-a-knot accuracy. A grid read without such a convention (a vertex,
     a cubic fit) carries a shape bias seeds do not shrink, so per-seed tests of it over-pass more as n grows.
   - **Test.** Per width and side ±, the reach (`verdicts.argmin_reach`) is the farthest m from the opposite grid end
     that survives one-sided tests on the compared seeds' per-seed interpolants S (W = the widths with a_k ≠ 0): slope
     ±S′(m) > 0 at 0.006/W and, for each of the g grid points x, gap S(m) − S(x) > 0 at 0.024/(gW). Each
     test reads only its support (its piece's four points, and x): a t on all n seeds (n − 1 df) where every seed
-    observes the support, else a certified-sign count (gpt-6-pro's P38, Lemma 4: the seeds observing the support whose
+    observes the support, else a certified-sign count (the seeds observing the support whose
     value is positive, against the exact binomial tail b_n(k) = 2⁻ⁿ Σ_{r≥k} C(n, r) over all n compared seeds) at
     0.005/W. Then, side σ's bound is the largest σΣ a_k m_k over the box Π_k [opposite end, reach_k] that survives the
     joint t at 0.015 on the per-seed T(m) = Σ_k σa_k S′_k(m_k) (`verdicts.joint_reach`; a width's term dropped where m_k
@@ -462,19 +462,19 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     bound on its final loss). m*_k has E S′(m*_k) = 0 (interior), one-sided slopes signed at a kink (left ≤ 0 ≤ right at a knot: the piece
     before the knot in the reach's direction carries the condition, and the reach keeps a point any piece keeps), or
     ±E S′(m*_k) ≤ 0 (at the end on its side); and E S(m*_k) ≤ E S(x) at every x. A t whose support every seed observes equals the latent test, so it
-    cuts m* with probability ≤ its level (P38, Theorem 3); a sign count is at most the latent count, dominated by
-    Bin(n, ½); E T(m*) ≤ 0 in the box whose piece per width is the one before m*_k in direction sign(σa_k), so the
-    joint t rejects m* with probability ≤ 0.015 (conservative at a knot and at a dropped end, where a box bounds both
-    pieces or both terms: power only, open). U < θ only if m* is
+    cuts m* with probability ≤ its level (proved on paper, not formalised); a sign count is at most the latent count,
+    dominated by Bin(n, ½); E T(m*) ≤ 0 in the box whose piece per width is the one before m*_k in direction sign(σa_k),
+    so the joint t rejects m* with probability ≤ 0.015 (conservative at a knot and at a dropped end, where a box bounds
+    both pieces or both terms: power only, open). U < θ only if m* is
     excluded: P ≤ 0.006 + 0.024 + 0.005 + 0.015 = 0.05 at any curves (non-convex, several wells, an argmin at a grid
     end or a knot), any covariance across widths and lrs, any divergence (at random or depending on the losses), and
-    every n ≥ 2. Where runs diverge, θ rests on latent means no data identify (P38, Counterexample 1): the gate bounds
+    every n ≥ 2. Where runs diverge, θ rests on latent means no data identify (a paper counterexample): the gate bounds
     that counterfactual estimand. It assumes Gaussian latent losses and compared seeds iid and independent of seed 1,
     which alone sets the grid. The slope test locates the argmin; the gap tests cut stationary points the data show
     above another grid point. Where a seed misses a loss, only the tests reading it lose that seed (their sign count
-    needs k + m: P38, Theorem 8); the top pieces next to a diverged top point are cut by signs only. A width with all
-    compared losses finite whose seed-mean interpolant has no interior minimum fails (an incomplete width is read by its
-    reaches alone).
+    needs k + m; proved on paper, not formalised); the top pieces next to a diverged top point are cut by signs only. A
+    width with all compared losses finite whose seed-mean interpolant has no interior minimum fails (an incomplete width
+    is read by its reaches alone).
   - **Computation.** A reach is the far end of the kept set {m: no test cuts m} over the continuum.
     `argmin_reach` finds it by subdivision in 16 parts, farthest first, discarding a part only where interval bounds
     certify a cut on all of it (each t in standardised form κ·mean > ‖deviations‖; per-term bounds on t ≥ 0; every
@@ -495,8 +495,9 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     walk over the registered looks, `analyze.drift_walk`; τ from Llama's shapes, 0.125). Size: the pass rate among draws whose truth on the collector's grids is in the null (fixed: \|θ\| ≥ τ;
     falls: θ ≥ 0); power: the pass rate at drift 0. Laws:
     toy, CPU Llama widths 32–128 standing in for W's, its measured seed-mean curves moved to the drift and its measured
-    covariance (past the grid: the end chords and the nearest end's noise, unmeasured; the record regenerated on #148's
-    code, `coupled_optimum --designs registered --seeds 32`); cubic, 1 + 2u² + cu³ at W's four widths, c = 0.8 / 0 /
+    covariance (past the grid: the end chords and the nearest end's noise, unmeasured; the record regenerated on the
+    gate's code, `coupled_optimum --designs registered --seeds 32`); cubic, 1 + 2u² + cu³ at W's four widths, c = 0.8 /
+    0 /
     −0.8 / 0.4, iid sd 0.3 plus a per-seed tilt common to all widths, sd 0.1 per octave; quartic, a double well (minima
     an octave apart, depth gap 0.017) at sd 0.01 and tilt 0.005; a size law's shapes placed so the estimand's θ is ±τ
     exactly (null share 1.000 in every size cell), the drift-0 laws by each shape's smooth argmin; edge, the
@@ -559,7 +560,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   misplacing the lr by its own noise costs < σ for r ≤ 1. The Engine target uses P's seed-1 grid argmin
   (`sweep.proxy_lr`), not the fitted optimum: quantisation alone costs ≤ κh²/8 = σ/(8r).
 
-**Where σ comes from** (task 17 parts 1–3, `experiments/width_butterfly.py`; toy-sized, stated not proven here).
+**Where σ comes from** (pathwise precision, `experiments/width_butterfly.py`; toy-sized, stated not proven here).
 σ² = σ²_init + σ²_data + σ²_prec.
 - Loss noise is first order in function divergence: L(f_a) − L(f_b) = ⟨∇_f L, f_a − f_b⟩ + O(D_f²), and ∇_f L ≠ 0 at
   a trained net's val loss (softmax − label ≠ 0), so σ_L = c·D_f with c a task statistic (assumption: smooth L,
@@ -908,9 +909,9 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   measure the model. On both release models it raises today: Llama's fused SDPA internals are unobservable, and
   DeepSeek fails with "delta keymask: non-finite or negative RMS". That is reported to the engine (P0.10) and
   recorded in the coord JSON. The RMS-slope criteria are unchanged.
-- 2026-10-29: added "Noise floor and power", a power analysis derived from task 17 (pathwise precision) and checked by
-  `experiments/optimum_power.py`. Reason: the seed count behind gates 2.1 / 2.3 had no stated power. It changes no
-  arm, gate, grid or seed count; where it finds them under-powered it says so for the user to decide.
+- 2026-10-29: added "Noise floor and power", a power analysis derived from the pathwise-precision measurements and
+  checked by `experiments/optimum_power.py`. Reason: the seed count behind gates 2.1 / 2.3 had no stated power. It
+  changes no arm, gate, grid or seed count; where it finds them under-powered it says so for the user to decide.
 - 2026-10-29, open, needs the user's decision (gate not edited): under Table 3 the logits at init scale like
   width^-1/2 (TP5: a GP of variance Θ(σ²/width)), so 1a.1's ±0.15 logit criterion fails for μP and Engine by
   construction (CPU, 1 seed: init slope −0.50 for both, −0.35 to −0.46 after 3 steps, the init part still dominating).
@@ -934,7 +935,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   at the sizes the row states; both now measure every quantity (fused SDPA internals on a checked reference path). A
   stack is measured from 2 blocks and every top-k selection is held through the measured step, as the engine's rules
   assume, so selection flips are not tested; a measurement error fails. CPU result: Llama passes, DeepSeek fails
-  (findings 2026-10-30, "Release-model conformance").
+  (DeepSeek's misses: the step-0 reading and open mHC items).
 - 2026-10-31, before any stage ran: the σ_init law in "Where σ comes from" now carries the measured n^-0.38 (σ² ∝
   n^-0.76) instead of n^-½, says the rate after init is assumed, and marks the gate 1a.3 fp32-escape prediction
   unmeasured at release widths. Changes no arm, gate, grid or seed count.
@@ -1005,7 +1006,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   each crossover's direction and reach are derived (`Derivation.crossover_reach`). Cause: a rule may read a claim's
   value with a negative coefficient, e.g. P_eff (claims.ROUTED_EFFECTIVE_POSITIONS, an identity) in a sign update's
   coherent part fan_in²/P_eff: its dropped term raises the row's slope (the MoE block's routed change along experts
-  measured +0.27 above the engine, findings 2026-11-04). Rule: the derivation's sweep is re-run at its scales on the
+  measured +0.27 above the engine). Rule: the derivation's sweep is re-run at its scales on the
   ray (every scale an exponent of width alone) with the crossover's claim readings probed: their value lowered and raised by 1/1024 of the gap
   (raising catches a tie, a max of equal terms), and lowered by the whole gap. A row is reached where its slope
   moves, lowered where it moves with the claim, raised where against it (the monotone path between the probes is
@@ -1044,8 +1045,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   cutoff. Arms, widths, levels and thresholds unchanged.
 - 2026-11-05, before any stage ran (train 11): gate 1a.1's `module_conformance` check keeps |error| ≤ 0.4 at 3 seeds,
   now on the mean of the seeds' per-seed log-slopes (`validate.fit`: `Check.measured`) instead of the slope of
-  the seeds' mean RMS, the one estimator validate keeps (Jensen shift measured: median 0.001, 99th percentile 0.034,
-  findings_log 2026-11-05). Not `validate.off`: its k standard errors at 3 seeds (Student-t, 2 df, Bonferroni over the
+  the seeds' mean RMS, the one estimator validate keeps (Jensen shift measured: median 0.001, 99th percentile 0.034).
+  Not `validate.off`: its k standard errors at 3 seeds (Student-t, 2 df, Bonferroni over the
   checks) exceed 0.4, so every check would fail as underpowered; a power-ruled seed count for it is open. The low-side
   rows' slope is unchanged (the seeds' mean RMS). Arms, widths, levels and thresholds unchanged.
 - 2026-11-06, before any stage ran (user decisions: derive DeepSeek's stream-row coefficient, then keep the
@@ -1060,7 +1061,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
 - 2026-11-06, before any stage ran (mix law; user decision: fit the mix of path terms for every tied row): nearly
   every reached row of both models is a tie (one small probe moves it), and DeepSeek's enc / dec stream changes sit on
   a gain-1 cycle; both sum paths, RMS² = Σᵢⱼ⟨Vᵢ,Vⱼ⟩·z^{i+j}, with a path Gram matrix the initialization does not
-  determine (gpt-6-pro P18 Theorems 2, 3, 5, unverified), so the engine derives no weights. The gate fits RMS² as a
+  determine (shown on paper, unverified), so the engine derives no weights. The gate fits RMS² as a
   series in u at the asymptote (z needs the claim's constant ratio, not derived; its degree 2L exceeds the widths) to
   the highest order the widths identify, at least the second; the registered widths become 128–2048 (third order,
   1 df). The remainder's bias on a has the paths' correlation's sign, not derived (also for unmixed rows' omitted
@@ -1092,12 +1093,13 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   (`coord.lack_of_fit_threshold`): calibrated at any seed count, at the gate's level, on every row of the family (tested
   exactly at the derived counts and levels). A row whose decay residual |e|² ≤ |b|² is unpowered against slow decay
   (seed-count options); a row with an unknown crossover or several gaps is undetermined.
-- 2026-11-06, before any stage ran (seed-count options, superseded by 2026-11-07; Llama's choice pending the user, with #125's budget; the
-  unpowered row decided by the lead): counts with the remainder null, derived by re-judging the CPU pilots with the
-  shipped `coord.criteria` and `seeds.py` (Llama every arm; DeepSeek Engine and μP, its conformance checks taken as
-  Llama's 204; a count's 90% plug-in range is about ×0.3–8.7; measurements = seeds × widths × 3 arms; CPU s per
+- 2026-11-06, before any stage ran (seed-count options, superseded by 2026-11-07; Llama's choice then open, with its
+  compute
+  budget; the unpowered row's handling decided): counts with the remainder null, derived by re-judging the CPU pilots
+  with the shipped `coord.criteria` and `seeds.py` (Llama every arm; DeepSeek Engine and μP, its conformance checks
+  taken as Llama's 204; a count's 90% plug-in range is about ×0.3–8.7; measurements = seeds × widths × 3 arms; CPU s per
   measurement on 4 cores, GPU not measured).
-  - **Llama, pending the user's choice:** (a) 4096 as a sixth width, mixed order held at third (2 lack-of-fit df):
+  - **Llama, then an open choice:** (a) 4096 as a sixth width, mixed order held at third (2 lack-of-fit df):
     **59** (measured pilot; projected 53; 1062 measurements at about 17 s); (a) + (b), 90% (50%) of the 0.05 to the
     low side: **37 (41)**; (a) + (c), seed-noise variance ×¼ (×½): **18 (32)**, (c) without a derived means of
     cutting the noise. Without (a) the count is 108 258 (binding: the μP logit change, |e|² 2.5·10⁻⁵ against its
@@ -1110,7 +1112,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     is DeepSeek's dec.stream change, both arms (a 4-mixer cycle, crossover ratios up to 25): |e|² 1.7·10⁻⁴ (μP),
     2.9·10⁻⁴ (Engine) against |b|² 0.029 at 128–2048, and 1.6 / 2.2·10⁻³ against 0.13 projected with 4096.
   - **DeepSeek's counts** with that row unpowered: 15 555 at 128–2048; projected with (a) 318, (a) + (b) 228 (246),
-    (a) + (c) 82 (161). DeepSeek is not release-ready in any case (module conformance, task 38).
+    (a) + (c) 82 (161). DeepSeek is not release-ready in any case (module conformance).
 
   Arms, widths, levels and thresholds unchanged until chosen.
 - 2026-11-06, before any stage ran (slope margin): gate 1a.1's slope check is the hand-set, uncalibrated allowance
@@ -1130,17 +1132,17 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   undetermined in 33-86% of pilots), the drift fit weighted (an independent review found sizes up to 0.08 and a κ bound
   missing at up to 0.09), compared seeds 2..n + 1, one r (shift-free σ), unconditional level ≤ 0.10. Cost: up to 186
   extra P runs per architecture and the counts above, which the user decides on.
-- 2026-11-07, before any stage ran (drift test; task 96): gate 2.1's residual-SE drift test (`verdicts.drift_fixed` /
+- 2026-11-07, before any stage ran (drift test): gate 2.1's residual-SE drift test (`verdicts.drift_fixed` /
   `drift_negative` on the seed-mean vertices, 2 df) is replaced by bounds on the drift of the spline argmins
-  (`verdicts.optimum_drift`; method, proof, size and power in "Gate 2.1, size and power"). Reason: task 94 measured it
-  passing 6.7–7.3 % at nominal 5 % on the toy's loss covariance (a seed moves every width's vertex together, which the
-  residuals do not see). The Engine's and SP's compared seeds run seed 1's whole W grid (`budget_runs` W = 4·3·7 per
-  arm and architecture already counts three seeds on seven lrs; μP's stay at best ± 1): 144 GPU-h per compared seed
-  for Engine and SP at small (62 at best ± 1).
+  (`verdicts.optimum_drift`; method, proof, size and power in "Gate 2.1, size and power"). Reason: the coupled-width
+  measurements (`experiments/coupled_optimum.py`) found it passing 6.7–7.3 % at nominal 5 % on the toy's loss covariance
+  (a seed moves every width's vertex together, which the residuals do not see). The Engine's and SP's compared seeds run
+  seed 1's whole W grid (`budget_runs` W = 4·3·7 per arm and architecture already counts three seeds on seven lrs; μP's
+  stay at best ± 1): 144 GPU-h per compared seed for Engine and SP at small (62 at best ± 1).
   - **Rejected** (rate of declaring fixed at a null edge from 2 to 256 compared seeds; toy / cubics; scratch drivers):
     per-seed tests of a grid-read optimum over-pass more as n grows, its shape bias not shrinking with seeds: the
     three-point vertex at seed 1's anchor 0.054 → 0.53 / 0.038 → 0.72; anchors from half the seeds 0.056 → 0.60 /
-    0.040 → 1.00; best ± 2 with an exact cubic fit 0.046 → 0.41 on the toy; P28 eq. 66's derivative test at the grid
+    0.040 → 1.00; best ± 2 with an exact cubic fit 0.046 → 0.41 on the toy; the derivative test at the grid
     centre 0.08 → 0.99 / 0.07 → 0.99. On the spline optima of the seed means, a delta-method t reached 0.067, and a
     score t (each seed's Newton step at the optima moved onto ±τ, locations and curvature from the seed means; this
     entry's second version, 0.041–0.056 on the toy) reads the slope where the seed means put it and can test the
@@ -1156,14 +1158,15 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     registered 2 are unchanged: at 2 compared seeds a drift-0 Engine passes 0.00 under every calibrated law, so as
     registered the release stops at 2.1; the compared-seed count (9–16 on the toy, 32–64 on the synthetic laws for 0.95)
     is the user's decision before any stage runs.
-- 2026-11-07, before any stage ran (lack of fit; task 96, two reviews): gate 1a.1's lack-of-fit F (pure error pooled
+- 2026-11-07, before any stage ran (lack of fit; two reviews): gate 1a.1's lack-of-fit F (pure error pooled
   over widths as if independent; a mixed row's null the noncentral F at λ₀ = n·|b|²/σ², a plug-in) is replaced by a
-  distance-to-null Hotelling test. Reason: task 94 measured the registered design (seed s at every width) correlating a
-  row's widths strongly, so the F rejected ≈ 0 at nominal 0.05 on the law and fired at 0.002–0.39 on n^−0.3 at 32
-  seeds (findings 2026-11-07). Test (`coord.low_side`, `tested_null`, `lack_of_fit`): per seed z = Qᵀ(y / m_p), m_p the
-  pilot's per-width mean (disjoint seeds), Q the complement of the law's columns T / m_p. With m the true mean,
-  m = Tc + ρ ⊙ m and E z = Qᵀ(ρ ⊙ m / m_p): 0 on an exact law whatever m_p (K = {0}); under `crossover.PATH_MIX`'s family
-  |ρ_w| ≤ b_w, so E z ∈ K' = {Qᵀρ' : |ρ'_w| ≤ b_w (1 + e_w)} whenever m_w / m_p,w ≤ 1 + e_w, e_w the one-sided
+  distance-to-null Hotelling test. Reason: the coupled-design runs (`experiments/coupled_widths.py`) found the
+  registered design (seed s at every width) correlating a row's widths strongly, so the F rejected ≈ 0 at nominal 0.05
+  on the law and fired at 0.002–0.39 on n^−0.3 at 32 seeds. Test (`coord.low_side`, `tested_null`,
+  `lack_of_fit`): per seed z = Qᵀ(y / m_p), m_p the pilot's per-width mean (disjoint seeds), Q the complement of the
+  law's columns T / m_p. With m the true mean, m = Tc + ρ ⊙ m and E z = Qᵀ(ρ ⊙ m / m_p): 0 on an exact law whatever m_p
+  (K = {0}); under `crossover.PATH_MIX`'s family |ρ_w| ≤ b_w, so E z ∈ K' = {Qᵀρ' : |ρ'_w| ≤ b_w (1 + e_w)} whenever m_w
+  / m_p,w ≤ 1 + e_w, e_w the one-sided
   t_{n_p−1}(1 − γ/W) bound from the pilot (Bonferroni over W widths, probability ≥ 1 − γ, γ = α/2). Given the pilot, z
   is linear in the gate's seeds, so D² = min_{m∈K'} n(z̄ − m)ᵀS⁻¹(z̄ − m) ≤ n(z̄ − E z)ᵀS⁻¹(z̄ − E z) ~ T²(p, n − 1):
   tested at α/2 (α for K = {0}), the level is ≤ α at every covariance (Gaussian seeds the approximation). The first
@@ -1183,12 +1186,12 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   numbers across counts) at the gate's K' and α/2. A conformance check with standard error 0 (the out.weight gradient
   under `validate`'s linear loss is exactly constant across seeds) no longer refuses the count: `validate.gate` reads
   it as margin 0, power 1.
-- 2026-11-07, before any stage ran (pilot seeds; task 96): the pilot runs p_max + 3 seeds, p_max = widths − 2 the most
+- 2026-11-07, before any stage ran (pilot seeds): the pilot runs p_max + 3 seeds, p_max = widths − 2 the most
   lack-of-fit df a gated law has (`coord.pilot_seeds`: 10⁶–10⁶ + 5 at 5 widths), so every row's Hotelling test has ≥ 3
   denominator df. Reason: at 3 seeds DeepSeek's unmixed μP keymask_1 / mix_5 rows (p = 3) are unidentifiable. The
   pilot starts at 10⁶ and coord.py refuses a count or `--seeds` reaching it, so the pilot and the gate's 1..n are
   disjoint by construction (101 onward overlapped once n ≥ 101).
-- 2026-11-07, before any stage ran (count bound; task 96, two reviews): the power rule's count is an upper 95 %
+- 2026-11-07, before any stage ran (count bound; two reviews): the power rule's count is an upper 95 %
   confidence bound on the count the true values need, the plug-in count reported beside it. Reason: the plug-in moves
   with the pilot's law estimate (Llama's binding μP logit row: 205 and 7922 from two 6-seed pilots, 773 at 32 seeds)
   and undercounts in about half of pilots. Method (`seeds.bounded`), each test at the least favourable end of its own
@@ -1235,11 +1238,12 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     change.
   - **DeepSeek 128–2048:** no bound (μP head.weight, Engine keymask_1 (its region inside K and across it), mix_5 and
     head.weight changes: pilots of 314 / 200 / 2772 / 19 seeds would resolve them); plug-in 145626; (b) 32264 / 45694;
-    (c) 5861 / 20643, still no bound (pilots of 115 / 396). Conformance as Llama's. Not release-ready (task 38).
+    (c) 5861 / 20643, still no bound (pilots of 115 / 396). Conformance as Llama's. Not release-ready (module
+    conformance).
   - **Plug-in instability.** Llama's plug-in moved from 205 (seeds 101–106) to 7922 (seeds 10⁶ onward) under the
     seed-mean normaliser, against 773 at 32 seeds; the bound replaces it (change log 2026-11-07, count bound). Arms,
     widths, levels and thresholds unchanged.
-- 2026-11-08, before any stage ran (drift test review; task 96): an independent review found gate 2.1's implementation
+- 2026-11-08, before any stage ran (drift test review): an independent review found gate 2.1's implementation
   breaking its proved level. (a) `argmin_reach` rooted n·mean² − c²·variance per spline piece and lost narrow kept
   intervals to cancellation (the review's repro passed ≈ 240 / 500 at the null edge); it now isolates each kept set's
   end by certified subdivision ("Gate 2.1, size and power", computation). (b) A compared seed diverging inside seed 1's
@@ -1256,16 +1260,16 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   quartic double well 0.39, grid edge 0.14. Cost: 14 × 144 / 288 / 576 GPU-h at small / medium / large (+2017 / 4034
   / 8067; totals with contingency as re-derived the same day, Compute table: 3977 / 10061 / 25253). The fail rule for a
   compared seed diverging inside seed 1's block stays, **interim**: a divergence-valid exact test is being derived
-  (P38) and may replace it. The unused `budget_runs` is dropped; the Compute table states the W cost.
-- 2026-11-09, before any release stage ran (user decision on gate 1a.1's seed-count options, change log 2026-11-07):
+  and may replace it. The unused `budget_runs` is dropped; the Compute table states the W cost.
+- 2026-11-09, before any release stage ran (owner decision on gate 1a.1's seed-count options, change log 2026-11-07):
   Llama adds 4096 as a sixth width (option (a)); the registered widths are per model (`coord.WIDTHS`: Llama 128–4096,
   its path mixes read to fourth order; DeepSeek 128–2048). The slow-decay power requirement stays on every arm (no
   narrowing to Engine rows).
   - **Llama's count**, from the 7-seed CPU pilot at 128–4096 (`python -m experiments.release.seed_options
     llama4096.pilot.json --conformance-from llama.pilot.json` on this checkout, level 1.15·10⁻⁴): the 95 % bound
     **274** (MC band 266–281), plug-in **28**, binding the Engine stream change; conformance 21 / 10. The gate's
-    count is still derived per run by the power rule from its GPU pilot; 274 is the figure the budget assumes. P37 (a
-    tighter path-mix null set) and stating `crossover.PATH_MIX`'s path count N may lower it.
+    count is still derived per run by the power rule from its GPU pilot; 274 is the figure the budget assumes. A
+    tighter path-mix null set and stating `crossover.PATH_MIX`'s path count N may lower it.
   - **DeepSeek** (6-seed pilot, re-judged on Engine and μP: SP's evaluation is now refused as unsettled,
     `solve.Unsettled`, so a DeepSeek coord run stops at its SP arm, open): no bound, the decayed gaps of μP
     head.weight and Engine keymask_1, mix_5 and head.weight straddle K (pilots of 312 / 201 / 2730 / 19 seeds would
@@ -1301,40 +1305,42 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   - Cost by the FLOP model (0.13 GPU-h per 3734 seeds × 5 widths × 3 arms): the pilot, 42 000 measurements, ≈ 0.10
     GPU-h; the gate at 17419 ≈ 0.61 GPU-h; on CPU (2.2 / 3.7 / 7.5 / 16.6 / 49.6 s per measurement at 128–2048, 2
     threads) the pilot alone is ≈ 186 CPU-h: GPU only.
-  - SP's rows are not in the estimate: a DeepSeek coord run stops at its SP arm (`solve.Unsettled` since master's
-    task 86; task 102). If SP's rows straddle at a re-run 6-seed pilot with a larger `pilot_needed`, the size is
+  - SP's rows are not in the estimate: a DeepSeek coord run stops at its SP arm (`solve.Unsettled`, a derived
+    divergence). If SP's rows straddle at a re-run 6-seed pilot with a larger `pilot_needed`, the size is
     re-derived by this rule. Arms, levels and thresholds unchanged.
-- 2026-11-09, before any release stage ran (divergence-valid drift gate; task 104): gate 2.1's interim rule failing an
+- 2026-11-09, before any release stage ran (divergence-valid drift gate): gate 2.1's interim rule failing an
   arm when a compared seed diverged inside seed 1's block is replaced. A diverged loss is a missing value of its latent
-  Gaussian loss; each width's reach is the tighter of #148's t reach (only where the width's losses are all finite) at
-  α_t = 0.045 and a certified-sign reach (gpt-6-pro's P38, Lemma 4 and Theorem 3, applied to the same slope and gap
+  Gaussian loss; each width's reach is the tighter of the t reach (only where the width's losses are all finite) at
+  α_t = 0.045 and a certified-sign reach (the sign test of "Level", applied to the same slope and gap
   tests) at α_s = 0.005, union bound over widths and the two: level ≤ 0.05 under any divergence mechanism ("Gate 2.1,
-  size and power"; P38's claims checked by `python -m experiments.p38_checks`, its own Bonferroni contrast-box gate and
-  joint sign-flip refinement measured there and not adopted: the box gate passes 0 of 500 drift-0 draws at 16 seeds on
-  every synthetic law where the t reach passes 0.12–0.33 (500 draws), and the joint test's critical count at the true means equals
-  Bonferroni's 15 of 16 in every draw). Cost: without divergence the t reach runs at 0.045, not 0.05 (16-seed pass
-  0.14 / 0.39 / 0.14 → 0.12 / 0.36 / 0.12 on cubic / quartic / edge). The split maximises that power among the three
-  measured; at 16 seeds it buys ≈ 0.001 of divergence power for ≈ 0.02 of no-divergence power (a width with one
-  diverged compared seed keeps only a slope sign test needing 15 of 15), stated in the calibration: the change makes the
-  gate valid under divergence, not powerful there. The 16 compared seeds, τ and the arms unchanged.
-- 2026-11-09, before any release stage ran (exact gate null; task 104): gate 1a.1's mixed-row lack-of-fit test changes
-  from the Hotelling distance to the pilot-widened image of a residual box (tested at α/2) to gpt-6-pro's P37 two-cone
+  size and power"; the sign tests' proofs checked by `python -m experiments.sign_gate_checks`, whose Bonferroni
+  contrast-box gate and joint sign-flip refinement measured there and not adopted: the box gate passes 0 of 500 drift-0
+  draws at 16 seeds on every synthetic law where the t reach passes 0.12–0.33 (500 draws), and the joint test's critical
+  count at the true means equals Bonferroni's 15 of 16 in every draw). Cost: without divergence the t reach runs at
+  0.045, not 0.05 (16-seed pass 0.14 / 0.39 / 0.14 → 0.12 / 0.36 / 0.12 on cubic / quartic / edge). The split maximises
+  that power among the three measured; at 16 seeds it buys ≈ 0.001 of divergence power for ≈ 0.02 of no-divergence power
+  (a width with one diverged compared seed keeps only a slope sign test needing 15 of 15), stated in the calibration:
+  the change makes the gate valid under divergence, not powerful there. The 16 compared seeds, τ and the arms unchanged.
+- 2026-11-09, before any release stage ran (exact gate null): gate 1a.1's mixed-row lack-of-fit test changes
+  from the Hotelling distance to the pilot-widened image of a residual box (tested at α/2) to a two-cone
   test against the exact null cone of `crossover.PATH_MIX`'s family (one amplitude coordinate kept, T± = n·min(d²(Z̄,
-  K), d²(Z̄, −K)) against the p-dimensional Hotelling quantile, level α at any covariance; P37 Theorems 8, 9). The
-  normaliser no longer enters the null (T± is the same at every normaliser), so no pilot widening; every lack-of-fit
-  rejection, an exact law's included, is decided on a certified bound (interval polar certificate, exact rational
-  statistics, mpmath F quantile). P37's claims checked by `python -m experiments.p37_checks` (none refuted; #148's
-  widened box was valid, only loose). The power rule is re-derived for the test (`seeds.bounded`: gaps along
-  functionals fixed by the pilot's seed means, hence χ²_m for a mix's). Counts from the same CPU pilots (7-seed Llama at
-  128–4096, 6-seed DeepSeek on Engine and μP; #148's code reproduces its figures on them: 274 / 28 and 17422 at 2800):
-  Llama's 95 % bound 274 → **260** (plug-in 28 → 24; binding Engine stream change); at a 14 / 28 / 56-seed pilot (the
-  7-seed estimates at that df) 93 / 58 / 45 → 84 / 52 / 40, so the pilot size, not the null, now sets most of the
-  bound: pilot + count 267 at 7 (#148: 281), 80 at 28. DeepSeek: plug-in 9304 → 4596 (at the 2800 df); the pilot sizes its rows
-  need fall from 312 / 201 / 2732 / 19 to 24 / 1743 / 112 / 8 (μP head.weight; Engine keymask_1, mix_5, head.weight;
-  keymask_1's decayed mean lies inside K, to be shown so), so `coord.PILOT_SIZES` is re-derived by its rule: 2800 →
-  **1800**; the expected count 17419 → **8599** at 1800 (7495 at 2800; binding Engine mix_5): pilot + count 20 219 →
-  10 399. Cost: Compute, gate 1a.1. Arms, levels, decay and thresholds unchanged.
-- 2026-11-10, before any release stage ran (pilot size; task 104): each model's registered rows pilot
+  K), d²(Z̄, −K)) against the p-dimensional Hotelling quantile, level α at any covariance; proved on paper, not
+  formalised). The normaliser no longer enters the null (T± is the same at every normaliser), so no pilot widening;
+  every lack-of-fit rejection, an exact law's included, is decided on a certified bound (interval polar certificate,
+  exact rational statistics, mpmath F quantile). The test's claims checked by
+  `python -m experiments.path_mix_null_checks` (none refuted; the earlier widened residual box was valid, only loose).
+  The power rule
+  is re-derived for the test (`seeds.bounded`: gaps along functionals fixed by the pilot's seed means, hence χ²_m for a
+  mix's). Counts from the same CPU pilots (7-seed Llama at 128–4096, 6-seed DeepSeek on Engine and μP; the widened-box
+  code reproduces its figures on them: 274 / 28 and 17422 at 2800): Llama's 95 % bound 274 → **260** (plug-in 28 → 24;
+  binding Engine stream change); at a 14 / 28 / 56-seed pilot (the 7-seed estimates at that df) 93 / 58 / 45 → 84 / 52 /
+  40, so the pilot size, not the null, now sets most of the bound: pilot + count 267 at 7 (widened box: 281), 80 at 28.
+  DeepSeek: plug-in 9304 → 4596 (at the 2800 df); the pilot sizes its rows need fall from 312 / 201 / 2732 / 19 to 24 /
+  1743 / 112 / 8 (μP head.weight; Engine keymask_1, mix_5, head.weight; keymask_1's decayed mean lies inside K, to be
+  shown so), so `coord.PILOT_SIZES` is re-derived by its rule: 2800 → **1800**; the expected count 17419 → **8599** at
+  1800 (7495 at 2800; binding Engine mix_5): pilot + count 20 219 → 10 399. Cost: Compute, gate 1a.1. Arms, levels,
+  decay and thresholds unchanged.
+- 2026-11-10, before any release stage ran (pilot size): each model's registered rows pilot
   (`coord.PILOT_SIZES`) is the size n minimising the expected total n + count(n), count(n) the power rule's 95 % bound
   with the CPU pilot's estimates read at n seeds (df n − 1; `seeds.pilot_size`: a 2^¼ grid from the smallest size at
   which no row straddles, then an integer search, the smallest size of the least total it evaluated; a registered
@@ -1344,7 +1350,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   (Engine and μP; Llama's conformance level): 2373 seeds, count 7995 [7813, 8202], total 10 368 (figures superseded the
   same day by the exact count bound, below). A mix's decay power in the count is the
   directional noncentral-t lower bound on the shipped gate along the count's two recorded polar functionals, which the
-  gate tries first (P37 Theorem 11 (32)): it rises with each functional's noncentrality, so the region's least
+  gate tries first (a theorem proved on paper): it rises with each functional's noncentrality, so the region's least
   favourable point is its lower gap ends with Σ at its χ²_m bound, a bound on the certified decision (an independent
   review: the radial shrink was not least favourable for a cone, and the Monte Carlo of the numerical distance
   over-stated a decision the certificate could not make); an external covariance keeps its df when a pilot is
@@ -1361,7 +1367,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   tested seeds themselves, as in optional stopping; one count is fixed before the gate runs). Coverage: conditional on
   the selector, the registered size is fixed and the confidence pilot is a fresh iid sample of that size, so the
   count's fixed-size confidence statement (`seeds.bounded`) holds as for any registered size.
-- 2026-11-10, before any release stage ran (local estimand and joint drift test; task 104, the user's request to cut
+- 2026-11-10, before any release stage ran (local estimand and joint drift test; the user's request to cut
   gate 2.1's cost): the estimand's interpolant is the local C⁰ piecewise cubic (piece j through grid points j−1..j+2),
   so a diverged loss enters only the tests whose support reads it, decided there by certified signs and elsewhere by
   the t on all n seeds; a joint one-sided t across widths on T(m) = Σ σa_k S′_k(m_k) bounds each side over the box of
@@ -1370,18 +1376,19 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   (123), diverge 58 (> 256), quartic 42 (28; the C⁰ interpolant reads a minimum near a knot less well), in brackets
   the first gate of 2026-11-09. Interpolation error under the toy's sub-grid shifts: 0.076 / 0.059 / 0.028 octave at
   widths 32 / 64 / 128 (not-a-knot 0.074 / 0.040 / 0.015). Not adopted: bounded completions (no protocol-certified
-  bound on a diverged run's latent loss exists: P38 §3); a C¹ Hermite interpolant (not-a-knot's accuracy but its slopes
-  read the top point from the middle piece: diverge 0.17 at 64). Open (P50): an interpolant
+  bound on a diverged run's latent loss exists); a C¹ Hermite interpolant (not-a-knot's accuracy but its slopes
+  read the top point from the middle piece: diverge 0.17 at 64). Open: an interpolant
   with both, the best exact cut at a masked end, a test within 1 + o(1) of the delta-method oracle. The 16 compared
   seeds, τ and the arms unchanged.
-- 2026-11-10, before any release stage ran (exact count bound; task 104, an independent review): the count's 95 %
+- 2026-11-10, before any release stage ran (exact count bound; an independent review): the count's 95 %
   bound had no exact coverage (σ relative to the pilot's own mean, a delta-method gap interval, directions chosen from
   the data), and the CPU pilot that registered the sizes and the GPU pilot shared seeds. Now: the normaliser is the
   law's leading power r^{qe} (no pilot mean); a mix's candidate functionals are data-free (the polar cone's extreme
   rays in the fixed span of its coordinates, and the amplitude functional on −K); the bounds invert exact noncentral t
   (a's effect, each mix gap of x_s = (c⊙d)·y_s, Bonferroni over the five one-sided bounds) and noncentral F (an exact
   law's decayed noncentrality from the pilot's Hotelling T²) laws, joint over (1 + M + 1) regions; the powers are closed
-  forms (no Monte Carlo). The alternative is the row's true mean × n^−0.3 (#148's "pilot law" where the row holds its
+  forms (no Monte Carlo). The alternative is the row's true mean × n^−0.3 (the widened-box test's "pilot law" where the
+  row holds its
   law). Selector (`coord.py --selector`, seeds 10⁶ onward), confidence pilot (`--pilot`, 2·10⁶ onward) and gate (1..n)
   are disjoint. An exact law's certified rejection now encloses an exact annihilator (a rounded QR basis rejected a
   tiny-noise null); quantiles are certified (`experiments.quantiles`). The registered pilot is planned for a correct
@@ -1389,8 +1396,10 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   every region with probability ≥ 0.95 under the plan (`seeds.resolution`, a union over the fits), then the least
   total (a planning rule; the gate's count, exact on its own pilot, is the guarantee). The joint γ covers the rows and
   module_conformance: (1 + M + 1) regions. Registered: Llama 46 seeds, planned count 66, total 112 (was 27 + 56 = 83
-  under the approximate bound; #148 7 + 274); DeepSeek 55920 seeds, planned count 6758, total 62 678 (was 2373 + 7995
-  = 10 368; #148 2800 + 17419), set by Engine keymask_1, whose decayed mean lies ≈ 0.02 per seed inside K under the
+  under the approximate bound; widened box 7 + 274); DeepSeek 55920 seeds, planned count 6758, total 62 678 (was 2373 +
+  7995
+  = 10 368; widened box 2800 + 17419), set by Engine keymask_1, whose decayed mean lies ≈ 0.02 per seed inside K under
+  the
   law: resolving it (showing its decay test unpowered, the registered rule since 2026-11-09) with probability 0.95
   takes ≈ 54 000 seeds at the exact bound; the plan omits SP's rows (DeepSeek's SP arm stops at `solve.Unsettled`)
   and takes Llama's conformance test count for the level. Were the confidence pilot to reproduce the selector's own
@@ -1398,22 +1407,23 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   A mix is declared unpowered only when its decayed mean is confidently inside an inner wedge of K (two atoms'
   certified slopes; the shifted polar rays bound a slightly larger cone, whose strip outside K an independent review
   showed a large pilot would exempt), seven one-sided bounds per mix.
-- 2026-11-11, before any release stage ran (user decision, decay power; task 125 will replace it): a row whose decay
-  the count finds undetectable (`decay_unpowered`: its decayed mean confidently inside an inner wedge of K) is
-  undetermined and fails the gate (`coord.undetectable`; collect fails a result listing any), replacing the count
+- 2026-11-11, before any release stage ran (user decision, decay power; to be replaced by a direct decay test): a row
+  whose decay the count finds undetectable (`decay_unpowered`: its decayed mean confidently inside an inner wedge of K)
+  is undetermined and fails the gate (`coord.undetectable`; collect fails a result listing any), replacing the count
   bound's exemption (2026-11-07, count bound: "keeps its tests but sets no decay power"). Reason: a row whose test
   cannot detect a vanishing update must not pass. Consequence: Llama's multi-reach rows, whose product families hold
-  their decayed means, fail gate 1a.1 until task 125's direct decay test replaces this rule.
-- 2026-11-11, before any release stage ran (lack-of-fit screen; an independent review of #170): the mixed test's float
+  their decayed means, fail gate 1a.1 until the direct decay test replaces this rule.
+- 2026-11-11, before any release stage ran (lack-of-fit screen; an independent review): the mixed test's float
   screen measured T± against the numerical inner cone, so a null row past it whose certificate ran out failed outside
-  Theorem 9's event (the cycle's five paths: 3 of 100 at 0.05 on Llama's low edge). The screen now uses a certified
+  the two-cone level bound's event (the cycle's five paths: 3 of 100 at 0.05 on Llama's low edge). The screen now uses a
+  certified
   outer wedge K⁺ ⊇ K (`coord.outer_section`: the numerical cross-section widened by `polar_support`'s certified excess
   per side, data-free, cached), whose T± is at most K's: any failure needs K's T± past the threshold, so the level is
   ≤ α at every count, rejections and exhaustion together, beside the skipped screen's probability (a Wishart
   eigenvalue-ratio bound, `_skipped_screen_bound`). Checked at the planned counts (Llama 66, DeepSeek 6758) on the
   tie, two-reach and cycle families' cone edges. A looser K⁺ (an undecided excess) only passes more rows; the count's
   power rests on the recorded functionals, tried before the screen.
-- 2026-11-11, before any release stage ran (design, decay test and looks; task 125, owner decision of that day;
+- 2026-11-11, before any release stage ran (design, decay test and looks; owner decision of that day;
   written 2026-11-12 on the consolidated branch; it replaces the count of 2026-11-04 to 2026-11-10 and the decay-power
   rule above): at 8 × 128 uses per step the binding crossovers sat at widths ≈ 1600–3200, inside the measured
   window, so on one-reach rows the decayed family lay inside the null cone and no seed count could exclude it.
@@ -1439,7 +1449,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     n^−0.3: ≤ α_B = 0.025, with no pilot, plan or power calculation in the bound (was a miss ≤ 0.05 conditional on the
     count's coverage, another 0.05, with rows the count found undetectable failed outright since the entry above).
     A row whose decay cannot be excluded still never passes: it fails as underpowered at the cap.
-  - Decay bound (added 2026-11-12, before any seed; a break-it review of the above). H_dec is the n^−0.3 family in
+  - Decay bound (added 2026-11-12, before any seed; an adversarial review of the above). H_dec is the n^−0.3 family in
     K's box alone, and rejecting it is no evidence against a wrong engine outside it: in float simulations of the
     shipped statistics (the tests' synthetic laws, not the certified code) a decay n^−δ with δ between ≈ 0.37 and the
     law's gap, or a law decayed by n^−0.3 with its constant outside the box, passed with probability near 1 (the
@@ -1481,21 +1491,21 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   - Run on this branch: the Lean builds of `Proofs/GateLevel/Looks.lean` and `DecayBound.lean`. Not yet run: the
     selector pilots and the calibrations. Blocking before any gate seed: calibrate both decay bounds' levels at 1 × 32's
     measured per-seed distribution (few uses inflate the level under `assumptions.GAUSSIAN_GATE_SEEDS`).
-- 2026-11-12, before any exploratory run (unit gauge dropped; d-init added; task 134): the unit-gauge runs were
+- 2026-11-12, before any exploratory run (unit gauge dropped; d-init added): the unit-gauge runs were
   vacuous. Off the trace base `UnitInit` stores weight / α under a forward multiplier α with lr / α, ε α, wd α, so on
   this all-AdamW arm it trains the μP trajectory (Proposition 4; exact in real arithmetic, noise-level in bf16; pinned
   in fp64 by `tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory`). Dropped from the procedure and
   code; H1 is untested (it needs unit-scaled ops). Added d-init, (d) with the engine's init κ, to test whether it
   predicts the conversion as well as the measured κ. Cost recomputed from run counts: the old 166 GPU-h was an
   undercount (arm (d): 30 runs × 1.22 = 37 GPU-h, not 25); about 123 now.
-- 2026-11-12, before any release stage ran (FLOP model; task 131): `arms.flops_per_token` counted the untied head
+- 2026-11-12, before any release stage ran (FLOP model): `arms.flops_per_token` counted the untied head
   twice: `parameter_counts`' non-embedding count already holds `out.weight` / `head.weight`, and a further
   6·vocab·width added it again. Fixed at the cause (the model's matmuls once each; a toy model counted by hand checks
   it). Compute: totals with contingency small 5302 → 3754, medium 12712 → 9573, large 30554 → 24154 GPU-h; per run
   T 8.2 / 8.5 → 6.8 / 6.2 (small), P 0.78 / 1.22 → 0.52 / 0.75 GPU-h (Llama / DeepSeek); a W compared seed 144 / 288 /
   576 → 103 / 205 / 410. Gate 1a.1's estimates move by under 2%. Run node counts (`sweep._resources`) follow the
   same model. The exploratory arm (d-init included) 123 → 77 GPU-h.
-- 2026-11-14, before any exploratory run (arm (d) and d-init κ; an independent review of #233; **confirmed by the
+- 2026-11-14, before any exploratory run (arm (d) and d-init κ; an independent review; **confirmed by the
   owner 2026-11-14 (for now: arm (d) re-registers with frozen predictions once exact κ via the TP limit lands)**,
   arm (d) being registered): (1) arm (d)'s κ was the directional derivative ‖Δf‖ of the logits. The
   optimal-constant conversion needs b / a of the loss's quadratic model along the step (c* ∝ a / b; the note's §2),
@@ -1505,8 +1515,9 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   where structure certifies a Jacobian-only rescale (its rms closure omits use correlations, so equal alignment is
   never derived otherwise). U and the run condition follow: a match without a determined ratio is unconverted, and
   d-init runs only with at least one determined ratio, which Llama → DeepSeek does not have.
-- 2026-11-11, before any release stage ran (task 126; no rule change): `PATH_MIX`'s products stay; every mixed-reach pair
-  of Llama's block is non-additive at width 128 (`tests/test_stream_reaches_compose.py`); the width trend is open.
+- 2026-11-11, before any release stage ran (path composition; no rule change): `PATH_MIX`'s products stay; every
+  mixed-reach pair of Llama's block is non-additive at width 128 (`tests/test_stream_reaches_compose.py`); the width
+  trend is open.
 - 2026-11-15, before any release stage ran (lack-of-fit certificate, a ~13 s search per rejecting draw): a certificate's
   shift now comes from K⁺'s certified slopes (`coord.family_slopes`: c·f / f_W = a w₀ + w₁ g is affine in the slope g,
   so one data-free search serves every draw) instead of a per-draw `polar_support` search. Same level argument; a
@@ -1518,40 +1529,41 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   t-values, pilot sizes, "binding Engine mix_5") was measured on the non-causal decoder, and the trace now holds one
   more keymask op in each decoder block, so the rows named by trace order after it are renamed: the DeepSeek planner
   and selector pilot must be re-run, and their rows re-read, before gate 1a.1. Llama is unaffected.
-- 2026-11-24, before any release stage ran (transfer regret; an external review, accepted by the CTO): gate 2.1's
+- 2026-11-24, before any release stage ran (transfer regret; an external review, accepted): gate 2.1's
   Engine claim was the drift slope alone, which a monotone late drift passes while carrying the proxy's lr costs twice
   Δ (minima 0 / 0 / 0 / 0.375 octave at 256..2048, κ = 1: slope bounds [0.112, 0.113] inside τ = 0.125, regret 0.0625
   at 2048; `test_a_late_monotone_drift_passes_the_slope_but_fails_the_regret`). The Engine now passes on the held-out
-  regret of the carried lr ("Gate 2.1, transfer regret"), the slopes reported only (CTO, after the round-2 and round-3 crossover
-  referees: below the vocabulary's loaded token count no slope tests an exponent, and the shipped slope test passes a
-  drift of 0.04 with probability 0.30 at r = 0.3), and the step test added ("Gate 2.1, step conformance"; executor
-  pending; ≈ 5.6 GPU-h per variant plus start-up, outside the totals above). SP runs no later look (its lines read
-  look 0), which the totals, counting W's first look only, never included. P's κ looks now precede W's later looks (the regret needs Δ). Gate 2.3 adds the retuned Engine at the
-  target, in small and medium only (owner), each tuned comparator chosen only once its 5 seed-1 points are all in.
-  Codex reviews of #445 (CTO): prerequisites and completeness are data, one gate table read by the launchers, sweep,
-  train, analyze and the collector ("The gate table"); a rival that sometimes diverges is read on its finished seeds;
-  claims narrowed to "Release claims"; then one pure verdict per gate rendered by every report, one `authorize`
-  before any side effect (ACCEPT_SEEDS included), a carried divergence decisive before Δ, the regret conditioned on
-  both runs finishing, and 2.5 read from the registered curves; gate 2.1 is one verdict needing both parts (MISSING, and no launch, while the step
-  executor is pending); the regret's rival set, divergence claim (finite-loss regret plus a certified divergence-rate
-  bound) and its calibration are stated in "Gate 2.1, transfer regret". Compute: T 174 / 2170 / 8568 → 265 / 3339 /
-  8568 GPU-h, totals 3754 / 9573 / 24154 → 3858 / 10917 / 24154 (small / medium / large; the retuned Engine's seeds
-  counted as if its best moved; where it stays at P's lr only its 5 seed-1 runs are new: +65 / +835 GPU-h before
-  contingency); W unplanned at most 6.0 / 11.9 / 23.9 GPU-h per compared seed where c leaves a target block.
-  Fourth Codex review (CTO, 2026-11-25): T's comparisons and XT's run move to confirmation seeds disjoint from P's
-  (same counts, no extra cost), so n is a fixed design for them; the regret's exact level is stated conditional on
-  Gaussian jointly finished differences, the truncation cases reported as sensitivity checks; evidence is selected by
-  registered identity before grids or verdicts derive from it; `authorize` adds Stage 1b's calibration, the registered
-  T / XT / X / parity runs, and runs before env.sh writes anything.
-  Fifth review (CTO, 2026-11-25): readers chose evidence by loose matching (stage, arch, arm, label); every config now
+  regret of the carried lr ("Gate 2.1, transfer regret"), the slopes reported only (after the round-2 and round-3
+  crossover referees: below the vocabulary's loaded token count no slope tests an exponent, and the shipped slope test
+  passes a drift of 0.04 with probability 0.30 at r = 0.3), and the step test added ("Gate 2.1, step conformance";
+  executor pending; ≈ 5.6 GPU-h per variant plus start-up, outside the totals above). SP runs no later look (its lines
+  read look 0), which the totals, counting W's first look only, never included. P's κ looks now precede W's later looks
+  (the regret needs Δ). Gate 2.3 adds the retuned Engine at the target, in small and medium only (owner), each tuned
+  comparator chosen only once its 5 seed-1 points are all in. Reviews of the gate table: prerequisites and completeness
+  are data,
+  one gate table read by the launchers, sweep, train, analyze and the collector ("The gate table"); a rival that
+  sometimes diverges is read on its finished seeds; claims narrowed to "Release claims"; then one pure verdict per gate
+  rendered by every report, one `authorize` before any side effect (ACCEPT_SEEDS included), a carried divergence
+  decisive before Δ, the regret conditioned on both runs finishing, and 2.5 read from the registered curves; gate 2.1 is
+  one verdict needing both parts (MISSING, and no launch, while the step executor is pending); the regret's rival set,
+  divergence claim (finite-loss regret plus a certified divergence-rate bound) and its calibration are stated in "Gate
+  2.1, transfer regret". Compute: T 174 / 2170 / 8568 → 265 / 3339 / 8568 GPU-h, totals 3754 / 9573 / 24154 → 3858 /
+  10917 / 24154 (small / medium / large; the retuned Engine's seeds counted as if its best moved; where it stays at P's
+  lr only its 5 seed-1 runs are new: +65 / +835 GPU-h before contingency); W unplanned at most 6.0 / 11.9 / 23.9 GPU-h
+  per compared seed where c leaves a target block. Fourth review (2026-11-25): T's comparisons and XT's run move to
+  confirmation seeds disjoint from P's (same counts, no extra cost), so n is a fixed design for them; the regret's exact
+  level is stated conditional on Gaussian jointly finished differences, the truncation cases reported as sensitivity
+  checks; evidence is selected by registered identity before grids or verdicts derive from it; `authorize` adds Stage
+  1b's calibration, the registered T / XT / X / parity runs, and runs before env.sh writes anything.
+  Fifth review (2026-11-25): readers chose evidence by loose matching (stage, arch, arm, label); every config now
   carries a recipe id and every reader and `authorize` take runs only by membership in the recipe sets the current
   evidence registers ("Recipe identity"); P's and W's later looks are one phase per look.
-  Sixth review (CTO, 2026-11-25): an artifact's identity was its name or a loose key; runs are now content-addressed
+  Sixth review (2026-11-25): an artifact's identity was its name or a loose key; runs are now content-addressed
   (data identity and topology included), readers take registered lr and seed points only, follow-ups wait for a complete
   seed-1 curve, diagnostics must be registered, and the calibration, verdicts and GO_MEDIUM carry their inputs' hash
   ("Content addressing", "Persisted prerequisites"). The trainer authorizes a config by its experiment's registry
   (`train.AUTHORIZE`: the release's gates, the demos' plan).
-  Pre-train review (CTO, 2026-11-26): gate 2.5 and tuned SP's target fit read a curve's follow-ups at every look
+  Pre-train review (2026-11-26): gate 2.5 and tuned SP's target fit read a curve's follow-ups at every look
   reached (`sweep.registered_points`: gate 2.1's later W looks, κ's P looks) and wait until each has an outcome; Stage
   1a's packed trainers name one rank per node, and a finished run prunes before the topology check. A registered point
   with two terminal runs is refused by gate 2.5 and the tuned-SP fit, and fails gate 2.1's walk at the look that reads
@@ -1559,7 +1571,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   it ("Verdicts"); a seed average without an interior minimum waits, as later looks add seeds.
 - 2026-12-01, before any exploratory run (owner: the cross-architecture claim dropped): arm (d) and its variant d-init
   removed with `cross_arch.architecture_part` (neither had runner code); the exploratory arm 77 → 45 GPU-h. Its arms
-  (a)–(c) stay registered pending the owner (todo R1).
+  (a)–(c) stay registered pending the owner's decision on the width-transfer demonstrations.
 - 2026-12-01, before any stage ran (owner decision 2026-12-01): the exploratory arm "Cross-architecture constants"
   (Llama's tuned constants used on DeepSeek, arms (a)–(c)) removed with its role scans, phases X / XT and their code,
   the last carrier of a cross-architecture claim; about 45 GPU-h plus its n-dependent DeepSeek P-shape runs saved.

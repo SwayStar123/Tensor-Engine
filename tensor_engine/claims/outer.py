@@ -1,8 +1,8 @@
 """NE⊗OR⊤ programs (Tensor Programs IVb, Thm 2.6.10 [TP4b:1219-1239]): outer nonlinearities of every order.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Outer.lean`; proofs in
-`formal/TensorEngine/Proofs/Outer.lean` link to the program proofs. P73 covers readout and empirical
-Wasserstein convergence. P74 gives Gaussian coupled-row rates. A quantization floor bounds empirical W_q below.
+`formal/TensorEngine/Proofs/Outer.lean` link to the program proofs. They cover readout and empirical
+Wasserstein convergence and Gaussian coupled-row rates. A quantization floor bounds empirical W_q below.
 Thm 2.6.10's scalar conclusions hold with Avg feedback: a.s. and the a.s. root rate in both setups, every
 finite real L^p (p ≥ 1) in Setup 2.6.4. Rem 2.6.11's W_q rate holds for smooth-kernel scalars under an L^p initial
 rate and fails under the a.s. one; for vectors it holds on Setup 2.6.3, and on 2.6.4 without a staging hypothesis.
@@ -45,7 +45,7 @@ NEXORT_LANGUAGE = Claim(
              "an abstract input map, exact resampling holds; NETSOR⊤⁺ is a special case)"),
     statement=(_PROGRAM + "(0) With measurable kernels (`Programs.Outer.KernMeas`), the law of the G-vars at every "
                "width is that of the resampled program (`Programs.GenX.resampleGen_law`), no rank hypothesis. "
-               "(1)-(3) NETSOR⊤⁺ is the special case of order-1 registers that ignore the outer row (P73 §7): the "
+               "(1)-(3) NETSOR⊤⁺ is the special case of order-1 registers that ignore the outer row: the "
                "NETSOR⊤⁺ program `Programs.GenX.xM σ φ ψ` with K G-vars runs as the outer program with 2K lines "
                "(`Programs.Outer.kernM`, orders `ordM`, matrices `matM`, orientations `trM`, scales `sigM`): line 2c "
                "is the moment m_c (σ = 0, so its G-var is 0, (2)), line 2c + 1 the input of G-var c, whose G-var is "
@@ -89,9 +89,9 @@ NEXORT_MASTER = Claim(
                "(`Programs.Outer.zRow`); the limit ket of the K lines is (Z, H(Z)) (`Programs.Outer.ket`), the "
                "executed ket rows (g_α, h_α) (`Programs.Outer.exRows`), the frozen program `Programs.Outer.frG`. "
                "Hypothesis: KernPL only; no rank, nondegeneracy, orientation or moment hypothesis. (0) The executed "
-               "G-vars have bounded empirical moments of every order in probability (`Programs.NoRank.MomBdd`; P71 "
-               "Prop 9's clipping proof). (1) Every G-var and every register stays o(1) close in mean square to the "
-               "frozen program (P73 §5). (2) The ket rows "
+               "G-vars have bounded empirical moments of every order in probability (`Programs.NoRank.MomBdd`, by "
+               "clipping). (1) Every G-var and every register stays o(1) close in mean square to the "
+               "frozen program. (2) The ket rows "
                "obey the master theorem (`Programs.GenX.Good`): the ket has pseudo-Lipschitz coordinates and every "
                "pseudo-Lipschitz average, any degree, converges in probability to its expectation under the ket. "
                "Gaussian weights, deterministic kernels (initial scalars absorbed), no rate."),
@@ -185,7 +185,7 @@ NEXORT_IN_PROBABILITY = Claim(
         "arbitrary reuse and transposes, and no rank hypothesis, coordinatewise convergence in probability of "
         "the external scalars to a fixed vector gives convergence in probability of each PL empirical readout "
         "(including Avg scalars) to its frozen ket expectation. Initial scalars may depend on the Gaussian draws. "
-        "This is P73 Thm 1.1(i)'s PL readout clause in Setup 2.6.3."
+        "This is the PL readout clause in Setup 2.6.3 [TP4b:1058-1071]."
     ),
     terms=(),
     lean_identity="""
@@ -207,8 +207,8 @@ NEXORT_COMPLETE = Claim(
         "arbitrary reuse and transposes, and no rank hypothesis, coordinatewise complete convergence of the "
         "initial scalars to a fixed vector gives complete convergence of each PL empirical readout, including "
         "Avg scalars, to its frozen ket expectation. For each fixed positive tolerance the readout deviation "
-        "probabilities are summable. The scalars may depend on the Gaussian draws. This is P73 Thm 1.1(iii)'s PL "
-        "readout clause in Setup 2.6.3."
+        "probabilities are summable. The scalars may depend on the Gaussian draws. This is the complete-convergence "
+        "PL readout clause in Setup 2.6.3."
     ),
     terms=(),
     lean_identity="""
@@ -233,7 +233,7 @@ NEXORT_AE = Claim(
         "kernels on the same draw. If its initial scalars converge a.s. on the given space, all PL readouts "
         "of a fixed terminal prefix converge on one event to their ket expectations at the recursively "
         "computed scalar limits. This covers the Gaussian a.s. scalar clause of TP4b Thm 2.6.10 "
-        "[TP4b:1219-1239] and P73 Thm 1.1(ii)."
+        "[TP4b:1219-1239]."
     ),
     terms=(),
     lean_identity=f"""
@@ -257,7 +257,7 @@ NEXORT_AE_EVERY_COUPLING = Claim(
         "ket expectations under every coupling of the full one-width draws. For each prefix this holds "
         "simultaneously for all PL empirical readouts, including Avg scalars. Each coupling preserves the "
         "one-width joint law, including any dependence between the scalars and Gaussian data. This is the "
-        "readout consequence of P73 Thm 1.1(iii)."
+        "readout consequence of complete scalar convergence."
     ),
     terms=(),
     lean_identity="""
@@ -279,7 +279,7 @@ NEXORT_AS_INIT_NOT_COMPLETE = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "A Gaussian NE⊗OR⊤ copy program refutes complete convergence of PL readouts under the almost-sure "
-        "initial-scalar hypothesis (P73 and P70 §4). A single uniform U, independent of the Gaussian arrays, "
+        "initial-scalar hypothesis. A single uniform U, independent of the Gaussian arrays, "
         "gives the scalar 1{0 < U ≤ 1/(n+1)}, which vanishes eventually and satisfies the a.s. Õ(n^-1/2) rate. An order-zero register broadcasts "
         "it, and the Lipschitz coordinate test averages it back. Deviations from the zero ket limit have "
         "probability 1/(n+1) at tolerance 1/2 for n ≥ 1. The readout still converges almost surely on this space."
@@ -567,7 +567,7 @@ NONGAUSSIAN_SCALAR_IN_PROBABILITY = Claim(
     used_by="No rule consumes this claim",
     statement=(_NG_SETUP + _NG_READOUT +
                "Coordinatewise convergence in probability of the input scalars gives convergence in "
-               "probability of the readout. Extends P73 Thm 1.1(i) and " + _NG_MASTER_SOURCE),
+               "probability of the readout. Extends " + _NG_MASTER_SOURCE),
     terms=(),
     lean_identity=f"""
 {_NG_SCALAR} {_WIDTH_SPACES},
@@ -583,7 +583,7 @@ NONGAUSSIAN_SCALAR_COMPLETE = Claim(
     statement=(_NG_SETUP + _NG_READOUT +
                "Coordinatewise complete convergence of the input scalars gives complete convergence of "
                "the readout, with summable outer deviation probabilities at each fixed positive tolerance. "
-               "Extends P73 Thm 1.1(iii) and " + _NG_MASTER_SOURCE),
+               "Extends " + _NG_MASTER_SOURCE),
     terms=(),
     lean_identity=f"""
 {_NG_SCALAR} {_WIDTH_SPACES},
@@ -599,7 +599,7 @@ NONGAUSSIAN_SCALAR_RATE = Claim(
     statement=(_NG_SETUP + _NG_READOUT +
                "If the initial scalar error norm has the complete Õ(n^-1/2) rate, so does the readout "
                "error. For every ε, δ > 0 the outer probabilities of errors at least δ n^(-1/2+ε) "
-               "sum over positive widths. Extends P74 (CR), §8 and " + _NG_MASTER_SOURCE),
+               "sum over positive widths. Extends " + _NG_MASTER_SOURCE),
     terms=(),
     lean_identity=f"""
 {_NG_SCALAR} {_WIDTH_SPACES},
@@ -619,7 +619,7 @@ _GAUSSIAN_SETUP = (
 )
 _EMPIRICAL_TARGET = (
     "Compare the empirical law of all executed rows in the prefix to the population joint ket law at the "
-    "limiting scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the "
+    "limiting scalars in Euclidean W_q. This extends Thm 2.6.10 [TP4b:1219-1239] and the "
     "Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340]. "
 )
 _EMPIRICAL_PROBABILITY = (
@@ -633,8 +633,7 @@ _EMPIRICAL_COMPLETE = (
 _EMPIRICAL_GIVEN_SPACE = (
     "Avg registers join the scalar tuple read by later kernels on the same draw; the target uses the "
     "recursively computed scalar limits. Almost-sure convergence of the initial scalar tuple gives empirical "
-    "convergence a.s. on the given space, on one event for all finite real q ≥ 1. Widths may be dependent. "
-    "P73 E1."
+    "convergence a.s. on the given space, on one event for all finite real q ≥ 1. Widths may be dependent."
 )
 _FEEDBACK_EMPIRICAL_AE = """∀ᵐ ω ∂μ, ∀ q : ℝ, 1 ≤ q → Tendsto (fun n =>
       Programs.OuterNG.empiricalKetDistance P K q (H.limit c₀) (H.eval (X n ω) (θ n ω)) (X n ω)) atTop (𝓝 0)"""
@@ -724,11 +723,11 @@ NONGAUSSIAN_EMPIRICAL_AE = Claim(
 )
 
 
-_P74_RATE_SOURCE = (
-    "P74 §8, building on TP4b Def. 1.2.5 [TP4b:433], says to “budget arbitrarily small powers”. "
+_RATE_SOURCE = (
+    "The rate budgets arbitrarily small powers, building on TP4b Def. 1.2.5 [TP4b:433]. "
 )
-_P74_VECTOR_SOURCE = (
-    "P74 (V) couples to iid comparison rows with the “joint law of all the vector kets” "
+_VECTOR_SOURCE = (
+    "The vector comparison couples to iid comparison rows from the joint law of all the vector kets "
     "(TP4b Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340], "
     "Remark 2.6.11 [TP4b:1241-1246]). "
 )
@@ -736,7 +735,7 @@ _P74_VECTOR_SOURCE = (
 COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE = Claim(
     name="complete_order_iff_subpower_envelope",
     used_by="No rule consumes this claim",
-    statement=(_P74_RATE_SOURCE +
+    statement=(_RATE_SOURCE +
                "At any real order a, complete order n^a is equivalent to a single sequence of measurable "
                "exception sets with summable probabilities and a deterministic positive envelope u(n). "
                "Outside these sets, |X_n| ≤ n^a u(n) at every positive width, with n^(-ε) u(n) → 0 "
@@ -756,7 +755,7 @@ COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE = Claim(
 GAUSSIAN_QUANTIZATION_FLOOR = Claim(
     name="gaussian_quantization_floor",
     used_by="No rule consumes this claim",
-    statement=(_P74_VECTOR_SOURCE +
+    statement=(_VECTOR_SOURCE +
                "For any n rows in dimension d, with n,d > 0, the empirical W_q distance to N(0,I_d) "
                "is at least (1/4)n^(-1/d) for every finite real q ≥ 1. This lower bound holds for "
                "every array. At d=3 even iid Gaussian rows paired with themselves have a population W₂ "

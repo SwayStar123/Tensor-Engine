@@ -5,8 +5,8 @@ by every process.
 A reply is read only for the very request it answers (r inside the same `gauss_quad.rms_range`, the same program, grid
 and level; keyed by the request's SHA-256), so every value read is the core's enclosure for it, never a snapped point;
 any other request goes to the core. The table records the digest of the quadrature ops' Lean sources it was generated
-from (`tools/build_core.py`'s `sources_digest`) and is read only when the stamp `build_core` writes names that digest
-and the library's own; `tests/test_gauss_quad.py` checks the digest and that the core reproduces sampled replies.
+from (`tools/build_core.py`'s `sources_digest`) and is read only by a library built from those sources
+(`core.quad_sources`); `tests/test_gauss_quad.py` checks the digest and that the core reproduces sampled replies.
 
     python -m tensor_engine.quad_table --write                    # regenerate from the built core
     python -m tensor_engine.quad_table --write --add cells.json   # extend a current table
@@ -25,7 +25,6 @@ from pathlib import Path
 from . import core
 
 TABLE = Path(__file__).with_name("quad_table.json")
-STAMP = core.LIBRARY.with_name("quad_table.stamp")
 
 _recorded: dict[str, str] | None = None     # while generating: every request's reply, the table unread
 
@@ -34,17 +33,13 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _file_digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 @lru_cache(maxsize=1)
 def entries() -> dict[str, str]:
-    """The table's replies by request digest when the stamp names this library and the table's sources; else none."""
-    if not (core.available() and TABLE.exists() and STAMP.exists()):
+    """The table's replies by request digest when the library is of the table's sources; else none."""
+    if not (core.available() and TABLE.exists()):
         return {}
     table = json.loads(TABLE.read_text())
-    return table["replies"] if STAMP.read_text().split() == [_file_digest(core.LIBRARY), table["core"]] else {}
+    return table["replies"] if core.quad_sources() == table["core"] else {}
 
 
 def ask(text: str) -> str:
@@ -144,7 +139,7 @@ def main(argv=None) -> int:
     from tools.build_core import sources_digest
     previous = json.loads(TABLE.read_text())
     digest = sources_digest()
-    if not STAMP.exists() or STAMP.read_text().split() != [_file_digest(core.LIBRARY), digest]:
+    if not core.available() or core.quad_sources() != digest:
         parser.error("build the core from these sources before generating replies")
     cells = previous["cells"]
     if args.add:

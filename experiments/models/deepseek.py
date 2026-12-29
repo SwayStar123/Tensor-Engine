@@ -1,6 +1,7 @@
-"""Miniature DeepSeek-V4 (Flash) and DeepSeek-V4.1-Flash replicas (docs/research/frontier_deepseek_v4.md,
-frontier_deepseek_v41_flash.md), in plain PyTorch calling the engine's torch-level primitives so they trace through
-`tensor_engine.frontend` along width, depth and experts.
+"""Miniature DeepSeek-V4 (Flash) and DeepSeek-V4.1-Flash replicas (arXiv:2606.19348 and
+arXiv:2609.19969, with the released configs and inference code of `deepseek-ai` on Hugging Face), in plain PyTorch
+calling the engine's torch-level primitives so they trace through `tensor_engine.frontend` along width, depth and
+experts.
 
 Kept from the published models (shapes scaled down; sizes fixed in the real models stay fixed here: head dim, the
 single shared K = V head, compression ratios, window, top-k counts, n = 4 streams, k = 2 active experts of N):

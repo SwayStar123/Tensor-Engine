@@ -1,4 +1,4 @@
-/- Forward programs with moment feedback (gap G9): the limit scalars and the class-row limit do not depend on the
+/- Forward programs with moment feedback: the limit scalars and the class-row limit do not depend on the
    ratios (`classRowLimit_eq_one`), so the moving centre of `vardim_feedback_balanced_rate` is constant. -/
 import TensorEngine.Proofs.Programs.BPLikePlus.Yang
 import TensorEngine.Proofs.VardimRate.BalancedTracking

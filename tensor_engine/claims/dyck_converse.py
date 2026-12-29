@@ -1,4 +1,4 @@
-"""Moving-centre obstructions for the executed VarDim refocusing chains (P479 §2)."""
+"""Moving-centre obstructions for the executed VarDim refocusing chains."""
 from __future__ import annotations
 
 from .core import Bounds, Claim, claim_exports
@@ -41,7 +41,8 @@ VARDIM_STEIN_INNER_VARIANCE = Claim(
     name="vardim_stein_inner_variance",
     bounds=Bounds.LOWER,
     used_by="No rule reads it: a finite-width fluctuation floor for refocusing chains",
-    statement="P479 Lemma 2c: Var(chain mean) ≥ 2M²/n for cut output width n if the root matrix is unused inside.",
+    statement=("For a refocusing tree with monomial M: Var(chain mean) ≥ 2M²/n for cut output width n if the root "
+               "matrix is unused inside."),
     terms=(),
     lean_identity=_TREE + _CUT + """
     ∀ n : PosProfile C, 2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u) ≤
@@ -53,7 +54,8 @@ VARDIM_STEIN_DOWNSTREAM_CONVERSE = Claim(
     name="vardim_stein_downstream_converse",
     bounds=Bounds.LOWER,
     used_by="No rule reads it: a downstream obstruction to VarDim tracking",
-    statement="P479 2b: M ≥ n^δ: admissible downstream power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.",
+    statement=("Tree monomial M ≥ n^δ: admissible downstream power p (2δp ≥ 1), for every deterministic centre L, "
+               "fails to track L at tolerance ½."),
     terms=(),
     lean_identity=_TREE + """
     (t : List ℕ) (a : ℕ), (k :: (t ++ [a])).IsChain (fun i j => i ∈ U.reads j) →""" + _failure(
@@ -65,7 +67,8 @@ VARDIM_STEIN_MOVING_CENTRE_CONVERSE = Claim(
     name="vardim_stein_moving_centre_converse",
     bounds=Bounds.LOWER,
     used_by="No rule reads it: a closing-class obstruction to VarDim tracking",
-    statement="P479 2: M ≥ n^δ: admissible closing power p+1 (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.",
+    statement=("Tree monomial M ≥ n^δ: admissible closing power p+1 (2δp ≥ 1), for every deterministic centre L, "
+               "fails to track L at tolerance ½."),
     terms=(),
     lean_identity=_TREE + "," + _failure(
         "T.chain", "k", "k", "(p+1)", "((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass k)", ""),
@@ -75,7 +78,8 @@ VARDIM_STEIN_INNER_CONVERSE = Claim(
     name="vardim_stein_inner_converse",
     bounds=Bounds.LOWER,
     used_by="No rule reads it: an inner-cut obstruction to VarDim tracking",
-    statement="P479 2c: M ≥ n^δ, root unused inside: admissible power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.",
+    statement=("Tree monomial M ≥ n^δ, root unused inside: admissible power p (2δp ≥ 1), for every deterministic "
+               "centre L, fails to track L at tolerance ½."),
     terms=(),
     lean_identity=_TREE + _CUT + _failure(
         "T.chain", "k", "u", "p", "2 * ((T.monomial U n)^p)^2 / n.1 (U.skeleton.outputClass u)"),

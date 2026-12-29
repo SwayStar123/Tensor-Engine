@@ -1,4 +1,4 @@
-"""The routed product's member count (`Proofs/RoutedCount/`, P78, P117): k selected members' terms add with count
+"""The routed product's member count (`Proofs/RoutedCount/`): k selected members' terms add with count
 1 + (k - 1) rho, at most k (`defn.selection.PRODUCT`'s bound), and a reflection that flips one member's term while
 keeping another's zeroes their cross term (the frozen-stream mechanism behind rho)."""
 from __future__ import annotations
@@ -13,7 +13,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 ROUTED_COUNT_BOUNDS = Claim(
     name="routed_count_bounds",
     used_by=("defn.selection.PRODUCT (the changes' product over the k selected members read as adding aligned, gain k: "
-             "`primitives.route.ALIGNED_ROUTED_PRODUCT`'s upper bound; P78 (96)-(97), P117 Theorem 1)"),
+             "`primitives.route.ALIGNED_ROUTED_PRODUCT`'s upper bound)"),
     statement=("(1) For vectors a_1..a_k: k sum_e |a_e|^2 - |sum_e a_e|^2 = sum_(e < f) |a_e - a_f|^2. (2) For "
                "square-integrable member terms X_1..X_k in R^D (k >= 1, any joint law) with Q = E sum_e |X_e|^2 > 0 "
                "and S = E |sum_e X_e|^2, the count S / Q lies in [0, k] and equals k iff X_e = X_f almost surely for "
@@ -39,8 +39,8 @@ REFLECTION_ODD_CROSS_ZERO = Claim(
     name="reflection_odd_cross_zero",
     used_by=("not yet consumed: no rule reads rho (primitives.route.ALIGNED_ROUTED_PRODUCT states it per regime and "
              "reads only its upper bound). Would justify rho = 0 on a frozen stream: the reflection B_e -> -B_e of one member's values preserves "
-             "the init law and flips that member's product term while keeping the others'; P78 (19), (39), P106 "
-             "Theorem 1, P117 (68); also P85 (9.1)'s odd gate term"),
+             "the init law and flips that member's product term while keeping the others' (likewise an odd gate "
+             "term)"),
     statement=("A random element W of any measurable space whose law is invariant under a measurable map sigma (sigma(W) "
                "has W's law), and measurable X_e, X_f into R^D with X_e(sigma w) = -X_e(w) and X_f(sigma w) = X_f(w): "
                "E <X_e(W), X_f(W)> = 0 (the Bochner integral, which is 0 also when the product is not integrable). With "

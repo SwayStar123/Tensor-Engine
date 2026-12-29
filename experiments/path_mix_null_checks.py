@@ -1,11 +1,12 @@
-"""Checks of p37 (gpt-6-pro's path-mix null sets: the amplitude cone K_amp and the two-cone statistic T± that gate
-1a.1's lack-of-fit test is moving to). Each line is one claim: VERIFIED / REFUTED / NOT CHECKED and its method.
+"""Checks of the path-mix null sets of release gate 1a.1's lack-of-fit test (the amplitude cone K_amp and the two-cone
+statistic T±; paper derivations, not formalised). Each line is one claim: VERIFIED
+/ REFUTED / NOT CHECKED and its method.
 
-    python -m experiments.p37_checks
+    python -m experiments.path_mix_null_checks
 
 Exact claims are decided in exact rationals (`Fraction`) or outward interval arithmetic (`mpmath.iv`); the Monte Carlo
 lines are statistical consistency checks of a level (floats, three standard errors), not certificates. Lines marked
-"proof read" record the checker's reading of p37's argument; nothing is computed for them.
+"proof read" record the checker's reading of the derivation's argument; nothing is computed for them.
 """
 from fractions import Fraction
 import math
@@ -104,10 +105,11 @@ def sample_moments(rows):
     return mean, [[x / (n - 1) for x in row] for row in matmul(transpose(centred), centred)]
 
 
-# --- Theorem 9 ----------------------------------------------------------------------------------------------------
+# --- Two-cone level bound ---------------------------------------------------------------------------------------------
 
 def check_line_identity(trials=60) -> Passed:
-    """(28) and its proof: inf over the line of the S⁻¹ quadratic equals the projected one, for two kernels R."""
+    """The line-projection identity and its proof: inf over the line of the S⁻¹ quadratic equals the projected one, for
+    two kernels R."""
     for _ in range(trials):
         d = RNG.randint(2, 5)
         s = rand_spd(d)
@@ -187,9 +189,9 @@ def mc_rates(gens, mean, cov, n, p, rng, reps):
 
 
 def check_level_mc(reps=MC_REPS) -> Record:
-    """(26) and (27) at a boundary ray of a 16-ray cone and on a single-ray cone (where T± is the line's Hotelling,
-    exactly T²(p, n − 1)); the one-cone distance at q(p) at the single ray's apex is the detector that must exceed
-    ETA (half the time Z̄ projects behind the apex and the distance is the (p + 1)-dim one)."""
+    """The one-cone and two-cone tests' levels at a boundary ray of a 16-ray cone and on a single-ray cone (where T± is
+    the line's Hotelling, exactly T²(p, n − 1)); the one-cone distance at q(p) at the single ray's apex is the detector
+    that must exceed ETA (half the time Z̄ projects behind the apex and the distance is the (p + 1)-dim one)."""
     rng = np.random.default_rng(37)
     n, p = 10, 2
     angles = np.linspace(0, np.pi / 2, 16)
@@ -201,11 +203,11 @@ def check_level_mc(reps=MC_REPS) -> Record:
     ray_rates = mc_rates(ray, ray[:, 0], cov, n, p, rng, reps)
     apex_rates = mc_rates(ray, np.zeros(3), cov, n, p, rng, reps)
     lines = [
-        ("Thm 9 (27) level, boundary ray of a 16-ray cone", wide_rates[0] <= ETA + se, wide_rates[0]),
-        ("Thm 9 (27) exactness, single-ray cone (T± = line Hotelling)", abs(ray_rates[0] - ETA) <= se, ray_rates[0]),
-        ("Thm 9 (26) level, boundary ray of a 16-ray cone", wide_rates[1] <= ETA + se, wide_rates[1]),
-        ("Thm 9 (26) level, single-ray cone", ray_rates[1] <= ETA + se, ray_rates[1]),
-        ("Thm 9 (27) level, apex of a single-ray cone", apex_rates[0] <= ETA + se, apex_rates[0]),
+        ("two-cone T± level, boundary ray of a 16-ray cone", wide_rates[0] <= ETA + se, wide_rates[0]),
+        ("two-cone T± exactness, single-ray cone (T± = line Hotelling)", abs(ray_rates[0] - ETA) <= se, ray_rates[0]),
+        ("one-cone distance level, boundary ray of a 16-ray cone", wide_rates[1] <= ETA + se, wide_rates[1]),
+        ("one-cone distance level, single-ray cone", ray_rates[1] <= ETA + se, ray_rates[1]),
+        ("two-cone T± level, apex of a single-ray cone", apex_rates[0] <= ETA + se, apex_rates[0]),
         ("detector: one cone at q(p) at a single ray's apex exceeds the level", apex_rates[2] > ETA + se,
          apex_rates[2]),
     ]
@@ -213,7 +215,7 @@ def check_level_mc(reps=MC_REPS) -> Record:
                    for claim, ok, rate in lines])
 
 
-# --- Theorem 8 ----------------------------------------------------------------------------------------------------
+# --- Amplitude cone ---------------------------------------------------------------------------------------------------
 
 def check_convex_weights(trials=100) -> Passed:
     """Bᵀm / tᵀm = Σ_k w_k Bᵀf_k / tᵀf_k with w ≥ 0 summing to 1, for m = Σ_k G_k f_k(β), G ≥ 0."""
@@ -241,7 +243,7 @@ def check_convex_weights(trials=100) -> Passed:
     return True
 
 
-# --- Lemma 7 and the plug-in counterexample (23) ------------------------------------------------------------------
+# --- Coherent invariance and the plug-in counterexample --------------------------------------------------------------
 
 def geometric(gamma_num, gamma_den=1):
     """u_w = 2^(-γ(w-1)), w = 1..5, as intervals."""
@@ -249,7 +251,7 @@ def geometric(gamma_num, gamma_den=1):
 
 
 U1 = [Fraction(1, 2 ** w) for w in range(5)]     # γ = 1, exact
-B_SCALAR = [1, -15, 70, -120, 64]                 # p37's annihilator of 1, u, u², u³ at γ = 1
+B_SCALAR = [1, -15, 70, -120, 64]                 # the annihilator of 1, u, u², u³ at γ = 1
 
 
 def scalar_contrast_sq(m):
@@ -258,7 +260,8 @@ def scalar_contrast_sq(m):
 
 
 def check_plug_in() -> Record:
-    """(21) at a = c m*, and (23)'s setup: W = 5, K = 3, α = 2, S = 2, γ = 1, β̄ = 1, all exact."""
+    """A pilot a = c m*, and the plug-in counterexample's setup: W = 5, K = 3, α = 2, S = 2, γ = 1, β̄ = 1, all
+    exact."""
     annihilates = all(dot(B_SCALAR, [x ** j for x in U1]) == 0 for j in range(4))
     oriented = dot(B_SCALAR, [x ** 4 for x in U1]) > 0
     b4 = dot(B_SCALAR, [x ** 4 for x in U1])
@@ -291,19 +294,22 @@ def check_plug_in() -> Record:
                   and Fraction(dot(B_SCALAR, m_star)) ** 2 / sum(b * b * (c * x) ** 2 for b, x in zip(B_SCALAR, m_star))
                   == r_star_sq / c ** 2 for c in pilots)                         # ... the pilot-normalised mean is not
     return report([
-        ("Lemma 7 / (23) annihilator b = (1, -15, 70, -120, 64)", annihilates and oriented,
+        ("plug-in counterexample: annihilator b = (1, -15, 70, -120, 64)", annihilates and oriented,
          "exact: bᵀu^j = 0, j ≤ 3, bᵀu⁴ > 0 at u = 2^-(w-1)"),
-        ("(23) the null's numerators: 0 for the constant and quadratic factors, β⁴ bᵀu⁴ for the quartic",
+        ("plug-in counterexample: the null's numerators: "
+         "0 for the constant and quadratic factors, β⁴ bᵀu⁴ for the quartic",
          fitted and quartic, "exact polynomial identities (9 points, degree ≤ 4)"),
-        ("(23) the quartic singleton's contrast is strictly increasing in β", increasing,
+        ("plug-in counterexample: the quartic singleton's contrast is strictly increasing in β", increasing,
          "exact: 8D − βD' = 8 Σ b²(1+βu)⁷ (9 points, degree 8), so d(r²)/dβ > 0"),
-        ("(23) every mixture's contrast lies in [0, r*]", dominated, "exact, 300 random mixtures G ≥ 0 at β ∈ (0, 1]"),
-        ("(21)/(23) a pilot a = c m* moves the projected mean to r*/c > r* (c < 1)", shifted,
+        ("plug-in counterexample: every mixture's contrast lies in [0, r*]",
+         dominated, "exact, 300 random mixtures G ≥ 0 at β ∈ (0, 1]"),
+        ("plug-in counterexample: a pilot a = c m* moves the projected mean to r*/c > r* (c < 1)", shifted,
          "exact squared means at c = 1/2, 3/4, 99/100 (r*²/c² > r*²)")])
 
 
 def check_coherent_invariance(trials=30) -> Passed:
-    """Lemma 7's remark: an invertible map A applied to both the mean and the covariance leaves Hotelling unchanged."""
+    """Coherent invariance: an invertible map A applied to both the mean and the covariance leaves Hotelling
+    unchanged."""
     for _ in range(trials):
         d = RNG.randint(2, 4)
         s, x = rand_spd(d), [rand_q() for _ in range(d)]
@@ -317,7 +323,7 @@ def check_coherent_invariance(trials=30) -> Passed:
     return True
 
 
-# --- Theorem 4: five widths, a mixture outside the singleton cone -------------------------------------------------
+# --- Five widths, a mixture outside the singleton cone -------------------------------------------------
 
 def poly_eval(coeffs, x):
     out = iv.mpf(0)
@@ -343,7 +349,7 @@ def orthogonal_columns(u):
 
 
 def sign_numerator(u, kappa):
-    """β ↦ the sign numerator of ρ₂ (p37's (H₁₁ + √det H) x₂ − H₁₂ x₁ divided by the positive d₃ d₄ β⁴) for the
+    """β ↦ the sign numerator of ρ₂ ((H₁₁ + √det H) x₂ − H₁₂ x₁ divided by the positive d₃ d₄ β⁴) for the
     mean m(β)_w = Σ_j kappa_j (β u_w)^j at B = [P3 / |P3|, P4 / |P4|]. The coefficients that vanish by orthogonality
     (yᵢ below βⁱ, G₁₂'s constant) are checked to contain 0 and dropped."""
     p = orthogonal_columns(u)
@@ -385,8 +391,8 @@ def cover(fn, lo, hi, holds, depth=24):
 
 
 def check_cone_counterexample() -> Record:
-    """Theorem 4 at W = 5, K = 2, α = 2, S = 2, β̄ = 1/4, ε = 1/100, B = [p3, p4]: the singleton's ρ₂ ≤ 0 and the
-    mixture's ρ₂ > 0 on all of [0, 1/4] (the β⁴ factor divided out), at geometric nodes for three γ."""
+    """The mixture counterexample at W = 5, K = 2, α = 2, S = 2, β̄ = 1/4, ε = 1/100, B = [p3, p4]: the singleton's ρ₂ ≤
+    0 and the mixture's ρ₂ > 0 on all of [0, 1/4] (the β⁴ factor divided out), at geometric nodes for three γ."""
     eps = Fraction(1, 100)
     singleton = [iv.mpf(comb(4, j)) for j in range(5)]
     mixture = [iv.mpf(1)] + [iv.mpf(eps.numerator) / eps.denominator * comb(4, j) for j in range(1, 5)]
@@ -395,7 +401,8 @@ def check_cone_counterexample() -> Record:
         u = geometric(num, den)
         neg, used_neg = cover(sign_numerator(u, singleton), 0, 0.25, lambda x: x.b < 0)
         pos, used_pos = cover(sign_numerator(u, mixture), 0, 0.25, lambda x: x.a > 0)
-        lines.append((f"Thm 4 singleton ρ₂ < 0 and mixture ρ₂ > 0 on β ∈ (0, 1/4], γ = {num}/{den}", neg and pos,
+        lines.append((f"singleton cone: singleton ρ₂ < 0 and mixture ρ₂ > 0 on β ∈ (0, 1/4], γ = {num}/{den}",
+                      neg and pos,
                       f"interval cover of [0, 1/4] ({used_neg} + {used_pos} intervals, {iv.dps} digits)"))
     return report(lines)
 
@@ -412,15 +419,15 @@ def check_sqrt_formula(trials=50) -> Passed:
     return True
 
 
-# --- Theorem 4's scalar convex-hull failure -----------------------------------------------------------------------
+# --- Scalar convex-hull failure -----------------------------------------------------------------------
 
 def scalar_contrast_iv(m):
     return sum(b * x for b, x in zip(B_SCALAR, m)) / iv.sqrt(sum(b * b * x * x for b, x in zip(B_SCALAR, m)))
 
 
 def check_scalar_hull() -> Record:
-    """W = 5, K = 3, γ = 1, α = 1/2, S = 6, β̄ = 40: p37's three bounds at β = 40, and every singleton contrast over
-    β ∈ [0, 40] above the mixture's (interval cover), so the mixture lies outside the singleton hull."""
+    """W = 5, K = 3, γ = 1, α = 1/2, S = 6, β̄ = 40: the derivation's three bounds at β = 40, and every singleton
+    contrast over β ∈ [0, 40] above the mixture's (interval cover), so the mixture lies outside the singleton hull."""
     u = [iv.mpf(1) / 2 ** w for w in range(5)]
     q = [1 + 40 * x for x in u]
     f = [iv.sqrt(x) for x in q]
@@ -428,7 +435,7 @@ def check_scalar_hull() -> Record:
     ff, fg, fm = scalar_contrast_iv(f), scalar_contrast_iv(g), scalar_contrast_iv([39 * a + b for a, b in zip(f, g)])
     exact_q = [1 + 40 * x for x in U1] == [41, 21, 11, 6, Fraction(7, 2)]
     bounds = ff.a > (iv.mpf(-11) / 1000).b and fg.a > (iv.mpf(-131) / 10000).b and fm.b < (iv.mpf(-133) / 10000).a
-    bounded = ("Thm 4 scalar: F(f) > -0.011, F(g) > -0.0131, F(39f + g) < -0.0133 at β = 40", exact_q and bounds,
+    bounded = ("scalar hull: F(f) > -0.011, F(g) > -0.0131, F(39f + g) < -0.0133 at β = 40", exact_q and bounds,
                f"intervals at {iv.dps} digits: F(f) = {float(ff.mid):.6f}, F(g) = {float(fg.mid):.6f}, "
                f"F(39f+g) = {float(fm.mid):.6f}")
     integer_zero = all(dot(B_SCALAR, [x ** j for x in U1]) == 0 for j in range(4))
@@ -439,15 +446,16 @@ def check_scalar_hull() -> Record:
                       lambda x: x.a > fm.b)
         held &= ok
         used += n
-    return report([bounded, ("Thm 4 scalar: every singleton contrast on β ∈ [0, 40] exceeds F(39f + g)", held,
+    return report([bounded, ("scalar hull: every singleton contrast on β ∈ [0, 40] exceeds F(39f + g)", held,
                              f"exact zeros for s ∈ {{0, 1, 2, 3}}, interval cover for s ∈ {{1/2, 3/2, 5/2}} "
                              f"({used} intervals)")])
 
 
-# --- Lemma 13 / Theorem 14 ----------------------------------------------------------------------------------------
+# --- Path Gram bounds ----------------------------------------------------------------------------------------
 
 def check_gram(trials=200) -> Passed:
-    """Lemma 13 at M = 1 (G₁² ≤ 4 G₀ G₂) and (35) (0 ≤ O / m ≤ 1 − 1/N) for nonnegative path vectors (correlations ≥ 0)."""
+    """The Gram inequality at M = 1 (G₁² ≤ 4 G₀ G₂) and the cross share (0 ≤ O / m ≤ 1 − 1/N) for nonnegative path
+    vectors (correlations ≥ 0)."""
     for _ in range(trials):
         n_paths, dim = RNG.randint(1, 4), RNG.randint(1, 4)
         v = [[abs(rand_q()) for _ in range(dim)] for _ in range(n_paths)]
@@ -465,49 +473,53 @@ def check_gram(trials=200) -> Passed:
 
 
 PROOF_READ = (
-    ("Thm 9 (27) proof: K ∪ −K ⊇ Rμ, T± ≤ n·inf over the line, R_μ fixed (μ unknown, not random)", "VERIFIED"),
-    ("Thm 9 hidden assumptions: i.i.d. Gaussian Z_s, Σ_Z ≻ 0, n ≥ p + 2 (Σ̂_Z invertible), μ ∈ K; μ ≠ 0 not needed "
-     "(any fixed ray of K through μ gives the line)", "VERIFIED"),
-    ("Thm 9 (26): d(Z̄, K) ≤ d(Z̄, μ), the (p + 1)-dim Hotelling", "VERIFIED"),
-    ("Thm 8: K_amp is the closed convex hull of the null (rays of single atoms at each β are null means), closed "
-     "since H_amp is compact at amplitude 1", "VERIFIED"),
-    ("Thm 8: the hull over β only costs power: the true (one common β) null ⊆ K_amp, so the level holds", "VERIFIED"),
-    ("Thm 8 (24) support and (25) outer radius √W R α S (u₁ − u_W) β̄ / (2 J_β) (u ≥ 0)", "VERIFIED"),
-    ("Thm 4 general nodes in (0, 1]: J ≥ 0, |J| ≤ 1, J₃₄ = c/a, b/a ≤ 4, H₁₂ ≥ 8βc/a, (10) by telescoping", "VERIFIED"),
-    ("Thm 4 scalar monotonicity via the divided-difference integral (s < d = 4, non-integer)", "VERIFIED"),
-    ("Pilot repair: level ≤ η + (1 − η) δ; #148's widened box at γ = α/2 tested at α/2 is an instance (no level "
-     "defect beyond the stated family, Gaussian seeds and #148's mix_null β grid)", "VERIFIED"),
-    ("Thm 5 (13)-(16), (18) constant 1/2 = B(1/2, 3/2)/π, (17) Taylor remainder", "VERIFIED"),
-    ("Thm 6 (19)-(20) grid and weight-rounding errors", "VERIFIED"),
-    ("Thm 14 (36) needs exact diagonal fitting; (37) by maximising over θ ≤ 1 − 1/N; Thm 15 SDP support", "VERIFIED"),
-    ("PATH_MIX's family is Lemma 13's Gram family (RMS² = Σ <V_i, V_j> z^(i+j), <V_i, V_j> ≥ 0); the shipped cone "
+    ("two-cone level bound: K ∪ −K ⊇ Rμ, T± ≤ n·inf over the line, R_μ fixed (μ unknown, not random)", "VERIFIED"),
+    ("two-cone level bound, hidden assumptions: i.i.d. Gaussian Z_s, Σ_Z ≻ 0, n ≥ p + 2 (Σ̂_Z invertible), μ ∈ K; "
+     "μ ≠ 0 not needed (any fixed ray of K through μ gives the line)", "VERIFIED"),
+    ("one-cone level bound: d(Z̄, K) ≤ d(Z̄, μ), the (p + 1)-dim Hotelling", "VERIFIED"),
+    ("amplitude cone: K_amp is the closed convex hull of the null (rays of single atoms at each β are null means), "
+     "closed since H_amp is compact at amplitude 1", "VERIFIED"),
+    ("amplitude cone: the hull over β only costs power: the true (one common β) null ⊆ K_amp, so the level holds",
+     "VERIFIED"),
+    ("amplitude cone: its support function and outer radius √W R α S (u₁ − u_W) β̄ / (2 J_β) (u ≥ 0)", "VERIFIED"),
+    ("singleton cone, general nodes in (0, 1]: J ≥ 0, |J| ≤ 1, J₃₄ = c/a, b/a ≤ 4, H₁₂ ≥ 8βc/a, the bound by "
+     "telescoping", "VERIFIED"),
+    ("scalar monotonicity via the divided-difference integral (s < d = 4, non-integer)", "VERIFIED"),
+    ("pilot repair: level ≤ η + (1 − η) δ; a pilot-widened residual box at γ = α/2 tested at α/2 is an instance (no "
+     "level defect beyond the stated family, Gaussian seeds and the `mix_null` β grid)", "VERIFIED"),
+    ("integral constant 1/2 = B(1/2, 3/2)/π and its Taylor remainder", "VERIFIED"),
+    ("grid and weight-rounding error bounds", "VERIFIED"),
+    ("cross-share bound: needs exact diagonal fitting; maximised over θ ≤ 1 − 1/N; its SDP support function",
+     "VERIFIED"),
+    ("PATH_MIX's family is the path Gram family (RMS² = Σ <V_i, V_j> z^(i+j), <V_i, V_j> ≥ 0); the shipped cone "
      "(`coord.mix_atoms`) relaxes it to any G ≥ 0", "VERIFIED"),
 )
 
-
 def main():
-    say(verdict(check_line_identity()), "Thm 9 (28) inf_λ (x − λμ)ᵀS⁻¹(x − λμ) = (R_μx)ᵀ(R_μSR_μᵀ)⁻¹(R_μx)",
+    say(verdict(check_line_identity()),
+        "line-projection identity: inf_λ (x − λμ)ᵀS⁻¹(x − λμ) = (R_μx)ᵀ(R_μSR_μᵀ)⁻¹(R_μx)",
         "exact rationals, 60 random S ≻ 0, x, μ (d = 2..5), two kernels R_μ, e* feasible and S⁻¹-orthogonal")
-    say(verdict(check_hotelling_reduction()), "Thm 9 R_μ Σ̂_Z R_μᵀ is the R_μZ_s sample covariance, so the bound is "
+    say(verdict(check_hotelling_reduction()),
+        "Hotelling reduction: R_μ Σ̂_Z R_μᵀ is the R_μZ_s sample covariance, so the bound is "
         "their p-dim Hotelling T²", "exact rationals, 20 random samples")
-    say(verdict(check_shortcut()), "Thm 9 shortcut: Z̄₀ > 0 bounds the negative-cone distance by nZ̄₀²/Σ̂₀₀",
+    say(verdict(check_shortcut()), "shortcut: Z̄₀ > 0 bounds the negative-cone distance by nZ̄₀²/Σ̂₀₀",
         "exact rationals, 300 random points with c₀ ≤ 0")
     check_level_mc()
-    say(verdict(check_convex_weights()), "Thm 8 Bᵀm / tᵀm is a convex combination of Bᵀf_k / tᵀf_k",
+    say(verdict(check_convex_weights()), "amplitude cone: Bᵀm / tᵀm is a convex combination of Bᵀf_k / tᵀf_k",
         "exact rationals, 100 random mixtures, t ≥ 0")
-    say(verdict(check_coherent_invariance()), "Lemma 7 remark: Hotelling is invariant under a coherent invertible map",
+    say(verdict(check_coherent_invariance()),
+        "coherent invariance: Hotelling is invariant under a coherent invertible map",
         "exact rationals, 30 random cases")
     check_plug_in()
-    say(verdict(check_sqrt_formula()), "Thm 4 H^(-1/2) = √(tr H + 2√det H)(H + √det H·I)⁻¹ (2 × 2)",
+    say(verdict(check_sqrt_formula()), "singleton cone: H^(-1/2) = √(tr H + 2√det H)(H + √det H·I)⁻¹ (2 × 2)",
         "exact Cayley-Hamilton, 50 random H")
     check_cone_counterexample()
     check_scalar_hull()
-    say(verdict(check_gram()), "Lemma 13 G₁² ≤ 4G₀G₂ (M = 1) and Thm 14 (35) 0 ≤ O/m ≤ 1 − 1/N",
+    say(verdict(check_gram()), "path Gram bounds: G₁² ≤ 4G₀G₂ (M = 1) and 0 ≤ O/m ≤ 1 − 1/N",
         "exact rationals, 200 random nonnegative path sets")
     for claim, read in PROOF_READ:
         say(read, claim, "proof read")
-    say("NOT CHECKED", "Thm 2 (4)-(5), Thm 3 (6)-(7), Thm 11, Thm 12, section 5's numerical tables",
-        "not used by gate 1a.1")
+    say("NOT CHECKED", "the derivation's other statements and numerical tables", "not used by gate 1a.1")
 
 
 if __name__ == "__main__":

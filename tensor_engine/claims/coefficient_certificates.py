@@ -1754,7 +1754,7 @@ ASSUMPTION_TEXT = {
                              "and the downstream map). The backward W is the forward W, so in a real network this is "
                              "the Tensor Programs gradient-independence assumption, not exact: it can fail at Theta(1) "
                              "for a gradient built from W's own forward output (a loss on W y: the Z-dot term, a norm's "
-                             "radial share; P39, `transpose_sandwich`, `radial_share_bound`)",
+                             "radial share; `transpose_sandwich`, `radial_share_bound`)",
     "norm_gain_independence": "the gradient at a norm's output is independent of that norm's normalised input, "
                               "coordinate by coordinate (a width-limit reading: at finite width it depends on x_hat "
                               "through the later layers), and ms(delta), ms(x_hat) lower-bound every coordinate's "

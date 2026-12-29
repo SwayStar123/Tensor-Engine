@@ -1,9 +1,9 @@
-"""Fixed-horizon tuned-peak-lr sweep for the duration exponent gamma (todo P1.7), on CPU, over schedules and horizons.
+"""Fixed-horizon tuned-peak-lr sweep for the duration exponent gamma, on CPU, over schedules and horizons.
 
 Sweep: per (preset, width, schedule, T, seed) a half-octave grid of log2 peak lrs, placed at ``center - slope *
 log2(T / 1000)`` and extended until every seed's best point has two grid points on each side (one json line per run,
 resumable). ``--report``: optima of the seed-median and seed-mean curves with seed-bootstrap and jackknife slopes against
-the engine's gamma, bend test and p23 predictions (experiments/duration_stats.py).
+the engine's gamma, bend test and the spectrum-endpoint predictions (experiments/duration_stats.py).
 
     python -m experiments.duration_gamma --steps 1000,2000,4000 --schedules cosine,linear,constant
     python -m experiments.duration_gamma --report --summary-out results/duration_gamma_summary.json
@@ -28,7 +28,6 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments.duration_stats import (
-    DEFAULT_INTERVAL,
     HALF,
     LEVEL,
     MIN_SEEDS,
@@ -373,7 +372,8 @@ def report(args):
     if not rows:
         print(f"no rows in {args.sweep_out}")
     print(
-        f"Estimand: the optimum of the seed-median loss curve, the typical run's optimum, not the expected-loss optimum p23 Theorems 5/7 concern "
+        f"Estimand: the optimum of the seed-median loss curve, the typical run's optimum, not the expected-loss "
+        f"optimum the duration theory (unproved) concerns "
         f"(they differ when the slow-mode rate depends on lr); the seed-mean curve's optimum is reported alongside.\n"
         f"Engine gamma: the weak-force convention (sigma fixed, A ~ sigma D^-1/2, noise dominant) is asserted by the engine, not derived.\n"
         f"Seed bootstrap (whole seeds, jointly across T), {args.draws} draws, {100 * (1 - LEVEL):.0f}% intervals (percentile, basic, jackknife-t with n - 1 df); "
@@ -401,7 +401,8 @@ def report(args):
 
 
 def print_predictions(summary, full, bends):
-    """The p23 block per (preset, width) from the cosine full-range gamma, with intervals over the bootstrap draws."""
+    """The spectrum-endpoint block per (preset, width) from the cosine full-range gamma, with intervals over the
+    bootstrap draws."""
     for p, w in sorted({(p, w) for p, w, _ in full}):
         if (p, w, "cosine") not in full:
             continue
@@ -420,7 +421,8 @@ def print_predictions(summary, full, bends):
             None: "bend not tested",
         }[bends.get((p, w, "cosine"))]
         print(
-            f"\n{p} width {w:g} p23 spectrum endpoint (conditional hypothesis) from full-range cosine gamma {g['value']:.3f}; {verdict}"
+            f"\n{p} width {w:g} spectrum endpoint (conditional hypothesis) from full-range cosine gamma "
+            f"{g['value']:.3f}; {verdict}"
         )
         print(
             f"  q {pred['q'][0]:.3f} [{pred['q'][1]:.3f},{pred['q'][2]:.3f}] (value at the point gamma; interval over resampled gammas)"

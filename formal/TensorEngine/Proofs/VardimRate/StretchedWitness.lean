@@ -1,4 +1,4 @@
-/- P444 §4 item 4, necessity (A Thm 1.6, B Thm T1.B2): the witnesses W1 (one MatMul of the ones vector, test `x` or
+/- Necessity of the stretched schedule condition: the witnesses W1 (one MatMul of the ones vector, test `x` or
    `|x|^(pψ+1)`) and W2 (`g² = B |A 1|^(p+1)`, test `min(|x|, 1)`) deviate with probability at least
    `exp (-a n^β)` for every `a > 0` at a small enough tolerance (Mills ratio, one big jump), so under the product
    coupling the second Borel–Cantelli lemma forces `Σ exp (-a w^β) < ∞`. A subsequence with bounded `w` keeps
@@ -117,7 +117,7 @@ theorem iid_average_big_jump {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
       (hmp.measure_preimage (hA.prod hB).nullMeasurableSet).symm
     _ ≤ _ := measure_mono hinc
 
-/-- P444 W1: one forward MatMul of the ones vector inside class `c₀`; its rows are i.i.d. `N(0, 1)`. -/
+/-- Witness W1: one forward MatMul of the ones vector inside class `c₀`; its rows are i.i.d. `N(0, 1)`. -/
 def onesSpec (c₀ : C) : Spec C where
   M := 1
   source := fun _ => c₀
@@ -129,7 +129,7 @@ def onesSpec (c₀ : C) : Spec C where
   ψ := fun _ _ _ => 0
   momentClass := fun _ => c₀
 
-/-- P444 W2: `g¹ = A 1`, then `g² = B |g¹|^(p+1)`, both matrices inside class `c₀`. -/
+/-- Witness W2: `g¹ = A 1`, then `g² = B |g¹|^(p+1)`, both matrices inside class `c₀`. -/
 def jumpSpec (c₀ : C) (p : ℕ) : Spec C where
   M := 2
   source := fun _ => c₀
@@ -942,7 +942,7 @@ theorem complete_of_ae_all_couplings {α : ℕ → Type} [∀ m, MeasurableSpace
     (h (Measure.infinitePi ν) (fun m ω => ω m) (fun m => measurable_pi_apply m)
       (fun m => Measure.infinitePi_map_eval ν m))
 
-/-- P444 §4 item 4, the iff (A Thm 1.6, B Thm T1.B2 (3), T1(c)): on a ratio schedule, every forward moment-free
+/-- The iff: on a ratio schedule, every forward moment-free
     program of at most `D ≥ 1` MatMuls with gates of degree `p`, under every test of degree `pψ` and every coupling,
     converges a.s. iff `Σ exp (-a w^β) < ∞` for every `a > 0`, `β` the sharp forward exponent at `D`. Necessity
     uses W1 or W2 under the product coupling. -/

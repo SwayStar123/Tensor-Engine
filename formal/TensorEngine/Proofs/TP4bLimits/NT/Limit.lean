@@ -32,7 +32,8 @@ def Readout.eval (A : Readout H d) {n : ℕ} (z : Draw H d n) : ℝ := A.program
 
 def Readout.ket (A : Readout H d) : ℝ := A.program.encoded.ketAvg A.test 0
 
-/-- Given-space readout of the MLP program [thm:MasterTheorem], P73 E1. -/
+/-- Given-space readout of the MLP program [thm:MasterTheorem], with scalars that may read the
+    draws. -/
 theorem Readout.ae (A : Readout H d) {S : Type*} [MeasurableSpace S] {μ : Measure S}
     (Z : (n : ℕ) → S → Draw H d n)
     (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :
@@ -3812,7 +3813,8 @@ private theorem frozen_layer_slope (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
     -R.η * (layerSum (fun e => F (X n e)) l / D n) + R.η * (layerSum (fun e => F (Y n e)) l / D n)
   ring
 
-/-- Successive tensor replacements telescope with the preceding layer index corrected in TP4b §9a.12. -/
+/-- Successive tensor replacements telescope with the preceding layer index l − 1 (TP4b's
+    Lemma 3.3.1 statement prints L − 1; its proof needs l − 1). -/
 private theorem frozen_step_remainder (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) {S : Type*} [MeasurableSpace S] {μ : Measure S}
     (Z : (n : ℕ) → S → Draw H d n) (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))

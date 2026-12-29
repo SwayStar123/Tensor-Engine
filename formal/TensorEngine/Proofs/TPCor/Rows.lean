@@ -349,7 +349,8 @@ theorem encOriented {k : ℕ} (h1 : ∀ i < k, ∀ j < k, P.mat i = P.mat j → 
   · exact absurd hv (by simp only [Fin.val_castAdd]; omega)
   · exact h1 _ (by omega) _ (by omega) (Fin.ext (by simpa only [Fin.val_castAdd] using hv))
 
-/-- The fresh-matrix input encoding transports P76 Thm B to TP1's correlated initial vectors [L:403,490], for any
+/-- The fresh-matrix input encoding transports the controlled-gate rate
+    (`Measurable.netsor_controlled_master_rate`) to TP1's correlated initial vectors [L:403,490], for any
     orientation `tr'` of the encoded matrices (one per matrix) that the program follows below the horizon. -/
 theorem controlled_test_rate {k : ℕ} {tr' : ℕ → Bool} (h1 : Programs.Measurable.OneOrientation P.encMat tr')
     (htr : ∀ j < d + k, tr' j = P.encTr j) (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j))
@@ -396,7 +397,7 @@ theorem controlled_integrable_stdPi {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hm 
     rw [hz, norm_zero, Real.zero_rpow h0.ne', mul_zero, Real.exp_zero]
     exact le_add_of_nonneg_right (Finset.sum_nonneg fun i _ => (Real.exp_pos _).le)
 
-/-- Pulling a Borel gate back through the input factor preserves subquadratic growth (P76 (6.1)-(6.5)). -/
+/-- Pulling a Borel gate back through the input factor preserves subquadratic growth. -/
 theorem encoded_moments {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j)) :
     (∀ j, Measurable (P.encGate j)) ∧ ∀ j < d + k, ∀ t ≤ j,
       MemLp (inp P.encScale P.encGate j t) 2 (choleskyLaw P.encMat P.encTr P.encScale P.encGate j) := by
@@ -442,7 +443,7 @@ theorem decoded_gaussian (k : ℕ) (hm : ∀ j, Measurable (P.encGate j))
   unfold choleskyLaw
   exact Measure.map_map (measurable_encRow P.μ (CFC.sqrt P.S) k) (continuous_mv _).measurable
 
-/-- The forward regression recursion is the Cholesky Gaussian recursion, including zero pivots (P76 (6.6), TP1 [L:466]). -/
+/-- The forward regression recursion is the Cholesky Gaussian recursion, including zero pivots (TP1 [L:466]). -/
 theorem forward_row_law {k : ℕ} (h1 : ∀ i < k, ∀ j < k, P.mat i = P.mat j → P.tr i = P.tr j)
     (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j)) :
     (P.encodedLaw k).map (fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) =
@@ -474,7 +475,8 @@ private theorem prefixGate_polyBounded {k : ℕ} (hφ : ∀ j < k, Programs.Meas
   · rw [show prefixGate (d + k) P.encGate j = fun _ => 0 from funext fun _ => ite_eq_right hj]
     exact Programs.Measurable.PolyBounded.const (k := j) 0
 
-/-- P76 Thm A with the input-vector encoding of TP2 [F:191-214]. -/
+/-- The polynomial-gate rate (`Measurable.netsor_measurable_master_rate`) with the input-vector encoding of TP2
+    [F:191-214]. -/
 theorem polynomial_test_rate {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j))
     {f : (Fin (d + k) → ℝ) → ℝ} (hm : Measurable f) (hf : Programs.Measurable.PolyBounded f) :
     P.TestRate f (P.regressionMean f) := by

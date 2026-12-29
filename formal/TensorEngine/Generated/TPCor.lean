@@ -62,7 +62,7 @@ def gp_marginal_identity : Prop :=
         (fun m => (I.inputLaw S (N m)).prod (stdG (Σ j : Fin r, Fin (N m (cls j)))))
         (multivariateGaussian 0 G)
 
-/-- For the forward rectangular Gaussian-input program with pseudo-Lipschitz scaled gates and features, all conditional readout covariance entries converge almost surely on any coupling with the native per-width laws, when the class widths are positive and some power of the inverse minimum width is summable. This is the summable-schedule kernel conclusion correcting TP1's unrestricted almost-sure VarDim step [L:3771–3786,3811,4104] (P72 Theorem 1(3)).
+/-- For the forward rectangular Gaussian-input program with pseudo-Lipschitz scaled gates and features, all conditional readout covariance entries converge almost surely on any coupling with the native per-width laws, when the class widths are positive and some power of the inverse minimum width is summable. This is the summable-schedule kernel conclusion correcting TP1's unrestricted almost-sure VarDim step [L:3771–3786,3811,4104].
     Used by: No rule consumes this claim. -/
 def vardim_gp_kernel_ae_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {T b r : ℕ}

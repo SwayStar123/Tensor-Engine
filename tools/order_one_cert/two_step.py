@@ -1,5 +1,5 @@
 """Generator of the two-step certificate: f₂(7/5) < 1 < f₂(7/4), sup_J f₂ < 49/50 on J = [1250/979, 10000/7829],
-1/K at least 1/15000 inside J (so 7829/10⁴ < K < 7832/10⁴), and the pivots ω > 0, F < 1 (p5e §4–§6).
+1/K at least 1/15000 inside J (so 7829/10⁴ < K < 7832/10⁴), and the pivots ω > 0, F < 1.
 
 Every moment of formal/.../Instance/TwoStep.lean is the Gaussian expectation of an erf-mixture integrand
 (`program.TWO_STEP_DEFS`) whose parameters are the raw moments upstream, widened by their replacement allowance, and
@@ -18,7 +18,7 @@ from .generate import abs_hull, fl, gauss, ledger, sigma, values, widen
 from .program import ALL_PROGRAMS, PROGRAMS, eval_ival, hoist
 
 TAIL = 1 << (dy.P - 32)  # the tail at radius 8 of an envelope 32(1 + x²) or 32(1 + x² + y²)
-# The mixture's tolerances |tanh − φ̃| ≤ TOL0, |d − d̃| ≤ TOL1 (`TwoStep.approx_two_step`, P5e (36)–(37)), from
+# The mixture's tolerances |tanh − φ̃| ≤ TOL0, |d − d̃| ≤ TOL1 (`TwoStep.approx_two_step`), from
 # node checks |tanh − φ̃| < NODE_TOL[0], |d − d̃| < NODE_TOL[1] at j/NODE_GRID on [0, 6] and the interpolation slacks
 # 41/(160 N²), 9/(16 N²) of `Window.approx_within`.
 TOL0, TOL1 = Fraction(1, 4800), Fraction(1, 2850)
@@ -117,7 +117,7 @@ class Base(NamedTuple):
 
 
 def base() -> Base:
-    """q, β, α = E d(z)², χ = E tanh(√q z)² and K = χ + β(q + α) (#90's programs for q, β, α)."""
+    """q, β, α = E d(z)², χ = E tanh(√q z)² and K = χ + β(q + α) (the order-one certificate's programs for q, β, α)."""
     qc = chan("q2Ch", "qProg", [], [BUDGET_BASE])
     q = qc.total[0]
     bc = chan("beta2Ch", "betaProg", [q], [BUDGET_BASE])

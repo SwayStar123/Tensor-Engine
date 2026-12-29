@@ -1,5 +1,5 @@
 """Operator-norm event constants, L^r moments of the Gaussian tail, the complement part, energy polynomials and the
-swap mean bound of the pseudo-Lipschitz VarDim moment argument (p7c). No rule computes from these claims and no engine
+swap mean bound of the pseudo-Lipschitz VarDim moment argument. No rule computes from these claims and no engine
 computation consumes them.
 """
 from .core import Claim, claim_exports
@@ -19,7 +19,7 @@ OPERATOR_NORM_TAIL = Claim(
     statement=(
         "For a VarDim Spec with Gaussian seeds and class sizes N c in [nu, R nu], nu >= 1, R >= 1, and J >= max(1, "
         "#matrices): the shipped operator event at K_* = sqrt(48R + 8 log(4J) + 16) fails with probability at most "
-        "e^(-2 nu) / 2 (p7c 2.3), and for s >= 0 opNormMax exceeds K_* + s with probability at most "
+        "e^(-2 nu) / 2, and for s >= 0 opNormMax exceeds K_* + s with probability at most "
         "e^(-2 nu) / 2 * e^(-nu s^2 / 8). The class sizes' ratio bound is the only shape hypothesis; matrices of any "
         "aspect ratio inside it are covered."),
     terms=(),
@@ -39,7 +39,8 @@ TAIL_MOMENTS = Claim(
     used_by=_USED,
     statement=(
         "A nonnegative measurable V on a probability space with P(V > K + s) <= e^(-s^2/8) for all s >= 0 satisfies "
-        "||c + V||_(L^2a) <= c + K + 2 sqrt(2a) for every integer a >= 1 and c >= 0 (p7c 2.4: c = 0, 1). Abstract in "
+        "||c + V||_(L^2a) <= c + K + 2 sqrt(2a) for every integer a >= 1 and c >= 0 (c = 0, 1 are the cases used). "
+        "Abstract in "
         "V; instantiated for V = opNormMax by operator_norm_moments."),
     terms=(),
     lean_identity="""
@@ -55,7 +56,7 @@ OPERATOR_NORM_MOMENTS = Claim(
     name="operator_norm_moments",
     used_by=_USED,
     statement=(
-        "p7c (2.4) for the shipped operator norm: under the class-size hypotheses of operator_norm_tail_kstar, "
+        "For the shipped operator norm: under the class-size hypotheses of operator_norm_tail_kstar, "
         "||c + opNormMax||_(L^2a(law)) <= c + K_* + 2 sqrt(2a) for integers a >= 1 and c >= 0 (c = 0, 1 give "
         "o_r and o_r^+, r = 2a); and the event {opNormMax <= K_*} has positive probability. Gaussian seeds only; "
         "no initial data."),
@@ -74,7 +75,7 @@ COMPLEMENT_MOMENT = Claim(
     name="complement_moment_bound",
     used_by=_USED,
     statement=(
-        "p7c (3.19): if |h| <= sqrt(R nu) E (1+V)^d e pointwise, V independent of e, P(V > K) <= e^(-2 nu)/2, "
+        "If |h| <= sqrt(R nu) E (1+V)^d e pointwise, V independent of e, P(V > K) <= e^(-2 nu)/2, "
         "||1+V||_(L^(2d r)) <= Op and ||e||_(L^r) <= Ip for r = 2a, then ||1_(V>K) h||_(L^r) <= sqrt(R r / 2) E Ip "
         "Op^d. The pointwise bound, the tail and the two moment bounds are hypotheses supplied by the program "
         "induction and by operator_norm_tail_kstar / gaussian_tail_moments; nothing here concerns a particular "
@@ -98,7 +99,7 @@ ENERGY_POLYNOMIAL = Claim(
     name="energy_polynomial_growth",
     used_by=_USED,
     statement=(
-        "The energy polynomials E_k of p7c (3.1)-(3.3) (vector: sqrt(R) t X_k, scalar: X_k, "
+        "The energy polynomials E_k (vector: sqrt(R) t X_k, scalar: X_k, "
         "X_k = b_k + l_k (1 + sum_(j<k) E_j)) have nonnegative coefficients and degree at "
         "most k+1, so E_k(t) <= E_k(1) (1+t)^(k+1) for t >= 0 "
         "(3.16). Pure algebra on the recursion; says nothing about a program's energy."),
@@ -143,7 +144,7 @@ GRAM_MEAN_MOMENT = Claim(
     name="gram_mean_moment",
     used_by=_USED,
     statement=(
-        "p7c (3.14) for A^T A xi: for K >= 0, 0 < N(source w) and positive event mass, a probability law of the "
+        "For A^T A xi: for K >= 0, 0 < N(source w) and positive event mass, a probability law of the "
         "initial array (measurable, all N(source w) coordinates with L^p norm <= I, p >= 2), the L^p(xi) norm of the "
         "event mean mu_i(xi) "
         "of (A^T A xi)_i is at most (K^2 + 2 sqrt 2 K^2)(1 + I). Measurability of xi -> mu_i(xi) is proved, not "
@@ -166,7 +167,7 @@ SWAP_MEAN = Claim(
     name="swap_mean_bound",
     used_by=_USED,
     statement=(
-        "p7c (3.12)-(3.13) for any statistic h(W, xi) that is equivariant under independent coordinate relabelling "
+        "For any statistic h(W, xi) that is equivariant under independent coordinate relabelling "
         "of the Gaussian seeds and the initial arrays (VardimReal.execute_permute proves it for the shipped "
         "evaluator when there are no initial arrays), xi-Lipschitz with constant H on the operator event "
         "operatorEvent K in the un-normalised Euclidean norms of the arrays, measurable in W and bounded on the event "

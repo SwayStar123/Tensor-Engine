@@ -1,4 +1,4 @@
-/- The universality theorem for general NETSOR⊤ programs (task 41, stage 2), over product laws. `lindeberg_univ`: for a
+/- The universality theorem for general NETSOR⊤ programs, over product laws. `lindeberg_univ`: for a
    PolySmooth program, a PolySmooth test function and a smooth h with bounded derivatives, `E h(c_n)` under independent
    standardised entries (entry e ~ ν n e, one class) and under Gaussian entries differ by `O(1/√n)` (the cubic bound
    `third_spd_sq` fed to the modular swap `lindeberg_of_cubic`). `master_univ_prod`: the master theorem under such a

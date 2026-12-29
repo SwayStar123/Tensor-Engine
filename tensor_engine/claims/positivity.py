@@ -1398,8 +1398,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('softmax', 'forward', 'softmax_uniform_init', 0, '1'): 'lower: softmax_spread_lower',
     ('softmax', 'delta', 'softmax_derivative', 0, 'dx0'):
         ('upper_only: attained at init (softmax_backward_lower_init) and for spread attention, but trained '
-         'attention need not stay spread (P49: it concentrates), giving dS -> 0 (and ds parallel to a constant shift '
-         'cancels)'),
+         'attention need not stay spread (it can concentrate after three SGD updates; unproved), giving dS -> 0 '
+         '(and ds parallel to a constant shift cancels)'),
     **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in SPREAD_ATTENTION_READINGS.items()},
     # ----- spatial pool -----
     ('spatial_pool', 'forward', 'passthrough', 0, 'x0'): 'exact',

@@ -1,4 +1,4 @@
-/- P479 Lemma 3: CLT-scale fluctuation on an arbitrary finite parameter cube. -/
+/- CLT-scale fluctuation on an arbitrary finite parameter cube. -/
 import TensorEngine.Proofs.DyckTracking.Family
 import TensorEngine.Proofs.Programs.Univ.SubGaussian
 
@@ -15,11 +15,11 @@ local notation "γ" => gaussianReal 0 1
 variable {p n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ}
 variable {G : Fin n → ℝ → Jet p} {D : Fin n → ℝ → ℝ} {M L η q : ℝ}
 
-/-- Coefficient for the bounded portion of Lemma 3. -/
+/-- Coefficient for the bounded portion of the CLT-scale fluctuation bound. -/
 def boundedCost (p r : ℕ) : ℝ :=
   (2^(2*r-1) * 2)^p * (2 * (2*r).factorial * exp (1/2)) * 32^r
 
-/-- Coefficient for the tail portion of Lemma 3. -/
+/-- Coefficient for the tail portion of the CLT-scale fluctuation bound. -/
 def tailCost (p : ℕ) : ℝ := (2^(2-1 : ℕ) * 2)^p * 32
 
 def crossing (P : Matrix (Fin n) (Fin n) ℝ) (G : Fin n → ℝ → Jet p) (η : ℝ) :=
@@ -125,7 +125,7 @@ private lemma split_field (h : ∀ i, Family (G i) (D i)) (hi : ∀ i, Integrabl
     (((h i).indicator (hm i).compl).integrable ((hi i).indicator (hm i).compl) a hx)]
   simp_rw [← eq]
 
-/-- P479 Lemma 3, with arbitrary rank, real q ≥ 2 and absolutely continuous parameter sections. -/
+/-- Uniform fluctuation on the cube for arbitrary rank, real q ≥ 2 and absolutely continuous parameter sections. -/
 theorem projected_cube (hn : 0 < n) (h : ∀ i, Family (G i) (D i))
     (hmeas : ∀ i, Measurable (D i)) (hq : 2 ≤ q) (hi : ∀ i, MemLp (D i) (ENNReal.ofReal q) γ)
     (hm : ∑ i, ∫ y, D i y ^ q ∂γ ≤ n * M) (hη : 0 < η) (hL : 0 < L) (r : ℕ) :

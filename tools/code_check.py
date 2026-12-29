@@ -45,7 +45,7 @@ EXACT = ("tensor_engine/solve.py", "tensor_engine/exponents.py", "tensor_engine/
 EXACT_APIS = ("tensor_engine.exponents", "tensor_engine.solve", "tensor_engine.lp")    # their defs are exact values
 # frontend builder code: the one place names may become structure, and the code that reads the user's module
 FRONTEND = re.compile(r"tensor_engine/(frontend\w*|fx_\w+)\.py")
-ACCESSOR = "tensor_engine/read_log.py"   # the per-build read log builder code reads through (#443: Reads.view / .wrap)
+ACCESSOR = "tensor_engine/read_log.py"   # the per-build read log builder code reads through (Reads.view / .wrap)
 NUMERIC_ROOTS = {"torch", "numpy", "scipy"}       # execution / measurement libraries
 INEXACT_ROOTS = {"numpy", "scipy", "random", "statistics", "cmath"}    # float-valued libraries besides `math`
 DYNAMIC_TARGETS = NUMERIC_ROOTS | INEXACT_ROOTS | {"math", "builtins", "importlib"}
@@ -58,11 +58,11 @@ MATH_CONSTANTS = {"math.pi", "math.e", "math.tau", "math.inf", "math.nan"}
 ROLE = re.compile(r"(attn|attention|embed\w*|wte|wpe|lm_head|head|heads|norm|ln_?\w?|layernorm|mlp|ffn|fc|proj|"
                   r"[qkvo]_proj|qkv|query|key|value|router|gate|experts?|up|down|readout|unembed|bias|weight|"
                   r"c_attn|c_proj|c_fc)\d*")         # one dotted component of a parameter or module name
-BUDGET = re.compile(r"#\s*budget:.*\bfindings (\d{4}-\d{2}-\d{2})\b")  # a stated approximation budget: its finding
+BUDGET = re.compile(r"#\s*budget:.*\bmeasured (\d{4}-\d{2}-\d{2})\b")  # a stated budget: its measurement date
 BOUNDARY = re.compile(r"#\s*boundary:\s*float(?:\s*—|\s+-)\s+(.+)")
 NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buffers"}
 READ_LOG_FORMS = {"__dict__", "_args", "_kwargs", "raw_modules"}     # attributes that reach around the read log
-# (path, method, form) -> why it may reach around the read log (agreed with #443's lead on #449)
+# (path, method, form) -> why it may reach around the read log
 READ_LOG_EXCEPTIONS = {
     ("tensor_engine/frontend.py", "_Builder.activation_module", "vars() keys"):
         "reads its module's setting names (and a default module's); each value it uses goes through the view",
@@ -123,18 +123,18 @@ RULES = {r.name: r for r in (
     Rule("broad-except", "an `except Exception` that does not re-raise turns an engine bug into a silent fallback"),
     Rule("swallow-except", "a handler turning a built-in error (a bug's signature) into a constant hides the bug"),
     Rule("getattr-default", "a getattr default on a rule-facing object silently fills in a missing hook or attr"),
-    Rule("attrs-default", "an `op.attrs.get(k, default)` fills a missing op attribute instead of refusing (#28)"),
+    Rule("attrs-default", "an `op.attrs.get(k, default)` fills a missing op attribute instead of refusing"),
     Rule("float-in-exact", "the exact layer computes in Fraction: a float, math or numpy value there is inexact"),
     Rule("mixed-boundary", "a `# boundary: float` def must be numeric throughout: an exact value inside it is mixed"),
     Rule("float-equality", "== / != against a float constant tests round-off, not the quantity"),
-    Rule("numeric-in-derivation", "theory-only engine: derivation may not execute numerics (#442 N1 used autograd)"),
+    Rule("numeric-in-derivation", "theory-only engine: derivation may not execute numerics (autograd included)"),
     Rule("derivation-imports-execution", "the derivation layer must import without torch or the executors"),
     Rule("star-import", "a star import binds names the resolver cannot see, so every rule reading them goes blind"),
     Rule("dynamic-import", "`__import__`, `importlib`, eval / exec and getattr on a library module hide what the code "
                            "reads"),
     Rule("role-from-name", "CONTRIBUTING.md: roles are derived from graph structure, never from names"),
     Rule("frontend-direct-read", f"builder code reads module state and fx node arguments only through {ACCESSOR}, "
-                                 "so the target replay sees every value it consumes (#443)"),
+                                 "so the target replay sees every value it consumes"),
     Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case (CONTRIBUTING.md), unless "
                           "its docstring says why the constant is the lattice top for every op (`Top:`) or names the "
                           "soundness probe refuting it wherever false (`Probed:`, tests/test_soundness.py)"),
@@ -154,8 +154,8 @@ RULES = {r.name: r for r in (
                            "overrides (the forward-state digest missed `Sub.GAIN`)"),
     Rule("user-vars-index", "`vars(m)[k]` on a user module misses a setting its class holds and raises a raw KeyError "
                             "(read_log)"),
-    Rule("ruff-F401", "CLAUDE.md 'no dead code': an unused import"),
-    Rule("ruff-F841", "CLAUDE.md 'no dead code': a local assigned and never read (often a forgotten check)"),
+    Rule("ruff-F401", "dead code: an unused import"),
+    Rule("ruff-F841", "dead code: a local assigned and never read (often a forgotten check)"),
     Rule("ruff-F811", "a def or import rebound before any read: the first is dead, and its callers silently get the "
                       "second (a second `solve._derive` made `derive` drop its optimizer)"),
 )}
@@ -1623,7 +1623,7 @@ def hand_picked(project: Project, src: Source, node) -> bool:
     factor, divisor or exponent other than 1/2; a written factor of a band other than 1/2 (a root); an integer of 2 or
     more times a standard error (a hand-set z) beside no round-off scale (one at or below TIGHT, finfo); a fractional
     level given to a quantile; or a band at a level other than the declared one. Engine-stated allowances, a test's own parameters (constants it also
-    computes with) and `# budget:` constants citing their finding are operands, not hand-set numbers."""
+    computes with) and `# budget:` constants citing the date they were measured are operands, not hand-set numbers."""
     terms = list(arithmetic(project, src, node, None, True, set(ast.walk(node))))
     roundoff = any(isinstance(leaf, ast.Attribute) and leaf.attr in ("eps", "epsilon")
                    or isinstance(value, (int, float)) and 0 < abs(value) <= TIGHT for _, leaf, value, _, _ in terms)
@@ -1689,7 +1689,7 @@ def literal(project: Project, src: Source, node) -> bool:
 
 def parameter(project: Project, src: Source, b: Binding, tolerance: set) -> bool:
     """A constant the test also computes with (read outside the tolerance), or a `# budget:` constant: a stated
-    approximation budget citing a dated finding (the maintainers' tests check that the entry names it)."""
+    approximation budget citing the date it was measured (the maintainers' tests check that date's entry names it)."""
     if isinstance(b.node, ast.Name) and BUDGET.match(src.comments.get(b.node.lineno, "")):
         return True
     return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n not in tolerance and n.id == b.node.id

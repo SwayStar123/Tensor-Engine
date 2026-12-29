@@ -8,7 +8,7 @@ namespace TensorEngine.AbsInt
 open Rules Exp MeasureTheory
 
 /-- The declared cumulative update: each parameter's k-th moment (exponent and constant), and the cross term of the
-    changes of two tensors, by tensor index (p14 §6.1: mean and covariance bound neither a product of updated
+    changes of two tensors, by tensor index (mean and covariance bound neither a product of updated
     tensors, which needs order 4, nor the energy of a sum of two changes, which needs their cross term). -/
 structure UpdateDecl where
   moment : String → ℕ → Option (Exp × ℝ)

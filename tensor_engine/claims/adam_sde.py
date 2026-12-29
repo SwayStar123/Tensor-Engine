@@ -1,6 +1,6 @@
 """One coordinate of the executed Adam step u = (Σ_k a_k g_k) / (√(Σ_k c_k g_k²) + ε) under iid gradient innovations,
 for general weight rows a, c (so the bias-corrected EMA rows of any β schedule are covered): Gaussian, except the
-centring and cross-covariance claims, which need a sign-symmetric law (task 47; `docs/research/adam_sde_theorem.md`).
+centring and cross-covariance claims, which need a sign-symmetric law.
 `sde.schedule` reads them through `Transform.centring_claims` / `response_claims` / `response_scope` (`Innovations`),
 for constant betas and a frozen parameter (`adam_sde_executed_tie`), with the β-free response (`neg_moment`,
 `linear_response_uniform`, `ema_linear_response`) and the e-free claims `adam_sde_limit_classes` consumes; the

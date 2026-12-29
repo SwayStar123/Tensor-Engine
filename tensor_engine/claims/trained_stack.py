@@ -296,7 +296,7 @@ PRENORM_MUON_TRAINED_NONVACUOUS = Claim(
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# learned RMS-norm gains (round 6)
+# learned RMS-norm gains
 # ---------------------------------------------------------------------------------------------------------------------
 
 _GAIN = (
@@ -849,7 +849,7 @@ PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION = Claim(
 ALPHA_HALF_CERTIFICATE_DEPTH = Claim(
     name="alpha_half_certificate_depth",
     used_by=("which incoherence hypothesis the alpha = 1/2 reading may rest on: the Gram certificate lambda_max(B) <= K/L "
-             "(`docs/research/hdepth_one_step.md`, tenth follow-up) is not depth-uniform at a fixed width; the prop "
+             "is not depth-uniform at a fixed width; the prop "
              "channel's prefix bound of `prenorm_transformer_alpha_half_trained` is the target"),
     statement=("Deterministic. For L sequences u_l of T tokens of width n (u_l = Q_l / D_l, the input-normalised propagated "
                "changes, B_ij = <u_i, u_j> over all tokens and features), if every weighting obeys |Σ y_l u_l|² <= (K/L) "

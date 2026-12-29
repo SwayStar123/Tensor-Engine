@@ -1,12 +1,12 @@
-/- Random initial scalars, bounded moments (P67 §7, Theorem 2 first half): for a program jointly pseudo-Lipschitz in
+/- Random initial scalars, bounded moments: for a program jointly pseudo-Lipschitz in
    (scalars, moments, row) and initial scalars θ_n that are only tight, with ANY dependence on the matrices, the
    executed G-vars have bounded empirical moments of every order (`momBdd_random_scalars`). The repo's replacement of
-   P67's Schatten concentration (42): around the typical set {‖W_w / √n‖ ≤ 8, (1/n) Σ ‖row‖^(8D) ≤ n, moment ≤ 4μ}
+   Schatten concentration: around the typical set {‖W_w / √n‖ ≤ 8, (1/n) Σ ‖row‖^(8D) ≤ n, moment ≤ 4μ}
    (probability ≥ ½ by Markov on the bounds uniform over the cube, `integral_rowMom_unif`), execution stability
    (`avgS_stable`) and the Gaussian distance moments (`deviation_le_of_typical`) give tails O(n^-k) for every k,
    uniformly over a cube of scalars (`rowMom_tail`). A grid of mesh 1/n has O(n^r) points; execution stability in the
-   scalars interpolates between them, so the supremum over the cube is bounded in probability (`rowMom_sup`, P67
-   (48)–(51)), and plugging in θ_n needs no conditioning (P67 (52)). -/
+   scalars interpolates between them, so the supremum over the cube is bounded in probability (`rowMom_sup`),
+   and plugging in θ_n needs no conditioning. -/
 import TensorEngine.Proofs.Programs.NoRank.ScalarMom
 import TensorEngine.Proofs.ProgramsAS.Complete
 
@@ -71,8 +71,8 @@ lemma stab_small {n D : ℕ} {C : ℝ} (hD : 1 ≤ D) (hρ : C < (n : ℝ) ^ (1 
   rw [hsq, div_lt_one (by positivity)]
   exact hlt
 
-/-- **Tails of a row moment, uniformly over a cube of scalars** (replacing P67 (42)): P(t ≤ (1/n) Σ ‖row‖^q) ≤ C / n^k
-eventually, for every c with ‖c‖ ≤ R0. -/
+/-- **Tails of a row moment, uniformly over a cube of scalars** (replacing a Schatten-norm concentration bound): P(t ≤
+(1/n) Σ ‖row‖^q) ≤ C / n^k eventually, for every c with ‖c‖ ≤ R0. -/
 theorem rowMom_tail (hφ : JointPLS φ) (hψ : JointPLS ψ) (K q : ℕ) {R0 : ℝ} (hR0 : 0 ≤ R0) (k : ℕ) :
     ∃ t C : ℝ, 0 ≤ C ∧ ∀ᶠ n in atTop, ∀ c : Fin r → ℝ, ‖c‖ ≤ R0 →
       matsLaw M n {W | t ≤ rowMom mat tr σ φ ψ K q c n W} ≤ ENNReal.ofReal (C / (n : ℝ) ^ k) := by
@@ -201,7 +201,7 @@ lemma grid_card_le {n : ℕ} (hn : 1 ≤ n) {R0 : ℝ} (hR0 : 0 ≤ R0) {y : ℝ
         rw [mul_pow, pow_succ]
         field_simp
 
-/-- **The supremum of a row moment over a cube of scalars is bounded in probability** (P67 (48)–(51)). -/
+/-- **The supremum of a row moment over a cube of scalars is bounded in probability**. -/
 theorem rowMom_sup (hφ : JointPLS φ) (hψ : JointPLS ψ) (K q : ℕ) {R0 : ℝ} (hR0 : 0 ≤ R0) :
     ∃ t : ℝ, Tendsto (fun n => matsLaw M n {W | ∃ c : Fin r → ℝ, ‖c‖ ≤ R0 ∧ t < rowMom mat tr σ φ ψ K q c n W})
       atTop (𝓝 0) := by
@@ -262,7 +262,7 @@ theorem rowMom_sup (hφ : JointPLS φ) (hψ : JointPLS ψ) (K q : ℕ) {R0 : ℝ
   push_cast at this
   exact this
 
-/-- **Bounded moments with random initial scalars** (P67 Theorem 2, (52)): if the scalars θ_n are tight, with any
+/-- **Bounded moments with random initial scalars**: if the scalars θ_n are tight, with any
 dependence on the matrices, the executed G-vars have bounded empirical moments of every order. -/
 theorem momBdd_random_scalars (hφ : JointPLS φ) (hψ : JointPLS ψ) (K : ℕ) {θ : ∀ n, (Idx M n → ℝ) → Fin r → ℝ}
     (hθ : Tight (fun n => matsLaw M n) fun n W => ‖θ n W‖) :

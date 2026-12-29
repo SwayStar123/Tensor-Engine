@@ -112,8 +112,8 @@ def test_damped_entry_share_is_the_bias_corrected_step():
 
 
 def test_band_criterion_is_labelled_unformalised_and_unverified():
-    """Finite form of P40 2(c): G = U V^T, tested x, m = V^T x, A = U^T U. The shipped polar factor of the damped
-    G / (|G|_F + eps) carries tested energy |O x|^2 = sum over positive singular directions of (p.x)^2, which is
+    """Finite form of the band criterion: G = U V^T, tested x, m = V^T x, A = U^T U. The shipped polar factor of the
+    damped G / (|G|_F + eps) carries tested energy |O x|^2 = sum over positive singular directions of (p.x)^2, which is
     at least |G x|^2 / s_max^2 >= m^T A m / |G|_F^2 and 0 when m^T A m = 0: a positive band exactly when m^T A m > 0."""
     generator = torch.Generator().manual_seed(0)
     outcomes = set()

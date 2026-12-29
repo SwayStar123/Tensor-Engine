@@ -7,7 +7,7 @@ step, which is a sign update dW = -lr sign(G), G = sum_p g_p x_p^T:
 
     D_l = x_l @ dW_l^T      (per block l, positions x outputs)
 
-Theory (Stein's lemma, docs/findings.md): D_l(q) = coherent part proportional to the output
+Theory (Stein's lemma): D_l(q) = coherent part proportional to the output
 gradient g_q (per output unit, normalised), plus a fluctuation from the block's own inputs. The
 gradient reaching every block's output is (nearly) the same stream gradient, so the coherent part
 is shared across blocks and the fluctuation is not. Its share of the variance is

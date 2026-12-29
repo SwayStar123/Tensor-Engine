@@ -2,11 +2,11 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/StableDegree.lean`; proofs in
 `formal/TensorEngine/Proofs/StableDegree.lean` (lemmas under `formal/TensorEngine/Proofs/StableDegree/`: `Defs`
-(clip, empirical tail, `TailUI`, `ConvDeg`), `Clip`, `Transfer`, `Upgrade`, `Stable`). Formalization round 4.
+(clip, empirical tail, `TailUI`, `ConvDeg`), `Clip`, `Transfer`, `Upgrade`, `Stable`).
 
 Convention (`Limits.PseudoLipschitz f L p`): |f(u) - f(u')| <= L (1 + |u| + |u'|)^p |u - u'|, so a test function of
 degree p grows like |u|^(p+1). Degree 1 already contains ms(h) = (1/n) sum_i h_i^2, inner products <x, y>_n, |u|^2,
-and so the feature change ms(h_t - h_0): those were proved in round 3. Degree 2 starts at cubic growth and degree 3
+and so the feature change ms(h_t - h_0): those were proved already. Degree 2 starts at cubic growth and degree 3
 contains the fourth moments (1/n) sum_i h_i^4 (kurtosis) and products of four G-vars.
 
 These claims close the gap "degree p > 1 tests in the stable theorem". They show that the gap is exactly empirical
@@ -49,7 +49,7 @@ DEGREE_TRANSFER = Claim(
                "with TailUI (p + 1), have the same degree-p averages up to o(1) in probability: for every f "
                "pseudo-Lipschitz of degree p, P(|(1/n) sum_i f(G'_i) - (1/n) sum_i f(G_i)| >= eps) -> 0. No other "
                "hypothesis (no program structure, no master theorem, no second-moment bound beyond TailUI (p + 1); "
-               "for p = 1 round 3's `program_stability` (2) needs only the first array's mean squared row norm to be "
+               "for p = 1 `program_stability` (2) needs only the first array's mean squared row norm to be "
                "bounded). The uniform integrability hypothesis cannot be dropped from degree-p statements "
                "(converse `degree_upgrade` (2))."),
     terms=(),
@@ -70,12 +70,12 @@ DEGREE_TRANSFER = Claim(
 
 DEGREE_UPGRADE = Claim(
     name="degree_upgrade",
-    used_by=("`stable_master_degree`, `mlp_t_steps_degree` and any other round-3 theorem whose conclusion is "
+    used_by=("`stable_master_degree`, `mlp_t_steps_degree` and any other theorem whose conclusion is "
              "convergence of degree-1 averages (Adam, Muon, the SGD programs): the upgrade to degree p needs only "
              "TailUI of the executed rows"),
     statement=(_DEFS + " (1) Upgrade: for a width-indexed array G and a limit row map Z : R^j -> R^k with "
                "pseudo-Lipschitz coordinates (each Z(.)_c is pseudo-Lipschitz in xi, any degree), if `ConvDeg 1 G Z` "
-               "(degree-1 averages converge, e.g. by any master theorem or round 3's stable theorem) and "
+               "(degree-1 averages converge, e.g. by any master theorem or the stable theorem) and "
                "`TailUI (p + 1) G`, then `ConvDeg p G Z`. (2) Converse: if `ConvDeg p G Z` then `TailUI (p + 1) G`; "
                "so given degree 1 the two are equivalent. (3) Limit side: for such Z, |Z(xi)|^(q+1) is integrable "
                "under N(0, I_j) for every q and E |Z|^(q+1) 1{|Z| > R} -> 0 as R -> infinity. (4) u -> |u|^(q+1) "
@@ -162,7 +162,7 @@ MLP_T_STEPS_DEGREE = Claim(
              "(fourth moments of the trained hidden pre-activations, cubic tests)"),
     statement=(_DEFS_REF + " The program of `netsor_mlp_t_steps_free` (T muP SGD steps of x -> <v, act(W act(U x)/sqrt(n))>_n, "
                "U, W and v trained, `Programs.GenX.tPhi`, `tPsi`), under its hypotheses only: act, act' (`dact`) and "
-               "ℓ' (`dl`) Lipschitz and act' bounded (round 3: no pivot hypothesis, e.g. tanh with the logistic loss). "
+               "ℓ' (`dl`) Lipschitz and act' bounded (no pivot hypothesis, e.g. tanh with the logistic loss). "
                "Then for every p, every degree-p average of the program's G-vars converges in probability to the "
                "limit row map's expectation if and only if the (p+1)-th powers of the executed program's rows are "
                "empirically uniformly integrable in probability. Instance of `stable_master_degree` (1) with "
@@ -188,7 +188,7 @@ MLP_T_STEPS_DEGREE = Claim(
 ADAM_NET_AVG_DEGREE = Claim(
     name="adam_net_avg_degree",
     used_by=("the executed Adam network (`adam_mlp_t_steps_limit`): degree p > 1 averages of its trained quantities "
-             "(fourth moments of the hidden pre-activation h2_t, cubic tests), and what they need beyond round 3's "
+             "(fourth moments of the hidden pre-activation h2_t, cubic tests), and what they need beyond the "
              "feature-change result ms(h1_t - h1_0), which is already a degree-1 average"),
     statement=(_DEFS_REF + " The network, trained quantities and hypotheses of `adam_mlp_t_steps_limit` (μP Adam, T steps "
                "of the shipped update; Reg c: act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε > 0; no "

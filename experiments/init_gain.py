@@ -1,4 +1,4 @@
-"""How a fixed init weight W0 acts on the change of its input, measured (todo P0.7.1): the gain
+"""How a fixed init weight W0 acts on the change of its input, measured: the gain
 |W0 dx| / (sigma sqrt(fan_in) |dx|) after one step, against width.
 
 A change independent of W0 meets it with the CLT gain (this ratio is 1, whatever the width); the part of it built through

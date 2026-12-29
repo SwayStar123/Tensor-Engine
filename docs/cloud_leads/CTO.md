@@ -50,7 +50,8 @@ transfer, reached by keeping the engine general and principled.
    > Before I review this: is this the best you can do for this task? Go back over your whole diff and the task file,
    > check each point below, and fix what you find.
    > 1. **Correctness.** Every claim in the PR description matches the code and the raw test / Lean output. No test
-   >    weakened, skipped or deleted, no tolerance loosened, no input changed to make a test pass. No silent fallback:
+   >    skipped, or deleted, shrunk or relaxed without the surviving check CLAUDE.md requires named; no input changed
+   >    to make a test pass. No silent fallback:
    >    no broad `except` that continues, no default that hides a missing rule, no branch that drops a case.
    > 2. **Completeness.** Every item in the task file is done, or recorded open in `docs/todo.md` with the precise
    >    missing piece. Nothing is claimed done that is only partly done. Tests cover the edge cases the change touches:
@@ -85,7 +86,7 @@ transfer, reached by keeping the engine general and principled.
    `python tools/train.py start N <branch>`, whose one full run of the tree is the suite's (no separate full run of the
    integration branch). Per-PR merges of overlapping work have broken master before.
    Its last step, on the verified head with a clean tree, is
-   `python -m tools.formalization_map --write` (after `lake build TwoStepCert`), committed alone: the map is a
+   `python -m tools.formalization_map --write docs/formalization_map.md` (after `lake build TwoStepCert`), committed alone: the map is a
    whole-repo aggregate no task PR touches. Generated files are never hand-merged: `python tools/regen.py` rewrites
    them on the combined tree.
 3. **On the Windows machine,** run `tools/behaviour_dump.py execution --update`. Regenerate only if every diff line

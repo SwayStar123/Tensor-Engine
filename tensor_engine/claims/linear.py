@@ -28,8 +28,8 @@ LINEAR_INIT_FORWARD = Claim(
                "input vector (x_j)_j (as at init: W drawn independently of the data and of the earlier layers; "
                "a fixed x is the special case; the proof uses only the factorisation E[W_ij W_ij' x_j x_j'] = "
                "E[W_ij W_ij'] E[x_j x_j'] that this implies). Independence among the W_ij, their mean, and any "
-               "structure of x across j are not needed. Then E[y_i^2] = k^2 s^2 sum_j E[x_j^2] (the round-1 statement, fixed "
-               "x and independent mean-zero W_ij, is the corollary `linear_init_forward_independent`). With "
+               "structure of x across j are not needed. Then E[y_i^2] = k^2 s^2 sum_j E[x_j^2] (the special case of "
+               "fixed x and independent mean-zero W_ij is the corollary `linear_init_forward_independent`). With "
                "n = N^f inputs of RMS N^x, s = N^sigma and k = N^factor, the output's scale exponent is "
                "sigma + f/2 + x + factor."),
     terms=((("sigma", F(1)), ("fan_in", F(1, 2)), ("x", F(1)), ("factor", F(1))),),
@@ -233,7 +233,7 @@ LINEAR_BACKWARD_RANDOM = Claim(
                "factorisation E[W_ij W_i'j g_i g_i'] = E[W_ij W_i'j] E[g_i g_i'] that this implies). That last "
                "hypothesis is the standard gradient-independence assumption, now explicit "
                "(`RANDOM_BACKWARD_INDEPENDENCE`); it is the init statement, the training case is the aligned claim. "
-               "A fixed g (the round-1 statement, with independent mean-zero W_ij: the corollary "
+               "A fixed g (with independent mean-zero W_ij: the corollary "
                "`linear_backward_random_independent`) is the special case. Then E[(linearT k W g)_j^2] = "
                "k^2 s^2 sum_i E[g_i^2]. With m = N^f outputs (the sum's length), g of RMS N^g, s = N^sigma and "
                "k = N^factor, the gradient's scale exponent is sigma + f/2 + g + factor."),
@@ -307,7 +307,7 @@ LINEAR_ZERO_INIT_GROWN = Claim(
                "for flat / sign / independent structures, the corresponding update claim) is an assumption, "
                "not part of this identity; so is the size of `grown` (between sqrt(T) and T times one step's, "
                "set by the training-duration rules). "
-               "Round 3, what is true for batch-1 steps of any structure whose step is rank one, dW_s = u_s v_s^T "
+               "What is true for batch-1 steps of any structure whose step is rank one, dW_s = u_s v_s^T "
                "(momentum-free (or first-step) sign descent / Adam on a rank-one gradient a_s x_s^T: sign(a_i x_j) = "
                "sign(a_i) sign(x_j), so u = sign a, v = sign x; momentum-free (or first-step) Muon on a rank-one "
                "gradient: u = a/|a|, v = x/|x| times the Newton-Schulz constant, the r = 1 case of "
@@ -405,7 +405,7 @@ GROUPED_MEMBER_SUM = Claim(
 CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_LOOKUP, LINEAR_LOOKUP_ROWS,
           LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED, GROUPED_MEMBER_SUM)
 
-# further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
+# further Lean theorems whose axioms the tests check: the special cases (fixed input, independent mean-zero
 # weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)
 EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent")
 

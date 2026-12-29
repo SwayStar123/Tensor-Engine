@@ -1,12 +1,12 @@
-/- Measurable Gaussian row concentration from the product inequality (P76 Lemma 4.1, proof of (4.4), gap G5a).
+/- Measurable Gaussian row concentration from the product inequality.
 
-   Let T be a random vector in ℝⁿ with standard Gaussian marginals whose law satisfies the product inequality (4.5)
+   Let T be a random vector in ℝⁿ with standard Gaussian marginals whose law satisfies the Gaussian product inequality
    on Borel functions with values in [c, C], c > 0 (`ProdIneq`). At every order s, for Borel f_i with average moment
    (1/n)Σ E|f_i(N)|^(4s+4) ≤ M, P(|(1/n)Σ (f_i(T_i) − E f_i(N))| ≥ η) ≤ 𝒢(s, M, η)/nˢ with
-   𝒢(s, M, η) = N_Gˢ + M + 2(32s/η²)^{2s}, N_G = max {1, ⌈(2M/η)^{4/(4s+3)}⌉} (`concentration_of_prodIneq`; P76
-   takes s = 2). Proof as in P76: clip at B = n^{1/4} (cost M/nˢ by Markov, mean shift ≤ M n^{-(4s+3)/4} ≤ η/2 for
-   n ≥ N_G), then Hoeffding's lemma and (4.5) make the clipped average sub-Gaussian with variance proxy 2B²/n, so each
-   tail is ≤ e^{-η²√n/16}, and y^{2s}e^{-ay} ≤ (2s/a)^{2s} turns this into (32s/η²)^{2s}/nˢ. -/
+   𝒢(s, M, η) = N_Gˢ + M + 2(32s/η²)^{2s}, N_G = max {1, ⌈(2M/η)^{4/(4s+3)}⌉} (`concentration_of_prodIneq`).
+   Proof: clip at B = n^{1/4} (cost M/nˢ by Markov, mean shift ≤ M n^{-(4s+3)/4} ≤ η/2 for
+   n ≥ N_G), then Hoeffding's lemma and the product inequality make the clipped average sub-Gaussian with variance proxy
+   2B²/n, so each tail is ≤ e^{-η²√n/16}, and y^{2s}e^{-ay} ≤ (2s/a)^{2s} turns this into (32s/η²)^{2s}/nˢ. -/
 import Mathlib.Probability.Moments.SubGaussian
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.InnerProductSpace.PiL2
@@ -23,16 +23,16 @@ open TensorEngine.Limits (clip abs_clip_le clip_of_abs_le abs_sub_clip_le)
 
 variable {n : ℕ}
 
-/-- The Gaussian product inequality (4.5) for the law μ of T, on Borel functions with values in [c, C], c > 0:
+/-- The Gaussian product inequality for the law μ of T, on Borel functions with values in [c, C], c > 0:
 E Π h_i(T_i) ≤ Π (E h_i(N)²)^{1/2}. -/
 def ProdIneq (μ : Measure (EuclideanSpace ℝ (Fin n))) : Prop :=
   ∀ h : Fin n → ℝ → ℝ, (∀ i, Measurable (h i)) → ∀ c C : ℝ, 0 < c → (∀ i x, c ≤ h i x ∧ h i x ≤ C) →
     ∫ T, ∏ i, h i (T i) ∂μ ≤ ∏ i, √(∫ x, h i x ^ 2 ∂gaussianReal 0 1)
 
-/-- The width threshold (4.2) at order s: N_G(s, M, η) = max {1, ⌈(2M/η)^{4/(4s+3)}⌉}. -/
+/-- The width threshold at order s: N_G(s, M, η) = max {1, ⌈(2M/η)^{4/(4s+3)}⌉}. -/
 def concN (s : ℕ) (M η : ℝ) : ℕ := max 1 ⌈(2 * M / η) ^ ((4 : ℝ) / (4 * s + 3))⌉₊
 
-/-- The concentration constant (4.3) at order s: 𝒢(s, M, η) = N_G^s + M + 2(32s/η²)^{2s}. -/
+/-- The concentration constant at order s: 𝒢(s, M, η) = N_G^s + M + 2(32s/η²)^{2s}. -/
 def concG (s : ℕ) (M η : ℝ) : ℝ := (concN s M η : ℝ) ^ s + M + 2 * (32 * s / η ^ 2) ^ (2 * s)
 
 /-- The clipping error is at most |y|^(r+1)/B^r. -/
@@ -78,7 +78,7 @@ variable {μ : Measure (EuclideanSpace ℝ (Fin n))} [IsProbabilityMeasure μ]
 lemma measurable_coord (i : Fin n) : Measurable fun T : EuclideanSpace ℝ (Fin n) => T i :=
   (EuclideanSpace.proj (𝕜 := ℝ) i).continuous.measurable
 
-/-- With (4.5), an average of centred tests bounded by B is sub-Gaussian with variance proxy 2B²/n. -/
+/-- With the product inequality, an average of centred tests bounded by B is sub-Gaussian with variance proxy 2B²/n. -/
 lemma hasSubgaussianMGF_avg (hμ : ProdIneq μ) (hn : 0 < n) {B : ℝ} (hB : 0 ≤ B) {g : Fin n → ℝ → ℝ}
     (hg : ∀ i, Measurable (g i)) (hgB : ∀ i x, |g i x| ≤ B) :
     HasSubgaussianMGF (fun T => (n : ℝ)⁻¹ * ∑ i, (g i (T i) - ∫ x, g i x ∂gaussianReal 0 1))
@@ -145,8 +145,9 @@ lemma hasSubgaussianMGF_avg (hμ : ProdIneq μ) (hn : 0 < n) {B : ℝ} (hB : 0 �
         congr 1
         field_simp
 
-/-- P76 (4.4) from (4.5) at order s: for T with standard Gaussian marginals whose law satisfies the product inequality,
-and Borel f_i with (1/n)Σ E|f_i(N)|^(4s+4) ≤ M, P(|(1/n)Σ (f_i(T_i) − E f_i(N))| ≥ η) ≤ 𝒢(s, M, η)/nˢ. -/
+/-- Row concentration from the product inequality at order s: for T with standard Gaussian marginals whose law satisfies
+the product inequality, and Borel f_i with (1/n)Σ E|f_i(N)|^(4s+4) ≤ M, P(|(1/n)Σ (f_i(T_i) − E f_i(N))| ≥ η) ≤ 𝒢(s, M,
+η)/nˢ. -/
 theorem concentration_of_prodIneq (hμ : ProdIneq μ) (hmarg : ∀ i, μ.map (fun T => T i) = gaussianReal 0 1)
     (s : ℕ) {f : Fin n → ℝ → ℝ} (hf : ∀ i, Measurable (f i))
     (hm : ∀ i, MemLp (f i) (4 * s + 4 : ℕ) (gaussianReal 0 1)) {M η : ℝ} (hη : 0 < η)
@@ -193,7 +194,7 @@ theorem concentration_of_prodIneq (hμ : ProdIneq μ) (hmarg : ∀ i, μ.map (fu
   set v := fun i => ∫ x, g i x ∂γ
   have hg : ∀ i, Measurable (g i) := fun i => (measurable_const.max (measurable_const.min (hf i)))
   have hgB : ∀ i x, |g i x| ≤ B := fun i x => abs_clip_le hB.le _
-  -- (4.6): P(some row is clipped) ≤ M/nˢ
+  -- Clipping: P(some row is clipped) ≤ M/nˢ
   have hA1 : μ.real {T | ∃ i, B < |f i (T i)|} ≤ M / n ^ s := by
     have hrow : ∀ i, μ.real {T | B < |f i (T i)|} ≤ (∫ x, |f i x| ^ (4 * s + 4) ∂γ) / n ^ (s + 1) := fun i => by
       have hset : {T : EuclideanSpace ℝ (Fin n) | B < |f i (T i)|} =
@@ -216,7 +217,7 @@ theorem concentration_of_prodIneq (hμ : ProdIneq μ) (hmarg : ∀ i, μ.map (fu
           rw [← Finset.sum_div, div_le_div_iff₀ (by positivity) (by positivity)]
           calc _ ≤ n * M * (n : ℝ) ^ s := by gcongr
             _ = M * n ^ (s + 1) := by ring
-  -- (4.7): the clipping moves the average mean by ≤ M n^{-(4s+3)/4} ≤ η/2
+  -- The clipping moves the average mean by ≤ M n^{-(4s+3)/4} ≤ η/2
   have hmean : |(n : ℝ)⁻¹ * ∑ i, (v i - m i)| ≤ η / 2 := by
     have hvi : ∀ i, |v i - m i| ≤ (∫ x, |f i x| ^ (4 * s + 4) ∂γ) / B ^ (4 * s + 3) := fun i => by
       have hfi : Integrable (f i) γ := (hm i).integrable (Nat.one_le_cast.2 (by omega))
@@ -248,7 +249,7 @@ theorem concentration_of_prodIneq (hμ : ProdIneq μ) (hmarg : ∀ i, μ.map (fu
           rw [div_le_div_iff₀ (by positivity) (by norm_num)]
           rw [div_le_iff₀ hη] at hpow
           linarith
-  -- (4.8): each tail of the clipped average is ≤ e^{-η²√n/16} ≤ (32s/η²)^{2s}/nˢ
+  -- Each tail of the clipped average is ≤ e^{-η²√n/16} ≤ (32s/η²)^{2s}/nˢ
   have hsub := hasSubgaussianMGF_avg hμ hn hB.le hg hgB
   have htail : Real.exp (-(η / 2) ^ 2 / (2 * (2 * B ^ 2 / n))) ≤ (32 * s / η ^ 2) ^ (2 * s) / n ^ s := by
     have h := pow_mul_exp_neg_le (a := η ^ 2 / 16) (y := √n) (by positivity) (sqrt_nonneg _) (2 * s)

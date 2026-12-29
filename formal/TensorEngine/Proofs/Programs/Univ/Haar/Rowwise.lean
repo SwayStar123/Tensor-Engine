@@ -1,4 +1,4 @@
-/- A pseudo-Lipschitz input map preserves closeness in mean square (task 41), under any law P: if the columns of two
+/- A pseudo-Lipschitz input map preserves closeness in mean square, under any law P: if the columns of two
    arrays are close in mean square and the (2d+2)-th powers of their rows are weakly empirically uniformly
    integrable, then φ(a_i) − φ(b_i) → 0 in mean square, φ pseudo-Lipschitz of degree d (`msToZero_rowwise_pl`).
    Clip split as in `StableDeg.avg_transfer_deg`: φ ∘ clip_R is Lipschitz, and (φ − φ ∘ clip_R)² lives in the

@@ -115,8 +115,8 @@ TANH_LR_TRANSFER_ORDER_ONE_EVERY_HORIZON = Claim(
              "unique-optimum claim only at T = 1. No rule computes from it; "
              "tests/test_learning_rate_transfer_instance.py checks the engine's exponents and two executed steps for "
              "this network, not these statements"),
-    statement=("Same network and SGD as `tanh_one_step_lr_transfer_order_one`, target 1, window [1/4, 5] (p5c's "
-               "global window; 1/K ∈ [1, 3/2] lies inside). At every horizon T ≥ 1 the T-step limit output is 0 with "
+    statement=("Same network and SGD as `tanh_one_step_lr_transfer_order_one`, target 1, window [1/4, 5] (a global "
+               "window; 1/K ∈ [1, 3/2] lies inside). At every horizon T ≥ 1 the T-step limit output is 0 with "
                "slope TK at η = 0, like the frozen-kernel model r_(t+1) = (1 − ηK) r_t, r_0 = −1, whose loss "
                "(1 − ηK)^(2T)/2 has the unique minimiser 1/K on the window. The one-step root η* ∈ (3, 5) "
                "(η* − 1/K > 3/2) is the unique minimiser of the one-step limit loss on the window (S_1 = {η*}) and "

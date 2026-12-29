@@ -1,4 +1,4 @@
-"""Depth-tied blocks (engine finding 8): the stated depth-coherence policy reads propagated changes as aligned for tied
+"""Depth-tied blocks: the stated depth-coherence policy reads propagated changes as aligned for tied
 blocks and independent otherwise. The tied/untied selector is derived from the graph (`roles.depth_tied_streams`).
 
 `Assumptions.depth_tied` records the structurally derived selector (the residual ops of tied streams); `residual.py` and

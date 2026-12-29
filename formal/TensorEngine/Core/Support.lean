@@ -1,9 +1,9 @@
-/- P450's C2 certificate (character support, T2 §4(d)): a sum ⟨a, b⟩ over a program whose centred symmetric init
+/- The character-support certificate (`claims.char_support`): a sum ⟨a, b⟩ over a program whose centred symmetric init
    tensors (generators) are flipped in sign has no flip-invariant component when the Fourier supports of a and b, over
    the flip group GF(2)^P, are disjoint. A character is a bit set of generators (a `Nat`).
 
    Each instruction's value is kept as a polynomial with rational coefficients in earlier values (entrywise ring ops
-   are expanded and identical monomials cancel exactly: P450's constant folding); any other op opens a new atom whose
+   are expanded and identical monomials cancel exactly: constant folding); any other op opens a new atom whose
    support is computed from its inputs': a generator `{e_p}`, a constant `{0}`, a bilinear op the sumset, a map the
    span of its inputs' characters, an odd (even) map only the span's characters a given flip `s` negates (keeps),
    where `s` must negate every input character. Soundness: `Proofs/Core/Support.lean`. Lean core only. -/

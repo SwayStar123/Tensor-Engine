@@ -22,8 +22,8 @@ theorem prod_tail_eq {V : Ω₁ → ℝ} (hV : Measurable V) (K : ℝ) :
   (measurePreserving_fst (μ := P) (ν := μ)).measure_preimage
     (measurableSet_lt (f := fun _ => K) measurable_const hV).nullMeasurableSet
 
-/-- p7c (3.19) with the weights and the initial data on separate probability spaces: the bound
-`‖1_{V>K} h‖_{L^{2a}} ≤ √(Rr/2) E I (o⁺)^d` on `P ⊗ μ` from marginal bounds on `V` under `P` and `e` under
+/-- The complement part (`eLpNorm_complement_le`) with the weights and the initial data on separate probability spaces:
+the bound `‖1_{V>K} h‖_{L^{2a}} ≤ √(Rr/2) E I (o⁺)^d` on `P ⊗ μ` from marginal bounds on `V` under `P` and `e` under
 `μ`. -/
 theorem complement_moment_of_marginals {V : Ω₁ → ℝ} {e : Ω₂ → ℝ} {h : Ω₁ × Ω₂ → ℝ}
     (hV : Measurable V) (he : Measurable e) (hh : Measurable h) (hV0 : ∀ ω, 0 ≤ V ω)
@@ -55,8 +55,9 @@ section Gaussian
 variable {C : Type} (S : Spec C) (N : C → ℕ) {Ω₂ : Type*} [MeasurableSpace Ω₂]
   {μ : Measure Ω₂} [IsProbabilityMeasure μ]
 
-/-- p7c (3.19) at `V = opNormMax`, `K = K_*` and the facts (2.3), (2.4): `o⁺ = 1 + K_* + 2√(2d·2a)`.
-The pointwise bound (3.17) and `‖e‖_{L^{2a}} ≤ I` are hypotheses. -/
+/-- The complement part at `V = opNormMax`, `K = K_*`, with the operator tail `opNormMax_tail_Kstar_zero` and its
+moment bound `eLpNorm_add_opNormMax_le`: `o⁺ = 1 + K_* + 2√(2d·2a)`. The pointwise bound `h317` and `‖e‖_{L^{2a}} ≤ I`
+are hypotheses. -/
 theorem complement_moment_opNormMax {e : Ω₂ → ℝ} {h : (WIdx S N → ℝ) × Ω₂ → ℝ}
     (he : Measurable e) (hh : Measurable h) (he0 : ∀ ω, 0 ≤ e ω) {R ν J Ecoef Ip : ℝ} {a d : ℕ}
     (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) (ha : 1 ≤ a) (hd : 1 ≤ d)

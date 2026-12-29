@@ -31,10 +31,10 @@ pip install -e ".[torch]"       # from a clone; Python >= 3.11. Without [torch]:
 The verified core (a library compiled from `formal/TensorEngine/Core`, loaded by `tensor_engine/core.py`) computes the
 scale orders the derivation relies on; its proofs cover its typed replies, not the text protocol or its decoding.
 `python tools/build_core.py` builds it in a clone (elan with the toolchain in
-`formal/lean-toolchain`; on Linux and macOS also git, network access, cmake, make, a C++ compiler, gmp and libuv
-headers); `pip install` from a clone builds it too when elan's `lake` is on PATH, and then fails if the other
-prerequisites are missing. Without it each derivation warns (`CoreUnavailableWarning`) and states `verified core
-unavailable`. Calls needing product comparisons or nontrivial exposure shifts are refused. Where conservative
+`formal/lean-toolchain`; on Linux and macOS also git, network access, cmake, make, a C++ compiler and the gmp,
+libuv and OpenSSL 3 headers); `pip install` from a clone builds it too when elan's `lake` is on PATH, and then fails if
+the other prerequisites are missing. Without it each derivation warns (`CoreUnavailableWarning`) and states
+`verified core unavailable`. Calls needing product comparisons or nontrivial exposure shifts are refused. Where conservative
 fallbacks apply, coefficients can differ (every update structure is read as aligned, so a flat or sign-like
 update's can).
 
@@ -404,7 +404,7 @@ should be checked for the target workload.
 Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered): on `transformers`' `LlamaForCausalLM` and
 `timm`'s `VisionTransformer`, driven only through this API, the engine's optimal base lr ranged over 0.19 octaves
 (Llama) and 0.74 (ViT) from width 64 to 512. It was called transferring along width and depth (2 to 8)
-under a range rule since withdrawn; neither axis has been re-judged (`docs/findings.md`).
+under a range rule since withdrawn; neither axis has been re-judged since.
 With no clipping and no 1-D decay in any arm, the transferred
 engine's paired test-loss excess over tuned SP at width 512 is +0.016 (1.3% of tuned SP's loss) on Llama, one-sided 95%
 bound +0.034 to +0.038 (2.8-3.1%; worse in 3/3 seeds), and +0.089 (5.5%) on ViT (3/3 seeds, bound not recorded). The

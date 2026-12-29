@@ -156,7 +156,7 @@ def test_a_crossed_init_held_is_bounded_with_its_uses_multiplier(factor):
 
 def test_a_crossed_init_whose_shares_oscillate_is_held_and_stated():
     """moe_block under SGD: with the router's init floated the built shares oscillate between envelopes; the router's
-    init is held (master's rules), stated, and not listed among the other held inits."""
+    init is held (by the held rules), stated, and not listed among the other held inits."""
     d = derive_for(moe_block(), SGD)
     held = crossed(d)["W_router"]
     assert "every crossed fan's init: held" in held and "oscillating" in held
@@ -218,6 +218,6 @@ def test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed(held_s
     assert any(isinstance(i, NotDerived) and i.params == ("merge",) for i in failed.issues)
     rules = [parameterize(d, ADAM)]
     plain = reach.assess(replace(d, decided=()), rules, "m", {})
-    held = tuple(o for o in failed.decided if o.name == "crossed-fan inits held")     # not #339's own records
+    held = tuple(o for o in failed.decided if o.name == "crossed-fan inits held")     # the failed record alone
     data = reach.assess(replace(d, decided=held), rules, "m", {})
     assert reach.counts(data)["failed records"] == 1 and reach.unchecked(data) == reach.unchecked(plain) + 1

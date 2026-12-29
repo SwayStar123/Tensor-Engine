@@ -92,7 +92,8 @@ def test_variance_bound_on_a_stored_step_and_its_factor(fmt):
             low, high = neighbours(fmt, x)
             assert u * abs(x) < high - low <= 2 * u * abs(x)
             assert sr_variance(fmt, x) <= min(2 * u * abs(x) * abs(Fraction(delta)), u * u * x * x)
-    # the factor: just above a power of two the variance is u^2 x^2 / (1 + u)^2, above the u^2 x^2 / 4 of task 16
+    # the factor: just above a power of two the variance is u^2 x^2 / (1 + u)^2, above the u^2 x^2 / 4 that an earlier
+    # bound claimed
     x = 1 + u
     assert sr_variance(fmt, x) == u * u * x * x / (1 + u) ** 2 > u * u * x * x / 4
 

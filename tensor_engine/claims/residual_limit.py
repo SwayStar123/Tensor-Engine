@@ -2,7 +2,7 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/ResidualLimit.lean`; proofs in
 `formal/TensorEngine/Proofs/ResidualLimit.lean` (lemmas under `formal/TensorEngine/Proofs/ResidualLimit/`, namespace
-`TensorEngine.Programs.ResNet`). Formalization round 4.
+`TensorEngine.Programs.ResNet`).
 
 The network is the engine's residual stream: x_0 = (the embedding U x of a fixed input), x_(l+1) = x_l + c W_l act(x_l) /
 sqrt(n) with c = c0 L^-alpha (the engine's derived `factors["res"]` for an imposed depth exponent; for SGD the hidden

@@ -1,4 +1,4 @@
-/- Orthonormal-or-zero families (task 41). The vectors of `gramSchmidtNormed` are unit or zero and pairwise
+/- Orthonormal-or-zero families. The vectors of `gramSchmidtNormed` are unit or zero and pairwise
    orthogonal (`OrthZ`), so expansions in them obey Parseval (`OrthZ.sum_inner_smul`, `OrthZ.sum_inner_sq`).
    Gram-Schmidt is invariant under positive scaling (`gramSchmidtNormed_smul`) and stable: if the Gram matrix of h is
    η-close to that of an `OrthZ` family u with the same zeros, Gram-Schmidt moves h_j by at most `gsConst k * η`

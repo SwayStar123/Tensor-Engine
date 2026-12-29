@@ -66,7 +66,8 @@ def test_ademamix_filter_is_the_executed_numerator():
 
 
 def _paper_ademamix(grads, betas, alpha, beta3, warmup, eps):
-    """Algorithm 1 of Pagliardini et al. (references/papers/ademamix/main.tex:314-333), schedulers with beta_start = beta1."""
+    """Algorithm 1 of Pagliardini et al. (AdEMAMix, arXiv 2405.03240, main.tex:314-333), schedulers with beta_start =
+    beta1."""
     b1, b2 = betas
     m1 = m2 = nu = torch.zeros_like(grads[0])
     out = []
@@ -127,7 +128,7 @@ def test_ademamix_first_step_refuses_only_where_the_warmup_needs_beta1():
 
 
 def _paper_mars(grads, b1, gain):
-    """The approximate c_t (Remark `exact-vs-approx`, references/papers/mars/main.tex:418-427; ``gain`` = gamma beta1 /
+    """The approximate c_t (Remark `exact-vs-approx`, MARS, arXiv 2411.10438, main.tex:418-427; ``gain`` = gamma beta1 /
     (1 - beta1)) and its EMA m_t, which all three boxes take, without their clip of c_t; c_1 = g_1 (x_1 = x_0, :460: no
     correction at t = 1)."""
     m = previous = torch.zeros_like(grads[0])          # previous: unread at t = 1

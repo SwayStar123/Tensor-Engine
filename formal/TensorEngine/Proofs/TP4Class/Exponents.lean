@@ -73,7 +73,8 @@ def UniformMaximal [NeZero L] (p : AbcParam L) : Prop :=
 /-- Critical readout init exponent in the variance calculation with stable hidden initialization [MP:278]. -/
 def CriticalReadoutInit (p : AbcParam L) : Prop := p.initCost (Fin.last L) = 1 / 2
 
-/-- The same shift acts on input, hidden matrices and readout [TP4:658–666, stmt:SGDsymmetry, §9a-1]. -/
+/-- The same shift acts on input, hidden matrices and readout [TP4:658–666, stmt:SGDsymmetry, read as the
+    all-layer shift]. -/
 def shift (p : AbcParam L) (θ : ℝ) : AbcParam L :=
   ⟨fun j => p.a j + θ, fun j => p.b j - θ, p.c - 2 * θ⟩
 

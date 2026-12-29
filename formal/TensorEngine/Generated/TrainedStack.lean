@@ -602,7 +602,7 @@ def prenorm_transformer_alpha_half_reduction_identity : Prop :=
         * Real.exp (4 * (2 * γ ^ 2 * K0 + 2 * KE))
 
 /-- Deterministic. For L sequences u_l of T tokens of width n (u_l = Q_l / D_l, the input-normalised propagated changes, B_ij = <u_i, u_j> over all tokens and features), if every weighting obeys |Σ y_l u_l|² <= (K/L) Σ y_l² (lambda_max(B) <= K/L) and tr B = Σ |u_l|² >= β > 0, then L <= K T n / β (B has rank <= T n). A non-lazy stack (tr B of order one) meets the certificate at a fixed T n only up to depth O(T n).
-    Used by: which incoherence hypothesis the alpha = 1/2 reading may rest on: the Gram certificate lambda_max(B) <= K/L (`docs/research/hdepth_one_step.md`, tenth follow-up) is not depth-uniform at a fixed width; the prop channel's prefix bound of `prenorm_transformer_alpha_half_trained` is the target. -/
+    Used by: which incoherence hypothesis the alpha = 1/2 reading may rest on: the Gram certificate lambda_max(B) <= K/L is not depth-uniform at a fixed width; the prop channel's prefix bound of `prenorm_transformer_alpha_half_trained` is the target. -/
 def alpha_half_certificate_depth_identity : Prop :=
   ∀ (T n L : ℕ) (hr_at_least_one_term : 0 < L), ∀ (u : ℕ → Fin T → Fin n → ℝ) (K β : ℝ), 0 < β →
     β ≤ ∑ l ∈ Finset.range L, Rules.TrainedDeep.fro T n (u l) →

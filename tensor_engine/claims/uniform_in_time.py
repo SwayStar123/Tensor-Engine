@@ -1,10 +1,10 @@
-"""Long training (task 57): the executed μP tanh network's width limit holds for all time, and its features move.
+"""Long training: the executed μP tanh network's width limit holds for all time, and its features move.
 
 One network: two hidden tanh layers in μP coordinates, one input, squared loss, Gaussian init, SGD or Adam at a fixed
 lr. Proofs under `formal/TensorEngine/Proofs/UniformInTime/`, reduced to the fixed-time limits `tExec_out_limit_free`
 (SGD) and `adam_out_limit_netLaw` (Adam). Constants are sufficient, not sharp: the init event's bound is vacuous below
 n ≈ 2⁶⁴ (SGD order-one), 2¹⁵⁸ (SGD small target), 2⁷³ (Adam, ε = Y = 1; 2⁹² at ε = 10⁻³); Adam's η₀ ≈ 2⁻⁵³¹³
-at ε = Y = 1, β₁ = 0.9 (`tools/adam_uniform_constants.py`; `docs/research/uniform_in_time.md` §9)."""
+at ε = Y = 1, β₁ = 0.9 (`tools/adam_uniform_constants.py`)."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
@@ -17,8 +17,8 @@ LEAN_OPENS = ("MeasureTheory", "Filter", "TensorEngine.Programs", "TensorEngine.
 
 _HORIZON = ("solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP "
             "two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the "
-            "reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration "
-            "factors (§6)")
+            "reading can fail at log n steps (tanh(12288 s) at lr 1, whose limit sits on an unstable fixed point; "
+            "unverified); not sde's duration factors, which come from the noise-dominated SDE regime")
 _HORIZON_ADAM = ("solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance "
                  "(the μP two-hidden-layer tanh MLP, one input, squared loss, Adam with bias correction and the μP "
                  "epsilons) for 0 < η ≤ η₀(ε, β₁, Y) ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9 (no practical lr); "
