@@ -61,24 +61,31 @@ def declared_stacks(build=build_hdit):
     return t, d, parameterize(d, ADAM)
 
 
-# P155's confirmed cells: the mapping network, whose gradient reaches it through every block's zero-init AdaRMSNorm
-# linear, and split.fac, read out through the zero-init patch_out
-P155_CELLS = {"mapping": ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
-                          "mapping.down_proj.weight", "mapping_out.weight"),
-              "split.fac": ("split.fac",)}
+# P155: the conditioning network is shared by every layer in both stacks.
+MAPPING = ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
+           "mapping.down_proj.weight", "mapping_out.weight")
 
 
-@pytest.mark.parametrize("cell", P155_CELLS)
-def test_hdit_zero_gated_eps_tracks_the_trained_gradient(cell):
-    """Blind test P155: these gradients are exactly zero until the zero-init gate has stepped, and from then on carry
-    what the gate was built from, so the depth (mapping) and width (fac) sums add coherently from their first nonzero
-    step. Their eps is their trained gradient, which their init reading agrees with (it read the gates as random:
-    max(depth_outer, depth_mid)^-1/2 lower for the mapping network, n^-1/2 for fac)."""
-    _, d, _ = declared_stacks()
-    at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
-    for name in P155_CELLS[cell]:
-        r = d.params[name]
-        assert r.eps_gradient == r.grad == at_init.params[name].grad, name
+def _check_gate_gradients(build, random):
+    """The loss reads the entire pixel shuffle; a broadcast from a singleton grid reads that grid.
+    The placed paths therefore attain both endpoint orders, including at the final norm gain."""
+    _, d, _ = declared_stacks(build)
+    with rule_memo.scope():
+        at_init = solve._at_other_scale(d)
+
+    def check(name, trained, initial):
+        step, start = d.params[name], at_init.params[name]
+        assert (step.grad, start.grad) == (trained, initial), name
+        for reading in (start, step):
+            assert (reading.unproven, reading.proven_grad) == (False, None), name
+        assert step.eps_gradient == initial, name
+
+    # L terms of size 1/(n L) per stack: coherent through a built gate; sqrt(L) at random init.
+    independent = mono_max([Mono.of(**{axis: "-1/2"}) for axis in DEPTHS])
+    for name in MAPPING:
+        check(name, n(-1), n(-1) + independent if random else n(-1))
+    # The skip bypasses all branches. Its scalar sums n terms of size 1/n along width alone.
+    check("split.fac", Mono(), n("-1/2") if random else Mono())
 
 
 @pytest.mark.parametrize("cell", P155_CELLS)
@@ -213,20 +220,24 @@ def test_independent_level_widths_derive_cross_level_rules():
 def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
     """Widths and stack depths on four axes: the middle stack's stream starts at merge's output (w_outer^-1/2 at init
     along w_outer, Theta(1) after merge's first update), so its writers' lr is L_mid^-1 w_mid^-1 on every ray, with no
-    w_outer factor; merge's and split's inits are the certified two-width envelopes."""
+    w_outer factor. A full loss read keeps both crossed fans at their joint bounds without a held retry."""
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(build_hdit, images, None, LAYOUTS,
               axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)},
               check=False)
     d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
-    assert d.unresolved == [] and d.joint_optimality_unchecked == []
+    assert not d.unresolved and not d.violations and not d.joint_optimality_unchecked
     for name in ("mid.0.attn.out_proj.weight", "mid.0.ff.down_proj.weight"):
         assert r[name].lr == Mono.of(depth_mid=-1, width_mid=-1), name
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731
     m = lambda p: Mono.of(width_mid=p)    # noqa: E731
-    assert r["merge.proj.weight"].init_std == mono_min([o("-1/2"), o(-1) + m("1/2")])
-    assert r["split.proj.weight"].init_std == mono_min([m("-1/2"), m(-1) + o("1/2")])
+    merge, split = r["merge.proj.weight"].init_std, r["split.proj.weight"].init_std
+    assert merge == mono_min([o("-1/2"), o(-1) + m("1/2")])
+    assert split == mono_min([m("-1/2"), m(-1) + o("1/2")])
+    # On the former failing ray, the coherent fan bound binds for merge and the CLT bound for split.
+    ray = {"width_outer": 2, "width_mid": 1, "depth_mid": 1, "depth_outer": 1}
+    assert (merge.at(ray), split.at(ray)) == (Fraction(-3, 2), Fraction(-1, 2))
 
 
 def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():

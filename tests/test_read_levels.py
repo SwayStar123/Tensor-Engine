@@ -542,3 +542,51 @@ def test_a_broadcast_inside_a_partition_does_not_read_the_other_part():
         assert all(not proved or hit != 0 for proved, hit in zip(certain, gradients))
     product = term.co("mul", repeat(0, s), repeat(1, s))
     assert pull(product, 3) == ([True, True], [3., 2.])
+
+
+def test_full_physical_seed_crosses_regroups_but_not_a_crop():
+    """The last position is reached through two inverse views, even with a zero-angle rotation, unless sliced off."""
+    from tensor_engine import Graph
+
+    for identity, crop in ((False, False), (True, False), (True, True)):
+        g = Graph()
+        d = g.dim("d", base_size=4)
+        x = g.input("x", d, encoding="dense")
+        x.layout = ("batch", 4, d)
+        split = g.reshape(x, (d,), "split")
+        split.producer.attrs.update(physical_shape=("batch", 2, 2, d), source_batch_axis=0)
+        flat = g.reshape(split, (d,), "flat")
+        flat.producer.attrs.update(physical_shape=("batch", 4, d), source_batch_axis=0)
+        y = g.rope(flat, "rotation", d, position_scale=0) if identity else flat
+        g.loss(g.slice(y, (d,), "crop", position_index=(1, slice(0, 3))) if crop else y)
+        model, inputs = liveness.executed(g, seq=4)
+        value = inputs["x"].requires_grad_()
+        (out,), _ = model(None, inputs=inputs)
+        grad, = torch.autograd.grad(out.sum(), value)
+        assert bool(grad.all()) == (not crop)
+        assert (position_reads(g)[0][x] == index_maps.ALL) == bool(grad.all())
+
+
+def test_crossed_singleton_grids_keep_the_peers_extent_in_both_orders():
+    """Neither operand is a single position. Reading one output row need not reach the other row."""
+    from tensor_engine import Graph
+    from tensor_engine.defn import run
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import term_for
+
+    for reverse in (False, True):
+        g = Graph()
+        n = g.dim("n", width=1, base_size=8)
+        x, y = (g.input(k, n, encoding="dense") for k in ("x", "y"))
+        x.layout = ("batch", g.dim("one", base_size=1), 4, n)
+        y.layout = ("batch", 2, 1, n)
+        z = g.mul(y, x, "z") if reverse else g.mul(x, y, "z")
+        z.layout = ("batch", 2, 4, n)
+        g.loss(z)
+        xs = {x: torch.ones(1, 1, 4, 8), y: torch.ones(1, 2, 1, 8, requires_grad=True)}
+        op = z.producer
+        out = run.interpret(term_for(of(op), op), op, [xs[t] for t in op.inputs], None, None)
+        grad, = torch.autograd.grad(out[0, 0, 0, 0], xs[y])
+        assert grad[0, :, 0, 0].tolist() == [1., 0.]
+        read = index_maps.pulled(g, op, index_maps.exactly(frozenset({0})))[op.inputs.index(y)]
+        assert read.must is not None and 1 not in read.must and -1 not in read.must

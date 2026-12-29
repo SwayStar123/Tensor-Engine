@@ -1039,7 +1039,7 @@ def _pull_seed(op: Op, slot: int, dense: bool, cut: bool) -> bool:
     if not dense or len(op.inputs) != 1 or not core.available():
         return False
     definition = term_for(of(op), op)
-    if definition is None or not isinstance(definition.out, term.Move) or reads._unplaced(definition):
+    if definition is None or reads._unplaced(definition):
         return False
     if any(not t.recorded for t in term.walk(definition.out) if isinstance(t, term.Move)):
         return False
