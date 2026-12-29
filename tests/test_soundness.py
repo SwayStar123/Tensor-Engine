@@ -17,8 +17,7 @@ from tensor_engine.exponents import Mono, ONE
 from tensor_engine.index_maps import IndexMap, Map, exactly, pulled
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.spatial_pool import covers
-from tensor_engine.primitives.base import (KEPT, NONPOSITIVE, POSITIVE, RELEASED, Primitive, rescaled,
-                                          union_restrictions, visible_keys)
+from tensor_engine.primitives.base import KEPT, RELEASED, Primitive, union_restrictions, visible_keys
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
@@ -731,16 +730,6 @@ def _table_plant(support):
         op.attrs["operation"] == "table") else own(self, op)
 
 
-def _zero_times_inf_table(self, op, step):
-    """A table's constants that miss an infinite input reaching an empty row (0 * inf)."""
-    from tensor_engine.primitives.dependence import FINITE, Known, zero_unless
-    from tensor_engine.primitives.position_reduce import _tabled
-    if op.attrs["operation"] != "table":
-        return None
-    return Known(zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape),
-                 torch.full(step.out_shape, FINITE))
-
-
 def _low_read_finite(self, op, step):
     """A linear map's constants reading a finite-or-minus-infinity input as finite."""
     from tensor_engine.primitives.dependence import FINITE, LOW
@@ -751,11 +740,10 @@ def _low_read_finite(self, op, step):
 _LINEAR_CONSTANTS = type(PRIMITIVES["linear"]).constants
 _SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a plant changing feature scans alone
 
-# (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
+# (fact, kind, Primitive attribute, planted value: a constant or a function of the op): wrong declarations beyond each
+# probe's own plant (`tests.plants.refusals_15.FAULTS`)
 PLANTED = [
-    ("elementwise", "softmax", "elementwise", _plant(True)),
     ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
-    ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
     # part maps, not gathers: a gather of the identity is a bijection, so that plant was arguably true
     ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map(("part", 0)), Map(("part", 1))), None))),
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(("block", op.output.dims[-1])),) * 2, None))),
@@ -763,51 +751,19 @@ PLANTED = [
     ("extents", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(),), None))),    # a dropped axis
     ("extents", "concat", "index_map", _plant(lambda op: IndexMap((Map("all"),) + (Map(),) * (len(op.inputs) - 1),
                                                                   None))),                     # unequal lengths
-    ("local_along", "norm", "local_along", _plant(True)),
     ("local_along", "attend", "local_along", _plant(True)),                                   # a key feeds every query
-    ("copy_axes", "linear", "copy_axes", _plant((0,))),
-    ("copy_flow", "softmax", "copy_flow", _plant(lambda op: frozenset(range(len(op.output.dims))))),
-    ("linear_inputs", "act", "linear_inputs", _plant((0,))),
-    ("applies_matrix", "gain", "applies_matrix", _plant(True)),
     ("applies_matrix", "linear", "applies_matrix", _plant(False)),
-    ("bilinear_score", "residual", "bilinear_score", _plant(True)),
-    ("odd_slots", "act", "odd_slots", _plant((0,))),
-    ("affine", "norm", "affine", _plant(True)),
-    ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
-    ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
     ("multiplicative_inputs", "pool", "multiplicative_inputs", _plant(())),     # the default
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
-    ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
-    ("scalar_function", "norm", "scalar_function", _plant(())),
-    ("dead_entries", "act", "dead_entries", _plant(False)),  # The default now detects the off piece.
-    ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
+    ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),              # does not execute
     ("projects_backward", "residual", "projects_backward", _plant(False)),
-    ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
-    ("noncancelling", "linear", "noncancelling", _plant(True)),
-    ("entry_floor", "linear", "entry_floor", _plant(POSITIVE)),
-    ("entry_ceiling", "linear", "entry_ceiling", _plant(NONPOSITIVE)),
-    ("unit_l2_over", "act", "unit_l2_over", _plant(lambda op: (op.output.dims, ()))),
-    ("fact_producers", "delta_rule", "fact_producers", _plant(())),                    # the decay's gap read
-    ("fixed_sums", "act", "fixed_sums", _plant(frozenset({0}))),
-    ("order_preserving", "linear", "order_preserving", _plant(True)),
     ("order_preserving", "act", "order_preserving", _plant(True)),                             # relu's ties at 0
-    ("value_preserving_inputs", "linear", "value_preserving_inputs", _plant((0,))),
-    ("forward_zero", "act", "forward_zero", _plant(True)),
-    ("backward_zero", "linear", "backward_zero",
-     _plant(lambda op: ([True] * len(op.inputs), None if op.param is None else True))),
-    ("flat_at", "act", "flat_at", _plant(lambda op: ([False] * len(op.inputs), False))),  # relu at -1 is flat
     ("flat_at", "linear", "flat_at", _plant(lambda op: ([True] * len(op.inputs), False))),
     ("flat_at", "depth_read", "flat_at", _plant(lambda op: ([False] * len(op.inputs), True))),  # many sources' query
-    ("normalises", "softmax", "normalisation", _plant(None)),
     ("normalises", "sink_softmax", "normalisation", _plant(None)),
-    ("contracts_pairs", "contract", "contracts_pairs", _plant(False)),
     ("copy_axes", "expand", "copy_axes", _plant(())),     # omit the broadcast: the default now derives it
     ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),
-    ("noise_channel", "dropout", "noise_channel", _plant(None)),                           # hide a real draw
-    ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
-    ("added_table", "offset", "added_table", _plant(None)),                              # hide a real fixed table
-    ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
     ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs)))),  # a key mixes
     ("index_map", "zero", "index_map", _plant(lambda op: IndexMap((Map(),)))),                # its output reads none
     ("index_map", "concat", "index_map", _plant(lambda op: IndexMap(tuple(
@@ -829,7 +785,6 @@ PLANTED = [
         lambda row: frozenset(range(len(row))) if any(row) else frozenset())),   # a sparse row read whole
     ("index_map", "position_reduce", "index_map", _table_plant(
         lambda row: frozenset(j for j, e in enumerate(row) if e) or frozenset(range(len(row))))),   # an empty row
-    ("constants", "position_reduce", "constants", _zero_times_inf_table),
     ("constants", "linear", "constants", _low_read_finite),
     ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))),  # a causal
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
@@ -843,13 +798,12 @@ PLANTED = [
     ("index_map", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0), "reduce"),), None))),
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
-    *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
-      for fact in ("forward_zero", "backward_zero", "changes")),
-    ("hidden_after", "act", "hidden_after", _plant(KEPT)),                                   # act(-inf) is finite
+    *((fact, kind, "divisor_nonzero", _plant(True)) for kind, facts in (
+        ("norm", ("forward_zero", "backward_zero")), ("route", ("forward_zero", "backward_zero", "changes")))
+      for fact in facts),
     ("hidden_after", "add", "hidden_after", _plant(KEPT)),                                   # 0 + y is not 0
     ("hidden_after", "dropout", "hidden_after", _plant(RELEASED)),                           # dropped zeros stay 0
     ("hidden_after", "score_bias", "hidden_after", _plant(RELEASED)),                       # 0 stays 0 at a -1 pair
-    ("visible_keys", "dropout", "hidden_after", _plant(KEPT)),                    # a dropped one-key row shows none
     ("visible_keys", "add", "visible_keys", lambda self, op: union_restrictions(      # p1 - p2 cancels row 0
         [visible_keys(t) for t in op.inputs], "zero", True) if all(visible_keys(t) is not None and
         visible_keys(t).hidden == "zero" for t in op.inputs) else Primitive.visible_keys(self, op)),
@@ -1000,10 +954,6 @@ def test_input_independent_sums_must_agree_across_slices(monkeypatch):
     assert soundness.check_fixed_sums(site) == []
     weights[..., 0, 0] = 0
     assert soundness.check_fixed_sums(site)
-
-
-def test_controls_cover_every_probe():
-    assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
 
 
 def test_no_primitive_default_relies_on_a_probe():
