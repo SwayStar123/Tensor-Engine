@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive, derive_for, fixpoint, parameterize
+from tensor_engine import ADAM, SGD, Graph, Mono, Sphere, derive, derive_for, fixpoint, parameterize
 from tensor_engine import calculus
 from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
@@ -150,6 +150,11 @@ def _assumptions(optimizer):
     return optimizer.assumptions_for(param, geometry)
 
 
+def _step_reading(optimizer):
+    param, geometry, _ = hidden()
+    return optimizer.step_reading(param, geometry)
+
+
 def _graft_step(direction_zero: bool):
     """Two Lion steps grafted onto heavy-ball norms, the second zeroing Lion's argument if ``direction_zero``."""
     graft, state = Grafted(Identity(), Elementwise(damped=False)), {}
@@ -236,6 +241,8 @@ CALCULUS = {
     "tensor_engine.calculus:Optimizer.assumptions_for": Plant(
         lambda: _assumptions(Chain(_user_transforms()[1](HALF, HALF))), lambda: _assumptions(Chain(Kronecker(HALF, HALF))),
         raises=DerivationError),
+    "tensor_engine.calculus:Optimizer.step_reading": Plant(
+        lambda: _step_reading(Sphere(ADAM)), lambda: _step_reading(ADAM), fired=lambda r: r is None),
     "tensor_engine.calculus:Orthogonal.__post_init__": tuple(
         Plant(lambda f=f: Orthogonal(**f), lambda: Orthogonal(branch="linear", memory_class="slow"), raises=ValueError)
         for f in ({"memory_class": "slow", "momentum": 0.5}, {"form": "planted"}, {"orthogonaliser": "planted"},
