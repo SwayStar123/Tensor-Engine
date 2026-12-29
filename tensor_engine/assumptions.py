@@ -3548,8 +3548,9 @@ FORCING_ALONG_THE_MEAN = Stated(
     "forcing along the mean",
     "a near-identity mixing's column-sum forcing moves copy k by s_k m_l along block l's input mean; a reader blind to "
     "the scale of the copies' combination (a norm after a mix over them) sees it only through m_l's part off the "
-    "read's mean, the later writes' drift of the mean times s (`Primitive.mean_drift`: the writes summed over depth "
-    "at init, the stream's change in training; `copies.projected`), that drift read in full off the read's mean")
+    "read's mean. We assume this site's ratio (`copies.mean_drift`: coherent writes over full depth relative to the "
+    "stream at init, in training the larger of that and the relative stream change) bounds all relevant later drift, "
+    "including other updates' writes. We read that drift in full off the read's mean, times s_k (`copies.projected`).")
 
 TYPICAL_MASK_COUNTS = Stated(
     "typical masked counts",

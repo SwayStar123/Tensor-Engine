@@ -46,7 +46,7 @@ CENTERED_BUILT = Stated(
 
 
 # runs read a deviation's projection off the copies' mean (`projected`): the (init, trained) drifts of the mean its
-# rules' `Channel.RESCALING` is read through (`Primitive.mean_drift`); None: the whole deviation
+# rules' `Channel.RESCALING` is read through (`mean_drift`); None: the whole deviation
 _PROJECTED = ContextVar("projected", default=None)
 _DRIFT = ContextVar("drift", default=None)          # the drift of the part being run (None: the whole rescaling)
 
@@ -706,6 +706,21 @@ def deviation_pass(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: di
     return parts
 
 
+def mean_drift(op: Op, fwd: dict, change: dict, factor, a) -> tuple[Mono, Mono | None]:
+    """Relative drift seen through a rescaling. Even at earliest the full Fold count can lie ahead."""
+    from .claims import HYPER_DEPTH_SUM_COHERENT
+    w = fold.transport(op)
+    if w is None:
+        return ONE, None
+    write, = w.coefficients
+    branch, = w.subjects
+    init = mono_max(HYPER_DEPTH_SUM_COHERENT.exponent(
+        factor=factor, depth=w.depth, write=fwd[op.inputs[write]], branch=fwd[op.inputs[branch]],
+        stream=fwd[op.inputs[w.state]]))
+    moved = mono_max(v for v in change[op.output].values() if v is not None)
+    return init, None if moved is None else moved - fwd[op.output]
+
+
 def _derived_parts(graph: Graph, op: Op, parts: dict, fwd: dict, trained: dict, change: dict, scales: dict,
                    updates: dict, ctx, flow: Flow) -> tuple:
     """A derived tensor's (init, trained) deviation and their projections off the copies' mean (`projected`): read
@@ -731,7 +746,7 @@ def _derived_parts(graph: Graph, op: Op, parts: dict, fwd: dict, trained: dict, 
     whole = run(None)
     if not rescales(op.kind):
         return whole + whole
-    init, moved = of(op).mean_drift(op, fwd, change, ctx.factor(op), ctx.assumptions)
+    init, moved = mean_drift(op, fwd, change, ctx.factor(op), ctx.assumptions)
     return whole + run((init, init if moved is None else mono_max([init, moved])))
 
 
