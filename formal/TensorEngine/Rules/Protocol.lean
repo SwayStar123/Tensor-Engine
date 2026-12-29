@@ -1,6 +1,7 @@
 /- Dispatch for `rulecheck`. Query and reply syntax: `Rules/Query.lean`. -/
 import TensorEngine.Rules.AttnHeadDim
 import TensorEngine.Rules.Backward
+import TensorEngine.Rules.Claims.BroadcastBackwardSum
 import TensorEngine.Rules.Fields
 import TensorEngine.Rules.ExamplesParallel
 import TensorEngine.Rules.ParamActivation
@@ -78,6 +79,18 @@ def answerSweep (f : Fields) : Except String String := do
     return s!"ok iters={k} conv={if conv then 1 else 0} vals={vs} streams={showStreams S}"
   | none => throw "a rule failed"
 
+/-- The term's peer broadcasts sum each local cotangent over the copies of that input. -/
+def pullback (copies : List (Option Exp)) (a : Assumptions)
+    (localRule : RuleM (List (Option Exp))) : RuleM (List (Option Exp)) := do
+  let gs ← localRule
+  if copies.isEmpty then return gs
+  if copies.length != gs.length then throw "wrong number of broadcast multiplicities"
+  (gs.zip copies).mapM fun
+    | (some g, some n) => do
+      let terms ← Claims.BROADCAST_BACKWARD_SUM.exponent [("copies", n), ("mean", g), ("noise", g)]
+      need terms[if a.gradientScale == "training" then 0 else 1]? "broadcast gradient" >>= fun v => pure (some v)
+    | (g, _) => pure g
+
 def answer (fn : String) (f : Fields) : Except String String := do
   let ctx ← context f
   let a := ctx.assumptions
@@ -95,7 +108,8 @@ def answer (fn : String) (f : Fields) : Except String String := do
         s!"ok terms={showOptList terms} req=- emit=-"
       | .error e => s!"error {e}"
   if fn == "backward" then
-    return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)
+    return runRule (pullback (← optList f "peer_copies") a
+      (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a))
   if fn == "param_activation" then
     let op ← opInfo f
     let xs ← list f "xs"

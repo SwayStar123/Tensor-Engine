@@ -45,6 +45,18 @@ def _hand(truncate):
         return rules.instantiate(op, out, program, requested=rules.read(out))
 
 
+def _activation(key):
+    """Bind the executed function from a different attribute than the rule reads."""
+    g, x = _input()
+    op = g.act(x, "relu").producer
+    op.attrs["other"] = "sigmoid"
+    primitive = of(op)
+    definition = primitive.defn(op)
+    wrong = replace(definition, out=replace(definition.out, fn=op.attrs[key]))
+    with patch.object(primitive, "defn", return_value=wrong):
+        return primitive._rules(op)
+
+
 def _crop(change):
     g, x = _input()
     stored = g.dim("stored", width=1, base_size=16)
@@ -88,6 +100,7 @@ PLANTS = {
         [(lambda x: t.co("mul", x, t.Param(())), t.Param(())),
          (lambda x: t.co("add", x, t.Input((), 1)), t.Input((), 2))], DerivationError),
     "tensor_engine.defn.program:require": (
+        *guards(_activation, ("fn",), [("other",)], DerivationError),
         *guards(_hand, (False,), [(True,)], DerivationError),
         *guards(_crop, (lambda c: c,), [
             (lambda c: replace(c, ix=replace(c.ix, hi=0)),),

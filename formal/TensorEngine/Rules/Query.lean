@@ -15,7 +15,7 @@
      delta              xs dxs (optList)       -> rules.delta(op, xs, dxs, p, ctx)
      delta_terms        xs dxs_s dxs_l dxs_p dxs_g  -> solve._delta_terms (the four channels' terms (shared, local,
                                                   prop, prop_grown), `_`-separated; req and emit are not reported)
-     backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
+     backward           xs g peer_copies       -> rules.backward(op, xs, g, p, factor, assumptions)
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
      sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
      update_gains       fi fo how positions rank (rank)  -> rules.update_gains(fi, fo, how, positions, rank)
@@ -80,6 +80,8 @@
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`),
      nonpositive_input (bool: `act.nonpositive_read`),
      floor_bound (bool: `primitives.base.floor_bound`), selects_entries (bool: a reshape's attrs["slice"], a selection).
+   Backward key peer_copies: per input, the product of the term's summed peer broadcast extents
+     (optList, `_` no sum at this input, omitted without broadcasts).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),

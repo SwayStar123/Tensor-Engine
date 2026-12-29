@@ -159,19 +159,30 @@ def summed(defn):
             if (kept := {k for k in ks if labels[k].sort not in (term.BATCH, term.POSITION)})}
 
 
-def pullback(op, defn, gradients, assumptions):
+def pullback_lengths(primitive, op):
+    """The term's summed peer multiplicities by input; absent inputs need no correction."""
+    from .memo import term_for
+    from .program import require
+    if len(op.inputs) <= 1 or (defn := term_for(primitive, op)) is None:
+        return {}
+    lengths = {}
+    for i, axes in summed(defn).items():
+        length = copies(op, axes)
+        require(length is not None, defn.out, "a bound extent for the peer broadcast")
+        lengths[i] = length
+    return lengths
+
+
+def pullback(lengths, gradients, assumptions):
     """Sum a pointwise cotangent over the copies of the axes `summed` names (as its arithmetic accumulation does)."""
     from .. import claims
     from ..assumptions import GradientScale, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS
     from ..claims.core import gradient_of, read_under
-    from .program import require
-    axes = summed(defn)
-    if not axes:
+    if not lengths:
         return gradients
 
     def total(i, g):
-        length = copies(op, axes[i])
-        require(length is not None, defn.out, "a bound extent for the peer broadcast")
+        length = lengths[i]
         if g is None or length == ONE:
             return g
         with gradient_of(i):
@@ -179,7 +190,7 @@ def pullback(op, defn, gradients, assumptions):
             trained = assumptions.gradient_scale == GradientScale.TRAINING
             read_under(TRAINED_GAIN_READING if trained else UNCORRELATED_COPY_GRADIENTS, over=length)
             return common if trained else noise
-    return [total(i, g) if i in axes else g for i, g in enumerate(gradients)]
+    return [total(i, g) if i in lengths else g for i, g in enumerate(gradients)]
 
 
 def broadcast_layout(defn, layouts):

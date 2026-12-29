@@ -63,6 +63,7 @@ from tensor_engine.claims import core as claims_core
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo,
                            rulecheck_fields, rules, solve)
 from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.defn import memo as term_memo, pointwise, rules as term_rules
 from tensor_engine.exponents import Affine, Envelope, Var, exact_key, sweeping
 from tensor_engine.claims.core import shifted, unlogged
 from tensor_engine.assumptions import BroadcastMean, ExactRank
@@ -778,6 +779,8 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
             fields.update(dxs=rf.monos(dxs))
     elif fn == "backward":
         fields.update(rf.param_fields(p), factor=rf.opt(factor), g=rf.mono(g))
+        if lengths := pointwise.pullback_lengths(primitives.of(op), op):
+            fields["peer_copies"] = rf.monos([lengths.get(i) for i in range(len(op.inputs))])
     else:
         fields.update(factor=rf.mono(factor))
     return fields
@@ -1047,7 +1050,8 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
         solve._propagate = propagate
-        solve._evaluated(*args, unsettled=True)     # its rule calls are recorded, settled or not
+        with term_memo.scope():     # one binding per op, as in derive_for; every rule still runs
+            solve._evaluated(*args, unsettled=True)     # its rule calls are recorded, settled or not
     finally:
         _OP_FIELDS = None
         for name, fn in real.items():
@@ -2885,35 +2889,65 @@ def _attribute_accesses(active_reads):
     graph_module = importlib.import_module("tensor_engine.graph")
     keymask_module = importlib.import_module("tensor_engine.primitives.keymask")
 
-    def unrecorded(flag):
-        # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
-        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`, `test_lean_takes_the_floor_bound_arms_python_takes`)
-        def read(env):
+    def derived(read, *, branches=False):
+        # The query carries the result, not the graph traversal computing the field.
+        def snapshot(*args, **kwargs):
             saved, active_reads[0] = active_reads[0], None
             try:
-                with outside():     # nor its branches: they compute the field's value, which the query carries
-                    return flag(env)
+                with contextlib.nullcontext() if branches else outside():
+                    return read(*args, **kwargs)
             finally:
                 active_reads[0] = saved
-        return read
+        return snapshot
 
-    def snapshot(certificate):
-        # a structural certificate the protocol carries in one field; its source mutations are checked by
-        # tests/test_keymask_diagonal.py::test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it
-        def read(op, assumptions):
-            saved, active_reads[0] = active_reads[0], None
-            try:
-                return certificate(op, assumptions)
-            finally:
-                active_reads[0] = saved
-        return read
+    bind = derived(term_rules.instantiate)
+    instantiate = term_rules.instantiate
+
+    def checked(op, out, declared, **kwargs):
+        # Only the certificate's reads. Even on this op the evaluator's own reads still owe witnesses.
+        if declared.source is None:
+            return instantiate(op, out, declared, **kwargs)
+        result = bind(op, out, declared, **kwargs)
+        assert result is declared
+        return result
+
+    fixes_sums = semantics.fixes_sums
+
+    @derived
+    def bind_term(op):
+        if op is not None:
+            term_memo.term_for(primitives.of(op), op)
+
+    theorem = primitives.forward_homogeneity_theorem
+
+    def homogeneity(op):
+        if primitives.of(op).rule_set.forward_homogeneity is None:
+            return theorem(op)
+        with term_memo.scope():
+            bind_term(op)
+            return theorem(op)
+
+    def fixed(op, index, attr):
+        # The query carries the term's fixed_sums. Leave the actual test (including upstream eps) instrumented.
+        with term_memo.scope():
+            bind_term(op)
+            bind_term(op.inputs[index].producer)
+            return fixes_sums(op, index, attr)
+
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
-            patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
-        patch.setattr(keymask_module, "hidden_diagonal", snapshot(keymask_module.hidden_diagonal))
+            patch.setitem(vocabulary.FLAGS, name, derived(vocabulary.FLAGS[name]))
+        patch.setattr(keymask_module, "hidden_diagonal", derived(keymask_module.hidden_diagonal, branches=True))
+        patch.setattr(term_rules, "instantiate", checked)  # tests/plants/leaves.py::_activation
+        # The homogeneity check only validates a registered theorem or refuses (no scale input).
+        patch.setattr(primitives, "forward_homogeneity_theorem", homogeneity)
+        # test_term_chart_reaches_lean, test_term_broadcast_pullbacks_reach_lean and the fixed-sum pairs
+        patch.setattr(vocabulary, "_chart", derived(vocabulary._chart))
+        patch.setattr(pointwise, "pullback_lengths", derived(pointwise.pullback_lengths))
+        patch.setattr(semantics, "fixes_sums", fixed)
         yield
 
 
@@ -3311,20 +3345,42 @@ def _attribute_reads(active_reads, *, trust_recorded_reads):
     _, supplemental = _attribute_supplemental_calls()
     corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
     extra = ((args, {}, True) for args in supplemental)
-    for args, recorded_reads, replay in itertools.chain(corpus, extra):
-        if args[2].kind not in MODELLED_KINDS:
+    for op, group in itertools.groupby(itertools.chain(corpus, extra), lambda call: call[0][2]):
+        if op.kind not in MODELLED_KINDS:
             continue
-        actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
-        # Trusting recorded reads is equivalent to replaying only while rules are deterministic and the recorded
-        # contexts are not mutated after recording; a piecewise answer raises only when encoded, after the reads.
-        if replay:
-            try:
-                _replay_attribute_reads(args, actual_reads, active_reads)
-            except rf.Piecewise:
-                pass
-        for owner, attrs in actual_reads.items():
-            for attr in attrs:
-                yield args, owner, attr
+        # Share the binding, not the answers. End the scope before mutating any owner to probe a read.
+        pending = []
+        with term_memo.scope():
+            for args, recorded_reads, replay in group:
+                actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
+                if replay:
+                    try:
+                        _replay_attribute_reads(args, actual_reads, active_reads)
+                    except rf.Piecewise:
+                        pass
+                pending.extend((args, owner, attr) for owner, attrs in actual_reads.items() for attr in attrs)
+        yield from pending
+
+
+@contextlib.contextmanager
+def _bound_instruction(op):
+    """Vary a rule input after binding. E.g. swapping just the slot names is not a valid new recurrence."""
+    primitive = primitives.of(op)
+    if primitive.rule_set.source is None:
+        yield
+        return
+    bound = primitive._rules(op)
+    assert bound is primitive.rule_set
+    original = term_rules.instantiate
+
+    def fixed(owner, out, declared, **kwargs):
+        if owner is op and out is None and declared is bound:
+            return bound
+        return original(owner, out, declared, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(term_rules, "instantiate", fixed)
+        yield
 
 
 # the protocol field an upstream op's attribute reaches: the stream an op's input is a view of, or the sums its
@@ -3366,17 +3422,18 @@ def _encoding_witness(key, args, owner, values, fields):
             # queries are serialized only where the answers differ: a pair rejected on its answers is rejected by
             # `_call` too (`_call` answers what `_expected_answer` does, and raises `rf.Piecewise` only into None)
             answers = []
-            for value in pair:
-                owner.attrs[attr] = value
-                answers.append(_expected_answer(*args))
-            if answers[0] == answers[1] or ERROR in answers:
-                return None
-            for value in pair:
-                owner.attrs[attr] = value
-                try:
-                    calls.append(_call(*args))
-                except ValueError:
-                    return None     # a dim the op's term cannot place on its tensors (`term.feature_order`): no op
+            with _bound_instruction(op):
+                for value in pair:
+                    owner.attrs[attr] = value
+                    answers.append(_expected_answer(*args))
+                if answers[0] == answers[1] or ERROR in answers:
+                    return None
+                for value in pair:
+                    owner.attrs[attr] = value
+                    try:
+                        calls.append(_call(*args))
+                    except ValueError:
+                        return None     # a dim the op's term cannot place on its tensors: no op
         except rf.Piecewise:
             return None                       # no witness here: this context's mutated answer is piecewise
         # another owner's attribute has only the fields of `UPSTREAM_FIELDS` (None: none, which fails the check)
@@ -3528,16 +3585,17 @@ def _attribute_encoding_witnesses():
 def _attribute_witness_calls(witnesses):
     for key, (args, owner, attrs, attr, pair, field, encoded) in witnesses.items():
         saved = owner.attrs.copy()
-        owner.attrs.clear()
-        owner.attrs.update(attrs)
         calls = []
-        try:
-            for value in pair:
-                owner.attrs[attr] = value
-                calls.append(_call(*args))
-        finally:
+        with _bound_instruction(args[2]):
             owner.attrs.clear()
-            owner.attrs.update(saved)
+            owner.attrs.update(attrs)
+            try:
+                for value in pair:
+                    owner.attrs[attr] = value
+                    calls.append(_call(*args))
+            finally:
+                owner.attrs.clear()
+                owner.attrs.update(saved)
         assert calls[0][0] != calls[1][0], key
         for (query, _), value in zip(calls, encoded):
             sent = dict(token.split("=", 1) for token in query.split()[1:])
@@ -4223,3 +4281,56 @@ def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
     original = claims.LINEAR_LOOKUP
     patch_everywhere(monkeypatch, "LINEAR_LOOKUP", original, replace(original, constants=(("fan_in", Fraction(1)),)))
     assert _mismatches(_lookup_queries())
+
+
+@requires_lean
+def test_term_broadcast_pullbacks_reach_lean():
+    """Moving a peer's leading feature axes from shared to absent sums exactly their product."""
+    g = Graph()
+    d, e = g.dim("d", width=1), g.dim("e", depth=2)
+    lhs, rhs = [g.act(g.input(name, (d, e), encoding="dense"), "relu") for name in ("left", "right")]
+    queries = {}
+    grad = Mono.of(batch=-1)
+    for inputs in ((lhs, rhs), (rhs, lhs)):
+        op = g.add(*inputs).producer
+        for scale, power in (("training", 1), ("init", Fraction(1, 2))):
+            for axes in ((), (d,), (d, e)):
+                layout = (d, e, "batch", 1)
+                lhs.producer.attrs["physical_shape"] = layout
+                rhs.producer.attrs["physical_shape"] = layout[len(axes):]
+                query, answer = _call({"backward": rules.backward}, "backward", op, [Mono(), Mono()],
+                                      (), grad, None, None, None, Assumptions(gradient_scale=scale), "shared")
+                expected = tuple(grad + total_size(axes) * power if t is rhs else grad for t in inputs)
+                assert answer == (expected, (), ())
+                assert queries.setdefault(query, answer) == answer
+    assert not _mismatches(queries)
+    dropped = {re.sub(r" peer_copies=\S+", "", q): v for q, v in queries.items() if " peer_copies=" in q}
+    assert _mismatches(dropped)
+
+
+@requires_lean
+def test_term_chart_reaches_lean():
+    """The leading degree of a polynomial on a growing input, and that of its derivative."""
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    cube = t.co("pow", x, t.Const((), 3))
+    queries = {}
+    for i, (expr, degree) in enumerate((
+        (t.co("add", cube, x), 3),
+        (t.co("add", x, t.co("mul", x, t.co("sq", x))), 3),
+        (t.co("add", x, t.co("mul", t.co("mul", x, x), x)), 3),
+        (t.co("sub", t.co("pow", x, t.Const((), 4)), t.co("mul", t.Const((), 2), x)), 4),
+        (t.co("mul", t.co("add", cube, x), t.co("sub", x, t.Const((), 2))), 4),
+        (t.co("add", t.co("pow", t.co("sub", x, t.Const((), 3)), t.Const((), 5)), x), 5),
+    )):
+        op = g.define(t.Defn(expr), [h], f"region{i}").producer
+        for fn, power in (("forward", degree), ("backward", degree - 1)):
+            arg = Mono.of(width=1)
+            query, answer = _call({fn: getattr(rules, fn)}, fn, op, [arg], (), Mono(), None, None, None,
+                                  Assumptions(), "shared")
+            assert max(v.get("width") for v in answer[0]) == power
+            assert queries.setdefault(query, answer) == answer
+    assert not _mismatches(queries)
