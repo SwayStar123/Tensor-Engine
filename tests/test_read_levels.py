@@ -519,18 +519,26 @@ def test_a_broadcast_inside_a_partition_does_not_read_the_other_part():
     def repeat(i, axis):
         x = term.Input((term.B, p), i)
         one = term.move((term.B,), term.Drop(p), x)
-        return term.move((term.B, axis), term.Bc(axis, 2), one)
+        return term.move((term.B, axis), term.Bc(axis, axis.extent), one)
 
     xs = tuple(Tensor(k, (), layout=("batch", 1)) for k in ("x", "y"))
     op = Op("probe", xs, Tensor("joined", (), layout=("batch", 4)))
-    joined = term.Defn(term.move((term.B, s), term.Cat(s, (q, r)), repeat(0, q), repeat(1, r)))
-    maps = reads.reads(op, joined).index_map.inputs
-    ins = [index_maps.Input(index_maps.keyed(m), 1, 1, ()) for m in maps]
     inputs = [torch.tensor([[v]], requires_grad=True) for v in (2., 3.)]
-    out = run.interpret(joined, op, inputs, None, None)
-    for k in (0, 3):
+
+    def pull(body, k):
+        d = term.Defn(body)
+        maps = reads.reads(op, d).index_map.inputs
+        ins = [index_maps.Input(index_maps.keyed(m), 1, 1, ()) for m in maps]
+        out = run.interpret(d, op, inputs, None, None)
         at = index_maps.exactly(frozenset({k}))
         predicted, _ = index_maps.transfer(ins, 4, (), at, 1)
-        actual = torch.autograd.grad(out[0, k], inputs, retain_graph=True)
-        for read, grad in zip(predicted, actual):
-            assert not read.some or grad.item() != 0
+        actual = torch.autograd.grad(out[0, k], inputs)
+        return [read.some for read in predicted], [grad.item() for grad in actual]
+
+    joined = term.move((term.B, s), term.Cat(s, (q, r)), repeat(0, q), repeat(1, r))
+    for k in (0, 3):
+        certain, gradients = pull(joined, k)
+        assert gradients == ([1., 0.] if k == 0 else [0., 1.])
+        assert all(not proved or hit != 0 for proved, hit in zip(certain, gradients))
+    product = term.co("mul", repeat(0, s), repeat(1, s))
+    assert pull(product, 3) == ([True, True], [3., 2.])

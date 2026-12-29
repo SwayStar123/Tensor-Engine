@@ -795,33 +795,33 @@ def unitGrid (t : Term) (ls : List Nat) : Bool :=
   let ps := ls.filter fun l => (labelOf t l).sort == .position
   !ps.isEmpty && !(ls.any fun l => (labelOf t l).sort == .key) && ps.all (unitPosition t)
 
-/-- Every result entry reads this operand. A partition or conditional edge cannot
-    witness that, even if a pick farther upstream is from a singleton. -/
-def totalEdge (t : Term) (n : Nat) (e : Arc) : Bool :=
-  let dst := node t n
-  let plain := match dst with
-    | .co .. | .move _ [_] => true
-    | _ => false
-  plain && !e.detached && !e.guarded && !e.zero && e.cut.isEmpty &&
-    (node t e.arg).labels.all fun l => match e.action l with
-      | .copy => dst.labels.contains l
-      | .pick 0 => unitPosition t l
-      | _ => false
+/-- A copy, possibly broadcasting a new axis, or a selection of the sole entry of a position axis. -/
+def gridMove (t : Term) (src dst axes : List Nat) (ix : Action) : Bool :=
+  (ix == .copy && axes.isEmpty || ix == .pick 0) &&
+    src.all fun l => if axes.contains l then unitPosition t l else dst.contains l
 
-def unitStep (t : Term) (i : Nat) (seen : Array Bool) : Bool :=
-  let n := seen.size
-  match node t n with
-  | .input j ls => j == i && unitGrid t ls
-  | nd => (arcs t nd).any fun e => seen[e.arg]? == some true && totalEdge t n e
+/-- At all-one inputs, a positive polynomial and the input slots with a positive tangent.
+    One word of witnesses; slots past it retain the old uncertain reading. No leaf of unknown
+    value, signed operation, predicate, partition or masked path gets a positive certificate. -/
+def gridStep (t : Term) (seen : Array (Option Nat)) : Option Nat :=
+  match node t seen.size with
+  | .input i ls => some (if i < 64 && unitGrid t ls then 2^i else 0)
+  | .move dst [(a, axes, ix)] =>
+    if gridMove t (node t a).labels dst axes ix then seen[a]?.join else none
+  | .co dst fn [a,b] =>
+    if (fn == "add" || fn == "mul") && (node t a).labels.all dst.contains &&
+        (node t b).labels.all dst.contains then do
+      return (← seen[a]?.join) ||| (← seen[b]?.join)
+    else none
+  | _ => none
 
-/-- One bit per shared subterm, from the operand to the root. -/
-def unitPath (t : Term) (i : Nat) : Nat → Array Bool
+def gridJets (t : Term) : Nat → Array (Option Nat)
   | 0 => #[]
   | n+1 =>
-    let seen := unitPath t i n
-    seen.push (unitStep t i seen)
+    let seen := gridJets t n
+    seen.push (gridStep t seen)
 
-def readsUnit (t : Term) (i : Nat) := (unitPath t i t.nodes.size)[t.root]? == some true
+def gridMask (t : Term) : Nat := ((gridJets t t.nodes.size)[t.root]?.join).getD 0
 
 /-- A radix change of coordinates inside an example. The other coordinates are copied.
     A successful reshape supplies equal products of the two radix blocks. -/
@@ -852,7 +852,7 @@ def regroups (t : Term) (i : Nat) : Nat → Nat → Bool
 def coversRegroup (t : Term) (i : Nat) (dense cut : Bool) : Bool :=
   dense && !cut && regroups t i t.nodes.size t.root
 
-def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
+def project (t : Term) (i units : Nat) (x y : Dims) (r : Reach) : Reading :=
     let ls := sourceLabels t i r
     let (base, unsure) := relation t ls r.ctx
     let out := (node t t.root).labels
@@ -883,7 +883,7 @@ def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
       match lookup r.indices l with
       | [.apply _ (.roll w (.lit 0) true) (.output j)] => w != j || (labelOf t w).sort != .batch
       | _ => true
-    let broadcast := base == .top && !batchMove && r.lag == 0 && direct.isNone && readsUnit t i
+    let broadcast := base == .top && !batchMove && r.lag == 0 && direct.isNone && units.testBit i
     let rel := if batchMove then Rel.top else if broadcast then .all else
       if spatial || (reordered && base == .identity) then Rel.regroup else
       if block.isSome then Rel.block else if second.isSome && own then .identity else
@@ -944,7 +944,7 @@ def finish (t : Term) (i : Nat) (r : Reach) (ans : Reading) : Reading :=
   let m := {ans.map with rel, unsure := ans.map.unsure || (!ans.map.detached && !r.realized)}
   {ans with map := m, keys := if m.detached then ans.keys else ks, same}
 
-def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
+def reading (t : Term) (hits : List Hit) (i units : Nat) (x y : Dims) : Reading :=
   match reach t hits i with
   | none =>
     if through t i then
@@ -954,7 +954,7 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
     else
       {map := {rel := .top, unsure := true}, keys := "top", keyConsumed := false,
        local_ := x.map fun _ => none, absent := none}
-  | some r => finish t i r (keyReading t i (project t i x y r))
+  | some r => finish t i r (keyReading t i (project t i units x y r))
 
 def rowFactor (t : Term) : Node → Option Nat
   | .draw _ => none
@@ -969,7 +969,8 @@ def tableRows (t : Term) : Option Nat :=
 /-- Count fixed table rows only for reads at the same example, position and key. -/
 def readings (t : Term) (xs : List Dims) (y : Dims) : List Reading × Option Nat :=
   let hits := analyse t
-  let rs := (List.range xs.length).zip xs |>.map fun (i, x) => reading t hits i x y
+  let units := gridMask t
+  let rs := (List.range xs.length).zip xs |>.map fun (i, x) => reading t hits i units x y
   let required := (node t t.root).labels.filter fun l => (labelOf t l).sort == .key
   let pointwise := (List.range xs.length).all fun i => match reach t hits i with
     | none => false

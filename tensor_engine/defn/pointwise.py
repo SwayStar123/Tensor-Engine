@@ -111,7 +111,8 @@ def inputs(op) -> tuple[term.Term, ...]:
                 and _singleton(t, k - len(gone))} | gone for t, gone in zip(op.inputs, lacking)]
     common = set.intersection(*singles)
     copies = set.union(*singles) - common
-    labels = tuple(replace(lab, count=_peer(op, k)) if k in copies else lab
+    # A peer supplies the expanded extent at execution, not the first operand's singleton.
+    labels = tuple(replace(lab, count=_peer(op, k), extent="infer") if k in copies else lab
                    for k, lab in enumerate(placed))
     args = []
     for i, (axes, gone) in enumerate(zip(singles, lacking)):

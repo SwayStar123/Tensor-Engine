@@ -417,69 +417,136 @@ def Inside (b : Build) (ls : List Nat) (x : Coord) := ∀ l ∈ ls, x l < b.exte
 private def Literals (t : Term) (b : Build) :=
   ∀ l, (labelOf t l).extent = .lit 1 → b.extent l = 1
 
-private theorem totalEdge_sound {t : Term} {b : Build} (lit : Literals t b) {n : Nat}
-    {e : Arc} (he : e ∈ arcs t (node t n)) (ht : totalEdge t n e)
-    (o : Coord) (ho : Inside b (node t n).labels o) :
-    ∃ z, Inside b (node t e.arg).labels z ∧ Step t b n o e.arg z := by
-  let z : Coord := fun l => if e.action l = .pick 0 then 0 else o l
-  have both (l) (hl : l ∈ (node t e.arg).labels) :
-      z l < b.extent l ∧ (e.action l).Read b l o z := by
-    have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ht).2 l hl
-    cases h : e.action l <;> rw [h] at hh <;> try contradiction
-    · exact ⟨by simpa [z, h] using ho l (List.contains_iff_mem.mp hh), by simp [Action.Read, z, h]⟩
-    · rename_i k
-      split at hh <;> try contradiction
-      rename_i eq
-      cases eq
-      simp only [unitPosition, Bool.and_eq_true, beq_iff_eq] at hh
-      simp [z, h, lit l hh.2, Action.Read, fromEnd]
-  exact ⟨z, fun l h => (both l h).1, e, he, rfl, fun l h => (both l h).2⟩
+/-- Primal and directional derivative at all-one inputs, in the nonnegative
+    polynomial fragment of the executed DAG. The direction is one on slot i.
+    A positive tangent is a witness against an identically zero pullback, not a
+    non-cancellation claim at a particular sample. -/
+inductive GridJet (t : Term) (b : Build) (i : Nat) : Nat → Coord → Nat → Nat → Prop
+  | input {n j ls o} : node t n = .input j ls → GridJet t b i n o 1 (if i = j then 1 else 0)
+  | move {n ls a axes ix o z v d} : node t n = .move ls [(a, axes, ix)] →
+      (ix = .copy ∨ ix = .pick 0) → Step t b n o a z → Inside b (node t a).labels z →
+      GridJet t b i a z v d → GridJet t b i n o v d
+  | add {n ls a c o v w d e} : node t n = .co ls "add" [a,c] →
+      GridJet t b i a o v d → GridJet t b i c o w e → GridJet t b i n o (v+w) (d+e)
+  | mul {n ls a c o v w d e} : node t n = .co ls "mul" [a,c] →
+      GridJet t b i a o v d → GridJet t b i c o w e → GridJet t b i n o (v*w) (d*w+v*e)
 
-private def UnitWitness (t : Term) (b : Build) (i n : Nat) :=
-  ∀ o, Inside b (node t n).labels o → ∃ a ls x,
-    node t a = .input i ls ∧ unitGrid t ls ∧ Inside b ls x ∧ Depends (Step t b) a x n o
+private def UnitWitness (t : Term) (b : Build) (i n : Nat) (o : Coord) :=
+  ∃ a ls x, node t a = .input i ls ∧ unitGrid t ls ∧ Inside b ls x ∧ Depends (Step t b) a x n o
 
-private theorem unitPath_sound {t : Term} {b : Build} (lit : Literals t b) (i k : Nat) :
-    ∀ n, (unitPath t i k)[n]? = some true → UnitWitness t b i n := by
+private theorem gridMove_sound {t : Term} {b : Build} (lit : Literals t b) {n a : Nat}
+    {dst axes : List Nat} {ix : Action} (hn : node t n = .move dst [(a, axes, ix)])
+    (ht : gridMove t (node t a).labels dst axes ix) (o : Coord) (ho : Inside b dst o) :
+    (ix = .copy ∨ ix = .pick 0) ∧ ∃ z, Inside b (node t a).labels z ∧ Step t b n o a z := by
+  simp only [gridMove, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.isEmpty_iff] at ht
+  let z : Coord := fun l => if axes.contains l then 0 else o l
+  have both (l) (hl : l ∈ (node t a).labels) :
+      z l < b.extent l ∧ (if axes.contains l then ix else Action.copy).Read b l o z := by
+    have hh := List.all_eq_true.mp ht.2 l hl
+    by_cases h : l ∈ axes
+    · have pick : ix = .pick 0 := ht.1.resolve_left (by rintro ⟨_,rfl⟩; simp at h)
+      simp [h, unitPosition] at hh
+      simp [z, h, pick, lit l hh.2, Action.Read, fromEnd]
+    · simp [h] at hh
+      simp [z, h, ho l hh, Action.Read]
+  have ix' : ix = .copy ∨ ix = .pick 0 := ht.1.imp_left And.left
+  refine ⟨ix',z,fun l h => (both l h).1,?_⟩
+  have via := fun l h => (both l h).2
+  rcases ix' with rfl | rfl <;> simpa [Step, hn, arcs] using via
+
+private def GridSound (t : Term) (b : Build) (i n m : Nat) :=
+  ∀ o, Inside b (node t n).labels o → ∃ v d, GridJet t b i n o v d ∧ 0 < v ∧
+    (m.testBit i → 0 < d ∧ UnitWitness t b i n o)
+
+private theorem gridJets_sound {t : Term} {b : Build} (lit : Literals t b) (i k : Nat) :
+    ∀ n m, (gridJets t k)[n]? = some (some m) → GridSound t b i n m := by
   induction k with
-  | zero => simp [unitPath]
+  | zero => simp [gridJets]
   | succ k ih =>
-    intro n hn
-    rw [unitPath, Array.getElem?_push] at hn
+    intro n m hn
+    rw [gridJets, Array.getElem?_push] at hn
     split at hn
     · rename_i eq
       subst n
-      simp only [Option.some.injEq, unitStep] at hn
-      split at hn
+      simp only [Option.some.injEq, gridStep] at hn
+      intro o ho
+      split at hn <;> try contradiction
       · rename_i j ls h
-        obtain ⟨rfl, grid⟩ := show j = i ∧ unitGrid t ls by simpa using hn
-        intro o ho
+        cases hn
+        refine ⟨_,_,.input h,by decide,?_⟩
+        intro bit
+        split at bit <;> simp [Nat.testBit_two_pow] at bit
+        subst j
+        rename_i active
         rw [h] at ho
-        exact ⟨_,ls,o,h,grid,ho,.here⟩
-      · obtain ⟨e, he, ht⟩ := List.any_eq_true.mp hn
-        obtain ⟨seen, edge⟩ := Bool.and_eq_true_iff.mp ht
-        have prev := beq_iff_eq.mp seen
-        intro o ho
-        obtain ⟨z,hz,step⟩ := totalEdge_sound lit he edge o ho
-        obtain ⟨a,ls,x,ha,hg,hx,dep⟩ := ih e.arg prev z hz
-        exact ⟨a,ls,x,ha,hg,hx,.via (Array.getElem?_eq_some_iff.mp prev).choose step dep⟩
-    · exact ih n hn
+        exact ⟨by simp,_,ls,o,h,(Bool.and_eq_true_iff.mp active).2,ho,.here⟩
+      · rename_i dst a axes ix h
+        rw [h] at ho
+        split at hn <;> try contradiction
+        rename_i held
+        obtain ⟨ok,z,hz,step⟩ := gridMove_sound lit h held o ho
+        have prev := Option.join_eq_some_iff.mp hn
+        obtain ⟨v,d,jet,pos,live⟩ := ih a m prev z hz
+        refine ⟨v,d,.move h ok step hz jet,pos,fun hm => ?_⟩
+        obtain ⟨hd,u,ls,x,hu,hg,hx,dep⟩ := live hm
+        exact ⟨hd,u,ls,x,hu,hg,hx,.via (Array.getElem?_eq_some_iff.mp prev).choose step dep⟩
+      · rename_i dst fn a c h
+        rw [h] at ho
+        split at hn <;> try contradiction
+        rename_i valid
+        simp [Option.bind_eq_some_iff, Option.join_eq_some_iff] at hn
+        obtain ⟨ma,ha,mc,hc,rfl⟩ := hn
+        simp at valid
+        obtain ⟨⟨how,la⟩,lc⟩ := valid
+        obtain ⟨v,d,jv,pv,lv⟩ := ih a ma ha o fun l hl => ho l (la l hl)
+        obtain ⟨w,e,jw,pw,lw⟩ := ih c mc hc o fun l hl => ho l (lc l hl)
+        have va : a < (gridJets t k).size := (Array.getElem?_eq_some_iff.mp ha).choose
+        have vc : c < (gridJets t k).size := (Array.getElem?_eq_some_iff.mp hc).choose
+        have step (p) (hp : p = a ∨ p = c) : Step t b (gridJets t k).size o p o := by
+          rcases how with hf | hf <;> rcases hp with rfl | rfl <;>
+            simp [Step, h, hf, arcs, Action.Read]
+        have live (bit : (ma ||| mc).testBit i) :
+            (0 < d ∨ 0 < e) ∧ UnitWitness t b i (gridJets t k).size o := by
+          rcases Bool.or_eq_true_iff.mp (Nat.testBit_or _ _ _ ▸ bit) with hv | hw
+          · obtain ⟨hd,u,ls,x,hu,hg,hx,dep⟩ := lv hv
+            exact ⟨.inl hd,u,ls,x,hu,hg,hx,.via va (step a (.inl rfl)) dep⟩
+          · obtain ⟨he,u,ls,x,hu,hg,hx,dep⟩ := lw hw
+            exact ⟨.inr he,u,ls,x,hu,hg,hx,.via vc (step c (.inr rfl)) dep⟩
+        rcases how with rfl | rfl
+        · exact ⟨_,_,.add h jv jw,by omega,fun bit => ⟨by have := (live bit).1; omega, (live bit).2⟩⟩
+        · refine ⟨_,_,.mul h jv jw,Nat.mul_pos pv pw,fun bit => ⟨?_, (live bit).2⟩⟩
+          rcases (live bit).1 with hd | he
+          · have := Nat.mul_pos hd pw
+            omega
+          · have := Nat.mul_pos pv he
+            omega
+    · exact ih n m hn
 
-/-- At every output entry a complete unguarded path reaches the input at its
-    unique position. In particular the pick need not be the last move on the path. -/
-theorem unitGrid_sound {t : Term} {i : Nat} (h : readsUnit t i)
+/-- At every output entry a positive tangent and a complete path to the
+    selected slot at its sole position. -/
+theorem unitGrid_sound {t : Term} {i : Nat} (h : (gridMask t).testBit i)
     (b : Build) (lit : ∀ l, (labelOf t l).extent = .lit 1 → b.extent l = 1)
     (o : Coord) (ho : Inside b (node t t.root).labels o) :
+    (∃ v d, GridJet t b i t.root o v d ∧ 0 < d) ∧
     ∃ a ls x, node t a = .input i ls ∧ Inside b ls x ∧ Depends (Step t b) a x t.root o ∧
       ∀ l ∈ ls, (labelOf t l).sort = .position → b.extent l = 1 ∧ x l = 0 := by
-  obtain ⟨a,ls,x,ha,hg,hx,dep⟩ := unitPath_sound lit i _ _ (beq_iff_eq.mp h) o ho
-  refine ⟨a,ls,x,ha,hx,dep,?_⟩
-  intro l hl hp
-  have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hg).2 l (List.mem_filter.mpr ⟨hl, by rw [hp]; rfl⟩)
-  simp only [unitPosition, Bool.and_eq_true, beq_iff_eq] at hh
-  have hlt := hx l hl
-  rw [lit l hh.2] at hlt
-  exact ⟨lit l hh.2, by omega⟩
+  unfold gridMask at h
+  cases hm : (gridJets t t.nodes.size)[t.root]? with
+  | none => simp [hm] at h
+  | some mask =>
+    cases mask with
+    | none => simp [hm] at h
+    | some m =>
+      simp [hm] at h
+      obtain ⟨v,d,jet,_,live⟩ := gridJets_sound lit i _ _ _ hm o ho
+      obtain ⟨hd,a,ls,x,ha,hg,hx,dep⟩ := live h
+      refine ⟨⟨v,d,jet,hd⟩,a,ls,x,ha,hx,dep,?_⟩
+      intro l hl hp
+      have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hg).2 l (List.mem_filter.mpr ⟨hl, by rw [hp]; rfl⟩)
+      simp only [unitPosition, Bool.and_eq_true, beq_iff_eq] at hh
+      have hlt := hx l hl
+      rw [lit l hh.2] at hlt
+      exact ⟨lit l hh.2, by omega⟩
 
 private theorem offset_append (b : Build) (ls : List Nat) (l : Nat) (x : Coord) :
     flatIndex b (ls ++ [l]) x = flatIndex b ls x * b.extent l + x l := by
@@ -1433,7 +1500,7 @@ structure Reply (t : Term) (b : Build) (i : Nat) (ans : Reading) : Prop where
         ∃ n ls, ∃ z : Coord, node t n = .input i ls ∧ (∀ l ∈ ls, z l = x l) ∧ Depends (Step t b) n z t.root o)
 
 theorem reading_sound (t : Term) (b : Build) (i : Nat) (ds y : Dims) :
-    Reply t b i (reading t (analyse t) i ds y) := by
+    Reply t b i (reading t (analyse t) i (gridMask t) ds y) := by
   constructor
   · intro n ls o x hn hd
     obtain ⟨r, hr, hu, hi⟩ := analyse_upper t b hn hd
