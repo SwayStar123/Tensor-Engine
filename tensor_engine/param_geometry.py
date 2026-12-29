@@ -76,10 +76,9 @@ def _position_law(size: Mono, uses: Mono) -> tuple[Stated, ...]:
 
 # the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
 # id holds 1 / size of the uses (two share it with chance 1 / size; size: the ids reached, `lookup_ids`), a position
-# index `_position_share` (a fixed table's positions collide with Theta(1) chance, a growing one's never)
+# index `_position_share` (positions within the rows never share one)
 LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, _token_law),
-                    POSITION_INDEX: LookupLaw(_position_share, lambda size: ONE if size == ONE else None,
-                                              _position_law)}
+                    POSITION_INDEX: LookupLaw(_position_share, lambda size: None, _position_law)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 
