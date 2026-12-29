@@ -936,6 +936,8 @@ namespace TensorEngine.Core.Cert
 #print axioms sweep_least
 #print axioms stepRule_reads
 #print axioms otherScale_gs
+#print axioms fieldsOf_shape
+#print axioms fieldsOf_otherScale_gs
 #print axioms otherGrad_seeds
 #print axioms epsOf_sized
 

@@ -90,6 +90,17 @@ def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_noth
 
 
 @needs_core
+def test_an_op_line_cannot_set_the_gradient_scale():
+    """An op's fields precede the assumptions, so its `gs` would hold the other-scale replay at the first reading."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    forged = "\n".join(line + " gs=training" if line.startswith("op 0 ") else line for line in e.text.split("\n"))
+    bound = certificate.digest([line for line in forged.split("\n") if line.startswith(certificate.BOUND)])
+    assert forged != e.text
+    with pytest.raises(core.CoreError, match="gs belongs to the solve, not an op"):
+        certificate.check([replace(e, text=forged, bound_digest=bound)])
+
+
+@needs_core
 def test_the_loss_input_scale_is_bounded_over_the_whole_feasible_set_by_its_chain_of_draws():
     """`ub`: the loss input's init scale, a sum of the draws' exponents along its chain, is at most its value at x* at
     every point of the feasible set, certified at the derivation's own exponents with no non-laziness premise (the

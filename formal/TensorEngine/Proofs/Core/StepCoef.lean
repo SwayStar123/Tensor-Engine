@@ -4,9 +4,11 @@
    (`coefVerdict_sound`, `Derived.uncredited_sound`); a rejected one's report lines are its rejection
    (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
    (`sweep_least`). An eps the engine sizes at another reading is read at the smaller of its gradients at both
-   gradient scales (`epsOf_sized`), the other replayed with the `gs` assumption flipped (`otherScale_gs`; the other
-   certificate lines, the trained evaluation's, are trusted to hold there) and, at init, every loss law proved to keep
-   its seed (`otherGrad_seeds`). Not proved: that no step, layer or slice reading the engine also reads lies below
+   gradient scales (`epsOf_sized`), the other replayed with the `gs` assumption flipped (`otherScale_gs`), which each
+   replayed call reads where its op's fields set no `gs` (`fieldsOf_otherScale_gs`; that `gop`'s refusal gives this of
+   every parsed op is not proved; the other certificate lines, the trained evaluation's, are trusted to hold there)
+   and, at init, every loss law proved to keep its seed (`otherGrad_seeds`). Not proved: that no step, layer or slice
+   reading the engine also reads lies below
    both (the engine is trusted there), that the rebuilt rows are the engine's (the generated rules are trusted, as in
    `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that `vars` lists every variable read, that a row
    which did not rebuild cannot reach a certified gradient (`gradOf` refuses every such row above the parameter's
@@ -112,6 +114,64 @@ theorem otherScale_gs (c : Cert) :
   simp only [Cert.otherScale, Protocol.lookupField, List.find?_append]
   rw [List.find?_eq_none.mpr (fun x hx => by simpa using (List.mem_filter.mp hx).2)]
   simp
+
+/-- A replayed call's fields are its op's, then the assumptions, then its own, which never set `gs`. -/
+theorem fieldsOf_shape {c : Cert} {k : Nat} {call : Call} {g : GOp} {f : Protocol.Fields} {own : Own}
+    (h : fieldsOf c k call = .ok (g, f, own)) :
+    c.ops[call.op]? = some g ∧ Protocol.lookupField call.fields "gs" = none ∧
+      ∃ factor aa, f = callFields c g call factor aa := by
+  unfold fieldsOf at h
+  simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExcept.throw] at h
+  cases hop : c.ops[call.op]? with
+  | none => simp [hop] at h
+  | some o =>
+    simp only [hop, Option.elim_some, Except.pure] at h
+    split at h
+    · simp at h
+    · next hk =>
+      have hc : Protocol.lookupField call.fields "gs" = none := by
+        simp only [Protocol.lookupField, Option.map_eq_none_iff, List.find?_eq_none]
+        intro x hx hg
+        have hkey : ∀ y ∈ call.fields, callKeys.contains y.1 = true := by
+          cases hfind : call.fields.find? (fun y => !callKeys.contains y.1) with
+          | none => exact fun y hy => by simpa using List.find?_eq_none.mp hfind y hy
+          | some y => exact (hk _ _ hfind).elim
+        have := hkey x hx
+        rw [beq_iff_eq.mp hg] at this
+        exact absurd this (by decide)
+      repeat' split at h
+      all_goals first
+        | (simp only [reduceCtorEq] at h)
+        | (cases h; exact ⟨rfl, hc, _, _, rfl⟩)
+
+/-- The replay at the other scale reads the flip of the `gs` the certificate's own replay reads, for each call of an
+    op whose fields set none (`gop` refuses a line that does). -/
+theorem fieldsOf_otherScale_gs {c : Cert} {k : Nat} {call : Call} {g g' : GOp} {f f' : Protocol.Fields}
+    {own own' : Own} (h : fieldsOf c k call = .ok (g, f, own))
+    (h' : fieldsOf c.otherScale k call = .ok (g', f', own'))
+    (hg : Protocol.lookupField g.fields "gs" = none) :
+    Protocol.lookupField f' "gs" = some (if Protocol.str f "gs" "training" == "training" then "init" else "training") := by
+  obtain ⟨hop, hc, factor, aa, rfl⟩ := fieldsOf_shape h
+  obtain ⟨hop', -, factor', aa', rfl⟩ := fieldsOf_shape h'
+  obtain rfl : g = g' := Option.some.inj (hop.symm.trans hop')
+  have hsel : ∀ (v : String) (rest : Protocol.Fields),
+      Protocol.lookupField (("selects", v) :: rest) "gs" = Protocol.lookupField rest "gs" := by
+    simp [Protocol.lookupField]
+  have happ : ∀ a b : Protocol.Fields,
+      Protocol.lookupField (a ++ b) "gs" = (Protocol.lookupField a "gs").or (Protocol.lookupField b "gs") := by
+    intro a b
+    simp only [Protocol.lookupField, List.find?_append, Option.map_or]
+  have haa : ∀ a : Protocol.Fields,
+      Protocol.lookupField (a.filter (·.1 != "aa")) "gs" = Protocol.lookupField a "gs" := by
+    intro a
+    simp only [Protocol.lookupField, List.find?_filter]
+    congr 2
+    funext x
+    by_cases hx : x.1 = "gs" <;> simp [hx]
+  have htail : ∀ x y : String, Protocol.lookupField [("factor", x), ("aa", y)] "gs" = none := by
+    simp [Protocol.lookupField]
+  simp only [callFields, Protocol.str, hsel, happ, haa, hg, hc, htail, otherScale_gs, Option.none_or, Option.or_none]
+  rfl
 
 /-- A gradient re-derived at init rests on loss laws each proved to keep its seed (`Netsor.provedLoss`). -/
 theorem otherGrad_seeds {c : Cert} {o : Rescaled} {p : String} {d : Derived} (h : otherGrad c o p = .ok d)
