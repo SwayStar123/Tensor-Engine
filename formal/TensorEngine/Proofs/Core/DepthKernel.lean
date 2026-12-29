@@ -109,8 +109,9 @@ theorem joint {k : Nat} {srcs : List (Nat × Nat)} (h : (k, srcs) ∈ K.info.joi
 
 end Kernel
 
-/-- Only ops with slice carries need a term. The graph binds their `vt` carries and their implementation;
-    all other ops may be arbitrary functions of their listed arguments. -/
+/-- Execution contract: each op with carries implements a valued term with those carry tables.
+    Fidelity to the engine's `vt` and execution is graph data, not proved by matching tables.
+    Other ops may be arbitrary functions of their listed arguments. -/
 def Bound (ns : List Node) (f : Nat → Nat → Op) : Prop :=
   ∀ i n, ns[i]? = some n → (n.carry ≠ [] ∨ n.joint ≠ []) → ∀ l, ∃ K : Kernel,
     n.carry = K.info.carry ∧ n.joint = K.info.joint ∧ f i l = K.apply

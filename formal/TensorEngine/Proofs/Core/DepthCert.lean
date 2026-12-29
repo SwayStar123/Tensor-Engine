@@ -15,7 +15,8 @@ private theorem parsed_decision (hp : parse text = .ok r) :
   all_goals cases hp
   rfl
 
-/-- On the parsed graph, a successful discharge supplies the flip hypothesis of the residual claims. -/
+/-- On the parsed graph, a successful discharge supplies the flip hypothesis of the residual claims.
+    The parser binds the decision, not the execution: `Bound` is still required. -/
 theorem flipShows_flips {j : Nat} {n : Dependence.Node} {c : Dependence.Carry}
     {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {X : Ω → Sample} {L : Nat}
     {claim premise : String} (hp : parse text = .ok r) (h : r.flipShows j claim premise = true)
