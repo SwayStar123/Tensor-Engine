@@ -133,4 +133,40 @@ theorem backward (hc : ∀ j < k, Channel U (m j) (sc j)) (hf : Nice F)
       · rw [htop, ht _ le_rfl, hG]
         exact he z hz
 
+section Sample
+
+variable [Fintype C] [DecidableEq C] [Nonempty C] {K : ℕ} {R : WithTop ℝ}
+
+/-- The coordinates encode exactly the observed regressions and scales;
+they may be selected using the entire terminal sample. -/
+def Realizes (m : ∀ j, Param p → Row j → ℝ) (sc : ℕ → Param p → ℝ) (z : Param p) :
+    ∀ {k}, Sample U K R k → Prop
+  | 0, _ => True
+  | j+1, x => m j z = center x.prev ∧ sc j z = sigma x.prev ∧ Realizes m sc z x.prev
+
+lemma Realizes.matches {G : ∀ j, Row j → Jet p} {z : Param p} {x : Sample U K R k}
+    (hm : Realizes m sc z x) (hb : ∀ j < k, kernel (m j z) (sc j z)
+      (fun u => G (j+1) u (base p) z) = fun u => G j u (base p) z) : Matches G z x := by
+  induction k with
+  | zero => trivial
+  | succ k ih =>
+    obtain ⟨he, hs, hp⟩ := hm
+    exact ⟨he ▸ hs ▸ hb k (Nat.lt_succ_self _), ih hp (fun j hj => hb j (hj.trans (Nat.lt_succ_self _)))⟩
+
+/-- The probability estimate now has no backward-chain or matching-test
+premise. It is simultaneous in all parameters encoding the sampled kernels. -/
+theorem channel_tail (h : FreeReusable U K) (hk : k ≤ K) (hc : ∀ j < k, Channel U (m j) (sc j))
+    (hf : Nice F) (hr : ∀ z, inside z → Reads U a (fun u => F u (base p) z)) :
+    ∃ (A : ℝ) (q : ℕ), ∀ (i : Region U K R) (η : ℝ), 0 < η → ∀ (s : ℕ) (Mo : ℝ),
+      seedLaw i k {e | let y : Sample U K R k := ⟨i,e⟩
+        Safe a s q A Mo η y ∧ ∃ z, inside z ∧ Realizes m sc z y ∧
+          k * (2 * (η * floorScale i a)) <
+            |emp y a (fun u => F u (base p) z) - frozen y (fun u => F u (base p) z)|} ≤
+        k * cost p s η Mo (least i) := by
+  obtain ⟨G, A, q, he, hg, hb⟩ := backward hc hf hr
+  refine ⟨A, q, fun i η hη s Mo => (measure_mono ?_).trans (frozen_tail i h hk hg hη s Mo)⟩
+  rintro e ⟨hs, z, hz, hm, hbad⟩
+  exact ⟨hs, z, hz, hm.matches (fun j hj => hb j hj z hz), by simpa only [he] using hbad⟩
+
+end Sample
 end TensorEngine.DyckTracking.Empirical
