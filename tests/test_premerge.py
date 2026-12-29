@@ -191,6 +191,23 @@ def test_a_stale_or_missing_map_runs_the_whole_suite(repo, tmp_path_factory, mon
     assert premerge.select(repo, found, head, why).full == why
 
 
+def test_map_mode_writes_no_record_of_a_unit_cut_short(tmp_path):
+    """A session ending inside a unit (an abort; its rerun may crash before writing) writes no record of it, so the
+    unit stays unmapped rather than mapped with what it ran before the cut."""
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "test_a.py").write_text("def test_whole():\n    pass\n")
+    (suite / "test_b.py").write_text("import pytest\n\n\ndef test_ran():\n    pass\n\n\n"
+                                     "def test_cut():\n    pytest.exit('abort')\n")
+    records = tmp_path / "records"
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
+                           "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO, text=True,
+                          capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
+    assert "abort" in done.stdout + done.stderr, done.stdout + done.stderr
+    data = premerge.build(records, "sha", collected={"test_a.py", "test_b.py"})
+    assert list(data["units"]) == ["test_a.py"] and data["unmapped"] == ["test_b.py"]
+
+
 def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path):
     """Two units running the same function each record its file (one sysmon session per unit), a module fixture's
     files reach its users, and a unit hitting a cache another filled records what filling it executed."""

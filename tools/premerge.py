@@ -3,8 +3,8 @@ only break a test that executes code or reads data it changed (the tests are det
 
 `select(map, change)` = ALWAYS ∪ COVERED ∪ TOUCHED, or the whole suite with the reason:
 
-- ALWAYS: the core's smoke test (the `generated` currency checks run in the train's preflight), and the units that
-  failed only under map mode (``unmapped``).
+- ALWAYS: the core's smoke test (the `generated` currency checks run in the train's preflight), and the units with
+  no record of their normal run (``unmapped``: they failed under map mode, or their worker crashed).
 - TOUCHED: a changed test file runs whole.
 - COVERED: units whose recorded dependencies (`tests/map_mode.py`: files executed by the unit or by a wider fixture it
   uses, files and directories read by it or its Python children) reach the change:
@@ -780,7 +780,7 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
         chosen.add(unit, "always")
     for unit in data.get("unmapped", ()):
         if (tree / schedule.file_of(unit)).exists():
-            chosen.add(unit, "failed only under map mode: no record of its normal run")
+            chosen.add(unit, "no record of its normal run")
     units = data["units"]
     by_path: dict[str, set[str]] = defaultdict(set)
     for unit, deps in units.items():

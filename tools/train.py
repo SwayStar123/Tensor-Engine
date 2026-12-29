@@ -757,7 +757,8 @@ class Train:
                 say(self.n, f"post-merge: master {sha[:10]} is red: the next train runs the whole suite and must pass "
                             f"{', '.join(red)}")
         if mapping:      # a failing unit's record stops where it failed
-            unmapped = {premerge.schedule.unit_of(node) for node in summary["failed"]}
+            unmapped = {premerge.schedule.unit_of(node) for node in summary["failed"]} | {
+                unit for unit, nodes in summary["units"].items() if set(nodes) & set(summary["failed"])}
             premerge.store(premerge.build(out / "reads", sha, unmapped, set(summary["units"])))
         self.tables(None if mapping else verdicts, sha)
         self.state.setdefault("postmerge", f"green ({'mapped' if mapping else 'tables'})")
