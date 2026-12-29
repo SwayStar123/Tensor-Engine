@@ -1914,6 +1914,7 @@ formal/TensorEngine/Proofs/DyckTracking/PopWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Population.lean
 formal/TensorEngine/Proofs/DyckTracking/Prime.lean
 formal/TensorEngine/Proofs/DyckTracking/Projected.lean
+formal/TensorEngine/Proofs/DyckTracking/RapidStep.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
 formal/TensorEngine/Proofs/DyckTracking/RetainedRoots.lean
