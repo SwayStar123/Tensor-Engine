@@ -34,24 +34,56 @@ inductive Ax
   | unit | width | fixed
 deriving DecidableEq, Repr
 
-/-- The program's width: the first label of any op's term whose size is exactly the axis. -/
-def widthDim (c : Cert) : Option String :=
+/-- Directions in which a single example, position and fixed computation graph are not a width limit. -/
+def nonWidth (c : Cert) : Option String :=
+  c.weights.findSome? fun (a, r) =>
+    if r != 0 && ["seq", "positions", "depth", "experts"].contains a then some a else none
+
+/-- A common width exists if a feature grows exactly as the solve axis. Dimension names do not identify
+    coordinates: the term's label indices do. -/
+def widthAxis (c : Cert) : Option String :=
+  if (nonWidth c).isSome then none else
   c.ops.findSome? fun g => (termOf g).bind fun t =>
     ((List.range t.term.labels.size).zip (labelSizes g)).findSome? fun (l, e) =>
-      match (labelOf t.term l).extent, e with
-      | .dim d, some e => if e == [(c.axis, 1)] then some d else none
-      | _, _ => none
+      let lab := labelOf t.term l
+      match lab.sort, lab.extent, e with
+      | .feature, .dim _, some e => if e == [(c.axis, 1)] then some c.axis else none
+      | _, _, _ => none
 
-/-- Label `l` of op `g`'s term `t`: batch and position labels are one example at one position; a feature label is the
-    width (its dim `D` and size exactly the axis) or fixed (its size constant along the axis); none otherwise. -/
-def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
-  let lab := labelOf t.term l
-  match lab.sort, lab.extent, (labelSizes g).getD l none with
-  | .batch, _, _ | .position, _, _ => some .unit
-  | .feature, .dim d, some e =>
-    if d == D && e == [(c.axis, 1)] then some .width
-    else if along c e == some 0 then some .fixed else none
-  | _, _, _ => none
+/-- Every use carries both digits or neither. No node may inspect a digit as an index.
+    Thus all contractions, broadcasts and their adjoints traverse whole bundles. -/
+def paired (t : Valued) (f w : Nat) : Bool :=
+  (List.range t.term.nodes.size).all fun m =>
+    let ls := t.labelsOf m
+    ls.contains f == ls.contains w && match t.nd m with
+    | .input .. | .leaf .. | .co .. | .ein .. | .stop .. => true
+    | .red _ over _ _ => over.contains f == over.contains w && t.val m != .how .max
+    | _ => false
+
+/-- Fixed digits packed with a width have canonical extent one: the growing digit carries the
+    entire product. `Split` transports values and cotangents to arbitrary factorisations. -/
+def packedAxis (t : Valued) (raw : Nat → Option Ax) (l : Nat) : Option Ax :=
+  if raw l == some .fixed && (List.range t.term.labels.size).any fun w =>
+      raw w == some .width && paired t l w then some .unit
+  else raw l
+
+/-- Prepare label roles once per term, not once per use in the two sweeps. -/
+def roles (c : Cert) (g : GOp) (D : String) (t : Valued) : Array (Option Ax) :=
+  let sizes := (labelSizes g).toArray
+  t.term.labels.mapIdx fun l lab =>
+    match lab.sort, lab.extent, sizes.getD l none with
+    | .batch, _, _ | .position, _, _ => some .unit
+    | .feature, .dim _, some e =>
+      if e == [(D, 1)] then some .width else if along c e == some 0 then some .fixed else none
+    | _, _, _ => none
+
+def axes (t : Valued) (raw : Nat → Option Ax) : Prepared (Nat → Option Ax) :=
+  let table := (Array.range t.term.labels.size).map (packedAxis t raw)
+  ⟨fun l => table.getD l none⟩
+
+@[macro_inline] def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) : Nat → Option Ax :=
+  let raw := roles c g D t
+  (axes t (raw.getD · none)).read
 
 /-- The one label of `ls` with role `r`, the rest units. -/
 def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
@@ -224,7 +256,7 @@ def leafParam (ls : List Nat) : m Cls := do
       return ← liftE (C.shaped ls w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out false)))
         (← liftE (sigma C.c C.g q)))
     throw s!"{C.g.out}: {q}'s init law {law} is outside the program"
-  if ls.any (C.ax · == Option.none) then throw s!"{C.g.out}: {q} is not square"
+  if ls.any (C.ax · == Option.none) then throw s!"{C.g.out}: {q} has a feature size neither fixed nor the program width"
   pure .param
 
 /-- Contraction `ls` of a row `e` (`x`, width `w`) with matrix leaf `lf` (labels fan-out, fan-in): a G-var (a square
@@ -232,8 +264,12 @@ def leafParam (ls : List Nat) : m Cls := do
 def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
   let q ← liftE C.param
   if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
-  if C.t.summed ls args != [w] then throw s!"{C.g.out}: a contraction over more than the width"
-  match C.t.labelsOf lf with
+  let summed := C.t.summed ls args
+  if oneOf C.ax .width summed != some w || !(args.all fun i => summed.all (C.t.labelsOf i).contains) then
+    throw s!"{C.g.out}: a contraction not over one whole width"
+  if !(C.t.labelsOf lf).all (fun l => (labelOf C.t.term l).sort == .feature) then
+    throw s!"{C.g.out}: a matrix indexed by a non-feature"
+  match (C.t.labelsOf lf).filter (C.ax · != some .unit) with
   | [b, a] =>
     if a != w then throw s!"{C.g.out}: {q} contracted on its fan-out (a transposed use)"
     if C.ax b == some .width && oneOf C.ax .width ls == some b then
@@ -244,8 +280,8 @@ def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
       pure (.row b (.g j) (x + s + 1/2))
     else if C.ax b == some .fixed && oneOf C.ax .fixed ls == some b then
       pure (.ro b (← E.const q) e (x + (← liftE (sigma C.c C.g q)) + 1))
-    else throw s!"{C.g.out}: {q} is not square"
-  | _ => throw s!"{C.g.out}: {q} is no matrix"
+    else throw s!"{C.g.out}: {q} has no single output row or readout"
+  | _ => throw s!"{C.g.out}: {q} does not have two packed fans"
 
 /-- Contraction `ls` of the selected input (fixed label `f`) with matrix leaf `lf`: the parameter's selected column. -/
 def einSel (ls args : List Nat) (lf f : Nat) : m Cls := do
@@ -263,7 +299,7 @@ def shapeOf : List Cls → Except Refusal (Option Nat × List (Expr × Rat))
   | [] => pure (Option.none, [])
   | .row v e x :: cs => do
     let (w, es) ← shapeOf cs
-    if w.any (· != v) then throw "two width labels in one map"
+    if w.any (· != v) then throw "independent width coordinates in one map need a multi-index row law"
     pure (some v, (e, x) :: es)
   | .scal e x :: cs => do
     let (w, es) ← shapeOf cs
@@ -342,7 +378,9 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
     | Option.none, _, some f =>
       if k == 0 && Lookup.selects (produced C.c) C.g.ins C.g.encs then pure (.sel f)
       else throw s!"{C.g.out}: a dense fixed fan-in input"
-    | _, _, _ => throw s!"{C.g.out}: input {u} is no compiled row"
+    | _, _, _ => throw (if ls.any (C.ax · == some .width) && ls.any (C.ax · == some .fixed)
+        then s!"{C.g.out}: input {u} needs a law for separately observed fixed digits"
+        else s!"{C.g.out}: input {u} is no compiled row")
   | .leaf _ => match C.t.val n with
     | .lit q => liftE (C.shaped ls Option.none (.lit q) 0)
     | .factor => liftE (C.shaped ls Option.none (.lit 1) (← liftE (factor C.c C.g)))
@@ -896,7 +934,7 @@ def compile (c : Cert) : Except Refusal Prog := do
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c
-  let some D := widthDim c | throw "no width label"
+  let some D := widthAxis c | throw ((nonWidth c).elim "no width label" fun a => s!"a non-width direction: {a}")
   let ((f, bw), d) ← (passes Entries.build c D).run Draft.start
   let some (_, _, k, e) := f.readout | throw "no readout"
   let p := {d.prog with instrs := d.ins.toList, readout := e, scale := k, rows := termRows f bw}

@@ -2398,6 +2398,13 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
 - Witnesses (`block_zdot_ratio`, `block_attention_witness`, `block_mqa_conditional_limit`, `block_gqa_*`, `block_train_witness`, `block_moe_*_witness`): the Z-dot witness has a nonzero limit d with Chebyshev bound 2d/(eps^2 m), nontrivial from m ~ 2d/eps^2; the attention witnesses use deterministic orthogonal inputs and two positions (the stream is not random there), tau != 0 (exactly 0 at tau = 0), and rows exactly iid at every m; the MQA witness shows the limit is random (continuous conditional limit, 0 at K = 0, positive at K_0 = e_0); the trained witness has probe points with explicit nonzero values; the top-k witness shows a strict (0, 1) frequency, the exact value k/N is numerical only; no Lean witness exists for the all-trained program, for the trained MoE statistics (f1's limit is 0.17 numerically) or for the shared router's d -> infinity regime.
 - Prose limits: `block_attention_backward` has no separate computation that its own Z-dot contribution is nonzero (nondegeneracy by the general theorem plus Monte Carlo: the gradient energy's spread shrinks like 1/sqrt(m), 0.79 -> 0.086 for m = 8 -> 512); `block_moe_experts` and `block_moe_group_softmax` have Monte Carlo evidence only for a nonzero limit; `block_moe_train_step` needs an activation with a Lebesgue-null zero set; GQA witnesses read the key matrix as a submatrix of a square W_K and cover two-head statistics; MQA is bounded statistics and contiguous equal groups, with the spread Var(h)/G tested not proved; `block_random_*` are bounded statistics with `K_o` a master-theorem moment, not a closed form; test functions of two different block positions are not block statistics.
 
+### Packed feature coordinates in the verified core
+
+`Core/NetsorTermCompile` uses one total width n, independent of dimension names. For fixed digits carried
+together with a width throughout an op, `compile_packed` transports `compile_sound` to extents k,d with
+k·d = n in either digit order, including input VJPs (`Proofs/Core/NetsorPack`). This is the square master
+theorem on the whole row, not a result for unequal total widths or reductions within a block.
+
 ### VarDim (task 56; `claims/vardim.py`)
 - **Proved in Lean:** `Blocks.CDC.netsor_master_vardim_commensurate` for scalar `JointPL` maps and moment-free inputs:
   the actual dense class averages converge in probability to test expectations under `canonicalClassRow`. `blockZ_eq_canonicalRow`

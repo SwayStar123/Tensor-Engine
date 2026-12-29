@@ -207,7 +207,7 @@ def stated(self, op, assumptions=None):
     rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
     if provenance.zero_at_init(op.param):
         return self.assumes + update + rows
-    law, undrawn = (((GAUSSIAN_INIT_DRAWS,) if provenance.limit_square(op.param) else ()), ()) if provenance.drawn(
+    law, undrawn = (((GAUSSIAN_INIT_DRAWS,) if provenance.limit_candidate(op.param) else ()), ()) if provenance.drawn(
         op.param) else ((), (UNDRAWN_INIT_READING,))
     forward = () if selects_rows(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + law
     return self.assumes + forward + undrawn + update + rows

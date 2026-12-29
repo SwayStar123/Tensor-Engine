@@ -326,12 +326,13 @@ theorem leaveOut_fst (l : List Nat) : (Term.leaveOut l).map Prod.fst = l := by
     simp only [Term.leaveOut, List.map_cons, List.map_map]
     congr 1
 
-/-- What a contraction of a tracked row `a` (width `w`) with leaf `lf` (labels `[b, w]`) sends `a`: over the node's
+/-- What a contraction of a tracked row `a` (width `w`) with leaf `lf` (packed labels `[b, w]`) sends `a`: over the node's
     labels `a` lacks, which are `b` and units. -/
 theorem ein_split (S : Setup c p y g t n D) {k a lf b w : Nat} {ls args os : List Nat} {r : Ax} (hr : r ≠ Ax.unit)
     (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args) (hargs : args = [a, lf] ∨ args = [lf, a])
     (hlf : ∃ ls', t.nd lf = .leaf ls') (ha : ∀ ls', t.nd a ≠ .leaf ls') (hos : (a, os) ∈ Term.leaveOut args)
-    (hlfk : lf < k) (hlb : t.labelsOf lf = [b, w]) (hsum : t.summed ls args = [w])
+    (hlfk : lf < k) (hlb : (t.labelsOf lf).filter (axAt c g t · != some Ax.unit) = [b, w])
+    (hsum : ∀ l ∈ t.summed ls args, l ∈ t.labelsOf a)
     (haw : oneOf (axAt c g t) .width (t.labelsOf a) = some w) (hb : oneOf (axAt c g t) r ls = some b) :
     os = [lf] ∧ (ls ++ t.summed ls args).filter (fun l => !(t.labelsOf a).contains l) =
         ls.filter (fun l => !(t.labelsOf a).contains l) ∧ (ls.filter (fun l => !(t.labelsOf a).contains l)).Nodup ∧
@@ -341,7 +342,7 @@ theorem ein_split (S : Setup c p y g t n D) {k a lf b w : Nat} {ls args os : Lis
     obtain ⟨ls', h'⟩ := hlf
     exact ha ls' (h ▸ h')
   have hbw : b ≠ w := by
-    have := (t.evaluable_node S.ev (hlfk.trans hk)).2.2
+    have := (t.evaluable_node S.ev (hlfk.trans hk)).2.2.filter (axAt c g t · != some Ax.unit)
     rw [hlb] at this
     simpa using this
   have hwa := oneOf_mem haw
@@ -349,8 +350,9 @@ theorem ein_split (S : Setup c p y g t n D) {k a lf b w : Nat} {ls args os : Lis
   have hba : b ∉ t.labelsOf a := fun h => hbw (hwa.2.2 b h (by rw [hbo.2.1]; simpa using hr))
   refine ⟨?_, ?_, (t.evaluable_node S.ev hk).2.2 |> fun h => ?_, ?_, fun l hl hlb' => ?_⟩
   · rcases hargs with rfl | rfl <;> simp [Term.leaveOut, hne] at hos <;> exact hos
-  · rw [List.filter_append, hsum]
-    simp [hwa.1]
+  · have he : (t.summed ls args).filter (fun l => !(t.labelsOf a).contains l) = [] :=
+      List.filter_eq_nil_iff.mpr fun l hl => by simp [hsum l hl]
+    rw [List.filter_append, he, List.append_nil]
   · simp only [Valued.labelsOf, hnd, Term.Node.labels] at h
     exact h.filter _
   · exact List.mem_filter.2 ⟨hbo.1, by simpa using hba⟩
@@ -440,7 +442,7 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
   obtain ⟨rfl, hSx, hnd', hbS, hunits⟩ := ein_split S (by decide) hk hnd hargs hlf hnl hmem hlfk hlb hsum hfa.1 hbo
   have hwx := (oneOf_mem hfa.1).2.1
   have hbw : w0 ≠ w := by
-    have := (t.evaluable_node S.ev (hlfk.trans hk)).2.2
+    have := (t.evaluable_node S.ev (hlfk.trans hk)).2.2.filter (axAt c g t · != some Ax.unit)
     rw [hlb] at this
     simpa using this
   have hδlf := (move_leaf S.ev S.move (hlfk.trans hk) hlf.choose_spec).1 hlfv
@@ -467,8 +469,7 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
         W (⟨mt, hmlt0⟩, ⟨c' w0, h1⟩, ⟨cc w, hc⟩) := fun c' h1 hcw => by
     rw [Term.prodList_eq]
     simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
-    rw [v_param S (hlfk.trans hk) ⟨hlf, hlfv⟩, hlb, paramAt_leaf hq']
-    rw [List.filter_cons_of_pos (by simp [hbx]), List.filter_cons_of_pos (by simp [hwx]), List.filter_nil]
+    rw [v_param S (hlfk.trans hk) ⟨hlf, hlfv⟩, paramAt_leaf hq', hlb]
     simp only [List.map_cons, List.map_nil, hbx, hwx, hlaw, hcw]
     rw [dif_pos ⟨h1, hc⟩, hidx, hsc]
     simp [Prog.square, hmmem, hmidx, hmlt0]
@@ -585,8 +586,7 @@ theorem send_ein_ro (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
         p.readRows p.zeroVec μ W ⟨c' o, h1⟩ ⟨cc w, hc⟩ := fun c' h1 hcw => by
     rw [Term.prodList_eq]
     simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
-    rw [v_param S (hlfk.trans hk) ⟨hlf, hlfv⟩, hlb, paramAt_leaf hq']
-    rw [List.filter_cons_of_pos (by simp [hbx]), List.filter_cons_of_pos (by simp [hwx]), List.filter_nil]
+    rw [v_param S (hlfk.trans hk) ⟨hlf, hlfv⟩, paramAt_leaf hq', hlb]
     simp only [List.map_cons, List.map_nil, hbx, hwx, hlaw, hcw]
     rw [dif_pos ⟨h1, hc⟩, hidx, hsc]
   rw [boxSum_row env.ext hnd' hbS (envOf_ext_fixed_root c p μ y W g t hbx hrf)

@@ -349,7 +349,7 @@ theorem Prog.checkShape_ok {p : Prog} {c : Cert} {u : Unit} (h : p.checkShape c 
     back from it alone give its rows, readout and base constant) and its shape checks. -/
 theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ (∃ x, lossLaw c = .ok x) ∧
-      (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ ∃ D f bw, widthDim c = some D ∧
+      (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ ∃ D f bw, widthAxis c = some D ∧
       passes (Entries.lookup p) c D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc

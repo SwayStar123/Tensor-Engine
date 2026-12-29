@@ -3,6 +3,7 @@
    inputs' cotangents (`sweep_inv`, `input_vjp`) to their gradient rows, each complete before its op is swept (an op
    reads only earlier ops). -/
 import TensorEngine.Proofs.Core.NetsorTermBwd
+import TensorEngine.Proofs.Core.NetsorPack
 
 noncomputable section
 
@@ -689,7 +690,7 @@ theorem cls_ok {g : GOp} {t : Valued} (S : Setup c p y g t n D) {fw : List (Stri
     simp
 
 theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (hsh : sharedParam c = false)
-    (hD : widthDim c = some D) {F : Fwd} (hF : c.ops.zipIdx.foldlM (fwdOp (Entries.lookup p) c D) {} = .ok F)
+    (hD : widthAxis c = some D) {F : Fwd} (hF : c.ops.zipIdx.foldlM (fwdOp (Entries.lookup p) c D) {} = .ok F)
     {bw : List (String × Expr)} (hr : termRows F bw = p.rows) :
     (∀ k g, c.ops[k]? = some g → OpDone c p μ y W D F k g) ∧
       ∀ r o kk e, F.readout = some (r, o, kk, e) → RoOk c p F r o kk e := by
@@ -1409,5 +1410,57 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     exact congrArg _ (dif_pos r'.2)
   · rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
     exact bwd_fold hnd hdone hr hro hR hB u (by rw [← hanyB]; exact hu) i
+
+/-- For every fixed label the compiler packs, the same program computes the row with
+    arbitrary digit sizes of product n. The readout values and each input VJP in
+    `compile_sound` pull back along the same map, including the loss cotangent. -/
+theorem compile_packed {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops)
+    {t : Valued} (ht : termOf g = some t) {f : ℕ}
+    (hf : (roles c g ((widthAxis c).getD "") t).getD f none = some .fixed)
+    (hp : axAt c g t f = some .unit) :
+    ∃ w, ∃ hne : f ≠ w, ∀ (k d : ℕ), 0 < k*d → ∀ (minor : Bool) (μ : Model) (y : ℕ → ℝ)
+      (W : Idx (p.matrices μ) (k*d) → ℝ),
+      let s : Split := ⟨f, w, hne, k, d, minor⟩
+      let E := envOf c p μ y W g t
+      (∀ i : Fin (k*d), (p.rows.any fun r => r.tensor == g.out && !r.backward) = true →
+        p.val p.zeroVec (modelAt c p μ y (k*d)) W g.out false i =
+          t.eval (s.env t E) (s.unpack (outCoord c g t i))) ∧
+      (∀ z, t.eval (s.env t E) z = t.eval E (s.pack z)) ∧
+      ∀ (ρ : ℚ) i z, t.vjpInput (s.env t E) (s.pull (dyOf c p μ y W g t ρ)) i ((inLabels t i).map z) =
+        t.vjpInput E (dyOf c p μ y W g t ρ) i ((inLabels t i).map (s.pack z)) := by
+  obtain ⟨w, hne, pair, hw⟩ := packed_witness (raw := ((roles c g ((widthAxis c).getD "") t).getD · none)) hf hp
+  refine ⟨w, hne, ?_⟩
+  intro k d hn minor μ y W s E
+  obtain ⟨hwf, hnd, hsh, -, -, -, D, F, BW, hD, hpass, hr, -⟩ := compile_spec hc
+  obtain ⟨hF, -⟩ := passes_ok hpass
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hg
+  have done := (fwd_fold (μ := μ) (y := y) (W := W) hn (Prog.wf_sound hwf) hnd hsh hD hF hr).1 j g hj
+  have he : t.evaluable := by
+    rcases done.2.2 with ⟨_, _, _, _, _, _, _, hb, -⟩ | ⟨t', _, ht', _, O, -⟩
+    · have ha := hb.1
+      rw [ht, Option.any_some] at ha
+      simp only [Valued.addsLeaf, Bool.and_eq_true] at ha
+      exact ha.1
+    · have heqt := Option.some.inj (ht'.symm.trans ht)
+      subst t'
+      exact O.setup.ev
+  have H : s.Valid t E := ⟨he, pair, envOf_ext_unit c p μ y W g t hp, envOf_ext_width c p μ y W g t hw⟩
+  refine ⟨fun i hi => ?_, H.eval, fun ρ => H.vjp _⟩
+  obtain ⟨t', ht', heq⟩ := (compile_sound hc μ y (k*d) hn W).1 g hg i hi
+  have heqt := Option.some.inj (ht'.symm.trans ht)
+  subst t'
+  rw [H.eval, s.roundtrip]
+  · exact heq
+  · rw [rows_any_termRows hr g.out false] at hi
+    rcases done.2.2 with ⟨_, _, _, _, _, _, _, _, hu⟩ | ⟨t', _, ht', _, O, -, ⟨v,e,hre,-⟩ | ⟨_,_,_,_,_,hu⟩⟩
+    · simp [hu] at hi
+    · have heqt := Option.some.inj (ht'.symm.trans ht)
+      subst t'
+      have h := (O.inv _ (t.evaluable_root he)).1
+      rw [hre] at h
+      have hax := (oneOf_mem h.1).2.1
+      have hne' : f ≠ v := fun eq => by rw [← eq, hp] at hax; contradiction
+      simp [outCoord, labelWith_oneOf (by decide) h.1, show s.f = f by rfl, hne']
+    · simp [hu] at hi
 
 end TensorEngine.Core.Netsor

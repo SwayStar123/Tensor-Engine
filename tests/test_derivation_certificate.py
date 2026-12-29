@@ -806,21 +806,16 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
-def _norm_net(after_norm=None, kind="rms", gain=True, *, square=False):
+@cache
+def _feedback_case(kind, gain):
     g = Graph()
     n = g.dim("hidden", width=1)
     x = g.linear(g.input("x", g.dim("in")), n, "W_in")
     # Behind a zero-start bias the separate freshness check doesn't discharge W_h's premises.
-    h = g.norm(g.linear(g.bias(x, "b") if square else x, n, "W_h"), "ln", kind=kind, gain=gain)
-    if after_norm:
-        h = g.linear(h, n if square else g.dim("ff", width=1), after_norm)
+    h = g.norm(g.linear(g.bias(x, "b"), n, "W_h"), "ln", kind=kind, gain=gain)
+    h = g.linear(h, g.dim("ff", width=1), "W_post")
     g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
-    return g
-
-
-@cache
-def _square_feedback_case(kind, gain):
-    d, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_post", kind, gain, square=True), ADAM))
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
     return d, e, report
 
@@ -830,7 +825,7 @@ def _square_feedback_case(kind, gain):
 def test_a_positive_floor_preserves_pivots_but_not_the_exact_forward_gauge(kind, gain):
     """The earlier square layer scales exactly. The next one reads a centred or uncentred row times a
     positive feedback scalar: it has a positive pivot, but scaling its input also changes the denominator."""
-    d, e, report = _square_feedback_case(kind, gain)
+    d, e, report = _feedback_case(kind, gain)
     for name in ("W_h", "W_post"):
         assert d.scales[name].sigma.get("width") == -0.5
     why = "no input-gauge invariance certificate for a map with a fixed positive floor"
@@ -850,7 +845,7 @@ def test_a_positive_floor_preserves_pivots_but_not_the_exact_forward_gauge(kind,
 @needs_core
 def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     """Both a nonzero constant and a Gaussian column preserve positive support; undrawn has no single value."""
-    _, e, report = _square_feedback_case("rms", True)
+    _, e, report = _feedback_case("rms", True)
 
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
@@ -929,13 +924,33 @@ def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
 
 
 @needs_core
-@pytest.mark.parametrize("kind", ["rms", "layer"])
-def test_the_core_compiles_past_a_norm(kind):
-    """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
+@pytest.mark.parametrize("fixed_first", [True, False])
+def test_a_projection_reads_one_whole_feature_row_in_both_passes(fixed_first):
+    """The two sides need not name the same dimension. A fixed digit may be on either side of the growing one."""
+    g = Graph()
+    d, w, f = g.dim("source", width=1), g.dim("target", width=1), g.dim("digit")
+    shape = (f, w) if fixed_first else (w, f)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), d, "start"), "shift")
+    y = g.linear(x, shape, "projection")
+    g.loss(g.linear(g.act(y, "relu"), g.dim("out"), "read"), CROSS_ENTROPY)
+    derv, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
-    refused = ((), None, "W_up: W_up is not square")
-    assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}
+    assert derv.scales["projection"].sigma.get("width") == Fraction(-1, 2)
+    assert report.limit["forward"] == (("projection",), None, "")
+    assert report.limit["gradient"] == (("start", "shift", "projection"), None, "")
+    assert not report.limit["backward"][0]
+    target = Var("sigma", "projection")
+    assert report.verdicts[target] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and _verdict(unavailable, "sigma[projection]") == certificate.UNAVAILABLE
+
+    # Same projected sizes, but the direction also grows the number of positions.
+    mixed = certificate.rebound(e, ["axis ray seq:1,width:1" if line == "axis width" else line.replace("width:", "ray:")
+                                    for line in e.text.splitlines()])
+    refused, = certificate.check([mixed])
+    assert refused.limit["forward"] == ((), None, "a non-width direction: seq")
 
 
 @cache

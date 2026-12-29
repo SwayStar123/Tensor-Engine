@@ -23,7 +23,7 @@ variable (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx
 def modelAt (n : ℕ) : Model := μ.scaleκ (gaugeGain c p y n)
 
 /-- Op `g`'s term labels' roles at the program's width. -/
-def axAt (g : GOp) (t : Valued) : Nat → Option Ax := axOf c g ((widthDim c).getD "") t
+def axAt (g : GOp) (t : Valued) : Nat → Option Ax := axOf c g ((widthAxis c).getD "") t
 
 /-- The first label of `ls` with role `r` (0 if none). -/
 def labelWith (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Nat := (ls.find? (ax · == some r)).getD 0
@@ -137,11 +137,11 @@ def CompileSound : Prop :=
         p.val p.zeroVec (modelAt c p μ y n) W g.out false i = t.eval (envOf c p μ y W g t) (outCoord c g t i)) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ gauge c g₀ q₀ = .ok readoutGauge ∧ (∀ g ∈ c.ops, Guarded g) ∧
       (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨
-        ZeroBias c p ((widthDim c).getD "") g g₀) ∧
-      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias c p ((widthDim c).getD "") g g₀) ∧
+        ZeroBias c p ((widthAxis c).getD "") g g₀) ∧
+      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias c p ((widthAxis c).getD "") g g₀) ∧
       (∃ t₀ u₀, termOf g₀ = some t₀ ∧ g₀.ins = [u₀] ∧ (∀ r, yOf c p μ y W g₀ t₀ r =
         p.readoutAt p.zeroVec (modelAt c p μ y n) W (p.weight c (modelAt c p μ y n) n g₀ q₀) u₀ r) ∧
-        ∀ g ∈ c.ops, ZeroBias c p ((widthDim c).getD "") g g₀ → g.loss = true →
+        ∀ g ∈ c.ops, ZeroBias c p ((widthAxis c).getD "") g g₀ → g.loss = true →
           ∃ t, termOf g = some t ∧ ∀ r : Fin μ.dOut, t.eval (biasEnv c p μ y W g t (yOf c p μ y W g₀ t₀))
             (fixedAt c g t r) = yOf c p μ y W g₀ t₀ r + p.biasAt (modelAt c p μ y n) W r) ∧
       ∀ u, (p.rows.any fun r => r.tensor == u && r.backward) = true → ∀ i : Fin n,
