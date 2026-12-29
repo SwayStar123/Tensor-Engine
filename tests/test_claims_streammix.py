@@ -392,8 +392,10 @@ def test_hyper_residual_drives_rule(monkeypatch):
 
 
 def test_rules_read_these_claims():
+    from tensor_engine.defn import fold
     from tensor_engine.primitives import PRIMITIVES
     used = set(PRIMITIVES["mix"].claims) | set(PRIMITIVES["sinkhorn"].claims) | set(PRIMITIVES["hyper_residual"].claims)
+    used.update(fold.CLAIMS)  # accumulation across blocks, not the one-step rules
     from tensor_engine.claims.sinkhorn_sensitivity import CLAIMS as SENSITIVITY
     area = {c.name.upper() for c in CLAIMS + SENSITIVITY}
     # what they read outside the area and its Sinkhorn sensitivity: the product change (Elementwise) and the sum gains
