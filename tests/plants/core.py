@@ -204,7 +204,7 @@ PLANTS = {
     # one flag per tensor and per op
     "tensor_engine.separable:Batch.flags": Plant(
         lambda: _flags(1), _flags, raises=core.CoreError,
-        silent=lambda flags: all(flags[0].values()) and all(flags[1].values())),
+        silent=lambda flags: all(found and all(found.values()) for found in flags)),
     "tensor_engine.index_maps:_Encoder.flat": Plant(
         lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))),
         lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),

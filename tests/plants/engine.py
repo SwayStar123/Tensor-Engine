@@ -1087,10 +1087,10 @@ CERTIFICATES = {
     # width is tall; a square growing matrix, or a wide-to-narrow one whose fan-in does not grow, is not
     "tensor_engine.core:spectral": (
         Plant(lambda: _spectral(chain(), "R"), lambda: _spectral(chain(), "W"), fired=_tall,
-              silent=lambda reply: not _tall(reply), core=True),
+              silent=lambda reply: reply == "other", core=True),
         Plant(lambda: _spectral(chain(), "R"),
               lambda: _spectral(_square(lambda g: g.dim("narrow", base_size=16), grows=False), "W"), fired=_tall,
-              silent=lambda reply: not _tall(reply), core=True),
+              silent=lambda reply: reply == "other", core=True),
         Plant(lambda: _spectral(chain(), "R", "maybe"), lambda: _spectral(chain(), "R", "tall"),
               raises=core.CoreError, silent=_tall)),
     "tensor_engine.backward_scale:_uncounted": (

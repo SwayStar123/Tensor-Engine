@@ -571,7 +571,7 @@ RESIDUAL_PREMISES = ("per-layer buffers differ", "writes mean zero over depth")
 
 
 @cache
-def _stack_emitted(tied: bool = False):
+def _stack_emitted(tied: bool):
     """The pre-norm stack's third solve; ``tied``: W_b shared by every layer, so the core cannot show the block's
     writes flip under its own draws (`DepthTie.decide`) and the residual claims keep their depth premises."""
     graph = M.prenorm_mlp_stack()
