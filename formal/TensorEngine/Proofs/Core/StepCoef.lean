@@ -8,8 +8,11 @@
    `vars` lists no minimum. The shared sweep and all its replays are covered by a solve-wide gate, not just
    ancestry of retained edges. Every successful gradient rechecks all two-sided leads at their sums' replayed
    scales; a certified gradient settles their lookup variables (`gradOf_led`, `ledFault_sound`, `stepLines_grad`).
-   Not proved: that the lines equal the lines re-derived at `x*` itself, minima uncleared; that the rebuilt rows are the
-   engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that
+   The lead decisions and lookup powers are unchanged by clearing (`coreAverage_offMinima`, `lookupScale_offMinima`).
+   Under local row laws the scale is exact (`led_scale`); the lookup share and Gram lower bound are
+   `led_gram_scale`'s under the Gram law. The lines equal the lines re-derived at `x*` itself if forward
+   terms and exact forms use only in-range non-minimum variables (`stepLines_uncleared`). Not proved: that
+   this syntactic condition follows from parsing; that the rebuilt rows are the engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that
    `vars` lists every other variable read (`readVars`), that a row which did not rebuild cannot reach a certified
    gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims themselves
    (`Generated/Credit.lean` credits those). -/
@@ -97,6 +100,50 @@ private theorem varOf_read {c : Cert} {k o : String} {i : Nat} (h : varOf c k o 
   simp only [Bool.and_eq_true, beq_iff_eq] at he
   rw [Array.getElem?_eq_getElem hi]
   exact congrArg some (Prod.ext he.1 he.2)
+
+/-- A point coordinate preserved when clearing all exact minima. -/
+def OffMin (c : Cert) (i : ℕ) : Prop := i < c.vars.size ∧ c.minimum i = false
+
+theorem OffMin.at {c : Cert} {i : ℕ} (h : OffMin c i) : c.offMinima.lp.at i = c.lp.at i := by
+  simp only [Cert.offMinima, Solver.Certificate.at, List.getD_eq_getElem?_getD, List.getElem?_map,
+    List.getElem?_range h.1, Option.map_some, Option.getD_some, h.2, Bool.false_eq_true, ite_false]
+
+theorem clear_var {c : Cert} {k o : String} {i : ℕ} (h : varOf c k o = some i) (hk : k ≠ "M") :
+    c.offMinima.lp.at i = c.lp.at i := by
+  have he := varOf_read h
+  exact OffMin.at ⟨(Array.getElem?_eq_some_iff.mp he).1, by simp [Cert.minimum, he, hk]⟩
+
+theorem lookupScale_offMinima (c : Cert) : c.offMinima.lookupScale = c.lookupScale := by
+  funext g
+  have hf : (varOf c.offMinima "alpha" g.out).map c.offMinima.lp.at = (varOf c "alpha" g.out).map c.lp.at :=
+    Option.map_congr (x := varOf c "alpha" g.out) fun _ hi => clear_var hi (by decide)
+  unfold Cert.lookupScale
+  apply Option.bind_congr
+  intro t _
+  apply Option.bind_congr (o := varOf c "sigma" t)
+  intro i hi
+  rw [clear_var hi (by decide)]
+  unfold Cert.lookupFactor
+  rw [hf]
+  rfl
+
+/-- At the cleared point, two-sided decisions and all the lookup powers are exactly the ones at x*. -/
+theorem coreAverage_offMinima (c : Cert) : c.offMinima.coreAverage = c.coreAverage := by
+  funext j
+  have h : c.offMinima.ledTied j = c.ledTied j := by
+    have vl : varOf c.offMinima = varOf c := rfl
+    simp only [Cert.ledTied, show c.offMinima.leads = c.leads from rfl, vl,
+      lookupScale_offMinima, show c.offMinima.ops = c.ops from rfl]
+    cases c.leads.getD j none with
+    | none => rfl
+    | some l =>
+      simp only [Option.all_some]
+      cases hi : varOf c "F" l.1 with
+      | none => rfl
+      | some i => simp only [Option.any_some, clear_var hi (by decide)]
+  unfold Cert.coreAverage
+  rw [h]
+  rfl
 
 /-- Even a lead outside the ancestry of a parameter's retained rows contributes its lookup variables. -/
 theorem ledVars_read {c : Cert} {rs : List Replay} {ex : List (String × Exact)} {outs : List String} {j i : Nat}

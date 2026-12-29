@@ -936,7 +936,11 @@ namespace TensorEngine.Core.Cert
 #print axioms sweep_least
 #print axioms offMinima_atPoint
 #print axioms stepLines_minima
+#print axioms lookupScale_offMinima
+#print axioms coreAverage_offMinima
+#print axioms ledVars_read
 #print axioms gradOf_led
+#print axioms stepLines_grad
 #print axioms ledFault_sound
 #print axioms unmet_led
 

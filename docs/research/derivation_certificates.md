@@ -270,7 +270,21 @@ the axis does not grow). An averaged count the engine reads coherent rests on `c
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
 `random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
-contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from the other operand), and `position-reduction initialization independence...` at an average the core decides whose three counts (keys per query, queries per key, value coordinates) are all width-free. That average (`Overlap.averages_sound`: softmax rows, keys per query of size one) has its values' scale from above by convexity, whatever its values, and from below (its call's witnesses stay; otherwise `coreUpperOnly`) where `bothSides` holds: its values a map of a fresh draw neither the weights nor the map's input read, that input a lookup or a (normed) sum of lookups: E|out|^2 = sigma^2 p^T G p >= sigma^2/m (`convex_gram_lower`; the Gram law is trusted). A normed sum is decided by its `F` at `x*`; every coefficient also needs a lookup reaching the sum's replayed scale (`ledFault`: `unmet_led`, `gradOf_led`). The engine's init-coherence read there is the core's only where its flag reads incoherent. A zero is an exactly zero output
+contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from the other operand), and `position-reduction initialization independence...` at an average the core decides whose three counts (keys per query, queries per key, value coordinates) are all width-free. That average (`Overlap.averages_sound`: softmax rows, keys per query of size one) has its values' scale from above by convexity, whatever its values, and from below (its call's witnesses stay; otherwise `coreUpperOnly`) where `bothSides` holds: its values a map of a fresh draw neither the weights nor the map's input read, that input a lookup or a (normed) sum of lookups: E|out|^2 = sigma^2 p^T G p >= sigma^2/m (`convex_gram_lower`; the Gram law is trusted). For a normed sum, `F` at `x*` only selects a candidate.
+Both `unmet` and `gradOf` recheck **all** such two-sided decisions, including those outside the retained edges of a
+gradient: `replays`, `exacts`, `scales` and `sweep` run solve-wide (`coreAverage_closed`, `stepLines_grad`).
+The sums contribute scale premises. Against any assignment satisfying the local forward row laws on the sum's
+dependencies, replay gives its actual exponent, including through negative reads of known divisors
+(`ScaleAt.realizes`, `led_scale`).
+
+`led_gram_scale`: at width n ≥ 1, let the table and multiplier realize their separate powers with lower constants a, f,
+and the leading RMS at each position be bounded at the row exponent with constant b. The lookup variance fraction is
+in [(af/b)², 1] at each position. The quadratic form is ≥ (af/b)²/m minus the entrywise Gram error, even with unequal
+denominators. Proved for fresh Gaussian draws with the other inputs fixed: population lookup Gram, lookup–map cross
+second moment and conditional value projection identity (`LedGaussian.lean`). Trusted: the declared roles and axes,
+zero-mean maps, distinct draw independence and the empirical Gram approximation after normalization (including its
+O(n⁻¹ᐟ²) error), not an exact finite-width inequality without the error.
+The engine's init-coherence read there is the core's only where its flag reads incoherent. A zero is an exactly zero output
 (`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
 and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 
@@ -291,8 +305,9 @@ gradients are the least meeting the rows that rebuilt (`sweep_least` over `MaxPl
 mean-free rewrite changes no evaluated term at the bound mean (`meanFree_eval`). Not proved: that a `none` from
 `MaxPlus.solve` means no solution, that `Derived.vars` lists every variable other than a minimum read (it lists the
 table scales a lookup-led average's lookups are read at, `Cert.ledVars`; the normed sum's `F` at `x*` only picks the
-averages read from both sides, each re-checked against the sum's replayed scale: `ledFault`, `gradOf_led`), that the
-clearing of minima leaves the lines at `x*` unchanged, that the mean-free rewrite holds at every mean at most the bound
+averages read from both sides, each re-checked against the sum's replayed scale: `ledFault`, `gradOf_led`), that all
+replayed forward terms and exact forms use only in-range non-minimum coordinates (`StepClean`; under it
+`stepLines_uncleared` proves equality at `x*`), that the mean-free rewrite holds at every mean at most the bound
 one (`meanFree_terms` gives the guard's facts). The multipliers, init
 and 1 - beta clocks are not checked.
 

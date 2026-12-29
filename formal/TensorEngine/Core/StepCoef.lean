@@ -357,8 +357,8 @@ def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales
   | some why, _ | none, .error why => rejectedLines kind p why
 
 /-- `c` with `x*` cleared at every exact minimum: the point the step coefficients are re-derived at, so they do not
-    depend on the minima's coordinates (`stepLines_minima`). That clearing leaves the lines at `x*` unchanged is not
-    proved (`fieldsOf` refuses a call field naming a minimum). -/
+    depend on the minima's coordinates (`stepLines_minima`). On well-scoped non-minimum forward forms, the
+    lines agree with re-derivation at `x*` itself (`stepLines_uncleared`). -/
 def Cert.offMinima (c : Cert) : Cert :=
   { c with lp := { c.lp with point := (List.range c.vars.size).map fun i => if c.minimum i then 0 else c.lp.at i } }
 
