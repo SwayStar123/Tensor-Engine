@@ -632,7 +632,12 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     let b ← b.specialize env own tainted
     if !b.tainted tainted then return .prune b
     let ts ← eval env b
-    return (pruneKept ts).foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
+    let kept := pruneKept ts
+    -- Without a surviving projection nothing else records the body's reads or claims.
+    if kept.isEmpty then
+      noteDecided (b.decided env own)
+      noteClaims env b.claims
+    return kept.foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
   | .term b i n => return .term (← b.specialize env own tainted) i n
   | .need b w => return .need (← b.specialize env own tainted) w
   | .emit ch b => return .emit ch (← b.specialize env own tainted)
