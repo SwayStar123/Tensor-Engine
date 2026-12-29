@@ -2931,7 +2931,8 @@ class _RecordedAttrs:
         return value if reads is None else _AttributeReads(value, reads.setdefault(owner, set()))
 
     def __set__(self, owner, value):
-        vars(owner)["attrs"] = value
+        # A shallow dataclass replacement shares the mapping, not the original owner’s read recorder.
+        vars(owner)["attrs"] = value.attrs if isinstance(value, _AttributeReads) else value
 
     def __delete__(self, owner):
         try:
@@ -3014,11 +3015,18 @@ def _check_peer_axes(op, d):
     if not peer and not pointwise.same_coordinates(d.out):
         return
     axes = pointwise.broadcasts(d)
-    rank = max(len(x.physical_layout or ()) for x in op.inputs)
+    from tensor_engine.physical_layout import factors
+    reference = max(op.inputs, key=lambda x: len(x.physical_layout or ()))
+    layout = reference.physical_layout or ()
+    rank = len(layout)
     if not rank and not axes:
         return
     assert len(d.out.labels) == rank, "peer broadcast rank"
-    features = {i for i, lab in enumerate(d.out.labels) if lab.sort not in (BATCH, POSITION)}
+    features = {i for i, entry in enumerate(layout) if all(part in reference.dims for part in factors(entry))}
+    reported = {i for i, lab in enumerate(d.out.labels) if lab.sort not in (BATCH, POSITION)}
+    assert features == reported, "peer feature roles"
+    for i in features:
+        assert d.out.labels[i].terms == total_size(factors(layout[i])), "peer feature extent"
     for i, x in enumerate(op.inputs):
         if x.physical_layout is not None:
             absent = set(range(rank - len(x.physical_layout)))
@@ -3117,32 +3125,40 @@ def _chart_inputs(op, reads, active_reads):
             finally:
                 active_reads[0] = saved
                 for source, keys in inputs.items():
-                    reads.setdefault(source, set()).update(keys.difference(fields) if source is owner else keys)
+                    evidence.setdefault(source, set()).update(keys.difference(fields) if source is owner else keys)
         return emit
 
+    # Discover the evidence in an independent scope: the solver can already have warmed its own facts.
     seen = term_memo.table("rulecheck chart inputs")
-    parents = term_memo.table("rulecheck chart parents")
     for x in op.inputs:
-        if x in seen:
-            continue
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(scalar, "_encode", wire(scalar._encode, "parameter_map"))
-            patch.setattr(slots, "_wire", wire(slots._wire, "embedding", "parameter_map"))
-            patch.setattr(writes, "draw", wire(writes.draw, "parameter_map"))
-            upstream = _upstream(x, parents)
-            for parent in upstream:
-                _binding(parent, active_reads)
-            active_reads[0] = reads
+        if x not in seen:
+            evidence = {}
+            token = term_memo._current.set(None)
             try:
-                for parent in upstream:
-                    slots.facts(primitives.of(parent), parent)
-                    parents[parent] = True
-                entry_floor(x)
-                entry_ceiling(x)
-                centred_write(x)
+                with term_memo.scope(), provenance.memoized(provenance.memoized_state()["init"]), \
+                        pytest.MonkeyPatch.context() as patch:
+                    patch.setattr(scalar, "_encode", wire(scalar._encode, "parameter_map"))
+                    patch.setattr(slots, "_wire", wire(slots._wire, "embedding", "parameter_map"))
+                    patch.setattr(writes, "draw", wire(writes.draw, "parameter_map"))
+                    upstream = _upstream(x)
+                    for parent in upstream:
+                        _binding(parent, active_reads)
+                    active_reads[0] = evidence
+                    for parent in upstream:
+                        slots.facts(primitives.of(parent), parent)
+                    entry_floor(x)
+                    entry_ceiling(x)
+                    centred_write(x)
             finally:
                 active_reads[0] = None
-        seen[x] = True
+                term_memo._current.reset(token)
+            seen[x] = evidence
+        for owner, attrs in seen[x].items():
+            reads.setdefault(owner, set()).update(attrs)
+        # Reuse the solver's facts, now with their dependency receipt.
+        entry_floor(x)
+        entry_ceiling(x)
+        centred_write(x)
 
 
 @contextlib.contextmanager
@@ -3638,6 +3654,7 @@ def _probe_attribute(key, args, owner, values, fields, pair=None, chart=()):
         modes = (False, True) if owner is op and rs.source is not None and not rf._chart_fields(rs) else (False,)
         attrs = owner.attrs.copy()
         try:
+            refused = set()
             for isolated in modes:
                 answers = []
                 for value in pair:
@@ -3647,7 +3664,7 @@ def _probe_attribute(key, args, owner, values, fields, pair=None, chart=()):
                             try:
                                 primitives.of(op)._rules(op)
                             except (solve.DerivationError, ValueError):
-                                pass
+                                refused.add(len(answers))
                             except AttributeError:
                                 return None     # no representable operation
                             else:
@@ -3692,7 +3709,7 @@ def _probe_attribute(key, args, owner, values, fields, pair=None, chart=()):
                 encoded.append("|".join(value))
             else:
                 encoded.append(value)
-        return args, owner, {**attrs, attr: pair[-1]}, attr, pair, field, encoded, isolated
+        return args, owner, {**attrs, attr: pair[-1]}, attr, pair, field, encoded, refused
     finally:
         owner.attrs.clear()
         owner.attrs.update(saved)
@@ -3748,19 +3765,31 @@ def _equal_reading_exemption(key, args, owner, values) -> bool:
     return bool(changed) and changed <= _equal_reading_flags(kind)
 
 
+@functools.lru_cache(maxsize=1)
+def _predecessors(op):
+    parents, pending = {op: None}, [op]
+    for node in pending:
+        for i, x in enumerate(node.inputs):
+            if x.producer is not None and x.producer not in parents:
+                parents[x.producer] = node, i
+                pending.append(x.producer)
+    return parents
+
+
+@functools.lru_cache(maxsize=64)
+def _owner_path(op, owner):
+    parents = _predecessors(op)
+    assert owner in parents, "unencoded owner"
+    path = []
+    while owner is not op:
+        owner, i = parents[owner]
+        path.append(i)
+    return tuple(reversed(path))
+
+
 def _source_key(op, owner, key):
     """The shortest input-slot path to a read's owner, so two producers cannot pay for each other's reads."""
-    if op is owner:
-        return key
-    pending, seen = [(op, ())], {op}
-    for node, path in pending:
-        for i, x in enumerate(node.inputs):
-            if x.producer is owner:
-                return (*key, (*path, i))
-            if x.producer is not None and x.producer not in seen:
-                seen.add(x.producer)
-                pending.append((x.producer, (*path, i)))
-    raise AssertionError(f"unencoded owner of {key}")
+    return key if op is owner else (*key, _owner_path(op, owner))
 
 
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
@@ -3828,11 +3857,27 @@ def _attribute_encoding_witnesses():
 
 
 def _attribute_witness_calls(witnesses):
-    for key, (args, owner, attrs, attr, pair, field, encoded, isolated) in witnesses.items():
+    for key, (args, owner, attrs, attr, pair, field, encoded, refused) in witnesses.items():
         calls = []
-        for value in pair:
-            with _argument(owner, attrs, attr, value, isolated):
-                calls.append(_call(*args))
+        for i, value in enumerate(pair):
+            # A refused graph is not a successful graph witness. Check the actual refusal, then exercise the
+            # argument pair at the rule-language boundary. Every valid variant must match its actual graph.
+            with _argument(owner, attrs, attr, value, False):
+                if i in refused:
+                    with pytest.raises((solve.DerivationError, ValueError)):
+                        primitives.of(owner)._rules(owner)
+                    assert _expected_answer(*args) == ERROR
+                else:
+                    actual = _call(*args)
+                    assert actual[1] != ERROR
+            if refused:
+                with _argument(owner, attrs, attr, value, True):
+                    argument = _call(*args)
+                if i not in refused:
+                    assert actual == argument, key
+                calls.append(argument)
+            else:
+                calls.append(actual)
         assert calls[0][0] != calls[1][0], key
         for (query, _), value in zip(calls, encoded):
             sent = dict(token.split("=", 1) for token in query.split()[1:])
@@ -4608,6 +4653,13 @@ def test_term_broadcast_pullbacks_reach_lean(monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(pointwise, "broadcasts", lambda definition: {})
         with pytest.raises(AssertionError, match="peer broadcast axes"):
+            _build_attribute_encoding_witnesses()
+
+    with monkeypatch.context() as patch:
+        labels = (replace(dfn.out.labels[0], sort=POSITION), *dfn.out.labels[1:])
+        wrong = replace(dfn, out=replace(dfn.out, labels=labels))
+        patch.setitem(vars(primitives.of(op)), "defn", lambda owner: wrong)
+        with pytest.raises(AssertionError, match="peer feature roles"):
             _build_attribute_encoding_witnesses()
 
     # A new lookup in the pullback itself must not disappear behind the binding boundary.

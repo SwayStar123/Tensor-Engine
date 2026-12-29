@@ -430,7 +430,8 @@ def _coordinate(t, visit, local, region):
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     if t.fn in STEPS:
-        return Reading(t, (visit(t.args[0]),), program.step(t.fn), step())
+        return Reading(t, (visit(t.args[0]),), program.step(t.fn), step(),
+                       domain=lambda op: op.attrs.get(FN.name) == t.fn)
     if cell := region(t):
         return cell
     match t.fn, t.args:

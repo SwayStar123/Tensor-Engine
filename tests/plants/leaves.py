@@ -45,11 +45,11 @@ def _hand(truncate):
         return rules.instantiate(op, out, program, requested=rules.read(out))
 
 
-def _activation(key):
+def _leaf(build, other, key):
     """Bind the executed function from a different attribute than the rule reads."""
     g, x = _input()
-    op = g.act(x, "relu").producer
-    op.attrs["other"] = "sigmoid"
+    op = build(g, x).producer
+    op.attrs["other"] = other
     primitive = of(op)
     definition = primitive.defn(op)
     wrong = replace(definition, out=replace(definition.out, fn=op.attrs[key]))
@@ -100,7 +100,11 @@ PLANTS = {
         [(lambda x: t.co("mul", x, t.Param(())), t.Param(())),
          (lambda x: t.co("add", x, t.Input((), 1)), t.Input((), 2))], DerivationError),
     "tensor_engine.defn.program:require": (
-        *guards(_activation, ("fn",), [("other",)], DerivationError),
+        *guards(lambda key: _leaf(lambda g, x: g.act(x, "relu"), "sigmoid", key),
+                ("fn",), [("other",)], DerivationError),
+        Plant(lambda: _leaf(lambda g, x: g.step(x, "positive"), "round", "other"),
+              lambda: _leaf(lambda g, x: g.step(x, "positive"), "round", "fn"),
+              raises=DerivationError, core=True),
         *guards(_hand, (False,), [(True,)], DerivationError),
         *guards(_crop, (lambda c: c,), [
             (lambda c: replace(c, ix=replace(c.ix, hi=0)),),
