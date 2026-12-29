@@ -365,11 +365,11 @@ NORM = {
     "tensor_engine.defn.lipschitz:_Walk.refusal": Plant(lambda: _normaliser_refusal(2), lambda: _normaliser_refusal(1)),
     "tensor_engine.defn.lipschitz:numerator_rms": guards(_numerator, (True,), [(False,)]),
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
-        ({"kind": "frobenius"},), ({"constant_gain": math.nan},), ({"eps": -1.0},), ({"eps": math.inf},), ({"clamp": True},),
+        ({"kind": "frobenius"},), ({"constant_gain": math.nan},), ({"eps": -1.0},), ({"clamp": True},),
         ({"kind": "l2", "clamp": True, "default_eps": True},),
         ({"over": Reduction((Count(Mono(), "batch"),), (0,), rank=3)},),
         ({"over": Reduction((Graph().dim("width", width=1),), groups=0)},),
-        ({"size": 3, "groups": 2},)]),
+        ({"size": 3, "groups": 2},), ({"eps": math.inf},)], raises=(ValueError,) * 8 + (DerivationError,)),
     "tensor_engine.primitives.norm:_projection": guards(
         lambda channel: _norm_of(channel_axis=channel, gain=False), (2,), [(1,)]),
     "tensor_engine.primitives.norm:Norm.predict": guards(

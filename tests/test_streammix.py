@@ -223,6 +223,28 @@ def test_unrepresentable_schedule_refuses_before_checking_or_executing(eps):
         of(op).run(op, [torch.zeros(2, 2)], None, SimpleNamespace(numeric=lambda op, k: op.attrs[k]))
 
 
+@pytest.mark.parametrize("kind", ["layer", "rms"])
+def test_a_standalone_floor_must_survive_conversion_to_the_kernel_argument(kind):
+    from tensor_engine.onset import zero_at_init
+
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    op = g.norm(x, "normalized", gain=False, kind=kind, eps=Fraction(1, 3)).producer
+    row = torch.ones(1, 1, 1, dtype=torch.float64) if kind == "layer" else torch.zeros(1, 1, 1, dtype=torch.float64)
+    assert torch.equal(of(op).run(op, [row], None, None), torch.zeros_like(row))
+    op.attrs["eps"] = Fraction(1, 2**1100)
+    with pytest.raises(DerivationError, match="bad.*eps"):
+        g.norm(x, "bad", gain=False, kind=kind, eps=op.attrs["eps"])
+    with pytest.raises(DerivationError, match="normalized.*eps"):
+        if kind == "layer":
+            zero_at_init(g)
+        else:
+            of(op).divisor_nonzero(op, [True])
+    with pytest.raises(DerivationError, match="normalized.*eps"):
+        of(op).run(op, [row], None, None)
+
+
 def test_duplicate_affine_operand_refuses_at_the_owner():
     from tensor_engine.defn import fold
 

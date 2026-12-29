@@ -8,6 +8,7 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import core, rules
+from .._scalar import real_literal
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
                            LAYER_NORM_UNCORRELATED, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
@@ -87,7 +88,8 @@ def _eps(op, ctx=None) -> float:
     """The executed eps: the dtype's machine eps where it is the default (the traced dtype's without ``ctx``)."""
     if op.attrs.get("default_eps") and ctx is not None:
         return machine_epsilon(ctx)
-    return op.attrs["eps"]
+    eps = op.attrs["eps"]
+    return eps if callable(eps) else real_literal(eps, f"{op.output.name}.eps")
 
 
 def clamp_error(n: int, ms: float, floor: float) -> tuple[float, float]:
@@ -334,9 +336,9 @@ class Norm(Primitive):
         declared. ``channel_axis``: the executed axis of a one-channel-dim gain."""
         if kind not in KINDS:
             raise ValueError(f"unknown norm kind {kind!r}")
-        if not 0 <= eps < math.inf:
-            raise ValueError(f"norm {name}: eps {eps} is not finite and >= 0 (eps = 0 is the only exactly scale-free "
-                             "divisor)")
+        eps = real_literal(eps, f"{name}.eps")
+        if eps < 0:
+            raise ValueError(f"norm {name}: eps {eps} is negative (eps = 0 is the only exactly scale-free divisor)")
         if not math.isfinite(constant_gain):
             raise ValueError(f"{name}: normalisation requires a finite constant gain")
         if clamp and default_eps:
