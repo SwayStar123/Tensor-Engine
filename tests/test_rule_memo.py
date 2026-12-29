@@ -890,26 +890,41 @@ def test_a_scope_shares_entry_floors_and_sees_an_edit_between_readings():
 def test_resolving_assumptions_shares_terms_but_not_between_graphs(monkeypatch):
     """The attention branches share the embedding's term; only tied projections give a coherent score sum."""
     from tensor_engine.defn import rows
+    from tensor_engine.primitives import base
     from tests.tp_models import attention_graph
-    bound = []
-    certify = rows.certified
+    bound, facts = [], []
+    certify, upstream = rows.certified, base._upstream_fact
+
+    def walk(t, active, empty, read):
+        def counted(op, known):
+            facts.append((active, op))
+            return read(op, known)
+        return upstream(t, active, empty, counted)
 
     def watched(op, term):
         bound.append(op)
         return certify(op, term)
 
     monkeypatch.setattr(rows, "certified", watched)
+    monkeypatch.setattr(base, "_upstream_fact", walk)
     for tied in (False, True):
         graph = attention_graph(shared_qk=tied, scale_heads=False)
+        for t in (graph.tensors["scores"], graph.tensors["probs"]):
+            graph.return_inputs.append(graph.concat([t, t], t.dims, f"joined_{t.name}", along="positions",
+                                                    physical_axis=2))
         with solve._scoped({}):
             fresh = solve._fill_derived(graph, Assumptions())  # without structural sharing
         expected = ("head_dim",) if tied else ()
         for _ in range(2):  # a fresh standalone reading, even on the same graph
             bound.clear()
+            facts.clear()
             resolved = solve.resolve_assumptions(graph, Assumptions())
             assert resolved == fresh
             assert dict(resolved.init_coherent).get(graph.tensors["scores"], ()) == expected
-            assert bound.count(graph.tensors["embed"].producer) == 1
+            shared = graph.tensors["embed"].producer
+            assert bound.count(shared) == 1
+            assert facts.count((base._VISIBLE, shared)) == facts.count((base._PAIR_LAYOUT, shared)) == 1
+            assert len(set(facts)) == len(facts)
 
 
 def test_late_stream_product_keeps_the_executed_average_coherent():

@@ -200,3 +200,84 @@ def test_hazards_reach_a_folds_stream_and_a_maxs_first_winner():
     for out in (t.Fold((k,), x, t.co("relu", x), Mono.of(depth=1)), t.red("max", (k,), x, first=t.co("relu", x))):
         assert bounds.hazards(out) == (True, True)
     assert bounds.hazards(t.red("max", (k,), x)) == (False, False)
+
+
+def _broadcast_product(g, left, right, name):
+    """The right operand has the output's physical layout."""
+    result = g.mul(left, right, name)
+    result.layout = right.layout
+    return result
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_nested_broadcast_preserves_the_odd_factor(reverse):
+    """x appears once in u and twice in v. Their rebroadcast product is x³ a² b² c², not a square."""
+    from tensor_engine.defn import memo
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x, a, b, c = (g.input(name, d, encoding="dense") for name in "xabc")
+    values = {}
+    for leaf, axes in zip((x, a, b, c), ((1, 1, 1), (1, 1, 3), (1, 2, 3), (5, 2, 3)), strict=True):
+        leaf.layout = ("batch", *axes, d)
+        values[leaf] = torch.ones(1, *axes, 2)
+    values[x].neg_()
+    u = _broadcast_product(g, _broadcast_product(g, x, g.mul(a, a), "xa2"), b, "u")
+    v = _broadcast_product(g, g.mul(x, x), b, "v")
+    q = g.mul(v, u) if reverse else g.mul(u, v)
+    w = g.mul(_broadcast_product(g, q, c, "z"), c)
+    for op in g.ops:
+        values[op.output] = of(op).run(op, [values[t] for t in op.inputs], None, None)
+    assert torch.equal(values[w], -torch.ones_like(values[c]))
+    with memo.scope():
+        assert entry_floor(w) is None
+        assert scalar.powers(w.producer.inputs) == (True, False)
+
+
+def test_successive_and_joint_broadcast_match_the_same_leaf_coordinates():
+    """Expanding two singleton axes together or separately gives the same product."""
+    from tensor_engine import Assumptions
+    from tensor_engine.capture import Law, input_laws
+    from tensor_engine.exponents import ONE
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x, y, z = (g.input(name, d, encoding="dense") for name in "xyz")
+    x.layout, y.layout, z.layout = (("batch", 2, p, q, d) for p, q in ((1, 1), (1, 3), (4, 3)))
+    stages = g.mul(z, _broadcast_product(g, x, y, "xy"), "stages")
+    joint = g.mul(_broadcast_product(g, x, z, "xz"), y, "joint")
+    result = g.mul(stages, joint, "result")
+    assert entry_floor(result) == "nonnegative"
+    laws = input_laws(g, {n: ONE for n in g.tensors}, assumptions=Assumptions(capture_joint_law="independent"))
+    assert laws[result.name] is Law.MEAN
+
+
+def test_rebroadcast_outer_product_does_not_square_distinct_coordinates(monkeypatch):
+    """x[i] * x[j] can be negative, including after a further broadcast over batch and positions."""
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.primitives import PRIMITIVES
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    i, j = t.features((d, d))
+
+    class Outer(Primitive):
+        def defn(self, op):
+            return t.Defn(t.co("mul", t.Input((i,), 0), t.Input((j,), 1)))
+
+    monkeypatch.setitem(PRIMITIVES, "outer", Outer())
+    x = g.input("x", d, encoding="dense")
+    x.layout = (d,)
+    outer = Tensor("outer", (d, d), layout=(d, d))
+    outer.producer = Op("outer", (x, x), outer)
+    y = g.input("y", (d, d), encoding="dense")
+    y.layout = ("batch", 3, d, d)
+    broadcast = g.mul(outer, y)
+    broadcast.layout = y.layout
+    result = g.mul(broadcast, y)
+    values = torch.tensor([1., -1.])
+    matrix = interpret(of(outer.producer).defn(outer.producer), outer.producer, [values, values], None, None)
+    ones = torch.ones(2, 3, 2, 2)
+    assert (matrix * ones * ones).min() == -1
+    assert entry_floor(result) is None
+    assert entry_floor(outer) is None
