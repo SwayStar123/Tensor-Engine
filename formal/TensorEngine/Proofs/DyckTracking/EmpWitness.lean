@@ -297,4 +297,67 @@ private lemma one_envelope (W : Row 2 ≃L[ℝ] Row 2) :
       (mul_le_mul_of_nonneg_right h2 (norm_nonneg _)), fun _ =>
         ⟨(inv_anti₀ (inv_pos.mpr (jac_pos _)) h4).trans_eq (inv_inv _), h3⟩⟩
 
+private lemma no_pulls (a : Entries 2) (n : PosProfile Bool) (x : Row 2) :
+    pulls V (AllRoots.project V n 2) a x = 0 := by
+  ext j
+  have he : repeatUsage.partners j = ∅ := by
+    fin_cases j
+    · exact eq_empty_of_forall_notMem fun _ ht => Nat.not_lt_zero _ (repeatUsage.mem_partners.mp ht).1
+    · exact first_partners
+  simp [pulls, induced, he]
+
+private lemma dilation_predict (W : Row 2 ≃L[ℝ] Row 2) (c : ℝ) (hc : 0 < c)
+    (a : Entries 2) (n : PosProfile Bool) (x : Row 2) :
+    predicted V (AllRoots.project V n 2) (dilate W c hc) a x =
+      predicted V (AllRoots.project V n 2) W a x := by
+  simp only [predicted, forward, no_pulls, add_zero]
+  rw [show dilate W c hc x = c • W x from rfl, map_smul]
+  let u := AllRoots.project V n 2 (W x)
+  change (if 0 < c * u 1 then (1:ℝ) else 0) = if 0 < u 1 then 1 else 0
+  simp only [mul_pos_iff_of_pos_left hc]
+
+/-- At the threshold on the discarded copy, a nonzero covariance change
+produces a strictly negative score change in a supported direction. -/
+theorem relative_witness (i : Region V 7 (1:ℝ)) :
+    ∃ (A : ℝ) (_ : 0 < A) (t : Trial V 7 2 1 A (liftEquiv repeat_free (by decide)))
+      (d : Row 2), t.i = i ∧ AllRoots.project V i.val 2 d = d ∧
+        ∀ a : Entries 2, AllRoots.Fits V i.val a → t.gap a d < 0 := by
+  let W := liftEquiv repeat_free (by decide : 2 ≤ 7) i.val
+  obtain ⟨c, hc, hc1, hcov⟩ := dilate_close W
+  obtain ⟨A, hA⟩ := one_envelope (dilate W c hc)
+  let t : Trial V 7 2 1 A (liftEquiv repeat_free (by decide)) :=
+    ⟨i, dilate W c hc, 0, 1, ⟨one_pos, le_rfl⟩, hA, hcov,
+      ae_of_all _ (fun x => by rw [no_pulls, map_zero]), fun j r => by
+        have h0 : entry (0 : Entries 2) j r = 0 := by simp [entry]
+        rw [h0, abs_zero]
+        exact mul_nonneg hA.pos.le (linkBudget_nn _ _ _ _)⟩
+  let v : Row 2 := hatMat V i.val 2 1
+  have hd : dummy V i.val 2 v = 0 := by
+    ext j
+    fin_cases j
+    · simp [dummy, first_pivot]
+    · have he : v 1 ^ 2 = pivot V i.val 1 :=
+        cholAt_diag_sq repeat_free (by decide : 2 ≤ 7) (by decide : 1 < 2)
+      have hv := sq_eq_zero_iff.mp (he.trans (repeat_zero _))
+      simpa only [dummy, repeat_zero, ite_true, Pi.zero_apply] using! hv
+  refine ⟨A, hA.pos, t, W v, rfl, ?_, fun a ha => ?_⟩
+  · unfold W
+    rw [project_lift, lift_apply, hd, add_zero]
+  let μ := ∫ ξ, xAt V i.val 2 2 ξ * (v ⬝ᵥ ξ) ∂stdPi 2
+  have hμ : 0 < μ := by
+    have hh := cross_pos i.val
+    rw [integral_hat_xAt repeat_free (by decide : 2 ≤ 7) le_rfl (by decide : 2 < 7)
+      (by decide : 1 < 2) le_rfl] at hh
+    exact hh.trans_eq (integral_congr_ae (ae_of_all _ fun ξ => mul_comm _ _))
+  change responseAt V (AllRoots.project V i.val 2) (dilate W c hc) (a + (1:ℝ) • 0) (W v) -
+    (∫ x, xAt V i.val 2 2 x * (W.symm (W v) ⬝ᵥ x) ∂stdPi 2) < 0
+  rw [smul_zero, add_zero, W.symm_apply_apply, sub_neg]
+  refine lt_of_eq_of_lt (b := c⁻¹ * μ) ?_ (mul_lt_of_lt_one_left hμ (inv_lt_one_of_one_lt₀ hc1))
+  unfold μ responseAt
+  rw [← integral_const_mul]
+  refine integral_congr_ae ?_
+  filter_upwards [ha.predict repeat_free (by decide) i.val] with x hx
+  change predicted V (AllRoots.project V i.val 2) (dilate W c hc) a x * ((c⁻¹ • W.symm (W v)) ⬝ᵥ x) = _
+  rw [dilation_predict, W.symm_apply_apply, smul_dotProduct, smul_eq_mul, mul_left_comm, hx]
+
 end TensorEngine.DyckTracking.Empirical
