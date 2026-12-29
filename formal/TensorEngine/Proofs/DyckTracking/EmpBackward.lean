@@ -94,4 +94,43 @@ lemma pullback {m : Param p → Row k → ℝ} {s : Param p → ℝ} (hc : Chann
     | last => simp [append]
     | cast j => simpa [append] using huv j hj
 
+variable {m : ∀ j, Param p → Row j → ℝ} {sc : ℕ → Param p → ℝ}
+
+/-- The whole backward family is constructed before drawing the sample.
+The regularity and growth envelopes are common to every prefix. -/
+theorem backward (hc : ∀ j < k, Channel U (m j) (sc j)) (hf : Nice F)
+    (hr : ∀ z, inside z → Reads U a (fun u => F u (base p) z)) :
+    ∃ (G : ∀ j, Row j → Jet p) (A : ℝ) (q : ℕ), G k = F ∧ Chain U a k A q G ∧
+      ∀ j < k, ∀ z, inside z →
+        kernel (m j z) (sc j z) (fun u => G (j+1) u (base p) z) = fun u => G j u (base p) z := by
+  induction k with
+  | zero =>
+    exact ⟨Function.update (fun _ _ => 0) 0 F, 1, 0, Function.update_self _ _ _,
+      ⟨fun _ h => False.elim (Nat.not_lt_zero _ h), fun _ h => False.elim (Nat.not_lt_zero _ h)⟩,
+      fun _ h => False.elim (Nat.not_lt_zero _ h)⟩
+  | succ k ih =>
+    obtain ⟨H, hh, hr', he⟩ := pullback (hc k (Nat.lt_succ_self _)) hf hr
+    obtain ⟨G, B, r, hG, hchain, hback⟩ :=
+      ih (fun j hj => hc j (hj.trans (Nat.lt_succ_self _))) hh hr'
+    obtain ⟨A, q, ha⟩ := hf
+    let T := Function.update G (k+1) F
+    have htop : T (k+1) = F := Function.update_self _ _ _
+    have ht (i) (hi : i ≤ k) : T i = G i := Function.update_of_ne (by omega) _ _
+    refine ⟨T, max B A, max r q, htop, ⟨fun j hj => ?_, fun j hj => ?_⟩, fun j hj z hz => ?_⟩
+    · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
+      · rw [ht _ hj]
+        exact enlarge (hchain.regular _ hj) (le_max_left _ _) (le_max_left _ _)
+      · rw [htop]
+        exact enlarge ha (le_max_right _ _) (le_max_right _ _)
+    · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
+      · rw [ht _ hj]
+        exact hchain.reads _ hj
+      · rw [htop]
+        exact hr
+    · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
+      · rw [ht _ hj, ht _ hj.le]
+        exact hback _ hj z hz
+      · rw [htop, ht _ le_rfl, hG]
+        exact he z hz
+
 end TensorEngine.DyckTracking.Empirical
