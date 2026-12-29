@@ -3,6 +3,7 @@
    inputs' cotangents (`sweep_inv`, `input_vjp`) to their gradient rows, each complete before its op is swept (an op
    reads only earlier ops). -/
 import TensorEngine.Proofs.Core.NetsorTermBwd
+import TensorEngine.Proofs.Core.NetsorPack
 
 noncomputable section
 
@@ -689,7 +690,7 @@ theorem cls_ok {g : GOp} {t : Valued} (S : Setup c p y g t n D) {fw : List (Stri
     simp
 
 theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (hsh : sharedParam c = false)
-    (hD : widthDim c = some D) {F : Fwd} (hF : c.ops.zipIdx.foldlM (fwdOp (Entries.lookup p) c D) {} = .ok F)
+    (hD : widthAxis c = some D) {F : Fwd} (hF : c.ops.zipIdx.foldlM (fwdOp (Entries.lookup p) c D) {} = .ok F)
     {bw : List (String × Expr)} (hr : termRows F bw = p.rows) :
     (∀ k g, c.ops[k]? = some g → OpDone c p μ y W D F k g) ∧
       ∀ r o kk e, F.readout = some (r, o, kk, e) → RoOk c p F r o kk e := by
@@ -927,10 +928,9 @@ theorem yOf_ro {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g
   rw [hro] at hf
   obtain ⟨ho, hv⟩ := hf
   unfold yOf fixedAt
-  rw [labelWith_oneOf (by decide) ho]
   show t.v _ t.term.root _ = _
-  rw [hv _ (by simp), O.root]
-  simp
+  rw [hv _ (by simp [(oneOf_mem ho).2.1]), O.root]
+  simp [(oneOf_mem ho).2.1]
 
 /-- The readout's seed: the loss gradient at x*'s normalisation. -/
 theorem readout_binv {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g t cs) {o : Nat}
@@ -1230,14 +1230,14 @@ theorem coordWith_sub {ax : Nat → Option Ax} {r : Ax} (hr : r ≠ Ax.unit) {ls
 theorem addsLeaf_eval {t : Valued} {ax : Nat → Option Ax} (h : Valued.addsLeaf t ax = true) {env : Env ℝ}
     {yo bo : ℕ → ℝ} (hin : ∀ i xs, env.input i xs = yo (coordWith ax Ax.fixed (t.labelsOf t.term.root) xs))
     (hleaf : ∀ m xs, env.leaf m xs = bo (coordWith ax Ax.fixed (t.labelsOf m) xs)) (r : ℕ) :
-    t.eval env (fun l => if l = labelWith ax Ax.fixed (t.labelsOf t.term.root) then r else 0) = yo r + bo r := by
+    t.eval env (fun l => if ax l = some Ax.fixed then r else 0) = yo r + bo r := by
   unfold Valued.addsLeaf at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨hev, h⟩ := h
   have hroot := t.evaluable_root hev
   obtain ⟨hok, hlt, -⟩ := t.evaluable_node hev hroot
   set ls := t.labelsOf t.term.root
-  set c : Coord := fun l => if l = labelWith ax Ax.fixed ls then r else 0
+  set c : Coord := fun l => if ax l = some Ax.fixed then r else 0
   split at h
   · rename_i ls' a b hnd
     have hsub : ∀ x ∈ [a, b], ∀ l ∈ t.labelsOf x, l ∈ ls := by
@@ -1256,7 +1256,7 @@ theorem addsLeaf_eval {t : Valued} {ax : Nat → Option Ax} (h : Valued.addsLeaf
         t.v env x c = yo r ∧ t.v env z c = bo r := by
       intro x z hx hz hxi hxl hzl hzo
       obtain ⟨o, ho, hoz⟩ := Option.any_eq_true _ _ |>.1 hzo
-      have hco : c o = r := by simp [c, labelWith_oneOf (by decide) ho]
+      have hco : c o = r := by simp [c, (oneOf_mem ho).2.1]
       constructor
       · rw [t.v_fix hev env (hop x hx)]
         unfold Valued.step
@@ -1318,7 +1318,7 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (Strin
 
 /-- **The term compiler is sound**: what it accepts meets `CompileSound`. -/
 theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
-  obtain ⟨hwf, hnd, hsh, -, -, -, D, f, BW, hD, hp, hr, -, hk⟩ := compile_spec hc
+  obtain ⟨hwf, hnd, hsh, -, -, -, -, -, D, f, BW, hD, hp, hr, -, hk⟩ := compile_spec hc
   obtain ⟨hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
   rw [hro] at hk
   simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk
@@ -1355,8 +1355,8 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
       obtain ⟨hw, hv⟩ := hf
       rw [Prog.val_termRows hr (modelAt c p μ y n) W, if_neg (by decide), hfwe]
       show _ = t.v _ t.term.root _
-      rw [hv _ (by simp [outCoord, labelWith_oneOf (by decide) hw]), O.root]
-      simp [outCoord, labelWith_oneOf (by decide) hw]
+      rw [hv _ (by simp [outCoord, (oneOf_mem hw).2.1]), O.root]
+      simp [outCoord, (oneOf_mem hw).2.1]
     · rw [hnone] at hrow
       cases hrow
   · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hg
@@ -1410,6 +1410,259 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
   · rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
     exact bwd_fold hnd hdone hr hro hR hB u (by rw [← hanyB]; exact hu) i
 
+theorem OpDone.evaluable {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n : ℕ}
+    {W : Idx (p.matrices μ) n → ℝ} {D : String} {F : Fwd} {j : ℕ} {g : GOp} {t : Valued}
+    (done : OpDone c p μ y W D F j g) (ht : termOf g = some t) : t.evaluable := by
+  rcases done.2.2 with ⟨_, _, _, _, _, _, _, hb, -⟩ | ⟨t', _, ht', _, O, -⟩
+  · have ha := hb.1
+    rw [ht, Option.any_some] at ha
+    simp only [Valued.addsLeaf, Bool.and_eq_true] at ha
+    exact ha.1
+  · have heqt := Option.some.inj (ht'.symm.trans ht)
+    subst t'
+    exact O.setup.ev
+
+/-- At the solved point the network equations use exactly the model of the row limits. -/
+theorem modelAt_solved (c : Cert) (p : Prog) (μ : Model) (n : ℕ) :
+    modelAt c p μ (solved c) n = μ := by
+  simp [modelAt, Model.scaleκ, Model.rescale, gaugeGain]
+
+/-- A factorisation of a term's rows, with an inverse on the input, output and readout coordinates
+    queried by the network equations. These are index conditions only. -/
+structure Layout (c : Cert) (g : GOp) (t : Valued) (E : Env ℝ) where
+  actual : Env ℝ
+  pack : Coord → Coord
+  expand : Coord → Coord
+  digits : Relayout t E actual pack
+  output : ∀ i, pack (expand (outCoord c g t i)) = outCoord c g t i
+  readout : ∀ r, pack (expand (fixedAt c g t r)) = fixedAt c g t r
+
+/-- Ordered feature coordinates in the actual tensor, without the canonical unit slots
+    of the selected example and position. -/
+def Layout.features {c : Cert} {g : GOp} {t : Valued} {E : Env ℝ} (A : Layout c g t E)
+    (ls : List ℕ) (i : ℕ) : List ℕ :=
+  (ls.filter fun l => (Term.labelOf t.term l).sort == .feature).map (A.expand (outCoord c g t i))
+
+/-- The declarations realised at multiple m. A zero base is not a number: only a single
+    common symbolic width can be left free, in which case m is that width. -/
+structure Declared {c : Cert} {g : GOp} {t : Valued} {E : Env ℝ} (A : Layout c g t E)
+    (m : ℕ) (dim : String → ℕ) (wire : String → ℕ → List ℕ) : Prop where
+  growing : ∀ l < t.term.labels.size, axAt c g t l = some .width →
+    let lab := Term.labelOf t.term l
+    ∃ d, lab.extent = .dim d ∧
+      (Packing.total c).symbol = (if lab.base == 0 then some d else none) ∧
+      dim d = lab.base.max 1 ∧ A.actual.ext l = dim d * m ∧ 0 < A.actual.ext l
+  digit : ∀ l < t.term.labels.size,
+    roles c g ((widthAxis c).getD "") t l = some .fixed → axAt c g t l = some .unit →
+    let lab := Term.labelOf t.term l
+    0 < lab.base ∧ A.actual.ext l = lab.base ∧ ∀ d, lab.extent = .dim d → dim d = lab.base
+  bound : ∀ i < (Packing.total c).base * m, ∀ l, axAt c g t l = some .unit ∨ axAt c g t l = some .width →
+    A.expand (outCoord c g t i) l < A.actual.ext l
+  count : ∀ j < t.term.nodes.size, ∀ w, oneOf (axAt c g t) .width (t.labelsOf j) = some w →
+    Valued.count A.actual.ext (t.labelsOf j) = (Packing.total c).base * m
+  output : ∀ i, A.features (t.labelsOf t.term.root) i = wire g.out i
+  input : ∀ j < t.term.nodes.size, ∀ k ls u, t.nd j = .input k ls → g.ins[k]? = some u →
+    ∀ i, A.features ls i = wire u i
+
+namespace Packing
+
+def dimAt (S : String → List Cell) (d : String) := ((S ("d" ++ d)).headD default).base
+
+def wireAt (S : String → List Cell) (u : String) (i : ℕ) :=
+  (S ("o" ++ u)).map fun cell => cell.index.eval i
+
+theorem assigned {c : Cert} {g : GOp} {t : Valued} {E : Env ℝ} {m : ℕ} (hm : 0 < m)
+    (he : t.evaluable)
+    (unit : ∀ l, axAt c g t l = some .unit → E.ext l = 1)
+    (width : ∀ l, axAt c g t l = some .width → E.ext l = (total c).base * m)
+    {v : Table} {S : String → List Cell} (ok : Checked g (spec c (total c) g t) v S) :
+    ∃ A : Layout c g t E, Declared A m (dimAt S) (wireAt S) := by
+  let a := spec c (total c) g t
+  have valid : ∀ l, a.ax l ≠ none → l < a.t.term.labels.size := by
+    intro l hl
+    by_contra hn
+    simp [a, spec, axOf, axes, Array.getD_eq_getD_getElem?, show ¬l < t.term.labels.size from hn] at hl
+  have pair : ∀ f w, a.digit f → a.mate f = some w → paired a.t f w := by
+    intro f w hf hw
+    simp only [Spec.digit, Bool.and_eq_true, beq_iff_eq] at hf
+    obtain ⟨w', hw', hp⟩ := packed_witness (t := t) (raw := a.raw) hf.1 hf.2
+    have hm' : a.mate f = some w' := hw'
+    obtain rfl := Option.some.inj (hm'.symm.trans hw)
+    exact hp
+  obtain ⟨R⟩ := realise (a := a) (E := E) (m := m) he unit width valid pair ok.run
+  let A : Layout c g t E := ⟨R.actual, R.pack, R.expand, R.digits,
+    fun i => R.inverse _ fun l hl => by
+      change axAt c g t l = some .unit at hl
+      simp [outCoord, hl],
+    fun r => R.inverse _ fun l hl => by
+      change axAt c g t l = some .unit at hl
+      simp [fixedAt, hl]⟩
+  have coord_eq : ∀ u ls, shape t v ls = S ("o" ++ u) → ∀ i, A.features ls i = wireAt S u i := by
+    intro u ls hl i
+    rw [wireAt, ← hl, Layout.features, shape, List.map_map]
+    exact List.map_congr_left fun l _ => R.selector i l
+  refine ⟨A, fun l hl hw => ?_, fun l hl hf hu => ?_, R.bound, fun j hj w hw => ?_, coord_eq _ _ ok.output,
+    fun j hj _ _ _ hi hk => coord_eq _ _ (ok.input hj hi hk)⟩
+  · obtain ⟨d, hd, hs, hb, hv⟩ := ok.size_width hl hw
+    have hm' : dimAt S d = (v.getD l default).base := by rw [dimAt, hv]; rfl
+    have ha : A.actual.ext l = (v.getD l default).base * m := R.width l hw
+    refine ⟨d, hd, hs, hm'.trans hb, by rw [hm', ha], ?_⟩
+    rw [ha, hb]
+    exact Nat.mul_pos (Nat.lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_right _ _)) hm
+  · have digit : a.digit l = true := by
+      rw [Spec.digit, Bool.and_eq_true, beq_iff_eq, beq_iff_eq]
+      exact ⟨hf, hu⟩
+    obtain ⟨hp, hb, hv⟩ := ok.size_digit hl digit
+    refine ⟨hp, (R.unit l hu).trans hb, fun d hd => ?_⟩
+    rw [dimAt, hv d hd]
+    exact hb
+  · obtain ⟨hl, hw', hrest⟩ := oneOf_mem hw
+    rw [A.digits.count hj]
+    exact count_row E.ext (t.evaluable_node he hj).2.2 hl (width _ hw') fun l h hne =>
+      unit l (Classical.byContradiction fun hu => hne (hrest l h hu))
+
+end Packing
+
+section Network
+
+variable (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
+  (L : ∀ g t, Layout c g t (envOf c p μ y W g t))
+
+/-- The op VJP on the split tensors. Each op reads the same program draw and its inputs and
+    upstream cotangent in the common row coordinates, pulled back to its own label order. -/
+def layoutVjp (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g with
+  | none => 0
+  | some t =>
+    let A := L g t
+    let z := A.expand (outCoord c g t i)
+    (((List.range g.ins.length).filter (g.ins[·]? == some u)).map fun j =>
+      t.vjpInput A.actual (dyOf c p μ y W g t ρ ∘ A.pack) j ((inLabels t j).map z)).sum
+
+theorem layoutVjp_eq (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) :
+    layoutVjp c p μ y W L g u ρ i = vjpOf c p μ y W g u ρ i := by
+  unfold layoutVjp vjpOf
+  cases ht : termOf g with
+  | none => rfl
+  | some t =>
+    simp only
+    congr 1
+    refine List.map_congr_left fun j _ => ?_
+    rw [(L g t).digits.equations.2, (L g t).output]
+    rfl
+
+def LayoutEquations : Prop :=
+    (∀ g ∈ c.ops, ∀ i : Fin n, (p.rows.any fun r => r.tensor == g.out && !r.backward) = true →
+      ∃ t, termOf g = some t ∧ p.val p.zeroVec (modelAt c p μ y n) W g.out false i =
+        t.eval (L g t).actual ((L g t).expand (outCoord c g t i))) ∧
+    ∃ g₀ q₀, readoutOf c g₀ q₀ ∧
+      (∃ t u, termOf g₀ = some t ∧ g₀.ins = [u] ∧ ∀ r : Fin μ.dOut,
+        t.eval (L g₀ t).actual ((L g₀ t).expand (fixedAt c g₀ t r)) =
+          p.readoutAt p.zeroVec (modelAt c p μ y n) W (p.weight c (modelAt c p μ y n) n g₀ q₀) u r) ∧
+      ∀ u, (p.rows.any fun r => r.tensor == u && r.backward) = true → ∀ i : Fin n,
+        p.val p.zeroVec (modelAt c p μ y n) W u true i = ((c.ops.filter (·.ins.contains u)).map fun g =>
+          layoutVjp c p μ y W L g u (gaugeAt c g₀ q₀) i).sum
+
+variable {c p}
+
+theorem layout_equations (hc : compile c = .ok p) (hn : 0 < n) :
+    LayoutEquations c p μ y W L := by
+  obtain ⟨hf, g₀, q₀, hr, -, -, -, -, ⟨t, u, ht, hu, hy, -⟩, hb⟩ := compile_sound hc μ y n hn W
+  refine ⟨fun g hg i hi => ?_, g₀, q₀, hr, ⟨t, u, ht, hu, fun r => ?_⟩, fun v hv i => ?_⟩
+  · obtain ⟨a, ha, heq⟩ := hf g hg i hi
+    refine ⟨a, ha, ?_⟩
+    rw [(L g a).digits.equations.1, (L g a).output, heq]
+  · rw [(L g₀ t).digits.equations.1, (L g₀ t).readout]
+    exact hy r
+  · simp only [layoutVjp_eq]
+    exact hb v hv i
+
+/-- For every actual read, the two ends of the edge agree in their respective layouts. -/
+theorem compile_edge (hc : compile c = .ok p) (hn : 0 < n) {src g : GOp} (hs : src ∈ c.ops)
+    (hr : (p.rows.any fun r => r.tensor == src.out && !r.backward) = true)
+    {t : Valued} (ht : termOf g = some t) (hg : g ∈ c.ops) {m k : ℕ} {ls : List ℕ}
+    (hm : m < t.term.nodes.size) (hi : t.nd m = .input k ls) (hk : g.ins[k]? = some src.out)
+    {w : ℕ} (hw : oneOf (axAt c g t) .width ls = some w) (i : Fin n) :
+    ∃ a, termOf src = some a ∧
+      (L g t).actual.input k (ls.map ((L g t).expand (outCoord c g t i))) =
+      a.eval (L src a).actual ((L src a).expand (outCoord c src a i)) := by
+  obtain ⟨a, ha, heq⟩ := (layout_equations μ y W L hc hn).1 src hs i hr
+  refine ⟨a, ha, ?_⟩
+  have hp : produced c src.out = true := List.any_eq_true.mpr ⟨src, hs, by simp⟩
+  have hev : t.evaluable := by
+    obtain ⟨hwf, hnd, hsh, -, -, -, -, -, D, F, BW, hD, hpass, hr, -⟩ := compile_spec hc
+    obtain ⟨hF, -⟩ := passes_ok hpass
+    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hg
+    have done := (fwd_fold (μ := μ) (y := y) (W := W) hn (Prog.wf_sound hwf) hnd hsh hD hF hr).1 j g hj
+    exact done.evaluable ht
+  rw [← heq, (L g t).digits.input hm hi, (L g t).output]
+  simp only [envOf, outCoord, hk, hp, ite_true, inLabels_eq hev hm hi, coordWith_map (by decide) hw,
+    (oneOf_mem hw).2.1, coord, dite_eq_left i.2]
+
+end Network
+
+def AlignedReads (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
+    (L : ∀ g t, Layout c g t (envOf c p μ y W g t)) : Prop :=
+  ∀ src ∈ c.ops, (p.rows.any fun r => r.tensor == src.out && !r.backward) = true →
+    ∀ g ∈ c.ops, ∀ t, termOf g = some t → ∀ j < t.term.nodes.size, ∀ k ls,
+      t.nd j = .input k ls → g.ins[k]? = some src.out →
+      ∀ w, oneOf (axAt c g t) .width ls = some w → ∀ i : Fin n,
+        ∃ a, termOf src = some a ∧
+          (L g t).features ls i = (L src a).features (a.labelsOf a.term.root) i ∧
+          (L g t).actual.input k (ls.map ((L g t).expand (outCoord c g t i))) =
+            a.eval (L src a).actual ((L src a).expand (outCoord c src a i))
+
+/-- The compiler supplies a simultaneous family of physical layouts, not a hypothesis
+    about a putative family. At every multiple of the common width the shipped row
+    equations, readout and sum of input VJPs hold with the declared extents and indices. -/
+theorem compile_layout {c : Cert} {p : Prog} (hc : compile c = .ok p) (μ : Model) (y : ℕ → ℝ)
+    (m : ℕ) (hm : 0 < m) (W : Idx (p.matrices μ) ((Packing.total c).base * m) → ℝ) :
+    0 < (Packing.total c).base ∧
+    ∃ (L : ∀ g t, Layout c g t (envOf c p μ y W g t)) (dim : String → ℕ) (wire : String → ℕ → List ℕ),
+      (∀ g ∈ c.ops, ∀ t, termOf g = some t → Declared (L g t) m dim wire) ∧
+      LayoutEquations c p μ y W L ∧ AlignedReads c p μ y W L := by
+  obtain ⟨hwf, hnd, hsh, -, -, -, hpack, -, D, F, BW, hD, hpass, hr, -⟩ := compile_spec hc
+  obtain ⟨hb, S, hs⟩ := Packing.checked hpack
+  have hn := Nat.mul_pos hb hm
+  obtain ⟨hF, -⟩ := passes_ok hpass
+  have done := (fwd_fold (μ := μ) (y := y) (W := W) hn (Prog.wf_sound hwf) hnd hsh hD hF hr).1
+  have all : ∀ g t, ∃ A : Layout c g t (envOf c p μ y W g t), g ∈ c.ops → termOf g = some t →
+      Declared A m (Packing.dimAt S) (Packing.wireAt S) := by
+    classical
+    intro g t
+    by_cases h : g ∈ c.ops ∧ termOf g = some t
+    · obtain ⟨v, hv⟩ := hs g h.1 t h.2
+      obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp h.1
+      obtain ⟨A, ha⟩ := Packing.assigned hm ((done j g hj).evaluable h.2)
+        (fun _ => envOf_ext_unit c p μ y W g t) (fun _ => envOf_ext_width c p μ y W g t) hv
+      exact ⟨A, fun _ _ => ha⟩
+    exact ⟨⟨_, id, id, .refl, fun _ => rfl, fun _ => rfl⟩,
+      fun hg ht => False.elim (h ⟨hg, ht⟩)⟩
+  choose L hL using all
+  refine ⟨hb, L, _, _, fun g hg t ht => hL g t hg ht, layout_equations μ y W L hc hn, ?_⟩
+  intro src hs hr g hg t ht j hj k ls hi hk w hw i
+  obtain ⟨a, ha, he⟩ := compile_edge μ y W L hc hn hs hr ht hg hj hi hk hw i
+  exact ⟨a, ha, ((hL g t hg ht).input j hj k ls _ hi hk i).trans ((hL src a hs ha).output i).symm, he⟩
+
+
+/-- Even before the whole-program check, a unit role requires a known, fixed size. -/
+theorem axOf_unit {c : Cert} {g : GOp} {D : String} {t : Valued} {l : Nat}
+    (h : axOf c g D t l = some .unit) :
+    ∃ e, (labelSizes g t).getD l none = some e ∧ Structure.rate c.weights e = 0 := by
+  apply Option.map_eq_some_iff.mp
+  by_contra hn
+  let raw := roles c g D t
+  have hr : raw l ≠ some .unit ∧ raw l ≠ some .fixed := by
+    dsimp only [raw, roles]
+    split <;> (try split_ifs) <;> simp_all
+    obtain ⟨⟨e, he, hr⟩, _⟩ := ‹(∃ _, _ ∧ _) ∧ _›
+    exact hn e he hr
+  change (axes t raw).read l = some .unit at h
+  simp only [axes, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_range] at h
+  split at h
+  · simp [packedAxis, hr.2] at h
+    split at h <;> simp_all
+  · contradiction
+
 /-- The same label roles as `envOf`: only width grows, at rate one. Constancy of a size
     does not identify its base extent with one. The term semantics selects one example and position. -/
 def FixedSizes (c : Cert) : Prop :=
@@ -1421,7 +1674,7 @@ def FixedSizes (c : Cert) : Prop :=
     (∀ s ∈ packedSizes g t, ∃ extent, s.2.1 = some extent ∧ s.2.2 = some extent) ∧
     ∃ op, Protocol.opInfo g.fields = .ok op ∧
       (∀ s ∈ replayCounts op, along c s.2 = some 0) ∧
-      ∀ s ∈ replayShapes c ((widthDim c).getD "") g t op,
+      ∀ s ∈ replayShapes c ((widthAxis c).getD "") g t op,
         ∃ r, s.2.2 = some r ∧ along c s.2.1 = some r
 
 private theorem packFault_none {name : String} {a b : Option PackSize} :
@@ -1433,7 +1686,7 @@ private theorem sizeFault_none {name : String} {r : Option Rat} {q : Rat} :
   cases r <;> simp [sizeFault]
 
 /-- The structural size check is independent of the other compilation gates. -/
-theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthDim c).getD "") = none) : FixedSizes c := by
+theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthAxis c).getD "") = none) : FixedSizes c := by
   simp only [widthOnly, Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
     List.findSome?_eq_none_iff, sizeFault_none, Option.map_eq_some_iff] at h
   obtain ⟨loops, counts, ops⟩ := h
@@ -1467,7 +1720,7 @@ theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthDim c).getD "") = non
 
 /-- The checked forward and backward pass equations hold with all non-width sizes fixed on the solve ray. -/
 theorem compile_width {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p ∧ FixedSizes c := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
   exact ⟨compile_sound hc, widthOnly_sound h⟩
 
 /-- Reading the same bound label in the pass environments at two widths: a rate-zero label
@@ -1487,6 +1740,7 @@ theorem compile_ext {c : Cert} {p : Prog} (hc : compile c = .ok p)
   | none => simp [envOf, hax]
   | some a => cases a <;> simp [envOf, hax]
 
+#print axioms axOf_unit
 #print axioms compile_ext
 #print axioms widthOnly_sound
 #print axioms compile_width

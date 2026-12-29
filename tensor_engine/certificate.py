@@ -27,7 +27,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from . import core, measurable, overlap, primitives, rule_memo, rules, solve
-from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
+from .assumptions import GAUSSIAN_INIT_DRAWS, Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import reads, term
 from .defn.memo import term_for
@@ -123,6 +123,19 @@ def _law(op, zero_params: frozenset[str]) -> str:
     if primitives.of(op).constant_param(op):
         return "const"
     return "gaussian" if sign_symmetric_draw(op) else "undrawn"
+
+
+def _const_start(p) -> str:
+    """Declared constant per unit scale (`primitives.base.start_value`): unit by default, otherwise the exact
+    traced value. Keep zero; the core checks it. An unrepresentable or missing value has no rational token."""
+    if p.init_law is None:
+        return "1"
+    if p.init_law != "const":
+        return "-"
+    try:
+        return str(Fraction(p.init_constant))
+    except (TypeError, ValueError, OverflowError):
+        return "-"
 
 
 def _loss_law(graph, op) -> tuple[str, str]:
@@ -354,6 +367,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     for i, op in enumerate(graph.ops):
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         reads = rules.operands(op)[len(op.inputs):]
+        law = _law(op, zero_params)
         head = {"reads": ";".join(token(t.name) for t in reads) or "-",
                 "factor": factor, "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
@@ -369,7 +383,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                         live="1" if op.output.name in live_uses else "0")),
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "law": _law(op, zero_params),
+                "law": law, **({"constStart": _const_start(op.param)} if law == "const" else {}),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
                 "ord": str(rank[id(op)]),
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",
@@ -550,7 +564,9 @@ def _decisions(d, lexes):
 
 
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
-    """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
+    """A certificate per final solve (`solver_certificates.capture`). The Gaussian substitution
+    is scoped to compiled matrix programs. The returned derivation lists the union of the
+    premises; each block states only what is offered on its own solve."""
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
@@ -564,6 +580,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
         ops = {id(op): i for i, op in enumerate(graph.ops)}
         out = []
+        program_law = False
         for k, lex in enumerate(lexes):
             build = log.builds[id(lex.rows)]
             cert = sc.certify(lex, f"solve{k}")
@@ -601,7 +618,16 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
                             for alternatives in cert.disjunctions]
             step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
             text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
-            out.append(Emitted(text, list(lex.variables), bound, solution))
+            block = Emitted(text, list(lex.variables), bound, solution)
+            if core.available():
+                # Ask about the exact bound block, including the proposed premise, not a shape proxy.
+                proposed = f"{text}\nstated {token(GAUSSIAN_INIT_DRAWS.name)}"
+                if core.ask("netsor-draws\n" + proposed) == "1":
+                    block = rebound(block, proposed.split("\n"))
+                    program_law = True
+            out.append(block)
+    if program_law:
+        derivation = replace(derivation, stated=(*derivation.stated, GAUSSIAN_INIT_DRAWS))
     return derivation, redual(out)
 
 

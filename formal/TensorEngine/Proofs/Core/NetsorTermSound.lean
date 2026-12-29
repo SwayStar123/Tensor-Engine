@@ -23,7 +23,7 @@ variable (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx
 def modelAt (n : ℕ) : Model := μ.scaleκ (gaugeGain c p y n)
 
 /-- Op `g`'s term labels' roles at the program's width. -/
-def axAt (g : GOp) (t : Valued) : Nat → Option Ax := axOf c g ((widthDim c).getD "") t
+def axAt (g : GOp) (t : Valued) : Nat → Option Ax := axOf c g ((widthAxis c).getD "") t
 
 /-- The first label of `ls` with role `r` (0 if none). -/
 def labelWith (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Nat := (ls.find? (ax · == some r)).getD 0
@@ -90,13 +90,13 @@ def envOf (g : GOp) (t : Valued) : Env ℝ where
     | _ => 0        -- a literal is no environment leaf; `Ctx.node` refuses a buffer ("a buffer leaf")
   draw _ _ := 0     -- `Ctx.node` refuses a draw node ("a node outside the program")
 
-/-- Op `g`'s output coordinate `i`: its root's width label at `i`, the rest at 0. -/
+/-- Put every width label at `i`, all other labels at zero. The root reads only its own labels. -/
 def outCoord (g : GOp) (t : Valued) (i : ℕ) : Coord :=
-  fun l => if l = labelWith (axAt c g t) Ax.width (t.labelsOf t.term.root) then i else 0
+  fun l => if axAt c g t l = some Ax.width then i else 0
 
-/-- Op `g`'s output coordinate `r` over its root's fixed label, the rest at 0. -/
+/-- Put every readout-role label at `r`, all other labels at zero. An absent role moves no label. -/
 def fixedAt (g : GOp) (t : Valued) (r : ℕ) : Coord :=
-  fun l => if l = labelWith (axAt c g t) Ax.fixed (t.labelsOf t.term.root) then r else 0
+  fun l => if axAt c g t l = some Ax.fixed then r else 0
 
 /-- The readout op's outputs: its term's value at each readout coordinate. -/
 def yOf (g : GOp) (t : Valued) (r : Fin μ.dOut) : ℝ := t.eval (envOf c p μ y W g t) (fixedAt c g t r)
@@ -137,11 +137,11 @@ def CompileSound : Prop :=
         p.val p.zeroVec (modelAt c p μ y n) W g.out false i = t.eval (envOf c p μ y W g t) (outCoord c g t i)) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ gauge c g₀ q₀ = .ok readoutGauge ∧ (∀ g ∈ c.ops, Guarded g) ∧
       (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨
-        ZeroBias c p ((widthDim c).getD "") g g₀) ∧
-      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias c p ((widthDim c).getD "") g g₀) ∧
+        ZeroBias c p ((widthAxis c).getD "") g g₀) ∧
+      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias c p ((widthAxis c).getD "") g g₀) ∧
       (∃ t₀ u₀, termOf g₀ = some t₀ ∧ g₀.ins = [u₀] ∧ (∀ r, yOf c p μ y W g₀ t₀ r =
         p.readoutAt p.zeroVec (modelAt c p μ y n) W (p.weight c (modelAt c p μ y n) n g₀ q₀) u₀ r) ∧
-        ∀ g ∈ c.ops, ZeroBias c p ((widthDim c).getD "") g g₀ → g.loss = true →
+        ∀ g ∈ c.ops, ZeroBias c p ((widthAxis c).getD "") g g₀ → g.loss = true →
           ∃ t, termOf g = some t ∧ ∀ r : Fin μ.dOut, t.eval (biasEnv c p μ y W g t (yOf c p μ y W g₀ t₀))
             (fixedAt c g t r) = yOf c p μ y W g₀ t₀ r + p.biasAt (modelAt c p μ y n) W r) ∧
       ∀ u, (p.rows.any fun r => r.tensor == u && r.backward) = true → ∀ i : Fin n,

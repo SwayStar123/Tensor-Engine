@@ -7,7 +7,8 @@
    keeps carries none. The passes run twice: once adding the program's entries as they are met (`Entries.build`), then
    reading them from the built program alone (`Entries.lookup`), which the proofs read; the program's shape checks
    (`Prog.shaped`, `Prog.steps`) follow. Trusted op fields besides the term: `law` (a parameter's start: `zero`,
-   `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `vd` (each term label's size), and `lossLaw`,
+   `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `constStart` (the declared constant per unit
+   scale for `const`), `vd` (each term label's size), and `lossLaw`,
    `lossDim` (`lossLaw`). Proofs: `Proofs/Core/NetsorProg.lean`, `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
 import TensorEngine.Core.NetsorIntern
 
@@ -148,27 +149,78 @@ inductive Ax
 deriving DecidableEq, Repr
 
 /-- Select a candidate width from rate-one feature dimensions. Only `widthOnly` checks the other sizes. -/
-def widthDim (c : Cert) : Option String :=
+def widthAxis (c : Cert) : Option String :=
   c.ops.findSome? fun g => (termOf g).bind fun t =>
     let sizes := labelSizes g t
     (List.range t.term.labels.size).findSome? fun l =>
       let lab := labelOf t.term l
       match lab.sort, lab.extent, sizes.getD l none with
-      | .feature, .dim d, some e => if Structure.rate c.weights e == 1 then some d else none
+      | .feature, .dim _, some e => if Structure.rate c.weights e == 1 then some c.axis else none
       | _, _, _ => none
 
-/-- Roles in the one-example, one-position semantics. Only a feature of dimension `D` at rate one is width. -/
--- Bind the parsed array once when constructing the role function, not once per label lookup.
-@[macro_inline] def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) : Nat → Option Ax :=
+/-- Each box carries both digits of a packed coordinate or neither. -/
+def boxes (t : Valued) : List ((Nat × Bool) × List Nat) :=
+  (List.range t.term.nodes.size).flatMap fun m =>
+    ((m, false), t.labelsOf m) :: match t.nd m with
+      | .red _ over .. => [((m, true), over)]
+      | _ => []
+
+abbrev Incidence := List (Nat × Bool)
+
+/-- Index the occurrences of all labels in one pass, including the reduction boxes. -/
+def occurrences (t : Valued) : Array Incidence :=
+  (boxes t).foldl (fun tab b => b.2.foldl (fun a l => a.modify l (b.1 :: ·)) tab)
+    (Array.replicate t.term.labels.size [])
+
+def packable (t : Valued) : Bool :=
+  (List.range t.term.nodes.size).all fun m => match t.nd m with
+    | .input .. | .leaf .. | .co .. | .ein .. | .stop .. => true
+    | .red .. => t.val m != .how .max
+    | _ => false
+
+/-- Look up a width with the same incidence. Hash collisions do not imply equality. -/
+def companions (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) :
+    Prepared (Nat → Option Nat) :=
+  let n := t.term.labels.size + 1
+  let slot := fun l => (hash (uses.getD l [])).toNat % n
+  let tab := (Array.range t.term.labels.size).foldl (fun a w =>
+    if raw w == some .width then a.modify (slot w) (w :: ·) else a) (Array.replicate n [])
+  ⟨fun l => (tab.getD (slot l) []).find? fun w => uses[w]? == uses[l]?⟩
+
+/-- Fixed digits packed with a width have canonical extent one: the growing digit carries the
+    entire product. `Split` transports values and cotangents to arbitrary factorisations. -/
+def packedAxis (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) (mate : Nat → Option Nat)
+    (enabled : Bool) (l : Nat) : Option Ax :=
+  if raw l == some .fixed && enabled && (mate l).any fun w =>
+      raw w == some .width && uses[w]?.isSome && uses[w]? == uses[l]? then some .unit
+  else match (labelOf t.term l).extent with
+    | .lit _ => if raw l == some .fixed then none else raw l
+    | _ => raw l
+
+/-- The selected axis can have several rate-one features. Their actual base sizes
+    and factorisations are checked together by `Packing.fault`. -/
+@[macro_inline] def roles (c : Cert) (g : GOp) (D : String) (t : Valued) : Nat → Option Ax :=
   let sizes := labelSizes g t
   fun l =>
     let lab := labelOf t.term l
     let r := (sizes.getD l none).map (Structure.rate c.weights)
     match lab.sort, lab.extent with
     | .batch, _ | .position, _ => if r = some 0 then some .unit else none
-    | .feature, .dim d =>
-      if r = some 0 then some .fixed else if d = D ∧ r = some 1 then some .width else none
+    | .feature, .lit k =>
+      if r = some 0 ∧ k > 0 ∧ k.toNat = lab.base then some .fixed else none
+    | .feature, .dim _ =>
+      if r = some 0 then some .fixed else if D = c.axis ∧ r = some 1 then some .width else none
     | _, _ => none
+
+def axes (t : Valued) (raw : Nat → Option Ax) : Prepared (Nat → Option Ax) :=
+  let uses := occurrences t
+  let table := (Array.range t.term.labels.size).map
+    (packedAxis t raw uses (companions t raw uses).read (packable t))
+  ⟨fun l => table.getD l none⟩
+
+@[macro_inline] def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) : Nat → Option Ax :=
+  let raw := roles c g D t
+  (axes t raw).read
 
 /-- All optional exponent fields of `OpInfo` except the shape product `over` below.
     In the rule protocol `_` means no declaration, not an unknown count as in `vd`. -/
@@ -184,12 +236,12 @@ def replayCounts (op : OpInfo) : List (String × Exp) :=
 
 /-- A shape can grow only by its factors that are the program width. Check every
     binding before summing rates; opposite rates on distinct factors cannot cancel. -/
-def shapeRate (c : Cert) (width : Option String) (shape : String) : Option Rat := do
+def shapeRate (c : Cert) (width : List String) (shape : String) : Option Rat := do
   if shape == "-" then return 0
   (shape.splitOn ";").foldlM (fun r s => do
     let (d, e) ← boundSize s
     let q := Structure.rate c.weights e
-    guard (q == 0 || q == 1 && d.isSome && d == width)
+    guard (q == 0 || q == 1 && d.any width.contains)
     return r + q) 0
 
 /-- Projected tensor and parameter sizes and reduction domain, paired with the rates of
@@ -197,14 +249,16 @@ def shapeRate (c : Cert) (width : Option String) (shape : String) : Option Rat :
 def replayShapes (c : Cert) (D : String) (g : GOp) (t : Valued) (op : OpInfo) :
     List (String × Exp × Option Rat) :=
   let ax := axOf c g D t
-  let w := fun l => ax l == some .width
-  let width := if (List.range t.term.labels.size).any w then (Protocol.pctDecode D).toOption else none
-  let reduces := t.term.nodes.any fun n => match n with
-    | .red _ over .. => over.any w
-    | _ => false
+  let widthDim := fun l => match ax l, (labelOf t.term l).extent with
+    | some .width, .dim d => (Protocol.pctDecode d).toOption
+    | _, _ => none
+  let width := (List.range t.term.labels.size).filterMap widthDim
+  let reduced := t.term.nodes.toList.flatMap fun n => match n with
+    | .red _ over .. => over.filterMap widthDim
+    | _ => []
   let shapes := (Protocol.str g.fields "vs" "_").splitOn "|" |>.toArray
   let fields := [("fan-in", op.paramFanIn, width), ("fan-out", op.paramFanOut, width),
-    ("output", op.outputSize, width), ("over", op.over.getD [], if reduces then width else none)] ++
+    ("output", op.outputSize, width), ("over", op.over.getD [], reduced)] ++
     op.inputSizes.mapIdx (fun i e => (s!"input {i}", e, width)) ++
     op.inFeatures.mapIdx (fun i e => (s!"input feature {i}", e.getD [], width))
   fields.mapIdx fun i (name, e, dim) => (name, e, shapes[i]?.bind (shapeRate c dim))
@@ -424,16 +478,34 @@ def leafParam (ls : List Nat) : m Cls := do
       return ← liftE (C.shaped ls w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out false)))
         (← liftE (sigma C.c C.g q)))
     throw s!"{C.g.out}: {q}'s init law {law} is outside the program"
-  if ls.any (C.ax · == Option.none) then throw s!"{C.g.out}: {q} is not square"
+  if ls.any (C.ax · == Option.none) then throw s!"{C.g.out}: {q} has a feature size neither fixed nor the program width"
   pure .param
+
+/-- The operand supplies all contracted coordinates. -/
+def joined (summed labels : List Nat) : Bool := summed.all labels.contains
+
+def joinedIndexed (summed labels : List Nat) : Bool :=
+  let n := labels.length
+  let tab := buckets toString n labels
+  summed.all fun l => (tab[bucket n (toString l)]?.getD []).contains l
+
+@[csimp] theorem joined_eq : joined = joinedIndexed := by
+  funext summed labels
+  unfold joined joinedIndexed
+  apply Bool.eq_iff_iff.mpr
+  simp [List.all_eq_true, buckets_get]
 
 /-- Contraction `ls` of a row `e` (`x`, width `w`) with matrix leaf `lf` (labels fan-out, fan-in): a G-var (a square
     matrix contracted on its fan-in) or the readout (fan-out fixed). -/
 def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
   let q ← liftE C.param
   if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
-  if C.t.summed ls args != [w] then throw s!"{C.g.out}: a contraction over more than the width"
-  match C.t.labelsOf lf with
+  let summed := C.t.summed ls args
+  if oneOf C.ax .width summed != some w || !(args.all fun i => joined summed (C.t.labelsOf i)) then
+    throw s!"{C.g.out}: a contraction not over one whole width"
+  if !(C.t.labelsOf lf).all (fun l => (labelOf C.t.term l).sort == .feature) then
+    throw s!"{C.g.out}: a matrix indexed by a non-feature"
+  match (C.t.labelsOf lf).filter (C.ax · != some .unit) with
   | [b, a] =>
     if a != w then throw s!"{C.g.out}: {q} contracted on its fan-out (a transposed use)"
     if C.ax b == some .width && oneOf C.ax .width ls == some b then
@@ -444,8 +516,8 @@ def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
       pure (.row b (.g j) (x + s + 1/2))
     else if C.ax b == some .fixed && oneOf C.ax .fixed ls == some b then
       pure (.ro b (← E.const q) e (x + (← liftE (sigma C.c C.g q)) + 1))
-    else throw s!"{C.g.out}: {q} is not square"
-  | _ => throw s!"{C.g.out}: {q} is no matrix"
+    else throw s!"{C.g.out}: {q} has no single output row or readout"
+  | _ => throw s!"{C.g.out}: {q} does not have two packed fans"
 
 /-- Contraction `ls` of the selected input (fixed label `f`) with matrix leaf `lf`: the parameter's selected column. -/
 def einSel (ls args : List Nat) (lf f : Nat) : m Cls := do
@@ -463,7 +535,7 @@ def shapeOf : List Cls → Except Refusal (Option Nat × List (Expr × Rat))
   | [] => pure (Option.none, [])
   | .row v e x :: cs => do
     let (w, es) ← shapeOf cs
-    if w.any (· != v) then throw "two width labels in one map"
+    if w.any (· != v) then throw "independent width coordinates in one map need a multi-index row law"
     pure (some v, (e, x) :: es)
   | .scal e x :: cs => do
     let (w, es) ← shapeOf cs
@@ -542,7 +614,10 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
     | Option.none, _, some f =>
       if k == 0 && Lookup.selects (produced C.c) C.g.ins C.g.encs then pure (.sel f)
       else throw s!"{C.g.out}: a dense fixed fan-in input"
-    | _, _, _ => throw s!"{C.g.out}: input {u} is no compiled row"
+    | _, _, _ => throw (if ls.any (C.ax · == some .width) &&
+          ls.any (fun l => roles C.c C.g C.c.axis C.t l == some Ax.fixed)
+        then s!"{C.g.out}: input {u} needs a law for separately observed fixed digits"
+        else s!"{C.g.out}: input {u} is no compiled row")
   | .leaf _ => match C.t.val n with
     | .lit q => liftE (C.shaped ls Option.none (.lit q) 0)
     | .factor => liftE (C.shaped ls Option.none (.lit 1) (← liftE (factor C.c C.g)))
@@ -1083,15 +1158,164 @@ def Prog.stepsAll (c : Cert) (p : Prog)
     | some q, [t] => p.steps g q t has
     | _, _ => true
 
+namespace Packing
+
+/-- A common total B*m. If the growing base is not declared, m stands for that
+    particular dimension, not any other dimension with the same exponent. -/
+structure Total where
+  base : Nat
+  symbol : Option String
+
+/-- The first width row proposes a total. The check below verifies every label, including
+    any unknown digit that the proposal cannot account for. -/
+def total (c : Cert) : Total :=
+  (c.ops.findSome? fun g => (termOf g).bind fun t => do
+    let raw := roles c g ((widthAxis c).getD "") t
+    let ls := t.labelsOf t.term.root
+    let w ← ls.find? (raw · == some Ax.width)
+    let lab := labelOf t.term w
+    let .dim d := lab.extent | none
+    let k := ls.foldl (fun p l => if raw l == some Ax.fixed then
+      p * (labelOf t.term l).base else p) 1
+    return Total.mk (k * lab.base.max 1) (if lab.base == 0 then some d else none)).getD ⟨0, none⟩
+
+/-- A digit of a row index. Splits peel off the low digit; the other projection
+    keeps the quotient. The same index expressions must occur on both ends of a wire. -/
+inductive Index
+  | zero
+  | row
+  | div (src : Index) (k : Nat)
+  | mod (src : Index) (k : Nat)
+deriving DecidableEq, Inhabited
+
+structure Cell where
+  base : Nat
+  index : Index
+deriving DecidableEq, Inhabited
+
+abbrev Table := Array Cell
+
+structure Spec where
+  t : Valued
+  total : Total
+  raw : Nat → Option Ax
+  ax : Nat → Option Ax
+  mate : Nat → Option Nat
+
+def spec (c : Cert) (B : Total) (g : GOp) (t : Valued) : Spec :=
+  let raw := roles c g ((widthAxis c).getD "") t
+  ⟨t, B, raw, axOf c g ((widthAxis c).getD "") t,
+    (companions t raw (occurrences t)).read⟩
+
+def Spec.initial (a : Spec) : Table :=
+  (Array.range a.t.term.labels.size).map fun l =>
+    if a.ax l == some .width then ⟨a.total.base, .row⟩ else ⟨1, .zero⟩
+
+def Spec.digit (a : Spec) (l : Nat) : Bool :=
+  a.raw l == some .fixed && a.ax l == some .unit
+
+def put (v : Table) (f w k : Nat) : Table :=
+  let src := v.getD w default
+  (v.setIfInBounds f ⟨k, .mod src.index k⟩).setIfInBounds w ⟨src.base / k, .div src.index k⟩
+
+/-- A successful division supplies one `Split` at every multiple of the base. -/
+def Spec.step (a : Spec) (v : Table) (f : Nat) : Except Refusal Table := do
+  if !a.digit f then return v
+  let some w := a.mate f | throw "a digit without a growing coordinate"
+  let lab := labelOf a.t.term f
+  let k := lab.base
+  if k == 0 then throw s!"undeclared fixed digit {repr lab.extent}: cannot determine a common width"
+  if !(f < v.size && w < v.size && a.ax w == some .width && decide (v.getD f default = ⟨1, .zero⟩)) then
+    throw "a digit does not split a fresh coordinate"
+  let b := (v.getD w default).base
+  if b % k != 0 then throw s!"fixed digit {k} does not divide the remaining width {b}"
+  return put v f w k
+
+def Spec.run (a : Spec) : Except Refusal Table :=
+  (List.range a.t.term.labels.size).foldlM a.step a.initial
+
+def Spec.fault (a : Spec) (v : Table) (l : Nat) : Option Refusal :=
+  let lab := labelOf a.t.term l
+  let b := (v.getD l default).base
+  if a.ax l == some .width then
+    match lab.extent with
+    | .dim d =>
+      if a.total.symbol != (if lab.base == 0 then some d else none) then
+        some s!"undeclared width cannot be equated to a different dimension ({d})"
+      else if b != lab.base.max 1 then
+        some s!"{d}: unequal total widths need a rectangular program"
+      else none
+    | _ => some "width without a dimension"
+  else if a.digit l then
+    if lab.base == 0 || b != lab.base then some s!"undeclared fixed digit {repr lab.extent}"
+    else none
+  else none
+
+/-- Each named wire has one ordered list of feature sizes and coordinate selectors.
+    Dimension entries also check repeated declarations of growing bases. -/
+structure Port where
+  key : String
+  shape : List Cell
+
+def shape (t : Valued) (v : Table) (ls : List Nat) : List Cell :=
+  (ls.filter fun l => (labelOf t.term l).sort == .feature).map (v.getD · default)
+
+def ports (g : GOp) (a : Spec) (v : Table) : List Port :=
+  let t := a.t
+  let output := Port.mk ("o" ++ g.out) (shape t v (t.labelsOf t.term.root))
+  let inputs := (List.range t.term.nodes.size).filterMap fun m => do
+    let .input k ls := t.nd m | none
+    let u ← g.ins[k]?
+    return Port.mk ("o" ++ u) (shape t v ls)
+  let dims := (List.range t.term.labels.size).filterMap fun l => do
+    guard (a.ax l == some .width || a.digit l)
+    let .dim d := (labelOf t.term l).extent | none
+    return Port.mk ("d" ++ d) [⟨(v.getD l default).base, .zero⟩]
+  output :: inputs ++ dims
+
+def inspect (g : GOp) (a : Spec) : Option Refusal × List Port :=
+  match a.run with
+  | .error msg => (some msg, [])
+  | .ok v => ((List.range a.t.term.labels.size).findSome? (a.fault v), ports g a v)
+
+def inspectOp (c : Cert) (B : Total) (g : GOp) : Option Refusal × List Port :=
+  match termOf g with
+  | none => (some "no valued term", [])
+  | some t => inspect g (spec c B g t)
+
+def coherent (ps : List Port) : Bool :=
+  let n := ps.length
+  let tab := buckets Port.key n ps
+  ps.all fun x =>
+    ((tab[bucket n x.key]?.getD []).find? (·.key == x.key)).any fun y => decide (x.shape = y.shape)
+
+def fault (c : Cert) : Option Refusal :=
+  let B := total c
+  if B.base == 0 then some "undeclared fixed digit in the common width" else
+  let rs := c.ops.map (inspectOp c B)
+  rs.findSome? Prod.fst <|>
+    if coherent (rs.flatMap Prod.snd) then none else some "inconsistent dimensions or edge coordinates"
+
+end Packing
+
 /-- A compiled program's shape checks: `Prog.shaped` where it is plain, and `Prog.stepsAll`. -/
 def Prog.checkShape (p : Prog) (c : Cert)
     (has : Instr → Bool := fun x => p.instrs.any fun i => decide (i = x)) : Except Refusal Unit := do
   if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
   if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
+  if let some why := Packing.fault c then throw why
   if !c.streams.isEmpty then
     let row := members ((p.rows.filter (!·.backward)).map (·.tensor))
     if c.streams.any fun b => !row b.start || !b.block.all row then
       throw "a stream requires width rows throughout the block"
+
+
+/-- A constant leaf denotes κ itself, not a draw or the zero-law mask. Its declared start
+    must support the master theorem's nonzero κ premise. -/
+def constantFault (g : GOp) : Option Refusal :=
+  if Protocol.str g.fields "law" "-" == "const" && !(parseRat (Protocol.str g.fields "constStart" "-")).any (· != 0)
+  then some s!"{g.out}: a constant start needs a known nonzero value"
+  else none
 
 /-- One iteration of every declared stream. Blocks are disjoint, with local
     parameters scoped to their own block. The schedule and unprojected
@@ -1111,11 +1335,12 @@ def streamCheck (c : Cert) : Except Refusal Unit := do
     iteration; only the exported forward slice has proved per-occurrence
     semantics (`Stream.mark_eq`), not the carried state or the reverse pass. -/
 def compile (c : Cert) : Except Refusal Prog := do
-  let width := widthDim c
+  let width := widthAxis c
   if let some why := widthOnly c (width.getD "") then throw why
   streamCheck c
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   if sharedParam c then throw "a parameter read by two ops"
+  if let some why := c.ops.findSome? constantFault then throw why
   let _ ← lossLaw c
   let some D := width | throw "no width label"
   let ((f, bw), d) ← (passes Entries.build c D).run Draft.start
@@ -1126,5 +1351,14 @@ def compile (c : Cert) : Except Refusal Prog := do
   if !p.wf then throw "an ill-formed program"
   p.checkShape c (Intern.contains names)
   pure p
+
+/-- State the optional Gaussian substitution only for a compiled solve with a matrix instruction. -/
+def needsDraws (c : Cert) : Bool :=
+  (compile c).toOption.any fun p => !p.mats.isEmpty
+
+theorem needsDraws_spec (c : Cert) :
+    needsDraws c = true ↔ ∃ p, compile c = .ok p ∧ p.mats ≠ [] := by
+  unfold needsDraws
+  cases compile c <;> simp [Except.toOption]
 
 end TensorEngine.Core.Netsor
