@@ -12,8 +12,9 @@ def cores() -> int:
 
 
 def share() -> int:
-    """This process's share of its cores: all of them, or an xdist worker's equal part (at least one)."""
-    return max(1, cores() // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
+    """An equal share across the workers on the box (by default, this xdist session)."""
+    workers = os.environ.get("TE_BOX_WORKERS", os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1"))
+    return max(1, cores() // int(workers))
 
 
 def child_env(**extra: str) -> dict:

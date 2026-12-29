@@ -65,10 +65,10 @@ def band(budget: dict, seconds) -> float:
 def costs(budget: dict, alone: dict, master: dict, files: dict) -> dict:
     """Per branch, its test cost in worker-seconds and the noise band of that number: the units of the test files it
     adds or changes (``files``: branch → paths) timed on the branch alone on master (``alone``: branch → {unit:
-    seconds}), less the units of the files it changes or deletes timed on master beside them (``master``: alike)."""
+    seconds}), less the units of the files it changes or deletes timed on master, in one paired run."""
     found = {}
     for branch, paths in files.items():
-        mine = [{unit: s for unit, s in run[branch].items() if file_of(unit) in paths} for run in (alone, master)]
+        mine = [{unit: s for unit, s in run.items() if file_of(unit) in paths} for run in (alone[branch], master)]
         found[branch] = {"delta": round(sum(mine[0].values()) - sum(mine[1].values()), 1),
                          "band": round(band(budget, [*mine[0].values(), *mine[1].values()]), 1)}
     return found
@@ -148,15 +148,16 @@ def main() -> None:
         return
     elif command in ("costs", "adjust"):
         files = json.loads(Path(paths[0]).read_text())
-        alone, master = ({branch: ran(entry[side]) for branch, entry in files.items()} for side in (0, 1))
+        alone = {branch: ran(run) for branch, (run, _) in files.items()}
+        master = ran(paths[1])
         if command == "adjust":
             times = read(FILE_TIMES)
-            for branch, (_, _, tested) in files.items():
-                times = adjusted(times, *({u: s for u, s in run[branch].items() if file_of(u) in tested}
-                                          for run in (alone, master)))
+            for branch, (_, tested) in files.items():
+                times = adjusted(times, *({u: s for u, s in run.items() if file_of(u) in tested}
+                                          for run in (alone[branch], master)))
             write(FILE_TIMES, times)
             return
-        found = costs(budget, alone, master, {branch: tested for branch, (_, _, tested) in files.items()})
+        found = costs(budget, alone, master, {branch: tested for branch, (_, tested) in files.items()})
         print(json.dumps({"costs": found, "refused": refused(found)}))
         return
     else:

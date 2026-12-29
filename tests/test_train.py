@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -734,18 +735,74 @@ def runner_module():
     return module
 
 
-def test_the_cost_plan_queues_each_branch_beside_its_master_mirror_at_one_width():
-    """Widths are a pair's estimated seconds over the per-worker share (8 workers: 4940 / 8 = 617.5 s), at most its
-    units (test_solo is one); a new file weighs the median file (900 s); equal mirrors are timed once; heaviest
-    first."""
-    rows = {"tests/test_a.py": [100.0, 1], "tests/test_c.py": [10.0, 1], "tests/test_solo.py": [1000.0, 1],
-            **{f"tests/test_big.py::test_{k}": [90.0, 1] for k in range(10)}}
-    a, big, c, solo, new = (f"tests/test_{name}.py" for name in ("a", "big", "c", "solo", "new"))
-    sides = {"b0": [[big], [big]], "b1": [[a, new], [a]], "b2": [[c], [c]], "b3": [[c], [c]], "b4": [[solo], [solo]]}
-    jobs, mirrors = runner_module().plan(sides, rows, 8)
-    assert jobs == [["b1", [a, new], 2], ["master-0", [a], 2], ["b4", [solo], 1], ["master-1", [solo], 1],
-                    ["b0", [big], 2], ["master-2", [big], 2], ["b2", [c], 1], ["master-3", [c], 1], ["b3", [c], 1]]
-    assert mirrors == {"b1": "master-0", "b4": "master-1", "b0": "master-2", "b2": "master-3", "b3": "master-3"}
+def test_cost_cohorts_share_only_live_mirrors_and_size_by_heaviest_side():
+    """Only timed sides count toward the share; the new file weighs the median file (1 s)."""
+    plan = runner_module().plan
+    a, big, solo, new = (f"tests/test_{name}.py" for name in ("a", "big", "solo", "new"))
+    rows = {a: [0.1, 1], solo: [2.0, 1], **{f"{big}::test_{k}": [0.1, 1] for k in range(10)}}
+    shared = {"b0": [[big], [big]], "b1": [[big], [big]]}
+    sides = {**shared, "add": [[a, new], []], "delete": [[], [solo]], "edit": [[solo], [solo]]}
+    # 8.1 s / 18 slots: the 1 s side needs three workers, the single-unit side only one.
+    assert plan(sides, rows, 18) == [(1, {"edit": [solo]}, [solo]), (2, {"add": [a, new]}, []),
+                                    (3, {"b0": [big], "b1": [big]}, [big])]
+    assert plan(shared, rows, 2) == [(1, {"b0": [big]}, [big]), (1, {"b1": [big]}, [big])]
+    assert plan({"b0": shared["b0"]}, rows, 12) == [(6, {"b0": [big]}, [big])]
+
+
+@pytest.fixture
+def cost_train(tmp_path, monkeypatch):
+    runner = runner_module()
+    monkeypatch.setattr(runner, "HOME", tmp_path)
+    (tmp_path / "1/logs").mkdir(parents=True)
+    state = {"repo": ".", "workers": 8, "base": "base", "train": [["a", "1"], ["b", "2"]]}
+    (tmp_path / "1/state.json").write_text(json.dumps(state))
+    return runner, runner.Train(1)
+
+
+def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
+    """Two free slots take a small pair, never half of a waiting four-slot pair."""
+    runner, train = cost_train
+    train.budget = lambda: 16
+    cohorts = [(3, ["a", "ma"]), (2, ["b", "mb"]), (1, ["c", "mc"])]
+    runs = {label: (train.tree, None) for _, labels in cohorts for label in labels}
+    starts = {}
+    clock = 0
+
+    def tick(seconds):
+        nonlocal clock
+        clock += 1
+
+    def launch(tree, args, log, env):
+        assert env["TE_BOX_WORKERS"] == "8"
+        assert not Path(env["DISK_CACHE_ROOT"]).exists()
+        starts[log.stem] = (clock, int(args[1]))
+        return SimpleNamespace(poll=lambda: 0)
+
+    (train.dir / "cache/cost/ma").mkdir(parents=True)
+    train.pytest = launch
+    monkeypatch.setattr(runner, "time", SimpleNamespace(sleep=tick))
+    train.parallel(runs, "cost", cohorts)
+    assert starts == {"cost-a": (0, 3), "cost-ma": (0, 3), "cost-c": (0, 1), "cost-mc": (0, 1),
+                      "cost-b": (1, 2), "cost-mb": (1, 2)}
+
+
+def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
+    """A dropped first consumer leaves its mirror for surviving branches in that cohort only."""
+    _, train = cost_train
+    a, b = ["va", ["test_a.py"]], ["vb", ["test_b.py"]]
+    groups = [["m0", {"drop": ["vd", ["test_a.py"]], "a": a}], ["m1", {"b": b}], ["-", {"gone": b}]]
+    (train.logs / "cost-files.json").write_text(json.dumps(groups))
+    calls = []
+
+    def record(tree, *args, log):
+        if args[1] == "tests.suite_budget":
+            _, _, command, files, master = args
+            calls.append((command, json.loads(Path(files).read_text()), master))
+        return subprocess.CompletedProcess(args, 0)
+
+    train.python = record
+    train.write_tables()
+    assert calls == [("adjust", {"a": a}, "m0"), ("adjust", {"b": b}, "m1")]
 
 
 def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path):
