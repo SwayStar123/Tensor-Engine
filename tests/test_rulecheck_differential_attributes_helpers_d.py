@@ -32,14 +32,12 @@ def test_binding_sees_the_executed_chart_and_its_upstream_proof(monkeypatch):
     op.attrs["alternative"] = fifth.out
 
     def observe():
-        active = [None]
-        with s._attribute_accesses(active), s._rule_inputs(args, active) as reads:
-            assert primitive._rules(op) is primitive.rule_set
-            query, answer = s._call(*args)
+        reads = {}
+        query, answer = s._instrument_attribute_call(args, reads)
         return reads, query, answer
 
     reads, query, answer = observe()
-    assert "region" in reads[op] and reads[source.producer]
+    assert "region" in reads[op]
     assert answer == ((args[3][0], args[3][0] * 3), (), ())
     with monkeypatch.context() as change:
         change.setitem(op.attrs, "region", fifth)
@@ -48,28 +46,36 @@ def test_binding_sees_the_executed_chart_and_its_upstream_proof(monkeypatch):
     assert query != changed and not s._mismatches({query: answer, changed: expected})
     assert s._mismatches({query: expected})
 
+    s._use_attribute_call(monkeypatch, args)
+    witnesses = s._build_attribute_encoding_witnesses()
+    s._assert_attribute_encoding(witnesses)
+    assert (op.kind, "region") in witnesses
+
     real = primitive.defn
 
     def redirect(owner):
-        return replace(real(owner), out=owner.attrs["alternative"])
+        definition = real(owner)
+        return replace(definition, out=owner.attrs.get("alternative", definition.out))
 
     with monkeypatch.context() as fault:
         fault.setattr(primitive, "defn", redirect)
         # Query and answer agree on the wrong polynomial; the ordinary binding audit must still reject it.
         redirected, result = s._call(*args)
         assert result == expected and not s._mismatches({redirected: result})
-        s._use_attribute_call(fault, args)
-        with pytest.raises(AssertionError, match="unwitnessed chart input"):
+        with pytest.raises(AssertionError, match="alternative"):
             s._build_attribute_encoding_witnesses()
 
-    floor = base.entry_floor
+    producer = s.primitives.of(source.producer)
+    floor = producer.entry_floor
 
-    def bad_floor(tensor):
-        if tensor is source and tensor.producer.attrs.get("wrong_positive"):
+    def bad_floor(owner, floors):
+        if owner.attrs.get("wrong_positive"):
             return base.POSITIVE
-        return floor(tensor)
+        return floor(owner, floors)
 
-    monkeypatch.setattr(base, "entry_floor", bad_floor)
+    monkeypatch.setattr(producer, "entry_floor", bad_floor)
+    with pytest.raises(AssertionError, match="wrong_positive"):
+        s._build_attribute_encoding_witnesses()
     monkeypatch.setitem(source.producer.attrs, "wrong_positive", True)
     with pytest.raises(DerivationError, match="cancellation law"):
         observe()

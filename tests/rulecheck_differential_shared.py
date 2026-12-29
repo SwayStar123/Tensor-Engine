@@ -2961,8 +2961,6 @@ def _fixed_sources(rs):
 
 def _bind_inputs(fn, op):
     """The only pre-evaluation reads. Each returns a checked declaration or supplies a named projection."""
-    from tensor_engine.primitives.base import centred_write, entry_ceiling, entry_floor
-
     primitive = primitives.of(op)
     rs = primitive.rule_set
     if rs.source is not None:
@@ -2978,18 +2976,41 @@ def _bind_inputs(fn, op):
         if op.attrs.get(attr) is not None and producer is not None:
             term_memo.term_for(primitive, op)
             term_memo.term_for(primitives.of(producer), producer)
-    if rf._chart_fields(rs):
-        for x in op.inputs:
+
+
+def _chart_inputs(op, reads, active_reads):
+    """The chart expression itself needs a differing-answer witness. Upstream, bind the term and its verified
+    slot evidence only. Keep the actual sign, write and eligibility readers under observation."""
+    from tensor_engine.defn import slots
+    from tensor_engine.primitives.base import _upstream, centred_write, entry_ceiling, entry_floor
+
+    seen = term_memo.table("rulecheck chart inputs")
+    parents = term_memo.table("rulecheck chart parents")
+    for x in op.inputs:
+        if x in seen:
+            continue
+        evidence, actual = {}, {}
+        try:
+            active_reads[0] = evidence
+            for parent in _upstream(x, parents):
+                slots.facts(primitives.of(parent), parent)
+                parents[parent] = True
+                # A draw and the scalar wire both consult the parameter's value map.
+                _ = parent.value_mapped
+            active_reads[0] = actual
             entry_floor(x)
             entry_ceiling(x)
             centred_write(x)
+        finally:
+            active_reads[0] = None
+        for owner, attrs in actual.items():
+            reads.setdefault(owner, set()).update(attrs - evidence.get(owner, set()))
+        seen[x] = True
 
 
 @contextlib.contextmanager
-def _rule_inputs(args, active_reads):
+def _rule_inputs(args, reads, active_reads):
     """Record binding separately. Failures here are not rule answers. Evaluation still owes all its witnesses."""
-    from tensor_engine.primitives.pointwise import Region
-
     _, fn, op, *_ = args
     with term_memo.scope(), (provenance.memoized({}) if provenance.memoized_state() is None
                              else contextlib.nullcontext()):
@@ -2999,24 +3020,22 @@ def _rule_inputs(args, active_reads):
             _bind_inputs(fn, op)
         finally:
             active_reads[0] = None
-        # A chart has one source program, not just one registered transfer. All its local binding reads must give
-        # that program. Upstream sign/write evidence is checked separately by the chart's input-law guard.
+        # A chart reads the term even after successful instantiation: keep its binding reads as witnesses too.
         if rf._chart_fields(primitives.of(op).rule_set):
-            actual = term_memo.term_for(primitives.of(op), op).out
-            sources = {key: value for key, value in op.attrs.items() if isinstance(value, Region)}
-            assert (len(sources) == 1 and next(iter(sources.values())).out is actual
-                    and binding.get(op, set()) <= sources.keys()), ("unwitnessed chart input", binding.get(op))
-        yield binding
+            for owner, attrs in binding.items():
+                reads.setdefault(owner, set()).update(attrs)
+            _chart_inputs(op, reads, active_reads)
+        yield
 
 
 def _call_with_attribute_reads(args, reads, active_reads, tied=False):
-    with _rule_inputs(args, active_reads):
+    with _rule_inputs(args, reads, active_reads):
         return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
 
 
 def _replay_attribute_reads(args, reads, active_reads):
     """Add the reads of ``args``' rule to ``reads``; its query is not serialized (the replay compares no answer)."""
-    with _rule_inputs(args, active_reads):
+    with _rule_inputs(args, reads, active_reads):
         return _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
 
 
@@ -3419,7 +3438,7 @@ def _attribute_reads(active_reads, *, trust_recorded_reads):
 def _bound_instruction(op):
     """Vary a rule input after binding. E.g. swapping just the slot names is not a valid new recurrence."""
     primitive = primitives.of(op)
-    if primitive.rule_set.source is None:
+    if primitive.rule_set.source is None or rf._chart_fields(primitive.rule_set):
         yield
         return
     # Detached input fields: mutating graph-owned Attributes would invalidate the binding.
@@ -3435,15 +3454,21 @@ def _bound_instruction(op):
 UPSTREAM_FIELDS = {"depth": "stack_depth", "copy_axis": "fixed_sums", "rows": "fixed_sums", "eps": "fixed_sums"}
 
 
-def _encoding_witness(key, args, owner, values, fields):
+def _encoding_witness(key, args, owner, values, fields, charts):
     """A witness that ``key``'s attribute changes the answer of the call ``args`` (``owner``'s attribute set to each of
     a pair of values), or None where this context has none."""
     _, attr = key
     op, a = args[2], args[9]
     graph = Graph()
     saved = owner.attrs.copy()
+    chart = rf._chart_fields(primitives.of(op).rule_set)
     try:
-        if attr == "support_over":
+        if chart and owner is op:
+            pair = tuple(donor.attrs[attr] for donor in charts().ops
+                         if primitives.of(donor).rule_set is primitives.of(op).rule_set and attr in donor.attrs)
+            if len(pair) != 2:
+                return None
+        elif attr == "support_over":
             if owner.param is None or not owner.param.out_dims:
                 return None
             pair = (None, owner.param.out_dims[0])
@@ -3484,7 +3509,7 @@ def _encoding_witness(key, args, owner, values, fields):
         except rf.Piecewise:
             return None                       # no witness here: this context's mutated answer is piecewise
         # another owner's attribute has only the fields of `UPSTREAM_FIELDS` (None: none, which fails the check)
-        field = fields.get(attr, attr) if owner is op else UPSTREAM_FIELDS.get(attr)
+        field = (chart or fields.get(attr, attr)) if owner is op else UPSTREAM_FIELDS.get(attr)
         encoded = []
         for value in pair:
             if field in ("fixed_sums", "read_share"):         # fields the encoder computes from the attribute
@@ -3596,6 +3621,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
               "transform": "inserts_constant", "constant_gain": "zero_gain", "copy_axis": "copy_axis_size",
               "uses": "read_share", "use_batch": "read_share"}
     witnesses, exempt = {}, set()
+    charts = functools.cache(chart_graph)
     active_reads = [None]
     with _attribute_accesses(active_reads):
         for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
@@ -3603,7 +3629,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
             if only is not None and key != only:
                 continue
             reads[key[0]].add(attr)
-            if key not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields)):
+            if key not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields, charts)):
                 witnesses[key] = witness
             elif key not in witnesses and key not in exempt and _equal_reading_exemption(key, args, owner, values):
                 exempt.add(key)     # owed no differing answer: it only chooses between identical readings
