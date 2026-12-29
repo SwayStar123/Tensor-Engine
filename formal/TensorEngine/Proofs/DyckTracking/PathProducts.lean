@@ -220,9 +220,9 @@ open VardimReal.Forward AllRoots
 
 variable {n : PosProfile C}
 
-lemma price_path (hw : ∀ i, 0 ≤ w i)
-    (ht : ∀ (l : Fin L) (j : Fin K), ∀ r ∈ U.partners j, B l j r ≠ 0 → w l ≤ U.refocusSum n j r)
-    {k : ℕ} {ls} (hp : Path U B d k ls) :
+private lemma price_path_class (hw : ∀ i, 0 ≤ w i) {k : ℕ} {ls} (hp : Path U B d k ls)
+    (ht : ∀ (l : Fin L) (j : Fin K), ∀ r ∈ U.partners j, B l j r ≠ 0 →
+      U.skeleton.outputClass j = U.skeleton.inputClass k → w l ≤ U.refocusSum n j r) :
     ∃ t : Fin K, d t ≠ 0 ∧ price w ls ≤ incoming U n k t := by
   induction hp with
   | @start k j hj hd =>
@@ -233,7 +233,9 @@ lemma price_path (hw : ∀ i, 0 ≤ w i)
     exact le_add_of_nonneg_right (sum_nonneg fun r _ =>
       mul_nonneg (refocus_nonneg _ _ _ _) (incoming_nonneg _ _))
   | @link k r j l ls hj hr hb _ ih =>
-    obtain ⟨t,hd,hT⟩ := ih
+    have hjk := (U.causal _ _ hj).2
+    have hrk := (opp_classes (U.mem_partners.mp hr)).1.trans hjk
+    obtain ⟨t,hd,hT⟩ := ih (fun l i s hs hbi hi => ht l i s hs hbi (hi.trans hrk))
     refine ⟨t,hd,le_trans ?_ (single_le_sum (f := U.pathWeight n t)
       (fun _ _ => weight_nonneg _ _) hj)⟩
     have he : price w (l::ls) = price w ls * w l := by
@@ -241,9 +243,55 @@ lemma price_path (hw : ∀ i, 0 ≤ w i)
       exact prod_congr rfl fun i _ => by rw [List.count_cons,List.count_append,List.count_singleton]
     rw [he,mul_comm,U.pathWeight_rec]
     refine le_add_of_nonneg_of_le (by split <;> simp) ?_
-    exact (mul_le_mul (ht l j r hr hb) hT (price_nonneg hw _) (refocus_nonneg _ _ _ _)).trans
+    exact (mul_le_mul (ht l j r hr hb hjk) hT (price_nonneg hw _) (refocus_nonneg _ _ _ _)).trans
       (single_le_sum (f := fun s => U.refocusSum n j s * incoming U n s t)
         (fun _ _ => mul_nonneg (refocus_nonneg _ _ _ _) (incoming_nonneg _ _)) hr)
+
+lemma price_path (hw : ∀ i, 0 ≤ w i)
+    (ht : ∀ (l : Fin L) (j : Fin K), ∀ r ∈ U.partners j, B l j r ≠ 0 → w l ≤ U.refocusSum n j r)
+    {k : ℕ} {ls} (hp : Path U B d k ls) :
+    ∃ t : Fin K, d t ≠ 0 ∧ price w ls ≤ incoming U n k t :=
+  price_path_class hw hp fun l j r hr hb _ => ht l j r hr hb
+
+private lemma price_clip (hw : ∀ i, 0 ≤ w i) (hw1 : ∀ i, w i ≤ 1) {ρ : ℝ} (hρ : 0 ≤ ρ)
+    (ls : List (Fin L)) :
+    price w ls ≤ price (fun i => max 0 (w i - ρ)) ls + ls.length * ρ := by
+  let u := fun i => max 0 (w i - ρ)
+  have hu (i) : 0 ≤ u i := le_max_left _ _
+  have hu1 (i) : u i ≤ 1 := max_le zero_le_one ((sub_le_self _ hρ).trans (hw1 i))
+  induction ls using List.reverseRecOn with
+  | nil => simp [price]
+  | append_singleton ls j ih =>
+    rw [price_snoc, price_snoc, List.length_append, List.length_singleton, Nat.cast_add, Nat.cast_one]
+    have h1 : price u ls ≤ 1 := by
+      rw [← prod_const_one (s := (univ : Finset (Fin L)))]
+      exact prod_le_prod₀ (fun i _ => pow_nonneg (hu i) _) (fun i _ => pow_le_one₀ (hu i) (hu1 i))
+    have hj : w j ≤ u j + ρ := sub_le_iff_le_add.mp (le_max_right _ _)
+    refine (mul_le_mul_of_nonneg_right ih (hw j)).trans ?_
+    rw [add_mul]
+    have ht := mul_le_mul_of_nonneg_left hj (price_nonneg hu ls)
+    have hq := mul_le_mul_of_nonneg_right h1 hρ
+    have hl := mul_le_mul_of_nonneg_left (hw1 j) (show 0 ≤ (ls.length : ℝ) * ρ by positivity)
+    change price u ls * w j + _ ≤ price u ls * u j + _
+    linarith
+
+/-- All links on a path charge the same class. The additive class floor costs
+at most once per link, even if some label occurs several times. -/
+theorem price_path_floor {fl : C → ℝ} (hfl : ∀ c, 0 ≤ fl c)
+    (hw : ∀ i, 0 ≤ w i) (hw1 : ∀ i, w i ≤ 1)
+    (ht : ∀ (l : Fin L) (j : Fin K), ∀ r ∈ U.partners j, B l j r ≠ 0 →
+      w l ≤ U.refocusSum n j r + fl (U.skeleton.outputClass j))
+    {k : ℕ} {ls} (hp : Path U B d k ls) :
+    ∃ t : Fin K, d t ≠ 0 ∧ price w ls ≤ incoming U n k t + k * fl (U.skeleton.inputClass k) := by
+  let ρ := fl (U.skeleton.inputClass k)
+  let u := fun i => max 0 (w i - ρ)
+  have hu (l) (j : Fin K) (r) (hr : r ∈ U.partners j) (hb : B l j r ≠ 0)
+      (hj : U.skeleton.outputClass j = U.skeleton.inputClass k) : u l ≤ U.refocusSum n j r := by
+    refine max_le (refocus_nonneg _ _ _ _) (sub_le_iff_le_add.mpr ?_)
+    simpa only [hj] using ht l j r hr hb
+  obtain ⟨t, hd, he⟩ := price_path_class (fun i => le_max_left _ _ : ∀ i, 0 ≤ u i) hp hu
+  exact ⟨t, hd, (price_clip hw hw1 (hfl _) ls).trans (add_le_add he
+    (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr hp.length_lt.le) (hfl _)))⟩
 
 /-- For the supplied compatible tables and fixed Gaussian weight, the edge ratio times
 the absolute source derivative is controlled by the all-root tree sum. The constant depends
