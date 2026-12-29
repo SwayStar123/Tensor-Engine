@@ -1725,11 +1725,6 @@ class Primitive:
                 return frozenset({feature_labels(op.output, d.out.labels).index(axis)})
         return frozenset()
 
-    def mean_drift(self, op: Op, fwd: dict, change: dict, factor, a) -> tuple[Mono, Mono | None]:
-        """For a stream update whose deviation rule hands back a part along the copies' mean (`Channel.RESCALING`):
-        the drift of that mean over the later blocks relative to it, at init and in training (None: no change), which
-        a read blind to the copies' scale sees that part through (`copies.projected`). Top: the whole mean, ONE."""
-        return ONE, None
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:

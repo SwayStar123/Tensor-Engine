@@ -310,7 +310,7 @@ def test_transport_coefficients_follow_rebound_ports_and_labels(monkeypatch, spe
     """Read L * L^-2 under three independent respellings. Check both sides of D's budget on the live port."""
     from dataclasses import replace
     from types import SimpleNamespace
-    from tensor_engine import Assumptions
+    from tensor_engine import Assumptions, copies, rules
     from tensor_engine.defn import copy, fold
     from tensor_engine.primitives import of
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -349,6 +349,13 @@ def test_transport_coefficients_follow_rebound_ports_and_labels(monkeypatch, spe
     monkeypatch.setitem(vars(of(op)), "defn", lambda _: t.Defn(out))
 
     assert _init_term(g, op) == ([-depth], [])
+    # Even at earliest the mean can drift for L blocks: -4 + 1 - 1 + 2 - 1 = -3; training sees 2 - 3.
+    a = Assumptions(earliest=(stream.name, op.output.name))
+    fwd = {stream: depth, weight: -depth, branch: depth * 2, op.output: depth * 3}
+    changes = {op.output: dict.fromkeys(rules.CHANGE_CHANNELS)}
+    assert copies.mean_drift(op, fwd, changes, depth * -4, a) == (depth * -3, None)
+    changes[op.output].update({rules.Channel.SHARED: depth, rules.Channel.LOCAL: depth * 2})
+    assert copies.mean_drift(op, fwd, changes, depth * -4, a) == (depth * -3, -depth)
     solved = SimpleNamespace(graph=g, assumptions=Assumptions(), params={}, forward={"S_res": -depth})
     assert of(op).post_solve_premises(op, solved, {}) == ()
     solved.forward["S_res"] = Mono()
@@ -364,6 +371,7 @@ def test_transport_coefficients_follow_rebound_ports_and_labels(monkeypatch, spe
 def test_a_changed_transport_cannot_borrow_the_deviation_count(monkeypatch, variant):
     """The producer's product bound alone does not cover composing a different map."""
     from dataclasses import replace
+    from tensor_engine import copies
     from tensor_engine.primitives import of
     from tensor_engine.primitives.hyper_residual import conformance_graph
 
@@ -383,6 +391,8 @@ def test_a_changed_transport_cannot_borrow_the_deviation_count(monkeypatch, vari
     monkeypatch.setitem(vars(of(op)), "defn", lambda _: t.Defn(replace(out, step=step)))
     with pytest.raises(DerivationError, match="no verified stream write"):
         _init_term(g, op)
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        copies.mean_drift(op, {}, {}, Mono(), None)
 
 
 def test_a_second_unpaired_use_of_the_transport_matrix_excludes_both_results():
@@ -401,6 +411,7 @@ def test_a_second_unpaired_use_of_the_transport_matrix_excludes_both_results():
 
 
 def test_a_live_transport_uses_the_mapped_count_and_rechecks_the_entry_floor():
+    from tensor_engine import copies
     from tensor_engine.defn import copy, fold, memo
     from tensor_engine.primitives import of
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -410,6 +421,8 @@ def test_a_live_transport_uses_the_mapped_count_and_rechecks_the_entry_floor():
         assert fold.kept_count(g.tensors["res"].producer, "n") == Mono.of(depth=1)
         mapped = g.along({"depth": 2})
         assert fold.kept_count(mapped.tensors["res"].producer, "n") == Mono.of(t=2)
+        # A producer without a transport cannot discount a rescaling.
+        assert copies.mean_drift(mapped.tensors["B"].producer, {}, {}, Mono(), None) == (Mono(), None)
         g = conformance_graph(eps=1e-6).along({"depth": 2})
         op = g.tensors["res"].producer
         assert copy.paired(op, "n") == frozenset({1}) and fold.kept_count(op, "n") is None
@@ -420,7 +433,7 @@ def test_a_live_transport_uses_the_mapped_count_and_rechecks_the_entry_floor():
 
 
 def test_no_core_cannot_grant_a_paired_input_or_a_deviation_count(monkeypatch):
-    from tensor_engine import core
+    from tensor_engine import copies, core
     from tensor_engine.defn import copy, fold, memo
     from tensor_engine.primitives.hyper_residual import conformance_graph
 
@@ -431,6 +444,8 @@ def test_no_core_cannot_grant_a_paired_input_or_a_deviation_count(monkeypatch):
         for read in (copy.paired, fold.kept_count):
             with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
                 read(op, "n")
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            copies.mean_drift(op, {}, {}, Mono(), None)
 
 
 def test_scoped_matrix_receipts_are_owned_but_not_part_of_the_parameter_permutation():

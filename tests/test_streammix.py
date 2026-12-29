@@ -31,7 +31,7 @@ from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import key_axis
 from tensor_engine.primitives.expand import expand_copies, placed_sources
-from tensor_engine.primitives.hyper_residual import HyperResidual, conformance_graph, identity
+from tensor_engine.primitives.hyper_residual import conformance_graph, identity
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
@@ -259,7 +259,7 @@ def test_the_head_read_sees_the_copies_rescaling_through_the_mean_s_drift(monkey
 
     (init, _), (trained, d) = grads(GradientScale.INIT), grads(GradientScale.TRAINING)
     assert d.delta["res"] == d.forward["res"]
-    monkeypatch.setattr(HyperResidual, "mean_drift", lambda *args: (ONE, ONE))
+    monkeypatch.setattr(copies, "mean_drift", lambda *args: (ONE, ONE))
     (whole_init, _), (whole_trained, _) = grads(GradientScale.INIT), grads(GradientScale.TRAINING)
     assert all(a.le(b) and a != b for a, b in zip(init, whole_init)) and trained == whole_trained
 

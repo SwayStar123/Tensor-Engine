@@ -210,15 +210,6 @@ class HyperResidual(Primitive):
                          near_identity=isinstance(port.evidence, fold.Summable), mixing_port=port,
                          mixing_bound=_obligations(product, stream), doubly_stochastic=product.doubly_stochastic)
 
-    def mean_drift(self, op, fwd, change, factor, a):
-        """At init the writes summed coherently over the depth relative to the stream (an upper bound whatever part of
-        them is identical in every block); in training the stream's change relative to it."""
-        from ..claims import HYPER_DEPTH_SUM_COHERENT
-        stream, _, write, branch = op.inputs
-        init = mono_max(HYPER_DEPTH_SUM_COHERENT.exponent(factor=factor, depth=op.attrs["depth"], write=fwd[write],
-                                                          branch=fwd[branch], stream=fwd[stream]))
-        moved = [v for v in change[op.output].values() if v is not None]
-        return init, (mono_max(moved) - fwd[op.output] if moved else None)
 
     def own_stated(self, op, assumptions=None):
         w = fold.update(self, op)
