@@ -19,7 +19,7 @@ variable {C ι : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k L : ℕ}
 
 def charge (w d : Row k) : ℝ := ∑ j, if d j ≠ 0 then w j else 0
 
-private lemma uniform_directions {R : Row k →L[ℝ] Row k} {w : ι → Row k}
+lemma uniform_directions {R : Row k →L[ℝ] Row k} {w : ι → Row k}
     (hp : ∀ z, R (R z) = R z) (hw : ∀ i j, 0 ≤ w i j)
     (hd : ∀ d, R d = d → ∃ A : ℝ, 0 ≤ A ∧ ∀ i v, R (W i v) = d → |y i ⬝ᵥ v| ≤ A * charge (w i) d) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ i v, y i ⬝ᵥ v ≤ ∑ j, B * w i j * |R (W i v) j| := by
@@ -60,7 +60,7 @@ private lemma uniform_directions {R : Row k →L[ℝ] Row k} {w : ι → Row k}
 variable (h : FreeReusable U K) (hk : k < K)
 include h hk
 
-private lemma bound_source (ht : Adapted U N a (project U m k) B P E) (hw : Envelope W A)
+private lemma bound_source (ht : Adapted U (fun i => U.refocusSum (N i)) a (project U m k) B P E) (hw : Envelope W A)
     (hg : ∀ i, PolyBounded (predicted U (project U m k) (W i) (a i)))
     (hy : ∀ i v, y i ⬝ᵥ v = ∫ x, predicted U (project U m k) (W i) (a i) x * (v ⬝ᵥ x) ∂stdPi k)
     (d : Row k) (hd : project U m k d = d) :
@@ -100,7 +100,7 @@ lemma Ready.innovations (ha : Ready U N a D) (hw : Envelope (fun i => liftEquiv 
   let R := project U m k
   let W i := liftEquiv h hk.le (N i)
   obtain ⟨_, _, _, _, ht⟩ := ha.adapt h hk m
-  obtain ⟨c, _, p, hg⟩ := ha.growth h hk hw R
+  obtain ⟨c, _, p, hg⟩ := predict_growth h hk ha.box hw R
   have hp (i) : PolyBounded (predicted U R (W i) (a i)) := ⟨c, p, hg i⟩
   choose y hy using fun i => ShiftBox.moments (predicted_meas h hk R (W i) (a i)) (hp i)
   obtain ⟨B, hB, hb⟩ := uniform_directions (project_proj h hk.le)

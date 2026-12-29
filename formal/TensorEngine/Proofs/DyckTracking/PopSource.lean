@@ -12,11 +12,11 @@ namespace TensorEngine.DyckTracking.AllRoots
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward PathJet
 
 variable {C ι : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k L : ℕ}
-  {U : Usage C M 0} {N : ι → PosProfile C} {a : ι → Entries k}
+  {U : Usage C M 0} {cost : ι → ℕ → ℕ → ℝ} {a : ι → Entries k}
   {B : Table L} {P : ι → Knobs L} {E : ℝ} {m : PosProfile C}
 
 omit [Fintype C] [Nonempty C] in
-private lemma forward_shift {R : Row k →L[ℝ] Row k} (ht : Adapted U N a R B P E)
+private lemma forward_shift {R : Row k →L[ℝ] Row k} (ht : Adapted U cost a R B P E)
     (i : ι) (x v : Row k) (t : ℝ) (hr : Reads U (xg U k)) (hs : StrictPast (pulls U R (a i)))
     (hp : ∀ z, R (R z) = R z) :
     R (forward (drift U B (R v) R (xg U k) (P i + t • source)) x k) =
@@ -49,7 +49,7 @@ private lemma forward_shift {R : Row k →L[ℝ] Row k} (ht : Adapted U N a R B 
 variable (h : FreeReusable U K) (hk : k < K)
 include h hk
 
-private lemma translate (ht : Adapted U N a (project U m k) B P E)
+private lemma translate (ht : Adapted U cost a (project U m k) B P E)
     (W : Row k ≃L[ℝ] Row k) (i : ι) (v : Row k) (t : ℝ) :
     mean U B (project U m k (W v)) (project U m k) (xg U k) (density W) (P i + t • source) =
       ∫ x, predicted U (project U m k) W (a i) (x + t • v) ∂stdPi k := by
@@ -68,7 +68,7 @@ private lemma translate (ht : Adapted U N a (project U m k) B P E)
     rw [predicted, map_add, map_smul]
 
 /-- Identify the source derivative with the innovation moment of the population input. -/
-lemma Adapted.source_moment (ht : Adapted U N a (project U m k) B P E)
+lemma Adapted.source_moment (ht : Adapted U cost a (project U m k) B P E)
     (W : Row k ≃L[ℝ] Row k) (i : ι) (v : Row k)
     (hg : PolyBounded (predicted U (project U m k) W (a i))) :
     response [] (mean U B (project U m k (W v)) (project U m k) (xg U k) (density W)) (P i) =

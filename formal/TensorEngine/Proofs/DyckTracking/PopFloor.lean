@@ -38,7 +38,7 @@ lemma predicted_meas (hk : k < K) (R : Row k →L[ℝ] Row k) (W : Row k ≃L[�
     | succ j ih => exact W.continuous.measurable.add ((meas_pulls h hk R b).comp ih)
   exact ((regular_xg (prefix_free h hk) R).meas k le_rfl).comp (hm k)
 
-lemma Ready.growth (hk : k < K) (ha : Ready U N a D) (hw : Envelope W A)
+lemma predict_growth (hk : k < K) (hb : ∀ i j r, |entry (a i) j r| ≤ D) (hw : Envelope W A)
     (R : Row k →L[ℝ] Row k) :
     ∃ B : ℝ, 0 ≤ B ∧ ∃ p : ℕ, ∀ i x, |predicted U R (W i) (a i) x| ≤ B * (1 + ‖x‖)^p := by
   let s (ix : ι × Row k) := 1 + ‖ix.2‖
@@ -57,7 +57,7 @@ lemma Ready.growth (hk : k < K) (ha : Ready U N a D) (hw : Envelope W A)
         refine ctl_norm_pi h1 fun j => ?_
         have hle (r) (hr : r ∈ U.partners j) :=
           (show Ctl s (fun ix => entry (a ix.1) j r) from
-            (Ctl.const s D).mono fun ix => (ha.box _ _ _).trans (le_abs_self _)).mul h1
+            (Ctl.const s D).mono fun ix => (hb _ _ _).trans (le_abs_self _)).mul h1
             (ctl_gate h1 hg ih ((U.mem_partners.mp hr).1.trans j.isLt).le)
         refine (Ctl.sum h1 _ hle).mono fun ix => ?_
         rw [abs_norm, Real.norm_eq_abs]
@@ -78,7 +78,7 @@ lemma Fits.predict (hk : k < K) {b : Entries k} (hb : Fits U n b) (m : PosProfil
 lemma Ready.upper (hk : k < K) (ha : Ready U N a D)
     (hw : Envelope (fun i => liftEquiv h hk.le (N i)) A) (m : PosProfile C) :
     ∃ E, ∀ i, gramAt U (N i) k k k ≤ E := by
-  obtain ⟨B, hB, p, hf⟩ := ha.growth h hk hw (project U m k)
+  obtain ⟨B, hB, p, hf⟩ := predict_growth h hk ha.box hw (project U m k)
   refine ⟨∫ x : Row k, B^2 * (1 + ‖x‖)^(p*2) ∂stdPi k, fun i => ?_⟩
   have hm : Measurable (inpAt U (N i) k k) := by
     have e : inpAt U (N i) k k = gate₀ U k := funext (inpAt_eq le_rfl)
