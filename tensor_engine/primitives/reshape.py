@@ -135,10 +135,13 @@ def _selection(op, *, executing=False):
                 or not 0 <= cut[0] <= cut[1] <= 1):
             raise ValueError(f"{op.output.name}: invalid feature interval {k!r}: {cut!r}")
         selected[k] = tuple(map(Fraction, cut))
-    if "feature_select" in attrs and not core.available():
-        if executing:
+    if not core.available():
+        # Legacy execution already honored select even without a slice
+        # marker. Only a marked canonical selection supplied its read map.
+        if executing and "feature_select" in attrs:
             raise UnsupportedMeasurementError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot execute the cut")
-        return {}
+        if not executing and ("feature_select" in attrs or not attrs.get("slice")):
+            return {}
     return selected
 
 
@@ -438,10 +441,25 @@ def _reshape(op, selection):
     return _digits(value, before, dims, targets, dims)
 
 
+def _view_value(op, value, ctx):
+    """A physical identity that changes logical factors must discharge the
+    same digit-volume equation as a reshape, even though torch sees no move."""
+    x, = op.inputs
+    if x.dims != op.output.dims:
+        before = math.prod(ctx.size(d) for d in x.dims)
+        after = math.prod(ctx.size(d) for d in op.output.dims)
+        layout = term.placement(x)
+        actual = None if layout is None else math.prod(
+            n for axis, n in zip(layout, value.shape, strict=True) if any(d in x.dims for d in factors(axis)))
+        if before != after or actual is not None and actual != before:
+            raise ValueError(f"{op.output.name}: feature volume {before} (executed {actual}) cannot become {after}")
+    return value
+
+
 def _run(op, xs, ctx):
     select, _ = _cuts(op, executing=True)
     if op.attrs.get("physical_identity"):
-        return xs[0]
+        return _view_value(op, xs[0], ctx)
     sizes = [ctx.size(d) for d in op.output.dims]
     if "order" in op.attrs:
         return xs[0].permute(op.attrs["order"])
@@ -774,8 +792,9 @@ class Reshape(Gather, Primitive):
         selection = _selection(op)
         # A physical shape, permutation or bare identity cannot establish
         # that a separately requested, unrecorded selection kept all entries.
+        recorded = selection != {} and (not op.attrs.get("physical_identity") or _same_features(op))
         return term.Defn(_reshape(op, selection), lambda xs, w, ctx: _run(op, xs, ctx),
-                         coordinates_recorded=selection != {})
+                         coordinates_recorded=recorded)
 
     limit_masked = True
 

@@ -1079,3 +1079,56 @@ def test_physical_coordinate_instructions_cannot_shadow_one_another():
         for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
             with context, pytest.raises(ValueError, match="coordinate change"):
                 primitives.of(op).run(op, [torch.ones(1, 2, 3)], None, None)
+
+
+def test_a_physical_identity_validates_the_new_factorization():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d, p, q = (g.dim(k, base_size=b) for k, b in (("d", 6), ("p", 2), ("q", 3)))
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    data = torch.arange(12.).reshape(1, 2, 6)
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    for dims, valid in (((p, q), True), ((p,), False)):
+        op = g.reshape(x, dims, f"view{len(g.ops)}").producer
+        op.attrs["physical_identity"] = True
+        assert index_maps._pull_seed(op, 0, True, False) is valid
+        for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+            with context:
+                if valid:
+                    torch.testing.assert_close(primitives.of(op).run(op, [data], None, ctx), data)
+                    with pytest.raises(ValueError, match="feature volume"):
+                        primitives.of(op).run(op, [data[..., :5]], None, ctx)
+                else:
+                    with pytest.raises(ValueError, match="feature volume"):
+                        primitives.of(op).run(op, [data], None, ctx)
+
+
+def test_only_the_original_canonical_crop_has_a_feature_relation_without_the_core():
+    from fractions import Fraction
+    from tensor_engine import Graph, primitives
+    from tensor_engine.errors import UnsupportedMeasurementError
+
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    for spelling in ("select", "feature_select"):
+        for canonical in (True, False):
+            g = Graph()
+            d, p = g.dim("d", base_size=6), g.dim("p", base_size=3)
+            x = g.input("x", d, encoding="dense")
+            x.layout = ("batch", 2, d)
+            op = (g.slice if canonical else g.reshape)(x, (p,), "cut").producer
+            op.attrs[spelling] = {0: (0, Fraction(1, 2))}
+            g.loss(op.output)
+            rule = primitives.of(op)
+            assert rule.index_map(op).inputs[0].features == (("take", p, d, 0, Fraction(1, 2)),)
+            values = torch.arange(12.).reshape(1, 2, 6)
+            torch.testing.assert_close(rule.run(op, [values], None, ctx), values[..., :3])
+            with mock.patch.object(core, "_LIB", None):
+                assert bool(rule.index_map(op).inputs[0].features) is (canonical and spelling == "select")
+                assert solve._sweep_reads(g)[0][x].unknown
+                if spelling == "select":
+                    torch.testing.assert_close(rule.run(op, [values], None, ctx), values[..., :3])
+                else:
+                    with pytest.raises(UnsupportedMeasurementError, match=core.UNAVAILABLE.name):
+                        rule.run(op, [values], None, ctx)
