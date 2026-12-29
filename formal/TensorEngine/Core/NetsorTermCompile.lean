@@ -26,9 +26,55 @@ def termOf (g : GOp) : Option Valued :=
     | _ => none
   | .error _ => none
 
-/-- Unprojected sizes in term label order. An absent or malformed size stays unknown. -/
-def labelSizes (g : GOp) : Array (Option Exp) :=
-  ((Protocol.str g.fields "vd" "-").splitOn ";").toArray.map fun s => (rawMono s).toOption
+/-- Unprojected sizes in label order. A dimension in the term must have the corresponding
+    registered binding, not merely a monomial of the same growth. -/
+def labelSizes (g : GOp) (t : Valued) : Array (Option Exp) :=
+  ((Protocol.str g.fields "vd" "-").splitOn ";").toArray.mapIdx fun i s => do
+    let (d, e) ← boundSize s
+    if let .dim name := (labelOf t.term i).extent then
+      guard (d.isSome && d == (Protocol.pctDecode name).toOption)
+    return e
+
+/-- Exact product of a positive literal and registered dimension symbols, not just a growth rate. -/
+abbrev PackSize := Nat × List String
+
+def packProduct (atom : String → Option (Nat ⊕ String)) (s : String) : Option PackSize :=
+  (s.splitOn ";").foldlM (fun (n, ds) a => do
+    match ← atom a with
+    | .inl k => guard (k > 0) *> pure (n * k, ds)
+    | .inr d => pure (n, d :: ds)) (1, [])
+
+/-- A physical extent atom: a literal or a dimension, using its literal extent if globally fixed. -/
+def physicalAtom (s : String) : Option (Nat ⊕ String) := do
+  if s.startsWith "#" then return .inl (← (s.drop 1).toString.toNat?)
+  let (some d, e) ← boundSize s | none
+  if e.isEmpty then
+    if let some k := (s.splitOn "~").getLast?.bind String.toNat? then return .inl k
+  return .inr d
+
+/-- An unpacked digit by its index in the valued term. A unit digit must actually be singleton. -/
+def digitAtom (t : Valued) (s : String) : Option (Nat ⊕ String) := do
+  let lab ← t.term.labels[← s.toNat?]?
+  match lab.sort, lab.extent with
+  | .feature, .dim d => return .inr (← (Protocol.pctDecode d).toOption)
+  | .feature, .lit k => return .inl k.toNat
+  | _, .lit 1 => return .inl 1
+  | _, _ => none
+
+/-- Physical label and its logical factorization before and after unpacking (`vp`). -/
+def packedSizes (g : GOp) (t : Valued) : List (String × Option PackSize × Option PackSize) :=
+  let packs := Protocol.str g.fields "vp" "_"
+  if packs == "-" then [] else (packs.splitOn "|").map fun entry =>
+    match entry.splitOn ">" with
+    | [name, physical, digits] =>
+      ((Protocol.pctDecode name).toOption.getD name, packProduct physicalAtom physical,
+        packProduct (digitAtom t) digits)
+    | _ => ("?", none, none)
+
+def packFault (name : String) (physical digits : Option PackSize) : Option Refusal :=
+  match physical, digits with
+  | some a, some b => if a = b then none else some s!"{name}: packed extent differs from its factors"
+  | _, _ => some s!"{name}: unknown packed extent or factor"
 
 /-- A term label's role: one example at one position (`unit`), the program's width, or a fixed feature size. -/
 inductive Ax
@@ -38,7 +84,7 @@ deriving DecidableEq, Repr
 /-- Select a candidate width from rate-one feature dimensions. Only `widthOnly` checks the other sizes. -/
 def widthAxis (c : Cert) : Option String :=
   c.ops.findSome? fun g => (termOf g).bind fun t =>
-    let sizes := labelSizes g
+    let sizes := labelSizes g t
     (List.range t.term.labels.size).findSome? fun l =>
       let lab := labelOf t.term l
       match lab.sort, lab.extent, sizes.getD l none with
@@ -87,7 +133,7 @@ def packedAxis (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) (
 /-- The selected axis can have several rate-one features. Their actual base sizes
     and factorisations are checked together by `Packing.fault`. -/
 @[macro_inline] def roles (c : Cert) (g : GOp) (D : String) (t : Valued) : Nat → Option Ax :=
-  let sizes := labelSizes g
+  let sizes := labelSizes g t
   fun l =>
     let lab := labelOf t.term l
     let r := (sizes.getD l none).map (Structure.rate c.weights)
@@ -109,13 +155,46 @@ def axes (t : Valued) (raw : Nat → Option Ax) : Prepared (Nat → Option Ax) :
   let raw := roles c g D t
   (axes t raw).read
 
-/-- Count declarations in the rule replay, already projected onto `c.axis`. Descriptions are
-    for diagnostics only; no key of the ray determines which sizes to check. -/
+/-- All optional exponent fields of `OpInfo` except the shape product `over` below.
+    In the rule protocol `_` means no declaration, not an unknown count as in `vd`. -/
 def replayCounts (op : OpInfo) : List (String × Exp) :=
   [("positions", op.positions), ("action positions", op.actionPositions),
    ("backward action positions", op.backwardActionPositions), ("depth", op.depth),
-   ("stack depth", op.stackDepth), ("keys", op.keys), ("queries", op.queries), ("group", op.group)].filterMap
-    fun (name, e) => e.map (name, ·)
+   ("stack depth", op.stackDepth), ("keys", op.keys), ("queries", op.queries), ("group", op.group),
+   ("size", op.size), ("top", op.top), ("rows", op.rows), ("block", op.block), ("targets", op.targets),
+   ("kernel", op.kernel), ("support", op.support), ("support over", op.supportOver),
+   ("routed output", op.routedOutput), ("read share", op.readShare), ("mean collision", op.meanCollision),
+   ("hidden diagonal", op.hiddenDiagonal), ("memory", op.memory), ("copy axis", op.copyAxisSize),
+   ("defect", op.defect)].filterMap fun (name, e) => e.map (name, ·)
+
+/-- A shape can grow only by its factors that are the program width. Check every
+    binding before summing rates; opposite rates on distinct factors cannot cancel. -/
+def shapeRate (c : Cert) (width : List String) (shape : String) : Option Rat := do
+  if shape == "-" then return 0
+  (shape.splitOn ";").foldlM (fun r s => do
+    let (d, e) ← boundSize s
+    let q := Structure.rate c.weights e
+    guard (q == 0 || q == 1 && d.any width.contains)
+    return r + q) 0
+
+/-- Projected tensor and parameter sizes and reduction domain, paired with the rates of
+    their original factors (`vs`). Only a width reduction can have a growing `over`. -/
+def replayShapes (c : Cert) (D : String) (g : GOp) (t : Valued) (op : OpInfo) :
+    List (String × Exp × Option Rat) :=
+  let ax := axOf c g D t
+  let widthDim := fun l => match ax l, (labelOf t.term l).extent with
+    | some .width, .dim d => (Protocol.pctDecode d).toOption
+    | _, _ => none
+  let width := (List.range t.term.labels.size).filterMap widthDim
+  let reduced := t.term.nodes.toList.flatMap fun n => match n with
+    | .red _ over .. => over.filterMap widthDim
+    | _ => []
+  let shapes := (Protocol.str g.fields "vs" "_").splitOn "|" |>.toArray
+  let fields := [("fan-in", op.paramFanIn, width), ("fan-out", op.paramFanOut, width),
+    ("output", op.outputSize, width), ("over", op.over.getD [], reduced)] ++
+    op.inputSizes.mapIdx (fun i e => (s!"input {i}", e, width)) ++
+    op.inFeatures.mapIdx (fun i e => (s!"input feature {i}", e.getD [], width))
+  fields.mapIdx fun i (name, e, dim) => (name, e, shapes[i]?.bind (shapeRate c dim))
 
 def sizeFault (name : String) (r : Option Rat) (expected : Rat := 0) : Option Refusal :=
   match r with
@@ -136,14 +215,20 @@ def opSizeFault (c : Cert) (D : String) (g : GOp) : Option Refusal :=
   match termOf g with
   | none => some s!"{g.out}: no valued term"
   | some t =>
-    let sizes := labelSizes g
+    let sizes := labelSizes g t
     let ax := axOf c g D t
+    ((packedSizes g t).findSome? fun (name, a, b) => packFault s!"{g.out}: {name}" a b) <|>
     ((List.range t.term.labels.size).findSome? fun l =>
       sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
         ((sizes.getD l none).map (Structure.rate c.weights)) (if ax l == some .width then 1 else 0)) <|>
     match Protocol.opInfo g.fields with
     | .error why => some s!"{g.out}: unknown replay counts: {why}"
-    | .ok op => (replayCounts op).findSome? fun (name, e) => sizeFault s!"{g.out}: {name}" (along c e)
+    | .ok op =>
+      ((replayCounts op).findSome? fun (name, e) => sizeFault s!"{g.out}: {name}" (along c e)) <|>
+      (replayShapes c D g t op).findSome? fun (name, e, expected) =>
+        match expected with
+        | none => some s!"{g.out}: unknown or inconsistent {name} shape"
+        | some r => sizeFault s!"{g.out}: {name}" (along c e) r
 
 /-- First obstruction to a width limit on this ray. Check the actual loop sizes before the
     earliest-layer rule projections, and each count source separately before any products. -/
