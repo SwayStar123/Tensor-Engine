@@ -949,9 +949,9 @@ class Correlated:
     (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
-    ``across``: a meeting only across positions (not at the same ones); ``overlap``: the exponent of P^1/2 across
-    positions even for a same-coordinate meeting (`overlap.decide`), None where not derived; ``along``: (operand, dim)
-    read as uncorrelated along that dim; ``law_mean``: averaged terms that may share a mean across positions
+    ``across``: a meeting only across positions (not at the same ones); ``overlap``: the structural contribution to
+    P^1/2 (finite-count noise separate), even for a same-coordinate meeting; None where not derived (`overlap.decide`).
+    ``along``: (operand, dim) read as uncorrelated along that dim; ``law_mean``: averaged terms sharing a possible mean
     (`Dependence.means`), carried by the op's `Dependence.across_moment` rule through its inputs' law rho
     (`graph.LAW_RHO`)."""
     op: str
@@ -1018,10 +1018,14 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
 
     found, stated, given, rotated, gram = [], [], [], [], []
     overlaps = None
+    contracted = {}
+    for c in prov.contractions:
+        if c.coherent and not c.clt:
+            contracted.setdefault(c.op, set()).update(c.operands)
     for op in graph.canonical_ops():
+        first = len(found)
         dependence = of(op).dependence(op)
-        coherent = {i for c in prov.contractions if c.coherent and not c.clt and c.op == op.output.name
-                    for i in c.operands}
+        coherent = contracted.get(op.output.name, set())
         averaged = dependence.averaged if dependence.weights is None or dependence.weights in prov.zero else None
         growing = () if averaged is None else tuple(sorted(a for a in averaged.axes if averaged.get(a) > 0))
 
@@ -1103,7 +1107,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        across=True, **across)
             gram.append((op.output.name, None))
         means = tuple(op.inputs[i] for i in dependence.means)
-        read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
+        read_coherent = any(c.growing for c in found[first:])   # one coherent record per average
         if (growing and means and not read_coherent and op.output.name not in prov.zeros     # 0 shares no mean
                 and (mean := position_mean(means, prov))[0] != ZERO):
             shares = (f"they share a mean or mix of the sign-symmetric data {_names(mean[1])}" if mean[0] == SHARED

@@ -161,8 +161,8 @@ def fields(op: Op, enc=None) -> dict[str, str]:
 
 def decide(graph, zero: frozenset[str]) -> dict[str, tuple[Mono | None, Mono | None]]:
     """The core's decision (`Core/Overlap.lean`) per op of ``graph``, whose parameters ``zero`` are zero at init: for an
-    average reading its score-value covariance (P36) the exponent of P^1/2 of its shared input's Gram (None: not
-    derived) and its shared lookup's collision floor; for a pairwise contraction the exponent of P^1/2 of its first
-    operand's Gram, no floor. An op it cannot decide has no entry."""
+    average reading its score-value covariance (P36) the exponent of the structural contribution to P^1/2 (None: not
+    derived; the noise term covers the finite-count diagonal) and the shared lookup's collision floor; for a pairwise
+    contraction the exponent of P^1/2 of its first operand's Gram, no floor. An undecided op has no entry."""
     from . import certificate
     return core.overlaps("\n".join(certificate.overlap_lines(graph, zero)))

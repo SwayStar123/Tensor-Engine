@@ -3042,7 +3042,8 @@ class Assumptions:
         keys (one verdict), every growing summed one; one leaving out a bounded copy sum, the averaged count of a
         meeting average or an undecided sum refuses.
     across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
-        P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
+        the structural contribution to P^1/2 of its input's Gram (the finite-count diagonal is covered separately
+        by the noise term; `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides the Gram only (requires coherence and verified logits).
         Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
     mean_collisions: per average whose shared input is a lookup of ids (`overlap.decide`), the exponent of the chance two
@@ -3321,7 +3322,8 @@ GRAM_ACROSS_POSITIONS = Stated(
     "(`Assumptions.across_overlaps`; claims.attention_score_scale_moment) needs one shared input (actual attenuated "
     "rows under a positive floor: `Gaussian score moment regime`) of fresh i.i.d. "
     "Gaussian q, k, v maps, every op from it declared (`overlap`; m = w^T C w, P = w^T (C o C) w, C its Gram / d, "
-    "w baseline weights, o entrywise product; structural overlap term through a "
+    "w baseline weights, o entrywise product; the noise term covers the 1/T diagonal separately from the "
+    "structural contribution to P through a "
     "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab for uniform ids, any fixed law a constant at a "
     "fixed vocab), lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), "
     "and a stated common-part law B = max(T^(-beta/2), sqrt(pi)) for T keys (beta = value_independence; omit pi "
