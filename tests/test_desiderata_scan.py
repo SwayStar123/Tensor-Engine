@@ -32,12 +32,10 @@ CONFLICT = ("the stated desiderata conflict with stability (no stable parameteri
 SCORES = ("b_q is O(1) at init; b_q changes by O(1) per step; b_k is O(1) at init; b_k changes by O(1) per step, "
           "with desiderata: scores_alibi's own change is not below its init scale; Dshared[scores] attains one of its "
           "terms; Dlocal[scores] attains one of its terms")
-# The canonical conflict (rows, then desiderata) of each stability conflict (the same under every optimizer); the
-# stream rows are its grown-map change, read coherently over depth
+# The stream rows bound its grown-map change, read coherently over depth.
 STREAM = "stream stream's grown-map change is O(1) per step"
 GROWN = "grown-map change of stream stream"
-# With non-lazy embed and saturated norm changes, stability caps the score factor times both gains at 1/head_dim.
-# The QK change bounds cannot witness a lower bound, leaving only the vanishing init. The joint ray pins all three.
+# QK conflicts: known defect (todo: Desiderata on a partial witness); pin current output until fixed to report open.
 FIXED_HEADS = {
     "width=1": CONFLICT.format(
         "rows", f"term of Dshared[embed]; {GROWN}; term of Dprop_grown[ln_attn]; term of Dprop[W_q]; "
@@ -98,12 +96,13 @@ def test_shipped_derivation_desiderata_outcomes_are_stable():
     outcomes = scan(jobs=3)
     assert set(outcomes) == EXPECTED_LABELS
     expected = {label: {"enforced": {}, "coupled_unmet": {}, "conflicts": {}} for label in EXPECTED_LABELS}
+    # These outcomes are optimizer-independent, so each model's expected rows are shared.
     for optimizer in OPTIMIZERS:
         for model, rays in CONFLICTS.items():
             expected[f"model_zoo/{model}/{optimizer}"]["conflicts"] = rays
         # Wt and Wf need the tied init lowered from n^-1/2 to n^-1 to match their attained own changes.
         expected[f"model_zoo/tied_roundtrip/{optimizer}"]["enforced"] = {"non_lazy": ("width",)}
-        # W_pre0's gradient is only bounded on exact replay, so even the enforced point lacks a change witness.
+        # ab0adca77 checks each attained change: even after enforcement W_pre0 has only a gradient bound.
         expected[f"model_zoo/multi_stream/{optimizer}"]["coupled_unmet"] = {
             "width=1": "order solution kept: the enforced solution still violates non_lazy "
                        "(the desiderata are not shown unattainable)"}
