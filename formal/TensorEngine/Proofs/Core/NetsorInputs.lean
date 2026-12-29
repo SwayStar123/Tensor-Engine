@@ -129,7 +129,7 @@ theorem closed (hn : (c.ops.map (·.out)).Nodup) : Closed c := by
     exponent, not the spelling of the ray or equality of concrete dimensions. -/
 theorem stationary (hn : (c.ops.map (·.out)).Nodup) {g : GOp} (hg : g ∈ (inputCut c).fixed)
     {t : Valued} (ht : termOf g = some t) (k : ℕ) (hk : k < t.term.nodes.size)
-    {l : ℕ} (hl : l ∈ t.term.nodes[k].labels) {e : Exp} (he : (labelSizes g).getD l none = some e) :
+    {l : ℕ} (hl : l ∈ t.term.nodes[k].labels) {e : Exp} (he : (labelSizes g t).getD l none = some e) :
     Structure.rate c.weights e = 0 := by
   have hf := (closed c hn g hg).1
   simp only [fixedOp, ht, Option.any_some, Bool.and_eq_true] at hf
