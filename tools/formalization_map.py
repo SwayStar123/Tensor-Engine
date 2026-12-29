@@ -1552,7 +1552,7 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
 
 
 @cache
-def build_dump() -> str:
+def build_dump(*, no_cache: bool) -> str:
     """Build the dump's local imports and every claim library once for both passes; return the Lean source."""
     from filelock import FileLock
     from tools.lean_import_closure import imports
@@ -1561,12 +1561,15 @@ def build_dump() -> str:
     modules = {m for m in imports(source) if FORMAL.joinpath(*m.split(".")).with_suffix(".lean").is_file()}
     libs = {c.library for c in CLAIMS.values()}
     with FileLock(FORMAL / ".lake" / "build.lock"):
-        subprocess.run([sys.executable, "tools/lean_cache.py", "build", *sorted(modules | libs)],
-                       cwd=ROOT, stdout=sys.stderr, check=True)
+        cmd = [sys.executable, "tools/lean_cache.py", "build", *sorted(modules | libs)]
+        if no_cache:
+            cmd.append("--no-cache")
+        subprocess.run(cmd, cwd=ROOT, stdout=sys.stderr, check=True)
     return "".join(f"import {m}\n" for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib)) + source
 
 
-def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None) -> None:
+def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None, *,
+             no_cache: bool = False) -> None:
     """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
     if lake is None:
@@ -1575,7 +1578,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
              "demote": "" if total is None else "".join(f"{root} {group}\n"
                                                          for root, group in demoted_roots(total).items()),
-             "deps": build_dump()}
+             "deps": build_dump(no_cache=no_cache)}
     paths = {}
     try:
         for key, text in texts.items():
@@ -2243,12 +2246,12 @@ def credit_text(total: dict[str, str]) -> str:
 
 # ------------------------------------------------------------------------------------------------ report
 
-def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
+def report(deps_file: Path | None = None, *, no_cache: bool = False) -> tuple[str, frozenset[str]]:
     if deps_file is None:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
-        run_lean(roots(frozenset()), deps_file, None)
+        run_lean(roots(frozenset()), deps_file, None, no_cache=no_cache)
         found = total_claims(read_statements(deps_file))
-        run_lean(roots(found), deps_file, found)
+        run_lean(roots(found), deps_file, found, no_cache=no_cache)
     statements = read_statements(deps_file)
     by_statement = total_claims(statements)
     root_list = roots(by_statement)
@@ -2935,7 +2938,7 @@ def main():
         return
     if args.write:
         require_clean()
-    text, total = report(args.deps)
+    text, total = report(args.deps, no_cache=args.check)
     fresh = credit_text({name: statement_key(CLAIMS[name]) for name in total})
     if args.check:
         if published().strip() != text.strip():
