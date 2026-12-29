@@ -10,16 +10,13 @@
    declared carries, the collision exponent, the fixed dense inputs and the dims' sizes, and the draws' independence
    (`Proofs/Core/Dependence.lean`).
 
-   An average of softmax rows over m = Theta(1) keys per query (`averages`): the structural shape is proved
-   (`averages_sound`, `averageAt_sound`, `bothSides_sound`, `lookupBuilt_sound`): softmax-row weights and three counts the first of size
-   one; for both sides also values a map of a fresh draw that neither the weights nor the map's input read, and a
-   lookup or sum of lookups behind that input, or a norm of a sum
-   of lookups and maps of draws apart from them (`ledBy_sound`, `leads_sound`; their share Theta(1) at x* is
-   `Cert.ledTied`'s). Not proved: the Gram law, E_{W_v}|out|^2 = sigma_v^2 p^T G p with G = sum_k s_k B_k + O(n^-1/2)
-   (for a led input, the lookups' share of that plus a Gram, the cross terms O(n^-1/2)), and that the declared weights
-   and values are the average's. The upper side's bound (sum_j p_j v_j)^2 <= sum_j p_j v_j^2 is
-   `Orthogonal.convex_upper`; the Gram bounds p^T G p >= 1/m and >= share/m for p >= 0, sum p = 1 are
-   `Orthogonal.convex_gram_lower` and `Orthogonal.led_gram_lower`. -/
+   Softmax averages over m = Theta(1) keys per query: the first count has exponent zero
+   (`averages_sound`, `averageAt_sound`). `bothSides_sound`, `lookupBuilt_sound`, `ledBy_sound` and
+   `leads_sound` prove structural conditions, not the size of the lookup share. The normalized leading
+   pure-lookup Gram gives 1/m (`Orthogonal.convex_gram_lower`). A mixed candidate needs the replay gate
+   beyond `Cert.ledTied`: under the row, realization and Gram hypotheses, `led_gaussian_lower` gives
+   a value moment at least σ²(s/m − ε) for share floor s and entrywise error ε. Trusted: the declared
+   weights and values, fresh draws and empirical Gram approximation after normalization. -/
 import Mathlib.Logic.Relation
 import TensorEngine.Core.Overlap
 import TensorEngine.Proofs.Core.Dependence
@@ -299,7 +296,7 @@ theorem summands_spec {n : Nat} {y : String} (hy : y ∈ summands ops cs (n + 1)
 
 /-- A lookup-led input is a norm over the map's coordinates of a sum (`summands`) whose leaves are accepted lookups
     (at least one, of distinct tables; the lookups' outputs returned) or maps of draws `Independent` of their input,
-    none a table or the norm's gain: the lookups are apart from those draws, so the cross terms vanish. -/
+    none a table or the norm's gain. Control of empirical cross terms is part of the Gram law. -/
 theorem ledBy_sound {a : Analysis} {m : MapAt} {h x : String} {outs : List String}
     (ha : a = analyse (ops.map (·.node)) cs) (hl : ledBy a ops cs m h = some (x, outs)) :
     ∃ n, normBehind ops cs h = some n ∧ sameAxes n.axes m.axes = true ∧ n.op.node.ins[0]? = some x ∧
@@ -353,7 +350,7 @@ theorem bothSides_sound {a : Analysis} {w : String} (ha : a = analyse (ops.map (
   · cases hf
 
 /-- An average's values' scale is decided at a softmax-row average over a width-free keys-per-query count (from above,
-    the convex bound, whatever its values); `true` (both sides) where `bothSides_sound`'s evidence holds. -/
+    the convex bound, whatever its values); `true` indicates the structural evidence of `bothSides_sound`. -/
 theorem averageAt_sound {a : Analysis} {e : Bool} (ha : a = analyse (ops.map (·.node)) cs)
     (h : averageAt a ops cs o = some e) :
     o.data.roles = [some Role.weights, some Role.values] ∧ o.data.sizes.length = 3 ∧ o.data.sizes[0]? = some Exp.one ∧
@@ -381,7 +378,7 @@ theorem averages_sound {j : Nat} {e : Bool} (h : (averages ops cs)[j]? = some (s
   obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
   exact ⟨o, ho, h⟩
 
-/-- A lead is that of an average decided from both sides, through `ledBy` and not `lookupBuilt`. -/
+/-- A lead is a candidate for both sides, through `ledBy` and not `lookupBuilt`. -/
 theorem leads_sound {j : Nat} {x : String} {outs : List String}
     (h : (leads ops cs)[j]? = some (some (x, outs))) :
     ∃ o v m h0, ops[j]? = some o ∧ averageAt (analyse (ops.map (·.node)) cs) ops cs o = some true ∧

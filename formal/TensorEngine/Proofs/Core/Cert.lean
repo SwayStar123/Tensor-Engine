@@ -779,8 +779,8 @@ theorem certified_ub (c : Cert) (j : ℕ) {why : Nat → Option Rejection}
   refine ⟨hstar, scales_capped hstar, form, hform, fun s y hs hy hfix => ?_⟩
   exact hb y (masked_holds c hs hy hstrict) (splits_disjOk hstrict hy) hfix
 
-/-- An average the core decides from both sides has its values' exact scale (`Overlap.averageAt`: its values' scale from
-    above and below), whatever its replay attains: the exact scale of its values' operand. -/
+/-- For a two-sided candidate, `exactOf` takes the values operand's exact forms.
+    This describes replay, not the physical lower bound. -/
 theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) (hp : g.passes = none)
     (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
     exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
@@ -996,8 +996,8 @@ theorem exactOf_passes (c : Cert) (known : List (String × Exact)) (j : Nat) (g 
   simp at hv'
   simp [exactOf, hp, hz, hs, hv']
 
-/-- An average decided from both sides is decided so structurally (`Overlap.averages`) and, where lookup-led, its
-    lookups reach the normed sum's forward scale at x* (`Cert.ledTied`). -/
+/-- A two-sided candidate passes the structural test and, where lookup-led, the LP-coordinate
+    comparison. The separate replay check is `ledFault_sound`. -/
 theorem coreAverage_true {c : Cert} {j : Nat} (h : c.coreAverage j = some true) :
     c.averages.getD j none = some true ∧ c.ledTied j = true := by
   unfold Cert.coreAverage at h

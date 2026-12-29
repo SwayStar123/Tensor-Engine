@@ -7,7 +7,7 @@
    `GOp.passes`). A
    stream's start describes its first layer only, so nothing is read past it. H's Gram: a lookup's rows (P ~ max(pi,
    1 / |contracted|), pi the ids' collision chance), or a dense input of fixed size through maps (Theta(1)); a lookup
-   or map that is zero at init decides nothing. A sum of fresh lookups of distinct tables has Gram sum_k s_k 1[id_k
+   or map that is zero at init decides nothing. A sum of fresh lookups of distinct tables has normalized leading Gram sum_k s_k 1[id_k
    equal] with s_k the tables' shares of the init variance, so P ~ max(max_k s_k^2 pi_k, 1 / |contracted|): the
    largest collision where every s_k is Theta(1), which holds where the tables' init scales tie. The core decides the
    value and names the tied tables (`Decision.tied`); the certificate checker verifies the tie at x* (`Cert.untied`). A pairwise contraction's Gram is that of its first operand over the
@@ -18,18 +18,15 @@
    emitted `kind` (the link from `add_forward`'s shape to `x + b`, `GOp.passes`), the ids'
    collision exponent (a fixed law of the ids' encoding), the dense inputs of fixed size and the dims' sizes.
 
-   An average of softmax rows over m = Theta(1) keys per query (`averages`; the op's three counts are keys per query,
-   queries per key, value coordinates, the first read) has its values' scale: out = sum_j p_j v_j with
-   p >= 0, sum p = 1 is a convex combination, so |out_e| <= max_j |v_je|, and over m positions
-   RMS(out)^2 <= m max RMS(v)^2 (the upper side, no premise; `Orthogonal.convex_upper`). For v = W_v h with W_v a fresh draw neither p nor h
-   reads, E_{W_v}|out|^2 = sigma_v^2 p^T G p, G the Gram of h over the positions; h a lookup, or a sum of lookups
-   (normed over the map's coordinates), has G = sum_k s_k B_k + O(n^-1/2), B_k the indicator of equal ids, s_k >= 0,
-   sum s_k = 1, so p^T G p >= sum_k s_k / m = 1/m (the lower side, `Proofs/Core/Overlap.lean`'s `convex_gram_lower`
-   for the inequality). A norm of a sum of lookups and maps of draws apart from them and from the maps' inputs (`ledBy`)
-   has G = s G_L + G_R + O(n^-1/2), s the lookups' share, G_R a Gram, so p^T G p >= s / m (`led_gram_lower`): Theta(1/m)
-   where the checker finds a table's init scale at the sum's forward scale at x* (`Cert.ledTied`). The Gram law is
-   trusted like the others. Any other values give the upper side only. The position premise is discharged only where all
-   three counts are width-free (`freeCounts`). -/
+   For softmax over m = Theta(1) keys per query (first count of three), convexity gives the upper
+   bound whatever the values (`Orthogonal.convex_upper`). `bothSides` checks the shape for a lower read:
+   a fresh Gaussian value map, with input and weights fixed under the draw. For pure lookups the normalized
+   leading Gram is a convex combination of id-equality indicators, so its quadratic form is at least 1/m.
+   Absorb an unnormalized lookup input's RMS into the value scale. For a norm over lookups and fresh maps,
+   `Cert.ledTied` only selects a candidate. The replay gate plus row and power laws give a uniform lookup
+   share floor s. With entrywise Gram error ε the quadratic form is at least s/m − ε (`led_gram_scale`),
+   not s/m. The empirical Gram approximation, including the O(n^-1/2) error, is trusted. The position
+   premise is discharged only where all three counts are width-free (`freeCounts`). -/
 import TensorEngine.Core.Dependence
 import TensorEngine.Rules.Exp
 
@@ -230,8 +227,8 @@ def decide (ops : List Op) (cs : List Carry) : List (Option Decision) :=
   let a := analyse (ops.map (·.node)) cs
   ops.map fun o => (shared a ops cs o).map fun s => ⟨gram a ops cs s, collision a ops cs s, tied a ops cs s⟩
 
-/-- `h` is a lookup or a sum of them, or such a sum normed over the coordinates `m` contracts: its Gram across
-    positions is a nonnegative combination, shares summing to one, of the ids' equality indicators. -/
+/-- `h` is a lookup or a sum of them, or such a sum normed over the coordinates `m` contracts: its normalized
+    leading Gram is a convex combination of the ids' equality indicators under the Gram law. -/
 def lookupBuilt (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : String) : Bool :=
   match normBehind ops cs h with
   | some n => sameAxes n.axes m.axes && ((n.op.node.ins[0]?).bind (lookupsAt a ops cs)).isSome
@@ -248,10 +245,9 @@ def summands (ops : List Op) (cs : List Carry) : Nat → String → List String
 def lookupsOf (a : Analysis) (ops : List Op) (cs : List Carry) (leaves : List String) : List (String × String) :=
   leaves.filterMap fun t => (lookupAt a ops cs t).bind fun (_, p) => (behind ops cs t).map fun (o, _) => (p, o.node.out)
 
-/-- `h` is a norm, over the coordinates `m` contracts, of a sum of lookups of distinct fresh tables and maps of fresh
-    draws (no table, not the norm's gain): its Gram across positions is the lookups' share times a lookup Gram plus a
-    Gram (positive semidefinite), the cross terms vanishing (each map's draw is apart from the lookups and its input).
-    The normed sum and the lookups' outputs, whose share the checker finds Theta(1) at x* (`Cert.ledTied`). -/
+/-- The input under a norm over the map's coordinates is a sum of distinct-table lookups
+    and maps of fresh draws (no table or norm gain). Return the sum and lookup outputs for
+    the candidate test and replay gate; the shape alone gives no lower bound on their share. -/
 def ledBy (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : String) :
     Option (String × List String) := do
   let n ← normBehind ops cs h
@@ -265,7 +261,7 @@ def ledBy (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : Stri
     some (x, (lookupsOf a ops cs leaves).map (·.2))
   else none
 
-/-- The average `o` with weights `w` has its values' scale from below: its values are a map of a fresh draw that
+/-- Structural candidate for the lower side of average `o` with weights `w`: its values are a map of a fresh draw that
     neither the weights nor the map's input read, that input `lookupBuilt` or `ledBy` lookups. -/
 def bothSides (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) (w : String) : Bool :=
   (do
@@ -276,8 +272,8 @@ def bothSides (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) (w : Str
     pure (lookupBuilt a ops cs m h || (ledBy a ops cs m h).isSome)).getD false
 
 /-- An attention average over m = Theta(1) keys per query (the first of its three counts) of softmax rows: it has its
-    values' scale from above whatever its values (none: not that shape), and from below (`some true`) where
-    `bothSides`. -/
+    values' scale from above whatever its values (none: not that shape), and a candidate lower read
+    (`some true`) where `bothSides` holds. -/
 def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) : Option Bool := do
   let w ← o.node.ins[0]?
   let _ ← o.node.ins[1]?
@@ -287,13 +283,12 @@ def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) : Option
     some (bothSides a ops cs o w)
   else none
 
-/-- Per op: whether its average has its values' scale from both sides (`some true`) or above only, none: undecided. -/
+/-- Per op: candidate for both sides (`some true`), upper only (`some false`) or undecided. -/
 def averages (ops : List Op) (cs : List Carry) : List (Option Bool) :=
   let a := analyse (ops.map (·.node)) cs
   ops.map (averageAt a ops cs)
 
-/-- Per op: the normed sum and lookup outputs of an average decided from below by `ledBy` alone, whose share the
-    checker verifies at x* (`Cert.coreAverage`). -/
+/-- Per op: the sum and lookup outputs to recheck for a lower candidate relying on `ledBy`. -/
 def leads (ops : List Op) (cs : List Carry) : List (Option (String × List String)) :=
   let a := analyse (ops.map (·.node)) cs
   ops.map fun o => do

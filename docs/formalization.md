@@ -111,8 +111,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 ## Lookup-led averages in derivation certificates
 
 `Proofs/Core/LedClosure`, `LedScale`, `LedGram`, `LedGaussian`, `StepCoef` and `StepClear`: solve-wide lead gate,
-row-scale induction, per-position variance shares and fresh-draw identities. Open: empirical normalized Gram error
-and syntactic support of replayed forms; [hypotheses and scope](research/derivation_certificates.md#proved-proofscore).
+row-scale induction, per-position variance shares and a fresh Gaussian value moment lower bound. Open:
+`RowLaws` for executed graphs, physical power realization, empirical normalized Gram error and syntactic
+support of replayed forms; [hypotheses and scope](research/derivation_certificates.md#proved-proofscore).
 
 ## Infrastructure
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)

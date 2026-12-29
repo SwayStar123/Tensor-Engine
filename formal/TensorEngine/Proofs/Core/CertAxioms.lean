@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Core.Credit
 import TensorEngine.Proofs.Core.DepthRead
 import TensorEngine.Proofs.Core.LedClosure
 import TensorEngine.Proofs.Core.LedGaussian
+import TensorEngine.Proofs.Core.LedWitness
 import TensorEngine.Proofs.Core.ScalarParity
 import TensorEngine.Proofs.Core.ScalarSums
 import TensorEngine.Proofs.Core.SliceParity
@@ -36,6 +37,7 @@ namespace TensorEngine.Core.Cert
 #print axioms parse_leadTables
 #print axioms coreAverage_closed
 #print axioms ScaleAt.realizes
+#print axioms rowLaws_witness
 #print axioms nameIndex_eq
 #print axioms op_index
 #print axioms lead_index
@@ -47,9 +49,8 @@ namespace TensorEngine.Core.Cert
 #print axioms quad_gram
 #print axioms led_gram_positions
 #print axioms led_gram_scale
-#print axioms gaussian_lookup_gram
-#print axioms gaussian_map_cross
 #print axioms gaussian_value_gram
+#print axioms led_gaussian_lower
 #print axioms scales_capped
 #print axioms entry_scales
 #print axioms entry_spec

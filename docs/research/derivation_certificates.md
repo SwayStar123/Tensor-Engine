@@ -189,9 +189,8 @@ optimizer passed). `Core/StepCoef.lean` re-derives each and reports `coef ... ce
   division from the certified gradient.
 - **wd**: `weight_decay_equilibrium` at ratio 1 and the lr.
 
-Certified: the re-derived value is the stated one, every LP variable read is settled (the prefix-closed step verdicts
-and justified pins; an exact minimum is cleared from `x*` first, and the lines do not depend on its coordinate:
-`stepLines_minima`), step claims are credited exact and backward-row claims from above (their lower side is the attained
+Certified: the re-derived value is the stated one, every listed LP variable is settled by a prefix-closed step
+verdict or justified pin, and step claims are credited exact and backward-row claims from above (their lower side is the attained
 readings'; a reading-carried or what-if-accepted claim is exempt, as for rows). Families: `step value`
 (another value than stated) and `step reading` (an `sx` entry claim reading the gradient at another power than the
 `xf` descriptor's) are refusals; `not implemented` (a refinement the rows do not rebuild: a repeated read's depth sum,
@@ -200,9 +199,13 @@ gradient, an eps sized at another gradient) and `unstated coefficient` are open:
 value. Trusted beside the boundary above: the `sx` line's damped claim, power and flags (its entry claim is checked
 against `xf`), the op lines' `seed` (the objective's), and that the generated rules are the engine's rows. Debt:
 `Rules/Step.lean` is hand-written over the generated claims, a second source of `calculus.Optimizer`'s lr, eps and
-weight decay; it omits `step_gradient`'s peak and `eps_gradient` (hence the two flags). A certified coefficient's
-premises are its claims' rests (`Generated/Rests.lean`), each stated. Not certified: the 1 - beta clocks (the SDE
-schedules are outside the solves' LPs).
+weight decay; it omits `step_gradient`'s peak and `eps_gradient` (hence the two flags).
+
+The variable list (`Derived.vars`) is conservative support, not an exact read trace. Shared lead roots can add an
+ancestor's update variable even if its forward forms do not use it. `readVars` excludes exact minima; the checker
+clears them from `x*` before re-deriving the lines (`stepLines_minima`). The report includes shared solve premises
+and the coefficient's own premises, including the scale premises of active leads for a rebuilt gradient. Not
+certified: the 1 - beta clocks (the SDE schedules are outside the solves' LPs).
 
 A broadcast sum's mean is no decided read where its larger term evaluates to its independent term alone, its
 coherent and independent terms coincide and the mean is at most 1 (`meanFree`): a use without growing copies.
@@ -270,24 +273,30 @@ the axis does not grow). An averaged count the engine reads coherent rests on `c
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
 `random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
-contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from the other operand), and `position-reduction initialization independence...` at an average the core decides whose three counts (keys per query, queries per key, value coordinates) are all width-free. That average (`Overlap.averages_sound`: softmax rows, keys per query of size one) has its values' scale from above by convexity, whatever its values, and from below (its call's witnesses stay; otherwise `coreUpperOnly`) where `bothSides` holds: its values a map of a fresh draw neither the weights nor the map's input read, that input a lookup or a (normed) sum of lookups:
-for pure lookups the leading quadratic form is ≥ 1/m (`convex_gram_lower`), hence the fresh Gaussian value moment
-is ≥ σ²(1/m − ε) for entrywise Gram error ε. With other summands the lower bound is instead
-σ²((af/b)²/m − ε), as below. For a normed sum, `F` at `x*` only selects a candidate.
-Both `unmet` and `gradOf` recheck **all** such two-sided decisions, including those outside the retained edges of a
-gradient: `replays`, `exacts`, `scales` and `sweep` run solve-wide (`coreAverage_closed`, `stepLines_grad`).
-The sums contribute scale premises. Against any assignment satisfying the local forward row laws on the sum's
-dependencies, replay gives its actual exponent, including through negative reads of known divisors
-(`ScaleAt.realizes`, `led_scale`).
+contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from
+the other operand), and `position-reduction initialization independence...` at an average the core decides whose
+three counts (keys per query, queries per key, value coordinates) are all width-free.
 
-`led_gram_scale`: at width n ≥ 1, let the table and multiplier realize their separate powers with lower constants a, f,
-and the leading RMS at each position be bounded at the row exponent with constant b. The lookup variance fraction is
-in [(af/b)², 1] at each position. The quadratic form is ≥ (af/b)²/m minus the entrywise Gram error, even with unequal
-denominators. This finite bound gives Θ(1) share for width-independent positive a, f, b. The physical scales
-realizing those powers, including the leading per-position RMS upper bound, are trusted, not derived from the LP. Proved for fresh Gaussian draws with the other inputs fixed: population lookup Gram, lookup–map cross
-second moment and conditional value projection identity (`LedGaussian.lean`). Trusted: the declared roles and axes,
-zero-mean maps, distinct draw independence and the empirical Gram approximation after normalization (including its
-O(n⁻¹ᐟ²) error), not an exact finite-width inequality without the error.
+A softmax row over m = Θ(1) keys per query (count exponent zero, `Overlap.averages_sound`) gives the upper bound
+by convexity. `bothSides` checks the **shape** for a lower read: a value map with a fresh draw that neither the
+weights nor the map input read. For pure lookups the normalized leading Gram is a convex combination of id-equality
+indicators. Its quadratic form is ≥ 1/m (`convex_gram_lower`); an entrywise error ε costs up to ε. For an
+unnormalized lookup input absorb its RMS into the value scale.
+
+For a normed sum with fresh maps, `ledTied` compares a lookup power with the LP coordinate `F` at `x*` only to
+select a candidate. `unmet` and the gradient sweep recheck all active leads against the replayed scales, even
+outside the retained gradient edges (`coreAverage_closed`, `stepLines_grad`). Under the local forward `RowLaws`,
+replay gives the sum's row exponent T, even through negative reads of known divisors (`ScaleAt.realizes`,
+`led_scale`; `rowLaws_witness` exhibits a scale strictly below its LP coordinate).
+
+At width n ≥ 1 assume the table and multiplier realize their separate powers with positive lower constants a and f,
+and each leading RMS denominator is at most b n^T with b > 0. For a passing active lead the lookup variance share is
+in [s, 1], s = (af/b)² (`led_gram_scale`), hence Θ(1) for width-independent constants. Given entrywise error ε
+in the normalized lookup-plus-residual Gram model, `led_gaussian_lower` proves
+E|out|² ≥ σ²(s/m − ε) for `Ops.attend` with a fresh `Ops.linear` row scaled by σ/√n and fixed inputs and weights.
+This finite bound is positive only if σ ≠ 0 and ε < s/m. Trusted: the declared roles and axes, zero-mean maps,
+distinct draw independence, the row and power laws, and the empirical Gram approximation after normalization
+(including the O(n⁻¹ᐟ²) error).
 The engine's init-coherence read there is the core's only where its flag reads incoherent. A zero is an exactly zero output
 (`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
 and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
@@ -304,7 +313,7 @@ A sum's premise (`Under.over`, `Generated.gradientCounts`) is unnecessary only w
 exponent zero on this projection. Other decided facts have no core checker yet
 (a contraction's share in an upper-bound row);
 of `parameterize`, the lr, eps and weight decay are checked ("Step coefficients"): a certified one matches its
-re-derivation, with settled variables and credited claims (`coefVerdict_sound`, `Derived.uncredited_sound`), and the
+re-derivation, with every listed variable settled and claims credited (`coefVerdict_sound`, `Derived.uncredited_sound`), and the
 gradients are the least meeting the rows that rebuilt (`sweep_least` over `MaxPlus.solve_holds` / `solve_least`). The
 mean-free rewrite changes no evaluated term at the bound mean (`meanFree_eval`). Not proved: that a `none` from
 `MaxPlus.solve` means no solution, that `Derived.vars` lists every variable other than a minimum read (it lists the

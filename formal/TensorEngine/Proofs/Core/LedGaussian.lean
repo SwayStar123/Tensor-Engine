@@ -1,6 +1,6 @@
-/- Finite Gaussian identities for the lookup-led Gram law. These are integrals over fresh
-   draws, fixing everything they cannot affect. They do not prove the joint concentration
-   or normalization step for the bound graph. -/
+/- Transfer the lead gate's Gram bound to the executed value projection and average,
+   integrating only the fresh Gaussian row. The empirical Gram approximation is a hypothesis. -/
+import TensorEngine.Core.Cert
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Core.LedGram
 import TensorEngine.Proofs.Programs.Kernel
@@ -8,43 +8,6 @@ import TensorEngine.Proofs.Programs.Kernel
 namespace TensorEngine.Core.Cert
 
 open Finset MeasureTheory Programs
-
-/-- One coordinate of a sum of lookup outputs. A distinct table uses disjoint draw indices;
-    ids within a table may repeat arbitrarily. Its population Gram has the table energies
-    as coefficients of the id-equality indicators. -/
-theorem gaussian_lookup_gram {ι : Type*} {d : ℕ} (L : Finset ι) (A : ι → ℝ) (u v : ι → Fin d)
-    (apart : ∀ i ∈ L, ∀ j ∈ L, j ≠ i → u i ≠ v j) :
-    ∫ w, (∑ i ∈ L, A i * w (u i)) * (∑ j ∈ L, A j * w (v j)) ∂stdPi d =
-      ∑ i ∈ L, A i ^ 2 * (if u i = v i then 1 else 0) := by
-  classical
-  have hint : ∀ i j, Integrable (fun w => A i * w (u i) * (A j * w (v j))) (stdPi d) := fun i j =>
-    ((memLp_coord (u i)).const_mul (A i)).integrable_mul ((memLp_coord (v j)).const_mul (A j))
-  simp_rw [sum_mul_sum]
-  rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => hint i j]
-  refine sum_congr rfl fun i hi => ?_
-  rw [integral_finsetSum _ fun j _ => hint i j]
-  simp_rw [mul_mul_mul_comm (A i) _ (A _) _, integral_const_mul, integral_coord_mul]
-  rw [sum_eq_single_of_mem i hi fun j hj hne => by simp [apart i hi j hj hne], sq]
-
-/-- A fresh Gaussian map against any fixed vector (in particular a lookup). The map input
-    may depend on that vector. The mean-square cross error is the product of their energies
-    divided by width, with no bound on correlations between different maps. -/
-theorem gaussian_map_cross {n d : ℕ} (u : Fin n → ℝ) (x : Fin d → ℝ) (a : ℝ) :
-    ∫ w, ((∑ i, u i * Ops.linear a (fun i j => w (finProdFinEquiv (i, j))) x i) / n) ^ 2
-      ∂stdPi (n * d) = ((∑ i, u i ^ 2) / n) * (a ^ 2 * ∑ j, x j ^ 2) / n := by
-  let c := fun ij : Fin n × Fin d => u ij.1 * (a * x ij.2) / n
-  have he : ∀ w : Fin (n * d) → ℝ,
-      (∑ i, u i * Ops.linear a (fun i j => w (finProdFinEquiv (i, j))) x i) / n =
-        ∑ ij, c ij * w (finProdFinEquiv ij) := by
-    intro w
-    simp only [Ops.linear_apply, Fintype.sum_prod_type, c, sum_mul, mul_sum, sum_div]
-    exact sum_congr rfl fun i _ => sum_congr rfl fun j _ => by ring
-  simp_rw [he, sq]
-  rw [gaussian_lookup_gram univ c finProdFinEquiv finProdFinEquiv
-    (fun _ _ _ _ h => finProdFinEquiv.injective.ne h.symm)]
-  simp only [ite_true, mul_one, c, Fintype.sum_prod_type, sq, div_mul_eq_mul_div, mul_sum, sum_mul, sum_div]
-  rw [sum_comm]
-  exact sum_congr rfl fun i _ => sum_congr rfl fun j _ => by ring
 
 /-- Conditional second moment of one output coordinate of the executed value projection
     and average. H is in RMS units, so its Gram is H Hᵀ / n. -/
@@ -66,5 +29,34 @@ theorem gaussian_value_gram {m n : ℕ} (hn : 0 < n) (p : Fin m → ℝ) (H : Fi
   rw [integral_const_mul, integral_mv_mul, hg, quad_gram, div_pow, Real.sq_sqrt (Nat.cast_nonneg n)]
   simp only [z, sq]
   ring
+
+/-- A passing lead gives the lower value moment under the local row laws, power realization
+    and entrywise Gram error. The weights and inputs are fixed under the fresh value draw. -/
+theorem led_gaussian_lower {c : Cert} {j : ℕ} {x : String} {los : List String} {T : String → ℚ}
+    (laws : RowLaws c (replays c) (exacts c) x T)
+    (gate : ledFault c (scales c (replays c) (exacts c)) = none)
+    (hl : c.leads.getD j none = some (x, los)) (ha : c.coreAverage j = some true)
+    {m n d : ℕ} (σ factor : String → ℝ) (p : Fin m → ℝ) (B : String → Fin m → Fin m → Bool)
+    (R : Fin m → Fin d → ℝ) (H : Fin m → Fin n → ℝ) (σv : ℝ) {a f b ε : ℝ}
+    (hn : 0 < n) (ha0 : 0 < a) (hf0 : 0 < f) (hb : 0 < b)
+    (table : ∀ o ∈ los, ∀ g, c.ops.find? (·.out == o) = some g → ∀ name i,
+      g.param = some name → varOf c "sigma" name = some i → a * (n : ℝ) ^ (c.lp.at i : ℝ) ≤ σ o)
+    (mult : ∀ o ∈ los, ∀ g, c.ops.find? (·.out == o) = some g → ∀ q,
+      c.lookupFactor g = some q → f * (n : ℝ) ^ (q : ℝ) ≤ |factor o|)
+    (hp : ∀ i, 0 ≤ p i) (hs : ∑ i, p i = 1) (hB : ∀ k i, B k i i = true) :
+    let A := fun k => σ k * |factor k|
+    let D := fun i => leadRMS los.toFinset A (R i)
+    (∀ i, D i ≤ b * (n : ℝ) ^ (T x : ℝ)) →
+    (∀ i j, |(∑ k, H i k * H j k) / n -
+      ((∑ k ∈ los.toFinset, A k ^ 2 * (if B k i j then 1 else 0)) / (D i * D j) +
+        ∑ u, R i u / D i * (R j u / D j))| ≤ ε) →
+    σv ^ 2 * ((a * f / b) ^ 2 / m - ε) ≤
+      ∫ w, (Ops.attend p fun i => Ops.linear (σv / Real.sqrt n) (fun _ : Fin 1 => w) (H i) 0) ^ 2 ∂stdPi n := by
+  intro A D hD gram
+  rw [gaussian_value_gram hn]
+  have h := led_gram_scale laws gate hl ha σ factor p B R
+    (fun i j => (∑ k, H i k * H j k) / n) (n := n) (by exact_mod_cast hn)
+    ha0 hf0 hb table mult hp hs hB hD gram
+  exact mul_le_mul_of_nonneg_left h.2 (sq_nonneg _)
 
 end TensorEngine.Core.Cert

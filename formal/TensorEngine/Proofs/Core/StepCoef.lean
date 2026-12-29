@@ -4,9 +4,9 @@
    (`coefVerdict_sound`, `Derived.uncredited_sound`); a rejected one's report lines are its rejection
    (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
    (`sweep_least`). The step lines do not depend on the point's exact-minimum coordinates (`stepLines_minima`: the
-   solve's verdicts, steps and pins and the certificate's other fields, its limit mask among them, held fixed), so
-   `vars` lists no minimum. The shared sweep and all its replays are covered by a solve-wide gate, not just
-   ancestry of retained edges. Every successful gradient rechecks all two-sided leads at their sums' replayed
+   solve's verdicts, steps and pins and the certificate's other fields, its limit mask among them, held fixed).
+   The `readVars` filter excludes minima from the gradient's conservative support. The gate covers
+   the whole sweep, not just retained edges. Every successful gradient rechecks all two-sided leads at their sums' replayed
    scales; a certified gradient settles their lookup variables (`gradOf_led`, `ledFault_sound`, `stepLines_grad`).
    The lead decisions and lookup powers are unchanged by clearing (`coreAverage_offMinima`, `lookupScale_offMinima`).
    Under local row laws the scale is exact (`led_scale`); the lookup share and Gram lower bound are
@@ -23,7 +23,7 @@ import TensorEngine.Proofs.Core.MaxPlus
 
 namespace TensorEngine.Core.Cert
 
-/-- A certified coefficient was stated at the derived value, reads only settled variables and has no uncredited
+/-- A certified coefficient was stated at the derived value, lists only settled variables and has no uncredited
     claim. -/
 theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rejection} {stated : Option Rat}
     {r : Checked Derived} (h : coefVerdict c settled refusal stated r = none) :
@@ -86,7 +86,6 @@ theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c 
     ∀ w, MaxPlus.holds (edgesOf (sweep c ss).names (sweep c ss).sent) (seedsOf c (sweep c ss).names) w = true →
       MaxPlus.Below v w :=
   ⟨MaxPlus.solve_holds h, fun _ hw => MaxPlus.solve_least h hw⟩
-
 
 theorem readUnion_mem {c : Cert} {a b : List Nat} {i : ℕ} :
     i ∈ readUnion c a b ↔ i < c.vars.size ∧ (i ∈ a ∨ i ∈ b) := by

@@ -9,7 +9,7 @@
    on the parameter's step reading (`Rules/Step.lean`).
 
    A coefficient is certified where its rows give the stated value, every reading is attained with its premises stated,
-   every LP variable it reads is settled (an exact minimum is cleared first: `Cert.offMinima`; a lookup-led sum's `F`
+   every listed LP variable is settled (an exact minimum is cleared first: `Cert.offMinima`; a lookup-led sum's `F`
    is re-checked against its replayed scale instead: `ledFault`), its step claims are
    credited exact and its backward rows' from above (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's
    gate and that the lines do not depend on the minima's coordinates, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
@@ -178,7 +178,7 @@ def seedsOf (c : Cert) (names : List String) : MaxPlus.Values :=
   names.map fun t => (c.ops.find? (·.out == t)).bind fun g =>
     if g.loss && !g.ignored then g.seed.map (·.get c.axis) else none
 
-/-- The variables the rows of ops `outs` read at `x*`: the parameter and multiplier variables of the ops and of every
+/-- Conservative variable support at `x*` for `outs`: the parameter and multiplier variables of the ops and of every
     op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the
     forward scales (read at `scales`) and the exact minima (cleared: `Cert.offMinima`), plus the lookups' scales a
     lookup-led average reads at `x*` (`Cert.ledVars`), including every active lead in the shared sweep. -/
@@ -224,7 +224,7 @@ def Swept.above (w : Swept) (ts : List String) : List String :=
     (found ++ (w.sent.filter (found.contains ·.dst)).map (·.src)).eraseDups
 
 /-- A re-derived coefficient: its value, the claims its backward rows (`rows`) and step rules (`claims`) read, their
-    premises, the LP variables it reads at `x*` and the outputs of the ops whose rows it reads. -/
+    premises, conservative LP variable support at `x*` and the outputs of the ops whose rows it reads. -/
 structure Derived where
   value : Rat
   rows : List String := []
@@ -257,7 +257,7 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
   pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (read.flatMap (·.premises) ++ scaled).eraseDups ++ w.leadPremises,
          vars := readUnion c (readVars c rs ex above w.leadReads) w.leadSupport, ops := above }
 
-/-- `gradRows`, where every lookup-led average the shared sweep reads from both sides passes `ledFault`. -/
+/-- `gradRows` with the cached lead gate. Requires `w` from the sweep at this same certificate and scales. -/
 def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
   let d ← gradRows c rs ss w p
   if let some why := w.fault then throw why
@@ -346,8 +346,8 @@ def Derived.uncredited (c : Cert) (d : Derived) : Option Rejection :=
     else (creditFault c side d.ops (d.premises.map (·.premise)) name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
-/-- A coefficient stated at `stated` is certified (`none`) where its rows re-derive that value, every variable they
-    read is settled (`settled`, else `refusal`) and every claim is credited; one the engine states no one scale for
+/-- A coefficient stated at `stated` is certified (`none`) where its rows re-derive that value, every listed
+    variable is settled (`settled`, else `refusal`) and every claim is credited; one the engine states no one scale for
     (`none`) is not. -/
 def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (stated : Option Rat) :
     Checked Derived → Option Rejection
@@ -367,7 +367,7 @@ def rejectedLines (kind p : String) (why : Rejection) : List String :=
    s!"cblocker {kind} {Protocol.pctEncode p} {Protocol.pctEncode why.family} {state}"]
 
 /-- A coefficient's report lines: certified at its value with its claims, premises (`solve`: the solve's shared ones)
-    and the variables it reads, or rejected (`rejectedLines`). -/
+    and its listed variable support, or rejected (`rejectedLines`). -/
 def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales) (w : Swept)
     (coef : String × String × Option Rat) : List String :=
   let (kind, p, stated) := coef
