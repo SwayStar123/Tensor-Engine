@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.child_process import cores
+from tests import child_process
 
 ROOT = Path(__file__).resolve().parent.parent
 # the real runner, plugin and the modules they import; the toy's build and regen are stubs
@@ -407,6 +407,7 @@ def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_num
     assert rows["tests/test_slow.py"][0] < (2.2 if fault else 1.0)     # moved by landing branches' timings only
     assert ("skipped light (raises tests/suite_budget.json: noise unit 0.1 -> 0.2)" in line) == fault
     assert ("light=" in line) != fault and "plain=" in line
+    assert "cost plain not timed: no test units on the branch (delta <= 0)" in line
 
 
 @pytest.mark.parametrize("fault", [False, True])
@@ -610,7 +611,8 @@ def test_tables_failing_a_test_that_reads_them_refuse_the_landing(toy, fault):
     """This box is the toy's reference box, so the run's tables carry its measured wall, which ``fault`` fails (and
     master, with no wall, does not: not one of its failures)."""
     bare, clone, home = toy
-    schedule = (ROOT / "tests/schedule.py").read_text().replace("REFERENCE_CORES = 16", f"REFERENCE_CORES = {cores()}")
+    schedule = (ROOT / "tests/schedule.py").read_text().replace(
+        "REFERENCE_CORES = 16", f"REFERENCE_CORES = {child_process.cores()}")
     on_master(clone, {"tests/schedule.py": schedule.replace("WORKERS = 14 ", "WORKERS = 1 "),
                       "tests/test_tables.py": "# FILE_TIMES\n" + TABLES.replace("LIMIT", "0" if fault else "1e9")})
     branch(clone, "one", {"a.txt": "a"})
@@ -735,26 +737,39 @@ def runner_module():
     return module
 
 
+def test_workers_share_cores_across_the_box_or_their_own_session(monkeypatch):
+    """The train's box-wide count takes precedence over xdist's session count."""
+    monkeypatch.setattr(child_process, "cores", lambda: 16)
+    monkeypatch.setenv("TE_BOX_WORKERS", "8")
+    monkeypatch.setenv("PYTEST_XDIST_WORKER_COUNT", "3")
+    assert child_process.share() == 2
+    monkeypatch.delenv("TE_BOX_WORKERS")
+    assert child_process.share() == 5
+    monkeypatch.delenv("PYTEST_XDIST_WORKER_COUNT")
+    assert child_process.share() == 16
+
+
 def test_cost_cohorts_share_only_live_mirrors_and_size_by_heaviest_side():
     """Only timed sides count toward the share; the new file weighs the median file (2 s)."""
     plan = runner_module().plan
     a, big, solo, new = (f"tests/test_{name}.py" for name in ("a", "big", "solo", "new"))
     rows = {a: [0.2, 1], solo: [4.0, 1], **{f"{big}::test_{k}": [0.2, 1] for k in range(10)}}
-    shared = {"b0": [[big], [big]], "b1": [[big], [big]]}
-    sides = {**shared, "add": [[a, new], []], "delete": [[], [solo]], "edit": [[solo], [solo]]}
+    shared = {"b0": ([big], [big]), "b1": ([big], [big])}
+    sides = {**shared, "add": ([a, new], []), "delete": ([], [solo]), "edit": ([solo], [solo])}
     # 16.2 s / 18 slots: the 2 s side needs three workers, the single-unit side only one.
-    assert plan(sides, rows, 18) == [(1, {"edit": [solo]}, [solo]), (2, {"add": [a, new]}, []),
+    assert plan(sides, rows, 18) == [(1, {"edit": [solo]}, [solo]), (3, {"add": [a, new]}, []),
                                     (3, {"b0": [big], "b1": [big]}, [big])]
     assert plan(shared, rows, 2) == [(1, {"b0": [big]}, [big]), (1, {"b1": [big]}, [big])]
     # 2 s / (8 s / 12) is exactly three, below both caps.
-    equal = {"b0": shared["b0"], "extra": [[new], [new]]}
-    assert plan(equal, rows, 12) == [(3, {"b0": [big]}, [big]), (1, {"extra": [new]}, [new])]
+    equal = {"b0": shared["b0"], "extra": ([new], [new])}
+    assert plan(equal, rows, 12) == [(3, {"b0": [big]}, [big]), (3, {"extra": [new]}, [new])]
 
 
 @pytest.fixture
 def cost_train(tmp_path, monkeypatch):
     runner = runner_module()
     monkeypatch.setattr(runner, "HOME", tmp_path)
+    monkeypatch.setattr(runner, "TABLES_HOME", tmp_path / "tables")
     (tmp_path / "1/logs").mkdir(parents=True)
     state = {"repo": ".", "workers": 8, "base": "base", "train": [["a", "1"], ["b", "2"]]}
     (tmp_path / "1/state.json").write_text(json.dumps(state))
@@ -774,33 +789,53 @@ def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
         clock += 1
 
     def launch(tree, args, log, env):
-        label = log.stem.removeprefix("cost-")
-        assert int(env["TE_BOX_WORKERS"]) == max(2, train.state["workers"])
+        label = log.stem.removeprefix("probe-")
+        assert env["TE_BOX_WORKERS"] == box_workers
         Path(env["DISK_CACHE_ROOT"]).mkdir(parents=True)  # fails on a warm or shared cache
         starts[label] = (clock, int(args[1]))
         return SimpleNamespace(poll=lambda: 0 if clock >= finishes.get(label, 1) else None)
 
     def run(cohorts):
         runs = {label: (train.tree, None) for _, labels in cohorts for label in labels}
-        train.parallel(runs, "cost", cohorts)
+        train.parallel(runs, "probe", cohorts, private_cache=True)
 
     train.pytest = launch
     monkeypatch.setattr(runner, "time", SimpleNamespace(sleep=tick))
+    box_workers = "8"
     run([(3, ["a", "ma"]), (2, ["b", "mb"]), (1, ["c", "mc"])])
     assert starts == {"a": (0, 3), "ma": (0, 3), "c": (0, 1), "mc": (0, 1), "b": (2, 2), "mb": (2, 2)}
 
     train.state["workers"] = 1
+    box_workers = "2"  # the pair starts together even on a one-slot box
     starts.clear()
     clock = 0
     run([(1, ["a", "ma"]), (1, ["b"])])
     assert starts == {"a": (0, 1), "ma": (0, 1), "b": (3, 1)}
 
 
+def test_interrupted_pool_terminates_the_sessions_it_started(cost_train):
+    """An interrupted cohort launch leaves no earlier sessions running."""
+    _, train = cost_train
+    train.budget = lambda: 16
+    stopped = []
+
+    def launch(tree, args, log, env):
+        if log.stem == "probe-c":
+            raise KeyboardInterrupt
+        return SimpleNamespace(terminate=lambda: stopped.append(log.stem), wait=lambda: 0)
+
+    train.pytest = launch
+    with pytest.raises(KeyboardInterrupt):
+        train.parallel({label: (train.tree, None) for label in "abc"}, "probe")
+    assert sorted(stopped) == ["probe-a", "probe-b"]
+
+
 def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
     """A dropped first consumer leaves its mirror for surviving branches in that cohort only."""
     _, train = cost_train
-    a, b = ["va", ["test_a.py"]], ["vb", ["test_b.py"]]
-    groups = [["m1", {"b": b}], ["m0", {"drop": ["vd", ["test_a.py"]], "a": a}], ["-", {"gone": b}]]
+    train.state["train"].append(["c", "3"])
+    a, b, c = ["va", ["test_a.py"]], ["vb", ["test_b.py"]], ["vc", ["test_a.py"]]
+    groups = [["m1", {"b": b}], ["m0", {"drop": ["vd", ["test_a.py"]], "a": a, "c": c}], ["-", {"gone": b}]]
     (train.logs / "cost-files.json").write_text(json.dumps(groups))
     calls = []
 
@@ -812,7 +847,7 @@ def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
 
     train.python = record
     train.write_tables()
-    assert calls == [("adjust", {"a": a}, "m0"), ("adjust", {"b": b}, "m1")]
+    assert calls == [("adjust", {"a": a, "c": c}, "m0"), ("adjust", {"b": b}, "m1")]
 
 
 def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path):
