@@ -56,7 +56,9 @@ def run : String → Parser (List Float)
   | "concat_size" => do
     let k ← nat
     let sizes ← Vector.ofFnM fun _ : Fin k => nat
-    pure [Float.ofNat (concatSize k sizes.get)]
+    let length := concatSize k sizes.get
+    if length > 2 ^ 53 then throw "length exceeds exact binary64 integer range"
+    pure [Float.ofNat length]
   | "rope" => do
     let t ← nat; let h ← nat; let scale ← float; let inverse ← nat; let hasFreq ← nat
     let freq ← if hasFreq == 1 then vector h else do let base ← float; pure (ropeInvFreq base h)

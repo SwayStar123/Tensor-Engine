@@ -502,9 +502,7 @@ def test_concat_and_expand(lean):
     # expand repeats each feature in place (repeat_interleave), not the whole vector (repeat / tile)
     n, K = 4, 3
     x = _randn(gen, n)
-    (out,) = lean([["expand", str(n), str(K), *floats(x)]])
-    assert (out - x.repeat(K)).abs().max() > 1e-3
-    # concat is ordered
     a, b = _randn(gen, 2), _randn(gen, 3)
-    (out,) = lean([["concat", "2", "3", *floats(a), *floats(b)]])
-    assert (out - torch.cat([b, a])).abs().max() > 1e-3
+    expanded, joined = lean([["expand", str(n), str(K), *floats(x)], ["concat", "2", "3", *floats(a), *floats(b)]])
+    assert (expanded - x.repeat(K)).abs().max() > 1e-3
+    assert (joined - torch.cat([b, a])).abs().max() > 1e-3       # concat is ordered
