@@ -111,13 +111,13 @@ theorem lookupScale_reads {c : Cert} {j : ℕ} {x o : String} {los : List String
       varOf c "sigma" name = some i ∧ i ∈ c.ledVars j ∧ c.lookupFactor g = some q ∧
       s = c.lp.at i + q ∧ (g.factor = some none →
         ∃ k ∈ c.ledVars j, varOf c "alpha" o = some k ∧ q = c.lp.at k) := by
-  simp only [Cert.lookupScale, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hs
+  simp only [Cert.lookupScale, scaleFrom, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hs
   obtain ⟨g, hg, name, hn, i, hi, q, hq, rfl⟩ := hs
   refine ⟨g, name, i, q, hg, hn, hi, ?_, hq, rfl, fun hf => ?_⟩
   · simp only [Cert.ledVars, hl, Option.map_some, Option.getD_some]
     exact List.mem_flatMap.mpr ⟨o, ho, List.mem_append_left _ (by simp [hg, hn, hi])⟩
   · have he : g.out = o := by simpa using List.find?_some hg
-    simp only [Cert.lookupFactor, hf, he] at hq
+    simp only [factorFrom, hf, he] at hq
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp hq
     refine ⟨k, ?_, hk, rfl⟩
     simp only [Cert.ledVars, hl, Option.map_some, Option.getD_some]

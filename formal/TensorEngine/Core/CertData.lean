@@ -422,23 +422,29 @@ def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap 
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
 
 /-- The factor on a lookup: unit, fixed on the ray, or an LP multiplier. -/
-def Cert.lookupFactor (c : Cert) (g : GOp) : Option Rat :=
+def factorFrom (axis : String) (slot : String → String → Option Nat) (point : Nat → Rat) (g : GOp) : Option Rat :=
   match g.factor with
   | none => some 0
-  | some (some e) => some ((e.filter (·.1 == c.axis)).foldl (· + ·.2) 0)
-  | some none => (varOf c "alpha" g.out).map c.lp.at
+  | some (some e) => some ((e.filter (·.1 == axis)).foldl (· + ·.2) 0)
+  | some none => (slot "alpha" g.out).map point
+
+def Cert.lookupFactor (c : Cert) := factorFrom c.axis (varOf c) c.lp.at
 
 /-- A lookup's output scale at x*: its table's init scale times its factor (none: a variable missing). -/
-def Cert.lookupScale (c : Cert) (g : GOp) : Option Rat := do
-  let s ← varOf c "sigma" (← g.param)
-  let f ← c.lookupFactor g
-  pure (c.lp.at s + f)
+def scaleFrom (axis : String) (slot : String → String → Option Nat) (point : Nat → Rat) (g : GOp) : Option Rat := do
+  let s ← slot "sigma" (← g.param)
+  let f ← factorFrom axis slot point g
+  pure (point s + f)
+
+def Cert.lookupScale (c : Cert) := scaleFrom c.axis (varOf c) c.lp.at
+
+def reaches (powers : List (Option Rat)) (q : Rat) : Bool := powers.any fun s => s.any (q ≤ ·)
 
 /-- A candidate lower read: a lookup reaches the sum's LP coordinate. This coordinate alone need not
     bound the sum. Both the exponent and gradient gates re-check at the replayed scale (`ledFault`). -/
 def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
   (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
-    outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)
+    reaches (outs.map fun o => (c.ops.find? (·.out == o)).bind c.lookupScale) (c.lp.at f)
 
 /-- The variables `lookupScale` reads at op `j`'s lookups at `x*`: their table scales and multipliers. -/
 def Cert.ledVars (c : Cert) (j : Nat) : List Nat :=

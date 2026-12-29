@@ -29,7 +29,7 @@ theorem coreAverage_closed {c : Cert} {j : Nat} (hc : LeadTables c)
     ∃ o v m h, ops[j]? = some o ∧ o.node.ins[1]? = some v ∧ mapBehind ops c.streams v = some m ∧
       m.op.node.ins[0]? = some h ∧ (lookupBuilt a ops c.streams m h = true ∨
       ∃ x los, ledBy a ops c.streams m h = some (x, los) ∧ c.leads.getD j none = some (x, los) ∧
-        x ∈ c.ledSums ∧ ∃ q, (scales c (replays c) (exacts c)).lookup x = some (.ok q) ∧
+        x ∈ ledSums c.leadTable ∧ ∃ q, (scales c (replays c) (exacts c)).lookup x = some (.ok q) ∧
           ∃ k ∈ los, ∃ s, (c.ops.find? (·.out == k)).bind c.lookupScale = some s ∧ q ≤ s) := by
   intro ops a
   have hav := (coreAverage_true ha).1

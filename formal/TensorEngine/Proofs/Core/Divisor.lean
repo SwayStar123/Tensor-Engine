@@ -824,11 +824,11 @@ theorem scales_capped (hy : Satisfies lower lazyRead c rs (exactPoint c (scales 
     | error => simp [Except.toOption]
     | ok q => exact (bound [] (by simpa using hy) i t q hv hs).trans (hy.caps i "F" t hv rfl)
 
-theorem nameIndex_eq {α : Type} (xs : List (String × α)) (s : String) : nameIndex xs s = xs.lookup s := by
+theorem nameIndex_eq {κ α : Type} [BEq κ] [Hashable κ] [LawfulBEq κ] (xs : List (κ × α)) (s : κ) : nameIndex xs s = xs.lookup s := by
   unfold nameIndex
   generalize xs.length = n
-  let slot := fun k : String => (hash k).toNat % (n + 1)
-  let bins := fun l : List (String × α) =>
+  let slot := fun k : κ => (hash k).toNat % (n + 1)
+  let bins := fun l : List (κ × α) =>
     l.foldr (fun p a => a.modify (slot p.1) (p :: ·)) (Array.replicate (n + 1) [])
   change (bins xs)[slot s]?.bind _ = _
   have aux : ∀ l, ∃ bucket, (bins l)[slot s]? = some bucket ∧ List.lookup s bucket = List.lookup s l := by
@@ -849,6 +849,37 @@ theorem nameIndex_eq {α : Type} (xs : List (String × α)) (s : String) : nameI
   rw [hb]
   exact hi
 
+theorem indexed_var (c : Cert) (k o : String) :
+    nameIndex c.vars.toList.zipIdx (k, o) = varOf c k o := by
+  let p := fun ko : String × String => ko.1 == k && ko.2 == o
+  have aux (l : List (String × String)) (n : Nat) :
+      (l.zipIdx n).lookup (k, o) = (l.findIdx? p).map (n + ·) := by
+    induction l generalizing n with
+    | nil => rfl
+    | cons ko l ih =>
+      have he : ((k, o) == ko) = p ko := by
+        cases ko
+        apply Bool.eq_iff_iff.mpr
+        simp only [p, beq_iff_eq, Prod.mk.injEq, Bool.and_eq_true]
+        exact ⟨fun h => ⟨h.1.symm, h.2.symm⟩, fun h => ⟨h.1.symm, h.2.symm⟩⟩
+      rw [List.zipIdx_cons, List.lookup_cons, he, List.findIdx?_cons]
+      cases h : p ko with
+      | true => simp
+      | false =>
+        simp only [Bool.false_eq_true, ite_false, ih, Option.map_map]
+        exact Option.map_congr fun _ _ => by simp [Nat.add_comm, Nat.add_left_comm]
+  rw [nameIndex_eq, aux]
+  simp [varOf, p, ← List.findIdx?_toArray]
+
+theorem indexed_mem (l : List Nat) (i : Nat) :
+    (nameIndex (l.map (·, ())) i).isSome = l.contains i := by
+  rw [nameIndex_eq]
+  induction l with
+  | nil => rfl
+  | cons k ks ih =>
+    simp only [List.map_cons, List.lookup_cons, List.contains_cons]
+    cases he : i == k <;> simp [ih]
+
 theorem op_index (ops : List GOp) (o : String) :
     nameIndex (ops.map fun g => (g.out, g)) o = ops.find? (·.out == o) := by
   rw [nameIndex_eq]
@@ -867,24 +898,54 @@ theorem lead_index {c : Cert} {j : ℕ} {l : String × List String}
   subst_vars
   exact List.mem_filterMap.mpr ⟨(some l, j), List.mem_zipIdx_iff_getElem?.mpr he, rfl⟩
 
+/-- Specification of a lead table entry at its original list index. -/
+def leadAt (c : Cert) (j : ℕ) : Lead :=
+  let (x, los) := (c.leads.getD j none).getD ("", [])
+  ⟨(c.ops[j]?).map (·.out), x, c.coreAverage j == some true,
+    los.map fun o => (c.ops.find? (·.out == o)).bind c.lookupScale, c.ledVars j⟩
+
+theorem leadTable_eq (c : Cert) : c.leadTable = c.leadIndices.map (leadAt c) := by
+  unfold Cert.leadTable
+  refine List.map_congr_left fun j hj => ?_
+  obtain ⟨⟨l, k⟩, hk, h⟩ := List.mem_filterMap.mp hj
+  cases l with
+  | none => cases h
+  | some l =>
+    have he : c.leads.getD j none = some l := by
+      cases h
+      rw [List.getD_eq_getElem?_getD, show c.leads[k]? = some (some l) from List.mem_zipIdx_iff_getElem?.mp hk]
+      rfl
+    simp only [leadAt, Cert.coreAverage, Cert.ledTied, Cert.ledVars, Cert.lookupScale, List.getElem?_toArray,
+      ← List.getD_eq_getElem?_getD, indexed_var, op_index, he, Option.getD_some, Option.all_some,
+      Option.map_some, Solver.Certificate.at]
+    rcases c.averages.getD j none with _ | (_ | _) <;> simp
+    · exact fun _ _ => rfl
+    · exact fun _ _ => rfl
+    · exact ⟨rfl, fun _ _ => rfl⟩
+
 /-- No ancestry or call-index hypothesis: every two-sided lead in the certificate is rechecked,
     and its sum is a root for scale premises and variable reads. -/
 theorem ledFault_sound {c : Cert} {ss : Scales} (h : ledFault c ss = none) {j : Nat}
     {x : String} {los : List String} (hl : c.leads.getD j none = some (x, los)) (ha : c.coreAverage j = some true) :
-    x ∈ c.ledSums ∧ ∃ q, ss.lookup x = some (.ok q) ∧
+    x ∈ ledSums c.leadTable ∧ ∃ q, ss.lookup x = some (.ok q) ∧
       ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧ q ≤ s := by
-  have hj' := lead_index hl
-  have he : c.activeLead j = some (x, los) := by simp only [Cert.activeLead, ha, beq_self_eq_true, ite_true, hl]
-  refine ⟨List.mem_filterMap.mpr ⟨j, hj', by simp [he]⟩, ?_⟩
-  have := List.findSome?_eq_none_iff.mp h j hj'
-  simp only [he, Option.bind_some, op_index, nameIndex_eq ss] at this
+  have hm : leadAt c j ∈ c.leadTable := by
+    rw [leadTable_eq]
+    exact List.mem_map_of_mem (lead_index hl)
+  have he : (leadAt c j).active = true := by simp [leadAt, ha]
+  refine ⟨List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨hm, he⟩, ?_⟩, ?_⟩
+  · simp only [leadAt, hl, Option.getD_some]
+  have := List.findSome?_eq_none_iff.mp h _ hm
+  simp only [Bool.not_true, Bool.false_eq_true, ite_false, leadAt, hl, Option.getD_some,
+    ha, beq_self_eq_true, nameIndex_eq] at this
   rcases hs : ss.lookup x with _ | (e | q)
   · simp [hs] at this
   · simp [hs] at this
   · simp only [hs] at this
     split at this
     · next hany =>
-      obtain ⟨o, ho, hs'⟩ := List.any_eq_true.mp hany
+      obtain ⟨_, hm, hs'⟩ := List.any_eq_true.mp hany
+      obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hm
       cases hsc : (c.ops.find? (·.out == o)).bind c.lookupScale with
       | none => simp [hsc] at hs'
       | some s => exact ⟨q, rfl, o, ho, s, hsc, by simpa [hsc] using hs'⟩

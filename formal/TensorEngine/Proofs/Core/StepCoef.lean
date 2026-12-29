@@ -119,13 +119,13 @@ theorem lookupScale_offMinima (c : Cert) : c.offMinima.lookupScale = c.lookupSca
   funext g
   have hf : (varOf c.offMinima "alpha" g.out).map c.offMinima.lp.at = (varOf c "alpha" g.out).map c.lp.at :=
     Option.map_congr (x := varOf c "alpha" g.out) fun _ hi => clear_var hi (by decide)
-  unfold Cert.lookupScale
+  unfold Cert.lookupScale scaleFrom
   apply Option.bind_congr
   intro t _
   apply Option.bind_congr (o := varOf c "sigma" t)
   intro i hi
   rw [clear_var hi (by decide)]
-  unfold Cert.lookupFactor
+  unfold factorFrom
   rw [hf]
   rfl
 
@@ -149,11 +149,11 @@ theorem coreAverage_offMinima (c : Cert) : c.offMinima.coreAverage = c.coreAvera
 
 /-- Even a lead outside the ancestry of a parameter's retained rows contributes its lookup variables. -/
 theorem ledVars_read {c : Cert} {rs : List Replay} {ex : List (String × Exact)} {outs : List String} {j i : Nat}
-    (ha : c.coreAverage j = some true) (hv : i ∈ c.ledVars j) : i ∈ readVars c rs ex outs c.leadReads := by
+    (ha : c.coreAverage j = some true) (hv : i ∈ c.ledVars j) : i ∈ readVars c rs ex outs (leadReads c.leadTable) := by
   cases hl : c.leads.getD j none with
   | none => simp only [Cert.ledVars, hl, Option.map_none, Option.getD_none, List.not_mem_nil] at hv
   | some l =>
-    have act : c.activeLead j = some l := by simp only [Cert.activeLead, ha, beq_self_eq_true, ite_true, hl]
+    have act : (leadAt c j).active = true := by simp [leadAt, ha]
     have hvar : ∃ k o, c.vars[i]? = some (k, o) ∧ k ≠ "M" := by
       simp only [Cert.ledVars, hl, Option.map_some, Option.getD_some] at hv
       obtain ⟨o, _, h⟩ := List.mem_flatMap.mp hv
@@ -165,13 +165,16 @@ theorem ledVars_read {c : Cert} {rs : List Replay} {ex : List (String × Exact)}
     unfold readVars
     refine List.mem_filter.mpr ⟨List.mem_range.mpr (Array.getElem?_eq_some_iff.mp hvo).1, ?_⟩
     simp only [hvo, Option.any_some, Cert.minimum, beq_eq_false_iff_ne.mpr hm, Bool.not_false, Bool.true_and,
-      Bool.or_eq_true, List.contains_iff_mem]
-    exact .inr (List.mem_flatMap.mpr ⟨_, List.mem_map.mpr ⟨j, lead_index hl, rfl⟩, by simpa [act] using hv⟩)
+      Bool.or_eq_true, indexed_mem, List.contains_iff_mem]
+    have hj : leadAt c j ∈ c.leadTable := by
+      rw [leadTable_eq]
+      exact List.mem_map_of_mem (lead_index hl)
+    exact .inr (List.mem_flatMap.mpr ⟨_, List.mem_map.mpr ⟨_, hj, rfl⟩, by simpa only [act, ite_true, Option.all_none] using (show i ∈ (leadAt c j).vars from hv)⟩)
 
 /-- A gradient from the actual sweep passed the shared gate and included its lead roots in readVars. -/
 theorem gradOf_led {c : Cert} {rs : List Replay} {ss : Scales} {p : String} {d : Derived}
     (h : gradOf c rs ss (sweep c ss) p = .ok d) :
-    ledFault c ss = none ∧ d.vars = readVars c rs (exacts c) (d.ops ++ c.ledSums) c.leadReads := by
+    ledFault c ss = none ∧ d.vars = readVars c rs (exacts c) (d.ops ++ ledSums c.leadTable) (leadReads c.leadTable) := by
   unfold gradOf at h
   have hw : (sweep c ss).fault = ledFault c ss := rfl
   rw [hw] at h
@@ -183,7 +186,7 @@ theorem gradOf_led {c : Cert} {rs : List Replay} {ss : Scales} {p : String} {d :
       simp [hr, hf, bind, Except.bind, pure, Except.pure] at h
       subst d
       have hv := gradRows_vars hr
-      rw [show (sweep c ss).leadSums = c.ledSums from rfl, show (sweep c ss).leadReads = c.leadReads from rfl] at hv
+      rw [show (sweep c ss).leadSums = ledSums c.leadTable from rfl, show (sweep c ss).leadReads = leadReads c.leadTable from rfl] at hv
       exact ⟨rfl, hv⟩
     | some why => simp [hr, hf, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
 

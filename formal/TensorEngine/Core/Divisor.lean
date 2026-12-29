@@ -298,15 +298,11 @@ def scales (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : Scales 
 def Cert.needed (c : Cert) (outs : List String) : List String :=
   c.ops.foldr (init := outs) fun g needed => if needed.contains g.out then g.ins ++ needed else needed
 
-/-- A lookup-led decision read from both sides, anywhere in the shared replays and sweep. -/
-def Cert.activeLead (c : Cert) (j : Nat) : Option (String × List String) :=
-  if c.coreAverage j == some true then c.leads.getD j none else none
-
 /-- First occurrence by name, matching list lookup even with repeated names or hash collisions.
     The native core links Init only. -/
-def nameIndex {α : Type} (xs : List (String × α)) : String → Option α :=
+def nameIndex {κ α : Type} [BEq κ] [Hashable κ] (xs : List (κ × α)) : κ → Option α :=
   let n := xs.length + 1
-  let slot := fun s : String => (hash s).toNat % n
+  let slot := fun s : κ => (hash s).toNat % n
   let bins := xs.foldr (fun p a => a.modify (slot p.1) (p :: ·)) (Array.replicate n [])
   fun s => (bins[slot s]?).bind (List.lookup s)
 
@@ -314,23 +310,48 @@ def nameIndex {α : Type} (xs : List (String × α)) : String → Option α :=
 def Cert.leadIndices (c : Cert) : List Nat :=
   c.leads.zipIdx.filterMap fun (lead, j) => lead.map fun _ => j
 
-/-- The extra roots whose scale dependencies the lead checks read. -/
-def Cert.ledSums (c : Cert) : List String :=
-  c.leadIndices.filterMap fun j => (c.activeLead j).map Prod.fst
+/-- All data for one lead, shared by validation and reporting for every parameter. -/
+structure Lead where
+  out : Option String
+  root : String
+  active : Bool
+  powers : List (Option Rat)
+  vars : List Nat
 
-/-- Re-check the shared replays' entire two-sided lead table. The output and scale
-    indices are built once; a missing sum cannot pass as a graph input. -/
-def ledFault (c : Cert) (ss : Scales) : Option Rejection :=
+/-- The same candidate test as coreAverage, with graph and point reads indexed once. -/
+def Cert.leadTable (c : Cert) : List Lead :=
   let ops := nameIndex (c.ops.map fun g => (g.out, g))
-  let scales := nameIndex ss
+  let coords := nameIndex c.vars.toList.zipIdx
+  let slot := fun k o => coords (k, o)
+  let pt := c.lp.point.toArray
+  let point := fun i : Nat => pt[i]?.getD 0
+  let avg := c.averages.toArray
+  let leads := c.leads.toArray
   let outs := c.ops.toArray
-  c.leadIndices.findSome? fun j => (c.activeLead j).bind fun (x, los) =>
-    let out := ((outs[j]?).map (·.out)).getD x
+  c.leadIndices.map fun j =>
+    let (x, los) := (leads[j]?.getD none).getD ("", [])
+    let powers := los.map fun o => (ops o).bind (scaleFrom c.axis slot point)
+    let active := avg[j]?.getD none == some true && (slot "F" x).any fun f => reaches powers (point f)
+    let vars := los.flatMap fun o =>
+      ((ops o).bind (·.param) |>.bind (slot "sigma")).toList ++ (slot "alpha" o).toList
+    ⟨(outs[j]?).map (·.out), x, active, powers, vars⟩
+
+def ledSums (table : List Lead) : List String := (table.filter (·.active)).map (·.root)
+
+/-- A missing sum cannot pass as a graph input. -/
+def leadFailure (table : List Lead) (ss : Scales) : Option Rejection :=
+  let scales := nameIndex ss
+  table.findSome? fun l =>
+    if !l.active then none else
+    let x := l.root
+    let out := l.out.getD x
     match scales x with
     | none => some (.other s!"the lookup share of {out}: no forward scale of {x}")
     | some (.error e) => some (e.prefixed s!"the lookup share of {out}: ")
-    | some (.ok q) => if los.any fun o => ((ops o).bind c.lookupScale).any (q ≤ ·) then none
+    | some (.ok q) => if reaches l.powers q then none
       else some ⟨"lookup share", s!"no lookup of {out}'s average reaches {x}'s replayed forward scale"⟩
+
+def ledFault (c : Cert) (ss : Scales) : Option Rejection := leadFailure c.leadTable ss
 
 /-- Only the forward calls behind the scales the solve uses; a decided one's exact scale's premises. -/
 def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (roots : List String) : List String :=

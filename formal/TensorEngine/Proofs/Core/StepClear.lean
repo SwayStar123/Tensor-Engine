@@ -204,8 +204,14 @@ private theorem rowRun_clear (c : Cert) : rowRun c.offMinima = rowRun c := by
   rfl
 
 private theorem sweep_clear (c : Cert) (ss : Scales) : sweep c.offMinima ss = sweep c ss := by
-  simp only [sweep, backRow, backEnv_clear, rowRun_clear, ledFault, Cert.ledSums, Cert.leadReads,
-    Cert.activeLead, coreAverage_offMinima, lookupScale_offMinima]
+  have he : c.offMinima.leadTable = c.leadTable := by
+    have at_eq : leadAt c.offMinima = leadAt c := by
+      funext j
+      simp only [leadAt, coreAverage_offMinima, lookupScale_offMinima]
+      rfl
+    simp only [leadTable_eq, at_eq]
+    rfl
+  simp only [sweep, backRow, backEnv_clear, rowRun_clear, he]
   rfl
 
 private theorem readVars_clear (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (roots : List String) :

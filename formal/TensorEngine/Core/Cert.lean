@@ -665,7 +665,7 @@ def errors (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Option Rej
 def solvePremises (c : Cert) (rs : List Replay) : List Source :=
   let members := assessments c rs
   let ex := exacts c
-  let scaled := (scalePremises c rs ex (members.flatMap (·.roots) ++ c.ledSums)).map fun premise => ({ premise } : Source)
+  let scaled := (scalePremises c rs ex (members.flatMap (·.roots) ++ ledSums c.leadTable)).map fun premise => ({ premise } : Source)
   (members.flatMap (·.assumed) ++ scaled ++ divisorPremises (lowerCall c) c rs ex).eraseDups
 
 /-- The disjunctions a proof may split on (`splits`); `t` as in `checkRow`. -/

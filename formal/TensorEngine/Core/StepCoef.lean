@@ -138,10 +138,8 @@ structure Sent where
 
 /-- Each lead contributes its table variables unconditionally (none) when read from
     both sides, otherwise only where its output is needed. Materialize once per sweep. -/
-def Cert.leadReads (c : Cert) : List (Option String × List Nat) :=
-  let ops := c.ops.toArray
-  c.leadIndices.map fun j =>
-    (if (c.activeLead j).isSome then none else (ops[j]?).map (·.out), c.ledVars j)
+def leadReads (table : List Lead) : List (Option String × List Nat) :=
+  table.map fun l => (if l.active then none else l.out, l.vars)
 
 /-- The backward pass: the tensors (op outputs, then graph inputs), every gradient edge, and the least gradients
     meeting the rebuilt rows and the loss seeds (`MaxPlus.solve`; none: they do not settle). -/
@@ -185,7 +183,8 @@ def sweep (c : Cert) (ss : Scales) : Swept :=
       if g.ignored then [] else (List.range g.ins.length).filterMap fun i =>
         if g.sends.getD i false then (g.ins[i]?).map fun t => ⟨g.out, t, backRow c ss j g i⟩ else none) ++
     streamEdges c
-  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names), ledFault c ss, c.ledSums, c.leadReads⟩
+  let table := c.leadTable
+  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names), leadFailure table ss, ledSums table, leadReads table⟩
 
 /-- The tensors whose gradient reaches `ts`: those sending along a chain of edges into one of them. -/
 def Swept.above (w : Swept) (ts : List String) : List String :=
@@ -216,8 +215,9 @@ def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs :
       | some (.ok (some (fs, _))) => (fs.filterMap (termRow c.axis · [])).flatMap (·.form)
       | _ => []
   let led := reads.flatMap fun (out, vs) => if out.all needed.contains then vs else []
+  let index := nameIndex (led.map (·, ()))
   (List.range c.vars.size).filter fun i => (c.vars[i]?).any fun (kind, owner) => !c.minimum i &&
-    ((free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i)) || led.contains i)
+    ((free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i)) || (index i).isSome)
 
 /-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. -/
 def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
