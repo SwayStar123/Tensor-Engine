@@ -147,6 +147,10 @@ def _selection(op, *, executing=False):
                 or not 0 <= cut[0] <= cut[1] <= 1):
             raise ValueError(f"{op.output.name}: invalid feature interval {k!r}: {cut!r}")
         selected[k] = tuple(map(Fraction, cut))
+    x, = op.inputs
+    if selected and any(layout is not None and tuple(layout[-len(x.dims):]) != x.dims
+                        for layout in (x.physical_layout, term.placement(x))):
+        raise UnlinkedAxes(f"{op.output.name}: the feature cut needs trailing feature axes in slot order")
     if executing and "feature_select" in attrs and not core.available():
         raise UnsupportedMeasurementError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot execute the cut")
     # Eligibility for stronger reads never changes the coordinate instruction.
@@ -878,6 +882,6 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
         if n_in.scale.le(n_out.scale):
             return const(count, n_out.scale - n_in.scale)
         return const(count, f"{op.output.name}: slots of incomparable growth regrouped")
-    if _cuts(op).intervals and len(y.dims) > len(x.dims):
+    if _cuts(op).intervals is not None and len(y.dims) > len(x.dims):
         return None                                   # the regroup may fold positions in
     return UNIT_BOUND                                     # a regroup (or a feature selection) within the slot

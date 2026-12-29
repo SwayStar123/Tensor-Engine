@@ -5,7 +5,7 @@ from __future__ import annotations
 from unittest import mock
 
 from tensor_engine import Graph, index_maps
-from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, UnlinkedAxes, UnsupportedMeasurementError
 from tensor_engine.index_maps import _Count
 from tensor_engine.index_maps import ALL, NONE, Map
 from tests.plants import Plant
@@ -54,6 +54,8 @@ def _cut(physical):
     op = g.slice(g.input("x", d, encoding="dense"), (h,), "cut", select={0: (0, .5)}).producer
     if physical == "both":
         op.attrs["feature_select"] = op.attrs["select"]
+    elif physical == "spatial":
+        op.inputs[0].layout = ("batch", d, 2, 4)
     elif physical == "invalid":
         op.attrs["select"] = {0: (0, float("nan"))}
     elif physical == "null":
@@ -113,6 +115,7 @@ PLANTS = {
         Plant(lambda: _cut("recorded"), lambda: _cut(False), raises=ValueError),
         Plant(lambda: _cut("null"), lambda: _cut(False), raises=ValueError),
         Plant(lambda: _cut("invalid"), lambda: _cut(False), raises=ValueError),
+        Plant(lambda: _cut("spatial"), lambda: _cut(False), raises=UnlinkedAxes),
         Plant(lambda: _without_core(True), lambda: _without_core(False), raises=UnsupportedMeasurementError),
         Plant(lambda: _cut("both"), lambda: _cut(False), raises=ValueError)),
     "tensor_engine.index_maps:_backward.<locals>.pull": Plant(lambda: _fork(True), lambda: _fork(False),

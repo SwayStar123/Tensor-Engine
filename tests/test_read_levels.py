@@ -882,7 +882,7 @@ def test_an_empty_unit_slice_can_broadcast_against_an_empty_peer():
 
 
 def test_an_empty_selection_does_not_add_a_regroup_without_the_core():
-    from tensor_engine import Graph, primitives
+    from tensor_engine import Graph, lipschitz, primitives
 
     g = Graph()
     f, p, q = (g.dim(key, base_size=b) for key, b in (("f", 6), ("p", 2), ("q", 3)))
@@ -895,6 +895,12 @@ def test_an_empty_selection_does_not_add_a_regroup_without_the_core():
         value = torch.arange(12.).reshape(1, 2, 6)
         ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
         torch.testing.assert_close(primitives.of(op).run(op, [value], None, ctx), value.view(1, 2, 2, 3))
+    ctx = type("Sizes", (), {"numel": staticmethod(lambda dims: 6)})()
+    signal = lipschitz.Measured("rms", lipschitz.const(1), lipschitz.const(6))
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            assert primitives.of(selected).lipschitz(selected, [signal], None, ctx).reads == ("max",)
+            assert primitives.of(view).lipschitz(view, [signal], None, ctx).reads == ("rms",)
     with mock.patch.object(core, "_LIB", None):
         assert not primitives.of(selected).index_map(selected).inputs[0].regroups
         assert primitives.of(view).index_map(view).inputs[0].regroups == (index_maps.Regroup(f, p, q, 2, True),)
@@ -1158,3 +1164,33 @@ def test_unmarked_crop_refactorization_cannot_alias_the_original_trailing_axis()
             torch.testing.assert_close(rule.run(op, [values], None, ctx), want)
             torch.testing.assert_close(run.interpret(rule.defn(op), op, [values], None, ctx), want)
             assert solve._sweep_reads(g)[0][x].unknown
+
+
+def test_feature_and_spatial_axes_of_equal_extent_are_not_interchangeable():
+    from fractions import Fraction
+    from tensor_engine import Graph, primitives
+    from tensor_engine.errors import UnlinkedAxes
+
+    g = Graph()
+    d, h = g.dim("d", base_size=4), g.dim("h", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 4, 2, d)
+    op = g.slice(x, (h,), "cut").producer
+    op.attrs["feature_select"] = {0: (0, Fraction(1, 2))}
+    rule = primitives.of(op)
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    data = torch.arange(32.).reshape(1, 4, 2, 4).requires_grad_()
+    out = rule.run(op, [data], None, ctx)
+    torch.testing.assert_close(out, data[..., :2])
+    seed = torch.arange(1., 17.).reshape_as(out)
+    grad, = torch.autograd.grad(out, data, seed)
+    torch.testing.assert_close(grad, torch.nn.functional.pad(seed, (0, 2)))
+    assert rule.index_map(op).inputs[0].features == (("take", h, d, 0, Fraction(1, 2)),)
+
+    x.layout = ("batch", d, 2, 4)
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            with pytest.raises(UnlinkedAxes, match="trailing"):
+                rule.run(op, [data], None, ctx)
+            with pytest.raises(UnlinkedAxes, match="trailing"):
+                rule.index_map(op)
