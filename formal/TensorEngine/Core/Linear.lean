@@ -591,7 +591,9 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     let takesA ← holds env c
     -- A decided choice between agreeing branches is no read. Where accepted, noting it is the weaker charge.
     let read := c.decided env own
-    if !read.isEmpty && !read.all (own.accepts ∘ label) && branchesAgree env a b then
+    -- A discarded reference's binding would be invisible to the fixed-path claim check.
+    if !read.isEmpty && !read.all (own.accepts ∘ label) && !(if takesA then b else a).has Expr.isRef &&
+        branchesAgree env a b then
       noteDecided (agreeingReads env own takesA c a b)
       -- a term no result keeps reads the claims of the branches it takes, as a kept one does
       noteClaims env (← if takesA then b.specialize env own tainted else a.specialize env own tainted).claims

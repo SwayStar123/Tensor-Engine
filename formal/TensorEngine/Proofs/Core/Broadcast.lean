@@ -404,6 +404,7 @@ private def broadcastChecks : Bool := Id.run do
   let v := Expr.claim Claims.ROUTE_FLIP (.cons "jump" (.var .outputSize) (.cons "excess" .unit .nil)) false
   let m := Expr.var .broadcastMean
   let pick (t : Expr) := Expr.ite (.absent m) i (.maxOf (.cat (.sum t m) i))
+  let alt (a : Expr) := Expr.ite (.absent m) a (.maxOf (.cat (.sum i m) i))
   let empty (t : Expr) := Expr.cat i (.prune (.sum (.change 0) t))
   let shared := Expr.letE "r" v (pick (.ref "r"))
   let trained := { env with ctx.assumptions.gradientScale := "training" }
@@ -413,6 +414,8 @@ private def broadcastChecks : Bool := Id.run do
   return check env (pick i) == ("ok", true) &&
     check env (pick v) == ("unstated premise", false) &&
     check env shared == ("broadcast mean", false) && check trained shared == ("broadcast mean", false) &&
+    check trained (alt v) == ("unstated premise", false) &&
+    check trained (.letE "r" v (alt (.ref "r"))) == ("broadcast mean", false) &&
     check env (empty v) == ("unstated premise", false) &&
     check env (.letE "r" v (empty (.ref "r"))) == ("symbolic branch", false) &&
     check trained grows == ("ok", true) && (check env grows).1 == "broadcast mean" &&
