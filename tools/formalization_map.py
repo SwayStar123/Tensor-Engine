@@ -66,7 +66,7 @@ files such roots, and every model root whose conclusion is one-sided, under thos
 a demoted claim's proof lines that an engine root also uses still count for that root's bridge.
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean twice: the statement lines, which decide the total
-claims, then the dump, ~20 min; ``--deps FILE`` reuses a dump). Needs the built formal/ tree. The map is a whole-repo
+claims, then the dump, ~20 min; ``--deps FILE`` reuses a dump). Builds its Lean imports first. The map is a whole-repo
 aggregate, so only an integration train writes it, on its clean verified head, stamped with that commit; task PRs
 never touch it. ``--check`` fails when the published block differs from a fresh report (release verification).
 Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
@@ -1551,19 +1551,31 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
             and any(f"TensorEngine.{t}" in one_sided_roots for t in c.theorems())]
 
 
+@cache
+def build_dump() -> str:
+    """Build the dump's local imports and every claim library once for both passes; return the Lean source."""
+    from filelock import FileLock
+    from tools.lean_import_closure import imports
+
+    source = (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")
+    modules = {m for m in imports(source) if FORMAL.joinpath(*m.split(".")).with_suffix(".lean").is_file()}
+    libs = {c.library for c in CLAIMS.values()}
+    with FileLock(FORMAL / ".lake" / "build.lock"):
+        subprocess.run([sys.executable, "tools/lean_cache.py", "build", *sorted(modules | libs)],
+                       cwd=ROOT, stdout=sys.stderr, check=True)
+    return "".join(f"import {m}\n" for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib)) + source
+
+
 def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None) -> None:
     """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
     if lake is None:
-        raise SystemExit("lake not found: the map needs the built formal/ tree")
-    # the claims a non-default library proves are roots too: import its axiom checks (that library must be built)
-    others = sorted({c.library for c in CLAIMS.values()} - {DEFAULT_LIBRARY})
+        raise SystemExit("lake not found: the map needs Lean")
     texts = {"roots": "\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n",
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
              "demote": "" if total is None else "".join(f"{root} {group}\n"
                                                          for root, group in demoted_roots(total).items()),
-             "deps": "".join(f"import {m}\n" for library in others for m in axiom_modules(library))
-             + (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")}
+             "deps": build_dump()}
     paths = {}
     try:
         for key, text in texts.items():
