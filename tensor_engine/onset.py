@@ -267,9 +267,18 @@ def _closed(signs: set[str]) -> frozenset[str]:
     return frozenset(signs)
 
 
-def _signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]]) -> frozenset[str]:
+def _signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]], memo: dict | None = None
+           ) -> frozenset[str]:
     """The signs every entry of term ``t`` certainly has: an exact-arithmetic rule per node (none for an unlisted one),
-    so an output certified `SOME` is not identically zero. ``leaves``: the parameter's and the multiplier's."""
+    so an output certified `SOME` is not identically zero. ``leaves``: the parameter's and the multiplier's; ``memo``:
+    by node, its signs (a term shares subterms)."""
+    memo = {} if memo is None else memo
+    if id(t) not in memo:
+        memo[id(t)] = _node_signs(t, inputs, leaves, memo)
+    return memo[id(t)]
+
+
+def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]], memo: dict) -> frozenset[str]:
     from .activations import ACTIVATIONS
     from .defn import term
     if isinstance(t, term.Input):
@@ -282,18 +291,21 @@ def _signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]]) -
         mean, second = t.law.moments(_BASE_STEP)
         return _closed({FINITE, POS}) if second == mean ** 2 and mean > 0 else frozenset()    # no variance: its mean
     if isinstance(t, term.Const):
-        v = t.value
-        if callable(v) or not isinstance(v, (int, float, Fraction)) or not math.isfinite(v):
+        try:
+            v = t.resolve(_BASE_STEP)
+        except (AttributeError, KeyError, TypeError):      # it reads more of a step than the base gives: no sign
+            return frozenset()
+        if isinstance(v, bool) or not isinstance(v, (int, float, Fraction)) or not math.isfinite(v):
             return frozenset()
         return _closed({FINITE} | ({NONNEG} if v >= 0 else set()) | ({NONZERO} if v != 0 else set()))
     if isinstance(t, (term.Move, term.Stop)) and len(t.operands) == 1:       # a relayout moves entries, no value
-        return _signs(t.operands[0], inputs, leaves)
-    args = [_signs(a, inputs, leaves) for a in t.operands]
+        return _signs(t.operands[0], inputs, leaves, memo)
+    args = [_signs(a, inputs, leaves, memo) for a in t.operands]
     every = (lambda *names: {n for n in names if all(n in a for a in args)})
     if isinstance(t, term.Red) and t.how in ("sum", "mean") or isinstance(t, term.Fold):
         return _closed(every(POS, NONNEG, FINITE))
     if isinstance(t, term.Red) and t.how == "max":
-        return _closed(every(POS, NONNEG))
+        return _closed(every(POS, NONNEG, FINITE))
     if not isinstance(t, term.Co):
         return frozenset()
     fn = t.fn
@@ -324,7 +336,9 @@ def _signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]]) -
     return frozenset()
 
 
-_BASE_STEP = SimpleNamespace(training=True, factor=lambda o: o.attrs.get("base_factor", 1.0))   # a draw's context
+# a training step at the base: its multipliers and numeric constants as declared (a draw's, a constant's context)
+_BASE_STEP = SimpleNamespace(training=True, factor=lambda o: o.attrs.get("base_factor", 1.0),
+                             numeric=lambda o, attribute: o.attrs[attribute])
 
 
 def _draws(op: Op) -> bool:
