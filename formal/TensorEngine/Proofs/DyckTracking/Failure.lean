@@ -1,4 +1,4 @@
-/- P483 §13 probability accounting at forward tolerances: the failure probability of the good event of a sample from the
+/- Probability accounting at forward tolerances: the failure probability of the good event of a sample from the
    failure probabilities of its energy checks, dead steps and local sampling events, on a good prefix whose scalars are
    within the schedule. -/
 import TensorEngine.Proofs.DyckTracking.Avoid
@@ -42,7 +42,7 @@ include F
 /-- The jets hold at the population scalars of the profile. -/
 lemma jet : Jetted U K (fun _ : Unit => i.val) := by
   rw [F.setup.site]
-  exact (F.fitted.jets.boxes.comap fun _ : Unit => ix).jetted
+  exact ⟨_, F.fitted.jets.boxes.comap fun _ : Unit => ix⟩
 
 lemma record {k : ℕ} (hk : k ≤ K) {e : StageSeed i k} (hc : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k)) :
     Record E.B E.c (F.σ.ev k) (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R k) ∧
