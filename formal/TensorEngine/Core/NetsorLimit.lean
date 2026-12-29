@@ -198,6 +198,33 @@ def Prog.bwdOk (p : Prog) (j : Nat) : Bool :=
 termination_by j
 decreasing_by omega
 
+/-- Ordinary backward eligibility is intentionally weaker than homogeneous
+    eligibility: any accepted Gaussian preactivation suffices. -/
+def cotStep (np nv fw : Nat) : StageTest Bool :=
+  fun j prior i => decide (fw ≤ j ∧ i.scale < np ∧ i.mom = false) && i.input.cot np nv fw prior
+
+def Prog.cotTable (p : Prog) := p.scan false (cotStep p.params.length p.vecs.length p.forward)
+
+theorem Prog.cotTable_eq (p : Prog) (j : Nat) : p.cotTable[j]?.getD false = p.bwdOk j := by
+  induction j using Nat.strongRecOn with
+  | ind j ih =>
+    rw [Prog.bwdOk]
+    cases hi : p.instrs[j]? with
+    | none =>
+      have hn : p.cotTable.size ≤ j := by
+        simpa [Prog.cotTable, Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
+      simp [Array.getElem?_eq_none hn]
+    | some i =>
+      have hp : (fun k => if k < j then p.cotTable[k]?.getD false else false) =
+          fun k => if k < j then p.bwdOk k else false := by
+        funext k
+        split
+        · exact ih k (by assumption)
+        · rfl
+      unfold cotTable at hp ⊢
+      rw [p.scan_eq _ _ hi, hp]
+      rfl
+
 /-- A backward input's VJPs are relus at one forward atom (`Expr.homog`): each derivative is 0-homogeneous. -/
 def Expr.cotHom (fw : Nat) : Expr → Bool
   | .vjp .relu _ x => x.homog fw
@@ -346,13 +373,6 @@ theorem Prog.chainTable_eq (p : Prog) (j : Nat) : p.chainTable[j]?.getD false = 
   simp only [homRowFast, Expr.gateCheck_eq, chainTable_eq, homRow]
   rw [Bool.and_right_comm, Expr.cot_deps _ _ _ _ _ _ (fun _ => id)]
 
-def Row.matches (name : String) (bw : Bool) (r : Row) : Bool := r.tensor == name && r.backward == bw
-
-@[macro_inline] def Prog.findRow (p : Prog) : String → Bool → Option Row :=
-  let n := p.rows.length
-  let a := buckets Row.tensor n p.rows
-  fun name bw => (a[bucket n name]?.getD []).find? (fun r => Row.matches name bw r)
-
 def bwdWith (np : Nat) (params mats : Nat → Option String) (ins : Nat → Option Instr) (table : Nat → Bool)
     (rows : String → Bool → Option Row) (exactGauge : Bool) (g : GOp) : Bool :=
   exactGauge && match g.ins, g.param with
@@ -392,35 +412,41 @@ def Prog.bwdGauge (p : Prog) := p.homog p.forward && p.readout.homog p.forward
 /-- At fixed moments the seed is almost surely nonzero. Its products with nonzero
     deterministic scalars inherit this property, independently of order and bracketing.
     Products of diffuse factors may also be diffuse; the separate rule-form tie
-    restricts consumption to a chain with the compiled readout's scale. -/
+    restricts consumption to a chain with the compiled readout's scale.
+    On plain programs a Gaussian gate needs only positive second moment. -/
 def Prog.seedMarked (p : Prog) : GOp → Bool :=
   let rows := p.findRow
   let registered := members (p.mats ++ p.vecs)
   fun g => g.param.any registered &&
     ((rows g.out true).map Row.expr).any fun e =>
-      (e.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse == .diffuse
+      (e.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse == .diffuse ||
+      p.plain && (e.init p.zeroVec).cot p.params.length p.vecs.length p.forward p.atInit.bwdOk
 
 /-- All direct-seed queries use the same zero mask and seed law. Keep the
     first-match semantics of `findRow` on the annotated rows. -/
-def Prog.seedTable (p : Prog) : Prepared (GOp → Bool) × String :=
+def Prog.seedTable (p : Prog) (plain : Bool) : Prepared (GOp → Bool) × String :=
   let n := p.rows.length
   let step := Expr.supportStep (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse
   let rows := Expr.batch .unknown step Row.expr (fun r a => (r, a)) p.rows
   let index := buckets (fun a => a.1.tensor) n rows
   let registered := members (p.mats ++ p.vecs)
+  let cot := if plain then p.cotTable else #[]
+  let np := p.params.length
+  let nv := p.vecs.length
   let marked := fun g : GOp => g.param.any registered &&
     ((index[bucket n g.out]?.getD []).find? (fun a => a.1.tensor == g.out && a.1.backward == true)).any
-      (fun a => a.2 == .diffuse)
-  let why := if rows.any (fun a => a.1.backward && a.2 == .diffuse) then
+      (fun a => a.2 == .diffuse || plain && a.1.expr.cot np nv p.forward (cot[·]?.getD false))
+  let why := if plain then "no registered cotangent has direct-seed or Gaussian gate support"
+    else if rows.any (fun a => a.1.backward && a.2 == .diffuse) then
       "no op with a matrix or vector parameter has a certified direct-seed cotangent"
     else "no direct-seed support certificate for any output cotangent"
   (⟨marked⟩, why)
 
-theorem Prog.seedTable_eq (p : Prog) : p.atInit.seedTable.1.read = p.seedMarked := by
+theorem Prog.seedTable_eq (p : Prog) : (p.atInit.seedTable p.plain).1.read = p.seedMarked := by
   funext g
   simp only [seedMarked, seedTable, Row.matches, Expr.batch_eq_map, atInit, List.map_map, List.length_map,
     findRow, buckets_get, Option.getD_some, List.find?_filter, List.find?_map, Function.comp_def, Expr.support]
-  cases p.rows.find? _ <;> rfl
+  cases p.rows.find? _ <;> cases p.plain <;> simp [Prog.cotTable_eq]
 
 /-- The extra premise for the bounded-logits lift: exact scaling of a moment-free
     chain, including its readout. The direct seed at init does not need this premise. -/
@@ -438,8 +464,8 @@ def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
    | none => false⟩
 
 /-- The mask and the explanation when no op qualifies, both at init. -/
-def Prog.gradientTable (init : Prog) (chain : Bool) : Prepared (GOp → Bool) × String :=
-  if chain then (init.gradMarkedTable, "no eligible homogeneous output cotangent") else init.seedTable
+def Prog.gradientTable (init : Prog) (plain chain : Bool) : Prepared (GOp → Bool) × String :=
+  if chain then (init.gradMarkedTable, "no eligible homogeneous output cotangent") else init.seedTable plain
 
 def Prog.forwardMarks (p : Prog) (slots : Array GaugeCheck) : Prepared (GOp → Bool) :=
   let rows := p.findRow
@@ -457,7 +483,7 @@ def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
     let mark := p.atInit.bwdMarked
     let plain := p.plain
     ⟨fun g => plain && mark g⟩
-  | .gradient => (p.atInit.gradientTable p.chainGauge).1
+  | .gradient => (p.atInit.gradientTable p.plain p.chainGauge).1
   | .change => ⟨fun _ => false⟩
 
 @[macro_inline] def Prog.marked (p : Prog) (pass : Pass) : GOp → Bool :=
@@ -625,15 +651,13 @@ theorem Prog.tiedRows_eq (p : Prog) (t : String) :
     List.find?_filter, List.find?_map, Function.comp_def, Expr.chainStep_eq]
   cases p.rows.find? _ <;> rfl
 
-def tieCheck (c : Cert) (rows : String → Bool) (tied : Bool) (g : GOp) :=
-  tied && readsFrom c g.out && rows g.out
+def tieCheck (tied rows : String → Bool) (g : GOp) := tied g.out && rows g.out
 
-/-- The row tie at op `g`'s output gradient: `Prog.tie` holds, every backward call downstream of `g.out` reads
-    (`readsFrom`) and its gradient row is a chain, so its rules' form is its base constants' gauges (`bwdForm_eval`). -/
+/-- Tie the original cotangent spine to the rules on its live path alone. -/
 @[macro_inline] def Prog.gradTie (p : Prog) (c : Cert) : GOp → Bool :=
-  let tied := p.tie c
+  let tied := members (p.tie c)
   let rows := p.tiedRows
-  fun g => tieCheck c rows.read tied g
+  tieCheck tied rows.read
 
 /-- One init view and scale scan supply the forward mask and both diagnostics.
     Output cotangents are candidates until the update reader checks its premise. -/
@@ -650,7 +674,7 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
       let mask := (List.range c.ops.length).map fun i =>
         marks[i]?.getD false && !(independent[i]?.getD false)
       let plain := p.plain
-      let choice := init.gradientTable (plain && init.bwdGauge)
+      let choice := init.gradientTable plain (plain && init.bwdGauge)
       let grads := c.ops.map choice.1.read
       let tied := p.gradTie c
       let grad := grads.zipWith (· && tied ·) c.ops

@@ -938,31 +938,55 @@ def test_the_core_compiles_past_a_norm(kind):
     assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}
 
 
-@cache
-def _adam_report(name: str) -> certificate.Report:
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
-    return certificate.check([e])[0]
-
-
 @needs_core
-def test_the_core_refuses_any_backward_row_until_its_lift_is_proved():
-    """No op's init backward call is read through the master theorem (`bwdRefusal`), even where a route has a bound."""
-    report = _adam_report("mlp2_relu")
+@pytest.mark.parametrize("name, gradient", [("mlp2_relu", ("W_in", "b_in", "W_h1", "b_h1")),
+                                            ("mlp3_tanh_nobias", ("W_in", "W_h1", "W_h2"))])
+def test_a_gaussian_gate_chain_needs_no_backward_independence_or_homogeneous_logit_gain(name, gradient):
+    """An init mark replaces the gradient premise, not the backward row's feasible-set lift."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
+    report, = certificate.check([e])
+    assert report.limit["gradient"] == (gradient, None, "")
     assert report.limit["backward"][:2] == ((), None)
     assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
+    backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
+    assert all(backward not in premises for _, premises in report.reads.values())
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and not unavailable.reads
+    for param in gradient:
+        target = Var("mu", param)
+        assert unavailable.verdicts[target] == certificate.UNAVAILABLE
+        assert report.verdicts[target] == "certified"
+        assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
 
 
 @needs_core
-@pytest.mark.parametrize("name, gradient", [("mlp2_relu", ("W_in", "b_in", "W_h1", "b_h1")), ("mlp3_tanh_nobias", ())])
-def test_the_gradient_route_reads_a_relu_chains_output_gradients_without_random_backward_independence(name, gradient):
-    """The gradient route (`limitOps .gradient`, its row tie `Prog.gradTie`) marks the parameters of a relu chain, not
-    a tanh one's: the update-attainment decision reads the marked output gradients as attained under the Gaussian init
-    draws (`gradNode_route_sound`), so the relu chain's reads drop random backward independence, the tanh's keep it."""
-    backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
-    report = _adam_report(name)
-    assert report.limit["gradient"][0] == gradient
-    assert (report.limit["gradient"][2] == "") == bool(gradient)
-    assert any(backward in premises for _, premises in report.reads.values()) != bool(gradient)
+@pytest.mark.parametrize("suffix", [True, False])
+def test_a_residual_join_stops_the_rule_tie_but_preserves_the_suffix(suffix):
+    """The join passes a scaled seed to W_h, but no single-input rule chain ties it.
+    A bias after the join reads only the readout rule."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    x = g.linear(g.input("x", g.dim("in")), n, "W_in")
+    joined = g.add(x, g.linear(x, n, "W_h"), "join")
+    y = g.bias(joined, "shift") if suffix else joined
+    g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    assert d.scales["W_h"].mu.get("width") == -1
+    if not suffix:
+        assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in report.reads[Var("mu", "W_h")][1]
+        assert report.limit["gradient"] == ((), None, "no eligible init output cotangent is tied to its rules' form")
+        return
+    assert report.limit["gradient"] == (("shift",), None, "")
+    target = Var("mu", "shift")
+    assert d.scales["shift"].mu.get("width") == 0
+    assert report.verdicts[target] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+    assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name not in report.reads[target][1]
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE
 
 
 @needs_core

@@ -1,4 +1,4 @@
-/- The gradient route at init reads homogeneous chains and direct seeds through the master theorem
+/- The gradient route at init reads Gaussian gate chains and direct seeds through the master theorem
    where their rules' form is tied to the row (`gradNode_route_sound`). Only the homogeneous class
    (`chainGauge`) also has the lift across bounded-gain rescalings. -/
 import TensorEngine.Proofs.Core.NetsorRowTie
@@ -50,11 +50,12 @@ theorem gradLimitOps_lift_bounded {c : Cert} (hc : compile c = .ok p) {i : ℕ}
   exact ⟨g, q, hg, hq, hm, h.lift_bounded hc μ hμ hκ hI hcl B hB⟩
 
 /-- A matrix or vector parameter (including a zero-start bias) whose op-output
-    cotangent has diffuse support at init. No readout scaling law is needed. -/
+    cotangent has a direct seed or Gaussian gate certificate at init. -/
 theorem Prog.seedMarked_row {g : GOp} (h : p.seedMarked g = true) :
     ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
       p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r ∧
-      (r.expr.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse = .diffuse := by
+      ((r.expr.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse = .diffuse ∨
+      p.plain = true ∧ (r.expr.init p.zeroVec).cot p.params.length p.vecs.length p.forward p.atInit.bwdOk = true) := by
   simp only [Prog.seedMarked, Bool.and_eq_true, Prog.findRow_true] at h
   obtain ⟨hq, hr⟩ := h
   obtain ⟨q, hq, hm⟩ := (Option.any_eq_true _ _).mp hq
@@ -115,7 +116,10 @@ theorem gradLimitOps_sound {c : Cert} (hc : compile c = .ok p) {i : ℕ}
   · obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
     simp [Prog.marked, Prog.markedTable, Prog.gradientTable, hl, Prog.seedTable_eq] at hm
     obtain ⟨q, r, hq, hqm, hf, hr⟩ := Prog.seedMarked_row hm
-    exact ⟨g, q, hg, hq, hqm, Prog.seed_cv hU hK hf hr μ hℓ hne hκ hI⟩
+    refine ⟨g, q, hg, hq, hqm, ?_⟩
+    rcases hr with hs | ⟨hp, hcot⟩
+    · exact Prog.seed_cv hU hK hf hs μ hℓ hne hκ hI
+    · exact (Prog.env_of_plain hc hU hK hp hℓ (hne _) hκ).cot_cv hf hcot hI
 
 /-- Every candidate cotangent has a limit mark and a matching rule form. -/
 theorem withLimit_grad {c : Cert} {j : ℕ} (h : (withLimit c).1.limit.grad.getD j false = true) :
@@ -128,7 +132,7 @@ theorem withLimit_grad {c : Cert} {j : ℕ} (h : (withLimit c).1.limit.grad.getD
     by_cases hu : (p.unshared && p.atInit.kinkFree) = true
     · simp only [hu, ite_true, List.getD_eq_getElem?_getD, List.getElem?_zipWith] at h
       rw [← Prog.chainGauge] at h
-      rcases hl : (c.ops.map (p.atInit.gradientTable p.chainGauge).1.read)[j]? with _ | m
+      rcases hl : (c.ops.map (p.atInit.gradientTable p.plain p.chainGauge).1.read)[j]? with _ | m
       · simp [hl] at h
       rcases hg : c.ops[j]? with _ | g
       · simp [hl, hg] at h
@@ -170,10 +174,10 @@ theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List S
         simp [Prog.marked, Prog.markedTable, Prog.gradientTable, hgau, Prog.seedTable_eq] at hm
         obtain ⟨q, r, hq, hqm, hf, -⟩ := Prog.seedMarked_row hm
         exact ⟨q, r, hq, hqm, hf⟩
-    simp only [Prog.gradTie, tieCheck, Prog.tiedRows_eq, Bool.and_eq_true] at ht
-    obtain ⟨⟨htie, hrd⟩, hch⟩ := ht
+    simp only [Prog.gradTie, tieCheck, Prog.tiedRows_eq, Bool.and_eq_true, members_eq, List.contains_iff_mem] at ht
+    obtain ⟨htie, hch⟩ := ht
     rw [Prog.findRow_true, hfind, Option.any_some] at hch
-    obtain ⟨f, hf, hfe⟩ := bwdForm_eval hc htie (readsFrom_sound hrd) hfind (chainRow_sound hch)
+    obtain ⟨f, hf, hfe⟩ := bwdForm_eval hc htie hfind (chainRow_sound hch)
     have he : (withLimit c).1.ops[j] = g := by simpa [withLimit, hgj] using (List.getElem?_eq_getElem hj).symm
     refine ⟨j, (Option.some.inj hg).symm, by simpa [Cert.statedFor, wholePremises, withLimit] using hs,
       p, g, q, r, f, hc, hgj, by rw [he], by rw [he, hq], hqm, hfind, hf, hfe, fun μ hμ hκ I s hI => ?_⟩

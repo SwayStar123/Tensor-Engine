@@ -1546,8 +1546,10 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
   `limitOps_sound`, `limitOps_gauge` and `limitOps_modelAt` cover the marked forward row and its matrix slot.
   Invariant moments scale exactly; a fixed positive floor does not confer input homogeneity.
-  `gradNode_route_sound` covers op-output cotangents, including direct seeds; the report mask agrees with
-  `routeGrad` (`routedGrad_eq`). Backward lifts and training still exclude feedback. Construction and replay
+  `gradNode_route_sound` covers op-output cotangents; the report mask agrees with `routeGrad` (`routedGrad_eq`).
+  Only the matched single-input suffix to the loss needs the rule tie (`RuleGraph.extend`, `Tie.live`).
+  Besides direct seeds, plain init rows allow VJPs at Gaussian sums without homogeneity (`Prog.Env.cot_cv`).
+  Backward lifts and training still exclude feedback. Construction and replay
   preserve first-match lookup (`Draft.emit_eq`, `Intern.verify_eq`); shared folds, stage summaries and compact
   gauge counts agree with the tree semantics (`Expr.fold_eq_indexed`, `Stages.scan_eq`, `Prog.multiplicities_eq`).
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,

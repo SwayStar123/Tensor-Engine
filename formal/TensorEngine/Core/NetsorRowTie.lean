@@ -1,6 +1,5 @@
-/- The row tie's syntactic premises (O34), decided: `Prog.tie` (one readout the chain gradient rows sum through) and
-   `readsFrom` (every backward call downstream of a tensor reads its fields). `Proofs/Core/NetsorRowTie.lean` proves
-   that under both a chain row's rule form is its base constants' gauge forms (`bwdForm_eval`). -/
+/- The single-input rule chain from the loss. A failed edge cuts off only rows
+   further upstream; other readers have no rule term (Tie.live). -/
 import TensorEngine.Core.NetsorTermCompile
 
 namespace TensorEngine.Core.Netsor
@@ -14,17 +13,11 @@ def readsAt (c : Cert) (j : Nat) : Bool :=
       (Protocol.str g.fields "kind" "" != "linear" || g.factor.isSome)
   | .error _ => false
 
-/-- The tensors one pass over the ops reaches from `t`: `t` and each op's output once it reads one of them. -/
-def downFrom (c : Cert) (t : String) : List String :=
-  c.ops.foldl (fun s g => if g.ins.any s.contains then s ++ [g.out] else s) [t]
-
-/-- The axis is no unknown `$i` (the LP's rows read that key as the axis), and every op reading a tensor `downFrom`
-    reaches reads (`readsAt`) and has its output reached (the set is closed under the ops, so it holds every tensor
-    downstream of `t`). -/
-def readsFrom (c : Cert) (t : String) : Bool :=
-  let s := downFrom c t
-  c.axis.toList.head? != some '$' && (List.range c.ops.length).all fun j =>
-    (c.ops[j]?).all fun g => !g.ins.any s.contains || s.contains g.out && readsAt c j
+/-- The selected backward rule parses. For a matrix step, its gauge and sizes
+    must also be readable on this axis. -/
+def readsFrom (c : Cert) (j : Nat) (g : GOp) : Bool :=
+  readsAt c j && (Protocol.str g.fields "kind" "" != "linear" || g.param.any fun q =>
+    (gauge c g q).isOk && (size c g "pin").isOk && (size c g "pout").isOk)
 
 /-- Reader `y`'s gradient row `d` into its input is its contribution from its output's row `dx`: an activation's VJP,
     a bias's pass-through or a square layer's transposed instruction. -/
@@ -38,47 +31,43 @@ def Prog.passes (p : Prog) (y : GOp) (d dx : Expr) : Bool :=
           decide (p.instrs[j]? = some (Instr.mk (p.mats.idxOf q) true (p.params.idxOf q) dx false))
       | _, _ => false)
 
-/-- No op before `r` but op `k` reading `t` has a gradient row. -/
-def Prog.alone (c : Cert) (p : Prog) (r k : Nat) (t : String) : Bool :=
-  (List.range r).all fun j => j == k || c.ops[j]?.all fun z => z.ins != [t] || (p.rowOf z.out true).isNone
+/-- The readout or its bias is the loss input. Verify the seed's scale in the
+    original program, before zero-start columns are masked. -/
+def Prog.tieAt (p : Prog) (c : Cert) (loss : GOp × Nat) (g : GOp) (d : Expr) : Bool :=
+  (loss.1.out == g.out || loss.1.ins == [g.out] &&
+    Protocol.str loss.1.fields "kind" "" == "bias" && readsAt c loss.2) &&
+  Protocol.str g.fields "kind" "" == "linear" &&
+  g.param.any (fun q => p.params.contains q && p.scale == p.params.idxOf q) &&
+  decide (d = .mul (.c p.scale) .seed)
 
-/-- Tensor `t`'s gradient row `d` (op `r` the readout, reading `t0`) is a sum, the readout's seed, or one reader's
-    contribution (`Prog.passes`) with no other reader before the readout having a gradient row. -/
-def Prog.synAt (c : Cert) (p : Prog) (r : Nat) (t0 t : String) (d : Expr) : Bool :=
-  match d with
-  | .add _ _ => true
-  | _ => t == t0 && decide (d = .mul (.c p.scale) .seed) && p.alone c r r t ||
-      t != t0 && (List.range r).any fun k => c.ops[k]?.any fun y => y.ins == [t] &&
-        (p.rowOf y.out true).any (p.passes y d) && p.alone c r k t
+def Row.matches (name : String) (bw : Bool) (r : Row) : Bool := r.tensor == name && r.backward == bw
 
-/-- The row tie's premises at readout op `r`: it reads one row with a gradient row, through a linear layer whose base
-    constant is the program's scale; the loss is it or a bias on it, and only biases without rows read it; each
-    gradient row's tensor is an earlier op's output with a forward row (`Prog.synAt`); a single-input op with a gradient
-    row passes one to a produced input; ops read earlier outputs; a linear op on a produced tensor has a gauge and both
-    sizes. -/
-def Prog.tieAt (c : Cert) (p : Prog) (r : Nat) : Bool :=
-  match c.ops[r]? with
-  | some g₀ => match g₀.ins, g₀.param with
-    | [t0], some q₀ =>
-      let kind := fun (g : GOp) => Protocol.str g.fields "kind" ""
-      let layer := fun (g : GOp) (q : String) => (gauge c g q).isOk && (size c g "pin").isOk && (size c g "pout").isOk
-      kind g₀ == "linear" && layer g₀ q₀ && p.params.contains q₀ && p.scale == p.params.idxOf q₀ &&
-        (c.ops.filter (·.loss)).all (fun l => l.out == g₀.out || l.ins == [g₀.out]) &&
-        (p.rowOf g₀.out false).isNone && (p.rowOf t0 false).isSome && (p.rowOf t0 true).isSome &&
-        c.ops.all (fun x => x.ins != [g₀.out] || (p.rowOf x.out false).isNone && kind x == "bias") &&
-        p.rows.all (fun row => !row.backward || (c.ops.take r).any (·.out == row.tensor) &&
-          (p.rowOf row.tensor false).isSome && p.synAt c r t0 row.tensor row.expr) &&
-        c.ops.all (fun y => match y.ins with
-          | [t] => !produced c t || (p.rowOf y.out true).isNone || (p.rowOf t true).isSome
-          | _ => true) &&
-        c.ops.zipIdx.all (fun (gj : GOp × Nat) =>
-          gj.1.ins.all fun u => !produced c u || (c.ops.take gj.2).any (·.out == u)) &&
-        c.ops.all (fun y => kind y != "linear" || (match y.ins with | [t] => !produced c t | _ => true) ||
-          y.param.any (layer y))
-    | _, _ => false
-  | none => false
+@[macro_inline] def Prog.findRow (p : Prog) : String → Bool → Option Row :=
+  let n := p.rows.length
+  let a := buckets Row.tensor n p.rows
+  fun name bw => (a[bucket n name]?.getD []).find? (fun r => Row.matches name bw r)
 
-/-- Some op is a readout `Prog.tieAt` holds at. -/
-def Prog.tie (c : Cert) (p : Prog) : Bool := (List.range c.ops.length).any (p.tieAt c)
+/-- Extend only at the frontier of the already checked suffix. Since compilation
+    orders producers before readers, a failed extension cannot be retried. -/
+def Prog.tieStep (p : Prog) (c : Cert) (loss : GOp × Nat) (row : String → Option Expr)
+    (op : GOp × Nat) (ts : List String) : List String :=
+  let (g, j) := op
+  match g.ins with
+  | [t] =>
+    let ok := (row t).any fun d =>
+      match ts with
+      | [] => p.tieAt c loss g d
+      | u :: _ => u == g.out && (row u).any (p.passes g d)
+    if ok && readsFrom c j g then t :: ts else ts
+  | _ => ts
+
+/-- All tensors reached by matched rules from the unique loss, in one reverse pass. -/
+def Prog.tie (p : Prog) (c : Cert) : List String :=
+  let ops := c.ops.zipIdx
+  let rows := p.findRow
+  if c.axis.toList.head? == some '$' then [] else
+    match ops.find? (·.1.loss) with
+    | none => []
+    | some loss => ops.foldr (p.tieStep c loss (fun t => (rows t true).map Row.expr)) []
 
 end TensorEngine.Core.Netsor
