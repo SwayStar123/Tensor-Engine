@@ -1551,8 +1551,7 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
             and any(f"TensorEngine.{t}" in one_sided_roots for t in c.theorems())]
 
 
-@cache
-def build_dump(*, no_cache: bool) -> str:
+def build_dump(*, no_cache: bool = False) -> str:
     """Build the dump's local imports and every claim library once for both passes; return the Lean source."""
     from filelock import FileLock
     from tools.lean_import_closure import imports
@@ -1569,7 +1568,7 @@ def build_dump(*, no_cache: bool) -> str:
 
 
 def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None, *,
-             no_cache: bool = False) -> None:
+             source: str | None = None) -> None:
     """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
     if lake is None:
@@ -1578,7 +1577,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
              "demote": "" if total is None else "".join(f"{root} {group}\n"
                                                          for root, group in demoted_roots(total).items()),
-             "deps": build_dump(no_cache=no_cache)}
+             "deps": build_dump() if source is None else source}
     paths = {}
     try:
         for key, text in texts.items():
@@ -2247,11 +2246,18 @@ def credit_text(total: dict[str, str]) -> str:
 # ------------------------------------------------------------------------------------------------ report
 
 def report(deps_file: Path | None = None, *, no_cache: bool = False) -> tuple[str, frozenset[str]]:
-    if deps_file is None:
-        deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
-        run_lean(roots(frozenset()), deps_file, None, no_cache=no_cache)
+    if deps_file is not None:
+        return _report_from_dump(deps_file)
+    source = build_dump(no_cache=no_cache)
+    with tempfile.TemporaryDirectory() as tmp:
+        deps_file = Path(tmp) / "deps.txt"
+        run_lean(roots(frozenset()), deps_file, None, source=source)
         found = total_claims(read_statements(deps_file))
-        run_lean(roots(found), deps_file, found, no_cache=no_cache)
+        run_lean(roots(found), deps_file, found, source=source)
+        return _report_from_dump(deps_file)
+
+
+def _report_from_dump(deps_file: Path) -> tuple[str, frozenset[str]]:
     statements = read_statements(deps_file)
     by_statement = total_claims(statements)
     root_list = roots(by_statement)

@@ -617,7 +617,12 @@ _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
 
 
 @pytest.fixture(scope="module")
-def fixture_dump(tmp_path_factory):
+def dump_source():
+    return fm.build_dump()
+
+
+@pytest.fixture(scope="module")
+def fixture_dump(tmp_path_factory, dump_source):
     """One `lean_decl_deps.lean` run over the classifier fixtures (loading the environment dominates its cost)."""
     tmp = tmp_path_factory.mktemp("fixture_dump")
     roots, areas, dump, demote = tmp / "roots.txt", tmp / "areas.txt", tmp / "deps.txt", tmp / "demote.txt"
@@ -627,7 +632,6 @@ def fixture_dump(tmp_path_factory):
                      + "".join(f"{group} {_NAME(n)} Fixtures\n" for group, n in _CREDIT_ROOTS), encoding="utf-8")
     areas.write_text(f"{_FIXTURES} Fixtures\n", encoding="utf-8")
     demote.write_text(f"{_DEMOTED} {fm.CONDITIONAL}\n", encoding="utf-8")
-    fm.build_dump(no_cache=False)
     proc = _dump(roots, areas, dump, demote)
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
     return dump, probes, (roots, areas, demote)
@@ -657,10 +661,10 @@ def test_lean_dump_fails_on_a_root_that_exhausts_the_unfolding_fuel(fixture_dump
 
 
 @pytest.fixture(scope="module")
-def claim_statements(tmp_path_factory):
+def claim_statements(tmp_path_factory, dump_source):
     """The statement lines of every claim theorem of the real tree, from one Lean run."""
     dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
-    fm.run_lean(fm.roots(NO_TOTAL), dump, None)
+    fm.run_lean(fm.roots(NO_TOTAL), dump, None, source=dump_source)
     return fm.read_statements(dump)
 
 
