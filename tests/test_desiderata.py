@@ -14,7 +14,9 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve, trace
-from tensor_engine import desiderata as desiderata_module, onset
+from tensor_engine import DerivationError, core, desiderata as desiderata_module, onset
+from tensor_engine.defn import term as terms
+from tensor_engine.defn.term import co
 from tensor_engine.solve import evaluate
 from tensor_engine.claims import positivity
 from tensor_engine.claims.attainment import attains_table
@@ -32,6 +34,7 @@ from tests.tp_models import attention_graph, unit
 from tests.witnessed_rows import witnessed
 from tensor_engine.primitives.route import moe_block
 from tests.derivation_grid import derivation_cases
+from tests.generality_probes import c
 from tests.patching import patch_depth_coherence
 from tests.test_op_order import equal_depth
 from tools import assumption_reach as reach
@@ -460,15 +463,69 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
         assert d.unmet()["nondegenerate"] == {read: gain}
         assert _decisions(d)[premise.name].outcome is Decision.FAILED
         conflict = d.desiderata_conflicts["width=1"].conflict
+        assert d.desiderata_conflicts["width=1"].conditional
+        assert "coverage not checked by the verified core" in d.unmet()["conflict"]["width=1"]
         assert "smooth changes by O(1) per step" in conflict.rows
         assert any("scaled" in item.why and "read" in item.why for item in conflict.desiderata)
 
-    from tensor_engine import core
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.warns(solve.CoreUnavailableWarning):
         fallback = derive_for(g, ADAM, d.assumptions, init={"map": small})
     assert core.UNAVAILABLE in fallback.stated and _same_rules(d, fallback)
     assert fallback.unmet() == d.unmet() and _decisions(fallback) == _decisions(d)
+
+
+def test_partial_reads_through_user_gates_and_scale_respellings():
+    """Each gate is linear to leading order at zero, with nonzero slope. It cannot witness the missing
+    change of its SiLU input. Unit features with coherent updates give the fixed-fan-out readout n^-1 init and step."""
+    def graph(make):
+        g = Graph()
+        x = g.linear(g.input("x", g.dim("in")), g.dim("n", width=1), "map")
+        h = g.act(x, "silu", "smooth")
+        port = terms.Input((terms.B, terms.P, *terms.features(h.dims)), 0)
+        z = g.define(terms.Defn(make(port)), (h,), "gate")
+        g.loss(g.linear(g.act(z, "tanh", "read"), g.dim("out"), "out"))
+        return g
+
+    for gate in (lambda x: co("mul", x, co("sigmoid", co("add", c(.125), co("mul", x, c(1.5))))),
+                 lambda x: co("mul", x, co("rsqrt", co("add", c(3), co("sq", x)))),
+                 lambda x: co("mul", c(.25), x), lambda x: co("mul", x, c(.25)), lambda x: co("div", x, c(4))):
+        small = Mono.of(width=-1)
+        d = derive_for(graph(gate), ADAM, Assumptions(desiderata=("nondegenerate",)), init={"map": small})
+        read, = [r for r in d.reads if r.op == "read"]
+        assert d.params["map"].mu == ONE and d.params["out"].sigma == d.params["out"].mu == small
+        assert (read.attained_scale(d), read.scale(d)) == (small, ONE)
+        assert not d.unmet() and d.regimes()[read] == "unknown"
+    with pytest.raises(DerivationError, match="need a coordinatewise value, finite-change and adjoint claim"):
+        graph(lambda x: co("div", x, co("add", c(2), co("abs", x))))
+
+
+def test_a_gain_is_projected_with_the_read_on_a_joint_ray():
+    """Key entries scale as width^-1/2, but the erased key's length stays unit, including on the diagonal."""
+    g = Graph()
+    d, heads = g.dim("d", width=1), g.dim("heads")
+    dk, dv = (g.dim(name, width=1) for name in ("dk", "dv"))
+    h = g.norm(g.linear(g.input("x", g.dim("in", features=1), encoding="dense"), d, "W_in"), "h")
+    q, k = (g.norm(g.linear(h, (heads, dk), "W_" + label), label, gain=False, over=(dk,), kind="l2")
+            for label in ("q", "k"))
+    v = g.linear(h, (heads, dv), "W_v")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, v, decay, beta, "o")
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    result = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)))
+    read, = [r for r in result.reads if r.what == "key length"]
+    assert read.gain == Mono.of(width="1/2") and result.trained("k") == -read.gain
+    assert not result.unmet() and not result.open_rays
+
+
+def test_a_fresh_evaluation_initializes_the_non_lazy_comparison():
+    g = Graph()
+    g.loss(g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("out"), "W"))
+    a = solve.resolve_assumptions(g, Assumptions(desiderata=("non_lazy",)))
+    point = solve.evaluate_resolved(g, {"W": ParamScales(Mono.of(width="-1/2"), Mono.of(width=-2))}, a, {})
+    assert desiderata_module.violates(point, a, {"width": F(1)}) == ("non_lazy",)
+    assert point.lazy() == {"W": Mono.of(width=-1)}
 
 
 def test_an_open_read_is_premised_not_violated():

@@ -438,6 +438,9 @@ def unwitnessed(read: Read, d, weights: dict[str, Fraction]) -> Fired:
 
 def violates(d, a, weights: dict[str, Fraction], seek_witness: bool = False) -> tuple[str, ...]:
     """Failures at the upper bound. With ``seek_witness``, also return shortages worth a witness search."""
+    if a.desiderata:
+        d._structure()
+
     def lazy() -> bool:
         return any(d._lazy_change(t.name, weights, attained=seek_witness and t.name in d.attained_compared,
                                   reported=True) for t in d._learning())

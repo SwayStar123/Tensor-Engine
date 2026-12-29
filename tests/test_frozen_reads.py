@@ -247,7 +247,8 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     re-solved with it at inner^-1 (resp. outer^-1), mu[mid.down] falls from inner^-1 to min(L^1/2 inner^-2, inner^-1)
     (resp. min(L^1/2 inner^-1 outer^-1, inner^-1)). The rows are monotone in it, so lower reads only lower the point:
     certified, not stated. With the desiderata, split's witnessed scale falls like outer^-1/2 but the mid stream
-    can supply a unit change: no pinned conflict on the joint ray, the same order point certified."""
+    can supply a unit change. No pinned conflict, but the failed witness search might succeed at lower reads:
+    the same rules, the fixed point stated."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, readout_into_stack(), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     (name,) = built.known_read
@@ -264,7 +265,8 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     ray = {"depth": 1, "outer": 1}
     assert opened.unwitnessed()[read].at(ray) == Mono.of(outer="-1/2").at(ray)
     assert read.scale(opened).at(ray) == 0 and opened.regimes()[read] == "unknown"
-    assert not opened.unmet() and not _stated(opened) and _rules(opened) == _rules(d)
+    assert not opened.unmet() and _stated(opened) and _rules(opened) == _rules(d)
+    assert {"outer=1", "depth=1, outer=1"} <= opened.open_rays
 
 
 def _attained_minimums(system: frozen_reads.Formal) -> list:

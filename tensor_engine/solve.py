@@ -228,10 +228,13 @@ class DesiderataConflict:
     conflict: Conflict | None
     unnamed: str | None = None
     frozen: str = ""
+    conditional: bool = False   # relies on coverage by the upper alternatives, not verified by the core
 
     def __str__(self) -> str:
         reason = _infeasible_reason(self.message, self.conflict, self.unnamed)
-        return f"the stated desiderata conflict with stability ({reason}){self.frozen}"
+        note = ("; conditional on the upper alternatives covering every possible contribution "
+                "(coverage not checked by the verified core)" if self.conditional else "")
+        return f"the stated desiderata conflict with stability ({reason}){self.frozen}{note}"
 
 
 class InvalidState(DerivationError):
@@ -587,6 +590,7 @@ class Derivation(DesiderataReport):
     ray_binding: list[RayBinding] = field(default_factory=list, repr=False, compare=False)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
+    open_rays: set[str] = field(default_factory=set)  # failed witness searches where the order meets the upper bounds
     desiderata_built: tuple[Desideratum, ...] = field(default=(), repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
@@ -5891,12 +5895,12 @@ def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[st
                           grown: dict[str, Mono], d: Derivation, built: Build) -> None:
     """Stated unless `frozen_reads.greatest` certifies the reads the final solve (``built``) took from the previous one.
     Certified, they certify `HeldCheck.reads` too: a row only tightens as a read falls to the returned point's 1.
-    Desiderata enforced, or abandoned (`coupled_unmet`), read the held reads uncertified: stated."""
+    Enforced, abandoned or open searches leave the held reads stated: a lower read may enable a witness."""
     from . import frozen_reads           # cycle: frozen_reads imports solve
     if not built.frozen_reads:
         return
     off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
-    system = (not off and not d.enforced and not d.coupled_unmet
+    system = (not off and not d.enforced and not d.coupled_unmet and not d.open_rays
               and frozen_reads.greatest(graph, assumptions, known, zero, grown, built, d.desiderata_conflicts,
                                         frozenset(d.given_inits)))
     fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
@@ -6672,11 +6676,17 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             part = grown.get(name) if rates is None or name not in grown else along_scale(grown[name], rates)
             solved[name] = _scales(p, None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu, part)
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
-        return _evaluated(g, solved, a, factors, unsettled)
+        point = _evaluated(g, solved, a, factors, unsettled)
+        if rates is not None:
+            # The graph and scales live on t. A gain in the original coordinates would disappear there.
+            point.reads = tuple(replace(r, gain=along_scale(r.gain, rates)) if r.gain.axes else r for r in reads)
+        return point
 
     def structured(d: Derivation) -> Derivation:
         """``d`` with the reads and the non-lazy rows' structure (the desiderata build's) its checks read."""
-        d.reads, d.exempt, d.attained_compared = reads, desiderata_build().exempt, desiderata_build().attained_compared
+        if d.reads is None:
+            d.reads = reads
+        d.exempt, d.attained_compared = desiderata_build().exempt, desiderata_build().attained_compared
         return d
 
     def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
@@ -6705,6 +6715,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         """Failure of the witness search (infeasible or failed exact check). Only the necessary system can refute."""
         weights = {axis if isinstance(axis, str) else "t": Fraction(1)}
         if point is not None and not _violates(point, assumptions, weights):
+            opened.add(ray_label(weights if isinstance(axis, str) else axis))
             return None     # the order point itself meets every upper bound; state its open members
         if not isinstance(error, Infeasible):
             return _still_violates(error)
@@ -6722,8 +6733,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             else:
                 since_check.keep((lambda c: False, lambda r: False))
                 return f"order solution kept: only the witnessed alternatives conflict{NOT_SHOWN}"
-        return _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
+        result = _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
+        used = requested if result.conflict is None else result.conflict.desiderata
+        return replace(result, conditional=any(item.family == "necessary" for item in used))
 
+    opened: set[str] = set()
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}
     # axis -> (pins, order, rules, evaluated point) where the order missed a witness
@@ -6865,6 +6879,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         attained.clear()
         mode.update(dict.fromkeys(axes, "order"))
         abandoned.clear()
+        opened.clear()
         conflicts.clear()
         order_points.clear()
         probe_bound.clear()
@@ -6937,6 +6952,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
                                      for axis, found in probe_bound.items()})
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
+    derivation.open_rays = opened     # including subsequent sampled searches, for `_check_previous_solve`
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     build = desiderata_build()
     derivation.desiderata_built, derivation.pruning = build.desiderata, build.pruning
@@ -7290,7 +7306,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                         if found:
                             records.append((frozenset(a for a, x in w.items() if x), hold, (ray, w, enforced, found)))
                     solution, d = enforced, e
-                else:
+                elif record:
                     fallback = describe(failing, w, pins(w, hold), d)
             except CertificateValidationError:
                 raise
