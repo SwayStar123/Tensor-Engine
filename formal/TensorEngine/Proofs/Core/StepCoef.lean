@@ -250,7 +250,10 @@ theorem fieldsOf_otherScale_gs {c : Cert} {k : Nat} {call : Call} {g g' : GOp} {
     by_cases hx : x.1 = "gs" <;> simp [hx]
   have htail : ∀ x y : String, Protocol.lookupField [("factor", x), ("aa", y)] "gs" = none := by
     simp [Protocol.lookupField]
-  simp only [callFields, Protocol.str, hsel, happ, haa, hg, hc, htail, otherScale_gs, Option.none_or, Option.or_none]
+  have hshare (v : Option Exp) :
+      Protocol.lookupField (v.map fun e => ("read_share", e.toStr)).toList "gs" = none := by
+    cases v <;> rfl
+  simp only [callFields, Protocol.str, hsel, happ, haa, hg, hc, htail, hshare, otherScale_gs, Option.none_or, Option.or_none]
   rfl
 
 /-- A gradient re-derived at init rests on loss laws each proved to keep its seed (`Netsor.provedLoss`). -/
