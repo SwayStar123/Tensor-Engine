@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from . import core, provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
 from .defn import copy, fold
-from .exponents import ONE, Mono, message, mono_max
+from .exponents import ONE, Mono, Scale as Exponent, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
@@ -706,7 +706,7 @@ def deviation_pass(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: di
     return parts
 
 
-def mean_drift(op: Op, fwd: dict, change: dict, factor, a) -> tuple[Mono, Mono | None]:
+def mean_drift(op: Op, fwd: dict, change: dict, factor, a) -> tuple[Exponent, Exponent | None]:
     """Relative drift seen through a rescaling. Even at earliest the full Fold count can lie ahead."""
     from .claims import HYPER_DEPTH_SUM_COHERENT
     w = fold.transport(op)

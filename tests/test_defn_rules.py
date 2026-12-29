@@ -354,7 +354,7 @@ def test_transport_coefficients_follow_rebound_ports_and_labels(monkeypatch, spe
     fwd = {stream: depth, weight: -depth, branch: depth * 2, op.output: depth * 3}
     changes = {op.output: dict.fromkeys(rules.CHANGE_CHANNELS)}
     assert copies.mean_drift(op, fwd, changes, depth * -4, a) == (depth * -3, None)
-    changes[op.output].update({rules.Channel.SHARED: depth * 2, rules.Channel.LOCAL: depth})
+    changes[op.output].update({rules.Channel.SHARED: depth, rules.Channel.LOCAL: depth * 2})
     assert copies.mean_drift(op, fwd, changes, depth * -4, a) == (depth * -3, -depth)
     solved = SimpleNamespace(graph=g, assumptions=Assumptions(), params={}, forward={"S_res": -depth})
     assert of(op).post_solve_premises(op, solved, {}) == ()
