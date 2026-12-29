@@ -351,8 +351,8 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
   obtain ⟨h3, h⟩ := ite_throw h
   have hgd : Guarded g := by
     simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at h1
-    obtain ⟨⟨⟨hs, hm⟩, hsp⟩, hu⟩ := h1
-    refine ⟨by simpa using hs, hm, hsp, hu, fun b hb => ?_⟩
+    obtain ⟨⟨hm, hsp⟩, hu⟩ := h1
+    refine ⟨hm, hsp, hu, fun b hb => ?_⟩
     simp only [List.any_eq_true, not_exists, not_and] at h2
     simpa using h2 b hb
   have htopo : ∀ u ∈ g.ins, produced c u = true → ((c.ops.take j).any (·.out == u)) = true := fun u hu hp => by
@@ -1432,7 +1432,7 @@ private theorem sizeFault_none {name : String} {r : Option Rat} {q : Rat} :
     sizeFault name r q = none ↔ r = some q := by
   cases r <;> simp [sizeFault]
 
-/-- Independent of the compiler's other restrictions, in particular its exclusion of streams. -/
+/-- The structural size check is independent of the other compilation gates. -/
 theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthDim c).getD "") = none) : FixedSizes c := by
   simp only [widthOnly, Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
     List.findSome?_eq_none_iff, sizeFault_none, Option.map_eq_some_iff] at h

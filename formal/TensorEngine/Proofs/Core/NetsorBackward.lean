@@ -327,7 +327,7 @@ theorem bwdLimitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
       ((∃ j, r.expr.init p.zeroVec = .g j ∧ p.atInit.bwdHom j = true) ∨
         ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length) := by
-  obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
+  obtain ⟨hU, hK, g, hg, hm, -⟩ := limitOps_marked hc hi
   simp only [Prog.marked, Prog.markedTable, Bool.and_eq_true] at hm
   obtain ⟨hp, hm⟩ := hm
   obtain ⟨hh, hro, t, r', hins, hfind, hr⟩ := Prog.bwdMarked_row hm

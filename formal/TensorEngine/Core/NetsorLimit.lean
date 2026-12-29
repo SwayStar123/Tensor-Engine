@@ -4,6 +4,7 @@
    Backward lifting remains restricted to plain homogeneous chains. -/
 import TensorEngine.Core.NetsorCount
 import TensorEngine.Core.NetsorRowTie
+import TensorEngine.Core.NetsorStream
 
 namespace TensorEngine.Core.Netsor
 
@@ -465,7 +466,10 @@ def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
 
 /-- Per op, whether pass `pass` reads it through the master theorem; none outside the unshared, kink-free class. -/
 def Prog.limitOps (p : Prog) (c : Cert) (pass : Pass) : List Bool :=
-  if p.unshared && p.atInit.kinkFree then c.ops.map (p.marked pass)
+  if p.unshared && p.atInit.kinkFree then
+    let mark := p.marked pass
+    let eligible := Stream.eligible c p pass
+    c.ops.map fun g => mark g && eligible.read g.out
   else List.replicate c.ops.length false
 
 /-- The marks of `Prog.limitOps`; none where `c` does not compile. -/
@@ -635,6 +639,19 @@ def tieCheck (c : Cert) (rows : String → Bool) (tied : Bool) (g : GOp) :=
   let rows := p.tiedRows
   fun g => tieCheck c rows.read tied g
 
+/-- The rule tie is for a straight-line cotangent, not a sum over layers. -/
+def gradientReport (c : Cert) (p init : Prog) : List Bool × String :=
+  if c.streams.isEmpty then
+    let choice := init.gradientTable (p.plain && init.bwdGauge)
+    let grads := c.ops.map choice.1.read
+    let tied := p.gradTie c
+    let grad := grads.zipWith (· && tied ·) c.ops
+    let why := if grad.any id then ""
+      else if grads.any id then "no eligible init output cotangent is tied to its rules' form"
+      else choice.2
+    (grad, why)
+  else ([], "no unrolled cotangent sum and rule-form tie for stream gradients")
+
 /-- One init view and scale scan supply the forward mask and both diagnostics.
     Output cotangents are candidates until the update reader checks its premise. -/
 def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
@@ -645,20 +662,20 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
     if p.unshared && init.kinkFree then
       let fixed := init.steady
       let slots := init.scaleTable fixed
-      let marks := (c.ops.map (init.forwardMarks slots).read).toArray
+      let fwd := (init.forwardMarks slots).read
+      let eligible := Stream.slice c p
+      let marks := (c.ops.map fun g => fwd g && eligible.read g.out).toArray
       let independent := c.indep.toArray
       let mask := (List.range c.ops.length).map fun i =>
         marks[i]?.getD false && !(independent[i]?.getD false)
-      let plain := p.plain
-      let choice := init.gradientTable (plain && init.bwdGauge)
-      let grads := c.ops.map choice.1.read
-      let tied := p.gradTie c
-      let grad := grads.zipWith (· && tied ·) c.ops
-      let why := if plain then bwdRefusal else init.liftRefusal fixed slots
-      let gradWhy := if grad.any id then ""
-        else if grads.any id then "no eligible init output cotangent is tied to its rules' form"
-        else choice.2
-      ({ mask, why := forwardWhy p.forward slots mask, grad, gradWhy }, why)
+      let why := if p.plain then bwdRefusal else init.liftRefusal fixed slots
+      let base := forwardWhy p.forward slots mask
+      let openRow := !c.streams.isEmpty && c.ops.any (fun g => fwd g && !eligible.read g.out)
+      let fwWhy := if openRow then
+          "no exact gauge across the stream carry" ++ (if base.isEmpty then "" else "; " ++ base)
+        else base
+      let grad := gradientReport c p init
+      ({ mask, why := fwWhy, grad := grad.1, gradWhy := grad.2 }, why)
     else
       let why := outsideClass p
       ({ why, gradWhy := why }, why)
@@ -777,7 +794,7 @@ def sameForm (f g : Solver.Form) : Bool := (Solver.clean (f ++ g.map fun e => (e
 /-- The backward route: the first `ub` line on the logits' gain form (`gainForm`), and the ops `limitOps` marks
     backward; none outside the unshared, kink-free class or without such a bound. -/
 def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
-  if p.plain && p.unshared && p.atInit.kinkFree then
+  if c.streams.isEmpty && p.plain && p.unshared && p.atInit.kinkFree then
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
 

@@ -1542,8 +1542,8 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] MLP at init, single fixed input, Gaussian weights, no biases, one σ: ms(h^l) → q_l and (1/n)Σψ(h^l_i) →
   E ψ(√q_l Z) in probability as n → ∞, for continuous polynomially bounded φ, ψ (`mlp_gaussian_process_limit`;
   diagonal kernel only; rates: see L4 — rates); exponent reading = `linear_init_forward` iterated (GP init keeps Θ(1))
-- [x] `Netsor.compile_width` guards the bound label, loop and count data on the solve ray. In the forward
-  and VJP environments, rate-one labels have extent n and rate-zero labels have unchanged extent
+- [x] `Netsor.compile_width` guards the bound label, loop and count data on the solve ray. In the representative
+  tape's forward and VJP environments, rate-one labels have extent n and rate-zero labels have unchanged extent
   (`compile_ext`). These are still one-example, one-position equations, not full fixed-batch reductions.
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
   ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
@@ -1553,6 +1553,10 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   `routeGrad` (`routedGrad_eq`). Backward lifts and training still exclude feedback. Construction and replay
   preserve first-match lookup (`Draft.emit_eq`, `Intern.verify_eq`); shared folds, stage summaries and compact
   gauge counts agree with the tree semantics (`Expr.fold_eq_indexed`, `Stages.scan_eq`, `Prog.multiplicities_eq`).
+- [x] Repeated init blocks: loop sizes and the schedule are trusted certificate data. At fixed counts,
+  `Netsor.Stream.mark_eq` identifies each marked **forward** occurrence with a Gaussian tape projection
+  for arbitrary values at the stream ports. `mark_gauge` and `mark_sound` transfer exact scaling and positive
+  limit mean square. No claim for the carry itself, stream gradients, backward lifts or training.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
   v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)

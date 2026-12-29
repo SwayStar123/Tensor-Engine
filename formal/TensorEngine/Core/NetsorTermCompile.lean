@@ -1,4 +1,4 @@
-/- A certificate's init forward and backward passes compiled at x* from each op's valued term (`vt`, trusted like `law`:
+/- Representative init forward and backward passes at x* from each op's valued term (`vt`, trusted like `law`:
    `Core/TermEval`'s term of the op) to a NETSOR⊤+ program: one recursion over the term's nodes per op forward, one
    reverse sweep per op backward mirroring `Valued.cotangents`. A node compiles to a row over the program's width (its
    value n^x times an `Expr` at its width coordinate), a constant (n^x times an `Expr`), a parameter leaf a contraction
@@ -15,8 +15,18 @@ namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Rules Cert TensorEngine.Core.Term
 
+/-- Expose a Fold's step for the representative tape's checks. No Fold or
+    reader of its result is eligible for a stream limit mark. -/
+def iteration (g : GOp) (t : Valued) : Option Valued :=
+  match t.nd t.term.root with
+  | .fold ls step _ =>
+    if g.stream.isSome && t.labelsOf step == ls then
+      some {t with term.nodes := t.term.nodes.setIfInBounds t.term.root (.co ls "identity" [step])}
+    else none
+  | _ => some t
+
 /-- Op `g`'s valued term (`vt`), none if absent or malformed. -/
-def termOf (g : GOp) : Option Valued :=
+def decoded (g : GOp) : Option Valued :=
   match Protocol.pctDecode (Protocol.str g.fields "vt" "-") with
   | .ok text => match Protocol.tokens text with
     | "term" :: ts => match Valued.parse.run ts with
@@ -24,6 +34,63 @@ def termOf (g : GOp) : Option Valued :=
       | _ => none
     | _ => none
   | .error _ => none
+
+def termOf (g : GOp) : Option Valued := (decoded g).bind (iteration g)
+
+namespace Stream
+
+/-- Block containing the op which writes a tensor. Inline the preparation
+    at the binding site so all queries share the index. -/
+@[macro_inline] def block (c : Cert) : String → Option String :=
+  let names := c.streams.flatMap fun b => b.block.map (·, b.start)
+  let n := names.length
+  let a := buckets Prod.fst n names
+  fun u => (a[bucket n u]?.getD []).lookup u
+
+def start (c : Cert) (u : String) := c.streams.find? (·.start == u)
+
+/-- The first Fold initializes its port. An update reads either the start
+    (the inter-layer edge) or an earlier update in this same block. -/
+def wired (region : String → Option String) (starts tagged : String → Bool) (g : GOp) : Bool :=
+  g.stream.all fun a => starts a && (decoded g).any fun t =>
+    match t.nd t.term.root with
+    | .fold _ step port =>
+      if g.out == a then step == port else
+        region g.out == some a && match t.nd port with
+          | .input j _ => g.ins[j]?.any fun u =>
+            u == a || !starts u && region u == some a && tagged u
+          | _ => false
+    | _ => false
+
+def ports (c : Cert) : Bool :=
+  let region := block c
+  let starts := members (c.streams.map (·.start))
+  let tagged := members ((c.ops.filter (·.stream.isSome)).map (·.out))
+  c.ops.all (wired region starts tagged)
+
+/-- A block executes at its first op. Check its internal order, then order
+    each cross-block edge by those execution positions. External reads of a
+    start alias see the completed block, not the pre-loop producer. -/
+def ordered (c : Cert) : Bool :=
+  let region := block c
+  let n := c.ops.length
+  let ranks := buckets Prod.fst n ((c.ops.map (·.out)).zipIdx)
+  let rank := fun u => (ranks[bucket n u]?.getD []).lookup u
+  let first := c.streams.filterMap fun b =>
+    (b.block.head?.bind rank).map (b.start, ·)
+  let entries := buckets Prod.fst n first
+  let entry := fun u => (entries[bucket n u]?.getD []).lookup u
+  let time := fun u => ((region u).bind entry).or (rank u)
+  c.streams.all (fun b => ((b.start :: b.block).zip b.block).all fun (u,v) =>
+    (rank u).any fun i => (rank v).any fun j => i < j) &&
+  c.ops.all fun g =>
+    let here := region g.out
+    let before := fun i => (time g.out).any (i < ·)
+    g.ins.all fun u => match entry u with
+      | some i => here == some u || before i
+      | none => region u == here || (time u).all before
+
+end Stream
 
 /-- Unprojected sizes in label order. A dimension in the term must have the corresponding
     registered binding, not merely a monomial of the same growth. -/
@@ -660,7 +727,7 @@ def addGrad (bw : List (String × Expr)) (t : String) (e : Expr) : List (String 
     or (reading the readout) its zero bias, recorded (`Entries.bias`) with a base constant where the loss reads it. -/
 def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
   | (g, j) => do
-    if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
+    if g.mapped || g.split || g.unit then throw s!"{g.out}: a mapped, split or unit op"
     if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
     if g.ins.any fun u => produced c u && !(c.ops.take j).any (·.out == u) then throw s!"{g.out}: reads a later op"
     if f.readout.any (g.ins.contains ·.2.1) then
@@ -1021,13 +1088,32 @@ def Prog.checkShape (p : Prog) (c : Cert)
     (has : Instr → Bool := fun x => p.instrs.any fun i => decide (i = x)) : Except Refusal Unit := do
   if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
   if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
+  if !c.streams.isEmpty then
+    let row := members ((p.rows.filter (!·.backward)).map (·.tensor))
+    if c.streams.any fun b => !row b.start || !b.block.all row then
+      throw "a stream requires width rows throughout the block"
 
-/-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
-    the class. -/
+/-- One iteration of every declared stream. Blocks are disjoint, with local
+    parameters scoped to their own block. The schedule and unprojected
+    loop sizes are trusted certificate data; `widthOnly` checks the rates. -/
+def streamCheck (c : Cert) : Except Refusal Unit := do
+  if !Stream.ports c then throw "a Fold port does not name its stream or a preceding update"
+  if !c.streams.isEmpty then
+    if !Dependence.wellFormed (c.ops.map (·.node c)) c.streams then
+      throw "overlapping or incomplete stream blocks"
+    let inside := members (c.streams.flatMap (·.block))
+    if c.ops.any fun g => g.loss && inside g.out then throw "loss inside a repeated block"
+    if c.streams.any fun b => inside b.start || b.block.getLast? != some b.output then
+      throw "a stream needs an external start and a terminal carry"
+    if !Stream.ordered c then throw "stream block order or closure disagrees with its inputs"
+
+/-- The init tape or its first refusal. For streams this tape represents one
+    iteration; only the exported forward slice has proved per-occurrence
+    semantics (`Stream.mark_eq`), not the carried state or the reverse pass. -/
 def compile (c : Cert) : Except Refusal Prog := do
   let width := widthDim c
   if let some why := widthOnly c (width.getD "") then throw why
-  if !c.streams.isEmpty then throw "a repeated block (stream)"
+  streamCheck c
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c

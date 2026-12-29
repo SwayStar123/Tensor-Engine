@@ -197,7 +197,7 @@ def _shapes(graph, op):
 
 
 def stream_lines(graph) -> list[str]:
-    """The repeated blocks (`stream` lines): start, output, local parameters, ops and actual repetition count."""
+    """Trusted certificate data for each repeated block: start, output, local parameters, ops and loop size."""
     return [f"stream {token(name)} {token(block.output.name)} "
             f"{';'.join(token(p) for p in sorted(local_sources(graph, block))) or '-'} "
             f"{';'.join(token(op.output.name) for op in block.ops)} "

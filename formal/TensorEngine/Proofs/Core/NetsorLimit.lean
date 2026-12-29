@@ -377,11 +377,12 @@ theorem Prog.findRow_false (p : Prog) (t : String) :
     init. -/
 theorem limitOps_marked {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass : Pass} {i : ℕ}
     (hi : (limitOps c pass)[i]? = some true) :
-    p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g, c.ops[i]? = some g ∧ p.marked pass g = true := by
+    p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g, c.ops[i]? = some g ∧ p.marked pass g = true ∧
+      (Stream.eligible c p pass).read g.out = true := by
   simp only [limitOps, Prog.limitOps, hc] at hi
   split_ifs at hi with hup
   · simp only [Bool.and_eq_true] at hup
-    simp only [List.getElem?_map, Option.map_eq_some_iff] at hi
+    simp only [List.getElem?_map, Option.map_eq_some_iff, Bool.and_eq_true] at hi
     exact ⟨hup.1, hup.2, hi⟩
   · simp [List.getElem?_replicate] at hi
 
@@ -390,7 +391,7 @@ theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (h
     p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun r => r.tensor == g.out && !r.backward) = some r ∧ r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧
       p.gSlot j = true ∧ p.atInit.scales j = true := by
-  obtain ⟨hU, hK, g, hg, hf⟩ := limitOps_marked hc hi
+  obtain ⟨hU, hK, g, hg, hf, -⟩ := limitOps_marked hc hi
   refine ⟨hU, hK, ?_⟩
   simp only [Prog.marked, Prog.markedTable, Prog.forwardMarks, Prog.findRow_false] at hf
   rcases hfind : p.atInit.rows.find? (fun r => r.tensor == g.out && !r.backward) with _ | r'
