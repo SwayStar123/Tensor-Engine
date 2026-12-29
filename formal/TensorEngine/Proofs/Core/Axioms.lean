@@ -18,6 +18,7 @@ import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorGrad
+import TensorEngine.Proofs.Core.NetsorStream
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
@@ -412,6 +413,18 @@ end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
+#print axioms compile_width
+#print axioms CompileSound.conditioned
+#print axioms compile_realized
+#print axioms Projection.rows_law
+#print axioms Projection.pack_law
+#print axioms limitOps_atInputs
+#print axioms Inputs.compile_factor
+#print axioms Inputs.compile_stationary
+#print axioms Inputs.Data.factor_leaf
+#print axioms Inputs.Data.param_leaf
+#print axioms CutScales.ofCert_eq_indexed
+#print axioms indexedVariables_eq
 #print axioms compile_wf
 #print axioms compile_good
 #print axioms nodes_inv
@@ -435,6 +448,13 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.ev_gain
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
+#print axioms Stream.address_eq
+#print axioms Stream.view_preserving
+#print axioms Stream.mark_eq
+#print axioms Stream.mark_gauge
+#print axioms Stream.mark_sound
+#print axioms FreshRow.gaussian
+#print axioms withLimit_forward
 #print axioms Prog.bwd_pivot
 #print axioms Prog.step1_gram_pos
 #print axioms Prog.gateOpen_of
@@ -445,6 +465,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.rateNondeg_of_single
 #print axioms Prog.rateOk_of_sign
 #print axioms Prog.pre1_lead
+#print axioms Prog.Env.cot_cv
 #print axioms Prog.HomGrad.cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear
@@ -475,6 +496,15 @@ namespace TensorEngine.Core.Netsor
 #print axioms gaugeGain_bwdClass
 #print axioms ruleGrad_linear
 #print axioms bwdOk_chain
+#print axioms RuleGraph.extend
+#print axioms TieContext.valid_eq
+#print axioms TieContext.alignments_eq
+#print axioms preparedInfo_eq
+#print axioms MoveScan.check_eq
+#print axioms Prog.tie_eq_indexed
+#print axioms Expr.keySet_gauss
+#print axioms CotScan.batch_eq
+#print axioms Prog.cotTable_eq_indexed
 #print axioms tie_sound
 #print axioms Tie.live
 #print axioms readsFrom_sound

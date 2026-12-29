@@ -475,12 +475,6 @@ def drawn(p: Param) -> bool:
     return p.init_law in (None, "normal")
 
 
-def limit_square(p: Param) -> bool:
-    """Whether the certificate checker may read ``p``'s init forward row through the master theorem: one ungrouped square
-    matrix (its fan-in and fan-out one and the same dim)."""
-    return len(p.in_dims) == 1 and p.in_dims == p.out_dims and not p.group_dims
-
-
 def memoized_state() -> dict | None:
     """The enclosing `memoized`'s state (its ``init``: a zero set the rules read without an argument), or None."""
     return _memo.get()

@@ -770,9 +770,15 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "Every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
-    "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
-    "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
+    "Every draw read by the compiled init program is i.i.d. Gaussian. Every compiled parameter, including "
+    "each deterministic gain, has a nonzero base constant κ. Zero-law biases start at zero by a separate "
+    "mask, not by setting κ to zero. These conditions apply to the whole program (including the projected "
+    "input column and readout), not just the marked rows. The square-program limit concerns complete feature rows at "
+    "multiples of the checked common base, with one example and one position. It does not cover unequal "
+    "total widths or uniform or orthogonal initialization. Condition on "
+    "the data and fixed features, independent of these draws. The guarantee is per example, on the event that "
+    "each projected feature is nonzero (a fixed ReLU can vanish with positive probability). Its width-independent "
+    "norm, one for a lookup, enters the layer's base constant. The "
     "certificate checker then reads through the master theorem the init forward rows and output gradients the "
     "program's class allows (`Netsor.limitOps`; an output gradient where its row tie holds, `gradNode_route_sound`).",
     whole=True,

@@ -216,42 +216,6 @@ theorem Prog.ev_mom (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Id
     p.ev z μ W (.mom b) i = (∑ j, p.ev z μ W e j) / n :=
   (p.tape z μ.dOut).mom_at μ W (p.stage_mom μ hg.fwd hb rfl) (Prog.lower_below_gStage p μ hbe)
 
-theorem find_rows (l : List (String × Expr)) (b : Bool) (t : String) :
-    (l.map fun (u, e) => Row.mk u b e).find? (fun r => r.tensor == t && r.backward == b) =
-      (l.lookup t).map fun e => Row.mk t b e := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    obtain ⟨u, e⟩ := a
-    by_cases hu : t = u
-    · subst hu
-      simp
-    · have h1 : (u == t) = false := by simpa using Ne.symm hu
-      have h2 : (t == u) = false := by simpa using hu
-      simp [List.lookup, h1, h2, ih]
-
-theorem find_rows_ne (l : List (String × Expr)) {b b' : Bool} (hb : b ≠ b') (t : String) :
-    (l.map fun (u, e) => Row.mk u b e).find? (fun r => r.tensor == t && r.backward == b') = none := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    obtain ⟨u, e⟩ := a
-    simp [hb, ih]
-
-theorem any_rows (l : List (String × Expr)) (b : Bool) (t : String) :
-    ((l.map fun (u, e) => Row.mk u b e).any fun r => r.tensor == t && r.backward == b) = (l.lookup t).isSome := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    obtain ⟨u, e⟩ := a
-    by_cases hu : t = u
-    · subst hu
-      simp
-    · have h1 : (u == t) = false := by simpa using Ne.symm hu
-      have h2 : (t == u) = false := by simpa using hu
-      simp [List.lookup, h1, h2, ih]
-
-
 theorem Prog.ev_add (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
     p.ev z μ W (.add a b) i = p.ev z μ W a i + p.ev z μ W b i := rfl
 
@@ -307,19 +271,19 @@ def ZeroBias (c : Cert) (p : Prog) (D : String) (g g₀ : GOp) : Prop :=
     Protocol.str g.fields "law" "-" = "zero" ∧ g.factor = none ∧
     (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q)
 
-/-- Op `g` is a plain forward op: no stream, mapped, split or unit op and no stopped gradient. -/
+/-- Op `g` is a forward op: no mapped, split or unit op and no stopped gradient. -/
 def Guarded (g : GOp) : Prop :=
-  g.stream = none ∧ g.mapped = false ∧ g.split = false ∧ g.unit = false ∧ ∀ b ∈ g.sends, b = true
+  g.mapped = false ∧ g.split = false ∧ g.unit = false ∧ ∀ b ∈ g.sends, b = true
 
 /-! ### What `compile` checks -/
 
 theorem Expr.within_below {gb vb : Nat} {sd : Bool} : ∀ {e : Expr}, e.within gb vb sd = true → e.Below gb vb sd
-  | .g _, h | .mom _, h | .v _, h => by simpa [Expr.within, Expr.Below] using h
+  | .g _, h | .mom _, h | .v _, h => by simpa [Expr.within, Expr.fold, Expr.Below] using h
   | .c _, _ | .lit _, _ => trivial
   | .seed, h => h
   | .act _ e, h | .map _ e, h => Expr.within_below (e := e) h
   | .vjp _ a b, h | .add a b, h | .mul a b, h => by
-    simp only [Expr.within, Bool.and_eq_true] at h
+    simp only [Expr.within, Expr.fold, Bool.and_eq_true] at h
     exact ⟨Expr.within_below h.1, Expr.within_below h.2⟩
 
 /-- `Prog.wf` decides `Prog.Wf`. -/
@@ -336,50 +300,94 @@ theorem Prog.wf_sound {p : Prog} (h : p.wf = true) : p.Wf := by
   · exact h
 
 theorem Prog.checkShape_ok {p : Prog} {c : Cert} {u : Unit} (h : p.checkShape c = .ok u) :
-    (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true := by
+    (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ Packing.fault c = none := by
   unfold Prog.checkShape at h
   simp only [bind, Except.bind, pure, Except.pure] at h
   split at h <;> try contradiction
   rename_i hsd
   split at h <;> try contradiction
   rename_i hst
-  exact ⟨fun hp => by simpa [hp] using hsd, by simpa using hst⟩
+  split at h <;> try contradiction
+  rename_i hfan
+  exact ⟨fun hp => by simpa [hp] using hsd, by simpa using hst, Option.eq_none_iff_forall_ne_some.mpr hfan⟩
 
-/-- What a compiled program passed: the initial checks and loss law, well-formedness, its own check (the passes read
-    back from it alone give its rows, readout and base constant) and its shape checks. -/
+/-- What a compiled program passed: the initial checks, constant starts and loss law, well-formedness, its own
+    check (the passes read back from it alone give its rows, readout and base constant) and its shape checks. -/
 theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ (∃ x, lossLaw c = .ok x) ∧
-      (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ ∃ D f bw, widthDim c = some D ∧
-      passes (Entries.lookup p) c D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
+      (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ (inputCut c).separate p = true ∧
+      widthOnly c ((widthAxis c).getD "") = none ∧ (∀ g ∈ c.ops, representedFactor g = true) ∧
+      (inputCut c).free = none ∧ Packing.fault c = none ∧
+      c.ops.findSome? constantFault = none ∧ lateRead c = none ∧ domainFault c = none ∧
+      ∃ D f bw, widthAxis (inputCut c).body = some D ∧
+      passes (Entries.lookup p) (inputCut c).body D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc
-  simp only [bind, Except.bind, pure, Except.pure] at hc
-  split at hc <;> try contradiction
-  split at hc <;> try contradiction
-  rename_i hnd
-  split at hc <;> try contradiction
-  rename_i hsh
-  split at hc <;> try contradiction
-  rename_i x hl
+  cases hsize : widthOnly c ((widthAxis c).getD "")
+  case some why => simp [hsize, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [hsize] at hc
+  cases hs : streamCheck c
+  case error e => simp [hs, bind, Except.bind] at hc
+  simp only [hs, bind, Except.bind, pure, Except.pure] at hc
+  by_cases hnd : (c.ops.map (·.out)).Nodup
+  case neg => simp [hnd, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [hnd, decide_true, Bool.not_true, Bool.false_eq_true, ite_false] at hc
+  cases hsh : sharedParam c
+  case true => simp [hsh, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [hsh, Bool.false_eq_true, ite_false] at hc
+  cases hconst : c.ops.findSome? constantFault
+  case some why => simp [hconst, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [hconst] at hc
+  cases hl : lossLaw c
+  case error e => simp [hl] at hc
+  rename_i x
+  simp only [hl] at hc
+  cases ho : lateRead c
+  case some out => simp [ho, throw, throwThe, MonadExceptOf.throw] at hc
+  cases hb : c.ops.find? (!representedFactor ·)
+  case some g => simp [ho, hb, throw, throwThe, MonadExceptOf.throw] at hc
+  have hbase : ∀ g ∈ c.ops, representedFactor g = true := by
+    intro g hg
+    simpa using List.find?_eq_none.mp hb g hg
+  cases hpin : (inputCut c).free
+  case some g =>
+    simp only [ho, hb, hpin] at hc
+    repeat first | contradiction | split at hc
+  simp only [ho, hb, hpin, Intern.contains_eq] at hc
   split at hc <;> try contradiction
   rename_i D hD
   split at hc <;> try contradiction
   split at hc <;> try contradiction
+  split at hc <;> try contradiction
+  rename_i hsep
   split at hc <;> try contradiction
   rename_i hck
   split at hc <;> try contradiction
   rename_i hwf
   split at hc <;> try contradiction
   rename_i hcs
+  split at hc <;> try contradiction
+  rename_i hdomains
   cases hc
-  obtain ⟨hsd, hst⟩ := Prog.checkShape_ok hcs
-  refine ⟨by simpa using hwf, by simpa using hnd, by simpa using hsh, ⟨x, hl⟩, hsd, hst, D, ?_⟩
+  obtain ⟨hsd, hst, hpack⟩ := Prog.checkShape_ok hcs
+  refine ⟨by simpa using hwf, hnd, rfl, ⟨x, rfl⟩, hsd, hst, by simpa using hsep, rfl, hbase, rfl, hpack, rfl, rfl,
+    Option.eq_none_iff_forall_ne_some.mpr hdomains, D, ?_⟩
+  erw [Intern.verify_eq] at hck
   unfold checks at hck
   split at hck
   · rename_i f bw hp
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq] at hck
     exact ⟨f, bw, hD, hp, hck.1, hck.2⟩
   · simp at hck
+
+/-- Each deterministic constant in a compiled certificate has a known, nonzero start per unit scale. -/
+theorem compile_const_nonzero {c : Cert} {p : Prog} (hc : compile c = .ok p)
+    {g : GOp} (hg : g ∈ c.ops) (hlaw : Protocol.str g.fields "law" "-" = "const") :
+    ∃ r, parseRat (Protocol.str g.fields "constStart" "-") = some r ∧ r ≠ 0 := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hconst, _⟩ := compile_spec hc
+  have h := List.findSome?_eq_none_iff.mp hconst g hg
+  cases hv : parseRat (Protocol.str g.fields "constStart" "-") <;> simp [constantFault, hlaw, hv] at h ⊢
+  exact h
 
 theorem compile_wf {c : Cert} {p : Prog} (hc : compile c = .ok p) : p.Wf :=
   Prog.wf_sound (compile_spec hc).1

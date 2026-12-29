@@ -159,15 +159,17 @@ lemma exp_gate_eq_zero_iff {k : ℕ} (hk : k < 2) (u : Row k) (θ θ' : Row 1) :
 
 /-- The hypotheses of `dyck_feedback_rate` hold at the usage, whose gate has no polynomial θ-jet on the whole scalar
 space: the program is admissible, its jets are local, its scalar is the mean square of the first row coordinate, the
-gate depends on it, and every gate is inactive or active. Every Dyck region of radius at least one is nonempty. -/
+gate depends on it, and every gate is inactive or active. Every Dyck region of radius at least one contains the
+constant profile of every positive width. -/
 theorem exp_usage_witness : Admissible expUsage 2 ∧ (∀ ℓ : Fin 1, expUsage.skeleton.time ℓ ≤ 2) ∧
     (∀ R : ℝ, LocalJets expUsage 2 R ∧ MapsCont expUsage 2 R ∧ Dich expUsage 2 R) ∧
-    (∀ R : ℝ, 1 ≤ R → ∃ n, n ∈ DyckRegion expUsage 2 R) ∧
+    (∀ R : ℝ, 1 ≤ R → ∀ (w : ℕ) (hw : 0 < w), (⟨fun _ => w, fun _ => hw⟩ : PosProfile Bool) ∈
+      DyckRegion expUsage 2 R) ∧
     (∃ (u θ θ' : Row 1), expUsage.skeleton.gate 1 u θ ≠ expUsage.skeleton.gate 1 u θ') ∧
     ¬ PolyJet Set.univ (expUsage.skeleton.gate 1) :=
   ⟨exp_admissible, fun _ => Nat.le_succ 1, fun _ => ⟨exp_localJets, exp_mapsCont,
     dich_of_zero_iff fun _ hk u θ θ' => exp_gate_eq_zero_iff hk u θ θ'⟩,
-    fun R hR => ⟨_, unit_mem_dyckRegion expUsage (WithTop.coe_le_coe.2 hR)⟩,
+    fun _ hR w hw => const_mem_dyckRegion expUsage (WithTop.coe_le_coe.2 hR) w hw,
     ⟨fun _ => 1, fun _ => 0, fun _ => 1, by
       rw [exp_gate_one, exp_gate_one]
       intro h
