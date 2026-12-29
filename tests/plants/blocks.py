@@ -107,6 +107,7 @@ def _view(count):
     x.layout = ("batch", 2, d)
     op = g.reshape(x, (h, h), "view").producer
     op.attrs["physical_identity"] = True
+    op.output.layout = op.output.placement = ("batch", 2, ("mul", h, h))
     ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
     return of(op).run(op, [torch.ones(1, 2, count)], None, ctx)
 

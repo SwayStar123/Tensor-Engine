@@ -1099,6 +1099,8 @@ def test_a_physical_identity_validates_the_new_factorization():
     for dims, valid in (((p, q), True), ((p,), False)):
         op = g.reshape(x, dims, f"view{len(g.ops)}").producer
         op.attrs["physical_identity"] = True
+        if valid:
+            op.output.layout = op.output.placement = ("batch", 2, ("mul", p, q))
         assert index_maps._pull_seed(op, 0, True, False) is valid
         for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
             with context:
@@ -1417,3 +1419,73 @@ def test_a_separated_identity_followed_by_softmax_has_no_broadcast_lower():
     seed = torch.arange(value.numel(), dtype=value.dtype).reshape_as(value)
     grad, = torch.autograd.grad(value, model.params[model.key("W", 0)], seed)
     assert not grad.any() and solve._sweep_reads(g)[0][a].unknown
+
+
+def test_identity_cannot_turn_two_storage_axes_into_different_factors():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d, p, j, k = (g.dim(a, base_size=b) for a, b in (("d", 2), ("p", 6), ("j", 3), ("k", 4)))
+    x = g.input("x", (d, p), encoding="dense")
+    x.layout = ("batch", 1, d, p)
+    v = g.reshape(x, (j, k), "view")
+    v.producer.attrs["physical_identity"] = True
+    v.layout = v.placement = ("batch", 1, j, k)
+    actual = g.reshape(x, (j, k), "reshape")
+    part = g.slice(actual, (d, k), "part", select={0: (0, 2 / 3)})
+    data = torch.arange(12.).reshape(1, 1, 2, 6).requires_grad_()
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            assert not index_maps._pull_seed(v.producer, 0, True, False)
+            with pytest.raises(ValueError, match="feature volume"):
+                primitives.of(v.producer).run(v.producer, [data], None, ctx)
+            moved = primitives.of(actual.producer).run(actual.producer, [data], None, ctx)
+            out = primitives.of(part.producer).run(part.producer, [moved], None, ctx)
+            grad, = torch.autograd.grad(out[0, 0, 1, 0], data)
+            assert grad.nonzero().tolist() == [[0, 0, 0, 4]]
+
+
+def test_a_physically_reordered_identity_does_not_inherit_logical_strides():
+    from tensor_engine import Graph, primitives
+    from tensor_engine.primitives.base import SUBGAUSSIAN, Tail
+
+    g = Graph()
+    d, p, q = (g.dim(k, base_size=2) for k in ("d", "p", "q"))
+    x = g.input("x", (d, p, q), encoding="dense")
+    x.layout = x.placement = ("batch", 2, p, d, q)
+    v = g.reshape(x, (d, q, p), "view")
+    v.producer.attrs["physical_identity"] = True
+    v.layout = v.placement = ("batch", 2, d, q, p)
+    op = v.producer
+    data = torch.arange(16.).reshape(1, 2, 2, 2, 2).requires_grad_()
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            rule = primitives.of(op)
+            out = rule.run(op, [data], None, ctx)
+            grad, = torch.autograd.grad(out[0, 0, 0, 1, 0], data)
+            assert grad.nonzero().tolist() == [[0, 0, 0, 1, 0]]
+            assert not rule.axis_links(op) and rule.local_along(op, d, 0) is None
+            assert rule.entry_tail(op, [Tail(SUBGAUSSIAN, frozenset({d}))]) is None
+
+
+def test_the_unplaced_input_batch_is_canonical_not_an_arbitrary_extent():
+    from tensor_engine import Graph, primitives
+    from tensor_engine.errors import UnlinkedAxes
+
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    op = g.reshape(x, (d,), "view").producer
+    data = torch.arange(24.).reshape(2, 3, 4)
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    op.attrs["physical_shape"] = ("batch", "infer", d)
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            for axis in (0, -3):
+                op.attrs["source_batch_axis"] = axis
+                torch.testing.assert_close(primitives.of(op).run(op, [data], None, ctx), data)
+            op.attrs["source_batch_axis"] = 1
+            with pytest.raises(UnlinkedAxes, match="batch"):
+                primitives.of(op).run(op, [data], None, ctx)

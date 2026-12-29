@@ -9441,8 +9441,10 @@ class _Builder:
         scores = self.g.contract(*sequences, over=a.axes[1].dim, name=n.name, keys=ONE, queries=ONE)
         if IN_BATCH_SCORES not in self.g.stated:
             self.g.stated.append(IN_BATCH_SCORES)
-        rows = self.g.reshape(scores, (), n.name + "_rows")
-        rows.producer.attrs.update(physical_shape=("batch", "infer"), source_batch_axis=1)
+        # These are (1, B, B) scores. Remove the singleton, not a
+        # reshape pretending its query coordinate was the original batch.
+        rows = self.g.slice(scores, (), n.name + "_rows", position_index=(0, 0))
+        rows.layout = ("batch", "infer")
         self.traced.layout_nodes[scores.name] = n.name          # the node's entries, before the rows' reshape
         return Value(rows, [Axis("batch"), Axis("pos", keys=True)])
 

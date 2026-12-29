@@ -139,8 +139,10 @@ def _selection(op, *, executing=False):
     layouts = (x.physical_layout, term.placement(x))
     if "batch" in attrs.get("physical_shape", ()):
         axis = attrs.get("source_batch_axis")
+        # No recorded roles: the canonical input is (batch, position, *features).
+        frames = [layout for layout in layouts if layout is not None] or [("batch", None, *x.dims)]
         if type(axis) is not int or any(not -len(layout) <= axis < len(layout) or layout[axis] != "batch"
-                                        for layout in layouts if layout is not None):
+                                        for layout in frames):
             raise UnlinkedAxes(f"{op.output.name}: the reshape must read its declared batch coordinate")
     if "position_index" in attrs:
         for rank in {len(layout) for layout in layouts if layout is not None} or {
@@ -204,18 +206,24 @@ def _intervals(op, items):
 
 
 def _channel_block(op):
-    """The identity kernel cannot move feature digits past a position.
-    Only a single contiguous run can be factored as one packed channel."""
+    """A refactoring identity acts on one physical channel, with digits
+    in storage order. Separate axes need a real reshape, not a packed view."""
     x, = op.inputs
     if not op.attrs.get("physical_identity") or x.dims == op.output.dims:
         return True
+    if term.placement(x) is None:
+        return False
+    channel = None
     for t in (x, op.output):
         for layout in (t.physical_layout, term.placement(t)):
             if layout is None:
                 continue
-            channels = [k for k, item in enumerate(layout) if any(d in t.dims for d in factors(item))]
-            if not channels or channels[-1] - channels[0] + 1 != len(channels):
+            axes = [i for i, a in enumerate(layout) if holds_features(a)]
+            if len(axes) != 1 or factors(layout[axes[0]]) != t.dims:
                 return False
+            if channel is not None and channel != (len(layout), axes[0]):
+                return False
+            channel = len(layout), axes[0]
     return True
 
 
@@ -521,11 +529,15 @@ def _view_value(op, value, ctx):
     if x.dims != op.output.dims:
         before = math.prod(ctx.size(d) for d in x.dims)
         after = math.prod(ctx.size(d) for d in op.output.dims)
-        layout = term.placement(x)
-        actual = None if layout is None else math.prod(
-            n for axis, n in zip(layout, value.shape, strict=True) if any(d in x.dims for d in factors(axis)))
-        if before != after or actual is not None and actual != before:
-            raise ValueError(f"{op.output.name}: feature volume {before} (executed {actual}) cannot become {after}")
+        # The unchanged tensor has to realize each storage axis, not
+        # only the product of all channel extents.
+        matches = all(
+            len(layout) == value.ndim and all(
+                value.shape[i] == math.prod(ctx.size(d) for d in factors(axis))
+                for i, axis in enumerate(layout) if holds_features(axis))
+            for t in (x, op.output) for layout in (t.physical_layout, term.placement(t)) if layout is not None)
+        if before != after or not matches:
+            raise ValueError(f"{op.output.name}: feature volume {before} cannot become {after} on storage {value.shape}")
     return value
 
 
