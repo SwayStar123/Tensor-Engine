@@ -106,7 +106,6 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensor, nondegenerate_read, propagation_start,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
-from .bitmask import Registry
 from .checks import Fired, Passed, Record
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
                      DerivationError, EngineBug, ScaleTooComplex)
@@ -10196,20 +10195,29 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
 
 
 def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str]:
-    """Carry the set of upstream bounds along each edge once. Each floored divisor warns all its upstream readers,
-    in graph order, even where their paths merge and split."""
-    sites = Registry()
-    reached, eps = {}, {name: [] for name in names}
+    """Each floored divisor warns its upstream readers, once, in graph order. Share sparse downstream sets
+    on common paths; no reader sets or per-reader walks on graphs without reachable floors."""
+    reached = set(names)
+    floors = {}
     for op in graph.ops:
-        mask = 0
-        for t in op.inputs:
-            mask |= reached.get(t, 0)
-        if mask and primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
-            for name in sites.members(mask):
-                eps[name].append(op.output.name)
-        if op.output.name in names:
-            mask |= 1 << sites.bit(op.output.name)
-        reached[op.output] = mask
+        if any(t.name in reached for t in op.inputs):
+            reached.add(op.output.name)
+            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
+                floors[op.output.name] = len(floors)
+    eps = {name: [] for name in names}
+    pending = {}
+    for op in reversed(graph.ops):
+        name = op.output.name
+        downstream = pending.pop(name, frozenset())
+        if name in names:
+            eps[name] = sorted(downstream, key=floors.__getitem__)
+        if name in floors:
+            downstream = downstream | {name}
+        if downstream:
+            for t in op.inputs:
+                if t.name in reached:
+                    other = pending.get(t.name)
+                    pending[t.name] = downstream if other is None or other is downstream else other | downstream
     return {name: (f"; the floored divisors of {', '.join(ops)} downstream read their eps crossovers "
                    f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
                    "ends earlier") if ops else "" for name, ops in eps.items()}
