@@ -358,7 +358,9 @@ def _reshape(op):
         return _view(op)
     if {"order", "physical_shape", "physical_index"} & attrs.keys():
         return _physical(op, term.placement(x))
-    selected = attrs["select"] if "select" in attrs else {}
+    # The frontend records the same feature intervals on multi-position
+    # layouts, even where the executor cannot yet run that slice.
+    selected = attrs.get("select", attrs.get("feature_select", {}))
     pairwise = "position_index" in attrs and laid_out_pairwise(x)
     lead = term.leading(x, pairwise)
     axis, index = position_pick(attrs) or (None, None)

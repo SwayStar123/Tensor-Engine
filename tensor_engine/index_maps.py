@@ -1120,6 +1120,26 @@ def _pull_seed(op: Op, slot: int, dense: bool, cut: bool) -> bool:
     return wire is not None and ask(f"{wire} {slot} {int(dense)} {int(cut)}") == "1"
 
 
+def _row_use(op, declaration, m, i):
+    """The row relation and any feature restrictions. For a presumed covering
+    movement consult the actual coordinate term, not its coarse window map."""
+    if m.moves:
+        from .defn import reads, term
+        from .primitives import of
+        from .primitives.base import term_for
+        definition = term_for(of(op), op)
+        if definition is None:
+            return False, False
+        # A crop can leave every position intact. Do not treat any radix
+        # change (or a view with no recorded coordinates) as a crop.
+        for t in term.walk(definition.out):
+            if isinstance(t, term.Move) and not (t.recorded and isinstance(t.ix, term.Aff)):
+                return False, False
+        declaration = reads.reads(op, definition).index_map
+        m = declaration.inputs[i]
+    return declaration.rows == 1 and m.kind == m.keys == "identity" and not m.unsure, bool(m.features)
+
+
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True,
               promoted=None) -> tuple[dict, dict]:
     from .primitives import of
@@ -1128,6 +1148,7 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
     # A declared cotangent law is not a free seed. Neither are the rows
     # upstream of a selection or position mixing, even for an unspecified loss.
     restricted = {t for t in graph.loss_inputs if graph.objectives[t].law is not None}
+    cropped = set()
     track = core.available() and any(d.mask is not None for d in declarations.values())
     if track:
         rows, uses = _flows(graph, declarations, spans, varied)
@@ -1171,15 +1192,19 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         for i, x in enumerate(op.inputs):
             if maps[i].detached or (id(op), i) in cut:
                 continue
-            m = maps[i]
-            point = declarations[y].rows == 1 and m.kind == m.keys == "identity"
-            # Ask if a full seed *would* cross this view. Only a physical
-            # seed really present at y can supply a new physical seed at x.
-            check = y in dense or (promoted is not None and not point and not out.unread)
-            bijection = _pull_seed(op, i, check, False)
-            if promoted is not None and not out.unread and (
-                    y in restricted or not (point or m.moves and m.covers or bijection)):
-                restricted.add(x)
+            # A physical regroup may pack a position into features; no free
+            # row premise through such a regroup followed by a feature cut.
+            consider = promoted is not None and not out.unread and y not in restricted
+            bijection = _pull_seed(op, i, y in dense or (consider and y not in cropped), False)
+            if promoted is not None and not out.unread:
+                if y in restricted:
+                    restricted.add(x)
+                elif not bijection or y in cropped:
+                    point, selected = _row_use(op, declarations[y], maps[i], i)
+                    if not point:
+                        restricted.add(x)
+                    elif selected or y in cropped:
+                        cropped.add(x)
             if y in dense and bijection:
                 dense.add(x)
                 present, recorded = _seed(_grid_floor(x), at)

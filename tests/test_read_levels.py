@@ -637,7 +637,7 @@ def test_a_growing_broadcast_does_not_size_eps_from_one_summand():
                 torch.testing.assert_close(grad, inputs["x"][0, 0].expand_as(grad))
 
 
-def test_opposing_position_parts_do_not_certify_the_broadcast_sum():
+def test_opposing_position_parts_require_a_generic_cotangent():
     """Both parts read the shared projection, but they can cancel in the adjoint."""
     from tensor_engine import Graph, Mono
     from tensor_engine.objectives import Objective
@@ -665,12 +665,16 @@ def test_opposing_position_parts_do_not_certify_the_broadcast_sum():
                     gate.producer.attrs.update(physical_shape=shape, source_batch_axis=0)
                     gate.layout = shape
             z = g.mul(gate, a, "z") if reverse else g.mul(a, gate, "z")
-            g.loss(z, Objective("value", "sum", "mean", "mean"))
+            g.loss(z, Objective(None, "sum", "mean", "mean"))
             model, inputs = liveness.executed(g, {"n": 5, "f": 3, "joined": 10}, seq=2, batch=1)
             (out,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
-            grad, = torch.autograd.grad(out.sum(-1).mean(), model.params[model.key("W", 0)])
+            weight = model.params[model.key("W", 0)]
+            grad, = torch.autograd.grad(out.sum(-1).mean(), weight, retain_graph=True)
             assert torch.equal(grad, torch.full_like(grad, (1 + sign) / 2))
-            assert position_reads(g)[0][a].unknown and solve._sweep_reads(g)[0][a].unknown
+            seed = torch.arange(1, 5, dtype=out.dtype)
+            generic, = torch.autograd.grad((out.sum(-1) * seed).mean(), weight)
+            assert generic.all() and solve._sweep_reads(g)[0][a].some
+            assert position_reads(g)[0][a].unknown
 
 
 def test_a_zero_extent_anywhere_in_the_grid_withholds_a_broadcast_read():
@@ -713,9 +717,9 @@ def test_fixed_grid_sums_are_conditional_and_local_to_their_loss():
             u, v = [g.slice(z, (n,), k, position_index=(1, slice(i, i + 1))) for i, k in enumerate(("u", "v"))]
             z = g.add(u, g.scale(v, Mono(), "other", base_factor=sign), "sum")
         objective = Objective("value", "sum", "mean", "mean")
-        free = form in ("plain", "independent")
+        free = form in ("plain", "independent") or (form == "table" and sign > 0)
         # A free seed at a signed difference does not free the two input rows.
-        g.loss(z, Objective(None, "sum", "mean", "mean") if free or form == "slice" else objective)
+        g.loss(z, objective if form == "declared" else Objective(None, "sum", "mean", "mean"))
         if form == "independent":
             w = g.input("independent", n, encoding="dense")
             w.layout = ("batch", 1, n)
@@ -768,8 +772,8 @@ def test_a_full_loss_seed_does_not_hide_the_other_loss_partition():
         assert not grad.any() and position_reads(g)[0][a].unknown and solve._sweep_reads(g)[0][a].unknown
 
 
-def test_a_contracted_key_does_not_remove_opposing_queries():
-    """Two opposite queries survive consumption of every key, so their sum cannot support W."""
+def test_a_contracted_key_does_not_identify_query_cotangents():
+    """Each key is consumed, but opposing queries still admit distinct cotangents."""
     from tensor_engine import Graph, Mono, Objective
 
     g = Graph()
@@ -782,11 +786,15 @@ def test_a_contracted_key_does_not_remove_opposing_queries():
     q = g.concat([y, g.scale(y, Mono(), "opp", base_factor=-1)], (f,), "joined", along="positions", physical_axis=1)
     gate = g.attend(g.contract(q, k, f, "weights"), v, "gate")
     gate.layout = ("batch", 4, n)
-    g.loss(g.mul(gate, a, "z"), Objective("value", "sum", "mean", "mean"))
+    g.loss(g.mul(gate, a, "z"), Objective(None, "sum", "mean", "mean"))
     model, inputs = liveness.executed(g, {"n": 5, "f": 3}, seq=2, batch=1)
     (out,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
-    grad, = torch.autograd.grad(out.sum(), model.params[model.key("W", 0)])
-    assert not grad.any() and position_reads(g)[0][a].unknown and solve._sweep_reads(g)[0][a].unknown
+    weight = model.params[model.key("W", 0)]
+    grad, = torch.autograd.grad(out.sum(-1).mean(), weight, retain_graph=True)
+    seed = torch.arange(1, 5, dtype=out.dtype)
+    generic, = torch.autograd.grad((out.sum(-1) * seed).mean(), weight)
+    assert not grad.any() and position_reads(g)[0][a].unknown
+    assert generic.all() and solve._sweep_reads(g)[0][a].some
 
 
 def test_conditional_grid_threshold_includes_the_second_spatial_axis():
@@ -821,3 +829,35 @@ def test_a_kernel_window_with_its_own_labels_uses_the_ordinary_transfer():
     g.loss(z)
     ordinary, = index_maps.pulled(g, z.producer, index_maps.ALL)
     assert ordinary.some and position_reads(g)[0][x] == solve._sweep_reads(g)[0][x] == ordinary
+
+
+def test_a_position_cut_can_be_hidden_by_a_feature_regroup():
+    """Neither an unrecorded cut nor a fold followed by a cut transfers a generic seed."""
+    from fractions import Fraction
+    from tensor_engine import Graph, Objective, Mono
+
+    for form in ("fold", "unrecorded", "feature"):
+        g = Graph()
+        f, n, j = (g.dim(k, base_size=b) for k, b in (("f", 3), ("n", 5), ("j", 10)))
+        x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
+        x.layout, y.layout = ("batch", 1, f), ("batch", 2, n)
+        a = g.linear(x, n, "W")
+        z = g.add(y, a, "z")
+        if form == "fold":
+            h = g.reshape(z, (j,), "h")
+            h.producer.attrs.update(physical_shape=("batch", 1, j), source_batch_axis=0)
+            h.layout = ("batch", 1, j)
+            u, v = [g.slice(h, (n,), key, select={0: (Fraction(i, 2), Fraction(i + 1, 2))})
+                    for i, key in enumerate(("u", "v"))]
+            out = g.add(u, g.scale(v, Mono(), "neg", base_factor=-1), "diff")
+        else:
+            out = g.slice(z, (g.dim("small", base_size=2),), "cut")
+            if form == "feature":
+                out.producer.attrs["feature_select"] = {0: (Fraction(0), Fraction(2, 5))}
+        g.loss(out, Objective(None, "sum", "mean", "mean"))
+        assert solve._sweep_reads(g)[0][a].some == (form == "feature")
+        if form == "fold":
+            model, inputs = liveness.executed(g, {"n": 5, "f": 3, "j": 10}, seq=2, batch=1)
+            (result,), _ = model(None, inputs=inputs)
+            grad, = torch.autograd.grad(result, model.params[model.key("W", 0)], torch.randn_like(result))
+            assert not grad.any()
