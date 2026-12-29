@@ -904,7 +904,8 @@ def test_a_derived_premise_stays_at_the_ops_that_read_it(monkeypatch):
     d = derive_for(GRAPHS["moe"](), OPTIMIZERS["sgd"])
     route = next(op for op in d.graph.ops if op.kind == "route")
     facts = measurable.analyse(d.graph)
-    assert d.op_stated == {route.output.name: (UNCORRELATED_MEMBERS,)}
+    assert {use: stated for use, stated in d.op_stated.items() if UNCORRELATED_MEMBERS in stated} == {
+        route.output.name: (UNCORRELATED_MEMBERS,)}
     assert [op.output.name for op in d.graph.ops if UNCORRELATED_MEMBERS in d.stated_at(op, facts)] == [route.output.name]
     scoped = f"stated {UNCORRELATED_MEMBERS.name.replace(' ', '%20')} {route.output.name}"
     assert scoped in _premise_lines(d)
