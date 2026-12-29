@@ -235,7 +235,7 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
 /-- `gradRows`, where every lookup-led average its ops read from both sides passes `ledFault`. -/
 def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
   let d ← gradRows c rs ss w p
-  if let some why := ledFault c ss d.ops then throw why
+  if let some why := ledFault c rs ss d.ops then throw why
   pure d
 
 /-- The (claim, premise) pairs step claims `claims` rest on at parameter `p`'s uses, each stated for the use or for

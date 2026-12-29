@@ -1913,6 +1913,22 @@ def test_a_fixed_id_space_attains_the_average_even_over_growing_keys():
 
 
 @needs_core
+@pytest.mark.parametrize("fault", ["support", "axis"])
+def test_a_growing_average_needs_fixed_ids_on_the_key_axis(fault):
+    """Neither an unchanged collision field nor an unchanged map role suffices."""
+    e = next(e for e in _attention_steps() if "axis seq" in e.text.splitlines())
+    lines = e.text.splitlines()
+    if fault == "support":
+        lines = _with_fields(lines, "embed", insizes="seq:1")
+    else:
+        # Keep the feature layout, but remove the position label from the value map.
+        lines = [line.replace("%20p%20", "%20k%20", 1) if " out=W_v " in line else line for line in lines]
+    assert lines != e.text.splitlines()
+    report, = certificate.check([certificate.rebound(e, lines)])
+    assert "divisor rests on attained divisors at attn, not stated" in report.steps["grad", "W_q"], report.steps
+
+
+@needs_core
 def test_an_average_read_coherent_is_credited_by_its_claim():
     """`claims.COHERENT_SUM`: attention_block's attend average, read coherent on `coherent averages`, credits the rows
     reading it, so its second solve certifies W_o's exponents and step."""
@@ -1989,34 +2005,87 @@ def _deep_report():
     return certificate.check([_deep_steps()])[0]
 
 
+@cache
+def _pinned_stream():
+    """Only F caps are listed. All parameters are frozen with given scale 1, all forward
+    coordinates are 0, and both residual factors are 1/L. No lex step checks the recipe."""
+    e = _deep_steps()
+    assert "axis depth" in e.text.splitlines()
+    keep = {i: v for i, v in enumerate(e.variables) if v.kind in ("F", "sigma")}
+    slots = {i: k for k, i in enumerate(keep)}
+    variables = list(keep.values())
+    pins = {k: Fraction(0) for k, v in enumerate(variables) if v.kind == "sigma"}
+    lines = []
+    for line in e.text.splitlines():
+        if line.startswith("op "):
+            scale = "depth:-1" if " stream=stream " in line else "1"
+            lines.append(line.replace(" tr=1 ", " tr=0 ").replace(" factor=free ", f" factor={scale} "))
+        elif line.startswith(("stream ", "axis ", "assume ", "xf ", "stated ", "decided ")):
+            lines.append(line)
+        elif line.startswith("call ") and line.split()[2] == "forward":
+            # Keep the ordinary F calls, not auxiliary affine reruns.
+            xs = line.split(" xs=")[1].split()[0]
+            if any(e.variables[int(i)].kind != "F" for i in re.findall(r"\$(\d+)", xs)):
+                continue
+            frozen = re.sub(r" (mu|grown)=\S+", r" \1=_", line)
+            lines.append(re.sub(r"\$(\d+)", lambda m: f"${slots[int(m[1])]}", frozen))
+    for k, v in enumerate(variables):
+        lines.append(f"var {k} {v.kind} {v.owner}")
+        if k in pins:
+            lines.extend([f"given {k} 0", f"pin {k}"])
+        else:
+            lines.extend([f"row 0 {k}:1", f"why bound {k}"])
+    for premise in (assumptions.PER_LAYER_BUFFERS_DIFFER, assumptions.WRITES_MEAN_ZERO_OVER_DEPTH,
+                    assumptions.DEPTH_TIED_BLOCKS):
+        lines.append("stated " + quote(premise.name, safe=""))
+    lines.extend(["point " + " ".join("0" for _ in variables), "coef grad W_q -1"])
+    return certificate.rebound(certificate.Emitted("", variables, "", pins, {("grad", "W_q"): Fraction(-1)}), lines)
+
+
 @needs_core
 def test_the_streams_lookup_survives_the_writes_before_the_attention_average():
-    """The W_q gradient gets past the divisor of the attention average even on later layers."""
-    e = _deep_steps()
-    grad = _deep_report().steps["grad", "W_q"]
-    # Until the depth premise is discharged, the next norm still needs the residual scale.
-    if grad != "certified":
-        assert re.fullmatch(r"uncertified: the backward row of ln_mlp to res_attn: the forward scale of res_attn: "
-                            r"call \d+: residual_depth_bound rests on per-layer buffers differ, not stated", grad), grad
+    """Both depth sums fit the incoming scale; the step passes without any lex steps."""
+    e = _pinned_stream()
+    report, = certificate.check([e])
+    assert report.steps["grad", "W_q"] == "certified", report.steps
     with mock.patch.object(core, "available", lambda: False):
         absent, = certificate.check([e])
     assert absent.steps["grad", "W_q"] == certificate.UNAVAILABLE
 
 
 @needs_core
-def test_a_write_without_a_fresh_copy_keeps_the_attention_average_upper_only():
-    """A later write reaches the next layer's value input through the carry. Its draw must be local."""
-    e = _deep_steps()
-    lines = e.text.splitlines()
-    i = next(i for i, line in enumerate(lines) if line.startswith("stream "))
-    stream, start, end, own, block = lines[i].split()
-    draws = own.split(";")
-    draws.remove("W_down")
-    lines[i] = " ".join((stream, start, end, ";".join(draws), block))
+def test_a_pinned_step_cannot_omit_the_last_writes_depth_bound():
+    """The listed rows still hold, but L unscaled writes swamp the embedding."""
+    e = _pinned_stream()
+    lines = _with_fields(e.text.splitlines(), "res_mlp", factor="1")
     report, = certificate.check([certificate.rebound(e, lines)])
-    grad = report.steps["grad", "W_q"]
-    barrier = "divisor rests on attained divisors at attn, not stated"
-    assert barrier in grad and barrier not in _deep_report().steps["grad", "W_q"], grad
+    assert report.rows[0] == report.rows[1] > 0
+    assert "depth-summed" in report.steps["grad", "W_q"], report.steps
+
+
+@needs_core
+@pytest.mark.parametrize("write", ["shared", "cancel", "nonlocal"])
+def test_a_write_without_a_fresh_copy_keeps_the_attention_average_upper_only(write):
+    """Feed U twice, subtract that same U, or reuse a layer's draw."""
+    e = _pinned_stream()
+    lines = e.text.splitlines()
+    if write == "nonlocal":
+        i = next(i for i, line in enumerate(lines) if line.startswith("stream "))
+        stream, start, end, own, block = lines[i].split()
+        draws = own.split(";")
+        draws.remove("W_down")
+        lines[i] = " ".join((stream, start, end, ";".join(draws), block))
+    else:
+        lines = _with_fields(lines, "res_mlp", **{"in": "res_attn;W_o"})
+        f = {v.owner: i for i, v in enumerate(e.variables) if v.kind == "F"}
+        lines = [line.replace(f";${f['W_down']}:1", f";${f['W_o']}:1") if line.startswith("call ") else line
+                 for line in lines]
+        if write == "cancel":
+            edited = [line.replace("%20add%20", "%20sub%20") if " out=res_mlp " in line else line for line in lines]
+            assert edited != lines
+            lines = edited
+    report, = certificate.check([certificate.rebound(e, lines)])
+    assert "divisor rests on attained divisors at attn, not stated" in report.steps["grad", "W_q"], report.steps
 
 
 @needs_core

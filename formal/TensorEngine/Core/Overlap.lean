@@ -22,16 +22,12 @@
    queries per key, value coordinates, the first read) has its values' scale: out = sum_j p_j v_j with
    p >= 0, sum p = 1 is a convex combination, so |out_e| <= max_j |v_je|, and over m positions
    RMS(out)^2 <= m max RMS(v)^2 (the upper side, no premise; `Orthogonal.convex_upper`). For v = W_v h with W_v a fresh draw neither p nor h
-   reads, E_{W_v}|out|^2 = sigma_v^2 p^T G p, G the Gram of h over the positions; h a lookup, or a sum of lookups
-   (normed over the map's coordinates), has G = sum_k s_k B_k + O(n^-1/2), B_k the indicator of equal ids, s_k >= 0,
-   sum s_k = 1, so p^T G p >= sum_k s_k / m = 1/m (the lower side, `Proofs/Core/Overlap.lean`'s `convex_gram_lower`
-   for the inequality). A norm of a sum of lookups and maps of draws apart from them and from the maps' inputs (`ledBy`)
-   has G = s G_L + G_R + O(n^-1/2), s the lookups' share, G_R a Gram, so p^T G p >= s / m (`led_gram_lower`): Theta(1/m)
-   where the checker finds a table's init scale at the sum's forward scale at x* (`Cert.ledTied`). The Gram law is
-   trusted like the others. For an additive stream, check the entire feedback path (`streamLead`),
-   not just the first layer: the read may precede writes from earlier blocks. Check the share at
-   the depth-summed output (`ledFault`): under orthogonality the full second moment bounds each prefix.
-   With growing keys a fixed id space behind a single lookup suffices instead: group p by id.
+   reads, the Gram law is trusted: E_{W_v}|out|^2 = sigma_v^2 p^T G p and p^T G p >= s / m
+   at leading order, with s the lookup share. The finite inequalities in Proofs/Core/OverlapGram
+   do not instantiate that law on the network. For an additive stream check the entire feedback
+   path and bound each depth-summed write independently (`depthBounds`); under orthogonality the
+   full second moment bounds each prefix. With growing keys group p by id only on a checked
+   position axis through a single lookup of fixed input size (trusted `insizes=1`).
    This does not settle the coherence flag. The position premise still needs all three counts
    width-free (`freeCounts`). -/
 import TensorEngine.Core.Dependence
@@ -63,6 +59,40 @@ def additive (t : Term.Valued) : Option (Nat × Option Nat) := do
   guard (i != j)
   return (i, some j)
 
+/-- Physical slot of the only position (or key) in an operand. The map role's `kept`
+    tracks feature axes, not this implicit position axis. -/
+def position (t : Term.Term) (ls : List Nat) (kind : Term.Kind) : Option (Nat × Nat) := do
+  let [p] := ls.filter (fun l => (Term.labelOf t l).sort matches .position | .key) | none
+  guard ((Term.labelOf t p).sort == kind)
+  return (p, ls.idxOf p)
+
+/-- A unary op preserves the position label at the same slot along every path,
+    without a position-dependent leaf. -/
+def keepsPosition (t : Term.Term) : Option Nat := do
+  let [xs] := t.nodes.toList.filterMap (fun n => match n with | .input 0 ls => some ls | _ => none) | none
+  let (p, i) ← position t xs .position
+  guard (position t (Term.node t t.root).labels .position == some (p, i) && Term.tableRows t == some 1)
+  let r ← Term.reach t (Term.analyse t) 0
+  guard (r.ctx.get p = .point)
+  return i
+
+def port (t : Term.Valued) (roles : List (Option Role)) (args : List Nat) (role : Role) :
+    Option (List Nat) :=
+  args.findSome? fun a => match t.nd a with
+    | .input i ls => if roles[i]? == some (some role) then some ls else none
+    | _ => none
+
+/-- The sole label summed out is the key, shared by weights and values. Return its
+    slot in the value tensor, not its extent or the term-local label number. -/
+def keySlot (t : Term.Valued) (roles : List (Option Role)) : Option Nat := do
+  let .ein out args := t.nd t.term.root | none
+  let [k] := t.summed out args | none
+  let ws ← port t roles args Role.weights
+  let vs ← port t roles args Role.values
+  let (p, i) ← position t.term vs .key
+  guard (p == k && ws.contains k)
+  return i
+
 /-- Per op: each input's carry (none: undeclared), a lookup's collision exponent (none: never), per input whether it is
     a dense graph input of fixed size, the sizes of the dims its carry's axes index (a norm's output dims, a
     pairwise contraction's first operand's, an average's counts: keys per query, queries per key, value coordinates) and the input it equals at init (`GOp.passes`). -/
@@ -73,7 +103,8 @@ structure Data where
   sizes : List Exp := []
   passes : Option Nat := none
   fold : Option (Nat × Option Nat) := none  -- Fold slots from the valued term (additive)
-  fixedIds : Bool := false                 -- a lookup's input size, fixed on this solve
+  fixedIds : Bool := false                 -- trusted input size (`insizes=1`) on this solve
+  rowAxis : Option Nat := none             -- position kept, or key slot summed from values
 deriving BEq
 
 structure Op where
@@ -334,14 +365,14 @@ def states (back : String → Option String) (start : String) : Nat → String �
     return t :: (← states back start fuel prev)
 
 /-- A direct table with graph-input ids. A fixed input size also bounds the number of distinct rows. -/
-def tables (ops : List Op) (fresh : String → List String → Bool) : ByName (Option Bool) :=
+def tables (ops : List Op) (fresh : String → List String → Bool) : ByName (Option (Option Nat)) :=
   let produced := members (ops.map (·.node.out))
   index (ops.filterMap fun o => do
     guard (o.declared == some [Role.lookup] && o.node.stream.isNone && !o.node.zero)
     let p ← o.node.param
     let ids ← o.node.ins[0]?
     guard (!produced ids && fresh p o.node.ins)
-    return (o.node.out, o.data.fixedIds))
+    return (o.node.out, if o.data.fixedIds then o.data.rowAxis else none))
 
 /-- Direct norm reads for the new paths: require an undrawn gain, so not a write's draw. -/
 def norms (ops : List Op) : ByName (Option NormAt) :=
@@ -350,10 +381,10 @@ def norms (ops : List Op) : ByName (Option NormAt) :=
     guard (o.node.stream.isNone && !o.node.draw)
     return (o.node.out, ⟨o, axes⟩))
 
-/-- Read the lookup share against the *completed* carry's depth-summed scale. In the Gram law
-    the variances of successive fresh writes add, so this also bounds every prefix. -/
+/-- Use the completed carry as the root of the independent depth check, including
+    writes after this read in the representative block. -/
 def carryLead (size : Nat) (fetch : String → Option Op) (fresh : String → List String → Bool)
-    (table : String → Option Bool) (c : Carry) : Option (List String × String) := do
+    (table : String → Option (Option Nat)) (c : Carry) : Option (List String × String) := do
   let start ← fetch c.start
   let (i, none) ← start.data.fold | none
   let seed ← start.node.ins[i]?
@@ -366,7 +397,7 @@ structure Cache where
   fetch : ByName (Option Op)
   fresh : ByName (List String → Bool)
   norm : ByName (Option NormAt)
-  table : ByName (Option Bool)
+  table : ByName (Option (Option Nat))
   stream : ByName (Option Lead)
 
 def carried (a : Analysis) (ops : List Op) (cs : List Carry) : Cache :=
@@ -379,9 +410,9 @@ def carried (a : Analysis) (ops : List Op) (cs : List Carry) : Cache :=
     | some (path, seed) => path.map fun t => (t, c.output, [seed]))
   ⟨fetch, fresh, norms ops, table, stream⟩
 
-def normSource (cache : Cache) (m : MapAt) (h : String) : Option String := do
+def normSource (cache : Cache) (m : MapAt) (h : String) (axis : Option Nat := none) : Option String := do
   let n ← cache.norm h
-  guard (!n.axes.isEmpty && sameAxes n.axes m.axes)
+  guard (!n.axes.isEmpty && sameAxes n.axes m.axes && axis.all (fun i => n.op.data.rowAxis == some i))
   n.op.node.ins[0]?
 
 def streamLead (cache : Cache) (m : MapAt) (h : String) : Option Lead :=
@@ -389,8 +420,10 @@ def streamLead (cache : Cache) (m : MapAt) (h : String) : Option Lead :=
 
 /-- A single lookup whose id space is fixed (not merely a large collision chance).
     The declared norm and map act alike at equal ids. -/
-def fixedSupport (cache : Cache) (m : MapAt) (h : String) : Bool :=
-  cache.table h == some true || (normSource cache m h).any fun x => cache.table x == some true
+def fixedSupport (cache : Cache) (o : Op) (m : MapAt) (h : String) : Bool :=
+  o.data.rowAxis.any fun i => m.op.data.rowAxis == some i &&
+    (cache.table h == some (some i) ||
+      (normSource cache m h (some i)).any fun x => cache.table x == some (some i))
 
 /-- The extra growing-count case uses direct map outputs only. Fixed counts retain
     their existing exact-carry walk. -/
@@ -413,7 +446,7 @@ def bothSides (a : Analysis) (ops : List Op) (cs : List Carry) (cache : Cache)
   let h ← m.op.node.ins[0]?
   guard (cache.fresh p m.op.node.ins && cache.fresh p [w])
   if o.data.sizes[0]? != some Exp.one then
-    guard (fixedSupport cache m h)
+    guard (fixedSupport cache o m h)
     return none
   if lookupBuilt a ops cs m h then return none
   return some (← ledBy a ops cs m h <|> streamLead cache m h)
@@ -422,10 +455,10 @@ def bothSides (a : Analysis) (ops : List Op) (cs : List Carry) (cache : Cache)
     or growing count with a fixed-support witness. -/
 def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (cache : Cache)
     (o : Op) : Option (Bool × Option Lead) := do
+  guard (o.data.roles == [some Role.weights, some Role.values] && o.data.sizes.length == 3)
   let w ← o.node.ins[0]?
   let _ ← o.node.ins[1]?
   let _ ← rowsBehind ops cs w
-  guard (o.data.roles == [some Role.weights, some Role.values] && o.data.sizes.length == 3)
   let lower := bothSides a ops cs cache o w
   if o.data.sizes[0]? == some Exp.one || lower.isSome then some (lower.isSome, lower.join) else none
 

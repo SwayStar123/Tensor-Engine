@@ -323,22 +323,76 @@ def Cert.needed (c : Cert) (outs : List String) : List String :=
 def scaleIn (c : Cert) (ss : Scales) (t : String) : Option (Checked Rat) :=
   if produced c t then ss.lookup t else some (.ok 0)
 
+/-- The actual scalar on the Fold's write, on this solve's ray. A free scalar
+    must have its multiplier coordinate (readVars includes alpha of each needed op). -/
+def writeFactor (c : Cert) (g : GOp) : Option Rat := do
+  match ← g.factor with
+  | some x => return x.get c.axis
+  | none => return c.lp.at (← varOf c "alpha" g.out)
+
+/-- Requirements of this op's actual forward replays, not the rows supplied by the
+    emitter. Non-stream inputs must enter monotonically; a Fold's incoming state
+    may be subtracted (its depth inequality is also checked explicitly below). -/
+def depthRequires (c : Cert) (rs : List Replay) (ups : Uppers) (j : Nat) (g : GOp) : Bool :=
+  (recipeCalls c "F" j "forward").all fun k =>
+    ((rs[k]?).bind Except.toOption).any fun rp =>
+      rp.effects.requires.all fun (a, b) => (termRow c.axis (a.sub b) []).any fun r =>
+        (r.form.all fun (i, v) => match c.vars[i]? with
+          | some ("F", t) => (ups.lookup t).isSome && (g.stream.isSome || 0 ≤ v)
+          | some (kind, t) => free kind && !c.minimum i && (t == g.out || some t == g.param)
+          | none => false) && residual r (upperPoint c [] ups) ≤ 0
+
+/-- Reconstruct an upper bound without relying on *any* average's lower side.
+    The residual row only returns the incoming scale. Check its separate depth
+    obligation against a recursively bounded branch, including when all pins are given. -/
+def depthStep (c : Cert) (rs : List Replay) (ups : Uppers) (j : Nat) (g : GOp) : Option Rat := do
+  let q ← upperOf c rs [] ups j g
+  guard (depthRequires c rs ups j g)
+  if let some s := g.stream then
+    let (i, update) ← g.overlap.fold
+    let prev ← ups.lookup (← g.ins[i]?)
+    guard (prev == q)
+    match update with
+    | none => guard (g.out == s)
+    | some k =>
+      guard (DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry)
+      let depth ← (Protocol.parseMono g.depthEntry.depth).toOption
+      let w ← ups.lookup (← g.ins[k]?)
+      let f ← writeFactor c g
+      guard (w + f + depth.get c.axis / 2 ≤ q)
+  return q
+
+/-- Only use ops already in the premise and variable closure of the read. -/
+def depthBounds (c : Cert) (rs : List Replay) (needed : List String) : Uppers :=
+  let used := Overlap.members needed
+  c.ops.zipIdx.foldl (init := []) fun ups (g, j) =>
+    if !used g.out then ups else
+    match depthStep c rs ups j g with
+    | some q => (g.out, q) :: ups
+    | none => ups
+
 /-- The first lookup-led average among the ops `outs` descend from, read from both sides (`Cert.coreAverage`, decided
     against its sum's `F` at `x*`), whose sum or terminal carry is outside the needed set or whose
-    replayed scale (`ss`) is missing or not reached by any of the lookups. -/
-def ledFault (c : Cert) (ss : Scales) (outs : List String) : Option Rejection :=
+    replayed scale is missing, lacks a depth bound or exceeds the lookup scales. -/
+def ledFault (c : Cert) (rs : List Replay) (ss : Scales) (outs : List String) : Option Rejection :=
+  if c.leads.all Option.isNone then none else
   let needed := c.needed outs
-  (List.range c.ops.length).findSome? fun j => match c.ops[j]?, c.leads.getD j none with
-    | some g, some (x, los) =>
-      if !needed.contains g.out || c.coreAverage j != some true then none else
+  let used := Overlap.members needed
+  let bounds := if c.streams.isEmpty then [] else depthBounds c rs needed
+  c.ops.zipIdx.findSome? fun (g, j) => match c.leads.getD j none with
+    | some (x, los) =>
+      if !used g.out || c.coreAverage j != some true then none else
         -- A carry's terminal scale need not be an ancestor of the average in the one-block DAG.
-        if !needed.contains x then some (.other s!"the lookup share of {g.out}: unread scale of {x}") else
+        if !used x then some (.other s!"the lookup share of {g.out}: unread scale of {x}") else
         match scaleIn c ss x with
         | none => some (.other s!"the lookup share of {g.out}: no forward scale of {x}")
         | some (.error e) => some (e.prefixed s!"the lookup share of {g.out}: ")
-        | some (.ok q) => if los.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (q ≤ ·) then none
+        | some (.ok q) =>
+          if c.streams.any (·.output == x) && !(bounds.lookup x).any (· ≤ q) then
+            some (.other s!"the lookup share of {g.out}: no depth-summed upper bound at {x}'s replayed scale")
+          else if los.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (q ≤ ·) then none
           else some ⟨"lookup share", s!"no lookup of {g.out}'s average reaches {x}'s replayed forward scale"⟩
-    | _, _ => none
+    | none => none
 
 /-- Only the forward calls behind the scales the solve uses; a decided one's exact scale's premises. -/
 def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (roots : List String) : List String :=

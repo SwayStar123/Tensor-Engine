@@ -431,8 +431,8 @@ def Cert.lookupScale (c : Cert) (g : GOp) : Option Rat := do
   pure (c.lp.at s + f)
 
 /-- A lookup-led average's lookups (`Overlap.averages`) have a Theta(1) share of the normed sum: some lookup's output
-    scale reaches the sum's forward scale at x*. For a stream use the depth-summed output.
-    Both exponents and steps re-check the replayed scale (`ledFault`). True at any other op. -/
+    scale reaches the sum's forward scale at x*. For a stream this only selects a candidate.
+    Both exponents and steps re-check the replayed scale and depth bounds (`ledFault`). True at any other op. -/
 def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
   (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
     outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)
@@ -1004,12 +1004,17 @@ private def items (s : String) : List String := if s == "-" then [] else s.split
 
 /-- Its additive Fold slots and slice carries from its valued term (`vt`: `Term.Valued.carries`,
     `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`); without a term, none. -/
-private def termCarries (f : Protocol.Fields) (param pz : Bool) :
-    Except String (Term.Valued.Carries × Option (Nat × Option Nat)) := do
-  if Protocol.str f "vt" "-" == "-" then return (⟨[], [], [], []⟩, none)
+private def termCarries (f : Protocol.Fields) (param pz : Bool) (ov : Overlap.Data) :
+    Except String (Term.Valued.Carries × Overlap.Data) := do
+  if Protocol.str f "vt" "-" == "-" then return (⟨[], [], [], []⟩, ov)
   match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
   | "term" :: ts => match Term.Valued.parseDims.run ts with
-    | .ok ((t, xs, y), []) => pure (t.carries xs y param pz, Overlap.additive t)
+    | .ok ((t, xs, y), []) =>
+      let rowAxis := match ov.roles with
+        | [some .lookup] | [some (.map ..)] | [some (.norm ..)] => Overlap.keepsPosition t.term
+        | [some .weights, some .values] => Overlap.keySlot t ov.roles
+        | _ => none
+      pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis })
     | _ => throw "a malformed valued term"
   | _ => throw "a malformed valued term"
 
@@ -1114,9 +1119,8 @@ def gop (tokens : List String) : Except String GOp := do
       fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
         "split", "zero", "prog", "draw", "unk", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
         "loss", "seed", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise", "selects"].contains k }
-  let (cs, fold) ← termCarries f g.param.isSome g.paramZero
-  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint,
-                overlap := { g.overlap with fold } }
+  let (cs, overlap) ← termCarries f g.param.isSome g.paramZero g.overlap
+  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with

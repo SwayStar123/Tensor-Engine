@@ -348,7 +348,7 @@ def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Ex
       return ← (g.ins[i]?).elim (pure Option.none) (exactInput known)
   -- an average decided from both sides has its values' scale (`Overlap.averageAt`): the values' exact scale, no replay
   if c.coreAverage j == some true && !g.split && !(g.node c).zero then
-    return ← (g.ins[1]?).elim (pure Option.none) (exactInput known)
+    return ← (g.overlap.valueInput g.ins).elim (pure Option.none) (exactInput known)
   let some (choices, ps) ← inputExacts known g | return Option.none
   if g.split || (g.node c).zero then return Option.none
   let some k := (recipeCalls c "F" j "forward").head? |
@@ -654,7 +654,7 @@ def replays (c : Cert) : List Replay := (List.range c.calls.size).zipWith (repla
 def unmet (c : Cert) (rs := replays c) : Option Rejection :=
   match required c rs with
   | .error e => some (e.prefixed "the recipe's rows are not rebuilt: ")
-  | .ok rows => (ledFault c (scales c rs (exacts c)) (c.ops.map (·.out))).orElse fun _ =>
+  | .ok rows => (ledFault c rs (scales c rs (exacts c)) (c.ops.map (·.out))).orElse fun _ =>
     (rows.find? fun (_, r) => !decide (Solver.eval r.form c.lp.at ≤ r.bound)).map fun (what, _) =>
       ⟨"recipe row", s!"x* violates a row the recipe imposes ({what})"⟩
 
