@@ -235,7 +235,8 @@ grow. A missing size or token count cannot certify a band.
 
 `Spectral.Site.band` charges a fixed base batch and bounds the three deviations at all builds whose
 actual counts do not exceed the declared token monomial and whose fans are no smaller than their
-monomials. A rounded build need not satisfy those inequalities. Separately, `Site.limit` uses only the
+monomials. A rounded build need not satisfy those inequalities. Even within this envelope the finite
+upper factor uses the actual build's fan ratio, not the reference ratio. Separately, `Site.limit` uses only the
 leading fan sizes and polynomial token count on a covered ray. Trusted as graph data: execution order,
 terms, roles, loss declarations, base step uses and powers. Correspondence with the real term evaluator,
 the measurable loss pullback and independence from all exogenous data (targets included) are charged as

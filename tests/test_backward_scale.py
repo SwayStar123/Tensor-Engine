@@ -262,14 +262,11 @@ EXCEEDED = "W at W: query budget exceeded, Q = 262144 uses per step x 1 snapshot
 MIXES = "an op downstream reads a tensor it reaches off its own token (`separable.separable`)"
 
 
-def per_token(family: str, base: str, finite: str) -> str:
-    return (f"used once, no op downstream mixes tokens: per token, eps ≈ {family} within the declared monomial envelope "
-            f"(Q = {TOKENS}, base eps {base}; ln(3Q / delta) / fan nonincreasing along the family), within {finite} of "
-            "the CLT size and about [10^0.00, 10^0.30] in the width limit; Q at the base build's batch: a batch "
-            "transfer at fixed width is not checked, eps grows like sqrt(log B / d*) (claims.PER_TOKEN_STEP0_BACKWARD)")
-
-
-RELEASE = per_token("0.177", "0.177", "[0.823, 2.354]")
+RELEASE = ("used once, no op downstream mixes tokens: per token, eps ≈ 0.177 within the declared monomial envelope "
+           f"(Q = {TOKENS}, base eps 0.177; ln(3Q / delta) / fan nonincreasing along the family), "
+           "within [1 - eps, (1 + eps)(1 + rho)] of the CLT size (rho = this build's fan-out / fan-in) "
+           "and about [10^0.00, 10^0.30] in the width limit; Q at the base build's batch: a batch "
+           "transfer at fixed width is not checked, eps grows like sqrt(log B / d*) (claims.PER_TOKEN_STEP0_BACKWARD)")
 
 
 def test_a_use_once_before_token_separable_ops_is_certified_per_token_at_init():
@@ -641,3 +638,19 @@ def test_a_rounded_build_can_leave_the_finite_token_envelope():
     n = 192 * round(math.sqrt(2))
     bounds = [PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=n, n_out=n, tokens=8192 * r**10, delta=1e-6) for r in (1, 2)]
     assert bounds[0] < 1 < bounds[1]
+
+
+def test_a_rounded_build_inside_the_envelope_needs_its_actual_aspect():
+    """Both fans reach their monomials, but rounding up two output extents
+    raises the ratio. An epsilon bound is not a bound on the aspect."""
+    from fractions import Fraction
+    g = Graph()
+    d = g.dim("input", base_size=8192, width=1)
+    fixed = g.dim("fixed", base_size=8192)
+    a, b = (g.dim(name, base_size=1, width=Fraction(1, 2)) for name in ("a", "b"))
+    g.loss(g.linear(g.input("x", d, encoding="dense"), (fixed, a, b), "map", base_uses=8192), CROSS_ENTROPY)
+    found = budgets(g, INIT)["map"]
+    n, m = 8192 * 3, 8192 * round(math.sqrt(3))**2
+    assert n == 24576 and m == 32768 and m > n
+    assert found.certified and "rho = this build's fan-out / fan-in" in found.reason
+    assert "(1 + eps)(1 + rho)" in found.reason and "2.228" not in found.reason

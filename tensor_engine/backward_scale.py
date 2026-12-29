@@ -268,8 +268,9 @@ def _token_band(name: str, aspect: float, tokens: int | None, failed: str,
     low, high = band(1, aspect)
     return Budget(True, f"{name}: used once, no op downstream mixes tokens: per token, eps ≈ {family:.3f} within "
                         f"the declared monomial envelope (Q = {tokens}, base eps {base:.3f}; ln(3Q / delta) / fan "
-                        f"nonincreasing along the family), within [{1 - family:.3f}, "
-                        f"{(1 + family) * (1 + aspect):.3f}] of the CLT size and about [10^{low:.2f}, 10^{high:.2f}] in the width limit; Q at the base build's "
+                        "nonincreasing along the family), within [1 - eps, (1 + eps)(1 + rho)] of the CLT size "
+                        "(rho = this build's fan-out / fan-in) and about "
+                        f"[10^{low:.2f}, 10^{high:.2f}] in the width limit; Q at the base build's "
                         "batch: a batch transfer at fixed width is not checked, eps grows like sqrt(log B / d*) "
                         "(claims.PER_TOKEN_STEP0_BACKWARD)", (TOKEN_PULLBACK,))
 
