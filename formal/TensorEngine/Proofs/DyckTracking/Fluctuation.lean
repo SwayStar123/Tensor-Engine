@@ -1,4 +1,4 @@
-/- P479 Lemma 3: CLT-scale fluctuation on an arbitrary finite parameter cube. -/
+/- CLT-scale fluctuation on an arbitrary finite parameter cube. -/
 import TensorEngine.Proofs.DyckTracking.Family
 import TensorEngine.Proofs.Programs.Univ.SubGaussian
 
@@ -125,7 +125,7 @@ private lemma split_field (h : ∀ i, Family (G i) (D i)) (hi : ∀ i, Integrabl
     (((h i).indicator (hm i).compl).integrable ((hi i).indicator (hm i).compl) a hx)]
   simp_rw [← eq]
 
-/-- P479 Lemma 3, with arbitrary rank, real q ≥ 2 and absolutely continuous parameter sections. -/
+/-- Uniform fluctuation on the cube for arbitrary rank, real q ≥ 2 and absolutely continuous parameter sections. -/
 theorem projected_cube (hn : 0 < n) (h : ∀ i, Family (G i) (D i))
     (hmeas : ∀ i, Measurable (D i)) (hq : 2 ≤ q) (hi : ∀ i, MemLp (D i) (ENNReal.ofReal q) γ)
     (hm : ∑ i, ∫ y, D i y ^ q ∂γ ≤ n * M) (hη : 0 < η) (hL : 0 < L) (r : ℕ) :

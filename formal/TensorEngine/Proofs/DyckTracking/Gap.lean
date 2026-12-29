@@ -1,4 +1,4 @@
-/- P484 (49)-(50): the leverage gap of a chain at a sample with a step record, from the record and one empirical
+/- The leverage gap of a chain at a sample with a step record, from the record and one empirical
 energy. -/
 import TensorEngine.Proofs.DyckTracking.Good
 

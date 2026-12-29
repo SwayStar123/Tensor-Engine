@@ -1,4 +1,4 @@
-/- P484 Lemma 3.1 (←): on the Dyck region each gate is either null at every centre of the population scalars, in a
+/- On the Dyck region each gate is either null at every centre of the population scalars, in a
 neighbourhood, or active at every centre; the first gives a zero pivot, the second a uniform pivot floor. -/
 import TensorEngine.Proofs.DyckTracking.Centres
 import TensorEngine.Proofs.DyckTracking.Nondegenerate
