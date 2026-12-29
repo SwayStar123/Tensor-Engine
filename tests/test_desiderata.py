@@ -107,7 +107,7 @@ UNCANCELLED = "attained change not cancelled"
 
 
 def _decisions(d):
-    return {o.name: o for o in d.decided if o.name.startswith(tuple(f"{f} at " for f in STATED))}
+    return {(o.name, o.ray): o for o in d.decided if o.name.startswith(tuple(f"{f} at " for f in STATED))}
 
 
 def _listed(d, family: str) -> tuple[set[str], set[str]]:
@@ -115,11 +115,11 @@ def _listed(d, family: str) -> tuple[set[str], set[str]]:
     opened = {s.name.removeprefix(f"{family} at ") for s in d.stated if s.family == family}
     if family == "nondegenerate read":
         opened = {f"{untoken(t.split()[0])} (read by {op})" for t, op in (item.split(" at ", 1) for item in opened)}
-    failed = {n: o.reason for n, o in _decisions(d).items()
+    failed = {n: o.reason for (n, _), o in _decisions(d).items()
               if n.startswith(f"{family} at ") and o.outcome is Decision.FAILED}
     mixed = failed.keys() & {s.name for s in d.stated}
     assert all(o.ray for o in d.decided if o.name in mixed and o.outcome is Decision.FAILED)
-    assert all("open on " in p.line for p in d.stated if p.name in mixed)
+    assert all("Only on admitted rays" in p.statement for p in d.stated if p.name in mixed)
     return opened, set(failed.values())
 
 
@@ -182,7 +182,7 @@ def test_a_failed_desideratum_is_decided_not_stated(label, make, optimizer, assu
     assert _listed(d, "non-lazy tensor")[1] == lazy
     names = {f"non-lazy tensor at {t}" for t in lazy} | {
         solve.nondegenerate_read(r.tensor, r.op, r.input_index, r.what).name for r in d.degenerate()}
-    assert _decisions(d).keys() == names
+    assert {n for n, _ in _decisions(d)} == names
     assert all(o.outcome is Decision.FAILED for o in _decisions(d).values())
     assessed = reach.assess(d, [], "grid:" + label, {})
     counts = reach.counts(assessed)
@@ -191,10 +191,14 @@ def test_a_failed_desideratum_is_decided_not_stated(label, make, optimizer, assu
     unstated = sum(o.outcome is Decision.FAILED and o.name not in assessed["stated"] for o in d.decided)   # #339's
     assert counts["unchecked"] == sum(a["status"] not in reach.DISCHARGED
                                       for a in assessed["stated"].values()) + unstated
-    # Half-depth writes force the failure when depth grows. On width alone the bound may reach
-    # one without a lower witness: only those failed members retain a conditional statement.
+    # Half-depth writes fail on depth. Preserve the obligation outside the failed region;
+    # width can be either witnessed under its premises or still open.
     width = d.desiderata_at({"width": F(1)})
-    assert names & assessed["stated"].keys() == {name for name in names if width[name] == "open"}
+    assert names <= assessed["stated"].keys()
+    for p in d.stated:
+        if p.name in names:
+            assert "Only on admitted rays" in p.statement
+            assert ("open on width=1" in p.line) == (width[p.name] == "open")
     for ray in ({"width": F(1)}, {"depth": F(1)}, {"width": F(1), "depth": F(1)}):
         expected = {solve.non_lazy_tensor(t).name for t in d.lazy(ray)}
         expected.update(solve.nondegenerate_read(r.tensor, r.op, r.input_index, r.what).name
@@ -415,7 +419,9 @@ def test_a_forced_laziness_is_derived_and_reported():
     mixed = {name for name in d.lazy() if not d._lazy_change(name, width)
              and d._lazy_change(name, width, attained=True)}
     assert unread <= mixed
-    assert _listed(d, "non-lazy tensor")[0] == (members - set(d.lazy())) | mixed
+    assert _listed(d, "non-lazy tensor")[0] == members
+    opened = {p.at[0] for p in d.stated if p.family == "non-lazy tensor" and "open on width=1" in p.line}
+    assert opened == mixed
 
 
 @pytest.mark.parametrize("optimizer", [DUAL, ADAM], ids=["dual", "adam"])
@@ -474,13 +480,14 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
         assert d.regimes()[read] == "unknown" and not d.unmet() and not d.enforced
         assert not desiderata_module.violates(d, d.assumptions, {"width": F(1)})
         stated, = [s for s in d.stated if s.name == premise.name]
-        assert "unwitnessed" in stated.line and premise.name not in _decisions(d)
+        assert "unwitnessed" in stated.line and premise.name not in {n for n, _ in _decisions(d)}
         point = evaluate(g, d.scales, d.assumptions)
         assert stated in point.stated and not point.unmet() and not point.open_rays
     else:
         assert d.unmet()["nondegenerate"] == {read: gain}
         assert set(d.desiderata_conflicts) == {"width=1", "depth=1", "depth=1, width=1"}
-        assert _decisions(d)[premise.name].outcome is Decision.FAILED
+        assert all(_decisions(d)[premise.name, label].outcome is Decision.FAILED
+                   for label in d.desiderata_conflicts)
         conflict = d.desiderata_conflicts["width=1"].conflict
         assert d.desiderata_conflicts["width=1"].conditional
         assert "coverage not checked by the verified core" in d.unmet()["conflict"]["width=1"]
@@ -561,6 +568,39 @@ def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
     audit(fallback)
     with pytest.warns(solve.CoreUnavailableWarning):
         audit(evaluate(g, fallback.scales, a))
+
+
+def test_only_admitted_rays_can_refute_a_member():
+    """The router rules forbid width and experts growing together. At max(1/n, 1/E) there is
+    no vanishing read in-domain. At max(1/n, 1/(Ez)) width and z can still refute it."""
+    from tests.joint_router import joint_router
+
+    for extra in (ONE, Mono.of(z=-1)):
+        g = joint_router()
+        w = g.dim("w", width=1)
+        v = g.dims["vocab"]
+        a = g.input("other", v)
+        x = g.scale(g.linear(a, w, "Wx"), Mono.of(width=-1), "x")
+        y = g.scale(g.linear(a, w, "Wy"), Mono.of(experts=-1) + extra, "y")
+        g.loss(g.linear(g.act(g.add(x, y, "sum"), "tanh", "sat"), v, "out"))
+        d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)))
+        read, = [r for r in d.reads if r.op == "sat"]
+        name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
+        for point in (d, evaluate(g, d.scales, d.assumptions, d.factors)):
+            with pytest.raises(DerivationError, match="outside the rule domain"):
+                point.desiderata_at({"width": F(1), "experts": F(1)})
+            failed = {item.ray for item in point.decided if item.name == name and item.outcome is Decision.FAILED}
+            assert all(label and "experts" not in label for label in failed)
+            if extra == ONE:
+                assert not failed and read not in point.degenerate() and point.regimes()[read] == "unknown"
+                for axis in ("width", "experts"):
+                    assert point.desiderata_at({axis: F(1)})[name] == "witnessed"
+                assert not any("sat reads" in issue for issue in point.issues)
+            else:
+                assert "width=1, z=1" in failed
+                ray = point.regimes()[read]
+                assert ray and not point.ray_refusal(ray) and point.desiderata_at(ray)[name] == "failed"
+                assert read in point.unmet()["nondegenerate"]
 
 
 def test_an_uncapped_change_can_supply_a_necessary_alternative():
@@ -663,19 +703,34 @@ def test_an_open_evaluation_retains_the_own_comparison():
         assert any(p.name == solve.non_lazy_tensor(name).name and "unwitnessed" in p.line for p in point.stated)
 
 
-def test_a_depth_suppressed_remainder_can_cancel_a_read_on_width():
+@pytest.mark.parametrize("scale", [ONE, Mono.of(depth=-1)])
+def test_a_depth_suppressed_remainder_can_cancel_a_read_on_width(scale, monkeypatch):
     g = Graph()
     w = g.dim("n", width=1)
     x = g.input("x", w, encoding="dense")
     t = g.add(x, g.scale(g.linear(x, w, "embed"), Mono.of(depth=-1), "small"), "sum")
     h = g.linear(t, w, "hid")
-    g.loss(g.linear(g.act(h, "tanh", "read"), g.dim("out"), "out"))
-    d = solve.derive(g, Assumptions(desiderata=("nondegenerate",)), init={"hid": Mono.of(width="-3/2")})
-    assert d.forward["hid"] == Mono.of(width=-1) and d.attained_delta["hid"] == ONE
-    assert d.unattained_delta["hid"] == Mono.of(depth=-1)
-    for point in (d, evaluate(g, d.scales, d.assumptions)):
-        assert [r.tensor for r in solve._uncancelled_reads(point)] == ["hid"]
-        assert any(s.name == UNCANCELLED and "hid" in s.at for s in point.param_stated["hid"])
+    t = h if scale == ONE else g.scale(h, scale, "shrunk")
+    g.loss(g.linear(g.act(t, "tanh", "read"), g.dim("out"), "out"))
+
+    def check():
+        d = solve.derive(g, Assumptions(desiderata=("nondegenerate",)), init={"hid": Mono.of(width="-3/2")})
+        assert d.forward["hid"] == Mono.of(width=-1) and d.attained_delta["hid"] == ONE
+        assert d.unattained_delta["hid"] == Mono.of(depth=-1)
+        for point in (d, evaluate(g, d.scales, d.assumptions)):
+            read, = solve._uncancelled_reads(point)
+            assert read.tensor == t.name
+            name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
+            assert point.desiderata_at({"width": F(1)})[name] == "witnessed"
+            assert point.desiderata_at({"depth": F(1)})[name] == ("witnessed" if scale == ONE else "failed")
+            assert any(s.name == UNCANCELLED and t.name in s.at for s in point.param_stated["hid"])
+            if scale != ONE:
+                assert any(p.name == name and "witnessed under its premises on width=1" in p.line for p in point.stated)
+
+    check()
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(solve.CoreUnavailableWarning):
+        check()
 
 
 def test_without_the_core_witness_search_cannot_promote_a_held_read_or_placement(monkeypatch):

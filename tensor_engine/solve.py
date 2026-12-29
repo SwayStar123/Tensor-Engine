@@ -74,7 +74,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, kernel_regularity, measurable, parts, provenance,
                primitives, rule_memo, rules)
-from .core import UNAVAILABLE, available as core_available, sign_of_product
+from .core import UNAVAILABLE, available as core_available, le as core_le, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -84,7 +84,7 @@ from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_pat
 from .primitives.route import (coherence_bands, coherence_crossovers, refresh_routed_support, selection_crossovers,
                                support_stated)
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
-                         enforce as _enforce, violates as _violates)
+                         _vanishing_ray, enforce as _enforce, violates as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
                           shifted, unlogged)
 from .claims import TRANSPOSE_REUSE_STEIN, rests as premises_table
@@ -785,7 +785,8 @@ class Derivation(DesiderataReport):
         by parameter updates (the layer is then asymptotically linear in its parameters,
         CompleteP's "lazy" regime), as their non-lazy rows compare them (`_lazy_change`). Entries: the offending
         change. ``weights``: compared along that ray (axis -> rate), not on every axis. ``reported``: those the
-        non-lazy desideratum reports (`unmet`, `desiderata.violates`)."""
+        non-lazy desideratum enforces (`unmet`, `desiderata.violates`): an exempt member's own
+        update is diagnostic only. Its total change is still required."""
         self._structure()
         return {t.name: found[0] for t in self._learning() if (found := self._lazy_change(t.name, weights,
                                                                                           reported=reported))}
@@ -805,16 +806,30 @@ class Derivation(DesiderataReport):
         """One shortfall per comparison with the evidence and budget it actually used."""
         if self.delta[name] is None:
             return    # a function of the inputs only: no parameter can change it
-        yield from _shortages(self.forward[name].min(ONE), self._change_bounds(name, reported), weights, attained)
+        yield from _shortages(self.forward[name].min(ONE), self._change_bounds(name, reported), weights, attained,
+                              self)
 
     def desiderata_at(self, rates: Mapping[str, Fraction]) -> dict[str, str]:
         """Each enabled member on this ray: failed even at the upper bound, open, or witnessed
-        under its premises. Unlike open_rays (a search diagnostic), this works at evaluated points too."""
+        under its premises. Unlike open_rays (a search diagnostic), this works at evaluated points too.
+        Includes own-update diagnostics even when they are exempt from enforcement in unmet()."""
         if refusal := self.ray_refusal(rates):
             raise DerivationError(str(refusal))
         self._structure()
         return {member.premise.name: member.at(rates) for family in self.assumptions.desiderata
                 for member in _members(self.graph, self, family)}
+
+    def _admitted_failure(self, target, value):
+        """An actual shortfall in the rule domain. An excluded witness is not a failure, nor does
+        it rule out an admitted one. No proposal means no reportable refutation, not a proof."""
+        rates = _vanishing_ray(value) if target == ONE else witness(target, value)
+        if not rates or not self.ray_refusal(rates):
+            return rates
+        return _propose_ray(self, (), (target - value,))
+
+    @cached_property
+    def _comparison_axes(self):
+        return frozenset(self.graph.scaling_axes)
 
     def _change_bounds(self, name, reported=False):
         """Bounds and gain for each independent non-lazy comparison. Only own updates have a depth budget."""
@@ -841,8 +856,7 @@ class Derivation(DesiderataReport):
         self._structure()
         return [t.name for t in self._learning()
                 if self.delta[t.name] is not None and self.unattained_delta.get(t.name) is not None
-                and any(change is not None and self.forward[t.name].min(ONE).le(change + gain)
-                        for _, _, change, gain in self._change_bounds(t.name, reported=True))]
+                and any(change is not None for _, _, change, _ in self._change_bounds(t.name))]
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -1728,12 +1742,20 @@ def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
 
 
 def _uncancelled_reads(d: Derivation) -> list[Read]:
-    """Reads relying on an attained change beside an unattained remainder, as for non-laziness."""
+    """Keep noncancellation even when the change witnesses only some rays. It cannot be needed
+    if the verified core shows the witnessed init covers the target or dominates that change."""
+    def relies(read):
+        change = d.attained_delta.get(read.tensor)
+        if change is None:
+            return False
+        if read.forward is None:
+            return True
+        init = d.forward[read.tensor]
+        return core_le(ONE, init + read.gain) is not True and core_le(change, init) is not True
+
     return [read for read in d.reads
             if not read.parameter and not read.ratio and read.change is not None
-            and d.unattained_delta.get(read.tensor) is not None
-            and (scale := read.attained_scale(d)) is not None and ONE.le(scale)     # else open (`regimes`)
-            and not (read.forward is not None and ONE.le(d.forward[read.tensor] + read.gain))]
+            and d.unattained_delta.get(read.tensor) is not None and relies(read)]
 
 
 def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
@@ -1788,11 +1810,19 @@ def _report_desiderata(d: Derivation) -> None:
     _decide_desiderata(d.graph, d)
 
 
-def _shortages(target, comparisons, weights, attained):
+def _shortages(target, comparisons, weights, attained, d=None):
+    def short(scale, gain):
+        if scale is None:
+            return True
+        if weights is not None:
+            return (scale + gain).at(weights) < target.at(weights)
+        if d.ray_limits or d.face_readings is not None:
+            return d._admitted_failure(target, scale + gain) is not None
+        return not target.le(scale + gain)
+
     for part, upper, lower, gain in comparisons:
         for scale in (upper, lower) if attained else (upper,):
-            if scale is None or (not target.le(scale + gain) if weights is None
-                                 else (scale + gain).at(weights) < target.at(weights)):
+            if short(scale, gain):
                 yield part, scale, gain
                 break
 
@@ -1825,76 +1855,93 @@ def _members(graph, d, family):
                               f"{r.tensor} (read by {r.op})", ONE, (("read", r.scale(d), r.attained_scale(d), ONE),))
 
 
-def _opening(member, axes, limits):
-    """Find an opening away from the listed rays, or rule it out by exact infeasibility.
-    In log units every upper margin must be nonnegative and some lower margin negative.
-    Homogeneity lets us ask for a shortfall of at least one. Each max chooses a group,
-    each min imposes every row of that group. This never selects a coefficient."""
-    weak = [upper + gain - member.target for _, upper, _, gain in member.comparisons]
-    weak.extend(-limit.growth for limit in limits)
-    # A missing lower falls short on every nonzero ray.
-    strong = [member.target - (lower + gain) for _, _, lower, gain in member.comparisons if lower is not None]
-    if len(strong) != len(member.comparisons):
-        strong = [Mono.of(**dict.fromkeys(axes, 1))]
+def _propose_ray(d, weak, strong):
+    """Look for a direction satisfying every weak inequality and at least one strict one.
+    Scale an actual strict excess to >= 1. Maxima choose groups, minima impose all terms.
+    A negative or inexact search never discharges a premise."""
+    weak = list(dict.fromkeys([*weak, *(-limit.growth for limit in d.ray_limits)]))
+    axes = sorted(d._comparison_axes.union(*(x.axes for x in (*weak, *strong))))
+    if d.face_readings is not None:
+        # A skipped pair may grow together only on a covering atlas (FaceReadings.skipped_refusal).
+        covers = [Mono.of(**{a: -1 for a in axes if a not in face.axes}) for face in d.face_readings.atlases]
+        for pair in d.face_readings.skipped_diagonals:
+            weak.append(mono_max([*covers, *(Mono.of(**{a: -1}) for a in pair)]))
+    groups = [_monomial_groups(scale) for scale in weak]
     n = len(axes)
     positive = [({j: Fraction(-1)}, Fraction(0)) for j in range(n)]
-    groups = [_monomial_groups(scale) for scale in weak]
-    if math.prod(map(len, groups)) * sum(len(_monomial_groups(s)) for s in strong) > MAX_CASES:
-        raise Inexact("too many cases to exclude an opening")
+    remaining = MAX_CASES
     for short in strong:
         for choice in itertools.product(_monomial_groups(short), *groups):
+            if not remaining:
+                return None
+            remaining -= 1
             rows = positive + [({j: -m.get(axis) for j, axis in enumerate(axes) if m.get(axis)},
                                 Fraction(-1 if i == 0 else 0)) for i, group in enumerate(choice) for m in group]
-            possible = Polyhedron(rows, n).maximize({})
-            if possible.optimal:
+            try:
+                possible = Polyhedron(rows, n).maximize({})
+                if not possible.optimal:
+                    continue
                 exact = rational_point(rows, {}, possible.x)
-                return {axis: rate for axis, rate in zip(axes, exact) if rate}
-            infeasibility_witness(rows, n, {})
+            except Inexact:
+                continue
+            rates = {axis: rate for axis, rate in zip(axes, exact) if rate}
+            if (not d.ray_refusal(rates) and short.at(rates) > 0 and all(x.at(rates) >= 0 for x in weak)):
+                return rates
     return None
 
 
 def _member_scopes(d, member, directions):
-    """Record refutations only where the complete bound fails, and retain the conditional
-    obligation on any other ray with a witness shortage. Directions are examples, not a grid proof."""
+    """Bind each refutation to its actual ray. A sample can label an obligation, never
+    remove it on unsampled rays, even if a separate search found no example."""
     if not member.comparisons:
         return None, [Decided(member.premise.name, Decision.FAILED, member.why)]
-    missed = list(_shortages(member.target, member.comparisons, None, False))
-    parts = [part for part, _, _ in _shortages(member.target, member.comparisons, None, True)]
-    failures, openings = {}, {}
+    missed = [(upper, gain) for _, upper, _, gain in member.comparisons if not member.target.le(upper + gain)]
+    parts = [part for part, _, lower, gain in member.comparisons
+             if lower is None or not member.target.le(lower + gain)]
+    failures, openings, witnessed = {}, {}, []
+    premise = member.premise
     if missed:
         directions = dict(directions)
+        axes = set(d._comparison_axes)
         for _, upper, lower, gain in member.comparisons:
             for scale in (member.target, upper, lower, gain):
                 if scale is not None:
-                    for axis in scale.axes:
-                        directions.setdefault(ray_label({axis: Fraction(1)}), {axis: Fraction(1)})
-        for _, upper, gain in missed:
-            rates = witness(member.target, upper + gain)
+                    axes.update(scale.axes)
+        for axis in axes - d._comparison_axes:
+            rates = {axis: Fraction(1)}
             directions[ray_label(rates)] = rates
+        for upper, gain in missed:
+            if rates := d._admitted_failure(member.target, upper + gain):
+                directions[ray_label(rates)] = rates
         for label, rates in directions.items():
             if d.ray_refusal(rates):
                 continue
             outcome = member.at(rates)
             if outcome == "failed":
-                failures[label] = Decided(member.premise.name, Decision.FAILED, member.why, label)
+                failures[label] = Decided(premise.name, Decision.FAILED, member.why, label)
             elif outcome == "open":
                 openings[label] = rates
-        if not openings:
-            axes = sorted(set().union(*directions.values()))
-            try:
-                rates = _opening(member, axes, d.ray_limits)
-            except (Inexact, FeasibleRows, ScaleTooComplex):
-                pass    # inconclusive: leave a conditional obligation, never assert completeness
             else:
-                if rates is None:
-                    if failures:
-                        return None, list(failures.values())
-                    # The failure witness was outside the rule domain.
-                    return member.premise, []
-                if not d.ray_refusal(rates):
-                    openings[ray_label(rates)] = rates
-    premise = member.premise
-    if parts:
+                witnessed.append(label)
+        if len(axes) == 1 and failures:    # every nonzero direction is this very refutation
+            return None, list(failures.values())
+        if not openings:
+            try:
+                weak = [upper + gain - member.target for _, upper, _, gain in member.comparisons]
+                strong = [member.target - (lower + gain) if lower is not None else Mono.of(**dict.fromkeys(axes, 1))
+                          for _, _, lower, gain in member.comparisons]
+                rates = _propose_ray(d, weak, strong)
+            except ScaleTooComplex:
+                rates = None
+            if rates and member.at(rates) == "open":
+                openings[ray_label(rates)] = rates
+        # The statement is conditional even if we could exhibit no remaining ray.
+        premise = replace(premise, statement="Only on admitted rays where this member is not refuted by its "
+                          "upper bounds: " + premise.statement)
+    reasons = list(premise.reasons)
+    if witnessed:
+        reasons.append(f"{premise.name}: witnessed under its premises on " + "; ".join(sorted(witnessed)))
+    if openings or (parts and not missed):
         why = f"{premise.name}: open"
         if openings:
             why += " on " + "; ".join(sorted(openings))
@@ -1904,16 +1951,16 @@ def _member_scopes(d, member, directions):
         for part in parts:
             if part != "read":
                 why += "; unwitnessed total change" if part == "total" else "; unwitnessed own update"
-        if missed:
-            premise = replace(premise, statement="Only on rays where every upper bound reaches the target "
-                              "but a witness falls short: " + premise.statement)
-        premise = replace(premise, reasons=(*premise.reasons, why))
-    return premise, list(failures.values())
+        reasons.append(why)
+    elif missed:
+        reasons.append(f"{premise.name}: where an upper bound suffices but a witness falls short, "
+                       "the comparison remains open and rests on unwitnessed terms")
+    return replace(premise, reasons=tuple(reasons)), list(failures.values())
 
 
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     """Scope each member independently: a depth failure cannot clear a width premise."""
-    axes = graph.scaling_axes
+    axes = d._comparison_axes
     rays = [{axis: Fraction(1)} for axis in sorted(axes)]
     if axes:
         rays.append(dict.fromkeys(axes, Fraction(1)))
@@ -8120,8 +8167,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     with _scoped(zero):
         absorption.refresh(graph)
         refresh_use_attrs(graph)
-        d = _evaluate(graph, scales, assumptions, factors, unsettled)
-        d.ray_limits = limits
+        d = _evaluate(graph, scales, assumptions, factors, unsettled, limits)
         if d.outside_domain is None and not d.unsettled:
             _report_desiderata(d)
             d.issues.extend(_unresolved_meetings(d))
@@ -8131,7 +8177,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
 
 def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono] | None,
-              unsettled: bool) -> Derivation:
+              unsettled: bool, limits=()) -> Derivation:
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)
@@ -8147,6 +8193,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
             derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=starts), factors, unsettled)
         else:
             raise DerivationError(f"the streams read at their start's change did not settle: {starts}")
+    derivation.ray_limits = limits
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     _post_solve_premises(derivation)        # what its rows rest on at these scales, as a derivation's

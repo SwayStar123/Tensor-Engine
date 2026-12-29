@@ -194,7 +194,7 @@ class DesiderataReport:
         self._structure()
         result = {}
         for read in self.reads:
-            ray = _vanishing_ray(read.scale(self))
+            ray = self._admitted_failure(ONE, read.scale(self))
             attained = read.attained_scale(self)
             result[read] = ray if ray is not None else (None if attained is not None and ONE.le(attained) else "unknown")
         return result
@@ -211,7 +211,7 @@ class DesiderataReport:
         """The reads whose witness falls short on a ray. This alone does not establish degeneracy."""
         self._structure()
         return {r: s for r in self.reads if (s := r.witnessed_scale(self)) is not None
-                and (ray := _vanishing_ray(s)) is not None and unwitnessed(r, self, ray)}
+                and (ray := self._admitted_failure(ONE, s)) is not None and unwitnessed(r, self, ray)}
 
     def degenerate_issues(self) -> list[str]:
         """An issue per ordinary or enforced read `regimes` finds vanishing, naming a ray where it does."""
@@ -245,7 +245,8 @@ class DesiderataReport:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
         (``"nondegenerate"``: `degenerate`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
         ``"coupled"``: enforcement fell back without proving impossibility. ``"conflict"``: the necessary
-        system is infeasible, subject to the reported qualifications. A witness shortage alone is open."""
+        system is infeasible, subject to the reported qualifications. A witness shortage alone is open.
+        An exempt own update is still diagnosed in lazy() and desiderata_at(), but only the total is enforced."""
         self._structure()
         found = {"nondegenerate": self.degenerate(),
                  "non_lazy": self.lazy(reported=True)}
