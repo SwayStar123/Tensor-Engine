@@ -1074,10 +1074,26 @@ def keptAxis (t : Term) (y : Dims) (d : String × Nat) : Bool :=
 def rowAxes (t : Term) (ls : List Nat) : List Nat :=
   ls.filter fun l => (labelOf t l).sort != .feature && !unitPosition t l
 
+/-- A position radix with only one non-unit digit on each side
+    transports that digit, even when the labels are different. -/
+def rowImage (t : Term) (src dst : List Nat) (l : Nat) : Action → Option Nat
+  | .copy => some l
+  | .radix ins outs =>
+    match ins.filter (!unitPosition t ·), outs.filter (!unitPosition t ·) with
+    | [i], [j] =>
+      if i == l && (labelOf t i).sort == .position && (labelOf t j).sort == .position &&
+          ins.all src.contains && outs.all dst.contains then some j else none
+    | _, _ => none
+  | _ => none
+
 def rowView (t : Term) (ordered : Bool) : Bool :=
-  let src := rowAxes t (node t 0).labels
-  let dst := rowAxes t (node t t.root).labels
-  (if ordered then src == dst else decide (src.Perm dst)) && src.all (fixedDigit t)
+  (List.range t.nodes.size).all fun n =>
+    (arcs t (node t n)).all fun e =>
+      let src := (node t e.arg).labels
+      let dst := (node t n).labels
+      let left := (rowAxes t src).map fun l => rowImage t src dst l (e.action l)
+      let right := (rowAxes t dst).map some
+      if ordered then left == right else decide (left.Perm right)
 
 /-- The input feature subscript may depend on the output features, never
     on a row. A crop has one in-range tap in the executed kernel. -/

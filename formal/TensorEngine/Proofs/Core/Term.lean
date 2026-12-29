@@ -1910,16 +1910,82 @@ theorem keptAxis_sound {t : Term} {b : Build} {x y : Coord} {ds : Dims} {d : Str
   exact ⟨List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp h).1,
     fixedDigit_path (Bool.and_eq_true_iff.mp h).2 p⟩
 
-/-- All nonsingleton row coordinates survive, in order if requested.
-    A singleton omitted from this tuple necessarily has coordinate zero. -/
-theorem rowView_sound {t : Term} {b : Build} {x y : Coord} {ordered : Bool}
-    (h : rowView t ordered) (p : CoordinatePath t b x t.root y) :
-    let src := rowAxes t (node t 0).labels
-    let dst := rowAxes t (node t t.root).labels
-    (if ordered then src = dst else src.Perm dst) ∧ ∀ l ∈ src, x l = y l := by
-  simp only [rowView, Bool.and_eq_true] at h
-  refine ⟨?_, fun l hl => fixedDigit_path (List.all_eq_true.mp h.2 l hl) p⟩
-  cases ordered <;> simpa using h.1
+private theorem stripUnits {t : Term} {b : Build} (lit : Literals t b) (xs : List Nat)
+    (x : Coord) (hx : Inside b xs x) :
+    flatIndex b (xs.filter (!unitPosition t ·)) x = flatIndex b xs x := by
+  rw [← List.reverse_reverse xs] at hx ⊢
+  generalize xs.reverse = ds at hx ⊢
+  induction ds with
+  | nil => rfl
+  | cons l ds ih =>
+    rw [List.reverse_cons] at hx ⊢
+    have front : Inside b ds.reverse x := fun j hj => hx j (List.mem_append_left _ hj)
+    rw [List.filter_append, offset_append]
+    cases hu : unitPosition t l
+    · simp [hu, offset_append, ih front, -List.filter_reverse]
+    · have h := hx l (by simp)
+      have one := lit l (beq_iff_eq.mp (Bool.and_eq_true_iff.mp hu).2)
+      have zero : x l = 0 := by omega
+      simp [hu, one, zero, ih front, -List.filter_reverse]
+
+private theorem rowImage_sound {t : Term} {b : Build} (lit : Literals t b) {src dst : List Nat}
+    {x y : Coord} (hx : Inside b src x) (hy : Inside b dst y)
+    {l j : Nat} {a : Action} (h : rowImage t src dst l a = some j)
+    (r : a.Read b l y x) : x l = y j := by
+  unfold rowImage at h
+  split at h
+  · obtain rfl := Option.some.inj h
+    exact r
+  · rename_i ins outs
+    split at h <;> try contradiction
+    rename_i i k hi hk
+    split at h <;> try contradiction
+    rename_i ok
+    obtain rfl := Option.some.inj h
+    simp only [Bool.and_eq_true, beq_iff_eq] at ok
+    obtain ⟨⟨⟨⟨rfl,_⟩,_⟩,si⟩,so⟩ := ok
+    have left := stripUnits lit ins x fun u hu =>
+      hx u (List.contains_iff_mem.mp (List.all_eq_true.mp si _ hu))
+    have right := stripUnits lit outs y fun u hu =>
+      hy u (List.contains_iff_mem.mp (List.all_eq_true.mp so _ hu))
+    rw [hi] at left
+    rw [hk] at right
+    simpa [flatIndex] using left.trans (Eq.trans r right.symm)
+  · contradiction
+
+/-- Every arc has one fixed permutation of the row labels, independent
+    of the example or entry. It preserves their order when requested.
+    The kernel checks the unit axes omitted from either tuple. -/
+theorem rowView_sound {t : Term} {b : Build} {ordered : Bool}
+    (lit : ∀ l, (labelOf t l).extent = .lit 1 → b.extent l = 1)
+    (h : rowView t ordered) {n : Nat} (hn : n < t.nodes.size) {e : Arc} (he : e ∈ arcs t (node t n)) :
+    let src := (node t e.arg).labels
+    let dst := (node t n).labels
+    ∃ f : Nat → Nat, ((rowAxes t src).map f).Perm (rowAxes t dst) ∧
+      (ordered → (rowAxes t src).map f = rowAxes t dst) ∧
+      ∀ x y, Inside b src x → Inside b dst y →
+        (∀ l ∈ src, (e.action l).Read b l y x) → ∀ l ∈ rowAxes t src, x l = y (f l) := by
+  intro src dst
+  let image := fun l => rowImage t src dst l (e.action l)
+  let left := (rowAxes t src).map image
+  let right := (rowAxes t dst).map some
+  have cert : (if ordered then left == right else decide (left.Perm right)) = true :=
+    List.all_eq_true.mp (List.all_eq_true.mp h n (List.mem_range.mpr hn)) e he
+  have same : ordered → left = right := fun ho => by simpa [ho] using cert
+  have perm : left.Perm right := by
+    cases ho : ordered
+    · simpa [ho] using cert
+    · exact List.Perm.of_eq (same ho)
+  let axis := fun k : Option Nat => k.getD 0
+  refine ⟨axis ∘ image, ?_, ?_, ?_⟩
+  · simpa [left, right, List.map_map, Function.comp_def, axis] using perm.map axis
+  · intro ho
+    simpa [left, right, List.map_map, Function.comp_def, axis] using congrArg (List.map axis) (same ho)
+  intro x y hx hy read l hl
+  have m := perm.mem_iff.mp (List.mem_map_of_mem (f := image) hl)
+  obtain ⟨j, _, hj⟩ := List.mem_map.mp m
+  simp only [Function.comp_apply, ← hj]
+  exact rowImage_sound lit hx hy hj.symm (read l (List.mem_filter.mp hl).1)
 
 private theorem featureOnly_sound {t : Term} {b : Build} {src dst : List Nat} {l : Nat}
     (lit : Literals t b) (hp : ((labelOf t l).sort == .feature) = true)

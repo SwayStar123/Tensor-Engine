@@ -1886,3 +1886,31 @@ def test_a_runtime_spatial_reference_binds_the_source_as_well_as_the_target():
                 out = rule.run(op, [valid], None, Sizes())
                 assert torch.autograd.grad(out[0, 0, 1, 0], valid)[0].nonzero().tolist() == [[0, 0, 1, 0]]
                 op.attrs["physical_shape"] = ("batch", 3, d, ref)
+
+
+def test_a_single_position_digit_survives_unit_axes_even_with_a_new_label():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = None
+    x.placement = ("batch", ("position", "x", 1), d)
+    count = ("input", "x", 1)
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size),
+                             "runtime_size": staticmethod(lambda name, axis: {("x", 1): 4}[name, axis])})()
+    data = torch.arange(24.).reshape(2, 4, 3).requires_grad_()
+    for i, shape in enumerate((("batch", 1, count, d), ("batch", count, 1, d))):
+        y = g.reshape(x, (d,), f"add{i}")
+        y.producer.attrs.update(physical_shape=shape, source_batch_axis=0)
+        z = g.reshape(y, (d,), f"remove{i}")
+        z.producer.attrs.update(physical_shape=("batch", count, d), source_batch_axis=0)
+        value = data
+        for op in (y.producer, z.producer):
+            rule = primitives.of(op)
+            value = rule.run(op, [value], None, ctx)
+            decl = rule.index_map(op)
+            assert decl.rows == 1 and decl.uniform and decl.origins == (0,)
+            with mock.patch.object(core, "_LIB", None):
+                assert rule.index_map(op).rows is None
+        assert torch.autograd.grad(value[1, 2, 0], data)[0].nonzero().tolist() == [[1, 2, 0]]

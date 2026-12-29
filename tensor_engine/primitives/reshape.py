@@ -312,7 +312,7 @@ def _physical(op, before):
     attrs = op.attrs
     if "order" in attrs and before is not None and len(before) != len(attrs["order"]):
         before = None
-    labels = movement.axes(before) if before is not None else _storage(attrs)
+    labels = movement.axes(before, counted=True) if before is not None else _storage(attrs)
     if "order" in attrs:
         return term.move(tuple(labels[j] for j in attrs["order"]), term.Radix((), ()), term.Input(labels, 0))
     if "physical_index" in attrs:
@@ -321,7 +321,7 @@ def _physical(op, before):
     batch = labels[attrs["source_batch_axis"]] if "source_batch_axis" in attrs else term.B
     extents = tuple(batch if a == "batch" else a for a in shape)
     targets = tuple(replace(l, attr=("physical_shape", j)) if l.dim else l
-                    for j, l in enumerate(movement.axes(shape, tag=":out")))
+                    for j, l in enumerate(movement.axes(shape, tag=":out", counted=True)))
     if before is None:
         return term.move(targets, term.Radix(labels, targets, extents), term.Input(labels, 0))
     shared = {i: targets[j] for i, j in row_major_kept(before, shape) if targets[j].dim}

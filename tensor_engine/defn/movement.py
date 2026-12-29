@@ -8,11 +8,11 @@ from ..physical_layout import expanded
 from . import term
 
 
-def axes(before, pairwise=False, tag=""):
+def axes(before, pairwise=False, tag="", *, counted=False):
     """A distinct label for each storage axis, with packed feature axes naming their factors."""
     dims = tuple(d for d in expanded(before) if isinstance(d, Dim))
     features = tuple(replace(f, name=f.name + tag) for f in term.features(dims))
-    return term.bind_axes(before, dims, features, pairwise=pairwise, tag=tag)
+    return term.bind_axes(before, dims, features, pairwise=pairwise, tag=tag, counted=counted)
 
 
 def at(axis):
