@@ -307,3 +307,50 @@ def test_opaque_product_is_one_factor_in_either_operand_order(monkeypatch):
         torch.testing.assert_close(actual, data * data.sin())
         square = g.mul(g.mul(q, z, f"p{reverse}"), g.mul(q, z, f"r{reverse}"))
         assert entry_floor(square) == "nonnegative"
+
+
+def test_unknown_run_lengths_cannot_identify_two_physical_axes(monkeypatch):
+    """The shorter input's position is read along different axes when a run binds zero vs one axis."""
+    from tensor_engine import Assumptions, solve
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.exponents import ONE
+    from tensor_engine.graph import AVERAGED
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.primitives.mul import Mul
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    d = g.dim("d", base_size=4, width=1)
+    f = g.dim("f", base_size=2)
+    a, b, s, r = (g.input(name, n, encoding="dense") for name in "absr")
+    a.layout, b.layout, s.layout, r.layout = ("batch", 2, n), ("batch", 2, 2, n), (n,), (n,)
+    x, y = g.mul(a, s, "x"), g.mul(b, r, "y")
+    h = t.Label("h", t.POSITION, width=1)
+
+    class Product(Mul):
+        def defn(self, op):
+            first = op.attrs["first"]
+            labels = (t.B, *((h, t.P) if first else (t.P, h)), t.feature(n))
+            return t.Defn(t.co("mul", t.Input(labels, 0), t.Input(labels, 1)),
+                          lambda xs, w, ctx: xs[0].unsqueeze(2 if first else 1) * xs[1])
+
+    monkeypatch.setitem(PRIMITIVES, "product", Product())
+    factors = [g._op("product", (x, y), (n,), str(first), first=first) for first in (False, True)]
+    scores = g.mul(*factors, "scores")
+    values = {a: torch.tensor([[[1., 1.], [-1., -1.]]]), b: torch.ones(1, 2, 2, 2),
+              s: torch.ones(2), r: torch.ones(2)}
+    for op in g.ops:
+        args = [values[t] for t in op.inputs]
+        values[op.output] = of(op).run(op, args, None, None)
+        if op.output in factors:
+            torch.testing.assert_close(values[op.output], interpret(of(op).defn(op), op, args, None, None))
+    assert values[scores].min() == -1
+    assert entry_floor(scores) is None
+    v = g.input("v", (n, d), encoding="dense")
+    v.layout = ("batch", 2, 2, n, d)
+    o = g.route(scores, g.zero(v), n, ONE, "route", eps=1., top_base_size=1)
+    copies = g.expand(o, (d, f), "copies", new=(1,))
+    second = g.route(o, copies, d, d, "second", normalize=False)
+    g.loss(second)
+    resolved = solve.resolve_assumptions(g, Assumptions(depth_tied=()))
+    assert resolved.init_coherent == ((second, (AVERAGED,)),)

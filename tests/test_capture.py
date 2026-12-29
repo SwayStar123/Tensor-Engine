@@ -16,7 +16,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Momentum, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
-                                   DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW,
+                                   DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW, PRODUCT_MEAN_SHARE,
                                    KEY_CONTRAST, MOMENTUM_LEDGER, NORMALISATION_FLOOR, ROW_SPACE_SHARE, Law,
                                    Outcome, input_laws)
 from tensor_engine.claims import capture as capture_claims
@@ -204,9 +204,13 @@ def test_a_product_of_shared_factors_has_a_mean_only_for_even_powers():
     square = g.mul(h, h, "square")
     cube, fourth = g.mul(square, h, "cube"), g.mul(square, square, "fourth")
     g.loss(g.linear(g.add(g.add(square, cube, "s1"), fourth, "s2"), g.dim("out"), "head"))
-    laws = input_laws(g, {t: ONE for t in g.tensors})
+    stated = {}
+    laws = input_laws(g, {t: ONE for t in g.tensors}, stated=stated)
     assert laws["W"] is Law.DIFFUSE
     assert (laws["square"], laws["cube"], laws["fourth"]) == (Law.MEAN, Law.UNKNOWN, Law.MEAN)
+    # Nonnegativity alone is insufficient: a random signed coordinate vector's square has mean share 1/n.
+    assert stated["square"] == stated["fourth"] == (PRODUCT_MEAN_SHARE,)
+    assert not stated["cube"]
 
 
 def test_shared_loss_couples_distinct_gated_projections():
