@@ -29,6 +29,7 @@ from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_cer
 from tensor_engine.dual import DUAL
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_mlp, mlp, prenorm_tanh_stack,
                                             readout_into_stack, tied_roundtrip, transformer)
+from tests.cached import copied
 from tests.tp_models import attention_graph, unit
 from tests.witnessed_rows import witnessed
 from tensor_engine.primitives.route import moe_block
@@ -635,8 +636,13 @@ def test_noncancellation_owners_share_the_upstream_walk(monkeypatch):
 
 def test_a_last_iterate_gives_no_member_verdict():
     from tensor_engine.model_zoo.models import slow_stream
-    diagnostic = evaluate(*slow_stream(-5), unsettled=True)
-    assert diagnostic.unsettled
+    g, scales = slow_stream(-5)
+    g.loss(g.act(g.tensors["W_a"], "tanh", "sat"), CROSS_ENTROPY)
+    diagnostic = evaluate(g, scales, unsettled=True)
+    assert diagnostic.unsettled and not any("sat reads" in issue for issue in diagnostic.issues)
+    for check in (diagnostic.degenerate, diagnostic.unwitnessed, diagnostic.regimes, diagnostic.lazy):
+        with pytest.raises(solve.Unsettled):
+            check()
     with pytest.raises(solve.Unsettled):
         diagnostic.desiderata_at({"width": F(1)})
     with pytest.raises(solve.Unsettled):
@@ -718,13 +724,22 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     missing = replace(d, face_readings=solve.FaceReadings((frozenset(rates),), (), lambda _: None))
     assert missing.desiderata_at(rates)[name] == "undetermined"
 
+    def bad_certificate(_):
+        raise solve.CertificateValidationError("planted face rejection")
+
+    invalid = replace(d, face_readings=replace(missing.face_readings, _solve_point=bad_certificate))
+    with pytest.raises(solve.CertificateValidationError, match="planted face rejection"):
+        invalid.desiderata_at(rates)
+
     # A separate read is unit on each axis, vanishing on the admitted face itself.
     u = g.input("u", g.dim("inu"))
     w = g.dim("z", width=1)
     left = g.scale(g.linear(u, w, "Xa"), Mono.of(width=-1), "xa")
     right = g.scale(g.linear(u, w, "Ya"), Mono.of(positions=-1), "ya")
-    z = g.act(g.add(left, right, "zsum"), "tanh", "sat")
+    total = g.add(left, right, "zsum")
+    z = g.act(total, "tanh", "sat")
     g.loss(g.linear(z, g.dim("final"), "finalmap"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(total, "check", gain=False), g.dim("last"), "lastmap"), CROSS_ENTROPY)
     d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)), init=init)
     joint, = [r for r in d.reads if r.op == "sat"]
     member = solve.nondegenerate_read(joint.tensor, joint.op, joint.input_index, joint.what).name
@@ -732,6 +747,10 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     assert desiderata_module.violates(d, d.assumptions, rates) == ("nondegenerate",)
     assert joint in d.unmet()["nondegenerate"] and read not in d.degenerate()
     assert d.regimes()[joint] == rates and any("sat reads" in issue for issue in d.issues)
+    assert d.degenerate()[joint].at(rates) == d.unwitnessed()[joint].at(rates) == -1
+    assert d.degenerate()[joint].at({axis: 2 * rate for axis, rate in rates.items()}) == -2
+    norm, = [r for r in d.reads if r.op == "check"]
+    assert not norm.enforced and d.regimes()[norm] == rates and any("check reads" in issue for issue in d.issues)
     assert any(o.name == member and o.ray == solve.ray_label(rates) for o in d.decided)
 
 
@@ -800,6 +819,22 @@ def test_each_meeting_keeps_its_upstream_parameters_in_a_single_walk(monkeypatch
     issues = solve._unresolved_meetings(d)
     assert len(set(seen)) == len(seen)
     assert len(issues) == len(d.met) and all(issue.params == ("embed",) for issue in issues)
+
+    # Distinct meetings share a chain of two-input ops; measuring just the first graph walk
+    # would miss repeated walks over a second representation of the very same prefix.
+    g = Graph()
+    w = g.dim("w", width=1)
+    x = h = g.linear(g.input("x", w), w, "embed")
+    z = g.scale(g.input("fixed", w), ONE, "fixed_view")
+    for j in range(16):
+        x = g.add(x, z, "plus" + str(j))
+    met = {g.add(x, h, "sum" + str(j)).name: ("parameter embed",) for j in range(16)}
+    again = replace(d, graph=g, met=met)
+    with mock.patch.object(solve, "_meeting_step", wraps=solve._meeting_step) as walk:
+        shared = solve._unresolved_meetings(again)
+    assert [call.args[0] for call in walk.call_args_list] == g.ops
+    assert len(shared) == len(met)
+    assert all(issue.params == ("embed",) for issue in shared)
 
 
 def test_an_uncapped_change_can_supply_a_necessary_alternative():
@@ -1269,9 +1304,15 @@ def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch
     )
 
 
+@copied
+def _half_depth(stream="normalized", qk_norm=True):
+    """One clean Adam solve for the conflict, structural and renaming checks, each reading a private copy."""
+    graph = deep_transformer(stream=stream, qk_norm=qk_norm, branch_scale=Mono.of(depth=F(-1, 2)))
+    return graph, derive_for(graph, ADAM)
+
+
 def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
-    graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
-    derived = derive_for(graph, ADAM)
+    graph, derived = _half_depth()
     # q_norm c, k_norm / c is exact: their exchange is split equally (the order once gave q_norm 1, k_norm L^-1/2)
     assert derived.params["q_norm"].sigma == derived.params["k_norm"].sigma == Mono.of(depth=F(-1, 4))
     assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))
@@ -1508,8 +1549,7 @@ def _search_leaves(node):
     }),
 ])
 def test_half_depth_attention_tradeoff_is_structural(stream, qk_norm, decisive):
-    graph = deep_transformer(stream=stream, qk_norm=qk_norm, branch_scale=Mono.of(depth=F(-1, 2)))
-    derived = derive_for(graph, ADAM)
+    _, derived = _half_depth(stream, qk_norm)
     assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))
     assert derived.delta["scores"] == Mono.of(depth=F(-1, 2))
     assert derived.unmet()["conflict"]["depth=1"].startswith(CONFLICT)
@@ -1606,9 +1646,8 @@ def _rule_unordered(rule):
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():
-    original = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
+    original, expected = _half_depth()
     renamed, tensors, params = _renamed_graph(original)
-    expected = derive_for(original, ADAM)
     actual = derive_for(renamed, ADAM)
     assert {params[n]: (r.sigma, r.mu) for n, r in expected.params.items()} == {
         n: (r.sigma, r.mu) for n, r in actual.params.items()}

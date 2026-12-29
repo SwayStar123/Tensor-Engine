@@ -162,6 +162,27 @@ class Desideratum:
                        possible=tuple(map(fn, self.possible)), **changes)
 
 
+@dataclass(frozen=True)
+class RayScale:
+    """A diagnostic known only on one face ray. Never extrapolate it to other directions."""
+    rates: tuple[tuple[str, Fraction], ...]
+    exponent: Fraction
+
+    @classmethod
+    def projected(cls, scale, rates):
+        return cls(tuple(sorted((a, Fraction(q)) for a, q in rates.items() if q)), scale.get("t"))
+
+    def at(self, rates):
+        axis, rate = self.rates[0]
+        factor = rates.get(axis, 0) / rate
+        if factor < 0 or {a: q for a, q in rates.items() if q} != {a: q * factor for a, q in self.rates if factor}:
+            raise DerivationError("the scale is known only on its reported ray")
+        return factor * self.exponent
+
+    def __str__(self):
+        return f"{Mono.of(t=self.exponent)} at " + ", ".join(f"{a}={q}" for a, q in self.rates)
+
+
 class DesiderataReport:
     """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `attained_compared`, `enforced`, `desiderata_conflicts`,
     `desiderata_built`, `uniqueness_report` are declared there): what the derivation says about the desiderata."""
@@ -195,32 +216,32 @@ class DesiderataReport:
     def _face_regimes(self):
         """A sampled face can refute the read or make an otherwise witnessed reading uncertain."""
         from .assumptions import nondegenerate_read
-        reads = {nondegenerate_read(r.tensor, r.op, r.input_index, r.what).name: r for r in self.reads if r.enforced}
-        found, uncertain = {}, set()
+        reads = {nondegenerate_read(r.tensor, r.op, r.input_index, r.what).name: r for r in self.reads}
+        found, gaps = {}, {}
         for rates, members in self._face_samples.values():
             for name, read in reads.items():
                 m = members.get(name)
                 outcome = m.at({"t": Fraction(1)}) if m else "undetermined"
                 if outcome == "failed":
-                    found.setdefault(read, (rates, m.comparisons[0][1]))
-                elif outcome != "witnessed":
-                    uncertain.add(read)
-        return found, uncertain
+                    found.setdefault(read, (rates, RayScale.projected(m.comparisons[0][1], rates)))
+                if m and m.row_witness is not None and core_le(ONE, m.row_witness) is False:
+                    gaps.setdefault(read, RayScale.projected(m.row_witness, rates))
+        return found, gaps
 
     def regimes(self) -> dict[Read, dict[str, Fraction] | None | str]:
         """Classify reads as a vanishing-ray witness, nondegenerate (`None`), or `"unknown"`."""
+        from .solve import _settled
+        _settled(self, False)
         self._structure()
         result = {}
         for read in self.reads:
             ray = self._admitted_failure(ONE, read.scale(self))
             attained = read.attained_scale(self)
-            covered = attained is not None and core_le(ONE, attained) is True
+            # A product proof cannot establish coverage over independently solved faces.
+            covered = self.face_readings is None and attained is not None and core_le(ONE, attained) is True
             result[read] = ray if ray is not None else (None if covered else "unknown")
         if self.face_readings is not None:
-            failures, uncertain = self._face_regimes
-            for read in uncertain:
-                if result[read] is None:
-                    result[read] = "unknown"
+            failures, _ = self._face_regimes
             result.update({r: ray for r, (ray, _) in failures.items()})
         return result
 
@@ -229,16 +250,21 @@ class DesiderataReport:
             return self._face_regimes[0][r][1]
         return r.scale(self)
 
-    def degenerate(self) -> dict[Read, Mono]:
+    def degenerate(self) -> dict[Read, Mono | RayScale]:
         """The enforced reads whose upper bounds vanish at this point, with their read scales."""
         return {r: self._read(r) for r, ray in self.regimes().items()
                 if r.enforced and ray not in (None, "unknown")}
 
-    def unwitnessed(self) -> dict[Read, Mono]:
+    def unwitnessed(self) -> dict[Read, Mono | RayScale]:
         """The reads whose witness falls short on a ray. This alone does not establish degeneracy."""
+        from .solve import _settled
+        _settled(self, False)
         self._structure()
-        return {r: s for r in self.reads if (s := r.witnessed_scale(self)) is not None
-                and (ray := self._admitted_failure(ONE, s)) is not None and unwitnessed(r, self, ray)}
+        found = {r: s for r in self.reads if (s := r.witnessed_scale(self)) is not None
+                 and (ray := self._admitted_failure(ONE, s)) is not None and unwitnessed(r, self, ray)}
+        if self.face_readings is not None:
+            found.update({r: s for r, s in self._face_regimes[1].items() if r.enforced})
+        return found
 
     def degenerate_issues(self) -> list[str]:
         """An issue per ordinary or enforced read `regimes` finds vanishing, naming a ray where it does."""
@@ -249,6 +275,8 @@ class DesiderataReport:
         return self._regime_messages(diagnostic=True)
 
     def _regime_messages(self, *, diagnostic: bool) -> list[str]:
+        if not self.settled:
+            return []
         return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below "
                 f"{'its trained scale' if r.ratio else 'its own O(1) scale'} on the ray {ray_label(ray)}: the read "
                 f"({'init / trained' if r.ratio else 'trained: init scale or change'}) {self._read(r)} vanishes there"

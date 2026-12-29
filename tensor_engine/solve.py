@@ -84,7 +84,7 @@ from .defn.contractions import contracts_joined_axis
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
 from .primitives.route import (coherence_bands, coherence_crossovers, refresh_routed_support, selection_crossovers,
                                support_stated)
-from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
+from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, RayScale, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
                           shifted, unlogged)
@@ -579,7 +579,7 @@ class Derivation(DesiderataReport):
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
-    exempt: frozenset[str] | None = None    # outputs with no attained non-lazy comparison: no desideratum applies
+    exempt: frozenset[str] | None = None    # skip own-update enforcement only, not the total
     attained_compared: frozenset[str] | None = None    # `Build.attained_compared` (`lazy` reads them so)
     # by desideratum, the axes and joint rays where it bound: on one whose enforced solution was kept, the rule
     # variables dropping it moves (`_bound_by`); on an axis at the order's point, those it moved in an order choice's
@@ -792,7 +792,7 @@ class Derivation(DesiderataReport):
         if weights is not None:
             point, rates = self._comparison_point(weights)
             if point is not self:
-                return {t.name: bad[0] for t in point._learning()
+                return {t.name: RayScale.projected(bad[0], weights) for t in point._learning()
                         if (bad := point._lazy_change(t.name, rates, reported=reported))}
         self._structure()
         return {t.name: found[0] for t in self._learning() if (found := self._lazy_change(t.name, weights,
@@ -817,11 +817,13 @@ class Derivation(DesiderataReport):
                               self)
         if weights is None and self.face_readings is not None:
             key = non_lazy_tensor(name).name
-            for _, members in self._face_samples.values():
+            for rates, members in self._face_samples.values():
                 if key in members:
                     m = members[key]
                     bounds = m.comparisons[:1] if reported and name in self.exempt else m.comparisons
-                    yield from _shortages(m.target, bounds, {"t": Fraction(1)}, attained)
+                    for part, change, gain in _shortages(m.target, bounds, {"t": Fraction(1)}, attained):
+                        scale = None if change is None else RayScale.projected(change, rates)
+                        yield part, scale, gain if gain == ONE else RayScale.projected(gain, rates)
 
     def desiderata_at(self, rates: Mapping[str, Fraction]) -> dict[str, str]:
         """Each enabled member on this ray: failed even at the upper bound, open, or witnessed
@@ -871,9 +873,12 @@ class Derivation(DesiderataReport):
             return None
         try:
             point, _ = self._comparison_point(rates)
+        except CertificateValidationError:
+            raise
         except DerivationError:
             return {}    # every member undetermined
-        return {m.premise.name: m for family in DESIDERATA for m in _members(point.graph, point, family)}
+        return {m.premise.name: m for family in DESIDERATA
+                for m in _members(point.graph, point, family, diagnostics=True)}
 
     @cached_property
     def _face_samples(self):
@@ -1880,53 +1885,43 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
+def _meeting_step(op, remaining, live):
+    """Union input owners, taking over their storage on last use. Never mutate a shared set."""
+    parents, reusable = [], []
+    for t in op.inputs:
+        if t in live:
+            remaining[t] -= 1
+            parents.append(live[t])
+            if not remaining[t]:
+                reusable.append(live.pop(t))
+    owners = max(reusable, key=len, default=set())
+    for parent in parents:
+        if parent is not owners:
+            owners.update(parent)
+    if op.param is not None and op.param.trainable:
+        owners.add(op.param.name)
+    return owners
+
+
 def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
-    """Where copies of one change meet (`Derivation.met`) they can cancel, so that row reads no lower bound of it: the
-    trained parameters upstream of it rest on the withheld bound, binding or not (where the copies do not cancel the
-    row could bind them, as `_state_uncancelled` reads a slack row), and through the LP every rule does."""
+    """Record every meeting's trainable owners. One step per upstream op, with only the
+    live frontier retained; materialize sorted owner tuples only at actual meetings."""
     if not d.met:
         return []
-    # Compress views and share parent links. A chain of n trained maps stores n links,
-    # not every prefix's full parameter set. Materialize only the reported sites.
     reached = {op.output for op in Graph.upstream_ops(tuple(d.graph.tensors[n] for n in d.met))}
-    links, roots = {}, {}
-    for op in d.graph.ops:
-        if op.output not in reached:
-            continue
-        parents = tuple(dict.fromkeys(roots[t] for t in op.inputs if t in roots))
-        owner = op.param.name if op.param is not None and op.param.trainable else None
-        if owner is None and len(parents) == 1:
-            roots[op.output] = parents[0]
-        else:
-            roots[op.output] = op.output
-            links[op.output] = owner, parents
-
-    materialized = {}
-    found = []
-    for name, sources in d.met.items():
-        root = roots[d.graph.tensors[name]]
-        if root not in materialized:
-            owners, seen, pending = set(), set(), [root]
-            while pending:
-                node = pending.pop()
-                if node in seen:
-                    continue
-                seen.add(node)
-                if node in materialized:
-                    owners.update(materialized[node])
-                    continue
-                owner, parents = links[node]
-                if owner is not None:
-                    owners.add(owner)
-                pending.extend(parents)
-            materialized[root] = tuple(sorted(owners))
-        params = materialized[root]
-        if params:
-            found.append(NotDerived(
-                f"unresolved: {', '.join(params)}, upstream of {name}'s non-lazy row: copies of the change of "
-                f"{', '.join(sources)} meet there and may cancel (premise: change copies not cancelling)",
-                tuple(params)))
-    return found
+    ops = [op for op in d.graph.ops if op.output in reached]
+    remaining = Counter(t for op in ops for t in op.inputs)
+    live, materialized = {}, {}
+    for op in ops:
+        owners = _meeting_step(op, remaining, live)
+        if op.output.name in d.met:
+            materialized[op.output.name] = tuple(sorted(owners))
+        if remaining[op.output]:
+            live[op.output] = owners
+    return [NotDerived(f"unresolved: {', '.join(params)}, upstream of {name}'s non-lazy row: copies of the "
+                       f"change of {', '.join(sources)} meet there and may cancel (premise: change copies not "
+                       "cancelling)", params)
+            for name, sources in d.met.items() if (params := materialized[name])]
 
 
 def _report_desiderata(d: Derivation) -> None:
@@ -1965,6 +1960,7 @@ class _Member(NamedTuple):
     why: str
     target: Scale
     comparisons: tuple    # (part, upper, witness, gain); none for a structural failure
+    row_witness: Scale | None = None    # a read's LP witness can differ from its attained part
 
     def reading(self, rates, face):
         if face is None:
@@ -1987,7 +1983,7 @@ class _Member(NamedTuple):
         return "open" if pending else "witnessed"
 
 
-def _members(graph, d, family):
+def _members(graph, d, family, *, diagnostics=False):
     if family == "non_lazy":
         absorbed = {op.output.name for op in graph.ops if op.attrs.get("silent")}
         for t in d._learning():
@@ -1998,9 +1994,10 @@ def _members(graph, d, family):
             yield _Member(non_lazy_tensor(name), f"{name} (absorbs every change)", ONE, ())
     else:
         for r in d.reads:
-            if r.enforced:
+            if r.enforced or diagnostics:
                 yield _Member(nondegenerate_read(r.tensor, r.op, r.input_index, r.what),
-                              f"{r.tensor} (read by {r.op})", ONE, (("read", r.scale(d), r.attained_scale(d), ONE),))
+                              f"{r.tensor} (read by {r.op})", ONE, (("read", r.scale(d), r.attained_scale(d), ONE),),
+                              r.witnessed_scale(d) if diagnostics else None)
 
 
 def _propose_ray(d, weak, strong):
@@ -6251,7 +6248,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
             derivation.issues.extend(_unresolved_meetings(derivation))
-            if couplings:       # what they write (stated, decided, the held check) no cheap step keeps (`_ShareStep`)
+            if couplings and derivation.settled:   # a cheap or unsettled iterate carries no verdicts
                 _report_desiderata(derivation)
                 derivation.decided += _decided_by_ops(graph, assumptions)
                 derivation.stated += exact_copies(graph)
