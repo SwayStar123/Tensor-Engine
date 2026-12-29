@@ -86,10 +86,10 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
 def step_positions(graph) -> frozenset[str] | None:
     """The axes the run's tokens per optimizer step grow along: every op's per-step uses (`step_uses`) without the
     feature dims a parameter is broadcast over (`Graph._parameter_uses` counts them), the graph's positions and
-    sequence. A property of the run, not of one parameter (a head after pooling sees fewer). A broadcast dim only a
-    parameter made (heads) carries no tokens; None, undecided, where one data can be laid out along (`_data_dims`:
-    patches a channel MLP is broadcast over) grows along an axis declared no token axis, or a use count is not one
-    scale."""
+    sequence. A property of the run, not of one parameter (a head after pooling sees fewer). A broadcast dim growing
+    along no axis data is laid out along (heads a linear makes) carries no tokens; None, undecided, where it grows
+    along such an axis (`_data_dims`: patches, or a dim a token mixing writes) not declared a token axis, or a use
+    count is not one scale."""
     tokens, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set()
     for op in graph.ops:
         count = op.attrs.get("uses", ONE)
@@ -100,8 +100,8 @@ def step_positions(graph) -> frozenset[str] | None:
         uses, dims = _tokens(op, graph)
         tokens |= uses.axes
         broadcast |= set(dims)
-    data = _data_dims(graph)
-    return None if any(set(dim.size.axes) - tokens for dim in broadcast & data) else frozenset(tokens)
+    data = {axis for dim in _data_dims(graph) for axis in dim.size.axes}
+    return None if any(set(dim.size.axes) - tokens & data for dim in broadcast) else frozenset(tokens)
 
 
 def _data_dims(graph) -> set:
