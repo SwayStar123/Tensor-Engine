@@ -1565,11 +1565,12 @@ def test_a_projection_reads_one_whole_feature_row_in_both_passes(fixed_first):
         unavailable, = certificate.check([e])
     assert not unavailable.limit and _verdict(unavailable, "sigma[projection]") == certificate.UNAVAILABLE
     if fixed_first:
-        # Project out the unit batch/position labels: digit 0 must not be used as an absent readout coordinate.
+        # Keep the unit batch/position axes: digit 0 must not be used as an absent readout coordinate.
         from tensor_engine.defn import reads, term
-        port = term.Input(term.features(shape), 0)
-        wire, labels = reads.valued(g.tensors["gate"].producer, term.Defn(term.co("relu", port)))
-        vd = ";".join(certificate._size_source(g, lab.dim) for lab in labels)
+        features = term.features(shape)
+        port = term.Input(term.laid_out(y, features), 0)
+        wire, labels = reads.valued(g.tensors["gate"].producer, term.Defn(term.co("relu", port)), axes=features)
+        vd = ";".join(certificate._size_source(g, certificate._label_size(g, lab)) for lab in labels)
         lines = _with_fields(e.text.splitlines(), "gate", vt=certificate.token(wire), vd=vd)
         assert labels[0].dim == f and lines != e.text.splitlines()
         leading, = certificate.check([certificate.rebound(e, lines)])
