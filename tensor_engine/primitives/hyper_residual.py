@@ -11,6 +11,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..defn import fold, term
+from ..defn.memo import dependent
 from ..defn.surface import Surface
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
@@ -431,6 +432,7 @@ class HyperResidual(Primitive):
                                known=known)
 
 
+@dependent
 def _obligations(product, stream):
     if product.learned is None:
         return product.stated

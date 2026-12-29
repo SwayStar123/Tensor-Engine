@@ -812,7 +812,7 @@ def _live_transport(fault=None, expected=None):
         g = conformance_graph(near_identity=True, streams=2)
         op = g.tensors["res"].producer
     else:
-        gap = fault in ("eps", "null eps", "infinite eps", "short matrix")
+        gap = fault in ("eps", "null eps", "infinite eps", "short matrix", "short logits")
         op = _hyper(None if gap else "identity table", same_extent=True).producer
     state, matrix, _, _ = op.inputs
     port = op.attrs["mixing_port"]
@@ -838,6 +838,13 @@ def _live_transport(fault=None, expected=None):
             matrix.dims = (port.axis, replace(port.axis, name="other"))
         elif fault == "short matrix":
             matrix.layout = ("batch", port.axis, port.axis)
+        elif fault in ("short logits", "short D"):
+            fold.transport(op)
+            matrix.producer.inputs[0].layout = ("batch", port.axis, port.axis)
+        elif fault == "short weight":
+            op.inputs[2].layout = ("batch", port.axis)
+        elif fault == "branch layout":
+            op.inputs[3].layout = ("batch", *op.inputs[3].dims, ONE)
         elif fault == "unknown layout":
             state.layout = None
         elif fault == "matrix layout":
@@ -942,8 +949,10 @@ PRIMITIVES = {
     ], DerivationError),
     "tensor_engine.defn.fold:_update": guards(_live_transport, (), [("role", "without a Fold")], DerivationError),
     "tensor_engine.defn.fold:_transport": guards(_live_transport, (), [
-        *((f, "copy axis") for f in ("wrong axis", "matrix layout", "state layout", "short matrix", "unknown layout")),
-        ("count", "Fold count"), *((f, "product bound") for f in ("replaced D", "stale table", "flag", "defect"))
+        *((f, "copy axis") for f in ("wrong axis", "matrix layout", "state layout", "short matrix", "unknown layout",
+                                     "short weight", "branch layout")),
+        ("count", "Fold count"),
+        *((f, "product bound") for f in ("replaced D", "stale table", "flag", "defect", "short logits", "short D"))
     ], DerivationError),
     "tensor_engine.defn.fold:transport": guards(
         _live_transport, (), [("unstated", "does not state its product premise")], DerivationError),

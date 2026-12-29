@@ -163,8 +163,23 @@ def _binding(op):
     return f"{bound.index} {ids[bound.source]} {_identities(sources, ids)}"
 
 
+@dependent
+def _on_grid(op, out, lead):
+    """Match every executed port against the common leading coordinates and its own ordered feature block."""
+    sorts = tuple(l.sort for l in lead)
+    for leaf in term.walk(out):
+        if isinstance(leaf, term.Input):
+            tensor = op.inputs[leaf.index]
+            prefix, features = leaf.labels[:len(lead)], leaf.labels[len(lead):]
+            if (term.leading(tensor) != lead or tuple(l.sort for l in prefix) != sorts
+                    or any(l.sort != term.FEATURE or l.packed for l in features)
+                    or tuple(l.dim for l in features) != tensor.dims):
+                return False
+    return True
+
+
 def _transport(op, out, w, source):
-    """Core.Fold checks labels and port indices. Bind these to executed placements, count and product premises."""
+    """The matrix rank fixes the contraction position. Check both the Fold and the producer on this grid."""
     from ..primitives import of
     port = op.attrs["mixing_port"]
     matrix, = w.deferred
@@ -172,21 +187,20 @@ def _transport(op, out, w, source):
     state, mixing = op.inputs[w.state], op.inputs[matrix]
     lead = term.leading(state)
     leaf, = (t for t in term.walk(out.stream) if isinstance(t, term.Input))
-    if (w.state != op.stream_input or state.source is not port.state or port.axis != n or source not in leaf.labels
-            or tuple(l.dim for l in leaf.labels if l.sort == term.FEATURE) != state.dims
-            or any(i >= len(op.inputs) for i in w.coefficients + w.subjects)
+    if (w.state != op.stream_input or state.source is not port.state or port.axis != n
+            or source not in leaf.labels or leaf.labels.index(source) != len(lead)
             or mixing.dims != (n, n) or out.labels != out.step.labels
             or not any(l.extent == source and l.dim == n for l in out.labels)
-            or term.UNPLACED in lead or lead != term.leading(mixing)
-            or leaf.labels.index(source) != len(lead)
-            or tuple(l.sort for l in leaf.labels[:len(lead)]) != tuple(l.sort for l in lead)):
+            or term.UNPLACED in lead or not _on_grid(op, out, lead)):
         raise DerivationError(f"{op.output.name}: mixed Fold ports do not bind the same stream and copy axis")
     start = Graph.stream_of(state)
     if (start.name != op.attrs.get("stream") or w.depth != of(start.producer).stream_depth(start.producer)
             or w.depth != op.attrs.get("depth")):
         raise DerivationError(f"{op.output.name}: mixed Fold count does not match the live stream")
     live = product(mixing, n, w.depth)
+    p = mixing.producer
     if (not isinstance(live, Product) or live.evidence != port.evidence
+            or not _on_grid(p, term_for(of(p), p).out, lead)
             or op.attrs.get("near_identity") is not isinstance(live.evidence, Summable)
             or "defect" not in op.attrs or op.attrs["defect"] != live.defect
             or op.attrs.get("doubly_stochastic") is not live.doubly_stochastic):
