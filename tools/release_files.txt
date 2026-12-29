@@ -1834,6 +1834,7 @@ formal/TensorEngine/Proofs/DyckTracking/DichWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Dichotomy.lean
 formal/TensorEngine/Proofs/DyckTracking/DualHat.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpProjection.lean
+formal/TensorEngine/Proofs/DyckTracking/EmpStep.lean
 formal/TensorEngine/Proofs/DyckTracking/Failure.lean
 formal/TensorEngine/Proofs/DyckTracking/Family.lean
 formal/TensorEngine/Proofs/DyckTracking/FbCont.lean
