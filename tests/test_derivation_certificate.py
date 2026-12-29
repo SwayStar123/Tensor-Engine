@@ -818,11 +818,7 @@ def test_a_fixed_input_projects_to_a_column_before_the_first_square_row(encoding
     assert report.limit["forward"] == (("H",), None, "")
     backward, bound, why = report.limit["backward"]
     assert not backward and bound is None and "lift across the LP's feasible set is unproved" in why
-    # The gradient rule tie still requires a row for each produced input.
-    if preprocess:
-        assert report.limit["gradient"] == ((), None, "no eligible init output cotangent is tied to its rules' form")
-    else:
-        assert report.limit["gradient"] == (("Z", "b", "H"), None, "")
+    assert report.limit["gradient"] == (("Z", "b", "H"), None, "")
     if preprocess or encoding == DENSE:
         assert "compiles false: the trained tape needs a selected input column, not a conditioned feature" in (
             core.ask("witness\n" + e.text).splitlines())
