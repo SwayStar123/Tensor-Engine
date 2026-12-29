@@ -29,6 +29,12 @@ T = lambda p: Mono.of(seq=p)  # noqa: E731
 N = lambda p: Mono.of(width=p)  # noqa: E731
 
 
+@lru_cache(maxsize=None)
+def _token_read(assumptions, **options):
+    """Share the identical default and independent controls across the score-factor and width checks."""
+    return derive(attention_block(**options), assumptions)
+
+
 @pytest.mark.parametrize("score_factor", [1., 100.])
 def test_fixed_head_gaussian_overlap_explicitly_assumes_the_missing_moment_regime(score_factor):
     """The review's scalar-head counterexample must never be reported as an unconditional Gaussian theorem."""
@@ -45,7 +51,7 @@ def test_fixed_head_gaussian_overlap_explicitly_assumes_the_missing_moment_regim
     assert "head_dim > 32 s_0 eventually" in text and "lambda <= s_0" in text
     assert "not checked from exponents or base constants" in text
     assert "bounded-score theorem does not prove that case" in SCORE_REMAINDER.statement
-    independent = derive(attention_block(seq=N(1), vocab=N(3), own_values=True))
+    independent = _token_read(Assumptions(), seq=N(1), vocab=N(3), own_values=True)
     assert GAUSSIAN_SCORE_MOMENT_REGIME not in independent.stated
 
 
@@ -76,7 +82,7 @@ def test_attention_over_a_fixed_vocabulary_keeps_its_values_scale(beta):
     (P36 3(b)) and the score-value covariance keeps sd(scores) = Theta(1) of the values' scale, decided (no issue).
     A raw-torch draw at vocab 8, causal rows, d = 32, 128, 512 measured rms(attn) / rms(v) 0.50, 0.48, 0.48 (the d^-1/2
     read: 0.18, 0.09, 0.04)."""
-    d = derive(attention_block(), Assumptions(value_independence=beta))
+    d = _token_read(Assumptions(value_independence=beta))
     assert across_overlaps(attention_block()) == (("attn", Mono()),)
     assert d.forward["scores"] == Mono() and d.forward["attn"] == d.forward["W_v"] and d.issues == []
 
@@ -337,7 +343,7 @@ def test_attention_over_one_token_input_falls_with_its_scores_where_seq_grows_wi
 
 
 def test_width_rules_do_not_depend_on_sequence_length():
-    rules = parameterize(derive(attention_block()), ADAM)
+    rules = parameterize(_token_read(Assumptions()), ADAM)
     for r in rules.values():
         assert r.lr.get("seq") == 0 and r.init_std.get("seq") == 0
 
