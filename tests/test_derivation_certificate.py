@@ -2084,13 +2084,14 @@ def _sized_eps(edit=lambda line: line, accept=frozenset()) -> tuple[str, tuple]:
 def test_an_eps_sized_at_another_reading_is_rebuilt_at_both_gradient_scales():
     """`Core/StepCoef.lean` `epsOf`: W_q's eps is the damping claim at the smaller of its gradients at both scales, the
     init one replayed with `gs` flipped (there its `param_activation` reads the engine's training-only broadcast mean);
-    with that read accepted the value matches and only the gradient's own pin is left. A size below the rebuilt one may
-    read a reading not rebuilt (open); one above is refused."""
+    with that read accepted the value matches and the gradient reads no unsettled minimum. A size below the rebuilt
+    one may use a reading not rebuilt (open); one above is refused."""
     report = _attention_report()
     assert report.step_blockers["eps", "W_q"] == ("broadcast mean", True)
     assert report.steps["eps", "W_q"].startswith("uncertified: at the other gradient scale: the parameter row of W_q")
     mean = frozenset({"broadcast mean"})
-    assert _sized_eps(accept=mean)[1] == report.step_blockers["grad", "W_q"] == ("pinned", False)
+    assert report.steps["grad", "W_q"] == "certified"
+    assert _sized_eps(accept=mean) == ("certified", None)
     resized = lambda q: lambda line: f"coef eps W_q {q}" if line == "coef eps W_q -1" else line
     assert _sized_eps(resized(-2), mean)[1] == ("not implemented", True)
     assert _sized_eps(resized(0), mean)[1] == ("step value", False)

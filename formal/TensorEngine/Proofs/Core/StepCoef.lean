@@ -7,13 +7,12 @@
    solve's verdicts, steps and pins and the certificate's other fields, its limit mask among them, held fixed), so
    `vars` lists no minimum. A re-derived gradient's lookup-led averages read from both sides have a lookup reaching
    their normed sum's replayed forward scale (`gradOf_led`, `ledFault_sound`, both definitional): `F` at `x*` only
-   picks which averages are tried both sides. An eps the engine sizes at another reading is read at the smaller of its gradients at both
-   gradient scales (`epsOf_sized`), the other replayed with the `gs` assumption flipped (`otherScale_gs`; the other
+   picks which averages are tried both sides. An eps sized at another reading uses the smaller gradient across
+   both scales (`epsOf_sized`), the other replayed with the `gs` assumption flipped (`otherScale_gs`; the other
    certificate lines, the trained evaluation's, are trusted to hold there) and, at init, every loss law proved to keep
    its seed (`otherGrad_seeds`). Not proved: that no step, layer or slice reading the engine also reads lies below
-   both (the engine is trusted there),
-   that `c.needed d.ops` covers every two-sided decision the
-   gradient or its scales use, that `ss[x]` bounds the sum's true scale, the Gram law's link to the lookups' scale,
+   both (the engine is trusted there), that `c.needed d.ops` covers every two-sided decision the gradient or its
+   scales use, that `ss[x]` bounds the sum's true scale, the Gram law's link to the lookups' scale,
    that they equal the lines re-derived at `x*` itself, minima uncleared; that the rebuilt rows are the
    engine's (the generated rules are trusted, as in `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that
    `vars` lists every other variable read (`readVars`), that a row which did not rebuild cannot reach a certified
