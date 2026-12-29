@@ -260,7 +260,12 @@ a slice fact is a parameter use's own axis or an odd input slot's carried one, `
 slots, carries and summed coordinates are trusted). A fact flips a class of coordinates of fixed size: rope's pairs
 (2) flip together, so the scores are a sum of orthogonal pairs, each at most twice its terms' second moments; such a
 sum is read CLT from above only (`slicedSum true` reads both sides: a pair may cancel inside, so no lower witness rests on it,
-`Cert.coreUpperOnly`). A head split (a regroup: a row-major split of one axis) carries one-coordinate slices only,
+`Cert.coreUpperOnly`). Independently, the **forward** dot product has both sides where the core decides
+the product law and the reading keeps `contraction forward moments` for the transformed rows. Given the
+common input, the first second-moment matrix is a scalar times the identity; its trace pairing with the
+second gives the product of the two squared row scales times the joined volume. `blocksWitness_sound`
+checks that very exponent, not a change term. `pair_rms` uses the uniform bounds in the stated premise,
+not inferred from class flips or marginal scales. A head split (a regroup: a row-major split of one axis) carries one-coordinate slices only,
 and two nontrivial class partitions never compose, so a class never outgrows the largest op's. A sum of pairwise uncorrelated addends (all
 but one flip alone: `Slices.uncorrelated`; `Primitive.sums_operands` or `adds_param` declare it) has exact scale its
 largest term (`Cert.exactOf`; an added zero-init parameter, decided by `GOp.passes` from its kind's forward rule and `law=zero`, leaves its input's; an average decided from both sides, its values' operand's): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
@@ -278,6 +283,15 @@ substitutions, every used forward requirement rechecked, and each write's upper 
 and half the declared depth within the incoming bound (`gradOf_stream_bound`, relative to local upper laws).
 A branch may read the table **as input** to a different fresh local map: flipping that map's draw fixes both
 the input and the table. Writing the table itself or reusing an earlier write draw does not qualify.
+
+For fixed counts, `Cert.divisorAverage` can additionally use a lookup-led sum followed by a matching
+norm, a fully fresh projection and feature-only views. The lead must still pass `ledFault`; the peak
+must equal the projected values' replayed scale. `ValueRows.view_sound` checks a single source feature
+for every key, not independence of replicated features. `column_sound` proves one-hot selection in storage
+order. Trusted: executed term, concrete reshape volumes, encoding, draw and storage metadata (no ball,
+grouping, parameter view, reuse or transpose), as well as the declared sum, norm and map carries.
+`value_lower` gives a finite lower bound conditional on the projected row moments, lookup Gram and
+mixed-entry estimates. This route supplies neither a change witness nor a score-value overlap.
 
 Growing keys instead require fixed id support (trusted single input size `insizes=1`, not collision probability).
 The valued terms must preserve the same position slot on the lookup, optional norm and map, and the average

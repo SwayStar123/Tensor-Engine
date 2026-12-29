@@ -4,12 +4,18 @@ import TensorEngine.Proofs.Core.Carries
 import TensorEngine.Proofs.Core.Chain
 import TensorEngine.Proofs.Core.Credit
 import TensorEngine.Proofs.Core.DepthRead
+import TensorEngine.Proofs.Core.PairScore
 import TensorEngine.Proofs.Core.ScalarParity
 import TensorEngine.Proofs.Core.ScalarSums
 import TensorEngine.Proofs.Core.SliceParity
 
 namespace TensorEngine.Core.Cert
 
+#print axioms column_guard
+#print axioms divisorAverage_extra
+#print axioms blocksWitness_sound
+#print axioms pair_rms
+#print axioms rotated_projection
 #print axioms errors_none
 #print axioms TensorEngine.Core.DepthRead.decide_spec
 #print axioms fieldsOf_depth

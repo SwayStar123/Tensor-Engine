@@ -57,11 +57,20 @@ import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Transport
 import TensorEngine.Proofs.Core.Undecided
+import TensorEngine.Proofs.Core.ValueRows
+import TensorEngine.Proofs.Core.ValueView
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms ValueRows.view_sound
+#print axioms ValueRows.column_sound
+#print axioms ValueRows.value_energy
+#print axioms ValueRows.value_lower
+#print axioms ValueRows.rows_sound
+#print axioms ValueRows.lead_sound
+#print axioms ValueRows.supplement_at
 #print axioms Projection.place_sound
 #print axioms Projection.paired_sound
 #print axioms AxisImage.coverage

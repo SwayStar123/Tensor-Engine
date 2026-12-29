@@ -184,6 +184,11 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   range R has smallest weight <= e^-R; a tied group's 1/|G| is attained as its score -> infinity (tied keys: SpreadAttention)
 - [x] head shares (`head_share_sup`): per-head shares <= beta of q, k, v and their changes give `HeadSup beta`
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
+- [ ] Instantiate the conditional score and viewed-value laws on executed graphs. `blocksWitness_sound`
+  checks the ordinary dot-product term and retained post-transform moments; `pair_rms` proves both sides
+  given those moments. `rotated_projection` supplies isotropy for uniform gain, not the uniform lower bound.
+  `ValueRows.view_sound` and `column_sound` prove the index and one-hot actions; `lead_sound` proves
+  the graph path. Still needed: concentration of the lookup and mixed entries in `value_lower`.
 - [ ] Connect the additive carry and fixed-id checks to the network Gram law (trusted).
   `Overlap.carried_sound` proves the path; `gradOf_stream_bound` checks the depth bound under local upper laws.
   `stream_gram_lower` and `id_gram_lower` are conditional inequalities. First missing: joint row flips for projected writes.
