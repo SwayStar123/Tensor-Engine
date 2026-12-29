@@ -298,4 +298,30 @@ theorem value_lower {Ω ι κ τ : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
   apply mul_le_mul_of_nonneg_left _ (sq_nonneg _)
   simpa only [H, mul_assoc] using stream_gram_lower T p a L W v b ε δ hp hs ha hb hv hl hc
 
+private theorem placement {order xs : List Nat} (c : Coord)
+    (hn : order.Nodup) (hs : xs.length = order.length) :
+    order.map (c.put order xs) = xs := by
+  induction order generalizing xs c with
+  | nil => simp_all
+  | cons i ls ih =>
+    cases xs with
+    | nil => simp at hs
+    | cons x xs =>
+      rw [List.nodup_cons] at hn
+      simp only [List.length_cons, Nat.succ.injEq] at hs
+      rw [List.map_cons, Coord.put, List.headD_cons, List.tail_cons, Coord.put_not_mem _ hn.1,
+        Coord.set_same, ih _ hn.2 hs]
+
+/-- At every rank the executed output-to-storage axis order separates all
+    distinct logical cells. In particular its composition with a column
+    selection never identifies two different (feature, id) tuples. -/
+theorem order_injective {rank : Nat} {order xs ys : List Nat} (h : orderOk rank order)
+    (hx : xs.length = rank) (hy : ys.length = rank)
+    (he : ∀ i < rank, Coord.put (fun _ => 0) order xs i = Coord.put (fun _ => 0) order ys i) :
+    xs = ys := by
+  simp only [orderOk, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at h
+  obtain ⟨⟨rfl, hn⟩, hr⟩ := h
+  exact (placement (fun _ => 0) hn hx).symm.trans
+    ((List.map_congr_left (fun i hi => he i (hr i hi))).trans (placement _ hn hy))
+
 end TensorEngine.Core.ValueRows

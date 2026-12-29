@@ -66,6 +66,7 @@ namespace TensorEngine.Core
 
 #print axioms ValueRows.view_sound
 #print axioms ValueRows.column_sound
+#print axioms ValueRows.order_injective
 #print axioms ValueRows.value_energy
 #print axioms ValueRows.value_lower
 #print axioms ValueRows.rows_sound

@@ -288,8 +288,10 @@ For fixed counts, `Cert.divisorAverage` can additionally use a lookup-led sum fo
 norm, a fully fresh projection and feature-only views. The lead must still pass `ledFault`; the peak
 must equal the projected values' replayed scale. `ValueRows.view_sound` checks a single source feature
 for every key, not independence of replicated features. `column_sound` proves one-hot selection in storage
-order. Trusted: executed term, concrete reshape volumes, encoding, draw and storage metadata (no ball,
-grouping, parameter view, reuse or transpose), as well as the declared sum, norm and map carries.
+order. A pure axis permutation of storage (`StorageOrder`, not a callable's nominal axis lineage)
+preserves distinct table cells (`viewed_order`, `order_injective`). Trusted: executed term, concrete
+reshape volumes, encoding, draw and storage metadata (no ball, grouping, other map, reuse or
+execution transpose), as well as the declared sum, norm and map carries.
 `value_lower` gives a finite lower bound conditional on the projected row moments, lookup Gram and
 mixed-entry estimates. This route supplies neither a change witness nor a score-value overlap.
 

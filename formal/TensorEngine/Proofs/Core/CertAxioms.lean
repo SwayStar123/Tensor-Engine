@@ -12,6 +12,7 @@ import TensorEngine.Proofs.Core.SliceParity
 namespace TensorEngine.Core.Cert
 
 #print axioms column_guard
+#print axioms viewed_order
 #print axioms divisorAverage_extra
 #print axioms blocksWitness_sound
 #print axioms pair_rms

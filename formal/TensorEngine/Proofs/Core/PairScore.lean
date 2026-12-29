@@ -18,10 +18,19 @@ open TensorEngine.Rules MeasureTheory
 theorem column_guard {c : Cert} {g : GOp} (h : (g.overlapOp c).data.column) :
     g.overlap.column = true ∧ g.draw = true ∧ g.mapped = false ∧ g.param.isSome = true ∧
     g.factor.isSome = true ∧ Protocol.str g.fields "law" "-" = "gaussian" ∧
-    (∀ k ∈ ["ball", "groups", "pview", "reused", "transpose"], g.fields.lookup k = some "0") ∧
+    g.tableLayout = true ∧
+    (∀ k ∈ ["ball", "groups", "reused", "transpose", "execTranspose"], g.fields.lookup k = some "0") ∧
     ∃ t e, g.ins.head? = some t ∧ g.encs.head? = some e ∧ (∀ op ∈ c.ops, op.out ≠ t) ∧ e ∈ Lookup.encodings := by
   simpa only [GOp.overlapOp, GOp.rawTable, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true,
     beq_iff_eq, Lookup.selects_iff, produced, List.any_eq_false, bne_iff_ne, and_assoc, beq_eq_false_iff_ne] using h
+
+/-- At a viewed table the raw order itself passed the injectivity guard.
+    A map's nominal axes alone cannot witness this. -/
+theorem viewed_order {c : Cert} {g : GOp} (h : (g.overlapOp c).data.column)
+    (hv : g.fields.lookup "pview" = some "1") :
+    ∃ order, g.order = some order ∧ ValueRows.orderOk g.overlap.tableRank order = true := by
+  obtain ⟨_, _, _, _, _, _, hg, _⟩ := column_guard h
+  simpa [GOp.tableLayout, hv, Option.any_eq_true] using hg
 
 /-- A new lower side is local to the divisor and requires the lead's share. -/
 theorem divisorAverage_extra {c : Cert} {j : Nat} (ha : c.coreAverage j ≠ some true)
