@@ -55,6 +55,33 @@ def Fresh (ns : List Node) (c : Carry) (μ : Measure Ω) (X : Ω → Sample) (L 
     ∀ p ∈ c.own, Drawn ns p → MeasurePreserving (flip p) μ μ ∧ Function.Involutive (flip p) ∧
       Changes X l [p] (flip p)
 
+/-- On the draw space itself, with arbitrary side data, it suffices to give the single-copy
+    symmetry of the joint law. The transformations commute and are involutions by construction. -/
+theorem fresh_of_symmetric {D : Type*} [MeasurableSpace D] (μ : Measure (Params × D))
+    (f : D → Nat → Nat → Op) (s : D → State)
+    (sym : ∀ l : Fin L, ∀ p ∈ c.own, Drawn ns p →
+      μ.map (fun x => (twist x.1 l [p], x.2)) = μ) :
+    Fresh ns c μ (fun x => ⟨x.1, f x.2, s x.2⟩) L := by
+  intro l
+  let flip := fun (p : String) (x : Params × D) => (twist x.1 l [p], x.2)
+  refine ⟨flip, fun p q x => ?_, fun p hp hd => ⟨⟨?_, sym l p hp hd⟩, ?_, fun _ => rfl⟩⟩
+  · refine Prod.ext ?_ rfl
+    funext r m
+    simp only [flip, twist]
+    split_ifs <;> rfl
+  · apply Measurable.prodMk _ measurable_snd
+    refine Measurable.of_eval fun q => Measurable.of_eval fun m =>
+      Measurable.of_eval fun a => ?_
+    have h : Measurable fun x : Params × D => x.1 q m a :=
+      (measurable_pi_apply _).comp ((measurable_pi_apply _).comp ((measurable_pi_apply _).comp measurable_fst))
+    simp only [twist]
+    split <;> first | exact h | exact h.neg
+  · intro x
+    refine Prod.ext ?_ rfl
+    funext q m
+    simp only [flip, twist]
+    split <;> simp
+
 private theorem simultaneous (fresh : Fresh ns c μ X L) (l : Fin L) {ps : List String}
     (good : ∀ p ∈ ps, p ∈ c.own ∧ Drawn ns p) :
     ∃ σ, MeasurePreserving σ μ μ ∧ Function.Involutive σ ∧ Changes X l ps σ := by

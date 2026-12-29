@@ -130,6 +130,7 @@ namespace TensorEngine.Core
 #print axioms DepthTie.Kernel.joint
 #print axioms DepthTie.together
 #print axioms DepthTie.sliced_neg
+#print axioms DepthTie.fresh_of_symmetric
 #print axioms DepthTie.decide_involution
 #print axioms DepthTie.decide_flips
 #print axioms DepthTie.Witness.graph_flips
