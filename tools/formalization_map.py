@@ -1568,11 +1568,17 @@ def build_dump(*, clean_tree: Path | None = None) -> DumpSource:
     root = ROOT
     if clean_tree is not None:
         # --no-cache clears the build, including executables other tests may still be using.
+        from tools.lean_cache import record_path
+
         root = clean_tree
         shutil.copytree(ROOT / "tools", root / "tools", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(FORMAL, root / "formal", ignore=shutil.ignore_patterns(".lake"))
+        lake_dir = root / "formal/.lake"
+        lake_dir.mkdir()
+        if (record := record_path()).exists():
+            shutil.copyfile(record, lake_dir / record.name)
         if (packages := FORMAL / ".lake/packages").is_dir():
-            shutil.copytree(packages, root / "formal/.lake/packages", symlinks=True)
+            shutil.copytree(packages, lake_dir / "packages", symlinks=True)
         cmd.append("--no-cache")
     formal = root / "formal"
     with FileLock(formal / ".lake" / "build.lock"):
@@ -1603,8 +1609,12 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
                    TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR), TE_MODEL_ALGEBRA=MODEL_ALGEBRA,
                    TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"), TE_DEMOTE=paths["demote"],
                    TE_UPPER=" ".join(UPPER_PREDICATES), TE_LOWER=" ".join(LOWER_PREDICATES),
-                   TE_ONE_SIDED_GROUP=ONE_SIDED, TE_EXACT=" ".join(EXACT_HEADS), TE_SIDES=" ".join(SIDE_MARKERS),
-                   **({"TE_STATEMENTS_ONLY": "1"} if total is None else {}))
+                   TE_ONE_SIDED_GROUP=ONE_SIDED, TE_EXACT=" ".join(EXACT_HEADS), TE_SIDES=" ".join(SIDE_MARKERS))
+        env.pop("TE_PRIMCHECK_OUT", None)
+        if total is None:
+            env["TE_STATEMENTS_ONLY"] = "1"
+        else:
+            env.pop("TE_STATEMENTS_ONLY", None)
         proc = subprocess.run([lake, "env", "lean", paths["deps"]], cwd=source.formal, env=env,
                               capture_output=True, text=True, encoding="utf-8")
     finally:

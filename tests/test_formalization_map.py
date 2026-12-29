@@ -616,6 +616,32 @@ _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
           _NAME("classifier_literal_table"): False, _KEPT: False}
 
 
+def test_release_dump_keeps_the_compiler_guard_but_not_the_live_build(tmp_path, monkeypatch):
+    """The isolated --check build must still reject an in-place compiler replacement."""
+    from tools import lean_cache
+
+    root = tmp_path / "live"
+    monkeypatch.setattr(fm, "ROOT", root)
+    monkeypatch.setattr(fm, "FORMAL", root / "formal")
+    monkeypatch.setattr(lean_cache, "BUILD", fm.FORMAL / ".lake/build")
+    (root / "tools").mkdir(parents=True)
+    (root / "tools/lean_decl_deps.lean").write_text("import TensorEngine\n")
+    lean_cache.BUILD.mkdir(parents=True)
+    lean_cache.record_path().write_text('{"toolchain":"pin","compiler":"original"}')
+    monkeypatch.setattr(lean_cache, "cache_artifacts", lambda: tmp_path / "artifacts")
+
+    def build(cmd, cwd, **kwargs):
+        assert "--no-cache" in cmd and cwd != root
+        monkeypatch.setattr(lean_cache, "BUILD", cwd / "formal/.lake/build")
+        assert not lean_cache.BUILD.exists()
+        lean_cache.check_record("pin", "replacement")
+
+    monkeypatch.setattr(fm.subprocess, "run", build)
+    with pytest.raises(SystemExit, match="changed since the last build"):
+        fm.build_dump(clean_tree=tmp_path / "clean")
+    lean_cache.check_record("pin", "original")
+
+
 @pytest.fixture(scope="module")
 def dump_source():
     return fm.build_dump()
