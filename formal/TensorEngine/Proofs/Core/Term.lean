@@ -444,7 +444,9 @@ private theorem gridMove_sound {t : Term} {b : Build} (lit : Literals t b) {n a 
       z l < b.extent l ∧ (if axes.contains l then ix else Action.copy).Read b l o z := by
     have hh := List.all_eq_true.mp ht.2 l hl
     by_cases h : l ∈ axes
-    · have pick : ix = .pick 0 := ht.1.resolve_left (by rintro ⟨_,rfl⟩; simp at h)
+    · have pick : ix = .pick 0 := ht.1.resolve_left (by
+        rintro ⟨_,rfl⟩
+        simp at h)
       simp [h, unitPosition] at hh
       simp [z, h, pick, lit l hh.2, Action.Read, fromEnd]
     · simp [h] at hh
@@ -472,6 +474,7 @@ private theorem gridJets_sound {t : Term} {b : Build} (lit : Literals t b) (i k 
       intro o ho
       split at hn <;> try contradiction
       · rename_i j ls h
+        split at hn <;> try contradiction
         cases hn
         refine ⟨_,_,.input h,by decide,?_⟩
         intro bit
@@ -479,7 +482,7 @@ private theorem gridJets_sound {t : Term} {b : Build} (lit : Literals t b) (i k 
         subst j
         rename_i active
         rw [h] at ho
-        exact ⟨by simp,_,ls,o,h,(Bool.and_eq_true_iff.mp active).2,ho,.here⟩
+        exact ⟨by simp,_,ls,o,h,active,ho,.here⟩
       · rename_i dst a axes ix h
         rw [h] at ho
         split at hn <;> try contradiction
@@ -513,7 +516,9 @@ private theorem gridJets_sound {t : Term} {b : Build} (lit : Literals t b) (i k 
           · obtain ⟨he,u,ls,x,hu,hg,hx,dep⟩ := lw hw
             exact ⟨.inr he,u,ls,x,hu,hg,hx,.via vc (step c (.inr rfl)) dep⟩
         rcases how with rfl | rfl
-        · exact ⟨_,_,.add h jv jw,by omega,fun bit => ⟨by have := (live bit).1; omega, (live bit).2⟩⟩
+        · refine ⟨_,_,.add h jv jw,by omega,fun bit => ⟨?_, (live bit).2⟩⟩
+          have := (live bit).1
+          omega
         · refine ⟨_,_,.mul h jv jw,Nat.mul_pos pv pw,fun bit => ⟨?_, (live bit).2⟩⟩
           rcases (live bit).1 with hd | he
           · have := Nat.mul_pos hd pw
@@ -524,13 +529,22 @@ private theorem gridJets_sound {t : Term} {b : Build} (lit : Literals t b) (i k 
 
 /-- At every output entry a positive tangent and a complete path to the
     selected slot at its sole position. -/
-theorem unitGrid_sound {t : Term} {i : Nat} (h : (gridMask t).testBit i)
+theorem unitGrid_sound {t : Term} {drops : Array Bool} {i : Nat} (h : (gridMask t drops).testBit i)
     (b : Build) (lit : ∀ l, (labelOf t l).extent = .lit 1 → b.extent l = 1)
     (o : Coord) (ho : Inside b (node t t.root).labels o) :
+    (∀ n, n < t.nodes.size → ∀ dst a axes, node t n = .move dst [(a, axes, .pick 0)] →
+      drops[n]? = some true) ∧
     (∃ v d, GridJet t b i t.root o v d ∧ 0 < d) ∧
     ∃ a ls x, node t a = .input i ls ∧ Inside b ls x ∧ Depends (Step t b) a x t.root o ∧
       ∀ l ∈ ls, (labelOf t l).sort = .position → b.extent l = 1 ∧ x l = 0 := by
   unfold gridMask at h
+  split at h
+  case isFalse => simp at h
+  rename_i checked
+  refine ⟨?_,?_⟩
+  · intro n hn dst a axes he
+    have hc := List.all_eq_true.mp checked n (List.mem_range.mpr hn)
+    simpa [he] using hc
   cases hm : (gridJets t t.nodes.size)[t.root]? with
   | none => simp [hm] at h
   | some mask =>
@@ -542,11 +556,13 @@ theorem unitGrid_sound {t : Term} {i : Nat} (h : (gridMask t).testBit i)
       obtain ⟨hd,a,ls,x,ha,hg,hx,dep⟩ := live h
       refine ⟨⟨v,d,jet,hd⟩,a,ls,x,ha,hx,dep,?_⟩
       intro l hl hp
-      have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hg).2 l (List.mem_filter.mpr ⟨hl, by rw [hp]; rfl⟩)
+      have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hg).2 l (List.mem_filter.mpr ⟨hl, by
+        rw [hp]
+        rfl⟩)
       simp only [unitPosition, Bool.and_eq_true, beq_iff_eq] at hh
       have hlt := hx l hl
-      rw [lit l hh.2] at hlt
-      exact ⟨lit l hh.2, by omega⟩
+      rw [lit l hh.1.2] at hlt
+      exact ⟨lit l hh.1.2, by omega⟩
 
 private theorem offset_append (b : Build) (ls : List Nat) (l : Nat) (x : Coord) :
     flatIndex b (ls ++ [l]) x = flatIndex b ls x * b.extent l + x l := by
@@ -1500,7 +1516,7 @@ structure Reply (t : Term) (b : Build) (i : Nat) (ans : Reading) : Prop where
         ∃ n ls, ∃ z : Coord, node t n = .input i ls ∧ (∀ l ∈ ls, z l = x l) ∧ Depends (Step t b) n z t.root o)
 
 theorem reading_sound (t : Term) (b : Build) (i : Nat) (ds y : Dims) :
-    Reply t b i (reading t (analyse t) i (gridMask t) ds y) := by
+    Reply t b i (reading t (analyse t) i ds y) := by
   constructor
   · intro n ls o x hn hd
     obtain ⟨r, hr, hu, hi⟩ := analyse_upper t b hn hd

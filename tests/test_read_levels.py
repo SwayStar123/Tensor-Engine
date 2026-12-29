@@ -527,7 +527,7 @@ def test_a_broadcast_inside_a_partition_does_not_read_the_other_part():
 
     def pull(body, k):
         d = term.Defn(body)
-        maps = reads.reads(op, d).index_map.inputs
+        maps = index_maps._grid_reads(op, d, reads.reads(op, d).index_map.inputs)
         ins = [index_maps.Input(index_maps.keyed(m), 1, 1, ()) for m in maps]
         out = run.interpret(d, op, inputs, None, None)
         at = index_maps.exactly(frozenset({k}))
@@ -575,18 +575,22 @@ def test_crossed_singleton_grids_keep_the_peers_extent_in_both_orders():
     from tensor_engine.primitives.base import term_for
 
     for reverse in (False, True):
-        g = Graph()
-        n = g.dim("n", width=1, base_size=8)
-        x, y = (g.input(k, n, encoding="dense") for k in ("x", "y"))
-        x.layout = ("batch", g.dim("one", base_size=1), 4, n)
-        y.layout = ("batch", 2, 1, n)
-        z = g.mul(y, x, "z") if reverse else g.mul(x, y, "z")
-        z.layout = ("batch", 2, 4, n)
-        g.loss(z)
-        xs = {x: torch.ones(1, 1, 4, 8), y: torch.ones(1, 2, 1, 8, requires_grad=True)}
-        op = z.producer
-        out = run.interpret(term_for(of(op), op), op, [xs[t] for t in op.inputs], None, None)
-        grad, = torch.autograd.grad(out[0, 0, 0, 0], xs[y])
-        assert grad[0, :, 0, 0].tolist() == [1., 0.]
-        read = index_maps.pulled(g, op, index_maps.exactly(frozenset({0})))[op.inputs.index(y)]
-        assert read.must is not None and 1 not in read.must and -1 not in read.must
+        for crossed in (False, True):
+            g = Graph()
+            n = g.dim("n", width=1, base_size=8)
+            one = g.dim("one", base_size=1)
+            x, y = (g.input(k, n, encoding="dense") for k in ("x", "y"))
+            x.layout = ("batch", one, 4, n) if crossed else ("batch", 2, one, n)
+            y.layout = ("batch", 2, 1 if crossed else 4, n)
+            z = g.mul(y, x, "z") if reverse else g.mul(x, y, "z")
+            z.layout = ("batch", 2, 4, n)
+            g.loss(z)
+            xs = {x: torch.ones(1, 1, 4, 8) if crossed else torch.ones(1, 2, 1, 8),
+                  y: torch.ones(1, 2, 1 if crossed else 4, 8, requires_grad=True)}
+            op = z.producer
+            out = run.interpret(term_for(of(op), op), op, [xs[t] for t in op.inputs], None, None)
+            assert out.shape == (1, 2, 4, 8)
+            grad, = torch.autograd.grad(out[0, 0, 0, 0], xs[y])
+            assert grad[0, :, 0, 0].tolist() == [1., 0.]
+            read = index_maps.pulled(g, op, index_maps.exactly(frozenset({0})))[op.inputs.index(y)]
+            assert read.must is not None and 1 not in read.must and -1 not in read.must

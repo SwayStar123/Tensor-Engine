@@ -793,7 +793,8 @@ def sourceLabels (t : Term) (i : Nat) (r : Reach) : List Nat :=
 /-- A position grid containing just the zero tuple, with no hidden key. -/
 def unitGrid (t : Term) (ls : List Nat) : Bool :=
   let ps := ls.filter fun l => (labelOf t l).sort == .position
-  !ps.isEmpty && !(ls.any fun l => (labelOf t l).sort == .key) && ps.all (unitPosition t)
+  !ps.isEmpty && !(ls.any fun l => (labelOf t l).sort == .key) &&
+    ps.all fun l => unitPosition t l && !(node t t.root).labels.contains l
 
 /-- A copy, possibly broadcasting a new axis, or a selection of the sole entry of a position axis. -/
 def gridMove (t : Term) (src dst axes : List Nat) (ix : Action) : Bool :=
@@ -801,11 +802,11 @@ def gridMove (t : Term) (src dst axes : List Nat) (ix : Action) : Bool :=
     src.all fun l => if axes.contains l then unitPosition t l else dst.contains l
 
 /-- At all-one inputs, a positive polynomial and the input slots with a positive tangent.
-    One word of witnesses; slots past it retain the old uncertain reading. No leaf of unknown
+    One word of witnesses; beyond its capacity the entire expression is unknown. No leaf of unknown
     value, signed operation, predicate, partition or masked path gets a positive certificate. -/
 def gridStep (t : Term) (seen : Array (Option Nat)) : Option Nat :=
   match node t seen.size with
-  | .input i ls => some (if i < 64 && unitGrid t ls then 2^i else 0)
+  | .input i ls => if i < 64 then some (if unitGrid t ls then 2^i else 0) else none
   | .move dst [(a, axes, ix)] =>
     if gridMove t (node t a).labels dst axes ix then seen[a]?.join else none
   | .co dst fn [a,b] =>
@@ -821,7 +822,15 @@ def gridJets (t : Term) : Nat → Array (Option Nat)
     let seen := gridJets t n
     seen.push (gridStep t seen)
 
-def gridMask (t : Term) : Nat := ((gridJets t t.nodes.size)[t.root]?.join).getD 0
+/-- The term wire uses pick 0 for both a checked singleton Drop and an integer selection.
+    Only the former verifies that the selected axis is a singleton at execution. -/
+def checkedPicks (t : Term) (drops : Array Bool) : Bool :=
+  (List.range t.nodes.size).all fun n => match node t n with
+    | .move _ [(_, _, .pick 0)] => drops[n]? == some true
+    | _ => true
+
+def gridMask (t : Term) (drops : Array Bool) : Nat :=
+  if checkedPicks t drops then ((gridJets t t.nodes.size)[t.root]?.join).getD 0 else 0
 
 /-- A radix change of coordinates inside an example. The other coordinates are copied.
     A successful reshape supplies equal products of the two radix blocks. -/
@@ -852,7 +861,7 @@ def regroups (t : Term) (i : Nat) : Nat → Nat → Bool
 def coversRegroup (t : Term) (i : Nat) (dense cut : Bool) : Bool :=
   dense && !cut && regroups t i t.nodes.size t.root
 
-def project (t : Term) (i units : Nat) (x y : Dims) (r : Reach) : Reading :=
+def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
     let ls := sourceLabels t i r
     let (base, unsure) := relation t ls r.ctx
     let out := (node t t.root).labels
@@ -883,16 +892,14 @@ def project (t : Term) (i units : Nat) (x y : Dims) (r : Reach) : Reading :=
       match lookup r.indices l with
       | [.apply _ (.roll w (.lit 0) true) (.output j)] => w != j || (labelOf t w).sort != .batch
       | _ => true
-    let broadcast := base == .top && !batchMove && r.lag == 0 && direct.isNone && units.testBit i
-    let rel := if batchMove then Rel.top else if broadcast then .all else
-      if spatial || (reordered && base == .identity) then Rel.regroup else
+    let rel := if batchMove then Rel.top else if spatial || (reordered && base == .identity) then Rel.regroup else
       if block.isSome then Rel.block else if second.isSome && own then .identity else
       if regroup && direct.isNone then .window true else direct.getD
       (if removed && ((lead t out).isNone || kept || (lead t out).any ls.contains) then .reduce else base)
     let k := key t ls
     let keyMap := k.bind fun l => overKeys (lookup r.indices l)
     let consumed := consumed t ls ks r.indices
-    let ks := if broadcast then "identity" else if block.isSome then "all" else if second.isSome && own then
+    let ks := if block.isSome then "all" else if second.isSome && own then
         if second.any fun l => overKeys (lookup r.indices l) == some "all" then "all" else "reduce"
       else if keyOnly then "identity" else if rel == .reduce || (match rel with | .table _ => true | _ => false) then "reduce"
       else if direct.isSome then (keyMap.getD "identity") else keyMap.getD ks
@@ -944,7 +951,7 @@ def finish (t : Term) (i : Nat) (r : Reach) (ans : Reading) : Reading :=
   let m := {ans.map with rel, unsure := ans.map.unsure || (!ans.map.detached && !r.realized)}
   {ans with map := m, keys := if m.detached then ans.keys else ks, same}
 
-def reading (t : Term) (hits : List Hit) (i units : Nat) (x y : Dims) : Reading :=
+def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
   match reach t hits i with
   | none =>
     if through t i then
@@ -954,7 +961,7 @@ def reading (t : Term) (hits : List Hit) (i units : Nat) (x y : Dims) : Reading 
     else
       {map := {rel := .top, unsure := true}, keys := "top", keyConsumed := false,
        local_ := x.map fun _ => none, absent := none}
-  | some r => finish t i r (keyReading t i (project t i units x y r))
+  | some r => finish t i r (keyReading t i (project t i x y r))
 
 def rowFactor (t : Term) : Node → Option Nat
   | .draw _ => none
@@ -969,8 +976,7 @@ def tableRows (t : Term) : Option Nat :=
 /-- Count fixed table rows only for reads at the same example, position and key. -/
 def readings (t : Term) (xs : List Dims) (y : Dims) : List Reading × Option Nat :=
   let hits := analyse t
-  let units := gridMask t
-  let rs := (List.range xs.length).zip xs |>.map fun (i, x) => reading t hits i units x y
+  let rs := (List.range xs.length).zip xs |>.map fun (i, x) => reading t hits i x y
   let required := (node t t.root).labels.filter fun l => (labelOf t l).sort == .key
   let pointwise := (List.range xs.length).all fun i => match reach t hits i with
     | none => false

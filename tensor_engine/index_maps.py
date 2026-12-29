@@ -678,8 +678,26 @@ def _key_floors(op: Op, spans: dict, floors: dict, at):
             yield _Bound(lab.extent)
 
 
+def _grid_reads(op, definition, maps):
+    """A positive tangent reaches the entire singleton grid. The ordinary term wire
+    does not distinguish an executed singleton check (Drop) from selecting index zero."""
+    from .defn import term
+    if not core.available() or definition is None:
+        return maps
+    drops = [isinstance(t, term.Move) and isinstance(t.ix, term.Drop) for t in term.walk(definition.out)]
+    if not any(drops) or (wire := _movement_wire(op, definition, "reads.grid")) is None:
+        return maps
+    mask = int(ask(" ".join([wire, *(str(int(d)) for d in drops)])))
+    return [replace(m, positions="all", keys="identity") if mask & (1 << i) and m.positions == "top"
+            and not m.lag and not m.detached and not m.unsure else m for i, m in enumerate(maps)]
+
+
 def _pull(op: Op, out: Reads, spans: dict, floors: dict, at, maps, demanded=(),
           witnessed=()) -> tuple[list[Reads], tuple]:
+    from .primitives import of
+    from .primitives.base import term_for
+    if core.available() and any(m.positions == "top" for m in maps):
+        maps = _grid_reads(op, term_for(of(op), op), maps)
     thresholds = ()
     # No key means no weight entry and no query gradient. This guard applies to every operand not ``witnessed``.
     for least in dict.fromkeys(_key_floors(op, spans, floors, at)) if not out.unread else ():
@@ -1031,28 +1049,30 @@ def token_reads(graph: Graph, cut, edges: dict) -> frozenset:
     return frozenset(k for k, r in edges.items() if r.some and not without[k].some)
 
 
-def _pull_seed(op: Op, slot: int, dense: bool, cut: bool) -> bool:
-    """Transport a physical seed, not an ALL record: the latter omits hidden coordinates."""
+def _movement_wire(op, definition, query):
+    """Unrecorded moves and incompatible physical feature frames have no coverage wire."""
     from .defn import reads, term
-    from .primitives import of
-    from .primitives.base import term_for
-    if not dense or len(op.inputs) != 1 or not core.available():
-        return False
-    definition = term_for(of(op), op)
     if definition is None or reads._unplaced(definition):
-        return False
+        return None
     if any(not t.recorded for t in term.walk(definition.out) if isinstance(t, term.Move)):
-        return False
-    # A physical view can expose a different feature frame than its declared tensor.
-    # In that case the read wire cannot bind its slots: retain the ordinary transfer.
+        return None
     try:
         reads.feature_labels(op.output, definition.out.labels)
         for i, leaf in reads._inputs(definition).items():
             reads.feature_labels(op.inputs[i], leaf.labels)
     except ValueError:
+        return None
+    return reads._encode(op, definition, query)
+
+
+def _pull_seed(op: Op, slot: int, dense: bool, cut: bool) -> bool:
+    """Transport a physical seed, not an ALL record: the latter omits hidden coordinates."""
+    from .primitives import of
+    from .primitives.base import term_for
+    if not dense or len(op.inputs) != 1 or not core.available():
         return False
-    wire = reads._encode(op, definition, "reads.regroup")
-    return ask(f"{wire} {slot} {int(dense)} {int(cut)}") == "1"
+    wire = _movement_wire(op, term_for(of(op), op), "reads.regroup")
+    return wire is not None and ask(f"{wire} {slot} {int(dense)} {int(cut)}") == "1"
 
 
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True) -> tuple[dict, dict]:
