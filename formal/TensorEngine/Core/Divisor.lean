@@ -64,6 +64,16 @@ def droppedChange (c : Cert) (k : Nat) : Option (Nat × String) := do
   let (_, t) ← ((changeVars c k).zip g.ins).find? fun (d, t) => d.isNone && (changeVar c channel t).isSome
   pure (call.op, t)
 
+/-- Neither replay of a call (the ordinary `upper`, the lower `rp`) has an own term or an emission in `kind`'s
+    channels. -/
+def unprojected (kind : String) (upper : Replay) (rp : Replayed) : Bool :=
+  (inChannels (channelsOf kind) rp).isEmpty && upper.toOption.any fun u => (inChannels (channelsOf kind) u).isEmpty
+
+/-- The replay whose terms call `k` gives a `kind` variable's rows: the lower one for an attained kind. -/
+def termReplay (c : Cert) (rs : List Replay) (kind : String) (k : Nat) : Replay :=
+  if kind.startsWith "A" then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k)
+  else rs.getD k (.error (.other s!"no call {k}"))
+
 /-- Terms of a recipe call, and its requires. An attained change takes its terms from the lower replay, its upper
     claims shown attained (their witnesses' premises then read), its requires from the ordinary one; where the core
     does not show its update attained, they are no facts (`Demand.fact`). -/
@@ -77,17 +87,18 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
   if let some e := dropped.bind fun (op, t) => unstated c op [(s!"the absent change of {t}", premise)] then
     [.error (e.prefixed s!"call {k}: ")]
   else
-    let terms := if lower then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k) else upper
     let make := fun what (rp : Replayed) own pass sub p => match operandRows c sub p with
       | some (l, g) =>
         let upperPs := if lower then (rp.upperOn.toOption.getD []).map fun premise => { premise } else []
         Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ upperPs) fact)
       | Option.none => .error (.other s!"{what} is not along {c.axis}")
-    let bounds := match terms with
+    let bounds := match termReplay lowerCall c rs kind k with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
-      -- a lower replay bounds an attained change only where the upper claims it reads are shown attained
+      -- a lower replay bounds an attained change only where the upper claims it reads are shown attained; a call
+      -- putting no term in the kind's channels in either replay bounds nothing there (else refused: `demands_refused`)
       | .ok rp => match lower, rp.upperOn with
-        | true, .error why => [.error (.other s!"call {k}: {why}")]
+        | true, .error why =>
+          if unprojected kind upper rp then [] else [.error (.other s!"call {k}: {why}")]
         | _, _ => (inChannels (channelsOf kind) rp).map
           (make s!"a term of call {k} bounding variable {i}" rp (some i) (if kind == "F" then .forward else .change) [(i, -1)])
     let requires := match upper with
@@ -142,6 +153,13 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
         | .error e => some (e.prefixed s!"call {k}: ")
         | .ok _ => (incomplete c k).map Rejection.other
       .error (why.getD mismatch)
+
+/-- The rows `matching` can accept for `own` from `calls`: each demand's cap-relaxed operand below the other. -/
+def relaxedOperands (c : Cert) (rs : List Replay) (own : Option Nat) (calls : List Nat) : List Row :=
+  (calls.flatMap fun k => (candidates lowerCall c rs own k).filterMap Except.toOption).flatMap fun d =>
+    let a := relax c d.own d.left
+    let b := relax c d.own d.right
+    if d.own != own then [] else (if belowOther c a b then [a] else []) ++ if belowOther c b a then [b] else []
 
 /-- Row `r` against its justification: what it read, else why it is rejected. -/
 def rowCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row) : Why → Checked Read
@@ -238,18 +256,21 @@ def knownTerm (c : Cert) (ss : Scales) (p : Row × Row) : Bool := (p.1.form ++ p
 def monotone (c : Cert) (ss : Scales) (ups : Uppers) (p : Row × Row) : Bool :=
   (p.1.form ++ p.2.form).all fun e => (upperRead c ss ups e.1).isSome && (known c ss e.1 || 0 ≤ e.2)
 
-/-- The largest of op `g`'s forward terms at `ss` and `x*` (`decided`: read without the divisor premise), over its
+/-- The largest of op `g`'s forward terms at `ss` and `x*`, over its
     terms reading known scales only. A term reading an unknown scale (an alternative the engine does not read attained,
     `solve._unattained_divisors`) must be `monotone` and at most that largest at the upper point. -/
-def termsValue (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat) (g : GOp) (decided : Bool) :
-    Checked Rat := do
-  let terms ← forwardTerms c rs j g decided
+def termsPeak (c : Cert) (ss : Scales) (ups : Uppers) (g : GOp) (terms : List (Row × Row)) : Checked Rat := do
   let reads := fun (ps : List (Row × Row)) => checkReads c ss (ps.flatMap fun p => p.1.form ++ p.2.form)
   let some q := ((terms.filter (knownTerm c ss)).map (valueAt (scalePoint c ss))).max? | do
     reads terms
     throw (Rejection.other s!"no forward term of {g.out}")
   reads (terms.filter fun p => !monotone c ss ups p || q < valueAt (upperPoint c ss ups) p)
   pure q
+
+def termsValue (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat) (g : GOp) (decided : Bool) :
+    Checked Rat := do
+  let terms ← forwardTerms c rs j g decided
+  termsPeak c ss ups g terms
 
 /-- A bound on op `g`'s unknown scale: its forward reading rests on its premises but attainment (the divisor
     premise), each stated and undecided, and its terms are `monotone`; their largest at the upper point. -/
@@ -267,13 +288,31 @@ def formsValue (c : Cert) (forms : List Exp) : Option Rat := do
 /-- A divisor the core decides attained: op `g`'s forward terms, read without the divisor premise, peak at its exact
     scale (`ex`, `Cert.exacts`) at the point; attainment rests on `Cert.exactOf`'s trust. The value and the exact
     scale's premises. -/
-def exactScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (ups : Uppers) (j : Nat)
+def formScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (ups : Uppers) (j : Nat)
     (g : GOp) : Option (Rat × List String) := do
   let some (.ok (some (forms, ps))) := ex.lookup g.out | Option.none
   let e ← formsValue c forms
   let q ← (termsValue c rs ss ups j g true).toOption
   guard (q == e)
   pure (q, ps)
+
+/-- A two-sided average can lack an affine form through a repeated input. At the point,
+    compare the replay peak with its values' attained input scale, not a feasible F.
+    Require that input in the terms themselves so the scale derivation covers it. -/
+def averageScale (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat)
+    (g : GOp) : Option (Rat × List String) := do
+  let v ← g.overlap.valueInput g.ins
+  guard (c.divisorAverage j == some true && !g.split && !(g.node c).zero)
+  let terms ← (forwardTerms c rs j g true).toOption
+  guard (terms.any fun p => (p.1.form ++ p.2.form).any fun e => c.vars[e.1]? == some ("F", v))
+  let q ← (termsPeak c ss ups g terms).toOption
+  guard (((ss.lookup v).bind Except.toOption) == some q)
+  return (q, [])
+
+/-- Either an exact form, or the value input of a two-sided average, reaches the replay peak. -/
+def exactScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (ups : Uppers) (j : Nat)
+    (g : GOp) : Option (Rat × List String) :=
+  formScale c rs ex ss ups j g <|> averageScale c rs ss ups j g
 
 def scaleOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (ups : Uppers) (j : Nat)
     (g : GOp) : Checked Rat := do
@@ -297,6 +336,85 @@ def scalesUppers (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : S
   (List.range c.ops.length).foldl (scaleStep c rs ex) ([], [])
 
 def scales (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : Scales := (scalesUppers c rs ex).1
+
+/-- The tensors `outs` and every tensor they descend from. -/
+def Cert.needed (c : Cert) (outs : List String) : List String :=
+  c.ops.foldr (init := outs) fun g needed => if needed.contains g.out then g.ins ++ needed else needed
+
+/-- Tensor `t`'s replayed forward scale in `ss` (a graph input's 0; `none`: not replayed). -/
+def scaleIn (c : Cert) (ss : Scales) (t : String) : Option (Checked Rat) :=
+  if produced c t then ss.lookup t else some (.ok 0)
+
+/-- The actual scalar on the Fold's write, on this solve's ray. A free scalar
+    must have its multiplier coordinate (readVars includes alpha of each needed op). -/
+def writeFactor (c : Cert) (g : GOp) : Option Rat := do
+  match ← g.factor with
+  | some x => return x.get c.axis
+  | none => return c.lp.at (← varOf c "alpha" g.out)
+
+/-- Requirements of this op's actual forward replays, not the rows supplied by the
+    emitter. Non-stream inputs must enter monotonically; a Fold's incoming state
+    may be subtracted (its depth inequality is also checked explicitly below). -/
+def depthRequires (c : Cert) (rs : List Replay) (ups : Uppers) (j : Nat) (g : GOp) : Bool :=
+  (recipeCalls c "F" j "forward").all fun k =>
+    ((rs[k]?).bind Except.toOption).any fun rp =>
+      rp.effects.requires.all fun (a, b) => (termRow c.axis (a.sub b) []).any fun r =>
+        (r.form.all fun (i, v) => match c.vars[i]? with
+          | some ("F", t) => (ups.lookup t).isSome && (g.stream.isSome || 0 ≤ v)
+          | some (kind, t) => free kind && !c.minimum i && (t == g.out || some t == g.param)
+          | none => false) && residual r (upperPoint c [] ups) ≤ 0
+
+/-- Reconstruct an upper bound without relying on *any* average's lower side.
+    The residual row only returns the incoming scale. Check its separate depth
+    obligation against a recursively bounded branch, including when all pins are given. -/
+def depthStep (c : Cert) (rs : List Replay) (ups : Uppers) (j : Nat) (g : GOp) : Option Rat := do
+  let q ← upperOf c rs [] ups j g
+  guard (depthRequires c rs ups j g)
+  if let some s := g.stream then
+    let (i, update) ← g.overlap.fold
+    let prev ← ups.lookup (← g.ins[i]?)
+    guard (prev == q)
+    match update with
+    | none => guard (g.out == s)
+    | some k =>
+      guard (DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry)
+      let depth ← (Protocol.parseMono g.depthEntry.depth).toOption
+      let w ← ups.lookup (← g.ins[k]?)
+      let f ← writeFactor c g
+      guard (w + f + depth.get c.axis / 2 ≤ q)
+  return q
+
+/-- Only use ops already in the premise and variable closure of the read. -/
+def depthBounds (c : Cert) (rs : List Replay) (needed : List String) : Uppers :=
+  let used := Overlap.members needed
+  c.ops.zipIdx.foldl (init := []) fun ups (g, j) =>
+    if !used g.out then ups else
+    match depthStep c rs ups j g with
+    | some q => (g.out, q) :: ups
+    | none => ups
+
+/-- The first lookup-led average among the ops `outs` descend from, read from both sides (`Cert.divisorAverage`, decided
+    against its sum's `F` at `x*`), whose sum or terminal carry is outside the needed set or whose
+    replayed scale is missing, lacks a depth bound or exceeds the lookup scales. -/
+def ledFault (c : Cert) (rs : List Replay) (ss : Scales) (outs : List String) : Option Rejection :=
+  if c.leads.all Option.isNone then none else
+  let needed := c.needed outs
+  let used := Overlap.members needed
+  let bounds := if c.streams.isEmpty then [] else depthBounds c rs needed
+  c.ops.zipIdx.findSome? fun (g, j) => match c.leads.getD j none with
+    | some (x, los) =>
+      if !used g.out || c.divisorAverage j != some true then none else
+        -- A carry's terminal scale need not be an ancestor of the average in the one-block DAG.
+        if !used x then some (.other s!"the lookup share of {g.out}: unread scale of {x}") else
+        match scaleIn c ss x with
+        | none => some (.other s!"the lookup share of {g.out}: no forward scale of {x}")
+        | some (.error e) => some (e.prefixed s!"the lookup share of {g.out}: ")
+        | some (.ok q) =>
+          if c.streams.any (·.output == x) && !(bounds.lookup x).any (· ≤ q) then
+            some (.other s!"the lookup share of {g.out}: no depth-summed upper bound at {x}'s replayed scale")
+          else if los.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (q ≤ ·) then none
+          else some ⟨"lookup share", s!"no lookup of {g.out}'s average reaches {x}'s replayed forward scale"⟩
+    | none => none
 
 /-- Only the forward calls behind the scales the solve uses; a decided one's exact scale's premises. -/
 def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (roots : List String) : List String :=

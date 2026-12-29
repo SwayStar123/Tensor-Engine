@@ -187,6 +187,16 @@ def rests : List (String × String) := [
 /-- The readings in `rests`: no claim carries them, so no credit is due (`Core/Credit.lean`). -/
 def claimlessReadings : List String := ["depth_how built=aligned", "depth_how built=asserted", "depth_how prop=independent"]
 
+/-- (claim, premise): unneeded at an untied stream update whose writes flip
+    (`Proofs/Core/DepthTieClaims.lean`). -/
+def flipShown : List (String × String) := [
+  ("residual_depth_bound", "per-layer buffers differ"),
+  ("residual_depth_bound", "writes mean zero over depth"),
+  ("residual_forward", "depth-tied blocks"),
+  ("residual_forward", "per-layer buffers differ"),
+  ("residual_forward", "writes mean zero over depth")
+]
+
 def restsByKind : List (String × String × String) := [
   ("attend", "equicorrelated_sum", "attained alignment"),
   ("bias", "add_forward", "attained accumulated update"),
