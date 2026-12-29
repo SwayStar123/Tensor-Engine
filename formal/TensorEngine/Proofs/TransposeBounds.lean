@@ -1,5 +1,5 @@
 /- Proofs of the TransposeBounds claims (`tensor_engine/claims/transpose_bounds.py`), from
-   `Proofs/TransposeBounds/{Core,Limit,Width,Event,Program,PerToken}.lean`. -/
+   `Proofs/GaussianBand.lean` and `Proofs/TransposeBounds/{Core,Limit,Width,Event,Program,PerToken}.lean`. -/
 import TensorEngine.Generated.TransposeBounds
 import TensorEngine.Proofs.GaussianBand
 import TensorEngine.Proofs.TransposeBounds.LimitWitness
