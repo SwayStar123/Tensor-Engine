@@ -176,7 +176,8 @@ LINEAR_LOOKUP_ROWS = Claim(
                "the exponent of max(1/V, 1/U) whatever the law (FIXED_ID_LAW holds its constants); where V grows, a "
                "token id's c_t / U <= C max(1/V, 1/U) is the stated UNIFORM_GROWTH (Zipf ids with s >= 1 break it; "
                "at U ~ V the largest row carries a log factor, balls into bins); a position index's share is 1/U by "
-               "the injective case."),
+               "the injective case while U <= V, and 1/V once the uses outgrow its rows (positions read them evenly, "
+               "c_t = U / V, the encoding's definition): max(1/V, 1/U), which a fixed V gives whatever the layout."),
     terms=((("share", F(1)),), (("uses", F(-1)),)),
     counts=("uses",),
     terms_kind="alternatives",

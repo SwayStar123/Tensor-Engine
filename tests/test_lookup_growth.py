@@ -146,13 +146,13 @@ def _position_table(rows: Mono) -> Graph:
     d = g.dim("d", width=1)
     table = g.linear(g.input("positions", g.dim("ctx", base_size=8, **dict(rows.powers)), encoding=POSITION_INDEX),
                      d, "table")
-    g.loss(g.linear(g.act(table, "relu", name="h"), g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(g.act(table, "relu", name="h"), g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     return g
 
 
 def _measured_share(rows: int, uses: int):
-    """The largest row's mean-loss table gradient over one use's output gradient (`claims.LINEAR_LOOKUP_ROWS`), all equal,
-    with the ids spread cyclically over the rows (the most even layout: any other's largest share is at least it)."""
+    """The largest row's mean-loss table gradient over one use's output gradient, all equal (`LINEAR_LOOKUP_ROWS`), the
+    ids spread cyclically over the rows (the most even layout: any other's largest share is at least it)."""
     import torch
     table = torch.zeros(rows, 4, requires_grad=True)
     g = torch.randn(4)
@@ -171,7 +171,7 @@ def test_a_position_tables_read_share_is_its_rows_once_the_uses_outgrow_them():
     assert read_share(use(_position_table(ONE))) == ONE
     assert read_share(use(_position_table(Mono.of(seq=1)))) == Mono.of(seq=-1)
     assert _measured_share(128, 128) == pytest.approx(1 / 128)
-    with pytest.raises(DerivationError, match="differ by scaling ray"):
+    with pytest.raises(DerivationError, match="differs by scaling ray"):
         read_share(use(_position_table(Mono.of(width=1))))
     assert derive_for(_position_table(ONE), SGD).unresolved == []
 

@@ -38,7 +38,7 @@ from itertools import groupby
 from . import core
 from .assumptions import DENSE_GRADIENT_SUPPORT, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside
 from .errors import DerivationError
-from .exponents import ONE, Mono, freed, is_mono, sweeping
+from .exponents import ONE, Mono, freed, is_mono, mono_max, sweeping
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, batch_factor, total_size, use_batch
 from .unit_ball import UnitBall
 
@@ -58,11 +58,21 @@ def _token_law(size: Mono) -> tuple[Stated, ...]:
     return (FIXED_ID_LAW,) if size == ONE else (UNIFORM_GROWTH,)
 
 
+def _position_share(size: Mono, uses: Mono) -> Mono:
+    """Positions read the rows evenly: a row holds 1 / min(size, uses) of them (one use each until the uses outgrow the
+    rows, `claims.LINEAR_LOOKUP_ROWS`)."""
+    share = mono_max((-size, -uses))
+    if not is_mono(share):
+        raise DerivationError(f"a position index's row share, 1 / min(rows {size}, uses {uses}), differs by scaling "
+                              "ray; project the graph onto one with Graph.along")
+    return share
+
+
 # the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
 # id holds 1 / size of the uses (two share it with chance 1 / size; size: the ids reached, `lookup_ids`), a position
-# index one
+# index `_position_share`
 LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, _token_law),
-                    POSITION_INDEX: LookupLaw(lambda size, uses: -uses)}
+                    POSITION_INDEX: LookupLaw(_position_share)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 
