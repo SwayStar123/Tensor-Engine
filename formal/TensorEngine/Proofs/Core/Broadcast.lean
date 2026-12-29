@@ -131,6 +131,12 @@ private theorem mean_ok {env : Env} {m : Option Exp}
   unfold broadcastMeanOf
   split <;> lifted
 
+private theorem operand_value {env : Env} {e : Expr} {x : Exp} (he : e.meanOperand = true)
+    (hx : (eval env e).run' {} = .ok [x]) (ms : List (String × Option Exp × Bool)) :
+    eval (env.withMeans ms) e = pure [x] :=
+  let hs := stableEval ms e env he
+  hs.1.trans (lifted_ok hs.2 hx)
+
 /-- The guarded operands denote one canonical term, at every mean table and from any effect state. -/
 theorem meanFree_terms {env : Env} {t b : Expr} (h : meanFree env t b = true) :
     (∃ x : Exp, x.Canon ∧ ∀ ms, eval (env.withMeans ms) t = pure [x] ∧ eval (env.withMeans ms) b = pure [x]) ∧
@@ -145,9 +151,7 @@ theorem meanFree_terms {env : Env} {t b : Expr} (h : meanFree env t b = true) :
     refine ⟨⟨x, ?_, fun ms => ?_⟩, m, hmean, hle⟩
     · rw [hcanon]
       exact Exp.canon_build _ _
-    · have a := stableEval ms t env ht
-      have d := stableEval ms b env hb
-      exact ⟨a.1.trans (lifted_ok a.2 hx), d.1.trans (lifted_ok d.2 hy)⟩
+    · exact ⟨operand_value ht hx ms, operand_value hb hy ms⟩
   · contradiction
 
 /-- The evaluator's singleton broadcast maximum, with absence omitting the first term. -/
@@ -178,15 +182,113 @@ theorem broadcastValue_mono (x y : Exp) {m n : Option Exp} (h : ∀ a ∈ m, ∃
     rw [hd, broadcastValue, broadcastValue, Exp.get_max, Exp.get_max, Exp.get_add, Exp.get_add]
     exact max_le_max (add_le_add_right ((Exp.le_true_iff _ _).mp had k) _) le_rfl
 
-private theorem broadcastValue_eq {x : Exp} (hc : x.Canon) {m : Option Exp} (hle : ∀ e ∈ m, e.le Exp.one = true) :
-    broadcastValue x x m = x := by
-  have upper := broadcastValue_mono x x (m := m) (n := some Exp.one) fun a ha => ⟨_, rfl, hle a ha⟩
+private theorem broadcastValue_eq_of_le {x y : Exp} {m : Option Exp} (hc : y.Canon) (hxy : x.le y = true)
+    (hle : ∀ e ∈ m, e.le Exp.one = true) : broadcastValue x y m = y := by
+  have upper := broadcastValue_mono x y (m := m) (n := some Exp.one) fun a ha => ⟨_, rfl, hle a ha⟩
   cases m
   · rfl
   · refine Exp.eq_of_canon (Exp.canon_build _ _) hc fun k => le_antisymm ?_ ?_
-    · simpa [broadcastValue] using (Exp.le_true_iff _ _).mp upper k
+    · simpa [broadcastValue, max_eq_right ((Exp.le_true_iff _ _).mp hxy k)] using (Exp.le_true_iff _ _).mp upper k
     · rw [broadcastValue, Exp.get_max]
       exact le_max_right _ _
+
+/-- The complete absence test at a replacement table. The two unshifted terms need not coincide. -/
+theorem broadcast_pick_value {env : Env} {t b : Expr} {x y : Exp}
+    (ht : t.meanOperand = true) (hb : b.meanOperand = true)
+    (hx : (eval env t).run' {} = .ok [x]) (hy : (eval env b).run' {} = .ok [y])
+    (ms : List (String × Option Exp × Bool)) {m : Option Exp}
+    (hm : (broadcastMeanOf env.op (env.withMeans ms).ctx.assumptions).run' {} = .ok m) :
+    eval (env.withMeans ms) (.ite (.absent (.var .broadcastMean)) b
+      (.maxOf (.cat (.sum t (.var .broadcastMean)) b))) = pure [broadcastValue x y m] := by
+  have hm' := mean_ok (env := env.withMeans ms) hm
+  have hy' := operand_value hb hy ms
+  have hmax := broadcast_eval (operand_value ht hx ms) hy' hm'
+  rw [eval, holds, eval, Env.var, hm']
+  cases m <;> simp only [pure_bind, hmax, hy'] <;> rfl
+
+/-- At fixed inputs the independent term is the answer at *every* admissible table exactly when it
+    dominates the unshifted coherent term. Canonicality matters for literal evaluator equality. -/
+theorem broadcast_pick_invariant_iff {env : Env} {t b : Expr} {x y : Exp}
+    (ht : t.meanOperand = true) (hb : b.meanOperand = true)
+    (hx : (eval env t).run' {} = .ok [x]) (hy : (eval env b).run' {} = .ok [y]) :
+    (∀ ms m, (broadcastMeanOf env.op (env.withMeans ms).ctx.assumptions).run' {} = .ok m →
+      (∀ e ∈ m, e.le Exp.one = true) →
+      eval (env.withMeans ms) (.ite (.absent (.var .broadcastMean)) b
+        (.maxOf (.cat (.sum t (.var .broadcastMean)) b))) = eval env b) ↔
+      y.Canon ∧ x.le y = true := by
+  have hbase : eval env b = pure [y] := operand_value hb hy env.ctx.assumptions.broadcastMeans
+  constructor
+  · intro h
+    let top := [(env.op.outputName, some Exp.one, false)]
+    have hm : (broadcastMeanOf env.op (env.withMeans top).ctx.assumptions).run' {} = .ok (some Exp.one) := by
+      simp only [top, Env.withMeans, broadcastMeanOf, List.find?_cons, beq_self_eq_true]
+      rfl
+    have hh := h top _ hm (by simp [Exp.le, Exp.one])
+    rw [broadcast_pick_value ht hb hx hy top hm, hbase] at hh
+    have he : (x.add Exp.one).max y = y := by
+      have hh' := congrFun hh {}
+      simpa [pure, StateT.pure, Except.pure, broadcastValue] using hh'
+    refine ⟨he ▸ (show ((x.add Exp.one).max y).Canon from Exp.canon_build _ _), ?_⟩
+    apply (Exp.le_true_iff _ _).mpr
+    intro k
+    simpa [Exp.get_max] using congrArg (fun e : Exp => e.get k) he
+  · rintro ⟨hc, hxy⟩ ms m hm hle
+    rw [broadcast_pick_value ht hb hx hy ms hm, hbase, broadcastValue_eq_of_le hc hxy hle]
+
+/-- Exact thresholds on one axis: when the independent term suffices and, for a growing gap,
+    when the unshifted coherent order is reached. -/
+theorem broadcastValue_endpoints (x y : Exp) (m : Option Exp) (k : String) :
+    y.get k ≤ (broadcastValue x y m).get k ∧
+    ((broadcastValue x y m).get k = y.get k ↔ ∀ d ∈ m, d.get k ≤ y.get k - x.get k) ∧
+    (y.get k < x.get k → ((broadcastValue x y m).get k = x.get k ↔ ∃ d ∈ m, d.get k = 0)) := by
+  cases m with
+  | none =>
+    simp only [broadcastValue]
+    exact ⟨le_rfl, by simp, fun h => by simp [h.ne]⟩
+  | some d =>
+    refine ⟨?_, ?_, fun h => ?_⟩
+    · simp [broadcastValue]
+    · simp [broadcastValue, le_sub_iff_add_le, add_comm]
+    · simp [broadcastValue, max_eq_iff, h.ne]
+      intro hd
+      simpa [hd] using h.le
+
+/-- For two single-use readings with output-gradient exponents g and h, the minimum used by
+    `Derived.least` stays at the independent minimum iff a minimizing reading stays at its floor.
+    The two means are the effective ones returned by `broadcastMeanOf`, not necessarily equal. -/
+theorem broadcast_pick_min_iff {e f : Env} {t b : Expr} {x y u v : Exp}
+    (ht : t.meanOperand = true) (hb : b.meanOperand = true)
+    (hx : (eval e t).run' {} = .ok [x]) (hy : (eval e b).run' {} = .ok [y])
+    (hu : (eval f t).run' {} = .ok [u]) (hv : (eval f b).run' {} = .ok [v])
+    (ms : List (String × Option Exp × Bool)) {m n : Option Exp}
+    (hm : (broadcastMeanOf e.op (e.withMeans ms).ctx.assumptions).run' {} = .ok m)
+    (hn : (broadcastMeanOf f.op (f.withMeans ms).ctx.assumptions).run' {} = .ok n) :
+    let pick := Expr.ite (.absent (.var .broadcastMean)) b (.maxOf (.cat (.sum t (.var .broadcastMean)) b))
+    ∃ z w : Exp, eval (e.withMeans ms) pick = pure [z] ∧ eval (f.withMeans ms) pick = pure [w] ∧
+      ∀ (k : String) (g h : Rat), min (g + z.get k) (h + w.get k) = min (g + y.get k) (h + v.get k) ↔
+        (g + y.get k ≤ h + v.get k ∧ ∀ d ∈ m, d.get k ≤ y.get k - x.get k) ∨
+        (h + v.get k ≤ g + y.get k ∧ ∀ d ∈ n, d.get k ≤ v.get k - u.get k) := by
+  refine ⟨_, _, broadcast_pick_value ht hb hx hy ms hm, broadcast_pick_value ht hb hu hv ms hn, ?_⟩
+  intro k g h
+  obtain ⟨hl, el, _⟩ := broadcastValue_endpoints x y m k
+  obtain ⟨hr, er, _⟩ := broadcastValue_endpoints u v n k
+  rw [← el, ← er]
+  have hl' := add_le_add_right hl g
+  have hr' := add_le_add_right hr h
+  rw [le_antisymm_iff, and_iff_left (min_le_min hl' hr'), min_le_iff, le_min_iff, le_min_iff]
+  constructor
+  · rintro (⟨a, b⟩ | ⟨a, b⟩)
+    · exact .inl ⟨hl'.trans b, add_left_cancel (a.antisymm hl')⟩
+    · exact .inr ⟨hr'.trans a, add_left_cancel (b.antisymm hr')⟩
+  · rintro (⟨a, b⟩ | ⟨a, b⟩)
+    · rw [b]
+      exact .inl ⟨le_rfl, a⟩
+    · rw [b]
+      exact .inr ⟨a, le_rfl⟩
+
+private theorem broadcastValue_eq {x : Exp} (hc : x.Canon) {m : Option Exp} (hle : ∀ e ∈ m, e.le Exp.one = true) :
+    broadcastValue x x m = x :=
+  broadcastValue_eq_of_le hc ((Exp.le_true_iff _ _).mpr fun _ => le_rfl) hle
 
 /-- Even if the bound reading was absent at init, replacing the mean table by any that resolves the
     use to none or at most 1 leaves exactly the independent term. -/
@@ -320,6 +422,24 @@ theorem agreeingReads_subst {env : Env} {own : Own} {takesA : Bool} {c : Cond} {
     | _ => false
   kept env (.change 0) (.need (.var .stackDepth) "depth") &&
     kept { env with op.stackDepth := none } (.var .stackDepth) (.input 0)
+
+/-- A gain shared across width copies at output-gradient exponent −1. Changing the mean changes
+    the training gradient; changing just its availability at init changes the two-scale ε. -/
+theorem broadcast_growing_witness :
+    let op : OpInfo := { kind := "norm", normKind := "rms", outputName := "y", outputSize := [("width", 1)] }
+    let r : Step.Reading := ⟨Claims.ADAM_STEP_BOUND.name, some (Claims.ADAM_DAMPING.name, 1), false, false, true⟩
+    let read (m : Option Exp) (only : Bool) : Except String (Rat × Option Exp) := do
+      let grad (gs : String) : Except String Core.Cert.Derived := do
+        let a : Assumptions := { gradientScale := gs, broadcastMeans := [("y", m, only)] }
+        let gain ← (Gen.norm.runParamActivation op [Exp.one] a Exp.one).run' {}
+        return { value := -1 + gain.get "width" }
+      let trained ← grad "training"
+      let sized := trained.least (← grad "init")
+      return (trained.value, ← Step.eps r (Exp.normalize [("width", sized.value)]))
+    read (some Exp.one) true = .ok (0, some [("width", -1 / 2)]) ∧
+    read none false = .ok (-1 / 2, some [("width", -1 / 2)]) ∧
+    read (some Exp.one) false = .ok (0, some Exp.one) := by
+  decide +kernel
 
 /-- A training-only mean is absent at init. With a width⁻¹ mean the coherent term is width, but the
     independent term still wins at width². -/

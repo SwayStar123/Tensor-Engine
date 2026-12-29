@@ -900,6 +900,11 @@ namespace TensorEngine.Rules
 #print axioms meanFree_terms
 #print axioms broadcast_eval
 #print axioms broadcastValue_mono
+#print axioms broadcast_pick_value
+#print axioms broadcast_pick_invariant_iff
+#print axioms broadcastValue_endpoints
+#print axioms broadcast_pick_min_iff
+#print axioms broadcast_growing_witness
 #print axioms meanFree_every
 #print axioms meanFree_pick
 #print axioms meanFree_eval
