@@ -808,7 +808,7 @@ def _live_transport(fault=None, expected=None):
     """Edit a receipt, the program or its producer after binding, without changing the matrix's source token."""
     from tensor_engine import core
     from tensor_engine.defn import fold, memo
-    gap = fault in ("eps", "null eps", "infinite eps", "iters", "short matrix", "short logits")
+    gap = fault in ("eps", "null eps", "infinite eps", "iters", "short matrix", "short logits", "vector logits")
     op = _hyper(None if gap else "identity table", same_extent=True).producer
     state, matrix, _, _ = op.inputs
     port = op.attrs["mixing_port"]
@@ -832,6 +832,12 @@ def _live_transport(fault=None, expected=None):
             del op.attrs["mixing_port"]
         elif fault == "wrong matrix":
             matrix.dims = (port.axis, replace(port.axis, name="other"))
+        elif fault == "extra operand":
+            op.inputs = (*op.inputs, state)
+        elif fault == "extra start operand":
+            state.producer.inputs *= 2
+        elif fault == "vector logits":
+            matrix.producer.inputs[0].dims = (port.axis,)
         elif fault == "short matrix":
             matrix.layout = ("batch", port.axis, port.axis)
         elif fault in ("short logits", "short D"):
@@ -889,7 +895,11 @@ def _row_floor(eps):
     op = g.tensors["res"].producer
     with memo.scope():
         fold.transport(op)
-        g.tensors["xh"].producer.attrs["eps"] = eps
+        attrs = g.tensors["xh"].producer.attrs
+        if eps is None:
+            del attrs["eps"]
+        else:
+            attrs["eps"] = eps
         return fold.transport(op)
 
 
@@ -949,20 +959,26 @@ PRIMITIVES = {
         lambda: conformance_graph(near_identity=True), lambda: conformance_graph(near_identity=True, streams=4),
         raises=ValueError),
     "tensor_engine.defn.fold:_update": guards(_live_transport, (), [
-        ("role", "without a Fold"),
+        ("role", "without a Fold"), ("extra operand", "without a Fold"),
         *((f, "no verified stream write") for f in ("wrong matrix", "stale port", "negative"))
     ], DerivationError),
     "tensor_engine.defn.fold:_transport": guards(_live_transport, (), [
         *((f, "copy axis") for f in ("wrong axis", "matrix layout", "state layout", "short matrix", "unknown layout",
                                      "short weight", "branch layout")),
-        *((f, "Fold count") for f in ("count", "depth", "start depth")),
+        *((f, "Fold count") for f in ("count", "depth")),
         *((f, "product bound") for f in ("replaced D", "missing D", "extra D", "stale table", "flag", "defect",
-                                         "short logits", "short D", "eps", "null eps", "infinite eps", "iters"))
+                                         "short logits", "short D", "eps", "null eps", "infinite eps", "iters",
+                                         "vector logits"))
     ], DerivationError),
+    "tensor_engine.primitives.stream:Stream.defn": guards(_live_transport, (), [
+        (f, "stream start") for f in ("start depth", "extra start operand")
+    ], DerivationError),
+    "tensor_engine.primitives.norm:Norm.defn": guards(_row_floor, (0.,), [(None,)], DerivationError),
     "tensor_engine.primitives.offset:fixed_table": guards(
         _live_transport, (), [("short row", "rectangular")], DerivationError),
     "tensor_engine.defn.structure:_projected_state": guards(
-        _row_floor, (0.,), [(-0.99,), (float("nan"),)], DerivationError),
+        _row_floor, (0.,), [(cast(eps),) for cast in (float, np.float32) for eps in (-0.99, "nan", "inf")],
+        DerivationError),
     "tensor_engine.defn.premises:post_solve_premises": guards(_live_transport, (), [
         ("unknown", "cannot decide near-identity mixing"), ("missing scale", "cannot decide near-identity mixing"),
         ("no core", "verified core unavailable")

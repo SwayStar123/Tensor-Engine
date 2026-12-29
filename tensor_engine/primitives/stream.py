@@ -1,6 +1,7 @@
 """stream: starts a residual stream through ``depth`` repeated blocks; its output is the stream at a typical layer."""
 from __future__ import annotations
 
+from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
@@ -30,8 +31,11 @@ class Stream(Primitive):
     builders = ("stream",)
 
     def defn(self, op):
+        depth = op.attrs.get("depth")
+        if len(op.inputs) != 1 or not isinstance(depth, Mono):
+            raise DerivationError(f"{op.output.name}: a stream start needs one input and its block count")
         x, = pointwise.inputs(op)
-        out = _expression(x, op.attrs.get("depth"))
+        out = _expression(x, depth)
         return term.Defn(out, lambda xs, w, ctx: xs[0], origins=(0,))
 
     sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops

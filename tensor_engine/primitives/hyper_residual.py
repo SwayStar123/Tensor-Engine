@@ -301,6 +301,8 @@ class HyperResidual(Primitive):
 
     def defn(self, op):
         """One stream step: transport the old streams and add the scaled branch write."""
+        if len(op.inputs) != len(self.surface.tensors) or not op.output.dims:
+            return None
         n, *dims = op.output.dims
         source = term.feature(n, "/source", attr=("copy_axis", 0))
         target = term.feature(n, "/target", extent=source)

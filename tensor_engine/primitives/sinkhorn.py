@@ -61,6 +61,8 @@ class Sinkhorn(Primitive):
         if len(op.inputs) != 1 or not isinstance(iters, Integral) or iters < 1:
             return None
         x, = op.inputs
+        if len(x.dims) < 2:
+            return None
         rows, cols = term.features(x.dims)[-2:]
         rows, cols = replace(rows, attr=("rows", 0)), replace(cols, attr=("cols", 0))
         return alternating.projection(x, rows, cols, alternating.Regularizer(op, "eps", iters))

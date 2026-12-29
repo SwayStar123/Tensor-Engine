@@ -97,9 +97,14 @@ def _projected_state(op, out):
         return None
     # projected_cost needs a nonnegative epsilon for the unit-ball bound.
     eps = r.floor.value
-    if eps is not scalar.machine_epsilon and type(eps) not in (float, int, Fraction, np.float64):
+    if isinstance(eps, np.generic) and not callable(eps):
+        if eps.dtype.kind in "biu":
+            eps = int(eps)
+        elif isinstance(eps, np.floating):
+            eps = Fraction(*eps.as_integer_ratio()) if np.isfinite(float(eps)) else float(eps)
+    if eps is not scalar.machine_epsilon and type(eps) not in (float, int, Fraction):
         return None
-    if scalar.scalar(norm, term.Defn(r.floor)).lower is None:
+    if scalar.scalar(norm, term.Defn(Const((), eps))).lower is None:
         raise DerivationError(f"{vector.name}: an RMS projection needs finite nonnegative epsilon")
     state = norm.inputs[r.source.index]
     return state if r.dims == state.dims == vector.dims else None
