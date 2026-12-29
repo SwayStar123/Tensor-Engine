@@ -142,7 +142,10 @@ def spectral(rows, cols) -> str | None:
     """The oriented family's shape: tall, other or invalid. No decision without the core."""
     if not available():
         return None
-    return ask(f"spectral {fan_side(rows)} {fan_side(cols)}")
+    reply = ask(f"spectral {fan_side(rows)} {fan_side(cols)}")
+    if reply not in {"tall", "other", "invalid"}:
+        raise CoreError(f"unrecognized spectral reply: {reply!r}")
+    return reply
 
 
 def equivalent(a: str, b: str) -> bool:

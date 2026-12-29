@@ -169,20 +169,25 @@ theorem Family.sound {d : Family} (h : d.tall = true) : d.Sound := by
   obtain ⟨⟨hs, ht⟩, x, -, hx⟩ := h
   exact ⟨hs, ⟨x, hx⟩, fun A r hr hg _ _ ha hb => Fans.sound ht A r hr hg ha.product hb.product⟩
 
-/-- The engine's budget query and the checker's substitution share the family test. -/
-theorem classify_sound {rows cols : String} (h : classify rows cols = "tall") :
-    ∃ a b, side rows = some a ∧ side cols = some b ∧ Family.Sound ⟨a, b⟩ := by
-  unfold classify at h
-  split at h
-  · rename_i a b ha hb
-    refine ⟨a, b, ha, hb, Family.sound ?_⟩
-    dsimp only at h
-    split at h
-    · contradiction
-    split at h
-    · assumption
-    · contradiction
-  · contradiction
+/-- Both usable budget replies rule out clamping of shrinking factors.
+    Only the tall one supplies the uniform scale theorem. -/
+theorem classify_sound {rows cols : String}
+    (h : classify rows cols = "tall" ∨ classify rows cols = "other") :
+    ∃ a b, side rows = some a ∧ side cols = some b ∧
+      (∀ e ∈ a ++ b, ∀ x, 0 ≤ e.2.get x) ∧ (classify rows cols = "tall" → Family.Sound ⟨a, b⟩) := by
+  cases ha : side rows with
+  | none => simp [classify, ha] at h
+  | some a =>
+    cases hb : side cols with
+    | none => simp [classify, ha, hb] at h
+    | some b =>
+      let d : Family := ⟨a, b⟩
+      have hs : d.nonshrinking = true := by
+        by_contra hn
+        have hk : Family.nonshrinking ⟨a, b⟩ = false := by simpa using hn
+        simp [classify, ha, hb, hk] at h
+      refine ⟨a, b, rfl, rfl, (nonshrinking_iff d).mp hs, fun ht => Family.sound ?_⟩
+      simpa [classify, ha, hb, show Family.nonshrinking ⟨a, b⟩ = true from hs] using ht
 
 /-- The clamping check also applies when no spectral substitution is possible. -/
 theorem checkedReading_sound {c : Cert} {j : ℕ} {claims read : List String}

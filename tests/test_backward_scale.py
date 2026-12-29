@@ -488,6 +488,8 @@ def test_without_the_core_a_use_keeps_its_query_budget():
     with mock.patch.object(core, "_LIB", None):
         found = budgets(separated(), INIT)
         assert not found["R"].certified
+        within = budgets(chain(), INIT)["W"]
+        assert not within.certified and "verified core is unavailable" in within.reason
         reason = found["W"].reason
     assert reason.startswith(EXCEEDED)
     assert reason.endswith("; per token: the verified core is unavailable, so token separability is not decided")
