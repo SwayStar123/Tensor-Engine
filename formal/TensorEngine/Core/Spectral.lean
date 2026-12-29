@@ -141,9 +141,8 @@ def randomProduct (cl : String) : Bool := Generated.rests.contains (cl, bwdPremi
 
 /-- A whole fresh projection: no parameter sharing, kept coordinates,
     detached use, parameter map, patch scatter, or compact feedback. -/
-def tokenEligible (c : Cert) (j : Nat) (g : GOp) (pass : Pass) : Bool :=
-  pass == .backward && !c.premised g.out bwdPremise && c.streams.isEmpty &&
-    c.tokenSites.getD j false && c.indep.getD j false && g.ins.length == 1 &&
+def tokenEligible (c : Cert) (g : GOp) (pass : Pass) : Bool :=
+  pass == .backward && c.streams.isEmpty && g.ins.length == 1 &&
     g.param.isSome && g.draw && !g.mapped && Protocol.str g.fields "law" == "gaussian" &&
     Protocol.str g.fields "kernel" == "_" &&
     (["groups", "ball", "pview", "weightRead", "detached", "depthTied", "transpose"].all fun s =>
@@ -159,7 +158,7 @@ def tokenClaim : String := "per_token_step0_backward"
 /-- Substitute only the initial product law. The pre-substitution list
     still supplies every training obligation to trainedRests. -/
 def tokenReading (c : Cert) (j : Nat) (pass : Pass) (claims : List String) : List String :=
-  if claims.any randomProduct && (c.ops[j]?).any (tokenEligible c j · pass) then
+  if claims.any randomProduct && (c.tokenSites.getD j none).any (tokenEligible c · pass) then
     claims.map fun cl => if randomProduct cl then tokenClaim else cl
   else claims
 

@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import partial
 
-from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
+from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE, TOKEN_PULLBACK,
                           TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Decided, Decision, GradientScale, Stated)
 from .claims import PER_TOKEN_STEP0_BACKWARD
 from .claims.transpose_bounds import band_eps, per_token_u
@@ -53,6 +53,7 @@ class Budget:
     reason."""
     certified: bool
     reason: str
+    premises: tuple[Stated, ...] = ()
 
 
 def weight_read(optimizer, param, geometry) -> str | None:
@@ -140,8 +141,8 @@ def _queries(ops, geometry, per_step: int | None, snapshots: int | None, read: s
 
 
 def _per_token(graph, ops, training: bool, tokens: int | None, axes) -> tuple[float, float] | str:
-    """(the base build's eps, `PER_TOKEN_STEP0_BACKWARD.evaluate`; `_family_eps`, its bound at every build from the base
-    up) where the source's backward at init (not ``training``) is inside the claim's hypotheses, else why not: its
+    """(the base build's eps, `PER_TOKEN_STEP0_BACKWARD.evaluate`; `_family_eps`, its bound within the declared
+    monomial envelope) where the source's backward at init (not ``training``) is inside the claim's hypotheses, else why not: its
     Gaussian draw read through products (`_refusal`), one use, not depth-tied or detached, reading each token's input
     alone through the whole matrix (no prefix, no group, its input at its own token), every loss boundary's law a
     declared per-entry law (`objectives.LAWS`: a supplied cotangent law sees the whole boundary; all boundaries, not
@@ -215,7 +216,7 @@ def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
 
 
 def _family_eps(u: float, n_in: int, n_out: int) -> float:
-    """An upper bound on `PER_TOKEN_STEP0_BACKWARD.evaluate` at every build from the base up while u / n does not
+    """An upper bound on `PER_TOKEN_STEP0_BACKWARD.evaluate` within the monomial envelope while u / n does not
     grow (`_outgrown`): its three deviations with -1/n_in dropped and sqrt((n_in - 1) / n_in) <= 1, each then
     increasing in u / n and in 1 / n_in (the base eps alone does not bound the family: -1/n_in rises toward 0)."""
     return band_eps(u, n_in, n_out, family=True)
@@ -265,12 +266,12 @@ def _token_band(name: str, aspect: float, tokens: int | None, failed: str,
         return Budget(False, f"{name}: {failed}; per token: {eps}")
     base, family = eps
     low, high = band(1, aspect)
-    return Budget(True, f"{name}: used once, no op downstream mixes tokens: per token, eps = {family:.3f} at every "
-                        f"build from the base up (Q = {tokens}, base eps {base:.3f}; ln(3Q / delta) / fan "
+    return Budget(True, f"{name}: used once, no op downstream mixes tokens: per token, eps ≈ {family:.3f} within "
+                        f"the declared monomial envelope (Q = {tokens}, base eps {base:.3f}; ln(3Q / delta) / fan "
                         f"nonincreasing along the family), within [{1 - family:.3f}, "
                         f"{(1 + family) * (1 + aspect):.3f}] of the CLT size and about [10^{low:.2f}, 10^{high:.2f}] in the width limit; Q at the base build's "
                         "batch: a batch transfer at fixed width is not checked, eps grows like sqrt(log B / d*) "
-                        "(claims.PER_TOKEN_STEP0_BACKWARD)")
+                        "(claims.PER_TOKEN_STEP0_BACKWARD)", (TOKEN_PULLBACK,))
 
 
 def budgets(graph, assumptions, *, solve_axes=frozenset()) -> dict[str, Budget]:
@@ -339,7 +340,7 @@ def reading(regime: Stated, use: str | None, certified: dict[str, Budget]) -> St
     return regime
 
 
-def decided(graph, assumptions, *, solve_axes=frozenset()) -> tuple[Decided, ...]:
+def records(graph, assumptions, *, solve_axes=frozenset()) -> tuple[tuple[Decided, ...], dict[str, tuple[Stated, ...]]]:
     """Both scales' certificates of the uses whose input depends on a trained parameter, one per outcome (undecided:
     their regime stays stated); each scope contains the uses that scale certifies: a step-0 band never swaps a training
     regime."""
@@ -356,4 +357,10 @@ def decided(graph, assumptions, *, solve_axes=frozenset()) -> tuple[Decided, ...
                                              if use in read and b.certified == certified)):
                 tail = " (Gaussian draws; `init_law.stated` restates the regime under another law)" if certified else ""
                 out.append(Decided(regime.name, outcome, "; ".join(reasons) + tail, at=swapped if certified else ()))
-    return tuple(out)
+    premises = {use: b.premises for bgt in found.values() for use, b in bgt.items() if b.premises}
+    return tuple(out), premises
+
+
+def decided(graph, assumptions, *, solve_axes=frozenset()) -> tuple[Decided, ...]:
+    """The decision records, without the per-use premises."""
+    return records(graph, assumptions, solve_axes=solve_axes)[0]

@@ -110,6 +110,24 @@ private theorem headPair {b p : ℕ} {ls : List ℕ} (h : atRow b p ls = true) :
   rcases ls with _|⟨l,_|⟨m,ms⟩⟩ <;> simp [atRow] at h
   simp [h]
 
+/-- All indices other than the two token coordinates are genuinely
+    feature labels. In particular no reduction can hide another position. -/
+theorem layout_sound {t : Valued} (h : pointwise t = true) :
+    ∃ b p ys, t.labelsOf t.term.root = b :: p :: ys ∧
+      (labelOf t.term b).sort = .batch ∧ (labelOf t.term p).sort = .position ∧
+      ∀ l < t.term.labels.size, l ≠ b → l ≠ p → (labelOf t.term l).sort = .feature := by
+  unfold pointwise at h
+  split at h <;> try contradiction
+  rename_i b p ys hl
+  simp only [Bool.and_eq_true, layout, List.all_eq_true, List.mem_range, Bool.or_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨⟨hb,hp⟩,ha⟩,_⟩,_⟩ := h
+  refine ⟨b, p, ys, hl, ?_, ?_, ?_⟩
+  · cases e : (labelOf t.term b).sort <;> rw [e] at hb <;> first | rfl | contradiction
+  · cases e : (labelOf t.term p).sort <;> rw [e] at hp <;> first | rfl | contradiction
+  · intro l hlt h1 h2
+    have hh := (ha l hlt).resolve_left (by simp [h1,h2])
+    cases e : (labelOf t.term l).sort <;> rw [e] at hh <;> first | rfl | contradiction
+
 private theorem local_value {t : Valued} {q : Slot} {b p : ℕ} (o : Op) (e : Env ℝ)
     {a a' : Values} (ha : Here q a a')
     (hc : ∀ n < t.term.nodes.size, (∀ m ∈ (t.nd n).refs, m < n) ∧ keeps b p (t.nd n) = true)

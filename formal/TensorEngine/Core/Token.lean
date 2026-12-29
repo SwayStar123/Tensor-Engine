@@ -35,11 +35,17 @@ def keeps (b p : Nat) : Node → Bool
   | .red ls ds _ _ => atRow b p ls && !ds.contains b && !ds.contains p
   | _ => false
 
+/-- The panel is indexed by exactly one batch and one position. Another
+    position (or a split batch or key) must never be treated as a feature. -/
+def layout (t : Valued) (b p : Nat) : Bool :=
+  (List.range t.term.labels.size).all fun l =>
+    l == b || l == p || (labelOf t.term l).sort == .feature
+
 def pointwise (t : Valued) : Bool :=
   match t.labelsOf t.term.root with
   | b :: p :: _ =>
     (labelOf t.term b).sort == .batch && (labelOf t.term p).sort == .position &&
-    t.term.root < t.term.nodes.size &&
+    layout t b p && t.term.root < t.term.nodes.size &&
     (List.range t.term.nodes.size).all fun n =>
       t.nodeOk n && (t.nd n).refs.all (· < n) && (t.labelsOf n).Nodup && keeps b p (t.nd n)
   | _ => false

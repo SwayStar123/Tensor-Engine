@@ -259,14 +259,14 @@ theorem checkedReading_sound {c : Cert} {j : ℕ} {claims read : List String}
 
 /-- The training premise cannot be supplied by another op or a decided line.
     Both row replay and update attainment check this list. -/
-theorem training_guard {c : Cert} {j : ℕ} {env : Env} {claims : List String}
+theorem training_guard {c : Cert} {j : ℕ} {env : Env} {claims read : List String}
     (hs : env.ctx.assumptions.gradientScale = "training")
     (hc : Claims.LINEAR_BACKWARD_RANDOM.name ∈ claims)
-    (h : unstated c j (gradientRests c j .backward "backward" env claims) = none) :
-    (Claims.LINEAR_BACKWARD_RANDOM.name, trainedPremise) ∈ gradientRests c j .backward "backward" env claims ∧
+    (h : unstated c j (gradientRests c j .backward "backward" env claims read) = none) :
+    (Claims.LINEAR_BACKWARD_RANDOM.name, trainedPremise) ∈ gradientRests c j .backward "backward" env claims read ∧
     c.premised (((c.ops[j]?).map (·.out)).getD "") trainedPremise = true := by
   have hm : (Claims.LINEAR_BACKWARD_RANDOM.name, trainedPremise) ∈
-      gradientRests c j .backward "backward" env claims := by
+      gradientRests c j .backward "backward" env claims read := by
     refine List.mem_append_right _ ?_
     simp only [trainedRests, hs, show ("training" != "init") = true by decide, beq_self_eq_true,
       Bool.and_self, ite_true]

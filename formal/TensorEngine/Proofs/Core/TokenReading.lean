@@ -12,7 +12,7 @@ noncomputable section
 
 /-- The arrays computed by the parser, reused across coefficient sweeps. -/
 def Indexed (c : Cert) : Prop :=
-  c.tokenSites = (if c.streams.isEmpty then (Token.flags (c.ops.map GOp.tokenOp)).toArray else #[]) ∧
+  c.tokenSites = (if c.streams.isEmpty then tokenIndex c.ops c.indep c.decidedOps else #[]) ∧
   c.indep = (Coherence.decide (c.ops.map (·.node c)) c.streams).2.2
 
 structure Site (c : Cert) (j : ℕ) (g : GOp) (p : String) (d : Family) (t : Tokens) : Prop where
@@ -34,22 +34,31 @@ structure Site (c : Cert) (j : ℕ) (g : GOp) (p : String) (d : Family) (t : Tok
   ray : (∀ x, (0 : ℝ) ≤ c.weights.get x) ∧ (∃ x ∈ t.axes, (0 : ℝ) < c.weights.get x)
 
 theorem site_of_true {c : Cert} {j : ℕ} {pass : Pass} {g : GOp} (hi : Indexed c)
-    (hg : c.ops[j]? = some g) (h : tokenEligible c j g pass = true) :
+    (hx : c.tokenSites.getD j none = some g) (h : tokenEligible c g pass = true) :
     pass = .backward ∧ ∃ p d t, Site c j g p d t := by
   simp only [tokenEligible, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_iff,
     Option.any_eq_true, List.all_eq_true, List.contains_iff_mem, Option.isSome_iff_exists, and_assoc] at h
-  obtain ⟨hpass, _, hs, ht, hd, hn, ⟨p,hp⟩, hdraw, hmap, hl, hk, hraw, hrole,
+  obtain ⟨hpass, hs, hn, ⟨p,hp⟩, hdraw, hmap, hl, hk, hraw, hrole,
     d, hf, hgr, hr, t, htok, hv, haxes⟩ := h
-  have ha : (Token.flags (c.ops.map GOp.tokenOp))[j]? = some true := by
-    rw [hi.1, hs] at ht
-    simpa [Array.getD_eq_getD_getElem?, Option.getD_eq_iff] using ht
+  rw [hi.1, hs] at hx
+  simp only [List.isEmpty_nil, ite_true, tokenIndex, Array.getD_eq_getD_getElem?,
+    Array.getElem?_map, List.getElem?_toArray, Option.getD_eq_iff, Option.map_eq_some_iff,
+    List.getElem?_zip_eq_some, reduceCtorEq, and_false, or_false] at hx
+  obtain ⟨⟨ok,o,fresh⟩, ⟨ha,hg,hd⟩, hx⟩ := hx
+  dsimp only at ha hg hd hx
+  split at hx <;> try contradiction
+  rename_i htest
+  obtain ⟨⟨hok,hi'⟩,_⟩ := Bool.and_eq_true_iff.mp htest |>.imp_left Bool.and_eq_true_iff.mp
+  have he : o = g := Option.some.inj hx
+  subst o
+  subst ok fresh
   have hx : (c.ops.map GOp.tokenOp)[j]? = some g.tokenOp := by simp [hg]
   obtain ⟨honce, hex, hall, hsuf⟩ := Token.flags_sound ha hx hp
   have hind : Dependence.independentAt (c.ops.map (·.node c))
       (Dependence.analyse (c.ops.map (·.node c)) c.streams) j = true := by
     have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
     rw [hi.2] at hd
-    simpa [Coherence.decide, List.getD_eq_getElem?_getD, List.getElem?_range hj] using hd
+    simpa [Coherence.decide, List.getElem?_range hj] using hd
   have hp' : (g.node c).param = some p := hp
   have hnode : (c.ops.map (·.node c))[j]? = some (g.node c) := by simp [hg]
   have hfresh : (Dependence.analyse (c.ops.map (·.node c)) c.streams).fresh (g.node c) p = true := by
@@ -74,7 +83,7 @@ theorem site_of_true {c : Cert} {j : ℕ} {pass : Pass} {g : GOp} (hi : Indexed 
 theorem token_table :
     Generated.rests.filter (·.1 == tokenClaim) =
       [(tokenClaim, limitPremise), (tokenClaim, "matrix fan leading sizes"),
-        (tokenClaim, "product scale coefficient")] := by decide
+        (tokenClaim, "product scale coefficient"), (tokenClaim, "step-zero token pullback")] := by decide
 
 /-- Only the random backward product can disappear. The training law
     is still charged on the input list by `training_guard`. -/

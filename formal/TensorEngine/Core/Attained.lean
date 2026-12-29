@@ -379,10 +379,11 @@ def termMomentRests (c : Cert) (kind direction : String) (claims : List String) 
 
 /-- The (claim, premise) pairs `claims` rest on at op `j` in `pass` (`restsOn`), less a sum's premise where its count
     does not grow: `read_under` states it only for a growing count. An unknown count still needs it. Its terms'
-    moments bind at every count (`termMomentRests`). Training adds its own random-product law. -/
-def gradientRests (c : Cert) (j : Nat) (pass : Pass) (direction : String) (env : Env) (claims : List String) :
-    List (String × String) :=
-  let base := (restsOn c j pass (Spectral.tokenReading c j pass claims)).filter fun (claim, premise) =>
+    moments bind at every count (`termMomentRests`). Training adds its own random-product law
+    on the claims before the step-zero substitution, not on the substituted list. -/
+def gradientRests (c : Cert) (j : Nat) (pass : Pass) (direction : String) (env : Env)
+    (claims read : List String) : List (String × String) :=
+  let base := (restsOn c j pass read).filter fun (claim, premise) =>
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
@@ -398,8 +399,9 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   let fixed := (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·)
   let body := if fixed then taken else e
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
-  let read ← (Spectral.checkedReading c j pass claims).toOption
-  let rests := gradientRests c j pass direction env read
+  let bands ← (Spectral.checkedReading c j pass claims).toOption
+  let read := Spectral.tokenReading c j pass bands
+  let rests := gradientRests c j pass direction env bands read
   guard (unstated c j rests).isNone
   let rests := rests ++ (← (termMomentRests c env.op.kind direction claims).toOption)
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot

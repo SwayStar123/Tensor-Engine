@@ -150,7 +150,7 @@ lemma log_ratio {q Q n N : ℕ} {a b : ℝ} (hq : 0 < q) (hQ : 0 < Q)
     _ ≤ _ := mul_le_mul_of_nonneg_left hf hu
 
 def Tokens.eps (t : Tokens) (f : Fans) :=
-  max (errorAt ((t.upper : ℝ)/f.cols)) (errorAt ((t.upper : ℝ)/f.rows))
+  max (errorAt (logQ t.count/f.cols)) (errorAt (logQ t.count/f.rows))
 
 theorem Tokens.Valid.finite {t : Tokens} {d : Family} (h : t.Valid d) (s : String → ℝ)
     (hs : ∀ x, 0 ≤ s x) {n m Q : ℕ} (hQ : 0 < Q)
@@ -176,13 +176,13 @@ theorem Tokens.Valid.finite {t : Tokens} {d : Family} (h : t.Valid d) (s : Strin
     Finset.sum_nonneg fun x hx => mul_nonneg
       (by exact_mod_cast (h.grows x (List.mem_toFinset.mp hx)).le) (hs x)
   have hb := hw.trans (Exp.val_mono _ _ hs h.aspect)
-  refine ⟨max_lt h.inp.2 h.out.2, window_of_ratio hip hop he ?_ ?_, ?_⟩
+  have hi' := (error_mono (div_le_div_of_nonneg_right (enclosure h.pos).2 h.inp.1.le)).trans_lt h.inp.2
+  have ho' := (error_mono (div_le_div_of_nonneg_right (enclosure h.pos).2 h.out.1.le)).trans_lt h.out.2
+  refine ⟨max_lt hi' ho', window_of_ratio hip hop he ?_ ?_, ?_⟩
   · apply le_max_of_le_left
-    exact error_mono ((log_ratio h.pos hQ h.inp.1 hb (slope _ fun x => (h.slopes x).1) hc hi).trans
-      (div_le_div_of_nonneg_right (enclosure h.pos).2 h.inp.1.le))
+    exact error_mono (log_ratio h.pos hQ h.inp.1 hb (slope _ fun x => (h.slopes x).1) hc hi)
   · apply le_max_of_le_right
-    exact error_mono ((log_ratio h.pos hQ h.out.1 hw (slope _ fun x => (h.slopes x).2) hc ho).trans
-      (div_le_div_of_nonneg_right (enclosure h.pos).2 h.out.1.le))
+    exact error_mono (log_ratio h.pos hQ h.out.1 hw (slope _ fun x => (h.slopes x).2) hc ho)
   · have hp : (0:ℝ) < Q := by exact_mod_cast hQ
     rw [Real.exp_neg, logQ, Real.exp_log (by positivity)]
     field_simp; norm_num

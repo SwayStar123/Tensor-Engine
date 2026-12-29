@@ -110,6 +110,7 @@ def rests : List (String × String) := [
   ("per_token_step0_backward", "Gaussian init draws"),
   ("per_token_step0_backward", "matrix fan leading sizes"),
   ("per_token_step0_backward", "product scale coefficient"),
+  ("per_token_step0_backward", "step-zero token pullback"),
   ("propagation_split", "propagation split's draw law"),
   ("propagation_split", "unbuilt change independence"),
   ("qk_clip", "clip_as_multiplier"),

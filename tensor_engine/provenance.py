@@ -1435,6 +1435,8 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict, *, solve_axes=frozen
     def readings(regimes, use=None):
         """At training gradient scale their trained readings; a certified ``use``'s backward its coefficient alone."""
         read = [backward_scale.reading((r.trained or r) if training else r, use, certified) for r in regimes]
+        if use in certified and backward_scale.PRODUCT_SCALE_COEFFICIENT in read:
+            read.extend(certified[use].premises)
         return tuple(dict.fromkeys(read + [r.summed for r in read if r.summed is not None]))
 
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached

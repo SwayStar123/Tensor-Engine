@@ -159,7 +159,7 @@ structure Cert where
   stepStated : List (String × String) := []   -- (premise, parameter): a rendered rule's, for its step coefficients only
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
-  tokenSites : Array Bool := #[]           -- single-use products in a token-local suffix
+  tokenSites : Array (Option GOp) := #[]           -- single-use products in a token-local suffix
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   limit : Limit := {}                     -- the ops whose init forward rows the master theorem reads (`withLimit`)
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
@@ -1038,6 +1038,18 @@ private def overlapData (f : Protocol.Fields) : Except String Overlap.Data := do
 private def oddSlots (s : String) : Except String (List (Option Nat)) :=
   (items s).mapM fun i => if i == "p" then pure none else some <$> nat i
 
+/-- Index the initial decision scope and zip the local suffix, operator
+    and independent-input facts once. No linked-list search at each edge. -/
+def tokenIndex (ops : List GOp) (indep : List Bool)
+    (decided : List (String × Option (List String))) : Array (Option GOp) :=
+  let scopes := (decided.filter (·.1 == bwdPremise)).map (·.2)
+  let allSites := scopes.any Option.isNone
+  let names := scopes.flatMap (·.getD [])
+  let size := names.length + 1
+  let hits := Token.table size names
+  ((Token.flags (ops.map GOp.tokenOp)).zip (ops.zip indep)).toArray.map fun (ok,g,fresh) =>
+    if ok && fresh && (allSites || (hits.getD (Token.bucket size g.out) []).contains g.out) then some g else none
+
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- draw=0|1 unk=0|1
     psum=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> [grpn=_|<n> grpu=0|1]
@@ -1205,7 +1217,7 @@ def parse (text : String) : Except String Cert := do
   let freeCounts := Overlap.freeCounts (c.ops.map (·.overlapOp c))
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
   let meanZero := DepthTie.decide (c.ops.map (·.node c)) c.streams
-  let tokenSites := if c.streams.isEmpty then (Token.flags (c.ops.map GOp.tokenOp)).toArray else #[]
+  let tokenSites := if c.streams.isEmpty then tokenIndex c.ops indep c.decidedOps else #[]
   pure { c with tokenSites, lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, leads, freeCounts
                 product, meanZero }
 

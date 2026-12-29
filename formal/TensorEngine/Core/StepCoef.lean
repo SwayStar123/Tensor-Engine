@@ -63,7 +63,7 @@ def rowRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction :
   let claims := (branchClaims branches ++ used).eraseDups
   let bands ← Spectral.checkedReading c j pass claims
   let read := Spectral.tokenReading c j pass bands
-  let rests := gradientRests c j pass direction env bands
+  let rests := gradientRests c j pass direction env bands read
   if let some why := unstated c j rests then throw why
   let rests := rests ++ (← termMomentRests c env.op.kind direction claims)
   if ts.isEmpty then return ([], read, rests.map fun (claim, premise) => { premise, claim := some claim })

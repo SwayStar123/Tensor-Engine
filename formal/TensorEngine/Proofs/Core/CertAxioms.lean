@@ -69,6 +69,7 @@ namespace TensorEngine.Core.Cert
 #print axioms TensorEngine.TransposeBounds.chi_sq_small
 #print axioms TensorEngine.TransposeBounds.tall_band
 #print axioms TensorEngine.Core.Token.flags_sound
+#print axioms TensorEngine.Core.Token.layout_sound
 #print axioms TensorEngine.Core.Token.apply_here
 #print axioms TensorEngine.Core.Token.run_here
 #print axioms TensorEngine.Core.Token.signal_local

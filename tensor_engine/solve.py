@@ -4682,13 +4682,17 @@ def _deduplicate(d: Derivation, by_param: dict[str, tuple[Stated, ...]]) -> None
 
 
 def _decide_product_scales(d: Derivation, added: frozenset[str] | None = None) -> None:
-    """The product scale certificates' records (`backward_scale.decided`), an undecided one only where its regime is
+    """The product scale certificates' records (`backward_scale.records`), an undecided one only where its regime is
     stated; ``added``: the regimes stated since they were recorded (`eps_sized_for`), whose undecided ones alone are
     added."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     stated = {s.name for s in d.stated}
     with scoped(zero_set(d)):       # the derive's own zero set, as `_gradient_flow` read it
-        found = backward_scale.decided(d.graph, d.assumptions, solve_axes=d.solve_axes)
+        found, premises = backward_scale.records(d.graph, d.assumptions, solve_axes=d.solve_axes)
+    if premises and added is None:
+        d.stated = tuple(dict.fromkeys((*d.stated, *(s for ps in premises.values() for s in ps))))
+        d.op_stated = {**d.op_stated, **{use: tuple(dict.fromkeys(d.op_stated.get(use, ()) + ps))
+                                         for use, ps in premises.items()}}
     undecided = [o for o in found if o.outcome is Decision.UNDECIDED]
     d.decided += (tuple(o for o in undecided if o.name in added) if added is not None
                   else tuple(o for o in found if o.outcome is not Decision.UNDECIDED or o.name in stated))

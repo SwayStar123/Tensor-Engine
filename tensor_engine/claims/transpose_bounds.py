@@ -16,7 +16,7 @@ import math
 from fractions import Fraction
 
 from .. import certified
-from ..assumptions import GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES, PRODUCT_SCALE_COEFFICIENT
+from ..assumptions import GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES, PRODUCT_SCALE_COEFFICIENT, TOKEN_PULLBACK
 from .core import Bounds, Claim, claim_exports
 
 AREA = "TransposeBounds"
@@ -344,7 +344,7 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
     name="per_token_step0_backward",
     used_by=("backward_scale._per_token: a Gaussian source used once whose downstream `separable.separable` finds "
              "token-separable reads at the CLT exponent at init per token, eps = `evaluate` at the base build's n_in, "
-             "n_out, per-step Q and delta, bounded from the base build up while ln(3Q / delta) / fan does not grow "
+             "n_out, per-step Q and delta, bounded within the monomial envelope while ln(3Q / delta) / fan does not grow "
              "along any family axis (refused at eps >= 1), band(1, aspect) in the width limit, "
              "PRODUCT_SCALE_COEFFICIENT"),
     statement=("The per-token step-0 backward band of a Gaussian weight used once (Lean "
@@ -371,7 +371,7 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
                "of eps, the trace and gradient semantics, measurability and independent draw law remain external."),
     terms=(),
     constants=(("eps", Fraction(177, 1000)), ("delta", Fraction(1, 1000000))),
-    rests=(GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES, PRODUCT_SCALE_COEFFICIENT),
+    rests=(GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES, PRODUCT_SCALE_COEFFICIENT, TOKEN_PULLBACK),
     evaluator=_per_token_eps,
     facts={"any_token_count": _PER_TOKEN_BAND},
     bounds=Bounds.EXACT,
