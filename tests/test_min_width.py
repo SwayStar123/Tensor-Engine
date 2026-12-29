@@ -36,7 +36,8 @@ from .min_width_checks import ALPHA, TOKENS, not_rejected, residual_mlp, residua
 from .patching import patch_claim
 from .quadrature import gauss_avg
 
-_NUMPY = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh, "sigmoid": lambda z: 1 / (1 + np.exp(-z))}
+_NUMPY = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh, "sigmoid": lambda z: 1 / (1 + np.exp(-z)),
+          "gelu": lambda z: z * stats.norm.cdf(z)}
 SETTINGS = ((2.0, 0.25), (1.5, 0.1), (1.1, 0.05))
 
 
@@ -100,19 +101,29 @@ def first_layer_constants(q):
     return bound
 
 
-def reachable(bound, q, n, factor, delta):
-    return bound(n) <= Fraction(delta) * n * (Fraction(q) * (1 - Fraction(factor) ** -2)) ** 2
+def reachable(bound, q, n, factor, delta, window=1):
+    """`MSE_WINDOW_INTERVAL`'s inequality M(n) <= delta n (q (1 - 1 / (F² window)))² at the hull's low end q."""
+    return bound(n) <= Fraction(delta) * n * (Fraction(q) * (1 - 1 / (Fraction(factor) ** 2 * window))) ** 2
 
 
-def least_width(bound, q, factor, delta):
+def least_width(bound, q, factor, delta, window=1):
     """The least n the claim's inequality holds at (it is antitone in n): doubling, then bisection."""
     lo, hi = 0, 1
-    while not reachable(bound, q, hi, factor, delta):
+    while not reachable(bound, q, hi, factor, delta, window):
         lo, hi = hi, 2 * hi
     while hi - lo > 1:
         mid = (lo + hi) // 2
-        lo, hi = (lo, mid) if reachable(bound, q, mid, factor, delta) else (mid, hi)
+        lo, hi = (lo, mid) if reachable(bound, q, mid, factor, delta, window) else (mid, hi)
     return hi
+
+
+def hull(model, name):
+    """(q_low, min(q_low / q, q / q_high)) of the hull of the chain's limit enclosure and the engine's prediction q,
+    which since 4e402363 lies within `MOMENT_TOLERANCE` of the limit, not necessarily inside it."""
+    tensor = model.graph.tensors[name]
+    chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
+    (low, high), q = chain.limit(), chain.predicted()
+    return min(low, q), min(min(low, q) / q, q / max(high, q))
 
 
 @cache
@@ -124,7 +135,7 @@ def _width_model(act):
 @pytest.mark.parametrize("factor, delta", SETTINGS)
 def test_width_is_the_least_the_claim_certifies(act, factor, delta):
     """Depth 3 (sigmoid has phi(0) != 0): each chain claim's least width from its own evaluator at the exact q (the
-    margin on q is safe). The reported width is the least over the claims whose hypotheses hold (the homogeneous claim
+    margin on q is safe) and the window of the hull of the limit and the prediction (`hull`). The reported width is the least over the claims whose hypotheses hold (the homogeneous claim
     for relu; at the first layer the phi-free first-layer claim alone), it satisfies the inequality of the claim that
     gave it, every larger width does too, and a width a hair below does not (the margin moves n by ~1e-8 of itself). A
     layer the residual-MLP claim covers (a matrix on one nonlinearity of an embedding) may be lower still: its own
@@ -140,7 +151,8 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
             MLP_INIT_RATE.name: lean_constants(model, name, act, q)}
         if act == "relu" and k > 0:
             bounds[MLP_INIT_RATE_HOMOGENEOUS.name] = homogeneous_constants(model, name, q)
-        least = {claim: least_width(bound, q[k], factor, delta) for claim, bound in bounds.items()}
+        low, window = hull(model, name)
+        least = {claim: least_width(bound, low, factor, delta, window) for claim, bound in bounds.items()}
         claim = cert.claim.split(" + ")[0]
         assert (cert.tensor, cert.dim) == (name, "hidden")
         if claim == RESIDUAL_INIT_WINDOW.name:
@@ -151,7 +163,7 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
         assert reachable(bound, q[k], n, factor, delta), (name, n)
         assert all(reachable(bound, q[k], m, factor, delta) for m in (n + 1, 2 * n, 10 * n)), (name, n)
         if n > 1:                                               # least, up to the margin on q (1e-9 relative)
-            assert not reachable(bound, q[k], max(1, n - 1 - math.ceil(n * 1e-6)), factor, delta), (name, n)
+            assert not reachable(bound, low, max(1, n - 1 - math.ceil(n * 1e-6)), factor, delta, window), (name, n)
         assert n <= min(least.values()) * (1 + 1e-6) + 1, (name, n, least)
 
 
@@ -229,28 +241,31 @@ def test_moment_enclosure_does_not_assume_monotonicity(monkeypatch):
 
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid", "gelu"])
 def test_moment_enclosure_contains_the_quadrature_over_the_range(act):
-    """E phi(rZ)^p of the registry's activations at every r of a wide root range lies in `_moment`'s enclosure of it,
-    which is only as wide as the Lipschitz radius needs for a narrow range (relative 1e-8 at the margin's own width)."""
-    at_zero = abs(float(_NUMPY.get(act, lambda z: z)(np.array(0.0))))
+    """E phi(rZ)^p of the registry's activations at every r of a wide root range (an independent reference,
+    `moment_reference`) lies in `_moment`'s enclosure of it, which is only as wide as the Lipschitz radius needs for a
+    narrow range (relative 1e-8 at the margin's own width)."""
+    at_zero = abs(float(_NUMPY[act](np.array(0.0))))
     phi = min_width.Nonlin(act, lipschitz_claim(act).value(f"lipschitz_{act}"), at_zero)
     margin = Fraction(1, 10 ** 9)
     for q in ((Fraction(1, 4), Fraction(9, 4)), (1 - margin, 1 + margin)):
         for p in (2, 4):
             low, high = min_width._moment(phi, p, q)
             for r in np.linspace(math.sqrt(q[0]), math.sqrt(q[1]), 33):
-                assert low <= constants.act_moment(act, p, float(r)) <= high, (act, p, float(r))
+                assert low <= moment_reference(act, p, r * r) <= high, (act, p, float(r))
     assert float(high - low) <= 1e-7 * float(high)
 
 
 def test_chain_limit_is_the_claims_kernel_recursion_and_the_prediction_only_the_centre():
     """The limit of a chain is enclosed by the kernel recursion (`Limits.kernel`, from sigma and the activation's
-    moments), not by the engine's prediction: the prediction lies in it, and one that disagrees (20% off in RMS)
+    moments), not by the engine's prediction: the prediction lies within `MOMENT_TOLERANCE` of it (since 4e402363 each
+    of its two tanh moments is the midpoint of an enclosure at most that wide, and E tanh(sqrt(q) Z)² is concave in q
+    with value 0 at 0, so a layer passes on at most its input's relative error), and one that disagrees (20% off in RMS)
     widens the hull the window uses, here until the factor leaves no room."""
     model = model_of(mlp(depth=3, act="tanh"))
     tensor = model.graph.tensors["W_h2"]
     chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
     low, high = chain.limit()
-    assert low <= chain.predicted() <= high and high - low < 1e-6 * high
+    assert high - low < 1e-6 * high and abs(chain.predicted() / low - 1) <= constants.MOMENT_TOLERANCE
     honest = chain.width(2.0, 0.25)
     off = min_width._analyse(model, program(model, tensor), tensor, {}, lambda stated: {
         name: [1.2 * v for v in layers] for name, layers in model.predicted_rms(1).items()})
@@ -379,17 +394,21 @@ def kernel_reference(act, rms):
 @pytest.mark.parametrize("act", sorted(fn for fn in _MP_ACT
                                        if f"lipschitz_{fn}" in dict(lipschitz_claim(fn).constants)))
 def test_kernel_prediction_is_accurate(act):
-    """The engine's predicted q_l (the value `min_width` reports; its enclosures are the core's certified ones) is
-    accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is within
-    1e-14 of an independent 30-digit quadrature."""
+    """The engine's predicted q_l (the value `min_width` reports) is the core's certified mean square after the
+    activation (`constants.act_moment`: since 4e402363 the midpoint of an enclosure at most `MOMENT_TOLERANCE` wide, or
+    an exact or closed form), at pre-activation RMS from 1e-4 to 50: the enclosure holds an independent 30-digit
+    quadrature, so the prediction is within half its width of it."""
     model = model_of(dense_mlp(1, act))
     unit = model.predicted_rms(1, inputs={"x": 1.0})["W0"][0]       # linear: the pre-activation RMS is unit * sqrt(ms)
     for rms in (1e-4, 1e-2, 0.3, 1.0, 3.0, 10.0, 50.0):
         pre = model.predicted_rms(1, inputs={"x": (rms / unit) ** 2})
-        assert math.isclose(pre["W0"][0], rms, rel_tol=1e-14)
+        r = pre["W0"][0]
+        assert math.isclose(r, rms, rel_tol=1e-14)
         predicted = pre["h0"][0] ** 2
-        reference = kernel_reference(act, rms)
-        assert math.isclose(predicted, reference, rel_tol=1e-14), (act, rms, predicted / reference - 1)
+        assert math.isclose(predicted, constants.act_moment(act, 2, r), rel_tol=1e-14)
+        low, high = constants.act_moment_range(act, 2, r)
+        reference = kernel_reference(act, r)
+        assert low <= reference <= high and high - low <= constants.MOMENT_TOLERANCE * high, (act, rms, low, high)
 
 
 @pytest.mark.parametrize("act, rel", [("relu", 1e-12), ("tanh", 1e-6), ("sigmoid", 1e-6)])
@@ -542,6 +561,13 @@ def test_zero_and_degenerate_are_exact():
     assert zero["W0"]["init"].width == 1 and zero["W1"]["init"].width > 1 and zero["W1"]["init"].scale > 0
 
 
+def moment_reference(act, p, q):
+    """E act(sqrt(q) Z)^p, Z ~ N(0, 1): relu's closed form (q / 2, 3 q² / 2), else 301-node Gauss-Hermite."""
+    if act == "relu":
+        return q / 2 if p == 2 else 1.5 * q ** 2
+    return gauss_avg(lambda z: _NUMPY[act](z) ** p, q, 301)
+
+
 def residual_oracle(model, depth, act, factor, delta):
     """An independent float reading of the residual claim (the recursion of `Rates.uoE` with Gauss-Hermite / closed-form
     moments, not the claim's evaluator): per block l, (the limit RMS sqrt(v_(l+1)), the least width)."""
@@ -551,10 +577,7 @@ def residual_oracle(model, depth, act, factor, delta):
     scale = next(op for op in model.graph.ops if op.kind == "scale")
     c = model.ctx.factor(scale)
     lip = float(lipschitz_claim(act).value(f"lipschitz_{act}"))
-    if act == "relu":
-        moments = lambda q: (q / 2, 1.5 * q ** 2)
-    else:
-        moments = lambda q: tuple(gauss_avg(lambda z: _NUMPY[act](z) ** p, q, 301) for p in (2, 4))
+    moments = lambda q: tuple(moment_reference(act, p, q) for p in (2, 4))
     v, e, out = [s0 ** 2], [0.0], []
     for k in range(1, depth + 1):
         q = v[0] + c ** 2 * sum(v[1:])
@@ -589,7 +612,11 @@ def test_residual_width_is_the_least_the_claim_certifies(act, alpha, factor, del
             assert cert.claim == RESIDUAL_INIT_WINDOW.name
             assert abs(cert.width - expected) <= max(2, 1e-5 * expected), (l, cert.width, expected)
         assert math.isclose(cert.scale, rms[f"W{l}"][0], rel_tol=1e-12)
-        assert math.isclose(cert.scale, r, rel_tol=1e-8), (l, cert.scale, r)                # predicted_rms = sqrt(v_k)
+        # predicted_rms = sqrt(v_k): exact moments to 1e-8; else (4e402363) l + 1 moments, each the midpoint of an
+        # enclosure at most MOMENT_TOLERANCE wide, a concave moment map passing on at most its input's relative error
+        exact = constants.exact_second_moment(act) is not None
+        assert math.isclose(cert.scale, r, rel_tol=1e-8 if exact else (l + 1) * constants.MOMENT_TOLERANCE / 4), (
+            l, cert.scale, r)
     embed = result["embed"]["init"]
     assert embed.width <= math.ceil(2 / (delta * (1 - 1 / factor) ** 2)) + 1                # <= the first instruction's
 
