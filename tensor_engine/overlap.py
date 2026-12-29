@@ -50,16 +50,18 @@ def through(t: Tensor) -> Tensor:
 
 
 def row_logits(weights: Tensor, *, require_plain: bool = True) -> Tensor | None:
-    """Bind the rule's extra operand to the normalised row (`Core.Overlap.rowsBehind`). Only declared starts
-    can witness init copies here: the operand list must also hold outside a solve, e.g. for certificate replay.
-    Head diagnostics need the verified row input but not the Gram law's plain support."""
+    """Bind the row's verified score input through copies. Certificate operands need declared starts
+    and plain support (`Core.Overlap.rowsBehind`); head premises use the solve's effective initialization."""
+    from . import provenance
     from .defn import memo, rows, term
-    from .primitives import of
     from .defn.queries import init_copy
+    from .primitives import of
     from .primitives.base import weights_logits
     if not core.available():
         return weights_logits(weights)   # keep the missing row proof's refusal, including noncanonical spellings
-    cache = memo.table("overlap logits")
+    state = None if require_plain else provenance.memoized_state()
+    scope = state.setdefault("head row scope", object()) if state and state["init"] else None
+    cache = memo.table(("overlap logits", scope))
     path = []
     t = weights
     while t not in cache and (op := t.producer) is not None:
@@ -73,7 +75,9 @@ def row_logits(weights: Tensor, *, require_plain: bool = True) -> Tensor | None:
             t, = op.inputs
             continue
         weights_logits(t)   # retain the refusal for an exponential row lacking a verified reading
-        i = init_copy(op, op.param is not None and op.param.zero_init)
+        p = op.param
+        zero = p is not None and (p.zero_init if require_plain else provenance.zero_at_init(p))
+        i = init_copy(op, zero)
         if i is None:
             break
         t = op.inputs[i]
