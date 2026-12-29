@@ -29,11 +29,11 @@ def test_binding_sees_the_executed_chart_and_its_upstream_proof(monkeypatch):
     region = op.attrs["region"]
     x, _ = region.out.args
     fifth = replace(region, out=t.co("add", x, t.co("pow", x, t.Const((), 5))))
-    op.attrs["alternative"] = fifth
+    op.attrs["alternative"] = fifth.out
 
     def observe():
-        reads = {}
-        with s._attribute_accesses([reads]), s._rule_inputs(args):
+        active = [None]
+        with s._attribute_accesses(active), s._rule_inputs(args, active) as reads:
             assert primitive._rules(op) is primitive.rule_set
             query, answer = s._call(*args)
         return reads, query, answer
@@ -51,13 +51,16 @@ def test_binding_sees_the_executed_chart_and_its_upstream_proof(monkeypatch):
     real = primitive.defn
 
     def redirect(owner):
-        return replace(real(owner), out=owner.attrs["alternative"].out)
+        return replace(real(owner), out=owner.attrs["alternative"])
 
     with monkeypatch.context() as fault:
         fault.setattr(primitive, "defn", redirect)
-        wrong, _, redirected = observe()
-        assert wrong[op] - reads[op] == {"alternative"}
-        assert redirected == expected and s._mismatches({query: redirected})
+        # Query and answer agree on the wrong polynomial; the ordinary binding audit must still reject it.
+        redirected, result = s._call(*args)
+        assert result == expected and not s._mismatches({redirected: result})
+        s._use_attribute_call(fault, args)
+        with pytest.raises(AssertionError, match="unwitnessed chart input"):
+            s._build_attribute_encoding_witnesses()
 
     floor = base.entry_floor
 

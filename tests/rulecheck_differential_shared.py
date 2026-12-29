@@ -782,9 +782,13 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
         fields.update(rf.param_fields(p), factor=rf.opt(factor), g=rf.mono(g))
         # Read the term labels, independently of pointwise.pullback's lengths from the physical layout.
         if len(op.inputs) > 1 and (d := term_memo.term_for(primitives.of(op), op)) and (axes := pointwise.broadcasts(d)):
-            lengths = {i: sum((d.out.labels[k].terms for k in ks if d.out.labels[k].sort not in (BATCH, POSITION)),
-                              Mono()) for i, ks in axes.items()}
-            fields["peer_copies"] = rf.monos([lengths.get(i) for i in range(len(op.inputs))])
+            lengths = {}
+            for i, ks in axes.items():
+                labels = [d.out.labels[k] for k in ks if d.out.labels[k].sort not in (BATCH, POSITION)]
+                if labels:
+                    lengths[i] = sum((label.terms for label in labels), Mono())
+            if lengths:
+                fields["peer_copies"] = rf.monos([lengths.get(i) for i in range(len(op.inputs))])
     else:
         fields.update(factor=rf.mono(factor))
     return fields
@@ -2851,9 +2855,9 @@ def _attribute_rule_args(impl, op):
     xs = [Mono.of(depth=Fraction(i + 1, 7)) for i in range(len(op.inputs))]
     dxs = [Mono.of(batch=Fraction(i + 1, 5)) for i in range(len(op.inputs))]
     for fn in impl:
-        if fn == "delta":
+        if fn == "delta" and (rs := primitives.of(op).rule_set) is not None:
             # Make the first fixed-sum read live before the upstream proof is cached.
-            for _, axis in _fixed_sources(primitives.of(op).rule_set):
+            for _, axis in _fixed_sources(rs):
                 if axis in op.attrs:
                     yield (impl, fn, op, list(xs), list(dxs), Mono(), None, Mono(), Mono(), variants[0],
                            "deviation", op.attrs[axis].name, [[] for _ in xs])
@@ -2955,45 +2959,64 @@ def _fixed_sources(rs):
                      if isinstance(n, rulelang.FixedSums))
 
 
-@contextlib.contextmanager
-def _rule_inputs(args):
-    """Bind the query's structural inputs before _expected_answer (binding failures are not rule answers).
-    Never patch the evaluator: all reads after binding, including guards and projection helpers, are observed."""
+def _bind_inputs(fn, op):
+    """The only pre-evaluation reads. Each returns a checked declaration or supplies a named projection."""
     from tensor_engine.primitives.base import centred_write, entry_ceiling, entry_floor
 
-    _, fn, op, *_ = args
     primitive = primitives.of(op)
     rs = primitive.rule_set
+    if rs.source is not None:
+        # instantiate checks the term's ports, theorem and domain (tests/plants/leaves.py::_activation).
+        bound = primitive._rules(op)
+        assert bound is rs
+    if ((fn == "backward" and len(op.inputs) > 1)
+            or (fn == "forward" and rs.forward_homogeneity is not None)):
+        # peer_copies or the obligation of no regime reads (tests/plants/engine.py::_homogeneity).
+        term_memo.term_for(primitive, op)
+    for i, attr in _fixed_sources(rs):
+        producer = op.inputs[i].producer
+        if op.attrs.get(attr) is not None and producer is not None:
+            term_memo.term_for(primitive, op)
+            term_memo.term_for(primitives.of(producer), producer)
+    if rf._chart_fields(rs):
+        for x in op.inputs:
+            entry_floor(x)
+            entry_ceiling(x)
+            centred_write(x)
+
+
+@contextlib.contextmanager
+def _rule_inputs(args, active_reads):
+    """Record binding separately. Failures here are not rule answers. Evaluation still owes all its witnesses."""
+    from tensor_engine.primitives.pointwise import Region
+
+    _, fn, op, *_ = args
     with term_memo.scope(), (provenance.memoized({}) if provenance.memoized_state() is None
                              else contextlib.nullcontext()):
-        if rs.source is not None:
-            # instantiate checks the term's ports, theorem and domain (tests/plants/leaves.py::_activation).
-            bound = primitive._rules(op)
-            assert bound is rs
-        if ((fn == "backward" and len(op.inputs) > 1)
-                or (fn == "forward" and rs.forward_homogeneity is not None)):
-            term_memo.term_for(primitive, op)
-        for i, attr in _fixed_sources(rs):
-            producer = op.inputs[i].producer
-            if op.attrs.get(attr) is not None and producer is not None:
-                term_memo.term_for(primitive, op)
-                term_memo.term_for(primitives.of(producer), producer)
-        if rf._chart_fields(rs):
-            for x in op.inputs:
-                entry_floor(x)
-                entry_ceiling(x)
-                centred_write(x)
-        yield
+        binding = {}
+        active_reads[0] = binding
+        try:
+            _bind_inputs(fn, op)
+        finally:
+            active_reads[0] = None
+        # A chart has one source program, not just one registered transfer. All its local binding reads must give
+        # that program. Upstream sign/write evidence is checked separately by the chart's input-law guard.
+        if rf._chart_fields(primitives.of(op).rule_set):
+            actual = term_memo.term_for(primitives.of(op), op).out
+            sources = {key: value for key, value in op.attrs.items() if isinstance(value, Region)}
+            assert (len(sources) == 1 and next(iter(sources.values())).out is actual
+                    and binding.get(op, set()) <= sources.keys()), ("unwitnessed chart input", binding.get(op))
+        yield binding
 
 
 def _call_with_attribute_reads(args, reads, active_reads, tied=False):
-    with _rule_inputs(args):
+    with _rule_inputs(args, active_reads):
         return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
 
 
 def _replay_attribute_reads(args, reads, active_reads):
     """Add the reads of ``args``' rule to ``reads``; its query is not serialized (the replay compares no answer)."""
-    with _rule_inputs(args):
+    with _rule_inputs(args, active_reads):
         return _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
 
 
@@ -3349,11 +3372,12 @@ def test_a_call_answers_what_expected_answer_does():
 
 
 def _attribute_supplemental_calls():
+    from tests.test_rulecheck import MODELLED_KINDS
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
                  asymmetric_grouped_graph]
     graphs = [factory() for factory in factories]
-    candidates = [(graph, op) for graph in graphs for op in graph.ops]
+    candidates = [(graph, op) for graph in graphs for op in graph.ops if op.kind in MODELLED_KINDS]
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
@@ -3651,11 +3675,11 @@ def test_slots_attribute_witness_encoding(monkeypatch):
         fields["slots"] = "q|k|v|beta|decay"
         return fields
 
-    def broken_encoder(op, a):
+    def broken_encoder(*args):
         raise ValueError("unrelated encoder failure")
 
     with monkeypatch.context() as patch:
-        patch.setattr(term_memo, "term_for", lambda *_: broken_encoder(None, None))
+        patch.setattr(term_memo, "term_for", broken_encoder)
         with pytest.raises(ValueError, match="unrelated encoder failure"):
             _build_attribute_encoding_witnesses(only=key)
 
@@ -4341,12 +4365,14 @@ def test_term_broadcast_pullbacks_reach_lean(monkeypatch):
             xs = {lhs: torch.ones(*shape, 7, 2, 5, requires_grad=True), rhs: torch.ones(2, 5, requires_grad=True)}
             y = primitives.of(op).run(op, [xs[t] for t in inputs], None, None)
             # The rule is per position: the full adjoint also sums the seven positions.
-            assert torch.equal(torch.autograd.grad(y.sum(), xs[rhs])[0], torch.full_like(xs[rhs], y.numel() // xs[rhs].numel()))
+            count = y.numel() // xs[rhs].numel()
+            assert torch.equal(torch.autograd.grad(y.sum(), xs[rhs])[0], torch.full_like(xs[rhs], count))
             for scale, power in (("training", 1), ("init", Fraction(1, 2))):
                 query, answer = _call({"backward": rules.backward}, "backward", op, [Mono(), Mono()],
                                       (), grad, None, None, None, Assumptions(gradient_scale=scale), "shared")
                 expected = tuple(grad + total_size(axes) * power if t is rhs else grad for t in inputs)
                 assert answer == (expected, (), ())
+                assert (" peer_copies=" in query) == bool(axes)
                 queries[query] = answer
                 if axes:
                     dropped.append(re.sub(r" peer_copies=\S+", "", query))
