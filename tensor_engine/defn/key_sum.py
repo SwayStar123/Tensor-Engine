@@ -4,6 +4,7 @@ from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOM
                            PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, UNCORRELATED_SUMMED_COORDINATES,
                            VALUES_GRADIENT_INDEPENDENCE)
 from ..graph import total_size
+from ..overlap import row_logits
 from ..primitives import softmax
 from ..primitives.base import pairwise_contractions
 from ..rulelang import (COHERENT_AVERAGE, Absent, If, Input, Prune, Scale, Str, Sub, Sum, Under, Var,
@@ -44,8 +45,11 @@ def score_sizes(op, slot=0):
     """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
     normaliser = softmax.softmax_of(op.inputs[slot])
     if normaliser is None:
-        return None
-    scores = normaliser.inputs[0]
+        scores = row_logits(op.inputs[slot])
+        if scores is None:
+            return None
+    else:
+        scores, = normaliser.inputs
     contractions = pairwise_contractions(scores)
     if not contractions:
         return None
@@ -59,7 +63,7 @@ def score_stated(self, op, assumptions=None):
     heads = sizes is not None and any(grows_apart(sizes[2], contracted) for contracted in sizes[1])
     values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
     # the overlap read's claim regime (claims.ATTENTION_SCORE_SCALE_MOMENT)
-    overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
+    overlap = assumptions is not None and assumptions.overlap_of(op.output.name) is not None
     return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
             + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
 

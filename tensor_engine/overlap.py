@@ -60,19 +60,21 @@ def row_logits(weights: Tensor) -> Tensor | None:
     cache = memo.table("overlap logits")
     path = []
     t = weights
-    while t not in cache and (op := t.producer) is not None and op.stream_role is None:
+    while t not in cache and (op := t.producer) is not None:
         path.append(t)
-        carries = _declared(op)
+        carries = _declared(op) if op.stream_role is None else None
         if carries == (Carry(Role.ROWS),):
             scores, = op.inputs
             cache[t] = scores if weights_logits(t) is scores else None
             break
         if carries == (Carry(Role.SAME),):
             t, = op.inputs
-        elif (i := init_copy(op, op.param is not None and op.param.zero_init)) is not None:
-            t = op.inputs[i]
-        else:
+            continue
+        weights_logits(t)   # retain the refusal for an exponential row lacking a verified reading
+        i = init_copy(op, op.param is not None and op.param.zero_init)
+        if i is None:
             break
+        t = op.inputs[i]
     logits = cache.get(t)
     cache.update(dict.fromkeys(path, logits))
     return logits
