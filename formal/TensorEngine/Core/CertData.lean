@@ -447,7 +447,7 @@ def Cert.ledVars (c : Cert) (j : Nat) : List Nat :=
 def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := (c.averages.getD j none).map (· && c.ledTied j)
 
 /-- Op `j`'s CLT reading bounds its sums from above only: a block of terms may cancel inside. So does a fixed-count
-    average whose values are not a lookup's map. -/
+    average that lacks lower-side evidence or fails the lookup share check. -/
 def Cert.coreUpperOnly (c : Cert) (j : Nat) : Bool :=
   (c.coreCoherent j && !c.exact.getD j false) || c.coreAverage j == some false
 

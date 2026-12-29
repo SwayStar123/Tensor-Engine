@@ -401,10 +401,14 @@ def valueMap (ops : List Op) (cs : List Carry) (cache : Cache) (o : Op) (v : Str
     guard w.node.stream.isNone
     return ⟨w, axes, kept⟩
 
+/-- The value tensor named by the declared carries, shared with the divisor check. -/
+def Data.valueInput (d : Data) (ins : List String) : Option String :=
+  ((d.roles.zip ins).find? fun (r, _) => r == some Role.values).map (·.2)
+
 /-- Evidence for the lower side. An empty inner option needs no scale test. -/
 def bothSides (a : Analysis) (ops : List Op) (cs : List Carry) (cache : Cache)
     (o : Op) (w : String) : Option (Option Lead) := do
-  let m ← valueMap ops cs cache o (← o.node.ins[1]?)
+  let m ← valueMap ops cs cache o (← o.data.valueInput o.node.ins)
   let p ← m.op.node.param
   let h ← m.op.node.ins[0]?
   guard (cache.fresh p m.op.node.ins && cache.fresh p [w])

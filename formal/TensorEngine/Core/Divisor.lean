@@ -234,18 +234,21 @@ def knownTerm (c : Cert) (ss : Scales) (p : Row × Row) : Bool := (p.1.form ++ p
 def monotone (c : Cert) (ss : Scales) (ups : Uppers) (p : Row × Row) : Bool :=
   (p.1.form ++ p.2.form).all fun e => (upperRead c ss ups e.1).isSome && (known c ss e.1 || 0 ≤ e.2)
 
-/-- The largest of op `g`'s forward terms at `ss` and `x*` (`decided`: read without the divisor premise), over its
+/-- The largest of op `g`'s forward terms at `ss` and `x*`, over its
     terms reading known scales only. A term reading an unknown scale (an alternative the engine does not read attained,
     `solve._unattained_divisors`) must be `monotone` and at most that largest at the upper point. -/
-def termsValue (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat) (g : GOp) (decided : Bool) :
-    Checked Rat := do
-  let terms ← forwardTerms c rs j g decided
+def termsPeak (c : Cert) (ss : Scales) (ups : Uppers) (g : GOp) (terms : List (Row × Row)) : Checked Rat := do
   let reads := fun (ps : List (Row × Row)) => checkReads c ss (ps.flatMap fun p => p.1.form ++ p.2.form)
   let some q := ((terms.filter (knownTerm c ss)).map (valueAt (scalePoint c ss))).max? | do
     reads terms
     throw (Rejection.other s!"no forward term of {g.out}")
   reads (terms.filter fun p => !monotone c ss ups p || q < valueAt (upperPoint c ss ups) p)
   pure q
+
+def termsValue (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat) (g : GOp) (decided : Bool) :
+    Checked Rat := do
+  let terms ← forwardTerms c rs j g decided
+  termsPeak c ss ups g terms
 
 /-- A bound on op `g`'s unknown scale: its forward reading rests on its premises but attainment (the divisor
     premise), each stated and undecided, and its terms are `monotone`; their largest at the upper point. -/
@@ -277,10 +280,10 @@ def formScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : 
 def averageScale (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat)
     (g : GOp) : Option (Rat × List String) := do
   guard (c.coreAverage j == some true && !g.split && !(g.node c).zero)
-  let v ← g.ins[1]?
+  let v ← g.overlap.valueInput g.ins
   let terms ← (forwardTerms c rs j g true).toOption
   guard (terms.any fun p => (p.1.form ++ p.2.form).any fun e => c.vars[e.1]? == some ("F", v))
-  let q ← (termsValue c rs ss ups j g true).toOption
+  let q ← (termsPeak c ss ups g terms).toOption
   guard (((ss.lookup v).bind Except.toOption) == some q)
   return (q, [])
 
