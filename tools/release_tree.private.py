@@ -29,7 +29,7 @@ TERMS = {
         r"\bthe leads?(?:'s)?\b(?!\s+(?:\([^)]*\)\s+)?(?:axis|axes|dims?|entr(?:y|ies)|terms?|order|coefficient|"
         r"branch)\b|\s+[-−]?\d)",
         r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)", r"\btasks? \d+\b", r"(?-i:\bgaps? G\d+[a-z]?\b)",
-        r"\b(?:blind )?wave \d+\b", r"\bbreak-it\b", r"(?-i:\bPRs? #?\d+\b)", r"\bengine findings? \d+\b")),
+        r"\b(?:blind )?wave[- ]\d+\b", r"\bbreak-it\b", r"(?-i:\bPRs? #?\d+\b)", r"\bengine findings? \d+\b")),
     # a path into the gitignored dir of reference implementations and paper sources (a dir or file in it, or a repo @
     # commit), at the root or behind `./`
     "local material": (re.compile(r"(?<![\w.-])(?<![\w-]/)references/[\w-]+(?:\.\w+\b|/| @)"),),
@@ -45,11 +45,12 @@ TERMS = {
                   re.compile(r"(?i:\bas in )[pP][1-9]\b"),
                   re.compile(r"(?<![\w.\\/-])[pP][1-9]\s+[a-z]+_\w+"),
                   re.compile(r"\([pP][1-9]\s+(?!(?:and|or|to|in|is|of|the|with|at)\b)[a-z]{3,}\b")),
-    # a dated pointer into a dropped working doc (`findings 2026-11-10`, `todo (2026-11-28)`)
-    "dated working-doc pointer": (re.compile(r"\b(?:findings(?:_log)?|todo|done)(?: entry| log)? \(?20\d\d-\d\d-\d\d",
-                                             re.I),),
-    # an item id of the dropped todo list (`todo O22`, `todo P0.10.1`, `todo 10.1`)
-    "todo item pointer": (re.compile(r"(?-i:\btodo (?:[A-Z]{1,2})?\d+(?:\.\d+)*[a-z]?\b)"),),
+    # a dated pointer into a dropped working doc (`findings 2026-11-10`, `todo (2026-11-28)`), also across a comma, a
+    # line wrap, a comment marker or a string break
+    "dated working-doc pointer": (re.compile(r"\b(?:findings(?:_log)?|todo|done)(?: entry| log)?[\s,(#/*\"'-]{1,16}"
+                                             r"20\d\d-\d\d-\d\d", re.I),),
+    # an item id of the dropped todo list (`todo O22`, `todo P0.10.1`, `todo 10.1`, `todo: P0.14`)
+    "todo item pointer": (re.compile(r"(?-i:\btodo:? (?:[A-Z]{1,2})?\d+(?:\.\d+)*[a-z]?\b)"),),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }

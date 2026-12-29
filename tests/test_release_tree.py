@@ -118,6 +118,7 @@ def test_repository_paths_reads_literals_and_joins():
     ("email", "mail person@" + "example.ai"),
     ("email", "mail person@" + "example.com.au."),
     ("email", "mail person@" + "mytest.dev"),
+    ("email", "mail jane.doe@" + "Company.Com"),
 ])
 def test_each_generic_detector_fires(kind, text):
     assert release_tree.problems({"x.md": f"first\n{text}\n".encode()}, release_tree.GENERIC) == [f"x.md:2: {kind}"]

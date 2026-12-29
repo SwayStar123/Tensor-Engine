@@ -50,7 +50,8 @@ GENERIC = {
     # .invalid, .localhost top levels, with their subdomains) or a no-reply one (not `\n@decorator`)
     "email": (re.compile(r"@(?<=[\w.%+-]@)(?<!\\[a-z]@)(?<!noreply@)"
                          r"(?!(?:[\w-]+\.)*(?:example\.(?:com|net|org)|example|test|invalid|localhost)(?![\w-]|\.\w))"
-                         r"[\w-]+(?:\.[\w-]+)*\.(?:[a-z]{2,}|[A-Z]{2,})\b"),),  # a TLD, not a CamelCase name
+                         # a TLD (lower, upper or a title-case common one), not a CamelCase Lean name
+                         r"[\w-]+(?:\.[\w-]+)*\.(?:[a-z]{2,}|[A-Z]{2,}|Com|Org|Net|Edu|Gov|Io)\b"),),
     # a known token format, or such a value assigned to a credential-named key
     "secret": tuple(map(re.compile, (
         r"AKIA[0-9A-Z]{16}(?![0-9A-Z])", r"ASIA[0-9A-Z]{16}(?![0-9A-Z])", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
