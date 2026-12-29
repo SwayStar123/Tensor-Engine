@@ -907,20 +907,22 @@ def _per_sequence_lookups():
 
 
 def test_incomparable_weight_gradient_counts():
-    """A token table read by `copies` broadcast uses per example, its vocab growing: id t's row sums K = B copies /
-    vocab terms (`UNIFORM_GROWTH`), independent in training over batch x P_eff = B (P_eff = 1): K and B are incomparable
-    (copies raise K, vocab lowers it), so the independent count is min(K, B) ray by ray, and the gain
-    max(K - min(K, B) / 2, K / 2) = max(K / 2, K - B / 2) = max(B^1/2 copies^1/2 vocab^-1/2, B^1/2 copies vocab^-1), a
-    trained reading. At init every term is independent: K / 2."""
-    g = Graph(uses=Mono.of(copies=1))
+    """A token table read by `copies` broadcast uses at each of `seq` positions per example, its vocab growing: id t's
+    row sums K = max(B, B copies seq / vocab) terms (`UNIFORM_GROWTH`; a read row at least once per example,
+    `read_share`), independent in training over batch x P_eff = B seq: K and B seq are incomparable (copies raise K,
+    seq raises B seq more), so the independent count is min(K, B seq) ray by ray, and the gain max(K / 2, K - B seq /
+    2) = max(B^1/2, B^1/2 copies^1/2 seq^1/2 vocab^-1/2, B^1/2 copies seq^1/2 vocab^-1), a trained reading. At init
+    every term is independent: K / 2."""
+    g = Graph(uses=Mono.of(copies=1, seq=1), positions=Mono.of(seq=1))
     x = g.linear(g.input("tokens", g.dim("vocab", vocab=1)), g.dim("d", width=1), "embed")
     g.loss(g.linear(x, g.dim("out"), "W_out"))
     op, half = g.tensors["embed"].producer, Fraction(1, 2)
-    count = Mono.of(batch=1, copies=1, vocab=-1)
-    trained = Mono.of(batch=half, copies=half, vocab=-half).max(Mono.of(batch=half, copies=1, vocab=-1))
+    count = Mono.of(batch=1).max(Mono.of(batch=1, copies=1, seq=1, vocab=-1))
+    trained = mono_max([Mono.of(batch=half), Mono.of(batch=half, copies=half, seq=half, vocab=-half),
+                        Mono.of(batch=half, copies=1, seq=half, vocab=-1)])
     (row,) = of(op).accumulations(op, derive(g))
     assert (row.length, row.gain, row.assumes) == (count, trained, (TRAINED_GAIN_READING, UNIFORM_GROWTH))
-    (row,) = of(op).accumulations(op, derive_for(g, ADAM, Assumptions(gradient_scale="init")))
+    (row,) = of(op).accumulations(op, derive(g, Assumptions(gradient_scale="init")))
     assert (row.length, row.gain, row.assumes) == (count, count * half, (UNIFORM_GROWTH,))
 
 

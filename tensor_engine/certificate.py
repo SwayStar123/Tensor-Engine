@@ -142,7 +142,7 @@ def _moves(op: Op) -> str:
     return "?" if moves is None else ";".join(moves) or "-"
 
 
-def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
+def node_fields(graph, op: Op, zero: bool, enc: Along | None = None, bounded: bool = False) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
     `Data`; `graph_lines` describes them): inputs and their declared encodings, output, stream (`-`: none), its term's
     program (`prog`: the core decides from it whether the output is exactly zero, the input it equals at init
@@ -150,7 +150,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
     its output is exactly zero), its parameter a sign-symmetric draw (`draw`) or of unknown value (`unk`:
     `Core/Product.lean`'s trusted flag) and every coordinate it sums over parameter-indexed, its valued term (`vt`: the
     core derives its slice and joint carries, `Core/SliceParity.lean`; given ``enc``, its labels' sizes `vd`) and its
-    overlap carries."""
+    overlap carries (``bounded``: `overlap.fields`')."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-",
             "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
@@ -162,7 +162,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
             **valued_fields(op, enc),
-            "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
+            "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc, bounded)}
 
 
 def stream_lines(graph) -> list[str]:
@@ -237,13 +237,14 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     return lines
 
 
-def overlap_lines(graph, zero: frozenset[str]) -> list[str]:
+def overlap_lines(graph, zero: frozenset[str], bounded: frozenset[str] = frozenset()) -> list[str]:
     """The bound lines the core's overlap decision reads (`Core/Overlap.lean`, the `overlap` request) for a graph whose
     parameters ``zero`` are zero at init (`onset.zero_at_init`): each op's `node_fields` and parameter, the repeated
-    blocks, and a `sigma` variable for every other parameter."""
+    blocks, and a `sigma` variable for every other parameter; the lookups named in ``bounded`` at their premise-free
+    collision (`overlap.premises`)."""
     zero_params, zeros = zero_at_init(graph, zero)
     lines = [f"op {i} " + " ".join(f"{k}={v}" for k, v in {
-        **node_fields(graph, op, zeros[op.output.name]), "kind": op.kind, "law": _law(op, zero_params),
+        **node_fields(graph, op, zeros[op.output.name], bounded=op.output.name in bounded), "kind": op.kind, "law": _law(op, zero_params),
         "mapped": "1" if op.param is not None and op.param.name in graph.fixed_inits else "0",
         "pname": token(op.param.name) if op.param is not None else "_"}.items()) for i, op in enumerate(graph.ops)]
     lines += stream_lines(graph)

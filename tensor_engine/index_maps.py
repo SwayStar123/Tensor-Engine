@@ -1033,19 +1033,21 @@ def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:
 
 
 def premised_reads(graph: Graph, cut, edges: dict) -> dict[Stated, frozenset]:
-    """Per premise an encoding's differing rows rest on (`PREMISED`), the edges whose placement is lost without it."""
+    """Per premise an encoding's differing rows rest on (`PREMISED`), the edges whose placement is lost without it; an
+    edge lost only without all of them (a sum's rows differ where any summand's do) rests on each."""
     from .primitives import of
-    encodings = {t.encoding for t in graph.tensors.values()} & PREMISED.keys()
+    encodings = sorted({t.encoding for t in graph.tensors.values()} & PREMISED.keys())
     if not core.available() or not encodings or not any(of(op).index_map(op).mask is not None for op in graph.ops):
         return {}
     spans = _spans(graph)
-    found = {}
-    for encoding in sorted(encodings):
-        _, without = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, [],
-                               varied=frozenset(PREMISED) - {encoding})
-        if lost := frozenset(k for k, r in edges.items() if r.some and not without[k].some):
-            found[PREMISED[encoding]] = lost
-    return found
+
+    def lost(varied: frozenset) -> frozenset:
+        _, without = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, [], varied=varied)
+        return frozenset(k for k, r in edges.items() if r.some and not without[k].some)
+    alone = {encoding: lost(frozenset(PREMISED) - {encoding}) for encoding in encodings}
+    jointly = lost(frozenset()) - frozenset().union(*alone.values()) if len(encodings) > 1 else frozenset()
+    found = {PREMISED[encoding]: edges | jointly for encoding, edges in alone.items()}
+    return {premise: edges for premise, edges in found.items() if edges}
 
 
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list,
