@@ -1920,6 +1920,7 @@ formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/RapidStep.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
+formal/TensorEngine/Proofs/DyckTracking/Relative.lean
 formal/TensorEngine/Proofs/DyckTracking/RetainedRoots.lean
 formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseBox.lean
