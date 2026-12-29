@@ -938,7 +938,8 @@ def test_a_projection_reads_one_whole_feature_row_in_both_passes(fixed_first):
     assert derv.scales["projection"].sigma.get("width") == Fraction(-1, 2)
     assert report.limit["forward"] == (("projection",), None, "")
     assert report.limit["gradient"] == (("start", "shift", "projection"), None, "")
-    assert not report.limit["backward"][0]
+    assert report.limit["backward"][:2] == ((), None)
+    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
     target = Var("sigma", "projection")
     assert report.verdicts[target] == "certified"
     assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
@@ -950,7 +951,30 @@ def test_a_projection_reads_one_whole_feature_row_in_both_passes(fixed_first):
     mixed = certificate.rebound(e, ["axis ray seq:1,width:1" if line == "axis width" else line.replace("width:", "ray:")
                                     for line in e.text.splitlines()])
     refused, = certificate.check([mixed])
-    assert refused.limit["forward"] == ((), None, "a non-width direction: seq")
+    absent = ((), None, "a non-width direction: seq")
+    assert refused.limit == {"forward": absent, "backward": absent, "gradient": absent}
+
+
+@needs_core
+def test_the_position_axis_is_not_a_feature_width():
+    e = plants._attention()
+    assert "axis seq" in e.text.splitlines()
+    report, = certificate.check([e])
+    absent = ((), None, "a non-width direction: seq")
+    assert report.limit == {"forward": absent, "backward": absent, "gradient": absent}
+
+
+@needs_core
+def test_a_fixed_factor_cannot_change_a_reused_dimensions_total_width():
+    g = Graph()
+    d, f = g.dim("d", width=1), g.dim("factor", base_size=2)
+    x = g.linear(g.input("x", g.dim("in")), d, "start")
+    y = g.linear(x, (f, d), "wide")
+    g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    absent = ((), None, "incompatible total widths need a rectangular program")
+    assert report.limit == {"forward": absent, "backward": absent, "gradient": absent}
 
 
 @cache

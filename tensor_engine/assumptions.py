@@ -772,7 +772,9 @@ GAUSSIAN_INIT_DRAWS = Stated(
     "Every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
     "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
     "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
-    "certificate checker then reads through the master theorem the init forward rows and output gradients the "
+    "width-class tensors in that program have a common total feature width n, including any fixed digits. "
+    "The factorisation into digits is consistent at every use of a tensor. The certificate checker then "
+    "reads through the master theorem the init forward rows and output gradients the "
     "program's class allows (`Netsor.limitOps`; an output gradient where its row tie holds, `gradNode_route_sound`).",
     whole=True,
 )

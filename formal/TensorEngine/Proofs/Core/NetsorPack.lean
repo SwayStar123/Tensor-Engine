@@ -9,6 +9,43 @@ namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Core.Term
 
+private theorem tag_at (ls : List ℕ) (tag i : ℕ × Bool) (a : Array Incidence) (l : ℕ) (hl : l < a.size) :
+    let b := ls.foldl (fun tab u => tab.modify u (tag :: ·)) a
+    b.size = a.size ∧ (i ∈ b.getD l [] ↔ i ∈ a.getD l [] ∨ i = tag ∧ l ∈ ls) := by
+  induction ls generalizing a with
+  | nil => simp
+  | cons u us ih =>
+    simp only [List.foldl_cons]
+    rw [(ih _ (by simpa using hl)).1, Array.size_modify]
+    refine ⟨rfl, ?_⟩
+    rw [(ih _ (by simpa using hl)).2]
+    by_cases h : u = l
+    · subst u
+      simp [Array.getD_eq_getD_getElem?, Array.getElem_modify_self, hl]
+      tauto
+    simp [Array.getD_eq_getD_getElem?, Array.getElem?_modify, h, Ne.symm h]
+
+private theorem incidence (t : Valued) (l : ℕ) (hl : l < t.term.labels.size) (i : ℕ × Bool) :
+    i ∈ (occurrences t).getD l [] ↔ ∃ ls, (i,ls) ∈ boxes t ∧ l ∈ ls := by
+  unfold occurrences
+  generalize boxes t = bs
+  suffices h : ∀ a : Array Incidence, l < a.size →
+      (i ∈ (bs.foldl (fun tab b => b.2.foldl (fun a l => a.modify l (b.1 :: ·)) tab) a).getD l [] ↔
+        i ∈ a.getD l [] ∨ ∃ ls, (i,ls) ∈ bs ∧ l ∈ ls) by
+    simpa [Array.getD_eq_getD_getElem?, hl] using h (Array.replicate t.term.labels.size []) (by simpa using hl)
+  induction bs with
+  | nil => simp
+  | cons b bs ih =>
+    intro a ha
+    have H := tag_at b.2 b.1 i a l ha
+    rw [List.foldl_cons, ih _ (by rw [H.1]; exact ha), H.2]
+    cases b
+    simp [or_and_right, exists_or, or_assoc]
+
+/-- Equality of the cached incidence lists witnesses every node and reduction box. -/
+def paired (t : Valued) (f w : ℕ) : Prop :=
+  packable t ∧ ∀ i ls, (i, ls) ∈ boxes t → (f ∈ ls ↔ w ∈ ls)
+
 /-- Replace extents (1, k*d) by (k, d). Either digit can be the fast one. -/
 structure Split where
   f : ℕ
@@ -160,17 +197,11 @@ private theorem node {m : ℕ} (hm : m < t.term.nodes.size) :
       | .input .. | .leaf .. | .co .. | .ein .. | .stop .. => True
       | .red _ over _ _ => s.Together over ∧ t.val m ≠ .how .max
       | _ => False) := by
-  have ha := List.all_eq_true.mp h.pair m (List.mem_range.mpr hm)
-  simp only [Bool.and_eq_true] at ha
-  obtain ⟨hl, hk⟩ := ha
-  have both : ∀ {ls : List ℕ}, (ls.contains s.f == ls.contains s.w) = true → s.Together ls := by
-    intro ls hl
-    unfold Together
-    rw [← List.contains_iff_mem, ← List.contains_iff_mem, beq_iff_eq.mp hl]
-  refine ⟨both hl, ?_⟩
+  have hk := List.all_eq_true.mp h.pair.1 m (List.mem_range.mpr hm)
+  refine ⟨h.pair.2 (m,false) _ (List.mem_flatMap.mpr ⟨m, List.mem_range.mpr hm, List.mem_cons_self⟩), ?_⟩
   cases hd : t.nd m <;> simp only [hd] at hk ⊢ <;> try contradiction
-  simp only [Bool.and_eq_true] at hk
-  exact ⟨both hk.1, fun hv => by rw [hv] at hk; exact Bool.false_ne_true hk.2⟩
+  refine ⟨h.pair.2 (m,true) _ ?_, fun hv => by rw [hv] at hk; exact Bool.false_ne_true hk⟩
+  exact List.mem_flatMap.mpr ⟨m, List.mem_range.mpr hm, by simp [hd]⟩
 
 private theorem sum_axes {ls args : List ℕ} (hl : s.Together ls) (hd : ls.Nodup)
     (ha : ∀ a ∈ args, a < t.term.nodes.size) :
@@ -342,14 +373,51 @@ theorem packed_witness {t : Valued} {raw : ℕ → Option Ax} {f : ℕ}
     ∃ w, f ≠ w ∧ paired t f w ∧ (axes t raw).read w = some .width := by
   simp only [axes, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_range] at hp ⊢
   split at hp
-  · simp only [Option.map_some, Option.getD_some, packedAxis, hf] at hp
+  · rename_i hfl
+    simp only [Option.map_some, Option.getD_some, packedAxis, hf] at hp
     split at hp
     · rename_i h
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨_, hw⟩ := h
-      obtain ⟨w, hw, h⟩ := List.any_eq_true.mp hw
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      exact ⟨w, fun he => by subst w; simp [hf] at h, h.2, by simp [List.mem_range.mp hw, packedAxis, h.1]⟩
+      simp only [Bool.and_eq_true, Option.any_eq_true, Option.isSome_iff_exists, beq_iff_eq] at h
+      obtain ⟨⟨_, hen⟩, w, -, ⟨hw, ⟨xs, hx⟩⟩, heq⟩ := h
+      have hwlt : w < t.term.labels.size := by
+        have le : (occurrences t).size = t.term.labels.size := by
+          unfold occurrences
+          have size : ∀ (bs : List ((ℕ × Bool) × List ℕ)) (a : Array Incidence),
+              (bs.foldl (fun tab b => b.2.foldl (fun a l => a.modify l (b.1 :: ·)) tab) a).size = a.size := by
+            intro bs
+            induction bs with
+            | nil => exact fun _ => rfl
+            | cons b bs ih =>
+              intro a
+              rw [List.foldl_cons, ih]
+              generalize b.2 = ls
+              induction ls generalizing a with
+              | nil => rfl
+              | cons _ _ ih => rw [List.foldl_cons, ih, Array.size_modify]
+          rw [size, Array.size_replicate]
+        rw [← le]
+        exact (Array.getElem?_eq_some_iff.mp hx).1
+      refine ⟨w, fun he => by subst w; simp [hf] at hw, ⟨hen, ?_⟩, by simp [hwlt, packedAxis, hw]⟩
+      intro i ls hi
+      let labels := fun i : ℕ × Bool => if i.2 then match t.nd i.1 with
+        | .red _ over .. => over
+        | _ => []
+        else t.labelsOf i.1
+      have key : ∀ ls', (i,ls') ∈ boxes t → ls' = labels i := by
+        intro ls' hi'
+        obtain ⟨m, -, hm⟩ := List.mem_flatMap.mp hi'
+        rcases List.mem_cons.mp hm with hm | hm
+        · cases hm
+          rfl
+        split at hm <;> try contradiction
+        rename_i e
+        cases List.mem_singleton.mp hm
+        simp [labels, e]
+      have unique := fun ls' hm => (key ls' hm).trans (key ls hi).symm
+      have exists_mem : ∀ l, (∃ ls', (i,ls') ∈ boxes t ∧ l ∈ ls') ↔ l ∈ ls :=
+        fun l => ⟨fun ⟨ls', hh, hm⟩ => unique ls' hh ▸ hm, fun hm => ⟨ls, hi, hm⟩⟩
+      rw [← exists_mem f, ← exists_mem w, ← incidence t f hfl, ← incidence t w hwlt,
+        Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?, heq]
     · cases hp
   · cases hp
 
@@ -369,5 +437,33 @@ theorem Split.roundtrip (s : Split) (z : Coord) (hf : z s.f = 0) : s.pack (s.unp
   · subst l
     simp [Split.pack, hf]
   simp [Split.pack, Split.unpack, h, h']
+
+/-- A sequence of independent digit splits. The program and its draws never change.
+    `P` maps the new coordinates back to the original row. -/
+inductive Relayout (t : Valued) (E : Env ℝ) : Env ℝ → (Coord → Coord) → Prop
+  | refl : Relayout t E E id
+  | split {F P} (layout : Relayout t E F P) (s : Split) (valid : s.Valid t F) :
+      Relayout t E (s.env t F) (P ∘ s.pack)
+
+theorem Relayout.input {t : Valued} {E F : Env ℝ} {P : Coord → Coord} (h : Relayout t E F P)
+    {m k : ℕ} {ls : List ℕ} (hm : m < t.term.nodes.size) (hi : t.nd m = .input k ls) (z : Coord) :
+    F.input k (ls.map z) = E.input k (ls.map (P z)) := by
+  induction h generalizing z with
+  | refl => rfl
+  | @split F P _ s hs ih =>
+    have hd := (t.evaluable_node hs.ev hm).2.2
+    have hl := (hs.node hm).1
+    simp only [Valued.labelsOf, hi, Node.labels] at hd hl
+    simp only [Split.env, inLabels_eq hs.ev hm hi, s.args_map hd hl, Function.comp_apply, ih]
+
+theorem Relayout.equations {t : Valued} {E F : Env ℝ} {P : Coord → Coord} (h : Relayout t E F P) :
+    (∀ z, t.eval F z = t.eval E (P z)) ∧ ∀ (dy : Tensor ℝ) i z,
+      t.vjpInput F (dy ∘ P) i ((inLabels t i).map z) =
+        t.vjpInput E dy i ((inLabels t i).map (P z)) := by
+  induction h with
+  | refl => exact ⟨fun _ => rfl, fun _ _ _ => rfl⟩
+  | @split F P _ s hs ih =>
+    refine ⟨fun z => (hs.eval z).trans (ih.1 _), fun dy i z => ?_⟩
+    exact (hs.vjp (dy ∘ P) i z).trans (ih.2 _ _ _)
 
 end TensorEngine.Core.Netsor

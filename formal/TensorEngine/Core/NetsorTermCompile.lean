@@ -50,21 +50,41 @@ def widthAxis (c : Cert) : Option String :=
       | .feature, .dim _, some e => if e == [(c.axis, 1)] then some c.axis else none
       | _, _, _ => none
 
-/-- Every use carries both digits or neither. No node may inspect a digit as an index.
-    Thus all contractions, broadcasts and their adjoints traverse whole bundles. -/
-def paired (t : Valued) (f w : Nat) : Bool :=
-  (List.range t.term.nodes.size).all fun m =>
-    let ls := t.labelsOf m
-    ls.contains f == ls.contains w && match t.nd m with
+/-- Each box carries both digits of a packed coordinate or neither. -/
+def boxes (t : Valued) : List ((Nat × Bool) × List Nat) :=
+  (List.range t.term.nodes.size).flatMap fun m =>
+    ((m, false), t.labelsOf m) :: match t.nd m with
+      | .red _ over .. => [((m, true), over)]
+      | _ => []
+
+abbrev Incidence := List (Nat × Bool)
+
+/-- Index the occurrences of all labels in one pass, including the reduction boxes. -/
+def occurrences (t : Valued) : Array Incidence :=
+  (boxes t).foldl (fun tab b => b.2.foldl (fun a l => a.modify l (b.1 :: ·)) tab)
+    (Array.replicate t.term.labels.size [])
+
+def packable (t : Valued) : Bool :=
+  (List.range t.term.nodes.size).all fun m => match t.nd m with
     | .input .. | .leaf .. | .co .. | .ein .. | .stop .. => true
-    | .red _ over _ _ => over.contains f == over.contains w && t.val m != .how .max
+    | .red .. => t.val m != .how .max
     | _ => false
+
+/-- Look up a width with the same incidence. Hash collisions do not imply equality. -/
+def companions (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) :
+    Prepared (Nat → Option Nat) :=
+  let n := t.term.labels.size + 1
+  let slot := fun l => (hash (uses.getD l [])).toNat % n
+  let tab := (Array.range t.term.labels.size).foldl (fun a w =>
+    if raw w == some .width then a.modify (slot w) (w :: ·) else a) (Array.replicate n [])
+  ⟨fun l => (tab.getD (slot l) []).find? fun w => uses[w]? == uses[l]?⟩
 
 /-- Fixed digits packed with a width have canonical extent one: the growing digit carries the
     entire product. `Split` transports values and cotangents to arbitrary factorisations. -/
-def packedAxis (t : Valued) (raw : Nat → Option Ax) (l : Nat) : Option Ax :=
-  if raw l == some .fixed && (List.range t.term.labels.size).any fun w =>
-      raw w == some .width && paired t l w then some .unit
+def packedAxis (raw : Nat → Option Ax) (uses : Array Incidence) (mate : Nat → Option Nat)
+    (enabled : Bool) (l : Nat) : Option Ax :=
+  if raw l == some .fixed && enabled && (mate l).any fun w =>
+      raw w == some .width && uses[w]?.isSome && uses[w]? == uses[l]? then some .unit
   else raw l
 
 /-- Prepare label roles once per term, not once per use in the two sweeps. -/
@@ -78,7 +98,9 @@ def roles (c : Cert) (g : GOp) (D : String) (t : Valued) : Array (Option Ax) :=
     | _, _, _ => none
 
 def axes (t : Valued) (raw : Nat → Option Ax) : Prepared (Nat → Option Ax) :=
-  let table := (Array.range t.term.labels.size).map (packedAxis t raw)
+  let uses := occurrences t
+  let table := (Array.range t.term.labels.size).map
+    (packedAxis raw uses (companions t raw uses).read (packable t))
   ⟨fun l => table.getD l none⟩
 
 @[macro_inline] def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) : Nat → Option Ax :=
@@ -921,11 +943,42 @@ def Prog.stepsAll (c : Cert) (p : Prog)
     | some q, [t] => p.steps g q t has
     | _, _ => true
 
+/-- A feature dimension's fixed companions and the total fan size when declared (zero otherwise). -/
+structure Fan where
+  dim : String
+  digits : List String
+  base : Nat
+
+def featureFans (c : Cert) : List Fan :=
+  c.ops.flatMap fun g => (termOf g).toList.flatMap fun t =>
+    let raw := roles c g c.axis t
+    let ax := (axes t (raw.getD · none)).read
+    t.term.nodes.toList.filterMap fun node => do
+      let ls := node.labels
+      let [w] := ls.filter (raw.getD · none == some .width) | none
+      let .dim d := (labelOf t.term w).extent | none
+      let fs := ls.filter fun l => raw.getD l none == some .fixed && ax l == some .unit
+      let digits ← fs.mapM fun l => match (labelOf t.term l).extent with
+        | .dim name => some name
+        | _ => none
+      return ⟨d, digits, (w :: fs).foldl (fun n l => n * (labelOf t.term l).base) 1⟩
+
+/-- Every occurrence of a growing dimension uses the same fixed digits, and declared totals
+    must agree. Symbolic extents are subject to the common-total premise of the square model. -/
+def compatible (xs : List Fan) : Bool :=
+  let n := xs.length
+  let tab := buckets Fan.dim n xs
+  let base := xs.find? (·.base != 0)
+  xs.all fun x =>
+    ((tab[bucket n x.dim]?.getD []).find? (·.dim == x.dim)).any (·.digits == x.digits) &&
+    (x.base == 0 || base.any (·.base == x.base))
+
 /-- A compiled program's shape checks: `Prog.shaped` where it is plain, and `Prog.stepsAll`. -/
 def Prog.checkShape (p : Prog) (c : Cert)
     (has : Instr → Bool := fun x => p.instrs.any fun i => decide (i = x)) : Except Refusal Unit := do
   if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
   if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
+  if !compatible (featureFans c) then throw "incompatible total widths need a rectangular program"
 
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
