@@ -1321,6 +1321,9 @@ def test_a_view_cannot_change_row_roles_even_when_the_sizes_agree(physical):
     assert not index_maps._pull_seed(op, 0, True, False)
     assert solve._sweep_reads(g)[0][a].unknown
     assert primitives.of(op).local_along(op, d, 0) is None
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            assert not primitives.of(op).axis_links(op)
     g.loss_inputs.clear()
     g.objectives.clear()
     g.loss(g.feature_softmax(out, d, "softmax"), Objective(None, "sum", "mean", "mean"))
@@ -1353,3 +1356,64 @@ def test_a_repeated_position_relabelled_as_a_feature_does_not_inherit_independen
                 assert torch.equal(out[:, 0], out[:, 1])
                 assert rule.entry_tail(op, [tail]) is None
                 assert rule.local_along(op, d, 0) is None
+                assert not rule.axis_links(op)
+
+
+def test_identity_factoring_cannot_pack_across_rows_or_preserve_a_changed_stride():
+    from tensor_engine import Graph, primitives
+    from tensor_engine.primitives.base import SUBGAUSSIAN, Tail
+
+    g = Graph()
+    d, p, q, j = (g.dim(k, base_size=b) for k, b in (("d", 2), ("p", 2), ("q", 3), ("j", 6)))
+    x = g.input("x", (d, p), encoding="dense")
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    for separated in (True, False):
+        x.layout = x.placement = ("batch", d, 2, p) if separated else ("batch", 2, d, p)
+        v = g.reshape(x, (p, d), f"view{len(g.ops)}")
+        v.producer.attrs["physical_identity"] = True
+        v.layout = v.placement = ("batch", p, d, 2) if separated else ("batch", 2, p, d)
+        op, data = v.producer, torch.arange(8.).reshape(1, 2, 2, 2).requires_grad_()
+        rule = primitives.of(op)
+        for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+            with context:
+                out = rule.run(op, [data], None, ctx)
+                at = (0, 0, 1, 0) if separated else (0, 0, 0, 1)
+                grad, = torch.autograd.grad(out[at], data)
+                assert grad.nonzero().tolist() == [list(at)]
+                assert rule.local_along(op, d, 0) is not True
+                tail = rule.entry_tail(op, [Tail(SUBGAUSSIAN, frozenset({d}))])
+                assert tail is None or d not in tail.along
+                if separated:
+                    assert not rule.axis_links(op) and rule.index_map(op).rows is None
+                    assert not index_maps._pull_seed(op, 0, True, False)
+    # The leading digit d retains its stride when the suffix factors alone change.
+    u = g.input("packed", (d, p, q), encoding="dense")
+    u.layout = ("batch", 2, ("mul", d, p, q))
+    v = g.reshape(u, (d, j), "packed_view")
+    v.producer.attrs["physical_identity"] = True
+    v.layout = v.placement = ("batch", 2, ("mul", d, j))
+    assert primitives.of(v.producer).local_along(v.producer, d, 0) is True
+
+
+def test_a_separated_identity_followed_by_softmax_has_no_broadcast_lower():
+    from tensor_engine import Graph, Objective
+
+    g = Graph()
+    d, p = (g.dim(k, base_size=2) for k in ("d", "p"))
+    x, y = g.input("x", d, encoding="dense"), g.input("y", (d, p), encoding="dense")
+    x.layout, y.layout = ("batch", 1, d), ("batch", 2, d, p)
+    a = g.linear(x, (d, p), "W")
+    z = g.add(y, a, "z")
+    u = g.reshape(z, (d, p), "separate", order=(0, 2, 1, 3))
+    u.layout = u.placement = ("batch", d, 2, p)
+    v = g.reshape(u, (p, d), "view")
+    v.producer.attrs["physical_identity"] = True
+    v.layout = v.placement = ("batch", p, d, 2)
+    out = g.reshape(v, (p, d), "transpose", order=(0, 3, 1, 2))
+    out.layout = out.placement = ("batch", 2, p, d)
+    g.loss(g.feature_softmax(out, d, "softmax"), Objective(None, "sum", "mean", "mean"))
+    model, inputs = liveness.executed(g, {"p": 2, "d": 2}, seq=2, batch=1)
+    (value,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
+    seed = torch.arange(value.numel(), dtype=value.dtype).reshape_as(value)
+    grad, = torch.autograd.grad(value, model.params[model.key("W", 0)], seed)
+    assert not grad.any() and solve._sweep_reads(g)[0][a].unknown

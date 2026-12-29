@@ -203,10 +203,28 @@ def _intervals(op, items):
     return cuts, not any(isinstance(ix, term.Radix) for ix in moves)
 
 
+def _channel_block(op):
+    """The identity kernel cannot move feature digits past a position.
+    Only a single contiguous run can be factored as one packed channel."""
+    x, = op.inputs
+    if not op.attrs.get("physical_identity") or x.dims == op.output.dims:
+        return True
+    for t in (x, op.output):
+        for layout in (t.physical_layout, term.placement(t)):
+            if layout is None:
+                continue
+            channels = [k for k, item in enumerate(layout) if any(d in t.dims for d in factors(item))]
+            if not channels or channels[-1] - channels[0] + 1 != len(channels):
+                return False
+    return True
+
+
 def _bound_frames(op):
     """No row, independence or locality claim may survive a change of
     physical roles between a coordinate action and its declared tensors."""
     from ..defn.reads import frame_matches
+    if not _channel_block(op):
+        return False
     out = _reshape(op, _selection(op)[0])
     return frame_matches(op.output, out.labels) and all(
         frame_matches(op.inputs[t.index], t.labels) for t in term.walk(out) if isinstance(t, term.Input))
@@ -589,15 +607,21 @@ class Reshape(Gather, Primitive):
         a ``physical_identity`` view relates two row-major views of one storage."""
         x, y = op.inputs[0], op.output
         if op.attrs.get("physical_identity"):
+            if not _bound_frames(op):
+                return []
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(x.dims, y.dims)]
         if not {"order", "physical_shape", "physical_index"} & set(op.attrs):
             # `run`'s feature reshape: the trailing len(dims) axes regrouped, row-major, a selected axis changed
             layout = x.physical_layout
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
                 raise UnlinkedAxes(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
+            if not _bound_frames(op):
+                return []
             selected = _cuts(op).intervals or {}
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
+        if (y.physical_layout is not None or y.placement is not None) and not _bound_frames(op):
+            return []
         if x.physical_layout is not None:
             return self._executed_links(op, tuple(x.physical_layout))
         if "order" in op.attrs and x.placement is not None:
@@ -722,8 +746,10 @@ class Reshape(Gather, Primitive):
         if not _bound_frames(op):
             return None
         x = op.inputs[0]
-        if op.attrs.get("physical_identity") or "order" in op.attrs:
-            return dim in x.dims and dim in op.output.dims                  # same entries, axes permuted
+        if x.dims.count(dim) > 1 or op.output.dims.count(dim) > 1:
+            return None
+        if "order" in op.attrs:
+            return dim in x.dims and dim in op.output.dims                  # whole executed axes permuted
         if _cuts(op).reading and "position_index" not in op.attrs:
             return super().local_along(op, dim, index)
         if _cuts(op).reading is not None or "physical_index" in op.attrs:
@@ -779,6 +805,8 @@ class Reshape(Gather, Primitive):
     def _feature_order(self, op, before: tuple | None = None) -> tuple[int, ...] | None:
         """A complete feature permutation declared by the executed axis links (on the executed input layout ``before``
         where given), or no exact map."""
+        if not _bound_frames(op):
+            return None
         moved = {}
         try:
             links = self.axis_links(op) if before is None else self._executed_links(op, before)
@@ -852,7 +880,8 @@ class Reshape(Gather, Primitive):
         selection, eligible, _ = _selection(op)
         # A physical shape, permutation or bare identity cannot establish
         # that a separately requested, unrecorded selection kept all entries.
-        recorded = eligible and selection != {} and (not op.attrs.get("physical_identity") or _same_features(op))
+        recorded = eligible and selection != {} and _channel_block(op) and (
+            not op.attrs.get("physical_identity") or _same_features(op))
         return term.Defn(_reshape(op, selection), lambda xs, w, ctx: _run(op, xs, ctx),
                          coordinates_recorded=recorded)
 
