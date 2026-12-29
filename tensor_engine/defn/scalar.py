@@ -253,54 +253,97 @@ def _scalar(op, defn, floors, ceilings, zeros, precision):
     return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, defn, nodes)} 0 0")
 
 
-def _port(arg, out):
-    """(the input an operand reads, None where at the output's coordinate or else the operand's labels), None where it
-    is more than an input, singleton-broadcast or dropped."""
-    leaf = arg
-    while isinstance(leaf, term.Move) and isinstance(leaf.ix, (term.Bc, term.Drop)):
-        leaf, = leaf.args
-    if not isinstance(leaf, term.Input):
-        return None
-    return leaf.index, None if arg is leaf and arg.labels == out.labels else arg.labels
+def _projection(rank, axes):
+    """Output rank and the output coordinates read in input axis order. None is the identity at any rank."""
+    return None if axes == tuple(range(rank)) else (rank, axes)
 
 
-def _operands(out):
-    """The ports of a product with the labels of each broadcast one (None: read at the output's coordinate). Never
-    identify two gathered entries."""
-    if isinstance(out, term.Co) and out.fn == "mul":
-        ports = tuple(_port(a, out) for a in out.args)
-        if None not in ports:
-            return ports
-    return ()
+def _operands(inputs, out):
+    """For a pure product, each input's physical axes as output axis numbers or singleton zeros.
+    An empty tuple marks an opaque leaf. None means a projection could not be established."""
+    if not isinstance(out, term.Co) or out.fn != "mul":
+        return ()
+    if all(isinstance(arg, term.Input) and arg.labels == out.labels for arg in out.args):
+        return tuple((inputs[arg.index], None) for arg in out.args)  # identity even for a run of positions
+
+    from .run import is_run
+    axes = {lab: i for i, lab in enumerate(out.labels)}
+    ports = []
+    for arg in out.args:
+        dropped = set()
+        while isinstance(arg, term.Move) and isinstance(arg.ix, (term.Bc, term.Drop)):
+            if isinstance(arg.ix, term.Drop):
+                dropped.add(arg.ix.axis)
+            arg, = arg.args
+        if not isinstance(arg, term.Input):
+            return ()
+        x = inputs[arg.index]
+        # Only project by label ordinal where each label binds a single physical axis (run._spread).
+        if any((lab.width or 1) != 1 for lab in arg.labels) or (any(map(is_run, arg.labels)) and
+                (x.physical_layout is None or len(x.physical_layout) != len(arg.labels))):
+            return None
+        if any(lab not in axes and lab not in dropped for lab in arg.labels):
+            return None
+        projection = tuple(None if lab in dropped else axes[lab] for lab in arg.labels)
+        ports.append((x, _projection(len(out.labels), projection)))
+    return tuple(ports)
 
 
-def powers(inputs):
-    """Counts of repeated tensor leaves, sharing the graph rather than expanding the product."""
-    from ..primitives import of
-    from ..primitives.base import scoped_memo, term_for
+def powers(inputs, out=None):
+    """Repeated and even factors of a product, or of inputs read in place when no root term is supplied."""
     if not core.available():
         return None
+    roots = _operands(inputs, out) if out is not None else tuple((x, None) for x in inputs)
+    return _powers(roots) if roots else None
+
+
+@dependent
+def _powers(roots):
+    from ..primitives import of
+    from ..primitives.base import scoped_memo, term_for
     # Graph.executed() can redirect a read while preserving both its name and its source.
-    seen = scoped_memo("pointwise powers")
-    stack = list(inputs)
+    edges = scoped_memo("pointwise powers")
+    order = {}
+    stack = [x for x, _ in roots]
     while stack:
         x = stack[-1]
-        if x in seen:
-            stack.pop()
-            continue
-        op = x.producer
-        defn = None if op is None else term_for(of(op), op)
-        slots = () if defn is None else _operands(defn.out)
-        if not slots:
-            seen[x] = Counter({x: 1})
-        elif pending := [op.inputs[i] for i, _ in slots if op.inputs[i] not in seen]:
+        if x not in edges:
+            op = x.producer
+            defn = None if op is None else term_for(of(op), op)
+            edges[x] = () if defn is None else _operands(op.inputs, defn.out)
+        if edges[x] is None:
+            return None
+        if pending := [child for child, _ in edges[x] if child not in order]:
             stack.extend(pending)
-        else:    # a broadcast factor is another coordinate's entry: never one with the same tensor read in place;
-            # keyed by its tensor and final labels, so a repeat through nested broadcasts still merges
-            seen[x] = sum((seen[op.inputs[i]] if labels is None else
-                           Counter({(k[0] if isinstance(k, tuple) else k, labels): n for k, n in seen[op.inputs[i]].items()})
-                           for i, labels in slots), Counter())
-    counts = sum((seen[x] for x in inputs), Counter())
+        else:
+            order[x] = edges[x]
+            stack.pop()
+
+    # Each parent contributes before its child is expanded, including both edges to a shared operand.
+    counts, reads = Counter(), {}
+
+    def add(x, at, n):
+        counts[x] += n
+        return reads.setdefault(x, at) == at
+
+    for x, at in roots:
+        if not add(x, at, 1):
+            return None
+    for x, children in reversed(order.items()):
+        if not children:
+            continue
+        at, n = reads[x], counts.pop(x)
+        for child, step in children:
+            source = at if step is None else step
+            if at is not None and step is not None:
+                rank, parent = at
+                expected, axes = step
+                if len(parent) != expected:
+                    return None
+                source = _projection(rank, tuple(None if i is None else parent[i] for i in axes))
+            if not add(child, source, n):
+                return None  # different reads prove neither a repeated entry nor independent factors
+
     repeated, even = core.ask("scalar.powers " + _list(counts.values()))
     return repeated == "1", even == "1"
 
@@ -310,8 +353,8 @@ def lower(op, defn, floors, precision="exact"):
     if precision == "exact" and (result := scaled(op, defn.out, tuple(floors))):
         return result.lower
     bound = scalar(op, defn, floors, None, (), precision).lower
-    if bound is None and (slots := _operands(defn.out)):
-        facts = powers([op.inputs[i] for i, _ in slots])
+    if bound is None:
+        facts = powers(op.inputs, defn.out)
         if facts is not None and facts[1]:
             return "nonnegative"
     return bound

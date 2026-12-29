@@ -58,7 +58,7 @@ class Mul(Primitive):
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:
             return Law.UNKNOWN
-        counts = powers(op.inputs)
+        counts = powers((op.output,))
         if Law.DIFFUSE in laws and counts is None:
             return Law.UNKNOWN
         if Law.DIFFUSE in laws and counts[0]:
