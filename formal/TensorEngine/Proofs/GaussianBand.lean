@@ -65,7 +65,7 @@ private lemma upper (hab : (a : ℝ) ≤ b) :
       ENNReal.ofReal (2 * exp (-(b : ℝ))) := by
   have h := gram_tail (d := b) (D := b) (r := a) (fun i j => if i = j then (1 : ℝ) else 0)
     (fun i j => by simp [eq_comm]) (fun i j => by simp) (by simp) (u := 4 * b) (by positivity)
-  simp only [ite_mul, one_mul, zero_mul, sum_ite_eq, mem_univ, if_true] at h
+  simp only [ite_mul, one_mul, zero_mul, sum_ite_eq, mem_univ, ite_true] at h
   refine le_trans (measure_mono ?_) (h.trans (ENNReal.ofReal_le_ofReal ?_))
   · intro E hn
     by_contra hc
@@ -81,7 +81,9 @@ private lemma upper (hab : (a : ℝ) ≤ b) :
     simp only [rectCLM_apply]
     linarith [(le_abs_self _).trans hc']
   · calc
-      _ ≤ 2 * exp 3 ^ a * exp (-(4 * b)) := by gcongr; exact exp_three
+      _ ≤ 2 * exp 3 ^ a * exp (-(4 * b)) := by
+        gcongr
+        exact exp_three
       _ ≤ _ := by
         rw [← exp_nat_mul, mul_assoc, ← exp_add]
         gcongr
@@ -118,7 +120,7 @@ private theorem rect_band {t : ℝ} (ht : 0 ≤ t) (hab : (a : ℝ) ≤ b)
   refine le_trans (measure_mono ?_) ((measure_union_le _ _).trans (add_le_add (upper hab) hnet))
   intro E hE
   by_contra hn
-  simp only [Set.mem_union, Set.mem_iUnion, Set.mem_setOf_eq, bad, not_or, not_exists, not_not] at hn
+  simp only [Set.mem_union, Set.mem_iUnion, Set.mem_ofPred_eq, bad, not_or, not_exists, not_not] at hn
   apply hE
   intro x
   refine ⟨?_, hn.1 x⟩
@@ -141,10 +143,9 @@ theorem tall_band {ρ : ℝ} (hρ : ρ < 1) (hab : (a : ℝ) ≤ ρ * b) :
   have gap : 6 * (b : ℝ) ≤ t * (b - a) := by
     calc
       _ = t * (b - ρ * b) := by
-        unfold t
-        field_simp
-        ring
-      _ ≤ _ := by gcongr; linarith
+        rw [show (b : ℝ) - ρ * b = (1 - ρ) * b by ring, ← mul_assoc,
+          div_mul_cancel₀ _ (sub_pos.mpr hρ).ne']
+      _ ≤ _ := by gcongr
   have tr : MeasurePreserving (fun W : Table a b => fun j i => W i j)
       (Limits.weightLaw a b) (Limits.weightLaw b a) :=
     ⟨by fun_prop, GaussianCond.law_map_transpose a b 1⟩
@@ -154,8 +155,8 @@ theorem tall_band {ρ : ℝ} (hρ : ρ < 1) (hab : (a : ℝ) ≤ ρ * b) :
   let A := rectCLM (fun j i => W i j)
   let x : Vec a := WithLp.toLp 2 g
   have he : ∑ j, Ops.linearT k W g j ^ 2 = ‖A x‖ ^ 2 * k ^ 2 := by
-    simp only [Ops.linearT_apply, mul_pow, ← sum_mul, EuclideanSpace.real_norm_sq_eq, A, x, rectCLM_apply,
-      WithLp.ofLp_toLp, mul_comm]
+    simp only [Ops.linearT_apply, mul_pow, EuclideanSpace.real_norm_sq_eq, A, x, rectCLM_apply, mul_comm]
+    rw [mul_sum]
   rw [he, show ∑ i, g i ^ 2 = ‖x‖ ^ 2 from (EuclideanSpace.real_norm_sq_eq x).symm]
   obtain ⟨lo, hi⟩ := h x
   have hl := pow_le_pow_left₀ (by positivity) lo 2
@@ -183,7 +184,8 @@ theorem tall_band_witness :
     have hsum : (16 : ℝ) ≤ ∑ i, (1 + W i 0 ^ 2) ^ 2 := by
       simpa using sum_le_sum (s := univ) (f := fun _ : Fin 16 => (1 : ℝ))
         (g := fun i => (1 + W i 0 ^ 2) ^ 2) (fun i _ => by nlinarith [sq_nonneg (W i 0)])
-    apply not_lt_of_ge _ h
+    simp only [Set.mem_ofPred_eq] at h
+    refine not_lt_of_ge ?_ h
     have lo := band.1
     norm_num only [one_pow, one_mul, Nat.cast_ofNat, show (6 : ℝ) / (1 - 1/4) = 8 by norm_num] at lo
     exact (mul_le_mul_of_nonneg_left hsum (by positivity)).trans lo

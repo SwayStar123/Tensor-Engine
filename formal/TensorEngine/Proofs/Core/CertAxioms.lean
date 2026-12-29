@@ -69,6 +69,8 @@ namespace TensorEngine.Core.Cert
 #print axioms TensorEngine.TransposeBounds.chi_sq_small
 #print axioms TensorEngine.TransposeBounds.tall_band
 #print axioms Spectral.Fans.sound
+#print axioms Spectral.Fans.grows_sound
+#print axioms Spectral.scale_witness
 #print axioms Spectral.reading_table
 #print axioms Spectral.reading_sound
 

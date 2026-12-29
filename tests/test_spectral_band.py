@@ -11,11 +11,11 @@ from tensor_engine.objectives import MSE
 
 
 @cache
-def _projection():
+def _projection(size=16):
     g = Graph()
     d = g.dim("hidden", width=1, base_size=64)
     x = g.linear(g.input("x", d, encoding=DENSE), d, "first")
-    g.loss(g.linear(x, g.dim("features", width=1, base_size=16), "project"), MSE)
+    g.loss(g.linear(x, g.dim("features", width=1, base_size=size), "project", base_uses=1), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
     return e
 
@@ -32,6 +32,24 @@ def test_tall_backward_certifies_the_upstream_gradient():
     with patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
         assert unavailable.steps[key] == certificate.UNAVAILABLE
+
+
+def test_square_query_decision_still_needs_its_own_proof():
+    report, = certificate.check([_projection(size=64)])
+    assert report.step_blockers["grad", "first"][0] == "decided premise"
+    assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in report.steps["grad", "first"]
+
+
+def test_a_width_gap_does_not_discharge_a_fixed_fan_ray():
+    g = Graph()
+    d = g.dim("hidden", width=1, base_size=64)
+    x = g.linear(g.input("x", g.dim("source", copies=1), encoding=DENSE), d, "embed")
+    x = g.linear(x, d, "first")
+    g.loss(g.linear(x, g.dim("features", width=1, base_size=16), "project"), MSE)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    fixed, = [r for e, r in zip(emitted, certificate.check(emitted)) if "axis copies" in e.text.splitlines()]
+    assert fixed.step_blockers["grad", "first"][0] == "decided premise"
+    assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in fixed.steps["grad", "first"]
 
 
 @pytest.mark.parametrize("old,new", [
