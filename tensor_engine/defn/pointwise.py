@@ -92,12 +92,10 @@ def _labels(x, channel_axis):
     return term.laid_out(x, features)
 
 
-def inputs(op, *, unary=False) -> tuple[term.Term, ...]:
+def inputs(op) -> tuple[term.Term, ...]:
     """The op's inputs as terms over its executed labels: a singleton batch or position axis is dropped and broadcast
     to the peer's extent, a leading axis a shorter layout lacks is broadcast; a DerivationError names an operand whose
     axes are unknown."""
-    if unary and len(op.inputs) != 1:
-        raise DerivationError(f"{op.output.name}: expected one input")
     x = next((t for t in op.inputs if t.physical_layout is not None and len(t.physical_layout) == _rank(op)),
              op.inputs[0])
     placed = _labels(x, op.attrs.get("channel_axis"))

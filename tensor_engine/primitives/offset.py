@@ -29,7 +29,9 @@ class Offset(Primitive):
     builders = ("offset",)
 
     def defn(self, op):
-        x, = pointwise.inputs(op, unary=True)
+        if len(op.inputs) != 1:
+            return None
+        x, = pointwise.inputs(op)
         c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
         out = _expression(x, c)
         return term.Defn(out, lambda xs, w, ctx: xs[0] + _constant(op, xs[0], ctx), origins=(0,))

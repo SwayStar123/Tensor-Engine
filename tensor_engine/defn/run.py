@@ -178,7 +178,7 @@ class _Interpreter:
         if t.fn in STEPS:
             return _Value(resolve(STEPS[t.fn].torch)(xs[0]), out)
         if t.fn == "clamp":
-            return _Value(xs[0].clamp_min(float(t.attr)), out)
+            return _Value(xs[0].clamp_min(t.attr), out)
         return _Value(fn(*xs) if fn is not None else torch_ops.act(xs[0], t.fn), out)
 
     def _red(self, t: Red) -> _Value:
@@ -528,7 +528,7 @@ def _slope(x, fn, attr):
     import torch
     from ..activations import ACTIVATIONS, DECAY_LOG_FLOOR, DECAY_CONTRACTION
     if fn == "clamp":
-        return (x > float(attr)).to(x)
+        return (x > attr).to(x)
     if fn == "relu":
         return (x > 0).to(x)
     if fn == "relu6":

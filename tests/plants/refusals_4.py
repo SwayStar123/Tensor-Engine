@@ -889,12 +889,14 @@ def _live_transport(fault=None, expected=None):
             raise
 
 
-def _row_floor(eps):
+def _row_floor(eps, duplicate=False):
     from tensor_engine.defn import fold, memo
     g = conformance_graph(near_identity=True, streams=2)
     op = g.tensors["res"].producer
     with memo.scope():
         fold.transport(op)
+        if duplicate:
+            g.tensors["S_res"].producer.inputs *= 2
         attrs = g.tensors["xh"].producer.attrs
         if eps is None:
             del attrs["eps"]
@@ -966,8 +968,7 @@ PRIMITIVES = {
         *((f, "copy axis") for f in ("wrong axis", "matrix layout", "state layout", "short matrix", "unknown layout",
                                      "short weight", "branch layout")),
         *((f, "Fold count") for f in ("count", "depth")),
-        ("extra D", "one input"),
-        *((f, "product bound") for f in ("replaced D", "missing D", "stale table", "flag", "defect",
+        *((f, "product bound") for f in ("replaced D", "missing D", "extra D", "stale table", "flag", "defect",
                                          "short logits", "short D"))
     ], DerivationError),
     "tensor_engine._scalar:real_literal": guards(_live_transport, (), [
@@ -982,6 +983,7 @@ PRIMITIVES = {
     "tensor_engine.primitives.norm:Norm.defn": guards(_row_floor, (0.,), [(None,)], DerivationError),
     "tensor_engine.primitives.offset:fixed_table": guards(
         _live_transport, (), [("short row", "rectangular")], DerivationError),
+    "tensor_engine.defn.structure:projected_affine": guards(_row_floor, (0.,), [(0., True)], DerivationError),
     "tensor_engine.defn.structure:_projected_state": guards(
         _row_floor, (0.,), [(cast(eps),) for cast in (float, np.float32) for eps in (-0.99, "nan", "inf")],
         DerivationError),

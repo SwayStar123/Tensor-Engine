@@ -1,12 +1,8 @@
 """Graph attributes own their mutable containers. In-place edits invalidate structural facts."""
-import numpy as np
-
 from .defn.memo import invalidate, read
 
 
 def _owned(x):
-    if isinstance(x, np.ndarray) and not x.ndim:
-        return np.ma.masked if np.ma.is_masked(x) else _owned(x[()])
     if type(x) is dict:
         return _Nested(x)
     if type(x) is list:

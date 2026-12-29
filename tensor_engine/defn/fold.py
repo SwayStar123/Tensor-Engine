@@ -17,7 +17,7 @@ from ..index_maps import ask
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
-from .alternating import Projection
+from .alternating import EntryFloor
 from .memo import dependent, fact, scope, term_for
 from .reads import valued
 
@@ -79,7 +79,7 @@ class Summable:
 @dataclass(frozen=True)
 class Product:
     """Live reading. Only the source tokens and evidence survive a graph copy, not scales or tensors."""
-    evidence: Projection | Summable
+    evidence: EntryFloor | Summable
     stated: tuple[Stated, ...]
     defect: Mono | None
     doubly_stochastic: bool
@@ -126,13 +126,16 @@ def product(mixing, axis, depth, state):
     if d is None or not (pair := added_input(d.out)):
         return None
     fixed, x = pair
-    if not (fixed.table or fixed.labels) or not 0 <= x.index < len(producer.inputs):
-        return None  # require both a matrix and its live summand
+    if fixed.table is None and not fixed.labels:
+        return None  # a scalar shift is not a recorded matrix
     if why := _not_identity(fixed, x, d.out, axis):
         name = fixed.table.name if fixed.table else None
         return f"adds fixed table {name!r}, which {why}"
+    if not 0 <= x.index < len(producer.inputs):
+        return None
     learned = producer.inputs[x.index]
-    if learned.dims != mixing.dims or (source := producer.bound_source(x.index)) is None:
+    source = producer.bound_source(x.index)
+    if source is None or learned.dims != mixing.dims:
         return None
     evidence = Summable(source)
     # Column sums are free: a mixing change acts on the stream's mean in full.
@@ -148,7 +151,7 @@ class BoundPort:
     source: object = field(repr=False, compare=False)
     state: object = field(repr=False, compare=False)
     axis: Dim
-    evidence: Projection | Summable = field(compare=False)
+    evidence: EntryFloor | Summable = field(compare=False)
 
 
 def _binding(op):

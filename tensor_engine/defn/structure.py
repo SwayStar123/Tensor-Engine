@@ -11,6 +11,7 @@ import numpy as np
 from .. import provenance
 from .._scalar import real_literal
 from ..activations import ACTIVATIONS
+from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import total_size
 from ..primitives import base
@@ -47,9 +48,12 @@ def projected_affine(tensor):
     if not core.available():
         return None
     sources, path = table(projected_affine), []
-    while tensor not in sources:
-        op = tensor.producer
-        if op is None or op.output is not tensor or not op.inputs or not (d := term_for(of(op), op)):
+    while tensor not in sources and (op := tensor.producer) is not None and op.output is tensor:
+        owner = of(op)
+        ports = owner.rule_set.backward if owner.rule_set else None
+        if isinstance(ports, tuple) and len(ports) != len(op.inputs):
+            raise DerivationError(f"{tensor.name}: declared rule expects {len(ports)} input operands")
+        if not (d := term_for(owner, op)):
             break
         out = d.out
         if (scaled := bounds.spine(out)) and not scaled[-1]:
@@ -69,7 +73,6 @@ def projected_affine(tensor):
 
 
 def _projected_state(op, out):
-    from ..errors import DerivationError
     from ..primitives import of
     from . import laws, scalar, term
     if not (matrix := laws.matrix(op, out)) or not matrix.whole(op):

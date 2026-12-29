@@ -12,7 +12,6 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from .._scalar import exact_ratio
 from ..activations import ACTIVATIONS
 from . import term
 from .memo import dependent
@@ -55,7 +54,7 @@ def _list(items):
 
 
 def _number(x):
-    return core._fraction(exact_ratio(x))
+    return core._fraction(Fraction(x))
 
 
 def _extent(lab):

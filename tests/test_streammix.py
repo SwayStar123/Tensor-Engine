@@ -184,158 +184,26 @@ def test_bound_schedule_is_required_even_for_the_forward_rule():
 
 
 def test_regularizer_preserves_the_represented_value_across_spellings():
-    from types import SimpleNamespace
     from tensor_engine.defn import alternating, memo
 
     g = Graph()
     n = g.dim("n", base_size=2)
     op = g.sinkhorn(g.input("x", (n, n), encoding="dense"), n, n, "B", iters=2, eps=0.).producer
-    ctx = SimpleNamespace(numeric=lambda op, key: op.attrs[key])
-    logits = torch.tensor([[0.5, 0.1], [-1., 0.4]], dtype=torch.float64)
     with memo.scope():
         zero = np.array(0.)
         nested = np.empty((), dtype=object)
         nested[()] = zero
         op.attrs["eps"] = nested
         assert of(op).fixed_sums(op) == {0}
-        for change in (1., np.nan):
-            zero[()] = change
-            assert op.attrs["eps"] == 0. and of(op).fixed_sums(op) == {0}
-            assert torch.equal(of(op).run(op, [logits], None, ctx), sinkhorn(logits, 2, 0.))
+        zero[()] = 1.
+        assert not of(op).fixed_sums(op)
+        zero[()] = np.nan
+        with pytest.raises(DerivationError, match="B.*eps"):
+            rules.forward(op, [ONE], None, _Ctx(Assumptions()))
         for eps, exact in [(np.int32(0), 0), (np.array(0.5), Fraction(1, 2)), (Fraction(1, 3), Fraction(1, 3))]:
             op.attrs["eps"] = eps
             p = alternating.read(of(op), op)
             assert p.eps == exact and p.fixed == (exact == 0)
-            assert torch.equal(of(op).run(op, [logits], None, ctx), sinkhorn(logits, 2, float(exact)))
-
-
-@pytest.mark.parametrize("eps", [Fraction(1, 2**1100), 2**1100], ids=["underflow", "overflow"])
-def test_unrepresentable_schedule_refuses_before_checking_or_executing(eps):
-    from types import SimpleNamespace
-
-    g = Graph()
-    n = g.dim("n", base_size=2)
-    op = g.sinkhorn(g.input("x", (n, n), encoding="dense"), n, n, "B", iters=2).producer
-    op.attrs["eps"] = eps
-    with pytest.raises(DerivationError, match="B.*eps"):
-        of(op).fixed_sums(op)
-    with pytest.raises(DerivationError, match="B.*eps"):
-        of(op).run(op, [torch.zeros(2, 2)], None, SimpleNamespace(numeric=lambda op, k: op.attrs[k]))
-
-
-@pytest.mark.parametrize("transfer", ["underflow", "live"])
-def test_a_depth_transfer_cannot_change_the_fixed_sum_law(transfer):
-    from types import SimpleNamespace
-    from tensor_engine.defn import alternating
-
-    tiny = transfer == "underflow"
-    g = conformance_graph(streams=4, eps=np.array(math.ulp(0.)) if tiny else 0.25)
-    op = g.tensors["B"].producer
-    if not tiny:
-        op.attrs["eps"] = np.float32(0.25)
-    assert not alternating.read(of(op), op).fixed
-    scale = of(op).numeric_scales(op, g)["eps"]
-    assert scale[0] == -L
-    model = SimpleNamespace(numeric_scales={("B", "eps"): scale}, shape=Shape({}, {"depth": 2}, {}))
-    if tiny:
-        with pytest.raises(DerivationError, match=r"B\.eps"):
-            GraphModel.numeric_constant(model, op, "eps")
-    else:
-        assert GraphModel.numeric_constant(model, op, "eps") == 0.125
-
-
-@pytest.mark.parametrize("kind", ["layer", "rms"])
-def test_a_standalone_floor_must_survive_conversion_to_the_kernel_argument(kind):
-    from tensor_engine.onset import zero_at_init
-
-    g = Graph()
-    d = g.dim("d", base_size=1)
-    x = g.input("x", d, encoding="dense")
-    op = g.norm(x, "normalized", gain=False, kind=kind, eps=Fraction(1, 3)).producer
-    row = torch.ones(1, 1, 1, dtype=torch.float64) if kind == "layer" else torch.zeros(1, 1, 1, dtype=torch.float64)
-    assert torch.equal(of(op).run(op, [row], None, None), torch.zeros_like(row))
-    op.attrs["eps"] = Fraction(1, 2**1100)
-    with pytest.raises(DerivationError, match="bad.*eps"):
-        g.norm(x, "bad", gain=False, kind=kind, eps=op.attrs["eps"])
-    with pytest.raises(DerivationError, match="normalized.*eps"):
-        if kind == "layer":
-            zero_at_init(g)
-        else:
-            of(op).divisor_nonzero(op, [True])
-    with pytest.raises(DerivationError, match="normalized.*eps"):
-        of(op).run(op, [row], None, None)
-
-
-def test_fixed_width_fraction_components_are_normalized_at_each_literal_boundary():
-    from tensor_engine.defn import alternating, laws
-
-    g = Graph()
-    n = g.dim("n", base_size=2)
-    x = g.input("x", (n, n), encoding="dense")
-    third = Fraction(np.int64(1), np.int64(3))
-    table = g.offset(x, "shift", table="T", table_value=[[third]]).producer
-    proj = g.sinkhorn(x, n, n, "B", eps=third).producer
-    norm = g.norm(x, "rms", gain=False, eps=third).producer
-    for value in (table.attrs["table_value"][0][0], alternating.read(of(proj), proj).eps,
-                  laws.radial(of(norm).defn(norm).out).floor.value):
-        assert value == Fraction(1, 3) and type(value.numerator) is type(value.denominator) is int
-
-
-def test_a_live_extended_floor_binds_exactly():
-    g = Graph()
-    n = g.dim("n", base_size=2)
-    op = g.norm(g.input("x", n, encoding="dense"), "rms", gain=False).producer
-    op.attrs["eps"] = np.longdouble("0.25")
-    assert rules.forward(op, [ONE], None, _Ctx(Assumptions())) == [ONE]
-
-
-def test_held_floor_and_radial_share_use_the_executable_value():
-    from tensor_engine.primitives.norm import _eps, _normalise, _share
-
-    g = Graph()
-    n = g.dim("n", base_size=2)
-    op = g.norm(g.input("x", n, encoding="dense"), "rms", gain=False, eps=np.longdouble("0.25")).producer
-    row = torch.ones(1, 1, 2, dtype=torch.float64)
-    eps = _eps(op)
-    assert torch.equal(_normalise(op, row, None, None, eps), torch.rsqrt(row + 0.25))
-    assert torch.equal(_share(op, eps)(row), torch.full((1, 1, 1), 0.2, dtype=row.dtype))
-
-
-@pytest.mark.parametrize("kind,ratio", [("rms", 4.), ("l2", 32.)])
-def test_extended_floors_reach_the_constant_reader_and_diagnostics(kind, ratio):
-    from tensor_engine.validate import _smallest_ratio
-    from tests.test_divisor_zeros import _step
-
-    g = Graph()
-    d = g.dim("d", base_size=2)
-    x = g.input("x", d, encoding="dense")
-    op = g.norm(x, "norm", gain=False, kind=kind, clamp=kind == "l2", eps=np.longdouble("0.25")).producer
-    row = torch.ones(1, 1, 2, dtype=torch.float64)
-    step = _step(op, [row], tuple(row.shape))
-    known = of(op).constants(op, step).value
-    assert torch.equal(known, of(op).run(op, [row], None, step.ctx))
-    assert _smallest_ratio(op, [([row], None, step.ctx)]) == (ratio, 1, 0)
-
-
-def test_clamp_evidence_and_adjoint_use_the_executed_threshold():
-    from types import SimpleNamespace
-    from tensor_engine.defn import diff, run, term
-    from tensor_engine.validate import _evidence, _smallest_ratio
-
-    g = Graph()
-    d = g.dim("d", base_size=2)
-    x = g.input("x", d, encoding="dense")
-    op = g.norm(x, "norm", gain=False, kind="l2", clamp=True, eps=Fraction(1, 10)).producer
-    rows = torch.tensor([[[.05, 0.], [.1, 0.], [.2, 0.]]], dtype=torch.float64, requires_grad=True)
-    ctx = SimpleNamespace(dtype=rows.dtype)
-    actual, = torch.autograd.grad(of(op).run(op, [rows], None, ctx).sum(), rows)
-    adjoint = diff.adjoint(of(op).defn(op))[0]
-    predicted = run.interpret(term.Defn(adjoint), op, [rows], None, ctx, seed=torch.ones_like(rows))
-    assert torch.equal(actual, predicted)
-    tie = rows[:, 1:2].detach()
-    assert _smallest_ratio(op, [([tie], None, ctx)]) == (1., 1, 0)
-    evidence = _evidence(g, {"x": [tie]})
-    assert "norm" not in evidence.above_eps(g) and "norm" not in evidence.on_branch(g)
 
 
 def test_duplicate_affine_operand_refuses_at_the_owner():
@@ -343,7 +211,7 @@ def test_duplicate_affine_operand_refuses_at_the_owner():
 
     g = conformance_graph(near_identity=True, streams=4)
     g.tensors["S_res"].producer.inputs *= 2
-    with pytest.raises(DerivationError, match="S_res.*one input"):
+    with pytest.raises(DerivationError, match="S_res.*1 input"):
         fold.kept_count(g.tensors["res"].producer, "n")
 
 

@@ -89,12 +89,11 @@ def _broadcast(channel):
     return pointwise.parameter_labels(x, (d,), channel, name="gain")
 
 
-def _added(pick, unary=False):
+def _added(pick):
     g = Graph()
     w = g.dim("w")
     h = g.linear(g.input("x", g.dim("i"), encoding=DENSE), w, "W")
-    op = g.add(h, g.slice(h, (w,), "token", position_index=(1, pick))).producer
-    return pointwise.inputs(op, unary=unary)
+    return pointwise.inputs(g.add(h, g.slice(h, (w,), "token", position_index=(1, pick))).producer)
 
 
 def _cycle(loop):
@@ -409,7 +408,7 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
               _step, ("positive",), [("sign",), ("positive", False)], raises=(ValueError, DerivationError))),
           "tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
-          "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,), (slice(0, 1), True)], DerivationError),
+          "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
           "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
           "tensor_engine.defn.reads:_degree_kernel": Plant(
               lambda: reads._degree_kernel("leaky_relu@2"), lambda: reads._degree_kernel("leaky_relu@0.25"),

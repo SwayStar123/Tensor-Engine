@@ -30,7 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import Assumptions
-from .exponents import Mono, moved_literal
+from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
@@ -581,9 +581,12 @@ class GraphModel(torch.nn.Module):
         return None if violations else found
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
-        key = op.output.name, attribute
-        scale, _ = self.numeric_scales.get(key, (None, None))
-        return moved_literal(scale, self.shape.ratios, ".".join(key), op.attrs.get(attribute))
+        """An executed numeric attribute at this shape, relative to its value in the base graph, rounded once
+        (`exponents.moved`, as setup's)."""
+        value = op.attrs[attribute]
+        derived = self.numeric_scales.get((op.output.name, attribute))
+        what = f"{op.output.name}.{attribute}"
+        return value if derived is None else moved(derived[0], self.shape.ratios, what, value)
 
     # ----- execution ----------------------------------------------------------------------------
     def _walk(self, run, *values: dict, only: set[Op] | None = None) -> None:

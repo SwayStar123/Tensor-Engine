@@ -44,7 +44,7 @@ def finite_real(value) -> Real:
 
 def exact_ratio(value) -> Fraction:
     if isinstance(value, Rational):
-        return Fraction(index(value.numerator), index(value.denominator))
+        return Fraction(value)
     return Fraction(*value.as_integer_ratio())
 
 
@@ -57,7 +57,7 @@ def real_literal(value, where, *, table=False):
     if isinstance(value, np.generic) and type(value) is value.dtype.type and value.dtype.kind in "biuf":
         value = value.item()
     if type(value) is Fraction or type(value) is np.longdouble and np.isfinite(value):
-        value = exact_ratio(value)
+        value = Fraction(*map(index, value.as_integer_ratio()))
     # Encoding domain only: nonzero magnitudes must fit the host argument to Torch.
     if type(value) in (int, bool, Fraction, float) and (value == 0 or ulp(0.) <= abs(value) <= float_info.max):
         return value

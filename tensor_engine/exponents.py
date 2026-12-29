@@ -16,7 +16,6 @@ from operator import attrgetter
 from typing import Annotated, Collection, Iterable, Mapping, Union
 
 from . import certified
-from ._scalar import real_literal
 from .checks import Record
 from .fork_locks import fork_held
 from .errors import DerivationError, OpenBranchConstants, ScaleTooComplex, SearchExhausted
@@ -721,18 +720,6 @@ def joint(x: Scale, ratios: Mapping[str, float | Fraction], what: str) -> Mono:
 def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str, scale: float | Fraction = 1) -> float:
     """``scale`` times the factor ``x`` moves by (`joint`), rounded once (`Mono.value`)."""
     return joint(x, ratios, what).value(ratios, scale)
-
-
-def moved_literal(scale, ratios, what, value):
-    """A positive scale factor must not round a nonzero numeric attribute to zero."""
-    base = real_literal(value, what)
-    try:
-        target = float(base) if scale is None else moved(scale, ratios, what, base)
-    except ValueError as e:
-        raise DerivationError(f"{what}: {e}") from e
-    if base and not target:
-        raise DerivationError(f"{what}: numeric transfer underflowed to zero")
-    return target
 
 
 def _same_factor(a: Mono, b: Mono, ratios: Mapping[str, Fraction]) -> bool:

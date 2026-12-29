@@ -450,7 +450,7 @@ class MixingBound:
     defect: Mono | None
     doubly_stochastic: bool = False     # Top: no producer's defects are bounded to zero
     retention: Callable[[float], float | None] | None = None        # Top: no premised factor
-    gap: alternating.Projection | None = None  # uniform contraction of disagreements, not retention of the mean
+    gap: alternating.EntryFloor | None = None  # uniform contraction of disagreements, not retention of the mean
 
 
 @dataclass(frozen=True)
