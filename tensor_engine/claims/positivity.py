@@ -1317,6 +1317,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('scan', 'backward', 'passthrough', 0, 'prod: in0: g'):
         'upper_only: an entry gradient sums the later rows\' gradients times products of the other factors, which '
         'can cancel',
+    # a sum along the positions is that prefix sum built as a chain (`defn.chain.prefix_sum`), with no variant
+    ('scan', 'forward', 'passthrough', 0, 'x0'): 'exact',
+    ('scan', 'delta', 'passthrough', 0, 'dx0'): 'exact',
+    ('scan', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
     # ----- feature reduce -----
     # forward: a fixed sum of n coordinates; with their off-diagonal products summing to >= 0 (`sum_term_readings`)
     # E[S^2] >= n x^2 factor^2, attained via term 1 when both terms have size sqrt(n). Missing odd parity does not
