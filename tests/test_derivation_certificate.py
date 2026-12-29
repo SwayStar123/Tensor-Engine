@@ -798,9 +798,16 @@ def test_a_fixed_input_projects_to_a_column_before_the_first_square_row(encoding
     report, = certificate.check([e])
     assert d.scales["H"].sigma.get("width") == Fraction(-1, 2)
     assert report.limit["forward"] == (("H",), None, "")
-    assert report.limit["backward"][0] == ()
+    backward, bound, why = report.limit["backward"]
+    assert not backward and bound is None and "lift across the LP's feasible set is unproved" in why
     # The gradient rule tie still requires a row for each produced input.
-    assert report.limit["gradient"][0] == (() if preprocess else ("Z", "b", "H"))
+    if preprocess:
+        assert report.limit["gradient"] == ((), None, "no eligible init output cotangent is tied to its rules' form")
+    else:
+        assert report.limit["gradient"] == (("Z", "b", "H"), None, "")
+    if preprocess or encoding == DENSE:
+        assert "compiles false: the trained tape needs a selected input column, not a conditioned feature" in (
+            core.ask("witness\n" + e.text).splitlines())
     target = Var("sigma", "H")
     assert report.verdicts[target] == "certified"
     assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
@@ -816,9 +823,6 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     e = _relu_sgd()
     report, = certificate.check([e])
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
-    # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
-    reply = core.ask("witness\n" + e.text).split("\n")
-    assert {"gaussFwd true", "unshared true", "kinkFree true"} <= set(reply), reply
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
@@ -1767,7 +1771,7 @@ def test_the_training_check_trains_the_readout_bias():
     parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
     emitted = _relu_sgd()
     reply = core.ask("witness\n" + emitted.text).split("\n")
-    assert "compiles true" in reply, reply
+    assert {"compiles true", "gaussFwd true", "unshared true", "kinkFree true"} <= set(reply), reply
     assert all(line.endswith(" true") for line in reply if line), reply
 
 

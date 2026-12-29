@@ -184,12 +184,13 @@ def _valued(op: Op) -> tuple | None:
 def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
     """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles and
     `Core/SliceParity.lean` reads its slice carries from, trusted like `law`) and, given ``enc``, its labels' sizes in
-    wire order (`vd`, `_`: no dim)."""
+    wire order (`vd`, `_`: no dim or declared count)."""
     valued = _valued(op)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if enc is not None:
         fields["vd"] = "-" if valued is None else ";".join(
-            "_" if lab.dim is None else mono(lab.dim.size, enc) for lab in valued[1])
+            mono(lab.dim.size, enc) if lab.dim is not None else
+            "_" if lab.count is None else mono(lab.count, enc) for lab in valued[1])
     return fields
 
 

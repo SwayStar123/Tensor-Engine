@@ -14,7 +14,7 @@ namespace Inputs
 variable (c : Cert)
 
 private def seen (l : List GOp) (u : String) : Bool :=
-  let table := l.foldl (featureStep c ((widthDim c).getD "") (members (c.ops.map (·.out))))
+  let table := l.foldl (featureStep c ((widthDim c).getD "") c.ops.length (members (c.ops.map (·.out))))
     (Array.replicate (c.ops.length + 1) [])
   (table[bucket c.ops.length u]?.getD []).contains u
 
@@ -22,7 +22,7 @@ private theorem seen_snoc (l : List GOp) (g : GOp) (u : String) :
     seen c (l ++ [g]) u = true ↔ seen c l u = true ∨
       g.out = u ∧ fixedOp c ((widthDim c).getD "") g = true ∧
         ∀ v ∈ g.ins, produced c v = true → seen c l v = true := by
-  let table := l.foldl (featureStep c ((widthDim c).getD "") (members (c.ops.map (·.out))))
+  let table := l.foldl (featureStep c ((widthDim c).getD "") c.ops.length (members (c.ops.map (·.out))))
     (Array.replicate (c.ops.length + 1) [])
   have hsize : table.size = c.ops.length + 1 := by
     unfold table
@@ -107,17 +107,41 @@ theorem closed (hn : (c.ops.map (·.out)).Nodup) : Closed c := by
   change g ∈ c.ops.filter test at hg
   obtain ⟨hg, hs⟩ := List.mem_filter.mp hg
   obtain ⟨l, a, r, he, ha, hf, hi⟩ := history c c.ops (u := g.out) hs
-  obtain rfl : a = g := List.inj_on_of_nodup_map hn (by rw [he]; simp) hg ha
+  have ham : a ∈ c.ops := by
+    rw [he]
+    simp
+  obtain rfl : a = g := List.inj_on_of_nodup_map hn ham hg ha
   refine ⟨hf, l.filter test, r.filter test, ?_, ?_⟩
   · change c.ops.filter test = _
     exact (congrArg (List.filter test) he).trans (by simp [hs])
   intro u hu hp
   have hb := hi u hu hp
   obtain ⟨l', b, r', he', hb', -⟩ := history c l hb
-  refine List.mem_map.mpr ⟨b, List.mem_filter.mpr ⟨by rw [he']; simp, ?_⟩, hb'⟩
+  have hbm : b ∈ l := by
+    rw [he']
+    simp
+  refine List.mem_map.mpr ⟨b, List.mem_filter.mpr ⟨hbm, ?_⟩, hb'⟩
   unfold test
   rw [hb', he]
   exact persists c l _ hb
+
+/-- Even internal labels of a conditioned term have no growth. This uses the declared
+    exponent, not the spelling of the ray or equality of concrete dimensions. -/
+theorem stationary (hn : (c.ops.map (·.out)).Nodup) {g : GOp} (hg : g ∈ (inputCut c).fixed)
+    {t : Valued} (ht : termOf g = some t) (k : ℕ) (hk : k < t.term.nodes.size)
+    {l : ℕ} (hl : l ∈ t.term.nodes[k].labels) {e : Exp} (he : (labelSizes g).getD l none = some e) :
+    along c e = some 0 := by
+  have hf := (closed c hn g hg).1
+  simp only [fixedOp, ht, Option.any_some, Bool.and_eq_true] at hf
+  have hax := List.all_eq_true.mp (Array.all_eq_true.mp hf.2.1.1 k hk) l hl
+  by_contra hb
+  simp only [axOf, he] at hax
+  split at hax <;> simp [hb] at hax
+  all_goals
+    rename_i hsize
+    cases hsize
+    simp [hb] at hax <;>
+      split at hax <;> simp at hax
 
 theorem body_sublist : (inputCut c).body.ops.Sublist c.ops := List.filter_sublist
 
@@ -199,12 +223,40 @@ abbrev Values := String → List ℕ → ℝ
     of the program's draw. The same coordinates and leaf ordering as in the valued term. -/
 structure Data where
   input : Values
-  ext : GOp → ℕ → ℕ
-  leaf : GOp → ℕ → List ℕ → ℝ
+  dimension : String → ℕ
+  κ : String → ℝ
+  start : Values
+  buffer : GOp → ℕ → List ℕ → ℝ
 
 namespace Data
 
 variable (d : Data)
+
+/-- Physical feature extents: positive literals or the supplied fixed dimension, with
+    batch and position evaluated at one example and one position. -/
+def extent (t : Valued) (j : ℕ) : ℕ :=
+  let l := TensorEngine.Core.Term.labelOf t.term j
+  match l.sort, l.extent with
+  | .feature, .lit k => k.toNat
+  | .feature, .dim a => d.dimension a
+  | _, _ => 1
+
+def ext (g : GOp) (j : ℕ) : ℕ := (termOf g).elim 1 (fun t => d.extent t j)
+
+/-- At the solved point the fixed part has zero scale and factor exponents (`fixedOp`).
+    Literal leaves are read directly by `Valued.step`; only buffer contents and actual
+    parameter starts are supplied. -/
+def leaf (g : GOp) (k : ℕ) (zs : List ℕ) : ℝ :=
+  match ((termOf g).map (·.val k) : Option TensorEngine.Core.Term.Val) with
+  | some .param =>
+    let q := g.param.getD ""
+    match Protocol.str g.fields "law" "-" with
+    | "zero" => 0
+    | "const" => d.κ q
+    | _ => d.κ q * d.start q zs
+  | some .factor => 1
+  | some .buffer => d.buffer g k zs
+  | _ => 0
 
 def env (xs : Values) (g : GOp) : Env ℝ where
   ext := d.ext g
@@ -249,7 +301,9 @@ theorem eval (hn : (c.ops.map (·.out)).Nodup) {g : GOp} (hg : g ∈ (inputCut c
       rw [values, hsplit, List.foldl_append]
     have henv : d.env (d.values c) g = d.env xs g := by
       suffices (fun k => (g.ins[k]?).elim (fun _ => (0 : ℝ)) (d.values c)) =
-          (fun k => (g.ins[k]?).elim (fun _ => (0 : ℝ)) xs) by unfold env; rw [this]
+          (fun k => (g.ins[k]?).elim (fun _ => (0 : ℝ)) xs) by
+        unfold env
+        rw [this]
       funext k
       cases hu : g.ins[k]? with
       | none => rfl
@@ -290,6 +344,16 @@ def condition (c : Cert) (μ : Model) (h : d.Live c) : Model :=
   { μ with feature := fun u => match he : producer c u with
     | none => μ.feature u
     | some (g, t) => ⟨d.size c g t, d.column c g t, h u g t he⟩ }
+
+/-- Trusted graph layout: each single-feature port of the body has the dimension of
+    its producer. Raw inputs have the same supplied coordinates in both parts. -/
+def Aligned (c : Cert) (μ : Model) (hl : d.Live c) : Prop :=
+  ∀ b ∈ (inputCut c).body.ops, ∀ u, source (inputCut c).body b = some u →
+    ∀ t, termOf b = some t → ∀ k f, b.ins[k]? = some u →
+    oneOf (axAt (inputCut c).body b t) .fixed (inLabels t k) = some f →
+    ((d.condition c μ hl).feature u).dim = d.extent t f ∧
+    (produced c u = false → ∀ j, (μ.feature u).value j =
+      d.input u ((inLabels t k).map fun l => if l = f then j else 0))
 
 end Data
 

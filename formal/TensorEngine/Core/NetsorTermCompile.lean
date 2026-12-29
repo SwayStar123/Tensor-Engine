@@ -47,7 +47,8 @@ def widthDim (c : Cert) : Option String :=
 def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
   let lab := labelOf t.term l
   match lab.sort, lab.extent, (labelSizes g).getD l none with
-  | .batch, _, _ | .position, _, _ => some .unit
+  | .batch, _, e | .position, _, e =>
+    if e.all (fun m => along c m == some 0) then some .unit else none
   | .feature, .lit d, some e => if d > 0 && along c e == some 0 then some .fixed else none
   | .feature, .dim d, some e =>
     if d == D && e == [(c.axis, 1)] then some .width
@@ -62,8 +63,21 @@ def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
 
 def units (ax : Nat → Option Ax) (ls : List Nat) : Bool := ls.all (ax · == some .unit)
 
-/-- The external feature read by an input layer. Only one projection of a given draw is a fresh vector. -/
+/-- An external input fixes the projection direction. Every compiled fixed input port must
+    name this same tensor; two different projections of one draw need a joint law. -/
 def source (c : Cert) (g : GOp) : Option String := g.ins.find? (!produced c ·)
+
+def indexedSources (c : Cert) : Prepared (GOp → Option String) :=
+  let internal := members (c.ops.map (·.out))
+  ⟨fun g => g.ins.find? (!internal ·)⟩
+
+theorem indexedSources_eq (c : Cert) : (indexedSources c).read = source c := by
+  have he : members (c.ops.map (·.out)) = produced c := by
+    funext u
+    apply Bool.eq_iff_iff.mpr
+    simp [members, buckets_get, produced, List.any_eq_true]
+  simp only [indexedSources, he]
+  rfl
 
 /-- A compiled node: a row over width label `w` (value n^x · `e` at coordinate `c w`), a constant (n^x · `e`), a
     parameter leaf only a contraction reads, an input over fixed label `f`, or the readout over fixed label
@@ -200,6 +214,7 @@ structure Ctx where
   g : GOp
   t : Valued
   ax : Nat → Option Ax
+  src : GOp → Option String
 
 namespace Ctx
 
@@ -344,7 +359,7 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
     match fw.lookup u, oneOf C.ax .width ls, oneOf C.ax .fixed ls with
     | some e, some w, _ => pure (.row w e 0)
     | Option.none, _, some f =>
-      if source C.c C.g == some u then pure (.sel f)
+      if C.src C.g == some u then pure (.sel f)
       else throw s!"{C.g.out}: no single external input direction"
     | _, _, _ => throw s!"{C.g.out}: input {u} is no compiled row"
   | .leaf _ => match C.t.val n with
@@ -529,7 +544,7 @@ def addGrad (bw : List (String × Expr)) (t : String) (e : Expr) : List (String 
 
 /-- One op (index `j`, reading only earlier ops) of the forward pass: its term's nodes; its output a row, the readout,
     or (reading the readout) its zero bias, recorded (`Entries.bias`) with a base constant where the loss reads it. -/
-def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
+def fwdBy (c : Cert) (D : String) (src : GOp → Option String) (f : Fwd) : GOp × Nat → m Fwd
   | (g, j) => do
     if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
     if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
@@ -548,7 +563,7 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
     if !t.evaluable then throw s!"{g.out}: its term is outside the value semantics"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
       throw s!"{g.out}: a free factor its base constant cannot carry off x*"
-    let C : Ctx := ⟨c, g, t, axOf c g D t⟩
+    let C : Ctx := ⟨c, g, t, axOf c g D t, src⟩
     let cs ← C.nodes E f.fw
     if (cs.any fun cl => match cl with | .sel _ => true | _ => false) &&
         (t.labelsOf t.term.root).any (C.ax · == some .fixed) then
@@ -571,6 +586,8 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
       pure { f with readout := some (j, g.out, k, e) }
     | _ => throw s!"{g.out}: its value is no row"
 
+abbrev fwdOp (c : Cert) (D : String) := fwdBy E c D (source c)
+
 /-- Node `n`'s cotangent (`cots`) added to its op input's gradient row, where `n` reads the input as a row. -/
 def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : List (String × Expr)) (n : Nat) :
     m (List (String × Expr)) :=
@@ -587,7 +604,7 @@ def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : List (String �
 def bwdOp (c : Cert) (D : String) (f : Fwd) (bw : List (String × Expr)) (g : GOp) : m (List (String × Expr)) := do
   let some cs := List.lookup g.out f.cls | return bw
   let some t := termOf g | return bw
-  let C : Ctx := ⟨c, g, t, axOf c g D t⟩
+  let C : Ctx := ⟨c, g, t, axOf c g D t, source c⟩
   let dy ← if f.readout.any (·.2.1 == g.out) then pure (Cot.ro (-readoutGauge))
     else match List.lookup g.out bw, cs.getD t.term.root default with
       | some d, .row w _ _ => pure (Cot.row w d 0)
@@ -596,8 +613,8 @@ def bwdOp (c : Cert) (D : String) (f : Fwd) (bw : List (String × Expr)) (g : GO
   (List.range t.term.nodes.size).foldlM (inputGrad C cs cots) bw
 
 /-- The forward pass, then the backward pass over the ops up to the readout, in reverse. -/
-def passes (c : Cert) (D : String) : m (Fwd × List (String × Expr)) := do
-  let f ← c.ops.zipIdx.foldlM (fwdOp E c D) {}
+def passesBy (c : Cert) (D : String) (src : GOp → Option String) : m (Fwd × List (String × Expr)) := do
+  let f ← c.ops.zipIdx.foldlM (fwdBy E c D src) {}
   let some (r, o, _, _) := f.readout | throw "no readout"
   if !(c.ops.filter (·.loss)).all fun l => l.out == o || l.ins == [o] then
     throw "a loss input other than the readout or its bias"
@@ -605,7 +622,16 @@ def passes (c : Cert) (D : String) : m (Fwd × List (String × Expr)) := do
   let bw ← (c.ops.take (r + 1)).reverse.foldlM (bwdOp E c D f) []
   pure (f, bw)
 
+def passes (c : Cert) (D : String) := passesBy E c D (source c)
+
+def indexedPasses (c : Cert) (D : String) := passesBy E c D (indexedSources c).read
+
 end Passes
+
+@[csimp] theorem passes_eq_indexed : @passes = @indexedPasses := by
+  funext m inst h E c D
+  rw [indexedPasses, indexedSources_eq]
+  rfl
 
 /-- The compiled rows: each width tensor's forward row, then each gradient row. -/
 def termRows (f : Fwd) (bw : List (String × Expr)) : List Row :=
@@ -705,7 +731,7 @@ theorem send (cs n dy) : lift (C.send e cs n dy) = C.send (entries σ e) cs n dy
   commute rsqrt
 
 theorem fwd (c D f i) : lift (fwdOp e c D f i) = fwdOp (entries σ e) c D f i := by
-  unfold fwdOp Ctx.nodes
+  unfold fwdOp fwdBy Ctx.nodes
   commute node
 
 theorem bwd (c D f bw g) : lift (bwdOp e c D f bw g) = bwdOp (entries σ e) c D f bw g := by
@@ -713,7 +739,7 @@ theorem bwd (c D f bw g) : lift (bwdOp e c D f bw g) = bwdOp (entries σ e) c D 
   commute send
 
 theorem passesComm (c D) : lift (passes e c D) = passes (entries σ e) c D := by
-  unfold passes
+  unfold passes passesBy
   commute fwd bwd
 
 end Replay
@@ -908,11 +934,10 @@ def fixedOp (c : Cert) (D : String) (g : GOp) : Bool :=
       | _, _ => true
 
 /-- Memoized data-only outputs. A produced input enters the set only after its own successful check. -/
-def featureStep (c : Cert) (D : String) (internal : String → Bool)
+def featureStep (c : Cert) (D : String) (n : Nat) (internal : String → Bool)
     (seen : Array (List String)) (g : GOp) : Array (List String) :=
-  let slot := bucket c.ops.length
-  if g.ins.all (fun u => !internal u || (seen[slot u]?.getD []).contains u) && fixedOp c D g then
-    seen.modify (slot g.out) (g.out :: ·)
+  if g.ins.all (fun u => !internal u || (seen[bucket n u]?.getD []).contains u) && fixedOp c D g then
+    seen.modify (bucket n g.out) (g.out :: ·)
   else seen
 
 structure Cut where
@@ -921,10 +946,11 @@ structure Cut where
 
 /-- The two sides of the input boundary, in graph order. Only the body emits program rows. -/
 def inputCut (c : Cert) : Cut :=
+  let n := c.ops.length
   let internal := members (c.ops.map (·.out))
   let D := (widthDim c).getD ""
-  let seen := c.ops.foldl (featureStep c D internal) (Array.replicate (c.ops.length + 1) [])
-  let fixed := fun g : GOp => (seen[bucket c.ops.length g.out]?.getD []).contains g.out
+  let seen := c.ops.foldl (featureStep c D n internal) (Array.replicate (n + 1) [])
+  let fixed := fun g : GOp => (seen[bucket n g.out]?.getD []).contains g.out
   ⟨c.ops.filter fixed, {c with ops := c.ops.filter (!fixed ·)}⟩
 
 /-- The two sides share neither a parameter draw nor a row name. -/
@@ -933,9 +959,27 @@ def Cut.separate (a : Cut) (p : Prog) : Bool :=
   let emitted := members (p.rows.map (·.tensor))
   a.fixed.all fun g => !g.param.any used && !emitted g.out
 
+/-- Cutting a producer must not turn a forward reference into an external input. -/
+def lateRead (c : Cert) : Option String :=
+  let n := c.ops.length
+  let ops := c.ops.zipIdx
+  let table := buckets (fun x : GOp × Nat => x.1.out) n ops
+  ops.findSome? fun (g, j) =>
+    if g.ins.any (fun u => (table[bucket n u]?.getD []).any fun (p, k) => p.out == u && j ≤ k) then
+      some g.out
+    else none
+
 /-- These scaling directions change the number of examples, iterations or branches, not just a feature width. -/
 def nonWidth (c : Cert) : Option String :=
-  (c.weights.find? fun (a, r) => r != 0 && ["seq", "positions", "depth", "experts"].contains a).map Prod.fst
+  (c.weights.find? fun (a, r) => r != 0 && ["batch", "seq", "positions", "depth", "experts"].contains a).map Prod.fst
+
+/-- Unlabelled position runs (the term's implicit batch/position ports) also have graph-level
+    counts. A ray growing any declared count cannot be read at a single position. -/
+def growingCount (c : Cert) : Option String :=
+  c.ops.findSome? fun g =>
+    ["positions", "keys", "queries", "depth", "stack_depth"].find? fun field =>
+      let raw := Protocol.str g.fields field "_"
+      raw != "_" && (Protocol.parseMono raw).toOption.bind (along c) != some 0
 
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
@@ -945,6 +989,8 @@ def compile (c : Cert) : Except Refusal Prog := do
   if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c
   if let some a := nonWidth c then throw s!"{a} grows: the program requires fixed positions, depth and branch count"
+  if let some key := growingCount c then throw s!"{key}: no fixed count along the program width"
+  if let some out := lateRead c then throw s!"{out}: reads a later op"
   let cut := inputCut c
   let some D := widthDim cut.body | throw "no width label"
   let ((f, bw), d) ← (passes Entries.build cut.body D).run Draft.start

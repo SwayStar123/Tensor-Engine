@@ -369,7 +369,13 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   simp only [hl] at hc
   cases ha : nonWidth c
   case some a => simp [ha, throw, throwThe, MonadExceptOf.throw] at hc
-  simp only [ha, Intern.verify_eq, Intern.contains_eq] at hc
+  simp only [ha] at hc
+  cases hc0 : growingCount c
+  case some k => simp [hc0, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [hc0] at hc
+  cases ho : lateRead c
+  case some out => simp [ho, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [ho, Intern.verify_eq, Intern.contains_eq] at hc
   split at hc <;> try contradiction
   rename_i D hD
   split at hc <;> try contradiction

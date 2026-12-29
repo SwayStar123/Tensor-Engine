@@ -3,6 +3,7 @@
    inputs' cotangents (`sweep_inv`, `input_vjp`) to their gradient rows, each complete before its op is swept (an op
    reads only earlier ops). -/
 import TensorEngine.Proofs.Core.NetsorInputs
+import TensorEngine.Proofs.Core.NetsorProjection
 import TensorEngine.Proofs.Core.NetsorTermBwd
 
 noncomputable section
@@ -344,7 +345,7 @@ theorem ite_throw {α : Type} {c : Prop} [Decidable c] {e : Refusal} {b : Except
 
 theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : Nat}
     (h : fwdOp (Entries.lookup p) c D f (g, j) = .ok f') : FwdStep c p D f f' g j := by
-  unfold fwdOp at h
+  unfold fwdOp fwdBy at h
   dsimp only at h
   simp only [throw_bind] at h
   obtain ⟨h1, h⟩ := ite_throw h
@@ -570,12 +571,12 @@ theorem fw_later {c : Cert} {p : Prog} {D : String} (hnd : (c.ops.map (·.out)).
   · rw [hfw]
     exact hn
 
-theorem input_cls {p : Prog} {C : Ctx} {fw : List (String × Expr)} {pre : Array Cls} {m k : Nat} {ls : List Nat}
+theorem input_cls {p : Prog} {C : Ctx} (hsrc : C.src = source C.c) {fw : List (String × Expr)} {pre : Array Cls} {m k : Nat} {ls : List Nat}
     {cl : Cls} (hnd : C.t.nd m = .input k ls) (h : C.node (Entries.lookup p) fw pre m = .ok cl) :
     ∃ u, C.g.ins[k]? = some u ∧ ((∃ e w, fw.lookup u = some e ∧ cl = .row w e 0) ∨
       (fw.lookup u = none ∧ produced C.c u = false ∧ ∃ f, cl = .sel f)) := by
   unfold Ctx.node at h
-  simp only [hnd] at h
+  simp only [hnd, hsrc] at h
   cases hu : C.g.ins[k]? with
   | none =>
     simp only [hu] at h
@@ -670,7 +671,7 @@ theorem cls_ok {g : GOp} {t : Valued} (S : Setup c p y g t n D) {fw : List (Stri
   obtain ⟨-, hinv⟩ := nodes_inv S hfw hcs hrf
   refine ⟨S, hsz, hinv, hrf, hroot, fun m hm k ls u hnd hu => ?_⟩
   obtain ⟨pre, -, -, hnode⟩ := hstep m hm
-  obtain ⟨u', hu', hcl⟩ := input_cls hnd hnode
+  obtain ⟨u', hu', hcl⟩ := input_cls rfl hnd hnode
   obtain rfl : u = u' := Option.some.inj (hu.symm.trans hu')
   rcases hcl with ⟨e, w, he, hc⟩ | ⟨-, hp, f, hc⟩
   · exact ⟨fun _ => ⟨w, e, 0, hc⟩, fun _ => (hfw u e he).1⟩
@@ -1286,7 +1287,7 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (Strin
     c.ops.zipIdx.foldlM (fwdOp (Entries.lookup p) c D) {} = .ok f ∧ ∃ r o kk e, f.readout = some (r, o, kk, e) ∧
       (∀ g ∈ c.ops, g.loss = true → g.out = o ∨ g.ins = [o]) ∧
       (c.ops.take (r + 1)).reverse.foldlM (bwdOp (Entries.lookup p) c D f) [] = .ok BW := by
-  unfold passes at h
+  unfold passes passesBy at h
   rw [Time.bind_ok] at h
   obtain ⟨f', hf, h⟩ := h
   rcases hro : f'.readout with _ | ⟨r, o, kk, e⟩
@@ -1400,7 +1401,7 @@ theorem passes_sound {c : Cert} {p : Prog} (hwf : p.wf = true) (hnd : (c.ops.map
     unfold coord
     rw [dif_pos r'.2]
     exact congrArg _ (dif_pos r'.2)
-  · obtain ⟨hp, heq⟩ := bwd_fold hnd hdone hr hro hR hB u (by rw [← hanyB]; exact hu)
+  · obtain ⟨hp, heq⟩ := bwd_fold hnd hdone hr hro hR hB u (by simpa only [← hanyB] using hu)
     refine ⟨hp, fun i => ?_⟩
     rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
     exact heq i
@@ -1414,5 +1415,55 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     fun _ => Inputs.readers hn, Inputs.modelAt_eq hsep, passes_sound hwf (hn.sublist (hs.map _)) ?_ hD hp hr hk⟩
   simp only [sharedParam, Bool.not_eq_false', decide_eq_true_eq] at hsh ⊢
   exact hsh.sublist (hs.filterMap _)
+
+/-- Original independent tables, in the conditional program. At the normalized model the passes
+    run for every tape draw, hence in particular the representative `pack`; there the actual
+    parameter entries are the supplied table entries at the original scale, not surrogate columns.
+    Unproduced ports supply the same raw coordinates to both parts of the graph. -/
+theorem compile_realized {c : Cert} {p : Prog} (hc : compile c = .ok p)
+    (d : Inputs.Data) (μ : Model) (hl : d.Live c) (ha : d.Aligned c μ hl) :
+    let a := (inputCut c).body
+    let ν := d.condition c μ hl
+    let m := Projection.model a p ν
+    WidthSound a p m ∧
+    (∀ g ∈ a.ops, ∀ u, source a g = some u → ∀ t, termOf g = some t →
+      ∀ k f, g.ins[k]? = some u → oneOf (axAt a g t) .fixed (inLabels t k) = some f →
+        (m.feature u).dim = d.extent t f ∧ (produced c u = false → ∀ j, (m.feature u).value j =
+          d.input u ((inLabels t k).map fun l => if l = f then j else 0))) ∧
+    ∀ g ∈ a.ops, ∀ q u, g.param = some q → source a g = some u →
+      ∀ t, termOf g = some t → ∀ w f, axAt a g t w = some Ax.width → axAt a g t f = some Ax.fixed →
+      ∀ ls args lf cl, (ctxOf a g t ((widthDim a).getD "")).einSel (Entries.lookup p) ls args lf f = .ok cl →
+      ∀ n : ℕ, 0 < n → ∀ (W : Idx (p.matrices ν) n → ℝ) (y : ℕ → ℝ) (i : Fin n) (j : ℕ),
+        paramAt a p m y (Projection.pack a p ν W) g t [w, f] [i, j] =
+          μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt a y q * μ.table q i j := by
+  intro a ν m
+  have h := compile_sound hc
+  refine ⟨h.passes m, ?_, ?_⟩
+  · intro g hg u hu t ht k f hk hf
+    obtain ⟨hd, hr⟩ := ha g hg u hu t ht k f hk hf
+    refine ⟨hd, fun hraw j => ?_⟩
+    have hn : (inputCut c).fixed.find? (·.out == u) = none := by
+      apply List.find?_eq_none.mpr
+      intro b hb he
+      have hp : produced c u = true := List.any_eq_true.mpr
+        ⟨b, (Inputs.fixed_sublist c).subset hb, he⟩
+      exact Bool.false_ne_true (hraw.symm.trans hp)
+    have hnone : Inputs.Data.producer c u = none := by simp [Inputs.Data.producer, hn]
+    change (ν.feature u).value j = _
+    simp only [ν, Inputs.Data.condition]
+    split
+    · exact hr hraw j
+    · rename_i _ _ hs
+      rw [hnone] at hs
+      contradiction
+  intro g hg q u hq hu t _ w f hw hf ls args lf cl he n hn W y i j
+  obtain ⟨hlaw, hk, hv, hz⟩ := Projection.registered (C := ctxOf a g t ((widthDim a).getD "")) hq he
+  have hs : (c.ops.filterMap (·.param)).Nodup := by simpa [sharedParam] using (compile_spec hc).2.2.1
+  have hfind := find?_param (hs.sublist ((Inputs.body_sublist c).filterMap _)) hg hq
+  have hport : Projection.port a q = some u := by
+    unfold Projection.port
+    rw [hfind]
+    exact hu
+  exact Projection.entry (μ := ν) hn W y hq hlaw hu hport hw hf hk hv hz i j
 
 end TensorEngine.Core.Netsor

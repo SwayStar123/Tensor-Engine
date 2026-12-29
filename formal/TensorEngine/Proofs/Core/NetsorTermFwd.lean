@@ -707,7 +707,7 @@ theorem v_lit {env : Env ℝ} (ht : t.evaluable) {k : Nat} (hk : k < t.term.node
   exact ofRat_real q
 
 /-- The context an op's term compiles in. -/
-abbrev ctxOf (c : Cert) (g : GOp) (t : Valued) (D : String) : Ctx := ⟨c, g, t, axOf c g D t⟩
+abbrev ctxOf (c : Cert) (g : GOp) (t : Valued) (D : String) : Ctx := ⟨c, g, t, axOf c g D t, source c⟩
 
 theorem param_ok {C : Ctx} {q : String} (h : C.param = .ok q) : C.g.param = some q := by
   unfold Ctx.param at h
