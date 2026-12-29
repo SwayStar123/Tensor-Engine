@@ -2163,7 +2163,7 @@ ATTAINED_SCORE_SCALE = Stated(
 GAUSSIAN_SCORE_MOMENT_REGIME = Stated(
     "Gaussian score moment regime",
     "The overlap read assumes fresh independent iid Gaussian W_q, W_k, W_v independent of the shared rows h, "
-    "and conditional score variance lambda <= s_0 with s_0 fixed along the ray. The cited Gaussian comparison "
+    "and score covariance prefactor lambda <= s_0 with s_0 fixed along the ray. The cited Gaussian comparison "
     "E[o_j^2 | h] <= K sigma_v^2 (m + lambda P) for exactly normed rows additionally requires "
     "head_dim > 32 s_0 eventually (on paper), not checked from exponents or base constants. Growing head_dim or "
     "vanishing lambda can satisfy it eventually; fixed small heads at nonvanishing lambda need not. Rare concentrated "
@@ -2172,7 +2172,8 @@ GAUSSIAN_SCORE_MOMENT_REGIME = Stated(
     "With a positive RMS floor, after absorbing constant gain, C = h h^T / d has C_ss = a_s / (a_s + eps) "
     "(a_s the pre-norm mean square). On these actual rows assume the same conditional upper comparison and, "
     "for attainment, lower comparison with sigma_v^2 (m + lambda P), lambda = c^2 head_dim sigma_q^2 sigma_k^2 "
-    "C_qq. This extension is stated, not proved by the fixed-input, unit-energy link. For predicted RMS scales V "
+    "C_qq (conditional variance at key s: lambda C_ss). This extension is stated, not proved by the fixed-input, "
+    "unit-energy link. For predicted RMS scales V "
     "of values, Z of true logits, common fraction B and overlap R, assume E[sigma_v^2 m] = O(V^2 B^2) and "
     "E[sigma_v^2 lambda P] = O(V^2 Z^2 (R^2 + 1/T)) over rows, with matching order for the sum at attainment. "
     "Marginal floors do not imply these joint bounds; no independence of lambda and P is assumed.")
@@ -3307,7 +3308,7 @@ GRAM_ACROSS_POSITIONS = Stated(
     "Gaussian q, k, v maps, every op from it declared (`overlap`; m = w^T C w, P = w^T (C o C) w, C its Gram / d, "
     "w baseline weights, o entrywise product; structural overlap term through a "
     "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab for uniform ids, any fixed law a constant at a "
-    "fixed vocab), score variance lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), "
+    "fixed vocab), lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), "
     "and a stated common-part law B = max(T^(-beta/2), sqrt(pi)) for T keys (beta = value_independence; omit pi "
     "without a collision floor), not derived from independent noise with exogenous weights. It holds along a ray, "
     "exponents only (at Theta(1) scores, zeta = 0, no "

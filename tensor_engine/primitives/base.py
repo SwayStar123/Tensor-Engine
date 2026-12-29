@@ -209,7 +209,7 @@ def _logit_step(rule, op):
 
 
 def weights_logits(t: Tensor) -> Tensor | None:
-    """`Primitive.logits` of the producer, validating unknown rows from the innermost out. Share path suffixes."""
+    """Iterate the same `_logit_step` as `Primitive.logits`, validating unknown rows inside out. Share path suffixes."""
     from . import of
     from ..defn import rows
     cache = scoped_memo("weights logits", core.available())
