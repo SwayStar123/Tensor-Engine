@@ -12,6 +12,7 @@ import math
 import random
 from dataclasses import replace
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 import torch
@@ -27,6 +28,7 @@ from tensor_engine.torch_ops import sinkhorn
 from tests import bands
 from tests.patching import patch_claim, without_facts
 
+ROOT = Path(__file__).resolve().parents[1]
 F = Fraction
 DT = torch.float64
 N = Mono.of(width=1)
@@ -65,7 +67,7 @@ class _Ctx:
 def test_area_and_claim_names():
     assert AREA == "StreamMix"
     assert [c.name for c in CLAIMS] == [
-        "weighted_sum_coherent", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
+        "weighted_sum_coherent", "coherent_sum", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
         "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
         "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound", "hyper_depth_sum_coherent"]
 
@@ -397,7 +399,11 @@ def test_rules_read_these_claims():
     # (Sums), through shared helpers
     outside = used - area
     assert outside == {"MUL_DELTA", "EQUICORRELATED_SUM"}
-    assert used - outside == area
+    # the rest of the area is the certificate checker's: each such claim names it, and the verified core names the claim
+    checker = {c.name for c in CLAIMS if "derivation certificate checker" in c.used_by}
+    assert area - used == {name.upper() for name in checker}
+    core = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "formal/TensorEngine/Core").glob("*.lean"))
+    assert all(f'"{name}"' in core for name in checker)
 
 
 # ----- (d) Lean templates -------------------------------------------------------------------------------------------

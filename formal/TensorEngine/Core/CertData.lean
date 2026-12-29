@@ -17,6 +17,7 @@ import TensorEngine.Core.ScalarInit
 import TensorEngine.Core.Selection
 import TensorEngine.Core.Sums
 import TensorEngine.Core.SliceParity
+import TensorEngine.Generated.Readings
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen
 import TensorEngine.Rules.Step
@@ -275,13 +276,6 @@ def unboundKey (c : Cert) (g : GOp) (fn : String) (f : Protocol.Fields) : Except
       if !(unknowns e).all (isVar c · (fun _ => true) t) then return some s!"the deviation of {t} reads another tensor"
   return Option.none
 
-/-- The fields of a call of op `g` with factor `factor` and activation alignment `aa`: whether its op selects
-    (`Lookup.selects` on the graph), its op's (the graph's), the certificate's assumptions, its own, its factor and
-    activation alignment. A field is read at its first entry: `selects` is the core's, whatever the rest set. -/
-def callFields (c : Cert) (g : GOp) (call : Call) (factor aa : String) : Protocol.Fields :=
-  ("selects", if Lookup.selects (produced c) g.ins g.encs then "1" else "0") ::
-    g.fields ++ c.assume.filter (·.1 != "aa") ++ call.fields ++ [("factor", factor), ("aa", aa)]
-
 /-- Parameter `n`'s transform descriptor: its last `xf` line's. -/
 def Cert.xfOf (c : Cert) (n : String) : Option Structure.Desc := (c.xfs.reverse.find? (·.1 == n)).map (·.2)
 
@@ -506,6 +500,33 @@ def fieldVars (v : String) : List Nat :=
     let ds := s.toList.takeWhile Char.isDigit
     if ds.isEmpty then Option.none else parseNatChars ds
 
+/-- Op `g`'s monomial field `k`, if bound and well formed. -/
+def GOp.mono (g : GOp) (k : String) : Option Exp := (Protocol.parseMono (Protocol.str g.fields k "_")).toOption
+
+/-- Op `g`'s lookup read share (`Lookup.readShare`) at its input 0's encoding and its op line's counts on the ray
+    (`lookup_ids`, `lookup_uses`, `positions`: the contracted ids, an example's uses and their positions, trusted as the
+    traced graph), with whether it rests on the ids' law (`Lookup.needsLaw`), then stated for it; none: not decided. -/
+def Cert.lookupShare (c : Cert) (g : GOp) : Option (Exp × Bool) := do
+  guard (Lookup.selects (produced c) g.ins g.encs)
+  let enc ← g.encs.head?
+  let ids ← g.mono "lookup_ids"
+  let uses ← g.mono "lookup_uses"
+  let share ← Lookup.readShare enc ids uses (g.mono "positions")
+  let law := Lookup.needsLaw enc share
+  guard (!law || c.premised g.out Generated.uniformIdGrowth)
+  pure (share, law)
+
+def Cert.readShare (c : Cert) (g : GOp) : Option Exp := (c.lookupShare g).map (·.1)
+
+/-- The fields of a call of op `g` with factor `factor` and activation alignment `aa`: whether its op selects
+    (`Lookup.selects` on the graph) and its read share where the core decides it (`Cert.readShare`), its op's (the
+    graph's), the certificate's assumptions, its own, its factor and activation alignment. A field is read at its first
+    entry: `selects` and a decided `read_share` are the core's, whatever the rest set. -/
+def callFields (c : Cert) (g : GOp) (call : Call) (factor aa : String) : Protocol.Fields :=
+  ("selects", if Lookup.selects (produced c) g.ins g.encs then "1" else "0") ::
+    ((c.readShare g).map fun e => ("read_share", e.toStr)).toList ++
+    g.fields ++ c.assume.filter (·.1 != "aa") ++ call.fields ++ [("factor", factor), ("aa", aa)]
+
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
     and its floored-divisor branch a stated premise. -/
@@ -539,7 +560,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
                 depth := DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry,
                 -- A fixed id space can settle the divisor, but not a growing count's coherence.
                 fixedAverage := if g.overlap.sizes[0]? == some Exp.one then c.coreAverage call.op else none,
-                floorPremised := c.floorPremised g f, meanZero := c.meanZero.getD call.op false })
+                floorPremised := c.floorPremised g f, meanZero := c.meanZero.getD call.op false,
+                readShare := (c.readShare g).isSome })
 
 /-- A regime read at an ordinary operand (none: the op's parameter). -/
 structure RegimeRead where
@@ -716,12 +738,18 @@ def Cert.alternative (c : Cert) (out claim premise : String) : Option Generated.
   guard (!a.premises.isEmpty && !a.claims.isEmpty && !premised premise && a.premises.all premised)
   pure a
 
+/-- Claim `claim`'s premise `premise` is one its statement does not need at op `op` (`Generated.flipShown`): a stream
+    update whose writes the core shows mean zero over depth (`DepthTie.decide`), which the derivation reads untied. -/
+def Cert.flipShows (c : Cert) (op : Nat) (claim premise : String) : Bool :=
+  c.meanZero.getD op false && Generated.flipShown.contains (claim, premise) &&
+    (c.ops[op]?).any fun g => !((Protocol.str c.assume "dt" "-").splitOn "|").contains (Protocol.str g.fields "oname")
+
 /-- The (claim, premise) pairs `claims`, read by a call of op `op` in `pass`, keep: all but those the core shows
-    (`discharged`) and, at a forward call of an op in the forward limit mask, the two forward premises. -/
+    (`discharged`, `flipShows`) and, at a forward call of an op in the forward limit mask, the two forward premises. -/
 def kept (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let limit := pass == .forward && c.limit.mask.getD op false
-  (claimRests c op claims).filter fun (_, premise) =>
-    !(c.discharged op premise || limit && independentPremises.contains premise)
+  (claimRests c op claims).filter fun (claim, premise) =>
+    !(c.discharged op premise || c.flipShows op claim premise || limit && independentPremises.contains premise)
 
 /-- The alternative a kept premise of `claim` at op `op` gives way to, if any (`Cert.alternative`). -/
 def Cert.swap (c : Cert) (op : Nat) (pass : Pass) (claim : String) : Option Generated.MomentAlternative :=
@@ -738,7 +766,7 @@ def reread (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (St
 
 /-- The kept premises (`kept`), a premise that gives way read as its alternative's premises, each resting each of the
     alternative's claims; at a forward call of an op in the forward limit mask, `limitPremise` once per claim that
-    rested on one of the two forward premises. -/
+    rested on one of the two forward premises; and the ids' law of a lookup share read on it. -/
 def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
   let out := ((c.ops[op]?).map (·.out)).getD ""
@@ -747,7 +775,8 @@ def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (S
   (kept c op pass claims).flatMap (fun (claim, premise) => match c.alternative out claim premise with
       | some a => a.claims.flatMap fun (name, _) => a.premises.map (name, ·)
       | none => [(claim, premise)]) ++
-    (if limit then swapped.map (·, limitPremise) else [])
+    (if limit then swapped.map (·, limitPremise) else []) ++
+    (if ((c.ops[op]?).bind c.lookupShare).any (·.2) then [(Generated.lookupRows, Generated.uniformIdGrowth)] else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided at this op is not stated, even if also listed stated, unless discharged at this
@@ -997,6 +1026,7 @@ def sameField (k v w : String) : Bool :=
     | "pin" | "pout" | "over" | "outsize" | "positions" | "action_positions" | "backward_action_positions"
     | "keys" | "queries" | "depth" | "size" | "top" | "rows" | "block" | "stack_depth" | "read_share"
     | "mean_collision" | "hidden_diagonal" | "targets" | "kernel" | "group" | "support" | "support_over"
+    | "lookup_ids" | "lookup_uses"
     | "memory" | "defect" | "copy_axis_size" | "routed_output" | "prd" => mono v w
     | _ => false
 
@@ -1056,6 +1086,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
     all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
+  if (f.lookup "gs").isSome then throw "gs belongs to the solve, not an op"
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
   if let some key := ["sums", "odd", "carry", "blocks", "regroup", "joint", "addends"].find? (f.lookup · |>.isSome) then
     throw s!"a sent {key} field (the core decides it)"
