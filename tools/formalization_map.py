@@ -1564,7 +1564,7 @@ def build_dump(*, no_cache: bool) -> str:
         cmd = [sys.executable, "tools/lean_cache.py", "build", *sorted(modules | libs)]
         if no_cache:
             cmd.append("--no-cache")
-        subprocess.run(cmd, cwd=ROOT, stdout=sys.stderr, check=True)
+        subprocess.run(cmd, cwd=ROOT, stdout=2, check=True)  # keep build logs out of the report on stdout
     return "".join(f"import {m}\n" for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib)) + source
 
 
@@ -2921,6 +2921,8 @@ def main():
     parser.add_argument("--deps", type=Path, help="reuse a tools/lean_decl_deps.lean dump instead of running Lean")
     parser.add_argument("--update", action="store_true", help=f"with --credit-order: write it into {CHECKLIST.name}")
     args = parser.parse_args()
+    if args.check and args.deps is not None:
+        parser.error("--check requires a fresh Lean dump, not --deps")
     if args.credit:
         CREDIT.write_text(credit_text(credit.TOTAL), encoding="utf-8", newline="\n")
         print(f"wrote {CREDIT}")
