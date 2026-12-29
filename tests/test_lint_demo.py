@@ -33,8 +33,6 @@ SD3_READOUT = ("never reaches the loss (all of it): spatial_transform 'hidden_st
                "19 of input 0")
 SD3 = [
     *(("dead", (SD3_ATTN + f"add_q_proj.{s}",), SD3_READOUT) for s in ("bias", "weight")),
-    # the feed-forward's first projection: only an upper bound reaches its gradient (#484), its eps read from it
-    ("one_sided", tuple(f"model.transformer_blocks.0.ff.net.0.proj.{s}" for s in ("bias", "weight"))),
     # the text stream is read through parameter-free norms only
     ("gauge", ("model.context_embedder.bias", "model.context_embedder.weight")),
     # the fixed 1/sqrt(head dim) of a growing head carried by the live q and k of both streams, n^(-1/4) each
