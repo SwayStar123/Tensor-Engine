@@ -107,7 +107,7 @@ def say(n: int, text: str) -> None:
 
 @contextmanager
 def defer_interrupt():
-    """Deliver SIGINT only after the new session is registered for cleanup."""
+    """Deliver SIGINT after the pool finishes registering or reaping sessions."""
     pending = False
 
     def defer(signum, frame):
@@ -472,21 +472,20 @@ class Train:
                 waiting = deferred
                 if running:
                     time.sleep(0.2)
-                for label, process in list(running.items()):
-                    if (code := process.poll()) is not None:
-                        del running[label]
-                        ended[label] = code
+                with defer_interrupt():
+                    for label, process in list(running.items()):
+                        if (code := process.poll()) is not None:
+                            del running[label]
+                            ended[label] = code
         finally:
-            for process in running.values():
-                try:
-                    os.killpg(process.pid, signal.SIGTERM)  # its xdist workers and their children too
-                except ProcessLookupError:
-                    pass  # finished since the last poll
-            for process in running.values():
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
+            # Aborted sessions only. Kill the whole group before reaping its leader, so its id cannot be reused.
+            with defer_interrupt():
+                for process in running.values():
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass  # finished since the last poll
+                for process in running.values():
                     process.wait()
         for label, code in ended.items():
             verdicts = self.logs / f"{tag}-{label}.jsonl"

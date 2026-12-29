@@ -823,10 +823,11 @@ def test_interrupted_pool_terminates_only_its_own_sessions(cost_train, monkeypat
     train.tree.mkdir()
     sessions = []
     # Only the worker holds stdout after the controller exits. EOF proves the worker stopped too.
-    script = """import os, sys
+    script = """import os, signal, sys
 if os.fork():
     os.wait()
 else:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     print("ready", flush=True)
     sys.stdin.read()
 """
@@ -850,7 +851,7 @@ else:
         with pytest.raises(KeyboardInterrupt):
             train.parallel({label: (train.tree, None) for label in "abc"}, "probe")
         for process in sessions:
-            assert process.returncode == -signal.SIGTERM
+            assert process.returncode == -signal.SIGKILL
             assert select.select([process.stdout], [], [], 5)[0] and process.stdout.read() == b""
         assert bystander.poll() is None
 
