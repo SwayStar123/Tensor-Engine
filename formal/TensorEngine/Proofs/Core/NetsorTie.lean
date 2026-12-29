@@ -173,7 +173,7 @@ theorem withLimit_forward {i : ℕ} (hi : (withLimit c).1.limit.replaces i = tru
           FreshRow (n := n) ⟨p.mats.idxOf q, hm⟩
             (μ.κ (p.params.idxOf q) * (n : ℝ) ^ (sigmaAt c y q + factorAt c y g))
             (fun W => p.val p.zeroVec (modelAt c p μ y n) W x false)
-            (fun W z => t.eval (envOf c p μ y W g t) (outCoord c g t z)) := by
+            (fun W z => t.eval (envOf (inputCut c).body p μ y W g t) (outCoord (inputCut c).body g t z)) := by
   obtain ⟨hmask, hop⟩ := Bool.and_eq_true_iff.mp hi
   have h := withLimit_limit hmask
   cases hc : compile c with
@@ -189,7 +189,7 @@ theorem withLimit_forward {i : ℕ} (hi : (withLimit c).1.limit.replaces i = tru
     refine ⟨p, g, q, x, rfl, hg, hq, hx, hmat, hp, hpin, fun μ hμ y n hn => ?_⟩
     have ha := List.any_eq_true.mpr ⟨r, List.mem_of_find?_eq_some hr, List.find?_some hr⟩
     have eq (W : Idx (p.matrices μ) n → ℝ) (z : Fin n) :=
-      (compile_sound hc μ y n hn W).1 _ (List.mem_of_getElem? hg) z ha
+      compile_forward hc μ y hn W (List.mem_of_getElem? hg) z ha
     obtain ⟨t, ht, -⟩ := eq 0 ⟨0, hn⟩
     obtain ⟨m, sc, e, hm, hi', law⟩ := hlaw μ y hμ n
     obtain rfl := Option.some.inj (hins.symm.trans hi')

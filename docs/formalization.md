@@ -1562,14 +1562,19 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   `limitOps_sound` gives a positive limit at init. At a forward premise replacement the declared matrix is
   independent of its input at every LP point, even after a sum or floored norm (`withLimit_forward`,
   `FreshRow.gaussian`). Pointwise product gains in `limitOps_gauge` and `limitOps_modelAt` require a homogeneous chain.
-  `gradNode_route_sound` covers op-output cotangents, including direct seeds; the report mask agrees with
-  `routeGrad` (`routedGrad_eq`). Backward lifts and training still exclude feedback. Construction and replay
+  `gradNode_route_sound` covers op-output cotangents; the report mask agrees with `routeGrad` (`routedGrad_eq`).
+  Only the matched suffix to the loss needs the rule tie (`RuleGraph.extend`, `Tie.live`).
+  The tie reads all generated backward ports and requires one contributing slot (`ruleGrad_linear`).
+  A residual join with two live inputs stops the walk, preserving the marks between the join and the loss.
+  Besides direct seeds, plain init rows allow VJPs at Gaussian sums without homogeneity (`Prog.Env.cot_cv`).
+  Backward lifts and training still exclude feedback. Construction and replay
   preserve first-match lookup (`Draft.emit_eq`, `Intern.verify_eq`); shared folds, stage summaries and compact
   gauge counts agree with the tree semantics (`Expr.fold_eq_indexed`, `Stages.scan_eq`, `Prog.multiplicities_eq`).
 - [x] Repeated init blocks: loop sizes and the schedule are trusted certificate data. At fixed counts,
   `Netsor.Stream.mark_eq` identifies each marked **forward** occurrence with a Gaussian tape projection
-  for arbitrary values at the stream ports. `mark_gauge` and `mark_sound` transfer exact scaling and positive
-  limit mean square. No claim for the carry itself, stream gradients, backward lifts or training.
+  for arbitrary values at the stream ports. `mark_gauge` transfers the fresh matrix law, and exact product
+  scaling on homogeneous chains. `mark_sound` gives positive limiting mean square. No claim for the carry
+  itself, stream gradients, backward lifts or training.
 - [x] Internal Gaussian contractions at moment scale with a declared fixed fan-out:
   `analyse_eq` and `synthesise_eq` give the empirical moments and their transpose. `compile_sound`
   includes the finite coordinates and all their readers' VJPs (`BandSound`). For a fresh centred

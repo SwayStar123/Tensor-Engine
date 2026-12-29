@@ -135,9 +135,18 @@ theorem stationary (hn : (c.ops.map (·.out)).Nodup) {g : GOp} (hg : g ∈ (inpu
   simp only [fixedOp, ht, Option.any_some, Bool.and_eq_true] at hf
   have hax := List.all_eq_true.mp (Array.all_eq_true.mp hf.2.1.1 k hk) l hl
   by_contra hb
-  simp only [axOf, he, Option.map_some] at hax
-  split at hax <;> simp [hb] at hax
-  split at hax <;> simp at hax
+  have raw : roles c g ((widthAxis c).getD "") t l ≠ some .unit ∧
+      roles c g ((widthAxis c).getD "") t l ≠ some .fixed := by
+    simp only [roles, he, Option.map_some]
+    split <;> simp [hb]
+  simp only [axOf, axes, labelTable, Array.getD_eq_getD_getElem?, Array.getElem?_map,
+    Array.getElem?_range] at hax
+  split at hax
+  · simp [packedAxis, raw.2] at hax
+    simp only [roles, he, Option.map_some] at hax
+    split at hax <;> simp [hb] at hax
+    split at hax <;> simp at hax
+  · contradiction
 
 theorem body_sublist : (inputCut c).body.ops.Sublist c.ops := List.filter_sublist
 

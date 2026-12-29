@@ -353,7 +353,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   case some g =>
     simp only [ho, hb, hpin] at hc
     repeat first | contradiction | split at hc
-  simp only [ho, hb, hpin, Intern.verify_eq, Intern.contains_eq] at hc
+  simp only [ho, hb, hpin, Intern.contains_eq] at hc
   split at hc <;> try contradiction
   rename_i D hD
   split at hc <;> try contradiction
@@ -372,6 +372,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   obtain ⟨hsd, hst, hpack⟩ := Prog.checkShape_ok hcs
   refine ⟨by simpa using hwf, hnd, rfl, ⟨x, rfl⟩, hsd, hst, by simpa using hsep, rfl, hbase, rfl, hpack, rfl, rfl,
     Option.eq_none_iff_forall_ne_some.mpr hdomains, D, ?_⟩
+  erw [Intern.verify_eq] at hck
   unfold checks at hck
   split at hck
   · rename_i f bw hp

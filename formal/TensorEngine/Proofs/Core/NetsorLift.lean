@@ -119,9 +119,21 @@ theorem Prog.multiplicities_eq (p : Prog) (q : ℕ) :
   rw [Expr.circuit_weight _ _ hw]
   rfl
 
+theorem varIndex_eq (c : Cert) : (varIndex c).read = varOf c := by
+  funext k t
+  simp only [varIndex, buckets_get, Option.getD_some, List.find?_filter, varOf]
+  have he : ∀ (v : Array (String × String)) (p : String × String → Bool), v.findIdx? p = v.toList.findIdx? p := by
+    intro v p
+    rw [← List.findIdx?_toArray, Array.toArray_toList]
+  rw [he, List.findIdx?_eq_fst_find?_zipIdx]
+  congr 2
+  funext v
+  rcases v with ⟨⟨a, b⟩, i⟩
+  by_cases hb : b = t <;> by_cases ha : a = k <;> simp [hb, ha]
+
 theorem indexedGauge_eq (c : Cert) : indexedGauge c = gaugeForm c := by
   unfold indexedGauge indexedGaugeTable gaugeForm
-  simp only [indexedVariables_eq, buckets_get, Option.getD_some, List.find?_filter]
+  simp only [buckets_get, Option.getD_some, List.find?_filter, varIndex_eq]
   congr 1
   funext q
   congr 1

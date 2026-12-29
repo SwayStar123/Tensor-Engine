@@ -379,30 +379,34 @@ theorem bwdLimitOps_homGrad {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : 
   obtain ⟨hU, hK, hp, hh, hro, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
   exact ⟨g, t, r, hg, hins, hU, hK, hp, hh, hro, hfind, Prog.homRow_marked hrow⟩
 
+/-- The plain init support argument needs no exact rescaling of the logits. -/
+theorem Prog.env_of_plain {c : Cert} (hc : compile c = .ok p) (hU : p.unshared = true)
+    (hK : p.atInit.kinkFree = true) (hp : p.plain = true)
+    (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hℓ0 : ∃ r, μ.loss (fun _ => 0) r ≠ 0)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) : p.Env μ :=
+  have h := Prog.kinkFree_iff.1 hK
+  ⟨hU, h.1, Expr.vjpFree_init h.2.1, compile_good hc hp, hκ, hℓ, Prog.noKink hU hK hκ, hℓ0⟩
+
 /-- `HomGrad`'s program, a continuous loss gradient nonzero at the zero readout and nonzero base constants give
     `Prog.Env`. -/
 theorem Prog.HomGrad.env {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r)
     (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hℓ0 : ∃ r, μ.loss (fun _ => 0) r ≠ 0)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) : p.Env μ :=
-  have hK' := Prog.kinkFree_iff.1 h.kinkFree
-  ⟨h.unshared, hK'.1, Expr.vjpFree_init hK'.2.1, compile_good hc h.plain, hκ, hℓ,
-    Prog.noKink h.unshared h.kinkFree hκ, hℓ0⟩
+  Prog.env_of_plain hc h.unshared h.kinkFree h.plain hℓ hℓ0 hκ
 
-/-- **A `HomGrad` gradient row, at any continuous loss gradient nonzero at the zero readout**: for nonzero base
-    constants its compiled value has a mean square converging, at any rate ideal, to a positive limit (the master
-    theorem's, `Prog.rows_converge`; positive by `Prog.cot_pos`). `Proofs/Core/NetsorSeed.lean` reads it at each fixed
-    unit seed. -/
-theorem Prog.HomGrad.cv {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r) (μ : Model)
-    (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hℓ0 : ∃ r, μ.loss (fun _ => 0) r ≠ 0)
-    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
+/-- At init a seed or positive-pivot transpose, optionally gated at a sum of distinct Gaussian
+    leaves, has positive limit mean square. This allows nonhomogeneous VJPs and drawn biases. -/
+theorem Prog.Env.cot_cv (env : p.Env μ) {t : String} {r : Row}
+    (hf : p.rows.find? (fun r => r.tensor == t && r.backward) = some r)
+    (hrow : (r.expr.init p.zeroVec).cot p.params.length p.vecs.length p.forward p.atInit.bwdOk = true)
+    {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W t true x ^ 2) / n) L := by
-  have env := h.env hc hℓ hℓ0 hκ
-  have hr : r ∈ p.rows := List.mem_of_find?_eq_some h.find
-  have conv := Prog.rows_converge hI hℓ env.noKink (Prog.pivots h.unshared env.gaussFwd hκ hI) hr hr
+  have hr : r ∈ p.rows := List.mem_of_find?_eq_some hf
+  have conv := Prog.rows_converge hI env.loss env.noKink (Prog.pivots env.unshared env.gaussFwd env.kappa hI) hr hr
   refine ⟨_, ?pos, CvI.congr (fun n W => ?cv) conv⟩
   case cv =>
-    simp only [Prog.val_backward W t _ h.find, sq]
+    simp only [Prog.val_backward W t _ hf, sq]
     rfl
   case pos =>
     have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
@@ -411,13 +415,13 @@ theorem Prog.HomGrad.cv {c : Cert} {t : String} {r : Row} (hc : compile c = .ok 
     have hs : p.vectors μ + p.forward + μ.dOut ≤ (p.denote p.zeroVec μ).K := by
       simp only [Prog.vectors]
       omega
-    have hok : ∀ j, p.atInit.bwdHom j = true → p.gStage μ.dOut j < (p.denote p.zeroVec μ).K ∧
+    have hok : ∀ j, p.atInit.bwdOk j = true → p.gStage μ.dOut j < (p.denote p.zeroVec μ).K ∧
         0 < (p.denote p.zeroVec μ).pivotStar (p.gStage μ.dOut j) := fun j hj => by
-      obtain ⟨hfw, hjl, hpos⟩ := Prog.bwd_pivot env j (Prog.bwdHom_ok hj)
+      obtain ⟨hfw, hjl, hpos⟩ := Prog.bwd_pivot env j hj
       refine ⟨?_, hpos⟩
       simp only [Prog.gStage, not_lt.2 hfw, ite_false]
       omega
-    have hpos := Prog.cot_pos env hs le_rfl hok (Prog.homRow_iff.1 h.row).1 (Expr.zfree_init _ _) one_ne_zero
+    have hpos := Prog.cot_pos env hs le_rfl hok hrow (Expr.zfree_init _ _) one_ne_zero
     refine lt_of_lt_of_eq hpos (integral_congr_ae (ae_of_all _ fun ξ => ?_))
     have hB : (p.lower μ.dOut (r.expr.init p.zeroVec)).Below μ.dOut 1 (p.denote p.zeroVec μ).K :=
       Prog.lower_below p μ (fun j hj => by
@@ -431,8 +435,22 @@ theorem Prog.HomGrad.cv {c : Cert} {t : String} {r : Row} (hc : compile c = .ok 
         exact pg_star4_eq _ _ _ _ _ hj) _ (u := coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ))
       (u' := coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ)) (fun _ _ => rfl) hB 0 Nat.zero_lt_one
     simp only [one_mul]
-    rw [← p.rowMap_init μ (fun i hi => Prog.row_zero h.unshared hi ξ) r.expr]
+    rw [← p.rowMap_init μ (fun i hi => Prog.row_zero env.unshared hi ξ) r.expr]
     exact congrArg₂ (· * ·) hm hm
+
+/-- **A `HomGrad` gradient row, at any continuous loss gradient nonzero at the zero readout**: for nonzero base
+    constants its compiled value has a mean square converging, at any rate ideal, to a positive limit (the master
+    theorem's, `Prog.rows_converge`; positive by `Prog.cot_pos`). `Proofs/Core/NetsorSeed.lean` reads it at each fixed
+    unit seed. -/
+theorem Prog.HomGrad.cv {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r) (μ : Model)
+    (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hℓ0 : ∃ r, μ.loss (fun _ => 0) r ≠ 0)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
+    ∃ L : ℝ, 0 < L ∧
+      CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W t true x ^ 2) / n) L := by
+  apply (h.env hc hℓ hℓ0 hκ).cot_cv h.find _ hI
+  have hcot := (Prog.homRow_iff.1 h.row).1
+  rw [← Expr.cot_deps _ _ _ p.atInit.bwdOk _ _ (fun _ => Prog.bwdHom_ok)] at hcot
+  exact (Bool.and_eq_true_iff.mp hcot).1
 
 /-- **A backward-call row at a marked op, at the proved loss laws**: `Prog.HomGrad.cv` at the op's input, for a
     model whose loss is the certificate's proved law (`Model.Proved`). -/

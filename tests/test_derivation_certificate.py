@@ -8,7 +8,7 @@ from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import pytest
 
@@ -35,8 +35,8 @@ needs_core = pytest.mark.skipif(not core.available(), reason="the verified core 
 
 
 @cache
-def _emitted():
-    derivation, (emitted,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
+def _emitted(optimizer=ADAM):
+    derivation, (emitted,) = certificate.emit(lambda: derive_for(M.mlp(), optimizer))
     return derivation, emitted
 
 
@@ -424,7 +424,7 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
 def test_a_covered_ops_non_lazy_row_needs_no_member_premise():
     """W_in (x is an input of exact scale 1) is covered: a listed non-lazy row is justified, none is refused for its
     member, and no read carries it, whether or not the derivation states it (the uncovered `ln` above needs it)."""
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))
+    _, e = _emitted()
     member = assumptions.non_lazy_tensor("W_in").name
     for drop in ((), (member,)):
         report = _members(e, certificate.DECIDED, drop=drop)
@@ -1755,37 +1755,66 @@ def test_the_square_tape_requires_consistent_dimensions_and_equal_total_widths(r
     _rejected_program(g, reason)
 
 
-@cache
-def _adam_report(name: str) -> certificate.Report:
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
-    return certificate.check([e])[0]
-
-
 @needs_core
-def test_the_core_refuses_any_backward_row_until_its_lift_is_proved():
-    """No op's init backward call is read through the master theorem (`bwdRefusal`), even where a route has a bound."""
-    report = _adam_report("mlp2_relu")
+@pytest.mark.parametrize("name, gradient", [("mlp2_relu", ("W_in", "b_in", "W_h1", "b_h1")),
+                                            ("mlp3_tanh_nobias", ("W_in", "W_h1", "W_h2"))])
+def test_a_gaussian_gate_chain_needs_no_backward_independence_or_homogeneous_logit_gain(name, gradient):
+    """An init mark replaces the gradient premise, not the backward row's feasible-set lift."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
+    report, = certificate.check([e])
+    assert report.limit["gradient"] == (gradient, None, "")
     assert report.limit["backward"][:2] == ((), None)
     assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
+    backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
+    assert all(backward not in premises for _, premises in report.reads.values())
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and not unavailable.reads
+    for param in gradient:
+        target = Var("mu", param)
+        assert unavailable.verdicts[target] == certificate.UNAVAILABLE
+        assert report.verdicts[target] == "certified"
+        assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
 
 
 @needs_core
-@pytest.mark.parametrize("name, gradient", [("mlp2_relu", ("W_in", "b_in", "W_h1", "b_h1")), ("mlp3_tanh_nobias", ())])
-def test_the_gradient_route_reads_a_relu_chains_output_gradients_without_random_backward_independence(name, gradient):
-    """The gradient route (`limitOps .gradient`, its row tie `Prog.gradTie`) marks the parameters of a relu chain, not
-    a tanh one's: the update-attainment decision reads the marked output gradients as attained under the Gaussian init
-    draws (`gradNode_route_sound`), so the relu chain's reads drop random backward independence, the tanh's keep it."""
-    backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
-    report = _adam_report(name)
-    assert report.limit["gradient"][0] == gradient
-    assert (report.limit["gradient"][2] == "") == bool(gradient)
-    assert any(backward in premises for _, premises in report.reads.values()) != bool(gradient)
+@pytest.mark.parametrize("suffix", [True, False])
+def test_a_residual_join_stops_the_rule_tie_but_preserves_the_suffix(suffix):
+    """The join passes a scaled seed to both inputs, not just W_h.
+    A bias after the join reads only the readout rule."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    x = g.linear(g.input("x", g.dim("in")), n, "W_in")
+    joined = g.add(x, g.linear(x, n, "W_h"), "join")
+    y = g.bias(joined, "shift") if suffix else joined
+    g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    point = next(line.split()[1:] for line in e.text.splitlines() if line.startswith("point "))
+    assert d.scales["W_h"].mu.get("width") == Fraction(point[e.variables.index(Var("mu", "W_h"))])
+    if not suffix:
+        assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in report.reads[Var("mu", "W_h")][1]
+        assert report.limit["gradient"] == ((), None, "no eligible init output cotangent is tied to its rules' form")
+        return
+    assert report.limit["gradient"] == (("shift",), None, "")
+    target = Var("mu", "shift")
+    assert d.scales["shift"].mu.get("width") == Fraction(point[e.variables.index(target)])
+    assert report.verdicts[target] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+    assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name not in report.reads[target][1]
+    # Keep the readout's valued contraction, but give its rule no scale increment.
+    mismatch = _with_fields(e.text.splitlines(), "W_out", kind="bias")
+    refused, = certificate.check([certificate.rebound(e, mismatch)])
+    assert refused.limit["gradient"] == ((), None, "no eligible init output cotangent is tied to its rules' form")
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE
 
 
 @needs_core
 def test_the_backward_route_names_its_bounds_rejection():
     """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
-    e = _relu_sgd()
+    _, e = _emitted(SGD)
     report, = certificate.check([e])
     verdict = report.bounds[0].verdict
     assert verdict.startswith("uncertified: ")
@@ -2562,7 +2591,7 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
 def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
     """`compile` trains a readout bias only with one entry per logit, no factor, and the loss reading the bias alone
     (`lossLaw`: one loss input, so never two biases)."""
-    emitted = _relu_sgd()
+    _, emitted = _emitted(SGD)
     lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
              for line in emitted.text.split("\n")]
     assert lines != emitted.text.split("\n")

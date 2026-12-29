@@ -56,7 +56,7 @@ private def run (text target : String) : Parser (List Float) := do
   let mut name ← token
   for g in cut.fixed do
     let some t := termOf g | throw "missing term"
-    let ax := axOf c g ((widthDim c).getD "") t
+    let ax := roles c g ((widthAxis c).getD "") t
     let some l := oneOf ax .fixed (t.labelsOf t.term.root) | throw "expected a fixed vector"
     unless g.param.isNone && g.ins == [name] do throw "expected an unparameterized chain"
     let some a := (List.range t.term.nodes.size).find? (fun r =>

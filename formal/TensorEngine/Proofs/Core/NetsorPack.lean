@@ -368,58 +368,74 @@ end Valid
 end Split
 
 /-- The compiler's only way to pack a fixed label is a witnessed pair with a growing label. -/
-theorem packed_witness {t : Valued} {raw : ℕ → Option Ax} {f : ℕ}
-    (hf : raw f = some .fixed) (hp : (axes t raw).read f = some .unit) :
-    ∃ w, (companions t raw (occurrences t)).read f = some w ∧ paired t f w := by
-  simp only [axes, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_range] at hp ⊢
+theorem axOf_packed {c : Cert.Cert} {g : Cert.GOp} {D : String} {t : Valued} {f : ℕ} {r : Ax}
+    (hu : r = .unit ∨ r = .width) :
+    axOf c g D t f = some r ↔ f < t.term.labels.size ∧
+      let raw := roles c g D t
+      packedAxis t raw (occurrences t) (companions t raw (occurrences t)).read (packable t) f = some r := by
+  simp only [axOf, axes, labelTable, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_range]
+  split
+  · rename_i h
+    simp only [Option.map_some, Option.getD_some, h, true_and]
+    split
+    · rename_i he
+      have hf := beq_iff_eq.mp (Bool.and_eq_true_iff.mp he).1
+      rcases hu with rfl | rfl <;> simp [hf]
+    · rfl
+  · simp_all
+
+theorem packed_witness {c : Cert.Cert} {g : Cert.GOp} {D : String} {t : Valued} {f : ℕ}
+    (hf : roles c g D t f = some .fixed) (hp : axOf c g D t f = some .unit) :
+    ∃ w, (companions t (roles c g D t) (occurrences t)).read f = some w ∧ paired t f w := by
+  obtain ⟨hfl, hp⟩ := (axOf_packed (.inl rfl)).mp hp
+  let raw := roles c g D t
+  change packedAxis t raw (occurrences t) (companions t raw (occurrences t)).read (packable t) f = some .unit at hp
+  change raw f = some .fixed at hf
+  unfold packedAxis at hp
   split at hp
-  · rename_i hfl
-    simp only [Option.map_some, Option.getD_some, packedAxis, hf] at hp
-    split at hp
-    · rename_i h
-      simp only [Bool.and_eq_true, Option.any_eq_true, Option.isSome_iff_exists, beq_iff_eq] at h
-      obtain ⟨⟨_, hen⟩, w, hm, ⟨hw, ⟨xs, hx⟩⟩, heq⟩ := h
-      have hwlt : w < t.term.labels.size := by
-        have le : (occurrences t).size = t.term.labels.size := by
-          unfold occurrences
-          have size : ∀ (bs : List ((ℕ × Bool) × List ℕ)) (a : Array Incidence),
-              (bs.foldl (fun tab b => b.2.foldl (fun a l => a.modify l (b.1 :: ·)) tab) a).size = a.size := by
-            intro bs
-            induction bs with
-            | nil => exact fun _ => rfl
-            | cons b bs ih =>
-              intro a
-              rw [List.foldl_cons, ih]
-              generalize b.2 = ls
-              induction ls generalizing a with
-              | nil => rfl
-              | cons _ _ ih => rw [List.foldl_cons, ih, Array.size_modify]
-          rw [size, Array.size_replicate]
-        rw [← le]
-        exact (Array.getElem?_eq_some_iff.mp hx).1
-      refine ⟨w, hm, hen, ?_⟩
-      intro i ls hi
-      let labels := fun i : ℕ × Bool => if i.2 then match t.nd i.1 with
-        | .red _ over .. => over
-        | _ => []
-        else t.labelsOf i.1
-      have key : ∀ ls', (i,ls') ∈ boxes t → ls' = labels i := by
-        intro ls' hi'
-        obtain ⟨m, -, hm⟩ := List.mem_flatMap.mp hi'
-        rcases List.mem_cons.mp hm with hm | hm
-        · cases hm
-          rfl
-        split at hm <;> try contradiction
-        rename_i e
-        cases List.mem_singleton.mp hm
-        simp [labels, e]
-      have unique := fun ls' hm => (key ls' hm).trans (key ls hi).symm
-      have exists_mem : ∀ l, (∃ ls', (i,ls') ∈ boxes t ∧ l ∈ ls') ↔ l ∈ ls :=
-        fun l => ⟨fun ⟨ls', hh, hm⟩ => unique ls' hh ▸ hm, fun hm => ⟨ls, hi, hm⟩⟩
-      rw [← exists_mem f, ← exists_mem w, ← incidence t f hfl, ← incidence t w hwlt,
-        Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?, heq]
-    · split at hp <;> simp at hp
-  · cases hp
+  · rename_i h
+    simp only [Bool.and_eq_true, Option.any_eq_true, Option.isSome_iff_exists, beq_iff_eq] at h
+    obtain ⟨⟨_, hen⟩, w, hm, ⟨hw, ⟨xs, hx⟩⟩, heq⟩ := h
+    have hwlt : w < t.term.labels.size := by
+      have le : (occurrences t).size = t.term.labels.size := by
+        unfold occurrences
+        have size : ∀ (bs : List ((ℕ × Bool) × List ℕ)) (a : Array Incidence),
+            (bs.foldl (fun tab b => b.2.foldl (fun a l => a.modify l (b.1 :: ·)) tab) a).size = a.size := by
+          intro bs
+          induction bs with
+          | nil => exact fun _ => rfl
+          | cons b bs ih =>
+            intro a
+            rw [List.foldl_cons, ih]
+            generalize b.2 = ls
+            induction ls generalizing a with
+            | nil => rfl
+            | cons _ _ ih => rw [List.foldl_cons, ih, Array.size_modify]
+        rw [size, Array.size_replicate]
+      rw [← le]
+      exact (Array.getElem?_eq_some_iff.mp hx).1
+    refine ⟨w, hm, hen, ?_⟩
+    intro i ls hi
+    let labels := fun i : ℕ × Bool => if i.2 then match t.nd i.1 with
+      | .red _ over .. => over
+      | _ => []
+      else t.labelsOf i.1
+    have key : ∀ ls', (i,ls') ∈ boxes t → ls' = labels i := by
+      intro ls' hi'
+      obtain ⟨m, -, hm⟩ := List.mem_flatMap.mp hi'
+      rcases List.mem_cons.mp hm with hm | hm
+      · cases hm
+        rfl
+      split at hm <;> try contradiction
+      rename_i e
+      cases List.mem_singleton.mp hm
+      simp [labels, e]
+    have unique := fun ls' hm => (key ls' hm).trans (key ls hi).symm
+    have exists_mem : ∀ l, (∃ ls', (i,ls') ∈ boxes t ∧ l ∈ ls') ↔ l ∈ ls :=
+      fun l => ⟨fun ⟨ls', hh, hm⟩ => unique ls' hh ▸ hm, fun hm => ⟨ls, hi, hm⟩⟩
+    rw [← exists_mem f, ← exists_mem w, ← incidence t f hfl, ← incidence t w hwlt,
+      Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?, heq]
+  · simp [hf] at hp
 
 /-- Move a program row coordinate to its two digits. -/
 def Split.unpack (s : Split) (z : Coord) : Coord :=

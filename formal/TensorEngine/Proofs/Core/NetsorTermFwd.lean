@@ -753,8 +753,6 @@ theorem labelsOf_input {k i : Nat} {ls : List Nat} (h : t.nd k = .input i ls) : 
 theorem source_external {u : String} (h : source c g = some u) : produced c u = false := by
   simpa using List.find?_some (show g.ins.find? (!produced c ·) = some u from h)
 
-theorem inv_input (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : FwOk c p μ y W fw)
-
 theorem Expr.scalar_eval {e : Expr} (he : e.scalar = true) (i j : Fin n) :
     p.ev p.zeroVec μ W e i = p.ev p.zeroVec μ W e j := by
   induction e <;> simp only [Expr.scalar, Expr.fold, Expr.scalarStep, Bool.and_eq_true] at he
@@ -1161,7 +1159,7 @@ theorem ev_column {q out : String} {d j : Nat} (h : (Entries.lookup p).block q o
     p.ev p.zeroVec (modelAt c p μ y n) W (.v (j + r)) i = p.column μ W q r i := by
   obtain ⟨rfl, hslot⟩ := lookup_block h
   have := (List.getElem?_eq_some_iff.1 (hslot _ hr).1).1
-  rw [evAt_v, Prog.column]
+  rw [evAt_v, Prog.column, if_pos (hslot _ hr).1]
   exact Prog.exec_v_resc0 _ _ W (by unfold Prog.vectors; omega) i
 
 theorem mapM_idx {α β : Type} {xs : List α} {ys : List β} {f : α → Except Refusal β}
@@ -1260,9 +1258,11 @@ theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Na
   · rw [if_pos hlaw] at h
     refuse h
   rw [if_neg hlaw] at h
-  split at h
-  · refuse h
-  rename_i hsum
+  by_cases hsum : (oneOf (axAt c g t) .width (t.summed ls args) != some w ||
+      !(args.all fun i => Ctx.joined (t.summed ls args) (t.labelsOf i))) = true
+  · rw [if_pos hsum] at h
+    refuse h
+  rw [if_neg hsum] at h
   simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.not_eq_false, bne_iff_ne, not_or, not_not,
     Ctx.joined, List.all_eq_true, List.contains_iff_mem] at hsum
   simp only [bne_iff_ne, not_not] at hlaw
@@ -1375,6 +1375,7 @@ theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Na
       have hsc := param_scale S.pos S.mem S.sh hq' hs hmem (μ := μ) (y := y)
       rw [hidx] at hsc
       obtain ⟨hsize, he⟩ := analyse_eq (μ := μ) (W := W) (c := c) (y := y) S.wf hj hes
+      have hv := v_ein_bundle S hk hnd hargs hlfk ha hlf hsum.1 hlb hq' (oneOf_mem hb.2).1
       refine ⟨by rw [hls]; exact hb.2, hsize, fun cc hc i => ?_⟩
       rw [hv, hδk, ← Fin.sum_univ_eq_sum_range, he _ (hsize ▸ hc)]
       have hrow : ∀ z : Fin n, t.v (envOf c p μ y W g t) a (cc.set a' z) = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) *
@@ -1383,9 +1384,7 @@ theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Na
         simp
       have hpar : ∀ z : Fin n, t.v (envOf c p μ y W g t) lf (cc.set a' z) =
           (modelAt c p μ y n).κ kk * (n : ℝ) ^ ((s : ℝ) - factorMove c y g) * p.column μ W q (cc b) z := fun z => by
-        rw [v_param S (hlfk.trans hk) hlf, hlb, paramAt_leaf hq']
-        simp only [List.map_cons, List.map_nil, Term.Coord.set_apply, if_neg hbw, ite_true]
-        rw [List.filter_cons_of_pos (by simp [hb.1]), List.filter_cons_of_pos (by simp [haxw]), List.filter_nil]
+        rw [v_param S (hlfk.trans hk) hlf, paramAt_leaf hq', hlb]
         simp only [List.map_cons, List.map_nil, hb.1, haxw, hlaw, Term.Coord.set_apply, if_neg hbw, ite_true]
         rw [hidx, hsc, coord, dif_pos z.2]
       simp only [hrow, hpar]
@@ -2188,9 +2187,11 @@ theorem ein_wit (S : Setup c p y g t n D) {a lf w : Nat} {ls args : List Nat} {e
   · rw [if_pos hlaw] at h
     refuse h
   rw [if_neg hlaw] at h
-  split at h
-  · refuse h
-  rename_i hsum
+  by_cases hsum : (oneOf (axAt c g t) .width (t.summed ls args) != some w ||
+      !(args.all fun i => Ctx.joined (t.summed ls args) (t.labelsOf i))) = true
+  · rw [if_pos hsum] at h
+    refuse h
+  rw [if_neg hsum] at h
   simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.not_eq_false, bne_iff_ne, not_or, not_not,
     Ctx.joined, List.all_eq_true, List.contains_iff_mem] at hsum
   simp only [bne_iff_ne, not_not] at hlaw
@@ -2215,7 +2216,7 @@ theorem ein_wit (S : Setup c p y g t n D) {a lf w : Nat} {ls args : List Nat} {e
     split at h
     next hb =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hb
-      exact ⟨lf, b, q, hargs, hlf.1, hlf.2, hlb, hsum, param_ok hq, hlaw, .band, hb.2⟩
+      exact ⟨lf, b, q, hargs, hlf.1, hlf.2, hlb, hsum.2 a (by rcases hargs with rfl | rfl <;> simp), param_ok hq, hlaw, .band, hb.2⟩
     · refuse h
   next => refuse h
 
@@ -2298,7 +2299,12 @@ theorem wit_node (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : N
       rw [hcls.2.1] at hlf
       subst hargs
       obtain ⟨q,b,_,_,_,hq,hb,hlaw,hlb,hsum,-⟩ := einBand_ok S.wd h
-      exact ⟨lf,b,q,Or.inl rfl,hlf.1,hlf.2,hlb,hsum,hq,hlaw,.width,hb⟩
+      have hva := hfi a (hops a (by simp [hnd, Term.Node.operands]))
+      rw [hcls.1] at hva
+      obtain ⟨hm,hw,_⟩ := oneOf_mem hva.1
+      refine ⟨lf,b,q,Or.inl rfl,hlf.1,hlf.2,?_,?_,hq,hlaw,.width,hb⟩
+      · simp [hlb, hw, (oneOf_mem hb).2.1]
+      · simpa [hsum] using hm
     next lf a' w' e' x' hcls =>
       rw [← hA] at h
       have hargs := hA
@@ -2315,7 +2321,12 @@ theorem wit_node (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : N
       rw [hcls.1] at hlf
       subst hargs
       obtain ⟨q,b,_,_,_,hq,hb,hlaw,hlb,hsum,-⟩ := einBand_ok S.wd h
-      exact ⟨lf,b,q,Or.inr rfl,hlf.1,hlf.2,hlb,hsum,hq,hlaw,.width,hb⟩
+      have hva := hfi a (hops a (by simp [hnd, Term.Node.operands]))
+      rw [hcls.2.1] at hva
+      obtain ⟨hm,hw,_⟩ := oneOf_mem hva.1
+      refine ⟨lf,b,q,Or.inr rfl,hlf.1,hlf.2,?_,?_,hq,hlaw,.width,hb⟩
+      · simp [hlb, hw, (oneOf_mem hb).2.1]
+      · simpa [hsum] using hm
     · refuse h
   · have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
     unfold Ctx.node at h

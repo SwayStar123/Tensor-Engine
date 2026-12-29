@@ -456,8 +456,7 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
           p.column μ W q₀ (cc f) ⟨c' w0, h1⟩ := fun c' h1 hcf => by
       rw [Term.prodList_eq]
       simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
-      rw [v_param S (hlfk.trans hk) ⟨hlf, hlfv⟩, hlb, paramAt_leaf hq']
-      rw [List.filter_cons_of_pos (by simp [hbx]), List.filter_cons_of_pos (by simp [hfx]), List.filter_nil]
+      rw [v_param S (hlfk.trans hk) ⟨hlf, hlfv⟩, paramAt_leaf hq', hlb]
       simp only [List.map_cons, List.map_nil, hbx, hfx, hlaw, hcf]
       rw [hidx, hsc, coord, dif_pos h1]
     rw [boxSum_row env.ext hnd' hbS (envOf_ext_width c p μ y W g t hbx)
@@ -733,8 +732,7 @@ theorem send_ein_band (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
         p.column μ W q₀ (c' o) ⟨cc w, hc⟩ := fun c' h1 hcw => by
     rw [Term.prodList_eq]
     simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
-    rw [v_param S (hlfk.trans hk) ⟨hlf, hlfv⟩, hlb, paramAt_leaf hq']
-    rw [List.filter_cons_of_pos (by simp [hbx]), List.filter_cons_of_pos (by simp [hwx]), List.filter_nil]
+    rw [v_param S (hlfk.trans hk) ⟨hlf, hlfv⟩, paramAt_leaf hq', hlb]
     simp only [List.map_cons, List.map_nil, hbx, hwx, hlaw, hcw]
     rw [hidx, hsc, coord, dif_pos hc]
   rw [boxSum_row env.ext hnd' hbS (show env.ext o = ds.size from (envOf_ext_band hbx).trans (hsize.trans hfk.2.1).symm)

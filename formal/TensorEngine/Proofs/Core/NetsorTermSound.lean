@@ -118,7 +118,9 @@ def bandAt (u : String) (bw : Bool) (r : Nat) : ℝ :=
 
 /-- Gaussian row or column r of q's block of initial vectors. -/
 def Prog.column (q : String) (r : Nat) (i : Fin n) : ℝ :=
-  coord (p.exec p.zeroVec μ W i) (p.vecs.idxOf q + r)
+  if p.vecs[p.vecs.idxOf q + r]? = some q then
+    coord (p.exec p.zeroVec μ W i) (p.vecs.idxOf q + r)
+  else 0
 
 /-- Op `g`'s parameter at coordinates `xs` of labels `ls`: its base constant times n^σ times its start (`law`): one for
     a constant, the program's draw for a Gaussian (a vector, a square matrix (fan-out, fan-in), an input layer's

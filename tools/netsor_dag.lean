@@ -80,7 +80,7 @@ private def finiteChain (m : Nat) : Except String Bool := do
     let (src, x, r) := a
     let (dst, y, s) := b
     let vt := s!"term 2 {src} {dst} 0 3 in 0 1 0 leaf 2 1 0 ein 1 1 2 0 1 2 1 1 x 0 1 y 1 3 _ p _"
-    s!"op {i} in={u} out={v} pname={v} law=gaussian vp=- vd={x};{y} vt={Protocol.pctEncode vt} " ++
+    s!"op {i} in={u} out={v} pname={v} law=gaussian factorBase=1 vp=- vd={x};{y} vt={Protocol.pctEncode vt} " ++
       s!"pin={r} pout={s} outsize={s} insizes={r} infeat={r} vs={x}|{y}|{y}|-|{x}|{x} {extra}"
   let maps := String.intercalate " " ((List.range m).map fun i => s!"co 1 0 tanh 1 {i}")
   let vals := String.intercalate " " (List.replicate (m+1) "_")
@@ -90,7 +90,7 @@ private def finiteChain (m : Nat) : Except String Bool := do
     "var 0 sigma a", "var 1 sigma b", "var 2 sigma d", "var 3 sigma e",
     projection 0 "x" "a" (endpoint "x") row "enc=one_hot",
     projection 1 "a" "b" row band "",
-    s!"op 2 in=b out=c vp=- vd=1 vs=-|-|1|-|1|1 insizes=1 infeat=1 outsize=1 vt={Protocol.pctEncode vt}",
+    s!"op 2 in=b out=c factorBase=1 vp=- vd=1 vs=-|-|1|-|1|1 insizes=1 infeat=1 outsize=1 vt={Protocol.pctEncode vt}",
     projection 3 "c" "d" band row "",
     projection 4 "d" "e" row (endpoint "y") "loss=1 lossLaw=value lossDim=1"]
   let c ← Cert.parse text
@@ -119,3 +119,13 @@ private def blockChain {m : Type → Type} [Monad m] (e : Entries m) (ids : List
     | .ok (back, _) => back == slots.reverse && slots == ids.map (3 * ·) &&
       (((Entries.build.block "0" "" 4).run d).toOption.isNone) &&
       ((Entries.lookup p).block "0" "" 4).toOption.isNone
+
+-- Distinct roots reuse the same sum. Each fresh column is valid, while
+-- repeating one from the shared subtree must still reject the gate.
+#guard
+  let col := fun i => Expr.mul (.c 0) (.v i)
+  let x := (List.range 256).foldl (fun x i => .add x (col i)) (.g 0)
+  let gate := fun i => Expr.vjp .tanh (.mul (.c 0) .seed) (.add x (col i))
+  let rows := (List.range 512).map fun i => (Row.mk (toString i) true (gate i), Support.unknown)
+  let flags := (CotScan.annotate 1 512 1 (fun _ => false) rows).map Prod.snd
+  flags == List.replicate 256 false ++ List.replicate 256 true

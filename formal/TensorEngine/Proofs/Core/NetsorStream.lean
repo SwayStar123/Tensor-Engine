@@ -20,11 +20,10 @@ variable {c : Cert} {p : Prog} {d : Depth} {n : ℕ} {μ : Model} {s : Slice} {g
 theorem topological (hc : compile c = .ok p) {i : ℕ} (hi : c.ops[i]? = some g)
     {u : String} (hu : u ∈ g.ins) (hp : produced c u = true) :
     ∃ j < i, ∃ a, c.ops[j]? = some a ∧ a.out = u := by
-  obtain ⟨hw, hn, hs, -, -, -, D, f, bw, hd, ht, hr, -⟩ := compile_spec hc
-  obtain ⟨hf, -⟩ := passes_ok ht
-  have H := fwd_fold (μ := ⟨0,0,1,fun _ => 0⟩) (y := 0) (W := 0) (n := 1)
-    Nat.one_pos (Prog.wf_sound hw) hn hs hd hf hr
-  exact (H.1 i g hi).2.1 u hu hp
+  obtain ⟨a, ha, he⟩ := List.any_eq_true.mp hp
+  obtain ⟨j,hj⟩ := List.mem_iff_getElem?.mp ha
+  have he := beq_iff_eq.mp he
+  exact ⟨j, compile_earlier hc hj hi (he.symm ▸ hu), a, hj, he⟩
 
 def last (c : Cert) (d : Depth) := ((unroll c d).map Prod.snd).foldr max 0
 
@@ -68,11 +67,11 @@ abbrev Values (n : ℕ) := Key → Fin n → ℝ
 variable (y : ℕ → ℝ) (W : Draw c p d μ n)
 
 def env (F : Values n) (g : GOp) (k : ℕ) (t : Valued) : Env ℝ :=
-  {envOf c p μ y (view W k) g t with
+  {envOf (inputCut c).body p μ y (view W k) g t with
     input := fun j xs => match g.ins[j]? with
       | some u => if produced c u then
-          coord (F (source c d g k u)) (coordWith (axAt c g t) Ax.width (inLabels t j) xs)
-        else 1
+          coord (F (source c d g k u)) (coordWith (axAt (inputCut c).body g t) Ax.width (inLabels t j) xs)
+        else (μ.feature u).value (coordWith (axAt (inputCut c).body g t) Ax.fixed (inLabels t j) xs)
       | none => 0}
 
 /-- Use the decoded DAG (not the compiler's Fold lowering). Leave the
@@ -84,7 +83,7 @@ def forward (ports : Values n) : ℕ → Values n
     | some a =>
       if a.stream.isSome then ports (u,k) i else
         match decoded a with
-        | some t => t.eval (env y W (forward ports h) a k t) (outCoord c a t i)
+        | some t => t.eval (env y W (forward ports h) a k t) (outCoord (inputCut c).body a t i)
         | none => 0
     | none => 0
 
@@ -151,7 +150,7 @@ theorem shared_col {q : String} (hq : q ∉ c.streams.flatMap (·.own)) (k l : �
 
 theorem shared_param (h : Closed c p s) (hg : g ∈ c.ops) (hb : block c g.out = none)
     (k l : ℕ) (t : Valued) (ls xs : List ℕ) :
-    paramAt c p μ y (view W k) g t ls xs = paramAt c p μ y (view W l) g t ls xs := by
+    paramAt (inputCut c).body p μ y (view W k) g t ls xs = paramAt (inputCut c).body p μ y (view W l) g t ls xs := by
   let q := g.param.getD ""
   have hq : q ∉ c.streams.flatMap (·.own) := by
     simpa [hb,q] using (h.atOp hg).1
@@ -175,19 +174,27 @@ theorem shared_param (h : Closed c p s) (hg : g ∈ c.ops) (hb : block c g.out =
   have hr : p.readRows p.zeroVec μ (view W k) = p.readRows p.zeroVec μ (view W l) := by
     funext r i
     exact shared_col W hq k l (Nat.add_lt_add_left r.isLt _) (by simp) i
+  have hcol : p.column μ (view W k) q = p.column μ (view W l) q := by
+    funext r i
+    unfold Prog.column
+    split
+    · rename_i he
+      exact shared_col W hq k l ((List.getElem?_eq_some_iff.mp he).1.trans_le (Nat.le_add_right ..))
+        (fun h => absurd he h) i
+    · rfl
   unfold paramAt
-  dsimp only [q] at hsq hv
-  simp only [hsq,hv,hr]
+  dsimp only [q] at hsq hv hcol
+  simp only [hsq,hv,hr,hcol]
 
 /-- The projection at an arbitrary layer may be used for a shared row. -/
 def Same (c : Cert) (u : String) (k l : ℕ) := k = l ∨ block c u = none
 
-theorem env_eq (h : Closed c p s) (hg : g ∈ c.ops) (hf : s.read g.out = true)
+theorem env_eq (hc : compile c = .ok p) (h : Closed c p s) (hg : g ∈ c.ops) (hf : s.read g.out = true)
     (F : Values n) (k l : ℕ) (hl : Same c g.out k l) (t : Valued)
     (hF : ∀ u ∈ g.ins, produced c u = true → s.read u = true → HasRow p u →
       ∀ a, Same c u a l → F (u,a) = p.val p.zeroVec (modelAt c p μ y n) (view W l) u false) :
-    env y W F g k t = envOf c p μ y (view W l) g t := by
-  have he : ∀ ls xs, paramAt c p μ y (view W k) g t ls xs = paramAt c p μ y (view W l) g t ls xs := by
+    env y W F g k t = envOf (inputCut c).body p μ y (view W l) g t := by
+  have he : ∀ ls xs, paramAt (inputCut c).body p μ y (view W k) g t ls xs = paramAt (inputCut c).body p μ y (view W l) g t ls xs := by
     rcases hl with rfl | hb
     · exact fun _ _ => rfl
     · exact shared_param y W h hg hb k l t
@@ -203,7 +210,14 @@ theorem env_eq (h : Closed c p s) (hg : g ∈ c.ops) (hf : s.read g.out = true)
     · have hm := List.mem_of_getElem? hu
       obtain ⟨hs,hf',hr,ho⟩ := ((h.atOp hg).2 hf).2 u hm
       have ih := hF u hm hp hf' (hr hp)
-      simp only [hp,ite_true]
+      have hpb : produced (inputCut c).body u = true := by
+        obtain ⟨a,ha,he⟩ := List.any_eq_true.mp hp
+        exact List.any_eq_true.mpr ⟨a, compile_row_body hc ha (by rw [beq_iff_eq.mp he]; exact hr hp), he⟩
+      obtain ⟨e, he⟩ := compile_row_wire hc (hr hp)
+      have hk := congrArg Model.κ ((compile_sound hc).gauge μ y n)
+      simp only [modelAt, Model.scaleκ, Model.rescale] at hk
+      simp only [hp,hpb,ite_true,he,modelAt, Model.scaleκ, Model.rescale]
+      rw [hk]
       congr 1
       unfold source
       rw [hs]
@@ -214,7 +228,11 @@ theorem env_eq (h : Closed c p s) (hg : g ∈ c.ops) (hf : s.read g.out = true)
         have hkl := Or.resolve_right hl (by simp [ha])
         simp only [ha, ite_true]
         exact ih _ (Or.inl hkl)
-    · simp [hp]
+    · have hpb : produced (inputCut c).body u ≠ true := by
+        intro hbad
+        obtain ⟨a,ha,he⟩ := List.any_eq_true.mp hbad
+        exact hp (List.any_eq_true.mpr ⟨a,(Inputs.body_sublist c).subset ha,he⟩)
+      simp [hp,hpb]
 
 theorem forward_eq (ports : Values n) (hc : compile c = .ok p) (h : Closed c p s) (hn : 0 < n) {fuel i : ℕ}
     (hi : c.ops[i]? = some g) (ht : i < fuel) (hf : s.read g.out = true) (hr : HasRow p g.out)
@@ -225,7 +243,7 @@ theorem forward_eq (ports : Values n) (hc : compile c = .ok p) (h : Closed c p s
   | succ fuel ih =>
     have hg := List.mem_of_getElem? hi
     funext x
-    obtain ⟨t,ht',he⟩ := (compile_sound hc μ y n hn (view W l)).1 g hg x hr
+    obtain ⟨t,ht',he⟩ := compile_forward hc μ y hn (view W l) hg x hr
     have hs := ((h.atOp hg).2 hf).1
     have hd : decoded g = some t := by
       unfold termOf at ht'
@@ -237,7 +255,7 @@ theorem forward_eq (ports : Values n) (hc : compile c = .ok p) (h : Closed c p s
         split at ht' <;> first | contradiction | exact ht'
     refine Eq.trans ?_ he.symm
     simp only [forward, producer hc hi, hs, Option.isSome_none, Bool.false_eq_true, ite_false, hd]
-    have henv := env_eq y W h hg hf (forward y W ports fuel) k l hl t (by
+    have henv := env_eq y W hc h hg hf (forward y W ports fuel) k l hl t (by
       intro u hu hp hfu hru a ha
       obtain ⟨j,hj,b,hb,rfl⟩ := topological hc hi hu hp
       exact ih hb (by omega) hfu hru a l ha)
@@ -280,18 +298,23 @@ def rescale (t : ℕ → ℕ → ℝ) (V : Draw c p d μ n) : Draw c p d μ n :=
   fun u a => t u.1 a * V u a
 
 /-- Independently rescale each slot and copy. A local draw uses the
-    layer's factor; every occurrence of a tied draw uses copy zero's factor. -/
+    layer's factor; every occurrence of a tied draw uses copy zero's factor.
+    The projected law always holds; pointwise product gains require a scaling chain. -/
 theorem mark_gauge (hc : compile c = .ok p) (hs : c.streams.isEmpty = false)
     (hg : c.ops[i]? = some g) (hk : k ∈ layers c d g.out)
     (hi : (limitOps c .forward)[i]? = some true) :
-    ∃ j < p.forward, p.gSlot j = true ∧ ∀ (t : ℕ → ℕ → ℝ), (∀ q a, 0 < t q a) →
+    ∃ j < p.forward, p.gSlot j = true ∧
+      (∀ ν : Model, (Continuous fun q : Fin ν.dOut → ℝ => ν.loss q) →
+        ∀ (t : ℕ → ℕ → ℝ) n, p.forwardLaw ν (fun m => t m (slot c p k m)) n j g.out) ∧
+      (p.atInit.scales j = true → ∀ (t : ℕ → ℕ → ℝ), (∀ q a, 0 < t q a) →
       ∀ (n : ℕ) (W : Draw c p d μ n) (before after : Values n) (x : Fin n),
         values (solved c) (rescale t W) after (g.out,k) x =
-          p.atInit.gain (fun m => t m (slot c p k m)) j * values (solved c) W before (g.out,k) x := by
-  obtain ⟨a,_,j,ha,-,-,hj,hslot,hgain⟩ := limitOps_gauge hc hi
+          p.atInit.gain (fun m => t m (slot c p k m)) j * values (solved c) W before (g.out,k) x) := by
+  obtain ⟨a,_,j,ha,-,-,hj,hslot,hlaw,hgain⟩ := limitOps_gauge hc hi
   have haeq : a = g := Option.some.inj (ha.symm.trans hg)
   subst a
-  refine ⟨j,hj,hslot,fun t ht n V before after x => ?_⟩
+  refine ⟨j,hj,hslot,fun ν hν t => hlaw ν hν (fun m => t m (slot c p k m)),
+    fun hh t ht n V before after x => ?_⟩
   have eq (U : Draw c p d μ n) (v : Values n) :
       values (solved c) U v (g.out,k) = p.val p.zeroVec μ (view U k) g.out false :=
     (mark_eq (solved c) U hc hs hg hi v k).trans (at_solution ..)
@@ -299,7 +322,7 @@ theorem mark_gauge (hc : compile c = .ok p) (hs : c.streams.isEmpty = false)
     List.mem_flatMap.mpr ⟨g,List.mem_of_getElem? hg,List.mem_map.mpr ⟨k,hk,rfl⟩⟩
   rw [eq,eq]
   simp only [← address_eq ho]
-  exact hgain μ (fun m => t m (address c p d k m)) (fun m => ht _ _) n (view V k) x
+  exact hgain hh μ (fun m => t m (address c p d k m)) (fun m => ht _ _) n (view V k) x
 
 /-- At every depth and layer, a marked forward value has positive
     limiting mean square, even with arbitrary draw-dependent stream ports. -/

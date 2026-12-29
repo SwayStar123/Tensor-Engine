@@ -320,7 +320,7 @@ theorem projection_ok {C : Ctx} {cs : Array Cls} {k : ℕ} (h : C.projection p c
   · contradiction
 
 /-- Conversely no successful input contraction of the replay misses its norm factor. -/
-theorem of_einSel {g : GOp} {t : Valued} {f : Fwd} {bw : List (String × Expr)} {cs : Array Cls}
+theorem of_einSel {g : GOp} {t : Valued} {f : Fwd} {bw : Wires} {cs : Array Cls}
     (ht : termOf g = some t)
     (h : passes (Entries.lookup p) c ((widthAxis c).getD "") = .ok (f,bw))
     (hcs : f.cls.lookup g.out = some cs) {k a lf j : ℕ} {ls args : List ℕ} {cl : Cls}
@@ -351,7 +351,7 @@ theorem unchanged {g : GOp} {q : String} {k : ℕ} (hk : p.params[k]? = some q)
 
 /-- In particular, a replay with only row inputs, including a square matrix with
     an unused external port, has no projected table. -/
-theorem no_direction {g : GOp} {t : Valued} {f : Fwd} {bw : List (String × Expr)} {cs : Array Cls}
+theorem no_direction {g : GOp} {t : Valued} {f : Fwd} {bw : Wires} {cs : Array Cls}
     (ht : termOf g = some t)
     (h : passes (Entries.lookup p) c ((widthAxis c).getD "") = .ok (f,bw))
     (hcs : f.cls.lookup g.out = some cs) (hn : ∀ a j : ℕ, cs[a]? ≠ some (Cls.sel j)) :
