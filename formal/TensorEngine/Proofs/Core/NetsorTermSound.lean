@@ -179,7 +179,7 @@ def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g wi
       t.vjpInput (envOf c p μ y W g t) (dyOf c p μ y W g t ρ) k
         ((inLabels t k).map fun l => if axAt c g t l = some Ax.width then i else 0)).sum
 
-/-- **The width passes at the conditioned inputs**, at every LP point `y` (x* is `solved c`), width and
+/-- **The width body with its input values held fixed**, at every LP point `y` (x* is `solved c`), width and
     draw, the program run at `modelAt` (its base constants carrying each parameter's gauge move): each forward row is
     its op's term's value at the op's environment at `y`, multi-input ops included; every op is a forward row, the
     readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the

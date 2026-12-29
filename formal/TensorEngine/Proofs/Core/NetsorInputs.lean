@@ -14,15 +14,15 @@ namespace Inputs
 variable (c : Cert)
 
 private def seen (l : List GOp) (u : String) : Bool :=
-  let table := l.foldl (featureStep c ((widthDim c).getD "") c.ops.length (members (c.ops.map (·.out))))
+  let table := l.foldl (featureStep c ((widthDim c).getD "") (CutScales.ofCert c) c.ops.length (members (c.ops.map (·.out))))
     (Array.replicate (c.ops.length + 1) [])
   (table[bucket c.ops.length u]?.getD []).contains u
 
 private theorem seen_snoc (l : List GOp) (g : GOp) (u : String) :
     seen c (l ++ [g]) u = true ↔ seen c l u = true ∨
-      g.out = u ∧ fixedOp c ((widthDim c).getD "") g = true ∧
+      g.out = u ∧ fixedOp c ((widthDim c).getD "") (CutScales.ofCert c) g = true ∧
         ∀ v ∈ g.ins, produced c v = true → seen c l v = true := by
-  let table := l.foldl (featureStep c ((widthDim c).getD "") c.ops.length (members (c.ops.map (·.out))))
+  let table := l.foldl (featureStep c ((widthDim c).getD "") (CutScales.ofCert c) c.ops.length (members (c.ops.map (·.out))))
     (Array.replicate (c.ops.length + 1) [])
   have hsize : table.size = c.ops.length + 1 := by
     unfold table
@@ -44,7 +44,7 @@ private theorem seen_snoc (l : List GOp) (g : GOp) (u : String) :
   unfold seen
   rw [List.foldl_append, List.foldl_cons, List.foldl_nil, featureStep]
   change ((if g.ins.all (fun v => !members (c.ops.map (·.out)) v ||
-      (table[bucket c.ops.length v]?.getD []).contains v) && fixedOp c ((widthDim c).getD "") g then
+      (table[bucket c.ops.length v]?.getD []).contains v) && fixedOp c ((widthDim c).getD "") (CutScales.ofCert c) g then
         table.modify (bucket c.ops.length g.out) (g.out :: ·) else table)[bucket c.ops.length u]?.getD []).contains u = true ↔ _
   split
   · rename_i h
@@ -84,7 +84,7 @@ private theorem persists (l r : List GOp) {u : String} (h : seen c l u = true) :
     exact Or.inl ih
 
 private theorem history (l : List GOp) {u : String} (h : seen c l u = true) :
-    ∃ pre g post, l = pre ++ g :: post ∧ g.out = u ∧ fixedOp c ((widthDim c).getD "") g = true ∧
+    ∃ pre g post, l = pre ++ g :: post ∧ g.out = u ∧ fixedOp c ((widthDim c).getD "") (CutScales.ofCert c) g = true ∧
       ∀ v ∈ g.ins, produced c v = true → seen c pre v = true := by
   induction l using List.reverseRecOn with
   | nil => simp [seen, bucket, Nat.mod_lt _ (Nat.succ_pos _)] at h
@@ -97,7 +97,7 @@ private theorem history (l : List GOp) {u : String} (h : seen c l u = true) :
 /-- Each conditioned op reads only raw inputs and *earlier* conditioned ops. In particular
     no such op reads a width row, so the backward sweep omits no reader of a width row. -/
 def Closed : Prop :=
-  ∀ g ∈ (inputCut c).fixed, fixedOp c ((widthDim c).getD "") g = true ∧
+  ∀ g ∈ (inputCut c).fixed, fixedOp c ((widthDim c).getD "") (CutScales.ofCert c) g = true ∧
     ∃ pre post, (inputCut c).fixed = pre ++ g :: post ∧
       ∀ u ∈ g.ins, produced c u = true → u ∈ pre.map (·.out)
 
@@ -150,6 +150,49 @@ theorem partition (g : GOp) (h : g ∈ c.ops) : g ∈ (inputCut c).fixed ∨ g �
     exact Or.inr (List.mem_filter.mpr ⟨h, by simp [hs]⟩)
 
 variable {c} {p : Prog}
+
+/-- For every op, before *and* after the input boundary, the actual scalar on the
+    certificate is one. Free factors have no shape-dependent base normalization. -/
+theorem compile_factor (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops) :
+    Cert.rat (Protocol.str g.fields "factorBase" "_") = .ok 1 ∧
+      (g.factor = some none → Protocol.str g.fields "factorNorm" "_" = "0") := by
+  obtain ⟨_, _, _, _, _, _, _, _, hb, _⟩ := compile_spec hc
+  have he := hb g hg
+  simp only [representedFactor, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, bne_iff_ne] at he
+  refine ⟨?_, fun h => he.2.resolve_left (not_not.mpr h)⟩
+  have hr := he.1
+  cases hx : Cert.rat (Protocol.str g.fields "factorBase" "_") <;> simp_all [Except.toOption]
+
+/-- All points agreeing with the initial pins have the same fixed input, not just
+    the optimizer of the LP. A zero start reads no initialization variable. -/
+theorem compile_stationary (hc : compile c = .ok p) {g : GOp} (hg : g ∈ (inputCut c).fixed)
+    {y : ℕ → ℝ} (hy : ∀ i ∈ c.lp.pins, y i = solved c i) :
+    factorAt c y g = 0 ∧
+      ∀ q, g.param = some q → Protocol.str g.fields "law" "-" ≠ "zero" → sigmaAt c y q = 0 := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, hfree, _⟩ := compile_spec hc
+  change (inputCut c).fixed.find? (fun b => !(CutScales.ofCert c).stationary c b true) = none at hfree
+  have hs : (CutScales.ofCert c).stationary c g true = true := by
+    simpa using List.find?_eq_none.mp hfree g hg
+  simp only [CutScales.stationary, CutScales.ofCert, Bool.and_eq_true, Bool.or_eq_true, Bool.not_true] at hs
+  have pinned (i : ℕ) (h : c.lp.at i = 0 ∧ i ∈ c.lp.pins ∧ (i, (0 : Rat)) ∈ c.given) : y i = 0 := by
+    rw [hy i h.2.1, solved, h.1]
+    simp
+  constructor
+  · have hf := hs.2
+    unfold factorAt fixedFactor
+    rcases hx : g.factor with _ | _ | e
+    · simp
+    · simp only [hx, Option.any_eq_true] at hf
+      obtain ⟨i, hi, hz⟩ := hf
+      simp [hi, pinned i (by simpa using hz)]
+    · have he : along c e = some 0 := by simpa [hx] using hf
+      simp [he]
+  · intro q hq hne
+    have hz : g.paramZero ≠ true := by simp [GOp.paramZero, hne]
+    have h := hs.1.resolve_left hz
+    simp only [hq, Option.all_some, Option.any_eq_true] at h
+    obtain ⟨i, hi, h0⟩ := h
+    simp [sigmaAt, hi, pinned i (by simpa using h0)]
 
 /-- No part of the conditioned data occurs in the program's draw or the reported rows. -/
 theorem separate (h : (inputCut c).separate p = true) {g : GOp} (hg : g ∈ (inputCut c).fixed) :
@@ -239,7 +282,7 @@ def extent (g : GOp) (t : Valued) (j : ℕ) : ℕ :=
 
 def ext (g : GOp) (j : ℕ) : ℕ := (termOf g).elim 1 (fun t => d.extent g t j)
 
-/-- At the solved point the fixed part has zero scale and factor exponents (`fixedOp`).
+/-- The fixed part has zero scale and factor exponents at every point respecting the pins.
     Literal leaves are read directly by `Valued.step`; only buffer contents and actual
     parameter starts are supplied. -/
 def leaf (g : GOp) (k : ℕ) (zs : List ℕ) : ℝ :=
@@ -253,6 +296,37 @@ def leaf (g : GOp) (k : ℕ) (zs : List ℕ) : ℝ :=
   | some .factor => 1
   | some .buffer => d.buffer g k zs
   | _ => 0
+
+/-- The factor on either side of the cut is the supplied multiplier times its LP power.
+    The fixed evaluator reads one exactly because both obligations were checked. -/
+theorem factor_leaf (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops)
+    {t : Valued} (ht : termOf g = some t) {k : ℕ} (hk : t.val k = .factor)
+    {b : Rat} (hb : Cert.rat (Protocol.str g.fields "factorBase" "_") = .ok b)
+    {y : ℕ → ℝ} (hy : ∀ i ∈ c.lp.pins, y i = solved c i)
+    (μ : Model) {n : ℕ} (W : TensorEngine.Programs.Idx (p.matrices μ) n → ℝ) (zs : List ℕ) :
+    (envOf (inputCut c).body p μ y W g t).leaf k zs = b * (n : ℝ) ^ factorAt c y g ∧
+    (g ∈ (inputCut c).fixed → d.leaf g k zs = b * (n : ℝ) ^ factorAt c y g) := by
+  have hb' : b = 1 := Except.ok.inj (hb.symm.trans (compile_factor hc hg).1)
+  have he : factorAt (inputCut c).body y g = factorAt c y g := rfl
+  refine ⟨by simp [envOf, hk, hb', he], fun hm => ?_⟩
+  simp [leaf, ht, hk, hb', (compile_stationary hc hm hy).1]
+
+/-- At every comparison point the original parameter value includes exactly the
+    same scale as the one supplied to the fixed evaluator. -/
+theorem param_leaf (hc : compile c = .ok p) {g : GOp} (hg : g ∈ (inputCut c).fixed)
+    {t : Valued} (ht : termOf g = some t) {k : ℕ} (hk : t.val k = .param)
+    {q : String} (hq : g.param = some q) {y : ℕ → ℝ} (hy : ∀ i ∈ c.lp.pins, y i = solved c i)
+    (n : ℕ) (zs : List ℕ) :
+    d.leaf g k zs = d.κ q * (n : ℝ) ^ sigmaAt c y q *
+      match Protocol.str g.fields "law" "-" with
+      | "zero" => 0
+      | "const" => 1
+      | _ => d.start q zs := by
+  simp only [leaf, ht, Option.map_some, hk, hq, Option.getD_some]
+  by_cases hz : Protocol.str g.fields "law" "-" = "zero"
+  · simp [hz]
+  rw [(compile_stationary hc hg hy).2 q hq hz]
+  split <;> simp_all
 
 def env (xs : Values) (g : GOp) : Env ℝ where
   ext := d.ext g
@@ -388,7 +462,8 @@ end Data
 end Inputs
 
 /-- Soundness of the entire network: the input DAG evaluates before the independent program;
-    the program retains exactly the original readers of each width row and its gauge at every point.
+    the program retains the original readers of each width row. The body's gauge is algebraic at
+    any point; the fixed inputs agree with the network at points respecting its initial pins.
     `WidthSound` quantifies over all fixed nonzero boundary values, in particular the evaluated ones. -/
 structure CompileSound (c : Cert) (p : Prog) : Prop where
   unique : ((inputCut c).fixed.map (·.out)).Nodup

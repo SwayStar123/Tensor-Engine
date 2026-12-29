@@ -1425,7 +1425,7 @@ theorem passes_sound {c : Cert} {p : Prog} (hwf : p.wf = true) (hnd : (c.ops.map
 
 /-- The term compiler is sound at the fixed input cut and on both width passes. -/
 theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
-  obtain ⟨hwf, hn, hsh, _, _, _, hsep, _, _, _, _, hD, hp, hr, hk⟩ := compile_spec hc
+  obtain ⟨hwf, hn, hsh, _, _, _, hsep, _, _, _, _, _, _, hD, hp, hr, hk⟩ := compile_spec hc
   have hs := Inputs.body_sublist c
   refine ⟨hn.sublist ((Inputs.fixed_sublist c).map _), Inputs.closed c hn,
     fun _ => Inputs.separate hsep, fun d _ => d.eval hn,
@@ -1436,7 +1436,8 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
 /-- Original independent tables, in the conditional program. At the normalized model the passes
     run for every tape draw, hence in particular the representative `pack`; there the actual
     parameter entries are the supplied table entries at the original scale, not surrogate columns.
-    Unproduced ports supply the same raw coordinates to both parts of the graph. -/
+    `Aligned` trusts the common layouts and raw coordinates. The body equations are algebraic
+    with data fixed; `Inputs.compile_stationary` justifies that condition at points respecting the pins. -/
 theorem compile_realized {c : Cert} {p : Prog} (hc : compile c = .ok p)
     (d : Inputs.Data) (μ : Model) (hl : d.Live c p) (ha : d.Aligned c p μ hl) :
     let a := (inputCut c).body

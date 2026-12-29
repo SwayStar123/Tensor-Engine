@@ -177,11 +177,25 @@ theorem pack_eq (a : Sample c p μ n) :
     simp only [Completion.complete, LinearMap.coe_mk, AddHom.coe_mk, hr]
     rfl
 
+def tableLaw (n : ℕ) : Measure (Sample c p μ n) :=
+  Measure.pi fun i => stdG (Fin (direction (n := n) c p μ i).dim)
+
+def draw (n : ℕ) (a : Sample c p μ n) : Idx (p.matrices μ) n → ℝ :=
+  pack c p (sampled c p μ a) (aux c p μ a)
+
+theorem measurable_draw (n : ℕ) : Measurable (draw c p μ n) := by
+  unfold draw
+  simp_rw [pack_eq]
+  exact (LinearMap.continuous_of_finiteDimensional _).measurable.comp
+    (show Measurable (fun a : Sample c p μ n => fun i => (direction c p μ i).score (a i)) by
+      unfold Feature.score
+      fun_prop)
+
 /-- Joint law of the *whole* packed tape under the original independent tables and
     auxiliary entries. Thus the same `matsLaw` drives all the limit and gauge observables. -/
-theorem pack_law (hn : 0 < n) :
-    (Measure.pi fun i => stdG (Fin (direction (n := n) c p μ i).dim)).map
-      (fun a => pack c p (sampled c p μ a) (aux c p μ a)) = matsLaw (p.matrices μ) n := by
+theorem pack_law (n : ℕ) :
+    (tableLaw c p μ n).map (draw c p μ n) = matsLaw (p.matrices μ) n := by
+  unfold tableLaw draw
   simp_rw [pack_eq]
   change Measure.map ((⇑(Completion.complete (active c p))) ∘
     (fun a : Sample c p μ n => fun i => (direction c p μ i).score (a i))) _ = _
@@ -189,7 +203,7 @@ theorem pack_law (hn : 0 < n) :
     unfold Feature.score
     fun_prop
   rw [← Measure.map_map (LinearMap.continuous_of_finiteDimensional _).measurable hm, Feature.joint,
-    Completion.law _ hn]
+    Completion.law _ n]
 
 /-- The table is used to interpret the network, never read by the tape itself. -/
 private theorem eval_table (T : String → ℕ → ℕ → ℝ) :
@@ -197,7 +211,7 @@ private theorem eval_table (T : String → ℕ → ℕ → ℝ) :
   funext u m r e
   induction e generalizing u r <;> simp only [Term.eval, *]
 
-private theorem val_table (T : String → ℕ → ℕ → ℝ) (W : Idx (p.matrices μ) n → ℝ) :
+theorem val_table (T : String → ℕ → ℕ → ℝ) (W : Idx (p.matrices μ) n → ℝ) :
     p.val p.zeroVec {μ with table := T} W = p.val p.zeroVec μ W := by
   have hd : p.denote p.zeroVec {μ with table := T} = p.denote p.zeroVec μ := by
     simp only [Prog.denote, Tape.denote, eval_table]
@@ -212,29 +226,19 @@ private theorem val_table (T : String → ℕ → ℕ → ℝ) (W : Idx (p.matri
 
 /-- Every measurable observation of the forward and gradient rows of the actual
     tables has its fixed-model law, jointly, at any fixed gauge. -/
-theorem rows_law (hn : 0 < n) (y : ℕ → ℝ) {β : Type} [MeasurableSpace β]
+theorem rows_law (n : ℕ) (y : ℕ → ℝ) {β : Type} [MeasurableSpace β]
     (F : (String → Bool → Fin n → ℝ) → β)
     (hm : Measurable (fun W => F (p.val p.zeroVec (modelAt c p (model c p μ) y n) W))) :
     (Measure.pi fun i => stdG (Fin (direction (n := n) c p μ i).dim)).map
       (fun a => F (p.val p.zeroVec (modelAt c p (model c p (sampled c p μ a)) y n)
         (pack c p (sampled c p μ a) (aux c p μ a)))) =
     (matsLaw (p.matrices μ) n).map (fun W => F (p.val p.zeroVec (modelAt c p (model c p μ) y n) W)) := by
-  let draw : Sample c p μ n → Idx (p.matrices μ) n → ℝ := fun a => pack c p (sampled c p μ a) (aux c p μ a)
-  have hd : Measurable draw := by
-    unfold draw
-    simp_rw [pack_eq]
-    exact (LinearMap.continuous_of_finiteDimensional _).measurable.comp
-      (show Measurable (fun a : Sample c p μ n => fun i => (direction c p μ i).score (a i)) by
-        unfold Feature.score
-        fun_prop)
-  have hp := pack_law c p μ hn
-  change Measure.map draw _ = _ at hp
-  rw [← hp]
-  erw [Measure.map_map hm hd]
+  rw [← pack_law c p μ n]
+  erw [Measure.map_map hm (measurable_draw c p μ n)]
   congr 1
   funext a
   exact congrArg F (val_table p (modelAt c p (model c p μ) y n)
-    (model c p (sampled c p μ a)).table (draw a))
+    (model c p (sampled c p μ a)).table (draw c p μ n a))
 
 variable {c p μ}
 

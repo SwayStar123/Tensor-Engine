@@ -751,11 +751,8 @@ def gaugeForm (c : Cert) : String → Option Solver.Form :=
 /-- Bucket the two first-match searches once per certificate. -/
 def indexedGaugeTable (c : Cert) : Prepared (String → Option Solver.Form) :=
   ⟨let n := c.ops.length
-   let m := c.vars.size
    let ops := buckets (fun g : GOp => g.param.getD "") n c.ops
-   let vars := buckets (fun v : (String × String) × Nat => v.1.2) m c.vars.toList.zipIdx
-   gaugeFrom (fun q => (ops[bucket n q]?.getD []).find? (·.param == some q))
-     fun k t => ((vars[bucket m t]?.getD []).find? fun v => v.1.1 == k && v.1.2 == t).map Prod.snd⟩
+   gaugeFrom (fun q => (ops[bucket n q]?.getD []).find? (·.param == some q)) (indexedVariables c).read⟩
 
 @[macro_inline] def indexedGauge (c : Cert) : String → Option Solver.Form :=
   (indexedGaugeTable c).read

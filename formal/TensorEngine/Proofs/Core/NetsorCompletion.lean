@@ -79,7 +79,7 @@ private theorem gram (hn : 0 < n) (j l : Fin n) (active : Bool) :
   ring
 
 /-- All entries are jointly standard, including the untouched matrices. -/
-theorem law (hn : 0 < n) :
+theorem law (n : ℕ) :
     (stdG (Draw M n)).map (complete use) = matsLaw M n := by
   rw [← stdG_idx]
   apply map_linear_orthonormal
@@ -91,7 +91,7 @@ theorem law (hn : 0 < n) :
       · subst b
         by_cases hi : i = a
         · subst a
-          simpa using gram hn j l (use m)
+          simpa using gram (Nat.zero_lt_of_lt j.isLt) j l (use m)
         · simp [hi]
       · simp [hm]
     · intro a' _ ha'

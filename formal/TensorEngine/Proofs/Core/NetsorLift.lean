@@ -121,22 +121,12 @@ theorem Prog.multiplicities_eq (p : Prog) (q : ℕ) :
 
 theorem indexedGauge_eq (c : Cert) : indexedGauge c = gaugeForm c := by
   unfold indexedGauge indexedGaugeTable gaugeForm
-  simp only [buckets_get, Option.getD_some, List.find?_filter]
+  simp only [indexedVariables_eq, buckets_get, Option.getD_some, List.find?_filter]
   congr 1
-  · funext q
-    congr 1
-    funext g
-    by_cases h : g.param = some q <;> simp [h]
-  · funext k t
-    rw [varOf]
-    have he : ∀ (v : Array (String × String)) (p : String × String → Bool), v.findIdx? p = v.toList.findIdx? p := by
-      intro v p
-      rw [← List.findIdx?_toArray, Array.toArray_toList]
-    rw [he, List.findIdx?_eq_fst_find?_zipIdx]
-    congr 2
-    funext v
-    rcases v with ⟨⟨a, b⟩, i⟩
-    by_cases hb : b = t <;> by_cases ha : a = k <;> simp [hb, ha]
+  funext q
+  congr 1
+  funext g
+  by_cases h : g.param = some q <;> simp [h]
 
 theorem weighted_eval (m : ℕ) (g : Option Form) (y : ℕ → ℝ) :
     evalR ((weighted m g).getD []) y = (m : ℝ) * evalR (g.getD []) y := by
@@ -179,7 +169,8 @@ theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) :
 /-! ### The lift across the feasible set -/
 
 /-- Base constant `q`'s factor at the LP point `y` and width `n` (from 1 on), `n` to the change of its gauge form
-    (`gaugeOf`) from `x*`: the program at x* with these factors is the engine's network at `y` (`compile_sound`). -/
+    (`gaugeOf`) from `x*`: the body at x* with these factors is the body at `y`. The inputs stay fixed for points
+    respecting the given pins (`Inputs.compile_stationary`). -/
 def gaugeGain (c : Cert) (p : Prog) (y : ℕ → ℝ) (n q : ℕ) : ℝ :=
   ((max n 1 : ℕ) : ℝ) ^ (evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c))
 

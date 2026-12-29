@@ -1547,6 +1547,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   draws, the normalized projections are jointly standard (`Feature.joint`); the pass model realizes the
   original table entries (`Projection.entry`), including literal-size lookups. Completing the projections
   with the orthogonal Gaussian coordinates gives the tape's full iid law (`Projection.pack_law`).
+  `limitOps_atInputs` gives positive limiting mean square of the marked original forward term at
+  the solved point. Layout alignment is trusted. The cut requires unit factor bases and given zero
+  pins for its variable exponents, so its values are fixed across pin-respecting LP comparisons.
   No training or width-row claim for the fixed subgraph.
 - [x] `Netsor.compile_width`: the term compiler's forward and VJP equations, and rate one for width labels,
   zero for every other label and count on the solve ray. This fixes growth, not base lengths: the equations

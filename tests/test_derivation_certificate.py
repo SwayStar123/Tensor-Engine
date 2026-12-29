@@ -25,6 +25,7 @@ from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS
+from tests.lean_runner import requires_lean
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO, checked
 
@@ -783,18 +784,30 @@ def _relu_sgd():
     return e
 
 
-@needs_core
-@pytest.mark.parametrize("encoding,extent,preprocess", [(ONE_HOT, 7, False), (DENSE, None, False), (ONE_HOT, None, True)])
-def test_a_fixed_input_projects_to_a_column_before_the_first_square_row(encoding, extent, preprocess):
-    """Traced lookup (literal extent), dense data, and an independent fixed network all feed the same square row."""
-    g = Graph()
+def _input_chain(*, encoding=DENSE, extent=2, preprocess=False, seq=Mono(), before=None, after=None):
+    g = Graph(seq=seq)
     n = g.dim("n", width=1)
     x = g.input("source", g.dim("id", base_size=extent), encoding=encoding)
     if preprocess:
-        x = g.act(g.linear(x, g.dim("hidden"), "U"), "tanh")
-    h = g.linear(g.bias(g.linear(x, n, "Z"), "b"), n, "H")
-    g.loss(g.linear(h, g.dim("out"), "R"), CROSS_ENTROPY)
-    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+        x = g.act(g.bias(g.linear(x, g.dim("hidden"), "U"), "b0"), "tanh")
+    if before is not None:
+        factor, base = before
+        x = g.act(g.scale(x, factor, name="S", base_factor=base), "relu", name="nonlin")
+    z = g.linear(x, n, "Z")
+    if after is not None:
+        z = g.scale(z, Mono(), name="S", base_factor=after)
+    h = g.linear(g.bias(z, "b"), n, "H")
+    g.loss(g.linear(h, g.dim("out", base_size=2), "R"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("encoding,extent,preprocess", [(ONE_HOT, 7, False), (DENSE, None, False), (ONE_HOT, None, True)])
+def test_a_fixed_input_projects_to_a_column_before_the_first_square_row(encoding, extent, preprocess):
+    """Traced lookup, dense data and a pinned fixed network (including a zero bias) feed the same square row."""
+    g = _input_chain(encoding=encoding, extent=extent, preprocess=preprocess)
+    init = {"U": Mono()} if preprocess else {}
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM, init=init))
     report, = certificate.check([e])
     assert d.scales["H"].sigma.get("width") == Fraction(-1, 2)
     assert report.limit["forward"] == (("H",), None, "")
@@ -812,9 +825,97 @@ def test_a_fixed_input_projects_to_a_column_before_the_first_square_row(encoding
     assert report.verdicts[target] == "certified"
     assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
     with mock.patch.object(core, "available", lambda: False):
-        _, (unavailable,) = certificate.emit(lambda: derive_for(g, ADAM))
+        _, (unavailable,) = certificate.emit(lambda: derive_for(g, ADAM, init=init))
         off, = certificate.check([unavailable])
     assert not off.limit and off.verdicts[target] == certificate.UNAVAILABLE
+
+
+@needs_core
+@pytest.mark.parametrize("free", ["U", "S"])
+def test_the_cut_requires_a_given_pin_not_just_a_zero_at_the_optimum(free):
+    g = _input_chain(preprocess=True) if free == "U" else _input_chain(before=(None, 1.))
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    exponent = d.scales["U"].sigma if free == "U" else d.factors["S"]
+    assert exponent.get("width") == 0
+    report, = certificate.check([e])
+    _limit_refusal(report, f"{free}: a fixed feature needs given zero pins")
+    assert all(assumptions.GAUSSIAN_INIT_DRAWS.name not in premises for _, premises in report.reads.values())
+
+
+@needs_core
+@pytest.mark.parametrize("project", [False, True])
+def test_the_input_boundary_rejects_an_implicit_position_growing_with_width(project):
+    g = _input_chain(seq=Mono.of(seq=1) if project else Mono.of(width=1), preprocess=project)
+    if project:
+        g = g.along({"width": Fraction(1), "seq": Fraction(1)})
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, init={"U": Mono()} if project else {}))
+    assert ("axis t" if project else "axis width") in e.text.splitlines()
+    report, = certificate.check([e])
+    _limit_refusal(report, "sequence grows")
+
+
+@needs_core
+def test_cutting_a_feature_does_not_hide_a_forward_reference():
+    _, (e,) = certificate.emit(lambda: derive_for(_input_chain(preprocess=True), ADAM, init={"U": Mono()}))
+    changed = e.text.replace(" in=source ", " in=Z ")
+    assert changed != e.text
+    assert "compiles false: U: reads a later op" in core.ask("witness\n" + changed).splitlines()
+
+
+@needs_core
+def test_cutting_a_feature_does_not_hide_a_shared_draw():
+    g = Graph()
+    n, fixed = g.dim("n", width=1), g.dim("d", base_size=3)
+    x = g.bias(g.input("source", fixed, encoding=DENSE), "earlier", param_name="b0", zero_init=False)
+    h = g.linear(g.bias(g.linear(x, n, "Z"), "b"), n, "H")
+    g.loss(g.bias(g.linear(h, fixed, "R"), "later", param_name="b0", zero_init=False), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, init={"b0": Mono()}))
+    report, = certificate.check([e])
+    _limit_refusal(report, "a parameter read by two ops")
+
+
+@needs_core
+@requires_lean
+def test_the_compiled_input_column_and_square_instruction_match_torch_execution():
+    """Compare real certificate execution at a non-unit input norm; guard both sides of the cut."""
+    import torch
+
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.lean_runner import check, decode, failure, floats, run_lean_file
+
+    raw = torch.tensor([[[2., 3., -1.]]], dtype=torch.float64)
+    shape = Shape({"id": raw.shape[-1], "n": 4, "out": 2}, {"width": 1.0}, {})
+
+    def execute(**kw):
+        g = _input_chain(extent=raw.shape[-1], **kw)
+        d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(151)
+            m = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+            _, vals = m(None, inputs={"source": raw}, record=True)
+        return e, m, vals
+
+    e, m, vals = execute(before=(Mono(), 1.))
+    report, = certificate.check([e])
+    assert report.limit["forward"] == (("H",), None, "")
+    z = m.params[m.key("Z", 0)] * m.multiplier("Z")
+    w = m.params[m.key("H", 0)] * m.multiplier("H")
+    # Supply the effective Z table and undo the tape's 1/√n scaling for the square draw.
+    n, d = z.shape
+    bits = ["H", str(d), str(n), *floats(raw), *floats(z), *floats(n**0.5 * w), "source"]
+    proc = run_lean_file("../tools/netsor_inputs.lean", " ".join(bits) + "\n" + e.text)
+    assert proc.returncode == 0 and not proc.stdout.startswith("error:"), failure(proc)
+    check([decode(proc.stdout)], [torch.cat([vals[name][0].flatten() for name in ("nonlin", "Z", "H")])],
+          "conditioned input and forward row")
+    neg, _, switched = execute(before=(Mono(), -1.))
+    zero, _, killed = execute(after=0.)
+    assert e.bound_digest != neg.bound_digest
+    assert not torch.equal(vals["Z"][0], switched["Z"][0])
+    assert torch.count_nonzero(killed["H"][0]) == 0
+    for bad in (neg, zero):
+        refused, = certificate.check([bad])
+        _limit_refusal(refused, "S: the program requires a unit factor base")
 
 
 @needs_core
@@ -843,10 +944,10 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
-def _refused_size(report, size):
+def _limit_refusal(report, reason):
     for direction in ("forward", "backward", "gradient"):
         marked, bound, why = report.limit[direction]
-        assert not marked and bound is None and size in why, report.limit
+        assert not marked and bound is None and reason in why, report.limit
 
 
 @needs_core
@@ -864,7 +965,7 @@ def test_width_limit_requires_the_traced_position_count(scale):
             g.counts.position_extents[("tokens", 2)] = (4, -scale)
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check(emitted)
-    _refused_size(report, "position x[1]" if scale is None else "tokens[1]")
+    _limit_refusal(report, "position x[1]" if scale is None else "tokens[1]")
     assert ("unknown" if scale is None else "grows") in report.limit["forward"][2]
 
 
@@ -876,7 +977,7 @@ def test_width_limit_checks_counts_after_renaming_a_mixed_ray(other):
     _, (e,) = certificate.emit(lambda: derive_for(g.along({"width": 1, other: 1}), ADAM))
     assert "axis t" in e.text.splitlines()
     report, = certificate.check([e])
-    _refused_size(report, "sequence" if other == "seq" else "batch")
+    _limit_refusal(report, "sequence" if other == "seq" else "batch")
 
 
 @needs_core
@@ -889,7 +990,7 @@ def test_width_limit_needs_the_actual_loop_count_even_on_a_joint_solve():
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
                for e, r in zip(emitted, certificate.check(emitted), strict=True)}
-    _refused_size(reports["axis ray layers:1,width:1"], "stack loop")
+    _limit_refusal(reports["axis ray layers:1,width:1"], "stack loop")
     assert "grows" in reports["axis layers"].limit["forward"][2]
     assert "repeated block" in reports["axis width"].limit["forward"][2]
 
@@ -904,7 +1005,7 @@ def test_width_limit_needs_a_size_for_each_label_including_positions():
     # Leave the feature sizes in place but remove the position label's count.
     lines = [re.sub(r"( vd=[^;]+;)[^;]+;", r"\1_;", line) if " out=W_h1 " in line else line for line in lines]
     unknown, = certificate.check([certificate.rebound(e, lines)])
-    _refused_size(unknown, "W_h1: position")
+    _limit_refusal(unknown, "W_h1: position")
     assert "unknown" in unknown.limit["forward"][2]
     assert _verdict(unknown, "sigma[W_h1]") == "certified"
     assert assumptions.GAUSSIAN_INIT_DRAWS.name not in unknown.reads[Var("sigma", "W_h1")][1]
@@ -1038,7 +1139,7 @@ def test_a_second_growing_feature_after_a_norm_is_not_the_program_width(kind):
     """The width reduction is allowed; the later non-square layer needs a second growing feature."""
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
     report, = certificate.check([e])
-    _refused_size(report, "W_up: feature ff")
+    _limit_refusal(report, "W_up: feature ff")
     assert "grows at rate 1" in report.limit["forward"][2]
 
 

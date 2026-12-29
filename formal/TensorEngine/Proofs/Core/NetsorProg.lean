@@ -350,8 +350,8 @@ theorem Prog.checkShape_ok {p : Prog} {c : Cert} {u : Unit} (h : p.checkShape c 
 theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ (∃ x, lossLaw c = .ok x) ∧
       (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ (inputCut c).separate p = true ∧
-      widthOnly c ((widthDim c).getD "") = none ∧
-      ∃ D f bw, widthDim (inputCut c).body = some D ∧
+      widthOnly c ((widthDim c).getD "") = none ∧ (∀ g ∈ c.ops, representedFactor g = true) ∧
+      (inputCut c).free = none ∧ ∃ D f bw, widthDim (inputCut c).body = some D ∧
       passes (Entries.lookup p) (inputCut c).body D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc
@@ -373,7 +373,16 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   simp only [hl] at hc
   cases ho : lateRead c
   case some out => simp [ho, throw, throwThe, MonadExceptOf.throw] at hc
-  simp only [ho, Intern.verify_eq, Intern.contains_eq] at hc
+  cases hb : c.ops.find? (!representedFactor ·)
+  case some g => simp [ho, hb, throw, throwThe, MonadExceptOf.throw] at hc
+  have hbase : ∀ g ∈ c.ops, representedFactor g = true := by
+    intro g hg
+    simpa using List.find?_eq_none.mp hb g hg
+  cases hpin : (inputCut c).free
+  case some g =>
+    simp only [ho, hb, hpin] at hc
+    repeat first | contradiction | split at hc
+  simp only [ho, hb, hpin, Intern.verify_eq, Intern.contains_eq] at hc
   split at hc <;> try contradiction
   rename_i D hD
   split at hc <;> try contradiction
@@ -388,7 +397,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   rename_i hcs
   cases hc
   obtain ⟨hsd, hst⟩ := Prog.checkShape_ok hcs
-  refine ⟨by simpa using hwf, hnd, rfl, ⟨x, rfl⟩, hsd, hst, by simpa using hsep, rfl, D, ?_⟩
+  refine ⟨by simpa using hwf, hnd, rfl, ⟨x, rfl⟩, hsd, hst, by simpa using hsep, rfl, hbase, rfl, D, ?_⟩
   unfold checks at hck
   split at hck
   · rename_i f bw hp

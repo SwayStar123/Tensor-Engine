@@ -7,7 +7,8 @@
    keeps carries none. The passes run twice: once adding the program's entries as they are met (`Entries.build`), then
    reading them from the built program alone (`Entries.lookup`), which the proofs read; the program's shape checks
    (`Prog.shaped`, `Prog.steps`) follow. Trusted op fields besides the term: `law` (a parameter's start: `zero`,
-   `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `vd` (each term label's size), and `lossLaw`,
+   `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `factorBase` and `factorNorm` (the additional
+   scalar and the number of normalizing dimensions), `vd` (each term label's size), and `lossLaw`,
    `lossDim` (`lossLaw`). Proofs: `Proofs/Core/NetsorProg.lean`, `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
 import TensorEngine.Core.NetsorIntern
 
@@ -264,6 +265,10 @@ structure Ctx where
   ax : Nat → Option Ax
   src : Thunk (Option String)
   ports : {a : Array String // a = g.ins.toArray}
+
+/-- The two passes and the projection replay share the same ports, roles and lazy source lookup. -/
+abbrev ctxOf (c : Cert) (g : GOp) (t : Valued) (D : String) (src : GOp → Option String := source c) : Ctx :=
+  ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => src g, ⟨g.ins.toArray, rfl⟩⟩
 
 def Ctx.read (C : Ctx) (k : Nat) := C.ports.val[k]?
 
@@ -625,7 +630,7 @@ def fwdBy (c : Cert) (D : String) (src : GOp → Option String) (f : Fwd) : GOp 
     if !localReductions t then throw s!"{g.out}: a width program cannot reduce over positions or examples"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
       throw s!"{g.out}: a free factor its base constant cannot carry off x*"
-    let C : Ctx := ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => src g, ⟨g.ins.toArray, rfl⟩⟩
+    let C := ctxOf c g t D src
     let cs ← C.nodes E f.fw
     if (cs.any fun cl => match cl with | .sel _ => true | _ => false) &&
         (t.labelsOf t.term.root).any (C.ax · == some .fixed) then
@@ -666,7 +671,7 @@ def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : List (String �
 def bwdOp (c : Cert) (D : String) (f : Fwd) (bw : List (String × Expr)) (g : GOp) : m (List (String × Expr)) := do
   let some cs := List.lookup g.out f.cls | return bw
   let some t := termOf g | return bw
-  let C : Ctx := ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => source c g, ⟨g.ins.toArray, rfl⟩⟩
+  let C := ctxOf c g t D
   let dy ← if f.readout.any (·.2.1 == g.out) then pure (Cot.ro (-readoutGauge))
     else match List.lookup g.out bw, cs.getD t.term.root default with
       | some d, .row w _ _ => pure (Cot.row w d 0)
@@ -709,7 +714,7 @@ def Ctx.projection (C : Ctx) (p : Prog) (cs : Array Cls) (k : Nat) : Bool :=
 def projected (c : Cert) (p : Prog) (g : GOp) : Bool :=
   let D := (widthDim c).getD ""
   (termOf g).any fun t =>
-    let C : Ctx := ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => source c g, ⟨g.ins.toArray, rfl⟩⟩
+    let C := ctxOf c g t D
     (passes (Entries.lookup p) c D).toOption.any fun (f, _) =>
       (f.cls.lookup g.out).any fun cs => (List.range t.term.nodes.size).any (C.projection p cs)
 
@@ -999,11 +1004,81 @@ def Prog.checkShape (p : Prog) (c : Cert)
   if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
   if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
 
+/-- The first variable at a (kind, owner) key. Bucketing by owner keeps the certificate's
+    order even for repeated keys. The cut and the gauge table share this index. -/
+def indexedVariables (c : Cert) : Prepared (String → String → Option Nat) :=
+  let n := c.vars.size
+  let vs := buckets (fun v : (String × String) × Nat => v.1.2) n c.vars.toList.zipIdx
+  ⟨fun k t => ((vs[bucket n t]?.getD []).find? fun v => v.1.1 == k && v.1.2 == t).map Prod.snd⟩
+
+theorem indexedVariables_eq (c : Cert) : (indexedVariables c).read = varOf c := by
+  funext k t
+  simp only [indexedVariables, buckets_get, Option.getD_some, List.find?_filter, varOf]
+  have he : ∀ (v : Array (String × String)) (p : String × String → Bool), v.findIdx? p = v.toList.findIdx? p := by
+    intro v p
+    rw [← List.findIdx?_toArray, Array.toArray_toList]
+  rw [he, List.findIdx?_eq_fst_find?_zipIdx]
+  congr 2
+  funext v
+  rcases v with ⟨⟨a, b⟩, i⟩
+  by_cases hb : b = t <;> by_cases ha : a = k <;> simp [hb, ha]
+
+/-- Initial-scale reads, shared across every node of the fixed subgraph. -/
+structure CutScales where
+  index : String → String → Option Nat
+  value : Nat → Rat
+  pinned : Nat → Bool
+
+def CutScales.ofCert (c : Cert) : CutScales :=
+  ⟨varOf c, c.lp.at, fun i => c.lp.pins.contains i && c.given.contains (i, 0)⟩
+
+/-- Store the sparse set by full key; a bucket collision never establishes membership. -/
+def indexedSet (xs : List Nat) : Prepared (Nat → Bool) :=
+  let n := xs.length
+  let table := buckets toString n xs
+  ⟨fun i => (table[bucket n (toString i)]?.getD []).contains i⟩
+
+theorem indexedSet_eq (xs : List Nat) : (indexedSet xs).read = xs.contains := by
+  funext i
+  apply Bool.eq_iff_iff.mpr
+  simp [indexedSet, buckets_get]
+
+def CutScales.indexed (c : Cert) : CutScales :=
+  let point := c.lp.point.toArray
+  let pins := (indexedSet c.lp.pins).read
+  let given := (indexedSet ((c.given.filter (·.2 == 0)).map Prod.fst)).read
+  ⟨(indexedVariables c).read, fun i => point[i]?.getD 0, fun i => pins i && given i⟩
+
+/-- Replace all traversals of the variable, point and pin lists in the cut by one preparation. -/
+@[csimp] theorem CutScales.ofCert_eq_indexed : ofCert = indexed := by
+  funext c
+  simp only [ofCert, indexed, indexedVariables_eq, indexedSet_eq, List.getElem?_toArray]
+  congr 1
+  funext i
+  apply Bool.eq_iff_iff.mpr
+  simp [List.mem_map]
+
+/-- The init exponent of a used draw (zero starts read no sigma), and any multiplier
+    exponent, must vanish. For comparisons off the solved point also require given pins. -/
+def CutScales.stationary (s : CutScales) (c : Cert) (g : GOp) (hold : Bool) : Bool :=
+  let fixed := fun k t => (s.index k t).any fun i => s.value i == 0 && (!hold || s.pinned i)
+  (g.paramZero || g.param.all (fixed "sigma")) &&
+    match g.factor with
+    | none => true
+    | some (some e) => along c e == some 0
+    | some none => fixed "alpha" g.out
+
+/-- The width and fixed evaluators both interpret a factor leaf as a pure power.
+    A shape-normalized free factor has an additional unrepresented base value. -/
+def representedFactor (g : GOp) : Bool :=
+  (Cert.rat (Protocol.str g.fields "factorBase" "_")).toOption == some 1 &&
+    (g.factor != some none || Protocol.str g.fields "factorNorm" "_" == "0")
+
 /-- Local condition for conditioning on an op. Check *all* intermediate labels, not just the output:
     a contraction over width can have a fixed-size result. The op must also be closed over earlier features. -/
-def fixedOp (c : Cert) (D : String) (g : GOp) : Bool :=
+def fixedOp (c : Cert) (D : String) (s : CutScales) (g : GOp) : Bool :=
   !g.loss && !g.zero && g.stream.isNone && !g.mapped && !g.split && !g.unit && g.sends.all id &&
-  (factor c g).toOption == some 0 && g.param.all (fun q => (sigma c g q).toOption == some 0) &&
+  s.stationary c g false &&
   (termOf g).any fun t =>
     let ax := axOf c g D t
     let ports := g.ins.toArray
@@ -1015,24 +1090,27 @@ def fixedOp (c : Cert) (D : String) (g : GOp) : Bool :=
       | _, _ => true
 
 /-- Memoized data-only outputs. A produced input enters the set only after its own successful check. -/
-def featureStep (c : Cert) (D : String) (n : Nat) (internal : String → Bool)
+def featureStep (c : Cert) (D : String) (s : CutScales) (n : Nat) (internal : String → Bool)
     (seen : Array (List String)) (g : GOp) : Array (List String) :=
-  if g.ins.all (fun u => !internal u || (seen[bucket n u]?.getD []).contains u) && fixedOp c D g then
+  if g.ins.all (fun u => !internal u || (seen[bucket n u]?.getD []).contains u) && fixedOp c D s g then
     seen.modify (bucket n g.out) (g.out :: ·)
   else seen
 
 structure Cut where
   fixed : List GOp
   body : Cert
+  free : Option GOp
 
 /-- The two sides of the input boundary, in graph order. Only the body emits program rows. -/
 def inputCut (c : Cert) : Cut :=
   let n := c.ops.length
   let internal := members (c.ops.map (·.out))
   let D := (widthDim c).getD ""
-  let seen := c.ops.foldl (featureStep c D n internal) (Array.replicate (n + 1) [])
+  let s := CutScales.ofCert c
+  let seen := c.ops.foldl (featureStep c D s n internal) (Array.replicate (n + 1) [])
   let fixed := fun g : GOp => (seen[bucket n g.out]?.getD []).contains g.out
-  ⟨c.ops.filter fixed, {c with ops := c.ops.filter (!fixed ·)}⟩
+  let side := c.ops.filter fixed
+  ⟨side, {c with ops := c.ops.filter (!fixed ·)}, side.find? (!s.stationary c · true)⟩
 
 /-- The two sides share neither a parameter draw nor a row name. -/
 def Cut.separate (a : Cut) (p : Prog) : Bool :=
@@ -1060,12 +1138,16 @@ def compile (c : Cert) : Except Refusal Prog := do
   if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c
   if let some out := lateRead c then throw s!"{out}: reads a later op"
+  if let some g := c.ops.find? (!representedFactor ·) then
+    throw s!"{g.out}: the program requires a unit factor base"
   let cut := inputCut c
   let some D := widthDim cut.body | throw "no width label"
   let ((f, bw), d) ← (passes Entries.build cut.body D).run Draft.start
   let some (_, _, k, e) := f.readout | throw "no readout"
   let p := {d.prog with instrs := d.ins.toList, readout := e, scale := k, rows := termRows f bw}
   let names := p.rows.foldl (fun t r => Intern.classify t r.expr) (Intern.classify d.token e)
+  if let some g := cut.free then
+    throw s!"{g.out}: a fixed feature needs given zero pins for its init and multiplier exponents"
   if !cut.separate p then throw "a fixed input shares a program draw or row"
   if !Intern.verify cut.body D p names then throw "a program its own check does not read back"
   if !p.wf then throw "an ill-formed program"

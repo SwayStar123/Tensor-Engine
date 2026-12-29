@@ -277,11 +277,22 @@ def _count_line(graph):
     return " ".join(["counts", *map(_raw_mono, counts), str(len(extra)), *extra])
 
 
+def _factor_base(value) -> str:
+    """Exact scalar supplied to GraphModel.factor, or the unknown wire value."""
+    if type(value) not in (int, float, Fraction):
+        return "_"
+    try:
+        return str(Fraction(value))
+    except (ValueError, OverflowError):
+        return "_"
+
+
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
                 zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `counts`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
-    op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
+    op's valued term, `factorBase` its scalar, `factorNorm` the number of labels normalizing its free factor,
+    and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
     its rank in `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each
     LP variable's kind and owner."""
     lines = []
@@ -293,9 +304,12 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
+        defn = term_for(primitives.of(op), op)
         reads = rules.operands(op)[len(op.inputs):]
         head = {"reads": ";".join(token(t.name) for t in reads) or "-",
-                "factor": factor, "budget": enc(solve._own_budget(op, maps)),
+                "factor": factor, "factorBase": _factor_base(op.attrs.get("base_factor", 1.0)),
+                "factorNorm": str(len(defn.normalise)) if defn is not None else "_",
+                "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
@@ -303,7 +317,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "loss": "1" if op.output.name in losses else "0",
                 **(dict(ign="1" if op.output.name in ignored else "0",
                         cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
-                   if term_for(primitives.of(op), op) is not None else
+                   if defn is not None else
                    dict(sends=";".join("0" if stopped or op.output.name not in gradients else "1"
                                        for stopped in backward_cuts(op)[0]) or "-",
                         live="1" if op.output.name in live_uses else "0")),

@@ -772,9 +772,9 @@ GAUSSIAN_INIT_DRAWS = Stated(
     "Every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
     "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
     "matrix, each input projection and any drawn bias; a zero-law bias reads as identically zero. Condition on "
-    "the data and any fixed-size features, independent of these draws. Each projected feature must have a fixed "
-    "nonzero norm (one for a lookup), absorbed into the layer's base constant and held fixed for gauge comparisons. "
-    "This need not hold for a vanishing feature or a feature that changes with width. The "
+    "the data and fixed features, independent of these draws. The guarantee is per example, on the event that "
+    "each projected feature is nonzero (a fixed ReLU can vanish with positive probability). Its width-independent "
+    "norm, one for a lookup, enters the layer's base constant. The "
     "certificate checker then reads through the master theorem the init forward rows and output gradients the "
     "program's class allows (`Netsor.limitOps`; an output gradient where its row tie holds, `gradNode_route_sound`).",
     whole=True,
