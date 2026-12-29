@@ -89,8 +89,6 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
-from collections.abc import Iterator
-from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from typing import NamedTuple
@@ -1553,9 +1551,13 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
             and any(f"TensorEngine.{t}" in one_sided_roots for t in c.theorems())]
 
 
-@contextmanager
-def build_dump(*, no_cache: bool = False) -> Iterator[str]:
-    """Build the dump's imports once and protect both passes from a concurrent --check clearing the build."""
+class DumpSource(NamedTuple):
+    formal: Path
+    text: str
+
+
+def build_dump(*, clean_tree: Path | None = None) -> DumpSource:
+    """Build the dump's local imports and all claim libraries once for both passes."""
     from filelock import FileLock
     from tools.lean_import_closure import imports
 
@@ -1563,17 +1565,24 @@ def build_dump(*, no_cache: bool = False) -> Iterator[str]:
     modules = {m for m in imports(source) if module_path(m).is_file()}
     libs = {c.library for c in CLAIMS.values()}
     cmd = [sys.executable, "tools/lean_cache.py", "build", *sorted(modules | libs)]
-    if no_cache:
+    root = ROOT
+    if clean_tree is not None:
+        # --no-cache clears the build, including executables other tests may still be using.
+        root = clean_tree
+        shutil.copytree(ROOT / "tools", root / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(FORMAL, root / "formal", ignore=shutil.ignore_patterns(".lake"))
+        if (packages := FORMAL / ".lake/packages").is_dir():
+            shutil.copytree(packages, root / "formal/.lake/packages", symlinks=True)
         cmd.append("--no-cache")
-    # Keep unrelated builds (including pytest collection) free to take build.lock during the walk.
-    with FileLock(FORMAL / ".lake" / "dump.lock"):
-        with FileLock(FORMAL / ".lake" / "build.lock"):
-            subprocess.run(cmd, cwd=ROOT, stdout=2, check=True)  # keep logs out of the report on stdout
-        extra = (m for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib))
-        yield "".join(f"import {m}\n" for m in extra) + source
+    formal = root / "formal"
+    with FileLock(formal / ".lake" / "build.lock"):
+        subprocess.run(cmd, cwd=root, stdout=2, check=True)  # keep logs out of the report on stdout
+    extra = (m for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib))
+    return DumpSource(formal, "".join(f"import {m}\n" for m in extra) + source)
 
 
-def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None, *, source: str) -> None:
+def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None, *,
+             source: DumpSource) -> None:
     """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
     if lake is None:
@@ -1582,7 +1591,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
              "demote": "" if total is None else "".join(f"{root} {group}\n"
                                                          for root, group in demoted_roots(total).items()),
-             "deps": source}
+             "deps": source.text}
     paths = {}
     try:
         for key, text in texts.items():
@@ -1596,7 +1605,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
                    TE_UPPER=" ".join(UPPER_PREDICATES), TE_LOWER=" ".join(LOWER_PREDICATES),
                    TE_ONE_SIDED_GROUP=ONE_SIDED, TE_EXACT=" ".join(EXACT_HEADS), TE_SIDES=" ".join(SIDE_MARKERS),
                    **({"TE_STATEMENTS_ONLY": "1"} if total is None else {}))
-        proc = subprocess.run([lake, "env", "lean", paths["deps"]], cwd=FORMAL, env=env,
+        proc = subprocess.run([lake, "env", "lean", paths["deps"]], cwd=source.formal, env=env,
                               capture_output=True, text=True, encoding="utf-8")
     finally:
         for path in paths.values():
@@ -2253,13 +2262,15 @@ def credit_text(total: dict[str, str]) -> str:
 
 def report(deps_file: Path | None = None, *, no_cache: bool = False) -> tuple[str, frozenset[str]]:
     if deps_file is not None:
+        if no_cache:
+            raise SystemExit("--check requires a fresh Lean dump, not --deps")
         return _report_from_dump(deps_file)
     with tempfile.TemporaryDirectory() as tmp:
         deps_file = Path(tmp) / "deps.txt"
-        with build_dump(no_cache=no_cache) as source:
-            run_lean(roots(frozenset()), deps_file, None, source=source)
-            found = total_claims(read_statements(deps_file))
-            run_lean(roots(found), deps_file, found, source=source)
+        source = build_dump(clean_tree=Path(tmp) if no_cache else None)
+        run_lean(roots(frozenset()), deps_file, None, source=source)
+        found = total_claims(read_statements(deps_file))
+        run_lean(roots(found), deps_file, found, source=source)
         return _report_from_dump(deps_file)
 
 
@@ -2933,8 +2944,6 @@ def main():
     parser.add_argument("--deps", type=Path, help="reuse a tools/lean_decl_deps.lean dump instead of running Lean")
     parser.add_argument("--update", action="store_true", help=f"with --credit-order: write it into {CHECKLIST.name}")
     args = parser.parse_args()
-    if args.check and args.deps is not None:
-        parser.error("--check requires a fresh Lean dump, not --deps")
     if args.credit:
         CREDIT.write_text(credit_text(credit.TOTAL), encoding="utf-8", newline="\n")
         print(f"wrote {CREDIT}")
