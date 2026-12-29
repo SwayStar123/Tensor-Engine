@@ -39,7 +39,8 @@ def _in_space(cert, point):
 # ----- every certified derivation --------------------------------------------------------------------
 
 # Expected lexicographic choices after regime-read scales are pinned.
-CHOICES = {"DeepTiedAdam": {"width": ["sigma[embed]"]}, "PrenormTanhHalfSgd": {"width": ["sigma[U]"]}}
+CHOICES = {"DeepTiedAdam": {"width": ["sigma[embed]"]}, "PrenormTanhHalfSgd": {"width": ["sigma[U]"]},
+           "AttentionScaledAdam": {axis: ["sigma[ln]", "sigma[W_v]"] for axis in ("seq", "width")}}
 
 
 def _gauge_cone_problems(analysis, point):
@@ -70,6 +71,34 @@ def test_every_certified_solve_classifies_each_pivot(name):
         assert [str(t.objective) for t in a.tradeoffs] == CHOICES.get(name, {}).get(axis, []), (name, axis)
         assert {str(v) for v in a.pivots} == ({str(g.pivot) for g in a.gauge} | {str(v) for v in a.rigid}
                                               | {str(t.objective) for t in a.tradeoffs})
+
+
+def test_an_uncapped_value_path_can_rescale_without_preserving_every_held_alternative():
+    """Both old directions rescale the tensors. The interior of a free multiplier has target min(F, 0):
+    F - D and -D are both tight at merge. Lowering V preserves the first but not the second. A certified
+    gauge must keep *every* held alternative, so these two pivots are trades on each unpinned axis."""
+    name = "AttentionScaledAdam"
+    d = certificates(name)[1]
+    checked = set()
+    for a in analyses(name):
+        axis = a.call.axis
+        if not isinstance(axis, str):
+            continue
+        for pivot in ("ln", "W_v"):
+            direction = {Var(kind, owner): F(sign) for kind in ("sigma", "mu")
+                         for owner, sign in ((pivot, -1), ("W_o", 1))}
+            if pivot == "ln":
+                if axis == "seq":
+                    direction.update({Var(kind, qk): F(1) for kind in ("sigma", "mu") for qk in ("W_q", "W_k")})
+                else:
+                    direction[Var("alpha", "scores")] = F(2)
+            assert not uq.symmetry_problems(d, a.call, direction)
+            moved = {v: a.call.solution[v] + step for v, step in direction.items()}
+            effects = uq.effects_at(d, a.call, moved)
+            assert effects["forward[merge]"] == effects["delta[merge]"] == -1
+            assert all(not (k.startswith("delta[") and v > 0) for k, v in effects.items())
+            checked.add((axis, pivot))
+    assert checked == {(axis, p) for axis in ("seq", "width") for p in ("ln", "W_v")}
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
