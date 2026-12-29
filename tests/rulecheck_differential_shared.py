@@ -3369,17 +3369,11 @@ def _bound_instruction(op):
     if primitive.rule_set.source is None:
         yield
         return
-    bound = primitive._rules(op)
-    assert bound is primitive.rule_set
-    original = term_rules.instantiate
-
-    def fixed(owner, out, declared, **kwargs):
-        if owner is op and out is None and declared is bound:
-            return bound
-        return original(owner, out, declared, **kwargs)
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(term_rules, "instantiate", fixed)
+    # Detached input fields: mutating graph-owned Attributes would invalidate the binding.
+    with pytest.MonkeyPatch.context() as patch, term_memo.scope():
+        patch.setitem(vars(op), "attrs", dict(op.attrs))
+        bound = primitive._rules(op)
+        assert bound is primitive.rule_set
         yield
 
 
