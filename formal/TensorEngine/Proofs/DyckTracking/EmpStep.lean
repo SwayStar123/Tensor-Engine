@@ -74,10 +74,10 @@ lemma Basis.column (hb : Basis x) (z : Row (Width x.i.val)) (i : Fin (width x.i 
   exact congrArg (· + _) (center_eq x i)
 
 lemma Basis.active (hb : Basis x) (z : Row (Width x.i.val)) (i : Fin (width x.i outC)) :
-    let j := Fin.castLE (le_outerWidth x.i.val.val outC) i
-    rows (push x z) j = append (rows x j)
-      (center x (rows x j) + sigma x * ((1 - restrictP x) *ᵥ trim (le_outerWidth _ _) z) i) := by
-  intro j
-  exact (rows_next x z j).trans (congrArg (append _) (hb.column z i))
+    rows (push x z) (Fin.castLE (le_outerWidth _ outC) i) =
+      append (rows x (Fin.castLE (le_outerWidth _ outC) i))
+        (center x (rows x (Fin.castLE (le_outerWidth _ outC) i)) +
+          sigma x * ((1 - restrictP x) *ᵥ trim (le_outerWidth _ _) z) i) :=
+  (rows_next x z _).trans (congrArg (append _) (hb.column z i))
 
 end TensorEngine.DyckTracking.Empirical

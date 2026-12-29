@@ -58,6 +58,13 @@ lemma dom_lp (x : Sample U K R k) (A : ℝ) (q : ℕ) (j : Fin (width x.i outC))
     rw [abs_mul, abs_of_nonneg (by positivity : 0 ≤ (1 + ‖z‖)^q)]⟩
   exact affine_snoc_test_memLp hf hp _ _ _ r
 
+lemma Basis.on_fiber (hb : Basis x) (hlev : ∀ j, restrictP x j j ≤ 1/2)
+    {f : Row (k+1) → ℝ} (hr : Reads U outC f) (z : Row (Width x.i.val)) (j : Fin (width x.i outC)) :
+    f (rows (push x z) (Fin.castLE (le_outerWidth _ outC) j)) =
+      f (argument x j ((projStd (restrictP x) *ᵥ trim (le_outerWidth _ _) z) j)) := by
+  erw [hb.active z j]
+  exact standardized_row j _ ((hlev j).trans_lt (by norm_num)) hr (center_reads x) (sigma x)
+
 lemma Basis.fiber (hb : Basis x) (hlev : ∀ j, restrictP x j j ≤ 1/2)
     {f : Row (k+1) → ℝ} (hr : Reads U outC f) (z : Row (Width x.i.val)) :
     emp (push x z) outC f - forecast x f =
@@ -65,18 +72,7 @@ lemma Basis.fiber (hb : Basis x) (hlev : ∀ j, restrictP x j j ≤ 1/2)
   unfold emp forecast deviation
   erw [winAvg_eq (le_outerWidth x.i.val.val outC), sum_sub_distrib, mul_sub]
   refine congrArg (· - _) (congrArg ((width x.i outC : ℝ)⁻¹ * ·) (sum_congr rfl fun j _ => ?_))
-  erw [hb.active z j]
-  unfold argument focus sd
-  beta_reduce
-  rw [(center_reads x).mask, projStd_row_scale ((hlev j).trans_lt (by norm_num)), mul_assoc]
-  apply hr
-  intro l
-  cases l using Fin.lastCases with
-  | last => simp [append]
-  | cast i =>
-    intro hi
-    change U.skeleton.outputClass i = outC at hi
-    simp [append, VarDim.Program.mask, hi]
+  exact hb.on_fiber hlev hr z j
 
 def discrepancy (x : Sample U K R k) (F : Row (k+1) → Jet p) (z : Row (Width x.i.val)) :=
   ⨆ y : {y : Param p // inside y}, |emp (push x z) outC (fun u => F u (base p) y) -
