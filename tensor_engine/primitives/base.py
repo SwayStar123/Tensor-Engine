@@ -886,7 +886,7 @@ class Primitive:
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
         from ..defn import premises
-        return premises.post_solve_premises(_out(self, op), self, op, d, readers)
+        return premises.post_solve_premises(self, op, d, readers)
 
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype.

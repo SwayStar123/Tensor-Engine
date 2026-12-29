@@ -808,7 +808,12 @@ def _live_transport(fault=None, expected=None):
     """Edit a receipt, the program or its producer after binding, without changing the matrix's source token."""
     from tensor_engine import core
     from tensor_engine.defn import fold, memo
-    op = _hyper(None if fault == "eps" else "identity table", same_extent=True).producer
+    if fault == "producer":
+        g = conformance_graph(near_identity=True, streams=2)
+        op = g.tensors["res"].producer
+    else:
+        gap = fault in ("eps", "null eps", "infinite eps", "short matrix")
+        op = _hyper(None if gap else "identity table", same_extent=True).producer
     state, matrix, _, _ = op.inputs
     port = op.attrs["mixing_port"]
     d = SimpleNamespace(forward={"logits": -op.attrs["depth"]})
@@ -831,6 +836,10 @@ def _live_transport(fault=None, expected=None):
             del op.attrs["mixing_port"]
         elif fault == "wrong matrix":
             matrix.dims = (port.axis, replace(port.axis, name="other"))
+        elif fault == "short matrix":
+            matrix.layout = ("batch", port.axis, port.axis)
+        elif fault == "unknown layout":
+            state.layout = None
         elif fault == "matrix layout":
             matrix.layout = ("batch", port.axis, ONE, port.axis)
         elif fault == "state layout":
@@ -845,6 +854,17 @@ def _live_transport(fault=None, expected=None):
             matrix.producer.inputs = ()
         elif fault == "eps":
             del matrix.producer.attrs["eps"]
+        elif fault in ("null eps", "infinite eps"):
+            matrix.producer.attrs["eps"] = None if fault == "null eps" else float("inf")
+        elif fault == "depth":
+            del op.attrs["depth"]
+        elif fault == "producer":
+            fold.transport(op)
+            g.tensors["W_res"].producer.inputs = (state,)
+        elif fault == "sensitivity":
+            op.attrs["mixing_bound"] = op.attrs["mixing_bound"][:-1]
+        elif fault == "unstated":
+            stack.enter_context(mock.patch.object(of(op), "own_stated", return_value=()))
         elif fault == "stale table":
             fold.transport(op)
             matrix.producer.attrs["table_value"][0][1] = 1.
@@ -917,12 +937,18 @@ PRIMITIVES = {
         lambda: conformance_graph(near_identity=True), lambda: conformance_graph(near_identity=True, streams=4),
         raises=ValueError),
     "tensor_engine.defn.fold:update": guards(_live_transport, (), [
-        (f, "no verified stream write") for f in ("wrong matrix", "stale port", "negative", "missing D", "eps")
+        (f, "no verified stream write") for f in
+        ("wrong matrix", "stale port", "negative", "missing D", "depth", "eps", "null eps", "infinite eps")
     ], DerivationError),
     "tensor_engine.defn.fold:_update": guards(_live_transport, (), [("role", "without a Fold")], DerivationError),
     "tensor_engine.defn.fold:_transport": guards(_live_transport, (), [
-        *((f, "copy axis") for f in ("wrong axis", "matrix layout", "state layout")), ("count", "Fold count"),
-        *((f, "product bound") for f in ("replaced D", "stale table", "flag", "premises", "defect"))
+        *((f, "copy axis") for f in ("wrong axis", "matrix layout", "state layout", "short matrix", "unknown layout")),
+        ("count", "Fold count"), *((f, "product bound") for f in ("replaced D", "stale table", "flag", "defect"))
+    ], DerivationError),
+    "tensor_engine.defn.fold:transport": guards(
+        _live_transport, (), [("unstated", "does not state its product premise")], DerivationError),
+    "tensor_engine.primitives.hyper_residual:HyperResidual.own_stated": guards(_live_transport, (), [
+        (f, "missing or stale mixing product premises") for f in ("premises", "sensitivity", "producer")
     ], DerivationError),
     "tensor_engine.defn.premises:post_solve_premises": guards(_live_transport, (), [
         ("unknown", "cannot decide near-identity mixing"), ("missing scale", "cannot decide near-identity mixing"),

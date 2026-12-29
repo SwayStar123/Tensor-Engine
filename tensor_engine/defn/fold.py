@@ -17,7 +17,7 @@ from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Fl
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
 from .alternating import EntryFloor
-from .memo import dependent, fact, term_for
+from .memo import dependent, fact, scope, term_for
 from .reads import valued
 
 CLAIMS = ("HYPER_DEVIATION_SUM",)
@@ -152,7 +152,6 @@ class BoundPort:
     state: object = field(repr=False, compare=False)
     axis: Dim
     evidence: EntryFloor | Summable = field(compare=False)
-    extra: tuple[Stated, ...] = field(repr=False)
 
 
 def _binding(op):
@@ -171,26 +170,26 @@ def _transport(op, out, w, source):
     matrix, = w.deferred
     n = source.dim
     state, mixing = op.inputs[w.state], op.inputs[matrix]
+    lead = term.leading(state)
     leaf, = (t for t in term.walk(out.stream) if isinstance(t, term.Input))
     if (w.state != op.stream_input or state.source is not port.state or port.axis != n or source not in leaf.labels
             or tuple(l.dim for l in leaf.labels if l.sort == term.FEATURE) != state.dims
             or any(i >= len(op.inputs) for i in w.coefficients + w.subjects)
             or mixing.dims != (n, n) or out.labels != out.step.labels
             or not any(l.extent == source and l.dim == n for l in out.labels)
-            or any(term.leading(t) == (term.UNPLACED,) for t in (state, mixing))):
+            or term.UNPLACED in lead or lead != term.leading(mixing)
+            or leaf.labels.index(source) != len(lead)
+            or tuple(l.sort for l in leaf.labels[:len(lead)]) != tuple(l.sort for l in lead)):
         raise DerivationError(f"{op.output.name}: mixed Fold ports do not bind the same stream and copy axis")
     start = Graph.stream_of(state)
     if (start.name != op.attrs.get("stream") or w.depth != of(start.producer).stream_depth(start.producer)
             or w.depth != op.attrs.get("depth")):
         raise DerivationError(f"{op.output.name}: mixed Fold count does not match the live stream")
     live = product(mixing, n, w.depth)
-    stated = op.attrs.get("mixing_bound")
     if (not isinstance(live, Product) or live.evidence != port.evidence
             or op.attrs.get("near_identity") is not isinstance(live.evidence, Summable)
             or "defect" not in op.attrs or op.attrs["defect"] != live.defect
-            or op.attrs.get("doubly_stochastic") is not live.doubly_stochastic
-            or not isinstance(stated, tuple) or not all(isinstance(s, Stated) for s in stated)
-            or tuple(s.name for s in stated) != tuple(s.name for s in live.stated + port.extra)):
+            or op.attrs.get("doubly_stochastic") is not live.doubly_stochastic):
         raise DerivationError(f"{op.output.name}: mixed Fold lacks its declared product bound on the live matrix")
     return replace(w, source=source, product=live)
 
@@ -201,7 +200,7 @@ def update(primitive, op):
     # Core availability can change without a graph edit, even within a structural memo scope.
     try:
         return _update(primitive, op, core.available())
-    except (ValueError, IndexError, KeyError, core.CoreError) as e:
+    except (ValueError, TypeError, OverflowError, IndexError, KeyError, core.CoreError) as e:
         raise DerivationError(f"{op.output.name}: no verified stream write with these bindings: {e}") from e
 
 
@@ -225,8 +224,15 @@ def _update(primitive, op, native):
 def transport(op):
     """The graph-dependent mixed Write, with its source label and live product evidence."""
     from ..primitives import of
-    w = update(of(op), op)
-    return w if w and w.deferred else None
+    primitive = of(op)
+    with scope():
+        w = update(primitive, op)
+        if w and w.deferred:
+            # The reader must state the live product law, including any use-specific hypotheses.
+            if w.product.evidence.premise.name not in {s.name for s in primitive.own_stated(op)}:
+                raise DerivationError(f"{op.output.name}: mixed Fold does not state its product premise")
+            return w
+    return None
 
 
 def kept_count(op, axis):

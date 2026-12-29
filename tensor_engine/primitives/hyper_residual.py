@@ -203,14 +203,11 @@ class HyperResidual(Primitive):
                 f"hyper_residual {name}: the forward scale coefficient is undetermined because stream "
                 f"{start.name} is not copy-constant along {n.name} and write {write.name} is not structurally "
                 "non-cancelling")
-        extra = () if product.learned is None else (
-            MIXER_ROW_BOUND if _affine_of(product.learned, stream) else MIXER_STREAM_SENSITIVITY,)
-        port = fold.BoundPort(MATRIX, mixing.source, stream.source, n, product.evidence, extra)
+        port = fold.BoundPort(MATRIX, mixing.source, stream.source, n, product.evidence)
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=product.defect,
                          near_identity=isinstance(port.evidence, fold.Summable), mixing_port=port,
-                         mixing_bound=product.stated + extra,
-                         doubly_stochastic=product.doubly_stochastic)
+                         mixing_bound=_obligations(product, stream), doubly_stochastic=product.doubly_stochastic)
 
     def block_deviations_odd(self, op, graph):
         """A block adds its learned mixing part D's deviation on the incoming streams (which read none of its draws)
@@ -239,9 +236,14 @@ class HyperResidual(Primitive):
         return init, (mono_max(moved) - fwd[op.output] if moved else None)
 
     def own_stated(self, op, assumptions=None):
-        product = fold.transport(op).product
-        consensus = () if product.learned is not None else (product.evidence.premise,)
-        return self.assumes + consensus + product.stated + op.attrs["mixing_port"].extra
+        w = fold.update(self, op)
+        bound = op.attrs.get("mixing_bound")
+        live = _obligations(w.product, op.inputs[w.state]) if w.product else ()
+        if (not live or not isinstance(bound, tuple) or not all(isinstance(s, Stated) for s in bound)
+                or tuple(s.name for s in bound) != tuple(s.name for s in live)):
+            raise DerivationError(f"{op.output.name}: missing or stale mixing product premises")
+        consensus = () if w.product.learned is not None else (w.product.evidence.premise,)
+        return self.assumes + consensus + live
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's
@@ -427,6 +429,12 @@ class HyperResidual(Primitive):
                                        ("seeds", powered_seeds(58)), ("gradient_scale", "init"),
                                        ("init_independent_of", ())),
                                known=known)
+
+
+def _obligations(product, stream):
+    if product.learned is None:
+        return product.stated
+    return product.stated + (MIXER_ROW_BOUND if _affine_of(product.learned, stream) else MIXER_STREAM_SENSITIVITY,)
 
 
 def _affine_of(x: Tensor, stream: Tensor) -> bool:

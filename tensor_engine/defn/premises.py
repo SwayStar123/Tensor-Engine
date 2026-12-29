@@ -11,7 +11,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from . import contractions, fold, normalise, rules, scan, selection, structure, term
 from .contract_premises import product
-from .memo import fact
+from .memo import fact, term_for
 
 
 @fact
@@ -78,11 +78,12 @@ def upstream_stated(out, primitive, op, d, optimizer):
     return ()
 
 
-def post_solve_premises(out, primitive, op, d, readers):
+def post_solve_premises(primitive, op, d, readers):
     """Check each additive transport use, even outside copy flows. A valid scale leaves its premise stated."""
     from ..solve import refute_premise
-    found = _local(out, primitive, op, d, readers)
     w = fold.transport(op)
+    definition = term_for(primitive, op)
+    found = _local(definition.out if definition else None, primitive, op, d, readers)
     if w is None or w.product.learned is None:
         return found
     learned = w.product.learned
