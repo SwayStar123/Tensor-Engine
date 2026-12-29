@@ -886,3 +886,27 @@ def test_a_scope_shares_entry_floors_and_sees_an_edit_between_readings():
         out.producer.attrs["fn"] = "tanh"
         assert entry_floor(out) is None and first is not None
 
+
+def test_resolving_assumptions_shares_terms_but_not_between_graphs(monkeypatch):
+    """The attention branches share the embedding's term; only tied projections give a coherent score sum."""
+    from tensor_engine.defn import rows
+    from tests.tp_models import attention_graph
+    bound = []
+    certify = rows.certified
+
+    def watched(op, term):
+        bound.append(op)
+        return certify(op, term)
+
+    monkeypatch.setattr(rows, "certified", watched)
+    for tied in (False, True):
+        graph = attention_graph(shared_qk=tied, scale_heads=False)
+        with solve._scoped({}):
+            fresh = solve._fill_derived(graph, Assumptions())  # without structural sharing
+        expected = ("head_dim",) if tied else ()
+        for _ in range(2):  # a fresh standalone reading, even on the same graph
+            bound.clear()
+            resolved = solve.resolve_assumptions(graph, Assumptions())
+            assert resolved == fresh
+            assert dict(resolved.init_coherent).get(graph.tensors["scores"], ()) == expected
+            assert bound.count(graph.tensors["embed"].producer) == 1
