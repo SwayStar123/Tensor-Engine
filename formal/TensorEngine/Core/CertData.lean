@@ -1041,11 +1041,16 @@ def gop (tokens : List String) : Except String GOp := do
   let cs ← sliceCarries f g.param.isSome g.paramZero
   pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }
 
+/-- The raw atom in both an axis line and an unescaped monomial. No control, space,
+    line break, LP-variable marker or monomial delimiter (`certificate._axis`). -/
+def validAxis (a : String) : Bool :=
+  !a.isEmpty && a.toList.all fun c => ' ' < c && !"$:,\u007f\u0085\u2028\u2029".contains c
+
 /-- A nonempty rate vector in the monomial wire's canonical spelling. In particular `parseMono` alone
     would silently drop zeroes and keep the last occurrence of a repeated coordinate. -/
 def parseWeights (s : String) : Except String Exp := do
   let w ← Protocol.parseMono s
-  if w.toStr != s || w.isEmpty || w.any (fun (a, q) => a.isEmpty || a.contains '$' || q ≤ 0) then
+  if w.toStr != s || w.isEmpty || w.any (fun (a, q) => !validAxis a || q ≤ 0) then
     throw s!"invalid ray weights '{s}'"
   return w
 
@@ -1063,7 +1068,8 @@ def line (c : Cert) (l : String) : Except String Cert := do
     if (← nat i) != c.vars.size then throw s!"variable {i} out of order"
     pure { c with graph := c.graph ++ [l], vars := c.vars.push (k, ← Protocol.pctDecode o) }
   | "axis" :: a :: ws => do
-    if !c.axis.isEmpty || a.contains '$' || a.contains ':' || a.contains ',' then throw "invalid or repeated axis"
+    if l != " ".intercalate ("axis" :: a :: ws) || !c.axis.isEmpty || !validAxis a then
+      throw "invalid or repeated axis"
     let weights ← match ws with
       | [] => pure [(a, 1)]
       | [w] => parseWeights w

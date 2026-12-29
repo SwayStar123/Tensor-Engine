@@ -392,11 +392,18 @@ def _given(d, axis: str, index: dict) -> list[str]:
     return [f"given {i} {given[v]}" for v, i in index.items() if v in given]
 
 
+def _axis(name: str) -> str:
+    """A raw axis atom in both a solve and a scope (Cert.validAxis)."""
+    if not name or any(ord(c) <= 32 or c in "$:,\x7f\x85\u2028\u2029" for c in name):
+        raise ValueError(f"unrepresentable certificate axis {name!r}")
+    return name
+
+
 def _projection(label: str) -> str:
     """A Decided.ray (ray_label's escaped integer coordinates) as one escaped certificate monomial."""
     pairs = (item.split("=") for item in label.split(", "))
-    rates = {untoken(axis): int(q) for axis, q in pairs}
-    if ray_label(rates) != label or any("," in a or ":" in a for a in rates):
+    rates = {_axis(untoken(axis)): int(q) for axis, q in pairs}
+    if ray_label(rates) != label:
         raise ValueError(f"unrepresentable member ray {label!r}")
     return token(mono(Mono.from_dict(rates)))
 
@@ -447,6 +454,9 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
+    for lex in lexes:
+        for name in sc._weights(lex):
+            _axis(name)
     derivation = box["d"]
     with rule_memo.scope():      # one memo over the rules the lines evaluate: each term built once, not per call
         _rank_source(derivation.assumptions)

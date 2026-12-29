@@ -72,7 +72,8 @@ def ready (c : Cert) : Cert := (prepare c).1
 
 /-- Bind scopes even between solves that do not use product pins. -/
 def checkedChain (cs : List (Cert × Lift)) : Except String (List Solved) :=
-  if cs.head?.all fun first => cs.all (fun p => obligations p.1 == obligations first.1) then
+  if !cs.all (fun p => validRecords p.1) then .error "invalid member record"
+  else if cs.head?.all fun first => cs.all (fun p => obligations p.1 == obligations first.1) then
     .ok (chain cs)
   else .error "different premise records across solves"
 

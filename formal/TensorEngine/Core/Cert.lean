@@ -33,18 +33,24 @@ def spineRegimes : Expr → Option (List (Expr × Expr × Bool × String))
 
 private def coverage (why : String) : Rejection := ⟨"desideratum coverage", why⟩
 
-/-- Resolve the slot before substituting exact scales. Only saturating or explicitly required reads count. -/
+/-- Resolve concrete and named operands alike, before substituting exact scales. -/
+def regimeSlot (op : OpInfo) : Expr → Checked (String × Option Nat)
+  | .input i => pure (toString i, some i)
+  | .item .input (some n) => do
+    let some i := op.slots.findIdx? (· == n) | throw (Rejection.other s!"no input {n}")
+    pure (n, some i)
+  | .var .sigma | .var .grown => pure ("param", Option.none)
+  | _ => throw (coverage "a regime read of neither an input nor a parameter")
+
+def enforcedRead (op : OpInfo) (key : String) (saturates : Bool) : Bool :=
+  saturates || Generated.desideratumReads.contains (op.kind, key)
+
+/-- Only saturating or explicitly required reads count. -/
 def regimeReads (axis : String) (env : Env) (e : Expr) : Checked (List RegimeRead) := do
   let some reads := spineRegimes e | throw (coverage "a regime read off its rule's effect spine")
   let reads : List (Option RegimeRead) ← reads.mapM fun (x, g, saturates, what) => do
-    let (key, input) ← match x with
-      | .input i => pure (toString i, some i)
-      | .item .input (some n) => do
-        let some i := env.op.slots.findIdx? (· == n) | throw (Rejection.other s!"no input {n}")
-        pure (n, some i)
-      | .var .sigma | .var .grown => pure ("param", Option.none)
-      | _ => throw (coverage "a regime read of neither an input nor a parameter")
-    if !saturates && !Generated.desideratumReads.contains (env.op.kind, key) then return Option.none
+    let (key, input) ← regimeSlot env.op x
+    if !enforcedRead env.op key saturates then return Option.none
     let [t] ← ((eval env g).run' {}).mapError .other | throw (coverage "a regime gain is not one term")
     let some r := termRow axis t [] | throw (Rejection.other s!"a regime gain is not along {axis}")
     if !r.form.isEmpty then throw (coverage "a regime gain reads an unknown")
@@ -476,7 +482,7 @@ def lazyAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (
   | .error e => fallback c (nonLazyPremise g) [.error (e.prefixed s!"{g.out}'s non-lazy row: ")]
   | .ok ls =>
     let why := ls.findSome? (uncovered c rs g)
-    let rows := ls.flatMap fun l => (lazyRows c g l).flatMap (lazyChoice c g why)
+    let rows := ls.flatMap fun l => (lazyRows c g l).flatMap (lazyChoice c g why (l.reruns.any (·.dropped)))
     let exactPremises := (ls.flatMap (·.exactPremises)).eraseDups
     if why.isNone then
       { rows, assumed := (exactPremises.map fun premise => { premise }) ++
@@ -535,9 +541,9 @@ def nondegenerateRow (c : Cert) (r : RegimeRead) (x : Exp) : Option Row :=
   termRow c.axis (Exp.one.sub (x.add [(c.axis, r.gain)])) []
 
 /-- A trained read can have an exact *init* and a replayed own term but no certified
-    gradient path. Only on the read's own premise, and only for the actual, unrelaxed
-    choice in this LP: rebuild every arm and impose a change row. Never a witness,
-    a change to the forward scales, or a disjunction a dual may use. -/
+    gradient path. On the read's own premise, match every rebuilt arm against a
+    certificate disjunction and impose a met change row. This does not establish
+    search provenance, attainment or permission to split a dual on this choice. -/
 def conditionalRow (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r : RegimeRead)
     (t name : String) (xs : List Exp) (row : Row) : Option Row := do
   guard (decide (row.bound < Solver.eval row.form c.lp.at) && r.input.isSome && statedMember c name)
@@ -587,6 +593,38 @@ def regimeCalls (c : Cert) (j : Nat) (g : GOp) : List Nat :=
     if (Gen.deltaRules (Protocol.str g.fields "kind" "")).any (·.delta.has regime) then
       (callChannels "D").flatMap fun ch => recipeCalls c ("D" ++ ch) j ch
     else []
+
+/-- A declaration may be behind an unresolved branch (e.g. a choice of parameter scales).
+    This binds the member's key only. Credit still requires replay at the actual call. -/
+def declaresRead (g : GOp) (op : OpInfo) (name : String) : Expr → Bool
+  | .regime x _ saturates what => x.has fun leaf =>
+    (regimeSlot op leaf).toOption.any fun (key, input) =>
+      let r : RegimeRead := ⟨input, 0, what⟩
+      enforcedRead op key saturates && (r.tensor g).any fun t => name == regimePremise g r t
+  | _ => false
+
+/-- Bind scoped keys to the graph, independently of whether a member needs fallback. -/
+def scopedMember (c : Cert) (name : String) : Bool :=
+  let ds := (Protocol.str c.assume "ds" "-").splitOn "|"
+  c.ops.any fun g =>
+    (ds.contains "non_lazy" && g.stream.isNone && name == nonLazyPremise g) ||
+      (ds.contains "nondegenerate" && name.endsWith s!" at {g.out}" &&
+        (Protocol.opInfo g.fields).toOption.any fun op =>
+          (Gen.forwardRules op.kind).any (·.forward.has (declaresRead g op name)) ||
+          (Gen.deltaRules op.kind).any (·.delta.has (declaresRead g op name)))
+
+/-- Check both sides, including orphan permits and failures on unused names. -/
+def scopedNames (c : Cert) : List String :=
+  c.statedOn.map (·.1) ++ c.decided.filterMap fun (n, how) =>
+    if how.startsWith "failed:" then some n else none
+
+def memberNames (c : Cert) : List String :=
+  (c.stated ++ c.statedAt.map (·.1)).filter fun n =>
+    n.startsWith (memberName "non_lazy" "") || n.startsWith (memberName "nondegenerate" "")
+
+def validRecords (c : Cert) : Bool :=
+  (memberNames c).all (singleMode c) && (scopedNames c).all fun n =>
+    singleMode c n && (scopedRecord c n).isSome && scopedMember c n
 
 def nondegenerateRows (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales)
     (j : Nat) (g : GOp) : List Assessment :=

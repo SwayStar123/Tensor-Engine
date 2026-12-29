@@ -25,24 +25,34 @@ def scopeKeys (s : String) : Option (List Exp) := do
   guard (!ks.isEmpty)
   return ks
 
+/-- Global, site disclosure, or per-ray permission. Only member records use this check. -/
+def singleMode (c : Cert) (name : String) : Bool :=
+  let site := c.statedAt.any (·.1 == name)
+  let ray := c.statedOn.any (·.1 == name)
+  !(c.stated.contains name && (site || ray) || site && ray)
+
+/-- Validate the entire record independently of the current solve. A failed-only record
+    (possibly with a site disclosure) permits no direction. -/
+def scopedRecord (c : Cert) (name : String) : Option (List Exp × List Exp) := do
+  let [(_, how)] := c.decided.filter (·.1 == name) | none
+  guard (how.startsWith "failed:" && !c.stated.contains name)
+  let failures ← scopeKeys (how.dropPrefix "failed:").toString
+  let permits ← match c.statedOn.filter (·.1 == name) with
+    | [] | [(_, "-")] => some []
+    | [(_, rates)] => scopeKeys rates
+    | _ => none
+  guard (decide (failures ++ permits).Nodup)
+  return (failures, permits)
+
 /-- `none` blocks even an independent witness. Otherwise the bit permits a *premise*, not an
     attainment. A conditional statement must pair with a single well-formed failure record. -/
 def memberStatus (c : Cert) (name : String) : Option Bool := do
-  guard ((parseWeights c.weights.toStr).toOption == some c.weights)
-  let decisions := c.decided.filter (·.1 == name)
-  let statements := c.statedOn.filter (·.1 == name)
-  match decisions, statements with
-  | [], [] => return c.stated.contains name
-  | [(_, how)], ss =>
-    guard (how.startsWith "failed:" && !c.stated.contains name)
-    let failures ← scopeKeys (how.dropPrefix "failed:").toString
-    let permits ← match ss with
-      | [] | [(_, "-")] => some []
-      | [(_, rates)] => scopeKeys rates
-      | _ => none
-    guard (decide (failures ++ permits).Nodup && !failures.contains (rayKey c.weights))
-    return permits.contains (rayKey c.weights)
-  | _, _ => none
+  guard ((parseWeights c.weights.toStr).toOption == some c.weights && singleMode c name)
+  if (c.decided.filter (·.1 == name)).isEmpty && (c.statedOn.filter (·.1 == name)).isEmpty then
+    return c.stated.contains name
+  let (failures, permits) ← scopedRecord c name
+  guard (!failures.contains (rayKey c.weights))
+  return permits.contains (rayKey c.weights)
 
 def statedMember (c : Cert) (name : String) : Bool := memberStatus c name == some true
 
@@ -105,9 +115,10 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) (checkPath := t
 abbrev Entry := Checked (String × Row)
 
 /-- Select one complete alternative, including both rows of a minimum. -/
-def lazyChoice (c : Cert) (g : GOp) (why : Option Rejection) : Option (List (List Row)) → List Entry
+def lazyChoice (c : Cert) (g : GOp) (why : Option Rejection) (dropped : Bool) : Option (List (List Row)) → List Entry
   | none => [.error (.other s!"the non-lazy row of {g.out} is not along {c.axis}")]
-  | some [] => []
+  | some [] =>
+    if dropped then [.error ⟨"desideratum coverage", s!"the lower replay dropped the change of {g.out}"⟩] else []
   | some (first :: rest) =>
     let what := s!"the non-lazy row of {g.out}"
     let entries := fun (rows : List Row) => rows.map fun r => Except.ok (what, r)

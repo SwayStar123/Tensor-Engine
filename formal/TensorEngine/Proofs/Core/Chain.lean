@@ -34,8 +34,15 @@ private theorem chain_at {cs : List (Cert × Lift)} {k : Nat} {s : Solved} (hs :
 /-- Across *all* returned solves, including unrelated steps and earlier factors of product pins:
     one record of global, op-local and scoped statements and decisions. `chain_sound` applies to this very list. -/
 theorem checkedChain_records {cs : List (Cert × Lift)} {ss : List Solved} (h : checkedChain cs = .ok ss) :
-    ss = chain cs ∧ ∀ s ∈ ss, ∀ t ∈ ss, obligations s.cert = obligations t.cert := by
+    ss = chain cs ∧ (∀ s ∈ ss, RecordsValid s.cert) ∧
+      ∀ s ∈ ss, ∀ t ∈ ss, obligations s.cert = obligations t.cert := by
   unfold checkedChain at h
+  split at h
+  · cases h
+  rename_i checked
+  have records : ∀ p ∈ cs, RecordsValid p.1 := by
+    have hc : cs.all (fun p => validRecords p.1) = true := by simpa using checked
+    exact fun p hp => validRecords_sound (List.all_eq_true.mp hc p hp)
   split at h
   · rename_i valid
     cases h
@@ -45,6 +52,10 @@ theorem checkedChain_records {cs : List (Cert × Lift)} {ss : List Solved} (h : 
       obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hs
       obtain ⟨c, l, hc, rfl⟩ := chain_at hk
       exact ⟨l, List.mem_iff_getElem?.mpr ⟨k, hc⟩⟩
+    constructor
+    · intro s hs
+      obtain ⟨l, hl⟩ := mem s hs
+      exact records _ hl
     intro s hs t ht
     obtain ⟨l, hl⟩ := mem s hs
     obtain ⟨m, hm⟩ := mem t ht

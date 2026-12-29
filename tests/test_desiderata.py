@@ -700,11 +700,9 @@ def test_a_stability_atlas_without_the_core_does_not_claim_a_desiderata_check(mo
     assert all(o.outcome is Decision.UNDECIDED for o in _decisions(d).values())
 
 
-def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
-    """The gain L^-1 makes this read impossible on depth, but not width. A global FAILED
-    verdict must not erase the width obligation or let the checker assume away the other rays."""
+@pytest.fixture(scope="module")
+def mixed_read_certificate():
     from tensor_engine import certificate
-    from tensor_engine.rulecheck_fields import token
 
     g = Graph()
     x = g.linear(g.input("x", g.dim("in")), g.dim("n", width=1), "map")
@@ -719,6 +717,64 @@ def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
     d, emitted = certificate.emit(run)
     read, = [r for r in d.reads if r.op == "read"]
     name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
+
+    return g, a, small, run, d, emitted, read, name
+
+
+@pytest.fixture(scope="module")
+def width_wire(mixed_read_certificate):
+    from tensor_engine.rulecheck_fields import token
+
+    *_, emitted, _, name = mixed_read_certificate
+    width, = (e for e in emitted if "axis width" in e.text.splitlines())
+    return width, token(name)
+
+
+def test_scoped_axis_cannot_alias_a_different_solve(width_wire):
+    from tensor_engine import certificate
+    from tensor_engine.rulecheck_fields import token
+
+    width, key = width_wire
+    # The old export of "width " used these two distinct spellings on the same wire.
+    bad = token("width :1")
+    failure = f"decided {key} " + token("failed:" + bad)
+    lines = [failure if line.startswith(f"decided {key} ") else line for line in width.text.splitlines()]
+    for original, axis in ((lines, "axis width "), (lines, "axis width"),
+                           (width.text.splitlines(), "axis width "), (width.text.splitlines(), "axis  width")):
+        edited = [axis if line == "axis width" else line for line in original]
+        with pytest.raises(core.CoreError, match="invalid"):
+            certificate.check([certificate.rebound(width, edited)])
+    with pytest.raises(ValueError, match="axis"):
+        certificate._projection("width%20=1")
+
+
+@pytest.mark.parametrize("fault", ["malformed", "orphan", "overlap", "site", "unknown", "bad failure"])
+def test_scopes_are_checked_even_when_unused(width_wire, fault):
+    from tensor_engine import certificate
+    from tensor_engine.rulecheck_fields import token
+
+    width, key = width_wire
+    ray = token("width:1")
+    failed = token("failed:" + ray)
+    extra = {
+        "malformed": ["stated nonsense on %XX"],
+        "orphan": [f"stated nonsense on {ray}"],
+        "overlap": [f"stated nonsense on {ray}", f"decided nonsense {failed}"],
+        "site": [f"stated {key} read"],
+        "unknown": [f"stated nonsense on {token('depth:1')}", f"decided nonsense {failed}"],
+        "bad failure": ["decided nonsense " + token("failed:%XX")],
+    }[fault]
+    with pytest.raises(core.CoreError, match="invalid member"):
+        certificate.check([certificate.rebound(width, [*width.text.splitlines(), *extra])])
+
+
+def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch, mixed_read_certificate):
+    """The gain L^-1 makes this read impossible on depth, but not width. A global FAILED
+    verdict must not erase the width obligation or let the checker assume away the other rays."""
+    from tensor_engine import certificate
+    from tensor_engine.rulecheck_fields import token
+
+    g, a, small, run, d, emitted, read, name = mixed_read_certificate
 
     def audit(point):
         assert (point.params["map"].sigma, point.params["map"].mu) == (small, ONE)
@@ -752,6 +808,7 @@ def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
     failed = f"decided {token(name)} " + token("failed:" + token("depth:1") + "|" + token("depth:1,width:1"))
     by_axis = {next(line for line in e.text.splitlines() if line.startswith("axis ")): (e, report)
                for e, report in zip(emitted, certificate.check(emitted), strict=True)}
+    assert len(by_axis) == len(emitted)
     assert by_axis.keys() == {"axis width", "axis depth", "axis ray depth:1,width:1"}
     for axis, (e, report) in by_axis.items():
         assert name in report.stated
@@ -787,9 +844,16 @@ def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
         missed, = certificate.check([change(width, line, "")])
         assert "violates a row the recipe imposes (the nondegenerate read of map at smooth)" in missed.verdicts[target]
 
+    # An empty permit or site-only disclosure may accompany a failure, but cannot license this step.
+    for declaration in (f"stated {token(name)} on -", f"stated {token(name)} read", ""):
+        rejected, = certificate.check([change(width, permit, declaration)])
+        assert name in rejected.verdicts[target] and target not in rejected.values
+    multi = [*width.text.splitlines(), "stated shared map", "stated shared smooth"]
+    assert certificate.check([certificate.rebound(width, multi)])[0].verdicts[target] == "certified"
+
     decision = f"decided {token(name)} "
     for line, replacement in (
-        (permit, f"stated {token(name)}"), (permit, permit.replace(token("width:1"), "-")),
+        (permit, f"stated {token(name)}"),
         (permit, permit.replace(token("width:1"), token("width:1,depth:1"))),
         (permit, permit + "|" + token("depth:1")), (permit, permit + "\n" + permit),
         (failed, ""), (failed, decision + "derived"), (failed, decision + "failed"),
@@ -798,8 +862,8 @@ def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
         (failed, failed + token("|" + token("depth:1,depth:2"))),
         (failed, failed + token("|" + token("depth:0"))),
     ):
-        rejected, = certificate.check([change(width, line, replacement)])
-        assert name in rejected.verdicts[target] and target not in rejected.values, replacement
+        with pytest.raises(core.CoreError, match="invalid member"):
+            certificate.check([change(width, line, replacement)])
     for invalid in ("axis width width:0", "axis width width:-1", "axis width width:2,width:1",
                     "axis depth\naxis width"):
         with pytest.raises(core.CoreError, match="invalid"):

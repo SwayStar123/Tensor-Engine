@@ -125,7 +125,7 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
 theorem scopeKeys_sound {s : String} {ks : List Exp} (h : scopeKeys s = some ks) :
     ks ≠ [] ∧ List.Forall₂ (fun t k => ∃ w : Exp, Protocol.pctDecode t = .ok w.toStr ∧
       t = Protocol.pctEncode w.toStr ∧ Protocol.parseMono w.toStr = .ok w ∧ w ≠ [] ∧
-      (∀ a q, (a, q) ∈ w → a ≠ "" ∧ 0 < q) ∧ k = rayKey w) (s.splitOn "|") ks := by
+      (∀ a q, (a, q) ∈ w → validAxis a ∧ 0 < q) ∧ k = rayKey w) (s.splitOn "|") ks := by
   simp only [scopeKeys, bind, Option.bind_eq_some_iff, Option.guard_eq_some', pure, Option.some.injEq] at h
   obtain ⟨ks, hm, _, hn, rfl⟩ := h
   refine ⟨by simpa using hn, ?_⟩
@@ -158,42 +158,104 @@ theorem scopeKeys_sound {s : String} {ks : List Exp} (h : scopeKeys s = some ks)
         subst w
         refine ⟨v, by rw [good.1.1], by rw [good.1.1, he], by rw [good.1.1, hq], good.1.2, ?_, rfl⟩
         intro a q hmem
-        have ha : a.isEmpty ≠ true := fun bad => good.2 ⟨(a, q), hmem, Or.inl (Or.inl bad)⟩
+        have ha : (!validAxis a) ≠ true := fun bad => good.2 ⟨(a, q), hmem, Or.inl bad⟩
         exact ⟨by simpa using ha, lt_of_not_ge fun bad => good.2 ⟨(a, q), hmem, Or.inr (decide_eq_true bad)⟩⟩
+
+/-- One complete refutation record, with no implicit positive directions. -/
+def Scoped (c : Cert) (name : String) (failed allowed : List Exp) : Prop :=
+  ∃ d, c.decided.filter (·.1 == name) = [d] ∧ d.2.startsWith "failed:" ∧ name ∉ c.stated ∧
+    scopeKeys (d.2.dropPrefix "failed:").toString = some failed ∧
+    (match c.statedOn.filter (·.1 == name) with
+     | [] | [(_, "-")] => allowed = []
+     | [(_, rates)] => scopeKeys rates = some allowed
+     | _ => False) ∧ (failed ++ allowed).Nodup
+
+theorem scopedRecord_iff (c : Cert) (name : String) (failed allowed : List Exp) :
+    scopedRecord c name = some (failed, allowed) ↔ Scoped c name failed allowed := by
+  unfold scopedRecord Scoped
+  generalize c.decided.filter (·.1 == name) = ds
+  generalize c.statedOn.filter (·.1 == name) = ss
+  rcases ds with _ | ⟨⟨n, how⟩, _ | ds⟩
+  · simp
+  · rcases ss with _ | ⟨⟨a, raw⟩, _ | ss⟩
+    · cases allowed <;> simp [Option.bind_eq_some_iff, and_assoc]
+    · by_cases hr : raw = "-"
+      · cases allowed <;> simp [hr, Option.bind_eq_some_iff, and_assoc]
+      · simp [Option.bind_eq_some_iff, and_assoc]
+    · simp
+  · simp
+
+/-- Global, site and ray declarations cannot compete. Repeating a global fact is idempotent. -/
+def OneMode (c : Cert) (name : String) : Prop :=
+  (name ∈ c.stated → (∀ out, (name, out) ∉ c.statedAt) ∧ (∀ rates, (name, rates) ∉ c.statedOn)) ∧
+  ∀ out, (name, out) ∈ c.statedAt → ∀ rates, (name, rates) ∉ c.statedOn
+
+theorem singleMode_iff (c : Cert) (name : String) : singleMode c name ↔ OneMode c name := by
+  simp [singleMode, OneMode]
+  grind
 
 /-- For a permitted fallback (`b = true`): either an unconditional statement without any decision,
     or a unique scoped statement including the ray, paired with a unique scoped refutation excluding it.
     Even when not using a premise (`b = false`), neither sort of failure may apply. -/
 def MemberAt (c : Cert) (name : String) (b : Bool) : Prop :=
-  (parseWeights c.weights.toStr).toOption = some c.weights ∧
-  let ds := c.decided.filter (·.1 == name)
-  let ss := c.statedOn.filter (·.1 == name)
-  (ds = [] ∧ ss = [] ∧ (b = true ↔ name ∈ c.stated)) ∨
-    ∃ d failed allowed, ds = [d] ∧ d.2.startsWith "failed:" ∧ name ∉ c.stated ∧
-      scopeKeys (d.2.dropPrefix "failed:").toString = some failed ∧
-      (match ss with
-       | [] | [(_, "-")] => allowed = []
-       | [(_, rates)] => scopeKeys rates = some allowed
-       | _ => False) ∧
-      (failed ++ allowed).Nodup ∧ rayKey c.weights ∉ failed ∧ (b = true ↔ rayKey c.weights ∈ allowed)
+  (parseWeights c.weights.toStr).toOption = some c.weights ∧ OneMode c name ∧
+  ((c.decided.filter (·.1 == name) = [] ∧ c.statedOn.filter (·.1 == name) = [] ∧
+    (b = true ↔ name ∈ c.stated)) ∨
+    ∃ failed allowed, Scoped c name failed allowed ∧
+      rayKey c.weights ∉ failed ∧ (b = true ↔ rayKey c.weights ∈ allowed))
 
 /-- The check is exact, in particular a disjoint failure cannot veto a stated projection. -/
 theorem memberStatus_iff (c : Cert) (name : String) (b : Bool) :
     memberStatus c name = some b ↔ MemberAt c name b := by
-  simp only [memberStatus, MemberAt, bind, Option.bind_eq_some_iff, Option.guard_eq_some',
-    beq_iff_eq, exists_const_iff, show Nonempty Unit from ⟨()⟩, true_and]
+  simp only [memberStatus, MemberAt, singleMode_iff, bind, Option.bind_eq_some_iff, Option.guard_eq_some',
+    Bool.and_eq_true, beq_iff_eq, exists_const_iff, show Nonempty Unit from ⟨()⟩,
+    true_and, List.isEmpty_iff, and_assoc]
   apply and_congr_right
   intro _
-  generalize c.decided.filter (·.1 == name) = ds
-  generalize c.statedOn.filter (·.1 == name) = ss
-  rcases ds with _ | ⟨⟨n, how⟩, _ | ds⟩
-  · cases ss <;> cases b <;> simp
-  · rcases ss with _ | ⟨⟨a, raw⟩, _ | ss⟩
-    · cases b <;> simp [Option.bind_eq_some_iff, and_assoc]
-    · by_cases hr : raw = "-" <;> cases b <;>
-        simp [hr, Option.bind_eq_some_iff, and_assoc]
-    · simp
-  · simp
+  apply and_congr_right
+  intro _
+  split
+  · rename_i h
+    cases b <;> simp [Scoped, h.1, h.2]
+  · rename_i h
+    rw [← and_assoc, iff_false_intro h, false_and, false_or]
+    cases b <;> simp [Option.bind_eq_some_iff, scopedRecord_iff]
+
+/-- Binding checks the declared key, not whether a call on this projection succeeds. -/
+def BoundMember (c : Cert) (n : String) : Prop :=
+  let ds := (Protocol.str c.assume "ds" "-").splitOn "|"
+  ∃ g ∈ c.ops,
+    ("non_lazy" ∈ ds ∧ g.stream = none ∧ n = nonLazyPremise g) ∨
+    ("nondegenerate" ∈ ds ∧ ∃ op, (Protocol.opInfo g.fields).toOption = some op ∧
+      ∃ rs, (Gen.forwardRules op.kind = some rs ∧ rs.forward.has (declaresRead g op n)) ∨
+        (Gen.deltaRules op.kind = some rs ∧ rs.delta.has (declaresRead g op n)))
+
+def RecordsValid (c : Cert) : Prop :=
+  (∀ n ∈ memberNames c, OneMode c n) ∧
+  ∀ n, ((∃ rates, (n, rates) ∈ c.statedOn) ∨ (∃ how, (n, how) ∈ c.decided ∧ how.startsWith "failed:")) →
+    OneMode c n ∧ (∃ failed allowed, Scoped c n failed allowed) ∧ BoundMember c n
+
+theorem validRecords_sound {c : Cert} (h : validRecords c) : RecordsValid c := by
+  simp only [validRecords, Bool.and_eq_true, List.all_eq_true] at h
+  refine ⟨fun n hn => (singleMode_iff ..).mp (h.1 n hn), ?_⟩
+  intro n hn
+  have key : n ∈ scopedNames c := by
+    rcases hn with ⟨rates, hr⟩ | ⟨how, hd, hh⟩
+    · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, hr, rfl⟩)
+    · exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, hd, by simp [hh]⟩)
+  obtain ⟨⟨mode, recd⟩, bound⟩ := h.2 n key
+  obtain ⟨⟨fs, ps⟩, hr⟩ := Option.isSome_iff_exists.mp recd
+  refine ⟨(singleMode_iff ..).mp mode, ⟨fs, ps, (scopedRecord_iff ..).mp hr⟩, ?_⟩
+  simp only [scopedMember, List.any_eq_true, Bool.or_eq_true, Bool.and_eq_true,
+    List.contains_iff_mem, beq_iff_eq, Option.any_eq_true] at bound
+  obtain ⟨g, hg, hm⟩ := bound
+  refine ⟨g, hg, ?_⟩
+  rcases hm with hl | ⟨⟨hen, _⟩, op, hp, hs⟩
+  · exact Or.inl ⟨hl.1.1, Option.isNone_iff_eq_none.mp hl.1.2, hl.2⟩
+  · refine Or.inr ⟨hen, op, hp, ?_⟩
+    rcases hs with ⟨rs, h⟩ | ⟨rs, h⟩
+    · exact ⟨rs, Or.inl h⟩
+    · exact ⟨rs, Or.inr h⟩
 
 /-- The premise is licensed here and carried by every certified step and upper bound. -/
 def Named (c : Cert) (rs : List Replay) (name : String) : Prop :=
@@ -237,7 +299,8 @@ theorem conditionalRow_sound {c : Cert} {rs : List Replay} {ex : List (String ×
       exact ⟨kind, owner, hv, by simpa using hg⟩
   · cases h
 
-/-- Exact operands contribute their row and its premises. Only without one may the point or a premise suffice. -/
+/-- Exact operands contribute their row or a met rebuilt trained arm with its licensed premise.
+    Only without exact forms may a point check or a premise alone suffice. -/
 def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp : Replayed) (r : RegimeRead) : Prop :=
   ∃ t, r.tensor g = some t ∧ (∃ b, MemberAt c (regimePremise g r t) b) ∧
     ((∃ xs ps x row, regimeExact c rs (exacts c) rp r t = .ok (some (xs, ps)) ∧ x ∈ xs ∧
@@ -263,7 +326,7 @@ def LazyMember (c : Cert) (rs : List Replay) (rows : List Row) (j : Nat) (g : GO
   | .error _ => Named c rs (nonLazyPremise g)
   | .ok ls => ((∃ l ∈ ls, uncovered c rs g l ≠ none) ∧ Named c rs (nonLazyPremise g)) ∨
     ∀ l ∈ ls, ∀ a ∈ lazyRows c g l, ∃ alts, a = some alts ∧
-      ((alts = [] ∧ l.own = [] ∧ (l.reruns.any (·.dropped) ∨ noChange c rs j g l = .ok ())) ∨
+      ((alts = [] ∧ l.own = [] ∧ l.reruns.any (·.dropped) = false ∧ noChange c rs j g l = .ok ()) ∨
         ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows)
 
 def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
@@ -455,14 +518,21 @@ private theorem nondegenerate_of_valid {c : Cert} {rs : List Replay} {rows : Lis
       exact List.mem_map.mpr ⟨r, hr, rfl⟩
 
 private theorem complete_choice {c : Cert} {g : GOp} {why : Option Rejection}
-    {a : Option (List (List Row))} {rows : List Row} (h : Imposes rows (lazyChoice c g why a)) :
-    ∃ alts, a = some alts ∧ (alts ≠ [] → ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows) := by
+    {a : Option (List (List Row))} {rows : List Row} {dropped : Bool} (h : Imposes rows (lazyChoice c g why dropped a)) :
+    ∃ alts, a = some alts ∧ (alts = [] → dropped = false) ∧
+      (alts ≠ [] → ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows) := by
   cases a with
   | none =>
     obtain ⟨_, _, he, _⟩ := h _ (List.mem_singleton_self _)
     cases he
   | some alts =>
-    refine ⟨alts, rfl, fun hne => ?_⟩
+    refine ⟨alts, rfl, ?_, fun hne => ?_⟩
+    · rintro rfl
+      cases dropped with
+      | false => rfl
+      | true =>
+        obtain ⟨_, _, he, _⟩ := h _ (List.mem_singleton_self _)
+        cases he
     obtain ⟨first, rest, rfl⟩ := List.exists_cons_of_ne_nil hne
     simp only [lazyChoice] at h
     split at h
@@ -543,7 +613,8 @@ private theorem lazyMember_of_valid {c : Cert} {rs : List Replay} {rows : List R
     refine ⟨clear_member (by simp [hf]), ?_⟩
     simp only [h] at hm
     have raw : ((∃ l ∈ ls, uncovered c rs g l ≠ none) ∧ Named c rs (nonLazyPremise g)) ∨
-        Imposes rows (ls.flatMap fun l => (lazyRows c g l).flatMap (lazyChoice c g (ls.findSome? (uncovered c rs g)))) := by
+        Imposes rows (ls.flatMap fun l => (lazyRows c g l).flatMap
+          (lazyChoice c g (ls.findSome? (uncovered c rs g)) (l.reruns.any (·.dropped)))) := by
       split at hm
       · exact Or.inr (valid _ hm)
       · rename_i hsome
@@ -551,15 +622,14 @@ private theorem lazyMember_of_valid {c : Cert} {rs : List Replay} {rows : List R
         obtain ⟨l, hl, hw⟩ : ∃ x ∈ ls, ¬uncovered c rs g x = none := by simpa using hsome
         exact ⟨l, hl, hw⟩
     refine raw.imp_right fun himp l hl a ha => ?_
-    obtain ⟨alts, rfl, choose⟩ := complete_choice fun e he =>
+    obtain ⟨alts, rfl, kept, choose⟩ := complete_choice fun e he =>
       himp e (List.mem_flatMap.mpr ⟨l, hl, List.mem_flatMap.mpr ⟨a, ha, he⟩⟩)
     refine ⟨alts, rfl, ?_⟩
     by_cases empty : alts = []
     · subst alts
       have ho := empty_own ha
-      by_cases hd : l.reruns.any (·.dropped) = true
-      · exact Or.inl ⟨rfl, ho, Or.inl hd⟩
-      · exact Or.inl ⟨rfl, ho, Or.inr (hc l hl (by simp [ho, hd]))⟩
+      have hd := kept rfl
+      exact Or.inl ⟨rfl, ho, hd, hc l hl (by simp [ho, hd])⟩
     · exact Or.inr (choose empty)
 
 private theorem lazy_mem {c : Cert} {rs : List Replay} {j : Nat} {g : GOp}
@@ -578,7 +648,7 @@ theorem lazyEntries_covered {c : Cert} {rs : List Replay} {ex : List (String × 
   have hw : ls.findSome? (uncovered c rs g) = none := List.findSome?_eq_none_iff.mpr hu
   simp only [lazyAssessment, hl, hw, Option.isNone_none, ite_true]
   suffices ∃ choice ∈ first :: rest, ∀ r ∈ choice, ∃ w, Except.ok (w, r) ∈
-      lazyChoice c g none (some (first :: rest)) by
+      lazyChoice c g none (l.reruns.any (·.dropped)) (some (first :: rest)) by
     obtain ⟨ys, hy, he⟩ := this
     refine ⟨ys, hy, fun r hr => ?_⟩
     obtain ⟨w, hw⟩ := he r hr
@@ -671,6 +741,25 @@ theorem unmet_none (c : Cert) (h : unmet c = none) : ∃ rows, required c (repla
     have hle := List.find?_eq_none.mp hnone _ hm
     rw [evalR_cast]
     exact_mod_cast (by simpa using hle)
+
+/-- Empty alternatives after a drop cannot pass as absence of change. Even if no row of
+    this member enters the dual, the strict recipe needs its licensed, reported premise. -/
+theorem dropped_named {c : Cert} {j : Nat} {g : GOp} {ls : List Lazy} {l : Lazy}
+    (h : unmet c = none) (strict : c.whatIf = [])
+    (enabled : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|")
+    (hg : c.ops[j]? = some g) (hs : g.stream.isNone)
+    (hlazy : lazyOf c (replays c) (exacts c) j g = .ok ls) (hl : l ∈ ls)
+    (hempty : some [] ∈ lazyRows c g l) (hd : l.reruns.any (·.dropped)) :
+    Named c (replays c) (nonLazyPremise g) := by
+  obtain ⟨rows, hreq, _⟩ := unmet_none c h
+  have des := (imposed c (replays c) rows (required_ok c (replays c) rows hreq)).2.1
+  have member := ((des enabled j g hg hs).1 strict).2
+  rw [hlazy] at member
+  rcases member with hname | imposedRows
+  · exact hname.2
+  · obtain ⟨alts, eq, covered⟩ := imposedRows l hl _ hempty
+    cases eq
+    simp [hd] at covered
 
 theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = []) :
     ∃ rows, required c (replays c) = .ok rows ∧ Nondegenerate c (replays c) (rows.map (·.2)) ∧

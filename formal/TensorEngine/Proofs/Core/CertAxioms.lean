@@ -12,8 +12,13 @@ namespace TensorEngine.Core.Cert
 #print axioms projectedTerms_sound
 #print axioms errors_none
 #print axioms scopeKeys_sound
+#print axioms singleMode_iff
+#print axioms scopedRecord_iff
+#print axioms validRecords_sound
 #print axioms memberStatus_iff
 #print axioms conditionalRow_sound
+#print axioms imposed
+#print axioms dropped_named
 #print axioms certified
 #print axioms nondegenerate_met
 #print axioms named_reported

@@ -404,6 +404,30 @@ def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
 
 
 @needs_core
+def test_an_entirely_dropped_non_lazy_change_needs_a_permit():
+    """The lower replay of SiLU drops the sole change, not the total-change obligation."""
+    from tensor_engine.rulecheck_fields import token
+
+    g = Graph()
+    n = g.dim("n", width=1)
+    x = g.linear(g.input("x", g.dim("in")), n, "map")
+    a = g.add(g.scale(x, Mono.of(depth=-1), "scaled"), g.input("y", n, encoding="dense"), "add")
+    g.loss(g.linear(g.act(a, "silu", "act"), g.dim("out"), "out"))
+    d, es = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("non_lazy",))))
+    member, target = assumptions.non_lazy_tensor("act").name, Var("mu", "map")
+    assert d.desiderata_at({"width": 1})[member] == "open"
+    assert d.desiderata_at({"depth": 1})[member] == "failed"
+    i, = (k for k, e in enumerate(es) if "axis width" in e.text.splitlines())
+    line = f"stated {token(member)} on {token('width:1')}"
+    assert all(line in e.text.splitlines() for e in es)
+    changed = [certificate.rebound(e, e.text.replace(line, f"stated {token(member)} on -").splitlines()) for e in es]
+    licensed, withheld = (certificate.check(chain)[i] for chain in (es, changed))
+    assert licensed.verdicts[target] == "certified" and "act" not in licensed.covered
+    assert (member in licensed.reads[target][1], target not in withheld.values) == (True, True)
+    assert member in withheld.verdicts[target]
+
+
+@needs_core
 def test_an_inherited_only_norm_needs_its_non_lazy_member():
     _, es = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM, Assumptions(desiderata=("non_lazy",))))
     member = assumptions.non_lazy_tensor("ln").name
@@ -510,8 +534,11 @@ def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
     # A separator in an axis name must not transfer its failure to width.
     other = token("|width:1")
     assert not any(f"{member} failed" in w for w in scoped(other).verdicts.values())
-    for scope in (other + "|" + token("width:1"), other + "|", "%XX", token("bad")):
-        assert any(f"{member} failed" in w for w in scoped(scope).verdicts.values())
+    here = scoped(other + "|" + token("width:1"))
+    assert any(f"{member} failed" in w for w in here.verdicts.values())
+    for scope in (other + "|", "%XX", token("bad")):
+        with pytest.raises(core.CoreError, match="invalid member"):
+            scoped(scope)
 
 
 @needs_core
