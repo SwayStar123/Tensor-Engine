@@ -1,8 +1,7 @@
-/- The master theorem at an op's init forward row (`Core/NetsorLimit.lean`'s `limitOps`): a compiled program's forward
-   G-var has a limit mean square that is positive (`limitOps_sound`, about the compiled value of the op's output, whose
-   op equations are `compile_sound`'s), so the certificate checker may read it through the limit law, with Gaussian
-   initial draws, in place of the forward independence premises. At every LP point the matrix is independent of its actual
-   input (`limitOps_gauge`), even when that input does not scale homogeneously. -/
+/- A marked init output has positive limiting mean square (`limitOps_sound`).
+   At each LP point its Gaussian block is independent of its actual input,
+   even on nonhomogeneous paths (`limitOps_gauge`). Replacing the forward
+   premises also requires matching the call's operands (`withLimit_forward`). -/
 import TensorEngine.Proofs.Programs.UsedOnce
 import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Core.NetsorLimit

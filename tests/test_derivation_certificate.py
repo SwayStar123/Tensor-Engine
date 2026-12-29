@@ -777,9 +777,11 @@ def _unstated(e, premises: set[str], op: str | None):
     return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)])[0]
 
 
+FORWARD_PREMISES = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+
+
 @needs_core
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
-    forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     report, = certificate.check([e])
@@ -789,11 +791,11 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert {"gaussFwd true", "unshared true", "kinkFree true"} <= set(reply), reply
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
-    assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
+    assert law in reads["sigma[W_h1]"] and FORWARD_PREMISES <= reads["mu[W_out]"]
     assert _verdict(report, "sigma[W_h1]") == "certified"
     # W_h1's init forward row needs its Gaussian init draws, not its forward premises (at the row: the emitted step of
     # sigma[W_h1] may read another row)
-    without = _unstated(e, forward, "W_h1")
+    without = _unstated(e, FORWARD_PREMISES, "W_h1")
     assert _verdict(without, "sigma[W_h1]") == _verdict(without, "mu[W_h1]") == "certified"
     f = str(e.variables.index(Var("F", "W_h1")))
     rows = {i for i, why in enumerate(plants._of(e.text.split("\n"), "why ")) if why.split()[1:3] == ["rule", f]}
@@ -848,8 +850,7 @@ def test_a_fresh_square_reads_its_actual_nonhomogeneous_input(name):
     assert d.scales[name].sigma.get("width") == -0.5
     assert name in report.limit["forward"][0]
     key = Var("sigma", name)
-    forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
-    assert report.verdicts[key] == _unstated(e, forward, name).verdicts[key] == "certified"
+    assert report.verdicts[key] == _unstated(e, FORWARD_PREMISES, name).verdicts[key] == "certified"
     assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[key][1]
     assert not unavailable.limit and unavailable.verdicts[key] == certificate.UNAVAILABLE
 
@@ -871,7 +872,7 @@ def test_a_fresh_square_still_needs_a_positive_pivot():
 @needs_core
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("layer", False)])
 def test_a_positive_floor_preserves_the_forward_matrix_law_but_not_the_backward_gauge(kind, gain):
-    d, _, report = _square_feedback_case(kind, gain)
+    d, e, report = _square_feedback_case(kind, gain)
     for name in ("W_h", "W_post"):
         assert d.scales[name].sigma.get("width") == -0.5
     why = "no input-gauge invariance certificate for a map with a fixed positive floor"
@@ -880,6 +881,8 @@ def test_a_positive_floor_preserves_the_forward_matrix_law_but_not_the_backward_
         "backward": ((), None, why),
         "gradient": (("W_post",), None, ""),
     }
+    without = _unstated(e, FORWARD_PREMISES, "W_post")
+    assert without.verdicts[Var("sigma", "W_post")] == "certified"
     for target in (Var("sigma", "W_h"), Var("sigma", "W_post"), Var("mu", "W_post")):
         assert report.verdicts[target] == "certified"
         assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
