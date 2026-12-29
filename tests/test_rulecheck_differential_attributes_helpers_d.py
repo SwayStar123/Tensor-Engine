@@ -168,15 +168,31 @@ def test_guard_and_source_reads_cannot_borrow_a_witness(monkeypatch):
             s._build_attribute_encoding_witnesses(only=key)
 
     leaf = g.step(g.input("guard", g.dim("feature"), encoding="dense"), "positive").producer
+    from dataclasses import replace
+    from tensor_engine import core
+    primitive = s.primitives.of(leaf)
+    definition = primitive.defn(leaf)
+    with monkeypatch.context() as change:
+        change.setattr(core, "_LIB", None)
+        assert primitive._rules(leaf) is primitive.rule_set
+        wrong = replace(definition, out=replace(definition.out, fn="round"))
+        change.setitem(vars(primitive), "defn", lambda _: wrong)
+        with pytest.raises(s.solve.DerivationError, match="the theorem's actual labelled arguments"):
+            primitive._rules(leaf)
+
     args = next(s._attribute_rule_args({"forward": s.rules.forward}, leaf))
     s._use_attribute_call(monkeypatch, args)
     bind = terms.instantiate
 
-    def extra_guard(owner, *args, **kwargs):
-        if owner.attrs.get("extra_guard"):
-            raise s.solve.DerivationError("unexpected refusal")
-        return bind(owner, *args, **kwargs)
+    def extra_guard(key):
+        def check(owner, *args, **kwargs):
+            if owner.attrs.get(key):
+                raise s.solve.DerivationError("unexpected refusal")
+            return bind(owner, *args, **kwargs)
+        return check
 
-    monkeypatch.setattr(terms, "instantiate", extra_guard)
-    with pytest.raises(AssertionError, match="extra_guard"):
-        s._build_attribute_encoding_witnesses()
+    # channel_axis is already registered by the leaf's term construction.
+    for attr in ("extra_guard", "channel_axis"):
+        monkeypatch.setattr(terms, "instantiate", extra_guard(attr))
+        with pytest.raises(AssertionError, match=attr):
+            s._build_attribute_encoding_witnesses()

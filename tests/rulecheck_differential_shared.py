@@ -51,6 +51,7 @@ import itertools
 import pickle
 import re
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
@@ -2850,11 +2851,10 @@ def test_linear_output_routing_changes_query_and_answer(transpose):
     assert not _mismatches({routed: routed_answer, dense: dense_answer})
 
 
-class _AttributeReads(dict):
+class _AttributeReads(Mapping):
     """Record lookups, including absent keys, only while a rule executes."""
 
     def __init__(self, attrs, reads):
-        super().__init__(dict.items(attrs))
         self.attrs, self.reads = attrs, reads
 
     def __getitem__(self, key):
@@ -3072,16 +3072,29 @@ def _check_domain(op, primitive, reads, active_reads):
     assert bound is primitive.rule_set
     for owner, keys in guards.items():
         for key in keys:
-            if (id(owner.attrs), key) in term_memo._current.get().keys:
-                continue  # equality with an actual recorded input of the term
+            # Challenge the *guard*, independently of term-cache invalidation. The executed term is fixed.
             value = owner.attrs.get(key)
-            if value is not None:
-                with pytest.MonkeyPatch.context() as patch:
-                    patch.setitem(vars(owner), "attrs", {**owner.attrs, key: None})
+            if isinstance(value, Reduction) or (isinstance(value, str) and value in ACTIVATIONS) or key is None:
+                reads.setdefault(owner, set()).add(key)
+                continue
+            other = value * 2 if isinstance(value, Fraction) else True if value is None or value is False else None
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setitem(vars(owner), "attrs", {**owner.attrs, key: other})
+                try:
+                    instantiate(op, None, bound)
+                except solve.DerivationError as error:
+                    if "the theorem's actual labelled arguments" in str(error):
+                        continue
+                # A guard can require presence even where the value is irrelevant on this branch.
+                if value is not None:
+                    del owner.attrs[key]
                     try:
                         instantiate(op, None, bound)
                     except solve.DerivationError:
                         continue
+                    except KeyError as missing:
+                        if missing.args != (key,):
+                            raise
             reads.setdefault(owner, set()).add(key)
 
 
@@ -3092,7 +3105,7 @@ def _bind_inputs(fn, op, reads, active_reads):
     chart = rf._chart_fields(rs)
     if rs.source is not None:
         _binding(op, active_reads, reads if chart else None)
-        # instantiate checks the term's ports, theorem and domain (tests/plants/leaves.py::_activation).
+        # instantiate checks the term's ports, theorem and domain (tests/plants/leaves.py::_leaf).
         _check_domain(op, primitive, reads, active_reads)
     if fn == "backward" and len(op.inputs) > 1:
         if d := _binding(op, active_reads):
@@ -3130,18 +3143,22 @@ def _chart_inputs(op, reads, active_reads):
 
     # Discover the evidence in an independent scope: the solver can already have warmed its own facts.
     seen = term_memo.table("rulecheck chart inputs")
+    if not seen:
+        seen[None] = term_memo._Scope()
     for x in op.inputs:
         if x not in seen:
             evidence = {}
-            token = term_memo._current.set(None)
+            token = term_memo._current.set(seen[None])
             try:
                 with term_memo.scope(), provenance.memoized(provenance.memoized_state()["init"]), \
                         pytest.MonkeyPatch.context() as patch:
                     patch.setattr(scalar, "_encode", wire(scalar._encode, "parameter_map"))
                     patch.setattr(slots, "_wire", wire(slots._wire, "embedding", "parameter_map"))
                     patch.setattr(writes, "draw", wire(writes.draw, "parameter_map"))
-                    upstream = _upstream(x)
+                    parents = term_memo.table("rulecheck chart parents")
+                    upstream = _upstream(x, parents)
                     for parent in upstream:
+                        parents[parent] = True
                         _binding(parent, active_reads)
                     active_reads[0] = evidence
                     for parent in upstream:
@@ -3581,18 +3598,22 @@ def _attribute_reads(active_reads, *, trust_recorded_reads):
 def _argument(owner, attrs, attr, value, isolated):
     """A real graph edit, or one pure instruction argument after certification (one fresh scope per value).
     The latter is for non-graph pairs, e.g. changing slot names without also changing the recurrence's ports."""
-    with pytest.MonkeyPatch.context() as patch:
-        fields = {**attrs, attr: value}
-        if isolated:
-            primitive = primitives.of(owner)
-            with term_memo.scope():
-                bound = primitive._rules(owner)
-                assert bound is primitive.rule_set
+    token = term_memo._current.set(None)
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            fields = {**attrs, attr: value}
+            if isolated:
+                primitive = primitives.of(owner)
+                with term_memo.scope():
+                    bound = primitive._rules(owner)
+                    assert bound is primitive.rule_set
+                    patch.setitem(vars(owner), "attrs", fields)
+                    yield
+            else:
                 patch.setitem(vars(owner), "attrs", fields)
                 yield
-        else:
-            patch.setitem(vars(owner), "attrs", fields)
-            yield
+    finally:
+        term_memo._current.reset(token)
 
 
 # the protocol field an upstream op's attribute reaches: the stream an op's input is a view of, or the sums its
@@ -3654,7 +3675,7 @@ def _probe_attribute(key, args, owner, values, fields, pair=None, chart=()):
         modes = (False, True) if owner is op and rs.source is not None and not rf._chart_fields(rs) else (False,)
         attrs = owner.attrs.copy()
         try:
-            refused = set()
+            refused = {}
             for isolated in modes:
                 answers = []
                 for value in pair:
@@ -3663,8 +3684,8 @@ def _probe_attribute(key, args, owner, values, fields, pair=None, chart=()):
                         if answer == ERROR and not isolated and len(modes) > 1:
                             try:
                                 primitives.of(op)._rules(op)
-                            except (solve.DerivationError, ValueError):
-                                refused.add(len(answers))
+                            except (solve.DerivationError, FeaturePlacementError) as error:
+                                refused[len(answers)] = (type(error), str(error))
                             except AttributeError:
                                 return None     # no representable operation
                             else:
@@ -3778,6 +3799,9 @@ def _predecessors(op):
 
 @functools.lru_cache(maxsize=64)
 def _owner_path(op, owner):
+    for i, x in enumerate(op.inputs):
+        if x.producer is owner:
+            return (i,)
     parents = _predecessors(op)
     assert owner in parents, "unencoded owner"
     path = []
@@ -3864,8 +3888,10 @@ def _attribute_witness_calls(witnesses):
             # argument pair at the rule-language boundary. Every valid variant must match its actual graph.
             with _argument(owner, attrs, attr, value, False):
                 if i in refused:
-                    with pytest.raises((solve.DerivationError, ValueError)):
+                    error, reason = refused[i]
+                    with pytest.raises(error) as rejection:
                         primitives.of(owner)._rules(owner)
+                    assert str(rejection.value) == reason
                     assert _expected_answer(*args) == ERROR
                 else:
                     actual = _call(*args)
@@ -4222,6 +4248,9 @@ def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_at
         copy = replace(op)
         assert copy.kind == op.kind and copy.attrs.get("fourth") is None and reads[copy] == {"fourth"}
         assert reads[op] == {"absent", "other", "third"}
+        with pytest.raises(TypeError):
+            dict.get(op.attrs, "bypass")
+        assert op.attrs == attrs and None in reads[op]
         op.attrs = {"replaced": 1}
         active_reads[0] = None
         assert op.attrs == {"replaced": 1}

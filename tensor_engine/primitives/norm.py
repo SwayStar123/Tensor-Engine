@@ -178,7 +178,7 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
             elif len(x.placement) == rank:
                 held = held and x.placement[a] == e
         if not held:
-            raise ValueError(f"{name}: the executed axis {a} the reduction names does not hold {e}")
+            raise term.FeaturePlacementError(f"{name}: the executed axis {a} the reduction names does not hold {e}")
         over[lab] = None
     return order, tuple(over), entries
 
