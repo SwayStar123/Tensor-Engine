@@ -435,6 +435,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.ev_gain
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
+#print axioms FreshRow.gaussian
+#print axioms withLimit_forward
 #print axioms Prog.bwd_pivot
 #print axioms Prog.step1_gram_pos
 #print axioms Prog.gateOpen_of

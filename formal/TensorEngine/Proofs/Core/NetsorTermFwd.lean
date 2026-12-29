@@ -522,6 +522,31 @@ theorem evalR_single (s : ℕ) (y : ℕ → ℝ) : evalR [(s, 1)] y = y s := by 
 
 theorem evalR_pair (s a : ℕ) (y : ℕ → ℝ) : evalR [(s, 1), (a, 1)] y = y s + y a := by simp [evalR]
 
+/-- The gauge form carries σ and the variable part of the op's multiplier. -/
+theorem gaugeForm_eval {c : Cert} {g : GOp} {q : String} {f : Form}
+    (hfind : c.ops.find? (·.param == some q) = some g) (hf : gaugeForm c q = some f) (y : ℕ → ℝ) :
+    evalR f y = sigmaAt c y q + (factorAt c y g - fixedFactor c g) := by
+  simp only [gaugeForm, gaugeFrom, hfind, Option.bind_eq_bind, Option.bind_some] at hf
+  cases hs : varOf c "sigma" q with
+  | none => simp [hs] at hf
+  | some sv =>
+    simp only [hs, Option.bind_some] at hf
+    unfold sigmaAt factorAt
+    rw [hs]
+    rcases hfac : g.factor with _ | _ | e
+    · simp [hfac] at hf
+      rw [← hf]
+      simp [evalR_single, fixedFactor, hfac]
+    · cases ha : varOf c "alpha" g.out with
+      | none => simp [hfac, ha] at hf
+      | some a =>
+        simp [hfac, ha] at hf
+        rw [← hf]
+        simp [evalR_pair, fixedFactor, hfac]
+    · simp [hfac] at hf
+      rw [← hf]
+      simp [evalR_single, fixedFactor, hfac]
+
 /-- At `y`, parameter `q`'s base constant times n^σ is the moved base constant (`modelAt`) times n to its exponent at
     x* less the factor's move: the program carries the parameter's gauge move in the base constant. -/
 theorem param_scale {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n : ℕ} (hn : 0 < n) {g : GOp} {q : String}
@@ -539,25 +564,6 @@ theorem param_scale {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n : �
     obtain ⟨f, hf, hfa'⟩ := gaugeForm_gauge hfind hga
     have hgo : gaugeOf c p (p.params.idxOf q) = f := by
       simp [gaugeOf, List.getElem?_idxOf hmem, hf]
-    have hfy : evalR f y = sigmaAt c y q + (factorAt c y g - fixedFactor c g) := by
-      simp only [gaugeForm, gaugeFrom, hfind, hsv, Option.bind_eq_bind, Option.bind_some] at hf
-      unfold sigmaAt factorAt
-      rw [hsv]
-      unfold factor at hfa
-      rcases hfac : g.factor with _ | _ | e
-      · simp only [hfac] at hf ⊢
-        obtain rfl := Option.some.inj hf
-        simp [evalR_single]
-      · simp only [hfac] at hf hfa ⊢
-        cases hal : varOf c "alpha" g.out with
-        | none => simp [hal] at hf
-        | some al =>
-          simp only [hal, Option.map_some, Option.some.injEq] at hf
-          subst hf
-          simp [evalR_pair, fixedFactor, hfac]
-      · simp only [hfac] at hf ⊢
-        obtain rfl := Option.some.inj hf
-        simp [evalR_single]
     have hfm : factorMove c y g = factorAt c y g - fa := by simp [factorMove, hfa, Except.toOption]
     have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
     unfold modelAt Model.scaleκ Model.rescale gaugeGain
@@ -565,7 +571,7 @@ theorem param_scale {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n : �
     rw [hgo, max_eq_left (Nat.one_le_iff_ne_zero.2 hn.ne'), mul_comm _ (μ.κ _), mul_assoc, ← Real.rpow_add hn', hfm]
     congr 2
     push_cast at hfa' ⊢
-    rw [hfy]
+    rw [gaugeForm_eval hfind hf y]
     linarith
   · cases hs
   · cases hs

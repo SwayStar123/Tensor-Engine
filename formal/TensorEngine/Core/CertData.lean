@@ -113,8 +113,9 @@ structure Source where
   claim : Option String := none
 deriving DecidableEq
 
-/-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`, `Netsor.bwdLift`), and the
-    reason for an empty pass. -/
+/-- Init rows read through the master theorem and the reasons for empty passes.
+    Reports serialize the forward `mask`, including aliases. The premise swap
+    reads `Limit.replaces`, which also requires matching operands. -/
 structure Limit where
   mask : List Bool := []    -- outputs with a certified limit, including aliases
   operands : Array Bool := #[]   -- the output's instruction uses this call's matrix and input

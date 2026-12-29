@@ -19,8 +19,8 @@ theorem gaugeGain_bwdClass (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) 
   κ _ _ := mul_one _
   η _ _ := by simp
 
-/-- **The forward mask at every LP point.** The matrix law at the compiler's moved
-    constants needs no pin. Homogeneous chains also have a pointwise product gain. -/
+/-- **The forward mask at every LP point.** The producing matrix's law given its
+    instruction input needs no pin. Homogeneous chains also have a pointwise product gain. -/
 theorem limitOps_modelAt (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true) :
     ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun row => row.tensor == g.out && !row.backward) = some r ∧
@@ -77,28 +77,8 @@ private theorem forward_scale {g : GOp} {q : String} {f : Form} (hc : compile c 
       μ.κ (p.params.idxOf q) * (n : ℝ) ^ (sigmaAt c y q + factorAt c y g) := by
   have hgo : gaugeOf c p (p.params.idxOf q) = f := by
     simp [gaugeOf, List.getElem?_idxOf hp, hf]
-  have hy : evalR f y = sigmaAt c y q + (factorAt c y g - fixedFactor c g) := by
-    have hfind := find?_param (by simpa [sharedParam] using (compile_spec hc).2.2.1) hg hq
-    simp only [gaugeForm, gaugeFrom, hfind, Option.bind_eq_bind, Option.bind_some] at hf
-    cases hs : varOf c "sigma" q with
-    | none => simp [hs] at hf
-    | some sv =>
-      simp only [hs, Option.bind_some] at hf
-      unfold sigmaAt factorAt
-      rw [hs]
-      rcases hfac : g.factor with _ | _ | e
-      · simp [hfac] at hf
-        rw [← hf]
-        simp [evalR_single, fixedFactor, hfac]
-      · cases ha : varOf c "alpha" g.out with
-        | none => simp [hfac, ha] at hf
-        | some a =>
-          simp [hfac, ha] at hf
-          rw [← hf]
-          simp [evalR_pair, fixedFactor, hfac]
-      · simp [hfac] at hf
-        rw [← hf]
-        simp [evalR_single, fixedFactor, hfac]
+  have hfind := find?_param (by simpa [sharedParam] using (compile_spec hc).2.2.1) hg hq
+  have hy := gaugeForm_eval hfind hf y
   have hz : evalR f (solved c) + fixedFactor c g = -1/2 := by
     unfold solved
     rw [evalR_cast]
@@ -112,7 +92,9 @@ private theorem forward_scale {g : GOp} {q : String} {f : Form} (hc : compile c 
   linarith
 
 /-- At every replacement in `restsOn`, the valued output uses the call's own
-    matrix, its σ and factor, and its sole input at the same LP point. -/
+    matrix, its σ and factor, and its sole input at the same LP point.
+    Equality of the term's value with this fresh matrix product justifies
+    the swap for every forward claim at the op that reads these premises. -/
 theorem withLimit_forward {i : ℕ} (hi : (withLimit c).1.limit.replaces i = true) :
     ∃ p g q x, compile c = .ok p ∧ c.ops[i]? = some g ∧ g.param = some q ∧ g.ins = [x] ∧
       q ∈ p.mats ∧ q ∈ p.params ∧ (size c g "pin").toOption = some 1 ∧
@@ -157,5 +139,23 @@ theorem withLimit_forward {i : ℕ} (hi : (withLimit c).1.limit.replaces i = tru
     obtain ⟨u, hu, hz⟩ := eq W z
     obtain rfl := Option.some.inj (ht.symm.trans hu)
     exact hz.symm
+
+-- Probe the same claim at a matrix and its zero-bias alias. Both outputs
+-- are marked, but only the producer may replace the forward premises.
+#guard
+  let x := Expr.act .tanh (.mul (.c 0) (.v 0))
+  let p : Prog :=
+    { mats := ["W"], vecs := ["v", "b"], zvecs := ["b"], params := ["v", "W", "b"]
+      instrs := [⟨0, false, 1, x, false⟩], forward := 1, readout := .g 0
+      rows := [⟨"x", false, x⟩, ⟨"y", false, .g 0⟩, ⟨"z", false, .add (.g 0) (.mul (.c 2) (.v 1))⟩] }
+  match Cert.parse ("axis w\nop 0 in=x out=y pname=W pin=w:1 law=gaussian\n" ++
+      "op 1 in=y out=z pname=b law=zero\nvar 0 sigma W\npoint -1/2") with
+  | .error _ => false
+  | .ok c =>
+    let l := (limitOf c (.ok p)).1
+    let reads := fun i => (restsOn {c with limit := l} i .forward ["linear_init_forward"]).map Prod.snd
+    l.mask == [true, true] && l.operands == #[true, false] &&
+      (reads 0).contains limitPremise && !(reads 1).contains limitPremise &&
+      independentPremises.all fun q => !(reads 0).contains q && (reads 1).contains q
 
 end TensorEngine.Core.Netsor

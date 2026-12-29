@@ -1,7 +1,7 @@
 /- A marked init output has positive limiting mean square (`limitOps_sound`).
-   At each LP point its Gaussian block is independent of its actual input,
-   even on nonhomogeneous paths (`limitOps_gauge`). Replacing the forward
-   premises also requires matching the call's operands (`withLimit_forward`). -/
+   At each LP point the producing matrix block is independent of that instruction's
+   input (`limitOps_gauge`), not necessarily the marked op's input. Only
+   `Limit.replaces` ties the law to the op's own operands (`withLimit_forward`). -/
 import TensorEngine.Proofs.Programs.UsedOnce
 import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Core.NetsorLimit
@@ -587,7 +587,8 @@ theorem FreshRow.gaussian {w : Fin M} {a : ℝ} {X Y : (Idx M n → ℝ) → Fin
   rw [← Limits.map_linear_gaussian, Measure.map_apply hlin hAx]
   rfl
 
-/-- Local law for an actual instruction and the tensor it produces. -/
+/-- The law of `out` conditional on the input expression of its producing
+    matrix instruction `j`. An alias of the output can have a different input. -/
 def Prog.forwardLaw (p : Prog) (μ : Model) (t : ℕ → ℝ) (n j : ℕ) (out : String) : Prop :=
   ∃ (m sc : ℕ) (e : Expr) (hm : m < p.matrices μ),
     p.instrs[j]? = some ⟨m, false, sc, e, false⟩ ∧
@@ -652,9 +653,10 @@ theorem Prog.fresh_forward (hU : p.unshared = true) {j : ℕ} (hj : j < p.forwar
     simp only [Ops.linear_apply]
     ring
 
-/-- The init row of a marked op has the fresh Gaussian law (`FreshRow.gaussian`)
-    relative to its actual input at every width and rescaling. On a homogeneous
-    chain it also scales pointwise by the product of the draw factors. -/
+/-- At every width and rescaling, the marked init output has the fresh Gaussian
+    law (`FreshRow.gaussian`) given the producing matrix instruction's input,
+    even if the marked op is an alias. On a homogeneous chain the output also
+    scales pointwise by the product of the draw factors. -/
 theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .forward)[i]? = some true) :
     ∃ g r j, c.ops[i]? = some g ∧
