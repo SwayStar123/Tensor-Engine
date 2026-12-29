@@ -8,7 +8,7 @@ from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 import pytest
 
@@ -826,23 +826,47 @@ def _square_feedback_case(kind, gain):
 
 
 @needs_core
+@pytest.mark.parametrize("wrap,positive", [
+    pytest.param(lambda g, x: g.act(x, "tanh"), True, id="tanh"),
+    pytest.param(lambda g, x: g.act(x, "silu"), True, id="silu"),
+    pytest.param(lambda g, x: g.bias(x, "shift", zero_init=False), True, id="drawn-sum"),
+    pytest.param(lambda g, x: g.act(g.act(x, "tanh"), "tanh"), False, id="unproved-pivot"),
+])
+def test_a_fresh_square_reads_its_actual_input_but_still_needs_a_positive_pivot(wrap, positive):
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    x = wrap(g, g.bias(g.linear(g.input("x", g.dim("in")), n, "U"), "zero"))
+    g.loss(g.linear(g.linear(x, n, "B"), g.dim("out"), "V"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    assert d.scales["B"].sigma.get("width") == -0.5
+    if not positive:
+        # The second gate has no affine leading coordinate for the pivot test.
+        assert report.limit["forward"] == ((), None, "instruction 0: no positive forward pivot certificate")
+        return
+    assert report.limit["forward"] == (("B",), None, "")
+    key = Var("sigma", "B")
+    forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+    assert report.verdicts[key] == _unstated(e, forward, "B").verdicts[key] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[key][1]
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and unavailable.verdicts[key] == certificate.UNAVAILABLE
+
+
+@needs_core
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
-def test_a_positive_floor_preserves_pivots_but_not_the_exact_forward_gauge(kind, gain):
-    """The earlier square layer scales exactly. The next one reads a centred or uncentred row times a
-    positive feedback scalar: it has a positive pivot, but scaling its input also changes the denominator."""
-    d, e, report = _square_feedback_case(kind, gain)
+def test_a_positive_floor_preserves_the_forward_matrix_law_but_not_the_backward_gauge(kind, gain):
+    d, _, report = _square_feedback_case(kind, gain)
     for name in ("W_h", "W_post"):
         assert d.scales[name].sigma.get("width") == -0.5
     why = "no input-gauge invariance certificate for a map with a fixed positive floor"
-    # One square matrix, then one moment per reduction in the normalizer's term.
-    moments = sum(unquote(word).split().count("red") for line in e.text.splitlines() if line.startswith("op ")
-                  for word in line.split() if word.startswith("vt="))
     assert report.limit == {
-        "forward": (("W_h",), None, f"instruction {1 + moments}: {why}"),
+        "forward": (("W_h", "W_post"), None, ""),
         "backward": ((), None, why),
         "gradient": (("W_post",), None, ""),
     }
-    for target in (Var("sigma", "W_h"), Var("mu", "W_post")):
+    for target in (Var("sigma", "W_h"), Var("sigma", "W_post"), Var("mu", "W_post")):
         assert report.verdicts[target] == "certified"
         assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
 
@@ -855,7 +879,7 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
     assert not unavailable.limit and not unavailable.reads
-    for target in ("sigma[W_h]", "mu[W_post]"):
+    for target in ("sigma[W_h]", "sigma[W_post]", "mu[W_post]"):
         assert _verdict(unavailable, target) == certificate.UNAVAILABLE
     gain, = (line for line in e.text.splitlines() if line.startswith("op ") and " law=const " in line)
 
@@ -866,8 +890,6 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
 
     constant = report.limit
     assert limit("gaussian") == constant
-    assert constant["forward"][0] == ("W_h",) and constant["gradient"][0] == ("W_post",)
-    assert "fixed positive floor" in constant["forward"][2]
     refused = limit("undrawn")["forward"]
     assert refused[:2] == ((), None) and refused[2].endswith("'s init law undrawn is outside the program")
 

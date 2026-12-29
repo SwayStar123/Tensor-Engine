@@ -1,5 +1,5 @@
 /- Eligibility of the compiled program's init rows. Forward marks require positive
-   support and exact gauge. Output cotangents need a rule-form tie and an effective
+   support and a fresh matrix slot. Output cotangents need a rule-form tie and an effective
    Gaussian premise; the direct seed at init does not require homogeneous logits.
    Backward lifting remains restricted to plain homogeneous chains. -/
 import TensorEngine.Core.NetsorCount
@@ -441,18 +441,19 @@ def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
 def Prog.gradientTable (init : Prog) (chain : Bool) : Prepared (GOp → Bool) × String :=
   if chain then (init.gradMarkedTable, "no eligible homogeneous output cotangent") else init.seedTable
 
-def Prog.forwardMarks (p : Prog) (slots : Array GaugeCheck) : Prepared (GOp → Bool) :=
+/-- Under `unshared` the block of each forward matrix slot is independent of
+    its input at every scale. A moment register is not such a slot. -/
+def Prog.forwardMarks (p : Prog) : Prepared (GOp → Bool) :=
+  let slots := p.gSlot
   let rows := p.findRow
   ⟨fun g => match rows g.out false with
-    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && (slots[j]?.getD {}).ok
+    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && slots j
     | _ => false⟩
 
-/-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the
+/-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a matrix G-var below the
     forward pass's end; backward, `bwdMarked`; gradient, a homogeneous chain or direct seed. -/
 def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
-  | .forward =>
-    let init := p.atInit
-    init.forwardMarks (init.scaleTable init.steady)
+  | .forward => p.atInit.forwardMarks
   | .backward =>
     let mark := p.atInit.bwdMarked
     let plain := p.plain
@@ -495,12 +496,6 @@ def Prog.liftRefusal (p : Prog) (fixed : Nat → Bool) (slots : Array GaugeCheck
   match readout.reason with
   | some floor => gaugeRefusal floor
   | none => "the backward gauge lift excludes moment instructions and literal, moment or scalar-map reads"
-
-/-- Report a skipped matrix even alongside a nonempty forward mask. -/
-def forwardWhy (fw : Nat) (slots : Array GaugeCheck) (mask : List Bool) : String :=
-  match (slots.toList.take fw).zipIdx.find? (fun (x, _) => !x.grade.2) with
-  | some (i, j) => s!"instruction {j}: {gaugeRefusal i.floor}"
-  | none => if mask.any id then "" else "no op's init forward row is read through the master theorem"
 
 /-- Why no backward edge is relabelled: `ub_lift` lifts the compiled program rescaled by `gaugeGain` at each feasible
     point, `compile_sound` (at `y`) ties that program to the engine's network and `row_tie_marked` each marked row's
@@ -635,17 +630,15 @@ def tieCheck (c : Cert) (rows : String → Bool) (tied : Bool) (g : GOp) :=
   let rows := p.tiedRows
   fun g => tieCheck c rows.read tied g
 
-/-- One init view and scale scan supply the forward mask and both diagnostics.
-    Output cotangents are candidates until the update reader checks its premise. -/
+/-- The gauge scan diagnoses the backward lift only. Output cotangents are
+    candidates until the update reader checks their premise. -/
 def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
   match r with
   | .error e => ({ why := e, gradWhy := e }, e)
   | .ok p =>
     let init := p.atInit
     if p.unshared && init.kinkFree then
-      let fixed := init.steady
-      let slots := init.scaleTable fixed
-      let marks := (c.ops.map (init.forwardMarks slots).read).toArray
+      let marks := (c.ops.map init.forwardMarks.read).toArray
       let independent := c.indep.toArray
       let mask := (List.range c.ops.length).map fun i =>
         marks[i]?.getD false && !(independent[i]?.getD false)
@@ -654,11 +647,14 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
       let grads := c.ops.map choice.1.read
       let tied := p.gradTie c
       let grad := grads.zipWith (· && tied ·) c.ops
-      let why := if plain then bwdRefusal else init.liftRefusal fixed slots
+      let why := if plain then bwdRefusal else
+        let fixed := init.steady
+        init.liftRefusal fixed (init.scaleTable fixed)
+      let forwardWhy := if mask.any id then "" else "no op's init forward row is read through the master theorem"
       let gradWhy := if grad.any id then ""
         else if grads.any id then "no eligible init output cotangent is tied to its rules' form"
         else choice.2
-      ({ mask, why := forwardWhy p.forward slots mask, grad, gradWhy }, why)
+      ({ mask, why := forwardWhy, grad, gradWhy }, why)
     else
       let why := outsideClass p
       ({ why, gradWhy := why }, why)

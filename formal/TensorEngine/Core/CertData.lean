@@ -113,8 +113,8 @@ structure Source where
   claim : Option String := none
 deriving DecidableEq
 
-/-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`, `Netsor.bwdLift`), and the first
-    forward gauge exclusion or reason for an empty pass. -/
+/-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`, `Netsor.bwdLift`), and the
+    reason for an empty pass. -/
 structure Limit where
   mask : List Bool := []
   why : String := ""
