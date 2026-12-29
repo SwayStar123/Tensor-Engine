@@ -4,7 +4,7 @@ from functools import partial
 import pytest
 import torch
 
-from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, solve
+from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, rule_memo, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Checked
 from tensor_engine.exponents import mono_max, mono_min
@@ -79,6 +79,14 @@ def _check_gate_gradients(build, random):
         for reading in (start, step):
             assert (reading.unproven, reading.proven_grad) == (False, None), name
         assert step.eps_gradient == initial, name
+        if random:
+            assert step.eps_gradient != step.grad and step.eps_gradient.le(step.grad), name
+        else:
+            assert step.eps_gradient == step.grad, name
+
+    if not random:
+        assert BUILT_READ_COHERENCE in d.stated
+        assert not dict(d.assumptions.broadcast_means)["lerp"].training_only
 
     # L terms of size 1/(n L) per stack: coherent through a built gate; sqrt(L) at random init.
     independent = mono_max([Mono.of(**{axis: "-1/2"}) for axis in DEPTHS])
