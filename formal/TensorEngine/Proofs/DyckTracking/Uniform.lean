@@ -28,8 +28,8 @@ lemma branched_of_liveAgree {S : Set (PosProfile C)} (h : Admissible U K) (hd : 
 theorem region_population (h : Admissible U K) (hl : LocalJets U K R) (hd : LiveAgree U (DyckRegion U K R) k)
     (hk : k ≤ K) (hs : ∃ s, ∀ i : Region U K R, size U k i.val ≤ s) :
     Population U (fun i : Region U K R => i.val) (fun i => size U k i.val) k :=
-  dyck_population h hl.jetted (Or.inr hs) (fun _ hj => branched_of_liveAgree h hd hk (fun i => i.2) hj) hk
-    fun _ => le_rfl
+  dyck_population h hl.jetted (h.toReusable.mapsCtl (fun _ => one_le_size) hs)
+    (fun _ hj => branched_of_liveAgree h hd hk (fun i => i.2) hj) hk fun _ => le_rfl
 
 omit [Fintype C] [Nonempty C] in
 /-- The population scalars are bounded over the region where the size is. -/
@@ -77,7 +77,7 @@ lemma refocus_upper (n : Region U K R) (hk : k < K) (t : ℕ) :
 omit [Fintype C] [DecidableEq C] [Nonempty C] in
 /-- The refocusing mass is bounded on the region. -/
 lemma refocusMass_region (n : Region U K R) (hk : k ≤ K) :
-    refocusMass U k n.val ≤ 1 + ∑ j ∈ range k, ∑ t ∈ range j, Fintype.card (Refocusing U j t) * max R 0 :=
+    refocusMass U k n.val ≤ massCap U k R :=
   add_le_add le_rfl (sum_le_sum fun _ hj => sum_le_sum fun t _ =>
     refocus_upper n ((mem_range.mp hj).trans_le hk) t)
 
@@ -124,8 +124,7 @@ theorem region_size (h : Admissible U K) (hl : LocalJets U K R) (hd : ∀ j < k,
       calc 1 = pivotFloor U k i.val * (pivotFloor U k i.val)⁻¹ := (mul_inv_cancel₀ hp.ne').symm
         _ ≤ pivotFloor U k i.val * max r 1 := mul_le_mul_of_nonneg_left
             (this.trans ((hr i).trans (le_max_left _ _))) hp.le
-    let ΛR := 1 + ∑ j ∈ range (k+1), ∑ t ∈ range j, Fintype.card (Refocusing U j t) * max R 0
-    have hbd (i : Region U K R) : size U (k+1) i.val ≤ ΛR / min (1 / max r 1) δ :=
+    have hbd (i : Region U K R) : size U (k+1) i.val ≤ massCap U (k+1) R / min (1 / max r 1) δ :=
       div_le_div₀ (zero_le_one.trans (one_le_refocusMass.trans (refocusMass_region i hk)))
         (refocusMass_region i hk) hm0 (hfl' i)
     have H := region_population (R := R) h hl hag' hk ⟨_, hbd⟩

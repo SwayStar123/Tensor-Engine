@@ -1,4 +1,4 @@
-/- P484 Lemma 8.1: population integrals are Lipschitz in the parameter, with the descended jet as the derivative. -/
+/- Population integrals are Lipschitz in the parameter, with the descended jet as the derivative. -/
 import TensorEngine.Proofs.DyckTracking.PCancellation
 
 open MeasureTheory ProbabilityTheory Set Real

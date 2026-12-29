@@ -1,4 +1,4 @@
-/- P485 §6, P484 §11.4: a gate that vanishes almost everywhere at each scalar vector of a ball vanishes off one common
+/- A gate that vanishes almost everywhere at each scalar vector of a ball vanishes off one common
 null set, giving the input-class null function of an inactive step. -/
 import TensorEngine.Proofs.DyckTracking.Avoid
 

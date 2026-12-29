@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
 import Mathlib.Topology.Algebra.Order.LiminfLimsup
 
-/-! P485 §7: the forward-tolerance schedule over the scalars in program order, and its two instantiations. -/
+/-! The forward-tolerance schedule over the scalars in program order, and its two instantiations. -/
 
 open Filter Finset Topology
 
@@ -104,49 +104,31 @@ lemma le_ev (k : ℕ) : ε₀ ≤ σ.ev k := by
 lemma succ_le_ev {k : ℕ} {ℓ : Fin L} (h : U.skeleton.time ℓ ≤ k) : σ.τ (ℓ.val + 1) ≤ σ.ev k :=
   σ.mono ((lt_cnt_iff k ℓ).2 h) (cnt_le k)
 
-/-- Polynomial multipliers `K j * X ^ e j` of the moments and maps give `τ L` a polynomial multiple of `ε₀` (the
-schedule of Theorem 3′). -/
-lemma le_poly (h0 : 0 ≤ ε₀) (hX : 1 ≤ X) (K : ℕ → ℝ) (e : ℕ → ℕ) (hK : ∀ j, 0 ≤ K j)
-    (hmom : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → Cm ℓ * X ^ cm ℓ ≤ K ℓ * X ^ e ℓ)
-    (hmap : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → ∀ t, 0 ≤ t → ω ℓ t ≤ K ℓ * X ^ e ℓ * t) :
-    σ.τ L ≤ (∏ j ∈ range L, max 1 (K j)) * X ^ (∑ j ∈ range L, e j) * ε₀ := by
-  have hX0 : 0 ≤ X := zero_le_one.trans hX
-  suffices H : ∀ n, n ≤ L → σ.τ n ≤ (∏ j ∈ range n, max 1 (K j)) * X ^ (∑ j ∈ range n, e j) * ε₀ from H L le_rfl
+/-- A common linear bound on the moment and map multipliers compounds once per scalar. -/
+lemma le_pow (h0 : 0 ≤ ε₀) {B : ℝ} (hB : 1 ≤ B)
+    (hmom : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → Cm ℓ * X ^ cm ℓ ≤ B)
+    (hmap : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → ∀ t, 0 ≤ t → ω ℓ t ≤ B * t) :
+    σ.τ L ≤ B ^ L * ε₀ := by
+  suffices H : ∀ n ≤ L, σ.τ n ≤ B ^ n * ε₀ from H L le_rfl
   intro n
   induction n with
-  | zero =>
-    intro _
-    simp [σ.τ0]
+  | zero => simp [σ.τ0]
   | succ n ih =>
     intro hn
-    have hnL : n < L := hn
-    have hQ := ih (Nat.le_succ n |>.trans hn)
-    have ht := σ.tol_nonneg h0 (Nat.le_succ n |>.trans hn)
-    set Q := (∏ j ∈ range n, max 1 (K j)) * X ^ (∑ j ∈ range n, e j) * ε₀ with hQd
-    have hQ0 : 0 ≤ Q := ht.trans hQ
-    have hm1 : 1 ≤ max 1 (K n) := le_max_left _ _
-    have hXe : 1 ≤ X ^ e n := one_le_pow₀ hX
-    have hT : Q * (max 1 (K n) * X ^ e n) ≤
-        (∏ j ∈ range (n + 1), max 1 (K j)) * X ^ (∑ j ∈ range (n + 1), e j) * ε₀ := by
-      rw [prod_range_succ, sum_range_succ, pow_add, hQd]
-      apply le_of_eq
-      ring
-    have hKX : K n * X ^ e n * σ.τ n ≤ Q * (max 1 (K n) * X ^ e n) :=
-      calc K n * X ^ e n * σ.τ n ≤ K n * X ^ e n * Q :=
-            mul_le_mul_of_nonneg_left hQ (mul_nonneg (hK n) (pow_nonneg hX0 _))
-        _ ≤ Q * (max 1 (K n) * X ^ e n) := by
-          have := le_max_right 1 (K n)
-          nlinarith [mul_nonneg hQ0 (sub_nonneg.2 this), pow_nonneg hX0 (e n)]
-    have hQT : Q ≤ Q * (max 1 (K n) * X ^ e n) := by
-      nlinarith [mul_nonneg hQ0 (sub_nonneg.2 hm1), mul_nonneg hQ0 (sub_nonneg.2 hXe)]
-    refine le_trans ?_ hT
-    cases hs : U.skeleton.scalar ⟨n, hnL⟩ with
+    have hn' := Nat.le_of_succ_le hn
+    have ht := σ.tol_nonneg h0 hn'
+    rw [pow_succ', mul_assoc]
+    refine le_trans ?_ (mul_le_mul_of_nonneg_left (ih hn') (zero_le_one.trans hB))
+    have hτ : σ.τ n ≤ B * σ.τ n := le_mul_of_one_le_left ht hB
+    let ℓ : Fin L := ⟨n, hn⟩
+    change σ.τ (ℓ.val + 1) ≤ B * σ.τ ℓ.val
+    cases hs : U.skeleton.scalar ℓ with
     | moment ψ =>
-      rw [show n + 1 = (⟨n, hnL⟩ : Fin L).val + 1 from rfl, σ.mom ⟨n, hnL⟩ ψ hs]
-      exact max_le (hQ.trans hQT) (le_trans (mul_le_mul_of_nonneg_right (hmom ⟨n, hnL⟩ ψ hs) ht) hKX)
+      rw [σ.mom ℓ ψ hs]
+      exact max_le hτ (mul_le_mul_of_nonneg_right (hmom ℓ ψ hs) ht)
     | map Φ =>
-      rw [show n + 1 = (⟨n, hnL⟩ : Fin L).val + 1 from rfl, σ.map ⟨n, hnL⟩ Φ hs]
-      exact max_le (hQ.trans hQT) (le_trans (hmap ⟨n, hnL⟩ Φ hs _ ht) hKX)
+      rw [σ.map ℓ Φ hs]
+      exact max_le hτ (hmap ℓ Φ hs _ ht)
 
 end Sched
 

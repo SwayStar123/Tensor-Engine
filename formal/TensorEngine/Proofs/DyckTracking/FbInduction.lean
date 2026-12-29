@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.DyckTracking.Good
 import TensorEngine.Proofs.DyckTracking.Sched
 
-/-! P485 §7 (Theorem 7.1): the forward induction on the quantitative record. At forward tolerances `σ.ev k` the record
+/-! The forward induction on the quantitative record. At forward tolerances `σ.ev k` the record
 of every prefix, the scalar errors of program order and the leverage bound hold on the good event; a moment scalar is
 read through the fitted slot chain of its function (`theta_test_close`), a map through its modulus. -/
 

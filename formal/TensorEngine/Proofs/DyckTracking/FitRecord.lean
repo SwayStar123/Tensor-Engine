@@ -1,6 +1,6 @@
 /- A parametrised test read through the fitted chain: its empirical average of one class at the sample's cube
    parameter is its population average at the cube centre up to the summed local errors and the parameter distance of
-   the sample to the centre (the three scalar errors of P484 §11 ride in that distance). -/
+   the sample to the centre, including the three scalar errors. -/
 import TensorEngine.Proofs.DyckTracking.FitCross
 import TensorEngine.Proofs.DyckTracking.FitCube
 
@@ -15,7 +15,7 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k p : ℕ} {R : WithTop ℝ} {U : Usage C M L}
   {N : ι → PosProfile C}
 
-/-- P483 (59): the Stein factor carries the input floor to the output floor. -/
+/-- The Stein factor carries the input floor to the output floor. -/
 lemma edgeRatio_mul_profFloor (n : PosProfile C) (k : ℕ) :
     U.edgeRatio k n * profFloor n (U.skeleton.inputClass k) = profFloor n (U.skeleton.outputClass k) := by
   have hi : (0 : ℝ) < n.val (U.skeleton.inputClass k) := Nat.cast_pos.mpr (n.property _)
@@ -38,7 +38,7 @@ lemma edgeRatio_budget_le {k t : ℕ} (hk : k < K) (ht : U.Opp t k) (n : PosProf
       have := refocusSum_le_size (U := U) (n := n) (k := K) (hk'.trans_lt hk) ho.1
       linarith [profFloor_le_one n (U.skeleton.outputClass k')]) ht le_rfl (edgeRatio_mul_profFloor n k)
 
-/-- A parametrised test `F` read through the chain `G` of class `a`: at a matching cube parameter within `d` of the centre,
+/-- A test `F` read through the chain `G` of class `a`: at a matching cube parameter within `d` of the centre,
 the average of `F` over a sample is within the summed local errors and `p * Cb * d` of its population average at the
 centre. -/
 def SlotTest (K : ℕ) (R : WithTop ℝ) (E : FitData U N p) (ix : ι) (a : C) (k : ℕ) (G : ∀ j, Row j → Jet p)
