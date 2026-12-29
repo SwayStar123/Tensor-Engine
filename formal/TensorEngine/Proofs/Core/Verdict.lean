@@ -28,19 +28,19 @@ theorem discharged_iff (c : Cert) (op : Nat) (premise : String) :
   simp only [Cert.discharged, productPremise, positionPremise, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
     List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false, or_assoc, and_assoc, shows]
 
-/-- A call keeps every claim premise except those the core shows (`discharged_iff`) and, at a forward call of an op in
-    the forward master-theorem mask, the two forward premises; there it rests on `limitPremise` for each claim that
+/-- A call keeps every claim premise except those the core shows (`discharged_iff`) and, at a forward call tied to a matrix
+    in the forward master-theorem mask, the two forward premises; there it rests on `limitPremise` for each claim that
     rested on one of them. -/
 theorem restsOn_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (claim premise : String) :
     (claim, premise) ∈ restsOn c op pass claims ↔
       ((claim, premise) ∈ claimRests c op claims ∧
         ¬(c.discharged op premise = true ∨
-          pass = .forward ∧ c.limit.mask.getD op false = true ∧ premise ∈ independentPremises)) ∨
-      (pass = .forward ∧ c.limit.mask.getD op false = true ∧ claim ∈ claims ∧
+          pass = .forward ∧ c.limit.replaces op = true ∧ premise ∈ independentPremises)) ∨
+      (pass = .forward ∧ c.limit.replaces op = true ∧ claim ∈ claims ∧
         (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise) := by
   simp only [restsOn, List.mem_append, List.mem_filter]
   generalize c.discharged op premise = d
-  generalize c.limit.mask.getD op false = l
+  generalize c.limit.replaces op = l
   cases d <;> cases l <;> cases pass <;> simp [List.mem_map, List.mem_eraseDups, and_assoc, @eq_comm _ limitPremise]
 
 /-- An op in the answered certificate's forward mask is marked by `limitOps` (the mask also drops the ops the core shows
@@ -53,12 +53,13 @@ theorem withLimit_limit {c : Cert} {op : Nat}
   | ok p =>
     simp only [hc] at h ⊢
     by_cases hu : (p.unshared && p.atInit.kinkFree) = true
-    · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h ⊢
+    · simp only [hu, ite_true, List.getD_eq_getElem?_getD, List.getElem?_toArray] at h ⊢
       by_cases ho : op < c.ops.length
-      · simp only [List.getElem?_map, List.getElem?_range ho, Option.map_some, Option.getD_some, Bool.and_eq_true] at h
-        cases hl : (p.limitOps c .forward)[op]? with
-        | none => simp [hl] at h
-        | some b => simpa [hl] using h.1
+      · simp only [List.getElem?_map, List.getElem?_range ho, List.getElem?_eq_getElem ho, Option.map_some,
+          Option.getD_some, Bool.and_eq_true] at h
+        simp only [Netsor.Prog.limitOps, Netsor.Stream.eligible, hu, ite_true, List.getElem?_map, List.getElem?_eq_getElem ho,
+          Option.map_some, Option.some.injEq, Bool.and_eq_true]
+        exact h.1
       · simp [List.getElem?_eq_none (by simpa using ho : (List.range c.ops.length).length ≤ op)] at h
     · simp [hu] at h
 
@@ -67,11 +68,12 @@ theorem withLimit_limit {c : Cert} {op : Nat}
 theorem restsOn_route {c : Cert} {op : Nat} {pass : Pass} {claims : List String} {claim premise : String}
     (h : (claim, premise) ∈ restsOn (ready c) op pass claims)
     (hn : (claim, premise) ∉ claimRests (ready c) op claims) :
-    pass = .forward ∧ (Netsor.limitOps c .forward)[op]? = some true ∧ claim ∈ claims ∧
+    pass = .forward ∧ (Netsor.withLimit c).1.limit.replaces op = true ∧
+      (Netsor.limitOps c .forward)[op]? = some true ∧ claim ∈ claims ∧
       (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise := by
   rcases (restsOn_iff _ _ _ _ _ _).1 h with ⟨h1, -⟩ | ⟨hp, hl, hcl, hq, he⟩
   · exact absurd h1 hn
-  · exact ⟨hp, withLimit_limit hl, hcl, hq, he⟩
+  · exact ⟨hp, hl, withLimit_limit (Bool.and_eq_true_iff.mp hl).1, hcl, hq, he⟩
 
 /-- `lifts`: some source reads `bwdPremise`, and each that does is `lifted`. -/
 theorem lifts_iff (marked : List Bool) (ps : List Source) :

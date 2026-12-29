@@ -1,4 +1,4 @@
-/- P479 Lemma 2* (C): the hat oscillation class. Tests of the not-yet-integrated hats and of the row, with each hat
+/- The hat oscillation class. Tests of the not-yet-integrated hats and of the row, with each hat
    differentiated at most once (a mask), and coordinate oscillations in the row slots only. -/
 import TensorEngine.Proofs.DyckTracking.Kernel
 

@@ -23,6 +23,9 @@ def call (request : String) : String :=
     | "passes" :: lines => Cert.passesAnswer ("\n".intercalate lines)
     | "moments" :: lines => Cert.momentAnswer ("\n".intercalate lines)
     | "product" :: lines => Cert.productAnswer ("\n".intercalate lines)
+    | "netsor-draws" :: certificate => do
+      let c ← Cert.parse ("\n".intercalate certificate)
+      pure (if Netsor.needsDraws c then "1" else "0")
     | "witness" :: certificate => Witness.answer ("\n".intercalate certificate)
     | "solver" :: data => SolverData.answer ("\n".intercalate data)
     | first :: certificate => match first.dropPrefix? "cert-whatif " with
