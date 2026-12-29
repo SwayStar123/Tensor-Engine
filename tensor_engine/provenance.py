@@ -1081,6 +1081,11 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                          "width past the crossover, an upper bound below it and where the width grows with the count "
                          "(a rule reading the score-value covariance decides it where `overlap.decide` derives P: "
                          "every op from one normed shared input declares its carry, `Primitive.overlap_carry`)")
+            if a is b and (i, j) not in met_pairs:    # aligned self-contraction, not an average
+                if issue:
+                    found.append(Correlated(op.output.name, op.kind, f"reads {a.name}'s Gram across positions aligned",
+                                            tuple(shared), derived=True, issue=issue, repeated_ids=repeats))
+                continue
             # The Gram read conditions on the shared input, so meeting at the same coordinates does not invalidate it.
             if overlaps is None:
                 overlaps = core_overlaps(graph, init)
@@ -1089,11 +1094,6 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                           overlap=overlaps.get(op.output.name, (None, None))[0])
             if (i, j) in met_pairs:     # met at the same positions too: one record, carrying the across read's checks
                 found[met_pairs[i, j]] = replace(found[met_pairs[i, j]], **across)
-            elif a is b:    # a tensor with itself: the op's rule reads its Gram aligned, a contraction, not an average
-                if issue:
-                    found.append(Correlated(op.output.name, op.kind, f"reads {a.name}'s Gram across positions aligned",
-                                            tuple(shared), derived=True, issue=issue, repeated_ids=repeats))
-                continue
             else:
                 record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
