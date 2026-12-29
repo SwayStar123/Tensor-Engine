@@ -340,9 +340,13 @@ def _pointwise(t, adjoint, op, xs, sc):
     included) of a linear form of the op's one input over the output's labels, the adjoint the seed times the form's
     constant times f's partial; None for any other term."""
     from ..step_constants import pointwise_rule, signed
-    if not (isinstance(t, Co) and t.attr is None and len(t.args) == 1 and len(xs) == 1
-            and not isinstance(ACTIVATIONS.probe(t.fn), str)
-            and _alike(t.args[0], t) and (form := _form(t.args[0], op, sc.ctx)) is not None):
+    from ..step_transport import refused
+    if not (isinstance(t, Co) and t.attr is None and len(t.args) == 1 and len(xs) == 1):
+        return None
+    activation = ACTIVATIONS.probe(t.fn)
+    if isinstance(activation, str):
+        raise refused(op, activation)
+    if activation is None or not _alike(t.args[0], t) or (form := _form(t.args[0], op, sc.ctx)) is None:
         return None
     i, c = form
     d = adjoint.get(i)

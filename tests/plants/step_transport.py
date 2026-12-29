@@ -22,7 +22,7 @@ from tensor_engine.step_transport import moved_rule
 from tests.plants import Plant
 from tensor_engine.use_kernels import Uses
 from tests.step_constants_cases import _expand_graph, predict
-from tests.test_first_step_respellings import IDENTITY, _core, _moved, _moves, _swap
+from tests.test_first_step_respellings import IDENTITY, _core, _moved, _moves, _step, _swap
 
 REFUSED = UnsupportedFirstStepError
 EXPAND_BASE = {"vocab": 64, "d": 64, "n": 4, "c": 64}
@@ -144,6 +144,9 @@ PLANTS = {
         Plant(lambda: _read_map("select", _padded), lambda: _read_map("select"), raises=entry_map.Unread),
         Plant(lambda: _swapped_read(_position_swapped), _clean_swapped_read, raises=entry_map.Unread)),
 
+    "tensor_engine.defn.linear_step:_pointwise": Plant(
+        lambda: _step("act", lambda x, *_: term.co("leaky_relu@invalid", x)),
+        lambda: _step("act", lambda x, *_: term.co("relu", x)), raises=REFUSED),
     "tensor_engine.defn.linear_step:_transported": tuple(
         Plant(lambda f=fault: _read(f), _read, raises=REFUSED) for fault in (_twice, _picked)),
     "tensor_engine.defn.linear_step:_transported.<locals>.mapped": Plant(lambda: _read(_shuffled), _read,

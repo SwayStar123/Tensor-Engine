@@ -350,12 +350,27 @@ def test_callable_numeric_floor_is_not_a_literal():
         assert not core.ray(op, out, 0, (t.B,))
 
 
-@pytest.mark.parametrize("suffix", ["invalid", "2"])
-def test_unregistered_family_member_is_not_a_scalar_law(suffix):
+def test_unregistered_family_member_is_not_a_scalar_law():
     op, x = unary()
-    y = t.co("leaky_relu@" + suffix, x)
+    y = t.co("leaky_relu@2", x)
     assert core.degrees(op, t.Defn(y)).inputs == (None,)
     assert not core.ray(op, t.Defn(t.co("div", y, x)), 0, (t.B,))
+
+
+def test_malformed_family_option_names_why_its_law_is_unavailable():
+    from tensor_engine.defn.linear_step import step_rule
+    from tensor_engine.errors import FirstStepRefused
+    from tensor_engine.step_constants import Stat
+
+    op, x = unary()
+    y = t.co("leaky_relu@invalid", x)
+    reason = "leaky_relu@invalid.*float"
+    with pytest.warns(RuntimeWarning, match=reason):
+        assert core.degrees(op, t.Defn(y)).inputs == (None,)
+    with pytest.warns(RuntimeWarning, match=reason):
+        assert not core.ray(op, t.Defn(t.co("div", y, x)), 0, (t.B,))
+    with pytest.raises(FirstStepRefused, match=reason):
+        step_rule(t.Defn(y), op, [Stat(1.)], SimpleNamespace(ctx=CTX))
 
 
 def test_reductions_preserve_exactly_the_unreduced_labels():

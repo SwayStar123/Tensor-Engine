@@ -494,8 +494,8 @@ class _Registry(dict):
     """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
 
     def _selection(self, name: str) -> tuple[Parameter, float] | None:
-        family, _, value = name.partition("@")
-        parameter = self[family].parameter if value and family in self else None
+        family, separator, value = name.partition("@")
+        parameter = self[family].parameter if separator and family in self else None
         if parameter is None:
             return None
         v = float(value)
@@ -508,8 +508,8 @@ class _Registry(dict):
         parameter, value = choice
         return parameter.member(value)
 
-    def probe(self, name: str) -> Activation | str:
-        """A declared activation or constructed family member, otherwise the reason for refusing its key."""
+    def probe(self, name: str) -> Activation | str | None:
+        """The registration, None for a nonmember, or the parse error for a malformed family option."""
         if name in self:
             return self[name]
         try:
@@ -517,7 +517,7 @@ class _Registry(dict):
         except ValueError as error:  # malformed numeric option
             return f"{name}: {error}"
         if choice is None:
-            return f"unregistered activation {name!r}"
+            return None
         parameter, value = choice
         return parameter.member(value)
 
