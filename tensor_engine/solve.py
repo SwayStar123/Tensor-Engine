@@ -10195,43 +10195,56 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
 
 
 def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str]:
-    """Carry handles to unions of upstream bounds. Forks share a handle and equivalent joins reuse it.
-    Only a floored divisor needs the members, and each requested union is expanded once, in graph order."""
+    """Each tensor carries a set of upstream bounds. Intern a sparse binary trie over reader indices:
+    equal sets have the same handle even after redundant joins, and unions share unchanged subtrees.
+    Depth is at most the bit length of a graph index. Only actual floors enumerate reader names."""
     eps = {name: [] for name in names}
-    reached, joins, children = {}, {}, {}
-
-    def union(parts):
-        if len(parts) == 1:
-            return next(iter(parts))
-        if parts not in joins:
-            key = len(joins)
-            joins[parts] = key
-            children[key] = parts
-        return joins[parts]
+    readers = list(eps)
+    index = {name: i for i, name in enumerate(readers)}
+    depth = (len(readers) - 1).bit_length()
+    nodes = [None, None]   # 0: empty subtree; 1: a present leaf
 
     @cache
-    def members(root):
-        seen, stack, leaves = set(), [root], []
-        while stack:
-            part = stack.pop()
-            if part not in seen:
-                seen.add(part)
-                if part in children:
-                    stack.extend(children[part])
-                else:
-                    leaves.append(part)
-        return leaves
+    def branch(left, right):
+        nodes.append((left, right))
+        return len(nodes) - 1
 
+    @cache
+    def singleton(i, height):
+        if not height:
+            return 1
+        child = singleton(i >> 1, height - 1)
+        return branch(0, child) if i & 1 else branch(child, 0)
+
+    @cache
+    def union(a, b):
+        if not a or a == b:
+            return b
+        if not b:
+            return a
+        l1, r1 = nodes[a]
+        l2, r2 = nodes[b]
+        return branch(union(l1, l2), union(r1, r2))
+
+    def warn(node, floor, prefix=0, bit=1):
+        if node == 1:
+            eps[readers[prefix]].append(floor)
+        elif node:
+            left, right = nodes[node]
+            warn(left, floor, prefix, bit * 2)
+            warn(right, floor, prefix + bit, bit * 2)
+
+    reached = {}
     for op in graph.ops:
         name = op.output.name
-        parts = frozenset(reached[t] for t in op.inputs if t in reached)
-        if parts and primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
-            for source in members(union(parts)):
-                eps[source].append(name)
-        if name in names:
-            parts = parts | {name}
-        if parts:
-            reached[op.output] = union(parts)
+        bounds = 0
+        for t in op.inputs:
+            bounds = union(bounds, reached.get(t, 0))
+        if bounds and primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
+            warn(bounds, name)
+        if name in index:
+            bounds = union(bounds, singleton(index[name], depth))
+        reached[op.output] = bounds
     return {name: (f"; the floored divisors of {', '.join(ops)} downstream read their eps crossovers "
                    f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
                    "ends earlier") if ops else "" for name, ops in eps.items()}
