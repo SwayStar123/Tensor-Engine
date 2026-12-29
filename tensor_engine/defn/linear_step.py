@@ -14,7 +14,7 @@ from dataclasses import fields, replace
 from fractions import Fraction
 
 from .._scalar import matches_ratio
-from ..activations import ACTIVATIONS, Activation
+from ..activations import ACTIVATIONS
 from ..exponents import Mono, same_type
 from .. import measurable
 from . import diff
@@ -341,7 +341,7 @@ def _pointwise(t, adjoint, op, xs, sc):
     constant times f's partial; None for any other term."""
     from ..step_constants import pointwise_rule, signed
     if not (isinstance(t, Co) and t.attr is None and len(t.args) == 1 and len(xs) == 1
-            and isinstance(ACTIVATIONS.probe(t.fn), Activation)
+            and not isinstance(ACTIVATIONS.probe(t.fn), str)
             and _alike(t.args[0], t) and (form := _form(t.args[0], op, sc.ctx)) is not None):
         return None
     i, c = form
