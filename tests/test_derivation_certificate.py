@@ -54,9 +54,15 @@ def test_clean_certifies_the_derivations_exponents():
 
 
 @cache
-def _transformer_steps() -> certificate.Emitted:
-    """The transformer's certificate with its Adam step coefficients."""
-    return certificate.emit(lambda: derive_for(M.transformer(), ADAM), ADAM)[1][0]
+def _transformer_raw() -> list:
+    """The transformer's certificate as emitted before `redual`."""
+    with mock.patch.object(certificate, "redual", lambda emitted: emitted):
+        return certificate.emit(lambda: derive_for(M.transformer(), ADAM), ADAM)[1]
+
+
+@cache
+def _transformer() -> certificate.Emitted:
+    return certificate.redual(_transformer_raw())[0]
 
 
 @needs_core
@@ -65,7 +71,7 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`).
     Its second block's queries read a lookup-led average whose lookup reaches the sum's replayed scale (`ledFault`), so
     their gradient certifies."""
-    e = _transformer_steps()
+    e = _transformer()
     strict, = certificate.check([e])
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
     assert strict.steps["grad", "W_q1"] == "certified"
@@ -82,7 +88,7 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
 def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
     """`free`: the core refuses a call field naming an `M` variable (call lines are outside the digest) and a listed row
     reading one; a capped variable relabelled `M` (digest recomputed) loses its bound and rows, so it certifies nothing."""
-    e = _transformer_steps()
+    e = _transformer()
     lines = e.text.split("\n")
     minimum = next(line.split()[1] for line in lines if line.startswith("var ") and line.split()[2] == "M")
     call = next(i for i, line in enumerate(lines) if line.startswith("call ") and " sigma=$" in line)
@@ -1258,8 +1264,12 @@ def _tanh():
 
 
 @cache
+def _stack_chain() -> list:
+    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1]
+
+
 def _stack():
-    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1][0]
+    return _stack_chain()[0]
 
 
 def _rejections(report) -> set[str]:
@@ -1314,6 +1324,51 @@ def test_a_stream_updates_depth_read_is_the_cores_only_at_its_streams_declared_d
     assert "depth" not in blocked(lines)
     faulty = [fault(line) for line in lines]
     assert faulty != lines and "depth" in blocked(faulty)
+
+
+@needs_core
+def test_a_rejected_exact_minimum_row_gives_way_to_the_recipe_operand_the_core_justifies():
+    """`Cert.relaxedRows`: the stack's final norm bounds its change by an exact minimum, a row no justification may
+    read; the emitter lists the cap-relaxed recipe operand the core proposes in its place, so with the stack's depth
+    premises stated every exponent certifies. That row forged back to the minimum's leaves `sigma[W_out]` refused."""
+    premises = ("per-layer buffers differ", "writes mean zero over depth", "depth-tied blocks")
+    chain = [e.text.split("\n") + [f"stated {certificate.token(p)}" for p in premises] for e in _stack_chain()]
+    check = lambda texts: certificate.check([certificate.rebound(e, t) for e, t in zip(_stack_chain(), texts)])
+    assert all(v == "certified" for report in check(chain) for v in report.verdicts.values())
+    lines = chain[1]
+    rows, whys = plants._of(lines, "row "), plants._of(lines, "why ")
+    minimum = {int(line.split()[1]) for line in plants._of(lines, "var ") if line.split()[2] == "M"}
+    read = next(i for i, row in enumerate(rows) if minimum & set(certificate.entries(row.split()[2]))
+                and whys[i] == whys[-1])
+    forged = [rows[read] if line == rows[-1] else line for line in lines]
+    sigma = next(v for v in _stack_chain()[1].variables if str(v) == "sigma[W_out]")
+    assert "reads an exact minimum" in check([chain[0], forged, chain[2]])[1].verdicts[sigma]
+
+
+def test_listed_rows_go_after_the_solves_own_and_move_its_split_alternatives_past_them():
+    """`_listed`: a proposed row follows the listed rows, its justification theirs; a proof's or bound's alternative
+    row (an index past the listed rows) moves past it, a listed row's index stays."""
+    text = "\n".join(["row 0 0:1", "row 0 1:1", "point 0 0", "proof 0 S 0 2 L 0:1,2:1 L 1:1,2:1", "ub 1:1 E 2:1,1:1",
+                      "why bound 0", "why bound 1"])
+    e = certificate._listed(certificate.Emitted(text, [], "", {}), [["0", "0:1,1:-1", "rule 0 -"]])
+    assert e.text.split("\n") == ["row 0 0:1", "row 0 1:1", "row 0 0:1,1:-1", "point 0 0",
+                                  "proof 0 S 0 2 L 0:1,3:1 L 1:1,3:1", "ub 1:1 E 1:1,3:1", "why bound 0", "why bound 1",
+                                  "why rule 0 -"]
+    assert e.appended == 1
+
+
+@needs_core
+def test_listing_the_cores_proposals_leaves_the_certified_reads_of_a_transformer_unchanged():
+    """`_redual` bounds each target over the solve's own accepted rows first: the rows `relaxed` appends move no
+    certified coefficient's claims, premises or fragment."""
+    raw = _transformer_raw()
+    with mock.patch.object(certificate, "relaxed", lambda emitted: emitted):
+        base = certificate.check(certificate.redual(raw))
+    for old, new in zip(base, certificate.check(certificate.redual(raw))):
+        for v, verdict in old.verdicts.items():
+            if verdict == "certified":
+                assert new.verdicts[v] == verdict and new.reads.get(v) == old.reads.get(v), v
+                assert new.fragment.get(v) == old.fragment.get(v), v
 
 
 @needs_core
@@ -1989,7 +2044,7 @@ def test_a_lookup_led_average_short_of_its_replayed_scale_refuses_the_steps_read
     `ledTied`, but the lookup falls short of the sum's replayed scale, so a gradient reading it (W_q1's) is refused.
     The planted x* also violates recipe rows, so the test pins the rejection family `ledFault` gives (clean case: the
     transformer test above certifies W_q1's gradient)."""
-    e = _transformer_steps()
+    e = _transformer()
     lines = e.text.split("\n")
     at = next(i for i, line in enumerate(lines) if line.startswith("point "))
     point = lines[at].split()[1:]

@@ -663,6 +663,21 @@ def unmet (c : Cert) (rs := replays c) : Option Rejection :=
 def errors (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Option Rejection) :=
   (c.lp.rows.zip c.whys).map fun (r, w) => rowError c rs r w t
 
+/-- For each rejected rule or require row, the rows its calls' demands justify in its place (`relaxedOperands`) that
+    check, `x*` meets and no listed row repeats, with its justification: untrusted proposals a certificate may list. -/
+def relaxedRows (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Row × Why) :=
+  let fresh := fun (r : Row) (w : Why) => (rowError c rs r w t).isNone &&
+    decide (Solver.eval r.form c.lp.at ≤ r.bound) && !c.lp.rows.any (sameRow r)
+  let proposed := ((c.lp.rows.zip c.whys).zip (errors c rs t)).flatMap fun ((_, w), e) =>
+    let own := match w with
+      | .rule var calls => some (some var, calls)
+      | .require calls => some (Option.none, calls)
+      | _ => Option.none
+    match e, own with
+    | some _, some (own, calls) => ((relaxedOperands (lowerCall c) c rs own calls).filter (fresh · w)).map (·, w)
+    | _, _ => []
+  proposed.foldl (fun kept p => if kept.any (sameRow p.1 ·.1) then kept else kept ++ [p]) []
+
 def solvePremises (c : Cert) (rs : List Replay) : List Source :=
   let members := assessments c rs
   let ex := exacts c
