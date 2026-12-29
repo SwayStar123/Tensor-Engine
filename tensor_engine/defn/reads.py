@@ -519,10 +519,13 @@ def movement_wire(op, definition, query):
         return None
     try:
         feature_labels(op.output, definition.out.labels)
-        for i, leaf in _inputs(definition).items():
-            if not frame_matches(op.inputs[i], leaf.labels):
-                return None
-            feature_labels(op.inputs[i], leaf.labels)
+        slots = {}
+        for leaf in term.walk(definition.out):
+            if isinstance(leaf, term.Input):
+                x = op.inputs[leaf.index]
+                if slots.setdefault(leaf.index, leaf.labels) != leaf.labels or not frame_matches(x, leaf.labels):
+                    return None
+                feature_labels(x, leaf.labels)
     except ValueError:
         return None
     return _encode(op, definition, query)

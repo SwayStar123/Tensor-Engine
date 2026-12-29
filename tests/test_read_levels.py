@@ -1558,3 +1558,72 @@ def test_the_extent_of_a_nonleading_batch_is_not_its_coordinate():
     assert grad.nonzero().tolist() == [[1, 0, 0]]
     assert not rule.index_map(v.producer).inputs[0].covers
     assert not index_maps._pull_seed(v.producer, 0, True, False)
+
+
+def test_equal_base_products_do_not_establish_a_packed_digit_stride():
+    from tensor_engine import Graph, primitives
+    from tensor_engine.primitives.base import SUBGAUSSIAN, Tail
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    p, q = (g.dim(k, width=1, base_size=4) for k in ("p", "q"))
+    x = g.input("x", (p, d, q), encoding="dense")
+    x.layout = ("batch", 1, ("mul", p, d, q))
+    v = g.reshape(x, (q, d, p), "view")
+    v.producer.attrs["physical_identity"] = True
+    v.layout = v.placement = ("batch", 1, ("mul", q, d, p))
+    rule = primitives.of(v.producer)
+    sizes = {p: 4, d: 2, q: 6}
+    ctx = type("Sizes", (), {"size": staticmethod(sizes.__getitem__)})()
+    data = torch.arange(48.).reshape(1, 1, 48).requires_grad_()
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            out = rule.run(v.producer, [data], None, ctx)
+            grad, = torch.autograd.grad(out.view(6, 2, 4)[0, 1, 0], data)
+            assert grad.view(4, 2, 6).nonzero().tolist() == [[0, 0, 4]]
+            assert rule.local_along(v.producer, d, 0) is not True
+            tail = rule.entry_tail(v.producer, [Tail(SUBGAUSSIAN, frozenset({d}))])
+            assert tail is None or d not in tail.along
+
+
+def test_a_physical_identity_cannot_change_spatial_extents():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 1, 6, d)
+    v = g.reshape(x, (d,), "view")
+    v.producer.attrs["physical_identity"] = True
+    v.layout = v.placement = ("batch", 2, 3, d)
+    data = torch.arange(24.).reshape(1, 1, 6, 4).requires_grad_()
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            assert not index_maps._pull_seed(v.producer, 0, True, False)
+            with pytest.raises(ValueError, match="feature volume"):
+                primitives.of(v.producer).run(v.producer, [data], None, ctx)
+            real = data.reshape(1, 2, 3, 4)[:, 1:2]
+            grad, = torch.autograd.grad(real.sum(), data)
+            assert (grad[:, :, 3:] == 1).all() and not grad[:, :, :3].any()
+
+
+def test_unrecorded_selection_cannot_promote_a_conditional_grid():
+    from tensor_engine import Graph, Objective, primitives
+
+    for identity in (False, True):
+        g = Graph()
+        d = g.dim("d", base_size=3)
+        x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+        x.layout, y.layout = ("batch", 1, d), ("batch", 2, d)
+        a = g.linear(x, d, "W")
+        z = g.add(y, a, "z")
+        v = g.slice(z, z.dims, "unknown")
+        if identity:
+            v.producer.attrs["physical_identity"] = True
+        else:
+            v.producer.attrs.update(physical_shape=("batch", 2, d), source_batch_axis=0)
+        g.loss(v, Objective(None, "sum", "mean", "mean"))
+        decl = primitives.of(v.producer).index_map(v.producer)
+        assert decl.rows is None and not decl.inputs[0].covers
+        assert solve._sweep_reads(g)[0][a].unknown and not solve._grid_sums(g)[1]

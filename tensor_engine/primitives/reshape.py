@@ -17,7 +17,7 @@ from ..defn import movement, term
 from ..defn.memo import dependent
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, count_value, position_pick, total_size
+from ..graph import Dim, Graph, Tensor, count_value, exact_count, position_pick, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
@@ -150,7 +150,8 @@ def _selection(op, *, executing=False):
             _require_lead(op, rank)
     if not explicit:
         picked = "position_index" in attrs or "physical_index" in attrs
-        return ({} if picked or attrs.get("slice") else None), True, "position_index" in attrs
+        requested = picked or attrs.get("slice")
+        return ({} if requested else None), picked or not requested, "position_index" in attrs
     raw = attrs.get("select", attrs.get("feature_select"))
     if not isinstance(raw, Mapping):
         raise ValueError(f"{op.output.name}: a recorded feature cut needs an interval map")
@@ -170,7 +171,7 @@ def _selection(op, *, executing=False):
     if executing and "feature_select" in attrs and not core.available():
         raise UnsupportedMeasurementError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot execute the cut")
     # Eligibility for stronger reads never changes the coordinate instruction.
-    eligible = core.available() or ("select" in attrs and bool(attrs.get("slice")))
+    eligible = bool(selected) and (core.available() or "select" in attrs and bool(attrs.get("slice")))
     return selected, eligible, False
 
 
@@ -210,22 +211,23 @@ def _channel_block(op):
     """A refactoring identity acts on one physical channel, with digits
     in storage order. Separate axes need a real reshape, not a packed view."""
     x, = op.inputs
-    if not op.attrs.get("physical_identity") or x.dims == op.output.dims:
+    if not op.attrs.get("physical_identity"):
         return True
-    if term.placement(x) is None:
+    changing = x.dims != op.output.dims
+    if changing and term.placement(x) is None:
         return False
-    channel = None
+    frames = set()
     for t in (x, op.output):
         for layout in (t.physical_layout, term.placement(t)):
             if layout is None:
                 continue
-            axes = [i for i, a in enumerate(layout) if holds_features(a)]
-            if len(axes) != 1 or factors(layout[axes[0]]) != t.dims:
-                return False
-            if channel is not None and channel != (len(layout), axes[0]):
-                return False
-            channel = len(layout), axes[0]
-    return True
+            if changing:
+                axes = [i for i, a in enumerate(layout) if holds_features(a)]
+                if len(axes) != 1 or factors(layout[axes[0]]) != t.dims:
+                    return False
+            # A view may refactor a channel, never a spatial digit.
+            frames.add(tuple(None if holds_features(a) else a for a in layout))
+    return len(frames) <= 1
 
 
 def _bound_frames(op):
@@ -234,7 +236,10 @@ def _bound_frames(op):
     from ..defn.reads import frame_matches
     if not _channel_block(op):
         return False
-    out = _reshape(op, _selection(op)[0])
+    selected, eligible, _ = _selection(op)
+    if selected == {} and not eligible:
+        return False
+    out = _reshape(op, selected)
     return frame_matches(op.output, out.labels) and all(
         frame_matches(op.inputs[t.index], t.labels) for t in term.walk(out) if isinstance(t, term.Input))
 
@@ -255,16 +260,24 @@ def _keeps_positions(op) -> bool:
     return "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout) or _is_view(op)
 
 
-def _coordinates_kept(op) -> bool:
-    """Whether each feature dim the regroup keeps keeps its coordinate: the entries after it are as many (its stride);
-    an unknown extent keeps none."""
-    x, y = op.inputs[0].dims, op.output.dims
+def _same_stride(before, after, dim):
+    """Cancel common factors in the exact physical suffix, never just
+    coincident base sizes or equal scaling powers."""
+    left, right = (Counter(layout[layout.index(dim) + 1:]) for layout in (before, after))
+    residual = (left - right, right - left)
+    if any(not isinstance(e, (Dim, int)) for tail in residual for e in tail):
+        return None
+    if len({sum((e.size for e in t.elements() if isinstance(e, Dim)), ONE) for t in residual}) > 1:
+        return False
+    if any(isinstance(e, Dim) and e.extent is None for t in residual for e in t):
+        return None
+    return len({math.prod(e if isinstance(e, int) else e.extent for e in t.elements()) for t in residual}) == 1
 
-    def after(dims, d):         # the entries after d: their growth and the product of their base extents
-        rest = dims[dims.index(d) + 1:]
-        known = all(e.base_size is not None for e in rest)
-        return sum((e.size for e in rest), ONE), math.prod(e.base_size for e in rest) if known else None
-    return all(after(x, d) == after(y, d) and after(x, d)[1] is not None
+
+def _coordinates_kept(op) -> bool:
+    """Each shared, unambiguous feature keeps its exact stride."""
+    x, y = op.inputs[0].dims, op.output.dims
+    return all(_same_stride(x, y, d) is True and all(e.base_size is not None for e in x[x.index(d) + 1:])
                for d in x if d in y and x.count(d) == y.count(d) == 1)
 
 
@@ -535,10 +548,12 @@ def _view_value(op, value, ctx):
     after = math.prod(ctx.size(d) for d in op.output.dims)
     # The unchanged tensor has to realize each storage axis, not
     # only the product of all channel extents.
+    def agrees(n, axis):
+        extent = math.prod(ctx.size(d) for d in factors(axis)) if holds_features(axis) else exact_count(axis)
+        return extent is None or n == extent
+
     matches = all(
-        len(layout) == value.ndim and all(
-            value.shape[i] == math.prod(ctx.size(d) for d in factors(axis))
-            for i, axis in enumerate(layout) if holds_features(axis))
+        len(layout) == value.ndim and all(agrees(n, axis) for n, axis in zip(value.shape, layout))
         for t in (x, op.output) for layout in (t.physical_layout, term.placement(t)) if layout is not None)
     if before != after or not matches:
         raise ValueError(f"{op.output.name}: feature volume {before} cannot become {after} on storage {value.shape}")
@@ -774,16 +789,7 @@ class Reshape(Gather, Primitive):
                          else (x.dims, op.output.dims))
         if before is None or dim not in before or dim not in after:
             return None if before is None else False
-        # a row-major regroup keeps dim's coordinate iff the extents following it have the same product
-        tails = [Counter(layout[layout.index(dim) + 1:]) for layout in (before, after)]
-        tails = [tails[0] - tails[1], tails[1] - tails[0]]              # shared dims cancel
-        if not all(isinstance(e, (Dim, int)) for t in tails for e in t):
-            return None
-        if len({sum((e.size for e in t.elements() if isinstance(e, Dim)), ONE) for t in tails}) > 1:
-            return False                                                # different growth
-        if any(isinstance(e, Dim) and e.base_size is None for t in tails for e in t):
-            return None
-        return len({math.prod(e if isinstance(e, int) else e.base_size for e in t.elements()) for t in tails}) == 1
+        return _same_stride(before, after, dim)
 
     def keeps_entries(self, op):
         return _cuts(op).reading is None and _bound_frames(op)
