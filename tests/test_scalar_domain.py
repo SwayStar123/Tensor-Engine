@@ -463,3 +463,59 @@ def test_product_sign_and_capture_are_unavailable_without_the_core(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     assert entry_floor(square) is None
     assert input_laws(g, {k: ONE for k in g.tensors})["square"] is Law.UNKNOWN
+
+
+def test_overflow_is_not_certified_by_respelled_square(monkeypatch):
+    """Both square spellings overflow before sin, so abs cannot promise a concrete float32 floor."""
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.primitives import PRIMITIVES
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+
+    class Square(Primitive):
+        def defn(self, op):
+            return t.Defn(t.co("sq", t.Input((t.B, t.P, t.feature(d)), 0)))
+
+    monkeypatch.setitem(PRIMITIVES, "unary_square", Square())
+    values = torch.full((1, 1, 2), 1e20)
+    for square in (g.mul(x, x), g._op("unary_square", (x,), (d,), "unary")):
+        result = g.act(g.act(square, "sin"), "abs")
+        op = square.producer
+        executed = interpret(of(op).defn(op), op, [values] * len(op.inputs), None, None)
+        assert executed.sin().abs().isnan().all()
+        assert entry_floor(result, "float32") is None
+
+
+def test_a_positive_floor_survives_two_root_guards():
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=2), encoding="dense")
+    first = g.act(g.offset(g.act(x, "relu"), "shift", 1.), "sqrt", "first")
+    assert entry_floor(first) == "positive"
+    assert entry_floor(g.act(first, "sqrt", "second")) == "positive"
+
+
+@pytest.mark.parametrize("selected", [False, True])
+def test_an_ordinary_product_sign_reaches_the_final_divisor_premises(selected):
+    """Independent ReLUs yield a sign without repeated factors. A root or a selected sum reads it."""
+    from tensor_engine.assumptions import ZERO_PRODUCTS
+    from tensor_engine.objectives import MSE
+
+    g = Graph()
+    d = g.dim("d", base_size=4, width=1)
+    i = g.dim("in", base_size=4)
+    members = g.dim("members", base_size=4) if selected else d
+    a, b, c = (g.act(g.linear(g.input(k, i, encoding="dense"), members, "W" + k), "relu") for k in "xyz")
+    product = g.mul(g.mul(a, b), c)
+    assert entry_floor(product) == "nonnegative"
+    if selected:
+        values = g.linear(g.input("v", i, encoding="dense"), (members, d), "values")
+        out = g.route(product, values, members, g.dim("top", base_size=2), "route", eps=1.)
+    else:
+        out = g.act(g.offset(product, "shift", 1.), "sqrt")
+    assert of(out.producer).divisor_nonzero(out.producer, [False] * len(out.producer.inputs))
+    g.loss(g.linear(out, g.dim("out", base_size=2), "head"), MSE)
+    result = derive_for(g, ADAM)
+    assert not result.issues and not result.unsound and not result.violations
+    assert ZERO_PRODUCTS in result.stated
