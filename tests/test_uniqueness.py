@@ -464,7 +464,8 @@ def test_an_open_score_can_lose_its_witness_while_its_upper_bound_stays_unit(mon
     assert not uq.exact_at(d, call, slower)
 
 
-def test_an_override_and_a_declared_zero_init_have_the_same_exactness():
+def test_an_override_and_a_declared_zero_init_have_the_same_exactness(monkeypatch):
+    from tensor_engine import provenance
     from tensor_engine.assumptions import Decision, non_lazy_tensor
     for declared in (False, True):
         g = Graph()
@@ -481,7 +482,16 @@ def test_an_override_and_a_declared_zero_init_have_the_same_exactness():
         assert fresh.lazy()["W"] == Mono.of(t=-1) and fresh.exempt == d.exempt
         solve._decide_desiderata(moved.graph, moved)
         assert any(x.name == non_lazy_tensor("W").name and x.outcome is Decision.FAILED for x in moved.decided)
-        assert uq.exact_at(d, call, slower) is False
+        evaluate, seen = solve._evaluated, []
+
+        def observe(graph, *args, **kwargs):
+            seen.append(provenance.zero_at_init(graph.params["out"]))
+            return evaluate(graph, *args, **kwargs)
+
+        with monkeypatch.context() as replay:
+            replay.setattr(solve, "_evaluated", observe)
+            assert uq.exact_at(d, call, slower) is False
+        assert seen and all(seen)
 
 
 def test_every_witness_is_exact():

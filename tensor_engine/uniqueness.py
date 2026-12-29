@@ -582,7 +582,8 @@ def _along(derivation, call: sc.LexSolve):
             solved[name] = solve._scales(p, sigma, mono(Var("mu", name)) if p.trainable else None,
                                          None if grown is None else solve.along_scale(grown, weights))
         factors = {op.output.name: mono(Var("alpha", op.output.name)) for op in graph.free_scales}
-        point = solve._evaluated(graph, solved, assumptions, factors)
+        with provenance.scoped(provenance.zero_set(d)):
+            point = solve._evaluated(graph, solved, assumptions, factors)
         point.reads, point.exempt, point.attained_compared = reads, d.exempt, d.attained_compared
         return point, solved, factors
 
@@ -616,12 +617,9 @@ def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dic
 
 
 def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool | None:
-    """Whether ``point`` (values of some of the solve's variables, the rest the engine's) is an exact solution, not only a
-    point of S: `solve.evaluate` there reports no stability issue, and it violates no desideratum the engine's own point
-    does not (S is a relaxation of the exact requirements: a witness is exact only if the exact check passes). None if
-    it does not evaluate."""
-    _, _, evaluate = _along(derivation, call)
-
+    """Check a candidate point of S on this ray. An exact alternative has no stability issues and no
+    worse shortfall than the original point in any individual upper or witness comparison. This does
+    not establish an open comparison at either point. None if the alternative does not evaluate."""
     def comparisons(d):
         # The certificate still requires the witness rows. An open regime can lose its witness without
         # losing its upper bound, and own and total change need not lose their witnesses together.
@@ -645,8 +643,9 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
     def levels(d):
         return {key: min(0, value.get("t")) for key, value in comparisons(d) if value is not None}
 
-    with rule_memo.scope():
+    with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
         try:
+            _, _, evaluate = _along(derivation, call)
             base, _, _ = evaluate(call.solution)
             moved, _, _ = evaluate({**call.solution, **point})
         except (solve.DerivationError, KeyError):

@@ -313,19 +313,23 @@ def _fading_fix(op, depth) -> str:
 
 
 def _lazy(graph, derivation) -> list[Finding]:
-    """One finding per offending change; None (no attained change to compare, `Derivation._lazy_change`): not shown
-    to learn."""
-    by_change: dict[Mono | None, list[str]] = {}
-    for tensor, change in derivation.lazy().items():
+    """Distinguish a proved shortfall from a comparison with no attained change."""
+    by_change: dict[Mono, list[str]] = {}
+    lazy = derivation.lazy()
+    for tensor, change in lazy.items():
         by_change.setdefault(change, []).append(tensor)
-    return [Finding("lazy", nearest_params(graph, *tensors),
-                    f"{', '.join(sorted(tensors))} "
-                    + ("are not shown to learn: no part of their per-step change is attained" if change is None else
-                       "do not learn: their per-step change is below their scale (init, at most 1)"),
-                    "no attained change per step" if change is None else f"changes like {change} per step",
-                    "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
-                    "so the desiderata can raise their change, or accept the lazy regime")
-            for change, tensors in by_change.items()]
+    found = [Finding("lazy", nearest_params(graph, *tensors),
+                     f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
+                     "(init, at most 1)", f"changes like {change} per step",
+                     "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
+                     "so the desiderata can raise their change, or accept the lazy regime")
+             for change, tensors in by_change.items()]
+    missing = sorted(t for t in derivation.attained_compared if t not in lazy and derivation.attained_delta.get(t) is None)
+    if missing:
+        found.append(Finding("undetermined", nearest_params(graph, *missing),
+                             f"{', '.join(missing)} are not shown to learn: no part of their per-step change is attained",
+                             "no attained change per step", "the comparison is open; check the stated change assumptions"))
+    return found
 
 
 def _gauges(graph, optimizer, derivation, rules, dead: set[str]) -> list[Finding]:

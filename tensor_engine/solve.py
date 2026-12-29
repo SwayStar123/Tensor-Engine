@@ -815,18 +815,22 @@ class Derivation(DesiderataReport):
         """The tensors the non-lazy desideratum reads: every computed one outside the streams (`_in_stream`)."""
         return [t for t in self.graph.tensors.values() if t.producer is not None and not _in_stream(t.producer)]
 
-    def _own_budget(self, name: str) -> Mono:
+    @cached_property
+    def _own_budgets(self):
         from .roles import stream_maps
-        return _own_budget(self.graph.tensors[name].producer, stream_maps(self.graph))
+        maps = stream_maps(self.graph)
+        return {op.output.name: _own_budget(op, maps) for op in self.graph.ops}
+
+    def _own_budget(self, name: str) -> Mono:
+        return self._own_budgets[name]
 
     def uncancelled_non_lazy(self) -> list[str]:
-        """Each comparison reaching its target through a witness needs noncancellation even if the other
-        comparison is still open. No premise where the rest is strictly smaller."""
+        """Retain noncancellation for each comparison relying on a witness beside an unattained remainder.
+        Strict separation on just the axes the two powers mention does not discharge it on other rays."""
         self._structure()
         return [t.name for t in self._learning()
-                if self.delta[t.name] is not None and (rest := self.unattained_delta.get(t.name)) is not None
+                if self.delta[t.name] is not None and self.unattained_delta.get(t.name) is not None
                 and any(change is not None and self.forward[t.name].min(ONE).le(change + gain)
-                        and not uncancelled(change, rest)
                         for _, _, change, gain in self._change_bounds(t.name, reported=True))]
 
 

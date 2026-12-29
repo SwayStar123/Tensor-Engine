@@ -86,12 +86,12 @@ def _deep_fading_derivation(tied):
 
 
 def test_a_tensor_with_no_attained_change_is_not_shown_to_learn():
-    """An attained-compared tensor with no attained change (`Derivation.lazy`'s None) is named not shown to learn,
-    not given a change scale."""
+    """An absent change witness leaves the comparison open, not proved lazy."""
     d = derive_for(mlp(), ADAM)
     d = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": None},
                             attained_delta={**d.attained_delta, "W_h1": None})
     (found,) = linting._lazy(d.graph, d)
+    assert not d.lazy() and found.kind == "undetermined"
     assert (found.params, found.scaling) == (("W_h1",), "no attained change per step")
     assert found.reason == "W_h1 are not shown to learn: no part of their per-step change is attained"
 

@@ -558,7 +558,11 @@ def test_a_block_budget_does_not_witness_the_whole_change():
                    unattained_delta={**d.unattained_delta, "ln1": same})
     assert solve.unattained_below(tied, "ln1") and "ln1" in tied.uncancelled_non_lazy()
     below = replace(tied, unattained_delta={**tied.unattained_delta, "ln1": same * 2})
-    assert "ln1" not in below.uncancelled_non_lazy()
+    # The smaller depth power still ties both witnesses along width alone.
+    assert below.unattained_delta["ln1"].get("width") == below.attained_own["ln1"].get("width")
+    assert "ln1" in below.uncancelled_non_lazy()
+    absent = replace(tied, unattained_delta={**tied.unattained_delta, "ln1": None})
+    assert "ln1" not in absent.uncancelled_non_lazy()
 
 
 def test_a_gain_is_projected_with_the_read_on_a_joint_ray():
