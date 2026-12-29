@@ -275,11 +275,11 @@ def test_every_rule_carries_the_runs_tokens_per_step_not_its_own_uses():
                                                   rules["V"].step_positions)
 
 
-@pytest.mark.parametrize("case", ["patches", "mixed", "heads", "envelope"])
+@pytest.mark.parametrize("case", ["patches", "mixed", "written", "heads", "envelope"])
 def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step_or_refuses(case):
     """A bias broadcast over input patches the graph declares no positions: whether they are tokens is undecided (a
-    token-mixing gain over them too), so a Run moving them refuses; heads a linear makes carry no data, so no tokens;
-    a use count that is not one scale is undecided."""
+    token-mixing gain over them, or a dim a token-mixing linear writes on their axis, too), so a Run moving them
+    refuses; heads a linear makes carry no data, so no tokens; a use count that is not one scale is undecided."""
     g = Graph()
     patches, c = g.dim("patches", patches=1), g.dim("c", width=1)
     if case in ("heads", "envelope"):
@@ -288,8 +288,11 @@ def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step
         h = g.input("x", (patches, c), encoding="dense")
     if case == "mixed":
         h = g.gain(h, "mix", (patches, c))
+    rows = g.dim("q", patches=1) if case == "written" else patches
+    if case == "written":
+        h = g.linear(h, (rows, c), "mix")
     h = g.bias(h, "b", dims=(c,))
-    g.loss(g.linear(g.feature_reduce(h, (patches,), (c,), "pool", "mean", (-2,), False), g.dim("out"), "V"))
+    g.loss(g.linear(g.feature_reduce(h, (rows,), (c,), "pool", "mean", (-2,), False), g.dim("out"), "V"))
     if case == "envelope":
         g.ops[-1].attrs["uses"] = mono_min([Mono.of(batch=1), Mono.of(seq=1)])
     positions = step_positions(g)
