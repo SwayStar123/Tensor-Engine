@@ -109,13 +109,14 @@ def _selected(op) -> tuple:
     return position_pick(op.attrs) or (None, None)
 
 
-def _cuts(attrs):
-    """The same feature intervals for a canonical slice and a multi-position chunk.
-    Keep the latter unsupported without verified coordinate coverage."""
-    from .. import core
-    if "select" in attrs:
-        return attrs["select"]
-    return attrs.get("feature_select", {}) if core.available() else {}
+def _cuts(op):
+    """The executed feature intervals, in input slot order, from the affine actions."""
+    from ..defn.reads import interval
+    if not op.attrs.get("slice"):
+        return {}
+    slots = {lab: i for i, lab in enumerate(term.features(op.inputs[0].dims))}
+    return {slots[t.ix.axis]: bounds for t in term.walk(_reshape(op))
+            if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and (bounds := interval(t.ix)) is not None}
 
 
 def _keeps_positions(op) -> bool:
@@ -123,7 +124,7 @@ def _keeps_positions(op) -> bool:
     x, attrs = op.inputs[0], op.attrs
     if attrs.get("physical_identity"):
         return True
-    if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not _cuts(attrs)):
+    if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not _cuts(op)):
         return False                        # may select positions
     layout = x.physical_layout
     if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or _moves_positions(
@@ -177,7 +178,7 @@ def _swaps_positions(order, layout) -> bool:
 def _regroups(op) -> tuple[Regroup, ...]:
     """The row-major merge or split of adjacent feature dims a plain regroup makes (its input and output dims differ
     in one run of dims between identical ones), with the major dim's exact extent; none where that is not fixed."""
-    if {"order", "position_index", "physical_index"} & set(op.attrs) or _cuts(op.attrs):
+    if {"order", "position_index", "physical_index", "select"} & set(op.attrs) or _cuts(op):
         return ()
     for t in (op.inputs[0], op.output):         # the dims are the layout's feature axes in order
         layout = t.physical_layout
@@ -363,11 +364,16 @@ def _view(op):
 
 def _reshape(op):
     x, dims, attrs = op.inputs[0], op.output.dims, op.attrs
+    # Normalize both frontend spellings only here. Without the core a
+    # multi-position chunk remains an unsupported selection, as before.
+    from .. import core
+    selected = attrs.get("select", attrs.get("feature_select", {}) if core.available() else {})
+    if selected and (attrs.get("physical_identity") or {"order", "physical_shape", "physical_index"} & attrs.keys()):
+        raise ValueError(f"{op.output.name}: separate the feature cut and physical coordinate change")
     if attrs.get("physical_identity"):
         return _view(op)
     if {"order", "physical_shape", "physical_index"} & attrs.keys():
         return _physical(op, term.placement(x))
-    selected = _cuts(attrs)
     pairwise = "position_index" in attrs and laid_out_pairwise(x)
     lead = term.leading(x, pairwise)
     axis, index = position_pick(attrs) or (None, None)
@@ -429,7 +435,7 @@ def _run(op, xs, ctx):
     if "physical_index" in op.attrs:
         axis, index = op.attrs["physical_index"]
         return value.select(axis, index)
-    select = _cuts(op.attrs)
+    select = _cuts(op)
     if select:
         # Feature indices are recorded in the original executor layout; slice them before an integer
         # position selector can remove an axis and shift those indices.
@@ -483,7 +489,7 @@ class Reshape(Gather, Primitive):
             layout = x.physical_layout
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
                 raise UnlinkedAxes(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
-            selected = set(_cuts(op.attrs))
+            selected = set(_cuts(op))
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
         if x.physical_layout is not None:
@@ -544,7 +550,7 @@ class Reshape(Gather, Primitive):
         else:       # a fold or unfold between positions and features: an entry's position depends on its feature
             keys = _fold_keys(op)
             relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and _keeps_batch(op))
-        select = _cuts(attrs) if attrs.get("slice") else None
+        select = _cuts(op) if attrs.get("slice") else None
         if select and len(x.dims) == len(op.output.dims) and all(
                 x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):
             relation = replace(relation, features=tuple(

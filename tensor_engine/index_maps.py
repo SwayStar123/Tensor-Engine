@@ -1105,7 +1105,7 @@ def _pull_seed(op: Op, slot: int, dense: bool, cut: bool) -> bool:
     return wire is not None and ask(f"{wire} {slot} {int(dense)} {int(cut)}") == "1"
 
 
-def _reader(op, declaration, m, target, frame, axes, interval):
+def _reader(op, declaration, m, target, frame):
     """Serialize a direct row edge and its cut, if any. An identity copies the
     frame; a row function established only by the coordinate action cannot."""
     from .defn.reads import feature_crop, movement_wire
@@ -1113,16 +1113,16 @@ def _reader(op, declaration, m, target, frame, axes, interval):
     from .primitives.base import term_for
 
     copy = not m.moves and not m.unsure and declaration.rows == 1 and m.positions == m.keys == "identity"
+    interval = None
     if copy:
         if m.features and (crop := feature_crop(op)):
-            (x, k, _), _, (lo, hi) = crop
-            axis = axes.setdefault((x.source, k), len(axes) + 1)
-            interval = axis, lo, hi
+            (_, k, _), _, (lo, hi) = crop
+            interval = k + 1, lo, hi
     elif frame:
         wire = movement_wire(op, term_for(of(op), op), "reads.rows") if len(op.inputs) == 1 else None
         if wire is None or ask(wire) != "1":
             frame = 0
-    return f"{target} {frame} {int(copy)}", interval if copy else None
+    return f"{target} {frame} {int(copy)}", interval
 
 
 def _feed_parents(op, declaration):
@@ -1159,23 +1159,33 @@ def _private_feeds(graph, declarations):
             uses[op.param] += 1
             parents[op.param] = ()
         parents[op.output] = _feed_parents(op, declarations[op.output])
-    vertices = {x: str(i) for i, x in enumerate(parents)}
-    records = ["reads.private", str(len(vertices))]
-    for x, xs in parents.items():
-        records.extend((str(uses[x]), str(len(xs)), *(vertices[t] for t in xs)))
-    return {x for x, flag in zip(vertices, ask(" ".join(records)).split(), strict=True) if flag == "1"}
+    def exclusive(boundary=()):
+        # With a boundary, check only the previously unplaced portion of a
+        # feed. This second check can avoid a refusal, never add evidence.
+        vertices = {x: str(i) for i, x in enumerate(t for t in parents if t not in boundary)}
+        records = ["reads.private", str(len(vertices))]
+        for x in vertices:
+            ids = [vertices[t] for t in parents[x] if t in vertices]
+            records.extend((str(uses[x]), str(len(ids)), *ids))
+        return {x for x, flag in zip(vertices, ask(" ".join(records)).split(), strict=True) if flag == "1"}
+    return exclusive
 
 
 def _row_frames(graph, cut, declarations):
     """All direct readers, not just a path witnessing placement. A shared
     suffix is evaluated once. Frame 0 is unsupported; 1 is a conflicting join."""
-    pending = {t: [(f"0 {2 if graph.objectives[t].law is None else 0} 0", None)] for t in graph.loss_inputs}
-    frames, axes = {}, {}
-    for n, op in enumerate(reversed(graph.ops), 1):
-        y = op.output
-        if y not in pending:
+    # Tensor.source is the coordinate identity of structural copies (parts.split).
+    # Join their actual readers at that source, not at an input of the projection:
+    # disjoint row slices may both read every input feature.
+    sources, pending, frames = {}, {}, {}
+    for t in graph.loss_inputs:
+        pending.setdefault(t.source, []).append((f"0 {2 if graph.objectives[t].law is None else 0} 0", None))
+    for op in graph.ops:
+        sources.setdefault(op.output.source, []).append(op)
+    for n, (source, group) in enumerate(reversed(sources.items()), 1):
+        readers = pending.pop(source, ())
+        if not readers:
             continue
-        readers = pending.pop(y)
         # Propose an order; the core checks every interval. Bound the
         # certificate like the read domain's other lists (Reads.maxListed).
         if len(readers) > 64:
@@ -1184,14 +1194,18 @@ def _row_frames(graph, cut, declarations):
             ordered = sorted((part or (0, 0, 0), edge) for edge, part in readers)
             rows = (f"{edge} {axis} {_rat(lo)} {_rat(hi)}" for (axis, lo, hi), edge in ordered)
             frame = int(ask(" ".join(["reads.frame", str(n), str(len(readers)), *rows])))
-        # Label each unsplit path by its nearest cut. Structural copies of a
-        # row map (parts.split) still use one source's feature coordinates.
-        interval = readers[0][1] if len(readers) == 1 else None
-        frames[y] = frame
-        decl = declarations[y]
-        for i, (x, m) in enumerate(zip(op.inputs, decl.inputs)):
-            if not m.detached and (id(op), i) not in cut:
-                pending.setdefault(x, []).append(_reader(op, decl, m, n, frame, axes, interval))
+        # Structural copies repeat the same edge. Distinct slots, even of
+        # the same input, remain distinct summands.
+        edges = set()
+        for op in group:
+            y = op.output
+            frames[y] = frame
+            decl = declarations[y]
+            for i, (x, m) in enumerate(zip(op.inputs, decl.inputs)):
+                if not m.detached and (id(op), i) not in cut:
+                    edges.add((x.source, i, _reader(op, decl, m, n, frame)))
+        for parent, _, data in edges:
+            pending.setdefault(parent, []).append(data)
     return frames
 
 
@@ -1201,7 +1215,7 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
     from .primitives.base import term_for
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
     track = core.available() and any(d.mask is not None for d in declarations.values())
-    frames = private = None
+    frames = private = exclusive = unplaced = None
     if track:
         rows, uses = _flows(graph, declarations, spans, varied)
     # Need.compete for key cross-entropy, Need.unknown for an unspecified cotangent.
@@ -1220,7 +1234,7 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         return found
 
     def pull(op, out):
-        nonlocal frames, private
+        nonlocal frames, private, exclusive, unplaced
         from .defn.reads import with_siblings
         y = op.output
         maps = list(with_siblings(op, spans, declarations[y].inputs))
@@ -1257,15 +1271,24 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
             changed = [i for i, (m, p) in enumerate(zip(maps, placed)) if m != p and (id(op), i) not in cut]
             if changed:
                 if frames is None:
-                    frames, private = _row_frames(graph, cut, declarations), _private_feeds(graph, declarations)
+                    frames = _row_frames(graph, cut, declarations)
+                    exclusive = _private_feeds(graph, declarations)
+                    private = exclusive()
                 if frames.get(y):
-                    if frames[y] == 1 or any(op.inputs[i] not in private for i in changed):
+                    shared = {op.inputs[i] for i in changed} - private
+                    if shared and unplaced is None:
+                        # Keep a pre-existing, independent direct reading (e.g.
+                        # a residual plus a broadcast of its own mean).
+                        placed_before = {t for t, r in reads(graph, cut)[0].items() if r.some}
+                        unplaced = placed_before | exclusive(placed_before)
+                    if frames[y] == 1 or shared and not shared <= unplaced:
                         from .errors import DerivationError
                         raise DerivationError(f"{y.name}: competing paths: no joint witness for the fixed-grid adjoint")
-                    thresholds.extend(extra)
-                    for i in changed:
-                        promoted.add((id(op), i))
-                        maps[i] = placed[i]
+                    if not shared:
+                        thresholds.extend(extra)
+                        for i in changed:
+                            promoted.add((id(op), i))
+                            maps[i] = placed[i]
         found, recorded = _pull(op, out, spans, floors, at, maps, managed)
         thresholds.extend(recorded)
         return found

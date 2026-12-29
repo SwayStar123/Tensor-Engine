@@ -138,8 +138,13 @@ def executable(op, out, kernel, **options):
         from .run import interpret
         body = term.Defn(out)
 
-        def kernel(xs, w, ctx):
+        def checked(xs, w, ctx):
+            # A unit slice may clamp to empty. Native broadcasting decides
+            # compatibility there; the nonempty-grid witness does not apply.
+            if any(not x.numel() for x in xs):
+                return kernel(xs, w, ctx)
             return interpret(body, op, xs, w, ctx)
+        return term.Defn(out, checked, **options)
     return term.Defn(out, kernel, **options)
 
 

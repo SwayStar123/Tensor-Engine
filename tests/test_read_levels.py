@@ -854,3 +854,64 @@ def test_a_fixed_pull_through_a_saturated_temperature_and_a_two_axis_normalizer(
         with mock.patch.object(core, "_LIB", None), pytest.warns(CoreUnavailableWarning):
             fallback = derive(g, optimizer=ADAM).params["W"]
             assert fallback.unproven and fallback.proven_grad is fallback.eps_gradient is None
+
+
+def test_an_empty_unit_slice_can_broadcast_against_an_empty_peer():
+    from tensor_engine import Graph
+
+    for combine in (Graph.add, Graph.mul):
+        for reverse in (False, True):
+            g = Graph()
+            f = g.dim("f", base_size=3)
+            x, y = (g.input(k, f, encoding="dense") for k in ("x", "y"))
+            x.layout, y.layout = ("batch", 1, f), ("batch", 0, f)
+            a = g.slice(x, (f,), "empty", position_index=(1, slice(1, 2)))
+            g.loss(combine(g, y, a, "z") if reverse else combine(g, a, y, "z"))
+            model, inputs = liveness.executed(g, seq=1, batch=1)
+            inputs["x"].requires_grad_()
+            (out,), _ = model(None, inputs=inputs)
+            grad, = torch.autograd.grad(out.sum(), inputs["x"])
+            assert out.shape == (1, 0, 3) and not grad.any()
+            assert not solve._sweep_reads(g)[0][a].some
+
+
+def test_an_empty_selection_does_not_add_a_regroup_without_the_core():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    f, p, q = (g.dim(key, base_size=b) for key, b in (("f", 6), ("p", 2), ("q", 3)))
+    x = g.input("x", f, encoding="dense")
+    selected = g.slice(x, (p, q), "selected", select={}).producer
+    view = g.reshape(x, (p, q), "view").producer
+    with mock.patch.object(core, "_LIB", None):
+        assert not primitives.of(selected).index_map(selected).inputs[0].regroups
+        assert primitives.of(view).index_map(view).inputs[0].regroups == (index_maps.Regroup(f, p, q, 2, True),)
+
+
+def test_slices_partition_a_projection_output_but_not_its_dense_inputs():
+    """Splitting a projection into structural copies must check the cut at the original output.
+    Unrelated mixing projections with one slice each have no such common feature frame."""
+    from fractions import Fraction
+    from tensor_engine import Graph, Objective, parts
+    from tensor_engine.errors import DerivationError
+
+    for shared in (True, False):
+        g = Graph()
+        f, n, j = (g.dim(k, base_size=b) for k, b in (("f", 3), ("n", 4), ("j", 8)))
+        x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
+        x.layout, y.layout = ("batch", 1, f), ("batch", 2, n)
+        a = g.linear(x, n, "W")
+        z = g.add(y, a, "z")
+        u = g.linear(z, j, "U")
+        v = u if shared else g.linear(z, j, "V")
+        left = g.slice(u, (n,), "first", select={0: (0, Fraction(1, 2))})
+        right = g.slice(v, (n,), "last", select={0: (Fraction(1, 2), 1)})
+        g.loss(g.add(left, right, "join"), Objective(None, "sum", "mean", "mean"))
+        if shared:
+            split = parts.slices_of(g).graph
+            assert split is not None
+            for graph in (g, split):
+                assert solve._sweep_reads(graph)[0][graph.tensors["W"]].some
+        else:
+            with pytest.raises(DerivationError, match="fixed-grid adjoint"):
+                solve._sweep_reads(g)
