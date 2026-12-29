@@ -523,6 +523,7 @@ def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
 
 def test_an_init_identity_on_probabilities_preserves_the_score_read():
     """T=n²: the true n^-1/2 logits beat the n^-1 common part. Substituting n^-2 probabilities loses that term."""
+    from tensor_engine import SGD
     from tensor_engine.assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, SCORE_REMAINDER
     for wrap in (None, lambda g, p: g.bias(p, "pb", zero_init=True)):
         g = _normed_attention(False, N(2), mask="none", wrap=wrap)
@@ -531,7 +532,7 @@ def test_an_init_identity_on_probabilities_preserves_the_score_read():
         assert d.forward["o"] - d.forward["W_v"] == N("-1/2")
         assert d.issues == [] and GAUSSIAN_SCORE_MOMENT_REGIME in d.stated and SCORE_REMAINDER in d.stated
         # The conditional exponent doesn't make the weights and values marginally independent.
-        model = GraphModel(g, d, parameterize(d, ADAM), Shape(NORMED_ATTENTION["base"], AxisRatios(), {}))
+        model = GraphModel(g, d, parameterize(d, SGD), Shape(NORMED_ATTENTION["base"], AxisRatios(), {}))
         assert "its init moment has no rule for correlated operands" in model.unpredicted["o"]
 
 
