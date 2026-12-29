@@ -34,6 +34,47 @@ def labelSizes (g : GOp) (t : Valued) : Array (Option Exp) :=
       guard (d.isSome && d == (Protocol.pctDecode name).toOption)
     return e
 
+/-- Exact product of a positive literal and registered dimension symbols, not just a growth rate. -/
+abbrev PackSize := Nat × List String
+
+def packProduct (atom : String → Option (Nat ⊕ String)) (s : String) : Option PackSize :=
+  (s.splitOn ";").foldlM (fun (n, ds) a => do
+    match ← atom a with
+    | .inl k => guard (k > 0) *> pure (n * k, ds)
+    | .inr d => pure (n, d :: ds)) (1, [])
+
+/-- A physical extent atom: a literal or a dimension, using its literal extent if globally fixed. -/
+def physicalAtom (s : String) : Option (Nat ⊕ String) := do
+  if s.startsWith "#" then return .inl (← (s.drop 1).toString.toNat?)
+  let (some d, e) ← boundSize s | none
+  if e.isEmpty then
+    if let some k := (s.splitOn "~").getLast?.bind String.toNat? then return .inl k
+  return .inr d
+
+/-- An unpacked digit by its index in the valued term. A unit digit must actually be singleton. -/
+def digitAtom (t : Valued) (s : String) : Option (Nat ⊕ String) := do
+  let lab ← t.term.labels[← s.toNat?]?
+  match lab.sort, lab.extent with
+  | .feature, .dim d => return .inr (← (Protocol.pctDecode d).toOption)
+  | .feature, .lit k => return .inl k.toNat
+  | _, .lit 1 => return .inl 1
+  | _, _ => none
+
+/-- Physical label and its logical factorization before and after unpacking (`vp`). -/
+def packedSizes (g : GOp) (t : Valued) : List (String × Option PackSize × Option PackSize) :=
+  let packs := Protocol.str g.fields "vp" "_"
+  if packs == "-" then [] else (packs.splitOn "|").map fun entry =>
+    match entry.splitOn ">" with
+    | [name, physical, digits] =>
+      ((Protocol.pctDecode name).toOption.getD name, packProduct physicalAtom physical,
+        packProduct (digitAtom t) digits)
+    | _ => ("?", none, none)
+
+def packFault (name : String) (physical digits : Option PackSize) : Option Refusal :=
+  match physical, digits with
+  | some a, some b => if a = b then none else some s!"{name}: packed extent differs from its factors"
+  | _, _ => some s!"{name}: unknown packed extent or factor"
+
 /-- A term label's role: one example at one position (`unit`), the program's width, or a fixed feature size. -/
 inductive Ax
   | unit | width | fixed
@@ -122,6 +163,7 @@ def opSizeFault (c : Cert) (D : String) (g : GOp) : Option Refusal :=
   | some t =>
     let sizes := labelSizes g t
     let ax := axOf c g D t
+    ((packedSizes g t).findSome? fun (name, a, b) => packFault s!"{g.out}: {name}" a b) <|>
     ((List.range t.term.labels.size).findSome? fun l =>
       sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
         ((sizes.getD l none).map (Structure.rate c.weights)) (if ax l == some .width then 1 else 0)) <|>
