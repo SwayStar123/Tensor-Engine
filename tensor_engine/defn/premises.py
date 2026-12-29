@@ -3,10 +3,12 @@
 Only structural bindings are intrinsic. Capture laws, optimiser choices, readers and
 solved scales belong to the current use, not to the term.
 """
-from .. import provenance
+from .. import core, provenance
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CONTRACTED_CONCAT_AXIS, FIXED_NORM_GROUP_ENTRIES,
                            INPUT_PROPORTIONAL_UPDATE, JOINT_CAPTURE_INDEPENDENCE, UNCORRELATED_WRITES)
 from ..capture import Law
+from ..errors import DerivationError
+from ..exponents import ONE
 from . import contractions, fold, normalise, rules, scan, selection, structure, term
 from .contract_premises import product
 from .memo import fact
@@ -77,6 +79,26 @@ def upstream_stated(out, primitive, op, d, optimizer):
 
 
 def post_solve_premises(out, primitive, op, d, readers):
+    """Check each additive transport use, even outside copy flows. A valid scale leaves its premise stated."""
+    from ..solve import refute_premise
+    found = _local(out, primitive, op, d, readers)
+    w = fold.transport(op)
+    if w is None or w.product.learned is None:
+        return found
+    learned = w.product.learned
+    premise = w.product.evidence.premise
+    over = core.scale_add(d.forward[learned.name], w.depth)
+    holds = core.le(over, ONE)
+    if holds is core.UNKNOWN:
+        raise DerivationError(f"{op.output.name}: the verified core cannot decide {premise.name}'s init scale bound")
+    if holds:
+        return found
+    return found + refute_premise(op, d, premise, (
+        f"the learned part {learned.name} of its near-identity mixing is {d.forward[learned.name]} at init, "
+        f"{over} over its {w.depth} blocks, not O(1)", None))
+
+
+def _local(out, primitive, op, d, readers):
     from ..primitives.base import floor_read
     from ..solve import refute_premise
     if projection := normalise.parts(out):

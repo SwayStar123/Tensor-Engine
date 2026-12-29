@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from . import core, provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
+from .defn import copy, fold
 from .exponents import ONE, Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
@@ -32,7 +33,8 @@ COPY_DEVIATION = Stated(
     "part met by its operands' changes keeps its init reading (second order). No deviation is capped at its tensor's "
     "trained scale: an over-stated one can make a derivation falsely infeasible. Centered gradients use each "
     "primitive's Jacobian rule (first order), else the whole gradient; activation-kink crossings assume bounded input "
-    "density at each kink.")
+    "density at each kink. On a mixed Fold's matrix input only, the null on its copy axis is a I + b 11ᵀ: "
+    "it transports constant streams to constant streams under transpose, not necessarily with equal slices.")
 
 
 CENTERED_BUILT = Stated(
@@ -109,6 +111,7 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
     for axis in names:
         tensors = frozenset(name for name, t in graph.tensors.items() if any(d.name == axis for d in t.dims))
         per_copy, derived, sources, paired = {}, set(), {}, set()
+        unpaired = {t.name for t in graph.loss_inputs + graph.return_inputs}
         for op in graph.ops:
             near = op.output.name in tensors or any(t.name in tensors for t in op.inputs)
             if op.param is not None and near and any(d.name == axis for d in op.param.shape):
@@ -117,18 +120,16 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
             name = op.output.name
             carried = any(t.name in tensors for t in op.inputs) or axis in {op.output.dims[j].name
                                                                              for j in of(op).copy_axes(op)}
-            # a table fixed only by permuting its two copy axes together (c1 I + c2 11^T) has unequal slices: only
-            # the inputs a rule reads off that null (`Primitive.paired_inputs`) take it as undeviated
+            whole = _unpaired(op, axis)
+            unpaired.update(whole)
             if (name in tensors and of(op).equivariant_at(op, axis) and carried
-                    and not any(t.name in paired for t in _unpaired(op))):
+                    and paired.isdisjoint(whole)):
                 derived.add(name)
                 if not of(op).alike_at(op, axis):
                     paired.add(name)
                 sources[name] = [t.name for t in op.inputs if t.name in tensors] + streams.get(name, [])
         # a paired tensor read by any other rule, or by the loss or a return, deviates fully
-        ends = {t.name for t in graph.loss_inputs + graph.return_inputs}
-        derived -= {name for name in paired if name in ends or any(
-            t.name == name for op in graph.ops for t in _unpaired(op))}
+        derived -= paired & unpaired
         # the largest set closed under: exact sources, no per-copy parameter (one not indexed by the axis is shared)
         exact = set(derived)
         while broken := {name for name in exact if any(s not in exact for s in sources[name])
@@ -140,9 +141,10 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
     return tuple(out)
 
 
-def _unpaired(op: Op) -> list[Tensor]:
-    """``op``'s inputs not read off c1 I + c2 11^T (`Primitive.paired_inputs`)."""
-    return [t for i, t in enumerate(op.inputs) if i not in of(op).paired_inputs]
+def _unpaired(op: Op, axis: str) -> set[str]:
+    """Any occurrence outside the transport null counts, even another occurrence of the very same tensor."""
+    paired = copy.paired(op, axis)
+    return {t.name for i, t in enumerate(op.inputs) if i not in paired}
 
 
 def _no_tie(graph: Graph, axis: str) -> bool:
@@ -607,11 +609,11 @@ def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, 
 def kept_over_depth(graph: Graph, op: Op, axis: str, init_terms: list, trained_terms: list,
                     a) -> tuple[list, list]:
     """A stream update's added deviation terms, each block's (its run without the incoming stream's deviation), kept
-    over its `Primitive.deviation_depth` blocks (O(1) so far at its block's earliest layer, as `rulelang` reads a
+    over its `fold.kept_count` blocks (O(1) so far at its block's earliest layer, as `rulelang` reads a
     stream op's depth): the init part's orthogonal across blocks (claims.HYPER_DEVIATION_SUM) where each block's is odd
     in its own draws (`Primitive.block_deviations_odd`) and the blocks are not one (`rules.stream_depth_tied`), else
     coherent; the trained part's as `rules.depth_coherence` reads the deviation channel's."""
-    depth = ONE if vocabulary.earliest(op, op.output, a) else of(op).deviation_depth(op, axis)
+    depth = ONE if vocabulary.earliest(op, op.output, a) else fold.kept_count(op, axis)
     gain = rules.aligned_gain(depth, rules.depth_coherence(Channel.DEVIATION, op, a))
     odd = not rules.stream_depth_tied(op, a) and of(op).block_deviations_odd(op, graph)
     init = ([e for t in init_terms for e in HYPER_DEVIATION_SUM.exponent(depth=depth, deviation=t)] if odd else
@@ -712,7 +714,7 @@ def _derived_parts(graph: Graph, op: Op, parts: dict, fwd: dict, trained: dict, 
     operands = rules.operands(op)
     channels = {c: [change[t][c] for t in operands] for c in CHANGE_CHANNELS}
     p, update = (scales.get(op.param.name), updates.get(op.param.name)) if op.param else (None, None)
-    kept = of(op).deviation_depth(op, flow.axis) is not None
+    kept = fold.kept_count(op, flow.axis) is not None
     xs = [trained[t] for t in operands]
 
     def run(drifts: tuple | None) -> tuple:

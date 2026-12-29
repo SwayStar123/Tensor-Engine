@@ -7,7 +7,7 @@ import math
 from dataclasses import dataclass
 
 from .. import core, rules
-from ..assumptions import BOUNDED_LOGITS, Stated
+from ..assumptions import BOUNDED_LOGITS, STREAM_CONSENSUS, Stated
 from ..claims import SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
@@ -222,12 +222,22 @@ def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
     return root * root if root > 0 and tau + e / x <= root else None
 
 
+@dataclass(frozen=True)
+class EntryFloor:
+    """The executed schedule supplying the uniform gap, under its bounded-logit premises."""
+    iters: int
+    eps: float
+    assumes = (BOUNDED_LOGITS,)
+    premise = STREAM_CONSENSUS
+
+
 def mixing_bound(projection, source, composition_depth):
     from ..primitives.base import MixingBound
     rows = projection.rows
     if source != rows.name:
         return None
     iters, eps = projection.iters, projection.eps
+    gap = EntryFloor(iters, eps)
     scale = None if projection.fixed else eps_scale(composition_depth)
     fixed_size = not rows.size.powers
     reading = ("the matrix size is constant, so its dimension factors are O(1) and "
@@ -240,12 +250,12 @@ def mixing_bound(projection, source, composition_depth):
             f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
     retention = None if rows.base_size is None else functools.partial(mean_retention, rows.base_size, eps, iters)
     if scale is None:
-        return MixingBound((BOUNDED_LOGITS, Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
-                                   "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),),
-                           None, retention=retention)
+        stated = Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
+                        "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)")
+        return MixingBound((stated,), None, retention=retention, gap=gap)
     stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
     defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-    return MixingBound((BOUNDED_LOGITS, stated, _leakage(rows, iters, eps, scale)), defect, retention=retention)
+    return MixingBound((stated, _leakage(rows, iters, eps, scale)), defect, retention=retention, gap=gap)
 
 
 def _leakage(rows, iters, eps, scale) -> Stated:

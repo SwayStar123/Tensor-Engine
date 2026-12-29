@@ -3516,6 +3516,26 @@ ORTHOGONAL_TERMS = Stated(
     "parity analysis shows only E[w_i x_i] = 0, and terms built from rows of one random matrix are orthogonal, others "
     "need not be: correlated stream gradients under a positive write add coherently")
 
+STREAM_CONSENSUS = Stated(
+    "stream consensus",
+    "The mixing's entry floor (its mixing bound) gives a contraction gap bounded below, so the streams' disagreement "
+    "stays within O(one block's write) plus the column sums' spread times the mean (geometric memory, "
+    "claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the mixing's parameters "
+    "then reach the consensus only through its column and row sums' defects (a theorem on paper, not verified).")
+
+
+NEAR_IDENTITY_SKIP = Stated(
+    "near-identity mixing",
+    "the mixing is the identity (its recorded table, checked) plus a learned part D, whose solved init scale times "
+    "the depth is checked O(1) (`defn.premises.post_solve_premises`); at every step the mixing before the step has "
+    "stream cost n (u + v) (entry bound u, stream sensitivity v, HyperDepth.Dynamic.Cost) and the scaled writes "
+    "stream Lipschitz constants g, summed over the blocks to O(1) (the budget row reads D's typical change and "
+    "response to stream changes, not these sup bounds), and the comparison path stays bounded with bounded prefix "
+    "defects; then the executed stack's deviation is at most e^C (initial difference + prefix defect) "
+    "(HyperDepth.Dynamic.hyper_stack_dynamic), forward; the transport and backward reads "
+    "(claims.COLUMN_SUBSTOCHASTIC_TRANSPORT's exponent) take that e^C bound, the backward one as the adjoint of the "
+    "e^C-Lipschitz forward map (not formalised)")
+
 ORTHOGONAL_BLOCK_DEVIATIONS = Stated(
     "orthogonal block deviations",
     "a stream's copy deviation under mixings without a consensus contraction (a near-identity mixing) keeps every "

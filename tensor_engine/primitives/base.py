@@ -441,15 +441,16 @@ class Sums(Enum):
 
 @dataclass(frozen=True)
 class MixingBound:
-    """An executed stream mixing's transport and column defect. ``stated``: the assumptions its bounds rest on (the
-    executed matrix's entry and defect bounds, its init reading, and for a positive column defect its leakage over
-    depth). ``doubly_stochastic``: every executed row and column sum is exactly one (a stream's mean is kept,
+    """An executed stream mixing's transport and column defect. ``stated``: the entry and defect bounds and any
+    leakage over depth, under the producer hypotheses in ``gap.assumes`` for a uniform contraction gap.
+    ``doubly_stochastic``: every executed row and column sum is exactly one (a stream's mean is kept,
     `defn.retention.update`). ``retention``: h -> a lower bound on one block's factor on a spread-bounded
     stream's mean square when every logit is within +-h, None where none holds (`defn.retention.start`)."""
     stated: tuple[Stated, ...]
     defect: Mono | None
     doubly_stochastic: bool = False     # Top: no producer's defects are bounded to zero
     retention: Callable[[float], float | None] | None = None        # Top: no premised factor
+    gap: alternating.EntryFloor | None = None  # uniform contraction of disagreements, not retention of the mean
 
 
 @dataclass(frozen=True)
@@ -1724,14 +1725,8 @@ class Primitive:
                 return frozenset({feature_labels(op.output, d.out.labels).index(axis)})
         return frozenset()
 
-    def deviation_depth(self, op: Op, axis: str) -> Mono | None:
-        """For a stream update: the blocks over which each block's added copy deviation along ``axis`` is kept,
-        transported, where no consensus contraction pulls the copies together every block (`copies.deviation_pass`).
-        Top: None, its deviation rule's reading (one block's) holds."""
-        return None
-
     def block_deviations_odd(self, op: Op, graph: Graph) -> bool:
-        """For a stream update with a `deviation_depth`: whether each block's added copy deviation at init is odd in a
+        """For a stream update with a `fold.kept_count`: whether each block's added copy deviation at init is odd in a
         draw of the block's own (mean zero given the earlier blocks), so the blocks' add orthogonally
         (claims.HYPER_DEVIATION_SUM). Top: False, they add coherently."""
         return False
@@ -1763,8 +1758,6 @@ class Primitive:
         Gram action, an additive increment, or paired scalar slopes; own additionally requires that
         arbitrary pairs of output values have nonnegative product. Not a proof of attainment."""
         return slot_algebra.coherence(self, op, own)
-
-    paired_inputs: frozenset[int] = frozenset()     # inputs its copy rules read off c1 I + c2 11^T (`copies.flows`)
 
     def alike_at(self, op: Op, axis: str) -> bool:
         """`equivariant` along the dims named ``axis`` with its slices alike (a variant of the kind, or a fixed table,

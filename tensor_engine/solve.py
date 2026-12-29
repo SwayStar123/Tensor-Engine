@@ -119,7 +119,7 @@ from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
 from .objectives import seed as objective_seed, seed_attained
 from .lp import Certificate as SolveCertificate
-from .defn import memo as structural
+from .defn import fold, memo as structural
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
                  rational_point, recession, witness_on)
@@ -2556,11 +2556,11 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
                 copies.trained_terms(op, xs, inits, trains, channels, live, None if live is None else live.mu, ctx,
                                      flow))
     init_terms, trained_terms = terms(inits, trains)
-    if primitives.of(op).deviation_depth(op, axis) is not None:
+    if fold.kept_count(op, axis) is not None:
         alone = terms(copies.cut_stream(op, inits), copies.cut_stream(op, trains))
-        kept = copies.kept_over_depth(graph, op, axis, *alone, ctx.assumptions)
-        for found, more in zip((init_terms, trained_terms), kept):
-            found += more
+        init, trained_part = copies.kept_over_depth(graph, op, axis, *alone, ctx.assumptions)
+        init_terms += init
+        trained_terms += trained_part
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
     if not init_terms and not trained_terms and not (_in_stream(op) and graph.stream_of(out).name in flow.streams):
         ctx.frozen = False

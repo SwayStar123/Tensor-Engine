@@ -24,10 +24,19 @@ def _is(t, *fns):
     return isinstance(t, Co) and t.fn in fns
 
 
+def added_input(out):
+    """The fixed leaf and the input to which it is added, in either order."""
+    if _is(out, "add") and len(out.args) == 2:
+        for fixed, x in (out.args, out.args[::-1]):
+            if isinstance(fixed, (Const, Buf)) and isinstance(x, Input):
+                return fixed, x
+    return None
+
+
 def added(out):
     """The fixed leaf added to an input, if any."""
-    if _is(out, "add") and len(out.args) == 2 and any(isinstance(a, Input) for a in out.args):
-        return next((a for a in out.args if isinstance(a, (Const, Buf))), None)
+    if pair := added_input(out):
+        return pair[0]
     return None
 
 

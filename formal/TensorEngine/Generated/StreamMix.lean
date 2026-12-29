@@ -232,7 +232,7 @@ def hyper_stream_deviation_scaling : Prop :=
 
 /-- A coordinate of the sum of L blocks' transported added deviations, x = sum_l x_l (x_l in L^2 block l's contribution after the later blocks' mixings), pairwise orthogonal (E[x_l x_m] = 0 for l != m), has exactly E[x^2] = sum_l E[x_l^2], so at most L B where every E[x_l^2] <= B. Exponent reading with L = N^depth and one block's transported deviation N^deviation: depth/2 + deviation (a CLT sum over depth, not the L of an aligned one).
     Used by: the multi-stream residual's deviation (`Channel.DEVIATION`) under a near-identity mixing, which has no consensus contraction: the init part of the streams' deviation from their mean is every block's added deviation transported by the later blocks' mixings, summed over depth.
-    Mentioned, not read, by (generated): copies.kept_over_depth, primitives.hyper_residual.HyperResidual. -/
+    Read by (generated): copies.kept_over_depth. -/
 def hyper_deviation_sum_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (L : ℕ) (B : ℝ) (x : Fin L → Ω → ℝ)

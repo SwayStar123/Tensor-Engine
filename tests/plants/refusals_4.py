@@ -770,11 +770,16 @@ def _hyper_first_step(underived: bool):
 
 
 def _not_identity(attrs):
-    """`hyper_residual._not_identity` on an offset recording ``attrs`` (``extent``: n's recorded extent, default 2)."""
-    from tensor_engine.primitives.hyper_residual import _not_identity as reason
+    """The actual fixed leaf, including a selection or buffer in place of a literal."""
+    from tensor_engine.defn import fold, structure
+    g = Graph()
     attrs = dict(attrs)
-    n = Graph().dim("n", base_size=attrs.pop("extent", 2))
-    return reason(SimpleNamespace(attrs=attrs), n)
+    n = g.dim("n", base_size=attrs.pop("extent", 2))
+    op = g.offset(g.input("D", (n, n), encoding="dense"), "M", table="eye").producer
+    op.attrs.update(attrs)
+    out = of(op).defn(op).out
+    fixed, x = structure.added_input(out)
+    return fold._not_identity(fixed, x, out, n)
 
 
 def _hyper(fault: str | None = None):
@@ -796,6 +801,45 @@ def _hyper(fault: str | None = None):
                  "ones table": {"mixing": g.offset(logits, "ones", table="ones", table_value=[[1., 1.], [1., 1.]])}
                  }.get(fault, {})
     return g.hyper_residual(*operands.values(), "res")
+
+
+def _live_transport(fault=None):
+    """Edit a receipt, the program or its producer after binding, without changing the matrix's source token."""
+    from tensor_engine import core
+    from tensor_engine.defn import fold, memo
+    op = _hyper("identity table").producer
+    state, matrix, _, _ = op.inputs
+    port = op.attrs["mixing_port"]
+    d = SimpleNamespace(forward={"logits": -op.attrs["depth"]})
+    with memo.scope(), ExitStack() as stack:
+        if fault == "no core":
+            stack.enter_context(mock.patch.object(core, "_LIB", None))
+        elif fault == "unknown":
+            stack.enter_context(mock.patch.object(core, "le", return_value=core.UNKNOWN))
+        elif fault == "stale port":
+            op.attrs["mixing_port"] = replace(port, source=state.source)
+        elif fault == "wrong axis":
+            op.attrs["mixing_port"] = replace(port, axis=replace(port.axis, name="same_extent"))
+        elif fault == "role":
+            op.stream_role = None
+        elif fault == "wrong matrix":
+            matrix.dims = (port.axis, replace(port.axis, name="other"))
+        elif fault == "count":
+            definition = of(op).defn(op)
+            wrong = replace(definition, out=replace(definition.out, count=ONE))
+            stack.enter_context(mock.patch.object(of(op), "defn", return_value=wrong))
+        elif fault == "replaced D":
+            matrix.producer.inputs = (replace(matrix.producer.inputs[0]),)
+        elif fault == "stale table":
+            fold.transport(op)
+            matrix.producer.attrs["table_value"][0][1] = 1.
+        elif fault == "flag":
+            op.attrs["near_identity"] = False
+        elif fault == "premises":
+            op.attrs["mixing_bound"] = ()
+        elif fault == "defect":
+            del op.attrs["defect"]
+        return of(op).post_solve_premises(op, d, {})
 
 
 @cache
@@ -853,11 +897,21 @@ PRIMITIVES = {
     "tensor_engine.primitives.hyper_residual:conformance_graph": Plant(
         lambda: conformance_graph(near_identity=True), lambda: conformance_graph(near_identity=True, streams=4),
         raises=ValueError),
-    "tensor_engine.primitives.hyper_residual:_not_identity": tuple(
+    "tensor_engine.defn.fold:update": guards(
+        _live_transport, (), [("wrong matrix",), ("stale port",), ("role",)], DerivationError),
+    "tensor_engine.defn.fold:_transport": guards(_live_transport, (), [
+        ("wrong axis",), ("count",), ("replaced D",), ("stale table",), ("flag",), ("premises",), ("defect",)
+    ], DerivationError),
+    "tensor_engine.defn.premises:post_solve_premises": guards(
+        _live_transport, (), [("unknown",), ("no core",)], DerivationError),
+    "tensor_engine.defn.fold:_not_identity": tuple(
         Plant(lambda t=t: _not_identity(t), lambda: _not_identity({"table_value": [[[1., 0.], [0., 1.]]]}))
         for t in ({"table_value": [[1., 1.], [1., 1.]]}, {"table_value": [[2., 0.], [0., 2.]]},
                   {"table_value": 1.0}, {}, {"table_value": [[1., 0.], [0., 1.]], "buffer": "eye"},
-                  {"table_value": [[1., 0.], [0., 1.]], "extent": None})),
+                  {"table_value": [[1., 0.], [0., 1.]], "extent": None},
+                  {"table_value": [[1., 0.], [0., 1.]], "table_selection": ()},
+                  {"table_value": [[1., float("nan")], [0., 1.]]}, {"table_value": lambda ctx: np.eye(2)},
+                  {"table_value": [np.eye(2).tolist()] * 2})),
     "tensor_engine.primitives.linear:Linear._row_profile": Plant(lambda: _row_profile((1, 2, 3, 4)),
                                                                  lambda: _row_profile((1, 2, 1, 2)),
                                                                  raises=FirstStepRefused),
