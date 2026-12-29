@@ -119,6 +119,11 @@ def test_desiderata_that_read_a_held_divisor_keep_the_statement(monkeypatch):
     point = _rules(resolve(known))
     assert all(_rules(resolve({**known, "res": low})) == point for low in (Mono.of(seq=-1), Mono.of(n=-1)))
     assert d.enforced and _stated(d)
+    # The existing own-channel LP uses attn's input bound here. Its choice is conditional, not a proof of attainment.
+    assert d.attained_delta["merge"] is None
+    for name in ("W_v", "W_o"):
+        assert any(p.name == "non-lazy tensor at merge" and "assume its bound is attained" in p.line
+                   for p in d.param_stated[name])
     built = solve._built(graph, assumptions, known, zero, grown)
     axes = {name: f"read {name}" for name in built.known_read}
     formal = solve.build(graph, assumptions, {**known, **{n: Mono.of(**{x: -1}) for n, x in axes.items()}}, zero,

@@ -432,7 +432,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
-                     conflicts=conflicts, describe=lambda error, w, pinned, point: (
+                     conflicts=conflicts, describe=lambda error, w, pinned, point, candidate: (
                          solve._conflict(error, "") if infeasible else solve._still_violates(error)))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
@@ -561,7 +561,8 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)].reason
 
 
-def test_an_open_floated_trial_is_discarded_with_its_component(monkeypatch):
+@pytest.mark.parametrize("outcome", [None, "failed exact check", solve.DesiderataConflict("conflict", None)])
+def test_a_floated_trials_diagnostics_are_discarded_with_its_component(monkeypatch, outcome):
     """On the diagonal the floated init is -1 and misses the witness. Without an atlas this trial is
     discarded; the retry at the held product -2 meets the witness."""
     graph = Graph()
@@ -569,7 +570,7 @@ def test_an_open_floated_trial_is_discarded_with_its_component(monkeypatch):
     sigma = Var("sigma", "weight")
     rows = [(Affine(Mono.of(**{axis: 1}), ((sigma, F(1)),)), "init bound") for axis in ("a", "b")]
     wanted = witnessed("non_lazy", (Affine.var(sigma),), "sigma <= 0")
-    seen, opened = set(), set()
+    seen, opened, conflicts, unmet, described = set(), set(), {}, {}, []
 
     def pins(w, hold=False):
         return {sigma: -sum(w.values())} if hold else {}
@@ -579,13 +580,17 @@ def test_an_open_floated_trial_is_discarded_with_its_component(monkeypatch):
         seen.add(value)
         return SimpleNamespace(value=value, params={})
 
+    def describe(error, w, held, point, candidate):
+        described.append((point.value, candidate.value))
+        return outcome
+
     monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 0)
     _, _, notes, _, _ = solve._couplings(
         graph, rows, (), lambda w: (), [sigma], [sigma], ["a", "b"], {sigma: {"a": F(-1), "b": F(-1)}},
         pins, evaluated, lambda: (wanted,), lambda d, w: ("non_lazy",) if d.value == -1 else (),
-        conflicts={}, describe=lambda *args: None, opened=opened)
-    assert seen == {-1, -2} and any(note.kind is Checked.HELD for note in notes)
-    assert not opened
+        conflicts=conflicts, unmet=unmet, describe=describe, opened=opened)
+    assert described == [(-1, -1)] and seen == {-1, -2} and any(note.kind is Checked.HELD for note in notes)
+    assert not opened and not conflicts and not unmet
 
 
 @pytest.mark.parametrize("bounds, adopted", [((Mono.of(a=3), Mono.of(b=3)), False), ((Mono.of(a=1, b=1),), True)])

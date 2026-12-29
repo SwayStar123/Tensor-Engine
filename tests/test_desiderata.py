@@ -534,6 +534,16 @@ def test_an_inherited_change_cannot_witness_a_missing_own_update(monkeypatch):
     assert any(s.name == "non-lazy tensor at W" and "unwitnessed" in s.line for s in d.stated)
 
 
+def test_a_block_budget_does_not_witness_the_whole_change():
+    from tensor_engine.primitives.stream_map import conformance_graph
+    d = derive_for(conformance_graph(weights=True), ADAM)
+    for name in ("ln1", "ln2", "b1", "b2"):
+        assert d.forward[name] == d.delta[name] == ONE
+        assert d.attained_delta[name] == d.attained_own[name] == -d._own_budget(name) == Mono.of(depth=-1)
+        assert not d._lazy_change(name) and d._lazy_change(name, attained=True) == (Mono.of(depth=-1),)
+        assert any(p.name == solve.non_lazy_tensor(name).name and "unwitnessed" in p.line for p in d.stated)
+
+
 def test_a_gain_is_projected_with_the_read_on_a_joint_ray():
     """Key entries scale as width^-1/2, but the erased key's length stays unit, including on the diagonal."""
     g = Graph()
@@ -799,10 +809,26 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     assert [depth.point[i] for i in (q_sigma, q_mu, k_sigma, k_mu)] == [F(-1, 4)] * 4     # the exchange's midpoint
     assert [depth.objectives.index(i) for i in (q_sigma, q_mu, k_sigma, k_mu)] == [8, 9, 10, 11]
 
-    rejected = next(c for c in derived.certificates if c.label == "depth" and not c.point)
+    trials = [c for c in derived.certificates if c.label == "depth" and not c.point]
+    rejected, = [c for c in trials if c.objectives]
     assert verify_certificate(rejected) == []
     leaves = list(_search_leaves(rejected.tree))
     assert any(NORMALIZED_DECISIVE <= {leaf.whys[row] for row in leaf.infeasible} for leaf in leaves)
+    # A second, feasibility-only search includes the upper change alternatives, not only the scores' init.
+    necessary, = [c for c in trials if not c.objectives]
+    assert verify_certificate(necessary) == []
+    read = "scores is Theta(1) in training (read by probs)"
+    alts = necessary.disjunctions[necessary.disjunction_whys.index(read)]
+    # Init and, in each channel, dq*k, q*dk and dq*dk. Each includes the multiplier.
+    wanted = {frozenset(("alpha[scores]", q, k))
+              for channel in ("Dshared", "Dprop", "Dprop_grown")
+              for q in ("sigma[q_norm]", f"{channel}[q_norm]")
+              for k in ("sigma[k_norm]", f"{channel}[k_norm]")}
+    assert {frozenset(necessary.names[i] for i in row) for row, _ in alts} == wanted
+    assert all(set(row.values()) == {-1} and bound == 0 for row, bound in alts)
+    leaves = list(_search_leaves(necessary.tree))
+    assert all(leaf.infeasible for leaf in leaves)
+    assert any(update in {leaf.whys[row] for row in leaf.infeasible} for leaf in leaves)
 
     unit_gains = derive_for(graph, ADAM, init={"q_norm": Mono.of(), "k_norm": Mono.of()})
     assert unit_gains.forward["scores"] == Mono.of()
@@ -988,8 +1014,10 @@ def test_half_depth_attention_tradeoff_is_structural(stream, qk_norm, decisive):
     assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))
     assert derived.delta["scores"] == Mono.of(depth=F(-1, 2))
     assert derived.unmet()["conflict"]["depth=1"].startswith(CONFLICT)
-    rejected = next(c for c in derived.certificates if c.label == "depth" and not c.point)
-    assert verify_certificate(rejected) == []
+    trials = [c for c in derived.certificates if c.label == "depth" and not c.point]
+    assert all(verify_certificate(c) == [] for c in trials)
+    assert all(leaf.infeasible for c in trials for leaf in _search_leaves(c.tree))
+    rejected = next(c for c in trials if c.objectives)
     leaves = list(_search_leaves(rejected.tree))
     assert all(leaf.infeasible for leaf in leaves)
     assert any(decisive <= {leaf.whys[row] for row in leaf.infeasible} for leaf in leaves)

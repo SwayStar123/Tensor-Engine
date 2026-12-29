@@ -801,8 +801,9 @@ class Derivation(DesiderataReport):
         if self.own[name] is not None:
             pairs.append((self.own[name], budget))
         if attained:
-            witness = self.attained_delta if self.own[name] is None else self.attained_own
-            pairs.append((witness.get(name), budget))
+            pairs.append((self.attained_delta.get(name), ONE))
+            if self.own[name] is not None:
+                pairs.append((self.attained_own.get(name), budget))
         if reported and name in self.exempt:
             pairs = pairs[:1]
         natural = self.forward[name]
@@ -1775,7 +1776,10 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     Every such member is stated, attained or open alike: an attained reading still relies on absorption being complete
     (`absorption`), so a member's premise depends on nothing but its own verdict."""
     def resting(premise):
-        return replace(premise, reasons=(*premise.reasons, f"{premise.name}: open, rests on unwitnessed terms"))
+        why = f"{premise.name}: open, rests on unwitnessed terms"
+        if d.bound.get(family):
+            why += "; coefficient choices using this comparison assume its bound is attained"
+        return replace(premise, reasons=(*premise.reasons, why))
 
     def member(r):
         return nondegenerate_read(r.tensor, r.op, r.input_index, r.what)
@@ -6712,13 +6716,15 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         rows and stability): what a desiderata solve asks."""
         return desiderata_build().desiderata + desiderata_build().splits
 
-    def failure(error: Infeasible | tuple, axis, pinned, point) -> DesiderataConflict | str | None:
+    def failure(error: Infeasible | tuple, axis, pinned, point, candidate=None) -> DesiderataConflict | str | None:
         """Failure of the witness search (infeasible or failed exact check). Only the necessary system can refute."""
         weights = {axis if isinstance(axis, str) else "t": Fraction(1)}
         if point is not None and not _violates(point, assumptions, weights):
             return None     # the order point itself meets every upper bound; state its open members
         if not isinstance(error, Infeasible):
-            return _still_violates(error)
+            if missed := _violates(candidate, assumptions, weights):
+                return _still_violates(missed)
+            return f"order solution kept: no witness for {', '.join(error)} at the enforced point{NOT_SHOWN}"
         requested = stability + mandatory(axis) + enforced()
         core = error.conflict
         if any(d.possible for d in (requested if core is None else core.desiderata)):
@@ -6748,10 +6754,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     def requested(axis) -> tuple[Desideratum, ...]:
         return stability + mandatory(axis) + (enforced() if mode[axis] == "enforced" else ())
 
-    def rejected(axis, error):
+    def rejected(axis, error, candidate=None):
         pinned = pins(axis)
         previous, _, _, point = order_points[axis]
-        result = failure(error, axis, pinned, point if previous == pinned else None)
+        result = failure(error, axis, pinned, point if previous == pinned else None, candidate)
         if isinstance(result, DesiderataConflict):
             conflicts[axis] = result
         elif result is None:
@@ -6801,7 +6807,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             failing = violated(derivation, {axis: Fraction(1)}) if mode[axis] != "rejected" else ()
             if failing:
                 if mode[axis] == "enforced":
-                    rejected(axis, failing)
+                    rejected(axis, failing, derivation)
                 else:           # the order's point, which the desiderata's bind is read against (`bound_on`)
                     order_points[axis] = (pins(axis), tuple(order),
                                           {v: values[v][axis] for v in order if v.kind in RULE_KINDS}, derivation)
@@ -7271,7 +7277,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     (`Derivation.ray_binding`) of the solves the returned rules come from: a component kept at the per-axis product,
     or re-solved with its inits held, drops those its solves made, a variable kept at its product its own."""
     envelopes, sampled, unchecked = {}, {}, []
-    records = []        # (ray axes, held, binding record); an open trial has no moved rules (found=None)
+    records = []        # (ray axes, held, outcome); publish only after discarding superseded trials
     discarded: list[tuple[frozenset, bool]] = []      # the components (axes, inits held) whose solves are not returned
     rejected: set[Var] = set()       # the variables kept at their products after their components were fitted
     candidates = [v for v in order if v.kind in RULE_KINDS]
@@ -7295,7 +7301,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                                f"no stable point along {ray_label(w)} ({_reason(error)})")
             return None
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
-            failure = fallback = None
+            failure = fallback = candidate = None
             support = frozenset(a for a, x in w.items() if x)
             ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
             try:
@@ -7311,23 +7317,17 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                             records.append((support, hold, (ray, w, enforced, found)))
                     solution, d = enforced, e
                 else:
-                    failure = failing
+                    failure, candidate = failing, e
             except CertificateValidationError:
                 raise
             except Infeasible as error:
                 failure = error
             except (CaseSplitLimitError, Unbounded, Unsettled, ScaleTooComplex) as error:
                 fallback = f"order solution kept: {_reason(error)}{NOT_SHOWN}"
-            if record and failure is not None:
-                result = describe(failure, w, pins(w, hold), d)
-                if isinstance(result, DesiderataConflict):
-                    conflicts[ray] = result
-                elif result is None:
-                    records.append((support, hold, (ray, w, solution, None)))
-                else:
-                    fallback = result
-            if record and fallback is not None and unmet is not None:
-                unmet[ray] = fallback
+            if record and (failure is not None or fallback is not None):
+                if failure is not None:
+                    fallback = describe(failure, w, pins(w, hold), d, candidate)
+                records.append((support, hold, (ray, w, solution, fallback)))
         if not record:
             return solution
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
@@ -7548,7 +7548,13 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     for along, hold, (ray, w, solution, found) in records:
         if any(along <= comp and hold == h for comp, h in discarded) or any(len(along & comp) > 1 for comp in split):
             continue
-        if found is None:
+        if isinstance(found, DesiderataConflict):
+            if conflicts is not None:
+                conflicts[ray] = found
+        elif isinstance(found, str):
+            if unmet is not None:
+                unmet[ray] = found
+        elif found is None:
             if opened is not None:
                 opened.add(ray_label(w))
         elif bound is not None:

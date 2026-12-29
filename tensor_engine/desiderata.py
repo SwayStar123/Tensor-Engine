@@ -3,7 +3,8 @@
 For a lower target b on a scale X, let L be the witnessed maximum and U the all-terms maximum.
 L <= X <= U under the recorded premises: L >= b suffices, U < b refutes, and the gap is open.
 Intersect over comparisons: the witness search may find a solution, but only infeasibility of the
-necessary system establishes a conflict. Upper-only terms never select a solution.
+necessary system establishes a conflict. This comparison assumes the supplied witness terms are
+attained; it does not prove the replay's input premises. The extra refutation terms never select coefficients.
 """
 from __future__ import annotations
 
@@ -200,8 +201,7 @@ class DesiderataReport:
         return r.scale(self)
 
     def degenerate(self) -> dict[Read, Mono]:
-        """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
-        unless nothing stable avoids it (`Assumptions.desiderata`)."""
+        """The enforced reads whose upper bounds vanish at this point, with their read scales."""
         return {r: self._read(r) for r, ray in self.regimes().items()
                 if r.enforced and ray not in (None, "unknown")}
 
@@ -237,9 +237,8 @@ class DesiderataReport:
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
         (``"nondegenerate"``: `degenerate`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
-        ``"coupled"``: the rays where enforcement fell back to the order's solution (case split abandoned at its limit,
-        or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
-        desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
+        ``"coupled"``: enforcement fell back without proving impossibility. ``"conflict"``: the necessary
+        system is infeasible, subject to the reported qualifications. A witness shortage alone is open."""
         self._structure()
         found = {"nondegenerate": self.degenerate(),
                  "non_lazy": self.lazy(reported=True)}

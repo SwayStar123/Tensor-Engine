@@ -252,11 +252,11 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream(monkeypatch):
     assert (r["merge.proj.weight"].init_std, r["split.proj.weight"].init_std) == (o(-1), m(-1))
     # At (2,1,1,1) the fit gives -1 vs the two-width -3/2. Propagation exceeds its cap by exactly that gap.
     ray = {"width_outer": 2, "width_mid": 1, "depth_mid": 1, "depth_outer": 1}
-    merge, split, excess = failed[0]
-    assert merge == mono_min([o("-1/2"), o(-1) + m(1)])
-    assert split == mono_min([m("-1/2"), m(-1) + o("1/2")])
+    merge = mono_min([o("-1/2"), o(-1) + m(1)])
+    split = mono_min([m("-1/2"), m(-1) + o("1/2")])
     two_widths = mono_min([o("-1/2"), o(-1) + m("1/2")])
-    assert excess.at(ray) == (merge - two_widths).at(ray) == Fraction(1, 2)
+    assert (merge - two_widths).at(ray) == Fraction(1, 2)
+    assert (merge, split, Fraction(1, 2)) in [(a, b, excess.at(ray)) for a, b, excess in failed]
 
 
 def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
