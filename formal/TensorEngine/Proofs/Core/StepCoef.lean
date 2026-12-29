@@ -38,7 +38,7 @@ theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rej
 /-- No uncredited claim: each backward-row claim is credited from above and each step claim exact, for the
     row's own op or the step's ops on the coefficient's premises, unless a reading carries it or a what-if accepts it. -/
 theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = none) :
-    (∀ name out, (name, out) ∈ d.rows, claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
+    (∀ name out, (name, out) ∈ d.rows → claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
       creditFault c .upper [out] (d.premises.map (·.premise)) name = none) ∧
     ∀ name ∈ d.claims, claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
       creditFault c .exact d.ops (d.premises.map (·.premise)) name = none := by
