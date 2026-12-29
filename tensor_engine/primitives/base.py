@@ -69,8 +69,8 @@ from ..param_geometry import sequence_uses
 from ..rulelang import Flag, semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, INJECTIVE_SELECTION, KEY_COUNT_SCORE_RATE,
                            LOADED_TABLE_ENTRIES, REPRESENTATIVE_SELECTION, SHIFTED_ZEROS, TRAINED_GAIN_READING,
-                           Assumptions, Coherence, Decided, Decision, GradientScale, Stated, beside, floor_attained,
-                           floor_branch)
+                           ZERO_PRODUCTS, Assumptions, Coherence, Decided, Decision, GradientScale, Stated, beside,
+                           floor_attained, floor_branch)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -82,7 +82,7 @@ from ..defn.entrywise import read as scalar_program
 from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys, union_empty
-from ..defn.scalar import affine as affine_term, divisor, jet, lower, scalar, uniform
+from ..defn.scalar import affine as affine_term, divisor, jet, lower, powers, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -699,6 +699,8 @@ class Primitive:
         remainder beside it (`assumptions.beside`)."""
         items = self.own_stated(op, assumptions)
         defn = term_for(self, op)
+        if defn is not None and (counts := powers(op.inputs, defn.out)) and counts[1]:
+            items += (ZERO_PRODUCTS,)
         if defn is not None and isinstance(defn.out, term.Co) and defn.out.fn == "add":
             if any(isinstance(t, term.Buf) for t in term.walk(defn.out)):
                 items += loaded_table_stated(self, op)
@@ -3210,7 +3212,7 @@ def entry_tail(t, unassumed=None) -> Tail | None:
 
 @memo.scope()
 def entry_floor(t, precision="exact") -> str | None:
-    """The theory reads exact literals. Row evidence reads each upstream literal in the execution dtype."""
+    """Exact graph arithmetic under ZERO_PRODUCTS. A dtype-specific reading must not assume a finite product."""
     from . import of
     out = scoped_memo("entry floors" if precision == "exact" else f"entry floors {precision}")
     for op in _upstream(t, out):

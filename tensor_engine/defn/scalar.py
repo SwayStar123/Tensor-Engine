@@ -307,8 +307,8 @@ def _real(inputs, precision):
 
 
 def powers(inputs, out, precision="exact"):
-    """Repeated and even factors of the labelled product. Only use evenness on its real domain."""
-    if not core.available():
+    """Real product under ZERO_PRODUCTS, not a proof of finite intermediates in a concrete dtype."""
+    if not core.available() or precision != "exact":
         return None
     roots = _operands(inputs, out)
     bits = _powers(roots) if roots else None
@@ -372,15 +372,14 @@ def _powers(roots):
 def lower(op, defn, floors, precision="exact"):
     from .bounds import scaled
     if precision == "exact" and (result := scaled(op, defn.out, tuple(floors))):
-        return result.lower
-    bound = scalar(op, defn, floors, None, (), precision).lower
-    if bound is not None and _operands(op.inputs, defn.out) and not _real(op.inputs, precision):
-        return None  # The local square instruction also assumes real inputs.
-    if bound is None:
-        facts = powers(op.inputs, defn.out, precision)
-        if facts is not None and facts[1]:
-            return "nonnegative"
-    return bound
+        bound = result.lower
+    else:
+        bound = scalar(op, defn, floors, None, (), precision).lower
+    if bound is not None:
+        # Even an unconditional sign on reals (abs, relu, a square) cannot erase an upstream NaN.
+        return bound if _real((op.output,), precision) else None
+    facts = powers(op.inputs, defn.out, precision)
+    return "nonnegative" if facts is not None and facts[1] else None
 
 
 def _visibility(op, defn, nodes):

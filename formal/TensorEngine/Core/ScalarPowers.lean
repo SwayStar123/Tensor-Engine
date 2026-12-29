@@ -15,7 +15,13 @@ abbrev Table := Array Read
     instruction, so masking followed by arithmetic cannot hide a non-real intermediate. -/
 def domain (precision : Precision) (ns : List Node) : Bool :=
   let st := facts { precision, zeros := [] } ns
-  (List.range ns.length).all fun i =>
+  -- There is no bound on product magnitudes in this abstraction. An exact sign does
+  -- not certify representability of an intermediate in a concrete execution dtype.
+  let representable := precision == .exact || ns.all fun n =>
+    match n.op with
+    | .co "mul" | .sharedMul | .ein => false
+    | _ => true
+  representable && (List.range ns.length).all fun i =>
     let f := atNode st i
     f.safe && f.range.finite
 

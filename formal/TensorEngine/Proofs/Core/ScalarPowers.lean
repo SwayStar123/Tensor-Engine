@@ -11,8 +11,9 @@ theorem domain_sound {prec ns K v} (ok : domain prec ns)
     (run : Executes K { precision := prec, zeros := [] } ns v) :
     ∀ i, i < ns.length → ¬ v i none := by
   intro i hi masked
+  have checked := (Bool.and_eq_true_iff.mp ok).2
   have fin := (Bool.and_eq_true_iff.mp
-    (List.all_eq_true.mp ok i (List.mem_range.mpr hi))).2
+    (List.all_eq_true.mp checked i (List.mem_range.mpr hi))).2
   have bad := facts_sound run i none masked
   unfold Contains at bad
   exact Bool.noConfusion (fin.symm.trans bad)
@@ -174,5 +175,32 @@ theorem answer_sound {n : Nat} {args : Product} {s : Table} {bits : Bool × Bool
   let values := (List.range s.size).map fun i => (v i (project (get s i).2 x), (get s i).1)
   have nonneg := pos all values (by simp [values, counts, Function.comp_def])
   simpa only [values, rowValue, summary, List.map_map, Function.comp_def] using nonneg
+
+/-- A rounded product may lose magnitude, even to zero, but not reverse a weak sign.
+    This relation is reflexive on leaves. No NaN or infinity inhabits it. -/
+def Preserves (a x : ℝ) : Prop := (0 ≤ a → 0 ≤ x) ∧ (a ≤ 0 → x ≤ 0)
+
+/-- Apply once per binary product, including products of already rounded factors.
+    The returned row remains a sign witness for its next consumer. -/
+theorem rounded_sound {n : Nat} {l r : View × Row} {s : Table} {bits : Bool × Bool}
+    (ok : answer n [l, r] = some (s, bits)) (v : Values ℝ) (i : List Nat) {x y z : ℝ}
+    (hx : Preserves (rowValue v (project l.1.projection i) l.2) x)
+    (hy : Preserves (rowValue v (project r.1.projection i) r.2) y) (step : RoundProduct x y z) :
+    Preserves (rowValue v i (summary s)) z ∧ (bits.2 → 0 ≤ z) := by
+  have keeps : Preserves (evaluate v i [l, r]) z := by
+    simp only [evaluate, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
+    constructor
+    · intro h
+      apply step.1
+      rcases mul_nonneg_iff.mp h with ⟨a,b⟩ | ⟨a,b⟩
+      · exact mul_nonneg (hx.1 a) (hy.1 b)
+      · exact mul_nonneg_of_nonpos_of_nonpos (hx.2 a) (hy.2 b)
+    · intro h
+      apply step.2
+      rcases mul_nonpos_iff.mp h with ⟨a,b⟩ | ⟨a,b⟩
+      · exact mul_nonpos_of_nonneg_of_nonpos (hx.1 a) (hy.2 b)
+      · exact mul_nonpos_of_nonpos_of_nonneg (hx.2 a) (hy.1 b)
+  rw [(collect_sound ok v i).2.2]
+  exact ⟨keeps, fun even => keeps.1 ((answer_sound ok).2.2 even v i)⟩
 
 end TensorEngine.Core.Scalar.Powers
