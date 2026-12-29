@@ -832,6 +832,22 @@ def checkedPicks (t : Term) (drops : Array Bool) : Bool :=
 def gridMask (t : Term) (drops : Array Bool) : Nat :=
   if checkedPicks t drops then ((gridJets t t.nodes.size)[t.root]?.join).getD 0 else 0
 
+/-- For an output position to determine an operand position, each digit of the
+    latter must be copied or decoded using only digits of the output position. -/
+def rowDigit (t : Term) (src dst : List Nat) (l : Nat) : Action → Bool
+  | .copy => dst.contains l
+  | .radix ins outs =>
+      ins.contains l && decide ins.Nodup && ins.all src.contains &&
+      outs.all fun d => dst.contains d && (labelOf t d).sort == .position
+  | _ => false
+
+def separatesRows (t : Term) : Bool :=
+  (List.range t.nodes.size).all fun n =>
+    (arcs t (node t n)).all fun e =>
+      let src := (node t e.arg).labels
+      src.all fun l => if (labelOf t l).sort == .position then
+        rowDigit t src (node t n).labels l (e.action l) else true
+
 /-- A radix change of coordinates inside an example. The other coordinates are copied.
     A successful reshape supplies equal products of the two radix blocks. -/
 def regroupFrame (t : Term) (src dst ins outs : List Nat) : Bool :=

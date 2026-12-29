@@ -65,6 +65,7 @@ def proved : List (String × List String) :=
    ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.grid", ["TensorEngine.Core.Term.unitGrid_sound"]),
    ("reads.regroup", ["TensorEngine.Core.Term.coversRegroup_sound"]),
+   ("reads.rows", ["TensorEngine.Core.Term.separatesRows_sound"]),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("equivalent", ["TensorEngine.Core.Term.Canonical.equivalent_sound"]),

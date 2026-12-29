@@ -255,7 +255,7 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
 
 
 def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
-    # the (B, F) feature slice executes since task 68; what remains is a slice whose kept features are not recorded
+    # the (B, F) feature slice executes since task 68; multi-position feature cuts are recorded but not executed
     with pytest.raises(FrontendError, match=r"graph check could not run an engine op: slice getitem_11 changes the "
                                             r"number of features \(96 -> 32\): not executed"):
         trace(HDiT, lambda _: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)),

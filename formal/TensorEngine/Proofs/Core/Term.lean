@@ -613,6 +613,53 @@ private theorem offsets (b : Build) (ls : List Nat) (nd : ls.Nodup) :
       · obtain rfl := List.mem_singleton.mp h
         rw [yl, ← eq, Nat.mul_add_mod_of_lt hl]
 
+private theorem sameOffset (b : Build) (x y : Coord) (ls : List Nat) (h : ∀ l ∈ ls, x l = y l) :
+    flatIndex b ls x = flatIndex b ls y := by
+  unfold flatIndex
+  generalize 0 = k
+  induction ls generalizing k with
+  | nil => rfl
+  | cons l ls ih =>
+    simp only [List.foldl_cons, h l (by simp)]
+    exact ih (fun j hj => h j (by simp [hj])) _
+
+/-- On every arc, two entries in the same output position can read only one
+    operand position. This composes along a fixed path through the DAG. In
+    particular a regroup accepted here cannot hide different positions amongst
+    the channels of one row, irrespective of how those channels are later mixed. -/
+theorem separatesRows_sound {t : Term} (h : separatesRows t) (b : Build) {n : Nat}
+    (hn : n < t.nodes.size) {e : Arc} (he : e ∈ arcs t (node t n))
+    {x y u v : Coord} (hu : Inside b (node t e.arg).labels u) (hv : Inside b (node t e.arg).labels v)
+    (hx : ∀ l ∈ (node t e.arg).labels, (e.action l).Read b l x u)
+    (hy : ∀ l ∈ (node t e.arg).labels, (e.action l).Read b l y v)
+    (same : ∀ l ∈ (node t n).labels, ((labelOf t l).sort == .position) = true → x l = y l) :
+    ∀ l ∈ (node t e.arg).labels, ((labelOf t l).sort == .position) = true → u l = v l := by
+  intro l hl hp
+  have nodeOK := List.all_eq_true.mp h n (List.mem_range.mpr hn)
+  have arcOK := List.all_eq_true.mp nodeOK e he
+  have digit := List.all_eq_true.mp arcOK l hl
+  simp only [hp, ite_true] at digit
+  specialize hx l hl
+  specialize hy l hl
+  cases eq : e.action l <;> simp only [eq, rowDigit, Action.Read] at digit hx hy <;> try contradiction
+  · exact hx.trans ((same l (List.contains_iff_mem.mp digit) hp).trans hy.symm)
+  · rename_i ins outs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at digit
+    obtain ⟨⟨⟨mem, nd⟩, src⟩, dst⟩ := digit
+    have flat : flatIndex b ins u = flatIndex b ins v := by
+      rw [hx, hy]
+      apply sameOffset
+      intro j hj
+      have hh := Bool.and_eq_true_iff.mp (List.all_eq_true.mp dst j hj)
+      exact same j (List.contains_iff_mem.mp hh.1) hh.2
+    have sub (j) (hj : j ∈ ins) := List.contains_iff_mem.mp (List.all_eq_true.mp src j hj)
+    have iu : Inside b ins u := fun j hj => hu j (sub j hj)
+    have iv : Inside b ins v := fun j hj => hv j (sub j hj)
+    obtain ⟨bound, invert⟩ := offsets b ins nd
+    obtain ⟨z, _, _, _, unique⟩ := invert u _ (bound u iu)
+    have hit := List.contains_iff_mem.mp mem
+    exact (unique u iu rfl l hit).trans (unique v iv flat.symm l hit).symm
+
 /-- Every input entry is read at the same batch coordinate, at exactly one output
     coordinate of the new radix. Equal block volumes are the runtime reshape check. -/
 private theorem frame_cover {t : Term} {before after axes outs : List Nat}

@@ -23,6 +23,7 @@
 
    `reads.grid` adds a bit per node (a checked Drop), returning the mask of live single-position inputs.
    `reads.regroup` takes the same term, slot, physical seed bit and cut bit, returning the pulled seed bit.
+   `reads.rows` checks that positions cannot be packed into the features of a row.
    `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in `showReading`'s order:
    relation, block, kept, features, whole dims, passes, detached, lag, unsure, moves, covers; then keys, consumed,
@@ -444,9 +445,10 @@ def op : Parser String := do
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
   | "reads.pairs" => return showBit (aligned (← repeatP origin (← nat)))
-  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" | tag@"reads.regroup" | tag@"reads.grid" => do
+  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" | tag@"reads.regroup" | tag@"reads.rows" | tag@"reads.grid" => do
       let (t, xs, y) ← termDims
       if tag == "reads.grid" then return toString (gridMask t (← repeatP bit t.nodes.size).toArray)
+      if tag == "reads.rows" then return showBit (separatesRows t)
       if tag == "reads.regroup" then return showBit (coversRegroup t (← nat) (← bit) (← bit))
       if tag == "reads.member" then
         let i ← nat

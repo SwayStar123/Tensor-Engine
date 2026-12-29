@@ -861,3 +861,44 @@ def test_a_position_cut_can_be_hidden_by_a_feature_regroup():
             (result,), _ = model(None, inputs=inputs)
             grad, = torch.autograd.grad(result, model.params[model.key("W", 0)], torch.randn_like(result))
             assert not grad.any()
+
+
+def test_an_affine_window_in_an_incompatible_frame_keeps_its_ordinary_read():
+    from tensor_engine import Graph
+
+    g = Graph()
+    f, t, k = (g.dim(name, base_size=n) for name, n in (("f", 8), ("t", 4), ("k", 3)))
+    x = g.input("x", f, encoding="dense")
+    x.layout = ("batch", t, 8, f)
+    g.loss(g.unfold(x, (f, k), "u", {"kind": "tensor", "dimension": 2, "size": 3, "step": 1}))
+    assert solve._sweep_reads(g)[0][x] == position_reads(g)[0][x]
+
+
+def test_bijective_position_packing_can_kill_a_broadcast_inside_a_feature_row():
+    """Softmax erases a common shift on the packed pair for every cotangent."""
+    from tensor_engine import Graph, Objective, primitives
+
+    g = Graph()
+    f, n, j = (g.dim(k, base_size=b, width=int(k == "n")) for k, b in (("f", 3), ("n", 5), ("j", 2)))
+    x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
+    x.layout, y.layout = ("batch", 1, f), ("batch", 2, n)
+    a = g.linear(x, n, "W")
+    z = g.add(y, a, "z")
+    h = g.reshape(z, (j, n), "fold")
+    h.producer.attrs.update(physical_shape=("batch", 1, j, n), source_batch_axis=0)
+    h.layout = ("batch", 1, j, n)
+    fold = h.producer
+    h = g.reshape(h, (n, j), "perm", order=(0, 1, 3, 2))
+    h.layout = ("batch", 1, n, j)
+    g.loss(g.feature_softmax(h, j, "sm"), Objective(None, "sum", "mean", "mean"))
+    decl = primitives.of(fold).index_map(fold)
+    assert index_maps._pull_seed(fold, 0, True, False)
+    assert not index_maps._separate_rows(fold, decl, decl.inputs[0])
+    assert solve._sweep_reads(g)[0][a].unknown
+    # Equal inputs give exactly representable probabilities of 1/2. Independent
+    # integer cotangents on the two features give opposite derivatives.
+    model, inputs = liveness.executed(g, {"n": 5, "f": 3, "j": 2}, seq=2, batch=1)
+    (out,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
+    seed = torch.arange(out.numel(), dtype=out.dtype).reshape_as(out)
+    grad, = torch.autograd.grad(out, model.params[model.key("W", 0)], seed)
+    assert not grad.any()
