@@ -373,7 +373,8 @@ def carried (a : Analysis) (ops : List Op) (cs : List Carry) : Cache :=
   let fetch := index (ops.map fun o => (o.node.out, o))
   let fresh := draws a
   let table := tables ops fresh
-  let stream := index (cs.flatMap fun c => match carryLead ops.length fetch fresh table c with
+  let size := ops.length
+  let stream := index (cs.flatMap fun c => match carryLead size fetch fresh table c with
     | none => []
     | some (path, seed) => path.map fun t => (t, c.output, [seed]))
   ⟨fetch, fresh, norms ops, table, stream⟩

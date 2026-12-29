@@ -184,7 +184,7 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   range R has smallest weight <= e^-R; a tied group's 1/|G| is attained as its score -> infinity (tied keys: SpreadAttention)
 - [x] head shares (`head_share_sup`): per-head shares <= beta of q, k, v and their changes give `HeadSup beta`
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
-  The certificate also checks lookup-led additive carries (`Overlap.streamLead_sound`), with share
+  The certificate also checks lookup-led additive carries (`Overlap.carried_sound`), with share
   checked against the depth-summed scale. `stream_gram_lower` bounds each convex row including
   cross errors; `id_gram_lower` groups repeated ids. Open: instantiate the Gram and moment
   hypotheses on the graph, first the joint row-flip law for the projected writes.
