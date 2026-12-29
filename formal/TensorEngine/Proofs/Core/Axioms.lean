@@ -636,6 +636,17 @@ namespace TensorEngine.Core.Overlap
 #print axioms averageAt_sound
 #print axioms summands_spec
 #print axioms ledBy_sound
+#print axioms additive_sound
+#print axioms previous_sound
+#print axioms states_sound
+#print axioms streamLead_sound
+#print axioms lead_sound
+#print axioms fixedSupport_sound
+#print axioms id_gram_lower
+#print axioms id_average_upper
+#print axioms prefix_energy_le
+#print axioms stream_cross_bound
+#print axioms stream_gram_lower
 #print axioms leads_sound
 #print axioms averages_sound
 

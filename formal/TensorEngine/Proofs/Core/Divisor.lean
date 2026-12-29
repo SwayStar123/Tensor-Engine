@@ -829,13 +829,17 @@ theorem scales_capped (hy : Satisfies lower lazyRead c rs (exactPoint c (scales 
 theorem ledFault_sound {c : Cert} {ss : Scales} {outs : List String} (h : ledFault c ss outs = none) {j : Nat}
     {g : GOp} {x : String} {los : List String} (hg : c.ops[j]? = some g) (hl : c.leads.getD j none = some (x, los))
     (hn : g.out ∈ c.needed outs) (ha : c.coreAverage j = some true) :
-    ∃ q, scaleIn c ss x = some (.ok q) ∧
+    x ∈ c.needed outs ∧ ∃ q, scaleIn c ss x = some (.ok q) ∧
       ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧ q ≤ s := by
   have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
   have := List.findSome?_eq_none_iff.mp h j (List.mem_range.mpr hj)
   simp only [hg, hl] at this
   have hn' : (c.needed outs).contains g.out = true := List.contains_iff_mem.mpr hn
   simp only [hn', ha, Bool.not_true, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ite_false] at this
+  split at this
+  · contradiction
+  rename_i hx
+  refine ⟨by simpa using hx, ?_⟩
   rcases hs : scaleIn c ss x with _ | (e | q)
   · simp [hs] at this
   · simp [hs] at this

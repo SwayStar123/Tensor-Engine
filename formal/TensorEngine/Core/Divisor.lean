@@ -309,6 +309,8 @@ def ledFault (c : Cert) (ss : Scales) (outs : List String) : Option Rejection :=
   (List.range c.ops.length).findSome? fun j => match c.ops[j]?, c.leads.getD j none with
     | some g, some (x, los) =>
       if !(c.needed outs).contains g.out || c.coreAverage j != some true then none else
+        -- A carry's terminal scale need not be an ancestor of the average in the one-block DAG.
+        if !(c.needed outs).contains x then some (.other s!"the lookup share of {g.out}: unread scale of {x}") else
         match scaleIn c ss x with
         | none => some (.other s!"the lookup share of {g.out}: no forward scale of {x}")
         | some (.error e) => some (e.prefixed s!"the lookup share of {g.out}: ")

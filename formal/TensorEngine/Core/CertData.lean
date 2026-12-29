@@ -416,7 +416,8 @@ def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
 def GOp.productOp (g : GOp) (c : Cert) : Product.Op := ⟨g.node c, g.unknown⟩
 
 /-- The op as read by the overlap decision. -/
-def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap with passes := g.passes }⟩
+def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op :=
+  ⟨g.node c, { g.overlap with passes := g.passes, fixedIds := Protocol.str g.fields "insizes" "-" == "1" }⟩
 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
@@ -431,8 +432,8 @@ def Cert.lookupScale (c : Cert) (g : GOp) : Option Rat := do
   pure (c.lp.at s + f)
 
 /-- A lookup-led average's lookups (`Overlap.leads`) have a Theta(1) share of the normed sum: some lookup's output
-    scale reaches the sum's forward scale (its upper bound, a recipe row x* meets) at x*. True at any other op. The
-    step coefficients re-check it at the sum's replayed scale (`ledFault`); the exponent solve reads it as is. -/
+    scale reaches the sum's forward scale at x*. For a stream use the depth-summed output.
+    Both exponents and steps re-check the replayed scale (`ledFault`). True at any other op. -/
 def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
   (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
     outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)
@@ -442,7 +443,7 @@ def Cert.ledVars (c : Cert) (j : Nat) : List Nat :=
   ((c.leads.getD j none).map fun (_, outs) => outs.flatMap fun o =>
     ((c.ops.find? (·.out == o)).bind (·.param) |>.bind (varOf c "sigma")).toList ++ (varOf c "alpha" o).toList).getD []
 
-/-- Op `j`'s average over width-free keys per query, where the core decides its values' scale: both sides (`some true`) or
+/-- Op `j`'s average over width-free keys or ids, where the core decides its values' scale: both sides (`some true`) or
     from above only (a lookup-led one also where its lookups' share is not shown Theta(1) at x*). -/
 def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := (c.averages.getD j none).map (· && c.ledTied j)
 
@@ -537,7 +538,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
   pure (g, f, { accepts := c.acceptsDecided, aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
                 coherent := c.coreCoherent call.op, overlap := (c.coreOverlap call.op).isSome,
                 depth := DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry,
-                fixedAverage := c.coreAverage call.op,
+                -- A fixed id space can settle the divisor, but not a growing count's coherence.
+                fixedAverage := if g.overlap.sizes[0]? == some Exp.one then c.coreAverage call.op else none,
                 floorPremised := c.floorPremised g f, meanZero := c.meanZero.getD call.op false })
 
 /-- A regime read at an ordinary operand (none: the op's parameter). -/
@@ -1001,13 +1003,14 @@ def sameField (k v w : String) : Bool :=
 
 private def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
 
-/-- Its slice carries, blocks, regroups and joint carries from its valued term (`vt`: `Term.Valued.carries`,
+/-- Its additive Fold slots and slice carries from its valued term (`vt`: `Term.Valued.carries`,
     `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`); without a term, none. -/
-private def sliceCarries (f : Protocol.Fields) (param pz : Bool) : Except String Term.Valued.Carries := do
-  if Protocol.str f "vt" "-" == "-" then return ⟨[], [], [], []⟩
+private def termCarries (f : Protocol.Fields) (param pz : Bool) :
+    Except String (Term.Valued.Carries × Option (Nat × Option Nat)) := do
+  if Protocol.str f "vt" "-" == "-" then return (⟨[], [], [], []⟩, none)
   match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
   | "term" :: ts => match Term.Valued.parseDims.run ts with
-    | .ok ((t, xs, y), []) => pure (t.carries xs y param pz)
+    | .ok ((t, xs, y), []) => pure (t.carries xs y param pz, Overlap.additive t)
     | _ => throw "a malformed valued term"
   | _ => throw "a malformed valued term"
 
@@ -1112,8 +1115,9 @@ def gop (tokens : List String) : Except String GOp := do
       fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
         "split", "zero", "prog", "draw", "unk", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
         "loss", "seed", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise", "selects"].contains k }
-  let cs ← sliceCarries f g.param.isSome g.paramZero
-  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }
+  let (cs, fold) ← termCarries f g.param.isSome g.paramZero
+  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint,
+                overlap := { g.overlap with fold } }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with

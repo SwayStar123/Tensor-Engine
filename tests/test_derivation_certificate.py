@@ -1897,16 +1897,22 @@ def _attention_steps():
 
 
 @cache
-def _attention_report() -> certificate.Report:
-    """attention_block's second solve, checked strictly."""
-    return certificate.check(_attention_steps())[1]
+def _attention_reports():
+    return certificate.check(_attention_steps())
+
+
+@needs_core
+def test_a_fixed_id_space_attains_the_average_even_over_growing_keys():
+    """The sequence solve has growing positions but only a fixed table's worth of distinct values."""
+    report = _attention_reports()[0]
+    assert report.steps["grad", "W_q"] == "certified", report.steps["grad", "W_q"]
 
 
 @needs_core
 def test_an_average_read_coherent_is_credited_by_its_claim():
     """`claims.COHERENT_SUM`: attention_block's attend average, read coherent on `coherent averages`, credits the rows
     reading it, so its second solve certifies W_o's exponents and step."""
-    report = _attention_report()
+    report = _attention_reports()[1]
     for name in ("sigma[W_o]", "mu[W_o]"):
         assert _verdict(report, name) == "certified"
         claims_read, premises = {str(v): r for v, r in report.reads.items()}[name][:2]
@@ -1920,14 +1926,14 @@ def test_a_norm_gains_gradient_reads_no_claim_of_a_branch_it_does_not_take(gain)
     """`Expr.specialize`: an rms norm's gain gradient drops its coherent term (mean-free) and a decided choice between
     agreeing branches, noting only the claims of the branches they take, so no l2 output claim's unattained role is
     charged."""
-    assert _attention_report().step_blockers.get(("grad", gain), ("certified",))[0] != "unattained"
+    assert _attention_reports()[1].step_blockers.get(("grad", gain), ("certified",))[0] != "unattained"
 
 
 @needs_core
 def test_no_step_coefficient_reads_an_exact_minimum():
     """`stepLines_minima`: the steps are re-derived with x*'s exact minima cleared, so attention_block's gradients
     through its norm, whose saturated change is an unsettled minimum, certify without reading it."""
-    report = _attention_report()
+    report = _attention_reports()[1]
     minima = [v for v in _attention_steps()[1].variables if v.kind == "M"]
     assert any(report.verdicts.get(v) != "certified" and v not in report.justified for v in minima)
     assert report.steps["grad", "W_q"] == report.steps["eps", "W_o"] == "certified"
@@ -1974,6 +1980,37 @@ def _deep_steps():
     return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)[1][0]
 
 
+@cache
+def _deep_report():
+    return certificate.check([_deep_steps()])[0]
+
+
+@needs_core
+def test_the_streams_lookup_survives_the_writes_before_the_attention_average():
+    """The W_q gradient gets past the divisor of the attention average even on later layers."""
+    e = _deep_steps()
+    grad = _deep_report().steps["grad", "W_q"]
+    assert grad == "certified" or grad.startswith("uncertified: reads variable "), grad
+    with mock.patch.object(core, "available", lambda: False):
+        absent, = certificate.check([e])
+    assert absent.steps["grad", "W_q"] == certificate.UNAVAILABLE
+
+
+@needs_core
+def test_a_write_without_a_fresh_copy_keeps_the_attention_average_upper_only():
+    """A later write reaches the next layer's value input through the carry. Its draw must be local."""
+    e = _deep_steps()
+    lines = e.text.splitlines()
+    i = next(i for i, line in enumerate(lines) if line.startswith("stream "))
+    stream, start, end, own, block = lines[i].split()
+    draws = own.split(";")
+    draws.remove("W_down")
+    lines[i] = " ".join((stream, start, end, ";".join(draws), block))
+    report, = certificate.check([certificate.rebound(e, lines)])
+    grad = report.steps["grad", "W_q"]
+    assert "divisor rests on attained divisors at attn" in grad, grad
+
+
 @needs_core
 def test_a_norm_gains_own_update_is_attained_only_on_its_products_moments():
     """A gain shared by norms of complementary entries can step where one norm's entries are small, so
@@ -1986,7 +2023,7 @@ def test_a_norm_gains_own_update_is_attained_only_on_its_products_moments():
     lines = e.text.split("\n")
     kept = [line for line in lines if not (line.split()[:2] == ["stated", premise] and line.split()[-1] in norms)]
     assert len(lines) - len(kept) == len(norms)
-    report, = certificate.check([e])
+    report = _deep_report()
     without = plants._checked(kept, frozenset(), rebound=True, of=lambda: e)
     refused = {i: why for i, why in without.rejected.items() if why != report.rejected.get(i)}
     passthrough = r"call \d+: passthrough mu's reading is not shown attained"
@@ -2001,7 +2038,8 @@ def _q_norm_grad(edit=lambda line: line) -> tuple:
     emitted = _deep_steps()
     lines = [edited for line in emitted.text.split("\n") if (edited := edit(line)) is not None]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    report, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)])
+    edited = replace(emitted, text="\n".join(lines), bound_digest=bound)
+    report = _deep_report() if edited == emitted else certificate.check([edited])[0]
     return report.step_blockers.get(("grad", "W_q"), ("certified",))
 
 
