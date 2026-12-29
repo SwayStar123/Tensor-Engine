@@ -1,9 +1,9 @@
 /- The mixed moment behind a product VJP after a Gaussian transpose. Unlike the independent-entry
    identity this allows the upstream gradient, the gate and a learned offset to depend on observations
    of the matrix. The observation model and the required spread bounds are not checked by the core. -/
-import TensorEngine.OpsReal.Elementwise
-import TensorEngine.Proofs.Gaussian.Basic
+import TensorEngine.Ops.Elementwise
 import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Matrix
+import TensorEngine.Proofs.Gaussian.Basic
 
 open MeasureTheory ProbabilityTheory Matrix
 open scoped Matrix ProbabilityTheory

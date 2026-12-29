@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Core.Carries
 import TensorEngine.Proofs.Core.Chain
 import TensorEngine.Proofs.Core.Credit
 import TensorEngine.Proofs.Core.DepthRead
+import TensorEngine.Proofs.Core.MulCredit
 import TensorEngine.Proofs.Core.ScalarParity
 import TensorEngine.Proofs.Core.ScalarSums
 import TensorEngine.Proofs.Core.SliceParity
@@ -11,6 +12,8 @@ import TensorEngine.Proofs.Core.Spectral
 
 namespace TensorEngine.Core.Cert
 
+#print axioms mul_backward_credit_iff
+#print axioms mul_backward_required
 #print axioms errors_none
 #print axioms TensorEngine.Core.DepthRead.decide_spec
 #print axioms fieldsOf_depth

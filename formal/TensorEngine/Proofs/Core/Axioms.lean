@@ -20,7 +20,6 @@ import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.MulBackward
 import TensorEngine.Proofs.Core.MulBand
-import TensorEngine.Proofs.Core.MulCredit
 import TensorEngine.Proofs.Core.NormEntries
 import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorTermPasses
@@ -51,6 +50,7 @@ import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.Step
+import TensorEngine.Proofs.Core.StepCoef
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
@@ -944,8 +944,6 @@ namespace TensorEngine.Core.Cert
 
 #print axioms coefVerdict_sound
 #print axioms Derived.uncredited_sound
-#print axioms mul_backward_credit_iff
-#print axioms mul_backward_required
 #print axioms coefLines_rejected
 #print axioms sweep_least
 

@@ -228,15 +228,11 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
 - [x] mul / gain / residual / expand backward
 
-The product VJP's exact credit still needs independence (`Cert.mul_backward_credit_iff` checks the GIA label).
-For a Gaussian transpose plus an observed offset after adaptive matrix products,
-`MulBackward.adaptive_mixed` bounds E[(DY B)²] on both sides by multiples of E[DY²] E[B²] from separate
-RMS/mean bounds on the predicted second moment of DY and on B², plus a small-ball bound on B for the lower side.
-These marginal bounds are not checked for training. A uniform transpose band alone cannot supply the upper:
-with comparable fans and an independent Gaussian or SiLU-of-Gaussian gate the probability of a fixed upper
-constant working for **all** signals tends to zero (`MulBackward.no_uniform_upper`, `gate_tails`).
-Even exact entry second moments allow arbitrarily large mixed moments when the signal can concentrate
-on rare large gates (`no_marginal_upper`); neither counterexample asserts this for a particular loss.
+The product VJP's exact credit requires the GIA label (`Cert.mul_backward_credit_iff`). After adaptive Gaussian
+matrix products, `MulBackward.adaptive_mixed` bounds E[(DY B)²] by multiples of E[DY²] E[B²] given separate
+spread bounds and, for the lower side, gate anti-concentration. Training does not check these hypotheses.
+A transpose band need not survive gating (`no_uniform_upper`); even with E[DY²] = 1 and E[B²] ≤ 1,
+the mixed moment can be arbitrarily large (`no_marginal_upper`).
 
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)
 - [x] aligned update action: (a xᵀ) x = a ‖x‖² (deterministic)

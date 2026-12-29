@@ -1,6 +1,6 @@
 /- A tall transpose bound cannot simply be continued through a gate. With independent standard
-   Gaussian preactivations and comparable fans, even the upper estimate fails uniformly over
-   the incoming signal. This is not a claim about a particular loss gradient. -/
+   Gaussian preactivations and comparable fans, even the upper bound fails in the worst case over g.
+   This is not a claim about a particular loss gradient. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.GaussMoments
