@@ -129,13 +129,11 @@ def fixed_gain(op):
 def fixed_scalar(value) -> Passed:
     """A literal must survive conversion through the narrowest supported exponent range."""
     from struct import pack, unpack
-    try:
-        if not known_scalar(value):
-            return False
-        rounded, = unpack("e", pack("e", value))
-    except OverflowError:
+    # Binary16 rounds to infinity from the midpoint between 65504 and 2**16. Bound before converting huge rationals.
+    if not isinstance(value, Real) or not -65520 < value < 65520 or not known_scalar(value):
         return False
-    return known_scalar(rounded)
+    x = float(value)
+    return abs(x) < 65520 and known_scalar(unpack("e", pack("e", x))[0])
 
 
 def precisions(value):

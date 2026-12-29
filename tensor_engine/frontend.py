@@ -4885,6 +4885,10 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
     raise FrontendError(f"{node.name}: unsupported permutation operation {name}")
 
 
+class _ReplayRequired(ValueError):
+    """A stand-in's extent depends on something other than a model input axis."""
+
+
 class _Builder:
     def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
                  carried, pretrained=None, objective=None, targets=(), read_log: Reads | None = None):
@@ -7060,7 +7064,7 @@ class _Builder:
         if mask.dtype == torch.bool:
             visible = mask if true_means_visible else ~mask
         elif mask.is_floating_point():
-            if torch.all((mask == 0) | (mask == float("-inf"))):
+            if torch.all((mask == 0) | torch.isneginf(mask)):
                 visible = mask == 0
             elif torch.isfinite(mask).all():
                 raise FrontendError(f"{n.name}: finite additive attention bias needs a fixed-table score rule")
@@ -7867,7 +7871,13 @@ class _Builder:
             valued = _ancestors(nodes, through=lambda n: n not in given, inputs=_certificate_inputs)
             frontier = {*given, *(m for n in valued for m in n.all_input_nodes if m not in valued)}
             for extent, role, size, resize in steps:
-                stand_ins = {m.name: x for m in frontier if (x := self.stand_in(k, m, role, size, bases)) is not None}
+                stand_ins, missing = {}, []
+                for m in frontier:
+                    try:
+                        if (x := self.stand_in(k, m, role, size, bases)) is not None:
+                            stand_ins[m.name] = x
+                    except _ReplayRequired as reason:
+                        missing.append(f"{m.name} needs {reason}")
                 replayed = valued | _ancestors([m for m in frontier if m.name not in stand_ins])
                 stand_ins.update((m.name, self.stand_in(k, m, role, size, bases)) for m in replayed
                                  if m.op == "placeholder" and m.name not in stand_ins)
@@ -7875,9 +7885,10 @@ class _Builder:
                 try:
                     values = _replay(self.gms[k], replayed, [*nodes, *given], record, stand_ins, drew)
                 except Exception as error:     # noqa: BLE001 - torch's reason, named
+                    detail = f" (no stand-in: {', '.join(missing)})" if missing else ""
                     raise FrontendError(f"{what}: {outs[0].name if outs else shaped[0].name} could not be replayed at "
                                         f"other batch and position extents ({type(error).__name__}: {error}), so it "
-                                        "is not certified free of them") from None
+                                        f"is not certified free of them{detail}") from None
                 if drew & reads:
                     raise FrontendError(f"{what}: {outs[0].name} is computed from a random draw: one sample of it "
                                         "would be baked in as a constant")
@@ -7889,7 +7900,7 @@ class _Builder:
         traced value at the inputs' batch extent, and its position axes at their runtime extent expression evaluated
         at the inputs' resized extents; only batch and position axes are resized); None where the traced value does not
         give each axis's recorded extent (a position axis with no runtime lineage included) or another axis carries a
-        runtime extent lineage."""
+        runtime extent lineage. A non-input leaf requires replay of the actual computation."""
         x = self.records[k][m.name]
         if not isinstance(x, torch.Tensor):
             return None
@@ -7906,26 +7917,23 @@ class _Builder:
 
         def extent(expression, resized: bool) -> int:
             def leaf(e):
-                if not (isinstance(e, tuple) and e[0] == "input"):
-                    raise ValueError(e)
-                name = self.traced.integer_inputs.get(e[1], e[1])
+                name = self.traced.integer_inputs.get(e[1], e[1]) if isinstance(e, tuple) and e[0] == "input" else None
+                if name not in inputs or resized and name not in self.layouts:
+                    raise _ReplayRequired(e)
                 n = self.records[k][inputs[name].name].shape[e[2]]
                 return size(n) if resized and LAYOUT_ROLES.get(self.layouts[name][e[2]]) == role else n
             return count_value(expression, leaf)
 
         sizes = {}
         for j, axis in enumerate(value.axes):
-            try:
-                if axis.role not in ("batch", "pos") and read_at_runtime(axis.runtime_position):
-                    return None
-                if axis.role == "batch" and (axis.merged is not None or batch != {x.shape[j]}) \
-                        or axis.role == "pos" and (axis.runtime_position is None
-                                                   or extent(axis.runtime_position, False) != x.shape[j]):
-                    return None
-                if role is not None and axis.role == role:
-                    sizes[j] = size(x.shape[j]) if role == "batch" else extent(axis.runtime_position, True)
-            except (KeyError, ValueError, TypeError):      # a leaf other than a model input's axis
+            if axis.role not in ("batch", "pos") and read_at_runtime(axis.runtime_position):
                 return None
+            if axis.role == "batch" and (axis.merged is not None or batch != {x.shape[j]}) \
+                    or axis.role == "pos" and (axis.runtime_position is None
+                                               or extent(axis.runtime_position, False) != x.shape[j]):
+                return None
+            if role is not None and axis.role == role:
+                sizes[j] = size(x.shape[j]) if role == "batch" else extent(axis.runtime_position, True)
         return _resized(x.detach().clone(), sizes)
 
     def spatial_pad(self, n, x: Value) -> Value:
@@ -10257,16 +10265,18 @@ class _Builder:
             node, record = self.groups[n.name][k], self.records[k]
             replayed = {**record, **{self.groups[m.name][k].name: value for m, value in zip(inputs, values)}}
             operand = self.groups[source.name][k]
+            failures = []
             for x in (values[-1], record[operand.name]):
                 try:
                     shape = _recorded_call(node, replayed, [operand], x).shape
+                except RuntimeError as error:  # literal sizes may fit only the recorded source
+                    failures.append(f"{tuple(x.shape)}: {error}")
+                else:
                     shapes.setdefault(k, {}).setdefault(extent, []).append((shape, x.shape))
                     break
-                except (RuntimeError, IndexError, TypeError, ValueError):     # the next source, or the refusal below
-                    continue
             else:
                 raise FrontendError(f"{what}: {n.name} could not be replayed at other batch and position extents, so "
-                                    "its sizes are not certified free of them")
+                                    f"its sizes are not certified free of them ({'; '.join(failures)})")
         roles = {}
         for steps in shapes.values():
             [(out, src)] = steps[""]

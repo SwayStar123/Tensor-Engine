@@ -493,12 +493,29 @@ def _leaky_relu(slope: float) -> Activation:
 class _Registry(dict):
     """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
 
-    def __missing__(self, name: str) -> Activation:
+    def _member(self, name: str) -> Activation | None:
         family, _, value = name.partition("@")
-        parameter = self[family].parameter if value and dict.__contains__(self, family) else None
-        if parameter is None or not parameter.low < float(value) < parameter.high:
+        parameter = self[family].parameter if value and family in self else None
+        if parameter is None:
+            return None
+        v = float(value)
+        return parameter.member(v) if parameter.low < v < parameter.high else None
+
+    def __missing__(self, name: str) -> Activation:
+        member = self._member(name)
+        if member is None:
             raise KeyError(name)
-        return parameter.member(float(value))
+        return member
+
+    def probe(self, name: str) -> Activation | str:
+        """A declared activation or constructed family member, otherwise the reason for refusing its key."""
+        if name in self:
+            return self[name]
+        try:
+            member = self._member(name)
+        except ValueError as error:
+            return f"{name}: {error}"
+        return member if member is not None else f"unregistered activation {name!r}"
 
 
 def _parameter(fn: str, options: dict):
@@ -534,7 +551,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
     return fn, {parameter.option: value}
 
 
-ACTIVATIONS: dict[str, Activation] = _Registry({
+ACTIVATIONS = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",),
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
                            derivative=IDENTITY.derivative(), gaussian=IDENTITY,

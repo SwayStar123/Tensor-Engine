@@ -34,6 +34,7 @@ import dataclasses
 import functools
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 
 from . import core
 from .assumptions import BALANCED_ROW_ENERGY, DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
@@ -653,7 +654,7 @@ class PostSecondMoment(Wrapper):
         name = f"{self.inner.name}_{self.block.value}_moment"
         # RMSprop's alpha is the user's setting, no published default: the name carries it beside the variant's 0.99
         momentum_free = isinstance(self.inner, Identity) and self.inner.form is None
-        return f"{name}_beta{self.beta}" if momentum_free and self.beta != 0.99 else name
+        return f"{name}_beta{self.beta}" if momentum_free and self.beta != Fraction.from_float(0.99) else name
 
     def second_moment_statistics(self, geometry):
         return "its V averages its inner step's squares Q(G)^2"

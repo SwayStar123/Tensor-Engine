@@ -529,7 +529,7 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
     """The rule of y = c T from that of T on inputs ``xs``: E|y|, an explicit RMS and the atoms' floors (inherited ones
     resolved) scale, the derived mean along fixed axes takes c's sign, a covariance is dropped, and the gradients reaching
     T are c times y's (a scaled gradient's target mean is not scaled with it: dropped). c = 0 is the fixed zero."""
-    if c == 1.0:
+    if c == Fraction(1):
         return rule
     atoms = {}
     for k, resolved in inherited_atoms(xs).items():
@@ -547,7 +547,8 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
     along = rule.along
     if c < 0 and along is not None and along.mean:
         along = replace(along, mean=-along.mean)
-    return replace(rule, backward=lambda g: rule.backward(through(g)), gradient=gradient, covariance=None, along=along,
+    pullback = rule.backward
+    return replace(rule, backward=lambda g: pullback(through(g)), gradient=gradient, covariance=None, along=along,
                    abs_mean=None if rule.abs_mean is None else abs(c) * rule.abs_mean,
                    rms=None if rule.rms is None else abs(c) * rule.rms, **atoms)
 
@@ -764,7 +765,8 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
     # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece adds its Gaussian
     # mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its per-use factors
     at_zero = float(activation.numpy(np.zeros(()))) ** 2
-    atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0, zero=a.zero and at_zero == 0.0)
+    atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0,
+                                                    zero=a.zero and activation.zero_at_zero)
                       for a in (x.atom, x.row_atom))
     if activation.zero_pieces and r > 0:
         share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
