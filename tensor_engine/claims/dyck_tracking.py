@@ -5,9 +5,11 @@ from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
+    "TensorEngine.Proofs.DyckTracking.EmpTail",
     "TensorEngine.Proofs.DyckTracking.LocalWitness",
     "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.PathWitness",
+    "TensorEngine.Proofs.DyckTracking.RelativeRegion",
     "TensorEngine.Proofs.DyckTracking.ReuseFloor",
     "TensorEngine.Proofs.DyckTracking.ReuseSharp",
     "TensorEngine.Proofs.DyckTracking.ReuseWitness",
@@ -32,6 +34,16 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "DyckTracking.AllRoots.reuse_borel_regression",
     "DyckTracking.AllRoots.reuse_borel_floors",
     "DyckTracking.AllRoots.borel_witness",
+    "DyckTracking.AllRoots.reuse_relative_region",
+    "DyckTracking.AllRoots.relative_coefficients",
+    "DyckTracking.AllRoots.CovClose.rapid",
+    "DyckTracking.PathJet.labelled_variation",
+    "DyckTracking.PathJet.price_path_floor",
+    "DyckTracking.Empirical.ranked_support",
+    "DyckTracking.Empirical.Basis.active",
+    "DyckTracking.Empirical.Basis.local_floor",
+    "DyckTracking.Empirical.fitted_tail",
+    "DyckTracking.Empirical.frozen_tracking",
 )
 
 DYCK_PROJECTED_EXPONENTIAL = Claim(
@@ -304,6 +316,46 @@ FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsag
   ∀ hd_positive_profile : PosProfile Bool, pivot PathJet.repeatUsage hd_positive_profile 1 = 0 ∧
     PathJet.repeatUsage.refocusSum hd_positive_profile 2 0 = 0 ∧
     0 < AllRoots.retainedLink PathJet.repeatUsage hd_positive_profile 7 2 0
+""",
+)
+
+DYCK_REUSE_RELATIVE = Claim(
+    name="dyck_reuse_relative",
+    used_by="No rule reads it: perturbations of the moment-free population recursion on finite Dyck regions",
+    statement="Compatible table and covariance changes preserve the incoming path weights up to the class floor.",
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K k : ℕ}
+  {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage K)
+  (hd_program_index : k < K) (R : ℝ),
+  ∃ (a : Region hd_usage K R → AllRoots.Entries k) (D : ℝ),
+    AllRoots.Ready hd_usage (fun i => i.val) a D ∧
+    ∀ A : ℝ, 0 < A → ∃ c : ℝ, 0 ≤ c ∧
+    ∀ t : AllRoots.Trial hd_usage K k R A (AllRoots.liftEquiv hd_moment_free_reuse hd_program_index.le),
+      ∃ b : BorelFeedback.Row k,
+        (∀ j, |b j| ≤ c * t.δ * AllRoots.tolerance hd_usage t.profile k j) ∧
+        (∀ j : Fin k, j.val ∈ hd_usage.partners k →
+          hd_usage.edgeRatio k t.profile * |b j| ≤ c * t.δ * (1+k) * AllRoots.linkBudget hd_usage t.profile k j) ∧
+        ∀ d, AllRoots.project hd_usage t.profile k d = d → t.gap (a t.i) d = b ⬝ᵥ d
+""",
+)
+
+DYCK_FROZEN_TRACKING = Claim(
+    name="dyck_frozen_tracking",
+    used_by="No rule reads it: stopped resampling estimate, not concentration about the population law",
+    statement="On prefixes passing empirical checks, row averages track the fitted frozen law at every tail order.",
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K k : ℕ}
+  {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage K)
+  (hd_program_prefix : k ≤ K) (R : ℝ) (a : C) (f : BorelFeedback.Row k → ℝ)
+  (hr_measurable : Measurable f) (hd_polynomial_test : PolyBounded f)
+  (hd_class_test : Reads hd_usage a f) (l B : ℝ) (hd_fitted_scale : 0 < l) (hd_fitted_bound : 0 < B) (s : ℕ),
+  ∃ r : ℕ, ∀ H η : ℝ, 0 ≤ H → 0 < η → ∃ (N : ℕ) (D : ℝ), 0 ≤ D ∧
+    ∀ i : Region hd_usage K R, N ≤ least i →
+      seedLaw i k {e | let y : Sample hd_usage K R k := ⟨i,e⟩
+        Empirical.Checks r l B H y ∧ η * floorScale i a ≤ |emp y a f - Empirical.frozen y f|} ≤
+        ENNReal.ofReal (D / (least i : ℝ)^s)
 """,
 )
 
@@ -629,6 +681,7 @@ CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CU
           DYCK_RATE_SUBPOLY, DYCK_FEEDBACK_RATE, DYCK_DICHOTOMY, VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS,
           DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_CONT_MAP_WITNESS, DYCK_LOCAL_JET_WITNESS,
           DYCK_REUSE_WITNESS, DYCK_REUSE_ZERO, DYCK_REUSE_ZERO_WITNESS,
-          DYCK_PATH_JETS, DYCK_PATH_JETS_WITNESS, DYCK_REUSE_BOREL, DYCK_REUSE_BOREL_WITNESS)
+          DYCK_PATH_JETS, DYCK_PATH_JETS_WITNESS, DYCK_REUSE_BOREL, DYCK_REUSE_BOREL_WITNESS,
+          DYCK_REUSE_RELATIVE, DYCK_FROZEN_TRACKING)
 
 __all__ = claim_exports(globals())

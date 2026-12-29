@@ -152,4 +152,11 @@ theorem dyck_reuse_borel_witness_identity_holds : dyck_reuse_borel_witness_ident
 #print axioms DyckTracking.AllRoots.reuse_borel_regression
 #print axioms DyckTracking.AllRoots.reuse_borel_floors
 
+theorem dyck_reuse_relative_identity_holds : dyck_reuse_relative_identity :=
+  fun h hk R => DyckTracking.AllRoots.reuse_relative_region h hk R
+
+theorem dyck_frozen_tracking_identity_holds : dyck_frozen_tracking_identity :=
+  fun h hk R _ _ hm hp hr _ _ hl hB s =>
+    DyckTracking.Empirical.frozen_tracking (R := R) h hk hm hp hr hl hB s
+
 end TensorEngine
