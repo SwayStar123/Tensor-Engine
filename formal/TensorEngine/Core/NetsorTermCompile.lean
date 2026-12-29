@@ -25,33 +25,166 @@ def termOf (g : GOp) : Option Valued :=
     | _ => none
   | .error _ => none
 
-/-- Op `g`'s term labels' sizes (`vd`), none for a label without a dim or an unparsed size. -/
-def labelSizes (g : GOp) : List (Option Exp) :=
-  (Protocol.str g.fields "vd" "-").splitOn ";" |>.map fun s => (Protocol.parseMono s).toOption
+/-- Unprojected sizes in label order. A dimension in the term must have the corresponding
+    registered binding, not merely a monomial of the same growth. -/
+def labelSizes (g : GOp) (t : Valued) : Array (Option Exp) :=
+  ((Protocol.str g.fields "vd" "-").splitOn ";").toArray.mapIdx fun i s => do
+    let (d, e) ← boundSize s
+    if let .dim name := (labelOf t.term i).extent then
+      guard (d.isSome && d == (Protocol.pctDecode name).toOption)
+    return e
+
+/-- Exact product of a positive literal and registered dimension symbols, not just a growth rate. -/
+abbrev PackSize := Nat × List String
+
+def packProduct (atom : String → Option (Nat ⊕ String)) (s : String) : Option PackSize :=
+  (s.splitOn ";").foldlM (fun (n, ds) a => do
+    match ← atom a with
+    | .inl k => guard (k > 0) *> pure (n * k, ds)
+    | .inr d => pure (n, d :: ds)) (1, [])
+
+/-- A physical extent atom: a literal or a dimension, using its literal extent if globally fixed. -/
+def physicalAtom (s : String) : Option (Nat ⊕ String) := do
+  if s.startsWith "#" then return .inl (← (s.drop 1).toString.toNat?)
+  let (some d, e) ← boundSize s | none
+  if e.isEmpty then
+    if let some k := (s.splitOn "~").getLast?.bind String.toNat? then return .inl k
+  return .inr d
+
+/-- An unpacked digit by its index in the valued term. A unit digit must actually be singleton. -/
+def digitAtom (t : Valued) (s : String) : Option (Nat ⊕ String) := do
+  let lab ← t.term.labels[← s.toNat?]?
+  match lab.sort, lab.extent with
+  | .feature, .dim d => return .inr (← (Protocol.pctDecode d).toOption)
+  | .feature, .lit k => return .inl k.toNat
+  | _, .lit 1 => return .inl 1
+  | _, _ => none
+
+/-- Physical label and its logical factorization before and after unpacking (`vp`). -/
+def packedSizes (g : GOp) (t : Valued) : List (String × Option PackSize × Option PackSize) :=
+  let packs := Protocol.str g.fields "vp" "_"
+  if packs == "-" then [] else (packs.splitOn "|").map fun entry =>
+    match entry.splitOn ">" with
+    | [name, physical, digits] =>
+      ((Protocol.pctDecode name).toOption.getD name, packProduct physicalAtom physical,
+        packProduct (digitAtom t) digits)
+    | _ => ("?", none, none)
+
+def packFault (name : String) (physical digits : Option PackSize) : Option Refusal :=
+  match physical, digits with
+  | some a, some b => if a = b then none else some s!"{name}: packed extent differs from its factors"
+  | _, _ => some s!"{name}: unknown packed extent or factor"
 
 /-- A term label's role: one example at one position (`unit`), the program's width, or a fixed feature size. -/
 inductive Ax
   | unit | width | fixed
 deriving DecidableEq, Repr
 
-/-- The program's width: the first label of any op's term whose size is exactly the axis. -/
+/-- Select a candidate width from rate-one feature dimensions. Only `widthOnly` checks the other sizes. -/
 def widthDim (c : Cert) : Option String :=
   c.ops.findSome? fun g => (termOf g).bind fun t =>
-    ((List.range t.term.labels.size).zip (labelSizes g)).findSome? fun (l, e) =>
-      match (labelOf t.term l).extent, e with
-      | .dim d, some e => if e == [(c.axis, 1)] then some d else none
-      | _, _ => none
+    let sizes := labelSizes g t
+    (List.range t.term.labels.size).findSome? fun l =>
+      let lab := labelOf t.term l
+      match lab.sort, lab.extent, sizes.getD l none with
+      | .feature, .dim d, some e => if Structure.rate c.weights e == 1 then some d else none
+      | _, _, _ => none
 
-/-- Label `l` of op `g`'s term `t`: batch and position labels are one example at one position; a feature label is the
-    width (its dim `D` and size exactly the axis) or fixed (its size constant along the axis); none otherwise. -/
-def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
-  let lab := labelOf t.term l
-  match lab.sort, lab.extent, (labelSizes g).getD l none with
-  | .batch, _, _ | .position, _, _ => some .unit
-  | .feature, .dim d, some e =>
-    if d == D && e == [(c.axis, 1)] then some .width
-    else if along c e == some 0 then some .fixed else none
-  | _, _, _ => none
+/-- Roles in the one-example, one-position semantics. Only a feature of dimension `D` at rate one is width. -/
+-- Bind the parsed array once when constructing the role function, not once per label lookup.
+@[macro_inline] def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) : Nat → Option Ax :=
+  let sizes := labelSizes g t
+  fun l =>
+    let lab := labelOf t.term l
+    let r := (sizes.getD l none).map (Structure.rate c.weights)
+    match lab.sort, lab.extent with
+    | .batch, _ | .position, _ => if r = some 0 then some .unit else none
+    | .feature, .dim d =>
+      if r = some 0 then some .fixed else if d = D ∧ r = some 1 then some .width else none
+    | _, _ => none
+
+/-- All optional exponent fields of `OpInfo` except the shape product `over` below.
+    In the rule protocol `_` means no declaration, not an unknown count as in `vd`. -/
+def replayCounts (op : OpInfo) : List (String × Exp) :=
+  [("positions", op.positions), ("action positions", op.actionPositions),
+   ("backward action positions", op.backwardActionPositions), ("depth", op.depth),
+   ("stack depth", op.stackDepth), ("keys", op.keys), ("queries", op.queries), ("group", op.group),
+   ("size", op.size), ("top", op.top), ("rows", op.rows), ("block", op.block), ("targets", op.targets),
+   ("kernel", op.kernel), ("support", op.support), ("support over", op.supportOver),
+   ("routed output", op.routedOutput), ("read share", op.readShare), ("mean collision", op.meanCollision),
+   ("hidden diagonal", op.hiddenDiagonal), ("memory", op.memory), ("copy axis", op.copyAxisSize),
+   ("defect", op.defect)].filterMap fun (name, e) => e.map (name, ·)
+
+/-- A shape can grow only by its factors that are the program width. Check every
+    binding before summing rates; opposite rates on distinct factors cannot cancel. -/
+def shapeRate (c : Cert) (width : Option String) (shape : String) : Option Rat := do
+  if shape == "-" then return 0
+  (shape.splitOn ";").foldlM (fun r s => do
+    let (d, e) ← boundSize s
+    let q := Structure.rate c.weights e
+    guard (q == 0 || q == 1 && d.isSome && d == width)
+    return r + q) 0
+
+/-- Projected tensor and parameter sizes and reduction domain, paired with the rates of
+    their original factors (`vs`). Only a width reduction can have a growing `over`. -/
+def replayShapes (c : Cert) (D : String) (g : GOp) (t : Valued) (op : OpInfo) :
+    List (String × Exp × Option Rat) :=
+  let ax := axOf c g D t
+  let w := fun l => ax l == some .width
+  let width := if (List.range t.term.labels.size).any w then (Protocol.pctDecode D).toOption else none
+  let reduces := t.term.nodes.any fun n => match n with
+    | .red _ over .. => over.any w
+    | _ => false
+  let shapes := (Protocol.str g.fields "vs" "_").splitOn "|" |>.toArray
+  let fields := [("fan-in", op.paramFanIn, width), ("fan-out", op.paramFanOut, width),
+    ("output", op.outputSize, width), ("over", op.over.getD [], if reduces then width else none)] ++
+    op.inputSizes.mapIdx (fun i e => (s!"input {i}", e, width)) ++
+    op.inFeatures.mapIdx (fun i e => (s!"input feature {i}", e.getD [], width))
+  fields.mapIdx fun i (name, e, dim) => (name, e, shapes[i]?.bind (shapeRate c dim))
+
+def sizeFault (name : String) (r : Option Rat) (expected : Rat := 0) : Option Refusal :=
+  match r with
+  | none => some s!"{name}: unknown size"
+  | some q => if q == expected then none else some s!"{name} grows at rate {q}, expected {expected}"
+
+def labelName (lab : Label) : String :=
+  match lab.sort, lab.extent with
+  | .feature, .dim d => s!"feature {d}"
+  | .feature, _ => "feature"
+  | .batch, _ => "batch"
+  | .position, _ => "position"
+  | .key, _ => "key"
+  | .entries, _ => "entries"
+
+/-- Check every label, including reduction domains, not just the coordinates surviving at the root. -/
+def opSizeFault (c : Cert) (D : String) (g : GOp) : Option Refusal :=
+  match termOf g with
+  | none => some s!"{g.out}: no valued term"
+  | some t =>
+    let sizes := labelSizes g t
+    let ax := axOf c g D t
+    ((packedSizes g t).findSome? fun (name, a, b) => packFault s!"{g.out}: {name}" a b) <|>
+    ((List.range t.term.labels.size).findSome? fun l =>
+      sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
+        ((sizes.getD l none).map (Structure.rate c.weights)) (if ax l == some .width then 1 else 0)) <|>
+    match Protocol.opInfo g.fields with
+    | .error why => some s!"{g.out}: unknown replay counts: {why}"
+    | .ok op =>
+      ((replayCounts op).findSome? fun (name, e) => sizeFault s!"{g.out}: {name}" (along c e)) <|>
+      (replayShapes c D g t op).findSome? fun (name, e, expected) =>
+        match expected with
+        | none => some s!"{g.out}: unknown or inconsistent {name} shape"
+        | some r => sizeFault s!"{g.out}: {name}" (along c e) r
+
+/-- First obstruction to a width limit on this ray. Check the actual loop sizes before the
+    earliest-layer rule projections, and each count source separately before any products. -/
+def widthOnly (c : Cert) (D : String) : Option Refusal :=
+  (c.streams.findSome? fun b => sizeFault s!"{b.start} loop"
+    ((rawMono b.loop).toOption.map (Structure.rate c.weights))) <|>
+  (match c.counts with
+    | none => some "unknown graph counts"
+    | some counts => counts.findSome? fun (name, e) => sizeFault name (e.map (Structure.rate c.weights))) <|>
+  c.ops.findSome? (opSizeFault c D)
 
 /-- The one label of `ls` with role `r`, the rest units. -/
 def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
@@ -892,11 +1025,13 @@ def Prog.checkShape (p : Prog) (c : Cert)
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
 def compile (c : Cert) : Except Refusal Prog := do
+  let width := widthDim c
+  if let some why := widthOnly c (width.getD "") then throw why
   if !c.streams.isEmpty then throw "a repeated block (stream)"
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c
-  let some D := widthDim c | throw "no width label"
+  let some D := width | throw "no width label"
   let ((f, bw), d) ← (passes Entries.build c D).run Draft.start
   let some (_, _, k, e) := f.readout | throw "no readout"
   let p := {d.prog with instrs := d.ins.toList, readout := e, scale := k, rows := termRows f bw}

@@ -806,6 +806,189 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
+def _refused_size(report, size):
+    for direction in ("forward", "backward", "gradient"):
+        marked, bound, why = report.limit[direction]
+        assert not marked and bound is None and size in why, report.limit
+
+
+@needs_core
+def test_width_limit_checks_the_executor_dimension_after_projection():
+    from copy import copy
+    from tensor_engine.torch_model import Shape
+
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.input("x", copy(g.dim("in", vocab=1)))
+    for i in range(2):
+        x = g.act(g.bias(g.linear(x, d, f"W{i}"), f"b{i}"), "relu")
+    g.loss(g.linear(x, g.dim("out"), "head"), CROSS_ENTROPY)
+    g = g.along({"width": 1, "vocab": 1})
+    source, = g.tensors["x"].dims
+    assert Shape({"in": 3}, {"t": 4}, {}).dim_size(g, source) == 12
+    assert source.size.at({"t": 4}) == 0
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    _refused_size(report, "W0")
+
+
+@needs_core
+def test_width_limit_does_not_replace_an_explicit_extent_with_a_count(monkeypatch):
+    from tensor_engine import primitives
+    from tensor_engine.defn import term
+    from tensor_engine.defn.run import interpret
+
+    g = M.mlp()
+    first = g.tensors["W_in"].producer
+    rule = primitives.of(first)
+    original = rule.defn
+    b = term.Label("extra", term.BATCH, count=Mono(), extent=("add", g.dims["hidden"], 1))
+    copies = term.red("sum", (b,), term.Const((b,), 1))
+    for n in (4, 8):
+        ctx = SimpleNamespace(dtype=None, size=lambda _: n)
+        assert interpret(term.Defn(copies), first, [], None, ctx).item() == n + 1
+
+    def scaled(op):
+        d = original(op)
+        if op.output.name != "W_in":
+            return d
+        out = term.co("mul", d.out, copies)
+        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(rule, "defn", scaled)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    _refused_size(report, "extra")
+
+
+@needs_core
+@pytest.mark.parametrize("packing", ["copied", "physical", "mismatch", "unknown", "unit"])
+def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
+    from copy import copy
+    import torch
+    from tensor_engine import parameterize, primitives
+    from tensor_engine.defn import term
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = M.mlp()
+    c = copy(g.dim("copies", vocab=1))
+    g = g.along({"width": 1, "vocab": 1})
+    a = term.Label("slots", term.BATCH, count=Mono())
+    u = term.Label("one", term.BATCH, dim=g.dims["copies"], count=Mono(), extent=1)
+    b = term.Label("extra", term.BATCH, count=Mono(), extent=c, packed=(a, u))
+    if packing != "copied":
+        # Identical logical digits; only the physical extent changes.
+        digits = (replace(a, extent=1), replace(u, dim=None))
+        extent = {"physical": c, "mismatch": 2, "unknown": "infer", "unit": 1}[packing]
+        b = replace(b, extent=extent, packed=digits)
+    copies = term.red("sum", (b,), term.Const((b,), 1))
+    rule = primitives.of(g.tensors["W_in"].producer)
+    original = rule.defn
+
+    def scaled(op):
+        d = original(op)
+        if op.output.name != "W_in":
+            return d
+        out = term.co("mul", d.out, copies)
+        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+
+    with mock.patch.object(rule, "defn", scaled):
+        d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    if packing == "copied":
+        assert d.scales["W_in"].sigma.get("t") == 0
+        assert d.scales["W_h1"].sigma.get("t") == Fraction(-1, 2)
+        base = {"in": 3, "hidden": 4, "copies": 4, "out": 2}
+        tokens = torch.zeros((1, 1), dtype=torch.long)
+        rules = parameterize(d, ADAM)
+        with torch.random.fork_rng(devices=[]), torch.no_grad():
+            torch.manual_seed(0)
+            for ratio in (1, 2):
+                model = GraphModel(g, d, rules, Shape(base, {"t": ratio}, {})).double()
+                _, control = model(tokens, record=True)
+                with mock.patch.object(rule, "defn", scaled):
+                    _, actual = model(tokens, record=True)
+                n = 4 * ratio
+                for name in ("W_in", "W_h1", "b_h1"):
+                    assert control[name][0].count_nonzero()
+                    assert torch.equal(actual[name][0], n * control[name][0])
+    if packing == "unit":
+        assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
+    else:
+        _refused_size(report, "extra")
+
+
+@needs_core
+def test_width_limit_rejects_an_independent_growing_replay_size():
+    _, e = _emitted()
+    changed = _with_fields(e.text.splitlines(), "W_h1", rows="width:1")
+    report, = certificate.check([certificate.rebound(e, changed)])
+    _refused_size(report, "rows")
+
+
+@needs_core
+@pytest.mark.parametrize("scale", [Mono.of(width=1), Mono.from_dict({"width": 1, "z:1,width:0,a": 1}),
+                                  Mono((("width", Fraction(1)), ("width", Fraction(0)))), None],
+                         ids=["opposite-rates", "axis-separators", "duplicate-power", "missing"])
+def test_width_limit_requires_the_traced_position_count(scale):
+    g = M.mlp()
+    if scale is None:
+        x = g.tensors["x"]
+        x.layout = ("batch", ("input", "tokens", 1), *x.dims)
+    else:
+        g.counts.position_extents[("tokens", 1)] = (4, scale)
+        if scale == Mono.of(width=1):
+            # Two independent extents are not fixed just because their product is.
+            g.counts.position_extents[("tokens", 2)] = (4, -scale)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check(emitted)
+    _refused_size(report, "position x[1]" if scale is None else "tokens[1]")
+    assert ("unknown" if scale is None else "grows") in report.limit["forward"][2]
+
+
+@needs_core
+@pytest.mark.parametrize("other", ["seq", "batch"])
+def test_width_limit_checks_counts_after_renaming_a_mixed_ray(other):
+    g = M.mlp()
+    g.counts.seq = Mono.of(seq=1)
+    _, (e,) = certificate.emit(lambda: derive_for(g.along({"width": 1, other: 1}), ADAM))
+    assert "axis t" in e.text.splitlines()
+    report, = certificate.check([e])
+    _refused_size(report, "sequence" if other == "seq" else "batch")
+
+
+@needs_core
+def test_width_limit_needs_the_actual_loop_count_even_on_a_joint_solve():
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("in")), d, "embed"), "stack", depth=Mono.of(layers=1))
+    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W"), "block", scale=None)
+    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
+               for e, r in zip(emitted, certificate.check(emitted), strict=True)}
+    for axis in ("axis layers", "axis ray layers:1,width:1"):
+        _refused_size(reports[axis], "stack")
+        assert reports[axis].limit != reports["axis width"].limit
+
+
+@needs_core
+def test_width_limit_needs_a_size_for_each_label_including_positions():
+    _, e = _emitted()
+    plain, = certificate.check([e])
+    assert plain.limit["forward"][0] == ("W_h1", "b_h1")
+    assert _verdict(plain, "sigma[W_h1]") == "certified"
+    lines = e.text.splitlines()
+    # Leave the feature sizes in place but remove the position label's count.
+    lines = [re.sub(r"( vd=[^;]+;)[^;]+;", r"\1_;", line) if " out=W_h1 " in line else line for line in lines]
+    unknown, = certificate.check([certificate.rebound(e, lines)])
+    _refused_size(unknown, "W_h1: position")
+    assert "unknown" in unknown.limit["forward"][2]
+    assert _verdict(unknown, "sigma[W_h1]") == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name not in unknown.reads[Var("sigma", "W_h1")][1]
+
+
 def _norm_net(after_norm=None, kind="rms", gain=True, *, square=False):
     g = Graph()
     n = g.dim("hidden", width=1)
@@ -930,12 +1113,12 @@ def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
 
 @needs_core
 @pytest.mark.parametrize("kind", ["rms", "layer"])
-def test_the_core_compiles_past_a_norm(kind):
-    """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
+def test_a_second_growing_feature_after_a_norm_is_not_the_program_width(kind):
+    """The width reduction is allowed; the later non-square layer needs a second growing feature."""
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
     report, = certificate.check([e])
-    refused = ((), None, "W_up: W_up is not square")
-    assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}
+    _refused_size(report, "W_up: feature ff")
+    assert "grows at rate 1" in report.limit["forward"][2]
 
 
 @cache
@@ -1619,6 +1802,7 @@ def test_without_the_core_nothing_is_certified():
     with mock.patch.object(core, "available", lambda: False):
         report, = certificate.check([emitted])
     assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
+    assert not report.limit
 
 
 def _zero_bias_residual() -> Graph:

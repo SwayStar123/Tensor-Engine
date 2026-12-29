@@ -1318,7 +1318,7 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (Strin
 
 /-- **The term compiler is sound**: what it accepts meets `CompileSound`. -/
 theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
-  obtain ⟨hwf, hnd, hsh, -, -, -, D, f, BW, hD, hp, hr, hk⟩ := compile_spec hc
+  obtain ⟨hwf, hnd, hsh, -, -, -, D, f, BW, hD, hp, hr, -, hk⟩ := compile_spec hc
   obtain ⟨hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
   rw [hro] at hk
   simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk
@@ -1409,5 +1409,86 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     exact congrArg _ (dif_pos r'.2)
   · rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
     exact bwd_fold hnd hdone hr hro hR hB u (by rw [← hanyB]; exact hu) i
+
+/-- The same label roles as `envOf`: only width grows, at rate one. Constancy of a size
+    does not identify its base extent with one. The term semantics selects one example and position. -/
+def FixedSizes (c : Cert) : Prop :=
+  (∀ b ∈ c.streams, ∃ e, (rawMono b.loop).toOption = some e ∧ Structure.rate c.weights e = 0) ∧
+  (∃ counts, c.counts = some counts ∧ ∀ s ∈ counts, ∃ e, s.2 = some e ∧ Structure.rate c.weights e = 0) ∧
+  ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧
+    (∀ l < t.term.labels.size, ∃ e, (labelSizes g t).getD l none = some e ∧
+      Structure.rate c.weights e = if axAt c g t l = some .width then 1 else 0) ∧
+    (∀ s ∈ packedSizes g t, ∃ extent, s.2.1 = some extent ∧ s.2.2 = some extent) ∧
+    ∃ op, Protocol.opInfo g.fields = .ok op ∧
+      (∀ s ∈ replayCounts op, along c s.2 = some 0) ∧
+      ∀ s ∈ replayShapes c ((widthDim c).getD "") g t op,
+        ∃ r, s.2.2 = some r ∧ along c s.2.1 = some r
+
+private theorem packFault_none {name : String} {a b : Option PackSize} :
+    packFault name a b = none ↔ ∃ extent, a = some extent ∧ b = some extent := by
+  cases a <;> cases b <;> simp [packFault, eq_comm]
+
+private theorem sizeFault_none {name : String} {r : Option Rat} {q : Rat} :
+    sizeFault name r q = none ↔ r = some q := by
+  cases r <;> simp [sizeFault]
+
+/-- Independent of the compiler's other restrictions, in particular its exclusion of streams. -/
+theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthDim c).getD "") = none) : FixedSizes c := by
+  simp only [widthOnly, Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
+    List.findSome?_eq_none_iff, sizeFault_none, Option.map_eq_some_iff] at h
+  obtain ⟨loops, counts, ops⟩ := h
+  refine ⟨loops, ?_, ?_⟩
+  · split at counts
+    · contradiction
+    · rename_i xs hx
+      exact ⟨xs, hx, by simpa only [List.findSome?_eq_none_iff, sizeFault_none, Option.map_eq_some_iff] using counts⟩
+  · intro g hg
+    have hg' := ops g hg
+    unfold opSizeFault at hg'
+    split at hg'
+    · contradiction
+    · rename_i t ht
+      simp only [Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
+        List.findSome?_eq_none_iff, List.mem_range, sizeFault_none, packFault_none,
+        Option.map_eq_some_iff, beq_iff_eq] at hg'
+      obtain ⟨packs, labels, hcounts⟩ := hg'
+      refine ⟨t, ht, labels, packs, ?_⟩
+      split at hcounts
+      · contradiction
+      · rename_i op hop
+        simp only [Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
+          List.findSome?_eq_none_iff, sizeFault_none] at hcounts
+        refine ⟨op, hop, hcounts.1, ?_⟩
+        intro s hs
+        have hshape := hcounts.2 s hs
+        split at hshape
+        · contradiction
+        · exact ⟨_, by assumption, sizeFault_none.mp hshape⟩
+
+/-- The checked forward and backward pass equations hold with all non-width sizes fixed on the solve ray. -/
+theorem compile_width {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p ∧ FixedSizes c := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
+  exact ⟨compile_sound hc, widthOnly_sound h⟩
+
+/-- Reading the same bound label in the pass environments at two widths: a rate-zero label
+    has unchanged extent, a rate-one label ranges over exactly the program width. -/
+theorem compile_ext {c : Cert} {p : Prog} (hc : compile c = .ok p)
+    {g : GOp} (hg : g ∈ c.ops) {t : Valued} (ht : termOf g = some t) {l : Nat} (hl : l < t.term.labels.size)
+    (μ : Model) (y : ℕ → ℝ) {n m : ℕ} (W : Idx (p.matrices μ) n → ℝ) (V : Idx (p.matrices μ) m → ℝ) :
+    ∃ e, (labelSizes g t).getD l none = some e ∧
+      ((Structure.rate c.weights e = 0 ∧ (envOf c p μ y W g t).ext l = (envOf c p μ y V g t).ext l) ∨
+       (Structure.rate c.weights e = 1 ∧ (envOf c p μ y W g t).ext l = n ∧ (envOf c p μ y V g t).ext l = m)) := by
+  obtain ⟨u, hu, labels, _⟩ := (compile_width hc).2.2.2 g hg
+  cases Option.some.inj (hu.symm.trans ht)
+  obtain ⟨e, he, hr⟩ := labels l hl
+  refine ⟨e, he, ?_⟩
+  rw [hr]
+  cases hax : axAt c g t l with
+  | none => simp [envOf, hax]
+  | some a => cases a <;> simp [envOf, hax]
+
+#print axioms compile_ext
+#print axioms widthOnly_sound
+#print axioms compile_width
 
 end TensorEngine.Core.Netsor
