@@ -148,7 +148,8 @@ structure Swept where
   sent : List Sent
   values : Option MaxPlus.Values
   fault : Option Rejection
-  leadSums : List String
+  leadSupport : List Nat
+  leadPremises : List Source
   leadReads : List (Option String × List Nat)
 
 /-- The ops of each stream in turn, each sharing its gradient with the next and the last with the first. -/
@@ -177,30 +178,6 @@ def seedsOf (c : Cert) (names : List String) : MaxPlus.Values :=
   names.map fun t => (c.ops.find? (·.out == t)).bind fun g =>
     if g.loss && !g.ignored then g.seed.map (·.get c.axis) else none
 
-def sweep (c : Cert) (ss : Scales) : Swept :=
-  let names := (c.ops.map (·.out)) ++ ((c.ops.flatMap (·.ins)).filter (!produced c ·)).eraseDups
-  let sent := (c.ops.zipIdx.flatMap fun (g, j) =>
-      if g.ignored then [] else (List.range g.ins.length).filterMap fun i =>
-        if g.sends.getD i false then (g.ins[i]?).map fun t => ⟨g.out, t, backRow c ss j g i⟩ else none) ++
-    streamEdges c
-  let table := c.leadTable
-  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names), leadFailure table ss, ledSums table, leadReads table⟩
-
-/-- The tensors whose gradient reaches `ts`: those sending along a chain of edges into one of them. -/
-def Swept.above (w : Swept) (ts : List String) : List String :=
-  (List.range w.names.length).foldl (init := ts.eraseDups) fun found _ =>
-    (found ++ (w.sent.filter (found.contains ·.dst)).map (·.src)).eraseDups
-
-/-- A re-derived coefficient: its value, the claims its backward rows (`rows`) and step rules (`claims`) read, their
-    premises, the LP variables it reads at `x*` and the outputs of the ops whose rows it reads. -/
-structure Derived where
-  value : Rat
-  rows : List String := []
-  claims : List String := []
-  premises : List Source := []
-  vars : List Nat := []
-  ops : List String := []
-
 /-- The variables the rows of ops `outs` read at `x*`: the parameter and multiplier variables of the ops and of every
     op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the
     forward scales (read at `scales`) and the exact minima (cleared: `Cert.offMinima`), plus the lookups' scales a
@@ -217,9 +194,44 @@ def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs :
       | some (.ok (some (fs, _))) => (fs.filterMap (termRow c.axis · [])).flatMap (·.form)
       | _ => []
   let led := reads.flatMap fun (out, vs) => if out.all needs then vs else []
+  let byOwner := nameIndex (owners.map (·, ()))
+  let byForm := nameIndex (forms.map (·.1, ()))
   let index := nameIndex (led.map (·, ()))
   (List.range c.vars.size).filter fun i => (c.vars[i]?).any fun (kind, owner) => !c.minimum i &&
-    ((free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i)) || (index i).isSome)
+    ((free kind && (byOwner owner).isSome) || (kind != "F" && (byForm i).isSome) || (index i).isSome)
+
+/-- Union in variable order, without a linear search for each variable. -/
+def readUnion (c : Cert) (a b : List Nat) : List Nat :=
+  let index := nameIndex ((a ++ b).map (·, ()))
+  (List.range c.vars.size).filter fun i => (index i).isSome
+
+def sweep (c : Cert) (ss : Scales) (rs := replays c) (ex := exacts c) : Swept :=
+  let names := (c.ops.map (·.out)) ++ ((c.ops.flatMap (·.ins)).filter (!produced c ·)).eraseDups
+  let sent := (c.ops.zipIdx.flatMap fun (g, j) =>
+      if g.ignored then [] else (List.range g.ins.length).filterMap fun i =>
+        if g.sends.getD i false then (g.ins[i]?).map fun t => ⟨g.out, t, backRow c ss j g i⟩ else none) ++
+    streamEdges c
+  let table := c.leadTable
+  let roots := ledSums table
+  let reads := leadReads table
+  let rests := if roots.isEmpty then [] else (scalePremises c rs ex roots).map fun premise => ({ premise } : Source)
+  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names), leadFailure table ss,
+    readVars c rs ex roots reads, rests, reads.filter (·.1.isSome)⟩
+
+/-- The tensors whose gradient reaches `ts`: those sending along a chain of edges into one of them. -/
+def Swept.above (w : Swept) (ts : List String) : List String :=
+  (List.range w.names.length).foldl (init := ts.eraseDups) fun found _ =>
+    (found ++ (w.sent.filter (found.contains ·.dst)).map (·.src)).eraseDups
+
+/-- A re-derived coefficient: its value, the claims its backward rows (`rows`) and step rules (`claims`) read, their
+    premises, the LP variables it reads at `x*` and the outputs of the ops whose rows it reads. -/
+structure Derived where
+  value : Rat
+  rows : List String := []
+  claims : List String := []
+  premises : List Source := []
+  vars : List Nat := []
+  ops : List String := []
 
 /-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. -/
 def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
@@ -241,10 +253,9 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
     | throw (unbuilt s!"no gradient reaches {p}")
   let read := rows ++ own.map (·.1)
   let ex := exacts c
-  let roots := above ++ w.leadSums
-  let scaled := (scalePremises c rs ex roots).map fun premise => ({ premise } : Source)
-  pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (read.flatMap (·.premises) ++ scaled).eraseDups,
-         vars := readVars c rs ex roots w.leadReads, ops := above }
+  let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
+  pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (read.flatMap (·.premises) ++ scaled).eraseDups ++ w.leadPremises,
+         vars := readUnion c (readVars c rs ex above w.leadReads) w.leadSupport, ops := above }
 
 /-- `gradRows`, where every lookup-led average the shared sweep reads from both sides passes `ledFault`. -/
 def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
@@ -380,8 +391,9 @@ def stepLines (s : Solved) (solve : List Source) : List String :=
   if s.cert.coefs.isEmpty then [] else
     let s := { s with cert := s.cert.offMinima }
     let rs := replays s.cert
-    let ss := scales s.cert rs (exacts s.cert)
-    let w := sweep s.cert ss
+    let ex := exacts s.cert
+    let ss := scales s.cert rs ex
+    let w := sweep s.cert ss rs ex
     s.cert.coefs.flatMap (coefLines s rs solve ss w)
 
 end TensorEngine.Core.Cert

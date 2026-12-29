@@ -938,6 +938,7 @@ namespace TensorEngine.Core.Cert
 #print axioms stepLines_minima
 #print axioms lookupScale_offMinima
 #print axioms coreAverage_offMinima
+#print axioms readUnion_mem
 #print axioms ledVars_read
 #print axioms gradOf_led
 #print axioms stepLines_grad

@@ -88,9 +88,13 @@ theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c 
   ⟨MaxPlus.solve_holds h, fun _ hw => MaxPlus.solve_least h hw⟩
 
 
+theorem readUnion_mem {c : Cert} {a b : List Nat} {i : ℕ} :
+    i ∈ readUnion c a b ↔ i < c.vars.size ∧ (i ∈ a ∨ i ∈ b) := by
+  simp only [readUnion, List.mem_filter, List.mem_range, indexed_mem, List.contains_iff_mem, List.mem_append]
+
 private theorem gradRows_vars {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
     (h : gradRows c rs ss w p = .ok d) :
-    d.vars = readVars c rs (exacts c) (d.ops ++ w.leadSums) w.leadReads := by
+    d.vars = readUnion c (readVars c rs (exacts c) d.ops w.leadReads) w.leadSupport := by
   simp only [gradRows, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
   repeat' split at h
   all_goals cases h
@@ -174,7 +178,8 @@ theorem ledVars_read {c : Cert} {rs : List Replay} {ex : List (String × Exact)}
 /-- A gradient from the actual sweep passed the shared gate and included its lead roots in readVars. -/
 theorem gradOf_led {c : Cert} {rs : List Replay} {ss : Scales} {p : String} {d : Derived}
     (h : gradOf c rs ss (sweep c ss) p = .ok d) :
-    ledFault c ss = none ∧ d.vars = readVars c rs (exacts c) (d.ops ++ ledSums c.leadTable) (leadReads c.leadTable) := by
+    ledFault c ss = none ∧
+      readVars c (replays c) (exacts c) (ledSums c.leadTable) (leadReads c.leadTable) ⊆ d.vars := by
   unfold gradOf at h
   have hw : (sweep c ss).fault = ledFault c ss := rfl
   rw [hw] at h
@@ -185,9 +190,9 @@ theorem gradOf_led {c : Cert} {rs : List Replay} {ss : Scales} {p : String} {d :
     | none =>
       simp [hr, hf, bind, Except.bind, pure, Except.pure] at h
       subst d
-      have hv := gradRows_vars hr
-      rw [show (sweep c ss).leadSums = ledSums c.leadTable from rfl, show (sweep c ss).leadReads = leadReads c.leadTable from rfl] at hv
-      exact ⟨rfl, hv⟩
+      refine ⟨rfl, fun i hi => ?_⟩
+      rw [gradRows_vars hr, readUnion_mem]
+      exact ⟨List.mem_range.mp (List.mem_filter.mp hi).1, .inr hi⟩
     | some why => simp [hr, hf, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
 
 /-- On the replays, scales and sweep actually used by the report: either the gradient is
@@ -218,8 +223,7 @@ theorem stepLines_grad {s : Solved} {p : String} {stated : Option Rat} (solve : 
     obtain ⟨d, hg, hd, ht, _⟩ := coefVerdict_sound hv
     obtain ⟨hf, hr⟩ := gradOf_led hg
     refine .inr ⟨d, hg, hd, hf, fun j ha i hi => ht i ?_, ?_⟩
-    · rw [hr]
-      exact ledVars_read ha hi
+    · exact hr (ledVars_read ha hi)
     · simp only [stepLines, ne, Bool.false_eq_true, ite_false]
       refine List.mem_flatMap.mpr ⟨_, mem, ?_⟩
       simp only [coefLines, derive]

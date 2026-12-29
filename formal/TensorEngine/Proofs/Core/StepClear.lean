@@ -203,7 +203,14 @@ private theorem rowRun_clear (c : Cert) : rowRun c.offMinima = rowRun c := by
   simp only [rowRun, gradientRests, rests_clear]
   rfl
 
-private theorem sweep_clear (c : Cert) (ss : Scales) : sweep c.offMinima ss = sweep c ss := by
+private theorem readVars_clear (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (roots : List String) :
+    readVars c.offMinima rs ex roots = readVars c rs ex roots := by
+  funext reads
+  simp only [readVars, terms_clear]
+  rfl
+
+private theorem sweep_clear (h : StepClean c) (ss : Scales) :
+    sweep c.offMinima ss (replays c) (exacts c) = sweep c ss := by
   have he : c.offMinima.leadTable = c.leadTable := by
     have at_eq : leadAt c.offMinima = leadAt c := by
       funext j
@@ -211,13 +218,7 @@ private theorem sweep_clear (c : Cert) (ss : Scales) : sweep c.offMinima ss = sw
       rfl
     simp only [leadTable_eq, at_eq]
     rfl
-  simp only [sweep, backRow, backEnv_clear, rowRun_clear, he]
-  rfl
-
-private theorem readVars_clear (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (roots : List String) :
-    readVars c.offMinima rs ex roots = readVars c rs ex roots := by
-  funext reads
-  simp only [readVars, terms_clear]
+  simp only [sweep, backRow, backEnv_clear, rowRun_clear, he, readVars_clear, premises_clear h]
   rfl
 
 theorem grad_clear (h : StepClean c) (ss : Scales) (w : Swept) (p : String) :
@@ -265,7 +266,7 @@ theorem stepLines_uncleared {s : Solved} (h : StepClean s.cert) (solve : List So
   unfold stepLines
   split
   · next he => simp only [List.isEmpty_iff.mp he, List.flatMap_nil]
-  · simp only [replays_clear, scales, exacts_clear, scalesUppers_clear h, sweep_clear, coef_clear h]
+  · simp only [replays_clear, scales, exacts_clear, scalesUppers_clear h, sweep_clear h, coef_clear h]
     rfl
 
 end TensorEngine.Core.Cert
