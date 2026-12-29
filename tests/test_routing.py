@@ -30,7 +30,7 @@ import torch.nn.functional as F
 from scipy import stats
 from scipy.stats import binom, poisson
 
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, resolve, sqrt_softplus
@@ -2326,8 +2326,9 @@ def _detached_router(nondegenerate):
     z = g.linear(g.stop_gradient(h, "detached"), experts, "U")
     routed = g.route(g.act(z, "sigmoid", "scores"), g.grouped(x, experts, one, "V"), experts,
                      g.dim("top", base_size=2, top=1), "routed")
-    g.loss(h, CROSS_ENTROPY)
-    g.loss(routed, CROSS_ENTROPY)
+    summed = Objective("value", "sum", "mean", "mean")
+    g.loss(h, summed)
+    g.loss(routed, summed)
     g = g.along({"width": 1, "positions": 0, "experts": 0, "top": 0})
     g.params["V"].trainable = False
     assumptions = Assumptions() if nondegenerate else Assumptions(desiderata=("non_lazy",))
@@ -2339,26 +2340,27 @@ def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
     """With h_i = 1/n the sigmoid's nondegeneracy needs the witnessed own step dU h ~ n dU / n to reach 1
     (28407915f). Stability of n dU dh then caps dh at 1/n. Without that requirement upstream-first gives dh ~ 1:
     even a never-selected row reads an order-one change, precluding two-scale selection. Both routes re-select."""
-    small = Mono.of(t=-1)
-    for nondegenerate, dh, du in ((True, small, ONE), (False, ONE, small)):
+    for nondegenerate in (True, False):
         d = _detached_router(nondegenerate)
         (read, ray), = _margin_reads(d).items()
         assert read.tensor == "U" and ray == {"t": 1}
         assert row_keeping_use(d.graph.tensors["routed"].producer, d.graph).output.name == "U"
         assert not d.unmet()
-        assert d.forward["detached"] == d.forward["U"] == small and d.trained("U") == ONE
-        assert d.delta["detached"] == d.trained("detached") == dh and d.scales["U"].mu == du
+        assert d.forward["detached"] == d.forward["U"] == Mono.of(t=-1) and d.trained("U") == ONE
+        dh, du = d.delta["detached"], d.scales["U"].mu
+        assert d.trained("detached") == dh and Mono.of(t=1) + du + dh == ONE
+        assert (du if nondegenerate else dh) == ONE
         assert BOUNDARY_AVOIDANCE in d.stated and (TWO_SCALE_SELECTION in d.stated) == nondegenerate
-        _check_detached_step(d, ratio, ratio if nondegenerate else 1)
+        _check_detached_step(d, ratio)
 
 
-def _check_detached_step(d, ratio, divisor):
+def _check_detached_step(d, ratio):
     """Fixed dyadic weights: sum_i U_ei = c_e, so the auxiliary loss moves the untouched row's logit by -step c_e."""
     from tensor_engine.torch_model import param_groups
     model = GraphModel(d.graph, d, parameterize(d, SGD),
                        Shape({"one": 1, "d": 64, "experts": 8, "top": 2}, {"t": ratio}, {})).double()
     n, eta, member = 64 * ratio, 0.5, 2
-    step = eta / divisor
+    step = eta * d.delta["detached"].value({"t": ratio})
     root = math.isqrt(n)
     signs = torch.ones(n, dtype=torch.float64)
     signs[(n + root) // 2:] = -1
@@ -2376,11 +2378,13 @@ def _check_detached_step(d, ratio, divisor):
     assert torch.equal(z0, coefficients / n)
     assert set(torch.topk(z0, 2).indices.tolist()) == {6, 7}
     (h.sum() + routed.sum()).backward()
-    assert torch.count_nonzero(model.params["U__0"].grad[member]) == 0
+    grad = model.params["U__0"].grad
+    assert set(grad.any(dim=1).nonzero().flatten().tolist()) == {6, 7}
     optimizer.step()
     (h, _), rec = model(None, inputs=x, record=True)
     z = rec["U"][0].flatten()
-    assert member not in torch.topk(z, 2).indices.tolist()
+    selected = set(torch.topk(z, 2).indices.tolist())
+    assert selected != {6, 7} and member not in selected
     assert torch.equal(model.params["U__0"][member], u0[member])
     dh = (h.detach() - h0).flatten()
     assert torch.equal(dh, torch.full_like(dh, -step))
