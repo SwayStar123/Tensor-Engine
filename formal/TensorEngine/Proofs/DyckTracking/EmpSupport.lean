@@ -89,4 +89,90 @@ private lemma push_null (hm : Measurable f) (j : Fin (Width i.val))
   rintro ⟨hp, hr⟩
   exact by_contra fun hn => hgood ⟨hn, hprev hp hr⟩
 
+lemma Support.succ (hs : Support i k) : Support i (k+1) := by
+  intro c f hm hr hz
+  have hn := pop_sections h hk hz
+  suffices hh : ∀ j : Fin (Width i.val), j.val < width i c →
+      ∀ᵐ e ∂seedLaw i (k+1), Ranked (⟨i,e⟩ : Sample U K R (k+1)) →
+        f (rows (⟨i,e⟩ : Sample U K R (k+1)) j) = 0 by
+    have h' : ∀ j : Fin (Width i.val), ∀ᵐ e ∂seedLaw i (k+1), Ranked (⟨i,e⟩ : Sample U K R (k+1)) →
+        j.val < width i c → f (rows (⟨i,e⟩ : Sample U K R (k+1)) j) = 0 := by
+      intro j
+      by_cases hj : j.val < width i c
+      · exact (hh j hj).mono fun _ he hr _ => he hr
+      exact ae_of_all _ fun _ _ hle => False.elim (hj hle)
+    exact (ae_all_iff.mpr h').mono fun e he hr j => he j hr
+  intro j hj
+  refine push_null h hk hm j ?_
+  by_cases hne : c = outC
+  swap
+  · have hdrop : drop f =ᵐ[lawAt U i.val k] 0 := by
+      filter_upwards [hn] with u hu
+      obtain ⟨z, he⟩ := hu.exists
+      exact (reads_append_eq hne hr u _).symm.trans he
+    filter_upwards [hs c _ (drop_meas hm) hr.drop hdrop] with e he
+    intro y hp _
+    refine ae_of_all _ fun z => ?_
+    erw [rows_next y z j, reads_append_eq hne hr]
+    exact he hp j hj
+  subst c
+  rcases (pivot_nn U i.val k).eq_or_lt with hzero | hlive
+  · let G (u : Row k) := f (append u (relation U i.val k u))
+    have hrel : Measurable (relation U i.val k) := Finset.measurable_sum (prev U i.val k) fun r _ =>
+      (measurable_eg k r).const_mul (U.skeleton.coef (moving U i.val) k r)
+    have hg : Measurable G := hm.comp ((measurable_snoc _).comp (measurable_id.prodMk hrel))
+    have hr' : Reads U outC G := by
+      intro u v huv
+      have he : relation U i.val k u = relation U i.val k v := by
+        refine sum_congr rfl fun r hmem => ?_
+        obtain ⟨hlt, hs⟩ := mem_keep_lt hmem
+        rw [GenX.eg_fin _ hlt, GenX.eg_fin _ hlt, huv _ (outputClass_eq_of_same (P := U.skeleton) hs)]
+      unfold G
+      rw [he]
+      apply hr
+      intro l
+      cases l using Fin.lastCases with
+      | last => simp [append]
+      | cast t => exact fun ht => by simpa [append] using huv t ht
+    have hz' : G =ᵐ[lawAt U i.val k] 0 := by
+      filter_upwards [hn] with u hu
+      obtain ⟨z, he⟩ := hu.exists
+      have hd : meanAt U i.val k u = relation U i.val k u :=
+        meanStar_of_qStar_eq_zero (θ := (moving U i.val).γ)
+          (population_resStar_integrable h.borel (h.growth i.val) hk) hzero.symm u
+      rw [hd, ← hzero, sqrt_zero, zero_mul, add_zero] at he
+      exact he
+    filter_upwards [hs outC G hg hr' hz', hs.basis h hk] with e he hh
+    intro y hp hRank
+    obtain ⟨hb, hd⟩ := hh hp hRank
+    obtain ⟨hσ, hc⟩ := hb.discard (hd hzero.symm)
+    refine ae_of_all _ fun z => ?_
+    have hrow := hb.active z ⟨j,hj⟩
+    dsimp only at hrow
+    rw [hc, hσ, zero_mul, add_zero] at hrow
+    exact (congrArg f hrow).trans (he hp j hj)
+  · have hprob : nullProbe f =ᵐ[lawAt U i.val k] 0 := by
+      filter_upwards [hn] with u hu
+      have he := volume_null (u := u) (a := meanAt U i.val k u) hm (sqrt_pos.mpr hlive) hu
+      unfold nullProbe
+      rw [gaussianReal_absolutelyContinuous 0 one_ne_zero he]
+      rfl
+    filter_upwards [hs _ _ (nullProbe_meas hm) (nullProbe_reads hr) hprob, hs.basis h hk] with e he hh
+    intro y hp hRank
+    obtain ⟨hlev, hσ⟩ := hRank.live hlive
+    exact (hh hp hRank).1.conditional_null hσ hlev hr ⟨j,hj⟩
+      (((nullProbe_reads hr).mask _).trans (he hp j hj))
+
+omit hk in
+/-- On prefixes with nonsingular sampled retained blocks and nondegenerate
+live marginals, every single-class population null relation holds at all
+sampled rows of that class, almost surely. -/
+theorem ranked_support (i : Region U K R) (hK : k ≤ K) : Support i k := by
+  induction k with
+  | zero =>
+    intro c f hm _ hz
+    have he : f Fin.elim0 = 0 := (ae_dirac_iff (measurableSet_eq_fun hm measurable_const)).mp hz
+    exact ae_of_all _ fun _ _ _ _ => (congrArg f (Subsingleton.elim _ _)).trans he
+  | succ k ih => exact (ih (Nat.le_of_succ_le hK)).succ h hK
+
 end TensorEngine.DyckTracking.Empirical
