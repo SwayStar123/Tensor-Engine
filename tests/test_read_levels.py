@@ -1019,3 +1019,43 @@ def test_no_core_execution_cannot_ignore_an_inconsistent_feature_cut():
         primitives.of(op).run(op, [torch.ones(1, 2, 3, 4)], None, ctx)
     with pytest.raises(ValueError, match="sliced feature reshape"):
         primitives.of(op).run(op, [torch.ones(1, 2, 3, 4)], None, ctx)
+
+
+def test_malformed_selections_cannot_supply_a_physical_seed():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d, p, q = (g.dim(k, base_size=b) for k, b in (("d", 6), ("p", 2), ("q", 3)))
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    op = g.slice(x, (p, q), "part").producer
+    for spelling in ("select", "feature_select"):
+        op.attrs[spelling] = []
+        with pytest.raises(ValueError, match="interval map"):
+            index_maps._pull_seed(op, 0, True, False)
+        with mock.patch.object(core, "_LIB", None), pytest.raises(ValueError, match="interval map"):
+            primitives.of(op).run(op, [torch.ones(1, 2, 6)], None, None)
+        del op.attrs[spelling]
+    op.attrs["position_index"] = (1, slice(0, 1))
+    op.attrs["physical_shape"] = ("batch", 2, p, q)
+    with pytest.raises(ValueError, match="separate the cut"):
+        primitives.of(op).index_map(op)
+
+
+def test_an_inserted_axis_does_not_inherit_the_removed_singleton_check():
+    """Only the first Drop binds the original input. A native kernel does not check intermediate extents."""
+    from tensor_engine.defn import run, term
+    from tensor_engine.graph import Op, Tensor
+
+    p = term.Label("p", term.POSITION, width=1, extent=1)
+    x = term.Input((term.B, p), 0)
+    first = term.move((term.B,), term.Drop(p), x)
+    again = term.move((term.B, p), term.Bc(p, 2), first)
+    last = term.move((term.B,), term.Drop(p), again)
+    source = Tensor("source", (), layout=("batch", 1))
+    op = Op("probe", (source,), Tensor("out", (), layout=("batch",)))
+    maps = [index_maps.Map("top", "top")]
+    assert index_maps._grid_reads(op, term.Defn(first), maps)[0].positions == "all"
+    assert index_maps._grid_reads(op, term.Defn(last), maps) == maps
+    with pytest.raises(run.UnboundLayout, match="non-singleton"):
+        run.interpret(term.Defn(last), op, [torch.ones(1, 1)], None, None)

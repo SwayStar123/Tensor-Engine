@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import replace
 from fractions import Fraction
 from numbers import Integral
@@ -116,13 +117,23 @@ def _selection(op, *, executing=False):
     attrs = op.attrs
     if "select" in attrs and "feature_select" in attrs:
         raise ValueError(f"{op.output.name}: multiple feature cut specifications")
-    if not {"select", "feature_select"} & attrs.keys():
+    explicit = {"select", "feature_select"} & attrs.keys()
+    physical = {"order", "physical_shape", "physical_index"} & attrs.keys()
+    if (physical or attrs.get("physical_identity")) and (explicit or "position_index" in attrs):
+        raise ValueError(f"{op.output.name}: separate the cut and physical coordinate change")
+    if not explicit:
         return {} if attrs.get("slice") else None
-    if attrs.get("physical_identity") or {"order", "physical_shape", "physical_index"} & attrs.keys():
-        raise ValueError(f"{op.output.name}: separate the feature cut and physical coordinate change")
-    selected = attrs.get("select", attrs.get("feature_select"))
-    if selected is None:
+    raw = attrs.get("select", attrs.get("feature_select"))
+    if not isinstance(raw, Mapping):
         raise ValueError(f"{op.output.name}: a recorded feature cut needs an interval map")
+    selected = dict(raw)
+    for k, cut in selected.items():
+        if (type(k) is not int or not 0 <= k < len(op.inputs[0].dims)
+                or not isinstance(cut, (tuple, list)) or len(cut) != 2
+                or not all(isinstance(v, (int, float, Fraction)) and not isinstance(v, bool) for v in cut)
+                or not 0 <= cut[0] <= cut[1] <= 1):
+            raise ValueError(f"{op.output.name}: invalid feature interval {k!r}: {cut!r}")
+        selected[k] = tuple(map(Fraction, cut))
     if "feature_select" in attrs and not core.available():
         if executing:
             raise UnsupportedMeasurementError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot execute the cut")

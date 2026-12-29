@@ -54,6 +54,8 @@ def _cut(physical):
     op = g.slice(g.input("x", d, encoding="dense"), (h,), "cut", select={0: (0, .5)}).producer
     if physical == "both":
         op.attrs["feature_select"] = op.attrs["select"]
+    elif physical == "invalid":
+        op.attrs["select"] = {0: (0, float("nan"))}
     elif physical == "null":
         op.attrs["select"] = None
     elif physical:
@@ -96,6 +98,7 @@ PLANTS = {
     "tensor_engine.primitives.reshape:_selection": (
         Plant(lambda: _cut("recorded"), lambda: _cut(False), raises=ValueError),
         Plant(lambda: _cut("null"), lambda: _cut(False), raises=ValueError),
+        Plant(lambda: _cut("invalid"), lambda: _cut(False), raises=ValueError),
         Plant(lambda: _without_core(True), lambda: _without_core(False), raises=UnsupportedMeasurementError),
         Plant(lambda: _cut("both"), lambda: _cut(False), raises=ValueError)),
     "tensor_engine.index_maps:_backward.<locals>.pull": Plant(lambda: _fork(True), lambda: _fork(False),
