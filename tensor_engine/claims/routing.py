@@ -17,8 +17,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."""
 from __future__ import annotations
 
-from ..assumptions import (ALIGNED_MEMBERS, BALANCED_EXPOSURE, NORMALIZER_EPS, ROUTED_SIGN_COHERENCE,
-                           ROUTER_OWN_DESCENT,
+from ..assumptions import (ALIGNED_MEMBERS, BALANCED_EXPOSURE, NORMALIZER_EPS, ROUTER_OWN_DESCENT,
                            SELECTED_MEAN_CENTERING_PREMISE, SOFTPLUS_RARE_STRADDLE,
                            SPREAD_ROUTING, UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
@@ -455,12 +454,6 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
 _TIES = TIES_CONDITIONAL
 _POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
               "count P_eff = Theta(M) (Gaussian positions) is stated (routed sign coherence) and enters negatively")
-# a member's own sign update: P_eff enters as P_eff^-1/2, so its lower bound reads P_eff <= 1 + n q (proved) through the
-# coherence Theta(1 / M), the step its upper bound already rests on
-_OWN_POSITIONS = f"conditional: routed_effective_positions given {ROUTED_SIGN_COHERENCE.name}"
-_OWN_KEYS = {kind: [(kind, "delta", "routed_effective_positions", term, "factor+gain+mu+x0") for term in (0, 1)]
-             for kind in ("linear", "grouped")}
-READINGS = {key: ROUTED_SIGN_COHERENCE for keys in _OWN_KEYS.values() for key in keys}
 _OWN = "exact: given uncorrelated members' own changes"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
@@ -475,8 +468,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # the positions a member's update sums over (a factor of its update terms)
     **{("linear", "delta", "routed_effective_positions", term, role): _POSITIONS for term in (0, 1)
        for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown",
-                    "emit shared: dx0+factor+gain+grown")},
-    **dict.fromkeys(_OWN_KEYS["linear"], _OWN_POSITIONS),
+                    "emit shared: dx0+factor+gain+grown", "factor+gain+mu+x0")},
     **{("linear", "forward", "routed_effective_positions", term, "factor+gain+grown+x0"): _POSITIONS
        for term in (0, 1)},
     # ----- grouped: per member the linear map's terms (copied below); its own member sum -----
@@ -491,8 +483,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for term in (0, 1)},
     **{("grouped", "delta", "routed_effective_positions", term, role): _POSITIONS for term in (0, 1)
        for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown",
-                    "emit shared: dx0+factor+gain+grown")},
-    **dict.fromkeys(_OWN_KEYS["grouped"], _OWN_POSITIONS),
+                    "emit shared: dx0+factor+gain+grown", "factor+gain+mu+x0")},
     # ----- route -----
     ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
     ("route", "forward", "route_forward", 0, "factor+x0+x1"): "exact",
