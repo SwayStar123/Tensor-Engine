@@ -237,6 +237,32 @@ theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ
       rows := (List.range n).map fun i => ⟨toString i, true, gate i x⟩ }
   x.gauss n 0 n && p.rows.all (fun r => !p.homRow r.expr) && p.homRow (gate 0 (.g 0))
 
+-- Each eligible singleton column needs the prepared parameter and vector bounds.
+#guard
+  let n := 128
+  let rows := (List.range n).map fun i =>
+    Row.mk (toString i) true (.vjp .relu (.mul (.c 0) .seed) (.mul (.c (i+1)) (.v i)))
+  let p : Prog := {vecs := (List.range n).map toString, params := List.replicate (n+1) "s", rows}
+  let eligible := p.homRowFast
+  rows.all fun r => eligible r.expr
+
+-- The feedback can also enter the readout directly, with no later square matrix.
+#guard
+  let x := Expr.mul (.c 0) (.v 0)
+  let p : Prog :=
+    { vecs := ["v"], params := ["v"], instrs := [.moment (.mul x x)], forward := 1
+      readout := .mul x (.map (.rsqrt 1 (by decide)) (.mom 0)) }
+  p.unshared && p.atInit.kinkFree && p.liftRefusal == gaugeRefusal true
+
+-- A chain table remembers the preceding transposed stage and rejects a bad reference.
+#guard
+  let p : Prog :=
+    { params := ["s"], vecs := ["v"]
+      instrs := [⟨0,true,0,.mul (.c 0) .seed,false⟩,
+                 ⟨1,true,0,.vjp .relu (.g 0) (.mul (.c 0) (.v 0)),false⟩,
+                 ⟨2,true,0,.g 3,false⟩] }
+  p.chainTable == #[true,true,false]
+
 /-- `sameForm` forms agree at every point. -/
 theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) : evalR f y = evalR g y := by
   have hc := evalR_clean (f ++ g.map fun e => (e.1, -e.2)) y

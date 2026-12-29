@@ -153,44 +153,6 @@ theorem Prog.exec_v_scale {z : ℕ → Bool} (κ' η' t : ℕ → ℝ) {n : ℕ}
   have h2 := (p.tape z μ.dOut).row_vec (μ.rescale κ' η') (scaleDraw t W) hs hm i
   exact h2.trans ((linear_blk_scale t W ⟨_, hm⟩ _ _ _).trans (congrArg _ h1.symm))
 
-theorem scan_size {α : Type} (z : α) (test : StageTest α) (l : List Instr) (a : Array α) : (l.foldl (scanStep z test) a).size = a.size + l.length := by
-  induction l generalizing a with
-  | nil => simp
-  | cons i l ih =>
-    rw [List.foldl_cons, ih]
-    simp only [scanStep, Array.size_push, List.length_cons]
-    omega
-
-theorem scan_prefix {α : Type} (z : α) (test : StageTest α) (l : List Instr) (a : Array α) {j : ℕ} (hj : j < a.size) :
-    (l.foldl (scanStep z test) a)[j]? = a[j]? := by
-  induction l generalizing a with
-  | nil => rfl
-  | cons i l ih =>
-    rw [List.foldl_cons, ih (scanStep z test a i) (by simp only [scanStep, Array.size_push]; omega)]
-    simp [scanStep, Array.getElem?_push, hj.ne]
-
-theorem Prog.scan_eq {α : Type} (z : α) (test : StageTest α) {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
-    (p.scan z test)[j]?.getD z = test j (fun k => if k < j then (p.scan z test)[k]?.getD z else z) i := by
-  obtain ⟨hl, rfl⟩ := List.getElem?_eq_some_iff.mp hi
-  let a := (p.instrs.take j).foldl (scanStep z test) #[]
-  have ha : a.size = j := by simp [a, scan_size, Nat.min_eq_left hl.le]
-  have htab : p.scan z test = (p.instrs.drop (j + 1)).foldl (scanStep z test) (scanStep z test a p.instrs[j]) := by
-    unfold Prog.scan
-    conv_lhs => rw [← List.take_append_drop (j + 1) p.instrs, List.take_succ_eq_append_getElem hl]
-    simp only [List.foldl_append, List.foldl_cons, List.foldl_nil, a]
-  have hv : (fun k => a[k]?.getD z) = fun k => if k < j then (p.scan z test)[k]?.getD z else z := by
-    funext k
-    by_cases hk : k < j
-    · have hka : k < a.size := by omega
-      have hks : k < (scanStep z test a p.instrs[j]).size := by
-        simp only [scanStep, Array.size_push]
-        omega
-      rw [ite_eq_left hk, htab, scan_prefix z test _ _ hks, scanStep, Array.getElem?_push, ite_eq_right hka.ne]
-    · simp [hk, Array.getElem?_eq_none (show a.size ≤ k by omega)]
-  have hj : j < (scanStep z test a p.instrs[j]).size := by simp [scanStep, ha]
-  conv_lhs => rw [htab, scan_prefix z test _ _ hj, scanStep, Array.getElem?_push, ha, hv]
-  simp
-
 theorem Prog.scales_eq {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
     p.scales j = (!i.mom && i.input.homog j p.steady &&
       i.input.path fun k => if k < j then p.scales k else false) :=

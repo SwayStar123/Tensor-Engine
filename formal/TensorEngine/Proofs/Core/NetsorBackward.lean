@@ -295,7 +295,7 @@ theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
     p.homog p.forward = true ∧ p.readout.homog p.forward = true ∧ ∃ t r, g.ins = [t] ∧
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
       ((∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
-  simp only [Prog.bwdMarked, Prog.bwdCheck, Prog.bwdGauge, Prog.findRow_true] at h
+  simp only [Prog.bwdMarked, Prog.backwardReader_eq, Prog.bwdCheck, bwdWith, Prog.bwdGauge, Prog.findRow_true] at h
   rw [Bool.and_eq_true, Bool.and_eq_true] at h
   obtain ⟨⟨hh, hro⟩, h⟩ := h
   refine ⟨hh, hro, ?_⟩

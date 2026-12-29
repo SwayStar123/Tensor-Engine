@@ -249,32 +249,6 @@ def Prog.bwdHom (p : Prog) (j : Nat) : Bool :=
 termination_by j
 decreasing_by omega
 
-def Row.matches (name : String) (bw : Bool) (r : Row) : Bool := r.tensor == name && r.backward == bw
-
-@[macro_inline] def Prog.findRow (p : Prog) : String → Bool → Option Row :=
-  let n := p.rows.length
-  let a := buckets Row.tensor n p.rows
-  fun name bw => (a[bucket n name]?.getD []).find? (fun r => Row.matches name bw r)
-
-def Prog.bwdCheck (p : Prog) (rows : String → Bool → Option Row) (exactGauge : Bool) (g : GOp) : Bool :=
-  exactGauge && match g.ins, g.param with
-  | [t], some q =>
-    match rows t true with
-    | some ⟨_, _, .g j⟩ => p.bwdHom j && (p.instrs[j]?.map fun i => p.mats[i.mat]? == some q).getD false
-    | some ⟨_, _, .mul (.c k) .seed⟩ => decide (k < p.params.length) && p.params[k]? == some q
-    | _ => false
-  | _, _ => false
-
-def Prog.bwdGauge (p : Prog) := p.homog p.forward && p.readout.homog p.forward
-
-/-- The row an op returns to its input in a backward call, when it is the op's own matrix's transposed G-var or the
-    readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale
-    with the constants). -/
-@[macro_inline] def Prog.bwdMarked (p : Prog) : GOp → Bool :=
-  let rows := p.findRow
-  let exactGauge := p.bwdGauge
-  fun g => p.bwdCheck rows exactGauge g
-
 /-- `e` is a backward input of a positively homogeneous chain (`Prog.bwdHom`'s instruction test) read as a row: the
     seed or a `bwdHom` G-var, through at most one relu VJP at a homogeneous Gaussian pre-activation. -/
 def Prog.homRow (p : Prog) (e : Expr) : Bool :=
@@ -293,26 +267,142 @@ theorem Expr.leaves_not_fixed (np nv b : Nat) (x : Expr) (l : List Expr)
     | some a => simp [fixed, ix a ex]
   | _ => cases h
 
-/-- A Gaussian sum with two or more leaves cannot have the multiplicative
-    gauge of a single atom. Avoid walking it at every queried gradient row. -/
+/-- The homogeneity check requires a sum to be fixed, which a sum of
+    Gaussian leaves cannot be. Exclude it before enumerating its leaves. -/
 def Expr.singleGate : Expr → Bool
   | .vjp _ _ (.add ..) => false
   | _ => true
 
-def Prog.homRowFast (p : Prog) (e : Expr) := e.singleGate && p.homRow e
+def Expr.gateCheck (np nv fw : Nat) (prior : Nat → Bool) (e : Expr) :=
+  e.singleGate && e.cot np nv fw prior && e.cotHom fw
 
-@[csimp] theorem Prog.homRow_eq_fast : Prog.homRow = Prog.homRowFast := by
-  funext p e
-  unfold homRowFast
+theorem Expr.gateCheck_eq (np nv fw : Nat) (prior : Nat → Bool) (e : Expr) :
+    e.gateCheck np nv fw prior = (e.cot np nv fw prior && e.cotHom fw) := by
+  unfold gateCheck
   cases e <;> try rfl
   rename_i k dy x
   cases x <;> try rfl
   rename_i l r
-  cases k <;> simp only [homRow, Expr.singleGate, Bool.false_and, Expr.cotHom] <;> try simp
+  cases k <;> simp only [Expr.singleGate, Bool.false_and, Expr.cotHom] <;> try simp
   simp only [Expr.cot, Expr.gauss, Expr.leaves, Expr.homog, Expr.fixed]
-  cases h : l.leaves p.params.length p.vecs.length p.forward with
+  cases h : l.leaves np nv fw with
   | none => simp
   | some xs => simp [Expr.leaves_not_fixed _ _ _ l xs h]
+
+theorem Expr.cot_deps (np nv fw : Nat) (f g : Nat → Bool) (e : Expr)
+    (h : ∀ i, g i = true → f i = true) :
+    (e.cot np nv fw f && e.cotDeps g) = e.cot np nv fw g := by
+  have hh (i : Nat) : (f i && g i) = g i := by
+    cases hg : g i with
+    | false => simp
+    | true => simp [h i hg]
+  have mul (x y : Expr) : (x.mul y).cotBase np f = (x.mul y).cotBase np g := by
+    cases x <;> try rfl
+    cases y <;> rfl
+  cases e with
+  | g i => exact hh i
+  | mul x y => simp only [cot, cotDeps, Bool.and_true, mul]
+  | vjp k d x =>
+    cases d with
+    | g i => simp only [cot, cotBase, cotDeps, Bool.and_right_comm (f i) _ (g i), hh]
+    | vjp _ _ _ => rfl
+    | mul a b => simp only [cot, cotDeps, Bool.and_true, mul]
+    | _ => simp [cot, cotBase, cotDeps]
+  | _ => simp [cot, cotBase, cotDeps]
+
+def chainStep (np nv fw : Nat) (hom : Bool) : StageTest Bool :=
+  fun j prior i => hom && decide (fw ≤ j ∧ i.scale < np ∧ i.mom = false) && i.input.gateCheck np nv fw prior
+
+/-- Each reference to a homogeneous backward stage already certifies its
+    eligibility, so a single forward scan suffices for all homogeneous queries. -/
+def Prog.chainTable (p : Prog) : Array Bool :=
+  p.scan false (chainStep p.params.length p.vecs.length p.forward (p.homog p.forward))
+
+theorem Prog.chainTable_eq (p : Prog) (j : Nat) : p.chainTable[j]?.getD false = p.bwdHom j := by
+  induction j using Nat.strongRecOn with
+  | ind j ih =>
+    rw [Prog.bwdHom]
+    cases hi : p.instrs[j]? with
+    | none =>
+      have hn : p.chainTable.size ≤ j := by
+        simpa [Prog.chainTable, Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
+      simp [Array.getElem?_eq_none hn]
+    | some i =>
+      have hand (k : Nat) : (if k < j then p.bwdHom k else false) = true →
+          (if k < j then p.bwdOk k else false) = true := by
+        split
+        · rw [Prog.bwdHom]
+          cases p.instrs[k]? <;> simp only [Bool.and_eq_true]
+          · intro h; cases h
+          · exact fun h => h.1.1.1
+        · exact id
+      have hp : (fun k => if k < j then p.chainTable[k]?.getD false else false) =
+          fun k => if k < j then p.bwdHom k else false := by
+        funext k
+        split
+        · exact ih k (by assumption)
+        · rfl
+      have hs := p.scan_eq false (chainStep p.params.length p.vecs.length p.forward (p.homog p.forward)) hi
+      rw [show p.chainTable[j]?.getD false = _ from hs, chainStep, Expr.gateCheck_eq]
+      unfold chainTable at hp
+      rw [hp, ← Expr.cot_deps _ _ _ _ _ _ hand, Prog.bwdOk, hi]
+      simp only [Bool.and_assoc, Bool.and_comm, Bool.and_left_comm]
+
+/-- Supply the common bounds and all earlier chain verdicts to a row query. -/
+@[macro_inline] def Prog.homRowFast (p : Prog) : Expr → Bool :=
+  let np := p.params.length
+  let nv := p.vecs.length
+  let fw := p.forward
+  let chains := p.chainTable
+  fun e => e.gateCheck np nv fw (chains[·]?.getD false)
+
+@[csimp] theorem Prog.homRow_eq_fast : Prog.homRow = Prog.homRowFast := by
+  funext p e
+  simp only [homRowFast, Expr.gateCheck_eq, chainTable_eq, homRow]
+  rw [Bool.and_right_comm, Expr.cot_deps _ _ _ _ _ _ (fun _ => id)]
+
+def Row.matches (name : String) (bw : Bool) (r : Row) : Bool := r.tensor == name && r.backward == bw
+
+@[macro_inline] def Prog.findRow (p : Prog) : String → Bool → Option Row :=
+  let n := p.rows.length
+  let a := buckets Row.tensor n p.rows
+  fun name bw => (a[bucket n name]?.getD []).find? (fun r => Row.matches name bw r)
+
+def bwdWith (np : Nat) (params mats : Nat → Option String) (ins : Nat → Option Instr) (table : Nat → Bool)
+    (rows : String → Bool → Option Row) (exactGauge : Bool) (g : GOp) : Bool :=
+  exactGauge && match g.ins, g.param with
+  | [t], some q =>
+    match rows t true with
+    | some ⟨_, _, .g j⟩ => table j && ((ins j).map fun i => mats i.mat == some q).getD false
+    | some ⟨_, _, .mul (.c k) .seed⟩ => decide (k < np) && params k == some q
+    | _ => false
+  | _, _ => false
+
+def Prog.bwdCheck (p : Prog) :=
+  bwdWith p.params.length (p.params[·]?) (p.mats[·]?) (p.instrs[·]?) p.bwdHom
+
+@[macro_inline] def Prog.backwardReader (p : Prog) :=
+  let np := p.params.length
+  let params := p.params.toArray
+  let mats := p.mats.toArray
+  let ins := p.instrs.toArray
+  let table := p.chainTable
+  bwdWith np (params[·]?) (mats[·]?) (ins[·]?) (table[·]?.getD false)
+
+theorem Prog.backwardReader_eq (p : Prog) : p.backwardReader = p.bwdCheck := by
+  funext rows gauge g
+  simp only [backwardReader, bwdCheck, chainTable_eq, List.getElem?_toArray]
+
+def Prog.bwdGauge (p : Prog) := p.homog p.forward && p.readout.homog p.forward
+
+/-- The row an op returns to its input in a backward call, when it is the op's own matrix's transposed G-var or the
+    readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale
+    with the constants). -/
+@[macro_inline] def Prog.bwdMarked (p : Prog) : GOp → Bool :=
+  let rows := p.findRow
+  let exactGauge := p.bwdGauge
+  let check := p.backwardReader
+  fun g => check rows exactGauge g
 
 /-- At fixed moments the seed is almost surely nonzero. Its products with nonzero
     deterministic scalars inherit this property, independently of order and bracketing.
@@ -353,11 +443,12 @@ def Prog.chainGauge (p : Prog) : Bool :=
 
 /-- A drawn parameter's output gradient on a homogeneous chain. -/
 def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
-  ⟨let rows := p.findRow
+  ⟨let eligible := p.homRow
+   let rows := p.findRow
    let drawn := members (p.mats ++ p.vecs)
    fun g => match g.param with
    | some q => drawn q &&
-     (rows g.out true).any (p.homRow ·.expr)
+     (rows g.out true).any (eligible ·.expr)
    | none => false⟩
 
 @[macro_inline] def Prog.gradMarked (p : Prog) : GOp → Bool :=
