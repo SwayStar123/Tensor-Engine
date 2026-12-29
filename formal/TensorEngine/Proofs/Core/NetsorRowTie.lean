@@ -1,9 +1,8 @@
-/- The single-input backward rules on a compiled graph have one live path
-   to the loss. On its checked suffix, the rule form moves exactly as the
+/- On the checked suffix, the backward rules contribute one term
+   per row. Its unknown part moves exactly as the
    compiled row's base constants (`bwdForm_eval`, `row_tie_gain`). -/
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.Replay
-import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Backward
 
 namespace TensorEngine.Core.Netsor
@@ -20,22 +19,31 @@ def ruleScales (c : Cert) (g : GOp) : Option ParamScales × Option Exp :=
     | some (some e) => some e
     | some none => (varOf c "alpha" g.out).map Exp.var)
 
-/-- Op `j`'s backward rule into its first input at its `fieldsOf` fields and `ruleScales`, input sizes unit (the act,
-    bias and linear rules do not read them). -/
-def ruleGrad (c : Cert) (j : ℕ) (gr : Exp) : Option Exp := do
+/-- Op `j`'s backward rule at every port at its `fieldsOf` fields and `ruleScales`, input sizes unit (the
+    checked rules do not read them). -/
+def ruleOutputs (c : Cert) (j : ℕ) (gr : Exp) : Option (List (Option Exp)) := do
   let (g, f, _) ← (fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩).toOption
   let op ← (Protocol.opInfo f).toOption
   let ctx ← (Protocol.context f).toOption
   let (p, factor) := ruleScales c g
   let (outs, _) ← ((Rules.backward op (op.inputSizes.map fun _ => Exp.one) gr p factor
     (c.withRanks (c.withStructures ctx.assumptions))).run {}).toOption
-  outs.head?.join
+  pure outs
 
-/-- The terms `t`'s single-input readers pass back from their outputs' terms `F` (`ruleGrad`). -/
+/-- The rule's result at each input slot. Keep repeated tensor names: two
+    slots returning a term contribute twice. -/
+def portTerms (t : String) : List String → List (Option Exp) → List Exp
+  | x :: xs, g :: gs => (if x == t then g.toList else []) ++ portTerms t xs gs
+  | _, _ => []
+
+def contribution (c : Cert) (j : ℕ) (g : GOp) (t : String) (G : Exp) :=
+  if g.ins.contains t then portTerms t g.ins ((ruleOutputs c j G).getD []) else []
+
+/-- Every input slot of every reader, at the output's terms `F`. -/
 def readers (c : Cert) (F : String → List Exp) (t : String) : List Exp :=
   (List.range c.ops.length).flatMap fun j =>
     match c.ops[j]? with
-    | some g => if g.ins == [t] then (F g.out).filterMap (ruleGrad c j) else []
+    | some g => (F g.out).flatMap (contribution c j g t)
     | none => []
 
 /-- Tensor `t`'s gradient terms within `k` ops of the loss: a unit seed at the loss input plus `readers`. -/
@@ -59,35 +67,6 @@ theorem flatMap_one {α β : Type} {l : List α} (hl : l.Nodup) {F : α → List
     · rw [h a List.mem_cons_self hai, List.nil_append]
       exact ih hl ((List.mem_cons.1 hi).resolve_left (Ne.symm hai)) fun j hj => h j (List.mem_cons_of_mem _ hj)
 
-/-- With one live reader (op `i`), `readers` is that reader's rule at its output's terms. -/
-theorem readers_one {c : Cert} {F : String → List Exp} {t : String} {i : ℕ} {y : GOp} (hy : c.ops[i]? = some y)
-    (hin : y.ins = [t]) (h : ∀ (j : ℕ) (y' : GOp), c.ops[j]? = some y' → y'.ins = [t] → j ≠ i → F y'.out = []) :
-    readers c F t = (F y.out).filterMap (ruleGrad c i) := by
-  unfold readers
-  rw [flatMap_one List.nodup_range (List.mem_range.2 (List.getElem?_eq_some_iff.1 hy).1)]
-  · simp [hy, hin]
-  intro j _ hj
-  cases hy' : c.ops[j]? with
-  | none => rfl
-  | some y' =>
-    simp only
-    split_ifs with hin'
-    · rw [h j y' hy' (by simpa using hin') hj, List.filterMap_nil]
-    · rfl
-
-/-- With no live reader, `readers` gives no term. -/
-theorem readers_nil {c : Cert} {F : String → List Exp} {t : String}
-    (h : ∀ (j : ℕ) (y' : GOp), c.ops[j]? = some y' → y'.ins = [t] → F y'.out = []) : readers c F t = [] := by
-  unfold readers
-  refine List.flatMap_eq_nil_iff.2 fun j _ => ?_
-  cases hy' : c.ops[j]? with
-  | none => rfl
-  | some y' =>
-    simp only
-    split_ifs with hin'
-    · rw [h j y' hy' (by simpa using hin'), List.filterMap_nil]
-    · rfl
-
 /-- The unknowns' part of `e` as a linear form; its axis coordinate is dropped. -/
 def unknownForm (e : Exp) : Form := e.filterMap fun (k, q) => (Exp.unknownKey k).map (·, q)
 
@@ -98,43 +77,69 @@ def bwdForm (c : Cert) (t : String) : Option Form :=
   | [e] => some (unknownForm e)
   | _ => none
 
-/-- Paths along exactly the single-input edges used by `readers`. -/
-inductive Down (c : Cert) (t : String) : String → Prop
-  | refl : Down c t t
-  | step {u : String} {j : ℕ} {g : GOp} : Down c t u → c.ops[j]? = some g → g.ins = [u] → Down c t g.out
+/-- All possible edges, not just the ones selected by the decider. -/
+def May (c : Cert) (j : ℕ) (g : GOp) (u : String) : Prop :=
+  ∃ G, contribution c j g u G ≠ []
 
-theorem Down.trans {c : Cert} {a b u : String} (hab : Down c a b) (hbu : Down c b u) : Down c a u := by
+def Sole (c : Cert) (j : ℕ) (g : GOp) (u : String) : Prop :=
+  ∀ v ∈ g.ins, May c j g v → u = v
+
+/-- A path using edges satisfying `R`. -/
+inductive Down (c : Cert) (R : ℕ → GOp → String → Prop) (t : String) : String → Prop
+  | refl : Down c R t t
+  | step {u : String} {j : ℕ} {g : GOp} : Down c R t u → c.ops[j]? = some g → u ∈ g.ins → R j g u → Down c R t g.out
+
+theorem Down.trans {c : Cert} {R : ℕ → GOp → String → Prop} {a b u : String}
+    (hab : Down c R a b) (hbu : Down c R b u) : Down c R a u := by
   induction hbu with
   | refl => exact hab
-  | step _ hg hin ih => exact .step ih hg hin
+  | step _ hg hin hr ih => exact .step ih hg hin hr
 
-/-- Two paths to the same output lie on a single chain: the last edge has a unique input. -/
+/-- A contributing path reaching the same loss as a functional suffix either
+    starts on the suffix or passes through its start. -/
 theorem Down.comparable {c : Cert} (nd : (c.ops.map (·.out)).Nodup) {a b u : String}
-    (ha : Down c a u) (hb : Down c b u) : Down c a b ∨ Down c b a := by
+    (ha : Down c (Sole c) a u) (hb : Down c (May c) b u) :
+    Down c (Sole c) a b ∨ Down c (May c) b a := by
   induction ha with
   | refl => exact .inr hb
-  | @step v j g h hg hin ih =>
+  | @step v j g h hg hin hr ih =>
     generalize he : g.out = t at hb
     cases hb with
-    | refl => exact .inl (he ▸ Down.step h hg hin)
-    | step hb hz hiz =>
-      have e := List.inj_on_of_nodup_map nd (List.mem_of_getElem? hg) (List.mem_of_getElem? hz) he
-      rw [← e, hin] at hiz
-      exact ih ((List.cons.inj hiz).1.symm ▸ hb)
+    | refl => exact .inl (he ▸ Down.step h hg hin hr)
+    | @step w k z hb hz hiz hp =>
+      obtain rfl := out_idx_inj nd hg hz he
+      obtain rfl := Option.some.inj (hg.symm.trans hz)
+      exact ih ((hr w hiz hp).symm ▸ hb)
+
+/-- With no live reader, `readers` gives no term. -/
+theorem readers_nil {c : Cert} {F : String → List Exp} {t : String}
+    (h : ∀ (j : ℕ) (y' : GOp), c.ops[j]? = some y' → t ∈ y'.ins → May c j y' t → F y'.out = []) : readers c F t = [] := by
+  unfold readers
+  refine List.flatMap_eq_nil_iff.2 fun j _ => ?_
+  cases hy' : c.ops[j]? with
+  | none => rfl
+  | some y' =>
+    refine List.flatMap_eq_nil_iff.mpr fun G hm => ?_
+    by_contra hn
+    have hi : t ∈ y'.ins := by
+      by_contra h
+      simp [contribution, h] at hn
+    rw [h _ _ hy' hi ⟨G, hn⟩] at hm
+    cases hm
 
 /-- Unique producers, one loss, and the order checked by the compiler's forward fold. -/
 structure RuleGraph (c : Cert) (ℓ : GOp) : Prop where
   nd : (c.ops.map (·.out)).Nodup
   loss : ∀ g ∈ c.ops, g.loss = true ↔ g = ℓ
-  order : ∀ {i j : ℕ} {x y : GOp}, c.ops[i]? = some x → c.ops[j]? = some y → y.ins = [x.out] → i < j
+  order : ∀ {i j : ℕ} {x y : GOp}, c.ops[i]? = some x → c.ops[j]? = some y → x.out ∈ y.ins → i < j
 
 namespace RuleGraph
 
 variable {c : Cert} {ℓ : GOp} (C : RuleGraph c ℓ)
 include C
 
-theorem no_return {j : ℕ} {g : GOp} {t : String} (hg : c.ops[j]? = some g) (hin : g.ins = [t]) :
-    ¬ Down c g.out t := by
+theorem no_return {R : ℕ → GOp → String → Prop} {j : ℕ} {g : GOp} {t : String} (hg : c.ops[j]? = some g) (hin : t ∈ g.ins) :
+    ¬ Down c R g.out t := by
   intro hd
   suffices ∃ i x, c.ops[i]? = some x ∧ x.out = t ∧ j ≤ i by
     obtain ⟨i, x, hx, rfl, hle⟩ := this
@@ -142,12 +147,12 @@ theorem no_return {j : ℕ} {g : GOp} {t : String} (hg : c.ops[j]? = some g) (hi
   clear hin
   induction hd with
   | refl => exact ⟨j, g, hg, rfl, le_rfl⟩
-  | step _ hy hi ih =>
+  | step _ hy hi _ ih =>
     obtain ⟨i, x, hx, rfl, hle⟩ := ih
     exact ⟨_, _, hy, rfl, hle.trans (C.order hx hy hi).le⟩
 
 /-- No path to the loss means no term, regardless of fuel or whether a rule parses. -/
-theorem dead (k : ℕ) {t : String} (h : ¬ Down c t ℓ.out) : gradTerms c k t = [] := by
+theorem dead (k : ℕ) {t : String} (h : ¬ Down c (May c) t ℓ.out) : gradTerms c k t = [] := by
   induction k generalizing t with
   | zero => rfl
   | succ k ih =>
@@ -156,8 +161,8 @@ theorem dead (k : ℕ) {t : String} (h : ¬ Down c t ℓ.out) : gradTerms c k t 
       simp only [Bool.and_eq_true, beq_iff_eq, C.loss g hg] at hl
       rw [← hl.2, hl.1]
       exact .refl
-    rw [gradTerms_succ, hs, readers_nil fun _ _ hy hin =>
-      ih (fun hd => h ((Down.step .refl hy hin).trans hd))]
+    rw [gradTerms_succ, hs, readers_nil fun _ _ hy hin hp =>
+      ih (fun hd => h ((Down.step .refl hy hin hp).trans hd))]
     rfl
 
 theorem seed {j : ℕ} (hj : c.ops[j]? = some ℓ) (k : ℕ) :
@@ -165,34 +170,51 @@ theorem seed {j : ℕ} (hj : c.ops[j]? = some ℓ) (k : ℕ) :
   have hm := List.mem_of_getElem? hj
   have hs : c.ops.any (fun g => g.loss && g.out == ℓ.out) = true :=
     List.any_eq_true.2 ⟨ℓ, hm, by simp [(C.loss ℓ hm).2 rfl]⟩
-  rw [gradTerms_succ, hs, readers_nil fun _ _ hy hi => C.dead k (C.no_return hy hi)]
+  rw [gradTerms_succ, hs, readers_nil fun _ _ hy hi _ => C.dead k (C.no_return hy hi)]
   rfl
 
-/-- On a path to the loss, *every other* single-input reader is dead. Thus the
-    full rule expansion equals this one call, not merely a selected summand. -/
-theorem extend {j : ℕ} {g : GOp} {t : String} (hg : c.ops[j]? = some g) (hin : g.ins = [t])
-    (hd : Down c g.out ℓ.out) (k : ℕ) :
-    gradTerms c (k + 1) t = (gradTerms c k g.out).filterMap (ruleGrad c j) := by
-  have hs : c.ops.any (fun g => g.loss && g.out == t) = false := by
-    refine List.any_eq_false.2 fun y hy hl => C.no_return hg hin ?_
+/-- A functional edge on the loss path accounts for the complete expansion.
+    Other inputs, even on multi-input readers, need not have a tied row. -/
+theorem extend {j : ℕ} {g : GOp} {t : String} (hg : c.ops[j]? = some g) (hin : t ∈ g.ins)
+    (hs : Sole c j g t) (hd : Down c (Sole c) g.out ℓ.out) (k : ℕ) :
+    gradTerms c (k + 1) t = (gradTerms c k g.out).flatMap (contribution c j g t) := by
+  have hn : c.ops.any (fun g => g.loss && g.out == t) = false := by
+    refine List.any_eq_false.2 fun y hy hl => C.no_return hg hin (R := Sole c) ?_
     simp only [Bool.and_eq_true, beq_iff_eq, C.loss y hy] at hl
     rw [← hl.2, hl.1]
     exact hd
-  have sep : ∀ {i j : ℕ} {x y : GOp}, c.ops[i]? = some x → x.ins = [t] →
-      c.ops[j]? = some y → y.ins = [t] → Down c x.out y.out → i = j := by
-    intro i j x y hx hi hy hj hp
-    generalize he : y.out = u at hp
-    cases hp with
-    | refl => exact out_idx_inj C.nd hx hy he.symm
-    | step hp hz hz' =>
-      have e := List.inj_on_of_nodup_map C.nd (List.mem_of_getElem? hy) (List.mem_of_getElem? hz) he
-      rw [← e, hj] at hz'
-      exact absurd ((List.cons.inj hz').1.symm ▸ hp) (C.no_return hx hi)
-  rw [gradTerms_succ, hs, readers_one hg hin fun i y hy hi hij => C.dead k fun hp => ?_]
-  · rfl
-  rcases Down.comparable C.nd hp hd with h | h
-  · exact hij (sep hy hi hg hin h)
-  · exact hij (sep hg hin hy hi h).symm
+  rw [gradTerms_succ, hn]
+  simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, readers]
+  rw [flatMap_one List.nodup_range (List.mem_range.2 (List.getElem?_eq_some_iff.1 hg).1)]
+  · simp [hg]
+  intro i _ hij
+  cases hy : c.ops[i]? with
+  | none => rfl
+  | some y =>
+    refine List.flatMap_eq_nil_iff.mpr fun G hm => ?_
+    by_contra hn
+    have hi : t ∈ y.ins := by
+      by_contra h
+      simp [contribution, h] at hn
+    have hp : Down c (May c) y.out ℓ.out := by
+      by_contra h
+      rw [C.dead _ h] at hm
+      cases hm
+    rcases Down.comparable C.nd hd hp with h | h
+    · generalize he : y.out = u at h
+      cases h with
+      | refl => exact hij (out_idx_inj C.nd hy hg he)
+      | @step v l z h hz _ hsole =>
+        obtain rfl := out_idx_inj C.nd hy hz he
+        obtain rfl := Option.some.inj (hy.symm.trans hz)
+        exact C.no_return hg hin ((hsole _ hi ⟨G, hn⟩) ▸ h)
+    · generalize he : g.out = u at h
+      cases h with
+      | refl => exact hij (out_idx_inj C.nd hy hg he.symm)
+      | @step v l z h hz hm hp =>
+        obtain rfl := out_idx_inj C.nd hg hz he
+        obtain rfl := Option.some.inj (hg.symm.trans hz)
+        exact C.no_return hy hi ((hs _ hm hp).symm ▸ h)
 
 end RuleGraph
 
@@ -239,215 +261,6 @@ theorem evalR_canon {e : Exp} (h : Exp.Canon e) (y : ℕ → ℝ) : evalR (unkno
 
 /-! ### The rules on the compiled ops -/
 
-theorem fieldsOf_fields {c : Cert} {k : ℕ} {call : Call} {g : GOp} {f : Protocol.Fields} {own : Own}
-    (h : fieldsOf c k call = .ok (g, f, own)) : ∃ fac aa, f = callFields c g call fac aa := by
-  unfold fieldsOf at h
-  simp only [bind, Except.bind, pure, Except.pure] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (simp only [Except.ok.injEq, Prod.mk.injEq] at h
-       obtain ⟨rfl, rfl, -⟩ := h
-       exact ⟨_, _, rfl⟩)
-
-theorem fieldsOf_op {c : Cert} {k : ℕ} {call : Call} {g : GOp} {f : Protocol.Fields} {own : Own}
-    (h : fieldsOf c k call = .ok (g, f, own)) : c.ops[call.op]? = some g := by
-  unfold fieldsOf at h
-  cases hg : c.ops[call.op]? with
-  | none => simp [hg, Option.elim, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
-  | some g' =>
-    simp only [hg, Option.elim, bind, Except.bind, pure, Except.pure] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (simp only [Except.ok.injEq, Prod.mk.injEq] at h
-         rw [h.1])
-
-theorem opInfo_fields {f : Protocol.Fields} {op : OpInfo} (h : Protocol.opInfo f = .ok op) :
-    op.kind = Protocol.str f "kind" ∧ op.fn = Protocol.str f "fn" ∧ Protocol.mono f "pin" = .ok op.paramFanIn ∧
-      Protocol.mono f "pout" = .ok op.paramFanOut := by
-  unfold Protocol.opInfo at h
-  simp only [bind, Except.bind, pure, Except.pure] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (simp only [Except.ok.injEq] at h
-       subst h
-       simp_all)
-
-/-- A call reads a field its op sets as the op's. -/
-theorem callFields_lookup {c : Cert} {g : GOp} {call : Call} {fac aa k v : String} (hk : k ≠ "selects")
-    (h : Protocol.lookupField g.fields k = some v) : Protocol.lookupField (callFields c g call fac aa) k = some v := by
-  unfold Protocol.lookupField at h ⊢
-  obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 h
-  simp only [callFields, List.cons_append]
-  rw [List.find?_cons_of_neg (by simpa using hk.symm)]
-  simp only [List.find?_append, hp, Option.some_or, Option.map_some]
-
-theorem lookup_of_str {fs : Protocol.Fields} {k d v : String} (h : Protocol.str fs k d = v) (hv : v ≠ d) :
-    Protocol.lookupField fs k = some v := by
-  unfold Protocol.str at h
-  cases hl : Protocol.lookupField fs k with
-  | none => simp [hl] at h; exact absurd h.symm hv
-  | some w => simp_all
-
-/-- The fields op `j`'s backward call reads (`readsAt`). -/
-structure Call.Read (c : Cert) (j : ℕ) (g : GOp) (f : Protocol.Fields) (op : OpInfo) (ctx : Rules.Ctx) : Prop where
-  fields : ∃ own, fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩ = .ok (g, f, own)
-  op : Protocol.opInfo f = .ok op
-  ctx : Protocol.context f = .ok ctx
-
-theorem Call.Read.lookup {c : Cert} {j : ℕ} {g : GOp} {f : Protocol.Fields} {op : OpInfo} {ctx : Rules.Ctx}
-    (h : Call.Read c j g f op ctx) {k v : String} (hk : k ≠ "selects") (hv : Protocol.lookupField g.fields k = some v) :
-    Protocol.lookupField f k = some v := by
-  obtain ⟨own, hf⟩ := h.fields
-  obtain ⟨fac, aa, rfl⟩ := fieldsOf_fields hf
-  exact callFields_lookup hk hv
-
-theorem Call.Read.kind {c : Cert} {j : ℕ} {g : GOp} {f : Protocol.Fields} {op : OpInfo} {ctx : Rules.Ctx}
-    (h : Call.Read c j g f op ctx) {k : String} (hk : Protocol.str g.fields "kind" "" = k) (hne : k ≠ "") :
-    op.kind = k := by
-  rw [(opInfo_fields h.op).1, Protocol.str, h.lookup (by decide) (lookup_of_str hk hne)]
-  rfl
-
-/-- A size the compiler read along the axis is the call's, and is along the axis alone. -/
-theorem Call.Read.sizeAxis {c : Cert} {j : ℕ} {g : GOp} {f : Protocol.Fields} {op : OpInfo} {ctx : Rules.Ctx}
-    (h : Call.Read c j g f op ctx) {key : String} (hkey : key ≠ "selects") {v : ℚ} (hs : Netsor.size c g key = .ok v) :
-    ∃ e, Protocol.mono f key = .ok e ∧ ∀ p ∈ e, p.1 = c.axis := by
-  unfold Netsor.size at hs
-  cases hp : Protocol.parseMono (Protocol.str g.fields key "_") with
-  | error err => simp [hp, Except.mapError, bind, Except.bind] at hs
-  | ok e =>
-    simp only [hp, Except.mapError, bind, Except.bind] at hs
-    cases ha : along c e with
-    | none => simp [ha, Option.elim, throw, throwThe, MonadExceptOf.throw] at hs
-    | some w =>
-      have hall : ∀ p ∈ e, p.1 = c.axis := by
-        unfold along at ha
-        split at ha
-        · rename_i hal
-          intro p hp
-          simpa using List.all_eq_true.1 hal p hp
-        · cases ha
-      have hne : Protocol.str g.fields key "_" ≠ "_" := fun h' => by
-        have h0 := Protocol.parseMono_bar
-        rw [← h', hp] at h0
-        cases h0
-      refine ⟨e, ?_, hall⟩
-      rw [Protocol.mono, h.lookup hkey (lookup_of_str rfl hne)]
-      exact hp
-
-theorem readsAt_sound {c : Cert} {j : ℕ} {g : GOp} (hj : readsAt c j = true) (hg : c.ops[j]? = some g) :
-    ∃ f op ctx, Call.Read c j g f op ctx ∧ (Protocol.str g.fields "kind" "" = "linear" → g.factor.isSome) := by
-  unfold readsAt at hj
-  split at hj
-  · rename_i g' f own hf
-    obtain rfl : g' = g := Option.some.inj ((fieldsOf_op hf).symm.trans hg)
-    cases ho : Protocol.opInfo f with
-    | error => simp [ho, Except.isOk, Except.toBool] at hj
-    | ok op =>
-      cases hx : Protocol.context f with
-      | error => simp [ho, hx, Except.isOk, Except.toBool] at hj
-      | ok ctx =>
-        simp only [ho, hx, Except.isOk, Except.toBool, Bool.true_and, Bool.or_eq_true, bne_iff_ne] at hj
-        exact ⟨f, op, ctx, ⟨⟨own, hf⟩, ho, hx⟩, fun hl => hj.resolve_left (not_not.2 hl)⟩
-  · cases hj
-
-theorem ruleGrad_of {c : Cert} {j : ℕ} {g : GOp} {f : Protocol.Fields} {op : OpInfo} {ctx : Rules.Ctx}
-    (h : Call.Read c j g f op ctx) {G T : Exp}
-    (hb : ∀ a, (Rules.backward op (op.inputSizes.map fun _ => Exp.one) G (ruleScales c g).1 (ruleScales c g).2
-      a).run {} = .ok ([some T], {})) : ruleGrad c j G = some T := by
-  obtain ⟨own, hf⟩ := h.fields
-  have hb' := hb (c.withRanks (c.withStructures ctx.assumptions))
-  simp only [List.map_const'] at hb'
-  simp [ruleGrad, hf, h.op, h.ctx, Except.toOption, hb']
-
-/-- An activation in the catalogue or a bias passes its output's gradient term (`act_backward`, `add_backward`). -/
-theorem ruleGrad_pass {c : Cert} {j : ℕ} {g : GOp} (hj : readsAt c j = true) (hg : c.ops[j]? = some g)
-    (hk : (Protocol.str g.fields "kind" "" = "act" ∧ (Kernel.ofName (Protocol.str g.fields "fn" "")).isSome) ∨
-      Protocol.str g.fields "kind" "" = "bias") (G : Exp) : ruleGrad c j G = some (Exp.one.add G) := by
-  obtain ⟨f, op, ctx, h, -⟩ := readsAt_sound hj hg
-  refine ruleGrad_of h fun a => ?_
-  rcases hk with ⟨hk, hfn⟩ | hk
-  · have hkind := h.kind hk (by decide)
-    have hfn' : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "silu" := by
-      have hv : Protocol.str g.fields "fn" "" = "relu" ∨ Protocol.str g.fields "fn" "" = "tanh" ∨
-          Protocol.str g.fields "fn" "" = "silu" := by
-        unfold Kernel.ofName at hfn
-        split at hfn <;> simp_all
-      rw [(opInfo_fields h.op).2.1, Protocol.str]
-      rcases hv with hv | hv | hv <;>
-        · rw [h.lookup (by decide) (lookup_of_str hv (by decide))]
-          simp
-    rcases hfn' with hfn' | hfn' | hfn' <;>
-      simp [Rules.backward, hkind, hfn', Rules.need, Claims.ACT_BACKWARD, Claim.exponent, Claim.termValue,
-        Exp.maxList]
-  · have hkind := h.kind hk (by decide)
-    simp [Rules.backward, hkind, Rules.need, Claims.ADD_BACKWARD, Claim.exponent, Claim.termValue, Exp.maxList]
-
-
-theorem canon_add (a b : Exp) : Exp.Canon (a.add b) := Exp.canon_build _ _
-
-/-- A linear op reading parameter `q` at a gauge (`compile`'s `gauge`) and two sizes along the axis moves its output's
-    gradient term by `q`'s gauge form (`linear_backward_random`: σ + fan_out/2 + g + factor). -/
-theorem ruleGrad_linear {c : Cert} (hax : Exp.unknownKey c.axis = none) (hsp : (c.ops.filterMap (·.param)).Nodup)
-    {j : ℕ} {g : GOp} (hj : readsAt c j = true) (hg : c.ops[j]? = some g)
-    (hk : Protocol.str g.fields "kind" "" = "linear") {q : String} (hq : g.param = some q)
-    {a : ℚ} (ha : gauge c g q = .ok a) {v w : ℚ} (hin : Netsor.size c g "pin" = .ok v)
-    (hout : Netsor.size c g "pout" = .ok w) (G : Exp) :
-    ∃ T, ruleGrad c j G = some T ∧ Exp.Canon T ∧
-      ∀ y : ℕ → ℝ, Exp.lin y T = evalR ((gaugeForm c q).getD []) y + Exp.lin y G := by
-  obtain ⟨f, op, ctx, h, hfac⟩ := readsAt_sound hj hg
-  have hkind := h.kind hk (by decide)
-  obtain ⟨ei, hei, hia⟩ := h.sizeAxis (by decide) hin
-  obtain ⟨eo, heo, hoa⟩ := h.sizeAxis (by decide) hout
-  obtain ⟨-, -, hpin, hpout⟩ := opInfo_fields h.op
-  obtain rfl : op.paramFanIn = ei := Except.ok.inj (hpin.symm.trans hei)
-  obtain rfl : op.paramFanOut = eo := Except.ok.inj (hpout.symm.trans heo)
-  have hfo : ∀ y : ℕ → ℝ, Exp.lin y (fans op).2 = 0 := fun y => by
-    refine lin_axis hax ?_ y
-    unfold fans
-    cases op.transpose <;> cases op.selects <;> simpa using fun a b hab => ‹∀ p ∈ _, p.1 = c.axis› (a, b) hab
-  have hgf : c.ops.find? (·.param == some q) = some g := find?_param hsp (List.mem_of_getElem? hg) hq
-  unfold gauge at ha
-  cases hs : varOf c "sigma" q with
-  | none => simp [hs, throw, throwThe, MonadExceptOf.throw] at ha
-  | some s =>
-  simp only [hs] at ha
-  have hb : ∀ k : Exp, (ruleScales c g).1 = some {sigma := some (Exp.var s), mu := none} → (ruleScales c g).2 = some k →
-      ruleGrad c j G = some ((((Exp.one.add (Exp.var s)).add ((fans op).2.smul (1/2))).add G).add k) := by
-    intro k h1 h2
-    refine ruleGrad_of h fun _ => ?_
-    rw [h1, h2]
-    simp [Rules.backward, hkind, Rules.need, Claims.LINEAR_BACKWARD_RANDOM, Claim.exponent, Claim.termValue,
-      Exp.maxList]
-  have h1 : (ruleScales c g).1 = some {sigma := some (Exp.var s), mu := none} := by simp [ruleScales, hq, hs]
-  have hv : ∀ k (y : ℕ → ℝ), Exp.lin y ((((Exp.one.add (Exp.var s)).add ((fans op).2.smul (1/2))).add G).add k) =
-      y s + Exp.lin y G + Exp.lin y k := fun k y => by
-    simp only [Exp.lin_add, Exp.lin_one, Exp.lin_var, Exp.lin_smul, hfo]
-    ring
-  rcases hf : g.factor with _ | _ | e
-  · exact absurd (hfac hk) (by simp [hf])
-  · cases hal : varOf c "alpha" g.out with
-    | none => simp [factor, hf, hal, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at ha
-    | some al =>
-      refine ⟨_, hb (Exp.var al) h1 (by simp [ruleScales, hf, hal]), canon_add _ _, fun y => ?_⟩
-      rw [hv]
-      simp [gaugeForm, gaugeFrom, hgf, hs, hf, hal, evalR, Exp.lin_var]
-      ring
-  · cases hal : along c e with
-    | none => simp [factor, hf, hal, bind, Except.bind, Option.elim, throw, throwThe, MonadExceptOf.throw] at ha
-    | some u =>
-      have he : ∀ p ∈ e, p.1 = c.axis := fun p hp => by
-        unfold along at hal
-        split at hal
-        · rename_i hall
-          simpa using List.all_eq_true.1 hall p hp
-        · cases hal
-      refine ⟨_, hb e h1 (by simp [ruleScales, hf]), canon_add _ _, fun y => ?_⟩
-      rw [hv, lin_axis hax he]
-      simp [gaugeForm, gaugeFrom, hgf, hs, hf, evalR]
-
 /-! ### Rows that are one term -/
 
 /-- A gradient row with no fan-in sum on its chain: the readout's seed, a backward G-var on a chain, or a VJP of one
@@ -456,9 +269,6 @@ inductive Chain (p : Prog) : Expr → Prop
   | seed (q : ℕ) : Chain p (.mul (.c q) .seed)
   | g {j : ℕ} {ins : Instr} : p.instrs[j]? = some ins → Chain p ins.input → Chain p (.g j)
   | vjp {k : Kernel} {dy x : Expr} : Chain p dy → Chain p (.vjp k dy x)
-
-theorem Chain.not_add {p : Prog} {d : Expr} (h : Chain p d) (a b : Expr) : d ≠ .add a b := by
-  cases h <;> simp
 
 /-- A `bwdOk` instruction's G-var is a chain. -/
 theorem bwdOk_chain {p : Prog} : ∀ j, p.bwdOk j = true → Chain p (.g j) := by
@@ -539,21 +349,8 @@ theorem rowOf_true (p : Prog) (t : String) :
     p.rowOf t true = (p.rows.find? fun r => r.tensor == t && r.backward).map (·.expr) := by
   simp [Prog.rowOf]
 
-theorem isOk_ok {α : Type} {e : Except Refusal α} (h : e.isOk = true) : ∃ a, e = .ok a := by
-  cases e with
-  | error => cases h
-  | ok a => exact ⟨a, rfl⟩
 
-/-- A matched path on the original backward rows. A sum cannot be a step:
-    the predecessor must carry exactly the next reader's contribution. -/
-inductive Tie (c : Cert) (p : Prog) (loss : GOp × ℕ) : String → Prop
-  | seed {j g t d} : c.ops[j]? = some g → g.ins = [t] → readsFrom c j g = true →
-      p.rowOf t true = some d → p.tieAt c loss g d = true → Tie c p loss t
-  | step {j g t d dx} : c.ops[j]? = some g → g.ins = [t] → readsFrom c j g = true →
-      p.rowOf t true = some d → p.rowOf g.out true = some dx → p.passes g d dx = true →
-      Tie c p loss g.out → Tie c p loss t
-
-variable {c : Cert} {p : Prog} {loss : GOp × ℕ}
+variable {c : Cert} {p : Prog}
 
 /-- The earlier-producer check of every successful forward step precludes cycles
     even on edges whose backward rules are not read. -/
@@ -575,14 +372,469 @@ theorem compiled_graph (hc : compile c = .ok p) {ℓ : GOp} (hl : ℓ ∈ c.ops)
   obtain ⟨f', -, hF⟩ := hF
   rw [List.foldlM_cons, Time.bind_ok] at hF
   obtain ⟨f'', hs, -⟩ := hF
-  obtain ⟨k, hk, z, hz, ho⟩ := take_any ((fwdOp_ok hs).2.1 x.out (by simp [hin]) (produced_of hx))
+  obtain ⟨k, hk, z, hz, ho⟩ := take_any ((fwdOp_ok hs).2.1 x.out hin (produced_of hx))
   rwa [out_idx_inj hnd hz hx ho] at hk
 
+namespace Transfer
+
+/-- All branch and scalar facts used by the local rule interpreter. -/
+structure Valid (i : Info) (e : Env) : Prop where
+  fn : e.op.fn = i.fn
+  tr : e.op.transpose = i.tr
+  grad : e.g.isSome
+  sigma : i.sigma → ∃ s, e.p = some ⟨some s, none, none⟩
+  factor : i.factor → e.ctx.factor.isSome
+  pin : ∀ y : ℕ → ℝ, Exp.lin y e.op.paramFanIn = 0
+  pout : ∀ y : ℕ → ℝ, Exp.lin y e.op.paramFanOut = 0
+
+noncomputable def value (e : Env) (m : Move) (y : ℕ → ℝ) : ℝ :=
+  m.grad * Exp.lin y (e.g.getD []) + m.sigma * Exp.lin y ((e.p.bind (·.sigma)).getD []) +
+    m.factor * Exp.lin y (e.ctx.factor.getD [])
+
+def Rep (e : Env) (m : Move) (a : Exp) : Prop :=
+  ∀ y, Exp.lin y a = value e m y
+
+variable {i : Info} {e : Env}
+
+theorem cond_ok (v : Valid i e) : ∀ {c b}, condition i c = some b →
+    (holds e c).run {} = .ok (b, {})
+  := by
+  intro c b h
+  unfold condition at h
+  split at h
+  · cases h
+    simp [holds, Env.flag, v.tr]
+  · split at h
+    · obtain ⟨s, hs⟩ := v.sigma (by assumption)
+      cases h
+      simp [holds, Rules.eval, Env.var, hs, need]
+    · cases h
+  · split at h
+    · obtain ⟨s, hs⟩ := v.sigma (by assumption)
+      cases h
+      simp [holds, Rules.eval, Env.var, hs, need]
+    · cases h
+  · rename_i a
+    obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h
+    have hh := cond_ok v (c := a) hx
+    simp only [holds, StateT.run_bind]
+    rw [hh]
+    rfl
+  · rename_i a d
+    obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+    have hh := cond_ok v (c := a) hx
+    cases x
+    · cases h
+      simp only [holds, StateT.run_bind]
+      rw [hh]
+      rfl
+    · simp only [holds, StateT.run_bind]
+      rw [hh]
+      exact cond_ok v (c := d) h
+  · cases h
+
+theorem atom_ok (v : Valid i e) : ∀ {a m}, atom i a = some m →
+    ∃ x, (Rules.eval e a).run {} = .ok ([x], {}) ∧ Rep e m x
+  := by
+  intro a m h
+  unfold atom at h
+  split at h
+  · cases h
+    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp v.grad
+    exact ⟨x, by simp [Rules.eval, Env.var, hx, need], by simp [Rep, value, pass, hx]⟩
+  · split at h
+    · obtain ⟨x, hx⟩ := v.sigma (by assumption)
+      cases h
+      exact ⟨x, by simp [Rules.eval, Env.var, hx, need], by simp [Rep, value, hx]⟩
+    · cases h
+  · split at h
+    · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp (v.factor (by assumption))
+      cases h
+      exact ⟨x, by simp [Rules.eval, Env.var, hx, need], by simp [Rep, value, hx]⟩
+    · cases h
+  · cases h
+    exact ⟨_, rfl, by simpa [Rep, value] using v.pin⟩
+  · cases h
+    exact ⟨_, rfl, by simpa [Rep, value] using v.pout⟩
+  · rename_i c a b
+    obtain ⟨x, hx, he⟩ := Option.bind_eq_some_iff.mp h
+    have hc := cond_ok v hx
+    cases x
+    · obtain ⟨u, hu, hr⟩ := atom_ok v (a := b) he
+      refine ⟨u, ?_, hr⟩
+      rw [Rules.eval, StateT.run_bind]
+      rw [hc]
+      exact hu
+    · obtain ⟨u, hu, hr⟩ := atom_ok v (a := a) he
+      refine ⟨u, ?_, hr⟩
+      rw [Rules.eval, StateT.run_bind]
+      rw [hc]
+      exact hu
+  · cases h
+
+private theorem ok_bind {α β ε : Type} (x : α) (f : α → Except ε β) :
+    (Except.ok x >>= f) = f x := rfl
+
+private theorem both {α β} {R : α → β → Prop} {a b c d} (h : List.Forall₂ R a b)
+    (h' : List.Forall₂ R c d) : List.Forall₂ R (a ++ c) (b ++ d) := by
+  induction h with
+  | nil => exact h'
+  | cons h _ ih => exact .cons h ih
+
+def ArgsRep (e : Env) (ms : List (String × Move)) (xs : List (String × Exp)) :=
+  ∀ n m, ms.lookup n = some m → ∃ x, xs.find? (fun p => p.1 == n) = some (n,x) ∧ Rep e m x
+
+theorem arguments_ok (v : Valid i e) : ∀ {args ms}, arguments i args = some ms →
+    ∃ ys xs, (evalArgs e args).run {} = .ok (ys,{}) ∧ combinations ys = [xs] ∧ ArgsRep e ms xs
+  | .nil, _, h => by
+    cases h
+    exact ⟨[], [], rfl, rfl, by simp [ArgsRep]⟩
+  | .cons n a b, _, h => by
+    obtain ⟨m, hm, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨ms, hms, h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    obtain ⟨x, hx, hr⟩ := atom_ok v hm
+    obtain ⟨ys, xs, hy, hc, hr'⟩ := arguments_ok v hms
+    refine ⟨(n,[x])::ys, (n,x)::xs, ?_, by simp [combinations,hc], ?_⟩
+    · simp only [evalArgs, StateT.run_bind, hx, hy, ok_bind]
+      rfl
+    · intro k a ha
+      by_cases h : k = n
+      · subst k
+        simp at ha
+        exact ⟨x, by simp, ha ▸ hr⟩
+      · simpa [h, Ne.symm h] using hr' k a (by simpa [List.lookup, beq_eq_false_iff_ne.mpr h] using ha)
+
+theorem term_ok {ms xs} (r : ArgsRep e ms xs) (c : Claim) {m n ts} (h : term ms m ts = some n)
+    {x} (hx : Rep e m x) (hcan : Exp.Canon x) :
+    ∃ y, ts.foldlM (fun (u : Exp) (p : String × ℚ) =>
+      if p.2 == 0 then pure u
+      else match xs.find? (fun q => q.1 == p.1) with
+      | some (_, a) => pure (u.add (if p.2 == 1 then a else a.smul p.2))
+      | none => throw s!"claim {c.name}: no value for input {p.1}") x = (Except.ok y : Except String Exp) ∧
+      Rep e n y ∧ Exp.Canon y := by
+  induction ts generalizing x m with
+  | nil =>
+    cases h
+    exact ⟨x, rfl, hx, hcan⟩
+  | cons p l ih =>
+    obtain ⟨k,b⟩ := p
+    obtain ⟨w, hw, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨u, hu, hr⟩ := r k w hw
+    rw [List.foldlM_cons]
+    by_cases hz : b = 0
+    · subst b
+      exact ih h (x := x) (by simpa [Rep, value, Move.add] using hx) hcan
+    simp only [beq_eq_false_iff_ne.mpr hz, Bool.false_eq_true, ↓reduceIte, hu]
+    refine ih h (x := x.add (if b == 1 then u else u.smul b)) ?_ (Exp.canon_build _ _)
+    intro y
+    rw [Exp.lin_add, hx]
+    split
+    · rename_i he
+      obtain rfl := beq_iff_eq.mp he
+      rw [hr]
+      simp [value, Move.add]
+      ring
+    · rw [Exp.lin_smul, hr]
+      simp [value, Move.add]
+      ring
+
+def Sound (e : Env) (m : Move) (a : Exp) :=
+  Rep e m a ∧ (Exp.Canon (e.g.getD []) → Exp.Canon a)
+
+def Tracks (e : Env) (ms : List Move) (p : RuleM (List Exp)) :=
+  ∃ xs, p.run {} = .ok (xs,{}) ∧ List.Forall₂ (Sound e) ms xs
+
+theorem claim_ok (v : Valid i e) {c : Claim} {a ts args m}
+    (ht : c.terms = [ts]) (ha : arguments i a = some args) (hm : term args {} ts = some m) :
+    Tracks e [m] (Rules.eval e (.claim c a false)) := by
+  obtain ⟨ys, xs, hy, hc, hr⟩ := arguments_ok v ha
+  obtain ⟨x, hx, hv, hcan⟩ := term_ok hr c hm (x := Exp.one)
+    (by simp [Rep, value, Exp.lin_one]) ⟨List.Pairwise.nil, by simp [Exp.one]⟩
+  have he : c.termValue xs ts = .ok x := hx
+  refine ⟨[x], ?_, .cons ⟨hv, fun _ => hcan⟩ .nil⟩
+  rw [Rules.eval, StateT.run_bind, hy]
+  change (claimTerms c ys false).run {} = _
+  simp [claimTerms, hc, Claim.exponent, ht, he]
+
+mutual
+theorem action_ok (v : Valid i e) : ∀ {a ms}, action i a = some ms → Tracks e ms (Rules.eval e a) := by
+  intro a ms h
+  unfold action at h
+  split at h
+  · cases h
+    exact ⟨[], rfl, .nil⟩
+  · cases h
+    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp v.grad
+    exact ⟨[x], by simp [Rules.eval, Env.var, hx, need],
+      .cons ⟨by simp [Rep, value, pass, hx], by simp [hx]⟩ .nil⟩
+  · split at h
+    · rename_i ht
+      obtain ⟨as, ha, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨m, hm, h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      exact claim_ok v ht ha hm
+    · cases h
+  · obtain ⟨ma, ha, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨mb, hb, h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    obtain ⟨a, ha, hra⟩ := action_ok v ha
+    obtain ⟨b, hb, hrb⟩ := action_ok v hb
+    refine ⟨a ++ b, ?_, both hra hrb⟩
+    simp only [Rules.eval, StateT.run_bind, ha, hb, ok_bind]
+    rfl
+  · rename_i c a b
+    obtain ⟨x, hx, he⟩ := Option.bind_eq_some_iff.mp h
+    unfold Tracks
+    rw [Rules.eval, StateT.run_bind, cond_ok v hx]
+    cases x
+    · exact action_ok v (a := b) he
+    · exact action_ok v (a := a) he
+  · rw [Rules.eval]
+    exact branch_ok v h
+  · cases h
+
+theorem branch_ok (v : Valid i e) : ∀ {cs ms}, branch i cs = some ms → Tracks e ms (evalCase e e.op.fn cs)
+  | .nil, _, h => by cases h
+  | .cons values a rest, _, h => by
+    rw [branch] at h
+    rw [evalCase, v.fn]
+    split at h
+    · rw [ite_eq_left (by assumption)]
+      exact action_ok v h
+    · rw [ite_eq_right (by assumption), ← v.fn]
+      exact branch_ok v h
+end
+
+def readPort (e : Env) (a : Rules.Expr) : RuleM (Option Exp) := do
+  return Exp.maxList (← Rules.eval e a)
+
+theorem ports_ok (v : Valid i e) {xs es ms} (h : ports i xs es = some ms) (hl : ms.length ≤ 1) :
+    ∃ ys, (es.mapM (readPort e)).run {} = .ok (ys,{}) ∧
+      ∀ t, List.Forall₂ (Sound e) (ms.filterMap fun x => if x.1 == t then some x.2 else none) (portTerms t xs ys) := by
+  induction xs generalizing es ms with
+  | nil =>
+    cases es <;> cases h
+    exact ⟨[], rfl, fun _ => .nil⟩
+  | cons x xs ih =>
+    cases es with
+    | nil => cases h
+    | cons a es =>
+      obtain ⟨as, ha, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨bs, hb, h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      simp only [List.length_append, List.length_map] at hl
+      obtain ⟨ys, hy, hr⟩ := ih hb (by omega)
+      obtain ⟨us, hu, hus⟩ := action_ok v ha
+      refine ⟨Exp.maxList us :: ys, ?_, fun t => ?_⟩
+      · simp only [List.mapM_cons, StateT.run_bind]
+        have hrp : (readPort e a).run {} = .ok (Exp.maxList us, {}) := by
+          unfold readPort
+          rw [StateT.run_bind, hu]
+          rfl
+        simp only [hrp, hy, ok_bind]
+        rfl
+      · rw [List.filterMap_append, portTerms]
+        refine both ?_ (hr t)
+        cases hus with
+        | nil => simp [Exp.maxList]
+        | cons hsnd hs =>
+          cases hs with
+          | nil => by_cases he : x = t <;> simp [he, Exp.maxList, hsnd]
+          | cons => simp at hl; omega
+
+end Transfer
+
+open Transfer
+
+theorem tieFields_ok {j : ℕ} {g : GOp} (hj : c.ops[j]? = some g) :
+    (fieldsOf c 0 ⟨j, "backward", [("channel","shared")]⟩).toOption.map (fun x => (x.1,x.2.1)) =
+      (tieFields c (varOf c) (produced c) g).map (g, ·) := by
+  unfold fieldsOf
+  rw [hj]
+  have hv : fieldVars "shared" = [] := by
+    unfold fieldVars String.splitOn
+    rw [ite_eq_right (by decide)]
+    iterate 6
+      rw [String.splitOnAux, ite_eq_right (by decide), ite_eq_right (by decide)]
+    rw [String.splitOnAux, ite_eq_left (by decide)]
+    rfl
+  have hd : hasDollar "shared" = false := by rw [hasDollar, String.contains_char_eq]; decide
+  simp only [Option.elim, bind, Except.bind, pure, Except.pure]
+  rcases hf : g.factor with _ | _ | v <;>
+    cases ha : c.assume.lookup "aa" <;> cases hs : varOf c "alpha" g.out <;>
+    simp [hs, ha, tieFields, hf, hv, hd, callKeys, noiseChannels, callFields, Except.toOption, List.append_assoc,
+      throw, throwThe, MonadExceptOf.throw] <;> rfl
+
+def ruleInfo (c : Cert) (g : GOp) (op : OpInfo) :=
+  Info.mk op.fn op.transpose (g.param.bind (varOf c "sigma")).isSome g.factor.isSome
+
+def envAt (c : Cert) (g : GOp) (op : OpInfo) (a : Assumptions) (G : Exp) : Env :=
+  { op, xs := op.inputSizes.map fun _ => Exp.one, g := some G, p := (ruleScales c g).1
+    ctx := { assumptions := a, factor := (ruleScales c g).2 } }
+
+theorem readsFrom_sound (hax : Exp.unknownKey c.axis = none) {j : ℕ} {g : GOp} {op : OpInfo}
+    (hj : c.ops[j]? = some g) (ho : opInfoAt c (varOf c) (produced c) g = some op) :
+    ∃ a : Assumptions, (∀ G, Valid (ruleInfo c g op) (envAt c g op a G)) ∧
+      (∀ k, (ruleScales c g).2 = some k → g.factor ≠ some none → ∀ y : ℕ → ℝ, Exp.lin y k = 0) ∧
+      ∀ G, ruleOutputs c j G = ((Rules.backward op (op.inputSizes.map fun _ => Exp.one) G
+        (ruleScales c g).1 (ruleScales c g).2 a).run {}).toOption.map Prod.fst := by
+  unfold opInfoAt at ho
+  obtain ⟨f, hf, ho⟩ := Option.bind_eq_some_iff.mp ho
+  obtain ⟨o, hop, ho⟩ := Option.bind_eq_some_iff.mp ho
+  obtain ⟨ctx, hctx, ho⟩ := Option.bind_eq_some_iff.mp ho
+  obtain ⟨_, hp, ho⟩ := Option.bind_eq_some_iff.mp ho
+  obtain ⟨_, hfac, ho⟩ := Option.bind_eq_some_iff.mp ho
+  cases ho
+  have hm := tieFields_ok hj
+  rw [hf, Option.map_some] at hm
+  obtain ⟨⟨g', f', own⟩, hfields, he⟩ := Option.map_eq_some_iff.mp hm
+  have hg : g' = g := (Prod.mk.inj he).1
+  have he' : f' = f := (Prod.mk.inj he).2
+  subst g' f'
+  refine ⟨c.withRanks (c.withStructures ctx.assumptions), ?_, ?_, ?_⟩
+  · intro G
+    have hpin : (op.paramFanIn.all (·.1 == c.axis) && op.paramFanOut.all (·.1 == c.axis)) = true := by
+      simpa [guard] using hp
+    obtain ⟨hin,hout⟩ := Bool.and_eq_true_iff.mp hpin
+    refine ⟨rfl, rfl, rfl, ?_, ?_, lin_axis hax (fun p h => beq_iff_eq.mp (List.all_eq_true.mp hin p h)),
+      lin_axis hax (fun p h => beq_iff_eq.mp (List.all_eq_true.mp hout p h))⟩
+    · cases h : g.param <;> simp [ruleInfo, envAt, ruleScales, h, Option.isSome_iff_exists]
+    · rcases h : g.factor with _ | _ | f
+      · simp [ruleInfo, h]
+      · cases hv : varOf c "alpha" g.out with
+        | none =>
+          have hv' := tieFields_ok hj
+          simp [hfields, tieFields, h, hv] at hv'
+        | some a => simp [envAt, ruleScales, h, hv]
+      · simp [envAt, ruleScales, h]
+  · intro k hk hn
+    rcases h : g.factor with _ | _ | f
+    · simp [ruleScales,h] at hk
+    · exact absurd h hn
+    · simp [ruleScales,h] at hk
+      subst k
+      apply lin_axis hax
+      simp [guard, h] at hfac
+      simpa using hfac
+  · intro G
+    simp [ruleOutputs, hfields, hop, hctx, bind, Option.bind, pure, Option.map]
+    split <;> rename_i hh <;> rw [hh]
+
+/-- A transfer has exactly one contributing input, even counting repeated slots.
+    Its value agrees with the actual backward call for every incoming exponent. -/
+theorem ruleGrad_linear (hax : Exp.unknownKey c.axis = none) {j : ℕ} {g : GOp} {t : String} {m : Move}
+    (hj : c.ops[j]? = some g) (ht : transfer c (varOf c) (produced c) g = some (t,m)) :
+    t ∈ g.ins ∧ Sole c j g t ∧ ∃ op a, opInfoAt c (varOf c) (produced c) g = some op ∧ (m = layer → (ruleInfo c g op).sigma = true ∧ (ruleInfo c g op).factor = true) ∧
+      (∀ k, (ruleScales c g).2 = some k → g.factor ≠ some none → ∀ y : ℕ → ℝ, Exp.lin y k = 0) ∧
+      ∀ G, ∃ E, contribution c j g t G = [E] ∧ Sound (envAt c g op a G) m E := by
+  unfold transfer at ht
+  obtain ⟨op, ho, ht⟩ := Option.bind_eq_some_iff.mp ht
+  obtain ⟨rs, hrs, ht⟩ := Option.bind_eq_some_iff.mp ht
+  split at ht
+  · rename_i es hes
+    obtain ⟨vs, hv, ht⟩ := Option.bind_eq_some_iff.mp ht
+    split at ht
+    · rename_i edge he
+      obtain ⟨_, hguard, h⟩ := Option.bind_eq_some_iff.mp ht
+      cases h
+      obtain ⟨a, ha, hf, heval⟩ := readsFrom_sound hax hj ho
+      have key (G : Exp) : ∃ E, Sound (envAt c g op a G) m E ∧
+          ∀ u, portTerms u g.ins ((ruleOutputs c j G).getD []) = if t = u then [E] else [] := by
+        obtain ⟨os, hos, hr⟩ := ports_ok (ha G) hv (by simp)
+        have hout : ruleOutputs c j G = some os := by
+          simp only [heval, Rules.backward, hrs, RuleSet.runBackward, hes]
+          change ((es.mapM (readPort (envAt c g op a G))).run {}).toOption.map Prod.fst = _
+          rw [hos]
+          rfl
+        have h := hr t
+        simp at h
+        generalize hts : portTerms t g.ins os = vals at h
+        cases h with
+        | cons hsound rest =>
+          cases rest
+          rename_i E
+          refine ⟨E, hsound, fun u => ?_⟩
+          rw [hout, Option.getD_some]
+          split_ifs with h
+          · rwa [← h]
+          · simpa [h] using hr u
+      have mem : t ∈ g.ins := by
+        obtain ⟨E, -, he⟩ := key Exp.one
+        have ht := he t
+        rw [ite_eq_left rfl] at ht
+        generalize (ruleOutputs c j Exp.one).getD [] = l at ht
+        generalize g.ins = xs at ht ⊢
+        induction xs generalizing l with
+        | nil => cases ht
+        | cons x xs ih =>
+          cases l with
+          | nil => cases ht
+          | cons a l =>
+            by_cases h : x = t
+            · simp [h]
+            · simp [portTerms, h] at ht
+              exact List.mem_cons_of_mem _ (ih l ht)
+      refine ⟨mem, ?_, op, a, ho, ?_, hf, fun G => ?_⟩
+      · rintro u _ ⟨G, hne⟩
+        obtain ⟨_, -, he⟩ := key G
+        by_contra h
+        simp [contribution, he, h] at hne
+      · intro hm
+        simp [guard, hm] at hguard
+        simpa [ruleInfo, Option.isSome_iff_ne_none] using hguard
+      · obtain ⟨E, hs, he⟩ := key G
+        exact ⟨E, by simp [contribution, mem, he], hs⟩
+    · cases ht
+  · cases ht
+
+theorem gaugeOf_idx {q : String} (hq : q ∈ p.params) :
+    gaugeOf c p (p.params.idxOf q) = (gaugeForm c q).getD [] := by
+  simp [gaugeOf, List.getElem?_idxOf hq]
+
+theorem layer_value {j : ℕ} {g : GOp} {q : String} {op : OpInfo}
+    (hc : compile c = .ok p) (hj : c.ops[j]? = some g) (hq : g.param = some q)
+    (hi : (ruleInfo c g op).sigma = true ∧ (ruleInfo c g op).factor = true)
+    (hf : ∀ k, (ruleScales c g).2 = some k → g.factor ≠ some none → ∀ y : ℕ → ℝ, Exp.lin y k = 0)
+    (ho : opInfoAt c (varOf c) (produced c) g = some op) (a : Assumptions) (G : Exp) (y : ℕ → ℝ) :
+    value (envAt c g op a G) layer y = evalR ((gaugeForm c q).getD []) y + Exp.lin y G := by
+  have sp : (c.ops.filterMap (·.param)).Nodup := by simpa [sharedParam] using (compile_spec hc).2.2.1
+  have hfind := find?_param sp (List.mem_of_getElem? hj) hq
+  simp [ruleInfo, hq, Option.isSome_iff_exists] at hi
+  obtain ⟨⟨s, hs⟩, f, hfac⟩ := hi
+  cases f with
+  | none =>
+    cases hal : varOf c "alpha" g.out with
+    | none => simp [opInfoAt, tieFields, hfac, hal] at ho
+    | some al =>
+      simp [value, envAt, layer, ruleScales, gaugeForm, gaugeFrom, hfind, hq, hs, hfac, hal, evalR, Exp.lin_var]
+      ring
+  | some e =>
+    have hv := hf e (by simp [ruleScales,hfac]) (by simp [hfac]) y
+    simp [value, envAt, layer, ruleScales, gaugeForm, gaugeFrom, hfind, hq, hs, hfac, hv, evalR, Exp.lin_var]
+    ring
+
+def Prog.matches (p : Prog) := matchesMove p.scale (fun q i => p.params.contains q && i == p.params.idxOf q)
+  (p.mats[·]?) (p.instrs[·]?)
+
+/-- A checked suffix on the unmasked rows. The first visible row must be
+    the scaled seed. Prior to that, passes carry the loss term alone. -/
+inductive Tie (c : Cert) (p : Prog) (ℓ : GOp) : String → Prop
+  | loss : p.rowOf ℓ.out true = none → Tie c p ℓ ℓ.out
+  | step {j : ℕ} {g : GOp} {t : String} {m : Move} : c.ops[j]? = some g → transfer c (varOf c) (produced c) g = some (t,m) →
+      p.matches g m (p.rowOf t true) (p.rowOf g.out true) = true →
+      Tie c p ℓ g.out → Tie c p ℓ t
+
 theorem tie_sound (hc : compile c = .ok p) {t : String} (ht : t ∈ p.tie c) :
-    Exp.unknownKey c.axis = none ∧ ∃ loss : GOp × ℕ, c.ops[loss.2]? = some loss.1 ∧
-      RuleGraph c loss.1 ∧ Tie c p loss t := by
-  unfold Prog.tie at ht
-  dsimp only at ht
+    Exp.unknownKey c.axis = none ∧ ∃ (j : ℕ) (ℓ : GOp), c.ops[j]? = some ℓ ∧ RuleGraph c ℓ ∧ Tie c p ℓ t := by
+  have hm : members (c.ops.map (·.out)) = produced c := by
+    funext u
+    apply Bool.eq_iff_iff.mpr
+    simp [produced, members_eq]
+  have hr : (fun t => (p.findRow t true).map Row.expr) = fun t => p.rowOf t true := by
+    funext u
+    rw [Prog.findRow_true, rowOf_true]
+  simp only [Prog.tie, hm, paramIndex_eq, List.getElem?_toArray, varIndex_eq, hr] at ht
   split at ht
   · cases ht
   rename_i hax
@@ -596,166 +848,125 @@ theorem tie_sound (hc : compile c = .ok p) {t : String} (ht : t ∈ p.tie c) :
       split <;> simp_all
   split at ht
   · cases ht
-  rename_i loss hl
-  have hm := List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some hl)
-  have hsome := List.find?_some hl
-  refine ⟨loss, hm, compiled_graph hc (List.mem_of_getElem? hm) hsome, ?_⟩
-  have hr : (fun t => (p.findRow t true).map Row.expr) = fun t => p.rowOf t true := by
-    funext u
-    rw [Prog.findRow_true, rowOf_true]
-  rw [hr] at ht
-  generalize he : c.ops.zipIdx = l at ht
-  replace he : ∀ x : GOp × ℕ, x ∈ l → c.ops[x.2]? = some x.1 := by
-    rw [← he]
-    exact fun _ hx => List.mem_zipIdx_iff_getElem?.mp hx
+  rename_i ℓ hl
+  obtain ⟨j,hj⟩ := List.mem_iff_getElem?.mp (List.mem_of_find?_eq_some hl)
+  refine ⟨j, ℓ, hj, compiled_graph hc (List.mem_of_find?_eq_some hl) (List.find?_some hl), ?_⟩
+  split at ht
+  · cases ht
+  rename_i hn
+  have h0 : p.rowOf ℓ.out true = none := by
+    rw [← congrFun hr ℓ.out]
+    simp [show p.findRow ℓ.out true = none by simpa using hn]
+  generalize he : c.ops = l at ht
+  replace he : ∀ g ∈ l, g ∈ c.ops := by rw [he]; simp
   induction l generalizing t with
-  | nil => cases ht
-  | cons op l ih =>
-    obtain ⟨g, j⟩ := op
-    have hj : c.ops[j]? = some g := he _ List.mem_cons_self
-    have prev {u : String} (hu : u ∈ l.foldr (p.tieStep c loss (fun t => p.rowOf t true)) []) :=
+  | nil =>
+    obtain rfl : t = ℓ.out := List.mem_singleton.mp ht
+    exact .loss h0
+  | cons g l ih =>
+    obtain ⟨n, hg⟩ := List.mem_iff_getElem?.mp (he _ List.mem_cons_self)
+    have prev {u : String}
+        (hu : u ∈ l.foldr (tieStep (transfer c (varOf c) (produced c)) p.matches (fun x => p.rowOf x true)) [ℓ.out]) :=
       ih hu (fun x hx => he x (List.mem_cons_of_mem _ hx))
-    rw [List.foldr_cons, Prog.tieStep] at ht
-    dsimp only at ht
+    rw [List.foldr_cons, tieStep] at ht
     split at ht
-    · rename_i u hin
+    · rename_i hhead
       split at ht
-      · rename_i hok
-        rcases List.mem_cons.mp ht with rfl | ht
-        · obtain ⟨hd, hread⟩ := Bool.and_eq_true_iff.mp hok
-          obtain ⟨d, hd, h⟩ := (Option.any_eq_true _ _).mp hd
-          generalize hs : l.foldr _ _ = ts at h
-          cases ts with
-          | nil => exact .seed hj hin hread hd h
-          | cons v vs =>
-            simp only [Bool.and_eq_true, beq_iff_eq] at h
-            obtain ⟨rfl, hdx⟩ := h
-            obtain ⟨dx, hx, hp⟩ := (Option.any_eq_true _ _).mp hdx
-            exact .step hj hin hread hd hx hp (prev (by rw [hs]; exact List.mem_cons_self))
+      · rename_i u m hu
+        split at ht
+        · rename_i hstep
+          rcases List.mem_cons.mp ht with rfl | ht
+          · exact .step hg hu hstep (prev (List.mem_of_mem_head? (by simpa only [Prog.matches, beq_iff_eq, Option.mem_def] using hhead)))
+          · exact prev ht
         · exact prev ht
       · exact prev ht
     · exact prev ht
 
-/-- All the local hypotheses used by the backward rule identities. -/
-theorem readsFrom_sound {j : ℕ} {g : GOp} (h : readsFrom c j g = true) :
-    readsAt c j = true ∧ (Protocol.str g.fields "kind" "" = "linear" →
-      ∃ q a v w, g.param = some q ∧ gauge c g q = .ok a ∧
-        Netsor.size c g "pin" = .ok v ∧ Netsor.size c g "pout" = .ok w) := by
-  simp only [readsFrom, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne] at h
-  refine ⟨h.1, fun hk => ?_⟩
-  obtain ⟨q, hq, hl⟩ := (Option.any_eq_true _ _).mp (h.2.resolve_left (not_not.mpr hk))
-  simp only [Bool.and_eq_true] at hl
-  obtain ⟨a, ha⟩ := isOk_ok hl.1.1
-  obtain ⟨v, hv⟩ := isOk_ok hl.1.2
-  obtain ⟨w, hw⟩ := isOk_ok hl.2
-  exact ⟨q, a, v, w, hq, ha, hv, hw⟩
+def atomsAt (p : Prog) (d : Option Expr) := (d.map (·.atoms p.gainAtoms)).getD []
 
-theorem gaugeOf_idx {q : String} (hq : q ∈ p.params) :
-    gaugeOf c p (p.params.idxOf q) = (gaugeForm c q).getD [] := by
-  simp [gaugeOf, List.getElem?_idxOf hq]
+theorem match_atoms (hc : compile c = .ok p) {j : ℕ} {g : GOp} {op : OpInfo} {a : Assumptions}
+    {d dx : Option Expr} {m : Move} (hj : c.ops[j]? = some g)
+    (ho : opInfoAt c (varOf c) (produced c) g = some op)
+    (hi : m = layer → (ruleInfo c g op).sigma = true ∧ (ruleInfo c g op).factor = true)
+    (hf : ∀ k, (ruleScales c g).2 = some k → g.factor ≠ some none → ∀ y : ℕ → ℝ, Exp.lin y k = 0)
+    (h : p.matches g m d dx = true) (hch : ∀ e, d = some e → Chain p e) :
+    (∀ e, dx = some e → Chain p e) ∧ ∀ G y,
+      Exp.lin y G = ((atomsAt p dx).map fun q => evalR (gaugeOf c p q) y).sum →
+      value (envAt c g op a G) m y = ((atomsAt p d).map fun q => evalR (gaugeOf c p q) y).sum := by
+  unfold Prog.matches matchesMove at h
+  split at h
+  · rename_i hm
+    subst m
+    rcases (Bool.or_eq_true _ _).mp h with h | h
+    · obtain rfl := of_decide_eq_true h
+      exact ⟨hch, fun G y hy => by simpa [envAt, value, pass] using hy⟩
+    split at h
+    · obtain rfl := of_decide_eq_true h
+      have h' := hch _ rfl
+      cases h' with
+      | vjp hv =>
+        refine ⟨fun e he => Option.some.inj he ▸ hv, fun G y hy => ?_⟩
+        simpa [envAt, value, pass, atomsAt, Expr.atoms] using hy
+    · cases h
+  · obtain ⟨hm,h⟩ := Bool.and_eq_true_iff.mp h
+    obtain rfl := of_decide_eq_true hm
+    obtain ⟨q,hq,hw⟩ := (Option.any_eq_true _ _).mp h
+    have hval := layer_value hc hj hq (hi rfl) hf ho a
+    split at hw
+    · simp only [Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq, decide_eq_true_eq] at hw
+      obtain ⟨⟨hp,he⟩,rfl⟩ := hw
+      refine ⟨by simp, fun G y hy => ?_⟩
+      rw [hval, hy]
+      simp [atomsAt, Expr.atoms, he, gaugeOf_idx hp]
+    · rename_i k e
+      obtain ⟨i,hi,hs⟩ := (Option.any_eq_true _ _).mp hw
+      simp only [Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq, decide_eq_true_eq] at hs
+      obtain ⟨⟨⟨-, hp, he⟩, -⟩, rfl⟩ := hs
+      have h' := hch _ rfl
+      cases h' with
+      | g hg hchain =>
+        dsimp only at hi
+        rw [hi] at hg
+        cases hg
+        refine ⟨fun e he => Option.some.inj he ▸ hchain, fun G y hy => ?_⟩
+        obtain ⟨i',hi',hbel,-⟩ := (Prog.wf_sound (compile_spec hc).1).instr _ (List.getElem?_eq_some_iff.mp hi).1
+        rw [hi] at hi'
+        cases hi'
+        rw [hval, hy]
+        simp only [atomsAt, Option.map_some, Option.getD_some]
+        rw [Expr.atoms, Prog.gainAtoms, hi, List.map_cons,
+          List.sum_cons, atoms_below _ hbel, he, gaugeOf_idx hp]
+    · cases hw
 
-theorem Tie.path {t : String} (h : Tie c p loss t) (hl : c.ops[loss.2]? = some loss.1) :
-    Down c t loss.1.out := by
-  induction h with
-  | seed hg hin _ _ hs =>
-    simp only [Prog.tieAt, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hs
-    have hd := Down.step .refl hg hin
-    rcases hs.1.1.1 with h | h
-    · rwa [h]
-    · exact .step hd hl h.1.1
-  | step hg hin _ _ _ _ _ ih => exact (Down.step .refl hg hin).trans ih
-
-/-- The readout gets one term with zero unknown part, through the loss bias if present. -/
-theorem RuleGraph.readout (C : RuleGraph c loss.1) (hl : c.ops[loss.2]? = some loss.1)
-    {j : ℕ} {g : GOp} (hg : c.ops[j]? = some g)
-    (h : loss.1.out = g.out ∨ (loss.1.ins = [g.out] ∧ Protocol.str loss.1.fields "kind" "" = "bias") ∧
-      readsAt c loss.2 = true) {k : ℕ} (hk : c.ops.length ≤ k + j) :
-    Down c g.out loss.1.out ∧ ∃ e, gradTerms c k g.out = [e] ∧ Exp.Canon e ∧ ∀ y : ℕ → ℝ, Exp.lin y e = 0 := by
-  have hj := (List.getElem?_eq_some_iff.mp hg).1
-  rcases h with h | ⟨⟨hi, hb⟩, hr⟩
-  · obtain ⟨k, rfl⟩ : ∃ n, k = n + 1 := ⟨k - 1, by omega⟩
-    rw [← h]
-    exact ⟨.refl, Exp.one, C.seed hl _, ⟨List.Pairwise.nil, by simp [Exp.one]⟩, Exp.lin_one⟩
-  have := C.order hg hl hi
-  have := (List.getElem?_eq_some_iff.mp hl).1
-  obtain ⟨k, rfl⟩ : ∃ n, k = n + 2 := ⟨k - 2, by omega⟩
-  refine ⟨.step .refl hl hi, Exp.one.add Exp.one, ?_, canon_add _ _, fun y => by simp [Exp.lin_add, Exp.lin_one]⟩
-  rw [C.extend hl hi .refl, C.seed hl, List.filterMap_cons, ruleGrad_pass hr hl (Or.inr hb)]
-  rfl
-
-/-- Each checked row's *full* expansion is a single canonical term whose
-    unknown part is the sum of its base constants' gauge forms. -/
+/-- A checked suffix gives the complete rule expansion: a single canonical term
+    with the unknowns of the original compiled row, not just one path's summand. -/
 theorem Tie.live (hc : compile c = .ok p) (hax : Exp.unknownKey c.axis = none)
-    (C : RuleGraph c loss.1) (hl : c.ops[loss.2]? = some loss.1) {t : String} (h : Tie c p loss t)
-    {k : ℕ} (hk : ∀ j g, c.ops[j]? = some g → g.ins = [t] → c.ops.length + 1 ≤ k + j)
-    {d : Expr} (hd : p.rowOf t true = some d) (hch : Chain p d) :
-    ∃ e, gradTerms c k t = [e] ∧ Exp.Canon e ∧
-      ∀ y : ℕ → ℝ, Exp.lin y e = ((d.atoms p.gainAtoms).map fun q => evalR (gaugeOf c p q) y).sum := by
-  obtain ⟨hwf, -, hsh, -⟩ := compile_spec hc
-  have sp : (c.ops.filterMap (·.param)).Nodup := by simpa [sharedParam] using hsh
-  induction h generalizing k d with
-  | @seed j g t d' hg hi hread hrow hs =>
-    obtain rfl := Option.some.inj (hrow.symm.trans hd)
-    simp only [Prog.tieAt, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hs
-    obtain ⟨⟨⟨hat, hkind⟩, hq⟩, rfl⟩ := hs
-    obtain ⟨hr, hmat⟩ := readsFrom_sound hread
-    obtain ⟨q, a, v, w, hpar, ha, hin, hout⟩ := hmat hkind
-    simp only [hpar, Option.any_some, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at hq
-    specialize hk j g hg hi
-    have hj := (List.getElem?_eq_some_iff.mp hg).1
-    obtain ⟨k, rfl⟩ : ∃ n, k = n + 1 := ⟨k - 1, by omega⟩
-    obtain ⟨hpath, G, hG, -, hGv⟩ := C.readout hl hg hat (k := k) (by omega)
-    obtain ⟨T, hT, hTc, hTv⟩ := ruleGrad_linear hax sp hr hg hkind hpar ha hin hout G
-    refine ⟨T, ?_, hTc, fun y => ?_⟩
-    · rw [C.extend hg hi hpath, hG, List.filterMap_cons, hT]
-      rfl
-    · rw [hTv, hGv, add_zero, hq.2]
-      simp [Expr.atoms, gaugeOf_idx hq.1]
-  | @step j g t d' dx hg hi hread hrow hdx hpass ht ih =>
-    obtain rfl := Option.some.inj (hrow.symm.trans hd)
-    specialize hk j g hg hi
-    have hj := (List.getElem?_eq_some_iff.mp hg).1
-    obtain ⟨k, rfl⟩ : ∃ n, k = n + 1 := ⟨k - 1, by omega⟩
-    specialize ih (k := k) (fun _ _ hz hin => by have := C.order hg hz hin; omega) hdx
-    rw [C.extend hg hi (ht.path hl)]
-    obtain ⟨hr, hmat⟩ := readsFrom_sound hread
-    simp only [Prog.passes, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hpass
-    rcases hpass with (⟨⟨hkind, hfn⟩, he⟩ | ⟨hkind, he⟩) | ⟨hkind, he⟩
-    · cases hch with
-      | vjp h =>
-        obtain rfl := of_decide_eq_true he
-        obtain ⟨G, hG, -, hGv⟩ := ih h
-        refine ⟨Exp.one.add G, ?_, canon_add _ _, fun y => ?_⟩
-        · rw [hG, List.filterMap_cons, ruleGrad_pass hr hg (Or.inl ⟨hkind, hfn⟩)]
-          rfl
-        · rw [Exp.lin_add, Exp.lin_one, zero_add, hGv]
-          rfl
-      | _ => cases he
-    · obtain rfl := of_decide_eq_true he
-      obtain ⟨G, hG, -, hGv⟩ := ih hch
-      refine ⟨Exp.one.add G, ?_, canon_add _ _, fun y => ?_⟩
-      · rw [hG, List.filterMap_cons, ruleGrad_pass hr hg (Or.inr hkind)]
-        rfl
-      · rw [Exp.lin_add, Exp.lin_one, zero_add, hGv]
-    · obtain ⟨q, a, v, w, hq, ha, hin, hout⟩ := hmat hkind
-      rw [hq] at he
-      cases hch with
-      | g hji hin' =>
-        simp only [Bool.and_eq_true, List.contains_iff_mem, decide_eq_true_eq] at he
-        obtain ⟨hpq, hj⟩ := he
-        rw [hj] at hji
-        cases hji
-        obtain ⟨G, hG, -, hGv⟩ := ih hin'
-        obtain ⟨T, hT, hTc, hTv⟩ := ruleGrad_linear hax sp hr hg hkind hq ha hin hout G
-        refine ⟨T, ?_, hTc, fun y => ?_⟩
-        · rw [hG, List.filterMap_cons, hT]
-          rfl
-        · obtain ⟨i, he, hbel, -⟩ := (Prog.wf_sound hwf).instr _ (List.getElem?_eq_some_iff.1 hj).1
-          rw [hj] at he
-          cases he
-          rw [hTv, hGv, Expr.atoms, Prog.gainAtoms, hj, List.map_cons, List.sum_cons, atoms_below _ hbel,
-            gaugeOf_idx hpq]
-      | _ => cases he
+    {j : ℕ} {ℓ : GOp} (C : RuleGraph c ℓ) (hl : c.ops[j]? = some ℓ) {t : String} (h : Tie c p ℓ t) :
+    Down c (Sole c) t ℓ.out ∧ ∀ k : ℕ, 0 < k →
+      (∀ j g, c.ops[j]? = some g → t ∈ g.ins → c.ops.length + 1 ≤ k + j) →
+      (∀ e, p.rowOf t true = some e → Chain p e) →
+      ∃ e, gradTerms c k t = [e] ∧ Exp.Canon e ∧
+        ∀ y : ℕ → ℝ, Exp.lin y e = ((atomsAt p (p.rowOf t true)).map fun q => evalR (gaugeOf c p q) y).sum := by
+  induction h with
+  | loss hn =>
+    refine ⟨.refl, ?_⟩
+    rintro (_|k) hk _ _
+    · omega
+    exact ⟨Exp.one, C.seed hl k, ⟨List.Pairwise.nil, by simp [Exp.one]⟩, by simp [hn, atomsAt, Exp.lin_one]⟩
+  | @step i g t m hg ht hw _ ih =>
+    obtain ⟨hin, hs, op, a, ho, hi, hf, he⟩ := ruleGrad_linear hax hg ht
+    refine ⟨(Down.step .refl hg hin hs).trans ih.1, ?_⟩
+    rintro (_|k) hk hk' hch
+    · omega
+    specialize hk' i g hg hin
+    have := (List.getElem?_eq_some_iff.mp hg).1
+    obtain ⟨hprev, hv⟩ := match_atoms (a := a) hc hg ho hi hf hw hch
+    obtain ⟨G, hG, hcan, hval⟩ := ih.2 k (by omega)
+      (fun _ _ hz hin => by have := C.order hg hz hin; omega) hprev
+    obtain ⟨E, hE, hrep, hcanon⟩ := he G
+    refine ⟨E, ?_, hcanon hcan, fun y => (hrep y).trans (hv G y (hval y))⟩
+    rw [C.extend hg hin hs ih.1, hG, List.flatMap_cons, hE]
+    rfl
 
 /-! ### The row tie -/
 
@@ -765,10 +976,11 @@ theorem bwdForm_eval {t : String} (hc : compile c = .ok p) (ht : t ∈ p.tie c) 
     (hrow : p.rows.find? (fun r => r.tensor == t && r.backward) = some row) (hch : Chain p row.expr) :
     ∃ f, bwdForm c t = some f ∧
       ∀ y, evalR f y = ((row.expr.atoms p.gainAtoms).map fun q => evalR (gaugeOf c p q) y).sum := by
-  obtain ⟨hax, loss, hl, C, h⟩ := tie_sound hc ht
+  obtain ⟨hax, j, ℓ, hl, C, h⟩ := tie_sound hc ht
   have hd : p.rowOf t true = some row.expr := by rw [rowOf_true, hrow]; rfl
-  obtain ⟨e, he, hec, hev⟩ := h.live hc hax C hl (k := c.ops.length + 1) (by intros; omega) hd hch
-  exact ⟨unknownForm e, by simp [bwdForm, he], fun y => by rw [evalR_canon hec, hev]⟩
+  obtain ⟨e, he, hec, hev⟩ := (h.live hc hax C hl).2 (c.ops.length + 1) (by omega)
+    (by intros; omega) (fun d h => Option.some.inj (hd.symm.trans h) ▸ hch)
+  exact ⟨unknownForm e, by simp [bwdForm, he], fun y => by rw [evalR_canon hec, hev, hd]; rfl⟩
 
 /-- **The row tie (O34).** A chain row's `bwdForm` moves between LP points exactly as its base constants' gauges.
     The loss seed is `Exp.one` at every point (`RuleGraph.seed`): the open order-one-logit gap. -/

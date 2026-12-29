@@ -1547,7 +1547,8 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   `limitOps_sound`, `limitOps_gauge` and `limitOps_modelAt` cover the marked forward row and its matrix slot.
   Invariant moments scale exactly; a fixed positive floor does not confer input homogeneity.
   `gradNode_route_sound` covers op-output cotangents; the report mask agrees with `routeGrad` (`routedGrad_eq`).
-  Only the matched single-input suffix to the loss needs the rule tie (`RuleGraph.extend`, `Tie.live`).
+  Only the matched suffix to the loss needs the rule tie (`RuleGraph.extend`, `Tie.live`).
+  The tie reads all generated backward ports and requires one contributing slot (`ruleGrad_linear`).
   Besides direct seeds, plain init rows allow VJPs at Gaussian sums without homogeneity (`Prog.Env.cot_cv`).
   Backward lifts and training still exclude feedback. Construction and replay
   preserve first-match lookup (`Draft.emit_eq`, `Intern.verify_eq`); shared folds, stage summaries and compact

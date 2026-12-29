@@ -34,8 +34,8 @@ needs_core = pytest.mark.skipif(not core.available(), reason="the verified core 
 
 
 @cache
-def _emitted():
-    derivation, (emitted,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
+def _emitted(optimizer=ADAM):
+    derivation, (emitted,) = certificate.emit(lambda: derive_for(M.mlp(), optimizer))
     return derivation, emitted
 
 
@@ -421,7 +421,7 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
 def test_a_covered_ops_non_lazy_row_needs_no_member_premise():
     """W_in (x is an input of exact scale 1) is covered: a listed non-lazy row is justified, none is refused for its
     member, and no read carries it, whether or not the derivation states it (the uncovered `ln` above needs it)."""
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))
+    _, e = _emitted()
     member = assumptions.non_lazy_tensor("W_in").name
     for drop in ((), (member,)):
         report = _members(e, certificate.DECIDED, drop=drop)
@@ -781,7 +781,7 @@ def _unstated(e, premises: set[str], op: str | None):
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
     forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    _, e = _emitted(SGD)
     report, = certificate.check([e])
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
     # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
@@ -963,7 +963,7 @@ def test_a_gaussian_gate_chain_needs_no_backward_independence_or_homogeneous_log
 @needs_core
 @pytest.mark.parametrize("suffix", [True, False])
 def test_a_residual_join_stops_the_rule_tie_but_preserves_the_suffix(suffix):
-    """The join passes a scaled seed to W_h, but no single-input rule chain ties it.
+    """The join passes a scaled seed to both inputs, not just W_h.
     A bias after the join reads only the readout rule."""
     g = Graph()
     n = g.dim("hidden", width=1)
@@ -973,14 +973,15 @@ def test_a_residual_join_stops_the_rule_tie_but_preserves_the_suffix(suffix):
     g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
     d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
-    assert d.scales["W_h"].mu.get("width") == -1
+    point = next(line.split()[1:] for line in e.text.splitlines() if line.startswith("point "))
+    assert d.scales["W_h"].mu.get("width") == Fraction(point[e.variables.index(Var("mu", "W_h"))])
     if not suffix:
         assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in report.reads[Var("mu", "W_h")][1]
         assert report.limit["gradient"] == ((), None, "no eligible init output cotangent is tied to its rules' form")
         return
     assert report.limit["gradient"] == (("shift",), None, "")
     target = Var("mu", "shift")
-    assert d.scales["shift"].mu.get("width") == 0
+    assert d.scales["shift"].mu.get("width") == Fraction(point[e.variables.index(target)])
     assert report.verdicts[target] == "certified"
     assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
     assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name not in report.reads[target][1]
@@ -992,7 +993,7 @@ def test_a_residual_join_stops_the_rule_tie_but_preserves_the_suffix(suffix):
 @needs_core
 def test_the_backward_route_names_its_bounds_rejection():
     """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    _, e = _emitted(SGD)
     report, = certificate.check([e])
     verdict = report.bounds[0].verdict
     assert verdict.startswith("uncertified: ")
@@ -1757,7 +1758,7 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
 def test_the_training_check_trains_the_readout_bias():
     """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and the readout bias (`Prog.rbias`, a program
     parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    _, emitted = _emitted(SGD)
     reply = core.ask("witness\n" + emitted.text).split("\n")
     assert "compiles true" in reply, reply
     assert all(line.endswith(" true") for line in reply if line), reply
@@ -1772,7 +1773,7 @@ def test_the_training_check_trains_the_readout_bias():
 def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
     """`compile` trains a readout bias only with one entry per logit, no factor, and the loss reading the bias alone
     (`lossLaw`: one loss input, so never two biases)."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    _, emitted = _emitted(SGD)
     lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
              for line in emitted.text.split("\n")]
     assert lines != emitted.text.split("\n")

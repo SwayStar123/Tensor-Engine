@@ -1,44 +1,137 @@
-/- The single-input rule chain from the loss. A failed edge cuts off only rows
-   further upstream; other readers have no rule term (Tie.live). -/
+/- A local backward-rule invariant: coefficients of the output gradient, the
+   parameter's init scale and the multiplier. Sizes along the axis contribute
+   no unknowns. Read only the active branches of the generated rules. -/
 import TensorEngine.Core.NetsorTermCompile
 
 namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Rules Cert
 
-/-- Op `j`'s backward call's fields (`fieldsOf`), op and context parse, and a linear op has a factor. -/
-def readsAt (c : Cert) (j : Nat) : Bool :=
-  match fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩ with
-  | .ok (g, f, _) => (Protocol.opInfo f).isOk && (Protocol.context f).isOk &&
-      (Protocol.str g.fields "kind" "" != "linear" || g.factor.isSome)
-  | .error _ => false
+namespace Transfer
 
-/-- The selected backward rule parses. For a matrix step, its gauge and sizes
-    must also be readable on this axis. -/
-def readsFrom (c : Cert) (j : Nat) (g : GOp) : Bool :=
-  readsAt c j && (Protocol.str g.fields "kind" "" != "linear" || g.param.any fun q =>
-    (gauge c g q).isOk && (size c g "pin").isOk && (size c g "pout").isOk)
+structure Move where
+  grad : Rat := 0
+  sigma : Rat := 0
+  factor : Rat := 0
+deriving DecidableEq
 
-/-- Reader `y`'s gradient row `d` into its input is its contribution from its output's row `dx`: an activation's VJP,
-    a bias's pass-through or a square layer's transposed instruction. -/
-def Prog.passes (p : Prog) (y : GOp) (d dx : Expr) : Bool :=
-  let kind := Protocol.str y.fields "kind" ""
-  kind == "act" && (Kernel.ofName (Protocol.str y.fields "fn" "")).isSome &&
-      (match d with | .vjp _ dy _ => decide (dy = dx) | _ => false) ||
-    kind == "bias" && decide (d = dx) ||
-    kind == "linear" && (match y.param, d with
-      | some q, .g j => p.params.contains q &&
-          decide (p.instrs[j]? = some (Instr.mk (p.mats.idxOf q) true (p.params.idxOf q) dx false))
-      | _, _ => false)
+def pass : Move := {grad := 1}
+def layer : Move := ⟨1,1,1⟩
 
-/-- The readout or its bias is the loss input. Verify the seed's scale in the
-    original program, before zero-start columns are masked. -/
-def Prog.tieAt (p : Prog) (c : Cert) (loss : GOp × Nat) (g : GOp) (d : Expr) : Bool :=
-  (loss.1.out == g.out || loss.1.ins == [g.out] &&
-    Protocol.str loss.1.fields "kind" "" == "bias" && readsAt c loss.2) &&
-  Protocol.str g.fields "kind" "" == "linear" &&
-  g.param.any (fun q => p.params.contains q && p.scale == p.params.idxOf q) &&
-  decide (d = .mul (.c p.scale) .seed)
+def Move.add (a : Move) (k : Rat) (b : Move) : Move :=
+  ⟨a.grad + k*b.grad, a.sigma + k*b.sigma, a.factor + k*b.factor⟩
+
+/-- Only fields required for choosing branches. A present scale means a
+    parameter with a sigma variable, never a grown part at init. -/
+structure Info where
+  fn : String
+  tr : Bool
+  sigma : Bool
+  factor : Bool
+
+def condition (i : Info) : Cond → Option Bool
+  | .flag .transpose => some i.tr
+  | .absent (.var .sigma) => if i.sigma then some false else none
+  | .absent (.var .grown) => if i.sigma then some true else none
+  | .not c => (!·) <$> condition i c
+  | .and c d => (condition i c).bind fun b => if b then condition i d else some false
+  | _ => none
+
+def atom (i : Info) : Rules.Expr → Option Move
+  | .var .grad => some pass
+  | .var .sigma => if i.sigma then some {sigma := 1} else none
+  | .var .factor => if i.factor then some {factor := 1} else none
+  | .var .paramFanIn | .var .paramFanOut => some {}
+  | .ite c a b => (condition i c).bind fun h => if h then atom i a else atom i b
+  | _ => none
+
+def arguments (i : Info) : Args → Option (List (String × Move))
+  | .nil => some []
+  | .cons n e rest => do return (n, ← atom i e) :: (← arguments i rest)
+
+def term (args : List (String × Move)) : Move → List (String × Rat) → Option Move
+  | m, [] => some m
+  | m, (n,k) :: l => do
+    let a ← args.lookup n
+    term args (m.add k a) l
+
+mutual
+def action (i : Info) : Rules.Expr → Option (List Move)
+  | .none => some []
+  | .var .grad => some [pass]
+  | .claim c args false => do
+    let [ts] := c.terms | none
+    return [← term (← arguments i args) {} ts]
+  | .cat a b => do return (← action i a) ++ (← action i b)
+  | .ite c a b => (condition i c).bind fun h => if h then action i a else action i b
+  | .case (.var .fn) cs => branch i cs
+  | _ => none
+
+def branch (i : Info) : Cases → Option (List Move)
+  | .nil => none
+  | .cons values e rest => if values.contains i.fn then action i e else branch i rest
+end
+
+/-- Resolve all ports together. Two live slots, even for one tensor, are
+    two contributions and cannot pass this check. -/
+def ports (i : Info) : List String → List Rules.Expr → Option (List (String × Move))
+  | [], [] => some []
+  | x :: xs, e :: es => do
+    let ms ← action i e
+    return (ms.map (x, ·)) ++ (← ports i xs es)
+  | _, _ => none
+
+end Transfer
+open Transfer
+
+/-- Only the field projection of the backward call is needed, not its attainment metadata. -/
+def tieFields (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
+    (g : GOp) : Option Protocol.Fields := do
+  let factor ← match g.factor with
+    | none => some "_"
+    | some (some e) => some e.toStr
+    | some none => (varAt "alpha" g.out).map fun i => s!"${i}:1"
+  let entries := (Protocol.str c.assume "aas" "-").splitOn "|"
+  let own := entries.findSome? fun e => match e.splitOn ">" with
+    | [n, v] => if n == Protocol.str g.fields "oname" then some v else none
+    | _ => none
+  let aa ← c.assume.lookup "aa"
+  return ("selects", if Lookup.selects makes g.ins g.encs then "1" else "0") ::
+    g.fields ++ c.assume.filter (·.1 != "aa") ++ [("channel","shared"), ("factor",factor), ("aa",own.getD aa)]
+
+def opInfoAt (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
+    (g : GOp) : Option OpInfo := do
+  let f ← tieFields c varAt makes g
+  let op ← (Protocol.opInfo f).toOption
+  let _ ← (Protocol.context f).toOption
+  guard (op.paramFanIn.all (·.1 == c.axis) && op.paramFanOut.all (·.1 == c.axis))
+  guard (g.factor.join.all fun e => e.all (·.1 == c.axis))
+  return op
+
+def transfer (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
+    (g : GOp) : Option (String × Move) := do
+  let op ← opInfoAt c varAt makes g
+  let rs ← Gen.backwardRules op.kind
+  let .inputs es := rs.backward | none
+  let i := Info.mk op.fn op.transpose (g.param.bind (varAt "sigma")).isSome g.factor.isSome
+  let [edge] ← ports i g.ins es | none
+  guard (decide (edge.2 ≠ layer) || i.sigma && i.factor)
+  return edge
+
+/-- Passes preserve the row or apply a VJP; a gauge increment must identify
+    the scaled seed or a transposed instruction on the same base constant. -/
+def matchesMove (sc : Nat) (owns : String → Nat → Bool) (mat : Nat → Option String)
+    (ins : Nat → Option Instr) (g : GOp) (m : Move) (d dx : Option Expr) : Bool :=
+  if m = pass then
+    decide (d = dx) || match d with
+      | some (.vjp _ dy _) => decide (some dy = dx)
+      | _ => false
+  else decide (m = layer) && g.param.any fun q =>
+    match d, dx with
+    | some d, none => owns q sc && decide (d = .mul (.c sc) .seed)
+    | some (.g j), some e => (ins j).any fun i =>
+      i.tr && !i.mom && owns q i.scale && mat i.mat == some q && decide (i.input = e)
+    | _, _ => false
 
 def Row.matches (name : String) (bw : Bool) (r : Row) : Bool := r.tensor == name && r.backward == bw
 
@@ -47,27 +140,33 @@ def Row.matches (name : String) (bw : Bool) (r : Row) : Bool := r.tensor == name
   let a := buckets Row.tensor n p.rows
   fun name bw => (a[bucket n name]?.getD []).find? (fun r => Row.matches name bw r)
 
-/-- Extend only at the frontier of the already checked suffix. Since compilation
-    orders producers before readers, a failed extension cannot be retried. -/
-def Prog.tieStep (p : Prog) (c : Cert) (loss : GOp × Nat) (row : String → Option Expr)
-    (op : GOp × Nat) (ts : List String) : List String :=
-  let (g, j) := op
-  match g.ins with
-  | [t] =>
-    let ok := (row t).any fun d =>
-      match ts with
-      | [] => p.tieAt c loss g d
-      | u :: _ => u == g.out && (row u).any (p.passes g d)
-    if ok && readsFrom c j g then t :: ts else ts
-  | _ => ts
+def varIndex (c : Cert) : Prepared (String → String → Option Nat) :=
+  let m := c.vars.size
+  let vars := buckets (fun v : (String × String) × Nat => v.1.2) m c.vars.toList.zipIdx
+  ⟨fun k t => ((vars[bucket m t]?.getD []).find? fun v => v.1.1 == k && v.1.2 == t).map Prod.snd⟩
+
+/-- Extend only at the frontier. A failed edge leaves the checked suffix intact. -/
+def tieStep (edge : GOp → Option (String × Move)) (check : GOp → Move → Option Expr → Option Expr → Bool)
+    (row : String → Option Expr) (g : GOp) (ts : List String) : List String :=
+  if ts.head? == some g.out then
+    match edge g with
+    | some (t,m) => if check g m (row t) (row g.out) then t :: ts else ts
+    | none => ts
+  else ts
 
 /-- All tensors reached by matched rules from the unique loss, in one reverse pass. -/
 def Prog.tie (p : Prog) (c : Cert) : List String :=
-  let ops := c.ops.zipIdx
   let rows := p.findRow
+  let vars := varIndex c
+  let makes := members (c.ops.map (·.out))
+  let owns := paramIndex p.params
+  let mats := p.mats.toArray
+  let ins := p.instrs.toArray
+  let check := matchesMove p.scale owns (mats[·]?) (ins[·]?)
   if c.axis.toList.head? == some '$' then [] else
-    match ops.find? (·.1.loss) with
+    match c.ops.find? (·.loss) with
     | none => []
-    | some loss => ops.foldr (p.tieStep c loss (fun t => (rows t true).map Row.expr)) []
+    | some loss => if (rows loss.out true).isSome then [] else
+      c.ops.foldr (tieStep (transfer c vars.read makes) check (fun t => (rows t true).map Row.expr)) [loss.out]
 
 end TensorEngine.Core.Netsor

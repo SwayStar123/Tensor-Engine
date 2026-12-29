@@ -225,6 +225,69 @@ theorem Prog.cotTable_eq (p : Prog) (j : Nat) : p.cotTable[j]?.getD false = p.bw
       rw [p.scan_eq _ _ hi, hp]
       rfl
 
+namespace CotScan
+
+def argument : Expr → Expr
+  | .vjp _ _ x => x
+  | _ => .seed
+
+def check (np : Nat) (prior : Nat → Bool) (e : Expr) (gaussian : Bool) :=
+  match e with
+  | .vjp _ d _ => d.cotBase np prior && gaussian
+  | _ => e.cotBase np prior
+
+theorem check_eq (np nv fw : Nat) (prior : Nat → Bool) (e : Expr) :
+    check np prior e ((argument e).gauss np nv fw) = e.cot np nv fw prior := by
+  cases e <;> rfl
+
+/-- Cache the Gaussian verdict on the argument, not on the VJP or its cotangent.
+    The coordinate bounds are fixed across all instructions and rows. -/
+def fold {α β : Type} (np nv fw : Nat) (get : α → Expr) (emit : β → α → Bool → β)
+    (items : List α) (a : β) (m : Dag.Cache (Expr.gauss np nv fw)) :
+    {v // v = items.foldl (fun b i => emit b i ((argument (get i)).gauss np nv fw)) a} :=
+  haveI : Subsingleton {v // v = items.foldl (fun b i => emit b i ((argument (get i)).gauss np nv fw)) a} :=
+    ⟨fun x y => Subtype.ext (x.property.trans y.property.symm)⟩
+  match items with
+  | [] => ⟨a, rfl⟩
+  | i :: is =>
+    let x := argument (get i)
+    Dag.memo x m (fun ans t =>
+      let next := fold np nv fw get emit is (emit a i ans.val) t
+      ⟨next.val, by simp only [next.property, ans.property, x, List.foldl_cons]⟩)
+      fun save => save ⟨x.gauss np nv fw, rfl⟩ m
+
+def emit (np fw : Nat) (a : Array Bool) (i : Instr) (gaussian : Bool) :=
+  a.push (decide (fw ≤ a.size ∧ i.scale < np ∧ i.mom = false) &&
+    check np (a[·]?.getD false) i.input gaussian)
+
+def annotate (np nv fw : Nat) (prior : Nat → Bool) (xs : List (Row × Support)) :=
+  (fold np nv fw (fun x => x.1.expr) (fun acc x g =>
+    (x.1, x.2 == .diffuse || check np prior x.1.expr g) :: acc) xs [] {}).val.reverse
+
+theorem annotate_eq (np nv fw : Nat) (prior : Nat → Bool) (xs : List (Row × Support)) :
+    annotate np nv fw prior xs = xs.map fun x => (x.1, x.2 == .diffuse || x.1.expr.cot np nv fw prior) := by
+  unfold annotate
+  generalize fold _ _ _ _ _ _ _ _ = ans
+  rw [ans.property]
+  simp only [check_eq]
+  rw [← List.foldl_map (f := fun x : Row × Support => (x.1, x.2 == .diffuse || x.1.expr.cot np nv fw prior))
+    (g := fun a b => b :: a)]
+  simp
+
+end CotScan
+
+def Prog.cotIndexed (p : Prog) :=
+  (CotScan.fold p.params.length p.vecs.length p.forward Instr.input
+    (CotScan.emit p.params.length p.forward) p.instrs #[] {}).val
+
+@[csimp] theorem Prog.cotTable_eq_indexed : Prog.cotTable = Prog.cotIndexed := by
+  funext p
+  unfold cotIndexed
+  generalize CotScan.fold _ _ _ _ _ _ _ _ = ans
+  rw [ans.property]
+  simp only [CotScan.emit, CotScan.check_eq]
+  rfl
+
 /-- A backward input's VJPs are relus at one forward atom (`Expr.homog`): each derivative is 0-homogeneous. -/
 def Expr.cotHom (fw : Nat) : Expr → Bool
   | .vjp .relu _ x => x.homog fw
@@ -428,14 +491,15 @@ def Prog.seedTable (p : Prog) (plain : Bool) : Prepared (GOp → Bool) × String
   let n := p.rows.length
   let step := Expr.supportStep (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse
   let rows := Expr.batch .unknown step Row.expr (fun r a => (r, a)) p.rows
-  let index := buckets (fun a => a.1.tensor) n rows
   let registered := members (p.mats ++ p.vecs)
-  let cot := if plain then p.cotTable else #[]
-  let np := p.params.length
-  let nv := p.vecs.length
+  let marks := if plain then
+      let cot := p.cotTable
+      CotScan.annotate p.params.length p.vecs.length p.forward (cot[·]?.getD false) rows
+    else rows.map fun x => (x.1, x.2 == .diffuse)
+  let index := buckets (fun a => a.1.tensor) n marks
   let marked := fun g : GOp => g.param.any registered &&
     ((index[bucket n g.out]?.getD []).find? (fun a => a.1.tensor == g.out && a.1.backward == true)).any
-      (fun a => a.2 == .diffuse || plain && a.1.expr.cot np nv p.forward (cot[·]?.getD false))
+      Prod.snd
   let why := if plain then "no registered cotangent has direct-seed or Gaussian gate support"
     else if rows.any (fun a => a.1.backward && a.2 == .diffuse) then
       "no op with a matrix or vector parameter has a certified direct-seed cotangent"
@@ -444,9 +508,10 @@ def Prog.seedTable (p : Prog) (plain : Bool) : Prepared (GOp → Bool) × String
 
 theorem Prog.seedTable_eq (p : Prog) : (p.atInit.seedTable p.plain).1.read = p.seedMarked := by
   funext g
-  simp only [seedMarked, seedTable, Row.matches, Expr.batch_eq_map, atInit, List.map_map, List.length_map,
+  cases hp : p.plain <;> simp only [hp, Bool.false_eq_true, ite_true, ite_false, CotScan.annotate_eq,
+    seedMarked, seedTable, Row.matches, Expr.batch_eq_map, atInit, List.map_map, List.length_map,
     findRow, buckets_get, Option.getD_some, List.find?_filter, List.find?_map, Function.comp_def, Expr.support]
-  cases p.rows.find? _ <;> cases p.plain <;> simp [Prog.cotTable_eq]
+  all_goals cases p.rows.find? _ <;> simp [Prog.cotTable_eq]
 
 /-- The extra premise for the bounded-logits lift: exact scaling of a moment-free
     chain, including its readout. The direct seed at init does not need this premise. -/
@@ -474,7 +539,7 @@ def Prog.forwardMarks (p : Prog) (slots : Array GaugeCheck) : Prepared (GOp → 
     | _ => false⟩
 
 /-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the
-    forward pass's end; backward, `bwdMarked`; gradient, a homogeneous chain or direct seed. -/
+    forward pass's end; backward, `bwdMarked`; gradient, a homogeneous chain, a Gaussian gate chain or a direct seed. -/
 def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
   | .forward =>
     let init := p.atInit
@@ -775,11 +840,9 @@ def gaugeForm (c : Cert) : String → Option Solver.Form :=
 /-- Bucket the two first-match searches once per certificate. -/
 def indexedGaugeTable (c : Cert) : Prepared (String → Option Solver.Form) :=
   ⟨let n := c.ops.length
-   let m := c.vars.size
    let ops := buckets (fun g : GOp => g.param.getD "") n c.ops
-   let vars := buckets (fun v : (String × String) × Nat => v.1.2) m c.vars.toList.zipIdx
    gaugeFrom (fun q => (ops[bucket n q]?.getD []).find? (·.param == some q))
-     fun k t => ((vars[bucket m t]?.getD []).find? fun v => v.1.1 == k && v.1.2 == t).map Prod.snd⟩
+     (varIndex c).read⟩
 
 @[macro_inline] def indexedGauge (c : Cert) : String → Option Solver.Form :=
   (indexedGaugeTable c).read
