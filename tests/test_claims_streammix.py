@@ -67,8 +67,8 @@ class _Ctx:
 def test_area_and_claim_names():
     assert AREA == "StreamMix"
     assert [c.name for c in CLAIMS] == [
-        "weighted_sum_coherent", "coherent_sum", "weighted_sum_orthogonal", "coefficient_gradient",
-        "weighted_sum_vjp", "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
+        "weighted_sum_coherent", "coherent_sum", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
+        "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
         "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound", "hyper_depth_sum_coherent"]
 
 
