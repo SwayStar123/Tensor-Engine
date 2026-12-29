@@ -499,45 +499,43 @@ STACK = dict(ratios=(2, 4, 8), base={"a": 32, "b": 32, "f": 32, "in": 32, "out":
              seq=1, seeds=8)
 
 
-@pytest.mark.torch_threads(1)
 def test_a_sizing_reading_the_steps_do_not_observe_leaves_the_row_one_sided_and_incomplete(monkeypatch):
-    """Adam first adds eps to |g₁|: an unsettled init reading leaves the row undetermined (03248ddbd).
-    At step two the training reading settles but eps still has no sizing reading: a lower bound with incomplete
-    coverage, so planting eps too small fires nothing. The zero writer blocks mid.up at init; later its gradient
-    is only bounded above."""
-    from tensor_engine.bounds import bounds
-    from tensor_engine.onset import onset
-    from tensor_engine.solve import executed_eps_readings
-    d, clean, data, executed = validate.measure(readout_into_stack(), ADAM, "depth", **STACK)
-    starts = onset(d.graph).update
-    live = {name for name, step in starts.items() if step == 1}
-    (late,) = starts.keys() - live
-    assert live and starts[late] == 2 and bounds(d, d, "depth", None)["param", late].side == "upper"
-    assert executed_eps_readings(d, ADAM, list(clean), executed.row_keyed) is None
-    first = _damped(validate.compare(d.graph, d, "depth", STACK["ratios"], data, clean, executed=executed))
-    _, _, unread = validate.gradient_reading(d, "training", first_pass=True)
-    assert {c.name for c in first} == live
-    assert unread and all(c.undetermined == unread for c in first)
+    """Past the unsettled first pass (03248ddbd), undersizing Adam's eps stays on the open side of its lower bound."""
+    counts = {k: STACK[k] for k in ("base", "base_depth", "batch", "seq")}
+    graph = validate.at_measurement(readout_into_stack(), **counts)
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    first = _damped(conformance(graph, ADAM, "depth", derivation=d, step=1, **STACK))
+    assert first and all(c.undetermined and "init, where its reading does not settle" in c.undetermined for c in first)
     assert validate.gate(first, ALLOWANCE) == ([], [str(c) for c in first])
 
+    def control():
+        checks = conformance(graph, ADAM, "depth", derivation=d, step=2, **STACK)
+        level = ERROR_RATE / n_tests(checks)
+        damped = _damped(checks)
+        failed, unresolved = validate.gate(damped, ALLOWANCE, level)
+        assert not failed
+        rows = {}
+        for row in damped:
+            assert row.name in graph.params and row.name not in rows and row.unmeasured is None
+            rows[row.name] = row
+        # The zero-initialized writer blocks mid.up at init, so its gradient is only bounded above.
+        (blocked,) = (c for c in damped if c.undetermined)
+        assert blocked.name == "mid.up" and blocked.undetermined.startswith(validate.UPPER_ONLY_EPS)
+        rows.pop(blocked.name)
+        assert str(blocked) in unresolved
+        for name in graph.params.keys() - {blocked.name}:
+            row = rows[name]
+            assert row.bound and row.bound.side == "lower" and row.ceiling is None
+            assert row.incomplete and row.undetermined is None
+        return rows, level
+
+    clean, _ = control()
     shift = Fraction(-1, 2)
     _planted(monkeypatch, Elementwise, Mono.of(depth=shift))
-    checks = conformance(d.graph, ADAM, "depth", derivation=d, step=2, **STACK)
-    level = ERROR_RATE / n_tests(checks)
-    damped = _damped(checks)
-    failed, unresolved = validate.gate(damped, ALLOWANCE, level)
-    assert len({c.name for c in damped}) == len(damped)
-    rows = {c.name: c for c in damped}
-    blocked = rows.pop(late)
-    assert blocked.undetermined and blocked.undetermined.startswith(validate.UPPER_ONLY_EPS)
-    assert not failed and str(blocked) in unresolved
-    assert rows.keys() == live
-    for name, row in rows.items():
-        assert row.unmeasured is None
-        assert row.engine == pytest.approx(engine_slope(clean[name].eps, "depth", STACK["ratios"]) + shift)
-        assert row.undetermined is None and row.bound and row.bound.side == "lower"
-        assert row.incomplete and row.ceiling is None
-    assert any(replace(row, bound=None).failure(ALLOWANCE, level) for row in rows.values())
+    planted, level = control()
+    for name, row in planted.items():
+        assert row.engine == pytest.approx(clean[name].engine + shift)
+    assert any(replace(row, bound=None).failure(ALLOWANCE, level) for row in planted.values())
 
 
 def test_a_training_scale_run_observes_only_the_steps_it_executes():
