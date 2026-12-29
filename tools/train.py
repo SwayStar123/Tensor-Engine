@@ -44,11 +44,9 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
 from pathlib import Path
 
 import premerge     # tools/premerge.py, beside this file in master's copy
@@ -103,46 +101,6 @@ def git(cwd: Path, *args: str) -> str:
 
 def say(n: int, text: str) -> None:
     print(f"train {n}: {text}", flush=True)
-
-
-def stop_session(process: subprocess.Popen) -> int:
-    """Stop any remaining workers before reaping the controller, while it still reserves the group id."""
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    return process.wait()
-
-
-def poll_session(process: subprocess.Popen) -> int | None:
-    if os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
-        return stop_session(process)
-    return None
-
-
-@contextmanager
-def session_pool(running: dict):
-    """Handle SIGINT only at safe points, never mid-launch or mid-cleanup."""
-    pending = False
-
-    def defer(signum, frame):
-        nonlocal pending
-        pending = True
-
-    def check():
-        if pending:
-            raise KeyboardInterrupt
-
-    previous = signal.signal(signal.SIGINT, defer)
-    try:
-        yield check
-    finally:
-        try:
-            for process in running.values():
-                stop_session(process)
-        finally:
-            signal.signal(signal.SIGINT, previous)
-    check()
 
 
 class Train:
@@ -415,16 +373,13 @@ class Train:
 
     # runs
 
-    @contextmanager
-    def pytest(self, tree: Path, args: list[str], log: Path, env: dict | None = None, *,
-               start_new_session: bool = False):
-        """Hand off the controller before closing its log, so a failed close cannot lose the session."""
+    def pytest(self, tree: Path, args: list[str], log: Path, env: dict | None = None) -> subprocess.Popen:
         with log.open("a", encoding="utf-8") as out:
-            yield subprocess.Popen(
+            return subprocess.Popen(
                 [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--dist", "loadfile",
                  "--continue-on-collection-errors", f"--basetemp={self.dir / ('basetemp-' + log.stem)}", *args],
                 cwd=tree, env=self.env(tree) | (env or {}), text=True, stdout=out,
-                stderr=subprocess.STDOUT, start_new_session=start_new_session)
+                stderr=subprocess.STDOUT)
 
     def summary(self, verdicts: Path, tree: Path) -> dict:
         """Master's reading of ``verdicts`` (the runner's copy of `tests/verdicts.py`, not the train's)."""
@@ -439,9 +394,9 @@ class Train:
                  cohorts: list[tuple[int, list[str]]] | None = None, *,
                  private_cache: bool = False) -> dict[str, dict | None]:
         """Run node ids (None: the generated checks) in whole (width, labels) cohorts, default one equal split.
-        No reservation: a deferred wide cohort waits while narrower ones backfill; an oversized cohort runs
-        alone. Multi-session runs split memory by width and set TE_BOX_WORKERS. Logs: logs/<tag>-<label>.{log,jsonl}.
-        Return each session's summary or None if unfinished."""
+        No reservation: a deferred wide cohort waits while narrower ones backfill. Multi-session runs split
+        memory by width and set TE_BOX_WORKERS. Logs: logs/<tag>-<label>.{log,jsonl}. Return each session's
+        summary or None if unfinished."""
         slots = self.state["workers"]
         if cohorts is None:
             cohorts = [(max(1, slots // len(runs)), list(runs))]
@@ -480,28 +435,24 @@ class Train:
 
         waiting = [[label for label in labels if label in jobs] for _, labels in cohorts]
         running, ended = {}, {}
-        with session_pool(running) as check:
-            while waiting or running:
-                check()
-                free = slots - sum(widths[label] for label in running)
-                deferred = []
-                for group in waiting:
-                    needed = sum(widths[label] for label in group)
-                    if running and needed > free:
-                        deferred.append(group)
-                        continue
-                    for label in group:
-                        with self.pytest(*jobs[label], start_new_session=True) as process:
-                            running[label] = process
-                        check()
-                    free -= needed
-                waiting = deferred
-                if running:
-                    time.sleep(0.2)
-                for label, process in list(running.items()):
-                    if (code := poll_session(process)) is not None:
-                        del running[label]
-                        ended[label] = code
+        while waiting or running:
+            free = slots - sum(widths[label] for label in running)
+            deferred = []
+            for group in waiting:
+                needed = sum(widths[label] for label in group)
+                if running and needed > free:
+                    deferred.append(group)
+                    continue
+                for label in group:
+                    running[label] = self.pytest(*jobs[label])
+                free -= needed
+            waiting = deferred
+            if running:
+                time.sleep(0.2)
+            for label, process in list(running.items()):
+                if (code := process.poll()) is not None:
+                    del running[label]
+                    ended[label] = code
         for label, code in ended.items():
             verdicts = self.logs / f"{tag}-{label}.jsonl"
             summary = self.summary(verdicts, runs[label][0]) if code in (0, 1, 5) and verdicts.exists() else None
@@ -569,9 +520,8 @@ class Train:
             resume = [f"--resume-from={self.verdicts}"] if self.verdicts.exists() else []
             log = self.logs / f"verify-{segment}.log"
             say(self.n, f"verifying (round {self.state.get('round', 1)}, segment {segment}, log {log})")
-            args = ["-n", str(self.state["workers"]), f"--verdicts={self.verdicts}", *resume, *self.selected()]
-            with self.pytest(self.tree, args, log) as process:
-                code = process.wait()
+            code = self.pytest(self.tree, ["-n", str(self.state["workers"]), f"--verdicts={self.verdicts}", *resume,
+                                           *self.selected()], log).wait()
             ended = code in (0, 1) or code == 5 and bool(resume)
             summary = self.summary(self.verdicts, self.tree) if self.verdicts.exists() else \
                 {"verdicts": 0, "missing": None}
@@ -1003,9 +953,9 @@ HEADER = """\
 
 def plan(sides: dict[str, tuple[list[str], list[str]]], rows: dict, workers: int) -> list[tuple[int, dict, list[str]]]:
     """Group (branch files, master files) into cohorts, heaviest side first: at most workers - 1 branches per
-    mirror. Width is ceil(heaviest member's weight × workers / total), capped by workers // members and the
-    largest member's unit count, but at least one (on one slot a pair runs alone). A file without rows weighs
-    the median file and imposes no unit cap."""
+    mirror (one on a single worker). Width is ceil(heaviest member's weight × workers / total), capped by
+    workers // members and the largest member's unit count. A file without rows weighs the median file and
+    imposes no unit cap."""
     files = {}
     for unit, (seconds, _) in rows.items():
         path = premerge.schedule.file_of(unit)
