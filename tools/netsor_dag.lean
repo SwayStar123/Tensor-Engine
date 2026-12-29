@@ -80,14 +80,19 @@ private def finiteChain (m : Nat) : Except String Bool := do
   let maps := String.intercalate " " ((List.range m).map fun i => s!"co 1 0 tanh 1 {i}")
   let vals := String.intercalate " " (List.replicate (m+1) "_")
   let vt := s!"term 1 {band} 0 {m+1} in 0 1 0 {maps} {m} 1 1 k 0 1 k 0 {m+1} {vals}"
-  let c ← Cert.parse (String.intercalate "\n" [
+  let text := String.intercalate "\n" [
     "axis width", "point 0 -1 0 -1", "var 0 sigma a", "var 1 sigma b", "var 2 sigma d", "var 3 sigma e",
     projection 0 "x" "a" "f 0 1 d x" row "1;width:1" "enc=one_hot",
     projection 1 "a" "b" row band "width:1;1" "",
     s!"op 2 in=b out=c vd=1 vt={Protocol.pctEncode vt}",
     projection 3 "c" "d" band row "1;width:1" "",
-    projection 4 "d" "e" row "f 0 1 d y" "width:1;1" "loss=1 lossLaw=value lossDim=1 pin=width:1 pout=1"])
+    projection 4 "d" "e" row "f 0 1 d y" "width:1;1" "loss=1 lossLaw=value lossDim=1 pin=width:1 pout=1"]
+  let c ← Cert.parse text
+  -- The second direction has no projection on any supplied op count.
+  let mixed ← Cert.parse ((text.replace "width:1" "ray:1").replace "axis width" "axis ray seq:1,width:1")
   let p ← compile c
-  pure (p.forward == 2 && p.instrs.length == 4 && p.instrs.all Instr.mom && (p.rowOf "a" true).isSome)
+  let .error why := compile mixed | return false
+  pure (fixedCounts mixed && why.startsWith "finite moments require a single width" &&
+    p.forward == 2 && p.instrs.length == 4 && p.instrs.all Instr.mom && (p.rowOf "a" true).isSome)
 
 #guard (finiteChain 128).toOption == some true

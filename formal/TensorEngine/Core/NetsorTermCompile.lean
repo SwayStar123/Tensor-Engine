@@ -802,7 +802,8 @@ def Fwd.hasBand (f : Fwd) : Bool :=
 def passes (c : Cert) (D : String) : m (Fwd × Wires) := do
   let plan := (axes c D).read
   let f ← c.ops.zipIdx.foldlM (fwdWith E c plan) {}
-  if f.hasBand && !fixedCounts c then
+  -- Projection onto a ray can hide a second growing axis from every count field.
+  if f.hasBand && !(decide (c.weights = [(c.axis, 1)]) && fixedCounts c) then
     throw "finite moments require a single width with fixed position, depth and group counts"
   let some (r, o, _, _) := f.readout | throw "no readout"
   if !(c.ops.filter (·.loss)).all fun l => l.out == o || l.ins == [o] then

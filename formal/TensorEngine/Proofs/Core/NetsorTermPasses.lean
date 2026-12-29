@@ -1468,7 +1468,7 @@ theorem addsLeaf_eval {t : Valued} {ax : Nat → Option Ax} (h : Valued.addsLeaf
 
 theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : Wires}
     (h : passes (Entries.lookup p) c D = .ok (f, BW)) :
-    (f.hasBand = true → fixedCounts c = true) ∧
+    (f.hasBand = true → c.weights = [(c.axis, 1)] ∧ fixedCounts c = true) ∧
     (f.fw.map Prod.fst).Nodup ∧ (BW.map Prod.fst).Nodup ∧ scalarPorts f.fw = true ∧ scalarPorts BW = true ∧
     c.ops.zipIdx.foldlM (fwdOp (Entries.lookup p) c D) {} = .ok f ∧ ∃ r o kk e, f.readout = some (r, o, kk, e) ∧
       (∀ g ∈ c.ops, g.loss = true → g.out = o ∨ g.ins = [o]) ∧
@@ -1499,11 +1499,11 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : Wires}
   · exact Or.inl ho
   · exact Or.inr (by simpa using hl g ⟨hg, hlg⟩ ho)
 
-/-- Every checked pass with finite intermediate moments has constant position,
-    depth and group counts on the supplied solve, including on mixed rays. -/
+/-- Finite intermediate moments require a single scaling axis as well as
+    constant position, depth and group counts. Projected counts alone do not rule out a mixed ray. -/
 theorem compile_band_counts {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     ∃ D f bw, widthDim c = some D ∧ passes (Entries.lookup p) c D = .ok (f, bw) ∧
-      (f.hasBand = true → fixedCounts c = true) := by
+      (f.hasBand = true → c.weights = [(c.axis, 1)] ∧ fixedCounts c = true) := by
   obtain ⟨_, _, _, _, _, _, D, f, bw, hD, hp, _⟩ := compile_spec hc
   exact ⟨D, f, bw, hD, hp, (passes_ok hp).1⟩
 
