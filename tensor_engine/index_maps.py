@@ -1004,11 +1004,12 @@ def _floors(graph: Graph, spans: dict) -> dict:
         (_Count(t.name), frozenset({_Count(t.name)})) if spans[t] is None else (_Bound(spans[t]), frozenset())), least)
 
 
-def reads(graph: Graph, cut=frozenset()) -> tuple[dict[Tensor, Reads], dict]:
+def reads(graph: Graph, cut=frozenset(), *, grid=False) -> tuple[dict[Tensor, Reads], dict]:
     """(per tensor, what the loss reads of it; per edge (id(op), input index), what it reads), through no ``cut``
     edge: ``may``, features and blocks at every length (floor 1), ``must``, ``missing`` and ``some`` at every length
-    from `certified_from`'s on."""
-    possible, certain = _reads_at(graph, cut, 1), _eventually(graph, cut)[0]
+    from `certified_from`'s on. Only the gradient sweep may request ``grid``: its conditional
+    reading requires the additional adjoint premise at every `grid_edges` site (`solve._grid_sums`)."""
+    possible, certain = _reads_at(graph, cut, 1, grid), _eventually(graph, cut, grid)[0]
     return tuple({key: _combined(read, certain[i][key]) for key, read in found.items()}
                  for i, found in enumerate(possible))
 
@@ -1030,14 +1031,14 @@ def certified_from(graph: Graph, cut=frozenset()) -> int:
     return max((start for _, start in _eventually(graph, cut)[1]), default=1)
 
 
-def uncertified_builds(graph: Graph, cut=frozenset()) -> tuple:
+def uncertified_builds(graph: Graph, cut=frozenset(), *, grid=False) -> tuple:
     """(count leaf, its least traced size or None where not recorded, threshold) for each free count a threshold of
     the certain reads reads (`certified_from`) that some traced build (`Graph.least_built`) may hold below it; none for
     a graph with no traced build."""
     found = {}
     if not graph.least_built:
         return ()
-    for leaves, start in _eventually(graph, cut)[1]:
+    for leaves, start in _eventually(graph, cut, grid)[1]:
         for leaf in leaves:
             key = leaf.name if isinstance(leaf, Dim) else f"positions of {leaf.tensor}" if isinstance(leaf, _Count) \
                 else leaf
@@ -1049,10 +1050,10 @@ def uncertified_builds(graph: Graph, cut=frozenset()) -> tuple:
 
 def grid_edges(graph: Graph, cut) -> frozenset:
     """Fixed-grid promotions in the actual eventual pull (before the final may/must combination)."""
-    return _eventually(graph, cut)[2]
+    return _eventually(graph, cut, True)[2]
 
 
-def _eventually(graph: Graph, cut) -> tuple[tuple[dict, dict], tuple, frozenset]:
+def _eventually(graph: Graph, cut, grid=False) -> tuple[tuple[dict, dict], tuple, frozenset]:
     """(`reads` at every large enough length, the threshold pairs and fixed-grid edges recorded): each
     transfer holds from its own threshold on, so all of them from the largest."""
     from .rule_memo import once, suspended
@@ -1060,18 +1061,19 @@ def _eventually(graph: Graph, cut) -> tuple[tuple[dict, dict], tuple, frozenset]
     def compute():
         spans, thresholds, promoted = _spans(graph), [], set()
         with suspended():       # every transfer runs, none replayed from a memo
-            found = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, thresholds, promoted=promoted)
+            found = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, thresholds,
+                              promoted=promoted if grid else None)
         return found, tuple(dict.fromkeys(thresholds)), frozenset(promoted)
-    return once(("eventual index reads", graph, cut), graph, compute)
+    return once(("eventual index reads", graph, cut, grid), graph, compute)
 
 
-def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:
+def _reads_at(graph: Graph, cut, floor: int, grid=False) -> tuple[dict, dict]:
     """`reads` with each free count at least ``floor``: sound at every such length (its blocks `reads` keeps)."""
     spans = _spans(graph)
-    return _backward(graph, cut, spans, _floors(graph, spans), floor, [])
+    return _backward(graph, cut, spans, _floors(graph, spans), floor, [], promoted=set() if grid else None)
 
 
-def token_reads(graph: Graph, cut, edges: dict) -> frozenset:
+def token_reads(graph: Graph, cut, edges: dict, *, grid=False) -> frozenset:
     """Edges whose placement is lost without the visible-token variation premise."""
     from .graph import ONE_HOT
     from .primitives import of
@@ -1080,7 +1082,8 @@ def token_reads(graph: Graph, cut, edges: dict) -> frozenset:
     if not any(of(op).index_map(op).mask is not None for op in graph.ops):
         return frozenset()
     spans = _spans(graph)
-    _, without = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, [], varied=False)
+    _, without = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, [], varied=False,
+                           promoted=set() if grid else None)
     return frozenset(k for k, r in edges.items() if r.some and not without[k].some)
 
 
@@ -1110,52 +1113,18 @@ def _pull_seed(op: Op, slot: int, dense: bool, cut: bool) -> bool:
     return wire is not None and ask(f"{wire} {slot} {int(dense)} {int(cut)}") == "1"
 
 
-def _divided(decl: IndexMap) -> bool:
-    """The fixed-grid premise is not offered across explicit position parts, selections or row weights.
-    This is a refusal, not a noncancellation test: even an unpartitioned sum needs its own premise."""
-    return (any(m.kind in {"part", "pick", "slice", "table"} or m.keys == "part" for m in decl.inputs)
-            or decl.rows != 1 and all(m.kind == m.keys == "identity" for m in decl.inputs))
-
-
-def _whole_key(m: Map, i: int, consumed: tuple) -> bool:
-    """A complete key contraction on this edge (not a selection, nor a preserved key)."""
-    return m.keys == "all" and i in consumed
-
-
-def _split_grids(graph, declarations):
-    """Where not to offer the fixed-grid premise. Preserve divisions across unknown
-    movements. A joined feature may become a position, unless consumed as a whole
-    feature by a matrix. A contracted key is not a pointwise use of the key grid.
-    The actual adjoint, including any such contraction, remains a stated assumption."""
-    from .primitives import of
-    divided, fragments = set(), set()
-    for op in graph.ops:
-        decl = declarations[op.output]
-        if _divided(decl):
-            divided.add(op.output)
-        consumed = of(op).key_consumed(op) if any(m.keys == "all" for m in decl.inputs) else ()
-        for i, (t, m) in enumerate(zip(op.inputs, decl.inputs)):
-            if _whole_key(m, i, consumed):
-                continue
-            if t in divided:
-                divided.add(op.output)
-            if any(relation[0] == "place" for relation in m.features):
-                fragments.add(op.output)
-            if t in fragments:
-                if m.moves or not m.keeps:
-                    divided.add(op.output)
-                elif not (t.dims and set(t.dims) <= set(m.whole) and of(op).applies_matrix(op)):
-                    fragments.add(op.output)
-    return divided | fragments
-
-
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True,
               promoted=None) -> tuple[dict, dict]:
     from .primitives import of
     from .primitives.base import term_for
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
-    divided = _split_grids(graph, declarations) if core.available() else set()
-    split_uses = set()
+    # A declared cotangent law is not a free seed. Never assume a different law
+    # for any input that contributes to that loss, even alongside other losses.
+    declared = {t for t in graph.loss_inputs if graph.objectives[t].law is not None}
+    if promoted is not None and declared:
+        for op in reversed(graph.ops):
+            if op.output in declared:
+                declared.update(op.inputs)
     track = core.available() and any(d.mask is not None for d in declarations.values())
     if track:
         rows, uses = _flows(graph, declarations, spans, varied)
@@ -1196,8 +1165,6 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
                     managed.add(i)
                 if key:
                     unlocated.add(x)
-        if not out.unread and (y in split_uses or y in divided):
-            split_uses.update(t for i, t in enumerate(op.inputs) if (id(op), i) not in cut and not maps[i].detached)
         for i, x in enumerate(op.inputs):
             if _pull_seed(op, i, y in dense, (id(op), i) in cut):
                 dense.add(x)
@@ -1205,11 +1172,10 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
                 thresholds.extend(recorded)
                 if present.some:
                     return [seed(x)]
-        if (not out.unread and y not in split_uses and y not in divided and core.available()
+        if (promoted is not None and y not in declared and not out.unread and core.available()
                 and any(m.positions == "top" for m in maps)):
             placed = _grid_reads(op, term_for(of(op), op), maps, at, thresholds)
-            if promoted is not None:
-                promoted.update((id(op), i) for i, (m, p) in enumerate(zip(maps, placed)) if m != p)
+            promoted.update((id(op), i) for i, (m, p) in enumerate(zip(maps, placed)) if m != p)
             maps = placed
         found, recorded = _pull(op, out, spans, floors, at, maps, managed)
         thresholds.extend(recorded)
@@ -1220,4 +1186,5 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
     dense = set(graph.loss_inputs) if core.available() and not track else set()
     seeds = {t: seed(t) for t in graph.loss_inputs}
     name = "eventually" if at is EVENTUALLY else f"from {at}"
-    return dataflow.backward(graph, f"index reads {name} varied={varied}", seeds, pull, join, NONE, cut)
+    key = f"index reads {name} varied={varied} grid={promoted is not None}"
+    return dataflow.backward(graph, key, seeds, pull, join, NONE, cut)

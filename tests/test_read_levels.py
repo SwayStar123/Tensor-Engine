@@ -623,7 +623,7 @@ def test_a_growing_broadcast_does_not_size_eps_from_one_summand():
                 y.layout = ("batch", 2, h)
             a = g.linear(x, h, "W")
             z = g.add(y, a, "z") if reverse else g.add(a, y, "z")
-            g.loss(z, Objective("value", "sum", "mean", "mean"))
+            g.loss(z, Objective(None, "sum", "mean", "mean"))
             r = derive(g, optimizer=ADAM).params["W"]
             if growing:
                 assert r.unproven and r.eps_gradient is None
@@ -691,7 +691,7 @@ def test_a_zero_extent_anywhere_in_the_grid_withholds_a_broadcast_read():
             (out,), _ = model(None, inputs=inputs)
             grad, = torch.autograd.grad(out.sum(), inputs["x"])
             assert not out.numel() and not grad.any()
-            assert not position_reads(g)[0][a].some
+            assert not position_reads(g)[0][a].some and not solve._sweep_reads(g)[0][a].some
 
 
 def test_fixed_grid_sums_are_conditional_and_local_to_their_loss():
@@ -699,7 +699,8 @@ def test_fixed_grid_sums_are_conditional_and_local_to_their_loss():
     from tensor_engine import ADAM, SGD, Graph, Mono, derive
     from tensor_engine.objectives import Objective
 
-    for form, sign in (("table", -1), ("table", 1), ("slice", -1), ("slice", 1), ("plain", 1), ("independent", 1)):
+    for form, sign in (("table", -1), ("table", 1), ("slice", -1), ("slice", 1),
+                       ("declared", 1), ("plain", 1), ("independent", 1)):
         g = Graph()
         f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
         x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
@@ -713,7 +714,8 @@ def test_fixed_grid_sums_are_conditional_and_local_to_their_loss():
             u, v = [g.slice(z, (n,), k, position_index=(1, slice(i, i + 1))) for i, k in enumerate(("u", "v"))]
             z = g.add(u, g.scale(v, Mono(), "other", base_factor=sign), "sum")
         objective = Objective("value", "sum", "mean", "mean")
-        g.loss(z, objective)
+        free = form in ("plain", "independent")
+        g.loss(z, Objective(None, "sum", "mean", "mean") if free else objective)
         if form == "independent":
             w = g.input("independent", n, encoding="dense")
             w.layout = ("batch", 1, n)
@@ -722,12 +724,15 @@ def test_fixed_grid_sums_are_conditional_and_local_to_their_loss():
         outputs, _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
         grad, = torch.autograd.grad(sum(y.sum() for y in outputs), model.params[model.key("W", 0)])
         assert torch.equal(grad, torch.full_like(grad, 1 + sign))
+        assert position_reads(g)[0][a].unknown
+        assert solve._sweep_reads(g)[0][a].some == free
         for optimizer in (ADAM, SGD):
             d = derive(g, optimizer=optimizer)
             r = d.params["W"]
-            if form == "slice" or (form == "table" and sign < 0):
-                # The constant table has only one distinct row. Separate slices have no such witness.
+            if not free:
+                # The explicit value cotangent is not a free seed, even for the reinforcing signs.
                 assert r.unproven and r.eps_gradient is None
+                assert not any(s.name == "fixed-grid adjoint noncancellation" for s in d.stated)
             else:
                 assert not r.unproven and r.grad == Mono()
                 if optimizer == ADAM:
@@ -739,7 +744,9 @@ def test_fixed_grid_sums_are_conditional_and_local_to_their_loss():
 def test_a_full_loss_seed_does_not_hide_the_other_loss_partition():
     from tensor_engine import Graph, Mono, Objective
 
-    for view in ("none", "reshape", "permute"):
+    from itertools import product
+
+    for view, gather in product(("none", "reshape", "permute"), (False, True)):
         g = Graph()
         f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
         x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
@@ -750,30 +757,31 @@ def test_a_full_loss_seed_does_not_hide_the_other_loss_partition():
             z = g.reshape(z, (n,), "view", order=(0, 1, 2) if view == "permute" else None)
         obj = Objective("value", "sum", "mean", "mean")
         g.loss(z, obj)
-        u, v = [g.slice(z, (n,), k, position_index=(1, slice(i, i + 1))) for i, k in enumerate(("u", "v"))]
+        u, v = [g.slice(z, (n,), k, position_index=(1, [i] if gather else slice(i, i + 1)))
+                for i, k in enumerate(("u", "v"))]
         g.loss(g.add(u, g.scale(v, Mono(), "other", base_factor=-2), "sum"), obj)
         model, inputs = liveness.executed(g, {"n": 5, "f": 3}, seq=2, batch=1)
         outputs, _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
         grad, = torch.autograd.grad(sum(y.sum(-1).mean() for y in outputs), model.params[model.key("W", 0)])
-        assert not grad.any() and position_reads(g)[0][a].unknown
+        assert not grad.any() and position_reads(g)[0][a].unknown and solve._sweep_reads(g)[0][a].unknown
 
 
-def test_key_contraction_follows_the_consumed_axis_in_both_orders():
-    from tensor_engine import Graph
-    from tensor_engine.defn import term, reads, run
-    from tensor_engine.graph import Tensor, Op
+def test_a_contracted_key_does_not_remove_opposing_queries():
+    """Two opposite queries survive consumption of every key, so their sum cannot support W."""
+    from tensor_engine import Graph, Mono, Objective
 
-    f = Graph().dim("f", base_size=3)
-    w, v = Tensor("w", (), layout=("batch", 2, 3)), Tensor("v", (f,), layout=("batch", 3, f))
-    q, k, l = term.Label("q", term.POSITION, extent=2), term.Label("k", term.KEY, extent=3), term.feature(f)
-    for reverse in (False, True):
-        xs = (v, w) if reverse else (w, v)
-        operands = (term.Input((term.B, q, k), int(reverse)), term.Input((term.B, k, l), int(not reverse)))
-        op = Op("probe", xs, Tensor("out", (f,), layout=("batch", 2, f)))
-        d = term.Defn(term.ein((term.B, q, l), *(reversed(operands) if reverse else operands)))
-        r = reads.reads(op, d)
-        assert [x for i, x in enumerate(xs) if index_maps._whole_key(r.index_map.inputs[i], i, r.key_consumed)] == [w]
-        data = {w: torch.ones(1, 2, 3, requires_grad=True), v: torch.ones(1, 3, 3)}
-        out = run.interpret(d, op, [data[t] for t in xs], None, None)
-        grad, = torch.autograd.grad(out[0, 0, 0], data[w])
-        assert grad.tolist() == [[[1., 1., 1.], [0., 0., 0.]]]
+    g = Graph()
+    f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
+    x, y, k = (g.input(t, f, encoding="dense") for t in ("x", "y", "k"))
+    v = g.input("v", n, encoding="dense")
+    x.layout, y.layout = ("batch", 1, f), ("batch", 2, f)
+    k.layout, v.layout = ("batch", 3, f), ("batch", 3, n)
+    a = g.linear(x, n, "W")
+    q = g.concat([y, g.scale(y, Mono(), "opp", base_factor=-1)], (f,), "joined", along="positions", physical_axis=1)
+    gate = g.attend(g.contract(q, k, f, "weights"), v, "gate")
+    gate.layout = ("batch", 4, n)
+    g.loss(g.mul(gate, a, "z"), Objective("value", "sum", "mean", "mean"))
+    model, inputs = liveness.executed(g, {"n": 5, "f": 3}, seq=2, batch=1)
+    (out,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
+    grad, = torch.autograd.grad(out.sum(), model.params[model.key("W", 0)])
+    assert not grad.any() and position_reads(g)[0][a].unknown and solve._sweep_reads(g)[0][a].unknown
