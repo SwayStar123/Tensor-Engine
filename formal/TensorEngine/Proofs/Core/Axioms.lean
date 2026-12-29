@@ -18,6 +18,9 @@ import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
+import TensorEngine.Proofs.Core.MulBackward
+import TensorEngine.Proofs.Core.MulBand
+import TensorEngine.Proofs.Core.MulCredit
 import TensorEngine.Proofs.Core.NormEntries
 import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorTermPasses
@@ -48,7 +51,6 @@ import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.Step
-import TensorEngine.Proofs.Core.StepCoef
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
@@ -62,6 +64,15 @@ import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
+
+#print axioms MulBackward.posterior_entry
+#print axioms MulBackward.adaptive_energy
+#print axioms MulBackward.marginal_comparison
+#print axioms MulBackward.adaptive_mixed
+#print axioms MulBackward.adaptive_mixed_witness
+#print axioms MulBackward.UniformUpper.column
+#print axioms MulBackward.no_uniform_upper
+#print axioms MulBackward.gate_tails
 
 #print axioms Projection.place_sound
 #print axioms Projection.paired_sound
@@ -932,6 +943,8 @@ namespace TensorEngine.Core.Cert
 
 #print axioms coefVerdict_sound
 #print axioms Derived.uncredited_sound
+#print axioms mul_backward_credit_iff
+#print axioms mul_backward_required
 #print axioms coefLines_rejected
 #print axioms sweep_least
 

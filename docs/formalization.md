@@ -228,6 +228,14 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
 - [x] mul / gain / residual / expand backward
 
+The product VJP's exact credit still needs independence (`Cert.mul_backward_credit_iff` checks the GIA label).
+For a Gaussian transpose plus an observed offset after adaptive matrix products,
+`MulBackward.adaptive_mixed` bounds E[(DY B)²] on both sides by multiples of E[DY²] E[B²] from separate
+RMS/mean bounds on the predicted second moment of DY and on B², plus a small-ball bound on B for the lower side.
+These marginal bounds are not checked for training. A uniform transpose band alone cannot supply the upper:
+with comparable fans and an independent Gaussian or SiLU-of-Gaussian gate the probability of a fixed upper
+constant working for **all** signals tends to zero (`MulBackward.no_uniform_upper`, `gate_tails`).
+
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)
 - [x] aligned update action: (a xᵀ) x = a ‖x‖² (deterministic)
 - [x] independent update: E[(D x)_i²] = k² s² Σ E x_j² (`independent_update_action`)
