@@ -1,4 +1,4 @@
-/- P484 (48): the local sampling event, uniform over the whole parameter cube of a parametrised test. -/
+/- The local sampling event, uniform over the whole parameter cube of a parametrised test. -/
 import TensorEngine.Proofs.DyckTracking.Fluctuation
 import TensorEngine.Proofs.DyckTracking.Noise
 

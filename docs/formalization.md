@@ -1220,6 +1220,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `vardim_shifted_variance` bounds shifted polynomial variance by its top Hermite term.
       `vardim_polynomial_pivot_floor` gives a uniform floor for nonzero polynomial gates on simple graphs (no zero
       pivots, which Lemma 2(2′)(a) allows).
+      With matrix reuse, `reuse_polynomial_floor` instead gives an inverse-polynomial floor in the Dyck radius
+      for pivots and retained Gram blocks (moment-free row polynomials, positive pivots at one profile).
+      `square_floor_witness` applies it to the fourth gate z₁² with the two inputs 1 and z₁ retained.
       `vardim_borel_pivot_floor`: P479 Lemma 2(2′)(b), conditional: on a simple graph whose gates before K are all
       live Borel gates (no zero pivots, which (b) allows), if every Stein coefficient is
       ≤ (2Λ·max(1, earlier 1/π))^a then every pivot is positive with 1/π ≤ a height-K tower in Λ. Lemma 2(1)'s Stein
@@ -1239,8 +1242,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_rate_uniform` (P485 Theorem 3', from `fb_rate_core`): constants fixed by the program, class, family with
       its radius and θ-jet envelope (not by the observables); rate `ν^-κ (size/r)^cc` for the average and the scalars at every
       profile of the family with `(size/r)^c₀ ≤ √ν/C₀`. `dyck_rate_subpoly`: every-order tracking when `size/r` is
-      `ν^o(1)`. Both, with `fb_rate_core`, take uniform-radius `JetBoxes` (jets on the radius-`r i` balls, the
-      inactivity radius also), not `LocalJets`.
+      `ν^o(1)`. Both, with `fb_rate_core`, take `JetBoxes` with a shared inactivity and jet radius per profile
+      (`r i`), not `LocalJets`.
       `dyck_feedback_rate` (P484 Theorem 3 on the Dyck region, each gate inactive or active, maps locally bounded and
       continuous at their centres (`MapsCont`, via `fb_rate_cont`; no rate on the modulus, the tolerances are chosen
       backwards), gates and moments local θ-jets (`LocalJets`: `PolyJet S` on a neighbourhood `S` of the compact centres
@@ -1249,12 +1252,79 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `LocalJets.jetBoxes` turns it into uniform-radius `JetBoxes`): a profile-dependent test under one θ-jet envelope
       on a neighbourhood of the final centres, chosen after the tolerance; `exp_usage_witness` has a gate `u₀ e^{-θ}`
       on the moment `E u₀²` that is no global `PolyJet` (`exp_gate_not_polyJet`) and satisfies it, on nonempty regions;
-      Theorem 1 below is its L = 0 case. The rates `dyck_rate_uniform`, `dyck_rate_subpoly` keep polynomial maps
-      (`PolyMaps`).
+      `sqrt_usage_witness` feeds the same mean square to `Φ(x) = √|x - c| + 1{x ≥ 2}`, continuous at the population
+      input 1 but not at 2. The transpose gate reads `u₀ · rmsScale(Φ(x))`; its output average tracks the Stein ratio
+      times `rmsScale(Φ(1))` jointly with both scalars, even at c = 1 (`dyck_cont_map_witness`).
+      `dich_usage_witness` has a gate `max(u₀ - θ, 0)` on the same moment (value 1 at every profile): `Active` holds,
+      and on regions of radius at least one no neighbourhood of the centre has a.e.-constant zero set, so no local form
+      of `dich_of_zero_iff` applies; no claim cites it.
+      Theorem 1 below is its L = 0 case. Population bounds need only `MapsCtl`: scalar maps preserve polynomial
+      bounds in ρ (automatic for bounded ρ by local boundedness). The quantitative rates additionally need
+      `MapsLipAt`, polynomially bounded slopes from each population input within radius r. `PolyMaps` implies
+      both; `sqrt_usage_witness` has `MapsCtl` for every shift and, on positive-radius nonempty families,
+      `MapsLipAt` exactly for c ≠ 1, despite the jump at 2.
+      `dyck_dichotomy` (S10): under `Admissible`, `LocalJets` and `Dich`, inactive steps have zero pivot and active
+      ones a uniform pivot floor on the region (finite radius), with a bounded size and one inactivity radius
+      at most one.
       `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
       sample-coefficient clause is not formalised.
       `dyck_schedule_as`: almost sure tracking of the moving centre under every coupling, on schedules whose inverse
       minimum width is summable at some order (Theorem 1's coupling clause).
+      `dyck_reuse_zero` (moment-free, Convention II): for pseudo-Lipschitz gates, arbitrary reuse and
+      zero pivots, a solution on all earlier opposite uses is bounded pairwise by the original tree
+      sums times a polynomial in one plus their total mass. On each finite Dyck region the retained
+      Yang coefficients are bounded by a constant times the sum over all roots.
+      `dyck_reuse_zero_witness`: a read zero pivot with both retained members read; a later edge ratio
+      diverges within the unit region.
+      `dyck_path_jets`: for moment-free polynomial-growth Borel gates, the Gaussian next-input integral
+      on a compatible causal support has all directional derivatives. A nonzero mixed source response
+      requires a syntactic path, counting repeated labels at zero (`usage_face`: all labels on Taylor
+      faces). `dyck_path_jets_witness`: threshold behind a discarded copy, first derivative zero and
+      second positive. `PathJet.usage_refocus` is a bound on a supplied-table integral, not a
+      moving-centre coefficient theorem. Fix the Gaussian weight, projection, compatible tables,
+      opposite source direction and radius D₀ > 0. Require both `‖p‖ ≤ D₀` (including the source
+      coordinate) and `|p.2 l| ≤ D₀ * U.refocusSum n j r` for every active pair (`B l j r ≠ 0`).
+      The edge ratio times the absolute source derivative is bounded by the all-root tree sum
+      times a constant depending on D₀ and the fixed data, not on the width profile.
+      `dyck_reuse_borel` (moment-free, Convention II): for polynomial-growth Borel gates respecting
+      the declared reads, with arbitrary reuse and zero pivots, on each finite Dyck region there are
+      pairwise tree bounds before reduction. The actual retained Yang coefficients satisfy the
+      normal equations, give the moving row almost surely and obey the all-root bound. A fixed
+      reconstruction from the pivot relations and weighted elimination give compatible tables
+      and both parameter bounds above. Constants may depend on the region radius.
+      `reuse_borel_floors` gives one floor for positive pivots and retained Gram blocks at every
+      prefix length through K, including the block after the last instruction.
+      `reuse_borel_regression` bounds same-orientation regressions from above in absolute sum.
+      `dyck_reuse_borel_witness`: at every positive profile, a threshold reading a discarded copy
+      gives a positive retained link whose own tree sum vanishes. All equal-width profiles lie in
+      the unit region. No scalar feedback or general lower bound on individual coefficients.
+      `dyck_reuse_relative`: at the actual population solution, vary the completed Gaussian
+      covariance by δ in bilinear norm (uniformly bounded factors, inverses and Jacobians) and the
+      compatible shift table by δ times a bounded multiple of the pair tree sum plus output-class
+      floor. One linear representative of the response change works on the whole support. Its
+      coefficients cost O(δ) times the incoming weights plus the input-class floor; after closing
+      a return this is the pair tree sum plus output-class floor. No alignment of factors is needed.
+      `relative_witness` gives a strictly negative response change on a threshold reading a discarded
+      copy, for a dilation of the completed Gaussian at any profile in the unit region.
+      `dyck_frozen_tracking` (moment-free Borel reuse, arbitrary zero pivots) bounds the **joint**
+      resampling probability of passing `Empirical.Checks` and missing the fully frozen recursion by
+      at least η times the class floor. It is O(min-width⁻ˢ) at every order, not a conditional
+      guarantee or a general bound on check failure. Checks cover retained Gram invertibility,
+      live regressions and scales, maximum leverage and a finite empirical moment. `ranked_support`
+      requires leverages ≤ 1/2 and positive fitted scale at live steps; `checks_ae` recovers the
+      discarded relations almost surely. `fitted_tail` allows a fitted test on the whole cube.
+      Still needed: identify the empirical score pairing on the retained basis with the fitted
+      shift and its frozen expectation with the perturbed Gaussian response, then close the
+      high-probability induction on diagnostics and shift errors.
+      `dyck_frozen_threshold` (two sampled steps of `repeatUsage`, true-class width n): the
+      discarded copy gives a threshold average with frozen and population means 1/2. For every
+      profile in the unit region, the **unconditional** two-sided tail at η is ≤ 2 exp(−nη²)
+      and the mean-square error is ≤ 1/(2n). These direct projected estimates avoid the generic
+      cube constant: `dim 7 = 105` already contributes a factor **2⁴²⁰** at s = 1.
+      For each order r set μᵣ = E(1 + 2|Z|)ʳ for standard Gaussian Z. With Hᵣ = max(3ʳ, 2μᵣ)
+      the checks pass with probability ≥ 1/2 and fail with probability Oᵣ(1/n).
+      The separate `frozen_witness` with cutoff 3ʳ proves only positive probability of a checked
+      nonzero fluctuation at each width, not a uniform lower bound.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.
