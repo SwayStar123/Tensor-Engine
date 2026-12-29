@@ -6352,6 +6352,9 @@ def _fill_derived(graph: Graph, assumptions: Assumptions) -> Assumptions:
     elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - coherent):
         raise DerivationError("across_overlaps names averages not read coherent along their averaged count "
                               f"(`init_coherent`): {ignored}")
+    else:
+        for name, _ in assumptions.across_overlaps:
+            rules.require_logits(graph.tensors[name].producer)
     inferred_means = dict(broadcast_parameter_means(graph))
     supplied_means = dict(assumptions.broadcast_means or ())
     for name, mean in supplied_means.items():

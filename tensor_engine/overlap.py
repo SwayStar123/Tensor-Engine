@@ -49,6 +49,35 @@ def through(t: Tensor) -> Tensor:
     return t
 
 
+def row_logits(weights: Tensor) -> Tensor | None:
+    """Bind the rule's extra operand to the normalised row (`Core.Overlap.rowsBehind`). Only declared starts
+    can witness init copies here: the operand list must also hold outside a solve, e.g. for certificate replay."""
+    from .defn import memo
+    from .defn.queries import init_copy
+    from .primitives.base import weights_logits
+    if not core.available():
+        return weights_logits(weights)   # keep the missing row proof's refusal, including noncanonical spellings
+    cache = memo.table("overlap logits")
+    path = []
+    t = weights
+    while t not in cache and (op := t.producer) is not None and op.stream_role is None:
+        path.append(t)
+        carries = _declared(op)
+        if carries == (Carry(Role.ROWS),):
+            scores, = op.inputs
+            cache[t] = scores if weights_logits(t) is scores else None
+            break
+        if carries == (Carry(Role.SAME),):
+            t, = op.inputs
+        elif (i := init_copy(op, op.param is not None and op.param.zero_init)) is not None:
+            t = op.inputs[i]
+        else:
+            break
+    logits = cache.get(t)
+    cache.update(dict.fromkeys(path, logits))
+    return logits
+
+
 def producer(t: Tensor, *roles: Role) -> tuple[Op, tuple[Carry, ...]] | None:
     """The op behind ``t`` (past `through`) with its carries, None unless it declares exactly ``roles``."""
     op = through(t).producer
@@ -108,6 +137,9 @@ def fields(op: Op, enc=None) -> dict[str, str]:
     dims = op.inputs[0].dims if Role.QUERIES in roles else op.output.dims
     sizes = [mono(d.size, enc) for d in dims] if {Role.NORM, Role.QUERIES} & roles else \
         [mono(n, enc) for c in carries if c is not None for n in c.counts]
+    # Without a bound score operand neither the overlap query nor certificate replay may refine this average.
+    if Role.WEIGHTS in roles and (not core.available() or of(op).dependence(op).logits is None):
+        carries = [None if c is not None and c.role is Role.WEIGHTS else c for c in carries]
     return {"ov": ";".join(map(_token, carries)) or "-",
             "ovc": opt(_collision(op.inputs[0]), enc) if Role.LOOKUP in roles else "_",
             "ovf": ";".join("1" if f else "0" for f in fixed) if any(fixed) else "-",
