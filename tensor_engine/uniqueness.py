@@ -577,6 +577,8 @@ def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dic
     try:
         base, _, _ = evaluate(call.solution)
         alt, _, _ = evaluate({**call.solution, **point})
+    except CertificateValidationError:
+        raise
     except (solve.DerivationError, KeyError):
         return None
     effects = {}
@@ -630,6 +632,8 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
             _, _, evaluate = _along(derivation, call)
             base, _, _ = evaluate(call.solution)
             moved, _, _ = evaluate({**call.solution, **point})
+        except CertificateValidationError:
+            raise
         except (solve.DerivationError, KeyError):
             return None
         if moved.issues:
@@ -656,6 +660,8 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
     try:
         base = evaluate(call.solution)
         alt = evaluate({**call.solution, **{v: call.solution[v] + c for v, c in direction.items()}})
+    except CertificateValidationError:
+        raise
     except (solve.DerivationError, KeyError) as error:
         return [f"does not evaluate: {error}"]
     derivation.degenerate()                     # fills `reads` for a derivation built by `evaluate`

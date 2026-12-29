@@ -648,6 +648,21 @@ def test_a_last_iterate_gives_no_member_verdict():
     with pytest.raises(solve.Unsettled):
         diagnostic.unmet()
 
+    from tensor_engine import linting
+    from tensor_engine.sde import Undetermined
+    rates = {"width": F(1)}
+    refusal = diagnostic.ray_refusal(rates)
+    assert isinstance(refusal, Undetermined)
+    assert diagnostic.exponent_at("delta", "W_a", rates) == diagnostic.rules_along(rates) == refusal
+    assert diagnostic.unsound_along(rates) == refusal
+    diagnostic._structure()   # collect the read to pass to unwitnessed; it has no verdict
+    with pytest.raises(solve.Unsettled):
+        desiderata_module.violates(diagnostic, diagnostic.assumptions, rates)
+    with pytest.raises(solve.Unsettled):
+        desiderata_module.unwitnessed(next(r for r in diagnostic.reads if r.op == "sat"), diagnostic, rates)
+    with pytest.raises(solve.Unsettled):
+        linting._lazy(g, diagnostic)
+
 
 def test_an_excluded_graph_discloses_the_missing_core_at_every_entry_point(monkeypatch):
     from tests.joint_router import EMPIRICAL_RAY, joint_router
@@ -781,6 +796,36 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     assert any(o.name == member and o.ray == solve.ray_label(rates) for o in d.decided)
 
 
+def test_only_the_face_needs_the_read_change_not_to_cancel():
+    from tests.joint_router import joint_router
+    g = joint_router()
+    g.positions = Mono.of(positions=1)
+    init = {}
+    for axis in ("width", "experts"):
+        n = g.dim(axis, **{axis: 1})
+        inputs = g.input("x" + axis, g.dim("in" + axis))
+        x = g.act(g.linear(inputs, n, "W_in" + axis), "relu")
+        h = g.linear(x, n, "W_h" + axis)
+        z = g.scale(g.linear(inputs, n, "Z" + axis), Mono.of(positions="-1/2"), "z" + axis)
+        u = g.act(g.linear(x, n, "U" + axis), "silu", "u" + axis)
+        y = g.add(g.add(h, z, "hz" + axis), u, "smooth" + axis)
+        g.loss(g.linear(g.act(y, "tanh", "read" + axis), g.dim("out" + axis), "out" + axis), CROSS_ENTROPY)
+        init["W_h" + axis] = init["U" + axis] = Mono.of(**{axis: -1})
+    d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)), init=init)
+    rates = {"positions": F(1), "width": F(1)}
+    tensor = "smoothwidth"
+    read, = [r for r in d.reads if r.op == "readwidth"]
+    name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
+    assert d.attained_delta[tensor] == d.forward[tensor] == Mono.of(positions="-1/2").max(Mono.of(width="-1/2"))
+    assert d.exponent_at("forward", tensor, rates) == F(-1, 2)
+    assert d.exponent_at("attained_delta", tensor, rates) == d.exponent_at("unattained_delta", tensor, rates) == 0
+    assert d.desiderata_at(rates)[name] == "witnessed"
+    statement, = [s for s in d.stated if s.name == UNCANCELLED]
+    assert tensor in statement.at and "smoothwidth: read by readwidth" in statement.reasons
+    for owner in ("W_hwidth", "Zwidth", "Uwidth"):
+        assert statement in d.param_stated[owner]
+
+
 def test_an_excluded_only_shortage_does_not_name_an_open_ray():
     from tests.joint_router import joint_router
     g = joint_router()
@@ -821,6 +866,19 @@ def test_ray_labels_distinguish_axes_from_joint_supports():
     g.loss(g.linear(g.act(x, "tanh", "read"), g.dim("o"), "out"))
     with pytest.raises(DerivationError, match="nonempty"):
         derive_for(g, ADAM)
+
+
+def test_stream_write_owners_do_not_rewalk_the_update_prefix():
+    g = Graph()
+    w = g.dim("w", width=1)
+    h = g.stream(g.input("x", w), "stream", depth=Mono.of(depth=1))
+    writes = [f"W{i}" for i in range(32)]
+    for name in writes:
+        h = g.residual(h, g.linear(h, w, name), "res" + name, scale=Mono.of(depth=-1))
+    with mock.patch.object(Graph, "stream_of", wraps=Graph.stream_of) as seen:
+        assert solve._stream_writes(g, "stream") == writes
+        assert solve._summed_streams(g) == {"stream"}
+        assert seen.call_count <= len(g.ops)
 
 
 def test_each_meeting_keeps_its_upstream_parameters_in_a_single_walk(monkeypatch):
@@ -1032,6 +1090,16 @@ def test_without_the_core_witness_search_cannot_promote_a_held_read_or_placement
     assert not d.enforced and not d.unmet()
     for name in ("Wt", "Wf"):
         assert any(p.name == solve.non_lazy_tensor(name).name and "unverified" in p.line for p in d.stated)
+    g = tied_roundtrip()
+    x, n = g.tensors["x"], g.dims["hidden"]
+    total = g.add(g.linear(x, n, "W1"), g.linear(x, n, "W2"), "sum")
+    g.loss(g.linear(g.norm(total, "norm", gain=False), g.dim("out"), "out"))
+    with pytest.warns(solve.CoreUnavailableWarning):
+        previous = derive_for(g, ADAM)
+    assert previous.params["W"].sigma == Mono.of(width="-1/2")
+    assert any(p.name == "previous-solve fixed point" for p in previous.stated)
+    assert not any(o.name == "previous-solve fixed point" for o in previous.decided)
+    assert not previous.held_maximal
     with pytest.warns(solve.CoreUnavailableWarning), pytest.raises(DerivationError, match="verified core unavailable"):
         derive_for(readout_into_stack(), ADAM)
     for scale in (None, ONE):

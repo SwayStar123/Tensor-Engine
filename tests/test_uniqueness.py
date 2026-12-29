@@ -664,6 +664,15 @@ def test_uniqueness_readers_refuse_an_unsettled_evaluation(monkeypatch):
                 if c.axis == "depth")
     assert uq.effects_at(d, call, {}) == {} and uq.exact_at(d, call, {}) is not None
 
+    def reject(*args, **kwargs):
+        raise CertificateValidationError("rejected replay")
+
+    with monkeypatch.context() as replay:
+        replay.setattr(solve, "_evaluated", reject)
+        for reader in (uq.effects_at, uq.exact_at, uq.symmetry_problems):
+            with pytest.raises(CertificateValidationError, match="rejected replay"):
+                reader(d, call, {})
+
     def refuse(*args):
         raise solve.Unsolved("test refusal")
 

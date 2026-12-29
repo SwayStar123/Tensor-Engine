@@ -314,6 +314,7 @@ def _fading_fix(op, depth) -> str:
 
 def _lazy(graph, derivation) -> list[Finding]:
     """Distinguish a proved shortfall from a missing or insufficient witness."""
+    derivation._require_comparison_point()
     derivation._structure()
     by_change, open_changes = {}, {}
     for tensor in derivation._learning():

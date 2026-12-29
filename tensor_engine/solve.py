@@ -670,6 +670,9 @@ class Derivation(DesiderataReport):
 
     def ray_refusal(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
         """Why the whole derivation has no reading along this direction."""
+        if not self.settled:
+            from .sde import Undetermined
+            return Undetermined(str(Unsettled(self.unsettled)))
         if refusal := self.outside_domain or _domain_refusal(self.ray_limits, rates):
             return refusal
         return None if self.face_readings is None else self.face_readings.skipped_refusal(rates)
@@ -821,6 +824,7 @@ class Derivation(DesiderataReport):
 
     def _change_shortages(self, name, weights=None, attained=False, reported=False):
         """One shortfall per comparison with the evidence and budget it actually used."""
+        self._require_comparison_point()
         if self.delta[name] is None:
             return    # a function of the inputs only: no parameter can change it
         yield from _shortages(self.forward[name].min(ONE), self._change_bounds(name, reported), weights, attained,
@@ -970,9 +974,10 @@ class Derivation(DesiderataReport):
         Strict separation on just the axes the two powers mention does not discharge it on other rays."""
         self._require_comparison_point()
         self._structure()
-        return [t.name for t in self._learning()
-                if self.delta[t.name] is not None and self.unattained_delta.get(t.name) is not None
-                and any(change is not None for _, _, change, _ in self._change_bounds(t.name))]
+        return [t.name for t in self._learning() if self.delta[t.name] is not None
+                and (self.face_readings is not None or
+                     (self.unattained_delta.get(t.name) is not None and
+                      any(change is not None for _, _, change, _ in self._change_bounds(t.name))))]
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -1859,7 +1864,9 @@ def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
 
 def _uncancelled_reads(d: Derivation) -> list[Read]:
     """Keep noncancellation even when the change witnesses only some rays. It cannot be needed
-    if the verified core shows the witnessed init covers the target or dominates that change."""
+    if the verified core shows the witnessed init covers the target or dominates that change.
+    A product comparison cannot discharge the premise on an independently solved face: retain
+    it wherever the member can use a change (as for uncancelled_non_lazy)."""
     def relies(read):
         change = d.attained_delta.get(read.tensor)
         if change is None:
@@ -1871,7 +1878,7 @@ def _uncancelled_reads(d: Derivation) -> list[Read]:
 
     return [read for read in d.reads
             if not read.parameter and not read.ratio and read.change is not None
-            and d.unattained_delta.get(read.tensor) is not None and relies(read)]
+            and (d.face_readings is not None or d.unattained_delta.get(read.tensor) is not None and relies(read))]
 
 
 def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
@@ -1886,13 +1893,12 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
     if not reads and not tensors and not carried:
         return
     summed = _summed_streams(graph)
+    starts, writes, _ = _stream_index(graph) if summed else ({}, {}, {})
 
     def beside(name: str) -> str:        # the summed streams a tensor reads: their writes are what may cancel it
         op = graph.tensors[name].producer
-        streams = dict.fromkeys(graph.stream_of(t).name for t in rules.operands(op)
-                                if t.producer is not None and _in_stream(t.producer)
-                                and graph.stream_of(t).name in summed)
-        return "".join(f", beside stream {s}'s writes {', '.join(_stream_writes(graph, s))}" for s in streams)
+        streams = dict.fromkeys(starts[t] for t in rules.operands(op) if starts.get(t) in summed)
+        return "".join(f", beside stream {s}'s writes {', '.join(writes.get(s, ()))}" for s in streams)
     statement = attained_change_uncancelled([(read.tensor, f"read by {read.op}") for read in reads]
                                             + [(name, f"non-lazy{beside(name)}") for name in tensors]
                                             + [(name, f"non-lazy, its stream {stream}'s start change")
@@ -6035,12 +6041,18 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             return derivation
 
 
+def _unverified_comparisons(d: Derivation) -> bool:
+    """Skipping the witness search cannot certify maximality under its comparisons."""
+    return bool(d.assumptions.desiderata) and (not core_available() or any(
+        o.ray is not None and o.outcome is Decision.UNDECIDED for o in d.decided))
+
+
 def _held_outcome(graph: Graph, d: Derivation) -> None:
     """`Derivation.held_maximal` where the floated inits (`HeldCheck`) take every rule ``d`` returns (of the pretrained
     inits, only the given ones); a `NotMaximal` gap only where holding them reproduces the returned rules and no reads
     are left. Neither unless the check proves something and floats every held init."""
     check = d.held_check
-    if check is None or check.floated is None:
+    if check is None or check.floated is None or _unverified_comparisons(d):
         return
 
     def moved(rules: dict[str, Envelope | Mono]) -> dict[str, Envelope | Mono]:
@@ -6326,6 +6338,7 @@ def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[st
         return
     off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
     system = (not off and not d.enforced and not d.coupled_unmet and not d.open_rays
+              and not _unverified_comparisons(d)
               and frozen_reads.greatest(graph, assumptions, known, zero, grown, built, d.desiderata_conflicts,
                                         frozenset(d.given_inits)))
     fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
@@ -11119,23 +11132,41 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
     return fractions, issues
 
 
+def _stream_index(graph: Graph):
+    """The owner of each stream view, the writes and the number of summands, in one
+    topological sweep. A Fold names its state input; inherit its owner on updates.
+    Another stream's view counts as moving, just as a trainable parameter does."""
+    def collect():
+        starts, writes, summands = {}, defaultdict(list), Counter()
+        moving = set()
+        for op in graph.ops:
+            role = op.stream_role
+            if role == "start":
+                starts[op.output] = op.output.name
+                summands[op.output.name] = int(op.inputs[op.stream_input] in moving)
+            elif role == "update":
+                owner = starts[op.inputs[op.stream_input]]
+                starts[op.output] = owner
+                summands[owner] += 1
+                writes[owner].extend(t.name for t in op.inputs if t not in starts)
+            if role is not None or op.param is not None and op.param.trainable or any(t in moving for t in op.inputs):
+                moving.add(op.output)
+        return starts, writes, summands
+
+    return rule_memo.once(("stream index", graph), graph, collect)
+
+
 def _summed_streams(graph: Graph) -> frozenset[str]:
     """The streams whose accumulated change has no lower-bound justification (`_accumulation_checked`)."""
-    return frozenset(op.output.name for op in graph.ops if op.stream_role == "start"
-                     and not _accumulation_checked(graph, op.output.name))
+    with rule_memo.scope():
+        return frozenset(op.output.name for op in graph.ops if op.stream_role == "start"
+                         and not _accumulation_checked(graph, op.output.name))
 
 
 def _stream_writes(graph: Graph, stream: str) -> list[str]:
     """The writes ``stream`` accumulates: each update op's non-stream operands."""
-    def collect():
-        writes = defaultdict(list)
-        for op in graph.ops:
-            if op.stream_role == "update":
-                writes[graph.stream_of(op.output).name].extend(
-                    t.name for t in op.inputs if t.producer is None or not _in_stream(t.producer))
-        return writes
-
-    return rule_memo.once(("stream writes", graph), graph, collect).get(stream, [])
+    _, writes, _ = _stream_index(graph)
+    return writes.get(stream, [])
 
 
 def _accumulation_checked(graph: Graph, stream: str) -> Passed:
@@ -11143,17 +11174,8 @@ def _accumulation_checked(graph: Graph, stream: str) -> Passed:
     each update op and a start a trainable parameter moves (one update op's depth copies: `GROWN_MAP_ATTAINMENT`).
     Summands may cancel (W and -W, a write cancelling a re-read), so then S and Sprop (their terms' max) are an upper
     bound only. A start's own carry (`_carry`, its noncancellation stated) is a separate witness."""
-    @cache
-    def moving(t: Tensor) -> bool:          # another stream's view moves with that stream (conservative)
-        op = t.producer
-        return op is not None and (_in_stream(op) or op.param is not None and op.param.trainable
-                                   or any(moving(x) for x in op.inputs))
-    summands = 0
-    for op in graph.ops:
-        role = op.stream_role
-        if role in ("update", "start") and graph.stream_of(op.output).name == stream:
-            summands += role == "update" or moving(op.inputs[0])
-    return summands <= 1
+    _, _, summands = _stream_index(graph)
+    return summands[stream] <= 1
 
 
 def _feeding(starts) -> set[Tensor]:

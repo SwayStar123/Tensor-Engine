@@ -488,6 +488,7 @@ def _held(entries, point) -> bool:
 def unwitnessed(read: Read, d, weights: dict[str, Fraction]) -> Fired:
     """Whether an enforced read has a witness but that witness vanishes along ``weights``."""
     from .solve import _projected_le, _project_reads
+    d._require_comparison_point()
     if d.ray_limits or d.face_readings is not None:
         point, along = d._comparison_point(weights)
         if point is not d:
@@ -500,6 +501,7 @@ def unwitnessed(read: Read, d, weights: dict[str, Fraction]) -> Fired:
 def violates(d, a, weights: dict[str, Fraction], seek_witness: bool = False) -> tuple[str, ...]:
     """Failures at the upper bound. With ``seek_witness``, also return shortages worth a witness search."""
     from .solve import _projected_le
+    d._require_comparison_point()
     if not core_available():
         return ()    # no order comparison: retain the order point and state the members
     if d.ray_limits or d.face_readings is not None:
