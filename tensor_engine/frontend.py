@@ -5153,12 +5153,14 @@ class _Builder:
 
     def extent_entry(self, name: str, k: int) -> tuple:
         """Graph input ``name``'s axis ``k`` as a layout entry naming its recorded extent: the first input axis
-        recording the same power law. Repeated occurrences on the same input are distinct runtime axes."""
+        recording the same power law. Distinct axes stay distinct; a pre-encoding FX placeholder is
+        not an input of the executed graph."""
         extents = self.g.counts.position_extents
         recorded = extents[(name, k)]
         matches = {}
         for (source, axis), extent in extents.items():
-            if extent == recorded and extent[1] is not None:
+            tensor = self.g.tensors.get(source)
+            if tensor is not None and tensor.producer is None and extent == recorded and extent[1] is not None:
                 matches.setdefault(source, []).append(axis)
         if name in matches:
             index = matches[name].index(k)
