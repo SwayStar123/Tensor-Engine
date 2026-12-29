@@ -1,5 +1,6 @@
 /- The empirical kernel on the retained basis. The regression and innovation
    scale use the sampled columns, not their population limits. -/
+import TensorEngine.Proofs.Programs.Measurable.ACStep
 import TensorEngine.Proofs.DyckTracking.EmpProjection
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 
@@ -35,6 +36,24 @@ lemma center_reads (x : Sample U K R k) : Reads U outC (center x) := by
   · have h : Link U k t := Or.inr (U.mem_partners.mp (basis_subset ht))
     rw [h.read (thetaHat x) u v huv]
 
+lemma center_eq (x : Sample U K R k) (i : Fin (width x.i outC)) :
+    let j := Fin.castLE (le_outerWidth x.i.val.val outC) i
+    condMean U.skeleton.mat U.skeleton.tr (U.skeleton.paddedWith .input x.i.val (fun _ => none))
+      (prev U x.i.val k) (basisAt U x.i.val k) x.e j = center x (rows x j) := by
+  intro j
+  rw [condMean, Pi.add_apply]
+  refine congrArg₂ (· + ·) ?_ ?_
+  · rw [Finset.sum_apply]
+    exact sum_congr rfl fun _ _ => rfl
+  · rw [Finset.sum_apply]
+    refine sum_congr rfl fun t ht => ?_
+    have ht' := U.mem_partners.mp (basis_subset ht)
+    have hcol : inputCols x t j =
+        √((Width x.i.val : ℝ) / width x.i outC) * feature U k t (thetaHat x) (rows x j) := by
+      rw [inputCols_eq x ht'.1.le, (opp_classes ht').1, block, ite_eq_left (show j.val < _ from i.isLt),
+        feature, dite_eq_left ht'.1]
+    exact congrArg (_ * ·) hcol
+
 lemma Basis.column (hb : Basis x) (z : Row (Width x.i.val)) (i : Fin (width x.i outC)) :
     let j := Fin.castLE (le_outerWidth x.i.val.val outC) i
     colOf (rows (push x z)) k j =
@@ -54,17 +73,7 @@ lemma Basis.column (hb : Basis x) (z : Row (Width x.i.val)) (i : Fin (width x.i 
   rw [hw, sum_solveOn_eq_projU] at H
   refine (congrFun H j).trans ?_
   rw [Pi.add_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul, ← restrictP_apply, sub_mulVec, one_mulVec]
-  refine congrArg (· + _) (congrArg₂ (· + ·) ?_ ?_)
-  · rw [Finset.sum_apply]
-    exact sum_congr rfl fun _ _ => rfl
-  · rw [Finset.sum_apply]
-    refine sum_congr rfl fun t ht => ?_
-    have ht' := U.mem_partners.mp (basis_subset ht)
-    have hcol : inputCols x t j =
-        √((Width x.i.val : ℝ) / width x.i outC) * feature U k t (thetaHat x) (rows x j) := by
-      rw [inputCols_eq x ht'.1.le, (opp_classes ht').1, block, ite_eq_left (show j.val < _ from i.isLt),
-        feature, dite_eq_left ht'.1]
-    exact congrArg (_ * ·) hcol
+  exact congrArg (· + _) (center_eq x i)
 
 lemma Basis.active (hb : Basis x) (z : Row (Width x.i.val)) (i : Fin (width x.i outC)) :
     let j := Fin.castLE (le_outerWidth x.i.val.val outC) i
