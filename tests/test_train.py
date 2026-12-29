@@ -734,6 +734,20 @@ def runner_module():
     return module
 
 
+def test_the_cost_plan_queues_each_branch_beside_its_master_mirror_at_one_width():
+    """Widths are a pair's estimated seconds over the per-worker share (8 workers: 4940 / 8 = 617.5 s), at most its
+    units (test_solo is one); a new file weighs the median file (900 s); equal mirrors are timed once; heaviest
+    first."""
+    rows = {"tests/test_a.py": [100.0, 1], "tests/test_c.py": [10.0, 1], "tests/test_solo.py": [1000.0, 1],
+            **{f"tests/test_big.py::test_{k}": [90.0, 1] for k in range(10)}}
+    a, big, c, solo, new = (f"tests/test_{name}.py" for name in ("a", "big", "c", "solo", "new"))
+    sides = {"b0": [[big], [big]], "b1": [[a, new], [a]], "b2": [[c], [c]], "b3": [[c], [c]], "b4": [[solo], [solo]]}
+    jobs, mirrors = runner_module().plan(sides, rows, 8)
+    assert jobs == [["b1", [a, new], 2], ["master-0", [a], 2], ["b4", [solo], 1], ["master-1", [solo], 1],
+                    ["b0", [big], 2], ["master-2", [big], 2], ["b2", [c], 1], ["master-3", [c], 1], ["b3", [c], 1]]
+    assert mirrors == {"b1": "master-0", "b4": "master-1", "b0": "master-2", "b2": "master-3", "b3": "master-3"}
+
+
 def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path):
     runner = tmp_path / "runner"
     text = runner_module().unit_text(3, sys.executable, runner, tmp_path / "env", user=False)

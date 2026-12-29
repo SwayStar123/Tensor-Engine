@@ -8,8 +8,9 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   passes is skipped. On the train: rerun the generators of the failed checks (`tools/regen.py --stale`; never a
   golden), commit what they wrote; refuse if one still fails.
 - cost: each branch's test cost (`tests/suite_budget.py`): its added or changed test files timed on it alone on
-  master beside its changed or deleted ones timed on master, paired; a positive delta beyond its noise band, or a
-  raised `tests/suite_budget.json`, drops it. Land moves the changed units' rows by their paired differences.
+  master beside its changed or deleted ones timed on master, every branch's pair in one pool of the workers (`plan`);
+  a positive delta beyond its noise band, or a raised `tests/suite_budget.json`, drops it. Land moves the changed
+  units' rows by their paired differences.
 - verify: the pre-merge selection (`tools/premerge.py`: the units the train's change can reach, else the whole
   suite), checkpointed (`tests/verdicts.py`). Excepted: master's `tests/known_reds.txt`, its baseline
   and what this train saw fail on master. Each other failure reruns, its node alone, on the train (passing there and
@@ -45,6 +46,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import premerge     # tools/premerge.py, beside this file in master's copy
@@ -241,13 +243,14 @@ class Train:
 
     def cost(self) -> None:
         """Each branch's test cost (`tests.suite_budget.costs`): the test files it adds or changes timed on the branch
-        alone on master beside those it changes or deletes timed on master, in one paired run; a branch above its
-        noise band, or raising `tests/suite_budget.json`, is dropped with its number before verification."""
+        alone on master beside those it changes or deletes timed on master, the pairs queued in one pool (`plan`); a
+        branch above its noise band, or raising `tests/suite_budget.json`, is dropped with its number before
+        verification."""
         if "dropping" in self.state:
             self.rebuild(round_=False)      # a drop cut short
         self.unmoved("stale base")
         self.as_built()
-        files, refused, self.state["costs"] = {}, {}, {}
+        tested, refused, self.state["costs"] = {}, {}, {}
         (self.logs / "cost-files.json").unlink(missing_ok=True)
         for branch, _ in self.state["train"]:
             tree, commit = self.state["alone"][branch]
@@ -255,20 +258,26 @@ class Train:
             paths = {path for _, path in map(str.split, changed)}
             if BUDGET in paths and (raises := self.budget_raised(Path(tree))):
                 refused[branch] = f"raises {BUDGET}: {', '.join(raises)}"
-            tested = {path for path in paths if TEST_FILE.fullmatch(path)}
+            files = {path for path in paths if TEST_FILE.fullmatch(path)}
             if helpers := sorted(p for p in paths if p.startswith("tests/") and not TEST_FILE.fullmatch(p)):
-                tested |= self.helper_readers(Path(tree), helpers)
-            if tested:
-                files[branch] = [str(self.logs / f"cost-{Path(tree).name}.jsonl"), sorted(tested)]
-        runs = {Path(self.state["alone"][branch][0]).name: (Path(self.state["alone"][branch][0]), tested)
-                for branch, (_, tested) in files.items()}
-        if files:
-            runs["master"] = (self.master_tree(), sorted({path for _, tested in files.values() for path in tested}))
-            finished(self.parallel(runs, "cost"), runs, "cost")
-            for entry in files.values():
-                entry[0] = entry[0] if Path(entry[0]).exists() else "-"       # none of its files there
-            (listed := self.logs / "cost-files.json").write_text(json.dumps(files), encoding="utf-8")
-            verdict = json.loads(self.budget_tool("costs", str(listed), self.cost_master()))
+                files |= self.helper_readers(Path(tree), helpers)
+            if files:
+                tested[branch] = sorted(files)
+        if tested:
+            master, trees = self.master_tree(), {Path(self.state["alone"][b][0]).name: b for b in tested}
+            sides = {name: [[path for path in tested[branch] if (tree / path).exists()]
+                            for tree in (Path(self.state["alone"][branch][0]), master)]
+                     for name, branch in trees.items()}
+            jobs, mirrors = plan(sides, premerge.schedule.read(premerge.schedule.FILE_TIMES)["seconds"],
+                                 self.state["workers"])
+            runs = {label: (master if label in mirrors.values() else Path(self.state["alone"][trees[label]][0]),
+                            paths) for label, paths, _ in jobs}
+            finished(self.parallel(runs, "cost", {label: width for label, _, width in jobs}), runs, "cost")
+            found = {label: str(path) if (path := self.logs / f"cost-{label}.jsonl").exists() else "-"
+                     for label in runs}       # "-": none of its files there
+            entries = {trees[name]: [found[name], found[mirrors[name]], tested[trees[name]]] for name in trees}
+            (listed := self.logs / "cost-files.json").write_text(json.dumps(entries), encoding="utf-8")
+            verdict = json.loads(self.budget_tool("costs", str(listed)))
             self.state["costs"] = verdict["costs"]
             refused |= verdict["refused"]
         if refused:
@@ -290,9 +299,6 @@ class Train:
             named = run(["git", "grep", "-lF", Path(path).name, "--", "tests/test_*.py"], tree)
             found |= set(named.stdout.split())
         return {path for path in found if (tree / path).exists()}
-
-    def cost_master(self) -> str:
-        return str(master) if (master := self.logs / "cost-master.jsonl").exists() else "-"
 
     def budget_tool(self, *args: str) -> str:
         """`python -m tests.suite_budget ARGS` in master's copy (the runner's): its output."""
@@ -352,15 +358,20 @@ class Train:
             raise RuntimeError(f"tests.verdicts summary {verdicts} failed: {done.stdout}{done.stderr}")
         return json.loads(done.stdout)
 
-    def parallel(self, runs: dict[str, tuple[Path, list[str] | None]], tag: str) -> dict[str, dict | None]:
-        """Run each ``label: (tree, node ids)`` at once (None: the `generated` checks), the workers and memory split;
-        each one's summary, None when it did not finish. Logs: logs/<tag>-<label>.{log,jsonl}."""
-        share = ["-n", str(max(1, self.state["workers"] // len(runs)))]      # one budget, split over the trees
-        lock = None
+    def parallel(self, runs: dict[str, tuple[Path, list[str] | None]], tag: str,
+                 widths: dict[str, int] | None = None) -> dict[str, dict | None]:
+        """Run each ``label: (tree, node ids)`` (None: the `generated` checks) on its ``widths`` of the workers and that
+        share of the memory, in order, each once its width is free (default: an equal split, all at once); each one's
+        summary, None when it did not finish. Logs: logs/<tag>-<label>.{log,jsonl}."""
+        slots = self.state["workers"]
+        if widths is None:
+            widths = {label: max(1, slots // len(runs)) for label in runs}
+            slots = max(slots, sum(widths.values()))
+        memory, lock = None, None
         if len(runs) > 1:
-            share.append(f"--memory-budget={self.budget() / len(runs):.1f}")
+            memory = self.budget() / min(sum(widths.values()), slots)
             lock = str(HOME / "lean.lock")     # Lean items run one at a time on the box (`lean_runner.OneAtATime`)
-        started, results = {}, {}
+        waiting, running, results = {}, {}, {}
         for label, (tree, nodes) in runs.items():
             verdicts, log = self.logs / f"{tag}-{label}.jsonl", self.logs / f"{tag}-{label}.log"
             verdicts.unlink(missing_ok=True)
@@ -377,12 +388,20 @@ class Train:
                 listed = self.logs / f"{tag}-{label}.nodes"
                 listed.write_text("\n".join(nodes) + "\n", encoding="utf-8")
                 selection = [f"--nodes-from={listed}", *files]
-            process = self.pytest(tree, [*share, f"--verdicts={verdicts}", *selection], log, lock)
-            started[label] = (process, tree, verdicts)
-        for label, (process, tree, verdicts) in started.items():
-            ended = process.wait() in (0, 1, 5)
-            summary = self.summary(verdicts, tree) if ended and verdicts.exists() else None
-            results[label] = summary if summary and summary["missing"] == 0 and summary["segments"] else None
+            share = ["-n", str(widths[label])] + ([f"--memory-budget={memory * widths[label]:.1f}"] if memory else [])
+            waiting[label] = (tree, [*share, f"--verdicts={verdicts}", *selection], log, verdicts)
+        while waiting or running:
+            for label in list(waiting):
+                if widths[label] <= slots - sum(widths[other] for other in running):
+                    tree, args, log, verdicts = waiting.pop(label)
+                    running[label] = (self.pytest(tree, args, log, lock), tree, verdicts)
+            time.sleep(0.2)
+            for label, (process, tree, verdicts) in list(running.items()):
+                if process.poll() is not None:
+                    del running[label]
+                    ended = process.returncode in (0, 1, 5)
+                    summary = self.summary(verdicts, tree) if ended and verdicts.exists() else None
+                    results[label] = summary if summary and summary["missing"] == 0 and summary["segments"] else None
         return results
 
     def budget(self) -> float:
@@ -646,7 +665,7 @@ class Train:
                 landing = {b: entry for b, entry in json.loads(listed.read_text(encoding="utf-8")).items()
                            if b in dict(self.state["train"])}
                 (kept := self.logs / "cost-landing.json").write_text(json.dumps(landing), encoding="utf-8")
-                tables.append(("suite_budget", "adjust", str(kept), self.cost_master()))
+                tables.append(("suite_budget", "adjust", str(kept)))
             tables.append(("verdicts", "tables", str(self.verdicts)))      # (a reference run's times replace them)
             if (budget := TABLES_HOME / self.state["base"] / Path(BUDGET).name).exists():
                 tables.append(("suite_budget", "lower", str(budget)))       # (keeps a branch's lower noise)
@@ -874,6 +893,34 @@ HEADER = """\
 # Node ids failing on master (one per line): a train passes when its failures are a subset. The train runner removes
 # the ids that pass; ids enter only through a reviewed PR (`python tools/train.py start N --baseline` writes the list).
 """
+
+
+def plan(sides: dict[str, list[list[str]]], rows: dict, workers: int) -> tuple[list[list], dict[str, str]]:
+    """The cost run's jobs in queue order, [label, files, width], and each branch's master label. Per branch (``sides``:
+    label → [its files on it, those on master]) its job, then its mirror on master (label master-<k>, shared by
+    branches with equal master files and width), the pair heaviest first and of one width: its estimated seconds
+    (``rows``: the base's times; a file without rows weighs the median file) over the run's per-worker share, at most
+    its units. Adjacent pairs of one width run through the same window of a pool kept full."""
+    files = {}
+    for unit, (seconds, _) in rows.items():
+        weight, units = files.get(file := premerge.schedule.file_of(unit), (0.0, 0))
+        files[file] = (weight + seconds, units + 1)
+    default = (sorted(weight for weight, _ in files.values())[len(files) // 2] if files else 1.0, 1)
+
+    def total(paths: list[str], column: int) -> float:
+        return sum(files.get(path, default)[column] for path in paths)
+
+    share = max(sum(total(paths, 0) for pair in sides.values() for paths in pair) / workers, 1e-9)
+    jobs, labels, mirrors = [], {}, {}
+    for label, pair in sorted(sides.items(), key=lambda item: (-max(total(paths, 0) for paths in item[1]), item[0])):
+        width = int(min(workers, max(1, *(total(paths, 1) for paths in pair)),
+                        max(1, -(-max(total(paths, 0) for paths in pair) // share))))
+        jobs.append([label, pair[0], width])
+        if (key := (tuple(pair[1]), width)) not in labels:
+            labels[key] = f"master-{len(labels)}"
+            jobs.append([labels[key], pair[1], width])
+        mirrors[label] = labels[key]
+    return jobs, mirrors
 
 
 def finished(results: dict, labels, tag: str) -> dict:

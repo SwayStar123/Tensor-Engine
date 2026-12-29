@@ -29,7 +29,7 @@ def test_tables_over_the_budget_beyond_the_noise_band_fail(seconds, refused):
 
 
 def test_a_branch_adding_test_cost_beyond_its_band_is_refused_and_an_offset_one_is_not():
-    master = {"tests/test_a.py": 10.0, "tests/test_slow.py": 50.0}
+    master = dict.fromkeys(("adds", "offsets", "touches"), {"tests/test_a.py": 10.0, "tests/test_slow.py": 50.0})
     alone = {"adds": {"tests/test_new.py": 20.0},
              "offsets": {"tests/test_new.py": 20.0, "tests/test_slow.py": 30.0},
              "touches": {"tests/test_a.py": 10.0}}
