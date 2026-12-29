@@ -2050,19 +2050,10 @@ class _Member(NamedTuple):
     row_witness: Scale | None = None    # a read's LP witness can differ from its attained part
     parameter_read: bool = False       # a parameter slot, never inferred from a tensor's spelling
 
-    def owners(self, graph, nearest):
+    def owners(self, nearest):
         """Actual parameter uses and factors carrying the scale of this open comparison."""
         name, = self.premise.at
-        if self.parameter_read:
-            return {name}
-        producer = graph.tensors[name].producer
-        owners = set(nearest(name))
-        if producer is not None:
-            if producer.param is not None:     # also an additive use the nearest-scale walk passes
-                owners.add(producer.param.name)
-            if producer.is_free_scale:
-                owners.add(producer.output.name)
-        return owners
+        return {name} if self.parameter_read else set(nearest(name))
 
     def reading(self, rates, face):
         if face is None:
@@ -2262,8 +2253,8 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
                     # An opening need not bind an LP row. Put it on the local rules
                     # that carry its scale even at a supplied point with no solve.
                     if nearest is None:
-                        nearest = NearestParams(graph)
-                    for owner in member.owners(graph, nearest) - bound:
+                        nearest = NearestParams(graph, contributing=True)
+                    for owner in member.owners(nearest) - bound:
                         by_owner[owner].append(premise)
         items = tuple(dict.fromkeys(members))
         d.stated += items

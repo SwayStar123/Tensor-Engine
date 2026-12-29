@@ -630,16 +630,19 @@ def test_open_read_owners_follow_the_actual_parameter_not_the_output_spelling():
         rules = parameterize(d, ADAM)
         assert premise in rules["map"].assumes and premise not in rules["smooth"].assumes
 
-    for name in ("b", "shift"):
+    for name, identity in (("b", False), ("shift", False), ("shift", True)):
         g = Graph()
         x = g.linear(g.input("x", g.dim("in")), g.dim("n", width=1), "map")
         h = g.bias(g.act(x, "silu", "smooth"), name, param_name="b")
+        if identity:
+            h = g.scale(h, ONE, "identity")
         g.loss(g.linear(g.act(h, "tanh", "read"), g.dim("out"), "out"))
         d = derive_for(g, ADAM, a, init={"map": small})
         point = evaluate(g, {**d.scales, "b": replace(d.scales["b"], mu=small, grown=small)}, d.assumptions, d.factors)
-        premise, = [s for s in point.stated if s.family == "nondegenerate read" and s.at == (name,)]
+        premise, = [s for s in point.stated if s.family == "nondegenerate read" and s.at == (h.name,)]
         assert point.desiderata_at({"width": 1})[premise.name] == "open"
-        assert premise in parameterize(point, ADAM)["b"].assumes
+        rules = parameterize(point, ADAM)
+        assert premise in rules["b"].assumes and premise in rules["map"].assumes
 
 
 def test_a_shared_owner_gets_one_batch_of_openings():
@@ -657,7 +660,12 @@ def test_a_shared_owner_gets_one_batch_of_openings():
     point = evaluate(g, {"A": ParamScales(Mono.of(width=-1), ONE)}, Assumptions(desiderata=("nondegenerate",)))
     copy = replace(point, stated=(), decided=(), param_stated=Written())
     solve._decide_desiderata(copy.graph, copy)
-    assert len(set(copy.param_stated["A"])) == copy.param_stated.entries == 16
+    expected = {solve.nondegenerate_read(str(i), "sat" + str(i), 0, "input").name for i in range(16)}
+    assert {s.name for s in copy.param_stated["A"]} == expected
+    assert all("open on width=1" in s.line for s in copy.param_stated["A"])
+    verdicts = copy.desiderata_at({"width": F(1)})
+    assert {name for name, outcome in verdicts.items() if outcome == "open"} == expected
+    assert copy.param_stated.entries == len(expected)
 
 
 def test_skipped_desiderata_qualify_the_stability_only_step(monkeypatch):

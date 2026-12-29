@@ -107,7 +107,7 @@ class Read:
 
 @dataclass(frozen=True)
 class Below:
-    """Each alternative t must reach the target offset (zero by default). For a capped target
+    """An alternative t suffices if it reaches the target offset (zero by default). For a capped target
     min(offset, cap), reaching either suffices. Both alternatives are derived from the same t."""
     offset: Affine | None = None
     cap: Affine | None = None

@@ -79,11 +79,14 @@ def _owns(op):
 
 
 class NearestParams:
-    """One lint pass's nearest-parameter queries. Follow only requested edges, stopping
-    at the first parameter that scales its output. Memoize an immutable root per tensor."""
-    def __init__(self, graph):
+    """Follow requested edges to the first parameter scaling its output. For premise
+    attachment also collect intervening additive parameters and free factors. An
+    operation with no coefficient merely passes on its inputs' immutable roots."""
+    def __init__(self, graph, *, contributing=False):
         self.graph = graph
-        self.sets = ParameterSets(graph.params)
+        self.contributing = contributing
+        factors = (op.output.name for op in graph.free_scales) if contributing else ()
+        self.sets = ParameterSets((*graph.params, *factors))
         self.roots = {}
         self.found = {}
 
@@ -96,13 +99,16 @@ class NearestParams:
             op = t.producer
             if op is None:
                 self.roots[t] = 0
-            elif ready:
+            elif ready or _owns(op):
                 root = 0
-                for parent in op.inputs:
-                    root = self.sets.union(root, self.roots[parent])
+                if op.param is not None and (not ready or self.contributing):
+                    root = self.sets.single[op.param.name]
+                if self.contributing and op.is_free_scale:
+                    root = self.sets.union(root, self.sets.single[op.output.name])
+                if ready:      # only the uses that are not scaling owners continue upstream
+                    for parent in op.inputs:
+                        root = self.sets.union(root, self.roots[parent])
                 self.roots[t] = root
-            elif _owns(op):
-                self.roots[t] = self.sets.single[op.param.name]
             else:
                 pending.append((t, True))
                 pending.extend((parent, False) for parent in op.inputs)
