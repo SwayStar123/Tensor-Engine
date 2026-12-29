@@ -953,12 +953,57 @@ def _constant_stream(constant: bool = True) -> Graph:
     return g
 
 
+def _moved_bias(scalar: bool = True) -> Graph:
+    """norm(Z x + b) with Z frozen at zero and b zero-init, moved at step 1: a scalar b is one value along d, which the
+    norm centres to an exact 0 (``scalar``); a vector b varies along d."""
+    g = Graph()
+    x, d, out = g.input("x", g.dim("in")), g.dim("d", width=1), g.dim("out")
+    h = g.linear(x, d, "Z", zero_init=True)
+    g.freeze("Z")
+    s = g.bias(h, "b", dims=() if scalar else None)
+    g.loss(g.add(g.linear(g.norm(s, "n", gain=False, kind="layer"), out, "U"), g.linear(s, out, "V"), "o"))
+    return g
+
+
+def _padded(overlap: bool = True) -> Graph:
+    """a = Z x + 1 on a one-wide spatial axis, zero-padded on the left and on the right: their product [0, a] [a, 0]
+    is exactly 0 (``overlap``); one padding alone keeps a."""
+    g = Graph()
+    w = g.dim("width", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    s = g.reshape(g.offset(g.linear(x, w, "Z", zero_init=True), "a", value=1.0), (w,), "s")
+    s.producer.attrs.update(physical_shape=("batch", w, 1, 1), source_batch_axis=0)
+    shape = {"input_shape": ("batch", w, 1, 1), "input_sizes": (2, 32, 1, 1)}
+    left = g.spatial_transform(s, "left", ("pad", (1, 0), 0.0), **shape)
+    m = g.mul(left, g.spatial_transform(s, "right", ("pad", (0, 1), 0.0), **shape), "m") if overlap else left
+    t = g.reshape(m, m.dims, "t")
+    t.producer.attrs.update(physical_shape=("batch", 2, w), source_batch_axis=0)
+    out = g.dim("out")
+    g.loss(g.add(g.linear(t, out, "U"), g.linear(x, out, "V"), "o"))
+    return g
+
+
+def _zeroed_draw() -> Graph:
+    """(r + b)^2 - r^2 of r = sigmoid(Z x + 1) and a drawn bias b: exactly 0 where b is zeroed at init (``zero=``)."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    r = g.act(g.offset(g.linear(x, d, "Z", zero_init=True), "a", value=1.0), "sigmoid", "r")
+    b = g.bias(r, "b", zero_init=False)
+    q = g.add(g.mul(b, b, "m"), g.scale(g.mul(r, r, "r2"), Mono(), "minus", base_factor=-1.0), "q")
+    g.loss(g.mul(q, g.linear(x, d, "V"), "out"))
+    return g
+
+
 STRUCTURE = {
-    "tensor_engine.onset:onset": Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)),
-                                       raises=DerivationError),
+    "tensor_engine.onset:onset": (
+        Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)), raises=DerivationError),
+        Plant(lambda: onset(_moved_bias()), lambda: onset(_moved_bias(False)), raises=DerivationError)),
     "tensor_engine.onset:_values.<locals>.rule": (
         Plant(lambda: zero_at_init(_unevaluated()), lambda: zero_at_init(_unevaluated(False)), raises=DerivationError),
         Plant(lambda: zero_at_init(_normed_constant("layer")), lambda: zero_at_init(_normed_constant("rms")),
+              raises=DerivationError),
+        Plant(lambda: zero_at_init(_padded()), lambda: zero_at_init(_padded(False)), raises=DerivationError),
+        Plant(lambda: zero_at_init(_zeroed_draw(), ("b",)), lambda: zero_at_init(_zeroed_draw()),
               raises=DerivationError)),
     "tensor_engine.onset:_values.<locals>.combine": Plant(lambda: zero_at_init(_constant_stream()),
                                                           lambda: zero_at_init(_constant_stream(False)),

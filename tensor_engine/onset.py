@@ -42,8 +42,9 @@ from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_m
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, default_start, gets_gradient,
-                              pairwise_contractions, parameter_law, passes, signed, term_for, unknown_value)
+from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, couples_slots, default_start,
+                              gets_gradient, pairwise_contractions, parameter_law, passes, signed, term_for,
+                              unknown_value)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
@@ -203,13 +204,14 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
         pz = pzero[op.param.name] if op.param else None
         known = [values[t.name] for t in op.inputs]
         value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
-        if (value is not None or not known or None in known or _draws(op) or (op.param is not None and (
-                unknown_value(op) is not None or not pz and parameter_law(op) == "zero"))):     # drawn or moved
+        if value is not None or not known or None in known or _draws(op) or _generic(graph, op, pz):
             return value
         if SOME in (signs := _op_signs(op, known, pz)):
             return _Unevaluated(signs)
-        if _collected(error := _unevaluated(op.output.name, f"{op.kind} of {', '.join(t.name for t in op.inputs)}"),
-                      graph, pzero):
+        what = f"{op.kind} of {', '.join(t.name for t in op.inputs)}" + (
+            f" and {op.param.name}, of unknown value and broadcast along an axis a centring may cancel along"
+            if _unknown_param(op, pz) else "")
+        if _collected(error := _unevaluated(op.output.name, what), graph, pzero):
             return _Unevaluated(frozenset({SOME}))
         raise error
 
@@ -226,12 +228,32 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
 
 
+def _generic(graph: Graph, op: Op, pz: bool | None) -> bool:
+    """Whether a parameter op's output at known inputs is generic: its parameter of unknown value (`_unknown_param`)
+    varies along every output axis (`copy_flow` at copied inputs), and no op after it reduces over batch or positions
+    (`couples_slots`), along which it is one value too: a centring along an axis it is one value along cancels."""
+    copied = [frozenset(range(len(t.dims))) for t in op.inputs]
+    return (_unknown_param(op, pz) and not of(op).copy_flow(op, copied, False)
+            and not any(couples_slots(t.producer) for t in graph.downstream_tensors([op.output])))
+
+
+def _unknown_param(op: Op, pz: bool | None) -> bool:
+    """Whether ``op``'s parameter is nonzero of unknown value: drawn, pretrained, or zero-init and moved."""
+    return op.param is not None and not pz and (unknown_value(op) is not None or parameter_law(op) == "zero")
+
+
 def _op_signs(op: Op, known: list, pz: bool | None) -> frozenset[str]:
     """The signs every entry of ``op``'s output certainly has, from its term at the inputs' known values."""
     defn = term_for(of(op), op)
     factor = op.attrs.get("base_factor", 1.0)          # the multiplier: its base value times a positive power
-    leaves = {"param": _param_signs(op, pz), "factor": _closed({POS} if factor > 0 else {NONZERO} if factor else set())}
+    leaves = {"param": _param_signs(op, pz), "factor": _closed({POS} if factor > 0 else {NONZERO} if factor else set()),
+              "divisor": _closed({NONZERO} if of(op).divisor_nonzero(op, [_zero(v) for v in known]) else set())}
     return frozenset() if defn is None else _signs(defn.out, [_leaf(v) for v in known], leaves)
+
+
+def _zero(value) -> bool:
+    """Whether a known value (`Uniform`) or an unevaluated one is identically zero."""
+    return not isinstance(value, _Unevaluated) and value.zero
 
 
 def _leaf(value) -> frozenset[str]:
@@ -250,6 +272,8 @@ def _param_signs(op: Op, pz: bool | None) -> frozenset[str]:
         return frozenset()
     if pz:
         return frozenset({NONNEG, FINITE})
+    if _unknown_param(op, pz):
+        return frozenset({FINITE})
     c = op.param.init_constant
     if c is None:
         return _closed({POS, FINITE}) if default_start(op) is not term.Start.DRAW else frozenset({FINITE})
@@ -295,11 +319,11 @@ def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str
             v = t.resolve(_BASE_STEP)
         except (AttributeError, KeyError, TypeError):      # it reads more of a step than the base gives: no sign
             return frozenset()
-        if isinstance(v, bool) or not isinstance(v, (int, float, Fraction)) or not math.isfinite(v):
-            return frozenset()
-        return _closed({FINITE} | ({NONNEG} if v >= 0 else set()) | ({NONZERO} if v != 0 else set()))
-    if isinstance(t, (term.Move, term.Stop)) and len(t.operands) == 1:       # a relayout moves entries, no value
-        return _signs(t.operands[0], inputs, leaves, memo)
+        return _number_signs(v)
+    if isinstance(t, term.Stop):
+        return _signs(t.arg, inputs, leaves, memo)
+    if isinstance(t, term.Move) and len(t.args) == 1:
+        return _moved_signs(t.ix, _signs(t.args[0], inputs, leaves, memo))
     args = [_signs(a, inputs, leaves, memo) for a in t.operands]
     every = (lambda *names: {n for n in names if all(n in a for a in args)})
     if isinstance(t, term.Red) and t.how in ("sum", "mean") or isinstance(t, term.Fold):
@@ -318,9 +342,10 @@ def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str
         return _closed(every(FINITE))
     if fn == "div":
         n, d = args
+        # n / sum(n): sums to one where the op's divisors are proven nonzero (`Primitive.divisor_nonzero`)
         normalised = isinstance(t.args[1], term.Red) and t.args[1].how == "sum" and t.args[1].arg is t.args[0]
         signs = (every(POS, NONNEG, NONZERO) | ({FINITE} if FINITE in n and NONZERO in d else set())
-                 | ({SOME, NONNEG} if normalised and NONNEG in n else set()))     # sums to one where defined
+                 | ({SOME, NONNEG} if normalised and NONNEG in n and NONZERO in leaves["divisor"] else set()))
         return _closed(signs)
     if fn == "where":
         return _closed(set.intersection(*map(set, args[1:])) - {SOME})
@@ -334,6 +359,31 @@ def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str
     if a is not None and a.strictly_positive and FINITE in args[0]:
         return _closed({POS})                               # its finite outputs are positive
     return frozenset()
+
+
+def _number_signs(v) -> frozenset[str]:
+    """A number's signs (none for a non-finite or non-numeric one)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, Fraction)) or not math.isfinite(v):
+        return frozenset()
+    return _closed({FINITE} | ({NONNEG} if v >= 0 else set()) | ({NONZERO} if v != 0 else set()))
+
+
+def _moved_signs(ix, signs: frozenset[str]) -> frozenset[str]:
+    """A one-operand move's signs: every entry is one of the operand's (a relayout, a broadcast, a selection) or, past a
+    window's bounds, its fill; a selection may miss every nonzero entry, so `SOME` holds only where no entry is dropped
+    (a relayout, a broadcast, a whole-axis shift, padding at stride 1)."""
+    from .defn import term
+    if isinstance(ix, (term.Bc, term.Drop, term.Radix, term.Cat)) or isinstance(ix, term.Mod) and ix.extent is None:
+        return signs
+    if not isinstance(ix, term.Aff):
+        return _closed(set(signs) - {SOME})
+    frames = ix.frames()
+    if ix.mode == "zeros" and any(not (type(v) is int and v <= 0) for frame in frames for v in frame[:2]):
+        signs = signs & (_number_signs(ix.fill) | {SOME})                   # it may read its fill past the bounds
+    if all(type(lo) is int and type(hi) is int and lo >= 0 and hi >= 0 and stride == 1
+           for lo, hi, stride, _, _ in frames):                             # padding at stride 1: every entry kept
+        return _closed(signs)
+    return _closed(set(signs) - {SOME})
 
 
 # a training step at the base: its multipliers and numeric constants as declared (a draw's, a constant's context)

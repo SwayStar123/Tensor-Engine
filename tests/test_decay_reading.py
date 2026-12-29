@@ -15,6 +15,7 @@ from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.decay_reading import (DECAY_BOX, DECAY_EDGE, DECAY_FIXED_POINT, DECAY_HORIZON, DecayReading,
                                          DecayRun, holds_at, readings, step_shares)
 from tensor_engine.exponents import ONE, mono_min
+from tensor_engine.param_geometry import step_positions
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.primitives.route import Run, executed_steps
 from tensor_engine.sde import Undetermined
@@ -272,6 +273,26 @@ def test_every_rule_carries_the_runs_tokens_per_step_not_its_own_uses():
     assert rules["V"].step_positions == rules["W"].step_positions == {"batch", "seq"}
     assert "move along ['seq']" in executed_steps({}, {"seq": 4}, Run(Fraction(40), math.floor),
                                                   rules["V"].step_positions)
+
+
+@pytest.mark.parametrize("case", ["patches", "mixed", "envelope"])
+def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step_or_refuses(case):
+    """A channel bias broadcast over patches, which no parameter's dims grow along nor the graph declares positions:
+    whether they are tokens is undecided, so a Run moving them refuses; a token-mixing gain over them makes them a
+    model axis; a use count that is not one scale is undecided."""
+    g = Graph()
+    patches, c = g.dim("patches", patches=1), g.dim("c", width=1)
+    h = g.input("x", (patches, c), encoding="dense")
+    if case != "patches":
+        h = g.gain(h, "mix", (patches, c))
+    h = g.bias(h, "b", dims=(c,))
+    g.loss(g.linear(g.feature_reduce(h, (patches,), (c,), "pool", "mean", (-2,), False), g.dim("out"), "V"))
+    if case == "envelope":
+        g.ops[-1].attrs["uses"] = mono_min([Mono.of(batch=1), Mono.of(seq=1)])
+    positions = step_positions(g)
+    assert positions == ({"batch"} if case == "mixed" else None)
+    moved = executed_steps({}, {"patches": 4}, Run(Fraction(40), math.floor), positions)
+    assert (moved == (40, 40)) if case == "mixed" else "may move along ['patches']" in moved
 
 
 def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions():
