@@ -1833,6 +1833,7 @@ formal/TensorEngine/Proofs/DyckTracking/DichRadius.lean
 formal/TensorEngine/Proofs/DyckTracking/DichWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Dichotomy.lean
 formal/TensorEngine/Proofs/DyckTracking/DualHat.lean
+formal/TensorEngine/Proofs/DyckTracking/EmpGap.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpLocal.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpProjection.lean
 formal/TensorEngine/Proofs/DyckTracking/EmpStep.lean
