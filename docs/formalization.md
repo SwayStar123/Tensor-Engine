@@ -223,8 +223,6 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 - [x] attend backward: `Ops.attendBackV/P` (VJP, `attend_vjp`), mean-plus-noise second moments with
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
 - [x] mul / gain / residual / expand backward
-- [x] Broadcast gradient replay: a guarded maximum is independent of every relative mean at most 1 or absent
-  (`meanFree_every`, `Proofs/Core/Broadcast.lean`), including the untaken alternative at init (`agreeingReads_sound`).
 
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)
 - [x] aligned update action: (a xᵀ) x = a ‖x‖² (deterministic)
@@ -543,6 +541,11 @@ Since done (`docs/done.md`):
 - every primitive's Tensor Programs limit (T12, "Tensor Programs limits for every primitive").
 
 ## L1 — solver
+
+Broadcast gradient replay (`Proofs/Core/Broadcast.lean`): under `meanFree`, the rule evaluator gives the independent
+term at every resolved relative mean at most 1 or absent (`meanFree_every`), including the untaken choice at init
+(`agreeingReads_subst` under `Env.Fixed`).
+
 - [x] Stream fixed points (`Fixpoint`): at one ray, with slopes >= 0, `_holds`' piece test is the pre-fixed
   inequality, the least pre-fixed candidate is the least fixed point of the floored max-min-affine map, a pre-fixed
   candidate has a least one and none means no pre-fixed point (`_least_candidate`, `Diverges`), and `_least`'s fast-path

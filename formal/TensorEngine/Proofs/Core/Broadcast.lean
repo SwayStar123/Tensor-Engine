@@ -1,4 +1,4 @@
-/- A broadcast sum's maximum, including its evaluation in an untaken alternative (`Expr.agreeingReads`).
+/- A broadcast sum's maximum, including its evaluation in an untaken alternative (`agreeingReads`).
    A missing training-only mean at init is not an upper bound: the maximum must agree at *every*
    relative mean at most one. -/
 import TensorEngine.Proofs.Core.Replay
@@ -253,7 +253,7 @@ private theorem operand_subst {env : Env} (hf : env.Fixed) {e : Expr} (he : e.me
   rfl
 
 /-- Where the agreeing-choice charge changes, even after substituting any point for the unknowns,
-    replacing the mean table cannot change the choice's value. Fixed readings are as in `eval_subst`. -/
+    the choice has the same value at every resolved mean at most 1 or absent. Fixed readings as in `eval_subst`. -/
 theorem agreeingReads_subst {env : Env} {own : Own} {takesA : Bool} {c : Cond} {a b : Expr}
     (h : agreeingReads env own takesA c a b ≠ (if takesA then b else a).decided env own)
     (hag : branchesAgree env a b = true) (hf : env.Fixed) (axis : String) (z : Nat → Rat)
@@ -292,7 +292,9 @@ theorem agreeingReads_subst {env : Env} {own : Own} {takesA : Bool} {c : Cond} {
   let mean := Expr.var .broadcastMean
   let kept (env : Env) (c : Cond) (t a : Expr) :=
     let b := Expr.maxOf (.cat (.sum t mean) a)
-    branchesAgree env a b && agreeingReads env {} true c a b == b.decided env {}
+    branchesAgree env a b && match (((Expr.ite c a b).specialize env {} []).run ([], [])).run.run' {} with
+      | .ok (.ok (_, reads, _)) => !reads.isEmpty && reads == b.decided env {}
+      | _ => false
   kept env (.absent mean) (.maxOf (.cat g .unit)) g &&
     kept env (.absent mean) (.var .outputSize) (.input 0) &&
     kept (env.withMeans [("", some Exp.one, false)]) (.le mean .unit) .unit .unit
