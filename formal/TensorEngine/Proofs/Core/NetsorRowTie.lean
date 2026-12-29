@@ -238,12 +238,19 @@ theorem opInfo_fields {f : Protocol.Fields} {op : OpInfo} (h : Protocol.opInfo f
 
 /-- A call reads a field its op sets as the op's. -/
 theorem callFields_lookup {c : Cert} {g : GOp} {call : Call} {fac aa k v : String} (hk : k ≠ "selects")
-    (h : Protocol.lookupField g.fields k = some v) : Protocol.lookupField (callFields c g call fac aa) k = some v := by
+    (hr : k ≠ "read_share") (h : Protocol.lookupField g.fields k = some v) :
+    Protocol.lookupField (callFields c g call fac aa) k = some v := by
   unfold Protocol.lookupField at h ⊢
   obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 h
   simp only [callFields, List.cons_append]
   rw [List.find?_cons_of_neg (by simpa using hk.symm)]
-  simp only [List.find?_append, hp, Option.some_or, Option.map_some]
+  cases c.readShare g with
+  | none => simp only [Option.map_none, Option.toList_none, List.nil_append, List.find?_append, hp, Option.some_or,
+      Option.map_some]
+  | some e =>
+    simp only [Option.map_some, Option.toList_some, List.cons_append]
+    rw [List.find?_cons_of_neg (by simpa using hr.symm)]
+    simp only [List.find?_append, List.find?_nil, Option.none_or, hp, Option.some_or, Option.map_some]
 
 theorem lookup_of_str {fs : Protocol.Fields} {k d v : String} (h : Protocol.str fs k d = v) (hv : v ≠ d) :
     Protocol.lookupField fs k = some v := by
@@ -259,21 +266,22 @@ structure Call.Read (c : Cert) (j : ℕ) (g : GOp) (f : Protocol.Fields) (op : O
   ctx : Protocol.context f = .ok ctx
 
 theorem Call.Read.lookup {c : Cert} {j : ℕ} {g : GOp} {f : Protocol.Fields} {op : OpInfo} {ctx : Rules.Ctx}
-    (h : Call.Read c j g f op ctx) {k v : String} (hk : k ≠ "selects") (hv : Protocol.lookupField g.fields k = some v) :
-    Protocol.lookupField f k = some v := by
+    (h : Call.Read c j g f op ctx) {k v : String} (hk : k ≠ "selects") (hr : k ≠ "read_share")
+    (hv : Protocol.lookupField g.fields k = some v) : Protocol.lookupField f k = some v := by
   obtain ⟨own, hf⟩ := h.fields
   obtain ⟨fac, aa, rfl⟩ := fieldsOf_fields hf
-  exact callFields_lookup hk hv
+  exact callFields_lookup hk hr hv
 
 theorem Call.Read.kind {c : Cert} {j : ℕ} {g : GOp} {f : Protocol.Fields} {op : OpInfo} {ctx : Rules.Ctx}
     (h : Call.Read c j g f op ctx) {k : String} (hk : Protocol.str g.fields "kind" "" = k) (hne : k ≠ "") :
     op.kind = k := by
-  rw [(opInfo_fields h.op).1, Protocol.str, h.lookup (by decide) (lookup_of_str hk hne)]
+  rw [(opInfo_fields h.op).1, Protocol.str, h.lookup (by decide) (by decide) (lookup_of_str hk hne)]
   rfl
 
 /-- A size the compiler read along the axis is the call's, and is along the axis alone. -/
 theorem Call.Read.sizeAxis {c : Cert} {j : ℕ} {g : GOp} {f : Protocol.Fields} {op : OpInfo} {ctx : Rules.Ctx}
-    (h : Call.Read c j g f op ctx) {key : String} (hkey : key ≠ "selects") {v : ℚ} (hs : Netsor.size c g key = .ok v) :
+    (h : Call.Read c j g f op ctx) {key : String} (hkey : key ≠ "selects")
+    (hshare : key ≠ "read_share") {v : ℚ} (hs : Netsor.size c g key = .ok v) :
     ∃ e, Protocol.mono f key = .ok e ∧ ∀ p ∈ e, p.1 = c.axis := by
   unfold Netsor.size at hs
   cases hp : Protocol.parseMono (Protocol.str g.fields key "_") with
@@ -295,7 +303,7 @@ theorem Call.Read.sizeAxis {c : Cert} {j : ℕ} {g : GOp} {f : Protocol.Fields} 
         rw [← h', hp] at h0
         cases h0
       refine ⟨e, ?_, hall⟩
-      rw [Protocol.mono, h.lookup hkey (lookup_of_str rfl hne)]
+      rw [Protocol.mono, h.lookup hkey hshare (lookup_of_str rfl hne)]
       exact hp
 
 theorem readsAt_sound {c : Cert} {j : ℕ} {g : GOp} (hj : readsAt c j = true) (hg : c.ops[j]? = some g) :
@@ -338,7 +346,7 @@ theorem ruleGrad_pass {c : Cert} {j : ℕ} {g : GOp} (hj : readsAt c j = true) (
         split at hfn <;> simp_all
       rw [(opInfo_fields h.op).2.1, Protocol.str]
       rcases hv with hv | hv | hv <;>
-        · rw [h.lookup (by decide) (lookup_of_str hv (by decide))]
+        · rw [h.lookup (by decide) (by decide) (lookup_of_str hv (by decide))]
           simp
     rcases hfn' with hfn' | hfn' | hfn' <;>
       simp [Rules.backward, hkind, hfn', Rules.need, Claims.ACT_BACKWARD, Claim.exponent, Claim.termValue,
@@ -360,8 +368,8 @@ theorem ruleGrad_linear {c : Cert} (hax : Exp.unknownKey c.axis = none) (hsp : (
       ∀ y : ℕ → ℝ, Exp.lin y T = evalR ((gaugeForm c q).getD []) y + Exp.lin y G := by
   obtain ⟨f, op, ctx, h, hfac⟩ := readsAt_sound hj hg
   have hkind := h.kind hk (by decide)
-  obtain ⟨ei, hei, hia⟩ := h.sizeAxis (by decide) hin
-  obtain ⟨eo, heo, hoa⟩ := h.sizeAxis (by decide) hout
+  obtain ⟨ei, hei, hia⟩ := h.sizeAxis (by decide) (by decide) hin
+  obtain ⟨eo, heo, hoa⟩ := h.sizeAxis (by decide) (by decide) hout
   obtain ⟨-, -, hpin, hpout⟩ := opInfo_fields h.op
   obtain rfl : op.paramFanIn = ei := Except.ok.inj (hpin.symm.trans hei)
   obtain rfl : op.paramFanOut = eo := Except.ok.inj (hpout.symm.trans heo)
