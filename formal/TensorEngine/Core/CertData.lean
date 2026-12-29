@@ -160,8 +160,8 @@ structure Cert where
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
-  averages : List (Option Bool) := []    -- per op, an average's scale over fixed keys or ids (`Overlap.averages`)
-  leads : List (Option (String × List String)) := []  -- per op, a lookup-led average's sum, lookups (`Overlap.averages`)
+  averages : Array (Option Bool) := #[]    -- per op, an average's scale over fixed keys or ids (`Overlap.averages`)
+  leads : Array (Option (String × List String)) := #[]  -- per op, a lookup-led average's sum, lookups (`Overlap.averages`)
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   meanZero : List Bool := []              -- per op, whether its writes are mean zero over depth (`DepthTie.decide`)
@@ -1211,7 +1211,8 @@ def parse (text : String) : Except String Cert := do
   let freeCounts := Overlap.freeCounts (c.ops.map (·.overlapOp c))
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
   let meanZero := DepthTie.decide (c.ops.map (·.node c)) c.streams
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, leads, freeCounts
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, freeCounts
+                averages := averages.toArray, leads := leads.toArray
                 product, meanZero }
 
 end TensorEngine.Core.Cert

@@ -279,8 +279,8 @@ def formScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : 
     Require that input in the terms themselves so the scale derivation covers it. -/
 def averageScale (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat)
     (g : GOp) : Option (Rat × List String) := do
-  guard (c.coreAverage j == some true && !g.split && !(g.node c).zero)
   let v ← g.overlap.valueInput g.ins
+  guard (c.coreAverage j == some true && !g.split && !(g.node c).zero)
   let terms ← (forwardTerms c rs j g true).toOption
   guard (terms.any fun p => (p.1.form ++ p.2.form).any fun e => c.vars[e.1]? == some ("F", v))
   let q ← (termsPeak c ss ups g terms).toOption

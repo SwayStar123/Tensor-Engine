@@ -1994,10 +1994,10 @@ def test_the_streams_lookup_survives_the_writes_before_the_attention_average():
     """The W_q gradient gets past the divisor of the attention average even on later layers."""
     e = _deep_steps()
     grad = _deep_report().steps["grad", "W_q"]
-    # Without the norm-channel fix the rebuilt gradient still needs a variable that the LP cannot certify.
+    # Until the depth premise is discharged, the next norm still needs the residual scale.
     if grad != "certified":
-        assert re.fullmatch(r"uncertified: reads variable \d+: the recipe's rows are not rebuilt: "
-                            r"call \d+: rms_norm_output's reading is not shown attained", grad), grad
+        assert re.fullmatch(r"uncertified: the backward row of ln_mlp to res_attn: the forward scale of res_attn: "
+                            r"call \d+: residual_depth_bound rests on per-layer buffers differ, not stated", grad), grad
     with mock.patch.object(core, "available", lambda: False):
         absent, = certificate.check([e])
     assert absent.steps["grad", "W_q"] == certificate.UNAVAILABLE

@@ -394,9 +394,8 @@ private theorem termsValue_max {j : ℕ} {g : GOp} {b : Bool} (h : termsValue c 
   rw [hall] at hk
   cases hk
 
-/-- The core decides a divisor attained only at its exact scale: the forward terms, read without the divisor premise,
-    peak at the largest of the op's exact forms at `x*`. That the forms are attained is `Cert.exactOf`'s trust (its average
-    law; `passes_spec` for `passes`), not proved here. -/
+/-- The form branch peaks at the largest exact form at `x*`. Attainment of those forms
+    is `Cert.exactOf`'s trust, not proved here. -/
 private theorem formScale_attained {j : ℕ} {g : GOp} {ps : List String}
     (h : formScale c rs ex ss ups j g = some (q, ps)) :
     (∃ forms, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) ∧
@@ -435,7 +434,7 @@ theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
   | none =>
     have ha : averageScale c rs ss ups j g = some (q, ps) := by simpa [exactScale, hf] using h
     simp only [averageScale, bind, Option.bind_eq_some_iff, guard, pure, Option.some.injEq, Prod.mk.injEq] at ha
-    obtain ⟨_, hg, v, hv, terms, ht, _, hm, q', hq, _, ha, rfl, rfl⟩ := ha
+    obtain ⟨v, hv, _, hg, terms, ht, _, hm, q', hq, _, ha, rfl, rfl⟩ := ha
     split at hg <;> try contradiction
     rename_i hcond
     split at hm <;> try contradiction
