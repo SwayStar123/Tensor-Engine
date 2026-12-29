@@ -349,22 +349,33 @@ theorem Prog.checkShape_ok {p : Prog} {c : Cert} {u : Unit} (h : p.checkShape c 
     back from it alone give its rows, readout and base constant) and its shape checks. -/
 theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ (∃ x, lossLaw c = .ok x) ∧
-      (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ ∃ D f bw, widthDim c = some D ∧
-      passes (Entries.lookup p) c D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
+      (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ (inputCut c).separate p = true ∧
+      ∃ D f bw, widthDim (inputCut c).body = some D ∧
+      passes (Entries.lookup p) (inputCut c).body D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc
-  simp only [bind, Except.bind, pure, Except.pure, Intern.verify_eq, Intern.contains_eq] at hc
-  split at hc <;> try contradiction
-  split at hc <;> try contradiction
-  rename_i hnd
-  split at hc <;> try contradiction
-  rename_i hsh
-  split at hc <;> try contradiction
-  rename_i x hl
+  by_cases hs : c.streams.isEmpty = true
+  case neg => simp [hs, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [hs, Bool.not_true, Bool.false_eq_true, ite_false, bind, Except.bind, pure, Except.pure] at hc
+  by_cases hnd : (c.ops.map (·.out)).Nodup
+  case neg => simp [hnd, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [hnd, decide_true, Bool.not_true, Bool.false_eq_true, ite_false] at hc
+  cases hsh : sharedParam c
+  case true => simp [hsh, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [hsh, Bool.false_eq_true, ite_false] at hc
+  cases hl : lossLaw c
+  case error e => simp [hl] at hc
+  rename_i x
+  simp only [hl] at hc
+  cases ha : nonWidth c
+  case some a => simp [ha, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [ha, Intern.verify_eq, Intern.contains_eq] at hc
   split at hc <;> try contradiction
   rename_i D hD
   split at hc <;> try contradiction
   split at hc <;> try contradiction
+  split at hc <;> try contradiction
+  rename_i hsep
   split at hc <;> try contradiction
   rename_i hck
   split at hc <;> try contradiction
@@ -373,7 +384,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   rename_i hcs
   cases hc
   obtain ⟨hsd, hst⟩ := Prog.checkShape_ok hcs
-  refine ⟨by simpa using hwf, by simpa using hnd, by simpa using hsh, ⟨x, hl⟩, hsd, hst, D, ?_⟩
+  refine ⟨by simpa using hwf, hnd, rfl, ⟨x, rfl⟩, hsd, hst, by simpa using hsep, D, ?_⟩
   unfold checks at hck
   split at hck
   · rename_i f bw hp

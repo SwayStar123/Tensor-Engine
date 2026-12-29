@@ -2,6 +2,7 @@
    (`nodes_inv`) at the rows it reads, its backward fold over the ops up to the readout, in reverse, adds each op's
    inputs' cotangents (`sweep_inv`, `input_vjp`) to their gradient rows, each complete before its op is swept (an op
    reads only earlier ops). -/
+import TensorEngine.Proofs.Core.NetsorInputs
 import TensorEngine.Proofs.Core.NetsorTermBwd
 
 noncomputable section
@@ -594,21 +595,9 @@ theorem input_cls {p : Prog} {C : Ctx} {fw : List (String × Expr)} {pre : Array
       | none => cases hw : oneOf C.ax .width (C.t.labelsOf m) <;> simp [he, hw, hf] at h
       | some f =>
         simp only [he, hf] at h
-        by_cases hsel : (k == 0 && Lookup.selects (produced C.c) C.g.ins C.g.encs) = true
+        by_cases hsel : (source C.c C.g == some u) = true
         · rw [if_pos hsel] at h
-          obtain rfl := ((pure_ok_iff _ _).1 h).symm
-          simp only [Bool.and_eq_true, beq_iff_eq] at hsel
-          obtain ⟨rfl, hsel⟩ := hsel
-          refine Or.inr ⟨rfl, ?_, f, rfl⟩
-          unfold Lookup.selects at hsel
-          split at hsel
-          · rename_i u' _ _ _ hins _
-            rw [hins] at hu
-            simp only [List.getElem?_cons_zero, Option.some.injEq] at hu
-            subst hu
-            simp only [Bool.and_eq_true, Bool.not_eq_true'] at hsel
-            exact hsel.1
-          · cases hsel
+          exact Or.inr ⟨rfl, source_external (beq_iff_eq.mp hsel), f, ((pure_ok_iff _ _).1 h).symm⟩
         · rw [if_neg hsel] at h
           refuse h
 
@@ -1129,7 +1118,7 @@ theorem early_op {r : Nat} {o : String} (hro : F.readout = some (r, o, p.scale, 
 theorem bwd_fold {BW : List (String × Expr)} (hr : termRows F BW = p.rows) {r : Nat} {o : String}
     (hro : F.readout = some (r, o, p.scale, p.readout)) (hR : RoOk c p F r o p.scale p.readout)
     (h : (c.ops.take (r + 1)).reverse.foldlM (bwdOp (Entries.lookup p) c D F) [] = .ok BW) :
-    ∀ u, (BW.lookup u).isSome → ∀ i, rowVal p (modelAt c p μ y n) W BW u i =
+    ∀ u, (BW.lookup u).isSome → produced c u = true ∧ ∀ i, rowVal p (modelAt c p μ y n) W BW u i =
       ((c.ops.filter (·.ins.contains u)).map fun g => vjpOf c p μ y W g u readoutGauge i).sum := by
   obtain ⟨g₀, _, _, _, _, _, hg₀, hout, -⟩ := id hR
   have hrl : r < c.ops.length := (List.getElem?_eq_some_iff.1 hg₀).1
@@ -1182,8 +1171,9 @@ theorem bwd_fold {BW : List (String × Expr)} (hr : termRows F BW = p.rows) {r :
       · exact h0
       · simp [h0] at hrl
     subst hj0
-    intro u hu i
+    intro u hu
     obtain ⟨hp, k, hk, g, hg, hm⟩ := hK u hu
+    refine ⟨hp, fun i => ?_⟩
     have huo : u ≠ o := by
       rintro rfl
       exact out_not_in hnd hD hg₀ hg hk (hout ▸ hm)
@@ -1316,9 +1306,12 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (Strin
   · exact Or.inl ho
   · exact Or.inr (by simpa using hl g ⟨hg, hlg⟩ ho)
 
-/-- **The term compiler is sound**: what it accepts meets `CompileSound`. -/
-theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
-  obtain ⟨hwf, hnd, hsh, -, -, -, D, f, BW, hD, hp, hr, hk⟩ := compile_spec hc
+/-- The passes read back from the program are the conditioned network's init passes. -/
+theorem passes_sound {c : Cert} {p : Prog} (hwf : p.wf = true) (hnd : (c.ops.map (·.out)).Nodup)
+    (hsh : sharedParam c = false) {D : String} {f : Fwd} {BW : List (String × Expr)} (hD : widthDim c = some D)
+    (hp : passes (Entries.lookup p) c D = .ok (f, BW)) (hr : termRows f BW = p.rows)
+    (hk : (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true) :
+    ∀ μ, WidthSound c p μ := by
   obtain ⟨hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
   rw [hro] at hk
   simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk
@@ -1342,7 +1335,7 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     exact hz
   refine ⟨fun g hg i hrow => ?_, g₀, q₀, ⟨List.mem_of_getElem? hg₀, hq, sizeAt_ok c g₀ "pin" hpin,
     sizeAt_ok c g₀ "pout" hpout⟩, hgauge, fun g hg => ?_, fun g hg => ?_, fun g hg hl => ?_,
-    ⟨t₀, u₀, ht₀, hins, fun r' => ?_, fun g hg hz hl => ?_⟩, fun u hu i => ?_⟩
+    ⟨t₀, u₀, ht₀, hins, fun r' => ?_, fun g hg hz hl => ?_⟩, fun u hu => ?_⟩
   · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hg
     rw [hany] at hrow
     obtain ⟨-, -, ⟨_, _, _, _, _, _, _, _, hnone⟩ | ⟨t, cs, ht, -, O, -, ⟨w, e, hre, hfwe⟩ | ⟨_, _, _, _, _, hnone⟩⟩⟩ :=
@@ -1407,7 +1400,19 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     unfold coord
     rw [dif_pos r'.2]
     exact congrArg _ (dif_pos r'.2)
-  · rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
-    exact bwd_fold hnd hdone hr hro hR hB u (by rw [← hanyB]; exact hu) i
+  · obtain ⟨hp, heq⟩ := bwd_fold hnd hdone hr hro hR hB u (by rw [← hanyB]; exact hu)
+    refine ⟨hp, fun i => ?_⟩
+    rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
+    exact heq i
+
+/-- The term compiler is sound at the fixed input cut and on both width passes. -/
+theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
+  obtain ⟨hwf, hn, hsh, _, _, _, hsep, _, _, _, hD, hp, hr, hk⟩ := compile_spec hc
+  have hs := Inputs.body_sublist c
+  refine ⟨hn.sublist ((Inputs.fixed_sublist c).map _), Inputs.closed c hn,
+    fun _ => Inputs.separate hsep, fun d _ => d.eval hn,
+    fun _ => Inputs.readers hn, Inputs.modelAt_eq hsep, passes_sound hwf (hn.sublist (hs.map _)) ?_ hD hp hr hk⟩
+  simp only [sharedParam, Bool.not_eq_false', decide_eq_true_eq] at hsh ⊢
+  exact hsh.sublist (hs.filterMap _)
 
 end TensorEngine.Core.Netsor

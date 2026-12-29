@@ -3,12 +3,64 @@
    row the sum over its readers of their terms' `vjpInput`. -/
 import TensorEngine.Proofs.Core.NetsorLift
 import TensorEngine.Proofs.Core.TermEval
+import TensorEngine.Proofs.Programs.Stability.Tail
 
 noncomputable section
 
 namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Rules Cert
+
+namespace Feature
+
+variable (x : Feature)
+
+/-- In units of the effective scale, complete a row with prescribed projection `v`, leaving
+    all perpendicular coordinates free. -/
+def row (a : ℕ → ℝ) (v : ℝ) (j : ℕ) : ℝ :=
+  a j + (v - ∑ k ∈ Finset.range x.dim, x.value k * a k) /
+    (∑ k ∈ Finset.range x.dim, x.value k ^ 2) * x.value j
+
+theorem project (a : ℕ → ℝ) (v : ℝ) :
+    ∑ j ∈ Finset.range x.dim, x.value j * x.row a v j = v := by
+  let t := ∑ k ∈ Finset.range x.dim, x.value k * a k
+  let e := ∑ k ∈ Finset.range x.dim, x.value k ^ 2
+  have he : e ≠ 0 := x.nonzero
+  have h (j : ℕ) : x.value j * x.row a v j =
+      x.value j * a j + (v - t) / e * x.value j ^ 2 := by
+    unfold row t e
+    ring
+  simp_rw [h]
+  rw [Finset.sum_add_distrib, ← Finset.mul_sum]
+  change t + (v - t) / e * e = v
+  rw [div_mul_cancel₀ _ he]
+  ring
+
+/-- This covers every actual table row, not just rank-one tables. -/
+theorem reconstruct (a : ℕ → ℝ) :
+    x.row a (∑ j ∈ Finset.range x.dim, x.value j * a j) = a := by
+  funext j
+  simp [row]
+
+theorem lookup (a : ℕ → ℝ) (d i : ℕ) (hi : i < d) :
+    ∑ j ∈ Finset.range d, (if j = i then (1 : ℝ) else 0) * a j = a i := by
+  simp [ite_mul, hi]
+
+open MeasureTheory ProbabilityTheory
+
+/-- Conditional on the fixed feature, each independent Gaussian row contributes one Gaussian
+    with scale the feature norm, absorbed into the input layer's base constant. -/
+theorem gaussian :
+    (Measure.pi fun _ : Fin x.dim => gaussianReal 0 1).map (fun a => ∑ j : Fin x.dim, a j * x.value j) =
+      (gaussianReal 0 1).map (fun z => Real.sqrt (∑ j ∈ Finset.range x.dim, x.value j ^ 2) * z) := by
+  have hp : 0 ≤ ∑ j ∈ Finset.range x.dim, x.value j ^ 2 := Finset.sum_nonneg fun _ _ => sq_nonneg _
+  rw [Programs.Stab.map_sum_gaussian (fun j : Fin x.dim => x.value j),
+    Fin.sum_univ_eq_sum_range (fun j => x.value j ^ 2), gaussianReal_map_const_mul, mul_zero]
+  congr 1
+  ext
+  simp [Real.sq_sqrt hp, max_eq_left hp]
+
+end Feature
 
 /-! ### The soundness statement -/
 
@@ -45,9 +97,12 @@ def factorAt (g : GOp) : ℝ := fixedFactor c g + match g.factor, varOf c "alpha
   | some none, some a => y a
   | _, _ => 0
 
+/-- The op's only external input direction. -/
+def featureOf (g : GOp) : Feature := μ.feature ((source c g).getD "")
+
 /-- Op `g`'s parameter at coordinates `xs` of labels `ls`: its base constant times n^σ times its start (`law`): one for
     a constant, the program's draw for a Gaussian (a vector, a square matrix (fan-out, fan-in), an input layer's
-    selected column, the readout's rows), zero otherwise. -/
+    table with given projection, the readout's rows), zero otherwise. -/
 def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
   -- no parameter: `compile` refuses a parameter leaf without one (`Ctx.param`)
   let q := g.param.getD ""
@@ -55,7 +110,9 @@ def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
   let ax := axAt c g t
   match Protocol.str g.fields "law" "-", ((ls.zip xs).filter (ax ·.1 != some Ax.unit)).map fun (l, x) => (ax l, x) with
   | "const", _ => w
-  | "gaussian", [(some Ax.width, i)] | "gaussian", [(some Ax.width, i), (some Ax.fixed, _)] => w * coord (p.vector p.zeroVec μ W q) i
+  | "gaussian", [(some Ax.width, i)] => w * coord (p.vector p.zeroVec μ W q) i
+  | "gaussian", [(some Ax.width, i), (some Ax.fixed, j)] =>
+    w * (featureOf c μ g).row (μ.table q i) (coord (p.vector p.zeroVec μ W q) i) j
   | "gaussian", [(some Ax.width, i), (some Ax.width, j)] =>
     w * if h : i < n ∧ j < n then p.square μ W q ⟨i, h.1⟩ ⟨j, h.2⟩ else 0
   | "gaussian", [(some Ax.fixed, r), (some Ax.width, j)] =>
@@ -70,19 +127,18 @@ def inLabels (t : Valued) (k : Nat) : List Nat :=
     | _ => none).getD []
 
 /-- Op `g`'s environment at point `y`, width `n` and draw `W`: a width label has extent n, a batch or position label one
-    (one example at one position), a fixed label the readout's outputs on the readout and one elsewhere (a selected
-    input reads one column); an input is its row in the program at `y` (the selected input one), a parameter
+    (one example at one position), a fixed label the readout's outputs on the readout and the feature dimension elsewhere; an input is its row at `y`
+    or the actual fixed feature at the contracted coordinate, a parameter
     `paramAt`, a factor n^`factorAt`. -/
 def envOf (g : GOp) (t : Valued) : Env ℝ where
   ext l := match axAt c g t l with
     | some Ax.width => n
-    | some Ax.fixed => if rootFixed c g t then μ.dOut else 1
+    | some Ax.fixed => if rootFixed c g t then μ.dOut else (featureOf c μ g).dim
     | _ => 1
   input k xs := match g.ins[k]? with
     | some u => if produced c u then
         coord (p.val p.zeroVec (modelAt c p μ y n) W u false) (coordWith (axAt c g t) Ax.width (inLabels t k) xs)
-      -- a certificate input: only the selected one compiles (`Ctx.node`: "a dense fixed fan-in input")
-      else 1
+      else (μ.feature u).value (coordWith (axAt c g t) Ax.fixed (inLabels t k) xs)
     | none => 0     -- `Ctx.node` refuses ("no input k")
   leaf m xs := match t.val m with
     | .param => paramAt c p μ y W g t (t.labelsOf m) xs
@@ -123,15 +179,15 @@ def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g wi
       t.vjpInput (envOf c p μ y W g t) (dyOf c p μ y W g t ρ) k
         ((inLabels t k).map fun l => if axAt c g t l = some Ax.width then i else 0)).sum
 
-/-- **The term compiler's soundness statement** (O34 handoff §3), at every LP point `y` (x* is `solved c`), width and
+/-- **The width passes at the conditioned inputs**, at every LP point `y` (x* is `solved c`), width and
     draw, the program run at `modelAt` (its base constants carrying each parameter's gauge move): each forward row is
     its op's term's value at the op's environment at `y`, multi-input ops included; every op is a forward row, the
     readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the
     program's readout, and a loss-read bias's term is the readout's outputs plus the bias's value (`Prog.biasAt`);
     each gradient row is the sum over its readers of their terms' VJPs, seeded at the readout by the loss gradient at
     x*'s normalisation. -/
-def CompileSound : Prop :=
-  ∀ (μ : Model) (y : ℕ → ℝ) (n : ℕ), 0 < n → ∀ W : Idx (p.matrices μ) n → ℝ,
+def WidthSound : Prop :=
+  ∀ (y : ℕ → ℝ) (n : ℕ), 0 < n → ∀ W : Idx (p.matrices μ) n → ℝ,
     (∀ g ∈ c.ops, ∀ i : Fin n, (p.rows.any fun r => r.tensor == g.out && !r.backward) = true →
       ∃ t, termOf g = some t ∧
         p.val p.zeroVec (modelAt c p μ y n) W g.out false i = t.eval (envOf c p μ y W g t) (outCoord c g t i)) ∧
@@ -144,7 +200,7 @@ def CompileSound : Prop :=
         ∀ g ∈ c.ops, ZeroBias c p ((widthDim c).getD "") g g₀ → g.loss = true →
           ∃ t, termOf g = some t ∧ ∀ r : Fin μ.dOut, t.eval (biasEnv c p μ y W g t (yOf c p μ y W g₀ t₀))
             (fixedAt c g t r) = yOf c p μ y W g₀ t₀ r + p.biasAt (modelAt c p μ y n) W r) ∧
-      ∀ u, (p.rows.any fun r => r.tensor == u && r.backward) = true → ∀ i : Fin n,
+      ∀ u, (p.rows.any fun r => r.tensor == u && r.backward) = true → produced c u = true ∧ ∀ i : Fin n,
         p.val p.zeroVec (modelAt c p μ y n) W u true i = ((c.ops.filter (·.ins.contains u)).map fun g =>
           vjpOf c p μ y W g u (gaugeAt c g₀ q₀) i).sum
 

@@ -2,7 +2,7 @@
    `Core/TermEval`'s term of the op) to a NETSOR⊤+ program: one recursion over the term's nodes per op forward, one
    reverse sweep per op backward mirroring `Valued.cotangents`. A node compiles to a row over the program's width (its
    value n^x times an `Expr` at its width coordinate), a constant (n^x times an `Expr`), a parameter leaf a contraction
-   reads, the selected input or the readout; anything else is refused with a reason. The exponent x tracks the powers
+   reads, a fixed input or the readout; anything else is refused with a reason. The exponent x tracks the powers
    of n a node's value carries apart from its row (init scales, factors, sums over the width); every row the program
    keeps carries none. The passes run twice: once adding the program's entries as they are met (`Entries.build`), then
    reading them from the built program alone (`Entries.lookup`), which the proofs read; the program's shape checks
@@ -48,6 +48,7 @@ def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
   let lab := labelOf t.term l
   match lab.sort, lab.extent, (labelSizes g).getD l none with
   | .batch, _, _ | .position, _, _ => some .unit
+  | .feature, .lit d, some e => if d > 0 && along c e == some 0 then some .fixed else none
   | .feature, .dim d, some e =>
     if d == D && e == [(c.axis, 1)] then some .width
     else if along c e == some 0 then some .fixed else none
@@ -61,8 +62,11 @@ def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
 
 def units (ax : Nat → Option Ax) (ls : List Nat) : Bool := ls.all (ax · == some .unit)
 
+/-- The external feature read by an input layer. Only one projection of a given draw is a fresh vector. -/
+def source (c : Cert) (g : GOp) : Option String := g.ins.find? (!produced c ·)
+
 /-- A compiled node: a row over width label `w` (value n^x · `e` at coordinate `c w`), a constant (n^x · `e`), a
-    parameter leaf only a contraction reads, the selected input over fixed label `f`, or the readout over fixed label
+    parameter leaf only a contraction reads, an input over fixed label `f`, or the readout over fixed label
     `o` with base constant `k` (n^x · κ_k · (1/n) Σ_j u_{c o, j} · `e`_j, `u` the readout's rows). -/
 inductive Cls
   | row (w : Nat) (e : Expr) (x : Rat)
@@ -247,11 +251,11 @@ def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
     else throw s!"{C.g.out}: {q} is not square"
   | _ => throw s!"{C.g.out}: {q} is no matrix"
 
-/-- Contraction `ls` of the selected input (fixed label `f`) with matrix leaf `lf`: the parameter's selected column. -/
+/-- Contraction on the fixed feature: a Gaussian column in the input direction, with its norm in the base constant. -/
 def einSel (ls args : List Nat) (lf f : Nat) : m Cls := do
   let q ← liftE C.param
   if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
-  if C.t.summed ls args != [f] then throw s!"{C.g.out}: a contraction over more than the selected input"
+  if C.t.summed ls args != [f] then throw s!"{C.g.out}: a contraction over more than the fixed input"
   match C.t.labelsOf lf, oneOf C.ax .width ls with
   | [b, a], some w =>
     if a != f || b != w then throw s!"{C.g.out}: {q} is not an input layer"
@@ -340,8 +344,8 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
     match fw.lookup u, oneOf C.ax .width ls, oneOf C.ax .fixed ls with
     | some e, some w, _ => pure (.row w e 0)
     | Option.none, _, some f =>
-      if k == 0 && Lookup.selects (produced C.c) C.g.ins C.g.encs then pure (.sel f)
-      else throw s!"{C.g.out}: a dense fixed fan-in input"
+      if source C.c C.g == some u then pure (.sel f)
+      else throw s!"{C.g.out}: no single external input direction"
     | _, _, _ => throw s!"{C.g.out}: input {u} is no compiled row"
   | .leaf _ => match C.t.val n with
     | .lit q => liftE (C.shaped ls Option.none (.lit q) 0)
@@ -889,6 +893,50 @@ def Prog.checkShape (p : Prog) (c : Cert)
   if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
   if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
 
+/-- Local condition for conditioning on an op. Check *all* intermediate labels, not just the output:
+    a contraction over width can have a fixed-size result. The op must also be closed over earlier features. -/
+def fixedOp (c : Cert) (D : String) (g : GOp) : Bool :=
+  !g.loss && !g.zero && g.stream.isNone && !g.mapped && !g.split && !g.unit && g.sends.all id &&
+  (factor c g).toOption == some 0 && g.param.all (fun q => (sigma c g q).toOption == some 0) &&
+  (termOf g).any fun t =>
+    let ax := axOf c g D t
+    t.term.nodes.all (fun a => a.labels.all fun l => (ax l).any (· != .width)) &&
+    t.evaluable && (List.range t.term.nodes.size).all fun k => match t.nd k, t.val k with
+      | .draw .., _ => false
+      | .leaf _, .param => g.param.isSome
+      | .input j _, _ => (g.ins[j]?).isSome
+      | _, _ => true
+
+/-- Memoized data-only outputs. A produced input enters the set only after its own successful check. -/
+def featureStep (c : Cert) (D : String) (internal : String → Bool)
+    (seen : Array (List String)) (g : GOp) : Array (List String) :=
+  let slot := bucket c.ops.length
+  if g.ins.all (fun u => !internal u || (seen[slot u]?.getD []).contains u) && fixedOp c D g then
+    seen.modify (slot g.out) (g.out :: ·)
+  else seen
+
+structure Cut where
+  fixed : List GOp
+  body : Cert
+
+/-- The two sides of the input boundary, in graph order. Only the body emits program rows. -/
+def inputCut (c : Cert) : Cut :=
+  let internal := members (c.ops.map (·.out))
+  let D := (widthDim c).getD ""
+  let seen := c.ops.foldl (featureStep c D internal) (Array.replicate (c.ops.length + 1) [])
+  let fixed := fun g : GOp => (seen[bucket c.ops.length g.out]?.getD []).contains g.out
+  ⟨c.ops.filter fixed, {c with ops := c.ops.filter (!fixed ·)}⟩
+
+/-- The two sides share neither a parameter draw nor a row name. -/
+def Cut.separate (a : Cut) (p : Prog) : Bool :=
+  let used := members (p.params ++ p.vecs ++ p.mats)
+  let emitted := members (p.rows.map (·.tensor))
+  a.fixed.all fun g => !g.param.any used && !emitted g.out
+
+/-- These scaling directions change the number of examples, iterations or branches, not just a feature width. -/
+def nonWidth (c : Cert) : Option String :=
+  (c.weights.find? fun (a, r) => r != 0 && ["seq", "positions", "depth", "experts"].contains a).map Prod.fst
+
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
 def compile (c : Cert) : Except Refusal Prog := do
@@ -896,12 +944,15 @@ def compile (c : Cert) : Except Refusal Prog := do
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c
-  let some D := widthDim c | throw "no width label"
-  let ((f, bw), d) ← (passes Entries.build c D).run Draft.start
+  if let some a := nonWidth c then throw s!"{a} grows: the program requires fixed positions, depth and branch count"
+  let cut := inputCut c
+  let some D := widthDim cut.body | throw "no width label"
+  let ((f, bw), d) ← (passes Entries.build cut.body D).run Draft.start
   let some (_, _, k, e) := f.readout | throw "no readout"
   let p := {d.prog with instrs := d.ins.toList, readout := e, scale := k, rows := termRows f bw}
   let names := p.rows.foldl (fun t r => Intern.classify t r.expr) (Intern.classify d.token e)
-  if !Intern.verify c D p names then throw "a program its own check does not read back"
+  if !cut.separate p then throw "a fixed input shares a program draw or row"
+  if !Intern.verify cut.body D p names then throw "a program its own check does not read back"
   if !p.wf then throw "an ill-formed program"
   p.checkShape c (Intern.contains names)
   pure p

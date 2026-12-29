@@ -1,0 +1,347 @@
+/- The fixed inputs of a compiled network: closure, separation of draws, and evaluation at
+   the original terms. Conditioning on their values leaves the program's gauges unchanged. -/
+import TensorEngine.Proofs.Core.NetsorTermSound
+
+noncomputable section
+
+namespace TensorEngine.Core.Netsor
+
+open TensorEngine.Rules Cert
+open _root_.TensorEngine.Core.Term (Valued Env Coord)
+
+namespace Inputs
+
+variable (c : Cert)
+
+private def seen (l : List GOp) (u : String) : Bool :=
+  let table := l.foldl (featureStep c ((widthDim c).getD "") (members (c.ops.map (·.out))))
+    (Array.replicate (c.ops.length + 1) [])
+  (table[bucket c.ops.length u]?.getD []).contains u
+
+private theorem seen_snoc (l : List GOp) (g : GOp) (u : String) :
+    seen c (l ++ [g]) u = true ↔ seen c l u = true ∨
+      g.out = u ∧ fixedOp c ((widthDim c).getD "") g = true ∧
+        ∀ v ∈ g.ins, produced c v = true → seen c l v = true := by
+  let table := l.foldl (featureStep c ((widthDim c).getD "") (members (c.ops.map (·.out))))
+    (Array.replicate (c.ops.length + 1) [])
+  have hsize : table.size = c.ops.length + 1 := by
+    unfold table
+    induction l using List.reverseRecOn with
+    | nil => simp
+    | append_singleton pre g ih =>
+      rw [List.foldl_append, List.foldl_cons, List.foldl_nil, featureStep]
+      split
+      · rw [Array.size_modify]
+        exact ih
+      · exact ih
+  have hlt : bucket c.ops.length u < table.size := by
+    rw [hsize]
+    exact Nat.mod_lt _ (Nat.succ_pos _)
+  have he : ∀ v, members (c.ops.map (·.out)) v = produced c v := by
+    intro v
+    apply Bool.eq_iff_iff.mpr
+    simp [produced, List.any_eq_true]
+  unfold seen
+  rw [List.foldl_append, List.foldl_cons, List.foldl_nil, featureStep]
+  change ((if g.ins.all (fun v => !members (c.ops.map (·.out)) v ||
+      (table[bucket c.ops.length v]?.getD []).contains v) && fixedOp c ((widthDim c).getD "") g then
+        table.modify (bucket c.ops.length g.out) (g.out :: ·) else table)[bucket c.ops.length u]?.getD []).contains u = true ↔ _
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true', he] at h
+    have hh : ∀ v ∈ g.ins, produced c v = true → seen c l v = true := by
+      intro v hv hp
+      exact (h.1 v hv).resolve_left (by simp [hp])
+    change _ ↔ seen c l u = true ∨ g.out = u ∧ _ ∧ ∀ v ∈ g.ins, produced c v = true → seen c l v = true
+    rw [Array.getElem?_modify, Array.getElem?_eq_getElem hlt]
+    by_cases hgu : g.out = u
+    · exact iff_of_true (by simp [hgu]) (Or.inr ⟨hgu, h.2, hh⟩)
+    · have hget : seen c l u = table[bucket c.ops.length u].contains u := by
+        change (table[bucket c.ops.length u]?.getD []).contains u = _
+        rw [Array.getElem?_eq_getElem hlt]
+        rfl
+      rw [hget]
+      split <;> simp [hgu, Ne.symm hgu]
+  · rename_i h
+    refine ⟨Or.inl, ?_⟩
+    rintro (hh | ⟨_, hf, hs⟩)
+    · exact hh
+    · apply False.elim
+      apply h
+      rw [Bool.and_eq_true]
+      refine ⟨List.all_eq_true.mpr fun v hv => ?_, hf⟩
+      rw [he]
+      cases hp : produced c v
+      · rfl
+      · exact hs v hv hp
+
+private theorem persists (l r : List GOp) {u : String} (h : seen c l u = true) :
+    seen c (l ++ r) u = true := by
+  induction r using List.reverseRecOn with
+  | nil => simpa
+  | append_singleton r g ih =>
+    rw [← List.append_assoc, seen_snoc]
+    exact Or.inl ih
+
+private theorem history (l : List GOp) {u : String} (h : seen c l u = true) :
+    ∃ pre g post, l = pre ++ g :: post ∧ g.out = u ∧ fixedOp c ((widthDim c).getD "") g = true ∧
+      ∀ v ∈ g.ins, produced c v = true → seen c pre v = true := by
+  induction l using List.reverseRecOn with
+  | nil => simp [seen, bucket, Nat.mod_lt _ (Nat.succ_pos _)] at h
+  | append_singleton l g ih =>
+    rcases (seen_snoc c l g u).mp h with h | h
+    · obtain ⟨pre, a, post, rfl, ha⟩ := ih h
+      exact ⟨pre, a, post ++ [g], by simp, ha⟩
+    · exact ⟨l, g, [], rfl, h⟩
+
+/-- Each conditioned op reads only raw inputs and *earlier* conditioned ops. In particular
+    no such op reads a width row, so the backward sweep omits no reader of a width row. -/
+def Closed : Prop :=
+  ∀ g ∈ (inputCut c).fixed, fixedOp c ((widthDim c).getD "") g = true ∧
+    ∃ pre post, (inputCut c).fixed = pre ++ g :: post ∧
+      ∀ u ∈ g.ins, produced c u = true → u ∈ pre.map (·.out)
+
+theorem closed (hn : (c.ops.map (·.out)).Nodup) : Closed c := by
+  intro g hg
+  let test := fun a : GOp => seen c c.ops a.out
+  change g ∈ c.ops.filter test at hg
+  obtain ⟨hg, hs⟩ := List.mem_filter.mp hg
+  obtain ⟨l, a, r, he, ha, hf, hi⟩ := history c c.ops (u := g.out) hs
+  obtain rfl : a = g := List.inj_on_of_nodup_map hn (by rw [he]; simp) hg ha
+  refine ⟨hf, l.filter test, r.filter test, ?_, ?_⟩
+  · change c.ops.filter test = _
+    exact (congrArg (List.filter test) he).trans (by simp [hs])
+  intro u hu hp
+  have hb := hi u hu hp
+  obtain ⟨l', b, r', he', hb', -⟩ := history c l hb
+  refine List.mem_map.mpr ⟨b, List.mem_filter.mpr ⟨by rw [he']; simp, ?_⟩, hb'⟩
+  unfold test
+  rw [hb', he]
+  exact persists c l _ hb
+
+theorem body_sublist : (inputCut c).body.ops.Sublist c.ops := List.filter_sublist
+
+theorem fixed_sublist : (inputCut c).fixed.Sublist c.ops := List.filter_sublist
+
+theorem partition (g : GOp) (h : g ∈ c.ops) : g ∈ (inputCut c).fixed ∨ g ∈ (inputCut c).body.ops := by
+  by_cases hs : seen c c.ops g.out = true
+  · exact Or.inl (List.mem_filter.mpr ⟨h, hs⟩)
+  · change _ ∨ g ∈ c.ops.filter (fun a => !seen c c.ops a.out)
+    exact Or.inr (List.mem_filter.mpr ⟨h, by simp [hs]⟩)
+
+variable {c} {p : Prog}
+
+/-- No part of the conditioned data occurs in the program's draw or the reported rows. -/
+theorem separate (h : (inputCut c).separate p = true) {g : GOp} (hg : g ∈ (inputCut c).fixed) :
+    (∀ q, g.param = some q → q ∉ p.params ++ p.vecs ++ p.mats) ∧ g.out ∉ p.rows.map (·.tensor) := by
+  have ha := List.all_eq_true.mp h g hg
+  cases hq : g.param <;> simp [hq] at ha ⊢ <;> exact ha
+
+theorem modelAt_eq (h : (inputCut c).separate p = true) (μ : Model) (y : ℕ → ℝ) (n : ℕ) :
+    modelAt (inputCut c).body p μ y n = modelAt c p μ y n := by
+  suffices gaugeOf (inputCut c).body p = gaugeOf c p by
+    have hs : solved (inputCut c).body = solved c := rfl
+    unfold modelAt
+    congr 1
+    funext j
+    simp only [gaugeGain, this, hs]
+  funext k
+  unfold gaugeOf
+  cases he : p.params[k]? with
+  | none => rfl
+  | some q =>
+    have hq := List.mem_of_getElem? he
+    have hf : (inputCut c).body.ops.find? (·.param == some q) = c.ops.find? (·.param == some q) := by
+      change (c.ops.filter (fun a => !seen c c.ops a.out)).find? _ = _
+      rw [List.find?_filter]
+      apply List.find?_congr
+      intro g hg
+      by_cases hp : g.param = some q
+      · have hnot : seen c c.ops g.out ≠ true := fun hs =>
+          (separate h (g := g) (List.mem_filter.mpr ⟨hg, hs⟩)).1 q hp (by simp [hq])
+        simp [hnot, hp]
+      · simp [hp]
+    simp only [Option.bind_some, gaugeForm, gaugeFrom, hf]
+    rfl
+
+/-- Readers of a program row in the original network are exactly its readers after conditioning. -/
+theorem readers (hn : (c.ops.map (·.out)).Nodup) {u : String} (hu : produced (inputCut c).body u = true) :
+    (inputCut c).body.ops.filter (·.ins.contains u) = c.ops.filter (·.ins.contains u) := by
+  obtain ⟨a, ha, he⟩ := List.any_eq_true.mp hu
+  have heq : a.out = u := by simpa using he
+  have hpu : produced c u = true := List.any_eq_true.mpr ⟨a, (body_sublist c).subset ha, he⟩
+  have hnot : u ∉ (inputCut c).fixed.map (·.out) := by
+    intro hm
+    obtain ⟨b, hb, hbu⟩ := List.mem_map.mp hm
+    obtain rfl : a = b := List.inj_on_of_nodup_map hn ((body_sublist c).subset ha)
+      ((fixed_sublist c).subset hb) (heq.trans hbu.symm)
+    change a ∈ c.ops.filter (fun g => !seen c c.ops g.out) at ha
+    change a ∈ c.ops.filter (fun g => seen c c.ops g.out) at hb
+    simpa [(List.mem_filter.mp hb).2] using (List.mem_filter.mp ha).2
+  change (c.ops.filter (fun g => !seen c c.ops g.out)).filter _ = _
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro g hg
+  by_cases hm : u ∈ g.ins
+  · have hs : seen c c.ops g.out ≠ true := by
+      intro h
+      have hgf : g ∈ (inputCut c).fixed := List.mem_filter.mpr ⟨hg, h⟩
+      obtain ⟨_, pre, post, hsplit, hi⟩ := closed c hn g hgf
+      apply hnot
+      rw [hsplit, List.map_append]
+      exact List.mem_append_left _ (hi u hm hpu)
+    simp [hs]
+  · simp [hm]
+
+abbrev Values := String → List ℕ → ℝ
+
+/-- Raw inputs, fixed label extents and fixed parameter/buffer realizations, supplied independently
+    of the program's draw. The same coordinates and leaf ordering as in the valued term. -/
+structure Data where
+  input : Values
+  ext : GOp → ℕ → ℕ
+  leaf : GOp → ℕ → List ℕ → ℝ
+
+namespace Data
+
+variable (d : Data)
+
+def env (xs : Values) (g : GOp) : Env ℝ where
+  ext := d.ext g
+  input k := (g.ins[k]?).elim (fun _ => 0) xs
+  leaf := d.leaf g
+  draw _ _ := 0
+
+def step (xs : Values) (g : GOp) : Values :=
+  match termOf g with
+  | none => xs
+  | some t => fun u => if u = g.out then fun zs =>
+      t.eval (d.env xs g) (Coord.put (fun _ => 0) (t.labelsOf t.term.root) zs)
+    else xs u
+
+def values (c : Cert) : Values := (inputCut c).fixed.foldl d.step d.input
+
+private theorem frame (xs : Values) (ops : List GOp) {u : String} (h : u ∉ ops.map (·.out)) :
+    ops.foldl d.step xs u = xs u := by
+  induction ops generalizing xs with
+  | nil => rfl
+  | cons g ops ih =>
+    simp only [List.map_cons, List.mem_cons, not_or] at h
+    rw [List.foldl_cons, ih _ h.2]
+    cases ht : termOf g <;> simp [step, ht, h.1]
+
+/-- Every conditioned feature is computed by its own original term with the actual earlier values. -/
+theorem eval (hn : (c.ops.map (·.out)).Nodup) {g : GOp} (hg : g ∈ (inputCut c).fixed) :
+    ∃ t, termOf g = some t ∧ t.evaluable = true ∧ ∀ zs, d.values c g.out zs =
+      t.eval (d.env (d.values c) g) (Coord.put (fun _ => 0) (t.labelsOf t.term.root) zs) := by
+  obtain ⟨hf, pre, post, hsplit, hi⟩ := closed c hn g hg
+  unfold fixedOp at hf
+  cases ht : termOf g with
+  | none => simp [ht] at hf
+  | some t =>
+    have hev : t.evaluable = true := by
+      simp only [ht, Option.any_some, Bool.and_eq_true] at hf
+      exact hf.2.1.2
+    have hnd := hn.sublist ((fixed_sublist c).map GOp.out)
+    rw [hsplit, List.map_append, List.map_cons, List.nodup_append] at hnd
+    let xs := pre.foldl d.step d.input
+    have he : d.values c = (g :: post).foldl d.step xs := by
+      rw [values, hsplit, List.foldl_append]
+    have henv : d.env (d.values c) g = d.env xs g := by
+      suffices (fun k => (g.ins[k]?).elim (fun _ => (0 : ℝ)) (d.values c)) =
+          (fun k => (g.ins[k]?).elim (fun _ => (0 : ℝ)) xs) by unfold env; rw [this]
+      funext k
+      cases hu : g.ins[k]? with
+      | none => rfl
+      | some u =>
+        rw [he]
+        apply frame
+        intro hm
+        have hm' : u ∈ (inputCut c).fixed.map (·.out) := by
+          rw [hsplit, List.map_append]
+          exact List.mem_append_right _ hm
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hm'
+        have hp : produced c a.out = true :=
+          List.any_eq_true.mpr ⟨a, (fixed_sublist c).subset ha, by simp⟩
+        exact hnd.2.2 _ (hi a.out (List.mem_of_getElem? hu) hp) _ hm rfl
+    refine ⟨t, rfl, hev, fun zs => ?_⟩
+    rw [henv, he, List.foldl_cons, frame _ _ _ (List.nodup_cons.mp hnd.2.1).1]
+    simp [step, ht]
+
+/-- The fixed output supplying `u`, only if it crosses the cut. -/
+def producer (c : Cert) (u : String) : Option (GOp × Valued) := do
+  let g ← (inputCut c).fixed.find? (·.out == u)
+  guard ((inputCut c).body.ops.any fun b => source (inputCut c).body b == some u)
+  return (g, ← termOf g)
+
+/-- A fixed output vector in its own root label order. -/
+def column (c : Cert) (g : GOp) (t : Valued) (j : ℕ) : ℝ :=
+  d.values c g.out ((t.labelsOf t.term.root).map (fixedAt c g t j))
+
+def size (c : Cert) (g : GOp) (t : Valued) : ℕ :=
+  d.ext g (labelWith (axAt c g t) .fixed (t.labelsOf t.term.root))
+
+/-- The nonzero effective-scale premise applies only to actual input projections. -/
+def Live (c : Cert) : Prop :=
+  ∀ u g t, producer c u = some (g, t) →
+    ∑ j ∈ Finset.range (d.size c g t), d.column c g t j ^ 2 ≠ 0
+
+def condition (c : Cert) (μ : Model) (h : d.Live c) : Model :=
+  { μ with feature := fun u => match he : producer c u with
+    | none => μ.feature u
+    | some (g, t) => ⟨d.size c g t, d.column c g t, h u g t he⟩ }
+
+end Data
+
+end Inputs
+
+/-- Soundness of the entire network: the input DAG evaluates before the independent program;
+    the program retains exactly the original readers of each width row and its gauge at every point.
+    `WidthSound` quantifies over all fixed nonzero boundary values, in particular the evaluated ones. -/
+structure CompileSound (c : Cert) (p : Prog) : Prop where
+  unique : ((inputCut c).fixed.map (·.out)).Nodup
+  closed : Inputs.Closed c
+  separated : ∀ g ∈ (inputCut c).fixed,
+    (∀ q, g.param = some q → q ∉ p.params ++ p.vecs ++ p.mats) ∧ g.out ∉ p.rows.map (·.tensor)
+  fixed : ∀ (d : Inputs.Data) (g : GOp), g ∈ (inputCut c).fixed →
+    ∃ t, termOf g = some t ∧ t.evaluable = true ∧ ∀ zs, d.values c g.out zs =
+      t.eval (d.env (d.values c) g) (Coord.put (fun _ => 0) (t.labelsOf t.term.root) zs)
+  readers : ∀ u, produced (inputCut c).body u = true →
+    (inputCut c).body.ops.filter (·.ins.contains u) = c.ops.filter (·.ins.contains u)
+  gauge : ∀ μ y n, modelAt (inputCut c).body p μ y n = modelAt c p μ y n
+  passes : ∀ μ, WidthSound (inputCut c).body p μ
+
+/-- The width passes with the actual fixed-network outputs as inputs. No hypothesis about the
+    values of the program rows or of the fixed network is needed beyond nonzero input norms. -/
+theorem CompileSound.conditioned {c : Cert} {p : Prog} (h : CompileSound c p)
+    (d : Inputs.Data) (μ : Model) (hl : d.Live c) :
+    WidthSound (inputCut c).body p (d.condition c μ hl) ∧
+    ∀ b ∈ (inputCut c).body.ops, ∀ g ∈ (inputCut c).fixed,
+      source (inputCut c).body b = some g.out →
+        ∃ t, termOf g = some t ∧ ∀ j,
+          (featureOf (inputCut c).body (d.condition c μ hl) b).value j =
+            t.eval (d.env (d.values c) g) (Coord.put (fun _ => 0) (t.labelsOf t.term.root)
+              ((t.labelsOf t.term.root).map (fixedAt c g t j))) := by
+  refine ⟨h.passes _, fun b hb g hg hs => ?_⟩
+  obtain ⟨t, ht, _, hv⟩ := h.fixed d g hg
+  have hf : (inputCut c).fixed.find? (·.out == g.out) = some g := by
+    cases he : (inputCut c).fixed.find? (·.out == g.out) with
+    | none => simpa using List.find?_eq_none.mp he g hg
+    | some a =>
+      exact congrArg some (List.inj_on_of_nodup_map h.unique (List.mem_of_find?_eq_some he)
+        hg (by simpa using List.find?_some he))
+  have hr : ((inputCut c).body.ops.any fun a => source (inputCut c).body a == some g.out) = true :=
+    List.any_eq_true.mpr ⟨b, hb, by simp [hs]⟩
+  have he : Inputs.Data.producer c g.out = some (g,t) := by
+    simp [Inputs.Data.producer, hf, hr, ht]
+  refine ⟨t, ht, fun j => ?_⟩
+  simp only [featureOf, hs, Option.getD_some, Inputs.Data.condition]
+  split
+  · rename_i hnone
+    rw [he] at hnone
+    contradiction
+  · rename_i a t' he'
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he'.symm.trans he))
+    exact hv _
+
+end TensorEngine.Core.Netsor

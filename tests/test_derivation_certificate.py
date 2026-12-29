@@ -777,11 +777,43 @@ def _unstated(e, premises: set[str], op: str | None):
     return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)])[0]
 
 
+@cache
+def _relu_sgd():
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    return e
+
+
+@needs_core
+@pytest.mark.parametrize("encoding,extent,preprocess", [(ONE_HOT, 7, False), (DENSE, None, False), (ONE_HOT, None, True)])
+def test_a_fixed_input_projects_to_a_column_before_the_first_square_row(encoding, extent, preprocess):
+    """Traced lookup (literal extent), dense data, and an independent fixed network all feed the same square row."""
+    g = Graph()
+    n = g.dim("n", width=1)
+    x = g.input("source", g.dim("id", base_size=extent), encoding=encoding)
+    if preprocess:
+        x = g.act(g.linear(x, g.dim("hidden"), "U"), "tanh")
+    h = g.linear(g.bias(g.linear(x, n, "Z"), "b"), n, "H")
+    g.loss(g.linear(h, g.dim("out"), "R"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    assert d.scales["H"].sigma.get("width") == Fraction(-1, 2)
+    assert report.limit["forward"] == (("H",), None, "")
+    assert report.limit["backward"][0] == ()
+    # The gradient rule tie still requires a row for each produced input.
+    assert report.limit["gradient"][0] == (() if preprocess else ("Z", "b", "H"))
+    target = Var("sigma", "H")
+    assert report.verdicts[target] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+    with mock.patch.object(core, "available", lambda: False):
+        off, = certificate.check([e])
+    assert not off.limit and off.verdicts[target] == certificate.UNAVAILABLE
+
+
 @needs_core
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
     forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    e = _relu_sgd()
     report, = certificate.check([e])
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
     # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
@@ -968,7 +1000,7 @@ def test_the_gradient_route_reads_a_relu_chains_output_gradients_without_random_
 @needs_core
 def test_the_backward_route_names_its_bounds_rejection():
     """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    e = _relu_sgd()
     report, = certificate.check([e])
     verdict = report.bounds[0].verdict
     assert verdict.startswith("uncertified: ")
@@ -1733,7 +1765,7 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
 def test_the_training_check_trains_the_readout_bias():
     """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and the readout bias (`Prog.rbias`, a program
     parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    emitted = _relu_sgd()
     reply = core.ask("witness\n" + emitted.text).split("\n")
     assert "compiles true" in reply, reply
     assert all(line.endswith(" true") for line in reply if line), reply
@@ -1748,7 +1780,7 @@ def test_the_training_check_trains_the_readout_bias():
 def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
     """`compile` trains a readout bias only with one entry per logit, no factor, and the loss reading the bias alone
     (`lossLaw`: one loss input, so never two biases)."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    emitted = _relu_sgd()
     lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
              for line in emitted.text.split("\n")]
     assert lines != emitted.text.split("\n")

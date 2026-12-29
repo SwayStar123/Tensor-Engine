@@ -39,6 +39,9 @@ def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
 def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
   if !p.plain then throw "the trained tape excludes moment instructions and literal, moment or scalar-map reads"
   if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"
+  if !(inputCut c).fixed.isEmpty || c.ops.any (fun g =>
+      (source c g).isSome && !Lookup.selects (produced c) g.ins g.encs) then
+    throw "the trained tape needs a selected input column, not a conditioned feature"
   let some ro := p.params[p.scale]? | throw "no readout parameter"
   let own := fun q => p.mats.contains q || p.vecs.contains q || q == ro || p.rbias == some q
   if let some q := (c.ops.filterMap (·.param)).find? (!own ·) then throw s!"{q}: trained, not a program parameter"
