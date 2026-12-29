@@ -49,10 +49,12 @@ def through(t: Tensor) -> Tensor:
     return t
 
 
-def row_logits(weights: Tensor) -> Tensor | None:
+def row_logits(weights: Tensor, *, require_plain: bool = True) -> Tensor | None:
     """Bind the rule's extra operand to the normalised row (`Core.Overlap.rowsBehind`). Only declared starts
-    can witness init copies here: the operand list must also hold outside a solve, e.g. for certificate replay."""
-    from .defn import memo
+    can witness init copies here: the operand list must also hold outside a solve, e.g. for certificate replay.
+    Head diagnostics need the verified row input but not the Gram law's plain support."""
+    from .defn import memo, rows, term
+    from .primitives import of
     from .defn.queries import init_copy
     from .primitives.base import weights_logits
     if not core.available():
@@ -62,12 +64,12 @@ def row_logits(weights: Tensor) -> Tensor | None:
     t = weights
     while t not in cache and (op := t.producer) is not None:
         path.append(t)
-        carries = _declared(op) if op.stream_role is None else None
-        if carries == (Carry(Role.ROWS),):
-            scores, = op.inputs
-            cache[t] = scores if weights_logits(t) is scores else None
+        d = memo.term_for(of(op), op)
+        row = rows.row(op, d) if d is not None else None
+        if op.stream_role is None and row and row.axis.sort == term.KEY and row.direct is not None:
+            cache[t] = (op, op.inputs[row.direct])
             break
-        if carries == (Carry(Role.SAME),):
+        if op.stream_role is None and _declared(op) == (Carry(Role.SAME),):
             t, = op.inputs
             continue
         weights_logits(t)   # retain the refusal for an exponential row lacking a verified reading
@@ -75,9 +77,14 @@ def row_logits(weights: Tensor) -> Tensor | None:
         if i is None:
             break
         t = op.inputs[i]
-    logits = cache.get(t)
-    cache.update(dict.fromkeys(path, logits))
-    return logits
+    binding = cache.get(t)
+    cache.update(dict.fromkeys(path, binding))
+    if binding is None:
+        return None
+    row_op, scores = binding
+    if require_plain and (_declared(row_op) != (Carry(Role.ROWS),) or weights_logits(row_op.output) is not scores):
+        return None
+    return scores
 
 
 def producer(t: Tensor, *roles: Role) -> tuple[Op, tuple[Carry, ...]] | None:
