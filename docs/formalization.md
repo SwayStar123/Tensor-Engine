@@ -1304,6 +1304,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       floor. One linear representative of the response change works on the whole support. Its
       coefficients cost O(δ) times the incoming weights plus the input-class floor; after closing
       a return this is the pair tree sum plus output-class floor. No alignment of factors is needed.
+      `relative_witness` gives a strictly negative response change on a threshold reading a discarded
+      copy, for a dilation of the completed Gaussian at any profile in the unit region.
       `dyck_frozen_tracking`: for moment-free Borel reuse with arbitrary zero pivots, on the
       finite-width resampling law, the probability of passing `Empirical.Checks` and missing the
       fully fitted frozen recursion by η times the class floor is O(min-width⁻ˢ) at every order.
