@@ -1,4 +1,6 @@
 """HDiT: an exotic architecture through the frontend (width) and as a multi-stack depth graph."""
+from dataclasses import replace
+from fractions import Fraction
 from functools import partial
 
 import pytest
@@ -61,35 +63,43 @@ def declared_stacks(build=build_hdit):
     return t, d, parameterize(d, ADAM)
 
 
-# P155's confirmed cells: the mapping network, whose gradient reaches it through every block's zero-init AdaRMSNorm
-# linear, and split.fac, read out through the zero-init patch_out
-P155_CELLS = {"mapping": ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
-                          "mapping.down_proj.weight", "mapping_out.weight"),
-              "split.fac": ("split.fac",)}
+# P155: per-block inverse depth, and the independent depth sum's loss against a coherent sum.
+INV_DEPTH = [Mono.of(**{axis: -1}) for axis in DEPTHS]
+OUTER_CLT = INV_DEPTH[0] / 2
+MAPPING = ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
+           "mapping.down_proj.weight")
 
 
-@pytest.mark.parametrize("cell", P155_CELLS)
-def test_hdit_zero_gated_eps_tracks_the_trained_gradient(cell):
-    """Blind test P155: these gradients are exactly zero until the zero-init gate has stepped, and from then on carry
-    what the gate was built from, so the depth (mapping) and width (fac) sums add coherently from their first nonzero
-    step. Their eps is their trained gradient, which their init reading agrees with (it read the gates as random:
-    max(depth_outer, depth_mid)^-1/2 lower for the mapping network, n^-1/2 for fac)."""
-    _, d, _ = declared_stacks()
-    at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
-    for name in P155_CELLS[cell]:
-        r = d.params[name]
-        assert r.eps_gradient == r.grad == at_init.params[name].grad, name
+def _check_gate_gradients(build, random):
+    """The smallest gradient reading sizes eps. Keep the two endpoint gradients and the placed-only reading
+    separate: the last norm gain's gate reads can be unplaced, so its full gradient is not an eps floor."""
+    _, d, _ = declared_stacks(build)
+    at_init = solve._at_other_scale(d)
+
+    def check(name, trained, initial, placed=None):
+        step, start = d.params[name], at_init.params[name]
+        assert (step.grad, start.grad) == (trained, initial), name
+        assert (start.unproven, start.proven_grad) == (placed is not None, placed), name
+        assert step.eps_gradient == (initial if placed is None else placed), name
+
+    # Each stack contributes its 1/L branch scale upstream of mapping_out. Before alignment through the
+    # outer stream the position sum costs a further sqrt(L_outer); random patch_out also loses sqrt(n) at fac.
+    mapping = n(-1) + mono_max(INV_DEPTH)
+    for name in MAPPING:
+        check(name, mapping, mapping + OUTER_CLT)
+    check("split.fac", Mono(), OUTER_CLT + (n("-1/2") if random else Mono()))
+    # A built gate sums coherently over its blocks; a random gate loses sqrt(L) in each stack's sum.
+    gate = n(-1) + OUTER_CLT
+    check("mapping_out.weight", n(-1), gate if random else n(-1),
+          gate + mono_max([inv / 2 for inv in INV_DEPTH]) if random else gate)
 
 
-@pytest.mark.parametrize("cell", P155_CELLS)
-def test_hdit_random_gates_keep_the_init_reading(cell):
-    """Negative control: with the AdaRMSNorm linears and the readout random, the init reading is the first steps'
-    regime, strictly below the trained gradient, and sets eps."""
-    _, d, _ = declared_stacks(random_gates)
-    at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
-    for name in P155_CELLS[cell]:
-        r = d.params[name]
-        assert r.eps_gradient == at_init.params[name].grad != r.grad and r.eps_gradient.le(r.grad), name
+def test_hdit_zero_gated_eps_tracks_the_smallest_gradient():
+    _check_gate_gradients(build_hdit, False)
+
+
+def test_hdit_random_gates_keep_the_init_reading():
+    _check_gate_gradients(random_gates, True)
 
 
 def test_hdit_traces_and_gets_consistent_width_rules():
@@ -213,20 +223,30 @@ def test_independent_level_widths_derive_cross_level_rules():
 def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
     """Widths and stack depths on four axes: the middle stack's stream starts at merge's output (w_outer^-1/2 at init
     along w_outer, Theta(1) after merge's first update), so its writers' lr is L_mid^-1 w_mid^-1 on every ray, with no
-    w_outer factor; merge's and split's inits are the certified two-width envelopes."""
+    w_outer factor. The two-width envelopes alone violate merge's propagated change on a mixed depth/width ray."""
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(build_hdit, images, None, LAYOUTS,
               axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)},
               check=False)
     d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
-    assert d.unresolved == [] and d.joint_optimality_unchecked == []
+    assert not d.unresolved and not d.violations
+    held, = d.joint_optimality_unchecked
+    assert held.kind is Checked.HELD and held.owners == ("merge.proj.weight", "split.proj.weight")
+    assert "merge.proj.weight changes by O(1) per step (prop)" in held.reason
     for name in ("mid.0.attn.out_proj.weight", "mid.0.ff.down_proj.weight"):
         assert r[name].lr == Mono.of(depth_mid=-1, width_mid=-1), name
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731
     m = lambda p: Mono.of(width_mid=p)    # noqa: E731
-    assert r["merge.proj.weight"].init_std == mono_min([o("-1/2"), o(-1) + m("1/2")])
-    assert r["split.proj.weight"].init_std == mono_min([m("-1/2"), m(-1) + o("1/2")])
+    assert (r["merge.proj.weight"].init_std, r["split.proj.weight"].init_std) == (o(-1), m(-1))
+    # On (outer width, mid width, depths) = (2,1,1,1), floating merge raises its init from -2 to -3/2.
+    floated = {"merge.proj.weight": mono_min([o("-1/2"), o(-1) + m("1/2")]),
+               "split.proj.weight": mono_min([m("-1/2"), m(-1) + o("1/2")])}
+    scales = d.scales | {name: replace(d.scales[name], sigma=value) for name, value in floated.items()}
+    candidate = solve.evaluate_resolved(d.graph, scales, d.assumptions, d.evaluated_factors)
+    ray = {"width_outer": 2, "width_mid": 1, "depth_mid": 1, "depth_outer": 1}
+    assert any(v.tensor == "merge.proj.weight" and v.quantity == "delta" and v.excess.at(ray) == Fraction(1, 2)
+               for v in candidate.violations)
 
 
 def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
