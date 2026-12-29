@@ -162,24 +162,33 @@ lemma YangBound.succ (h1 : ∀ i, 1 ≤ ρ i) (hY : YangBound U N ρ k)
     exact mul_le_mul (by linarith) (pow_le_pow_right₀ (h1 i) (by omega)) (pow_nonneg hρ0 _) (by linarith)
 
 omit h [Fintype C] [Nonempty C] in
-/-- The Yang links into the coordinate `k` are controlled by the size. -/
-lemma ctl_link (hY : YangBound U N ρ (k + 1)) (hρ : ∀ i, size U (k + 1) (N i) ≤ ρ i) :
-    Ctl ρ fun i => ∑ t : Fin k, |yangLink U (N i) k t| := by
+/-- Keep the last refocusing mass separate from the polynomial cost of the earlier prefix. -/
+lemma YangBound.link (hY : YangBound U N ρ (k + 1)) (h1 : ∀ i, 1 ≤ ρ i) :
+    ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ i, (∑ t : Fin k, |yangLink U (N i) k t|) ≤
+      B * ρ i ^ c * refocusMass U (k + 1) (N i) := by
   obtain ⟨B, c, hB, hb⟩ := hY
-  refine ⟨k * B, c + 1, by positivity, fun i => ?_⟩
-  have h1 := one_le_size.trans (hρ i)
-  have hρ0 : 0 ≤ ρ i := zero_le_one.trans h1
-  rw [abs_of_nonneg (sum_nonneg fun _ _ => abs_nonneg _)]
-  calc ∑ t : Fin k, |yangLink U (N i) k t| ≤ ∑ _t : Fin k, B * ρ i ^ (c + 1) := sum_le_sum fun t _ => by
-        have e : |yangLink U (N i) k t| = yangW U (N i) k t := by simp [yangW, t.isLt]
-        rw [e]
-        refine (hb i k (Nat.lt_succ_self k) t).trans ?_
-        rw [pow_succ, ← mul_assoc]
-        exact mul_le_mul_of_nonneg_left (refocusSum_le_size (Nat.lt_succ_self k) t.isLt |>.trans (hρ i))
-          (mul_nonneg hB (pow_nonneg hρ0 _))
+  refine ⟨k * B, c, by positivity, fun i => ?_⟩
+  have hρ0 := zero_le_one.trans (h1 i)
+  calc ∑ t : Fin k, |yangLink U (N i) k t| ≤ ∑ _t : Fin k, B * ρ i ^ c * refocusMass U (k + 1) (N i) :=
+        sum_le_sum fun t _ => by
+          have e : |yangLink U (N i) k t| = yangW U (N i) k t := by simp [yangW, t.isLt]
+          rw [e]
+          exact (hb i k (Nat.lt_succ_self k) t).trans
+            (mul_le_mul_of_nonneg_left (refocusSum_le_mass (Nat.lt_succ_self k) t.isLt) (by positivity))
     _ = _ := by
         simp
         ring
+
+omit h [Fintype C] [Nonempty C] in
+/-- The Yang links into the coordinate `k` are controlled by the size. -/
+lemma ctl_link (hY : YangBound U N ρ (k + 1)) (hρ : ∀ i, size U (k + 1) (N i) ≤ ρ i) :
+    Ctl ρ fun i => ∑ t : Fin k, |yangLink U (N i) k t| := by
+  have h1 i := one_le_size.trans (hρ i)
+  obtain ⟨B, c, hB, hb⟩ := hY.link h1
+  refine ⟨B, c + 1, hB, fun i => ?_⟩
+  rw [abs_of_nonneg (sum_nonneg fun _ _ => abs_nonneg _), pow_succ, ← mul_assoc]
+  have hρ0 := zero_le_one.trans (h1 i)
+  exact (hb i).trans (mul_le_mul_of_nonneg_left (refocusMass_le_size.trans (hρ i)) (by positivity))
 
 section Moments
 

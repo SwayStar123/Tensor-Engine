@@ -76,8 +76,10 @@ lemma rootPop : W.Q n k = W.qStar n ∧ ∀ u, W.mean n k u = W.tree.monomial U 
   rw [W.closeMean n W.tree.root hk hp hg, W.unit n W.tree.root.1.le, mul_one]
   exact (W.tree.monomial_eq U n).symm
 
-private lemma gateLive {d : ℝ} (hj : [i,j] <:+: W.route) (hp : j ∈ W.path) (hi : 0 < W.Q n i)
-    (hm : ∀ u, W.mean n i u = d) : 0 < W.Q n j := by
+/-- The pivot of a window or tail gate is the Gaussian probability of its event. -/
+lemma gateProbability {d : ℝ} (hj : [i,j] <:+: W.route) (hp : j ∈ W.path)
+    (hm : ∀ u, W.mean n i u = d) :
+    W.Q n j = (gaussianReal 0 1).real (gate (j == W.first) d (√(W.Q n i))) := by
   have ht := W.before (hj.subset (by simp : i ∈ [i,j]))
   have h : Measurable (fun x => bit (j == W.first) x ^ 2) :=
     (measurable_const.indicator (gateMeas ..)).pow_const _
@@ -89,6 +91,10 @@ private lemma gateLive {d : ℝ} (hj : [i,j] <:+: W.route) (hp : j ∈ W.path) (
     cases (j == W.first) <;> simp [bit,gate,Set.indicator]
   simp_rw [he]
   rw [integral_indicator_one (gateMeas ..)]
+
+private lemma gateLive {d : ℝ} (hj : [i,j] <:+: W.route) (hp : j ∈ W.path) (hi : 0 < W.Q n i)
+    (hm : ∀ u, W.mean n i u = d) : 0 < W.Q n j := by
+  rw [W.gateProbability n hj hp hm]
   exact gatePos _ _ (sqrt_pos.mpr hi)
 
 lemma lastLive : W.last ∈ W.path ∧ 0 < W.Q n W.last := by

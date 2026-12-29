@@ -25,5 +25,10 @@ namespace TensorEngine
 #print axioms dyck_cont_map_witness_identity_holds
 #print axioms dyck_local_jet_witness_identity_holds
 #print axioms dyck_reuse_witness_identity_holds
+#print axioms DyckTracking.Rare.sharp
+#print axioms DyckTracking.polynomial_eval_energy
+#print axioms DyckTracking.reuse_polynomial_floor
+#print axioms DyckTracking.li_polynomial
+#print axioms DyckTracking.square_floor_witness
 
 end TensorEngine

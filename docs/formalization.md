@@ -1220,6 +1220,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `vardim_shifted_variance` bounds shifted polynomial variance by its top Hermite term.
       `vardim_polynomial_pivot_floor` gives a uniform floor for nonzero polynomial gates on simple graphs (no zero
       pivots, which Lemma 2(2′)(a) allows).
+      With matrix reuse, `reuse_polynomial_floor` instead gives an inverse-polynomial floor in the Dyck radius
+      for pivots and retained Gram blocks (moment-free row polynomials, positive pivots at one profile).
+      `square_floor_witness` applies it to the fourth gate z₁² with the two inputs 1 and z₁ retained.
       `vardim_borel_pivot_floor`: P479 Lemma 2(2′)(b), conditional: on a simple graph whose gates before K are all
       live Borel gates (no zero pivots, which (b) allows), if every Stein coefficient is
       ≤ (2Λ·max(1, earlier 1/π))^a then every pivot is positive with 1/π ≤ a height-K tower in Λ. Lemma 2(1)'s Stein
