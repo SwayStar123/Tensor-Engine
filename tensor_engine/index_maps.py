@@ -682,9 +682,24 @@ def _grid_reads(op, definition, maps):
     """A positive tangent reaches the entire singleton grid. The ordinary term wire
     does not distinguish an executed singleton check (Drop) from selecting index zero."""
     from .defn import term
+    from .exponents import ONE
     if not core.available() or definition is None:
         return maps
-    drops = [isinstance(t, term.Move) and isinstance(t.ix, term.Drop) for t in term.walk(definition.out)]
+
+    # A witness proves participation, not the scale of a sum over growing copies
+    # (defn.pointwise.summed). Keep the unplaced reading unless the grid is fixed.
+    def fixed(axis):
+        return axis.count == ONE if axis.count is not None else isinstance(axis.extent, int)
+
+    if any(not fixed(l) for l in definition.out.labels if l.sort == term.POSITION):
+        return maps
+    nodes = term.walk(definition.out)
+    for t in nodes:
+        if isinstance(t, term.Move) and isinstance(t.ix, term.Bc):
+            extent = t.ix.extent
+            if not (isinstance(extent, int) or isinstance(extent, term.Label) and fixed(extent)):
+                return maps
+    drops = [isinstance(t, term.Move) and isinstance(t.ix, term.Drop) for t in nodes]
     if not any(drops) or (wire := _movement_wire(op, definition, "reads.grid")) is None:
         return maps
     mask = int(ask(" ".join([wire, *(str(int(d)) for d in drops)])))

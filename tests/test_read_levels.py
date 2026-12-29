@@ -542,6 +542,8 @@ def test_a_broadcast_inside_a_partition_does_not_read_the_other_part():
         assert all(not proved or hit != 0 for proved, hit in zip(certain, gradients))
     product = term.co("mul", repeat(0, s), repeat(1, s))
     assert pull(product, 3) == ([True, True], [3., 2.])
+    with mock.patch.object(core, "_LIB", None):
+        assert pull(product, 3) == ([False, False], [3., 2.])
 
 
 def test_full_physical_seed_crosses_regroups_but_not_a_crop():
@@ -565,6 +567,8 @@ def test_full_physical_seed_crosses_regroups_but_not_a_crop():
         grad, = torch.autograd.grad(out.sum(), value)
         assert bool(grad.all()) == (not crop)
         assert (position_reads(g)[0][x] == index_maps.ALL) == bool(grad.all())
+        with mock.patch.object(core, "_LIB", None):
+            assert position_reads(g)[0][x].unknown
 
 
 def test_crossed_singleton_grids_keep_the_peers_extent_in_both_orders():
@@ -594,3 +598,24 @@ def test_crossed_singleton_grids_keep_the_peers_extent_in_both_orders():
             assert grad[0, :, 0, 0].tolist() == [1., 0.]
             read = index_maps.pulled(g, op, index_maps.exactly(frozenset({0})))[op.inputs.index(y)]
             assert read.must is not None and 1 not in read.must and -1 not in read.must
+
+
+def test_a_growing_broadcast_does_not_size_eps_from_one_summand():
+    """The T copies cancel the mean's 1/T exactly. A position witness alone cannot size this update."""
+    from tensor_engine import ADAM, Graph, Mono, derive
+    from tensor_engine.objectives import Objective
+
+    for reverse in (False, True):
+        g = Graph(seq=Mono.of(seq=1))
+        f, h = g.dim("in", base_size=3), g.dim("n", base_size=5)
+        x, y = g.input("x", f, encoding="dense"), g.input("y", h, encoding="dense")
+        a = g.linear(g.slice(x, (f,), "first", position_index=(1, slice(0, 1))), h, "W")
+        z = g.add(y, a, "z") if reverse else g.add(a, y, "z")
+        g.loss(z, Objective("value", "sum", "mean", "mean"))
+        r = derive(g, optimizer=ADAM).params["W"]
+        assert r.unproven and r.eps_gradient is None
+        for length in (2, 8):
+            model, inputs = liveness.executed(g, seq=length, batch=1)
+            (out,), _ = model(None, inputs=inputs)
+            grad, = torch.autograd.grad(out.sum(-1).mean(), model.params[model.key("W", 0)])
+            torch.testing.assert_close(grad, inputs["x"][0, 0].expand_as(grad))
