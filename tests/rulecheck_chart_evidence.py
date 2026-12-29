@@ -1,0 +1,115 @@
+"""Structural witnesses for the chart proof's three native input projections.
+
+Check the actual encoder invocation, including the number and owner of the source reads. A controlled
+change may alter only its designated operand; the rest of the encoded program must stay identical.
+"""
+from collections import Counter
+from dataclasses import replace
+from types import SimpleNamespace
+
+from tensor_engine.defn import scalar, term
+from tensor_engine.defn.bounds import fixed_gain
+
+
+class _Lookups(Counter):
+    def add(self, key):
+        self[key] += 1
+
+
+class _Trace(dict):
+    def setdefault(self, owner, default):
+        return super().setdefault(owner, _Lookups())
+
+
+def observe(encode, check, active):
+    def checked(owner, *args, **kwargs):
+        live = active[0]
+        if live is None:
+            return encode(owner, *args, **kwargs)
+        trace = _Trace()
+        active[0] = trace
+        try:
+            result = encode(owner, *args, **kwargs)
+            active[0] = None
+            if trace:
+                expected = check(owner, result, lambda other: encode(other, *args, **kwargs), *args, **kwargs)
+                local = trace.pop(owner, _Lookups())
+                assert not expected - local, (expected, local)
+                for key in expected:
+                    assert local[key] == expected[key], (key, local, expected)
+                # No other owner, extra key or surrounding guard can spend this receipt.
+                live.setdefault(owner, set()).update(local - expected)
+                for source, keys in trace.items():
+                    live.setdefault(source, set()).update(keys)
+            return result
+        finally:
+            active[0] = live
+    return checked
+
+
+def _mapped(op, sign):
+    attrs = op.attrs.copy()
+    if sign is None:
+        attrs.pop("parameter_map", None)
+    else:
+        attrs["parameter_map"] = SimpleNamespace(sign=sign, value_changing=True)
+    return replace(op, attrs=attrs)
+
+
+def check_draw(op, result, emit, zero=None):
+    """The draw's third bit is whether a value-changing map was applied."""
+    if op.param is None:
+        return Counter()
+    bits = result.split()
+    assert bits[2] == str(int(op.value_mapped))
+    for sign in (None, 1):
+        bits[2] = str(int(sign is not None))
+        assert emit(_mapped(op, sign)).split() == bits, "parameter_map draw"
+    return Counter(parameter_map=1)
+
+
+def check_slots(op, result, emit, out, dims):
+    """After the scalar program: a mapped bit, then exactly the input indices read as ids."""
+    nodes, _, _ = scalar.program(op, term.Defn(out))
+    indices = [str(n.index) for n in nodes if isinstance(n, term.Input)]
+
+    def rest(owner, wire):
+        _, prefix, _ = scalar.program(owner, term.Defn(out))
+        ids = indices if "embedding" in owner.attrs else []
+        head = [*prefix.split(), str(int(owner.value_mapped)), str(len(ids)), *ids]
+        fields = wire.split()
+        assert fields[:len(head)] == head, "embedding or parameter_map slot operands"
+        return fields[len(head):]
+
+    tail = rest(op, result)
+    for sign in (None, 1):
+        for embedded in (False, True):
+            other = _mapped(op, sign)
+            if embedded:
+                other.attrs["embedding"] = True
+            else:
+                other.attrs.pop("embedding", None)
+            assert rest(other, emit(other)) == tail, "embedding or parameter_map changed other slot evidence"
+    return Counter(parameter_map=1, embedding=len(indices))
+
+
+def check_scalar(op, result, emit, out, floors, ceilings, precision):
+    """A signed mapped leaf replaces the parameter instruction, not any other instruction."""
+    count = sum(isinstance(n, term.Param) for n in result[0])
+    if not count:
+        return Counter()
+    raw = _mapped(op, None)
+    _, wire, _ = emit(raw)
+    prefix = f" param {len(op.inputs)} "
+    instruction = prefix + str(int(fixed_gain(raw))) + " "
+    assert wire.count(instruction) == count
+    for other in (op, _mapped(op, 1), _mapped(op, -1)):
+        mapping = other.attrs.get("parameter_map")
+        if floors and mapping is not None:
+            expected = f" leaf {int(mapping.sign == 1)} {int(mapping.sign == -1)} 0 0 0 "
+        else:
+            expected = prefix + str(int(fixed_gain(other))) + " "
+        actual = result if other is op else emit(other)
+        assert actual[1] == wire.replace(instruction, expected), "parameter_map scalar operands"
+    # With floors, an absent map first misses the signed-leaf branch and then reads the fixed-gain bit.
+    return Counter(parameter_map=count * (1 + int(bool(floors) and op.attrs.get("parameter_map") is None)))

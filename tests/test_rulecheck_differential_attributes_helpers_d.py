@@ -196,3 +196,87 @@ def test_guard_and_source_reads_cannot_borrow_a_witness(monkeypatch):
         monkeypatch.setattr(terms, "instantiate", extra_guard(attr))
         with pytest.raises(AssertionError, match=attr):
             s._build_attribute_encoding_witnesses()
+
+
+def test_unrelated_guard_is_not_a_domain_certificate(monkeypatch):
+    import pytest
+    from tensor_engine.defn import rules as terms
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    op = g.step(g.input("x", g.dim("d"), encoding="dense"), "positive").producer
+    op.attrs["unrelated"] = 1
+    args = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+    s._use_attribute_call(monkeypatch, args)
+    bind = terms.instantiate
+
+    def bogus(owner, *a, **kw):
+        if "unrelated" not in owner.attrs:
+            raise s.solve.DerivationError("unrelated missing metadata")
+        return bind(owner, *a, **kw)
+
+    with s.term_memo.scope():
+        s.primitives.of(op)._rules(op)
+        monkeypatch.setattr(terms, "instantiate", bogus)
+        with pytest.raises(AssertionError, match="unrelated"):
+            s._build_attribute_encoding_witnesses()
+
+
+def test_upstream_definition_and_same_key_wire_faults(monkeypatch):
+    from dataclasses import replace
+    import pytest
+    from tensor_engine.defn import slots, term as t
+    from tests import rulecheck_differential_shared as s
+
+    g = s.chart_graph()
+    op, parent = (g.tensors[n].producer for n in ("region0", "lift"))
+    args = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+    s._use_attribute_call(monkeypatch, args)
+    producer = s.primitives.of(parent)
+    raw = producer.defn
+    parent.attrs["alternative"] = t.co("neg", raw(parent).out)
+
+    def wrong(owner):
+        d = raw(owner)
+        return replace(d, out=owner.attrs.get("alternative", d.out))
+
+    with monkeypatch.context() as patch:
+        patch.setitem(vars(producer), "defn", wrong)
+        with pytest.raises((AssertionError, s.solve.DerivationError)):
+            s._build_attribute_encoding_witnesses()
+
+    original = slots._wire
+
+    def reuse(owner, *a):
+        payload = original(owner, *a)
+        return payload[:-1] + str(int("embedding" in owner.attrs))
+
+    monkeypatch.setattr(slots, "_wire", reuse)
+    with pytest.raises(AssertionError, match="embedding"):
+        s._build_attribute_encoding_witnesses()
+
+
+def test_chart_evidence_follows_shared_ancestors_in_both_orders(monkeypatch):
+    from tests import rulecheck_differential_shared as s
+
+    g = s.chart_graph()
+    parent = g.tensors["lift"]
+    child = g.linear(parent, parent.dims, "next")
+    consumer = g.tensors["region0"].producer
+    from tensor_engine.defn.term import Defn
+    downstream = g.define(Defn(consumer.attrs["region"].out), [child], "later").producer
+    primitive = s.primitives.of(parent.producer)
+    floor = primitive.entry_floor
+
+    def extra(owner, floors):
+        owner.attrs.get("shared_fact")
+        return floor(owner, floors)
+
+    monkeypatch.setitem(vars(primitive), "entry_floor", extra)
+    for order in ((consumer, downstream), (downstream, consumer)):
+        active = [None]
+        with s.term_memo.scope(), s.provenance.memoized({}), s._attribute_accesses(active):
+            for op in order:
+                reads = {}
+                s._chart_inputs(op, reads, active)
+                assert "shared_fact" in reads[parent.producer]

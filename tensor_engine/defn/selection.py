@@ -67,7 +67,7 @@ def applies(op, parts_):
             # A global no-flip certificate must still hold on a ray. A ray alone cannot certify the whole family.
             and (not op.attrs["selects_all"] or sel.every)
             and (sel.arg is not scores) == op.attrs["selection_bias"]
-            and (not normalized or floor.value == op.attrs["eps"]) and scale.value == op.attrs["base_scale"])
+            and (floor.value if normalized else 0) == op.attrs["eps"] and scale.value == op.attrs["base_scale"])
 
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")

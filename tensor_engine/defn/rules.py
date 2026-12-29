@@ -769,6 +769,12 @@ def forward(declared, op, xs, p, ctx):
     return semantics.forward(declared, op, xs, p, ctx)
 
 
+def matches_domain(op, out, cell):
+    """The executed instruction's labelled arguments must satisfy the local theorem's domain."""
+    return ((not isinstance(out, term.Fold) or out.count == op.attrs["depth"])
+            and (cell.domain is None or cell.domain(op)))
+
+
 def instantiate(op, out, declared, *, requested=None):
     """Select the local theorem on the actual node. A lowering must supply the same theorem."""
     from ..primitives import of
@@ -825,6 +831,5 @@ def instantiate(op, out, declared, *, requested=None):
         require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")
     result, _, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
     require(result is declared, out, "the registered instruction's claim and premises")
-    require((not isinstance(out, term.Fold) or out.count == op.attrs["depth"])
-            and (cell.domain is None or cell.domain(op)), out, "the theorem's actual labelled arguments")
+    require(matches_domain(op, out, cell), out, "the theorem's actual labelled arguments")
     return declared

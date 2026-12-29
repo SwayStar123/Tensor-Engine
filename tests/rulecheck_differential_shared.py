@@ -3012,13 +3012,18 @@ def _check_peer_axes(op, d):
     # Establish the layout obligation independently of broadcast discovery, including wrapped peers.
     peer = any(isinstance(v, t.Move) and isinstance(v.ix, t.Bc) and v.ix.axis == v.ix.extent
                for v in t.walk(d.out))
-    if not peer and not pointwise.same_coordinates(d.out):
-        return
-    axes = pointwise.broadcasts(d)
     from tensor_engine.physical_layout import factors
     reference = max(op.inputs, key=lambda x: len(x.physical_layout or ()))
     layout = reference.physical_layout or ()
     rank = len(layout)
+    # A pointwise join is also visible without consulting the candidate term: the output retains the
+    # longest operand's features and every shorter operand matches its executed trailing axes.
+    join = rank and reference.dims == op.output.dims and all(
+        x.physical_layout is not None and x.physical_layout == layout[rank - len(x.physical_layout):]
+        for x in op.inputs)
+    if not (join or primitives.of(op).sums_operands or peer or pointwise.same_coordinates(d.out)):
+        return
+    axes = pointwise.broadcasts(d)
     if not rank and not axes:
         return
     assert len(d.out.labels) == rank, "peer broadcast rank"
@@ -3061,41 +3066,38 @@ def _binding(op, active_reads, live=None):
 
 
 def _check_domain(op, primitive, reads, active_reads):
-    """Guard-only lookups must reject inconsistent metadata or have an ordinary answer witness."""
-    from tensor_engine.defn.rules import instantiate
-    guards = {}
-    active_reads[0] = guards
-    try:
-        bound = primitive._rules(op)
-    finally:
-        active_reads[0] = None
-    assert bound is primitive.rule_set
-    for owner, keys in guards.items():
-        for key in keys:
-            # Challenge the *guard*, independently of term-cache invalidation. The executed term is fixed.
-            value = owner.attrs.get(key)
-            if isinstance(value, Reduction) or (isinstance(value, str) and value in ACTIVATIONS) or key is None:
-                reads.setdefault(owner, set()).add(key)
-                continue
-            other = value * 2 if isinstance(value, Fraction) else True if value is None or value is False else None
-            with pytest.MonkeyPatch.context() as patch:
-                patch.setitem(vars(owner), "attrs", {**owner.attrs, key: other})
-                try:
-                    instantiate(op, None, bound)
-                except solve.DerivationError as error:
-                    if "the theorem's actual labelled arguments" in str(error):
+    """Only a false theorem predicate on the held term discharges a guard input. Exceptions never do."""
+    from tensor_engine.defn import rules as terms
+    receipts = term_memo.table("rulecheck domains")
+    if op not in receipts:
+        out = term_memo.term_for(primitive, op).out
+        rs = primitive.rule_set
+        guards, live = {}, {}
+        active_reads[0] = guards
+        try:
+            # Even in a warm solver scope, run the actual checker under observation.
+            checked = terms.instantiate(op, None, rs)
+            actual = primitive._rules(op)
+            assert checked is actual is rs
+        finally:
+            active_reads[0] = None
+        cell = terms.read(out, local=True, declared=rs)
+        assert terms.matches_domain(op, out, cell)
+        for owner, keys in guards.items():
+            for key in keys:
+                value = owner.attrs.get(key)
+                if isinstance(value, Reduction) or (isinstance(value, str) and value in ACTIVATIONS) or key is None:
+                    live.setdefault(owner, set()).add(key)
+                    continue
+                other = value * 2 if isinstance(value, Fraction) else True if value is None or value is False else None
+                with pytest.MonkeyPatch.context() as patch:
+                    patch.setitem(vars(owner), "attrs", {**owner.attrs, key: other})
+                    if terms.matches_domain(op, out, cell) is False:
                         continue
-                # A guard can require presence even where the value is irrelevant on this branch.
-                if value is not None:
-                    del owner.attrs[key]
-                    try:
-                        instantiate(op, None, bound)
-                    except solve.DerivationError:
-                        continue
-                    except KeyError as missing:
-                        if missing.args != (key,):
-                            raise
-            reads.setdefault(owner, set()).add(key)
+                live.setdefault(owner, set()).add(key)
+        receipts[op] = live
+    for owner, keys in receipts[op].items():
+        reads.setdefault(owner, set()).update(keys)
 
 
 def _bind_inputs(fn, op, reads, active_reads):
@@ -3108,8 +3110,11 @@ def _bind_inputs(fn, op, reads, active_reads):
         # instantiate checks the term's ports, theorem and domain (tests/plants/leaves.py::_leaf).
         _check_domain(op, primitive, reads, active_reads)
     if fn == "backward" and len(op.inputs) > 1:
-        if d := _binding(op, active_reads):
-            _check_peer_axes(op, d)
+        checked = term_memo.table("rulecheck peer axes")
+        if op not in checked:
+            if d := _binding(op, active_reads):
+                _check_peer_axes(op, d)
+            checked[op] = True
     if fn == "forward" and rs.forward_homogeneity is not None:
         _binding(op, active_reads)  # no regime reads (tests/plants/engine.py::_homogeneity)
     for i, attr in _fixed_sources(rs):
@@ -3121,58 +3126,66 @@ def _bind_inputs(fn, op, reads, active_reads):
         _chart_inputs(op, reads, active_reads)
 
 
+def _chart_producer(parent, evidence, active_reads):
+    """Check the effective transfer even for a hand declaration, before using this producer's evidence."""
+    from tensor_engine.defn import rules as terms
+    primitive = primitives.of(parent)
+    rs = primitive.rule_set
+    d = _binding(parent, active_reads, evidence if rf._chart_fields(rs) else None)
+    assert d is not None, "chart evidence requires an executable source"
+    cell = terms.read(d.out, local=True, declared=rs)
+    assert cell.transfer is not None and terms.matches_domain(parent, d.out, cell)
+    assert terms.instantiate(parent, d.out, rs, requested=cell) is rs
+
+
 def _chart_inputs(op, reads, active_reads):
-    """The chart expression itself needs a differing-answer witness. Upstream, bind the term and its verified
-    slot evidence only. Keep the actual sign, write and eligibility readers under observation."""
+    """A shared cold traversal of the graph. Cache each node's evidence with links to its parents' receipts."""
     from tensor_engine.defn import scalar, slots, writes
     from tensor_engine.primitives.base import _upstream, centred_write, entry_ceiling, entry_floor
+    from tests import rulecheck_chart_evidence as wires
 
-    def wire(encode, *fields):
-        # test_chart_input_evidence_wires checks each field of these protocols by source mutation. The same
-        # key read on another owner or outside that encoder still owes an ordinary witness.
-        def emit(owner, *args, **kwargs):
-            inputs = {}
-            saved, active_reads[0] = active_reads[0], inputs
-            try:
-                return encode(owner, *args, **kwargs)
-            finally:
-                active_reads[0] = saved
-                for source, keys in inputs.items():
-                    evidence.setdefault(source, set()).update(keys.difference(fields) if source is owner else keys)
-        return emit
-
-    # Discover the evidence in an independent scope: the solver can already have warmed its own facts.
-    seen = term_memo.table("rulecheck chart inputs")
-    if not seen:
-        seen[None] = term_memo._Scope()
+    cache = term_memo.table("rulecheck charts")
+    if not cache:
+        cache.update(scope=term_memo._Scope(), nodes={}, provenance={"init": provenance.memoized_state()["init"]})
+    receipts = cache["nodes"]
     for x in op.inputs:
-        if x not in seen:
-            evidence = {}
-            token = term_memo._current.set(seen[None])
+        upstream = _upstream(x, receipts)
+        if upstream:
+            token = term_memo._current.set(cache["scope"])
+            facts = provenance._memo.set(cache["provenance"])
             try:
-                with term_memo.scope(), provenance.memoized(provenance.memoized_state()["init"]), \
-                        pytest.MonkeyPatch.context() as patch:
-                    patch.setattr(scalar, "_encode", wire(scalar._encode, "parameter_map"))
-                    patch.setattr(slots, "_wire", wire(slots._wire, "embedding", "parameter_map"))
-                    patch.setattr(writes, "draw", wire(writes.draw, "parameter_map"))
-                    parents = term_memo.table("rulecheck chart parents")
-                    upstream = _upstream(x, parents)
+                with pytest.MonkeyPatch.context() as patch:
+                    patch.setattr(scalar, "_encode", wires.observe(scalar._encode, wires.check_scalar, active_reads))
+                    patch.setattr(slots, "_wire", wires.observe(slots._wire, wires.check_slots, active_reads))
+                    patch.setattr(writes, "draw", wires.observe(writes.draw, wires.check_draw, active_reads))
                     for parent in upstream:
-                        parents[parent] = True
-                        _binding(parent, active_reads)
-                    active_reads[0] = evidence
-                    for parent in upstream:
-                        slots.facts(primitives.of(parent), parent)
-                    entry_floor(x)
-                    entry_ceiling(x)
-                    centred_write(x)
+                        evidence = {}
+                        _chart_producer(parent, evidence, active_reads)
+                        active_reads[0] = evidence
+                        try:
+                            slots.facts(primitives.of(parent), parent)
+                            entry_floor(parent.output)
+                            entry_ceiling(parent.output)
+                            centred_write(parent.output)
+                        finally:
+                            active_reads[0] = None
+                        inherited = tuple(t.producer for t in parent.inputs if receipts.get(t.producer))
+                        local = {owner: keys for owner, keys in evidence.items() if keys}
+                        receipts[parent] = (local, inherited) if local or inherited else None
             finally:
-                active_reads[0] = None
+                provenance._memo.reset(facts)
                 term_memo._current.reset(token)
-            seen[x] = evidence
-        for owner, attrs in seen[x].items():
-            reads.setdefault(owner, set()).update(attrs)
-        # Reuse the solver's facts, now with their dependency receipt.
+        # Shared prefixes contribute their reads to every consumer, never once per path through a diamond.
+        pending, visited = [x.producer], set()
+        while pending:
+            node = pending.pop()
+            if node in visited or not receipts.get(node):
+                continue
+            visited.add(node)
+            local, inherited = receipts[node]
+            pending.extend(inherited)
+            for owner, keys in local.items():
+                reads.setdefault(owner, set()).update(keys)
         entry_floor(x)
         entry_ceiling(x)
         centred_write(x)
@@ -3595,25 +3608,57 @@ def _attribute_reads(active_reads, *, trust_recorded_reads):
 
 
 @contextlib.contextmanager
-def _argument(owner, attrs, attr, value, isolated):
-    """A real graph edit, or one pure instruction argument after certification (one fresh scope per value).
-    The latter is for non-graph pairs, e.g. changing slot names without also changing the recurrence's ports."""
+def _argument(owner, attrs, attr, value):
+    """Rebind each variant against its own graph, even if the caller has warmed the original."""
     token = term_memo._current.set(None)
     try:
         with pytest.MonkeyPatch.context() as patch:
-            fields = {**attrs, attr: value}
-            if isolated:
-                primitive = primitives.of(owner)
-                with term_memo.scope():
-                    bound = primitive._rules(owner)
-                    assert bound is primitive.rule_set
-                    patch.setitem(vars(owner), "attrs", fields)
-                    yield
-            else:
-                patch.setitem(vars(owner), "attrs", fields)
-                yield
+            patch.setitem(vars(owner), "attrs", {**attrs, attr: value})
+            yield
     finally:
         term_memo._current.reset(token)
+
+
+def _coordinated_cases():
+    """Graph fixtures for fields that must change with other ports or metadata. No invalid graph is a witness."""
+    g = Graph()
+    a, b = g.dim("a", width=2), g.dim("b", width=1)
+    x = g.input("x", (a, b), encoding="dense")
+    yield "over", "backward", tuple(g.norm(x, f"n{len(ds)}", gain=False, over=ds, kind="l2").producer
+                                   for ds in ((b,), (a, b)))
+
+    g = Graph()
+    heads, key, val = g.dim("heads"), g.dim("key", width=1), g.dim("value", width=1)
+    q, k, v = (g.input(name, (heads, d), encoding="dense") for name, d in (("q", key), ("k", key), ("v", val)))
+    gate = g.input("gate", heads, encoding="dense")
+    yield "slots", "forward", (g.delta_rule(q, k, v, None, gate, "write", erase=False).producer,
+                               g.delta_rule(q, k, v, gate, None, "forget", erase=False).producer)
+    yield "per", "backward", tuple(delta_rule_variant(decay=x).tensors["scan"].producer
+                                   for x in ("scalar", "channel"))
+    routes = tuple(route_graph(every=x).tensors["routed"].producer for x in (False, True))
+    yield "top", "backward", routes
+    yield "selects_all", "delta", routes
+
+
+def _coordinated_witnesses():
+    """Witness input data, not answers. Recheck both genuine bindings and the one-field effect on replay."""
+    pairs = {}
+    for attr, fn, ops in _coordinated_cases():
+        args = []
+        values = []
+        for op in ops:
+            call = next(_attribute_rule_args({fn: getattr(rules, fn)}, op))
+            if fn == "delta":  # vary just the ranking operand
+                call = (*call[:3], [Mono()] * 3, [None, None, Mono()], *call[5:])
+            args.append(call)
+            values.append(op.attrs[attr])
+        encoded = [rf.mono(v.size) if isinstance(v, Reduction) else rf.mono(v) if isinstance(v, Mono)
+                   else "|".join(map(rf.token, v)) if isinstance(v, tuple)
+                   else str(int(v)) if isinstance(v, bool) else v for v in values]
+        left, right = ops
+        assert left.kind == right.kind and encoded[0] != encoded[1]
+        pairs[left.kind, attr] = args[0], left, left.attrs.copy(), attr, values, attr, encoded, args
+    return pairs
 
 
 # the protocol field an upstream op's attribute reaches: the stream an op's input is a view of, or the sums its
@@ -3644,8 +3689,8 @@ def _probe_attribute(key, args, owner, values, fields, pair=None, chart=()):
     graph = Graph()
     saved = owner.attrs.copy()
     try:
-        if pair is not None:
-            pass
+        if chart:
+            assert pair is not None
         elif attr == "support_over":
             if owner.param is None or not owner.param.out_dims:
                 return None
@@ -3667,36 +3712,18 @@ def _probe_attribute(key, args, owner, values, fields, pair=None, chart=()):
         else:
             pair = values.get(key, values.get(attr, (Mono(), Mono.of(width=1))))
         if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
-            pair = tuple(Reduction((value,)) if owner.kind == "norm" else
+            pair = tuple(Reduction((value,)) if isinstance(saved.get(attr), Reduction) else
                          (value,) if isinstance(saved.get(attr), tuple) else value for value in pair)
-        # Always try real rebinding first. Only an argument of a checked declaration can be isolated,
-        # never a term projection or a mutation of another owner.
-        rs = primitives.of(op).rule_set
-        modes = (False, True) if owner is op and rs.source is not None and not rf._chart_fields(rs) else (False,)
         attrs = owner.attrs.copy()
         try:
-            refused = {}
-            for isolated in modes:
-                answers = []
-                for value in pair:
-                    with _argument(owner, attrs, attr, value, isolated):
-                        answer = _expected_answer(*args)
-                        if answer == ERROR and not isolated and len(modes) > 1:
-                            try:
-                                primitives.of(op)._rules(op)
-                            except (solve.DerivationError, FeaturePlacementError) as error:
-                                refused[len(answers)] = (type(error), str(error))
-                            except AttributeError:
-                                return None     # no representable operation
-                            else:
-                                return None     # a refusal after binding is not an argument probe
-                        answers.append(answer)
-                if ERROR not in answers:
-                    break
+            answers = []
+            for value in pair:
+                with _argument(owner, attrs, attr, value):
+                    answers.append(_expected_answer(*args))
             if answers[0] == answers[1] or ERROR in answers:
                 return None
             for value in pair:
-                with _argument(owner, attrs, attr, value, isolated):
+                with _argument(owner, attrs, attr, value):
                     _call(*args)
         except (rf.Piecewise, FeaturePlacementError):
             return None
@@ -3730,7 +3757,7 @@ def _probe_attribute(key, args, owner, values, fields, pair=None, chart=()):
                 encoded.append("|".join(value))
             else:
                 encoded.append(value)
-        return args, owner, {**attrs, attr: pair[-1]}, attr, pair, field, encoded, refused
+        return args, owner, {**attrs, attr: pair[-1]}, attr, pair, field, encoded, None
     finally:
         owner.attrs.clear()
         owner.attrs.update(saved)
@@ -3787,33 +3814,39 @@ def _equal_reading_exemption(key, args, owner, values) -> bool:
 
 
 @functools.lru_cache(maxsize=1)
-def _predecessors(op):
-    parents, pending = {op: None}, [op]
-    for node in pending:
-        for i, x in enumerate(node.inputs):
-            if x.producer is not None and x.producer not in parents:
-                parents[x.producer] = node, i
-                pending.append(x.producer)
-    return parents
+def _paths_from(op):
+    """One lazy BFS for the current consumer. Stop at each requested owner; never scan unused prefixes."""
+    parents, paths = {op: None}, {}
+    pending = [op]
 
+    def edges():
+        for node in pending:
+            for i, x in enumerate(node.inputs):
+                producer = x.producer
+                if producer is not None and producer not in parents:
+                    parents[producer] = node, i
+                    pending.append(producer)
+                    yield producer
 
-@functools.lru_cache(maxsize=64)
-def _owner_path(op, owner):
-    for i, x in enumerate(op.inputs):
-        if x.producer is owner:
-            return (i,)
-    parents = _predecessors(op)
-    assert owner in parents, "unencoded owner"
-    path = []
-    while owner is not op:
-        owner, i = parents[owner]
-        path.append(i)
-    return tuple(reversed(path))
+    frontier = edges()
+
+    def path(owner):
+        if owner not in paths:
+            if owner not in parents:
+                assert any(node is owner for node in frontier), "unencoded owner"
+            indices, node = [], owner
+            while node is not op:
+                node, i = parents[node]
+                indices.append(i)
+            paths[owner] = tuple(reversed(indices))
+        return paths[owner]
+
+    return path
 
 
 def _source_key(op, owner, key):
     """The shortest input-slot path to a read's owner, so two producers cannot pay for each other's reads."""
-    return key if op is owner else (*key, _owner_path(op, owner))
+    return key if op is owner else (*key, _paths_from(op)(owner))
 
 
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
@@ -3821,8 +3854,6 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
 
     Keep just the first witness per key as the calls stream through one chunk at a time.
     """
-    from tests.test_rulecheck import MODELLED_KINDS
-
     reads = set()
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
@@ -3844,6 +3875,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
               "uses": "read_share", "use_batch": "read_share"}
     witnesses, exempt = {}, set()
     charts = functools.cache(chart_graph)
+    coordinated = functools.cache(_coordinated_witnesses)
     active_reads = [None]
     with _attribute_accesses(active_reads):
         for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
@@ -3854,7 +3886,11 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
             assert attr is not None, f"unwitnessed whole attribute mapping on {args[2]}"
             source = _source_key(args[2], owner, key)
             reads.add(source)
-            if source not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields, charts)):
+            if source not in witnesses and source in coordinated():
+                witness = coordinated()[source]
+                list(_attribute_witness_calls({source: witness}))
+                witnesses[source] = witness
+            elif source not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields, charts)):
                 witnesses[source] = witness
             elif source not in witnesses and source not in exempt and _equal_reading_exemption(key, args, owner, values):
                 exempt.add(source)
@@ -3881,41 +3917,40 @@ def _attribute_encoding_witnesses():
 
 
 def _attribute_witness_calls(witnesses):
-    for key, (args, owner, attrs, attr, pair, field, encoded, refused) in witnesses.items():
+    for key, (args, owner, attrs, attr, pair, field, encoded, variants) in witnesses.items():
         calls = []
         for i, value in enumerate(pair):
-            # A refused graph is not a successful graph witness. Check the actual refusal, then exercise the
-            # argument pair at the rule-language boundary. Every valid variant must match its actual graph.
-            with _argument(owner, attrs, attr, value, False):
-                if i in refused:
-                    error, reason = refused[i]
-                    with pytest.raises(error) as rejection:
-                        primitives.of(owner)._rules(owner)
-                    assert str(rejection.value) == reason
-                    assert _expected_answer(*args) == ERROR
-                else:
-                    actual = _call(*args)
-                    assert actual[1] != ERROR
-            if refused:
-                with _argument(owner, attrs, attr, value, True):
-                    argument = _call(*args)
-                if i not in refused:
-                    assert actual == argument, key
-                calls.append(argument)
+            if variants:
+                calls.append(_call(*variants[i]))
             else:
-                calls.append(actual)
+                with _argument(owner, attrs, attr, value):
+                    calls.append(_call(*args))
         assert calls[0][0] != calls[1][0], key
-        for (query, _), value in zip(calls, encoded):
+        for (query, answer), value in zip(calls, encoded):
+            assert answer != ERROR, key
             sent = dict(token.split("=", 1) for token in query.split()[1:])
             assert (tuple(map(sent.get, field)) if isinstance(field, tuple) else sent.get(field)) == value, key
         assert calls[0][1] != calls[1][1], key
         yield key, calls
+        if variants:
+            # Coordinated graph changes alone do not prove use of this field. Cross it alone in each
+            # direction at the instruction boundary, with the original ports and every other field fixed.
+            for i, (_, fn, op, *rest) in enumerate(variants):
+                query, answer = calls[i]
+                crossed = replace(op, attrs={**op.attrs, attr: pair[1-i]})
+                run = functools.partial(getattr(semantics, fn), primitives.of(op)._rules(op))
+                expected = _expected_answer({fn: run}, fn, crossed, *rest)
+                assert expected not in (ERROR, answer), key
+                wire = " ".join(f"{field}={encoded[1-i]}" if part.partition("=")[0] == field else part
+                                for part in query.split())
+                yield (*key, "instruction", i), [calls[i], (wire, expected)]
 
 
 def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
 
 
+@requires_lean
 def test_slots_attribute_witness_encoding(monkeypatch):
     module = importlib.import_module(__name__)
     graph = delta_rule_variant()
@@ -3927,7 +3962,19 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     witnesses = _build_attribute_encoding_witnesses()
     key = ("delta_rule", "slots")
     witness = witnesses[key]
-    assert witness[-2] == ["q|k|v|beta|decay", "q|k|v|decay|beta"]
+    assert witness[-2] == ["q|k|v|beta", "q|k|v|decay"]
+    # Reordering a recurrence is not a legal graph edit. Keep the original argument-order probe separately.
+    bound = primitives.of(op)._rules(op)
+    run = functools.partial(semantics.backward, bound)
+    queries = {}
+    slots = op.attrs["slots"]
+    for names in (slots, slots[:-2] + slots[:-3:-1]):
+        argument = replace(op, attrs={**op.attrs, "slots": names})
+        q, answer = _call({"backward": run}, "backward", argument, *args[3:])
+        assert answer != ERROR and f" slots={'|'.join(names)} " in q
+        assert answer not in queries.values()
+        queries[q] = answer
+    assert not _mismatches(queries)
     _assert_attribute_encoding({key: witness})
     real = rf.op_fields
 
@@ -3944,6 +3991,19 @@ def test_slots_attribute_witness_encoding(monkeypatch):
 
     def broken_encoder(*args):
         raise ValueError("unrelated encoder failure")
+
+    with monkeypatch.context() as patch:
+        from tensor_engine.defn import rules as terms
+        bind = terms.instantiate
+
+        def reject_both(owner, *arguments, **kwargs):
+            if len(owner.inputs) == 4:
+                raise solve.DerivationError("unrelated binding rejection")
+            return bind(owner, *arguments, **kwargs)
+
+        patch.setattr(terms, "instantiate", reject_both)
+        with pytest.raises(AssertionError, match="slots"):
+            _build_attribute_encoding_witnesses(only=key)
 
     with monkeypatch.context() as patch:
         patch.setattr(term_memo, "term_for", broken_encoder)
@@ -4652,8 +4712,12 @@ def test_term_broadcast_pullbacks_reach_lean(monkeypatch):
                 if axes:
                     dropped.append(re.sub(r" peer_copies=\S+", "", query))
     assert not _mismatches(queries)
-    for line in _run_lean(dropped):
+    replies = _run_lean(dropped)
+    assert len(replies) == len(dropped)
+    for line in replies:
         assert _parse_answer(line) == ((grad, grad), (), ())
+    malformed = re.sub(r" peer_copies=\S+", " peer_copies=width:1", query)
+    assert _run_lean([malformed])[0].startswith("error ")
 
     with monkeypatch.context() as patch:
         patch.setattr(pointwise, "summed", pointwise.broadcasts)  # double-count the position axis
@@ -4676,6 +4740,14 @@ def test_term_broadcast_pullbacks_reach_lean(monkeypatch):
         ports = tuple(t.Input(dfn.out.labels, i) for i in range(len(inputs)))
         missing = replace(dfn, out=replace(dfn.out, args=ports))
         patch.setitem(vars(primitives.of(op)), "defn", lambda owner: missing)
+        with pytest.raises(AssertionError, match="peer broadcast axes"):
+            _build_attribute_encoding_witnesses()
+
+    with monkeypatch.context() as patch:
+        # Even a replacement with no peer move and no coordinatewise marker still has to fit the ports.
+        unrecognised = replace(dfn, out=t.Ein(dfn.out.labels, ports))
+        assert not pointwise.same_coordinates(unrecognised.out)
+        patch.setitem(vars(primitives.of(op)), "defn", lambda owner: unrecognised)
         with pytest.raises(AssertionError, match="peer broadcast axes"):
             _build_attribute_encoding_witnesses()
 
