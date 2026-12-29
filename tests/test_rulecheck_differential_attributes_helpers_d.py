@@ -209,6 +209,16 @@ def test_unrelated_guard_is_not_a_domain_certificate(monkeypatch):
     op.attrs["unrelated"] = 1
     args = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
     s._use_attribute_call(monkeypatch, args)
+    domain = terms.matches_domain
+
+    def unrelated(owner, *a):
+        return domain(owner, *a) and (owner is not op or owner.attrs.get("unrelated") is not None)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(terms, "matches_domain", unrelated)
+        with pytest.raises(AssertionError, match="unrelated"):
+            s._build_attribute_encoding_witnesses()
+
     bind = terms.instantiate
 
     def bogus(owner, *a, **kw):
@@ -307,8 +317,85 @@ def test_chart_evidence_requires_the_real_ports_and_each_encoder_read(monkeypatc
             real = getattr(module, name)
 
             def constant(owner, *a, **kw):
+                if module is scalar and owner.output is parent.output:
+                    return scalar.term.walk(a[0], auxiliary=True), *frozen[1:]
                 return frozen if owner.output is parent.output else real(owner, *a, **kw)
 
             fault.setattr(module, name, constant)
             with pytest.raises(AssertionError, match="parameter_map|embedding"):
                 s._build_attribute_encoding_witnesses()
+
+    real = scalar._encode
+
+    def missing(owner, *a, **kw):
+        if owner.output is parent.output:
+            return [], "", {}
+        return real(owner, *a, **kw)
+
+    monkeypatch.setattr(scalar, "_encode", missing)
+    with pytest.raises(AssertionError, match="scalar wire does not describe"):
+        s._build_attribute_encoding_witnesses()
+
+
+def test_coordinated_variant_owes_its_other_reads(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    cases = list(s._coordinated_cases())
+    first, second = next(ops for attr, fn, ops in cases if (attr, fn) == ("top", "forward"))
+    assert first is not second
+    monkeypatch.setattr(s, "_coordinated_cases", lambda: iter(cases))
+    monkeypatch.setattr(s, "_attribute_calls", lambda: iter(()))
+    monkeypatch.setattr(s, "_attribute_supplemental_calls", lambda: ([], ()))
+    forward = s.rules.forward
+
+    def unexpected(owner, *arguments):
+        if owner is second:
+            owner.attrs.get("local_probe")
+            owner.inputs[-1].producer.attrs.get("ancestor_probe")
+        return forward(owner, *arguments)
+
+    monkeypatch.setattr(s.rules, "forward", unexpected)
+    with pytest.raises(AssertionError, match="ancestor_probe") as caught:
+        s._build_attribute_encoding_witnesses()
+    assert "local_probe" in str(caught.value)
+
+
+def test_another_direction_cannot_spend_a_positive_witness(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    op = g.step(g.input("x", g.dim("d"), encoding="dense"), "positive").producer
+    key = op.kind, "fn"
+    forward = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+    s._use_attribute_call(monkeypatch, forward)
+    assert key in s._build_attribute_encoding_witnesses(only=key)
+
+    def wrong(owner, *a):
+        owner.attrs.get("fn")
+        return s.rules.backward(owner, *a)
+
+    other = next(s._attribute_rule_args({"backward": wrong}, op))
+    monkeypatch.setattr(s, "_attribute_calls", lambda: iter(((forward, {}), (other, {}))))
+    with pytest.raises(AssertionError, match="backward"):
+        s._build_attribute_encoding_witnesses(only=key)
+
+
+def test_uniform_selector_needs_the_same_exponent_program(monkeypatch):
+    from dataclasses import replace
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding="dense"), "relu").producer
+    args = next(s._attribute_rule_args({"backward": s.rules.backward}, op))
+    forward = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+    s._use_attribute_call(monkeypatch, forward, supplemental=(((g, op),), (args,)))
+    key = op.kind, "fn"
+    assert key in s._build_attribute_encoding_witnesses(only=key)
+    claim = s.claims.ACT_EXP_BACKWARD
+    monkeypatch.setattr(s.claims, "ACT_EXP_BACKWARD", replace(
+        claim, terms=claim.terms * 2, counts=(), terms_kind="alternatives"))
+    with pytest.raises(AssertionError, match="backward"):
+        s._build_attribute_encoding_witnesses(only=key)

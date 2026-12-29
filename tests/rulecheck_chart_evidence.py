@@ -101,7 +101,9 @@ def check_slots(op, result, emit, out, dims):
 
 def check_scalar(op, result, emit, out, floors, ceilings, precision):
     """A signed mapped leaf replaces the parameter instruction, not any other instruction."""
-    count = sum(isinstance(n, term.Param) for n in result[0])
+    nodes = term.walk(out, auxiliary=True)
+    assert result[0] == nodes, "scalar wire does not describe the executed nodes"
+    count = sum(isinstance(n, term.Param) for n in nodes)
     if not count:
         return Counter()
     raw = _mapped(op, None)
