@@ -999,8 +999,8 @@ class Primitive:
         return held_coordinates(op, term_for(self, op), held)
 
     def logits(self, op: Op) -> Tensor | None:
-        """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
-        softmax's logits); None: not derived. Default: a value-preserving input's."""
+        """Raw score provenance, also through multiplicative noise, which can add variation of its own.
+        An overlap reading needs the stronger init equality checked by `overlap.row_logits`."""
         scores, previous = _logit_step(self, op)
         return scores if previous is None else weights_logits(previous)
 
