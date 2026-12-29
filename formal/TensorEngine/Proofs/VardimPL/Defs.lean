@@ -1,4 +1,4 @@
-/- p7c §§1, 5 and P71 §4: pseudo-Lipschitz programs for the shipped evaluator, moment-free (`PLProgram`) and with
+/- Pseudo-Lipschitz programs for the shipped evaluator, moment-free (`PLProgram`) and with
    jointly pseudo-Lipschitz moment feedback (`FeedbackPLProgram`, `FeedbackLipProgram`), the clipped program (every
    argument clipped, moment reads included), and the executed vectors, scalars and empirical moments. -/
 import TensorEngine.Proofs.Limits.Clip
@@ -15,7 +15,7 @@ open TensorEngine.Limits (clip)
 
 variable {C : Type} (S : Spec C)
 
-/-- p7c (1.1), moment-free: every `σ_k φ_k` is pseudo-Lipschitz of degree `p` with constant `L`. -/
+/-- Moment-free: every `σ_k φ_k` is pseudo-Lipschitz of degree `p` with constant `L`. -/
 structure PLProgram (T : ℕ) (L : ℝ) (p : ℕ) : Prop where
   L_nonneg : 0 ≤ L
   momentFree : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u
@@ -38,7 +38,7 @@ theorem LipschitzProgram.toPL {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) :
     _ ≤ L * (T * ‖u - v‖) := by gcongr
     _ = _ := by ring
 
-/-- P71 (2.1): every input `σ_k φ_k` and moment map `ψ_b` is jointly pseudo-Lipschitz of degree `p` with constant
+/-- Every input `σ_k φ_k` and moment map `ψ_b` is jointly pseudo-Lipschitz of degree `p` with constant
     `L` in (moments, history row), the sup norm on `ℝ^(k+k)`. Joint PL feedback; `VardimReal.FeedbackProgram` is the
     degree-1 feedback class of `cdc_plus_master_real_ratios`. -/
 structure FeedbackPLProgram (T : ℕ) (L : ℝ) (p : ℕ) : Prop where
@@ -58,7 +58,7 @@ structure FeedbackLipProgram (T : ℕ) (L Lm : ℝ) : Prop where
   moment_lip : ∀ b < T, ∀ μ μ' u u', |S.ψ b μ u - S.ψ b μ' u'| ≤
     Lm * (∑ a, |μ a - μ' a| + ∑ j, |u j - u' j|)
 
-/-- The program with every argument of every input and moment map clipped, `f^K = f ∘ clip_K` (P71 (4.4)). -/
+/-- The program with every argument of every input and moment map clipped, `f^K = f ∘ clip_K`. -/
 def Spec.clipped (K : ℝ) : Spec C :=
   { S with
     φ := fun k μ u => S.φ k (fun b => clip K (μ b)) fun j => clip K (u j)
@@ -189,7 +189,7 @@ theorem input_execute (N : C → ℕ) (W : WIdx S N → ℝ) (k i : ℕ) :
 def empMoment (N : C → ℕ) (W : WIdx S N → ℝ) (k q : ℕ) : ℝ :=
   (∑ i, |outVec S N W k i| ^ q) / N (S.outputClass k)
 
-/-- p7c §5's `e_k`: normalised `ℓ²` gap between the original and the `K`-clipped execution, same seed. -/
+/-- `e_k`: normalised `ℓ²` gap between the original and the `K`-clipped execution, same seed. -/
 def clipGap (N : C → ℕ) (K : ℝ) (W : WIdx S N → ℝ) (k : ℕ) : ℝ :=
   ‖outVec S N W k - (show Vec (N (S.outputClass k)) from outVec (S.clipped K) N W k)‖ /
     Real.sqrt (N (S.outputClass k))

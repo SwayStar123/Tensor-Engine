@@ -9,7 +9,7 @@ namespace TensorEngine.VardimReal
 
 variable {C : Type} (S : Spec C) (N : C → ℕ)
 
-/-- p7c (2.4) for the shipped operator norm: `‖c + V‖_{L^{2a}} ≤ c + K_* + 2√(2a)`, `V = opNormMax`. -/
+/-- The shipped operator norm's moments: `‖c + V‖_{L^{2a}} ≤ c + K_* + 2√(2a)`, `V = opNormMax`. -/
 theorem eLpNorm_add_opNormMax_le {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J)
     (hJ1 : 1 ≤ J) {a : ℕ} (ha : 1 ≤ a) {c : ℝ} (hc : 0 ≤ c) :
     eLpNorm (fun W => c + opNormMax S N W) (2 * a : ℕ) (law S N) ≤
@@ -18,7 +18,8 @@ theorem eLpNorm_add_opNormMax_le {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.
   exact eLpNorm_add_const_le (measurable_opNormMax S N) (opNormMax_nonneg S N) (Kstar_nonneg R J)
     (fun _ hs => opNormMax_excess_tail S N hB hJ hJ1 hs) a ha hc
 
-/-- The shared operator event at `K_*` has positive mass, since its failure bound (2.3) is below one. -/
+/-- The shared operator event at `K_*` has positive mass, since its failure bound
+    (`opNormMax_tail_Kstar_zero`) is below one. -/
 theorem operatorEvent_Kstar_pos {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J)
     (hJ1 : 1 ≤ J) : 0 < law S N (operatorEvent S N (Kstar R J)) := by
   have := law_isProbabilityMeasure S N

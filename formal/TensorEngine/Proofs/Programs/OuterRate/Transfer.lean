@@ -76,7 +76,7 @@ private lemma norm_sub_le_sqrt_mul_traceDistance {n : ℕ} (hn : 0 < n) (A B : R
   exact (Finset.single_le_sum (f := fun a => ‖A a - B a‖ ^ 2) (fun _ _ => sq_nonneg _)
     (Finset.mem_univ i)).trans (hsum.trans_eq (mul_comm _ _))
 
-/-- P74 §8 and referee R2, the root-rate trace error supplies the executed coordinate envelope. -/
+/-- The root-rate trace error supplies the executed coordinate envelope. -/
 theorem coupled_coordinate_envelope {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, Measurable (E n))
     (hlaw : ∀ n, (μ n).map (E n) = Limits.weightLaw n j)
     {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : Outer.CoordPL Φ) {R : ∀ n, Ω n → Rows n k}
@@ -222,7 +222,7 @@ private lemma empirical_outer_bound {n : ℕ} (hn : 0 < n)
       rw [mul_pow]
       ring
 
-/-- P74 (9), diagonal-inclusive empirical evaluation with two different scalar and row inputs. -/
+/-- Diagonal-inclusive empirical evaluation with two different scalar and row inputs. -/
 theorem empirical_outer_perturbation {q : (Fin d → ℝ) × ((Fin k → ℝ) × Rows r k) → ℝ}
     {L : ℝ} {p : ℕ} (hq : Limits.PLn q L p) {t : ∀ n, Ω n → Fin d → ℝ}
     (ht : RootRate I μ fun n ω => ‖t n ω‖) {A B : ∀ n, Ω n → Rows n k}
@@ -298,7 +298,7 @@ private theorem rootRate_rms_triangle {A B C : ∀ n, Ω n → Fin n → ℝ}
   · right
     linarith only [hω, htri, lt_of_not_ge hab]
 
-/-- P74 §5 (11), comparison with the integrated ket against the same iid anchor. -/
+/-- Comparison with the integrated ket against the same iid anchor. -/
 theorem coupled_outer_register_rate {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, Measurable (E n))
     (hlaw : ∀ n, (μ n).map (E n) = Limits.weightLaw n j)
     {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : Outer.CoordPL Φ) {R : ∀ n, Ω n → Rows n k}

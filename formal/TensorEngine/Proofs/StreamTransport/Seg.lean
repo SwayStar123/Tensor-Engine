@@ -1,5 +1,5 @@
 /- Ordered products `seg A l k` of a sequence of ring elements, the segment algebra the normalised-stream transport
-   theorems (`NORMALIZED_STREAM_TRANSPORT`, `docs/research/normalized_stream.md`) are stated with. -/
+   theorems (`NORMALIZED_STREAM_TRANSPORT`) are stated with. -/
 
 import Mathlib.Algebra.Group.Nat.Defs
 

@@ -1,4 +1,5 @@
-/- routed_count_bounds (P117 Theorem 1) and reflection_odd_cross_zero (P78 (19)). -/
+/- `routed_count_bounds` (the pairwise-difference identity for the routed count and its correlation bounds) and
+   `reflection_odd_cross_zero` (a reflection-odd output is uncorrelated with a reflection-even one). -/
 import Mathlib.Probability.IdentDistrib
 import Mathlib.MeasureTheory.Function.LpSeminorm.CompareExp
 import Mathlib.MeasureTheory.Function.L2Space

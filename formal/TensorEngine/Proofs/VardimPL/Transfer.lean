@@ -1,4 +1,4 @@
-/- P71 §5, Lemma 11: pseudo-Lipschitz transfer in empirical norms between the executed program and the program
+/- Pseudo-Lipschitz transfer in empirical norms between the executed program and the program
    frozen at deterministic scalars α (`Spec.freeze`). The frozen program of a jointly pseudo-Lipschitz feedback
    program is moment free and pseudo-Lipschitz; a jointly pseudo-Lipschitz map's empirical gap between the two
    executions is bounded, by Cauchy–Schwarz in place of Hölder, by the growth budgets of both executions times the
@@ -80,7 +80,7 @@ theorem FeedbackPLProgram.freeze (P : FeedbackPLProgram S T L p) (α : ℕ → �
   rw [abs_of_nonneg P.L_nonneg]
   exact le_mul_of_one_le_right P.L_nonneg h1
 
-/-- P71 Lemma 11 on one class, with Cauchy–Schwarz in place of Hölder: the squared empirical `q`-th moment of a jointly
+/-- The transfer on one class, with Cauchy–Schwarz in place of Hölder: the squared empirical `q`-th moment of a jointly
     pseudo-Lipschitz map's gap is at most `L^{2q}` times the empirical `2pq`-th moment of the growth weight times
     the empirical `2q`-th moment of the joint gap. -/
 theorem avg_transfer_sq_le {a n : ℕ} {f : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ}
@@ -170,7 +170,7 @@ theorem readGap_nonneg (N : C → ℕ) (W : WIdx S N → ℝ) (α : ℕ → ℝ)
     · exact gapMoment_nonneg N W α l m
     · exact le_rfl)
 
-/-- P71 Lemma 11 on the shipped evaluator (5.1), squared: a jointly pseudo-Lipschitz map's class-`c` gap between the
+/-- The transfer on the shipped evaluator, squared: a jointly pseudo-Lipschitz map's class-`c` gap between the
     executed and frozen programs is bounded by both executions' growth budgets times the scalar and vector gaps it
     reads. -/
 theorem rowGap_sq_le {j : ℕ} {f : (Fin j → ℝ) → (Fin j → ℝ) → ℝ}

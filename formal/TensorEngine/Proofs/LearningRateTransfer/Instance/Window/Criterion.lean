@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 
-/-! The pointwise monotonicity criterion (p4b §2.3): from `SmoothingFacts`, the gate signs at s give F ≥ 0 and
+/-! The pointwise monotonicity criterion (1): from `SmoothingFacts`, the gate signs at s give F ≥ 0 and
 F′ ≥ 𝒩 F / (J(1 + 2e + 2J²)) (`criterion : SmoothingFacts → CriterionStatement`). -/
 
 open MeasureTheory ProbabilityTheory Set
@@ -173,7 +173,7 @@ lemma integral_outerSlope (s x : ℝ) :
   (integral_slope (C s / q * H x) (R s (H x)) (eD s + 2 * J s * J' s * d (H x) ^ 2) (C' s / q * H x)
     (J' s * d (H x)) (2 * J s * d (H x)) (Real.tanh (H x)) (s * Real.tanh (H x))).trans (by ring)
 
-/-- The pointwise monotonicity criterion (p4b (1)), from the smoothing facts. -/
+/-- The pointwise monotonicity criterion (1), from the smoothing facts. -/
 theorem criterion (h : SmoothingFacts) : CriterionStatement := by
   intro s hs hC hC' he hB hN
   have hσ := residual_variance_pos hs.ne'

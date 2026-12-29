@@ -15,7 +15,7 @@ lemma stacked_append {a : ℕ} (f : (Fin a → ℝ) → (Fin a → ℝ) → ℝ)
   unfold stacked
   simp only [Fin.append_left, Fin.append_right]
 
-/-- **Parameter control gives joint continuity** (TP III `defn:parameterControlled`, P70 eq. 19): if
+/-- **Parameter control gives joint continuity** (TP III `defn:parameterControlled`): if
     |φ(m; u) − φ(m₀; u)| ≤ f(m) φ̄(u) for m near m₀ (TP III's f may be ∞ elsewhere), with f continuous at m₀,
     f(m₀) = 0 and φ̄ polynomially bounded, then φ is jointly continuous at (m₀; u₀) wherever the frozen map
     φ(m₀; ·) is continuous at u₀. -/

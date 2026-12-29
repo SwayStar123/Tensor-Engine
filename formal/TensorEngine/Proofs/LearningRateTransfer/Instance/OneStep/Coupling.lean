@@ -58,7 +58,7 @@ lemma X_difference (s t : ℝ) (w : ℝ × ℝ) :
     |X s w - X t w| ≤ |s - t| * |Real.sqrt beta * w.2| :=
   (abs_tanh_sub_le _ _).trans (u_difference s t w)
 
-/-- The covariance bound (35) of docs/research/lr_transfer_instance.md. -/
+/-- The covariance `C` is 1-Lipschitz in the step. -/
 theorem C_lipschitz (s t : ℝ) : |C s - C t| ≤ |s - t| := by
   rw [C, C, ← integral_sub (integrable_C s) (integrable_C t)]
   apply abs_integral_le_integral_abs.trans
@@ -74,7 +74,7 @@ theorem C_lipschitz (s t : ℝ) : |C s - C t| ≤ |s - t| := by
       rw [integral_const_mul]
       exact mul_le_of_le_one_right (abs_nonneg _) mean_abs_B_le_one
 
-/-- The derivative correlation bound (35) of docs/research/lr_transfer_instance.md. -/
+/-- The derivative correlation `D` is 2-Lipschitz in the step. -/
 theorem D_lipschitz (s t : ℝ) : |D s - D t| ≤ 2 * |s - t| := by
   rw [D, D, ← integral_sub (integrable_D s) (integrable_D t)]
   apply abs_integral_le_integral_abs.trans
@@ -153,7 +153,7 @@ private lemma derivative_moment_pos {h : ℝ → ℝ} (hh : Measurable h) :
   rw [integral_pos_iff_support_of_nonneg (fun z => sq_nonneg _) (integrable_d_sq hh), hs]
   simp
 
-/-- The second-layer derivative moment in (42) of docs/research/lr_transfer_instance.md is positive. -/
+/-- The second-layer derivative moment β = E d(√q Z)² is positive. -/
 theorem beta_pos : 0 < beta := derivative_moment_pos continuous_H.measurable
 
 lemma l2_inner_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {f g : Ω → ℝ}

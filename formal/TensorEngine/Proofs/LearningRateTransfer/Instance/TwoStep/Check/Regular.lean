@@ -63,7 +63,7 @@ lemma reg1_inner {b s : ℝ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (hs : |s| ≤ 5) :
   obtain ⟨h1, h2, h3, -⟩ := integrand_regular.2.2.1 b s hb0 hb1 hs
   exact ⟨Regular.reg1 h1, Regular.reg1 h2, Regular.reg1 h3⟩
 
-/-! ### The first row (P5e (41): the closed forms are conditional expectations) -/
+/-! ### The first row (the tilt identities' closed forms are conditional expectations) -/
 
 lemma integral_env2 : ∫ w : ℝ × ℝ, 1 + w.1 ^ 2 + w.2 ^ 2 ∂columnLaw = 3 := by
   have h1 : Integrable (fun w : ℝ × ℝ => w.1 ^ 2) columnLaw := integrable_sq_gaussian.comp_fst γ

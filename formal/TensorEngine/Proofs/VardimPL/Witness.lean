@@ -1,6 +1,6 @@
-/- p7c round C witnesses: a gated program (matrix reuse forward, transposed and forward again, the product
-   nonlinearity f(a)·b; SwiGLU for f = SiLU), pseudo-Lipschitz of degree 1 and not Lipschitz, and the
-   transpose-reusing `Aᵀ ReLU(A·1)` program, Lipschitz. -/
+/- Witness programs for the pseudo-Lipschitz VarDim results: a gated program (matrix reuse forward, transposed and
+   forward again, the product nonlinearity f(a)·b; SwiGLU for f = SiLU), pseudo-Lipschitz of degree 1 and not Lipschitz,
+   and the transpose-reusing `Aᵀ ReLU(A·1)` program, Lipschitz. -/
 import TensorEngine.Proofs.VardimPL.Defs
 
 open Finset

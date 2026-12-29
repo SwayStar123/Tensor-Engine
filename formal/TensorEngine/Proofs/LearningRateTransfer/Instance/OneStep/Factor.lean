@@ -108,7 +108,7 @@ lemma A_zero : A 0 = K := by
   dsimp [K]
   ring
 
-/-- The Stein factorization (13) of docs/research/lr_transfer_instance.md. -/
+/-- The Stein factorization F(s) = s A(s) of the one-step output law. -/
 theorem F_factor (s : ℝ) : F s = s * A s := by
   have ho := (integrable_rowC s).const_mul s
   have hv : Integrable (fun w : (ℝ × ℝ) × ℝ => w.2 * Real.tanh (Hplus s w)) rowLaw := by
@@ -173,7 +173,7 @@ lemma D_even (s : ℝ) : D (-s) = D s := by
   apply integral_congr_ae
   exact Filter.Eventually.of_forall fun w => by simp only [u_neg]
 
-/-- The coefficient-to-increment reduction (38) of docs/research/lr_transfer_instance.md. -/
+/-- The coefficient-to-increment reduction: a 20-Lipschitz coefficient `B` makes `s B s` affine up to `40 R`. -/
 lemma coefficient_increment {B : ℝ → ℝ} {R : ℝ} (hR : 0 ≤ R)
     (hLip : ∀ s ∈ Set.Icc 0 R, ∀ t ∈ Set.Icc 0 R, |B s - B t| ≤ 20 * |s - t|)
     {s t : ℝ} (hs : s ∈ Set.Icc 0 R) (ht : t ∈ Set.Icc 0 R) (hst : s ≤ t) :

@@ -1,5 +1,6 @@
 """The optimizer contract held through execution: a derived group's momentum, an experiment's handoff from derived
-rules to the executed step, and a resumed state (`torch_optim.EngineOptimizer`, `torch_bridge.param_groups`)."""
+rules to the executed step, an audited table's, and a resumed state (`torch_optim.EngineOptimizer`,
+`torch_bridge.param_groups`)."""
 import dataclasses
 import io
 from unittest import mock
@@ -8,12 +9,13 @@ import pytest
 import torch
 
 from experiments import calculus_transfer
-from tensor_engine import ADAM, MUON, SGD, Sphere, calculus, derive_for, parameterize
+from tensor_engine import ADAM, LION, MUON, SGD, Assumptions, Sphere, calculus, derive_for, parameterize
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import Chain, with_settings
 from tensor_engine.contract import UndeclaredContract, update_contract
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.solve import evaluate
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer, layout_item
 
@@ -29,6 +31,41 @@ def _derived(optimizer, seed=0, base_weight_decay=None):
     model = GraphModel(graph, d, rules, SHAPE)
     return model, rules, param_groups(model, 1e-2, 1e-8, optimizer=optimizer,
                                       base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99))
+
+
+def _order_free(rule) -> dict:
+    """``rule``'s fields, its premises and verification as sets (an evaluation states them in its own order)."""
+    def unordered(value):
+        return frozenset(value) if isinstance(value, tuple) else value
+    fields = {f.name: getattr(rule, f.name) for f in dataclasses.fields(rule)}
+    fields["assumes"], fields["qualified_by"] = frozenset(rule.assumes), frozenset(rule.qualified_by)
+    fields["verification"] = {part: {f.name: unordered(getattr(v, f.name)) for f in dataclasses.fields(v)}
+                              for part, v in rule.verification.items()}
+    return fields
+
+
+@pytest.mark.parametrize("optimizer, init, other, refused", [
+    (ADAM, {}, LION, "derived for adam, whose transform: .* is lion's transform"),
+    (SGD, {"W_h1": "zero"}, ADAM, "its eps are sized for sgd, not adam")],
+    ids=["adam", "sgd, a zero init"])
+def test_an_audited_table_renders_and_executes_as_derived(optimizer, init, other, refused):
+    """`solve.evaluate` given an optimizer finishes the table as derive_for finishes its own: the derived table, audited
+    from plain assumptions (a zeroed weight given no init scale: its zero set), records the same contract and renders
+    the same rules, premises and verification, and the same param groups; rendered for another optimizer, refused."""
+    graph = M.mlp(zero_bias=False)
+    d = derive_for(graph, optimizer, init=init)
+    audited = evaluate(graph, d.scales, Assumptions(), dict(d.factors), optimizer=optimizer)
+    assert audited.contract == d.contract
+    derived, own = parameterize(d, optimizer), parameterize(audited, optimizer)
+    assert {name: _order_free(r) for name, r in own.items()} == {name: _order_free(r) for name, r in derived.items()}
+
+    def groups(derivation, rules):
+        torch.manual_seed(0)
+        return [{k: v for k, v in g.items() if k != "params"} for g in param_groups(
+            GraphModel(graph, derivation, rules, SHAPE), 1e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99))]
+    assert groups(audited, own) == groups(d, derived)
+    with pytest.raises(ValueError, match=refused):
+        parameterize(audited, other)
 
 
 def _train(model, optimizer, steps, seed):

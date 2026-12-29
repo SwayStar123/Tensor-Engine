@@ -1,4 +1,4 @@
-/- Universality of the master theorem for layered programs (task 41): `netsor_layered_univ`. For iid standardised
+/- Universality of the master theorem for layered programs: `netsor_layered_univ`. For iid standardised
    entries with every absolute moment finite, every layered NETSOR program (matrix reuse, any batch) with pseudo-Lipschitz nonlinearities has
    the same limit as under Gaussian entries, for pseudo-Lipschitz test functions of every degree.
 

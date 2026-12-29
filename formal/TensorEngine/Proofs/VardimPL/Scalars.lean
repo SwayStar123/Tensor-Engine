@@ -1,8 +1,8 @@
 /- VarDim initial scalars (TP2 [F:298-301], TP3 [A:311]) on the shipped evaluator: a jointly pseudo-Lipschitz
    feedback program reads its scalar registers `c ∈ ℝ^r` as its first `r` moments (`Spec.setScalars`). The clipped
    execution agrees with the original while the reads stay in the clipping interval; the clipped program moves
-   Lipschitz-ly in `c` (P71 Lemma 6 with the register gap as source), and its clipped class average is Lipschitz in
-   `c` and in the seed. -/
+   Lipschitz-ly in `c` (feedback stability `outVec_outMoment_sub_le_with` with the register gap as source), and its
+   clipped class average is Lipschitz in `c` and in the seed. -/
 import TensorEngine.Proofs.ProgramsModes.VarDim
 
 open MeasureTheory Finset
@@ -97,8 +97,8 @@ private theorem setScalars_clipped_psi_eq {c c' : Fin r → ℝ} {U : ℝ} {b : 
   funext μ u
   simp only [Spec.clipped, Spec.setScalars, dite_eq_right h]
 
-/-- P71 Lemma 6 (`outVec_outMoment_sub_le_with`) with the register gap as source: on the operator event, the clipped
-    programs at `c` and `c'` move every vector and scaled moment by `(k+1) √ν Σ|c - c'| ((1+J)(1+√R L_U))^k`. -/
+/-- Feedback stability (`outVec_outMoment_sub_le_with`) with the register gap as source: on the operator event, the
+    clipped programs at `c` and `c'` move every vector and scaled moment by `(k+1) √ν Σ|c - c'| ((1+J)(1+√R L_U))^k`. -/
 theorem setScalars_clipped_gap (P : FeedbackPLProgram S T L p) {N : C → ℕ} {R ν J U : ℝ} (hB : Balanced N R ν)
     (hJ : 0 ≤ J) (hU : 0 ≤ U) {W : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N J) (c c' : Fin r → ℝ) (k : Fin T) :
     rowNorm N (S.outputClass k) (fun i => execute ((S.setScalars c).clipped U) N W T k i -
@@ -282,7 +282,7 @@ theorem clipAvg_scalars_poly (P : FeedbackPLProgram S T L p) (hf : Limits.Pseudo
     _ = _ := by ring
 
 /-- On the operator event, the clipped class average is Lipschitz in the seed, uniformly over registers in a ball,
-    with a constant polynomial in the clipping level (P71 Lemma 6). -/
+    with a constant polynomial in the clipping level (`outVec_outMoment_sub_le_with`). -/
 theorem clipAvg_seed_poly (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf) (cl : C)
     (R₀ J R : ℝ) (hJ : 0 ≤ J) :
     ∃ H : ℝ, 0 ≤ H ∧ ∀ {N : C → ℕ} {ν U : ℝ}, Balanced N R₀ ν → 1 ≤ U → ∀ W ∈ operatorEvent S N J,

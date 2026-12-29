@@ -1,12 +1,13 @@
 """Certified enclosures of the moments of a softmax pool whose values and logits are fresh Gaussian maps of one Gaussian
-chain: P476's reduction (refereed, F1) evaluated by P475's certificate (refereed, C1-C4).
+chain: a Stein reduction to one polynomial per chi law (refereed on paper, not formalised) evaluated by a Bernstein
+certificate (refereed on paper, not formalised).
 
 Setting: C = L L^T the slots' normalised Gram through widths w_1..w_K (source first), logits sigma L u, values L nu,
 p = softmax, J = diag(p) - p p^T. Each moment is x-polynomials (x_j ~ chi^2_(w_j)) times Stein sums of softmax
-statistics (degree <= 8, chi shifts <= 8), summed into one polynomial per chi law (F1), each law enclosed by Bernstein
-coefficients over a lattice law of log t (P475 2.2-2.4; error 7e-12 B + 2^-52 B + 2^-500 per law, absolute).
-Refused outside P475 2.1 (C2): m <= 16, K <= 3, 4 <= w_j <= 64, 0 < sigma <= 4. Binary64 round-to-nearest, the exp
-kernel (33) and pairwise sums (5.2) as written here.
+statistics (degree <= 8, chi shifts <= 8), summed into one polynomial per chi law, each law enclosed by Bernstein
+coefficients over a lattice law of log t (error 7e-12 B + 2^-52 B + 2^-500 per law, absolute).
+Refused outside the certificate's scope: m <= 16, K <= 3, 4 <= w_j <= 64, 0 < sigma <= 4. Binary64 round-to-nearest,
+the exp kernel `_exp` and pairwise sums `_tree_sum` as written here.
 """
 from __future__ import annotations
 
@@ -22,12 +23,12 @@ from .softmax_moments import integer_partitions
 
 MAX_SLOTS, MAX_MAPS, MIN_WIDTH, MAX_WIDTH, MAX_SIGMA = 16, 3, 4, 64, 4.0
 DEGREE = 8
-D = Fraction(3, 16)                                 # P475 (15)'s base spacing
+D = Fraction(3, 16)                                 # the lattice's base spacing (`_spacing`)
 
 
-# ---- the exp kernel (P475 (33)) and binary-tree sums (5.2) -------------------------------------------------------
+# ---- the exp kernel and binary-tree sums -------------------------------------------------------------------------
 def _powers() -> np.ndarray:
-    """L_j = 2^(j / 32) correctly rounded, by integer bisection of the 53-bit mantissa (P475 5.1)."""
+    """L_j = 2^(j / 32) correctly rounded, by integer bisection of the 53-bit mantissa."""
     out = []
     for j in range(32):
         n = 1 << (j + 52 * 32)                       # (2^(j / 32) 2^52)^32
@@ -47,7 +48,7 @@ HORNER = (1 / 720, 1 / 120, 1 / 24, 1 / 6, 1 / 2, 1.0, 1.0)
 
 
 def _exp(x):
-    """exp within 4u on [-128, 8] (P475 (33)), refused outside it."""
+    """exp within 4u on [-128, 8], refused outside it."""
     x = np.asarray(x, dtype=float)
     if x.size and not (x.min() >= -128 and x.max() <= 8):
         raise FirstStepRefused(f"the certified exp kernel's argument {x.min():g}..{x.max():g} is outside [-128, 8]")
@@ -70,7 +71,7 @@ def _tree_sum(x, axis=-1):
     return x[..., 0]
 
 
-# ---- P476's reduction: Stein sums of softmax statistics over the chain's chi laws --------------------------------
+# ---- the reduction: Stein sums of softmax statistics over the chain's chi laws ----------------------------------
 # Polynomials are {exponent tuple: Fraction}; in (a, p) the tuple is a's exponents then p's over SLOTS slots (every
 # statistic contracts each index with a p, so its canonical coefficients are the same at any m: built at 8 slots, enough
 # for degree 8); in the chain's x = (x_1..x_K) it is x's.
@@ -103,7 +104,7 @@ def _monomial(a=(), p=()) -> dict:
 
 @lru_cache(maxsize=1)
 def _statistics() -> dict:
-    """P476's softmax statistics of p = softmax(t a), J = diag(p) - p p^T, as (a, p) polynomials."""
+    """The reduction's softmax statistics of p = softmax(t a), J = diag(p) - p p^T, as (a, p) polynomials."""
     s = range(SLOTS)
     P = _add(*(_monomial(p=(i, i)) for i in s))
     b = _add(*(_monomial((i,), (i,)) for i in s))
@@ -118,7 +119,7 @@ def _statistics() -> dict:
 
 
 def _derivative(i: int, eta: tuple) -> dict:
-    """D_i p^eta = eta_i p^eta - |eta| p_i p^eta (P476 (26))."""
+    """D_i p^eta = eta_i p^eta - |eta| p_i p^eta."""
     up = list(eta)
     up[i] += 1
     return _add({eta: Fraction(eta[i])}, {tuple(up): Fraction(sum(eta))}, scale=(1, -1))
@@ -126,8 +127,8 @@ def _derivative(i: int, eta: tuple) -> dict:
 
 @lru_cache(maxsize=None)
 def _integrate(indices: tuple, eta: tuple) -> dict:
-    """E_a a_indices p^eta as {(power of t, p's exponents): coefficient}, by Gaussian integration by parts in a_i
-    (P476 (25)): t D_i on p^eta plus the pairings of a_i with the other indices."""
+    """E_a a_indices p^eta as {(power of t, p's exponents): coefficient}, by Gaussian integration by parts in a_i:
+    t D_i on p^eta plus the pairings of a_i with the other indices."""
     if not indices:
         return {(0, eta): Fraction(1)}
     i, rest = indices[0], indices[1:]
@@ -155,7 +156,7 @@ def stein(name: str) -> dict:
 
 
 def _transition(w: int) -> dict:
-    """M_w(x) of P471 (22): {(row, column): {power of x: coefficient}}."""
+    """M_w(x), one Gaussian map of width w acting on the statistics `F`: {(row, column): {power of x: coefficient}}."""
     n, f = w - 1, Fraction(1, w * w)
     rows = {(0, 0): {2: 1}, (1, 0): {2: 1}, (1, 1): {1: n}, (2, 0): {2: 1}, (2, 2): {1: n},
             (3, 0): {2: 1}, (3, 1): {1: 2 * n}, (3, 3): {0: n * (n + 1)}, (3, 4): {0: n},
@@ -164,7 +165,7 @@ def _transition(w: int) -> dict:
 
 
 def _row_vector(widths: tuple[int, ...], row: int, K: int) -> list[dict]:
-    """Row ``row`` of M_(w_j)(x_(j-1)) ... M_(w_2)(x_1) M_(w_1)(1) over ``widths`` = (w_1..w_j) (P476 (13)): five
+    """Row ``row`` of M_(w_j)(x_(j-1)) ... M_(w_2)(x_1) M_(w_1)(1) over ``widths`` = (w_1..w_j): five
     x-polynomials in K variables."""
     vec = [{}] * 5
     vec[row] = {(0,) * K: Fraction(1)}
@@ -181,14 +182,14 @@ def _row_vector(widths: tuple[int, ...], row: int, K: int) -> list[dict]:
     return vec
 
 
-F = ("A2", "R", "AT", "U", "T2")                    # P476 (14)'s statistics, in M_w's order
+F = ("A2", "R", "AT", "U", "T2")                    # the chain's statistics, in M_w's order
 
 
 @lru_cache(maxsize=64)
 def quantities(widths: tuple[int, ...]) -> dict:
-    """P476's moments of one channel as terms (x-polynomial coefficient, explicit power of t, explicit power of
-    sigma^2, statistic): ``V`` = E p^T C p (6), ``W`` = E (p^T C p)^2 (31), ``Q`` = E tr(J C J C) (15), ``E<l>`` =
-    E tr(Delta_l^T C_(l-1) Delta_l) (22) for the maps, l = 2..K."""
+    """The moments of one channel as terms (x-polynomial coefficient, explicit power of t, explicit power of
+    sigma^2, statistic): ``V`` = E p^T C p, ``W`` = E (p^T C p)^2, ``Q`` = E tr(J C J C), ``E<l>`` =
+    E tr(Delta_l^T C_(l-1) Delta_l) for the maps, l = 2..K."""
     K = len(widths)
 
     def const(c):
@@ -220,13 +221,13 @@ def quantities(widths: tuple[int, ...]) -> dict:
 
 
 def _rising(d: int, r: int) -> int:
-    """mu(d, r) = d (d + 2) ... (d + 2r - 2): E chi_d^(2r) (P471 (9))."""
+    """mu(d, r) = d (d + 2) ... (d + 2r - 2): E chi_d^(2r)."""
     return math.prod(d + 2 * i for i in range(r))
 
 
 def reduction(terms, widths: tuple[int, ...], sigma: float) -> dict:
     """{chi degrees d: {canonical partition: rational coefficient}}: ``terms`` (`quantities`) summed into one collected
-    polynomial per chi law, each t^(2q) absorbed by size-biasing (P476 (11)), so E = sum_d E_t G_d (sigma exact)."""
+    polynomial per chi law, each t^(2q) absorbed by size-biasing, so E = sum_d E_t G_d (sigma exact)."""
     s2 = Fraction(sigma) ** 2
     out = defaultdict(lambda: defaultdict(Fraction))
     for coefficient, power, extra, name in terms:
@@ -242,7 +243,7 @@ def reduction(terms, widths: tuple[int, ...], sigma: float) -> dict:
     return {d: kept for d, c in out.items() if (kept := {k: v for k, v in c.items() if v})}
 
 
-# ---- P475 2.2: Bernstein compression ---------------------------------------------------------------------------
+# ---- Bernstein compression --------------------------------------------------------------------------------------
 def _multinomial(parts) -> int:
     return math.factorial(sum(parts)) // math.prod(math.factorial(a) for a in parts)
 
@@ -259,7 +260,8 @@ def _patterns(m: int) -> list[tuple[int, ...]]:
 
 
 def _bernstein(coefficients: dict, m: int) -> dict:
-    """P475 (4) exactly: {pattern: b_lam} of the polynomial whose canonical monomials have ``coefficients``."""
+    """Bernstein coefficients exactly: {pattern: b_lam} of the polynomial whose canonical monomials have
+    ``coefficients``."""
     prev = {(): coefficients.get((), Fraction(0))}
     for r in range(1, DEGREE + 1):
         cur = {}
@@ -277,9 +279,9 @@ def _bernstein(coefficients: dict, m: int) -> dict:
     return prev
 
 
-# ---- P475 2.3: the lattice law of log t ------------------------------------------------------------------------
+# ---- the lattice law of log t -----------------------------------------------------------------------------------
 def _outer(K: int) -> tuple[int, Fraction]:
-    """(L, h): the lattice step h and the retained congruence L (P475 2.3)."""
+    """(L, h): the lattice step h and the retained congruence L."""
     return (1, Fraction(3, 64)) if K == 1 else (4, Fraction(1, 64))
 
 
@@ -314,9 +316,10 @@ def _outer_weights(degrees, widths) -> tuple[np.ndarray, np.ndarray]:
     return k[keep], conv[keep] / _tree_sum(conv[keep])
 
 
-# ---- P475 2.4: conditional pattern probabilities ---------------------------------------------------------------
+# ---- conditional pattern probabilities --------------------------------------------------------------------------
 def _spacing(T: float) -> tuple[Fraction, Fraction, int, int]:
-    """(delta, b, N, J) of P475 (15)."""
+    """(delta, b, N, J) at T: the inner grid step, the outer shift step, the Gaussian window's half-width in inner
+    steps and the outer shift range."""
     Tq = Fraction(T)
     delta = D
     if Tq < 1:
@@ -329,12 +332,12 @@ def _spacing(T: float) -> tuple[Fraction, Fraction, int, int]:
 
 
 def _uniform(m: int) -> np.ndarray:
-    """P475 (18): the pattern probabilities at T = 0."""
+    """The pattern probabilities at T = 0."""
     return np.array([_multiplicity(lam, m) * _multinomial(lam) / m ** DEGREE for lam in _patterns(m)])
 
 
 def _poisson(idx, delta: float, m: int, k: int):
-    """f_k at y = idx delta with P475's cutoffs (y < -50 / k, y > 8 or mu > 128: 0)."""
+    """f_k at y = idx delta with the certificate's cutoffs (y < -50 / k, y > 8 or mu > 128: 0)."""
     y = idx * delta
     mu = _exp(np.clip(y, -128, 8)) / m
     f = _exp(-np.minimum(mu, 128))
@@ -358,7 +361,7 @@ def _prefix_sums(g: np.ndarray, n: np.ndarray) -> np.ndarray:
 
 
 def _conditional(T: float, m: int) -> np.ndarray:
-    """P_lam(T) by P475 (15)-(17) with the shortcut (16), normalised."""
+    """P_lam(T) summed over the lattice (`_spacing`), uniform below T = 2^-30, normalised."""
     if T < 2.0 ** -30:
         return _uniform(m)
     delta, b, N, J = _spacing(T)
@@ -400,24 +403,24 @@ def _up(q: Fraction) -> float:
 
 
 def scope_failure(m: int, widths: tuple[int, ...], sigma: float) -> str | None:
-    """Why the certificate does not cover m slots, chain ``widths`` and logit scale ``sigma`` (P475 2.1, C2), or
+    """Why the certificate does not cover m slots, chain ``widths`` and logit scale ``sigma``, or
     None."""
     if not 1 <= m <= MAX_SLOTS:
-        return f"{m} slots, beyond the certificate's {MAX_SLOTS} (P475 2.1)"
+        return f"{m} slots, beyond the certificate's {MAX_SLOTS}"
     if not 1 <= len(widths) <= MAX_MAPS:
-        return f"a chain of {len(widths)} widths (source and maps), beyond the certificate's {MAX_MAPS} (P475 2.1)"
+        return f"a chain of {len(widths)} widths (source and maps), beyond the certificate's {MAX_MAPS}"
     if not all(MIN_WIDTH <= w <= MAX_WIDTH for w in widths):
-        return (f"chain widths {widths} outside the certificate's {MIN_WIDTH}..{MAX_WIDTH} (P475 2.1, C2: its "
-                "constants need re-deriving there)")
+        return (f"chain widths {widths} outside the certificate's {MIN_WIDTH}..{MAX_WIDTH} (its constants need "
+                "re-deriving there)")
     if not 0 < sigma <= MAX_SIGMA:
-        return f"logit RMS {sigma:g} outside the certificate's (0, {MAX_SIGMA:g}] (P475 2.1)"
+        return f"logit RMS {sigma:g} outside the certificate's (0, {MAX_SIGMA:g}]"
     return None
 
 
 @lru_cache(maxsize=16)
 def _inner(m: int, K: int, sigma: float) -> tuple[np.ndarray, dict]:
-    """The conditional pattern probabilities at every retained node, one grid per (sigma, K, m) (C3), and each node's
-    row."""
+    """The conditional pattern probabilities at every retained node t = sigma e^(k h), one grid per (sigma, K, m), and
+    each node's row."""
     ks = _nodes(K)
     _, h = _outer(K)
     return (np.array([_conditional(float(t), m) for t in sigma * _exp(ks * float(h))]),

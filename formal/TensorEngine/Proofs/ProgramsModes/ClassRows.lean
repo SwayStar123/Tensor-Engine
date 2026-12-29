@@ -226,7 +226,7 @@ variable [Fintype C] (hρ : ∀ a, 0 < ρ a)
 
 include hρ hn
 
-/-- Freezing just the terminal scalar arguments costs a vanishing class average (P71 Lemma 11). -/
+/-- Freezing just the terminal scalar arguments costs a vanishing class average. -/
 theorem classAverage_freeze_reads : RowModel.ForPL fun f =>
     let D := classRowModel S T c ρ n
     let g := fun u : Fin T → ℝ => f (Fin.append (fun b : Fin T => S.alpha ρ b) u)
@@ -258,7 +258,7 @@ theorem classAverage_freeze_reads : RowModel.ForPL fun f =>
   intro m W
   exact sub_sub_sub_cancel_right _ _ _
 
-/-- P71 Theorem 1 for a terminal PL test that also reads the executed moments. -/
+/-- `netsor_plus_master_vardim_real_feedback_pl` for a terminal PL test that also reads the executed moments. -/
 theorem classAverage_cvp : RowModel.ForPL fun f =>
     let D := classRowModel S T c ρ n
     CvP D.law (D.average f) (D.expectation f) := by
@@ -336,7 +336,7 @@ theorem continuous_classAverage
     ((Fin.continuous_append T T).comp (hμ.prodMk (hu i)))).div_const _
 
 omit hρ hn [Fintype C] in
-/-- P71 Proposition 9 bounds every centered power of a class average, uniformly on a balanced box. -/
+/-- The clipped moment tables bound every centered power of a class average, uniformly on a balanced box. -/
 theorem classAverage_moment_bound (R : ℝ) {f : (Fin (T + T) → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ}
     (hf : Limits.PseudoLipschitz f Lf pf) (a : ℝ) (q : ℕ) :
     ∃ V : ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν →
@@ -348,7 +348,7 @@ theorem classAverage_moment_bound (R : ℝ) {f : (Fin (T + T) → ℝ) → ℝ} 
   let K := (|f 0 - a| + |Lf|) ^ (q + 1)
   have hK : 0 ≤ K := pow_nonneg (add_nonneg (abs_nonneg _) (abs_nonneg _)) _
   refine ⟨K * budgetBound Mv Ms T e, fun N ν hbal => ?_⟩
-  -- Integrate the pathwise bound using P71's scalar and empirical moment estimates.
+  -- Integrate the pathwise bound using the scalar and empirical moment tables.
   refine integrable_integral_le
     (((continuous_classAverage c (fun _ h => P.continuous_input h) (fun _ h => P.continuous_moment h) N
       hf.continuous).sub continuous_const).abs.pow (q + 1)).measurable
@@ -368,7 +368,7 @@ theorem classAverage_moment_bound (R : ℝ) {f : (Fin (T + T) → ℝ) → ℝ} 
     rw [← ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ fun W => pow_nonneg (abs_nonneg _) r)]
     exact ENNReal.ofReal_le_ofReal hle
 
-/-- P71 Proposition 9 bounds the joint test using moments of both its scalar and vector arguments. -/
+/-- The clipped moment tables bound the joint test using moments of both its scalar and vector arguments. -/
 theorem classAverage_moments : RowModel.ForPL fun f =>
     let D := classRowModel S T c ρ n
     ∀ q : ℕ, ∃ H : ℝ, ∀ᶠ m in atTop,
@@ -385,7 +385,8 @@ theorem classAverage_moments : RowModel.ForPL fun f =>
   obtain ⟨V, hV⟩ := classAverage_moment_bound c P R hf (D.expectation f) q
   exact ⟨V, hR.mono fun m ⟨ν, hbal⟩ => hV (n m) ν hbal⟩
 
-/-- P71 Theorem 1 in every integer mean for a jointly PL terminal read (TP3 [X:148-161]). -/
+/-- `netsor_plus_master_vardim_real_feedback_pl` in every integer mean for a jointly PL terminal read (TP3 [X:148-161]).
+-/
 theorem classAverage_powerMeans : (classRowModel S T c ρ n).PowerMeans := by
   let D := classRowModel S T c ρ n
   haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob

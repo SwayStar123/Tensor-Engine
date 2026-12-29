@@ -1,4 +1,4 @@
-/- tanh is PolySmooth (task 41): the derivatives of tanh are polynomials in tanh, hence bounded, and a smooth function
+/- tanh is PolySmooth: the derivatives of tanh are polynomials in tanh, hence bounded, and a smooth function
    with bounded derivatives of a coordinate is PolySmooth. -/
 import Mathlib.Analysis.Calculus.Deriv.Polynomial
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp

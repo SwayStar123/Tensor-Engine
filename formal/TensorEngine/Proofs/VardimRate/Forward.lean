@@ -287,7 +287,7 @@ theorem continuous_empiricalAverage_history (n : C → ℕ) (c : C) {ψ : (Fin T
   · exact (continuous_apply (i : ℕ)).comp (continuous_apply t)
   · exact continuous_const
 
-/-- P72 (21)–(22) give the deviation event of the executed row test at every profile. -/
+/-- The deviation event of the executed row test at every profile. -/
 theorem executed_deviation_eq (P : MeasProgram S T) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Measurable ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
     law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ - a|} =
@@ -304,7 +304,7 @@ theorem executed_deviation_eq (P : MeasProgram S T) (hf : S.Forward T) (c : C)
     Measure.map_apply (measurable_cropped_resampled S hX _) hB]
   simp only [B, Set.preimage_ofPred_eq, empiricalAverage_crop_resampled S n le_rfl, Real.norm_eq_abs]
 
-/-- P72 (26) for the executed test against the triangular Gaussian reference. -/
+/-- Deviation bound for the executed test against the triangular Gaussian reference. -/
 theorem executed_reference_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (ε : ℝ) (hε : 0 < ε) (s : ℕ) :
@@ -343,7 +343,7 @@ theorem unit_realLimit_eq_of_profile_rate (P : PLProgram S T L p) (c : C)
   have hmin : minDim (n m) = m := by simp only [minDim, n, Finset.inf'_const]
   simpa only [hmin, pow_one, div_eq_mul_inv] using hK (n m) (fun _ => hm)
 
-/-- P72 (25), forward hats have unit scale and the reverse-history vector vanishes at every stage. -/
+/-- Forward hats have unit scale and the reverse-history vector vanishes at every stage. -/
 theorem stage_eq_one (hf : S.Forward T) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) :
     S.stage ρ T = S.stage (fun _ => 1) T := by
   induction T with
@@ -380,7 +380,7 @@ theorem realLimit_eq_one (hf : S.Forward T) {ρ : C → ℝ} (hρ : ∀ c, 0 < �
 
 end Forward
 
-/-- P72 Theorem 1(2), the forward Gaussian reference at every ratio (TP1 [L:3774], [L:3806]). -/
+/-- The forward Gaussian reference at every ratio (TP1 [L:3774], [L:3806]). -/
 theorem forward_realLimit_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) :
@@ -389,7 +389,7 @@ theorem forward_realLimit_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
   exact Forward.unit_realLimit_eq_of_profile_rate S P c ψ hψ _ (fun ε hε =>
     Forward.executed_reference_rate S P hf c ψ hψ ε hε 1)
 
-/-- P72 Theorem 1(2), the PL rate for TP1 `thm:netsorMasterTheoremVarDim` [L:3771], [L:3774]. -/
+/-- The PL rate for TP1 `thm:netsorMasterTheoremVarDim` [L:3771], [L:3774]. -/
 theorem vardim_forward_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (ε : ℝ) (hε : 0 < ε) (s : ℕ) :

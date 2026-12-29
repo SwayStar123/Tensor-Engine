@@ -76,7 +76,7 @@ theorem lift_execution (P : PLProgram S T L p) (hf : S.Forward T) {k : ℕ} (hk 
       exact linear_liftWeights S n W (S.mat k) (input S n (execute S n W k)) i
     · simpa only [gvarsR, execute, Fin.snoc_castSucc] using ih hkt.le i s
 
-/-- P72 Lemma 7, the class histories of every execution lie in the reference Gaussian support. -/
+/-- The class histories of every execution lie in the reference Gaussian support. -/
 theorem executed_row_mem_range (P : PLProgram S T L p) (hf : S.Forward T) {k : ℕ} (hk : k ≤ T)
     (n : C → ℕ) (hn : ∀ c, 0 < n c) (W : WIdx S n → ℝ) (c : C) (i : Fin (n c)) :
     ∃ ξ : Fin k → ℝ, history S c (execute S n W k) i =
@@ -158,7 +158,8 @@ private theorem reference_input_relation (P : PLProgram S T L p) {k : ℕ}
     have heq := (Continuous.ae_eq_iff_eq (stdPi k) (hf k).1 hcont).1 ((hf k).2.coeFn_toLp.symm.trans hrepr)
     exact congrFun heq
 
-/-- P72 Lemma 7, (23)–(24), with the same deterministic coefficients at every width. -/
+/-- A zero reference pivot makes the input a fixed combination of earlier inputs, with the same deterministic
+    coefficients at every width. -/
 theorem forward_zero_pivot_identity (P : PLProgram S T L p) (hf : S.Forward T) {k : ℕ} (hk : k < T)
     (hz : cholRec S.mat (refGram S T k) k k = 0) :
     ∃ b : Fin k → ℝ,

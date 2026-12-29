@@ -1,9 +1,10 @@
-/- The exact attention output's second moment under deterministically bounded scores, on the executed ops (p36 B1 (9)
-   lifted to second moments). Setting of Theorem A (`attention_linearized_moment`), and the score perturbation
-   z = `contract` c (W_q h) (W_k h) at row t0 satisfies |z_k| ≤ M on the attended keys for every draw. Then the exact
-   output o_j = attend(causalSoftmaxRow t0 (s0 + z), W_v h) has E o_j² ≤ σv² (√(m + λA) + 2e^{2M}M² P^{1/4})²
-   (`attention_exact_moment_le`), hence E o_j² ≤ σv² (2(m + λP) + 8e^{4M}M⁴√P). Route: o = o_lin + attend(r, v),
-   o_lin Theorem A's linearised output; B1 (9) at v = e_k gives |r_k| ≤ 2e^{2M}M² w_k; W_v ⊥ (W_q, W_k) gives
+/- The exact attention output's second moment under deterministically bounded scores, on the executed ops (the
+   pointwise remainder bound `attend_softmax_remainder` lifted to second moments). Setting of
+   `attention_linearized_moment`, and the score perturbation z = `contract` c (W_q h) (W_k h) at row t0 satisfies
+   |z_k| ≤ M on the attended keys for every draw. Then the exact output o_j = attend(causalSoftmaxRow t0 (s0 + z),
+   W_v h) has E o_j² ≤ σv² (√(m + λA) + 2e^{2M}M² P^{1/4})² (`attention_exact_moment_le`), hence
+   E o_j² ≤ σv² (2(m + λP) + 8e^{4M}M⁴√P). Route: o = o_lin + attend(r, v), o_lin the linearised output; the
+   remainder bound at v = e_k gives |r_k| ≤ 2e^{2M}M² w_k; W_v ⊥ (W_q, W_k) gives
    E attend(r, v)² = σv² E rᵀCr ≤ σv² (2e^{2M}M²)² √P (Cauchy–Schwarz, Σ w = 1); Minkowski. The bound on z holds for
    bounded-entry weights (the Rademacher witness), not for Gaussian W_q, W_k, whose scores are unbounded. -/
 import TensorEngine.Proofs.AttentionScale.Remainder
@@ -65,7 +66,7 @@ lemma quad_le_of_abs_le (hw : ∀ s, 0 ≤ w s) (h1 : ∑ s, w s = 1) {u : Fin T
 
 end Deterministic
 
-/-- B1 (9) at `v = e_k`: the exact weight is within `2e^{2M}M² w_k` of the linearised one. -/
+/-- The remainder bound at `v = e_k`: the exact weight is within `2e^{2M}M² w_k` of the linearised one. -/
 lemma softmax_weight_remainder {T : ℕ} (t0 : Fin T) (s0 z : Fin T → ℝ) {M : ℝ} (hz : ∀ k, k ≤ t0 → |z k| ≤ M)
     (k : Fin T) :
     |causalSoftmaxRow t0 (fun j => s0 j + z j) k - causalSoftmaxRow t0 s0 k - causalSoftmaxBackRow t0 s0 z k|
@@ -238,7 +239,7 @@ theorem attention_exact_moment_le [IsProbabilityMeasure μ] {T n m d : ℕ}
   obtain ⟨iL, -, -⟩ := integral_attend_sq hv hqkm hv2 hvcov h Ul hmUl hlin
   obtain ⟨iR, iRq, eR⟩ := integral_attend_sq hv hqkm hv2 hvcov h Ur hmUr fun ω s => (hrem ω s).trans
     (mul_le_of_le_one_right hK (hwle s))
-  -- the linearised part is Theorem A, the remainder is at most σv² K² √P
+  -- the linearised part is `attention_linearized_moment`, the remainder is at most σv² K² √P
   have hA : ∫ ω, attend (Ul (Wq ω, Wk ω)) (fun s => linear 1 (Wv ω) (h s) j) ^ 2 ∂μ = σv ^ 2 * X := by
     rw [← attention_linearized_moment Wq Wk Wv hqk hv hq2 hk2 σq σk σv j hv2 hqcov hkcov hkmean hvcov h c s0 t0]
     refine integral_congr_ae (ae_of_all _ fun ω => ?_)
@@ -324,7 +325,8 @@ theorem attention_exact_moment_le_two [IsProbabilityMeasure μ] {T n m d : ℕ}
     `E o_j² ≤ (2 + 8e^{4M₀}K) σv² (m + λP)`, an upper bound only. `hz` holds for every draw: entries `±σ/√d` give
     `|z_k| ≤ c n σq σk ‖h_t0‖₁ ‖h_k‖₁ / d`, a width-independent `M₀` when that is `≲ 1`. `hK` is informative only where
     `√P ≲ m + λP`: dense inputs (`P = Θ(1)`) with `M⁴ ≲ m + λ`; ids through a lookup at `Θ(1)` scores (`P ~ 1/d`) and
-    Gaussian `W_q, W_k` rest on p36 (2) / (50) (ζ ≤ 0, head dim > 32 s₀), cited. -/
+    Gaussian `W_q, W_k` rest on the Gaussian-score bound |E o_j²/σv² − (m + λP)| ≤ 4λm + 256λ²P (ζ ≤ 0, head dim
+    > 32 s₀), which is not formalised. -/
 theorem attention_exact_moment_dominated [IsProbabilityMeasure μ] {T n m d : ℕ}
     (Wq Wk : Ω → Fin n → Fin d → ℝ) (Wv : Ω → Fin m → Fin d → ℝ)
     (hqk : IndepFun Wq Wk μ) (hv : IndepFun Wv (fun ω => (Wq ω, Wk ω)) μ)
@@ -378,7 +380,8 @@ lemma signScores_bound (ω : Coins 2) (k : Fin 3) :
 
 /-- Witness: Rademacher `W_q, W_k, W_v` (σ² = 2) on `gramInputs`, query position 2, base scores 0, factor 1/64
     (λ = 1/1024, M = 1/16). The exact output has E o² ≤ 6/5 (`attention_exact_moment_le`), below the trivial bound
-    σv² max_s C_ss = 2; its linearisation has E o² = 2 (5/9 + 1/1024 · 16/81) ≈ 1.1115 (Theorem A). -/
+    σv² max_s C_ss = 2; its linearisation has E o² = 2 (5/9 + 1/1024 · 16/81) ≈ 1.1115
+    (`attention_linearized_moment`). -/
 theorem attention_exact_witness :
     ∫ ω, attend (causalSoftmaxRow 2 fun k => (0 : ℝ) + contract (1 / 64)
         (fun t => linear 1 (signRow .beta ω) (gramInputs t)) (fun s => linear 1 (signRow .key ω) (gramInputs s)) 2 k)

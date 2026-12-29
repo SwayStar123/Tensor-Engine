@@ -1,8 +1,8 @@
-/- NE⊗OR⊤ programs, the clipping defect (P71 Lemma 8's defect for outer nonlinearities). A functional of the G-var
-   array is `MomDom` when it is at most A · momA m G; sums, products and powers of dominated functionals are dominated
-   (power means), and so are the row moments of every line (`momDom_row`). The defect of the registers under
-   clipping is a V-statistic of the kernel defect, so ((1/n) Σ_α (x̃^a − x̃^{a,K})_α²)² ≤ C K^-s momA m G for every s
-   (`defect_le`). Both hold for width-indexed kernels ψ_n with constants uniform in n (`KernPLU`). -/
+/- NE⊗OR⊤ programs, the clipping defect for outer nonlinearities (the defect term of `mean_square_col_gap`). A
+   functional of the G-var array is `MomDom` when it is at most A · momA m G; sums, products and powers of dominated
+   functionals are dominated (power means), and so are the row moments of every line (`momDom_row`). The defect of the
+   registers under clipping is a V-statistic of the kernel defect, so ((1/n) Σ_α (x̃^a − x̃^{a,K})_α²)² ≤ C K^-s momA m
+   G for every s (`defect_le`). Both hold for width-indexed kernels ψ_n with constants uniform in n (`KernPLU`). -/
 import TensorEngine.Proofs.Programs.Outer.Clip
 import TensorEngine.Proofs.Programs.Outer.ClipReg
 import TensorEngine.Proofs.Programs.Outer.Moments

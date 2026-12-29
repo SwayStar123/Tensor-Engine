@@ -1,11 +1,12 @@
-/- Attention's score scale (gpt-6-pro p36, Theorem A and the step from (13) to (2)), on the executed ops: one query
-   row of `contract` scores, the causal softmax `causalSoftmaxRow` linearised by its executed Jacobian-vector product
-   `causalSoftmaxBackRow`, and `attend` over value projections. With base weights w (any base scores s0; s0 = 0 gives
-   the uniform causal weights), C = Gram / d, m = wᵀCw, P = wᵀ(C∘C)w (`DeltaMemory.gramQuad`), and
-   λ = c² n σq² σk² C_{t0 t0}, the linearised output has exactly E o_j² = σv² (m + λ A), A = tr S² of the weighted
+/- Attention's score scale (the linearised second moment and the algebraic step of the exact bound), on the executed
+   ops: one query row of `contract` scores, the causal softmax `causalSoftmaxRow` linearised by its executed
+   Jacobian-vector product `causalSoftmaxBackRow`, and `attend` over value projections. With base weights w (any base
+   scores s0; s0 = 0 gives the uniform causal weights), C = Gram / d, m = wᵀCw, P = wᵀ(C∘C)w (`DeltaMemory.gramQuad`),
+   and λ = c² n σq² σk² C_{t0 t0}, the linearised output has exactly E o_j² = σv² (m + λ A), A = tr S² of the weighted
    covariance S = Q − μμᵀ; A = P − 2 μᵀQμ + m² is within [P − 2m, P], so m + λA ≍ m + λP. The exact softmax output's
-   bound |E o_j²/σv² − (m + λP)| ≤ 4λm + 256λ²P (p36 (2)) is not proved here: only its algebraic step
-   0 ≤ P − H₀ ≤ 4m (`secondOrder_gap`) from p36 (13), whose Gaussian-calculus proof is not formalised. -/
+   bound |E o_j²/σv² − (m + λP)| ≤ 4λm + 256λ²P is not proved here: only its algebraic step
+   0 ≤ P − H₀ ≤ 4m (`secondOrder_gap`) from the bound |F − m − λH₀| ≤ 256λ²P on the exact output's second moment F,
+   whose Gaussian-calculus proof is not formalised. -/
 import TensorEngine.Proofs.AttentionBasic
 import TensorEngine.Proofs.Recurrence.SharedProjection
 
@@ -35,7 +36,7 @@ def muQmu {T d : ℕ} (h : Fin T → Fin d → ℝ) (w : Fin T → ℝ) : ℝ :=
 def linCoef {T d : ℕ} (h : Fin T → Fin d → ℝ) (w : Fin T → ℝ) : ℝ :=
   ∑ s, ∑ r, w s * w r * ((gram h s r - gramW h w s - gramW h w r + meanSq h w) * gram h s r)
 
-/-- p36's `H₀ = P − 4 μᵀQμ + 3 m²`, the exact output's second-order coefficient. -/
+/-- `H₀ = P − 4 μᵀQμ + 3 m²`, the exact output's second-order coefficient. -/
 def secondOrder {T d : ℕ} (h : Fin T → Fin d → ℝ) (w : Fin T → ℝ) : ℝ :=
   gramQuad h w - 4 * muQmu h w + 3 * meanSq h w ^ 2
 
@@ -72,7 +73,7 @@ lemma meanSq_eq_mu : meanSq h w = (∑ a, wMean h w a ^ 2) / d := by
   rw [meanSq_eq, R, Finset.sum_comm]
   exact Finset.sum_congr rfl fun s _ => L s
 
-/-- `A = P − 2 μᵀQμ + m²` (p36 (8)), for any weights. -/
+/-- `A = P − 2 μᵀQμ + m²`, for any weights. -/
 theorem linCoef_eq : linCoef h w = gramQuad h w - 2 * muQmu h w + meanSq h w ^ 2 := by
   have hpt : ∀ s r, w s * w r * ((gram h s r - gramW h w s - gramW h w r + meanSq h w) * gram h s r)
       = w s * w r * gram h s r ^ 2 - (w s * gramW h w s) * (w r * gram h s r)
@@ -161,7 +162,7 @@ theorem muQmu_le (hw : ∀ s, 0 ≤ w s) (h1 : ∑ s, w s = 1) (hx : ∀ s, ∑ 
         Finset.sum_le_sum fun s _ => mul_le_mul_of_nonneg_left (gramW_sq_le hx s) (hw s)
     _ = meanSq h w := by rw [← Finset.sum_mul, h1, one_mul]
 
-/-- **p36 (8) bounds.** For probability weights and inputs of squared norm `d`:
+/-- **Bounds on `A`.** For probability weights and inputs of squared norm `d`:
     `P − 2m ≤ A ≤ P − m²` and `0 ≤ A`. -/
 theorem linCoef_bounds (hw : ∀ s, 0 ≤ w s) (h1 : ∑ s, w s = 1) (hx : ∀ s, ∑ a, h s a ^ 2 = d) :
     gramQuad h w - 2 * meanSq h w ≤ linCoef h w ∧ linCoef h w ≤ gramQuad h w - meanSq h w ^ 2 ∧
@@ -182,7 +183,7 @@ theorem linMoment_comparable (hw : ∀ s, 0 ≤ w s) (h1 : ∑ s, w s = 1) (hx :
   rw [div_le_iff₀ (by linarith)]
   nlinarith [mul_nonneg hlam hnn, mul_nonneg hlam (mul_nonneg hlam hnn)]
 
-/-- **The step from p36 (13) to (2).** `m² ≤ P − H₀ ≤ 4m − 3m²`, so `|H₀ − P| ≤ 4m`: a bound
+/-- **The algebraic step of the exact bound.** `m² ≤ P − H₀ ≤ 4m − 3m²`, so `|H₀ − P| ≤ 4m`: a bound
     `|F − m − λH₀| ≤ 256λ²P` gives `|F − (m + λP)| ≤ 4λm + 256λ²P`. -/
 theorem secondOrder_gap (hw : ∀ s, 0 ≤ w s) (h1 : ∑ s, w s = 1) (hx : ∀ s, ∑ a, h s a ^ 2 = d) :
     meanSq h w ^ 2 ≤ gramQuad h w - secondOrder h w ∧
@@ -260,9 +261,9 @@ lemma centred_quad {T d : ℕ} (h : Fin T → Fin d → ℝ) (w : Fin T → ℝ)
     ite_true, mul_sub, sum_w_gram, ← meanSq_eq]
   ring
 
-/-- **p36 Theorem A on the executed op.** Queries `W_q h_t`, keys `W_k h_s` and values `W_v h_s` of one input
-    sequence `h` (executed `linear`, factor 1), scores of query row `t0` by the executed `contract` with factor `c`,
-    the executed causal softmax at base scores `s0` linearised by its executed Jacobian-vector product
+/-- **The linearised output's second moment on the executed op.** Queries `W_q h_t`, keys `W_k h_s` and values `W_v h_s`
+    of one input sequence `h` (executed `linear`, factor 1), scores of query row `t0` by the executed `contract` with
+    factor `c`, the executed causal softmax at base scores `s0` linearised by its executed Jacobian-vector product
     (`attend_softmax_hasDerivAt`). For `W_q ⊥ W_k`, `W_v ⊥ (W_q, W_k)`, entry covariances `δ σ² / d`
     (`W_q` across rows too), `E W_k = 0`: the linearised output coordinate `j` has
     `E o_j² = σv² (m + λ A)`, `λ = c² n σq² σk² C_{t0 t0}`, `w = causalSoftmaxRow t0 s0`, `A = linCoef h w`. -/

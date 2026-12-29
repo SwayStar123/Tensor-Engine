@@ -6,7 +6,7 @@ namespace TensorEngine.VardimReal
 
 variable {C : Type} {k T p : ℕ} {L r : ℝ}
 
-/-- P71 (6.1) projects only the scalar reads, coordinatewise about their limiting values. -/
+/-- The projection acts only on the scalar reads, coordinatewise about their limiting values. -/
 def projectMoment (a r x : ℝ) : ℝ := a + Limits.clip r (x - a)
 
 theorem projectMoment_of_mem {a x : ℝ} (hx : |x - a| ≤ r) : projectMoment a r x = x := by
@@ -21,7 +21,7 @@ structure JointPLOnMomentBox (f : (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (
     |f μ u - f μ' u'| ≤ L * (1 + ‖Fin.append μ u‖ + ‖Fin.append μ' u'‖) ^ p *
       ‖Fin.append μ u - Fin.append μ' u'‖
 
-/-- P71 F2 uses a common positive radius over the finite instruction horizon. -/
+/-- Local feedback uses a common positive radius over the finite instruction horizon. -/
 structure LocalFeedbackPLProgram (S : Spec C) (T : ℕ) (α : ℕ → ℝ) (r L : ℝ) (p : ℕ) : Prop where
   radius_pos : 0 < r
   L_nonneg : 0 ≤ L
@@ -34,7 +34,7 @@ def Spec.projectMoments (S : Spec C) (α : ℕ → ℝ) (r : ℝ) : Spec C :=
     φ := fun k μ => S.φ k (fun b => projectMoment (α b) r (μ b))
     ψ := fun k μ => S.ψ k (fun b => projectMoment (α b) r (μ b)) }
 
-/-- P71 (6.2) bounds the extended joint PL constant using the finite prefix of the box centre. -/
+/-- The extended joint PL constant, bounded using the finite prefix of the box centre. -/
 def projectedPLConst (α : ℕ → ℝ) (T : ℕ) (r L : ℝ) (p : ℕ) : ℝ :=
   L * (1 + 2 * (‖fun b : Fin T => α b‖ + r)) ^ p
 

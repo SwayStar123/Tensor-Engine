@@ -22,7 +22,7 @@ def failedHere (c : Cert) (g : GOp) : Bool :=
       ((how.dropPrefix "failed:").toString.splitOn "|").any fun w =>
         match Protocol.pctDecode w with
         | .error _ => true
-        | .ok rates => Protocol.pctEncode rates != w || (Protocol.parseMono rates).toOption.all (· == c.weights)
+        | .ok rates => Protocol.pctEncode rates != w || (rawMono rates).toOption.all (· == c.weights)
 
 /-- A forward scale variable term `t` reads with a negative coefficient. -/
 def negativeF (c : Cert) (t : Exp) : Option Nat :=

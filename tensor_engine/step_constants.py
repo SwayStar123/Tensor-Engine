@@ -44,7 +44,7 @@ derived on Gaussian maps of a dense input (`Population`), else dropped by (2) (`
 gradient refuses, `coupled_population`); a skewed unigram law of the targets gives every use the same logit
 gradient, whose shared part sums coherently. The law is a structural input, not derivable from the graph.
 
-Measured limits (findings 2026-10-04, T11): the gains are accurate (hidden, lookup and readout classes within 0-25% at widths
+Measured limits: the gains are accurate (hidden, lookup and readout classes within 0-25% at widths
 64-256 for Adam, SGD and Muon on an MLP and a GPT; the Muon hidden gain grows to +19-27% at width 256 with flat spectra, -4% with a
 probe's); these observations are not the regression acceptance bands. Tests allow model error of 15% for Adam/Muon MLP
 gains and 30% for SGD, plus three measured standard errors (other fixtures declare their own bands). The vector class
@@ -1436,7 +1436,7 @@ DRAWN_STEP = Stated(
     "law's Gaussian ensemble: within O(1 / sqrt(rows cols)) of the ensemble's expectation by random matrix theory (not "
     "proved); its i.i.d. Gaussian entries miss non-Gaussian signals and inputs and a scale a row or column shares "
     "across uses: on K << rows, cols uses the factored gain goes as rho = E||a|| / sqrt(E||a||^2) of a row's "
-    "(column's) K-use vector, which the draw reads as a Gaussian's (docs/findings_log.md, 2026-11-04).")
+    "(column's) K-use vector, which the draw reads as a Gaussian's (measured).")
 
 
 def _row_scale(law: GradientLaw) -> np.ndarray:

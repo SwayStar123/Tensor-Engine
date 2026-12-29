@@ -1,6 +1,6 @@
-/- The Gaussian events of P51 Theorem 1A (§2.3): a fresh column block of the iid table keeps its Gram form against an
-   orthogonal projection read from the other columns, outside probability 2·9^r e^{-u} (`gram_tail` through
-   `fresh_cols_bound`). -/
+/- The Gaussian events of the transpose sandwich (`event_program`): a fresh column block of the iid table keeps its Gram
+   form against an orthogonal projection read from the other columns, outside probability 2·9^r e^{-u} (`gram_tail`
+   through `fresh_cols_bound`). -/
 import TensorEngine.Proofs.TransposeBounds.GramNet
 import TensorEngine.Proofs.TransposeBounds.Split
 
@@ -27,8 +27,8 @@ lemma measurableSet_isProjLe (D : ℕ) : MeasurableSet {P : Fin N → Fin N → 
       MeasurableSet.iInter fun j => measurableSet_eq_fun (by fun_prop) (by fun_prop)).inter
     (MeasurableSet.iUnion fun D' => (MeasurableSet.const _).inter (measurableSet_eq_fun (by fun_prop) (by fun_prop))))
 
-/-- **Lemma 3 on a fresh block.** For P = f(E) a projection of rank ≤ D read from the columns in A, and a block σ of
-    columns outside A, the Gram event fails at level 4√(Du) + 4u with probability at most 2·9^r e^{-u}. -/
+/-- **Gram concentration on a fresh block.** For P = f(E) a projection of rank ≤ D read from the columns in A, and a
+    block σ of columns outside A, the Gram event fails at level 4√(Du) + 4u with probability at most 2·9^r e^{-u}. -/
 theorem table_tail (f : (Fin N → Fin K → ℝ) → Fin N → Fin N → ℝ) (hf : Measurable f) (A : Finset (Fin K))
     (hfA : ∀ E E', (∀ i, ∀ k ∈ A, E i k = E' i k) → f E = f E')
     (σ : Fin r → Fin K) (hσ : Function.Injective σ) (hσA : ∀ l, σ l ∉ A) {D : ℕ} (hP : ∀ E, IsProjLe D (f E))

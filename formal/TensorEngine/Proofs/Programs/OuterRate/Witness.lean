@@ -116,7 +116,7 @@ private lemma gaussianMean_sharp {η : ℝ} (hη : 0 < η) :
   exact (not_lt_of_ge (le_of_tendsto_of_tendsto' tendsto_const_nhds hz lower)) hp
 
 set_option maxHeartbeats 800000 in
-/-- P74 §8: allowing ε = η leaves a fixed positive Gaussian tail at every improved order. -/
+/-- Allowing ε = η leaves a fixed positive Gaussian tail at every improved order. -/
 theorem nexort_scalar_rate_witness :
     RootRate .summable gaussianMeanLaw gaussianMean ∧
     (∀ n : ℕ, 0 < n →

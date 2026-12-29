@@ -82,7 +82,7 @@ private theorem no_limit_of_two_tails {y : ℕ → ℝ}
   · exact h.2 ((hz.eventually (gt_mem_nhds (show z < (1 : ℝ) by linarith))).mono
       fun _ hn => not_lt_of_ge hn.le)
 
--- TP2b thm:main [T:597] on TP1's product space [L:4104], tp2b §9a#7.
+-- TP2b thm:main [T:597] on TP1's product space [L:4104] (no coupling is stated).
 /-- TP2b `thm:main` [T:597] fails on independent widths already at initialization. -/
 theorem independent_widths_no_output_limit :
     ∀ᵐ ω ∂Measure.infinitePi oneLayerLaw, ¬ ∃ z : ℝ,

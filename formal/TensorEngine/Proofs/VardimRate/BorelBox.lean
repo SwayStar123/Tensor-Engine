@@ -1,4 +1,4 @@
-/- The VarDim Borel theorem with transposes, uniform on balanced boxes (gaps G5a, G9).
+/- The VarDim Borel theorem with transposes, uniform on balanced boxes.
 
    Two local theorems (`vardim_borel_local_rate`) whose neighbourhoods meet have order-one tails below 1/2 at large
    minimum width, so one draw tracks both centres and they are within 2ε (`abs_sub_lt_of_tails`). Profiles ⌈j r⌉ reach

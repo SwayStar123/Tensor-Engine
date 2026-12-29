@@ -1,5 +1,5 @@
 /- Proofs of area SpreadAttention (`tensor_engine/claims/spread_attention.py`): repeated-key spread, the softmax
-   derivative's noncancellation condition (P42), and the score comparison and concentration bounds (P49). -/
+   derivative's noncancellation condition, and the score comparison and concentration bounds. -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Data.Fintype.Fin
@@ -245,7 +245,7 @@ theorem softmax_derivative_noncancellation_identity_holds : softmax_derivative_n
     field_simp
     nlinarith [hsq, hm]
 
-/-! ### Score comparison and concentration (P49) -/
+/-! ### Score comparison and concentration -/
 
 lemma causalSoftmaxRow_Z_pos {T : ℕ} (q : Fin T) (s : Fin T → ℝ) :
     0 < ∑ j, (if j ≤ q then Real.exp (s j) else 0) :=

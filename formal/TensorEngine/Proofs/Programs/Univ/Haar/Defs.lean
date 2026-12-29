@@ -1,4 +1,4 @@
-/- The Haar-orthogonal law of the engine's orthogonal init (task 41): `nn.init.orthogonal_` is the Q of the QR of an
+/- The Haar-orthogonal law of the engine's orthogonal init: `nn.init.orthogonal_` is the Q of the QR of an
    iid N(0, 1) matrix with diag(R) > 0, i.e. the Gram-Schmidt `gsCols` of its columns.
 
    `gsCols` is measurable and equivariant under every orthogonal U (`gsCols_mul`); `haarLaw n` is the law of

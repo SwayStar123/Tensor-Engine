@@ -1,11 +1,11 @@
-/- Polynomial Gaussian smoothing (P76 Lemma 4.3; gap G5a).
+/- Polynomial Gaussian smoothing.
 
    For |f(u, y)| ≤ A(1 + ‖u‖ + |y|)^p, ‖v(u)‖ ≤ V(1 + ‖u‖)^d (d ≥ 1), ‖a‖ ≤ B and 0 ≤ s ≤ S, with R₀ = 1 + BV + S
    and m_j = E(1 + |N|)^j: 1 + ‖u‖ + |⟪a, v(u)⟫ + sN| ≤ R₀(1 + ‖u‖)^d(1 + |N|) (`smoothing_arg_le`), so
    E|f(u, ⟪a, v(u)⟫ + sN)|^r ≤ H_f(u) = A^r R₀^{rp} m_{rp}(1 + ‖u‖)^{rdp} (`smoothing_moment_le`) and
-   |K_f(a, s; u)| ≤ A R₀^p m_p (1 + ‖u‖)^{dp} (`abs_smoothK_le`). For s, s' ∈ [s₀, S] (s₀ > 0), (4.14) holds with
-   L_f(u) = A R₀^p (V + 1) m_{p+2} (1 + ‖u‖)^{d(p+1)}/s₀ (`abs_smoothK_sub_le`, from `abs_gauss_affine_sub_le`), and
-   K_f(a, s; ·) is Borel (`measurable_smoothK`). -/
+   |K_f(a, s; u)| ≤ A R₀^p m_p (1 + ‖u‖)^{dp} (`abs_smoothK_le`). For s, s' ∈ [s₀, S] (s₀ > 0), the Lipschitz envelope
+   holds with L_f(u) = A R₀^p (V + 1) m_{p+2} (1 + ‖u‖)^{d(p+1)}/s₀ (`abs_smoothK_sub_le`, from
+   `abs_gauss_affine_sub_le`), and K_f(a, s; ·) is Borel (`measurable_smoothK`). -/
 import TensorEngine.Proofs.Limits.GaussianRows
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
@@ -23,7 +23,7 @@ lemma gauss_moment_nonneg (j : ℕ) : 0 ≤ gaussAbsMoment j := integral_nonneg 
 
 variable {U H : Type*} [NormedAddCommGroup U] [NormedAddCommGroup H] [InnerProductSpace ℝ H]
 
-/-- The smoothed test K_f(a, s; u) = E f(u, ⟪a, v(u)⟫ + sN) (4.10). -/
+/-- The smoothed test K_f(a, s; u) = E f(u, ⟪a, v(u)⟫ + sN). -/
 def smoothK (f : U → ℝ → ℝ) (v : U → H) (a : H) (s : ℝ) (u : U) : ℝ :=
   ∫ x, f u (⟪a, v u⟫ + s * x) ∂gaussianReal 0 1
 
@@ -67,7 +67,7 @@ lemma abs_smoothing_integrand_le (hf : ∀ u y, |f u y| ≤ A * (1 + ‖u‖ + |
           (smoothing_arg_le hd hV hv ha hs0 hsS u x) p) hA
     _ = _ := by rw [mul_pow, mul_pow, ← pow_mul, mul_assoc, mul_assoc, mul_assoc]
 
-/-- P76 (4.13) at order r: E|f(u, ⟪a, v(u)⟫ + sN)|^r ≤ H_f(u) = A^r R₀^{rp} m_{rp}(1 + ‖u‖)^{rdp}. -/
+/-- Smoothed moment at order r: E|f(u, ⟪a, v(u)⟫ + sN)|^r ≤ H_f(u) = A^r R₀^{rp} m_{rp}(1 + ‖u‖)^{rdp}. -/
 theorem smoothing_moment_le (hf : ∀ u y, |f u y| ≤ A * (1 + ‖u‖ + |y|) ^ p)
     (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * (1 + ‖u‖) ^ d) {a : H} (ha : ‖a‖ ≤ B) {s : ℝ}
     (hs0 : 0 ≤ s) (hsS : s ≤ S) (r : ℕ) (u : U) :
@@ -83,7 +83,7 @@ theorem smoothing_moment_le (hf : ∀ u y, |f u y| ≤ A * (1 + ‖u‖ + |y|) ^
   rw [integral_const_mul, gaussAbsMoment]
   ring
 
-/-- P76 (4.15): |K_f(a, s; u)| ≤ A R₀^p m_p (1 + ‖u‖)^{dp}. -/
+/-- Smoothed kernel bound: |K_f(a, s; u)| ≤ A R₀^p m_p (1 + ‖u‖)^{dp}. -/
 theorem abs_smoothK_le (hf : ∀ u y, |f u y| ≤ A * (1 + ‖u‖ + |y|) ^ p)
     (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * (1 + ‖u‖) ^ d) {a : H} (ha : ‖a‖ ≤ B) {s : ℝ}
     (hs0 : 0 ≤ s) (hsS : s ≤ S) (u : U) :
@@ -114,7 +114,8 @@ lemma abs_gauss_score_le {s₀ σ : ℝ} (hs₀ : 0 < s₀) (hσ : s₀ ≤ σ) 
         have := mul_nonneg (abs_nonneg dm) (abs_nonneg ds)
         nlinarith [mul_le_mul_of_nonneg_left hσ (by positivity : 0 ≤ (|dm| + |ds|) * (1 + |x|) ^ 2)]
 
-/-- P76 (4.14) with the envelope (4.12): |K_f(a, s; u) − K_f(a', s'; u)| ≤ L_f(u)(‖a − a'‖ + |s − s'|). -/
+/-- Smoothed kernel Lipschitz bound with the polynomial envelope: |K_f(a, s; u) − K_f(a', s'; u)| ≤ L_f(u)(‖a − a'‖ + |s
+− s'|). -/
 theorem abs_smoothK_sub_le (hf : ∀ u y, |f u y| ≤ A * (1 + ‖u‖ + |y|) ^ p) (hfm : ∀ u, Measurable (f u))
     (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * (1 + ‖u‖) ^ d) {a a' : H} (ha : ‖a‖ ≤ B) (ha' : ‖a'‖ ≤ B)
     {s s' s₀ : ℝ} (hs₀ : 0 < s₀) (hs : s₀ ≤ s) (hsS : s ≤ S) (hs' : s₀ ≤ s') (hs'S : s' ≤ S) (u : U) :

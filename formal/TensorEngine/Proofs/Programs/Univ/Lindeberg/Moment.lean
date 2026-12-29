@@ -1,4 +1,4 @@
-/- Lindeberg replacement (task 41), step 3: polynomial moments of a weighted sum of independent entries of the class
+/- Lindeberg replacement, step 3: polynomial moments of a weighted sum of independent entries of the class
    `InClass m` (mean 0, every absolute moment ≤ m k). `integral_wsum_pow_le`: E (Σ_j a_j w_j)^(2q) ≤ C (Σ_j a_j²)^q,
    by expanding the power over index tuples (a tuple with a value met once has mean 0 by independence; the others are
    bounded by the weighted counting bound `sum_prod_image_le`). `moment_wsum`: for X : Fin n → ℝ^B (sup norm),

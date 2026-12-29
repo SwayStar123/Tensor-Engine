@@ -15,8 +15,8 @@ variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : Spec C)
     {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
     {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
 
-/-- P72 Theorem 1(1) for jointly pseudo-Lipschitz feedback, rank-free: a class average of a test reading the
-    moments tracks its moving limit uniformly over a balanced box. -/
+/-- Uniform tracking in probability for jointly pseudo-Lipschitz feedback, rank-free: a class average of a test reading
+    the moments tracks its moving limit uniformly over a balanced box. -/
 theorem vardim_feedback_balanced_rate (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, Balanced n R (minDim n) →
@@ -84,7 +84,7 @@ theorem ae_tendsto_of_box_rate {X : ∀ n : C → ℕ, (WIdx S n → ℝ) → �
     obtain ⟨K, hK, hb⟩ := h ε hε
     simpa only [sub_zero] using tsum_ne_top_of_box_rate hK hb n hbox hs) μ W hW hlaw
 
-/-- P72 Theorem 1(3) for feedback programs: complete convergence to the moving limit along every box schedule
+/-- Feedback programs: complete convergence to the moving limit along every box schedule
     with summable inverse minimum powers. -/
 theorem vardim_feedback_balanced_complete (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, Balanced (n m) R (minDim (n m))) {s : ℕ}
@@ -95,7 +95,7 @@ theorem vardim_feedback_balanced_complete (P : FeedbackPLProgram S T L p) (hf : 
   exact tsum_ne_top_of_box_rate (bad := fun n => law S n
     {W | ε ≤ |classAverage S T c n f W - S.classRowLimit T (minimumRatios n) c f|}) hK htail n hbox hs
 
-/-- P72 Theorem 1(3) for feedback programs: under every coupling, a.s. tracking of the moving limit along those
+/-- Feedback programs: under every coupling, a.s. tracking of the moving limit along those
     schedules. -/
 theorem vardim_feedback_as_of_summable (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, Balanced (n m) R (minDim (n m))) {s : ℕ}
@@ -107,7 +107,7 @@ theorem vardim_feedback_as_of_summable (P : FeedbackPLProgram S T L p) (hf : Lim
   ae_tendsto_of_box_rate S (X := fun n W => classAverage S T c n f W - S.classRowLimit T (minimumRatios n) c f)
     (fun _ hε => vardim_feedback_balanced_rate S P hf c hε s) n hbox hs μ W hW hlaw
 
-/-- P72 Proposition 19 for feedback programs: with one experiment per box profile under any coupling, a.s. the
+/-- One draw per profile for feedback programs: with one experiment per box profile under any coupling, a.s. the
     class average tracks its moving limit uniformly in the minimum width. -/
 theorem vardim_feedback_as_balanced_profiles (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (hR : 1 ≤ R) (c : C) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
@@ -236,7 +236,7 @@ theorem PLProgram.classRowLimit_dropMoments (P : PLProgram S T L p) (ρ : C → 
     change S.σ i * S.φ i _ u = S.σ i * S.φ i 0 u
     rw [P.momentFree i hi _ 0]) c ψ
 
-/-- P72 Theorem 1(1) uniformly tracks the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
+/-- Uniform tracking in probability of the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
 theorem vardim_balanced_rate (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ,
@@ -248,7 +248,7 @@ theorem vardim_balanced_rate (P : PLProgram S T L p) (hψ : Limits.PseudoLipschi
   simp only [P.classAverage_dropMoments, P.classRowLimit_dropMoments] at h
   exact h
 
-/-- P72 Theorem 1(3): complete convergence to the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
+/-- Complete convergence to the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
 theorem vardim_balanced_complete (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, Balanced (n m) R (minDim (n m))) {s : ℕ}
     (hs : (∑' m, ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hε : 0 < ε) :
@@ -259,7 +259,7 @@ theorem vardim_balanced_complete (P : PLProgram S T L p) (hψ : Limits.PseudoLip
   simp only [P.classAverage_dropMoments, P.classRowLimit_dropMoments] at h
   exact h
 
-/-- P72 Theorem 1(3) gives a.s. tracking of the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
+/-- A.s. tracking of the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
 theorem vardim_balanced_as_of_summable (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, Balanced (n m) R (minDim (n m))) {s : ℕ}
     (hs : (∑' m, ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)

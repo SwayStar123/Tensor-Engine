@@ -1,4 +1,4 @@
-/- Yang's Ẑ / Ż split of the Borel limit row (TP3 ZHat [N:119], ZDot [N:125-131]; gap G5a): Ẑ is centred Gaussian
+/- Yang's Ẑ / Ż split of the Borel limit row (TP3 ZHat [N:119], ZDot [N:125-131]): Ẑ is centred Gaussian
    with the class covariance, independent across classes; Ż lies in the span of the opposite class's earlier inputs. -/
 import TensorEngine.Proofs.Gaussian.Basic
 import TensorEngine.Proofs.Programs.ClassIndep

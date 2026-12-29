@@ -9,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
 
-/-- A rate ideal of any order, bundled: the classes the moving-threshold rates below are stated in. `summable` is P74's
+/-- A rate ideal of any order, bundled: the classes the moving-threshold rates below are stated in. `summable` is the
     complete rate, `poly s` the rate O(n^-s). -/
 structure TailIdeal where
   rate : (ℕ → ℝ≥0∞) → Prop
@@ -18,7 +18,7 @@ structure TailIdeal where
 
 namespace TailIdeal
 
-/-- Complete convergence, P74 (CR). -/
+/-- Complete convergence: summable one-width tail probabilities. -/
 abbrev summable : TailIdeal := ⟨Rate.SummableRate, 2, Rate.rateIdeal_summableRate⟩
 
 /-- The rate O(n^-s); s ≥ 1 makes it null. -/
@@ -44,7 +44,7 @@ def ASRootRate {S : Type*} [MeasurableSpace S] (ρ : Measure S) (X : ℕ → S �
   ∀ᵐ ω ∂ρ, ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n : ℕ => (n : ℝ) ^ ((1 / 2 : ℝ) - ε) * X n ω) atTop (𝓝 0)
 
-/-- P74 (CR) for the tail ideal I: the one-width tail probabilities over positive widths lie in I. -/
+/-- Complete convergence for the tail ideal I: the one-width tail probabilities over positive widths lie in I. -/
 def CompleteOrder (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) (a : ℝ) (X : ∀ n, Ω n → ℝ) : Prop :=
   ∀ ε : ℝ, 0 < ε → ∀ δ : ℝ, 0 < δ → I.rate fun m =>
     μ (m + 1) {ω | δ * ((m + 1 : ℕ) : ℝ) ^ (a + ε) ≤ |X (m + 1) ω|}
@@ -91,7 +91,7 @@ lemma ofReal_div_pow (C : ℝ) (m k : ℕ) :
   push_cast
   rfl
 
-/-- P74 §6, Markov at a freely chosen even order gives summable moving-threshold tails. -/
+/-- Markov at a freely chosen even order gives summable moving-threshold tails. -/
 theorem rootRate_of_even_moments {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
     {X : ∀ n, Ω n → ℝ}
     (h : ∀ p : ℕ, 0 < p → ∃ C : ℝ, ∀ n : ℕ, 0 < n →

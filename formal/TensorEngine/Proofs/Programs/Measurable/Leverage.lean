@@ -1,9 +1,9 @@
-/- All-row leverage bound (P76 Lemma 3.2, gap G5a).
+/- All-row leverage bound.
 
    For U ∈ ℝ^{n×s}, D_n = UᵀU/n and P_U = U(UᵀU)⁻¹Uᵀ, the diagonal is (P_U)_ii = ⟪U_i, D_n⁻¹U_i⟫/n. If ‖D_n⁻¹‖ ≤ 2H
    and the rows have average fourth moment (1/n)Σ‖U_i‖⁴ ≤ M_U, every leverage is at most J₀/√n with J₀ = 2H√M_U
    (`leverage_le`). The inverse is
-   `Ring.inverse` of the operator, so a singular D_n gives P_U = 0, as in P76's convention. -/
+   `Ring.inverse` of the operator, so a singular D_n gives P_U = 0 (the convention of the limit law's regression). -/
 import Mathlib.Analysis.CStarAlgebra.Matrix
 
 open Matrix
@@ -46,7 +46,7 @@ lemma projDiag_eq (U : Matrix (Fin n) ι ℝ) (i : Fin n) :
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
 
-/-- P76 Lemma 3.2 (3.14): if ‖D_n⁻¹‖ ≤ 2H and (1/n)Σ‖U_i‖⁴ ≤ M_U, then (P_U)_ii ≤ 2H√M_U/√n for every row. -/
+/-- If ‖D_n⁻¹‖ ≤ 2H and (1/n)Σ‖U_i‖⁴ ≤ M_U, then (P_U)_ii ≤ 2H√M_U/√n for every row. -/
 theorem leverage_le (U : Matrix (Fin n) ι ℝ) {H M : ℝ}
     (hD : ‖(toEuclideanCLM (𝕜 := ℝ) ((n : ℝ)⁻¹ • (Uᵀ * U)))⁻¹ʳ‖ ≤ 2 * H)
     (hM : (n : ℝ)⁻¹ * ∑ i, (∑ j, U i j ^ 2) ^ 2 ≤ M) (i : Fin n) :
