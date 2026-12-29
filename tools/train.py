@@ -48,6 +48,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import premerge     # tools/premerge.py, beside this file in master's copy
@@ -102,6 +103,24 @@ def git(cwd: Path, *args: str) -> str:
 
 def say(n: int, text: str) -> None:
     print(f"train {n}: {text}", flush=True)
+
+
+@contextmanager
+def defer_interrupt():
+    """Deliver SIGINT only after the new session is registered for cleanup."""
+    pending = False
+
+    def defer(signum, frame):
+        nonlocal pending
+        pending = True
+
+    previous = signal.signal(signal.SIGINT, defer)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        if pending:
+            signal.raise_signal(signal.SIGINT)
 
 
 class Train:
@@ -447,7 +466,8 @@ class Train:
                         deferred.append(group)
                         continue
                     for label in group:
-                        running[label] = self.pytest(*jobs[label], start_new_session=True)
+                        with defer_interrupt():
+                            running[label] = self.pytest(*jobs[label], start_new_session=True)
                     free -= needed
                 waiting = deferred
                 if running:
@@ -463,7 +483,11 @@ class Train:
                 except ProcessLookupError:
                     pass  # finished since the last poll
             for process in running.values():
-                process.wait()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
         for label, code in ended.items():
             verdicts = self.logs / f"{tag}-{label}.jsonl"
             summary = self.summary(verdicts, runs[label][0]) if code in (0, 1, 5) and verdicts.exists() else None

@@ -817,7 +817,7 @@ def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
 
 
 def test_interrupted_pool_terminates_only_its_own_sessions(cost_train, monkeypatch):
-    """Interrupting a launch stops earlier controllers and workers, but not a bystander."""
+    """SIGINT during launch stops even the new controller and its workers, but not a bystander."""
     runner, train = cost_train
     train.budget = lambda: 16
     train.tree.mkdir()
@@ -832,14 +832,15 @@ else:
 """
 
     def launch(cmd, *, start_new_session=False, **kwargs):
-        if len(sessions) == 2:
-            raise KeyboardInterrupt
+        assert len(sessions) < 2, "started a session after the interruption"
         assert start_new_session
         process = children.enter_context(subprocess.Popen(
             [sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             start_new_session=start_new_session))
         sessions.append(process)
         assert process.stdout.readline() == b"ready\n"
+        if len(sessions) == 2:
+            signal.raise_signal(signal.SIGINT)  # launched but not yet registered
         return process
 
     with ExitStack() as children:
