@@ -1049,4 +1049,93 @@ def readings (t : Term) (xs : List Dims) (y : Dims) : List Reading × Option Nat
     then tableRows t else none
   (rs, rows)
 
+/-- Coordinate evidence for a movement program. An unchanged digit is either
+    copied, or the common most significant digit of two equal-volume blocks. -/
+def sameDigit (src dst : List Nat) (l : Nat) : Action → Bool
+  | .copy => true
+  | .radix (i :: is) (j :: js) =>
+    i == l && j == l && decide (is.Nodup ∧ js.Nodup) && is.all src.contains && js.all dst.contains
+  | _ => false
+
+def fixedDigit (t : Term) (l : Nat) : Bool :=
+  (List.range t.nodes.size).all fun n =>
+    let nd := node t n
+    nd.labels.contains l && (arcs t nd).all fun e =>
+      sameDigit (node t e.arg).labels nd.labels l (e.action l)
+
+def sharedAxes (x y : Dims) : Dims :=
+  x.filter fun (d, _) => (names x).count d == 1 && (names y).count d == 1
+
+def keptAxis (t : Term) (y : Dims) (d : String × Nat) : Bool :=
+  y.contains d && fixedDigit t d.2
+
+/-- Order matters for an identity, but not for a bijection of intact rows.
+    Inserted or dropped singleton coordinates carry no information. -/
+def rowAxes (t : Term) (ls : List Nat) : List Nat :=
+  ls.filter fun l => (labelOf t l).sort != .feature && !unitPosition t l
+
+def rowView (t : Term) (ordered : Bool) : Bool :=
+  let src := rowAxes t (node t 0).labels
+  let dst := rowAxes t (node t t.root).labels
+  (if ordered then src == dst else decide (src.Perm dst)) && src.all (fixedDigit t)
+
+/-- The input feature subscript may depend on the output features, never
+    on a row. A crop has one in-range tap in the executed kernel. -/
+def featureOnly (t : Term) (src dst : List Nat) (l : Nat) : Action → Bool
+  | .copy => dst.contains l
+  | .pick _ => true
+  | .affine w none [f] =>
+    dst.contains w && (labelOf t w).sort == .feature && (cut l f).isSome
+  | .radix ins outs => ins.contains l && decide ins.Nodup && ins.all src.contains &&
+      outs.all fun d => dst.contains d && ((labelOf t d).sort == .feature || unitPosition t d)
+  | _ => false
+
+def rowIndependent (t : Term) : Bool :=
+  (List.range t.nodes.size).all fun n =>
+    (arcs t (node t n)).all fun e =>
+      let src := (node t e.arg).labels
+      src.all fun l => if (labelOf t l).sort == .feature then
+        featureOnly t src (node t n).labels l (e.action l) else true
+
+/-- A partition is the actual radix instruction, not a coincidence of
+    feature counts. The cell count for a growing major is conditional. -/
+structure Partition where
+  joint : Nat
+  major : Nat
+  minor : Nat
+  split : Bool
+
+def partitionFrame (t : Term) (p : Partition) : Bool :=
+  let one := [p.joint]
+  let two := [p.major, p.minor]
+  let ins := if p.split then one else two
+  let outs := if p.split then two else one
+  match node t 0, node t t.root with
+  | .input 0 src, .move dst [(0, axes, .radix left right)] =>
+    axes == ins && left == ins && right == outs && decide (ins ≠ outs) &&
+    ins.all src.contains && outs.all dst.contains && (one ++ two).all (fun l => (labelOf t l).sort == .feature)
+  | _, _ => false
+
+def partitionOf (t : Term) (x y : Dims) : Option Partition := do
+  let .move _ [(_, _, .radix ins outs)] := node t t.root | none
+  let p ← match ins, outs with
+    | [a], [b,c] => some (Partition.mk a b c true)
+    | [b,c], [a] => some (Partition.mk a b c false)
+    | _, _ => none
+  let ds := x ++ y
+  guard (partitionFrame t p && rowView t true)
+  guard ([p.joint, p.major, p.minor].all fun l =>
+    ds.any fun (d, k) => k == l && (names ds).count d == 1)
+  let a := (labelOf t p.joint).base
+  guard (a > 0 && a == (labelOf t p.major).base * (labelOf t p.minor).base)
+  return p
+
+def partitionCells (t : Term) (built : Array Nat) (p : Partition) : Nat × Bool :=
+  let major := labelOf t p.major
+  if major.scale == 1 then (major.base, false) else (built.getD p.major 0, true)
+
+/-- The projected position map cannot express hidden key digits. -/
+def singleGrid (t : Term) (ls : List Nat) : Bool :=
+  ((rowAxes t ls).filter fun l => (labelOf t l).sort != .batch).length ≤ 1
+
 end TensorEngine.Core.Term

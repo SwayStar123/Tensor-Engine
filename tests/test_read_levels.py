@@ -901,9 +901,10 @@ def test_an_empty_selection_does_not_add_a_regroup_without_the_core():
         with context:
             assert primitives.of(selected).lipschitz(selected, [signal], None, ctx).reads == ("max",)
             assert primitives.of(view).lipschitz(view, [signal], None, ctx).reads == ("rms",)
+    assert primitives.of(view).index_map(view).inputs[0].regroups == (index_maps.Regroup(f, p, q, 2, True),)
     with mock.patch.object(core, "_LIB", None):
-        assert not primitives.of(selected).index_map(selected).inputs[0].regroups
-        assert primitives.of(view).index_map(view).inputs[0].regroups == (index_maps.Regroup(f, p, q, 2, True),)
+        for op in (selected, view):
+            assert not primitives.of(op).index_map(op).inputs[0].regroups
 
 
 def test_slices_partition_a_projection_output_but_not_its_dense_inputs():
@@ -1794,3 +1795,94 @@ def test_a_reshape_checks_realized_features_not_just_total_volume():
                 primitives.of(v.producer).run(v.producer, [data], None, ctx)
             out = primitives.of(v.producer).run(v.producer, [data.view(1, 1, 2, 6)], None, ctx)
             assert torch.autograd.grad(out[0, 0, 1, 0], data)[0].nonzero().tolist() == [[0, 0, 1, 2]]
+
+
+def test_coordinate_evidence_requires_a_verified_executed_frame():
+    from tensor_engine import Graph, primitives
+    from tensor_engine.primitives.base import SUBGAUSSIAN, Tail
+
+    g = Graph()
+    d, p, j = (g.dim(k, base_size=n) for k, n in (("d", 3), ("p", 2), ("j", 6)))
+    x = g.input("x", (p, d), encoding="dense")
+    x.layout = x.placement = ("batch", 4, p, d)
+    bad = g.reshape(x, (d, p), "bad", order=(1, 0)).producer
+    # Corrupt the physical program after lowering: no feature-only fallback.
+    bad.attrs["order"] = (1, 0)
+    bad.output.layout = bad.output.placement = None
+    swap = g.reshape(x, (d, p), "swap", order=(1, 0)).producer
+    merge = g.reshape(x, (j,), "merge").producer
+    data = torch.arange(24.).reshape(1, 4, 2, 3).requires_grad_()
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    rule = primitives.of(swap)
+    assert not rule.index_map(bad).inputs[0].passes
+    assert rule.local_along(bad, d, 0) is None
+    tail = Tail(SUBGAUSSIAN, frozenset({p, d}))
+    for op, at in ((swap, (0, 1, 2, 1)), (merge, (0, 1, 5))):
+        out = rule.run(op, [data], None, ctx)
+        assert torch.autograd.grad(out[at], data)[0].nonzero().tolist() == [[0, 1, 1, 2]]
+        assert rule.index_map(op).rows == 1
+        assert rule.entry_tail(op, [tail]).along == frozenset(op.output.dims)
+        with mock.patch.object(core, "_LIB", None):
+            decl = rule.index_map(op)
+            assert not decl.inputs[0].passes and not decl.inputs[0].regroups
+            assert not decl.uniform and not decl.origins and decl.rows is None
+            assert rule.local_along(op, d, 0) is None
+            assert rule.entry_tail(op, [tail]) is None
+    assert rule.local_along(swap, d, 0) is True
+    assert rule.index_map(merge).inputs[0].regroups == (index_maps.Regroup(j, p, d, 2, False),)
+
+
+def test_an_unplaced_reshape_still_binds_the_trailing_feature_digits():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    p, d = g.dim("p", base_size=2), g.dim("d", base_size=6)
+    x = g.input("x", (p, d), encoding="dense")
+    x.layout = x.placement = None
+    op = g.reshape(x, (p, d), "view").producer
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    data = torch.arange(12.).reshape(1, 1, 3, 4).requires_grad_()
+    valid = data.reshape(1, 1, 2, 6)
+    assert torch.autograd.grad(valid[0, 0, 1, 0], data)[0].nonzero().tolist() == [[0, 0, 1, 2]]
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            with pytest.raises(ValueError, match="extents"):
+                primitives.of(op).run(op, [data], None, ctx)
+            out = primitives.of(op).run(op, [valid], None, ctx)
+            assert torch.autograd.grad(out[0, 0, 1, 0], valid)[0].nonzero().tolist() == [[0, 0, 1, 0]]
+
+
+def test_a_runtime_spatial_reference_binds_the_source_as_well_as_the_target():
+    from tensor_engine import Graph, primitives
+
+    class Sizes:
+        @staticmethod
+        def size(d):
+            return d.base_size
+
+        @staticmethod
+        def runtime_size(name, k):
+            assert (name, k) == ("ref", 1)
+            return 4
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    data = torch.arange(24.).reshape(1, 2, 2, 6).requires_grad_()
+    wrong = data.reshape(1, 3, 2, 4)
+    for k in (0, 1):
+        assert torch.autograd.grad(wrong[0, 0, k, 0], data)[0].nonzero().tolist() == [[0, 0, 0, 4 * k]]
+    for ref in (("input", "ref", 1), ("mul", 2, ("floordiv", ("input", "ref", 1), 2))):
+        x.layout = x.placement = ("batch", 2, d, ref)
+        op = g.reshape(x, (d,), f"view{len(g.ops)}").producer
+        op.attrs.update(physical_shape=("batch", 3, d, ref), source_batch_axis=0)
+        rule = primitives.of(op)
+        for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+            with context:
+                with pytest.raises(ValueError, match="extents"):
+                    rule.run(op, [data], None, Sizes())
+                op.attrs["physical_shape"] = x.layout
+                valid = torch.arange(16.).reshape(1, 2, 2, 4).requires_grad_()
+                out = rule.run(op, [valid], None, Sizes())
+                assert torch.autograd.grad(out[0, 0, 1, 0], valid)[0].nonzero().tolist() == [[0, 0, 1, 0]]
+                op.attrs["physical_shape"] = ("batch", 3, d, ref)

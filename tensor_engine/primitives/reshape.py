@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -10,18 +9,17 @@ from numbers import Integral
 
 import numpy as np
 
-from .. import rulelang
+from .. import core, rulelang
 from ..assumptions import SCALED_REGROUP_DIVISIBLE
 from ..capture import Law
 from ..defn import movement, term
 from ..defn.memo import dependent
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
-from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, count_value, exact_count, position_pick, total_size
+from ..graph import Dim, Graph, Tensor, exact_count, position_pick, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from ..index_maps import IndexMap, Map, Regroup
+from ..index_maps import IndexMap, Map
 from .base import (MAPS, NORMALISED, POSITION, SELECTS_ENTRIES,
                    Dependence, Primitive, Sums, Tail, laid_out_pairwise,
                    passes, rescaled)
@@ -33,18 +31,6 @@ OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
 def _single(axis) -> bool:
     """Whether a physical axis has one entry (an inserted axis: it holds no position)."""
     return isinstance(axis, Integral) and axis == 1
-
-
-def _positions_kept(before, after) -> bool:
-    """Whether two physical layouts are one prefix of position axes (no feature `Dim`; single entries aside) followed
-    by feature dims only."""
-    if before is None or after is None:
-        return False
-    starts = [next((k for k, axis in enumerate(layout) if isinstance(axis, Dim)), len(layout))
-              for layout in (before, after)]
-    prefixes = [[axis for axis in layout[:start] if not _single(axis)] for layout, start in zip((before, after), starts)]
-    return "infer" not in prefixes[0] and prefixes[0] == prefixes[1] and all(
-        isinstance(axis, Dim) for layout, start in zip((before, after), starts) for axis in layout[start:])
 
 
 _CHANGED = object()     # an extent `row_major_kept` matches with nothing (a selected axis)
@@ -106,27 +92,16 @@ def _features(t, layout: tuple) -> dict[int, int]:
     return {i: k for k, i in enumerate(at)}
 
 
-def _selected(op) -> tuple:
-    """A position selection's (axis, index); (None, None) for none."""
-    return position_pick(op.attrs) or (None, None)
-
-
 @dataclass(frozen=True)
 class _Cuts:
     intervals: dict | None
     direct: bool
     eligible: bool
-    position_only: bool
-
-    @property
-    def reading(self):
-        return self.intervals if self.eligible else {}
 
 
 def _selection(op, *, executing=False):
     """Lower coordinate directives once. None is a plain regroup; even
     an empty selection (no recorded intervals) is not a plain regroup."""
-    from .. import core
     attrs = op.attrs
     if "select" in attrs and "feature_select" in attrs:
         raise ValueError(f"{op.output.name}: multiple feature cut specifications")
@@ -135,6 +110,9 @@ def _selection(op, *, executing=False):
     actions = len(physical) + int(bool(attrs.get("physical_identity")))
     if actions > 1 or actions and (explicit or "position_index" in attrs):
         raise ValueError(f"{op.output.name}: separate the cut and each physical coordinate change")
+    picked = "position_index" in attrs or "physical_index" in attrs
+    if not executing and not explicit and not picked and attrs.get("slice"):
+        return {}, False
     x, = op.inputs
     layouts = (x.physical_layout, term.placement(x))
     if "batch" in attrs.get("physical_shape", ()):
@@ -149,9 +127,8 @@ def _selection(op, *, executing=False):
                 len(x.dims) + len(term.leading(x, laid_out_pairwise(x)))}:
             _require_lead(op, rank)
     if not explicit:
-        picked = "position_index" in attrs or "physical_index" in attrs
         requested = picked or attrs.get("slice")
-        return ({} if requested else None), picked or not requested, "position_index" in attrs
+        return ({} if requested else None), picked or not requested
     raw = attrs.get("select", attrs.get("feature_select"))
     if not isinstance(raw, Mapping):
         raise ValueError(f"{op.output.name}: a recorded feature cut needs an interval map")
@@ -172,7 +149,7 @@ def _selection(op, *, executing=False):
         raise UnsupportedMeasurementError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot execute the cut")
     # Eligibility for stronger reads never changes the coordinate instruction.
     eligible = bool(selected) and (core.available() or "select" in attrs and bool(attrs.get("slice")))
-    return selected, eligible, False
+    return selected, eligible
 
 
 def _require_lead(op, rank):
@@ -189,11 +166,11 @@ def _require_lead(op, rank):
 def _cuts(op, *, executing=False):
     """Physical crop intervals (None: not a selection, {}: no known cut).
     A following radix change invalidates independent per-axis relations."""
-    selected, eligible, pure = _selection(op, executing=executing)
+    selected, eligible = _selection(op, executing=executing)
     if not selected:
-        return _Cuts(selected, True, eligible, pure)
+        return _Cuts(selected, True, eligible)
     bounds, direct = _intervals(op, tuple(selected.items()))
-    return _Cuts(bounds, direct, eligible, pure)
+    return _Cuts(bounds, direct, eligible)
 
 
 @dependent
@@ -255,7 +232,7 @@ def _bound_frames(op):
     from ..defn.reads import frame_matches
     if not _channel_block(op) or not _copied_extents(op):
         return False
-    selected, eligible, _ = _selection(op)
+    selected, eligible = _selection(op)
     if selected == {} and not eligible:
         return False
     out = _reshape(op, selected)
@@ -263,49 +240,13 @@ def _bound_frames(op):
         frame_matches(op.inputs[t.index], t.labels) for t in term.walk(out) if isinstance(t, term.Input))
 
 
-def _keeps_positions(op) -> bool:
-    """Whether the output at each position regroups the input's entries at that position only."""
-    x, attrs = op.inputs[0], op.attrs
-    if not _bound_frames(op):
-        return False
-    if attrs.get("physical_identity"):
-        return True
-    if {"position_index", "physical_index"} & set(attrs) or _cuts(op).reading == {}:
-        return False                        # may select positions
-    layout = x.physical_layout
-    if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or _moves_positions(
-            attrs["order"], layout)):
-        return False                        # moves a position axis
-    return "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout) or _is_view(op)
-
-
-def _same_stride(before, after, dim):
-    """Cancel common factors in the exact physical suffix, never just
-    coincident base sizes or equal scaling powers."""
-    left, right = (Counter(layout[layout.index(dim) + 1:]) for layout in (before, after))
-    # "infer" is a fresh variable at each occurrence, never an identity.
-    if any(not isinstance(e, (Dim, int)) for tail in (left, right) for e in tail):
-        return None
-    residual = (left - right, right - left)
-    if len({sum((e.size for e in t.elements() if isinstance(e, Dim)), ONE) for t in residual}) > 1:
-        return False
-    if any(isinstance(e, Dim) and e.extent is None for t in residual for e in t):
-        return None
-    return len({math.prod(e if isinstance(e, int) else e.extent for e in t.elements()) for t in residual}) == 1
-
-
-def _coordinates_kept(op) -> bool:
-    """Each shared, unambiguous feature keeps its exact stride."""
-    x, y = op.inputs[0].dims, op.output.dims
-    if "physical_shape" in op.attrs and set(x).intersection(y):
-        # The physical radix, not the logical shape, decides whether the
-        # shared feature labels are point reads (Term.passes_shared).
-        from ..defn import reads
-        body = term.Defn(_reshape(op, _selection(op)[0]))
-        if not reads.reads(op, body).index_map.inputs[0].passes:
-            return False
-    return all(_same_stride(x, y, d) is True and all(e.base_size is not None for e in x[x.index(d) + 1:])
-               for d in x if d in y and x.count(d) == y.count(d) == 1)
+def _coordinates(rule, op):
+    """One reader over the same coordinate program as the kernel."""
+    from ..defn import reads
+    from ..defn.memo import term_for
+    if not core.available():
+        return reads.Coordinates()
+    return reads.coordinates(op, term_for(rule, op))
 
 
 def _same_features(op) -> bool:
@@ -316,134 +257,6 @@ def _same_features(op) -> bool:
     known = all(d.base_size is not None for d in (*x, *y))
     return known and total_size(x) == total_size(y) and math.prod(d.base_size for d in x) == math.prod(
         d.base_size for d in y)
-
-
-def _is_view(op) -> bool:
-    """Whether the regroup only inserts or drops single-entry axes: every other executed axis pairs with its own."""
-    before, after = op.inputs[0].physical_layout, op.output.physical_layout
-    if after is None:
-        return False
-    if before is None:      # an unrecorded layout is (batch, one position axis, the dims)
-        before = ("batch", next((a for a in after if not isinstance(a, Dim) and a != "batch" and not _single(a)), 0),
-                  *op.inputs[0].dims)
-    kept = len(row_major_kept(before, after))
-    return kept == sum(not _single(a) for a in before) == sum(not _single(a) for a in after)
-
-
-def _swaps_positions(order, layout) -> bool:
-    """Whether an axis order permutes the position axes (no feature `Dim`, the batch axis aside) among themselves."""
-    positional = [k for k in order
-                  if not isinstance(layout[k], Dim) and layout[k] != "batch" and not _single(layout[k])]
-    return positional != sorted(positional)
-
-
-def _regroups(op) -> tuple[Regroup, ...]:
-    """The row-major merge or split of adjacent feature dims a plain regroup makes (its input and output dims differ
-    in one run of dims between identical ones), with the major dim's exact extent; none where that is not fixed."""
-    if {"order", "position_index", "physical_index"} & set(op.attrs) or _cuts(op).reading is not None:
-        return ()
-    # A logical feature partition is row-local. A physical radix that
-    # consumes or emits a spatial digit only supplies whole-seed evidence.
-    action = _reshape(op, None)
-    if isinstance(action, term.Move) and isinstance(action.ix, term.Radix) and any(
-            lab.sort != term.FEATURE for lab in (*action.ix.axes, *action.ix.outs)):
-        return ()
-    for t in (op.inputs[0], op.output):         # the dims are the layout's feature axes in order
-        layout = t.physical_layout
-        if layout is not None and t.dims and tuple(layout[-len(t.dims):]) != t.dims:
-            return ()
-    x, y = op.inputs[0].dims, op.output.dims
-    shorter = min(len(x), len(y))
-    head = next((k for k in range(shorter) if x[k] is not y[k]), shorter)
-    tail = next((k for k in range(shorter - head) if x[-1 - k] is not y[-1 - k]), shorter - head)
-    a, b = x[head:len(x) - tail], y[head:len(y) - tail]
-    if any(x.count(d) + y.count(d) != 1 for d in (*a, *b)):
-        return ()       # a dim named twice has no one coordinate
-    if len(a) == 1 and len(b) == 2 and a[0].size == b[0].size + b[1].size and _product(a[0], *b):
-        return _regroup(a[0], *b, True)
-    if len(a) == 2 and len(b) == 1 and b[0].size == a[0].size + a[1].size and _product(b[0], *a):
-        return _regroup(b[0], *a, False)
-    return ()
-
-
-def _product(joint: Dim, major: Dim, minor: Dim) -> bool:
-    """Whether the joint's base extent is the major's times the minor's (a regroup of every entry)."""
-    sizes = (joint.base_size, major.base_size, minor.base_size)
-    return None not in sizes and sizes[0] == sizes[1] * sizes[2]
-
-
-def _regroup(joint: Dim, major: Dim, minor: Dim, split: bool) -> tuple[Regroup, ...]:
-    """The regroup with the major's exact extent as its cells, or a growing major's gcd over the traced builds."""
-    if major.extent is not None:
-        return (Regroup(joint, major, minor, major.extent, split),)
-    return (Regroup(joint, major, minor, major.built_gcd, split, True),) if major.built_gcd else ()
-
-
-def _keeps_batch(op) -> bool:
-    """Whether a fold keeps the batch axis as it is and makes no key or slot axis (an executed shape that states one
-    starts with the batch and has at most one other axis that is no feature)."""
-    shape = op.attrs["physical_shape"] if "physical_shape" in op.attrs else None
-    if shape is None:
-        return True
-    x, = op.inputs
-    layouts = (x.physical_layout, term.placement(x))
-    return (shape[0] == "batch" and all(not layout or layout[0] == "batch" for layout in layouts)
-            and sum(not isinstance(a, Dim) and not _single(a) for a in shape[1:]) <= 1)
-
-
-def _fold_keys(op) -> str:
-    """The key relation of a regroup of positions and features: the identity, also of scores laid out (batch, queries,
-    keys) whose output keeps three lead axes (a view); else, with the key axis regrouped, not known."""
-    if not laid_out_pairwise(op.inputs[0]):
-        return "identity"
-    shape = op.attrs["physical_shape"] if "physical_shape" in op.attrs else ()
-    return "identity" if sum(not isinstance(a, Dim) and not _single(a) for a in shape) == 3 else "top"
-
-
-def _moves_positions(order, layout) -> bool:
-    """Whether an axis order moves a position axis (no feature `Dim`) among the axes of more than one entry."""
-    kept = [k for k in range(len(layout)) if not _single(layout[k])]
-    moved = [k for k in order if not _single(layout[k])]
-    return any(moved[j] != k for j, k in enumerate(kept) if not isinstance(layout[k], Dim))
-
-
-def _positions_from_positions(op) -> bool:
-    """Whether each output position axis (no feature `Dim`) reads input position axes only: `_keeps_positions`, but an
-    axis order moves whole axes, keeping every entry's features, recorded layout or not (refused where its length is
-    not the recorded layout's)."""
-    attrs, layout = op.attrs, op.inputs[0].physical_layout
-    if "order" not in attrs or {"physical_identity", "position_index", "physical_index", "physical_shape"} & set(attrs):
-        return _keeps_positions(op)
-    return layout is None or len(attrs["order"]) == len(layout)
-
-
-def _slot_view(op):
-    """Preserve each position's features, also when singleton axes surround a position."""
-    if {"position_index", "physical_index"} & set(op.attrs):
-        return False
-    if _positions_from_positions(op):
-        return True
-    if "physical_shape" not in op.attrs:
-        return False
-    before, after = op.inputs[0].physical_layout, op.output.physical_layout
-    kept = tuple(axis for axis in after if not _single(axis))
-    if before is not None:
-        old = tuple(axis for axis in before if not _single(axis))
-        # With batch and every feature fixed, a single remaining extent is forced by element count,
-        # even if one layout names it by a traced size and the other by an input axis.
-        if len(old) != len(kept):
-            return False
-        changed = [(a, b) for a, b in zip(old, kept) if a != b or a == "infer"]
-        return not changed or len(changed) == 1 and all(
-            t != "batch" and not holds_features(t) for t in changed[0])
-    # No recorded layout: the canonical batch, position, features.
-    return len(kept) == 2 + len(op.inputs[0].dims) and kept[0] == "batch" and kept[2:] == op.inputs[0].dims
-
-
-def _one_position(layout):
-    """Moving feature or singleton axes around a single position axis keeps its row indices."""
-    return (bool(layout) and layout[0] == "batch"
-            and sum(not holds_features(a) and not _single(a) for a in layout[1:]) == 1)
 
 
 def _pick(x, axis, index):
@@ -540,7 +353,9 @@ def _reshape(op, selection):
     if attrs.get("physical_identity"):
         return _view(op)
     if {"order", "physical_shape", "physical_index"} & attrs.keys():
-        return _physical(op, term.placement(x))
+        # A placement carries roles, not lengths. Bind from the actual
+        # extent expressions when present; both frames are checked below.
+        return _physical(op, x.physical_layout if x.physical_layout is not None else term.placement(x))
     pairwise = "position_index" in attrs and laid_out_pairwise(x)
     lead = term.leading(x, pairwise)
     axis, index = position_pick(attrs) or (None, None)
@@ -601,15 +416,8 @@ def _run(op, xs, ctx):
     if "order" in op.attrs:
         return xs[0].permute(op.attrs["order"])
     if "physical_shape" in op.attrs:
-        def runtime_extent(value):
-            if isinstance(value, Dim):
-                return ctx.size(value)
-            if not isinstance(value, tuple):
-                raise ValueError(f"{op.output.name}: no runtime extent for {value!r}")
-            return ctx.runtime_size(value[1], value[2])
-
-        shape = [-1 if value == "infer" else value if value == "batch" else ctx.size(value)
-                 if isinstance(value, Dim) else count_value(value, runtime_extent)
+        from ..defn.run import executed_extent
+        shape = [-1 if value == "infer" else value if value == "batch" else executed_extent(value, ctx)
                  for value in op.attrs["physical_shape"]]
         if "batch" in shape:
             batch = shape.index("batch")
@@ -659,9 +467,10 @@ def _execute(op, xs, ctx):
     coordinates. Dynamic coordinates use their runtime shape equations."""
     from ..defn.run import grid_matches
     value = _run(op, xs, ctx)
-    sizes = {}
+    # A pick can remove a batch axis; unlike a broadcast the two
+    # layouts need not use the same batch digit.
     for t, actual in ((op.inputs[0], xs[0]), (op.output, value)):
-        if not grid_matches(t, actual, ctx, sizes):
+        if not grid_matches(t, actual, ctx, {}):
             raise ValueError(f"{op.output.name}: feature or spatial extents disagree with the executed layout of {t.name}")
     return value
 
@@ -696,12 +505,12 @@ class Reshape(Gather, Primitive):
             selected = _cuts(op).intervals or {}
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
-        if (y.physical_layout is not None or y.placement is not None) and not _bound_frames(op):
-            return []
-        if x.physical_layout is not None:
-            return self._executed_links(op, tuple(x.physical_layout))
-        if "order" in op.attrs and x.placement is not None:
-            return self._executed_links(op, x.placement)
+        before = x.physical_layout if x.physical_layout is not None else x.placement
+        if before is not None and (x.physical_layout is not None or "order" in op.attrs):
+            links = self._executed_links(op, tuple(before))
+            if (y.physical_layout is not None or y.placement is not None) and not _bound_frames(op):
+                return []
+            return links
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
         if len(set(x.dims)) < len(x.dims):      # which of two same dims is which is the layout's alone
             raise UnlinkedAxes(f"{why}cannot tell its repeated dims apart")
@@ -735,48 +544,36 @@ class Reshape(Gather, Primitive):
     sums = Sums.NONE  # regroups entries
 
     def index_map(self, op):
-        # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
-        # another lead axis, an unbind or an axis order over a known layout (its slot axes stay the input's slot axes):
-        # each output slot holds entries of one input slot; any other regroup keeps every entry somewhere; a feature
-        # select reads each selected dim's kept fraction
-        attrs, x = op.attrs, op.inputs[0]
-        axis, index = _selected(op)
-        ordered = "order" in attrs and x.physical_layout is not None and len(attrs["order"]) == len(x.physical_layout)
-        if axis == 1:       # an integer picks one, a slice keeps the positions it picks, a list gathers
-            relation = Map(("pick", index) if isinstance(index, Integral) else ("slice", index)
-                           if isinstance(index, slice) else "gather")
-        elif _keeps_positions(op):
-            relation = Map()
-        elif isinstance(axis, int) and axis >= 2:       # a key picked: a masked entry reads none
-            relation = Map(keys="gather", unsure=laid_out_pairwise(x))
-        elif "position_index" in attrs:
-            relation = Map("gather", "gather")
-        elif "physical_index" in attrs or ordered:      # a feature unbind, an axis order
-            relation = Map("regroup", "gather", moves=ordered and _swaps_positions(attrs["order"], x.physical_layout))
-        else:       # a fold or unfold between positions and features: an entry's position depends on its feature
-            keys = _fold_keys(op)
-            relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and _keeps_batch(op))
+        x, = op.inputs
         selection = _cuts(op)
         if not selection.direct or not selection.eligible or not _bound_frames(op):
-            # A permutation of the declared feature slots still preserves
-            # their digits. It supplies no placement or row certificate.
-            order = attrs.get("order")
-            axes = (order is not None and selection.intervals is None and len(order) == len(x.dims)
-                    and term.placement(op.output) is None and tuple(x.dims[i] for i in order) == op.output.dims)
-            return IndexMap((Map("top", "top", passes=axes, unsure=True),), None)
-        if select := selection.intervals:
-            relation = replace(relation, features=tuple(
-                ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items()))
-        view = _slot_view(op)
-        rows = 1 if relation.kind == "identity" and relation.keys == "identity" else None
-        if view and _one_position(x.physical_layout) and _one_position(op.output.physical_layout):
-            relation = replace(relation, positions="identity", keys="identity")
-        # a feature select slices axis by axis (every other dim keeps its coordinate), a permute keeps all of them
-        kept = "order" in attrs or bool(relation.features) or _coordinates_kept(op)
-        regroups = _regroups(op)
-        premises = (SCALED_REGROUP_DIVISIBLE,) if any(g.scaled for g in regroups) else ()
-        return IndexMap((replace(relation, passes=kept, regroups=regroups, assumes=premises),), rows, uniform=view,
-                        origins=(0,) if view else ())
+            return IndexMap((Map("top", "top", unsure=True),), None)
+        facts = _coordinates(self, op)
+        # A recorded interval is still part of the declaration without the core;
+        # it cannot then support a positive read.
+        features = tuple(("take", op.output.dims[j], x.dims[j], lo, hi)
+                         for j, (lo, hi) in (selection.intervals or {}).items())
+        rows = None
+        if not core.available():
+            relation = Map("top", "top", unsure=True)
+        elif facts.selection is not None:
+            relation = facts.selection
+            if laid_out_pairwise(x):
+                relation = replace(relation, unsure=True)
+        elif facts.same_rows and facts.independent and selection.intervals != {}:
+            relation = Map()
+            rows = 1
+        elif facts.view:
+            relation = Map("regroup", "gather", moves=not facts.same_rows)
+        elif facts.bijective:
+            keys = "top" if laid_out_pairwise(x) else "identity"
+            relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and facts.single)
+        else:
+            relation = Map("top", "top", unsure=True)
+        view = facts.view and facts.independent and selection.intervals != {}
+        premises = (SCALED_REGROUP_DIVISIBLE,) if any(g.scaled for g in facts.regroups) else ()
+        return IndexMap((replace(relation, passes=facts.passes, features=features, regroups=facts.regroups,
+                                 assumes=premises),), rows, uniform=view, origins=(0,) if view else ())
 
     @staticmethod
     def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, order=None) -> Tensor:
@@ -786,6 +583,13 @@ class Reshape(Gather, Primitive):
         order = None if order is None else tuple(order)
         if order is not None and sorted(order) != list(range(len(order))):
             raise ValueError(f"reshape of {x.name}: order {order} is not a permutation")
+        # A feature-only order is relative to the trailing feature block.
+        # Expand it before lowering so execution and analysis see the same permutation.
+        layout = term.placement(x)
+        if order is not None and layout is not None and len(order) == len(x.dims) < len(layout):
+            start = len(layout) - len(order)
+            if layout[start:] == x.dims:
+                order = (*range(start), *(start + i for i in order))
         attrs = {} if order is None else {"order": order}
         output = graph._op(Reshape.kind, (x,), dims, name, **attrs)
         if x.placement is not None and order is not None and len(order) == len(x.placement):
@@ -824,49 +628,32 @@ class Reshape(Gather, Primitive):
     claims = rule_set.claims()
 
     def local_along(self, op, dim, index):
-        if not _bound_frames(op):
+        facts = _coordinates(self, op)
+        if not facts.view:
             return None
-        x = op.inputs[0]
-        if x.dims.count(dim) > 1 or op.output.dims.count(dim) > 1:
-            return None
-        if "order" in op.attrs:
-            return dim in x.dims and dim in op.output.dims                  # whole executed axes permuted
-        if _cuts(op).reading and "position_index" not in op.attrs:
-            return super().local_along(op, dim, index)
-        if _cuts(op).reading is not None or "physical_index" in op.attrs:
-            return None
-        before, after = ((x.physical_layout, op.attrs["physical_shape"]) if "physical_shape" in op.attrs
-                         else (x.dims, op.output.dims))
-        if before is None or dim not in before or dim not in after:
-            return None if before is None else False
-        if "physical_shape" in op.attrs:
-            from ..defn import reads
-            if reads.reads(op, self.defn(op)).local_along(op, dim, index) is not True:
-                return None
-        return _same_stride(before, after, dim)
+        if dim in facts.kept:
+            return True
+        if facts.bijective and dim not in op.output.dims:
+            return False
+        return None
 
     def keeps_entries(self, op):
-        return _cuts(op).reading is None and _bound_frames(op)
+        return _coordinates(self, op).bijective
 
     def entry_tail(self, op, tails):
-        # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails
-        # kept. A regroup keeps the entries, independent along a dim whose coordinate it keeps (`local_along`: the
-        # same slices), and along every output dim if they were along every input dim at one position each
-        x, tail = op.inputs[0], tails[0]
-        if not _bound_frames(op):
-            return None
-        if _cuts(op).position_only and op.output.dims == x.dims:
-            return tail
+        facts = _coordinates(self, op)
+        x, = op.inputs
+        if (facts.selection is not None and facts.independent and x.dims == op.output.dims
+                and all(d in facts.kept for d in x.dims)):
+            return tails[0]
         kept = super().entry_tail(op, tails)
         if kept is None:
             return None
-        if kept.law == NORMALISED:          # its groups' mean squares, kept where each group keeps its slices
-            return kept if all(d in op.output.dims and self.local_along(op, d, 0) is True for d in kept.over) else None
-        if frozenset(x.dims) <= kept.along and _keeps_positions(op):
+        if kept.law == NORMALISED:
+            return kept if facts.view and set(kept.over) <= facts.kept else None
+        if facts.same_rows and facts.independent and frozenset(x.dims) <= kept.along:
             return Tail(kept.law, frozenset(op.output.dims))
-        return Tail(kept.law, frozenset(d for d in kept.along
-                                        if d in op.output.dims and self.local_along(op, d, 0) is True))
-
+        return Tail(kept.law, kept.along & facts.kept if facts.view else frozenset())
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
@@ -878,53 +665,11 @@ class Reshape(Gather, Primitive):
     def dependence(self, op):
         return Dependence()     # its input's entries regrouped, selected or rearranged
 
-    def _feature_order(self, op, before: tuple | None = None) -> tuple[int, ...] | None:
-        """A complete feature permutation declared by the executed axis links (on the executed input layout ``before``
-        where given), or no exact map."""
-        if not _bound_frames(op):
-            return None
-        moved = {}
-        try:
-            links = self.axis_links(op) if before is None else self._executed_links(op, before)
-        except UnlinkedAxes:
-            return None                     # an executed layout the links cannot read (`axis_links`'s reason)
-        for group in links:
-            outs, ins = ([s[k] for s in group if s[0] == side] for side, k in (("out", 1), ("in", 2)))
-            if len(outs) == 1 and len(ins) == 1:
-                moved[outs[0]] = ins[0]
-        rank = len(op.inputs[0].dims)
-        if (len(op.output.dims) != rank or set(moved) != set(range(rank))
-                or set(moved.values()) != set(range(rank))):
-            return None
-        return tuple(moved[q] for q in range(rank))
-
-    def _executed_order(self, op) -> tuple[int, ...] | None:
-        """`_feature_order` of an axis order or a physical regroup (which needs the layout it read: the op's
-        ``source_shape``, else its input's recorded one), else None."""
-        if not {"order", "physical_shape"} & set(op.attrs):
-            return None
-        if "source_shape" in op.attrs:
-            return self._feature_order(op, tuple(op.attrs["source_shape"]))
-        if "physical_shape" in op.attrs and op.inputs[0].physical_layout is None:
-            return None
-        return self._feature_order(op)
-
     def capture_law(self, op, laws, scales):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
-        # exact shift invariance (not a scale's): a shift the same at every position stays one under a selection of
-        # features alone: an unbound feature axis (`physical_index`), or `select` ranges regrouped into as many feature
-        # axes (the executor's batch and position axes kept); another slice's selection is not recorded: no claim. A
-        # regroup passes it where each output entry has its input entry's features: every output position axis reading
-        # input position axes only
-        # (`_positions_from_positions`), or permuted or merged with every feature axis carried whole (`_executed_order`:
-        # a flatten of positions), not one laying features over positions
-        features_only = "physical_index" in op.attrs or (
-            bool(_cuts(op).reading) and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
-        regroup = _cuts(op).reading is None and "position_index" not in op.attrs
-        kept = features_only or (regroup and (_positions_from_positions(op) or self._executed_order(op) is not None))
-        return [passes(out, {POSITION} if kept and _bound_frames(op) else ())]
+        return [passes(out, {POSITION} if _coordinates(self, op).independent else ())]
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
@@ -953,10 +698,10 @@ class Reshape(Gather, Primitive):
                        also={"max": x.size_in("max")})
 
     def defn(self, op):
-        selection, eligible, _ = _selection(op)
+        selection, eligible = _selection(op)
         # A physical shape, permutation or bare identity cannot establish
         # that a separately requested, unrecorded selection kept all entries.
-        recorded = eligible and selection != {} and _channel_block(op) and _copied_extents(op) and (
+        recorded = eligible and _channel_block(op) and _copied_extents(op) and (
             not op.attrs.get("physical_identity") or _same_features(op))
         return term.Defn(_reshape(op, selection), lambda xs, w, ctx: _execute(op, xs, ctx),
                          coordinates_recorded=recorded)

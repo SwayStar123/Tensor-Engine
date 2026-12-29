@@ -1836,4 +1836,235 @@ theorem wholeCut_sound {s : Size} {lo hi : Rat} (h : wholeCut s lo hi)
     rw [hm, Rat.intCast_mul, Rat.intCast_mul, hc, Rat.mul_assoc]
   exact ⟨_, _, point lo h.1.2, point hi h.2⟩
 
+/-! Coordinate reader. The kernel binds the extents of the labels and
+    checks reshape products. Each statement is about the input coordinate
+    of the very same arc (or path of arcs) as the term reading. -/
+
+private theorem flat_cons (b : Build) (l : Nat) (ls : List Nat) (x : Coord) :
+    flatIndex b (l :: ls) x = x l * (ls.map b.extent).prod + flatIndex b ls x := by
+  rw [← List.reverse_reverse ls]
+  generalize ls.reverse = ds
+  induction ds with
+  | nil => simp [flatIndex]
+  | cons k ks ih =>
+    rw [List.reverse_cons, ← List.cons_append, offset_append, ih, offset_append]
+    simp [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+
+/-- Every executed radix arc equates block volumes. Crops in this
+    movement fragment have a single in-range tap (no boundary padding). -/
+def Realized (b : Build) (l : Nat) (y : Coord) : Action → Prop
+  | .radix ins outs => (ins.map b.extent).prod = (outs.map b.extent).prod
+  | .affine w none [f] =>
+    b.value f.kernel = 1 ∧ 0 ≤ b.value f.stride * y w - b.value f.lo ∧
+      b.value f.stride * y w - b.value f.lo < b.extent l
+  | _ => True
+
+private theorem sameDigit_sound {b : Build} {src dst : List Nat} {l : Nat} {act : Action}
+    {x y : Coord} (h : sameDigit src dst l act)
+    (hx : Inside b src x) (hy : Inside b dst y) (m : l ∈ src)
+    (v : Realized b l y act) (r : act.Read b l y x) : x l = y l := by
+  unfold sameDigit at h
+  split at h
+  · exact r
+  · rename_i i is j js
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨rfl,rfl⟩,⟨ni,nj⟩⟩,si⟩,sj⟩ := h
+    have xi := (offsets b is ni).1 x fun k hk =>
+      hx k (List.contains_iff_mem.mp (List.all_eq_true.mp si _ hk))
+    have yj := (offsets b js nj).1 y fun k hk =>
+      hy k (List.contains_iff_mem.mp (List.all_eq_true.mp sj _ hk))
+    simp only [Realized, List.map_cons, List.prod_cons] at v
+    have eq := Nat.eq_of_mul_eq_mul_left (Nat.zero_lt_of_lt (hx _ m)) v
+    simp only [Action.Read, flat_cons, eq] at r
+    rw [eq] at xi
+    have pos := Nat.zero_lt_of_lt yj
+    rw [Nat.mul_comm (x _), Nat.mul_comm (y _)] at r
+    have quot := congrArg (· / (js.map b.extent).prod) r
+    simpa only [Nat.mul_add_div pos, Nat.div_eq_of_lt xi, Nat.div_eq_of_lt yj, Nat.add_zero] using quot
+  · contradiction
+
+/-- A path of executed Step edges with the intermediate coordinates in bounds. -/
+inductive CoordinatePath (t : Term) (b : Build) (x : Coord) : Nat → Coord → Prop
+  | input : CoordinatePath t b x 0 x
+  | step {n e y z} : n < t.nodes.size → e ∈ arcs t (node t n) → e.arg < n →
+      Inside b (node t e.arg).labels z → Inside b (node t n).labels y →
+      (∀ l ∈ (node t e.arg).labels, Realized b l y (e.action l) ∧ (e.action l).Read b l y z) →
+      CoordinatePath t b x e.arg z → CoordinatePath t b x n y
+
+private theorem fixedDigit_path {t : Term} {b : Build} {x y : Coord} {n l : Nat}
+    (h : fixedDigit t l) (p : CoordinatePath t b x n y) : x l = y l := by
+  induction p with
+  | input => rfl
+  | @step n e y z hn he lt hz hy read _ ih =>
+    have atNode := List.all_eq_true.mp h n (List.mem_range.mpr hn)
+    have atArg := List.all_eq_true.mp h e.arg (List.mem_range.mpr (Nat.lt_trans lt hn))
+    have m := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp atArg).1
+    have hd := List.all_eq_true.mp (Bool.and_eq_true_iff.mp atNode).2 e he
+    exact ih.trans (sameDigit_sound hd hz hy m (read l m).1 (read l m).2)
+
+/-- A positive shared-feature answer ties the logical output slot to
+    exactly the same executed digit, including through packed views. -/
+theorem keptAxis_sound {t : Term} {b : Build} {x y : Coord} {ds : Dims} {d : String × Nat}
+    (h : keptAxis t ds d) (p : CoordinatePath t b x t.root y) :
+    d ∈ ds ∧ x d.2 = y d.2 := by
+  exact ⟨List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp h).1,
+    fixedDigit_path (Bool.and_eq_true_iff.mp h).2 p⟩
+
+/-- All nonsingleton row coordinates survive, in order if requested.
+    A singleton omitted from this tuple necessarily has coordinate zero. -/
+theorem rowView_sound {t : Term} {b : Build} {x y : Coord} {ordered : Bool}
+    (h : rowView t ordered) (p : CoordinatePath t b x t.root y) :
+    let src := rowAxes t (node t 0).labels
+    let dst := rowAxes t (node t t.root).labels
+    (if ordered then src = dst else src.Perm dst) ∧ ∀ l ∈ src, x l = y l := by
+  simp only [rowView, Bool.and_eq_true] at h
+  refine ⟨?_, fun l hl => fixedDigit_path (List.all_eq_true.mp h.2 l hl) p⟩
+  cases ordered <;> simpa using h.1
+
+private theorem featureOnly_sound {t : Term} {b : Build} {src dst : List Nat} {l : Nat}
+    (lit : Literals t b) (hp : ((labelOf t l).sort == .feature) = true)
+    {x y u v : Coord} (hu : Inside b src u) (hv : Inside b src v)
+    (ix : Inside b dst x) (iy : Inside b dst y)
+    (same : ∀ j ∈ dst, ((labelOf t j).sort == .feature) = true → x j = y j)
+    {a : Action} (h : featureOnly t src dst l a)
+    (hx : Realized b l x a ∧ a.Read b l x u) (hy : Realized b l y a ∧ a.Read b l y v) :
+    u l = v l := by
+  unfold featureOnly at h
+  split at h
+  · exact hx.2.trans ((same l (List.contains_iff_mem.mp h) hp).trans hy.2.symm)
+  · simp only [Action.Read] at hx hy
+    omega
+  · rename_i w f
+    simp only [Bool.and_eq_true] at h
+    have eq := same w (List.contains_iff_mem.mp h.1.1) h.1.2
+    simp only [Realized, Action.Read] at hx hy
+    obtain ⟨⟨kernel,lo,hi⟩,k,hk,hx⟩ := hx
+    obtain ⟨_,j,hj,hy⟩ := hy
+    have hk' : k = 0 := by simpa [kernel] using hk
+    have hj' : j = 0 := by simpa [kernel] using hj
+    simp only [hj', hk', ← eq, Int.mul_zero, Int.add_zero] at hx hy
+    have := hx lo hi
+    have := hy lo hi
+    omega
+  · rename_i ins outs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨mem, nd⟩, is⟩, os⟩ := h
+    have flat : flatIndex b ins u = flatIndex b ins v := by
+      rw [show flatIndex b ins u = flatIndex b outs x from hx.2,
+        show flatIndex b ins v = flatIndex b outs y from hy.2]
+      apply sameOffset
+      intro j hj
+      obtain ⟨m, kind⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp os j hj)
+      have hd := List.contains_iff_mem.mp m
+      rcases Bool.or_eq_true_iff.mp kind with f | unit
+      · exact same j hd f
+      · have ej := lit j (beq_iff_eq.mp (Bool.and_eq_true_iff.mp unit).2)
+        have := ix j hd
+        have := iy j hd
+        omega
+    have sub j (hj : j ∈ ins) := List.contains_iff_mem.mp (List.all_eq_true.mp is j hj)
+    have iu : Inside b ins u := fun j hj => hu j (sub j hj)
+    have iv : Inside b ins v := fun j hj => hv j (sub j hj)
+    obtain ⟨bound, invert⟩ := offsets b ins nd
+    obtain ⟨_, _, _, _, unique⟩ := invert u _ (bound u iu)
+    have hit := List.contains_iff_mem.mp mem
+    exact (unique u iu rfl l hit).trans (unique v iv flat.symm l hit).symm
+  · contradiction
+
+/-- Two output entries that agree on all features read the same input
+    features, independently of their row. Compose along unary movements. -/
+theorem rowIndependent_sound {t : Term} {b : Build} (h : rowIndependent t)
+    (lit : ∀ j, (labelOf t j).extent = .lit 1 → b.extent j = 1)
+    {n : Nat} (hn : n < t.nodes.size) {e : Arc} (he : e ∈ arcs t (node t n))
+    {x y u v : Coord} (hu : Inside b (node t e.arg).labels u) (hv : Inside b (node t e.arg).labels v)
+    (ix : Inside b (node t n).labels x) (iy : Inside b (node t n).labels y)
+    (hx : ∀ l ∈ (node t e.arg).labels, Realized b l x (e.action l) ∧ (e.action l).Read b l x u)
+    (hy : ∀ l ∈ (node t e.arg).labels, Realized b l y (e.action l) ∧ (e.action l).Read b l y v)
+    (same : ∀ j ∈ (node t n).labels, ((labelOf t j).sort == .feature) = true → x j = y j) :
+    ∀ l ∈ (node t e.arg).labels, ((labelOf t l).sort == .feature) = true → u l = v l := by
+  intro l hl hp
+  have nodeOK := List.all_eq_true.mp h n (List.mem_range.mpr hn)
+  have arcOK := List.all_eq_true.mp nodeOK e he
+  have digit := List.all_eq_true.mp arcOK l hl
+  simp only [hp, ite_true] at digit
+  exact featureOnly_sound lit hp hu hv ix iy same digit (hx l hl) (hy l hl)
+
+/-- The reported partition has exactly the executed digit equation, in
+    the reported direction. The kernel checks the corresponding volume. -/
+theorem partitionOf_sound {t : Term} {b : Build} {ds es : Dims} {p : Partition}
+    (h : partitionOf t ds es = some p) (vol : Volumes t b) {x y : Coord}
+    (r : Step t b t.root y 0 x) :
+    b.extent p.joint = b.extent p.major * b.extent p.minor ∧
+    (if p.split then x p.joint = y p.major * b.extent p.minor + y p.minor
+     else y p.joint = x p.major * b.extent p.minor + x p.minor) := by
+  have frame : partitionFrame t p := by
+    unfold partitionOf at h
+    split at h <;> try contradiction
+    split at h <;> simp only [bind, Option.bind_eq_some_iff, guard, Option.pure_def] at h
+    all_goals
+      obtain ⟨q, first, _, hq, _, _, _, _, eq⟩ := h
+      obtain rfl := Option.some.inj eq
+      split at hq
+      · exact (Bool.and_eq_true_iff.mp (by assumption : partitionFrame t q && rowView t true)).1
+      · cases hq
+  unfold partitionFrame at frame
+  cases hs : p.split <;> simp only [hs, Bool.false_eq_true, ↓reduceIte] at frame
+  all_goals
+    split at frame <;> try contradiction
+    rename_i src dst axes left right hin hout
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at frame
+    obtain ⟨⟨⟨⟨⟨⟨ha,hl⟩,hr⟩,_⟩,si⟩,_⟩,_⟩ := frame
+    subst axes left right
+    have he := vol _ _ _ _ _ hout
+    simp [Step, hin, hout, arcs] at r
+    simp at si he ⊢
+  · refine ⟨he.symm, ?_⟩
+    symm
+    simpa [Action.Read, flatIndex] using r p.major si.1
+  · exact ⟨he, by simpa [Action.Read, flatIndex] using r p.joint si⟩
+
+/-- Cell counts are exact for a fixed major; for a growing major the
+    declared build divisor must keep dividing it (SCALED_REGROUP_DIVISIBLE). -/
+theorem partitionCells_sound (t : Term) (b : Build) (built : Array Nat) (p : Partition)
+    (fixed : (labelOf t p.major).scale = 1 → b.extent p.major = (labelOf t p.major).base)
+    (scaled : (partitionCells t built p).2 → built.getD p.major 0 ∣ b.extent p.major) :
+    (partitionCells t built p).1 ∣ b.extent p.major ∧
+      ((partitionCells t built p).2 = false → (partitionCells t built p).1 = b.extent p.major) := by
+  by_cases h : (labelOf t p.major).scale = 1
+  · simp [partitionCells, h, fixed h]
+  · simp [partitionCells, h] at scaled ⊢
+    exact scaled
+
+/-- Once projected onto a single axis, there is no hidden varying
+    non-batch, non-feature coordinate. Each omitted unit axis is zero. -/
+theorem singleGrid_sound {t : Term} {ls : List Nat} (h : singleGrid t ls)
+    (b : Build) (lit : ∀ j, (labelOf t j).extent = .lit 1 → b.extent j = 1)
+    {x y : Coord} (hx : Inside b ls x) (hy : Inside b ls y) :
+    let varies := fun l => l ∈ ls ∧ ((labelOf t l).sort != .batch) = true ∧
+      ((labelOf t l).sort != .feature) = true ∧ x l ≠ y l
+    ∀ i j, varies i → varies j → i = j := by
+  intro varies
+  let digits := (rowAxes t ls).filter fun l => (labelOf t l).sort != .batch
+  have bound : digits.length ≤ 1 := of_decide_eq_true h
+  have mem (l) (hl : varies l) : l ∈ digits := by
+    obtain ⟨hl, hb, hf, ne⟩ := hl
+    have hu : unitPosition t l = false := by
+      cases hh : unitPosition t l
+      · rfl
+      simp only [unitPosition, Bool.and_eq_true, beq_iff_eq] at hh
+      have size := lit l hh.2
+      have lx := hx l hl
+      have ly := hy l hl
+      omega
+    exact List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨hl, by simp [hf, hu]⟩, hb⟩
+  intro i j hi hj
+  have mi := mem i hi
+  have mj := mem j hj
+  cases hd : digits with
+  | nil => simp [hd] at mi
+  | cons a rest =>
+    simp [hd] at bound
+    simp [hd, bound] at mi mj
+    exact mi.trans mj.symm
+
 end TensorEngine.Core.Term

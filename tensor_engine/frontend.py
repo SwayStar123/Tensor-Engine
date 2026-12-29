@@ -5153,11 +5153,19 @@ class _Builder:
 
     def extent_entry(self, name: str, k: int) -> tuple:
         """Graph input ``name``'s axis ``k`` as a layout entry naming its recorded extent: the first input axis
-        recording the same power law (`Graph.counts.position_extents`), so inputs of one extent share their layouts."""
-        recorded = self.g.counts.position_extents[(name, k)]
+        recording the same power law. Repeated occurrences on the same input are distinct runtime axes."""
         extents = self.g.counts.position_extents
-        same = (key for key, extent in extents.items() if extent == recorded and extent[1] is not None)
-        return ("input", *next(same, (name, k)))
+        recorded = extents[(name, k)]
+        matches = {}
+        for (source, axis), extent in extents.items():
+            if extent == recorded and extent[1] is not None:
+                matches.setdefault(source, []).append(axis)
+        if name in matches:
+            index = matches[name].index(k)
+            for source, axes in matches.items():
+                if index < len(axes):
+                    return ("input", source, axes[index])
+        return ("input", name, k)
 
     def input_layout(self, t: Tensor, axes) -> tuple:
         """Graph input ``t``'s layout from its traced axes, each position axis at its recorded extent; a per-sample
@@ -6695,6 +6703,8 @@ class _Builder:
             # its merged channels are (group, member channel): each member reads its own group's channels
             members = self.g.reshape(x.tensor, (groups, inp), n.name + "_split_groups")
             members.producer.attrs["physical_identity"] = True
+            members.placement = ("batch", ("mul", groups, inp),
+                                 *(("position", members.name, k) for k in range(rank)))
             grouped = self.g.grouped_conv(members, groups, out_per_group, inp, kernel, self.use_name(name, n.name),
                                           zero_init=self.is_zero(name), uses=self.factor(*counts),
                                           base_uses=counts[0], param_name=name)

@@ -25,6 +25,7 @@
    `reads.regroup` takes the same term, slot, physical seed bit and cut bit, returning the pulled seed bit.
    `reads.private` takes the feed DAG (use count, parent list) and returns one exclusivity bit per vertex.
    `reads.frame` joins all direct readers: vertex, count, then (target, frame, copy, axis, lo, hi).
+   `reads.coordinates` takes the term and one built gcd per label; returns row, feature and partition facts.
    `reads.rows` checks that positions cannot be packed into the features of a row.
    `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in `showReading`'s order:
@@ -406,6 +407,23 @@ def termDims : Parser (Term × List Dims × Dims) := do
   unless wellFormed t xs y do throw "malformed term DAG"
   pure (t, xs, y)
 
+def showCoordinates (t : Term) (x y : Dims) (built : Array Nat) : String :=
+  let shared := sharedAxes x y
+  let localAxes := shared.filter (keptAxis t y)
+  let same := rowView t true
+  let view := rowView t false
+  let stable := rowIndependent t
+  let allEntries := regroups t 0 t.nodes.size t.root
+  let single := singleGrid t (Term.node t t.root).labels
+  let part := match partitionOf t x y with
+    | some p =>
+      let (cells, scaled) := partitionCells t built p
+      if cells == 0 then "_" else " ".intercalate
+        [toString p.joint, toString p.major, toString p.minor, toString cells, showBit p.split, showBit scaled]
+    | none => "_"
+  " ".intercalate [showBit same, showBit view, showBit stable, showBit allEntries, showBit single,
+    showBit (shared.all (keptAxis t y)), showList Prod.fst localAxes, part]
+
 def op : Parser String := do
   match ← token with
   | "reads.flow" =>
@@ -446,6 +464,10 @@ def op : Parser String := do
       let F ← nat
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
+  | "reads.coordinates" =>
+      let (t, xs, y) ← termDims
+      let [x] := xs | throw "expected one source"
+      return showCoordinates t x y (← repeatP nat t.labels.size).toArray
   | "reads.private" =>
       let g ← repeatP (do
         let uses ← nat

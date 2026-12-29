@@ -490,7 +490,12 @@ def frame_matches(tensor, labels):
     def frame(ls):
         return tuple((lab.sort, tuple(d.dim for d in lab.packed or (lab,))) for lab in ls)
 
-    for placement in (tensor.physical_layout, term.placement(tensor)):
+    layouts = tensor.physical_layout, term.placement(tensor)
+    if layouts == (None, None):
+        end = len(labels) - len(tensor.dims)
+        return (end >= 0 and not any(l.sort in (term.FEATURE, term.STORAGE) for l in labels[:end])
+                and frame(labels[end:]) == frame(term.features(tensor.dims)))
+    for placement in layouts:
         if placement is None:
             continue
         try:
@@ -500,6 +505,55 @@ def frame_matches(tensor, labels):
         if frame(labels) != frame(expected):
             return False
     return True
+
+
+@dataclass(frozen=True)
+class Coordinates:
+    same_rows: bool = False
+    view: bool = False
+    independent: bool = False
+    bijective: bool = False
+    single: bool = False
+    passes: bool = False
+    kept: frozenset = frozenset()
+    regroups: tuple = ()
+    selection: Map | None = None
+
+
+@dependent
+def coordinates(op, definition):
+    """Read the actual movement term, with packed axes expanded on the wire."""
+    from ..index_maps import Regroup
+
+    if not core.available() or definition is None or not definition.coordinates_recorded:
+        return Coordinates()
+    if any(l.sort == term.STORAGE for t in term.walk(definition.out) for l in t.labels):
+        return Coordinates()
+    x, = op.inputs
+    leaf, = _inputs(definition).values()
+    if not frame_matches(x, leaf.labels) or not frame_matches(op.output, definition.out.labels):
+        return Coordinates()
+    wire, labels = _wire(op, definition, "reads.coordinates", None, False)
+    built = " ".join(str(l.dim.built_gcd or 0) if l.dim else "0" for l in labels)
+    tokens = iter(ask(f"{wire} {built}").split())
+    flags = [next(tokens) == "1" for _ in range(6)]
+    dims = {core._name(d.name): d for d in x.dims}
+    kept = frozenset(dims[next(tokens)] for _ in range(int(next(tokens))))
+    joint = next(tokens)
+    groups = ()
+    if joint != "_":
+        group = [labels[int(k)].dim for k in (joint, next(tokens), next(tokens))]
+        groups = (Regroup(*group, int(next(tokens)), next(tokens) == "1", next(tokens) == "1"),)
+    selection = None
+    if any(isinstance(t, term.Move) and isinstance(t.ix, (term.Gat, term.Bc))
+           and t.ix.axis.sort != term.FEATURE for t in term.walk(definition.out)):
+        # reads.term projects the first position after batch. A composite
+        # batch (e.g. a batch concatenation) is not that position.
+        if leaf.labels[:1] == (term.B,):
+            selection, = reads(op, definition).index_map.inputs
+        else:
+            selection = Map("top", "top", unsure=True)
+    return Coordinates(*flags, kept, groups, selection)
 
 
 def movement_wire(op, definition, query):

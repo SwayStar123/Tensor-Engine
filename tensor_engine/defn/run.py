@@ -30,19 +30,45 @@ class _Value:
         return "".join(names[lab][:n] for lab, n in self.axes)
 
 
+def executed_extent(expr, ctx, *, layout=False):
+    """The same count environment for constructing and checking a physical shape."""
+    from ..exponents import is_mono
+
+    def scale_only(value):
+        if isinstance(value, tuple):
+            return value[0] != "input" and any(scale_only(x) for x in value[1:])
+        return is_mono(value) or value == "batch" and getattr(ctx, "batch", None) is None
+
+    def leaf(value):
+        if isinstance(value, Dim):
+            return ctx.size(value)
+        if isinstance(value, tuple) and callable(getattr(ctx, "runtime_size", None)):
+            return ctx.runtime_size(*value[1:])
+        if (value is None or value == "batch") and callable(getattr(ctx, "position_count", None)):
+            return ctx.position_count(value)
+        raise UnboundLayout(f"cannot bind runtime extents for {value!r}")
+
+    # A growth law is not a size. It cannot construct a physical radix.
+    return None if layout and scale_only(expr) else count_value(expr, leaf)
+
+
 def grid_matches(t, value, ctx, sizes):
-    """Match individual storage axes, not just volume. A logical singleton
-    position may be absent from the storage placement (e.g. BF)."""
-    from ..graph import exact_count
+    """Bind each storage digit. A placement gives roles but not spatial
+    extents. Without either record only the canonical trailing block is known."""
+    from ..exponents import is_mono
     from ..physical_layout import factors, holds_features
 
     layout = t.physical_layout
     if layout is None:
-        return True
+        layout = t.placement
+    if layout is None:
+        if value.ndim < len(t.dims):
+            return False
+        layout = (None,) * (value.ndim - len(t.dims)) + t.dims
+    elif (len(layout) == value.ndim + 1 and len(layout) >= 2
+          and (layout[1] == 1 or is_mono(layout[1])) and t.placement == layout[:1] + layout[2:]):
+        layout = t.placement
     if len(layout) != value.ndim:
-        from .term import placement
-        layout = placement(t)
-    if layout is None or len(layout) != value.ndim:
         return False
     for axis, n in zip(layout, value.shape):
         if holds_features(axis):
@@ -53,8 +79,10 @@ def grid_matches(t, value, ctx, sizes):
         elif axis == "batch":
             if n == 0 or sizes.setdefault(axis, n) != n:
                 return False
-        elif (size := exact_count(axis)) is not None and size != n:
-            return False
+        elif isinstance(axis, int) or isinstance(axis, tuple) and axis[0] != "position":
+            extent = executed_extent(axis, ctx, layout=True)
+            if extent is not None and extent != n:
+                return False
     return True
 
 
