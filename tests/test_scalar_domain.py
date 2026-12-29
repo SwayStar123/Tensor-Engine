@@ -403,7 +403,8 @@ def test_double_transpose_matches_a_direct_read_through_the_average(monkeypatch)
     assert solve.resolve_assumptions(g, Assumptions(depth_tied=())).init_coherent == ()
 
 
-def test_rebroadcast_mask_times_zero_cannot_remove_an_average_premise():
+@pytest.mark.parametrize("outer", [None, "abs", "relu"])
+def test_rebroadcast_mask_times_zero_cannot_remove_an_average_premise(outer):
     """The staged and joint broadcasts agree on coordinates but 0 * -inf is not a real factor."""
     from tensor_engine import Assumptions, solve
     from tensor_engine.exponents import ONE
@@ -419,7 +420,7 @@ def test_rebroadcast_mask_times_zero_cannot_remove_an_average_premise():
     stages = g.mul(z, g.mul(x, y, "xy"), "stages")
     joint = g.mul(g.mul(x, z, "xz"), y, "joint")
     result = g.mul(stages, joint, "result")
-    scores = g.stop_gradient(result, "stop")
+    scores = g.stop_gradient(result if outer is None else g.act(result, outer), "stop")
     values = {s: torch.ones(1, 2, 2, 1, 1, 2), y: torch.zeros(1, 2, 2, 1, 3, 2), z: torch.ones(1, 2, 2, 4, 3, 2)}
     for op in g.ops:
         values[op.output] = of(op).run(op, [values[t] for t in op.inputs], None, None)
@@ -433,3 +434,32 @@ def test_rebroadcast_mask_times_zero_cannot_remove_an_average_premise():
     second = g.route(o, copies, d, d, "second", normalize=False)
     g.loss(second)
     assert solve.resolve_assumptions(g, Assumptions(depth_tied=())).init_coherent == ((second, (AVERAGED,)),)
+
+def test_a_real_product_floor_does_not_certify_an_overflowing_dtype():
+    """The real identity x²y²z² >= 0 says nothing about an overflow followed by multiplication by zero."""
+    from tensor_engine.assumptions import ZERO_PRODUCTS
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x, y, z = (g.input(k, d, encoding="dense") for k in "xyz")
+    a, b, c = g.mul(x, y), g.mul(y, z), g.mul(z, x)
+    product = g.mul(g.mul(a, b), c)
+    values = {t: torch.full((2, 2, 2), v, dtype=torch.float32) for t, v in zip((x, y, z), (1e20, 1e20, 0.))}
+    for op in g.ops:
+        values[op.output] = of(op).run(op, [values[t] for t in op.inputs], None, None)
+    assert torch.isnan(values[product]).all()
+    assert entry_floor(product, "float32") is None
+    assert entry_floor(product) == "nonnegative"
+    assert ZERO_PRODUCTS in of(product.producer).stated(product.producer)
+
+
+def test_product_sign_and_capture_are_unavailable_without_the_core(monkeypatch):
+    from tensor_engine.capture import Law, input_laws
+    from tensor_engine.exponents import ONE
+
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    square = g.mul(x, x, "square")
+    monkeypatch.setattr(core, "_LIB", None)
+    assert entry_floor(square) is None
+    assert input_laws(g, {k: ONE for k in g.tensors})["square"] is Law.UNKNOWN

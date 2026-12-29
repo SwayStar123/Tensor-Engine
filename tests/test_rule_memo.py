@@ -957,7 +957,7 @@ def test_late_stream_product_keeps_the_executed_average_coherent():
 
 def test_a_floor_sweep_reuses_each_odd_product_prefix(monkeypatch):
     """x*(x*x)^n can be negative. Checking its sign must not re-expand all earlier products at every step."""
-    from tensor_engine.defn import memo, scalar
+    from tensor_engine.defn import scalar
     from tensor_engine.primitives.base import entry_floor
 
     g = Graph()
@@ -974,16 +974,15 @@ def test_a_floor_sweep_reuses_each_odd_product_prefix(monkeypatch):
         return merge(ports, known)
 
     monkeypatch.setattr(scalar, "_merge", counted)
-    with memo.scope():
-        assert entry_floor(p) is None
-        assert p.producer.inputs in visits and len(visits) == len(set(visits))
-        p.producer.inputs = x, p.producer.inputs[0]
-        assert entry_floor(p) == "nonnegative"
+    assert entry_floor(p) is None
+    assert p.producer.inputs in visits and len(visits) == len(set(visits))
+    p.producer.inputs = x, p.producer.inputs[0]
+    assert entry_floor(p) == "nonnegative"
 
 
 def test_a_floor_sweep_reuses_a_shared_multileaf_product(monkeypatch):
     """Every arm has an odd factor, but they share one checked product rather than one expansion per arm."""
-    from tensor_engine.defn import memo, scalar
+    from tensor_engine.defn import scalar
     from tensor_engine.primitives.base import entry_floor
 
     g = Graph()
@@ -1004,7 +1003,6 @@ def test_a_floor_sweep_reuses_a_shared_multileaf_product(monkeypatch):
         return merge(ports, known)
 
     monkeypatch.setattr(scalar, "_merge", counted)
-    with memo.scope():
-        assert entry_floor(total) is None
-        assert p.producer.inputs in visits and len(visits) == len(set(visits))
-        assert entry_floor(g.mul(p, p, "square")) == "nonnegative"
+    assert entry_floor(total) is None
+    assert p.producer.inputs in visits and len(visits) == len(set(visits))
+    assert entry_floor(g.mul(p, p, "square")) == "nonnegative"
