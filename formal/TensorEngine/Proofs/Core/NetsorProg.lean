@@ -353,9 +353,12 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ (∃ x, lossLaw c = .ok x) ∧
       (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ Packing.fault c = none ∧ ∃ D f bw, widthAxis c = some D ∧
       passes (Entries.lookup p) c D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
+      widthOnly c ((widthAxis c).getD "") = none ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc
   simp only [bind, Except.bind, pure, Except.pure, Intern.verify_eq, Intern.contains_eq] at hc
+  split at hc <;> try contradiction
+  rename_i hsize
   split at hc <;> try contradiction
   split at hc <;> try contradiction
   rename_i hnd
@@ -380,7 +383,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   split at hck
   · rename_i f bw hp
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq] at hck
-    exact ⟨f, bw, hD, hp, hck.1, hck.2⟩
+    exact ⟨f, bw, hD, hp, hck.1, Option.eq_none_iff_forall_ne_some.mpr hsize, hck.2⟩
   · simp at hck
 
 theorem compile_wf {c : Cert} {p : Prog} (hc : compile c = .ok p) : p.Wf :=

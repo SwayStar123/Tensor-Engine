@@ -1318,7 +1318,7 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (Strin
 
 /-- **The term compiler is sound**: what it accepts meets `CompileSound`. -/
 theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
-  obtain ⟨hwf, hnd, hsh, -, -, -, -, D, f, BW, hD, hp, hr, hk⟩ := compile_spec hc
+  obtain ⟨hwf, hnd, hsh, -, -, -, -, D, f, BW, hD, hp, hr, -, hk⟩ := compile_spec hc
   obtain ⟨hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
   rw [hro] at hk
   simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk
@@ -1453,7 +1453,7 @@ structure Declared {c : Cert} {g : GOp} {t : Valued} {E : Env ℝ} (A : Layout c
       (Packing.total c).symbol = (if lab.base == 0 then some d else none) ∧
       dim d = lab.base.max 1 ∧ A.actual.ext l = dim d * m ∧ 0 < A.actual.ext l
   digit : ∀ l < t.term.labels.size,
-    (roles c g ((widthAxis c).getD "") t).getD l none = some .fixed → axAt c g t l = some .unit →
+    roles c g ((widthAxis c).getD "") t l = some .fixed → axAt c g t l = some .unit →
     let lab := Term.labelOf t.term l
     0 < lab.base ∧ A.actual.ext l = lab.base ∧ ∀ d, lab.extent = .dim d → dim d = lab.base
   count : ∀ j < t.term.nodes.size, ∀ w, oneOf (axAt c g t) .width (t.labelsOf j) = some w →
@@ -1641,5 +1641,72 @@ theorem compile_layout {c : Cert} {p : Prog} (hc : compile c = .ok p) (μ : Mode
   obtain ⟨a, ha, he⟩ := compile_edge μ y W L hc hn hs hr ht hg hj hi hk hw i
   exact ⟨a, ha, ((hL g t hg ht).input j hj k ls _ hi hk i).trans ((hL src a hs ha).output i).symm, he⟩
 
+
+/-- Even before the whole-program check, a unit role requires a known, fixed size. -/
+theorem axOf_unit {c : Cert} {g : GOp} {D : String} {t : Valued} {l : Nat}
+    (h : axOf c g D t l = some .unit) :
+    ∃ e, (labelSizes g).getD l none = some e ∧ Structure.rate c.weights e = 0 := by
+  apply Option.map_eq_some_iff.mp
+  by_contra hn
+  let raw := roles c g D t
+  have hr : raw l ≠ some .unit ∧ raw l ≠ some .fixed := by
+    dsimp only [raw, roles]
+    split <;> (try split_ifs) <;> simp_all
+    obtain ⟨⟨e, he, hr⟩, _⟩ := ‹(∃ _, _ ∧ _) ∧ _›
+    exact hn e he hr
+  change (axes t raw).read l = some .unit at h
+  simp only [axes, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_range] at h
+  split at h
+  · simp [packedAxis, hr.2] at h
+    split at h <;> simp_all
+  · contradiction
+
+/-- The same label roles as `envOf`: only width grows, at rate one. Constancy of a size
+    does not identify its base extent with one. The term semantics selects one example and position. -/
+def FixedSizes (c : Cert) : Prop :=
+  (∀ b ∈ c.streams, ∃ e, (rawMono b.loop).toOption = some e ∧ Structure.rate c.weights e = 0) ∧
+  (∃ counts, c.counts = some counts ∧ ∀ s ∈ counts, ∃ e, s.2 = some e ∧ Structure.rate c.weights e = 0) ∧
+  ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧
+    (∀ l < t.term.labels.size, ∃ e, (labelSizes g).getD l none = some e ∧
+      Structure.rate c.weights e = if axAt c g t l = some .width then 1 else 0) ∧
+    ∃ op, Protocol.opInfo g.fields = .ok op ∧ ∀ s ∈ replayCounts op, along c s.2 = some 0
+
+private theorem sizeFault_none {name : String} {r : Option Rat} {q : Rat} :
+    sizeFault name r q = none ↔ r = some q := by
+  cases r <;> simp [sizeFault]
+
+/-- Independent of the compiler's other restrictions, in particular its exclusion of streams. -/
+theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthAxis c).getD "") = none) : FixedSizes c := by
+  simp only [widthOnly, Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
+    List.findSome?_eq_none_iff, sizeFault_none, Option.map_eq_some_iff] at h
+  obtain ⟨loops, counts, ops⟩ := h
+  refine ⟨loops, ?_, ?_⟩
+  · split at counts
+    · contradiction
+    · rename_i xs hx
+      exact ⟨xs, hx, by simpa only [List.findSome?_eq_none_iff, sizeFault_none, Option.map_eq_some_iff] using counts⟩
+  · intro g hg
+    have hg' := ops g hg
+    unfold opSizeFault at hg'
+    split at hg'
+    · contradiction
+    · rename_i t ht
+      simp only [Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
+        List.findSome?_eq_none_iff, List.mem_range, sizeFault_none, Option.map_eq_some_iff, beq_iff_eq] at hg'
+      refine ⟨t, ht, hg'.1, ?_⟩
+      have hcounts := hg'.2
+      split at hcounts
+      · contradiction
+      · rename_i op hop
+        exact ⟨op, hop, by simpa only [List.findSome?_eq_none_iff, sizeFault_none] using hcounts⟩
+
+/-- The checked forward and backward pass equations hold with all non-width sizes fixed on the solve ray. -/
+theorem compile_width {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p ∧ FixedSizes c := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
+  exact ⟨compile_sound hc, widthOnly_sound h⟩
+
+#print axioms axOf_unit
+#print axioms widthOnly_sound
+#print axioms compile_width
 
 end TensorEngine.Core.Netsor
