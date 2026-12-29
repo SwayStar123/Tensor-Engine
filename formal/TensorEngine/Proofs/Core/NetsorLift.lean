@@ -270,6 +270,21 @@ theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ
   names.all (fun t => tied (op t) && eligible (op t)) &&
     !tied (op "absent") && !p.chainTable[2*n-1]?.getD false
 
+-- Different Gaussian roots sharing every earlier prefix are checked together.
+-- The two last addends overlap without being the same subtree.
+#guard
+  let n := 128
+  let xs := (List.range n).foldl (fun (t : Expr × List Instr) i =>
+    let x := if i = 0 then Expr.g 0 else .add t.1 (.g i)
+    let d := if i = 0 then Expr.mul (.c 0) .seed else .g (n+i-1)
+    (x, ⟨n-1-i, true, 0, .vjp .relu d x, false⟩ :: t.2)) (.seed, [])
+  let p : Prog :=
+    { params := ["s"], vecs := ["v"], forward := n
+      instrs := (List.range n).map (fun i => ⟨i,false,0,.mul (.c 0) (.v 0),false⟩) ++ xs.2.reverse }
+  let table := p.cotTable
+  (List.range n).all (fun i => table[n+i]?.getD false) &&
+    !(Expr.add (.add (.g 0) (.g 1)) (.add (.g 2) (.g 0))).gauss 0 0 n
+
 -- The feedback can also enter the readout directly, with no later square matrix.
 #guard
   let x := Expr.mul (.c 0) (.v 0)

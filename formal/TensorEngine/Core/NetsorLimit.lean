@@ -272,29 +272,26 @@ theorem check_eq (np nv fw : Nat) (a : Array Bool) (i : Instr) :
   rcases i with ⟨_,_,_,e,_⟩
   cases e <;> rfl
 
-/-- Cache the Gaussian verdict on the argument, not on the VJP or its cotangent.
-    The coordinate bounds are fixed across all instructions in this scan. -/
-def loop (np nv fw : Nat) (items : List Instr) (a : Array Bool) (m : Dag.Cache (Expr.gauss np nv fw)) :
-    {v // v = items.foldl (scanStep false (cotStep np nv fw)) a} :=
-  haveI : Subsingleton {v // v = items.foldl (scanStep false (cotStep np nv fw)) a} :=
-    ⟨fun x y => Subtype.ext (x.property.trans y.property.symm)⟩
-  match items with
-  | [] => ⟨a, rfl⟩
-  | i :: is =>
-    let x := argument i.input
-    Dag.memo x m (fun ans t =>
-      let next := loop np nv fw is (a.push (check np fw a i ans.val)) t
-      ⟨next.val, by simp only [next.property, ans.property, x, check_eq, List.foldl_cons]⟩)
-      fun save => save ⟨x.gauss np nv fw, rfl⟩ m
+/-- Batch every gate under the common coordinate bounds. The index covers
+    every subexpression of each sum, including prefixes shared across gates. -/
+def stages (np nv fw : Nat) (xs : List Instr) : Array Bool :=
+  let verdicts := Expr.batch none (Expr.keyStep np nv fw) (fun i : Instr => argument i.input)
+    (fun i s => (i, s.isSome)) xs
+  verdicts.foldl (fun a z => a.push (check np fw a z.1 z.2)) #[]
+
+theorem stages_eq (np nv fw : Nat) (xs : List Instr) :
+    stages np nv fw xs = xs.foldl (scanStep false (cotStep np nv fw)) #[] := by
+  have h (e : Expr) : (e.fold none (Expr.keyStep np nv fw)).isSome = e.gauss np nv fw := by
+    rw [Expr.gauss_eq_indexed]; rfl
+  simp only [stages, Expr.batch_eq_map, List.foldl_map, h, check_eq]
 
 end CotScan
 
-def Prog.cotIndexed (p : Prog) :=
-  (CotScan.loop p.params.length p.vecs.length p.forward p.instrs #[] {}).val
+def Prog.cotIndexed (p : Prog) := CotScan.stages p.params.length p.vecs.length p.forward p.instrs
 
 @[csimp] theorem Prog.cotTable_eq_indexed : Prog.cotTable = Prog.cotIndexed := by
   funext p
-  exact (CotScan.loop p.params.length p.vecs.length p.forward p.instrs #[] {}).property.symm
+  exact (CotScan.stages_eq _ _ _ _).symm
 
 /-- A backward input's VJPs are relus at one forward atom (`Expr.homog`): each derivative is 0-homogeneous. -/
 def Expr.cotHom (fw : Nat) : Expr → Bool
