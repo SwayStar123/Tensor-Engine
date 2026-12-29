@@ -60,11 +60,6 @@ def projection(x, rows, cols, epsilon):
 
 
 @fact
-def _regularizer(out):
-    return next((t for t in term.walk(out) if isinstance(t, term.Const) and isinstance(t.value, Regularizer)), None)
-
-
-@fact
 def _wire(out, eps):
     """Postorder, references relative to the user. Encode even an unused max eligibility mask."""
     rows, cols = out.labels[-2:]
@@ -103,26 +98,27 @@ class Projection:
 
 
 def read(primitive, op, copies=frozenset()):
-    if (d := term_for(primitive, op)) is None or (leaf := _regularizer(d.out)) is None:
-        return None
-    key = leaf.value.key
-    eps = real_literal(op.attrs.get(key) if isinstance(key, str) else None, f"{op.output.name}.{key}")
-    return checked(op, d.out, leaf, eps, copies, core.available())
+    d = term_for(primitive, op)
+    return checked(op, d.out, copies, core.available()) if d is not None else None
 
 
 @dependent
-def checked(op, out, eps_node, eps, copies, native):
+def checked(op, out, copies, native):
+    eps_node = next((t for t in term.walk(out) if isinstance(t, term.Const) and isinstance(t.value, Regularizer)), None)
+    if eps_node is None:
+        return None
     if not native:
         raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot verify alternating normalisation")
     binding = eps_node.value
     pair = out.labels[-2:]
     if (binding.op is not op or eps_node.labels or eps_node.like is not None or op.param is not None
             or len(op.inputs) != 1 or any(x.dims != op.output.dims for x in op.inputs) or len(set(pair)) != 2
-            or type(binding.iters) is not int or binding.iters < 1
+            or type(binding.iters) is not int or binding.iters < 1 or not isinstance(binding.key, str)
             or any(a.sort != term.FEATURE or a.packed or a.dim is None for a in pair)
             or len({a.dim.size for a in pair}) != 1):
         raise DerivationError(f"{op.output.name}: malformed alternating regularizer")
     rows, cols = pair
+    eps = real_literal(op.attrs.get(binding.key), f"{op.output.name}.{binding.key}")
     try:
         axes = feature_labels(op.output, out.labels)
         row, col = axes.index(rows), axes.index(cols)

@@ -141,6 +141,7 @@ def test_sinkhorn_requires_bounded_logits():
 @pytest.mark.parametrize("eps", [0., np.float32(0)])
 def test_exact_columns_annihilate_the_ordinary_mixing_gradient(eps):
     """Mixing x with itself gives x times a unit column sum, independent of W."""
+    from tensor_engine.defn import memo
     g = Graph()
     v, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=3)
     x = g.linear(g.input("tokens", v), d, "embed")
@@ -151,6 +152,12 @@ def test_exact_columns_annihilate_the_ordinary_mixing_gradient(eps):
     assert r.grad.get("W") is None
     assert any("parameter W's gradient is identically zero at the copies' symmetric point" in str(i) for i in r.issues)
     assert of(b.producer).fixed_sums(b.producer) == copies.exact_axes(g)["mixed"] == {0}
+    with memo.scope():
+        leaf = np.array(0.)
+        b.producer.attrs["eps"] = leaf
+        assert copies.exact_axes(g)["mixed"] == {0}
+        leaf[()] = 1.
+        assert b.producer.attrs["eps"] == 0. and copies.exact_axes(g)["mixed"] == {0}
 
 
 @pytest.mark.parametrize("eps", [float("nan"), float("inf"), None, "bad", -0.5])
@@ -195,15 +202,31 @@ def test_regularizer_preserves_the_represented_value_across_spellings():
         nested[()] = zero
         op.attrs["eps"] = nested
         assert of(op).fixed_sums(op) == {0}
-        zero[()] = 1.
-        assert not of(op).fixed_sums(op)
         zero[()] = np.nan
+        assert op.attrs["eps"] == 0. and of(op).fixed_sums(op) == {0}
+        op.attrs["eps"] = nested
         with pytest.raises(DerivationError, match="B.*eps"):
             rules.forward(op, [ONE], None, _Ctx(Assumptions()))
         for eps, exact in [(np.int32(0), 0), (np.array(0.5), Fraction(1, 2)), (Fraction(1, 3), Fraction(1, 3))]:
             op.attrs["eps"] = eps
             p = alternating.read(of(op), op)
             assert p.eps == exact and p.fixed == (exact == 0)
+
+
+def test_a_cached_fold_cannot_borrow_zero_from_a_mutable_regularizer():
+    from tensor_engine.defn import fold, memo
+
+    g = conformance_graph(streams=4, eps=0.)
+    op, matrix = g.tensors["res"].producer, g.tensors["B"].producer
+    with memo.scope():
+        leaf = np.array(0.)
+        matrix.attrs["eps"] = leaf
+        assert fold.transport(op).product.defect is None
+        leaf[()] = np.nan
+        assert matrix.attrs["eps"] == 0. and fold.transport(op).product.defect is None
+        matrix.attrs["eps"] = leaf
+        with pytest.raises(DerivationError, match="B.*eps"):
+            fold.transport(op)
 
 
 def test_duplicate_affine_operand_refuses_at_the_owner():
