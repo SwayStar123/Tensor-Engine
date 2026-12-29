@@ -8,9 +8,9 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.LocalWitness",
     "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.PathWitness",
-    "TensorEngine.Proofs.DyckTracking.PopRegion",
     "TensorEngine.Proofs.DyckTracking.Reuse",
     "TensorEngine.Proofs.DyckTracking.ReuseWitness",
+    "TensorEngine.Proofs.DyckTracking.RootBounds",
     "TensorEngine.Proofs.DyckTracking.RootWitness",
     "TensorEngine.Proofs.DyckTracking.Source",
     "TensorEngine.Proofs.DyckTracking.SqrtWitness",
@@ -294,14 +294,15 @@ DYCK_REUSE_BOREL = Claim(
 DYCK_REUSE_BOREL_WITNESS = Claim(
     name="dyck_reuse_borel_witness",
     used_by="No rule reads it: a discarded read transfers a threshold response to a retained root",
-    statement="At every balanced width a threshold on a copy gives a positive retained link despite its zero tree sum.",
+    statement="A threshold on a copy yields a positive retained link with zero tree sum at every positive profile.",
     terms=(),
     lean_identity="""
 FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsage 2) ∧
   PathJet.repeatUsage.reads 2 = {1} ∧
-  ∀ w : ℕ, ∃ n : PosProfile Bool, (∀ c, n.val c = w + 1) ∧ n ∈ DyckRegion PathJet.repeatUsage 7 1 ∧
-    pivot PathJet.repeatUsage n 1 = 0 ∧ PathJet.repeatUsage.refocusSum n 2 0 = 0 ∧
-    0 < AllRoots.retainedLink PathJet.repeatUsage n 7 2 0
+  (∀ w : ℕ, (⟨fun _ => w + 1, fun _ => Nat.succ_pos w⟩ : PosProfile Bool) ∈ DyckRegion PathJet.repeatUsage 7 1) ∧
+  ∀ hd_positive_profile : PosProfile Bool, pivot PathJet.repeatUsage hd_positive_profile 1 = 0 ∧
+    PathJet.repeatUsage.refocusSum hd_positive_profile 2 0 = 0 ∧
+    0 < AllRoots.retainedLink PathJet.repeatUsage hd_positive_profile 7 2 0
 """,
 )
 

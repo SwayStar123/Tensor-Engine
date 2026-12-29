@@ -1,7 +1,6 @@
 /- Recover the unique retained Yang coefficients from a solution on all opposite uses.
    The change of coordinates only involves exact input relations, fixed across profiles. -/
-import TensorEngine.Proofs.DyckTracking.RootBounds
-import TensorEngine.Proofs.DyckTracking.Uniform
+import TensorEngine.Proofs.DyckTracking.AllRoots
 
 open MeasureTheory ProbabilityTheory Finset Real
 open scoped Matrix
@@ -250,24 +249,5 @@ lemma retained_region (h : FreeReusable U K) (R : ℝ)
   exact ((hB k hk n hn).2 t).trans (mul_le_mul_of_nonneg_right
     (single_le_sum (f := B) (fun j hj => hb j (mem_range.mp hj)) (mem_range.mpr hk))
     (sum_nonneg fun _ _ => refocus_nonneg U _ _ _))
-
-/-- Arbitrary zero pivots under reuse. Every retained Yang coefficient is controlled by the
-sum over all original roots, uniformly on the region. -/
-theorem reuse_zero_region (h : FreeReusable U K) (hl : ∀ j < K, PolyLip (gate₀ U j)) (R : ℝ) :
-    ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ), ∀ k < K,
-      Normal U n K k (retainedLink U n K k) ∧
-        ∀ t, |retainedLink U n K k t| ≤ B * ∑ r ∈ U.partners k, U.refocusSum n k r := by
-  let Λ := 1 + ∑ j ∈ range K, ∑ t ∈ range j, Fintype.card (Refocusing U j t) * max R 0
-  refine retained_region h R fun k hk => ?_
-  obtain ⟨A, p, hA, ha⟩ := tree_bounds h hl k hk
-  have hΛ : 0 ≤ Λ := by
-    unfold Λ
-    positivity
-  refine ⟨A * Λ ^ p, by positivity, fun n hn => ?_⟩
-  obtain ⟨b, hb, hbo⟩ := ha n
-  refine ⟨b, hb, fun r hr => (hbo r hr).trans ?_⟩
-  exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
-    (pow_le_pow_left₀ (zero_le_one.trans one_le_refocusMass)
-      (refocusMass_region (U := U) (K := K) (R := R) ⟨n,hn⟩ le_rfl) p) hA) (refocus_nonneg U n k r)
 
 end TensorEngine.DyckTracking.AllRoots

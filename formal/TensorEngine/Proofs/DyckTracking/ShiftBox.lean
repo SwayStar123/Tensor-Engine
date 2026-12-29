@@ -2,7 +2,6 @@
    Separate a box to represent it without inverting that matrix. -/
 import Mathlib.Analysis.LocallyConvex.Separation
 import TensorEngine.Proofs.AdamSde.Shift
-import TensorEngine.Proofs.Programs.GaussianGrowth
 import TensorEngine.Proofs.Programs.Measurable.Moments
 import TensorEngine.Proofs.Programs.Training.Law
 

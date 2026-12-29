@@ -161,11 +161,6 @@ lemma sum_abs_hatCoef_le_live (h : FreeReusable U K) (hk : k < K) {Λ D : ℝ} (
   rw [sum_abs_hatCoef]
   linarith [pow_le_pow_right₀ hB hcard]
 
-lemma sum_abs_hatCoef_le (h : FreeReusable U K) (hk : k < K) {Λ D : ℝ} (hΛ : 0 ≤ Λ) (hD : 0 ≤ D)
-    (hΓ : ∀ t ≤ k, popGram (moving U n).σ (frz U n) (lawAt U n k) t t ≤ Λ)
-    (hDp : ∀ j < k, 1 ≤ D * √(pivot U n j)) : ∑ a, |hatCoef U n k a| ≤ (1 + D * (1 + Λ)) ^ k :=
-  sum_abs_hatCoef_le_live h hk hΛ hD hΓ fun j hj _ => hDp j hj
-
 end Program
 
 end TensorEngine.DyckTracking

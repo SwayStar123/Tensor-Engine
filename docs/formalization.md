@@ -1283,11 +1283,13 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       normal equations, give the moving row almost surely and obey the all-root bound. A fixed
       reconstruction from the pivot relations and weighted elimination give compatible tables
       and both parameter bounds above. Constants may depend on the region radius.
-      `reuse_borel_floors` gives one floor for positive pivots and retained Gram blocks;
+      `reuse_borel_floors` gives one floor for positive pivots and retained Gram blocks at every
+      prefix length through K, including the block after the last instruction.
       `reuse_borel_regression` bounds same-orientation regressions from above in absolute sum.
-      `dyck_reuse_borel_witness`: a threshold on a discarded copy gives a positive retained link
-      whose own tree sum vanishes at every balanced width. No scalar feedback or lower bound
-      on individual coefficients. Empirical concentration under these zero pivots is paper-only;
+      `dyck_reuse_borel_witness`: at every positive profile, a threshold reading a discarded copy
+      gives a positive retained link whose own tree sum vanishes. All equal-width profiles lie in
+      the unit region. No scalar feedback or general lower bound on individual coefficients.
+      Empirical concentration under these zero pivots is paper-only;
       the first missing estimate is relative continuity of the response under simultaneous
       perturbations of the compatible tables and Gaussian covariance.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of

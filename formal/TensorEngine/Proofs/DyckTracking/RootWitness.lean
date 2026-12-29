@@ -1,7 +1,6 @@
 /- A dependent row with a constant gate, expressed as the difference of two nonconstant gates.
    Keeping only independent columns gives two nonzero coefficients with opposite signs. -/
-import TensorEngine.Proofs.DyckTracking.RetainedRoots
-import TensorEngine.Proofs.DyckTracking.ReuseLeast
+import TensorEngine.Proofs.DyckTracking.PopRegion
 import TensorEngine.Proofs.DyckTracking.Witness
 
 open MeasureTheory ProbabilityTheory Finset Filter Real

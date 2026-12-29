@@ -33,32 +33,47 @@ theorem reuse_borel_regression (R : ℝ) :
     exact (inv_mul_cancel₀ (sqrt_pos.mpr hδ).ne').symm.trans_le (mul_le_mul_of_nonneg_left
       (sqrt_le_sqrt ((hl ⟨n, hn⟩ j (hj.trans hk)).2 hp)) (by positivity))
 
+/-- The block after executing instruction k is already a family of inputs at
+stage k. Identify it there, without assuming regularity of instruction k + 1. -/
 private lemma retained_block [Countable ι] {Λ : ℝ} (hΛ : 1 ≤ Λ)
     (hm : ∀ i, refocusMass U K (N i) ≤ Λ) (hk : k < K) (w : Fin (2 * M)) :
     ∃ δ : ℝ, 0 < δ ∧ ∀ i, ∀ v : ℕ → ℝ,
-      δ * ∑ a ∈ U.skeleton.keep (moving U (N i)) k w, v a ^ 2 ≤
-        ∑ a ∈ U.skeleton.keep (moving U (N i)) k w, ∑ b ∈ U.skeleton.keep (moving U (N i)) k w,
-          v a * v b * gramAt U (N i) k a b := by
+      δ * ∑ a ∈ U.skeleton.keep (moving U (N i)) (k + 1) w, v a ^ 2 ≤
+        ∑ a ∈ U.skeleton.keep (moving U (N i)) (k + 1) w, ∑ b ∈ U.skeleton.keep (moving U (N i)) (k + 1) w,
+          v a * v b * gramAt U (N i) (k + 1) a b := by
   rcases isEmpty_or_nonempty ι with hι | ⟨⟨o⟩⟩
   · exact ⟨1, one_pos, fun i => isEmptyElim i⟩
-  obtain ⟨hs, ht⟩ := controlled_population h hΛ hm hk.le
+  obtain ⟨levels, ht⟩ := controlled_population h hΛ hm hk.le
   obtain ⟨a, D, ha⟩ := prepare hk.le hΛ hm ht
-  obtain ⟨A, hw⟩ := hs.envelope h hk.le
-  obtain ⟨δ, hδ, hd⟩ := ha.block h hk hw o (U.skeleton.keep (moving U (N o)) k w) w (fun j hj => by
-    obtain ⟨hlt, he, hp⟩ := (mem_keep_iff_positive h.borel (h.growth (N o)) hk).mp hj
-    exact ⟨hlt.le, he, hp⟩)
+  obtain ⟨A, hw⟩ := levels.envelope h hk.le
+  let S := (range (k + 1)).filter fun j =>
+    cls U.skeleton.mat U.skeleton.tr j = w ∧ pivot U (N o) j ≠ 0
+  have hs (j) (hj : j ∈ S) : j ≤ k ∧ cls U.skeleton.mat U.skeleton.tr j = w ∧ 0 < pivot U (N o) j := by
+    obtain ⟨hlt, he, hp⟩ := mem_filter.mp hj
+    exact ⟨Nat.lt_succ_iff.mp (mem_range.mp hlt), he, (pivot_nn _ _ _).lt_of_ne hp.symm⟩
+  have heq (i) : U.skeleton.keep (moving U (N i)) (k + 1) w = S := by
+    ext j
+    rw [Program.keep, mem_retained_iff, mem_filter, mem_range]
+    refine and_congr_right fun hj => and_congr_right fun _ => ?_
+    have he := cholAt_diag_sq (n := N i) h (show k + 1 ≤ K from hk) hj
+    unfold Ne
+    rw [← (rigid_step h (hj.trans_le hk) (N i) (N o)).2.2.1, ← he, sq_eq_zero_iff]
+    unfold cholAt cholStar
+    rw [← lawAt_eq_limLaw]
+  obtain ⟨δ, hδ, hd⟩ := ha.block h hk hw o S w hs
   refine ⟨δ, hδ, fun i v => ?_⟩
+  rw [heq i]
   have he := hd i v
-  rw [(rigid_step h hk (N o) (N i)).2.1 w, integral_sq_sum fun a _ b _ =>
-    integrable_inp_mul h hk a b] at he
-  exact he
+  rw [integral_sq_sum fun a _ b _ => integrable_inp_mul h hk a b] at he
+  refine he.trans_eq (sum_congr rfl fun a ha => sum_congr rfl fun b hb => congrArg (v a * v b * ·) ?_)
+  exact scaled_population_gram_stage h.borel (Nat.le_succ k) hk hk (hs a ha).1 (hs b hb).1
 
-/-- One floor for the positive pivots and all retained Gram blocks. Discarded
-directions need not be visible in the gates' declared read sets. -/
+/-- One floor for the positive pivots and every retained Gram block, including
+the final one after all K instructions. -/
 theorem reuse_borel_floors (R : ℝ) :
     ∃ ℓ : ℝ, 0 < ℓ ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ),
       (∀ j < K, 0 < pivot U n j → ℓ ≤ pivot U n j) ∧
-      ∀ k < K, ∀ w : Fin (2 * M), ∀ v : ℕ → ℝ,
+      ∀ k ≤ K, ∀ w : Fin (2 * M), ∀ v : ℕ → ℝ,
         ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤
           ∑ a ∈ U.skeleton.keep (moving U n) k w, ∑ b ∈ U.skeleton.keep (moving U n) k w,
             v a * v b * gramAt U n k a b := by
@@ -71,7 +86,13 @@ theorem reuse_borel_floors (R : ℝ) :
   obtain ⟨g, hg, hle⟩ := exists_pos_le_fin c hc
   refine ⟨min δ g, lt_min hδ hg, fun n hn => ⟨fun j hj hp =>
     (min_le_left _ _).trans ((hl ⟨n, hn⟩ j hj).2 hp), fun k hk w v => ?_⟩⟩
-  exact (mul_le_mul_of_nonneg_right ((min_le_right _ _).trans (hle (⟨k, hk⟩, w)))
-    (sum_nonneg fun _ _ => sq_nonneg _)).trans (hb _ ⟨n, hn⟩ v)
+  cases k with
+  | zero =>
+    have he : U.skeleton.keep (moving U n) 0 w = ∅ :=
+      eq_empty_of_forall_notMem fun j hj => Nat.not_lt_zero _ (mem_retained_iff.mp hj).1
+    simp [he]
+  | succ k =>
+    exact (mul_le_mul_of_nonneg_right ((min_le_right _ _).trans (hle (⟨k, hk⟩, w)))
+      (sum_nonneg fun _ _ => sq_nonneg _)).trans (hb _ ⟨n, hn⟩ v)
 
 end TensorEngine.DyckTracking.AllRoots

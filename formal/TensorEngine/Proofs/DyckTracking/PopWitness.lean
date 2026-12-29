@@ -83,14 +83,19 @@ lemma repeat_link (n : PosProfile Bool) (hn : Normal V n 7 2 (retainedLink V n 7
   rw [he]
   exact mul_pos (repeatUsage.edgeRatio_pos _ _) (cross_pos n)
 
-/-- At every balanced width the discarded read produces a nonzero retained
+/-- At every positive profile the discarded read produces a nonzero retained
 coefficient. The contribution at that retained root alone is zero. -/
 theorem borel_witness : FreeReusable V 7 ∧ ¬ Continuous (gate₀ V 2) ∧ repeatUsage.reads 2 = {1} ∧
-    ∀ w : ℕ, ∃ n : PosProfile Bool, (∀ c, n.val c = w + 1) ∧ n ∈ DyckRegion V 7 1 ∧
-      pivot V n 1 = 0 ∧ repeatUsage.refocusSum n 2 0 = 0 ∧ 0 < retainedLink V n 7 2 0 := by
-  obtain ⟨_, _, hb⟩ := reuse_borel_region repeat_free 1
-  refine ⟨repeat_free, repeat_discontinuous, rfl, fun w => ?_⟩
-  have hn := const_mem_dyckRegion (K := 7) V (R := (1 : ℝ)) (by simp) (w + 1) (by omega)
-  exact ⟨_, fun _ => rfl, hn, repeat_zero _, no_tree _, repeat_link _ (hb _ hn 2 (by decide)).1⟩
+    (∀ w : ℕ, (⟨fun _ => w + 1, fun _ => Nat.succ_pos w⟩ : PosProfile Bool) ∈ DyckRegion V 7 1) ∧
+    ∀ n : PosProfile Bool, pivot V n 1 = 0 ∧ repeatUsage.refocusSum n 2 0 = 0 ∧
+      0 < retainedLink V n 7 2 0 := by
+  refine ⟨repeat_free, repeat_discontinuous, rfl, fun w =>
+    const_mem_dyckRegion V le_rfl (w + 1) (Nat.succ_pos w), fun n => ?_⟩
+  have hn : n ∈ DyckRegion V 7 (refocusMass V 7 n : ℝ) := by
+    intro k hk t T
+    exact WithTop.coe_le_coe.mpr ((single_le_sum (f := fun S : Refocusing V k t => S.monomial V n)
+      (fun S _ => (S.monomial_pos V n).le) (mem_univ T)).trans (refocusSum_le_mass hk T.root.1))
+  obtain ⟨_, _, hb⟩ := reuse_borel_region repeat_free (refocusMass V 7 n)
+  exact ⟨repeat_zero n, no_tree n, repeat_link n (hb n hn 2 (by decide)).1⟩
 
 end TensorEngine.DyckTracking.AllRoots

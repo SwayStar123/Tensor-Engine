@@ -15,9 +15,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k j : ℕ}
   {U : Usage C M 0} {n m : PosProfile C}
 
-local notation "cl" => cls U.skeleton.mat U.skeleton.tr
-local notation "clip" => clippedFrozen U.skeleton (moving U n) K
-
 omit [Fintype C] [Nonempty C] in
 lemma pivot_nn (U : Usage C M 0) (n : PosProfile C) (k : ℕ) : 0 ≤ pivot U n k :=
   integral_nonneg fun _ => sq_nonneg _

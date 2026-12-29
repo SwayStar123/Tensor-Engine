@@ -3,9 +3,9 @@
 import TensorEngine.Proofs.DyckTracking.LocalWitness
 import TensorEngine.Proofs.DyckTracking.Matrices
 import TensorEngine.Proofs.DyckTracking.PathWitness
-import TensorEngine.Proofs.DyckTracking.PopRegion
 import TensorEngine.Proofs.DyckTracking.Reuse
 import TensorEngine.Proofs.DyckTracking.ReuseWitness
+import TensorEngine.Proofs.DyckTracking.RootBounds
 import TensorEngine.Proofs.DyckTracking.RootWitness
 import TensorEngine.Proofs.DyckTracking.Source
 import TensorEngine.Proofs.DyckTracking.SqrtWitness
@@ -285,13 +285,14 @@ def dyck_reuse_borel_identity : Prop :=
           ∑ r ∈ hd_usage.partners k, AllRoots.retainedLink hd_usage n K k r * xAt hd_usage n K r ξ) ∧
         ∀ t, |AllRoots.retainedLink hd_usage n K k t| ≤ B * ∑ r ∈ hd_usage.partners k, hd_usage.refocusSum n k r
 
-/-- At every balanced width a threshold on a copy gives a positive retained link despite its zero tree sum.
+/-- A threshold on a copy yields a positive retained link with zero tree sum at every positive profile.
     Used by: No rule reads it: a discarded read transfers a threshold response to a retained root. -/
 def dyck_reuse_borel_witness_identity : Prop :=
   FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsage 2) ∧
     PathJet.repeatUsage.reads 2 = {1} ∧
-    ∀ w : ℕ, ∃ n : PosProfile Bool, (∀ c, n.val c = w + 1) ∧ n ∈ DyckRegion PathJet.repeatUsage 7 1 ∧
-      pivot PathJet.repeatUsage n 1 = 0 ∧ PathJet.repeatUsage.refocusSum n 2 0 = 0 ∧
-      0 < AllRoots.retainedLink PathJet.repeatUsage n 7 2 0
+    (∀ w : ℕ, (⟨fun _ => w + 1, fun _ => Nat.succ_pos w⟩ : PosProfile Bool) ∈ DyckRegion PathJet.repeatUsage 7 1) ∧
+    ∀ hd_positive_profile : PosProfile Bool, pivot PathJet.repeatUsage hd_positive_profile 1 = 0 ∧
+      PathJet.repeatUsage.refocusSum hd_positive_profile 2 0 = 0 ∧
+      0 < AllRoots.retainedLink PathJet.repeatUsage hd_positive_profile 7 2 0
 
 end TensorEngine

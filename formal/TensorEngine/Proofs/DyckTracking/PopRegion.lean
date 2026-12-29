@@ -2,6 +2,7 @@
    normal-equation solutions on *all* opposite uses. -/
 import TensorEngine.Proofs.DyckTracking.PopDirections
 import TensorEngine.Proofs.DyckTracking.PopEnvelope
+import TensorEngine.Proofs.DyckTracking.Uniform
 
 open MeasureTheory Finset
 open scoped Matrix Classical
@@ -108,5 +109,13 @@ theorem reuse_borel_region (R : ℝ) :
   refine ⟨A, hA, fun n hn => ?_⟩
   obtain ⟨b, hb, hbo⟩ := ha ⟨n, hn⟩
   exact ⟨b, (normal_stage h le_rfl hk.le hk b).mpr hb, hbo⟩
+
+/-- The pseudo-Lipschitz specialization. Polynomial growth is already part of
+`FreeReusable`; no continuity is needed for the region bound. -/
+theorem reuse_zero_region (_hl : ∀ j < K, PolyLip (gate₀ U j)) (R : ℝ) :
+    ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ), ∀ k < K,
+      Normal U n K k (retainedLink U n K k) ∧
+        ∀ t, |retainedLink U n K k t| ≤ B * ∑ r ∈ U.partners k, U.refocusSum n k r :=
+  reuse_borel_region h R
 
 end TensorEngine.DyckTracking.AllRoots
