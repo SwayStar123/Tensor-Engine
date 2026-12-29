@@ -1,4 +1,4 @@
-/- The limit of the Borel VarDim theorems is the real-ratio recursion's Gaussian expectation (gaps G5a, G9).
+/- The limit of the Borel VarDim theorems is the real-ratio recursion's Gaussian expectation.
 
    At ratios ρ > 0 the limit law μ^ρ of the padded program (class scales σ_c = √(ρ_w/ρ_s), cross factors
    θ_k = √(ρ_in/ρ_out)) is the law of `zRow` = Ẑ + Ż. By induction on the instructions, on full rows: the rows of

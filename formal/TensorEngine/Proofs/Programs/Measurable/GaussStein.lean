@@ -1,5 +1,5 @@
-/- Gaussian integration by parts for a centred Gaussian vector (used by the product inequality (4.5), P76 §4, and by
-   the ket law's eqn:dotket bridge, `OuterAS.PrimitiveProgram.HatClauses.normalEq_dotket`).
+/- Gaussian integration by parts for a centred Gaussian vector (used by the Gaussian product inequality,
+   `ProductIneq.lean`, and by the ket law's eqn:dotket bridge, `OuterAS.PrimitiveProgram.HatClauses.normalEq_dotket`).
 
    For a centred Gaussian ν on ℝⁿ and Φ differentiable pseudo-Lipschitz, E[z_t Φ(z)] = Σ_s E[z_t z_s] E[∂_sΦ(z)]
    (`stein_isGaussian`). Proof: ν = R^{1/2}ξ with ξ ~ N(0, I) and R the second-moment matrix, and the

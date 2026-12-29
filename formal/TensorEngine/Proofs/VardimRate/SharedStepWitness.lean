@@ -1,4 +1,4 @@
-/- The step witness under shared innovations (gap G9). `stepSpec`'s gate 1{g⁰ > 0} and test 1{g¹ > 1} are not
+/- The step witness under shared innovations. `stepSpec`'s gate 1{g⁰ > 0} and test 1{g¹ > 1} are not
    continuous, but the reference rows read g⁰ = ξ₀ and g¹ = ξ₁/√2 (`step_refFactor_one`, `step_refFactor_two`), so
    each is continuous at almost every point of its limit law and `vardim_shared_innovations_as` gives almost sure
    convergence to 1 − Φ(√2) uniformly over the whole width lattice (`step_shared_as`). -/

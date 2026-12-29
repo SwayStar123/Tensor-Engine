@@ -1,4 +1,4 @@
-/- Universality of the Tensor Programs master theorem beyond Gaussian initialization (task 41): definitions.
+/- Universality of the Tensor Programs master theorem beyond Gaussian initialization: definitions.
    Literature: `docs/papers/nongaussian_tp.md`.
 
    Width n, M square n × n matrices whose entries are drawn from a law on ℝ (mean 0, variance 1), used with the

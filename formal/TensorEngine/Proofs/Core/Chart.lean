@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Core.ChartDiff
 
-/-! P494 §6.1, deterministic part only. Consumer: for normalized inputs with uniformly
+/-! The RMS exponent of a normalized input, deterministic part only. Consumer: for normalized inputs with uniformly
 bounded moments of order max(2, 2 growth) and fixed mass away from zero on the
 returned union of signs, the RMS has exponent value (mean square: twice value).
 At zero scale neither mass nor non-cancellation is decided here. -/

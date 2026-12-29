@@ -1,6 +1,6 @@
-/- Theorem A's limit row as a map of ξ ~ N(0, I_K) (gap G5a): `zRow` (Z_k = m_*(Z_<k) + √q_* ξ_k, law μ_K), the
-   inputs `xRow`, Yang's Ẑ (`zHat`, from the stage-K population Cholesky factor `cholStar`) and the earlier uses of the
-   opposite class (`oppIdx`); stage-k population objects read at stage K. -/
+/- The limit row of `netsor_measurable_master_rate` as a map of ξ ~ N(0, I_K): `zRow` (Z_k = m_*(Z_<k) + √q_* ξ_k, law
+   μ_K), the inputs `xRow`, Yang's Ẑ (`zHat`, from the stage-K population Cholesky factor `cholStar`) and the earlier
+   uses of the opposite class (`oppIdx`); stage-k population objects read at stage K. -/
 import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.Programs.General.X.MCalc
 
@@ -15,7 +15,7 @@ open TensorEngine.Programs.GenX (restrRow measurable_restrRow stdPi_map_restr)
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (θ : ℕ → ℝ)
 
-/-- The limit row as a map of a standard Gaussian row: Z_k = m_*(Z_<k) + √q_* ξ_k ((2.4)). -/
+/-- The limit row as a map of a standard Gaussian row: Z_k = m_*(Z_<k) + √q_* ξ_k (the limit-law recursion). -/
 def zRow : (k : ℕ) → (Fin k → ℝ) → Fin k → ℝ
   | 0 => fun _ => Fin.elim0
   | k + 1 => fun ξ => stepRow mat tr σ φ θ (limLaw mat tr σ φ θ k) (zRow k (Fin.init ξ), ξ (Fin.last k))

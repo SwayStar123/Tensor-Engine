@@ -276,7 +276,7 @@ private theorem normalizationSpec_frozen_meanSq (ρ : Bool → ℝ) (hρ : ∀ c
   simp_rw [hprod]
   rw [integral_div, h₀, div_self hv.ne']
 
-/-- P71 Cor 14 yields unit output mean squares after both ε-free normalisations in this rectangular program. -/
+/-- Unit output mean squares after both ε-free normalisations in this rectangular program. -/
 theorem rmsNorm_layerNorm_real_ratios (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c)
     {n : ℕ → Bool → ℕ} {ν : ℕ → ℕ} (hν : Tendsto ν atTop atTop)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) :

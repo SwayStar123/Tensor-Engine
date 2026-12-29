@@ -1,5 +1,5 @@
 /- Execution stability of a NETSOR⊤+ program with initial scalars (`atS`), jointly in the scalars and the matrices
-   (P68 (9)–(18) with the scalars in the coefficient vector, P67 §7.1): around a reference (c, W) whose matrices have
+   (`ExecStable.lean` with the scalars in the coefficient vector): around a reference (c, W) whose matrices have
    ‖W_w / √n‖ ≤ 8 and whose scalars, executed rows and moments are bounded by R ≥ 1, every (c', V) with Euclidean
    distance ‖V − W‖ ≤ R ≤ √n and √n ‖c' − c‖ ≤ R executes with error at most C R^D (`execErrS_le`). The constants
    depend only on (σ, φ, ψ) and the horizon, never on c: the scalars sit in the coefficient vector (c, m) of the fixed
@@ -74,7 +74,7 @@ variable {n : ℕ}
 
 local notation "GS" => gS mat tr σ φ ψ
 
-/-- **One instruction** (P68 (18) with scalars): E_(k+1) ≤ E_k + 9 |σ_k| ‖Δφ_k‖ + R |x_k|_∞ + ‖Δψ_k‖. -/
+/-- **One instruction** with scalars: E_(k+1) ≤ E_k + 9 |σ_k| ‖Δφ_k‖ + R |x_k|_∞ + ‖Δψ_k‖. -/
 lemma execErrS_succ_le {k : ℕ} {c c' : Fin r → ℝ} {W V : Idx M n → ℝ} {R S Lφ Lψ : ℝ} {pφ pψ : ℕ}
     (hφk : PseudoLipschitz (stacked (joinS φ k)) Lφ pφ) (hψk : PseudoLipschitz (stacked (joinS ψ k)) Lψ pψ)
     (hRn : R ≤ √n) (hd : √(∑ e, (V e - W e) ^ 2) ≤ R) (hW : RefBddS mat tr σ φ ψ n (k + 1) c W R)

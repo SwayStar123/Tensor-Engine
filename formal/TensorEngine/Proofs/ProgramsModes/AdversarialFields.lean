@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.VardimRate.SharedWitness
 
-/-! P444 Prop T2.CE: a.s. convergence does not give a.s. convergence of conditional means given varying two-atom
-    fields once complete convergence fails, even under P72's shared-innovation coupling. -/
+/-! A.s. convergence does not give a.s. convergence of conditional means given varying two-atom
+    fields once complete convergence fails, even under the shared-innovation coupling (`VardimRate/Shared.lean`). -/
 
 open MeasureTheory Filter Topology ProbabilityTheory
 open scoped ENNReal
@@ -711,7 +711,7 @@ private lemma not_modes_logProfile :
   exact hfin (by simpa only [hterm] using slowMinShared_logProfile_diverges)
 
 /-- The two-layer witness of `vardim_shared_vs_product` along `logProfile`, a ratio schedule (ρ = 1) with Σ w⁻ˢ = ∞
-    at every s. On P72's shared innovations the class average is integrable and converges a.s. to 1/2, yet two-atom
+    at every s. On the shared innovations the class average is integrable and converges a.s. to 1/2, yet two-atom
     fields keep its conditional means a fixed distance from 1/2 infinitely often, a.s. The witness is a jointly PL
     moment-feedback program and its class rows fail TP3's a.s. conditional mode (`RowModel.Modes`). -/
 theorem vardim_shared_adversarial_fields :

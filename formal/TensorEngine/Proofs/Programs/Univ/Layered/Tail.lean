@@ -1,4 +1,4 @@
-/- Tightness of the row moments of a block (task 41). A convergent sequence in probability is bounded in probability
+/- Tightness of the row moments of a block. A convergent sequence in probability is bounded in probability
    (`cvp_tight`). If Σ_j ‖X_j(ω)‖² is bounded in probability, then so is the row average (1/n) Σ_i (1 + ‖rowS X
    (a_i)‖)^r over the product of the block law and the sample law (conditional Markov inequality with the moment bound
    `moment_wsum`). -/

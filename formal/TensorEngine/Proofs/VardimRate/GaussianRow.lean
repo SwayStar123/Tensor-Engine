@@ -1,5 +1,5 @@
 /- TP1's Gaussian limit row Z^c = (μ^c, 0) + Bξ with Gaussian inputs, `eqn:extendedMuSigmaCDC` [L:3806]
-   (`limitRow`, `limitRow_cov`, gap G5a): the ratio-free limit of the encoded VarDim forward program is E ψ(Z^c)
+   (`limitRow`, `limitRow_cov`): the ratio-free limit of the encoded VarDim forward program is E ψ(Z^c)
    (`realLimit_encoded_eq`), read off its class-c reference row through the affine decoder. -/
 import TensorEngine.Proofs.Programs.Initial.BPLike
 import TensorEngine.Proofs.TPCor.GaussianInnovation
@@ -33,7 +33,7 @@ include P hT
 
 local notation "𝒁" => zRow S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 T
 
-/-- The regression law is the law of the reference row L_T ξ, ξ ~ N(0, I) (P76 (2.4) is [L:466] here). -/
+/-- The regression law is the law of the reference row L_T ξ, ξ ~ N(0, I) ([L:466]). -/
 theorem limLaw_eq_map_refFactor :
     limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 T = (stdPi T).map (mv (refFactor S T T)) := by
   have hm := measurable_rowGate S P

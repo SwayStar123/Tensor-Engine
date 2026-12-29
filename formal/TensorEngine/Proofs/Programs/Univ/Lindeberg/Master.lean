@@ -1,4 +1,4 @@
-/- From smooth to pseudo-Lipschitz test functions (task 41, G13). `exists_polySmooth_approx`: a pseudo-Lipschitz ψ is
+/- From smooth to pseudo-Lipschitz test functions. `exists_polySmooth_approx`: a pseudo-Lipschitz ψ is
    within δ + (polynomial)/R of a compactly supported C^∞ function. `master_of_polySmooth`: if the master conclusion
    holds for every PolySmooth test function and every row moment (1 + ‖G^K_α‖)^q is bounded uniformly in n, α under
    the law family P and under the Gaussian law, it holds for every pseudo-Lipschitz ψ of any degree. -/

@@ -187,11 +187,11 @@ theorem attendMeanPlusNoise_run (kx w v m : Exp) (s : Effects) :
     List.foldlM]
 
 /-- `forward` of an average read coherent with a derived score-value covariance (`Assumptions.across_overlaps` entry
-    e, P36): claims.ATTEND_MEAN_PLUS_NOISE (`attend_mean_sound`) at each mean term claims.ATTENTION_SCORE_SCALE_MOMENT
-    reads, the values' common part m (`heff`: value independence capped by the lookup collision) and the logits' quantity
-    ql times P = N^(2e); `hid` is that claim on the real quantities (`fwdHyp_attend_overlap_of_claim` derives it on
-    the executed ops from the exact output's upper bound σ_v² (m + λP) under that lemma's premises; SCORE_REMAINDER
-    otherwise). -/
+    e, the overlap law): claims.ATTEND_MEAN_PLUS_NOISE (`attend_mean_sound`) at each mean term
+    claims.ATTENTION_SCORE_SCALE_MOMENT reads, the values' common part m (`heff`: value independence capped by the
+    lookup collision) and the logits' quantity ql times P = N^(2e); `hid` is that claim on the real quantities
+    (`fwdHyp_attend_overlap_of_claim` derives it on the executed ops from the exact output's upper bound σ_v² (m + λP)
+    under that lemma's premises; SCORE_REMAINDER otherwise). -/
 theorem forward_attend_overlap_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (kx eff e : Exp)
     (hkeys : op.keys = some kx) (ctx : Ctx) (hcoh : averagedCoherent op ctx.assumptions = true)
     (heff : acrossEffectiveCount op ctx.assumptions kx = pure eff)

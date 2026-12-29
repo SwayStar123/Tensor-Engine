@@ -475,7 +475,7 @@ theorem iv_readout_uniform (hφ : ∀ k < K, Joint (P.input k)) (hψ : ∀ b ≤
   rw [← ivLaw_dropMatrix (M := M) μ S n, Measure.map_apply hd hE]
   exact IV.ivLaw_apply μ S (hE.preimage hd)
 
-/-- P68 R2 allows substitution on each good Gaussian path, at every rate of scalar convergence. -/
+/-- The initial scalars can be substituted on each good Gaussian path, at every rate of scalar convergence. -/
 theorem pathLimits_joint {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) (Q : ∀ n, Ω → Draw M d n)
     (hQ : GaussianDraws (fun _ => ν) μ S Q) (c₀ : Fin r → ℝ)
     (hφ : ∀ k < K, Joint (P.input k)) (hψ : ∀ b ≤ K, Joint (P.ψ b)) :

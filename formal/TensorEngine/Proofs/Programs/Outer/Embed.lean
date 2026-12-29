@@ -1,4 +1,4 @@
-/- NETSOR⊤⁺ is the special case of NE⊗OR⊤ whose outer nonlinearities have order 1 and ignore the outer row (P73 §7).
+/- NETSOR⊤⁺ is the special case of NE⊗OR⊤ whose outer nonlinearities have order 1 and ignore the outer row.
 
    A NETSOR⊤⁺ program (`GenX.xM σ φ ψ`, K G-vars) runs as the NE⊗OR⊤ program with 2K lines: line 2b is the moment
    m_b = n⁻¹ Σ_β ψ_b(m_(<b); g_β^(<b)) (an order-1 register read at every row; its G-var has σ = 0, so it is 0), line

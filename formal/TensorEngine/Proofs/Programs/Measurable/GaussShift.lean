@@ -1,4 +1,4 @@
-/- Lipschitz dependence of E g(m + sN) on (m, s) for a merely Borel g (P76 (4.16)–(4.17), integrated; gap G5a).
+/- Lipschitz dependence of E g(m + sN) on (m, s) for a merely Borel g (integrated).
 
    Along m_t = m + tΔm, s_t = s + tΔs the N(m_t, s_t²) density p_t has ∂_t p_t(y) = p_t(y)(wΔm + (w² − 1)Δs)/s_t with
    w = (y − m_t)/s_t (`hasDerivAt_gaussDens`). Integrating in t and swapping (Tonelli) bounds the change of E g(m + sN)

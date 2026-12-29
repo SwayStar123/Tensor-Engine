@@ -252,7 +252,7 @@ def _parameter_gradient(d, op, xs, sc, labels, reference):
     derivative, d = (1.0, d) if (peeled := _peel(d, op, sc.ctx)) is None else peeled
     read = _cotangent(d, op, sc.ctx)
     if read is None or any(lab.sort == POSITION and lab.dim is not None for lab in labels):
-        return None         # a lead position axis: the uses `sc.uses` and K count are not those of the lead's copies
+        return None         # a leading position axis: the uses `sc.uses` and K count are not those of its copies
     c, factor = read
     if factor is None:
         if c != 1.0 or reference is None:

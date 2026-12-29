@@ -1,5 +1,5 @@
-/- Forward moment feedback under P72's shared-innovation coupling (Prop 20; numbering cited from P72, not in
-   docs/papers) on the whole profile lattice (our extension of `vardim_shared_innovations_as`). The stage induction
+/- Forward moment feedback under the shared-innovation coupling (`Shared`) on the whole
+   profile lattice (our extension of `vardim_shared_innovations_as`). The stage induction
    carries the moments μ_{<k} with ΛΛᵀ of the stage-k sample factor (`stage_tendsto`): each Gram entry and each moment
    is a class average of a jointly pseudo-Lipschitz test at the converging parameter μ
    (`TypicalAlong.tendsto_mv`), and the limits are those of the program frozen at α = `Spec.alpha 1`
@@ -294,7 +294,7 @@ end Forward
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : Spec C) {T : ℕ} {L : ℝ} {p : ℕ}
 
-/-- TP1 [L:3771] with forward moment feedback under P72's shared-innovation coupling (Prop 20, our extension of
+/-- TP1 [L:3771] with forward moment feedback under the shared-innovation coupling (our extension of
 `vardim_shared_innovations_as`): for jointly pseudo-Lipschitz inputs and moment maps, every profile's coupled history
 has the exact program law, the class average of the class rows (moments, masked history) is that of the history, and
 on one null set every pseudo-Lipschitz test's class average tends to the ratio-free class-row limit as the minimum

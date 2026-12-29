@@ -116,7 +116,7 @@ theorem theorem_T_cond {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : 
     rw [outputKernel_apply] at hl hr
     simpa only [one_mul] using (tensorWasserstein_le (zero_lt_one.trans_le hq) hl hr).trans (hn x₀ hb)
 
-/-- Carrier space of Theorem B's glued `(x⁰, S(W), S(G))` coupling. -/
+/-- Carrier space of `theorem_B`'s glued `(x⁰, S(W), S(G))` coupling. -/
 private abbrev CouplingSpace (V K n : ℕ) := (Fin n → Fin V → ℝ) × Rows n K × Rows n K
 
 /-- Pushing a coupling marginal of `(x⁰, S(x))` through the W-free replay `Φ` recovers the law of `P.rows K c`. -/
@@ -275,7 +275,7 @@ private lemma tensorWasserstein_replay_le {V d K m n : ℕ} (P : PrimitiveProgra
           (ae_of_all _ fun _ => by simp [norm_mul])).trans_eq ?_
         rw [ENNReal.coe_one, one_mul]
 
-/-- **Corollary G10, non-degenerate post-processing**: Theorem B at `2q`, `wFreeRows_lipschitz`,
+/-- **Corollary G10, non-degenerate post-processing**: `theorem_B` at `2q`, `wFreeRows_lipschitz`,
     and `smooth_maxRow` give the `Õ(n^(-1/2))` tensor `W_q` rate for any columns of a non-degenerate prefix. -/
 theorem nondegenerate_rows_nongaussian {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ}
     (hs : SmoothPrefix P.encoded K) (E : EntryLaws M) (c : Fin d → ℝ)
@@ -386,7 +386,7 @@ theorem frozen_g10 (E : EntryLaws M) (V d K : ℕ) : FrozenG10 E V d K := by
       have h₁ := hW_red.tensorWasserstein
         (A := fun _ x => P.rows K c x) (B := fun _ x α j => P_red.rows K_red c x α (ι j))
         (fun n => (hRP n).aemeasurable) (fun n => (hRred n).aemeasurable) σ hq hε
-      -- Leg 2: Theorem B and Lipschitz replay on the reduced nondegenerate program.
+      -- Leg 2: `theorem_B` and Lipschitz replay on the reduced nondegenerate program.
       have h₂ := nondegenerate_rows_nongaussian P_red hs_red E c hnd_red (fun j => ι (σ j)) hq hε
       -- Leg 3: Gaussian reduction P_red ↔ P.
       have hG_symm : OTilde (fun n => primitiveLaw M V n) (-(1 / 2))

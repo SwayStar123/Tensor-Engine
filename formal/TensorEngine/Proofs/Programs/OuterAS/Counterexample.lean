@@ -21,7 +21,7 @@ instance : IsProbabilityMeasure copyLaw := by
   unfold copyLaw
   infer_instance
 
-/-- The cutoff 1/(n+1) of P73 Prop. 2.1. -/
+/-- The cutoff 1/(n+1) of the counterexample. -/
 def harmonicCutoff (n : ℕ) : unitInterval := ⟨1 / ((n : ℝ) + 1), by
   constructor
   · positivity
@@ -88,7 +88,7 @@ theorem copy_deviation (n : ℕ) (hn : 1 ≤ n) :
   · rw [if_neg h]
     norm_num [h]
 
-/-- Independent one-width draws make both values recur almost surely (P73 Prop. 2.2). -/
+/-- Independent one-width draws make both values recur almost surely. -/
 theorem nexort_copy_product_diverges :
     ∀ᵐ ω ∂(Measure.infinitePi fun _ : ℕ => copyLaw), ¬ ∃ c : ℝ,
       Tendsto (fun n => copyAvg harmonicCutoff n (ω n)) atTop (𝓝 c) := by
@@ -125,7 +125,7 @@ theorem nexort_copy_product_diverges :
   exact zero_ne_one ((tendsto_nhds_unique_of_frequently_eq hc tendsto_const_nhds h0).symm.trans
     (tendsto_nhds_unique_of_frequently_eq hc tendsto_const_nhds h1))
 
-/-- P73 Prop. 2.1 refutes complete convergence under a.s. initial scalars [TP4b:1219-1239]. -/
+/-- The copy program (`copyProgram`) refutes complete convergence under a.s. initial scalars [TP4b:1219-1239]. -/
 theorem nexort_as_init_not_complete :
     Limits.PseudoLipschitz copyTest 1 0 ∧
     (∀ n, MeasurePreserving (fun ω : CopySpace => ω.2 n) copyLaw (primitiveLaw 1 0 n)) ∧

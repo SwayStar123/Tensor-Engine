@@ -103,7 +103,7 @@ private lemma uniformEnergy (hm : ∀ i, Measurable (φ i)) (hp : ∀ i, PolyBou
     simpa only [S, stepRow, he, pivot, μ] using
       shiftedEnergy m (p u) (hd u) (meanStar mat tr 1 φ γ μ u) _ (hc.trans_le h)
 
-/-- P479 Lemma 2(2′)(a) without zero pivots: one constant works for every profile and every step before K. -/
+/-- Population pivot floor without zero pivots: one constant works for every profile and every step before K. -/
 theorem polynomial_pivot_floor_of_leading (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i))
     (hp : ∀ i, PolyBounded (φ i)) (hl : ∀ j < K, Leading (φ j)) :
     ∃ c : ℝ, 0 < c ∧ ∀ γ j, j < K → c ≤ pivot mat tr φ γ j := by

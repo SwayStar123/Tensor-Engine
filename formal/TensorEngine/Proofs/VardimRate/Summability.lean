@@ -18,7 +18,7 @@ theorem ofReal_mul_zpow_neg {K ν : ℝ} (hK : 0 ≤ K) (hν : 0 < ν) (s : ℕ)
   rw [ENNReal.ofReal_mul hK, zpow_neg, zpow_natCast, ← inv_pow, ENNReal.ofReal_pow (inv_nonneg.mpr hν.le),
     ENNReal.ofReal_inv_of_pos hν]
 
-/-- P72 Theorem 1(3), complete convergence along the schedule correcting TP1 [L:3811]. -/
+/-- Complete convergence along the schedule correcting TP1 [L:3811]. -/
 theorem vardim_complete_of_summable (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
@@ -29,7 +29,7 @@ theorem vardim_complete_of_summable (P : PLProgram S T L p) (hf : S.Forward T) (
     ε ≤ |empiricalAverage S m (execute S m W T) c ψ - S.realLimit (fun _ => 1) c ψ|})
     (vardim_forward_rate S P hf c ψ hψ ε hε s) n hn hs
 
-/-- P72 Theorem 1(3), the every-coupling a.s. correction to TP1 [L:3771], [L:3811]. -/
+/-- The every-coupling a.s. correction to TP1 [L:3771], [L:3811]. -/
 theorem vardim_as_of_summable (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
@@ -59,7 +59,7 @@ private lemma balanced_shell_weight_le (A j e s : ℕ) (hs : e + 2 ≤ s) :
     _ = (A : ℝ≥0∞) / x ^ 2 := by rw [hcancel, mul_one, div_eq_mul_inv, ENNReal.inv_pow]
 
 /-- Profiles of positive minimum width with every class below K (min n)^e have Σ (min n)⁻ˢ < ∞ once
-    s ≥ e(|C| − 1) + 2: shells with one class at the minimum width (P72 Proposition 19's count for e = 1). -/
+    s ≥ e(|C| − 1) + 2: shells with one class at the minimum width (e = 1 is the balanced box). -/
 theorem profile_sum_of_pow_bound (Q : (C → ℕ) → Prop) {K e s : ℕ} (hK : 1 < K) (he : 1 ≤ e)
     (hQ : ∀ n, Q n → 0 < minDim n ∧ ∀ b, n b < K * minDim n ^ e) (hs : e * (Fintype.card C - 1) + 2 ≤ s) :
     (∑' n : {n : C → ℕ // Q n}, ((minDim n.val : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ := by
@@ -116,7 +116,7 @@ theorem profile_sum_of_pow_bound (Q : (C → ℕ) → Prop) {K e s : ℕ} (hK : 
   refine le_trans ?_ (balanced_shell_weight_le (d * K ^ (d - 1)) j (e * (d - 1)) s hs)
   exact mul_le_mul_left (Nat.cast_le.mpr (hcard j)) _
 
-/-- P72 Proposition 19's count: balanced profiles have Σ (min n)⁻ˢ < ∞ for s > |C|. -/
+/-- The box count: balanced profiles have Σ (min n)⁻ˢ < ∞ for s > |C|. -/
 theorem balanced_profile_sum (R : ℝ) (hR : 1 ≤ R) (s : ℕ) (hs : Fintype.card C < s) :
     (∑' n : {n : C → ℕ // Balanced n R (minDim n)}, ((minDim n.val : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ := by
   obtain ⟨K, hK⟩ := exists_nat_gt R
@@ -130,7 +130,7 @@ theorem balanced_profile_sum (R : ℝ) (hR : 1 ≤ R) (s : ℕ) (hs : Fintype.ca
 
 omit [DecidableEq C] in
 /-- One draw per profile of a set with Σ (min n)⁻ˢ < ∞: tails O((min n)⁻ˢ) at every tolerance give a.s.
-    convergence uniform in the minimum width (P72 Proposition 19). -/
+    convergence uniform in the minimum width. -/
 theorem ae_uniform_of_profile_tails {Q : (C → ℕ) → Prop} {s : ℕ}
     (hs : (∑' n : {n : C → ℕ // Q n}, ((minDim n.val : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {Ω : Type*} [MeasurableSpace Ω]
     (μ : Measure Ω) (error : {n : C → ℕ // Q n} → Ω → ℝ)
@@ -153,7 +153,7 @@ theorem ae_uniform_of_profile_tails {Q : (C → ℕ) → Prop} {s : ℕ}
   have hmem : n ∈ {b : B | 1 / ((k : ℝ) + 1) ≤ error b ω} := hk.le.trans hbad
   exact (Nat.not_succ_le_self N) (hn.trans (hN ⟨n, hmem, rfl⟩))
 
-/-- P72 Proposition 19 for forward programs, with one coupled experiment per profile (TP1 [L:3811]). -/
+/-- Forward programs, with one coupled experiment per profile (TP1 [L:3811]). -/
 theorem vardim_as_balanced_profiles (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (R : ℝ) (hR : 1 ≤ R)
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)

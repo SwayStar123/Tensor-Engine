@@ -1,4 +1,4 @@
-/- NE⊗OR⊤ programs: the limit object (P73 §5, the integrated-frozen program).
+/- NE⊗OR⊤ programs: the limit object (the integrated-frozen program).
 
    Frozen register b is the outer nonlinearity integrated against the limit law of the earlier lines:
      H_b(u) = ∫ ψ_b(rowF u; rowF(Z ξ₁), …, rowF(Z ξ_(r_b))) dξ,   rowF u = (u, H_c(u^(<c)))_(c<b),
@@ -108,7 +108,7 @@ lemma coordPL_zRow {H : (a : ℕ) → (Fin a → ℝ) → ℝ} (K : ℕ) {b : �
   rw [zRow_congr K (H' := trunc H b) fun a ha => (trunc_eq ha).symm]
   exact (GenX.locPL_stGM mat tr σ _ (jointPL_phiMF _ (pl_trunc hH)) b _ c 0).pl_at
 
-/-- **Every frozen register is pseudo-Lipschitz** (P73 §2.1 (2) along the recursion). -/
+/-- **Every frozen register is pseudo-Lipschitz** (`Kernel.lean` along the recursion). -/
 theorem frz_pl (hψ : KernPL r ψ) (K : ℕ) : ∀ b, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (frz mat tr σ r ψ K b) L p := by
   intro b
   induction b using Nat.strong_induction_on with

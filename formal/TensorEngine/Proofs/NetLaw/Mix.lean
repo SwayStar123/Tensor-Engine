@@ -1,4 +1,4 @@
-/- The executed T-step SGD MLP under a non-Gaussian hidden matrix (task 41). With block w₀ of the program's array iid μ
+/- The executed T-step SGD MLP under a non-Gaussian hidden matrix. With block w₀ of the program's array iid μ
    and the other blocks Gaussian (`mixLaw μ {w₀}`), the read-off of the network (W = block w₀; U, v the normalised row
    sums of Gaussian blocks) has law `netLawMu μ d n` (`mixLaw_map_blockNetworkD`): split block w₀ off
    (`measurePreserving_split_mix`) and identify the marginal of (U, v) from the Gaussian identity

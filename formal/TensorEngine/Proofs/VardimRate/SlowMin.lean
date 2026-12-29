@@ -2,7 +2,7 @@ import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.VardimRate.Initial
 
-/-! P72 CE 18 uses fresh matrices at distinct profiles with logarithmic output width. -/
+/-! The slow-minimum counterexample uses fresh matrices at distinct profiles with logarithmic output width. -/
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology
@@ -131,7 +131,7 @@ theorem first_output_realLimit_coord {C : Type} [DecidableEq C] (S : Spec C) (ρ
     _ = p (∫ h, h ∂multivariateGaussian 0 A) := p.integral_comp_comm hint
     _ = 0 := by rw [integral_id_multivariateGaussian, map_zero]
 
-/-- Experiment k uses P72's m = k + 3, with m columns and ⌊log m⌋ rows. -/
+/-- Experiment k uses m = k + 3, with m columns and ⌊log m⌋ rows. -/
 def slowMinProfile (k : ℕ) (c : Bool) : ℕ :=
   if c then ⌊Real.log (↑(k + 3) : ℝ)⌋₊ else k + 3
 
@@ -164,13 +164,13 @@ theorem slowMin_min_tendsto :
 abbrev slowMinProduct (S : Spec Bool) :=
   Measure.infinitePi fun k => slowMinInputs.inputLaw S (slowMinProfile k)
 
-/-- P72 (51) gives the exact marginal before coupling across widths. -/
+/-- The exact marginal, before coupling across widths. -/
 theorem slowMin_average_law (k : ℕ) :
     MeasurePreserving (onesMatmulAverage false (slowMinProfile k)) (law witnessSpec (slowMinProfile k))
       (gaussianReal 0 ((slowMinProfile k true : ℝ)⁻¹).toNNReal) :=
   onesMatmulAverage_law false (slowMinProfile k) (slowMinProfile_pos k)
 
-/-- Integrating on [t, t + 1/t] and its reflection gives P72 (52). -/
+/-- Integrating on [t, t + 1/t] and its reflection gives the two-sided marginal bound. -/
 theorem stdGaussian_abs_tail_lower (t : ℝ) (ht : 1 ≤ t) :
     ENNReal.ofReal (2 * Real.exp (-(3 : ℝ) / 2) / Real.sqrt (2 * Real.pi) *
       Real.exp (-t ^ 2 / 2) / t) ≤ gaussianReal 0 1 {z : ℝ | t ≤ |z|} := by
@@ -232,7 +232,7 @@ theorem stdGaussian_abs_tail_lower (t : ℝ) (ht : 1 ≤ t) :
     _ = gaussianReal 0 1 s := (gaussianReal_apply 0 one_ne_zero s).symm
     _ ≤ _ := measure_mono fun x hx => (hs x hx).1
 
-/-- P72 CE 18 gives an explicit tail bound at the logarithmic widths. -/
+/-- The slow-minimum counterexample's explicit tail bound at the logarithmic widths. -/
 theorem slowMin_deviation_lower_bound (k : ℕ) :
     let m : ℝ := (k + 3 : ℕ)
     ENNReal.ofReal (2 * Real.exp (-(3 : ℝ) / 2) / Real.sqrt (2 * Real.pi * (m * Real.log m))) ≤

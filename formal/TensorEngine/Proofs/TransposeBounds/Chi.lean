@@ -3,8 +3,9 @@ import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import Mathlib.Analysis.SpecialFunctions.Sqrt
 
 /-!
-Laurent–Massart χ² tails (P51 §2.2, Lemma 3): Chernoff bounds from the exact mgf `(1 - 2t)^(-D/2)` of
-`χ²_D` under `Measure.pi`, with `ψ(t) ≤ D t²/(1-2t)` (upper) and `ψ(-s) ≤ D s²` (lower) as 1-d inequalities.
+Laurent–Massart χ² tails (input of the Gram concentration (`gram_tail`)): Chernoff bounds from the exact mgf
+`(1 - 2t)^(-D/2)` of `χ²_D` under `Measure.pi`, with `ψ(t) ≤ D t²/(1-2t)` (upper) and `ψ(-s) ≤ D s²` (lower) as 1-d
+inequalities.
 -/
 
 open MeasureTheory ProbabilityTheory
@@ -169,7 +170,7 @@ private lemma measure_le_of_real {D : ℕ} {s : Set (Fin D → ℝ)} {r : ℝ}
   rw [← ENNReal.ofReal_toReal (measure_ne_top (chiLaw D) s)]
   exact ENNReal.ofReal_le_ofReal h
 
-/-- Laurent–Massart upper tail of `χ²_D` (P51 §2.2, Lemma 3). -/
+/-- Laurent–Massart upper tail of `χ²_D`. -/
 theorem chi_sq_upper (D : ℕ) {u : ℝ} (hu : 0 ≤ u) :
     (Measure.pi fun _ : Fin D => gaussianReal 0 1)
         {z | (D : ℝ) + 2 * √(D * u) + 2 * u < ∑ i, z i ^ 2}
@@ -216,7 +217,7 @@ theorem chi_sq_upper (D : ℕ) {u : ℝ} (hu : 0 ≤ u) :
       exact hz'.le
   exact (measure_mono hsub).trans (measure_le_of_real (hch.trans (Real.exp_le_exp.2 hfin)))
 
-/-- Laurent–Massart lower tail of `χ²_D` (P51 §2.2, Lemma 3). -/
+/-- Laurent–Massart lower tail of `χ²_D`. -/
 theorem chi_sq_lower (D : ℕ) {u : ℝ} (hu : 0 ≤ u) :
     (Measure.pi fun _ : Fin D => gaussianReal 0 1)
         {z | ∑ i, z i ^ 2 < (D : ℝ) - 2 * √(D * u)}

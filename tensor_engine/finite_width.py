@@ -1,4 +1,4 @@
-"""The finite-width law of a sign or first-step Adam update's action on its own input (P300 (8), (10)), and per read
+"""The finite-width law of a sign or first-step Adam update's action on its own input (on paper), and per read
 of a derivation (`Transform.action_law`): where its two terms meet, and per width the side, lr drift and step.
 
 For U = G / (|G| + eps), fan-in n, conditionally Gaussian columns, P_eff declared (`effective_positions`),
@@ -7,7 +7,7 @@ u = eps / sqrt(Var G) and r the share of moving rows:
     A^2 = E ||U x||^2 / m = r <s> (C n^2 + V n),   C = m1^2 / P_eff,   V = m2 + (m3 - m2 - m1^2) / P_eff,
 
 m1 = E[Z F], m2 = E[F^2], m3 = E[Z^2 F^2], F = Z / (|Z| + u), Z ~ N(0, 1). At u = 0 the terms have equal energy at
-h = pi P_eff / 2 - 1 (slope 3/4); the derived exponent holds within a tolerance from its onset (P300 (14)). A
+h = pi P_eff / 2 - 1 (slope 3/4); the derived exponent holds within a tolerance from its onset (`Onsets`). A
 conditional step-one prediction: it moves no exponent or coefficient."""
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def _damped_bounds(u: float) -> tuple[tuple[Fraction, Fraction], ...]:
 
 
 class Onsets(NamedTuple):
-    """The fan-ins from which the action is within a tolerance of its coherent term (P300 (14)): in amplitude, in the
+    """The fan-ins from which the action is within a tolerance of its coherent term: in amplitude, in the
     lr that holds the step, and in local slope."""
     amplitude: float
     lr: float
@@ -174,11 +174,11 @@ class SignAction:
 
     def delivered(self, fan_in: float, base: float) -> float:
         """(A(n) / n) / (A(b) / b): the step at ``fan_in`` over the one at ``base`` under the derived lr, which holds
-        the coherent term's (P300's base transfer)."""
+        the coherent term's (the base transfer)."""
         return (base / fan_in) * math.sqrt(self.action_sq(fan_in) / self.action_sq(base))
 
     def onsets(self, tolerance: float) -> Onsets:
-        """P300 (14) at relative ``tolerance`` (the slope's below 1/2)."""
+        """`Onsets` at relative ``tolerance`` (the slope's below 1/2)."""
         h = self.meeting
         return Onsets(h / ((1 + tolerance) ** 2 - 1), h / ((1 - tolerance) ** -2 - 1), h * (1 / (2 * tolerance) - 1))
 

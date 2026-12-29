@@ -25,6 +25,7 @@ structure Carry where
   output : String
   own : List String           -- parameters local to the block
   block : List String         -- the block's ops, by output
+  loop : String               -- unprojected block count (certificate wire)
 deriving BEq
 
 private def distinct (xs : List String) : Bool := xs.eraseDups.length == xs.length

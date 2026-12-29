@@ -156,3 +156,48 @@ def test_the_findings_keep_the_budgets_sufficient_not_necessary():
 def test_the_working_docs_hold_no_removed_vocabulary():
     """The dated findings log keeps the old names as history."""
     assert not removed_vocabulary_in(ROOT / "docs", skip=ROOT / "docs/findings_log.md")
+
+
+@pytest.mark.parametrize("text, found", [
+    ("(P60c)", True), ("p7c 2.3", True), ("P449d Cor 8.2", True), ("P449d's", True), ("p12c's", True), ("p8's B", True),
+    ("p8 Lemma 2", True), ("p7 `execution_clip_l1`", True), ("constants as in p8, with", True), ("P448", True),
+    ("/-- p8: if f_0 = y", True), ("As in p8 the", True), ("/ p7 execution_clip_l1", True), ("(p8 spends 1/2", True),
+    ("d = {p1: 2}", False), ("x[p1: p2]", False), ("(p1 and p2)", False), ("def f(p1: int)", False),
+    ("p1 = p2 + 1", False), ("min p1 p2", False), ("f(p3)", False), ("P0.7", False), ("p99 latency", False),
+    ("x ** p2", False), ("pPsi", False)])
+def test_answer_ids_are_found_in_prose_not_in_code(text, found):
+    """The export's answer-id detector (`tools/release_tree.private.py`): ids in prose fire, code and statistics do
+    not."""
+    from tools.release_tree import private
+    assert any(p.search(text) for p in private().TERMS["answer id"]) == found
+
+
+@pytest.mark.parametrize("text, found", [("(task 41)", True), ("gap G5a", True), ("the gaps G5a, G9", True),
+                                         ("a task of 4 tokens", False), ("G5 group", False),
+                                         ("gap g1 + g2", False), ("(blind wave 7, N1)", True),
+                                         ("break-it pass", True), ("PR #423", True), ("engine finding 9", True),
+                                         ("Wave-7 cases", True), ("a square wave", False),
+                                         ("the pre-norm PR", False)])
+def test_process_labels_are_internal_process(text, found):
+    """The export's internal-process detector reads task numbers, gap, wave and review labels, PR and engine-finding
+    numbers, not ordinary uses of the words."""
+    from tools.release_tree import private
+    assert any(p.search(text) for p in private().TERMS["internal process"]) == found
+
+
+@pytest.mark.parametrize("text, found", [("(findings 2026-11-10)", True), ("findings_log 2026-11-28", True),
+                                         ("todo (2026-11-28)", True), ("findings, 2026-10-04", True),
+                                         ("findings\n# 2026-11-06", True), ("the findings of 2026", False)])
+def test_dated_working_doc_pointers_are_found(text, found):
+    """The export reads a dated pointer into a dropped working doc as a blocker."""
+    from tools.release_tree import private
+    assert any(p.search(text) for p in private().TERMS["dated working-doc pointer"]) == found
+
+
+@pytest.mark.parametrize("text, found", [("(todo O22)", True), ("owner: todo P0.10.1", True),
+                                         ("todo O17(d)", True), ("(todo 10.7)", True), ("todo: P0.14", True),
+                                         ("a todo list", False), ("TODO X1", False)])
+def test_todo_item_pointers_are_found(text, found):
+    """The export reads a pointer to an item of the dropped todo list as a blocker."""
+    from tools.release_tree import private
+    assert any(p.search(text) for p in private().TERMS["todo item pointer"]) == found

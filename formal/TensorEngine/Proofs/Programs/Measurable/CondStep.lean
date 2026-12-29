@@ -1,4 +1,4 @@
-/- The new coordinate of a row on the basis event as a + σζ (P76 (2.9), §5.6; gap G5a).
+/- The new coordinate of a row on the basis event as a + σζ.
 
    The Gram–Schmidt projection of `projOut_eq` is the matrix projection P_U = U(UᵀU)⁻¹Uᵀ of the retained
    opposite-class inputs (`sum_solveOn_eq_projU`, no invertibility needed), symmetric (`projU_transpose`) and
@@ -68,7 +68,7 @@ lemma projU_mul_self (hD : IsUnit (gramOn x S).det) : projU x S * projU x S = pr
 
 variable {M k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap)
 
-/-- **The new row on the basis event** (P76 (2.9)): under the hypotheses of `resGen_basis_event` and ℓ_i < 1, the
+/-- **The new row on the basis event**: under the hypotheses of `resGen_basis_event` and ℓ_i < 1, the
     new G-var of row i is a_i + s_n √(1 − ℓ_i) ζ_i with a = Y c_n + U d_n, ℓ = diag P_U and
     ζ = D^{-1/2}(I − P_U)e for the fresh column e. -/
 theorem resGen_row_basis_event (E : Fin n → Fin (k + 1) → ℝ) {G : Fin n → Fin k → ℝ}

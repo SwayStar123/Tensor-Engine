@@ -1,8 +1,8 @@
-/- Good prefixes from the seeds (P76 §5.3–§5.5, (5.16)–(5.21); gap G5a).
+/- Good prefixes from the seeds.
 
    Population side: q_* = Γ_kk − Σ_j c_*j Γ_jk (`qStar_eq_qF`), and for q_* > 0 there are δ > 0 and H such that every
    Gram function δ-close to the population one below k + 1 has invertible retained Grams, positive innovation
-   variance and ‖D⁻¹‖ ≤ 2H (`exists_seed_tol`, continuity in place of Lemma 3.1's explicit constants). Finite-width
+   variance and ‖D⁻¹‖ ≤ 2H (`exists_seed_tol`, by continuity rather than explicit constants). Finite-width
    side: a prefix whose rows satisfy the population zero-pivot relations (`relRes`), with invertible retained Grams,
    q_n > 0 and leverages < 1, is a `GoodPrefix` (`goodPrefix_of_seeds`). -/
 import TensorEngine.Proofs.Programs.Measurable.ACStep
@@ -161,7 +161,7 @@ lemma rowMoment_colMat_le : (n : ℝ)⁻¹ * ∑ i, (∑ j, colMat x S i j ^ 2) 
 
 include hinv hM
 
-/-- **Leverages from the seeds** (P76 Lemma 3.2): ‖D_n⁻¹‖ ≤ 2H and average fourth moment of U at most M give every
+/-- **Leverages from the seeds** (`leverage_le`): ‖D_n⁻¹‖ ≤ 2H and average fourth moment of U at most M give every
     leverage ≤ J₀/√n, J₀ = 2H√M. -/
 lemma projU_le (i : Fin n) : projU x S i i ≤ 2 * H * √Mf / √n :=
   leverage_le (colMat x S) (invNorm_colMat_le x S hinv) (rowMoment_colMat_le x S hM) i
@@ -189,7 +189,7 @@ lemma gsNrm_sq_eq_qF {N n : ℕ} (c : ℕ → Fin N) (x : ℕ → Fin n → ℝ)
     rw [ip_sub_left, sum_range_solveMat (fun j hj => mem_range.2 (hSX j hj).1),
       ip_solveOn_span (v := x) hC (x k) ⟨α, hx, hx⟩, ip_comm, sub_self]
 
-/-- **A good prefix from the seeds** (P76 (5.16)–(5.21)): rows of a row-weighted program satisfying the population
+/-- **A good prefix from the seeds**: rows of a row-weighted program satisfying the population
     zero-pivot relations, invertible retained Grams, q_n > 0 and leverages < 1. -/
 theorem goodPrefix_of_seeds {n : ℕ} {X : GenX.InMap} {w : ℕ → ℕ → ℝ} (hW : RowWeighted mat tr σ φ X n w)
     {f : Fin n → Fin k → ℝ}

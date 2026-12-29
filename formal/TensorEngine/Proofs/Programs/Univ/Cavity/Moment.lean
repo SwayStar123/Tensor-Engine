@@ -1,4 +1,4 @@
-/- Cavity coordinate moments (task 41, C1): **every moment of every G-var coordinate of a general NETSOR⊤ program
+/- Cavity coordinate moments: **every moment of every G-var coordinate of a general NETSOR⊤ program
    (transposes, reuse) with Lipschitz nonlinearities is bounded uniformly in the width n and the row γ**, under iid
    sub-Gaussian entries (`moment_gvarsT`). Induction over the instructions: the k-th G-var of row γ is its cavity part
    `cavA` (sub-Gaussian given the cavity program, `cavA_moment_le`) plus a remainder bounded by

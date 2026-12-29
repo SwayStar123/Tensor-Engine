@@ -1,7 +1,7 @@
-/- First Gaussian chaos of f ∈ L²(N(0, I_k)) (`stdPi k`): the L² projection onto span{1, ξ_1, ..., ξ_k} (gpt-6-pro p24,
-   Lemma 4.1), with b = E f, a_j = E[ξ_j f], R = f − b − Σ a_j ξ_j. `firstChaos_pythagoras` gives E(f − c − e·ξ)² =
-   E R² + (b − c)² + |a − e|², hence best-affine uniqueness, Var f = |a|² + E R² and the criterion E R² ≤ δ² for
-   δ-closeness (δ ≥ 0) to an affine functional (original coordinates only: a Gaussian limit can arise without it). -/
+/- First Gaussian chaos of f ∈ L²(N(0, I_k)) (`stdPi k`): the L² projection onto span{1, ξ_1, ..., ξ_k}, with b = E f,
+   a_j = E[ξ_j f], R = f − b − Σ a_j ξ_j. `firstChaos_pythagoras` gives E(f − c − e·ξ)² = E R² + (b − c)² + |a − e|²,
+   hence best-affine uniqueness, Var f = |a|² + E R² and the criterion E R² ≤ δ² for δ-closeness (δ ≥ 0) to an affine
+   functional (original coordinates only: a Gaussian limit can arise without it). -/
 import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory ProbabilityTheory Finset
@@ -91,7 +91,7 @@ lemma integral_coord_mul_chaosR {f : (Fin k → ℝ) → ℝ} (hf : MemLp f 2 (s
   rw [chaosA] at this
   rw [this, chaosA, sub_self]
 
-/-- **Pythagoras for the first chaos (p24 Lemma 4.1, (4.2)).** For f ∈ L²(N(0, I_k)) and every affine functional
+/-- **Pythagoras for the first chaos.** For f ∈ L²(N(0, I_k)) and every affine functional
     c + Σ_j e_j ξ_j: E(f − c − Σ e_j ξ_j)² = E R² + (b − c)² + Σ_j (a_j − e_j)². -/
 theorem firstChaos_pythagoras {f : (Fin k → ℝ) → ℝ} (hf : MemLp f 2 (stdPi k)) (c : ℝ) (e : Fin k → ℝ) :
     ∫ ξ, (f ξ - aff c e ξ) ^ 2 ∂(stdPi k)
@@ -152,7 +152,7 @@ theorem variance_firstChaos {f : (Fin k → ℝ) → ℝ} (hf : MemLp f 2 (stdPi
   rw [show (∫ ξ, f ξ ∂(stdPi k)) = chaosB f from rfl, h]
   ring
 
-/-- **The L² criterion (p24 Lemma 4.1), in squared error:** some affine functional of ξ has mean squared error
+/-- **The L² criterion, in squared error:** some affine functional of ξ has mean squared error
     ≤ δ² against f in L²(N(0, I_k)) iff E R² ≤ δ² (for δ ≥ 0 this is L² distance ≤ δ). -/
 theorem firstChaos_criterion {f : (Fin k → ℝ) → ℝ} (hf : MemLp f 2 (stdPi k)) (δ : ℝ) :
     (∃ c e, ∫ ξ, (f ξ - aff c e ξ) ^ 2 ∂(stdPi k) ≤ δ ^ 2) ↔ ∫ ξ, chaosR f ξ ^ 2 ∂(stdPi k) ≤ δ ^ 2 := by

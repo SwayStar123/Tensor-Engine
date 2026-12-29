@@ -1,4 +1,5 @@
-/- The VarDim program as a design of the measurable induction (gaps G5a, G9; target (a) of the non-PL VarDim problem).
+/- The VarDim program as a design of the measurable induction (Borel nonlinearities, no
+   pseudo-Lipschitz hypothesis).
 
    At a positive profile n the executed program with the transposes tr of S below T is the cropped square program of
    width N = max n (`resampled_law`), whose input of instruction a is √N/√n_s times its row input on the first n_w

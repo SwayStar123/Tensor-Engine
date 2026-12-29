@@ -1,4 +1,4 @@
-/- P71 (4.17): a feedback program's `K`-clipping defects, their fourth powers and the moment budgets paying them. -/
+/- A feedback program's `K`-clipping defects, their fourth powers and the moment budgets paying them. -/
 import TensorEngine.Proofs.Programs.ClipMom.Profile
 import TensorEngine.Proofs.VardimPL.Clip
 
@@ -10,7 +10,7 @@ namespace TensorEngine.VardimReal
 
 open TensorEngine.Limits (clip)
 
-/-! ### Fourth powers of the defects (P71 (4.17)) -/
+/-! ### Fourth powers of the defects -/
 
 theorem one_add_sum_pow_le {j : ℕ} {x : Fin j → ℝ} (hx : ∀ l, 0 ≤ x l) (q : ℕ) :
     (1 + ∑ l, x l) ^ (q + 1) ≤ ((j : ℝ) + 1) ^ q * (1 + ∑ l, x l ^ (q + 1)) := by
@@ -18,10 +18,10 @@ theorem one_add_sum_pow_le {j : ℕ} {x : Fin j → ℝ} (hx : ∀ l, 0 ≤ x l)
     (fun i _ => Fin.cases zero_le_one (fun l => hx l) i) q
   simpa [Fin.sum_univ_succ] using h
 
-/-- The exponent `4 d_j(β) = 4 (p + 1 + β)` of p7c (5.9). -/
+/-- The exponent `4 d_j(β) = 4 (p + 1 + β)` of a defect's fourth-power budget. -/
 abbrev clipExp (p β : ℕ) : ℕ := 4 * (p + 1 + β)
 
-/-- P71 (4.17), pathwise: a normalised joint clipping defect, row by row, to the fourth power, against the row
+/-- Pathwise: a normalised joint clipping defect, row by row, to the fourth power, against the row
     average of `(1 + Σ|μ| + Σ|u_i|)^m`. -/
 private theorem defect_pow_four_le {a n : ℕ} {F : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hF : Limits.PseudoLipschitz (fun v : Fin (a + a) → ℝ =>
@@ -63,7 +63,7 @@ private theorem defect_pow_four_le {a n : ℕ} {F : (Fin a → ℝ) → (Fin a �
 variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ} (N : C → ℕ)
 
 variable (S) in
-/-- P71's defect of input `j` on the original inputs: `σφ_j(μ, h_i) - σφ_j(clip μ, clip h_i)`. -/
+/-- The defect of input `j` on the original inputs: `σφ_j(μ, h_i) - σφ_j(clip μ, clip h_i)`. -/
 def clipDefect (K : ℝ) (W : WIdx S N → ℝ) (j : ℕ) : Vec (N (S.inputClass j)) :=
   WithLp.toLp 2 fun i =>
     S.σ j * S.φ j (fun b => outMoment S N W b) (history S (S.inputClass j) (execute S N W j) i) -
@@ -142,14 +142,14 @@ private theorem rowDefect_pow_four_le {j : ℕ} {F : (Fin j → ℝ) → (Fin j 
   gcongr
   exact avg_one_add_pow_le N W hn (by simp only [clipExp]; omega)
 
-/-- P71 (4.17) for an input's defect. -/
+/-- The fourth-power budget of an input's defect. -/
 theorem FeedbackPLProgram.clipDefect_pow_four_le (P : FeedbackPLProgram S T L p) {R ν : ℝ}
     (hB : Balanced N R ν) {K : ℝ} (hK : 1 ≤ K) (β : ℕ) {j : ℕ} (hj : j < T) (W : WIdx S N → ℝ) :
     (‖clipDefect S N K W j‖ / Real.sqrt ν) ^ 4 ≤
       R ^ 2 * (L * 3 ^ p) ^ 4 / K ^ (4 * β) * defectBudget S N W j (S.inputClass j) (clipExp p β) :=
   rowDefect_pow_four_le N (F := fun μ u => S.σ j * S.φ j μ u) (P.input_pl j hj) P.L_nonneg hB hK β W _
 
-/-- P71 (4.17) for a moment's defect. -/
+/-- The fourth-power budget of a moment's defect. -/
 theorem FeedbackPLProgram.momentDefect_pow_four_le (P : FeedbackPLProgram S T L p) {R ν : ℝ}
     (hB : Balanced N R ν) {K : ℝ} (hK : 1 ≤ K) (β : ℕ) {j : ℕ} (hj : j < T) (W : WIdx S N → ℝ) :
     (‖momentDefect S N K W j‖ / Real.sqrt ν) ^ 4 ≤

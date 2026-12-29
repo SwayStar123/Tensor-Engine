@@ -16,7 +16,7 @@ variable {C : Type} [DecidableEq C] {T J p : ℕ} {L B R : ℝ}
 
 local notation "Case" => FeedbackCase C T J p L B R
 
-/-- P71 (4.17) on unmodified executed arguments, for both kinds of nonlinear evaluation. -/
+/-- Clipping defects on unmodified executed arguments, for both kinds of nonlinear evaluation. -/
 theorem local_defects (s : ℕ) :
     ∃ (A : ℝ) (m : ℕ), 0 ≤ A ∧ ∀ (z : Case) (K : ℝ), 1 ≤ K → ∀ k < T, ∀ W,
       (‖clipDefect z.spec z.width K W k‖ / Real.sqrt z.floor) ^ 4 +
@@ -208,7 +208,7 @@ private theorem fixed_history_defects (s : ℕ) :
   exact ⟨(pow_le_pow_left₀ hg (le_max_left (g k) (v k)) 4).trans h4,
     (pow_le_pow_left₀ hv (le_max_right (g k) (v k)) 4).trans h4⟩
 
-/-- P71 (4.17)–(4.19) for the entire input map, including recomputed scalar reads on the original history. -/
+/-- Clipping defects for the entire input map, including recomputed scalar reads on the original history. -/
 theorem input_defect (s : ℕ) :
     ∃ (A : ℝ) (m : ℕ), ∀ (z : Case) (K : ℝ), 1 ≤ K → ∀ k < T, ∀ W,
       rowSize z.width (z.spec.inputClass k)
@@ -230,7 +230,8 @@ theorem clipping :
   exact ⟨Λ, d, D, m, fun z =>
     ⟨specRun_executes z.regular z.width, hclip z, fun s K hK k hk W => hd s z K hK k hk W⟩⟩
 
-/-- P71 Lemma 8 gives arbitrary inverse powers of the clipping level in mean for balanced feedback runs. -/
+/-- The clipping gap (`mean_square_col_gap`) has arbitrary inverse powers of the clipping level in mean for balanced
+feedback runs. -/
 theorem mean_gap {k : ℕ} (hk : k < T) (e : ℕ) :
     ∃ A : ℝ, 0 ≤ A ∧ ∀ (z : Case) (K : ℝ), 1 ≤ K →
       ∫⁻ W, ENNReal.ofReal (clipGap z.spec z.width K W k) ∂law z.spec z.width ≤ ENNReal.ofReal (A / K ^ e) := by

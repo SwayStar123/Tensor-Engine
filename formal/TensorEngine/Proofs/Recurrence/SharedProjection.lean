@@ -1,4 +1,4 @@
-/- Shared key/value projections of one input stream (gpt-6-pro p26, Thm 9), for the executed scan without erasure
+/- Shared key/value projections of one input stream, for the executed scan without erasure
    and with decay 1 (erasing or decaying scans are not covered): the state has E S_ij² = σk² σv² Σ_{p,q} β_p β_q C_pq²,
    C = Gram/d, the read with an independent query E o_j² = n σq² σk² σv² Σ_{p,q} β_p β_q C_pq², and
    Σ β_p β_q C_pq² ≥ (Σ β)²/d whenever ‖x_s‖² = d. Over a stream of a fixed-size input (rank r fixed) the floor
@@ -41,7 +41,7 @@ lemma gramQuad_eq_frobenius {T d : ℕ} (x : Fin T → Fin d → ℝ) (w : Fin T
     _ = ∑ a, ∑ p, ∑ b, ∑ q, F p q a b := Finset.sum_comm
     _ = ∑ a, ∑ b, ∑ p, ∑ q, F p q a b := Finset.sum_congr rfl fun a _ => Finset.sum_comm
 
-/-- **p26 Thm 9, the T²/d floor.** For inputs of squared norm `d`, `wᵀ (C ∘ C) w ≥ (Σ w)² / d` for any weights
+/-- **Shared projections, the T²/d floor.** For inputs of squared norm `d`, `wᵀ (C ∘ C) w ≥ (Σ w)² / d` for any weights
     (`(tr B)² ≤ d ‖B‖_F²`, no spectral theorem). -/
 theorem gramQuad_ge_sq_sum_div {T d : ℕ} (x : Fin T → Fin d → ℝ) (hx : ∀ s, ∑ a, x s a ^ 2 = d)
     (w : Fin T → ℝ) : (∑ s, w s) ^ 2 / d ≤ gramQuad x w := by
@@ -73,7 +73,7 @@ lemma gramQuad_eq_unit {T d : ℕ} (x : Fin T → Fin d → ℝ) (w : Fin T → 
   rw [Finset.sum_div]
   exact Finset.sum_congr rfl fun i _ => by rw [div_mul_div_comm, Real.mul_self_sqrt (Nat.cast_nonneg d)]
 
-/-- The bounds of p26 Thm 9 for nonnegative weights, from the claim `delta_rule_shared_projection` part (2) at
+/-- The shared-projection bounds for nonnegative weights, from the claim `delta_rule_shared_projection` part (2) at
     `y_s = x_s / √d`: `Σ w² ≤ wᵀ (C ∘ C) w ≤ (Σ w)² ≤ d wᵀ (C ∘ C) w`. -/
 theorem gramQuad_bounds {T d : ℕ} (hd : 0 < d) (x : Fin T → Fin d → ℝ) (hx : ∀ s, ∑ a, x s a ^ 2 = d)
     (w : Fin T → ℝ) (hw : ∀ s, 0 ≤ w s) :
@@ -183,7 +183,8 @@ lemma proj_fourth_moment {n m d : ℕ} {Wk : Ω → Fin n → Fin d → ℝ} {Wv
     integral_proj_mul_proj hki hki _ hkcov, integral_proj_mul_proj hvj hvj _ hvcov]
   ring
 
-/-- **p26 Thm 9, the state identity** (no erasure, decay 1; erasing scans are not covered), from the claim `delta_rule_shared_projection` part (1). Keys `W_k x_p`, values
+/-- **Shared projections, the state identity** (no erasure, decay 1; erasing scans are not covered), from the claim
+    `delta_rule_shared_projection` part (1). Keys `W_k x_p`, values
     `W_v x_p` of one deterministic input stream, `W_k ⊥ W_v`, `E[W_k[i,a] W_k[i,b]] = δ_ab σk²/d`,
     `E[W_v[j,a] W_v[j,b]] = δ_ab σv²/d` (Gaussian init, or any such law): the executed scan's state after `s ≤ T`
     positions has `E S_ij² = σk² σv² Σ_{p,q<s} β_p β_q C_pq²`. -/
@@ -225,7 +226,7 @@ theorem shared_projection_state_floor [IsProbabilityMeasure P] {T n m d : ℕ} (
   rw [shared_projection_state_moment Wk Wv hind hk2 hv2 σk σv i j hkcov hvcov x beta hs]
   exact mul_le_mul_of_nonneg_left (gramQuad_ge_sq_sum_div x hx _) (by positivity)
 
-/-- **p26 Thm 9, the read** (no erasure, decay 1). With an independent query projection `q_t = W_q x_t`,
+/-- **Shared projections, the read** (no erasure, decay 1). With an independent query projection `q_t = W_q x_t`,
     `W_q ⊥ (W_k, W_v)`, `E[W_q[i,a] W_q[i',b]] = δ_ii' δ_ab σq²/d` and `‖x_t‖² = d`: the executed scan's read has
     `E o_j² = n σq² σk² σv² Σ_{p,q≤t} β_p β_q C_pq²`. -/
 theorem shared_projection_read_moment [IsProbabilityMeasure P] {T n m d : ℕ} (Wq Wk : Ω → Fin n → Fin d → ℝ)

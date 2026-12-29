@@ -39,7 +39,7 @@ theorem scalar_table {M : ℕ → ℕ → ℝ} {k : ℕ} (hk : k < T)
   exact add_le_add (le_refl (1 : ℝ≥0∞)) (sum_le_sum fun (b : Fin k) _ =>
     (hM z b b.isLt m).trans (ENNReal.ofReal_le_ofReal (le_abs_self _)))
 
-/-- P71 Proposition 9 combines the profile column table with the scalar growth bound. -/
+/-- The moment tables combine the profile column table (`profile_moment_tables`) with the scalar growth bound. -/
 theorem moment_tables :
     ∃ Mv Ms : ℕ → ℕ → ℝ, ∀ (z : Case) k, k < T → ∀ q : ℕ,
       (∫⁻ W, ENNReal.ofReal (empMoment z.spec z.width W k q) ∂law z.spec z.width ≤ ENNReal.ofReal (Mv k q)) ∧

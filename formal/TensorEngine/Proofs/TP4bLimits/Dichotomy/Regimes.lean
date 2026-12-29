@@ -2727,7 +2727,7 @@ theorem bounded_optimizer_inputs (hi : p.InitStable) (hg : p.InitFaithful) (hb :
     (S : Schedule B) (s : ℕ) (l : Layer H) : BoundedScale (E.gradSize p S s l) := by
   exact E.trainingTest_tight p hi hg hb S s (.gradient l)
 
-/-- The uniform local P73 estimate makes the ket continuous in the learning rate. -/
+/-- The uniform local tail estimate makes the ket continuous in the learning rate. -/
 private theorem trainingKet_continuous (A : TrainingReadout H d B) :
     Continuous (fun η => A.P.encoded.ketAvg (fun row => row A.coord) (A.center η)) := by
   let P := A.P.encoded

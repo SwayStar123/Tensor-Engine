@@ -118,6 +118,7 @@ def test_repository_paths_reads_literals_and_joins():
     ("email", "mail person@" + "example.ai"),
     ("email", "mail person@" + "example.com.au."),
     ("email", "mail person@" + "mytest.dev"),
+    ("email", "mail jane.doe@" + "Company.Com"),
 ])
 def test_each_generic_detector_fires(kind, text):
     assert release_tree.problems({"x.md": f"first\n{text}\n".encode()}, release_tree.GENERIC) == [f"x.md:2: {kind}"]
@@ -137,6 +138,7 @@ def test_each_generic_detector_fires(kind, text):
     'except E:\\n    pass; raise ValueError("Error:\\nfoo"); print("C:\\n" + x); s = "a:\\tb:\\tc"',
     r"$f:\to\mathbb R$, $\{k:\lambda_k\ge B\}$, X:\alpha\mapsto\beta, a:\\b, D:\x\y",
     "x@example.org., a@sub.example.net, u@host.localhost, v@a.invalid, w@b.c.test, z@ex.example",
+    "bundle@TensorEngine.Rules.Attend",
 ])
 def test_detectors_ignore_examples_placeholders_code_and_tex(text):
     assert release_tree.problems({"x.md": text.encode()}, release_tree.GENERIC) == []
@@ -186,6 +188,13 @@ def test_path_keyed_json_listings_lose_the_dropped_paths():
     assert release_tree.unlisted(listing, {"lib/a.md"}) == b'{\n "a.py": 1\n}\n'
     assert release_tree.unlisted(listing, {"x.md"}) == listing
     assert release_tree.unlisted(b'{ "lib/a.md":2}', {"lib/a.md"}) == b'{ "lib/a.md":2}'  # not reproducible: kept
+    nested = b'{\n "fresh": 1,\n "units": {\n  "a.py": [0.3, 0.0],\n  "lib/a.md": [0.1, 0.0]\n }\n}\n'
+    assert release_tree.unlisted(nested, {"lib/a.md"}) == b'{\n "fresh": 1,\n "units": {\n  "a.py": [0.3, 0.0]\n }\n}\n'
+
+
+def test_gitattributes_lose_the_dropped_paths_lines():
+    attributes = b"*.sh text eol=lf\nlib/a.md merge=union\nlib/a.mdx merge=union\n"
+    assert release_tree.attributes(attributes, {"lib/a.md"}) == b"*.sh text eol=lf\nlib/a.mdx merge=union\n"
 
 
 def _manifest(*paths: str) -> dict[str, tuple[int, bytes]]:

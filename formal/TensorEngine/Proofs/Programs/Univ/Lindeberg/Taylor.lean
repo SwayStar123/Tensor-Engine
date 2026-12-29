@@ -1,4 +1,4 @@
-/- Lindeberg replacement (task 41), step 1: second-order Taylor bound on ℝ with a polynomially growing third
+/- Lindeberg replacement, step 1: second-order Taylor bound on ℝ with a polynomially growing third
    derivative, and the resulting growth bound |ψ u| ≤ A (1 + ‖u‖)^(p+3) of a C³ function on ℝ^B with
    ‖D³ψ‖ ≤ C (1 + ‖u‖)^p (the Taylor polynomial of degree 2 at 0 is an unconstrained constant). -/
 import Mathlib.Analysis.Calculus.Taylor

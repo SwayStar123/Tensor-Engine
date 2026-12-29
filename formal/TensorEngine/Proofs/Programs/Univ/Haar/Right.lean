@@ -1,4 +1,4 @@
-/- Right invariance of the orthogonal init (task 41): `(haarLaw n).map (· * V) = haarLaw n` for every orthogonal V.
+/- Right invariance of the orthogonal init: `(haarLaw n).map (· * V) = haarLaw n` for every orthogonal V.
    `haarLaw n` lives on the compact group `O n` of orthogonal matrices (`haarOn`), is left invariant
    (`haarLaw_map_mul`), hence is a Haar probability measure; right translation of it is again one, and two Haar
    probability measures coincide (`isHaarMeasure_eq_of_isProbabilityMeasure`). The same argument characterises the

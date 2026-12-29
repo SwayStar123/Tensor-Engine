@@ -1,4 +1,4 @@
-/- Lindeberg swap, entry-wise (task 41, G11): the remainder of the second-order Taylor expansion of `F` in one entry
+/- Lindeberg swap, entry-wise: the remainder of the second-order Taylor expansion of `F` in one entry
    `κ` is dominated by `√n^{-3} ∫₀¹ |κ-entry|³ |∂³_κ F| (scaleAt κ θ ·) dθ` (`lineRem_le`). For two standardised
    entry laws in the class, swapping the law of entry κ then changes `E F` by at most `(m 6 + C) / (2 n² √n)`
    (`swap_step`), given the L² bound `C / n²` on `∂³_κ F` under every product law of the class (`hcubic`). -/

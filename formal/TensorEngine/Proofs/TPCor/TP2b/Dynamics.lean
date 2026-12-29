@@ -455,7 +455,7 @@ theorem coupled_initial_readout (hN : N.Regular) (n : ℕ) :
     Matrix.nonneg_iff_posSemidef.mp (CFC.sqrt_nonneg (A u * (A u)ᵀ)))
   have hB : Measurable B := measurable_matrix_mul (htr.measurable.comp hAm) hU
   have hP : Measurable P := (continuous_id.matrix_mul htr).measurable.comp hB
-  -- Project the independent reader in the complementary space [T:1170-1174, §9a#6].
+  -- Project the independent reader in the complementary space [T:1170-1174], with v̄ in place of the printed v.
   let F := fun (u : J → ℝ) (p : (Fin n → ℝ) × (Fin b → ℝ)) => (1 - P u) *ᵥ p.1 + B u *ᵥ p.2
   have hF : Measurable (fun p : (J → ℝ) × ((Fin n → ℝ) × (Fin b → ℝ)) => F p.1 p.2) :=
     ((continuous_fst.matrix_mulVec continuous_snd).measurable.comp

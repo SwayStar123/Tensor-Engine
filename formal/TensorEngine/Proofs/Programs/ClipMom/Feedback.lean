@@ -17,7 +17,7 @@ def specRun (S : Spec C) (N : C → ℕ) : ProfileRun S N where
   input := fun _ G => input S N G
   col := fun W k i => outVec S N W k i
 
-/-- P71 (4.4): the `K`-clipped execution on the same seed, every moment recomputed with both reads clipped. -/
+/-- The `K`-clipped execution on the same seed, every moment recomputed with both reads clipped. -/
 def clipRun (S : Spec C) (N : C → ℕ) (K : ℝ) : ProfileRun S N where
   input := fun _ G => input (S.clipped K) N G
   col := fun W k i => outVec (S.clipped K) N W k i
@@ -44,7 +44,7 @@ theorem clipRun_executes {K : ℝ} (hK : 0 ≤ K) : (clipRun S N K).Executes T :
 
 end Executes
 
-/-- A member of the family sharing the constants of P71 (2.1) and the balance box. -/
+/-- A member of the family sharing the growth constants and the balance box. -/
 structure FeedbackCase (C : Type) (T J p : ℕ) (L B R : ℝ) where
   spec : Spec C
   width : C → ℕ
@@ -136,7 +136,7 @@ private theorem clipped_moment_lip_prefix (z : Case) {K : ℝ} (hK : 1 ≤ K) {k
     _ ≤ (1 + D) ^ T * V :=
       mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (le_add_of_nonneg_right hD) hbT) hV
 
-/-- P71 (4.1), (4.4)–(4.6) give bounded Lipschitz inputs after folding the scalar recursion. -/
+/-- The clipped execution has bounded Lipschitz inputs after folding the scalar recursion. -/
 theorem clipped_boundedLip :
     ∃ (Λ : ℝ) (d : ℕ), ∀ (z : Case) (K : ℝ), 1 ≤ K → (clipRun z.spec z.width K).BoundedLip T (Λ * K ^ d) := by
   let U : ℝ := 1 + |L| * 3 ^ p

@@ -47,7 +47,7 @@ theorem lipMAt_mul_le {H ℓ β s : ℝ} (hH : 0 ≤ H) (hℓ : 0 ≤ ℓ) (hβ 
   dsimp only [U]
   ring
 
-/-- P71 Lemma 7 at a balanced profile, with the amplitude and history sensitivity kept separate. -/
+/-- Clipped coordinate norm at a balanced profile, with the amplitude and history sensitivity kept separate. -/
 theorem ProfileRun.BoundedLip.clipped_coordinate_norm_le {C : Type} {S : Spec C} {N : C → ℕ}
     {F : ProfileRun S N} {T J k a : ℕ} {ℓ β R ν : ℝ} (h : F.BoundedLip T ℓ β)
     (hB : Balanced N R ν) (hJ : S.M ≤ J) (hk : k < T) (ha : 1 ≤ a) (i : Fin (N (S.outputClass k))) :

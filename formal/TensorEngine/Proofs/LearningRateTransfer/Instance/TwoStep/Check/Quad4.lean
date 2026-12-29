@@ -5,8 +5,9 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Quad
 two-point Gauss–Legendre rule on cells of [0, 8] (the values at enclosures of the nodes m ∓ h/(2√3) and the error
 h⁵·sup|f⁗|/4320 from a 4-jet over the cell) and its tensor product on cells of [0, 8] × [−8, 8] (four node values and
 the error hx·hy·(hx⁴·sup|f_xxxx| + hy⁴·sup|f_yyyy|)/4320 from the x- and y-jets over the cell), the flat rule beside
-both; every program split into a parameter-only prelude, evaluated once per check, and its main part; #90's chunks
-over [0, 8], split trees with claimed subtrees over the plane, and the channels' totals. Soundness: `Sound.lean`. -/
+both; every program split into a parameter-only prelude, evaluated once per check, and its main part; the window
+checker's chunks (`Window.Check`) over [0, 8], split trees with claimed subtrees over the plane, and the channels'
+totals. Soundness: `Sound.lean`. -/
 
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
@@ -178,14 +179,14 @@ def chunkOk2 (sp : Split) (box : List Ival) (c : Chunk2) : Bool :=
 
 /-! ### Channels -/
 
-/-- #90's chunks are contiguous over [0, 8] and their claims give `total`, with the tail 2^−32 of the two-step
+/-- The chunks are contiguous over [0, 8] and their claims give `total`, with the tail 2^−32 of the two-step
 integrands (envelope 32(1 + x²)). -/
 def Channel.chain4Ok (ks : List ℕ) (ch : Channel) : Bool :=
   match chainSum ks 0 ch.chunks with
   | some I => boxSub (I.map (gaussTail 32)) ch.total
   | none => false
 
-/-- A #90 channel over [0, 8] certified by `chunkOk1`. -/
+/-- A channel (`Window.Check.Channel`) over [0, 8] certified by `chunkOk1`. -/
 def Channel.Ok4 (sp : Split) (box : List Ival) (ch : Channel) : Prop :=
   Channel.chain4Ok sp.outs ch = true ∧ ∀ c ∈ ch.chunks, chunkOk1 sp box c = true
 

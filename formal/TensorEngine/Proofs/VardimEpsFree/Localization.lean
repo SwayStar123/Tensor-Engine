@@ -34,7 +34,7 @@ theorem row_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r : ℝ
     -- Append the same hat and correction sum to the common prefix.
     simp only [Spec.row, hrow, hinput]
 
-/-- Prop 13 preserves the Gaussian covariance and transpose corrections at every frozen stage. -/
+/-- Projecting the moments preserves the Gaussian covariance and transpose corrections at every frozen stage. -/
 theorem stage_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r : ℝ) (ρ : C → ℝ)
     (h : ∀ b < T, projectMoment (α b) r (β b) = γ b) :
     ((S.projectMoments α r).freeze β).stage ρ T = (S.freeze γ).stage ρ T := by
@@ -111,7 +111,7 @@ theorem realLimit_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r
   rw [hstage]
   exact integral_congr_ae (Eventually.of_forall fun z => congrArg ψ (hrow z))
 
-/-- P71 Prop 13 fixes the causally computed scalar centres at the chosen ratio. -/
+/-- Projecting the moments fixes the causally computed scalar centres at the chosen ratio. -/
 theorem alpha_projectMoments (S : Spec C) (ρ : C → ℝ) (hr : 0 ≤ r) (b : ℕ) :
     (S.projectMoments (S.alpha ρ) r).alpha ρ b = S.alpha ρ b := by
   let Q := S.projectMoments (S.alpha ρ) r
@@ -138,7 +138,7 @@ theorem alpha_projectMoments (S : Spec C) (ρ : C → ℝ) (hr : 0 ≤ r) (b : �
         exact realLimit_projectMoments_freeze S (S.alpha ρ) β γ r ρ hfreeze (S.momentClass b) _
       _ = S.alpha ρ b := (Spec.alpha.eq_1 S ρ b).symm
 
-/-- P71 (6.3) takes the exit of the projected execution from the open box. -/
+/-- The projected execution stays in the open moment box; the complement is its exit. -/
 def staysInMomentBox (S : Spec C) (T : ℕ) (α : ℕ → ℝ) (r : ℝ) (N : C → ℕ) : Set (WIdx S N → ℝ) :=
   {W | ∀ b < T, |outMoment S N W b - α b| < r}
 
@@ -246,7 +246,7 @@ theorem projected_outMoment_cvp (P : LocalFeedbackPLProgram S T (S.alpha ρ) r L
   exact ((executed_frozen_gap_tendsto P.project ρ hρ hN).2 b hb).congr_lim
     (alpha_projectMoments S ρ P.radius_pos.le b)
 
-/-- P71 Prop 13, TP III [A:366-379], localises feedback with exact same-weight agreement off a vanishing exit. -/
+/-- Localisation (TP III [A:366-379]): feedback is localised with exact same-weight agreement off a vanishing exit. -/
 theorem localize_moment_feedback (P : LocalFeedbackPLProgram S T (S.alpha ρ) r L p)
     (hρ : ∀ c, 0 < ρ c) (hν : Tendsto ν atTop atTop)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) :

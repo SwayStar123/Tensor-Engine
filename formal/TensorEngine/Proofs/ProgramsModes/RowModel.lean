@@ -87,7 +87,7 @@ structure SymmetricRows (T : Set ((Fin d → ℝ) → ℝ) := plTests d) : Prop 
   integrable_limit : ∀ f ∈ T, Integrable (f ∘ D.limitRow) D.noise
   exchangeable : ∀ m, Blocks.Exchangeable ((D.law m).map (D.row m))
 
-/-- P71's mean and TP3's sampling conclusions along a diverging width sequence. -/
+/-- The mean and TP3's sampling conclusions along a diverging width sequence. -/
 structure MeanModes (T : Set ((Fin d → ℝ) → ℝ) := plTests d) : Prop extends SymmetricRows D T where
   averages : D.PowerMeans T
   averages_real : D.RealPowerMeans T

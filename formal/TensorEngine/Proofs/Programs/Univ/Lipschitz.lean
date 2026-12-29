@@ -1,4 +1,4 @@
-/- Universality of the Tensor Programs master theorem for Lipschitz nonlinearities (task 41, a2; Golikov–Yang Thm D.2).
+/- Universality of the Tensor Programs master theorem for Lipschitz nonlinearities (Golikov–Yang Thm D.2).
    `netsor_general_master_univ_lip`: every general NETSOR⊤ program (transposes, reuse) whose nonlinearities are
    Lipschitz (relu, leaky relu, hard tanh, ...) converges, under iid sub-Gaussian standardised entries, to the
    Gaussian limit, for degree-1 pseudo-Lipschitz test functions. Three-term argument: mollify each φ_k to a PolySmooth

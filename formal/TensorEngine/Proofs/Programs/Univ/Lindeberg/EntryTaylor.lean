@@ -1,4 +1,4 @@
-/- Lindeberg swap, entry-wise (task 41, G11): the second-order Taylor bound on ℝ with the integral form of the
+/- Lindeberg swap, entry-wise: the second-order Taylor bound on ℝ with the integral form of the
    remainder, `|f x − T₂ f x| ≤ (|x|³/2) ∫₀¹ |f'''(θ x)| dθ`. Unlike the Lagrange form of `Taylor.lean` it keeps the
    third derivative inside an integral over the segment, where it is controlled in L² by the a-priori bounds. -/
 import Mathlib.Analysis.Calculus.Taylor

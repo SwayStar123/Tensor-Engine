@@ -1,4 +1,4 @@
-/- One block step for programs (task 41): under the master statement for the first K0 instructions (iid law μ), the
+/- One block step for programs: under the master statement for the first K0 instructions (iid law μ), the
    master statement holds for the first K0 + B instructions and C³ compactly supported tests ψ, with the limit
    `stepLim` (the Gaussian average over the last block, with covariance the limit Gram matrix of its inputs). The
    rows of the last block are `Fin.append (prefix) (rowS X (a i))` (`gvarsR_block`), so `block_step` applies over the

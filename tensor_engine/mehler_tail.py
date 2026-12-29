@@ -1,6 +1,6 @@
 """Enclosure of h(rho) = sum_k a_k rho^k (a_k >= 0) from the leading coefficients' intervals and the Parseval totals
 M_j = sum_k k^(j) a_k (k^(j) = k (k - 1) .. (k - j + 1); None from the first unavailable one). Univariate Mehler /
-Parseval is proved (`HermiteGauss.correlation_mem_enclosure`; status in docs/todo.md (h)): for an activation g,
+Parseval is proved (`HermiteGauss.correlation_mem_enclosure`): for an activation g,
 a_k = c_k^2 / k! and M_j = E (g^(j))^2 satisfy Parseval and the derivative totals, and h(rho) = E g(X) g(Y).
 Not proved: that the Python programs behind the intervals denote those quantities (`gauss_quad`), and the softmax
 rows' multivariate Mehler / Parseval (`softmax_moments.MehlerSeries`).

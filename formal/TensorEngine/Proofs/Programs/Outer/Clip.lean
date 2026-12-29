@@ -1,4 +1,4 @@
-/- NE⊗OR⊤ programs, clipping (P71 (4.4) for outer nonlinearities): the K-clipped kernel ψ^K reads every argument
+/- NE⊗OR⊤ programs, clipping for outer nonlinearities: the K-clipped kernel ψ^K reads every argument
    clipped to [-K, K] (`clipK`, by `StableDeg.clip`). It is Lipschitz with constant |L| (1 + 2K)^p and bounded by (|ψ 0| + |L|)(1 + K)^(p+1),
    and it differs from ψ by |L| (1 + 2‖x‖)^(p+1+s) / K^s for every s (`clipK_lip`, `clipK_abs_le`, `clipK_defect`). -/
 import TensorEngine.Proofs.Programs.Outer.Lang
@@ -67,7 +67,7 @@ lemma clipK_abs_le (hQ : PLn Q L p) (hK : 0 ≤ K) (x : (Fin m → ℝ) × (Fin 
     gcongr
     exact norm_clipJ_le hK x)
 
-/-- **Clipping defect** (P71 (4.2)): |ψ(x) − ψ^K(x)| ≤ |L| (1 + 2‖x‖)^(p+1+s) / K^s for K ≥ 1. -/
+/-- **Clipping defect**: |ψ(x) − ψ^K(x)| ≤ |L| (1 + 2‖x‖)^(p+1+s) / K^s for K ≥ 1. -/
 lemma clipK_defect (hQ : PLn Q L p) (hK : 1 ≤ K) (s : ℕ) (x : (Fin m → ℝ) × (Fin r → Fin m → ℝ)) :
     |Q x - Q (clipJ K x)| ≤ |L| * (1 + 2 * ‖x‖) ^ (p + 1 + s) / K ^ s := by
   have hK0 : 0 < K := by linarith

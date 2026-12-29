@@ -4,7 +4,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Ledger
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Mixture
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Quadrature
 
-/-! The window [1/4, 5] from the certificate gates and the monotonicity criterion (p4b (1), (9), (10)), and the analytic
+/-! The window [1/4, 5] from the certificate gates and the monotonicity criterion (`criterion`), and the analytic
 inputs of the checker from the node checks. -/
 
 open Set
