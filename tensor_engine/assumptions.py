@@ -521,8 +521,8 @@ def _sites(pairs) -> dict:
 
 
 def attained_change_uncancelled(uses) -> Stated:
-    """Readings of an attained change (a read, or a tensor found non-lazy) whose unattained part is not shown smaller
-    on every axis (`solve.unattained_below`, `Derivation.unattained_delta`); ``uses``: (tensor, how it is read)."""
+    """Readings of an attained change (a read, or a tensor found non-lazy) beside an unattained remainder
+    (`Derivation.unattained_delta`); ``uses``: (tensor, how it is read)."""
     return Stated("attained change not cancelled",
                   "Each reading takes the attained part of a change as a lower bound of the whole, whose unattained "
                   "part (a claim, update or input part, or the blocks' writes beside a stream start's change) is not "

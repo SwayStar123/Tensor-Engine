@@ -313,7 +313,7 @@ def _fading_fix(op, depth) -> str:
 
 
 def _lazy(graph, derivation) -> list[Finding]:
-    """Distinguish a proved shortfall from a comparison with no attained change."""
+    """Distinguish a proved shortfall from a missing or insufficient witness."""
     by_change: dict[Mono, list[str]] = {}
     lazy = derivation.lazy()
     for tensor, change in lazy.items():
@@ -324,11 +324,24 @@ def _lazy(graph, derivation) -> list[Finding]:
                      "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
                      "so the desiderata can raise their change, or accept the lazy regime")
              for change, tensors in by_change.items()]
-    missing = sorted(t for t in derivation.attained_compared if t not in lazy and derivation.attained_delta.get(t) is None)
-    if missing:
-        found.append(Finding("undetermined", nearest_params(graph, *missing),
-                             f"{', '.join(missing)} are not shown to learn: no part of their per-step change is attained",
-                             "no attained change per step", "the comparison is open; check the stated change assumptions"))
+    # Report a shortage in either comparison even if the other has a full witness.
+    open_changes = {}
+    for name in sorted(derivation.attained_compared - lazy.keys()):
+        natural = derivation.forward[name].min(ONE)
+        for part, _, change, gain in derivation._change_bounds(name):
+            if change is None or not natural.le(change + gain):
+                open_changes.setdefault((part, change, gain), []).append(name)
+                if change is None and part == "total":    # no change witnessed at all
+                    break
+    for (part, change, gain), tensors in open_changes.items():
+        what = "no part of their per-step change is attained" if change is None and part == "total" else (
+            f"the attained {part} change does not reach their scale")
+        scaling = "no attained change per step" if change is None else f"attained change {change} per step"
+        if gain != ONE:
+            scaling += f" with budget {gain}"
+        found.append(Finding("undetermined", nearest_params(graph, *tensors),
+                             f"{', '.join(tensors)} are not shown to learn: {what}", scaling,
+                             "the comparison is open; check the stated change assumptions"))
     return found
 
 

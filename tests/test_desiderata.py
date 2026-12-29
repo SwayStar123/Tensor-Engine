@@ -335,7 +335,8 @@ def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     (read,) = [read for read in d.reads if read.op == "h1"]
     assert d.delta["W_h1"] == Mono() and not Mono().le(d.attained_delta["W_h1"])
     assert d.unwitnessed() == {read: mono_max([d.forward["W_h1"], d.attained_delta["W_h1"]])}
-    assert d.unmet() == {}
+    assert d.unmet() == {} and not d.open_rays    # evaluation, not a witness search
+    assert any(p.at == ("W_h1",) and "unwitnessed" in p.line for p in d.stated)
     assert derive_for(g, ADAM).degenerate() == {}
     _exempt(monkeypatch, SILU_CHANGE)
     d, regimes = audit()
@@ -459,6 +460,8 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
         assert not desiderata_module.violates(d, d.assumptions, {"width": F(1)})
         stated, = [s for s in d.stated if s.name == premise.name]
         assert "unwitnessed" in stated.line and premise.name not in _decisions(d)
+        point = evaluate(g, d.scales, d.assumptions)
+        assert stated in point.stated and not point.unmet() and not point.open_rays
     else:
         assert d.unmet()["nondegenerate"] == {read: gain}
         assert set(d.desiderata_conflicts) == {"width=1", "depth=1", "depth=1, width=1"}
@@ -474,6 +477,67 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
         fallback = derive_for(g, ADAM, d.assumptions, init={"map": small})
     assert core.UNAVAILABLE in fallback.stated and _same_rules(d, fallback)
     assert fallback.unmet() == d.unmet() and _decisions(fallback) == _decisions(d)
+
+
+def test_an_uncapped_change_can_supply_a_necessary_alternative():
+    """Moving the free scale off the contraction leaves an uncapped interior score. Its coherent change
+    can grow as sqrt(n), offsetting the second n^-1/2 multiplier. The necessary LP cannot discard it."""
+    def example(separate):
+        g = Graph()
+        w = g.dim("n", width=1)
+        x = g.input("x", w, encoding="dense")
+        q, k = (g.norm(g.linear(x, w, "W_" + c), c, gain=False, eps=0) for c in "qk")
+        if separate:
+            scores = g.contract(q, k, w, "scores", scale=Mono.of(width="-1/2"))
+            gate = g.scale(scores, None, "gate")
+        else:
+            gate = g.contract(q, k, w, "gate", scale=None)
+        y = g.attend(g.softmax(gate, "prob"), g.linear(x, w, "v"), "att")
+        a = g.linear(x, w, "a")
+        z = g.act(g.linear(y, w, "z"), "tanh", "sat")
+        g.loss(g.linear(g.scale(g.mul(a, z, "prod"), Mono.of(width=1), "boost"), g.dim("out"), "out"))
+        return g
+
+    for separate in (False, True):
+        g = example(separate)
+        d = derive_for(g, ADAM)
+        assert not d.desiderata_conflicts
+        assert d.forward["gate"] == Mono.of(width="-1/2") and d.delta["gate"] == ONE
+        if separate:
+            assert d.delta["scores"] == Mono.of(width="1/2")
+        # Transfer a power of n from a to z. Their product still fits n^-1, but now sat reads a unit input.
+        scales = d.scales.copy()
+        for name, shift in (("a", -1), ("z", 1)):
+            scale, step = scales[name], Mono.of(width=shift)
+            scales[name] = replace(scale, sigma=scale.sigma + step, mu=scale.mu + step, grown=scale.mu + step)
+        alt = evaluate(g, scales, d.assumptions, d.factors)
+        assert not alt.issues and not alt.unmet() and not alt.lazy()
+        assert alt.forward["z"] == ONE and alt.forward["a"] == Mono.of(width=-1)
+
+
+def test_an_open_evaluation_retains_the_own_comparison():
+    g = tied_roundtrip()
+    order = derive_for(g, ADAM, OFF)
+    point = evaluate(g, order.scales, factors=order.factors)
+    assert not point.unmet() and not point.open_rays
+    for name in ("Wt", "Wf"):
+        assert point._lazy_change(name, attained=True)
+        assert any(p.name == solve.non_lazy_tensor(name).name and "unwitnessed" in p.line for p in point.stated)
+
+
+def test_a_depth_suppressed_remainder_can_cancel_a_read_on_width():
+    g = Graph()
+    w = g.dim("n", width=1)
+    x = g.input("x", w, encoding="dense")
+    t = g.add(x, g.scale(g.linear(x, w, "embed"), Mono.of(depth=-1), "small"), "sum")
+    h = g.linear(t, w, "hid")
+    g.loss(g.linear(g.act(h, "tanh", "read"), g.dim("out"), "out"))
+    d = solve.derive(g, Assumptions(desiderata=("nondegenerate",)), init={"hid": Mono.of(width="-3/2")})
+    assert d.forward["hid"] == Mono.of(width=-1) and d.attained_delta["hid"] == ONE
+    assert d.unattained_delta["hid"] == Mono.of(depth=-1)
+    for point in (d, evaluate(g, d.scales, d.assumptions)):
+        assert [r.tensor for r in solve._uncancelled_reads(point)] == ["hid"]
+        assert any(s.name == UNCANCELLED and "hid" in s.at for s in point.param_stated["hid"])
 
 
 def test_without_the_core_witness_search_cannot_promote_a_held_read_or_placement(monkeypatch):
@@ -501,16 +565,20 @@ def test_partial_reads_through_user_gates_and_scale_respellings():
         x = g.linear(g.input("x", g.dim("in")), g.dim("n", width=1), "map")
         h = g.act(x, "silu", "smooth")
         port = terms.Input((terms.B, terms.P, *terms.features(h.dims)), 0)
-        z = g.define(terms.Defn(make(port)), (h,), "gate")
+        z = (g.scale(h, ONE, "gate", base_factor=.25) if make is None else
+             g.define(terms.Defn(make(port)), (h,), "gate"))
         g.loss(g.linear(g.act(z, "tanh", "read"), g.dim("out"), "out"))
         return g
 
+    small = Mono.of(width=-1)
+    assumptions = Assumptions(desiderata=("nondegenerate",))
+    canonical = derive_for(graph(None), ADAM, assumptions, init={"map": small})
     for gate in (lambda x: co("mul", x, co("sigmoid", co("add", c(.125), co("mul", x, c(1.5))))),
                  lambda x: co("mul", x, co("rsqrt", co("add", c(3), co("sq", x)))),
                  lambda x: co("mul", x, co("rsqrt", co("add", c(3), co("sq", co("tanh", x))))),
                  lambda x: co("mul", c(.25), x), lambda x: co("mul", x, c(.25)), lambda x: co("div", x, c(4))):
-        small = Mono.of(width=-1)
-        d = derive_for(graph(gate), ADAM, Assumptions(desiderata=("nondegenerate",)), init={"map": small})
+        d = derive_for(graph(gate), ADAM, assumptions, init={"map": small})
+        assert d.scales == canonical.scales and d.factors == canonical.factors
         read, = [r for r in d.reads if r.op == "read"]
         assert d.params["map"].mu == ONE and d.params["out"].sigma == d.params["out"].mu == small
         assert (read.attained_scale(d), read.scale(d)) == (small, ONE)

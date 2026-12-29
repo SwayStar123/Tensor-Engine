@@ -300,17 +300,18 @@ class Build:
     carried_reads: dict = field(compare=False)
     met: dict = field(compare=False)    # the tensors whose row meets two copies of one source's change -> the sources
     refusal_only_attainment: frozenset[str] = frozenset()
+    uncapped: frozenset[Var] = frozenset()   # bound variables without a unit cap; not implication witnesses
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
         """What the desiderata solve adds to make them exact (`_term_splits`)."""
-        return _term_splits(self.desiderata, self.terms, self.frozen_terms, self.pieces, self.held)
+        return _term_splits(self.desiderata, self.terms, self.frozen_terms, self.pieces, self.held, self.uncapped)
 
     @cached_property
     def necessary(self) -> tuple[Desideratum, ...]:
         """For refutation only. Widen before pruning: a stronger witness may no longer imply its neighbour."""
-        rows = _pruned([d.necessary() for d in self.pruning.before]).after
-        return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held)
+        rows = _pruned([d.necessary() for d in self.pruning.before], self.uncapped).after
+        return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held, self.uncapped)
 
     @property
     def frozen_splits(self) -> tuple[Desideratum, ...]:
@@ -913,15 +914,15 @@ def _formal_choice(method):
     return run
 
 
-def _proof(expr: Affine) -> bool:
+def _proof(expr: Affine, uncapped=frozenset()) -> bool:
     """`nonpositive`, in a `formal` build only where it holds at every value of its axes (swept: a true comparison
     holds on every ray of them; an answer that can differ between their values is no proof)."""
     axes = _formal_axes.get()
     if not axes:
-        return nonpositive(expr)
+        return nonpositive(expr, uncapped=uncapped)
     try:
         with swept(axes):
-            return nonpositive(expr)
+            return nonpositive(expr, uncapped=uncapped)
     except NotUniform:
         return False
 
@@ -973,6 +974,7 @@ class _LPContext(_Channels):
         self.held: dict[Var, None] = {}
         self.known_reads: dict[Var, None] = {}   # the variables read at the previous solve's scale (`_known_reads`)
         self.noise_rows: set[int] = set()        # indices in ``rows`` of the noise channels' rows
+        self.uncapped: set[Var] = set()    # maxima not constrained to be O(1) (`_bound_var`)
         self.capped: dict[Var, None] = {}   # held reads whose proof search hit MAX_PROOF_FORMS (`_proved`)
 
     def le(self, expr, bound: Mono, why: str, source: RowSource | None = None, rows: list | None = None) -> None:
@@ -1045,7 +1047,7 @@ class _LPContext(_Channels):
         used, frozen, self.used_known = self.used_known, self.frozen, False
         if isinstance(x, Affine):
             x = self._known_reads(x, hold=False)
-        if _proof(self._known_reads(Affine(ONE) + x - cap, hold=False)):
+        if _proof(self._known_reads(Affine(ONE) + x - cap, hold=False), self.uncapped):
             result = x
         else:
             self.frozen = frozen or self.used_known
@@ -1065,7 +1067,7 @@ class _LPContext(_Channels):
             if form in seen:
                 continue
             seen.add(form)
-            if _proof(form):
+            if _proof(form, self.uncapped):
                 return True
             held = next((v for v, c in form.coeffs if c < 0 and v.kind == "F" and v in self.terms and v != owner),
                         None)
@@ -1170,11 +1172,12 @@ def _readings_of(role: Affine, readings: list) -> list:
 
 
 def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dict[str, Mono], count: int,
-                own: Own | None, means: dict | None) -> list[Affine]:
+                own: Own | None, means: dict | None, uncapped=frozenset()) -> list[Affine]:
     """The op's forward terms over symbolic inputs and parameter scales (``own``, ``means``: `_forward`'s), to name
     each term's role."""
     name = op.param.name if op.param else None
     ctx = _LPContext(a, known)
+    ctx.uncapped = uncapped
     ctx.operands = op.inputs
     param = None if concrete is None else ParamScales(
         *(Affine.var(Var(kind, name)) if getattr(concrete, kind) is not None else None
@@ -1227,9 +1230,8 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
     return frozenset(name for name in divided if attained.get(name) != d.forward[name])
 
 
-# upper-bound variables (each <= 1 by its own row): forward, trained, stream change, copy deviation (and its init and
-# trained parts), and per channel
-# change, attained change and noise
+# upper-bound variables (each <= 1 by its own row unless in `uncapped`): forward, trained, stream change,
+# copy deviation (and its init and trained parts), and per-channel change, attained change and noise
 BOUND_KINDS = frozenset({"F", "T", "S", "Sprop", "V", "Vi", "Vt", *(k + c for k in "DAN" for c in Channel)})
 
 
@@ -1243,25 +1245,25 @@ def _bound(v: Var) -> bool:
     raise ValueError(f"unknown LP variable kind {v.kind!r}")
 
 
-def nonpositive(expr: Affine, minus: Affine | None = None) -> bool:
+def nonpositive(expr: Affine, minus: Affine | None = None, *, uncapped=frozenset()) -> bool:
     """Whether ``expr`` (minus ``minus``) <= 0 at every point of the rows on every ray: a nonnegative sum of upper-bound
-    variables (each <= 1) plus a constant <= 1. Read off the coefficients, without building the difference."""
+    variables with a unit cap plus a constant <= 1. Read off the coefficients, without building the difference."""
     rest = dict(minus.coeffs) if minus is not None else {}
     for v, c in expr.coeffs:
         difference = c - rest.pop(v, 0)
-        if difference < 0 or (difference > 0 and not _bound(v)):
+        if difference < 0 or (difference > 0 and (v in uncapped or not _bound(v))):
             return False
     const = expr.const if minus is None else expr.const + -minus.const
-    return all(c < 0 and _bound(v) for v, c in rest.items()) and const.le(ONE)
+    return all(c < 0 and v not in uncapped and _bound(v) for v, c in rest.items()) and const.le(ONE)
 
 
-def _pruned(desiderata: list[Desideratum]) -> Pruning:
+def _pruned(desiderata: list[Desideratum], uncapped=frozenset()) -> Pruning:
     """The desiderata without what changes no feasible point (so neither the union of polyhedra nor its lexicographic
     maximum): an alternative another alternative of the same desideratum implies (b <= a everywhere, so a <= 0 gives
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
     one implies (each of the other's alternatives implies one of its own)."""
     def implies(a: Affine, b: Affine) -> bool:
-        return nonpositive(b, a)
+        return nonpositive(b, a, uncapped=uncapped)
 
     current = list(desiderata)
     steps = []
@@ -1290,7 +1292,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
                 current[position] = replacement
                 d = replacement
                 alternatives.remove(a)
-        always = next((a for a in alternatives if nonpositive(a)), None)
+        always = next((a for a in alternatives if nonpositive(a, uncapped=uncapped)), None)
         if always is not None:
             steps.append(PruningStep("always", position, d, None, ((None, always),)))
             del current[position]
@@ -1333,6 +1335,8 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str, kind: st
         ctx.le(term - v, ONE, f"term of {var}", RowSource(kind, var))
     if capped:
         ctx.le(v, ONE, target_why, RowSource("bound", var))
+    else:
+        ctx.uncapped.add(var)
     return v
 
 
@@ -1714,12 +1718,12 @@ def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
 
 
 def _uncancelled_reads(d: Derivation) -> list[Read]:
-    """The reads met through an attained change whose unattained part is not `unattained_below` it."""
+    """Reads relying on an attained change beside an unattained remainder, as for non-laziness."""
     return [read for read in d.reads
-            if not read.parameter and not read.ratio and read.change is not None and read.tensor in d.unattained_delta
+            if not read.parameter and not read.ratio and read.change is not None
+            and d.unattained_delta.get(read.tensor) is not None
             and (scale := read.attained_scale(d)) is not None and ONE.le(scale)     # else open (`regimes`)
-            and not (read.forward is not None and ONE.le(d.forward[read.tensor] + read.gain))
-            and not unattained_below(d, read.tensor)]
+            and not (read.forward is not None and ONE.le(d.forward[read.tensor] + read.gain))]
 
 
 def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
@@ -1765,6 +1769,13 @@ def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
                 f"{', '.join(sources)} meet there and may cancel (premise: change copies not cancelling)",
                 tuple(params)))
     return found
+
+
+def _report_desiderata(d: Derivation) -> None:
+    """The same member obligations at a solved or directly evaluated point, independent of any search."""
+    d._structure()
+    _state_uncancelled(d.graph, d, "non_lazy" in d.assumptions.desiderata)
+    _decide_desiderata(d.graph, d)
 
 
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
@@ -1815,8 +1826,7 @@ def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ..
 
 def unattained_below(d: Derivation, name: str) -> bool:
     """Whether the unattained part of ``name``'s change (`Derivation.unattained_delta`) is shown strictly below its
-    attained part on every axis either grows on (`_strictly_below`): a sufficient condition for it not to cancel the
-    leading attained term (`attained_change_uncancelled` otherwise)."""
+    attained part on every axis either grows on (`_strictly_below`). This does not exclude ties on other rays."""
     return uncancelled(d.attained_delta.get(name), d.unattained_delta.get(name))
 
 
@@ -1940,6 +1950,7 @@ def _scratch(ctx: _LPContext, exact: dict[str, Affine]) -> _LPContext:
     positively at their exact forms. Its `held` is not kept: the main build ran the same rule on the upper-bound
     variables."""
     scratch = _LPContext(ctx.assumptions, ctx.known)
+    scratch.uncapped = ctx.uncapped
     scratch.divisors, scratch.deviations, scratch.exact = ctx.divisors, ctx.deviations, exact
     scratch.minimums, scratch.pieces, scratch.minimum_rows = dict(ctx.minimums), dict(ctx.pieces), []
     scratch.feeds = ctx.rows               # `RowLog.keep`
@@ -2257,6 +2268,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 # take `divisors`), and its rows are the main rows with an upper bound F replaced by a smaller value
                 # (not `_scratch`: it shares the main build's minimums, adding none)
                 scratch = _LPContext(a, known)
+                scratch.uncapped = ctx.uncapped
                 scratch.exact = {t.name: exact[t] for t in op.inputs}
                 # (its `held` is not kept: these terms feed only the desiderata, whose `_term_splits` hold them)
                 scratch.divisors, scratch.minimums = ctx.divisors, ctx.minimums
@@ -2402,7 +2414,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         if out.name in relevant or out.name in diagnostic:
             op = forward_metadata[out][0]
             role_terms_of[out] = _role_terms(op, live.get(op.param.name if op.param else None), a, known,
-                                             len(forward_metadata[out][1]), own_of.get(out), means_of.get(out))
+                                             len(forward_metadata[out][1]), own_of.get(out), means_of.get(out),
+                                             ctx.uncapped)
             inputs = {var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
                       if var.kind == "F" and coefficient}
             if out.name in relevant:
@@ -2419,12 +2432,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                              for values, found in _readings_of(role, readings)) for role in roles]
         forward_attainment[out] = [(term, value and claims_attained and not marked(t))
                                    for term, value, t in zip(terms, term_attained, typed_terms)]
-    pruning = _pruned(desiderata)
+    pruning = _pruned(desiderata, ctx.uncapped)
     binding = _binding_reads(ctx)
     termless = [v for v in binding if v not in ctx.terms]
     if termless:
         raise EngineBug(f"{termless[0]} is read negatively but has no terms to hold it at")
-    held, holding = _held_at_terms(binding, ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces)
+    held, holding = _held_at_terms(binding, ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces, uncapped=ctx.uncapped)
     for split in held:            # a split with one term is a row
         if len(split.alternatives) == 1:
             ctx.frozen = split.frozen
@@ -2441,7 +2454,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
                  terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces),
-                 held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
+                 held=holding, uncapped=frozenset(ctx.uncapped),
+                 frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
                  capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads,
@@ -2468,7 +2482,8 @@ def _binding_reads(ctx: _LPContext) -> list[Var]:
 
 
 def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], frozen_terms: frozenset[Var],
-                 pieces: dict[Var, tuple], held: frozenset[Var] = frozenset()) -> tuple[Desideratum, ...]:
+                 pieces: dict[Var, tuple], held: frozenset[Var] = frozenset(),
+                 uncapped=frozenset()) -> tuple[Desideratum, ...]:
     """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms, and
     so on through those terms and the pieces of exact minimums (`_LPContext.minimum`); pruned as the desiderata are
     (`_pruned`). Only the desiderata solve needs them: every point of the rows has a completion meeting them with the
@@ -2477,11 +2492,12 @@ def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], fr
     smaller (marked ``frozen``). A stream's variables (S, N, V) have no terms and stay loose: its change is the fixed
     point's. Variables the build already ``held`` (`build`: their splits are its rows and stability) are skipped."""
     return _held_at_terms([v for d in desiderata for alternative in d.alternatives for v, c in alternative.coeffs
-                           if c < 0], terms, frozen_terms, pieces, held)[0]
+                           if c < 0], terms, frozen_terms, pieces, held, uncapped)[0]
 
 
 def _held_at_terms(todo, terms: dict[Var, list], frozen_terms: frozenset[Var], pieces: dict[Var, tuple],
-                   held: frozenset[Var] = frozenset()) -> tuple[tuple[Desideratum, ...], frozenset[Var]]:
+                   held: frozenset[Var] = frozenset(),
+                   uncapped=frozenset()) -> tuple[tuple[Desideratum, ...], frozenset[Var]]:
     """`_term_splits` from the variables ``todo``: each held at one of its terms, and so on through those terms, the
     `Frozen` ones last; and every variable reached."""
     found = []
@@ -2498,7 +2514,7 @@ def _held_at_terms(todo, terms: dict[Var, list], frozen_terms: frozenset[Var], p
         else:
             alternatives = pieces.get(v, ())
         todo += [u for alternative in alternatives for u, c in alternative.coeffs if c < 0]
-    kept = _pruned(found).after
+    kept = _pruned(found, uncapped).after
     return tuple(d for d in kept if not d.frozen) + tuple(d for d in kept if d.frozen), frozenset(seen - held)
 
 
@@ -5877,8 +5893,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.given_inits = fixed
             derivation.issues.extend(_unresolved_meetings(derivation))
             if couplings:       # what they write (stated, decided, the held check) no cheap step keeps (`_ShareStep`)
-                _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
-                _decide_desiderata(graph, derivation)
+                _report_desiderata(derivation)
                 derivation.decided += _decided_by_ops(graph, assumptions)
                 derivation.stated += exact_copies(graph)
                 _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
@@ -7977,6 +7992,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         absorption.refresh(graph)
         refresh_use_attrs(graph)
         d = _evaluate(graph, scales, assumptions, factors, unsettled)
+        if d.outside_domain is None and not d.unsettled:
+            _report_desiderata(d)
     if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation's
         _export_premises(d, d.gradient_sized, zero=zero)
     d.ray_limits = limits

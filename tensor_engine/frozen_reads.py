@@ -76,7 +76,7 @@ def holds(system: Formal, built: solve.Build) -> bool:
     if not _monotone(formal.rows, splits(formal), formal_axes, touched):
         return False
     formal_rows, formal_splits = _at_one(formal, formal_axes, touched, splits(formal))
-    solved_rows, solved_splits = _system(built.rows, splits(built))
+    solved_rows, solved_splits = _system(built.rows, splits(built), built.uncapped)
     return not solved_rows - formal_rows and not solved_splits - formal_splits     # each solved one is a formal one
 
 
@@ -93,7 +93,7 @@ def stays_refused(graph, assumptions, known: dict, zero, grown, built: solve.Bui
     formal, formal_axes, touched = system.build, system.axes, system.touched
     concrete = solve._built(graph, assumptions, known, zero, grown, True)
     formal_rows, _ = _at_one(formal, formal_axes, touched, ())
-    concrete_rows, _ = _system(concrete.rows, ())
+    concrete_rows, _ = _system(concrete.rows, (), concrete.uncapped)
     if not _monotone(formal.rows, (), formal_axes, touched) or concrete_rows - formal_rows:
         return False
     one = _one(formal, formal_axes, touched)
@@ -156,10 +156,13 @@ def _at_one(formal: solve.Build, axes, touched: dict, cases) -> tuple[Counter, C
     """``formal``'s rows and the splits ``cases`` at reads 1 (`_one`)."""
     one = _one(formal, axes, touched)
     rows = [(one(expr), why) for expr, why in formal.rows]
-    return _system(rows, [d.mapped(one) for d in cases])
+    return _system(rows, [d.mapped(one) for d in cases], formal.uncapped)
 
 
-def _system(rows, cases) -> tuple[Counter, Counter]:
+def _system(rows, cases, uncapped=frozenset()) -> tuple[Counter, Counter]:
     """The rows and the splits but those every point of the rows meets (`solve.nonpositive`)."""
-    return (Counter(expr for expr, _ in rows if not solve.nonpositive(expr)),
-            Counter(frozenset(d.alternatives) for d in cases if not any(map(solve.nonpositive, d.alternatives))))
+    def implied(expr):
+        return solve.nonpositive(expr, uncapped=uncapped)
+
+    return (Counter(expr for expr, _ in rows if not implied(expr)),
+            Counter(frozenset(d.alternatives) for d in cases if not any(map(implied, d.alternatives))))

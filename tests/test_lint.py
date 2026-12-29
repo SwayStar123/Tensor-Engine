@@ -88,6 +88,11 @@ def _deep_fading_derivation(tied):
 def test_a_tensor_with_no_attained_change_is_not_shown_to_learn():
     """An absent change witness leaves the comparison open, not proved lazy."""
     d = derive_for(mlp(), ADAM)
+    for witness in (None, Mono.of(width=-1)):
+        point = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": witness})
+        (open_own,) = linting._lazy(point.graph, point)
+        assert not point.lazy() and open_own.kind == "undetermined" and open_own.params == ("W_h1",)
+        assert "own" in open_own.reason and ("no attained" if witness is None else str(witness)) in open_own.scaling
     d = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": None},
                             attained_delta={**d.attained_delta, "W_h1": None})
     (found,) = linting._lazy(d.graph, d)

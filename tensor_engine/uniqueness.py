@@ -28,7 +28,7 @@ split) and the rows alone do not.
     A **choice**: a pivot that no symmetry moves and that is not itself determined by the others. Lowering it raises a
     later objective: a trade-off the constraints do not decide, which the order does (alpha = 1 against alpha = 1/2
     without the non-laziness desideratum). A `Tradeoff` reports the choice with the objective it competes with and a
-    witness point, checked exact (`exact_at`: stable and meeting the desiderata, not only a point of S); a choice whose
+    witness point, checked exact (`exact_at`: stable with no loss of evidence relative to x*); a choice whose
     witness is not shown exact is reported as provisional.
 
     If the analysis finds no tradeoff, its pivots are the gauge: every pivot is
