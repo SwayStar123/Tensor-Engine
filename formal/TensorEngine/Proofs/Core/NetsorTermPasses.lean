@@ -1516,7 +1516,7 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : Wires}
 
 /-- **The term compiler is sound**: what it accepts meets `CompileSound`. -/
 theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
-  obtain ⟨hwf, hnd, hsh, -, -, -, D, f, BW, hD, hp, hrows, -, hk⟩ := compile_spec hc
+  obtain ⟨hwf, hnd, hsh, -, -, -, D, f, BW, hD, hp, hrows, -, -, hk⟩ := compile_spec hc
   obtain ⟨hfnd, hbnd, hsf, hsb, hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
   have hr : PortLayout c p f BW := ⟨hrows, by simp [wires,hD,hp], by simp [wires,hD,hp], hfnd, hbnd, hsf, hsb⟩
   rw [hro] at hk
@@ -1789,6 +1789,80 @@ theorem compile_positionLocal {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
   exact ⟨hs, hw, widthOnly_local h⟩
 
+/-- For every op, the output and all tensor operands agree on the ordered
+    batch and position labels and their physical extent sources. In particular
+    this equality holds under every choice of lengths for symbolic axes.
+    Unrecorded layouts can inherit only a checked producer's domain. -/
+def AlignedDomains (c : Cert) : Prop :=
+  let table := (domainTable c).read
+  ∀ g ∈ c.ops, ∃ t d, termOf g = some t ∧ table g.out = some d ∧
+    ∀ j < t.term.nodes.size, match t.nd j with
+    | .input k ls =>
+      retained t ls = retained t (t.labelsOf t.term.root) ∧
+      ∃ u, g.ins[k]? = some u ∧ table u = (if produced c u then some d else none) ∧
+        operandDomain t u (table u) ls (layouts g)[k]? = some d
+    | .leaf ls => retained t ls = []
+    | _ => True
+
+private theorem external_domain {c : Cert} {u : String} (h : produced c u = false) :
+    (domainTable c).read u = none := by
+  have hn : (c.ops.map GOp.out).idxOf? u = none := by
+    apply Option.isNone_iff_eq_none.mp
+    simp [produced, List.any_eq_false] at h
+    simpa [Option.isNone_iff_eq_none, List.idxOf?_eq_none_iff] using h
+  simp only [domainTable, firstSlot_eq, hn, Option.bind_none]
+
+/-- Every proposed domain is validated at every operand, not just at the
+    representative used to construct the table. -/
+theorem domainFault_sound {c : Cert} (h : domainFault c = none) : AlignedDomains c := by
+  let table := (domainTable c).read
+  have checked : ∀ g ∈ c.ops, ∃ t d, termOf g = some t ∧ table g.out = some d ∧
+      sameDomains table g t d = true := by
+    intro g hg
+    unfold domainFault at h
+    have hc := List.findSome?_eq_none_iff.mp h g hg
+    split at hc
+    next ht =>
+      obtain ⟨t, ht, hd⟩ := Option.any_eq_true _ _ |>.mp ht
+      obtain ⟨d, hd, he⟩ := Option.any_eq_true _ _ |>.mp hd
+      exact ⟨t,d,ht,hd,he⟩
+    · contradiction
+  intro g hg
+  obtain ⟨t,d,ht,hd,he⟩ := checked g hg
+  refine ⟨t,d,ht,hd,fun j hj => ?_⟩
+  have hm : t.nd j ∈ t.term.nodes.toList := by
+    simp [Valued.nd, Term.node, Array.getD_eq_getD_getElem?, hj]
+  unfold sameDomains at he
+  have hn := List.all_eq_true.mp he (t.nd j) hm
+  cases hnd : t.nd j <;> try trivial
+  case leaf => simpa [hnd] using hn
+  case input k ls =>
+    rw [hnd] at hn
+    simp only [List.getElem?_toArray] at hn
+    obtain ⟨u,hu,hu'⟩ := Option.any_eq_true _ _ |>.mp hn
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hu'
+    refine ⟨hu'.1.1,u,hu,?_,hu'.2⟩
+    cases hp : produced c u with
+    | false => exact external_domain hp
+    | true =>
+      obtain ⟨a,ha,ho⟩ := List.any_eq_true.mp hp
+      obtain ⟨_,ds,_,hs,_⟩ := checked a ha
+      rw [beq_iff_eq.mp ho] at hs
+      have hh := hu'.1.2
+      simp only [hs, Option.all_some, decide_eq_true_eq] at hh
+      exact hs.trans (congrArg some hh)
+
+/-- The one-position tensor VJP is guarded against both sums over missing
+    labels and implicit expansion along a label retained by both operands. -/
+theorem compile_domains {c : Cert} {p : Prog} (hc : compile c = .ok p) :
+    CompileSound c p ∧ FixedSizes c ∧ AlignedDomains c ∧
+      ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧ PositionLocal t := by
+  obtain ⟨hs, hw, hl⟩ := compile_positionLocal hc
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
+  exact ⟨hs, hw, domainFault_sound h, hl⟩
+
+#print axioms domainFault_sound
+#print axioms compile_domains
 #print axioms widthOnly_local
 #print axioms compile_positionLocal
 #print axioms axOf_unit

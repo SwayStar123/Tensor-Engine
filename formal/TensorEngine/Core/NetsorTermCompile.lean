@@ -9,7 +9,8 @@
    which the proofs read; the program's shape checks
    (`Prog.shaped`, `Prog.steps`) follow. Trusted op fields besides the term: `law` (a parameter's start: `zero`,
    `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `vd` (each term label's size), and `lossLaw`,
-   `lossDim` (`lossLaw`). Proofs: `Proofs/Core/NetsorProg.lean`, `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
+   `lossDim` (`lossLaw`), and `vl` (input physical layouts). Proofs: `Proofs/Core/NetsorProg.lean`,
+   `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
 import TensorEngine.Core.NetsorIntern
 
 namespace TensorEngine.Core.Netsor
@@ -264,6 +265,109 @@ theorem firstSlot_eq (ps : List String) : (firstSlot ps).read = ps.idxOf? := by
   funext x
   rcases x with ⟨q,j⟩
   by_cases h : q = p <;> simp [h]
+
+/-- A batch/position coordinate is common to the batch, has an exact length,
+    or is the same axis of the same upstream tensor. Equal growth is not an extent. -/
+inductive PhysicalAxis
+  | batch
+  | fixed (length : Nat)
+  | source (tensor : String) (slot : Nat)
+  | traced (tensor : String) (slot base : Nat) (scale : Exp)
+deriving DecidableEq, Repr
+
+abbrev Domain := List PhysicalAxis
+abbrev Domains := String → Option Domain
+
+def retained (t : Valued) (ls : List Nat) : List Nat :=
+  ls.filter fun l => match (labelOf t.term l).sort with
+    | .batch | .position => true
+    | _ => false
+
+/-- Interpret the physical source at a position slot. A monomial alone supplies
+    no length: use its producer's checked axis or a distinct input coordinate.
+    A traced base length is constant only for an unscaled count. -/
+def positionAxis (u : String) (prev : Option Domain) (i : Nat) (s : String) : Option PhysicalAxis := do
+  match s.splitOn ":" with
+  | ["n", n] => return .fixed (← n.toNat?)
+  | ["i", name, slot, n, size] =>
+    let j ← slot.toNat?
+    let d ← n.toNat?
+    let rate ← (rawMono (← (Protocol.pctDecode size).toOption)).toOption
+    if rate.isEmpty then return .fixed d
+    return .traced (← (Protocol.pctDecode name).toOption) j d rate
+  | ["m"] => return (prev.bind (·[i]?)).getD (.source u i)
+  | _ => none
+
+def PhysicalAxis.fits (a : PhysicalAxis) (lab : Label) : Bool :=
+  let role := match a with
+    | .batch => lab.sort == .batch
+    | _ => lab.sort == .position
+  role && match lab.extent with
+    | .lit n => match a with
+      | .fixed d => n == (d : Int)
+      | _ => false
+    | _ => true
+
+/-- Bind an input node's labels to its own physical layout (`vl`), in storage
+    order. Only an already checked producer can supply an unrecorded layout.
+    Require one physical axis per label; do not flatten position runs. -/
+def operandDomain (t : Valued) (u : String) (prev : Option Domain) (ls : List Nat) (raw : Option String) :
+    Option Domain := do
+  let kept := retained t ls
+  if kept.isEmpty then return []
+  let s ← raw
+  let ds ← if s == "-" then prev else do
+    let shape := s.splitOn "|"
+    guard (shape.length == ls.length)
+    let mut ds := #[]
+    for (l, cell) in ls.zip shape do
+      match (labelOf t.term l).sort with
+      | .batch =>
+        guard (cell == "b")
+        ds := ds.push PhysicalAxis.batch
+      | .position => ds := ds.push (← positionAxis u prev ds.size cell)
+      | _ => guard (cell == "f")
+    pure ds.toList
+  guard (ds.length == kept.length && (ds.zip kept).all fun (a, l) => a.fits (labelOf t.term l))
+  return ds
+
+def layouts (g : GOp) : Array String :=
+  ((Protocol.str g.fields "vl" "_").splitOn ";").toArray
+
+/-- Propose one domain per produced tensor in topological order. Only the
+    all-input check below can validate a proposal. -/
+def domainTable (c : Cert) : Prepared Domains :=
+  let slots := (firstSlot (c.ops.map GOp.out)).read
+  let read := fun (ds : Array Domain) (u : String) => (slots u).bind (ds[·]?)
+  let table := c.ops.foldl (fun ds g =>
+    let ins := g.ins.toArray
+    let dims := layouts g
+    let proposed := (termOf g).bind fun t => t.term.nodes.toList.findSome? fun nd => do
+      let .input k ls := nd | none
+      let u ← ins[k]?
+      operandDomain t u (read ds u) ls dims[k]?
+    ds.push (proposed.getD [])) #[]
+  ⟨read table⟩
+
+/-- Unit labels not explicitly summed must actually have the same physical
+    extent on every operand. A leaf cannot supply a competing position axis. -/
+def sameDomains (table : Domains) (g : GOp) (t : Valued) (d : Domain) : Bool :=
+  let ins := g.ins.toArray
+  let dims := layouts g
+  let root := retained t (t.labelsOf t.term.root)
+  t.term.nodes.toList.all fun nd => match nd with
+    | .input k ls => ins[k]?.any fun u =>
+      let prev := table u
+      retained t ls == root && prev.all (fun ds => decide (ds = d)) &&
+        decide (operandDomain t u prev ls dims[k]? = some d)
+    | .leaf ls => (retained t ls).isEmpty
+    | _ => true
+
+def domainFault (c : Cert) : Option Refusal :=
+  let table := (domainTable c).read
+  c.ops.findSome? fun g =>
+    if (termOf g).any fun t => (table g.out).any (sameDomains table g t) then none
+    else some s!"{g.out}: unequal or unknown physical batch/position domains; no summed broadcast VJP"
 
 /-- Read back every slot of the requested Gaussian block from the final vector array. -/
 def blockReader (p : Prog) : Prepared (String → String → Nat → Except Refusal Nat) :=
@@ -1228,6 +1332,7 @@ def compile (c : Cert) : Except Refusal Prog := do
   if !Intern.verify c D p names then throw "a program its own check does not read back"
   if !p.wf then throw "an ill-formed program"
   p.checkShape c (Intern.contains names)
+  if let some why := domainFault c then throw why
   pure p
 
 end TensorEngine.Core.Netsor

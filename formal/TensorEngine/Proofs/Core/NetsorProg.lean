@@ -315,7 +315,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ (∃ x, lossLaw c = .ok x) ∧
       (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ ∃ D f bw, widthDim c = some D ∧
       passes (Entries.lookup p) c D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
-      widthOnly c ((widthDim c).getD "") = none ∧
+      widthOnly c ((widthDim c).getD "") = none ∧ domainFault c = none ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc
   simp only [bind, Except.bind, pure, Except.pure, Intern.contains_eq] at hc
@@ -338,6 +338,8 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   rename_i hwf
   split at hc <;> try contradiction
   rename_i hcs
+  split at hc <;> try contradiction
+  rename_i hdomains
   cases hc
   obtain ⟨hsd, hst⟩ := Prog.checkShape_ok hcs
   refine ⟨by simpa using hwf, by simpa using hnd, by simpa using hsh, ⟨x, hl⟩, hsd, hst, D, ?_⟩
@@ -346,7 +348,8 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   split at hck
   · rename_i f bw hp
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq] at hck
-    exact ⟨f, bw, hD, hp, hck.1, Option.eq_none_iff_forall_ne_some.mpr hsize, hck.2⟩
+    exact ⟨f, bw, hD, hp, hck.1, Option.eq_none_iff_forall_ne_some.mpr hsize,
+      Option.eq_none_iff_forall_ne_some.mpr hdomains, hck.2⟩
   · simp at hck
 
 theorem compile_wf {c : Cert} {p : Prog} (hc : compile c = .ok p) : p.Wf :=

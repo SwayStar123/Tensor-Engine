@@ -958,6 +958,33 @@ def test_internal_moments_reject_a_norm_mixing_fixed_coordinates(axis, label):
 
 
 @needs_core
+@pytest.mark.parametrize("lengths", [(1, 2), (2, 1), (2, 2)])
+def test_retained_positions_cannot_broadcast_a_finite_return_cotangent(lengths):
+    """Same labels and growth, but unequal physical lengths require summing the seed over positions."""
+    g = Graph()
+    d, v = g.dim("d", width=1), g.dim("alphabet")
+
+    def embed(name, length):
+        x = g.input(name, v)
+        g.counts.position_extents[name, 1] = (length, Mono())
+        x.layout = ("batch", ("input", name, 1), v)
+        return g.linear(x, d, "start" + name)
+
+    h = g.linear(g.bias(embed("x", lengths[0]), "shift"), d, "square")
+    y = embed("y", lengths[1])
+    u = g.linear(h, g.dim("k", base_size=3), "gate")
+    a = g.add(h, g.linear(u, d, "return"), "resid")
+    g.loss(g.linear(g.add(a, y, "mix"), g.dim("classes"), "end"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    if lengths == (2, 2):
+        assert report.limit["forward"] == (("square",), None, "")
+        assert _verdict(report, "sigma[square]") == "certified"
+    else:
+        _refused_size(report, "mix: unequal or unknown physical batch/position domains")
+
+
+@needs_core
 def test_internal_moments_do_not_certify_fluctuations_or_kinks():
     d, (e,) = certificate.emit(lambda: derive_for(_moment_net(("tanh",), frozen=True), ADAM))
     assert d.scales["gate"].sigma.get("width") == Fraction(-1, 2)

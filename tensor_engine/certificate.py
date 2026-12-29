@@ -209,12 +209,33 @@ def _label_size(graph, lab):
     return None
 
 
+def _physical_source(graph, axis):
+    """Storage-axis declarations, not broadcast decisions. A monomial alone has no exact length."""
+    if axis == "batch":
+        return "b"
+    if isinstance(axis, Dim):
+        return "f"
+    if is_mono(axis):
+        return "m"
+    if type(axis) is int:
+        return f"n:{axis}"
+    if isinstance(axis, tuple) and len(axis) == 3 and axis[0] == "input":
+        _, name, slot = axis
+        base, scale = graph.counts.position_extents.get((name, slot), (None, None))
+        return f"i:{token(name)}:{slot}:{base}:{token(_raw_mono(scale))}"
+    return "_"
+
+
 def valued_fields(op: Op, graph) -> dict[str, str]:
-    """Valued term (`vt`) and, on certificates, unprojected sizes in label order (`vd`, `_`: unknown)."""
+    """Valued term (`vt`), unprojected label sizes (`vd`) and actual input layouts by slot
+    (`vl`, `-`: unrecorded, `_`: unknown axis), bound with the certificate's op line."""
     valued = _valued(op)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if graph is not None:
         fields["vd"] = "-" if valued is None else ";".join(_raw_mono(_label_size(graph, lab)) for lab in valued[1])
+        fields["vl"] = ";".join(
+            "-" if x.physical_layout is None else "|".join(_physical_source(graph, axis) for axis in x.physical_layout)
+            for x in op.inputs) or "_"
     return fields
 
 
