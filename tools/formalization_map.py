@@ -1047,12 +1047,13 @@ ASSUMPTION_DISPOSITIONS = {
     "mean-state noise response": ("conditional transfer regime, not proved — mean-dominated, the readout's "
                                   "first-order noise response has a nonzero DC gain at the mean state (Adam's "
                                   "chi = eps / (A + eps)^2 on paper); the verified core proves only where it is "
-                                  "attached (`Proofs/Core/TimeProgramEvidence.lean`), not its content"),
+                                  "attached (Proofs/Core/TimeProgramEvidence.lean), not its content"),
     "mean-state covariance bound": ("conditional transfer regime, not proved — a grade-0 entrywise readout has no "
-                                    "first-order noise response at the mean state (Euler, on paper), so the lr "
-                                    "matches the drift alone and diffusion^2 / drift^2 <= c (sigma / (A sqrt(D)))^2 "
-                                    "with c undetermined: a bounded error, not a limit; the verified core proves "
-                                    "only where it is attached (`Proofs/Core/TimeProgramEvidence.lean`)"),
+                                    "first-order noise response at the mean state (Euler's slope is zero at grade 0, "
+                                    "proved in TimeProgramMean.susceptible_sound), so the lr matches the drift alone "
+                                    "and diffusion^2 / drift^2 <= c (sigma / (A sqrt(D)))^2 with c undetermined: a "
+                                    "bounded error, not a limit; the covariance law itself stays stated "
+                                    "(`assumptions.CENTRED_RESPONSE_LAW`)"),
     "run-max second moment tracks V": ("conditional modelling assumption, not proved — AMSGrad's step is at most "
                                        "Adam's (`calculus.RUN_MAX_SECOND_MOMENT`); read as attained it needs the "
                                        "run max of V to share V's exponent (the gradient's peak scale its training "
