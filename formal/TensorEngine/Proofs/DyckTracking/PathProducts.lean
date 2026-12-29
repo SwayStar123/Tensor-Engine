@@ -95,8 +95,8 @@ private lemma bounded (hw : ∀ i, 0 ≤ w i) (hw1 : ∀ i, w i ≤ 1) (hD : 0 �
     {f : Knobs L → ℝ} (hf : HasJets f)
     (hs : ∀ α p, Face K p α → response α f p ≠ 0 →
       ∃ ls, Path U B d K ls ∧ ∀ i, ls.count i ≤ α.count i)
-    (hA : 0 ≤ A) (ha : ∀ α : List (Fin L), α.length ≤ L*K → ∀ p, ‖p‖ ≤ D₀ → |response α f p| ≤ A)
-    (n : ℕ) (hn : rem K p α ≤ n) (hl : α.length + n ≤ L*K) (hb : Box D₀ w p) :
+    (hA : 0 ≤ A) (ha : ∀ α : List (Fin L), α.length ≤ L*K + 1 → ∀ p, ‖p‖ ≤ D₀ → |response α f p| ≤ A)
+    (n : ℕ) (hn : rem K p α ≤ n) (hl : α.length + n ≤ L*K + 1) (hb : Box D₀ w p) :
     |response α f p| * price w α ≤ (1 + D₀) ^ n * (A*T) := by
   induction n using Nat.strong_induction_on generalizing α p with
   | _ n ih =>
@@ -152,19 +152,19 @@ private lemma bounded (hw : ∀ i, 0 ≤ w i) (hw1 : ∀ i, w i ≤ 1) (hD : 0 �
     rw [hpow]
     linarith
 
-/-- Product estimate for a whole family of source densities, with one constant on the box.
-If no path exists one may take T = 0. No inverse of a hat covariance enters the hypothesis. -/
-theorem labelled_bound (hq : Rapid Q) (hc : Compatible U B d R g) (hr : Reads U g)
+/-- The weighted product estimate also holds for a first variation of any link:
+charge the differentiated label once, even when its parameter is zero. -/
+theorem labelled_jet_bound (hq : Rapid Q) (hc : Compatible U B d R g) (hr : Reads U g)
     (hg : Regular R g) (hp : polynomial R g) (hD : 0 ≤ D₀) :
     ∃ C₀ : ℝ, 0 ≤ C₀ ∧ ∀ i w, (∀ l, 0 ≤ w l) → (∀ l, w l ≤ 1) →
       ∀ p : Knobs L, |p.1| ≤ D₀ → (∀ l, |p.2 l| ≤ D₀ * w l) →
       ∀ T : ℝ, 0 ≤ T → (∀ ls, Path U B d K ls → price w ls ≤ T) →
-      |response [] (mean U B d R g (Q i)) p| ≤ C₀ * T := by
-  let S := (List.finite_length_le (Fin L) (L*K)).toFinset
+      ∀ α : List (Fin L), α.length ≤ 1 → |response α (mean U B d R g (Q i)) p| * price w α ≤ C₀ * T := by
+  let S := (List.finite_length_le (Fin L) (L*K + 1)).toFinset
   choose A ha hb using response_bound hq hc hr hp hg D₀
   let H := ∑ α ∈ S, A α
   have hH : 0 ≤ H := sum_nonneg fun _ _ => ha _
-  refine ⟨(1+D₀)^(L*K) * H, by positivity, fun i w hw hw1 p h1 h2 T hT ht => ?_⟩
+  refine ⟨(1+D₀)^(L*K) * H, by positivity, fun i w hw hw1 p h1 h2 T hT ht α hα => ?_⟩
   have hs (α : List (Fin L)) (x) (hf : Face K x α) (h : response α (mean U B d R g (Q i)) x ≠ 0) :
       ∃ ls, Path U B d K ls ∧ ∀ j, ls.count j ≤ α.count j := by
     have hq' : Rapid (fun _ : Unit => Q i) := by
@@ -177,16 +177,28 @@ theorem labelled_bound (hq : Rapid Q) (hc : Compatible U B d R g) (hr : Reads U 
     obtain ⟨ls,hp',hc'⟩ := h'
     exact ⟨ls,hp',fun j => (hf j).elim (hc' j) fun hj =>
       (List.count_le_length (a := j) (l := ls)).trans (hp'.length_lt.le.trans hj)⟩
-  have ha' (α : List (Fin L)) (hα : α.length ≤ L*K) (x) (hx : ‖x‖ ≤ D₀) :
+  have ha' (α : List (Fin L)) (hα : α.length ≤ L*K + 1) (x) (hx : ‖x‖ ≤ D₀) :
       |response α (mean U B d R g (Q i)) x| ≤ H := by
     have hmem : α ∈ S := by simpa [S] using hα
     exact (hb α i x hx).trans (single_le_sum (f := A) (fun _ _ => ha _) hmem)
-  have he : rem K p [] ≤ L*K := by
-    calc _ ≤ ∑ _j : Fin L, K := sum_le_sum fun _ _ => by split <;> simp
+  have he : rem K p α ≤ L*K := by
+    calc _ ≤ ∑ _j : Fin L, K := sum_le_sum fun _ _ => by split <;> omega
       _ = _ := by simp
-  simpa only [price, List.count_nil, pow_zero, prod_const_one, mul_one, mul_assoc] using
-    bounded hw hw1 hD hT ht (hasJets_mean hq hc hr hp hg i) hs hH ha' (L*K) he
-      (by simp) ⟨h1,h2⟩
+  rw [mul_assoc]
+  exact bounded hw hw1 hD hT ht (hasJets_mean hq hc hr hp hg i) hs hH ha' (L*K) he
+    (by omega) ⟨h1,h2⟩
+
+/-- Product estimate for a whole family of source densities, with one constant on the box.
+If no path exists one may take T = 0. No inverse of a hat covariance enters the hypothesis. -/
+theorem labelled_bound (hq : Rapid Q) (hc : Compatible U B d R g) (hr : Reads U g)
+    (hg : Regular R g) (hp : polynomial R g) (hD : 0 ≤ D₀) :
+    ∃ C₀ : ℝ, 0 ≤ C₀ ∧ ∀ i w, (∀ l, 0 ≤ w l) → (∀ l, w l ≤ 1) →
+      ∀ p : Knobs L, |p.1| ≤ D₀ → (∀ l, |p.2 l| ≤ D₀ * w l) →
+      ∀ T : ℝ, 0 ≤ T → (∀ ls, Path U B d K ls → price w ls ≤ T) →
+      |response [] (mean U B d R g (Q i)) p| ≤ C₀ * T := by
+  obtain ⟨A, hA, hb⟩ := labelled_jet_bound hq hc hr hg hp hD
+  refine ⟨A, hA, fun i w hw hw1 p h1 h2 T hT ht => ?_⟩
+  simpa [price] using hb i w hw hw1 p h1 h2 T hT ht [] (by simp)
 
 /-- For fixed Gaussian weight and box radius, the bound is uniform over the indicated parameter boxes. -/
 theorem usage_labelled_bound [Fintype C] [DecidableEq C] [Nonempty C] (h : FreeReusable U (K+1))
