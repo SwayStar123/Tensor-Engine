@@ -714,3 +714,21 @@ def test_bijective_position_packing_can_kill_a_broadcast_inside_a_feature_row():
     seed = torch.arange(out.numel(), dtype=out.dtype).reshape_as(out)
     grad, = torch.autograd.grad(out, model.params[model.key("W", 0)], seed)
     assert not grad.any()
+
+
+def test_disjoint_feature_pulls_do_not_depend_on_slice_creation_order():
+    """Both halves add with coefficient one; the position mean cancels the two copies."""
+    from fractions import Fraction
+    from tensor_engine import ADAM, Graph, Mono, Objective, derive
+
+    for order in ((0, 1), (1, 0)):
+        g = Graph()
+        f, n, j = (g.dim(key, base_size=b) for key, b in (("f", 3), ("n", 5), ("j", 10)))
+        x, y = g.input("x", f, encoding="dense"), g.input("y", j, encoding="dense")
+        x.layout, y.layout = ("batch", 1, f), ("batch", 2, j)
+        a = g.linear(x, j, "W")
+        z = g.add(a, y, "z")
+        parts = {k: g.slice(z, (n,), str(k), select={0: (Fraction(k, 2), Fraction(k + 1, 2))}) for k in order}
+        g.loss(g.add(parts[0], parts[1], "out"), Objective(None, "sum", "mean", "mean"))
+        r = derive(g, optimizer=ADAM).params["W"]
+        assert not r.unproven and r.eps_gradient == r.grad == Mono()

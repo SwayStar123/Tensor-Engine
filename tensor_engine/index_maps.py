@@ -1138,7 +1138,7 @@ def _reader(op, declaration, m, target, frame, axes, interval):
         if m.features and (crop := _crop(op)):
             (x, k, _), _, (lo, hi) = crop
             axis = axes.setdefault((x.source, k), len(axes) + 1)
-            interval = f"{axis} {_rat(lo)} {_rat(hi)}"
+            interval = axis, lo, hi
     elif frame:
         wire = _movement_wire(op, term_for(of(op), op), "reads.rows") if len(op.inputs) == 1 else None
         if wire is None or ask(wire) != "1":
@@ -1178,8 +1178,14 @@ def _row_frames(graph, cut, declarations):
         if y not in pending:
             continue
         readers = pending.pop(y)
-        rows = (edge + " " + (part or "0 0 1 0 1") for edge, part in reversed(readers))
-        frame = int(ask(" ".join(["reads.frame", str(n), str(len(readers)), *rows])))
+        # Propose an order; the core checks every interval. Bound the
+        # certificate like the read domain's other lists (Reads.maxListed).
+        if len(readers) > 64:
+            frame = 0
+        else:
+            ordered = sorted((part or (0, 0, 0), edge) for edge, part in readers)
+            rows = (f"{edge} {axis} {_rat(lo)} {_rat(hi)}" for (axis, lo, hi), edge in ordered)
+            frame = int(ask(" ".join(["reads.frame", str(n), str(len(readers)), *rows])))
         # Label each unsplit path by its nearest cut. Structural copies of a
         # row map (parts.split) still use one source's feature coordinates.
         interval = readers[0][1] if len(readers) == 1 else None
