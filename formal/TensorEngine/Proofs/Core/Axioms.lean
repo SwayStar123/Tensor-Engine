@@ -950,6 +950,10 @@ namespace TensorEngine.Core.Cert
 #print axioms gradOf_led
 #print axioms ledFault_sound
 #print axioms unmet_led
+#print axioms stepRule_reads
+#print axioms otherScale_gs
+#print axioms otherGrad_seeds
+#print axioms epsOf_sized
 
 end TensorEngine.Core.Cert
 

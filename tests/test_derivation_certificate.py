@@ -2017,6 +2017,39 @@ def test_a_step_reading_an_unsettled_variable_is_refused():
     assert planted.steps["grad", "W_h1"].startswith(f"uncertified: reads variable {target}: "), planted.steps
 
 
+def _sized_eps(edit=lambda line: line, accept=frozenset()) -> tuple[str, tuple]:
+    """attention_block's width-solve eps of W_q, which the engine sizes at its init gradient (`size_eps`), each line
+    edited by ``edit``: its verdict and first blocker."""
+    e = _attention_steps()[1]
+    report, = certificate.check([certificate.rebound(e, [edit(line) for line in e.text.split("\n")])], accept)
+    return report.steps["eps", "W_q"], report.step_blockers.get(("eps", "W_q"))
+
+
+@needs_core
+def test_an_eps_sized_at_another_reading_is_rebuilt_at_both_gradient_scales():
+    """`Core/StepCoef.lean` `epsOf`: W_q's eps is the damping claim at the smaller of its gradients at both scales, the
+    init one replayed with `gs` flipped (there its `param_activation` reads the engine's training-only broadcast mean);
+    with that read accepted the value matches and only the gradient's own pin is left. A size below the rebuilt one may
+    read a reading not rebuilt (open); one above is refused."""
+    report = _attention_report()
+    assert report.step_blockers["eps", "W_q"] == ("broadcast mean", True)
+    assert report.steps["eps", "W_q"].startswith("uncertified: at the other gradient scale: the parameter row of W_q")
+    mean = frozenset({"broadcast mean"})
+    assert _sized_eps(accept=mean)[1] == report.step_blockers["grad", "W_q"] == ("pinned", False)
+    resized = lambda q: lambda line: f"coef eps W_q {q}" if line == "coef eps W_q -1" else line
+    assert _sized_eps(resized(-2), mean)[1] == ("not implemented", True)
+    assert _sized_eps(resized(0), mean)[1] == ("step value", False)
+
+
+@needs_core
+def test_an_eps_sized_at_init_needs_a_loss_law_that_keeps_its_seed():
+    """`otherGrad`: at init the rows read the loss seed as attained, which only a proved law keeps
+    (`Netsor.provedLoss`); mse's vanishes as its output nears its target, so the sized eps is not rebuilt."""
+    verdict, blocker = _sized_eps(lambda line: line.replace("lossLaw=cross_entropy", "lossLaw=mse"))
+    assert blocker == ("not implemented", True)
+    assert verdict == "uncertified: the loss input unembed's law is not proved to keep its seed at init"
+
+
 @cache
 def _deep_steps():
     return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)[1][0]

@@ -186,7 +186,11 @@ optimizer passed). `Core/StepCoef.lean` re-derives each and reports `coef ... ce
 - **lr**: the stored update less the entry claim at the gradient (`Rules/Step.lean`); a scale-invariant entry reads no
   backward row.
 - **eps**: the damped claim at the gradient, to the reading's power. No eps row sits in the LP: it is sized at its
-  division from the certified gradient.
+  division from the certified gradient. One the engine sizes at its run's smallest reading (`size_eps`) is read at
+  the smaller of its gradients at both gradient scales, the other replayed with `gs` flipped (the other lines, the
+  trained evaluation's, trusted there; at init every loss law proved to keep its seed). A size below that minimum
+  reads a reading not rebuilt (open), one above it is a `step value` refusal; a certified one trusts the engine that
+  no onset-step, layer or slice reading lies lower.
 - **wd**: `weight_decay_equilibrium` at ratio 1 and the lr.
 
 Certified: the re-derived value is the stated one, every LP variable read is settled (the prefix-closed step verdicts
@@ -196,11 +200,12 @@ readings'; a reading-carried or what-if-accepted claim is exempt, as for rows). 
 (another value than stated) and `step reading` (an `sx` entry claim reading the gradient at another power than the
 `xf` descriptor's) are refusals; `not implemented` (a refinement the rows do not rebuild: a repeated read's depth sum,
 a bounded copy sum, a manifold, count-reading, weight-relative or non-entrywise step, a step sized at the peak
-gradient, an eps sized at another gradient) and `unstated coefficient` are open: a limitation, never a refutation or a
+gradient, an eps sized at an onset step's reading) and `unstated coefficient` are open: a limitation, never a refutation or a
 value. Trusted beside the boundary above: the `sx` line's damped claim, power and flags (its entry claim is checked
 against `xf`), the op lines' `seed` (the objective's), and that the generated rules are the engine's rows. Debt:
 `Rules/Step.lean` is hand-written over the generated claims, a second source of `calculus.Optimizer`'s lr, eps and
-weight decay; it omits `step_gradient`'s peak and `eps_gradient` (hence the two flags). A certified coefficient's
+weight decay; it omits `step_gradient`'s peak and `eps_gradient` (hence the two flags; the core rebuilds the latter's two
+gradient scales, not its onset steps). A certified coefficient's
 premises are its claims' rests (`Generated/Rests.lean`), each stated. Not certified: the 1 - beta clocks (the SDE
 schedules are outside the solves' LPs).
 
