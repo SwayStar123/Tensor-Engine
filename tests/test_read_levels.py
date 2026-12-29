@@ -619,3 +619,47 @@ def test_a_growing_broadcast_does_not_size_eps_from_one_summand():
             (out,), _ = model(None, inputs=inputs)
             grad, = torch.autograd.grad(out.sum(-1).mean(), model.params[model.key("W", 0)])
             torch.testing.assert_close(grad, inputs["x"][0, 0].expand_as(grad))
+
+
+def test_opposing_position_parts_do_not_certify_the_broadcast_sum():
+    """Both parts read the shared projection, but they can cancel in the adjoint."""
+    from tensor_engine import ADAM, Graph, Mono, derive
+    from tensor_engine.objectives import Objective
+
+    for reverse in (False, True):
+        for sign in (-1, 1):
+            g = Graph()
+            f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
+            x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
+            x.layout, y.layout = ("batch", 1, f), ("batch", 1, n)
+            a = g.linear(x, n, "W")
+            other = g.scale(y, Mono(), "other", base_factor=sign)
+            gate = g.concat([y, other], (n,), "gate", along="positions")
+            z = g.mul(gate, a, "z") if reverse else g.mul(a, gate, "z")
+            g.loss(z, Objective("value", "sum", "mean", "mean"))
+            model, inputs = liveness.executed(g, {"n": 5, "f": 3}, seq=1, batch=1)
+            (out,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
+            grad, = torch.autograd.grad(out.sum(), model.params[model.key("W", 0)])
+            assert torch.equal(grad, torch.full_like(grad, 1 + sign))
+            r = derive(g, optimizer=ADAM).params["W"]
+            assert r.unproven and r.eps_gradient is None
+
+
+def test_a_zero_extent_anywhere_in_the_grid_withholds_a_broadcast_read():
+    from tensor_engine import Graph
+
+    for reverse in (False, True):
+        for sliced in (False, True):
+            g = Graph()
+            f = g.dim("f", base_size=3)
+            x, y = (g.input(k, f, encoding="dense") for k in ("x", "y"))
+            x.layout, y.layout = ("batch", 1, 1, f), ("batch", 2, int(sliced), f)
+            a = g.slice(x, (f,), "empty", position_index=(2, slice(1, 2))) if sliced else x
+            z = g.add(y, a, "z") if reverse else g.add(a, y, "z")
+            g.loss(z)
+            model, inputs = liveness.executed(g, seq=1)
+            inputs["x"].requires_grad_()
+            (out,), _ = model(None, inputs=inputs)
+            grad, = torch.autograd.grad(out.sum(), inputs["x"])
+            assert not out.numel() and not grad.any()
+            assert not position_reads(g)[0][a].some

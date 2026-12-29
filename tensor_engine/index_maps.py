@@ -678,7 +678,16 @@ def _key_floors(op: Op, spans: dict, floors: dict, at):
             yield _Bound(lab.extent)
 
 
-def _grid_reads(op, definition, maps):
+def _grid_floor(t: Tensor):
+    """For a physical witness, every spatial axis must have an entry, not only the first."""
+    layout = t.physical_layout
+    if layout is None:
+        return 0
+    return ("min", 1, *(0 if e in (None, "infer") else _Bound(e) for e in layout
+                         if e != "batch" and not holds_features(e)))
+
+
+def _grid_reads(op, definition, maps, at=1, thresholds=None):
     """A positive tangent reaches the entire singleton grid. The ordinary term wire
     does not distinguish an executed singleton check (Drop) from selecting index zero."""
     from .defn import term
@@ -703,17 +712,28 @@ def _grid_reads(op, definition, maps):
     if not any(drops) or (wire := _movement_wire(op, definition, "reads.grid")) is None:
         return maps
     mask = int(ask(" ".join([wire, *(str(int(d)) for d in drops)])))
-    return [replace(m, positions="all", keys="identity") if mask & (1 << i) and m.positions == "top"
+    if not mask:
+        return maps
+    # The shipped kernel broadcasts the actual shapes, even when a putative unit
+    # slice is empty. Require a witness at the operands as well as the result.
+    for t in (*op.inputs, op.output):
+        present, recorded = _seed(_grid_floor(t), at)
+        if not present.some:
+            return maps
+        if thresholds is not None:
+            thresholds.extend(recorded)
+    return [replace(m, positions="all", keys="identity") if (mask >> i) & 1 and m.positions == "top"
             and not m.lag and not m.detached and not m.unsure else m for i, m in enumerate(maps)]
 
 
 def _pull(op: Op, out: Reads, spans: dict, floors: dict, at, maps, demanded=(),
-          witnessed=()) -> tuple[list[Reads], tuple]:
+          witnessed=(), *, partitioned=False) -> tuple[list[Reads], tuple]:
     from .primitives import of
     from .primitives.base import term_for
-    if core.available() and any(m.positions == "top" for m in maps):
-        maps = _grid_reads(op, term_for(of(op), op), maps)
-    thresholds = ()
+    grid = []
+    if not partitioned and core.available() and any(m.positions == "top" for m in maps):
+        maps = _grid_reads(op, term_for(of(op), op), maps, at, grid)
+    thresholds = tuple(grid)
     # No key means no weight entry and no query gradient. This guard applies to every operand not ``witnessed``.
     for least in dict.fromkeys(_key_floors(op, spans, floors, at)) if not out.unread else ():
         witness, recorded = _seed(least, at)
@@ -1093,6 +1113,9 @@ def _pull_seed(op: Op, slot: int, dense: bool, cut: bool) -> bool:
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True) -> tuple[dict, dict]:
     from .primitives import of
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
+    # A partition can assemble opposing contributions at different positions.
+    # No grid-sum noncancellation witness is available across those joins.
+    partitioned = any(m.kind == "part" or m.keys == "part" for d in declarations.values() for m in d.inputs)
     track = core.available() and any(d.mask is not None for d in declarations.values())
     if track:
         rows, uses = _flows(graph, declarations, spans, varied)
@@ -1136,8 +1159,11 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         for i, x in enumerate(op.inputs):
             if _pull_seed(op, i, y in dense, (id(op), i) in cut):
                 dense.add(x)
-                return [seed(x)]
-        found, recorded = _pull(op, out, spans, floors, at, maps, managed)
+                present, recorded = _seed(_grid_floor(x), at)
+                thresholds.extend(recorded)
+                if present.some:
+                    return [seed(x)]
+        found, recorded = _pull(op, out, spans, floors, at, maps, managed, partitioned=partitioned)
         thresholds.extend(recorded)
         return found
 

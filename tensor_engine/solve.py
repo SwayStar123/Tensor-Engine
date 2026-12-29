@@ -1765,6 +1765,10 @@ def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
                 if m.key_support is not None and certain(reads[edge]):
                     groups[m.key_support[1]].add(edge)
                 if certain(reads[edge]):
+                    # A previously unplaced broadcast now witnessed on the whole
+                    # grid: its per-position pullbacks still have to add up.
+                    if m.positions == "top":
+                        groups[USE_SUM_NONCANCELLATION].add(edge)
                     for premise in m.assumes:
                         groups[premise].add(edge)
         return {premise: frozenset(edges) for premise, edges in groups.items()}
