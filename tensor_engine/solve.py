@@ -10208,38 +10208,43 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
 
 
 def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str]:
-    """Each floored divisor warns its upstream readers, once, in graph order. Share sparse downstream sets
-    on common paths; no reader sets or per-reader walks on graphs without reachable floors."""
-    reached = set(names)
-    floors = {}
-    for op in graph.ops:
-        if any(t.name in reached for t in op.inputs):
-            reached.add(op.output.name)
-            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
-                floors[op.output.name] = len(floors)
+    """Carry handles to unions of upstream bounds. Forks share a handle and equivalent joins reuse it.
+    Only a floored divisor needs the members, and each requested union is expanded once, in graph order."""
     eps = {name: [] for name in names}
-    pending = {}
-    for op in reversed(graph.ops):
-        name = op.output.name
-        downstream = pending.pop(name, set())
-        if name in names:
-            eps[name] = sorted(downstream, key=floors.__getitem__)
-        if name in floors:
-            downstream.add(name)
-        if downstream:
-            # Transfer ownership up a chain; copy only at forks. Accumulate sibling floors in place.
-            parents = list(dict.fromkeys(t.name for t in op.inputs if t.name in reached))
-            for parent in parents:
-                other = pending.get(parent)
-                if parent != parents[-1]:
-                    pending.setdefault(parent, set()).update(downstream)
-                elif other is None:
-                    pending[parent] = downstream
+    reached, joins, children = {}, {}, {}
+
+    def union(parts):
+        if len(parts) == 1:
+            return next(iter(parts))
+        if parts not in joins:
+            key = len(joins)
+            joins[parts] = key
+            children[key] = parts
+        return joins[parts]
+
+    @cache
+    def members(root):
+        seen, stack, leaves = set(), [root], []
+        while stack:
+            part = stack.pop()
+            if part not in seen:
+                seen.add(part)
+                if part in children:
+                    stack.extend(children[part])
                 else:
-                    if len(other) < len(downstream):
-                        other, downstream = downstream, other
-                    other.update(downstream)
-                    pending[parent] = other
+                    leaves.append(part)
+        return leaves
+
+    for op in graph.ops:
+        name = op.output.name
+        parts = frozenset(reached[t] for t in op.inputs if t in reached)
+        if parts and primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
+            for source in members(union(parts)):
+                eps[source].append(name)
+        if name in names:
+            parts = parts | {name}
+        if parts:
+            reached[op.output] = union(parts)
     return {name: (f"; the floored divisors of {', '.join(ops)} downstream read their eps crossovers "
                    f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
                    "ends earlier") if ops else "" for name, ops in eps.items()}
