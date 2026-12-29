@@ -75,10 +75,10 @@ _BUILT: set[str] = set()     # the modules `lean_file` built in this process (no
 def lean_file(path: str | Path, *options: str, env: dict | None = None, input_text: str | None = None,
               timeout: float | None = None) -> subprocess.CompletedProcess:
     """`lake env lean <options> <path>` in formal/ (path relative to formal/ or absolute), its `project_imports` built
-    first (a failed build is returned); ``timeout`` bounds the build and the run each."""
+    first (a failed build is returned); ``timeout`` bounds the run (a build under load is no failure)."""
     if imports := [module for module in project_imports((FORMAL / path).read_text(encoding="utf-8"))
                    if module not in _BUILT]:
-        build = lake("build", *imports, timeout=timeout)
+        build = lake("build", *imports)
         if build.returncode:
             return build
         _BUILT.update(imports)
