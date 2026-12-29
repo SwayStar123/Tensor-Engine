@@ -326,9 +326,9 @@ def _lazy(graph, derivation) -> list[Finding]:
         # A wholly unwitnessed member not compared as attained remains a premise. A partial witness,
         # or the absence of a witness on an actual attained comparison, is a lint finding.
         if (name not in derivation.attained_compared
-                and all(w is None for _, _, w, _ in derivation._change_bounds(name, reported=True))):
+                and all(w is None for _, _, w, _ in derivation._change_bounds(name))):
             continue
-        for short in derivation._change_shortages(name, attained=True, reported=True):
+        for short in derivation._change_shortages(name, attained=True):
             open_changes.setdefault(short, []).append(name)
             if short[1] is None and short[0] == "total":
                 break

@@ -111,13 +111,15 @@ def _decisions(d):
 
 
 def _listed(d, family: str) -> tuple[set[str], set[str]]:
-    """Each open member has a premise. A failure is decided, never stated."""
+    """Only a ray-scoped failure can coexist with a premise for a different ray."""
     opened = {s.name.removeprefix(f"{family} at ") for s in d.stated if s.family == family}
     if family == "nondegenerate read":
         opened = {f"{untoken(t.split()[0])} (read by {op})" for t, op in (item.split(" at ", 1) for item in opened)}
     failed = {n: o.reason for n, o in _decisions(d).items()
               if n.startswith(f"{family} at ") and o.outcome is Decision.FAILED}
-    assert not failed.keys() & {s.name for s in d.stated}
+    mixed = failed.keys() & {s.name for s in d.stated}
+    assert all(o.ray for o in d.decided if o.name in mixed and o.outcome is Decision.FAILED)
+    assert all("open on " in p.line for p in d.stated if p.name in mixed)
     return opened, set(failed.values())
 
 
@@ -171,7 +173,7 @@ HALF_DEPTH = [case[:4] for case in derivation_cases()
 def test_a_failed_desideratum_is_decided_not_stated(label, make, optimizer, assumptions):
     """A read the derived point makes vanish on a ray (`degenerate`: the half-depth stacks' softmax scores) and a lazy
     tensor are failures, not discharges: the derivation records each
-    as FAILED (never DERIVED), and the reach tool counts each failure unchecked once."""
+    as FAILED on its ray (never DERIVED). A width-only opening must not discharge a depth failure."""
     d = derive_for(make(), optimizer, assumptions)
     degenerate = {f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
     lazy = set(d.lazy())
@@ -189,10 +191,19 @@ def test_a_failed_desideratum_is_decided_not_stated(label, make, optimizer, assu
     unstated = sum(o.outcome is Decision.FAILED and o.name not in assessed["stated"] for o in d.decided)   # #339's
     assert counts["unchecked"] == sum(a["status"] not in reach.DISCHARGED
                                       for a in assessed["stated"].values()) + unstated
-    assert names.isdisjoint(assessed["stated"])
-    alone = {"stated": {},
-             "decided": [o for o in assessed["decided"] if o["name"] in names]}
-    assert reach.unchecked(alone) == len(names)
+    # Half-depth writes force the failure when depth grows. On width alone the bound may reach
+    # one without a lower witness: only those failed members retain a conditional statement.
+    width = d.desiderata_at({"width": F(1)})
+    assert names & assessed["stated"].keys() == {name for name in names if width[name] == "open"}
+    for ray in ({"width": F(1)}, {"depth": F(1)}, {"width": F(1), "depth": F(1)}):
+        expected = {solve.non_lazy_tensor(t).name for t in d.lazy(ray)}
+        expected.update(solve.nondegenerate_read(r.tensor, r.op, r.input_index, r.what).name
+                        for r in d.reads if r.enforced and r.scale(d).at(ray) < 0)
+        failed = {o["name"] for o in assessed["decided"] if o["name"] in names and o["ray"] == solve.ray_label(ray)}
+        assert failed == expected
+        assert {k for k, v in d.desiderata_at(ray).items() if v == "failed"} == expected
+    alone = {"stated": {}, "decided": [o for o in assessed["decided"] if o["name"] in names]}
+    assert reach.unchecked(alone) == sum(o.name in names for o in d.decided)
 
 
 def _scalar_shifts(kind: str = "layer", per_feature: bool = False, side: str | None = "shift", gain: bool = False,
@@ -398,7 +409,13 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert unmet["non_lazy"] == {t: c for t, c in d.lazy().items() if t not in d.exempt}
     assert _listed(d, "non-lazy tensor")[1] == set(d.lazy())
     members = {t.name for t in d._learning() if d.delta[t.name] is not None}
-    assert _listed(d, "non-lazy tensor")[0] == members - set(d.lazy())     # every member not failed, attained or open
+    # The exempt activation and attention fail on depth, yet on width alone their upper
+    # changes reach their initial scale without an attained change.
+    width = {"width": F(1)}
+    mixed = {name for name in d.lazy() if not d._lazy_change(name, width)
+             and d._lazy_change(name, width, attained=True)}
+    assert unread <= mixed
+    assert _listed(d, "non-lazy tensor")[0] == (members - set(d.lazy())) | mixed
 
 
 @pytest.mark.parametrize("optimizer", [DUAL, ADAM], ids=["dual", "adam"])
@@ -481,6 +498,69 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
     assert point.degenerate() == d.degenerate() and _decisions(point) == _decisions(d)
     if gain == ONE:
         assert stated in point.stated
+
+
+def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
+    """The gain L^-1 makes this read impossible on depth, but not width. A global FAILED
+    verdict must not erase the width obligation or let the checker assume away the other rays."""
+    from tensor_engine import certificate
+    from tensor_engine.rulecheck_fields import token
+
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in")), g.dim("n", width=1), "map")
+    t = g.scale(g.act(x, "silu", "smooth"), Mono.of(depth=-1), "scaled")
+    g.loss(g.linear(g.act(t, "tanh", "read"), g.dim("out"), "out"))
+    small = Mono.of(width=-1)
+    a = Assumptions(desiderata=("nondegenerate",))
+
+    def run():
+        return derive_for(g, ADAM, a, init={"map": small})
+
+    d, emitted = certificate.emit(run)
+    read, = [r for r in d.reads if r.op == "read"]
+    name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
+
+    def audit(point):
+        assert (point.params["map"].sigma, point.params["map"].mu) == (small, ONE)
+        assert (read.attained_scale(point), read.scale(point)) == (Mono.of(width=-1, depth=-1), Mono.of(depth=-1))
+        assert point.desiderata_at({"width": F(1)})[name] == "open"
+        assert point.desiderata_at({"depth": F(1)})[name] == "failed"
+        assert point.desiderata_at({"depth": F(1), "width": F(2)})[name] == "failed"
+        failures = [item for item in point.decided if item.name == name]
+        assert all(item.outcome == Decision.FAILED for item in failures)
+        assert {item.ray for item in failures} == {"depth=1", "depth=1, width=1"}
+        data = reach.assess(point, [], "mixed", {})
+        assert {o["ray"] for o in data["decided"] if o["name"] == name} == {item.ray for item in failures}
+        premise, = [item for item in point.stated if item.name == name]
+        assert "open on width=1" in premise.line and "unwitnessed" in premise.line
+
+    audit(d)
+    audit(evaluate(g, d.scales, a))
+    assert d.open_rays == {"width=1"} and set(d.desiderata_conflicts) == {"depth=1", "depth=1, width=1"}
+    # Until scoped regime premises are checkable, the same conservative refusal binds the entire chain.
+    assert {line for e in emitted for line in e.text.splitlines() if line.startswith("axis ")} == {
+        "axis width", "axis depth", "axis ray depth:1,width:1"}
+    for e, report in zip(emitted, certificate.check(emitted), strict=True):
+        assert name in report.stated
+        assert e.text.splitlines().count(f"decided {token(name)} failed") == 1
+        target = Var("mu", "map")
+        assert report.verdicts[target].startswith("uncertified:") and name in report.verdicts[target]
+        assert target not in report.reads and target not in report.values
+    # An opening can be only on a proper face, not the axes or the equal-rate diagonal.
+    # Plant min(n/L^2, L^2/n), which reaches one only for width:depth = 2:1, over a smaller init.
+    tilt = Mono.of(width=1, depth=-2)
+    unit_on_face = tilt.min(-tilt)
+    face = replace(d, reads=(read,), decided=(), stated=(), param_stated={}, certificates=(),
+                   forward={**d.forward, "scaled": unit_on_face + small}, delta={**d.delta, "scaled": unit_on_face})
+    solve._decide_desiderata(g, face)
+    assert face.desiderata_at({"depth": F(1), "width": F(2)})[name] == "open"
+    assert any(p.name == name and "open on depth=1, width=2" in p.line for p in face.stated)
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(solve.CoreUnavailableWarning):
+        fallback = run()
+    audit(fallback)
+    with pytest.warns(solve.CoreUnavailableWarning):
+        audit(evaluate(g, fallback.scales, a))
 
 
 def test_an_uncapped_change_can_supply_a_necessary_alternative():
@@ -665,6 +745,9 @@ def test_an_inherited_change_cannot_witness_a_missing_own_update(monkeypatch):
         assert any(p.name == UNCANCELLED and "W" in p.at for p in premises)
     statement, = [s for s in d.stated if s.name == "non-lazy tensor at W"]
     assert "unwitnessed own update" in statement.line and "unwitnessed total change" not in statement.line
+    from tensor_engine import linting
+    own, = [f for f in linting._lazy(g, d) if "W" in f.params and "own" in f.reason]
+    assert own.kind == "undetermined" and own.scaling == "no attained change per step"
 
 
 def test_a_block_budget_does_not_witness_the_whole_change():

@@ -805,13 +805,16 @@ class Derivation(DesiderataReport):
         """One shortfall per comparison with the evidence and budget it actually used."""
         if self.delta[name] is None:
             return    # a function of the inputs only: no parameter can change it
-        natural = self.forward[name]
-        for part, upper, witness, gain in self._change_bounds(name, reported):
-            for change in (upper, witness) if attained else (upper,):
-                if change is None or (not natural.min(ONE).le(change + gain) if weights is None
-                                      else (change + gain).at(weights) < min(natural.at(weights), Fraction(0))):
-                    yield part, change, gain
-                    break
+        yield from _shortages(self.forward[name].min(ONE), self._change_bounds(name, reported), weights, attained)
+
+    def desiderata_at(self, rates: Mapping[str, Fraction]) -> dict[str, str]:
+        """Each enabled member on this ray: failed even at the upper bound, open, or witnessed
+        under its premises. Unlike open_rays (a search diagnostic), this works at evaluated points too."""
+        if refusal := self.ray_refusal(rates):
+            raise DerivationError(str(refusal))
+        self._structure()
+        return {member.premise.name: member.at(rates) for family in self.assumptions.desiderata
+                for member in _members(self.graph, self, family)}
 
     def _change_bounds(self, name, reported=False):
         """Bounds and gain for each independent non-lazy comparison. Only own updates have a depth budget."""
@@ -1785,45 +1788,152 @@ def _report_desiderata(d: Derivation) -> None:
     _decide_desiderata(d.graph, d)
 
 
-def _decide_desiderata(graph: Graph, d: Derivation) -> None:
-    """State each member that did not fail on the derivation and the rules its family moved. Failures are not premises.
-    Every such member is stated, attained or open alike: an attained reading still relies on absorption being complete
-    (`absorption`), so a member's premise depends on nothing but its own verdict."""
-    def resting(premise, parts=()):
-        why = f"{premise.name}: open, rests on unwitnessed terms"
+def _shortages(target, comparisons, weights, attained):
+    for part, upper, lower, gain in comparisons:
+        for scale in (upper, lower) if attained else (upper,):
+            if scale is None or (not target.le(scale + gain) if weights is None
+                                 else (scale + gain).at(weights) < target.at(weights)):
+                yield part, scale, gain
+                break
+
+
+class _Member(NamedTuple):
+    premise: Stated
+    why: str
+    target: Scale
+    comparisons: tuple    # (part, upper, witness, gain); none for a structural failure
+
+    def at(self, rates):
+        if not self.comparisons or any(_shortages(self.target, self.comparisons, rates, False)):
+            return "failed"
+        return "open" if any(_shortages(self.target, self.comparisons, rates, True)) else "witnessed"
+
+
+def _members(graph, d, family):
+    if family == "non_lazy":
+        absorbed = {op.output.name for op in graph.ops if op.attrs.get("silent")}
+        for t in d._learning():
+            if t.name not in absorbed and d.delta[t.name] is not None:
+                yield _Member(non_lazy_tensor(t.name), t.name, d.forward[t.name].min(ONE),
+                              tuple(d._change_bounds(t.name)))
+        for name in sorted(absorbed):
+            yield _Member(non_lazy_tensor(name), f"{name} (absorbs every change)", ONE, ())
+    else:
+        for r in d.reads:
+            if r.enforced:
+                yield _Member(nondegenerate_read(r.tensor, r.op, r.input_index, r.what),
+                              f"{r.tensor} (read by {r.op})", ONE, (("read", r.scale(d), r.attained_scale(d), ONE),))
+
+
+def _opening(member, axes, limits):
+    """Find an opening away from the listed rays, or rule it out by exact infeasibility.
+    In log units every upper margin must be nonnegative and some lower margin negative.
+    Homogeneity lets us ask for a shortfall of at least one. Each max chooses a group,
+    each min imposes every row of that group. This never selects a coefficient."""
+    weak = [upper + gain - member.target for _, upper, _, gain in member.comparisons]
+    weak.extend(-limit.growth for limit in limits)
+    # A missing lower falls short on every nonzero ray.
+    strong = [member.target - (lower + gain) for _, _, lower, gain in member.comparisons if lower is not None]
+    if len(strong) != len(member.comparisons):
+        strong = [Mono.of(**dict.fromkeys(axes, 1))]
+    n = len(axes)
+    positive = [({j: Fraction(-1)}, Fraction(0)) for j in range(n)]
+    groups = [_monomial_groups(scale) for scale in weak]
+    if math.prod(map(len, groups)) * sum(len(_monomial_groups(s)) for s in strong) > MAX_CASES:
+        raise Inexact("too many cases to exclude an opening")
+    for short in strong:
+        for choice in itertools.product(_monomial_groups(short), *groups):
+            rows = positive + [({j: -m.get(axis) for j, axis in enumerate(axes) if m.get(axis)},
+                                Fraction(-1 if i == 0 else 0)) for i, group in enumerate(choice) for m in group]
+            possible = Polyhedron(rows, n).maximize({})
+            if possible.optimal:
+                exact = rational_point(rows, {}, possible.x)
+                return {axis: rate for axis, rate in zip(axes, exact) if rate}
+            infeasibility_witness(rows, n, {})
+    return None
+
+
+def _member_scopes(d, member, directions):
+    """Record refutations only where the complete bound fails, and retain the conditional
+    obligation on any other ray with a witness shortage. Directions are examples, not a grid proof."""
+    if not member.comparisons:
+        return None, [Decided(member.premise.name, Decision.FAILED, member.why)]
+    missed = list(_shortages(member.target, member.comparisons, None, False))
+    parts = [part for part, _, _ in _shortages(member.target, member.comparisons, None, True)]
+    failures, openings = {}, {}
+    if missed:
+        directions = dict(directions)
+        for _, upper, lower, gain in member.comparisons:
+            for scale in (member.target, upper, lower, gain):
+                if scale is not None:
+                    for axis in scale.axes:
+                        directions.setdefault(ray_label({axis: Fraction(1)}), {axis: Fraction(1)})
+        for _, upper, gain in missed:
+            rates = witness(member.target, upper + gain)
+            directions[ray_label(rates)] = rates
+        for label, rates in directions.items():
+            if d.ray_refusal(rates):
+                continue
+            outcome = member.at(rates)
+            if outcome == "failed":
+                failures[label] = Decided(member.premise.name, Decision.FAILED, member.why, label)
+            elif outcome == "open":
+                openings[label] = rates
+        if not openings:
+            axes = sorted(set().union(*directions.values()))
+            try:
+                rates = _opening(member, axes, d.ray_limits)
+            except (Inexact, FeasibleRows, ScaleTooComplex):
+                pass    # inconclusive: leave a conditional obligation, never assert completeness
+            else:
+                if rates is None:
+                    if failures:
+                        return None, list(failures.values())
+                    # The failure witness was outside the rule domain.
+                    return member.premise, []
+                if not d.ray_refusal(rates):
+                    openings[ray_label(rates)] = rates
+    premise = member.premise
+    if parts:
+        why = f"{premise.name}: open"
+        if openings:
+            why += " on " + "; ".join(sorted(openings))
+            parts = sorted({part for rates in openings.values()
+                            for part, _, _ in _shortages(member.target, member.comparisons, rates, True)})
+        why += ", rests on unwitnessed terms"
         for part in parts:
-            why += "; unwitnessed total change" if part == "total" else "; unwitnessed own update"
-        if d.bound.get(family):
-            why += "; coefficient choices using this comparison assume its bound is attained"
-        return replace(premise, reasons=(*premise.reasons, why))
+            if part != "read":
+                why += "; unwitnessed total change" if part == "total" else "; unwitnessed own update"
+        if missed:
+            premise = replace(premise, statement="Only on rays where every upper bound reaches the target "
+                              "but a witness falls short: " + premise.statement)
+        premise = replace(premise, reasons=(*premise.reasons, why))
+    return premise, list(failures.values())
 
-    def member(r):
-        return nondegenerate_read(r.tensor, r.op, r.input_index, r.what)
 
+def _decide_desiderata(graph: Graph, d: Derivation) -> None:
+    """Scope each member independently: a depth failure cannot clear a width premise."""
+    axes = graph.scaling_axes
+    rays = [{axis: Fraction(1)} for axis in sorted(axes)]
+    if axes:
+        rays.append(dict.fromkeys(axes, Fraction(1)))
+    rays.extend(c.weights for c in d.certificates if c.point and c.weights)
+    directions = {ray_label(w): w for w in rays}
     for family in d.assumptions.desiderata:
-        if family == "non_lazy":
-            members = []
-            for t in d._learning():
-                if d.delta[t.name] is not None:
-                    premise = non_lazy_tensor(t.name)
-                    parts = [part for part, _, _ in d._change_shortages(t.name, attained=True)]
-                    members.append(resting(premise, parts) if parts else premise)
-            failed = {non_lazy_tensor(t).name: t for t in d.lazy()}
-            for op in graph.ops:
-                if op.attrs.get("silent"):
-                    t = op.output.name
-                    failed[non_lazy_tensor(t).name] = f"{t} (absorbs every change)"
-        else:
-            reads = [r for r in d.reads if r.enforced]
-            regimes = d.regimes()
-            members = [resting(member(r)) if regimes[r] == "unknown" else member(r) for r in reads]
-            failed = {member(r).name: f"{r.tensor} (read by {r.op})" for r in reads
-                      if regimes[r] not in (None, "unknown")}
-        items = tuple(dict.fromkeys(s for s in members if s.name not in failed))
+        members, failed = [], []
+        for member in _members(graph, d, family):
+            premise, decisions = _member_scopes(d, member, directions)
+            failed.extend(decisions)
+            if premise is not None:
+                if d.bound.get(family) and premise != member.premise:
+                    why = "coefficient choices using this comparison assume its bound is attained"
+                    premise = replace(premise, reasons=(*premise.reasons, why))
+                members.append(premise)
+        items = tuple(dict.fromkeys(members))
         d.stated += items
         for name in d.bound.get(family, ()):
             d.param_stated[name] = d.param_stated.get(name, ()) + items
-        d.decided += tuple(Decided(name, Decision.FAILED, why) for name, why in sorted(failed.items()))
+        d.decided += tuple(sorted(set(failed), key=lambda o: (o.name, o.ray or "")))
 
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
@@ -8011,12 +8121,12 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         absorption.refresh(graph)
         refresh_use_attrs(graph)
         d = _evaluate(graph, scales, assumptions, factors, unsettled)
+        d.ray_limits = limits
         if d.outside_domain is None and not d.unsettled:
             _report_desiderata(d)
             d.issues.extend(_unresolved_meetings(d))
     if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation's
         _export_premises(d, d.gradient_sized, zero=zero)
-    d.ray_limits = limits
     return _disclosed(d)
 
 

@@ -392,7 +392,15 @@ def _decisions(d, lexes):
             for t in d.lazy(rates):
                 if (name := non_lazy_tensor(t).name) in scoped:
                     scoped[name].append(token(mono(Mono.from_dict(rates))))
+    # One binding per failed member across the entire chain. Only non-lazy failures have
+    # a scoped wire representation. A mixed regime read keeps both its name in stated
+    # and its refutation here: the current core cannot assume that premise on any solve.
+    emitted = set()
     for item in d.decided:
+        if item.outcome is Decision.FAILED:
+            if item.name in emitted:
+                continue
+            emitted.add(item.name)
         if item.outcome is Decision.UNDECIDED:      # not decided: the premise stays stated
             continue
         if item.outcome is not Decision.FAILED:
