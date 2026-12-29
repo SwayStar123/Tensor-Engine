@@ -813,10 +813,13 @@ def _flows(graph, declarations, spans, varied):
     rows, uses = {}, {}
     for t in graph.tensors.values():
         if t.producer is None:
-            tokens = "distinct" if ONE_HOT in varied and any(d.extent != 1 for d in t.dims) else "live"
-            positions = "distinct" if POSITION_INDEX in varied and _distinct_positions(graph, t) else "live"
-            life = {DENSE: "distinct", POSITION_INDEX: positions, ONE_HOT: tokens}.get(t.encoding, "unknown")
-            rows[t] = _Rows(life=life)
+            if t.encoding == ONE_HOT:
+                distinct = ONE_HOT in varied and any(d.extent != 1 for d in t.dims)
+            elif t.encoding == POSITION_INDEX:
+                distinct = POSITION_INDEX in varied and _distinct_positions(graph, t)
+            else:
+                distinct = t.encoding == DENSE
+            rows[t] = _Rows(life="distinct" if distinct else "live" if t.encoding in PREMISED else "unknown")
     for op in graph.ops:
         decl = declarations[op.output]
         form, caps = _form(op, decl, spans)
