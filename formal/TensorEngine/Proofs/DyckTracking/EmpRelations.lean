@@ -17,8 +17,8 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k j : ℕ}
 local notation "cl" => cls U.skeleton.mat U.skeleton.tr
 local notation "opp" => oppClass U.skeleton.mat U.skeleton.tr k
 
-/-- Only determinants and the nondegeneracy of each live conditional
-marginal are needed for null-test transfer. -/
+/-- Null-test transfer uses nonsingular retained Grams and, at live
+steps, a positive fitted scale and all leverages ≤ 1/2. -/
 structure Rank (x : Sample U K R k) : Prop where
   same : IsUnit (gramOn (inputCols x) (prev U x.i.val k)).det
   opposite : IsUnit (gramOn (inputCols x) (basisAt U x.i.val k)).det

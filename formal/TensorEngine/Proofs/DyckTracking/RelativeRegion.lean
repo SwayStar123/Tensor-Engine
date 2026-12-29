@@ -29,9 +29,6 @@ def tolerance (U : Usage C M 0) (n : PosProfile C) (k t : ℕ) :=
 def linkBudget (U : Usage C M 0) (n : PosProfile C) (k r : ℕ) :=
   U.refocusSum n k r + profFloor n (U.skeleton.outputClass k)
 
-lemma tolerance_nn (U : Usage C M 0) (n : PosProfile C) (k j : ℕ) : 0 ≤ tolerance U n k j :=
-  add_nonneg (incoming_nonneg _ _) (mul_nonneg (Nat.cast_nonneg _) (profFloor_pos _ _).le)
-
 lemma linkBudget_nn (U : Usage C M 0) (n : PosProfile C) (k r : ℕ) : 0 ≤ linkBudget U n k r :=
   add_nonneg (refocus_nonneg _ _ _ _) (profFloor_pos _ _).le
 
