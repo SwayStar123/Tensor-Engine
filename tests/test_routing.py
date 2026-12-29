@@ -2239,7 +2239,8 @@ def test_never_selected_router_rows_keep_their_init_up_to_a_common_factor(opt):
     assert (factors[0, 0] == 1) == (opt.manifold_for(router.param, router.geometry) is None) and 0 < factors[0, 0] <= 1
 
 
-def _detached_router_graph():
+@cache
+def _detached_router(nondegenerate):
     """A router reading a detached h = A x (x a scalar 1) that a second loss input moves: h and the route over 8 frozen
     distinct member values, k = 2, along width only."""
     g = Graph(positions=Mono.of(positions=1))
@@ -2254,26 +2255,35 @@ def _detached_router_graph():
     g.loss(routed, CROSS_ENTROPY)
     g = g.along({"width": 1, "positions": 0, "experts": 0, "top": 0})
     g.params["V"].trainable = False
-    return g
+    assumptions = Assumptions() if nondegenerate else Assumptions(desiderata=("non_lazy",))
+    return derive_for(g, SGD, assumptions, init={"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))})
 
 
 @pytest.mark.parametrize("ratio", [1, 4])
 def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
-    """Fixed dyadic weights in the shipped executor: h_i = 1/n, sum_i U_ei = c_e, and the auxiliary loss moves each
-    h_i by -eta. A predetermined never-selected row stays fixed but its score moves by exactly -eta c_e at both
-    widths, rather than vanishing with its init score c_e/n. No sampled survivors or fitted slope."""
-    from tensor_engine.torch_model import GraphModel, Shape, param_groups
-    g = _detached_router_graph()
-    d = derive_for(g, SGD, init={"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))})
-    (read, ray), = _margin_reads(d).items()
-    assert row_keeping_use(next(op for op in g.ops if op.kind == "route"), g).output.name == "U"
-    moved = d.forward["U"] - d.trained("U") + d.trained("detached") - d.forward["detached"]
-    assert ray is not None and ONE.le(moved)      # the code's trigger: the moved init reading does not vanish
-    names = {s.name for s in d.stated}
-    assert "boundary avoidance" in names and "two-scale selection" not in names
-    rules = parameterize(d, SGD)
-    model = GraphModel(g, d, rules, Shape({"one": 1, "d": 64, "experts": 8, "top": 2}, {"t": ratio}, {})).double()
+    """With h_i = 1/n the sigmoid's nondegeneracy needs the witnessed own step dU h ~ n dU / n to reach 1
+    (28407915f). Stability of n dU dh then caps dh at 1/n. Without that requirement upstream-first gives dh ~ 1:
+    even a never-selected row reads an order-one change, precluding two-scale selection. Both routes re-select."""
+    small = Mono.of(t=-1)
+    for nondegenerate, dh, du in ((True, small, ONE), (False, ONE, small)):
+        d = _detached_router(nondegenerate)
+        (read, ray), = _margin_reads(d).items()
+        assert read.tensor == "U" and ray == {"t": 1}
+        assert row_keeping_use(d.graph.tensors["routed"].producer, d.graph).output.name == "U"
+        assert not d.unmet()
+        assert d.forward["detached"] == d.forward["U"] == small and d.trained("U") == ONE
+        assert d.delta["detached"] == d.trained("detached") == dh and d.scales["U"].mu == du
+        assert BOUNDARY_AVOIDANCE in d.stated and (TWO_SCALE_SELECTION in d.stated) == nondegenerate
+        _check_detached_step(d, ratio, ratio if nondegenerate else 1)
+
+
+def _check_detached_step(d, ratio, divisor):
+    """Fixed dyadic weights: sum_i U_ei = c_e, so the auxiliary loss moves the untouched row's logit by -step c_e."""
+    from tensor_engine.torch_model import param_groups
+    model = GraphModel(d.graph, d, parameterize(d, SGD),
+                       Shape({"one": 1, "d": 64, "experts": 8, "top": 2}, {"t": ratio}, {})).double()
     n, eta, member = 64 * ratio, 0.5, 2
+    step = eta / divisor
     root = math.isqrt(n)
     signs = torch.ones(n, dtype=torch.float64)
     signs[(n + root) // 2:] = -1
@@ -2298,9 +2308,9 @@ def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
     assert member not in torch.topk(z, 2).indices.tolist()
     assert torch.equal(model.params["U__0"][member], u0[member])
     dh = (h.detach() - h0).flatten()
-    assert torch.equal(dh, torch.full_like(dh, -eta))
+    assert torch.equal(dh, torch.full_like(dh, -step))
     contribution = torch.dot(u0[member], dh)
-    assert contribution == -eta * coefficients[member]
+    assert contribution == -step * coefficients[member]
     assert z[member] - z0[member] == contribution
 
 
