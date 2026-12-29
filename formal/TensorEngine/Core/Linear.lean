@@ -551,20 +551,23 @@ def Expr.meanOrEffect : Expr → Bool
   | .var .broadcastMean => true
   | e => e.effect
 
+/-- Even an untaken operand must commute with substituting the unknowns (`eval_subst`). -/
+def Expr.meanOperand (e : Expr) : Bool := e.substFrag && !e.has Expr.meanOrEffect
+
 /-- Two equal canonical singleton terms: the coherent one shifted by any relative mean at most 1 (or absent)
     cannot raise the independent one (`meanFree_every`, `Proofs/Core/Broadcast.lean`). -/
 def meanFree (env : Env) (t b : Expr) : Bool :=
-  !t.has Expr.meanOrEffect && !b.has Expr.meanOrEffect &&
+  t.meanOperand && b.meanOperand &&
     match (eval env t).run' {}, (eval env b).run' {}, (broadcastMeanOf env.op env.ctx.assumptions).run' {} with
     | .ok [x], .ok [y], .ok m => x == y && x == Exp.normalize x && m.all (·.le Exp.one)
     | _, _, _ => false
 
-/-- Keep the raw reads of an agreeing alternative, except a proved redundant mean shift. -/
-def Expr.agreeingReads (env : Env) (own : Own) (other : Expr) : List String :=
-  match other with
-  | .maxOf (.cat (.sum t (.var .broadcastMean)) b) =>
-    if meanFree env t b then t.decided env own ++ b.decided env own else other.decided env own
-  | _ => other.decided env own
+/-- Keep the raw reads of the agreeing alternative, except a redundant shift under the total absence test. -/
+def agreeingReads (env : Env) (own : Own) (takesA : Bool) (c : Cond) (a b : Expr) : List String :=
+  match takesA, c, b with
+  | true, .absent (.var .broadcastMean), .maxOf (.cat (.sum t (.var .broadcastMean)) y) =>
+    if a.meanOperand && meanFree env t y then t.decided env own ++ y.decided env own else b.decided env own
+  | _, _, _ => (if takesA then b else a).decided env own
 
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
@@ -582,11 +585,10 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     if !c.linear tainted then throw "a branch condition compares an unknown"
     noteClaims env c.claims
     let takesA ← holds env c
-    let other := if takesA then b else a
     -- A decided choice between agreeing branches is no read. Where accepted, noting it is the weaker charge.
     let read := c.decided env own
     if !read.isEmpty && !read.all (own.accepts ∘ label) && branchesAgree env a b then
-      noteDecided (other.agreeingReads env own)
+      noteDecided (agreeingReads env own takesA c a b)
       -- a term no result keeps reads the claims of the branches it takes, as a kept one does
       noteClaims env (← if takesA then b.specialize env own tainted else a.specialize env own tainted).claims
     else noteDecided read

@@ -37,31 +37,6 @@ private theorem liftedClaim (c : Claim) (args : List (String × List Exp)) (p : 
   refine Lifted.fold (fun _ _ => ?_) _ _
   split <;> exact Lifted.bind (liftedRaw _) fun _ => Lifted.pure _
 
-private theorem liftedEffective (size : Exp) (how : String) (d : Exp) :
-    Lifted (effectiveCount size how d) := by
-  simp only [effectiveCount, Claim.value]
-  lifted
-
-private theorem liftedSum (size : Exp) (how : String) (d : Exp) : Lifted (sumGains size how d) := by
-  unfold sumGains
-  exact Lifted.bind (liftedEffective _ _ _) fun _ => Lifted.bind (liftedRaw _) fun _ => Lifted.pure _
-
-private theorem liftedGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Option RankSetting) (part : String) :
-    Lifted (updateGainsPart fi fo how positions rank part) := by
-  have upd : Lifted (updateGains fi fo how positions rank) := by
-    simp only [updateGains, flatCapped]
-    lifted
-    all_goals first | exact liftedRaw _ | exact liftedEffective _ _ _
-  simp only [updateGainsPart]
-  lifted
-  all_goals first | exact upd | exact liftedRaw _
-
-private theorem liftedPropagation (fi fo : Exp) (share : Option Exp) (part : String) :
-    Lifted (propagationGainPart fi fo share part) := by
-  simp only [propagationGainPart, propagationGain, maxOf]
-  lifted
-  all_goals exact liftedRaw _
-
 variable (ms : List (String × Option Exp × Bool))
 
 private theorem stableVar (env : Env) (v : Var) (h : (Expr.var v).meanOrEffect = false) :
@@ -80,48 +55,46 @@ private theorem stableStr (env : Env) (s : Str) :
 private theorem stableFlag (env : Env) (f : Flag) : (env.withMeans ms).flag f = env.flag f := by
   cases f <;> rfl
 
-private theorem withMeans_exact (env : Env) : (env.withMeans ms).atExact = env.atExact.withMeans ms := by
-  simp only [Env.atExact, Env.withMeans]
-  split <;> rfl
-
-set_option maxHeartbeats 600000 in
+set_option maxHeartbeats 400000 in
 /-- Pure operands with no mean occurrence are unchanged by replacing the table. -/
-private theorem stableEval (e : Expr) : ∀ env : Env, e.has Expr.meanOrEffect = false →
+private theorem stableEval (e : Expr) : ∀ env : Env, e.meanOperand = true →
     Stable (eval (env.withMeans ms) e) (eval env e) := by
   revert e
   apply Expr.rec
-    (motive_1 := fun e => ∀ env : Env, e.has Expr.meanOrEffect = false →
+    (motive_1 := fun e => ∀ env : Env, e.meanOperand = true →
       Stable (eval (env.withMeans ms) e) (eval env e))
-    (motive_2 := fun args => ∀ env : Env, args.has Expr.meanOrEffect = false →
+    (motive_2 := fun args => ∀ env : Env, (args.substFrag && !args.has Expr.meanOrEffect) = true →
       Stable (evalArgs (env.withMeans ms) args) (evalArgs env args))
     (motive_3 := fun _ => True) -- only `acting` has Parts; the guard excludes its routes
-    (motive_4 := fun cs => ∀ (env : Env) v, cs.has Expr.meanOrEffect = false →
+    (motive_4 := fun cs => ∀ (env : Env) v, (cs.substFrag && !cs.has Expr.meanOrEffect) = true →
       Stable (evalCase (env.withMeans ms) v cs) (evalCase env v cs))
-    (motive_5 := fun c => ∀ env : Env, c.has Expr.meanOrEffect = false →
+    (motive_5 := fun c => ∀ env : Env, (c.substFrag && !c.has Expr.meanOrEffect) = true →
       Stable (holds (env.withMeans ms) c) (holds env c))
   all_goals intros
   all_goals try exact True.intro
   case var v env h =>
     simp only [eval]
-    exact stableVar ms env v (by simpa only [Expr.has, Bool.or_false] using h)
+    exact stableVar ms env v (by simpa [Expr.meanOperand, Expr.substFrag, Expr.has] using h)
   all_goals
-    simp only [Expr.has, Args.has, Cases.has, Cond.has, Expr.meanOrEffect, Expr.effect, Expr.routes,
-      Bool.false_or, Bool.or_eq_false_iff, Bool.true_eq_false, false_and] at *
+    simp only [Expr.meanOperand, Expr.substFrag, Args.substFrag, Cases.substFrag, Cond.substFrag,
+      Bool.and_eq_true, Bool.not_eq_true', Expr.has, Args.has, Cases.has, Cond.has, Expr.meanOrEffect, Expr.effect, Expr.routes,
+      Bool.false_or, Bool.or_eq_false_iff, Bool.true_eq_false, Bool.false_eq_true, false_and, and_false, true_and] at *
   all_goals try casesm* _ ∧ _
   case item r slot env _ =>
     cases slot <;> cases r <;> simp only [eval, Env.currentItem, Env.itemRead, nth, Env.withMeans]
     all_goals refine ⟨rfl, ?_⟩
     all_goals lifted
-  all_goals simp only [eval, evalArgs, evalCase, holds, withMeans_exact, stableFlag]
-  case each first body ih env h =>
+  all_goals simp only [eval, evalArgs, evalCase, holds, stableFlag]
+  case each first body env ih hf hp =>
     refine Stable.fold (fun acc i => ?_) _ _
-    exact (ih { env with item := some i } h).bind fun _ => ⟨rfl, Lifted.pure _⟩
-  case letE n v body iv ib env hv hb =>
-    exact (iv env hv).bind fun xs => ib { env with bound := (n, xs) :: env.bound } hb
+    exact (ih { env with item := some i } ⟨hf, hp⟩).bind fun _ => ⟨rfl, Lifted.pure _⟩
+  case letE n v body env iv ib _ _ _ _ =>
+    refine Stable.bind (iv env ⟨by assumption, by assumption⟩) fun xs => ?_
+    exact ib { env with bound := (n, xs) :: env.bound } ⟨by assumption, by assumption⟩
   all_goals
     repeat' first
       | with_reducible refine Stable.bind ?_ fun _ => ?_
-      | (apply_assumption <;> assumption)
+      | (apply_assumption <;> constructor <;> assumption)
       | exact stableStr ms _ _
       | split
   all_goals refine ⟨rfl, ?_⟩
@@ -131,11 +104,7 @@ private theorem stableEval (e : Expr) : ∀ env : Env, e.has Expr.meanOrEffect =
       | exact Lifted.throw _
       | exact Lifted.need _ _
       | exact liftedClaim _ _ _
-      | exact liftedEffective _ _ _
-      | exact liftedSum _ _ _
-      | exact liftedGains _ _ _ _ _ _
-      | exact liftedPropagation _ _ _ _
-      | (simp only [oneTerm, optTerm, Claim.value, Env.copyDeviation, Env.fixedSums, Env.deviatingAlong, rankOf]
+      | (simp only [oneTerm, Claim.value, Env.copyDeviation, Env.fixedSums, Env.deviatingAlong]
          lifted)
 
 end Stability
@@ -163,7 +132,7 @@ theorem meanFree_terms {env : Env} {t b : Expr} (h : meanFree env t b = true) :
     (∃ x : Exp, x.Canon ∧ ∀ ms, eval (env.withMeans ms) t = pure [x] ∧ eval (env.withMeans ms) b = pure [x]) ∧
     ∃ m, (broadcastMeanOf env.op env.ctx.assumptions).run' {} = .ok m ∧ ∀ e ∈ m, e.le Exp.one = true := by
   unfold meanFree at h
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  simp only [Bool.and_eq_true] at h
   obtain ⟨⟨ht, hb⟩, hm⟩ := h
   split at hm
   · next x y m hx hy hmean =>
@@ -248,17 +217,22 @@ theorem meanFree_eval {env : Env} {t b : Expr} (h : meanFree env t b = true) :
   have he := meanFree_every h env.ctx.assumptions.broadcastMeans hm hle
   exact he.1.trans he.2.symm
 
-/-- The only change to an untaken branch's reads removes one guarded mean. -/
-theorem agreeingReads_sound {env : Env} {own : Own} {e : Expr}
-    (h : e.agreeingReads env own ≠ e.decided env own) :
-    ∃ t b, e = .maxOf (.cat (.sum t (.var .broadcastMean)) b) ∧ meanFree env t b = true ∧
-      e.agreeingReads env own = t.decided env own ++ b.decided env own := by
-  unfold Expr.agreeingReads at *
+/-- The only change to an untaken branch's reads removes one guarded mean under the absence test. -/
+theorem agreeingReads_sound {env : Env} {own : Own} {takesA : Bool} {c : Cond} {a b : Expr}
+    (h : agreeingReads env own takesA c a b ≠ (if takesA then b else a).decided env own) :
+    takesA = true ∧ c = .absent (.var .broadcastMean) ∧ a.meanOperand = true ∧
+    ∃ t y, b = .maxOf (.cat (.sum t (.var .broadcastMean)) y) ∧ meanFree env t y = true ∧
+      agreeingReads env own takesA c a b = t.decided env own ++ y.decided env own := by
+  unfold agreeingReads at *
   split at h
-  · next t b =>
+  · next t y =>
     split at h
-    · next hg => exact ⟨t, b, rfl, hg, ite_eq_left hg⟩
-    · contradiction
+    · next hg =>
+      have hboth := hg
+      rw [Bool.and_eq_true] at hboth
+      obtain ⟨ha, hm⟩ := hboth
+      exact ⟨rfl, rfl, ha, t, y, rfl, hm, ite_eq_left hg⟩
+    · exact absurd rfl h
   · contradiction
 
 /-- A training-only mean is absent at init. With a width⁻¹ mean the coherent term is width, but the
@@ -271,7 +245,8 @@ theorem meanFree_witness :
     let t := Expr.var .stackDepth
     let e := Expr.maxOf (.cat (.sum t (.var .broadcastMean)) (.input 0))
     meanFree env t (.input 0) = true ∧
-    e.agreeingReads env {} = t.decided env {} ∧ e.agreeingReads env {} ≠ e.decided env {} ∧
+    agreeingReads env {} true (.absent (.var .broadcastMean)) (.input 0) e = t.decided env {} ∧
+    agreeingReads env {} true (.absent (.var .broadcastMean)) (.input 0) e ≠ e.decided env {} ∧
     eval env (.var .broadcastMean) = pure [] ∧
     (eval (env.withMeans ms) (.sum t (.var .broadcastMean))).run' {} = .ok [[("width", 1)]] ∧
     eval (env.withMeans ms) e = pure [[("width", 2)]] := by
