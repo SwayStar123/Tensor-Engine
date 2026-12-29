@@ -99,6 +99,13 @@ private lemma mixed_mean (hg : Regular R g) (i : ι) (vs : List (Knobs L)) (p : 
     rw [mixed_snoc, funext ih]
     exact (kernelJet_step hq hc hr hp hg i us v p).lineDeriv
 
+/-- Absolute integrability in the inverse coordinates, including for signed weights. -/
+lemma mean_integrable (hg : Regular R g) (i : ι) (p : Knobs L) :
+    Integrable (fun z => g K (R z) * Q i (z - drift U B d R g p z)) volume := by
+  obtain ⟨b, hb, hb'⟩ := majorant hq hc hr hp ‖p‖ []
+  exact Integrable.mono' hb (kernelJet_meas hg (hq.smooth i) [] p).aestronglyMeasurable
+    (ae_of_all _ fun z => hb' i p z le_rfl)
+
 theorem hasJets_mean (hg : Regular R g) (i : ι) : HasJets (mean U B d R g (Q i)) := by
   intro vs v p
   rw [mixed_mean hq hc hr hp hg i (vs ++ [v]), funext (mixed_mean hq hc hr hp hg i vs)]
