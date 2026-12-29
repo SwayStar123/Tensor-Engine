@@ -1132,3 +1132,29 @@ def test_only_the_original_canonical_crop_has_a_feature_relation_without_the_cor
                 else:
                     with pytest.raises(UnsupportedMeasurementError, match=core.UNAVAILABLE.name):
                         rule.run(op, [values], None, ctx)
+
+
+def test_unmarked_crop_refactorization_cannot_alias_the_original_trailing_axis():
+    """The repeated trailing d is not preserved: output coordinate (0, 2) comes from input (1, 0)."""
+    from fractions import Fraction
+    from tensor_engine import Graph, primitives
+    from tensor_engine.defn import run
+
+    g = Graph()
+    f, d, p = (g.dim(k, base_size=b) for k, b in (("f", 6), ("d", 4), ("p", 3)))
+    x = g.input("x", (f, d), encoding="dense")
+    x.layout = ("batch", 2, f, d)
+    z = g.reshape(x, (p, d), "z")
+    op = z.producer
+    op.attrs["select"] = {1: (0, Fraction(1, 2))}
+    g.loss(z)
+    rule = primitives.of(op)
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    values = torch.arange(48.).reshape(1, 2, 6, 4)
+    want = values[..., :2].reshape(1, 2, 3, 4)
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            assert rule.axis_links(op) == []
+            torch.testing.assert_close(rule.run(op, [values], None, ctx), want)
+            torch.testing.assert_close(run.interpret(rule.defn(op), op, [values], None, ctx), want)
+            assert solve._sweep_reads(g)[0][x].unknown
