@@ -21,6 +21,7 @@ from tensor_engine.claims.attainment import attains_table
 from tensor_engine.assumptions import CROSS_ENTROPY_SHIFT, DESIDERATA, Coherence, Decision
 from tensor_engine.exponents import ONE, Affine, Var, mono_max
 from tensor_engine.graph import Count, Reduction
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
 from tensor_engine.rulecheck_fields import untoken
@@ -499,12 +500,12 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
         fallback = derive_for(g, ADAM, d.assumptions, init={"map": small})
     assert core.UNAVAILABLE in fallback.stated and _same_rules(d, fallback)
     # The numerical audit remains, but without a checked order no candidate shortfall is a decision.
-    assert fallback.unmet() == d.unmet()
+    assert fallback.unmet() == {} and not fallback.enforced and not fallback.desiderata_conflicts
     assert _decisions(fallback) and all(o.outcome is Decision.UNDECIDED for o in _decisions(fallback).values())
     with pytest.warns(solve.CoreUnavailableWarning):
         point = evaluate(g, d.scales, d.assumptions)
     assert point.stated.count(core.UNAVAILABLE) == 1
-    assert point.degenerate() == d.degenerate() and _decisions(point) == _decisions(fallback)
+    assert not point.degenerate() and _decisions(point) == _decisions(fallback)
     for result in (fallback, point):
         assert any(p.name == premise.name and "ray comparisons unverified" in p.line for p in result.stated)
         assert result.desiderata_at({"width": F(1)})[premise.name] == "undetermined"
@@ -685,6 +686,95 @@ def test_only_admitted_rays_can_refute_a_member():
                 assert read in point.unmet()["nondegenerate"]
 
 
+def test_member_on_a_certified_face_uses_the_returned_point():
+    """Each position-dependent MLP gets its own joint solution. On positions-width the
+    hidden step is n^-1/2, not n^-1: the possible unit change makes the read open."""
+    from tests.joint_router import joint_router
+    g = joint_router()
+    g.positions = Mono.of(positions=1)
+    init = {}
+    for axis in ("width", "experts"):
+        n = g.dim(axis, **{axis: 1})
+        x = g.act(g.linear(g.input("x" + axis, g.dim("in" + axis)), n, "W_in" + axis), "relu")
+        y = g.act(g.linear(x, n, "W_h" + axis), "silu", "smooth" + axis)
+        g.loss(g.linear(g.act(y, "tanh", "read" + axis), g.dim("out" + axis), "out" + axis), CROSS_ENTROPY)
+        init["W_h" + axis] = Mono.of(**{axis: -1})
+    d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)), init=init)
+    rates = {"positions": F(1), "width": F(1)}
+    assert d.scales["W_hwidth"].mu.at(rates) == -1
+    assert d.exponent_at("mu", "W_hwidth", rates) == F(-1, 2)
+    read, = [r for r in d.reads if r.op == "readwidth"]
+    name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
+    assert d.desiderata_at(rates)[name] == "open"
+    assert not any(o.name == name and o.ray == solve.ray_label(rates) for o in d.decided)
+    assert any(p.name == name and solve.ray_label(rates) in p.line for p in d.stated)
+    assert read not in d.degenerate()
+    missing = replace(d, face_readings=solve.FaceReadings((frozenset(rates),), (), lambda _: None))
+    assert missing.desiderata_at(rates)[name] == "undetermined"
+
+
+def test_an_excluded_only_shortage_does_not_name_an_open_ray():
+    from tests.joint_router import joint_router
+    g = joint_router()
+    w = g.dim("w", width=1)
+    v = g.dims["vocab"]
+    a = g.input("other", v)
+    x = g.scale(g.linear(a, w, "Wx"), Mono.of(width=-1), "x")
+    y = g.scale(g.linear(a, w, "Wy"), Mono.of(experts=-1), "y")
+    z = g.act(g.linear(a, w, "Wz"), "silu", "z")
+    g.loss(g.linear(g.act(g.add(g.add(x, y, "sum"), z, "sum2"), "tanh", "sat"), v, "out"))
+    d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)), init={"Wz": Mono.of(width=-1)})
+    read, = [r for r in d.reads if r.op == "sat"]
+    name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
+    assert read.scale(d) == ONE and read.attained_scale(d) == Mono.of(width=-1).max(Mono.of(experts=-1))
+    assert all(d.desiderata_at({axis: F(1)})[name] == "witnessed" for axis in ("width", "experts"))
+    assert not d.unwitnessed() and not d.open_rays
+    premise, = [p for p in d.stated if p.name == name]
+    assert "open" not in premise.line
+
+
+def test_ray_labels_distinguish_axes_from_joint_supports():
+    g = Graph()
+    g.loss(g.linear(g.input("x", g.dim("in")), g.dim("out"), "readout"))
+    single, joint = {"a=1, b": F(1)}, {"a": F(1), "b": F(1)}
+    d = evaluate(g, {"readout": ParamScales(Mono.of(a=-1, b=-1), Mono.from_dict({"a=1, b": -1}))})
+    name = solve.non_lazy_tensor("readout").name
+    assert d.desiderata_at(single)[name] == "failed" and d.desiderata_at(joint)[name] == "witnessed"
+    assert solve.ray_label(single) != solve.ray_label(joint)
+    failed = {o.ray for o in d.decided if o.name == name}
+    assert solve.ray_label(single) in failed and solve.ray_label(joint) not in failed
+    for invalid in ({}, {"a": 0}, {"a": -1}, {"unknown": 1}):
+        with pytest.raises(ValueError, match="nonzero nonnegative"):
+            d.desiderata_at(invalid)
+    with pytest.raises(DerivationError, match="nonempty"):
+        evaluate(g, {"readout": ParamScales(ONE, Mono.from_dict({"": -1}))})
+
+
+def test_each_meeting_keeps_its_upstream_parameters_in_a_single_walk(monkeypatch):
+    g = Graph()
+    w = g.dim("w", width=1)
+    x = g.linear(g.input("x", g.dim("in")), w, "embed")
+    h = g.add(x, x, "sum")
+    for i in range(8):
+        h = g.scale(h, ONE, "s" + str(i))
+    h = g.stream(h, "stream", depth=Mono.of(depth=1))
+    g.loss(g.linear(g.residual(h, g.linear(h, w, "W"), "res", scale=Mono.of(depth=-1)), g.dim("o"), "out"))
+    v = Mono.of(width=-1)
+    d = evaluate(g, {"embed": ParamScales(ONE, ONE), "W": ParamScales(v / 2, v), "out": ParamScales(v, v)})
+    assert set(d.met) == {"sum", *("s" + str(i) for i in range(8))}
+    upstream, seen = Graph.upstream_ops, []
+
+    def visit(inputs):
+        for op in upstream(inputs):
+            seen.append(op.output.name)
+            yield op
+
+    monkeypatch.setattr(Graph, "upstream_ops", staticmethod(visit))
+    issues = solve._unresolved_meetings(d)
+    assert len(set(seen)) == len(seen)
+    assert len(issues) == len(d.met) and all(issue.params == ("embed",) for issue in issues)
+
+
 def test_an_uncapped_change_can_supply_a_necessary_alternative():
     """Moving the free scale off the contraction leaves an uncapped interior score. Its coherent change
     can grow as sqrt(n), offsetting the second n^-1/2 multiplier. The necessary LP cannot discard it."""
@@ -827,8 +917,11 @@ def test_without_the_core_witness_search_cannot_promote_a_held_read_or_placement
         derive_for(prepared, ADAM, init={"W_s": ONE})
     with pytest.warns(solve.CoreUnavailableWarning):
         d = derive_for(tied_roundtrip(), ADAM)
-    assert core.UNAVAILABLE in d.stated and d.params["W"].sigma == Mono.of(width=-1)
-    assert d.enforced == {"non_lazy": ("width",)}
+    # Without the verified ordering, the pure order stays at the fan-in init. No witness is asserted.
+    assert core.UNAVAILABLE in d.stated and d.params["W"].sigma == Mono.of(width="-1/2")
+    assert not d.enforced and not d.unmet()
+    for name in ("Wt", "Wf"):
+        assert any(p.name == solve.non_lazy_tensor(name).name and "unverified" in p.line for p in d.stated)
     with pytest.warns(solve.CoreUnavailableWarning), pytest.raises(DerivationError, match="verified core unavailable"):
         derive_for(readout_into_stack(), ADAM)
     for scale in (None, ONE):

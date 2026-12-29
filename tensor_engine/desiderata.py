@@ -14,7 +14,7 @@ from fractions import Fraction
 
 from .bound_types import Lowered
 from .checks import Fired
-from .core import le as core_le
+from .core import available as core_available, le as core_le
 from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
 from .errors import CaseSplitLimitError, DerivationError
 from . import lp
@@ -443,11 +443,16 @@ def _held(entries, point) -> bool:
 
 def unwitnessed(read: Read, d, weights: dict[str, Fraction]) -> Fired:
     """Whether an enforced read has a witness but that witness vanishes along ``weights``."""
-    return read.enforced and (s := read.witnessed_scale(d)) is not None and s.at(weights) < 0
+    from .solve import _projected_le
+    return (read.enforced and (s := read.witnessed_scale(d)) is not None
+            and _projected_le(ONE, s, weights) is False)
 
 
 def violates(d, a, weights: dict[str, Fraction], seek_witness: bool = False) -> tuple[str, ...]:
     """Failures at the upper bound. With ``seek_witness``, also return shortages worth a witness search."""
+    from .solve import _projected_le
+    if not core_available():
+        return ()    # no order comparison: retain the order point and state the members
     if a.desiderata:
         d._structure()
 
@@ -456,8 +461,8 @@ def violates(d, a, weights: dict[str, Fraction], seek_witness: bool = False) -> 
                                   reported=True) for t in d._learning())
 
     def degenerate() -> bool:
-        return any(r.enforced and (r.scale(d).at(weights) < 0 or seek_witness and unwitnessed(r, d, weights))
-                   for r in d.reads)
+        return any(r.enforced and (_projected_le(ONE, r.scale(d), weights) is False
+                                   or seek_witness and unwitnessed(r, d, weights)) for r in d.reads)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())

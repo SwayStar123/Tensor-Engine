@@ -816,20 +816,45 @@ class Derivation(DesiderataReport):
         Includes own-update diagnostics even when they are exempt from enforcement in unmet().
         Unverified comparisons are undetermined, never a positive or negative verdict."""
         _settled(self, False)
+        if (not rates or not any(rates.values()) or set(rates) - self._comparison_axes
+                or any(not isinstance(rate, (int, Fraction)) or rate < 0 for rate in rates.values())):
+            raise ValueError("expected a nonzero nonnegative rational direction on the scaling axes")
         if refusal := self.ray_refusal(rates):
             raise DerivationError(str(refusal))
         self._structure()
-        return {member.premise.name: member.at(rates) for family in self.assumptions.desiderata
-                for member in _members(self.graph, self, family)}
+        face = self._face_members(rates)
+        return {m.premise.name: m.reading(rates, face) for family in self.assumptions.desiderata
+                for m in _members(self.graph, self, family)}
+
+    def _needs_face(self, rates):
+        return self.face_readings is not None and self.face_readings.needs_reading(rates)
+
+    def _face_members(self, rates):
+        """None on the product, {} for a missing reading. Never use the product instead of a joint point."""
+        if not self._needs_face(rates):
+            return None
+
+        def replay():
+            from .sde import Undetermined
+            point = self._point_along(rates)
+            if isinstance(point, Undetermined) or not point:
+                return {}
+            try:
+                _, _, evaluate = _ray_evaluator(self, dict(rates))
+                d, _, _ = evaluate(point)
+            except (DerivationError, KeyError):
+                return {}
+            return {m.premise.name: m for family in d.assumptions.desiderata for m in _members(d.graph, d, family)}
+
+        return rule_memo.once(("face members", id(self), tuple(sorted(rates.items()))), self, replay)
 
     def _admitted_failure(self, target, value, *, reporting=False):
         """An actual shortfall in the rule domain. An excluded witness is not a failure, nor does
         it rule out an admitted one. No proposal means no reportable refutation, not a proof."""
         rates = core_witness(target, value)
         if rates is CORE_UNKNOWN:
-            # Preserve the numerical audit of the fallback, not a decided member.
-            rates = _vanishing_ray(value) if target == ONE else witness(target, value)
-        if not rates or not self.ray_refusal(rates):
+            return None
+        if not rates or not (self.ray_refusal(rates) or self._needs_face(rates)):
             return rates
         try:
             candidate = _propose_ray(self, (), (target - value,))
@@ -849,6 +874,8 @@ class Derivation(DesiderataReport):
             for value in (scales.sigma, scales.mu, scales.grown):
                 if value is not None:
                     axes.update(value.axes)
+        for cert in self.certificates:
+            axes.update(cert.weights)
         for readings in (self.evaluated_factors, self.factors, self.forward, self.delta, self.own,
                          self.attained_delta, self.attained_own):
             for value in readings.values():
@@ -1815,10 +1842,20 @@ def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
     """Where copies of one change meet (`Derivation.met`) they can cancel, so that row reads no lower bound of it: the
     trained parameters upstream of it rest on the withheld bound, binding or not (where the copies do not cancel the
     row could bind them, as `_state_uncancelled` reads a slack row), and through the LP every rule does."""
+    if not d.met:
+        return []
+    # Carry the upstream owners once in topological order; a chain of views shares its input's set.
+    reached = {op.output for op in Graph.upstream_ops(tuple(d.graph.tensors[n] for n in d.met))}
+    owners = {}
+    for op in d.graph.ops:
+        if op.output in reached:
+            inputs = [owners[t] for t in op.inputs if t in owners]
+            if op.param is not None and op.param.trainable:
+                inputs.append(frozenset({op.param.name}))
+            owners[op.output] = inputs[0] if len(inputs) == 1 else frozenset().union(*inputs)
     found = []
     for name, sources in d.met.items():
-        params = sorted({op.param.name for op in Graph.upstream_ops((d.graph.tensors[name],))
-                         if op.param is not None and op.param.trainable})
+        params = sorted(owners[d.graph.tensors[name]])
         if params:
             found.append(NotDerived(
                 f"unresolved: {', '.join(params)}, upstream of {name}'s non-lazy row: copies of the change of "
@@ -1830,8 +1867,9 @@ def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
 def _report_desiderata(d: Derivation) -> None:
     """The same member obligations at a solved or directly evaluated point, independent of any search."""
     d._structure()
-    _state_uncancelled(d.graph, d, "non_lazy" in d.assumptions.desiderata)
-    _decide_desiderata(d.graph, d)
+    with rule_memo.scope():
+        _state_uncancelled(d.graph, d, "non_lazy" in d.assumptions.desiderata)
+        _decide_desiderata(d.graph, d)
 
 
 def _shortages(target, comparisons, weights, attained, d=None):
@@ -1839,10 +1877,8 @@ def _shortages(target, comparisons, weights, attained, d=None):
         if scale is None:
             return True
         if weights is not None:
-            return (scale + gain).at(weights) < target.at(weights)
-        if d.ray_limits or d.face_readings is not None:
-            return d._admitted_failure(target, scale + gain) is not None
-        return not target.le(scale + gain)
+            return _projected_le(target, scale + gain, weights) is False
+        return d._admitted_failure(target, scale + gain) is not None
 
     for part, upper, lower, gain in comparisons:
         for scale in (upper, lower) if attained else (upper,):
@@ -1864,6 +1900,12 @@ class _Member(NamedTuple):
     why: str
     target: Scale
     comparisons: tuple    # (part, upper, witness, gain); none for a structural failure
+
+    def reading(self, rates, face):
+        if face is None:
+            return self.at(rates)
+        other = face.get(self.premise.name)
+        return "undetermined" if other is None else other.at({"t": Fraction(1)})
 
     def at(self, rates):
         if not self.comparisons:
@@ -1905,10 +1947,11 @@ def _propose_ray(d, weak, strong):
     weak = list(dict.fromkeys([*weak, *(-limit.growth for limit in d.ray_limits)]))
     axes = sorted(d._comparison_axes.union(*(x.axes for x in (*weak, *strong))))
     if d.face_readings is not None:
-        # A skipped pair may grow together only on a covering atlas (FaceReadings.skipped_refusal).
-        covers = [Mono.of(**{a: -1 for a in axes if a not in face.axes}) for face in d.face_readings.atlases]
-        for pair in d.face_readings.skipped_diagonals:
-            weak.append(mono_max([*covers, *(Mono.of(**{a: -1}) for a in pair)]))
+        # These are product margins. Compare dedicated faces at their own points instead.
+        pairs = set(d.face_readings.skipped_diagonals)
+        for comp in d.face_readings.components:
+            pairs.update(itertools.combinations(sorted(comp), 2))
+        weak.extend(mono_max(Mono.of(**{a: -1}) for a in pair) for pair in sorted(pairs))
     groups = [_monomial_groups(scale) for scale in weak]
     remaining = MAX_CASES
     for short in strong:
@@ -1935,7 +1978,7 @@ def _propose_ray(d, weak, strong):
     return None
 
 
-def _member_scopes(d, member, directions):
+def _member_scopes(d, member, directions, faces):
     """Bind each refutation to its actual ray. A sample can label an obligation, never
     remove it on unsampled rays, even if a separate search found no example."""
     if not member.comparisons:
@@ -1946,7 +1989,7 @@ def _member_scopes(d, member, directions):
              if lower is None or core_le(member.target, lower + gain) is not True]
     failures, openings, witnessed = {}, {}, []
     premise = member.premise
-    if missed:
+    if missed or faces or (parts and d.ray_limits):
         directions = dict(directions)
         axes = set(d._comparison_axes)
         for _, upper, lower, gain in member.comparisons:
@@ -1966,7 +2009,7 @@ def _member_scopes(d, member, directions):
         for label, rates in directions.items():
             if d.ray_refusal(rates):
                 continue
-            outcome = member.at(rates)
+            outcome = member.reading(rates, faces.get(label))
             if outcome == "failed":
                 failures[label] = Decided(premise.name, Decision.FAILED, member.why, label)
             elif outcome == "open":
@@ -1974,13 +2017,16 @@ def _member_scopes(d, member, directions):
             elif outcome == "witnessed":
                 witnessed.append(label)
             else:
-                failures[label] = Decided(premise.name, Decision.UNDECIDED, UNAVAILABLE.name, label)
-                if (not any(_shortages(member.target, member.comparisons, rates, False))
-                        and any(_shortages(member.target, member.comparisons, rates, True))):
-                    openings[label] = rates   # explicitly unverified diagnostic
+                why = UNAVAILABLE.name if not core_available() else "no evaluated joint reading"
+                failures[label] = Decided(premise.name, Decision.UNDECIDED, why, label)
+                if not core_available() and label not in faces:
+                    target = member.target.at(rates)
+                    if (all((u + g).at(rates) >= target for _, u, _, g in member.comparisons)
+                            and any(l is None or (l + g).at(rates) < target for _, _, l, g in member.comparisons)):
+                        openings[label] = rates   # explicitly unverified diagnostic
         if len(axes) == 1 and any(o.outcome is Decision.FAILED for o in failures.values()):
             return None, list(failures.values())
-        if not openings and core_available():
+        if parts and not openings and core_available():
             try:
                 weak = [upper + gain - member.target for _, upper, _, gain in member.comparisons]
                 strong = [member.target - (lower + gain) if lower is not None else Mono.of(**dict.fromkeys(axes, 1))
@@ -1995,6 +2041,8 @@ def _member_scopes(d, member, directions):
             d.issues.append(NotDerived(reason, ()))
         if not core_available():
             premise = replace(premise, reasons=(*premise.reasons, "ray comparisons unverified: " + UNAVAILABLE.name))
+        if not openings:
+            parts = []   # no admitted opening exhibited; retain the condition, not an assertion of a gap
         # The statement is conditional even if we could exhibit no remaining ray.
         premise = replace(premise, statement="Only on admitted rays where this member is not refuted by its "
                           "upper bounds: " + premise.statement)
@@ -2005,14 +2053,18 @@ def _member_scopes(d, member, directions):
         why = f"{premise.name}: open"
         if openings:
             why += " on " + "; ".join(sorted(openings))
-            parts = sorted({part for rates in openings.values()
-                            for part, _, _ in _shortages(member.target, member.comparisons, rates, True)})
+            gaps = set()
+            for label, rates in openings.items():
+                actual = faces[label][premise.name] if label in faces else member
+                weights = {"t": Fraction(1)} if label in faces else rates
+                gaps.update(part for part, _, _ in _shortages(actual.target, actual.comparisons, weights, True))
+            parts = sorted(gaps)
         why += ", rests on unwitnessed terms"
         for part in parts:
             if part != "read":
                 why += "; unwitnessed total change" if part == "total" else "; unwitnessed own update"
         reasons.append(why)
-    elif missed:
+    elif missed or failures:
         reasons.append(f"{premise.name}: where an upper bound suffices but a witness falls short, "
                        "the comparison remains open and rests on unwitnessed terms")
     return replace(premise, reasons=tuple(reasons)), list(failures.values())
@@ -2026,10 +2078,12 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
         rays.append(dict.fromkeys(axes, Fraction(1)))
     rays.extend(c.weights for c in d.certificates if c.point and c.weights)
     directions = {ray_label(w): w for w in rays}
+    faces = {label: d._face_members(w) for label, w in directions.items()
+             if d._needs_face(w) and not d.ray_refusal(w)}
     for family in d.assumptions.desiderata:
         members, failed = [], []
         for member in _members(graph, d, family):
-            premise, decisions = _member_scopes(d, member, directions)
+            premise, decisions = _member_scopes(d, member, directions, faces)
             failed.extend(decisions)
             if premise is not None:
                 if d.bound.get(family) and premise != member.premise:
@@ -6859,6 +6913,33 @@ def _given_pins(graph: Graph, axis: str, variables, independent, initial) -> dic
     return pinned
 
 
+def _ray_evaluator(d, weights):
+    """Project the graph, assumptions and member structure together, then replay a rule solution.
+    Shared by joint member readings and the uniqueness audit."""
+    from . import provenance
+    graph = d.graph.along(weights)
+    d._structure()
+    reads = _project_reads(d.reads, weights)
+    assumptions = _along_assumptions(d.assumptions, weights, d.graph, graph)
+
+    def evaluate(solution: dict[Var, Fraction]):
+        def mono(var):
+            return Mono.from_dict({"t": solution[var]})
+        solved = {}
+        for name, p in graph.params.items():
+            sigma = None if d.params[name].sigma is None else mono(Var("sigma", name))
+            grown = d.scales[name].grown if p.pretrained else None
+            solved[name] = _scales(p, sigma, mono(Var("mu", name)) if p.trainable else None,
+                                   None if grown is None else along_scale(grown, weights))
+        factors = {op.output.name: mono(Var("alpha", op.output.name)) for op in graph.free_scales}
+        with provenance.scoped(provenance.zero_set(d)):
+            point = _evaluated(graph, solved, assumptions, factors)
+        point.reads, point.exempt, point.attained_compared = reads, d.exempt, d.attained_compared
+        return point, solved, factors
+
+    return graph, assumptions, evaluate
+
+
 def _project_reads(reads, rates):
     """The graph and scales live on t. A gain in the original coordinates would disappear there."""
     return tuple(replace(r, gain=along_scale(r.gain, rates)) if r.gain.axes else r for r in reads)
@@ -8219,6 +8300,9 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     """
     if refused := _excluded_derivation(graph, assumptions):
         return _disclosed(refused)
+    supplied = [value for p in scales.values() for value in (p.sigma, p.mu, p.grown) if value is not None]
+    if "" in graph.scaling_axes or any("" in v.axes for v in (*supplied, *(factors or {}).values())):
+        raise DerivationError("scaling axis names must be nonempty for verified comparisons")
     limits = _growth_limits(graph)
     graph = graph.executed()                # a stream start read after its block is its final stream
     # a parameter given no init scale is zero at init (as `_resolved` reads it): the evaluation's zero set, which the
@@ -10918,9 +11002,15 @@ def _summed_streams(graph: Graph) -> frozenset[str]:
 
 def _stream_writes(graph: Graph, stream: str) -> list[str]:
     """The writes ``stream`` accumulates: each update op's non-stream operands."""
-    return [t.name for op in graph.ops if op.stream_role == "update"
-            and graph.stream_of(op.output).name == stream
-            for t in op.inputs if t.producer is None or not _in_stream(t.producer)]
+    def collect():
+        writes = defaultdict(list)
+        for op in graph.ops:
+            if op.stream_role == "update":
+                writes[graph.stream_of(op.output).name].extend(
+                    t.name for t in op.inputs if t.producer is None or not _in_stream(t.producer))
+        return writes
+
+    return rule_memo.once(("stream writes", graph), graph, collect).get(stream, [])
 
 
 def _accumulation_checked(graph: Graph, stream: str) -> Passed:

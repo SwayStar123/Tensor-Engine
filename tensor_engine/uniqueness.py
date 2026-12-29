@@ -566,28 +566,7 @@ def _along(derivation, call: sc.LexSolve):
     the solve's variables) to the `solve.evaluate` of those scales as exponents of one variable ``t``."""
     axis = call.axis
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
-    d = derivation
-    graph = d.graph.along(weights)
-    d._structure()
-    reads = solve._project_reads(d.reads, weights)
-    assumptions = solve._along_assumptions(d.assumptions, weights, d.graph, graph)
-
-    def evaluate(solution: dict[Var, Fraction]):
-        def mono(var):
-            return Mono.from_dict({"t": solution[var]})
-        solved = {}
-        for name, p in graph.params.items():
-            sigma = None if d.params[name].sigma is None else mono(Var("sigma", name))
-            grown = d.scales[name].grown if p.pretrained else None
-            solved[name] = solve._scales(p, sigma, mono(Var("mu", name)) if p.trainable else None,
-                                         None if grown is None else solve.along_scale(grown, weights))
-        factors = {op.output.name: mono(Var("alpha", op.output.name)) for op in graph.free_scales}
-        with provenance.scoped(provenance.zero_set(d)):
-            point = solve._evaluated(graph, solved, assumptions, factors)
-        point.reads, point.exempt, point.attained_compared = reads, d.exempt, d.attained_compared
-        return point, solved, factors
-
-    return graph, assumptions, evaluate
+    return solve._ray_evaluator(derivation, weights)
 
 
 def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dict[str, Fraction] | None:
@@ -620,6 +599,9 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
     """Check a candidate point of S on this ray. An exact alternative has no stability issues and no
     worse shortfall than the original point in any individual upper or witness comparison. This does
     not establish an open comparison at either point. None if the alternative does not evaluate."""
+    if not solve.core_available() or not derivation.settled:
+        return None
+
     def comparisons(d):
         # The certificate still requires the witness rows. An open regime can lose its witness without
         # losing its upper bound, and own and total change need not lose their witnesses together.
@@ -641,7 +623,7 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
                         yield (part, name, "witness"), None if witness is None else witness + gain - target
 
     def levels(d):
-        return {key: min(0, value.get("t")) for key, value in comparisons(d) if value is not None}
+        return {key: value.min(Mono()) for key, value in comparisons(d) if value is not None}
 
     with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
         try:
@@ -653,7 +635,7 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
         if moved.issues:
             return False
         previous, candidate = levels(base), levels(moved)
-        return all(key in candidate and candidate[key] >= level for key, level in previous.items())
+        return all(key in candidate and solve.core_le(level, candidate[key]) is True for key, level in previous.items())
 
 
 def _forward_term_problem(op, before, after, before_output, after_output) -> str | None:
