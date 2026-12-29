@@ -146,12 +146,15 @@ def guarded : Parser ((Program × Bool × Bool) × Labelling) := do
 def opProgram (text : String) : Except String ((Program × Bool × Bool) × Labelling) :=
   guarded.run' (Protocol.tokens text)
 
+def productDomain : Parser String := do
+  let prec ← precision
+  let p ← program
+  if !(← get).isEmpty then throw "trailing input"
+  return bit (Powers.domain prec p.nodes)
+
 def productInput : Parser (Powers.View × Powers.Row) := do
   let rank ← if ← flag then some <$> nat else pure none
-  let view ← if ← flag then
-      Powers.View.port rank <$> ids <*> nat <*> ids
-    else
-      pure (Powers.View.direct rank)
+  let view ← Powers.View.mk rank <$> ids <*> nat <*> ids
   let row ← repeatP (do
     let i ← nat
     let n ← nat
@@ -174,7 +177,6 @@ def powers : Parser String := do
   | none => return "?"
   | some (s, repeated, even) =>
     return ";".intercalate ((bit repeated ++ bit even) :: s.toList.map renderRead)
-
 
 def uniform : Parser String := do
   let fn ← token

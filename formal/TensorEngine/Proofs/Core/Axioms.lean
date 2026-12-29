@@ -162,6 +162,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sample.atInit_passes
 #print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
+#print axioms Scalar.Powers.domain_sound
 #print axioms Scalar.Powers.answer_sound
 #print axioms Scalar.Powers.collect_sound
 #print axioms Scalar.uniform_sound

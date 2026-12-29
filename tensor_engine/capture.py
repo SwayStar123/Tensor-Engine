@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from .assumptions import (Choice, DEPTH_CONE_GEOMETRY, DICTIONARY_GAP, ExactRank, NORMALISATION_FLOOR, OWN_FRAME_GAP,
                           ROW_SPACE_SHARE, Stated)
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
+from .defn import memo
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 
@@ -164,6 +165,7 @@ class CaptureScales(dict):
     """Tensor scales with the factor and parameter scales of the same sweep."""
 
 
+@memo.scope()
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,
                param_scales: dict[str, Mono] | None = None, assumptions=None,
                stated: dict[str, tuple[Stated, ...]] | None = None) -> dict[str, Law]:

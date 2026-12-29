@@ -3208,6 +3208,7 @@ def entry_tail(t, unassumed=None) -> Tail | None:
     return given(t)
 
 
+@memo.scope()
 def entry_floor(t, precision="exact") -> str | None:
     """The theory reads exact literals. Row evidence reads each upstream literal in the execution dtype."""
     from . import of

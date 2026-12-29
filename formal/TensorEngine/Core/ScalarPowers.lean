@@ -1,6 +1,6 @@
 /- Product multiplicities. An operand is a row of leaf reads, initially one identity read.
    Merge the operands at their physical projections; the resulting row can itself be an operand. -/
-import TensorEngine.Core.Scalar
+import TensorEngine.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar.Powers
 
@@ -11,25 +11,30 @@ abbrev Read := Nat × Projection
 abbrev Row := List (Nat × Read)
 abbrev Table := Array Read
 
-/-- An in-place query on tensors, or an operand of a labelled product. Width zero denotes
-    a position run binding the axes left by the fixed-width labels (defn.run._spread). -/
-inductive View where
-  | direct (rank : Option Nat)
-  | port (rank : Option Nat) (widths : List Nat) (outRank : Nat) (axes : List Nat)
+/-- Even powers have a sign over the reals, not over masked entries. Check every
+    instruction, so masking followed by arithmetic cannot hide a non-real intermediate. -/
+def domain (precision : Precision) (ns : List Node) : Bool :=
+  let st := facts { precision, zeros := [] } ns
+  (List.range ns.length).all fun i =>
+    let f := atNode st i
+    f.safe && f.range.finite
 
-def View.projection : View → Projection
-  | .direct rank => rank.map (fun n => List.range' 1 n)
-  | .port _ _ _ axes => some axes
+/-- Width zero denotes a position run binding the axes left by fixed labels (defn.run._spread). -/
+structure View where
+  rank : Option Nat
+  widths : List Nat
+  outRank : Nat
+  axes : List Nat
+
+def View.projection (v : View) : Projection := some v.axes
 
 /-- Project by label ordinal only when each label binds a single physical axis.
     In particular a run needs a recorded rank leaving exactly one axis for it. -/
-def View.valid : View → Bool
-  | .direct rank => rank.all (· ≤ 256)
-  | .port rank widths n axes =>
-    widths.length == axes.length && axes.all (· ≤ n) && (widths.count 0 ≤ 1) &&
-      widths.all (· ≤ 1) && match rank with
-        | some r => r == widths.length
-        | none => !(widths.contains 0)
+def View.valid (v : View) : Bool :=
+  v.widths.length == v.axes.length && v.axes.all (· ≤ v.outRank) && (v.widths.count 0 ≤ 1) &&
+    v.widths.all (· ≤ 1) && match v.rank with
+      | some r => r == v.widths.length
+      | none => !(v.widths.contains 0)
 
 abbrev Product := List (View × Row)
 

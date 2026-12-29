@@ -173,8 +173,12 @@ def test_a_factor_repeated_through_a_broadcast_product_is_a_repeat():
     d = g.dim("d", width=1)
     x, s = g.input("x", d, encoding="dense"), g.input("s", d, encoding="dense")
     x.layout, s.layout = ("batch", 3, d), (d,)                      # s broadcast over the batch and positions
-    y = g.mul(g.mul(x, s), x)
-    assert scalar.powers(y.producer.inputs) == (True, False)        # x twice, s once: no derived law, not independent
+    xy = g.mul(x, s)
+    values = of(xy.producer).run(xy.producer, [torch.ones(2, 3, 4), torch.ones(4)], None, None)
+    assert values.shape == (2, 3, 4)
+    xy.layout = x.layout  # trailing feature vector; record the executed rank for the next product
+    op = g.mul(xy, x).producer
+    assert scalar.powers(op.inputs, of(op).defn(op).out) == (True, False)  # x twice, s once
 
 
 @pytest.mark.parametrize("factor,table,divide", [(0., None, False), (1., [1., -1.], False),
@@ -202,13 +206,6 @@ def test_hazards_reach_a_folds_stream_and_a_maxs_first_winner():
     assert bounds.hazards(t.red("max", (k,), x)) == (False, False)
 
 
-def _broadcast_product(g, left, right, name):
-    """The right operand has the output's physical layout."""
-    result = g.mul(left, right, name)
-    result.layout = right.layout
-    return result
-
-
 @pytest.mark.parametrize("reverse", [False, True])
 def test_nested_broadcast_preserves_the_odd_factor(reverse):
     """x appears once in u and twice in v. Their rebroadcast product is x³ a² b² c², not a square."""
@@ -222,16 +219,16 @@ def test_nested_broadcast_preserves_the_odd_factor(reverse):
         leaf.layout = ("batch", *axes, d)
         values[leaf] = torch.ones(1, *axes, 2)
     values[x].neg_()
-    u = _broadcast_product(g, _broadcast_product(g, x, g.mul(a, a), "xa2"), b, "u")
-    v = _broadcast_product(g, g.mul(x, x), b, "v")
+    u = g.mul(g.mul(x, g.mul(a, a), "xa2"), b, "u")
+    v = g.mul(g.mul(x, x), b, "v")
     q = g.mul(v, u) if reverse else g.mul(u, v)
-    w = g.mul(_broadcast_product(g, q, c, "z"), c)
+    w = g.mul(g.mul(q, c, "z"), c)
     for op in g.ops:
         values[op.output] = of(op).run(op, [values[t] for t in op.inputs], None, None)
     assert torch.equal(values[w], -torch.ones_like(values[c]))
     with memo.scope():
         assert entry_floor(w) is None
-        assert scalar.powers(w.producer.inputs) == (True, False)
+        assert scalar.powers(w.producer.inputs, of(w.producer).defn(w.producer).out) == (True, False)
 
 
 def test_successive_and_joint_broadcast_match_the_same_leaf_coordinates():
@@ -244,8 +241,8 @@ def test_successive_and_joint_broadcast_match_the_same_leaf_coordinates():
     d = g.dim("d", base_size=2)
     x, y, z = (g.input(name, d, encoding="dense") for name in "xyz")
     x.layout, y.layout, z.layout = (("batch", 2, p, q, d) for p, q in ((1, 1), (1, 3), (4, 3)))
-    stages = g.mul(z, _broadcast_product(g, x, y, "xy"), "stages")
-    joint = g.mul(_broadcast_product(g, x, z, "xz"), y, "joint")
+    stages = g.mul(z, g.mul(x, y, "xy"), "stages")
+    joint = g.mul(g.mul(x, z, "xz"), y, "joint")
     result = g.mul(stages, joint, "result")
     assert entry_floor(result) == "nonnegative"
     laws = input_laws(g, {n: ONE for n in g.tensors}, assumptions=Assumptions(capture_joint_law="independent"))

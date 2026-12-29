@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 import threading
 import weakref
-from collections import Counter
 from numbers import Real
 from dataclasses import dataclass
 from fractions import Fraction
@@ -283,16 +282,39 @@ def _operands(inputs, out):
         x = inputs[arg.index]
         widths = _list(0 if is_run(lab) else lab.width or 1 for lab in arg.labels)
         positions = _list(0 if lab in dropped else axes.get(lab, len(axes) + 1) for lab in arg.labels)
-        edges.append((x, f"{_rank(x)} 1 {widths} {len(axes)} {positions}"))
+        edges.append((x, f"{_rank(x)} {widths} {len(axes)} {positions}"))
     return tuple(edges)
 
 
-def powers(inputs, out=None):
-    """Repeated and even factors of a product, or of inputs read in place when no root term is supplied."""
+def _real(inputs, precision):
+    """The product sign theorem requires real entries, including below opaque factors."""
+    from ..primitives import of
+    from ..primitives.base import _upstream, scoped_memo, term_for
+    checked = scoped_memo("real factors", precision)
+
+    def known(x):
+        return x.producer is None or checked[x.producer]
+
+    for x in inputs:
+        for op in _upstream(x, checked):
+            defn = term_for(of(op), op)
+            if defn is None or not all(map(known, op.inputs)):
+                checked[op] = False
+            else:
+                _, wire, _ = program(op, defn, precision=precision)
+                checked[op] = core.ask(f"scalar.productDomain {precision} {wire}") == "1"
+    return all(map(known, inputs))
+
+
+def powers(inputs, out, precision="exact"):
+    """Repeated and even factors of the labelled product. Only use evenness on its real domain."""
     if not core.available():
         return None
-    roots = _operands(inputs, out) if out is not None else tuple((x, f"{_rank(x)} 0") for x in inputs)
-    return _powers(roots) if roots else None
+    roots = _operands(inputs, out)
+    bits = _powers(roots) if roots else None
+    if bits is not None and bits[1] and not _real(inputs, precision):
+        return None
+    return bits
 
 
 def _merge(ports, known):
@@ -312,63 +334,38 @@ def _merge(ports, known):
     return tuple(zip(slots, reads, strict=True)), (repeated == "1", even == "1")
 
 
-@dependent
 def _powers(roots):
     from ..primitives import of
     from ..primitives.base import scoped_memo, term_for
     # Graph.executed() redirects reads without changing names or sources. Key by the actual tensor.
     edges = scoped_memo("pointwise powers")
     saved = scoped_memo("power summaries")
-    order, known = {}, {}
-
-    def combine(ports):
-        # Bound retained leaf entries by the number of visited nodes, not the sum of all prefix sizes.
-        result = _merge(ports, known)
-        row = None if result is None else result[0]
-        if ports not in saved:
-            cost = len(row) if row is not None else 1
-            if saved.get(None, 0) + cost > len(edges):
-                saved.clear()
-            saved[ports] = row
-            saved[None] = saved.get(None, 0) + cost
-        return result
-
-    uses = Counter(x for x, _ in roots)
-    stack = list(uses)
+    stack = [roots]
     while stack:
-        x = stack[-1]
-        if x not in edges:
-            op = x.producer
-            defn = None if op is None else term_for(of(op), op)
-            edges[x] = () if defn is None else _operands(op.inputs, defn.out)
-        parts = edges[x]
-        if x in known or x in order:
+        ports = stack[-1]
+        if ports in saved:
             stack.pop()
-        elif not parts:
-            known[x] = ((x, "1 0"),)  # one read in place
-        elif parts in saved:
-            if saved[parts] is None:
-                saved[roots] = None
-                return None
-            known[x] = saved[parts]
-        elif pending := [t for t, _ in parts if t not in known and t not in order]:
-            stack.extend(pending)
+            continue
+        known = {}
+        for x, _ in ports:
+            if x not in edges:
+                op = x.producer
+                defn = None if op is None else term_for(of(op), op)
+                edges[x] = () if defn is None else _operands(op.inputs, defn.out)
+            parts = edges[x]
+            if not parts:
+                known[x] = ((x, "1 0"),)  # one read in place
+            elif parts not in saved:
+                stack.append(parts)
+                break
+            elif saved[parts] is None:
+                saved[ports] = None
+                break
+            else:
+                known[x] = saved[parts][0]
         else:
-            order[x] = parts
-            uses.update(t for t, _ in parts)
-
-    # Keep a row live until its last consumer, not one expanded counter per prefix.
-    for x, parts in order.items():
-        merged = combine(parts)
-        if merged is None:
-            saved[roots] = None
-            return None
-        known[x] = merged[0]
-        for t, _ in parts:
-            uses[t] -= 1
-            if not uses[t]:
-                del known[t]
-    result = combine(roots)
+            saved[ports] = _merge(ports, known)
+    result = saved[roots]
     return None if result is None else result[1]
 
 
@@ -377,8 +374,10 @@ def lower(op, defn, floors, precision="exact"):
     if precision == "exact" and (result := scaled(op, defn.out, tuple(floors))):
         return result.lower
     bound = scalar(op, defn, floors, None, (), precision).lower
+    if bound is not None and _operands(op.inputs, defn.out) and not _real(op.inputs, precision):
+        return None  # The local square instruction also assumes real inputs.
     if bound is None:
-        facts = powers(op.inputs, defn.out)
+        facts = powers(op.inputs, defn.out, precision)
         if facts is not None and facts[1]:
             return "nonnegative"
     return bound

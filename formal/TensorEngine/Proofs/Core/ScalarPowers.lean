@@ -2,9 +2,20 @@
    projected onto an operand's physical axes, including singleton zeros. -/
 import Mathlib.Algebra.BigOperators.Group.List.Basic
 import TensorEngine.Core.ScalarPowers
-import TensorEngine.Proofs.Core.Scalar
+import TensorEngine.Proofs.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar.Powers
+
+/-- All entries of the checked execution, including every intermediate, are real. -/
+theorem domain_sound {prec ns K v} (ok : domain prec ns)
+    (run : Executes K { precision := prec, zeros := [] } ns v) :
+    ∀ i, i < ns.length → ¬ v i none := by
+  intro i hi masked
+  have fin := (Bool.and_eq_true_iff.mp
+    (List.all_eq_true.mp ok i (List.mem_range.mpr hi))).2
+  have bad := facts_sound run i none masked
+  unfold Contains at bad
+  exact Bool.noConfusion (fin.symm.trans bad)
 
 private theorem pick_map (xs ys : List Nat) (i : Nat) :
     pick xs (pick ys i) = pick (ys.map (pick xs)) i := by
@@ -23,29 +34,26 @@ abbrev Values (M : Type) := Nat → List Nat → M
 
 /-- All axes of a projected port have width one. The run, if present, must
     bind the one axis left by the fixed labels in its recorded physical rank. -/
-def Admissible : View → Prop
-  | .direct _ => True
-  | .port rank widths n axes =>
-    widths.length = axes.length ∧ (∀ i ∈ axes, i ≤ n) ∧ widths.count 0 ≤ 1 ∧
-    (∀ w ∈ widths, w ≤ 1) ∧ (∀ r ∈ rank, r = widths.length) ∧
-    (0 ∈ widths → ∃ r, rank = some r ∧ r - (widths.length - widths.count 0) = 1)
+def Admissible (v : View) : Prop :=
+  v.widths.length = v.axes.length ∧ (∀ i ∈ v.axes, i ≤ v.outRank) ∧ v.widths.count 0 ≤ 1 ∧
+  (∀ w ∈ v.widths, w ≤ 1) ∧ (∀ r ∈ v.rank, r = v.widths.length) ∧
+  (0 ∈ v.widths → ∃ r, v.rank = some r ∧ r - (v.widths.length - v.widths.count 0) = 1)
 
 theorem valid_sound (p : View) (h : p.valid) : Admissible p := by
-  cases p with
-  | direct => trivial
-  | port rank ws n axes =>
-    simp only [View.valid, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨⟨⟨len, bounds⟩, runs⟩, widths⟩, size⟩ := h
-    refine ⟨len, bounds, runs, widths, ?_, ?_⟩
-    · cases rank <;> simp_all
-    · intro present
-      have pos := List.count_pos_iff.mpr present
-      have le := List.count_le_length (a := 0) (l := ws)
-      cases rank with
-      | none => simp [present] at size
-      | some r =>
-        simp at size
-        exact ⟨r, rfl, by omega⟩
+  obtain ⟨rank, ws, n, axes⟩ := p
+  simp only [Admissible]
+  simp only [View.valid, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨len, bounds⟩, runs⟩, widths⟩, size⟩ := h
+  refine ⟨len, bounds, runs, widths, ?_, ?_⟩
+  · cases rank <;> simp_all
+  · intro present
+    have pos := List.count_pos_iff.mpr present
+    have le := List.count_le_length (a := 0) (l := ws)
+    cases rank with
+    | none => simp [present] at size
+    | some r =>
+      simp at size
+      exact ⟨r, rfl, by omega⟩
 
 def rowValue (v : Values M) (x : List Nat) (es : Row) : M :=
   (es.map fun e => v e.1 (project e.2.2 x) ^ e.2.1).prod
