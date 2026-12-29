@@ -650,12 +650,14 @@ def required (c : Cert) (rs : List Replay) : Checked (List (String × Row)) := (
 
 def replays (c : Cert) : List Replay := (List.range c.calls.size).zipWith (replay c) c.calls.toList
 
-/-- Why `x*` is not shown to satisfy every row the recipe imposes (`none`: it is); `rs` is `replays c`. -/
+/-- Why `x*` is not shown to satisfy every row the recipe imposes (`none`: it is), or a lookup-led average its replays
+    read from both sides is not shown so at the replayed scales (`ledFault`); `rs` is `replays c`. -/
 def unmet (c : Cert) (rs := replays c) : Option Rejection :=
   match required c rs with
   | .error e => some (e.prefixed "the recipe's rows are not rebuilt: ")
-  | .ok rows => (rows.find? fun (_, r) => !decide (Solver.eval r.form c.lp.at ≤ r.bound)).map fun (what, _) =>
-    ⟨"recipe row", s!"x* violates a row the recipe imposes ({what})"⟩
+  | .ok rows => (ledFault c (scales c rs (exacts c)) (c.ops.map (·.out))).orElse fun _ =>
+    (rows.find? fun (_, r) => !decide (Solver.eval r.form c.lp.at ≤ r.bound)).map fun (what, _) =>
+      ⟨"recipe row", s!"x* violates a row the recipe imposes ({what})"⟩
 
 /-- Each row's rejection (`none`: justified); `rs` is `replays c`, `t` as in `checkRow`. -/
 def errors (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Option Rejection) :=

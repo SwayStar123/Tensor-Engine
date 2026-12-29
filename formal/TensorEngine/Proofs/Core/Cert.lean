@@ -499,11 +499,22 @@ theorem unmet_none (c : Cert) (h : unmet c = none) : ∃ rows, required c (repla
   · simp at h
   · rename_i rows hr
     refine ⟨rows, hr, fun r hr' => ?_⟩
+    simp only [Option.orElse_eq_or, Option.or_eq_none_iff] at h
+    replace h := h.2
     obtain ⟨⟨w, r'⟩, hm, rfl⟩ := List.mem_map.mp hr'
-    have hnone := Option.map_eq_none_iff.mp h
-    have hle := List.find?_eq_none.mp hnone _ hm
+    have hle := List.find?_eq_none.mp (Option.map_eq_none_iff.mp h) _ hm
     rw [evalR_cast]
     exact_mod_cast (by simpa using hle)
+
+/-- `unmet` none: every lookup-led average read from both sides has a lookup reaching its normed sum's replayed
+    forward scale (`ledFault_sound`), not only its `F` at `x*`; definitional. -/
+theorem unmet_led (c : Cert) (h : unmet c = none) :
+    ledFault c (scales c (replays c) (exacts c)) (c.ops.map (·.out)) = none := by
+  unfold unmet at h
+  split at h
+  · simp at h
+  · simp only [Option.orElse_eq_or, Option.or_eq_none_iff] at h
+    exact h.1
 
 theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = []) :
     ∃ rows, required c (replays c) = .ok rows ∧ Nondegenerate c (replays c) (rows.map (·.2)) ∧

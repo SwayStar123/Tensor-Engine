@@ -431,10 +431,16 @@ def Cert.lookupScale (c : Cert) (g : GOp) : Option Rat := do
   pure (c.lp.at s + f)
 
 /-- A lookup-led average's lookups (`Overlap.leads`) have a Theta(1) share of the normed sum: some lookup's output
-    scale reaches the sum's forward scale (its upper bound, a recipe row x* meets) at x*. True at any other op. -/
+    scale reaches the sum's forward scale (its upper bound, a recipe row x* meets) at x*. True at any other op. The
+    step coefficients re-check it at the sum's replayed scale (`ledFault`); the exponent solve reads it as is. -/
 def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
   (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
     outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)
+
+/-- The variables `lookupScale` reads at op `j`'s lookups at `x*`: their table scales and multipliers. -/
+def Cert.ledVars (c : Cert) (j : Nat) : List Nat :=
+  ((c.leads.getD j none).map fun (_, outs) => outs.flatMap fun o =>
+    ((c.ops.find? (·.out == o)).bind (·.param) |>.bind (varOf c "sigma")).toList ++ (varOf c "alpha" o).toList).getD []
 
 /-- Op `j`'s average over width-free keys per query, where the core decides its values' scale: both sides (`some true`) or
     from above only (a lookup-led one also where its lookups' share is not shown Theta(1) at x*). -/
@@ -488,8 +494,11 @@ def Cert.averagePremised (c : Cert) (g : GOp) (a : Assumptions) : Bool :=
   averagedPremised a g.out !g.sums.isEmpty && Generated.rests.any fun (key, premise) =>
     key == averagedReading && c.stated.contains premise && (c.decided.lookup premise).isNone
 
-/-- The form reads an exact minimum `M` (a kind no replay term, listed row or call field may read: `free`). -/
-def readsMinimum (c : Cert) (f : Form) : Bool := (clean f).any fun e => (c.vars[e.1]?).any (·.1 == "M")
+/-- Variable `i` is an exact minimum `M` (a kind no replay term, listed row or call field may read: `free`). -/
+def Cert.minimum (c : Cert) (i : Nat) : Bool := (c.vars[i]?).any (·.1 == "M")
+
+/-- The form reads an exact minimum. -/
+def readsMinimum (c : Cert) (f : Form) : Bool := (clean f).any (c.minimum ·.1)
 
 /-- The `$i` indices a call field's text names. -/
 def fieldVars (v : String) : List Nat :=
@@ -706,12 +715,18 @@ def Cert.alternative (c : Cert) (out claim premise : String) : Option Generated.
   guard (!a.premises.isEmpty && !a.claims.isEmpty && !premised premise && a.premises.all premised)
   pure a
 
+/-- Claim `claim`'s premise `premise` is one its statement does not need at op `op` (`Generated.flipShown`): a stream
+    update whose writes the core shows mean zero over depth (`DepthTie.decide`), which the derivation reads untied. -/
+def Cert.flipShows (c : Cert) (op : Nat) (claim premise : String) : Bool :=
+  c.meanZero.getD op false && Generated.flipShown.contains (claim, premise) &&
+    (c.ops[op]?).any fun g => !((Protocol.str c.assume "dt" "-").splitOn "|").contains (Protocol.str g.fields "oname")
+
 /-- The (claim, premise) pairs `claims`, read by a call of op `op` in `pass`, keep: all but those the core shows
-    (`discharged`) and, at a forward call of an op in the forward limit mask, the two forward premises. -/
+    (`discharged`, `flipShows`) and, at a forward call of an op in the forward limit mask, the two forward premises. -/
 def kept (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let limit := pass == .forward && c.limit.mask.getD op false
-  (claimRests c op claims).filter fun (_, premise) =>
-    !(c.discharged op premise || limit && independentPremises.contains premise)
+  (claimRests c op claims).filter fun (claim, premise) =>
+    !(c.discharged op premise || c.flipShows op claim premise || limit && independentPremises.contains premise)
 
 /-- The alternative a kept premise of `claim` at op `op` gives way to, if any (`Cert.alternative`). -/
 def Cert.swap (c : Cert) (op : Nat) (pass : Pass) (claim : String) : Option Generated.MomentAlternative :=
