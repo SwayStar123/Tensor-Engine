@@ -1824,6 +1824,7 @@ formal/TensorEngine/Proofs/DyckTracking/ChkRate.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkTheorem.lean
 formal/TensorEngine/Proofs/DyckTracking/Coef.lean
 formal/TensorEngine/Proofs/DyckTracking/Control.lean
+formal/TensorEngine/Proofs/DyckTracking/CovChange.lean
 formal/TensorEngine/Proofs/DyckTracking/Cube.lean
 formal/TensorEngine/Proofs/DyckTracking/CubeSup.lean
 formal/TensorEngine/Proofs/DyckTracking/DichRadius.lean
