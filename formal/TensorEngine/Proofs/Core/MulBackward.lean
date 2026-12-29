@@ -71,8 +71,9 @@ def history (q : MatrixQueries (Fin m) (Fin n) X) (t : ℕ)
     (z : X × Matrix (Fin m) (Fin n) ℝ) : History X m n t :=
   (z.1, q.transcript z.1 t z.2)
 
-/-- A marginal prediction for the incoming gradient entry, computed without the gate. The fresh
-    variance is the product of the unobserved signal energy and the residual coordinate leverage. -/
+/-- Predicted second moment before multiplying by the gate. Both g and d may depend on the
+    gate through the history. The fresh variance is the product of the unobserved signal energy
+    and the residual coordinate leverage. -/
 def predicted (q : MatrixQueries (Fin m) (Fin n) X) (t : ℕ) (k : ℝ) (j : Fin n)
     (g : History X m n t → Fin m → ℝ) (d : History X m n t → Fin n → ℝ) (h : History X m n t) :=
   let K := q.knownPart h.1 h.2
@@ -265,10 +266,12 @@ theorem adaptive_mixed_witness :
       let A := predicted oneQuery 1 1 1 (fun _ => 1) d
       let B : History Bool 2 4 1 → ℝ := fun h => if h.1 then 1 else 2
       let DY := fun z => signal 1 z.2 1 (d (history oneQuery 1 z)) 1
+      let gate := fun z => B (history oneQuery 1 z)
+      let V := fun z => Ops.mulElem (DY z) (gate z) ^ 2
       Measurable d ∧ Spread ρ A 2 ∧ Spread ρ (fun h => B h ^ 2) 2 ∧
         ρ.real {h | B h ^ 2 < 1 / 4 * ∫ a, B a ^ 2 ∂ρ} = 0 ∧
-        (∫ h, A h ∂ρ) = 9/2 ∧ (∫ h, B h ^ 2 ∂ρ) = 5/2 ∧
-        (∫ z, Ops.mulElem (DY z) (B (history oneQuery 1 z)) ^ 2 ∂μ) = 27/2 := by
+        (∫ z, DY z ^ 2 ∂μ) = 9/2 ∧ (∫ z, gate z ^ 2 ∂μ) = 5/2 ∧ (∫ z, V z ∂μ) = 27/2 ∧
+        (∫ z, V z ∂μ) ≠ (∫ z, DY z ^ 2 ∂μ) * ∫ z, gate z ^ 2 ∂μ := by
   let ν : Measure Bool := (2 : ENNReal)⁻¹ • Measure.dirac true + (2 : ENNReal)⁻¹ • Measure.dirac false
   have hn : IsProbabilityMeasure ν := ⟨by simp [ν, ENNReal.inv_two_add_inv_two]⟩
   let b : Bool → ℝ := fun x => if x then 1 else 2
@@ -280,7 +283,7 @@ theorem adaptive_mixed_witness :
     simp only [d, Ops.linearT_apply]
     fun_prop
   refine ⟨ν, hn, d, ?_⟩
-  intro μ ρ A B DY
+  intro μ ρ A B DY gate V
   have hA (h : History Bool 2 4 1) : A h = b h.1 ^ 2 + 2 := by
     have ho : oneQuery.outputProjection h.1 h.2 = 0 := by
       refine Matrix.ext_of_mulVec_single fun j => ?_
@@ -320,7 +323,7 @@ theorem adaptive_mixed_witness :
   have mb : MemLp (fun h => B h ^ 2) 2 ρ := by
     refine MemLp.of_bound (by fun_prop) 4 (ae_of_all _ fun h => ?_)
     cases hc : h.1 <;> norm_num [B, hc]
-  refine ⟨hd, ⟨ma, ?_⟩, ⟨mb, ?_⟩, ?_, eA, eB, ?_⟩
+  refine ⟨hd, ⟨ma, ?_⟩, ⟨mb, ?_⟩, ?_, ?_⟩
   · rw [eA, Real.sqrt_le_iff]
     simp_rw [hA]
     rw [avg (fun x => (b x ^ 2 + 2) ^ 2)]
@@ -335,11 +338,22 @@ theorem adaptive_mixed_witness :
       cases hc : h.1 <;> norm_num [B, hc]
     rw [he]
     simp
-  · refine (adaptive_energy ν oneQuery 1 1 1 (measurable_const (a := 1)) hd hB
+  have ey : (∫ z, DY z ^ 2 ∂μ) = 9/2 := by
+    have h := (adaptive_energy ν oneQuery 1 1 1 (measurable_const (a := 1)) hd
+      (measurable_const (a := (1 : ℝ))) (by simpa using ma.integrable (by norm_num))).2
+    simp only [Ops.mulElem, one_pow, mul_one] at h
+    exact h.trans eA
+  have eg : (∫ z, gate z ^ 2 ∂μ) = 5/2 := by
+    unfold gate
+    rw [← integral_map hm.aemeasurable (hB.pow_const 2).aestronglyMeasurable]
+    exact eB
+  have ev : (∫ z, V z ∂μ) = 27/2 := by
+    refine (adaptive_energy ν oneQuery 1 1 1 (measurable_const (a := 1)) hd hB
       (ma.integrable_mul mb)).2.trans ?_
     change (∫ h, A h * b h.1 ^ 2 ∂ρ) = _
     simp_rw [hA]
     rw [avg (fun x => (b x ^ 2 + 2) * b x ^ 2)]
     norm_num [b]
+  exact ⟨ey, eg, ev, by norm_num [ey, eg, ev]⟩
 
 end TensorEngine.Core.MulBackward
