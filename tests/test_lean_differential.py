@@ -19,7 +19,7 @@ from tensor_engine.primitives.attend import attend
 import torch
 
 from tensor_engine import torch_ops
-from tests.lean_runner import TOL, floats, lean, requires_lean
+from tests.lean_runner import TOL, build_exe, floats, lean, requires_lean, run_exe
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
@@ -130,7 +130,14 @@ def test_rope(lean):
 
 def test_concat_size(lean):
     """Observe the length outside the elementwise runner, where it also indexes concatParts' result type."""
-    sizes = (2, 0, 5, 1)
-    joined = torch.cat([torch.empty(n) for n in sizes])
-    cases = [["concat_size", str(len(sizes)), *map(str, sizes)]]
-    _check(lean(cases), [torch.tensor(joined.numel())], "concat length", tol=0)
+    cases, refs = [], []
+    for sizes in [(2, 0, 5, 1), (0, 0)]:
+        cases.append(["concat_size", str(len(sizes)), *map(str, sizes)])
+        refs.append(torch.tensor(torch.cat([torch.empty(n) for n in sizes]).numel()))
+    _check(lean(cases), refs, "concat length", tol=0)
+
+    # The binary64 wire must not silently round a natural length.
+    limit = 2**53
+    exact, overflow = run_exe(build_exe(PRIMCHECK), [f"concat_size 1 {limit}", f"concat_size 2 {limit} 1"])
+    assert [exact] == floats(limit)
+    assert overflow.startswith("error:")
