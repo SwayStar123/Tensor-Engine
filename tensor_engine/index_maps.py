@@ -962,21 +962,21 @@ def fitted_blocks(graph: Graph) -> tuple[Tensor, ...]:
     return once(("fitted blocks", graph), graph, compute)
 
 
-def rests_on_fitted(graph: Graph, cut) -> Fired:
+def rests_on_fitted(graph: Graph, cut, *, grid=False) -> Fired:
     """Whether the loss's reads through no ``cut`` edge rest on `assumptions.BLOCKS_FIT`: a tensor read there has a
     floor resting on a `fitted_blocks` output's. A ``max`` rests on every input's, even where another dominates: it may
     over-state (the sound direction), never under-state."""
     floors = _floors(graph, _spans(graph))
     return any(not read.unread and any(isinstance(b, Tensor) for b in floors[t][1])
-               for t, read in reads(graph, cut)[0].items())
+               for t, read in reads(graph, cut, grid=grid)[0].items())
 
 
-def rests_on_counts(graph: Graph, cut) -> Fired:
+def rests_on_counts(graph: Graph, cut, *, grid=False) -> Fired:
     """Whether a read certain to reach some position, through no ``cut`` edge, has a floor resting on an input whose
     position count is not derived (`_Count`): it has at least one position (`assumptions.EXTENTS_AT_LEAST_ONE`)."""
     floors = _floors(graph, _spans(graph))
     return any(read.some and any(isinstance(b, _Count) for b in floors[t][1])
-               for t, read in reads(graph, cut)[0].items())
+               for t, read in reads(graph, cut, grid=grid)[0].items())
 
 
 def _floors(graph: Graph, spans: dict) -> dict:
@@ -1025,10 +1025,10 @@ def _combined(p: Reads, c: Reads) -> Reads:
     return _Decoder(ask(f"reads.combine {e.reads(p)} {e.reads(c)}"), e.named).reads()
 
 
-def certified_from(graph: Graph, cut=frozenset()) -> int:
+def certified_from(graph: Graph, cut=frozenset(), *, grid=False) -> int:
     """L0: the least floor on every free count from which the certain reads (``must``, ``missing``, ``some``) hold:
     the largest threshold the eventual transfers recorded."""
-    return max((start for _, start in _eventually(graph, cut)[1]), default=1)
+    return max((start for _, start in _eventually(graph, cut, grid)[1]), default=1)
 
 
 def uncertified_builds(graph: Graph, cut=frozenset(), *, grid=False) -> tuple:
@@ -1092,8 +1092,15 @@ def _movement_wire(op, definition, query):
     from .defn import reads, term
     if definition is None or reads._unplaced(definition):
         return None
-    if any(not t.recorded for t in term.walk(definition.out) if isinstance(t, term.Move)):
-        return None
+    # Do not encode unrelated coordinate actions (e.g. a window whose labels
+    # refer to the kernel's own frame). Neither optional proof accepts them.
+    grid = query == "reads.grid"
+    for t in term.walk(definition.out):
+        if isinstance(t, term.Move):
+            if not t.recorded or not isinstance(t.ix, (term.Drop, term.Bc) if grid else term.Radix):
+                return None
+        elif not isinstance(t, term.Input) and not (grid and isinstance(t, term.Co)):
+            return None
     try:
         reads.feature_labels(op.output, definition.out.labels)
         for i, leaf in reads._inputs(definition).items():
@@ -1118,13 +1125,9 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
     from .primitives import of
     from .primitives.base import term_for
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
-    # A declared cotangent law is not a free seed. Never assume a different law
-    # for any input that contributes to that loss, even alongside other losses.
-    declared = {t for t in graph.loss_inputs if graph.objectives[t].law is not None}
-    if promoted is not None and declared:
-        for op in reversed(graph.ops):
-            if op.output in declared:
-                declared.update(op.inputs)
+    # A declared cotangent law is not a free seed. Neither are the rows
+    # upstream of a selection or position mixing, even for an unspecified loss.
+    restricted = {t for t in graph.loss_inputs if graph.objectives[t].law is not None}
     track = core.available() and any(d.mask is not None for d in declarations.values())
     if track:
         rows, uses = _flows(graph, declarations, spans, varied)
@@ -1166,13 +1169,24 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
                 if key:
                     unlocated.add(x)
         for i, x in enumerate(op.inputs):
-            if _pull_seed(op, i, y in dense, (id(op), i) in cut):
+            if maps[i].detached or (id(op), i) in cut:
+                continue
+            m = maps[i]
+            point = declarations[y].rows == 1 and m.kind == m.keys == "identity"
+            # Ask if a full seed *would* cross this view. Only a physical
+            # seed really present at y can supply a new physical seed at x.
+            check = y in dense or (promoted is not None and not point and not out.unread)
+            bijection = _pull_seed(op, i, check, False)
+            if promoted is not None and not out.unread and (
+                    y in restricted or not (point or m.moves and m.covers or bijection)):
+                restricted.add(x)
+            if y in dense and bijection:
                 dense.add(x)
                 present, recorded = _seed(_grid_floor(x), at)
                 thresholds.extend(recorded)
                 if present.some:
                     return [seed(x)]
-        if (promoted is not None and y not in declared and not out.unread and core.available()
+        if (promoted is not None and y not in restricted and not out.unread and core.available()
                 and any(m.positions == "top" for m in maps)):
             placed = _grid_reads(op, term_for(of(op), op), maps, at, thresholds)
             promoted.update((id(op), i) for i, (m, p) in enumerate(zip(maps, placed)) if m != p)

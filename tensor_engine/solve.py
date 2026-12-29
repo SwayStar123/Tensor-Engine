@@ -10156,9 +10156,9 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(_buffers_coincide(buffered))
     if below := index_maps.uncertified_builds(graph, _branched(graph), grid=True):
         stated.append(_built_below_certified(below))
-    if index_maps.rests_on_fitted(graph, _branched(graph)):
+    if index_maps.rests_on_fitted(graph, _branched(graph), grid=True):
         stated.append(BLOCKS_FIT)
-    if index_maps.rests_on_counts(graph, _branched(graph)):
+    if index_maps.rests_on_counts(graph, _branched(graph), grid=True):
         stated.append(EXTENTS_AT_LEAST_ONE)
     return tuple(dict.fromkeys(stated))
 
