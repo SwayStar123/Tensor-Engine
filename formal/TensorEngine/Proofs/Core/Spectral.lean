@@ -169,12 +169,35 @@ theorem Family.sound {d : Family} (h : d.tall = true) : d.Sound := by
   obtain ⟨⟨hs, ht⟩, x, -, hx⟩ := h
   exact ⟨hs, ⟨x, hx⟩, fun A r hr hg _ _ ha hb => Fans.sound ht A r hr hg ha.product hb.product⟩
 
+/-- The budget removes a premise for the whole use, not one solve. Every
+    nonzero nonnegative ray on these axes must therefore grow the input. -/
+def Family.Covered (d : Family) (axes : List String) : Prop :=
+  d.Sound ∧ axes ≠ [] ∧
+  ∀ r : String → ℝ, (∀ x, 0 ≤ r x) → (∃ x ∈ axes, 0 < r x) →
+    0 < Exp.val axes.toFinset r d.fans.inp ∧
+    ∀ a b, Realizes axes.toFinset r d.rows a → Realizes axes.toFinset r d.cols b → Scale a b
+
+theorem Family.covers_sound {d : Family} {axes : List String}
+    (ht : d.tall = true) (hc : d.covers axes = true) : d.Covered axes := by
+  simp only [covers, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+    List.all_eq_true, decide_eq_true_eq] at hc
+  refine ⟨sound ht, hc.1, fun r hr hx => ?_⟩
+  have hg : 0 < Exp.val axes.toFinset r d.fans.inp := by
+    obtain ⟨x, hx, hp⟩ := hx
+    apply Finset.sum_pos'
+    · intro y hy
+      have hy' : (0 : ℝ) < d.fans.inp.get y := by exact_mod_cast hc.2 y (List.mem_toFinset.mp hy)
+      exact mul_nonneg hy'.le (hr y)
+    · exact ⟨x, List.mem_toFinset.mpr hx, mul_pos (by exact_mod_cast hc.2 x hx) hp⟩
+  exact ⟨hg, (sound ht).2.2 _ _ hr hg⟩
+
 /-- Both usable budget replies rule out clamping of shrinking factors.
-    Only the tall one supplies the uniform scale theorem. -/
-theorem classify_sound {rows cols : String}
-    (h : classify rows cols = "tall" ∨ classify rows cols = "other") :
+    The tall reply needs no further ray-growth hypothesis. -/
+theorem classify_sound {rows cols : String} {axes : List String}
+    (h : classify rows cols axes = "tall" ∨ classify rows cols axes = "other") :
     ∃ a b, side rows = some a ∧ side cols = some b ∧
-      (∀ e ∈ a ++ b, ∀ x, 0 ≤ e.2.get x) ∧ (classify rows cols = "tall" → Family.Sound ⟨a, b⟩) := by
+      (∀ e ∈ a ++ b, ∀ x, 0 ≤ e.2.get x) ∧
+      (classify rows cols axes = "tall" → Family.Covered ⟨a, b⟩ axes) := by
   cases ha : side rows with
   | none => simp [classify, ha] at h
   | some a =>
@@ -186,8 +209,28 @@ theorem classify_sound {rows cols : String}
         by_contra hn
         have hk : Family.nonshrinking ⟨a, b⟩ = false := by simpa using hn
         simp [classify, ha, hb, hk] at h
-      refine ⟨a, b, rfl, rfl, (nonshrinking_iff d).mp hs, fun ht => Family.sound ?_⟩
-      simpa [classify, ha, hb, show Family.nonshrinking ⟨a, b⟩ = true from hs] using ht
+      refine ⟨a, b, rfl, rfl, (nonshrinking_iff d).mp hs, fun ht => ?_⟩
+      simp only [classify, ha, hb, show Family.nonshrinking ⟨a, b⟩ = true from hs,
+        Bool.not_true, Bool.false_eq_true, ite_false] at ht
+      split at ht
+      · contradiction
+      next hgap =>
+        split at ht
+        · next hcov => exact Family.covers_sound (by simpa using hgap) hcov
+        · contradiction
+
+/-- The same growing input covers width alone but not an independent copies axis. -/
+theorem coverage_witness :
+    let d : Family := ⟨[(128, Exp.one)], [(64, [("width", 1)])]⟩
+    d.Covered ["width"] ∧ d.covers ["width", "copies"] = false := by
+  have hw : powers [(64, [("width", 1)])] = [("width", 1)] := by
+    simp [powers, Exp.add, Exp.combine, Exp.axes, Exp.build, Exp.one, Exp.sortAxes, Exp.get_cons, Exp.get_nil]
+    rfl
+  have ho : powers [(128, Exp.one)] = Exp.one := rfl
+  refine ⟨Family.covers_sound ?_ ?_, ?_⟩
+  all_goals
+    simp only [Family.tall, Family.covers, Family.fans, ho, hw]
+    decide
 
 /-- The clamping check also applies when no spectral substitution is possible. -/
 theorem checkedReading_sound {c : Cert} {j : ℕ} {claims read : List String}

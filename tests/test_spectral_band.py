@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tensor_engine import ADAM, Graph, assumptions, certificate, core, derive_for
+from tensor_engine import ADAM, Graph, assumptions, backward_scale, certificate, core, derive_for, parameterize, provenance
 from tensor_engine.exponents import Var
 from tensor_engine.graph import DENSE
 from tensor_engine.objectives import MSE
@@ -41,6 +41,43 @@ def test_square_query_decision_still_needs_its_own_proof():
     assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in report.steps["grad", "first"]
 
 
+def test_a_wide_fixed_fan_ray_keeps_independence_on_the_rendered_rule():
+    """128 × 64 on copies alone has a kernel even though 128 / (64n) tends to zero on width."""
+    g = Graph()
+    s = g.dim("source", copies=1, base_size=8)
+    d = g.dim("hidden", width=1, base_size=64)
+    x = g.linear(g.input("x", s, encoding=DENSE), d, "first")
+    g.loss(g.linear(x, g.dim("features", base_size=128), "project"), MSE)
+    ds, es = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    laws = {assumptions.RANDOM_BACKWARD_INDEPENDENCE.name, assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name}
+    assert laws <= {p.name for p in parameterize(ds, ADAM)["first"].assumes}
+    assert not backward_scale.budgets(g, ds.assumptions)["project"].certified
+    assert laws <= {v.name for v in ds.decided if v.outcome == assumptions.Decision.UNDECIDED}
+    assert not any(v.name in laws and v.outcome == assumptions.Decision.DERIVED and
+                   (not v.at or "project" in v.at) for v in ds.decided)
+    reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
+               for e, r in zip(es, certificate.check(es), strict=True)}
+    assert {"axis copies", "axis width"} <= reports.keys()
+    for r in reports.values():
+        key = "grad", "first"
+        assert r.steps[key] == "certified", r.steps
+        read, premises, _ = r.step_reads[key]
+        assert "linear_backward_random" in read and "tall_backward_scale" not in read
+        assert laws <= set(premises)
+
+
+def test_a_band_covers_every_axis_and_does_not_leak_between_solve_scopes():
+    g = Graph()
+    d = g.dim("hidden", width=1, copies=1, base_size=64)
+    o = g.dim("features", width=1, copies=1, base_size=16)
+    g.loss(g.linear(g.input("x", d, encoding=DENSE), o, "project", base_uses=1), MSE)
+    a = assumptions.Assumptions(steps=1, weight_reads=())
+    with provenance.memoized({}):
+        assert backward_scale.budgets(g, a)["project"].certified
+        # A new LP axis fixes both fans. Even an available query count cannot upgrade a partial band.
+        assert not backward_scale.budgets(g, a, solve_axes=frozenset({"extra"}))["project"].certified
+
+
 def test_a_width_gap_does_not_discharge_a_fixed_fan_ray():
     g = Graph()
     d = g.dim("hidden", width=1, base_size=64)
@@ -48,7 +85,10 @@ def test_a_width_gap_does_not_discharge_a_fixed_fan_ray():
     x = g.linear(x, d, "first")
     g.loss(g.linear(x, g.dim("features", width=1, base_size=16), "project"), MSE)
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
-    fixed, = [r for e, r in zip(emitted, certificate.check(emitted)) if "axis copies" in e.text.splitlines()]
+    # Plant an unconditional engine decision on the fixed-fan solve. The checker itself must still refuse it.
+    e, = [e for e in emitted if "axis copies" in e.text.splitlines()]
+    claimed = certificate.decided_line(assumptions.RANDOM_BACKWARD_INDEPENDENCE.name, "plant", ("project",))
+    fixed = _check_edit(e, [*e.text.splitlines(), claimed])
     assert fixed.step_blockers["grad", "first"][0] == "decided premise"
     assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in fixed.steps["grad", "first"]
 

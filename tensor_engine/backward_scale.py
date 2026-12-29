@@ -218,13 +218,15 @@ def _family_eps(u: float, n_in: int, n_out: int) -> float:
     return band_eps(u, n_in, n_out, family=True)
 
 
-def _budget(op, queries: int | str, uses: int | None, per_token) -> Budget:
+def _budget(op, axes, queries: int | str, uses: int | None, per_token) -> Budget:
     """``op``'s backward certificate given its source's ``queries`` (or why unbounded) and per-step ``uses``, else
     per token where ``per_token()`` returns its eps (at init, `_per_token`)."""
     from . import core
     name = f"{op.param.name} at {op.output.name}"
     sides = _sides(op, True)
-    shape = core.spectral(*sides)
+    shape = core.spectral(*sides, axes)
+    if shape == "partial":
+        return Budget(False, f"{name}: the Gaussian band needs growing fan-in, fixed on some scaling rays")
     if shape == "invalid":
         shrinking = {axis for dims in sides for dim in dims for axis in _shrinks(dim.size)}
         return Budget(False, f"{name}: a fan shrinks along {', '.join(sorted(shrinking))}")
@@ -268,19 +270,21 @@ def _token_band(name: str, aspect: float, tokens: int | None, failed: str,
                         "(claims.PER_TOKEN_STEP0_BACKWARD)")
 
 
-def budgets(graph, assumptions) -> dict[str, Budget]:
+def budgets(graph, assumptions, *, solve_axes=frozenset()) -> dict[str, Budget]:
     """Each random matrix use's backward certificate (by its output's name) at ``assumptions.gradient_scale`` (one
-    snapshot at init, the stated ``steps`` + 1 in training), cached per graph."""
+    snapshot at init, the stated ``steps`` + 1 in training). A shape certificate must cover the graph axes
+    and any extra axes of the solve: the rendered premise set is not scoped to a ray."""
     from .provenance import cached
     training = assumptions.gradient_scale == GradientScale.TRAINING
     snapshots = (None if assumptions.steps is None else assumptions.steps + 1) if training else 1
     reads = None if assumptions.weight_reads is None else {
         name: why for name, why in assumptions.weight_reads if training or why == CONSTRAINT}
-    key = ("backward budgets", snapshots, None if reads is None else tuple(sorted(reads.items())), training)
-    return cached(key, graph, lambda: _budgets(graph, snapshots, reads, training))     # per graph and zero set
+    solve_axes = frozenset(solve_axes)
+    key = ("backward budgets", snapshots, None if reads is None else tuple(sorted(reads.items())), training, solve_axes)
+    return cached(key, graph, lambda: _budgets(graph, snapshots, reads, training, solve_axes))     # per graph and zero set
 
 
-def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
+def _budgets(graph, snapshots, reads, training, solve_axes) -> dict[str, Budget]:
     from .param_geometry import param_geometry, step_count
     from .primitives import of
     from .provenance import zero_at_init
@@ -302,6 +306,7 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
         if reads is not None:
             return reads.get(name)
         return "no optimizer, so its step's reads are not known" if training and graph.params[name].trainable else None
+    axes = sorted(graph.scaling_axes | solve_axes)
     out = {}
     for name, ops in sources.items():
         if (why := _refusal(ops[0].param, ops)) is not None:
@@ -319,7 +324,7 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
         per_token = partial(_per_token, graph, ops, training, per_step)
         out.update({op.output.name: (Budget(False, f"{name}: its fans at the base build are unknown")
                                      if oriented(op, True) is None else
-                                     _budget(op, queries, per_step, per_token))
+                                     _budget(op, axes, queries, per_step, per_token))
                     for op in ops})
     return out
 
@@ -331,14 +336,15 @@ def reading(regime: Stated, use: str | None, certified: dict[str, Budget]) -> St
     return regime
 
 
-def decided(graph, assumptions) -> tuple[Decided, ...]:
+def decided(graph, assumptions, *, solve_axes=frozenset()) -> tuple[Decided, ...]:
     """Both scales' certificates of the uses whose input depends on a trained parameter, one per outcome (undecided:
     their regime stays stated); a derived one is at every use either scale certifies, where `reading` may swap its
     regime."""
     from .provenance import trainable_upstream
     upstream = trainable_upstream(graph)
     read = {op.output.name for op in graph.ops if op.param is not None and upstream[op.inputs[0].name]}
-    found = {scale: budgets(graph, replace(assumptions, gradient_scale=scale)) for scale in REGIMES}
+    found = {scale: budgets(graph, replace(assumptions, gradient_scale=scale), solve_axes=solve_axes)
+             for scale in REGIMES}
     swapped = tuple(sorted({use for b in found.values() for use, budget in b.items() if budget.certified}))
     out = []
     for scale, regime in REGIMES.items():

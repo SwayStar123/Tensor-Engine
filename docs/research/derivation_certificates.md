@@ -208,8 +208,11 @@ a shrinking factor can clamp to one even when the product's nominal power grows.
 the stored sides' dimensions (base sizes and full powers), orientation, group count (`groups`), norm ball
 (`ball`), parameter view (`pview`) and optimizer weight reads (`weightRead` from `weight_reads`). The core
 orients the sides and matches their projected powers to the rule's fans. The budget's `spectral` query uses
-the same family check on stacked sides. Substituting `tall_backward_scale` requires a growing fan-in on this
-ray and a strict limiting aspect gap on every growing fan-in ray. The base can be square or wide if the ratio
+the same family check on stacked sides. A global budget must also grow fan-in on **every** graph and LP
+axis; this covers their nonzero nonnegative combinations (`Spectral.Family.covers_sound`). Otherwise a
+partial band keeps independence stated for the whole use, including on the rendered rule. Substituting
+`tall_backward_scale` in the checker still requires a growing fan-in on this ray and a strict limiting aspect
+gap on every growing fan-in ray. The base can be square or wide if the ratio
 vanishes. Only unmapped, ungrouped Gaussian draws without patch scatter, ball or extra weight read qualify.
 
 `Spectral.reading_sound` uses `matrix fan leading sizes`: each actual extent divided by its declared ray

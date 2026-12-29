@@ -13,7 +13,7 @@
    The scalar projection (`scalar`, `scalar.*`): `Core/ScalarApi.lean`; `scalar.affine <program>` answers two bits
    (`Core/ScalarAffine.lean`): the output is affine in the inputs at a fixed parameter, and its input Jacobian reads
    no labelled constant.
-   `spectral <rows> <cols>` checks the stacked fan family (`Core/Spectral.lean`).
+   `spectral <rows> <cols> <axes...>` checks all rays of the stacked fan family (`Core/Spectral.lean`).
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
@@ -240,7 +240,7 @@ def query (request : String) : Except String String :=
     | some "init.moment" => InitMoment.run.run' tokens.tail
     | some "param.support" => ParamUse.run.run' tokens.tail
     | some "spectral" => match tokens.tail with
-      | [rows, cols] => .ok (Cert.Spectral.classify rows cols)
+      | rows :: cols :: axes => Cert.Spectral.reply rows cols axes
       | _ => .error "expected two matrix sides"
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)

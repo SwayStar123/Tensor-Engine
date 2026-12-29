@@ -55,13 +55,23 @@ def family (g : GOp) : Option Family := do
   let cols ← side (Protocol.str g.fields "fanCols")
   return if Protocol.bool g.fields "transpose" then ⟨cols, rows⟩ else ⟨rows, cols⟩
 
-/-- The budget query uses the same predicate on the oriented, stacked sides. -/
-def classify (rows cols : String) : String :=
+/-- The budget is global: each coordinate ray must grow the input. This
+    suffices for every nonzero nonnegative combination of the axes. -/
+def Family.covers (d : Family) (axes : List String) : Bool :=
+  !axes.isEmpty && axes.all fun x => 0 < d.fans.inp.get x
+
+/-- A partial band grants no global swap and is not a query-budget reading. -/
+def classify (rows cols : String) (axes : List String) : String :=
   match side rows, side cols with
   | some a, some b =>
     let d : Family := ⟨a, b⟩
-    if !d.nonshrinking then "invalid" else if d.tall then "tall" else "other"
+    if !d.nonshrinking then "invalid"
+    else if !d.tall then "other"
+    else if d.covers axes then "tall" else "partial"
   | _, _ => "invalid"
+
+def reply (rows cols : String) (axes : List String) : Except String String := do
+  return classify rows cols (← axes.mapM Protocol.pctDecode)
 
 /-- Match the powers the rule reads, including at a transposed use. -/
 def Fans.matchesRay (f : Fans) (c : Cert) (g : GOp) : Bool :=

@@ -73,6 +73,8 @@ namespace TensorEngine.Core.Cert
 #print axioms Spectral.scale_witness
 #print axioms Spectral.Realizes.product
 #print axioms Spectral.Family.sound
+#print axioms Spectral.Family.covers_sound
+#print axioms Spectral.coverage_witness
 #print axioms Spectral.classify_sound
 #print axioms Spectral.checkedReading_sound
 #print axioms Spectral.training_guard

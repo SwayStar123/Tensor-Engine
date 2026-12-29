@@ -138,12 +138,15 @@ def fan_side(dims) -> str:
     return ";".join([str(len(dims)), *map(extent, dims)])
 
 
-def spectral(rows, cols) -> str | None:
-    """The oriented family's shape: tall, other or invalid. No decision without the core."""
+def spectral(rows, cols, axes) -> str | None:
+    """The oriented family's band on all declared axes, only on growing rays, or absent."""
+    from .rulecheck_fields import token
+
     if not available():
         return None
-    reply = ask(f"spectral {fan_side(rows)} {fan_side(cols)}")
-    if reply not in {"tall", "other", "invalid"}:
+    scope = " ".join(map(token, axes))
+    reply = ask(f"spectral {fan_side(rows)} {fan_side(cols)} {scope}")
+    if reply not in {"tall", "partial", "other", "invalid"}:
         raise CoreError(f"unrecognized spectral reply: {reply!r}")
     return reply
 
