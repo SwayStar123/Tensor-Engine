@@ -1,4 +1,5 @@
 """HDiT: an exotic architecture through the frontend (width) and as a multi-stack depth graph."""
+from fractions import Fraction
 from functools import partial
 
 import pytest
@@ -6,14 +7,14 @@ import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, rule_memo, solve
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import Checked
+from tensor_engine.assumptions import BUILT_READ_COHERENCE, Checked
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.models import hdit_graph
-from tests.cached import copied
+from tests.cached import cache, copied
 
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -62,49 +63,54 @@ def declared_stacks(build=build_hdit):
 
 
 # P155: the conditioning network is shared by every layer in both stacks.
-MAPPING = ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
-           "mapping.down_proj.weight", "mapping_out.weight")
+P155_CELLS = {"mapping": ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
+                          "mapping.down_proj.weight", "mapping_out.weight"),
+              "split.fac": ("split.fac",)}
 
 
-def _check_gate_gradients(build, random):
-    """The loss reads the entire pixel shuffle; a broadcast from a singleton grid reads that grid.
-    The placed paths therefore attain both endpoint orders, including at the final norm gain."""
+@cache
+def _gate_gradients(build):
+    """Both endpoint readings on the same trace; the cells only read them."""
     _, d, _ = declared_stacks(build)
     with rule_memo.scope():
-        at_init = solve._at_other_scale(d)
+        return d, solve._at_other_scale(d)
 
-    def check(name, trained, initial):
+
+def _check_gate_gradients(build, cell, trained, independent=None):
+    """The loss reads the entire pixel shuffle; a broadcast from a singleton grid reads that grid.
+    The placed paths attain both endpoint orders, including at the final norm gain."""
+    d, at_init = _gate_gradients(build)
+    initial = trained if independent is None else independent
+    for name in P155_CELLS[cell]:
         step, start = d.params[name], at_init.params[name]
         assert (step.grad, start.grad) == (trained, initial), name
         for reading in (start, step):
             assert (reading.unproven, reading.proven_grad) == (False, None), name
-        assert step.eps_gradient == initial, name
-        if random:
-            assert step.eps_gradient != step.grad and step.eps_gradient.le(step.grad), name
-        else:
+        assert step.eps_gradient == start.grad, name
+        if independent is None:
             assert step.eps_gradient == step.grad, name
+        else:
+            assert step.eps_gradient != step.grad and step.eps_gradient.le(step.grad), name
 
-    if not random:
-        assert BUILT_READ_COHERENCE in d.stated
-        assert not dict(d.assumptions.broadcast_means)["lerp"].training_only
 
-    # L terms of size 1/(n L) per stack: coherent through a built gate; sqrt(L) at random init.
-    independent = mono_max([Mono.of(**{axis: "-1/2"}) for axis in DEPTHS])
-    for name in MAPPING:
-        check(name, n(-1), n(-1) + independent if random else n(-1))
-    # The skip bypasses all branches. Its scalar sums n terms of size 1/n along width alone.
-    check("split.fac", Mono(), n("-1/2") if random else Mono())
+@pytest.mark.parametrize("cell", P155_CELLS)
+def test_hdit_zero_gated_eps_tracks_the_trained_gradient(cell):
+    """A built gate sums L terms of 1/(n L) coherently; the scalar skip sums n terms of 1/n."""
+    d, _ = _gate_gradients(build_hdit)
+    assert BUILT_READ_COHERENCE in d.stated
+    assert not dict(d.assumptions.broadcast_means)["lerp"].training_only
+    trained = n(-1) if cell == "mapping" else Mono()
+    _check_gate_gradients(build_hdit, cell, trained)
 
 
 @pytest.mark.parametrize("cell", P155_CELLS)
 def test_hdit_random_gates_keep_the_init_reading(cell):
-    """Negative control: with the AdaRMSNorm linears and the readout random, the init reading is the first steps'
-    regime, strictly below the trained gradient, and sets eps."""
-    _, d, _ = declared_stacks(random_gates)
-    at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
-    for name in P155_CELLS[cell]:
-        r = d.params[name]
-        assert r.eps_gradient == at_init.params[name].grad != r.grad and r.eps_gradient.le(r.grad), name
+    """Independent initial sums: sqrt(L)/(n L) per stack; the skip loses sqrt(n) but no depth."""
+    if cell == "mapping":
+        independent = mono_max([Mono.of(**{axis: "-1/2"}) for axis in DEPTHS])
+        _check_gate_gradients(random_gates, cell, n(-1), n(-1) + independent)
+    else:
+        _check_gate_gradients(random_gates, cell, Mono(), n("-1/2"))
 
 
 def test_hdit_traces_and_gets_consistent_width_rules():
