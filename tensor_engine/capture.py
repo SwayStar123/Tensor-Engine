@@ -124,6 +124,10 @@ class Capture:
             if s not in self.deduplicated)
 
 
+PRODUCT_MEAN_SHARE = Stated(
+    "product mean-energy share",
+    "Each elementwise product Z read with a mean law has 0 < E||Z||² ≤ C ||E Z||² for a width-uniform C. "
+    "Even powers give nonnegativity, not this moment bound.")
 COTANGENT_MEAN_SHARE = Stated(
     "cotangent mean share",
     "For N positions with cotangents y_j, define b = N^-1 sum_j y_j. There is a width-uniform c > 0 such "

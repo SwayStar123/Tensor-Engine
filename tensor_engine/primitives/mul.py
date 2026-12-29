@@ -64,8 +64,7 @@ class Mul(Primitive):
         if counts is None:
             return Law.UNKNOWN
         if counts[0]:
-            # a product of powers of shared factors: of even powers it is >= 0 with a Theta(1) mean share (x * x has
-            # mean E x^2); else its law is not derived (x^3 of a symmetric x is centred, of a skewed one not)
+            # Even powers: nonnegative, with a width-uniform mean share stated by capture_stated.
             return Law.MEAN if counts[1] else Law.UNKNOWN
         return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
 

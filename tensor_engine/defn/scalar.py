@@ -272,11 +272,13 @@ def _operands(inputs, out):
         return ()
     from .run import is_run
     if all(arg.labels == out.labels and not dropped for arg, dropped in ports):
+        tensors = [inputs[arg.index] for arg, _ in ports]
         if any(map(is_run, out.labels)):
-            layouts = (inputs[arg.index].physical_layout for arg, _ in ports)
-            if len({len(layout) if layout is not None else None for layout in layouts}) > 1:
-                return None  # a run may bind different numbers of physical axes
-        return tuple((inputs[arg.index], None) for arg, _ in ports)
+            # A missing layout establishes the same rank only for repeated reads of that very tensor.
+            ranks = {len(layout) if (layout := x.physical_layout) is not None else x for x in tensors}
+            if len(ranks) != 1:
+                return None
+        return tuple((x, None) for x in tensors)
 
     axes = {lab: i for i, lab in enumerate(out.labels, 1)}
     edges = []
