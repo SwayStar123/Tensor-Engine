@@ -350,10 +350,14 @@ theorem Prog.checkShape_ok {p : Prog} {c : Cert} {u : Unit} (h : p.checkShape c 
 theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ (∃ x, lossLaw c = .ok x) ∧
       (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ (inputCut c).separate p = true ∧
+      widthOnly c ((widthDim c).getD "") = none ∧
       ∃ D f bw, widthDim (inputCut c).body = some D ∧
       passes (Entries.lookup p) (inputCut c).body D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc
+  cases hsize : widthOnly c ((widthDim c).getD "")
+  case some why => simp [hsize, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at hc
+  simp only [hsize] at hc
   by_cases hs : c.streams.isEmpty = true
   case neg => simp [hs, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at hc
   simp only [hs, Bool.not_true, Bool.false_eq_true, ite_false, bind, Except.bind, pure, Except.pure] at hc
@@ -367,12 +371,6 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   case error e => simp [hl] at hc
   rename_i x
   simp only [hl] at hc
-  cases ha : nonWidth c
-  case some a => simp [ha, throw, throwThe, MonadExceptOf.throw] at hc
-  simp only [ha] at hc
-  cases hc0 : growingCount c
-  case some k => simp [hc0, throw, throwThe, MonadExceptOf.throw] at hc
-  simp only [hc0] at hc
   cases ho : lateRead c
   case some out => simp [ho, throw, throwThe, MonadExceptOf.throw] at hc
   simp only [ho, Intern.verify_eq, Intern.contains_eq] at hc
@@ -390,7 +388,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   rename_i hcs
   cases hc
   obtain ⟨hsd, hst⟩ := Prog.checkShape_ok hcs
-  refine ⟨by simpa using hwf, hnd, rfl, ⟨x, rfl⟩, hsd, hst, by simpa using hsep, D, ?_⟩
+  refine ⟨by simpa using hwf, hnd, rfl, ⟨x, rfl⟩, hsd, hst, by simpa using hsep, rfl, D, ?_⟩
   unfold checks at hck
   split at hck
   · rename_i f bw hp

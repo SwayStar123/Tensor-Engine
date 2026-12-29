@@ -130,18 +130,14 @@ theorem closed (hn : (c.ops.map (·.out)).Nodup) : Closed c := by
 theorem stationary (hn : (c.ops.map (·.out)).Nodup) {g : GOp} (hg : g ∈ (inputCut c).fixed)
     {t : Valued} (ht : termOf g = some t) (k : ℕ) (hk : k < t.term.nodes.size)
     {l : ℕ} (hl : l ∈ t.term.nodes[k].labels) {e : Exp} (he : (labelSizes g).getD l none = some e) :
-    along c e = some 0 := by
+    Structure.rate c.weights e = 0 := by
   have hf := (closed c hn g hg).1
   simp only [fixedOp, ht, Option.any_some, Bool.and_eq_true] at hf
   have hax := List.all_eq_true.mp (Array.all_eq_true.mp hf.2.1.1 k hk) l hl
   by_contra hb
-  simp only [axOf, labelRole, he] at hax
+  simp only [axOf, he, Option.map_some] at hax
   split at hax <;> simp [hb] at hax
-  all_goals
-    rename_i hsize
-    cases hsize
-    simp [hb] at hax <;>
-      split at hax <;> simp at hax
+  split at hax <;> simp at hax
 
 theorem body_sublist : (inputCut c).body.ops.Sublist c.ops := List.filter_sublist
 

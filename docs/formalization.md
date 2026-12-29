@@ -1548,6 +1548,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   original table entries (`Projection.entry`), including literal-size lookups. Completing the projections
   with the orthogonal Gaussian coordinates gives the tape's full iid law (`Projection.pack_law`).
   No training or width-row claim for the fixed subgraph.
+- [x] `Netsor.compile_width`: the term compiler's forward and VJP equations, and rate one for width labels,
+  zero for every other label and count on the solve ray. This fixes growth, not base lengths: the equations
+  are still for one example at one position.
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
   ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
   `limitOps_sound`, `limitOps_gauge` and `limitOps_modelAt` cover the marked forward row and its matrix slot.
