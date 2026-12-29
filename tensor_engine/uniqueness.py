@@ -616,23 +616,38 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
     does not (S is a relaxation of the exact requirements: a witness is exact only if the exact check passes). None if
     it does not evaluate."""
     _, _, evaluate = _along(derivation, call)
-    try:
-        base, _, _ = evaluate(call.solution)
-        moved, _, _ = evaluate({**call.solution, **point})
-    except (solve.DerivationError, KeyError):
-        return None
-
-    def shortages(d):
-        # The certificate's space still requires witness rows. An open comparison is not an exact witness.
-        missing = {(family, key) for family, bad in d.unmet().items() for key in bad}
+    def comparisons(d):
+        # The certificate still requires the witness rows. An open regime can lose its witness without
+        # losing its upper bound, and own and total change need not lose their witnesses together.
+        d._structure()
         if "nondegenerate" in d.assumptions.desiderata:
-            missing.update(r for r, verdict in d.regimes().items() if r.enforced and verdict is not None)
+            for read in d.reads:
+                if read.enforced:
+                    yield ("read", read), read.scale(d)
+                    yield ("witness", read), read.witnessed_scale(d)
+                    yield ("attained", read), read.attained_scale(d)
         if "non_lazy" in d.assumptions.desiderata:
-            missing.update(t.name for t in d._learning() if d._lazy_change(
-                t.name, attained=t.name in d.attained_compared, reported=True))
-        return missing
+            for t in d._learning():
+                name = t.name
+                if d.delta[name] is not None:
+                    target = d.forward[name].min(Mono())
+                    for part, upper, witness, gain in d._change_bounds(name, reported=True):
+                        yield (part, name), upper + gain - target
+                        yield (part, name, "witness"), None if witness is None else witness + gain - target
 
-    return not moved.issues and shortages(moved) <= shortages(base)
+    def levels(d):
+        return {key: min(0, value.get("t")) for key, value in comparisons(d) if value is not None}
+
+    with rule_memo.scope():
+        try:
+            base, _, _ = evaluate(call.solution)
+            moved, _, _ = evaluate({**call.solution, **point})
+        except (solve.DerivationError, KeyError):
+            return None
+        if moved.issues:
+            return False
+        previous, candidate = levels(base), levels(moved)
+        return all(key in candidate and candidate[key] >= level for key, level in previous.items())
 
 
 def _forward_term_problem(op, before, after, before_output, after_output) -> str | None:

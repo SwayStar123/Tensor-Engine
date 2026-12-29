@@ -452,6 +452,18 @@ def test_a_new_witness_shortage_is_not_an_exact_alternative():
     assert uq.exact_at(d, call, {sigma: F(-1)}) is False
 
 
+def test_an_open_score_can_lose_its_witness_while_its_upper_bound_stays_unit(monkeypatch):
+    from tensor_engine import core
+    from tests.plants.desiderata import open_scores
+    g = open_scores()
+    d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)))
+    call = d.uniqueness().solves[0].call
+    slower = {Var("mu", name): F(-2) for name in ("W_q", "W_k")}
+    assert uq.exact_at(d, call, {}) and uq.exact_at(d, call, slower) is False
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not uq.exact_at(d, call, slower)
+
+
 def test_every_witness_is_exact():
     """The pure-order transformers' choices and the pinned SP dropout MLP's choice have exact witnesses."""
     found = []

@@ -544,6 +544,13 @@ def test_a_block_budget_does_not_witness_the_whole_change():
         assert any(p.name == solve.non_lazy_tensor(name).name and "unwitnessed" in p.line for p in d.stated)
         assert name in d.uncancelled_non_lazy()
         assert any(p.name == UNCANCELLED and name in p.at for p in d.param_stated[name])
+    # A larger inherited change protects only the total, not a tie at the smaller own scale.
+    same = Mono.of(depth=-1)
+    tied = replace(d, attained_delta={**d.attained_delta, "ln1": ONE},
+                   unattained_delta={**d.unattained_delta, "ln1": same})
+    assert solve.unattained_below(tied, "ln1") and "ln1" in tied.uncancelled_non_lazy()
+    below = replace(tied, unattained_delta={**tied.unattained_delta, "ln1": same * 2})
+    assert "ln1" not in below.uncancelled_non_lazy()
 
 
 def test_a_gain_is_projected_with_the_read_on_a_joint_ray():

@@ -620,6 +620,27 @@ def test_a_floated_trials_diagnostics_are_discarded_with_its_component(monkeypat
     assert not opened and not conflicts and not unmet
 
 
+@pytest.mark.parametrize("outcome", [None, "failed exact check", solve.DesiderataConflict("conflict", None)])
+def test_a_rejected_composition_keeps_no_diagnostics_of_its_trials(outcome):
+    """The pairwise caps compose to -max(a,b)-max(c,d); a further cap at -3/5 of the sum
+    breaks that fit on the diagonal, so mu reverts to -a-b-c-d."""
+    v = Var("mu", "W")
+    rows = [(Affine(Mono.of(**{i: 1, j: 1}), ((v, F(1)),)), "pair") for i in "ab" for j in "cd"]
+    rows.append((Affine(Mono.of(**dict.fromkeys("abcd", F(3, 5))), ((v, F(1)),)), "extra"))
+    wanted = witnessed("non_lazy", (-Affine.var(v),), "mu >= 0")
+    opened, conflicts, unmet, trials = set(), {}, {}, []
+    def describe(error, w, pinned, point, candidate):
+        trials.append(w)
+        return outcome
+    maps, _, notes, _, _ = solve._couplings(
+        Graph(), rows, (), lambda w: (), [v], [v], list("abcd"), {v: dict.fromkeys("abcd", F(-1))},
+        lambda *_: {}, lambda p, w: SimpleNamespace(params={}, rates=w), lambda: (wanted,),
+        lambda d, w: ("non_lazy",) if len(d.rates) == 4 else (), describe=describe,
+        opened=opened, conflicts=conflicts, unmet=unmet)
+    assert trials and not maps and any(note.kind is Checked.KEPT for note in notes)
+    assert not opened and not conflicts and not unmet
+
+
 @pytest.mark.parametrize("bounds, adopted", [((Mono.of(a=3), Mono.of(b=3)), False), ((Mono.of(a=1, b=1),), True)])
 def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypatch, bounds, adopted):
     """mu <= -a, mu <= -b, desideratum mu <= -bound for some bound: the order violates it on the joint rays. Enforced

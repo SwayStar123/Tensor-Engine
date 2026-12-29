@@ -797,25 +797,19 @@ class Derivation(DesiderataReport):
         laziness). ``weights``: along that ray (axis -> rate), not on every axis."""
         if self.delta[name] is None:
             return ()   # a function of the inputs only: no parameter can change it
-        budget = self._own_budget(name)
-        pairs = [(self.delta[name], ONE)]
-        if self.own[name] is not None:
-            pairs.append((self.own[name], budget))
-        if attained:
-            pairs.extend(self._change_witnesses(name, budget))
-        if reported and name in self.exempt:
-            pairs = pairs[:1]
         natural = self.forward[name]
-        for change, gain in pairs:
-            if change is None or (not natural.min(ONE).le(change + gain) if weights is None
-                                  else (change + gain).at(weights) < min(natural.at(weights), Fraction(0))):
-                return (change,)
+        for _, upper, witness, gain in self._change_bounds(name, reported):
+            for change in (upper, witness) if attained else (upper,):
+                if change is None or (not natural.min(ONE).le(change + gain) if weights is None
+                                      else (change + gain).at(weights) < min(natural.at(weights), Fraction(0))):
+                    return (change,)
         return ()
 
-    def _change_witnesses(self, name, budget):
-        yield self.attained_delta.get(name), ONE
-        if self.own[name] is not None:
-            yield self.attained_own.get(name), budget
+    def _change_bounds(self, name, reported=False):
+        """Bounds and gain for each independent non-lazy comparison. Only own updates have a depth budget."""
+        yield "total", self.delta[name], self.attained_delta.get(name), ONE
+        if self.own[name] is not None and not (reported and name in self.exempt):
+            yield "own", self.own[name], self.attained_own.get(name), self._own_budget(name)
 
     def _learning(self) -> list[Tensor]:
         """The tensors the non-lazy desideratum reads: every computed one outside the streams (`_in_stream`)."""
@@ -828,9 +822,10 @@ class Derivation(DesiderataReport):
     def uncancelled_non_lazy(self) -> list[str]:
         """Each comparison reaching its target through a witness needs noncancellation even if the other
         comparison is still open. No premise where the rest is strictly smaller."""
-        return [name for name in self._unattained_non_lazy() if not unattained_below(self, name)
-                and any(change is not None and self.forward[name].min(ONE).le(change + gain)
-                        for change, gain in self._change_witnesses(name, self._own_budget(name)))]
+        return [name for name in self._unattained_non_lazy()
+                if any(change is not None and self.forward[name].min(ONE).le(change + gain)
+                       and not uncancelled(change, self.unattained_delta[name])
+                       for _, _, change, gain in self._change_bounds(name))]
 
     def _unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
@@ -7553,8 +7548,16 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             sampled[str(v)] = Verdict(Checked.SAMPLED, _rule_owners(graph, v),
                                       f"{v}: composed rule in ({', '.join(comp)}), certificate-checked on the samples: "
                                       f"{envelope}; {provenance}", v)
+    def returned(v, w):
+        envelope = envelopes.get((v.kind, v.owner))
+        return product(v, w) if envelope is None else envelope.at(w)
+
     for along, hold, (ray, w, solution, found) in records:
         if any(along <= comp and hold == h for comp, h in discarded) or any(len(along & comp) > 1 for comp in split):
+            continue
+        # A diagnostic is about the entire point. An individual rule or a composition may have reverted
+        # to its product even when the component survived. Bindings are checked per rule in _adopted_bound.
+        if not isinstance(found, dict) and any(returned(v, w) != solution[v] for v in candidates):
             continue
         if isinstance(found, DesiderataConflict):
             if conflicts is not None:
