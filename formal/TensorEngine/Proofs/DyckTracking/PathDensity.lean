@@ -15,7 +15,7 @@ open BorelFeedback BorelFeedback.VarDim Programs
 variable {K L M : ℕ} {C : Type} {U : Usage C M 0} {B : Table L} {d : Row K}
   {R : Row K →L[ℝ] Row K} {g : ℕ → Row K → ℝ} {q : Row K → ℝ} {α : List (Fin L)} {p : Knobs L}
 
-/-- The shift averaged against a test density on the full hat space. -/
+/-- The next input integrated against the shifted weight on the full hat space. -/
 def mean (U : Usage C M 0) (B : Table L) (d : Row K) (R : Row K →L[ℝ] Row K)
     (g : ℕ → Row K → ℝ) (q : Row K → ℝ) (p : Knobs L) : ℝ :=
   ∫ z, g K (R z) * q (z - drift U B d R g p z)
@@ -27,7 +27,7 @@ private lemma meas_drift (hg : ∀ j ≤ K, Measurable (fun z => g j (R z))) (p 
     exact hg r ((U.mem_partners.mp hr).1.trans j.isLt).le
   exact measurable_const.add (Finset.measurable_sum _ fun l _ => (hl l).const_smul (p.2 l))
 
-/-- This density integral is the expectation of the forward recursion, including for Borel gates. -/
+/-- Change-of-variables identity for the forward recursion with Borel gates and a measurable weight. -/
 lemma mean_eq (hc : Compatible U B d R g) (hr : Reads U g)
     (hg : ∀ j ≤ K, Measurable (fun z => g j (R z))) (hq : Measurable q) (p : Knobs L) :
     mean U B d R g q p = ∫ x, g K (R (forward (drift U B d R g p) x K)) * q x := by

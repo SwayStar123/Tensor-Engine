@@ -1273,10 +1273,12 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       on a compatible causal support has all directional derivatives. A nonzero mixed source response
       requires a syntactic path, counting repeated labels at zero (`usage_face`: all labels on Taylor
       faces). `dyck_path_jets_witness`: threshold behind a discarded copy, first derivative zero and
-      second positive. `PathJet.usage_refocus` bounds the ratio times the source derivative by the
-      all-root tree sum for fixed Gaussian and compatible tables, opposite source and parameters
-      bounded by their active pairs’ tree sums. The projection and tables are supplied, not derived
-      from the pivots.
+      second positive. `PathJet.usage_refocus` is a bound on a supplied-table integral, not a
+      moving-centre coefficient theorem. Fix the Gaussian weight, projection, compatible tables,
+      opposite source direction and radius D₀ > 0. Require both `‖p‖ ≤ D₀` (including the source
+      coordinate) and `|p.2 l| ≤ D₀ * U.refocusSum n j r` for every active pair (`B l j r ≠ 0`).
+      The edge ratio times the absolute source derivative is bounded by the all-root tree sum
+      times a constant depending on D₀ and the fixed data, not on the width profile.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.

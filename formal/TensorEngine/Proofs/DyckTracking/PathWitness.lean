@@ -205,11 +205,7 @@ private lemma slope_pos : 0 < slope₀ := by
       (ae_of_all _ fun x => by
         simp only [Real.norm_eq_abs,abs_mul]
         exact mul_le_of_le_one_left (abs_nonneg _) (step_bound _))
-  have : (gaussianReal 0 1).IsOpenPosMeasure :=
-    ⟨fun S ho hn hz => ho.measure_ne_zero volume hn (gaussianReal_absolutelyContinuous' 0 one_ne_zero hz)⟩
-  have : (stdPi 6).IsOpenPosMeasure := by
-    unfold stdPi
-    infer_instance
+  have := Programs.isOpenPosMeasure_stdPi 6
   refine (integral_pos_iff_support_of_nonneg (fun x => ?_) hint).mpr ?_
   · unfold step
     change (0 : ℝ) ≤ _

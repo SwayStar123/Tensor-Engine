@@ -132,7 +132,6 @@ theorem dyck_path_jets_witness_identity_holds : dyck_path_jets_witness_identity 
 #print axioms DyckTracking.PathJet.usage_face
 #print axioms DyckTracking.PathJet.borel_vanish
 #print axioms DyckTracking.PathJet.labelled_bound
-#print axioms DyckTracking.PathJet.usage_refocus
 #print axioms DyckTracking.PathJet.repeat_witness
 
 end TensorEngine

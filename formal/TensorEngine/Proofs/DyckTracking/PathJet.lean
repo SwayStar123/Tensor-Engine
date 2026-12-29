@@ -2,7 +2,7 @@
    in a product needs its own occurrence of the corresponding direction. -/
 import Mathlib.Analysis.Calculus.LineDeriv.Basic
 import Mathlib.Analysis.Calculus.ContDiff.Operations
-import TensorEngine.Proofs.DyckTracking.Paths
+import TensorEngine.Proofs.DyckRegion.Unfold
 
 open Finset
 open scoped ContDiff

@@ -2,7 +2,6 @@
    section of the read projection makes each convolution a smooth gate on ambient rows
    without adding reads. -/
 import Mathlib.Analysis.Calculus.BumpFunction.Convolution
-import Mathlib.Analysis.Calculus.ContDiff.Convolution
 import Mathlib.MeasureTheory.SpecificCodomains.Pi
 import TensorEngine.Proofs.DyckTracking.PathShear
 

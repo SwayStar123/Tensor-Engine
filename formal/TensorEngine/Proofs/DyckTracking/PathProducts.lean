@@ -188,7 +188,7 @@ theorem labelled_bound (hq : Rapid Q) (hc : Compatible U B d R g) (hr : Reads U 
     bounded hw hw1 hD hT ht (hasJets_mean hq hc hr hp hg i) hs hH ha' (L*K) he
       (by simp) ⟨h1,h2⟩
 
-/-- Uniform in the link parameters and the path bound, for a fixed lifted Gaussian. -/
+/-- For fixed Gaussian weight and box radius, the bound is uniform over the indicated parameter boxes. -/
 theorem usage_labelled_bound [Fintype C] [DecidableEq C] [Nonempty C] (h : FreeReusable U (K+1))
     (hc : Compatible U B d R (xg U K)) (A : Row K ≃L[ℝ] Row K) (c : ℝ) (hD : 0 ≤ D₀) :
     ∃ C₀ : ℝ, 0 ≤ C₀ ∧ ∀ w, (∀ l, 0 ≤ w l) → (∀ l, w l ≤ 1) →
@@ -233,9 +233,10 @@ private lemma price_path (hw : ∀ i, 0 ≤ w i)
       (single_le_sum (f := fun s => U.refocusSum n j s * incoming U n s t)
         (fun _ _ => mul_nonneg (refocus_nonneg _ _ _ _) (incoming_nonneg _ _)) hr)
 
-/-- Close the path at K. For a fixed Gaussian and a fixed compatible table family the
-source pairing times the edge ratio obeys the original tree budget, uniformly in the
-profile and in the parameters inside the indicated entrywise bounds. -/
+/-- For the supplied compatible tables and fixed Gaussian weight, the edge ratio times
+the absolute source derivative is controlled by the all-root tree sum. The constant depends
+on `D₀`: require both `‖p‖ ≤ D₀` (including the source) and the active-pair tree bounds.
+This does not identify a moving-centre coefficient. -/
 theorem usage_refocus [Fintype C] [DecidableEq C] [Nonempty C] (h : FreeReusable U (K+1))
     (hc : Compatible U B d R (xg U K)) (A : Row K ≃L[ℝ] Row K) (c : ℝ)
     (hd : ∀ t : Fin K, d t ≠ 0 → t.val ∈ U.partners K) (hD : 0 < D₀) :

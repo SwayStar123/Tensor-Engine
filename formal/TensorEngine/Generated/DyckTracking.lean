@@ -250,8 +250,8 @@ def dyck_reuse_zero_witness_identity : Prop :=
       ∀ t, AllRoots.retainedLink AllRoots.cancelUsage hd_positive_profile 7 5 t = 0) ∧
     Filter.Tendsto (fun j => AllRoots.cancelUsage.edgeRatio 5 (wideProfile j)) Filter.atTop Filter.atTop
 
-/-- For moment-free polynomial-growth Borel gates, a causal projection and compatible shift tables, the Gaussian integral of the next input has all directional jets. A nonzero source response jet requires a read path. Each occurrence of a zero-valued label consumes one matching derivative.
-    Used by: No rule reads it: support of mixed derivatives under reuse. -/
+/-- A nonzero response jet needs a read path with one derivative per use of each zero-valued parameter.
+    Used by: No rule reads it: Gaussian-weighted input integral with compatible tables. -/
 def dyck_path_jets_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K L : ℕ}
     {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage (K+1))
@@ -264,7 +264,7 @@ def dyck_path_jets_identity : Prop :=
       PathJet.response α (PathJet.inputMean hd_usage B d hd_row_projection hd_hat_whitener c) p = 0 ∨
       ∃ ls, PathJet.Path hd_usage B d K ls ∧ ∀ i, p.2 i = 0 → ls.count i ≤ α.count i
 
-/-- A threshold reads a discarded copy. Two links carry one label, and no path uses it only once. At zero the first derivative of the Gaussian source response vanishes but the second is positive.
+/-- For a threshold on a copied row, the first label derivative at zero vanishes; the second is positive.
     Used by: No rule reads it: the number of occurrences matters. -/
 def dyck_path_jets_witness_identity : Prop :=
   FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsage 2) ∧

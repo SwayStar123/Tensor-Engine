@@ -21,7 +21,7 @@ LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "
                                "TensorEngine.DyckTracking", "TensorEngine.BorelFeedback.VarDim",
                                "TensorEngine.Programs.Measurable", "TensorEngine.VardimReal",
                                "TensorEngine.VardimReal.Forward", "TensorEngine.VardimRate")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("DyckTracking.PathJet.usage_refocus",)
 
 DYCK_PROJECTED_EXPONENTIAL = Claim(
     name="dyck_projected_exponential",
@@ -236,11 +236,8 @@ FreeReusable AllRoots.cancelUsage 7 ∧
 
 DYCK_PATH_JETS = Claim(
     name="dyck_path_jets",
-    used_by="No rule reads it: support of mixed derivatives under reuse",
-    statement=(
-        "For moment-free polynomial-growth Borel gates, a causal projection and compatible shift tables, "
-        "the Gaussian integral of the next input has all directional jets. A nonzero source response jet "
-        "requires a read path. Each occurrence of a zero-valued label consumes one matching derivative."),
+    used_by="No rule reads it: Gaussian-weighted input integral with compatible tables",
+    statement="A nonzero response jet needs a read path with one derivative per use of each zero-valued parameter.",
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K L : ℕ}
@@ -259,9 +256,7 @@ DYCK_PATH_JETS = Claim(
 DYCK_PATH_JETS_WITNESS = Claim(
     name="dyck_path_jets_witness",
     used_by="No rule reads it: the number of occurrences matters",
-    statement=(
-        "A threshold reads a discarded copy. Two links carry one label, and no path uses it only once. "
-        "At zero the first derivative of the Gaussian source response vanishes but the second is positive."),
+    statement="For a threshold on a copied row, the first label derivative at zero vanishes; the second is positive.",
     terms=(),
     lean_identity="""
 FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsage 2) ∧

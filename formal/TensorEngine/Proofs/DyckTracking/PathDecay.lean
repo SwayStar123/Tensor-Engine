@@ -83,10 +83,6 @@ def cutoff (K : ℕ) : ContDiffBump (0 : Row K) := ⟨1,2,one_pos,by norm_num⟩
 
 def trunc (q : Row K → ℝ) (c : ℝ) (x : Row K) := q x * cutoff K (c • x)
 
-lemma trunc_zero (q : Row K → ℝ) : trunc q 0 = q := by
-  funext x
-  simp [trunc, (cutoff K).one_of_mem_closedBall (mem_closedBall_self (cutoff K).rIn_pos.le)]
-
 lemma trunc_support {c : ℝ} (hne : c ≠ 0) : HasCompactSupport (trunc q c) :=
   ((cutoff K).hasCompactSupport.comp_smul hne).mul_left
 

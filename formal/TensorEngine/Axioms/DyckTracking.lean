@@ -29,5 +29,6 @@ namespace TensorEngine
 #print axioms dyck_reuse_zero_witness_identity_holds
 #print axioms dyck_path_jets_identity_holds
 #print axioms dyck_path_jets_witness_identity_holds
+#print axioms DyckTracking.PathJet.usage_refocus
 
 end TensorEngine

@@ -186,13 +186,13 @@ lemma regular_xg (R : Row K →L[ℝ] Row K) : Regular R (xg U K) := by
       (mem_range.mpr (Nat.lt_succ_of_le hj))
 
 omit h [Fintype C] [Nonempty C] in
-/-- The expected next input of the triangular shift recursion on the actual gates, with
-whitened hat density and dummy coordinates in the kernel of R. -/
+/-- Gaussian-weighted integral of the next input for the supplied shifts. The multiplier
+`c` need not normalize the weight; coordinates in the kernel of `R` are dummy slots. -/
 def inputMean (U : Usage C M 0) (B : Table L) (d : Row K) (R : Row K →L[ℝ] Row K)
     (A : Row K ≃L[ℝ] Row K) (c : ℝ) (p : Knobs L) : ℝ :=
   ∫ x, xg U K K (R (forward (drift U B d R (xg U K) p) x K)) * gaussian A c x
 
-/-- At any table, a nonzero mixed derivative of the translated population input requires
+/-- For a compatible table, a nonzero mixed derivative of the weighted input integral requires
 an original read path. Every zero label on the path consumes a matching derivative. -/
 theorem usage_path_jets (hc : Compatible U B d R (xg U K)) (A : Row K ≃L[ℝ] Row K) (c : ℝ) :
     HasJets (inputMean U B d R A c) ∧
