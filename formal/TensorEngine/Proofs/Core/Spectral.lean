@@ -257,10 +257,10 @@ theorem checkedReading_sound {c : Cert} {j : ℕ} {claims read : List String}
       · simp [hg, hd, hs] at h
         contradiction
 
-/-- The training premise cannot be supplied by another op or a decided line.
-    Both row replay and update attainment check this list. -/
+/-- Both row replay and update attainment charge the trained law at the
+    solve's scale, regardless of the row environment. -/
 theorem training_guard {c : Cert} {j : ℕ} {env : Env} {claims : List String}
-    (hs : env.ctx.assumptions.gradientScale = "training")
+    (hs : Protocol.str c.assume "gs" "training" ≠ "init")
     (hc : Claims.LINEAR_BACKWARD_RANDOM.name ∈ claims)
     (h : unstated c j (gradientRests c j .backward "backward" env claims) = none) :
     (Claims.LINEAR_BACKWARD_RANDOM.name, trainedPremise) ∈ gradientRests c j .backward "backward" env claims ∧
@@ -268,7 +268,7 @@ theorem training_guard {c : Cert} {j : ℕ} {env : Env} {claims : List String}
   have hm : (Claims.LINEAR_BACKWARD_RANDOM.name, trainedPremise) ∈
       gradientRests c j .backward "backward" env claims := by
     refine List.mem_append_right _ ?_
-    simp only [trainedRests, hs, show ("training" != "init") = true by decide, beq_self_eq_true,
+    simp only [trainedRests, bne_iff_ne.mpr hs, beq_self_eq_true,
       Bool.and_self, ite_true]
     exact List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨hc, by decide⟩, rfl⟩
   simp only [unstated, Option.map_eq_none_iff, List.find?_eq_none] at h

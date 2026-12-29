@@ -386,7 +386,7 @@ def gradientRests (c : Cert) (j : Nat) (pass : Pass) (direction : String) (env :
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
-  base ++ Spectral.trainedRests env.ctx.assumptions.gradientScale pass claims
+  base ++ Spectral.trainedRests (Protocol.str c.assume "gs" "training") pass claims
 
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them

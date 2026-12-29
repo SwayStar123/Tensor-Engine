@@ -1040,6 +1040,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
     all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
+  if (f.lookup "gs").isSome then throw "gs belongs to the solve, not an op"
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
   if let some key := ["sums", "odd", "carry", "blocks", "regroup", "joint", "addends"].find? (f.lookup · |>.isSome) then
     throw s!"a sent {key} field (the core decides it)"

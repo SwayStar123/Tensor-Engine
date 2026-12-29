@@ -175,6 +175,10 @@ def test_a_training_sweep_needs_the_trained_premise_on_the_unbanded_edge(change)
     assert stated in lines
     if change == "removed":
         lines.remove(stated)
+        assert any(l.startswith("assume ") and " gs=training " in l for l in lines)
+        conflict = [l + " gs=init" if " out=square " in l else l for l in lines]
+        with pytest.raises(core.CoreError, match="gs belongs to the solve"):
+            _check_edit(e, conflict)
     if change == "decided":
         lines.append(certificate.decided_line(trained, "plant", ("square",)))
     report = _check_edit(e, lines)
