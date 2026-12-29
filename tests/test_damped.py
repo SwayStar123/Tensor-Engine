@@ -499,14 +499,42 @@ STACK = dict(ratios=(2, 4, 8), base={"a": 32, "b": 32, "f": 32, "in": 32, "out":
              seq=1, seeds=8)
 
 
+@pytest.mark.torch_threads(1)
 def test_a_sizing_reading_the_steps_do_not_observe_leaves_the_row_one_sided_and_incomplete(monkeypatch):
-    """The control: where eps's sizing reading is not one the measured steps make, its damped row is a lower bound
-    reporting incomplete coverage, so an eps planted too small (its open side) fires nothing."""
-    assert not _gated(conformance(readout_into_stack(), ADAM, "depth", **STACK))[0]
-    _planted(monkeypatch, Elementwise, -Mono.of(depth=Fraction(1, 2)))
-    checks = conformance(readout_into_stack(), ADAM, "depth", **STACK)
-    assert all(c.bound is not None and c.bound.side == "lower" and c.incomplete for c in _damped(checks))
-    assert not _gated(checks)[0]
+    """Adam first adds eps to |g₁|: an unsettled init reading leaves the row undetermined (03248ddbd).
+    At step two the training reading settles but eps still has no sizing reading: a lower bound with incomplete
+    coverage, so planting eps too small fires nothing. The zero writer blocks mid.up at init; later its gradient
+    is only bounded above."""
+    from tensor_engine.bounds import bounds
+    from tensor_engine.onset import onset
+    from tensor_engine.solve import executed_eps_readings
+    d, clean, data, executed = validate.measure(readout_into_stack(), ADAM, "depth", **STACK)
+    starts = onset(d.graph).update
+    live = {name for name, step in starts.items() if step == 1}
+    (late,) = starts.keys() - live
+    assert live and starts[late] == 2 and bounds(d, d, "depth", None)["param", late].side == "upper"
+    assert executed_eps_readings(d, ADAM, list(clean), executed.row_keyed) is None
+    first = _damped(validate.compare(d.graph, d, "depth", STACK["ratios"], data, clean, executed=executed))
+    _, _, unread = validate.gradient_reading(d, "training", first_pass=True)
+    assert {c.name for c in first} == live
+    assert unread and all(c.undetermined == unread for c in first)
+    assert validate.gate(first, ALLOWANCE) == ([], [str(c) for c in first])
+
+    shift = Fraction(-1, 2)
+    _planted(monkeypatch, Elementwise, Mono.of(depth=shift))
+    checks = conformance(d.graph, ADAM, "depth", derivation=d, step=2, **STACK)
+    level = ERROR_RATE / n_tests(checks)
+    failed, unresolved = validate.gate(_damped(checks), ALLOWANCE, level)
+    rows = {c.name: c for c in _damped(checks)}
+    blocked = rows.pop(late)
+    assert blocked.undetermined and blocked.undetermined.startswith(validate.UPPER_ONLY_EPS)
+    assert not failed and str(blocked) in unresolved
+    assert rows.keys() == live
+    for name, row in rows.items():
+        assert row.engine == pytest.approx(engine_slope(clean[name].eps, "depth", STACK["ratios"]) + shift)
+        assert row.undetermined is None and row.bound and row.bound.side == "lower"
+        assert row.incomplete and row.ceiling is None
+    assert any(replace(row, bound=None).failure(ALLOWANCE, level) for row in rows.values())
 
 
 def test_a_training_scale_run_observes_only_the_steps_it_executes():
