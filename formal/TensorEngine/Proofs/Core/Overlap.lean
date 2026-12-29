@@ -704,13 +704,16 @@ theorem valueMap_sound {a : Analysis} {v : String} {m : MapAt}
   rename_i hn
   exact .inr ⟨hw', hv, by simpa using hn, hd⟩
 
-/-- The value tensor the peak check uses is declared with the value role. -/
-theorem valueInput_sound {d : Data} {ins : List String} {v : String} (h : d.valueInput ins = some v) :
-    (some Role.values, v) ∈ d.roles.zip ins := by
+theorem inputOf_sound {d : Data} {ins : List String} {role : Role} {v : String}
+    (h : d.inputOf ins role = some v) : (some role, v) ∈ d.roles.zip ins := by
   obtain ⟨⟨r, t⟩, hf, rfl⟩ := Option.map_eq_some_iff.mp h
-  have hr : r = some Role.values := by simpa using List.find?_some hf
+  have hr : r = some role := by simpa using List.find?_some hf
   subst r
   exact List.mem_of_find?_eq_some hf
+
+/-- The value tensor the peak check uses is declared with the value role. -/
+theorem valueInput_sound {d : Data} {ins : List String} {v : String} (h : d.valueInput ins = some v) :
+    (some Role.values, v) ∈ d.roles.zip ins := inputOf_sound h
 
 /-- The lower side's evidence, including the scale check it actually requests. -/
 theorem bothSides_sound {a : Analysis} {w : String} {l : Option Lead} (ha : a = analyse (ops.map (·.node)) cs)
@@ -768,7 +771,7 @@ theorem averageAt_sound {a : Analysis} {e : Bool} {l : Option Lead}
 theorem averages_sound {j : Nat} {e : Bool} (h : (averages ops cs).1[j]? = some (some e)) :
     let a := analyse (ops.map (·.node)) cs
     ∃ o l, ops[j]? = some o ∧ averageAt a ops cs (carried a ops cs) o = some (e,l) := by
-  simp only [averages, List.getElem?_map, Option.map_eq_some_iff] at h
+  simp only [averages, assessed, List.getElem?_map, Option.map_eq_some_iff] at h
   obtain ⟨_, ⟨o, ho, rfl⟩, ⟨e, l⟩, he, rfl⟩ := h
   exact ⟨o, l, ho, he⟩
 
@@ -778,7 +781,7 @@ theorem leads_sound {j : Nat} {e : Bool} {l : Option Lead} {a : Analysis}
     (h : averageAt a ops cs (carried a ops cs) o = some (e,l)) :
     (averages ops cs).1[j]? = some (some e) ∧ (averages ops cs).2[j]? = some l := by
   subst a
-  simp [averages, ho, h]
+  simp [averages, assessed, ho, h]
 
 /-- A contraction's operand is the first of a declared pairwise contraction, over the coordinates it sizes, none of which
     a map behind it keeps. -/

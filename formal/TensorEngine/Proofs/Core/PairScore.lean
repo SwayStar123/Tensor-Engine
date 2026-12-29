@@ -3,6 +3,7 @@
    No conditional law of a network is inferred from marginal exponents. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Proofs.Core.Product
+import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.AttnCond.Contract
 import TensorEngine.Proofs.AttnCond.Norm
@@ -15,18 +16,23 @@ open TensorEngine.Rules MeasureTheory
 /-- The extra seed must come from the valued column check, use a raw draw
     in storage orientation, and read graph-input ids. A lookup encoding by
     itself is not evidence that the consumer actually selects columns. -/
-theorem column_guard {c : Cert} {g : GOp} (h : (g.overlapOp c).data.column) :
+theorem column_guard {c : Cert} {g : GOp} (h : (g.overlapOp c (Overlap.members (c.ops.map (·.out)))).data.column) :
     g.overlap.column = true ∧ g.draw = true ∧ g.mapped = false ∧ g.param.isSome = true ∧
     g.factor.isSome = true ∧ Protocol.str g.fields "law" "-" = "gaussian" ∧
     g.tableLayout = true ∧
     (∀ k ∈ ["ball", "groups", "reused", "transpose", "execTranspose"], g.fields.lookup k = some "0") ∧
     ∃ t e, g.ins.head? = some t ∧ g.encs.head? = some e ∧ (∀ op ∈ c.ops, op.out ≠ t) ∧ e ∈ Lookup.encodings := by
+  have hi : (Overlap.members (c.ops.map (·.out))).query = produced c := by
+    funext x
+    apply Bool.eq_iff_iff.mpr
+    simp [Overlap.members_iff, produced]
+  rw [hi] at h
   simpa only [GOp.overlapOp, GOp.rawTable, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true,
     beq_iff_eq, Lookup.selects_iff, produced, List.any_eq_false, bne_iff_ne, and_assoc, beq_eq_false_iff_ne] using h
 
 /-- At a viewed table the raw order itself passed the injectivity guard.
     A map's nominal axes alone cannot witness this. -/
-theorem viewed_order {c : Cert} {g : GOp} (h : (g.overlapOp c).data.column)
+theorem viewed_order {c : Cert} {g : GOp} (h : (g.overlapOp c (Overlap.members (c.ops.map (·.out)))).data.column)
     (hv : g.fields.lookup "pview" = some "1") :
     ∃ order, g.order = some order ∧ ValueRows.orderOk g.overlap.tableRank order = true := by
   obtain ⟨_, _, _, _, _, _, hg, _⟩ := column_guard h

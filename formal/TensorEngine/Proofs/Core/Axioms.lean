@@ -64,6 +64,8 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms Overlap.inputOf_sound
+#print axioms ValueRows.covered_sound
 #print axioms ValueRows.view_sound
 #print axioms ValueRows.column_sound
 #print axioms ValueRows.order_injective

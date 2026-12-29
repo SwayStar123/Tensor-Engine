@@ -1016,11 +1016,19 @@ def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_pr
     assert unstated.rows[0] < stated.rows[0]
 
 
+@cache
+def _attention_case(own, planted):
+    """The same clean and over-claimed captures feed the control and refusal tests."""
+    emit = plants.over_claimed if planted else certificate.emit
+    graph = M.attention_block(own_values=True, seq=Mono()) if own else M.attention_block()
+    return emit(lambda: derive_for(graph, ADAM))[1]
+
+
 @needs_core
 def test_attends_forward_rows_rest_on_its_stated_value_independence():
     """`attend_mean_plus_noise`'s identity needs the values a common part plus pairwise-uncorrelated noise: attend
     states `value independence`, which credits its forward rows; unstated at attend, they are refused."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
+    e, = _attention_case(True, False)
     premise = assumptions.VALUE_INDEPENDENCE.name
     stated, = certificate.check([e], certificate.DECIDED)
     assert not any("attend_mean_plus_noise" in why for why in stated.rejected.values()), _rejections(stated)
@@ -1287,31 +1295,220 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
                for k, v in report.verdicts.items())
 
 
-def _heads_split() -> Graph:
-    """Attention whose q and k are split into heads (a reshape) and rotated (rope) before the scores."""
-    g = Graph(seq=Mono.of(seq=1))
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    q, k = (g.rope(g.reshape(g.linear(h, d, f"W_{c}"), (heads, head_dim), f"{c}_heads"), f"{c}_rope", over=head_dim)
-            for c in "qk")
-    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
-    o = g.reshape(g.attend(g.softmax(scores, "probs"), g.linear(h, (heads, head_dim), "W_v"), "attn"), (d,), "merge")
-    g.loss(g.linear(g.add(h, g.linear(o, d, "W_o"), "res"), vocab, "unembed"), CROSS_ENTROPY)
-    return g
-
-
 @cache
-def _heads_split_emitted() -> list:
-    return certificate.emit(lambda: derive_for(_heads_split(), ADAM))[1]
+def _heads_split_emitted(rotated=True):
+    """Split heads, optionally rotate q/k, regroup and share v. Withhold
+    the lookup declaration: only the actual column action can supply it."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("model", base_size=64, width=1)
+    nh, f = g.dim("heads", base_size=4, width=1), g.dim("feature", base_size=16)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    if rotated:
+        h = g.add(g.linear(h, d, "write"), h, "carry")
+    x = g.norm(h, "norm")
+    q, k = (g.reshape(g.linear(x, d, f"W_{c}"), (nh, f), f"{c}_heads") for c in "qk")
+    if rotated:
+        q, k = (g.rope(t, name, over=f) for t, name in [(q, "left"), (k, "right")])
+    flat = g.linear(x, g.dim("small", base_size=32, width=1), "W_v")
+    heads = g.reshape(flat, (g.dim("kv", base_size=2, width=1), f), "unflatten")
+    v = g.expand(heads, (nh, f), "replicate", new=())
+    scores = g.contract(q, k, over=f, name="scores")
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "avg"), (d,), "merge")
+    g.loss(g.linear(g.add(h, g.linear(o, d, "W_o"), "res"), vocab, "unembed"), CROSS_ENTROPY)
+    e, = certificate.emit(lambda: derive_for(g, ADAM), ADAM)[1]
+    lines = [line.replace(" ov=L ", " ov=_ ") if " out=embed " in line else line for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    return certificate.rebound(e, lines)
 
 
 @needs_core
 def test_split_rotated_scores_read_clt_by_slices():
     """`Slices`: W_q's row slices pass the head split (a regroup) and rope (pairs), so the scores' head_dim sum is
     a sum of orthogonal pairs, read CLT (the carries are the core's, `Core/SliceParity.lean`)."""
-    report = certificate.check(_heads_split_emitted())[0]
+    report, = certificate.check([_heads_split_emitted()])
     assert not any("contract reads init coherence" in v for v in report.rejected.values())
+
+
+@cache
+def _frozen_heads():
+    """Test the gradient at the same initialization without solving for updates.
+    Block parity does not settle the independent attained-change rows."""
+    e = _heads_split_emitted()
+    keep = {i: v for i, v in enumerate(e.variables) if v.kind in ("F", "sigma")}
+    slots = {i: k for k, i in enumerate(keep)}
+    values = next(line for line in e.text.splitlines() if line.startswith("point ")).split()[1:]
+    pins = {slots[i]: e.solution[i] for i, v in keep.items() if v.kind == "sigma"}
+    lines = []
+    for line in e.text.splitlines():
+        if line.startswith("op "):
+            lines.append(line.replace(" tr=1 ", " tr=0 "))
+        elif line.startswith(("axis ", "assume ", "xf ", "stated ", "decided ", "coef grad W_q ")):
+            lines.append(line)
+        elif line.startswith("call ") and line.split()[2] == "forward":
+            xs = line.split(" xs=")[1].split()[0]
+            if any(e.variables[int(i)].kind != "F" for i in re.findall(r"\$(\d+)", xs)):
+                continue
+            frozen = re.sub(r" (mu|grown)=\S+", r" \1=_", line)
+            lines.append(re.sub(r"\$(\d+)", lambda m: f"${slots[int(m[1])]}", frozen))
+    for k, v in enumerate(keep.values()):
+        lines.append(f"var {k} {v.kind} {v.owner}")
+        if k in pins:
+            lines.extend([f"given {k} {pins[k]}", f"pin {k}"])
+        else:
+            lines.extend([f"row 0 {k}:1", f"why bound {k}"])
+    lines.append("point " + " ".join(values[i] for i in keep))
+    steps = {("grad", "W_q"): e.steps["grad", "W_q"]}
+    return certificate.rebound(certificate.Emitted("", list(keep.values()), "", pins, steps), lines)
+
+
+def _head_gradient(e):
+    return certificate.check([e])[0].steps["grad", "W_q"]
+
+
+@needs_core
+@pytest.mark.parametrize("rotated", [False, True])
+def test_two_sided_forward_scales(rotated):
+    e = _frozen_heads() if rotated else _heads_split_emitted(False)
+    report, = certificate.check([e])
+    assert report.steps["grad", "W_q"] == "certified", report.steps
+    if rotated:
+        assert "contraction forward moments" in report.step_reads["grad", "W_q"][1]
+    with mock.patch.object(core, "available", lambda: False):
+        assert _head_gradient(e) == certificate.UNAVAILABLE
+
+
+@needs_core
+def test_product_law_after_a_shared_use_cannot_be_substituted_by_a_statement():
+    """Make the query path read the key draw too. The query draw still provides
+    pair flips. Even stating the product law cannot restore the extra witness."""
+    e = _frozen_heads()
+    lines = e.text.splitlines()
+    i = next(i for i, line in enumerate(lines) if " out=left " in line)
+    slot = e.variables.index(Var("sigma", "W_k"))
+    lines[i] = lines[i].replace("pname=_", "pname=W_k").replace("draw=0 unk=0", "draw=1 unk=1").replace(
+        "law=-", "law=gaussian")
+    lines = [line.replace(" p=0 ", f" p=1 sigma=${slot}:1 mu=_ grown=_ ") if line.startswith(f"call {i} forward ")
+             else line for line in lines]
+    assert "contraction forward product law, decided by the engine" in _head_gradient(certificate.rebound(e, lines))
+    premise = quote("contraction forward product law")
+    lines = [f"stated {premise} scores" if line.startswith(f"decided {premise} ") else line for line in lines]
+    assert "divisor rests on attained divisors at scores," in _head_gradient(certificate.rebound(e, lines))
+
+
+@needs_core
+def test_missing_post_transform_moments():
+    e = _frozen_heads()
+    lines = [line for line in e.text.splitlines() if line != "stated contraction%20forward%20moments scores"]
+    assert lines != e.text.splitlines()
+    assert "contraction forward moments, not stated" in _head_gradient(certificate.rebound(e, lines))
+
+
+@needs_core
+@pytest.mark.parametrize("out,old,new", [
+    ("replicate", "%20p%20", "%20k%20"),
+    ("unflatten", "%20p%20", "%20k%20"),
+    ("W_v", " ov=M:0:_ ", " ov=M:0:0 "),
+    ("embed", " mapped=0 ", " mapped=1 "),
+    ("embed", " mapped=0 ", " "),
+    ("embed", " ball=0 ", " ball=1 "),
+    ("embed", " pview=0 ", " pview=1 "),
+])
+def test_unwitnessed_average(out, old, new):
+    e = _heads_split_emitted(False)
+    lines = [line.replace(old, new, 1) if f" out={out} " in line else line for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    assert "divisor rests on attained divisors at avg," in _head_gradient(certificate.rebound(e, lines))
+
+
+@needs_core
+def test_omitted_feature_is_not_a_total_view():
+    """The copy before the radix omits the last source label, then it reappears
+    at the output. Position still matches but Term.Valued.pull can pad."""
+    e = _frozen_heads()
+    lines = [line.replace(quote("move 5 0 1 2 4 3"), quote("move 4 0 1 2 4"))
+             if " out=replicate " in line else line for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    assert "divisor rests on attained divisors at avg," in _head_gradient(certificate.rebound(e, lines))
+
+
+@needs_core
+@pytest.mark.parametrize("role", ["Q:1;K:0", "Q:0;K:0"])
+def test_moments_do_not_waive_the_joined_volume(role):
+    # The free heads axis grows. The contraction is over the fixed feature axis.
+    e = _frozen_heads()
+    lines = [line.replace(" ov=Q:1;K:1 ", f" ov={role} ") for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    result = _head_gradient(certificate.rebound(e, lines))
+    assert "divisor rests on attained divisors at scores," in result
+
+
+@needs_core
+@pytest.mark.parametrize("out", ["W_q", "W_v"])
+def test_an_undrawn_projection_fails_before_the_dot_or_average(out):
+    e = _frozen_heads()
+    lines = [line.replace(" draw=1 ", " draw=0 ") if f" out={out} " in line else line for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    assert "reads init coherence (Assumptions.init_coherent), decided by the engine" in _head_gradient(certificate.rebound(e, lines))
+
+
+@needs_core
+@pytest.mark.parametrize("old,new,success", [
+    ("2 0 1 leaf 0", "2 1 0 leaf 0", True),
+    ("mul 2 2 3", "mul 2 3 2", True),
+    ("mul 2 2 3", "div 2 2 3", False),
+    ("leaf 2 3 2", "leaf 2 2 3", False),
+])
+def test_one_hot_requires_a_column_in_storage_order(old, new, success):
+    """The input encoding and scalar-program fields alone cannot grant the lookup."""
+    e = _heads_split_emitted(False)
+    lines = e.text.splitlines()
+    i = next(i for i, line in enumerate(lines) if " out=embed " in line)
+    head, vt = lines[i].split(" vt=")
+    assert quote(old) in vt
+    lines[i] = head + " vt=" + vt.replace(quote(old), quote(new), 1)
+    result = _head_gradient(certificate.rebound(e, lines))
+    if success:
+        assert result == "certified"
+    else:
+        assert "divisor rests on attained divisors at avg," in result
+
+
+@needs_core
+@pytest.mark.parametrize("order,ok", [("1,0", True), ("0,1", True), ("0,0", False), ("0,2", False), ("0", False)])
+def test_column_storage_order(order, ok):
+    e = _heads_split_emitted(False)
+    lines = [re.sub(r" pview=0( rawOrder=\S+)? ", f" pview=1 rawOrder={order} ", line) if " out=embed " in line
+             else line for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    result = _head_gradient(certificate.rebound(e, lines))
+    if ok:
+        assert result == "certified"
+    else:
+        assert "divisor rests on attained divisors at avg," in result
+
+
+@needs_core
+@pytest.mark.parametrize("functional", [True, False])
+def test_traced_storage_order_is_the_executed_view_not_nominal_axes(functional):
+    from tests.test_embedding_max_norm import _trace
+    from tensor_engine.graph import StorageOrder
+
+    traced, model = _trace(functional)
+    op = next(op for op in traced.graph.ops if op.attrs.get("parameter_map") is not None)
+    view = op.attrs["parameter_map"]
+    weight = model.embed.weight
+    assert view.apply(weight).equal(weight.T)
+    assert certificate._storage_fields(op)["rawOrder"] == "1,0"
+    # Same nominal axes but an arbitrary action must not inherit the permutation.
+    op.attrs["parameter_map"] = replace(view, apply=lambda w: w.T[:1].expand_as(w.T))
+    assert certificate._storage_fields(op)["rawOrder"] == "-"
+
+    class Overridden(StorageOrder):
+        def __call__(self, value):
+            return value.T[:1].expand_as(value.T)
+
+    op.attrs["parameter_map"] = replace(view, apply=Overridden((1, 0)))
+    assert certificate._storage_fields(op)["rawOrder"] == "-"
 
 
 _NON_LAZY = "stated " + quote("non-lazy tensor at ", safe="")     # a stated non-lazy member's line
@@ -1409,7 +1606,7 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
     attained change planted: the engine drops it, softmax's change being unattained). Attention_block's count grows
     with its positions, its branches disagree, and the decided read is charged. Not `transformer()`: its attend has a
     core-decided overlap, so its arms differ."""
-    _, emitted = plants.over_claimed(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
+    emitted = _attention_case(True, True)
     reports = certificate.check(emitted)
     whys = [why for r in reports for why in [*r.verdicts.values(), *r.rejected.values()]]
     calls = _attend_calls(emitted[0].text)
@@ -1429,14 +1626,14 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
 
 
 @needs_core
-@pytest.mark.parametrize("graph", [lambda: M.attention_block(), lambda: M.attention_block(own_values=True, seq=Mono())])
-def test_the_planted_attention_over_claims_are_the_engines_no_more(graph):
+@pytest.mark.parametrize("own", [False, True])
+def test_the_planted_attention_over_claims_are_the_engines_no_more(own):
     """Clean case of `plants.over_claimed` on the attention graphs the tests above plant it on: the engine's own
     certificate reads no change role the core leaves unattained, the planted one does."""
-    def unattained(emit):
-        return {why for r in certificate.check(emit(lambda: derive_for(graph(), ADAM))[1])
+    def unattained(planted):
+        return {why for r in certificate.check(_attention_case(own, planted))
                 for why in r.rejected.values() if "not shown attained" in why}
-    assert not unattained(certificate.emit) and unattained(plants.over_claimed)
+    assert not unattained(False) and unattained(True)
 
 
 @needs_core
@@ -1489,8 +1686,8 @@ def _summed_attention(growing: bool = False, dense_values: bool = False, growing
 
 
 @cache
-def _summed():
-    return certificate.emit(lambda: derive_for(_summed_attention(), ADAM))[1][0]
+def _summed(residual=False):
+    return certificate.emit(lambda: derive_for(_summed_attention(residual=residual), ADAM))[1][0]
 
 
 @needs_core
@@ -1557,7 +1754,7 @@ def test_an_average_decided_from_both_sides_has_its_values_exact_scale(dense_val
     """`Cert.exactOf`: a lookup-built average (both sides) passes its values' exact scale on, so the norm of the
     residual sum it joins is shown non-lazy; one over a dense input (above only) has none. The norms' non-lazy
     members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    emitted = certificate.emit(lambda: derive_for(_summed_attention(dense_values=dense_values), ADAM))[1]
+    emitted = certificate.emit(lambda: derive_for(_summed_attention(dense_values=True), ADAM))[1] if dense_values else [_summed()]
     e = emitted[0]
     lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
@@ -1575,7 +1772,7 @@ def test_an_average_over_a_normed_sum_of_lookups_and_fresh_maps_has_its_values_e
     non-lazy. Not where that addend's carry is undeclared (no map: its cross terms with the lookups may not vanish), nor
     where x* puts both tables' init scales below the stream's (the lookups' share is not Theta(1)). The engine's
     stated non-lazy members are left out."""
-    e = certificate.emit(lambda: derive_for(_summed_attention(residual=True), ADAM))[1][0]
+    e = _summed(residual=True)
     lines = [line.replace(" ov=M:0:_ ", " ov=_ ") if fault == "undeclared" and " out=W_m " in line else line
              for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
     if fault == "untied":
@@ -1607,7 +1804,7 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
     noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments, its
     credit's lower condition, it bounds no demand; likewise with noncancellation unstated. Attend's attained change is
     planted (the engine drops it: softmax's change is unattained)."""
-    e = plants.over_claimed(lambda: derive_for(M.attention_block(), ADAM))[1][0]
+    e = _attention_case(False, True)[0]
     product = "contraction forward product law"
     noncancelling = assumptions.NONCANCELLING_CHANGE_TERMS.name
     drop = (assumptions.non_lazy_tensor("attn").name,

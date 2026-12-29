@@ -10,6 +10,17 @@ namespace TensorEngine.Core.ValueRows
 
 open Term Overlap
 
+theorem covered_sound {t : Valued} (h : covered t = true) : t.evaluable = true := by
+  simp only [covered, Valued.evaluable, Bool.and_eq_true, List.all_eq_true] at h ⊢
+  refine ⟨h.1, fun n hn => ⟨(h.2 n hn).1, fun m hm => ?_⟩⟩
+  have h1 := (h.2 n hn).2
+  have h2 := (h.2 m hm).2
+  cases h₁ : t.nd n <;> try rfl
+  cases h₂ : t.nd m <;> try rfl
+  simp only [h₁, h₂, beq_iff_eq] at h1 h2
+  have := Option.some.inj (h1.symm.trans h2)
+  simp [this]
+
 /-- Executed reshapes have equal concrete volumes. -/
 def Layout (t : Valued) (ext : Nat → Nat) : Prop :=
   ∀ n ls a axes outs, t.nd n = .move ls [(a, axes, .radix axes outs)] →
@@ -139,7 +150,7 @@ private theorem at_view {t : Valued} {ext : Nat → Nat} (ht : t.evaluable) (he 
 
 /-- Fix *one* input feature tuple before varying either position or the values
     in the environment. In particular copies need not be distinct. -/
-theorem view_sound {t : Valued} {ext : Nat → Nat} (ht : t.evaluable) (he : Layout t ext)
+theorem view_sound {t : Valued} {ext : Nat → Nat} (he : Layout t ext)
     {i : Nat} (h : view t i) (c : Coord) (hc : Inside ext (t.labelsOf t.term.root) c) :
     ∃ p a ls d, position t.term (t.labelsOf t.term.root) .position = some (p,i) ∧
       t.nd a = .input 0 ls ∧ position t.term ls .position = some (p,i) ∧
@@ -151,6 +162,8 @@ theorem view_sound {t : Valued} {ext : Nat → Nat} (ht : t.evaluable) (he : Lay
   | some z =>
     obtain ⟨p,j⟩ := z
     simp only [hpos, Option.any_some] at h
+    obtain ⟨h, ht⟩ := Bool.and_eq_true_iff.mp h
+    have ht := covered_sound ht
     obtain ⟨a, ls, d, ha⟩ := at_view ht he (t.evaluable_root ht) h c hc
     refine ⟨p, a, ls, d, ?_, ha⟩
     cases hsize : t.term.nodes.size with
@@ -188,7 +201,7 @@ private theorem table_sound {t : Valued} {b p x w : Nat} {ys : List Nat} (h : ta
 /-- A one-hot graph input contracts exactly one stored column, with the
     declared output features in order. Neither a permutation of the argument
     list nor moving the scalar factor to the other side changes it. -/
-theorem column_sound {t : Valued} (ht : t.evaluable) (h : column t) :
+theorem column_sound {t : Valued} (h : column t) :
     ∃ b p ys k x w f, t.labelsOf t.term.root = b :: p :: ys ∧
       (labelOf t.term b).sort = .batch ∧ (labelOf t.term p).sort = .position ∧
       feature t k = true ∧ k ∉ ys ∧ ys ≠ [] ∧ (∀ l ∈ ys, feature t l = true) ∧
@@ -201,6 +214,8 @@ theorem column_sound {t : Valued} (ht : t.evaluable) (h : column t) :
   split at h <;> try contradiction
   rename_i b p ys a a' hroot
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
+  obtain ⟨h, ht⟩ := h
+  have ht := covered_sound ht
   obtain ⟨⟨⟨⟨hb, hp⟩, hys⟩, hs⟩, h⟩ := h
   have hb' : (labelOf t.term b).sort = .batch := by cases he : (labelOf t.term b).sort <;> rw [he] at hb <;> first | rfl | contradiction
   have hp' : (labelOf t.term p).sort = .position := by cases he : (labelOf t.term p).sort <;> rw [he] at hp <;> first | rfl | contradiction

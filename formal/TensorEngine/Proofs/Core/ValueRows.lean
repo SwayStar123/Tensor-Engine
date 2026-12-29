@@ -183,7 +183,7 @@ theorem rows_sound (ops : List Op) (cs : List Carry) :
     from that very draw along the checked path on the average's key slot. -/
 theorem lead_sound {l : Lead} (h : lead (cache ops cs) (rows (cache ops cs) ops).query o = some l) :
     ∃ w v i q, o.data.sizes[0]? = some Exp.one ∧ o.data.rowAxis = some i ∧
-      o.node.ins[0]? = some w ∧ o.data.valueInput o.node.ins = some v ∧
+      (some Role.weights,w) ∈ o.data.roles.zip o.node.ins ∧ o.data.valueInput o.node.ins = some v ∧
       Independent.{u,v} (ops.map (·.node)) cs {o.node with ins := [w]} q ∧
       Path.{u,v} ops cs v (.value i q l) := by
   simp only [lead, bind, Option.bind_eq_some_iff, guard, pure] at h
@@ -195,14 +195,14 @@ theorem lead_sound {l : Lead} (h : lead (cache ops cs) (rows (cache ops cs) ops)
   clear hc
   rename_i hc
   simp only [Bool.and_eq_true, beq_iff_eq] at hc
-  exact ⟨_, _, _, _, hc.1.1, hc.1.2, hw, hv, fresh_independent (draws_sound (n := { o.node with ins := [w] }) hc.2), rows_sound _ _ _ _ hr⟩
+  exact ⟨_, _, _, _, hc.1.1, hc.1.2, inputOf_sound hw, hv, fresh_independent (draws_sound (n := { o.node with ins := [w] }) hc.2), rows_sound _ _ _ _ hr⟩
 
 /-- At every supplemented entry the evidence is for that op and that lead;
     no previous positive witness is changed. -/
 theorem supplement_at {av : List (Option Bool)} {leads : List (Option Lead)} {j : Nat}
     {d : Option Bool} {l : Option Lead} (ho : ops[j]? = some o) (ha : av[j]? = some d)
     (hl : leads[j]? = some l) :
-    (supplement ops cs av leads)[j]? =
+    (supplement ops (cache ops cs) av leads)[j]? =
       some (if d = some false then lead (cache ops cs) (rows (cache ops cs) ops).query o else l) := by
   unfold supplement
   split
