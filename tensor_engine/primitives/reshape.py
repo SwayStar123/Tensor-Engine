@@ -134,6 +134,13 @@ def _selection(op, *, executing=False):
     actions = len(physical) + int(bool(attrs.get("physical_identity")))
     if actions > 1 or actions and (explicit or "position_index" in attrs):
         raise ValueError(f"{op.output.name}: separate the cut and each physical coordinate change")
+    x, = op.inputs
+    layouts = (x.physical_layout, term.placement(x))
+    if "batch" in attrs.get("physical_shape", ()):
+        axis = attrs.get("source_batch_axis")
+        if type(axis) is not int or any(not -len(layout) <= axis < len(layout) or layout[axis] != "batch"
+                                        for layout in layouts if layout is not None):
+            raise UnlinkedAxes(f"{op.output.name}: the reshape must read its declared batch coordinate")
     if not explicit:
         return ({} if attrs.get("slice") else None), True
     raw = attrs.get("select", attrs.get("feature_select"))
@@ -147,15 +154,27 @@ def _selection(op, *, executing=False):
                 or not 0 <= cut[0] <= cut[1] <= 1):
             raise ValueError(f"{op.output.name}: invalid feature interval {k!r}: {cut!r}")
         selected[k] = tuple(map(Fraction, cut))
-    x, = op.inputs
-    if selected and any(layout is not None and tuple(layout[-len(x.dims):]) != x.dims
-                        for layout in (x.physical_layout, term.placement(x))):
-        raise UnlinkedAxes(f"{op.output.name}: the feature cut needs trailing feature axes in slot order")
+    if selected:
+        for t in (x, op.output):
+            if any(layout is not None and tuple(layout[-len(t.dims):]) != t.dims
+                   for layout in (t.physical_layout, term.placement(t))):
+                raise UnlinkedAxes(f"{op.output.name}: the feature cut needs trailing feature axes in slot order")
+        if "position_index" in attrs:
+            for rank in {len(layout) for layout in layouts if layout is not None} or {2 + len(x.dims)}:
+                _require_lead(op, rank)
     if executing and "feature_select" in attrs and not core.available():
         raise UnsupportedMeasurementError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot execute the cut")
     # Eligibility for stronger reads never changes the coordinate instruction.
     eligible = core.available() or ("select" in attrs and bool(attrs.get("slice")))
     return selected, eligible
+
+
+def _require_lead(op, rank):
+    """The executor applies a position pick after cropping the trailing features."""
+    axis, index = position_pick(op.attrs)
+    end = rank - len(op.inputs[0].dims)
+    if not -rank <= axis < rank or axis % rank >= end + int(index is None):
+        raise UnlinkedAxes(f"{op.output.name}: position selection must address a lead coordinate, not a feature")
 
 
 def _cuts(op, *, executing=False):
@@ -517,6 +536,8 @@ def _run(op, xs, ctx):
                 for k, n in enumerate(value.shape[lead:])]
         value = value[(*[slice(None)] * lead, *kept)]
     if "position_index" in op.attrs:
+        if select:
+            _require_lead(op, value.ndim)
         axis, index = position_pick(op.attrs)
         kept = [slice(None)] * value.ndim
         kept[axis] = index

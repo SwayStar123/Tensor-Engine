@@ -54,6 +54,9 @@ def _cut(physical):
     op = g.slice(g.input("x", d, encoding="dense"), (h,), "cut", select={0: (0, .5)}).producer
     if physical == "both":
         op.attrs["feature_select"] = op.attrs["select"]
+    elif physical in ("position", "lead"):
+        op.inputs[0].layout = ("batch", 2, d)
+        op.attrs["position_index"] = (-1 if physical == "position" else 1, [1, 0])
     elif physical == "spatial":
         op.inputs[0].layout = ("batch", d, 2, 4)
     elif physical == "invalid":
@@ -67,6 +70,17 @@ def _cut(physical):
         op.attrs["feature_select"] = op.attrs.pop("select")
         with mock.patch.object(core, "_LIB", None):
             return of(op).defn(op)
+    return of(op).defn(op)
+
+
+def _batch_axis(axis):
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    op = g.reshape(x, (d,), "view").producer
+    op.attrs.update(physical_shape=("batch", "infer", d), source_batch_axis=axis)
     return of(op).defn(op)
 
 
@@ -111,7 +125,10 @@ def _drop(count):
 PLANTS = {
     "tensor_engine.primitives.reshape:_view_value": Plant(lambda: _view(3), lambda: _view(4), raises=ValueError),
     "tensor_engine.defn.run:require_drops": Plant(lambda: _drop(2), lambda: _drop(1), raises=ValueError),
+    "tensor_engine.primitives.reshape:_require_lead": Plant(lambda: _cut("position"),
+                                                            lambda: _cut("lead"), raises=UnlinkedAxes),
     "tensor_engine.primitives.reshape:_selection": (
+        Plant(lambda: _batch_axis(1), lambda: _batch_axis(0), raises=UnlinkedAxes),
         Plant(lambda: _cut("recorded"), lambda: _cut(False), raises=ValueError),
         Plant(lambda: _cut("null"), lambda: _cut(False), raises=ValueError),
         Plant(lambda: _cut("invalid"), lambda: _cut(False), raises=ValueError),

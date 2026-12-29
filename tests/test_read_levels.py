@@ -1194,3 +1194,84 @@ def test_feature_and_spatial_axes_of_equal_extent_are_not_interchangeable():
                 rule.run(op, [data], None, ctx)
             with pytest.raises(UnlinkedAxes, match="trailing"):
                 rule.index_map(op)
+
+
+def test_a_feature_cut_requires_the_same_physical_binding_on_its_output():
+    from fractions import Fraction
+    from tensor_engine import Graph, primitives
+    from tensor_engine.errors import UnlinkedAxes
+
+    g = Graph()
+    d, h = g.dim("d", base_size=4), g.dim("h", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    y = g.slice(x, (h,), "cut", select={0: (0, Fraction(1, 2))})
+    op, data = y.producer, torch.arange(8.).reshape(1, 2, 4).requires_grad_()
+    rule = primitives.of(op)
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            y.layout = ("batch", 2, h)
+            out = rule.run(op, [data], None, ctx)
+            assert out[0, 0, 1] == data[0, 0, 1]
+            grad, = torch.autograd.grad(out[0, 0, 1], data)
+            assert grad.nonzero().tolist() == [[0, 0, 1]]
+            y.layout = ("batch", h, 2)
+            with pytest.raises(UnlinkedAxes, match="trailing"):
+                rule.run(op, [data], None, ctx)
+            with pytest.raises(UnlinkedAxes, match="trailing"):
+                rule.index_map(op)
+
+
+def test_a_position_selector_cannot_reindex_a_cropped_feature():
+    from fractions import Fraction
+    from tensor_engine import Graph, primitives
+    from tensor_engine.errors import UnlinkedAxes
+
+    g = Graph()
+    d, h, p = (g.dim(k, base_size=b) for k, b in (("d", 8), ("h", 4), ("p", 2)))
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 4, d)
+    half = {0: (0, Fraction(1, 2))}
+    y = g.slice(x, (h,), "cut", select=half)
+    z = g.slice(y, (p,), "again", select=half)
+    data = torch.arange(32.).reshape(1, 4, 8).requires_grad_()
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    reverse = [3, 2, 1, 0]
+    op = y.producer
+    op.attrs["position_index"] = (1, reverse)
+    a = primitives.of(op).run(op, [data], None, ctx)
+    out = primitives.of(z.producer).run(z.producer, [a], None, ctx)
+    torch.testing.assert_close(out, data[:, reverse, :2])
+    grad, = torch.autograd.grad(out[0, 0, 1], data)
+    assert grad.nonzero().tolist() == [[0, 3, 1]]
+    for axis in (2, -1):
+        op.attrs["position_index"] = (axis, reverse)
+        with pytest.raises(UnlinkedAxes, match="lead"):
+            primitives.of(op).run(op, [data], None, ctx)
+        with pytest.raises(UnlinkedAxes, match="lead"):
+            primitives.of(op).index_map(op)
+
+
+def test_a_retained_batch_digit_uses_the_real_batch_axis():
+    from tensor_engine import Graph, primitives
+    from tensor_engine.defn import run
+    from tensor_engine.errors import UnlinkedAxes
+
+    g = Graph()
+    f = g.dim("f", base_size=4)
+    x = g.input("x", f, encoding="dense")
+    x.layout = ("batch", 2, f)
+    op = g.reshape(x, (f,), "view").producer
+    rule = primitives.of(op)
+    data = torch.arange(24.).reshape(3, 2, 4)
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    op.attrs.update(physical_shape=("batch", "infer", f), source_batch_axis=-3)
+    assert index_maps._pull_seed(op, 0, True, False)
+    torch.testing.assert_close(rule.run(op, [data], None, ctx), data)
+    torch.testing.assert_close(run.interpret(rule.defn(op), op, [data], None, ctx), data)
+    op.attrs["source_batch_axis"] = 1
+    with pytest.raises(UnlinkedAxes, match="batch"):
+        index_maps._pull_seed(op, 0, True, False)
+    with pytest.raises(UnlinkedAxes, match="batch"):
+        rule.run(op, [data], None, ctx)
