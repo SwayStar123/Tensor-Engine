@@ -208,7 +208,7 @@ open VardimReal.Forward AllRoots
 
 variable {n : PosProfile C}
 
-private lemma price_path (hw : ∀ i, 0 ≤ w i)
+lemma price_path (hw : ∀ i, 0 ≤ w i)
     (ht : ∀ (l : Fin L) (j : Fin K), ∀ r ∈ U.partners j, B l j r ≠ 0 → w l ≤ U.refocusSum n j r)
     {k : ℕ} {ls} (hp : Path U B d k ls) :
     ∃ t : Fin K, d t ≠ 0 ∧ price w ls ≤ incoming U n k t := by

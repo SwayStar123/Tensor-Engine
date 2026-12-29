@@ -45,8 +45,13 @@ lemma gramAt_eq (hk : k < K) {t r : ℕ} (ht : t < k) (hr : r < k) :
   rw [← he, ← pop_law_of_frozen U.skeleton (moving U n) _ (fun j hj => clippedFrozen_before (hj.trans hk))]
   simp only [gramAt, popGram, inp_clippedFrozen_eq (ht.trans hk), inp_clippedFrozen_eq (hr.trans hk)]
 
-private lemma rigidity (hk : k < K) (m n : PosProfile C) :
-    lawAt U n k ≪ lawAt U m k ∧ basisAt U m k = basisAt U n k := by
+/-- The retained indices and exact regressions are invariant across profiles, even
+with arbitrary earlier zero pivots. -/
+lemma rigid_step (hk : k < K) (m n : PosProfile C) :
+    lawAt U n k ≪ lawAt U m k ∧
+    (∀ w, U.skeleton.keep (moving U m) k w = U.skeleton.keep (moving U n) k w) ∧
+    (pivot U m k = 0 ↔ pivot U n k = 0) ∧
+    (pivot U m k = 0 → U.skeleton.coef (moving U m) k = U.skeleton.coef (moving U n) k) := by
   let f := clippedFrozen U.skeleton (moving U m) K
   have hf (p : PosProfile C) (a : ℕ) (ha : a < K) : f a = frz U p a := by
     rw [show f a = frz U m a from clippedFrozen_before ha]
@@ -60,22 +65,36 @@ private lemma rigidity (hk : k < K) (m n : PosProfile C) :
     by_cases ha : a ≤ k
     · simp [inpAt, inp, ha, hf p a (ha.trans_lt hk)]
     · simp [inpAt, inp, ha]
-  obtain ⟨hl, hr, -⟩ := vardim_null_ratio_invariance (mat := U.skeleton.mat) (tr := U.skeleton.tr)
+  obtain ⟨hl, hr, hq, hc, -⟩ := vardim_null_ratio_invariance (mat := U.skeleton.mat) (tr := U.skeleton.tr)
     (σ := fun _ => 1) (τ := fun _ => 1) (γ := (moving U m).γ) (δ := (moving U n).γ)
     (measurable_clippedFrozen h.borel) (polynomial_clippedFrozen (h.growth m))
     (fun _ => one_ne_zero) (fun _ => one_ne_zero) k
-  constructor
-  · rw [he n, he m]
+  let ν p := limLaw U.skeleton.mat U.skeleton.tr (moving U p).σ f (moving U p).γ k
+  have hg (p) : popGram (moving U p).σ f (ν p) = gramAt U p k := by
+    funext a b
+    unfold ν
+    rw [← he p]
+    simp only [popGram, hi p]
+  have hh (p) (w) : retained U.skeleton.mat U.skeleton.tr (moving U p).σ f (ν p) w =
+      U.skeleton.keep (moving U p) k w := by
+    simp only [retained, hg]
+    rfl
+  have hb (p) : cStar U.skeleton.mat U.skeleton.tr (moving U p).σ f (ν p) = U.skeleton.coef (moving U p) k := by
+    rw [cStar, hh]
+    rw [hg]
+    rfl
+  have hv (p) : qStar U.skeleton.mat U.skeleton.tr (moving U p).σ f (ν p) = pivot U p k := by
+    unfold qStar
+    simp only [resStar, hi p, hh p, hb p]
+    unfold ν
+    rw [← he]
+    rfl
+  refine ⟨?_,fun w => (hh m w).symm.trans ((hr w).trans (hh n w)),?_,fun h0 => ?_⟩
+  · rw [he n,he m]
     exact hl.2
-  · have hh : retained U.skeleton.mat U.skeleton.tr (moving U m).σ f (lawAt U m k) (op k) =
-        retained U.skeleton.mat U.skeleton.tr (moving U n).σ f (lawAt U n k) (op k) := by
-      rw [he m, he n]
-      exact hr _
-    have hg (p : PosProfile C) : popGram (moving U p).σ f (lawAt U p k) = gramAt U p k := by
-      funext a b
-      simp only [popGram, hi p]
-    simp only [retained, hg m, hg n] at hh
-    exact hh
+  · rw [← hv m, ← hv n]
+    exact hq
+  · exact (hb m).symm.trans ((hc ((hv m).trans h0)).trans (hb n))
 
 /-- Fixed coordinates of a possibly discarded input on an opposite basis. -/
 private lemma reconstruction (hk : k < K) {r : ℕ} (hr : r ∈ U.partners k) :
@@ -87,7 +106,9 @@ private lemma reconstruction (hk : k < K) {r : ℕ} (hr : r ∈ U.partners k) :
   have hL := population_inp_memLp h.borel (h.growth m) hk
   by_cases hrS : r ∈ S
   · refine ⟨fun j => if j = r then 1 else 0, fun n i => ?_⟩
-    have hrn : r ∈ basisAt U n k := (rigidity h hk m n).2 ▸ hrS
+    have hrn : r ∈ basisAt U n k := by
+      rw [basisAt, ← (rigid_step h hk m n).2.1 (op k)]
+      exact hrS
     simp [mul_ite, hrn]
   have hz : cholRec cl (gramAt U m k) r r = 0 := by
     by_contra hn
@@ -99,7 +120,8 @@ private lemma reconstruction (hk : k < K) {r : ℕ} (hr : r ∈ U.partners k) :
     rw [hro] at this
     exact this
   refine ⟨c, fun n i => ?_⟩
-  obtain ⟨hac, hS⟩ := rigidity h hk m n
+  obtain ⟨hac, hs, -⟩ := rigid_step h hk m n
+  have hS : basisAt U m k = basisAt U n k := hs _
   have hf : frz U m = frz U n := funext fun a => funext fun u =>
     congrArg (gate U a u) (Subsingleton.elim _ _)
   have hn : ∀ᵐ u ∂lawAt U n k, inpAt U n k r u = ∑ j ∈ J, c j * inpAt U n k j u := by
@@ -204,6 +226,31 @@ lemma reduce_bound (hk : k < K) :
 
 end Rigidity
 
+/-- Reduce a region-wide family of pairwise solutions to the retained basis. -/
+lemma retained_region (h : FreeReusable U K) (R : ℝ)
+    (solutions : ∀ k < K, ∃ A : ℝ, 0 ≤ A ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ),
+      ∃ b, Normal U n K k b ∧ ∀ r ∈ U.partners k, |b r| ≤ A * U.refocusSum n k r) :
+    ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ), ∀ k < K,
+      Normal U n K k (retainedLink U n K k) ∧
+        ∀ t, |retainedLink U n K k t| ≤ B * ∑ r ∈ U.partners k, U.refocusSum n k r := by
+  have hp (k) (hk : k < K) : ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ),
+      Normal U n K k (retainedLink U n K k) ∧
+        ∀ t, |retainedLink U n K k t| ≤ B * ∑ r ∈ U.partners k, U.refocusSum n k r := by
+    obtain ⟨A,hA,ha⟩ := solutions k hk
+    obtain ⟨D,hd,he⟩ := reduce_bound h hk
+    refine ⟨D * A, mul_nonneg hd hA, fun n hn => ?_⟩
+    obtain ⟨b,hb,hbo⟩ := ha n hn
+    obtain ⟨heq,hle⟩ := he n b hb
+    refine ⟨heq,fun t => (hle t).trans ?_⟩
+    rw [mul_assoc,mul_sum (U.partners k) _ A]
+    exact mul_le_mul_of_nonneg_left (sum_le_sum hbo) hd
+  choose! B hb hB using hp
+  refine ⟨∑ k ∈ range K, B k, sum_nonneg fun k hk => hb k (mem_range.mp hk), fun n hn k hk =>
+    ⟨(hB k hk n hn).1, fun t => ?_⟩⟩
+  exact ((hB k hk n hn).2 t).trans (mul_le_mul_of_nonneg_right
+    (single_le_sum (f := B) (fun j hj => hb j (mem_range.mp hj)) (mem_range.mpr hk))
+    (sum_nonneg fun _ _ => refocus_nonneg U _ _ _))
+
 /-- Arbitrary zero pivots under reuse. Every retained Yang coefficient is controlled by the
 sum over all original roots, uniformly on the region. -/
 theorem reuse_zero_region (h : FreeReusable U K) (hl : ∀ j < K, PolyLip (gate₀ U j)) (R : ℝ) :
@@ -211,27 +258,16 @@ theorem reuse_zero_region (h : FreeReusable U K) (hl : ∀ j < K, PolyLip (gate�
       Normal U n K k (retainedLink U n K k) ∧
         ∀ t, |retainedLink U n K k t| ≤ B * ∑ r ∈ U.partners k, U.refocusSum n k r := by
   let Λ := 1 + ∑ j ∈ range K, ∑ t ∈ range j, Fintype.card (Refocusing U j t) * max R 0
-  have hp (k) (hk : k < K) : ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ),
-      Normal U n K k (retainedLink U n K k) ∧
-        ∀ t, |retainedLink U n K k t| ≤ B * ∑ r ∈ U.partners k, U.refocusSum n k r := by
-    obtain ⟨A, p, hA, ha⟩ := tree_bounds h hl k hk
-    obtain ⟨D, hd, he⟩ := reduce_bound h hk
-    have hΛ : 0 ≤ Λ := by
-      unfold Λ
-      positivity
-    refine ⟨D * (A * Λ ^ p), by positivity, fun n hn => ?_⟩
-    obtain ⟨b, hb, hbo⟩ := ha n
-    refine ⟨(he n b hb).1, fun t => ((he n b hb).2 t).trans ?_⟩
-    rw [mul_assoc, mul_sum (U.partners k) _ (A * _)]
-    refine mul_le_mul_of_nonneg_left (sum_le_sum fun r hr => (hbo r hr).trans ?_) hd
-    exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
-      (pow_le_pow_left₀ (zero_le_one.trans one_le_refocusMass)
-        (refocusMass_region (U := U) (K := K) (R := R) ⟨n,hn⟩ le_rfl) p) hA) (refocus_nonneg U n k r)
-  choose! B hb hB using hp
-  refine ⟨∑ k ∈ range K, B k, sum_nonneg fun k hk => hb k (mem_range.mp hk), fun n hn k hk =>
-    ⟨(hB k hk n hn).1, fun t => ?_⟩⟩
-  exact ((hB k hk n hn).2 t).trans (mul_le_mul_of_nonneg_right
-    (single_le_sum (f := B) (fun j hj => hb j (mem_range.mp hj)) (mem_range.mpr hk))
-    (sum_nonneg fun _ _ => refocus_nonneg U _ _ _))
+  refine retained_region h R fun k hk => ?_
+  obtain ⟨A, p, hA, ha⟩ := tree_bounds h hl k hk
+  have hΛ : 0 ≤ Λ := by
+    unfold Λ
+    positivity
+  refine ⟨A * Λ ^ p, by positivity, fun n hn => ?_⟩
+  obtain ⟨b, hb, hbo⟩ := ha n
+  refine ⟨b, hb, fun r hr => (hbo r hr).trans ?_⟩
+  exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
+    (pow_le_pow_left₀ (zero_le_one.trans one_le_refocusMass)
+      (refocusMass_region (U := U) (K := K) (R := R) ⟨n,hn⟩ le_rfl) p) hA) (refocus_nonneg U n k r)
 
 end TensorEngine.DyckTracking.AllRoots

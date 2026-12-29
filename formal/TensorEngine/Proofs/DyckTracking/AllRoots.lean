@@ -127,14 +127,14 @@ lemma Normal.row (hk : k < K) {b : ℕ → ℝ} (hb : Normal U n K k b)
     (continuous_finsetSum _ fun r hr => continuous_const.mul (hx _ (U.mem_partners.mp hr).1)))) ξ
 
 /-- Multiply a representation on the innovation space by each opposite Cholesky row. -/
-lemma normal_of_shift (hk : k < K) (a : Fin K → ℝ)
+lemma normal_of_shift (hk : k ≤ K) (a : Fin K → ℝ)
     (ha : ∀ j : Fin K, k ≤ j.val → a j = 0)
     (he : ∀ d : Row K, (∫ x, xAt U n K k x * (d ⬝ᵥ x) ∂stdPi K) =
       ∑ j : Fin K, a j * (hatMat U n K j ⬝ᵥ d)) :
     Normal U n K k (fun j => U.edgeRatio k n * eg a j) := by
   intro t ht
   have htk := U.mem_partners.mp ht
-  let i : Fin K := ⟨t, htk.1.trans hk⟩
+  let i : Fin K := ⟨t, htk.1.trans_le hk⟩
   let S := hatMat U n K * (hatMat U n K)ᵀ
   have hv : (∫ ξ, hatAt U n K t ξ * xAt U n K k ξ ∂stdPi K) =
       ∑ j : Fin K, a j * S j i := by
@@ -147,7 +147,7 @@ lemma normal_of_shift (hk : k < K) (a : Fin K → ℝ)
     rw [← Fin.sum_univ_eq_sum_range (fun j => eg a j * eg (fun l => S l i) j)]
     exact sum_congr rfl fun j _ => by rw [GenX.eg_fin _ j.isLt, GenX.eg_fin _ j.isLt]
   rw [he', ← sum_subset (s₁ := U.partners k) (s₂ := range K)
-    (fun _ hr => mem_range.mpr ((U.mem_partners.mp hr).1.trans hk)) (f := fun j => eg a j * eg (fun l => S l i) j)
+    (fun _ hr => mem_range.mpr ((U.mem_partners.mp hr).1.trans_le hk)) (f := fun j => eg a j * eg (fun l => S l i) j)
     (fun j hj hnj => by
       have hjK := mem_range.mp hj
       rw [GenX.eg_fin _ hjK, GenX.eg_fin _ hjK]
@@ -158,7 +158,7 @@ lemma normal_of_shift (hk : k < K) (a : Fin K → ℝ)
       · rw [ha _ (not_lt.mp hjk), zero_mul])]
   refine sum_congr rfl fun r hr => ?_
   have hro := U.mem_partners.mp hr
-  have hrK := hro.1.trans hk
+  have hrK := hro.1.trans_le hk
   rw [GenX.eg_fin (fun l => S l i) hrK]
   have hcov : S ⟨r, hrK⟩ i = ∫ ξ, xAt U n K r ξ * xAt U n K t ξ ∂stdPi K :=
     hatCov_eq h le_rfl (hro.2.trans htk.2.symm)
@@ -172,7 +172,7 @@ lemma solve (hk : k < K) (hm : Measurable (xAt U n K k)) (hg : PolyBounded (xAt 
     ∃ b, Normal U n K k b ∧ ∀ r ∈ U.partners k, |b r| ≤ A * ShiftBox.cost K p * U.refocusSum n k r := by
   obtain ⟨a, ha, he⟩ := ShiftBox.gaussian hm hg hA p (hatMat U n K)
     (fun t => incoming U n k t) (fun _ => incoming_nonneg _ _) hd
-  refine ⟨_, normal_of_shift h hk a (fun j hj => ?_) he, fun r hr => ?_⟩
+  refine ⟨_, normal_of_shift h hk.le a (fun j hj => ?_) he, fun r hr => ?_⟩
   · have := ha j
     rw [incoming_zero hj, mul_zero] at this
     exact abs_nonpos_iff.mp this

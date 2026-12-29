@@ -53,7 +53,7 @@ lemma represent (L : Fin K → Fin K → ℝ) (w y : Fin K → ℝ) (hw : ∀ i,
   obtain ⟨b, hb, rfl⟩ := hm
   exact ⟨b, fun j => abs_le.mpr ⟨hb.1 j, hb.2 j⟩, e b⟩
 
-private lemma exp_bound {F : (Fin K → ℝ) → ℝ} (hg : PolyBounded F) :
+lemma exp_bound {F : (Fin K → ℝ) → ℝ} (hg : PolyBounded F) :
     ∃ A, ∀ x, |F x| ≤ A * exp (∑ j, |x j|) := by
   obtain ⟨B, hB, p, hb⟩ := hg.exists_nonneg
   refine ⟨B * ((p.factorial : ℝ) * exp 1), fun x => ?_⟩
@@ -111,13 +111,8 @@ private lemma derivative_bound {F : (Fin K → ℝ) → ℝ} (hm : Measurable F)
   · rw [integral_const_mul, sub_zero, Real.norm_eq_abs, cost]
     ring
 
-/-- From a path bound on finite differences under shifts of the innovations to a simultaneous
-box bound on a solution, without choosing a basis of retained hats. -/
-theorem gaussian {F : (Fin K → ℝ) → ℝ} (hm : Measurable F) (hg : PolyBounded F)
-    {A : ℝ} (hA : 0 ≤ A) (p : ℕ) (L : Fin K → Fin K → ℝ) (w : Fin K → ℝ) (hw : ∀ j, 0 ≤ w j)
-    (h : ∀ x y, |F x - F y| ≤ A * (1 + ‖x‖ + ‖y‖) ^ p * ∑ j, w j * |L j ⬝ᵥ (x - y)|) :
-    ∃ b : Fin K → ℝ, (∀ j, |b j| ≤ A * cost K p * w j) ∧
-      ∀ d : Fin K → ℝ, (∫ x, F x * (d ⬝ᵥ x) ∂stdPi K) = ∑ j, b j * (L j ⬝ᵥ d) := by
+lemma moments {F : (Fin K → ℝ) → ℝ} (hm : Measurable F) (hg : PolyBounded F) :
+    ∃ y : Fin K → ℝ, ∀ d : Fin K → ℝ, y ⬝ᵥ d = ∫ x, F x * (d ⬝ᵥ x) ∂stdPi K := by
   let y : Fin K → ℝ := fun i => ∫ x, F x * x i ∂stdPi K
   have hy (d : Fin K → ℝ) : y ⬝ᵥ d = ∫ x, F x * (d ⬝ᵥ x) ∂stdPi K := by
     have hi (i : Fin K) : Integrable (fun x => F x * x i * d i) (stdPi K) := by
@@ -130,6 +125,16 @@ theorem gaussian {F : (Fin K → ℝ) → ℝ} (hm : Measurable F) (hg : PolyBou
       beta_reduce
       rw [mul_sum]
       exact sum_congr rfl fun i _ => by ring)
+  exact ⟨y,hy⟩
+
+/-- From a path bound on finite differences under shifts of the innovations to a simultaneous
+box bound on a solution, without choosing a basis of retained hats. -/
+theorem gaussian {F : (Fin K → ℝ) → ℝ} (hm : Measurable F) (hg : PolyBounded F)
+    {A : ℝ} (hA : 0 ≤ A) (p : ℕ) (L : Fin K → Fin K → ℝ) (w : Fin K → ℝ) (hw : ∀ j, 0 ≤ w j)
+    (h : ∀ x y, |F x - F y| ≤ A * (1 + ‖x‖ + ‖y‖) ^ p * ∑ j, w j * |L j ⬝ᵥ (x - y)|) :
+    ∃ b : Fin K → ℝ, (∀ j, |b j| ≤ A * cost K p * w j) ∧
+      ∀ d : Fin K → ℝ, (∫ x, F x * (d ⬝ᵥ x) ∂stdPi K) = ∑ j, b j * (L j ⬝ᵥ d) := by
+  obtain ⟨y,hy⟩ := moments hm hg
   have hc := cost_nonneg K p
   suffices hh : ∀ d : Fin K → ℝ, y ⬝ᵥ d ≤ ∑ j, A * cost K p * w j * |L j ⬝ᵥ d| by
     obtain ⟨b, hb, he⟩ := represent L _ y (fun i => mul_nonneg (by positivity) (hw i)) hh

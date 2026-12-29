@@ -5,12 +5,10 @@ from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
-    "TensorEngine.Proofs.DyckTracking.FeedbackWitness",
-    "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.LocalWitness",
-    "TensorEngine.Proofs.DyckTracking.MapCont",
     "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.PathWitness",
+    "TensorEngine.Proofs.DyckTracking.PopRegion",
     "TensorEngine.Proofs.DyckTracking.Reuse",
     "TensorEngine.Proofs.DyckTracking.ReuseWitness",
     "TensorEngine.Proofs.DyckTracking.RootWitness",
@@ -21,7 +19,14 @@ LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "
                                "TensorEngine.DyckTracking", "TensorEngine.BorelFeedback.VarDim",
                                "TensorEngine.Programs.Measurable", "TensorEngine.VardimReal",
                                "TensorEngine.VardimReal.Forward", "TensorEngine.VardimRate")
-EXTRA_THEOREMS: tuple[str, ...] = ("DyckTracking.PathJet.usage_refocus",)
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "DyckTracking.PathJet.usage_refocus",
+    "DyckTracking.AllRoots.borel_population",
+    "DyckTracking.AllRoots.reuse_borel_region",
+    "DyckTracking.AllRoots.reuse_borel_regression",
+    "DyckTracking.AllRoots.reuse_borel_floors",
+    "DyckTracking.AllRoots.borel_witness",
+)
 
 DYCK_PROJECTED_EXPONENTIAL = Claim(
     name="dyck_projected_exponential",
@@ -266,6 +271,37 @@ FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsag
   PathJet.HasJets PathJet.repeatMean ∧
   (¬ ∃ ls, PathJet.Path PathJet.repeatUsage PathJet.twice PathJet.both 6 ls ∧ ∀ i, ls.count i ≤ [0].count i) ∧
   PathJet.response [0] PathJet.repeatMean 0 = 0 ∧ 0 < PathJet.response [0,0] PathJet.repeatMean 0
+""",
+)
+
+DYCK_REUSE_BOREL = Claim(
+    name="dyck_reuse_borel",
+    used_by="No rule reads it: moment-free Convention II with reuse and zero pivots",
+    statement="With polynomial-growth Borel gates, retained Yang links obey the all-root bound on finite Dyck regions.",
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K : ℕ}
+  {hd_usage : Usage C M 0} (hd_moment_free_reuse : FreeReusable hd_usage K) (R : ℝ),
+    (∀ k (hd_program_index : k < K), AllRoots.Priced hd_usage (fun i : Region hd_usage K R => i.val) k) ∧
+    ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion hd_usage K (R : WithTop ℝ), ∀ k (hk : k < K),
+      AllRoots.Normal hd_usage n K k (AllRoots.retainedLink hd_usage n K k) ∧
+      (∀ᵐ ξ ∂stdPi K, rowAt hd_usage n K ξ ⟨k, hk⟩ = hatAt hd_usage n K k ξ +
+        ∑ r ∈ hd_usage.partners k, AllRoots.retainedLink hd_usage n K k r * xAt hd_usage n K r ξ) ∧
+      ∀ t, |AllRoots.retainedLink hd_usage n K k t| ≤ B * ∑ r ∈ hd_usage.partners k, hd_usage.refocusSum n k r
+""",
+)
+
+DYCK_REUSE_BOREL_WITNESS = Claim(
+    name="dyck_reuse_borel_witness",
+    used_by="No rule reads it: a discarded read transfers a threshold response to a retained root",
+    statement="At every balanced width a threshold on a copy gives a positive retained link despite its zero tree sum.",
+    terms=(),
+    lean_identity="""
+FreeReusable PathJet.repeatUsage 7 ∧ ¬ Continuous (gate₀ PathJet.repeatUsage 2) ∧
+  PathJet.repeatUsage.reads 2 = {1} ∧
+  ∀ w : ℕ, ∃ n : PosProfile Bool, (∀ c, n.val c = w + 1) ∧ n ∈ DyckRegion PathJet.repeatUsage 7 1 ∧
+    pivot PathJet.repeatUsage n 1 = 0 ∧ PathJet.repeatUsage.refocusSum n 2 0 = 0 ∧
+    0 < AllRoots.retainedLink PathJet.repeatUsage n 7 2 0
 """,
 )
 
@@ -571,6 +607,6 @@ CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CU
           DYCK_RATE_SUBPOLY, DYCK_FEEDBACK_RATE, DYCK_DICHOTOMY, VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS,
           DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_CONT_MAP_WITNESS, DYCK_LOCAL_JET_WITNESS,
           DYCK_REUSE_WITNESS, DYCK_REUSE_ZERO, DYCK_REUSE_ZERO_WITNESS,
-          DYCK_PATH_JETS, DYCK_PATH_JETS_WITNESS)
+          DYCK_PATH_JETS, DYCK_PATH_JETS_WITNESS, DYCK_REUSE_BOREL, DYCK_REUSE_BOREL_WITNESS)
 
 __all__ = claim_exports(globals())

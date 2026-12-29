@@ -1264,9 +1264,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_reuse_zero` (moment-free, Convention II): for pseudo-Lipschitz gates, arbitrary reuse and
       zero pivots, a solution on all earlier opposite uses is bounded pairwise by the original tree
       sums times a polynomial in one plus their total mass. On each finite Dyck region the retained
-      Yang coefficients are bounded by a constant times the sum over all roots. No scalar feedback
-      or regression-coefficient floors. General polynomial-growth Borel gates and empirical
-      concentration under these zero pivots are paper-only.
+      Yang coefficients are bounded by a constant times the sum over all roots.
       `dyck_reuse_zero_witness`: a read zero pivot with both retained members read; a later edge ratio
       diverges within the unit region.
       `dyck_path_jets`: for moment-free polynomial-growth Borel gates, the Gaussian next-input integral
@@ -1279,6 +1277,19 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       coordinate) and `|p.2 l| ≤ D₀ * U.refocusSum n j r` for every active pair (`B l j r ≠ 0`).
       The edge ratio times the absolute source derivative is bounded by the all-root tree sum
       times a constant depending on D₀ and the fixed data, not on the width profile.
+      `dyck_reuse_borel` (moment-free, Convention II): for polynomial-growth Borel gates respecting
+      the declared reads, with arbitrary reuse and zero pivots, on each finite Dyck region there are
+      pairwise tree bounds before reduction. The actual retained Yang coefficients satisfy the
+      normal equations, give the moving row almost surely and obey the all-root bound. A fixed
+      reconstruction from the pivot relations and weighted elimination give compatible tables
+      and both parameter bounds above. Constants may depend on the region radius.
+      `reuse_borel_floors` gives one floor for positive pivots and retained Gram blocks;
+      `reuse_borel_regression` bounds same-orientation regressions from above in absolute sum.
+      `dyck_reuse_borel_witness`: a threshold on a discarded copy gives a positive retained link
+      whose own tree sum vanishes at every balanced width. No scalar feedback or lower bound
+      on individual coefficients. Empirical concentration under these zero pivots is paper-only;
+      the first missing estimate is relative continuity of the response under simultaneous
+      perturbations of the compatible tables and Gaussian covariance.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.

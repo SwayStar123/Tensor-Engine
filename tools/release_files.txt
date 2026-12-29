@@ -1897,6 +1897,17 @@ formal/TensorEngine/Proofs/DyckTracking/PathShear.lean
 formal/TensorEngine/Proofs/DyckTracking/PathTail.lean
 formal/TensorEngine/Proofs/DyckTracking/PathWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Paths.lean
+formal/TensorEngine/Proofs/DyckTracking/PopDirections.lean
+formal/TensorEngine/Proofs/DyckTracking/PopEnvelope.lean
+formal/TensorEngine/Proofs/DyckTracking/PopFloor.lean
+formal/TensorEngine/Proofs/DyckTracking/PopFrame.lean
+formal/TensorEngine/Proofs/DyckTracking/PopGaussian.lean
+formal/TensorEngine/Proofs/DyckTracking/PopGrams.lean
+formal/TensorEngine/Proofs/DyckTracking/PopProjection.lean
+formal/TensorEngine/Proofs/DyckTracking/PopRegion.lean
+formal/TensorEngine/Proofs/DyckTracking/PopShear.lean
+formal/TensorEngine/Proofs/DyckTracking/PopSource.lean
+formal/TensorEngine/Proofs/DyckTracking/PopWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Population.lean
 formal/TensorEngine/Proofs/DyckTracking/Prime.lean
 formal/TensorEngine/Proofs/DyckTracking/Projected.lean
@@ -1927,6 +1938,7 @@ formal/TensorEngine/Proofs/DyckTracking/ThetaJet.lean
 formal/TensorEngine/Proofs/DyckTracking/Tracking.lean
 formal/TensorEngine/Proofs/DyckTracking/Uniform.lean
 formal/TensorEngine/Proofs/DyckTracking/Variance.lean
+formal/TensorEngine/Proofs/DyckTracking/WeightFrame.lean
 formal/TensorEngine/Proofs/DyckTracking/Witness.lean
 formal/TensorEngine/Proofs/Elementwise.lean
 formal/TensorEngine/Proofs/ElementwiseBasic.lean

@@ -29,6 +29,13 @@ namespace TensorEngine
 #print axioms dyck_reuse_zero_witness_identity_holds
 #print axioms dyck_path_jets_identity_holds
 #print axioms dyck_path_jets_witness_identity_holds
+#print axioms dyck_reuse_borel_identity_holds
+#print axioms dyck_reuse_borel_witness_identity_holds
 #print axioms DyckTracking.PathJet.usage_refocus
+#print axioms DyckTracking.AllRoots.borel_population
+#print axioms DyckTracking.AllRoots.reuse_borel_region
+#print axioms DyckTracking.AllRoots.reuse_borel_regression
+#print axioms DyckTracking.AllRoots.reuse_borel_floors
+#print axioms DyckTracking.AllRoots.borel_witness
 
 end TensorEngine

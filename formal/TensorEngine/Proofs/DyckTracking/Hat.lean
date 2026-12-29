@@ -73,7 +73,7 @@ lemma lawAt_eq_limLaw (k : ℕ) :
     lawAt U n k = limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (moving U n).γ k :=
   pop_law_of_frozen U.skeleton (moving U n) (frz U n) fun _ _ => rfl
 
-private lemma limLaw_clip (hk : k ≤ K) :
+lemma limLaw_clip (hk : k ≤ K) :
     limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k = lawAt U n k :=
   (pop_law_of_frozen U.skeleton (moving U n) (clip) fun _ hj => clippedFrozen_before (hj.trans_le hk)).symm
 
@@ -93,13 +93,13 @@ private lemma popGram_clip (hk : k < K) :
   funext a b
   simp only [popGram, inp_clip_stage hk]
 
-private lemma retained_clip (hk : k < K) (w : Fin (2 * M)) :
+lemma retained_clip (hk : k < K) (w : Fin (2 * M)) :
     retained U.skeleton.mat U.skeleton.tr (moving U n).σ (clip)
         (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k) w =
       retained U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (lawAt U n k) w := by
   simp only [retained, popGram_clip hk]
 
-private lemma cStar_clip (hk : k < K) :
+lemma cStar_clip (hk : k < K) :
     cStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip)
         (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k) =
       cStar U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (lawAt U n k) := by
@@ -122,7 +122,7 @@ lemma zRow_clip {m : ℕ} (hm : m ≤ K) :
     simp only [rowAt, zRow]
     rw [stepRow_clip (Nat.lt_of_succ_le hm), ih (Nat.le_of_succ_le hm)]
 
-private lemma cholStar_clip {m : ℕ} (hm : m ≤ K) {a : ℕ} (ha : a < m) (s : ℕ) :
+lemma cholStar_clip {m : ℕ} (hm : m ≤ K) {a : ℕ} (ha : a < m) (s : ℕ) :
     cholStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m a s = cholAt U n m a s := by
   refine cholRec_congr _ a (fun c d hc hd => ?_) s
   rw [limLaw_clip hm, ← lawAt_eq_limLaw]
@@ -146,7 +146,7 @@ section Reusable
 variable (h : FreeReusable U K)
 include h
 
-private lemma testClass : TestClass U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ
+lemma hatTestClass : TestClass U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ
     (fun _ => PolyBounded) :=
   polyClass (measurable_clippedFrozen h.borel) (polynomial_clippedFrozen (h.growth n))
 
@@ -186,7 +186,7 @@ private lemma measurable_xAt (hk : k ≤ K) {t : ℕ} (ht : t < K) : Measurable 
 
 private lemma integrable_hat_mul (hk : k < K) (j : Fin k) :
     Integrable (fun ξ => hatAt U n k j ξ * xAt U n k k ξ) (stdPi k) := by
-  have hT := testClass (n := n) h
+  have hT := hatTestClass (n := n) h
   have hmem := (memLp_l2Fun (hatL U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k j)).integrable_mul
     (memLp_l2Fun (xL U.skeleton.mat U.skeleton.tr (moving U n).σ (moving U n).γ (measurable_clippedFrozen h.borel) hT k k))
   refine Integrable.congr hmem (ae_of_all _ fun ξ => ?_)
@@ -237,7 +237,7 @@ include h
 lemma hatCov_eq (hk : k ≤ K) {i j : Fin k}
     (hij : cls U.skeleton.mat U.skeleton.tr i = cls U.skeleton.mat U.skeleton.tr j) :
     (hatMat U n k * (hatMat U n k)ᵀ) i j = ∫ ξ, xAt U n k i ξ * xAt U n k j ξ ∂stdPi k := by
-  have hT := testClass (n := n) h
+  have hT := hatTestClass (n := n) h
   have h1 := integral_zHat_mul (measurable_clippedFrozen h.borel) hT i j
   rw [if_pos hij] at h1
   rw [Matrix.mul_apply]
@@ -360,7 +360,7 @@ private lemma hatAt_restr (hkm : k ≤ m) (hmK : m ≤ K) {j : ℕ} (hj : j < k)
   rw [cholAt_eq_stage h hmK hjK (hj.le.trans hkm) s, cholAt_eq_stage h (hkm.trans hmK) hjK hj.le s,
     eg_restrRow hkm (hsj.trans_lt hj)]
 
-private lemma integral_xAt_mul (hkm : k ≤ m) (hk : k < K) {s t : ℕ} (hs : s ≤ k) (ht : t ≤ k) :
+lemma integral_xAt_mul (hkm : k ≤ m) (hk : k < K) {s t : ℕ} (hs : s ≤ k) (ht : t ≤ k) :
     ∫ ξ, xAt U n m s ξ * xAt U n m t ξ ∂stdPi m = ∫ ξ, xAt U n k s ξ * xAt U n k t ξ ∂stdPi k := by
   have e (ξ : Fin m → ℝ) : xAt U n m s ξ * xAt U n m t ξ =
       (fun ζ => xAt U n k s ζ * xAt U n k t ζ) (restrRow hkm ξ) := by
@@ -369,7 +369,7 @@ private lemma integral_xAt_mul (hkm : k ≤ m) (hk : k < K) {s t : ℕ} (hs : s 
   exact integral_restr_meas hkm
     ((measurable_xAt h hk.le (hs.trans_lt hk)).mul (measurable_xAt h hk.le (ht.trans_lt hk)))
 
-private lemma integral_hat_xAt (hkm : k ≤ m) (hmK : m ≤ K) (hk : k < K) {j : ℕ} (hj : j < k) {t : ℕ} (ht : t ≤ k) :
+lemma integral_hat_xAt (hkm : k ≤ m) (hmK : m ≤ K) (hk : k < K) {j : ℕ} (hj : j < k) {t : ℕ} (ht : t ≤ k) :
     ∫ ξ, hatAt U n m j ξ * xAt U n m t ξ ∂stdPi m = ∫ ξ, hatAt U n k j ξ * xAt U n k t ξ ∂stdPi k := by
   have e (ξ : Fin m → ℝ) : hatAt U n m j ξ * xAt U n m t ξ =
       (fun ζ => hatAt U n k j ζ * xAt U n k t ζ) (restrRow hkm ξ) := by
@@ -386,7 +386,7 @@ lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
         ∑ t, b t * ∫ ξ, xAt U n m t'.1 ξ * xAt U n m t.1 ξ ∂stdPi m =
           (moving U n).γ k * ∫ ξ, hatAt U n m t'.1 ξ * xAt U n m k ξ ∂stdPi m := by
   have hφm := measurable_clippedFrozen (p := moving U n) h.borel
-  have hT := testClass (n := n) h
+  have hT := hatTestClass (n := n) h
   have hkK : k < K := hkm.trans_le hmK
   obtain ⟨b, hb, hnorm⟩ := zRow_eq_zHat_add_normal hφm hT (fun _ _ => gamma_cls (n := n)) ⟨k, hkm⟩
   have hx (t : oppIdx U.skeleton.mat U.skeleton.tr k) := xRow_clip (U := U) (n := n) hmK (t.1.isLt.trans hkK)
@@ -540,7 +540,7 @@ lemma measurable_hatStep (k : ℕ) : Measurable (hatStep U n k) :=
 theorem hat_kernel {k : ℕ} (hk : k < K) :
     hatLaw U n (k + 1) = ((hatLaw U n k).prod (gaussianReal 0 1)).map (hatStep U n k) := by
   have hφm := measurable_clippedFrozen (p := moving U n) h.borel
-  have hT := testClass (n := n) h
+  have hT := hatTestClass (n := n) h
   have hk' : k + 1 ≤ K := hk
   have hpt (v : Fin k → ℝ) (z : ℝ) :
       hatMat U n (k + 1) *ᵥ Fin.snoc (α := fun _ => ℝ) v z = hatStep U n k (hatMat U n k *ᵥ v, z) := by

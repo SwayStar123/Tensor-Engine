@@ -20,7 +20,7 @@ variable {K L M : ℕ} {C ι : Type} {U : Usage C M 0} {B : Table L} {d : Row K}
 def polynomial (R : Row K →L[ℝ] Row K) (g : ℕ → Row K → ℝ) :=
   ∀ j ≤ K, PolyBounded fun z => g j (R z)
 
-private lemma ctl_gate (h1 : ∀ i, 1 ≤ ρ i) (hg : polynomial R g)
+lemma ctl_gate (h1 : ∀ i, 1 ≤ ρ i) (hg : polynomial R g)
     (hz : Ctl ρ fun i => ‖Z i‖) {j : ℕ} (hj : j ≤ K) : Ctl ρ fun i => g j (R (Z i)) := by
   obtain ⟨A,p,ha⟩ := hg j hj
   exact ((Ctl.const _ A).mul h1 (((Ctl.const _ 1).add h1 hz).pow h1 p)).mono
