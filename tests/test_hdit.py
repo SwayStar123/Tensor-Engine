@@ -1,13 +1,14 @@
 """HDiT: an exotic architecture through the frontend (width) and as a multi-stack depth graph."""
 from fractions import Fraction
 from functools import partial
+from unittest.mock import patch
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, rule_memo, solve
+from tensor_engine import ADAM, Envelope, Mono, derive, index_maps, parameterize, rule_memo, solve
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import Checked
+from tensor_engine.assumptions import BUILT_READ_COHERENCE, Checked
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
@@ -72,7 +73,7 @@ MAPPING = ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mappin
 def _check_gate_gradients(build, random):
     """The smallest gradient reading sizes eps. Keep the two endpoint gradients and the placed-only reading
     separate: the last norm gain's gate reads can be unplaced, so its full gradient is not an eps floor."""
-    _, d, _ = declared_stacks(build)
+    traced, d, _ = declared_stacks(build)
     with rule_memo.scope():
         at_init = solve._at_other_scale(d)
 
@@ -82,8 +83,9 @@ def _check_gate_gradients(build, random):
         assert (start.unproven, start.proven_grad) == (placed is not None, placed), name
         assert step.eps_gradient == (initial if placed is None else placed), name
 
-    # Each stack contributes its 1/L branch scale upstream of mapping_out. Before alignment through the
-    # outer stream the position sum costs a further sqrt(L_outer); random patch_out also loses sqrt(n) at fac.
+    # P155's width sum is unchanged. For uncertain positions _backward_sweep takes the smaller of the direct
+    # signal and the branch-only signal: sqrt(L_outer) copies times 1/L_outer at init, L_outer in training.
+    # Upstream of the shared conditioning read the branch-only signal also loses the block sum.
     mapping = n(-1) + mono_max(INV_DEPTH)
     for name in MAPPING:
         check(name, mapping, mapping + OUTER_CLT)
@@ -92,6 +94,28 @@ def _check_gate_gradients(build, random):
     gate = n(-1) + OUTER_CLT
     check("mapping_out.weight", n(-1), gate if random else n(-1),
           gate + mono_max([inv / 2 for inv in INV_DEPTH]) if random else gate)
+    if not random:
+        assert BUILT_READ_COHERENCE in d.stated
+        assert not dict(d.assumptions.broadcast_means)["lerp"].training_only
+
+    # Restore P155's all-read premise only as a control. Same trace, same gates and coherence policy.
+    reads = solve.position_reads
+
+    def all_read(graph):
+        return tuple({k: v if v.exact else index_maps.ALL for k, v in table.items()} for table in reads(graph))
+
+    with patch.object(solve, "position_reads", all_read):
+        full = derive(traced.graph, optimizer=ADAM)
+        with rule_memo.scope():
+            initial = solve._at_other_scale(full)
+    for name in (*MAPPING, "mapping_out.weight", "split.fac"):
+        step = full.params[name]
+        assert step.grad == (Mono() if name == "split.fac" else n(-1)), name
+        assert step.eps_gradient == initial.params[name].grad, name
+        if random:
+            assert step.eps_gradient != step.grad and step.eps_gradient.le(step.grad), name
+        else:
+            assert step.eps_gradient == step.grad, name
 
 
 def test_hdit_zero_gated_eps_tracks_the_smallest_gradient():

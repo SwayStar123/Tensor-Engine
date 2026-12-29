@@ -591,6 +591,7 @@ class Derivation(DesiderataReport):
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
     open_rays: frozenset[str] = frozenset()  # failed witness searches where the order meets the upper bounds
+    axis_reports: frozenset[str] = frozenset()  # diagnostics to retain if the whole joint vector is rejected
     desiderata_built: tuple[Desideratum, ...] = field(default=(), repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
@@ -801,9 +802,7 @@ class Derivation(DesiderataReport):
         if self.own[name] is not None:
             pairs.append((self.own[name], budget))
         if attained:
-            pairs.append((self.attained_delta.get(name), ONE))
-            if self.own[name] is not None:
-                pairs.append((self.attained_own.get(name), budget))
+            pairs.extend(self._change_witnesses(name, budget))
         if reported and name in self.exempt:
             pairs = pairs[:1]
         natural = self.forward[name]
@@ -812,6 +811,11 @@ class Derivation(DesiderataReport):
                                   else (change + gain).at(weights) < min(natural.at(weights), Fraction(0))):
                 return (change,)
         return ()
+
+    def _change_witnesses(self, name, budget):
+        yield self.attained_delta.get(name), ONE
+        if self.own[name] is not None:
+            yield self.attained_own.get(name), budget
 
     def _learning(self) -> list[Tensor]:
         """The tensors the non-lazy desideratum reads: every computed one outside the streams (`_in_stream`)."""
@@ -822,11 +826,11 @@ class Derivation(DesiderataReport):
         return _own_budget(self.graph.tensors[name].producer, stream_maps(self.graph))
 
     def uncancelled_non_lazy(self) -> list[str]:
-        """The tensors of `_unattained_non_lazy` whose attained change meets their non-lazy comparison: non-lazy
-        assuming the unattained part does not cancel them (`attained_change_uncancelled`), unless it is shown smaller
-        (`unattained_below`)."""
-        return [name for name in self._unattained_non_lazy()
-                if not self._lazy_change(name, attained=True) and not unattained_below(self, name)]
+        """Each comparison reaching its target through a witness needs noncancellation even if the other
+        comparison is still open. No premise where the rest is strictly smaller."""
+        return [name for name in self._unattained_non_lazy() if not unattained_below(self, name)
+                and any(change is not None and self.forward[name].min(ONE).le(change + gain)
+                        for change, gain in self._change_witnesses(name, self._own_budget(name)))]
 
     def _unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
@@ -5964,7 +5968,10 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
                                                   "per-axis product is provably no larger than the returned rule on "
                                                   "the whole cone") for label, verdict in d.coupled.items()]
         d.coupled = {}
-        d.ray_binding = []      # the joint solutions are discarded
+        d.ray_binding = []      # the joint solutions are discarded, including their diagnostics
+        d.open_rays &= d.axis_reports
+        d.desiderata_conflicts = {k: v for k, v in d.desiderata_conflicts.items() if k in d.axis_reports}
+        d.coupled_unmet = {k: v for k, v in d.coupled_unmet.items() if k in d.axis_reports}
         return
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
                  "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
@@ -6990,6 +6997,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         solution = request[6]
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()}, weights)
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
+    derivation.axis_reports = frozenset(ray_label({axis: Fraction(1)}) for axis in axes)
     envelopes, sampled, unchecked, floated, face_readings = _couplings(
         graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,

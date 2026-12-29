@@ -561,6 +561,33 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)].reason
 
 
+def test_joint_witness_shortages_do_not_survive_rejection_of_the_whole_vector(monkeypatch):
+    from tensor_engine.errors import ScaleTooComplex
+    g = Graph(positions=Mono.of(positions=1))
+    n = g.dim("n", width=1)
+    x = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "relu")
+    y = g.act(g.linear(x, n, "W_h"), "silu", "smooth")
+    g.loss(g.linear(g.act(y, "tanh", "read"), g.dim("out"), "out"), CROSS_ENTROPY)
+
+    def derive():
+        return derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)), init={"W_h": Mono.of(width=-1)})
+
+    coupled = derive()
+    assert coupled.coupled and coupled.open_rays == {"width=1", "positions=1, width=1"}
+    evaluate = solve._evaluated
+
+    def capped(graph, scales, *args, **kwargs):
+        if any(isinstance(s.mu, Envelope) for s in scales.values()):
+            raise ScaleTooComplex("probe limit")
+        return evaluate(graph, scales, *args, **kwargs)
+
+    monkeypatch.setattr(solve, "_evaluated", capped)
+    kept = derive()
+    assert not kept.coupled and kept.open_rays == {"width=1"}
+    assert kept.trained("smooth").at({"positions": 1, "width": 1}) == F(-1, 2)
+    assert any(r.op == "read" for r in kept.degenerate())
+
+
 @pytest.mark.parametrize("outcome", [None, "failed exact check", solve.DesiderataConflict("conflict", None)])
 def test_a_floated_trials_diagnostics_are_discarded_with_its_component(monkeypatch, outcome):
     """On the diagonal the floated init is -1 and misses the witness. Without an atlas this trial is

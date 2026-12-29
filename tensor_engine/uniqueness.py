@@ -621,8 +621,18 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
         moved, _, _ = evaluate({**call.solution, **point})
     except (solve.DerivationError, KeyError):
         return None
-    worse = {family: set(bad) - set(base.unmet().get(family, {})) for family, bad in moved.unmet().items()}
-    return not moved.issues and not any(worse.values())
+
+    def shortages(d):
+        # The certificate's space still requires witness rows. An open comparison is not an exact witness.
+        missing = {(family, key) for family, bad in d.unmet().items() for key in bad}
+        if "nondegenerate" in d.assumptions.desiderata:
+            missing.update(r for r, verdict in d.regimes().items() if r.enforced and verdict is not None)
+        if "non_lazy" in d.assumptions.desiderata:
+            missing.update(t.name for t in d._learning() if d._lazy_change(
+                t.name, attained=t.name in d.attained_compared, reported=True))
+        return missing
+
+    return not moved.issues and shortages(moved) <= shortages(base)
 
 
 def _forward_term_problem(op, before, after, before_output, after_output) -> str | None:

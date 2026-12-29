@@ -439,6 +439,19 @@ def _pinned_dropout_tradeoffs():
     return tuple(d.undetermined())
 
 
+def test_a_new_witness_shortage_is_not_an_exact_alternative():
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in")), g.dim("n", width=1), "map")
+    t = g.scale(g.act(x, "silu", "smooth"), Mono(), "scaled")
+    g.loss(g.linear(g.act(t, "tanh", "read"), g.dim("out"), "out"))
+    d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)))
+    call = d.uniqueness().solves[0].call
+    sigma = Var("sigma", "map")
+    assert call.solution[sigma] == 0 and uq.exact_at(d, call, {})
+    # The update upper bound stays unit, but the only witness, the init, no longer reaches tanh.
+    assert uq.exact_at(d, call, {sigma: F(-1)}) is False
+
+
 def test_every_witness_is_exact():
     """The pure-order transformers' choices and the pinned SP dropout MLP's choice have exact witnesses."""
     found = []

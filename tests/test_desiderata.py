@@ -542,6 +542,8 @@ def test_a_block_budget_does_not_witness_the_whole_change():
         assert d.attained_delta[name] == d.attained_own[name] == -d._own_budget(name) == Mono.of(depth=-1)
         assert not d._lazy_change(name) and d._lazy_change(name, attained=True) == (Mono.of(depth=-1),)
         assert any(p.name == solve.non_lazy_tensor(name).name and "unwitnessed" in p.line for p in d.stated)
+        assert name in d.uncancelled_non_lazy()
+        assert any(p.name == UNCANCELLED and name in p.at for p in d.param_stated[name])
 
 
 def test_a_gain_is_projected_with_the_read_on_a_joint_ray():
