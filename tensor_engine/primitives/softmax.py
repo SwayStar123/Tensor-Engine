@@ -715,8 +715,7 @@ class ScoreClasses:
 
 def centred_share(visible: np.ndarray, cov: np.ndarray) -> np.ndarray:
     """Per query row, tr(Pi K_A Pi) / ((n_A - 1) mean diag K_A) over the row's visible positions A (Pi: their centring):
-    the energy share not common to all of them (1 - rho for equicorrelated K, exactly; others approximately, findings
-    2026-10-31); 1 where that is 0 / 0."""
+    the energy share not common to all of them (1 - rho for equicorrelated K, exactly; others approximately, as measured); 1 where that is 0 / 0."""
     v = visible.astype(float)
     n, trace = v.sum(axis=1), v @ np.diag(cov)
     denominator = (n - 1) * trace

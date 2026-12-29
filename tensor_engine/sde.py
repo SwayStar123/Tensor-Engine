@@ -188,8 +188,8 @@ ISO_HORIZON = Stated(
     "relaxation clocks and decay fixed in normalised time, on the family where A, read at the parameter's own batch "
     "and tokens, scales as the step's noise times (B/D)^1/2 (off it no lr keeps both Theta(1): refused); Delta "
     "(`TrainingScale.displacement`, Theta(1) unless stated) scales lr by Delta; a state faster than the run also "
-    "needs its coefficients and corrector drift convergent across scales. Proved per class only (findings "
-    "2026-11-10). The constant decay horizon is a trajectory-matching choice, not by itself a claim of final-loss "
+    "needs its coefficients and corrector drift convergent across scales. Proved per class only. The "
+    "constant decay horizon is a trajectory-matching choice, not by itself a claim of final-loss "
     "optimality.",
 )
 UNREAD_DURATION_EXPONENT = (

@@ -10,8 +10,7 @@ sensitivities. Registered with `calculus`.
 
 A parameter whose uses read it differently or in slices (a tied lookup and head, a packed bias) takes the step, and
 the rules, of the use whose norm bounds the others' up to Θ(1) along the scaling axes (`ParamNorm.uses`), rescaled into
-every use's ball (the guarantee: `max_norm`). The uses' derived multipliers are not in their norms (findings
-2026-10-30).
+every use's ball (the guarantee: `max_norm`). The uses' derived multipliers are not in their norms.
 """
 from __future__ import annotations
 
