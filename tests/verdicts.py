@@ -23,7 +23,7 @@ import pytest
 
 from tests import schedule
 from tests.child_process import cores
-from tests.lean_runner import LEAN_SKIP_REASON
+from tests.lean_runner import LEAN_SKIP_REASON, serialise_lean
 from tests.schedule import END_GIB, PEAK_GIB, START_GIB, file_of, unit_of
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,8 +41,8 @@ def addoption(parser):
                           "file_memory.json rows of its settled units")
     parser.addoption("--record-only", choices=("times", "memory"), help="with --record-times, only this table")
     parser.addoption("--nodes-from", metavar="PATH",
-                     help="run only the collected tests whose node ids PATH lists (one per line; absent ones are "
-                          "not an error)")
+                     help="run only the collected tests whose node ids (or files) PATH lists, one per line (absent "
+                          "ones are not an error)")
 
 
 def identity(config) -> dict:
@@ -78,6 +78,7 @@ def lines(path: Path) -> list[dict]:
 
 def configure(config):
     """Check the options, refuse a mismatched resume, register the controller's `Verdicts`."""
+    serialise_lean(config)
     worker = hasattr(config, "workerinput")
     here = config.invocation_params.dir
     path = config.getoption("verdicts")
@@ -124,7 +125,8 @@ def deselect(config, items):
         done = config.pluginmanager.get_plugin("verdicts finished").done
     listed = config.getoption("nodes_from")
     nodes = set((config.invocation_params.dir / listed).read_text(encoding="utf-8").split("\n")) if listed else None
-    dropped = [item for item in items if unit_of(item.nodeid) in done or nodes is not None and item.nodeid not in nodes]
+    dropped = [item for item in items if unit_of(item.nodeid) in done or
+               nodes is not None and not nodes & {item.nodeid, file_of(item.nodeid)}]
     if dropped:
         gone = set(map(id, dropped))
         items[:] = [item for item in items if id(item) not in gone]

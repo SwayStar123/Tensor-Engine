@@ -35,6 +35,37 @@ LAKE = shutil.which("lake")
 BUILD_LOCK = FORMAL / ".lake" / "build.lock"     # held by every build of this checkout (`lake`)
 LEAN_SKIP_REASON = "Lean toolchain (lake) not installed"
 requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
+LOCK_ENV = "TE_LEAN_LOCK"
+
+
+def needs_lean(item) -> bool:
+    return any(mark.kwargs.get("reason") == LEAN_SKIP_REASON for mark in item.iter_markers("skipif"))
+
+
+class OneAtATime:
+    """Each Lean item holds ``path``'s OS lock while it runs (its fixtures' builds included), in every process given the
+    same path: whole-library checks of several trees at once thrash the page cache on `.olean`s. Held per item, never
+    across a worker's wait for its next one; the item's own subprocesses do not inherit it (they would wait on it)."""
+
+    def __init__(self, path: str):
+        self.lock = filelock.FileLock(path)
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_runtest_protocol(self, item, nextitem):
+        if not needs_lean(item):
+            return (yield)
+        with self.lock:
+            path = os.environ.pop(LOCK_ENV)
+            try:
+                return (yield)
+            finally:
+                os.environ[LOCK_ENV] = path
+
+
+def serialise_lean(config) -> None:
+    """`OneAtATime` where ``TE_LEAN_LOCK`` names a lock file (`tools/train.py`'s reruns across trees)."""
+    if path := os.environ.get(LOCK_ENV):
+        config.pluginmanager.register(OneAtATime(path), "lean one at a time")
 
 
 def lean_required() -> bool:

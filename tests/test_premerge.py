@@ -171,16 +171,41 @@ def test_an_unmappable_change_runs_the_whole_suite(repo, name, reason):
 
 
 def test_a_stale_or_missing_map_runs_the_whole_suite(repo, tmp_path_factory, monkeypatch):
+    """No map within `MAX_CHURN` commits: the whole suite. The post-merge run maps (`due`) once master is `REFRESH`
+    commits past its map or the map selects the whole suite."""
     maps = tmp_path_factory.mktemp("maps")
     monkeypatch.setattr(premerge, "MAPS", maps)
     monkeypatch.setattr(premerge, "MAX_CHURN", 1)
+    monkeypatch.setattr(premerge, "REFRESH", 2)
     data = mapped(repo)
     (maps / f"{data['sha']}.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
-    assert premerge.latest(repo, change(repo, "docs/notes.md", "1\n"))[0] == data
+    assert premerge.due(repo, data["sha"]) is None
+    head = change(repo, "tests/conftest.py", "X = 1\n")
+    assert "decides how every test runs" in premerge.due(repo, head)
+    monkeypatch.setattr(premerge, "REFRESH", 1)
+    assert premerge.due(repo, head) == "no coverage map within 1 commits"
+    assert premerge.latest(repo, head)[0] == data
     head = change(repo, "docs/notes.md", "2\n")
     found, why = premerge.latest(repo, head)
     assert found is None and "no coverage map within 1 commits" in why
     assert premerge.select(repo, found, head, why).full == why
+
+
+def test_map_mode_writes_no_record_of_a_unit_cut_short(tmp_path):
+    """A session ending inside a unit (an abort; its rerun may crash before writing) writes no record of it, so the
+    unit stays unmapped rather than mapped with what it ran before the cut."""
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "test_a.py").write_text("def test_whole():\n    pass\n")
+    (suite / "test_b.py").write_text("import pytest\n\n\ndef test_ran():\n    pass\n\n\n"
+                                     "def test_cut():\n    pytest.exit('abort')\n")
+    records = tmp_path / "records"
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
+                           "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO, text=True,
+                          capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
+    assert "abort" in done.stdout + done.stderr, done.stdout + done.stderr
+    data = premerge.build(records, "sha", collected={"test_a.py", "test_b.py"})
+    assert list(data["units"]) == ["test_a.py"] and data["unmapped"] == ["test_b.py"]
 
 
 def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path):

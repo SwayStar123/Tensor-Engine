@@ -1,12 +1,14 @@
 """tools/train.py on a toy repository: it lands one squash commit per branch and its own commit of generated files and
 tables after one checkpointed run, skips (each against its clean case) an unreviewed or conflicting branch, one stale
-alone on master, one failing alone on master (in its unit's order), one ending the shortest failing prefix and one
-breaking a check regen has no mark for; master's failures are excepted, twice-failed ones per master sha; it
-re-squashes onto a moved master, and refuses a blame run that does not finish, generated files regen cannot fix
-(before the full run), tables failing their readers, a stale base, a conflict with a moved master and a tree mismatch;
-a killed run resumes without rerunning finished units. `tools/verdict.py` posts a review only on the
+alone on master, one failing alone on master (rerun node by node, with its unit where that matters), one ending the
+shortest failing prefix and one breaking a check regen has no mark for; master's failures are excepted, twice-failed
+ones per master sha; it re-squashes onto a moved master, and refuses a blame run that does not finish, generated files
+regen cannot fix (before the full run), tables failing their readers, a stale base, a conflict with a moved master and
+a tree mismatch; a killed run resumes without rerunning finished units; the post-merge run maps only once master is
+`REFRESH` commits past its newest map, else gives the tables. `tools/verdict.py` posts a review only on the
 branch's current head and carries it over merges of master and passed heads. GitHub's commit statuses are a fake `gh` over a
 JSON file."""
+import gzip
 import importlib.util
 import json
 import os
@@ -14,10 +16,11 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from tests.child_process import cores
+from tests import child_process
 
 ROOT = Path(__file__).resolve().parent.parent
 # the real runner, plugin and the modules they import; the toy's build and regen are stubs
@@ -119,6 +122,16 @@ def test_{name}():
         (home / "crashed").write_text("")
         os._exit(1)
 """
+# under map mode only, its first run crashes its worker (records lost: `tests.map_mode`)
+CRASH = """import os, pathlib
+
+
+def test_crash():
+    marker = pathlib.Path(os.environ["TRAIN_HOME"]) / "crashed"
+    if "TE_COVERAGE_MAP" in os.environ and not marker.exists():
+        marker.write_text("")
+        os._exit(1)
+"""
 # notes its run; with KILLING, its first run kills the train runner (its session's parent) and the session
 KILLER = """import os, pathlib, signal
 
@@ -134,6 +147,72 @@ def test_killer():
         os.kill(runner, signal.SIGKILL)
         os.kill(session, signal.SIGKILL)
         os._exit(1)
+"""
+# a unit of three tests noting their tree, workers and span; the last two fail when x.txt is there, the last one a
+# Lean test (`lean_runner.requires_lean`'s mark). Beside the train, the plain ones wait for all three trees to be in.
+BIG = """import os, pathlib, time
+
+import pytest
+
+from tests.lean_runner import LEAN_SKIP_REASON
+
+LOG = pathlib.Path(os.environ["TRAIN_HOME"]) / "runs.log"
+
+
+def note(name, edge):
+    with open(LOG, "a") as log:
+        log.write(f"{name}:{pathlib.Path.cwd().name}:{os.environ['PYTEST_XDIST_WORKER_COUNT']}:{edge}\\n")
+
+
+def test_passing():
+    note("passing", "in")
+
+
+def test_plain():
+    note("plain", "in")
+    deadline = time.monotonic() + 30
+    beside = {"b0", "b1", "master"}
+    while pathlib.Path.cwd().name in beside and time.monotonic() < deadline:
+        if beside <= {line.split(":")[1] for line in LOG.read_text().split() if line.startswith("plain:")}:
+            break
+        time.sleep(0.05)
+    note("plain", "out")
+    assert not pathlib.Path("x.txt").exists()
+
+
+@pytest.mark.skipif(False, reason=LEAN_SKIP_REASON)
+def test_lean():
+    note("lean", "in")
+    time.sleep(0.5)
+    note("lean", "out")
+    assert not pathlib.Path("x.txt").exists()
+"""
+# test_b passes after test_a only, and fails after it when x.txt is there
+NEEDS = """import pathlib
+
+state = []
+
+
+def test_a():
+    state.append(1)
+
+
+def test_b():
+    assert state and not pathlib.Path("x.txt").exists()
+"""
+# fails to collect when x.txt is there, once verifying (preflight collects every file too)
+IMPORT = """import os, pathlib
+
+verifying = (pathlib.Path(os.environ["TRAIN_HOME"]) / "1/logs/verify-1.log").exists()
+assert not (verifying and pathlib.Path("x.txt").exists())
+
+
+def test_fake():
+    pass
+
+
+def test_red():
+    assert False
 """
 SKIPPED = "import pytest\n\n\ndef test_fake():\n    pytest.skip()\n"
 HEADER = "# known reds\n"
@@ -175,6 +254,7 @@ def toy(tmp_path):
     files = {name: (ROOT / name).read_text() for name in COPIED}
     files |= {"tools/build_core.py": "", "tools/regen.py": REGEN, ".gitignore": "__pycache__/\n",
               "tests/__init__.py": "", "tests/conftest.py": CONFTEST, "tests/test_fake.py": PASSING,
+              "tests/test_core.py": PASSING,      # (`premerge.ALWAYS`)
               "tests/file_times.json": json.dumps({"seconds": {}, "wall": None}),
               "tests/file_memory.json": json.dumps({"fresh": 0.5, "units": {}}),
               "tests/suite_budget.json": json.dumps({"worker_seconds": 1e6, "wall": 1e6, "noise": {
@@ -220,10 +300,11 @@ def train(home, script, *args):
                           capture_output=True, timeout=600)
 
 
-def start(clone, home, *args, n=1):
+def start(clone, home, *args, n=1, workers=1):
     """A train up to its landing (the post-merge run only where asked: ``--until postmerge``)."""
     until = [] if "--until" in args else ["--until", "land"]
-    return train(home, clone / "tools/train.py", "start", str(n), *args, *until, "--workers", "1", "--foreground")
+    return train(home, clone / "tools/train.py", "start", str(n), *args, *until, "--workers", str(workers),
+                 "--foreground")
 
 
 def resume(home, *args):
@@ -257,7 +338,33 @@ def test_a_green_train_lands_each_branch_and_the_runners_commit(toy):
     assert "Co-Authored-By: Someone" in git(bare, "log", "-1", "--format=%B", "master~1")
     line = report(home)
     assert "landed one=" in line and " two=" in line and " runner=" in line and "wall " in line
-    ratcheted = json.loads((home / "tables" / git(bare, "rev-parse", "master") / "suite_budget.json").read_text())
+    assert "post-merge green (mapped)" in line
+
+
+def test_the_post_merge_run_maps_only_once_master_is_refresh_commits_past_its_newest_map(toy):
+    """No map: train 1's post-merge maps (no tables: map mode's times are not the suite's); its worker crashing there,
+    the units it ran have no record and stay always selected. Train 2 lands one commit short of `REFRESH` past that
+    map (its branch alone: a run changing no table lands the built commit): its post-merge
+    is a normal run, whose tables ratchet the budget down."""
+    bare, clone, home = toy
+    on_master(clone, {"tests/test_a.py": PASSING, "tests/test_crash.py": CRASH})
+    branch(clone, "one", {"a.txt": "a"})
+    assert start(clone, home, "one", "--until", "postmerge").returncode == 0
+    mapped = git(bare, "rev-parse", "master")
+    data = json.loads(gzip.decompress((home / "maps" / f"{mapped}.json.gz").read_bytes()))
+    assert (home / "crashed").exists() and not (home / "tables" / mapped).exists()
+    assert {"tests/test_a.py", "tests/test_crash.py"} <= set(data["unmapped"])      # ran on the crashed worker
+    suite = {f"tests/{name}.py" for name in ("test_a", "test_core", "test_crash", "test_fake")}
+    assert set(data["units"]) | set(data["unmapped"]) == suite and data["units"]
+    for k in range(runner_module().premerge.REFRESH - 2):        # train 2 lands its branch alone (its run changes no table)
+        on_master(clone, {f"d{k}.txt": "d"})
+    branch(clone, "two", {"b.txt": "b"})
+    done = start(clone, home, "two", "--until", "postmerge", n=2)
+    assert done.returncode == 0, done.stdout + done.stderr
+    final = git(bare, "rev-parse", "master")
+    assert int(git(bare, "rev-list", "--count", "--first-parent", f"{mapped}..{final}")) == runner_module().premerge.REFRESH - 1
+    assert "post-merge green (tables)" in report(home, 2) and not (home / "maps" / f"{final}.json.gz").exists()
+    ratcheted = json.loads((home / "tables" / final / "suite_budget.json").read_text())
     assert ratcheted["worker_seconds"] < 1e6 and ratcheted["wall"] < 1e6      # the post-merge run's, lowered
 
 
@@ -300,44 +407,69 @@ def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_num
     assert rows["tests/test_slow.py"][0] < (2.2 if fault else 1.0)     # moved by landing branches' timings only
     assert ("skipped light (raises tests/suite_budget.json: noise unit 0.1 -> 0.2)" in line) == fault
     assert ("light=" in line) != fault and "plain=" in line
+    assert "cost plain not timed: no test units on the branch (delta <= 0)" in line
 
 
 @pytest.mark.parametrize("fault", [False, True])
 def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the_whole_suite(toy, fault):
-    """test_b fails only after test_a: the rerun keeps its unit's order, so it is not flaky."""
+    """Reruns take the failing nodes alone: test_b of the order file passes so, and reruns with its unit, so it is not
+    flaky; test_needs' test_b fails alone everywhere, so master's failing alone excuses nothing; a collection error is
+    its file's node, and a known red of that file on master excuses nothing; the passing test of test_big reruns only
+    in b0, which fails others of its unit. The three trees beside the train (b0, b1, master) get 3 // 3 workers each;
+    their plain tests overlap, their Lean ones never do."""
     bare, clone, home = toy
-    branch(clone, "red", {"tests/test_order.py": ORDER if fault else ORDER.replace("assert not state", "pass")})
+    on_master(clone, {"tests/test_big.py": BIG, "tests/test_import.py": IMPORT, "tests/test_needs.py": NEEDS,
+                      "tests/known_reds.txt": HEADER + "tests/test_import.py::test_red\n"})
+    order = ORDER if fault else ORDER.replace("assert not state", "pass")
+    branch(clone, "red", {"tests/test_order.py": order, **({"x.txt": "x"} if fault else {})})
     branch(clone, "good", {"tests/test_other.py": NOTED.replace("{name}", "other")})
-    done = start(clone, home, "red", "good")
+    done = start(clone, home, "red", "good", workers=3)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["init"]
-    assert ("skipped red (fails alone on master: tests/test_order.py::test_b" in report(home)) == fault
+    assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["other", "init"]
+    assert ("skipped red (fails alone on master: tests/test_big.py::test_lean, tests/test_big.py::test_plain, "
+            "tests/test_import.py, tests/test_needs.py::test_b, tests/test_order.py::test_b (see"
+            in report(home)) == fault
     assert ("2 rounds" in report(home)) == fault
     assert runs(home).count("other") == (3 if fault else 2)       # the cost run, then each verify round
+    if not fault:
+        return
+    lines = [line.split(":") for line in runs(home) if ":" in line]
+    beside = {"b0", "b1", "master"}
+    assert {(name, tree) for name, tree, _, _ in lines} == \
+        {("passing", "tree"), ("passing", "b0")} | \
+        {(name, tree) for name in ("plain", "lean") for tree in {"tree"} | beside}
+    assert {(tree, workers) for _, tree, workers, _ in lines} == {("tree", "3")} | {(tree, "1") for tree in beside}
+
+    def at_once(test):
+        running = [0]
+        for name, tree, _, edge in lines:
+            if name == test and tree in beside:
+                running.append(running[-1] + (1 if edge == "in" else -1))
+        return max(running)
+
+    assert at_once("lean") == 1 < at_once("plain")
 
 
-@pytest.mark.parametrize("fault", [False, True])
-def test_a_blame_run_that_does_not_finish_refuses_the_train_instead_of_dropping_a_branch(toy, fault):
+def test_a_blame_run_that_does_not_finish_refuses_the_train_instead_of_dropping_a_branch(toy):
     """The red test kills its session when it runs alone on master (under ~/train/N/trees), as an OOM kill would."""
     bare, clone, home = toy
     red = FAILING.replace("    assert False", "    import os, signal\n    if '/trees/' in os.getcwd():\n"
                                                "        os.kill(os.getppid(), signal.SIGKILL)\n    assert False")
-    branch(clone, "red", {"tests/test_red.py": red if fault else FAILING})
+    branch(clone, "red", {"tests/test_red.py": red})
     branch(clone, "good", {"a.txt": "a"})
     done = start(clone, home, "red", "good")
-    assert done.returncode == (2 if fault else 0), done.stdout + done.stderr
-    assert ("refused: b0 did not finish" in report(home)) == fault
-    assert log(bare).count("work") == (0 if fault else 1)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "refused: b0 did not finish" in report(home)
+    assert "work" not in log(bare)
 
 
-@pytest.mark.parametrize("fault", [False, True])
-def test_a_train_with_every_branch_red_is_refused_and_nothing_lands(toy, fault):
+def test_a_train_with_every_branch_red_is_refused_and_nothing_lands(toy):
     bare, clone, home = toy
-    branch(clone, "red", {"tests/test_red.py": FAILING if fault else PASSING})
+    branch(clone, "red", {"tests/test_red.py": FAILING})
     done = start(clone, home, "red")
-    assert done.returncode == (2 if fault else 0), done.stdout + done.stderr
-    assert (log(bare) == ["init"]) == fault
-    assert ("refused: every branch dropped; skipped red (fails alone on master" in report(home)) == fault
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert log(bare) == ["init"]
+    assert "refused: every branch dropped; skipped red (fails alone on master" in report(home)
 
 
 @pytest.mark.parametrize("fault", [False, True])
@@ -402,16 +534,16 @@ def test_a_failure_of_masters_is_excepted_and_one_failing_twice_there_joins_its_
     bare, clone, home = toy
     earlier = "    runs = (home / 'runs.log').read_text().split() if (home / 'runs.log').exists() else []\n"
     broken = NOTED.replace("{name}", "broken").replace("    with open", earlier + "    with open") + \
-        ("\n    assert False\n" if fault else "\n    assert runs.count('broken') == 4\n")
+        ("\n    assert False\n" if fault else "\n    assert runs.count('broken') == 6\n")
     on_master(clone, {"tests/test_broken.py": broken})
     branch(clone, "one", {"a.txt": "a"})
     assert start(clone, home, "one", "--until", "verify").returncode == 0
-    first = runs(home).count("broken")      # the full run, its unit on the train, alone, on master and again
+    first = runs(home).count("broken")      # full run, train, b0 and master alone, both in unit, master again
     baseline = home / "baselines" / f"{git(bare, 'rev-parse', 'master')}.json"
     assert json.loads(baseline.read_text()) == ["tests/test_broken.py::test_broken"] if fault else not baseline.exists()
     branch(clone, "two", {"b.txt": "b"})
     assert start(clone, home, "two", n=2).returncode == 0
-    assert (first, runs(home).count("broken") - first) == (5, 1 if fault else 5)
+    assert (first, runs(home).count("broken") - first) == (7, 1 if fault else 7)
     assert "fails on master too, not listed: tests/test_broken.py::test_broken" in report(home, 2)
 
 
@@ -479,7 +611,8 @@ def test_tables_failing_a_test_that_reads_them_refuse_the_landing(toy, fault):
     """This box is the toy's reference box, so the run's tables carry its measured wall, which ``fault`` fails (and
     master, with no wall, does not: not one of its failures)."""
     bare, clone, home = toy
-    schedule = (ROOT / "tests/schedule.py").read_text().replace("REFERENCE_CORES = 16", f"REFERENCE_CORES = {cores()}")
+    schedule = (ROOT / "tests/schedule.py").read_text().replace(
+        "REFERENCE_CORES = 16", f"REFERENCE_CORES = {child_process.cores()}")
     on_master(clone, {"tests/schedule.py": schedule.replace("WORKERS = 14 ", "WORKERS = 1 "),
                       "tests/test_tables.py": "# FILE_TIMES\n" + TABLES.replace("LIMIT", "0" if fault else "1e9")})
     branch(clone, "one", {"a.txt": "a"})
@@ -502,15 +635,15 @@ def test_a_train_tree_changed_after_verification_is_refused(toy, fault):
     assert ("work" in log(bare)) != fault
 
 
-@pytest.mark.parametrize("review", ["success", "failure", None])
+@pytest.mark.parametrize("review", ["failure", None])     # (success: every other landing)
 def test_a_branch_lands_only_with_a_review_success_at_its_head(toy, review):
     bare, clone, home = toy
     branch(clone, "one", {"a.txt": "a"}, review=review)
     branch(clone, "two", {"b.txt": "b"})
     done = start(clone, home, "one", "two")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert ("a.txt" in git(bare, "ls-tree", "--name-only", "master").split()) == (review == "success")
-    assert ("skipped one (no te/review success at" in report(home)) == (review != "success")
+    assert "a.txt" not in git(bare, "ls-tree", "--name-only", "master").split()
+    assert "skipped one (no te/review success at" in report(home)
 
 
 @pytest.mark.parametrize("statement", [False, True])
@@ -610,13 +743,116 @@ def test_only_masters_copy_of_the_runner_runs_a_train(toy):
     assert (home / "1/state.json").read_text() == state
 
 
-def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "tools"))      # its `import verdict`
-    spec = importlib.util.spec_from_file_location("train", ROOT / "tools/train.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+def runner_module():
+    sys.path.insert(0, str(ROOT / "tools"))      # its `import premerge, verdict`
+    try:
+        spec = importlib.util.spec_from_file_location("train", ROOT / "tools/train.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(ROOT / "tools"))
+    return module
+
+
+def test_workers_share_cores_across_the_box_or_their_own_session(monkeypatch):
+    """The train's box-wide count takes precedence over xdist's session count."""
+    monkeypatch.setattr(child_process, "cores", lambda: 16)
+    monkeypatch.setenv("TE_BOX_WORKERS", "8")
+    monkeypatch.setenv("PYTEST_XDIST_WORKER_COUNT", "3")
+    assert child_process.share() == 2
+    monkeypatch.delenv("TE_BOX_WORKERS")
+    assert child_process.share() == 5
+    monkeypatch.delenv("PYTEST_XDIST_WORKER_COUNT")
+    assert child_process.share() == 16
+
+
+def test_cost_cohorts_share_only_live_mirrors_and_size_by_heaviest_side():
+    """Only timed sides count toward the share; the new file weighs the median file (2 s)."""
+    plan = runner_module().plan
+    a, big, solo, new = (f"tests/test_{name}.py" for name in ("a", "big", "solo", "new"))
+    rows = {a: [0.2, 1], solo: [4.0, 1], **{f"{big}::test_{k}": [0.2, 1] for k in range(10)}}
+    shared = {"b0": ([big], [big]), "b1": ([big], [big])}
+    sides = {**shared, "add": ([a, new], []), "delete": ([], [solo]), "edit": ([solo], [solo])}
+    # 16.2 s / 18 slots: the 2 s side needs three workers, the single-unit side only one.
+    assert plan(sides, rows, 18) == [(1, {"edit": [solo]}, [solo]), (3, {"add": [a, new]}, []),
+                                    (3, {"b0": [big], "b1": [big]}, [big])]
+    assert plan(shared, rows, 2) == [(1, {"b0": [big]}, [big]), (1, {"b1": [big]}, [big])]
+    # 2 s / (8 s / 12) is exactly three, below both caps.
+    equal = {"b0": shared["b0"], "extra": ([new], [new])}
+    assert plan(equal, rows, 12) == [(3, {"b0": [big]}, [big]), (3, {"extra": [new]}, [new])]
+
+
+@pytest.fixture
+def cost_train(tmp_path, monkeypatch):
+    runner = runner_module()
+    monkeypatch.setattr(runner, "HOME", tmp_path)
+    monkeypatch.setattr(runner, "TABLES_HOME", tmp_path / "tables")
+    (tmp_path / "1/logs").mkdir(parents=True)
+    state = {"repo": ".", "workers": 8, "base": "base", "train": [["a", "1"], ["b", "2"]]}
+    (tmp_path / "1/state.json").write_text(json.dumps(state))
+    return runner, runner.Train(1)
+
+
+def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
+    """Two free slots take a small pair, never half of a waiting four-slot pair."""
+    runner, train = cost_train
+    train.budget = lambda: 16
+    starts = {}
+    finishes = {"a": 2, "ma": 3, "mc": 2}
+    clock = 0
+
+    def tick(seconds):
+        nonlocal clock
+        clock += 1
+
+    def launch(tree, args, log, env):
+        label = log.stem.removeprefix("probe-")
+        assert env["TE_BOX_WORKERS"] == box_workers
+        Path(env["DISK_CACHE_ROOT"]).mkdir(parents=True)  # fails on a warm or shared cache
+        starts[label] = (clock, int(args[1]))
+        return SimpleNamespace(poll=lambda: 0 if clock >= finishes.get(label, 1) else None)
+
+    def run(cohorts):
+        runs = {label: (train.tree, None) for _, labels in cohorts for label in labels}
+        train.parallel(runs, "probe", cohorts, private_cache=True)
+
+    train.pytest = launch
+    monkeypatch.setattr(runner, "time", SimpleNamespace(sleep=tick))
+    box_workers = "8"
+    run([(3, ["a", "ma"]), (2, ["b", "mb"]), (1, ["c", "mc"])])
+    assert starts == {"a": (0, 3), "ma": (0, 3), "c": (0, 1), "mc": (0, 1), "b": (2, 2), "mb": (2, 2)}
+
+    train.state["workers"] = 1
+    box_workers = "2"  # the pair starts together even on a one-slot box
+    starts.clear()
+    clock = 0
+    run([(1, ["a", "ma"]), (1, ["b"])])
+    assert starts == {"a": (0, 1), "ma": (0, 1), "b": (3, 1)}
+
+
+def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
+    """A dropped first consumer leaves its mirror for surviving branches in that cohort only."""
+    _, train = cost_train
+    train.state["train"].append(["c", "3"])
+    a, b, c = ["va", ["test_a.py"]], ["vb", ["test_b.py"]], ["vc", ["test_a.py"]]
+    groups = [["m1", {"b": b}], ["m0", {"drop": ["vd", ["test_a.py"]], "a": a, "c": c}], ["-", {"gone": b}]]
+    (train.logs / "cost-files.json").write_text(json.dumps(groups))
+    calls = []
+
+    def record(tree, *args, log):
+        if args[1] == "tests.suite_budget":
+            _, _, command, files, master = args
+            calls.append((command, json.loads(Path(files).read_text()), master))
+        return subprocess.CompletedProcess(args, 0)
+
+    train.python = record
+    train.write_tables()
+    assert calls == [("adjust", {"a": a, "c": c}, "m0"), ("adjust", {"b": b}, "m1")]
+
+
+def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path):
     runner = tmp_path / "runner"
-    text = module.unit_text(3, sys.executable, runner, tmp_path / "env", user=False)
+    text = runner_module().unit_text(3, sys.executable, runner, tmp_path / "env", user=False)
     assert f"ExecStart={sys.executable} {runner / 'tools/train.py'} run 3" in text.splitlines()
     for line in ("OOMPolicy=continue", "Restart=on-failure", "SuccessExitStatus=2", "WantedBy=multi-user.target"):
         assert line in text.splitlines()
