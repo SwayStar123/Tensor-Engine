@@ -113,4 +113,79 @@ theorem diagnostic_failure (r : ℕ) :
   rw [hm, hv] at he
   exact ht.trans he
 
+private def centered (y : ℝ) : ℝ := (if 0 < y then 1 else 0) - 1 / 2
+
+private lemma centered_meas : Measurable centered :=
+  (Measurable.ite (measurableSet_lt measurable_const measurable_id)
+    measurable_const measurable_const).sub measurable_const
+
+private lemma centered_abs (y : ℝ) : |centered y| = 1 / 2 := by
+  unfold centered
+  split <;> norm_num
+
+private lemma centered_zero : ∫ y, centered y ∂γ = 0 := by
+  have he := integral_map (μ := γ) (φ := fun z : ℝ => -z) (f := centered)
+    measurable_neg.aemeasurable centered_meas.aestronglyMeasurable
+  have hs : ∀ᵐ y ∂γ, centered (-y) = -centered y := by
+    have hn : ∀ᵐ y ∂γ, y ≠ 0 :=
+      (gaussianReal_absolutelyContinuous 0 one_ne_zero).ae_le (show ∀ᵐ y : ℝ ∂volume, y ≠ 0 by
+        rw [ae_iff]
+        simp)
+    filter_upwards [hn] with y hy
+    rcases hy.lt_or_gt with h | h
+    · norm_num [centered, h.not_gt, neg_pos.mpr h]
+    · norm_num [centered, h, h.not_gt]
+  rw [gaussianReal_map_neg, neg_zero, integral_congr_ae hs, integral_neg] at he
+  linarith
+
+lemma frozen_half (x : Sample V 7 1 2) : frozen x threshold = 1 / 2 := by
+  have hi : Integrable (fun y : ℝ => if 0 < y then (1:ℝ) else 0) γ :=
+    (integrable_const 1).indicator (measurableSet_Ioi (a := 0))
+  have he := centered_zero
+  unfold centered at he
+  rw [integral_sub hi (integrable_const _), integral_const, probReal_univ, one_smul,
+    sub_eq_zero] at he
+  exact (frozen_eq x).trans he
+
+private lemma threshold_deviation (e : StageSeed i 2) :
+    emp (⟨i,e⟩ : Sample V 7 1 2) true threshold - 1 / 2 =
+      deviation 0 (fun _ => centered) (firstWindow i e) := by
+  let n := width i true
+  have hn := width_pos i true
+  have hp : projStd (0 : Matrix (Fin n) (Fin n) ℝ) = 1 := by
+    rw [projStd, sub_zero, mul_one]
+    ext a b
+    simp [diagonal_apply, projScale, Matrix.one_apply]
+  have hc : (width i true : ℝ)⁻¹ * ∑ _j : Fin (width i true), (1:ℝ) / 2 = 1 / 2 := by
+    rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, inv_mul_cancel_left₀ hn.ne']
+  rw [emp, winAvg_eq (le_outerWidth _ _), deviation, hp, one_mulVec]
+  conv_lhs =>
+    rhs
+    rw [← hc]
+  rw [← mul_sub, ← sum_sub_distrib]
+  refine congrArg (_ * ·) (sum_congr rfl fun j _ => ?_)
+  rw [centered_zero, sub_zero, threshold]
+  erw [next_row _ j]
+  rfl
+
+/-- A direct two-sided bound without stopping, using the centered
+threshold (absolute bound 1/2) rather than the whole parameter cube. -/
+theorem threshold_exponential {η : ℝ} (hη : 0 < η) :
+    seedLaw i 2 {e | let x : Sample V 7 1 2 := ⟨i,e⟩
+      η ≤ |emp x true threshold - frozen x threshold|} ≤
+      ENNReal.ofReal (2 * exp (-(width i true * η^2))) := by
+  let n := width i true
+  let S := {v : Row n | η ≤ |deviation 0 (fun _ => centered) v|}
+  have ht := projected_exponential (P := (0 : Matrix (Fin n) (Fin n) ℝ)) (by simp) (by simp)
+    (fun _ => by norm_num) (i.val.property true) (fun _ => centered_meas) (by norm_num : (0:ℝ) < 1 / 2)
+    (fun _ y => (centered_abs y).le) hη
+  refine le_trans (measure_mono (t := firstWindow i ⁻¹' S) ?_)
+    ((Measure.le_map_apply (firstWindow_law i).measurable.aemeasurable _).trans ?_)
+  · intro e he
+    change η ≤ |emp _ true threshold - frozen _ threshold| at he
+    rwa [frozen_half, threshold_deviation] at he
+  rw [(firstWindow_law i).map_eq]
+  norm_num [S, n] at ht ⊢
+  exact ht
+
 end TensorEngine.DyckTracking.Empirical
