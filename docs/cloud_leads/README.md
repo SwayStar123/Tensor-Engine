@@ -142,7 +142,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 ## How the user works (from the lead's long-term notes)
 - **Candid critique over agreement.** If a premise of the task is wrong, say so in the PR. Don't build on it.
 - **Never lower the bar.** Reject shortcuts in your own and your subagents' work:
-  - weakened or deleted asserts;
+  - weakened or deleted asserts, unless CLAUDE.md's last-check rule allows it (surviving check named);
   - test inputs changed to hide failures;
   - `eps = 0` hacks, name-based special cases, silent fallbacks;
   - completeness claims without coverage.
