@@ -1059,3 +1059,23 @@ def test_an_inserted_axis_does_not_inherit_the_removed_singleton_check():
     assert index_maps._grid_reads(op, term.Defn(last), maps) == maps
     with pytest.raises(run.UnboundLayout, match="non-singleton"):
         run.interpret(term.Defn(last), op, [torch.ones(1, 1)], None, None)
+
+
+def test_physical_coordinate_instructions_cannot_shadow_one_another():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    for attrs in (dict(physical_identity=True, physical_index=(1, 0)),
+                  dict(order=(0, 1, 2), physical_index=(1, 0)),
+                  dict(physical_shape=x.layout, source_batch_axis=0, physical_index=(1, 0)),
+                  dict(physical_identity=True, order=(0, 2, 1))):
+        op = g.reshape(x, (d,), f"view{len(g.ops)}").producer
+        op.attrs.update(attrs)
+        with pytest.raises(ValueError, match="coordinate change"):
+            index_maps._pull_seed(op, 0, True, False)
+        for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+            with context, pytest.raises(ValueError, match="coordinate change"):
+                primitives.of(op).run(op, [torch.ones(1, 2, 3)], None, None)

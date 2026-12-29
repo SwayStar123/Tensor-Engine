@@ -119,8 +119,9 @@ def _selection(op, *, executing=False):
         raise ValueError(f"{op.output.name}: multiple feature cut specifications")
     explicit = {"select", "feature_select"} & attrs.keys()
     physical = {"order", "physical_shape", "physical_index"} & attrs.keys()
-    if (physical or attrs.get("physical_identity")) and (explicit or "position_index" in attrs):
-        raise ValueError(f"{op.output.name}: separate the cut and physical coordinate change")
+    actions = len(physical) + int(bool(attrs.get("physical_identity")))
+    if actions > 1 or actions and (explicit or "position_index" in attrs):
+        raise ValueError(f"{op.output.name}: separate the cut and each physical coordinate change")
     if not explicit:
         return {} if attrs.get("slice") else None
     raw = attrs.get("select", attrs.get("feature_select"))

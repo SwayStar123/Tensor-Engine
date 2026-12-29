@@ -684,7 +684,8 @@ theorem privateFeeds_sound {g : Array Feed} {n i j : Nat}
       cases path with
       | here => exact h.1
       | via mem prev => exact ih (List.all_eq_true.mp h.2 _ mem) prev
-    · exact ih (by rw [Array.getD_eq_getD_getElem?]; exact h) path
+    · rw [← Array.getD_eq_getD_getElem?] at h
+      exact ih h path
 
 /-- All direct paths, at one arbitrary seed coordinate. The graph walk
     passes each target's checked frame as part of the reader record.
