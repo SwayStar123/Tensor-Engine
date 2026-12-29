@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import replace
+from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
@@ -272,7 +273,9 @@ def test_an_attained_change_minimum_joins_the_formal_build(monkeypatch):
     """moe_block (k fixed, ADAM, pure order): ln_f's attained change saturates against the held read of res. At res 1
     the cap is proved and the final solve has ln_f's attained rows without a minimum; on the formal axis it is not, and
     the attained re-run's exact minimum joins the formal LP, so those rows are formal ones: certified. Uncertified, the
-    same rules state the fixed point at ln_f, as with the desiderata, refused on joint rays pinning per-axis inits."""
+    same rules state the fixed point at ln_f. The desiderata, refused only on joint rays pinning per-axis inits, keep
+    those rules but W_down's init: routed's non-lazy row reads its members' local change alone (width^-1/2), so W_down's
+    init falls by width^1/2 to keep routed's init scale at it."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, moe_block(fixed_top=True), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     assert built.known_read == {"res"} and built.frozen_params == {"ln_f"}
@@ -280,10 +283,14 @@ def test_an_attained_change_minimum_joins_the_formal_build(monkeypatch):
     assert _attained_minimums(system) and frozen_reads.holds(system, built)
     assert not _stated(d)
     refused = derive_for(moe_block(fixed_top=True), ADAM)
-    assert _pinned_conflicts(refused) == set(refused.desiderata_conflicts) and _rules(refused) == _rules(d)
+    assert _pinned_conflicts(refused) == set(refused.desiderata_conflicts)
+    assert "non-lazy tensor at routed" in {s.name for s in refused.stated}
+    down = d.params["W_down"]
+    assert _rules(refused) == _rules(d) | {"W_down": (down.sigma - Mono.of(width=Fraction(1, 2)), down.mu)}
     monkeypatch.setattr(frozen_reads, "greatest", lambda *args: False)
-    for uncertified in (derive_for(moe_block(fixed_top=True), ADAM, PURE), refused):
-        assert _rules(uncertified) == _rules(d)
+    pure = derive_for(moe_block(fixed_top=True), ADAM, PURE)
+    assert _rules(pure) == _rules(d)
+    for uncertified in (pure, refused):
         assert [name for name, stated in uncertified.param_stated.items()
                 if any(s.name == FIXED_POINT for s in stated)] == ["ln_f"]
 

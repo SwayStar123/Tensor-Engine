@@ -182,8 +182,10 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
     assert fixed_topk_adam["gate"].multiplier == one
-    # eps: the gate's init gradient, the routed output's times the expert output it scales (n^-1/2 at init)
-    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == Mono.of(width=F_(-3, 2))
+    # eps: the gate's init gradient, the routed output's times the expert output it scales (Theta(1) at init: the
+    # experts' own updates keep routed non-lazy at expert_down's n^-1/2 init)
+    assert fixed_topk_derivation.params["expert_down"].sigma == minus_half
+    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_one
     assert fixed_topk_sgd["gate"].lr == minus_half
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
@@ -2862,14 +2864,14 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
         sigmoid_d = derive_for(sigmoid, opt)
         rules_, reference = parameterize(d, opt), parameterize(sigmoid_d, opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
-        # The unrestricted sigmoid can have a mixed term that is not a softmax rule. Under Adam the raw softmax enforces
-        # non-lazy on width, where the sigmoid's desiderata conflict (it keeps its order's point): width moves too.
+        # The unrestricted sigmoid can have a mixed term that is not a softmax rule. Under Adam the renormalised
+        # sigmoid's route reads its members' local changes alone, so non-lazy there lowers w_down's init on width (the
+        # softmax keeps its order's point): width moves too.
         differ = {axis for axis in axes if coefficients_on_axis(rules_, axis) != coefficients_on_axis(reference, axis)}
-        enforced_apart = {"width"} if (opt is ADAM and not normalize) else set()
+        enforced_apart = {"width"} if opt is ADAM else set()
         assert (enforced_on(d) ^ enforced_on(sigmoid_d)) & set(axes) == enforced_apart, opt.name
-        for axis in enforced_apart:
-            lax = sigmoid_d if axis in enforced_on(d) else d
-            assert ray_label({axis: Fraction(1)}) in lax.desiderata_conflicts, (opt.name, axis)
+        assert all(rules_["w_down"].init_std.get(axis) - reference["w_down"].init_std.get(axis) == Fraction(1, 2)
+                   for axis in enforced_apart), opt.name
         assert differ == (set() if normalize else {"experts"}) | enforced_apart, (opt.name, differ)
     d = derive_for(t.graph, ADAM)
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
