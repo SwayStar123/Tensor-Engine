@@ -697,6 +697,7 @@ def _grid_reads(op, definition, maps, at=1, thresholds=None):
     """A positive tangent reaches the entire singleton grid. The ordinary term wire
     does not distinguish an executed singleton check (Drop) from selecting index zero."""
     from .defn import term
+    from .defn.reads import movement_wire
     from .exponents import ONE
     if not core.available() or definition is None:
         return maps
@@ -715,7 +716,7 @@ def _grid_reads(op, definition, maps, at=1, thresholds=None):
             if not (isinstance(extent, int) or isinstance(extent, term.Label) and fixed(extent)):
                 return maps
     drops = [isinstance(t, term.Move) and isinstance(t.ix, term.Drop) for t in nodes]
-    if not any(drops) or (wire := _movement_wire(op, definition, "reads.grid")) is None:
+    if not any(drops) or (wire := movement_wire(op, definition, "reads.grid")) is None:
         return maps
     mask = int(ask(" ".join([wire, *(str(int(d)) for d in drops)])))
     if not mask:
@@ -1093,74 +1094,71 @@ def token_reads(graph: Graph, cut, edges: dict, *, grid=False) -> frozenset:
     return frozenset(k for k, r in edges.items() if r.some and not without[k].some)
 
 
-def _movement_wire(op, definition, query):
-    """Unrecorded moves and incompatible physical feature frames have no coverage wire."""
-    from .defn import reads, term
-    if definition is None or reads._unplaced(definition):
-        return None
-    # Encode only the movement fragment in the term's own physical frame.
-    grid = query == "reads.grid"
-    actions = (term.Drop, term.Bc) if grid else (term.Radix,)
-    for t in term.walk(definition.out):
-        if isinstance(t, term.Move):
-            if not t.recorded or not isinstance(t.ix, actions):
-                return None
-        elif not isinstance(t, term.Input) and not (grid and isinstance(t, term.Co)):
-            return None
-    try:
-        reads.feature_labels(op.output, definition.out.labels)
-        for i, leaf in reads._inputs(definition).items():
-            reads.feature_labels(op.inputs[i], leaf.labels)
-    except ValueError:
-        return None
-    return reads._encode(op, definition, query)
-
-
 def _pull_seed(op: Op, slot: int, dense: bool, cut: bool) -> bool:
     """Transport a physical seed, not an ALL record: the latter omits hidden coordinates."""
+    from .defn.reads import movement_wire
     from .primitives import of
     from .primitives.base import term_for
     if not dense or len(op.inputs) != 1 or not core.available():
         return False
-    wire = _movement_wire(op, term_for(of(op), op), "reads.regroup")
+    wire = movement_wire(op, term_for(of(op), op), "reads.regroup")
     return wire is not None and ask(f"{wire} {slot} {int(dense)} {int(cut)}") == "1"
 
 
 def _reader(op, declaration, m, target, frame, axes, interval):
     """Serialize a direct row edge and its cut, if any. An identity copies the
     frame; a row function established only by the coordinate action cannot."""
-    from .defn.reads import _crop
+    from .defn.reads import feature_crop, movement_wire
     from .primitives import of
     from .primitives.base import term_for
 
     copy = not m.moves and not m.unsure and declaration.rows == 1 and m.positions == m.keys == "identity"
     if copy:
-        if m.features and (crop := _crop(op)):
+        if m.features and (crop := feature_crop(op)):
             (x, k, _), _, (lo, hi) = crop
             axis = axes.setdefault((x.source, k), len(axes) + 1)
             interval = axis, lo, hi
     elif frame:
-        wire = _movement_wire(op, term_for(of(op), op), "reads.rows") if len(op.inputs) == 1 else None
+        wire = movement_wire(op, term_for(of(op), op), "reads.rows") if len(op.inputs) == 1 else None
         if wire is None or ask(wire) != "1":
             frame = 0
     return f"{target} {frame} {int(copy)}", interval if copy else None
 
 
-def _private_feeds(graph):
-    """Count all occurrences, including duplicate arguments and tied parameter sites.
-    The response premise starts at parameter ports, not at an arbitrary shared view."""
+def _feed_parents(op, declaration):
+    """Retain every activation path not intercepted by a trainable contraction.
+    A port must have no direct pull with its parameter zero (Scalar.Sample.jet_sound).
+    Its live, parameter-mediated responses are subject to the total-sum premise."""
+    from .defn import scalar
+    from .primitives import of
+    from .primitives.base import term_for
+
+    if op.param is None:
+        return op.inputs
+    parents = (*op.inputs, op.param)
+    if not op.param.trainable or not any(m.whole for m in declaration.inputs):
+        return parents
+    prim = of(op)
+    definition = term_for(prim, op)
+    zeros = [False] * len(op.inputs)
+    if definition is None or not prim.divisor_nonzero(op, zeros) or not scalar.affine(op, definition)[0]:
+        return parents
+    dead = scalar.jet(op, definition, zeros, True).dead
+    return (op.param, *(x for x, m, gated in zip(op.inputs, declaration.inputs, dead) if not (m.whole and gated)))
+
+
+def _private_feeds(graph, declarations):
+    """Count all occurrences, including duplicate arguments and tied parameter sites."""
     from collections import Counter
 
     uses = Counter(graph.loss_inputs)
     parents = {t: () for t in graph.tensors.values() if t.producer is None}
     for op in graph.ops:
         uses.update(op.inputs)
-        if op.param is None:
-            parents[op.output] = op.inputs
-        else:
+        if op.param is not None:
             uses[op.param] += 1
             parents[op.param] = ()
-            parents[op.output] = (op.param,)
+        parents[op.output] = _feed_parents(op, declarations[op.output])
     vertices = {x: str(i) for i, x in enumerate(parents)}
     records = ["reads.private", str(len(vertices))]
     for x, xs in parents.items():
@@ -1259,7 +1257,7 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
             changed = [i for i, (m, p) in enumerate(zip(maps, placed)) if m != p and (id(op), i) not in cut]
             if changed:
                 if frames is None:
-                    frames, private = _row_frames(graph, cut, declarations), _private_feeds(graph)
+                    frames, private = _row_frames(graph, cut, declarations), _private_feeds(graph, declarations)
                 if frames.get(y):
                     if frames[y] == 1 or any(op.inputs[i] not in private for i in changed):
                         from .errors import DerivationError

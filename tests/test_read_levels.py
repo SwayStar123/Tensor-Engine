@@ -539,7 +539,10 @@ def test_a_reconverging_transpose_can_cancel_the_entire_broadcast_adjoint():
 def test_a_recorded_feature_cut_never_updates_the_other_projection():
     """A multi-position chunk is a cut in exactly the same interval as a canonical feature slice."""
     from fractions import Fraction
-    from tensor_engine import ADAM, Graph, Mono, Objective, derive
+    from tensor_engine import ADAM, CoreUnavailableWarning, Graph, Mono, Objective, derive, primitives
+    from tensor_engine.defn import run
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.primitives.base import SUBGAUSSIAN, Tail, term_for
 
     for k in (0, 1):
         g = Graph()
@@ -553,6 +556,16 @@ def test_a_recorded_feature_cut_never_updates_the_other_projection():
         part.producer.attrs["feature_select"] = {0: (Fraction(k, 2), Fraction(k + 1, 2))}
         part.layout = ("batch", 2, 3, n)
         g.loss(part, Objective(None, "sum", "mean", "mean"))
+        model, inputs = liveness.executed(g, {"f": 3, "n": 5, "j": 10}, seq=2, batch=1)
+        (out,), _ = model(None, inputs={"x": torch.ones_like(inputs["x"])})
+        weights = [model.params[model.key(t.name, 0)] for t in outputs]
+        gradients = torch.autograd.grad(out.sum(), weights)
+        assert not gradients[1 - k].any()
+        torch.testing.assert_close(gradients[k], torch.full_like(gradients[k], 6))
+        op = part.producer
+        values = torch.arange(60.).reshape(1, 2, 3, 10)
+        actual = run.interpret(term_for(primitives.of(op), op), op, [values], None, None)
+        torch.testing.assert_close(actual, values.chunk(2, -1)[k])
         reads, _ = position_reads(g)
         assert reads[outputs[1 - k]].unread and reads[outputs[k]].some
         params = derive(g, optimizer=ADAM).params
@@ -560,6 +573,10 @@ def test_a_recorded_feature_cut_never_updates_the_other_projection():
         with mock.patch.object(core, "_LIB", None):
             unknown, _ = position_reads(g)
             assert all(unknown[x].unknown for x in outputs)
+            assert index_maps.position_map(op) == index_maps.PositionMap()
+            assert primitives.of(op).entry_tail(op, [Tail(SUBGAUSSIAN, frozenset({j}))]) is None
+            with pytest.warns(CoreUnavailableWarning), pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+                derive(g, optimizer=ADAM)
 
 
 def test_a_singleton_grid_has_a_conditional_step_in_both_operand_orders():
@@ -690,7 +707,7 @@ def test_conditional_grid_threshold_includes_the_second_spatial_axis():
 
 def test_bijective_position_packing_can_kill_a_broadcast_inside_a_feature_row():
     """Softmax erases a common shift on the packed pair for every cotangent."""
-    from tensor_engine import Graph, Objective
+    from tensor_engine import ADAM, Graph, Objective, derive
 
     g = Graph()
     f, n, j = (g.dim(k, base_size=b, width=int(k == "n")) for k, b in (("f", 3), ("n", 5), ("j", 2)))
@@ -714,21 +731,126 @@ def test_bijective_position_packing_can_kill_a_broadcast_inside_a_feature_row():
     seed = torch.arange(out.numel(), dtype=out.dtype).reshape_as(out)
     grad, = torch.autograd.grad(out, model.params[model.key("W", 0)], seed)
     assert not grad.any()
+    r = derive(g, optimizer=ADAM).params["W"]
+    assert r.unproven and r.proven_grad is r.eps_gradient is None
 
 
 def test_disjoint_feature_pulls_do_not_depend_on_slice_creation_order():
     """Both halves add with coefficient one; the position mean cancels the two copies."""
     from fractions import Fraction
     from tensor_engine import ADAM, Graph, Mono, Objective, derive
+    from tensor_engine.errors import DerivationError
 
-    for order in ((0, 1), (1, 0)):
+    for order in ((0, 1), (1, 0), (0, 0)):
         g = Graph()
         f, n, j = (g.dim(key, base_size=b) for key, b in (("f", 3), ("n", 5), ("j", 10)))
         x, y = g.input("x", f, encoding="dense"), g.input("y", j, encoding="dense")
         x.layout, y.layout = ("batch", 1, f), ("batch", 2, j)
         a = g.linear(x, j, "W")
         z = g.add(a, y, "z")
-        parts = {k: g.slice(z, (n,), str(k), select={0: (Fraction(k, 2), Fraction(k + 1, 2))}) for k in order}
-        g.loss(g.add(parts[0], parts[1], "out"), Objective(None, "sum", "mean", "mean"))
+        a, b = [g.slice(z, (n,), str(i), select={0: (Fraction(k, 2), Fraction(k + 1, 2))})
+                for i, k in enumerate(order)]
+        # Repeated cut minus itself cancels at every entry.
+        if order[0] == order[1]:
+            b = g.scale(b, Mono(), "neg", base_factor=-1)
+        g.loss(g.add(a, b, "out"), Objective(None, "sum", "mean", "mean"))
+        if order[0] == order[1]:
+            with pytest.raises(DerivationError, match="fixed-grid adjoint"):
+                derive(g, optimizer=ADAM)
+        else:
+            r = derive(g, optimizer=ADAM).params["W"]
+            assert not r.unproven and r.eps_gradient == r.grad == Mono()
+
+
+def test_a_bias_does_not_hide_competing_feeds_of_a_broadcast():
+    """The difference is b - c when W is shared; otherwise the two projections receive opposite unit pulls."""
+    from tensor_engine import ADAM, Graph, Mono, Objective, derive
+    from tensor_engine.errors import DerivationError
+
+    for shared in (True, False):
+        g = Graph()
+        f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
+        x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
+        x.layout, y.layout = ("batch", 1, f), ("batch", 2, n)
+        u = g.linear(x, n, "W")
+        v = u if shared else g.linear(x, n, "V")
+        left = g.add(y, g.bias(u, "b"), "left")
+        right = g.add(y, g.bias(v, "c"), "right")
+        out = g.add(left, g.scale(right, Mono(), "neg", base_factor=-1), "out")
+        g.loss(out, Objective(None, "sum", "mean", "mean"))
+        model, inputs = liveness.executed(g, {"f": 3, "n": 5}, seq=2, batch=1)
+        (value,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
+        names = ["W"] if shared else ["W", "V"]
+        grads = torch.autograd.grad(value.sum(-1).mean(), [model.params[model.key(k, 0)] for k in names])
+        if shared:
+            assert not grads[0].any()
+            with pytest.raises(DerivationError, match="fixed-grid adjoint"):
+                derive(g, optimizer=ADAM)
+        else:
+            d = derive(g, optimizer=ADAM)
+            for name, grad, sign in zip(names, grads, [1, -1]):
+                torch.testing.assert_close(grad, torch.full_like(grad, sign))
+                assert d.params[name].grad == d.params[name].eps_gradient == Mono()
+        with mock.patch.object(core, "_LIB", None):
+            assert solve._sweep_reads(g)[0][u].unknown
+
+
+def test_the_executed_kernel_enforces_a_singleton_drop():
+    """Native broadcasting would accept a two-row input at a checked singleton."""
+    from tensor_engine import Graph
+    from tensor_engine.defn.run import UnboundLayout
+
+    for combine in (Graph.add, Graph.mul):
+        g = Graph()
+        f = g.dim("f", base_size=3)
+        x, y = (g.input(k, f, encoding="dense") for k in ("x", "y"))
+        x.layout, y.layout = ("batch", 1, f), ("batch", 2, f)
+        z = combine(g, x, y, "z")
+        g.loss(z)
+        model, inputs = liveness.executed(g, seq=2, batch=1)
+        assert solve._sweep_reads(g)[0][x].some
+        inputs["x"] = torch.ones_like(inputs["y"])
+        with pytest.raises(UnboundLayout, match="non-singleton"):
+            model(None, inputs=inputs)
+
+
+def test_a_fixed_pull_through_a_saturated_temperature_and_a_two_axis_normalizer():
+    """Neither an O(1) temperature nor an orthogonal RMS pull changes the projected entry order."""
+    from math import exp, tanh
+    from tensor_engine import ADAM, CoreUnavailableWarning, Graph, Mono, Objective, derive
+
+    for normalized in (False, True):
+        g = Graph()
+        f = g.dim("f", base_size=3)
+        n, j = g.dim("n", base_size=4, width=1), g.dim("j", base_size=2)
+        dims = (n, j) if normalized else (n,)
+        x, y = g.input("x", f, encoding="dense"), g.input("y", dims, encoding="dense")
+        x.layout, y.layout = ("batch", 1, f), ("batch", 2, *dims)
+        z = g.add(y, g.linear(x, dims, "W"), "z")
+        if normalized:
+            out = g.norm(z, "norm", gain=False, over=dims, eps=0.)
+        else:
+            t = g.scale(z, Mono(), "temperature", base_factor=.5)
+            out = g.act(g.act(t, "tanh", "saturated"), "exp", "gate")
+        g.loss(out, Objective(None, "sum", "mean", "mean"))
+        model, inputs = liveness.executed(g, {"f": 3, "n": 4, "j": 2}, seq=2, batch=1)
+        weight = model.params[model.key("W", 0)]
+        with torch.no_grad():
+            weight.zero_()
+        inputs = {k: torch.ones_like(v) for k, v in inputs.items()}
+        seed = torch.ones_like(inputs["y"])
+        if normalized:
+            # Alternating signs on different axes: unit RMS and dot(y, seed) = 0.
+            inputs["y"][..., 1] = -1
+            seed[..., ::2, :] = -1
+            want = seed[0, 0].unsqueeze(-1).expand_as(weight)
+        else:
+            want = torch.full_like(weight, .5 * exp(tanh(.5)) * (1 - tanh(.5)**2))
+        (value,), _ = model(None, inputs=inputs)
+        grad, = torch.autograd.grad((value * seed).sum() / 2, weight)
+        torch.testing.assert_close(grad, want)
         r = derive(g, optimizer=ADAM).params["W"]
         assert not r.unproven and r.eps_gradient == r.grad == Mono()
+        with mock.patch.object(core, "_LIB", None), pytest.warns(CoreUnavailableWarning):
+            fallback = derive(g, optimizer=ADAM).params["W"]
+            assert fallback.unproven and fallback.proven_grad is fallback.eps_gradient is None

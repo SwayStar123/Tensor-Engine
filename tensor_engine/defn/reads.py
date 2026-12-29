@@ -484,7 +484,29 @@ def covers_members(op, defn, i, dim):
     return ask(f"{_encode(op, defn, 'reads.member')} {i} {dims.index(dim)}") == "1"
 
 
-def _crop(op):
+def movement_wire(op, definition, query):
+    """Unrecorded moves and incompatible physical feature frames have no coverage wire."""
+    if definition is None or _unplaced(definition):
+        return None
+    # Encode only the movement fragment in the term's own physical frame.
+    grid = query == "reads.grid"
+    actions = (term.Drop, term.Bc) if grid else (term.Radix,)
+    for t in term.walk(definition.out):
+        if isinstance(t, term.Move):
+            if not t.recorded or not isinstance(t.ix, actions):
+                return None
+        elif not isinstance(t, term.Input) and not (grid and isinstance(t, term.Co)):
+            return None
+    try:
+        feature_labels(op.output, definition.out.labels)
+        for i, leaf in _inputs(definition).items():
+            feature_labels(op.inputs[i], leaf.labels)
+    except ValueError:
+        return None
+    return _encode(op, definition, query)
+
+
+def feature_crop(op):
     """One feature window replacing one axis, keeping every other coordinate."""
     from ..primitives import of
     from ..primitives.base import term_for
@@ -517,7 +539,7 @@ def interval(ix):
 def _tiles(tensors):
     parts = {}
     for t in tensors:
-        if crop := _crop(t.producer):
+        if crop := feature_crop(t.producer):
             key, _, part = crop
             parts.setdefault(key, set()).add(part)
     return parts
@@ -528,7 +550,7 @@ def with_siblings(op, tensors, maps):
     from ..primitives import of
     from ..primitives.base import term_for
     from ..rule_memo import once
-    if len(maps) != 1 or not maps[0].unsure or not core.available() or not (crop := _crop(op)):
+    if len(maps) != 1 or not maps[0].unsure or not core.available() or not (crop := feature_crop(op)):
         return maps
     key, src, _ = crop
     parts = once(("feature tiles", id(tensors)), tensors, lambda: _tiles(tensors))[key]

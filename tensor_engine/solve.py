@@ -1634,8 +1634,8 @@ def _grid_sums(graph: Graph) -> tuple[frozenset, tuple, set]:
                          "cotangent at each listed output → input. At every gradient reading used, its products "
                          "with the local derivatives sum over the fixed broadcast positions at the predicted "
                          "single-position order. This assumes live row responses and no cancellation in the "
-                         "total adjoint across all paths, including other uses and stream branches; neither "
-                         "coordinate participation nor separation of the direct rows establishes this.",
+                         "total adjoint across all paths, including through distinct trainable contractions, "
+                         "other uses and stream branches. Separation of the direct rows does not establish this.",
                          at=tuple(f"{y.name} → {t.name}" for y, t in uses))
         reached = downstream(graph, [y for y, _ in uses])
         owners = upstream_params([t for t in graph.loss_inputs if t in reached])

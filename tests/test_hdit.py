@@ -55,7 +55,7 @@ def random_gates(width):
 @copied
 def declared_stacks(build=build_hdit):
     """HDiT (``build(width)``) traced with its stacks declared, its derivation and rules; the tests only read them."""
-    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    # check=False: the fixed Fourier projection loses c_noise's input gradient (checked below).
     t = trace(build, images, (32, 64), LAYOUTS,
               stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
     d = derive(t.graph, optimizer=ADAM)
@@ -117,9 +117,9 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     """Token merge/split, AdaRMSNorm from a mapping network, cosine attention with per-head
     scales, lerp skips, GEGLU, zero-init projections: traced from ordinary PyTorch code.
 
-    Execution rejects sliced-feature reshapes.
+    The full graph check still rejects the missing Fourier input gradient.
     """
-    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    # check=False: the fixed Fourier projection loses c_noise's input gradient (checked below).
     t = trace(build_hdit, images, (32, 64), LAYOUTS, check=False)
     d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
@@ -182,7 +182,7 @@ def test_hdit_stacks_found_by_building_two_depths():
     """Building at depth_outer 1 and 2 adds down.1 and up.1 (two stacks on one axis), depth_mid adds mid.1:
     the stacks found are the ones declared above, with the same rules."""
     declared, _, r_declared = declared_stacks()
-    # check=False: same missing HDiT sliced-feature physical reshape rule (todo P0.10.1).
+    # check=False: the fixed Fourier projection loses c_noise's input gradient (checked below).
     found = trace(build_hdit, images, None, LAYOUTS,
                   axes={"width": (32, 64), "depth_outer": (1, 2), "depth_mid": (1, 2)},
                   check=False)
@@ -215,7 +215,7 @@ def test_independent_level_widths_derive_cross_level_rules():
     split is the mirror image. Their inits couple the two axes: min(fan_in^-1/2, fan_out^1/2 / fan_in), which on the
     diagonal is the one-width trace's n^-1/2 (above), not the per-axis product's 1/n. Each level's own weights see only
     their own axis."""
-    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    # check=False: the fixed Fourier projection loses c_noise's input gradient (checked below).
     t = trace(build_hdit, images, None, LAYOUTS,
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
     d = derive(t.graph, optimizer=ADAM)
@@ -235,7 +235,7 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
     """Widths and stack depths on four axes: the middle stack's stream starts at merge's output (w_outer^-1/2 at init
     along w_outer, Theta(1) after merge's first update), so its writers' lr is L_mid^-1 w_mid^-1 on every ray, with no
     w_outer factor. A full loss read keeps both crossed fans at their joint bounds without a held retry."""
-    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    # check=False: the fixed Fourier projection loses c_noise's input gradient (checked below).
     t = trace(build_hdit, images, None, LAYOUTS,
               axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)},
               check=False)
@@ -257,10 +257,10 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
         assert d.exponent_at("sigma", name, ray) == solved[f"sigma[{name}]"] == std.at(ray)
 
 
-def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
-    # the (B, F) feature slice executes since task 68; multi-position feature cuts are recorded but not executed
-    with pytest.raises(FrontendError, match=r"graph check could not run an engine op: slice getitem_11 changes the "
-                                            r"number of features \(96 -> 32\): not executed"):
+def test_hdit_remaining_execution_diagnostic_names_the_disconnected_fourier_input():
+    # Fixed projections are new dense inputs. The module has a path from c_noise
+    # (a zero gradient at init); the engine has no path at all (None).
+    with pytest.raises(FrontendError, match=r"^graph check input gradient differs for input 1$"):
         trace(HDiT, lambda _: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)),
               (32, 64), {"x": "BCHW", "c_noise": "BF"})
 
@@ -284,7 +284,7 @@ def test_hdit_rotary_executes_after_zero_projection_is_perturbed():
     assert any(op.kind == "scale" and op.attrs.get("base_factor") == -1 for op in traced.graph.ops)
 
 
-def test_hdit_attention_remaining_slice_diagnostic_names_op():
+def test_hdit_attention_multi_position_chunks_pass_the_value_and_gradient_check():
     from tensor_engine.model_zoo.hdit import SelfAttentionBlock
 
     def build(width):
@@ -294,8 +294,8 @@ def test_hdit_attention_remaining_slice_diagnostic_names_op():
             torch.nn.init.normal_(block.norm.linear.weight, std=0.1)
         return block
 
-    # the count is the input's own features (q, k, v: 96), not a spatial axis folded in
-    with pytest.raises(FrontendError,
-                       match=r"slice getitem_5 changes the number of features \(96 -> 32\): not executed"):
-        trace(build, lambda block: (torch.randn(2, 2, 2, block.d_model), torch.randn(2, block.d_model)),
-              (32, 64), {"x": "BHWF", "cond": "BF"}, objective=CROSS_ENTROPY)
+    traced = trace(build, lambda block: (torch.randn(2, 2, 2, block.d_model), torch.randn(2, block.d_model)),
+                   (32, 64), {"x": "BHWF", "cond": "BF"}, objective=CROSS_ENTROPY)
+    qkv = traced.graph.tensors["qkv_proj.weight"]
+    assert qkv.dims[0].base_size == 96
+    assert [op.output.dims[0].base_size for op in traced.graph.ops if qkv in op.inputs] == [32, 32, 32]

@@ -110,8 +110,12 @@ def _selected(op) -> tuple:
 
 
 def _cuts(attrs):
-    """Recorded feature intervals, including multi-position chunks the executor cannot yet run."""
-    return attrs.get("select", attrs.get("feature_select", {}))
+    """The same feature intervals for a canonical slice and a multi-position chunk.
+    Keep the latter unsupported without verified coordinate coverage."""
+    from .. import core
+    if "select" in attrs:
+        return attrs["select"]
+    return attrs.get("feature_select", {}) if core.available() else {}
 
 
 def _keeps_positions(op) -> bool:
@@ -425,7 +429,7 @@ def _run(op, xs, ctx):
     if "physical_index" in op.attrs:
         axis, index = op.attrs["physical_index"]
         return value.select(axis, index)
-    select = op.attrs.get("select")
+    select = _cuts(op.attrs)
     if select:
         # Feature indices are recorded in the original executor layout; slice them before an integer
         # position selector can remove an axis and shift those indices.

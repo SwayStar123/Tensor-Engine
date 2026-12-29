@@ -131,6 +131,18 @@ def inputs(op) -> tuple[term.Term, ...]:
     return tuple(args)
 
 
+def executable(op, out, kernel, **options):
+    """Native broadcasting does not enforce a singleton. Execute checked drops
+    in the interpreter, including when a peer happens to have the supplied size."""
+    if any(isinstance(t, term.Move) and isinstance(t.ix, term.Drop) for t in term.walk(out)):
+        from .run import interpret
+        body = term.Defn(out)
+
+        def kernel(xs, w, ctx):
+            return interpret(body, op, xs, w, ctx)
+    return term.Defn(out, kernel, **options)
+
+
 def broadcasts(defn):
     """The axes expanded to a peer's extent, per input."""
     axes = {}
