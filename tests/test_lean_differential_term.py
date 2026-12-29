@@ -212,6 +212,7 @@ def _extents(interp, nodes, labels):
         shape = iter(v.tensor.shape)
         for lab, n in v.axes:      # a label holding no axis (an empty run) has the one coordinate of extent 1
             seen.setdefault(lab, set()).add(next(shape) if n else 1)
+        assert next(shape, None) is None, f"{t}: a dimension no label holds"
     if any(len(sizes) > 1 for sizes in seen.values()):
         raise Excluded("a label broadcast from a singleton")
 
