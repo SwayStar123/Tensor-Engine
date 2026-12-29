@@ -389,3 +389,21 @@ def outside() -> Iterator[None]:
     else:
         with _current.outside():
             yield
+
+
+@contextlib.contextmanager
+def compared():
+    """Publish a call's observations only after its query and comparison value both exist."""
+    recorder = _current
+    if recorder is None:
+        yield
+        return
+    branches, entered, handled = recorder._branches, recorder._entered, recorder._handled
+    recorder._branches, recorder._entered, recorder._handled = set(), set(), set()
+    try:
+        yield
+        branches.update(recorder._branches)
+        entered.update(recorder._entered)
+        handled.update(recorder._handled)
+    finally:
+        recorder._branches, recorder._entered, recorder._handled = branches, entered, handled

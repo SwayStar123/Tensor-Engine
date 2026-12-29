@@ -74,7 +74,7 @@ def default_derivation_case():
 
 @pytest.fixture(scope="session")
 def rulecheck_corpus():
-    """The rulecheck attribute corpus and its encoding witnesses, built (or read) once per process."""
+    """The rulecheck attribute corpus, built (or read) once per process."""
     from tests.rulecheck_differential_shared import prebuild
     prebuild()
 

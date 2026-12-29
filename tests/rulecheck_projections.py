@@ -149,7 +149,7 @@ FLAGS = {"subgaussian_input": partial(_range, act.SUBGAUSSIAN_LAW),
          "floor_bound": _floor}
 
 @contextlib.contextmanager
-def observe_bypasses(active):
+def observe_bypasses(active, observer=None):
     """Native dict descriptors bypass Attributes.read. Require Python 3.12+ CALL events."""
     failures = []
 
@@ -157,7 +157,7 @@ def observe_bypasses(active):
     storage = {method.__code__ for method in vars(Attributes).values() if hasattr(method, "__code__")}
 
     def native(code, offset, fn, receiver):
-        if type(receiver) is Attributes and active[0] is not None and code not in storage:
+        if active[0] is not None and isinstance(receiver, Attributes) and code is not observer and code not in storage:
             if getattr(fn, "__objclass__", None) is dict:
                 failures.append(CoverageError(("native storage bypass", fn)))
 

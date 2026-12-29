@@ -11,6 +11,8 @@
      boolList  `;`-separated bools, `-` for the empty list
      devList   `;`-separated items, each `_` (absent), `exact` (exact copies) or a mono; `-` for the empty list
    Functions and the keys they read (besides the op, parameter, context and assumption keys below):
+     binding            load at.<column> ...  -> cold term loads (| separated names; * lists keys;
+                                                   _ absent, stored operands percent-encoded)
      forward            xs                     -> rules.forward(op, xs, p, ctx)
      delta              xs dxs (optList)       -> rules.delta(op, xs, dxs, p, ctx)
      delta_terms        xs dxs_s dxs_l dxs_p dxs_g  -> solve._delta_terms (the four channels' terms (shared, local,

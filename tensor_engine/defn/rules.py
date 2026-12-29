@@ -371,13 +371,8 @@ def _contraction(t, product, visit):
         require(matrix.contracts(local), t, "a full input and output side for the matrix action")
         source, frames = matrix.window(a, weight.labels[-1])
         build = program.matmul(replace(product, args=(a, weight)), scaled, frames)
-        def arguments():
-            yield "transpose", structure.parameter(product).transposed, False
-            if a is source:
-                yield "kernel", None, None  # no affine patch gather
-
         return Reading(t, (visit(source),), build, summary(matrix.contraction, 1), b,
-                       domain=lambda op: matrix.applies(op, product, source), arguments=arguments)
+                       domain=lambda op: matrix.applies(op, product, source))
     if a.labels == b.labels:
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
@@ -423,13 +418,11 @@ def _coordinate(t, visit, local, region):
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
         return Reading(t, (visit(x),), program.projection(t, parts), summary(normalise.normalise, 1), gain,
-                       domain=lambda op: normalise.applies(op, parts),
-                       arguments=lambda: normalise.arguments(parts))
+                       domain=lambda op: normalise.applies(op, parts))
     if parts := selection.parts(t):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
-                       domain=lambda op: selection.applies(op, parts),
-                       arguments=lambda: selection.arguments(parts))
+                       domain=lambda op: selection.applies(op, parts))
     if pair := softmax_parts(t):
         x, axis = pair
         if axis.sort == term.KEY:
@@ -437,8 +430,7 @@ def _coordinate(t, visit, local, region):
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     if t.fn in STEPS:
-        return Reading(t, (visit(t.args[0]),), program.step(t.fn), step(),
-                       domain=lambda op: op.attrs.get(FN.name) == t.fn)
+        return Reading(t, (visit(t.args[0]),), program.step(t.fn), step())
     if cell := region(t):
         return cell
     match t.fn, t.args:
@@ -489,8 +481,7 @@ def _instruction(t, visit, local, region):
             transition = rank_one(t)
             require(transition, t, "a differentiated transition bound for this recurrence")
             return Reading(t, tuple(map(visit, t.args)), program.unroll(t, transition), summary(unroll, 0),
-                           domain=lambda op: transition.matches(op, t),
-                           arguments=lambda: (("span", t.labels[1].count, None), ("per", transition.per, None)))
+                           domain=lambda op: transition.matches(op, t))
         case term.Stop(arg=x):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.stop_gradient(a, n), stopped())
         case term.Const(value=0, like=term.Input() as x):
@@ -614,13 +605,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         if (registered or structure.activation(original) or node in boundaries) and (not local or not use_chart):
             # Registry boundaries retain their own domain, alignment and no-core contracts.
             from ..primitives.act import executed
-            def arguments():
-                a = ACTIVATIONS[original.fn]
-                if a.parameter is not None:
-                    yield a.parameter.option, a.value, a.parameter.default
-
             return Reading(node, tuple(map(visit, node.args)), program.activation(original.fn), activation(),
-                           domain=lambda op: executed(op) == original.fn, arguments=arguments)
+                           domain=lambda op: executed(op) == original.fn)
         if not use_chart or node in signed_ports or base is None or base is node or node.labels != base.labels:
             return None
         operand = visit(base)
@@ -649,8 +635,6 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
     result = visit(t)
-    if isinstance(t, term.Fold):
-        result = replace(result, arguments=lambda: (("depth", t.count, None),))
     if local and bounded:
         require(result.transfer is not None and result.transfer.stated is _fixed_stated, t,
                 "a multiplier contract for the whole fixed expression")

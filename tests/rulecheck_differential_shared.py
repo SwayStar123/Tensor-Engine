@@ -50,7 +50,8 @@ import io
 import itertools
 import pickle
 import re
-from collections import ChainMap, Counter
+import sys
+from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import dataclass, replace
@@ -74,8 +75,9 @@ from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
 from tensor_engine.model_zoo import models as M
 from tests import cached, disk_cache, rulecheck_projections as projections
+from tests import rulecheck_operands as operands
 from tests.rulecheck_dag import Index, index_sources as _index_sources
-from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, outside, unreviewed, window
+from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, compared, outside, unreviewed, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
@@ -742,17 +744,6 @@ _RULE_ARMS: list[set] = []      # sinks for the rule-set arms taken inside query
 _MOVE_COVERAGE: list[tuple[set, set]] = []
 
 
-@contextlib.contextmanager
-def _rule_window():
-    """`window()`, and the rule-set arms (`semantics.record_branches`) taken inside it."""
-    with window(), semantics.record_branches() as taken:
-        try:
-            yield
-        finally:
-            for sink in _RULE_ARMS:
-                sink |= taken
-
-
 _OP_FIELDS: dict | None = None     # while `_record` runs: (op id, assumptions id) -> (op, assumptions, `rf.op_fields`)
 
 
@@ -811,14 +802,14 @@ def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, c
         if fn in ("forward", "delta"):
             ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviations, op.inputs,
                            tied)
-            with contextlib.nullcontext() if comparison else _rule_window():
+            with contextlib.nullcontext() if comparison else window():
                 out = (impl["forward"](op, xs, p, ctx) if fn == "forward" else impl["delta"](op, xs, dxs, p, ctx))
             expected = _expected(out, ctx.requires, ctx.emits)
         elif fn == "backward":
-            with contextlib.nullcontext() if comparison else _rule_window():
+            with contextlib.nullcontext() if comparison else window():
                 expected = _expected(impl["backward"](op, xs, g, p, factor, a))
         else:
-            with contextlib.nullcontext() if comparison else _rule_window():
+            with contextlib.nullcontext() if comparison else window():
                 expected = _expected([impl["param_activation"](op, xs, a, factor)])
     except projections.CoverageError:
         raise
@@ -1730,7 +1721,7 @@ def _tail_flag_queries():
 
 @requires_lean
 def test_the_range_flags_distinguish_loaded_weights():
-    mismatches = _flag_mismatches(_tail_flag_queries())
+    mismatches = _flag_mismatches(_frontier()[0])
     assert not mismatches, mismatches
 
 
@@ -1782,7 +1773,7 @@ def _mask_frontier_queries():
         # A malformed layout must be refused on both sides, never a successful query.
         call = next(_attribute_rule_args({"forward": rules.forward}, mask.producer))
         with term_memo.scope():
-            assert _expected_answer(*call) == ERROR
+            assert _expected_answer(*call, comparison=True) == ERROR
         with pytest.raises(ValueError, match=reason):
             _call_fields(*call[1:])
 
@@ -1794,9 +1785,36 @@ def _mask_frontier_queries():
     return queries
 
 
+def _constructor_frontier():
+    """Cold optional labelled arguments: an executed slope, a Dim count and selection bias."""
+    g = Graph()
+    members = g.dim("members", base_size=4, experts=1)
+    scores = g.input("scores", members, encoding="dense")
+    values = g.input("values", (members, g.dim("d")), encoding="dense")
+    active = g.dim("active", base_size=2)
+    for result in (g.act(scores, "leaky_relu", negative_slope=0.25),
+                   g.route(scores, values, members, active, "selected", selection_bias=True)):
+        yield next(_attribute_rule_args({"forward": rules.forward}, result.producer))
+    for op in dict.fromkeys(op for _, _, ops in _coordinated_cases() for op in ops):
+        yield next(_attribute_rule_args({"forward": rules.forward}, op))
+
+
+@cached.cache
+def _frontier():
+    """Generate the direct comparisons and their evidence together, never on a coverage-only replay."""
+    with BranchRecorder(*recorder_scope()) as recorder:
+        flags = _tail_flag_queries()
+        direct = _mask_frontier_queries()
+        for call in _constructor_frontier():
+            query, answer = _instrument_attribute_call(call, {})
+            assert answer != ERROR
+            assert direct.setdefault(query, answer) == answer
+    return flags, direct, recorder.arms()
+
+
 @requires_lean
 def test_the_mask_reader_distinguishes_blocking_from_selection():
-    mismatches = _mismatches(_mask_frontier_queries())
+    mismatches = _mismatches(_frontier()[1])
     assert not mismatches, mismatches
 
 
@@ -1807,11 +1825,7 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
     queries, failed, arms = collected()
     assert not failed, failed
     # Add direct wire/guard comparisons to the same branch universe as the corpus.
-    with BranchRecorder(*recorder_scope()) as recorder:
-        _tail_flag_queries()
-        _mask_frontier_queries()
-        direct = recorder.arms()
-    arms = _merged_arms([arms, direct])
+    arms = _merged_arms([arms, _frontier()[2]])
     taken = {arm.key: was_taken for arm, was_taken in arms}
     assert len(taken) == len(arms), "two branches with the same source text in one function: key them apart"
     # the universe did not collapse: the rules' dispatchers and the grown-part branch are in (every kind's own rules are
@@ -3009,6 +3023,15 @@ def _attribute_rule_args(impl, op):
                     yield impl, fn, op, list(xs), list(dxs), Mono(), scales, Mono(), Mono(), variant, channel
 
 
+@functools.cache
+def _observable_storage(cls):
+    from tensor_engine.attributes import Attributes
+    return issubclass(cls, Attributes) and all(
+        getattr(cls, name) is getattr(Attributes, name)
+        for name in ("get", "__getitem__", "__contains__", "keys", "items", "values", "__iter__", "__len__",
+                     "copy", "__eq__", "__ne__"))
+
+
 class _RecordedAttrs:
     """Identify the owner but leave its native Attributes object in the evaluator's hands."""
 
@@ -3030,11 +3053,13 @@ class _RecordedAttrs:
                 self.current = live
                 self.owners.clear()
             if type(value) is dict:
+                from tensor_engine.attributes import Attributes
                 # A test may attach a dictionary to an otherwise attribute-less graph.
                 # Engine records already own native storage (Editable.__setattr__).
-                from tensor_engine.attributes import Attributes
                 value = Attributes(value)
-            self.owners[id(value)] = owner
+            if not _observable_storage(type(value)):
+                self.active[1].append(projections.CoverageError(("unsupported storage", type(value))))
+            self.owners[id(value)] = owner, None
         return value
 
     def __set__(self, owner, value):
@@ -3064,17 +3089,35 @@ def _attribute_accesses(active_reads):
 
     from tensor_engine import attributes
     raw_read = attributes.read
+    raw_get = dict.get
     storage = _RecordedAttrs(active_reads)
 
+    raw = None
+
     def backing(mapping, key):
+        original = key
         live = active_reads[0]
-        if live is not None and type(mapping) is attributes.Attributes:
-            owner = storage.owners.get(id(mapping)) if storage.current is live else None
-            if owner is None:
+        if live is not None and isinstance(mapping, attributes.Attributes):
+            store = storage.owners.get(id(mapping)) if storage.current is live else None
+            if store is None:
                 active_reads[1].append(projections.CoverageError(("untracked storage", key)))
             else:
-                live.setdefault(owner, set()).add(key)
-        return raw_read(mapping, key)
+                owner, column = store
+                if column is not None:
+                    key = column
+                elif key is not None and isinstance(child := raw_get(mapping, key), attributes.Attributes):
+                    storage.owners[id(child)] = owner, key
+                if key is None and sys._getframe(1).f_code is attributes.Attributes.keys.__code__:
+                    if (state := term_memo._current.get()) is not None and (state.binding or isinstance(live, _Builder)):
+                        key = operands.KEYS
+                if raw is not None:
+                    raw.setdefault(owner, set()).add(key)
+                state = term_memo._current.get()
+                if state is not None and state.binding and isinstance(live, _Evaluation):
+                    live.construction.setdefault(owner, set()).add(key)
+                else:
+                    live.setdefault(owner, set()).add(key)
+        return raw_read(mapping, original)
 
     def whole(method):
         # The remaining dictionary observers do not go through Attributes.read.
@@ -3106,19 +3149,11 @@ def _attribute_accesses(active_reads):
 
     def read_flag(expr, env):
         nonlocal condition
-        if isinstance(expr, rulelang.FixedSums):
-            state = term_memo._current.get()
-            terms = getattr(state, "fixed_sources", {}).get((env.op, env.direction, expr))
-            if terms is not None and env.rule_set is exports[env.direction].get(env.op.kind):
-                local = term_memo._Scope()
-                local.terms.update(terms)
-                token = term_memo._current.set(local)
-                try:
-                    value = holds(expr, env)
-                finally:
-                    term_memo._current.reset(token)
-                term_memo.table("rulecheck fixed bits").setdefault(expr.input, set()).add(value)
-                return value
+        if (active_reads[0] is not None and isinstance(expr, rulelang.FixedSums)
+                and env.rule_set is exports[env.direction].get(env.op.kind)):
+            value = holds(expr, env)
+            term_memo.table("rulecheck fixed bits").setdefault(expr.input, set()).add(value)
+            return value
         if condition is None or condition is not expr:
             return holds(expr, env)
         condition = None
@@ -3175,6 +3210,7 @@ def _attribute_accesses(active_reads):
         # The Lean flag-arm probes and test_keymask_diagonal check consumption. Independently
         # check source and value here. A warm certificate can reuse reads but cannot add any.
         def read(*args):
+            nonlocal raw
             saved = active_reads[0]
             if saved is None:
                 return reader(*args)
@@ -3189,6 +3225,7 @@ def _attribute_accesses(active_reads):
                 key = reference, owner, id(init), None if flag else id(args[1])
                 if key not in table:
                     active_reads[0] = expected
+                    previous, raw = raw, None
                     token = term_memo._current.set(term_memo._Scope())
                     try:
                         with outside(), provenance.memoized(init or {}):
@@ -3197,6 +3234,7 @@ def _attribute_accesses(active_reads):
                         raise projections.CoverageError("cannot verify derived input") from error
                     finally:
                         term_memo._current.reset(token)
+                        raw = previous
                     table[key] = value, expected, init, None if flag else args[1]
                 value, expected, _, _ = table[key]
                 active_reads[0] = actual
@@ -3212,27 +3250,102 @@ def _attribute_accesses(active_reads):
                         saved.setdefault(owner, set()).update(extra)
         return read
 
+    from tensor_engine.defn import rules as terms
+    bind = terms.instantiate
+
+    def checking(op, *args, **kw):
+        live = active_reads[0]
+        if not isinstance(live, _Evaluation) or op is not live.consumer:
+            return bind(op, *args, **kw)
+        # A guard and the executor may read the same key. Keep their accounts separate.
+        active_reads[0] = live.guards
+        try:
+            return bind(op, *args, **kw)
+        finally:
+            active_reads[0] = live
+
+    from tests import rulecheck_chart_evidence as wires
+    from tensor_engine.defn import scalar, slots, writes
+
+    in_wire = False
+
+    def chart_wire(encode, check):
+        verify = wires.observe(encode, check, active_reads)
+
+        def observed(*args, **kw):
+            nonlocal in_wire
+            live, before = active_reads[0], in_wire
+            if live is None or not (before or isinstance(live, _Evaluation)
+                                    and rf._chart_fields(primitives.of(live.consumer).rule_set)):
+                return encode(*args, **kw)
+            in_wire = True
+            try:
+                return verify(*args, **kw)
+            except AssertionError as error:
+                raise projections.CoverageError(str(error)) from error
+            finally:
+                in_wire = before
+        return observed
+
+    changes = [
+        (vars(scalar), "_encode", chart_wire(scalar._encode, wires.check_scalar)),
+        (vars(slots), "_wire", chart_wire(slots._wire, wires.check_slots)),
+        (vars(writes), "draw", chart_wire(writes.draw, wires.check_draw)),
+        (semantics._EVALUATORS, rulelang.If, decide),
+        (vars(semantics), "holds", read_flag),
+        (semantics._EVALUATORS, rulelang.Case, choose),
+        (vars(semantics), "_str", read_string),
+        (vars(terms), "instantiate", checking),
+        (vars(keymask_module), "hidden_diagonal", projected(keymask_module.hidden_diagonal, projections.diagonal)),
+        *((vocabulary.FLAGS, k, projected(vocabulary.FLAGS[k], v, flag=True)) for k, v in projections.FLAGS.items())
+    ]
+
+    @contextlib.contextmanager
+    def tracing(trace, reference=False):
+        nonlocal raw
+        raw = trace
+        if reference:
+            for table, key, value in originals:
+                table[key] = value
+        try:
+            yield
+        finally:
+            if reference:
+                for table, key, value in changes:
+                    table[key] = value
+            raw = None
+
+    originals = [(table, key, table[key]) for table, key, _ in changes]
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(attributes, "read", backing)
         for method in (dict.copy, dict.__eq__, dict.__ne__):
             patch.setattr(attributes.Attributes, method.__name__, whole(method))
-        patch.setitem(semantics._EVALUATORS, rulelang.If, decide)
-        patch.setattr(semantics, "holds", read_flag)
-        patch.setitem(semantics._EVALUATORS, rulelang.Case, choose)
-        patch.setattr(semantics, "_str", read_string)
+        for table, key, value in changes:
+            patch.setitem(table, key, value)
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", storage, raising=False)
-        for name, reference in projections.FLAGS.items():
-            patch.setitem(vocabulary.FLAGS, name, projected(vocabulary.FLAGS[name], reference, flag=True))
-        patch.setattr(keymask_module, "hidden_diagonal",
-                      projected(keymask_module.hidden_diagonal, projections.diagonal))
-        with projections.observe_bypasses(active_reads) as failures:
-            active_reads.append(failures)
+        with projections.observe_bypasses(active_reads, backing.__code__) as failures:
+            active_reads.extend((failures, tracing))
             try:
                 yield
             finally:
-                active_reads.pop()
+                del active_reads[1:]
+
+
+class _Builder(dict):
+    """Construction including an explicit keys() observation on an already-warm term."""
+
+
+class _Evaluation(dict):
+    """Cold observation. A declaration's predicate never pays for a read by its caller."""
+
+    def __init__(self, consumer, *, guard=False):
+        self.consumer = consumer
+        self.construction = {}
+        if not guard:
+            self.guards = _Evaluation(consumer, guard=True)
+            self.guards.construction = self.construction
 
 
 def _instrument_attribute_call(args, reads):
@@ -3303,7 +3416,7 @@ def _binding(op, active_reads, live=None):
     bindings = term_memo.table("rulecheck dependencies")
     if op not in bindings:
         state.observe(op)
-        binding = {}
+        binding = _Builder()
         active_reads[0] = binding
         try:
             if op in state.terms:
@@ -3315,7 +3428,7 @@ def _binding(op, active_reads, live=None):
             active_reads[0] = None
         for owner, attrs in binding.items():
             for key in attrs:
-                assert (id(owner.attrs), key) in state.keys, ("untracked term dependency", key)
+                assert (id(owner.attrs), None if key == operands.KEYS else key) in state.keys, ("untracked term dependency", key)
         bindings[op] = binding
     if live is not None:
         for owner, attrs in bindings[op].items():
@@ -3334,7 +3447,7 @@ def _different_operand(value):
     if isinstance(value, Dim):
         return None
     if isinstance(value, str):
-        return "channel" if value != "channel" else "head"
+        return value + "_different"
     assert value is None
     return Graph().dim("other", width=1)
 
@@ -3345,14 +3458,43 @@ class _BindingRead:
     key: str | None
 
 
+def _challenge_operands(op, out, cell, guards, declared, *, bind=None):
+    """Corrupt one actual labelled argument at a time, keeping the term fixed."""
+    from tensor_engine.defn import rules as terms
+    checked = set()
+    for key, value, default in operands.labelled(cell):
+        assert key in guards.get(op, ()), f"unchecked labelled operand {key}"
+        if value is operands.PRESENT:
+            changed = dict(op.attrs)
+            del changed[key]
+            with _fixed_term_argument(op, changed):
+                with pytest.raises(solve.DerivationError):
+                    terms.matches_domain(op, out, cell)
+                with pytest.raises(solve.DerivationError):
+                    terms.instantiate(op, None, declared)
+            checked.add(key)
+            continue
+        assert op.attrs.get(key, default) == value, key
+        with _fixed_term_argument(op, {**op.attrs, key: _different_operand(value)}):
+            assert terms.matches_domain(op, out, cell) is False, key
+            if declared.source is not None:
+                with pytest.raises(solve.DerivationError):
+                    terms.instantiate(op, out if bind else None, declared, requested=cell if bind else None)
+            if bind:
+                with pytest.raises(AssertionError, match="unbound evidence transfer"):
+                    bind()
+        checked.add(key)
+    return checked
+
+
 def _check_domain(op, primitive, reads, active_reads):
-    """Require the actual labelled operand and both predicate and instantiation rejecting its corruption."""
-    from tensor_engine.defn import rules as terms, term as t
+    """Check the actual domain and declaration. Preserve non-equality reads as obligations."""
+    from tensor_engine.defn import rules as terms
     receipts = term_memo.table("rulecheck domains")
     if op not in receipts:
         out = term_memo.term_for(primitive, op).out
         rs = primitive.rule_set
-        guards, live = {}, {}
+        guards = {}
         active_reads[0] = guards
         try:
             checked = terms.instantiate(op, None, rs)
@@ -3368,24 +3510,13 @@ def _check_domain(op, primitive, reads, active_reads):
             active_reads[0] = None
         cell = terms.read(out, local=True, declared=rs)
         assert terms.matches_domain(op, out, cell)
-        operands = {name: (value, default) for name, value, default in cell.arguments()} if cell.arguments else {}
-        assert operands.keys() <= guards.get(op, set()), "unchecked labelled operand"
-        for owner, keys in guards.items():
-            for key in keys:
-                if owner is not op or key not in operands:
-                    live.setdefault(owner, set()).add(key)
-                    continue
-                value, default = operands[key]
-                assert owner.attrs.get(key, default) == value, key
-                other = "head" if value is None and isinstance(out, t.Rec) else _different_operand(value)
-                with _fixed_term_argument(owner, {**owner.attrs, key: other}):
-                    assert terms.matches_domain(op, out, cell) is False, key
-                    with pytest.raises(solve.DerivationError):
-                        terms.instantiate(op, None, rs)
-        receipts[op] = live
-    for owner, keys in receipts[op].items():
-        # A domain is shared across directions; this receipt cannot discharge any evaluator read.
-        reads.setdefault(owner, set()).update(_BindingRead(key) for key in keys)
+        verified = _challenge_operands(op, out, cell, guards, rs)
+        receipts[op] = guards, verified
+    guards, verified = receipts[op]
+    for owner, keys in guards.items():
+        reads.setdefault(owner, set()).update(_BindingRead(key) for key in keys
+                                             if owner is not op or key not in verified)
+    return verified
 
 
 @functools.cache
@@ -3425,37 +3556,31 @@ def _bind_inputs(fn, op, reads, active_reads):
     # Even on calls to an undefined direction, audit the chart and its full input proof. Only the
     # binding exists in that case; any actual evaluation reads are always recorded separately.
     binding = {} if chart and not primitive.defines(fn) else reads
-    bound = {}
+    verified = set()
+    construction = {}
     if rs.source is not None:
-        bound[op] = _binding(op, active_reads, binding if chart else None)
-        # instantiate checks the term's ports, theorem and domain (tests/plants/leaves.py::_leaf).
-        _check_domain(op, primitive, reads, active_reads)
+        _binding(op, active_reads, binding if chart else construction)
+        verified = _check_domain(op, primitive, reads, active_reads)
     if fn == "backward" and len(op.inputs) > 1:
         checked = term_memo.table("rulecheck peer axes")
+        term = _binding(op, active_reads, construction)
         if op not in checked:
-            term = _binding(op, active_reads)
             _check_peer_axes(op, term)
             checked[op] = term
-        bound[op] = checked[op]
     if fn == "forward" and rs.forward_homogeneity is not None:
-        bound[op] = _binding(op, active_reads)  # no regime reads (tests/plants/engine.py::_homogeneity)
-    fixed = {}
+        _binding(op, active_reads, construction)
     for source in _fixed_sources(rs, fn):
         producer = op.inputs[source.input].producer
         if op.attrs.get(source.axis) is not None and producer is not None:
-            # Build the operands here but never prewarm the evaluator. Only the
-            # matching condition may use them, and only while reading its bit.
-            fixed[op, fn, source] = {node: _binding(node, active_reads) for node in (op, producer)}
+            for node in (op, producer):
+                _binding(node, active_reads, construction)
     if chart:
         _chart_inputs(op, binding, active_reads)
-        terms = term_memo.table("rulecheck charts")["scope"].terms
-        for port in op.inputs:
-            if port.producer is not None:
-                bound[port.producer] = terms[port.producer]
         if binding is not reads:
             for owner, keys in binding.items():
-                reads.setdefault(owner, set()).update(_BindingRead(key) for key in keys)
-    return bound, fixed
+                reads.setdefault(owner, set()).update(key if isinstance(key, operands.Lookup) else _BindingRead(key)
+                                                     for key in keys)
+    return verified, construction
 
 
 def _chart_producer(parent, evidence, active_reads):
@@ -3463,7 +3588,10 @@ def _chart_producer(parent, evidence, active_reads):
     from tensor_engine.defn import rules as terms
     primitive = primitives.of(parent)
     rs = primitive.rule_set
-    d = _binding(parent, active_reads, evidence if rf._chart_fields(rs) else None)
+    construction = {}
+    d = _binding(parent, active_reads, construction)
+    for owner, keys in construction.items():
+        operands.retain(owner, keys, evidence)
     assert d is not None, "chart evidence requires an executable source"
     from tensor_engine.defn.term import Input as Port
 
@@ -3482,25 +3610,9 @@ def _chart_producer(parent, evidence, active_reads):
         cell = bind()
     finally:
         active_reads[0] = None
-    operands = {name: (value, default) for name, value, default in cell.arguments()} if cell.arguments else {}
-    assert operands.keys() <= guards.get(parent, set()), "unchecked labelled operand"
+    verified = _challenge_operands(parent, d.out, cell, guards, rs, bind=bind)
     for owner, keys in guards.items():
-        for key in keys:
-            if owner is not parent or key not in operands:
-                evidence.setdefault(owner, set()).add(key)
-                continue
-            value, default = operands[key]
-            assert owner.attrs.get(key, default) == value
-            with _fixed_term_argument(owner, {**owner.attrs, key: _different_operand(value)}):
-                assert terms.matches_domain(parent, d.out, cell) is False, key
-                if rs.source is not None:
-                    # Test the actual instantiator independently of bind's structural precondition.
-                    with pytest.raises(solve.DerivationError):
-                        terms.instantiate(parent, d.out, rs, requested=cell)
-                # A hand declaration's instantiate only checks replay. Its evidence is
-                # certified here by the actual labelled domain for that requested transfer.
-                with pytest.raises(AssertionError, match="unbound evidence transfer"):
-                    bind()
+        evidence.setdefault(owner, set()).update(k for k in keys if owner is not parent or k not in verified)
 
 
 def _chart_inputs(op, reads, active_reads):
@@ -3560,14 +3672,16 @@ def _rule_inputs(args, reads, active_reads):
     _, fn, op, *_ = args
     with term_memo.scope(), (provenance.memoized({}) if provenance.memoized_state() is None
                              else contextlib.nullcontext()):
-        bound, fixed = _bind_inputs(fn, op, reads, active_reads)
+        verified, construction = _bind_inputs(fn, op, reads, active_reads)
         a, summed = args[9], None
         if (a.init_coherent and SUMMED in rules.coherent_dims(op, a)
                 and _reads_coherent_count(primitives.of(op).rule_set, fn)):
             summed = _bind_summed_count(op, active_reads)
-            bound[op] = term_memo._current.get().terms[op]
+            _binding(op, active_reads, construction)
+        for owner, keys in construction.items():
+            operands.retain(owner, keys, reads)
         try:
-            yield summed, (bound, fixed)
+            yield summed, verified
         finally:
             if len(active_reads) > 1 and active_reads[1]:
                 error = active_reads[1][0]
@@ -3575,56 +3689,58 @@ def _rule_inputs(args, reads, active_reads):
 
 
 @contextlib.contextmanager
-def _fresh_evaluator(op, bound):
-    """Only import the binding and chart evidence just certified, never enclosing evaluator facts."""
-    state = term_memo._Scope()
-    # Construction can be shared, but only the terms justified for this call may be reused.
-    terms, state.fixed_sources = bound
-    state.terms.update(terms)
-    state.reference = term_memo.table("rulecheck reference certificates")
-    primitive = primitives.of(op)
-    if primitive.rule_set.source is not None:
-        state.facts["term exponent rules", primitive.rule_set] = {op: primitive.rule_set}
-    chart = term_memo._current.get().facts.get("rulecheck charts")
-    if chart and rf._chart_fields(primitive.rule_set):
-        # The checked input wires and write facts belong only to this chart's cold traversal.
-        for key in ("entry floors", "entry ceilings"):
-            if key in chart["scope"].facts:
-                state.facts[key] = ChainMap({}, chart["scope"].facts[key])
-    token = term_memo._current.set(state)
+def _fresh_evaluator():
+    """An ordinary outermost reading: no terms, declarations or facts installed."""
+    init = provenance.memoized_state()["init"]
+    token = term_memo._current.set(None)
     try:
-        with provenance.memoized(provenance.memoized_state()["init"]):
-            if chart and rf._chart_fields(primitive.rule_set):
-                for name in ("write summaries", "write conditioning"):
-                    for key, (table, held) in chart["provenance"].get(name, {}).items():
-                        provenance.memoized_state().setdefault(name, {})[key] = ChainMap({}, table), held
+        with term_memo.scope(), provenance.memoized(init):
             yield
     finally:
         term_memo._current.reset(token)
 
 
-def _observed_answer(args, reads, active_reads, bound, tied=False):
-    # Both runs see the same actual dictionaries. The first charges all lookups
-    # inside the evaluator, not _expected_answer's context/argument bookkeeping.
-    with _fresh_evaluator(args[2], bound):
-        observed = _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
+def _observed_answer(args, reads, active_reads, verified, tied=False):
+    from tests.rulecheck_chart_evidence import _Trace
+    op = args[2]
+    measured, actual, ordinary = _Evaluation(op), _Trace(), _Trace()
+    trace = active_reads[2]
+    with _fresh_evaluator(), trace(actual), semantics.record_branches() as taken:
+        impl = _instrumented(args[0], args[1], measured, active_reads)
+        observed = _expected_answer(impl, *args[1:], tied=tied)
         bits = term_memo._current.get().facts.get("rulecheck fixed bits")
-    with _fresh_evaluator(args[2], bound):
-        expected = _expected_answer(*args, tied=tied, comparison=True)
+    with _fresh_evaluator(), trace(ordinary, reference=True):
+        impl = _instrumented(args[0], args[1], {}, active_reads)
+        expected = _expected_answer(impl, *args[1:], tied=tied, comparison=True)
         assert observed == expected, "instrumentation changed the rule answer"
-    return observed, bits
+        assert actual == ordinary, ("instrumentation changed the rule reads", actual, ordinary)
+    for owner, keys in measured.items():
+        reads.setdefault(owner, set()).update(keys)
+    for owner, keys in measured.guards.items():
+        reads.setdefault(owner, set()).update(_BindingRead(k) for k in keys
+                                             if owner is not op or k not in verified)
+    for owner, keys in measured.construction.items():
+        if owner is op and not primitives.of(op).defines(args[1]) and rf._chart_fields(primitives.of(op).rule_set):
+            reads.setdefault(owner, set()).update(_BindingRead(key) for key in keys)
+        else:
+            operands.retain(owner, keys, reads)
+    return observed, bits, taken
 
 
 def _check_fixed_bits(fields, bits):
     sent = fields.get("fixed_sums", "").split(";")
     for slot, values in bits.items():
+        if sent == ["-"] and fields.get("copy_axis") == "-":
+            assert values == {False}, "fixed_sums"
+            continue
         assert slot < len(sent) and {str(int(value)) for value in values} == {sent[slot]}, "fixed_sums"
 
 
 def _call_with_attribute_reads(args, reads, active_reads, tied=False):
-    with _rule_inputs(args, reads, active_reads) as (summed, bound):
-        answer, bits = _observed_answer(args, reads, active_reads, bound, tied)
-        with _fresh_evaluator(args[2], bound):
+    # A piecewise call is compared on its rays instead. Do not count unsent branches.
+    with compared(), _rule_inputs(args, reads, active_reads) as (summed, verified):
+        answer, bits, taken = _observed_answer(args, reads, active_reads, verified, tied)
+        with _fresh_evaluator():
             query = rf.query(args[1], _call_fields(*args[1:]))
         if summed is not None or bits:
             fields = dict(part.split("=", 1) for part in query.split()[1:])
@@ -3632,18 +3748,20 @@ def _call_with_attribute_reads(args, reads, active_reads, tied=False):
                 _check_fixed_bits(fields, bits)
             if summed is not None:
                 _check_summed_count(args[2], fields.get("ic", ""), summed)
-        return query, answer
+    for sink in _RULE_ARMS:
+        sink.update(taken)
+    return query, answer
 
 
 def _replay_attribute_reads(args, reads, active_reads):
     """Replay without serializing. A recorder failure must not look like a legitimate rule refusal."""
-    with _rule_inputs(args, reads, active_reads) as (summed, bound):
-        observed, bits = _observed_answer(args, reads, active_reads, bound)
+    with _rule_inputs(args, reads, active_reads) as (summed, verified):
+        observed, bits, _ = _observed_answer(args, reads, active_reads, verified)
         if bits:
-            with _fresh_evaluator(args[2], bound):
+            with _fresh_evaluator():
                 _check_fixed_bits(rf.op_fields(args[2], args[9]), bits)
         if summed is not None:
-            with _fresh_evaluator(args[2], bound):
+            with _fresh_evaluator():
                 _check_summed_count(args[2], rf.assumption_fields(args[9], args[2]).get("ic", ""), summed)
         return observed
 
@@ -4033,7 +4151,7 @@ def _attribute_supplemental_calls():
     return candidates, tuple(supplemental)
 
 
-def _attribute_reads(active_reads, *, trust_recorded_reads, paths=None):
+def _attribute_reads(active_reads, *, trust_recorded_reads, paths=None, loads=None):
     """Every attribute read of every modelled rule call of the corpora, as (args, owner, attribute)."""
     from tests.test_rulecheck import MODELLED_KINDS
 
@@ -4049,10 +4167,24 @@ def _attribute_reads(active_reads, *, trust_recorded_reads, paths=None):
                     _replay_attribute_reads(args, actual, active_reads)
                 except rf.Piecewise:
                     pass
-                pending.extend((args, owner, attr) for owner, attrs in actual.items() for attr in attrs)
+                pending.extend(events(args, actual))
         return indexed(pending)
 
+    seen = set()
+
+    def events(args, actual):
+        for owner, keys in actual.items():
+            if loads is not None:
+                request = owner, frozenset(k for k in keys if isinstance(k, operands.Lookup))
+                if request[1] and request not in seen:
+                    loads.record(owner, request[1])
+                    seen.add(request)
+            for key in keys:
+                if loads is None or not isinstance(key, operands.Lookup):
+                    yield args, owner, key
+
     def indexed(batch):
+        seen.clear()  # only this immutable batch may reuse a storage projection
         if paths is not None:
             _index_sources(batch, paths)
         return batch
@@ -4060,8 +4192,8 @@ def _attribute_reads(active_reads, *, trust_recorded_reads, paths=None):
     if trust_recorded_reads:
         stream = iter(_attribute_calls())
         while chunk := list(itertools.islice(stream, CALLS_PER_CHUNK)):
-            yield from indexed([(args, owner, attr) for args, recorded in chunk if args[2].kind in MODELLED_KINDS
-                                for owner, attrs in recorded.items() for attr in attrs])
+            yield from indexed([event for args, recorded in chunk if args[2].kind in MODELLED_KINDS
+                                for event in events(args, recorded)])
     else:
         # Only the small, private mutation corpora replay stored calls; the disk corpus trusts its read sets.
         yield from replay(_attribute_calls())
@@ -4434,12 +4566,14 @@ def _source_key(op, owner, key, paths=None, origins=None):
     return (*key, path)
 
 
-def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
+def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None, loads=None):
     """One witness per (source, direction), restricted to ``only`` in focused mutation tests.
 
     Keep just the first witness per obligation as the calls stream through one chunk at a time.
     """
     obligations, guards = set(), set()
+    if loads is None:
+        loads = operands.Loads()
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "member_values": (False, True), "private_input": (False, True), "selects_all": (False, True),
@@ -4522,8 +4656,11 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
         call = next(_attribute_rule_args({"backward": rules.backward}, slot_op))
         _slot_permutation_queries(slot_op, call, instruction)
         _index_sources(records, paths)
-        corpus = _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads, paths=paths)
+        corpus = _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads, paths=paths, loads=loads)
         for args, owner, read in itertools.chain(records, corpus, variants()):
+            if isinstance(read, operands.Lookup):
+                loads.record(owner, (read,))
+                continue
             guard = isinstance(read, _BindingRead)
             selector = isinstance(read, _SelectorRead)
             attr = read.key if guard or selector else read
@@ -4570,20 +4707,21 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
 
 
 def _build_witness_payload() -> bytes:
-    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+    loads = operands.Loads()
+    witnesses = _build_attribute_encoding_witnesses(trust_recorded_reads=True, loads=loads)
+    return pickle.dumps((witnesses, loads.queries))
 
 
 _attribute_witness_payload = disk_cache.entry("witnesses", f"{__name__}:_build_witness_payload")
 
 
 def prebuild() -> None:
-    """Build (or read) the entries the attribute tests read (conftest's `rulecheck_corpus`)."""
+    """The corpus is shared. Only its two witness consumers request the secondary cache."""
     corpus()
-    _attribute_witness_payload()
 
 
 def _attribute_encoding_witnesses():
-    return _loaded(_attribute_witness_payload())
+    return _loaded(_attribute_witness_payload())[0]
 
 
 def _attribute_witness_calls(witnesses, instruction=None):
@@ -5137,7 +5275,11 @@ def helper_only_attribute_read_test(*accesses):
 @READS
 def test_every_attribute_witness_pair_is_consumed_by_protocol():
     """The executable must preserve every attribute-only difference in Python's answers."""
-    pairs = list(_attribute_witness_calls(_attribute_encoding_witnesses()))
+    witnesses, loads = _loaded(_attribute_witness_payload())
+    assert loads
+    for (query, expected), actual in zip(loads.items(), _run_lean(list(loads)), strict=True):
+        assert actual == expected, (query, expected, actual)
+    pairs = list(_attribute_witness_calls(witnesses))
     queries = [query for _, calls in pairs for query, _ in calls]
     answers = [ERROR if line.startswith("error ") else _parse_answer(line) for line in _run_lean(queries)]
     for i, (key, calls) in enumerate(pairs):

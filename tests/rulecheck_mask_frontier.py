@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from tensor_engine import Graph, Mono
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.primitives import norm
-from tests.branch_coverage import window
 
 
 def reduction_sources(check, reject):
@@ -49,10 +48,10 @@ def reduction_sources(check, reject):
     # Compare the static operands with the shape- and dtype-dependent readings.
     assert norm.Norm().defn(centred).origins == ()
     assert norm.Norm().defn(normal).origins == (0,)
-    with window():
-        assert norm._centred_single(centred, (2, 3, 1))
-        assert not norm._centred_single(normal, (2, 4))
-        assert norm._eps(normal, SimpleNamespace(dtype=torch.float32)) == torch.finfo(torch.float32).eps
+    # Runtime-only controls do not contribute to exponent branch coverage.
+    assert norm._centred_single(centred, (2, 3, 1))
+    assert not norm._centred_single(normal, (2, 4))
+    assert norm._eps(normal, SimpleNamespace(dtype=torch.float32)) == torch.finfo(torch.float32).eps
     norm_case("clamped", Reduction((d,), rank=4), kind="l2", constant_gain=0.5, clamp=True)
     norm_case("many", Reduction((d,), rank=4), layout=("batch", Mono(), Mono(), d))
     norm_case("trailing", Reduction((d,)), layout=None, placement=("batch", d))

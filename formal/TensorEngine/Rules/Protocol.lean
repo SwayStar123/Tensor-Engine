@@ -91,7 +91,20 @@ def pullback (copies : List (Option Exp)) (a : Assumptions)
       need terms[if a.gradientScale == "training" then 0 else 1]? "broadcast gradient" >>= fun v => pure (some v)
     | (g, _) => pure g
 
+/-- Execute the cold binder's reads on one owner frame. Absence and a stored None
+    differ. Enumeration reads the domain, not the values. -/
+def loadOperands (f : Fields) : Except String String := do
+  let store := f.filterMap fun (name, value) =>
+    if name.startsWith "at." then some ((name.drop 3).toString, value) else none
+  let keys := (str f "load").splitOn "|"
+  let results ← keys.mapM fun k => do
+    if k.isEmpty then throw "missing operand address"
+    if k == "*" then return ",".intercalate (store.map Prod.fst)
+    return str store k "_"
+  return "ok operands=" ++ "|".intercalate results
+
 def answer (fn : String) (f : Fields) : Except String String := do
+  if fn == "binding" then return ← loadOperands f
   let ctx ← context f
   let a := ctx.assumptions
   if fn == "forward" then

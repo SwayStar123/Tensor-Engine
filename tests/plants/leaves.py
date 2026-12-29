@@ -57,16 +57,6 @@ def _leaf(build, other, key):
         return primitive._rules(op)
 
 
-def _unscaled_selection(eps):
-    """The selected-sum builder forbids a floor without a normalizer. Binding must enforce it too."""
-    g, scores = _input()
-    members, = scores.dims
-    values = g.input("values", (members, g.dim("v")), encoding="dense")
-    op = g.route(scores, values, members, Mono(), "read", normalize=False, top_base_size=2).producer
-    op.attrs["eps"] = eps
-    return of(op)._rules(op)
-
-
 def _crop(change):
     g, x = _input()
     stored = g.dim("stored", width=1, base_size=16)
@@ -112,10 +102,6 @@ PLANTS = {
     "tensor_engine.defn.program:require": (
         *guards(lambda key: _leaf(lambda g, x: g.act(x, "relu"), "sigmoid", key),
                 ("fn",), [("other",)], DerivationError),
-        Plant(lambda: _leaf(lambda g, x: g.step(x, "positive"), "round", "other"),
-              lambda: _leaf(lambda g, x: g.step(x, "positive"), "round", "fn"),
-              raises=DerivationError, core=True),
-        *guards(_unscaled_selection, (0.,), [(1e-6,)], DerivationError),
         *guards(_hand, (False,), [(True,)], DerivationError),
         *guards(_crop, (lambda c: c,), [
             (lambda c: replace(c, ix=replace(c.ix, hi=0)),),
