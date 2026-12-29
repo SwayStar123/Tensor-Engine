@@ -89,6 +89,8 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from typing import NamedTuple
@@ -1551,24 +1553,27 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
             and any(f"TensorEngine.{t}" in one_sided_roots for t in c.theorems())]
 
 
-def build_dump(*, no_cache: bool = False) -> str:
-    """Build the dump's local imports and every claim library once for both passes; return the Lean source."""
+@contextmanager
+def build_dump(*, no_cache: bool = False) -> Iterator[str]:
+    """Build the dump's imports once and protect both passes from a concurrent --check clearing the build."""
     from filelock import FileLock
     from tools.lean_import_closure import imports
 
     source = (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")
-    modules = {m for m in imports(source) if FORMAL.joinpath(*m.split(".")).with_suffix(".lean").is_file()}
+    modules = {m for m in imports(source) if module_path(m).is_file()}
     libs = {c.library for c in CLAIMS.values()}
-    with FileLock(FORMAL / ".lake" / "build.lock"):
-        cmd = [sys.executable, "tools/lean_cache.py", "build", *sorted(modules | libs)]
-        if no_cache:
-            cmd.append("--no-cache")
-        subprocess.run(cmd, cwd=ROOT, stdout=2, check=True)  # keep build logs out of the report on stdout
-    return "".join(f"import {m}\n" for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib)) + source
+    cmd = [sys.executable, "tools/lean_cache.py", "build", *sorted(modules | libs)]
+    if no_cache:
+        cmd.append("--no-cache")
+    # Keep unrelated builds (including pytest collection) free to take build.lock during the walk.
+    with FileLock(FORMAL / ".lake" / "dump.lock"):
+        with FileLock(FORMAL / ".lake" / "build.lock"):
+            subprocess.run(cmd, cwd=ROOT, stdout=2, check=True)  # keep logs out of the report on stdout
+        extra = (m for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib))
+        yield "".join(f"import {m}\n" for m in extra) + source
 
 
-def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None, *,
-             source: str | None = None) -> None:
+def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None, *, source: str) -> None:
     """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
     if lake is None:
@@ -1577,7 +1582,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
              "demote": "" if total is None else "".join(f"{root} {group}\n"
                                                          for root, group in demoted_roots(total).items()),
-             "deps": build_dump() if source is None else source}
+             "deps": source}
     paths = {}
     try:
         for key, text in texts.items():
@@ -2249,12 +2254,12 @@ def credit_text(total: dict[str, str]) -> str:
 def report(deps_file: Path | None = None, *, no_cache: bool = False) -> tuple[str, frozenset[str]]:
     if deps_file is not None:
         return _report_from_dump(deps_file)
-    source = build_dump(no_cache=no_cache)
     with tempfile.TemporaryDirectory() as tmp:
         deps_file = Path(tmp) / "deps.txt"
-        run_lean(roots(frozenset()), deps_file, None, source=source)
-        found = total_claims(read_statements(deps_file))
-        run_lean(roots(found), deps_file, found, source=source)
+        with build_dump(no_cache=no_cache) as source:
+            run_lean(roots(frozenset()), deps_file, None, source=source)
+            found = total_claims(read_statements(deps_file))
+            run_lean(roots(found), deps_file, found, source=source)
         return _report_from_dump(deps_file)
 
 

@@ -618,7 +618,8 @@ _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
 
 @pytest.fixture(scope="module")
 def dump_source():
-    return fm.build_dump()
+    with fm.build_dump() as source:
+        yield source
 
 
 @pytest.fixture(scope="module")
