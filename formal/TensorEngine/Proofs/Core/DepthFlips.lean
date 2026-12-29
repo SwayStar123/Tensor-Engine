@@ -48,7 +48,8 @@ def Changes (X : Ω → Sample) (l : Nat) (ps : List String) (σ : Ω → Ω) : 
   ∀ ω, X (σ ω) = { X ω with θ := twist (X ω).θ l ps }
 
 /-- The sampling contract for `stream ... own`: individual local draws have commuting sign
-    symmetries at each layer. No symmetry is needed for non-draw parameters. -/
+    symmetries at each layer. The engine samples the draws independently of buffers, op noise and x0,
+    which the flips hold fixed. `Fresh` needs only this joint sign symmetry, not full independence. -/
 def Fresh (ns : List Node) (c : Carry) (μ : Measure Ω) (X : Ω → Sample) (L : Nat) : Prop :=
   ∀ l : Fin L, ∃ flip : String → Ω → Ω,
     (∀ p q, Function.Commute (flip p) (flip q)) ∧

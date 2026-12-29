@@ -6,6 +6,7 @@
    (`decide_involution`), hence `Flips` for their sum (`decide_flips`). Trusted graph data: the scheduled block and
    its inputs, the valued terms and their environments (including fixed buffers and local kernels outside
    TermEval), and the `stream ... own` draws' per-copy sign symmetries with other data fixed.
+   Also trusted: the executed residual update returns the stream input plus the multiplier times the sum of write slots.
    With finite second moments, each write entry then has mean zero and is orthogonal to every earlier
    layer's (`FlipsOver`, `Flips`), the hypotheses of `residual_forward`, `residual_depth_bound` and of
    `residual_depth_sums`' orthogonal reading. Soundness: `Proofs/Core/DepthTie.lean`, `DepthTieClaims.lean`.

@@ -1,7 +1,8 @@
 /- The claims `Generated.flipShown` names follow from writes that flip over the earlier layers (`Flips`), with their
    branches' finite second moments: every premise the table names is unneeded there (`Cert.flipShows`). The start x0
    is fixed, as in the claims; the flip fixes the stream input, so it holds given x0. `DepthFlips.lean` constructs
-   these flips from the decision and the graph's sampling and execution data. See `DepthWitness.lean` for a graph instance. -/
+   these flips for the sum of write slots. See `DepthWitness.lean` for a graph instance.
+   As listed in `Core/DepthTie.lean`, we trust the executed update to add that sum times the multiplier to the stream. -/
 import TensorEngine.Proofs.Composition
 import TensorEngine.Proofs.Core.DepthTie
 
@@ -60,10 +61,10 @@ theorem residual_depth_bound_of_flips :
   exact ⟨L0, fun L b hL hf hb hle =>
     h L b hL (fun _ _ hne => flips_cross hf hne) (fun l => flips_mean_zero (hf l)) hb hle⟩
 
-/-- Every pair in `Generated.flipShown` is among these pairs. "writes mean zero over depth" names the mean-zero hypothesis (in
-    `residual_depth_bound` also the uncorrelated one), which the theorems above replace by `Flips` with the rest; "per-layer buffers differ" and "depth-tied blocks" have no
-    counterpart among either statement's hypotheses (they are the engine's stand-ins for those moments, so `Flips`
-    leaves nothing for them). A new pair needs its own bridge here. -/
+/-- Every pair in `Generated.flipShown` is among these pairs. `Flips` supplies the mean-zero and uncorrelated
+    moments behind "writes mean zero over depth". Neither claim separately requires "per-layer buffers differ"
+    or "depth-tied blocks": the flips hold buffers fixed, and buffers need not differ between layers.
+    A new pair needs its own bridge here. -/
 theorem flipShown_bridged :
     ∀ p ∈ Generated.flipShown, p ∈ [("residual_depth_bound", "per-layer buffers differ"),
       ("residual_depth_bound", "writes mean zero over depth"), ("residual_forward", "depth-tied blocks"),

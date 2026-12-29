@@ -60,10 +60,9 @@ theorem alternative_eq_some_iff (c : Cert) (out claim premise : String) (a : Gen
         simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true]
         exact ⟨⟨⟨hp, hc⟩, hn⟩, ha⟩
 
-/-- The core shows claim `claim`'s premise `premise` unneeded at op `op` only at an op it decides mean zero over depth
-    (`DepthTie.decide_sound`), which the derivation does not read depth tied, for a pair of `Generated.flipShown`
-    (the five pairs of `DepthTie.flipShown_bridged`, whose claims follow from flipping writes; that the decision gives
-    flipping writes is trusted: `Core/DepthTie.lean`). -/
+/-- For any `Cert` record, `flipShows` checks the stored mean-zero bit, the claim/premise pair and the untied flag.
+    For a parsed certificate, `DepthCert.lean`'s `flipShows_flips` links that bit to the depth decision and proves
+    `Flips` for the summed write slots given the block schedule (`Block`), execution (`Bound`) and sampling (`Fresh`). -/
 theorem flipShows_iff (c : Cert) (op : Nat) (claim premise : String) :
     c.flipShows op claim premise = true ↔
       c.meanZero.getD op false = true ∧ (claim, premise) ∈ Generated.flipShown ∧
