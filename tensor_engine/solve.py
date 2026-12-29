@@ -7497,7 +7497,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
             failure = fallback = candidate = None
             support = frozenset(a for a, x in w.items() if x)
-            ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
+            ray = ray_label(w)
             try:
                 requested = stability + mandatory(w) + desiderata()
                 enforced = _solve_axis(rows, variables, order, w, pins(w, hold), requested)
@@ -7758,7 +7758,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 unmet[ray] = found
         elif found is None:
             if opened is not None:
-                opened.add(ray_label(w))
+                opened.add(ray)
         elif bound is not None:
             if kept := {family: moved - rejected for family, moved in found.items() if moved - rejected}:
                 bound.append(RayBinding(ray, w, solution, kept))
