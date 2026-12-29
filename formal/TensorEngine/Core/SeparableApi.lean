@@ -24,4 +24,13 @@ def run : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   pure (toString (separable ops start))
 
+/-- `separable.all <tensor count> <op count> <ops...>` returns one
+    flag per tensor id, then one immediate-input flag per op. -/
+def runAll : Parser String := do
+  let size ← nat
+  let ops ← repeatP op (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  let ok := batch size ops
+  return " ".intercalate ((ok.toList ++ ops.map ownInputs).map toString)
+
 end TensorEngine.Core.SeparableApi

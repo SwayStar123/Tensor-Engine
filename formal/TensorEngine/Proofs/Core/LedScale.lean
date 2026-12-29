@@ -24,7 +24,8 @@ inductive Feeds (c : Cert) (rs : List Replay) (root : String) : String → Prop 
 
 /-- The semantics of the local rules at T. Forward terms give an upper bound; with the attainment
     checks on (`decided = false`) each is a lower bound too. Otherwise the separate exact forms
-    supply the lower bound. No mention of replayed scales, LP feasibility or sign of known inputs. -/
+    or the local lower law for an average supply the lower bound. No mention of
+    replayed scales, LP feasibility or sign of known inputs. -/
 structure RowLaws (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (root : String)
     (T : String → ℚ) : Prop where
   upper : ∀ {j g b ts}, Feeds c rs root g.out → c.ops[j]? = some g →
@@ -33,6 +34,8 @@ structure RowLaws (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r
     forwardTerms c rs j g false = .ok ts → ∀ p ∈ ts, valueAt (rowPoint c T) p ≤ T g.out
   exact : ∀ {t fs ps q}, Feeds c rs root t → ex.lookup t = some (.ok (some (fs, ps))) →
     formsValue c fs = some q → q ≤ T t
+  average : ∀ {j g v}, Feeds c rs root g.out → c.ops[j]? = some g → c.divisorAverage j = some true →
+    g.split = false → (g.node c).zero = false → g.overlap.valueInput g.ins = some v → T v ≤ T g.out
 
 private theorem read_eq {x : ℕ → ℚ} {i : ℕ}
     (other : ∀ i, (∀ t, c.vars[i]? ≠ some ("F", t)) → x i = c.lp.at i)
@@ -85,8 +88,11 @@ theorem ScaleAt.realizes (laws : RowLaws c rs ex root T) {t : String} {q : ℚ}
         (bounds p hp))
     · cases b with
       | true =>
-        obtain ⟨fs, ps, he, hf⟩ := hex rfl
-        exact laws.exact hu he hf
+        rcases hex rfl with ⟨fs, ps, he, hf⟩ | ⟨ha, hs, hz, v, hv, p, hp, e, he, hvar, hk, hq⟩
+        · exact laws.exact hu he hf
+        · have hvq := ih p hp e he v hvar hk (.input hu hg ht hp he hvar)
+          rw [← hq, ← hvq]
+          exact laws.average hu hg ha hs hz hv
       | false =>
         obtain ⟨p, hp, hall, hv⟩ := peak
         have he : valueAt (rowPoint c T) p = valueAt x p := valueAt_congr fun e he =>
@@ -125,11 +131,11 @@ theorem lookupScale_reads {c : Cert} {j : ℕ} {x o : String} {los : List String
 
 /-- The lead test uses an upper bound on the sum, in fact its exact exponent under the row laws. -/
 theorem led_scale {j : ℕ} {los : List String} (laws : RowLaws c rs ex root T)
-    (gate : ledFault c (scales c rs ex) = none) (hl : c.leads.getD j none = some (root, los))
-    (ha : c.coreAverage j = some true) :
+    (gate : ledFault c rs (scales c rs ex) = none) (hl : c.leads.getD j none = some (root, los))
+    (ha : c.divisorAverage j = some true) :
     (scales c rs ex).lookup root = some (.ok (T root)) ∧
       ∃ o ∈ los, ∃ s, (c.ops.find? (·.out == o)).bind c.lookupScale = some s ∧ T root ≤ s := by
-  obtain ⟨_, q, hq, ho⟩ := ledFault_sound gate hl ha
+  obtain ⟨_, q, hq, _, ho⟩ := ledFault_sound gate hl ha
   rw [(scales_sound hq).realizes laws .here]
   exact ⟨hq, ho⟩
 

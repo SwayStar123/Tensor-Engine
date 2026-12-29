@@ -34,8 +34,8 @@ theorem gaussian_value_gram {m n : ℕ} (hn : 0 < n) (p : Fin m → ℝ) (H : Fi
     and entrywise Gram error. The weights and inputs are fixed under the fresh value draw. -/
 theorem led_gaussian_lower {c : Cert} {j : ℕ} {x : String} {los : List String} {T : String → ℚ}
     (laws : RowLaws c (replays c) (exacts c) x T)
-    (gate : ledFault c (scales c (replays c) (exacts c)) = none)
-    (hl : c.leads.getD j none = some (x, los)) (ha : c.coreAverage j = some true)
+    (gate : ledFault c (replays c) (scales c (replays c) (exacts c)) = none)
+    (hl : c.leads.getD j none = some (x, los)) (ha : c.divisorAverage j = some true)
     {m n d : ℕ} (σ factor : String → ℝ) (p : Fin m → ℝ) (B : String → Fin m → Fin m → Bool)
     (R : Fin m → Fin d → ℝ) (H : Fin m → Fin n → ℝ) (σv : ℝ) {a f b ε : ℝ}
     (hn : 0 < n) (ha0 : 0 < a) (hf0 : 0 < f) (hb : 0 < b)

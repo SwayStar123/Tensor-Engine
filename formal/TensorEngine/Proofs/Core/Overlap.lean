@@ -10,16 +10,28 @@
    declared carries, the collision exponent, the fixed dense inputs and the dims' sizes, and the draws' independence
    (`Proofs/Core/Dependence.lean`).
 
-   Softmax averages over m = Theta(1) keys per query: the first count has exponent zero
-   (`averages_sound`, `averageAt_sound`). `bothSides_sound`, `lookupBuilt_sound`, `ledBy_sound` and
-   `leads_sound` prove structural conditions, not the size of the lookup share. The normalized leading
-   pure-lookup Gram gives 1/m (`Orthogonal.convex_gram_lower`). A mixed candidate needs the replay gate
+   A softmax average (`averages_sound`, `averageAt_sound`, `bothSides_sound`) with fixed key count m:
+   for the lower side the values are a map of a fresh draw that neither the weights nor its input read.
+   That input is lookup-built (`lookupBuilt_sound`), lookup-led (`ledBy_sound`) or a normed prefix of an
+   additive stream with fresh local writes (`streamLead_sound`, `carried_sound`). The share test is
+   `Cert.ledTied` / `ledFault`. Growing counts need fixed ids (`fixedSupport_sound`, `id_gram_lower`,
+   `id_average_upper`).
+   These are structural checks, not bounds on the lookup share. A mixed candidate needs the replay gate
    beyond `Cert.ledTied`: under the row, realization and Gram hypotheses, `led_gaussian_lower` gives
    a value moment at least σ²(s/m − ε) for share floor s and entrywise error ε. Trusted: the declared
-   weights and values, fresh draws and empirical Gram approximation after normalization. -/
+   weights and values, fresh draws and empirical Gram approximation after normalization.
+   The fixed-support route uses the declared norm and map
+   acting alike at equal ids. The upper side's bound (sum_j p_j v_j)^2 <= sum_j p_j v_j^2 is
+   `Orthogonal.convex_upper`; the Gram bounds p^T G p >= 1/m and >= share/m for p >= 0, sum p = 1 are
+   `Orthogonal.convex_gram_lower` and `Orthogonal.led_gram_lower`. For a stream `prefix_energy_le`,
+   `stream_cross_bound` and `stream_gram_lower` give the prefix, cross and Gram bounds, not the
+   instantiation of the moment and normalisation hypotheses on the executed graph. -/
+import Mathlib.Data.List.Induction
 import Mathlib.Logic.Relation
 import TensorEngine.Core.Overlap
 import TensorEngine.Proofs.Core.Dependence
+import TensorEngine.Proofs.Core.Fold
+import TensorEngine.Proofs.Core.Term
 
 namespace TensorEngine.Core.Overlap
 
@@ -328,74 +340,451 @@ theorem ledBy_sound {a : Analysis} {m : MapAt} {h x : String} {outs : List Strin
           exact .inr ⟨mt, q, rfl, hq, fun hq' => by simp [hq'] at hnt, hng, fresh_independent hf⟩
   · cases hc
 
-/-- The lower side's evidence: values a map of a draw that neither the weights nor the map's input read, that input
-    lookup-built or lookup-led. -/
-theorem bothSides_sound {a : Analysis} {w : String} (ha : a = analyse (ops.map (·.node)) cs)
-    (h : bothSides a ops cs o w = true) :
-    ∃ (v : String) (m : MapAt) (p h0 : String), o.node.ins[1]? = some v ∧ mapBehind ops cs v = some m ∧
+/-- The state port and the scaled write port of the accepted Fold, at matching labels. -/
+theorem additive_sound {t : Term.Valued} {i : Nat} {j : Option Nat} (h : additive t = some (i,j)) :
+    ∃ ls step state, t.nd t.term.root = .fold ls step state ∧ t.nd state = .input i ls ∧
+      match j with
+      | none => step = state
+      | some b => i ≠ b ∧ ∃ w ws v f, t.nd step = .co ls "add" [state,w] ∧
+          t.nd w = .co ws "mul" [v,f] ∧ t.nd v = .input b ls ∧ Fold.factor ⟨t,#[]⟩ f = true := by
+  simp only [additive, Option.bind_eq_bind, Option.bind, Option.pure_def, guard] at h
+  repeat' first | contradiction | split at h | dsimp only at h
+  · cases h
+    simp_all
+    exact ⟨_, _, ⟨rfl, rfl⟩, by assumption⟩
+  · cases h
+    simp_all
+    rename_i hm hr hn _
+    refine ⟨_, _, _, ⟨rfl, rfl, rfl⟩, hn, ?_⟩
+    have split := Fold.read_sound i hr
+    simp only [Fold.Write.mode, Fold.Write.subjects, Fold.Write.coefficients, Fold.Write.deferred,
+      Fold.Write.scaled] at split
+    generalize hmode : "add" = mode at split
+    cases split with
+    | additive hstep hmul hls hf hp =>
+      rename_i w ws v f
+      simp only [Term.Valued.labelsOf, hn, Term.Node.labels] at hstep hls
+      refine ⟨_, hstep, _, _, _, hmul, ?_, hf⟩
+      cases hp with
+      | input hi =>
+        simp only [hi] at hls
+        exact hls ▸ hi
+      | move he _ _ =>
+        change t.nd v = _ at he
+        by_cases hv : v < t.term.nodes.size
+        · specialize hm v hv
+          simp [Term.Valued.nd, Term.node, hv] at he
+          simp [he] at hm
+        · simp [Term.Valued.nd, Term.node, hv] at he
+    | replacement => contradiction
+    | history => contradiction
+
+theorem index_sound {α : Type} {pairs : List (String × α)} {s : String} {x : α}
+    (h : index pairs s = some x) : (s,x) ∈ pairs := by
+  let size := pairs.length + 1
+  let bucket := fun k : String => (hash k).toNat % size
+  let put := fun (bs : Array (List (String × α))) (p : String × α) => bs.modify (bucket p.1) (p :: ·)
+  have incl (ps : List (String × α)) (i : Nat) :
+      ∀ p ∈ (ps.foldl put (Array.replicate size [])).getD i [], p ∈ ps := by
+    induction ps using List.reverseRecOn with
+    | nil => by_cases hi : i < size <;> simp [hi]
+    | append_singleton ps z ih =>
+      rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+      change ∀ p ∈ ((ps.foldl put (Array.replicate size [])).modify (bucket z.1) (z :: ·)).getD i [], _
+      simp only [Array.getD_eq_getD_getElem?, Array.getElem?_modify] at *
+      split
+      · generalize (ps.foldl put (Array.replicate size []))[i]? = entry at *
+        cases entry <;> simp at *
+        grind
+      · exact fun p hp => List.mem_append_left _ (ih _ hp)
+  obtain ⟨l, r, he, _⟩ := List.lookup_eq_some_iff.mp h
+  apply incl pairs (bucket s)
+  change (pairs.foldl put (Array.replicate size [])).getD (bucket s) [] = _ at he
+  rw [he]
+  simp
+
+theorem members_iff {names : List String} {s : String} : members names s = true ↔ s ∈ names := by
+  let pairs := names.map (·, ())
+  let size := pairs.length + 1
+  let bucket := fun k : String => (hash k).toNat % size
+  let put := fun (bs : Array (List (String × Unit))) (p : String × Unit) => bs.modify (bucket p.1) (p :: ·)
+  constructor
+  · intro hm
+    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hm
+    simpa using index_sound hx
+  intro hm
+  have inv (ps : List (String × Unit)) :
+      ∃ l, (ps.foldl put (Array.replicate size []))[bucket s]? = some l ∧
+        ((s, ()) ∈ ps → (s, ()) ∈ l) := by
+    induction ps using List.reverseRecOn with
+    | nil =>
+      have h : bucket s < size := Nat.mod_lt _ (Nat.succ_pos _)
+      exact ⟨[], by simp [h], by simp⟩
+    | append_singleton ps z ih =>
+      obtain ⟨l, hl, hmem⟩ := ih
+      rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+      change ∃ _, ((ps.foldl put (Array.replicate size [])).modify (bucket z.1) (z :: ·))[bucket s]? = _ ∧ _
+      rw [Array.getElem?_modify, hl]
+      split
+      · exact ⟨_, rfl, by grind⟩
+      · exact ⟨l, rfl, by grind⟩
+  obtain ⟨l, hl, hmem⟩ := inv pairs
+  change (((pairs.foldl put (Array.replicate size [])).getD (bucket s) []).lookup s).isSome = true
+  rw [Array.getD_eq_getD_getElem?, hl, Option.getD_some]
+  cases hno : l.lookup s with
+  | none =>
+    have h := List.lookup_eq_none_iff.mp hno (s, ()) (hmem (by simpa [pairs] using hm))
+    simp at h
+  | some _ => rfl
+
+theorem draws_sound {a : Analysis} {n : Dependence.Node} {p : String}
+    (h : draws a p n.ins = true) : a.fresh n p = true := by
+  unfold draws at h
+  obtain ⟨hv, h⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨dep, hd, hall⟩ := (Option.any_eq_true _ _).mp h
+  obtain ⟨⟨q, ts⟩, hmem, he⟩ := List.mem_map.mp (index_sound hd)
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+  refine Bool.and_eq_true_iff.mpr ⟨hv, List.any_eq_true.mpr ⟨(q, ts), hmem, ?_⟩⟩
+  simp only [beq_self_eq_true, Bool.true_and, List.all_eq_true, Bool.not_eq_true'] at hall ⊢
+  intro t ht
+  simpa [← Bool.not_eq_true, members_iff] using hall t ht
+
+def Produces (ops : List Op) (fetch : String → Option Op) : Prop :=
+  ∀ t o, fetch t = some o → o ∈ ops ∧ o.node.out = t
+
+/-- One step backwards through the block: the write is a map whose own draw leaves
+    the seed, prior stream and its own input unchanged before this layer's carry. -/
+def Writes (ops : List Op) (cs : List Carry) (c : Carry) (seed t prev : String) : Prop :=
+  ∃ o i j y w axes kept q, o ∈ ops ∧ o.node.out = t ∧ o.node.stream = some c.start ∧ t ∈ c.block ∧
+    o.data.fold = some (i, some j) ∧ o.node.ins[i]? = some prev ∧ o.node.ins[j]? = some y ∧
+    w ∈ ops ∧ w.node.out = y ∧ w.node.stream = none ∧ w.declared = some [Role.map axes kept] ∧
+    w.node.param = some q ∧ q ∈ c.own ∧ (∀ k ∈ kept, k = none) ∧
+    Independent.{u, v} (ops.map (·.node)) cs w.node q ∧
+    Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [seed, prev] } q
+
+theorem previous_sound {c : Carry} {fetch : String → Option Op} {seed prev : String}
+    (hf : Produces ops fetch)
+    (h : previous fetch (draws (analyse (ops.map (·.node)) cs)) (members c.block) (members c.own)
+      c.start seed t = some prev) : Writes.{u, v} ops cs c seed t prev := by
+  simp only [previous, bind, Option.bind_eq_some_iff, guard, pure] at h
+  obtain ⟨o, ho, _, hg, ij, hij, he⟩ := h
+  split at hg <;> try contradiction
+  rename_i hstream
+  split at he <;> try contradiction
+  simp only [Option.bind_eq_some_iff] at he
+  obtain ⟨prev', hprev, y, hy, w, hw, he⟩ := he
+  split at he <;> try contradiction
+  rename_i hmap
+  simp only [Option.bind_eq_some_iff, Option.some.injEq] at he
+  obtain ⟨q, hq, _, hg, rfl⟩ := he
+  split at hg <;> try contradiction
+  rename_i hc
+  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, members_iff, Option.isNone_iff_eq_none,
+    and_assoc] at hc hstream
+  exact ⟨_, _, _, _, _, _, _, _, (hf _ _ ho).1, (hf _ _ ho).2, hstream.1, hstream.2, hij, hprev, hy,
+    (hf _ _ hw).1, (hf _ _ hw).2, hc.1, hmap, hq, hc.2.1, hc.2.2.1,
+    fresh_independent (draws_sound hc.2.2.2.1), fresh_independent (draws_sound hc.2.2.2.2)⟩
+
+/-- A read anywhere on the path is covered on both sides: from the read to the seed,
+    and from the feedback output to the read. -/
+theorem states_sound {c : Carry} {fetch : String → Option Op} {seed : String} {fuel : Nat} {path : List String}
+    (hf : Produces ops fetch)
+    (h : states (previous fetch (draws (analyse (ops.map (·.node)) cs)) (members c.block)
+      (members c.own) c.start seed) c.start fuel t = some path) :
+    Relation.ReflTransGen (Writes.{u, v} ops cs c seed) t c.start ∧
+    ∀ x ∈ path, Relation.ReflTransGen (Writes.{u, v} ops cs c seed) t x ∧
+      Relation.ReflTransGen (Writes.{u, v} ops cs c seed) x c.start := by
+  induction fuel generalizing t path with
+  | zero => contradiction
+  | succ fuel ih =>
+    rw [states] at h
+    split at h
+    · cases h
+      rename_i he
+      rw [eq_of_beq he]
+      exact ⟨.refl, fun _ hx => List.mem_singleton.mp hx ▸ ⟨.refl, .refl⟩⟩
+    · simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at h
+      obtain ⟨prev, hp, tail, ht, rfl⟩ := h
+      have hw := previous_sound.{u, v} hf hp
+      obtain ⟨hall, ih⟩ := ih ht
+      refine ⟨.head hw hall, fun x hx => ?_⟩
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact ⟨.refl, .head hw hall⟩
+      · exact ⟨.head hw (ih x hx).1, (ih x hx).2⟩
+
+private theorem position_sound {t : Term.Term} {ls : List Nat} {kind : Term.Kind} {p i : Nat}
+    (h : position t ls kind = some (p,i)) :
+    (Term.labelOf t p).sort = kind ∧ ls[i]? = some p := by
+  simp only [position, Option.bind_eq_bind, Option.bind, Option.pure_def, guard] at h
+  repeat' first | contradiction | split at h | dsimp only at h
+  cases h
+  rename_i hls he
+  have hp := List.mem_filter.mp (show _ ∈ _ from hls.symm ▸ List.mem_cons_self ..)
+  refine ⟨?_, by rw [List.getElem?_eq_getElem (List.idxOf_lt_length_iff.2 hp.1), List.getElem_idxOf]⟩
+  generalize (Term.labelOf t _).sort = k at he ⊢
+  cases k <;> cases kind <;> first | rfl | contradiction
+
+/-- On every structural path to the unary input, the output reads its own position. -/
+theorem keepsPosition_sound {t : Term.Term} {i : Nat} (h : keepsPosition t = some i) :
+    ∃ p xs, (Term.labelOf t p).sort = .position ∧ xs[i]? = some p ∧
+      (Term.node t t.root).labels[i]? = some p ∧
+      t.nodes.toList.filterMap (fun n => match n with | .input 0 ls => some ls | _ => none) = [xs] ∧
+      Term.tableRows t = some 1 ∧
+      ∀ b n ls y x, Term.node t n = .input 0 ls →
+        Term.Depends (Term.Unroll t b (t.nodes.size+1)) n x t.root y → x p = y p := by
+  unfold keepsPosition at h
+  split at h <;> try contradiction
+  rename_i xs hxs
+  simp only [bind, Option.bind_eq_some_iff, guard, pure, Option.some.injEq] at h
+  obtain ⟨⟨p, i⟩, hp, _, h1, r, hr, _, h2, rfl⟩ := h
+  split at h1 <;> try contradiction
+  rename_i ho
+  split at h2 <;> try contradiction
+  rename_i hm
+  obtain ⟨hy, ht⟩ := Bool.and_eq_true_iff.mp ho
+  obtain ⟨hk, hx⟩ := position_sound hp
+  refine ⟨_, _, hk, hx, (position_sound (eq_of_beq hy)).2, hxs, eq_of_beq ht, ?_⟩
+  intro b n ls y x hi hd
+  obtain ⟨r, hr', hu, _⟩ := Term.analyse_upper t b hi hd
+  rw [hr] at hr'
+  cases hr'
+  specialize hu p
+  rw [hm] at hu
+  exact hu
+
+private theorem port_sound {t : Term.Valued} {rs : List (Option Role)} {args ls : List Nat} {role : Role}
+    (h : port t rs args role = some ls) :
+    ∃ a ∈ args, ∃ i, t.nd a = .input i ls ∧ rs[i]? = some (some role) := by
+  obtain ⟨a, ha, he⟩ := List.exists_of_findSome?_eq_some h
+  split at he <;> try contradiction
+  split at he <;> try contradiction
+  cases he
+  exact ⟨a, ha, _, by assumption, eq_of_beq (by assumption)⟩
+
+theorem keySlot_sound {t : Term.Valued} {rs : List (Option Role)} {i : Nat} (h : keySlot t rs = some i) :
+    ∃ out args k, t.nd t.term.root = .ein out args ∧ t.summed out args = [k] ∧
+      (Term.labelOf t.term k).sort = .key ∧
+      (∃ a ∈ args, ∃ j ls, t.nd a = .input j ls ∧ rs[j]? = some (some Role.weights) ∧ k ∈ ls) ∧
+      ∃ a ∈ args, ∃ j ls, t.nd a = .input j ls ∧ rs[j]? = some (some Role.values) ∧ ls[i]? = some k := by
+  unfold keySlot at h
+  split at h <;> try contradiction
+  rename_i hroot
+  split at h <;> try contradiction
+  rename_i hsum
+  simp only [bind, Option.bind_eq_some_iff, guard, pure, Option.some.injEq] at h
+  obtain ⟨ws, hw, vs, hv, ⟨p, i⟩, hp, _, hg, rfl⟩ := h
+  split at hg <;> try contradiction
+  rename_i hk
+  simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hk
+  obtain ⟨rfl, hmem⟩ := hk
+  obtain ⟨a, ha, j, hwa, hrw⟩ := port_sound hw
+  obtain ⟨b, hb, l, hvb, hrv⟩ := port_sound hv
+  obtain ⟨hk, hpos⟩ := position_sound hp
+  exact ⟨_, _, _, hroot, hsum, hk, ⟨a, ha, _, _, hwa, hrw, hmem⟩, b, hb, _, _, hvb, hrv, hpos⟩
+
+/-- A table hit is a direct, nonzero lookup with graph-input ids. -/
+theorem tables_sound {a : Analysis} {f : Option Nat} (h : tables ops (draws a) t = some f) :
+    ∃ o ids p, o ∈ ops ∧ o.node.out = t ∧ o.declared = some [Role.lookup] ∧ o.node.stream = none ∧
+      o.node.zero = false ∧ o.node.param = some p ∧ o.node.ins[0]? = some ids ∧
+      (∀ u ∈ ops, u.node.out ≠ ids) ∧ a.fresh o.node p = true ∧
+      (if o.data.fixedIds then o.data.rowAxis else none) = f := by
+  unfold tables at h
+  obtain ⟨o, ho, he⟩ := List.mem_filterMap.mp (index_sound h)
+  simp only [bind, Option.bind_eq_some_iff, guard, pure, Option.some.injEq, Prod.mk.injEq] at he
+  obtain ⟨_, hg, p, hp, ids, hi, _, hd, rfl, rfl⟩ := he
+  split at hg <;> try contradiction
+  rename_i hrole
+  split at hd <;> try contradiction
+  rename_i hf
+  simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, Bool.not_eq_true', and_assoc] at hrole hf
+  refine ⟨_, _, _, ho, rfl, hrole.1, hrole.2.1, hrole.2.2, hp, hi, ?_, draws_sound hf.2, rfl⟩
+  intro u hu hu'
+  have := members_iff.mpr (List.mem_map.mpr ⟨u, hu, hu'⟩ : ids ∈ ops.map (·.node.out))
+  exact Bool.false_ne_true (hf.1.symm.trans this)
+
+/-- A cache hit identifies an actual lookup seed and both parts of the feedback path. -/
+theorem carried_sound {a : Analysis} {t x : String} {outs : List String}
+    (ha : a = analyse (ops.map (·.node)) cs) (hl : (carried a ops cs).stream t = some (x, outs)) :
+    ∃ c start i seed f,
+      c ∈ cs ∧ c.output = x ∧ start ∈ ops ∧ start.node.out = c.start ∧
+      start.data.fold = some (i, none) ∧ start.node.ins[i]? = some seed ∧
+      tables ops (draws a) seed = some f ∧ outs = [seed] ∧
+      Relation.ReflTransGen (Writes.{u, v} ops cs c seed) x t ∧
+      Relation.ReflTransGen (Writes.{u, v} ops cs c seed) t c.start := by
+  subst a
+  let fetch := index (ops.map fun o => (o.node.out, o))
+  have hf : Produces ops fetch := by
+    intro t o ho
+    obtain ⟨o', hmem, he⟩ := List.mem_map.mp (index_sound ho)
+    obtain ⟨hout, rfl⟩ := Prod.mk.inj he
+    exact ⟨hmem, hout⟩
+  unfold carried at hl
+  obtain ⟨c, hc, h⟩ := List.mem_flatMap.mp (index_sound hl)
+  split at h
+  · contradiction
+  rename_i path seed hp
+  obtain ⟨y, hy, he⟩ := List.mem_map.mp h
+  obtain ⟨rfl, rfl, rfl⟩ := (show y = t ∧ c.output = x ∧ [seed] = outs by simpa using he)
+  simp only [carryLead, bind, Option.bind_eq_some_iff, pure] at hp
+  obtain ⟨start, hst, _, hij, hp⟩ := hp
+  split at hp <;> try contradiction
+  simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at hp
+  obtain ⟨_, hs, f, hlk, _, hpath, rfl, rfl⟩ := hp
+  exact ⟨_, _, _, _, _, hc, rfl, (hf _ _ hst).1, (hf _ _ hst).2, hij, hs, hlk, rfl,
+    (states_sound.{u, v} hf hpath).2 _ hy⟩
+
+/-- An indexed norm uses the contracted axes and no gain drawn like a write. -/
+theorem normSource_sound {a : Analysis} {m : MapAt} {h r : String} {axis : Option Nat}
+    (hl : normSource (carried a ops cs) m h axis = some r) :
+    ∃ n axes, n ∈ ops ∧ n.node.out = h ∧ n.declared = some [Role.norm axes] ∧
+      n.node.stream = none ∧ n.node.draw = false ∧ axes ≠ [] ∧
+      sameAxes axes m.axes = true ∧ n.node.ins[0]? = some r ∧
+      (∀ i, axis = some i → n.data.rowAxis = some i) := by
+  simp only [normSource, bind, Option.bind_eq_some_iff, guard] at hl
+  obtain ⟨n, hn, _, hg, hr⟩ := hl
+  split at hg <;> try contradiction
+  rename_i hax
+  change norms ops h = some n at hn
+  unfold norms at hn
+  obtain ⟨o, ho, he⟩ := List.mem_filterMap.mp (index_sound hn)
+  split at he <;> try contradiction
+  rename_i hd
+  simp only [bind, Option.bind_eq_some_iff, guard, pure, Option.some.injEq, Prod.mk.injEq] at he
+  obtain ⟨_, hg, rfl, rfl⟩ := he
+  split at hg <;> try contradiction
+  rename_i hnorm
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+    Option.isNone_iff_eq_none] at hax hnorm
+  refine ⟨_, _, ho, rfl, hd, hnorm.1, hnorm.2, hax.1.1, hax.1.2, hr, ?_⟩
+  intro i hi
+  simpa [hi] using hax.2
+
+theorem streamLead_sound {cache : Cache} {m : MapAt} {h : String} {l : Lead}
+    (hl : streamLead cache m h = some l) :
+    ∃ r, normSource cache m h = some r ∧ cache.stream r = some l :=
+  Option.bind_eq_some_iff.mp hl
+
+/-- The averaged key is precisely the position axis preserved from the ids, through
+    the optional norm and the map. A table's fixed input size is trusted graph data. -/
+theorem fixedSupport_sound {a : Analysis} {m : MapAt} {h : String}
+    (hf : fixedSupport (carried a ops cs) o m h = true) :
+    ∃ i x t, o.data.rowAxis = some i ∧ m.op.data.rowAxis = some i ∧
+      (x = h ∨ normSource (carried a ops cs) m h (some i) = some x) ∧
+      tables ops (draws a) x = some (some i) ∧ t ∈ ops ∧ t.node.out = x ∧
+      t.declared = some [Role.lookup] ∧ t.data.fixedIds = true ∧ t.data.rowAxis = some i := by
+  simp only [fixedSupport, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.any_eq_true] at hf
+  obtain ⟨i, hi, hm, hx⟩ := hf
+  have : ∃ x, (x = h ∨ normSource (carried a ops cs) m h (some i) = some x) ∧
+      tables ops (draws a) x = some (some i) := by
+    rcases hx with ht | ⟨x, hn, ht⟩
+    · exact ⟨_, .inl rfl, ht⟩
+    · exact ⟨_, .inr hn, ht⟩
+  obtain ⟨x, hx, ht⟩ := this
+  obtain ⟨t, _, _, hmem, ho, hd, _, _, _, _, _, _, hrow⟩ := tables_sound ht
+  split at hrow <;> try contradiction
+  exact ⟨_, _, _, hi, hm, hx, ht, hmem, ho, hd, by assumption, hrow⟩
+
+/-- A fixed-count decision follows exact carries. With growing counts, the value
+    input must itself be a declared map output. -/
+theorem valueMap_sound {a : Analysis} {v : String} {m : MapAt}
+    (h : valueMap ops cs (carried a ops cs) o v = some m) :
+    (o.data.sizes[0]? = some Exp.one ∧ mapBehind ops cs v = some m) ∨
+    (m.op ∈ ops ∧ m.op.node.out = v ∧ m.op.node.stream = none ∧
+      m.op.declared = some [Role.map m.axes m.kept]) := by
+  unfold valueMap at h
+  split at h
+  · rename_i he
+    exact .inl ⟨eq_of_beq he, h⟩
+  simp only [bind, Option.bind_eq_some_iff, guard, pure] at h
+  obtain ⟨w, hw, h⟩ := h
+  obtain ⟨w', hw', he⟩ := List.mem_map.mp (index_sound hw)
+  obtain ⟨hv, rfl⟩ := Prod.mk.inj he
+  split at h <;> try contradiction
+  rename_i hd
+  obtain ⟨_, hg, hm⟩ := Option.bind_eq_some_iff.mp h
+  cases hm
+  split at hg <;> try contradiction
+  rename_i hn
+  exact .inr ⟨hw', hv, by simpa using hn, hd⟩
+
+theorem inputOf_sound {d : Data} {ins : List String} {role : Role} {v : String}
+    (h : d.inputOf ins role = some v) : (some role, v) ∈ d.roles.zip ins := by
+  obtain ⟨⟨r, t⟩, hf, rfl⟩ := Option.map_eq_some_iff.mp h
+  have hr : r = some role := by simpa using List.find?_some hf
+  subst r
+  exact List.mem_of_find?_eq_some hf
+
+/-- The value tensor the peak check uses is declared with the value role. -/
+theorem valueInput_sound {d : Data} {ins : List String} {v : String} (h : d.valueInput ins = some v) :
+    (some Role.values, v) ∈ d.roles.zip ins := inputOf_sound h
+
+/-- The lower side's evidence, including the scale check it actually requests. -/
+theorem bothSides_sound {a : Analysis} {w : String} {l : Option Lead} (ha : a = analyse (ops.map (·.node)) cs)
+    (h : bothSides a ops cs (carried a ops cs) o w = some l) :
+    ∃ (v : String) (m : MapAt) (p h0 : String), o.data.valueInput o.node.ins = some v ∧ valueMap ops cs (carried a ops cs) o v = some m ∧
       m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
       Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
       Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧
-      (lookupBuilt a ops cs m h0 || (ledBy a ops cs m h0).isSome) = true := by
-  subst ha
-  simp only [bothSides, bind, Option.getD_eq_iff, Option.bind_eq_some_iff] at h
-  rcases h with ⟨v, hv, m, hm, p, hp, h0, hh, u, hg, hc⟩ | ⟨hn, hf⟩
-  · simp only [guard] at hg
-    split at hg
-    · rename_i hcond
-      simp only [Bool.and_eq_true] at hcond
-      simp only [pure, Option.some.injEq] at hc
-      exact ⟨v, m, p, h0, hv, hm, hp, hh, fresh_independent hcond.1, fresh_independent hcond.2, hc⟩
-    · cases hg
-  · cases hf
-
-/-- An average's values' scale is decided at a softmax-row average over a width-free keys-per-query count (from above,
-    the convex bound, whatever its values); `true` indicates the structural evidence of `bothSides_sound`. -/
-theorem averageAt_sound {a : Analysis} {e : Bool} (ha : a = analyse (ops.map (·.node)) cs)
-    (h : averageAt a ops cs o = some e) :
-    o.data.roles = [some Role.weights, some Role.values] ∧ o.data.sizes.length = 3 ∧ o.data.sizes[0]? = some Exp.one ∧
-    ∃ (w r : String), o.node.ins[0]? = some w ∧ rowsBehind ops cs w = some r ∧ (o.node.ins[1]?).isSome ∧
-      (e = true →
-        ∃ (v : String) (m : MapAt) (p h0 : String), o.node.ins[1]? = some v ∧ mapBehind ops cs v = some m ∧
-          m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
-          Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
-          Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧
-          (lookupBuilt a ops cs m h0 || (ledBy a ops cs m h0).isSome) = true) := by
-  simp only [averageAt, bind, Option.bind_eq_some_iff] at h
-  obtain ⟨w, hw, v, hv, r, hr, hc⟩ := h
+      if o.data.sizes[0]? ≠ some Exp.one then l = none ∧ fixedSupport (carried a ops cs) o m h0 = true
+      else match l with
+        | none => lookupBuilt a ops cs m h0 = true
+        | some z => ledBy a ops cs m h0 = some z ∨ streamLead (carried a ops cs) m h0 = some z := by
+  subst a
+  simp only [bothSides, bind, Option.bind_eq_some_iff, guard, pure, bne_iff_ne] at h
+  obtain ⟨v, hv, m, hm, p, hp, h0, hh, _, hg, hc⟩ := h
+  split at hg <;> try contradiction
+  rename_i hcond
+  obtain ⟨hf, hw⟩ := Bool.and_eq_true_iff.mp hcond
+  refine ⟨v, m, p, h0, hv, hm, hp, hh, fresh_independent (draws_sound hf),
+    fresh_independent (draws_sound (n := { o.node with ins := [w] }) hw), ?_⟩
   split at hc
-  · rename_i hcond
-    cases hc
-    simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-    obtain ⟨⟨hroles, hlen⟩, hsz⟩ := hcond
-    exact ⟨hroles, hlen, hsz, w, r, hw, hr, by simp [hv], fun he => bothSides_sound ha he⟩
-  · cases hc
-
-/-- A decided op is an average `averageAt_sound` describes. -/
-theorem averages_sound {j : Nat} {e : Bool} (h : (averages ops cs)[j]? = some (some e)) :
-    ∃ o, ops[j]? = some o ∧ averageAt (analyse (ops.map (·.node)) cs) ops cs o = some e := by
-  simp only [averages, List.getElem?_map] at h
-  obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
-  exact ⟨o, ho, h⟩
-
-/-- A lead is a candidate for both sides, through `ledBy` and not `lookupBuilt`. -/
-theorem leads_sound {j : Nat} {x : String} {outs : List String}
-    (h : (leads ops cs)[j]? = some (some (x, outs))) :
-    ∃ o v m h0, ops[j]? = some o ∧ averageAt (analyse (ops.map (·.node)) cs) ops cs o = some true ∧
-      o.node.ins[1]? = some v ∧ mapBehind ops cs v = some m ∧ m.op.node.ins[0]? = some h0 ∧
-      lookupBuilt (analyse (ops.map (·.node)) cs) ops cs m h0 = false ∧
-      ledBy (analyse (ops.map (·.node)) cs) ops cs m h0 = some (x, outs) := by
-  simp only [leads, List.getElem?_map] at h
-  obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
-  simp only [bind, Option.bind_eq_some_iff, guard] at h
-  obtain ⟨u, hg, v, hv, m, hm, h0, hh, hc⟩ := h
-  split at hg
-  · rename_i heq
+  · rename_i hne
+    simp only [hne, ne_eq, not_false_eq_true, ite_true]
+    obtain ⟨_, hg, heq⟩ := Option.bind_eq_some_iff.mp hc
+    cases heq
+    split at hg <;> simp_all
+  · rename_i he
+    simp only [he, ite_false]
     split at hc
     · cases hc
-    · rename_i hb
-      exact ⟨o, v, m, h0, ho, by simpa using heq, hv, hm, hh, by simpa using hb, hc⟩
-  · cases hg
+      assumption
+    · simp only [Option.bind_eq_some_iff, Option.some.injEq] at hc
+      obtain ⟨z, hz, rfl⟩ := hc
+      cases hd : ledBy (analyse (ops.map (·.node)) cs) ops cs m h0 <;> simp [hd] at hz ⊢
+      · exact hz
+      · exact .inl hz
+
+/-- A growing count needs the fixed-support witness of `bothSides_sound`; only a
+    fixed count can receive the convex upper bound without lower evidence. -/
+theorem averageAt_sound {a : Analysis} {e : Bool} {l : Option Lead}
+    (h : averageAt a ops cs (carried a ops cs) o = some (e,l)) :
+    o.data.roles = [some Role.weights, some Role.values] ∧ o.data.sizes.length = 3 ∧
+    ∃ (w r : String), o.node.ins[0]? = some w ∧ rowsBehind ops cs w = some r ∧ (o.node.ins[1]?).isSome ∧
+      ((e = true ∧ bothSides a ops cs (carried a ops cs) o w = some l) ∨
+       (e = false ∧ o.data.sizes[0]? = some Exp.one ∧ l = none)) := by
+  simp only [averageAt, bind, Option.bind_eq_some_iff, guard] at h
+  obtain ⟨_, hg, w, hw, v, hv, r, hr, hc⟩ := h
+  split at hg <;> try contradiction
+  rename_i hcond
+  simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+  refine ⟨hcond.1, hcond.2, w, r, hw, hr, by simp [hv], ?_⟩
+  cases hb : bothSides a ops cs (carried a ops cs) o w <;> simp [hb] at hc ⊢ <;> grind
+
+/-- A decided op has the scale evidence described by `averageAt_sound`. -/
+theorem averages_sound {j : Nat} {e : Bool} (h : (averages ops cs).1[j]? = some (some e)) :
+    let a := analyse (ops.map (·.node)) cs
+    ∃ o l, ops[j]? = some o ∧ averageAt a ops cs (carried a ops cs) o = some (e,l) := by
+  simp only [averages, assessed, List.getElem?_map, Option.map_eq_some_iff] at h
+  obtain ⟨_, ⟨o, ho, rfl⟩, ⟨e, l⟩, he, rfl⟩ := h
+  exact ⟨o, l, ho, he⟩
+
+/-- The scale gate sees precisely the lead computed with the lower decision. -/
+theorem leads_sound {j : Nat} {e : Bool} {l : Option Lead} {a : Analysis}
+    (ha : a = analyse (ops.map (·.node)) cs) (ho : ops[j]? = some o)
+    (h : averageAt a ops cs (carried a ops cs) o = some (e,l)) :
+    (averages ops cs).1[j]? = some (some e) ∧ (averages ops cs).2[j]? = some l := by
+  subst a
+  simp [averages, assessed, ho, h]
 
 /-- A contraction's operand is the first of a declared pairwise contraction, over the coordinates it sizes, none of which
     a map behind it keeps. -/

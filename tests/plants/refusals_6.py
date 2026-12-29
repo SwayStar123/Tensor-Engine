@@ -93,7 +93,8 @@ ASSUMPTIONS = {
     "tensor_engine.assumptions:Beta.__new__": guards(Beta, ("1/2",), [(1.5,), ("x",)]),
     "tensor_engine.assumptions:DataLaw.__post_init__": guards(lambda law: DataLaw(tokens=law), ((0.5, 0.5),),
                                                                [((0.5,),)]),
-    "tensor_engine.assumptions:Decided.__post_init__": guards(Decided, ("n", "derived", "r"), [("", "derived", "r")]),
+    "tensor_engine.assumptions:Decided.__post_init__": guards(Decided, ("n", "failed", "r"), [
+        ("", "derived", "r"), ("n", "failed", "r", None, ("h",))]),
     "tensor_engine.assumptions:Stated.__post_init__": guards(
         lambda kw: Stated("data law", "s", **kw), ({"irreducible": _supplied_mark()},),
         [({"irreducible": "x"},), ({"irreducible": A.Irreducible(DataLaw, (("tokens", None), ("targets", None)))},),

@@ -191,6 +191,14 @@ support of replayed forms; [hypotheses and scope](research/derivation_certificat
   range R has smallest weight <= e^-R; a tied group's 1/|G| is attained as its score -> infinity (tied keys: SpreadAttention)
 - [x] head shares (`head_share_sup`): per-head shares <= beta of q, k, v and their changes give `HeadSup beta`
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
+- [ ] Instantiate the conditional score and viewed-value laws on executed graphs. `blocksWitness_sound`
+  checks the ordinary dot-product term and retained post-transform moments; `pair_rms` proves both sides
+  given those moments. `rotated_projection` supplies isotropy for uniform gain, not the uniform lower bound.
+  `ValueRows.view_sound` and `column_sound` prove the index and one-hot actions; `lead_sound` proves
+  the graph path. Still needed: concentration of the lookup and mixed entries in `value_lower`.
+- [ ] Connect the additive carry and fixed-id checks to the network Gram law (trusted).
+  `Overlap.carried_sound` proves the path; `gradOf_stream_bound` checks the depth bound under local upper laws.
+  `stream_gram_lower` and `id_gram_lower` are conditional inequalities. First missing: joint row flips for projected writes.
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
 - [x] lerp, offset, concat, expand (HDiT ops)
@@ -210,6 +218,15 @@ support of replayed forms; [hypotheses and scope](research/derivation_certificat
   E[(Wᵀg)_j²] = k² s² Σ g_i² for W independent of g (`linear_backward_random`, gradient-independence
   stated as an assumption); grown aligned part (a xᵀ)ᵀ g = x (a·g) (`linear_backward_aligned`; flat / sign
   / independent structures still go through `update_gains`)
+- [x] Tall Gaussian transpose (`tall_backward_scale`): for fan-out a ≤ ρ b, b = fan-in, ρ < 1, all signals at once
+  have CLT mean-square scale up to fixed factors outside probability 3 exp(−b). `Spectral.reading_sound` on growing
+  fan-in rays requires a limiting gap, not necessarily a tall base: a strictly smaller output power suffices.
+  Each nonshrinking extent must have its declared leading size. No per-coordinate coefficient or square-limit band.
+- [x] Per-token step-zero transpose in a checked explicit suffix: `Token.signal_local` factors the
+  partial derivative of a sum of per-token losses through one product row. `Spectral.Site.band` uses
+  the finite monomial envelope; `Site.limit` allows rounded leading sizes and polynomial counts.
+- [ ] Instantiate the suffix law on arbitrary traced reverse programs. First missing: equivalence of
+  their pullbacks to these partial derivatives (including custom gradients). No training law follows.
 - [x] norm backward (rms and l2): `Ops.rmsnormVjp` / `l2normVjp` are the VJP (HasDerivAt); exact
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a
@@ -548,6 +565,11 @@ Since done (`docs/done.md`):
 - every primitive's Tensor Programs limit (T12, "Tensor Programs limits for every primitive").
 
 ## L1 — solver
+
+Broadcast gradient replay (`Proofs/Core/Broadcast.lean`): under `meanFree`, the rule evaluator gives the independent
+term at every resolved relative mean at most 1 or absent (`meanFree_every`), including the untaken choice at init
+(`agreeingReads_subst` under `Env.Fixed`).
+
 - [x] Stream fixed points (`Fixpoint`): at one ray, with slopes >= 0, `_holds`' piece test is the pre-fixed
   inequality, the least pre-fixed candidate is the least fixed point of the floored max-min-affine map, a pre-fixed
   candidate has a least one and none means no pre-fixed point (`_least_candidate`, `Diverges`), and `_least`'s fast-path
@@ -793,7 +815,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   weight VJP of the mean loss over U uses, row t is k Σ_{uses holding t} g_u / U, so ms(row) ≤ (c_t/U)² k² max ms(g_u);
   counts sum to U, a read row's share is in [1/U, 1], injective ids give ≤ 1/U. `rulelang.vocabulary.read_share` reads it;
   `param_activation_lookup_sound` derives the lookup case of `param_activation_linear_sound`'s `hid` from it, leaving
-  only the id law assumed (any law at a fixed V, UNIFORM_GROWTH where V grows)
+  only the id law assumed (any law at a fixed V, UNIFORM_GROWTH where V grows). The certificate checker decides the
+  share on one axis from the bound counts (`Core/Lookup.readShare`: contracted ids, uses, positions): `readShare_sound`
+  shows it is the largest read row's share up to constants, both sides; distinct position ids need no more uses than
+  ids or positions, and shared ids whose share falls rest on UNIFORM_GROWTH, reported on every row reading it
 - [x] Round 5, the TRAINED pre-norm residual stack without GIA, depth growing (`claims/trained_deep.py`; graph
   `Rules/PreNormStack.lean`: dense x → W_e → stream → [RMS norm → W_a → relu → W_b] over L = N^depth blocks, multiplier
   depth^−α → RMS norm → W_out, Adam, α = 1 derived and α = ½ imposed; `prenorm_stack_adam` / `prenorm_stack_half_adam` in the
@@ -2355,6 +2380,9 @@ Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branc
 - [x] The lower side and node instances (`SplitTight.lean`, `SplitNode.lean`, `SplitNodeB.lean`): `propagation_split_tight` (the gain is attained by b = k W^T v: E sum z^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2), from `transpose_reuse_mixed` and s^4 <= mu4);
   `node_split_has_instances` (`nodeHyp_linear_split` on a concrete layer at the share N^-1/2: fan-in ceil(N) + 1, fan-out 1, Gaussian row of W0, nonzero independent input change truncated to the operator-norm event, B = 0, zero own update);
   `node_split_has_instances_built` (the same layer with the input change the truncation of B + Ee, B_j = N^-1/2 Z_j built through W0^T and nonzero, Ee independent Gaussians, `hshare` with qs = 2 N^-1).
+- [x] Untied residual writes at init (`Proofs/Core/DepthFlips.lean`): `DepthTie.decide_flips` derives the residual
+  claims' `Flips` on the unrolled block from the core decision, the scheduled graph and valued terms, and single-copy
+  sign symmetry with buffers and other data fixed. This does not decide the trained change channels.
 - [x] Tied residuals and copy sums (`Proofs/RuleCheck/ForwardTied.lean`, `Lower.lean`): the rule model's `depthTied`, `copyCommon`, `copyCommonAt` (the generated `copyCommon` flag), the `residualTied` constructors of `FwdHyp` / `LowHyp`, `chHow` over the op; `forward_residual_tied_sound` (with the requirements the rule records,
   E[out^2] <= K (x0^2 + L^2 k^2 s^2) has the stream's scale: the coherent worst case, Cauchy-Schwarz K = 2 for ANY branch correlation), `forward_residual_tied_lower`, `backward_expand_sound` (the picked term by `copyCommonAt`); the differential test's `dt` / `cc` keys (graphs `deep_tied`, `deep_tied_modern`, `copy_sum_trainable`, `copy_sum_frozen`, with a wiring-bug test for each).
 - Not covered: the share's derivation (`provenance.derive_propagation`, an engine computation whose injected sweep is not in the Lean sweep model); the built part of a TRAINED network's change (its size enters as the hypothesis `hshare`);

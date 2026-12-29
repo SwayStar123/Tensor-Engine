@@ -90,8 +90,8 @@ noncomputable def leadRMS {d : ℕ} (L : Finset String) (A : String → ℝ) (R 
     The Gram law supplies the approximation, not the share bound. -/
 theorem led_gram_scale {c : Cert} {rs : List Replay} {ex : List (String × Exact)}
     {j : ℕ} {x : String} {los : List String} {T : String → ℚ}
-    (laws : RowLaws c rs ex x T) (gate : ledFault c (scales c rs ex) = none)
-    (hl : c.leads.getD j none = some (x, los)) (ha : c.coreAverage j = some true)
+    (laws : RowLaws c rs ex x T) (gate : ledFault c rs (scales c rs ex) = none)
+    (hl : c.leads.getD j none = some (x, los)) (ha : c.divisorAverage j = some true)
     {d : ℕ} (σ factor : String → ℝ) (p : Fin m → ℝ) (B : String → Fin m → Fin m → Bool)
     (R : Fin m → Fin d → ℝ) (G : Fin m → Fin m → ℝ) {a f b n ε : ℝ}
     (hn : 1 ≤ n) (ha0 : 0 < a) (hf0 : 0 < f) (hb : 0 < b)

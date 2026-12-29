@@ -94,6 +94,9 @@ private theorem realize : RowLaws demo rs ex "y" power := by
       rw [beq_iff_eq.mp h]
       exact le_rfl
     · cases hx
+  · intro j g v _ hg ha
+    obtain ⟨rfl, rfl⟩ := at_leaf hg
+    cases ha
 
 private theorem scaled : (scales demo rs ex).lookup "y" = some (.ok (-1)) := by
   have ht (b : Bool) : termsValue demo rs [] [] 0 leaf b = .ok (-1) := by
@@ -101,16 +104,16 @@ private theorem scaled : (scales demo rs ex).lookup "y" = some (.ok (-1)) := by
     rw [leaf_terms]
     have hv := peak (scalePoint demo []) rfl
     have hm := peak (upperPoint demo [] []) rfl
-    simp [bind, Except.bind, hv, hm, show knownTerm demo [] (alpha, alpha) = true from rfl,
+    simp [termsPeak, bind, Except.bind, hv, hm, show knownTerm demo [] (alpha, alpha) = true from rfl,
       show monotone demo [] [] (alpha, alpha) = true from rfl]
     rfl
   change some (scaleOf demo rs ex [] [] 0 leaf) = _
-  unfold scaleOf exactScale
+  unfold scaleOf exactScale formScale
   rw [show ex.lookup leaf.out = some (.ok (some ([[("$0", 1)]], ["multiplier scale bounds"]))) from rfl]
   simp [exact_val, ht, bind, Option.bind, Except.toOption, guard]
   rfl
 
-/-- All three row laws hold with a successful scale strictly below the LP coordinate. -/
+/-- All local row laws hold with a successful scale strictly below the LP coordinate. -/
 theorem rowLaws_witness :
     ∃ c rs ex x T i, RowLaws c rs ex x T ∧ c.vars[i]? = some ("F", x) ∧
       (scales c rs ex).lookup x = some (.ok (T x)) ∧ T x < c.lp.at i :=

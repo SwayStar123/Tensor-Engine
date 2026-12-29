@@ -290,6 +290,7 @@ def credits : List Credit := [
   ⟨"stochastic_rounding_variance", .upper, [], [("TensorEngine.stochastic_rounding_variance_identity_holds", "TensorEngine.stochastic_rounding_variance_identity")]⟩,
   ⟨"stream_mean_retention", .lower, ["the averaged bounds of one block: E||mean Y||^2 from the pointwise ||mean Y|| >= r_bar ||mu|| - delta sqrt(S / n), E S' from ||D'|| <= sqrt(n) e ||mu|| + tau sqrt(S), and the centred write's cross terms vanishing in expectation; their pointwise parts are not formalised"], [("TensorEngine.stream_mean_retention_identity_holds", "TensorEngine.stream_mean_retention_identity")]⟩,
   ⟨"substack_stream_bound", .upper, [], [("TensorEngine.substack_stream_bound_identity_holds", "TensorEngine.substack_stream_bound_identity")]⟩,
+  ⟨"tall_backward_scale", .exact, [], [("TensorEngine.tall_backward_scale_identity_holds", "TensorEngine.tall_backward_scale_identity")]⟩,
   ⟨"tp4_action_upper", .upper, [], [("TensorEngine.tp4_action_upper_identity_holds", "TensorEngine.tp4_action_upper_identity")]⟩,
   ⟨"tp4_certified_mup", .exact, [], [("TensorEngine.tp4_certified_mup_identity_holds", "TensorEngine.tp4_certified_mup_identity")]⟩,
   ⟨"tp4_stored_weight_shift", .exact, [], [("TensorEngine.tp4_stored_weight_shift_identity_holds", "TensorEngine.tp4_stored_weight_shift_identity")]⟩,
