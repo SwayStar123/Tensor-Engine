@@ -149,13 +149,9 @@ FLAGS = {"subgaussian_input": partial(_range, act.SUBGAUSSIAN_LAW),
          "floor_bound": _floor}
 
 @contextlib.contextmanager
-def observe_bypasses(active, wrapper):
-    """Require Python 3.12+ native CALL and RAISE events, including for standalone projections."""
+def observe_bypasses(active):
+    """Native dict descriptors bypass Attributes.read. Require Python 3.12+ CALL events."""
     failures = []
-
-    def raised(code, offset, exc):
-        if active[0] is not None and isinstance(exc, (TypeError, AttributeError)) and wrapper.__name__ in str(exc):
-            failures.append(exc)
 
     from tensor_engine.attributes import Attributes
     storage = {method.__code__ for method in vars(Attributes).values() if hasattr(method, "__code__")}
@@ -167,20 +163,18 @@ def observe_bypasses(active, wrapper):
 
     mon = getattr(sys, "monitoring", None)
     events = getattr(mon, "events", None)
-    if not hasattr(events, "CALL") or not hasattr(events, "RAISE"):
-        raise CoverageError("native storage audit requires sys.monitoring CALL and RAISE (Python 3.12+)")
+    if not hasattr(events, "CALL"):
+        raise CoverageError("native storage audit requires sys.monitoring CALL (Python 3.12+)")
     tool = next((i for i in range(6) if mon.get_tool(i) is None), None)
     if tool is None:
         raise CoverageError("no sys.monitoring tool available for the storage audit")
     mon.use_tool_id(tool, "rulecheck reads")
     try:
-        mon.register_callback(tool, mon.events.RAISE, raised)
         mon.register_callback(tool, mon.events.CALL, native)
-        mon.set_events(tool, mon.events.RAISE | mon.events.CALL)
+        mon.set_events(tool, mon.events.CALL)
         yield failures
     finally:
         mon.set_events(tool, 0)
-        mon.register_callback(tool, mon.events.RAISE, None)
         mon.register_callback(tool, mon.events.CALL, None)
         mon.free_tool_id(tool)
         if failures:

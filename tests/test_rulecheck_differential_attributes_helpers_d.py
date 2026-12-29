@@ -56,7 +56,9 @@ def test_binding_sees_the_executed_chart_and_its_upstream_proof(monkeypatch):
 
     def redirect(owner):
         definition = real(owner)
-        return replace(definition, out=owner.attrs.get("alternative", definition.out))
+        if isinstance(owner.attrs, dict):
+            return replace(definition, out=owner.attrs.get("alternative", definition.out))
+        return definition
 
     with monkeypatch.context() as fault:
         fault.setitem(vars(primitive), "defn", redirect)
@@ -748,7 +750,7 @@ def test_crossed_instruction_cannot_hide_a_lookup(monkeypatch):
     original = s.semantics.forward
 
     def extra(rs, owner, *a):
-        if owner.output is first.output and owner is not first:
+        if owner.output is first.output and owner is not first and isinstance(owner.attrs, dict):
             owner.attrs.get("crossed_only")
         return original(rs, owner, *a)
 
@@ -940,11 +942,18 @@ def test_already_warm_helper_and_native_alias_are_not_hidden(monkeypatch):
         s._use_attribute_call(monkeypatch, ({"forward": warm}, *args[1:]))
         with pytest.raises(AssertionError, match="warm_only"):
             s._build_attribute_encoding_witnesses(only=(op.kind, "warm_only"))
-    for fn, reason in ((native, "native storage"), (successful, "instrumentation changed")):
-        call = ({"forward": fn}, *args[1:])
-        assert s._expected_answer(*call) != s.ERROR
-        with pytest.raises(AssertionError, match=reason):
-            s._instrument_attribute_call(call, {})
+    call = ({"forward": native}, *args[1:])
+    assert s._expected_answer(*call) != s.ERROR
+    with pytest.raises(AssertionError, match="native storage"):
+        s._instrument_attribute_call(call, {})
+    # The observer now preserves the dictionary branch rather than detecting its loss.
+    call = ({"forward": successful}, *args[1:])
+    assert s._instrument_attribute_call(call, {})[1] == s._expected_answer(*call) == ((s.Mono.of(width=1),), (), ())
+
+    # Successful but unequal evaluations still fail the independent consistency check.
+    answers = iter(([s.Mono()], [s.Mono.of(width=1)]))
+    with pytest.raises(AssertionError, match="instrumentation changed"):
+        s._instrument_attribute_call(({"forward": lambda *_: next(answers)}, *args[1:]), {})
 
 
 def test_an_extra_base_proof_read_cannot_certify_itself(monkeypatch):
@@ -1011,8 +1020,11 @@ def test_identical_answers_cannot_hide_a_dictionary_only_read(monkeypatch):
     call = ({"forward": conditional}, *args[1:])
     assert s._expected_answer(*call) == ((s.Mono(),), (), ())
     s._use_attribute_call(monkeypatch, call)
+    key = args[2].kind, "ordinary_only"
+    witnesses = s._build_attribute_encoding_witnesses(only=key)
+    assert key in witnesses
     with pytest.raises(AssertionError, match="ordinary_only"):
-        s._build_attribute_encoding_witnesses(only=(args[2].kind, "ordinary_only"))
+        s._assert_attribute_encoding(witnesses)
 
 
 def test_binding_another_op_does_not_prebind_a_consumers_term(monkeypatch):
@@ -1102,4 +1114,132 @@ def test_nontransferable_prefix_is_memoised_in_both_orders(monkeypatch):
         transitions.clear()
         dag.index_sources(batch, paths)
         assert paths == {(args[2], owner): None for args, _, _ in batch}
-        assert len(transitions) == len(requests) + len(fork.inputs)
+        assert not transitions  # inherited non-transferability is known before path extraction
+
+
+def test_factor_bookkeeping_does_not_cover_a_resolver_read(monkeypatch):
+    """The harness checks factor presence. A VARS resolver must still show its own read."""
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    op = g.scale(g.input("x", g.dim("d"), encoding="dense"), s.Mono.of(width=-1), "scale").producer
+    args = next(s._attribute_rule_args({"backward": s.rules.backward}, op))
+    orig = s.vocabulary.VARS["factor"]
+    clean = s._expected_answer(*args)
+    assert clean != s.ERROR
+
+    def extra(env):
+        if isinstance(env.op.attrs, dict):
+            env.op.attrs.get("factor")
+        return orig(env)
+
+    monkeypatch.setitem(s.vocabulary.VARS, "factor", extra)
+    assert s._expected_answer(*args) == clean
+    s._use_attribute_call(monkeypatch, args)
+    with pytest.raises(AssertionError, match="factor"):
+        s._build_attribute_encoding_witnesses(only=(op.kind, "factor"))
+
+
+def test_binding_and_range_projections_observe_the_real_dictionary(monkeypatch):
+    import pytest
+    from tensor_engine.defn import rules as terms
+    from tests import rulecheck_differential_shared as s
+
+    flag = s.vocabulary.FLAGS["subgaussian_input"]
+
+    def conditional(env):
+        if isinstance(env.op.attrs, dict):
+            env.op.attrs.get("conditional_range")
+        return flag(env)
+
+    with monkeypatch.context() as change:
+        change.setitem(s.vocabulary.FLAGS, "subgaussian_input", conditional)
+        with pytest.raises(AssertionError, match="conditional_range"):
+            s._tail_flag_queries()
+
+    g = s.Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding="dense"), "relu").producer
+    args = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+    original = terms.instantiate
+
+    def bind(owner, *a, **kw):
+        if isinstance(owner.attrs, dict):
+            owner.attrs.get("conditional_guard")
+        return original(owner, *a, **kw)
+
+    monkeypatch.setattr(terms, "instantiate", bind)
+    s._use_attribute_call(monkeypatch, args)
+    with pytest.raises(AssertionError, match="conditional_guard"):
+        s._build_attribute_encoding_witnesses(only=(op.kind, "conditional_guard"))
+
+
+def test_fixed_sum_receipt_is_local_to_the_evaluated_condition(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    op = s.fixed_sum_mix_graph().tensors["mixed"].producer
+    source, _ = op.inputs
+    primitive = s.primitives.of(source.producer)
+    real = primitive.defn
+
+    def extra(owner):
+        owner.attrs.get("foreign_term")
+        return real(owner)
+
+    def read(owner, *a):
+        s.term_memo.term_for(primitive, source.producer)
+        return s.rules.forward(owner, *a)
+
+    delta = next(s._attribute_rule_args({"delta": s.rules.delta}, op))
+    fields = s.rf.op_fields
+    with monkeypatch.context() as change:
+        change.setattr(s.rf, "op_fields", lambda *a: {**fields(*a), "fixed_sums": "_"})
+        with pytest.raises(AssertionError, match="fixed_sums"):
+            s._instrument_attribute_call(delta, {})
+
+    def after(owner, *a):
+        answer = s.rules.delta(owner, *a)
+        s.term_memo.term_for(primitive, source.producer)
+        return answer
+
+    monkeypatch.setitem(vars(primitive), "defn", extra)
+    for direction, helper in (("forward", read), ("delta", after)):
+        args = next(s._attribute_rule_args({direction: helper}, op))
+        s._use_attribute_call(monkeypatch, args)
+        with pytest.raises(AssertionError, match="foreign_term"):
+            s._build_attribute_encoding_witnesses(only=(op.kind, "foreign_term"))
+
+
+def test_private_fork_is_shared_across_distinct_requested_owners(monkeypatch):
+    from types import SimpleNamespace
+    from tests import rulecheck_dag as dag
+
+    class Node:
+        def __init__(self, *sources):
+            self.inputs = tuple(SimpleNamespace(producer=p) for p in sources)
+
+    owners = [Node() for _ in range(32)]
+    common = Node(*owners)
+    top = Node(Node(common), Node(common))
+    for _ in owners:
+        top = Node(top)
+    # A direct operand overrides an inherited fork only for its own owner.
+    direct = Node(top, owners[0])
+    calls = [((None, None, root), owner, "read") for root in (top, direct) for owner in owners]
+    transitions = []
+    real = dag._viable
+
+    def counted(*args):
+        for slot in real(*args):
+            transitions.append(slot)
+            yield slot
+
+    monkeypatch.setattr(dag, "_viable", counted)
+    for batch in (calls, calls[::-1]):
+        paths = {}
+        transitions.clear()
+        dag.index_sources(batch, paths)
+        assert paths == {(root, o): (1,) if root is direct and o is owners[0] else None
+                         for root in (direct, top) for o in owners}
+        assert len(transitions) <= 2 * len(calls)

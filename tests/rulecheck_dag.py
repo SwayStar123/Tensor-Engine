@@ -31,6 +31,7 @@ class Index:
     def __init__(self):
         self.leaves = {}
         self.unions = {}
+        self.intersections = {}
 
     def add(self, root, fact):
         if fact not in self.leaves:
@@ -59,6 +60,42 @@ class Index:
             self.unions[key] = a if combined.size == a.size else combined
         return self.unions[key]
 
+    def intersection(self, a, b, shift=0):
+        """Owners in both input subtrees have competing routes, regardless of path length."""
+        if a is None or b is None:
+            return None
+        if a is b:
+            return a
+        key = a, b, shift
+        if key not in self.intersections:
+            left, right = self._children(a, shift), self._children(b, shift)
+            parts = {}
+            for digit in left.keys() & right.keys():
+                part = self.intersection(left[digit], right[digit], shift + 4)
+                if part is not None:
+                    parts[digit] = part
+            self.intersections[key] = _Set(parts) if parts else None
+        return self.intersections[key]
+
+    def discard(self, root, owner, shift=0):
+        """Remove a direct owner from the private set, sharing every unaffected radix branch."""
+        leaf = self.leaves[owner]
+        if root is leaf:
+            return None
+        if not isinstance(root, _Set):
+            return root
+        digit = (leaf.index >> shift) & 15
+        original = root.children.get(digit)
+        remaining = self.discard(original, owner, shift + 4)
+        if remaining is original:
+            return root
+        parts = root.children.copy()
+        if remaining is None:
+            del parts[digit]
+        else:
+            parts[digit] = remaining
+        return _Set(parts) if parts else None
+
     def contains(self, root, owner):
         leaf, shift = self.leaves[owner], 0
         while isinstance(root, _Set):
@@ -68,16 +105,19 @@ class Index:
 
 
 def _ports(index, leaves):
-    """Balanced input routing. A slot subtree can be discarded iff it cannot contain this owner."""
+    """Fold reachability and competing routes together. At every join, inherit the two
+    private sets and add the intersection of the two reachable sets.
+    """
     while len(leaves) > 1:
         layer = []
         for i in range(0, len(leaves) - 1, 2):
-            left, right = leaves[i:i + 2]
-            layer.append((index.union(left[0], right[0]), left, right))
+            (left, a), (right, b) = leaves[i:i + 2]
+            forks = index.union(index.union(a, b), index.intersection(left[0], right[0]))
+            layer.append(((index.union(left[0], right[0]), left, right), forks))
         if len(leaves) % 2:
             layer.append(leaves[-1])
         leaves = layer
-    return leaves[0] if leaves else (None, None, None)
+    return leaves[0] if leaves else ((None, None, None), None)
 
 
 def _viable(index, ports, owner):
@@ -92,42 +132,28 @@ def _viable(index, ports, owner):
 
 
 def _source(index, routes, direct, op, owner, private):
-    """Prove a transferable shortest path, or require a witness specific to this owner pair.
-
-    A direct edge is always shortest. Otherwise the only viable input is forced. At
-    a genuine fork we do not search for a convenient representative: evidence for
-    another pair may not transfer. The port index finds the first TWO viable inputs,
-    even at high fan-in. Parallel edges to the same parent keep the earliest slot.
+    """A private route costs one membership test. Otherwise every non-direct
+    step is forced and each step produces one slot of the returned path.
     """
-    path, prefix = [], []
+    if index.contains(private[op], owner):
+        return None
+    path = []
     while (op, owner) not in direct:
-        if (op, owner) in private:
-            break
-        prefix.append((op, owner))
         choices = _viable(index, routes[op], owner)
         first = next(choices, None)
-        assert first is not None, "unencoded owner"
-        if next(choices, None) is not None:
-            break
+        assert first is not None and next(choices, None) is None, "unproved owner path"
         slot, op = first
         path.append(slot)
-    else:
-        path.append(direct[op, owner])
-        return tuple(path)
-    # A fork below a forced hop is still a fork for that hop's consumer. Retain
-    # the proof, not a path: each request still needs its own concrete witness.
-    private.update(prefix)
-    return None
+    path.append(direct[op, owner])
+    return tuple(path)
 
 
 def index_sources(batch, paths):
-    """One immutable reachability DAG independent of distances. Charge only the
-    forced prefix of each request, never a search of its reachable subgraph.
-    """
+    """One reachability and non-transferability proof per DAG node, shared by every requested owner."""
     paths.clear()
     requests = dict.fromkeys((args[2], owner) for args, owner, _ in batch if args[2] is not owner)
     owners = {owner for _, owner in requests}
-    index, edges, routes, direct = Index(), {}, {}, {}
+    index, edges, routes, direct, private = Index(), {}, {}, {}, {}
     stack = [(op, False) for op, _ in requests]
     while stack:
         node, returned = stack.pop()
@@ -146,12 +172,15 @@ def index_sources(batch, paths):
                 if parent in owners:
                     direct.setdefault((node, parent), i)
                 if routes[parent][0] is not None:
-                    inputs.append((routes[parent][0], i, parent))
-            root, left, right = _ports(index, inputs)
+                    inputs.append(((routes[parent][0], i, parent), private[parent]))
+            (root, left, right), forks = _ports(index, inputs)
+            # Direct edges have a unique first shortest slot, even if an indirect route exists.
+            for parent in seen & owners:
+                forks = index.discard(forks, parent)
+            private[node] = forks
             if node in owners:
                 root = index.add(root, node)
             routes[node] = root, left, right
 
-    private = set()
     for op, owner in requests:
         paths[op, owner] = _source(index, routes, direct, op, owner, private)
