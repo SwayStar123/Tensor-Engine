@@ -16,7 +16,6 @@ structure Fans where
     every axis growing the input (so the ratio tends to zero on every width ray). -/
 def Fans.tall (f : Fans) : Bool :=
   0 < f.rows && 0 < f.cols && f.out.le f.inp &&
-    f.inp.axes.any (fun x => 0 < f.inp.get x) &&
     (f.rows < f.cols || f.inp.axes.all fun x => f.inp.get x ≤ 0 || f.out.get x < f.inp.get x)
 
 /-- Oriented base sizes and full powers from the bound graph. Missing data refuses. -/
@@ -33,6 +32,11 @@ def Fans.matchesRay (f : Fans) (c : Cert) (g : GOp) : Bool :=
     (Protocol.parseMono (Protocol.str g.fields key)).toOption == some (Structure.along c.weights c.axis e)
   matchesSide (if tr then "pin" else "pout") f.out && matchesSide (if tr then "pout" else "pin") f.inp
 
+/-- The selected ray itself must send fan-in to infinity. -/
+def Fans.grows (f : Fans) (weights : Exp) : Bool :=
+  Exp.one.le weights && Exp.one.le f.inp &&
+    f.inp.axes.any fun x => 0 < f.inp.get x && 0 < weights.get x
+
 /-- Only the random matrix term of a backward edge. No patch scatter,
     grouped reduction, value map or in-place renormalisation. -/
 def eligible (c : Cert) (g : GOp) (pass : Pass) : Bool :=
@@ -40,7 +44,7 @@ def eligible (c : Cert) (g : GOp) (pass : Pass) : Bool :=
     Protocol.str g.fields "law" == "gaussian" && Protocol.str g.fields "kernel" == "_" &&
     Protocol.str g.fields "groups" == "0" && Protocol.str g.fields "ball" == "0" &&
     Protocol.str g.fields "pview" == "0" && Protocol.str g.fields "weightRead" == "0" &&
-    (fans g).any fun f => f.tall && f.matchesRay c g
+    (fans g).any fun f => f.tall && f.grows c.weights && f.matchesRay c g
 
 def bandClaim : String := "tall_backward_scale"
 

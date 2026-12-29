@@ -307,10 +307,11 @@ def derive (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (kind p : Str
 /-- The first claim of `d` not credited for its ops on its premises (`creditFault`): a step claim exact, a backward
     row's from above at its reading op, not other edges where a different law may apply. -/
 def Derived.uncredited (c : Cert) (d : Derived) : Option Rejection :=
+  let premises := d.premises.map (·.premise)
   let rows := d.rows.map fun (name, out) => (name, Generated.Side.upper, [out])
   (rows ++ d.claims.map (·, Generated.Side.exact, d.ops)).findSome? fun (name, side, ops) =>
     if claimless name || c.accepts s!"credit {name}" then none
-    else (creditFault c side ops (d.premises.map (·.premise)) name).map fun why =>
+    else (creditFault c side ops premises name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
 /-- A coefficient stated at `stated` is certified (`none`) where its rows re-derive that value, every variable they
