@@ -49,3 +49,12 @@ simultaneous box solution on all earlier uses. Its non-opposite terms disappear
 by block orthogonality; closing a path gives the original refocusing sum for
 each opposite term. This is the induction step. Reduce to the retained basis
 only at the end.
+
+Two consequences of the same induction. Apply the minorant argument to
+each orientation's retained set, which is fixed over the profiles, instead
+of adjoining the next positive pivot. Taking a finite minimum over steps
+and orientations gives a common lower eigenvalue bound on all retained
+Gram blocks. The same-orientation regression coefficients have a common
+upper bound in absolute value: in triangular back substitution all the
+columns used are retained, so only *positive* pivots need a lower bound,
+and the upper Gram diagonal bounds control every Cholesky entry.
