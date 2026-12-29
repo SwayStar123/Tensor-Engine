@@ -223,6 +223,8 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 - [x] attend backward: `Ops.attendBackV/P` (VJP, `attend_vjp`), mean-plus-noise second moments with
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
 - [x] mul / gain / residual / expand backward
+- [x] Broadcast gradient replay: a guarded maximum is independent of every relative mean at most 1 or absent
+  (`meanFree_every`, `Proofs/Core/Broadcast.lean`), including the untaken alternative at init (`agreeingReads_sound`).
 
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)
 - [x] aligned update action: (a xᵀ) x = a ‖x‖² (deterministic)

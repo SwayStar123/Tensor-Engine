@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
+import TensorEngine.Proofs.Core.Broadcast
 import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
@@ -897,8 +898,14 @@ namespace TensorEngine.Rules
 #print axioms branchesAgree_eval
 #print axioms branchesAgree_pure
 #print axioms averaged_read
-#print axioms meanFree_eval
 #print axioms meanFree_terms
+#print axioms broadcast_eval
+#print axioms broadcastValue_mono
+#print axioms meanFree_every
+#print axioms meanFree_pick
+#print axioms meanFree_eval
+#print axioms agreeingReads_sound
+#print axioms meanFree_witness
 #print axioms averagedPremised_entry
 
 end TensorEngine.Rules

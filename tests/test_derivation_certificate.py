@@ -1646,10 +1646,11 @@ def test_a_call_is_snapshot_as_it_ran():
 
 def test_without_the_core_nothing_is_certified():
     emitted = certificate.Emitted("axis width\nstep 0 0:1\npin 1", ["x", "y", "z"], "g",
-                                  {0: Fraction(0), 1: Fraction(0)})
+                                  {0: Fraction(0), 1: Fraction(0)}, {("eps", "W_q"): Fraction(-1)})
     with mock.patch.object(core, "available", lambda: False):
         report, = certificate.check([emitted])
     assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
+    assert report.steps == {("eps", "W_q"): certificate.UNAVAILABLE}
 
 
 def _zero_bias_residual() -> Graph:
@@ -1908,28 +1909,32 @@ def test_a_norm_gains_gradient_reads_no_claim_of_a_branch_it_does_not_take(gain)
     assert report.step_blockers.get(("grad", gain), ("certified",))[0] != "unattained"
 
 
-def _sized_eps(edit=lambda line: line, accept=frozenset()) -> tuple[str, tuple]:
+def _sized_eps(edit) -> tuple[str, tuple]:
     """attention_block's width-solve eps of W_q, which the engine sizes at its init gradient (`size_eps`), each line
     edited by ``edit``: its verdict and first blocker."""
     e = _attention_steps()[1]
-    report, = certificate.check([certificate.rebound(e, [edit(line) for line in e.text.split("\n")])], accept)
+    report, = certificate.check([certificate.rebound(e, [edit(line) for line in e.text.split("\n")])])
     return report.steps["eps", "W_q"], report.step_blockers.get(("eps", "W_q"))
 
 
 @needs_core
 def test_an_eps_sized_at_another_reading_is_rebuilt_at_both_gradient_scales():
     """`Core/StepCoef.lean` `epsOf`: W_q's eps is the damping claim at the smaller of its gradients at both scales, the
-    init one replayed with `gs` flipped (there its `param_activation` reads the engine's training-only broadcast mean);
-    with that read accepted the value matches and only the gradient's own pin is left. A size below the rebuilt one may
-    read a reading not rebuilt (open); one above is refused."""
+    init one replayed with `gs` flipped. Its copies do not grow, so at either scale only its gradient's pin is left.
+    A size below the rebuilt one may read a reading not rebuilt (open); one above is refused."""
     report = _attention_reports()[1]
-    assert report.step_blockers["eps", "W_q"] == ("broadcast mean", True)
-    assert report.steps["eps", "W_q"].startswith("uncertified: at the other gradient scale: the parameter row of W_q")
-    mean = frozenset({"broadcast mean"})
-    assert _sized_eps(accept=mean)[1] == report.step_blockers["grad", "W_q"] == ("pinned", False)
+    assert report.step_blockers["eps", "W_q"] == report.step_blockers["grad", "W_q"] == ("pinned", False)
     resized = lambda q: lambda line: f"coef eps W_q {q}" if line == "coef eps W_q -1" else line
-    assert _sized_eps(resized(-2), mean)[1] == ("not implemented", True)
-    assert _sized_eps(resized(0), mean)[1] == ("step value", False)
+    assert _sized_eps(resized(-2))[1] == ("not implemented", True)
+    assert _sized_eps(resized(0))[1] == ("step value", False)
+
+
+@needs_core
+def test_a_broadcast_mean_above_one_stays_a_decided_read():
+    """Even without growing copies, a relative mean of width would raise W_q's coherent term."""
+    verdict, blocker = _sized_eps(lambda line: line.replace("W_q>1>1", "W_q>width:1>0"))
+    assert blocker == ("broadcast mean", True)
+    assert verdict.startswith("uncertified: the parameter row of W_q:")
 
 
 @needs_core

@@ -546,18 +546,25 @@ def branchesAgree (env : Env) (a b : Expr) : Bool :=
     | .ok xs, .ok ys => xs == ys
     | _, _ => false
 
-/-- A broadcast sum's mean no result depends on: the larger of its coherent term `t` times the mean and its
-    independent term `b` evaluates to `b` alone (`meanFree_eval`, `Proofs/Core/Undecided.lean`), `t` and `b` being the
-    same one term (the copies do not grow) and the mean none or at most 1; a mean part is at most the whole, so the same
-    holds at every such mean (that last step is an argument, not a proof). -/
+/-- A broadcast operand must neither read the mean itself nor have effects. -/
+def Expr.meanOrEffect : Expr → Bool
+  | .var .broadcastMean => true
+  | e => e.effect
+
+/-- Two equal canonical singleton terms: the coherent one shifted by any relative mean at most 1 (or absent)
+    cannot raise the independent one (`meanFree_every`, `Proofs/Core/Broadcast.lean`). -/
 def meanFree (env : Env) (t b : Expr) : Bool :=
-  !t.has Expr.effect &&
-    (match (eval env (.maxOf (.cat (.sum t (.var .broadcastMean)) b))).run' {}, (eval env (.maxOf b)).run' {} with
-      | .ok xs, .ok ys => xs == ys
-      | _, _ => false) &&
+  !t.has Expr.meanOrEffect && !b.has Expr.meanOrEffect &&
     match (eval env t).run' {}, (eval env b).run' {}, (broadcastMeanOf env.op env.ctx.assumptions).run' {} with
-    | .ok [x], .ok [y], .ok m => x == y && m.all (·.le Exp.one)
+    | .ok [x], .ok [y], .ok m => x == y && x == Exp.normalize x && m.all (·.le Exp.one)
     | _, _, _ => false
+
+/-- Keep the raw reads of an agreeing alternative, except a proved redundant mean shift. -/
+def Expr.agreeingReads (env : Env) (own : Own) (other : Expr) : List String :=
+  match other with
+  | .maxOf (.cat (.sum t (.var .broadcastMean)) b) =>
+    if meanFree env t b then t.decided env own ++ b.decided env own else other.decided env own
+  | _ => other.decided env own
 
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
@@ -576,11 +583,10 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     noteClaims env c.claims
     let takesA ← holds env c
     let other := if takesA then b else a
-    -- a decided choice between branches that agree is no read; the other's own reads and claims stay (unless the
-    -- read is accepted: noting it is then the weaker charge)
+    -- A decided choice between agreeing branches is no read. Where accepted, noting it is the weaker charge.
     let read := c.decided env own
     if !read.isEmpty && !read.all (own.accepts ∘ label) && branchesAgree env a b then
-      noteDecided (other.decided env own)
+      noteDecided (other.agreeingReads env own)
       -- a term no result keeps reads the claims of the branches it takes, as a kept one does
       noteClaims env (← if takesA then b.specialize env own tainted else a.specialize env own tainted).claims
     else noteDecided read
