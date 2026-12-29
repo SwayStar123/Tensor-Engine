@@ -167,12 +167,19 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
+def _raw_mono(size):
+    """Unprojected sizes and ray weights: escape each axis before joining terms (`Cert.rawMono`)."""
+    if not is_mono(size):
+        return "_"
+    return mono(Mono.from_dict({token(axis): power for axis, power in size.powers}))
+
+
 def stream_lines(graph) -> list[str]:
     """The repeated blocks (`stream` lines): start, output, local parameters, ops and actual repetition count."""
     return [f"stream {token(name)} {token(block.output.name)} "
             f"{';'.join(token(p) for p in sorted(local_sources(graph, block))) or '-'} "
             f"{';'.join(token(op.output.name) for op in block.ops)} "
-            f"{mono(primitives.of(block.stream.producer).stream_depth(block.stream.producer))}"
+            f"{_raw_mono(primitives.of(block.stream.producer).stream_depth(block.stream.producer))}"
             for name, block in blocks(graph).items()]
 
 
@@ -189,12 +196,14 @@ def _label_size(graph, lab):
     """The unprojected size source of a wire label; implicit example and sequence axes use the graph counts."""
     if lab.dim is not None:
         return lab.dim.size
-    if lab.count is not None:
-        return lab.count
     if isinstance(lab.extent, Dim):
         return lab.extent.size
+    if is_mono(lab.extent):
+        return lab.extent
     if isinstance(lab.extent, int):
         return ONE
+    if lab.count is not None:
+        return lab.count
     if lab.extent == "infer":
         return {term.BATCH: graph.batch, term.POSITION: graph.counts.seq}.get(lab.sort)
     return None
@@ -205,7 +214,7 @@ def valued_fields(op: Op, graph) -> dict[str, str]:
     valued = _valued(op)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if graph is not None:
-        fields["vd"] = "-" if valued is None else monos([_label_size(graph, lab) for lab in valued[1]])
+        fields["vd"] = "-" if valued is None else ";".join(_raw_mono(_label_size(graph, lab)) for lab in valued[1])
     return fields
 
 
@@ -246,7 +255,7 @@ def _count_sources(graph):
             continue
         for node in term.walk(defn.out):
             for lab in node.labels:
-                if lab.dim is not None and lab.count is not None:
+                if lab.count is not None and (lab.dim is not None or lab.extent != "infer"):
                     yield f"{out} {lab.name} count", lab.count
             if isinstance(node, term.Red) and node.statistic is not None:
                 for i, e in enumerate(node.statistic.extents):
@@ -263,9 +272,9 @@ def _count_sources(graph):
 
 
 def _count_line(graph):
-    extra = [f"{token(name)}={mono(size) if is_mono(size) else '_'}" for name, size in _count_sources(graph)]
-    return " ".join(["counts", mono(graph.batch), mono(graph.counts.seq), mono(graph.positions), mono(graph.uses),
-                     str(len(extra)), *extra])
+    extra = [f"{token(name)}={_raw_mono(size)}" for name, size in _count_sources(graph)]
+    counts = (graph.batch, graph.counts.seq, graph.positions, graph.uses)
+    return " ".join(["counts", *map(_raw_mono, counts), str(len(extra)), *extra])
 
 
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
@@ -468,7 +477,7 @@ def _decisions(d, lexes):
             rates = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             for t in d.lazy(rates):
                 if (name := non_lazy_tensor(t).name) in scoped:
-                    scoped[name].append(token(mono(Mono.from_dict(rates))))
+                    scoped[name].append(token(_raw_mono(Mono.from_dict(rates))))
     for item in d.decided:
         if item.outcome is Decision.UNDECIDED:      # not decided: the premise stays stated
             continue
@@ -506,7 +515,8 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
             weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
             lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
-            lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
+            ray = "" if isinstance(lex.axis, str) else " " + _raw_mono(Mono.from_dict(weights))
+            lines += [f"axis {token(axis)}{ray}",
                       f"assume {_assume(derivation.assumptions, enc)}",
                       *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
             if isinstance(lex.axis, str):

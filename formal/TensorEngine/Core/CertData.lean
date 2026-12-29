@@ -898,6 +898,11 @@ def why : List String → Except String Why
 def names (s : String) : Except String (List String) :=
   if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
 
+/-- Unprojected size or ray: decode axis names only after splitting the monomial. -/
+def rawMono (s : String) : Except String Exp := do
+  let pairs ← (← Protocol.parseMono s).mapM fun (a, q) => do pure (← Protocol.pctDecode a, q)
+  pure (Exp.normalize pairs)
+
 /-- Compare the monomial slots of `Protocol.opInfo` and `Protocol.assumptions` modulo projection onto an axis.
     Names, flags, exact-rank markers and the structure of lists must still match. -/
 def sameField (k v w : String) : Bool :=
@@ -1051,7 +1056,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
     let fields := [("batch", batch), ("sequence", seq), ("effective positions", pos), ("uses", uses)] ++
       Protocol.parseFields rest
     let counts ← fields.mapM fun (name, value) => do
-      pure (← Protocol.pctDecode name, (Protocol.parseMono value).toOption)
+      pure (← Protocol.pctDecode name, (rawMono value).toOption)
     pure { c with graph := c.graph ++ [l], counts := if n.toNat? == some rest.length then some counts else none }
   | "stream" :: start :: output :: own :: block :: size => do
     let carry : Dependence.Carry :=
@@ -1061,8 +1066,10 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["var", i, k, o] => do
     if (← nat i) != c.vars.size then throw s!"variable {i} out of order"
     pure { c with graph := c.graph ++ [l], vars := c.vars.push (k, ← Protocol.pctDecode o) }
-  | ["axis", a] => pure { c with graph := c.graph ++ [l], axis := a, weights := [(a, 1)] }
-  | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := a, weights := ← Protocol.parseMono w }
+  | ["axis", a] => do
+    let a ← Protocol.pctDecode a
+    pure { c with graph := c.graph ++ [l], axis := a, weights := [(a, 1)] }
+  | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := ← Protocol.pctDecode a, weights := ← rawMono w }
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
   | ["given", i, q] => pure { c with graph := c.graph ++ [l], given := c.given ++ [(← nat i, ← rat q)] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }

@@ -1410,15 +1410,23 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
   · rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
     exact bwd_fold hnd hdone hr hro hR hB u (by rw [← hanyB]; exact hu) i
 
+/-- Even before the whole-program check, a unit role requires a known, fixed size. -/
+theorem axOf_unit {c : Cert} {g : GOp} {D : String} {t : Valued} {l : Nat}
+    (h : axOf c g D t l = some .unit) :
+    ∃ e, (labelSizes g).getD l none = some e ∧ Structure.rate c.weights e = 0 := by
+  apply Option.map_eq_some_iff.mp
+  dsimp only [axOf] at h
+  repeat' first | assumption | contradiction | split at h
+
 /-- The same label roles as `envOf`: only width grows, at rate one. Constancy of a size
     does not identify its base extent with one. The term semantics selects one example and position. -/
 def FixedSizes (c : Cert) : Prop :=
-  (∀ b ∈ c.streams, ∃ e, (Protocol.parseMono b.loop).toOption = some e ∧ Structure.rate c.weights e = 0) ∧
+  (∀ b ∈ c.streams, ∃ e, (rawMono b.loop).toOption = some e ∧ Structure.rate c.weights e = 0) ∧
   (∃ counts, c.counts = some counts ∧ ∀ s ∈ counts, ∃ e, s.2 = some e ∧ Structure.rate c.weights e = 0) ∧
   ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧
     (∀ l < t.term.labels.size, ∃ e, (labelSizes g).getD l none = some e ∧
       Structure.rate c.weights e = if axAt c g t l = some .width then 1 else 0) ∧
-    ∀ k ∈ countFields, Protocol.lookupField g.fields k = some "_" ∨ size c g k = .ok 0
+    ∃ op, Protocol.opInfo g.fields = .ok op ∧ ∀ s ∈ replayCounts op, along c s.2 = some 0
 
 private theorem sizeFault_none {name : String} {r : Option Rat} {q : Rat} :
     sizeFault name r q = none ↔ r = some q := by
@@ -1442,17 +1450,19 @@ theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthDim c).getD "") = non
     · rename_i t ht
       simp only [Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
         List.findSome?_eq_none_iff, List.mem_range, sizeFault_none, Option.map_eq_some_iff, beq_iff_eq] at hg'
-      refine ⟨t, ht, hg'.1, fun k hk => ?_⟩
-      have hkey := hg'.2 k hk
-      split at hkey
-      · exact Or.inl (by assumption)
-      · exact Or.inr (toOption_some (sizeFault_none.mp hkey))
+      refine ⟨t, ht, hg'.1, ?_⟩
+      have hcounts := hg'.2
+      split at hcounts
+      · contradiction
+      · rename_i op hop
+        exact ⟨op, hop, by simpa only [List.findSome?_eq_none_iff, sizeFault_none] using hcounts⟩
 
 /-- The checked forward and backward pass equations hold with all non-width sizes fixed on the solve ray. -/
 theorem compile_width {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p ∧ FixedSizes c := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
   exact ⟨compile_sound hc, widthOnly_sound h⟩
 
+#print axioms axOf_unit
 #print axioms widthOnly_sound
 #print axioms compile_width
 

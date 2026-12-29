@@ -813,18 +813,22 @@ def _refused_size(report, size):
 
 
 @needs_core
-@pytest.mark.parametrize("recorded", [True, False])
-def test_width_limit_requires_the_traced_position_count(recorded):
+@pytest.mark.parametrize("scale", [Mono.of(width=1), Mono.from_dict({"width": 1, "z:1,width:0,a": 1}), None],
+                         ids=["opposite-rates", "axis-separators", "missing"])
+def test_width_limit_requires_the_traced_position_count(scale):
     g = M.mlp()
-    if recorded:
-        g.counts.position_extents[("tokens", 1)] = (4, Mono.of(width=1))
-    else:
+    if scale is None:
         x = g.tensors["x"]
         x.layout = ("batch", ("input", "tokens", 1), *x.dims)
+    else:
+        g.counts.position_extents[("tokens", 1)] = (4, scale)
+        if scale == Mono.of(width=1):
+            # Two independent extents are not fixed just because their product is.
+            g.counts.position_extents[("tokens", 2)] = (4, -scale)
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check(emitted)
-    _refused_size(report, "tokens[1]" if recorded else "position x[1]")
-    assert ("grows" if recorded else "unknown") in report.limit["forward"][2]
+    _refused_size(report, "position x[1]" if scale is None else "tokens[1]")
+    assert ("unknown" if scale is None else "grows") in report.limit["forward"][2]
 
 
 @needs_core
@@ -865,6 +869,8 @@ def test_width_limit_needs_a_size_for_each_label_including_positions():
     unknown, = certificate.check([certificate.rebound(e, lines)])
     _refused_size(unknown, "W_h1: position")
     assert "unknown" in unknown.limit["forward"][2]
+    assert _verdict(unknown, "sigma[W_h1]") == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name not in unknown.reads[Var("sigma", "W_h1")][1]
 
 
 def _norm_net(after_norm=None, kind="rms", gain=True, *, square=False):
@@ -991,12 +997,12 @@ def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
 
 @needs_core
 @pytest.mark.parametrize("kind", ["rms", "layer"])
-def test_the_core_compiles_past_a_norm(kind):
-    """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
+def test_a_second_growing_feature_after_a_norm_is_not_the_program_width(kind):
+    """The width reduction is allowed; the later non-square layer needs a second growing feature."""
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
     report, = certificate.check([e])
-    refused = ((), None, "W_up: W_up is not square")
-    assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}
+    _refused_size(report, "W_up: feature ff")
+    assert "grows at rate 1" in report.limit["forward"][2]
 
 
 @cache

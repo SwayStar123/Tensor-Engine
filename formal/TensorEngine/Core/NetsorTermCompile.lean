@@ -27,7 +27,7 @@ def termOf (g : GOp) : Option Valued :=
 
 /-- Unprojected sizes in term label order. An absent or malformed size stays unknown. -/
 def labelSizes (g : GOp) : Array (Option Exp) :=
-  ((Protocol.str g.fields "vd" "-").splitOn ";").toArray.map fun s => (Protocol.parseMono s).toOption
+  ((Protocol.str g.fields "vd" "-").splitOn ";").toArray.map fun s => (rawMono s).toOption
 
 /-- A term label's role: one example at one position (`unit`), the program's width, or a fixed feature size. -/
 inductive Ax
@@ -49,17 +49,20 @@ def widthDim (c : Cert) : Option String :=
   let sizes := labelSizes g
   fun l =>
     let lab := labelOf t.term l
-    match lab.sort, lab.extent, sizes.getD l none with
-    | .batch, _, _ | .position, _, _ => some .unit
-    | .feature, .dim d, some e =>
-      let r := Structure.rate c.weights e
-      if r == 0 then some .fixed else if d = D ∧ r = 1 then some .width else none
-    | _, _, _ => none
+    let r := (sizes.getD l none).map (Structure.rate c.weights)
+    match lab.sort, lab.extent with
+    | .batch, _ | .position, _ => if r = some 0 then some .unit else none
+    | .feature, .dim d =>
+      if r = some 0 then some .fixed else if d = D ∧ r = some 1 then some .width else none
+    | _, _ => none
 
-/-- Counts also carried by the rule replay, already projected onto `c.axis`. An explicit `_` means
-    the op has no such count, unlike a missing field. -/
-def countFields : List String :=
-  ["positions", "action_positions", "backward_action_positions", "depth", "stack_depth", "keys", "queries", "group"]
+/-- Count declarations in the rule replay, already projected onto `c.axis`. Descriptions are
+    for diagnostics only; no key of the ray determines which sizes to check. -/
+def replayCounts (op : OpInfo) : List (String × Exp) :=
+  [("positions", op.positions), ("action positions", op.actionPositions),
+   ("backward action positions", op.backwardActionPositions), ("depth", op.depth),
+   ("stack depth", op.stackDepth), ("keys", op.keys), ("queries", op.queries), ("group", op.group)].filterMap
+    fun (name, e) => e.map (name, ·)
 
 def sizeFault (name : String) (r : Option Rat) (expected : Rat := 0) : Option Refusal :=
   match r with
@@ -85,15 +88,15 @@ def opSizeFault (c : Cert) (D : String) (g : GOp) : Option Refusal :=
     ((List.range t.term.labels.size).findSome? fun l =>
       sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
         ((sizes.getD l none).map (Structure.rate c.weights)) (if ax l == some .width then 1 else 0)) <|>
-    countFields.findSome? fun key =>
-      if Protocol.lookupField g.fields key == some "_" then none
-      else sizeFault s!"{g.out}: {key}" (size c g key).toOption
+    match Protocol.opInfo g.fields with
+    | .error why => some s!"{g.out}: unknown replay counts: {why}"
+    | .ok op => (replayCounts op).findSome? fun (name, e) => sizeFault s!"{g.out}: {name}" (along c e)
 
 /-- First obstruction to a width limit on this ray. Check the actual loop sizes before the
     earliest-layer rule projections, and each count source separately before any products. -/
 def widthOnly (c : Cert) (D : String) : Option Refusal :=
   (c.streams.findSome? fun b => sizeFault s!"{b.start} loop"
-    ((Protocol.parseMono b.loop).toOption.map (Structure.rate c.weights))) <|>
+    ((rawMono b.loop).toOption.map (Structure.rate c.weights))) <|>
   (match c.counts with
     | none => some "unknown graph counts"
     | some counts => counts.findSome? fun (name, e) => sizeFault name (e.map (Structure.rate c.weights))) <|>
