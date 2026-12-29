@@ -804,7 +804,7 @@ def _call(impl: dict, fn: str, *args, tied=False):
 
 
 def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
-                     deviation_axis="", deviations=None, tied=False):
+                     deviation_axis="", deviations=None, tied=False, comparison=False):
     """The answer of `_call`'s rule: ``ERROR`` where the rule raises, `rf.Piecewise` where a term is piecewise."""
     has_factor = "factor" in op.attrs
     try:
@@ -812,14 +812,14 @@ def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, c
         if fn in ("forward", "delta"):
             ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviations, op.inputs,
                            tied)
-            with _rule_window():
+            with contextlib.nullcontext() if comparison else _rule_window():
                 out = (impl["forward"](op, xs, p, ctx) if fn == "forward" else impl["delta"](op, xs, dxs, p, ctx))
             expected = _expected(out, ctx.requires, ctx.emits)
         elif fn == "backward":
-            with _rule_window():
+            with contextlib.nullcontext() if comparison else _rule_window():
                 expected = _expected(impl["backward"](op, xs, g, p, factor, a))
         else:
-            with _rule_window():
+            with contextlib.nullcontext() if comparison else _rule_window():
                 expected = _expected([impl["param_activation"](op, xs, a, factor)])
     except projections.CoverageError:
         raise
@@ -3077,6 +3077,7 @@ def _attribute_accesses(active_reads):
         active_reads[0] = trace
         try:
             result = holds(expr, env)
+            active_reads[0] = None
             if set(trace) == {env.op} and sum(trace[env.op].values()) == 1:
                 key, = trace[env.op]
                 if key is not None and result is bool(dict.get(vars(env.op)["attrs"], key)):
@@ -3111,6 +3112,7 @@ def _attribute_accesses(active_reads):
         active_reads[0] = trace
         try:
             result = string(expr, env)
+            active_reads[0] = None
             if trace == {env.op: Counter({expr.name: 1})} and result == dict.__getitem__(vars(env.op)["attrs"], expr.name):
                 saved.setdefault(env.op, set()).add(_SelectorRead(expr.name, expr.name))
                 trace.clear()
@@ -3129,12 +3131,25 @@ def _attribute_accesses(active_reads):
                 return reader(*args)
             expected, actual = _Trace(), _Trace()
             try:
-                active_reads[0] = expected
-                with outside():
+                # The specification is a function of its explicit operands and the
+                # zero set. Reuse its trace only within this immutable graph scope.
+                # The actual reader always runs and never sees the reference cache.
+                table = getattr(term_memo._current.get(), "reference", {})
+                init = (provenance.memoized_state() or {}).get("init")
+                owner = args[0].op if flag else args[0]
+                key = reference, owner, id(init), None if flag else id(args[1])
+                if key not in table:
+                    active_reads[0] = expected
+                    token = term_memo._current.set(term_memo._Scope())
                     try:
-                        value = reference(*args)
+                        with outside(), provenance.memoized(init or {}):
+                            value = reference(*args)
                     except Exception as error:
                         raise projections.CoverageError("cannot verify derived input") from error
+                    finally:
+                        term_memo._current.reset(token)
+                    table[key] = value, expected, init, None if flag else args[1]
+                value, expected, _, _ = table[key]
                 active_reads[0] = actual
                 with outside() if flag else contextlib.nullcontext():
                     result = reader(*args)
@@ -3345,12 +3360,13 @@ def _bind_summed_count(op, active_reads):
     Reconstruct it from distinct executed additive axes, not from the rule's nominal size
     (which can vary separately on a witness snapshot).
     """
-    from tensor_engine.defn import counts, term as t
+    from tensor_engine.defn import term as t
     d = _binding(op, active_reads)
     assert d is not None, "implicit sum needs an executable term"
-    nodes = t.walk(d.out)
-    axes = {lab for node in nodes for lab in counts.additive_axes(op, nodes, node)
-            if lab.sort in (t.BATCH, t.POSITION, t.KEY) and lab.count is not None}
+    # Direct additive reductions execute over exactly Red.over, including axes
+    # reinserted later by a keepdim movement. Do not reuse the classifier under test.
+    axes = {lab for node in t.walk(d.out) if isinstance(node, t.Red) and node.how in ("mean", "sum")
+            for lab in node.over if lab.sort in (t.BATCH, t.POSITION, t.KEY) and lab.count is not None}
     assert axes, "missing implicit sum axes"
     return sum((lab.count for lab in axes), Mono())
 
@@ -3499,48 +3515,69 @@ def _rule_inputs(args, reads, active_reads):
         if (a.init_coherent and SUMMED in rules.coherent_dims(op, a)
                 and _reads_coherent_count(primitives.of(op).rule_set, fn)):
             summed = _bind_summed_count(op, active_reads)
-        # Reuse the certified bindings, not prior evaluator memo entries. An evaluator hit can
-        # otherwise consume a fact earned by a different direction without showing any of its reads.
-        state = copy.copy(term_memo._current.get())
-        state.facts = ChainMap({}, state.facts)
-        state.intrinsic = ChainMap({}, state.intrinsic)
-        state.terms = ChainMap({}, term_memo.table("rulecheck bound terms"))
-        token = term_memo._current.set(state)
         try:
-            with provenance.memoized(provenance.memoized_state()["init"]):
-                # Import only the cold chart's checked write certificates, never encoder/evaluator memos.
-                chart = state.facts.get("rulecheck charts")
-                if chart:
-                    for name in ("write summaries", "write conditioning"):
-                        for key, (table, held) in chart["provenance"].get(name, {}).items():
-                            provenance.memoized_state().setdefault(name, {})[key] = ChainMap({}, table), held
-                yield summed
+            yield summed
         finally:
-            term_memo._current.reset(token)
             if len(active_reads) > 1 and active_reads[1]:
                 error = active_reads[1][0]
                 raise projections.CoverageError(f"instrumentation changed the rule answer: bypass {error}") from error
 
 
+@contextlib.contextmanager
+def _fresh_evaluator(op):
+    """Only import the binding and chart evidence just certified, never enclosing evaluator facts."""
+    state = term_memo._Scope()
+    state.terms = ChainMap({}, term_memo.table("rulecheck bound terms"))
+    state.reference = term_memo.table("rulecheck reference certificates")
+    primitive = primitives.of(op)
+    if primitive.rule_set.source is not None:
+        state.facts["term exponent rules", primitive.rule_set] = {op: primitive.rule_set}
+    chart = term_memo._current.get().facts.get("rulecheck charts")
+    if chart and rf._chart_fields(primitive.rule_set):
+        # The checked input wires and write facts belong only to this chart's cold traversal.
+        state.terms.maps.append(chart["scope"].facts.get("rulecheck bound terms", {}))
+        for key in ("entry floors", "entry ceilings"):
+            if key in chart["scope"].facts:
+                state.facts[key] = ChainMap({}, chart["scope"].facts[key])
+    token = term_memo._current.set(state)
+    try:
+        with provenance.memoized(provenance.memoized_state()["init"]):
+            if chart and rf._chart_fields(primitive.rule_set):
+                for name in ("write summaries", "write conditioning"):
+                    for key, (table, held) in chart["provenance"].get(name, {}).items():
+                        provenance.memoized_state().setdefault(name, {})[key] = ChainMap({}, table), held
+            yield
+    finally:
+        term_memo._current.reset(token)
+
+
+def _observed_answer(args, reads, active_reads, tied=False):
+    with _fresh_evaluator(args[2]):
+        observed = _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
+    with _fresh_evaluator(args[2]):
+        # Only the actual differential evaluation earns branch coverage, not this consistency check.
+        assert observed == _expected_answer(*args, tied=tied, comparison=True), "instrumentation changed the rule answer"
+    return observed
+
+
 def _call_with_attribute_reads(args, reads, active_reads, tied=False):
     with _rule_inputs(args, reads, active_reads) as summed:
-        answer = _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
-        query = rf.query(args[1], _call_fields(*args[1:]))
+        answer = _observed_answer(args, reads, active_reads, tied)
+        with _fresh_evaluator(args[2]):
+            query = rf.query(args[1], _call_fields(*args[1:]))
         if summed is not None:
             fields = dict(part.split("=", 1) for part in query.split()[1:])
             _check_summed_count(args[2], fields.get("ic", ""), summed)
-        if answer == ERROR:
-            assert _expected_answer(*args, tied=tied) == ERROR, "instrumentation changed the rule answer"
         return query, answer
 
 
 def _replay_attribute_reads(args, reads, active_reads):
     """Replay without serializing. A recorder failure must not look like a legitimate rule refusal."""
     with _rule_inputs(args, reads, active_reads) as summed:
-        observed = _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
-        assert observed == _expected_answer(*args), "instrumentation changed the rule answer"
+        observed = _observed_answer(args, reads, active_reads)
         if summed is not None:
-            _check_summed_count(args[2], rf.assumption_fields(args[9], args[2]).get("ic", ""), summed)
+            with _fresh_evaluator(args[2]):
+                _check_summed_count(args[2], rf.assumption_fields(args[9], args[2]).get("ic", ""), summed)
         return observed
 
 
@@ -4306,14 +4343,28 @@ def _equal_reading_exemption(key, args, owner, values, field, observe) -> bool:
     return True
 
 
-def _source_key(op, owner, key, paths=None):
-    """The shortest input-slot path to a read's owner, so two producers cannot pay for each other's reads."""
+@dataclass(frozen=True)
+class _PrivateSource:
+    """A competing route cannot spend any other (consumer, owner) pair's evidence."""
+    consumer: Op
+    owner: Op
+
+    def __repr__(self):
+        return f"fork({self.consumer.output.name}, {self.owner.output.name})"
+
+
+def _source_key(op, owner, key, paths=None, origins=None):
+    """Only share an obligation where its shortest input path is proved without a fork."""
     if op is owner:
         return key
     if paths is None:
         paths = {}
         _index_sources([((None, None, op), owner, None)], paths)
-    return (*key, paths[op, owner])
+    path = paths[op, owner]
+    if path is None:
+        original = origins if origins is not None else {}
+        path = _PrivateSource(original.get(op, op), original.get(owner, owner))
+    return (*key, path)
 
 
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
@@ -4339,7 +4390,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
               "transform": "inserts_constant", "constant_gain": "zero_gain", "copy_axis": "copy_axis_size",
               "uses": "read_share", "use_batch": "read_share"}
     witnesses, directional = {}, {}
-    records, paths, extra_reads = [], {}, []
+    records, paths, extra_reads, origins = [], {}, [], {}
     selectors, raw = set(), set()
 
     def observe(args):
@@ -4347,7 +4398,12 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
         _, answer = _call_with_attribute_reads(args, reads, active_reads)
         # A dependency may be live only in this variant. Copy the call and its owners together
         # before leaving _argument; restoring the graph must not change any queued obligation.
-        snapshot, observed = copy.deepcopy((args, reads))
+        memo = {}
+        snapshot, observed = copy.deepcopy((args, reads), memo)
+        # Counterfactuals change one mapping, never the ports. Retain the identity of
+        # the graph each copied observation belongs to, including for non-transferable forks.
+        for source in (args[2], *reads):
+            origins[memo[id(source)]] = origins.get(source, source)
         extra_reads.extend((snapshot, owner, key) for owner, keys in observed.items() for key in keys)
         return answer
 
@@ -4372,7 +4428,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
         # No graph binding on a crossed instruction. Its reads still need real graph witnesses.
         observed = {}
         impl, fn, op, *_ = args
-        result = _expected_answer(_instrumented(impl, fn, observed, active_reads), *args[1:])
+        with term_memo.scope(), provenance.memoized({}):
+            result = _expected_answer(_instrumented(impl, fn, observed, active_reads), *args[1:])
         for owner, keys in observed.items():
             for attr in keys:
                 if isinstance(attr, _SelectorRead):
@@ -4407,7 +4464,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
             if only is not None and key != only:
                 continue
             assert attr is not None, f"unwitnessed whole attribute mapping on {args[2]}"
-            source = _source_key(args[2], owner, key, paths)
+            source = _source_key(args[2], owner, key, paths, origins)
             if guard:
                 guards.add(source)
                 continue
@@ -4438,7 +4495,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
             witnesses.setdefault(obligation, extra)
     missing = obligations - witnesses.keys() - (selectors - raw)
     missing.update((source, "domain") for source in guards - positive)
-    assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
+    assert not missing, f"No differing Python answers for attributes: {sorted(missing, key=repr)}"
     result = {}
     for (source, fn), witness in witnesses.items():
         result[source if source not in result else (*source, fn)] = witness

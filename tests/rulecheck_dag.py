@@ -59,7 +59,6 @@ class Index:
             self.unions[key] = a if combined.size == a.size else combined
         return self.unions[key]
 
-
     def contains(self, root, owner):
         leaf, shift = self.leaves[owner], 0
         while isinstance(root, _Set):
@@ -92,42 +91,30 @@ def _viable(index, ports, owner):
                 pending.extend((b, a))
 
 
-def _shortest(index, routes, direct, op, owner, links):
-    """Breadth first, viable routes only, sharing resolved suffixes across queries.
+def _source(index, routes, direct, op, owner):
+    """Prove a transferable shortest path, or require a witness specific to this owner pair.
 
-    Never expand a longer route than a known candidate. Within a depth layer we visit
-    prefixes in input order. A tie is decided by lexicographic input path, including
-    when a cached suffix and a newly established path compete.
+    A direct edge is always shortest. Otherwise the only viable input is forced. At
+    a genuine fork we do not search for a convenient representative: evidence for
+    another pair may not transfer. The port index finds the first TWO viable inputs,
+    even at high fan-in. Parallel edges to the same parent keep the earliest slot.
     """
-    if (op, owner) in links:
-        return
-    parents, pending = {op: None}, [op]
-    for node in pending:
-        key = node, owner
-        if key in direct:
-            links[key] = direct[key], owner
-            break
-        # A known suffix has just one optimal next hop. Stay in the same BFS order
-        # for tie-breaking with uncached prefixes of the same length.
-        children = (links[key],) if key in links else _viable(index, routes[node], owner)
-        for i, parent in children:
-            if parent not in parents:
-                parents[parent] = node, i
-                pending.append(parent)
-    else:
-        raise AssertionError("unencoded owner")
-    while node is not op:
-        child, i = parents[node]
-        links[child, owner] = i, node
-        node = child
+    path = []
+    while (op, owner) not in direct:
+        choices = _viable(index, routes[op], owner)
+        first = next(choices, None)
+        assert first is not None, "unencoded owner"
+        if next(choices, None) is not None:
+            return None
+        slot, op = first
+        path.append(slot)
+    path.append(direct[op, owner])
+    return tuple(path)
 
 
 def index_sources(batch, paths):
-    """One immutable reachability DAG independent of distances, then only requested paths.
-
-    Share each producer's owner set and each union. Unary edges preserve the same set regardless
-    of their length; they never trigger a new merge. No all-pairs distance table. The output
-    contains one tuple per actual request, the first shortest input path to its owner.
+    """One immutable reachability DAG independent of distances. Charge only the
+    forced prefix of each request, never a search of its reachable subgraph.
     """
     paths.clear()
     requests = {(args[2], owner) for args, owner, _ in batch if args[2] is not owner}
@@ -143,8 +130,11 @@ def index_sources(batch, paths):
             stack.append((node, True))
             stack.extend((parent, False) for _, parent in edges[node] if parent not in routes)
         else:
-            inputs = []
+            inputs, seen = [], set()
             for i, parent in edges.pop(node):
+                if parent in seen:
+                    continue
+                seen.add(parent)
                 if parent in owners:
                     direct.setdefault((node, parent), i)
                 if routes[parent][0] is not None:
@@ -154,11 +144,5 @@ def index_sources(batch, paths):
                 root = index.add(root, node)
             routes[node] = root, left, right
 
-    links = {}
     for op, owner in requests:
-        _shortest(index, routes, direct, op, owner, links)
-        indices, node = [], op
-        while node is not owner:
-            i, node = links[node, owner]
-            indices.append(i)
-        paths[op, owner] = tuple(indices)
+        paths[op, owner] = _source(index, routes, direct, op, owner)

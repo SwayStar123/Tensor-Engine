@@ -889,13 +889,110 @@ def test_the_implicit_count_comes_from_the_executed_axes(monkeypatch):
         args = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
         args = (*args[:9], a, *args[10:])
         query, answer = s._instrument_attribute_call(args, {})
-        assert answer != s.ERROR and answer not in calls.values()
+        # Independent part has exponent (2-e)/2, coherent part e, on top of the input.
+        expected = args[3][0] + s.Mono.of(seq=s.Fraction(2 + exponent, 2))
+        assert answer == ((expected,), (), ()) and answer not in calls.values()
         calls[query] = answer
     first, second = calls
     changed = set(first.split()) ^ set(second.split())
     assert len(changed) == 2 and all(part.startswith("ic=") for part in changed)
     assert not s._mismatches(calls)
+    from tensor_engine.defn import counts
+    with monkeypatch.context() as patch:
+        # A bad classifier on both the evaluation and encoder sides must not change the oracle.
+        original = counts.additive_axes
+
+        def wrong(owner, nodes, node):
+            return tuple(s.replace(lab, count=s.Mono()) for lab in original(owner, nodes, node))
+
+        patch.setattr(counts, "additive_axes", wrong)
+        with pytest.raises(AssertionError, match="wrong implicit sum count"):
+            s._instrument_attribute_call(args, {})
     real = s.rf.assumption_fields
     monkeypatch.setattr(s.rf, "assumption_fields", lambda *a: {**real(*a), "ic": "-"})
     with pytest.raises(AssertionError, match="wrong implicit sum count"):
         s._instrument_attribute_call(args, {})
+
+def test_already_warm_helper_and_native_alias_are_not_hidden(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    args = s._focused_linear_args(s.rules.ParamScales(s.Mono(), None, None))
+    op = args[2]
+    alias = op.attrs
+
+    @s.term_memo.dependent
+    def fact(owner):
+        return owner.attrs.get("warm_only", s.Mono())
+
+    def warm(owner, *arguments):
+        fact(owner)
+        return [s.Mono()]
+
+    def native(owner, *arguments):
+        return [dict.get(alias, "native_alias", s.Mono())]
+
+    def successful(owner, *arguments):
+        return [s.Mono.of(width=int(isinstance(owner.attrs, dict)))]
+
+    with s.term_memo.scope():
+        fact(op)
+        s._use_attribute_call(monkeypatch, ({"forward": warm}, *args[1:]))
+        with pytest.raises(AssertionError, match="warm_only"):
+            s._build_attribute_encoding_witnesses(only=(op.kind, "warm_only"))
+    for fn, reason in ((native, "native storage"), (successful, "instrumentation changed")):
+        call = ({"forward": fn}, *args[1:])
+        assert s._expected_answer(*call) != s.ERROR
+        with pytest.raises(AssertionError, match=reason):
+            s._instrument_attribute_call(call, {})
+
+
+def test_an_extra_base_proof_read_cannot_certify_itself(monkeypatch):
+    import pytest
+    from tensor_engine.primitives import base
+    from tests import rulecheck_differential_shared as s
+
+    op = s.l2_norm_gain_graph().tensors["n"].producer
+    args = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+    s._use_attribute_call(monkeypatch, args)
+    real = base._bases
+
+    def extra(t, graph):
+        if t.producer is not None:
+            t.producer.attrs.get("extra_base_proof")
+        return real(t, graph)
+
+    monkeypatch.setattr(base, "_bases", extra)
+    with pytest.raises(AssertionError, match="extra_base_proof"):
+        s._build_attribute_encoding_witnesses(only=(op.kind, "extra_base_proof"))
+
+
+def test_two_viable_routes_require_the_concrete_owner_pair(monkeypatch):
+    """Two users behind the same fork may not share evidence, even for the same upstream key."""
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    left, right = g.add(h, h, "left"), g.add(h, h, "right")
+    a, b = (g.add(left, right, name).producer for name in ("a", "b"))
+    key = a.kind, "depth"
+
+    def read(owner, *arguments):
+        u, _ = owner.inputs
+        src, _ = u.producer.inputs
+        return [src.producer.attrs.get("depth", s.Mono())]
+
+    def unchanged(owner, *arguments):
+        read(owner)
+        return [s.Mono()]
+
+    first = next(s._attribute_rule_args({"forward": read}, a))
+    second = next(s._attribute_rule_args({"forward": unchanged}, b))
+    s._use_attribute_call(monkeypatch, first)
+    assert len(s._build_attribute_encoding_witnesses(only=key)) == 1
+    for order in ((first, second), (second, first)):
+        monkeypatch.setattr(s, "_attribute_calls", lambda: iter((args, {}) for args in order))
+        with pytest.raises(AssertionError, match="fork"):
+            s._build_attribute_encoding_witnesses(only=key)

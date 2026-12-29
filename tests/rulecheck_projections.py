@@ -31,11 +31,70 @@ def _range(regime, env):
             and activation.subgaussian_claims is not None)
 
 
+def _source_bases(op, inputs):
+    """The pair of unconditional and lower-bound readings at an upstream proof node.
+
+    The flag can use only the former. Account for the extra operands used to construct
+    the latter (including the leave-one-premise-out checks), without calling _bases.
+    """
+    def evaluate(values):
+        reading = primitives.of(op).base_value(op, values, None)
+        if reading is not None:
+            return reading.scaled(abs(op.attrs.get("base_factor", 1.0)))
+        return None
+
+    def lower(value):
+        return value.premised() if value is not None else None
+
+    plain = [p for p, _ in inputs]
+    premises = [q for _, q in inputs]
+    result = evaluate(plain)
+    unconditioned = None if result is None or result.side == base.PREMISED else result
+    bound = lower(result)
+    if plain == premises or bound is not None and bound.side in (base.EXACT, base.AT_LEAST):
+        return unconditioned, bound
+
+    candidate = lower(evaluate(premises))
+    if candidate is None or candidate.side not in (base.EXACT, base.AT_LEAST):
+        return unconditioned, bound
+    for i, original in enumerate(plain):
+        if premises[i] != original:
+            trial = premises.copy()
+            trial[i] = original
+            without = lower(evaluate(trial))
+            if (without is not None and without._replace(premises=frozenset())
+                    == candidate._replace(premises=frozenset())):
+                premises = trial
+    needed = frozenset().union(*(value.premises for value, (_, q) in zip(premises, inputs)
+                                 if value is not None and value is q))
+    return unconditioned, candidate._replace(premises=candidate.premises | needed)
+
+
+def _unpremised(t, cache):
+    """Independent post-order fold over the certificate inputs."""
+    stack = [(t, False)]
+    while stack:
+        x, returning = stack.pop()
+        if x in cache:
+            continue
+        op = x.producer
+        if op is None:
+            value = base._input_base(x)
+            cache[x] = value, value
+        elif returning:
+            cache[x] = _source_bases(op, [cache[y] for y in op.inputs])
+        else:
+            stack.append((x, True))
+            stack.extend((y, False) for y in op.inputs if y not in cache)
+    return cache[t][0]
+
+
 def _floor(env):
     op = env.op
     from tensor_engine.defn import laws, normalise, queries
     # The unpremised side, not the under-premises side of the upstream proof.
-    bounds = [base._bases(t, None)[0] for t in op.inputs]
+    cache = {}
+    bounds = [_unpremised(t, cache) for t in op.inputs]
     rule = primitives.of(op)
     d = normalise.divisor_term(rule, op)
     if d is None:
@@ -98,17 +157,29 @@ def observe_bypasses(active, wrapper):
         if active[0] is not None and isinstance(exc, (TypeError, AttributeError)) and wrapper.__name__ in str(exc):
             failures.append(exc)
 
+    from tensor_engine.attributes import Attributes
+    storage = {method.__code__ for method in vars(Attributes).values() if hasattr(method, "__code__")}
+
+    def native(code, offset, fn, receiver):
+        if type(receiver) is Attributes and active[0] is not None and code not in storage:
+            if getattr(fn, "__objclass__", None) is dict:
+                failures.append(CoverageError(("native storage bypass", fn)))
+
     if hasattr(sys, "monitoring"):
         mon = sys.monitoring
-        tool = next(i for i in range(6) if mon.get_tool(i) is None)
+        tool = next((i for i in range(6) if mon.get_tool(i) is None), None)
+        if tool is None:
+            raise CoverageError("no monitoring tool available for the storage audit")
         mon.use_tool_id(tool, "rulecheck reads")
         try:
             mon.register_callback(tool, mon.events.RAISE, raised)
-            mon.set_events(tool, mon.events.RAISE)
+            mon.register_callback(tool, mon.events.CALL, native)
+            mon.set_events(tool, mon.events.RAISE | mon.events.CALL)
             yield failures
         finally:
             mon.set_events(tool, 0)
             mon.register_callback(tool, mon.events.RAISE, None)
+            mon.register_callback(tool, mon.events.CALL, None)
             mon.free_tool_id(tool)
     else:
         def trace(frame, event, arg):
