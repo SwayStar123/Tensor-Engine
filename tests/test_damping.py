@@ -273,8 +273,8 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     retained); a normaliser makes its step-2 gradient (n^1/2) exceed its training one (1); SGD's lr is sized by that
     peak, so W_r's and embed's delayed steps fall n^1/2 short; Shampoo's falling step (degree -1) is sized by the
     training gradient, so with matched memory (its root refreshed every step) they are full. Reusing a root for 10
-    steps (Shampoo2's default) its step is read at its window's largest gradient (Thm O10.1 (i)): that upper reading
-    over-steps at step 2's n^1/2, and the derivation is unsettled."""
+    steps (Shampoo2's default) its step is read at its window's largest gradient (the max |G| / eps bound): that upper
+    reading over-steps at step 2's n^1/2, and the derivation is unsettled."""
     g = Graph()
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")

@@ -45,13 +45,13 @@ class Lifted:
 
 
 # R = n lifted by L = 16000 - 10000 / n meets 6399 n^2 where x (16000 - 10000 x) = 6399, x = 1 / n = 0.81 and 0.79:
-# both in one 2^(1/8) step of master's ratio grid, whose two ends see no sign change
+# both in one 2^(1/8) step of the earlier ratio grid, whose two ends see no sign change
 DOUBLE = (BaseCount("uses", "uses", Mono.of(width=1), 1), BaseCount("fan", "fan", Mono.of(width=2), 6399))
 MEETINGS = Fraction(100, 81), Fraction(100, 79)
 
 
 def grid_crossings() -> dict[str, float]:
-    """Master's search on `DOUBLE`: log(R L) - log(6399 R^2) bracketed at R = 2^(k / 8) up to 2^40, then bisected."""
+    """The earlier search on `DOUBLE`: log(R L) - log(6399 R^2) bracketed at R = 2^(k / 8) up to 2^40, then bisected."""
     def gap(s):
         return math.log(_lift_at(math.exp(-s))) - math.log(6399) - s
     found, grid = {}, [k * math.log(2) / 8 for k in range(321)]
@@ -74,13 +74,13 @@ def check_both_meetings(found: dict[str, float]) -> Passed:
         0 <= below - Fraction(found["below"]) < half and 0 <= Fraction(found["above"]) - above < half)
 
 
-BUMP = (0.999992, 0.999994, 0.999996)        # a bump to 1 and back inside master's last scan cell (1e-5 wide)
+BUMP = (0.999992, 0.999994, 0.999996)        # a bump to 1 and back inside the earlier scan's last cell (1e-5 wide)
 BUMP_PIECES = (SchedulePiece(0, BUMP[0], 0, 0), SchedulePiece(BUMP[0], BUMP[1], 0, 1),
                SchedulePiece(BUMP[1], BUMP[2], 1, 0), SchedulePiece(BUMP[2], 1, 0, 0))
 
 
 def scanned_tail(limit: float, points: int = 100_000) -> float:
-    """Master's scan of `BUMP_PIECES` for the last cell start above ``limit``, the cell's end bisected; 1 where every
+    """The earlier scan of `BUMP_PIECES` for the last cell start above ``limit``, the cell's end bisected; 1 where every
     cell start stalls."""
     a, b, c = BUMP
 

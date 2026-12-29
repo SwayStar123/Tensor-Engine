@@ -660,7 +660,7 @@ def test_c2_certifies_a_flip_odd_sum(prog, a, b):
 
 
 def test_c2_refuses_a_zero_inside_one_character():
-    """C2 is incomplete (T2 §4(d)): this sum averages to zero over the flips, yet nothing is certified."""
+    """C2 is incomplete: this sum averages to zero over the flips, yet nothing is certified."""
     assert _flip_average(INSIDE_ONE_CHARACTER, 2, 6) == pytest.approx(0, abs=1e-9)
     assert _c2(INSIDE_ONE_CHARACTER, 2, 6) == "ok false"
 

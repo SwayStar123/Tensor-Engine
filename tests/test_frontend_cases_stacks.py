@@ -1,4 +1,4 @@
-"""Depth stacks as blind-written models wrote them (`tests/frontend_cases_stacks.py`) derive the rules of the form the
+"""The depth-stack spellings of `tests/frontend_cases_stacks.py` derive the rules of the form the
 engine already traced, or are refused by what they lack."""
 import pytest
 import torch

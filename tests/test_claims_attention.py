@@ -553,7 +553,7 @@ def test_self_contraction_second_moment_and_cauchy_schwarz():
         assert math.isclose(sq.mean().item(), exact, rel_tol=bands.mean_rel(sq.numpy(), exact, tests=2) + rounding), kind
 
 
-# ----- `contract_init_forward`, conditional on the block's input (T14 part C) --------------------------------------
+# ----- `contract_init_forward`, conditional on the block's input ---------------- ---------------------------------
 # The claim holds for independent W_q, W_k GIVEN the input, so it covers the self score (q = W_q x, k = W_k x of the
 # same token), where the hypothesis that the query row is independent of the key row fails.
 

@@ -1570,7 +1570,7 @@ def _heavy_ball_run(batch, tokens, init, base_weight_decay=None, ungained=False)
     """The final weights of a W_h1 (20000 entries, all ``init``) after the k = D/B steps of shipped SGD
     (`EngineOptimizer` on `param_groups` of the rendered rule, base lr 0.01 and betas (0.9, 0.99) at B, D = 16, 2048),
     on gradients of mean 0.5 D^-1/2 plus noise of variance 1/B, and its param group. ``ungained``: decay without heavy
-    ball's gain (master's wd D^-1/2), the rendered wd times the rendered 1 - beta1 ratio."""
+    ball's gain (the earlier wd D^-1/2), the rendered wd times the rendered 1 - beta1 ratio."""
     graph = mlp(biases=False)
     rule = parameterize(derive_for(graph, SGD), SGD, training=WEAK)["W_h1"]
     ratios = {"width": 1, "batch": batch / 16, "tokens": tokens / 2048}
@@ -1614,8 +1614,8 @@ def test_heavy_ball_decay_equilibrium_is_iso_horizon(batch, tokens, one_thread):
     (1 - lr wd)^k toward the equilibrium -m / wd of the drift's first moment m = g / (1 - beta1) (`_relaxed_mean`).
     Under the rendered wd (heavy ball's gain carried) lr wd k and m / wd are the base's, so the final mean weight is the
     base's within 5% (the discrete (1 - lr wd)^k and beta1^k differ from their continuous limits by O(B/D) = 1/32).
-    Without the gain (master's wd D^-1/2) the run follows the same relaxation at lr wd k moved by B/D, so it misses the
-    base for the predicted reason."""
+    Without the gain (the earlier wd D^-1/2) the run follows the same relaxation at lr wd k moved by B/D, so it misses
+    the base for the predicted reason."""
     runs = {}
     for b, d, without in ((16, 2048, False), (batch, tokens, False), (batch, tokens, True)):
         weight, group = _heavy_ball_run(b, d, 1.0, 0.8, without)

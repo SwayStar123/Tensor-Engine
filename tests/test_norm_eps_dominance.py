@@ -1328,7 +1328,7 @@ def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_
     value passes through it (7.07e-5, the executed RMS), so the norm reads the floor-bound branch its moment (~5e-9)
     is on, as without the ReLU, and the measured slopes are the derived ones (not the eps-free reading's -1). The rules
     are those without the ReLU but for its own premises their rows read (`assert_only_inserted_premises_added`) and,
-    the kink making the program non-PL, `RANK_STABLE_LIMIT` on its two-sided hidden matrices alone (b7f6a471, #669)."""
+    the kink making the program non-PL, `RANK_STABLE_LIMIT` on its two-sided hidden matrices alone."""
     d = derive_for(_relu_feed(True), ADAM)
     op = _norm(d, "norm")
     base = declared_base(op.inputs[0])
@@ -1776,7 +1776,7 @@ def test_disjoint_upstream_intervals_leave_no_supported_region():
     assert _inside(1.0, None, "above") is None
 
 
-# ----- O26: base values through streams and centred writes -----
+# ----- base values through streams and centred writes -----
 
 def _centred_stream(write_source: str) -> Graph:
     """tokens -> embed (fresh) -> a stream whose block writes ``write_source``: "fresh" W(gelu(s)), "zero" a

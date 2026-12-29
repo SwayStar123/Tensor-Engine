@@ -718,7 +718,7 @@ class ViewedTable(nn.Module):
 
 @pytest.mark.parametrize("view", ["transpose", "square transpose"])
 def test_f_embedding_of_a_transposed_table_is_a_parameter_view(view):
-    """A transposed table is a recorded parameter view (P0.10.1), so the lookup reads the stored parameter through its
+    """A transposed table is a recorded parameter view, so the lookup reads the stored parameter through its
     map and passes the default graph check."""
     traced = trace(lambda width: ViewedTable(width, view), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"},
                    objective=CROSS_ENTROPY)

@@ -594,8 +594,8 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     return g
 
 
-# the largest miss the inconsistent declaration must show beyond: master's band, measured, not derived (the derived
-# misses, the read's and W_out's gradient's, are gated below)
+# the largest miss the inconsistent declaration must show beyond: the band accepted before, measured, not derived (the
+# derived misses, the read's and W_out's gradient's, are gated below)
 # The parameter gradients' mean over the T uses of init gradients that are incoherent across positions (gradient scale
 # init) is one use's / sqrt(T); the engine's exponent is the aligned reading, one use's (`rules.param_activation`).
 # Along width with the sequence tied to it (T = 16 x ratio^e): the values and gates of inputs of their own and an input

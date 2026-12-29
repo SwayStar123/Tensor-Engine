@@ -268,8 +268,8 @@ def test_muons_lift_exists_only_on_fixed_memory_with_an_energy():
 
 def test_a_lifted_count_tied_with_a_fan_of_its_exponent_terminates():
     """R = 64 n against the fan 64 n (a tie over the whole ray: the gap is identically 0 where Muon's low end is 1) and
-    a fixed 10^9: a term of R's own exponent changes no exponent, so only 10^9 is met, at 10^9 / 64 (master's answer).
-    The tie was bisected without end before."""
+    a fixed 10^9: a term of R's own exponent changes no exponent, so only 10^9 is met, at 10^9 / 64 (the earlier code's
+    answer). The tie was bisected without end before."""
     n = Mono.of(width=1)
     terms = (BaseCount("uses", "uses", n, 64), BaseCount("fan_in", "fan", n, 64),
              BaseCount("input_set", "inputs", Mono.of(), 10 ** 9))
@@ -370,8 +370,8 @@ def test_a_lift_through_a_damped_normalisation_states_its_eps_negligible(transfo
 
 def test_a_constant_lift_meets_in_closed_form_past_the_old_cutoff():
     """No momentum: L = 1, so R = 2^20 n meets 2^12 n^(5/4) at exactly n = 2^32, past the old R = 2^40 cutoff. A
-    regression check only (master also closed-formed a constant lift there, off by its float exp); the plant for the
-    old freeze at R = 2^40 is `test_a_lifted_meeting_beyond_the_old_cutoff_keeps_the_varying_lift` in
+    regression check only (the earlier code also closed-formed a constant lift there, off by its float exp); the plant
+    for the old freeze at R = 2^40 is `test_a_lifted_meeting_beyond_the_old_cutoff_keeps_the_varying_lift` in
     tests/test_rank_reading.py, whose frozen value misses by more than 1e-9."""
     uses = BaseCount("uses", "uses", Mono.of(width=1), 2 ** 20)
     fan = BaseCount("fan", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12)

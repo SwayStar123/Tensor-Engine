@@ -288,7 +288,8 @@ def test_no_premise_where_no_rule_falls_in_a_changed_input(frozen):
 
 def test_a_norms_step_change_is_read_through_its_inputs_box():
     """The forward change rules read the box too: Model C's norm, M stepped by n^-5/2, changes by n^-1/2 with x at its
-    upper order n^-1, by n^0 with x's lower bound n^-3 (R5: u_dN <= min(0, u_dx - l_x)); the fall is recorded."""
+    upper order n^-1, by n^0 with x's lower bound n^-3 (u_dN <= min(0, u_dx - l_x): the change's upper order u_dx less
+    the input's lower order l_x); the fall is recorded."""
     e = model_c(gain=True)
     scales = {**e.scales, "M": ParamScales(n("-3/2"), n("-5/2"), n("-5/2"))}
     for low, change, bounded in (({}, n("-1/2"), False), ({"M": n(-3)}, n(0), True)):
@@ -299,7 +300,8 @@ def test_a_norms_step_change_is_read_through_its_inputs_box():
 
 def test_a_blocks_own_norm_input_at_its_earliest_layer_is_read_at_its_upper_order_and_states_it():
     """Model C as a residual stream's branch: the earliest layer re-reads the block's own tensors, which have no lower
-    bound there, so M's read rests on `NORMALISER_ATTAINED` (Cor 3b (N3)) beside the representative's box premise."""
+    bound there, so M's read rests on `NORMALISER_ATTAINED` (the input attains its upper order) beside the
+    representative's box premise."""
     g = Graph()
     d, o = g.dim("d", width=1), g.dim("o")
     x = g.stream(g.linear(g.input("u", d, "dense"), d, "E"), "stream", depth=Mono.of(depth=1))
@@ -372,7 +374,7 @@ def test_a_falling_step_reads_at_its_cap_whatever_its_gradient():
 
 
 def _executed_falling_steps(transform, gradients, betas, eps):
-    """The executed step's size at each of ``gradients`` (1 x 1, so the step is m / (L + eps)), with Thm O10.1's
+    """The executed step's size at each of ``gradients`` (1 x 1, so the step is m / (L + eps)), with the falling-step
     bounds there: (ii) C_t K(-1, 2) eps^(-1/2) under matched memory, C_t^2 = sum a_l^2 / b_l over the bias-corrected
     filters (None where b has a zero weight: beta2 = 0), and (i) max |G| / eps, which holds without it."""
     state, out = {}, []

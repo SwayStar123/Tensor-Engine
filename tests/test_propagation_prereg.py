@@ -46,11 +46,11 @@ ROUTER_VANISHES = ("under orthogonalised updates the router's joint rule is not 
                    "where width and the experts grow together, a degenerate read the derivation reports")
 ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale on the ray experts=1, width=1: the read "
                 "(trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there")
-ROUTER_SELECTED = ("a polar router step reads its selected rows (claims.SELECTED_RMS, `POLAR_ROUTER_ROWS`, #336): its mu "
+ROUTER_SELECTED = ("a polar router step reads its selected rows (claims.SELECTED_RMS, `POLAR_ROUTER_ROWS`): its mu "
                    "gains experts^-1/2")
-MUON_HELD = "the routers' crossed inits are held as under Adam (#348)"
+MUON_HELD = "the routers' crossed inits are held as under Adam"
 # the atlas of the floated inits is not certified within its budget, so the routers' crossed inits are held
-# (`Checked.HELD`); master's capped-share issues are gone (the uses are read coarsened, and stated)
+# (`Checked.HELD`); the earlier capped-share issues are gone (the uses are read coarsened, and stated)
 HELD = ("the routers' crossed inits held (`MOE_ISSUES`; held on the floated atlas's work budget, before the coupled "
         "derivation is evaluated)")
 

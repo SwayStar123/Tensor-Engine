@@ -919,7 +919,8 @@ def _transformer_width(opt, init_law):
 
 
 # the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): under the uniform law W_down's
-# own row detects the same miss (-0.35 se 0.013, as when #476 listed these); under the others it stays in the allowance
+# own row detects the same miss (-0.35 se 0.013, as when these were first listed); under the others it stays in the
+# allowance
 WIDTH_MISSES = {("adamuon", law): lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is "
                                           "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
                                           *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up",
@@ -2212,7 +2213,8 @@ def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
 
 
 def _o22(check: Check) -> None:
-    """The O22 row present, powered, and either conforming or below its exponent (the diagnosed init reading)."""
+    """The readout's first-step change row present, powered, and either conforming or below its exponent (the diagnosed
+    init reading)."""
     failing, underpowered = gate([check], MLP_SIZES)
     assert underpowered == [], underpowered
     expect_departure(bool(failing), (check.error,), -1, str(check))

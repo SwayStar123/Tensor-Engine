@@ -267,7 +267,7 @@ GROWN_PART = ("tensor_engine/rules.py", "forward", "if",
               "p is not None and p.sigma is not None and p.mu is None and p.grown is not None", "true")
 
 def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_context_was_left_in():
-    """Engine bug the differential test found (T14 E): `rules.forward` reads a pretrained weight's grown part through the
+    """Engine bug the differential test found: `rules.forward` reads a pretrained weight's grown part through the
     primitive's delta rule, which ran in whatever channel the context was left in (`solve._delta_terms` ends in "prop"),
     so a pretrained normalized residual's step summed over depth with the stream's coherence, not the update's, and its
     forward terms depended on the order the ops were evaluated in. The grown part is a parameter update's: shared."""

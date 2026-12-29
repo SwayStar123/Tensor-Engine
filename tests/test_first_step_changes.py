@@ -1,7 +1,7 @@
 """A first step's changes read every update at its step-1 order (`validate.first_updates`): a
 fixed-rank bottleneck's SGD step is sized by its init-scale gradient (a CLT backward sum over the fixed fan-in up's
 transpose), below the training-scale one its lr is set for. The random-architecture fuzzer's fixed-rank bottleneck
-buckets (#464, seeds 557 and 591), shrunk."""
+buckets (seeds 557 and 591), shrunk."""
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache

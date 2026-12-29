@@ -21,8 +21,8 @@ from tests.step_constants_cases import assert_gains_within, hashed_seeds, predic
 
 SEED_BLOCK = 23                     # `hashed_seeds` block of this file
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
-# allowances on top of the seeds' k SE (`assert_gains_within`). Adam: the budget master applied to this shared pool graph
-# (9c0bad2d9c^:tests/test_first_step_pool.py, `BUDGETS[opt, True]`), inherited, not computed: the sign step's
+# allowances on top of the seeds' k SE (`assert_gains_within`). Adam: the budget an earlier version of the pool test
+# applied to this shared pool graph (`BUDGETS[opt, True]`), inherited, not computed: the sign step's
 # E ||G||_1 reads W_z's coupled gradient at one use's kurtosis (measured 6.0-6.7), about 10 points of W_z's 1.09-1.14;
 # the rest is open, and K = 3's 1.14 passes only on this allowance plus k SE. SGD: at READOUT
 # K = 2 reads 0.995-1.005, K = 3 0.974-0.991 (960 seeds, SE 0.01); its allowance must exceed its

@@ -696,8 +696,8 @@ def test_a_flat_router_the_route_does_not_read_is_not_refused(held):
 SPREAD_CASES = {     # (growing, positive, bias, N, k): the spread brackets hold only fixed, positive, unbiased
     "fixed": (False, True, False, 3, 2),
     "growing": (True, True, False, 3, 2),
-    "biased": (False, True, True, 3, 2),      # review #167: scores (1, 1/n, 1/n), bias (-2, 0, 0)
-    "signed": (False, False, False, 2, 2),    # review #168: scores (1, -1 + 1/n)
+    "biased": (False, True, True, 3, 2),      # scores (1, 1/n, 1/n), bias (-2, 0, 0)
+    "signed": (False, False, False, 2, 2),    # scores (1, -1 + 1/n)
 }
 
 
@@ -3283,8 +3283,8 @@ def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
 
 def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions():
     """A growing expert count with 16 fixed positions per step: the router reads a fixed rank above one, a flat Muon
-    update (master read it "one", aligned) whose use carries the selection, so its update is read on the selected
-    rows (`POLAR_ROUTER_ROWS`, #336), not refused as unsplit."""
+    update (once read "one", aligned) whose use carries the selection, so its update is read on the selected
+    rows (`POLAR_ROUTER_ROWS`), not refused as unsplit."""
     from tensor_engine.assumptions import UNSPLIT_ROUTER_UPDATE
     from tensor_engine.validate import at_measurement
 
@@ -3523,7 +3523,7 @@ def test_one_quantile_sweep_does_not_balance_top_k():
     assert (exact - 1 / 3).abs().max() > 0.15
 
 
-# Counterexamples of the #177 reviews to a "boundary avoidance refuted" statement: each router sits on a vanishing
+# Counterexamples to a "boundary avoidance refuted" statement: each router sits on a vanishing
 # margin ray (ranking n^-1/2 at init against a trained scale of 1) with N - k = 2 and no selection bias, yet one step
 # leaves the cutoff between the k-th and (k+1)-th ranking entries uncontested: the engine must keep stating avoidance.
 MEMBERS, TOP = 4, 2

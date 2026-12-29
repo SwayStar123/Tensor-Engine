@@ -10,7 +10,7 @@ No engine rule computes from these claims (no exponent reading). The tests check
   * `muon_operator_norm` for every input (tiny singular values, zero matrix, tall / wide, any step count);
   * the sign structure's row action `sign_row_action` against the Gaussian sign model (the exact value
     n^2 mu^2 + n (1 - mu^2) of `sign_update_coherence`), and that the worst case is NOT the engine's sign gain when
-    the positions grow (the engine finding the claims record; several test graphs grow them);
+    the positions grow (the claims record this; several test graphs grow them);
   * the engine's gains (`rules.update_gains`) are the scales the actions are derived with, and the flat product
     Gq qmu does not depend on the rank.
 """
@@ -395,7 +395,7 @@ def test_sign_gaussian_model_is_a_case_of_the_coherence_lemma(c, v):
 
 
 def test_sign_gain_is_below_the_worst_case_exactly_when_positions_grow():
-    """Engine finding recorded by `adam_actions` / `sign_coherent_actions`: the engine's sign gain equals the aligned
+    """Recorded by `adam_actions` / `sign_coherent_actions`: the engine's sign gain equals the aligned
     (worst-case) gain for one position and is strictly smaller when positions grow. The worst case then does not give
     it: on graphs that grow positions (deep_modern_tied_pos and the other *_pos models) Adam's sign gain needs
     `sign_coherent_actions`' hypotheses, not derived for trained networks."""

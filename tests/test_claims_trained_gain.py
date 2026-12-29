@@ -1,4 +1,4 @@
-"""Area TrainedStack, learned norm gains (tensor_engine/claims/trained_stack.py, `prenorm_gain_*`; T1 part C continued).
+"""Area TrainedStack, learned norm gains (tensor_engine/claims/trained_stack.py, `prenorm_gain_*`).
 
 Numerical validation (float64, CPU) of what the new Lean theorems state:
   * the engine's evaluation of the gain graph (`prenorm_mlp_stack(gain=True, final_gain=True)`) has the same forward scale and the

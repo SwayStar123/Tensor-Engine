@@ -562,7 +562,7 @@ def test_act_relu_constant_is_the_cores_decision():
 # ----- findings ---------------------------------------------------------------------------------------------------------
 
 def test_sigmoid_forward_rule_matches_claim():
-    """Engine finding (fixed): sigmoid(z) -> 1/2 as z -> 0, so a sigmoid's output is O(1) (claims.ACT_SIGMOID_FORWARD)."""
+    """Regression: sigmoid(z) -> 1/2 as z -> 0, so a sigmoid's output is O(1) (claims.ACT_SIGMOID_FORWARD)."""
     x = Mono.of(width=F(-1, 3))
     assert rules.forward(_act("sigmoid"), [x], None, _Ctx()) == ACT_SIGMOID_FORWARD.exponent()
 

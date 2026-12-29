@@ -1,5 +1,5 @@
-"""Regressions of the setup path's review (Traced, check_forward, torch_bridge, codegen): each failed on master
-6879f9622."""
+"""Regressions of the setup path's review (Traced, check_forward, torch_bridge, codegen): each failed on the code before
+its fix."""
 import copy
 import functools
 import itertools

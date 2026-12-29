@@ -113,7 +113,7 @@ MISSES: tuple[Miss, ...] = (
     Miss("transformer width head", ("delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO),
     Miss("dual crossover caps", ("grouped", "groups", "delta", "W_o"),
          "-0.26 per doubling of heads at 4-16 heads (Muon -0.15, inside the tolerance), flat past 16; cap 0.4, "
-         "master's band",
+         "the band accepted before",
          "a crossover of the case's sizes entering through the embedding's unit-RMS-column step (Muon with only that "
          "step swapped: -0.23); its cause is open",
          "open: the cap's crossover in the groups case", 0.4),

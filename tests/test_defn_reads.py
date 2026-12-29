@@ -33,8 +33,8 @@ def named_sums(op, defn: term.Defn, formed, trained: bool, graph) -> tuple[dict,
 
 # Its accumulations refuse it: P_eff exceeds the graph's declared uses (`weight_gradient`).
 UNDECLARED_USES = {"deep_modern_tied_pos"}
-# A fold's gradient sums are its own `sum_rule`'s, which its term (`fold.writes`) does not name: the fold group derives
-# them, not yet written (open); doing so removes this exclusion.
+# A fold's gradient sums are its own `sum_rule`'s, which its term (`fold.writes`) does not name: they are not yet
+# derived from the term (open), which would remove this exclusion.
 FOLDS = {"residual"}
 
 

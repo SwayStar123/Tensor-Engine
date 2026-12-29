@@ -403,9 +403,8 @@ def _carried(derivation, stated):
     return carry
 
 
-# Known over-carries of `Rule.assumes` (extra premises are sound, a missing one a bug): extra
-# carriers beyond the exact ones, sound but imprecise, each tied to its cause. A
-# test fails once the engine drops one, so the list only shrinks.
+# Known over-carries of `Rule.assumes`: carriers beyond the exact ones (an extra premise is sound if imprecise, a
+# missing one a bug), each tied to its cause. A test fails once the engine drops one, so the list only shrinks.
 EPS_EDGE = "eps edge: a step sized by eps alone reads its gradient's premises (a failure can only shrink the change)"
 CROSSED_ROW = "change-row crossing: a rule reads every premise on the change rows it crosses, no per-term logs"
 ROUTED_CLOSURE = "routed closure: an upper-side coherence failure reaches the router and readout through trained scales"

@@ -185,7 +185,8 @@ def test_a_failed_desideratum_is_decided_not_stated(label, make, optimizer, assu
     counts = reach.counts(assessed)
     assert counts["failed records"] == sum(o.outcome is Decision.FAILED for o in d.decided)
     assert counts["derived records"] == sum(o.outcome is Decision.DERIVED for o in d.decided)
-    unstated = sum(o.outcome is Decision.FAILED and o.name not in assessed["stated"] for o in d.decided)   # #339's
+    # a failed record that no rule states
+    unstated = sum(o.outcome is Decision.FAILED and o.name not in assessed["stated"] for o in d.decided)
     assert counts["unchecked"] == sum(a["status"] not in reach.DISCHARGED
                                       for a in assessed["stated"].values()) + unstated
     assert names.isdisjoint(assessed["stated"])
