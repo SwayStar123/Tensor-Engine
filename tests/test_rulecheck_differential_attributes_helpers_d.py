@@ -64,6 +64,23 @@ def test_binding_sees_the_executed_chart_and_its_upstream_proof(monkeypatch):
         assert result == expected and not s._mismatches({redirected: result})
         with pytest.raises(AssertionError, match="alternative"):
             s._build_attribute_encoding_witnesses()
+        # Warming the definition as another reader's input must not consume this obligation.
+        with s.term_memo.scope():
+            active = [None]
+            with s._attribute_accesses(active):
+                s._binding(op, active)
+            with pytest.raises(AssertionError, match="alternative"):
+                s._build_attribute_encoding_witnesses()
+
+    def from_mapping(owner):
+        definition = real(owner)
+        fields = dict(owner.attrs.items())
+        return replace(definition, out=fields.get("alternative", definition.out))
+
+    with monkeypatch.context() as fault:
+        fault.setitem(vars(primitive), "defn", from_mapping)
+        with pytest.raises(AssertionError, match="whole attribute mapping"):
+            s._build_attribute_encoding_witnesses()
 
     producer = s.primitives.of(source.producer)
     floor = producer.entry_floor
@@ -126,3 +143,40 @@ def test_chart_input_evidence_wires(monkeypatch):
     monkeypatch.setattr(scalar, "_encode", misread)
     with pytest.raises(AssertionError, match="unwitnessed_map"):
         inputs()
+
+def test_guard_and_source_reads_cannot_borrow_a_witness(monkeypatch):
+    import pytest
+    from tensor_engine.defn import rules as terms
+    from tests import rulecheck_differential_shared as s
+
+    g = s.fixed_sum_mix_graph()
+    op = g.tensors["mixed"].producer
+    args = next(s._attribute_rule_args({"delta": s.rules.delta}, op))
+    key = (op.kind, "eps")
+    with monkeypatch.context() as patch:
+        s._use_attribute_call(patch, args)
+        clean = s._build_attribute_encoding_witnesses(only=key)
+        assert any(w[1] is op.inputs[0].producer for w in clean.values())
+
+    def misread(owner, *arguments):
+        owner.inputs[1].producer.attrs.get("eps")
+        return s.rules.delta(owner, *arguments)
+
+    with monkeypatch.context() as patch:
+        s._use_attribute_call(patch, ({"delta": misread}, *args[1:]))
+        with pytest.raises(AssertionError, match="eps"):
+            s._build_attribute_encoding_witnesses(only=key)
+
+    leaf = g.step(g.input("guard", g.dim("feature"), encoding="dense"), "positive").producer
+    args = next(s._attribute_rule_args({"forward": s.rules.forward}, leaf))
+    s._use_attribute_call(monkeypatch, args)
+    bind = terms.instantiate
+
+    def extra_guard(owner, *args, **kwargs):
+        if owner.attrs.get("extra_guard"):
+            raise s.solve.DerivationError("unexpected refusal")
+        return bind(owner, *args, **kwargs)
+
+    monkeypatch.setattr(terms, "instantiate", extra_guard)
+    with pytest.raises(AssertionError, match="extra_guard"):
+        s._build_attribute_encoding_witnesses()
