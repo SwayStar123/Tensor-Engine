@@ -17,7 +17,6 @@
 import TensorEngine.Core.Cert
 import TensorEngine.Core.MaxPlus
 import TensorEngine.Core.Pins
-import TensorEngine.Core.Spectral
 
 namespace TensorEngine.Core.Cert
 

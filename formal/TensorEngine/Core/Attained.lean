@@ -13,7 +13,6 @@
    `sign_update_coherence` is the engine's Adam / sign update model (`dW = rho * sign(G)`), the row's `mu` is this op's
    parameter, and `G_iJ != 0` (the gradient path, `ownPaths`); `Proofs/Core/Lookup.lean` proves the one-term identity
    only. -/
-import TensorEngine.Core.CertData
 import TensorEngine.Core.NormGroup
 import TensorEngine.Core.Spectral
 import TensorEngine.Generated.Readings
