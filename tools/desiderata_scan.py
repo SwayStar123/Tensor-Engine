@@ -86,6 +86,7 @@ MODEL_ZOO = {
 def _outcome(derivation) -> dict:
     return {
         "enforced": dict(derivation.enforced),
+        "open_rays": tuple(sorted(derivation.open_rays)),
         "coupled_unmet": dict(derivation.coupled_unmet),
         "conflicts": {ray: str(conflict) for ray, conflict in derivation.desiderata_conflicts.items()},
     }
@@ -154,7 +155,7 @@ def main():
     statuses = scan(not args.no_frontend, args.jobs)
     for label, outcome in statuses.items():
         print(f"{label}: enforced={outcome['enforced']}; coupled_unmet={outcome['coupled_unmet']}; "
-              f"conflicts={outcome['conflicts']}")
+              f"open_rays={outcome['open_rays']}; conflicts={outcome['conflicts']}")
     print(f"total: {len(statuses)}")
 
 
