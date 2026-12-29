@@ -10196,7 +10196,7 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
 
 def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str]:
     """Carry handles to unions of upstream bounds. Forks share a handle and equivalent joins reuse it.
-    Only a floored divisor needs the members, and each requested union is expanded once, in graph order."""
+    Only floored divisors and joins shared across queries need member sets. Emit floors in graph order."""
     eps = {name: [] for name in names}
     reached, joins, children = {}, {}, {}
 
@@ -10209,37 +10209,38 @@ def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str]
             children[key] = parts
         return joins[parts]
 
-    expanded = {}
-
-    def members(root):
-        # Walk backward only from a floor, stopping at previous floor queries. Never materialize
-        # whole source sets at intermediate joins (many such joins may feed a single floor).
-        if root in expanded:
-            return expanded[root]
-        seen, stack, leaves = set(), [root], set()
-        while stack:
-            part = stack.pop()
-            if part not in seen:
-                seen.add(part)
-                if part in expanded:
-                    leaves.update(expanded[part])
-                elif part in children:
-                    stack.extend(children[part])
-                else:
-                    leaves.add(part)
-        expanded[root] = leaves
-        return leaves
-
+    queries = []
     for op in graph.ops:
         name = op.output.name
         parts = frozenset(reached[t] for t in op.inputs if t in reached)
         if parts and primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
-            for source in members(union(parts)):
-                eps[source].append(name)
+            queries.append((union(parts), name))
         if name in names:
             parts = parts | {name}
         if parts:
             reached[op.output] = union(parts)
+
+    # Fuse an intermediate join into its sole requesting group. At a shared boundary compute it separately
+    # once, even if it is never itself a query. Handle allocation order is topological.
+    owner = {root: root for root, _ in queries}
+    for node in reversed(children):
+        if node in owner:
+            for part in children[node]:
+                if part in children and owner.setdefault(part, owner[node]) != owner[node]:
+                    owner[part] = part
+
+    members = defaultdict(set)
+    for node, parts in children.items():
+        if node in owner:
+            group = owner[node]
+            for part in parts:
+                if part not in children:
+                    members[group].add(part)
+                elif owner[part] != group:
+                    members[group].update(members[owner[part]])
+    for root, floor in queries:
+        for source in members[root] if root in children else (root,):
+            eps[source].append(floor)
     return {name: (f"; the floored divisors of {', '.join(ops)} downstream read their eps crossovers "
                    f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
                    "ends earlier") if ops else "" for name, ops in eps.items()}
