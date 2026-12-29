@@ -60,84 +60,79 @@ class Index:
         return self.unions[key]
 
 
-class _Route:
-    """Minimum distances to owners. A common length and a canonical tree of residuals."""
-    def __init__(self, tree, length=0):
-        self.tree, self.length = tree, length
-
-    def children(self, shift):
-        if isinstance(self.tree, _Leaf):
-            return {(self.tree.index >> shift) & 3: self}
-        return {digit: _Route(branch, length + self.length) for digit, branch, length in self.tree}
-
-    def distance(self, leaf):
-        tree, length, shift = self.tree, self.length, 0
-        while not isinstance(tree, _Leaf):
-            for digit, child, offset in tree:
-                if digit == (leaf.index >> shift) & 3:
-                    tree, length = child, length + offset
-                    break
-            else:
-                return None
-            shift += 2
-        return length if tree is leaf else None
+    def contains(self, root, owner):
+        leaf, shift = self.leaves[owner], 0
+        while isinstance(root, _Set):
+            root = root.children.get((leaf.index >> shift) & 15)
+            shift += 4
+        return root is leaf
 
 
-class _Tree:
-    # Identity keys make hashing a merge constant work even for a deeply shared subtree.
-    def __init__(self, parts):
-        self.parts = parts
-
-    def __iter__(self):
-        return iter(self.parts)
-
-
-def _shortest(a, b, memo, shift=0):
-    """Pointwise minimum. Translating both distances by d translates their minimum by d.
-    Intern equal residuals independently of absolute path lengths, inputs and operand order.
-    """
-    if a.tree is b.tree:
-        return a if a.length <= b.length else b
-    low = min(a.length, b.length)
-    key = a.tree, b.tree, a.length - b.length, shift
-    if key not in memo:
-        left, right = a.children(shift), b.children(shift)
-        merged = left | right
-        for digit in left.keys() & right.keys():
-            merged[digit] = _shortest(left[digit], right[digit], memo, shift + 2)
-        parts = tuple((digit, merged[digit].tree, merged[digit].length - low) for digit in sorted(merged))
-        memo[key] = memo.setdefault(parts, _Tree(parts))
-    return _Route(memo[key], low)
-
-
-def _combine(ports, memo):
-    """An ordered tournament over input slots: recover the first winning port without rescanning fan-in."""
-    while len(ports) > 1:
+def _ports(index, leaves):
+    """Balanced input routing. A slot subtree can be discarded iff it cannot contain this owner."""
+    while len(leaves) > 1:
         layer = []
-        for i in range(0, len(ports)-1, 2):
-            a, b = ports[i:i+2]
-            layer.append((_shortest(a[0], b[0], memo), (a, b)))
-        if len(ports) % 2:
-            layer.append(ports[-1])
-        ports = layer
-    return ports[0] if ports else (None, None)
+        for i in range(0, len(leaves) - 1, 2):
+            left, right = leaves[i:i + 2]
+            layer.append((index.union(left[0], right[0]), left, right))
+        if len(leaves) % 2:
+            layer.append(leaves[-1])
+        leaves = layer
+    return leaves[0] if leaves else (None, None, None)
+
+
+def _viable(index, ports, owner):
+    pending = [ports]
+    while pending:
+        root, a, b = pending.pop()
+        if index.contains(root, owner):
+            if isinstance(a, int):
+                yield a, b
+            else:
+                pending.extend((b, a))
+
+
+def _shortest(index, routes, direct, op, owner, links):
+    """Breadth first, viable routes only, sharing resolved suffixes across queries.
+
+    Never expand a longer route than a known candidate. Within a depth layer we visit
+    prefixes in input order. A tie is decided by lexicographic input path, including
+    when a cached suffix and a newly established path compete.
+    """
+    if (op, owner) in links:
+        return
+    parents, pending = {op: None}, [op]
+    for node in pending:
+        key = node, owner
+        if key in direct:
+            links[key] = direct[key], owner
+            break
+        # A known suffix has just one optimal next hop. Stay in the same BFS order
+        # for tie-breaking with uncached prefixes of the same length.
+        children = (links[key],) if key in links else _viable(index, routes[node], owner)
+        for i, parent in children:
+            if parent not in parents:
+                parents[parent] = node, i
+                pending.append(parent)
+    else:
+        raise AssertionError("unencoded owner")
+    while node is not op:
+        child, i = parents[node]
+        links[child, owner] = i, node
+        node = child
 
 
 def index_sources(batch, paths):
-    """One topological distance map per shared subgraph. Materialise only the requested paths.
+    """One immutable reachability DAG independent of distances, then only requested paths.
 
-    Every path starts with an input edge then an optimal path in that input's map, or is empty
-    at the owner itself. Extend a whole map by one edge in O(1). Intern all distinct radix joins.
+    Share each producer's owner set and each union. Unary edges preserve the same set regardless
+    of their length; they never trigger a new merge. No all-pairs distance table. The output
+    contains one tuple per actual request, the first shortest input path to its owner.
     """
     paths.clear()
-    requests, owners = set(), {}
-    for args, owner, _ in batch:
-        if owner is not args[2]:
-            requests.add((args[2], owner))
-            if owner not in owners:
-                owners[owner] = _Leaf(len(owners), owner)
-
-    routes, edges, merges, ports = {}, {}, {}, {}
+    requests = {(args[2], owner) for args, owner, _ in batch if args[2] is not owner}
+    owners = {owner for _, owner in requests}
+    index, edges, routes, direct = Index(), {}, {}, {}
     stack = [(op, False) for op, _ in requests]
     while stack:
         node, returned = stack.pop()
@@ -148,25 +143,22 @@ def index_sources(batch, paths):
             stack.append((node, True))
             stack.extend((parent, False) for _, parent in edges[node] if parent not in routes)
         else:
-            inputs = [(_Route(r.tree, r.length + 1), i) for i, parent in edges.pop(node)
-                      if (r := routes[parent]) is not None]
-            route, ports[node] = _combine(inputs, merges)
+            inputs = []
+            for i, parent in edges.pop(node):
+                if parent in owners:
+                    direct.setdefault((node, parent), i)
+                if routes[parent][0] is not None:
+                    inputs.append((routes[parent][0], i, parent))
+            root, left, right = _ports(index, inputs)
             if node in owners:
-                here = _Route(owners[node])
-                route = here if route is None else _shortest(here, route, merges)
-            routes[node] = route
+                root = index.add(root, node)
+            routes[node] = root, left, right
+
+    links = {}
     for op, owner in requests:
-        leaf = owners[owner]
-        assert routes[op] is not None, "unencoded owner"
-        distance = routes[op].distance(leaf)
-        assert distance is not None, "unencoded owner"
+        _shortest(index, routes, direct, op, owner, links)
         indices, node = [], op
         while node is not owner:
-            choice = ports[node]
-            while isinstance(choice, tuple):
-                left, right = choice
-                _, choice = left if left[0].distance(leaf) == distance else right
-            indices.append(choice)
-            node = node.inputs[choice].producer
-            distance -= 1
+            i, node = links[node, owner]
+            indices.append(i)
         paths[op, owner] = tuple(indices)

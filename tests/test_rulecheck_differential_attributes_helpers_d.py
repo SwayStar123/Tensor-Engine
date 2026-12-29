@@ -774,3 +774,99 @@ def test_mask_projection_checks_the_live_carried_port(monkeypatch):
     monkeypatch.setattr(op, "inputs", op.inputs * 2)
     with pytest.raises(s.projections.CoverageError, match="unbound mask port"):
         s.projections.diagonal(op, s.Assumptions())
+
+
+def test_storage_alias_iteration_is_a_whole_mapping_read(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    args = s._focused_linear_args(s.rules.ParamScales(s.Mono(), None, None))
+    alias = args[2].attrs
+
+    def read(owner, *arguments):
+        return [dict(alias.items()).get("missing", s.Mono())]
+
+    s._use_attribute_call(monkeypatch, ({"forward": read}, *args[1:]))
+    with pytest.raises(s.projections.CoverageError, match="untracked storage"):
+        s._build_attribute_encoding_witnesses(only=(args[2].kind, "missing"))
+
+
+def test_chart_domain_challenges_the_live_instantiator(monkeypatch):
+    import pytest
+    from tensor_engine.defn import rules as terms
+    from tests import rulecheck_differential_shared as s
+
+    g = s.l2_norm_gain_graph()
+    parent = g.tensors["n"].producer
+
+    def audit(op):
+        active = [None]
+        with s.term_memo.scope(), s._attribute_accesses(active):
+            s._chart_producer(op, {}, active)
+
+    audit(parent)
+    with monkeypatch.context() as patch:
+        patch.setattr(terms, "instantiate", lambda op, out, declared, **kw: declared)
+        with pytest.raises(pytest.fail.Exception, match="DID NOT RAISE"):
+            audit(parent)
+
+    # A hand transfer relies on the separate structural check, not instantiate's replay identity.
+    matrix = s.chart_graph().tensors["lift"].producer
+    assert s.primitives.of(matrix).rule_set.source is None
+    audit(matrix)
+    monkeypatch.setattr(terms, "matches_domain", lambda *a: True)
+    with pytest.raises(AssertionError, match="unchecked labelled operand"):
+        audit(matrix)
+
+
+def test_term_cache_of_an_unbound_producer_is_local_to_the_call(monkeypatch):
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    op = g.linear(h, d, "V").producer
+    primitive = s.primitives.of(h.producer)
+    raw, fields = primitive.defn, s.rf.op_fields
+
+    def extra(owner):
+        if owner is h.producer:
+            owner.attrs.get("ancestor_read")
+        return raw(owner)
+
+    def use(owner, *arguments):
+        s.term_memo.term_for(primitive, h.producer)
+        return [s.Mono()]
+
+    def encode(owner, *a, **kw):
+        use(owner)
+        return fields(owner, *a, **kw)
+
+    monkeypatch.setitem(vars(primitive), "defn", extra)
+    monkeypatch.setattr(s.rf, "op_fields", encode)
+    first, second = (next(s._attribute_rule_args({fn: use}, op)) for fn in ("forward", "backward"))
+    for order in ((first, second), (second, first)):
+        active = [None]
+        with s.term_memo.scope(), s._attribute_accesses(active):
+            for args in order:
+                reads = {}
+                assert s._call_with_attribute_reads(args, reads, active)[1] != s.ERROR
+                assert "ancestor_read" in reads[h.producer]
+
+
+def test_two_mask_ports_cannot_exchange_live_and_detached_roles(monkeypatch):
+    from dataclasses import replace
+    import pytest
+    from tests import rulecheck_differential_shared as s
+    from tests.test_keymask_diagonal import _mask
+
+    op = _mask("topk", 1)
+    assert s.projections.diagonal(op, s.Assumptions()) is None
+    primitive = s.primitives.of(op)
+    d = primitive.defn(op)
+    selector, scores, other = d.out.args
+    swapped = (replace(selector, arg=replace(selector.arg, index=scores.index)),
+               replace(scores, index=selector.arg.index), other)
+    monkeypatch.setitem(vars(primitive), "defn", lambda _: replace(d, out=replace(d.out, args=swapped)))
+    with pytest.raises(s.projections.CoverageError, match="role"):
+        s.projections.diagonal(op, s.Assumptions())

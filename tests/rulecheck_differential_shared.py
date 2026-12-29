@@ -2891,27 +2891,31 @@ class _AttributeReads(Mapping):
         return self._lookup(key, self.attrs.__contains__)
 
 
-    def _all(self):
+    def _all(self, action):
         self.reads.add(None)
-        return self.attrs
+        previous, self.delegate[0] = self.delegate[0], self.attrs
+        try:
+            return action(self.attrs)
+        finally:
+            self.delegate[0] = previous
 
     def __iter__(self):
-        return iter(self._all())
+        return self._all(iter)
 
     def __len__(self):
-        return len(self._all())
+        return self._all(len)
 
     def keys(self):
-        return self._all().keys()
+        return self._all(lambda attrs: attrs.keys())
 
     def items(self):
-        return self._all().items()
+        return self._all(lambda attrs: attrs.items())
 
     def values(self):
-        return self._all().values()
+        return self._all(lambda attrs: attrs.values())
 
     def copy(self):
-        return dict(self._all().items())
+        return self._all(lambda attrs: attrs.copy())
 
 
 def _attribute_rule_args(impl, op):
@@ -2985,7 +2989,7 @@ def _attribute_accesses(active_reads):
         # Also see ordinary accesses through vars(owner) or an alias taken before the descriptor.
         # Without a tracked owner there is no path that could validly receive the read.
         if (len(active_reads) > 1 and active_reads[0] is not None and delegate[0] is not mapping
-                and key is not None and type(mapping) is attributes.Attributes):
+                and type(mapping) is attributes.Attributes):
             active_reads[1].append(projections.CoverageError(("untracked storage", key)))
         return raw_read(mapping, key)
 
@@ -3203,6 +3207,7 @@ def _binding(op, active_reads, live=None):
             for key in attrs:
                 assert (id(owner.attrs), key) in state.keys, ("untracked term dependency", key)
         bindings[op] = binding
+        term_memo.table("rulecheck bound terms")[op] = state.terms[op]
     if live is not None:
         for owner, attrs in bindings[op].items():
             live.setdefault(owner, set()).update(attrs)
@@ -3255,6 +3260,7 @@ def _check_domain(op, primitive, reads, active_reads):
         cell = terms.read(out, local=True, declared=rs)
         assert terms.matches_domain(op, out, cell)
         operands = {name: (value, default) for name, value, default in cell.arguments()} if cell.arguments else {}
+        assert operands.keys() <= guards.get(op, set()), "unchecked labelled operand"
         for owner, keys in guards.items():
             for key in keys:
                 if owner is not op or key not in operands:
@@ -3263,8 +3269,7 @@ def _check_domain(op, primitive, reads, active_reads):
                 value, default = operands[key]
                 assert owner.attrs.get(key, default) == value, key
                 other = "head" if value is None and isinstance(out, t.Rec) else _different_operand(value)
-                with pytest.MonkeyPatch.context() as patch:
-                    patch.setitem(vars(owner), "attrs", {**owner.attrs, key: other})
+                with _fixed_term_argument(owner, {**owner.attrs, key: other}):
                     assert terms.matches_domain(op, out, cell) is False, key
                     with pytest.raises(solve.DerivationError):
                         terms.instantiate(op, None, rs)
@@ -3330,6 +3335,7 @@ def _chart_producer(parent, evidence, active_reads):
     finally:
         active_reads[0] = None
     operands = {name: (value, default) for name, value, default in cell.arguments()} if cell.arguments else {}
+    assert operands.keys() <= guards.get(parent, set()), "unchecked labelled operand"
     for owner, keys in guards.items():
         for key in keys:
             if owner is not parent or key not in operands:
@@ -3337,8 +3343,14 @@ def _chart_producer(parent, evidence, active_reads):
                 continue
             value, default = operands[key]
             assert owner.attrs.get(key, default) == value
-            with _argument(owner, owner.attrs, key, _different_operand(value)):
+            with _fixed_term_argument(owner, {**owner.attrs, key: _different_operand(value)}):
                 assert terms.matches_domain(parent, d.out, cell) is False, key
+                if rs.source is not None:
+                    # Test the actual instantiator independently of bind's structural precondition.
+                    with pytest.raises(solve.DerivationError):
+                        terms.instantiate(parent, d.out, rs, requested=cell)
+                # A hand declaration's instantiate only checks replay. Its evidence is
+                # certified here by the actual labelled domain for that requested transfer.
                 with pytest.raises(AssertionError, match="unbound evidence transfer"):
                     bind()
 
@@ -3406,6 +3418,7 @@ def _rule_inputs(args, reads, active_reads):
         state = copy.copy(term_memo._current.get())
         state.facts = ChainMap({}, state.facts)
         state.intrinsic = ChainMap({}, state.intrinsic)
+        state.terms = ChainMap({}, term_memo.table("rulecheck bound terms"))
         token = term_memo._current.set(state)
         try:
             with provenance.memoized(provenance.memoized_state()["init"]):
@@ -3864,13 +3877,23 @@ def _attribute_reads(active_reads, *, trust_recorded_reads, paths=None):
 
 
 @contextlib.contextmanager
+def _fixed_term_argument(owner, values):
+    """Temporarily substitute one locally owned mapping, without invalidating the term under test."""
+    from tensor_engine.attributes import Attributes
+    saved = owner.attrs
+    try:
+        object.__setattr__(owner, "attrs", Attributes(values))
+        yield
+    finally:
+        object.__setattr__(owner, "attrs", saved)
+
+
+@contextlib.contextmanager
 def _argument(owner, attrs, attr, value):
     """Rebind each variant against its own graph, even if the caller has warmed the original."""
-    from tensor_engine.attributes import Attributes
     token = term_memo._current.set(None)
     try:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setitem(vars(owner), "attrs", Attributes({**attrs, attr: value}))
+        with _fixed_term_argument(owner, {**attrs, attr: value}):
             yield
     finally:
         term_memo._current.reset(token)
@@ -3969,7 +3992,13 @@ def _encoding_witness(key, args, owner, values, fields, charts):
             witness = _probe_attribute(key, args, owner, values, fields, pair, chart)
             if witness and witness[-2][0] != witness[-2][1]:
                 return witness
-    return _probe_attribute(key, args, owner, values, fields)
+    ordinary = _probe_attribute(key, args, owner, values, fields)
+    if ordinary is not None or attr != "fn":
+        return ordinary
+    # Offer the registry's contrasting slopes to every function field. Binding and the two
+    # successful answer evaluations select a witness, never the owner's stored function name.
+    slopes = tuple(next(fn for fn, leaf in STEP_LEAVES.items() if leaf.slope == slope) for slope in (0, 1))
+    return _probe_attribute(key, args, owner, {**values, attr: slopes}, fields)
 
 
 @functools.cache
@@ -4045,8 +4074,6 @@ def _probe_attribute(key, args, owner, values, fields, pair=None, chart=(), *, g
         elif attr == "copy_axis" or owner is not op and isinstance(owner.attrs.get(attr), Dim):
             # a dim read by name too (`FixedSums`, `Deviation`; an input's producer's): the owner's own, another
             pair = (owner.attrs[attr], graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
-        elif attr == "fn" and saved.get(attr) in STEP_LEAVES:
-            pair = tuple(next(fn for fn, leaf in STEP_LEAVES.items() if leaf.slope == slope) for slope in (0, 1))
         elif attr == "slots":               # the op's own names, the last two swapped
             slots = tuple(owner.attrs["slots"])
             pair = (slots, slots[:-2] + slots[:-3:-1])

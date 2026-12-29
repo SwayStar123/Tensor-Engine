@@ -61,9 +61,19 @@ def diagonal(op, assumptions):
     live = tuple(t for t, port in zip(op.inputs, maps, strict=True) if not port.detached)
     if live != (scores,):
         raise CoverageError("score port differs from the carried input")
-    ports = {x.index for x in term.walk(rule.defn(op).out) if isinstance(x, term.Input)}
-    if ports != set(range(len(op.inputs))):
-        raise CoverageError("unbound mask port")
+    # Selection evidence is detached; each input occurrence outside a selection is live.
+    # An index appearing in both roles cannot be certified by either one alone.
+    pending = [(rule.defn(op).out, False)]
+    seen, roles = set(), set()
+    for node, detached in pending:
+        if (id(node), detached) not in seen:
+            seen.add((id(node), detached))
+            if isinstance(node, term.Input):
+                roles.add((node.index, detached))
+            pending.extend((child, detached or isinstance(node, (term.Stop, term.Sel)))
+                           for child in term.children(node))
+    if roles != {(i, port.detached) for i, port in enumerate(maps)}:
+        raise CoverageError("unbound mask port or role")
     pair = overlap.producer(overlap.through(scores), overlap.Role.QUERIES, overlap.Role.KEYS)
     if pair is None:
         return None
