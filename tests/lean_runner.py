@@ -64,8 +64,9 @@ def lake(*args: str, timeout: float | None = None, env: dict | None = None,
 def project_imports(text: str) -> list[str]:
     """The modules a Lean source imports that have a source under formal/: Lean reads whatever object files of them the
     build holds (none: it fails), so they are built before it runs."""
-    return [module for module in re.findall(r"^import (\S+)\s*$", text, re.M)
-            if (FORMAL / Path(*module.split("."))).with_suffix(".lean").is_file()]
+    lines = re.findall(r"^(?:public\s+)?import\s+(?:all\s+)?([^\n]*?)\s*(?:--[^\n]*)?$", text, re.M)
+    modules = [module for line in lines for module in line.split()]
+    return [module for module in modules if (FORMAL / Path(*module.split("."))).with_suffix(".lean").is_file()]
 
 
 _BUILT: set[str] = set()     # the modules `lean_file` built in this process (nothing in a run edits a Lean source)
@@ -74,10 +75,10 @@ _BUILT: set[str] = set()     # the modules `lean_file` built in this process (no
 def lean_file(path: str | Path, *options: str, env: dict | None = None, input_text: str | None = None,
               timeout: float | None = None) -> subprocess.CompletedProcess:
     """`lake env lean <options> <path>` in formal/ (path relative to formal/ or absolute), its `project_imports` built
-    first (a failed build is returned); ``timeout`` bounds the run."""
+    first (a failed build is returned); ``timeout`` bounds the build and the run each."""
     if imports := [module for module in project_imports((FORMAL / path).read_text(encoding="utf-8"))
                    if module not in _BUILT]:
-        build = lake("build", *imports)
+        build = lake("build", *imports, timeout=timeout)
         if build.returncode:
             return build
         _BUILT.update(imports)
