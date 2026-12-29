@@ -76,6 +76,9 @@ OPEN = {
     "deep_transformer_fixed_heads": ("depth=1, width=1", "width=1"),
     "deep_transformer_gqa_fixed_heads": ("depth=1, width=1", "width=1"),
     "multi_stream": ("width=1",),
+    # Wt and Wf have unit-relative own upper bounds. Their n^-1/2 relative
+    # witnesses do not force the shared init down from n^-1/2 to n^-1.
+    "tied_roundtrip": ("width=1",),
 }
 
 
@@ -89,8 +92,6 @@ def test_shipped_derivation_desiderata_outcomes_are_stable():
     for optimizer in OPTIMIZERS:
         for model, rays in CONFLICTS.items():
             expected[f"model_zoo/{model}/{optimizer}"]["conflicts"] = rays
-        # Wt and Wf need the tied init lowered from n^-1/2 to n^-1 to match their attained own changes.
-        expected[f"model_zoo/tied_roundtrip/{optimizer}"]["enforced"] = {"non_lazy": ("width",)}
         for model, rays in OPEN.items():
             expected[f"model_zoo/{model}/{optimizer}"]["open_rays"] = rays
     assert outcomes == expected

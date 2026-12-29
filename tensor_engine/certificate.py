@@ -361,6 +361,10 @@ def _premise_lines(d) -> list[str]:
             if s not in d.stated and not s.whole:
                 scopes.setdefault(s, []).extend(uses)
     every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
+    # Keep uncovered face obligations visible at their actual op. Only a global
+    # premise licenses Core.statedMember; do not invent a failure for unknown rays.
+    sites = d._face_obligations()
+    scopes.update((s, [sites[s.name]]) for s in every if s.name in sites)
     return list(dict.fromkeys(f"stated {token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
                               for s in every for out in dict.fromkeys(scopes.get(s, [None]))))
 

@@ -310,7 +310,7 @@ class Build:
 
     @cached_property
     def necessary(self) -> tuple[Desideratum, ...]:
-        """For refutation only. Widen before pruning: a stronger witness may no longer imply its neighbour."""
+        """An outer bound only. Widen before pruning: a stronger witness may no longer imply its neighbour."""
         rows = _pruned([d.necessary() for d in self.pruning.before], self.uncapped).after
         return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held, self.uncapped)
 
@@ -592,7 +592,7 @@ class Derivation(DesiderataReport):
     ray_binding: list[RayBinding] = field(default_factory=list, repr=False, compare=False)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
-    open_rays: frozenset[str] = frozenset()  # failed witness searches where the order meets the upper bounds
+    open_rays: frozenset[str] = frozenset()  # the order meets the upper bounds but lacks a sufficient witness
     # The actual axis diagnostics, not just their labels: joint boundary samples can have the same labels.
     axis_reports: tuple[frozenset[str], tuple, tuple] = (frozenset(), (), ())
     desiderata_built: tuple[Desideratum, ...] = field(default=(), repr=False, compare=False)
@@ -908,9 +908,49 @@ class Derivation(DesiderataReport):
         return {m.premise.name: m for family in DESIDERATA
                 for m in _members(point.graph, point, family, diagnostics=True)}
 
+    def _atlas_proposals(self, atlas):
+        """Search the comparisons evaluated on this atlas's *rule envelopes*. These
+        are proposals only: the projected graph, assumptions and branch choices may
+        differ. Only the point replay in _face_samples can establish a failure."""
+        if not core_available():
+            return
+        try:
+            point = _replay_rules(self, self.graph, self.assumptions, self.reads,
+                                  atlas._rules.__getitem__, lambda value: value)[0]
+            seen = set()
+            for family in DESIDERATA:
+                for m in _members(point.graph, point, family, diagnostics=True):
+                    for _, upper, _, gain in m.comparisons:
+                        key = m.target, upper + gain
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        if core_le(*key) is True:
+                            continue
+                        try:
+                            rates = _propose_ray(self, (), (key[0] - key[1],), face=atlas.axes)
+                        except (Inexact, ScaleTooComplex):
+                            continue
+                        if rates and self._needs_face(rates):
+                            yield rates
+        except CertificateValidationError:
+            raise
+        except (DerivationError, KeyError):
+            return      # missing coverage never licenses an unrestricted premise
+
+    def _face_obligations(self):
+        """Independent point solves have no verified all-ray member coverage.
+        Keep each obligation at its site, but not as a global fallback on the wire."""
+        if self.face_readings is None:
+            return {}
+        sites = {nondegenerate_read(r.tensor, r.op, r.input_index, r.what).name: r.op
+                 for r in self.reads if r.enforced}
+        sites.update((non_lazy_tensor(t.name).name, t.name) for t in self._learning())
+        return sites
+
     @cached_property
     def _face_samples(self):
-        """Actual readings on the admitted face diagonals, atlas supports and returned samples.
+        """Admitted diagonals, returned samples and candidate shortfalls from the actual atlases.
         Store only comparison scales, not a projected graph per ray. These are witnesses, not a
         claim that the samples cover the entire domain."""
         faces = self.face_readings
@@ -920,7 +960,12 @@ class Derivation(DesiderataReport):
             candidates.extend(itertools.combinations(sorted(component), 2))
         directions = [dict.fromkeys(axes, Fraction(1)) for axes in candidates]
         directions.extend(c.weights for c in self.certificates if c.point and c.weights)
-        unique = {ray_label(w): w for w in directions if self._needs_face(w) and not self.ray_refusal(w)}
+        for atlas in faces.atlases:
+            directions.extend(self._atlas_proposals(atlas))
+        unique = {}
+        for w in directions:
+            if self._needs_face(w) and not self.ray_refusal(w):
+                unique.setdefault(ray_label(w), w)
         return {label: (w, self._face_members(w)) for label, w in unique.items()}
 
     def _admitted_failure(self, target, value, *, reporting=False):
@@ -2042,15 +2087,15 @@ def _members(graph, d, family, *, diagnostics=False):
                               r.witnessed_scale(d) if diagnostics else None)
 
 
-def _propose_ray(d, weak, strong):
+def _propose_ray(d, weak, strong, *, face=None):
     """Propose a ray satisfying every weak inequality and at least one strict one.
     Each maximum chooses a group. Cut the nonnegative orthant by each term's closed half-space:
     retain its nonnegative generators and intersect rays of opposite signs with the boundary.
     A feasible strict term is positive on some remaining generator, hence on their sum.
     All arithmetic is rational; only a positive proposal verified on the original scales is used."""
     weak = list(dict.fromkeys([*weak, *(-limit.growth for limit in d.ray_limits)]))
-    axes = sorted(d._comparison_axes.union(*(x.axes for x in (*weak, *strong))))
-    if d.face_readings is not None:
+    axes = face if face is not None else sorted(d._comparison_axes.union(*(x.axes for x in (*weak, *strong))))
+    if face is None and d.face_readings is not None:
         # These are product margins. Compare dedicated faces at their own points instead.
         pairs = set(d.face_readings.skipped_diagonals)
         for comp in d.face_readings.components:
@@ -2086,14 +2131,14 @@ def _member_scopes(d, member, directions, faces):
     """Bind each refutation to its actual ray. A sample can label an obligation, never
     remove it on unsampled rays, even if a separate search found no example."""
     if not member.comparisons:
-        return None, [Decided(member.premise.name, Decision.FAILED, member.why)]
+        return None, [Decided(member.premise.name, Decision.FAILED, member.why)], False
     missed = [(upper, gain) for _, upper, _, gain in member.comparisons
               if core_le(member.target, upper + gain) is not True]
     parts = [part for part, _, lower, gain in member.comparisons
              if lower is None or core_le(member.target, lower + gain) is not True]
     failures, openings, witnessed = {}, {}, []
     premise = member.premise
-    if missed or faces or (parts and d.ray_limits):
+    if missed or faces or parts:
         directions = dict(directions)
         axes = set(d._comparison_axes)
         for _, upper, lower, gain in member.comparisons:
@@ -2124,7 +2169,7 @@ def _member_scopes(d, member, directions, faces):
                 why = UNAVAILABLE.name if not core_available() else "no evaluated joint reading"
                 failures[label] = Decided(premise.name, Decision.UNDECIDED, why, label)
         if len(axes) == 1 and any(o.outcome is Decision.FAILED for o in failures.values()):
-            return None, list(failures.values())
+            return None, list(failures.values()), False
         if parts and not openings and core_available():
             try:
                 weak = [upper + gain - member.target for _, upper, _, gain in member.comparisons]
@@ -2142,37 +2187,41 @@ def _member_scopes(d, member, directions, faces):
             rays = "; ".join(sorted(failures))
             why = f"ray comparisons unverified on {rays}: {UNAVAILABLE.name}" if rays else UNAVAILABLE.name
             premise = replace(premise, reasons=(*premise.reasons, why))
-        if not openings:
-            parts = []   # no admitted opening exhibited; retain the condition, not an assertion of a gap
         # The statement is conditional even if we could exhibit no remaining ray.
         premise = replace(premise, statement="Only on admitted rays where this member is not refuted by its "
                           "upper bounds: " + premise.statement)
     reasons = list(premise.reasons)
+    if d.face_readings is not None:
+        reasons.append("joint coverage unchecked beyond verified rays; no unrestricted certificate premise")
     if witnessed:
         reasons.append(f"{premise.name}: witnessed under its premises on " + "; ".join(sorted(witnessed)))
-    if openings or (parts and not missed):
-        why = f"{premise.name}: open"
-        if openings:
-            why += " on " + "; ".join(sorted(openings))
-            gaps = set()
-            for label, rates in openings.items():
-                actual = faces[label][premise.name] if label in faces else member
-                weights = {"t": Fraction(1)} if label in faces else rates
-                gaps.update(part for part, _, _ in _shortages(actual.target, actual.comparisons, weights, True))
-            parts = sorted(gaps)
-        why += ", rests on unwitnessed terms"
-        for part in parts:
+    if openings:
+        gaps = defaultdict(list)
+        for label, rates in openings.items():
+            actual = faces[label][premise.name] if label in faces else member
+            weights = {"t": Fraction(1)} if label in faces else rates
+            for part, _, _ in _shortages(actual.target, actual.comparisons, weights, True):
+                gaps[part].append(label)
+
+        def listed(labels):
+            return "; ".join(sorted(labels, key=lambda label: (len(openings[label]), label)))
+
+        why = f"{premise.name}: open on " + listed(openings) + ", rests on unwitnessed terms"
+        for part, labels in sorted(gaps.items()):
             if part != "read":
-                why += "; unwitnessed total change" if part == "total" else "; unwitnessed own update"
+                what = "total change" if part == "total" else "own update"
+                why += f"; unwitnessed {what} on " + listed(labels)
         reasons.append(why)
-    elif missed or failures:
-        reasons.append(f"{premise.name}: where an upper bound suffices but a witness falls short, "
-                       "the comparison remains open and rests on unwitnessed terms")
-    return replace(premise, reasons=tuple(reasons)), list(failures.values())
+    if openings or missed or failures or faces:
+        reasons.append(f"{premise.name}: on other admitted rays where an upper bound suffices but a witness "
+                       "falls short, the comparison remains open and rests on unwitnessed terms")
+    return replace(premise, reasons=tuple(reasons)), list(failures.values()), bool(openings)
 
 
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     """Scope each member independently: a depth failure cannot clear a width premise."""
+    from .findings import NearestParams
+    nearest = None
     directions = {ray_label(w): w for w in d._comparison_rays()}
     faces = {}
     if d.face_readings is not None:
@@ -2185,13 +2234,24 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     for family in d.assumptions.desiderata:
         members, failed = [], []
         for member in _members(graph, d, family):
-            premise, decisions = _member_scopes(d, member, directions, faces)
+            premise, decisions, opened = _member_scopes(d, member, directions, faces)
             failed.extend(decisions)
             if premise is not None:
                 if d.bound.get(family) and premise != member.premise:
                     why = "coefficient choices using this comparison assume its bound is attained"
                     premise = replace(premise, reasons=(*premise.reasons, why))
                 members.append(premise)
+                if opened:
+                    # An opening need not bind an LP row. Put it on the local rules
+                    # that carry its scale even at a supplied point with no solve.
+                    name, = premise.at
+                    if nearest is None:
+                        nearest = NearestParams(graph)
+                    owners = set(nearest(name)) if name in graph.tensors else set()
+                    if name in graph.params or name in d.factors:
+                        owners.add(name)
+                    for owner in sorted(owners.difference(d.bound.get(family, ()))):
+                        d.param_stated[owner] = d.param_stated.get(owner, ()) + (premise,)
         items = tuple(dict.fromkeys(members))
         d.stated += items
         for name in d.bound.get(family, ()):
@@ -7029,28 +7089,31 @@ def _given_pins(graph: Graph, axis: str, variables, independent, initial) -> dic
 def _ray_evaluator(d, weights):
     """Project the graph, assumptions and member structure together, then replay a rule solution.
     Shared by joint member readings and the uniqueness audit."""
-    from . import provenance
     graph = d.graph.along(weights)
     d._structure()
     reads = _project_reads(d.reads, weights)
     assumptions = _along_assumptions(d.assumptions, weights, d.graph, graph)
 
     def evaluate(solution: dict[Var, Fraction]):
-        def mono(var):
-            return Mono.from_dict({"t": solution[var]})
-        solved = {}
-        for name, p in graph.params.items():
-            sigma = None if d.params[name].sigma is None else mono(Var("sigma", name))
-            grown = d.scales[name].grown if p.pretrained else None
-            solved[name] = _scales(p, sigma, mono(Var("mu", name)) if p.trainable else None,
-                                   None if grown is None else along_scale(grown, weights))
-        factors = {op.output.name: mono(Var("alpha", op.output.name)) for op in graph.free_scales}
-        with provenance.scoped(provenance.zero_set(d)):
-            point = _evaluated(graph, solved, assumptions, factors)
-        point.reads, point.exempt, point.attained_compared = reads, d.exempt, d.attained_compared
-        return point, solved, factors
+        return _replay_rules(d, graph, assumptions, reads, lambda v: Mono.from_dict({"t": solution[v]}),
+                             lambda value: along_scale(value, weights))
 
     return graph, assumptions, evaluate
+
+
+def _replay_rules(d, graph, assumptions, reads, rule, project):
+    """Replay either a projected point or the envelope vector proposing its directions."""
+    solved = {}
+    for name, p in graph.params.items():
+        sigma = None if d.params[name].sigma is None else rule(Var("sigma", name))
+        grown = d.scales[name].grown if p.pretrained else None
+        solved[name] = _scales(p, sigma, rule(Var("mu", name)) if p.trainable else None,
+                               None if grown is None else project(grown))
+    factors = {op.output.name: rule(Var("alpha", op.output.name)) for op in graph.free_scales}
+    with provenance.scoped(provenance.zero_set(d)):
+        point = _evaluated(graph, solved, assumptions, factors)
+    point.reads, point.exempt, point.attained_compared = reads, d.exempt, d.attained_compared
+    return point, solved, factors
 
 
 def _project_reads(reads, rates):
@@ -7140,8 +7203,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
         return _violates(structured(d), assumptions, weights, True)
 
-    # Prefer a witnessed solution if there is one. When the search fails, keep the order solution and
-    # distinguish an open witness from a genuine violation (`failure`, `_decide_desiderata`).
+    # The order maximum already maximizes every relaxation containing it. A shortage of
+    # witnesses there does not authorize an enforcement solve, even if it would succeed.
     mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
     final: list[Build] = []      # the desiderata build: made by the first desiderata solve, else for the report
 
@@ -7158,6 +7221,26 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         """The desiderata with the case splits that make them exact (`_term_splits`; those the build holds are in its
         rows and stability): what a desiderata solve asks."""
         return desiderata_build().desiderata + desiderata_build().splits
+
+    def needs_enforcement(point, weights):
+        return bool(_violates(point, assumptions, weights))
+
+    def necessary_maximum(axis, pinned, candidate):
+        """A witness-restricted point may replace an upper failure only if its objectives
+        also maximize the necessary system. Never use that system to select the point."""
+        build = desiderata_build()
+        if not any(item.possible for item in build.pruning.before):
+            return True
+        outer = stability + mandatory(axis) + build.necessary
+        try:
+            # Verify the auxiliary maximum separately. It is not a returned solve or a
+            # certificate that its upper-only alternatives attain anything.
+            with _certifying():
+                best = _solve_axis_unlogged(rows, variables, order, axis, pinned, outer)
+                with _certified_searches(_branch_requests.get()):
+                    return all(candidate[v] == best[v] for v in order)
+        except (Infeasible, CaseSplitLimitError, Unbounded):
+            return False
 
     def failure(error: Infeasible | tuple, axis, pinned, point, candidate=None,
                 repinned=False) -> DesiderataConflict | str | None:
@@ -7239,7 +7322,15 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             return derivation
         lowered = False
         for axis in axes:
-            failing = violated(derivation, {axis: Fraction(1)}) if mode[axis] != "rejected" else ()
+            if mode[axis] == "rejected":
+                continue
+            weights = {axis: Fraction(1)}
+            label = ray_label(weights)
+            opened.discard(label)
+            failing = violated(derivation, weights)
+            if mode[axis] == "order" and failing and not needs_enforcement(derivation, weights):
+                opened.add(label)
+                continue
             if failing:
                 if mode[axis] == "enforced":
                     failures[axis] = (pins(axis), failing, derivation)
@@ -7247,6 +7338,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                     order_points[axis] = (pins(axis), tuple(order),
                                           {v: values[v][axis] for v in order if v.kind in RULE_KINDS})
                 mode[axis] = "enforced" if mode[axis] == "order" else "rejected"
+                lowered = True
+            elif mode[axis] == "enforced" and not necessary_maximum(
+                    axis, pins(axis), {v: values[v][axis] for v in order}):
+                mode[axis] = "rejected"
+                abandoned[axis] = _UNCHECKED_MAXIMUM
                 lowered = True
         for v in [v for v in order if v.kind in ("S", "Sprop")]:
             channel = Channel.PROP if v.kind == "Sprop" else Channel.PROP_GROWN
@@ -7274,7 +7370,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             return pinned
         with _probing():
             try:
-                if kept and mode[axis] != "rejected" and enforced():
+                if (kept and mode[axis] != "rejected" and ray_label({axis: Fraction(1)}) not in opened
+                        and enforced()):
                     try:
                         point = _solve_axis(rows, variables, objectives, axis, pinned, requested(axis) + enforced())
                     except Infeasible:
@@ -7442,7 +7539,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
         conflicts=derivation.desiderata_conflicts, describe=failure, held=hold_inits, bound=derivation.ray_binding,
-        limits=limits, opened=opened)
+        limits=limits, opened=opened, needs_enforcement=needs_enforcement, necessary_maximum=necessary_maximum)
     derivation.open_rays = frozenset(opened)
     derivation.floated_inits = tuple(floated)
     derivation.face_readings = face_readings
@@ -7713,9 +7810,12 @@ def _admitted_faces(limits: tuple[RayLimit, ...], axes: list[str]) -> list[list[
     return [[a for a in axes if a in face] for face in sorted(faces, key=lambda x: tuple(sorted(x)))]
 
 
+_UNCHECKED_MAXIMUM = "order solution kept: witness solution not shown maximal over necessary rows" + NOT_SHOWN
+
+
 def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
                desiderata=None, violated=None, unmet=None, conflicts=None, describe=None, held=False, bound=None,
-               *, limits=(), opened=None):
+               *, limits=(), opened=None, needs_enforcement=None, necessary_maximum=None):
     """Return coupled envelopes, their certification notes, product rules left unchecked and the crossed fans whose
     init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
 
@@ -7748,7 +7848,12 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                                if isinstance(error, ScaleTooComplex) else
                                f"no stable point along {ray_label(w)} ({_reason(error)})")
             return None
-        if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
+        rates = {"t": Fraction(1)}
+        shortage = desiderata and violated(d, rates)
+        if shortage and needs_enforcement and not needs_enforcement(d, rates):
+            if record:
+                records.append((frozenset(a for a, x in w.items() if x), hold, (ray_label(w), w, solution, None)))
+        elif shortage:
             failure = fallback = candidate = None
             support = frozenset(a for a, x in w.items() if x)
             ray = ray_label(w)
@@ -7756,8 +7861,10 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 requested = stability + mandatory(w) + desiderata()
                 enforced = _solve_axis(rows, variables, order, w, pins(w, hold), requested)
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
-                failing = violated(e, {"t": Fraction(1)})
-                if not failing:
+                failing = violated(e, rates)
+                if not failing and necessary_maximum and not necessary_maximum(w, pins(w, hold), enforced):
+                    fallback = _UNCHECKED_MAXIMUM
+                elif not failing:
                     if record:
                         found = _bound_by(enforced, desiderata(), lambda kept: solution if not kept else _probe(
                             rows, variables, order, w, pins(w, hold), stability + mandatory(w) + kept))
@@ -7875,8 +7982,11 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             continue
         held_note = " (inits held)" if hold else ""
         if rendered_maps is not None:
-            checks = ((", desiderata checked on its axes and diagonals" if desiderata else "")
-                      + (", crossed inits floated (twice the atlas work)" if floated else "") + held_note)
+            checks = ""
+            if desiderata:
+                checks = (", desiderata checked on its axes and diagonals" if core_available() else
+                          ", stability-only atlas; desiderata unchecked: " + UNAVAILABLE.name)
+            checks += (", crossed inits floated (twice the atlas work)" if floated else "") + held_note
             for v in candidates:
                 component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
                 if not same(rendered_maps[v], component_product):

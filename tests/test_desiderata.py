@@ -18,7 +18,7 @@ from tensor_engine.defn.term import co
 from tensor_engine.solve import evaluate
 from tensor_engine.claims import positivity
 from tensor_engine.claims.attainment import attains_table
-from tensor_engine.assumptions import CROSS_ENTROPY_SHIFT, DESIDERATA, Coherence, Decision
+from tensor_engine.assumptions import CROSS_ENTROPY_SHIFT, DESIDERATA, Coherence, Decision, Propagation
 from tensor_engine.exponents import ONE, Affine, Var, mono_max
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -429,14 +429,20 @@ def test_a_forced_laziness_is_derived_and_reported():
 @pytest.mark.parametrize("optimizer", [DUAL, ADAM], ids=["dual", "adam"])
 def test_the_tied_uses_non_laziness_sets_the_tied_init(optimizer):
     """tied_roundtrip's W: the order's n^-1/2 init leaves its tied uses Wt and Wf open along width (their attained
-    changes n^-1, n^-1/2 below their init scale), so the non-lazy desideratum is enforced there and W's init is n^-1."""
+    changes n^-1, n^-1/2 fall short). The full own terms can reach both inits. Making the
+    witnesses suffice by lowering W to n^-1 is not necessary for the returned maximum."""
     off = derive_for(tied_roundtrip(), optimizer, OFF)
     assert off.params["W"].sigma == Mono.of(width=F(-1, 2)) and not off.lazy()
     assert {t: c for t in off.attained_compared if (c := off._lazy_change(t, attained=True))} == {
         "Wt": (Mono.of(width=-1),), "Wf": (Mono.of(width="-1/2"),)}
     d = derive_for(tied_roundtrip(), optimizer)
-    assert d.enforced == {"non_lazy": ("width",)} and d.lazy() == {} and d.unmet() == {}
-    assert parameterize(d, optimizer)["W"].init_std == Mono.of(width=-1)
+    assert not d.enforced and d.open_rays == {"width=1"} and not d.lazy() and not d.unmet()
+    assert _same_rules(d, off) and parameterize(d, optimizer)["W"].init_std == Mono.of(width="-1/2")
+    for tensor, init in (("Wt", Mono.of(width="-1/2")), ("Wf", ONE)):
+        assert d.own[tensor] == d.forward[tensor] == init
+        assert d.attained_own[tensor] == init + Mono.of(width="-1/2")
+        assert any(p.name == solve.non_lazy_tensor(tensor).name and "unwitnessed own update on width=1" in p.line
+                   for p in d.param_stated["W"])
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
@@ -510,6 +516,105 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
     for result in (fallback, point):
         assert any(p.name == premise.name and "ray comparisons unverified" in p.line for p in result.stated)
         assert result.desiderata_at({"width": F(1)})[premise.name] == "undetermined"
+
+
+def test_a_sufficient_restriction_cannot_lower_the_maximal_stable_init():
+    """The extra stream permits a stronger whole-graph witness. That does not make
+    a down projection smaller than its fan-in bound necessary."""
+    g = moe_block(fixed_top=True).along({"width": F(1)}, axis="width")
+    w = g.dim("w", width=1)
+    stream = g.stream(g.input("x", w, encoding="dense"), "stream", depth=ONE)
+    raw = g.scale(stream, Mono.of(width=1), "raw")
+    gate = g.scale(g.mul(raw, g.linear(stream, w, "v"), "mix"), None, "gate2")
+    out = g.residual(stream, gate, "res2", scale=Mono.of(width=-1))
+    g.loss(g.linear(out, g.dim("o"), "readout"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM, Assumptions(held_selection=True, desiderata=("non_lazy",)))
+    small = Mono.of(width="-1/2")
+    rule = parameterize(d, ADAM)["W_down"]
+    assert rule.init_std == d.params["W_down"].sigma == small
+    assert not d.enforced and not d.unmet() and d.open_rays == {"width=1"}
+    for tensor in ("W_down", "routed"):
+        assert d.forward[tensor] == d.delta[tensor] == ONE and d.attained_delta[tensor] == small
+        name = solve.non_lazy_tensor(tensor).name
+        assert d.desiderata_at({"width": 1})[name] == "open"
+        assert any(p.name == name and "open on width=1" in p.line and p in rule.assumes
+                   for p in d.param_stated["W_down"])
+
+
+def test_openings_name_each_comparison_and_its_verified_rays():
+    d = derive_for(moe_block(), ADAM)
+    for point in (d, evaluate(d.graph, d.scales, d.assumptions, d.factors)):
+        name = solve.non_lazy_tensor("W_down").name
+        statement, = [p for p in point.stated if p.name == name]
+        assert point.desiderata_at({"width": 1})[name] == "open"
+        assert "open on width=1" in statement.line and statement in point.param_stated["W_down"]
+        assert "unwitnessed total change on width=1" in statement.line
+        assert "unwitnessed own update on width=1" in statement.line
+        for axis in ("experts", "granularity"):
+            assert point.desiderata_at({axis: 1})[name] == "witnessed"
+            assert any("witnessed under its premises" in reason and axis + "=1" in reason
+                       for reason in statement.reasons)
+
+
+def _crossing_read(g, axis, nonlinearity):
+    u = g.input("u" + axis, g.dim("d" + axis), encoding="dense")
+    n = g.dim("h" + axis) if nonlinearity else g.dim("h" + axis, width=1)
+    x = g.linear(u, n, "X" + axis)
+    y = g.linear(u, n, "Y" + axis)
+    if nonlinearity:
+        y = g.act(y, "silu", "smooth" + axis)
+    first = g.scale(x, Mono.of(p=1, **{axis: -1}), "first" + axis)
+    second = g.scale(y, Mono.of(p=-1), "second" + axis)
+    z = g.act(g.add(first, second, "sum" + axis), "tanh", "read" + axis)
+    g.loss(g.linear(z, g.dim("o" + axis), "out" + axis), CROSS_ENTROPY)
+
+
+def test_an_off_diagonal_face_failure_is_bound_on_the_wire(monkeypatch):
+    from tensor_engine import certificate, linting
+    # Exercise completed atlases, independent of the default time-saving work budget.
+    monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 2048)
+    from tensor_engine.rulecheck_fields import token
+    from tests.joint_router import joint_router
+    g = joint_router()
+    for axis in ("width", "experts"):
+        _crossing_read(g, axis, True)
+    a = Assumptions(propagation=Propagation(), desiderata=("nondegenerate",))
+    d, emitted = certificate.emit(lambda: derive_for(g, ADAM, a, init={"Ywidth": Mono.of(width=-1)}))
+    read, = [r for r in d.reads if r.op == "readwidth"]
+    name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
+    assert len(d.face_readings.atlases) == 2
+    assert d.desiderata_at({"width": 1})[name] == "open"
+    assert d.desiderata_at({"width": 1, "p": 1})[name] == "witnessed"
+    assert d.desiderata_at({"width": 2, "p": 1})[name] == "failed"
+    ray = d.regimes()[read]
+    assert ray and ray != "unknown" and ray["width"] > ray["p"] > 0
+    assert d.desiderata_at(ray)[name] == "failed" and d.unmet()["nondegenerate"][read].at(ray) < 0
+    assert any(o.name == name and o.ray == solve.ray_label(ray) and o.outcome is Decision.FAILED for o in d.decided)
+    assert any("sumwidth" in f.reason and solve.ray_label(ray) in f.scaling for f in linting._vanishing(g, d))
+    assert any(p.name == name and "open on width=1" in p.line for p in d.stated)
+    assert emitted and all(f"decided {token(name)} failed" in e.text.splitlines() for e in emitted)
+    # Site-scoped disclosures remain on both faces. Neither can be used as a
+    # whole-derivation fallback by the current checker.
+    other, = [r for r in d.reads if r.op == "readexperts"]
+    pending = solve.nondegenerate_read(other.tensor, other.op, other.input_index, other.what).name
+    assert any(p.name == pending and "joint coverage unchecked" in p.line for p in d.stated)
+    for e in emitted:
+        assert f"stated {token(pending)} {token(other.op)}" in e.text.splitlines()
+        assert f"stated {token(pending)}" not in e.text.splitlines()
+        assert f"stated {token(name)} {token(read.op)}" in e.text.splitlines()
+        assert f"stated {token(name)}" not in e.text.splitlines()
+
+
+def test_a_stability_atlas_without_the_core_does_not_claim_a_desiderata_check(monkeypatch):
+    g = Graph()
+    _crossing_read(g, "width", False)
+    monkeypatch.setattr(core, "_LIB", None)
+    a = Assumptions(propagation=Propagation(), desiderata=("nondegenerate",))
+    with pytest.warns(solve.CoreUnavailableWarning):
+        d = derive_for(g, ADAM, a)
+    assert d.coupled and core.UNAVAILABLE in d.stated
+    assert all("stability-only" in v.reason and "desiderata unchecked" in v.reason for v in d.coupled.values())
+    assert all(o.outcome is Decision.UNDECIDED for o in _decisions(d).values())
 
 
 def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
@@ -790,6 +895,13 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     missing = replace(d, face_readings=solve.FaceReadings((frozenset(rates),), (), lambda _: None))
     assert missing.desiderata_at(rates)[name] == "undetermined"
     assert "no certified joint point" in missing.exponent_at("delta", "smoothwidth", rates).reason
+    # No adverse point has been proved for this read. Withhold unrestricted fallback
+    # credit, without binding it as failed or omitting the disclosure.
+    from tensor_engine import certificate
+    from tensor_engine.rulecheck_fields import token
+    lines = certificate._premise_lines(missing)
+    assert f"stated {token(name)} {token(read.op)}" in lines and f"stated {token(name)}" not in lines
+    assert name not in dict(certificate._decisions(missing, []))
 
     def bad_certificate(_):
         raise solve.CertificateValidationError("planted face rejection")
@@ -884,6 +996,8 @@ def test_ray_labels_distinguish_axes_from_joint_supports():
     name = solve.non_lazy_tensor("readout").name
     assert d.desiderata_at(single)[name] == "failed" and d.desiderata_at(joint)[name] == "witnessed"
     assert solve.ray_label(single) != solve.ray_label(joint)
+    unusual = desiderata_module.RayScale((("a=1, b", F(2)),), F(-1))
+    assert "a%3D1%2C%20b=2" in str(unusual) and unusual.at(single) == F(-1, 2)
     failed = {o.ray for o in d.decided if o.name == name}
     assert solve.ray_label(single) in failed and solve.ray_label(joint) not in failed
     g.loss(g.act(g.tensors["readout"], "tanh", "sat"))

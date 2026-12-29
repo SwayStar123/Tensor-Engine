@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cached_property
+from urllib.parse import quote
 
 from .bound_types import Lowered
 from .checks import Fired
@@ -181,7 +182,7 @@ class RayScale:
         return factor * self.exponent
 
     def __str__(self):
-        return f"{Mono.of(t=self.exponent)} at " + ", ".join(f"{a}={q}" for a, q in self.rates)
+        return f"{Mono.of(t=self.exponent)} at " + ", ".join(f"{quote(a, safe='')}={q}" for a, q in self.rates)
 
 
 class DesiderataReport:

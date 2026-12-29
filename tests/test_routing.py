@@ -1896,7 +1896,11 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
     assert d.attained_delta["view1"] is None and d.delta["view1"] == ONE
     assert not d.desiderata_conflicts
     assert ("scores0", "router0") in {(r.op, r.tensor) for r in solve._uncancelled_reads(d)}
-    _exempt(monkeypatch, *MEMBER_UPDATES, SILU_CHANGE)
+    _exempt(monkeypatch, *MEMBER_UPDATES)
+    member = derive_for(_stacked_moe(), ADAM)
+    assert member.attained_delta["view1"] == member.delta["view1"] == ONE
+    assert member.attained_delta["routed1"] == Mono.of(width="-1/2") and member.delta["routed1"] == ONE
+    _exempt(monkeypatch, SILU_CHANGE)
     d = derive_for(_stacked_moe(), ADAM)
     assert d.attained_delta["view1"] == d.delta["view1"] == ONE
     read, = [r for r in d.reads if r.tensor == "view1"]

@@ -702,6 +702,26 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
         assert d.params["weight"].mu.at(rates) == max(-bound.at(rates) for bound in bounds) < -max(rates.values())
 
 
+def test_a_joint_only_witness_gap_keeps_the_stable_order_point():
+    """mu <= 0. The sufficient row mu <= -min(a,b) has a feasible, strictly
+    smaller optimum only on the joint ray. The full term is unit at mu = 0."""
+    from dataclasses import replace
+    v = Var("mu", "W")
+    rows = [(Affine.var(v), "stability")]
+    witnesses = tuple(Affine.var(v) + Mono.of(**{axis: 1}) for axis in ("a", "b"))
+    row = replace(witnessed("non_lazy", witnesses, "partial"), possible=(Affine.var(v),))
+    diagonal = {"a": F(1), "b": F(1)}
+    assert solve._solve_axis(rows, [v], [v], diagonal, {}, (row,))[v] == -1
+    assert solve._solve_axis(rows, [v], [v], diagonal, {}, (row.necessary(),))[v] == 0
+    opened, bound = set(), []
+    maps, _, _, _, _ = solve._couplings(
+        Graph(), rows, (), lambda w: (), [v], [v], list(diagonal), {v: dict.fromkeys(diagonal, F(0))},
+        lambda *_: {}, lambda p, w: SimpleNamespace(params={}, mu=p[v]["t"], limit=-min(w.values())),
+        lambda: (row,), lambda d, w: ("non_lazy",) if d.mu > d.limit else (),
+        needs_enforcement=lambda d, w: d.mu > 0, opened=opened, bound=bound)
+    assert not maps and not bound and opened == {"a=1, b=1"}
+
+
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
     variable = Var("mu", "weight")
 
