@@ -595,10 +595,33 @@ theorem fixedSupport_sound {a : Analysis} {m : MapAt} {h : String}
   · exact ⟨h, .inl rfl, he⟩
   · exact ⟨x, .inr hx, ht⟩
 
+/-- A fixed-count decision follows exact carries. With growing counts, the value
+    input must itself be a declared map output. -/
+theorem valueMap_sound {a : Analysis} {v : String} {m : MapAt}
+    (h : valueMap ops cs (carried a ops cs) o v = some m) :
+    (o.data.sizes[0]? = some Exp.one ∧ mapBehind ops cs v = some m) ∨
+    (m.op ∈ ops ∧ m.op.node.out = v ∧ m.op.node.stream = none ∧
+      m.op.declared = some [Role.map m.axes m.kept]) := by
+  unfold valueMap at h
+  split at h
+  · rename_i he
+    exact .inl ⟨eq_of_beq he, h⟩
+  simp only [bind, Option.bind_eq_some_iff, guard, pure] at h
+  obtain ⟨w, hw, h⟩ := h
+  obtain ⟨w', hw', he⟩ := List.mem_map.mp (index_sound hw)
+  obtain ⟨hv, rfl⟩ := Prod.mk.inj he
+  split at h <;> try contradiction
+  rename_i hd
+  obtain ⟨_, hg, hm⟩ := Option.bind_eq_some_iff.mp h
+  cases hm
+  split at hg <;> try contradiction
+  rename_i hn
+  exact .inr ⟨hw', hv, by simpa using hn, hd⟩
+
 /-- The lower side's evidence, including the scale check it actually requests. -/
 theorem bothSides_sound {a : Analysis} {w : String} {l : Option Lead} (ha : a = analyse (ops.map (·.node)) cs)
     (h : bothSides a ops cs (carried a ops cs) o w = some l) :
-    ∃ (v : String) (m : MapAt) (p h0 : String), o.node.ins[1]? = some v ∧ mapBehind ops cs v = some m ∧
+    ∃ (v : String) (m : MapAt) (p h0 : String), o.node.ins[1]? = some v ∧ valueMap ops cs (carried a ops cs) o v = some m ∧
       m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
       Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
       Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧
@@ -612,7 +635,8 @@ theorem bothSides_sound {a : Analysis} {w : String} {l : Option Lead} (ha : a = 
   split at hg <;> try contradiction
   rename_i hcond
   obtain ⟨hf, hw⟩ := Bool.and_eq_true_iff.mp hcond
-  refine ⟨v, m, p, h0, hv, hm, hp, hh, fresh_independent hf, fresh_independent hw, ?_⟩
+  refine ⟨v, m, p, h0, hv, hm, hp, hh, fresh_independent (draws_sound hf),
+    fresh_independent (draws_sound (n := { o.node with ins := [w] }) hw), ?_⟩
   split at hc
   · rename_i hne
     simp only [hne, ne_eq, not_false_eq_true, ite_true]

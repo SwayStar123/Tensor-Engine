@@ -647,6 +647,7 @@ namespace TensorEngine.Core.Overlap
 #print axioms normSource_sound
 #print axioms carried_sound
 #print axioms fixedSupport_sound
+#print axioms valueMap_sound
 #print axioms id_gram_lower
 #print axioms id_average_upper
 #print axioms prefix_energy_le
