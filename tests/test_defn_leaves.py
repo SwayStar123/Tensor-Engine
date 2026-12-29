@@ -704,7 +704,9 @@ def test_sum_separation_does_not_authorize_the_nonnegative_inner_product_theorem
     assert signed in lines and positive not in lines
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     limited, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
-    assert any("add_bound's reading is not shown attained" in why for why in limited.rejected.values())
+    unstated = f"the lower condition {NONCANCELLING_CHANGE_TERMS.name} is not stated"
+    assert any(unstated in why for why in limited.rejected.values())
+    assert not any(unstated in why for why in clean.rejected.values())
     assert limited.rows[0] < clean.rows[0]
 
 

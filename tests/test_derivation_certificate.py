@@ -1942,6 +1942,21 @@ def test_a_norm_gains_own_update_is_attained_only_on_its_products_moments():
     assert all(re.fullmatch(passthrough, why) or re.fullmatch(covers, why) for why in refused.values()), refused
 
 
+@needs_core
+def test_a_norms_call_with_no_term_in_a_channel_bounds_nothing_there():
+    """deep_transformer's norms also read their input's propagated change (channel `prop`, frozen gain), a call putting
+    no term in `shared`: their gains' attained shared changes need no attained reading of it (`Core/Divisor.lean`,
+    `unprojected`), so the rows' rebuild does not stop there."""
+    e = _deep_steps()
+    lines = e.text.split("\n")
+    norms = {line.split()[1] for line in plants._of(lines, "op ") if " kind=norm " in line}
+    prop = {f"call {k}: " for k, line in enumerate(plants._of(lines, "call "))
+            if line.split()[1] in norms and " channel=prop " in line}
+    report, = certificate.check([e])
+    whys = [*report.verdicts.values(), *report.rejected.values(), *(str(b) for b in report.step_blockers.values())]
+    assert prop and not any(call in why for why in whys for call in prop), sorted(set(whys))
+
+
 def _q_norm_grad(edit=lambda line: line) -> tuple:
     """The first blocker of deep_transformer's W_q gradient, each certificate line edited by ``edit`` (None: dropped)."""
     emitted = _deep_steps()
