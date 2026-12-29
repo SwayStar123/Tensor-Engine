@@ -13,6 +13,7 @@ from .. import core
 from ..activations import ACTIVATIONS
 from ..checks import Passed
 from ..exponents import Mono
+from ..formats import FP16
 from ..graph import total_size
 from . import term
 from .memo import dependent, fact, term_for
@@ -129,11 +130,11 @@ def fixed_gain(op):
 def fixed_scalar(value) -> Passed:
     """A literal must survive conversion through the narrowest supported exponent range."""
     from struct import pack, unpack
-    # Binary16 rounds to infinity from the midpoint between 65504 and 2**16. Bound before converting huge rationals.
-    if not isinstance(value, Real) or not -65520 < value < 65520 or not known_scalar(value):
+    limit = FP16.overflow  # Bound huge rationals first; conversion to float can itself round up to the midpoint.
+    if not isinstance(value, Real) or not -limit < value < limit or not known_scalar(value):
         return False
     x = float(value)
-    return abs(x) < 65520 and known_scalar(unpack("e", pack("e", x))[0])
+    return abs(x) < limit and known_scalar(unpack("e", pack("e", x))[0])
 
 
 def precisions(value):

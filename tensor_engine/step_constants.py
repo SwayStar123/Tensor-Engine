@@ -765,6 +765,7 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
     mean = 0.0 if activation.odd else constants.act_moment(fn, 1, r) / math.sqrt(constants.act_moment(fn, 2, r))
     # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece adds its Gaussian
     # mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its per-use factors
+    # The declared zero fact, not the squared floor: a nonzero f(0) can square to zero by underflow.
     at_zero = float(activation.numpy(np.zeros(()))) ** 2
     atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0,
                                                     zero=a.zero and activation.zero_at_zero)
