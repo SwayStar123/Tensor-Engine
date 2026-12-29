@@ -627,7 +627,7 @@ theorem Fn.partial_silu (a : ℝ) : Fn.partial .silu 0 [a] = Kernel.vjp .silu 1 
 theorem rsqrt_operand (S : Setup c p y g t n D) {cs : Array Cls}
     (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) {a₁ : Nat}
     (ha₁ : a₁ < t.term.nodes.size) {e : Expr} {sm : ScalarMap}
-    (hr : (ctxOf c g t D).rsqrtArg cs (Expr.nonneg p.instrs) a₁ = .ok (e, sm))
+    (hr : (ctxOf c g t D).rsqrtArg (m := Except Refusal) cs (fun x => pure (x.nonneg p.instrs)) a₁ = .ok (e, sm))
     (hδa : nodeMove c y g t a₁ = 0) {w : Option Nat}
     {ex : Expr} {xx : ℚ} (hR : (∃ v, cs.getD a₁ default = .row v ex xx ∧ w = some v) ∨ cs.getD a₁ default = .scal ex xx)
     (cc : Coord) (i : Fin n) (hi : ∀ v, w = some v → cc v = i) :
@@ -762,7 +762,7 @@ theorem partial_eq (S : Setup c p y g t n D) {cs : Array Cls}
          rw [Prog.ev_vjp p (modelAt c p μ y n) W, Kernel.vjp_one]
          simp only [Fn.partial_relu, Fn.partial_tanh, Fn.partial_silu, add_zero]
          ring)
-      | (simp only [Entries.lookup, pure_bind, List.headD_cons, liftE_except] at h
+      | (simp only [Entries.lookup, List.headD_cons] at h
          rw [Time.bind_ok] at h
          obtain ⟨⟨e', sm⟩, hr, h⟩ := h
          simp only [pure_ok_iff, Prod.mk.injEq] at h

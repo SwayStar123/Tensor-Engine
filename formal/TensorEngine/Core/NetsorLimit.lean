@@ -4,7 +4,6 @@
    Backward lifting remains restricted to plain homogeneous chains. -/
 import TensorEngine.Core.NetsorCount
 import TensorEngine.Core.NetsorRowTie
-import TensorEngine.Core.NetsorStages
 
 namespace TensorEngine.Core.Netsor
 
@@ -403,30 +402,30 @@ def Prog.seedMarked (p : Prog) : GOp → Bool :=
 
 /-- All direct-seed queries use the same zero mask and seed law. Keep the
     first-match semantics of `findRow` on the annotated rows. -/
-def Prog.seedIndexedTable (p : Prog) : Prepared (GOp → Bool) :=
-  ⟨let n := p.rows.length
-   let step := Expr.supportStep (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse
-   let rows := Expr.batch .unknown step Row.expr (fun r a => (r, a)) p.atInit.rows
-   let index := buckets (fun a => a.1.tensor) n rows
-   let registered := members (p.mats ++ p.vecs)
-   fun g => g.param.any registered &&
-     ((index[bucket n g.out]?.getD []).find? (fun a => a.1.tensor == g.out && a.1.backward == true)).any
-       (fun a => a.2 == .diffuse)⟩
+def Prog.seedTable (p : Prog) : Prepared (GOp → Bool) × String :=
+  let n := p.rows.length
+  let step := Expr.supportStep (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse
+  let rows := Expr.batch .unknown step Row.expr (fun r a => (r, a)) p.rows
+  let index := buckets (fun a => a.1.tensor) n rows
+  let registered := members (p.mats ++ p.vecs)
+  let marked := fun g : GOp => g.param.any registered &&
+    ((index[bucket n g.out]?.getD []).find? (fun a => a.1.tensor == g.out && a.1.backward == true)).any
+      (fun a => a.2 == .diffuse)
+  let why := if rows.any (fun a => a.1.backward && a.2 == .diffuse) then
+      "no op with a matrix or vector parameter has a certified direct-seed cotangent"
+    else "no direct-seed support certificate for any output cotangent"
+  (⟨marked⟩, why)
 
-@[macro_inline] def Prog.seedIndexed (p : Prog) : GOp → Bool :=
-  (Prog.seedIndexedTable p).read
-
-@[csimp] theorem Prog.seedMarked_eq_indexed : Prog.seedMarked = Prog.seedIndexed := by
-  funext p g
-  simp only [seedMarked, seedIndexed, seedIndexedTable, Row.matches, Expr.batch_eq_map, atInit, List.map_map,
-    findRow, buckets_get,
-    Option.getD_some, List.find?_filter, List.find?_map, Function.comp_def, Expr.support]
+theorem Prog.seedTable_eq (p : Prog) : p.atInit.seedTable.1.read = p.seedMarked := by
+  funext g
+  simp only [seedMarked, seedTable, Row.matches, Expr.batch_eq_map, atInit, List.map_map, List.length_map,
+    findRow, buckets_get, Option.getD_some, List.find?_filter, List.find?_map, Function.comp_def, Expr.support]
   cases p.rows.find? _ <;> rfl
 
 /-- The extra premise for the bounded-logits lift: exact scaling of a moment-free
     chain, including its readout. The direct seed at init does not need this premise. -/
 def Prog.chainGauge (p : Prog) : Bool :=
-  p.plain && p.atInit.homog p.forward && p.atInit.readout.homog p.forward
+  p.plain && p.atInit.bwdGauge
 
 /-- The op-output cotangent on a homogeneous chain, including zero-start vector parameters. -/
 def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
@@ -437,6 +436,10 @@ def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
    | some q => registered q &&
      (rows g.out true).any (eligible ·.expr)
    | none => false⟩
+
+/-- The mask and the explanation when no op qualifies, both at init. -/
+def Prog.gradientTable (init : Prog) (chain : Bool) : Prepared (GOp → Bool) × String :=
+  if chain then (init.gradMarkedTable, "no eligible homogeneous output cotangent") else init.seedTable
 
 def Prog.forwardMarks (p : Prog) (slots : Array GaugeCheck) : Prepared (GOp → Bool) :=
   let rows := p.findRow
@@ -454,7 +457,7 @@ def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
     let mark := p.atInit.bwdMarked
     let plain := p.plain
     ⟨fun g => plain && mark g⟩
-  | .gradient => if p.chainGauge then p.atInit.gradMarkedTable else ⟨p.seedMarked⟩
+  | .gradient => (p.atInit.gradientTable p.chainGauge).1
   | .change => ⟨fun _ => false⟩
 
 @[macro_inline] def Prog.marked (p : Prog) (pass : Pass) : GOp → Bool :=
@@ -646,15 +649,15 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
       let independent := c.indep.toArray
       let mask := (List.range c.ops.length).map fun i =>
         marks[i]?.getD false && !(independent[i]?.getD false)
-      let grads := c.ops.map (p.marked .gradient)
+      let plain := p.plain
+      let choice := init.gradientTable (plain && init.bwdGauge)
+      let grads := c.ops.map choice.1.read
       let tied := p.gradTie c
       let grad := grads.zipWith (· && tied ·) c.ops
-      let plain := p.plain
       let why := if plain then bwdRefusal else init.liftRefusal fixed slots
       let gradWhy := if grad.any id then ""
         else if grads.any id then "no eligible init output cotangent is tied to its rules' form"
-        else if !plain then "no direct seed; " ++ why
-        else "no eligible init output cotangent"
+        else choice.2
       ({ mask, why := forwardWhy p.forward slots mask, grad, gradWhy }, why)
     else
       let why := outsideClass p
@@ -774,7 +777,7 @@ def sameForm (f g : Solver.Form) : Bool := (Solver.clean (f ++ g.map fun e => (e
 /-- The backward route: the first `ub` line on the logits' gain form (`gainForm`), and the ops `limitOps` marks
     backward; none outside the unshared, kink-free class or without such a bound. -/
 def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
-  if p.unshared && p.atInit.kinkFree && p.plain then
+  if p.plain && p.unshared && p.atInit.kinkFree then
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
 

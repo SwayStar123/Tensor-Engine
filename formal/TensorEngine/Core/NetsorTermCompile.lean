@@ -91,7 +91,7 @@ structure Entries (m : Type → Type) where
   emit : Instr → m Nat
   /-- Parameter `q` is the readout's zero bias. -/
   bias : String → m Unit
-  positive : m (Expr → Bool)
+  positive : Expr → m Bool
   /-- The forward pass ends here. -/
   mark : m Unit
 
@@ -109,7 +109,7 @@ def Entries.lookup (p : Prog) : Entries (Except Refusal) where
   mat := idxIn p.mats
   emit := idxIn p.instrs
   bias q := if p.rbias == some q then pure () else throw s!"{q}: not the program's readout bias"
-  positive := pure (Expr.nonneg p.instrs)
+  positive x := pure (x.nonneg p.instrs)
   mark := pure ()
 
 /-- The compiler keeps instruction order in an array. The logical instruction
@@ -158,7 +158,9 @@ def Entries.build : Entries BM where
   mat q := BM.find (·.mats) (fun p => { p with mats := p.mats ++ [q] }) q
   emit i := modifyGet (·.emit i)
   bias q := modify fun d => {d with prog := {d.prog with rbias := some q}}
-  positive := do pure (Intern.positive (← get).token)
+  positive e := modifyGet fun d =>
+    let (b,t) := Intern.positive d.token e
+    (b.val, {d with token := t})
   mark := modify fun d => {d with prog := {d.prog with forward := d.ins.size}}
 
 section Passes
@@ -269,7 +271,7 @@ def shapeOf : List Cls → Except Refusal (Option Nat × List (Expr × Rat))
   | _ :: _ => throw "a map of a parameter, the input or the readout"
 
 /-- An `rsqrt` operand: node `a` is `s + q`, q a positive literal, `s` a non-negative exponent-0 row or constant. -/
-def rsqrtArg (cs : Array Cls) (positive : Expr → Bool) (a : Nat) : Except Refusal (Expr × ScalarMap) := do
+def rsqrtArg (cs : Array Cls) (positive : Expr → m Bool) (a : Nat) : m (Expr × ScalarMap) := do
   let why := s!"{C.g.out}: rsqrt without a positive floor over a non-negative sum"
   let .co _ "add" [s, l] := C.t.nd a | throw why
   let .leaf _ := C.t.nd l | throw why
@@ -278,7 +280,7 @@ def rsqrtArg (cs : Array Cls) (positive : Expr → Bool) (a : Nat) : Except Refu
     let e ← match cs.getD s default with
       | .row _ e x | .scal e x => if x == 0 then pure e else throw why
       | _ => throw why
-    if positive e then pure (e, .rsqrt q h) else throw why
+    if ← positive e then pure (e, .rsqrt q h) else throw why
   else throw why
 
 /-- Kernel `k` of a row or constant `a` at gauge `x`, which must be O(1). -/
@@ -305,7 +307,7 @@ def coRow (cs : Array Cls) (ls : List Nat) (f : Fn) (args : List Nat) : m Cls :=
   | .silu, [(a, x)] => C.act ls w .silu a x
   | .rsqrt, [(_, x)] =>
     if x == 0 then do
-      let (e, sm) ← liftE (C.rsqrtArg cs (← E.positive) (args.headD 0))
+      let (e, sm) ← C.rsqrtArg cs E.positive (args.headD 0)
       liftE (C.shaped ls w (.map sm e) 0)
     else throw s!"{C.g.out}: rsqrt off the O(1) gauge"
   | _, _ => throw s!"{C.g.out}: a map outside the program at its operands' gauges"
@@ -404,7 +406,7 @@ def partialRow (cs : Array Cls) (args : List Nat) (f : Fn) (k : Nat) (d : Expr) 
     | .tanh => pure (.vjp .tanh d a, 0)
     | .silu => pure (.vjp .silu d a, 0)
     | _ => do
-      let (e, sm) ← liftE (C.rsqrtArg cs (← E.positive) (args.headD 0))
+      let (e, sm) ← C.rsqrtArg cs E.positive (args.headD 0)
       let r := Expr.map sm e
       pure (.mul (.mul d (.lit (-1 / 2))) (.mul r (.mul r r)), 0)
   | _, _, _ => throw s!"{C.g.out}: no gradient of map {repr f}"
@@ -627,7 +629,7 @@ def entries (σ : Type) (e : Entries (Except Refusal)) : Entries (M σ) where
   mat p := lift (e.mat p)
   emit i := lift (e.emit i)
   bias q := lift (e.bias q)
-  positive := lift e.positive
+  positive x := lift (e.positive x)
   mark := lift e.mark
 
 theorem lift_eq (e : Except Refusal α) : lift (σ := σ) (liftE e) = liftE e := by cases e <;> rfl
@@ -685,13 +687,18 @@ local macro "commute" ids:ident* : tactic => `(tactic|
     | (intro)
     | split)
 
+theorem rsqrt (cs a) : lift (C.rsqrtArg cs e.positive a) =
+    C.rsqrtArg cs (entries σ e).positive a := by
+  unfold Ctx.rsqrtArg
+  commute
+
 theorem node (fw cs n) : lift (C.node e fw cs n) = C.node (entries σ e) fw cs n := by
   unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einSel Ctx.co Ctx.coRow Ctx.act
-  commute
+  commute rsqrt
 
 theorem send (cs n dy) : lift (C.send e cs n dy) = C.send (entries σ e) cs n dy := by
   unfold Ctx.send Ctx.partialRow Ctx.toward
-  commute
+  commute rsqrt
 
 theorem fwd (c D f i) : lift (fwdOp e c D f i) = fwdOp (entries σ e) c D f i := by
   unfold fwdOp Ctx.nodes
@@ -727,18 +734,26 @@ theorem emit_eq (p : Prog) (i : Instr) : emit p i = Replay.lift (idxIn p.instrs 
   simp only [idxIn, first]
   split <;> rfl
 
+def test (p : Prog) (e : Expr) : Read p Bool := fun s =>
+  let (v,t) := positive s e
+  .ok (v.val,t)
+
+theorem test_eq (p : Prog) (e : Expr) :
+    test p e = Replay.lift ((Entries.lookup p).positive e) := by
+  funext s
+  unfold test
+  generalize positive s e = r
+  obtain ⟨⟨b,h⟩,t⟩ := r
+  subst b
+  rw [Subsingleton.elim t s]
+  rfl
+
 def replay (p : Prog) : Entries (Read p) :=
-  {Replay.entries _ (Entries.lookup p) with
-    emit := emit p
-    positive := fun s => .ok (positive s, s)}
+  {Replay.entries _ (Entries.lookup p) with emit := emit p, positive := test p}
 
 theorem replay_eq (p : Prog) : replay p = Replay.entries _ (Entries.lookup p) := by
   have he : emit p = (Replay.entries (Token p.instrs) (Entries.lookup p)).emit := funext (emit_eq p)
-  have hn : (fun s : Token p.instrs => Except.ok (ε := Refusal) (positive s, s)) =
-      (Replay.entries (Token p.instrs) (Entries.lookup p)).positive := by
-    funext s
-    rw [positive_eq]
-    rfl
+  have hn : test p = (Replay.entries (Token p.instrs) (Entries.lookup p)).positive := funext (test_eq p)
   unfold replay
   rw [he, hn]
 

@@ -515,16 +515,16 @@ theorem Prog.summaries_eq (p : Prog) (k : Fin p.instrs.length) :
     p.summaries k = p.instrs[k.val].input.joint p.laws.1 p.laws.2 p.params.length := by
   simp [summaries, Expr.batch_eq_map, Expr.joint, analyze]
 
-def Prog.forwardIndexedTable (p : Prog) : Prepared (Fin p.instrs.length → Bool) :=
+def Prog.forwardIndexedTable (p : Prog) (sums : Fin p.instrs.length → Summary) :
+    Prepared (Fin p.instrs.length → Bool) :=
   ⟨let ins := p.instrs.toArray
-   let sums := p.summaries
    let np := p.params.length
    fun k =>
      let i := ins[k.val]'(by simp [ins])
      decide (p.forward ≤ k.val) || i.mom || (decide (i.scale < np) && ((sums k).read k).positive)⟩
 
 @[macro_inline] def Prog.forwardIndexed (p : Prog) : Fin p.instrs.length → Bool :=
-  (Prog.forwardIndexedTable p).read
+  (p.forwardIndexedTable p.summaries).read
 
 @[csimp] theorem Prog.forwardOk_eq_indexed : Prog.forwardOk = Prog.forwardIndexed := by
   funext p k
@@ -547,13 +547,14 @@ def Prog.kinkFree (p : Prog) : Bool :=
 
 def Prog.kinkIndexed (p : Prog) : Bool :=
   let sums := p.summaries
-  p.gaussFwd && p.readout.vjpFree &&
+  (List.finRange _).all (p.forwardIndexedTable sums).read && p.readout.vjpFree &&
     ((List.finRange p.instrs.length).all (fun k => (sums k).gates.allows (min k.val p.forward)) &&
       (Expr.batch {} p.analyze Row.expr (fun _ a => a.gates.allows p.forward) p.rows).all id)
 
 @[csimp] theorem Prog.kinkFree_eq_indexed : Prog.kinkFree = Prog.kinkIndexed := by
   funext p
-  simp only [kinkFree, kinkIndexed, summaries_eq, Expr.joint_gates, Expr.batch_eq_map, List.all_map,
+  simp only [kinkFree, kinkIndexed, gaussFwd, forwardOk_eq_indexed, forwardIndexed, summaries_eq,
+    Expr.joint_gates, Expr.batch_eq_map, List.all_map,
     Function.comp_def, id_eq, reluAll, support_eq_capped, List.getElem_toArray]
   unfold analyze
   have h := fun b e => Expr.joint_gates p.laws.1 p.laws.2 p.params.length b e

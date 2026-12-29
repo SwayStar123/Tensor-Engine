@@ -4,27 +4,40 @@ import TensorEngine.Core.NetsorLimit
 open TensorEngine.Core.Netsor
 
 -- Build and replay the shared prefixes of 48 successive RMS scalings.
-private def stack {m : Type → Type} [Monad m] (e : Entries m) : m (List Row × List Nat) := do
+private def stack {m : Type → Type} [Monad m] (e : Entries m) : m (List Row × List Nat × Bool) := do
   let base := Expr.mul (.c 0) (.v 0)
-  let (_, rows, ids) ← (List.range 48).foldlM (fun (x, rows, ids) k => do
+  let (_, rows, ids, ok) ← (List.range 48).foldlM (fun (x, rows, ids, ok) k => do
     let j ← e.emit (.moment (x.mul x))
+    let pos ← e.positive (.mom j)
     let y := x.mul (.map (.rsqrt 1 (by decide)) (.mom j))
-    pure (y, Row.mk (toString k) false y :: rows, j :: ids)) (base, [], [])
+    pure (y, Row.mk (toString k) false y :: rows, j :: ids, ok && pos)) (base, [], [], true)
   -- A newly allocated copy must still resolve to the first occurrence.
   let first ← e.emit (.moment ((base.mul base).init (fun _ => false)))
-  pure (rows, first :: ids.reverse)
+  -- Pointwise inverse roots read successively longer row expressions, not moment leaves.
+  let (_, good) ← (List.range 96).foldlM (fun (x, good) _ => do
+    let sq := Expr.mul x x
+    let pos ← e.positive sq
+    let bad ← e.positive (.mul x (.lit 3))
+    pure (x.mul (.map (.rsqrt 1 (by decide)) sq), good && pos && !bad)) (base, ok)
+  pure (rows, first :: ids.reverse, good)
 
 #guard
   match (stack Entries.build).run Draft.start with
   | .error _ => false
-  | .ok ((rows, ids), d) =>
+  | .ok ((rows, ids, ok), d) =>
     let p : Prog := {instrs := d.ins.toList, rows}
     match (stack (Intern.replay p)).run d.token with
     | .error _ => false
-    | .ok ((rs, js), t) =>
-      ids == 0 :: List.range 48 && js == ids && d.ins.size == 48 &&
+    | .ok ((rs, js, good), t) =>
+      ok && good && ids == 0 :: List.range 48 && js == ids && d.ins.size == 48 &&
         Intern.equalRows t rs rows && !Intern.equalRows t rs rows.reverse &&
         !(Intern.contains t ⟨0,false,0,.mul (.mul (.c 0) (.v 0)) (.mul (.c 0) (.v 0)),false⟩)
+
+-- A failed reference check must not survive the append that brings it into scope.
+#guard
+  let (v, s) := Intern.positive Intern.empty (.mom 0)
+  let t := Intern.push s (.moment (.lit 1)) rfl
+  !v.val && (Intern.positive t (.mom 0)).1.val
 
 -- Shared descendants below distinct parents must not expand into a tree.
 #guard

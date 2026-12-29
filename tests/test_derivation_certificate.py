@@ -924,7 +924,8 @@ def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
         why = "no input-gauge invariance certificate for a map with a fixed positive floor"
         assert report.limit["forward"] == ((), None, "no op's init forward row is read through the master theorem")
         assert report.limit["backward"] == ((), None, why)
-        assert report.limit["gradient"] == ((), None, "no direct seed; " + why)
+        reason = "no op with a matrix or vector parameter has a certified direct-seed cotangent"
+        assert report.limit["gradient"] == ((), None, reason)
 
 
 @needs_core

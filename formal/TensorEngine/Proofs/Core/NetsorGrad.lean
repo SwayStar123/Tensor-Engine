@@ -21,9 +21,10 @@ theorem gradLift_row {c : Cert} (hl : p.chainGauge = true) (hc : compile c = .ok
     (hi : (limitOps c .gradient)[i]? = some true) :
     ∃ g q r, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧ p.HomGrad g.out r := by
   obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
-  simp only [Prog.marked, Prog.markedTable, hl, ite_true, Prog.gradMarkedTable, Prog.findRow_true] at hm
-  simp only [Prog.chainGauge, Bool.and_eq_true] at hl
-  obtain ⟨⟨hp, hh⟩, hro⟩ := hl
+  simp only [Prog.marked, Prog.markedTable, Prog.gradientTable, hl, ite_true,
+    Prog.gradMarkedTable, Prog.findRow_true] at hm
+  simp only [Prog.chainGauge, Prog.bwdGauge, Bool.and_eq_true] at hl
+  obtain ⟨hp, hh, hro⟩ := hl
   rcases hpar : g.param with _ | q
   · simp [hpar] at hm
   simp only [hpar, Bool.and_eq_true, members_eq, List.contains_iff_mem, List.mem_append] at hm
@@ -112,7 +113,7 @@ theorem gradLimitOps_sound {c : Cert} (hc : compile c = .ok p) {i : ℕ}
   · obtain ⟨g, q, r, hg, hq, hm, h⟩ := gradLift_row hl hc hi
     exact ⟨g, q, hg, hq, hm, h.cv hc μ hℓ (hne _) hκ hI⟩
   · obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
-    simp only [Prog.marked, Prog.markedTable, hl] at hm
+    simp [Prog.marked, Prog.markedTable, Prog.gradientTable, hl, Prog.seedTable_eq] at hm
     obtain ⟨q, r, hq, hqm, hf, hr⟩ := Prog.seedMarked_row hm
     exact ⟨g, q, hg, hq, hqm, Prog.seed_cv hU hK hf hr μ hℓ hne hκ hI⟩
 
@@ -126,19 +127,21 @@ theorem withLimit_grad {c : Cert} {j : ℕ} (h : (withLimit c).1.limit.grad.getD
     simp only [hc] at h
     by_cases hu : (p.unshared && p.atInit.kinkFree) = true
     · simp only [hu, ite_true, List.getD_eq_getElem?_getD, List.getElem?_zipWith] at h
-      rcases hl : (c.ops.map (p.marked .gradient))[j]? with _ | m
+      rw [← Prog.chainGauge] at h
+      rcases hl : (c.ops.map (p.atInit.gradientTable p.chainGauge).1.read)[j]? with _ | m
       · simp [hl] at h
       rcases hg : c.ops[j]? with _ | g
       · simp [hl, hg] at h
       simp only [hl, hg, Option.getD_some, Bool.and_eq_true] at h
       obtain ⟨rfl, ht⟩ := h
-      exact ⟨p, g, rfl, rfl, by simp [limitOps, hc, Prog.limitOps, hu, hl], ht⟩
+      exact ⟨p, g, rfl, rfl, by simp [limitOps, hc, Prog.limitOps, hu, Prog.marked, Prog.markedTable, hl], ht⟩
     · simp [hu] at h
 
 /-- A routed node reads the stated Gaussian premise. Its op has a matrix or
-    vector parameter (including zero-start vectors). The op-output cotangent
-    has the rules' gauge form at every LP point and a positive limit mean
-    square at init, under the declared loss and nonzero base constants. -/
+    vector parameter (including zero-start vectors). Its output cotangent has
+    positive limit mean square at init under the declared loss and nonzero base
+    constants. The rule-form identity is for the unknown-dependent part of the
+    gauge (axis constants trusted); it is not a bounded-gain lift. -/
 theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List Source}
     (hn : nd ∈ gradNodes (withLimit c).1) (hg : nd.grad = some ps) :
     ∃ j, ps = [{ premise := limitPremise, site := some (j, .gradient) }] ∧ c.stated.contains limitPremise = true ∧
@@ -164,7 +167,7 @@ theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List S
         exact ⟨q, r, hq, hqm, h.find⟩
       · obtain ⟨-, -, g', hg', hm⟩ := limitOps_marked hc hl
         obtain rfl : g = g' := Option.some.inj (hgj.symm.trans hg')
-        simp only [Prog.marked, Prog.markedTable, hgau] at hm
+        simp [Prog.marked, Prog.markedTable, Prog.gradientTable, hgau, Prog.seedTable_eq] at hm
         obtain ⟨q, r, hq, hqm, hf, -⟩ := Prog.seedMarked_row hm
         exact ⟨q, r, hq, hqm, hf⟩
     simp only [Prog.gradTie, tieCheck, Prog.tiedRows_eq, Bool.and_eq_true] at ht

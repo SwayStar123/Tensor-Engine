@@ -106,10 +106,12 @@ theorem stable (a : Array α) (v : α) (e : Expr) (h : need e ≤ a.size) :
 structure Memo (a : Array α) where
   keep : Tree (Expr × (β × Nat)) := .empty
   valid : keep.All (fun p => p.2 = run A a p.1 ∧ p.2.2 ≤ a.size)
+  comparisons : Names := .empty
   localNodes : Tree (Σ x, Answer (run A a) x) := .empty
 
 def Memo.next {A : Algebra α β} {a : Array α} (m : Memo A a) (v : α) : Memo A (a.push v) where
   keep := m.keep
+  comparisons := m.comparisons
   valid := m.valid.mono fun p h => by
     have hc := h.1.trans (run_eq A a p.1)
     have hn : need p.1 ≤ a.size := by simpa only [hc] using h.2

@@ -1,5 +1,5 @@
 /- Interned first-match instruction index for construction and replay. -/
-import TensorEngine.Core.Netsor
+import TensorEngine.Core.NetsorStages
 
 namespace TensorEngine.Core.Netsor
 
@@ -24,6 +24,37 @@ def Expr.nonneg (ins : List Instr) : Expr → Bool :=
 namespace Intern
 
 open Dag
+
+/-- Compute square syntax and nonnegativity in one pass. Only the latter
+    can use the flags of earlier moment instructions. -/
+def signStep (a : Array Bool) (e : Expr) (x y : Bool × Bool) (same : Bool) :=
+  (Expr.sqRule e x.1 y.1 same, Expr.nonnegRule (a[·]?.getD false) e x.2 y.2 same)
+
+def signs : Stages.Algebra Bool (Bool × Bool) where
+  z := (false,false)
+  step a := sqStep (signStep a)
+  emit i v := decide (i = Instr.moment i.input) && v.1
+  stable := by
+    intro a v e h l r
+    cases e <;> try rfl
+    rename_i j
+    have hj : j < a.size := h
+    simp [sqStep, signStep, Expr.nonnegRule, Array.getElem?_push, hj, Nat.ne_of_lt hj]
+
+theorem signs_eq (a : Array Bool) (e : Expr) :
+    (Stages.run signs a e).1 =
+      (e.sqLike, Expr.checkFold false (Expr.nonnegRule (a[·]?.getD false)) e) := by
+  simp only [Stages.run_eq, signs, Expr.sqLike, Expr.checkFold]
+  induction e <;> simp only [Expr.fold, *, sqStep, signStep]
+
+def inspect {β : Type} [Subsingleton β] {a : Array Bool} (e : Expr) (m : Stages.Memo signs a)
+    (k : Stages.Next signs a e β) : β :=
+  Dag.visit (signs.z, 0) (Stages.combine signs a) Stages.cached (fun x y l r s save =>
+    compareNodes x y s.comparisons fun d t =>
+      let b := @decide (x = y) d
+      save ⟨((b,b), Stages.needStep (.mul x y) l.2 r.2), by
+        by_cases h : x = y <;> simp [Stages.combine, signs, sqStep, signStep, Expr.sqRule, Expr.nonnegRule, h, b]⟩
+        {s with comparisons := t}) e m k
 
 abbrev Stamp := Nat × Bool × Nat × Bool × Nat
 
@@ -57,8 +88,8 @@ structure Store (xs : List Instr) where
   slots : Map
   valid : ∀ t : Names, names.dict.Ext t.dict → ∀ i n, Link t.dict (some i.input) n →
     slots.lookup (stamp i n) = first xs i
-  squares : Cache (Expr.fold false (sqStep Expr.sqRule))
   flags : Array Bool
+  memo : Stages.Memo signs flags
   recorded : flags.toList = xs.map flag
 
 variable {xs : List Instr}
@@ -81,8 +112,8 @@ theorem stamp_eq {i a : Instr} {n k : Nat} {t : Names}
     rw [hi.unique ha]
 
 def Store.add (s : Store xs) (i : Instr) (h : first xs i = none) (n : Nat)
-    (hi : Link s.names.dict (some i.input) n) (v : Answer (Expr.fold false (sqStep Expr.sqRule)) i.input)
-    (m : Cache (Expr.fold false (sqStep Expr.sqRule))) : Store (xs ++ [i]) where
+    (hi : Link s.names.dict (some i.input) n) (v : Answer (Stages.run signs s.flags) i.input)
+    (m : Stages.Memo signs s.flags) : Store (xs ++ [i]) where
   names := s.names
   slots := Map.put s.slots (stamp i n) s.flags.size
   valid t ht a k ha := by
@@ -93,9 +124,11 @@ def Store.add (s : Store xs) (i : Instr) (h : first xs i = none) (n : Nat)
       unfold first at *
       simp [h]
     · simp [first, eq]
-  squares := m
-  flags := s.flags.push (decide (i = Instr.moment i.input) && v.val)
-  recorded := by simp [s.recorded, v.property, flag, Expr.sqLike, Expr.checkFold]
+  flags := s.flags.push (signs.emit i v.val.1)
+  memo := m.next (signs.emit i v.val.1)
+  recorded := by
+    rw [Array.toList_push, s.recorded, v.property, signs_eq]
+    simp [signs, flag]
 
 /-- All valid layouts for the same instruction list are interchangeable.
     This keeps pointer hints private even across monadic binds. -/
@@ -104,7 +137,8 @@ abbrev Token (xs : List Instr) := Quot (fun _ _ : Store xs => True)
 instance : Subsingleton (Token xs) where
   allEq a b := Quot.inductionOn a fun _ => Quot.inductionOn b fun _ => Quot.sound (show True from trivial)
 
-def empty : Token [] := Quot.mk _ ⟨.empty, .empty, by simp [Map.lookup, Tree.get, first], {}, #[], rfl⟩
+def empty : Token [] :=
+  Quot.mk _ ⟨.empty, .empty, by simp [Map.lookup, Tree.get, first], #[], {keep := .empty, valid := .empty}, rfl⟩
 
 abbrev Found (xs : List Instr) (i : Instr) := {n // n = first xs i}
 
@@ -120,23 +154,27 @@ def query (s : Token xs) (i : Instr) : Found xs i × Token xs :=
 def push (s : Token xs) (i : Instr) (h : first xs i = none) : Token (xs ++ [i]) :=
   Quot.liftOn s (fun a =>
     name i.input a.names fun t ht n hi =>
-      Dag.visit false (sqStep Expr.sqRule) memo (checkMul false Expr.sqRule) i.input a.squares fun v m =>
+      inspect i.input a.memo fun v m =>
         Quot.mk _ ((a.extend t ht).add i h n hi v m))
     (fun _ _ _ => Subsingleton.elim _ _)
 
-def positive (s : Token xs) : Expr → Bool :=
-  Quot.liftOn s (fun a => Expr.checkFold false (Expr.nonnegRule fun j => a.flags[j]?.getD false)) (by
-    intro a b _
-    have ht : a.flags = b.flags := Array.toList_inj.mp (a.recorded.trans b.recorded.symm)
-    rw [ht])
+abbrev Positive (xs : List Instr) (e : Expr) := Answer (Expr.nonneg xs) e
 
-theorem positive_eq (s : Token xs) : positive s = Expr.nonneg xs := by
-  refine Quot.inductionOn s fun a => ?_
-  have h : a.flags = (xs.map flag).toArray := by simp [← a.recorded]
-  change Expr.checkFold false (Expr.nonnegRule fun j => a.flags[j]?.getD false) = _
-  rw [h]
+instance (e : Expr) : Subsingleton (Positive xs e) :=
+  ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
+
+theorem positive_eq (s : Store xs) (e : Expr) :
+    (Stages.run signs s.flags e).1.2 = e.nonneg xs := by
+  have h : s.flags = (xs.map flag).toArray := by simp [← s.recorded]
+  rw [signs_eq, h]
   simp only [List.getElem?_toArray, List.getElem?_map, Expr.nonneg]
   rfl
+
+def positive (s : Token xs) (e : Expr) : Positive xs e × Token xs :=
+  Quot.liftOn s (fun a =>
+    inspect e a.memo fun v m =>
+      (⟨v.val.1.2, by rw [v.property, positive_eq]⟩, Quot.mk _ {a with memo := m}))
+    (fun _ _ _ => Subsingleton.elim _ _)
 
 def classify (s : Token xs) (e : Expr) : Token xs :=
   Quot.liftOn s (fun a =>
