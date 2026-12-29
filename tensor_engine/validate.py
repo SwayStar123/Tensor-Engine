@@ -240,6 +240,7 @@ class Deviation:
     cap: float | None = None
     derived: bool = False       # its offset computed from the derivation: a prediction, else a known miss
     premises: tuple[Stated, ...] = ()   # a derived offset's premises: a run not stating one refuses it (`expect`)
+    requires_engine: float | None = None  # only valid from this two-sided exponent, checked before shifting the band
 
     def __post_init__(self) -> None:
         if self.side not in (UPPER, LOWER):
@@ -520,8 +521,9 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
     `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation; a damped one of a parameter
     measured without eps does not apply), as does one on a derived bound's side (the derivation already allows it)
     unless `Deviation.derived` (a two-sided prediction refining it), and a derived offset whose premises the run does
-    not state. An open side of a parameter's gradient row opens its damped row's too: eps is sized on that gradient
-    (`solve.eps_readings`; an offset or cap scales with the damped quantity's degree, so a case states those itself)."""
+    not state or whose required two-sided exponent it does not derive. An open side of a parameter's gradient row
+    opens its damped row's too: eps is sized on that gradient (`solve.eps_readings`; an offset or cap scales with the
+    damped quantity's degree, so a case states those itself)."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
         if dev.axis not in (None, axis):
@@ -535,6 +537,10 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
             continue
         if check.bound is not None and check.bound.side == dev.side and not dev.derived:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
+        if dev.requires_engine is not None and (not dev.derived or not isinstance(check, Check)
+                                                or check.bound is not None or check.engine != dev.requires_engine):
+            raise ValueError(f"deviation {dev.quantity} {dev.name} requires a derived offset from a two-sided "
+                             f"engine exponent of {dev.requires_engine} along {axis}")
         if missing := [p.name for p in dev.premises if p not in check.stated]:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: its offset is derived under {missing}, which "
                              "this run does not state")

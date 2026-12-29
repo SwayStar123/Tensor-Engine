@@ -410,13 +410,38 @@ class Pool(Primitive):
                   "the batch x P_eff = T / r blocks is noise, P_eff^-1/2 above the coherent reading "
                   "(`rules.param_activation`); the logits' maps approach it from below (measured +0.3 to +0.4, the "
                   "bias +0.6 to +0.7)")
+
+        def predictions():
+            from .. import core
+            from ..counts import position_counts
+            from ..errors import UnsupportedMeasurementError
+            from ..param_geometry import param_geometry
+
+            loss, = graph.loss_inputs
+            count = position_counts(graph)[loss.name]
+            if count is None or count.source is not None:
+                why = "pool conformance needs the derived count of loss positions"
+                raise UnsupportedMeasurementError(why if core.available() else f"{why}: {core.UNAVAILABLE.name}")
+            heads = [name for name, geometry in param_geometry(graph).items() if geometry.class_readout]
+            if len(heads) != 1:
+                raise UnsupportedMeasurementError("pool target noise needs a unique class readout")
+            head, = heads
+            # Conditional on pooled x, independent labels give Var(mean(x * target)) ∝ sum(x²) / K², even with
+            # overlap. x is Θ(r^-1/2), so x * (softmax - uniform) is only O(r^-1) for the fixed-scale readout.
+            # r grows inversely to K. The readout's per-use gradient must have the pooled input's scale.
+            gain = rules.init_gain(count.scale)
+            noise = gain - count.scale
+            readout = Deviation("param", head, "lower",
+                                "the linear readout of centred uniform pools against independent uniform CE labels: "
+                                "the target noise in its initial gradient averages as K^-1/2 over K = B T / r blocks",
+                                axis="compression", offset=float(noise.get("compression")), derived=True,
+                                requires_engine=float(gain.get("compression")))
+            return tuple(Deviation("param", name, "lower", pooled, axis="compression", offset=offset, derived=True)
+                         for name, offset in offsets.items()) + (readout,)
+
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("ratios", (1, 4, 16)), ("seq", 32), ("batch", 8),
-                                       ("seeds", 14)),
-                               derived=lambda: tuple(
-                                   Deviation("param", name, "lower", pooled, axis="compression", offset=offset,
-                                             derived=True)
-                                   for name, offset in offsets.items()))
+                                       ("seeds", 14)), derived=predictions)
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
