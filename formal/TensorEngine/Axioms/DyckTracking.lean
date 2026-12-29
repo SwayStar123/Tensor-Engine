@@ -33,6 +33,7 @@ namespace TensorEngine
 #print axioms dyck_reuse_borel_witness_identity_holds
 #print axioms dyck_reuse_relative_identity_holds
 #print axioms dyck_frozen_tracking_identity_holds
+#print axioms dyck_frozen_threshold_identity_holds
 #print axioms DyckTracking.Rare.sharp
 #print axioms DyckTracking.polynomial_eval_energy
 #print axioms DyckTracking.reuse_polynomial_floor
@@ -50,8 +51,19 @@ namespace TensorEngine
 #print axioms DyckTracking.PathJet.labelled_variation
 #print axioms DyckTracking.PathJet.price_path_floor
 #print axioms DyckTracking.Empirical.ranked_support
+#print axioms DyckTracking.Empirical.Basis.active
 #print axioms DyckTracking.Empirical.Basis.local_floor
 #print axioms DyckTracking.Empirical.fitted_tail
 #print axioms DyckTracking.Empirical.frozen_tracking
+#print axioms DyckTracking.Empirical.threshold_test
+#print axioms DyckTracking.Empirical.frozen_witness
+#print axioms DyckTracking.Empirical.relative_witness
+#print axioms DyckTracking.Empirical.diagnostic_success
+#print axioms DyckTracking.Empirical.diagnostic_failure
+#print axioms DyckTracking.Empirical.threshold_exponential
+#print axioms DyckTracking.Empirical.threshold_variance
+#print axioms DyckTracking.Empirical.threshold_population
+#print axioms DyckTracking.Empirical.threshold_tracking
+#print axioms DyckTracking.Empirical.threshold_cube_factor
 
 end TensorEngine

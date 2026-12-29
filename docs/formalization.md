@@ -1306,17 +1306,25 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       a return this is the pair tree sum plus output-class floor. No alignment of factors is needed.
       `relative_witness` gives a strictly negative response change on a threshold reading a discarded
       copy, for a dilation of the completed Gaussian at any profile in the unit region.
-      `dyck_frozen_tracking`: for moment-free Borel reuse with arbitrary zero pivots, on the
-      finite-width resampling law, the probability of passing `Empirical.Checks` and missing the
-      fully fitted frozen recursion by η times the class floor is O(min-width⁻ˢ) at every order.
-      Checks are retained Gram invertibility, bounds on live regressions and scales, maximum leverage
-      and a finite empirical moment. `ranked_support` and `checks_ae` recover the exact discarded
-      input and output relations almost surely; `fitted_tail` allows a fitted test on the whole cube.
-      `frozen_witness` has positive probability of passing the checks with a nonzero threshold
-      fluctuation at every equal width. This is a stopped bound, not tracking of the moving population
-      centre. Still needed: identify the empirical score pairing on the retained basis with the
-      fitted shift and its frozen expectation with the perturbed Gaussian response, then close the
+      `dyck_frozen_tracking` (moment-free Borel reuse, arbitrary zero pivots) bounds the **joint**
+      resampling probability of passing `Empirical.Checks` and missing the fully frozen recursion by
+      at least η times the class floor. It is O(min-width⁻ˢ) at every order, not a conditional
+      guarantee or a general bound on check failure. Checks cover retained Gram invertibility,
+      live regressions and scales, maximum leverage and a finite empirical moment. `ranked_support`
+      requires leverages ≤ 1/2 and positive fitted scale at live steps; `checks_ae` recovers the
+      discarded relations almost surely. `fitted_tail` allows a fitted test on the whole cube.
+      Still needed: identify the empirical score pairing on the retained basis with the fitted
+      shift and its frozen expectation with the perturbed Gaussian response, then close the
       high-probability induction on diagnostics and shift errors.
+      `dyck_frozen_threshold` (two sampled steps of `repeatUsage`, true-class width n): the
+      discarded copy gives a threshold average with frozen and population means 1/2. For every
+      profile in the unit region, the **unconditional** two-sided tail at η is ≤ 2 exp(−nη²)
+      and the mean-square error is ≤ 1/(2n). These direct projected estimates avoid the generic
+      cube constant: `dim 7 = 105` already contributes a factor **2⁴²⁰** at s = 1.
+      For each order r set μᵣ = E(1 + 2|Z|)ʳ for standard Gaussian Z. With Hᵣ = max(3ʳ, 2μᵣ)
+      the checks pass with probability ≥ 1/2 and fail with probability Oᵣ(1/n).
+      The separate `frozen_witness` with cutoff 3ʳ proves only positive probability of a checked
+      nonzero fluctuation at each width, not a uniform lower bound.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.

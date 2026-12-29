@@ -5,11 +5,9 @@ from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
-    "TensorEngine.Proofs.DyckTracking.EmpTail",
+    "TensorEngine.Proofs.DyckTracking.EmpThreshold",
     "TensorEngine.Proofs.DyckTracking.LocalWitness",
     "TensorEngine.Proofs.DyckTracking.Matrices",
-    "TensorEngine.Proofs.DyckTracking.PathWitness",
-    "TensorEngine.Proofs.DyckTracking.RelativeRegion",
     "TensorEngine.Proofs.DyckTracking.ReuseFloor",
     "TensorEngine.Proofs.DyckTracking.ReuseSharp",
     "TensorEngine.Proofs.DyckTracking.ReuseWitness",
@@ -40,9 +38,20 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "DyckTracking.PathJet.labelled_variation",
     "DyckTracking.PathJet.price_path_floor",
     "DyckTracking.Empirical.ranked_support",
+    "DyckTracking.Empirical.Basis.active",
     "DyckTracking.Empirical.Basis.local_floor",
     "DyckTracking.Empirical.fitted_tail",
     "DyckTracking.Empirical.frozen_tracking",
+    "DyckTracking.Empirical.threshold_test",
+    "DyckTracking.Empirical.frozen_witness",
+    "DyckTracking.Empirical.relative_witness",
+    "DyckTracking.Empirical.diagnostic_success",
+    "DyckTracking.Empirical.diagnostic_failure",
+    "DyckTracking.Empirical.threshold_exponential",
+    "DyckTracking.Empirical.threshold_variance",
+    "DyckTracking.Empirical.threshold_population",
+    "DyckTracking.Empirical.threshold_tracking",
+    "DyckTracking.Empirical.threshold_cube_factor",
 )
 
 DYCK_PROJECTED_EXPONENTIAL = Claim(
@@ -341,8 +350,8 @@ DYCK_REUSE_RELATIVE = Claim(
 
 DYCK_FROZEN_TRACKING = Claim(
     name="dyck_frozen_tracking",
-    used_by="No rule reads it: stopped resampling estimate, not concentration about the population law",
-    statement="On prefixes passing empirical checks, row averages track the fitted frozen law at every tail order.",
+    used_by="No rule reads it: neither a conditional guarantee nor a general guarantee of passing the checks",
+    statement="The joint probability of passing checks and exceeding the frozen-law tolerance decays to every order.",
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K k : ℕ}
@@ -355,6 +364,26 @@ DYCK_FROZEN_TRACKING = Claim(
       seedLaw i k {e | let y : Sample hd_usage K R k := ⟨i,e⟩
         Empirical.Checks r l B H y ∧ η * floorScale i a ≤ |emp y a f - Empirical.frozen y f|} ≤
         ENNReal.ofReal (D / (least i : ℝ)^s)
+""",
+)
+
+DYCK_FROZEN_THRESHOLD = Claim(
+    name="dyck_frozen_threshold",
+    used_by="No rule reads it: a discarded copy with an unconditional population estimate in the unit region",
+    statement="Checks pass with probability at least 1/2, and the copied threshold average has exponential tails.",
+    terms=(),
+    lean_identity="""
+∀ (hd_dyck_profile : Region PathJet.repeatUsage 7 1) (r : ℕ),
+  1 / 2 ≤ (seedLaw hd_dyck_profile 2).real {e |
+    Empirical.Checks r 1 1 (Empirical.checkCap r) (⟨hd_dyck_profile,e⟩ : Sample PathJet.repeatUsage 7 1 2)} ∧
+  pop hd_dyck_profile Empirical.threshold = 1 / 2 ∧
+  ∀ (η : ℝ) (hd_positive_tolerance : 0 < η),
+    seedLaw hd_dyck_profile 2 {e | η ≤
+      |emp (⟨hd_dyck_profile,e⟩ : Sample PathJet.repeatUsage 7 1 2) true Empirical.threshold -
+        pop hd_dyck_profile Empirical.threshold|} ≤
+      ENNReal.ofReal (2 * Real.exp (-(width hd_dyck_profile true * η^2))) ∧
+    (∫ e, (emp (⟨hd_dyck_profile,e⟩ : Sample PathJet.repeatUsage 7 1 2) true Empirical.threshold -
+      pop hd_dyck_profile Empirical.threshold)^2 ∂seedLaw hd_dyck_profile 2) ≤ 1 / (2 * width hd_dyck_profile true)
 """,
 )
 
@@ -681,6 +710,6 @@ CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CU
           DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_CONT_MAP_WITNESS, DYCK_LOCAL_JET_WITNESS,
           DYCK_REUSE_WITNESS, DYCK_REUSE_ZERO, DYCK_REUSE_ZERO_WITNESS,
           DYCK_PATH_JETS, DYCK_PATH_JETS_WITNESS, DYCK_REUSE_BOREL, DYCK_REUSE_BOREL_WITNESS,
-          DYCK_REUSE_RELATIVE, DYCK_FROZEN_TRACKING)
+          DYCK_REUSE_RELATIVE, DYCK_FROZEN_TRACKING, DYCK_FROZEN_THRESHOLD)
 
 __all__ = claim_exports(globals())
