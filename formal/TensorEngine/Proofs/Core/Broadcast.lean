@@ -2,6 +2,7 @@
    A missing training-only mean at init is not an upper bound: the maximum must agree at *every*
    relative mean at most one. -/
 import TensorEngine.Proofs.Core.Replay
+import TensorEngine.Proofs.Core.Undecided
 
 namespace TensorEngine.Rules
 
@@ -174,6 +175,16 @@ theorem broadcastValue_mono (x y : Exp) {m n : Option Exp} (h : ∀ a ∈ m, ∃
     rw [hd, broadcastValue, broadcastValue, Exp.get_max, Exp.get_max, Exp.get_add, Exp.get_add]
     exact max_le_max (add_le_add_right ((Exp.le_true_iff _ _).mp had k) _) le_rfl
 
+private theorem broadcastValue_eq {x : Exp} (hc : x.Canon) {m : Option Exp} (hle : ∀ e ∈ m, e.le Exp.one = true) :
+    broadcastValue x x m = x := by
+  have upper := broadcastValue_mono x x (m := m) (n := some Exp.one) fun a ha => ⟨_, rfl, hle a ha⟩
+  cases m
+  · rfl
+  · refine Exp.eq_of_canon (Exp.canon_build _ _) hc fun k => le_antisymm ?_ ?_
+    · simpa [broadcastValue] using (Exp.le_true_iff _ _).mp upper k
+    · rw [broadcastValue, Exp.get_max]
+      exact le_max_right _ _
+
 /-- Even if the bound reading was absent at init, replacing the mean table by any that resolves the
     use to none or at most 1 leaves exactly the independent term. -/
 theorem meanFree_every {env : Env} {t b : Expr} (h : meanFree env t b = true)
@@ -185,17 +196,10 @@ theorem meanFree_every {env : Env} {t b : Expr} (h : meanFree env t b = true)
   obtain ⟨⟨x, hc, hxs⟩, -⟩ := meanFree_terms h
   have hb : eval env b = pure [x] := (hxs env.ctx.assumptions.broadcastMeans).2
   rw [broadcast_eval (hxs ms).1 (hxs ms).2 (mean_ok (env := env.withMeans ms) hm), hb]
-  constructor
-  · have upper := broadcastValue_mono x x (m := m) (n := some Exp.one) fun a ha => ⟨_, rfl, hle a ha⟩
-    suffices broadcastValue x x m = x by rw [this]
-    cases m
-    · rfl
-    · refine Exp.eq_of_canon (Exp.canon_build _ _) hc fun k => le_antisymm ?_ ?_
-      · simpa [broadcastValue] using (Exp.le_true_iff _ _).mp upper k
-      · rw [broadcastValue, Exp.get_max]
-        exact le_max_right _ _
-  · simp only [eval, (hxs ms).2, pure_bind]
-    rfl
+  rw [broadcastValue_eq hc hle]
+  refine ⟨rfl, ?_⟩
+  simp only [eval, (hxs ms).2, pure_bind]
+  rfl
 
 /-- The full `rulelang.broadcast_pick` choice, including the absence test at init. -/
 theorem meanFree_pick {env : Env} {t b : Expr} (h : meanFree env t b = true)
@@ -234,6 +238,64 @@ theorem agreeingReads_sound {env : Env} {own : Own} {takesA : Bool} {c : Cond} {
       exact ⟨rfl, rfl, ha, t, y, rfl, hm, ite_eq_left hg⟩
     · exact absurd rfl h
   · contradiction
+
+private theorem operand_subst {env : Env} (hf : env.Fixed) {e : Expr} (he : e.meanOperand = true)
+    {x : Exp} (h : eval env e = pure [x]) (axis : String) (z : Nat → Rat) (ms : List (String × Option Exp × Bool)) :
+    eval ((env.subst axis z).withMeans ms) e = pure [x.subst axis z] := by
+  have hs := stableEval ms e (env.subst axis z) he
+  rw [hs.1]
+  apply lifted_ok hs.2
+  have hg := eval_subst (axis := axis) (x := z) env hf e (by
+    simp only [Expr.meanOperand, Bool.and_eq_true] at he
+    exact he.1) {}
+  rw [h] at hg
+  rw [StateT.run'_eq, show (eval (env.subst axis z) e).run {} = _ from hg]
+  rfl
+
+/-- Where the agreeing-choice charge changes, even after substituting any point for the unknowns,
+    replacing the mean table cannot change the choice's value. Fixed readings are as in `eval_subst`. -/
+theorem agreeingReads_subst {env : Env} {own : Own} {takesA : Bool} {c : Cond} {a b : Expr}
+    (h : agreeingReads env own takesA c a b ≠ (if takesA then b else a).decided env own)
+    (hag : branchesAgree env a b = true) (hf : env.Fixed) (axis : String) (z : Nat → Rat)
+    (ms : List (String × Option Exp × Bool)) {m : Option Exp}
+    (hm : (broadcastMeanOf env.op (env.withMeans ms).ctx.assumptions).run' {} = .ok m)
+    (hle : ∀ e ∈ m, e.le Exp.one = true) :
+    eval ((env.subst axis z).withMeans ms) (.ite c a b) = eval (env.subst axis z) a := by
+  obtain ⟨_, rfl, ha, t, y, rfl, hg, _⟩ := agreeingReads_sound h
+  obtain ⟨⟨x, _, hxs⟩, n, hn, hle'⟩ := meanFree_terms hg
+  have ht : eval env t = pure [x] := (hxs env.ctx.assumptions.broadcastMeans).1
+  have hy : eval env y = pure [x] := (hxs env.ctx.assumptions.broadcastMeans).2
+  have hx : eval env (.maxOf (.cat (.sum t (.var .broadcastMean)) y)) = pure [x] :=
+    (meanFree_every hg env.ctx.assumptions.broadcastMeans hn hle').1.trans hy
+  have hax : eval env a = pure [x] := by
+    apply lifted_ok (stableEval ms a env ha).2
+    rw [← branchesAgree_eval hag false]
+    simp only [Bool.false_eq_true, ↓reduceIte, hx]
+    rfl
+  simp only [meanFree, Bool.and_eq_true] at hg
+  have hm' := mean_ok (env := (env.subst axis z).withMeans ms) hm
+  have hmax := broadcast_eval (operand_subst hf hg.1.1 ht axis z ms) (operand_subst hf hg.1.2 hy axis z ms) hm'
+  rw [broadcastValue_eq (Exp.canon_subst _ _ _) hle] at hmax
+  have ha' := operand_subst hf ha hax axis z ms
+  have ha0 : eval (env.subst axis z) a = pure [x.subst axis z] :=
+    operand_subst hf ha hax axis z env.ctx.assumptions.broadcastMeans
+  rw [eval, holds, eval, Env.var, hm']
+  simp only [pure_bind, ha', ha0, hmax, ite_self]
+
+-- At absence the two branches agree even for growing copies or a symbolic max. At a present mean a
+-- partial test may agree but fail at absence. None may suppress the read.
+#guard
+  let env : Env := {
+    op := { kind := "", outputSize := [("width", 2)] }, xs := [[("width", 1)]], p := none,
+    g := some [("$0", 1)], ctx := { assumptions := { broadcastMeans := [("", none, false)] } } }
+  let g := Expr.var .grad
+  let mean := Expr.var .broadcastMean
+  let kept (env : Env) (c : Cond) (t a : Expr) :=
+    let b := Expr.maxOf (.cat (.sum t mean) a)
+    branchesAgree env a b && agreeingReads env {} true c a b == b.decided env {}
+  kept env (.absent mean) (.maxOf (.cat g .unit)) g &&
+    kept env (.absent mean) (.var .outputSize) (.input 0) &&
+    kept (env.withMeans [("", some Exp.one, false)]) (.le mean .unit) .unit .unit
 
 /-- A training-only mean is absent at init. With a width⁻¹ mean the coherent term is width, but the
     independent term still wins at width². -/

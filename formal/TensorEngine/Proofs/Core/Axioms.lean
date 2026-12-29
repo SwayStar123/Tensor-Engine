@@ -58,7 +58,6 @@ import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Transport
-import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
 
@@ -905,6 +904,7 @@ namespace TensorEngine.Rules
 #print axioms meanFree_pick
 #print axioms meanFree_eval
 #print axioms agreeingReads_sound
+#print axioms agreeingReads_subst
 #print axioms meanFree_witness
 #print axioms averagedPremised_entry
 

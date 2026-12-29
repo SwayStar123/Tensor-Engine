@@ -208,9 +208,9 @@ gradient scales, not its onset steps). A certified coefficient's
 premises are its claims' rests (`Generated/Rests.lean`), each stated. Not certified: the 1 - beta clocks (the SDE
 schedules are outside the solves' LPs).
 
-A broadcast sum's mean is no decided read where both unshifted operands are pure, contain no mean read,
-give the same canonical singleton, and the relative mean is absent or at most 1 (`meanFree`). This includes
-the untaken maximum at init when a training-only mean is absent; the operands' reads and claims stay.
+A broadcast sum's mean is no decided read where both unshifted operands are pure, mean-independent
+substitution-fragment expressions giving the same canonical singleton and the mean is absent or at most 1
+(`meanFree`). Under the absence test, the untaken maximum at init keeps both operands' reads and claims.
 
 ## Proved (`Proofs/Core`)
 
@@ -270,8 +270,8 @@ and two nontrivial class partitions never compose, so a class never outgrows the
 but one flip alone: `Slices.uncorrelated`; `Primitive.sums_operands` or `adds_param` declare it) has exact scale its
 largest term (`Cert.exactOf`; an added zero-init parameter, decided by `GOp.passes` from its kind's forward rule and `law=zero`, leaves its input's; an average decided from both sides, its values' operand's): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
 choice of the inputs' forms (`choices`). A sum whose addends may cancel (x - x) has none. A decided choice between branches that evaluate to the same terms, with no
-effects, is no read; the untaken branch's claims and reads other than mean-free shifts stay (`branchesAgree_eval`: transformer's attend, a count
-the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
+effects, is no read; the untaken branch's claims and reads other than mean-free shifts stay
+(`branchesAgree_eval`: transformer's attend, a count the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
 `random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
@@ -294,8 +294,9 @@ of `parameterize`, the lr, eps and weight decay are checked ("Step coefficients"
 re-derivation, with settled variables and credited claims (`coefVerdict_sound`, `Derived.uncredited_sound`), and the
 gradients are the least meeting the rows that rebuilt (`sweep_least` over `MaxPlus.solve_holds` / `solve_least`). The
 mean-free rewrite preserves the evaluation at every relative mean at most 1 or absent (`meanFree_every`,
-`meanFree_pick` for the whole choice).
-`agreeingReads_sound` limits the change to the untaken branch's reads to that shift.
+`meanFree_pick` for the whole choice). The only change to an agreeing branch's reads is that shift
+(`agreeingReads_sound`); the choice then agrees even after substitution at fixed readings
+(`agreeingReads_subst`, under `Env.Fixed` as in `eval_subst`).
 Not proved: that a `none` from `MaxPlus.solve` means no solution or that `Derived.vars` lists every variable read.
 The multipliers, init and 1 - beta clocks are not checked.
 
