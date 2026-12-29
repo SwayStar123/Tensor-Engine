@@ -235,6 +235,8 @@ RMS/mean bounds on the predicted second moment of DY and on B², plus a small-ba
 These marginal bounds are not checked for training. A uniform transpose band alone cannot supply the upper:
 with comparable fans and an independent Gaussian or SiLU-of-Gaussian gate the probability of a fixed upper
 constant working for **all** signals tends to zero (`MulBackward.no_uniform_upper`, `gate_tails`).
+Even exact entry second moments allow arbitrarily large mixed moments when the signal can concentrate
+on rare large gates (`no_marginal_upper`); neither counterexample asserts this for a particular loss.
 
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)
 - [x] aligned update action: (a xᵀ) x = a ‖x‖² (deterministic)

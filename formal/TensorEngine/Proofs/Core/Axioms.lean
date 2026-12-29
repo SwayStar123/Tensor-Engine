@@ -72,6 +72,7 @@ namespace TensorEngine.Core
 #print axioms MulBackward.adaptive_mixed_witness
 #print axioms MulBackward.UniformUpper.column
 #print axioms MulBackward.no_uniform_upper
+#print axioms MulBackward.no_marginal_upper
 #print axioms MulBackward.gate_tails
 
 #print axioms Projection.place_sound
