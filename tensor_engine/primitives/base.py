@@ -198,9 +198,12 @@ def _logit_step(rule, op):
     if d := term_for(rule, op):
         if (r := rows.row(op, d)) and (i := r.direct) is not None:
             return op.inputs[i], None
-        match d.out:
-            case term.Co(fn="mul", args=(term.Input(index=i), term.Draw())):
-                return None, op.inputs[i]
+        # Multiplicative noise has no score source. Only the raw provenance walk (not an exact copy)
+        # can follow the sole signal factor, regardless of the ordering of the draws.
+        if isinstance(d.out, term.Co) and d.out.fn == "mul":
+            signal = [x for x in d.out.args if not isinstance(x, term.Draw)]
+            if len(signal) == 1 and isinstance(signal[0], term.Input) and signal[0].labels == d.out.labels:
+                return None, op.inputs[signal[0].index]
     kept = rule.value_preserving_inputs(op)
     return None, op.inputs[kept[0]] if kept else None
 

@@ -10208,16 +10208,25 @@ def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str]
     pending = {}
     for op in reversed(graph.ops):
         name = op.output.name
-        downstream = pending.pop(name, frozenset())
+        downstream = pending.pop(name, set())
         if name in names:
             eps[name] = sorted(downstream, key=floors.__getitem__)
         if name in floors:
-            downstream = downstream | {name}
+            downstream.add(name)
         if downstream:
-            for t in op.inputs:
-                if t.name in reached:
-                    other = pending.get(t.name)
-                    pending[t.name] = downstream if other is None or other is downstream else other | downstream
+            # Transfer ownership up a chain; copy only at forks. Accumulate sibling floors in place.
+            parents = list(dict.fromkeys(t.name for t in op.inputs if t.name in reached))
+            for parent in parents:
+                other = pending.get(parent)
+                if parent != parents[-1]:
+                    pending.setdefault(parent, set()).update(downstream)
+                elif other is None:
+                    pending[parent] = downstream
+                else:
+                    if len(other) < len(downstream):
+                        other, downstream = downstream, other
+                    other.update(downstream)
+                    pending[parent] = other
     return {name: (f"; the floored divisors of {', '.join(ops)} downstream read their eps crossovers "
                    f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
                    "ends earlier") if ops else "" for name, ops in eps.items()}
