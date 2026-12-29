@@ -2015,7 +2015,7 @@ def test_a_write_without_a_fresh_copy_keeps_the_attention_average_upper_only():
     lines[i] = " ".join((stream, start, end, ";".join(draws), block))
     report, = certificate.check([certificate.rebound(e, lines)])
     grad = report.steps["grad", "W_q"]
-    barrier = "divisor rests on attained divisors at attn"
+    barrier = "divisor rests on attained divisors at attn, not stated"
     assert barrier in grad and barrier not in _deep_report().steps["grad", "W_q"], grad
 
 

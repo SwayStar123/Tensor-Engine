@@ -17,7 +17,8 @@
    `Cert.ledTied` / `ledFault`. Growing counts need fixed ids (`fixedSupport_sound`, `id_gram_lower`,
    `id_average_upper`). Not proved: the Gram law, E_{W_v}|out|^2 = sigma_v^2 p^T G p with G = sum_k s_k B_k + O(n^-1/2)
    (for a led input, the lookups' share of that plus a Gram, the cross terms O(n^-1/2)), and that the declared weights
-   and values are the average's. The upper side's bound (sum_j p_j v_j)^2 <= sum_j p_j v_j^2 is
+   and values are the average's. The fixed-support route uses the declared norm and map
+   acting alike at equal ids. The upper side's bound (sum_j p_j v_j)^2 <= sum_j p_j v_j^2 is
    `Orthogonal.convex_upper`; the Gram bounds p^T G p >= 1/m and >= share/m for p >= 0, sum p = 1 are
    `Orthogonal.convex_gram_lower` and `Orthogonal.led_gram_lower`. For a stream `prefix_energy_le`,
    `stream_cross_bound` and `stream_gram_lower` give the prefix, cross and Gram bounds, not the
@@ -507,13 +508,32 @@ theorem states_sound {c : Carry} {fetch : String → Option Op} {seed : String} 
       · exact ⟨.refl, .head hw hall⟩
       · exact ⟨.head hw (ih x hx).1, (ih x hx).2⟩
 
+/-- A table hit is a direct, nonzero lookup with graph-input ids. -/
+theorem tables_sound {a : Analysis} {f : Bool} (h : tables ops (draws a) t = some f) :
+    ∃ o ids p, o ∈ ops ∧ o.node.out = t ∧ o.declared = some [Role.lookup] ∧ o.node.stream = none ∧
+      o.node.zero = false ∧ o.node.param = some p ∧ o.node.ins[0]? = some ids ∧
+      (∀ u ∈ ops, u.node.out ≠ ids) ∧ a.fresh o.node p = true ∧ o.data.fixedIds = f := by
+  unfold tables at h
+  obtain ⟨o, ho, he⟩ := List.mem_filterMap.mp (index_sound h)
+  simp only [bind, Option.bind_eq_some_iff, guard, pure, Option.some.injEq, Prod.mk.injEq] at he
+  obtain ⟨_, hg, p, hp, ids, hi, _, hd, rfl, rfl⟩ := he
+  split at hg <;> try contradiction
+  rename_i hrole
+  split at hd <;> try contradiction
+  rename_i hf
+  simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, Bool.not_eq_true', and_assoc] at hrole hf
+  refine ⟨_, _, _, ho, rfl, hrole.1, hrole.2.1, hrole.2.2, hp, hi, ?_, draws_sound hf.2, rfl⟩
+  intro u hu hu'
+  have := members_iff.mpr (List.mem_map.mpr ⟨u, hu, hu'⟩ : ids ∈ ops.map (·.node.out))
+  exact Bool.false_ne_true (hf.1.symm.trans this)
+
 /-- A cache hit identifies an actual lookup seed and both parts of the feedback path. -/
 theorem carried_sound {a : Analysis} {t x : String} {outs : List String}
-    (ha : a = analyse (ops.map (·.node)) cs) (hl : carried a ops cs t = some (x, outs)) :
-    ∃ c start i seed ls,
+    (ha : a = analyse (ops.map (·.node)) cs) (hl : (carried a ops cs).stream t = some (x, outs)) :
+    ∃ c start i seed f,
       c ∈ cs ∧ c.output = x ∧ start ∈ ops ∧ start.node.out = c.start ∧
-      start.data.fold = some (i, none) ∧ start.node.ins[i]? = some seed ∧ lookupsAt a ops cs seed = some ls ∧
-      outs ≠ [] ∧ outs = (lookupsOf a ops cs (summands ops cs ops.length seed)).map (·.2) ∧
+      start.data.fold = some (i, none) ∧ start.node.ins[i]? = some seed ∧
+      tables ops (draws a) seed = some f ∧ outs = [seed] ∧
       Relation.ReflTransGen (Writes.{u, v} ops cs c seed) x t ∧
       Relation.ReflTransGen (Writes.{u, v} ops cs c seed) t c.start := by
   subst a
@@ -527,51 +547,53 @@ theorem carried_sound {a : Analysis} {t x : String} {outs : List String}
   obtain ⟨c, hc, h⟩ := List.mem_flatMap.mp (index_sound hl)
   split at h
   · contradiction
-  rename_i path los hp
+  rename_i path seed hp
   obtain ⟨y, hy, he⟩ := List.mem_map.mp h
-  obtain ⟨rfl, rfl, rfl⟩ := (show y = t ∧ c.output = x ∧ los = outs by simpa using he)
-  simp only [carryLead, bind, Option.bind_eq_some_iff, guard, pure] at hp
+  obtain ⟨rfl, rfl, rfl⟩ := (show y = t ∧ c.output = x ∧ [seed] = outs by simpa using he)
+  simp only [carryLead, bind, Option.bind_eq_some_iff, pure] at hp
   obtain ⟨start, hst, _, hij, hp⟩ := hp
   split at hp <;> try contradiction
   simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at hp
-  obtain ⟨seed, hs, ls, hlk, _, hg, _, hpath, rfl, rfl⟩ := hp
-  split at hg <;> try contradiction
-  rename_i hne
-  exact ⟨_, _, _, _, _, hc, rfl, (hf _ _ hst).1, (hf _ _ hst).2, hij, hs, hlk,
-    by simpa using hne, rfl, (states_sound.{u, v} hf hpath).2 _ hy⟩
+  obtain ⟨_, hs, f, hlk, _, hpath, rfl, rfl⟩ := hp
+  exact ⟨_, _, _, _, _, hc, rfl, (hf _ _ hst).1, (hf _ _ hst).2, hij, hs, hlk, rfl,
+    (states_sound.{u, v} hf hpath).2 _ hy⟩
 
-/-- A stream lead reads an indexed state through a norm over the contracted axes. -/
-theorem streamLead_sound {cache : String → Option Lead} {m : MapAt} {h : String} {l : Lead}
-    (hl : streamLead ops cs cache m h = some l) :
-    ∃ n r, normBehind ops cs h = some n ∧ n.op.node.draw = false ∧ n.axes ≠ [] ∧
-      sameAxes n.axes m.axes = true ∧ n.op.node.ins[0]? = some r ∧ cache (through ops cs ops.length r) = some l := by
-  simp only [streamLead, bind, Option.bind_eq_some_iff, guard] at hl
-  obtain ⟨n, hn, _, hg, r, hr, h⟩ := hl
+/-- An indexed norm uses the contracted axes and no gain drawn like a write. -/
+theorem normSource_sound {a : Analysis} {m : MapAt} {h r : String}
+    (hl : normSource (carried a ops cs) m h = some r) :
+    ∃ n axes, n ∈ ops ∧ n.node.out = h ∧ n.declared = some [Role.norm axes] ∧
+      n.node.stream = none ∧ n.node.draw = false ∧ axes ≠ [] ∧
+      sameAxes axes m.axes = true ∧ n.node.ins[0]? = some r := by
+  simp only [normSource, bind, Option.bind_eq_some_iff, guard] at hl
+  obtain ⟨n, hn, _, hg, hr⟩ := hl
   split at hg <;> try contradiction
   rename_i hax
-  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hax
-  exact ⟨_, _, hn, hax.1.1, hax.1.2, hax.2, hr, h⟩
+  change norms ops h = some n at hn
+  unfold norms at hn
+  obtain ⟨o, ho, he⟩ := List.mem_filterMap.mp (index_sound hn)
+  split at he <;> try contradiction
+  rename_i hd
+  simp only [bind, Option.bind_eq_some_iff, guard, pure, Option.some.injEq, Prod.mk.injEq] at he
+  obtain ⟨_, hg, rfl, rfl⟩ := he
+  split at hg <;> try contradiction
+  rename_i hnorm
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+    Option.isNone_iff_eq_none] at hax hnorm
+  exact ⟨_, _, ho, rfl, hd, hnorm.1, hnorm.2, hax.1, hax.2, hr⟩
+
+theorem streamLead_sound {cache : Cache} {m : MapAt} {h : String} {l : Lead}
+    (hl : streamLead cache m h = some l) :
+    ∃ r, normSource cache m h = some r ∧ cache.stream r = some l :=
+  Option.bind_eq_some_iff.mp hl
 
 /-- A growing count uses a single lookup of fixed input size, possibly through a norm. -/
-theorem fixedSupport_sound {a : Analysis} {m : MapAt} {h : String} (hf : fixedSupport a ops cs m h = true) :
-    ∃ x l o, (x = h ∨ ∃ n, normBehind ops cs h = some n ∧ sameAxes n.axes m.axes = true ∧
-        n.op.node.ins[0]? = some x) ∧ lookupAt a ops cs x = some l ∧
-      behind ops cs x = some (o, [Role.lookup]) ∧ o.data.fixedIds = true := by
-  have hh : ∃ x, (x = h ∨ ∃ n, normBehind ops cs h = some n ∧ sameAxes n.axes m.axes = true ∧
-      n.op.node.ins[0]? = some x) ∧ ((lookupAt a ops cs x).isSome &&
-      (behind ops cs x).any (·.1.data.fixedIds)) = true := by
-    unfold fixedSupport at hf
-    split at hf
-    · exact ⟨h, .inl rfl, hf⟩
-    · rename_i n hn
-      obtain ⟨ha, hm⟩ := Bool.and_eq_true_iff.mp hf
-      obtain ⟨x, hx, ht⟩ := (Option.any_eq_true _ _).mp hm
-      exact ⟨x, .inr ⟨n, hn, ha, hx⟩, ht⟩
-  obtain ⟨x, hx, h⟩ := hh
-  obtain ⟨hl, ho⟩ := Bool.and_eq_true_iff.mp h
-  obtain ⟨⟨c,p⟩, hl⟩ := Option.isSome_iff_exists.mp hl
-  obtain ⟨o, _, hb, _⟩ := lookupAt_sound hl
-  exact ⟨_, _, _, hx, hl, hb, by simpa [hb] using ho⟩
+theorem fixedSupport_sound {a : Analysis} {m : MapAt} {h : String}
+    (hf : fixedSupport (carried a ops cs) m h = true) :
+    ∃ x, (x = h ∨ normSource (carried a ops cs) m h = some x) ∧ tables ops (draws a) x = some true := by
+  simp only [fixedSupport, Bool.or_eq_true, beq_iff_eq, Option.any_eq_true] at hf
+  rcases hf with he | ⟨x, hx, ht⟩
+  · exact ⟨h, .inl rfl, he⟩
+  · exact ⟨x, .inr hx, ht⟩
 
 /-- The lower side's evidence, including the scale check it actually requests. -/
 theorem bothSides_sound {a : Analysis} {w : String} {l : Option Lead} (ha : a = analyse (ops.map (·.node)) cs)
@@ -580,10 +602,10 @@ theorem bothSides_sound {a : Analysis} {w : String} {l : Option Lead} (ha : a = 
       m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
       Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
       Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧
-      if o.data.sizes[0]? ≠ some Exp.one then l = none ∧ fixedSupport a ops cs m h0 = true
+      if o.data.sizes[0]? ≠ some Exp.one then l = none ∧ fixedSupport (carried a ops cs) m h0 = true
       else match l with
         | none => lookupBuilt a ops cs m h0 = true
-        | some z => ledBy a ops cs m h0 = some z ∨ streamLead ops cs (carried a ops cs) m h0 = some z := by
+        | some z => ledBy a ops cs m h0 = some z ∨ streamLead (carried a ops cs) m h0 = some z := by
   subst a
   simp only [bothSides, bind, Option.bind_eq_some_iff, guard, pure, bne_iff_ne] at h
   obtain ⟨v, hv, m, hm, p, hp, h0, hh, _, hg, hc⟩ := h

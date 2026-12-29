@@ -643,6 +643,8 @@ namespace TensorEngine.Core.Overlap
 #print axioms index_sound
 #print axioms members_iff
 #print axioms draws_sound
+#print axioms tables_sound
+#print axioms normSource_sound
 #print axioms carried_sound
 #print axioms fixedSupport_sound
 #print axioms id_gram_lower
