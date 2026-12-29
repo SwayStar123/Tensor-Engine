@@ -37,11 +37,11 @@ from tensor_engine.activations import ACTIVATIONS, bounded_decay, resolve, sqrt_
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                                        EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LIMITING_MEMBER_TAIL, LOSS_INVARIANT_PARAMETER,
-                                       ORDERED_SCORE_RANGE, POLAR_ROUTER_ROWS, TAIL_CHANCE,
+                                       NONCANCELLING_CHANGE_TERMS, ORDERED_SCORE_RANGE, POLAR_ROUTER_ROWS, TAIL_CHANCE,
                                        TAIL_SHORTFALL,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
-                                       Decision, ExactRank, GradientScale, NotDerived)
+                                       UPDATE_INPUT_ALIGNMENT, Decision, ExactRank, GradientScale, NotDerived)
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated, _outer_products
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
@@ -2357,10 +2357,12 @@ def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
 def _check_detached_step(d, ratio):
     """Fixed dyadic weights: sum_i U_ei = c_e, so the auxiliary loss moves the untouched row's logit by -step c_e."""
     from tensor_engine.torch_model import param_groups
-    model = GraphModel(d.graph, d, parameterize(d, SGD),
-                       Shape({"one": 1, "d": 64, "experts": 8, "top": 2}, {"t": ratio}, {})).double()
+    rendered = parameterize(d, SGD)
+    assert {UPDATE_INPUT_ALIGNMENT, NONCANCELLING_CHANGE_TERMS} <= set(rendered["U"].assumes)
+    shape = Shape({"one": 1, "d": 64, "experts": 8, "top": 2}, {"t": ratio}, {})
+    model = GraphModel(d.graph, d, rendered, shape).double()
     n, eta, member = 64 * ratio, 0.5, 2
-    step = eta * d.delta["detached"].value({"t": ratio})
+    step = eta * d.delta["detached"].value(shape.ratios)
     root = math.isqrt(n)
     signs = torch.ones(n, dtype=torch.float64)
     signs[(n + root) // 2:] = -1
@@ -2376,11 +2378,14 @@ def _check_detached_step(d, ratio):
     (h, routed), rec = model(None, inputs=x, record=True)
     h0, z0 = h.detach().clone(), rec["U"][0].flatten()
     assert torch.equal(z0, coefficients / n)
-    assert set(torch.topk(z0, 2).indices.tolist()) == {6, 7}
+    initial = torch.topk(z0, 2).indices
+    assert set(initial.tolist()) == {6, 7}
     (h.sum() + routed.sum()).backward()
     grad = model.params["U__0"].grad
     assert set(grad.any(dim=1).nonzero().flatten().tolist()) == {6, 7}
+    expected = u0[initial] - rendered["U"].lr.value(shape.ratios, eta) * grad[initial]
     optimizer.step()
+    assert torch.equal(model.params["U__0"][initial], expected)
     (h, routed), rec = model(None, inputs=x, record=True)
     z = rec["U"][0].flatten()
     # Distinct values and two positive weights give both selected rows a gradient, even on the second draw.
