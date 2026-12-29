@@ -1758,3 +1758,39 @@ def test_a_native_broadcast_must_keep_each_copied_feature_extent():
         with pytest.raises(UnboundLayout, match="broadcast grid"):
             primitives.of(op).run(op, [a, b], None, None)
         assert primitives.of(op).run(op, [a, torch.ones_like(a).expand(1, 2, 1)], None, None).shape == (1, 2, 1)
+
+
+def test_a_copied_batch_cannot_supply_extra_broadcast_multiplicity():
+    from tensor_engine import Graph, primitives
+    from tensor_engine.defn.run import UnboundLayout
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    x.layout, y.layout = ("batch", 1, d), ("batch", 2, d)
+    op = g.add(x, y, "z").producer
+    a = torch.ones(1, 1, 3, requires_grad=True)
+    b = torch.ones(5, 2, 3)
+    assert (torch.autograd.grad((a + b).sum(), a)[0] == 10).all()
+    with pytest.raises(UnboundLayout, match="broadcast grid"):
+        primitives.of(op).run(op, [a, b], None, None)
+    matched = primitives.of(op).run(op, [a, b[:1]], None, None)
+    assert (torch.autograd.grad(matched.sum(), a)[0] == 2).all()
+
+
+def test_a_reshape_checks_realized_features_not_just_total_volume():
+    from tensor_engine import Graph, primitives
+
+    g = Graph()
+    p, d = g.dim("p", base_size=2), g.dim("d", base_size=6)
+    x = g.input("x", (p, d), encoding="dense")
+    x.layout = ("batch", 1, p, d)
+    v = g.reshape(x, (p, d), "view")
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    data = torch.arange(12.).reshape(1, 1, 3, 4).requires_grad_()
+    for context in (contextlib.nullcontext(), mock.patch.object(core, "_LIB", None)):
+        with context:
+            with pytest.raises(ValueError, match="extents"):
+                primitives.of(v.producer).run(v.producer, [data], None, ctx)
+            out = primitives.of(v.producer).run(v.producer, [data.view(1, 1, 2, 6)], None, ctx)
+            assert torch.autograd.grad(out[0, 0, 1, 0], data)[0].nonzero().tolist() == [[0, 0, 1, 2]]

@@ -659,9 +659,10 @@ def _execute(op, xs, ctx):
     coordinates. Dynamic coordinates use their runtime shape equations."""
     from ..defn.run import grid_matches
     value = _run(op, xs, ctx)
+    sizes = {}
     for t, actual in ((op.inputs[0], xs[0]), (op.output, value)):
-        if not grid_matches(t, actual):
-            raise ValueError(f"{op.output.name}: spatial extents disagree with the executed layout of {t.name}")
+        if not grid_matches(t, actual, ctx, sizes):
+            raise ValueError(f"{op.output.name}: feature or spatial extents disagree with the executed layout of {t.name}")
     return value
 
 

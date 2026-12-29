@@ -30,25 +30,10 @@ class _Value:
         return "".join(names[lab][:n] for lab, n in self.axes)
 
 
-def grid_matches(t, value):
-    """Fixed spatial extents on the executed axes. A logical singleton
+def grid_matches(t, value, ctx, sizes):
+    """Match individual storage axes, not just volume. A logical singleton
     position may be absent from the storage placement (e.g. BF)."""
     from ..graph import exact_count
-    from ..physical_layout import holds_features
-    from .term import placement
-    layout = t.physical_layout
-    if layout is None:
-        return True
-    if len(layout) != value.ndim:
-        layout = placement(t)
-    return layout is not None and len(layout) == value.ndim and all(
-        n == size for axis, n in zip(layout, value.shape)
-        if not holds_features(axis) and (size := exact_count(axis)) is not None)
-
-
-def _feature_grid(t, value, ctx, sizes):
-    """The same physical feature group must realize one nonempty extent
-    at every occurrence. The use context supplies growing feature sizes."""
     from ..physical_layout import factors, holds_features
 
     layout = t.physical_layout
@@ -65,7 +50,10 @@ def _feature_grid(t, value, ctx, sizes):
             declared = [ctx.size(d) if ctx is not None else d.extent for d in digits]
             if n == 0 or sizes.setdefault(digits, n) != n or None not in declared and math.prod(declared) != n:
                 return False
-        elif axis == "batch" and n == 0:
+        elif axis == "batch":
+            if n == 0 or sizes.setdefault(axis, n) != n:
+                return False
+        elif (size := exact_count(axis)) is not None and size != n:
             return False
     return True
 
@@ -77,7 +65,7 @@ def require_grid(op, out, xs, result, ctx):
         return
     sizes = {}
     for t, value in zip((*op.inputs, op.output), (*xs, result), strict=True):
-        if not grid_matches(t, value) or not _feature_grid(t, value, ctx, sizes):
+        if not grid_matches(t, value, ctx, sizes):
             raise UnboundLayout(f"{t.name}: broadcast grid differs from the declared coordinate extents")
 
 
