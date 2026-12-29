@@ -61,7 +61,8 @@ theorem Expr.fac_nonneg {tg tv : ℕ → ℝ} (hg : ∀ j, 0 ≤ tg j) (hv : ∀
 
 /-- A homogeneous map's term scales with its atom's factor, for G-var and column rows scaled by `tg` and `tv`. -/
 theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} (hg : ∀ j, 0 ≤ tg j) (hv : ∀ i, 0 ≤ tv i)
-    {u u' m m' : ℕ → ℝ} {ok : ℕ → Bool} (hu : ∀ j < b, ok j = true → u' (p.gStage μ.dOut j) = tg j * u (p.gStage μ.dOut j))
+    {u u' m m' : ℕ → ℝ} {ok : ℕ → Bool}
+    (hu : ∀ j < b, ok j = true → u' (p.gStage μ.dOut j) = tg j * u (p.gStage μ.dOut j))
     (hvec : ∀ i < p.vecs.length, u' i = tv i * u i)
     (hm : ∀ i, p.atInit.steady i = true → m' (p.gStage μ.dOut i) = m (p.gStage μ.dOut i))
     {r : ℕ} (e : Expr) (h : e.homog b p.atInit.steady = true)
@@ -118,8 +119,16 @@ theorem Prog.homog_le {p : Prog} {j j' : ℕ} (h : j' ≤ j) (hh : p.homog j = t
 
 theorem Prog.homog_instr {p : Prog} {j : ℕ} (hj : j < p.forward) (hh : p.homog j = true) {m sc : ℕ} {tr : Bool}
     {e : Expr} (hk : p.instrs[j]? = some (Instr.mk m tr sc e false)) : e.homog j = true := by
-  have := (List.all_eq_true.1 hh) j (List.mem_range.2 (Nat.lt_succ_self j))
-  simpa [hj, hk] using this
+  have h := (List.all_eq_true.1 hh) j (List.mem_range.2 (Nat.lt_succ_self j))
+  let tab := p.scaleTable (fun _ => false)
+  have he : (tab[j]?.getD {}).grade.2 = true := by
+    have hlen : j < tab.size := by
+      simpa [tab, Prog.scaleTable, Prog.scan, scan_size] using (List.getElem?_eq_some_iff.mp hk).1
+    change (!decide (j < p.forward) || tab[j]?.all (·.grade.2)) = true at h
+    simpa [hj, hlen] using h
+  unfold tab Prog.scaleTable at he
+  rw [p.scan_eq _ _ hk] at he
+  simpa only [scaleTest, gaugeSlot, Bool.false_eq_true, ite_false, (gaugeStep_eq ..).1, Expr.grade_eq] using he
 
 variable {p : Prog} {μ : Model}
 
@@ -155,8 +164,12 @@ theorem Prog.exec_v_scale {z : ℕ → Bool} (κ' η' t : ℕ → ℝ) {n : ℕ}
 
 theorem Prog.scales_eq {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
     p.scales j = (!i.mom && i.input.homog j p.steady &&
-      i.input.path fun k => if k < j then p.scales k else false) :=
-  p.scan_eq false (scaleTest p.steady) hi
+      i.input.path fun k => if k < j then p.scales k else false) := by
+  unfold Prog.scales Prog.scaleTable
+  rw [p.scan_eq _ _ hi, scaleTest_eq]
+  congr 2
+  funext k
+  split <;> rfl
 
 theorem Prog.fixed_at {j : ℕ} (hj : p.steady j = true) :
     ∃ i, p.instrs[j]? = some i ∧ i.mom = true ∧
@@ -287,7 +300,8 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Wf) {j : �
         split
         · exact Prog.gain_nonneg _ (fun q => (ht q).le) y
         · exact zero_le_one
-      exact Prog.lower_gain p μ (b := j) (ok := fun y => if y < j then p.atInit.scales y else false) (tg := fun i => if h : i < j then p.atInit.gain t i else 1)
+      exact Prog.lower_gain p μ (b := j) (ok := fun y => if y < j then p.atInit.scales y else false)
+        (tg := fun i => if h : i < j then p.atInit.gain t i else 1)
         (tv := fun y => t (p.mats.length + y)) hcg (fun y => (ht _).le)
         (fun y hy hsy => by
           simp only [hy, ↓reduceDIte, ↓reduceIte] at hsy ⊢
@@ -318,7 +332,9 @@ theorem Prog.forward_ms_pos {p : Prog} {μ : Model} (hU : p.unshared = true) (hG
     omega
   have hst : p.gStage μ.dOut j = p.vectors μ + j := by simp [Prog.gStage, Prog.vectors, hj]
   have hg : p.IsG μ (p.vectors μ + j) := Or.inr (by simpa using hslot)
-  have hpos := Prog.pivot_pos hU hG hκ _ hs hg (p.zeroVec_ge (by unfold Prog.vectors; omega))
+  have hpos := Prog.pivot_pos hU hG hκ _ hs hg (p.zeroVec_ge (by
+    unfold Prog.vectors
+    omega))
   set k0 : Fin (p.denote p.zeroVec μ).K := ⟨_, hK⟩
   have key : ∀ ξ : Fin (p.denote p.zeroVec μ).K → ℝ,
       coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) (p.gStage μ.dOut j) =
@@ -373,10 +389,10 @@ theorem limitOps_marked {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass : P
 theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true) :
     p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun r => r.tensor == g.out && !r.backward) = some r ∧ r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧
-      p.atInit.scales j = true := by
+      p.gSlot j = true ∧ p.atInit.scales j = true := by
   obtain ⟨hU, hK, g, hg, hf⟩ := limitOps_marked hc hi
   refine ⟨hU, hK, ?_⟩
-  simp only [Prog.marked, Prog.markedTable, Prog.findRow_false] at hf
+  simp only [Prog.marked, Prog.markedTable, Prog.forwardMarks, Prog.findRow_false] at hf
   rcases hfind : p.atInit.rows.find? (fun r => r.tensor == g.out && !r.backward) with _ | r'
   · simp [hfind] at hf
   · obtain ⟨r, hr, he⟩ := p.atInit_find (fun _ => rfl) hfind
@@ -387,7 +403,11 @@ theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (h
     generalize he : r.expr.init p.zeroVec = ex at hf
     cases ex <;> simp at hf
     rename_i j
-    exact ⟨g, r, j, hg, hr, he, hf.1, hf.2⟩
+    have hfw : j < p.forward := of_decide_eq_true hf.1
+    have hj : j < p.atInit.instrs.length := by
+      simpa [Prog.atInit] using hfw.trans_le (Prog.unshared_forward hU)
+    have hslot := Prog.scales_slot (p := p.atInit) hj hf.2
+    exact ⟨g, r, j, hg, hr, he, hfw, by simpa using hslot, hf.2⟩
 
 /-- Cross-entropy against class `y`: the loss gradient is `softmax q - e_y`. -/
 def Model.CrossEntropy (μ : Model) (y : Fin μ.dOut) : Prop :=
@@ -475,7 +495,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g, c.ops[i]? = some g ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W g.out false x ^ 2) / n) L := by
-  obtain ⟨hU, hK, g, r, j, hg, hfind, hrx, hj, hh⟩ := limitOps_row hc hi
+  obtain ⟨hU, hK, g, r, j, hg, hfind, hrx, hj, hslot, -⟩ := limitOps_row hc hi
   obtain ⟨hℓ, -⟩ := Model.Proved.loss hc hμ
   have hG := (Prog.kinkFree_iff.1 hK).1
   have hr : r ∈ p.rows := List.mem_of_find?_eq_some hfind
@@ -507,19 +527,23 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     rw [key]
     exact conv
   case pos =>
-    refine lt_of_lt_of_eq (Prog.forward_ms_pos hU hG hκ hj (by simpa using Prog.scales_slot (p := p.atInit) (by simpa [Prog.atInit] using hj.trans_le (Prog.unshared_forward hU)) hh))
+    refine lt_of_lt_of_eq (Prog.forward_ms_pos hU hG hκ hj hslot)
       (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
     simp only [Prog.rowMap, Prog.lower, Term.eval, sq]
 
-/-- **The homogeneous chain's lift**: with each matrix's draw (and each initial column's) scaled entrywise by a positive
-    factor `t`, the compiled value of a marked op's output is its gain (the product of the factors along its chain:
-    `Prog.gain`) times the unscaled one, at every width, draw and coordinate. Products carry the factors of both operands. -/
-theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true)
-    (μ : Model) {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) :
-    ∃ g j, c.ops[i]? = some g ∧ j < p.forward ∧ ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
-      p.val p.zeroVec μ (scaleDraw t W) g.out false x = p.atInit.gain t j * p.val p.zeroVec μ W g.out false x := by
-  obtain ⟨hU, -, g, r, j, hg, hfind, hrx, hj, hh⟩ := limitOps_row hc hi
-  refine ⟨g, j, hg, hj, fun n W x => ?_⟩
+/-- The first forward row of a marked op names one matrix slot, independently
+    of the model and rescaling. Its output scales by the gain at that slot. -/
+theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
+    (hi : (limitOps c .forward)[i]? = some true) :
+    ∃ g r j, c.ops[i]? = some g ∧
+      p.rows.find? (fun row => row.tensor == g.out && !row.backward) = some r ∧
+      r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧ p.gSlot j = true ∧
+      ∀ (μ : Model) (t : ℕ → ℝ), (∀ q, 0 < t q) →
+        ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
+          p.val p.zeroVec μ (scaleDraw t W) g.out false x =
+            p.atInit.gain t j * p.val p.zeroVec μ W g.out false x := by
+  obtain ⟨-, -, g, r, j, hg, hfind, hrx, hj, hslot, hh⟩ := limitOps_row hc hi
+  refine ⟨g, r, j, hg, hfind, hrx, hj, hslot, fun μ t ht n W x => ?_⟩
   have hv : ∀ W' : Idx (p.matrices μ) n → ℝ, p.val p.zeroVec μ W' g.out false x = p.ev p.zeroVec μ W' (.g j) x := fun W' => by
     rw [Prog.val_forward W' _ x hfind, ← p.ev_init μ W' r.expr, hrx]
   rw [hv, hv]

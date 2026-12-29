@@ -873,16 +873,58 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
 
 
 @needs_core
-def test_a_relu_at_an_atom_after_feedback_stays_out_of_the_limit_class():
-    """The first relu puts positive mass at zero, even though its own argument has none."""
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_feedback_bias_reports_only_the_routed_output_cotangent(kind):
+    """No square layer can consume Gaussian draws here. Remove backward independence too:
+    only the stated whole-model draw law can then certify the bias's update."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "ln", kind=kind)
+    g.loss(g.linear(g.bias(h, "b_post", zero_init=True), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    law = assumptions.GAUSSIAN_INIT_DRAWS.name
+    target = Var("mu", "b_post")
+    report, = certificate.check([e])
+    absent = ((), None, f"{law} not stated for the whole derivation")
+    assert report.limit["gradient"] == absent
+    assert law not in report.stated and all(law not in ps for _, ps in report.reads.values())
+
+    fallback = "stated " + quote(assumptions.RANDOM_BACKWARD_INDEPENDENCE.name, safe="")
+    lines = [line for line in e.text.split("\n") if not line.startswith(fallback)]
+    token = quote(law, safe="")
+    stated = certificate.rebound(e, lines + ["stated " + token])
+    routed, = certificate.check([stated])
+    assert not routed.limit["forward"][0] and routed.limit["gradient"] == (("b_post",), None, "")
+    assert routed.verdicts[target] == "certified" and law in routed.reads[target][1]
+    dropped = _unstated(stated, {law}, None)
+    assert dropped.limit["gradient"] == absent
+    assert "reads its update as attained" in dropped.verdicts[target]
+
+    decided, = certificate.check([certificate.rebound(e, lines + ["stated " + token, f"decided {token} failed"])])
+    assert decided.limit["gradient"] == ((), None, f"{law} listed as decided")
+    assert "reads its update as attained" in decided.verdicts[target]
+
+
+@needs_core
+@pytest.mark.parametrize("relus", [0, 1, 2])
+def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
+    """Direct feedback and its first ReLU are in class. A second ReLU sees an atom at zero."""
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.linear(g.linear(g.input("x", g.dim("in")), n, "W_in"), n, "W_h")
-    y = g.act(g.act(g.norm(h, "scale"), "relu", "a"), "relu", "b")
+    y = g.norm(h, "scale")
+    for i in range(relus):
+        y = g.act(y, "relu", f"gate{i}")
     g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
-    assert report.limit["forward"] == ((), None, "a relu VJP's argument may have an atom at zero")
+    if relus == 2:
+        assert report.limit["forward"] == ((), None, "a relu VJP's argument may have an atom at zero")
+    else:
+        why = "no input-gauge invariance certificate for a map with a fixed positive floor"
+        assert report.limit["forward"] == ((), None, "no op's init forward row is read through the master theorem")
+        assert report.limit["backward"] == ((), None, why)
+        assert report.limit["gradient"] == ((), None, "no direct seed; " + why)
 
 
 @needs_core

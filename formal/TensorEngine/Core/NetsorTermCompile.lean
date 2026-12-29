@@ -9,7 +9,7 @@
    (`Prog.shaped`, `Prog.steps`) follow. Trusted op fields besides the term: `law` (a parameter's start: `zero`,
    `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `vd` (each term label's size), and `lossLaw`,
    `lossDim` (`lossLaw`). Proofs: `Proofs/Core/NetsorProg.lean`, `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
-import TensorEngine.Core.Netsor
+import TensorEngine.Core.NetsorIntern
 
 namespace TensorEngine.Core.Netsor
 
@@ -91,7 +91,7 @@ structure Entries (m : Type → Type) where
   emit : Instr → m Nat
   /-- Parameter `q` is the readout's zero bias. -/
   bias : String → m Unit
-  instrs : m (List Instr)
+  positive : m (Expr → Bool)
   /-- The forward pass ends here. -/
   mark : m Unit
 
@@ -109,19 +109,44 @@ def Entries.lookup (p : Prog) : Entries (Except Refusal) where
   mat := idxIn p.mats
   emit := idxIn p.instrs
   bias q := if p.rbias == some q then pure () else throw s!"{q}: not the program's readout bias"
-  instrs := pure p.instrs
+  positive := pure (Expr.nonneg p.instrs)
   mark := pure ()
 
-abbrev BM := StateT Prog (Except Refusal)
+/-- The compiler keeps instruction order in an array. The logical instruction
+    list in the index type is erased; it need not be rebuilt on insertion. -/
+structure Draft where
+  prog : Prog
+  ins : Array Instr
+  token : Intern.Token ins.toList
 
-/-- The index of `x` in the program's list `l`, added by `add` if absent. -/
-def BM.find {α : Type} [DecidableEq α] (l : Prog → List α) (add : Prog → Prog) (x : α) : BM Nat := do
-  let p ← get
-  match (l p).findIdx? (fun y => decide (y = x)) with
+def Draft.start : Draft := ⟨{}, #[], Intern.empty⟩
+
+abbrev BM := StateT Draft (Except Refusal)
+
+/-- The index of a named entry, added if absent. -/
+def BM.find (l : Prog → List String) (add : Prog → Prog) (x : String) : BM Nat := do
+  let d ← get
+  match (l d.prog).idxOf? x with
   | some i => pure i
   | none =>
-    set (add p)
-    pure (l p).length
+    set {d with prog := add d.prog}
+    pure (l d.prog).length
+
+def Draft.emit (d : Draft) (i : Instr) : Nat × Draft :=
+  let (pos, t) := Intern.query d.token i
+  match h : pos.val with
+  | some j => (j, {d with token := t})
+  | none =>
+    let t' := Intern.push t i (pos.property.symm.trans h)
+    (d.ins.size, ⟨d.prog, d.ins.push i, by simpa only [Array.toList_push] using t'⟩)
+
+theorem Draft.emit_eq (d : Draft) (i : Instr) :
+    (d.emit i).1 = (Intern.first d.ins.toList i).getD d.ins.size ∧
+    (d.emit i).2.ins = if (Intern.first d.ins.toList i).isSome then d.ins else d.ins.push i := by
+  unfold emit
+  generalize Intern.query d.token i = a
+  obtain ⟨⟨j,h⟩,t⟩ := a
+  cases j <;> simp [← h]
 
 /-- The build: a missing entry appended. -/
 def Entries.build : Entries BM where
@@ -131,10 +156,10 @@ def Entries.build : Entries BM where
                        zvecs := p.zvecs ++ if z then [q] else [] })
     q
   mat q := BM.find (·.mats) (fun p => { p with mats := p.mats ++ [q] }) q
-  emit i := BM.find (·.instrs) (fun p => { p with instrs := p.instrs ++ [i] }) i
-  bias q := modify fun p => { p with rbias := some q }
-  instrs := do pure (← get).instrs
-  mark := modify fun p => { p with forward := p.instrs.length }
+  emit i := modifyGet (·.emit i)
+  bias q := modify fun d => {d with prog := {d.prog with rbias := some q}}
+  positive := do pure (Intern.positive (← get).token)
+  mark := modify fun d => {d with prog := {d.prog with forward := d.ins.size}}
 
 section Passes
 
@@ -162,72 +187,6 @@ def Expr.plus (a b : Expr) : Expr := if b.isLit 0 then a else if a.isLit 0 then 
 
 /-- `a · b`, a unit operand dropped. -/
 def Expr.times (a b : Expr) : Expr := if b.isLit 1 then a else if a.isLit 1 then b else .mul a b
-
-def Expr.sqRule (e : Expr) (l r same : Bool) : Bool := match e with
-  | .mul .. => same
-  | .lit q => decide (0 ≤ q)
-  | .add .. => l && r
-  | _ => false
-
-/-- Sums of squares and nonnegative literals, without reading any moments. -/
-def Expr.sqLike : Expr → Bool := Expr.checkFold false sqRule
-
-def Expr.nonnegRule (ok : Nat → Bool) (e : Expr) (l r same : Bool) : Bool := match e with
-  | .mom b => ok b
-  | _ => sqRule e l r same
-
-/-- `e` is syntactically non-negative: `sqLike`, a moment of a `sqLike` row, or a sum of such. -/
-def Expr.nonneg (ins : List Instr) : Expr → Bool :=
-  Expr.checkFold false (nonnegRule fun b =>
-    (ins[b]?.map fun i => decide (i = Instr.moment i.input) && i.input.sqLike).getD false)
-
-namespace Positivity
-open Dag
-
-abbrev Squares := Cache (Expr.fold false (sqStep Expr.sqRule))
-abbrev Slots (ins : List Instr) := Thunk {a : Array Instr // a = ins.toArray}
-abbrev Next (ins : List Instr) (e : Expr) (γ : Type) :=
-  Answer (Expr.nonneg ins) e → Cache (Expr.nonneg ins) → Squares → γ
-
-theorem slot_eq {ins : List Instr} (a : Slots ins) (i : Nat) :
-    a.get.val[i]? = ins[i]? := by rw [a.get.property, List.getElem?_toArray]
-
-/-- Only summands can require a moment check. Read the instruction array lazily
-    and share square verdicts and structural numbers across all queried summands. -/
-def visit {γ : Type} [Subsingleton γ] {ins : List Instr} (slots : Slots ins) (e : Expr)
-    (m : Cache (Expr.nonneg ins)) (k : Next ins e γ) : Squares → γ :=
-  memo e m k fun save sq =>
-    match e with
-    | .add x y =>
-      visit slots x m (fun l s => visit slots y s (fun r t =>
-        save ⟨l.val && r.val, by rw [l.property, r.property]; rfl⟩ t)) sq
-    | .mom i =>
-      have he : Expr.nonneg ins (.mom i) =
-          (slots.get.val[i]?.map fun a => decide (a = Instr.moment a.input) && a.input.sqLike).getD false := by
-        rw [slot_eq]; rfl
-      match h : slots.get.val[i]? with
-      | none => save ⟨false, by rw [he, h]; rfl⟩ m sq
-      | some a =>
-        Dag.visit false (sqStep Expr.sqRule) (checkMul Expr.sqRule) a.input sq fun v u =>
-          save ⟨decide (a = Instr.moment a.input) && v.val, by rw [he, h, v.property]; rfl⟩ m u
-    | .mul x y => compareNodes x y sq.comparisons fun d t =>
-      save ⟨@decide (x = y) d, by
-        by_cases h : x = y <;> simp [Expr.nonneg, Expr.checkFold, Expr.fold, sqStep, Expr.nonnegRule,
-          Expr.sqRule, h]⟩ m {sq with comparisons := t}
-    | .lit q => save ⟨decide (0 ≤ q), rfl⟩ m sq
-    | .g _ | .v _ | .c _ | .act .. | .map .. | .vjp .. | .seed => save ⟨false, rfl⟩ m sq
-
-def run (ins : List Instr) (e : Expr) : Answer (Expr.nonneg ins) e :=
-  haveI : Subsingleton (Answer (Expr.nonneg ins) e) :=
-    ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
-  visit (ins := ins) (Thunk.mk fun _ => ⟨ins.toArray, rfl⟩) e {} (fun a _ _ => a) {}
-
-end Positivity
-
-def Expr.nonnegIndexed (ins : List Instr) (e : Expr) : Bool := (Positivity.run ins e).val
-
-@[csimp] theorem Expr.nonneg_eq_indexed : Expr.nonneg = Expr.nonnegIndexed :=
-  funext fun ins => funext fun e => (Positivity.run ins e).property.symm
 
 /-- What one op's term compiles in: its certificate, op, term and label roles. -/
 structure Ctx where
@@ -310,7 +269,7 @@ def shapeOf : List Cls → Except Refusal (Option Nat × List (Expr × Rat))
   | _ :: _ => throw "a map of a parameter, the input or the readout"
 
 /-- An `rsqrt` operand: node `a` is `s + q`, q a positive literal, `s` a non-negative exponent-0 row or constant. -/
-def rsqrtArg (cs : Array Cls) (ins : List Instr) (a : Nat) : Except Refusal (Expr × ScalarMap) := do
+def rsqrtArg (cs : Array Cls) (positive : Expr → Bool) (a : Nat) : Except Refusal (Expr × ScalarMap) := do
   let why := s!"{C.g.out}: rsqrt without a positive floor over a non-negative sum"
   let .co _ "add" [s, l] := C.t.nd a | throw why
   let .leaf _ := C.t.nd l | throw why
@@ -319,7 +278,7 @@ def rsqrtArg (cs : Array Cls) (ins : List Instr) (a : Nat) : Except Refusal (Exp
     let e ← match cs.getD s default with
       | .row _ e x | .scal e x => if x == 0 then pure e else throw why
       | _ => throw why
-    if e.nonneg ins then pure (e, .rsqrt q h) else throw why
+    if positive e then pure (e, .rsqrt q h) else throw why
   else throw why
 
 /-- Kernel `k` of a row or constant `a` at gauge `x`, which must be O(1). -/
@@ -346,7 +305,7 @@ def coRow (cs : Array Cls) (ls : List Nat) (f : Fn) (args : List Nat) : m Cls :=
   | .silu, [(a, x)] => C.act ls w .silu a x
   | .rsqrt, [(_, x)] =>
     if x == 0 then do
-      let (e, sm) ← liftE (C.rsqrtArg cs (← E.instrs) (args.headD 0))
+      let (e, sm) ← liftE (C.rsqrtArg cs (← E.positive) (args.headD 0))
       liftE (C.shaped ls w (.map sm e) 0)
     else throw s!"{C.g.out}: rsqrt off the O(1) gauge"
   | _, _ => throw s!"{C.g.out}: a map outside the program at its operands' gauges"
@@ -445,7 +404,7 @@ def partialRow (cs : Array Cls) (args : List Nat) (f : Fn) (k : Nat) (d : Expr) 
     | .tanh => pure (.vjp .tanh d a, 0)
     | .silu => pure (.vjp .silu d a, 0)
     | _ => do
-      let (e, sm) ← liftE (C.rsqrtArg cs (← E.instrs) (args.headD 0))
+      let (e, sm) ← liftE (C.rsqrtArg cs (← E.positive) (args.headD 0))
       let r := Expr.map sm e
       pure (.mul (.mul d (.lit (-1 / 2))) (.mul r (.mul r r)), 0)
   | _, _, _ => throw s!"{C.g.out}: no gradient of map {repr f}"
@@ -652,6 +611,172 @@ def checks (c : Cert) (D : String) (p : Prog) : Bool :=
   | .ok (f, bw) => decide (termRows f bw = p.rows) && f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)
   | .error _ => false
 
+/-! The compiler replay lifts the reference lookup through a private state.
+    Commutation with binds, folds and the sweep gives agreement for the whole pass. -/
+namespace Replay
+
+abbrev M (σ : Type) := StateT σ (Except Refusal)
+variable {σ α β : Type}
+
+def lift (e : Except Refusal α) : M σ α :=
+  fun s => e.bind fun x => .ok (x,s)
+
+def entries (σ : Type) (e : Entries (Except Refusal)) : Entries (M σ) where
+  const p := lift (e.const p)
+  vec p t z := lift (e.vec p t z)
+  mat p := lift (e.mat p)
+  emit i := lift (e.emit i)
+  bias q := lift (e.bias q)
+  positive := lift e.positive
+  mark := lift e.mark
+
+theorem lift_eq (e : Except Refusal α) : lift (σ := σ) (liftE e) = liftE e := by cases e <;> rfl
+theorem bind_eq (e : Except Refusal α) (f : α → Except Refusal β) :
+    lift (σ := σ) (e >>= f) = lift e >>= fun a => lift (f a) := by
+  cases e <;> rfl
+
+theorem fold_eq (l : List α) (f : β → α → Except Refusal β) (z : β) :
+    lift (σ := σ) (l.foldlM f z) = l.foldlM (fun b a => lift (f b a)) z := by
+  induction l generalizing z with
+  | nil => rfl
+  | cons _ l ih => simp only [List.foldlM_cons, bind_eq, ih]
+
+theorem filter_eq (l : List α) (f : α → Except Refusal (Option β)) :
+    lift (σ := σ) (l.filterMapM f) = l.filterMapM (fun a => lift (f a)) := by
+  suffices ∀ bs, lift (σ := σ) (List.filterMapM.loop f l bs) =
+      List.filterMapM.loop (fun a => lift (f a)) l bs from this []
+  induction l with
+  | nil => exact fun _ => rfl
+  | cons a l ih =>
+    intro bs
+    rw [List.filterMapM.loop, List.filterMapM.loop, bind_eq]
+    congr 1
+    funext x
+    cases x <;> apply ih
+
+theorem bind_congr {e : Except Refusal α} {m : M σ α} {f : α → Except Refusal β} {g : α → M σ β}
+    (h : lift e = m) (k : ∀ a, lift (f a) = g a) : lift (e >>= f) = m >>= g := by
+  rw [bind_eq, h, funext k]
+
+theorem fold_congr {xs : List α} {z : β} {f : β → α → Except Refusal β} {g : β → α → M σ β}
+    (h : ∀ b a, lift (f b a) = g b a) : lift (xs.foldlM f z) = xs.foldlM g z := by
+  rw [fold_eq, funext fun b => funext (h b)]
+
+theorem filter_congr {xs : List α} {f : α → Except Refusal (Option β)} {g : α → M σ (Option β)}
+    (h : ∀ a, lift (f a) = g a) : lift (xs.filterMapM f) = xs.filterMapM g := by
+  rw [filter_eq, funext h]
+
+theorem cond_congr {p : Prop} [Decidable p] {x y : Except Refusal α} {u v : M σ α}
+    (h : lift x = u) (k : lift y = v) : lift (if p then x else y) = if p then u else v := by
+  split <;> assumption
+
+variable (σ : Type) (e : Entries (Except Refusal)) (C : Ctx)
+
+local macro "commute" ids:ident* : tactic => `(tactic|
+  repeat' first
+    $[| (with_reducible apply $ids)]*
+    | (dsimp only)
+    | rfl
+    | apply bind_congr
+    | apply cond_congr
+    | apply fold_congr
+    | apply filter_congr
+    | exact lift_eq _
+    | (intro)
+    | split)
+
+theorem node (fw cs n) : lift (C.node e fw cs n) = C.node (entries σ e) fw cs n := by
+  unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einSel Ctx.co Ctx.coRow Ctx.act
+  commute
+
+theorem send (cs n dy) : lift (C.send e cs n dy) = C.send (entries σ e) cs n dy := by
+  unfold Ctx.send Ctx.partialRow Ctx.toward
+  commute
+
+theorem fwd (c D f i) : lift (fwdOp e c D f i) = fwdOp (entries σ e) c D f i := by
+  unfold fwdOp Ctx.nodes
+  commute node
+
+theorem bwd (c D f bw g) : lift (bwdOp e c D f bw g) = bwdOp (entries σ e) c D f bw g := by
+  unfold bwdOp Ctx.sweep Ctx.gather inputGrad
+  commute send
+
+theorem passesComm (c D) : lift (passes e c D) = passes (entries σ e) c D := by
+  unfold passes
+  commute fwd bwd
+
+end Replay
+
+namespace Intern
+
+abbrev Read (p : Prog) := Replay.M (Token p.instrs)
+
+def emit (p : Prog) (i : Instr) : Read p Nat := fun s =>
+  let (pos, t) := query s i
+  match pos.val with
+  | some j => .ok (j,t)
+  | none => .error "an entry the program lacks"
+
+theorem emit_eq (p : Prog) (i : Instr) : emit p i = Replay.lift (idxIn p.instrs i) := by
+  funext s
+  unfold emit
+  generalize query s i = r
+  obtain ⟨⟨j,h⟩,t⟩ := r
+  subst j
+  rw [Subsingleton.elim t s]
+  simp only [idxIn, first]
+  split <;> rfl
+
+def replay (p : Prog) : Entries (Read p) :=
+  {Replay.entries _ (Entries.lookup p) with
+    emit := emit p
+    positive := fun s => .ok (positive s, s)}
+
+theorem replay_eq (p : Prog) : replay p = Replay.entries _ (Entries.lookup p) := by
+  have he : emit p = (Replay.entries (Token p.instrs) (Entries.lookup p)).emit := funext (emit_eq p)
+  have hn : (fun s : Token p.instrs => Except.ok (ε := Refusal) (positive s, s)) =
+      (Replay.entries (Token p.instrs) (Entries.lookup p)).positive := by
+    funext s
+    rw [positive_eq]
+    rfl
+  unfold replay
+  rw [he, hn]
+
+def equalRows {xs : List Instr} (t : Token xs) (a b : List Row) : Bool := @decide (a = b) (same t a b)
+
+theorem equalRows_eq {xs : List Instr} (t : Token xs) (a b : List Row) : equalRows t a b = decide (a = b) :=
+  congrArg (@decide (a = b)) (Subsingleton.elim _ _)
+
+/-- Start readback at the build's table and compare all replayed rows and
+    the readout in the extended dictionary. -/
+def verify (c : Cert) (D : String) (p : Prog) (s : Token p.instrs) : Bool :=
+  match (passes (replay p) c D).run s with
+  | .error _ => false
+  | .ok ((f,bw),t) => f.readout.any fun (_,_,k,e) => k == p.scale &&
+    equalRows t (⟨"",false,e⟩ :: termRows f bw) (⟨"",false,p.readout⟩ :: p.rows)
+
+theorem verify_eq (c : Cert) (D : String) (p : Prog) (s : Token p.instrs) :
+    verify c D p s = checks c D p := by
+  unfold verify checks
+  rw [replay_eq, ← Replay.passesComm]
+  cases passes (Entries.lookup p) c D with
+  | error _ => rfl
+  | ok r =>
+    obtain ⟨f,bw⟩ := r
+    simp only [StateT.run, Replay.lift, Except.bind, equalRows_eq]
+    cases f.readout <;> simp [Row.mk.injEq, Bool.and_assoc, Bool.and_comm]
+
+def contains {xs : List Instr} (s : Token xs) (i : Instr) := (query s i).1.val.isSome
+
+theorem contains_eq {xs : List Instr} (s : Token xs) :
+    contains s = fun i => xs.any fun a => decide (a = i) := by
+  funext i
+  rw [contains, (query s i).1.property]
+  apply Bool.eq_iff_iff.mpr
+  simp [first, List.findIdx?_isSome]
+
+end Intern
+
 /-- The stored order resolves duplicates by the first occurrence of the name. -/
 @[macro_inline] def paramIndex (ps : List String) : String → Nat → Bool :=
   let n := ps.length
@@ -682,8 +807,7 @@ def Expr.leafWith (owns : String → Nat → Bool) (vec : Nat → Option String)
   | .c q, .seed => sd && q == sc
   | _, _ => false
 
-/-- `a * b` is a column `κ_q v_i` of a parameter's vector through its own base constant, or the seed through the readout's
-    (`sc`, where `sd`). -/
+/-- A column through its parameter's own base constant or a seed through the readout scale. -/
 def Expr.leafShape (P V : List String) (sc : Nat) (sd : Bool) : Expr → Expr → Bool :=
   leafWith (fun x q => P.contains x && q == P.idxOf x) (V[·]?) sc sd
 
@@ -728,24 +852,27 @@ def Prog.rowOf (p : Prog) (t : String) (bw : Bool) : Option Expr :=
     has a gradient row, `q` applies at its base constant forward to `t`'s row and backward to that gradient row; where
     `q` is a drawn vector and `g` has a gradient row, the vector writes `g`'s output; where `q` is the readout's,
     the readout reads `t`'s row. -/
-def Prog.steps (p : Prog) (g : GOp) (q t : String) : Bool :=
+def Prog.steps (p : Prog) (g : GOp) (q t : String)
+    (has : Instr → Bool := fun x => p.instrs.any fun i => decide (i = x)) : Bool :=
   let use := fun (tr : Bool) (e : Expr) =>
-    p.instrs.any fun i => decide (i = Instr.mk (p.mats.idxOf q) tr (p.params.idxOf q) e false)
+    has (Instr.mk (p.mats.idxOf q) tr (p.params.idxOf q) e false)
   let grad := (p.rowOf g.out true).isSome
   (!(p.mats.contains q && grad) || (p.rowOf t false).any (use false) && (p.rowOf g.out true).any (use true)) &&
   (!(p.vecs.contains q && grad) || p.vecOut.lookup q == some g.out) &&
   (p.scale != p.params.idxOf q || decide (p.rowOf t false = some p.readout))
 
 /-- Every single-input op with a parameter `steps`. -/
-def Prog.stepsAll (c : Cert) (p : Prog) : Bool :=
+def Prog.stepsAll (c : Cert) (p : Prog)
+    (has : Instr → Bool := fun x => p.instrs.any fun i => decide (i = x)) : Bool :=
   c.ops.all fun g => match g.param, g.ins with
-    | some q, [t] => p.steps g q t
+    | some q, [t] => p.steps g q t has
     | _, _ => true
 
 /-- A compiled program's shape checks: `Prog.shaped` where it is plain, and `Prog.stepsAll`. -/
-def Prog.checkShape (p : Prog) (c : Cert) : Except Refusal Unit := do
+def Prog.checkShape (p : Prog) (c : Cert)
+    (has : Instr → Bool := fun x => p.instrs.any fun i => decide (i = x)) : Except Refusal Unit := do
   if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
-  if !p.stepsAll c then throw "a parameter's step is not the gradient its rows compute"
+  if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
 
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
@@ -755,12 +882,13 @@ def compile (c : Cert) : Except Refusal Prog := do
   if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c
   let some D := widthDim c | throw "no width label"
-  let ((f, bw), p) ← (passes Entries.build c D).run {}
+  let ((f, bw), d) ← (passes Entries.build c D).run Draft.start
   let some (_, _, k, e) := f.readout | throw "no readout"
-  let p := { p with readout := e, scale := k, rows := termRows f bw }
-  if !checks c D p then throw "a program its own check does not read back"
+  let p := {d.prog with instrs := d.ins.toList, readout := e, scale := k, rows := termRows f bw}
+  let names := p.rows.foldl (fun t r => Intern.classify t r.expr) (Intern.classify d.token e)
+  if !Intern.verify c D p names then throw "a program its own check does not read back"
   if !p.wf then throw "an ill-formed program"
-  p.checkShape c
+  p.checkShape c (Intern.contains names)
   pure p
 
 end TensorEngine.Core.Netsor

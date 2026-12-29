@@ -103,7 +103,8 @@ theorem Prog.lower_facK (p : Prog) (μ : Model) {b : ℕ} {e tg : ℕ → ℝ} (
 
 /-- A homogeneous map reads with its atoms' factors at the model with scaled base constants. -/
 theorem Prog.ev_facK (hG : p.Wf) (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ) (W : Idx (p.matrices μ) n → ℝ)
-    {b : ℕ} {ok : ℕ → Bool} (hg : ∀ j < b, ok j = true → ∀ x, p.ev p.zeroVec (μ.scaleκ e) W (.g j) x = tg j * p.ev p.zeroVec μ W (.g j) x)
+    {b : ℕ} {ok : ℕ → Bool} (hg : ∀ j < b, ok j = true → ∀ x,
+      p.ev p.zeroVec (μ.scaleκ e) W (.g j) x = tg j * p.ev p.zeroVec μ W (.g j) x)
     (htg : ∀ j, 0 ≤ tg j) :
     ∀ {x : Expr}, x.homog b p.atInit.steady = true → x.path ok = true → x.Below b p.vecs.length false → ∀ i,
       p.ev p.zeroVec (μ.scaleκ e) W x i = x.facK e tg * p.ev p.zeroVec μ W x i := by
@@ -158,7 +159,8 @@ theorem linearT_gain {m : ℕ} (a b f : ℝ) (w : Fin m → Fin m → ℝ) (y : 
     G-var `j` is its gain `Prog.gainK` times the value at `κ`. -/
 theorem Prog.ev_gainK (hG : p.Wf) {e : ℕ → ℝ} (he : ∀ q, 0 < e q)
     (W : Idx (p.matrices μ) n → ℝ) :
-    ∀ j < p.forward, p.atInit.scales j = true → ∀ i, p.ev p.zeroVec (μ.scaleκ e) W (.g j) i = p.atInit.gainK e j * p.ev p.zeroVec μ W (.g j) i := by
+    ∀ j < p.forward, p.atInit.scales j = true → ∀ i,
+      p.ev p.zeroVec (μ.scaleκ e) W (.g j) i = p.atInit.gainK e j * p.ev p.zeroVec μ W (.g j) i := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
@@ -242,7 +244,8 @@ theorem Prog.cot_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh
         (fun x' hx' i' => Prog.exec_v_unit (μ := μ.scaleκ e) v W (Prog.vecs_lt_vectors hx') i') hb hpl i).trans
         (Prog.ev_facK hG.wf e (fun q => (he q).le) (p.atInit.gainK e) W
           (ok := p.atInit.scales) (fun j hj => Prog.ev_gainK hG.wf he W j hj)
-          (fun j => (Prog.gainK_pos p.atInit he j).le) (Expr.homog_mono hc _) (Expr.path_of (fun _ hj => hG.scales hh hj) hc) hb i)
+          (fun j => (Prog.gainK_pos p.atInit he j).le) (Expr.homog_mono hc _)
+          (Expr.path_of (fun _ hj => hG.scales hh hj) hc) hb i)
     have hxμ : p.ev p.zeroVec (μ.unit v) W xx i = p.ev p.zeroVec μ W xx i :=
       Prog.ev_unit_expr v W (Prog.fwd_unit hG v W)
         (fun x' hx' i' => Prog.exec_v_unit v W (Prog.vecs_lt_vectors hx') i') hb hpl i
@@ -467,7 +470,8 @@ theorem Prog.out_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh
     rw [← p.ev_init (μ.scaleκ e) W p.readout, ← p.ev_init μ W p.readout]
     exact Prog.ev_facK hG.wf e (fun q => (he q).le) (p.atInit.gainK e) W
           (ok := p.atInit.scales) (fun j hj => Prog.ev_gainK hG.wf he W j hj)
-      (fun j => (Prog.gainK_pos p.atInit he j).le) (Expr.homog_mono hro _) (Expr.path_of (fun _ hj => hG.scales hh hj) hro) (hG.readout.init _) j
+      (fun j => (Prog.gainK_pos p.atInit he j).le) (Expr.homog_mono hro _)
+      (Expr.path_of (fun _ hj => hG.scales hh hj) hro) (hG.readout.init _) j
   refine (congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun j _ => congrArg₂ (· * ·) (hr j) (hev j))).trans ?_
   unfold Prog.out
   rw [← mul_div_assoc, Finset.mul_sum]

@@ -56,7 +56,8 @@ theorem Expr.shape_sound {P V : List String} {sc : ℕ} {sd : Bool} :
         exact .seed
       · cases h
     · exact .mul sd (Expr.shape_sound h.1) (Expr.shape_sound h.2)
-  | .v _, h | .c _, h | .seed, h | .lit _, h | .mom _, h | .map .., h => by simp [Expr.shape, Expr.shapeStep, Expr.shapeWith, Expr.fold] at h
+  | .v _, h | .c _, h | .seed, h | .lit _, h | .mom _, h | .map .., h => by
+    simp [Expr.shape, Expr.shapeStep, Expr.shapeWith, Expr.fold] at h
 
 /-- `Prog.shaped` decides `Prog.Shaped`. -/
 theorem Prog.shaped_sound {p : Prog} (h : p.shaped = true) : p.Shaped := by

@@ -1,5 +1,6 @@
 /- A derivation's solves, in order. A solve can fix an exponent given to the derivation or the product on
    its ray of exponents settled by earlier single-axis solves. Soundness: `Proofs/Core/Chain.lean`. -/
+import TensorEngine.Core.Attained
 import TensorEngine.Core.Sha256
 import TensorEngine.Core.Verdict
 
@@ -127,7 +128,8 @@ def Solved.lines (s : Solved) (covered : List String)
   let backward := match s.route with
     | .ok (j, mask) => if (outs mask).isEmpty then refused s.lift.why else s!"{encode (outs mask)} {j}"
     | .error why => refused why
-  let gradient := s!"{encode (outs c.limit.grad)} {Protocol.pctEncode c.limit.gradWhy}"
+  let gradWhy := if c.limit.grad.any id then c.gradRefusal.getD "" else c.limit.gradWhy
+  let gradient := s!"{encode (outs c.routedGrad)} {Protocol.pctEncode gradWhy}"
   let limits := [s!"limit forward {forward}", s!"limit backward {backward}", s!"limit gradient {gradient}"]
   let rejected := (List.range errs.length).filterMap fun i =>
     (errs.getD i none).map fun why => s!"rejected {i} {Protocol.pctEncode why.text}"

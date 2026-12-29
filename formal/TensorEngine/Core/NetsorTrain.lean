@@ -18,7 +18,8 @@ def sgdOp (c : Cert) (g : GOp) (q : String) : Except Refusal Unit := do
   if e != -fin then throw s!"{q}: its step's entries are n^{e}, not the maximal update's n^{-fin}"
 
 /-- The first instruction applying matrix `m` (its transpose if `tr`). -/
-def Prog.useOf (p : Prog) (m : Nat) (tr : Bool) : Option Instr := p.instrs.find? fun i => !i.mom && i.mat == m && i.tr == tr
+def Prog.useOf (p : Prog) (m : Nat) (tr : Bool) : Option Instr :=
+  p.instrs.find? fun i => !i.mom && i.mat == m && i.tr == tr
 
 /-- Initial vector `i`'s base constant and gradient: the backward row of the tensor its op writes. -/
 def Prog.vecGrad (p : Prog) (i : Nat) : Option (Nat × Expr) := do

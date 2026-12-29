@@ -35,7 +35,8 @@ theorem Prog.lower_omits {a : ℕ} (U : (Fin a → ℝ) → ℕ → ℝ) (m : �
 
 /-- For `Prog.TrainNoKink`/`Prog.GateOpen`: a seed-free forward row read at step 0 at a later stage omits every
     `FwdFree` coordinate. -/
-theorem Prog.fwd0_omits (hg : p.Good) (hU : p.unshared = true) {s : ℕ} {e : Expr} (he : e.Below p.forward p.vecs.length false)
+theorem Prog.fwd0_omits (hg : p.Good) (hU : p.unshared = true) {s : ℕ} {e : Expr}
+    (he : e.Below p.forward p.vecs.length false)
     {t : Fin s} (ht : p.FwdFree μ t) : Omits t (p.evT μ s (p.lower μ.dOut e)) := by
   refine p.lower_omits (fun ξ => coord ((p.trained μ).row s ξ)) _ 0 t (fun c hc ξ x => ?_) e he
   have hc' : c < p.vectors μ + p.forward := by
@@ -94,7 +95,8 @@ theorem Prog.pre0_noAtom (hg : p.Good) (hU : p.unshared = true) (hG : p.atInit.g
   exact hξ
 
 /-- For `Prog.GateOpen`: every kernel's gate at a Gaussian pre-activation read at step 0 at a later stage is open. -/
-theorem Prog.pre0_gate (hg : p.Good) (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+theorem Prog.pre0_gate (hg : p.Good) (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {s : ℕ} (hs : (p.denote p.zeroVec μ).K ≤ s) {x : Expr} (hx : x.gauss p.params.length p.vecs.length p.forward = true)
     (h0 : x.ZFree p.zeroVec) (f : Kernel) : 0 < stdPi s {ξ | f.vjp 1 (p.evT μ s (p.lower μ.dOut x) ξ) ≠ 0} := by
   obtain ⟨w, hw, hev⟩ := p.lin0 hg hU hG hκ hs hx h0

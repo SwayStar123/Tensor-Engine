@@ -353,7 +353,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
       passes (Entries.lookup p) c D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc
-  simp only [bind, Except.bind, pure, Except.pure] at hc
+  simp only [bind, Except.bind, pure, Except.pure, Intern.verify_eq, Intern.contains_eq] at hc
   split at hc <;> try contradiction
   split at hc <;> try contradiction
   rename_i hnd

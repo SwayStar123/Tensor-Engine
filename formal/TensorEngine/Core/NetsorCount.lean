@@ -96,18 +96,19 @@ theorem Plan.push_extends (t : Plan n) (x y : Nat) : t.Extends (t.push x y) := b
   have hn : t.next + 1 ≤ a.size := ha
   change read (t.run (send _ _ _ _)) _ = _
   rw [send_other a (Nat.ne_of_lt h.1)]
-  exact h.2 _ (by simp; omega) w q hq
+  exact h.2 _ (by simpa using Nat.le_of_succ_le hn) w q hq
 
 theorem Plan.push_valid {t : Plan n} {l r : Expr} {x y : Nat} (hl : t.Valid l x) (hr : t.Valid r y) :
     (t.push x y).Valid (.mul l r) t.next := by
   refine ⟨Nat.lt_succ_self _, fun a ha w q hq => ?_⟩
   have hj : t.next < a.size := ha
   change read (t.run (send _ _ _ _)) _ = read (t.run (send _ _ _ a)) _ + _
-  rw [send_self hj, hr.2 _ (by simp; omega) w q hq, hl.2 _ (by simp; omega) w q hq,
+  have hle := Nat.le_of_lt hj
+  rw [send_self hj, hr.2 _ (by simpa using hle) w q hq, hl.2 _ (by simpa using hle) w q hq,
     t.fresh _ (Nat.le_refl _) _ _ _ hq, weight, Nat.mul_add, Nat.add_assoc]
 
 theorem Plan.base (n q : Nat) : (start n).Valid (.c q) (min q n) := by
-  refine ⟨by simp [start]; omega, fun a ha w j hj => ?_⟩
+  refine ⟨Nat.lt_succ_of_lt (Nat.lt_succ_of_le (Nat.min_le_right q n)), fun a ha w j hj => ?_⟩
   have hn : n + 2 ≤ a.size := ha
   simp only [start, id_eq, weight]
   by_cases h : min q n = j
@@ -128,13 +129,13 @@ theorem Plan.Extends.trans {s t u : Plan n} (h : s.Extends t) (k : t.Extends u) 
 structure Build (n : Nat) where
   plan : Plan n
   base : (Plan.start n).Extends plan
-  memo : Dag.Index (Expr × Nat)
+  memo : Dag.Tree (Expr × Nat)
   valid : memo.All (fun x => plan.Valid x.1 x.2)
 
 variable {β : Type} [Subsingleton β]
 
 def Build.empty (n : Nat) : Build n :=
-  ⟨Plan.start n, .refl _, .empty, trivial⟩
+  ⟨Plan.start n, .refl _, .empty, .empty⟩
 
 /-- A join emits exactly one reverse addition. Both edges are kept, including a repeated operand. -/
 def Build.join (s : Build n) (i j : Nat) : Build n where
@@ -144,7 +145,7 @@ def Build.join (s : Build n) (i j : Nat) : Build n where
   valid := s.valid.mono fun x hx => s.plan.push_extends i j x.1 x.2 hx
 
 def Build.save (s : Build n) (e : Expr) (key i : Nat) (hi : s.plan.Valid e i) : Build n :=
-  { s with memo := s.memo.put (e, i) System.Platform.numBits key, valid := s.valid.put hi _ _ }
+  { s with memo := s.memo.put (e, i) key, valid := s.valid.put hi _ }
 
 abbrev Next (s : Build n) (e : Expr) (β : Type) :=
   ∀ t : Build n, s.plan.Extends t.plan → ∀ i, t.plan.Valid e i → β

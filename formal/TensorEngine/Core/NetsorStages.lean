@@ -12,7 +12,8 @@ def scanStep {α : Type} (z : α) (test : StageTest α) (a : Array α) (i : Inst
 def Prog.scan {α : Type} (p : Prog) (z : α) (test : StageTest α) : Array α :=
   p.instrs.foldl (scanStep z test) #[]
 
-theorem scan_size {α : Type} (z : α) (test : StageTest α) (l : List Instr) (a : Array α) : (l.foldl (scanStep z test) a).size = a.size + l.length := by
+theorem scan_size {α : Type} (z : α) (test : StageTest α) (l : List Instr) (a : Array α) :
+    (l.foldl (scanStep z test) a).size = a.size + l.length := by
   induction l generalizing a with
   | nil => simp
   | cons i l ih =>
@@ -25,17 +26,20 @@ theorem scan_prefix {α : Type} (z : α) (test : StageTest α) (l : List Instr) 
   induction l generalizing a with
   | nil => rfl
   | cons i l ih =>
-    rw [List.foldl_cons, ih (scanStep z test a i) (by simp only [scanStep, Array.size_push]; omega)]
+    rw [List.foldl_cons, ih (scanStep z test a i) (by simpa [scanStep] using Nat.lt_succ_of_lt hj)]
     simp [scanStep, Array.getElem?_push, Nat.ne_of_lt hj]
 
-theorem Prog.scan_eq {p : Prog} {α : Type} (z : α) (test : StageTest α) {j : Nat} {i : Instr} (hi : p.instrs[j]? = some i) :
+theorem Prog.scan_eq {p : Prog} {α : Type} (z : α) (test : StageTest α) {j : Nat} {i : Instr}
+    (hi : p.instrs[j]? = some i) :
     (p.scan z test)[j]?.getD z = test j (fun k => if k < j then (p.scan z test)[k]?.getD z else z) i := by
   obtain ⟨hl, rfl⟩ := List.getElem?_eq_some_iff.mp hi
   let a := (p.instrs.take j).foldl (scanStep z test) #[]
   have ha : a.size = j := by simp [a, scan_size, Nat.min_eq_left (Nat.le_of_lt hl)]
   have htab : p.scan z test = (p.instrs.drop (j + 1)).foldl (scanStep z test) (scanStep z test a p.instrs[j]) := by
     unfold Prog.scan
-    conv => lhs; rw [← List.take_append_drop (j + 1) p.instrs, List.take_succ_eq_append_getElem hl]
+    conv =>
+      lhs
+      rw [← List.take_append_drop (j + 1) p.instrs, List.take_succ_eq_append_getElem hl]
     simp only [List.foldl_append, List.foldl_cons, List.foldl_nil, a]
   have hv : (fun k => a[k]?.getD z) = fun k => if k < j then (p.scan z test)[k]?.getD z else z := by
     funext k
@@ -44,10 +48,13 @@ theorem Prog.scan_eq {p : Prog} {α : Type} (z : α) (test : StageTest α) {j : 
       have hks : k < (scanStep z test a p.instrs[j]).size := by
         simp only [scanStep, Array.size_push]
         omega
-      rw [ite_eq_left hk, htab, scan_prefix z test _ _ hks, scanStep, Array.getElem?_push, ite_eq_right (Nat.ne_of_lt hka)]
+      rw [ite_eq_left hk, htab, scan_prefix z test _ _ hks, scanStep, Array.getElem?_push,
+        ite_eq_right (Nat.ne_of_lt hka)]
     · simp [hk, Array.getElem?_eq_none (show a.size ≤ k by omega)]
   have hj : j < (scanStep z test a p.instrs[j]).size := by simp [scanStep, ha]
-  conv => lhs; rw [htab, scan_prefix z test _ _ hj, scanStep, Array.getElem?_push, ha, hv]
+  conv =>
+    lhs
+    rw [htab, scan_prefix z test _ _ hj, scanStep, Array.getElem?_push, ha, hv]
   simp
 
 /-! A stage fold sees an array of previous results. Its local operation can
@@ -89,15 +96,17 @@ theorem stable (a : Array α) (v : α) (e : Expr) (h : need e ≤ a.size) :
   all_goals rw [A.stable a v _ h.1]
   all_goals first
     | rfl
-    | (rename_i l r; rw [l h.2.1, r h.2.2])
-    | (rename_i ih; rw [ih h.2.1])
+    | rename_i l r
+      rw [l h.2.1, r h.2.2]
+    | rename_i ih
+      rw [ih h.2.1]
 
 /-- The persistent index only holds settled nodes. Even a malformed input is
     evaluated with a local memo; out-of-scope references are not retained. -/
 structure Memo (a : Array α) where
-  keep : Index (Expr × (β × Nat)) := .empty
+  keep : Tree (Expr × (β × Nat)) := .empty
   valid : keep.All (fun p => p.2 = run A a p.1 ∧ p.2.2 ≤ a.size)
-  localNodes : Index (Σ x, Answer (run A a) x) := .empty
+  localNodes : Tree (Σ x, Answer (run A a) x) := .empty
 
 def Memo.next {A : Algebra α β} {a : Array α} (m : Memo A a) (v : α) : Memo A (a.push v) where
   keep := m.keep
@@ -112,9 +121,9 @@ variable {A} {a : Array α}
 def Memo.put (m : Memo A a) (e : Expr) (ptr : Nat) (x : Answer (run A a) e) : Memo A a :=
   if h : x.val.2 ≤ a.size then
     {m with
-      keep := m.keep.put (e, x.val) System.Platform.numBits ptr
-      valid := m.valid.put ⟨x.property, h⟩ _ _}
-  else {m with localNodes := m.localNodes.put ⟨e, x⟩ System.Platform.numBits ptr}
+      keep := m.keep.put (e, x.val) ptr
+      valid := m.valid.put ⟨x.property, h⟩ _}
+  else {m with localNodes := m.localNodes.put ⟨e, x⟩ ptr}
 
 variable [Subsingleton γ]
 
@@ -138,30 +147,6 @@ def cached (e : Expr) (m : Memo A a) (k : Next A a e γ) (miss : Next A a e γ �
         | isFalse _ => fill ()
       | none => fill ()) (fun _ _ => Subsingleton.elim _ _)
 
-def visit (e : Expr) (m : Memo A a) (k : Next A a e γ) : γ :=
-  cached e m k fun save =>
-    let z := (A.z, 0)
-    match e with
-    | .act op x =>
-      visit x m fun l s => save ⟨combine A a (.act op x) l.val z, by rw [l.property]; rfl⟩ s
-    | .map op x =>
-      visit x m fun l s => save ⟨combine A a (.map op x) l.val z, by rw [l.property]; rfl⟩ s
-    | .mul x y =>
-      visit x m fun l s => visit y s fun r t =>
-        save ⟨combine A a (.mul x y) l.val r.val, by rw [l.property, r.property]; rfl⟩ t
-    | .add x y =>
-      visit x m fun l s => visit y s fun r t =>
-        save ⟨combine A a (.add x y) l.val r.val, by rw [l.property, r.property]; rfl⟩ t
-    | .vjp op x y =>
-      visit x m fun l s => visit y s fun r t =>
-        save ⟨combine A a (.vjp op x y) l.val r.val, by rw [l.property, r.property]; rfl⟩ t
-    | .g i => save ⟨combine A a (.g i) z z, rfl⟩ m
-    | .v i => save ⟨combine A a (.v i) z z, rfl⟩ m
-    | .c i => save ⟨combine A a (.c i) z z, rfl⟩ m
-    | .lit q => save ⟨combine A a (.lit q) z z, rfl⟩ m
-    | .mom j => save ⟨combine A a (.mom j) z z, rfl⟩ m
-    | .seed => save ⟨combine A a .seed z z, rfl⟩ m
-
 variable (A)
 
 def step (a : Array α) (i : Instr) : Array α :=
@@ -172,17 +157,18 @@ def loop (items : List Instr) (a : Array α) (m : Memo A a) : {v // v = items.fo
     ⟨fun x y => Subtype.ext (x.property.trans y.property.symm)⟩
   match items with
   | [] => ⟨a, rfl⟩
-  | i :: is => visit i.input m fun y t =>
+  | i :: is => Dag.visit (A.z, 0) (combine A a) cached (direct _) i.input m fun y t =>
     let v := A.emit i y.val.1
     let rest := loop is (a.push v) (t.next v)
-    ⟨rest.val, by rw [rest.property]; simp only [v, y.property, run_eq, List.foldl_cons, step]⟩
+    have hy : y.val = run A a i.input := y.property
+    ⟨rest.val, by simp only [rest.property, v, hy, run_eq, List.foldl_cons, step]⟩
 
-def scan (p : Prog) : Array α := (loop A p.instrs #[] {keep := .empty, valid := trivial}).val
+def scan (p : Prog) : Array α := (loop A p.instrs #[] {keep := .empty, valid := .empty}).val
 
 theorem scan_eq (p : Prog) (z : α) (test : StageTest α)
     (h : ∀ a i, step A a i = scanStep z test a i) :
     scan A p = p.scan z test := by
-  rw [scan, (loop A p.instrs #[] {keep := .empty, valid := trivial}).property, funext (fun a => funext (h a))]
+  rw [scan, (loop A p.instrs #[] {keep := .empty, valid := .empty}).property, funext (fun a => funext (h a))]
   rfl
 
 end Stages

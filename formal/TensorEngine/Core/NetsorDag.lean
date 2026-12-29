@@ -12,13 +12,13 @@ def Kernel.ofName : String → Option Kernel
   | "silu" => some .silu
   | _ => none
 
-/-- A coordinatewise map of a non-negative row or moment: `rsqrt ε` is `x ↦ 1 / √(max x 0 + ε)`, for `ε > 0` (bounded and continuous). -/
+/-- Bounded continuous map of a row or moment: `rsqrt ε` is `x ↦ 1 / √(max x 0 + ε)`, for `ε > 0`. -/
 inductive ScalarMap
   | rsqrt (ε : Rat) (pos : 0 < ε)
 deriving BEq, DecidableEq, Repr
 
 /-- A row's coordinate map over G-vars, initial vectors and base constants, through the catalogue's maps and VJPs;
-    `seed` is the readout's backward Σ_r ℓ'_r(κy) u_r. `mom b` is moment instruction `b`'s value, `lit` a fixed constant. -/
+    `seed` is the readout's backward Σ_r ℓ'_r(κy) u_r, `mom b` a moment register, `lit` a fixed constant. -/
 inductive Expr
   | g (j : Nat)
   | v (i : Nat)
@@ -41,133 +41,75 @@ def Expr.fold {α : Type} (z : α) (step : Expr → α → α → α) : Expr →
 
 namespace Dag
 
-/-- A sparse radix index. One path per address, at most one bit per machine-word bit.
-    Correctness of a hit comes from the checked key and stored answer, not the index. -/
-inductive Index (α : Type) where
-  | empty
-  | entry (key : Nat) (value : α)
-  | branch (even odd : Index α)
-
 variable {α : Type}
-
-def Index.get (key : Nat) : Index α → Option α
-  | .empty => none
-  | .entry k v => if key == k then some v else none
-  | .branch l r => if key % 2 == 0 then l.get (key / 2) else r.get (key / 2)
-
-def Index.put (v : α) (fuel key : Nat) (m : Index α) : Index α :=
-  match fuel, m with
-  | 0, _ | _, .empty => .entry key v
-  | n + 1, .entry k w =>
-    if k == key then .entry key v
-    else
-      let old := Index.entry (k / 2) w
-      let l := if k % 2 == 0 then old else .empty
-      let r := if k % 2 == 0 then .empty else old
-      if key % 2 == 0 then .branch (l.put v n (key / 2)) r else .branch l (r.put v n (key / 2))
-  | n + 1, .branch l r =>
-    if key % 2 == 0 then .branch (l.put v n (key / 2)) r else .branch l (r.put v n (key / 2))
-
 abbrev Answer (f : Expr → α) (x : Expr) := {v : α // v = f x}
 variable {β : Type} [Subsingleton β]
 
-namespace Index
-
-variable {α : Type} {P Q : α → Prop}
-
-def All (P : α → Prop) : Index α → Prop
-  | .empty => True
-  | .entry _ v => P v
-  | .branch l r => l.All P ∧ r.All P
-
-theorem All.mono {m : Index α} (h : m.All P) (f : ∀ a, P a → Q a) : m.All Q := by
-  induction m with
-  | empty => trivial
-  | entry k v => exact f _ h
-  | branch l r il ir => exact ⟨il h.1, ir h.2⟩
-
-theorem All.get_some {m : Index α} (h : m.All P) {k : Nat} {v : α} (hv : m.get k = some v) : P v := by
-  induction m generalizing k with
-  | empty => cases hv
-  | entry i a =>
-    rw [get] at hv
-    split at hv <;> cases hv
-    exact h
-  | branch l r il ir =>
-    rw [get] at hv
-    split at hv
-    · exact il h.1 hv
-    · exact ir h.2 hv
-
-theorem All.put {m : Index α} (h : m.All P) {v : α} (hv : P v) (fuel key : Nat) :
-    (m.put v fuel key).All P := by
-  induction fuel generalizing m key with
-  | zero => exact hv
-  | succ n ih =>
-    cases m with
-    | empty => exact hv
-    | branch l r =>
-      rw [Index.put]
-      split
-      · exact ⟨ih h.1 _, h.2⟩
-      · exact ⟨h.1, ih h.2 _⟩
-    | entry k w =>
-      rw [Index.put]
-      split
-      · exact hv
-      · have hl : All P (if k % 2 == 0 then .entry (k/2) w else .empty) := by
-          split
-          · exact h
-          · trivial
-        have hr : All P (if k % 2 == 0 then .empty else .entry (k/2) w) := by
-          split
-          · trivial
-          · exact h
-        by_cases hkey : (key % 2 == 0) = true
-        · simp only [hkey, ite_true]
-          exact ⟨ih hl _, hr⟩
-        · simp only [hkey]
-          exact ⟨hl, ih hr _⟩
-
-end Index
-
-/-- A sparse radix map on natural keys, also used to record the leaves of a Gaussian sum. -/
+/-- Sparse radix map for compiler keys, DAG memo entries and Gaussian leaves. -/
 inductive Tree (α : Type)
   | empty
-  | node (val : Option α) (left right : Tree α)
+  | node (val : Option α) (children : Array (Tree α))
 
 namespace Tree
 
 variable {α : Type}
 
-def get : Tree α → Nat → Option α
-  | .empty, _ => none
-  | .node a l r, n =>
-    if n = 0 then a else if n % 2 = 0 then l.get (n/2) else r.get (n/2)
+def kids (t : Array (Tree α)) : Vector (Tree α) 16 :=
+  if h : t.size = 16 then ⟨t, h⟩ else Vector.replicate 16 .empty
+
+@[simp] theorem kids_of (v : Vector (Tree α) 16) : kids v.toArray = v := by simp [kids]
+
+def get (m : Tree α) (n : Nat) : Option α := match m with
+  | .empty => none
+  | .node a t => if n = 0 then a else (kids t)[n%16].get (n/16)
+termination_by n
+decreasing_by omega
 
 def put (v : α) (m : Tree α) (n : Nat) : Tree α :=
-  let (a, l, r) := match m with
-    | .empty => (none, .empty, .empty)
-    | .node a l r => (a, l, r)
-  if h : n = 0 then .node (some v) l r
-  else if n % 2 = 0 then .node a (l.put v (n/2)) r else .node a l (r.put v (n/2))
+  let (a,t) := match m with
+    | .empty => (none, Vector.replicate 16 (Tree.empty : Tree α))
+    | .node a t => (a,kids t)
+  if n = 0 then .node (some v) t.toArray
+  else .node a (t.set (n%16) (t[n%16].put v (n/16))).toArray
 termination_by n
-decreasing_by all_goals omega
+decreasing_by omega
 
 theorem get_put (m : Tree α) (v : α) (i j : Nat) :
     (m.put v i).get j = if j = i then some v else m.get j := by
   induction i using Nat.strongRecOn generalizing m j with
   | ind i ih =>
-    have go {m : Tree α} (hi : i ≠ 0) (hj : j ≠ 0) (he : i % 2 = j % 2) :
-        (m.put v (i/2)).get (j/2) = if j = i then some v else m.get (j/2) := by
-      rw [ih _ (show i/2 < i by omega)]
+    have go {m : Tree α} (hi : i ≠ 0) (he : i % 16 = j % 16) :
+        (m.put v (i/16)).get (j/16) = if j = i then some v else m.get (j/16) := by
+      rw [ih _ (show i/16 < i by omega)]
       by_cases h : j = i
       · simp [h]
-      · simp [h, show j/2 ≠ i/2 by omega]
+      · simp [h, show j/16 ≠ i/16 by omega]
     cases m <;> rw [put] <;> by_cases hi : i = 0 <;> by_cases hj : j = 0 <;>
-      by_cases he : i % 2 = 0 <;> by_cases hf : j % 2 = 0 <;>
-      simp [get, hi, hj, he, hf] <;>
-      first | rw [go hi hj (by omega)] <;> rfl | simp [show j ≠ i by omega] | omega
+      by_cases he : i % 16 = j % 16 <;>
+      simp only [get, hi, hj, he, kids_of, Vector.getElem_set, Vector.getElem_replicate, ↓reduceIte] <;>
+      first | rw [go hi he] <;> simp [get] | simp [show j ≠ i by omega] <;> omega
+
+variable {P Q : α → Prop}
+
+structure All (P : α → Prop) (s : Tree α) : Prop where
+  get_some : ∀ {k v}, s.get k = some v → P v
+
+theorem All.empty : (Tree.empty : Tree α).All P := by
+  constructor
+  intro k v h
+  simp [get] at h
+
+theorem All.mono {m : Tree α} (h : m.All P) (f : ∀ a, P a → Q a) : m.All Q :=
+  ⟨fun hv => f _ (h.get_some hv)⟩
+
+theorem All.put {m : Tree α} (h : m.All P) {v : α} (hv : P v) (key : Nat) : (m.put v key).All P := by
+  constructor
+  intro i x hx
+  rw [get_put] at hx
+  split at hx
+  · exact Option.some.inj hx ▸ hv
+  · exact h.get_some hx
+
 end Tree
 
 abbrev Key := Expr × Nat × Nat
@@ -238,7 +180,7 @@ theorem Link.mono {d f : Dict} {e i} (h : Link d e i) (hdf : d.Ext f) : Link f e
 
 theorem Link.unique {d : Dict} {e i j} (h : Link d e i) (g : Link d e j) : i = j := by
   induction h generalizing j with
-  | nil => cases g; rfl
+  | nil => cases g <;> rfl
   | node _ _ hk l r =>
     cases g with
     | node a b c =>
@@ -249,7 +191,7 @@ def Dict.Injective (d : Dict) : Prop := ∀ x y i, d.lookup x = some i → d.loo
 
 theorem Link.inj {d : Dict} {x y i} (h : Link d x i) (g : Link d y i) (hd : d.Injective) : x = y := by
   induction h generalizing y with
-  | nil => cases g; rfl
+  | nil => cases g <;> rfl
   | @node e i j k _ _ hk l r =>
     cases g with
     | @node f a b _ u v w =>
@@ -257,16 +199,24 @@ theorem Link.inj {d : Dict} {x y i} (h : Link d x i) (g : Link d y i) (hd : d.In
       subst a b
       exact congrArg some (by rw [← rebuild_eq e, he, l u, r v, rebuild_eq])
 
+theorem Dict.insert_ext {d : Dict} {k : Key} (h : d.lookup k = none) (i : Nat) :
+    d.Ext (d.insert k i) := by
+  intro a b hab
+  have ne : a ≠ k := by
+    rintro rfl
+    simp [hab] at h
+  rwa [insert_eq, ite_eq_right ne]
+
 structure Names where
   dict : Dict
   next : Nat
   injective : dict.Injective
   small : ∀ k i, dict.lookup k = some i → i < next
-  memo : Index (Expr × Nat)
+  memo : Tree (Expr × Nat)
   valid : memo.All fun p => Link dict (some p.1) p.2
 
 def Names.empty : Names :=
-  ⟨.empty, 0, by simp [Dict.Injective, Dict.lookup, Tree.get], by simp [Dict.lookup, Tree.get], .empty, trivial⟩
+  ⟨.empty, 0, by simp [Dict.Injective, Dict.lookup, Tree.get], by simp [Dict.lookup, Tree.get], .empty, .empty⟩
 
 def Names.fresh (s : Names) (k : Key) (h : s.dict.lookup k = none) : Names where
   dict := s.dict.insert k s.next
@@ -285,13 +235,10 @@ def Names.fresh (s : Names) (k : Key) (h : s.dict.lookup k = none) : Names where
     intro x i hx
     rw [Dict.insert_eq] at hx
     split at hx
-    · rw [← Option.some.inj hx]; omega
+    · exact Option.some.inj hx ▸ Nat.lt_succ_self _
     · exact Nat.lt_succ_of_lt (s.small _ _ hx)
   memo := s.memo
-  valid := s.valid.mono fun _ hl => hl.mono (by
-    intro a b hab
-    rw [Dict.insert_eq, ite_eq_right (show a ≠ k by rintro rfl; rw [h] at hab; cases hab)]
-    exact hab)
+  valid := s.valid.mono fun _ hl => hl.mono (Dict.insert_ext h _)
 
 abbrev Next (s : Names) (e : Expr) (β : Type) :=
   ∀ t : Names, s.dict.Ext t.dict → ∀ i, Link t.dict (some e) i → β
@@ -305,17 +252,13 @@ def Names.intern (s : Names) (e : Expr) (i j : Nat) (hi : Link s.dict (left e) i
   | some n => k s (.refl _) (n+1) (.node hi hj h)
   | none =>
     let t := s.fresh key h
-    have ext : s.dict.Ext t.dict := by
-      intro a b hab
-      change (s.dict.insert key s.next).lookup a = _
-      rw [Dict.insert_eq, ite_eq_right (show a ≠ key by rintro rfl; rw [h] at hab; cases hab)]
-      exact hab
+    have ext : s.dict.Ext t.dict := Dict.insert_ext h _
     k t ext (s.next+1) (.node (hi.mono ext) (hj.mono ext) (by
       change (s.dict.insert key s.next).lookup key = some _
       simp [Dict.insert_eq]))
 
 def Names.save (s : Names) (e : Expr) (ptr i : Nat) (hi : Link s.dict (some e) i) : Names :=
-  {s with memo := s.memo.put (e,i) System.Platform.numBits ptr, valid := s.valid.put hi _ _}
+  {s with memo := s.memo.put (e,i) ptr, valid := s.valid.put hi _}
 
 def Names.cached (s : Names) (e : Expr) (k : Next s e β) (miss : Next s e β → β) : β :=
   withPtrAddr e (fun ptr =>
@@ -367,7 +310,7 @@ def indexedEq : DecidableEq Expr := fun x y =>
   withPtrEqDecEq x y (fun _ => compareNodes x y .empty fun d _ => d)
 
 structure Cache (f : Expr → α) where
-  nodes : Index (Σ x, Answer f x) := .empty
+  nodes : Tree (Σ x, Answer f x) := .empty
   comparisons : Names := .empty
 
 variable {f : Expr → α}
@@ -379,7 +322,7 @@ def memo (e : Expr) (m : Cache f) (k : Answer f e → Cache f → β)
   withPtrAddr e (fun ptr =>
     let key := ptr.toNat
     let fill := fun _ : Unit =>
-      miss (fun a m' => k a {m' with nodes := m'.nodes.put ⟨e, a⟩ System.Platform.numBits key})
+      miss (fun a m' => k a {m' with nodes := m'.nodes.put ⟨e, a⟩ key})
     match m.nodes.get key with
     | none => fill ()
     | some ⟨x, a⟩ =>
@@ -390,25 +333,28 @@ def memo (e : Expr) (m : Cache f) (k : Answer f e → Cache f → β)
 variable (z : α) (step : Expr → α → α → α)
 
 /-- A multiplication rule may consult the common table of structural codes. -/
-abbrev MulStep (step : Expr → α → α → α) (β : Type) :=
-  ∀ (x y : Expr) (l r : α), Names → ({v // v = step (.mul x y) l r} → Names → β) → β
+abbrev MulStep (step : Expr → α → α → α) (σ β : Type) :=
+  ∀ (x y : Expr) (l r : α), σ → ({v // v = step (.mul x y) l r} → σ → β) → β
 
-def direct : MulStep step β := fun _ _ _ _ cs k => k ⟨_, rfl⟩ cs
+def direct {σ : Type} : MulStep step σ β := fun _ _ _ _ cs k => k ⟨_, rfl⟩ cs
 
 /-- The state is threaded through both children, including asymmetric shared descendants. -/
-def visit (mul : MulStep step β) (e : Expr) (m : Cache (Expr.fold z step))
-    (k : Answer (Expr.fold z step) e → Cache (Expr.fold z step) → β) : β :=
-  memo e m k fun save =>
+def visit {σ : Type}
+    (cache : ∀ x, σ → (Answer (Expr.fold z step) x → σ → β) → ((Answer (Expr.fold z step) x → σ → β) → β) → β)
+    (mul : MulStep step σ β) (e : Expr) (m : σ) (k : Answer (Expr.fold z step) e → σ → β) : β :=
+  cache e m k fun save =>
     match e with
-    | .act op x => visit mul x m fun a s => save ⟨step (.act op x) a.val z, by rw [a.property]; rfl⟩ s
-    | .map op x => visit mul x m fun a s => save ⟨step (.map op x) a.val z, by rw [a.property]; rfl⟩ s
-    | .vjp op x y => visit mul x m fun a s => visit mul y s fun b t =>
-      save ⟨step (.vjp op x y) a.val b.val, by rw [a.property, b.property]; rfl⟩ t
-    | .add x y => visit mul x m fun a s => visit mul y s fun b t =>
-      save ⟨step (.add x y) a.val b.val, by rw [a.property, b.property]; rfl⟩ t
-    | .mul x y => visit mul x m fun a s => visit mul y s fun b t =>
-      mul x y a.val b.val t.comparisons fun v cs =>
-        save ⟨v.val, by rw [v.property, a.property, b.property]; rfl⟩ {t with comparisons := cs}
+    | .act op x => visit cache mul x m fun a s =>
+      save ⟨step (.act op x) a.val z, by simp only [a.property, Expr.fold]⟩ s
+    | .map op x => visit cache mul x m fun a s =>
+      save ⟨step (.map op x) a.val z, by simp only [a.property, Expr.fold]⟩ s
+    | .vjp op x y => visit cache mul x m fun a s => visit cache mul y s fun b t =>
+      save ⟨step (.vjp op x y) a.val b.val, by simp only [a.property, b.property, Expr.fold]⟩ t
+    | .add x y => visit cache mul x m fun a s => visit cache mul y s fun b t =>
+      save ⟨step (.add x y) a.val b.val, by simp only [a.property, b.property, Expr.fold]⟩ t
+    | .mul x y => visit cache mul x m fun a s => visit cache mul y s fun b t =>
+      mul x y a.val b.val t fun v u =>
+        save ⟨v.val, by simp only [v.property, a.property, b.property, Expr.fold]⟩ u
     | .g j => save ⟨step (.g j) z z, rfl⟩ m
     | .v i => save ⟨step (.v i) z z, rfl⟩ m
     | .c q => save ⟨step (.c q) z z, rfl⟩ m
@@ -419,37 +365,38 @@ def visit (mul : MulStep step β) (e : Expr) (m : Cache (Expr.fold z step))
 def run (e : Expr) : Answer (Expr.fold z step) e :=
   haveI : Subsingleton (Answer (Expr.fold z step) e) :=
     ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
-  visit z step (direct step) e {} (fun a _ => a)
+  visit z step memo (direct step) e {} (fun a _ => a)
 
 variable {γ δ : Type} (get : γ → Expr) (emit : γ → α → δ)
 
-def map (mul : MulStep step β) (items : List γ) (m : Cache (Expr.fold z step))
+def map (items : List γ) (m : Cache (Expr.fold z step))
     (k : {ys // ys = items.map fun x => emit x ((get x).fold z step)} → Cache (Expr.fold z step) → β) : β :=
   match items with
   | [] => k ⟨[], rfl⟩ m
   | x :: xs =>
-    visit z step mul (get x) m fun a s =>
-      map mul xs s fun rest t =>
-        k ⟨emit x a.val :: rest.val, by rw [a.property, rest.property]; rfl⟩ t
+    visit z step memo (direct step) (get x) m fun a s =>
+      map xs s fun rest t =>
+        k ⟨emit x a.val :: rest.val, by simp only [a.property, rest.property, List.map_cons]⟩ t
 
 def batch (items : List γ) : {ys // ys = items.map fun x => emit x ((get x).fold z step)} :=
   haveI : Subsingleton {ys // ys = items.map fun x => emit x ((get x).fold z step)} :=
     ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
-  map z step get emit (direct step) items {} fun a _ => a
+  map z step get emit items {} fun a _ => a
 
 /-- A single equality cache belongs to the whole traversal, not to an individual product. -/
 def sqStep (step : Expr → α → α → Bool → α) (e : Expr) (l r : α) : α :=
   step e l r (match e with | .mul x y => decide (x = y) | _ => false)
 
-def checkMul (step : Expr → α → α → Bool → α) : MulStep (sqStep step) β :=
-  fun x y l r cs k => compareNodes x y cs fun d cs' =>
+def checkMul (step : Expr → α → α → Bool → α) :
+    MulStep (sqStep step) (Cache (Expr.fold z (sqStep step))) β :=
+  fun x y l r t k => compareNodes x y t.comparisons fun d cs =>
     k ⟨step (.mul x y) l r (@decide (x = y) d), by
-      by_cases h : x = y <;> simp [sqStep, h]⟩ cs'
+      by_cases h : x = y <;> simp [sqStep, h]⟩ {t with comparisons := cs}
 
 def checked (step : Expr → α → α → Bool → α) (e : Expr) : Answer (Expr.fold z (sqStep step)) e :=
   haveI : Subsingleton (Answer (Expr.fold z (sqStep step)) e) :=
     ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
-  visit z (sqStep step) (checkMul step) e {} (fun a _ => a)
+  visit z (sqStep step) memo (checkMul z step) e {} (fun a _ => a)
 
 end Dag
 

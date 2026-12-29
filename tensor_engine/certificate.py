@@ -43,7 +43,7 @@ from .rulecheck_fields import Along, assumption_fields, deviations, group, mono,
 from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
-PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
+PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, op-output cotangents
 BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "pin ", "point ", "given ", "stated ", "decided ")
 
 
@@ -295,10 +295,11 @@ class Report:
     non-laziness desideratum. ``indep``:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``, ``gradient``), the
     outputs whose init forward rows the core reads through the master theorem, whose backward edges' random backward
-    independence the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), or whose op's parameter's init
-    gradient it reads at update attainment; for the backward pass the index of the route's
-    bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and the reason
-    for an empty pass or the first skipped forward gauge."""
+    independence the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), or whose init cotangents
+    the update-attainment reader takes through ``routeGrad`` under the stated Gaussian premise. These are gradients
+    at op outputs, not parameter gradients; a zero-start bias is eligible. The backward pass also gives the index of
+    its strictly certified bound (relabelled only with its pins held fixed). A reason explains an empty pass or
+    the first skipped forward gauge."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str

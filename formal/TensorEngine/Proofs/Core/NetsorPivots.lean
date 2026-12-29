@@ -1,7 +1,7 @@
-/- The master theorem's two premises for a compiled program (`Core/Netsor.lean`'s `unshared`, `gaussFwd`, `kinkFree`
-   checks): the pivots (`Prog.pivots`) and no relu VJP at a kink (`Prog.noKink`). With no earlier use of its matrix,
-   a vector or forward matrix stage's limit row is its pivot times its own Gaussian coordinate, so the pivot is positive, a
-   Gaussian pre-activation is a nonzero linear form of the row (null at 0) and a moment stage's input is 0. -/
+/- Freshness identifies a vector or forward matrix row with its pivot times
+   its Gaussian coordinate. A live vector has positive pivot; a zero-start
+   vector has pivot zero. Forward matrix inputs need positive support.
+   Moment stages have zero matrix input. ReLU VJPs need no atom at zero. -/
 import TensorEngine.Proofs.Core.NetsorProg
 import TensorEngine.Proofs.Core.NetsorSupport
 
@@ -67,7 +67,9 @@ def Prog.IsG (p : Prog) (μ : Model) (s : ℕ) : Prop :=
 theorem Prog.plain_isG (h : p.Good) {s : ℕ} (hs : s < p.vectors μ + p.forward) : p.IsG μ s := by
   by_cases hv : s < p.vectors μ
   · exact Or.inl hv
-  · have hl : s - p.vectors μ < p.instrs.length := by have := h.fwd; omega
+  · have hl : s - p.vectors μ < p.instrs.length := by
+      have := h.fwd
+      omega
     exact Or.inr ((Prog.gSlot_iff hl).2 (Prog.plain_matrix h.plain hl))
 
 theorem Expr.reluAll_of_vjpFree {ok : Expr → Bool} : ∀ {e : Expr}, e.vjpFree = true → e.reluAll ok = true
@@ -483,7 +485,8 @@ theorem Spec.coord_row {M : ℕ} (S : Spec M) {s : ℕ} (hf : ∀ t < s, S.mat t
   · simp [coord, hs]
 
 /-- An initial vector's or forward G-var's coordinate of the init limit row is its pivot times its own coordinate. -/
-theorem Prog.denote_own (hU : p.unshared = true) {a c : ℕ} (hc : c < p.vectors μ + p.forward) (hg : p.IsG μ c) (ξ : Fin a → ℝ) :
+theorem Prog.denote_own (hU : p.unshared = true) {a c : ℕ} (hc : c < p.vectors μ + p.forward)
+    (hg : p.IsG μ c) (ξ : Fin a → ℝ) :
     coord ((p.denote p.zeroVec μ).row a ξ) c = (p.denote p.zeroVec μ).pivotStar c * coord ξ c :=
   Spec.coord_row _ (fun t ht => Prog.fresh (μ := μ) hU hc hg t ht) a ξ
 
@@ -491,7 +494,8 @@ theorem Prog.denote_own (hU : p.unshared = true) {a c : ℕ} (hc : c < p.vectors
 theorem Prog.row_zero (hU : p.unshared = true) {a i : ℕ} (hz : p.zeroVec i = true) (ξ : Fin a → ℝ) :
     coord ((p.denote p.zeroVec μ).row a ξ) i = 0 := by
   have := p.zeroVec_lt hz
-  rw [p.denote_own hU (by unfold Prog.vectors; omega) (Or.inl (Prog.vecs_lt_vectors this)) ξ, Prog.pivotStar_zero hU hz, zero_mul]
+  have hi := Prog.vecs_lt_vectors (μ := μ) this
+  rw [p.denote_own hU (by omega) (Or.inl hi) ξ, Prog.pivotStar_zero hU hz, zero_mul]
 
 /-- A Gaussian pre-activation read at a row map whose vector and forward coordinates are their pivots times their own
     coordinates is a nonzero linear form of ξ, given positive pivots below. -/
@@ -523,7 +527,9 @@ theorem Prog.lin (good : p.Good) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) 
     R (fun ξ c hc => ?_)
   rcases hc with hc | ⟨j, hj, hs, rfl⟩
   · exact hR _ _ (by omega) (Or.inl (by omega))
-  · exact hR _ _ (by rw [hg j hj]; omega) (hgj j hj hs)
+  · exact hR _ _ (by
+      rw [hg j hj]
+      omega) (hgj j hj hs)
 
 /-- The diagonal part of the limit row, with the readout coordinates removed from its ordering. -/
 theorem Prog.support_sound (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
@@ -552,8 +558,11 @@ theorem Prog.support_sound (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b :
         simp only [rank, st, Prog.atInit_vecs, Prog.vectors]
         split <;> omega
       rw [← key]
-      exact coord_ok _ hj (by rw [st]; omega) (Or.inr (by simpa [st] using h.2))
-        (p.zeroVec_ge (by rw [st]; unfold Prog.vectors; omega))
+      have hz := p.zeroVec_ge (a := p.gStage μ.dOut j) (by
+        rw [st]
+        unfold Prog.vectors
+        omega)
+      exact coord_ok _ hj (by omega) (Or.inr (by simpa [st] using h.2)) hz
     · exact Support.unknown_holds
   · split
     · rename_i h
@@ -627,7 +636,8 @@ theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.atInit.gaussFwd = tr
     U (fun ξ c hc => hU' ξ c (by omega)) M r x).nz hx
 
 /-- A backward stage is its instruction's G-var. -/
-theorem Prog.bwd_stage (hU : p.unshared = true) (hp : p.plain = true) {a : ℕ} (h1 : p.vectors μ + p.forward + μ.dOut ≤ a)
+theorem Prog.bwd_stage (hU : p.unshared = true) (hp : p.plain = true) {a : ℕ}
+    (h1 : p.vectors μ + p.forward + μ.dOut ≤ a)
     (h2 : a < (p.denote p.zeroVec μ).K) :
     ∃ hl : a - p.vectors μ - μ.dOut < p.instrs.length,
       (p.tape p.zeroVec μ.dOut).stages[a]? = some (.gvar p.instrs[a - p.vectors μ - μ.dOut].mat
@@ -681,7 +691,8 @@ theorem Prog.noKink_stage (hU : p.unshared = true) (hK : p.atInit.kinkFree = tru
   obtain ⟨hG, hro, hins, -⟩ := Prog.kinkFree_iff.1 hK
   have hz0 : ∀ ξ i, p.zeroVec i = true → U a ξ i = 0 := fun ξ i hi => by
     have := p.zeroVec_lt hi
-    rw [hU' a ξ i (by unfold Prog.vectors; omega) (Or.inl (Prog.vecs_lt_vectors this)),
+    have hvec := Prog.vecs_lt_vectors (μ := μ) this
+    rw [hU' a ξ i (by omega) (Or.inl hvec),
       Prog.pivotStar_zero hU hi, zero_mul]
   have hfl := Prog.unshared_forward hU
   have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
@@ -700,8 +711,12 @@ theorem Prog.noKink_stage (hU : p.unshared = true) (hK : p.atInit.kinkFree = tru
     exact ae_of_all _ fun ξ h => h.elim id (Prog.lower_not_kinked_of_vjpFree μ.dOut (Expr.vjpFree_init hro))
   obtain ⟨k, hl, hk⟩ : ∃ k < p.instrs.length, p.gStage μ.dOut k = a := by
     by_cases hf : a < p.vectors μ + p.forward
-    · exact ⟨a - p.vectors μ, by omega, by rw [Prog.gStage, if_pos (by omega)]; omega⟩
-    · exact ⟨a - p.vectors μ - μ.dOut, by omega, by rw [Prog.gStage, if_neg (by omega)]; omega⟩
+    · refine ⟨a - p.vectors μ, by omega, ?_⟩
+      rw [Prog.gStage, if_pos (by omega)]
+      omega
+    · refine ⟨a - p.vectors μ - μ.dOut, by omega, ?_⟩
+      rw [Prog.gStage, if_neg (by omega)]
+      omega
   rw [Prog.instr_term hfl hl hk hs he]
   have h1 := hins _ _ (p.atInit_instr (List.getElem?_eq_getElem hl))
   refine (Prog.ae_not_kinked hU hG hκ (b := min k p.forward) (min_le_right _ _) (fun j hj => ?_)
@@ -715,7 +730,8 @@ theorem Prog.noKink_stage (hU : p.unshared = true) (hK : p.atInit.kinkFree = tru
 theorem Prog.noKink (hU : p.unshared = true) (hK : p.atInit.kinkFree = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) :
     p.NoKink μ := by
   refine ⟨fun a ha s hs e he => p.noKink_stage hU hK hκ (fun a ξ => coord ((p.denote p.zeroVec μ).row a ξ))
-    (fun a ξ c hc hg => p.denote_own hU hc hg ξ) (fun a => coord fun b : Fin a => (p.denote p.zeroVec μ).mstar b) ha hs he,
+    (fun a ξ c hc hg => p.denote_own hU hc hg ξ)
+    (fun a => coord fun b : Fin a => (p.denote p.zeroVec μ).mstar b) ha hs he,
     fun r hr => ?_⟩
   obtain ⟨hG, -, -, hrows⟩ := Prog.kinkFree_iff.1 hK
   have hfl := Prog.unshared_forward hU
@@ -770,15 +786,21 @@ theorem Prog.pivots (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
       have hm : p.instrs[u - p.vectors μ].mom = true := by
         simpa [Prog.gSlot_iff hl] using hg.2
       have hs := p.stage_mom (z := p.zeroVec) μ hf (List.getElem?_eq_getElem hl) hm
-      rw [show p.gStage μ.dOut (u - p.vectors μ) = u by rw [Prog.gStage, if_pos (by omega)]; omega] at hs
+      rw [show p.gStage μ.dOut (u - p.vectors μ) = u by
+        rw [Prog.gStage, if_pos (by omega)]
+        omega] at hs
       exact Or.inr (Tape.pivot_null (Tape.denote_mom hs) hI)
   by_cases hum : u < p.vectors μ + p.forward + μ.dOut
   · exact Or.inr (Tape.pivot_null (Tape.denote_mom (Prog.mom_stage_eq hf (by omega) hum)) hI)
   obtain ⟨k, hk, hkl, rfl⟩ : ∃ k, p.forward ≤ k ∧ k < p.instrs.length ∧ u = p.gStage μ.dOut k := by
-    exact ⟨u - p.vectors μ - μ.dOut, by omega, by omega, by rw [Prog.gStage, if_neg (by omega)]; omega⟩
+    refine ⟨u - p.vectors μ - μ.dOut, by omega, by omega, ?_⟩
+    rw [Prog.gStage, if_neg (by omega)]
+    omega
   have he : p.gStage μ.dOut k = p.vectors μ + μ.dOut + k := by simp [Prog.gStage, not_lt.mpr hk, Prog.vectors]
   obtain ⟨l, hl, hll, rfl⟩ : ∃ l, p.forward ≤ l ∧ l < p.instrs.length ∧ j = p.gStage μ.dOut l := by
-    exact ⟨j - p.vectors μ - μ.dOut, by omega, by omega, by rw [Prog.gStage, if_neg (by omega)]; omega⟩
+    refine ⟨j - p.vectors μ - μ.dOut, by omega, by omega, ?_⟩
+    rw [Prog.gStage, if_neg (by omega)]
+    omega
   cases hkm : p.instrs[k].mom with
   | true =>
     exact Or.inr (Tape.pivot_null (Tape.denote_mom (p.stage_mom μ hf (List.getElem?_eq_getElem hkl) hkm)) hI)

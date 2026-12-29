@@ -1314,7 +1314,7 @@ theorem rpow_pair (hn : 0 < n) (x y a b : ℝ) :
 
 /-- An `rsqrt` operand the check accepts: `s + q`, `q` a positive literal, `s` a non-negative exponent-0 row or constant. -/
 theorem rsqrtArg_ok {C : Ctx} {cs : Array Cls} {ins : List Instr} {a : Nat} {e : Expr} {sm : ScalarMap}
-    (h : C.rsqrtArg cs ins a = .ok (e, sm)) :
+    (h : C.rsqrtArg cs (Expr.nonneg ins) a = .ok (e, sm)) :
     ∃ ls s l ls' q hq, C.t.nd a = .co ls "add" [s, l] ∧ C.t.nd l = .leaf ls' ∧ C.t.val l = .lit q ∧
       sm = .rsqrt q hq ∧ ((∃ w, cs.getD s default = .row w e 0) ∨ cs.getD s default = .scal e 0) ∧
       e.nonneg ins = true := by

@@ -55,10 +55,11 @@ theorem withLimit_limit {c : Cert} {op : Nat}
     by_cases hu : (p.unshared && p.atInit.kinkFree) = true
     · simp only [hu, ite_true, List.getD_eq_getElem?_getD, List.getElem?_toArray] at h ⊢
       by_cases ho : op < c.ops.length
-      · simp only [List.getElem?_map, List.getElem?_range ho, Option.map_some, Option.getD_some, Bool.and_eq_true] at h
-        cases hl : (p.limitOps c .forward)[op]? with
-        | none => simp [hl] at h
-        | some b => simpa [hl] using h.1
+      · simp only [List.getElem?_map, List.getElem?_range ho, List.getElem?_eq_getElem ho, Option.map_some,
+          Option.getD_some, Bool.and_eq_true] at h
+        simp only [Netsor.Prog.limitOps, hu, ite_true, List.getElem?_map, List.getElem?_eq_getElem ho,
+          Option.map_some, Option.some.injEq]
+        exact h.1
       · simp [List.getElem?_eq_none (by simpa using ho : (List.range c.ops.length).length ≤ op)] at h
     · simp [hu] at h
 

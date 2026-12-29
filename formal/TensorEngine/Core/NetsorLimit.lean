@@ -1,12 +1,7 @@
-/- Which ops' init rows the master theorem reads at a compiled program (`Core/Netsor.lean`), per pass, in the program's
-   unshared, kink-free Gaussian class. Forward: a square layer's pre-activation, a G-var that is a homogeneous composition
-   of columns, products and relus. Backward: the transposed G-var of a matrix whose backward instruction reads the
-   readout's seed, an earlier such G-var, or the VJP of either at a Gaussian pre-activation (the op's backward call's
-   result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. Forward, the
-   checker replaces the forward independence premises there (`restsOn`) by the stated Gaussian init draws; backward, a
-   report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`); gradient, the
-   update-attainment decision reads a marked op's output gradient as attained under them (`gradNode`) where its row is
-   tied to its rules' form (`Prog.gradTie`). Soundness and the gauge lift: `Proofs/Core/Netsor{Limit,Backward,Grad}`. -/
+/- Eligibility of the compiled program's init rows. Forward marks require positive
+   support and exact gauge. Output cotangents need a rule-form tie and an effective
+   Gaussian premise; the direct seed at init does not require homogeneous logits.
+   Backward lifting remains restricted to plain homogeneous chains. -/
 import TensorEngine.Core.NetsorCount
 import TensorEngine.Core.NetsorRowTie
 import TensorEngine.Core.NetsorStages
@@ -107,103 +102,81 @@ def Prog.fixedIndexed := Stages.scan fixedAlgebra
   let fixed := p.fixedArray
   fun k => fixed[k]?.getD false
 
-def scaleTest (steady : Nat → Bool) : StageTest Bool :=
-  fun j prior i => !i.mom && i.input.homog j steady && i.input.path prior
+/-- Local gauge, eligibility of all variable factors and the reason a path fails.
+    A moment is skipped as a stage, never treated as a matrix factor. -/
+structure GaugeCheck where
+  grade : Bool × Bool := (false,false)
+  path : Bool := true
+  floor : Bool := false
+  prior : Option Bool := none
 
-def Prog.scaleTable (p : Prog) : Array Bool := p.scan false (scaleTest p.steady)
+def GaugeCheck.ok (x : GaugeCheck) := x.grade.2 && x.path
 
-def scaleAlgebra (fixed : Nat → Bool) : Stages.Algebra Bool ((Bool × Bool) × Bool) where
-  z := ((false,false),true)
-  step a e x y :=
-    (Expr.gradeStep a.size fixed e x.1 y.1, Expr.pathStep (a[·]?.getD false) e x.2 y.2)
-  emit i p := !i.mom && p.1.2 && p.2
+def GaugeCheck.reason (x : GaugeCheck) : Option Bool := if x.grade.2 then x.prior else some x.floor
+
+def gaugeStep (fixed : Nat → Bool) (b : Nat) (prior : Nat → GaugeCheck) (e : Expr)
+    (l r : GaugeCheck) : GaugeCheck :=
+  { grade := Expr.gradeStep b fixed e l.grade r.grade
+    path := Expr.pathStep (fun j => (prior j).ok) e l.path r.path
+    floor := match e with
+      | .map .. => !l.grade.1
+      | .act .. => l.floor
+      | .add .. | .mul .. | .vjp .. => l.floor || r.floor
+      | _ => false
+    prior := match e with
+      | .g j => (prior j).reason
+      | .mul .. => l.prior.or r.prior
+      | .act .relu _ => l.prior
+      | _ => none }
+
+def gaugeSlot (i : Instr) (x : GaugeCheck) : GaugeCheck :=
+  if i.mom then {grade := (true,true), path := false} else x
+
+def scaleTest (fixed : Nat → Bool) : StageTest GaugeCheck :=
+  fun j prior i => gaugeSlot i (i.input.fold {} (gaugeStep fixed j prior))
+
+def scaleAlgebra (fixed : Nat → Bool) : Stages.Algebra GaugeCheck GaugeCheck where
+  z := {}
+  step a := gaugeStep fixed a.size (a[·]?.getD {})
+  emit := gaugeSlot
   stable := by
     intro a v e h l r
     cases e <;> try rfl
     case act k _ => cases k <;> rfl
     rename_i j
     have hj : j < a.size := h
-    simp only [Expr.gradeStep, Expr.pathStep, Array.size_push, Array.getElem?_push, Nat.ne_of_lt hj, ite_false,
-      decide_eq_true hj, decide_eq_true (Nat.lt_succ_of_lt hj)]
+    simp only [gaugeStep, Expr.gradeStep, Expr.pathStep, Array.size_push, Array.getElem?_push,
+      Nat.ne_of_lt hj, ite_false, decide_eq_true hj, decide_eq_true (Nat.lt_succ_of_lt hj)]
 
-theorem scaleAlgebra_eq (a : Array Bool) (fixed : Nat → Bool) (e : Expr) :
-    e.fold (scaleAlgebra fixed).z ((scaleAlgebra fixed).step a) =
-      (e.grade a.size fixed, e.path (a[·]?.getD false)) := by
+theorem gaugeStep_eq (fixed : Nat → Bool) (b : Nat) (prior : Nat → GaugeCheck) (e : Expr) :
+    (e.fold {} (gaugeStep fixed b prior)).grade = e.grade b fixed ∧
+    (e.fold {} (gaugeStep fixed b prior)).path = e.path (fun j => (prior j).ok) := by
   unfold Expr.grade Expr.path
-  unfold scaleAlgebra
-  induction e <;> simp only [Expr.fold, *]
+  induction e <;> simp only [Expr.fold, gaugeStep, *, and_self]
 
-def Prog.scaleIndexed (p : Prog) := Stages.scan (scaleAlgebra p.steady) p
+theorem scaleTest_eq (fixed : Nat → Bool) (b : Nat) (prior : Nat → GaugeCheck) (i : Instr) :
+    (scaleTest fixed b prior i).ok = (!i.mom && i.input.homog b fixed &&
+      i.input.path (fun j => (prior j).ok)) := by
+  have h := gaugeStep_eq fixed b prior i.input
+  cases hm : i.mom <;> simp [scaleTest, gaugeSlot, hm, GaugeCheck.ok, h.1, h.2, Expr.grade_eq]
+
+def Prog.scaleTable (p : Prog) (fixed : Nat → Bool) := p.scan {} (scaleTest fixed)
+
+def Prog.scaleIndexed (p : Prog) (fixed : Nat → Bool) := Stages.scan (scaleAlgebra fixed) p
 
 @[csimp] theorem Prog.scaleTable_eq_indexed : Prog.scaleTable = Prog.scaleIndexed := by
-  funext p
+  funext p fixed
   symm
   apply Stages.scan_eq
   intro a i
-  rw [Stages.step, scaleAlgebra_eq, Expr.grade_eq]
   rfl
 
-def Prog.scales (p : Prog) (j : Nat) : Bool := p.scaleTable[j]?.getD false
+def Prog.scales (p : Prog) (j : Nat) : Bool := ((p.scaleTable p.steady)[j]?.getD {}).ok
 
-/-- Every forward matrix up to `j` reads a homogeneous map of the G-vars before it. -/
+/-- Homogeneity without assuming steady moments, for the plain backward lift. -/
 def Prog.homog (p : Prog) (j : Nat) : Bool :=
-  let stages := p.instrs.toArray
-  (List.range (j + 1)).all fun i => !decide (i < p.forward) || (stages[i]?).all fun ins => ins.mom || ins.input.homog i
-
-def Expr.gaugeBoundStep (e : Expr) (x y : Bool × Gates) : Bool × Gates := match e with
-  | .lit _ => (true, {})
-  | .g j => (false, ⟨j+1,true⟩)
-  | .c _ | .v _ => (false, {})
-  | .mul .. => (x.1 && y.1, x.2.both y.2)
-  | .act .relu _ => x
-  | .act _ _ | .map .. => (x.1, ⟨0,x.1⟩)
-  | .add .. => (x.1 && y.1, ⟨0,x.1 && y.1⟩)
-  | _ => (false, ⟨0,false⟩)
-
-def Expr.gaugeBound : Expr → Bool × Gates := Expr.fold (false,{}) gaugeBoundStep
-
-theorem Expr.gaugeBound_eq (e : Expr) (b : Nat) :
-    (e.gaugeBound.1, e.gaugeBound.2.allows b) = e.grade b (fun _ => false) := by
-  unfold gaugeBound grade
-  induction e with
-  | act k _ ih =>
-    cases k <;> rw [Expr.fold, Expr.fold, ← ih] <;> simp [gaugeBoundStep, gradeStep, Gates.allows]
-    · rfl
-    · intro h; cases h
-    · intro h; cases h
-  | add x y ix iy | mul x y ix iy =>
-    rw [Expr.fold, Expr.fold, ← ix, ← iy]
-    simp only [gaugeBoundStep, gradeStep, Gates.both_eq]
-    try simp [Gates.allows]
-  | map _ _ ih =>
-    rw [Expr.fold, Expr.fold, ← ih]
-    simp [gaugeBoundStep, gradeStep, Gates.allows]
-  | g j =>
-    by_cases hj : j < b
-    · simp [fold, gaugeBoundStep, gradeStep, Gates.allows, hj, show j + 1 ≤ b from hj]
-    · simp [fold, gaugeBoundStep, gradeStep, Gates.allows, hj, show ¬j + 1 ≤ b from hj]
-  | _ => simp [Expr.fold, gaugeBoundStep, gradeStep, Gates.allows]
-
-theorem Expr.gaugeBound_allows (e : Expr) (b : Nat) : e.gaugeBound.2.allows b = e.homog b := by
-  have h := e.gaugeBound_eq b
-  rw [grade_eq] at h
-  exact congrArg Prod.snd h
-
-def Prog.homogIndexed (p : Prog) (j : Nat) : Bool :=
-  let slots := (Expr.batch (false,{}) Expr.gaugeBoundStep Instr.input (fun i a => (i.mom,a.2)) p.instrs).toArray
-  (List.range (j+1)).all fun i => !decide (i < p.forward) || slots[i]?.all fun s => s.1 || s.2.allows i
-
-@[csimp] theorem Prog.homog_eq_indexed : Prog.homog = Prog.homogIndexed := by
-  funext p j
-  simp only [homog, homogIndexed, Expr.batch_eq_map, List.getElem?_toArray, List.getElem?_map]
-  congr 1
-  funext i
-  cases p.instrs[i]? with
-  | none => rfl
-  | some ins =>
-    simp only [Option.map_some, Option.all_some]
-    rw [← Expr.gaugeBound_allows]
-    rfl
+  let slots := p.scaleTable (fun _ => false)
+  (List.range (j + 1)).all fun i => !decide (i < p.forward) || slots[i]?.all (·.grade.2)
 
 /-- The gradient a backward instruction starts from: the seed or an earlier marked backward G-var. -/
 def Expr.cotBase (np : Nat) (ok : Nat → Bool) : Expr → Bool
@@ -345,7 +318,8 @@ theorem Prog.chainTable_eq (p : Prog) (j : Nat) : p.chainTable[j]?.getD false = 
         split
         · rw [Prog.bwdHom]
           cases p.instrs[k]? <;> simp only [Bool.and_eq_true]
-          · intro h; cases h
+          · intro h
+            cases h
           · exact fun h => h.1.1.1
         · exact id
       have hp : (fun k => if k < j then p.chainTable[k]?.getD false else false) =
@@ -422,8 +396,8 @@ def Prog.bwdGauge (p : Prog) := p.homog p.forward && p.readout.homog p.forward
     restricts consumption to a chain with the compiled readout's scale. -/
 def Prog.seedMarked (p : Prog) : GOp → Bool :=
   let rows := p.findRow
-  let drawn := members (p.mats ++ p.vecs)
-  fun g => g.param.any drawn &&
+  let registered := members (p.mats ++ p.vecs)
+  fun g => g.param.any registered &&
     ((rows g.out true).map Row.expr).any fun e =>
       (e.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse == .diffuse
 
@@ -434,8 +408,8 @@ def Prog.seedIndexedTable (p : Prog) : Prepared (GOp → Bool) :=
    let step := Expr.supportStep (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse
    let rows := Expr.batch .unknown step Row.expr (fun r a => (r, a)) p.atInit.rows
    let index := buckets (fun a => a.1.tensor) n rows
-   let drawn := members (p.mats ++ p.vecs)
-   fun g => g.param.any drawn &&
+   let registered := members (p.mats ++ p.vecs)
+   fun g => g.param.any registered &&
      ((index[bucket n g.out]?.getD []).find? (fun a => a.1.tensor == g.out && a.1.backward == true)).any
        (fun a => a.2 == .diffuse)⟩
 
@@ -444,7 +418,8 @@ def Prog.seedIndexedTable (p : Prog) : Prepared (GOp → Bool) :=
 
 @[csimp] theorem Prog.seedMarked_eq_indexed : Prog.seedMarked = Prog.seedIndexed := by
   funext p g
-  simp only [seedMarked, seedIndexed, seedIndexedTable, Row.matches, Expr.batch_eq_map, atInit, List.map_map, findRow, buckets_get,
+  simp only [seedMarked, seedIndexed, seedIndexedTable, Row.matches, Expr.batch_eq_map, atInit, List.map_map,
+    findRow, buckets_get,
     Option.getD_some, List.find?_filter, List.find?_map, Function.comp_def, Expr.support]
   cases p.rows.find? _ <;> rfl
 
@@ -453,29 +428,28 @@ def Prog.seedIndexedTable (p : Prog) : Prepared (GOp → Bool) :=
 def Prog.chainGauge (p : Prog) : Bool :=
   p.plain && p.atInit.homog p.forward && p.atInit.readout.homog p.forward
 
-/-- A drawn parameter's output gradient on a homogeneous chain. -/
+/-- The op-output cotangent on a homogeneous chain, including zero-start vector parameters. -/
 def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
   ⟨let eligible := p.homRow
    let rows := p.findRow
-   let drawn := members (p.mats ++ p.vecs)
+   let registered := members (p.mats ++ p.vecs)
    fun g => match g.param with
-   | some q => drawn q &&
+   | some q => registered q &&
      (rows g.out true).any (eligible ·.expr)
    | none => false⟩
 
-@[macro_inline] def Prog.gradMarked (p : Prog) : GOp → Bool :=
-  (Prog.gradMarkedTable p).read
+def Prog.forwardMarks (p : Prog) (slots : Array GaugeCheck) : Prepared (GOp → Bool) :=
+  let rows := p.findRow
+  ⟨fun g => match rows g.out false with
+    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && (slots[j]?.getD {}).ok
+    | _ => false⟩
 
 /-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the
     forward pass's end; backward, `bwdMarked`; gradient, a homogeneous chain or direct seed. -/
 def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
   | .forward =>
     let init := p.atInit
-    let rows := init.findRow
-    let table := init.scaleTable
-    ⟨fun g => match rows g.out false with
-      | some ⟨_, _, .g j⟩ => decide (j < p.forward) && table[j]?.getD false
-      | _ => false⟩
+    init.forwardMarks (init.scaleTable init.steady)
   | .backward =>
     let mark := p.atInit.bwdMarked
     let plain := p.plain
@@ -513,61 +487,17 @@ def gaugeRefusal (floor : Bool) : String :=
     "no input-gauge invariance certificate for a map with a fixed positive floor"
   else "no homogeneous chain for the row's exact gauge"
 
-/-- A gauge failure on this path, distinguishing a fixed floor from
-    other non-homogeneous maps. Only G-var edges carry a prior refusal. -/
-structure GaugeCheck where
-  grade : Bool × Bool := (false,false)
-  floor : Bool := false
-  prior : Option Bool := none
-
-def GaugeCheck.reason (x : GaugeCheck) : Option Bool :=
-  if x.grade.2 then x.prior else some x.floor
-
-def diagnose (fixed : Nat → Bool) : Stages.Algebra GaugeCheck GaugeCheck where
-  z := {}
-  step a e l r :=
-    { grade := Expr.gradeStep a.size fixed e l.grade r.grade
-      floor := match e with
-        | .map .. => !l.grade.1
-        | .act .. => l.floor
-        | .add .. | .mul .. | .vjp .. => l.floor || r.floor
-        | _ => false
-      prior := match e with
-        | .g j => a[j]?.bind GaugeCheck.reason
-        | .mul .. => l.prior.or r.prior
-        | .act .relu _ => l.prior
-        | _ => none }
-  emit i x := if i.mom then {grade := (true,true)} else x
-  stable := by
-    intro a v e h l r
-    cases e <;> try rfl
-    case act k _ => cases k <;> rfl
-    rename_i j
-    have hj : j < a.size := h
-    simp only [Expr.gradeStep, Array.size_push, Array.getElem?_push, Nat.ne_of_lt hj, ite_false,
-      decide_eq_true hj, decide_eq_true (Nat.lt_succ_of_lt hj)]
-
-def Prog.blocked (p : Prog) : Option (GaugeCheck × Nat) :=
-  let slots := Stages.scan (diagnose p.steady) p
-  (slots.toList.take p.forward).zipIdx.find? fun (x, _) => !x.grade.2
-
-def Prog.liftRefusal (p : Prog) : String :=
-  let a := diagnose p.steady
-  let slots := Stages.scan a p
-  match (p.readout.fold a.z (a.step slots)).reason with
+def Prog.liftRefusal (p : Prog) (fixed : Nat → Bool) (slots : Array GaugeCheck) : String :=
+  let readout := p.readout.fold {} (gaugeStep fixed slots.size (slots[·]?.getD {}))
+  match readout.reason with
   | some floor => gaugeRefusal floor
   | none => "the backward gauge lift excludes moment instructions and literal, moment or scalar-map reads"
 
-/-- A skipped forward matrix is reported even when earlier rows are marked. -/
-def Prog.forwardWhy (p : Prog) (mask : List Bool) : String :=
-  match p.blocked with
+/-- Report a skipped matrix even alongside a nonempty forward mask. -/
+def forwardWhy (fw : Nat) (slots : Array GaugeCheck) (mask : List Bool) : String :=
+  match (slots.toList.take fw).zipIdx.find? (fun (x, _) => !x.grade.2) with
   | some (i, j) => s!"instruction {j}: {gaugeRefusal i.floor}"
   | none => if mask.any id then "" else "no op's init forward row is read through the master theorem"
-
-/-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
-def outside : Except Refusal Prog → Option String
-  | .error e => some e
-  | .ok p => if p.unshared && p.atInit.kinkFree then none else some (outsideClass p)
 
 /-- Why no backward edge is relabelled: `ub_lift` lifts the compiled program rescaled by `gaugeGain` at each feasible
     point, `compile_sound` (at `y`) ties that program to the engine's network and `row_tie_marked` each marked row's
@@ -702,27 +632,33 @@ def tieCheck (c : Cert) (rows : String → Bool) (tied : Bool) (g : GOp) :=
   let rows := p.tiedRows
   fun g => tieCheck c rows.read tied g
 
-/-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
-    core shows its premises) and the gradient mask (a homogeneous chain or direct seed, with `Prog.gradTie`), each with why it
-    is empty. -/
-def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
+/-- One init view and scale scan supply the forward mask and both diagnostics.
+    Output cotangents are candidates until the update reader checks its premise. -/
+def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
   match r with
-  | .error e => { why := e, gradWhy := e }
+  | .error e => ({ why := e, gradWhy := e }, e)
   | .ok p =>
-    if p.unshared && p.atInit.kinkFree then
-      let marks := (p.limitOps c .forward).toArray
+    let init := p.atInit
+    if p.unshared && init.kinkFree then
+      let fixed := init.steady
+      let slots := init.scaleTable fixed
+      let marks := (c.ops.map (init.forwardMarks slots).read).toArray
       let independent := c.indep.toArray
       let mask := (List.range c.ops.length).map fun i =>
         marks[i]?.getD false && !(independent[i]?.getD false)
-      let grads := p.limitOps c .gradient
+      let grads := c.ops.map (p.marked .gradient)
       let tied := p.gradTie c
       let grad := grads.zipWith (· && tied ·) c.ops
-      { mask, why := p.atInit.forwardWhy mask,
-        grad, gradWhy := if grad.any id then ""
-          else if grads.any id then "no init gradient the master theorem reads is tied to its rules' form"
-          else if !p.plain then "no direct seed; " ++ p.atInit.liftRefusal
-          else "no parameter's init gradient is read through the master theorem" }
-    else { why := outsideClass p, gradWhy := outsideClass p }
+      let plain := p.plain
+      let why := if plain then bwdRefusal else init.liftRefusal fixed slots
+      let gradWhy := if grad.any id then ""
+        else if grads.any id then "no eligible init output cotangent is tied to its rules' form"
+        else if !plain then "no direct seed; " ++ why
+        else "no eligible init output cotangent"
+      ({ mask, why := forwardWhy p.forward slots mask, grad, gradWhy }, why)
+    else
+      let why := outsideClass p
+      ({ why, gradWhy := why }, why)
 
 /-- The base constants (by index) whose factors `Expr.facK` multiplies, with multiplicity, `tg` a G-var's. -/
 def Expr.atoms (tg : Nat → List Nat) : Expr → List Nat
@@ -844,14 +780,14 @@ def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
 
 /-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
     hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/
-def bwdLift (c : Cert) (r : Except Refusal Prog) : Lift :=
-  { route := (r.toOption.bind (bwdRoute c)).map fun (j, _) => (j, []), why := (outside r).getD
-      (match r with | .ok p => if p.plain then bwdRefusal else p.atInit.liftRefusal | _ => bwdRefusal) }
+def bwdLift (c : Cert) (r : Except Refusal Prog) (why : String := (limitOf c r).2) : Lift :=
+  { route := (r.toOption.bind (bwdRoute c)).map fun (j, _) => (j, []), why }
 
 /-- `c` with its forward limit mask, and beside it (never inside it, so no check reads it) its backward lift: one
     compile. -/
 def withLimit (c : Cert) : Cert × Lift :=
   let r := compile c
-  ({ c with limit := limitOf c r }, bwdLift c r)
+  let result := limitOf c r
+  ({ c with limit := result.1 }, bwdLift c r result.2)
 
 end TensorEngine.Core.Netsor

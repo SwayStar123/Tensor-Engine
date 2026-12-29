@@ -627,7 +627,8 @@ theorem Fn.partial_silu (a : ℝ) : Fn.partial .silu 0 [a] = Kernel.vjp .silu 1 
 theorem rsqrt_operand (S : Setup c p y g t n D) {cs : Array Cls}
     (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) {a₁ : Nat}
     (ha₁ : a₁ < t.term.nodes.size) {e : Expr} {sm : ScalarMap}
-    (hr : (ctxOf c g t D).rsqrtArg cs p.instrs a₁ = .ok (e, sm)) (hδa : nodeMove c y g t a₁ = 0) {w : Option Nat}
+    (hr : (ctxOf c g t D).rsqrtArg cs (Expr.nonneg p.instrs) a₁ = .ok (e, sm))
+    (hδa : nodeMove c y g t a₁ = 0) {w : Option Nat}
     {ex : Expr} {xx : ℚ} (hR : (∃ v, cs.getD a₁ default = .row v ex xx ∧ w = some v) ∨ cs.getD a₁ default = .scal ex xx)
     (cc : Coord) (i : Fin n) (hi : ∀ v, w = some v → cc v = i) :
     ∃ q hq, sm = .rsqrt q hq ∧ t.v (envOf c p μ y W g t) a₁ cc = p.ev p.zeroVec (modelAt c p μ y n) W e i + q ∧

@@ -429,7 +429,8 @@ theorem Prog.seed1_lead (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {
         · omega
         · simp only [Prog.gStage, hj', ite_true]
           omega
-      rw [p.trained_own h.unshared hi' (Prog.plain_isG h.good hi'), p.trained_own h.unshared hi' (Prog.plain_isG h.good hi'), coord_update_ne ξ hne x]
+      rw [p.trained_own h.unshared hi' (Prog.plain_isG h.good hi'),
+        p.trained_own h.unshared hi' (Prog.plain_isG h.good hi'), coord_update_ne ξ hne x]
     have hrd := (Prog.eval_rd p μ (fun ξ => coord ((p.trained μ).row s ξ)) M r ⟨p.vecs.length + r0, hv r0⟩
       p.forward p.vecs.length (fun i _ => p.pb_trained_coord h hsK i) hI p.readout h.good.readout h.vjpFree).2 ξ x
     simp only [hR, Term.eval, hrd, rate2]

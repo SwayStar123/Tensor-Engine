@@ -128,7 +128,9 @@ theorem Prog.mstar_y (hU : p.unshared = true) (hg : p.Good)
   have hco : ∀ i (h : i < p.vecs.length ∨ ∃ j' < p.forward, p.gStage μ.dOut j' = i) (ξ : Fin b → ℝ),
       coord (zG (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr (p.denote p.zeroVec μ).σ (p.denote p.zeroVec μ).φ b θ ξ) i =
         pg θ 0 i i * ξ ⟨i, (hread i h).2.1⟩ := fun i h ξ =>
-    by rw [Spec.coord_zG _ (Prog.fresh hU (hread i h).1 (Prog.plain_isG hg (hread i h).1)) b θ ξ]; simp only [coord, (hread i h).2.1, dite_true]
+    by
+      rw [Spec.coord_zG _ (Prog.fresh hU (hread i h).1 (Prog.plain_isG hg (hread i h).1)) b θ ξ]
+      simp only [coord, (hread i h).2.1, dite_true]
   obtain ⟨hpb, hind⟩ := Prog.eval_rd p μ
     (fun ξ => coord (zG (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr (p.denote p.zeroVec μ).σ (p.denote p.zeroVec μ).φ b θ ξ))
     (coord fun c : Fin b => pg θ 4 c c) 0 j p.forward p.vecs.length

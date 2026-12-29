@@ -1,5 +1,6 @@
-/- The master theorem at an init gradient row read through it (`Core/NetsorLimit.lean`): a marked op's backward-call
-   row (`limitOps .backward`) or a marked parameter's gradient (`limitOps .gradient`), both `Prog.HomGrad`. -/
+/- Homogeneous backward rows: backward marks and, under `chainGauge`,
+   op-output cotangents from gradient marks. Direct seeds outside that class
+   use `Prog.seed_cv` in `NetsorGrad`, not `Prog.HomGrad`. -/
 import TensorEngine.Proofs.Core.NetsorReadout
 import TensorEngine.Proofs.Core.NetsorTrainGauge
 
@@ -124,20 +125,24 @@ theorem Prog.coord_mom_y (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward
 /-- A nonzero loss gradient at fixed moments makes the seed lead in a readout coordinate. -/
 theorem Prog.seed_lead_at (hU : p.unshared = true) {s a : ℕ} (hs : p.vectors μ + p.forward + μ.dOut ≤ s)
     (m : Fin a → ℝ) (hne : ∃ r, μ.loss (fun r' => μ.κ p.scale * coord m (p.yStage μ.dOut r')) r ≠ 0) :
-    ∃ t : Fin s, Lead t fun ξ => (p.lower μ.dOut .seed).eval μ (coord ((p.denote p.zeroVec μ).row s ξ)) (coord m) 0 := by
+    ∃ t : Fin s, Lead t fun ξ =>
+      (p.lower μ.dOut .seed).eval μ (coord ((p.denote p.zeroVec μ).row s ξ)) (coord m) 0 := by
   obtain ⟨r0, hr0⟩ := hne
   have hv : ∀ r : Fin μ.dOut, p.vecs.length + r < s := fun r => by
     simp only [Prog.vectors] at hs
     omega
   refine ⟨⟨p.vecs.length + r0, hv r0⟩, ?_⟩
   have key : (fun ξ : Fin s → ℝ => (p.lower μ.dOut .seed).eval μ (coord ((p.denote p.zeroVec μ).row s ξ)) (coord m) 0) =
-      fun ξ => ∑ r : Fin μ.dOut, μ.loss (fun r' => μ.κ p.scale * coord m (p.yStage μ.dOut r')) r * ξ ⟨p.vecs.length + r, hv r⟩ := by
+      fun ξ => ∑ r : Fin μ.dOut,
+        μ.loss (fun r' => μ.κ p.scale * coord m (p.yStage μ.dOut r')) r * ξ ⟨p.vecs.length + r, hv r⟩ := by
     funext ξ
     have := p.rowMap_seed (μ := μ) m ((p.denote p.zeroVec μ).row s ξ)
     simp only [Prog.rowMap] at this
     rw [this, Prog.seedAt]
     refine Finset.sum_congr rfl fun r _ => ?_
-    rw [Prog.coord_zG_vec hU (by simp only [Prog.vectors]; omega) (p.zeroVec_ge (by omega)) (hv r)]
+    rw [Prog.coord_zG_vec hU (by
+      simp only [Prog.vectors]
+      omega) (p.zeroVec_ge (by omega)) (hv r)]
   rw [key]
   exact lead_sum (fun r : Fin μ.dOut => (⟨p.vecs.length + r, hv r⟩ : Fin s))
     (fun r r' e => Fin.ext (by simpa using congrArg Fin.val e)) _ r0 hr0
@@ -145,7 +150,8 @@ theorem Prog.seed_lead_at (hU : p.unshared = true) {s a : ℕ} (hs : p.vectors �
 /-- The seed's row at a stage after the readout moments leads in a readout row's coordinate. -/
 theorem Prog.seed_lead (h : p.Env μ) {s a : ℕ} (hs : p.vectors μ + p.forward + μ.dOut ≤ s) (m : Fin a → ℝ)
     (hm : ∀ r : Fin μ.dOut, coord m (p.yStage μ.dOut r) = 0) :
-    ∃ t : Fin s, Lead t fun ξ => (p.lower μ.dOut .seed).eval μ (coord ((p.denote p.zeroVec μ).row s ξ)) (coord m) 0 := by
+    ∃ t : Fin s, Lead t fun ξ =>
+      (p.lower μ.dOut .seed).eval μ (coord ((p.denote p.zeroVec μ).row s ξ)) (coord m) 0 := by
   apply Prog.seed_lead_at h.unshared hs m
   have h0 : (fun r' : Fin μ.dOut => μ.κ p.scale * coord m (p.yStage μ.dOut r')) = fun _ => 0 := by
     funext r'

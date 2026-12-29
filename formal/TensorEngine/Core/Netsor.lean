@@ -109,8 +109,7 @@ def Expr.initFold (z : Nat → Bool) : Expr → Expr := Expr.fold .seed (initSte
   unfold Expr.initFold
   induction x <;> simp only [Expr.fold, Expr.init, *] <;> rfl
 
-/-- The program at init: every instruction input, row and the readout read through `Expr.init`, retaining the zero mask
-    for bare vector reads. The init deciders (`gaussFwd`, `kinkFree`, `bwdOk`, `Prog.marked`, `Prog.logitAtoms`) read this view. -/
+/-- Initial inputs, rows and readout, retaining the zero mask for bare vector reads. -/
 def Prog.atInit (p : Prog) : Prog :=
   { p with instrs := p.instrs.map fun i => { i with input := i.input.init p.zeroVec },
            rows := p.rows.map fun r => { r with expr := r.expr.init p.zeroVec }, readout := p.readout.init p.zeroVec }
@@ -120,9 +119,9 @@ def Prog.atInit (p : Prog) : Prog :=
 def Prog.initRoots (p : Prog) : {q // q = p.atInit} :=
   haveI : Subsingleton {q // q = p.atInit} := ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
   let step := Expr.initStep p.zeroVec
-  Dag.map .seed step Instr.input (fun i a => {i with input := a}) (Dag.direct step) p.instrs {} fun ins s =>
-    Dag.map .seed step Row.expr (fun r a => {r with expr := a}) (Dag.direct step) p.rows s fun rows t =>
-      Dag.visit .seed step (Dag.direct step) p.readout t fun ro _ =>
+  Dag.map .seed step Instr.input (fun i a => {i with input := a}) p.instrs {} fun ins s =>
+    Dag.map .seed step Row.expr (fun r a => {r with expr := a}) p.rows s fun rows t =>
+      Dag.visit .seed step Dag.memo (Dag.direct step) p.readout t fun ro _ =>
         ⟨{p with instrs := ins.val, rows := rows.val, readout := ro.val}, by
           rw [ins.property, rows.property, ro.property]
           simp only [Prog.atInit, Expr.init_eq_fold, Expr.initFold, step]⟩
@@ -235,7 +234,7 @@ theorem insertLeaf_iff (xs : List Nat) (s : Dag.Tree Unit) :
         · specialize hm j hj
           split at hm <;> simp_all
       · rintro ⟨⟨hi, hl⟩, hm⟩
-        exact ⟨hl, fun j hj => by rw [ite_eq_right (show j ≠ i by rintro rfl; contradiction), hm j hj]⟩
+        exact ⟨hl, fun j hj => by rw [ite_eq_right (fun he : j = i => hi (he ▸ hj)), hm j hj]⟩
     · simp [insertLeaf, h, Option.isSome_iff_ne_none]
 
 def Expr.scanLeaves (np nv b : Nat) : Expr → Dag.Tree Unit → Option (Dag.Tree Unit)

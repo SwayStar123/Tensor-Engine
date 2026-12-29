@@ -28,7 +28,7 @@ theorem limitOps_modelAt (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .f
       r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧ ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
       p.val p.zeroVec (modelAt c p μ y n) W g.out false x =
         p.atInit.gainK (gaugeGain c p y n) j * p.val p.zeroVec μ W g.out false x := by
-  obtain ⟨-, -, g, r, j, hg, hf, he, hj, hh⟩ := limitOps_row hc hi
+  obtain ⟨-, -, g, r, j, hg, hf, he, hj, -, hh⟩ := limitOps_row hc hi
   refine ⟨g, r, j, hg, hf, he, hj, fun n W x => ?_⟩
   have hv : ∀ (ν : Model) (V : Idx (p.matrices ν) n → ℝ),
       p.val p.zeroVec ν V g.out false x = p.ev p.zeroVec ν V (.g j) x := by

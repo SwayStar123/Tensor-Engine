@@ -65,15 +65,21 @@ theorem Holds.nz (h : Holds x rank f) (hs : x.ae = true) : ∀ᵐ ξ ∂stdPi a,
     simpa using stdPi_zero_null_of_affine j hf.1 hj
   · exact (h (by decide)).2
 
-theorem Holds.freq (h : Holds x rank f) (hs : x.positive = true) : Filter.Frequently (fun ξ => f ξ ≠ 0) (MeasureTheory.ae (stdPi a)) := by
+theorem Holds.freq (h : Holds x rank f) (hs : x.positive = true) :
+    Filter.Frequently (fun ξ => f ξ ≠ 0) (MeasureTheory.ae (stdPi a)) := by
   rcases Bool.or_eq_true_iff.mp hs with hx | hx
   · exact (h.nz hx).frequently
   · obtain rfl : x = .live := by simpa using hx
     exact (h (by decide)).2
 
+theorem Holds.pb (h : Holds x rank f) (hs : x.positive = true) : PB f := by
+  apply (h _).1
+  intro he
+  simp [he, positive, Support.ae] at hs
+
 theorem Holds.integral_pos (h : Holds x rank f) (hs : x.positive = true) {c : ℝ} (hc : c ≠ 0) :
     0 < ∫ ξ, (c * f ξ) * (c * f ξ) ∂stdPi a := by
-  have hb := (PB.const c).mul (h (by intro he; simp [he, positive, Support.ae] at hs)).1
+  have hb := (PB.const c).mul (h.pb hs)
   rw [integral_pos_iff_support_of_nonneg (fun _ => mul_self_nonneg _) (hb.integrable_mul hb)]
   have hn := h.freq hs
   rw [Filter.Frequently, ae_iff] at hn
@@ -169,9 +175,6 @@ theorem Holds.scale (h : Holds x rank f) {c : ℝ} (hc : c ≠ 0) : Holds x rank
     exact ⟨continuous_const.mul hc', fun k hk ξ t => by simp only [ho k hk]⟩
   | diffuse => exact Filter.Eventually.mono hp fun _ => mul_ne_zero hc
   | live => exact Filter.Frequently.mono hp fun _ => mul_ne_zero hc
-
-theorem Holds.pb (h : Holds x rank f) (hs : x.positive = true) : PB f :=
-  (h (by intro he; simp [he, positive, Support.ae] at hs)).1
 
 theorem Holds.times (h : Holds x rank f) (k : Holds y rank g) (hx : x.ae = true) (hy : y.positive = true) :
     Holds .live rank (fun ξ => f ξ * g ξ) := by

@@ -118,8 +118,8 @@ deriving DecidableEq
 structure Limit where
   mask : List Bool := []
   why : String := ""
-  grad : List Bool := []    -- the ops whose output's init gradient the master theorem reads (`limitOps .gradient`)
-  gradWhy : String := ""    -- why `grad` is empty
+  grad : List Bool := []    -- eligible op-output cotangents, before the whole-derivation premise check
+  gradWhy : String := ""    -- why no cotangent is eligible
 
 /-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward
     edges' `bwdPremise` a report relabels (`Solved.liftMask`), or why there is none. No op is marked without a bound. -/

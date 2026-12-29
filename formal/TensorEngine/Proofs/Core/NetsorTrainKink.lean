@@ -163,7 +163,8 @@ theorem Prog.ae_not_kinked0 (h : p.Env μ) {a b : ℕ} (hbF : b ≤ p.forward) (
   have hF := h.good.fwd
   have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hF
   refine (Prog.ae_not_kinked h.unshared h.gaussFwd h.kappa hbF (fun j hj => ?_) (by omega)
-    (fun ξ => coord ((p.trained μ).row a ξ)) (fun ξ c hc hg => p.trained_own h.unshared hc hg ξ) he (Expr.zfree_init _ _)
+    (fun ξ => coord ((p.trained μ).row a ξ))
+    (fun ξ c hc hg => p.trained_own h.unshared hc hg ξ) he (Expr.zfree_init _ _)
     M 0).mono fun ξ hξ => Prog.not_kinked_init μ.dOut (fun i hi => p.trained_zero h.unshared hi ξ) e hξ
   simp only [Prog.gStage, show j < p.forward by omega, ite_true]
   omega
@@ -461,7 +462,7 @@ theorem Prog.unshared_refuses :
          { mat := 0, tr := false, scale := 0, input := .g 0 }] } : Prog).unshared = false := by
   rfl
 
-/-- `Prog.kinkFree`'s planted refusal: a relu VJP reads a tanh, not a Gaussian pre-activation. -/
+/-- The tanh support summary does not exclude an atom at the ReLU kink. -/
 theorem Prog.kinkFree_refuses :
     ({ vecs := ["v"], params := ["v"],
        rows := [{ tensor := "x", backward := true, expr := .vjp .relu .seed (.act .tanh (.mul (.c 0) (.v 0))) }] } :
