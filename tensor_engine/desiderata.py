@@ -175,7 +175,8 @@ class RayScale:
     def at(self, rates):
         axis, rate = self.rates[0]
         factor = rates.get(axis, 0) / rate
-        if factor < 0 or {a: q for a, q in rates.items() if q} != {a: q * factor for a, q in self.rates if factor}:
+        if (factor <= 0 or any(not isinstance(q, (int, Fraction)) for q in rates.values())
+                or {a: q for a, q in rates.items() if q} != {a: q * factor for a, q in self.rates}):
             raise DerivationError("the scale is known only on its reported ray")
         return factor * self.exponent
 

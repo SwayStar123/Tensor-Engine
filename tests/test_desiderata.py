@@ -549,7 +549,10 @@ def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
         data = reach.assess(point, [], "mixed", {})
         assert {o["ray"] for o in data["decided"] if o["name"] == name} == {item.ray for item in failures}
         premise, = [item for item in point.stated if item.name == name]
-        assert "open on width=1" in premise.line and "unwitnessed" in premise.line
+        assert "width=1" in premise.line and "unwitnessed" in premise.line
+        assert ("open on width=1" in premise.line) == core.available()
+        if not core.available():
+            assert "ray comparisons unverified" in premise.line and "open on " not in premise.line
 
     audit(d)
     audit(evaluate(g, d.scales, a))
@@ -733,6 +736,26 @@ def test_only_admitted_rays_can_refute_a_member():
                 assert read in point.unmet()["nondegenerate"]
 
 
+def test_admitted_axis_failure_survives_exhaustion_of_the_extra_ray_search(monkeypatch):
+    from tests.joint_router import joint_router
+    a = Assumptions(desiderata=("nondegenerate",))
+    g = joint_router()
+    scales = dict(derive_for(g, ADAM, a).scales)
+    w, v = g.dim("w", width=1), g.dims["vocab"]
+    other = g.input("other", v)
+    x = g.scale(g.linear(other, w, "Wx"), Mono.of(width=-1, z="-1/4"), "x")
+    y = g.scale(g.linear(other, w, "Wy"), Mono.of(experts=-1, z="-1/4"), "y")
+    g.loss(g.linear(g.act(g.add(x, y, "sum"), "tanh", "sat"), v, "out"))
+    scales["Wx"] = scales["Wy"] = ParamScales(ONE, ONE)
+    scales["out"] = ParamScales(Mono.of(width=-1), Mono.of(width=-1))
+    monkeypatch.setattr(solve, "MAX_CASES", 0)
+    d = evaluate(g, scales, a)
+    read, = [r for r in d.reads if r.op == "sat"]
+    assert d.regimes()[read] == {"z": 1} and read in d.unmet()["nondegenerate"]
+    assert desiderata_module.violates(d, a, {"z": 1}) == ("nondegenerate",)
+    assert any(o.ray == "z=1" and o.outcome is Decision.FAILED and "at sat" in o.name for o in d.decided)
+
+
 def test_member_on_a_certified_face_uses_the_returned_point():
     """Each position-dependent MLP gets its own joint solution. On positions-width the
     hidden step is n^-1/2, not n^-1: the possible unit change makes the read open."""
@@ -750,6 +773,10 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     rates = {"positions": F(1), "width": F(1)}
     assert d.scales["W_hwidth"].mu.at(rates) == -1
     assert d.exponent_at("mu", "W_hwidth", rates) == F(-1, 2)
+    # A replay has no divisor-attainment table. Never substitute the product evidence.
+    for tensor in ("embed", "tokens", "xwidth"):
+        assert d.exponent_at("attained_forward", tensor, {"width": 1}) == 0
+        assert "unavailable" in d.exponent_at("attained_forward", tensor, rates).reason
     assert d.exponent_at("delta", "smoothwidth", rates) == d.exponent_at("attained_delta", "W_hwidth", rates) == 0
     assert d.exponent_at("param", "W_hwidth", rates) == d.exponent_at("grad", "smoothwidth", rates) == F(-1, 2)
     read, = [r for r in d.reads if r.op == "readwidth"]
@@ -791,6 +818,9 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     assert d.regimes()[joint] == rates and any("sat reads" in issue for issue in d.issues)
     assert d.degenerate()[joint].at(rates) == d.unwitnessed()[joint].at(rates) == -1
     assert d.degenerate()[joint].at({axis: 2 * rate for axis, rate in rates.items()}) == -2
+    for invalid in ({}, dict.fromkeys(rates, 0), dict.fromkeys(rates, 1.0)):
+        with pytest.raises(DerivationError, match="reported ray"):
+            d.degenerate()[joint].at(invalid)
     norm, = [r for r in d.reads if r.op == "check"]
     assert not norm.enforced and d.regimes()[norm] == rates and any("check reads" in issue for issue in d.issues)
     assert any(o.name == member and o.ray == solve.ray_label(rates) for o in d.decided)

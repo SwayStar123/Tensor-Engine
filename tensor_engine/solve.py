@@ -702,7 +702,10 @@ class Derivation(DesiderataReport):
                 raise
             except DerivationError as error:
                 return Undetermined(str(error))
-        scale = source.params[name].grad if quantity == "param" else getattr(source, quantity)[name]
+        values = source.params if quantity == "param" else getattr(source, quantity)
+        if source is not self and name not in values:
+            return Undetermined(f"{quantity} of {name} unavailable on the evaluated face")
+        scale = values[name].grad if quantity == "param" else values[name]
         return None if scale is None else scale.at(rates)
 
     def _coefficient_at(self, v: Var, rates: Mapping[str, Fraction], point: Mapping[Var, Fraction]) -> Fraction | None:
@@ -933,10 +936,21 @@ class Derivation(DesiderataReport):
         except (Inexact, ScaleTooComplex):
             if reporting:
                 raise
-            return None
+            candidate = None
         if candidate and _projected_le(target, value, candidate) is False:
             return candidate
-        return None
+        # The auxiliary search does not supersede the finite, independently checked
+        # witnesses used for the member decisions. Faces have their own replay.
+        return next((w for w in self._comparison_rays() if not self.ray_refusal(w) and not self._needs_face(w)
+                     and _projected_le(target, value, w) is False), None)
+
+    def _comparison_rays(self):
+        axes = self._comparison_axes
+        for axis in sorted(axes):
+            yield {axis: Fraction(1)}
+        if axes:
+            yield dict.fromkeys(axes, Fraction(1))
+        yield from (c.weights for c in self.certificates if c.point and c.weights)
 
     @cached_property
     def _comparison_axes(self):
@@ -2101,11 +2115,6 @@ def _member_scopes(d, member, directions, faces):
             else:
                 why = UNAVAILABLE.name if not core_available() else "no evaluated joint reading"
                 failures[label] = Decided(premise.name, Decision.UNDECIDED, why, label)
-                if not core_available() and label not in faces:
-                    target = member.target.at(rates)
-                    if (all((u + g).at(rates) >= target for _, u, _, g in member.comparisons)
-                            and any(l is None or (l + g).at(rates) < target for _, _, l, g in member.comparisons)):
-                        openings[label] = rates   # explicitly unverified diagnostic
         if len(axes) == 1 and any(o.outcome is Decision.FAILED for o in failures.values()):
             return None, list(failures.values())
         if parts and not openings and core_available():
@@ -2122,7 +2131,9 @@ def _member_scopes(d, member, directions, faces):
             reason = f"unresolved: {premise.name}: admitted ray search inconclusive (complexity or budget limit)"
             d.issues.append(NotDerived(reason, ()))
         if not core_available():
-            premise = replace(premise, reasons=(*premise.reasons, "ray comparisons unverified: " + UNAVAILABLE.name))
+            rays = "; ".join(sorted(failures))
+            why = f"ray comparisons unverified on {rays}: {UNAVAILABLE.name}" if rays else UNAVAILABLE.name
+            premise = replace(premise, reasons=(*premise.reasons, why))
         if not openings:
             parts = []   # no admitted opening exhibited; retain the condition, not an assertion of a gap
         # The statement is conditional even if we could exhibit no remaining ray.
@@ -2154,12 +2165,7 @@ def _member_scopes(d, member, directions, faces):
 
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     """Scope each member independently: a depth failure cannot clear a width premise."""
-    axes = d._comparison_axes
-    rays = [{axis: Fraction(1)} for axis in sorted(axes)]
-    if axes:
-        rays.append(dict.fromkeys(axes, Fraction(1)))
-    rays.extend(c.weights for c in d.certificates if c.point and c.weights)
-    directions = {ray_label(w): w for w in rays}
+    directions = {ray_label(w): w for w in d._comparison_rays()}
     faces = {}
     if d.face_readings is not None:
         for label, (rates, point) in d._face_samples.items():
