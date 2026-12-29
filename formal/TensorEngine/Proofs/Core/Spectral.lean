@@ -1,7 +1,7 @@
 /- A family accepted by the backward scale check has a fixed spectral gap on
    every growing fan-in ray. The graph supplies the draw law and dimensions. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
-import TensorEngine.Core.Spectral
+import TensorEngine.Core.Attained
 import TensorEngine.Proofs.GaussianBand
 import TensorEngine.Proofs.RuleCheck.Exp
 
@@ -130,16 +130,127 @@ theorem scale_witness : Scale (fun n => 16 * n) (fun n => 64 * n) := by
     simp [mul_div_cancel_right₀, hn.ne']
   exact Fans.sound (show f.tall = true by decide) _ _ hr hpos (hl 16) (hl 64)
 
-/-- Freeze the scope of the substitution: one claim, no other unconditional
-    premise lost, and both remaining premises carried by the band reading. -/
+/-- The leading-size premise applies to each extent, *before* taking the product.
+    Equal declarations need not have identical rounding errors. -/
+inductive Realizes (A : Finset String) (r : String → ℝ) : List Extent → (ℕ → ℕ) → Prop
+  | nil : Realizes A r [] (fun _ => 1)
+  | cons {e : Extent} {es : List Extent} {d ds : ℕ → ℕ} :
+      GrowsAs d e.1 (Exp.val A r e.2) → Realizes A r es ds →
+      Realizes A r (e :: es) (fun n => d n * ds n)
+
+theorem Realizes.product {A r es d} (h : Realizes A r es d) :
+    GrowsAs d (base es) (Exp.val A r (powers es)) := by
+  induction h with
+  | nil => simp [GrowsAs, base, powers]
+  | @cons e es d ds hd _ ih =>
+    change GrowsAs _ (e.1 * base es) (Exp.val A r (e.2.add (powers es)))
+    rw [Exp.val_add]
+    unfold GrowsAs at hd ih ⊢
+    rw [Nat.cast_mul]
+    refine (hd.mul ih).congr' ?_
+    filter_upwards [eventually_gt_atTop 0] with n hn
+    simp only [Nat.cast_mul, Real.rpow_add (show 0 < (n : ℝ) by exact_mod_cast hn),
+      div_mul_div_comm]
+
+/-- Every factor is nonshrinking on every axis. On growing rays, the band
+    follows from the individual size laws, not an aggregated shape hypothesis. -/
+def Family.Sound (d : Family) : Prop :=
+  (∀ e ∈ d.rows ++ d.cols, ∀ x, 0 ≤ e.2.get x) ∧
+  (∃ x, 0 < d.fans.inp.get x) ∧
+  ∀ (A : Finset String) (r : String → ℝ), (∀ x, 0 ≤ r x) → 0 < Exp.val A r d.fans.inp →
+    ∀ a b, Realizes A r d.rows a → Realizes A r d.cols b → Scale a b
+
+private lemma nonshrinking_iff (d : Family) :
+    d.nonshrinking = true ↔ ∀ e ∈ d.rows ++ d.cols, ∀ x, 0 ≤ e.2.get x := by
+  simp only [Family.nonshrinking, List.all_eq_true, Exp.le_true_iff, Exp.get_one]
+
+theorem Family.sound {d : Family} (h : d.tall = true) : d.Sound := by
+  simp only [tall, Bool.and_eq_true, nonshrinking_iff, List.any_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨hs, ht⟩, x, -, hx⟩ := h
+  exact ⟨hs, ⟨x, hx⟩, fun A r hr hg _ _ ha hb => Fans.sound ht A r hr hg ha.product hb.product⟩
+
+/-- The engine's budget query and the checker's substitution share the family test. -/
+theorem classify_sound {rows cols : String} (h : classify rows cols = "tall") :
+    ∃ a b, side rows = some a ∧ side cols = some b ∧ Family.Sound ⟨a, b⟩ := by
+  unfold classify at h
+  split at h
+  · rename_i a b ha hb
+    refine ⟨a, b, ha, hb, Family.sound ?_⟩
+    dsimp only at h
+    split at h
+    · contradiction
+    split at h
+    · assumption
+    · contradiction
+  · contradiction
+
+/-- The clamping check also applies when no spectral substitution is possible. -/
+theorem checkedReading_sound {c : Cert} {j : ℕ} {claims read : List String}
+    (h : checkedReading c j .backward claims = .ok read)
+    (hc : Claims.LINEAR_BACKWARD_RANDOM.name ∈ claims) :
+    read = reading c j .backward claims ∧ ∃ g d, c.ops[j]? = some g ∧ family g = some d ∧
+      ∀ e ∈ d.rows ++ d.cols, ∀ x, 0 ≤ e.2.get x := by
+  have ha : claims.any randomProduct = true :=
+    List.any_eq_true.mpr ⟨_, hc, by decide⟩
+  simp only [checkedReading, ha, beq_self_eq_true, Bool.and_self, ite_true] at h
+  cases hg : c.ops[j]? with
+  | none =>
+    simp [hg] at h
+    contradiction
+  | some g =>
+    cases hd : family g with
+    | none =>
+      simp [hg, hd] at h
+      contradiction
+    | some d =>
+      by_cases hs : d.nonshrinking = true
+      · simp [hg, hd, hs] at h
+        exact ⟨(Except.ok.inj h).symm, g, d, rfl, hd, (nonshrinking_iff d).mp hs⟩
+      · simp [hg, hd, hs] at h
+        contradiction
+
+/-- The training premise cannot be supplied by another op or a decided line.
+    Both row replay and update attainment check this list. -/
+theorem training_guard {c : Cert} {j : ℕ} {env : Env} {claims : List String}
+    (hs : env.ctx.assumptions.gradientScale = "training")
+    (hc : Claims.LINEAR_BACKWARD_RANDOM.name ∈ claims)
+    (h : unstated c j (gradientRests c j .backward "backward" env claims) = none) :
+    (Claims.LINEAR_BACKWARD_RANDOM.name, trainedPremise) ∈ gradientRests c j .backward "backward" env claims ∧
+    c.premised (((c.ops[j]?).map (·.out)).getD "") trainedPremise = true := by
+  have hm : (Claims.LINEAR_BACKWARD_RANDOM.name, trainedPremise) ∈
+      gradientRests c j .backward "backward" env claims := by
+    refine List.mem_append_right _ ?_
+    simp only [trainedRests, hs, show ("training" != "init") = true by decide, beq_self_eq_true,
+      Bool.and_self, ite_true]
+    exact List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨hc, by decide⟩, rfl⟩
+  simp only [unstated, Option.map_eq_none_iff, List.find?_eq_none] at h
+  exact ⟨hm, by simpa using h _ hm⟩
+
+/-- The generated random backward term actually binds fan_out to the
+    orientation selected by the wire's transpose flag. -/
+theorem backward_fan (env : Env) :
+    (∃ rest, Gen.linearBackward = .cat (.ite (.absent (.var .sigma)) .none
+      (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" Gen.linearFanOut
+        (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)) rest) ∧
+    (eval env Gen.linearFanOut).run' {} =
+      .ok [if env.op.transpose then env.op.paramFanIn else env.op.paramFanOut] := by
+  refine ⟨⟨_, rfl⟩, ?_⟩
+  cases ht : env.op.transpose
+  all_goals
+    simp only [Gen.linearFanOut, eval, holds, Env.flag, ht]
+    rfl
+
+/-- Freeze the scope of the substitution, including kind and op-scoped rests. -/
 theorem reading_table :
     Generated.rests.filter (·.2 == bwdPremise) = [(Claims.LINEAR_BACKWARD_RANDOM.name, bwdPremise)] ∧
     Generated.rests.filter (·.1 == Claims.LINEAR_BACKWARD_RANDOM.name) =
       [(Claims.LINEAR_BACKWARD_RANDOM.name, bwdPremise)] ∧
+    Generated.restsByKind.filter (·.2.1 == Claims.LINEAR_BACKWARD_RANDOM.name) = [] ∧
+    (Generated.restsAt ++ Generated.readingsAt).filter (·.1 == Claims.LINEAR_BACKWARD_RANDOM.name) = [] ∧
     Generated.rests.filter (·.1 == bandClaim) =
-      [(bandClaim, limitPremise), (bandClaim, "product scale coefficient")] ∧
-    Claims.LINEAR_BACKWARD_RANDOM.terms = [[("sigma", 1), ("fan_out", 1/2), ("g", 1), ("factor", 1)]] := by
-  exact ⟨by decide, by decide, by decide, rfl⟩
+      [(bandClaim, limitPremise), (bandClaim, "matrix fan leading sizes"), (bandClaim, "product scale coefficient")] ∧
+    Claims.LINEAR_BACKWARD_RANDOM.terms = [[("sigma", 1), ("fan_out", 1/2), ("g", 1), ("factor", 1)]] :=
+  ⟨by decide, by decide, by decide, by decide, by decide, rfl⟩
 
 /-- An original claim absent from the returned list was the random transpose
     on a Gaussian backward edge. Its replacement proves the same vector scale
@@ -147,31 +258,32 @@ theorem reading_table :
 theorem reading_sound {c : Cert} {j : ℕ} {pass : Pass} {claims : List String} {cl : String}
     (hc : cl ∈ claims) (hn : cl ∉ reading c j pass claims) :
     cl = Claims.LINEAR_BACKWARD_RANDOM.name ∧ bandClaim ∈ reading c j pass claims ∧ pass = .backward ∧
-    ∃ g f, c.ops[j]? = some g ∧ g.param.isSome ∧ g.draw ∧ ¬g.mapped ∧
+    ∃ g d, c.ops[j]? = some g ∧ g.param.isSome ∧ g.draw ∧ ¬g.mapped ∧
       Protocol.str g.fields "law" = "gaussian" ∧ Protocol.str g.fields "kernel" = "_" ∧
       Protocol.str g.fields "groups" = "0" ∧ Protocol.str g.fields "ball" = "0" ∧
       Protocol.str g.fields "pview" = "0" ∧ Protocol.str g.fields "weightRead" = "0" ∧
-      fans g = some f ∧ f.matchesRay c g ∧
-      0 ≤ f.power c.weights f.out ∧ 0 < f.power c.weights f.inp ∧
-      ∀ a b, GrowsAs a f.rows (f.power c.weights f.out) → GrowsAs b f.cols (f.power c.weights f.inp) → Scale a b := by
+      family g = some d ∧ d.Sound ∧ d.fans.matchesRay c g ∧
+      0 ≤ d.fans.power c.weights d.fans.out ∧ 0 < d.fans.power c.weights d.fans.inp ∧
+      ∀ a b, Realizes (d.fans.inp.axes ++ d.fans.out.axes).toFinset (fun x => (c.weights.get x : ℝ)) d.rows a →
+        Realizes (d.fans.inp.axes ++ d.fans.out.axes).toFinset (fun x => (c.weights.get x : ℝ)) d.cols b → Scale a b := by
   unfold reading at hn ⊢
   cases h : c.ops[j]? with
   | none => exact absurd hc (by simpa [h] using hn)
   | some g =>
     by_cases hel : eligible c g pass = true
     · simp only [h, hel, ite_true] at hn ⊢
-      have hp : Generated.rests.contains (cl, bwdPremise) = true := by
+      have hp : randomProduct cl = true := by
         by_contra ht
         exact hn (List.mem_map.mpr ⟨cl, hc, ite_eq_right ht⟩)
       have hm : (cl, bwdPremise) ∈ Generated.rests.filter (·.2 == bwdPremise) :=
-        List.mem_filter.mpr ⟨List.contains_iff_mem.mp hp, by simp⟩
+        List.mem_filter.mpr ⟨List.contains_iff_mem.mp (show Generated.rests.contains (cl, bwdPremise) = true from hp), by simp⟩
       rw [reading_table.1, List.mem_singleton] at hm
       simp only [eligible, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', Option.any_eq_true, and_assoc] at hel
-      obtain ⟨hpass, -, hparam, hd, hv, hl, hk, hgrp, hball, hview, hread, f, hf, ht, hg, hmch⟩ := hel
+      obtain ⟨hpass, -, hparam, hd, hv, hl, hk, hgrp, hball, hview, hread, d, hf, ht, hg, hmch⟩ := hel
       obtain ⟨hr, ho, hpw⟩ := Fans.grows_sound hg
       exact ⟨(Prod.mk.inj hm).1, List.mem_map.mpr ⟨cl, hc, ite_eq_left hp⟩, hpass,
-        g, f, rfl, hparam, hd, by simp [hv], hl, hk, hgrp, hball, hview, hread, hf, hmch, ho, hpw,
-        fun _ _ ha hb => Fans.sound ht _ _ hr hpw ha hb⟩
+        g, d, rfl, hparam, hd, by simp [hv], hl, hk, hgrp, hball, hview, hread, hf, Family.sound ht, hmch, ho, hpw,
+        (Family.sound ht).2.2 _ _ hr hpw⟩
     · exact absurd hc (by simpa [h, hel] using hn)
 
 end

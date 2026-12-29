@@ -205,7 +205,8 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   / independent structures still go through `update_gains`)
 - [x] Tall Gaussian transpose (`tall_backward_scale`): for fan-out a ≤ ρ b, b = fan-in, ρ < 1, all signals at once
   have CLT mean-square scale up to fixed factors outside probability 3 exp(−b). `Spectral.reading_sound` on growing
-  fan-in rays. Not the per-coordinate coefficient; square and wide adaptive products are not covered.
+  fan-in rays requires a limiting gap, not necessarily a tall base: a strictly smaller output power suffices.
+  Each nonshrinking extent must have its declared leading size. No per-coordinate coefficient or square-limit band.
 - [x] norm backward (rms and l2): `Ops.rmsnormVjp` / `l2normVjp` are the VJP (HasDerivAt); exact
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a

@@ -34,7 +34,7 @@ def band(p: int, aspect: float) -> tuple[float, float]:
     ``aspect`` >= 1 (P60c Y (8)). The lower end below `TINY` is read at its bound 1 / (p^2 aspect^(p - 1))."""
     from scipy.linalg import eigvalsh_tridiagonal
     if aspect < 1:
-        raise ValueError(f"aspect {aspect} < 1: a tall matrix needs no band (`_tall`)")
+        raise ValueError(f"aspect {aspect} < 1: a tall matrix needs no query band")
     if p == 1:
         return 0.0, math.log10(1 + aspect)
     upper = math.log10(1 + aspect + 2 * math.sqrt(aspect) * math.cos(math.pi / (p + 1)))
@@ -80,31 +80,21 @@ def _base(dims) -> int | None:
     return None if None in sizes else math.prod(sizes)
 
 
-def oriented(op, stacked: bool) -> tuple[tuple[int, Mono], tuple[int, Mono]] | None:
-    """(base, scale) of the fan-out and of the fan-in of the matrix ``op`` applies (its parameter's transposed at a
-    transposed use; one member, or ``stacked`` over its group: a broadcast stack's backward is the stacked matrix's,
-    a bound for a batched one's); None: a base size is unknown."""
+def _sides(op, stacked: bool):
+    """The matrix as used, with broadcast members stacked into one matrix when requested."""
     from .primitives import of
     p = op.param
     rows, columns = (p.in_dims, p.out_dims) if of(op).param_transposed(op) else (p.out_dims, p.in_dims)
-    rows = p.group_dims + rows if stacked else rows
+    return (p.group_dims + rows if stacked else rows), columns
+
+
+def oriented(op, stacked: bool) -> tuple[tuple[int, Mono], tuple[int, Mono]] | None:
+    """(base, scale) of the matrix use's fan-out and fan-in; None if a base is unknown."""
+    rows, columns = _sides(op, stacked)
     if None in (_base(rows), _base(columns)):
         return None
     return ((_base(rows), sum((dim.size for dim in rows), ONE)),
             (_base(columns), sum((dim.size for dim in columns), ONE)))
-
-
-def _tall(op) -> str | None:
-    """Why ``op``'s (stacked) matrix is tall, fan_out / fan_in < 1, on the whole family (None: it is not): its
-    backward then keeps its scale for every g, at any training (P60c)."""
-    if (sizes := oriented(op, True)) is None:
-        return None
-    (k, out), (d, inp) = sizes
-    if k < d and not _grows(out - inp) and _grows(inp):
-        grown = ", ".join(sorted(_grows(inp)))
-        return (f"tall, fan_out / fan_in = {k}/{d} at the base build, its fan-in growing along {grown} "
-                f"and the ratio not: every g")
-    return None
 
 
 def _refusal(p, ops) -> str | None:
@@ -231,15 +221,21 @@ def _family_eps(u: float, n_in: int, n_out: int) -> float:
 def _budget(op, queries: int | str, uses: int | None, per_token) -> Budget:
     """``op``'s backward certificate given its source's ``queries`` (or why unbounded) and per-step ``uses``, else
     per token where ``per_token()`` returns its eps (at init, `_per_token`)."""
+    from . import core
     name = f"{op.param.name} at {op.output.name}"
-    if (why := _tall(op)) is not None:
-        return Budget(True, f"{name}: {why}")
+    sides = _sides(op, True)
+    shape = core.spectral(*sides)
+    if shape == "invalid":
+        shrinking = {axis for dims in sides for dim in dims for axis in _shrinks(dim.size)}
+        return Budget(False, f"{name}: a fan shrinks along {', '.join(sorted(shrinking))}")
     (k, out), (d, inp) = oriented(op, True)
+    if shape == "tall":
+        grown = ", ".join(sorted(_grows(inp)))
+        return Budget(True, f"{name}: tall, fan_out / fan_in = {k}/{d} at the base build, its fan-in growing "
+                            f"along {grown} and the limiting ratio below one: every g")
     (member, rows), _ = oriented(op, False)
     if widening := _grows(out - inp):
         return Budget(False, f"{name}: its aspect fan_out / fan_in grows along {', '.join(sorted(widening))}")
-    if shrinking := _shrinks(rows) | _shrinks(inp):
-        return Budget(False, f"{name}: a fan shrinks along {', '.join(sorted(shrinking))}")
     if not _grows(rows) & _grows(inp):
         return Budget(False, f"{name}: d* grows along no axis, and the certificate is a width limit")
     if isinstance(queries, str):
@@ -249,6 +245,8 @@ def _budget(op, queries: int | str, uses: int | None, per_token) -> Budget:
     if d_star < (threshold := width_threshold(queries)):
         return _token_band(name, k / d, uses,
                            f"query budget exceeded, {count}: d* = {d_star} < 4Q - 2 = {threshold}", per_token())
+    if shape is None:
+        return Budget(False, f"{name}: the verified core is unavailable, so fan growth is not decided")
     low, high = band(queries, k / d)
     return Budget(True, f"{name}: {count}, d* = {d_star} >= 4Q - 2 = {threshold}: within about "
                         f"[10^{low:.2f}, 10^{high:.2f}] of the CLT size in the width limit")

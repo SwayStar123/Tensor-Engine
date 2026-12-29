@@ -128,6 +128,23 @@ def ask(text: str) -> str:
     return decode_reply(text, request(text))
 
 
+def fan_side(dims) -> str:
+    """One matrix side: extent count, then each size and unprojected powers (zero size: unknown)."""
+    from .rulecheck_fields import token
+
+    def extent(dim):
+        powers = ",".join(f"{token(axis)}:{power}" for axis, power in dim.size.powers) or "1"
+        return f"{dim.base_size or 0}~{powers}"
+    return ";".join([str(len(dims)), *map(extent, dims)])
+
+
+def spectral(rows, cols) -> str | None:
+    """The oriented family's shape: tall, other or invalid. No decision without the core."""
+    if not available():
+        return None
+    return ask(f"spectral {fan_side(rows)} {fan_side(cols)}")
+
+
 def equivalent(a: str, b: str) -> bool:
     """Two valued wires in common label and leaf coordinates. Unknown is not permission."""
     return available() and ask(f"equivalent {a} {b}") == "1"
@@ -1037,7 +1054,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
+        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "spectral ", "time.", "unit-shift ", "sign-log ",
                             "chart ", "chart.leaf ", "chart.action ", "chart.profile ")):
             if request(text) != logged:
                 differences += 1

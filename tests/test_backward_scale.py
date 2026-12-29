@@ -190,16 +190,19 @@ def test_each_use_is_certified_in_its_own_orientation():
 
 def test_a_broadcast_stack_is_tall_only_when_the_stacked_matrix_is():
     """A broadcast stack's backward sums its members' W_m^T g_m: the stacked (G k x d) matrix's transpose. Four 8 x 64
-    members stack to 32 < 64 (tall); four 32 x 64 members to 128, so the count decides."""
-    def stack(rows):
+    members stack to 32 < 64. Four 32 x 64 members are wide at the base but eventually tall for fixed rows;
+    if rows grow like the input they stay wide."""
+    def stack(rows, power=0):
         g = Graph()
         n, group = g.dim("hidden", width=1, base_size=64), g.dim("experts", base_size=4)
         h = g.act(g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), n, "V", base_uses=USES), "tanh",
                   "a")
-        g.loss(g.act(g.grouped(h, group, g.dim("rows", base_size=rows), "W", base_uses=USES), "tanh", "h"))
+        g.loss(g.act(g.grouped(h, group, g.dim("rows", width=power, base_size=rows), "W", base_uses=USES), "tanh", "h"))
         return g
     assert reason(stack(8)).startswith("certified: W at W: tall, fan_out / fan_in = 32/64")
-    assert reason(stack(32)) == "W at W: d* grows along no axis, and the certificate is a width limit"
+    assert reason(stack(32)).startswith("certified: W at W: tall, fan_out / fan_in = 128/64")
+    assert reason(stack(8, 1)).startswith("certified: W at W: tall, fan_out / fan_in = 32/64")
+    assert not reason(stack(32, 1)).startswith("certified: W at W: tall")
 
 
 @pytest.mark.parametrize("steps", [-1, True, 2.5])
@@ -284,7 +287,9 @@ def test_the_last_block_of_a_decoder_is_certified_per_token_at_a_release_token_c
     graph = transformer()
     base = {dim.name: WIDE for t in graph.tensors.values() for dim in t.dims}
     found = budgets(at_measurement(graph, base, {}, batch=64, seq=4096), INIT)
-    assert {use for use, b in found.items() if b.certified} == {"W_o1", "W_up1", "W_down1"}
+    assert {use for use, b in found.items() if b.certified} == {"W_o1", "W_up1", "W_down1", "unembed"}
+    # A fixed vocabulary and growing width give a tall transpose in the limit even at a square base.
+    assert found["unembed"].reason.startswith("unembed at unembed: tall, fan_out / fan_in = 4096/4096")
     assert found["W_up1"].reason == "W_up1 at W_up1: " + RELEASE
     assert found["W_q1"].reason.startswith("W_q1 at W_q1: query budget exceeded, Q = 262144")
     assert found["W_q1"].reason.endswith("; per token: " + MIXES)
@@ -481,7 +486,9 @@ def test_without_the_core_a_use_keeps_its_query_budget():
 
     from tensor_engine import core
     with mock.patch.object(core, "_LIB", None):
-        reason = budgets(separated(), INIT)["W"].reason
+        found = budgets(separated(), INIT)
+        assert not found["R"].certified
+        reason = found["W"].reason
     assert reason.startswith(EXCEEDED)
     assert reason.endswith("; per token: the verified core is unavailable, so token separability is not decided")
 

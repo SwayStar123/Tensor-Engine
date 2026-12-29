@@ -842,13 +842,21 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
     "keeps one use's is `use-sum noncancellation`.",
 )
 
+MATRIX_FAN_SIZES = Stated(
+    "matrix fan leading sizes",
+    "On each growth ray every matrix extent divided by its declared power of width tends to its declared base "
+    "size. This allows bounded rounding error on growing extents, not a rounded reference size standing in for "
+    "a different leading constant. A trace alone does not establish this contract.",
+)
+
 PRODUCT_SCALE_COEFFICIENT = Stated(
     "product scale coefficient",
     "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) with "
     "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified; "
-    "the coefficient and that delocalisation are assumed. Certified for a Gaussian source tall on the "
-    "whole family with fan-in growing (any g, any training; claims.TALL_BACKWARD_SCALE in Lean), else on paper "
-    "through causal products with Q queries per orientation fixed "
+    "the coefficient and that delocalisation are assumed. The Gaussian band (claims.TALL_BACKWARD_SCALE) "
+    "applies for any g on growing fan-in rays with a strict limiting aspect gap and the stated matrix fan "
+    "leading sizes. The base need not be tall if the aspect tends to zero. Other routes: on paper through "
+    "causal products with Q queries per orientation fixed "
     "along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within `backward_scale.band`, or at init "
     "per token for a source used once whose downstream is token-separable into per-entry loss laws, ln(3Q / delta) / "
     "fan nonincreasing along every family axis and eps < 1 from the base build up, within band(1, aspect) "

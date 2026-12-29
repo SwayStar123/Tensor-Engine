@@ -61,7 +61,7 @@ def rowRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction :
       s!"the {direction} rule of {env.op.kind} reads {item}, decided by the engine: no core fact checker")
   let some used := (usedExpr env [] taken).all | throw (.other s!"{g.out}: cannot resolve a gain helper's claims")
   let claims := (branchClaims branches ++ used).eraseDups
-  let read := Spectral.reading c j pass claims
+  let read ← Spectral.checkedReading c j pass claims
   let rests := gradientRests c j pass direction env read
   if let some why := unstated c j rests then throw why
   let rests := rests ++ (← termMomentRests c env.op.kind direction claims)

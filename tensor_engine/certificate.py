@@ -199,13 +199,10 @@ def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
 
 
 def _fan_fields(op: Op, reads: dict[str, str] | None) -> dict[str, str]:
-    """Bind the unprojected fans of a matrix use alongside this solve's pin and pout."""
-    from .backward_scale import oriented
-
-    if not primitives.of(op).applies_matrix(op) or (sizes := oriented(op, False)) is None:
+    """Bind storage dimensions before orientation, multiplication or projection onto a ray."""
+    if op.param is None or not primitives.of(op).applies_matrix(op):
         return {}
-    (a, out), (b, inp) = sizes
-    return {"foutBase": str(a), "finBase": str(b), "foutFamily": mono(out), "finFamily": mono(inp),
+    return {"fanRows": core.fan_side(op.param.out_dims), "fanCols": core.fan_side(op.param.in_dims),
             "groups": str(len(op.param.group_dims)), "ball": str(int(op.param.ball is not None)),
             "pview": str(int(op.attrs.get("parameter_map") is not None)),
             "weightRead": "_" if reads is None else str(int(op.param.name in reads))}

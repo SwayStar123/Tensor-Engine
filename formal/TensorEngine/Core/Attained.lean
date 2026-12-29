@@ -379,13 +379,14 @@ def termMomentRests (c : Cert) (kind direction : String) (claims : List String) 
 
 /-- The (claim, premise) pairs `claims` rest on at op `j` in `pass` (`restsOn`), less a sum's premise where its count
     does not grow: `read_under` states it only for a growing count. An unknown count still needs it. Its terms'
-    moments bind at every count (`termMomentRests`). -/
+    moments bind at every count (`termMomentRests`). Training adds its own random-product law. -/
 def gradientRests (c : Cert) (j : Nat) (pass : Pass) (direction : String) (env : Env) (claims : List String) :
     List (String × String) :=
-  (restsOn c j pass claims).filter fun (claim, premise) =>
+  let base := (restsOn c j pass claims).filter fun (claim, premise) =>
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
+  base ++ Spectral.trainedRests env.ctx.assumptions.gradientScale pass claims
 
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
@@ -397,7 +398,8 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   let fixed := (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·)
   let body := if fixed then taken else e
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
-  let rests := gradientRests c j pass direction env (Spectral.reading c j pass claims)
+  let read ← (Spectral.checkedReading c j pass claims).toOption
+  let rests := gradientRests c j pass direction env read
   guard (unstated c j rests).isNone
   let rests := rests ++ (← (termMomentRests c env.op.kind direction claims).toOption)
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot

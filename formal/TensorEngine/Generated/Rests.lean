@@ -166,6 +166,7 @@ def rests : List (String × String) := [
   ("spectral_entry_scale", "spectrum_sized_eps"),
   ("step_function_space_coherent", "first-step coherence ratios"),
   ("tall_backward_scale", "Gaussian init draws"),
+  ("tall_backward_scale", "matrix fan leading sizes"),
   ("tall_backward_scale", "product scale coefficient"),
   ("transpose_reuse_stein", "smooth Z-dot input"),
   ("two_cone_level", "Gaussian gate seeds"),

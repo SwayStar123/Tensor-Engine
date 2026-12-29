@@ -16,7 +16,7 @@ import math
 from fractions import Fraction
 
 from .. import certified
-from ..assumptions import GAUSSIAN_INIT_DRAWS, PRODUCT_SCALE_COEFFICIENT
+from ..assumptions import GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES, PRODUCT_SCALE_COEFFICIENT
 from .core import Bounds, Claim, claim_exports
 
 AREA = "TransposeBounds"
@@ -393,12 +393,13 @@ TALL_BACKWARD_SCALE = Claim(
     name="tall_backward_scale",
     used_by="the certificate checker (Core.Spectral), in place of the exponent reading of LINEAR_BACKWARD_RANDOM",
     statement=("An a by b standard Gaussian matrix with a <= rho b, rho < 1. Except with probability at most "
-               "3 exp(-b), simultaneously for every g and gain k (including entry std), the mean square of "
-               "Ops.linearT k W g is between (exp(-6/(1-rho))/2)^2 and 25 times k^2 sum_i g_i^2. No independence "
-               "of g, use order or budget. A whole-vector exponent, not the coefficient or a coordinate law."),
+               "3 exp(-b), simultaneously for every g and gain k (including entry std), the squared norm of "
+               "Ops.linearT k W g is between (exp(-6/(1-rho))/2)^2 and 25 times b k^2 sum_i g_i^2. For b > 0 "
+               "divide by b for the mean square. Exponent-exact, coefficient not claimed. No independence of g, "
+               "use order or budget; no coordinate law."),
     terms=(),
     bounds=Bounds.EXACT,
-    rests=(GAUSSIAN_INIT_DRAWS, PRODUCT_SCALE_COEFFICIENT),
+    rests=(GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES, PRODUCT_SCALE_COEFFICIENT),
     lean_identity="""
 ∀ {a b : ℕ} {ρ : ℝ}, ∀ (hd_aspect_gap : ρ < 1), ∀ (hd_tall : (a : ℝ) ≤ ρ * b),
   Limits.weightLaw a b {W | ∃ (g : Fin a → ℝ) (k : ℝ),
