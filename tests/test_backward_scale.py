@@ -2,6 +2,7 @@
 at the CLT exponent, at init and in training, and what stays stated where not. The executed checks run the shipped
 GraphModel path (`validate`)."""
 import math
+from functools import cache
 
 import numpy as np
 import pytest
@@ -44,11 +45,16 @@ def reason(graph, steps=3, **kwargs) -> str:
     return ("certified: " if found.certified else "") + found.reason
 
 
+@cache
+def _three_steps():
+    return derive_for(chain(), ADAM, Assumptions(steps=3))
+
+
 def test_a_square_source_within_its_query_budget_is_certified_in_training():
     """Q = 4 uses x (3 + 1) snapshots = 16 queries, d* = 256 >= 4Q - 2 = 62: W's trained backward reads at the CLT
     exponent, so V rests on its coefficient alone; R is tall (16 / 256), certified at any Q, its own backward row on
     the coefficient too."""
-    d = derive_for(chain(), ADAM, Assumptions(steps=3))
+    d = _three_steps()
     assert regimes(d) == {"V": {PRODUCT_SCALE_COEFFICIENT.name}, "W": {PRODUCT_SCALE_COEFFICIENT.name},
                           "R": {PRODUCT_SCALE_COEFFICIENT.name}}
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE not in d.stated
@@ -114,7 +120,7 @@ def test_a_zero_init_parameter_is_not_a_certified_random_source():
 
 def test_the_certified_records_name_the_gaussian_draw_the_init_law_restates():
     from tensor_engine.init_law import InitLaw, stated
-    d = derive_for(chain(), ADAM, Assumptions(steps=3))
+    d = _three_steps()
     assert "init_law.stated" in decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
     assert {RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE} <= set(stated(InitLaw.UNIFORM, d.graph))
 
@@ -132,7 +138,7 @@ def test_no_optimizer_leaves_a_trained_source_uncertified():
         reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
         assert "W at W: no optimizer" in reasons[Decision.UNDECIDED] and "R at R: no optimizer" in reasons[Decision.UNDECIDED]
         assert Decision.DERIVED not in reasons
-    assert "R at R: tall" in decided(derive_for(chain(), ADAM, Assumptions(steps=3)),
+    assert "R at R: tall" in decided(_three_steps(),
                                      TRAINED_RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
 
 
@@ -430,11 +436,10 @@ def test_the_per_step_count_reads_the_steps_batch():
                                                     "whole count")
 
 
-def test_a_batch_family_axis_is_a_stated_premise_not_a_refusal():
-    """W's per-step count carrying batch^1 (as `trace` records a traced batch): its queries grow with the batch, which
-    d* does not, and per token the batch is the stated premise, not a refusal (no per-example growth)."""
+def test_a_global_token_band_cannot_cover_a_batch_only_ray_with_fixed_fans():
+    """The finite bound at the declared batch is not a family certificate."""
     found = budgets(separated(uses=Mono.of(batch=1)), INIT)["W"]
-    assert found.certified and found.reason == "W at W: " + RELEASE
+    assert not found.certified and "growing fans on every scaling ray" in found.reason
 
 
 def test_a_grouped_depth_tied_or_detached_use_is_not_certified_per_token():

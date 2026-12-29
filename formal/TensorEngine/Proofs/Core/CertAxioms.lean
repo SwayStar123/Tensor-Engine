@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Core.DepthRead
 import TensorEngine.Proofs.Core.ScalarParity
 import TensorEngine.Proofs.Core.ScalarSums
 import TensorEngine.Proofs.Core.SliceParity
-import TensorEngine.Proofs.Core.Spectral
+import TensorEngine.Proofs.Core.TokenLimit
 
 namespace TensorEngine.Core.Cert
 
@@ -68,6 +68,27 @@ namespace TensorEngine.Core.Cert
 #print axioms masked_credited
 #print axioms TensorEngine.TransposeBounds.chi_sq_small
 #print axioms TensorEngine.TransposeBounds.tall_band
+#print axioms TensorEngine.Core.Token.flags_sound
+#print axioms TensorEngine.Core.Token.apply_here
+#print axioms TensorEngine.Core.Token.run_here
+#print axioms TensorEngine.Core.Token.signal_local
+#print axioms TensorEngine.Core.Token.linearT_scale
+#print axioms TensorEngine.Core.Token.signal_band
+#print axioms Spectral.window_of_ratio
+#print axioms Spectral.margin_sound
+#print axioms Spectral.Tokens.enclosure
+#print axioms Spectral.Tokens.valid
+#print axioms Spectral.Tokens.Valid.ray
+#print axioms Spectral.tokenReply_sound
+#print axioms Spectral.log_ratio
+#print axioms Spectral.Tokens.Valid.finite
+#print axioms Spectral.token_witness
+#print axioms Spectral.site_of_true
+#print axioms Spectral.token_table
+#print axioms Spectral.tokenReading_sound
+#print axioms Spectral.Site.input_eq
+#print axioms Spectral.Site.band
+#print axioms Spectral.Site.limit
 #print axioms Spectral.Fans.sound
 #print axioms Spectral.Fans.grows_sound
 #print axioms Spectral.scale_witness

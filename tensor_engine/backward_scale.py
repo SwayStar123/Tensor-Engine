@@ -180,6 +180,8 @@ def _per_token(graph, ops, training: bool, tokens: int | None, axes) -> tuple[fl
     (k, out), (d, inp) = oriented(op, True)
     delta = PER_TOKEN_STEP0_BACKWARD.value("delta")
     u = per_token_u(tokens, delta)
+    if not separable(graph, op.output.name):
+        return "an op downstream reads a tensor it reaches off its own token (`separable.separable`)"
     from .param_geometry import sequence_uses
     family = _family_eps(u, d, k)
     if not core.token_band(*_sides(op, True), tokens, sequence_uses(op), axes):
@@ -190,8 +192,6 @@ def _per_token(graph, ops, training: bool, tokens: int | None, axes) -> tuple[fl
             return (f"eps = {family:.2f} >= 1 from the base build up (n_in = {d}, Q = {tokens}): the band bounds "
                     "nothing there")
         return "the token band lacks a certified margin or growing fans on every scaling ray"
-    if not separable(graph, op.output.name):
-        return "an op downstream reads a tensor it reaches off its own token (`separable.separable`)"
     return float(PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=d, n_out=k, tokens=tokens, delta=delta)), family
 
 

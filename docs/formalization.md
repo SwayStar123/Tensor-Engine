@@ -207,6 +207,11 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   have CLT mean-square scale up to fixed factors outside probability 3 exp(−b). `Spectral.reading_sound` on growing
   fan-in rays requires a limiting gap, not necessarily a tall base: a strictly smaller output power suffices.
   Each nonshrinking extent must have its declared leading size. No per-coordinate coefficient or square-limit band.
+- [x] Per-token step-zero transpose in a checked explicit suffix: `Token.signal_local` factors the
+  partial derivative of a sum of per-token losses through one product row. `Spectral.Site.band` uses
+  the finite monomial envelope; `Site.limit` allows rounded leading sizes and polynomial counts.
+- [ ] Instantiate the suffix law on arbitrary traced reverse programs. First missing: equivalence of
+  their pullbacks to these partial derivatives (including custom gradients). No training law follows.
 - [x] norm backward (rms and l2): `Ops.rmsnormVjp` / `l2normVjp` are the VJP (HasDerivAt); exact
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a

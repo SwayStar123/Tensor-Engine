@@ -16,13 +16,15 @@ from tensor_engine.objectives import MSE
 def _projection(size=16):
     g = Graph()
     d = g.dim("hidden", width=1, base_size=64)
-    x = g.linear(g.input("x", d, encoding=DENSE), d, "first")
+    source = g.dim("source", width=1, base_size=128)
+    x = g.linear(g.input("x", source, encoding=DENSE), d, "first")
     g.loss(g.linear(x, g.dim("features", width=1, base_size=size), "project", base_uses=1), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
     return e
 
 
 def test_tall_backward_certifies_the_upstream_gradient():
+    """Both uses are tall: no unrelated square use supplies the draw law."""
     e = _projection()
     report, = certificate.check([e])
     key = "grad", "first"
@@ -51,10 +53,15 @@ def _wide_projection(**source_axes):
     return g
 
 
+@cache
+def _wide_solves():
+    return certificate.emit(lambda: derive_for(_wide_projection(copies=1), ADAM), ADAM)
+
+
 def test_a_wide_fixed_fan_ray_keeps_independence_on_the_rendered_rule():
     """128 × 64 on copies alone has a kernel even though 128 / (64n) tends to zero on width."""
-    g = _wide_projection(copies=1)
-    ds, es = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    ds, es = _wide_solves()
+    g = ds.graph
     laws = {assumptions.RANDOM_BACKWARD_INDEPENDENCE.name, assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name}
     assert laws <= {p.name for p in parameterize(ds, ADAM)["first"].assumes}
     assert not backward_scale.budgets(g, ds.assumptions)["project"].certified
@@ -95,12 +102,8 @@ def test_a_band_covers_every_axis_and_does_not_leak_between_solve_scopes():
 
 
 def test_a_width_gap_does_not_discharge_a_fixed_fan_ray():
-    g = Graph()
-    d = g.dim("hidden", width=1, base_size=64)
-    x = g.linear(g.input("x", g.dim("source", copies=1), encoding=DENSE), d, "embed")
-    x = g.linear(x, d, "first")
-    g.loss(g.linear(x, g.dim("features", width=1, base_size=16), "project"), MSE)
-    _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    # Reuse the clean control above: shrinking aspect on width, fixed fans on copies.
+    _, emitted = _wide_solves()
     # Plant an unconditional engine decision on the fixed-fan solve. The checker itself must still refuse it.
     e, = [e for e in emitted if "axis copies" in e.text.splitlines()]
     claimed = certificate.decided_line(assumptions.RANDOM_BACKWARD_INDEPENDENCE.name, "plant", ("project",))
@@ -192,16 +195,6 @@ def test_a_training_sweep_needs_the_trained_premise_on_the_unbanded_edge(change)
         assert report.step_blockers[key][0] == ("unstated premise" if change == "removed" else "decided premise")
 
 
-def test_a_tall_projection_needs_no_unrelated_square_to_state_the_draw_law():
-    g = Graph()
-    x = g.input("x", g.dim("source", width=1, base_size=128), encoding=DENSE)
-    x = g.linear(x, g.dim("hidden", width=1, base_size=64), "first")
-    g.loss(g.linear(x, g.dim("o", width=1, base_size=16), "project", base_uses=1), MSE)
-    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
-    report, = certificate.check([e])
-    assert report.steps["grad", "first"] == "certified", report.steps
-
-
 def test_transpose_swaps_base_sizes_even_when_both_powers_are_equal():
     g = Graph()
     d = g.dim("hidden", width=1, base_size=64)
@@ -218,3 +211,70 @@ def test_transpose_swaps_base_sizes_even_when_both_powers_are_equal():
     assert "tall_backward_scale" in report.step_reads[key][0]
     edited = [l.replace(" transpose=1 ", " transpose=0 ") if l == line else l for l in e.text.splitlines()]
     assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in _check_edit(e, edited).steps[key]
+
+
+@cache
+def _tokens():
+    """Square or expanding, past the query budget, with a nonlinear local tail."""
+    g = Graph()
+    d = g.dim("hidden", width=1, base_size=256)
+    x = g.linear(g.input("x", d, encoding=DENSE), d, "first")
+    x = g.linear(x, d, "middle", base_uses=8192)
+    x = g.act(x, "silu", "smooth")
+    g.loss(g.linear(x, g.dim("out", width=1, base_size=512), "project", base_uses=8192), MSE)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    return g, e
+
+
+def test_token_band_keeps_the_trained_signal_law():
+    g, e = _tokens()
+    report, = certificate.check([e])
+    key = "grad", "first"
+    assert report.steps[key] == "certified", report.steps[key]
+    claims, rests, _ = report.step_reads[key]
+    assert "per_token_step0_backward" in claims and "linear_backward_random" not in claims
+    assert {assumptions.PRODUCT_SCALE_COEFFICIENT.name, assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name,
+            assumptions.MATRIX_FAN_SIZES.name, assumptions.GAUSSIAN_INIT_DRAWS.name} <= set(rests)
+    assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name not in rests
+    init = assumptions.Assumptions(gradient_scale="init", weight_reads=())
+    assert not backward_scale.budgets(g, init, solve_axes={"extra"})["middle"].certified
+    with patch.object(core, "available", lambda: False):
+        assert certificate.check([e])[0].steps[key] == certificate.UNAVAILABLE
+        assert not backward_scale.budgets(g, init)["middle"].certified
+
+
+@pytest.mark.parametrize("out,old,new", [
+    ("middle", " tokenCount=8192 ", " tokenCount=0 "),
+    ("middle", " tokenCount=8192 ", " tokenCount=1" + "0" * 45 + " "),
+    ("middle", " tokenPowers=1 ", " tokenPowers=width:30 "),
+    ("middle", " familyAxes=width ", " familyAxes=width,extra "),
+    ("middle", " detached=0 ", " detached=1 "),
+    ("middle", " ov=M:0:_ ", " ov=M:0:0 "),
+    ("smooth", "%20p%20", "%20k%20"),
+    ("project", " lossLaw=mse ", " lossLaw=callable "),
+])
+def test_an_unproved_token_band_keeps_the_independence_gate(out, old, new):
+    _, e = _tokens()
+    edited = [l.replace(old, new, 1) if f" out={out} " in l else l for l in e.text.splitlines()]
+    assert edited != e.text.splitlines()
+    result = _check_edit(e, edited).steps["grad", "first"]
+    assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in result, result
+
+
+def test_the_token_band_does_not_certify_the_training_read():
+    _, e = _tokens()
+    name = assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name
+    lines = e.text.splitlines()
+    for changed in ([l for l in lines if not l.startswith(f"stated {certificate.token(name)}")],
+                    [*lines, certificate.decided_line(name, "plant", ("middle",))]):
+        result = _check_edit(e, changed).steps["grad", "first"]
+        assert name in result, result
+
+
+def test_token_band_requires_a_single_source_use():
+    """Plant another read in the local suffix. No nominal role or axis changed."""
+    _, e = _tokens()
+    lines = [l.replace("pname=_", "pname=middle").replace("law=-", "law=gaussian").replace(
+        "draw=0 unk=0", "draw=1 unk=1") if " out=smooth " in l else l for l in e.text.splitlines()]
+    result = _check_edit(e, lines).steps["grad", "first"]
+    assert "middle to first" in result and assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in result

@@ -223,6 +223,23 @@ stay. Without substitution, training requires `trained random backward independe
 init premise needed for credit (`Spectral.training_guard`), in both update attainment and step replay.
 Backward claims check credit at their reading op, not every op in the sweep.
 
+For the step-zero alternative, the estimate applies to a whole Gaussian map used once. Check that the
+input is independent of its draw, all loss laws are per-entry, and the explicit suffix preserves batch and
+position. This sufficient condition can refuse unrelated interleaved operations. `Token.signal_local`
+proves the derivative at a token depends on the draw only through that product row, given the other
+data. `Spectral.tokenReading` swaps only the initial random-product reading. Training still needs its
+own stated, undecided law. The decision scopes are separate; an init-only certificate is not a training
+decision. The scope includes graph and solve axes. Both fans must grow on each, and their ratio cannot
+grow. A missing size or token count cannot certify a band.
+
+`Spectral.Site.band` charges a fixed base batch and bounds the three deviations at all builds whose
+actual counts do not exceed the declared token monomial and whose fans are no smaller than their
+monomials. A rounded build need not satisfy those inequalities. Separately, `Site.limit` uses only the
+leading fan sizes and polynomial token count on a covered ray. Trusted as graph data: execution order,
+terms, roles, loss declarations, base step uses and powers. Correspondence with the real term evaluator,
+the measurable loss pullback and the independent Gaussian product law are not derived for a runtime.
+The vector band proves neither coordinate delocalisation nor the displayed floating-point constants.
+
 A broadcast sum's mean is no decided read where its larger term evaluates to its independent term alone, its
 coherent and independent terms coincide and the mean is at most 1 (`meanFree`): a use without growing copies.
 
