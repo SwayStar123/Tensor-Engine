@@ -11,8 +11,8 @@ namespace TensorEngine.Rules.Step
 
 /-- A parameter's step reading: the claim its transform's entry exponent is, the claim and power of what its damping
     is added to (none: undamped), whether its step is per unit of its weight's scale, and whether the engine sizes its
-    step at its run's peak gradient (`Optimizer.step_gradient`) or its eps at another gradient than the stored one
-    (`ParamResult.eps_gradient`): neither is rebuilt here. -/
+    step at its run's peak gradient (`Optimizer.step_gradient`, not rebuilt) or its eps at another gradient than the
+    stored one (`ParamResult.eps_gradient`, which `Core/StepCoef.lean` reads at both gradient scales). -/
 structure Reading where
   entry : String
   eps : Option (String × Rat)

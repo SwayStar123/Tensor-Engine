@@ -618,7 +618,8 @@ def rowError (c : Cert) (replays : List Replay) (r : Row) (w : Why) (t := lazyTh
 variable of a capped kind: its bound `x ≤ 0` and, for each op owning it, the terms in its kind's channels (own and
 emitted) and the requires of the op's calls reading every input as the recipe does (`recipeCall`), in every channel its
 kind's rows are built from (`callChannels`). The graph fixes such a call but for what the engine decides (an attained
-update): the certificate's calls supply that, the strict check refuses it. Also: a mapped parameter's step bound, and a refusal of each variable
+update): the certificate's calls supply that; where the core does not show the update attained, its rows bind x* only
+and the strict check refuses each row resting on them (`Demand.fact`). Also: a mapped parameter's step bound, and a refusal of each variable
 the graph has and the certificate lacks (`lacking`, `absent`). Not rebuilt, so refused: a variable of another kind than these and the free ones (a trained stream read `T`; an exact minimum `M` is read by
 no replay, as `fieldsOf` refuses a call field naming one), an exactly
 unit tensor, an op whose forward reads are split, and in the strict check an op with a copy axis (its deviations are
@@ -649,12 +650,14 @@ def required (c : Cert) (rs : List Replay) : Checked (List (String × Row)) := (
 
 def replays (c : Cert) : List Replay := (List.range c.calls.size).zipWith (replay c) c.calls.toList
 
-/-- Why `x*` is not shown to satisfy every row the recipe imposes (`none`: it is); `rs` is `replays c`. -/
+/-- Why `x*` is not shown to satisfy every row the recipe imposes (`none`: it is), or a lookup-led average its replays
+    read from both sides is not shown so at the replayed scales (`ledFault`); `rs` is `replays c`. -/
 def unmet (c : Cert) (rs := replays c) : Option Rejection :=
   match required c rs with
   | .error e => some (e.prefixed "the recipe's rows are not rebuilt: ")
-  | .ok rows => (rows.find? fun (_, r) => !decide (Solver.eval r.form c.lp.at ≤ r.bound)).map fun (what, _) =>
-    ⟨"recipe row", s!"x* violates a row the recipe imposes ({what})"⟩
+  | .ok rows => (ledFault c (scales c rs (exacts c)) (c.ops.map (·.out))).orElse fun _ =>
+    (rows.find? fun (_, r) => !decide (Solver.eval r.form c.lp.at ≤ r.bound)).map fun (what, _) =>
+      ⟨"recipe row", s!"x* violates a row the recipe imposes ({what})"⟩
 
 /-- Each row's rejection (`none`: justified); `rs` is `replays c`, `t` as in `checkRow`. -/
 def errors (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Option Rejection) :=
