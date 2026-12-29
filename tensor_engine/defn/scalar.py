@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 import threading
 import weakref
-from collections import Counter
 from numbers import Real
 from dataclasses import dataclass
 from fractions import Fraction
@@ -253,30 +252,35 @@ def _scalar(op, defn, floors, ceilings, zeros, precision):
     return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, defn, nodes)} 0 0")
 
 
-def _projection(rank, axes):
-    """Output rank and the output coordinates read in input axis order. None is the identity at any rank."""
-    return None if axes == tuple(range(rank)) else (rank, axes)
+def _port(arg):
+    """The input and the axes read at a dropped singleton, or None for a non-coordinate operand."""
+    dropped = set()
+    while isinstance(arg, term.Move) and isinstance(arg.ix, (term.Bc, term.Drop)):
+        if isinstance(arg.ix, term.Drop):
+            dropped.add(arg.ix.axis)
+        arg, = arg.args
+    return (arg, dropped) if isinstance(arg, term.Input) else None
 
 
 def _operands(inputs, out):
-    """For a pure product, each input's physical axes as output axis numbers or singleton zeros.
+    """A pure product's input axes, numbered from one in output order (zero: singleton).
     An empty tuple marks an opaque leaf. None means a projection could not be established."""
     if not isinstance(out, term.Co) or out.fn != "mul":
         return ()
-    if all(isinstance(arg, term.Input) and arg.labels == out.labels for arg in out.args):
-        return tuple((inputs[arg.index], None) for arg in out.args)  # identity even for a run of positions
-
+    ports = tuple(_port(arg) for arg in out.args)
+    if None in ports:
+        return ()
     from .run import is_run
-    axes = {lab: i for i, lab in enumerate(out.labels)}
-    ports = []
-    for arg in out.args:
-        dropped = set()
-        while isinstance(arg, term.Move) and isinstance(arg.ix, (term.Bc, term.Drop)):
-            if isinstance(arg.ix, term.Drop):
-                dropped.add(arg.ix.axis)
-            arg, = arg.args
-        if not isinstance(arg, term.Input):
-            return ()
+    if all(arg.labels == out.labels and not dropped for arg, dropped in ports):
+        if any(map(is_run, out.labels)):
+            layouts = (inputs[arg.index].physical_layout for arg, _ in ports)
+            if len({len(layout) if layout is not None else None for layout in layouts}) > 1:
+                return None  # a run may bind different numbers of physical axes
+        return tuple((inputs[arg.index], None) for arg, _ in ports)
+
+    axes = {lab: i for i, lab in enumerate(out.labels, 1)}
+    edges = []
+    for arg, dropped in ports:
         x = inputs[arg.index]
         # Only project by label ordinal where each label binds a single physical axis (run._spread).
         if any((lab.width or 1) != 1 for lab in arg.labels) or (any(map(is_run, arg.labels)) and
@@ -284,9 +288,10 @@ def _operands(inputs, out):
             return None
         if any(lab not in axes and lab not in dropped for lab in arg.labels):
             return None
-        projection = tuple(None if lab in dropped else axes[lab] for lab in arg.labels)
-        ports.append((x, _projection(len(out.labels), projection)))
-    return tuple(ports)
+        projection = None if arg.labels == out.labels and not dropped else tuple(
+            0 if lab in dropped else axes[lab] for lab in arg.labels)
+        edges.append((x, projection))
+    return tuple(edges)
 
 
 def powers(inputs, out=None):
@@ -301,7 +306,7 @@ def powers(inputs, out=None):
 def _powers(roots):
     from ..primitives import of
     from ..primitives.base import scoped_memo, term_for
-    # Graph.executed() can redirect a read while preserving both its name and its source.
+    # Graph.executed() redirects reads without changing names or sources. Give each tensor its own slot.
     edges = scoped_memo("pointwise powers")
     order = {}
     stack = [x for x, _ in roots]
@@ -319,32 +324,19 @@ def _powers(roots):
             order[x] = edges[x]
             stack.pop()
 
-    # Each parent contributes before its child is expanded, including both edges to a shared operand.
-    counts, reads = Counter(), {}
+    # Leaves first, then products in dependency order. The core expands products in reverse.
+    leaves = [x for x in order if not order[x]]
+    products = [x for x in order if order[x]]
+    slots = {x: i for i, x in enumerate((*leaves, *products))}
 
-    def add(x, at, n):
-        counts[x] += n
-        return reads.setdefault(x, at) == at
+    def row(ports):
+        return _list(f"{slots[x]} 0" if axes is None else f"{slots[x]} 1 {_list(axes)}" for x, axes in ports)
 
-    for x, at in roots:
-        if not add(x, at, 1):
-            return None
-    for x, children in reversed(order.items()):
-        if not children:
-            continue
-        at, n = reads[x], counts.pop(x)
-        for child, step in children:
-            source = at if step is None else step
-            if at is not None and step is not None:
-                rank, parent = at
-                expected, axes = step
-                if len(parent) != expected:
-                    return None
-                source = _projection(rank, tuple(None if i is None else parent[i] for i in axes))
-            if not add(child, source, n):
-                return None  # different reads prove neither a repeated entry nor independent factors
-
-    repeated, even = core.ask("scalar.powers " + _list(counts.values()))
+    steps = _list(row(order[x]) for x in reversed(products))
+    reply = core.ask(f"scalar.powers {len(leaves)} {steps} {row(roots)}")
+    if reply == "?":
+        return None
+    repeated, even = reply
     return repeated == "1", even == "1"
 
 

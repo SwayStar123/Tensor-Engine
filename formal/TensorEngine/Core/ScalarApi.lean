@@ -5,6 +5,7 @@ import TensorEngine.Core.ScalarRows
 import TensorEngine.Core.ScalarDirection
 import TensorEngine.Core.ScalarKeys
 import TensorEngine.Core.ScalarSums
+import TensorEngine.Core.ScalarPowers
 
 namespace TensorEngine.Core.ScalarApi
 
@@ -145,11 +146,22 @@ def guarded : Parser ((Program × Bool × Bool) × Labelling) := do
 def opProgram (text : String) : Except String ((Program × Bool × Bool) × Labelling) :=
   guarded.run' (Protocol.tokens text)
 
+def productRow : Parser Powers.Row := do
+  repeatP (do
+    let i ← nat
+    let axes ← if ← flag then some <$> ids else pure none
+    pure (i, axes)) (← nat)
+
+/-- Leaves followed by products in dependency order; the wire walks products last to first. -/
 def powers : Parser String := do
-  let ns ← ids
+  let leaves ← nat
+  if leaves > (← get).length then throw "invalid product size"
+  let rows ← repeatP productRow (← nat)
+  let roots ← productRow
   if !(← get).isEmpty then throw "trailing input"
-  let (repeated, even) := multiplicities ns
-  return bit repeated ++ bit even
+  match Powers.answer leaves rows roots with
+  | none => return "?"
+  | some (repeated, even) => return bit repeated ++ bit even
 
 def uniform : Parser String := do
   let fn ← token

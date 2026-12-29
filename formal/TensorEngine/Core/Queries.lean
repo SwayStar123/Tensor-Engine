@@ -85,7 +85,8 @@ def proved : List (String × List String) :=
    ("scalar.keys", ["TensorEngine.Core.Scalar.keyReply_sound", "TensorEngine.Core.Scalar.diagonal_sound",
                     "TensorEngine.Core.Scalar.gain_action_sound", "TensorEngine.Core.Scalar.masked_gain_sound",
                     "TensorEngine.Core.Scalar.shift_action_sound"]),
-   ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
+   ("scalar.powers", ["TensorEngine.Core.Scalar.Powers.answer_sound", "TensorEngine.Core.Scalar.Powers.collect_sound",
+                      "TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound", "TensorEngine.Core.Scalar.Sample.still_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
    ("slots", [

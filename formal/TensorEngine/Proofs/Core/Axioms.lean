@@ -29,6 +29,7 @@ import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
 import TensorEngine.Proofs.Core.ScalarFlat
 import TensorEngine.Proofs.Core.ScalarSeries
+import TensorEngine.Proofs.Core.ScalarPowers
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarRows
 import TensorEngine.Proofs.Core.ScalarDirection
@@ -161,6 +162,8 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sample.atInit_passes
 #print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
+#print axioms Scalar.Powers.answer_sound
+#print axioms Scalar.Powers.collect_sound
 #print axioms Scalar.uniform_sound
 #print axioms ScalarMap.degree_sound
 #print axioms ScalarMap.scalar_sound
