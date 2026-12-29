@@ -486,14 +486,14 @@ def covers_members(op, defn, i, dim):
 
 def movement_wire(op, definition, query):
     """Unrecorded moves and incompatible physical feature frames have no coverage wire."""
-    if definition is None or _unplaced(definition):
+    if definition is None or not definition.coordinates_recorded or _unplaced(definition):
         return None
     # Encode only the movement fragment in the term's own physical frame.
     grid = query == "reads.grid"
     actions = (term.Drop, term.Bc) if grid else (term.Radix,)
     for t in term.walk(definition.out):
         if isinstance(t, term.Move):
-            if not t.recorded or not isinstance(t.ix, actions):
+            if not isinstance(t.ix, actions):
                 return None
         elif not isinstance(t, term.Input) and not (grid and isinstance(t, term.Co)):
             return None

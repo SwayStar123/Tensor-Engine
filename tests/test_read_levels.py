@@ -985,3 +985,37 @@ def test_a_native_polynomial_kernel_cannot_skip_a_checked_drop():
     torch.testing.assert_close(torch.autograd.grad(out.sum(), a)[0], b.sum(1, keepdim=True))
     with pytest.raises(UnboundLayout, match="non-singleton"):
         rule.run(op, [a.expand_as(b), b], None, None)
+
+
+def test_physical_views_do_not_turn_an_unrecorded_selection_into_a_seed():
+    from tensor_engine import Graph
+
+    g = Graph()
+    f, p, q = (g.dim(k, base_size=b) for k, b in (("f", 6), ("p", 2), ("q", 3)))
+    x = g.input("x", f, encoding="dense")
+    x.layout = ("batch", 2, f)
+    for make, eligible in ((g.reshape, True), (g.slice, False)):
+        physical = make(x, (p, q), f"physical{len(g.ops)}").producer
+        physical.attrs.update(physical_shape=("batch", 2, p, q), source_batch_axis=0)
+        identity = make(x, (f,), f"identity{len(g.ops)}").producer
+        identity.attrs["physical_identity"] = True
+        for op in (identity, physical):
+            assert index_maps._pull_seed(op, 0, True, False) is eligible
+
+
+def test_no_core_execution_cannot_ignore_an_inconsistent_feature_cut():
+    from fractions import Fraction
+    from tensor_engine import Graph, primitives
+    from tensor_engine.errors import UnsupportedMeasurementError
+
+    g = Graph()
+    f = g.dim("f", base_size=4)
+    x = g.input("x", f, encoding="dense")
+    x.layout = ("batch", 2, 3, f)
+    op = g.slice(x, (f,), "cut").producer
+    op.attrs["feature_select"] = {0: (0, Fraction(1, 2))}
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    with mock.patch.object(core, "_LIB", None), pytest.raises(UnsupportedMeasurementError, match=core.UNAVAILABLE.name):
+        primitives.of(op).run(op, [torch.ones(1, 2, 3, 4)], None, ctx)
+    with pytest.raises(ValueError, match="sliced feature reshape"):
+        primitives.of(op).run(op, [torch.ones(1, 2, 3, 4)], None, ctx)

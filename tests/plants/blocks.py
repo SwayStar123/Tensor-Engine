@@ -5,7 +5,7 @@ from __future__ import annotations
 from unittest import mock
 
 from tensor_engine import Graph, index_maps
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.index_maps import _Count
 from tensor_engine.index_maps import ALL, NONE, Map
 from tests.plants import Plant
@@ -54,6 +54,8 @@ def _cut(physical):
     op = g.slice(g.input("x", d, encoding="dense"), (h,), "cut", select={0: (0, .5)}).producer
     if physical == "both":
         op.attrs["feature_select"] = op.attrs["select"]
+    elif physical == "null":
+        op.attrs["select"] = None
     elif physical:
         op.attrs["physical_shape"] = ("batch", 4, h)
     if physical == "recorded":
@@ -62,6 +64,20 @@ def _cut(physical):
         with mock.patch.object(core, "_LIB", None):
             return of(op).defn(op)
     return of(op).defn(op)
+
+
+def _without_core(recorded):
+    import torch
+    from tensor_engine import core
+    from tensor_engine.primitives import of
+    g = Graph()
+    d, h = g.dim("d", base_size=4), g.dim("h", base_size=2)
+    op = g.slice(g.input("x", d, encoding="dense"), (h,), "cut", select={0: (0, .5)}).producer
+    if recorded:
+        op.attrs["feature_select"] = op.attrs.pop("select")
+    ctx = type("Sizes", (), {"size": staticmethod(lambda d: d.base_size)})()
+    with mock.patch.object(core, "_LIB", None):
+        return of(op).run(op, [torch.ones(1, 2, 4)], None, ctx)
 
 
 def _drop(count):
@@ -79,6 +95,8 @@ PLANTS = {
     "tensor_engine.defn.run:require_drops": Plant(lambda: _drop(2), lambda: _drop(1), raises=ValueError),
     "tensor_engine.primitives.reshape:_selection": (
         Plant(lambda: _cut("recorded"), lambda: _cut(False), raises=ValueError),
+        Plant(lambda: _cut("null"), lambda: _cut(False), raises=ValueError),
+        Plant(lambda: _without_core(True), lambda: _without_core(False), raises=UnsupportedMeasurementError),
         Plant(lambda: _cut("both"), lambda: _cut(False), raises=ValueError)),
     "tensor_engine.index_maps:_backward.<locals>.pull": Plant(lambda: _fork(True), lambda: _fork(False),
                                                              raises=DerivationError, core=True),

@@ -428,7 +428,6 @@ Ix = Aff | Mod | Gat | Cat | Radix | Bc | Drop
 class Move(Term):
     args: tuple[Term, ...]
     ix: Ix
-    recorded: bool = True   # False: a shape surrogate, not an executable coordinate map
 
     @property
     def operands(self):
@@ -533,6 +532,7 @@ class Defn:
     coherence: Mono | None = None        # effective horizon of the moment reading
     tape_layout: bool = False   # lowering converts physical axes to the TP tape layout
     domain: tuple[Ix, ...] = ()  # index requirements retained after simplifying the value
+    coordinates_recorded: bool = True  # False for a shape surrogate, even one represented by a bare input
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,

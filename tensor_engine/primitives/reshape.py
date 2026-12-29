@@ -109,7 +109,7 @@ def _selected(op) -> tuple:
     return position_pick(op.attrs) or (None, None)
 
 
-def _selection(op):
+def _selection(op, *, executing=False):
     """Lower coordinate directives once. None is a plain regroup; even
     an empty selection (no recorded intervals) is not a plain regroup."""
     from .. import core
@@ -120,16 +120,21 @@ def _selection(op):
         return {} if attrs.get("slice") else None
     if attrs.get("physical_identity") or {"order", "physical_shape", "physical_index"} & attrs.keys():
         raise ValueError(f"{op.output.name}: separate the feature cut and physical coordinate change")
-    if "select" in attrs:
-        return attrs["select"]
-    return attrs["feature_select"] if core.available() else {}
+    selected = attrs.get("select", attrs.get("feature_select"))
+    if selected is None:
+        raise ValueError(f"{op.output.name}: a recorded feature cut needs an interval map")
+    if "feature_select" in attrs and not core.available():
+        if executing:
+            raise UnsupportedMeasurementError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot execute the cut")
+        return {}
+    return selected
 
 
-def _cuts(op):
+def _cuts(op, *, executing=False):
     """Physical crop intervals (None: not a selection, {}: no known cut).
     A following radix change invalidates independent per-axis relations."""
     from ..defn.reads import interval
-    selected = _selection(op)
+    selected = _selection(op, executing=executing)
     if not selected:
         return selected, True
     slots = {lab: i for i, lab in enumerate(term.features(op.inputs[0].dims))}
@@ -397,7 +402,7 @@ def _reshape(op, selection):
     features = term.features(x.dims)
     value = term.Input(lead + features, 0)
     if selection == {} and "position_index" not in attrs and not _same_features(op):
-        return replace(_folded(value, lead, features, dims), recorded=False)
+        return _folded(value, lead, features, dims)
     # A single cut with every other axis unchanged already has the requested feature shape.
     direct = len(selected) == 1 and len(x.dims) == len(dims) and all(
         j in selected or d == dims[j] for j, d in enumerate(x.dims))
@@ -418,12 +423,11 @@ def _reshape(op, selection):
         return value
     before = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
     targets = tuple(replace(l, name=l.name + ":out") for l in term.features(dims))
-    moved = _digits(value, before, dims, targets, dims)
-    # Equal volumes alone do not turn an unrecorded cut into a physical seed edge.
-    return replace(moved, recorded=False) if selection == {} and axis is None else moved
+    return _digits(value, before, dims, targets, dims)
 
 
 def _run(op, xs, ctx):
+    select, _ = _cuts(op, executing=True)
     if op.attrs.get("physical_identity"):
         return xs[0]
     sizes = [ctx.size(d) for d in op.output.dims]
@@ -452,7 +456,6 @@ def _run(op, xs, ctx):
     if "physical_index" in op.attrs:
         axis, index = op.attrs["physical_index"]
         return value.select(axis, index)
-    select, _ = _cuts(op)
     if select:
         # Feature indices are recorded in the original executor layout; slice them before an integer
         # position selector can remove an axis and shift those indices.
@@ -756,7 +759,11 @@ class Reshape(Gather, Primitive):
                        also={"max": x.size_in("max")})
 
     def defn(self, op):
-        return term.Defn(_reshape(op, _selection(op)), lambda xs, w, ctx: _run(op, xs, ctx))
+        selection = _selection(op)
+        # A physical shape, permutation or bare identity cannot establish
+        # that a separately requested, unrecorded selection kept all entries.
+        return term.Defn(_reshape(op, selection), lambda xs, w, ctx: _run(op, xs, ctx),
+                         coordinates_recorded=selection != {})
 
     limit_masked = True
 
