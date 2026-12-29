@@ -106,6 +106,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensor, nondegenerate_read, propagation_start,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
+from .bitmask import Registry
 from .checks import Fired, Passed, Record
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
                      DerivationError, EngineBug, ScaleTooComplex)
@@ -10178,31 +10179,40 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
             if rs is not None and rs.reads_logits:
                 issue = ((issue + "; ") if issue else f"{c.op}: ") + (
                     "no verified source of the weights' logits; read coherent, an upper bound")
-        if issue:
-            issues.append(issue + _eps_uncertified(graph, fwd, c.op))
-        elif beta != "0" and c.logits is not None and (
+        if not issue and beta != "0" and c.logits is not None and (
                 ray := vanishes_where_grows(fwd[graph.tensors[c.logits]], c.count)):
             with message():
-                issues.append(f"{c.op}: {c.kind} reads its operands coherent across its growing count, attained at "
-                              f"Theta(1) logits; its weights' logits {c.logits} ({fwd[graph.tensors[c.logits]]}) "
-                              f"shrink on the ray {ray_label(ray)}, where the read falls to max(count^-{beta.fraction / 2}"
-                              f" (the values' common part at value_independence {beta}), sd(logits) rank^-1/2) of the "
-                              "values': an upper bound there" + _eps_uncertified(graph, fwd, c.op))
-    return issues
+                issue = (f"{c.op}: {c.kind} reads its operands coherent across its growing count, attained at "
+                         f"Theta(1) logits; its weights' logits {c.logits} ({fwd[graph.tensors[c.logits]]}) "
+                         f"shrink on the ray {ray_label(ray)}, where the read falls to max(count^-{beta.fraction / 2}"
+                         f" (the values' common part at value_independence {beta}), sd(logits) rank^-1/2) of the "
+                         "values': an upper bound there")
+        if issue:
+            issues.append((c.op, issue))
+    if not issues:
+        return []
+    floors = _eps_uncertified(graph, fwd, {name for name, _ in issues})
+    return [issue + floors[name] for name, issue in issues]
 
 
-def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
-    """The ops downstream of ``name`` with a floored divisor (`Primitive.eps_moment`), whose eps crossovers read its
-    coherent scale: where the read falls below it, their eps-free branch ends earlier than recorded."""
-    reached, eps = {name}, []
+def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str]:
+    """Carry the set of upstream bounds along each edge once. Each floored divisor warns all its upstream readers,
+    in graph order, even where their paths merge and split."""
+    sites = Registry()
+    reached, eps = {}, {name: [] for name in names}
     for op in graph.ops:
-        if any(t.name in reached for t in op.inputs):
-            reached.add(op.output.name)
-            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
-                eps.append(op.output.name)
-    return (f"; the floored divisors of {', '.join(eps)} downstream read their eps crossovers "
-            f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
-            "ends earlier") if eps else ""
+        mask = 0
+        for t in op.inputs:
+            mask |= reached.get(t, 0)
+        if mask and primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
+            for name in sites.members(mask):
+                eps[name].append(op.output.name)
+        if op.output.name in names:
+            mask |= 1 << sites.bit(op.output.name)
+        reached[op.output] = mask
+    return {name: (f"; the floored divisors of {', '.join(ops)} downstream read their eps crossovers "
+                   f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
+                   "ends earlier") if ops else "" for name, ops in eps.items()}
 
 
 def reads_own_row(op: Op, a: Assumptions) -> bool:
