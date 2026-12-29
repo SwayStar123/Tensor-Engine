@@ -469,7 +469,7 @@ def test_gain_param_gradient_claim_drives_the_rule(monkeypatch):
 # needs rule integration
 def test_residual_forward_claim_drives_the_rule(monkeypatch):
     """The kept stream term comes from claims.RESIDUAL_FORWARD; the depth constraint reads claims.RESIDUAL_DEPTH_BOUND
-    (round 2; its drive test is in tests/test_claims_composition.py)."""
+    (its drive test is in tests/test_claims_composition.py)."""
     patch_claim(monkeypatch, rules, "RESIDUAL_FORWARD", _scaled(RESIDUAL_FORWARD, 0, "stream", 2))
     stream, branch = Mono.of(width=F(1, 4)), Mono.of(width=F(-1, 4))
     assert rules.forward(RESIDUAL_OP, [stream, branch], None, _Ctx()) == [stream * 2]
@@ -610,7 +610,7 @@ def test_sigmoid_output_is_order_one_numerically():
 
 
 def test_gain_delta_keeps_second_order_terms():
-    """Engine finding (fixed in round 2): the gain / lerp delta rules dropped the second-order change terms (dx dw;
+    """Regression: the gain / lerp delta rules dropped the second-order change terms (dx dw;
     dw db, dw da), which the product change (claims.MUL_DELTA: mul, contract, attend) keeps. A gain of scale N^0 on an
     input of scale N^-1/2 that changes by N^0, updated by a step of scale N^1/2 (mu > sigma), changes its output by dx
     dw ~ N^1/2, above both first-order terms (sigma + dx = 0, mu + x = 0): the old rule allowed that step (it set the nGPT logit
@@ -657,7 +657,7 @@ def test_concat_backward_in_training_follows_the_forward_shares():
 
 
 def test_concat_rule_is_size_weighted():
-    """Engine finding (fixed in round 2): ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n) (claims.CONCAT_FORWARD), so the
+    """Regression: ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n) (claims.CONCAT_FORWARD), so the
     scale of a concatenation is the max of the parts' only for comparable sizes. A part of fixed size 1 at scale N next
     to a part of size N at scale 1 gives RMS ~ N^(1/2) (its energy N^2 is spread over N entries); the old rule (the max
     over the parts) said N^1, the size-weighted rule says N^(1/2), as measured."""

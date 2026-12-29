@@ -1,5 +1,5 @@
-"""The two former scan gaps (todo O17(d)) as checks with planted faults (`tests/plants/scan_gaps.py`). The faults are
-master's two searches before PR #561, cut to the step that missed: lifted crossings bracketed sign changes on a
+"""The two former scan gaps as checks with planted faults (`tests/plants/scan_gaps.py`). The faults are
+the two earlier searches, cut to the step that missed: lifted crossings bracketed sign changes on a
 2^(1/8) grid of ratios, and the schedule tail scanned 100 000 cells back from the end."""
 from __future__ import annotations
 

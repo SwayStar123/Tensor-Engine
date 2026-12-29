@@ -1,4 +1,4 @@
-"""Depth stacks as blind wave 7's models wrote them (ResNet stage, U-Net lists and skips, Mamba blocks), each beside the
+"""Depth stacks as blind-written models wrote them (ResNet stage, U-Net lists and skips, Mamba blocks), each beside the
 form the engine already traced."""
 import torch
 import torch.nn as nn

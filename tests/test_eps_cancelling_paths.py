@@ -1,5 +1,5 @@
 """A vanishing head's paths that cancel at init (the KL's 1 + u - e^u) size eps at their summed gradient, checked
-against the executed init gradient of a trunk behind two small-init heads (blind wave 7, N1). Public API only."""
+against the executed init gradient of a trunk behind two small-init heads. Public API only."""
 import math
 
 import numpy as np

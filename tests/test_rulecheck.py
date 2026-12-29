@@ -207,7 +207,7 @@ def test_model_reads_the_claims_rules_py_reads():
 # dispatchers and helpers, the modelled primitives' forward / delta / backward / param_activation and what they call)
 # must run while the differential test's queries are evaluated. These do not, each for a reviewed reason; the gate
 # fails on a branch that is neither exercised nor listed, and on a listed one that now is (a stale entry).
-_LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
+_LP = ("open: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
 _UNRESOLVED = ("an error path (the rule raises: the assumptions were not resolved, so the use has no broadcast mean); every "
                "query evaluates resolved assumptions and failing calls are not recorded (tests/test_provenance.py)")

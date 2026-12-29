@@ -179,7 +179,7 @@ def test_a_write_equal_to_minus_the_stream_zeroes_every_row_so_only_a_fresh_draw
         assert at_init["sum"].min() > at_init["embed"].min() / 4 and cancelled["sum"].max() < 1e-24
 
 
-# ----- negative controls and the break-it list ------------------------------------------------------------------------
+# ----- negative controls and regressions ----------------------------------------------------------------------------
 
 def test_a_write_through_a_weight_the_stream_already_read_is_not_fresh():
     """The second block's W_out shared with the first's (b1 = W h1, b2 = W h2 may cancel): the norm after the first

@@ -2618,7 +2618,7 @@ def test_two_fixed_size_readouts_of_one_fixed_code_s_transpose_reject_their_sum_
     """The roundtrips' logits add readouts of a = W^T c, c a fixed code: they share |c| (`lineage.normed`), so the sum's
     first-step kurtosis, which reads them as independent at fourth order, is wrong (as `mul`'s 1 + 2/k) and rejects. Its
     init moment needs only a vanishing cross moment, which R's sign flip gives, but a fixed-size readout's parity is its
-    LLN limit's (`Linear.init_parity`), which records no flip: it rejects too (conservative; todo 10.1)."""
+    LLN limit's (`Linear.init_parity`), which records no flip: it rejects too (conservative)."""
     from tensor_engine.model_zoo.models import tied_roundtrip
     graph = tied_roundtrip(tied)
     (found,) = [c for c in correlated_operands(graph)[0] if c.op == "logits"]

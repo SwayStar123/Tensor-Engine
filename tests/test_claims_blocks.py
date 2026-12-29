@@ -219,7 +219,7 @@ def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Round 4: top-k routing (piecewise block nonlinearities), a router shared over a fixed number of experts, and the
+# Top-k routing (piecewise block nonlinearities), a router shared over a fixed number of experts, and the
 # growing-expert witness
 
 

@@ -191,7 +191,7 @@ def test_an_id_inputs_box_corner_rises_to_its_attained_change(monkeypatch):
 @pytest.mark.parametrize("optimizer", [ADAM, SGD])
 def test_the_box_peak_reaches_coefficients_only_outside_the_staircase_class(optimizer):
     """Model C's norm input is boxed in both runs, and the run states the box's premises for its upper readers (range
-    rows: the step-2 gradient of M is n^1/2, above the box-free reading, break-it 2026-12-12). Under Adam (degree 0:
+    rows: the step-2 gradient of M is n^1/2, above the box-free reading). Under Adam (degree 0:
     the staircase class, `onset._staircase`) no coefficient reads the box's largest value, so `BOX_CORNER_PEAK` reaches
     no parameter; its lower edge's premises size eps and do. Under SGD (degree 1, its peak is the box's max) all do."""
     e = model_c(gain=True, optimizer=optimizer)
@@ -311,7 +311,7 @@ def test_a_blocks_own_norm_input_at_its_earliest_layer_is_read_at_its_upper_orde
 
 def _cancelled_norm_input(dead_relu: bool) -> Graph:
     """x = h - h + n^-1/2 Z u (``dead_relu``: relu(-relu(W u)), zero too) into a norm, W frozen: x's init order is
-    below what `init_forward` reads, so a change of Z strictly below that order does not certify its read (break-it)."""
+    below what `init_forward` reads, so a change of Z strictly below that order does not certify its read."""
     g = Graph()
     d, o = g.dim("d", width=1), g.dim("o")
     u = g.input("u", d, "dense")
@@ -329,9 +329,9 @@ def _cancelled_norm_input(dead_relu: bool) -> Graph:
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
 @pytest.mark.parametrize("dead_relu, row_premise", [(False, NONCANCELLING), (True, SYMMETRIC_ACT_INPUT)])
 def test_a_change_below_an_unattained_init_order_states_the_premise(dead_relu, row_premise, optimizer):
-    """The break-it pass measured Z's gradient n^-1/2 (slopes -0.475 +- 0.035, -0.416 +- 0.095) where it is read n^-1:
+    """Measured: Z's gradient n^-1/2 (slopes -0.475 +- 0.035, -0.416 +- 0.095) where it is read n^-1:
     the read rests on x's init order, which the init attainment rows show attained only on a premise this graph
-    breaks (h - h cancels; relu(-relu(h)) has no symmetric input). Cor 3b (N1) is read off those rows, so Z states
+    breaks (h - h cancels; relu(-relu(h)) has no symmetric input). The read is taken off those rows, so Z states
     `NORMALISER_INIT_ROWS` and the row premise that fails, in the staircase class too (Adam): eps is sized there."""
     d = derive_for(_cancelled_norm_input(dead_relu), optimizer)
     run = orders(d, optimizer)

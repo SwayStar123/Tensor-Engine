@@ -1,4 +1,4 @@
-"""Break-it checks of the delta-rule gate channel law (`channel_law`, `defn.scan.gate_laws`): graphs whose
+"""Adversarial checks of the delta-rule gate channel law (`channel_law`, `defn.scan.gate_laws`): graphs whose
 gate law is derived (no `pooled gate energy`) but whose executed scan misses `DeltaRule.predict`'s init energy beyond
 its sampling band, and an executed negative control just outside the guard. Harness as
 tests/test_delta_rule_gate_laws.py: the executed mean square of the scan's output over fresh weights and inputs."""

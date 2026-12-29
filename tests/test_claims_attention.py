@@ -467,7 +467,7 @@ def test_shared_projection_derivation():
 
 
 def test_softmax_derivative_any_scores_on_executed_softmax():
-    """softmax_derivative, any scores (round 3), on torch autograd of the executed causal_softmax, from spread
+    """softmax_derivative, any scores, on torch autograd of the executed causal_softmax, from spread
     to sharp rows: exact sum dS^2 = sum P^2 (v - <P, v>)^2; <= 1/4 sum v^2; <= 8 (1 - P_k0)^2 sum v^2 for every key;
     <= 32 (P_top (1 - P_top))^2 sum v^2 for the top key; a unit gradient on a key k0 gives >= (P_k0 (1 - P_k0))^2;
     two tied top keys with v = (1, -1) on them attain P_top^2 sum v^2. Sharp rows break the rule's reading
@@ -527,7 +527,7 @@ def test_softmax_derivative_any_scores_on_executed_softmax():
 
 
 def test_self_contraction_second_moment_and_cauchy_schwarz():
-    """contract_self_diagonal (round 3) on the executed torch_ops.contract: |S_qk| <= sqrt(S_qq S_kk) for any rows
+    """contract_self_diagonal on the executed torch_ops.contract: |S_qk| <= sqrt(S_qq S_kk) for any rows
     (factor >= 0); for i.i.d. coordinates with kurtosis kappa, E[S_qq^2] = factor^2 (d^2 s^4 + d (kappa - 1) s^4)
     (Monte Carlo, Gaussian kappa = 3 and Rademacher kappa = 1)."""
     import math
@@ -555,7 +555,7 @@ def test_self_contraction_second_moment_and_cauchy_schwarz():
 
 # ----- `contract_init_forward`, conditional on the block's input (T14 part C) --------------------------------------
 # The claim holds for independent W_q, W_k GIVEN the input, so it covers the self score (q = W_q x, k = W_k x of the
-# same token). The round-1 hypothesis (the query row independent of the key row) fails there.
+# same token), where the hypothesis that the query row is independent of the key row fails.
 
 BATCHES = 20
 
@@ -624,8 +624,8 @@ def test_conditional_contract_identity_self_score_of_gaussian_projections(n, d, 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_conditional_contract_identity_reduces_to_independent_rows(seed):
-    """Control: for rows reading INDEPENDENT inputs the conditional claim gives the round-1 value f^2 d E|x|^2 E|x'|^2
-    (the unconditional corollary): measured, and the rows' squared norms are uncorrelated."""
+    """Control: for rows reading INDEPENDENT inputs the conditional claim gives the independent-rows value
+    f^2 d E|x|^2 E|x'|^2 (the unconditional corollary): measured, and the rows' squared norms are uncorrelated."""
     n, d, f = 16, 8, 0.7
     S, nq, nk = _gaussian_scores(n, d, seed, f=f, same_input=False)
     mean, se = _mean_and_se(S ** 2)

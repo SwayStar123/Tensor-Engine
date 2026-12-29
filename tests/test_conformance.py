@@ -2231,7 +2231,7 @@ def test_the_o22_xfails_expect_only_their_diagnosed_departure(measured, se, expe
 
 
 @pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
-                   reason="owner: lead of PR 489 (todo O22): the readout's first-step change reads its input at init, "
+                   reason="open: the readout's first-step change reads its input at init, "
                           "n^-1/2 below the grown branch's n^0 (measured -0.24); no first-step change reading is derived")
 def test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step():
     _o22(_grown_branch_checks("training")["delta", "W_out"])

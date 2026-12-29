@@ -1,4 +1,4 @@
-"""Value-changing elementwise maps from wave 7's Mamba2, VAE and DiT cases, each with an equivalent form the frontend
+"""Value-changing elementwise maps from the Mamba2, VAE and DiT cases, each with an equivalent form the frontend
 already traced where one exists."""
 import math
 

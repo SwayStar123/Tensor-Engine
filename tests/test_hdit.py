@@ -54,7 +54,7 @@ def random_gates(width):
 @copied
 def declared_stacks(build=build_hdit):
     """HDiT (``build(width)``) traced with its stacks declared, its derivation and rules; the tests only read them."""
-    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    # check=False: open, no executable rule for HDiT's sliced-feature physical reshape.
     t = trace(build, images, (32, 64), LAYOUTS,
               stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
     d = derive(t.graph, optimizer=ADAM)
@@ -98,7 +98,7 @@ def test_hdit_traces_and_gets_consistent_width_rules():
 
     Execution rejects sliced-feature reshapes.
     """
-    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    # check=False: open, no executable rule for HDiT's sliced-feature physical reshape.
     t = trace(build_hdit, images, (32, 64), LAYOUTS, check=False)
     d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
@@ -161,7 +161,7 @@ def test_hdit_stacks_found_by_building_two_depths():
     """Building at depth_outer 1 and 2 adds down.1 and up.1 (two stacks on one axis), depth_mid adds mid.1:
     the stacks found are the ones declared above, with the same rules."""
     declared, _, r_declared = declared_stacks()
-    # check=False: same missing HDiT sliced-feature physical reshape rule (todo P0.10.1).
+    # check=False: the same missing HDiT sliced-feature physical reshape rule.
     found = trace(build_hdit, images, None, LAYOUTS,
                   axes={"width": (32, 64), "depth_outer": (1, 2), "depth_mid": (1, 2)},
                   check=False)
@@ -194,7 +194,7 @@ def test_independent_level_widths_derive_cross_level_rules():
     split is the mirror image. Their inits couple the two axes: min(fan_in^-1/2, fan_out^1/2 / fan_in), which on the
     diagonal is the one-width trace's n^-1/2 (above), not the per-axis product's 1/n. Each level's own weights see only
     their own axis."""
-    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    # check=False: open, no executable rule for HDiT's sliced-feature physical reshape.
     t = trace(build_hdit, images, None, LAYOUTS,
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
     d = derive(t.graph, optimizer=ADAM)
@@ -214,7 +214,7 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
     """Widths and stack depths on four axes: the middle stack's stream starts at merge's output (w_outer^-1/2 at init
     along w_outer, Theta(1) after merge's first update), so its writers' lr is L_mid^-1 w_mid^-1 on every ray, with no
     w_outer factor; merge's and split's inits are the certified two-width envelopes."""
-    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    # check=False: open, no executable rule for HDiT's sliced-feature physical reshape.
     t = trace(build_hdit, images, None, LAYOUTS,
               axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)},
               check=False)

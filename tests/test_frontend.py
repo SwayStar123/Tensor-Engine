@@ -3387,7 +3387,7 @@ def unread_params(graph) -> set[str]:
 
 def test_a_cls_token_is_an_embedding_of_one_constant_id():
     """The CLS model has the mean-read table model's rules, except the patch embedding's eps: the head reads the CLS
-    position only, so the patches' init gradient is what the blocks' branches send (blind wave 7, N3)."""
+    position only, so the patches' init gradient is what the blocks' branches send."""
     reference_trace, reference = vit_rules(TableViT)
     t, r = vit_rules(ClsViT)
     unread = unread_params(t.graph)

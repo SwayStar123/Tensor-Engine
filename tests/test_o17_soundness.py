@@ -1,7 +1,8 @@
-"""The two former scan gaps (todo O17(d)) against independent references: lifted rank crossings
+"""The two former scan gaps against independent references: lifted rank crossings
 (`calculus._lifted_crossings` over `lag_enclosure`) and the stalled tail of a schedule (`stagnation.schedule_tail`),
 with the enclosed lift pieces they rest on (the schedule tail is closed form in float arithmetic). The checks with
-planted faults (master's grid and cell scans) are in `tests/scan_gaps.py`. The float bands count roundings at the unit
+planted faults (the earlier grid and cell scans)
+are in `tests/scan_gaps.py`. The float bands count roundings at the unit
 roundoff U and add libm's error measured at each call's own argument against 40 digits (any platform's libm)."""
 import importlib
 import math

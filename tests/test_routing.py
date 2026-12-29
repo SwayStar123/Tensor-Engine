@@ -635,7 +635,7 @@ def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(
         assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
         assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
     # the shared expert is not routed, yet reads rows resting on the route's premises and the routed members' change
-    # (by dependency, `solve._premises_by_rule`: todo O32)
+    # (by dependency, `solve._premises_by_rule`)
     shared = set(rules_by_param["W_shared_up"].assumes)
     assert "support_over" not in _op_of(d.graph, "W_shared_up").attrs and {BALANCED_EXPOSURE, SPREAD_ROUTING} <= shared
     assert (ROUTED_SIGN_COHERENCE in shared) == (positions != Mono())
@@ -2155,7 +2155,7 @@ def _mixed_ranking_reads():
 def test_selection_premises_follow_each_ranking_read_to_its_parameters():
     """Two-scale selection reaches the parameters upstream of the route whose rows stay at init, including one shared
     with the other route; boundary avoidance, which each re-selecting route states, reaches every parameter reading a
-    route's rows (by dependency, todo O32) and none of the independent branch."""
+    route's rows (by dependency) and none of the independent branch."""
     g = _mixed_ranking_reads()
     d = derive_for(g, ADAM, init={"excluded": Mono.of(width=-1), "read": Mono.of(width=-1)})
     for name in ("excluded", "read"):

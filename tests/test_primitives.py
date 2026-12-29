@@ -403,18 +403,19 @@ def _carried(derivation, stated):
     return carry
 
 
-# Known over-carries (todo O32): extra carriers beyond the exact ones, sound but imprecise, each tied to its cause. A
+# Known over-carries of `Rule.assumes` (extra premises are sound, a missing one a bug): extra
+# carriers beyond the exact ones, sound but imprecise, each tied to its cause. A
 # test fails once the engine drops one, so the list only shrinks.
 EPS_EDGE = "eps edge: a step sized by eps alone reads its gradient's premises (a failure can only shrink the change)"
 CROSSED_ROW = "change-row crossing: a rule reads every premise on the change rows it crosses, no per-term logs"
 ROUTED_CLOSURE = "routed closure: an upper-side coherence failure reaches the router and readout through trained scales"
-ROW_LOG = ("b242e7f327's regime logged on a carrier's gradient row (todo O32): at training scale `solve.rests_on` "
+ROW_LOG = ("b242e7f327's regime logged on a carrier's gradient row: at training scale `solve.rests_on` "
            "lets each gradient row read its consumers' input changes, so it reaches every parameter whose gradient or "
            "change reads that carrier's step (parallel readouts too, via the loss gradient); whether they depend on it "
            "at leading order is not derived: a sound, possibly imprecise carry")
 KINK_ROWS = ("the kink premise's rows: at training scale `solve.rests_on` lets gradient rows read their consumers' "
              "input changes (not an eps edge: the same under Lion), reaching the parameters reading the relu's change, "
-             "parallel branches included; not derived at leading order: sound, possibly imprecise (todo O32)")
+             "parallel branches included; not derived at leading order: sound, possibly imprecise")
 KINK_FLAG = ("a conservative kink flag: no init law propagates through the add whose summand pos_embed is zero-init, so "
              "`onset._singular_kinks` flags W_h's relu and states INIT_KINK_DENSITY on every param (ec0afb0a); sound")
 BROAD = "broad export: an op premise no row logs sits on all its op's rows (`BROAD_PREMISE_EXPORT`)"

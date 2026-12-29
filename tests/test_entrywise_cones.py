@@ -1,4 +1,4 @@
-"""`entrywise_cones`: each cone exit's order composed exactly from the primitives' `jet` rules (blind wave 7, N1), the
+"""`entrywise_cones`: each cone exit's order composed exactly from the primitives' `jet` rules, the
 max kept and stated where no rule derives it; `jets` and the activations' stated Taylor coefficients."""
 import math
 from fractions import Fraction

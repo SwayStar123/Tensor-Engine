@@ -209,6 +209,6 @@ def test_main_refuses_while_a_release_model_has_a_known_miss(tmp_path, monkeypat
              **_manifest("README.md", ".gitignore")}
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: files)
-    miss = known_misses.Miss("g", "ln_f", "0.44 of the executed step", "undiagnosed", "todo R1", model="llama dense")
+    miss = known_misses.Miss("g", "ln_f", "0.44 of the executed step", "undiagnosed", "an owner", model="llama dense")
     monkeypatch.setattr(known_misses, "MISSES", (miss,))
     assert release_tree.main(tmp_path) == 1 and not any(tmp_path.iterdir())

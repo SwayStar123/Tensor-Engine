@@ -1,4 +1,4 @@
-"""Area PreNormLimit, round 6 (tensor_engine/claims/prenorm_limit.py): depth alpha in [1/2, 1) and epsilon = 0 in training.
+"""Area PreNormLimit (tensor_engine/claims/prenorm_limit.py): depth alpha in [1/2, 1) and epsilon = 0 in training.
 
 Numerical validation (float64, CPU) of what the new Lean theorems state, on the executed pre-norm network of
 `tests/test_claims_prenorm_limit.py` (unit gauge, x_(l+1) = x_l + c W_l act(a_l)/sqrt(n), a_l = gamma x_l/sqrt(ms(x_l) + eps)):

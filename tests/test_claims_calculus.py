@@ -786,7 +786,7 @@ def test_orthogonal_rank_is_validated(rank):
         Orthogonal(rank=rank)
 
 
-# ---------------------------------------------------------------- round 3: Newton-Schulz band, SOAP's spread
+# ---------------------------------------------------------------- Newton-Schulz band, SOAP's spread
 
 def _quintic(t, k):
     for _ in range(k):
@@ -972,7 +972,7 @@ def test_rank_one_sign_step_in_any_bases_and_one_sided():
 
 
 def test_executed_adam_two_sided_regimes():
-    """`adam_step_bound` (round 3) on the executed Adam (`Elementwise.execute`): the general bound is at
+    """`adam_step_bound` on the executed Adam (`Elementwise.execute`): the general bound is at
     most (1 - b1) / ((1 - b1/sqrt b2) sqrt(1 - b2)) at every step when b1^2 < b2; a constant gradient gives
     g / (|g| + eps) at every step; same-sign gradients in [g_min, g_max] give steps in
     [g_min / (g_max + eps), g_max / (g_min + eps)]."""

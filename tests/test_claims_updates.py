@@ -130,7 +130,7 @@ def test_sign_rule_uses_its_claim(monkeypatch):
 
 
 def test_executed_adam_fixed_direction_is_a_scaled_sign_update():
-    """`sign_update_coherence` beyond step 1 (round 3): for g_t = alpha_t G the executed Adam step at eps = 0 is
+    """`sign_update_coherence` beyond step 1: for g_t = alpha_t G the executed Adam step at eps = 0 is
     rho_t sign(G) with rho_t = m^^alpha / sqrt(v^^alpha), the same for every entry; through the executed linear map it acts
     as rho_t times the sign update."""
     import math

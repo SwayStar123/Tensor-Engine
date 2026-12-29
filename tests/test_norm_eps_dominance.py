@@ -437,7 +437,7 @@ def test_the_graph_check_reads_the_stream_entering_each_block(depth):
     assert len(found.margins) == 1 and found.refuted == tuple(found.margins) and not found.confirmed
 
 
-# ----- break-it pass (#168): confirmations resting on what the shipped model assumes, not on the user's model -----
+# ----- confirmations resting on what the shipped model assumes, not on the user's model -----
 
 DENSE_BASE = {"in": 16, "hidden": 32, "out": 8}
 
@@ -537,7 +537,7 @@ def test_negative_control_the_module_check_refutes_a_default_eps_the_module_atte
     assert found.refuted and not found.confirmed
 
 
-# ----- break-it pass #168, round 2: `validate.law_free` and `UserModule.inputs_are_data` -----
+# ----- `validate.law_free` and `UserModule.inputs_are_data` -----
 
 ID_BASE = {"vocab": 64, "d": 32}
 
@@ -1206,7 +1206,7 @@ def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
 
 
 def test_a_divisor_after_one_that_crosses_is_placed_no_later_than_it_under_the_upstream_premise():
-    """Two floored norms, each after a multiplier width^-1, the first above eps at the base (break-it (a): the second's
+    """Two floored norms, each after a multiplier width^-1, the first above eps at the base (regression: the second's
     own reading put its end at 1e3, the true one ~1e6). The first's output base value is an upper bound (Jensen): it
     places the second's end only under `upstream floored rows above eps`, and no later than the first's own
     crossover, past which the second's moment moves at another order. With the first unfloored (an exact base value,
@@ -1284,7 +1284,7 @@ def test_a_floored_norms_base_value_is_an_upper_bound_from_an_input_on_a_known_s
 
 
 def _onset_l2(base_size):
-    """Break-it A1: x -> W_in -> W_mid -> a multiplier width (1e-4 at the base) -> an L2 norm over the width at eps
+    """x -> W_in -> W_mid -> a multiplier width (1e-4 at the base) -> an L2 norm over the width at eps
     1e-6 (moment order +1, 3.7e-7 at the base build) -> W_out; ``base_size``: the width's declared base size."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=base_size), g.dim("out")
@@ -1295,7 +1295,7 @@ def _onset_l2(base_size):
 
 
 def test_a_moment_bounded_only_below_leaves_every_field_undetermined_below_its_onset():
-    """Break-it A1. With the width's base size undeclared the base moment is only bounded below (one entry): its
+    """With the width's base size undeclared the base moment is only bounded below (one entry): its
     eps-free reading holds only past an onset at most 100x away, so at the base build every field is undetermined
     below it, never read as determined (the executed output grows ~n^1/2 there against the eps-free 0). Declared,
     the floor-bound branch is proved and ends at 3.125x."""
@@ -1313,7 +1313,7 @@ def test_a_moment_bounded_only_below_leaves_every_field_undetermined_below_its_o
 
 
 def _relu_feed(relu: bool):
-    """Break-it A2: x -> W_in (-> ReLU) -> W_mid -> a multiplier width^-1 (1e-4 at the base) -> RMS norm (eps 1e-6)."""
+    """x -> W_in (-> ReLU) -> W_mid -> a multiplier width^-1 (1e-4 at the base) -> RMS norm (eps 1e-6)."""
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.linear(g.input("x", d_in), n, "W_in")
@@ -1324,7 +1324,7 @@ def _relu_feed(relu: bool):
 
 
 def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_selects():
-    """Break-it A2. A ReLU of a sign-symmetric draw has E relu(y)^2 = E y^2 / 2 (claims.ACT_RELU_FORWARD): the base
+    """A ReLU of a sign-symmetric draw has E relu(y)^2 = E y^2 / 2 (claims.ACT_RELU_FORWARD): the base
     value passes through it (7.07e-5, the executed RMS), so the norm reads the floor-bound branch its moment (~5e-9)
     is on, as without the ReLU, and the measured slopes are the derived ones (not the eps-free reading's -1). The rules
     are those without the ReLU but for its own premises their rows read (`assert_only_inserted_premises_added`) and,
@@ -1368,7 +1368,7 @@ def _gelu_feed(base_factor: float) -> Graph:
     return g
 
 
-# ----- break-it pass on 70cd14639: branch validity downstream, at the target, and across executors -----
+# ----- branch validity downstream, at the target, and across executors -----
 
 def test_a_downstream_location_outside_the_upstream_branch_is_unknown():
     """x -> RMS norm h0 -> width^-1 -> RMS norm h (eps 0.4) -> width^-1/4 -> clamped L2 q (eps^2 22.4): h's eps-free
@@ -1512,7 +1512,7 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
                                  branches=factor_branches(derivation), derivation=derivation, seq_len=cfg.seq)
 
 
-# ----- own break-it pass on bfe0a67c2 -----
+# ----- moves along several axes and further branch checks -----
 
 def test_a_joint_move_along_several_axes_is_read_as_one():
     """A norm (eps 0.1) whose moment moves as width^-2 batch^-2: each axis alone ends the branch at ~3.16x, so 2x
@@ -1798,7 +1798,7 @@ def _centred_stream(write_source: str) -> Graph:
 @pytest.mark.parametrize("write_source, side", [("fresh", AT_LEAST), ("zero", AT_LEAST), ("self", None)])
 def test_a_stream_keeps_its_starts_moment_only_under_a_write_independent_of_it(write_source, side):
     """A fresh or zero write keeps at least the embedding's mean square (a lookup: 1) on the stream and after the
-    update; a write computed from the stream itself (x - x/2, the break-it repro) keeps none."""
+    update; a write computed from the stream itself (x - x/2) keeps none."""
     d = derive_for(_centred_stream(write_source), ADAM, init_independent_of=("depth",))
     for name in ("s", "res"):
         base = declared_base(d.graph.tensors[name], d.graph)
@@ -2887,7 +2887,7 @@ def test_a_divisor_is_on_its_branch_only_where_every_row_is(eps, rest, first, cl
 def test_a_sinkhorn_shared_by_streams_of_different_depths_is_checked_against_the_tightest_bound():
     """One Sinkhorn mixing chained streams of `BLOCKS` and 256 base blocks carries both streams' premises, of bounds
     H*(256) < H*(BLOCKS) (below 128 blocks H* is the retention's domain edge): its executed logits replayed between the
-    two refute it, past the tighter bound though within the looser (break-it on the chained stream rule)."""
+    two refute it, past the tighter bound though within the looser (a regression of the chained stream rule)."""
     from functools import partial
 
     from tensor_engine import validate

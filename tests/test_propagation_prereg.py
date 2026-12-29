@@ -1,4 +1,4 @@
-"""The derived propagation reading against the engine's pre-registered predictions (todo P0.7.1).
+"""The derived propagation reading against the engine's pre-registered predictions.
 
 `tests/golden/propagation_preregistered.json` holds, under "old", what the engine predicted for the cases of
 `tests/propagation_cases.py` BEFORE the reading was derived (committed first, before any rule changed: git holds its
@@ -60,9 +60,9 @@ KIMI_HELD = "DeepSeek's `HELD` on K3's routers"
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
-DEPTH_STACK = ("a depth stack is a residual stream read over n (Block AttnRes takes its pre-norm twin's depth rule, #350): "
+DEPTH_STACK = ("a depth stack is a residual stream read over n (Block AttnRes takes its pre-norm twin's depth rule): "
                "its block writers take the stream's L^-1, and the norms after its reads read L^-1, degenerate on depth=1 "
-               "(todo O7b)")
+               "(open: whether the stream gauge should move the branch's L^-1 onto the start)")
 DEPTH_NORM_ISSUE = ("degenerate: norm {} reads its input {} below its own O(1) scale on the ray depth=1: the read "
                     "(trained: init scale or change) L^-1 vanishes there")
 
@@ -287,7 +287,7 @@ def test_attnres_takes_its_pre_norm_twins_rules(optimizer):
 @pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if k.split("/")[0] in (
     "mlp_readout", "mlp_tanh_readout", "transformer_unembed", "transformer_head_dim_unembed")])
 def test_readouts_keep_the_spectral_reading(key):
-    """Engine finding 7: a readout's input change is built through its own transpose (it is the loss's only consumer),
+    """A readout's input change is built through its own transpose (it is the loss's only consumer),
     so the derived reading is the old default's, exponent for exponent; the 'independent' reading was not. Its only
     other changes are ledgered issues (`CHANGED`)."""
     assert changed_paths(key) == set(CHANGED.get(key, {})) <= {("issues",)}
