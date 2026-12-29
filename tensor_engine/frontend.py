@@ -10265,18 +10265,21 @@ class _Builder:
             node, record = self.groups[n.name][k], self.records[k]
             replayed = {**record, **{self.groups[m.name][k].name: value for m, value in zip(inputs, values)}}
             operand = self.groups[source.name][k]
-            failures = []
-            for x in (values[-1], record[operand.name]):
-                try:
-                    shape = _recorded_call(node, replayed, [operand], x).shape
-                except RuntimeError as error:  # literal sizes may fit only the recorded source
-                    failures.append(f"{tuple(x.shape)}: {error}")
-                else:
-                    shapes.setdefault(k, {}).setdefault(extent, []).append((shape, x.shape))
-                    break
-            else:
+            x, recorded = values[-1], record[operand.name]
+            # Among copies, only broadcasts share storage. Their non-source operands give the target
+            # (a tensor's shape, explicit extents, or -1 to keep a source extent).
+            if x.shape != recorded.shape and storages(record[node.name]) & storages(recorded):
+                request = fx.map_arg((node.args, node.kwargs), lambda m: () if m is operand else replayed[m.name])
+                target = [d for arg in torch.utils._pytree.tree_leaves(request)
+                          for d in (arg.shape if not counts and isinstance(arg, torch.Tensor) else (arg,))]
+                if any(s != 1 and d not in (-1, s) for s, d in zip(reversed(x.shape), reversed(target))):
+                    x = recorded
+            try:
+                shape = _recorded_call(node, replayed, [operand], x).shape
+            except (RuntimeError, IndexError, TypeError, ValueError) as error:
                 raise FrontendError(f"{what}: {n.name} could not be replayed at other batch and position extents, so "
-                                    f"its sizes are not certified free of them ({'; '.join(failures)})")
+                                    f"its sizes are not certified free of them ({error})") from error
+            shapes.setdefault(k, {}).setdefault(extent, []).append((shape, x.shape))
         roles = {}
         for steps in shapes.values():
             [(out, src)] = steps[""]

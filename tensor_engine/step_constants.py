@@ -65,6 +65,7 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
+from ._scalar import matches_ratio
 from .activations import ACTIVATIONS
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SUMMED_LOSS_COTANGENTS,
                           TARGET_MEAN_INDEPENDENCE, UNDRAWN_ACTION, USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
@@ -529,7 +530,7 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
     """The rule of y = c T from that of T on inputs ``xs``: E|y|, an explicit RMS and the atoms' floors (inherited ones
     resolved) scale, the derived mean along fixed axes takes c's sign, a covariance is dropped, and the gradients reaching
     T are c times y's (a scaled gradient's target mean is not scaled with it: dropped). c = 0 is the fixed zero."""
-    if c == Fraction(1):
+    if matches_ratio(c, 1):
         return rule
     atoms = {}
     for k, resolved in inherited_atoms(xs).items():

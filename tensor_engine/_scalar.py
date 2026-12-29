@@ -41,3 +41,9 @@ def exact_ratio(value) -> Fraction:
     if isinstance(value, Rational):
         return Fraction(value)
     return Fraction(*value.as_integer_ratio())
+
+
+def matches_ratio(value: Real | None, expected: Rational) -> bool:
+    """Exact identity of a represented scalar, not of its unrounded source expression."""
+    return (value is not None and (isinstance(value, Rational) or isfinite(value))
+            and exact_ratio(value) == expected)
