@@ -614,19 +614,27 @@ def test_a_growing_broadcast_does_not_size_eps_from_one_summand():
     from tensor_engine.objectives import Objective
 
     for reverse in (False, True):
-        g = Graph(seq=Mono.of(seq=1))
-        f, h = g.dim("in", base_size=3), g.dim("n", base_size=5)
-        x, y = g.input("x", f, encoding="dense"), g.input("y", h, encoding="dense")
-        a = g.linear(g.slice(x, (f,), "first", position_index=(1, slice(0, 1))), h, "W")
-        z = g.add(y, a, "z") if reverse else g.add(a, y, "z")
-        g.loss(z, Objective("value", "sum", "mean", "mean"))
-        r = derive(g, optimizer=ADAM).params["W"]
-        assert r.unproven and r.eps_gradient is None
-        for length in (2, 8):
-            model, inputs = liveness.executed(g, seq=length, batch=1)
-            (out,), _ = model(None, inputs=inputs)
-            grad, = torch.autograd.grad(out.sum(-1).mean(), model.params[model.key("W", 0)])
-            torch.testing.assert_close(grad, inputs["x"][0, 0].expand_as(grad))
+        for growing in (True, False):
+            g = Graph(seq=Mono.of(seq=1))
+            f, h = g.dim("in", base_size=3), g.dim("n", base_size=5)
+            x, y = g.input("x", f, encoding="dense"), g.input("y", h, encoding="dense")
+            x.layout = ("batch", 1, f)
+            if not growing:
+                y.layout = ("batch", 2, h)
+            a = g.linear(x, h, "W")
+            z = g.add(y, a, "z") if reverse else g.add(a, y, "z")
+            g.loss(z, Objective("value", "sum", "mean", "mean"))
+            r = derive(g, optimizer=ADAM).params["W"]
+            if growing:
+                assert r.unproven and r.eps_gradient is None
+            else:
+                assert not r.unproven and r.eps_gradient == Mono()
+            for length in (2, 8):
+                model, inputs = liveness.executed(g, seq=length, batch=1)
+                (out,), _ = model(None, inputs=inputs)
+                assert out.shape[1] == (length if growing else 2)
+                grad, = torch.autograd.grad(out.sum(-1).mean(), model.params[model.key("W", 0)])
+                torch.testing.assert_close(grad, inputs["x"][0, 0].expand_as(grad))
 
 
 def test_opposing_position_parts_do_not_certify_the_broadcast_sum():
@@ -634,7 +642,9 @@ def test_opposing_position_parts_do_not_certify_the_broadcast_sum():
     from tensor_engine import ADAM, Graph, Mono, derive
     from tensor_engine.objectives import Objective
 
-    for reverse, regroup in ((False, False), (True, False), (False, True), (True, True)):
+    from itertools import product
+
+    for reverse, form in product((False, True), ("direct", "regroup", "features")):
         for sign in (-1, 1):
             g = Graph()
             f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
@@ -642,15 +652,21 @@ def test_opposing_position_parts_do_not_certify_the_broadcast_sum():
             x.layout, y.layout = ("batch", 1, f), ("batch", 2, n)
             a = g.linear(x, n, "W")
             other = g.scale(y, Mono(), "other", base_factor=sign)
-            gate = g.concat([y, other], (n,), "gate", along="positions")
-            if regroup:
+            if form == "features":
+                joined = g.dim("joined", base_size=10, width=1)
+                gate = g.concat([y, other], (joined,), "gate")
+                gate = g.reshape(gate, (n,), "unfold")
+                gate.producer.attrs.update(physical_shape=("batch", 4, n), source_batch_axis=0)
+            else:
+                gate = g.concat([y, other], (n,), "gate", along="positions")
+            if form == "regroup":
                 for key, shape in (("split", ("batch", 2, 2, n)), ("merge", ("batch", 4, n))):
                     gate = g.reshape(gate, (n,), key)
                     gate.producer.attrs.update(physical_shape=shape, source_batch_axis=0)
                     gate.layout = shape
             z = g.mul(gate, a, "z") if reverse else g.mul(a, gate, "z")
             g.loss(z, Objective("value", "sum", "mean", "mean"))
-            model, inputs = liveness.executed(g, {"n": 5, "f": 3}, seq=2, batch=1)
+            model, inputs = liveness.executed(g, {"n": 5, "f": 3, "joined": 10}, seq=2, batch=1)
             (out,), _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
             grad, = torch.autograd.grad(out.sum(), model.params[model.key("W", 0)])
             assert torch.equal(grad, torch.full_like(grad, 2 * (1 + sign)))
@@ -718,3 +734,46 @@ def test_fixed_grid_sums_are_conditional_and_local_to_their_loss():
                     assert r.eps_gradient == Mono()
                 premise, = (s for s in d.stated if s.name == "fixed-grid adjoint noncancellation")
                 assert premise.at == ("z → W",) and premise in d.param_stated["W"]
+
+
+def test_a_full_loss_seed_does_not_hide_the_other_loss_partition():
+    from tensor_engine import Graph, Mono, Objective
+
+    for view in ("none", "reshape", "permute"):
+        g = Graph()
+        f, n = g.dim("f", base_size=3), g.dim("n", base_size=5, width=1)
+        x, y = g.input("x", f, encoding="dense"), g.input("y", n, encoding="dense")
+        x.layout, y.layout = ("batch", 1, f), ("batch", 2, n)
+        a = g.linear(x, n, "W")
+        z = g.add(y, a, "z")
+        if view != "none":
+            z = g.reshape(z, (n,), "view", order=(0, 1, 2) if view == "permute" else None)
+        obj = Objective("value", "sum", "mean", "mean")
+        g.loss(z, obj)
+        u, v = [g.slice(z, (n,), k, position_index=(1, slice(i, i + 1))) for i, k in enumerate(("u", "v"))]
+        g.loss(g.add(u, g.scale(v, Mono(), "other", base_factor=-2), "sum"), obj)
+        model, inputs = liveness.executed(g, {"n": 5, "f": 3}, seq=2, batch=1)
+        outputs, _ = model(None, inputs={k: torch.ones_like(v) for k, v in inputs.items()})
+        grad, = torch.autograd.grad(sum(y.sum(-1).mean() for y in outputs), model.params[model.key("W", 0)])
+        assert not grad.any() and position_reads(g)[0][a].unknown
+
+
+def test_key_contraction_follows_the_consumed_axis_in_both_orders():
+    from tensor_engine import Graph
+    from tensor_engine.defn import term, reads, run
+    from tensor_engine.graph import Tensor, Op
+
+    f = Graph().dim("f", base_size=3)
+    w, v = Tensor("w", (), layout=("batch", 2, 3)), Tensor("v", (f,), layout=("batch", 3, f))
+    q, k, l = term.Label("q", term.POSITION, extent=2), term.Label("k", term.KEY, extent=3), term.feature(f)
+    for reverse in (False, True):
+        xs = (v, w) if reverse else (w, v)
+        operands = (term.Input((term.B, q, k), int(reverse)), term.Input((term.B, k, l), int(not reverse)))
+        op = Op("probe", xs, Tensor("out", (f,), layout=("batch", 2, f)))
+        d = term.Defn(term.ein((term.B, q, l), *(reversed(operands) if reverse else operands)))
+        r = reads.reads(op, d)
+        assert [x for i, x in enumerate(xs) if index_maps._whole_key(r.index_map.inputs[i], i, r.key_consumed)] == [w]
+        data = {w: torch.ones(1, 2, 3, requires_grad=True), v: torch.ones(1, 3, 3)}
+        out = run.interpret(d, op, [data[t] for t in xs], None, None)
+        grad, = torch.autograd.grad(out[0, 0, 0], data[w])
+        assert grad.tolist() == [[[1., 1., 1.], [0., 0., 0.]]]

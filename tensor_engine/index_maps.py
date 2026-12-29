@@ -1117,19 +1117,44 @@ def _divided(decl: IndexMap) -> bool:
             or decl.rows != 1 and all(m.kind == m.keys == "identity" for m in decl.inputs))
 
 
+def _whole_key(m: Map, i: int, consumed: tuple) -> bool:
+    """A complete key contraction on this edge (not a selection, nor a preserved key)."""
+    return m.keys == "all" and i in consumed
+
+
+def _split_grids(graph, declarations):
+    """Where not to offer the fixed-grid premise. Preserve divisions across unknown
+    movements. A joined feature may become a position, unless consumed as a whole
+    feature by a matrix. A contracted key is not a pointwise use of the key grid.
+    The actual adjoint, including any such contraction, remains a stated assumption."""
+    from .primitives import of
+    divided, fragments = set(), set()
+    for op in graph.ops:
+        decl = declarations[op.output]
+        if _divided(decl):
+            divided.add(op.output)
+        consumed = of(op).key_consumed(op) if any(m.keys == "all" for m in decl.inputs) else ()
+        for i, (t, m) in enumerate(zip(op.inputs, decl.inputs)):
+            if _whole_key(m, i, consumed):
+                continue
+            if t in divided:
+                divided.add(op.output)
+            if any(relation[0] == "place" for relation in m.features):
+                fragments.add(op.output)
+            if t in fragments:
+                if m.moves or not m.keeps:
+                    divided.add(op.output)
+                elif not (t.dims and set(t.dims) <= set(m.whole) and of(op).applies_matrix(op)):
+                    fragments.add(op.output)
+    return divided | fragments
+
+
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True,
               promoted=None) -> tuple[dict, dict]:
     from .primitives import of
     from .primitives.base import term_for
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
-    # Keep divisions through all coordinate changes, including unknown movements. A
-    # whole-key contraction consumes the weights as a row, not as pointwise values;
-    # continue tracking its values. Noncancellation of the mix is still a premise.
-    divided = set()
-    for op in graph.ops:
-        decl = declarations[op.output]
-        if _divided(decl) or any(t in divided and m.row_use != "whole" for t, m in zip(op.inputs, decl.inputs)):
-            divided.add(op.output)
+    divided = _split_grids(graph, declarations) if core.available() else set()
     split_uses = set()
     track = core.available() and any(d.mask is not None for d in declarations.values())
     if track:
@@ -1171,6 +1196,8 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
                     managed.add(i)
                 if key:
                     unlocated.add(x)
+        if not out.unread and (y in split_uses or y in divided):
+            split_uses.update(t for i, t in enumerate(op.inputs) if (id(op), i) not in cut and not maps[i].detached)
         for i, x in enumerate(op.inputs):
             if _pull_seed(op, i, y in dense, (id(op), i) in cut):
                 dense.add(x)
@@ -1178,9 +1205,8 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
                 thresholds.extend(recorded)
                 if present.some:
                     return [seed(x)]
-        if not out.unread and (y in split_uses or y in divided):
-            split_uses.update(t for i, t in enumerate(op.inputs) if (id(op), i) not in cut and not maps[i].detached)
-        elif not out.unread and core.available() and any(m.positions == "top" for m in maps):
+        if (not out.unread and y not in split_uses and y not in divided and core.available()
+                and any(m.positions == "top" for m in maps)):
             placed = _grid_reads(op, term_for(of(op), op), maps, at, thresholds)
             if promoted is not None:
                 promoted.update((id(op), i) for i, (m, p) in enumerate(zip(maps, placed)) if m != p)
