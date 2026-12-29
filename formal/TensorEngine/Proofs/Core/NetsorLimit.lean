@@ -375,10 +375,10 @@ theorem Prog.findRow_false (p : Prog) (t : String) :
 
 /-- An op `limitOps` marks in pass `pass`: the program is in the unshared, kink-free class and `Prog.marked` holds at
     init. -/
-theorem limitOps_eligible {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass : Pass} {i : ℕ}
+theorem limitOps_marked {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass : Pass} {i : ℕ}
     (hi : (limitOps c pass)[i]? = some true) :
     p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g, c.ops[i]? = some g ∧ p.marked pass g = true ∧
-      Stream.eligible c p pass g = true := by
+      (Stream.eligible c p pass).read g.out = true := by
   simp only [limitOps, Prog.limitOps, hc] at hi
   split_ifs at hi with hup
   · simp only [Bool.and_eq_true] at hup
@@ -386,18 +386,12 @@ theorem limitOps_eligible {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass :
     exact ⟨hup.1, hup.2, hi⟩
   · simp [List.getElem?_replicate] at hi
 
-theorem limitOps_marked {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass : Pass} {i : ℕ}
-    (hi : (limitOps c pass)[i]? = some true) :
-    p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g, c.ops[i]? = some g ∧ p.marked pass g = true := by
-  obtain ⟨hu, hk, g, hg, hm, -⟩ := limitOps_eligible hc hi
-  exact ⟨hu, hk, g, hg, hm⟩
-
 /-- The compiled op `g.out`'s row, if `limitOps` marks the op: a forward G-var of a homogeneous chain. -/
 theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true) :
     p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun r => r.tensor == g.out && !r.backward) = some r ∧ r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧
       p.gSlot j = true ∧ p.atInit.scales j = true := by
-  obtain ⟨hU, hK, g, hg, hf⟩ := limitOps_marked hc hi
+  obtain ⟨hU, hK, g, hg, hf, -⟩ := limitOps_marked hc hi
   refine ⟨hU, hK, ?_⟩
   simp only [Prog.marked, Prog.markedTable, Prog.forwardMarks, Prog.findRow_false] at hf
   rcases hfind : p.atInit.rows.find? (fun r => r.tensor == g.out && !r.backward) with _ | r'

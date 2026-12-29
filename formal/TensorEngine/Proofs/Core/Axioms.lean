@@ -17,6 +17,7 @@ import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorTrainKink
+import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorStream
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
@@ -435,10 +436,6 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.ev_gain
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
-#print axioms Stream.compile_scope
-#print axioms Stream.iteration_sound
-#print axioms Stream.carry_eq
-#print axioms Stream.port_source
 #print axioms Stream.address_eq
 #print axioms Stream.view_preserving
 #print axioms Stream.mark_eq

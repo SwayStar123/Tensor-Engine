@@ -15,8 +15,8 @@ namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Rules Cert TensorEngine.Core.Term
 
-/-- The value and VJP of one Fold iteration are those of its step. The carry edge
-    (not a second argument of the step) is wired between iterations by the stream. -/
+/-- Expose a Fold's step for the representative tape's checks. No Fold or
+    reader of its result is eligible for a stream limit mark. -/
 def iteration (g : GOp) (t : Valued) : Option Valued :=
   match t.nd t.term.root with
   | .fold ls step _ =>
@@ -39,7 +39,8 @@ def termOf (g : GOp) : Option Valued := (decoded g).bind (iteration g)
 
 namespace Stream
 
-/-- Block containing the op which writes a tensor, by stream start. -/
+/-- Block containing the op which writes a tensor. Inline the preparation
+    at the binding site so all queries share the index. -/
 @[macro_inline] def block (c : Cert) : String → Option String :=
   let names := c.streams.flatMap fun b => b.block.map (·, b.start)
   let n := names.length
@@ -67,6 +68,28 @@ def ports (c : Cert) : Bool :=
   let tagged := members ((c.ops.filter (·.stream.isSome)).map (·.out))
   c.ops.all (wired region starts tagged)
 
+/-- A block executes at its first op. Check its internal order, then order
+    each cross-block edge by those execution positions. External reads of a
+    start alias see the completed block, not the pre-loop producer. -/
+def ordered (c : Cert) : Bool :=
+  let region := block c
+  let n := c.ops.length
+  let ranks := buckets Prod.fst n ((c.ops.map (·.out)).zipIdx)
+  let rank := fun u => (ranks[bucket n u]?.getD []).lookup u
+  let first := c.streams.filterMap fun b =>
+    (b.block.head?.bind rank).map (b.start, ·)
+  let entries := buckets Prod.fst n first
+  let entry := fun u => (entries[bucket n u]?.getD []).lookup u
+  let time := fun u => ((region u).bind entry).or (rank u)
+  c.streams.all (fun b => ((b.start :: b.block).zip b.block).all fun (u,v) =>
+    (rank u).any fun i => (rank v).any fun j => i < j) &&
+  c.ops.all fun g =>
+    let here := region g.out
+    let before := fun i => (time g.out).any (i < ·)
+    g.ins.all fun u => match entry u with
+      | some i => here == some u || before i
+      | none => region u == here || (time u).all before
+
 end Stream
 
 /-- Op `g`'s term labels' sizes (`vd`), none for a label without a dim or an unparsed size. -/
@@ -82,9 +105,9 @@ deriving DecidableEq, Repr
 def widthDim (c : Cert) : Option String :=
   c.ops.findSome? fun g => (termOf g).bind fun t =>
     ((List.range t.term.labels.size).zip (labelSizes g)).findSome? fun (l, e) =>
-      match (labelOf t.term l).sort, (labelOf t.term l).extent, e with
-      | .feature, .dim d, some e => if e == [(c.axis, 1)] then some d else none
-      | _, _, _ => none
+      match (labelOf t.term l).extent, e with
+      | .dim d, some e => if e == [(c.axis, 1)] then some d else none
+      | _, _ => none
 
 /-- Label `l` of op `g`'s term `t`: batch and position labels are one example at one position; a feature label is the
     width (its dim `D` and size exactly the axis) or fixed (its size constant along the axis); none otherwise. -/
@@ -968,6 +991,7 @@ def streamCheck (c : Cert) : Except Refusal Unit := do
     if c.ops.any fun g => g.loss && inside g.out then throw "loss inside a repeated block"
     if c.streams.any fun b => inside b.start || b.block.getLast? != some b.output then
       throw "a stream needs an external start and a terminal carry"
+    if !Stream.ordered c then throw "stream block order or closure disagrees with its inputs"
 
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
