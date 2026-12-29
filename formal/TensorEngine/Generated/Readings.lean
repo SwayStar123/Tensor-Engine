@@ -587,6 +587,7 @@ def readings : List Reading := [
   ⟨"hyper_residual", "delta", "hyper_stream_deviation", "", 0, "dx1+gain+x0", "", ["1", "0"], false, [], []⟩,
   ⟨"hyper_residual", "delta", "hyper_stream_deviation", "", 0, "emit prop_grown: dx0+dx1+gain+gain", "", ["0", "1"], false, [], []⟩,
   ⟨"hyper_residual", "delta", "hyper_stream_deviation", "", 0, "emit prop_grown: dx1+gain+gain+x0", "", ["1", "0"], false, [], []⟩,
+  ⟨"hyper_residual", "delta", "hyper_stream_deviation", "", 0, "emit rescaling: dx1+x0", "", ["1", "0"], false, [], []⟩,
   ⟨"hyper_residual", "delta", "mul_delta", "", 0, "dx2+factor+gain+x3", "", ["2", "3"], true, [], ["change terms not anticorrelated"]⟩,
   ⟨"hyper_residual", "delta", "mul_delta", "", 0, "dx2+factor+x3", "", ["2", "3"], true, [], ["change terms not anticorrelated"]⟩,
   ⟨"hyper_residual", "delta", "mul_delta", "", 1, "dx3+factor+gain+x2", "", ["3", "2"], true, [], ["change terms not anticorrelated"]⟩,
