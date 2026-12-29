@@ -448,3 +448,94 @@ def test_chart_rejects_reversed_fixed_gain_with_identical_reads(monkeypatch):
     monkeypatch.setattr(bounds, "fixed_gain", lambda owner: not gain(owner))
     with pytest.raises(AssertionError, match="incorrect fixed-gain bit"):
         s._build_attribute_encoding_witnesses()
+
+
+def test_bypass_failure_is_not_a_rule_refusal(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    args = s._focused_linear_args(s.rules.ParamScales(s.Mono(), None, None))
+
+    def bypass(owner, *arguments):
+        dict.get(owner.attrs, "bypass")
+        return [owner.attrs.get("later", s.Mono())]
+
+    args = ({"forward": bypass}, *args[1:])
+    assert s._expected_answer(*args) != s.ERROR
+    s._use_attribute_call(monkeypatch, args)
+    with pytest.raises(AssertionError, match="instrumentation changed"):
+        s._build_attribute_encoding_witnesses(only=(args[2].kind, "later"))
+
+
+def test_a_witness_can_be_reached_only_in_a_variant(monkeypatch):
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    op = g.step(g.input("x", g.dim("d"), encoding="dense"), "positive").producer
+
+    def conditional(owner, *arguments):
+        if s.STEP_LEAVES[owner.attrs["fn"]].slope:
+            return [s.Mono.of(depth=1) + owner.attrs.get("positions", s.Mono())]
+        return [s.Mono()]
+
+    s._use_attribute_call(monkeypatch, next(s._attribute_rule_args({"forward": conditional}, op)))
+    key = op.kind, "positions"
+    witness = s._build_attribute_encoding_witnesses()[key]
+    assert witness[1] is witness[0][2] and witness[1] is not op
+    assert s.STEP_LEAVES[witness[1].attrs["fn"]].slope and op.attrs["fn"] == "positive"
+    s._assert_attribute_encoding({key: witness})
+
+
+def test_projected_certificates_owe_extra_reads(monkeypatch):
+    from types import SimpleNamespace
+    import pytest
+    from tensor_engine.primitives import keymask
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding="dense"), "relu").producer
+
+    def read(owner, *arguments):
+        for name in s.projections.FLAGS:
+            s.vocabulary.FLAGS[name](SimpleNamespace(op=owner))
+        keymask.hidden_diagonal(owner, s.Assumptions())
+        return s.rules.forward(owner, *arguments)
+
+    s._use_attribute_call(monkeypatch, next(s._attribute_rule_args({"forward": read}, op)))
+    key = op.kind, "extra_source"
+    assert not s._build_attribute_encoding_witnesses(only=key)
+
+    def wrong(reader):
+        def changed(arg, *rest):
+            owner = arg.op if isinstance(arg, SimpleNamespace) else arg
+            owner.attrs.get("extra_source")
+            return reader(arg, *rest)
+        return changed
+
+    for name in s.projections.FLAGS:
+        with monkeypatch.context() as patch:
+            patch.setitem(s.vocabulary.FLAGS, name, wrong(s.vocabulary.FLAGS[name]))
+            with pytest.raises(AssertionError, match="extra_source"):
+                s._build_attribute_encoding_witnesses(only=key)
+    monkeypatch.setattr(keymask, "hidden_diagonal", wrong(keymask.hidden_diagonal))
+    with pytest.raises(AssertionError, match="extra_source"):
+        s._build_attribute_encoding_witnesses(only=key)
+
+
+def test_matching_answers_do_not_certify_another_export(monkeypatch):
+    from dataclasses import replace
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding="dense"), "relu").producer
+    args = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+    s._use_attribute_call(monkeypatch, args)
+    dispatch = s.rulelang_lean.dispatch()
+    original = dispatch["forward"][op.kind]
+    other = replace(original)
+    assert other is not original and other.forward is original.forward
+    dispatch["forward"][op.kind] = other
+    monkeypatch.setattr(s.rulelang_lean, "dispatch", lambda: dispatch)
+    with pytest.raises(AssertionError, match="wrong exported declaration"):
+        s._build_attribute_encoding_witnesses(only=(op.kind, "fn"))

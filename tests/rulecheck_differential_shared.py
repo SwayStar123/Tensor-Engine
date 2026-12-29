@@ -74,7 +74,7 @@ from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
 from tensor_engine.model_zoo import models as M
-from tests import cached, disk_cache
+from tests import cached, disk_cache, rulecheck_projections as projections
 from tests.rulecheck_dag import Index, index_sources as _index_sources
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, outside, unreviewed, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
@@ -821,6 +821,8 @@ def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, c
         else:
             with _rule_window():
                 expected = _expected([impl["param_activation"](op, xs, a, factor)])
+    except projections.CoverageError:
+        raise
     except Exception:            # noqa: BLE001  (the Lean model must fail too)
         expected = ERROR
     if expected != ERROR:
@@ -3006,37 +3008,44 @@ def _attribute_accesses(active_reads):
             for owner, keys in trace.items():
                 saved.setdefault(owner, set()).update(keys)
 
-    def unrecorded(flag):
-        # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
-        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`, `test_lean_takes_the_floor_bound_arms_python_takes`)
-        def read(env):
-            saved, active_reads[0] = active_reads[0], None
+    def projected(reader, reference, *, flag=False):
+        # The Lean flag-arm probes and test_keymask_diagonal check consumption. Independently
+        # check source and value here. A warm certificate can reuse reads but cannot add any.
+        def read(*args):
+            saved = active_reads[0]
+            if saved is None:
+                return reader(*args)
+            expected, actual = _Trace(), _Trace()
             try:
-                with outside():     # nor its branches: they compute the field's value, which the query carries
-                    return flag(env)
+                active_reads[0] = expected
+                with outside():
+                    try:
+                        value = reference(*args)
+                    except Exception as error:
+                        raise projections.CoverageError("cannot verify derived input") from error
+                active_reads[0] = actual
+                with outside() if flag else contextlib.nullcontext():
+                    result = reader(*args)
+                if value != result:
+                    raise projections.CoverageError(("wrong derived input", value, result))
+                return result
             finally:
                 active_reads[0] = saved
+                for owner, counts in actual.items():
+                    if extra := counts - expected.get(owner, Counter()):
+                        saved.setdefault(owner, set()).update(extra)
         return read
 
-    def snapshot(certificate):
-        # a structural certificate the protocol carries in one field; its source mutations are checked by
-        # tests/test_keymask_diagonal.py::test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it
-        def read(op, assumptions):
-            saved, active_reads[0] = active_reads[0], None
-            try:
-                return certificate(op, assumptions)
-            finally:
-                active_reads[0] = saved
-        return read
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(semantics._EVALUATORS, rulelang.Case, choose)
         patch.setattr(semantics, "_str", read_string)
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
-        for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
-            patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
-        patch.setattr(keymask_module, "hidden_diagonal", snapshot(keymask_module.hidden_diagonal))
+        for name, reference in projections.FLAGS.items():
+            patch.setitem(vocabulary.FLAGS, name, projected(vocabulary.FLAGS[name], reference, flag=True))
+        patch.setattr(keymask_module, "hidden_diagonal",
+                      projected(keymask_module.hidden_diagonal, projections.diagonal))
         yield
 
 
@@ -3052,6 +3061,16 @@ def _instrumented(impl, fn, reads, active_reads):
         active_reads[0] = reads
         try:
             return impl[fn](*rule_args)
+        except (TypeError, AttributeError) as observed:
+            # E.g. dict.get bypasses Mapping.get. Do not lose that failure even if the
+            # uninstrumented program also refuses, but for a different reason.
+            active_reads[0] = None
+            try:
+                impl[fn](*rule_args)
+            except Exception as original:
+                if type(original) is type(observed) and original.args == observed.args:
+                    raise
+            raise projections.CoverageError("instrumentation changed the rule answer") from observed
         finally:
             active_reads[0] = None
 
@@ -3163,6 +3182,12 @@ def _check_domain(op, primitive, reads, active_reads):
             checked = terms.instantiate(op, None, rs)
             actual = primitive._rules(op)
             assert checked is actual is rs
+            exports = term_memo.table("rulecheck exports")
+            if not exports:
+                exports.update(rulelang_lean.dispatch())
+            for fn in rulelang.DIRECTIONS:
+                if primitive.runs_rule_set(fn):
+                    assert exports[fn].get(op.kind) is rs, ("wrong exported declaration", op.kind, fn)
         finally:
             active_reads[0] = None
         cell = terms.read(out, local=True, declared=rs)
@@ -3297,13 +3322,18 @@ def _rule_inputs(args, reads, active_reads):
 
 def _call_with_attribute_reads(args, reads, active_reads, tied=False):
     with _rule_inputs(args, reads, active_reads):
-        return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
+        query, answer = _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
+        if answer == ERROR:
+            assert _expected_answer(*args, tied=tied) == ERROR, "instrumentation changed the rule answer"
+        return query, answer
 
 
 def _replay_attribute_reads(args, reads, active_reads):
-    """Add the reads of ``args``' rule to ``reads``; its query is not serialized (the replay compares no answer)."""
+    """Replay without serializing. A recorder failure must not look like a legitimate rule refusal."""
     with _rule_inputs(args, reads, active_reads):
-        return _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+        observed = _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+        assert observed == _expected_answer(*args), "instrumentation changed the rule answer"
+        return observed
 
 
 _GRAPH_OBJECTS = (Op, Tensor, Param, Graph)      # the mutable ones
@@ -4081,7 +4111,10 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     def observe(args):
         reads = {}
         _, answer = _call_with_attribute_reads(args, reads, active_reads)
-        extra_reads.extend((args, owner, key) for owner, keys in reads.items() for key in keys)
+        # A dependency may be live only in this variant. Copy the call and its owners together
+        # before leaving _argument; restoring the graph must not change any queued obligation.
+        snapshot, observed = copy.deepcopy((args, reads))
+        extra_reads.extend((snapshot, owner, key) for owner, keys in observed.items() for key in keys)
         return answer
 
     def variants():

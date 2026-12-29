@@ -59,72 +59,92 @@ class Index:
             self.unions[key] = a if combined.size == a.size else combined
         return self.unions[key]
 
-    def _contains(self, root, fact):
-        leaf = self.leaves[fact]
-        shift = 0
-        while isinstance(root, _Set):
-            root = root.children.get((leaf.index >> shift) & 15)
-            shift += 4
-        return root is leaf
 
-    def relevant(self, root, wanted):
-        """Intersect the stored subtree with the requests, iterating the smaller collection."""
-        if root is not None:
-            if root.size < len(wanted):
-                yield from (fact for fact in root if fact in wanted)
-            else:
-                yield from (fact for fact in wanted if self._contains(root, fact))
+class _Route:
+    """A lazy common path prefix on a whole owner map. Concatenation is a rope, never a path copy."""
+    def __init__(self, tree, length=0, prefix=None):
+        self.tree, self.length, self.prefix = tree, length, prefix
+
+    def before(self, suffix):
+        if not self.length:
+            return suffix
+        if not suffix.length:
+            return _Route(suffix.tree, self.length, self.prefix)
+        return _Route(suffix.tree, self.length + suffix.length, (self.prefix, suffix.prefix))
+
+    def children(self, shift):
+        if isinstance(self.tree, _Leaf):
+            return {(self.tree.index >> shift) & 15: self}
+        return {digit: self.before(part) for digit, part in self.tree.items()}
+
+    def slots(self, leaf):
+        node, shift = self, 0
+        while True:
+            pending = [node.prefix]
+            while pending:
+                part = pending.pop()
+                if isinstance(part, tuple):
+                    a, b = part
+                    pending.extend((b, a))
+                elif part is not None:
+                    yield part
+            if isinstance(node.tree, _Leaf):
+                assert node.tree is leaf, "unencoded owner"
+                return
+            node = node.tree.get((leaf.index >> shift) & 15)
+            assert node is not None, "unencoded owner"
+            shift += 4
+
+
+def _shortest(a, b, shift=0):
+    """Pointwise minimum. Combine input maps in port order; on a tie keep the earlier prefix."""
+    if a is None:
+        return b
+    if a.tree is b.tree:
+        # The suffix is shared for every key. Neither route can win on only part of the subtree.
+        return a if a.length <= b.length else b
+    left, right = a.children(shift), b.children(shift)
+    merged = left | right
+    for digit in left.keys() & right.keys():
+        merged[digit] = _shortest(left[digit], right[digit], shift + 4)
+    if merged == left:
+        return a
+    if merged == right:
+        return b
+    return _Route(merged)
 
 
 def index_sources(batch, paths):
-    """Memoise each (node, requested ancestor) once, even across distinct consumers.
+    """One topological route map per shared subgraph. No per-consumer or per-owner search.
 
-    First compute which requested owners are reachable at every producer. Route demands down
-    the DAG only to children containing that owner. Then choose one shortest next hop in input
-    order, constructing full paths only for pairs actually read. No BFS per consumer or owner.
+    Every path starts with an input edge then an optimal path in that input's map, or is empty
+    at the owner itself. Extend a whole map by one edge in O(1). A merge descends only overlapping
+    radix prefixes and reuses a shared suffix wholesale. Expand ropes only for emitted paths.
     """
     paths.clear()
-    requests, owners = set(), set()
+    requests, owners = set(), {}
     for args, owner, _ in batch:
         if owner is not args[2]:
             requests.add((args[2], owner))
-            owners.add(owner)
+            if owner not in owners:
+                owners[owner] = _Leaf(len(owners), owner)
 
-    index, edges, present = Index(), {}, {}
+    routes, edges = {}, {}
     stack = [(op, False) for op, _ in requests]
     while stack:
         node, returned = stack.pop()
-        if node in present:
+        if node in routes:
             continue
         if not returned:
             edges[node] = [(i, t.producer) for i, t in enumerate(node.inputs) if t.producer is not None]
             stack.append((node, True))
-            stack.extend((parent, False) for _, parent in edges[node] if parent not in present)
+            stack.extend((parent, False) for _, parent in edges[node] if parent not in routes)
         else:
-            reachable = index.add(None, node) if node in owners else None
-            for _, parent in edges[node]:
-                reachable = index.union(reachable, present[parent])
-            present[node] = reachable
-
-    wanted = {node: set() for node in present}
+            route = _Route(owners[node]) if node in owners else None
+            for i, parent in edges.pop(node):
+                if routes[parent] is not None:
+                    route = _shortest(route, _Route(None, 1, i).before(routes[parent]))
+            routes[node] = route
     for op, owner in requests:
-        wanted[op].add(owner)
-    candidates = {}
-    for node in reversed(present):
-        wanted[node].discard(node)
-        for i, parent in edges[node]:
-            for owner in index.relevant(present[parent], wanted[node]):
-                wanted[parent].add(owner)
-                candidates.setdefault((node, owner), []).append((i, parent))
-
-    links = {}
-    for (node, owner), choices in reversed(candidates.items()):
-        links[node, owner] = min((1 if parent is owner else 1 + links[parent, owner][0], i, parent)
-                                 for i, parent in choices)
-    for op, owner in requests:
-        assert (op, owner) in links, "unencoded owner"
-        indices, node = [], op
-        while node is not owner:
-            _, i, node = links[node, owner]
-            indices.append(i)
-        paths[op, owner] = tuple(indices)
+        assert routes[op] is not None, "unencoded owner"
+        paths[op, owner] = tuple(routes[op].slots(owners[owner]))
