@@ -1418,10 +1418,15 @@ def FixedSizes (c : Cert) : Prop :=
   ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧
     (∀ l < t.term.labels.size, ∃ e, (labelSizes g t).getD l none = some e ∧
       Structure.rate c.weights e = if axAt c g t l = some .width then 1 else 0) ∧
+    (∀ s ∈ packedSizes g t, ∃ extent, s.2.1 = some extent ∧ s.2.2 = some extent) ∧
     ∃ op, Protocol.opInfo g.fields = .ok op ∧
       (∀ s ∈ replayCounts op, along c s.2 = some 0) ∧
       ∀ s ∈ replayShapes c ((widthDim c).getD "") g t op,
         ∃ r, s.2.2 = some r ∧ along c s.2.1 = some r
+
+private theorem packFault_none {name : String} {a b : Option PackSize} :
+    packFault name a b = none ↔ ∃ extent, a = some extent ∧ b = some extent := by
+  cases a <;> cases b <;> simp [packFault, eq_comm]
 
 private theorem sizeFault_none {name : String} {r : Option Rat} {q : Rat} :
     sizeFault name r q = none ↔ r = some q := by
@@ -1444,9 +1449,10 @@ theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthDim c).getD "") = non
     · contradiction
     · rename_i t ht
       simp only [Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
-        List.findSome?_eq_none_iff, List.mem_range, sizeFault_none, Option.map_eq_some_iff, beq_iff_eq] at hg'
-      refine ⟨t, ht, hg'.1, ?_⟩
-      have hcounts := hg'.2
+        List.findSome?_eq_none_iff, List.mem_range, sizeFault_none, packFault_none,
+        Option.map_eq_some_iff, beq_iff_eq] at hg'
+      obtain ⟨packs, labels, hcounts⟩ := hg'
+      refine ⟨t, ht, labels, packs, ?_⟩
       split at hcounts
       · contradiction
       · rename_i op hop
