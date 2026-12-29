@@ -521,6 +521,59 @@ def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
         assert d.forward["o"] - d.forward["W_v"] == want and d.issues == []
 
 
+def test_masked_head_premise_survives_an_identity_without_certifying_a_gram():
+    """Mask support blocks a Gram, not the score reading over growing heads at fixed head size."""
+    from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
+    from tensor_engine.overlap import row_logits
+    from tensor_engine.primitives import of
+
+    g = Graph(seq=N(1))
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("hd")
+    x = g.norm(g.linear(g.input("x", g.dim("f"), encoding="dense"), d, "embed"), "norm")
+    q, k, v = (g.linear(x, (heads, hd), name) for name in "qkv")
+    scores = g.contract(q, k, over=hd, name="scores", scale=None)
+    masked = g.keymask(scores, "masked", "window", count=4)
+    p = g.softmax(masked, "p", mask="none")
+    for weights in (p, g.act(p, "identity", "wrap")):
+        op = g.attend(weights, v, f"out_{weights.name}").producer
+        assert HEAD_AVERAGED_SCORES in of(op).own_stated(op)
+        assert row_logits(weights) is None
+    assert across_overlaps(g) == ()
+
+
+def test_shared_head_diagnostics_visit_the_score_prefix_once(monkeypatch):
+    """Fixed heads and fixed contraction: cache the absence of both directional growth witnesses."""
+    from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
+    from tensor_engine.defn import memo
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import Primitive
+
+    g = Graph()
+    d = g.dim("d")
+    q, k, v = (g.input(name, d, encoding="dense") for name in "qkv")
+    scores = g.contract(q, k, over=d, name="scores")
+    for i in range(16):
+        scores = g.scale(scores, Mono(), f"scale{i}")
+    weights = g.act(g.softmax(scores, "p", mask="none"), "identity", "wrap")
+    readers = [g.attend(weights, v, f"out{i}").producer for i in range(16)]
+    visits = []
+    contracts_pairs = Primitive.contracts_pairs
+
+    def counted(self, op):
+        visits.append(op.output)
+        return contracts_pairs(self, op)
+
+    with memo.scope():
+        # Bind the row before counting the score walk: its key extent separately queries its immediate input.
+        row = g.tensors["p"].producer
+        memo.term_for(of(row), row)
+        monkeypatch.setattr(Primitive, "contracts_pairs", counted)
+        for op in readers:
+            assert of(op).declared_regime_reads(op) == ()
+            assert HEAD_AVERAGED_SCORES not in of(op).own_stated(op)
+    assert len(visits) == len(set(visits)) == 17 and g.tensors["scores"] in visits
+
+
 def test_an_init_identity_on_probabilities_preserves_the_score_read():
     """T=n²: the true n^-1/2 logits beat the n^-1 common part. Substituting n^-2 probabilities loses that term."""
     from tensor_engine import SGD
@@ -836,13 +889,18 @@ def test_shared_floor_warnings_keep_the_ordered_reader_relation(monkeypatch):
     second = g.attend(g.tensors["probs"], g.tensors["W_v"], "0")
     g.norm(second, "solo")
     both = g.add(first, second, "both")
-    g.norm(both, "shared")
     g.norm(g.add(first, both, "again"), "diamond")
+    with monkeypatch.context() as patch:
+        patch.setattr(solve, "_INLINE_FLOORS", 1)
+        grouped = solve._across_issues(g, {t: Mono() for t in g.tensors.values()}, Assumptions())
+    assert {issue.split(":")[0]: issue.split("floored divisors of ")[1].split(" downstream")[0]
+            for issue in grouped} == {"o": "diamond", "0": "solo, diamond"}
+    g.norm(both, "shared")
     g.norm(g.tensors["W_v"], "unrelated")
     fwd = {t: Mono() for t in g.tensors.values()}
     flat = solve._across_issues(g, fwd, Assumptions())
     assert {issue.split(":")[0]: issue.split("floored divisors of ")[1].split(" downstream")[0]
-            for issue in flat} == {"o": "shared, diamond", "0": "solo, shared, diamond"}
+            for issue in flat} == {"o": "diamond, shared", "0": "solo, diamond, shared"}
     monkeypatch.setattr(solve, "_INLINE_FLOORS", 1)
     issues = solve._across_issues(g, fwd, Assumptions())
     assert {issue.split(":")[0] for issue in issues[:-1]} == {"o", "0"}
@@ -855,7 +913,7 @@ def test_shared_floor_warnings_keep_the_ordered_reader_relation(monkeypatch):
     for parts in table["groups"]:
         groups.append(readers(parts))
     assert [(name, readers(parts)) for name, parts in table["floors"]] == [
-        ("solo", {"0"}), ("shared", {"0", "o"}), ("diamond", {"0", "o"})]
+        ("solo", {"0"}), ("diamond", {"0", "o"}), ("shared", {"0", "o"})]
 
 
 def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():
