@@ -305,6 +305,28 @@ def scalesUppers (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : S
 
 def scales (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : Scales := (scalesUppers c rs ex).1
 
+/-- The tensors `outs` and every tensor they descend from. -/
+def Cert.needed (c : Cert) (outs : List String) : List String :=
+  c.ops.foldr (init := outs) fun g needed => if needed.contains g.out then g.ins ++ needed else needed
+
+/-- Tensor `t`'s replayed forward scale in `ss` (a graph input's 0; `none`: not replayed). -/
+def scaleIn (c : Cert) (ss : Scales) (t : String) : Option (Checked Rat) :=
+  if produced c t then ss.lookup t else some (.ok 0)
+
+/-- The first lookup-led average among the ops `outs` descend from, read from both sides (`Cert.coreAverage`, decided
+    against its normed sum's `F` at `x*`), none of whose lookups reaches the sum's replayed forward scale (`ss`, the
+    scale the rows read): with none, `F` at `x*` only picks which averages are read from both sides. -/
+def ledFault (c : Cert) (ss : Scales) (outs : List String) : Option Rejection :=
+  (List.range c.ops.length).findSome? fun j => match c.ops[j]?, c.leads.getD j none with
+    | some g, some (x, los) =>
+      if !(c.needed outs).contains g.out || c.coreAverage j != some true then none else
+        match scaleIn c ss x with
+        | none => some (.other s!"the lookup share of {g.out}: no forward scale of {x}")
+        | some (.error e) => some (e.prefixed s!"the lookup share of {g.out}: ")
+        | some (.ok q) => if los.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (q ≤ ·) then none
+          else some ⟨"lookup share", s!"no lookup of {g.out}'s average reaches {x}'s replayed forward scale"⟩
+    | _, _ => none
+
 /-- Only the forward calls behind the scales the solve uses; a decided one's exact scale's premises. -/
 def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (roots : List String) : List String :=
   let (ss, ups) := scalesUppers c rs ex
