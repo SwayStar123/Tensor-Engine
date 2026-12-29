@@ -26,7 +26,8 @@ theorem compile_scope (hc : compile c = .ok p) (hs : c.streams.isEmpty = false) 
   obtain ⟨_,h,-⟩ := Time.bind_ok.mp hc
   unfold streamCheck at h
   obtain ⟨_,hw,h⟩ := Time.bind_ok.mp h
-  simp only [hs, Bool.false_eq_true, ite_false, throw_bind] at h
+  simp only [hs, Bool.not_false, ite_true, throw_bind] at h
+  obtain ⟨_,h⟩ := ite_throw h
   obtain ⟨hv,-⟩ := ite_throw h
   refine ⟨by simpa using hv, ?_⟩
   simp only [widthOnly, hs, Bool.not_false, ite_true, bind, Except.bind] at hw
@@ -165,6 +166,100 @@ theorem carry_eq {b : Dependence.Carry} (h : start c b.start = some b)
     ∀ k, source c d g (k+1) b.start = (b.output,k) := by
   simp [source,h,hg]
 
+private theorem snapshot (hc : compile c = .ok p) :
+    ∃ D F, ∀ k g, c.ops[k]? = some g → OpDone c p ⟨0,0,1,fun _ => 0⟩ 0 (n := 1) 0 D F k g := by
+  obtain ⟨hw, hn, hs, -, -, -, D, f, bw, hd, ht, hr, -⟩ := compile_spec hc
+  obtain ⟨hf, -⟩ := passes_ok ht
+  have H := fwd_fold (μ := ⟨0,0,1,fun _ => 0⟩) (y := 0) (W := 0) (n := 1)
+    Nat.one_pos (Prog.wf_sound hw) hn hs hd hf hr
+  exact ⟨D,f,H.1⟩
+
+theorem topological (hc : compile c = .ok p) {i : ℕ} (hi : c.ops[i]? = some g)
+    {u : String} (hu : u ∈ g.ins) (hp : produced c u = true) :
+    ∃ j < i, ∃ a, c.ops[j]? = some a ∧ a.out = u := by
+  obtain ⟨_,_,H⟩ := snapshot hc
+  exact (H i g hi).2.1 u hu hp
+
+theorem compile_ports (hc : compile c = .ok p) : ports c = true := by
+  unfold compile at hc
+  obtain ⟨_,h,-⟩ := Time.bind_ok.mp hc
+  unfold streamCheck at h
+  obtain ⟨_,_,h⟩ := Time.bind_ok.mp h
+  simp only [throw_bind] at h
+  obtain ⟨hv,-⟩ := ite_throw h
+  simpa using hv
+
+/-- The decoded port selects precisely the input that is wired. The initial
+    Fold returns the port itself; an update reads either the inter-layer
+    carry or the current layer's earlier update of the same stream. -/
+theorem port_source (hc : compile c = .ok p) (hg : g ∈ c.ops)
+    {t : Valued} {ls : List ℕ} {a port : ℕ}
+    (ht : decoded g = some t) (hf : t.nd t.term.root = .fold ls a port) :
+    (∃ u, termOf g = some u ∧ ∀ E : Env ℝ,
+      u.eval E = t.v E a ∧ ∀ dy i xs, u.vjpInput E dy i xs = foldVjp t a E dy i xs) ∧
+    ∃ b ∈ c.streams, g.stream = some b.start ∧ start c b.start = some b ∧
+      ((g.out = b.start ∧ a = port) ∨ (block c g.out = some b.start ∧
+        ∃ j labs v, t.nd port = .input j labs ∧ g.ins[j]? = some v ∧
+          ((v = b.start ∧ ∀ d, source c d g 0 v = (v,0) ∧
+            ∀ k, source c d g (k+1) v = (b.output,k)) ∨
+           (∃ z ∈ c.ops, z.out = v ∧ z.stream = some b.start ∧
+             ∀ d k, source c d g k v = (v,k))))) := by
+  obtain ⟨D,F,H⟩ := snapshot hc
+  obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp hg
+  obtain ⟨u,hu,hev⟩ : ∃ u, termOf g = some u ∧ u.evaluable = true := by
+    rcases (H i g hi).2.2 with ⟨_,_,_,_,-,-,-,hz,-⟩ | ⟨u,_,hu,-,ho,-⟩
+    · obtain ⟨u,hu,hadd⟩ := (Option.any_eq_true _ _).mp hz.1
+      exact ⟨u,hu,(Bool.and_eq_true_iff.mp hadd).1⟩
+    · exact ⟨u,hu,ho.setup.ev⟩
+  refine ⟨⟨u,hu,iteration_sound hf (by simpa [termOf,ht] using hu : iteration g t = some u) hev⟩,?_⟩
+  have hw := List.all_eq_true.mp (compile_ports hc) g hg
+  cases hs : g.stream with
+  | none => simp [termOf,ht,iteration,hf,hs] at hu
+  | some name =>
+    simp only [wired,hs,Option.all_some,ht,Option.any_some,hf,Bool.and_eq_true,members_eq,
+      List.contains_iff_mem] at hw
+    obtain ⟨hstart,hw⟩ := hw
+    cases hb : start c name with
+    | none =>
+      obtain ⟨b,hm,he⟩ := List.mem_map.mp hstart
+      exact absurd (List.find?_eq_none.mp hb b hm) (by simp [he])
+    | some b =>
+      have he : b.start = name := by simpa using List.find?_some hb
+      subst name
+      refine ⟨b,List.mem_of_find?_eq_some hb,rfl,hb,?_⟩
+      split at hw
+      · exact Or.inl ⟨by simpa using ‹(g.out == b.start) = true›,by simpa using hw⟩
+      · obtain ⟨hreg,hp⟩ := Bool.and_eq_true_iff.mp hw
+        have hr := beq_iff_eq.mp hreg
+        refine Or.inr ⟨hr,?_⟩
+        split at hp <;> try contradiction
+        rename_i j labs hport
+        obtain ⟨v,hv,hv'⟩ := (Option.any_eq_true _ _).mp hp
+        refine ⟨j,labs,v,hport,hv,?_⟩
+        simp only [Bool.or_eq_true,Bool.and_eq_true,Bool.not_eq_true',beq_iff_eq,
+          List.contains_iff_mem] at hv'
+        rcases hv' with rfl | ⟨⟨hns,hvreg⟩,hm⟩
+        · exact Or.inl ⟨rfl,carry_eq hb hr⟩
+        have hvn : start c v = none := by simpa [start,List.find?_eq_none] using hns
+        obtain ⟨z,hz,hout⟩ := List.mem_map.mp hm
+        obtain ⟨hz,hz'⟩ := List.mem_filter.mp hz
+        obtain ⟨tag,hz'⟩ := Option.isSome_iff_exists.mp hz'
+        have hzt := List.all_eq_true.mp (compile_ports hc) z hz
+        simp only [wired,hz',Option.all_some,Bool.and_eq_true] at hzt
+        obtain ⟨tz,_,hfold⟩ := (Option.any_eq_true _ _).mp hzt.2
+        have hzreg : block c z.out = some tag := by
+          split at hfold <;> try contradiction
+          split at hfold
+          · rename_i htag
+            have heq : v = tag := hout.symm.trans (beq_iff_eq.mp htag)
+            have hbad := hzt.1
+            rw [members_eq, ← heq, hns] at hbad
+            contradiction
+          · exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp hfold).1
+        rw [hout,hvreg] at hzreg
+        obtain rfl := Option.some.inj hzreg
+        exact Or.inr ⟨z,hz,hout,hz',fun d k => by simp [source,hvn,hvreg,hr]⟩
+
 def last (c : Cert) (d : Depth) := ((unroll c d).map Prod.snd).foldr max 0
 
 /-- Each slot has a bank of independent copies. A tied slot reads copy zero. -/
@@ -297,15 +392,6 @@ theorem Closed.atOp (h : Closed c p s) (hg : g ∈ c.ops) :
   · have hh := hs.resolve_left (by simp; exact ⟨u,hu,hr⟩)
     simp only [sends, Bool.and_eq_true, Bool.or_eq_true, Option.isNone_iff_eq_none, and_assoc] at hh
     exact hh
-
-theorem topological (hc : compile c = .ok p) {i : ℕ} (hi : c.ops[i]? = some g)
-    {u : String} (hu : u ∈ g.ins) (hp : produced c u = true) :
-    ∃ j < i, ∃ a, c.ops[j]? = some a ∧ a.out = u := by
-  obtain ⟨hw, hn, hs, -, -, -, D, f, bw, hd, ht, hr, -⟩ := compile_spec hc
-  obtain ⟨hf, -⟩ := passes_ok ht
-  have H := fwd_fold (μ := ⟨0,0,1,fun _ => 0⟩) (y := 0) (W := 0) (n := 1)
-    Nat.one_pos (Prog.wf_sound hw) hn hs hd hf hr
-  exact (H.1 i g hi).2.1 u hu hp
 
 theorem producer (hc : compile c = .ok p) {i : ℕ} (hi : c.ops[i]? = some g) :
     c.ops.find? (·.out == g.out) = some g := by

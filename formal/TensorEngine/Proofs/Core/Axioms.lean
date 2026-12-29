@@ -438,6 +438,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms Stream.compile_scope
 #print axioms Stream.iteration_sound
 #print axioms Stream.carry_eq
+#print axioms Stream.port_source
 #print axioms Stream.address_eq
 #print axioms Stream.view_preserving
 #print axioms Stream.mark_eq

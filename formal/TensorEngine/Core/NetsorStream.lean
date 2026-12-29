@@ -8,15 +8,6 @@ namespace TensorEngine.Core.Netsor.Stream
 
 open TensorEngine.Rules Cert
 
-/-- Block containing the op which writes a tensor, by stream start. -/
-@[macro_inline] def block (c : Cert) : String → Option String :=
-  let names := c.streams.flatMap fun b => b.block.map (·, b.start)
-  let n := names.length
-  let a := buckets Prod.fst n names
-  fun u => (a[bucket n u]?.getD []).lookup u
-
-def start (c : Cert) (u : String) := c.streams.find? (·.start == u)
-
 abbrev Key := String × Nat
 
 /-- Last layer (zero-based), independently for each stream. -/

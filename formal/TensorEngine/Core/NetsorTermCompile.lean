@@ -26,14 +26,48 @@ def iteration (g : GOp) (t : Valued) : Option Valued :=
   | _ => some t
 
 /-- Op `g`'s valued term (`vt`), none if absent or malformed. -/
-def termOf (g : GOp) : Option Valued :=
+def decoded (g : GOp) : Option Valued :=
   match Protocol.pctDecode (Protocol.str g.fields "vt" "-") with
   | .ok text => match Protocol.tokens text with
     | "term" :: ts => match Valued.parse.run ts with
-      | .ok (t, []) => iteration g t
+      | .ok (t, []) => some t
       | _ => none
     | _ => none
   | .error _ => none
+
+def termOf (g : GOp) : Option Valued := (decoded g).bind (iteration g)
+
+namespace Stream
+
+/-- Block containing the op which writes a tensor, by stream start. -/
+@[macro_inline] def block (c : Cert) : String → Option String :=
+  let names := c.streams.flatMap fun b => b.block.map (·, b.start)
+  let n := names.length
+  let a := buckets Prod.fst n names
+  fun u => (a[bucket n u]?.getD []).lookup u
+
+def start (c : Cert) (u : String) := c.streams.find? (·.start == u)
+
+/-- The first Fold initializes its port. An update reads either the start
+    (the inter-layer edge) or an earlier update in this same block. -/
+def wired (region : String → Option String) (starts tagged : String → Bool) (g : GOp) : Bool :=
+  g.stream.all fun a => starts a && (decoded g).any fun t =>
+    match t.nd t.term.root with
+    | .fold _ step port =>
+      if g.out == a then step == port else
+        region g.out == some a && match t.nd port with
+          | .input j _ => g.ins[j]?.any fun u =>
+            u == a || !starts u && region u == some a && tagged u
+          | _ => false
+    | _ => false
+
+def ports (c : Cert) : Bool :=
+  let region := block c
+  let starts := members (c.streams.map (·.start))
+  let tagged := members ((c.ops.filter (·.stream.isSome)).map (·.out))
+  c.ops.all (wired region starts tagged)
+
+end Stream
 
 /-- Op `g`'s term labels' sizes (`vd`), none for a label without a dim or an unparsed size. -/
 def labelSizes (g : GOp) : List (Option Exp) :=
@@ -926,9 +960,8 @@ def widthOnly (c : Cert) : Except Refusal Unit := do
     parameters scoped to their own block. The loss is outside all blocks. -/
 def streamCheck (c : Cert) : Except Refusal Unit := do
   widthOnly c
-  if c.streams.isEmpty then
-    if c.ops.any (·.stream.isSome) then throw "stream without a carry"
-  else
+  if !Stream.ports c then throw "a Fold port does not name its stream or a preceding update"
+  if !c.streams.isEmpty then
     if !Dependence.wellFormed (c.ops.map (·.node c)) c.streams then
       throw "overlapping or incomplete stream blocks"
     let inside := members (c.streams.flatMap (·.block))
