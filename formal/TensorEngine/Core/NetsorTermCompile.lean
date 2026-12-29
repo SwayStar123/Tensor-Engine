@@ -1028,9 +1028,10 @@ structure CutScales where
   index : String → String → Option Nat
   value : Nat → Rat
   pinned : Nat → Bool
+  givenZero : Nat → Bool
 
 def CutScales.ofCert (c : Cert) : CutScales :=
-  ⟨varOf c, c.lp.at, fun i => c.lp.pins.contains i && c.given.contains (i, 0)⟩
+  ⟨varOf c, c.lp.at, c.lp.pins.contains, fun i => c.given.contains (i, 0)⟩
 
 /-- Store the sparse set by full key; a bucket collision never establishes membership. -/
 def indexedSet (xs : List Nat) : Prepared (Nat → Bool) :=
@@ -1043,11 +1044,13 @@ theorem indexedSet_eq (xs : List Nat) : (indexedSet xs).read = xs.contains := by
   apply Bool.eq_iff_iff.mpr
   simp [indexedSet, buckets_get]
 
+/-- Store both membership readers as fields. Combining them in one lambda would let
+    the compiler move the two preparations inside the per-variable lookup. -/
 def CutScales.indexed (c : Cert) : CutScales :=
   let point := c.lp.point.toArray
   let pins := (indexedSet c.lp.pins).read
   let given := (indexedSet ((c.given.filter (·.2 == 0)).map Prod.fst)).read
-  ⟨(indexedVariables c).read, fun i => point[i]?.getD 0, fun i => pins i && given i⟩
+  ⟨(indexedVariables c).read, fun i => point[i]?.getD 0, pins, given⟩
 
 /-- Replace all traversals of the variable, point and pin lists in the cut by one preparation. -/
 @[csimp] theorem CutScales.ofCert_eq_indexed : ofCert = indexed := by
@@ -1061,7 +1064,7 @@ def CutScales.indexed (c : Cert) : CutScales :=
 /-- The init exponent of a used draw (zero starts read no sigma), and any multiplier
     exponent, must vanish. For comparisons off the solved point also require given pins. -/
 def CutScales.stationary (s : CutScales) (c : Cert) (g : GOp) (hold : Bool) : Bool :=
-  let fixed := fun k t => (s.index k t).any fun i => s.value i == 0 && (!hold || s.pinned i)
+  let fixed := fun k t => (s.index k t).any fun i => s.value i == 0 && (!hold || s.pinned i && s.givenZero i)
   (g.paramZero || g.param.all (fixed "sigma")) &&
     match g.factor with
     | none => true
