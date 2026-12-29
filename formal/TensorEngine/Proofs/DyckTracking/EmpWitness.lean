@@ -55,7 +55,7 @@ private lemma zeroGram {k : ℕ} (x : Sample V 7 1 k) : ip (inputCols x 0) (inpu
     (winAvg_const (x.i.val.property _) (le_outerWidth _ _) _)
 
 private lemma zeroSigma (x : Sample V 7 1 0) : sigma x = 1 := by
-  rw [sigma, gsNrm, gsRes_fresh _ _ (by intros; omega), zeroGram, sqrt_one]
+  rw [sigma, gsNrm, gsRes_fresh _ _ (fun j hj => absurd hj (Nat.not_lt_zero _)), zeroGram, sqrt_one]
 
 private lemma second_center (x : Sample V 7 1 1) :
     sigma x = 0 ∧ center x = fun u => u 0 := by
@@ -75,7 +75,9 @@ private lemma second_center (x : Sample V 7 1 1) :
   constructor
   · apply sq_eq_zero_iff.mp
     have he := gsNrm_sq_eq_qF (cls repeatUsage.skeleton.mat repeatUsage.skeleton.tr) (inputCols x)
-      (k := 1) (SX := {0}) (fun j hj => by obtain rfl := mem_singleton.mp hj; exact ⟨by decide, rfl⟩)
+      (k := 1) (SX := {0}) (fun j hj => by
+        obtain rfl := mem_singleton.mp hj
+        exact ⟨by decide, rfl⟩)
       (fun j hj _ => by
         obtain rfl : j = 0 := by omega
         exact ⟨fun _ => 1, by simp⟩) hu
@@ -100,7 +102,7 @@ private lemma empty_gram {k : ℕ} (x : Sample V 7 1 k) :
   exact isUnit_one
 
 private lemma first_basis (x : Sample V 7 1 0) : Basis x := by
-  refine ⟨by intros; omega, by intros; omega, ?_, ?_⟩
+  refine ⟨fun j hj => absurd hj (Nat.not_lt_zero _), fun j hj => absurd hj (Nat.not_lt_zero _), ?_, ?_⟩
   · rw [nil_prev]
     exact empty_gram x
   · rw [nil_opp _ (by decide : 0 < 2)]
@@ -183,5 +185,55 @@ lemma repeat_checks (x : Sample V 7 1 2) (r : ℕ) (hx : ∀ j, |x.e j 0| ≤ 1)
     rw [sizeAt, (second_center _).1, (second_center _).2, abs_zero]
     refine pow_le_pow_left₀ (by positivity) ?_ _
     linarith
+
+def threshold (u : Row 2) : ℝ := if 0 < u 1 then 1 else 0
+
+lemma threshold_test : Measurable threshold ∧ PolyBounded threshold ∧ Reads V true threshold ∧
+    ¬ Continuous threshold := by
+  refine ⟨Measurable.ite (measurableSet_lt measurable_const (measurable_pi_apply _))
+    measurable_const measurable_const, ⟨1, 0, fun u => ?_⟩, fun u v h => ?_, repeat_discontinuous⟩
+  · unfold threshold
+    split <;> simp
+  · unfold threshold
+    rw [h 1 rfl]
+
+private lemma frozen_pos (x : Sample V 7 1 2) : 0 < frozen x threshold := by
+  rw [frozen, frozen, frozen]
+  unfold kernel
+  simp only [first_center, zeroSigma, (second_center x.prev).1, (second_center x.prev).2,
+    zero_mul, add_zero, one_mul, zero_add, integral_const, probReal_univ, one_smul]
+  change 0 < ∫ y : ℝ, (if 0 < y then (1:ℝ) else 0) ∂γ
+  have hi : Integrable (fun y : ℝ => if 0 < y then (1:ℝ) else 0) γ :=
+    (integrable_const 1).indicator (measurableSet_Ioi (a := 0))
+  have hg : (γ).IsOpenPosMeasure :=
+    ⟨fun S ho hn hz => ho.measure_ne_zero volume hn (gaussianReal_absolutelyContinuous' 0 one_ne_zero hz)⟩
+  refine (integral_pos_iff_support_of_nonneg (fun _ => by split <;> simp) hi).mpr ?_
+  simpa [Function.support] using! isOpen_Ioi.measure_pos γ (show (Set.Ioi (0:ℝ)).Nonempty from Set.nonempty_Ioi)
+
+/-- The nonzero fluctuation event intersects the checked region in positive
+measure for every width and every moment order. -/
+theorem frozen_witness (i : Region V 7 1) (r : ℕ) :
+    0 < seedLaw i 2 {e | let x : Sample V 7 1 2 := ⟨i,e⟩
+      Checks r 1 1 (3^r) x ∧ emp x true threshold = 0 ∧ 0 < frozen x threshold} := by
+  let S := {e : StageSeed i 2 | ∀ j, e j 0 ∈ Set.Ioo (-1:ℝ) 0}
+  have ho : IsOpen S := by
+    unfold S
+    rw [Set.ofPred_forall]
+    exact isOpen_iInter_of_finite fun j => isOpen_Ioo.preimage (by fun_prop)
+  have hn : S.Nonempty := ⟨fun _ _ => -1/2, fun _ => by norm_num⟩
+  have hpi : (stdPi 2).IsOpenPosMeasure := Programs.isOpenPosMeasure_stdPi 2
+  have hseed : (seedLaw i 2).IsOpenPosMeasure := by
+    change (Measure.pi (fun _ : Fin (Width i.val) => stdPi 2)).IsOpenPosMeasure
+    exact Measure.pi.isOpenPosMeasure _
+  refine (ho.measure_pos (seedLaw i 2) hn).trans_le (measure_mono ?_)
+  intro e he
+  let x : Sample V 7 1 2 := ⟨i,e⟩
+  refine ⟨repeat_checks x r (fun j => abs_le.mpr ⟨(he j).1.le, (he j).2.le.trans zero_le_one⟩), ?_, frozen_pos x⟩
+  change emp x true threshold = 0
+  rw [emp, winAvg_eq (le_outerWidth _ _)]
+  refine Eq.trans (congrArg (_ * ·) (sum_eq_zero fun j _ => ?_)) (mul_zero _)
+  unfold threshold
+  erw [next_row x j]
+  exact ite_eq_right (not_lt.mpr (he _).2.le)
 
 end TensorEngine.DyckTracking.Empirical
