@@ -491,8 +491,8 @@ class Report:
     independence the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), or whose init cotangents
     the update-attainment reader takes through ``routeGrad`` under the stated Gaussian premise. These are gradients
     at op outputs, not parameter gradients; a zero-start bias is eligible. The backward pass also gives the index of
-    its strictly certified bound (relabelled only with its pins held fixed). A reason explains an empty pass or
-    the first skipped forward gauge."""
+    its strictly certified bound (relabelled only with its pins held fixed). A reason explains an empty pass.
+    Forward marks include aliases; only a matching matrix, scale and input replace independence premises."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str

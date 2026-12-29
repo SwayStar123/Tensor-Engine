@@ -453,6 +453,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms Stream.mark_eq
 #print axioms Stream.mark_gauge
 #print axioms Stream.mark_sound
+#print axioms FreshRow.gaussian
+#print axioms withLimit_forward
 #print axioms Prog.bwd_pivot
 #print axioms Prog.step1_gram_pos
 #print axioms Prog.gateOpen_of

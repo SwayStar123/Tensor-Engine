@@ -1559,8 +1559,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   batch and position labels to have matching physical domains across tensor operands.
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
   ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
-  `limitOps_sound`, `limitOps_gauge` and `limitOps_modelAt` cover the marked forward row and its matrix slot.
-  Invariant moments scale exactly; a fixed positive floor does not confer input homogeneity.
+  `limitOps_sound` gives a positive limit at init. At a forward premise replacement the declared matrix is
+  independent of its input at every LP point, even after a sum or floored norm (`withLimit_forward`,
+  `FreshRow.gaussian`). Pointwise product gains in `limitOps_gauge` and `limitOps_modelAt` require a homogeneous chain.
   `gradNode_route_sound` covers op-output cotangents, including direct seeds; the report mask agrees with
   `routeGrad` (`routedGrad_eq`). Backward lifts and training still exclude feedback. Construction and replay
   preserve first-match lookup (`Draft.emit_eq`, `Intern.verify_eq`); shared folds, stage summaries and compact

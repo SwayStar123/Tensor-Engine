@@ -8,7 +8,7 @@ from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 import pytest
 
@@ -780,6 +780,9 @@ def _unstated(e, premises: set[str], op: str | None):
     return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)])[0]
 
 
+FORWARD_PREMISES = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+
+
 @cache
 def _relu_sgd():
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
@@ -923,7 +926,6 @@ def test_the_compiled_input_column_and_square_instruction_match_torch_execution(
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
     """The SGD witness also checks training of hidden and readout biases. Fails without the core."""
     assert core.available(), "the SGD bias witness requires the verified core"
-    forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
     e = _relu_sgd()
     report, = certificate.check([e])
@@ -934,11 +936,11 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert all(line.endswith(" true") for line in reply if line), reply
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
-    assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
+    assert law in reads["sigma[W_h1]"] and FORWARD_PREMISES <= reads["mu[W_out]"]
     assert _verdict(report, "sigma[W_h1]") == "certified"
     # W_h1's init forward row needs its Gaussian init draws, not its forward premises (at the row: the emitted step of
     # sigma[W_h1] may read another row)
-    without = _unstated(e, forward, "W_h1")
+    without = _unstated(e, FORWARD_PREMISES, "W_h1")
     assert _verdict(without, "sigma[W_h1]") == _verdict(without, "mu[W_h1]") == "certified"
     f = str(e.variables.index(Var("F", "W_h1")))
     rows = {i for i, why in enumerate(plants._of(e.text.split("\n"), "why ")) if why.split()[1:3] == ["rule", f]}
@@ -1436,24 +1438,63 @@ def _feedback_case(kind, gain):
     return d, e, report
 
 
+@cache
+def _fresh_squares():
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), n, "U"), "zero")
+    a = g.linear(g.act(x, "tanh"), n, "after_tanh")
+    b = g.linear(g.bias(a, "shift", zero_init=False), n, "after_sum")
+    c = g.linear(g.act(b, "silu"), n, "after_silu")
+    g.loss(g.linear(c, g.dim("out"), "V"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    return d, e, report, unavailable
+
+
+@needs_core
+@pytest.mark.parametrize("name", ["after_tanh", "after_sum", "after_silu"])
+def test_a_fresh_square_reads_its_actual_nonhomogeneous_input(name):
+    d, e, report, unavailable = _fresh_squares()
+    assert d.scales[name].sigma.get("width") == -0.5
+    assert name in report.limit["forward"][0]
+    key = Var("sigma", name)
+    assert report.verdicts[key] == _unstated(e, FORWARD_PREMISES, name).verdicts[key] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[key][1]
+    assert not unavailable.limit and unavailable.verdicts[key] == certificate.UNAVAILABLE
+
+
+@needs_core
+def test_a_fresh_square_still_needs_a_positive_pivot():
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), n, "U"), "zero")
+    # The second gate has no affine leading coordinate for the pivot test.
+    y = g.act(g.act(x, "tanh"), "tanh")
+    g.loss(g.linear(g.linear(y, n, "B"), g.dim("out"), "V"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    names, _, reason = report.limit["forward"]
+    assert not names and "no positive forward pivot certificate" in reason
+
+
 @needs_core
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
-def test_a_positive_floor_preserves_pivots_but_not_the_exact_forward_gauge(kind, gain):
-    """The earlier square layer scales exactly. The next one reads a centred or uncentred row times a
-    positive feedback scalar: it has a positive pivot, but scaling its input also changes the denominator."""
+def test_a_positive_floor_preserves_the_forward_matrix_law_but_not_the_backward_gauge(kind, gain):
     d, e, report = _feedback_case(kind, gain)
     for name in ("W_h", "W_post"):
         assert d.scales[name].sigma.get("width") == -0.5
     why = "no input-gauge invariance certificate for a map with a fixed positive floor"
-    # One square matrix, then one moment per reduction in the normalizer's term.
-    moments = sum(unquote(word).split().count("red") for line in e.text.splitlines() if line.startswith("op ")
-                  for word in line.split() if word.startswith("vt="))
     assert report.limit == {
-        "forward": (("W_h",), None, f"instruction {1 + moments}: {why}"),
+        "forward": (("W_h", "W_post"), None, ""),
         "backward": ((), None, why),
         "gradient": (("W_post",), None, ""),
     }
-    for target in (Var("sigma", "W_h"), Var("mu", "W_post")):
+    without = _unstated(e, FORWARD_PREMISES, "W_post")
+    assert without.verdicts[Var("sigma", "W_post")] == "certified"
+    for target in (Var("sigma", "W_h"), Var("sigma", "W_post"), Var("mu", "W_post")):
         assert report.verdicts[target] == "certified"
         assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
 
@@ -1466,7 +1507,7 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
     assert not unavailable.limit and not unavailable.reads
-    for target in ("sigma[W_h]", "mu[W_post]"):
+    for target in ("sigma[W_h]", "sigma[W_post]", "mu[W_post]"):
         assert _verdict(unavailable, target) == certificate.UNAVAILABLE
     gain, = (line for line in e.text.splitlines() if line.startswith("op ") and " law=const " in line)
 
@@ -1477,8 +1518,6 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
 
     constant = report.limit
     assert limit("gaussian") == constant
-    assert constant["forward"][0] == ("W_h",) and constant["gradient"][0] == ("W_post",)
-    assert "fixed positive floor" in constant["forward"][2]
     refused = limit("undrawn")["forward"]
     assert refused[:2] == ((), None) and refused[2].endswith("'s init law undrawn is outside the program")
 

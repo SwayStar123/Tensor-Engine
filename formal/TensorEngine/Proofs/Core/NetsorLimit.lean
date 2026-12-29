@@ -1,8 +1,8 @@
-/- The master theorem at an op's init forward row (`Core/NetsorLimit.lean`'s `limitOps`): a compiled program's forward
-   G-var has a limit mean square that is positive (`limitOps_sound`, about the compiled value of the op's output, whose
-   op equations are `compile_sound`'s), so the certificate checker may read it through the limit law, with Gaussian
-   initial draws, in place of the forward independence premises. And its homogeneous chain scales exactly with its
-   draws' per-matrix factors (`limitOps_gauge`), so the same row is Θ(n^shift) at any point of the LP's polyhedron. -/
+/- A marked init output has positive limiting mean square (`limitOps_sound`).
+   At each LP point the producing matrix block is independent of that instruction's
+   input (`limitOps_gauge`), not necessarily the marked op's input. Only
+   `Limit.replaces` ties the law to the op's own operands (`withLimit_forward`). -/
+import TensorEngine.Proofs.Programs.UsedOnce
 import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Core.NetsorLimit
 
@@ -314,11 +314,6 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Wf) {j : �
     rw [linear_blk_scale]
     ring
 
-theorem Prog.scales_slot {j : ℕ} (hl : j < p.instrs.length) (h : p.scales j = true) : p.gSlot j = true := by
-  rw [Prog.scales_eq (List.getElem?_eq_getElem hl)] at h
-  exact (Prog.gSlot_iff hl).2 (by simpa only [Bool.and_eq_true, Bool.not_eq_true'] using
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
-
 /-- A forward G-var's limit mean square is positive: its pivot times its own Gaussian coordinate. -/
 theorem Prog.forward_ms_pos {p : Prog} {μ : Model} (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {j : ℕ} (hj : j < p.forward) (hslot : p.gSlot j = true) :
@@ -386,11 +381,11 @@ theorem limitOps_marked {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass : P
     exact ⟨hup.1, hup.2, hi⟩
   · simp [List.getElem?_replicate] at hi
 
-/-- The compiled op `g.out`'s row, if `limitOps` marks the op: a forward G-var of a homogeneous chain. -/
+/-- The compiled op `g.out`'s row, if `limitOps` marks the op: a forward matrix slot. -/
 theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true) :
     p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun r => r.tensor == g.out && !r.backward) = some r ∧ r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧
-      p.gSlot j = true ∧ p.atInit.scales j = true := by
+      p.gSlot j = true := by
   obtain ⟨hU, hK, g, hg, hf, -⟩ := limitOps_marked hc hi
   refine ⟨hU, hK, ?_⟩
   simp only [Prog.marked, Prog.markedTable, Prog.forwardMarks, Prog.findRow_false] at hf
@@ -405,10 +400,7 @@ theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (h
     cases ex <;> simp at hf
     rename_i j
     have hfw : j < p.forward := of_decide_eq_true hf.1
-    have hj : j < p.atInit.instrs.length := by
-      simpa [Prog.atInit] using hfw.trans_le (Prog.unshared_forward hU)
-    have hslot := Prog.scales_slot (p := p.atInit) hj hf.2
-    exact ⟨g, r, j, hg, hr, he, hfw, by simpa using hslot, hf.2⟩
+    exact ⟨g, r, j, hg, hr, he, hfw, hf.2⟩
 
 /-- Cross-entropy against class `y`: the loss gradient is `softmax q - e_y`. -/
 def Model.CrossEntropy (μ : Model) (y : Fin μ.dOut) : Prop :=
@@ -496,7 +488,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g, c.ops[i]? = some g ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W g.out false x ^ 2) / n) L := by
-  obtain ⟨hU, hK, g, r, j, hg, hfind, hrx, hj, hslot, -⟩ := limitOps_row hc hi
+  obtain ⟨hU, hK, g, r, j, hg, hfind, hrx, hj, hslot⟩ := limitOps_row hc hi
   obtain ⟨hℓ, -⟩ := Model.Proved.loss hc hμ
   have hG := (Prog.kinkFree_iff.1 hK).1
   have hr : r ∈ p.rows := List.mem_of_find?_eq_some hfind
@@ -532,19 +524,154 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
       (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
     simp only [Prog.rowMap, Prog.lower, Term.eval, sq]
 
-/-- The first forward row of a marked op names one matrix slot, independently
-    of the model and rescaling. Its output scales by the gain at that slot. -/
+open TensorEngine.Programs.GenX ProbabilityTheory
+
+variable {M n : ℕ}
+
+/-- The executed prefix factors measurably through its blocks, including under deterministic
+    rescalings. Repeated blocks inside the prefix are allowed. -/
+private theorem prefix_factor (mat : ℕ → Fin M) (tr : ℕ → Bool) {X : InMap} (hX : Meas X)
+    (t : ℕ → ℝ) (n k : ℕ) :
+    ∃ f : Limits.PSpace n k → Fin n → Fin k → ℝ, Measurable f ∧
+      ∀ W, GenX.gvarsT mat tr X n k (scaleDraw t W) = f (toPS mat n k W) := by
+  induction k with
+  | zero => exact ⟨fun _ _ => Fin.elim0, measurable_const, fun _ => rfl⟩
+  | succ k ih =>
+    obtain ⟨f, hf, he⟩ := ih
+    let step (z : Limits.PSpace n k × (Fin n → Fin n → ℝ)) :=
+      (if tr k then Ops.linearT else Ops.linear) (1 / Real.sqrt n)
+        (fun i j => t (mat k) * z.2 i j) (xin X (f z.1) k)
+    refine ⟨fun z i => Fin.snoc (α := fun _ => ℝ) (f z.1 i) (step z i), ?_, fun W => ?_⟩
+    · have h := measurable_xin_of hX (hf.comp (measurable_fst (β := Fin n → Fin n → ℝ))) k
+      refine measurable_pi_iff.mpr fun i => ?_
+      have hs : Measurable fun z => step z i := by
+        unfold step
+        split <;> simp only [Ops.linear_apply, Ops.linearT_apply] <;> fun_prop
+      exact (Continuous.finSnoc (A := fun _ => ℝ) continuous_fst continuous_snd).measurable.comp
+        (((measurable_pi_apply i).comp (hf.comp measurable_fst)).prodMk hs)
+    · simp only [GenX.gvarsT, he]
+      cases ht : tr k <;> simp only [step, ht, Bool.false_eq_true, ite_false, ite_true] <;> rfl
+
+/-- The input of a matrix instruction is independent of its block. The equality
+    uses the actual input, not a rescaling of its value at a different LP point. -/
+structure FreshRow (w : Fin M) (a : ℝ) (X Y : (Idx M n → ℝ) → Fin n → ℝ) : Prop where
+  measurable : Measurable X
+  independent : IndepFun X (fun W => blk W w) (matsLaw M n)
+  linear : ∀ W, Y W = Ops.linear a (blk W w) (X W)
+
+/-- Given the input, the output coordinates are iid centered Gaussians of
+    variance a²‖x‖₂². This also covers zero inputs without dividing by their norm. -/
+theorem FreshRow.gaussian {w : Fin M} {a : ℝ} {X Y : (Idx M n → ℝ) → Fin n → ℝ}
+    (h : FreshRow w a X Y) {A : Set ((Fin n → ℝ) × (Fin n → ℝ))} (hA : MeasurableSet A) :
+    (matsLaw M n).map (fun W => (X W, Y W)) A =
+      ∫⁻ x, (Measure.pi fun _ : Fin n => gaussianReal 0 (a ^ 2 * ∑ j, x j ^ 2).toNNReal)
+        {y | (x, y) ∈ A} ∂((matsLaw M n).map X) := by
+  let L (z : (Fin n → ℝ) × (Fin n → Fin n → ℝ)) := (z.1, Ops.linear a z.2 z.1)
+  have hL : Measurable L := by
+    refine measurable_fst.prodMk (measurable_pi_iff.mpr fun i => ?_)
+    simp only [Ops.linear_apply]
+    fun_prop
+  have hB := measurable_blk (n := n) w
+  have hp := (indepFun_iff_map_prod_eq_prod_map_map h.measurable.aemeasurable hB.aemeasurable).mp h.independent
+  have eq : (fun W => (X W, Y W)) = L ∘ (fun W => (X W, blk W w)) := by
+    funext W
+    rw [h.linear]
+    rfl
+  rw [eq, ← Measure.map_map hL (h.measurable.prodMk hB), hp, matsLaw_map_blk,
+    Measure.map_apply hL hA, Measure.prod_apply (hL hA)]
+  refine lintegral_congr fun x => ?_
+  have hlin : Measurable fun W : Fin n → Fin n → ℝ => Ops.linear a W x := by
+    refine measurable_pi_iff.mpr fun i => ?_
+    simp only [Ops.linear_apply]
+    fun_prop
+  have hAx : MeasurableSet {y | (x, y) ∈ A} := (measurable_const.prodMk measurable_id) hA
+  rw [← Limits.map_linear_gaussian, Measure.map_apply hlin hAx]
+  rfl
+
+/-- The law of `out` conditional on the input expression of its producing
+    matrix instruction `j`. An alias of the output can have a different input. -/
+def Prog.forwardLaw (p : Prog) (μ : Model) (t : ℕ → ℝ) (n j : ℕ) (out : String) : Prop :=
+  ∃ (m sc : ℕ) (e : Expr) (hm : m < p.matrices μ),
+    p.instrs[j]? = some ⟨m, false, sc, e, false⟩ ∧
+    FreshRow (n := n) ⟨m, hm⟩ (t m * μ.κ sc / Real.sqrt n)
+      (fun W => p.ev p.zeroVec μ (scaleDraw t W) e)
+      (fun W => p.val p.zeroVec μ (scaleDraw t W) out false)
+
+theorem Prog.fresh_forward (hU : p.unshared = true) {j : ℕ} (hj : j < p.forward)
+    (hg : p.gSlot j = true) {out : String} {r : Row}
+    (hr : p.rows.find? (fun row => row.tensor == out && !row.backward) = some r)
+    (he : r.expr.init p.zeroVec = .g j) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q)
+    (t : ℕ → ℝ) (n : ℕ) : p.forwardLaw μ t n j out := by
+  have hw := Prog.unshared_wf hU
+  have hl := hj.trans_le hw.fwd
+  obtain ⟨i, hi, hb, ht⟩ := hw.instr j hl
+  have hm : i.mom = false := by
+    rw [← (List.getElem?_eq_some_iff.mp hi).2]
+    exact (Prog.gSlot_iff hl).mp hg
+  have hmt := ht hm
+  have hmat := hmt.2.trans (Prog.matrices_gt (p := p) (μ := μ))
+  have hk : p.instrs[j]? = some ⟨i.mat, decide (p.forward ≤ j), i.scale, i.input, false⟩ := by
+    rw [← hmt.1, ← hm]
+    exact hi
+  refine ⟨i.mat, i.scale, i.input, hmat, by simpa [not_le.mpr hj] using hk, ?_⟩
+  let T := p.tape p.zeroVec μ.dOut
+  let S := T.denote μ
+  let a := p.gStage μ.dOut j
+  have ha : a = p.vectors μ + j := by simp [a, Prog.gStage, Prog.vectors, hj]
+  have hs := p.stage_gvar (z := p.zeroVec) μ hw.fwd hi hm
+  have hK : a < S.K := (List.getElem?_eq_some_iff.mp hs).1
+  have hB : S.mat a = ⟨i.mat, hmat⟩ :=
+    Fin.ext ((Tape.denote_gvar (μ := μ) hs).2.2.trans (Nat.mod_eq_of_lt hmat))
+  have hF : ∀ b < a, S.mat b ≠ S.mat a := by
+    rw [ha]
+    exact Prog.fresh (μ := μ) hU (by omega) (Or.inr (by simpa using hg))
+  have hX : Meas (xM S.σ S.φ S.ψ) :=
+    meas_xM_of_meas _ (Tape.measurable_φ (t := T) hℓ) (Tape.measurable_ψ (t := T) hℓ)
+  obtain ⟨f, hf, hfe⟩ := prefix_factor S.mat S.tr hX t n a
+  let F (z : Limits.PSpace n a) (k : Fin n) :=
+    S.φ a (fun b : Fin a => momF S.ψ (f z) b) (f z k)
+  have hFm : Measurable F := by
+    refine measurable_pi_iff.mpr fun k => (Tape.measurable_φ (t := T) hℓ a).comp
+      ((measurable_pi_iff.mpr fun b => ?_).prodMk ((measurable_pi_apply k).comp hf))
+    exact (measurable_momF_of_meas (Tape.measurable_ψ (t := T) hℓ) _).comp hf
+  have hEq : (fun W : Idx (p.matrices μ) n → ℝ => p.ev p.zeroVec μ (scaleDraw t W) i.input) =
+      F ∘ toPS S.mat n a := by
+    funext W k
+    unfold Function.comp F
+    rw [← hfe W, (Tape.denote_gvar (μ := μ) hs).2.1]
+    exact (T.eval_stage μ _ hK.le (p.lower_below_gStage μ hb) one_pos k).symm
+  constructor
+  · rw [hEq]
+    exact hFm.comp (measurable_toPS _ _ _)
+  · rw [hEq]
+    have hb := indepFun_toPS_blk S.mat n a hF
+    rw [hB] at hb
+    exact hb.comp hFm measurable_id
+  · intro W
+    funext k
+    rw [Prog.val_forward _ _ k hr, ← p.ev_init μ _ r.expr, he,
+      Prog.ev_g p μ _ hw hk hmat hb, ite_eq_right (not_le.mpr hj), linear_blk_scale]
+    simp only [Ops.linear_apply]
+    ring
+
+/-- At every width and rescaling, the marked init output has the fresh Gaussian
+    law (`FreshRow.gaussian`) given the producing matrix instruction's input,
+    even if the marked op is an alias. On a homogeneous chain the output also
+    scales pointwise by the product of the draw factors. -/
 theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .forward)[i]? = some true) :
     ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun row => row.tensor == g.out && !row.backward) = some r ∧
       r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧ p.gSlot j = true ∧
-      ∀ (μ : Model) (t : ℕ → ℝ), (∀ q, 0 < t q) →
+      (∀ μ : Model, (Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) →
+        ∀ t n, p.forwardLaw μ t n j g.out) ∧
+      (p.atInit.scales j = true → ∀ (μ : Model) (t : ℕ → ℝ), (∀ q, 0 < t q) →
         ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
           p.val p.zeroVec μ (scaleDraw t W) g.out false x =
-            p.atInit.gain t j * p.val p.zeroVec μ W g.out false x := by
-  obtain ⟨-, -, g, r, j, hg, hfind, hrx, hj, hslot, hh⟩ := limitOps_row hc hi
-  refine ⟨g, r, j, hg, hfind, hrx, hj, hslot, fun μ t ht n W x => ?_⟩
+            p.atInit.gain t j * p.val p.zeroVec μ W g.out false x) := by
+  obtain ⟨hU, -, g, r, j, hg, hfind, hrx, hj, hslot⟩ := limitOps_row hc hi
+  refine ⟨g, r, j, hg, hfind, hrx, hj, hslot, fun _ => Prog.fresh_forward hU hj hslot hfind hrx,
+    fun hh μ t ht n W x => ?_⟩
   have hv : ∀ W' : Idx (p.matrices μ) n → ℝ, p.val p.zeroVec μ W' g.out false x = p.ev p.zeroVec μ W' (.g j) x := fun W' => by
     rw [Prog.val_forward W' _ x hfind, ← p.ev_init μ W' r.expr, hrx]
   rw [hv, hv]

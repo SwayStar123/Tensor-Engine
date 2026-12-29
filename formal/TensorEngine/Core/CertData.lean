@@ -113,13 +113,18 @@ structure Source where
   claim : Option String := none
 deriving DecidableEq
 
-/-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`, `Netsor.bwdLift`), and the first
-    forward gauge exclusion or reason for an empty pass. -/
+/-- Init rows read through the master theorem and the reasons for empty passes.
+    Reports serialize the forward `mask`, including aliases. The premise swap
+    reads `Limit.replaces`, which also requires matching operands. -/
 structure Limit where
-  mask : List Bool := []
+  mask : List Bool := []    -- outputs with a certified limit, including aliases
+  operands : Array Bool := #[]   -- the output's instruction uses this call's matrix and input
   why : String := ""
   grad : List Bool := []    -- eligible op-output cotangents, before the whole-derivation premise check
   gradWhy : String := ""    -- why no cotangent is eligible
+
+/-- A positive output limit alone says nothing about a particular call's operands. -/
+def Limit.replaces (l : Limit) (op : Nat) := l.mask.getD op false && l.operands[op]?.getD false
 
 /-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward
     edges' `bwdPremise` a report relabels (`Solved.liftMask`), or why there is none. No op is marked without a bound. -/
@@ -674,11 +679,11 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
 /-- The two forward premises, the product law and the position premise are discharged where the core shows them
-    (`discharged`); at a forward call of an op in the forward limit mask, the two forward premises are replaced by
-    `limitPremise`, once per claim. -/
+    (`discharged`); at a forward call tied to a marked matrix slot, the two forward premises
+    are replaced by `limitPremise`, once per claim. -/
 def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
-  let limit := pass == .forward && c.limit.mask.getD op false
+  let limit := pass == .forward && c.limit.replaces op
   let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && independentPremises.contains q
   rests.filter (fun (_, premise) => !(c.discharged op premise || limit && independentPremises.contains premise)) ++
     (if limit then swapped.map (·, limitPremise) else [])

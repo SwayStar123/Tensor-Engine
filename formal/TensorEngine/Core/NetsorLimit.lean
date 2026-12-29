@@ -1,5 +1,5 @@
 /- Eligibility of the compiled program's init rows. Forward marks require positive
-   support and exact gauge. Output cotangents need a rule-form tie and an effective
+   support and a fresh matrix slot. Output cotangents need a rule-form tie and an effective
    Gaussian premise; the direct seed at init does not require homogeneous logits.
    Backward lifting remains restricted to plain homogeneous chains. -/
 import TensorEngine.Core.NetsorCount
@@ -442,18 +442,19 @@ def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
 def Prog.gradientTable (init : Prog) (chain : Bool) : Prepared (GOp → Bool) × String :=
   if chain then (init.gradMarkedTable, "no eligible homogeneous output cotangent") else init.seedTable
 
-def Prog.forwardMarks (p : Prog) (slots : Array GaugeCheck) : Prepared (GOp → Bool) :=
+/-- Under `unshared` the block of each forward matrix slot is independent of
+    its input at every scale. A moment register is not such a slot. -/
+def Prog.forwardMarks (p : Prog) : Prepared (GOp → Bool) :=
+  let slots := p.gSlot
   let rows := p.findRow
   ⟨fun g => match rows g.out false with
-    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && (slots[j]?.getD {}).ok
+    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && slots j
     | _ => false⟩
 
-/-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the
+/-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a matrix G-var below the
     forward pass's end; backward, `bwdMarked`; gradient, a homogeneous chain or direct seed. -/
 def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
-  | .forward =>
-    let init := p.atInit
-    init.forwardMarks (init.scaleTable init.steady)
+  | .forward => p.atInit.forwardMarks
   | .backward =>
     let mark := p.atInit.bwdMarked
     let plain := p.plain
@@ -499,12 +500,6 @@ def Prog.liftRefusal (p : Prog) (fixed : Nat → Bool) (slots : Array GaugeCheck
   match readout.reason with
   | some floor => gaugeRefusal floor
   | none => "the backward gauge lift excludes moment instructions and literal, moment or scalar-map reads"
-
-/-- Report a skipped matrix even alongside a nonempty forward mask. -/
-def forwardWhy (fw : Nat) (slots : Array GaugeCheck) (mask : List Bool) : String :=
-  match (slots.toList.take fw).zipIdx.find? (fun (x, _) => !x.grade.2) with
-  | some (i, j) => s!"instruction {j}: {gaugeRefusal i.floor}"
-  | none => if mask.any id then "" else "no op's init forward row is read through the master theorem"
 
 /-- Why no backward edge is relabelled: `ub_lift` lifts the compiled program rescaled by `gaugeGain` at each feasible
     point, `compile_sound` (at `y`) ties that program to the engine's network and `row_tie_marked` each marked row's
@@ -652,34 +647,6 @@ def gradientReport (c : Cert) (p init : Prog) : List Bool × String :=
     (grad, why)
   else ([], "no unrolled cotangent sum and rule-form tie for stream gradients")
 
-/-- One init view and scale scan supply the forward mask and both diagnostics.
-    Output cotangents are candidates until the update reader checks its premise. -/
-def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
-  match r with
-  | .error e => ({ why := e, gradWhy := e }, e)
-  | .ok p =>
-    let init := p.atInit
-    if p.unshared && init.kinkFree then
-      let fixed := init.steady
-      let slots := init.scaleTable fixed
-      let fwd := (init.forwardMarks slots).read
-      let eligible := Stream.slice c p
-      let marks := (c.ops.map fun g => fwd g && eligible.read g.out).toArray
-      let independent := c.indep.toArray
-      let mask := (List.range c.ops.length).map fun i =>
-        marks[i]?.getD false && !(independent[i]?.getD false)
-      let why := if p.plain then bwdRefusal else init.liftRefusal fixed slots
-      let base := forwardWhy p.forward slots mask
-      let openRow := !c.streams.isEmpty && c.ops.any (fun g => fwd g && !eligible.read g.out)
-      let fwWhy := if openRow then
-          "no exact gauge across the stream carry" ++ (if base.isEmpty then "" else "; " ++ base)
-        else base
-      let grad := gradientReport c p init
-      ({ mask, why := fwWhy, grad := grad.1, gradWhy := grad.2 }, why)
-    else
-      let why := outsideClass p
-      ({ why, gradWhy := why }, why)
-
 /-- The base constants (by index) whose factors `Expr.facK` multiplies, with multiplicity, `tg` a G-var's. -/
 def Expr.atoms (tg : Nat → List Nat) : Expr → List Nat
   | .g j => tg j
@@ -794,6 +761,56 @@ def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
   if c.streams.isEmpty && p.plain && p.unshared && p.atInit.kinkFree then
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
+
+/-- Match a forward claim to the instruction at its output: the same matrix,
+    scale index and input row. An alias alone cannot discharge a claim.
+    Intern the two sets of roots once, including unequal comparisons. -/
+def Prog.forwardTies (p : Prog) (init : Prog) (c : Cert) : Prepared (GOp → Bool) :=
+  let names := p.instrs.foldl (fun s i => Intern.classify s i.input) Intern.empty
+  let names := p.rows.foldl (fun s r => Intern.classify s r.expr) names
+  let rows := p.findRow
+  let outputs := init.findRow
+  let ins := p.instrs.toArray
+  let mat := paramIndex p.mats
+  let scale := paramIndex p.params
+  let forms := indexedGauge c
+  let point := c.lp.point.toArray
+  ⟨fun g => match g.param, g.ins, outputs g.out false with
+    | some q, [x], some ⟨_, _, .g j⟩ =>
+      (ins[j]?).any fun i => mat q i.mat && scale q i.scale &&
+        (rows x false).any (fun r => Intern.equalRows names [r] [{r with expr := i.input}]) &&
+        (size c g "pin").toOption == some 1 &&
+        (forms q).any fun f => Solver.eval f (point[·]?.getD 0) + fixedFactor c g == -1/2
+    | _, _, _ => false⟩
+
+/-- The gauge scan diagnoses the backward lift only. Output cotangents are
+    candidates until the update reader checks their premise. -/
+def limitOf (c : Cert) (r : Except Refusal Prog) : Limit × String :=
+  match r with
+  | .error e => ({ why := e, gradWhy := e }, e)
+  | .ok p =>
+    let init := p.atInit
+    if p.unshared && init.kinkFree then
+      let fwd := init.forwardMarks.read
+      let eligible := Stream.slice c p
+      let marks := (c.ops.map fun g => fwd g && eligible.read g.out).toArray
+      let independent := c.indep.toArray
+      let mask := (List.range c.ops.length).map fun i =>
+        marks[i]?.getD false && !(independent[i]?.getD false)
+      let grad := gradientReport c p init
+      let why := if p.plain then bwdRefusal else
+        let fixed := init.steady
+        init.liftRefusal fixed (init.scaleTable fixed)
+      let base := if mask.any id then "" else "no op's init forward row is read through the master theorem"
+      let openRow := !c.streams.isEmpty && c.ops.any (fun g => fwd g && !eligible.read g.out)
+      let forwardWhy := if openRow then
+          "no exact gauge across the stream carry" ++ (if base.isEmpty then "" else "; " ++ base)
+        else base
+      let operands := (c.ops.map (p.forwardTies init c).read).toArray
+      ({ mask, operands, why := forwardWhy, grad := grad.1, gradWhy := grad.2 }, why)
+    else
+      let why := outsideClass p
+      ({ why, gradWhy := why }, why)
 
 /-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
     hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/
