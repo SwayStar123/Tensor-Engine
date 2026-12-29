@@ -11,11 +11,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from functools import cached_property
 
 from .bound_types import Lowered
 from .checks import Fired
 from .core import available as core_available, le as core_le
-from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
+from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping
 from .errors import CaseSplitLimitError, DerivationError
 from . import lp
 
@@ -190,6 +191,22 @@ class DesiderataReport:
         upstream-most scale of each is set at its largest allowed value."""
         return self.uniqueness().gauge()
 
+    @cached_property
+    def _face_regimes(self):
+        """A sampled face can refute the read or make an otherwise witnessed reading uncertain."""
+        from .assumptions import nondegenerate_read
+        reads = {nondegenerate_read(r.tensor, r.op, r.input_index, r.what).name: r for r in self.reads if r.enforced}
+        found, uncertain = {}, set()
+        for rates, members in self._face_samples.values():
+            for name, read in reads.items():
+                m = members.get(name)
+                outcome = m.at({"t": Fraction(1)}) if m else "undetermined"
+                if outcome == "failed":
+                    found.setdefault(read, (rates, m.comparisons[0][1]))
+                elif outcome != "witnessed":
+                    uncertain.add(read)
+        return found, uncertain
+
     def regimes(self) -> dict[Read, dict[str, Fraction] | None | str]:
         """Classify reads as a vanishing-ray witness, nondegenerate (`None`), or `"unknown"`."""
         self._structure()
@@ -199,9 +216,17 @@ class DesiderataReport:
             attained = read.attained_scale(self)
             covered = attained is not None and core_le(ONE, attained) is True
             result[read] = ray if ray is not None else (None if covered else "unknown")
+        if self.face_readings is not None:
+            failures, uncertain = self._face_regimes
+            for read in uncertain:
+                if result[read] is None:
+                    result[read] = "unknown"
+            result.update({r: ray for r, (ray, _) in failures.items()})
         return result
 
     def _read(self, r: Read):
+        if self.face_readings is not None and r in self._face_regimes[0]:
+            return self._face_regimes[0][r][1]
         return r.scale(self)
 
     def degenerate(self) -> dict[Read, Mono]:
@@ -249,6 +274,8 @@ class DesiderataReport:
         ``"coupled"``: enforcement fell back without proving impossibility. ``"conflict"``: the necessary
         system is infeasible, subject to the reported qualifications. A witness shortage alone is open.
         An exempt own update is still diagnosed in lazy() and desiderata_at(), but only the total is enforced."""
+        from .solve import _settled
+        _settled(self, False)
         self._structure()
         found = {"nondegenerate": self.degenerate(),
                  "non_lazy": self.lazy(reported=True)}
@@ -428,14 +455,6 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
     return split([], range(len(choices)))
 
 
-def _vanishing_ray(scale) -> dict[str, Fraction] | None:
-    """A ray on which ``scale`` vanishes (an axis where one does), or None."""
-    if ONE.le(scale):
-        return None
-    axis = next((a for a in sorted(scale.axes) if scale.get(a) < 0), None)
-    return {axis: Fraction(1)} if axis is not None else witness(ONE, scale)
-
-
 def _held(entries, point) -> bool:
     """Whether an alternative of a projected desideratum (`SearchRows.alternatives`) holds exactly at ``point``."""
     return desideratum_level([row for _, row in entries], point) >= 0
@@ -443,7 +462,12 @@ def _held(entries, point) -> bool:
 
 def unwitnessed(read: Read, d, weights: dict[str, Fraction]) -> Fired:
     """Whether an enforced read has a witness but that witness vanishes along ``weights``."""
-    from .solve import _projected_le
+    from .solve import _projected_le, _project_reads
+    if d.ray_limits or d.face_readings is not None:
+        point, along = d._comparison_point(weights)
+        if point is not d:
+            read, = _project_reads((read,), weights)
+            d, weights = point, along
     return (read.enforced and (s := read.witnessed_scale(d)) is not None
             and _projected_le(ONE, s, weights) is False)
 
@@ -453,6 +477,8 @@ def violates(d, a, weights: dict[str, Fraction], seek_witness: bool = False) -> 
     from .solve import _projected_le
     if not core_available():
         return ()    # no order comparison: retain the order point and state the members
+    if d.ray_limits or d.face_readings is not None:
+        d, weights = d._comparison_point(weights)
     if a.desiderata:
         d._structure()
 

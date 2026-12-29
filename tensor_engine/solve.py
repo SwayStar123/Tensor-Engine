@@ -85,7 +85,7 @@ from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_pat
 from .primitives.route import (coherence_bands, coherence_crossovers, refresh_routed_support, selection_crossovers,
                                support_stated)
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
-                         _vanishing_ray, enforce as _enforce, violates as _violates)
+                         enforce as _enforce, violates as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
                           shifted, unlogged)
 from .claims import TRANSPOSE_REUSE_STEIN, rests as premises_table
@@ -788,6 +788,12 @@ class Derivation(DesiderataReport):
         change. ``weights``: compared along that ray (axis -> rate), not on every axis. ``reported``: those the
         non-lazy desideratum enforces (`unmet`, `desiderata.violates`): an exempt member's own
         update is diagnostic only. Its total change is still required."""
+        _settled(self, False)
+        if weights is not None:
+            point, rates = self._comparison_point(weights)
+            if point is not self:
+                return {t.name: bad[0] for t in point._learning()
+                        if (bad := point._lazy_change(t.name, rates, reported=reported))}
         self._structure()
         return {t.name: found[0] for t in self._learning() if (found := self._lazy_change(t.name, weights,
                                                                                           reported=reported))}
@@ -809,44 +815,80 @@ class Derivation(DesiderataReport):
             return    # a function of the inputs only: no parameter can change it
         yield from _shortages(self.forward[name].min(ONE), self._change_bounds(name, reported), weights, attained,
                               self)
+        if weights is None and self.face_readings is not None:
+            key = non_lazy_tensor(name).name
+            for _, members in self._face_samples.values():
+                if key in members:
+                    m = members[key]
+                    bounds = m.comparisons[:1] if reported and name in self.exempt else m.comparisons
+                    yield from _shortages(m.target, bounds, {"t": Fraction(1)}, attained)
 
     def desiderata_at(self, rates: Mapping[str, Fraction]) -> dict[str, str]:
         """Each enabled member on this ray: failed even at the upper bound, open, or witnessed
         under its premises. Unlike open_rays (a search diagnostic), this works at evaluated points too.
         Includes own-update diagnostics even when they are exempt from enforcement in unmet().
         Unverified comparisons are undetermined, never a positive or negative verdict."""
+        self._check_direction(rates)
+        self._structure()
+        face = self._face_members(rates)
+        return {m.premise.name: m.reading(rates, face) for family in self.assumptions.desiderata
+                for m in _members(self.graph, self, family)}
+
+    def _check_direction(self, rates):
         _settled(self, False)
         if (not rates or not any(rates.values()) or set(rates) - self._comparison_axes
                 or any(not isinstance(rate, (int, Fraction)) or rate < 0 for rate in rates.values())):
             raise ValueError("expected a nonzero nonnegative rational direction on the scaling axes")
         if refusal := self.ray_refusal(rates):
             raise DerivationError(str(refusal))
-        self._structure()
-        face = self._face_members(rates)
-        return {m.premise.name: m.reading(rates, face) for family in self.assumptions.desiderata
-                for m in _members(self.graph, self, family)}
 
     def _needs_face(self, rates):
         return self.face_readings is not None and self.face_readings.needs_reading(rates)
 
-    def _face_members(self, rates):
-        """None on the product, {} for a missing reading. Never use the product instead of a joint point."""
+    def _comparison_point(self, rates):
+        """One reading for all weighted queries. An unavailable face is not the product."""
+        self._check_direction(rates)
         if not self._needs_face(rates):
-            return None
+            return self, rates
 
         def replay():
             from .sde import Undetermined
             point = self._point_along(rates)
             if isinstance(point, Undetermined) or not point:
-                return {}
+                raise DerivationError(f"no evaluated joint reading on {ray_label(rates)}: {point}")
+            _, _, evaluate = _ray_evaluator(self, dict(rates))
             try:
-                _, _, evaluate = _ray_evaluator(self, dict(rates))
-                d, _, _ = evaluate(point)
-            except (DerivationError, KeyError):
-                return {}
-            return {m.premise.name: m for family in d.assumptions.desiderata for m in _members(d.graph, d, family)}
+                return evaluate(point)[0]
+            except KeyError as error:
+                raise DerivationError(f"incomplete certified point on {ray_label(rates)}: {error}") from error
 
-        return rule_memo.once(("face members", id(self), tuple(sorted(rates.items()))), self, replay)
+        point = rule_memo.once(("face point", id(self), tuple(sorted(rates.items()))), self, replay)
+        return point, {"t": Fraction(1)}
+
+    def _face_members(self, rates):
+        """A missing replay (empty) is distinct from a product reading (None)."""
+        if not self._needs_face(rates):
+            return None
+        try:
+            point, _ = self._comparison_point(rates)
+        except DerivationError:
+            return {}    # every member undetermined
+        return {m.premise.name: m for family in DESIDERATA for m in _members(point.graph, point, family)}
+
+    @cached_property
+    def _face_samples(self):
+        """Actual readings on the admitted face diagonals, atlas supports and returned samples.
+        Store only comparison scales, not a projected graph per ray. These are witnesses, not a
+        claim that the samples cover the entire domain."""
+        faces = self.face_readings
+        candidates = [face.axes for face in faces.atlases]
+        for component in faces.components:
+            candidates.extend(_admitted_faces(self.ray_limits, sorted(component)))
+            candidates.extend(itertools.combinations(sorted(component), 2))
+        directions = [dict.fromkeys(axes, Fraction(1)) for axes in candidates]
+        directions.extend(c.weights for c in self.certificates if c.point and c.weights)
+        unique = {ray_label(w): w for w in directions if self._needs_face(w) and not self.ray_refusal(w)}
+        return {label: (w, self._face_members(w)) for label, w in unique.items()}
 
     def _admitted_failure(self, target, value, *, reporting=False):
         """An actual shortfall in the rule domain. An excluded witness is not a failure, nor does
@@ -1844,18 +1886,41 @@ def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
     row could bind them, as `_state_uncancelled` reads a slack row), and through the LP every rule does."""
     if not d.met:
         return []
-    # Carry the upstream owners once in topological order; a chain of views shares its input's set.
+    # Compress views and share parent links. A chain of n trained maps stores n links,
+    # not every prefix's full parameter set. Materialize only the reported sites.
     reached = {op.output for op in Graph.upstream_ops(tuple(d.graph.tensors[n] for n in d.met))}
-    owners = {}
+    links, roots = {}, {}
     for op in d.graph.ops:
-        if op.output in reached:
-            inputs = [owners[t] for t in op.inputs if t in owners]
-            if op.param is not None and op.param.trainable:
-                inputs.append(frozenset({op.param.name}))
-            owners[op.output] = inputs[0] if len(inputs) == 1 else frozenset().union(*inputs)
+        if op.output not in reached:
+            continue
+        parents = tuple(dict.fromkeys(roots[t] for t in op.inputs if t in roots))
+        owner = op.param.name if op.param is not None and op.param.trainable else None
+        if owner is None and len(parents) == 1:
+            roots[op.output] = parents[0]
+        else:
+            roots[op.output] = op.output
+            links[op.output] = owner, parents
+
+    materialized = {}
     found = []
     for name, sources in d.met.items():
-        params = sorted(owners[d.graph.tensors[name]])
+        root = roots[d.graph.tensors[name]]
+        if root not in materialized:
+            owners, seen, pending = set(), set(), [root]
+            while pending:
+                node = pending.pop()
+                if node in seen:
+                    continue
+                seen.add(node)
+                if node in materialized:
+                    owners.update(materialized[node])
+                    continue
+                owner, parents = links[node]
+                if owner is not None:
+                    owners.add(owner)
+                pending.extend(parents)
+            materialized[root] = tuple(sorted(owners))
+        params = materialized[root]
         if params:
             found.append(NotDerived(
                 f"unresolved: {', '.join(params)}, upstream of {name}'s non-lazy row: copies of the change of "
@@ -2078,8 +2143,14 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
         rays.append(dict.fromkeys(axes, Fraction(1)))
     rays.extend(c.weights for c in d.certificates if c.point and c.weights)
     directions = {ray_label(w): w for w in rays}
-    faces = {label: d._face_members(w) for label, w in directions.items()
-             if d._needs_face(w) and not d.ray_refusal(w)}
+    faces = {}
+    if d.face_readings is not None:
+        for label, (rates, point) in d._face_samples.items():
+            directions[label] = rates
+            faces[label] = point
+        for label, rates in directions.items():
+            if label not in faces and d._needs_face(rates) and not d.ray_refusal(rates):
+                faces[label] = d._face_members(rates)
     for family in d.assumptions.desiderata:
         members, failed = [], []
         for member in _members(graph, d, family):
@@ -5668,6 +5739,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     """`derive` on ``full`` given its `unstepped_graph` ``stepped``."""
     from .provenance import scoped     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
+    if any("" in scale.axes for scale in (init or {}).values() if is_mono(scale) or is_envelope(scale)):
+        raise DerivationError("scaling axis names must be nonempty for verified comparisons")
     limits = _union(_growth_limits(full), _growth_limits(graph))
     if refused := _excluded_derivation(full, assumptions, limits):
         return refused
@@ -6811,6 +6884,8 @@ def excluded_axis(graph: Graph, limits: tuple[RayLimit, ...] | None = None) -> U
 
 
 def _excluded_derivation(graph, assumptions, limits=None) -> Derivation | None:
+    if "" in graph.scaling_axes:
+        raise DerivationError("scaling axis names must be nonempty for verified comparisons")
     limits = _growth_limits(graph) if limits is None else limits
     if refusal := excluded_axis(graph, limits):
         d = Derivation(graph, assumptions, {}, {}, {}, {}, {}, ray_limits=limits, outside_domain=refusal,
@@ -8301,7 +8376,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     if refused := _excluded_derivation(graph, assumptions):
         return _disclosed(refused)
     supplied = [value for p in scales.values() for value in (p.sigma, p.mu, p.grown) if value is not None]
-    if "" in graph.scaling_axes or any("" in v.axes for v in (*supplied, *(factors or {}).values())):
+    if any("" in v.axes for v in (*supplied, *(factors or {}).values())):
         raise DerivationError("scaling axis names must be nonempty for verified comparisons")
     limits = _growth_limits(graph)
     graph = graph.executed()                # a stream start read after its block is its final stream

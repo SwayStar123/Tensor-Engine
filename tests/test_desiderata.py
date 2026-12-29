@@ -639,6 +639,8 @@ def test_a_last_iterate_gives_no_member_verdict():
     assert diagnostic.unsettled
     with pytest.raises(solve.Unsettled):
         diagnostic.desiderata_at({"width": F(1)})
+    with pytest.raises(solve.Unsettled):
+        diagnostic.unmet()
 
 
 def test_only_admitted_rays_can_refute_a_member():
@@ -672,6 +674,8 @@ def test_only_admitted_rays_can_refute_a_member():
                 assert read.scale(point).at({"width": F(1), "z": F(1)}) == F(-1, 10**9)
             with pytest.raises(DerivationError, match="outside the rule domain"):
                 point.desiderata_at({"width": F(1), "experts": F(1)})
+            with pytest.raises(DerivationError, match="outside the rule domain"):
+                point.lazy({"width": F(1), "experts": F(1)})
             failed = {item.ray for item in point.decided if item.name == name and item.outcome is Decision.FAILED}
             assert all(label and "experts" not in label for label in failed)
             if extra == ONE:
@@ -709,8 +713,26 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     assert not any(o.name == name and o.ray == solve.ray_label(rates) for o in d.decided)
     assert any(p.name == name and solve.ray_label(rates) in p.line for p in d.stated)
     assert read not in d.degenerate()
+    assert not desiderata_module.violates(d, d.assumptions, rates)
+    assert not d.unmet()
     missing = replace(d, face_readings=solve.FaceReadings((frozenset(rates),), (), lambda _: None))
     assert missing.desiderata_at(rates)[name] == "undetermined"
+
+    # A separate read is unit on each axis, vanishing on the admitted face itself.
+    u = g.input("u", g.dim("inu"))
+    w = g.dim("z", width=1)
+    left = g.scale(g.linear(u, w, "Xa"), Mono.of(width=-1), "xa")
+    right = g.scale(g.linear(u, w, "Ya"), Mono.of(positions=-1), "ya")
+    z = g.act(g.add(left, right, "zsum"), "tanh", "sat")
+    g.loss(g.linear(z, g.dim("final"), "finalmap"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)), init=init)
+    joint, = [r for r in d.reads if r.op == "sat"]
+    member = solve.nondegenerate_read(joint.tensor, joint.op, joint.input_index, joint.what).name
+    assert d.desiderata_at(rates)[member] == "failed"
+    assert desiderata_module.violates(d, d.assumptions, rates) == ("nondegenerate",)
+    assert joint in d.unmet()["nondegenerate"] and read not in d.degenerate()
+    assert d.regimes()[joint] == rates and any("sat reads" in issue for issue in d.issues)
+    assert any(o.name == member and o.ray == solve.ray_label(rates) for o in d.decided)
 
 
 def test_an_excluded_only_shortage_does_not_name_an_open_ray():
@@ -748,6 +770,11 @@ def test_ray_labels_distinguish_axes_from_joint_supports():
             d.desiderata_at(invalid)
     with pytest.raises(DerivationError, match="nonempty"):
         evaluate(g, {"readout": ParamScales(ONE, Mono.from_dict({"": -1}))})
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in")), g.dim("hidden", **{"": 1}), "W")
+    g.loss(g.linear(g.act(x, "tanh", "read"), g.dim("o"), "out"))
+    with pytest.raises(DerivationError, match="nonempty"):
+        derive_for(g, ADAM)
 
 
 def test_each_meeting_keeps_its_upstream_parameters_in_a_single_walk(monkeypatch):

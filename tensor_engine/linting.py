@@ -252,7 +252,7 @@ def _vanishing(graph, derivation) -> list[Finding]:
             fix = (f"keep {read.tensor!r} Theta(1) where {read.op!r} reads it: a norm or a derived multiplier "
                    "(graph.scale) in front of it")
         found.append(Finding("vanishing", params, reason,
-                             f"the read is {read.scale(derivation)}, vanishing on the ray {ray_label(ray)}", fix))
+                             f"the read is {derivation._read(read)}, vanishing on the ray {ray_label(ray)}", fix))
     return found
 
 

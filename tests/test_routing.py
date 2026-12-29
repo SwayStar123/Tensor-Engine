@@ -60,7 +60,6 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.desiderata import _vanishing_ray
 from tensor_engine.exponents import ONE, Envelope, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
@@ -1959,7 +1958,8 @@ def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
     ratio = d.forward[ranking] - d.trained(ranking)
     assert ratio.get("width") < 0
     (read, ray), = _margin_reads(d).items()
-    assert read.diagnostic and not read.enforced and read.tensor == ranking and ray == _vanishing_ray(ratio)
+    assert read.diagnostic and not read.enforced and read.tensor == ranking
+    assert ray and not d.ray_refusal(ray) and ratio.at(ray) < 0 and read.scale(d) == ratio
     (found,) = [f for f in lint(d.source, ADAM, derivation=d)
                 if f.kind == "vanishing" and "selection margin" in f.reason]
     assert found.scaling == f"the read is {ratio}, vanishing on the ray {ray_label(ray)}"
