@@ -13,7 +13,7 @@ from . import core
 from .assumptions import Stated
 from .calculus import Optimizer
 from .errors import DerivationError, FrontendError
-from .exponents import Envelope, Mono, joint, moved
+from .exponents import Envelope, Mono, joint, moved, moved_literal
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import (Rule, qualified_stated, require_branch, require_factor_branch, rule_for, unit_rules,
                                unit_stated, unreached_stated)
@@ -98,7 +98,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
                                     f"its surface's `numeric` arguments")
             forward = Mono.from_dict(law)       # the forward's own, over the probes
             constants[key] = MappingProxyType({
-                "value": moved(factor, ratios, key, op.attrs[attribute]), "traced": op.attrs[attribute],
+                "value": moved_literal(factor, ratios, key, op.attrs[attribute]), "traced": op.attrs[attribute],
                 "scale": str(factor), "law": str(forward), "reason": reason})
             if core.sign_of_product([(Fraction(ratios[a]), e) for a, e in (forward + -factor).powers]) == 0:
                 continue            # the forward holds the derived value here (exactly)

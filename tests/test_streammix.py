@@ -223,6 +223,27 @@ def test_unrepresentable_schedule_refuses_before_checking_or_executing(eps):
         of(op).run(op, [torch.zeros(2, 2)], None, SimpleNamespace(numeric=lambda op, k: op.attrs[k]))
 
 
+@pytest.mark.parametrize("transfer", ["underflow", "live"])
+def test_a_depth_transfer_cannot_change_the_fixed_sum_law(transfer):
+    from types import SimpleNamespace
+    from tensor_engine.defn import alternating
+
+    tiny = transfer == "underflow"
+    g = conformance_graph(streams=4, eps=np.array(math.ulp(0.)) if tiny else 0.25)
+    op = g.tensors["B"].producer
+    if not tiny:
+        op.attrs["eps"] = np.float32(0.25)
+    assert not alternating.read(of(op), op).fixed
+    scale = of(op).numeric_scales(op, g)["eps"]
+    assert scale[0] == -L
+    model = SimpleNamespace(numeric_scales={("B", "eps"): scale}, shape=Shape({}, {"depth": 2}, {}))
+    if tiny:
+        with pytest.raises(DerivationError, match=r"B\.eps"):
+            GraphModel.numeric_constant(model, op, "eps")
+    else:
+        assert GraphModel.numeric_constant(model, op, "eps") == 0.125
+
+
 @pytest.mark.parametrize("kind", ["layer", "rms"])
 def test_a_standalone_floor_must_survive_conversion_to_the_kernel_argument(kind):
     from tensor_engine.onset import zero_at_init

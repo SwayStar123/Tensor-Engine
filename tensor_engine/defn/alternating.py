@@ -95,6 +95,8 @@ class Projection:
     iters: int
     fixed: bool
     uniform: bool
+    assumes = (BOUNDED_LOGITS,)
+    premise = STREAM_CONSENSUS
 
 
 def read(primitive, op, copies=frozenset()):
@@ -221,22 +223,12 @@ def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
     return root * root if root > 0 and tau + e / x <= root else None
 
 
-@dataclass(frozen=True)
-class EntryFloor:
-    """The executed schedule supplying the uniform gap, under its bounded-logit premises."""
-    iters: int
-    eps: float
-    assumes = (BOUNDED_LOGITS,)
-    premise = STREAM_CONSENSUS
-
-
 def mixing_bound(projection, source, composition_depth):
     from ..primitives.base import MixingBound
     rows = projection.rows
     if source != rows.name:
         return None
     iters, eps = projection.iters, projection.eps
-    gap = EntryFloor(iters, eps)
     scale = None if projection.fixed else eps_scale(composition_depth)
     fixed_size = not rows.size.powers
     reading = ("the matrix size is constant, so its dimension factors are O(1) and "
@@ -251,10 +243,10 @@ def mixing_bound(projection, source, composition_depth):
     if scale is None:
         stated = Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
                         "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)")
-        return MixingBound((stated,), None, retention=retention, gap=gap)
+        return MixingBound((stated,), None, retention=retention, gap=projection)
     stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
     defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-    return MixingBound((stated, _leakage(rows, iters, eps, scale)), defect, retention=retention, gap=gap)
+    return MixingBound((stated, _leakage(rows, iters, eps, scale)), defect, retention=retention, gap=projection)
 
 
 def _leakage(rows, iters, eps, scale) -> Stated:

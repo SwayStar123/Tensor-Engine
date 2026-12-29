@@ -17,7 +17,7 @@ from ..index_maps import ask
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
-from .alternating import EntryFloor
+from .alternating import Projection
 from .memo import dependent, fact, scope, term_for
 from .reads import valued
 
@@ -79,7 +79,7 @@ class Summable:
 @dataclass(frozen=True)
 class Product:
     """Live reading. Only the source tokens and evidence survive a graph copy, not scales or tensors."""
-    evidence: EntryFloor | Summable
+    evidence: Projection | Summable
     stated: tuple[Stated, ...]
     defect: Mono | None
     doubly_stochastic: bool
@@ -148,7 +148,7 @@ class BoundPort:
     source: object = field(repr=False, compare=False)
     state: object = field(repr=False, compare=False)
     axis: Dim
-    evidence: EntryFloor | Summable = field(compare=False)
+    evidence: Projection | Summable = field(compare=False)
 
 
 def _binding(op):

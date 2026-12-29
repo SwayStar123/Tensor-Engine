@@ -21,6 +21,7 @@ from tensor_engine.coverage import _cell
 from tensor_engine.decay_reading import DecayReading, DecayRun
 from tensor_engine.effective_positions import declared
 from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.exponents import moved_literal
 from tensor_engine.frontend import canonical_graph, stream_inputs, stream_positions
 from tensor_engine.fx_rewrites import narrows_as_slices, stacks_as_cat, summed_stacks_promote_nothing
 from tensor_engine.key_share import _quadrature, enclosure, key_share
@@ -49,6 +50,9 @@ def _interval(low: int, high: int, compare=None, run: bool = True):
 
 
 SCALARS = {
+    "tensor_engine.exponents:moved_literal": guards(
+        lambda ratio, value: moved_literal(Mono.of(depth=-1), {"depth": ratio}, "v", value),
+        (2., .25), [(2., math.ulp(0.)), (.5, LARGEST)], DerivationError),
     "tensor_engine._scalar:integer_count": guards(functools.partial(integer_count, minimum=1), (3,),
                                                   {(True,): TypeError, (0,): ValueError}),
     "tensor_engine._scalar:full_rank_rms_width": guards(full_rank_rms_width, (2, 3), [(0, 3)]),
