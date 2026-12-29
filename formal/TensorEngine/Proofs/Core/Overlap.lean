@@ -618,10 +618,18 @@ theorem valueMap_sound {a : Analysis} {v : String} {m : MapAt}
   rename_i hn
   exact .inr ⟨hw', hv, by simpa using hn, hd⟩
 
+/-- The value tensor the peak check uses is declared with the value role. -/
+theorem valueInput_sound {d : Data} {ins : List String} {v : String} (h : d.valueInput ins = some v) :
+    (some Role.values, v) ∈ d.roles.zip ins := by
+  obtain ⟨⟨r, t⟩, hf, rfl⟩ := Option.map_eq_some_iff.mp h
+  have hr : r = some Role.values := by simpa using List.find?_some hf
+  subst r
+  exact List.mem_of_find?_eq_some hf
+
 /-- The lower side's evidence, including the scale check it actually requests. -/
 theorem bothSides_sound {a : Analysis} {w : String} {l : Option Lead} (ha : a = analyse (ops.map (·.node)) cs)
     (h : bothSides a ops cs (carried a ops cs) o w = some l) :
-    ∃ (v : String) (m : MapAt) (p h0 : String), o.node.ins[1]? = some v ∧ valueMap ops cs (carried a ops cs) o v = some m ∧
+    ∃ (v : String) (m : MapAt) (p h0 : String), o.data.valueInput o.node.ins = some v ∧ valueMap ops cs (carried a ops cs) o v = some m ∧
       m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
       Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
       Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧

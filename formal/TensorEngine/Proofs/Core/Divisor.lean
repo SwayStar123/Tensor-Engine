@@ -245,7 +245,7 @@ end Congr
 def ValueAtPeak (c : Cert) (j : ℕ) (g : GOp) (terms : List (Row × Row))
     (x : ℕ → ℚ) (kn : ℕ → Bool) (q : ℚ) : Prop :=
   c.coreAverage j = some true ∧ g.split = false ∧ (g.node c).zero = false ∧
-  ∃ v, g.ins[1]? = some v ∧ ∃ p ∈ terms, ∃ e ∈ p.1.form ++ p.2.form,
+  ∃ v, g.overlap.valueInput g.ins = some v ∧ ∃ p ∈ terms, ∃ e ∈ p.1.form ++ p.2.form,
     c.vars[e.1]? = some ("F", v) ∧ kn e.1 = true ∧ x e.1 = q
 
 mutual
@@ -366,7 +366,7 @@ def TermsSpec (c : Cert) (ss : Scales) (ups : Uppers) (terms : List (Row × Row)
 
 private theorem termsValue_max {j : ℕ} {g : GOp} {b : Bool} (h : termsValue c rs ss ups j g b = .ok q) :
     ∃ terms, forwardTerms c rs j g b = .ok terms ∧ TermsSpec c ss ups terms q := by
-  simp only [termsValue, bind, Except.bind] at h
+  simp only [termsValue, termsPeak, bind, Except.bind] at h
   split at h
   · cases h
   rename_i terms ht
@@ -445,8 +445,14 @@ theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
     simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', and_assoc, List.any_eq_true] at hcond hval hread
     obtain ⟨p, hp, e, he, hi⟩ := hval
     have hq' : termsValue c rs ss ups j g true = .ok q' := by
-      cases hu : termsValue c rs ss ups j g true <;> simp [hu, Except.toOption] at hq
-      simp [hq]
+      cases he : forwardTerms c rs j g true with
+      | error => simp [he, Except.toOption] at ht
+      | ok ts =>
+        simp only [he, Except.toOption, Option.some.injEq] at ht
+        subst ts
+        simp only [termsValue, he, bind, Except.bind]
+        cases hu : termsPeak c ss ups g terms <;> simp [hu, Except.toOption] at hq
+        simp [hq]
     refine ⟨hq', fun ts hs => .inr ⟨rfl, hcond.1, hcond.2.1, hcond.2.2, v, hv, ?_⟩⟩
     rw [hs] at ht
     cases ht
