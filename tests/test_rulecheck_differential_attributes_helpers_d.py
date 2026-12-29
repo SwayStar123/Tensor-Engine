@@ -58,7 +58,7 @@ def test_binding_sees_the_executed_chart_and_its_upstream_proof(monkeypatch):
         return replace(definition, out=owner.attrs.get("alternative", definition.out))
 
     with monkeypatch.context() as fault:
-        fault.setattr(primitive, "defn", redirect)
+        fault.setitem(vars(primitive), "defn", redirect)
         # Query and answer agree on the wrong polynomial; the ordinary binding audit must still reject it.
         redirected, result = s._call(*args)
         assert result == expected and not s._mismatches({redirected: result})
@@ -69,13 +69,13 @@ def test_binding_sees_the_executed_chart_and_its_upstream_proof(monkeypatch):
     floor = producer.entry_floor
 
     def bad_floor(owner, floors):
-        if owner.attrs.get("wrong_positive"):
+        if owner.attrs.get("embedding"):
             return base.POSITIVE
         return floor(owner, floors)
 
-    monkeypatch.setattr(producer, "entry_floor", bad_floor)
-    with pytest.raises(AssertionError, match="wrong_positive"):
+    monkeypatch.setitem(vars(producer), "entry_floor", bad_floor)
+    with pytest.raises(AssertionError, match="embedding"):
         s._build_attribute_encoding_witnesses()
-    monkeypatch.setitem(source.producer.attrs, "wrong_positive", True)
+    monkeypatch.setitem(source.producer.attrs, "embedding", True)
     with pytest.raises(DerivationError, match="cancellation law"):
         observe()

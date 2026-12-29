@@ -63,6 +63,7 @@ from tensor_engine.claims import core as claims_core
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo,
                            rulecheck_fields, rules, solve)
 from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.steps import STEPS as STEP_LEAVES
 from tensor_engine.defn import memo as term_memo, pointwise
 from tensor_engine.defn.term import BATCH, POSITION, FeaturePlacementError
 from tensor_engine.exponents import Affine, Envelope, Var, exact_key, sweeping
@@ -1456,9 +1457,30 @@ def _frontier_depth_read_unit(queries: dict) -> None:
                                      assumptions=assumptions, channel=channel))
 
 
+def _term_frontier_unit(queries):
+    """Both step slopes and a non-flat derivative chart, with a live and an absent change."""
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    cube = g.define(t.Defn(t.co("pow", x, t.Const((), 3))), [h], "cube")
+    for value in (g.step(h, "positive"), g.step(h, "round"), cube):
+        op = value.producer
+        for fn, dx in (("forward", None), ("delta", None), ("delta", Mono()), ("backward", None)):
+            q, answer = _call({fn: getattr(rules, fn)}, fn, op, [d.size], [dx], Mono(), None, None, None,
+                              Assumptions(), "shared")
+            assert answer != ERROR
+            queries[q] = answer
+
+
 def _frontier_grouped_routed_unit(queries: dict) -> None:
     graph = grouped_routed_graph()
     op = next(op for op in graph.ops if op.kind == "grouped")
+    # A common input's coherent cotangent sums over the active members only.
+    op.attrs["coherent_members"] = True
+    queries.update(_direct_query(graph, "grouped", "backward", [Mono()], p=rules.ParamScales(Mono(), None)))
+    op.attrs["coherent_members"] = False
     op.attrs["support_over"] = graph.dim("wrong", experts=1)
     q, expected = _call({"backward": rules.backward}, "backward", op,
                         [Mono.of(width=Fraction(-2, 7))], (), Mono.of(batch=Fraction(-1, 7)),
@@ -1548,6 +1570,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
     "frontier_grouped_routed": (("frontier_grouped_routed",), _frontier_grouped_routed_unit),
     "routed_linear": ((), _routed_linear_unit),
     "exact_rank": ((), _exact_rank_unit),
+    "term_frontier": ((), _term_frontier_unit),
     "frontier_shortconv_growing": (("frontier_shortconv_growing",), _frontier_shortconv_growing_unit),
     "frontier_variants": (("frontier_delta_rule", "frontier_hyper_residual", "frontier_mix_fixed_sums"),
                           lambda queries: queries.update(_frontier_variant_queries())),
@@ -2959,6 +2982,20 @@ def _fixed_sources(rs):
                      if isinstance(n, rulelang.FixedSums))
 
 
+def _check_peer_axes(op, d):
+    """The retained features summed by a peer pullback must be the leading feature axes that input lacks."""
+    axes = pointwise.broadcasts(d)
+    if not axes:
+        return
+    rank = max(len(x.physical_layout or ()) for x in op.inputs)
+    assert len(d.out.labels) == rank, "peer broadcast rank"
+    features = {i for i, lab in enumerate(d.out.labels) if lab.sort not in (BATCH, POSITION)}
+    for i, x in enumerate(op.inputs):
+        if x.physical_layout is not None:
+            absent = set(range(rank - len(x.physical_layout)))
+            assert axes.get(i, set()) & features == absent & features, "peer broadcast axes"
+
+
 def _bind_inputs(fn, op):
     """The only pre-evaluation reads. Each returns a checked declaration or supplies a named projection."""
     primitive = primitives.of(op)
@@ -2970,7 +3007,9 @@ def _bind_inputs(fn, op):
     if ((fn == "backward" and len(op.inputs) > 1)
             or (fn == "forward" and rs.forward_homogeneity is not None)):
         # peer_copies or the obligation of no regime reads (tests/plants/engine.py::_homogeneity).
-        term_memo.term_for(primitive, op)
+        d = term_memo.term_for(primitive, op)
+        if fn == "backward" and d is not None:
+            _check_peer_axes(op, d)
     for i, attr in _fixed_sources(rs):
         producer = op.inputs[i].producer
         if op.attrs.get(attr) is not None and producer is not None:
@@ -2981,30 +3020,37 @@ def _bind_inputs(fn, op):
 def _chart_inputs(op, reads, active_reads):
     """The chart expression itself needs a differing-answer witness. Upstream, bind the term and its verified
     slot evidence only. Keep the actual sign, write and eligibility readers under observation."""
-    from tensor_engine.defn import slots
+    from tensor_engine.defn import scalar, slots, writes
     from tensor_engine.primitives.base import _upstream, centred_write, entry_ceiling, entry_floor
+
+    def wire(encode):
+        # Only the verified core's input encoding, not the surrounding guard (even a read of the same key).
+        def emit(*args, **kwargs):
+            saved, active_reads[0] = active_reads[0], None
+            try:
+                return encode(*args, **kwargs)
+            finally:
+                active_reads[0] = saved
+        return emit
 
     seen = term_memo.table("rulecheck chart inputs")
     parents = term_memo.table("rulecheck chart parents")
     for x in op.inputs:
         if x in seen:
             continue
-        evidence, actual = {}, {}
-        try:
-            active_reads[0] = evidence
-            for parent in _upstream(x, parents):
-                slots.facts(primitives.of(parent), parent)
-                parents[parent] = True
-                # A draw and the scalar wire both consult the parameter's value map.
-                _ = parent.value_mapped
-            active_reads[0] = actual
-            entry_floor(x)
-            entry_ceiling(x)
-            centred_write(x)
-        finally:
-            active_reads[0] = None
-        for owner, attrs in actual.items():
-            reads.setdefault(owner, set()).update(attrs - evidence.get(owner, set()))
+        for parent in _upstream(x, parents):
+            slots.facts(primitives.of(parent), parent)
+            parents[parent] = True
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(scalar, "_encode", wire(scalar._encode))
+            patch.setattr(writes, "draw", wire(writes.draw))
+            active_reads[0] = reads
+            try:
+                entry_floor(x)
+                entry_ceiling(x)
+                centred_write(x)
+            finally:
+                active_reads[0] = None
         seen[x] = True
 
 
@@ -3441,11 +3487,14 @@ def _bound_instruction(op):
     if primitive.rule_set.source is None or rf._chart_fields(primitive.rule_set):
         yield
         return
-    # Detached input fields: mutating graph-owned Attributes would invalidate the binding.
-    with pytest.MonkeyPatch.context() as patch, term_memo.scope():
-        patch.setitem(vars(op), "attrs", dict(op.attrs))
-        bound = primitive._rules(op)
-        assert bound is primitive.rule_set
+    # Isolate only the certified instruction and its original definition. Each changed argument is evaluated
+    # without a memo, so no dependent facts can leak from its peer. Real bindings above are never patched.
+    rule, definition = primitive._rules, primitive.defn
+    bound, d = rule(op), term_memo.term_for(primitive, op)
+    assert bound is primitive.rule_set
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(vars(primitive), "_rules", lambda current: bound if current is op else rule(current))
+        patch.setitem(vars(primitive), "defn", lambda current: d if current is op else definition(current))
         yield
 
 
@@ -3458,16 +3507,27 @@ def _encoding_witness(key, args, owner, values, fields, charts):
     """A witness that ``key``'s attribute changes the answer of the call ``args`` (``owner``'s attribute set to each of
     a pair of values), or None where this context has none."""
     _, attr = key
+    op = args[2]
+    chart = rf._chart_fields(primitives.of(op).rule_set)
+    if chart and owner is op:
+        donors = [donor.attrs[attr] for donor in charts().ops if attr in donor.attrs
+                  and rf._chart_fields(primitives.of(donor).rule_set) == chart
+                  and tuple(x.dims for x in donor.inputs) == tuple(x.dims for x in op.inputs)]
+        for pair in itertools.combinations(donors, 2):
+            witness = _probe_attribute(key, args, owner, values, fields, pair, chart)
+            if witness and witness[-1][0] != witness[-1][1]:
+                return witness
+    return _probe_attribute(key, args, owner, values, fields)
+
+
+def _probe_attribute(key, args, owner, values, fields, pair=None, chart=()):
+    _, attr = key
     op, a = args[2], args[9]
     graph = Graph()
     saved = owner.attrs.copy()
-    chart = rf._chart_fields(primitives.of(op).rule_set)
     try:
-        if chart and owner is op:
-            pair = tuple(donor.attrs[attr] for donor in charts().ops
-                         if primitives.of(donor).rule_set is primitives.of(op).rule_set and attr in donor.attrs)
-            if len(pair) != 2:
-                return None
+        if pair is not None:
+            pass
         elif attr == "support_over":
             if owner.param is None or not owner.param.out_dims:
                 return None
@@ -3478,6 +3538,8 @@ def _encoding_witness(key, args, owner, values, fields, charts):
         elif attr == "copy_axis" or owner is not op and isinstance(owner.attrs.get(attr), Dim):
             # a dim read by name too (`FixedSums`, `Deviation`; an input's producer's): the owner's own, another
             pair = (owner.attrs[attr], graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
+        elif attr == "fn" and saved.get(attr) in STEP_LEAVES:
+            pair = tuple(next(fn for fn, leaf in STEP_LEAVES.items() if leaf.slope == slope) for slope in (0, 1))
         elif attr == "slots":               # the op's own names, the last two swapped
             slots = tuple(owner.attrs["slots"])
             pair = (slots, slots[:-2] + slots[:-3:-1])
@@ -4388,6 +4450,8 @@ def test_term_broadcast_pullbacks_reach_lean(monkeypatch):
         shape = tuple(dim.base_size for dim in axes)
         for i, inputs in enumerate(((lhs, rhs), (rhs, lhs))):
             op = g._op("add", inputs, lhs.dims, f"sum{len(axes)}_{i}").producer
+            if len(axes) == 1:
+                shorter = primitives.of(op).defn(op)
             xs = {lhs: torch.ones(*shape, 7, 2, 5, requires_grad=True), rhs: torch.ones(2, 5, requires_grad=True)}
             y = primitives.of(op).run(op, [xs[t] for t in inputs], None, None)
             # The rule is per position: the full adjoint also sums the seven positions.
@@ -4412,6 +4476,15 @@ def test_term_broadcast_pullbacks_reach_lean(monkeypatch):
                              (), grad, None, None, None, Assumptions(), "shared")
         assert wrong != ERROR and _mismatches({query: wrong})
 
+    # Same hand declaration, wrong term. Both broadcast readers would agree without the layout check.
+    args = next(_attribute_rule_args({"backward": rules.backward}, op))
+    _use_attribute_call(monkeypatch, args)
+    with monkeypatch.context() as patch:
+        patch.setitem(op.attrs, "redirect", shorter)
+        patch.setitem(vars(primitives.of(op)), "defn", lambda owner: owner.attrs["redirect"])
+        with pytest.raises(AssertionError, match="peer broadcast rank"):
+            _build_attribute_encoding_witnesses()
+
     # A new lookup in the pullback itself must not disappear behind the binding boundary.
     real = pointwise.copies
 
@@ -4419,8 +4492,6 @@ def test_term_broadcast_pullbacks_reach_lean(monkeypatch):
         return real(owner, axes) + owner.attrs.get("extra_copies", Mono())
 
     monkeypatch.setattr(pointwise, "copies", misread)
-    args = next(_attribute_rule_args({"backward": rules.backward}, op))
-    _use_attribute_call(monkeypatch, args)
     key = (op.kind, "extra_copies")
     witnesses = _build_attribute_encoding_witnesses(only=key)
     assert key in witnesses
