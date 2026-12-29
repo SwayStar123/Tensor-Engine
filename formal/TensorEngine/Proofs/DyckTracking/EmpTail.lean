@@ -60,10 +60,10 @@ theorem checks_ae (h : FreeReusable U K) (hk : k ≤ K) (i : Region U K R)
     exact ⟨⟨hr, hr'⟩, ⟨⟨ht.live, fun h0 => hb'.discard (hd h0)⟩, hb⟩,
       ⟨fun _ => hctrl.guard hA hH hη hw, hg⟩⟩
 
-/-- On all seeds passing the prefix diagnostics, a polynomial-growth Borel
-test of the actual rows concentrates about the fully frozen recursion at the
-class floor, to every tail order. This does not estimate the probability of
-diagnostic failure or the drift of the frozen law from the population law. -/
+/-- The joint probability of passing the prefix checks and exceeding the
+class-floor tolerance against the frozen recursion decays to every order.
+This is not a conditional bound. It gives neither a general bound on check
+failure nor a comparison of the frozen and population laws. -/
 theorem frozen_tracking (h : FreeReusable U K) (hk : k ≤ K) {f : Row k → ℝ}
     (hm : Measurable f) (hp : PolyBounded f) (hr : Reads U a f)
     (hl : 0 < l) (hB : 0 < B) (s : ℕ) :

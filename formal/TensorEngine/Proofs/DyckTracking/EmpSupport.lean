@@ -24,30 +24,10 @@ lemma Basis.conditional_null (hb : Basis x) (hlev : ∀ j, restrictP x j j ≤ 1
     (hs : 0 < sigma x) (hr : Reads U outC f) (j : Fin (width x.i outC))
     (hz : nullProbe f (focus x j) = 0) :
     ∀ᵐ z ∂stdPi (Width x.i.val), f (rows (push x z) (Fin.castLE (le_outerWidth _ outC) j)) = 0 := by
-  have he := (innovation_law (restrictP_symm x) hb.idem hlev).2 j
   have hl : 0 < sd x j := mul_pos hs (sqrt_pos.mpr (by linarith [hlev j]))
-  have hz' := gaussianReal_absolutelyContinuous' 0 one_ne_zero
-    (((ENNReal.toReal_eq_zero_iff _).mp hz).resolve_right (measure_ne_top _ _))
-  have h0 : ∀ᵐ y ∂γ, f (argument x j y) = 0 :=
-    ae_iff.mpr (gaussian_affine_preimage_null hl.ne' hz')
-  rw [← he] at h0
-  have h1 := ae_of_ae_map (measurable_coord j).aemeasurable h0
-  have h2 := ae_of_ae_map (measurable_innovation _).aemeasurable h1
-  rw [← stdPi_map_castLE _ _ (le_outerWidth x.i.val.val outC)] at h2
-  filter_upwards [ae_of_ae_map (measurable_pi_iff.mpr fun _ => measurable_pi_apply _).aemeasurable h2] with z h
-  refine Eq.trans ?_ h
-  change _ = f (argument x j ((projStd (restrictP x) *ᵥ trim (le_outerWidth _ _) z) j))
-  erw [hb.active z j]
-  unfold argument focus sd
-  rw [(center_reads x).mask, projStd_row_scale ((hlev j).trans_lt (by norm_num)), mul_assoc]
-  apply hr
-  intro l
-  cases l using Fin.lastCases with
-  | last => simp [append]
-  | cast r =>
-    intro hrc
-    change U.skeleton.outputClass r = outC at hrc
-    simp [append, VarDim.Program.mask, hrc]
+  have hn := standardized_null (le_outerWidth x.i.val.val outC) (restrictP_symm x) hb.idem hlev j
+    (a := center x (focus x j)) hl hz
+  exact hn.mono fun z he => (hb.on_fiber hlev hr z j).trans he
 
 variable (h : FreeReusable U K) (hk : k < K)
 include h hk
@@ -148,7 +128,6 @@ lemma Support.succ (hs : Support i k) : Support i (k+1) := by
     obtain ⟨hσ, hc⟩ := hb.discard (hd hzero.symm)
     refine ae_of_all _ fun z => ?_
     have hrow := hb.active z ⟨j,hj⟩
-    dsimp only at hrow
     rw [hc, hσ, zero_mul, add_zero] at hrow
     exact (congrArg f hrow).trans (he hp j hj)
   · have hprob : nullProbe f =ᵐ[lawAt U i.val k] 0 := by
@@ -164,9 +143,9 @@ lemma Support.succ (hs : Support i k) : Support i (k+1) := by
       (((nullProbe_reads hr).mask _).trans (he hp j hj))
 
 omit hk in
-/-- On prefixes with nonsingular sampled retained blocks and nondegenerate
-live marginals, every single-class population null relation holds at all
-sampled rows of that class, almost surely. -/
+/-- On prefixes with nonsingular sampled retained blocks and, at each live
+step, positive fitted scale and all leverages ≤ 1/2, each single-class
+population null relation holds at every sampled row of that class almost surely. -/
 theorem ranked_support (i : Region U K R) (hK : k ≤ K) : Support i k := by
   induction k with
   | zero =>

@@ -139,7 +139,6 @@ private lemma first_row (x : Sample V 7 1 1) (j : Fin (width x.i true)) :
     rows x (Fin.castLE (le_outerWidth _ true) j) 0 =
       x.e (Fin.castLE (le_outerWidth _ true) j) 0 := by
   have he := (first_basis x.prev).active (lastCol x.e) j
-  dsimp only at he
   erw [restore_row x, first_center, zeroSigma, no_projection _ (by decide : 0 < 2), sub_zero, one_mulVec,
     one_mul, zero_add (M := ℝ)] at he
   exact congrFun he 0
@@ -148,7 +147,6 @@ lemma next_row (x : Sample V 7 1 2) (j : Fin (width x.i true)) :
     rows x (Fin.castLE (le_outerWidth _ true) j) 1 =
       x.e (Fin.castLE (le_outerWidth _ true) j) 0 := by
   have he := (next_basis x.prev).active (lastCol x.e) j
-  dsimp only at he
   erw [restore_row x, (second_center _).1, (second_center _).2, zero_mul, add_zero] at he
   exact (congrFun he 1).trans (first_row x.prev j)
 

@@ -22,11 +22,8 @@ def frozen : ∀ {k}, Sample U K R k → (Row k → ℝ) → ℝ
   | _+1, x, f => frozen x.prev (kernel (center x.prev) (sigma x.prev) f)
 
 /-- A parameter realizes the backward kernels on the given sample. -/
-def Matches (G : ∀ j, Row j → Jet p) (z : Param p) : ∀ {k}, Sample U K R k → Prop
-  | 0, _ => True
-  | j+1, x =>
-    kernel (center x.prev) (sigma x.prev) (fun u => G (j+1) u (base p) z) = (fun u => G j u (base p) z) ∧
-      Matches G z x.prev
+abbrev Matches (G : ∀ j, Row j → Jet p) (z : Param p) {k : ℕ} (x : Sample U K R k) :=
+  KernelFits (fun _ y => kernel (center y) (sigma y)) (fun j u => G j u (base p) z) x
 
 /-- Only steps of the observed output class need to pass the diagnostics. -/
 def Safe (a : C) (s q : ℕ) (A Mo η : ℝ) : ∀ {k}, Sample U K R k → Prop
@@ -55,42 +52,30 @@ lemma Matches.value {z : Param p} (hm : Matches G z x) :
   | zero => rfl
   | succ k ih =>
     obtain ⟨he, ht⟩ := hm
+    dsimp only at he
     rw [frozen, he]
     exact ih ht
-
-private lemma inactive {y : Sample U K R (k+1)} {f : Row (k+1) → ℝ}
-    (hr : Reads U a f) (hn : U.skeleton.outputClass k ≠ a) :
-    emp y a f = emp y.prev a (kernel (center y.prev) (sigma y.prev) f) := by
-  rw [kernel_inactive hr hn]
-  exact winAvg_congr _ fun j _ => by
-    rw [rows_prev]
-    apply hr
-    intro l
-    cases l using Fin.lastCases with
-    | last => exact fun hl => absurd hl hn
-    | cast => simp [append]
 
 theorem telescope (hg : Chain U a k A q G) (hη : 0 < η) (hs : Safe a s q A Mo η x)
     (hquiet : Quiet a G η x) {z : Param p} (hz : inside z) (hm : Matches G z x) :
     |emp x a (fun u => G k u (base p) z) - frozen x (fun u => G k u (base p) z)| ≤
       k * (2 * (η * floorScale x.i a)) := by
   rw [hm.value]
-  induction k with
-  | zero => simp [emp_zero]
-  | succ k ih =>
-    obtain ⟨hstep, hprev⟩ := hs
-    obtain ⟨hgood, hq⟩ := hquiet
-    obtain ⟨he, ht⟩ := hm
-    have hh := ih hg.prev hprev hq ht
-    rw [Nat.cast_succ, add_mul, one_mul, add_comm ((k:ℝ)*_)]
-    refine (abs_sub_le _ (emp x.prev a fun u => G k u (base p) z) _).trans (add_le_add ?_ hh)
-    rw [← he]
-    by_cases hac : U.skeleton.outputClass k = a
-    · subst a
-      exact (hstep rfl).local_error (hg.regular k (Nat.lt_succ_self _))
-        (hg.reads k (Nat.lt_succ_self _)) (hgood rfl) z hz
-    · rw [inactive (y := x) (hg.reads k (Nat.lt_succ_self _) z hz) hac, sub_self, abs_zero]
-      exact mul_nonneg (by norm_num) (mul_nonneg hη.le (floor_pos _ _).le)
+  have ht := kernel_telescope (U := U) (K := K) (R := R) (k := k) a (fun _ y => kernel (center y) (sigma y))
+    (fun j u => G j u (base p) z) (fun i _ => 2 * (η * floorScale i a))
+    (fun j y => Chain U a j A q G ∧ Safe a s q A Mo η y ∧ Quiet a G η y)
+  suffices hh : |emp x a (fun u => G k u (base p) z) - G 0 0 (base p) z| ≤
+      ∑ _j ∈ range k, 2 * (η * floorScale x.i a) by simpa using hh
+  refine ht ?_ x hm ⟨hg, hs, hquiet⟩
+  rintro j y ⟨hc, ⟨hstep, hprev⟩, hgood, hq⟩
+  refine ⟨⟨hc.prev, hprev, hq⟩, ?_⟩
+  by_cases hac : U.skeleton.outputClass j = a
+  · subst a
+    exact (hstep rfl).local_error (hc.regular j (Nat.lt_succ_self _))
+      (hc.reads j (Nat.lt_succ_self _)) (hgood rfl) z hz
+  · rw [emp_inactive (y := y) (hc.reads j (Nat.lt_succ_self _) z hz) hac (center y.prev) (sigma y.prev),
+      sub_self, abs_zero]
+    exact mul_nonneg (by norm_num) (mul_nonneg hη.le (floor_pos _ _).le)
 
 theorem stopped_chain (h : FreeReusable U K) (hk : k ≤ K) (hg : Chain U a k A q G)
     (hη : 0 < η) (s : ℕ) (Mo : ℝ) :

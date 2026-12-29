@@ -151,7 +151,8 @@ lemma Realizes.matches {G : ∀ j, Row j → Jet p} {z : Param p} {x : Sample U 
   | zero => trivial
   | succ k ih =>
     obtain ⟨he, hs, hp⟩ := hm
-    exact ⟨he ▸ hs ▸ hb k (Nat.lt_succ_self _), ih hp (fun j hj => hb j (hj.trans (Nat.lt_succ_self _)))⟩
+    refine ⟨?_, ih hp (fun j hj => hb j (hj.trans (Nat.lt_succ_self _)))⟩
+    simpa only [he, hs] using hb k (Nat.lt_succ_self _)
 
 /-- The probability estimate now has no backward-chain or matching-test
 premise. It is simultaneous in all parameters encoding the sampled kernels. -/
