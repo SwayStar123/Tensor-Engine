@@ -319,12 +319,16 @@ class Train:
         listed = self.logs / "cost-files.json"
         if not listed.exists():
             return
-        train = dict(self.state["train"])
+        order = {b: i for i, (b, _) in enumerate(self.state["train"])}
+        inputs = []
         for i, (master, entries) in enumerate(json.loads(listed.read_text(encoding="utf-8"))):
-            if kept := {b: entry for b, entry in entries.items() if b in train}:
+            if kept := {b: entry for b, entry in entries.items() if b in order}:
                 files = self.logs / f"cost-cohort-{i}.json"
                 files.write_text(json.dumps(kept), encoding="utf-8")
-                yield str(files), master
+                inputs.append((min(order[b] for b in kept), str(files), master))
+        # Adjust floors each row as it goes: order cohorts by first survivor, not dispatch weight.
+        for _, files, master in sorted(inputs):
+            yield files, master
 
     def budget_tool(self, *args: str) -> str:
         """`python -m tests.suite_budget ARGS` in master's copy (the runner's): its output."""
@@ -391,11 +395,12 @@ class Train:
         slots = self.state["workers"]
         if cohorts is None:
             cohorts = [(max(1, slots // len(runs)), list(runs))]
+            slots = max(slots, len(runs))
         widths = {label: width for width, labels in cohorts for label in labels}
         memory, env = None, {}
         if len(runs) > 1:
             workers = max(slots, max(width * len(labels) for width, labels in cohorts))
-            memory = self.budget() / min(sum(widths.values()), workers)
+            memory = self.budget() / min(sum(widths.values()), slots)
             env = {"TE_LEAN_LOCK": str(HOME / "lean.lock"), "TE_BOX_WORKERS": str(workers)}
         jobs, results = {}, {}
         for label, (tree, nodes) in runs.items():

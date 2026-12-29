@@ -736,17 +736,19 @@ def runner_module():
 
 
 def test_cost_cohorts_share_only_live_mirrors_and_size_by_heaviest_side():
-    """Only timed sides count toward the share; the new file weighs the median file (1 s)."""
+    """Only timed sides count toward the share; the new file weighs the median file (2 s)."""
     plan = runner_module().plan
     a, big, solo, new = (f"tests/test_{name}.py" for name in ("a", "big", "solo", "new"))
-    rows = {a: [0.1, 1], solo: [2.0, 1], **{f"{big}::test_{k}": [0.1, 1] for k in range(10)}}
+    rows = {a: [0.2, 1], solo: [4.0, 1], **{f"{big}::test_{k}": [0.2, 1] for k in range(10)}}
     shared = {"b0": [[big], [big]], "b1": [[big], [big]]}
     sides = {**shared, "add": [[a, new], []], "delete": [[], [solo]], "edit": [[solo], [solo]]}
-    # 8.1 s / 18 slots: the 1 s side needs three workers, the single-unit side only one.
+    # 16.2 s / 18 slots: the 2 s side needs three workers, the single-unit side only one.
     assert plan(sides, rows, 18) == [(1, {"edit": [solo]}, [solo]), (2, {"add": [a, new]}, []),
                                     (3, {"b0": [big], "b1": [big]}, [big])]
     assert plan(shared, rows, 2) == [(1, {"b0": [big]}, [big]), (1, {"b1": [big]}, [big])]
-    assert plan({"b0": shared["b0"]}, rows, 12) == [(6, {"b0": [big]}, [big])]
+    # 2 s / (8 s / 12) is exactly three, below both caps.
+    equal = {"b0": shared["b0"], "extra": [[new], [new]]}
+    assert plan(equal, rows, 12) == [(3, {"b0": [big]}, [big]), (1, {"extra": [new]}, [new])]
 
 
 @pytest.fixture
@@ -763,9 +765,8 @@ def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
     """Two free slots take a small pair, never half of a waiting four-slot pair."""
     runner, train = cost_train
     train.budget = lambda: 16
-    cohorts = [(3, ["a", "ma"]), (2, ["b", "mb"]), (1, ["c", "mc"])]
-    runs = {label: (train.tree, None) for _, labels in cohorts for label in labels}
     starts = {}
+    finishes = {"a": 2, "ma": 3, "mc": 2}
     clock = 0
 
     def tick(seconds):
@@ -773,24 +774,33 @@ def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
         clock += 1
 
     def launch(tree, args, log, env):
-        assert env["TE_BOX_WORKERS"] == "8"
-        assert not Path(env["DISK_CACHE_ROOT"]).exists()
-        starts[log.stem] = (clock, int(args[1]))
-        return SimpleNamespace(poll=lambda: 0)
+        label = log.stem.removeprefix("cost-")
+        assert int(env["TE_BOX_WORKERS"]) == max(2, train.state["workers"])
+        Path(env["DISK_CACHE_ROOT"]).mkdir(parents=True)  # fails on a warm or shared cache
+        starts[label] = (clock, int(args[1]))
+        return SimpleNamespace(poll=lambda: 0 if clock >= finishes.get(label, 1) else None)
 
-    (train.dir / "cache/cost/ma").mkdir(parents=True)
+    def run(cohorts):
+        runs = {label: (train.tree, None) for _, labels in cohorts for label in labels}
+        train.parallel(runs, "cost", cohorts)
+
     train.pytest = launch
     monkeypatch.setattr(runner, "time", SimpleNamespace(sleep=tick))
-    train.parallel(runs, "cost", cohorts)
-    assert starts == {"cost-a": (0, 3), "cost-ma": (0, 3), "cost-c": (0, 1), "cost-mc": (0, 1),
-                      "cost-b": (1, 2), "cost-mb": (1, 2)}
+    run([(3, ["a", "ma"]), (2, ["b", "mb"]), (1, ["c", "mc"])])
+    assert starts == {"a": (0, 3), "ma": (0, 3), "c": (0, 1), "mc": (0, 1), "b": (2, 2), "mb": (2, 2)}
+
+    train.state["workers"] = 1
+    starts.clear()
+    clock = 0
+    run([(1, ["a", "ma"]), (1, ["b"])])
+    assert starts == {"a": (0, 1), "ma": (0, 1), "b": (3, 1)}
 
 
 def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
     """A dropped first consumer leaves its mirror for surviving branches in that cohort only."""
     _, train = cost_train
     a, b = ["va", ["test_a.py"]], ["vb", ["test_b.py"]]
-    groups = [["m0", {"drop": ["vd", ["test_a.py"]], "a": a}], ["m1", {"b": b}], ["-", {"gone": b}]]
+    groups = [["m1", {"b": b}], ["m0", {"drop": ["vd", ["test_a.py"]], "a": a}], ["-", {"gone": b}]]
     (train.logs / "cost-files.json").write_text(json.dumps(groups))
     calls = []
 
