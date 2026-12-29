@@ -100,11 +100,15 @@ def Fans.power (f : Fans) (weights : Exp) :=
   Exp.val (f.inp.axes ++ f.out.axes).toFinset (fun x => (weights.get x : ℝ))
 
 theorem Fans.grows_sound {f : Fans} {w : Exp} (h : f.grows w = true) :
-    (∀ x, (0 : ℝ) ≤ w.get x) ∧ 0 < f.power w f.inp := by
+    (∀ x, (0 : ℝ) ≤ w.get x) ∧ 0 ≤ f.power w f.out ∧ 0 < f.power w f.inp := by
   simp only [grows, Bool.and_eq_true, Exp.le_true_iff, Exp.get_one, List.any_eq_true,
     decide_eq_true_eq] at h
-  obtain ⟨⟨hw, hi⟩, x, hx, hp, hq⟩ := h
-  refine ⟨fun y => by exact_mod_cast hw y, ?_⟩
+  obtain ⟨⟨⟨hw, ho⟩, hi⟩, x, hx, hp, hq⟩ := h
+  have hr : ∀ y, (0 : ℝ) ≤ w.get y := fun y => by exact_mod_cast hw y
+  refine ⟨hr, ?_, ?_⟩
+  · have := Exp.val_mono (f.inp.axes ++ f.out.axes).toFinset _ hr
+      (show ∀ x, Exp.one.get x ≤ f.out.get x from ho)
+    rwa [Exp.val_one] at this
   unfold power Exp.val
   dsimp only
   apply Finset.sum_pos'
@@ -117,7 +121,7 @@ theorem scale_witness : Scale (fun n => 16 * n) (fun n => 64 * n) := by
   let w : Exp := [("width", 1)]
   let f : Fans := ⟨16, 64, w, w⟩
   have hg : f.grows w = true := by decide
-  obtain ⟨hr, hpos⟩ := Fans.grows_sound hg
+  obtain ⟨hr, -, hpos⟩ := Fans.grows_sound hg
   have hl (k : ℕ) : GrowsAs (fun n => k * n) k (f.power w w) := by
     have he : f.power w w = 1 := by simp [Fans.power, Exp.val, f, w, Exp.axes, Exp.get_cons]
     rw [he]
@@ -148,7 +152,7 @@ theorem reading_sound {c : Cert} {j : ℕ} {pass : Pass} {claims : List String} 
       Protocol.str g.fields "groups" = "0" ∧ Protocol.str g.fields "ball" = "0" ∧
       Protocol.str g.fields "pview" = "0" ∧ Protocol.str g.fields "weightRead" = "0" ∧
       fans g = some f ∧ f.matchesRay c g ∧
-      0 < f.power c.weights f.inp ∧
+      0 ≤ f.power c.weights f.out ∧ 0 < f.power c.weights f.inp ∧
       ∀ a b, GrowsAs a f.rows (f.power c.weights f.out) → GrowsAs b f.cols (f.power c.weights f.inp) → Scale a b := by
   unfold reading at hn ⊢
   cases h : c.ops[j]? with
@@ -164,9 +168,9 @@ theorem reading_sound {c : Cert} {j : ℕ} {pass : Pass} {claims : List String} 
       rw [reading_table.1, List.mem_singleton] at hm
       simp only [eligible, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', Option.any_eq_true, and_assoc] at hel
       obtain ⟨hpass, -, hparam, hd, hv, hl, hk, hgrp, hball, hview, hread, f, hf, ht, hg, hmch⟩ := hel
-      obtain ⟨hr, hpw⟩ := Fans.grows_sound hg
+      obtain ⟨hr, ho, hpw⟩ := Fans.grows_sound hg
       exact ⟨(Prod.mk.inj hm).1, List.mem_map.mpr ⟨cl, hc, ite_eq_left hp⟩, hpass,
-        g, f, rfl, hparam, hd, by simp [hv], hl, hk, hgrp, hball, hview, hread, hf, hmch, hpw,
+        g, f, rfl, hparam, hd, by simp [hv], hl, hk, hgrp, hball, hview, hread, hf, hmch, ho, hpw,
         fun _ _ ha hb => Fans.sound ht _ _ hr hpw ha hb⟩
     · exact absurd hc (by simpa [h, hel] using hn)
 

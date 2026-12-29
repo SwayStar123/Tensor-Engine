@@ -53,6 +53,7 @@ def test_a_width_gap_does_not_discharge_a_fixed_fan_ray():
 
 
 @pytest.mark.parametrize("old,new", [
+    ("foutFamily=width:1", "foutFamily=depth:-1,width:1"),    # impossible shrinking dimension
     ("foutBase=16", "foutBase=64"),                           # square
     ("foutFamily=width:1", "foutFamily=depth:1,width:1"),     # same ray, another axis closes the gap
 ])
