@@ -54,8 +54,17 @@ def _floor(env):
 def diagonal(op, assumptions):
     # A single blocking mask above a contraction of two views of the same source.
     from tensor_engine import overlap
-    scores, *_ = op.inputs
-    pair = keymask.producer(overlap.through(scores), keymask.Role.QUERIES, keymask.Role.KEYS)
+    from tensor_engine.defn import term
+    rule = primitives.of(op)
+    scores, = rule.carried(op)
+    maps = rule.index_map(op).inputs
+    live = tuple(t for t, port in zip(op.inputs, maps, strict=True) if not port.detached)
+    if live != (scores,):
+        raise CoverageError("score port differs from the carried input")
+    ports = {x.index for x in term.walk(rule.defn(op).out) if isinstance(x, term.Input)}
+    if ports != set(range(len(op.inputs))):
+        raise CoverageError("unbound mask port")
+    pair = overlap.producer(overlap.through(scores), overlap.Role.QUERIES, overlap.Role.KEYS)
     if pair is None:
         return None
     contraction, *_ = pair

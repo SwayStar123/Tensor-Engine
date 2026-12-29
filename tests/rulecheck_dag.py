@@ -61,69 +61,73 @@ class Index:
 
 
 class _Route:
-    """A lazy common path prefix on a whole owner map. Concatenation is a rope, never a path copy."""
-    def __init__(self, tree, length=0, prefix=None):
-        self.tree, self.length, self.prefix = tree, length, prefix
-        self.parts = None
-
-    def before(self, suffix):
-        if not self.length:
-            return suffix
-        if not suffix.length:
-            return _Route(suffix.tree, self.length, self.prefix)
-        return _Route(suffix.tree, self.length + suffix.length, (self.prefix, suffix.prefix))
+    """Minimum distances to owners. A common length and a canonical tree of residuals."""
+    def __init__(self, tree, length=0):
+        self.tree, self.length = tree, length
 
     def children(self, shift):
         if isinstance(self.tree, _Leaf):
             return {(self.tree.index >> shift) & 3: self}
-        if self.parts is None:
-            self.parts = {digit: self.before(part) for digit, part in self.tree.items()}
-        return self.parts
+        return {digit: _Route(branch, length + self.length) for digit, branch, length in self.tree}
 
-    def slots(self, leaf):
-        node, shift = self, 0
-        while True:
-            pending = [node.prefix]
-            while pending:
-                part = pending.pop()
-                if isinstance(part, tuple):
-                    a, b = part
-                    pending.extend((b, a))
-                elif part is not None:
-                    yield part
-            if isinstance(node.tree, _Leaf):
-                assert node.tree is leaf, "unencoded owner"
-                return
-            node = node.tree.get((leaf.index >> shift) & 3)
-            assert node is not None, "unencoded owner"
+    def distance(self, leaf):
+        tree, length, shift = self.tree, self.length, 0
+        while not isinstance(tree, _Leaf):
+            for digit, child, offset in tree:
+                if digit == (leaf.index >> shift) & 3:
+                    tree, length = child, length + offset
+                    break
+            else:
+                return None
             shift += 2
+        return length if tree is leaf else None
+
+
+class _Tree:
+    # Identity keys make hashing a merge constant work even for a deeply shared subtree.
+    def __init__(self, parts):
+        self.parts = parts
+
+    def __iter__(self):
+        return iter(self.parts)
 
 
 def _shortest(a, b, memo, shift=0):
-    """Pointwise minimum. Combine input maps in port order; on a tie keep the earlier prefix."""
-    if a is None:
-        return b
+    """Pointwise minimum. Translating both distances by d translates their minimum by d.
+    Intern equal residuals independently of absolute path lengths, inputs and operand order.
+    """
     if a.tree is b.tree:
-        # The suffix is shared for every key. Neither route can win on only part of the subtree.
         return a if a.length <= b.length else b
-    # Map identities include the full prefixes (hence relative length), operand order
-    # captures the left-on-tie rule. Cache interior joins as well as root joins.
-    key = a, b, shift
+    low = min(a.length, b.length)
+    key = a.tree, b.tree, a.length - b.length, shift
     if key not in memo:
         left, right = a.children(shift), b.children(shift)
         merged = left | right
         for digit in left.keys() & right.keys():
             merged[digit] = _shortest(left[digit], right[digit], memo, shift + 2)
-        memo[key] = a if merged == left else b if merged == right else _Route(merged)
-    return memo[key]
+        parts = tuple((digit, merged[digit].tree, merged[digit].length - low) for digit in sorted(merged))
+        memo[key] = memo.setdefault(parts, _Tree(parts))
+    return _Route(memo[key], low)
+
+
+def _combine(ports, memo):
+    """An ordered tournament over input slots: recover the first winning port without rescanning fan-in."""
+    while len(ports) > 1:
+        layer = []
+        for i in range(0, len(ports)-1, 2):
+            a, b = ports[i:i+2]
+            layer.append((_shortest(a[0], b[0], memo), (a, b)))
+        if len(ports) % 2:
+            layer.append(ports[-1])
+        ports = layer
+    return ports[0] if ports else (None, None)
 
 
 def index_sources(batch, paths):
-    """One topological route map per shared subgraph. No per-consumer or per-owner search.
+    """One topological distance map per shared subgraph. Materialise only the requested paths.
 
     Every path starts with an input edge then an optimal path in that input's map, or is empty
-    at the owner itself. Extend a whole map by one edge in O(1). A merge descends only overlapping
-    radix prefixes and reuses a shared suffix wholesale. Expand ropes only for emitted paths.
+    at the owner itself. Extend a whole map by one edge in O(1). Intern all distinct radix joins.
     """
     paths.clear()
     requests, owners = set(), {}
@@ -133,7 +137,7 @@ def index_sources(batch, paths):
             if owner not in owners:
                 owners[owner] = _Leaf(len(owners), owner)
 
-    routes, edges, extensions, merges = {}, {}, {}, {}
+    routes, edges, merges, ports = {}, {}, {}, {}
     stack = [(op, False) for op, _ in requests]
     while stack:
         node, returned = stack.pop()
@@ -144,14 +148,25 @@ def index_sources(batch, paths):
             stack.append((node, True))
             stack.extend((parent, False) for _, parent in edges[node] if parent not in routes)
         else:
-            route = _Route(owners[node]) if node in owners else None
-            for i, parent in edges.pop(node):
-                suffix = routes[parent]
-                if suffix is not None:
-                    if (i, suffix) not in extensions:
-                        extensions[i, suffix] = _Route(None, 1, i).before(suffix)
-                    route = _shortest(route, extensions[i, suffix], merges)
+            inputs = [(_Route(r.tree, r.length + 1), i) for i, parent in edges.pop(node)
+                      if (r := routes[parent]) is not None]
+            route, ports[node] = _combine(inputs, merges)
+            if node in owners:
+                here = _Route(owners[node])
+                route = here if route is None else _shortest(here, route, merges)
             routes[node] = route
     for op, owner in requests:
+        leaf = owners[owner]
         assert routes[op] is not None, "unencoded owner"
-        paths[op, owner] = tuple(routes[op].slots(owners[owner]))
+        distance = routes[op].distance(leaf)
+        assert distance is not None, "unencoded owner"
+        indices, node = [], op
+        while node is not owner:
+            choice = ports[node]
+            while isinstance(choice, tuple):
+                left, right = choice
+                _, choice = left if left[0].distance(leaf) == distance else right
+            indices.append(choice)
+            node = node.inputs[choice].producer
+            distance -= 1
+        paths[op, owner] = tuple(indices)

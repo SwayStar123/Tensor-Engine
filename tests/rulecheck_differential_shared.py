@@ -2870,20 +2870,25 @@ def test_linear_output_routing_changes_query_and_answer(transpose):
 class _AttributeReads(Mapping):
     """Record lookups, including absent keys, only while a rule executes."""
 
-    def __init__(self, attrs, reads):
-        self.attrs, self.reads = attrs, reads
+    def __init__(self, attrs, reads, delegate):
+        self.attrs, self.reads, self.delegate = attrs, reads, delegate
+
+    def _lookup(self, key, access, *rest):
+        self.reads.add(key)
+        previous, self.delegate[0] = self.delegate[0], self.attrs
+        try:
+            return access(key, *rest)
+        finally:
+            self.delegate[0] = previous
 
     def __getitem__(self, key):
-        self.reads.add(key)
-        return self.attrs[key]
+        return self._lookup(key, self.attrs.__getitem__)
 
     def get(self, key, default=None):
-        self.reads.add(key)
-        return self.attrs.get(key, default)
+        return self._lookup(key, self.attrs.get, default)
 
     def __contains__(self, key):
-        self.reads.add(key)
-        return key in self.attrs
+        return self._lookup(key, self.attrs.__contains__)
 
 
     def _all(self):
@@ -2933,8 +2938,9 @@ def _attribute_rule_args(impl, op):
 class _RecordedAttrs:
     """Data descriptor standing in for an owner's ``attrs`` instance attribute: wraps it while a rule executes."""
 
-    def __init__(self, active_reads):
+    def __init__(self, active_reads, delegate):
         self.active_reads = active_reads
+        self.delegate = delegate
 
     def __get__(self, owner, cls=None):
         if owner is None:
@@ -2944,7 +2950,7 @@ class _RecordedAttrs:
         except KeyError:
             raise AttributeError("attrs") from None
         reads = self.active_reads[0]
-        return value if reads is None else _AttributeReads(value, reads.setdefault(owner, set()))
+        return value if reads is None else _AttributeReads(value, reads.setdefault(owner, set()), self.delegate)
 
     def __set__(self, owner, value):
         # A shallow dataclass replacement shares the mapping, not the original owner’s read recorder.
@@ -2971,6 +2977,17 @@ def _attribute_accesses(active_reads):
     interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
     keymask_module = importlib.import_module("tensor_engine.primitives.keymask")
+
+    from tensor_engine import attributes
+    raw_read, delegate = attributes.read, [None]
+
+    def backing(mapping, key):
+        # Also see ordinary accesses through vars(owner) or an alias taken before the descriptor.
+        # Without a tracked owner there is no path that could validly receive the read.
+        if (len(active_reads) > 1 and active_reads[0] is not None and delegate[0] is not mapping
+                and key is not None and type(mapping) is attributes.Attributes):
+            active_reads[1].append(projections.CoverageError(("untracked storage", key)))
+        return raw_read(mapping, key)
 
     from tests.rulecheck_chart_evidence import _Trace
     uniform = functools.cache(_uniform_selectors)
@@ -3004,7 +3021,7 @@ def _attribute_accesses(active_reads):
             result = holds(expr, env)
             if set(trace) == {env.op} and sum(trace[env.op].values()) == 1:
                 key, = trace[env.op]
-                if key is not None and result is bool(vars(env.op)["attrs"].get(key)):
+                if key is not None and result is bool(dict.get(vars(env.op)["attrs"], key)):
                     saved.setdefault(env.op, set()).add(_SelectorRead(key, expr.name))
                     trace.clear()
             return result
@@ -3036,7 +3053,7 @@ def _attribute_accesses(active_reads):
         active_reads[0] = trace
         try:
             result = string(expr, env)
-            if trace == {env.op: Counter({expr.name: 1})} and result == vars(env.op)["attrs"][expr.name]:
+            if trace == {env.op: Counter({expr.name: 1})} and result == dict.__getitem__(vars(env.op)["attrs"], expr.name):
                 saved.setdefault(env.op, set()).add(_SelectorRead(expr.name, expr.name))
                 trace.clear()
             return result
@@ -3074,13 +3091,14 @@ def _attribute_accesses(active_reads):
         return read
 
     with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(attributes, "read", backing)
         patch.setitem(semantics._EVALUATORS, rulelang.If, decide)
         patch.setattr(semantics, "holds", read_flag)
         patch.setitem(semantics._EVALUATORS, rulelang.Case, choose)
         patch.setattr(semantics, "_str", read_string)
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
-                patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
+                patch.setattr(cls, "attrs", _RecordedAttrs(active_reads, delegate), raising=False)
         for name, reference in projections.FLAGS.items():
             patch.setitem(vocabulary.FLAGS, name, projected(vocabulary.FLAGS[name], reference, flag=True))
         patch.setattr(keymask_module, "hidden_diagonal",
@@ -3294,13 +3312,35 @@ def _chart_producer(parent, evidence, active_reads):
     rs = primitive.rule_set
     d = _binding(parent, active_reads, evidence if rf._chart_fields(rs) else None)
     assert d is not None, "chart evidence requires an executable source"
-    cell = terms.read(d.out, local=True, declared=rs)
     from tensor_engine.defn.term import Input as Port
-    assert cell.transfer is not None and terms.matches_domain(parent, d.out, cell), "unbound evidence transfer"
-    assert len(cell.operands) == len(parent.inputs) and all(
-        isinstance(a.node, Port) and a.node.index == i for i, a in enumerate(cell.operands)
-    ), "chart evidence ports"
-    assert terms.instantiate(parent, d.out, rs, requested=cell) is rs
+
+    def bind():
+        cell = terms.read(d.out, local=True, declared=rs)
+        assert cell.transfer is not None and terms.matches_domain(parent, d.out, cell), "unbound evidence transfer"
+        assert len(cell.operands) == len(parent.inputs) and all(
+            isinstance(a.node, Port) and a.node.index == i for i, a in enumerate(cell.operands)
+        ), "chart evidence ports"
+        assert terms.instantiate(parent, d.out, rs, requested=cell) is rs
+        return cell
+
+    guards = {}
+    active_reads[0] = guards
+    try:
+        cell = bind()
+    finally:
+        active_reads[0] = None
+    operands = {name: (value, default) for name, value, default in cell.arguments()} if cell.arguments else {}
+    for owner, keys in guards.items():
+        for key in keys:
+            if owner is not parent or key not in operands:
+                evidence.setdefault(owner, set()).add(key)
+                continue
+            value, default = operands[key]
+            assert owner.attrs.get(key, default) == value
+            with _argument(owner, owner.attrs, key, _different_operand(value)):
+                assert terms.matches_domain(parent, d.out, cell) is False, key
+                with pytest.raises(AssertionError, match="unbound evidence transfer"):
+                    bind()
 
 
 def _chart_inputs(op, reads, active_reads):
@@ -3368,16 +3408,25 @@ def _rule_inputs(args, reads, active_reads):
         state.intrinsic = ChainMap({}, state.intrinsic)
         token = term_memo._current.set(state)
         try:
-            yield
+            with provenance.memoized(provenance.memoized_state()["init"]):
+                # Import only the cold chart's checked write certificates, never encoder/evaluator memos.
+                chart = state.facts.get("rulecheck charts")
+                if chart:
+                    for name in ("write summaries", "write conditioning"):
+                        for key, (table, held) in chart["provenance"].get(name, {}).items():
+                            provenance.memoized_state().setdefault(name, {})[key] = ChainMap({}, table), held
+                yield
         finally:
             term_memo._current.reset(token)
             if len(active_reads) > 1 and active_reads[1]:
-                raise projections.CoverageError("instrumentation changed the rule answer: bypass") from active_reads[1][0]
+                error = active_reads[1][0]
+                raise projections.CoverageError(f"instrumentation changed the rule answer: bypass {error}") from error
 
 
 def _call_with_attribute_reads(args, reads, active_reads, tied=False):
     with _rule_inputs(args, reads, active_reads):
-        query, answer = _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
+        answer = _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
+        query = rf.query(args[1], _call_fields(*args[1:]))
         if answer == ERROR:
             assert _expected_answer(*args, tied=tied) == ERROR, "instrumentation changed the rule answer"
         return query, answer
@@ -3841,6 +3890,12 @@ def _coordinated_cases():
         g.norm(x, f"gain{len(ds)}", gain=True, over=ds, kind="l2").producer for ds in ((b,), (a, b)))
 
     g = Graph()
+    x = g.input("x", g.dim("feature"), encoding="dense")
+    scans = tuple(g.scan(x, fn, fn, 1).producer for fn in ("sum", "prod"))
+    for direction in ("forward", "delta"):
+        yield "fn", direction, scans
+
+    g = Graph()
     heads, key, val = g.dim("heads"), g.dim("key", width=1), g.dim("value", width=1)
     q, k, v = (g.input(name, (heads, d), encoding="dense") for name, d in (("q", key), ("k", key), ("v", val)))
     gate = g.input("gate", heads, encoding="dense")
@@ -3999,7 +4054,7 @@ def _probe_attribute(key, args, owner, values, fields, pair=None, chart=(), *, g
             pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                     graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
         else:
-            pair = values.get(key, values.get(attr, (Mono(), Mono.of(width=1))))
+            pair = values.get(attr, (Mono(), Mono.of(width=1)))
         if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
             pair = tuple(Reduction((value,)) if isinstance(saved.get(attr), Reduction) else
                          (value,) if isinstance(saved.get(attr), tuple) else value for value in pair)
@@ -4112,7 +4167,7 @@ def _equal_reading_exemption(key, args, owner, values, field, observe) -> bool:
     """The actual selector or a flag of equal readings must still change its encoded field."""
     kind, attr = key
     op, a = args[2], args[9]
-    pair = values.get(key, values.get(attr))      # a flag's attribute has a declared pair of values
+    pair = values.get(attr)      # a flag's attribute has a declared pair of values
     if owner is not op or pair is None:
         return False
     saved = op.attrs.copy()
@@ -4120,6 +4175,9 @@ def _equal_reading_exemption(key, args, owner, values, field, observe) -> bool:
     for value in pair:
         with _argument(op, saved, attr, value):
             encoded.append(rf.op_fields(op, a))
+            expected = str(int(value)) if isinstance(value, bool) else rf.token(value)
+            if encoded[-1].get(field) != expected:
+                return False
     changed = {field for field in encoded[0].keys() | encoded[1].keys()
                if encoded[0].get(field) != encoded[1].get(field)}
     if changed != {field}:
@@ -4153,8 +4211,6 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"), "constant_gain": (1.0, 0.0),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
-        ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
-        ("delta_rule", "per"): ("head", "channel"),     # a per-head decay's gradient also sums the key channels
         "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
         "slice": (False, True),
     }
@@ -4193,13 +4249,36 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
 
     charts = functools.cache(chart_graph)
     active_reads = [None]
+
+    def instruction(args):
+        # No graph binding on a crossed instruction. Its reads still need real graph witnesses.
+        observed = {}
+        impl, fn, op, *_ = args
+        result = _expected_answer(_instrumented(impl, fn, observed, active_reads), *args[1:])
+        for owner, keys in observed.items():
+            for attr in keys:
+                if isinstance(attr, _SelectorRead):
+                    attr = attr.key
+                assert attr is not None, "unwitnessed whole attribute mapping on instruction"
+                key = op.kind, attr
+                if only is None or only == key:
+                    obligation = _source_key(op, owner, key), fn
+                    obligations.add(obligation)
+                    raw.add(obligation)
+        if active_reads[1]:
+            raise projections.CoverageError(("instruction bypass", active_reads[1][0]))
+        return result
+
     with _attribute_accesses(active_reads):
         for pair in _coordinated_witnesses(active_reads, only, records):
             args, owner, _, attr, *_ = pair
             key = (owner.kind, attr)
             if only is None or only == key:
-                list(_attribute_witness_calls({key: pair}))
+                list(_attribute_witness_calls({key: pair}, instruction))
                 witnesses[key, args[1]] = pair
+        slot_op = delta_rule_variant().tensors["scan"].producer
+        call = next(_attribute_rule_args({"backward": rules.backward}, slot_op))
+        _slot_permutation_queries(slot_op, call, instruction)
         _index_sources(records, paths)
         corpus = _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads, paths=paths)
         for args, owner, read in itertools.chain(records, corpus, variants()):
@@ -4265,7 +4344,7 @@ def _attribute_encoding_witnesses():
     return _loaded(_attribute_witness_payload())
 
 
-def _attribute_witness_calls(witnesses):
+def _attribute_witness_calls(witnesses, instruction=None):
     for key, (args, owner, attrs, attr, pair, field, encoded, variants) in witnesses.items():
         calls = []
         for i, value in enumerate(pair):
@@ -4291,7 +4370,8 @@ def _attribute_witness_calls(witnesses):
                 query, answer = calls[i]
                 crossed = replace(op, attrs={**op.attrs, attr: pair[1-i]})
                 run = functools.partial(getattr(semantics, fn), primitives.of(op)._rules(op))
-                expected = _expected_answer({fn: run}, fn, crossed, *rest)
+                args = ({fn: run}, fn, crossed, *rest)
+                expected = instruction(args) if instruction else _expected_answer(*args)
                 assert expected not in (ERROR, answer), key
                 wire = " ".join(f"{field}={encoded[1-i]}" if part.partition("=")[0] == field else part
                                 for part in query.split())
@@ -4302,7 +4382,7 @@ def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
 
 
-def _slot_permutation_queries(op, args):
+def _slot_permutation_queries(op, args, instruction=None):
     # Reordering a recurrence is not a legal graph edit. Keep the original argument-order probe separately.
     bound = primitives.of(op)._rules(op)
     run = functools.partial(semantics.backward, bound)
@@ -4310,7 +4390,10 @@ def _slot_permutation_queries(op, args):
     slots = op.attrs["slots"]
     for names in (slots, slots[:-2] + slots[:-3:-1]):
         argument = replace(op, attrs={**op.attrs, "slots": names})
-        q, answer = _call({"backward": run}, "backward", argument, *args[3:])
+        probe = ({"backward": run}, "backward", argument, *args[3:])
+        q, answer = _call(*probe)
+        if instruction:
+            assert instruction(probe) == answer
         assert answer != ERROR and f" slots={'|'.join(names)} " in q
         assert answer not in queries.values()
         queries[q] = answer

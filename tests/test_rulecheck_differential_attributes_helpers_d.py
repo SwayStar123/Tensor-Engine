@@ -659,3 +659,118 @@ def test_a_lookup_inside_projected_proof_helpers_is_visible(monkeypatch):
             patch.setattr(module, name, extra)
             with pytest.raises(AssertionError, match="inside_certificate"):
                 s._build_attribute_encoding_witnesses(only=key)
+
+
+def test_chart_producer_guard_needs_a_labelled_operand(monkeypatch):
+    import pytest
+    from tensor_engine.defn import rules as terms
+    from tests import rulecheck_differential_shared as s
+
+    g = s.chart_graph()
+    ancestor = g.tensors["lift"].producer
+    ancestor.attrs["other_guard"] = 1
+    chart = g.tensors["region0"].producer
+    s._use_attribute_call(monkeypatch, next(s._attribute_rule_args({"forward": s.rules.forward}, chart)))
+    domain = terms.matches_domain
+
+    def extra(owner, *arguments):
+        return domain(owner, *arguments) and (owner is not ancestor or owner.attrs.get("other_guard") is not None)
+
+    monkeypatch.setattr(terms, "matches_domain", extra)
+    with pytest.raises(AssertionError, match="other_guard"):
+        s._build_attribute_encoding_witnesses(only=(chart.kind, "other_guard"))
+
+
+def test_storage_and_captured_alias_cannot_escape_the_gate(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    args = s._focused_linear_args(s.rules.ParamScales(s.Mono(), None, None))
+    alias = args[2].attrs
+    for access in (lambda op: vars(op)["attrs"], lambda op: alias):
+        def read(owner, *rest):
+            return [access(owner).get("secret_read", s.Mono())]
+
+        call = ({"forward": read}, *args[1:])
+        assert s._expected_answer(*call) != s.ERROR
+        s._use_attribute_call(monkeypatch, call)
+        with pytest.raises(AssertionError, match="secret_read"):
+            s._build_attribute_encoding_witnesses(only=(args[2].kind, "secret_read"))
+
+
+def test_memoised_provenance_and_encoder_do_not_consume_read_obligations(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    op = s._focused_linear_args(s.rules.ParamScales(s.Mono(), None, None))[2]
+
+    @s.term_memo.dependent
+    def read(owner):
+        return owner.attrs.get("from_encoder", s.Mono())
+
+    def forward(owner, *rest):
+        return [s.provenance.once_in_scope("read", id(owner), owner,
+                                         lambda: owner.attrs.get("positions", s.Mono()))]
+
+    def backward(owner, *rest):
+        forward(owner)
+        read(owner)
+        return [s.Mono()]
+
+    first = next(s._attribute_rule_args({"forward": forward}, op))
+    second = next(s._attribute_rule_args({"backward": backward}, op))
+    original = s.rf.op_fields
+
+    def encode(owner, *a, **kw):
+        read(owner)
+        return original(owner, *a, **kw)
+
+    monkeypatch.setattr(s.rf, "op_fields", encode)
+    s._use_attribute_call(monkeypatch, first)
+    for order in ((first, second), (second, first)):
+        monkeypatch.setattr(s, "_attribute_calls", lambda: iter((args, {}) for args in order))
+        with pytest.raises(AssertionError, match="backward"):
+            s._build_attribute_encoding_witnesses(only=(op.kind, "positions"))
+    recorded = {}
+    s._instrument_attribute_call(second, recorded)
+    assert "from_encoder" in recorded[op]
+
+
+def test_crossed_instruction_cannot_hide_a_lookup(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    cases = list(s._coordinated_cases())
+    first, _ = next(ops for attr, fn, ops in cases if (attr, fn) == ("over", "forward"))
+    monkeypatch.setattr(s, "_coordinated_cases", lambda: iter(cases))
+    monkeypatch.setattr(s, "_attribute_calls", lambda: iter(()))
+    monkeypatch.setattr(s, "_attribute_supplemental_calls", lambda: ([], ()))
+    original = s.semantics.forward
+
+    def extra(rs, owner, *a):
+        if owner.output is first.output and owner is not first:
+            owner.attrs.get("crossed_only")
+        return original(rs, owner, *a)
+
+    monkeypatch.setattr(s.semantics, "forward", extra)
+    with pytest.raises(AssertionError, match="crossed_only"):
+        s._build_attribute_encoding_witnesses()
+
+
+def test_mask_projection_checks_the_live_carried_port(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+    from tests.test_keymask_diagonal import _mask
+
+    op = _mask("blocks")
+    assert s.projections.diagonal(op, s.Assumptions()) is None
+    primitive = s.primitives.of(op)
+    with monkeypatch.context() as patch:
+        wrong = s.Graph()
+        other = wrong.input("other", wrong.dim("x"), encoding="dense")
+        patch.setitem(vars(primitive), "carried", lambda _: (other,))
+        with pytest.raises(s.projections.CoverageError, match="score port"):
+            s.projections.diagonal(op, s.Assumptions())
+    monkeypatch.setattr(op, "inputs", op.inputs * 2)
+    with pytest.raises(s.projections.CoverageError, match="unbound mask port"):
+        s.projections.diagonal(op, s.Assumptions())

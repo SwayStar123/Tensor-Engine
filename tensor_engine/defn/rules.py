@@ -371,8 +371,13 @@ def _contraction(t, product, visit):
         require(matrix.contracts(local), t, "a full input and output side for the matrix action")
         source, frames = matrix.window(a, weight.labels[-1])
         build = program.matmul(replace(product, args=(a, weight)), scaled, frames)
+        def arguments():
+            yield "transpose", structure.parameter(product).transposed, False
+            if a is source:
+                yield "kernel", None, None  # no affine patch gather
+
         return Reading(t, (visit(source),), build, summary(matrix.contraction, 1), b,
-                       domain=lambda op: matrix.applies(op, product, source))
+                       domain=lambda op: matrix.applies(op, product, source), arguments=arguments)
     if a.labels == b.labels:
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
