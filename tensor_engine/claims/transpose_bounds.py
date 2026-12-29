@@ -16,6 +16,7 @@ import math
 from fractions import Fraction
 
 from .. import certified
+from ..assumptions import GAUSSIAN_INIT_DRAWS, PRODUCT_SCALE_COEFFICIENT
 from .core import Bounds, Claim, claim_exports
 
 AREA = "TransposeBounds"
@@ -28,7 +29,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "Transpos
                                    "TransposeBounds.sandwich_limit_reuse_witness",
                                    "TransposeBounds.sandwich_limit_ordered_witness",
                                    "TransposeBounds.event_core_witness", "TransposeBounds.event_program_witness",
-                                   "TransposeBounds.per_token_witness")
+                                   "TransposeBounds.per_token_witness", "TransposeBounds.tall_band_witness")
 
 _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
 
@@ -388,7 +389,27 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
 """,
 )
 
+TALL_BACKWARD_SCALE = Claim(
+    name="tall_backward_scale",
+    used_by="the certificate checker (Core.Spectral), in place of the exponent reading of LINEAR_BACKWARD_RANDOM",
+    statement=("An a by b standard Gaussian matrix with a <= rho b, rho < 1. Except with probability at most "
+               "3 exp(-b), simultaneously for every g and gain k (including entry std), the mean square of "
+               "Ops.linearT k W g is between (exp(-6/(1-rho))/2)^2 and 25 times k^2 sum_i g_i^2. No independence "
+               "of g, use order or budget. A whole-vector exponent, not the coefficient or a coordinate law."),
+    terms=(),
+    bounds=Bounds.EXACT,
+    rests=(GAUSSIAN_INIT_DRAWS, PRODUCT_SCALE_COEFFICIENT),
+    lean_identity="""
+∀ {a b : ℕ} {ρ : ℝ}, ∀ (hd_aspect_gap : ρ < 1), ∀ (hd_tall : (a : ℝ) ≤ ρ * b),
+  Limits.weightLaw a b {W | ∃ (g : Fin a → ℝ) (k : ℝ),
+    ¬ ((Real.exp (-(6 / (1 - ρ))) / 2) ^ 2 * b * (k ^ 2 * ∑ i, g i ^ 2) ≤ ∑ j, Ops.linearT k W g j ^ 2 ∧
+      ∑ j, Ops.linearT k W g j ^ 2 ≤ 25 * b * (k ^ 2 * ∑ i, g i ^ 2))} ≤
+    ENNReal.ofReal (3 * Real.exp (-(b : ℝ)))
+""",
+)
+
+
 CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_EVENT_CORE, TRANSPOSE_EVENT_PROGRAM,
-          TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND, PER_TOKEN_STEP0_BACKWARD)
+          TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND, PER_TOKEN_STEP0_BACKWARD, TALL_BACKWARD_SCALE)
 
 __all__ = claim_exports(globals())

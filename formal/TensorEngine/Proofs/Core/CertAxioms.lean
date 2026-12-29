@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.DepthRead
 import TensorEngine.Proofs.Core.ScalarParity
 import TensorEngine.Proofs.Core.ScalarSums
 import TensorEngine.Proofs.Core.SliceParity
+import TensorEngine.Proofs.Core.Spectral
 
 namespace TensorEngine.Core.Cert
 
@@ -65,5 +66,10 @@ namespace TensorEngine.Core.Cert
 #print axioms carries_kept
 #print axioms carries_peak
 #print axioms masked_credited
+#print axioms TensorEngine.TransposeBounds.chi_sq_small
+#print axioms TensorEngine.TransposeBounds.tall_band
+#print axioms Spectral.Fans.sound
+#print axioms Spectral.reading_table
+#print axioms Spectral.reading_sound
 
 end TensorEngine.Core.Cert

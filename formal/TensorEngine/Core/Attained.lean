@@ -15,6 +15,7 @@
    only. -/
 import TensorEngine.Core.CertData
 import TensorEngine.Core.NormGroup
+import TensorEngine.Core.Spectral
 import TensorEngine.Generated.Readings
 
 namespace TensorEngine.Core.Cert
@@ -397,7 +398,7 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   let fixed := (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·)
   let body := if fixed then taken else e
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
-  let rests := gradientRests c j pass direction env claims
+  let rests := gradientRests c j pass direction env (Spectral.reading c j pass claims)
   guard (unstated c j rests).isNone
   let rests := rests ++ (← (termMomentRests c env.op.kind direction claims).toOption)
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot

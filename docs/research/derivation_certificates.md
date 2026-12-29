@@ -203,6 +203,15 @@ weight decay; it omits `step_gradient`'s peak and `eps_gradient` (hence the two 
 premises are its claims' rests (`Generated/Rests.lean`), each stated. Not certified: the 1 - beta clocks (the SDE
 schedules are outside the solves' LPs).
 
+At a backward edge only, `Spectral.reading` can replace the claim resting on `random backward independence`
+by `tall_backward_scale` before checking premises and credit. It still checks the original role witnesses and
+term moments. The bound op supplies its two oriented base sizes and full powers (`backward_scale.oriented`),
+group count, parameter view, norm ball and optimizer weight read. The core matches projected powers to the rule's
+fans. It requires an unmapped, ungrouped Gaussian matrix without patch scatter, ball or weight read and checks a
+strict limiting aspect gap on every growing fan-in ray (`Spectral.reading_sound`). The whole-vector band does not
+give the coefficient or delocalisation: the reading reports `Gaussian init draws` and `product scale coefficient`.
+Each backward claim's credit conditions are checked at the op that actually read it, not at every op in the sweep.
+
 A broadcast sum's mean is no decided read where its larger term evaluates to its independent term alone, its
 coherent and independent terms coincide and the mean is at most 1 (`meanFree`): a use without growing copies.
 

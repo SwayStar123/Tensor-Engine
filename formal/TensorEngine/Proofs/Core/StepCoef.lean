@@ -36,19 +36,20 @@ theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rej
           simpa using this
 
 /-- No uncredited claim: each backward-row claim is credited from above and each step claim exact, for the
-    coefficient's ops on its premises, unless a reading carries it or a what-if accepts it. -/
+    row's own op or the step's ops on the coefficient's premises, unless a reading carries it or a what-if accepts it. -/
 theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = none) :
-    (∀ name ∈ d.rows, claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
-      creditFault c .upper d.ops (d.premises.map (·.premise)) name = none) ∧
+    (∀ name out, (name, out) ∈ d.rows, claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
+      creditFault c .upper [out] (d.premises.map (·.premise)) name = none) ∧
     ∀ name ∈ d.claims, claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
       creditFault c .exact d.ops (d.premises.map (·.premise)) name = none := by
   unfold Derived.uncredited at h
   rw [List.findSome?_eq_none_iff] at h
-  have key : ∀ name side, (name, side) ∈ d.rows.map (·, Generated.Side.upper) ++ d.claims.map (·, Generated.Side.exact) →
+  have key : ∀ name side ops, (name, side, ops) ∈
+      d.rows.map (fun (n, out) => (n, Generated.Side.upper, [out])) ++ d.claims.map (·, Generated.Side.exact, d.ops) →
       claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
-        creditFault c side d.ops (d.premises.map (·.premise)) name = none := by
-    intro name side hm
-    have := h (name, side) hm
+        creditFault c side ops (d.premises.map (·.premise)) name = none := by
+    intro name side ops hm
+    have := h (name, side, ops) hm
     simp only at this
     by_cases hr : claimless name = true
     · exact Or.inl hr
@@ -59,8 +60,8 @@ theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = 
         simp only [Bool.not_eq_true] at hr ha
         simp [hr, ha]
       simpa [hcond] using this
-  exact ⟨fun name hn => key name _ (List.mem_append_left _ (List.mem_map.mpr ⟨name, hn, rfl⟩)),
-         fun name hn => key name _ (List.mem_append_right _ (List.mem_map.mpr ⟨name, hn, rfl⟩))⟩
+  exact ⟨fun name out hn => key name _ _ (List.mem_append_left _ (List.mem_map.mpr ⟨(name, out), hn, rfl⟩)),
+         fun name hn => key name _ _ (List.mem_append_right _ (List.mem_map.mpr ⟨name, hn, rfl⟩))⟩
 
 /-- A rejected coefficient's report lines are its rejection and blocker: never a certified line. -/
 theorem coefLines_rejected {s : Solved} {rs : List Replay} {solve : List Source} {ss : Scales} {w : Swept}

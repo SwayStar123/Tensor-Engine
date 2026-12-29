@@ -186,4 +186,13 @@ def per_token_step0_backward_any_token_count : Prop :=
         ≤ (1 + ε + (1 + ε) * (n_out / n_in)) * n_in * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2)}
       ≤ ENNReal.ofReal (3 * Q * Real.exp (-u)))
 
+/-- An a by b standard Gaussian matrix with a <= rho b, rho < 1. Except with probability at most 3 exp(-b), simultaneously for every g and gain k (including entry std), the mean square of Ops.linearT k W g is between (exp(-6/(1-rho))/2)^2 and 25 times k^2 sum_i g_i^2. No independence of g, use order or budget. A whole-vector exponent, not the coefficient or a coordinate law.
+    Used by: the certificate checker (Core.Spectral), in place of the exponent reading of LINEAR_BACKWARD_RANDOM. -/
+def tall_backward_scale_identity : Prop :=
+  ∀ {a b : ℕ} {ρ : ℝ}, ∀ (hd_aspect_gap : ρ < 1), ∀ (hd_tall : (a : ℝ) ≤ ρ * b),
+    Limits.weightLaw a b {W | ∃ (g : Fin a → ℝ) (k : ℝ),
+      ¬ ((Real.exp (-(6 / (1 - ρ))) / 2) ^ 2 * b * (k ^ 2 * ∑ i, g i ^ 2) ≤ ∑ j, Ops.linearT k W g j ^ 2 ∧
+        ∑ j, Ops.linearT k W g j ^ 2 ≤ 25 * b * (k ^ 2 * ∑ i, g i ^ 2))} ≤
+      ENNReal.ofReal (3 * Real.exp (-(b : ℝ)))
+
 end TensorEngine

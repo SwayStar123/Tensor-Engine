@@ -773,7 +773,8 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "Every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
+    "Every draw the compiled init program (`Core/Netsor.lean`) or the tall backward band reads is i.i.d. Gaussian "
+    "(the default "
     "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
     "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
     "certificate checker then reads through the master theorem the init forward rows and output gradients the "
@@ -844,9 +845,10 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
 PRODUCT_SCALE_COEFFICIENT = Stated(
     "product scale coefficient",
     "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) with "
-    "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified (refereed on paper, "
-    "not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source tall on the "
-    "whole family (any g, any training), else read only through causal products with Q queries per orientation fixed "
+    "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified; "
+    "the coefficient and that delocalisation are assumed. Certified for a Gaussian source tall on the "
+    "whole family (any g, any training; claims.TALL_BACKWARD_SCALE in Lean), else on paper through causal products "
+    "with Q queries per orientation fixed "
     "along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within `backward_scale.band`, or at init "
     "per token for a source used once whose downstream is token-separable into per-entry loss laws, ln(3Q / delta) / "
     "fan nonincreasing along every family axis and eps < 1 from the base build up, within band(1, aspect) "

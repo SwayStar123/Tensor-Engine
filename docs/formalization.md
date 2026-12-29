@@ -203,6 +203,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   E[(Wᵀg)_j²] = k² s² Σ g_i² for W independent of g (`linear_backward_random`, gradient-independence
   stated as an assumption); grown aligned part (a xᵀ)ᵀ g = x (a·g) (`linear_backward_aligned`; flat / sign
   / independent structures still go through `update_gains`)
+- [x] Tall Gaussian transpose (`tall_backward_scale`): for fan-out a ≤ ρ b, b = fan-in, ρ < 1, all signals at once
+  have CLT mean-square scale up to fixed factors outside probability 3 exp(−b). `Spectral.reading_sound` on growing
+  fan-in rays. Not the per-coordinate coefficient; square and wide adaptive products are not covered.
 - [x] norm backward (rms and l2): `Ops.rmsnormVjp` / `l2normVjp` are the VJP (HasDerivAt); exact
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a
