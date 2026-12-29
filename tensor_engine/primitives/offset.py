@@ -6,7 +6,7 @@ import math
 from .. import provenance
 from ..buffers import BufferFamily
 from ..capture import shifted
-from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..defn import rules as exponents
 from ..defn import pointwise, term
@@ -19,10 +19,14 @@ def _entries(value):
     if callable(value):
         return value
     if isinstance(value, np.ndarray):
-        return value.tolist()
+        value = np.asarray(value)
+        return list(map(_entries, value)) if value.ndim else _entries(value[()])
     if type(value) in (tuple, list):
         return type(value)(map(_entries, value))
-    if isinstance(value, (np.integer, np.floating, np.bool_)):
+    if isinstance(value, np.floating):
+        number = float(value)
+        return number if number == value else value
+    if isinstance(value, np.generic) and value.dtype.kind in "biu":
         return value.item()
     return value
 
@@ -42,6 +46,8 @@ class Offset(Primitive):
     builders = ("offset",)
 
     def defn(self, op):
+        if len(op.inputs) != 1:
+            return None
         x, = pointwise.inputs(op)
         c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
         out = _expression(x, c)
@@ -139,7 +145,11 @@ def fixed_table(op, x, floor=None):
     if "table_value" in op.attrs and not {"table_selection", "buffer"} & op.attrs.keys():
         import numpy as np
         table = op.attrs["table_value"]
-        return term.Const(x.labels[len(x.labels) - np.ndim(table):], table, table=source)   # broadcast over the rest
+        try:
+            rank = np.ndim(table)
+        except ValueError as e:
+            raise DerivationError(f"{op.output.name}: a recorded table must be rectangular") from e
+        return term.Const(x.labels[len(x.labels) - rank:], table, table=source)   # broadcast over the rest
 
     def value(ctx, whole=False):
         import torch

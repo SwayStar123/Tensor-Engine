@@ -214,6 +214,42 @@ def test_skip_checks_the_executed_perturbation(source, nested):
             fold.transport(op)
 
 
+def test_skip_table_preserves_extended_precision_and_rejects_time_intervals():
+    import numpy as np
+    from tensor_engine.defn import fold
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    d = g.input("D", (n, n), encoding="dense")
+
+    def product(name, table):
+        matrix = g.offset(d, name, table="I", table_value=table)
+        return fold.product(matrix, n, L, d)
+
+    eye = np.eye(2, dtype=np.longdouble)
+    assert product("extended", [list(row) for row in eye]).learned is d
+    assert product("object", np.array([list(row) for row in np.eye(2)], dtype=object)).learned is d
+    eye[0, 0] = np.nextafter(eye[0, 0], np.longdouble(2))
+    assert isinstance(product("perturbed", eye), str)
+    ticks = np.eye(2).astype("timedelta64[ns]")
+    assert isinstance(product("ticks", [list(row) for row in ticks]), str)
+
+
+def test_long_affine_prefix_keeps_the_row_hypothesis_without_recursion():
+    from tensor_engine.assumptions import MIXER_ROW_BOUND
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    x = g.input("x", n, encoding="dense")
+    s = g.stream(g.expand(x, (n, n), "copies", new=(0,)), "s", depth=L)
+    d = g.linear(g.norm(s, "rms", gain=False), (n, n), "W")
+    for i in range(510):
+        d = g.scale(d, ONE, f"d{i}")
+    m = g.offset(d, "M", table="I", table_value=identity(n))
+    op = g.hyper_residual(s, m, x, x, "res", scale=-L).producer
+    assert MIXER_ROW_BOUND in of(op).stated(op)
+
+
 def test_fold_reports_the_drift_hypothesis_even_if_the_primitive_omits_it(monkeypatch):
     g = conformance_graph(near_identity=True, streams=4)
     primitive = of(g.tensors["res"].producer)
@@ -353,6 +389,11 @@ def test_mixer_row_bound_follows_the_projection_not_its_kind(monkeypatch):
         assert reported() == premises + ["mixer row bound"]
         w.producer.kind = "alias"
         assert reported() == premises + ["mixer row bound"]
+        rms = g.tensors["xh"].producer
+        eps = rms.attrs["eps"]
+        rms.attrs["eps"] = lambda ctx: eps
+        assert reported() == premises + ["mixer stream sensitivity"]
+        rms.attrs["eps"] = eps
         w.producer.inputs = (g.tensors["stream"],)
         assert reported() == premises + ["mixer stream sensitivity"]
         w.producer.inputs = (g.tensors["xh"],)

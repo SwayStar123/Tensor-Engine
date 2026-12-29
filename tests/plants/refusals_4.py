@@ -855,6 +855,14 @@ def _live_transport(fault=None, expected=None):
             matrix.producer.inputs = (replace(matrix.producer.inputs[0]),)
         elif fault == "missing D":
             matrix.producer.inputs = ()
+        elif fault == "extra D":
+            matrix.producer.inputs *= 2
+        elif fault == "short row":
+            fold.transport(op)
+            matrix.producer.attrs["table_value"][0].pop()
+        elif fault == "start depth":
+            fold.transport(op)
+            del state.producer.attrs["depth"]
         elif fault in ("eps", "iters"):
             del matrix.producer.attrs[fault]
         elif fault in ("null eps", "infinite eps"):
@@ -873,6 +881,16 @@ def _live_transport(fault=None, expected=None):
         except DerivationError as e:
             assert expected in str(e)
             raise
+
+
+def _row_floor(eps):
+    from tensor_engine.defn import fold, memo
+    g = conformance_graph(near_identity=True, streams=2)
+    op = g.tensors["res"].producer
+    with memo.scope():
+        fold.transport(op)
+        g.tensors["xh"].producer.attrs["eps"] = eps
+        return fold.transport(op)
 
 
 @cache
@@ -937,10 +955,14 @@ PRIMITIVES = {
     "tensor_engine.defn.fold:_transport": guards(_live_transport, (), [
         *((f, "copy axis") for f in ("wrong axis", "matrix layout", "state layout", "short matrix", "unknown layout",
                                      "short weight", "branch layout")),
-        ("count", "Fold count"), ("depth", "Fold count"),
-        *((f, "product bound") for f in ("replaced D", "missing D", "stale table", "flag", "defect", "short logits",
-                                         "short D", "eps", "null eps", "infinite eps", "iters"))
+        *((f, "Fold count") for f in ("count", "depth", "start depth")),
+        *((f, "product bound") for f in ("replaced D", "missing D", "extra D", "stale table", "flag", "defect",
+                                         "short logits", "short D", "eps", "null eps", "infinite eps", "iters"))
     ], DerivationError),
+    "tensor_engine.primitives.offset:fixed_table": guards(
+        _live_transport, (), [("short row", "rectangular")], DerivationError),
+    "tensor_engine.defn.structure:_projected_state": guards(
+        _row_floor, (0.,), [(-0.99,), (float("nan"),)], DerivationError),
     "tensor_engine.defn.premises:post_solve_premises": guards(_live_transport, (), [
         ("unknown", "cannot decide near-identity mixing"), ("missing scale", "cannot decide near-identity mixing"),
         ("no core", "verified core unavailable")

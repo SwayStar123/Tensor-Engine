@@ -31,7 +31,7 @@ class Stream(Primitive):
 
     def defn(self, op):
         x, = pointwise.inputs(op)
-        out = _expression(x, op.attrs["depth"])
+        out = _expression(x, op.attrs.get("depth"))
         return term.Defn(out, lambda xs, w, ctx: xs[0], origins=(0,))
 
     sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops

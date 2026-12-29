@@ -58,7 +58,7 @@ class Sinkhorn(Primitive):
         """softmax(x) + eps over the columns, its columns normalised, then iters - 1 rounds normalising the rows and the
         columns, each y / (sum + eps)."""
         iters = op.attrs.get("iters")
-        if not isinstance(iters, Integral) or iters < 1:
+        if len(op.inputs) != 1 or not isinstance(iters, Integral) or iters < 1:
             return None
         x, = op.inputs
         rows, cols = term.features(x.dims)[-2:]

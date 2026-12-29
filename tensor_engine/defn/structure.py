@@ -40,22 +40,45 @@ def added(out):
     return None
 
 
-@dependent
 def projected_affine(tensor):
     """The state in W rms(state) + b, allowing fixed row scales and additive shifts."""
+    from .. import core
     from ..primitives import of
-    from . import bounds, laws, slots
-    op = tensor.producer
-    if op is None or op.output is not tensor or not (d := term_for(of(op), op)):
+    from . import bounds, slots
+    from .memo import table
+    if not core.available():
         return None
-    out = d.out
-    if scaled := bounds.spine(out):
-        i, _, _, summed = scaled
-        return None if summed else projected_affine(op.inputs[i])
-    if _is(out, "add", "sub"):
-        for x, shift in (out.args, out.args[::-1]):
-            if isinstance(x, Input) and (isinstance(shift, (Param, Const, Buf)) or slots.read(op, out).adds):
-                return projected_affine(op.inputs[x.index])
+    sources = table(projected_affine)
+    path = []
+    while tensor not in sources:
+        op = tensor.producer
+        if op is None or op.output is not tensor or not op.inputs or not (d := term_for(of(op), op)):
+            break
+        out = d.out
+        if scaled := bounds.spine(out):
+            i, _, _, summed = scaled
+            if summed:
+                break
+        elif _is(out, "add", "sub"):
+            x = next((x for x, b in (out.args, out.args[::-1]) if isinstance(x, Input)
+                      and (isinstance(b, (Param, Const, Buf)) or slots.read(op, out).adds)), None)
+            if x is None:
+                break
+            i = x.index
+        else:
+            sources[tensor] = _projected_state(op, out)
+            break
+        path.append(tensor)
+        tensor = op.inputs[i]
+    state = sources.get(tensor)
+    sources.update(dict.fromkeys(path, state))
+    return state
+
+
+def _projected_state(op, out):
+    from ..errors import DerivationError
+    from ..primitives import of
+    from . import laws, scalar, term
     matrix = laws.matrix(op, out)
     if not matrix or not matrix.whole(op):
         return None
@@ -65,12 +88,19 @@ def projected_affine(tensor):
         return None
     vector = op.inputs[x.index]
     norm = vector.producer
-    if norm is None or norm.output is not vector or vector.dims != matrix.fan or not (d := term_for(of(norm), norm)):
+    if (norm is None or norm.output is not vector or not norm.inputs or vector.dims != matrix.fan
+            or not (d := term_for(of(norm), norm))):
         return None
     r = laws.radial(d.out)
     if (not r or r.centred or r.gains or r.clamp or r.summed or r.square.groups != 1
             or r.square.over != tuple(l for l in r.source.labels if l.sort == FEATURE)):
         return None
+    # projected_cost needs a nonnegative epsilon for the unit-ball bound.
+    eps = r.floor.value
+    if eps is not scalar.machine_epsilon and type(eps) not in (float, int, Fraction, np.float64):
+        return None
+    if scalar.scalar(norm, term.Defn(r.floor)).lower is None:
+        raise DerivationError(f"{vector.name}: an RMS projection needs finite nonnegative epsilon")
     state = norm.inputs[r.source.index]
     return state if r.dims == state.dims == vector.dims else None
 
