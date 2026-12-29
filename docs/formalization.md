@@ -544,8 +544,9 @@ Since done (`docs/done.md`):
 
 Broadcast gradient replay (`Proofs/Core/Broadcast.lean`): under `meanFree`, the rule evaluator gives the independent
 term at every resolved relative mean at most 1 or absent (`meanFree_every`), including the untaken choice at init
-(`agreeingReads_subst` under `Env.Fixed`). For unequal singleton terms the exact fixed-input tests are
-`broadcast_pick_invariant_iff` (all means) and `broadcast_pick_min_iff` (the two-scale minimum).
+(`agreeingReads_subst` under `Env.Fixed`). For `Expr.meanOperand` operands (pure substitution fragment, no mean reads
+or references) yielding singletons, `broadcast_pick_invariant_iff` and `broadcast_pick_min_iff` characterize
+fixed-input invariance and when the two-scale minimum equals the independent minimum.
 
 - [x] Stream fixed points (`Fixpoint`): at one ray, with slopes >= 0, `_holds`' piece test is the pre-fixed
   inequality, the least pre-fixed candidate is the least fixed point of the floored max-min-affine map, a pre-fixed

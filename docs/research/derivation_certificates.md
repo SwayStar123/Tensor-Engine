@@ -299,14 +299,18 @@ mean-free rewrite preserves evaluation at every resolved mean at most 1 or absen
 `agreeingReads_sound` characterizes the shape of the omitted read; `agreeingReads_subst` proves value preservation
 even after substitution under `Env.Fixed` as in `eval_subst`. That the omission loses no other read or claim is
 by inspection of `Expr.specialize`, not a theorem about claim accounting.
-For reference-free, pure substitution-fragment operands yielding singletons at fixed inputs, the choice is
-independent of all these means iff the independent term is canonical and dominates the unshifted coherent one
-(`broadcast_pick_invariant_iff`). This is not a symbolic substitution test. With K growing copies and a common
-factor, the independent order is reached at absence or relative mean at most K^(-1/2), the full coherent order
-only at relative order one
-(`broadcastValue_endpoints`). A two-scale minimum stays at the independent minimum exactly when at least one
-minimizing scale reaches its independent order (`broadcast_pick_min_iff`, single use, fixed output-gradient
-exponents). An upper bound alone need not settle either coefficient (`broadcast_growing_witness`).
+
+For both tests below the unshifted operands must satisfy `Expr.meanOperand` (pure substitution fragment,
+no mean reads or references) and each yield a singleton at each relevant scale:
+- At fixed inputs, independence for all resolved means at most 1 or absent holds iff the independent term is
+  canonical and dominates the unshifted coherent one (`broadcast_pick_invariant_iff`). This is not a symbolic
+  substitution test. For K growing copies and a common factor, the independent order is reached at absence or
+  relative mean at most K^(-1/2), the full coherent order only at relative order one (`broadcastValue_endpoints`).
+- At a single use with fixed output-gradient exponents, the two-scale minimum stays at the independent minimum
+  iff a minimizing scale reaches its independent order (`broadcast_pick_min_iff`). With equal independent
+  readings and a training-only mean, init fixes this minimum however large the training mean. An upper
+  bound alone does not establish that init absence (`broadcast_growing_witness`).
+
 Not proved: that a `none` from `MaxPlus.solve` means no solution or that `Derived.vars` lists every variable read.
 The multipliers, init and 1 - beta clocks are not checked.
 
