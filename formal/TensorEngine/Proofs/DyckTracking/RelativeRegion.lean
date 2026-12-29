@@ -98,4 +98,64 @@ lemma trials_controlled (h : FreeReusable U K) (hk : k < K) (m : PosProfile C)
     exact hB.le
   · exact (t.price j r).trans (mul_le_mul_of_nonneg_right hab (linkBudget_nn _ _ _ _))
 
+/-- Frozen score minus the score of the actual moving law, not of another
+supplied recursion. The coordinates of the latter are the original innovations. -/
+def Trial.gap (t : Trial U K k R A W) (a : Entries k) (d : Row k) : ℝ :=
+  responseAt U (project U t.profile k) t.V (a + t.δ • t.z) d -
+    ∫ x, xAt U t.profile k k x * ((W t.profile).symm d ⬝ᵥ x) ∂stdPi k
+
+variable (h : FreeReusable U K) (hk : k < K)
+include h hk
+
+private lemma region_levels (R : ℝ) :
+    Levels U (fun i : Region U K R => i.val) k ∧
+    ∃ (a : Region U K R → Entries k) (D : ℝ), Ready U (fun i => i.val) a D := by
+  have hm := fun i : Region U K R => refocusMass_region i le_rfl
+  have hl := le_add_of_nonneg_right (a := (1:ℝ)) (sum_nonneg fun j (_ : j ∈ range K) =>
+    sum_nonneg fun r (_ : r ∈ range j) =>
+      mul_nonneg (Nat.cast_nonneg (Fintype.card (Refocusing U j r))) (le_max_right R 0))
+  obtain ⟨hs, ht⟩ := controlled_population (N := fun i : Region U K R => i.val) h hl hm hk.le
+  exact ⟨hs, prepare hk.le hl hm ht⟩
+
+/-- Relative continuity of the source response at the moving population law.
+One population solution works for all box radii and perturbations, and one
+representative of the change works for all directions on the support. -/
+theorem reuse_relative_region (R : ℝ) :
+    ∃ (a : Region U K R → Entries k) (D : ℝ), Ready U (fun i => i.val) a D ∧
+      ∀ A : ℝ, 0 < A → ∃ c : ℝ, 0 ≤ c ∧
+      ∀ t : Trial U K k R A (liftEquiv h hk.le), ∃ b : Row k,
+        (∀ j, |b j| ≤ c * t.δ * tolerance U t.profile k j) ∧
+        (∀ j : Fin k, j.val ∈ U.partners k →
+          U.edgeRatio k t.profile * |b j| ≤ c * t.δ * (1+k) * linkBudget U t.profile k j) ∧
+        ∀ d, project U t.profile k d = d → t.gap (a t.i) d = b ⬝ᵥ d := by
+  obtain ⟨hs, a, D, ha⟩ := region_levels h hk R
+  refine ⟨a, D, ha, fun A hA => ?_⟩
+  let I := Trial U K k R A (liftEquiv h hk.le)
+  let N := fun t : I => t.profile
+  let m : PosProfile C := ⟨fun _ => 1, fun _ => one_pos⟩
+  obtain ⟨B, hB, hbase, hinc⟩ := trials_controlled h hk m hA ha (liftEquiv h hk.le)
+  obtain ⟨E, hw⟩ := hs.envelope h hk.le
+  have hv : Envelope (fun t : I => t.V) A :=
+    ⟨hA, fun t => t.env.upper (), fun t => t.env.inv (), fun t => t.env.scale ()⟩
+  have hc : CovClose (fun t : I => liftEquiv h hk.le t.profile) (fun t => t.V) (fun t => t.δ) :=
+    fun t => t.cov
+  obtain ⟨c, h0, hb⟩ := relative_coefficients (N := N) (fl := fun t => profFloor (N t)) h hk
+    (fun t j => (profFloor_pos _ _).le) (fun t => t.scale) hc
+    (hw.reindex (fun t : I => t.i) (le_max_left E A))
+    (hv.reindex id (le_max_right E A)) hB hbase hinc
+  refine ⟨c, h0, fun t => ?_⟩
+  obtain ⟨b, hle, he⟩ := hb t
+  refine ⟨b, hle, fun j hj => ?_, fun d hd => ?_⟩
+  · have hh := close_tolerance t.profile hj
+    refine (mul_le_mul_of_nonneg_left (hle j) (U.edgeRatio_pos k _).le).trans ?_
+    rw [mul_left_comm, mul_assoc (c*t.δ)]
+    exact mul_le_mul_of_nonneg_left hh (mul_nonneg h0 t.scale.1.le)
+  · have eq := project_fixed h hk.le m t.profile
+    rw [eq] at he
+    refine Eq.trans ?_ (he d hd)
+    unfold Trial.gap responseAt
+    refine congrArg (_ - ·) (integral_congr_ae ?_)
+    filter_upwards [(ha.fits t.i).predict h hk t.profile] with ξ hξ
+    exact congrArg (· * _) hξ.symm
+
 end TensorEngine.DyckTracking.AllRoots
