@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 import pytest
 
-from tensor_engine import ADAM, Graph, assumptions, backward_scale, certificate, core, derive_for, parameterize, provenance
+from tensor_engine import (ADAM, Graph, Mono, assumptions, backward_scale, certificate, core, derive_for, parameterize,
+                           provenance)
 from tensor_engine.exponents import Var
 from tensor_engine.graph import DENSE
 from tensor_engine.objectives import MSE
@@ -41,13 +42,18 @@ def test_square_query_decision_still_needs_its_own_proof():
     assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in report.steps["grad", "first"]
 
 
-def test_a_wide_fixed_fan_ray_keeps_independence_on_the_rendered_rule():
-    """128 × 64 on copies alone has a kernel even though 128 / (64n) tends to zero on width."""
+def _wide_projection(**source_axes):
     g = Graph()
-    s = g.dim("source", copies=1, base_size=8)
+    s = g.dim("source", base_size=8, **source_axes)
     d = g.dim("hidden", width=1, base_size=64)
     x = g.linear(g.input("x", s, encoding=DENSE), d, "first")
     g.loss(g.linear(x, g.dim("features", base_size=128), "project"), MSE)
+    return g
+
+
+def test_a_wide_fixed_fan_ray_keeps_independence_on_the_rendered_rule():
+    """128 × 64 on copies alone has a kernel even though 128 / (64n) tends to zero on width."""
+    g = _wide_projection(copies=1)
     ds, es = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
     laws = {assumptions.RANDOM_BACKWARD_INDEPENDENCE.name, assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name}
     assert laws <= {p.name for p in parameterize(ds, ADAM)["first"].assumes}
@@ -64,6 +70,16 @@ def test_a_wide_fixed_fan_ray_keeps_independence_on_the_rendered_rule():
         read, premises, _ = r.step_reads[key]
         assert "linear_backward_random" in read and "tall_backward_scale" not in read
         assert laws <= set(premises)
+
+
+def test_a_propagation_share_can_introduce_a_fixed_fan_ray_outside_the_graph():
+    g = _wide_projection()
+    share = assumptions.Propagation((("project", Mono.of(extra=-1)),))
+    ds = derive_for(g, ADAM, assumptions.Assumptions(propagation=share))
+    assert "extra" not in g.scaling_axes and "extra" in ds.solve_axes
+    laws = {assumptions.RANDOM_BACKWARD_INDEPENDENCE.name, assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name}
+    assert laws <= {p.name for p in parameterize(ds, ADAM)["first"].assumes}
+    assert laws <= {v.name for v in ds.decided if v.outcome == assumptions.Decision.UNDECIDED}
 
 
 def test_a_band_covers_every_axis_and_does_not_leak_between_solve_scopes():
