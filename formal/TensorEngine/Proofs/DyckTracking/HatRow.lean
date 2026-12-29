@@ -1,4 +1,4 @@
-/- P479 Lemma 2* (B): the hat recursion as a kernel step on the hat law, the Yang shift of the new row slot, and
+/- The hat recursion as a kernel step on the hat law, the Yang shift of the new row slot, and
    polynomial growth of the triangular map Ψ. -/
 import TensorEngine.Proofs.DyckTracking.Hat
 

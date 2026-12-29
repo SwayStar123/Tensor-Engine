@@ -1,4 +1,4 @@
-/- P484 §12.1, the local inputs of the bounded-size rate: with bounded population scalars the map centres are
+/- Local inputs of the bounded-size rate: with bounded population scalars the map centres are
 compact, local θ-jets give jet boxes of every small common radius, scalar maps continuous at the centres (`MapsCont`)
 share a continuity modulus over the Dyck region, and a forward schedule started small ends small. -/
 import TensorEngine.Proofs.DyckTracking.FbWitness

@@ -1,4 +1,4 @@
-/- P479 Lemma 2* (C): one hat step maps hat oscillations to hat oscillations. The row-slot oscillation of the kernel
+/- One hat step maps hat oscillations to hat oscillations. The row-slot oscillation of the kernel
    integral is the sum of the oscillation of the test (weight `w j`) and the shift lemma applied to the shift
    `Ż z - Ż z'` of the new row slot (weight `w k * b j`). -/
 import TensorEngine.Proofs.DyckTracking.HatStep

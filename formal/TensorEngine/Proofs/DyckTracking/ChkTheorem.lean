@@ -1,4 +1,4 @@
-/- P483 §13-§14: the failure rate `K_s ν^(-s)` of the good event, and the rate theorem for the fitted chains. -/
+/- The failure rate `K_s ν^(-s)` of the good event, and the rate theorem for the fitted chains. -/
 import TensorEngine.Proofs.DyckTracking.ChkCaps
 import TensorEngine.Proofs.DyckTracking.ChkRate
 import TensorEngine.Proofs.DyckTracking.NullSet

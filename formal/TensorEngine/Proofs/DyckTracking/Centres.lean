@@ -1,4 +1,4 @@
-/- Compactness data of P484 §0.1 and §6: the closed centres of the population scalars and the positive minimum of the
+/- Compactness data: the closed centres of the population scalars and the positive minimum of the
 support integral of a gate family. -/
 import TensorEngine.Proofs.DyckTracking.Regression
 
@@ -40,7 +40,7 @@ lemma centres_compact {k : ℕ} (hb : ∃ B, ∀ i : Region U K R, ‖thetaStar 
 def mapCentres (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (ℓ : Fin L) : Set (Row ℓ.val) :=
   closure ((fun n => prior ℓ (thetaStar U n (U.skeleton.time ℓ))) '' DyckRegion U K R)
 
-/-- P484 §0.1: gates and moments have θ-jets on a neighbourhood of the closure of the population scalars at which they
+/-- Gates and moments have θ-jets on a neighbourhood of the closure of the population scalars at which they
 are read over the Dyck region: the gate of step `k` at those of steps `k` to `K`, the moment at its inputs. -/
 structure LocalJets (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop where
   /-- The gate of step `k` is evaluated at the scalars of steps `k` to `K`: the later steps reread it in their tests. -/

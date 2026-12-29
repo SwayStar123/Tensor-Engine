@@ -1,4 +1,4 @@
-/- P479 Lemma 2: one backward Gaussian transition propagates coordinate oscillations, not Lipschitz constants; the
+/- One backward Gaussian transition propagates coordinate oscillations, not Lipschitz constants; the
 regular laws and the cost of the kernel. -/
 import Mathlib.Algebra.Order.Star.Real
 import TensorEngine.Proofs.BorelFeedback.Envelope

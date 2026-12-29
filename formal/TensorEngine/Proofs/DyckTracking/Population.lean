@@ -1,4 +1,4 @@
-/- P479 Lemma 2: induction on the executed prefix, at the exact moving Convention II parameters, with constants
+/- Induction on the executed prefix, at the exact moving Convention II parameters, with constants
    polynomial in the size of each profile, and Lemma 2(3), the conditional expectation specified by its pairing with
    every polynomially bounded prefix test. -/
 import TensorEngine.Proofs.DyckTracking.Bounds

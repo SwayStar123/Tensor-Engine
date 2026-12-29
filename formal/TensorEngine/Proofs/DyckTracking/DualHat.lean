@@ -1,4 +1,4 @@
-/- P479 Lemma 2* (A), (B), (D): E[Y_t R(Ψ(Ẑ))] is the derivative at 0 of E[R(Ψ(Ẑ + h e_t))] (Cameron–Martin), which the
+/- E[Y_t R(Ψ(Ẑ))] is the derivative at 0 of E[R(Ψ(Ẑ + h e_t))] (Cameron–Martin), which the
    hat chain turns into a single kernel step at the hat t whose row slot is shifted by h: the shift lemma bounds it by
    the oscillation of the chain at t, itself bounded by the read-path budget of the Yang links. -/
 import TensorEngine.Proofs.DyckTracking.HatChain

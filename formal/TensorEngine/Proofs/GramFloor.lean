@@ -31,7 +31,9 @@ lemma exists_quad_floor {ι : Type} [Fintype ι] (G : ι → ι → ℝ)
     refine (pi_norm_le_iff_of_nonneg zero_le_one).2 fun a => ?_
     rw [Real.norm_eq_abs, ← sq_le_one_iff_abs_le_one]
     exact (single_le_sum (f := fun a => v a ^ 2) (fun _ _ => sq_nonneg _) (mem_univ a)).trans hv.le
-  have hne : S.Nonempty := ⟨Pi.single a₀ 1, by simp only [hS, Set.mem_ofPred_eq]; simp [Pi.single_apply]⟩
+  have hne : S.Nonempty := ⟨Pi.single a₀ 1, by
+    simp only [hS, Set.mem_ofPred_eq]
+    simp [Pi.single_apply]⟩
   obtain ⟨v₀, hv₀, hmin⟩ := hSc.exists_isMinOn hne hQc.continuousOn
   have hv0 : v₀ ≠ 0 := fun h => by simp [hS, h] at hv₀
   refine ⟨Q v₀, hpos v₀ hv0, fun v => ?_⟩
@@ -46,7 +48,9 @@ lemma exists_quad_floor {ι : Type} [Fintype ι] (G : ι → ι → ℝ)
   have hw : r⁻¹ • v ∈ S := by
     simp only [hS, Set.mem_ofPred_eq, Pi.smul_apply, smul_eq_mul, mul_pow, ← mul_sum, ← hr2]
     field_simp
-  calc Q v₀ * ∑ a, v a ^ 2 = r ^ 2 * Q v₀ := by rw [hr2]; ring
+  calc Q v₀ * ∑ a, v a ^ 2 = r ^ 2 * Q v₀ := by
+          rw [hr2]
+          ring
     _ ≤ r ^ 2 * Q (r⁻¹ • v) := mul_le_mul_of_nonneg_left (isMinOn_iff.1 hmin _ hw) (sq_nonneg _)
     _ = Q (r • r⁻¹ • v) := (hscale _ _).symm
     _ = Q v := by rw [smul_inv_smul₀ hr.ne']

@@ -1,5 +1,5 @@
 /- θ-jets: Borel families whose mixed θ-derivatives, each coordinate differentiated at most once, live on a box and
-are controlled there; their cube form and the pull of cube jets into larger cubes (P484 §2, §10). -/
+are controlled there; their cube form and the pull of cube jets into larger cubes. -/
 import TensorEngine.Proofs.DyckTracking.POsc
 
 open MeasureTheory Set Finset Real

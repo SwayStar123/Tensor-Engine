@@ -1,4 +1,4 @@
-/- P479 Corollary 2*: the regression coefficients and pivots of the hat recursion are polynomial in the Gram moments and
+/- The regression coefficients and pivots of the hat recursion are polynomial in the Gram moments and
    the inverse pivots, by Cholesky and back substitution. -/
 import TensorEngine.Proofs.DyckTracking.DualHat
 

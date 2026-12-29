@@ -24,7 +24,7 @@ def massCap (k : ℕ) (R : ℝ) : ℝ :=
 def pivotFloor (k : ℕ) (n : PosProfile C) : ℝ :=
   (insert 1 (((range k).filter fun j => 0 < pivot U n j).image (pivot U n))).min' (insert_nonempty _ _)
 
-/-- Refocus mass (sum over trees) over the pivot floor (cap at one): P483's `Λ/π` up to polynomial factors. -/
+/-- Refocusing mass divided by the pivot floor, which is capped at one. -/
 def size (k : ℕ) (n : PosProfile C) : ℝ := refocusMass U k n / pivotFloor U k n
 
 variable {U} {k j : ℕ} {n : PosProfile C}

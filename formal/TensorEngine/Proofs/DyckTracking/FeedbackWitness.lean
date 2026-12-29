@@ -179,7 +179,7 @@ lemma gate_eq_zero_iff {k : ℕ} (hk : k < 2) (u : Row k) (θ θ' : Row 1) :
   · simp [gate_zero]
   · simp [gate_one, (rmsScale_pos _).ne']
 
-/-- The jets of every polynomial gate and moment of the RMS usage on every box of radius one. -/
+/-- The RMS gate and mean-square moment have polynomially bounded jets on every box of radius one. -/
 lemma rms_boxes {ι : Type} (N : ι → PosProfile Bool) : JetBoxes rmsUsage 2 N (fun _ => 1) :=
   .of_univ (fun _ => ⟨one_pos, le_rfl⟩) gate_jet moment_jet
 

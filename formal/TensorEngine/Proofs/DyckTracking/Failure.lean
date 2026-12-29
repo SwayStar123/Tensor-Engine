@@ -1,4 +1,4 @@
-/- P483 §13 probability accounting at forward tolerances: the failure probability of the good event of a sample from the
+/- Probability accounting at forward tolerances: the failure probability of the good event of a sample from the
    failure probabilities of its energy checks, dead steps and local sampling events, on a good prefix whose scalars are
    within the schedule. -/
 import TensorEngine.Proofs.DyckTracking.Avoid
