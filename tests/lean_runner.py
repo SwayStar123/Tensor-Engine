@@ -147,12 +147,16 @@ def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol
         assert err <= tol, f"{what} case {i}: Lean and torch_ops differ by {err:.3e} (> {tol})"
         worst = max(worst, err)
     print(f"{what}: {len(refs)} cases, max relative difference {worst:.2e}")
-    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):    # Coverage replays only checked outputs.
-        for got in lean_out:
-            if case := getattr(got, "primcheck_case", None):
-                exe_name, query, answer = case
-                with (Path(directory) / f"{exe_name}.jsonl").open("a", encoding="utf-8") as recorded:
-                    recorded.write(json.dumps({"query": query, "answer": answer}) + "\n")
+    for got in lean_out:
+        if case := getattr(got, "primcheck_case", None):
+            record(*case)
+
+
+def record(exe_name: str, query: str, answer: str) -> None:
+    """Keep a query whose answer a test has checked: coverage replays only checked outputs."""
+    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):
+        with (Path(directory) / f"{exe_name}.jsonl").open("a", encoding="utf-8") as recorded:
+            recorded.write(json.dumps({"query": query, "answer": answer}) + "\n")
 
 
 def primcheck_dispatch(source: str, function: str) -> dict[str, str]:
