@@ -33,6 +33,10 @@ def view (t : Term.Valued) (i : Nat) : Bool :=
   (position t.term (t.labelsOf t.term.root) .position).any fun (p, _) =>
     viewAt t p i t.term.nodes.size t.term.root
 
+/-- All axes of the parameter leaf, once each. -/
+def orderOk (rank : Nat) (order : List Nat) : Bool :=
+  order.length == rank && decide order.Nodup && order.all (· < rank)
+
 /-- A column selection. The table has exactly the output features followed
     by the one feature contracted with the ids. Check both operand orders. -/
 def eitherOrder (f : Nat → Nat → Bool) (a b : Nat) : Bool := f a b || f b a

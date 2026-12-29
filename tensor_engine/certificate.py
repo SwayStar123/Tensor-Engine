@@ -35,7 +35,7 @@ from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .exponents import Mono, Var, is_envelope
-from .graph import Op
+from .graph import Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
@@ -198,6 +198,18 @@ def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
     return fields
 
 
+def _storage_fields(op: Op) -> dict[str, str]:
+    """Raw storage and the literal order of a permutation. A general map's axis
+    lineage is not its executed coordinate map and cannot supply this field."""
+    if op.param is None:
+        return {}
+    view = op.attrs.get("parameter_map")
+    order = view.apply.order if view is not None and isinstance(view.apply, StorageOrder) else ()
+    return {"ball": str(int(op.param.ball is not None)), "groups": str(len(op.param.group_dims)),
+            "pview": str(int(view is not None)), "rawOrder": ",".join(map(str, order)) or "-",
+            "reused": str(int(op.param.tied)), "execTranspose": str(int(bool(op.attrs.get("execution_transpose"))))}
+
+
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
                 zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
@@ -232,10 +244,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
                 "law": _law(op, zero_params),
-                # Raw storage metadata for the core's column check, not an overlap carry.
-                **({} if op.param is None else {
-                    "ball": str(int(op.param.ball is not None)), "groups": str(len(op.param.group_dims)),
-                    "pview": str(int(op.attrs.get("parameter_map") is not None)), "reused": str(int(op.param.tied))}),
+                **_storage_fields(op),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
                 "ord": str(rank[id(op)]),
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",

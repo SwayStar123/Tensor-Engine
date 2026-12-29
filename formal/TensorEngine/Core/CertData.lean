@@ -414,12 +414,20 @@ def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
 /-- The op as read by the product law decision. -/
 def GOp.productOp (g : GOp) (c : Cert) : Product.Op := ⟨g.node c, g.unknown⟩
 
-/-- Unmodified iid storage in the checked column orientation. Require positive
-    evidence of absence of a parameter view, reuse, grouping and norm ball. -/
+/-- Only an executed pure permutation can reorient an iid table. -/
+def GOp.order (g : GOp) : Option (List Nat) := do
+  let s ← g.fields.lookup "rawOrder"
+  (s.splitOn ",").mapM String.toNat?
+
+def GOp.tableLayout (g : GOp) : Bool :=
+  (g.fields.lookup "pview" == some "0" && g.fields.lookup "rawOrder" == some "-") ||
+  (g.fields.lookup "pview" == some "1" && g.order.any (ValueRows.orderOk g.overlap.tableRank))
+
+/-- Require unmodified iid storage and no reuse, grouping or norm ball. -/
 def GOp.rawTable (g : GOp) : Bool :=
   g.draw && !g.mapped && g.param.isSome && g.factor.isSome &&
     Protocol.str g.fields "law" "-" == "gaussian" &&
-    ["ball", "groups", "pview", "reused", "transpose"].all fun k => g.fields.lookup k == some "0"
+    g.tableLayout && ["ball", "groups", "reused", "transpose", "execTranspose"].all fun k => g.fields.lookup k == some "0"
 
 /-- The op as read by the overlap decision. -/
 def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op :=
@@ -1031,7 +1039,8 @@ private def termCarries (f : Protocol.Fields) (param pz : Bool) (ov : Overlap.Da
         | _ => none
       let view := !param && ov.roles == [none] && rowAxis.any (ValueRows.view t)
       let column := param && rowAxis == some 1 && ValueRows.column t
-      pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis, view, column })
+      let tableRank := if column then (t.labelsOf t.term.root).length - 1 else 0
+      pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis, view, column, tableRank })
     | _ => throw "a malformed valued term"
   | _ => throw "a malformed valued term"
 
