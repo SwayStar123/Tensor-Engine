@@ -478,7 +478,10 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
 
 def test_without_the_core_witness_search_cannot_promote_a_held_read_or_placement(monkeypatch):
     from tests.test_tied_head_gauge import shared_free
+    prepared = shared_free(ONE)
     monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(solve.CoreUnavailableWarning), pytest.raises(DerivationError, match="verified core unavailable"):
+        derive_for(prepared, ADAM, init={"W_s": ONE})
     with pytest.warns(solve.CoreUnavailableWarning):
         d = derive_for(tied_roundtrip(), ADAM)
     assert core.UNAVAILABLE in d.stated and d.params["W"].sigma == Mono.of(width=-1)
@@ -531,6 +534,9 @@ def test_an_inherited_change_cannot_witness_a_missing_own_update(monkeypatch):
     d = derive_for(g, ADAM)
     assert d.own["W"] == d.attained_delta["W"] == ONE and d.attained_own["W"] is None
     assert "W" in d.exempt and not d.unmet()
+    assert d.unattained_delta["W"] == ONE
+    for premises in (d.stated, d.param_stated["W"]):
+        assert any(p.name == UNCANCELLED and "W" in p.at for p in premises)
     assert any(s.name == "non-lazy tensor at W" and "unwitnessed" in s.line for s in d.stated)
 
 
@@ -543,7 +549,9 @@ def test_a_block_budget_does_not_witness_the_whole_change():
         assert not d._lazy_change(name) and d._lazy_change(name, attained=True) == (Mono.of(depth=-1),)
         assert any(p.name == solve.non_lazy_tensor(name).name and "unwitnessed" in p.line for p in d.stated)
         assert name in d.uncancelled_non_lazy()
-        assert any(p.name == UNCANCELLED and name in p.at for p in d.param_stated[name])
+    # Additive biases are owned by the nearest scaling parameters, the two norm gains.
+    for gain, bias in (("ln1", "b1"), ("ln2", "b2")):
+        assert any(p.name == UNCANCELLED and {gain, bias} <= set(p.at) for p in d.param_stated[gain])
     # A larger inherited change protects only the total, not a tie at the smaller own scale.
     same = Mono.of(depth=-1)
     tied = replace(d, attained_delta={**d.attained_delta, "ln1": ONE},

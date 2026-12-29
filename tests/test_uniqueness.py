@@ -464,6 +464,26 @@ def test_an_open_score_can_lose_its_witness_while_its_upper_bound_stays_unit(mon
     assert not uq.exact_at(d, call, slower)
 
 
+def test_an_override_and_a_declared_zero_init_have_the_same_exactness():
+    from tensor_engine.assumptions import Decision, non_lazy_tensor
+    for declared in (False, True):
+        g = Graph()
+        width = g.dim("w", width=1)
+        h = g.stream(g.linear(g.input("tokens", g.dim("in")), width, "embed"), "stream", depth=Mono())
+        g.loss(g.linear(g.residual(h, g.linear(h, width, "W"), "res"), g.dim("out"), "out", zero_init=declared))
+        d = derive_for(g, ADAM, init={} if declared else {"out": "zero"})
+        call = d.uniqueness().solves[0].call
+        slower = {Var("mu", "W"): F(-2)}
+        _, _, evaluate = uq._along(d, call)
+        moved, _, _ = evaluate({**call.solution, **slower})
+        assert "W" in d.exempt and moved.exempt == d.exempt
+        fresh = dataclasses.replace(moved, reads=None, exempt=None, attained_compared=None)
+        assert fresh.lazy()["W"] == Mono.of(t=-1) and fresh.exempt == d.exempt
+        solve._decide_desiderata(moved.graph, moved)
+        assert any(x.name == non_lazy_tensor("W").name and x.outcome is Decision.FAILED for x in moved.decided)
+        assert uq.exact_at(d, call, slower) is False
+
+
 def test_every_witness_is_exact():
     """The pure-order transformers' choices and the pinned SP dropout MLP's choice have exact witnesses."""
     found = []

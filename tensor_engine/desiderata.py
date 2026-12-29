@@ -229,9 +229,13 @@ class DesiderataReport:
         """Fill `reads`, `exempt` and `attained_compared` where the derivation was built by `evaluate` (not solved):
         read them off the graph's desiderata build, which makes the non-lazy rows."""
         if self.reads is None or self.exempt is None or self.attained_compared is None:
-            zero = {name for name, p in self.graph.params.items() if p.zero_init}
-            from . import solve
-            built = solve.build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {}, True)
+            from . import provenance, solve
+            zero = {name for name, p in self.graph.params.items()
+                    if (self.scales[name].sigma is None if name in self.scales else p.zero_init)}
+            grown = {name: s.grown for name, s in self.scales.items() if s.mu is None and s.grown is not None}
+            with provenance.scoped(dict.fromkeys(zero, "zero")):
+                resolved = solve.resolve_assumptions(self.graph, self.assumptions)
+                built = solve.build(self.graph, resolved, {}, zero, grown, True)
             self.reads, self.exempt, self.attained_compared = built.reads, built.exempt, built.attained_compared
 
     def unmet(self) -> dict[str, dict]:

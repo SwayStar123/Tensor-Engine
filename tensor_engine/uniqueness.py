@@ -45,10 +45,9 @@ sends to the verified core's `solver` request (`Solver.uniqueOk`): the maximalit
 gauge directions, the witnesses of the choices, and face bounds. Lean's soundness theorem turns those into statements
 over the reals. Computed but not certified in Lean: the choices' `competitors` / `comoving` summaries (differences of two
 points), the `effects` and `exact` (a re-evaluation by `solve.evaluate`, which is not an LP), and `symmetry_problems`.
-The desiderata's alternatives read the LP's bound variables where no exact scale expression exists. S contains every
-exactly stable point meeting the desiderata exactly (the bound variables take the exact scales), so a bound proved over S
-holds over the exact set, and the engine's point, which is exact, is the exact set's lexicographic maximum too; a witness
-is a point of S, and `exact_at` says whether it is also exact.
+S relaxes the witnessed system, not the all-terms feasibility check. Its bound variables may exceed actual scales.
+A point of S can therefore still miss a witness on evaluation. `exact_at` checks that no comparison loses evidence
+relative to the engine point; open comparisons on that point remain conditional.
 
 Nothing here is specific to a model, a layer role or an optimizer: it reads the LPs the engine solved
 (`solver_certificates.capture`).
@@ -569,6 +568,8 @@ def _along(derivation, call: sc.LexSolve):
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     d = derivation
     graph = d.graph.along(weights)
+    d._structure()
+    reads = solve._project_reads(d.reads, weights)
     assumptions = solve._along_assumptions(d.assumptions, weights, d.graph, graph)
 
     def evaluate(solution: dict[Var, Fraction]):
@@ -577,9 +578,13 @@ def _along(derivation, call: sc.LexSolve):
         solved = {}
         for name, p in graph.params.items():
             sigma = None if d.params[name].sigma is None else mono(Var("sigma", name))
-            solved[name] = solve._scales(p, sigma, mono(Var("mu", name)) if p.trainable else None, None)
+            grown = d.scales[name].grown if p.pretrained else None
+            solved[name] = solve._scales(p, sigma, mono(Var("mu", name)) if p.trainable else None,
+                                         None if grown is None else solve.along_scale(grown, weights))
         factors = {op.output.name: mono(Var("alpha", op.output.name)) for op in graph.free_scales}
-        return solve._evaluated(graph, solved, assumptions, factors), solved, factors
+        point = solve._evaluated(graph, solved, assumptions, factors)
+        point.reads, point.exempt, point.attained_compared = reads, d.exempt, d.attained_compared
+        return point, solved, factors
 
     return graph, assumptions, evaluate
 
@@ -616,6 +621,7 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
     does not (S is a relaxation of the exact requirements: a witness is exact only if the exact check passes). None if
     it does not evaluate."""
     _, _, evaluate = _along(derivation, call)
+
     def comparisons(d):
         # The certificate still requires the witness rows. An open regime can lose its witness without
         # losing its upper bound, and own and total change need not lose their witnesses together.
@@ -631,7 +637,8 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
                 name = t.name
                 if d.delta[name] is not None:
                     target = d.forward[name].min(Mono())
-                    for part, upper, witness, gain in d._change_bounds(name, reported=True):
+                    # Exemption waives a search row, not a member failure at the new point.
+                    for part, upper, witness, gain in d._change_bounds(name):
                         yield (part, name), upper + gain - target
                         yield (part, name, "witness"), None if witness is None else witness + gain - target
 

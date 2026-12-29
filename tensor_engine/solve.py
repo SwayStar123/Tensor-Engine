@@ -822,19 +822,12 @@ class Derivation(DesiderataReport):
     def uncancelled_non_lazy(self) -> list[str]:
         """Each comparison reaching its target through a witness needs noncancellation even if the other
         comparison is still open. No premise where the rest is strictly smaller."""
-        return [name for name in self._unattained_non_lazy()
-                if any(change is not None and self.forward[name].min(ONE).le(change + gain)
-                       and not uncancelled(change, self.unattained_delta[name])
-                       for _, _, change, gain in self._change_bounds(name))]
-
-    def _unattained_non_lazy(self) -> list[str]:
-        """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
-        an unattained part."""
         self._structure()
-        lazy = self.lazy()
         return [t.name for t in self._learning()
-                if self.delta[t.name] is not None and t.name not in lazy and t.name not in self.exempt
-                and self.unattained_delta.get(t.name) is not None]
+                if self.delta[t.name] is not None and (rest := self.unattained_delta.get(t.name)) is not None
+                and any(change is not None and self.forward[t.name].min(ONE).le(change + gain)
+                        and not uncancelled(change, rest)
+                        for _, _, change, gain in self._change_bounds(t.name, reported=True))]
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -6616,6 +6609,11 @@ def _given_pins(graph: Graph, axis: str, variables, independent, initial) -> dic
     return pinned
 
 
+def _project_reads(reads, rates):
+    """The graph and scales live on t. A gain in the original coordinates would disappear there."""
+    return tuple(replace(r, gain=along_scale(r.gain, rates)) if r.gain.axes else r for r in reads)
+
+
 def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
                 couplings: bool = False, pinned_factors: dict[str, Mono] | None = None, hold_inits: bool = False,
                 every_level: bool = True, unproved: str = "", builds: list | None = None, *, limits=()) -> Derivation:
@@ -6685,8 +6683,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
         point = _evaluated(g, solved, a, factors, unsettled)
         if rates is not None:
-            # The graph and scales live on t. A gain in the original coordinates would disappear there.
-            point.reads = tuple(replace(r, gain=along_scale(r.gain, rates)) if r.gain.axes else r for r in reads)
+            point.reads = _project_reads(reads, rates)
         return point
 
     def structured(d: Derivation) -> Derivation:
