@@ -68,14 +68,61 @@ def test_binding_sees_the_executed_chart_and_its_upstream_proof(monkeypatch):
     producer = s.primitives.of(source.producer)
     floor = producer.entry_floor
 
-    def bad_floor(owner, floors):
-        if owner.attrs.get("embedding"):
-            return base.POSITIVE
-        return floor(owner, floors)
+    def misread(key):
+        def bad_floor(owner, floors):
+            if owner.attrs.get(key):
+                return base.POSITIVE
+            return floor(owner, floors)
+        return bad_floor
 
-    monkeypatch.setitem(vars(producer), "entry_floor", bad_floor)
-    with pytest.raises(AssertionError, match="embedding"):
-        s._build_attribute_encoding_witnesses()
+    # A name also read on the consumer, then one also used by the producer's verified slot wire.
+    for key in ("region", "embedding"):
+        monkeypatch.setitem(vars(producer), "entry_floor", misread(key))
+        with pytest.raises(AssertionError, match=key):
+            s._build_attribute_encoding_witnesses()
     monkeypatch.setitem(source.producer.attrs, "embedding", True)
     with pytest.raises(DerivationError, match="cancellation law"):
         observe()
+
+
+def test_chart_input_evidence_wires(monkeypatch):
+    """The chart proof reads slots, parameter signs and draw freshness. Check each wire against the source."""
+    import pytest
+    from tensor_engine.defn import scalar, slots, writes
+    from tensor_engine.frontend import ParameterMap
+    from tensor_engine.primitives.base import PARAM
+    from tests import rulecheck_differential_shared as s
+
+    op = s.chart_graph().tensors["lift"].producer
+    primitive = s.primitives.of(op)
+    d = primitive.defn(op)
+
+    def inputs():
+        reads = {}
+        with s.term_memo.scope():
+            s.term_memo.term_for(primitive, op)
+            with s._attribute_accesses([reads]):
+                facts = slots.facts(primitive, op)
+                program = scalar.program(op, d, [None])[1]
+                fresh = writes.fresh(op)
+        assert reads[op] == {"embedding", "parameter_map"}, reads[op]
+        return facts.linear, program, fresh
+
+    linear, raw, fresh = inputs()
+    assert linear == (0, PARAM) and " param " in raw and fresh
+    with monkeypatch.context() as change:
+        change.setitem(op.attrs, "embedding", True)
+        assert inputs() == ((PARAM,), raw, True)
+    mapped = ParameterMap(1., 1., lambda x: x.exp(), value_changing=True, sign=1)
+    monkeypatch.setitem(op.attrs, "parameter_map", mapped)
+    linear, wire, fresh = inputs()
+    assert linear == (0,) and " leaf 1 0 0 0 0 " in wire and not fresh
+    encode = scalar._encode
+
+    def misread(owner, *args):
+        owner.attrs.get("unwitnessed_map")
+        return encode(owner, *args)
+
+    monkeypatch.setattr(scalar, "_encode", misread)
+    with pytest.raises(AssertionError, match="unwitnessed_map"):
+        inputs()
