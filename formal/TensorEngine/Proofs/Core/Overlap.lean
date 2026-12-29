@@ -27,7 +27,6 @@ import Mathlib.Logic.Relation
 import TensorEngine.Core.Overlap
 import TensorEngine.Proofs.Core.Dependence
 import TensorEngine.Proofs.Core.Fold
-import TensorEngine.Proofs.Core.Orthogonal
 
 namespace TensorEngine.Core.Overlap
 
@@ -390,7 +389,8 @@ theorem index_sound {α : Type} {pairs : List (String × α)} {s : String} {x : 
       simp only [Array.getD_eq_getD_getElem?, Array.getElem?_modify] at *
       split
       · generalize (ps.foldl put (Array.replicate size []))[i]? = entry at *
-        cases entry <;> simp at * <;> grind
+        cases entry <;> simp at *
+        grind
       · exact fun p hp => List.mem_append_left _ (ih _ hp)
   obtain ⟨l, r, he, _⟩ := List.lookup_eq_some_iff.mp h
   apply incl pairs (bucket s)
@@ -398,40 +398,94 @@ theorem index_sound {α : Type} {pairs : List (String × α)} {s : String} {x : 
   rw [he]
   simp
 
+theorem members_iff {names : List String} {s : String} : members names s = true ↔ s ∈ names := by
+  let pairs := names.map (·, ())
+  let size := pairs.length + 1
+  let bucket := fun k : String => (hash k).toNat % size
+  let put := fun (bs : Array (List (String × Unit))) (p : String × Unit) => bs.modify (bucket p.1) (p :: ·)
+  constructor
+  · intro hm
+    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hm
+    simpa using index_sound hx
+  intro hm
+  have inv (ps : List (String × Unit)) :
+      ∃ l, (ps.foldl put (Array.replicate size []))[bucket s]? = some l ∧
+        ((s, ()) ∈ ps → (s, ()) ∈ l) := by
+    induction ps using List.reverseRecOn with
+    | nil =>
+      have h : bucket s < size := Nat.mod_lt _ (Nat.succ_pos _)
+      exact ⟨[], by simp [h], by simp⟩
+    | append_singleton ps z ih =>
+      obtain ⟨l, hl, hmem⟩ := ih
+      rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+      change ∃ _, ((ps.foldl put (Array.replicate size [])).modify (bucket z.1) (z :: ·))[bucket s]? = _ ∧ _
+      rw [Array.getElem?_modify, hl]
+      split
+      · exact ⟨_, rfl, by grind⟩
+      · exact ⟨l, rfl, by grind⟩
+  obtain ⟨l, hl, hmem⟩ := inv pairs
+  change (((pairs.foldl put (Array.replicate size [])).getD (bucket s) []).lookup s).isSome = true
+  rw [Array.getD_eq_getD_getElem?, hl, Option.getD_some]
+  cases hno : l.lookup s with
+  | none =>
+    have h := List.lookup_eq_none_iff.mp hno (s, ()) (hmem (by simpa [pairs] using hm))
+    simp at h
+  | some _ => rfl
+
+theorem draws_sound {a : Analysis} {n : Dependence.Node} {p : String}
+    (h : draws a p n.ins = true) : a.fresh n p = true := by
+  unfold draws at h
+  obtain ⟨hv, h⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨dep, hd, hall⟩ := (Option.any_eq_true _ _).mp h
+  obtain ⟨⟨q, ts⟩, hmem, he⟩ := List.mem_map.mp (index_sound hd)
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+  refine Bool.and_eq_true_iff.mpr ⟨hv, List.any_eq_true.mpr ⟨(q, ts), hmem, ?_⟩⟩
+  simp only [beq_self_eq_true, Bool.true_and, List.all_eq_true, Bool.not_eq_true'] at hall ⊢
+  intro t ht
+  simpa [← Bool.not_eq_true, members_iff] using hall t ht
+
 def Produces (ops : List Op) (fetch : String → Option Op) : Prop :=
   ∀ t o, fetch t = some o → o ∈ ops ∧ o.node.out = t
 
 /-- One step backwards through the block: the write is a map whose own draw leaves
     the seed, prior stream and its own input unchanged before this layer's carry. -/
 def Writes (ops : List Op) (cs : List Carry) (c : Carry) (seed t prev : String) : Prop :=
-  ∃ o i j y w q, o ∈ ops ∧ o.node.out = t ∧ o.node.stream = some c.start ∧ t ∈ c.block ∧
+  ∃ o i j y w axes kept q, o ∈ ops ∧ o.node.out = t ∧ o.node.stream = some c.start ∧ t ∈ c.block ∧
     o.data.fold = some (i, some j) ∧ o.node.ins[i]? = some prev ∧ o.node.ins[j]? = some y ∧
-    mapBehind ops cs y = some w ∧ w.op.node.param = some q ∧ q ∈ c.own ∧ (∀ k ∈ w.kept, k = none) ∧
-    Independent.{u, v} (ops.map (·.node)) cs w.op.node q ∧
+    w ∈ ops ∧ w.node.out = y ∧ w.node.stream = none ∧ w.declared = some [Role.map axes kept] ∧
+    w.node.param = some q ∧ q ∈ c.own ∧ (∀ k ∈ kept, k = none) ∧
+    Independent.{u, v} (ops.map (·.node)) cs w.node q ∧
     Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [seed, prev] } q
 
 theorem previous_sound {c : Carry} {fetch : String → Option Op} {seed prev : String}
-    (hf : Produces ops fetch) (h : previous (analyse (ops.map (·.node)) cs) ops cs fetch c seed t = some prev) :
-    Writes.{u, v} ops cs c seed t prev := by
+    (hf : Produces ops fetch)
+    (h : previous fetch (draws (analyse (ops.map (·.node)) cs)) (members c.block) (members c.own)
+      c.start seed t = some prev) : Writes.{u, v} ops cs c seed t prev := by
   simp only [previous, bind, Option.bind_eq_some_iff, guard, pure] at h
   obtain ⟨o, ho, _, hg, ij, hij, he⟩ := h
   split at hg <;> try contradiction
   rename_i hstream
   split at he <;> try contradiction
+  simp only [Option.bind_eq_some_iff] at he
+  obtain ⟨prev', hprev, y, hy, w, hw, he⟩ := he
+  split at he <;> try contradiction
+  rename_i hmap
   simp only [Option.bind_eq_some_iff, Option.some.injEq] at he
-  obtain ⟨prev', hprev, y, hy, w, hw, q, hq, _, hg, rfl⟩ := he
+  obtain ⟨q, hq, _, hg, rfl⟩ := he
   split at hg <;> try contradiction
   rename_i hc
-  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem,
+  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, members_iff, Option.isNone_iff_eq_none,
     and_assoc] at hc hstream
-  obtain ⟨hin, hout⟩ := hf _ _ ho
-  exact ⟨_, _, _, _, _, _, hin, hout, hstream.1, hstream.2, hij, hprev, hy, hw, hq,
-    hc.1, by simpa using hc.2.1, fresh_independent hc.2.2.1, fresh_independent hc.2.2.2⟩
+  exact ⟨_, _, _, _, _, _, _, _, (hf _ _ ho).1, (hf _ _ ho).2, hstream.1, hstream.2, hij, hprev, hy,
+    (hf _ _ hw).1, (hf _ _ hw).2, hc.1, hmap, hq, hc.2.1, hc.2.2.1,
+    fresh_independent (draws_sound hc.2.2.2.1), fresh_independent (draws_sound hc.2.2.2.2)⟩
 
 /-- A read anywhere on the path is covered on both sides: from the read to the seed,
     and from the feedback output to the read. -/
 theorem states_sound {c : Carry} {fetch : String → Option Op} {seed : String} {fuel : Nat} {path : List String}
-    (hf : Produces ops fetch) (h : states (analyse (ops.map (·.node)) cs) ops cs fetch c seed fuel t = some path) :
+    (hf : Produces ops fetch)
+    (h : states (previous fetch (draws (analyse (ops.map (·.node)) cs)) (members c.block)
+      (members c.own) c.start seed) c.start fuel t = some path) :
     Relation.ReflTransGen (Writes.{u, v} ops cs c seed) t c.start ∧
     ∀ x ∈ path, Relation.ReflTransGen (Writes.{u, v} ops cs c seed) t x ∧
       Relation.ReflTransGen (Writes.{u, v} ops cs c seed) x c.start := by
@@ -615,149 +669,5 @@ theorem grams_sound {j : Nat} {e : Exp} (h : (grams ops cs)[j]? = some (some e))
   obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
   obtain ⟨s, hs, hg⟩ := Option.bind_eq_some_iff.mp h
   exact ⟨o, s, ho, hs, hg⟩
-
-/-! ### The Gram of an additive carry -/
-
-open Finset MeasureTheory
-
-/-- Aggregate a convex row by id. Its lookup Gram quadratic form is bounded below
-    using the size of the id space, independent of how often the ids repeat. -/
-theorem id_gram_lower {m k : ℕ} (p : Fin m → ℝ) (idx : Fin m → Fin k) (hs : ∑ i, p i = 1) :
-    1 / (k : ℝ) ≤ ∑ i, ∑ j, if idx i = idx j then p i * p j else 0 := by
-  let mass := fun r => ∑ i, if idx i = r then p i else 0
-  have hm : ∑ r, mass r = 1 := by
-    unfold mass
-    rw [sum_comm]
-    simpa using hs
-  have h : (1 : ℝ) ≤ k * ∑ r, mass r ^ 2 := by
-    simpa [hm] using sq_sum_le_card_mul_sum_sq (s := univ) (f := mass)
-  have he : ∑ r, mass r ^ 2 = ∑ i, ∑ j, if idx i = idx j then p i * p j else 0 := by
-    simp only [mass, sq, sum_mul_sum]
-    rw [sum_comm]
-    refine sum_congr rfl fun i _ => ?_
-    rw [sum_comm]
-    exact sum_congr rfl fun j _ => by simp [ite_mul, eq_comm (a := idx j)]
-  rw [← he]
-  rcases Nat.eq_zero_or_pos k with rfl | hk
-  · simp at hm
-  · rw [div_le_iff₀ (by exact_mod_cast hk : (0 : ℝ) < k), mul_comm]
-    exact h
-
-/-- A fixed id space also suffices from above: each id receives at most unit mass. -/
-theorem id_average_upper {m k : ℕ} (p : Fin m → ℝ) (idx : Fin m → Fin k) (v : Fin k → ℝ)
-    (hp : ∀ i, 0 ≤ p i) (hs : ∑ i, p i = 1) :
-    (∑ i, p i * v (idx i)) ^ 2 ≤ ∑ r, v r ^ 2 := by
-  refine (Orthogonal.convex_upper p (v ∘ idx) hp hs).trans ?_
-  calc ∑ i, p i * v (idx i) ^ 2 ≤ ∑ i, p i * ∑ r, v r ^ 2 :=
-        sum_le_sum fun i _ => mul_le_mul_of_nonneg_left
-          (single_le_sum (f := fun r => v r ^ 2) (fun _ _ => sq_nonneg _) (mem_univ _)) (hp i)
-    _ = _ := by rw [← sum_mul, hs, one_mul]
-
-/-- Prefix energy cannot exceed the full depth sum when the fresh writes (include the seed as
-    one term) are pairwise orthogonal in second moment. -/
-theorem prefix_energy_le {Ω τ : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-    {S T : Finset τ} {w : τ → Ω → ℝ} (h : S ⊆ T) (hL : ∀ t ∈ T, MemLp (w t) 2 μ)
-    (hc : ∀ t ∈ T, ∀ u ∈ T, u ≠ t → ∫ ω, w t ω * w u ω ∂μ = 0) :
-    ∫ ω, (∑ t ∈ S, w t ω) ^ 2 ∂μ ≤ ∫ ω, (∑ t ∈ T, w t ω) ^ 2 ∂μ := by
-  rw [Orthogonal.sum_second_moment_of_cross (fun t ht => hL t (h ht))
-      (fun t ht u hu => hc t (h ht) u (h hu)), Orthogonal.sum_second_moment_of_cross hL hc]
-  exact sum_le_sum_of_subset_of_nonneg h fun _ _ _ => integral_nonneg fun _ => sq_nonneg _
-
-/-- One normalised lookup row against a prefix of fresh writes at any other position.
-    Output-row swaps preserve the seed; distinct projected terms are orthogonal (flip
-    the later write, or just its output row). Only the *unweighted* depth energy C is
-    needed: no fourth-moment bound uniform in depth. -/
-theorem stream_cross_bound {Ω τ : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {d : ℕ}
-    (T : Finset τ) (l : Fin d → Ω → ℝ) (w : τ → Fin d → Ω → ℝ) (C : ℝ)
-    (r : Fin d) (hl : ∀ ω, ∑ k, l k ω ^ 2 = (d : ℝ))
-    (hL : ∀ t ∈ T, ∀ k j, MemLp (fun ω => l k ω * w t j ω) 2 μ)
-    (hc : ∀ z ∈ T ×ˢ (univ : Finset (Fin d)), ∀ y ∈ T ×ˢ (univ : Finset (Fin d)), y ≠ z →
-      ∫ ω, (l z.2 ω * w z.1 z.2 ω) * (l y.2 ω * w y.1 y.2 ω) ∂μ = 0)
-    (hs : ∀ t ∈ T, ∀ k, ∃ σ : Ω ≃ᵐ Ω, MeasurePreserving σ μ μ ∧
-      (∀ ω, l k (σ ω) = l k ω) ∧ ∀ ω, w t k (σ ω) = w t r ω)
-    (he : (∑ t ∈ T, ∫ ω, w t r ω ^ 2 ∂μ) ≤ C) :
-    (∫ ω, ((∑ k, l k ω * ∑ t ∈ T, w t k ω) / d) ^ 2 ∂μ) ≤ C / d := by
-  let A := fun z : τ × Fin d => fun ω => l z.2 ω * w z.1 z.2 ω
-  have hh := Orthogonal.sum_second_moment_of_cross (A := A)
-    (fun z hz => hL z.1 (mem_product.mp hz).1 z.2 z.2) hc
-  simp only [sum_product, A] at hh
-  simp_rw [mul_sum, sum_comm (s := univ) (t := T), div_pow]
-  rw [integral_div, hh]
-  have hdiag : ∀ t ∈ T, (∑ k, ∫ ω, (l k ω * w t k ω) ^ 2 ∂μ) =
-      d * ∫ ω, w t r ω ^ 2 ∂μ := by
-    intro t ht
-    calc ∑ k, ∫ ω, (l k ω * w t k ω) ^ 2 ∂μ = ∑ k, ∫ ω, (l k ω * w t r ω) ^ 2 ∂μ := by
-          refine sum_congr rfl fun k _ => ?_
-          obtain ⟨σ, hσ, ha, hb⟩ := hs t ht k
-          rw [← hσ.integral_comp' (f := σ) (fun ω => (l k ω * w t k ω) ^ 2)]
-          simp only [ha, hb]
-      _ = _ := by
-          have hint : ∀ k, Integrable (fun ω => (l k ω * w t r ω) ^ 2) μ := fun k => by
-            simp only [sq]
-            exact (hL t ht k r).integrable_mul (hL t ht k r)
-          rw [← integral_finsetSum _ (fun k _ => hint k), ← integral_const_mul]
-          simp_rw [mul_pow, ← sum_mul, hl]
-  rw [sum_congr rfl hdiag, ← mul_sum]
-  have hd : (0 : ℝ) < d := by exact_mod_cast Fin.pos r
-  calc (d * ∑ t ∈ T, ∫ ω, w t r ω ^ 2 ∂μ) / (d : ℝ) ^ 2 =
-        (∑ t ∈ T, ∫ ω, w t r ω ^ 2 ∂μ) / d := by field_simp
-    _ ≤ _ := div_le_div_of_nonneg_right he hd.le
-
-private theorem gram_expand {m d : ℕ} (p : Fin m → ℝ) (a b : Fin m → Fin d → ℝ) :
-    ∑ k, (∑ i, p i * a i k) * (∑ j, p j * b j k) =
-      ∑ i, ∑ j, p i * p j * ∑ k, a i k * b j k := by
-  simp_rw [sum_mul_sum, mul_sum]
-  rw [sum_comm]
-  refine sum_congr rfl fun i _ => ?_
-  rw [sum_comm]
-  exact sum_congr rfl fun j _ => sum_congr rfl fun k _ => by ring
-
-/-- Any prefix of writes, even for data-dependent weights. `L` is the lookup component,
-    `a` the row normalisations. Charge finite-width errors entrywise, before taking the convex
-    combination. At zero error the lower bound is the lookup share divided by the key count. -/
-theorem stream_gram_lower {m d : ℕ} {τ : Type*} (T : Finset τ) (p a : Fin m → ℝ)
-    (L : Fin m → Fin d → ℝ) (W : τ → Fin m → Fin d → ℝ) (v b ε δ : ℝ)
-    (hp : ∀ i, 0 ≤ p i) (hs : ∑ i, p i = 1) (ha : ∀ i, b ≤ a i) (hb : 0 ≤ b) (hv : 0 ≤ v)
-    (hl : ∀ i j, (if i = j then v else 0) ≤ (∑ k, L i k * L j k) + ε)
-    (hc : ∀ i j, -δ ≤ ∑ k, L i k * ∑ t ∈ T, W t j k) :
-    b ^ 2 * v / m ≤ (∑ k, (∑ i, p i * a i * (L i k + ∑ t ∈ T, W t i k)) ^ 2) +
-      (ε + 2 * δ) * (∑ i, p i * a i) ^ 2 := by
-  let q := fun i => p i * a i
-  let R := fun i k => ∑ t ∈ T, W t i k
-  have hq : ∀ i, 0 ≤ q i := fun i => mul_nonneg (hp i) (hb.trans (ha i))
-  have hd : (1 : ℝ) ≤ m * ∑ i, p i ^ 2 := by
-    simpa [hs] using sq_sum_le_card_mul_sum_sq (s := univ) (f := p)
-  have hdiag : b ^ 2 * v / m ≤ ∑ i, q i * q i * v := by
-    rcases Nat.eq_zero_or_pos m with rfl | hm
-    · simp at hs
-    have hm' : (0 : ℝ) < m := by exact_mod_cast hm
-    calc b ^ 2 * v / m ≤ ∑ i, (p i * b) ^ 2 * v := by
-          simp_rw [mul_pow, ← sum_mul]
-          rw [div_le_iff₀ hm']
-          nlinarith [mul_le_mul_of_nonneg_right hd (mul_nonneg (sq_nonneg b) hv)]
-      _ ≤ _ := sum_le_sum fun i _ => mul_le_mul_of_nonneg_right (by
-        rw [sq]
-        exact mul_self_le_mul_self (mul_nonneg (hp i) hb)
-          (mul_le_mul_of_nonneg_left (ha i) (hp i))) hv
-  have hentry : (∑ i, q i * q i * v) ≤
-      (∑ k, (∑ i, q i * L i k) * (∑ j, q j * L j k)) +
-      2 * (∑ k, (∑ i, q i * L i k) * (∑ j, q j * R j k)) + (ε + 2 * δ) * (∑ i, q i) ^ 2 := by
-    rw [gram_expand, gram_expand, sq, sum_mul_sum]
-    rw [mul_sum, mul_sum, ← sum_add_distrib, ← sum_add_distrib]
-    refine sum_le_sum fun i _ => ?_
-    rw [mul_sum, mul_sum, ← sum_add_distrib, ← sum_add_distrib]
-    conv_lhs => rw [show q i * q i * v = ∑ j, q i * q j * (if i = j then v else 0) by simp]
-    refine sum_le_sum fun j _ => ?_
-    have h := mul_nonneg (hq i) (hq j)
-    have h1 := mul_le_mul_of_nonneg_left (hl i j) h
-    have h2 := mul_le_mul_of_nonneg_left (hc i j) h
-    dsimp only [R]
-    linarith
-  refine hdiag.trans (hentry.trans (add_le_add ?_ le_rfl))
-  rw [mul_sum, ← sum_add_distrib]
-  refine sum_le_sum fun k _ => ?_
-  change _ ≤ (∑ i, q i * (L i k + R i k)) ^ 2
-  simp_rw [mul_add, sum_add_distrib]
-  nlinarith [sq_nonneg (∑ i, q i * R i k)]
 
 end TensorEngine.Core.Overlap

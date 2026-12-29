@@ -10,7 +10,6 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.DepthTie
-import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
@@ -25,6 +24,7 @@ import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NormGroup
 import TensorEngine.Proofs.Core.Overlap
+import TensorEngine.Proofs.Core.OverlapGram
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premised
@@ -641,6 +641,8 @@ namespace TensorEngine.Core.Overlap
 #print axioms states_sound
 #print axioms streamLead_sound
 #print axioms index_sound
+#print axioms members_iff
+#print axioms draws_sound
 #print axioms carried_sound
 #print axioms fixedSupport_sound
 #print axioms id_gram_lower

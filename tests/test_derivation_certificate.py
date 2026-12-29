@@ -1904,10 +1904,11 @@ def _attention_reports():
 @needs_core
 def test_a_fixed_id_space_attains_the_average_even_over_growing_keys():
     """The sequence solve has growing positions but only a fixed table's worth of distinct values."""
-    report = _attention_reports()[0]
+    i = next(i for i, e in enumerate(_attention_steps()) if "axis seq" in e.text.splitlines())
+    report = _attention_reports()[i]
     assert report.steps["grad", "W_q"] == "certified", report.steps["grad", "W_q"]
     with mock.patch.object(core, "available", lambda: False):
-        absent = certificate.check(_attention_steps())[0]
+        absent = certificate.check(_attention_steps())[i]
     assert absent.steps["grad", "W_q"] == certificate.UNAVAILABLE
 
 
@@ -2014,7 +2015,8 @@ def test_a_write_without_a_fresh_copy_keeps_the_attention_average_upper_only():
     lines[i] = " ".join((stream, start, end, ";".join(draws), block))
     report, = certificate.check([certificate.rebound(e, lines)])
     grad = report.steps["grad", "W_q"]
-    assert "divisor rests on attained divisors at attn" in grad, grad
+    barrier = "divisor rests on attained divisors at attn"
+    assert barrier in grad and barrier not in _deep_report().steps["grad", "W_q"], grad
 
 
 @needs_core
