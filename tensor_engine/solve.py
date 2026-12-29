@@ -10204,79 +10204,72 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
     if not issues:
         return []
     floors = _eps_uncertified(graph, fwd, {name for name, _ in issues})
+    if isinstance(floors, str):
+        return [issue for _, issue in issues] + [floors]
     return [issue + floors[name] for name, issue in issues]
 
 
-def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str]:
-    """Carry handles to unions of upstream bounds. Forks share a handle and equivalent joins reuse it.
-    Only floored divisors and joins shared across queries need member sets. Emit floors in graph order."""
-    eps = {name: [] for name in names}
-    reached, joins, children = {}, {}, {}
+# Limit inlining in the diagnostic, never the reachability check. Large relations print as shared unions.
+_INLINE_FLOORS = 16
 
-    def union(parts):
-        if len(parts) == 1:
-            return next(iter(parts))
-        if parts not in joins:
-            key = len(joins)
-            joins[parts] = key
-            children[key] = parts
-        return joins[parts]
 
+def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str] | str:
+    """Track all bounds reaching each floored divisor. A small union travels forward as reader names;
+    a larger one travels as a reference to its inputs. Only the latter need backward propagation."""
+    reached, joins, groups = {}, {}, []
     queries = []
     for op in graph.ops:
         name = op.output.name
-        parts = frozenset(reached[t] for t in op.inputs if t in reached)
+        parts = dict.fromkeys(part for t in op.inputs for part in reached.get(t, ()))
         if parts and primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
-            queries.append((union(parts), name))
+            queries.append((name, tuple(parts)))
         if name in names:
-            parts = parts | {name}
-        if parts:
-            reached[op.output] = union(parts)
+            parts[name] = None
+        if len(parts) > _INLINE_FLOORS or (len(parts) > 1 and any(isinstance(p, int) for p in parts)):
+            key = frozenset(parts)
+            if key not in joins:
+                joins[key] = len(groups)
+                groups.append(tuple(parts))
+            reached[op.output] = (joins[key],)
+        elif parts:
+            reached[op.output] = tuple(parts)
 
-    # Fuse an intermediate join into its sole requesting group. At a shared boundary compute it separately
-    # once, even if it is never itself a query. Handle allocation order is topological.
-    owner = {root: root for root, _ in queries}
-    for node in reversed(children):
-        if node in owner:
-            for part in children[node]:
-                if part in children and owner.setdefault(part, owner[node]) != owner[node]:
-                    owner[part] = part
+    # Propagate floor indices only through shared groups. A region wide in both directions already
+    # has a lossless, linear-size representation: print that instead of expanding a transitive closure.
+    targets = [set() for _ in groups]
+    sources = [set() for _ in queries]
 
-    # Propagate the smaller boundary through the fused DAG. A large family of shared prefixes
-    # ending at a few floors should carry floor IDs, not materialize every prefix of readers.
-    groups = {node: set() for node in children if owner.get(node) == node}
-    for node, parts in children.items():
-        if node in owner:
-            group = owner[node]
-            groups[group].update(part for part in parts if owner.get(part) != group)
+    def send(parts, floors):
+        for part in parts:
+            if isinstance(part, int):
+                targets[part].update(floors)
+            else:
+                for floor in floors:
+                    sources[floor].add(part)
 
-    members = defaultdict(set)
-    roots = {root for root, _ in queries}
-    if len(roots) < len(names):
-        consumers = defaultdict(set)
-        for root in roots:
-            consumers[root].add(root)
-        for group in reversed(groups):
-            targets = consumers.pop(group)
-            for part in groups[group]:
-                if part in groups:
-                    consumers[part].update(targets)
-                else:
-                    for root in targets:
-                        members[root].add(part)
-    else:
-        for group, parts in groups.items():
-            for part in parts:
-                if part in groups:
-                    members[group].update(members[part])
-                else:
-                    members[group].add(part)
-    for root, floor in queries:
-        for source in members[root] if root in children else (root,):
-            eps[source].append(floor)
+    for i, (_, parts) in enumerate(queries):
+        send(parts, (i,))
+    for group in reversed(range(len(groups))):
+        if len(targets[group]) > _INLINE_FLOORS:
+            return _shared_floor_warning(groups, queries)
+        send(groups[group], targets[group])
+    eps = {name: [] for name in names}
+    for (floor, _), readers in zip(queries, sources):
+        for name in readers:
+            eps[name].append(floor)
     return {name: (f"; the floored divisors of {', '.join(ops)} downstream read their eps crossovers "
                    f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
                    "ends earlier") if ops else "" for name, ops in eps.items()}
+
+
+def _shared_floor_warning(groups, queries):
+    """Emit the complete ordered relation, not a sample or a blanket warning."""
+    import json
+    table = json.dumps({"groups": groups, "floors": queries}, ensure_ascii=False)
+    return (f"Downstream eps crossovers (`{crossover.FLOORED_DIVISOR}`): each [divisor, readers] in floors (graph "
+            "order) uses those readers' coherent upper bounds. Where a read falls below its bound the eps-free "
+            "branch ends earlier. Reader lists are unions: strings name readers, integers index groups from 0. "
+            f"Shared dependencies: {table}")
 
 
 def reads_own_row(op: Op, a: Assumptions) -> bool:

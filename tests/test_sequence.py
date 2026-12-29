@@ -826,6 +826,38 @@ def test_a_falling_read_leaves_the_eps_of_norms_downstream_uncertified():
         "where the read falls below it their eps-free branch ends earlier")
 
 
+def test_shared_floor_warnings_keep_the_ordered_reader_relation(monkeypatch):
+    """The compact warning must recover every reader of each affected divisor, without including unrelated ones."""
+    import json
+    from tensor_engine import solve
+
+    g = _normed_attention(False, N(1), features=1)
+    first = g.tensors["o"]
+    second = g.attend(g.tensors["probs"], g.tensors["W_v"], "0")
+    g.norm(second, "solo")
+    both = g.add(first, second, "both")
+    g.norm(both, "shared")
+    g.norm(g.add(first, both, "again"), "diamond")
+    g.norm(g.tensors["W_v"], "unrelated")
+    fwd = {t: Mono() for t in g.tensors.values()}
+    flat = solve._across_issues(g, fwd, Assumptions())
+    assert {issue.split(":")[0]: issue.split("floored divisors of ")[1].split(" downstream")[0]
+            for issue in flat} == {"o": "shared, diamond", "0": "solo, shared, diamond"}
+    monkeypatch.setattr(solve, "_INLINE_FLOORS", 1)
+    issues = solve._across_issues(g, fwd, Assumptions())
+    assert {issue.split(":")[0] for issue in issues[:-1]} == {"o", "0"}
+    table = json.loads(issues[-1].split("Shared dependencies: ")[1])
+    groups = []
+
+    def readers(parts):
+        return set().union(*(groups[p] if isinstance(p, int) else {p} for p in parts))
+
+    for parts in table["groups"]:
+        groups.append(readers(parts))
+    assert [(name, readers(parts)) for name, parts in table["floors"]] == [
+        ("solo", {"0"}), ("shared", {"0", "o"}), ("diamond", {"0", "o"})]
+
+
 def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():
     """Norm on the output of attention over ids, seq ~ vocab ~ width: the read is decided (width^-1/2; exponent level),
     so the norm's eps crossover is derived and no issue is reported."""
