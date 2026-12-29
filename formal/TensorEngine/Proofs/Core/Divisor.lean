@@ -112,6 +112,32 @@ theorem candidate_meets (hy : Satisfies lower lazyRead c rs s y) {k : Nat}
     · cases hu
   · simp at hi
 
+/-- An attained kind's call whose upper claims are not shown attained is refused when either replay has a term in the
+    kind's channels, own or emitted: the lower one (`termReplay`) or the ordinary one. -/
+theorem demands_refused {i k : Nat} {kind : String} {rp : Replayed} {why : String}
+    (hl : kind.startsWith "A" = true) (ht : termReplay lower c rs kind k = .ok rp) (hu : rp.upperOn = .error why)
+    (hterm : inChannels (channelsOf kind) rp ≠ [] ∨
+      ∀ u, rs.getD k (.error (.other s!"no call {k}")) = .ok u → inChannels (channelsOf kind) u ≠ []) :
+    ∃ e, .error e ∈ demands lower c rs i kind k := by
+  have hn : unprojected kind (rs.getD k (.error (.other s!"no call {k}"))) rp = false := by
+    unfold unprojected
+    rcases hterm with h | h
+    · simp [List.isEmpty_iff, h]
+    · cases hr : rs.getD k (.error (.other s!"no call {k}")) with
+      | error => simp [Except.toOption]
+      | ok u => simp [Except.toOption, List.isEmpty_iff, h u hr]
+  unfold demands
+  dsimp only
+  split_ifs
+  all_goals try exact ⟨_, List.mem_singleton_self _⟩
+  all_goals
+    split
+    · exact ⟨_, List.mem_singleton_self _⟩
+    refine ⟨.other s!"call {k}: {why}", List.mem_append_left _ ?_⟩
+    rw [ht]
+    simp only [hl, hu, hn]
+    exact List.mem_singleton_self _
+
 theorem matching_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead c rs s y) {calls : List Nat}
     (h : matching lower c rs r own calls = .ok read) : evalR r.form y ≤ r.bound := by
   unfold matching at h
@@ -674,8 +700,8 @@ private theorem forward_demand {j i : ℕ} {g : GOp} {b : Bool} {ps : List (Row 
   simp only [operandRows, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hs
   obtain ⟨l, hl, g, hg, rfl⟩ := hs
   refine ⟨k, hk, s!"a term of call {k} bounding variable {i}", rp, ?_⟩
-  simp only [demands, hn, Option.toList_none, List.map_nil, List.append_nil, Option.map_some, Option.isNone_some,
-    Bool.and_false, Bool.false_eq_true, ite_false, Option.bind_none, hr]
+  simp only [demands, termReplay, hn, Option.toList_none, List.map_nil, List.append_nil, Option.map_some,
+    Option.isNone_some, Bool.and_false, Bool.false_eq_true, ite_false, Option.bind_none, hr]
   refine List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, ?_⟩)
   have h1 : termRow c.axis a.1 [(i, -1)] = some (deduct l i) := termRow_deduct i hl
   have h2 : termRow c.axis a.2 [(i, -1)] = some (deduct g i) := termRow_deduct i hg

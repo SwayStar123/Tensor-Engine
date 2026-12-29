@@ -61,6 +61,16 @@ def droppedChange (c : Cert) (k : Nat) : Option (Nat × String) := do
   let (_, t) ← ((changeVars c k).zip g.ins).find? fun (d, t) => d.isNone && (changeVar c channel t).isSome
   pure (call.op, t)
 
+/-- Neither replay of a call (the ordinary `upper`, the lower `rp`) has an own term or an emission in `kind`'s
+    channels. -/
+def unprojected (kind : String) (upper : Replay) (rp : Replayed) : Bool :=
+  (inChannels (channelsOf kind) rp).isEmpty && upper.toOption.any fun u => (inChannels (channelsOf kind) u).isEmpty
+
+/-- The replay whose terms call `k` gives a `kind` variable's rows: the lower one for an attained kind. -/
+def termReplay (c : Cert) (rs : List Replay) (kind : String) (k : Nat) : Replay :=
+  if kind.startsWith "A" then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k)
+  else rs.getD k (.error (.other s!"no call {k}"))
+
 /-- Terms of a recipe call, and its requires. An attained change takes its terms from the lower replay, its upper
     claims shown attained (their witnesses' premises then read), its requires from the ordinary one. -/
 def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : List (Checked Demand) :=
@@ -74,17 +84,18 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
   else if let some e := dropped.bind fun (op, t) => unstated c op [(s!"the absent change of {t}", premise)] then
     [.error (e.prefixed s!"call {k}: ")]
   else
-    let terms := if lower then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k) else upper
     let make := fun what (rp : Replayed) own pass sub p => match operandRows c sub p with
       | some (l, g) =>
         let upperPs := if lower then (rp.upperOn.toOption.getD []).map fun premise => { premise } else []
         Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ upperPs))
       | Option.none => .error (.other s!"{what} is not along {c.axis}")
-    let bounds := match terms with
+    let bounds := match termReplay lowerCall c rs kind k with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
-      -- a lower replay bounds an attained change only where the upper claims it reads are shown attained
+      -- a lower replay bounds an attained change only where the upper claims it reads are shown attained; a call
+      -- putting no term in the kind's channels in either replay bounds nothing there (else refused: `demands_refused`)
       | .ok rp => match lower, rp.upperOn with
-        | true, .error why => [.error (.other s!"call {k}: {why}")]
+        | true, .error why =>
+          if unprojected kind upper rp then [] else [.error (.other s!"call {k}: {why}")]
         | _, _ => (inChannels (channelsOf kind) rp).map
           (make s!"a term of call {k} bounding variable {i}" rp (some i) (if kind == "F" then .forward else .change) [(i, -1)])
     let requires := match upper with
