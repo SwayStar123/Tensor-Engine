@@ -1086,6 +1086,9 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                     found.append(Correlated(op.output.name, op.kind, f"reads {a.name}'s Gram across positions aligned",
                                             tuple(shared), derived=True, issue=issue, repeated_ids=repeats))
                 continue
+            if dependence.logits is None and (rs := of(op).rule_set) is not None and rs.reads_logits:
+                issue = ((issue + "; ") if issue else f"{op.output.name}: ") + (
+                    "no verified source of the weights' logits; read coherent, an upper bound")
             # The Gram read conditions on the shared input, so meeting at the same coordinates does not invalidate it.
             if overlaps is None:
                 overlaps = core_overlaps(graph, init)

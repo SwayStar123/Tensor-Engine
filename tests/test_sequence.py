@@ -434,7 +434,8 @@ def test_attention_over_beta_half_tokens_follows_the_derived_read():
 
 
 def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features: int = 0,
-                      coupled: bool = False, key_order: tuple | None = None, score_order: tuple | None = None) -> Graph:
+                      coupled: bool = False, key_order: tuple | None = None, score_order: tuple | None = None,
+                      mask: str = "causal", wrap=None) -> Graph:
     """q, k, v maps of one input of ``features`` width powers (0: fixed size), ``normed`` (``coupled``: its statistic
     summed over positions too; ``own_values``: v of an input of their own), scores contracted over a growing head dim at
     a derived multiplier, softmax over ``seq`` positions; ``key_order`` / ``score_order``: the keys' / the completed
@@ -454,7 +455,8 @@ def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features
     scores = g.contract(q, k, over=hd, name="scores", scale=None)
     if score_order is not None:
         scores = g.reshape(scores, scores.dims, "permuted_scores", order=score_order)
-    o = g.attend(g.softmax(scores, "probs"), v, "o")
+    weights = g.softmax(scores, "probs", mask=mask)
+    o = g.attend(weights if wrap is None else wrap(g, weights), v, "o")
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
@@ -511,6 +513,26 @@ def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
         assert scores == N("-1/2")
         want = N(read) if own else mono_max([N(read), scores])
         assert d.forward["o"] - d.forward["W_v"] == want and d.issues == []
+
+
+def test_an_init_identity_on_probabilities_preserves_the_score_read():
+    """T=n²: the true n^-1/2 logits beat the n^-1 common part. Substituting n^-2 probabilities loses that term."""
+    from tensor_engine.assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, SCORE_REMAINDER
+    for wrap in (None, lambda g, p: g.bias(p, "pb", zero_init=True)):
+        g = _normed_attention(False, N(2), mask="none", wrap=wrap)
+        d = derive(g, Assumptions(value_independence="1"))
+        assert d.forward["probs"] == N(-2) and d.forward["scores"] == N("-1/2")
+        assert d.forward["o"] - d.forward["W_v"] == N("-1/2")
+        assert d.issues == [] and GAUSSIAN_SCORE_MOMENT_REGIME in d.stated and SCORE_REMAINDER in d.stated
+        # The conditional exponent doesn't make the weights and values marginally independent.
+        model = GraphModel(g, d, parameterize(d, ADAM), Shape(NORMED_ATTENTION["base"], AxisRatios(), {}))
+        assert "its init moment has no rule for correlated operands" in model.unpredicted["o"]
+
+
+def test_a_gram_override_cannot_supply_missing_logits():
+    g = _normed_attention(False, N(2), mask="none", wrap=lambda g, p: g.bias(p, "pb", zero_init=False))
+    with pytest.raises(DerivationError, match="verified source of the weights' logits"):
+        derive(g, Assumptions(across_overlaps=(("o", Mono()),)))
 
 
 def test_attention_over_an_unnormed_input_keeps_its_coherent_upper_bound():

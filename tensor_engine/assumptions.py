@@ -2146,8 +2146,9 @@ SCORE_REMAINDER = Stated(
     "Attention's exact output has mean square at most a constant times the bound sigma_v^2 (m + lambda P) on its "
     "linearised moment (upper bound). Regime: scores within M <= M_0 on the attended keys for every draw, with M^4 "
     "P^1/2 <= K (m + lambda P). Proved there: `AttentionScale.attention_exact_moment_dominated`, and for one fixed "
-    "input the rule model's forward overlap hypothesis (`Rules.fwdHyp_attend_overlap_of_claim`). Cited otherwise for "
-    "Gaussian maps only under `Gaussian score moment regime`; the bounded-score theorem does not prove that case.")
+    "input with unit query RMS and explicit moment bounds the rule model's forward overlap hypothesis "
+    "(`Rules.fwdHyp_attend_overlap_of_claim`). Cited otherwise for Gaussian maps only under `Gaussian score moment "
+    "regime`; the bounded-score theorem does not prove that case.")
 
 # the conditional rows of claims.ATTENTION_SCORE_SCALE_MOMENT's reading (`positivity.ATTAINS`)
 ATTAINED_SCORE_SCALE = Stated(
@@ -2161,13 +2162,20 @@ ATTAINED_SCORE_SCALE = Stated(
 
 GAUSSIAN_SCORE_MOMENT_REGIME = Stated(
     "Gaussian score moment regime",
-    "The overlap read assumes fresh independent iid Gaussian W_q, W_k, W_v, independent of the exactly normed shared "
-    "input, and score variance lambda <= s_0 with s_0 fixed along the ray. The cited Gaussian upper comparison "
-    "E[o_j^2] <= C sigma_v^2 (m + lambda P) additionally requires head_dim > 32 s_0 eventually (on paper). This is a "
-    "stated assumption, not checked from exponents or base constants. Growing head_dim or vanishing lambda can satisfy "
-    "it eventually; fixed small head_dim at nonvanishing lambda need not. Without it the overlap read is conditional "
-    "and can be false: rare concentrated rows can dominate the mean square. The bounded-score Lean theorem supplies no "
-    "Gaussian tail bound. No exact-output Gaussian comparison outside this regime is claimed.")
+    "The overlap read assumes fresh independent iid Gaussian W_q, W_k, W_v independent of the shared rows h, "
+    "and conditional score variance lambda <= s_0 with s_0 fixed along the ray. The cited Gaussian comparison "
+    "E[o_j^2 | h] <= K sigma_v^2 (m + lambda P) for exactly normed rows additionally requires "
+    "head_dim > 32 s_0 eventually (on paper), not checked from exponents or base constants. Growing head_dim or "
+    "vanishing lambda can satisfy it eventually; fixed small heads at nonvanishing lambda need not. Rare concentrated "
+    "rows can dominate; the bounded-score Lean theorem supplies no Gaussian tail bound. No exact-output Gaussian "
+    "comparison outside this regime is claimed. "
+    "With a positive RMS floor, after absorbing constant gain, C = h h^T / d has C_ss = a_s / (a_s + eps) "
+    "(a_s the pre-norm mean square). On these actual rows assume the same conditional upper comparison and, "
+    "for attainment, lower comparison with sigma_v^2 (m + lambda P), lambda = c^2 head_dim sigma_q^2 sigma_k^2 "
+    "C_qq. This extension is stated, not proved by the fixed-input, unit-energy link. For predicted RMS scales V "
+    "of values, Z of true logits, common fraction B and overlap R, assume E[sigma_v^2 m] = O(V^2 B^2) and "
+    "E[sigma_v^2 lambda P] = O(V^2 Z^2 (R^2 + 1/T)) over rows, with matching order for the sum at attainment. "
+    "Marginal floors do not imply these joint bounds; no independence of lambda and P is assumed.")
 
 HEAD_AVERAGED_SCORES = Stated(
     "head-averaged scores",
@@ -3019,7 +3027,7 @@ class Assumptions:
         meeting average or an undecided sum refuses.
     across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
-        (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
+        (`provenance.across_overlaps`); a tuple overrides the Gram only (requires coherence and verified logits).
         Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
     mean_collisions: per average whose shared input is a lookup of ids (`overlap.decide`), the exponent of the chance two
         positions hold one id, which caps the mean term of its overlap read from below (`across_overlaps`). None
@@ -3280,11 +3288,15 @@ GRAM_ACROSS_POSITIONS = Stated(
     "per-position-scaled maps of a fixed-size input (one-hot ids: E[C_sr^2] = sum_v p_v^2, a constant; the delta "
     "rule's bound, claims.DELTA_RULE_SHARED_PROJECTION), and through a nonlinear map an assumption on the data and the "
     "kernel, E[K(x_s, x_r)^2] = Theta(1); a vanishing kernel leaves an upper bound. A score-value covariance read "
-    "(`Assumptions.across_overlaps`; claims.attention_score_scale_moment) needs one normed input of fresh i.i.d. "
-    "Gaussian q, k, v maps, every op from it declared (`overlap`; P its Gram's inverse effective rank: through a "
+    "(`Assumptions.across_overlaps`; claims.attention_score_scale_moment) needs one shared input (actual attenuated "
+    "rows under a positive floor: `Gaussian score moment regime`) of fresh i.i.d. "
+    "Gaussian q, k, v maps, every op from it declared (`overlap`; m = w^T C w, P = w^T (C o C) w, C its Gram / d, "
+    "w baseline weights, o entrywise product; structural overlap term through a "
     "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab for uniform ids, any fixed law a constant at a "
     "fixed vocab), score variance lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), "
-    "and a stated value_independence beta; it holds along a ray, exponents only (at Theta(1) scores, zeta = 0, no "
+    "and a stated common-part law B = max(T^(-beta/2), sqrt(pi)) for T keys (beta = value_independence; omit pi "
+    "without a collision floor), not derived from independent noise with exogenous weights. It holds along a ray, "
+    "exponents only (at Theta(1) scores, zeta = 0, no "
     "unit-scaling constant comes from m + lambda P: it needs a further integral), the crossover (the values' common "
     "part against var(scores) P) at a constant the theory leaves undetermined. An average whose init moment carries "
     "the meeting or its terms' shared position mean (`Dependence.across_moment`: attend, pool; a mean only from inputs "
