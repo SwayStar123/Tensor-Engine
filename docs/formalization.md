@@ -1550,6 +1550,10 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   `routeGrad` (`routedGrad_eq`). Backward lifts and training still exclude feedback. Construction and replay
   preserve first-match lookup (`Draft.emit_eq`, `Intern.verify_eq`); shared folds, stage summaries and compact
   gauge counts agree with the tree semantics (`Expr.fold_eq_indexed`, `Stages.scan_eq`, `Prog.multiplicities_eq`).
+- [x] Internal Gaussian contractions at moment scale with a declared fixed fan-out:
+  `analyse_eq` and `synthesise_eq` give the empirical moments and their transpose. `compile_sound`
+  includes the finite coordinates and all their readers' VJPs (`BandSound`), not positive support
+  or a fluctuation law for a centred moment.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
   v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)

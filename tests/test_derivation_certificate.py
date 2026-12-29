@@ -777,16 +777,23 @@ def _unstated(e, premises: set[str], op: str | None):
     return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)])[0]
 
 
-@needs_core
+@cache
+def _relu_sgd():
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    return e
+
+
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
+    """The SGD witness also checks training of hidden and readout biases. Fails without the core."""
     forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    e = _relu_sgd()
     report, = certificate.check([e])
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
     # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
     reply = core.ask("witness\n" + e.text).split("\n")
-    assert {"gaussFwd true", "unshared true", "kinkFree true"} <= set(reply), reply
+    assert {"compiles true", "gaussFwd true", "unshared true", "kinkFree true"} <= set(reply), reply
+    assert all(line.endswith(" true") for line in reply if line), reply
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
@@ -804,6 +811,56 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
+
+
+def _moment_net(kernel, *, frozen=False, repeat=False, scale=0, count=3):
+    g = Graph()
+    d, k = g.dim("d", width=1), g.dim("k", base_size=count)
+    x = g.linear(g.input("x", g.dim("alphabet")), d, "start")
+    h = g.linear(x if frozen else g.bias(x, "shift"), d, "square")
+    u = g.linear(h, k, "gate", scale=Mono.of(width=scale))
+    if kernel:
+        u = g.act(u, kernel)
+    v = g.linear(u, d, "return")
+    if repeat:
+        v = g.add(v, g.linear(u, d, "other"))
+    g.loss(g.linear(g.add(h, v), g.dim("classes"), "end"), CROSS_ENTROPY)
+    if frozen:
+        g.freeze("start", "square", "gate")
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("kernel,kwargs", [(None, {}), ("tanh", {"repeat": True}), ("silu", {"scale": -1}),
+                                           ("sigmoid", {"count": 1})])
+def test_internal_moments_preserve_the_square_layer_mark(kernel, kwargs):
+    """The finite gate is not a positive pivot. The earlier square layer still is."""
+    d, (e,) = certificate.emit(lambda: derive_for(_moment_net(kernel, **kwargs), ADAM))
+    assert d.scales["gate"].sigma.get("width") + kwargs.get("scale", 0) == -1
+    assert d.scales["square"].sigma.get("width") == Fraction(-1, 2)
+    report, = certificate.check([e])
+    assert report.limit["forward"] == (("square",), None, "")
+    assert report.limit["backward"][0] == report.limit["gradient"][0] == ()
+    # The square mark does not establish a nondegenerate input to the gate's activation.
+    verdict = _verdict(report, "sigma[square]")
+    if kernel:
+        assert verdict.startswith("uncertified:") and f"nondegenerate read of gate at {kernel}(gate)" in verdict
+    else:
+        assert verdict == "certified"
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and _verdict(unavailable, "sigma[square]") == certificate.UNAVAILABLE
+
+
+@needs_core
+def test_internal_moments_do_not_certify_fluctuations_or_kinks():
+    d, (e,) = certificate.emit(lambda: derive_for(_moment_net("tanh", frozen=True), ADAM))
+    assert d.scales["gate"].sigma.get("width") == Fraction(-1, 2)
+    report, = certificate.check([e])
+    assert not report.limit["forward"][0] and "fluctuation" in report.limit["forward"][2]
+    _, (e,) = certificate.emit(lambda: derive_for(_moment_net("relu"), ADAM))
+    report, = certificate.check([e])
+    assert report.limit["forward"] == ((), None, "a relu VJP's argument may have an atom at zero")
 
 
 def _norm_net(after_norm=None, kind="rms", gain=True, *, square=False):
@@ -968,7 +1025,7 @@ def test_the_gradient_route_reads_a_relu_chains_output_gradients_without_random_
 @needs_core
 def test_the_backward_route_names_its_bounds_rejection():
     """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    e = _relu_sgd()
     report, = certificate.check([e])
     verdict = report.bounds[0].verdict
     assert verdict.startswith("uncertified: ")
@@ -1730,15 +1787,6 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
     assert core.passes("\n".join(certificate.overlap_lines(g, frozenset()))) == {}
 
 
-def test_the_training_check_trains_the_readout_bias():
-    """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and the readout bias (`Prog.rbias`, a program
-    parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
-    reply = core.ask("witness\n" + emitted.text).split("\n")
-    assert "compiles true" in reply, reply
-    assert all(line.endswith(" true") for line in reply if line), reply
-
-
 @pytest.mark.parametrize("out, edit, why", [
     # a scalar bias broadcast over the logits: under cross-entropy it never moves, one bias per logit would
     ("b_out", lambda line: line.replace("leaf%201%202%20co", "leaf%200%20co"), "b_out: an op after the readout"),
@@ -1748,7 +1796,7 @@ def test_the_training_check_trains_the_readout_bias():
 def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
     """`compile` trains a readout bias only with one entry per logit, no factor, and the loss reading the bias alone
     (`lossLaw`: one loss input, so never two biases)."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    emitted = _relu_sgd()
     lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
              for line in emitted.text.split("\n")]
     assert lines != emitted.text.split("\n")

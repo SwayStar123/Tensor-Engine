@@ -29,9 +29,9 @@ def termOf (g : GOp) : Option Valued :=
 def labelSizes (g : GOp) : List (Option Exp) :=
   (Protocol.str g.fields "vd" "-").splitOn ";" |>.map fun s => (Protocol.parseMono s).toOption
 
-/-- A term label's role: one example at one position (`unit`), the program's width, or a fixed feature size. -/
+/-- A term label's role: one example at one position (`unit`), the program's width, a finite family of scalars, or a selected/loss feature. -/
 inductive Ax
-  | unit | width | fixed
+  | unit | width | fixed | band
 deriving DecidableEq, Repr
 
 /-- The program's width: the first label of any op's term whose size is exactly the axis. -/
@@ -42,6 +42,16 @@ def widthDim (c : Cert) : Option String :=
       | .dim d, some e => if e == [(c.axis, 1)] then some d else none
       | _, _ => none
 
+/-- At the loss frontier a fixed output is still the program's readout. -/
+def terminal (c : Cert) (g : GOp) : Bool :=
+  g.loss || c.ops.any (fun h => h.loss && h.ins.contains g.out)
+
+/-- The reference count is exact for a label fixed on this solve. -/
+def countOf (t : Valued) (l : Nat) := (labelOf t.term l).base
+
+def fixedRole (c : Cert) (g : GOp) : Ax :=
+  if terminal c g || Lookup.selects (produced c) g.ins g.encs then .fixed else .band
+
 /-- Label `l` of op `g`'s term `t`: batch and position labels are one example at one position; a feature label is the
     width (its dim `D` and size exactly the axis) or fixed (its size constant along the axis); none otherwise. -/
 def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
@@ -50,7 +60,9 @@ def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
   | .batch, _, _ | .position, _, _ => some .unit
   | .feature, .dim d, some e =>
     if d == D && e == [(c.axis, 1)] then some .width
-    else if along c e == some 0 then some .fixed else none
+    else if along c e == some 0 then some (fixedRole c g) else none
+  | .feature, .lit d, some e =>
+    if d == (lab.base : Int) && along c e == some 0 && fixedRole c g == .band then some .band else none
   | _, _, _ => none
 
 /-- The one label of `ls` with role `r`, the rest units. -/
@@ -70,6 +82,7 @@ inductive Cls
   | param
   | sel (f : Nat)
   | ro (o k : Nat) (e : Expr) (x : Rat)
+  | band (o : Nat) (es : Array Expr) (x : Rat)
 deriving Inhabited, Repr
 
 /-- A node's cotangent: none yet, a row over `w` (n^x · `e`), a constant (n^x · `e`), or the readout's (n^x times the
@@ -79,7 +92,36 @@ inductive Cot
   | row (w : Nat) (e : Expr) (x : Rat)
   | scal (e : Expr) (x : Rat)
   | ro (x : Rat)
+  | band (o : Nat) (es : Array Expr) (x : Rat)
 deriving Inhabited, Repr
+
+/-- Op boundaries distinguish width rows from finite scalar families. A family's
+    cotangent is stored divided by n, like the loss gradient in the seed. -/
+inductive Port
+  | row (e : Expr)
+  | band (es : Array Expr)
+deriving Inhabited
+
+abbrev Wires := List (String × Port)
+
+def Port.row? : Port → Option Expr
+  | .row e => some e
+  | _ => none
+
+def Port.shape : Port → Option Nat
+  | .row _ => none
+  | .band es => some es.size
+
+def Port.plus (a b : Port) : Port := match a, b with
+  | .row d, .row e => .row (.add d e)
+  | .band ds, .band es => .band (Array.ofFn fun i : Fin ds.size => .add ds[i] (es.getD i .seed))
+  | _, _ => a -- excluded by the shape check on accumulation
+
+/-- Coordinate independence of a scalar expression at fixed moment registers. -/
+def Expr.scalar : Expr → Bool :=
+  Expr.fold true fun e l r => match e with
+  | .v _ | .g _ | .seed => false
+  | _ => l && r
 
 /-- Where the passes get an entry's index in the program (a base constant's, a vector's, a matrix's, an
     instruction's): the build adds an entry it lacks, the check reads the program it is given. -/
@@ -87,6 +129,8 @@ structure Entries (m : Type → Type) where
   const : String → m Nat
   /-- A vector's index from its parameter, its op's output, and whether it starts at zero. -/
   vec : String → String → Bool → m Nat
+  /-- First index of a block of d Gaussian vectors with the same scale. -/
+  block : String → String → Nat → m Nat
   mat : String → m Nat
   emit : Instr → m Nat
   /-- Parameter `q` is the readout's zero bias. -/
@@ -106,6 +150,10 @@ def Entries.lookup (p : Prog) : Entries (Except Refusal) where
   const := idxIn p.params
   vec q _ z := if p.zvecs.contains q == z then idxIn p.vecs q
     else throw s!"{q}: its init law {if z then "zero" else "gaussian"} is not the program's"
+  block q _ d :=
+    let j := p.vecs.idxOf q
+    if !p.zvecs.contains q && (p.vecs.drop j).take d == List.replicate d q then pure j
+    else throw s!"{q}: no block of {d} Gaussian vectors"
   mat := idxIn p.mats
   emit := idxIn p.instrs
   bias q := if p.rbias == some q then pure () else throw s!"{q}: not the program's readout bias"
@@ -155,6 +203,12 @@ def Entries.build : Entries BM where
     (fun p => { p with vecs := p.vecs ++ [q], vecOut := p.vecOut ++ [(q, out)],
                        zvecs := p.zvecs ++ if z then [q] else [] })
     q
+  block q out n := do
+    let d ← get
+    let p := d.prog
+    if let some j := p.vecs.idxOf? q then return j
+    set {d with prog := {p with vecs := p.vecs ++ List.replicate n q, vecOut := p.vecOut ++ [(q, out)]}}
+    pure p.vecs.length
   mat q := BM.find (·.mats) (fun p => { p with mats := p.mats ++ [q] }) q
   emit i := modifyGet (·.emit i)
   bias q := modify fun d => {d with prog := {d.prog with rbias := some q}}
@@ -227,6 +281,18 @@ def leafParam (ls : List Nat) : m Cls := do
   if ls.any (C.ax · == Option.none) then throw s!"{C.g.out}: {q} is not square"
   pure .param
 
+/-- Moments against independent rows of one parameter; used also by the transpose of a finite fan-in. -/
+def analyse (d j k : Nat) (e : Expr) : m (Array Expr) := do
+  let xs ← (List.range d).mapM fun r => do
+    let i ← E.emit (.moment (.mul (.v (j + r)) e))
+    pure (Expr.mul (.c k) (.mom i))
+  pure xs.toArray
+
+/-- The transpose map from coefficients to a width row. -/
+def synthesise (j k : Nat) (es : Array Expr) : Expr :=
+  .mul (.c k) ((List.range es.size).foldr
+    (fun r acc => .add (.mul (.v (j + r)) (es.getD r .seed)) acc) (.lit 0))
+
 /-- Contraction `ls` of a row `e` (`x`, width `w`) with matrix leaf `lf` (labels fan-out, fan-in): a G-var (a square
     matrix contracted on its fan-in) or the readout (fan-out fixed). -/
 def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
@@ -244,6 +310,12 @@ def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
       pure (.row b (.g j) (x + s + 1/2))
     else if C.ax b == some .fixed && oneOf C.ax .fixed ls == some b then
       pure (.ro b (← E.const q) e (x + (← liftE (sigma C.c C.g q)) + 1))
+    else if C.ax b == some .band && oneOf C.ax .band ls == some b then
+      let d := countOf C.t b
+      if d == 0 then throw s!"{C.g.out}: an internal moment needs a declared fixed fan-out"
+      let s ← liftE (sigma C.c C.g q)
+      let es ← analyse E d (← E.block q C.g.out d) (← E.const q) e
+      pure (.band b es (x + s + 1))
     else throw s!"{C.g.out}: {q} is not square"
   | _ => throw s!"{C.g.out}: {q} is no matrix"
 
@@ -257,6 +329,15 @@ def einSel (ls args : List Nat) (lf f : Nat) : m Cls := do
     if a != f || b != w then throw s!"{C.g.out}: {q} is not an input layer"
     pure (.row w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out false))) (← liftE (sigma C.c C.g q)))
   | _, _ => throw s!"{C.g.out}: {q} is not an input layer"
+
+/-- A finite family contracts with Gaussian columns over its own label alone. -/
+def einBand (ls args : List Nat) (lf f : Nat) (es : Array Expr) (x : Rat) : m Cls := do
+  let q ← liftE C.param
+  let some w := oneOf C.ax .width ls | throw s!"{C.g.out}: no fixed-to-fixed matrix law"
+  if C.law != "gaussian" || C.t.labelsOf lf != [w, f] || C.t.summed ls args != [f] then
+    throw s!"{C.g.out}: expected Gaussian columns contracted over one fixed label"
+  pure (.row w (synthesise (← E.block q C.g.out es.size) (← E.const q) es)
+    (x + (← liftE (sigma C.c C.g q))))
 
 /-- The row or constant shape of a `co` node's operands: their width label, none if all constants. -/
 def shapeOf : List Cls → Except Refusal (Option Nat × List (Expr × Rat))
@@ -312,6 +393,28 @@ def coRow (cs : Array Cls) (ls : List Nat) (f : Fn) (args : List Nat) : m Cls :=
     else throw s!"{C.g.out}: rsqrt off the O(1) gauge"
   | _, _ => throw s!"{C.g.out}: a map outside the program at its operands' gauges"
 
+/-- Unary maps with a continuous forward law and a VJP checked by the existing support pass. -/
+inductive Point
+  | kernel (k : Kernel)
+  | sigmoid
+
+def point : Fn → Option Point
+  | .tanh => some (.kernel .tanh)
+  | .relu => some (.kernel .relu)
+  | .silu => some (.kernel .silu)
+  | .sigmoid => some .sigmoid
+  | _ => none
+
+def Point.apply (a : Expr) : Point → Expr
+  | .kernel k => .act k a
+  | .sigmoid => .mul (.lit (1/2)) (.add (.lit 1) (.act .tanh (.mul (.lit (1/2)) a)))
+
+def Point.pull (d a : Expr) : Point → Expr
+  | .kernel k => .vjp k d a
+  | .sigmoid =>
+    let s := Point.sigmoid.apply a
+    .mul (.mul d (.add (.lit 1) (.mul (.lit (-1)) s))) s
+
 /-- A `co` node's value: the catalogue map of its operands' rows and constants; the readout times a factor. -/
 def co (cs : Array Cls) (ls : List Nat) (fn : String) (args : List Nat) : m Cls := do
   let some f := Fn.ofName fn | throw s!"{C.g.out}: map {fn} outside the catalogue"
@@ -319,6 +422,15 @@ def co (cs : Array Cls) (ls : List Nat) (fn : String) (args : List Nat) : m Cls 
   | .mul, [.ro o k e x, .scal b y] | .mul, [.scal b y, .ro o k e x] =>
     if b.isLit 1 && oneOf C.ax .fixed ls == some o then pure (.ro o k e (x + y))
     else throw s!"{C.g.out}: the readout times a row or a broadcast"
+  | .mul, [.band o es x, .scal b y] | .mul, [.scal b y, .band o es x] =>
+    if b.isLit 1 && oneOf C.ax .band ls == some o then pure (.band o es (x + y))
+    else throw s!"{C.g.out}: a finite family times a non-unit factor or broadcast"
+  | f, [.band o es x] =>
+    match point f with
+    | some a =>
+      if x == 0 && oneOf C.ax .band ls == some o then pure (.band o (es.map a.apply) 0)
+      else throw s!"{C.g.out}: a fixed map needs moment-scale inputs on one label"
+    | none => throw s!"{C.g.out}: no fixed-coordinate limit and VJP law for {fn}"
   | _, _ => C.coRow E cs ls f args
 
 /-- Node `n` is a mean (else a sum). -/
@@ -332,13 +444,17 @@ def isMax (n : Nat) : Bool := match C.t.val n with
   | _ => false
 
 /-- Node `n`, its operands compiled to `cs`, the forward rows `fw`. -/
-def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
+def node (fw : Wires) (cs : Array Cls) (n : Nat) : m Cls := do
   let ls := C.t.labelsOf n
   match C.t.nd n with
   | .input k _ =>
     let some u := C.g.ins[k]? | throw s!"{C.g.out}: no input {k}"
     match fw.lookup u, oneOf C.ax .width ls, oneOf C.ax .fixed ls with
-    | some e, some w, _ => pure (.row w e 0)
+    | some (.row e), some w, _ => pure (.row w e 0)
+    | some (.band es), _, _ =>
+      let some o := oneOf C.ax .band ls | throw s!"{C.g.out}: a finite input off its fixed label"
+      if es.size == countOf C.t o && es.all Expr.scalar then pure (.band o es 0)
+      else throw s!"{C.g.out}: inconsistent finite scalar family"
     | Option.none, _, some f =>
       if k == 0 && Lookup.selects (produced C.c) C.g.ins C.g.encs then pure (.sel f)
       else throw s!"{C.g.out}: a dense fixed fan-in input"
@@ -355,6 +471,7 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
   | .ein _ args => match args, args.map (cs.getD · default) with
     | [_, lf], [.row w e x, .param] | [lf, _], [.param, .row w e x] => C.einRow E ls args lf w e x
     | [_, lf], [.sel f, .param] | [lf, _], [.param, .sel f] => C.einSel E ls args lf f
+    | [_, lf], [.band f es x, .param] | [lf, _], [.param, .band f es x] => C.einBand E ls args lf f es x
     | _, _ => throw s!"{C.g.out}: a contraction outside the program"
   | .co _ fn args => C.co E cs ls fn args
   | .red _ over a _ =>
@@ -370,7 +487,7 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
   | _ => throw s!"{C.g.out}: a node outside the program"
 
 /-- Every node of the term, in order. -/
-def nodes (fw : List (String × Expr)) : m (Array Cls) :=
+def nodes (fw : Wires) : m (Array Cls) :=
   (List.range C.t.term.nodes.size).foldlM (fun cs n => do pure (cs.push (← C.node E fw cs n))) #[]
 
 /-- Add cotangents. -/
@@ -414,7 +531,7 @@ def partialRow (cs : Array Cls) (args : List Nat) (f : Fn) (k : Nat) (d : Expr) 
 /-- Node `a` carries a cotangent the sweep tracks: a row or constant that is no leaf, or the readout. -/
 def tracked (cs : Array Cls) (a : Nat) : Bool :=
   !(match C.t.nd a with | .leaf _ => true | _ => false) && match cs.getD a default with
-    | .row .. | .scal .. | .ro .. => true
+    | .row .. | .scal .. | .ro .. | .band .. => true
     | _ => false
 
 /-- What node `n` with cotangent `dy` sends its operands; untracked operands (leaves, the selected input) get none. -/
@@ -435,8 +552,26 @@ def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
       if !C.tracked cs a then return Option.none
       let (e, y) ← C.partialRow E cs args f k d es
       pure (some (a, ← C.toward E cl (cs.getD a default) e (xd + y)))
+  | .band o ds xd, .co _ fn args => match Fn.ofName fn, args, args.map (cs.getD · default) with
+    | some .mul, [a, b], [.band .., .scal e y] | some .mul, [b, a], [.scal e y, .band ..] =>
+      if e.isLit 1 && !C.tracked cs b then pure [(a, .band o ds (xd + y))] else fail
+    | some f, [a], [.band _ es x] =>
+      let some k := point f | fail
+      if x == 0 then pure [(a, .band o (Array.ofFn fun i : Fin es.size => k.pull (ds.getD i .seed) es[i]) xd)]
+      else fail
+    | _, _, _ => fail
+  | .band _ ds xd, .ein _ args => args.filterMapM fun a => do
+    if !C.tracked cs a then return Option.none
+    let .row w _ _ := cs.getD a default | throw s!"{C.g.out}: a gradient outside the program"
+    let q ← liftE C.param
+    let e := synthesise (← E.block q C.g.out ds.size) (← E.const q) ds
+    pure (some (a, .row w e (xd + (← liftE (sigma C.c C.g q)))))
   | .row _ d xd, .ein _ args => args.filterMapM fun a => do
     if !C.tracked cs a then return Option.none
+    if let .band o es _ := cs.getD a default then
+      let q ← liftE C.param
+      let xs ← analyse E es.size (← E.block q C.g.out es.size) (← E.const q) d
+      return some (a, .band o xs (xd + (← liftE (sigma C.c C.g q)) + 1))
     let .row w _ _ := cs.getD a default | throw s!"{C.g.out}: a gradient outside the program"
     let q ← liftE C.param
     let j ← E.emit (Instr.mk (← E.mat q) true (← E.const q) d false)
@@ -513,14 +648,14 @@ def Valued.addsLeaf (t : Valued) (ax : Nat → Option Ax) : Bool :=
 /-- The forward pass so far: each width tensor's row, each compiled op's node classes, and the readout (its op's
     index, output, base constant and row). -/
 structure Fwd where
-  fw : List (String × Expr) := []
+  fw : Wires := []
   cls : List (String × Array Cls) := []
   readout : Option (Nat × String × Nat × Expr) := none
 
 /-- Add `e` to `t`'s gradient row (a tensor read by several ops sums their VJPs). -/
-def addGrad (bw : List (String × Expr)) (t : String) (e : Expr) : List (String × Expr) :=
+def addGrad (bw : Wires) (t : String) (e : Port) : Wires :=
   match List.lookup t bw with
-  | some d => bw.map fun (u, x) => (u, if u == t then .add d e else x)
+  | some d => bw.map fun (u, x) => (u, if u == t then d.plus e else x)
   | Option.none => bw ++ [(t, e)]
 
 /-- One op (index `j`, reading only earlier ops) of the forward pass: its term's nodes; its output a row, the readout,
@@ -553,7 +688,10 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
     match cs.getD t.term.root default with
     | .row _ e x =>
       if x != 0 then throw s!"{g.out}: a row off the O(1) gauge (n^{x})"
-      pure { f with fw := f.fw ++ [(g.out, e)] }
+      pure { f with fw := f.fw ++ [(g.out, .row e)] }
+    | .band _ es x =>
+      if x != 0 then throw s!"{g.out}: an internal readout off the moment gauge (n^{x}); no fluctuation law"
+      pure { f with fw := f.fw ++ [(g.out, .band es)] }
     | .ro _ k e x =>
       if x != 0 then throw s!"{g.out}: a readout off the μP gauge (its value is not a moment)"
       if f.readout.isSome then throw s!"{g.out}: a second readout"
@@ -561,51 +699,63 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
       if (size c g "pin").toOption != some 1 || (size c g "pout").toOption != some 0 ||
           (gauge c g q).toOption != some readoutGauge then
         throw s!"{g.out}: a readout whose fields disagree with its term"
-      if g.ins.length != 1 || (g.ins.head?.bind (List.lookup · f.fw)).all fun e' => decide (e' ≠ e) then
+      if g.ins.length != 1 || ((g.ins.head?.bind (List.lookup · f.fw)).bind Port.row?).all fun e' => decide (e' ≠ e) then
         throw s!"{g.out}: a readout of more than its input's row"
       if (← E.const q) != k then throw s!"{g.out}: a readout off its parameter's base constant"
       pure { f with readout := some (j, g.out, k, e) }
     | _ => throw s!"{g.out}: its value is no row"
 
 /-- Node `n`'s cotangent (`cots`) added to its op input's gradient row, where `n` reads the input as a row. -/
-def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : List (String × Expr)) (n : Nat) :
-    m (List (String × Expr)) :=
-  match C.t.nd n, cs.getD n default with
-  | .input k _, .row .. => match cots.getD n .zero, C.g.ins[k]? with
-    | .zero, _ => pure bw
-    | .row _ e x, some u =>
-      if x == 0 then pure (addGrad bw u e) else throw s!"{C.g.out}: an input gradient off the O(1) gauge"
-    | _, _ => throw s!"{C.g.out}: an input gradient off the O(1) gauge"
-  | _, _ => pure bw
+def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : Wires) (n : Nat) :
+    m (Wires) := do
+  let .input k _ := C.t.nd n | return bw
+  let some u := C.g.ins[k]? | throw s!"{C.g.out}: missing input"
+  let d ← match cots.getD n .zero, cs.getD n default with
+    | .zero, _ | _, .sel _ => return bw
+    | .row _ e x, .row .. =>
+      if x == 0 then pure (Port.row e)
+      else throw s!"{C.g.out}: an input gradient off the O(1) gauge"
+    | .band _ es x, .band .. =>
+      if x == 1 then pure (Port.band es)
+      else throw s!"{C.g.out}: a finite input gradient off the moment gauge"
+    | _, _ => throw s!"{C.g.out}: inconsistent input gradient"
+  if (bw.lookup u).any (·.shape != d.shape) then throw s!"{C.g.out}: gradients of different shapes"
+  pure (addGrad bw u d)
 
 /-- One op of the backward pass, its output's gradient complete: its term swept from its output's gradient row (the
     readout's: the loss gradient), its inputs' cotangents added to their gradient rows. -/
-def bwdOp (c : Cert) (D : String) (f : Fwd) (bw : List (String × Expr)) (g : GOp) : m (List (String × Expr)) := do
+def bwdOp (c : Cert) (D : String) (f : Fwd) (bw : Wires) (g : GOp) : m (Wires) := do
   let some cs := List.lookup g.out f.cls | return bw
   let some t := termOf g | return bw
   let C : Ctx := ⟨c, g, t, axOf c g D t⟩
   let dy ← if f.readout.any (·.2.1 == g.out) then pure (Cot.ro (-readoutGauge))
     else match List.lookup g.out bw, cs.getD t.term.root default with
-      | some d, .row w _ _ => pure (Cot.row w d 0)
-      | _, _ => return bw
+      | some (.row d), .row w _ _ => pure (Cot.row w d 0)
+      | some (.band ds), .band o es _ =>
+        if ds.size == es.size && ds.all Expr.scalar then pure (Cot.band o ds 1)
+        else throw s!"{g.out}: inconsistent finite cotangent"
+      | Option.none, _ => return bw
+      | _, _ => throw s!"{g.out}: inconsistent cotangent"
   let cots ← C.sweep E cs dy
   (List.range t.term.nodes.size).foldlM (inputGrad C cs cots) bw
 
 /-- The forward pass, then the backward pass over the ops up to the readout, in reverse. -/
-def passes (c : Cert) (D : String) : m (Fwd × List (String × Expr)) := do
+def passes (c : Cert) (D : String) : m (Fwd × Wires) := do
   let f ← c.ops.zipIdx.foldlM (fwdOp E c D) {}
   let some (r, o, _, _) := f.readout | throw "no readout"
   if !(c.ops.filter (·.loss)).all fun l => l.out == o || l.ins == [o] then
     throw "a loss input other than the readout or its bias"
   E.mark
   let bw ← (c.ops.take (r + 1)).reverse.foldlM (bwdOp E c D f) []
+  if !decide (f.fw.map Prod.fst).Nodup || !decide (bw.map Prod.fst).Nodup then throw "duplicate port"
   pure (f, bw)
 
 end Passes
 
 /-- The compiled rows: each width tensor's forward row, then each gradient row. -/
-def termRows (f : Fwd) (bw : List (String × Expr)) : List Row :=
-  f.fw.map (fun (t, e) => Row.mk t false e) ++ bw.map fun (t, e) => Row.mk t true e
+def termRows (f : Fwd) (bw : Wires) : List Row :=
+  f.fw.filterMap (fun (t, e) => e.row?.map (Row.mk t false)) ++
+    bw.filterMap fun (t, e) => e.row?.map (Row.mk t true)
 
 /-- The passes read back from `p` alone give its rows, readout and base constant. -/
 def checks (c : Cert) (D : String) (p : Prog) : Bool :=
@@ -626,6 +776,7 @@ def lift (e : Except Refusal α) : M σ α :=
 def entries (σ : Type) (e : Entries (Except Refusal)) : Entries (M σ) where
   const p := lift (e.const p)
   vec p t z := lift (e.vec p t z)
+  block p t d := lift (e.block p t d)
   mat p := lift (e.mat p)
   emit i := lift (e.emit i)
   bias q := lift (e.bias q)
@@ -687,18 +838,30 @@ local macro "commute" ids:ident* : tactic => `(tactic|
     | (intro)
     | split)
 
+theorem map_eq (l : List α) (f : α → Except Refusal β) :
+    lift (σ := σ) (l.mapM f) = l.mapM (fun a => lift (f a)) := by
+  induction l with
+  | nil => rfl
+  | cons a l ih => simp only [List.mapM_cons, bind_eq, ih]; rfl
+
+theorem analyse (d j k x) : lift (Ctx.analyse e d j k x) = Ctx.analyse (entries σ e) d j k x := by
+  unfold Ctx.analyse
+  rw [bind_eq, map_eq]
+  simp only [bind_eq]
+  rfl
+
 theorem rsqrt (cs a) : lift (C.rsqrtArg cs e.positive a) =
     C.rsqrtArg cs (entries σ e).positive a := by
   unfold Ctx.rsqrtArg
   commute
 
 theorem node (fw cs n) : lift (C.node e fw cs n) = C.node (entries σ e) fw cs n := by
-  unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einSel Ctx.co Ctx.coRow Ctx.act
-  commute rsqrt
+  unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einSel Ctx.einBand Ctx.co Ctx.coRow Ctx.act
+  commute rsqrt analyse
 
 theorem send (cs n dy) : lift (C.send e cs n dy) = C.send (entries σ e) cs n dy := by
   unfold Ctx.send Ctx.partialRow Ctx.toward
-  commute rsqrt
+  commute rsqrt analyse
 
 theorem fwd (c D f i) : lift (fwdOp e c D f i) = fwdOp (entries σ e) c D f i := by
   unfold fwdOp Ctx.nodes

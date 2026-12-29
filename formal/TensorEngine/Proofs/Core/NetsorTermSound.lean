@@ -45,6 +45,26 @@ def factorAt (g : GOp) : ℝ := fixedFactor c g + match g.factor, varOf c "alpha
   | some none, some a => y a
   | _, _ => 0
 
+/-- The compiler's op interfaces, read back exclusively from the checked program.
+    Finite families are expressions in the program, not additional width rows. -/
+def wires (bw : Bool) : Wires :=
+  match passes (Entries.lookup p) c ((widthDim c).getD "") with
+  | .ok (f, b) => if bw then b else f.fw
+  | .error _ => []
+
+/-- A fixed wire reads coordinate r; its expression is constant over the width. -/
+def bandValue (es : Array Expr) (r : Nat) : ℝ :=
+  coord (p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0))) 0
+
+def bandAt (u : String) (bw : Bool) (r : Nat) : ℝ :=
+  match (wires c p bw).lookup u with
+  | some (.band es) => (if bw then (n : ℝ) else 1) * bandValue c p μ y W es r
+  | _ => 0
+
+/-- Gaussian row or column r of q's block of initial vectors. -/
+def Prog.column (q : String) (r : Nat) (i : Fin n) : ℝ :=
+  coord (p.exec p.zeroVec μ W i) (p.vecs.idxOf q + r)
+
 /-- Op `g`'s parameter at coordinates `xs` of labels `ls`: its base constant times n^σ times its start (`law`): one for
     a constant, the program's draw for a Gaussian (a vector, a square matrix (fan-out, fan-in), an input layer's
     selected column, the readout's rows), zero otherwise. -/
@@ -56,6 +76,8 @@ def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
   match Protocol.str g.fields "law" "-", ((ls.zip xs).filter (ax ·.1 != some Ax.unit)).map fun (l, x) => (ax l, x) with
   | "const", _ => w
   | "gaussian", [(some Ax.width, i)] | "gaussian", [(some Ax.width, i), (some Ax.fixed, _)] => w * coord (p.vector p.zeroVec μ W q) i
+  | "gaussian", [(some Ax.band, r), (some Ax.width, i)]
+  | "gaussian", [(some Ax.width, i), (some Ax.band, r)] => w * coord (p.column μ W q r) i
   | "gaussian", [(some Ax.width, i), (some Ax.width, j)] =>
     w * if h : i < n ∧ j < n then p.square μ W q ⟨i, h.1⟩ ⟨j, h.2⟩ else 0
   | "gaussian", [(some Ax.fixed, r), (some Ax.width, j)] =>
@@ -70,17 +92,20 @@ def inLabels (t : Valued) (k : Nat) : List Nat :=
     | _ => none).getD []
 
 /-- Op `g`'s environment at point `y`, width `n` and draw `W`: a width label has extent n, a batch or position label one
-    (one example at one position), a fixed label the readout's outputs on the readout and one elsewhere (a selected
+    (one example at one position), a scalar family its declared count, a fixed label the readout's outputs on the readout and one elsewhere (a selected
     input reads one column); an input is its row in the program at `y` (the selected input one), a parameter
     `paramAt`, a factor n^`factorAt`. -/
 def envOf (g : GOp) (t : Valued) : Env ℝ where
   ext l := match axAt c g t l with
     | some Ax.width => n
+    | some Ax.band => countOf t l
     | some Ax.fixed => if rootFixed c g t then μ.dOut else 1
     | _ => 1
   input k xs := match g.ins[k]? with
     | some u => if produced c u then
-        coord (p.val p.zeroVec (modelAt c p μ y n) W u false) (coordWith (axAt c g t) Ax.width (inLabels t k) xs)
+        match (wires c p false).lookup u with
+        | some (.band es) => bandValue c p μ y W es (coordWith (axAt c g t) Ax.band (inLabels t k) xs)
+        | _ => coord (p.val p.zeroVec (modelAt c p μ y n) W u false) (coordWith (axAt c g t) Ax.width (inLabels t k) xs)
       -- a certificate input: only the selected one compiles (`Ctx.node`: "a dense fixed fan-in input")
       else 1
     | none => 0     -- `Ctx.node` refuses ("no input k")
@@ -114,18 +139,31 @@ def dyOf (g : GOp) (t : Valued) (ρ : ℚ) : Tensor ℝ := fun c' =>
   let ax := axAt c g t
   let ls := t.labelsOf t.term.root
   if rootFixed c g t then (n : ℝ) ^ (-(ρ : ℝ)) * coord (μ.loss (yOf c p μ y W g t)) (c' (labelWith ax Ax.fixed ls))
-  else coord (p.val p.zeroVec (modelAt c p μ y n) W g.out true) (c' (labelWith ax Ax.width ls))
+  else match (wires c p true).lookup g.out with
+    | some (.band ds) => n * bandValue c p μ y W ds (c' (labelWith ax Ax.band ls))
+    | _ => coord (p.val p.zeroVec (modelAt c p μ y n) W g.out true) (c' (labelWith ax Ax.width ls))
 
-/-- Op `g`'s VJP into tensor `u` at width coordinate `i`: its term's `vjpInput` summed over its inputs that are `u`. -/
-def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g with
+/-- Op `g`'s VJP into tensor `u` at width coordinate `i` or finite coordinate `r`: its term's `vjpInput` summed over its inputs that are `u`. -/
+def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) (r : ℕ := 0) : ℝ := match termOf g with
   | none => 0
   | some t => (((List.range g.ins.length).filter (g.ins[·]? == some u)).map fun k =>
       t.vjpInput (envOf c p μ y W g t) (dyOf c p μ y W g t ρ) k
-        ((inLabels t k).map fun l => if axAt c g t l = some Ax.width then i else 0)).sum
+        ((inLabels t k).map fun l => if axAt c g t l = some Ax.width then i else if axAt c g t l = some Ax.band then r else 0)).sum
+
+/-- Exact forward and reverse equations at every coordinate of an intermediate
+    fixed tensor. In particular every reader sees its true input, and contributions
+    from multiple readers add before the producer's VJP. -/
+def BandSound (g : GOp) : Prop :=
+  ∃ t o es, termOf g = some t ∧ (wires c p false).lookup g.out = some (.band es) ∧
+    oneOf (axAt c g t) .band (t.labelsOf t.term.root) = some o ∧ es.size = countOf t o ∧
+    ∀ r < es.size,
+      bandAt c p μ y W g.out false r = t.eval (envOf c p μ y W g t) (fun l => if l = o then r else 0) ∧
+      bandAt c p μ y W g.out true r = ((c.ops.filter (·.ins.contains g.out)).map fun h =>
+        vjpOf c p μ y W h g.out readoutGauge 0 r).sum
 
 /-- **The term compiler's soundness statement** (O34 handoff §3), at every LP point `y` (x* is `solved c`), width and
     draw, the program run at `modelAt` (its base constants carrying each parameter's gauge move): each forward row is
-    its op's term's value at the op's environment at `y`, multi-input ops included; every op is a forward row, the
+    its op's term's value at the op's environment at `y`, multi-input ops included; every op is a forward row, a fixed family, the
     readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the
     program's readout, and a loss-read bias's term is the readout's outputs plus the bias's value (`Prog.biasAt`);
     each gradient row is the sum over its readers of their terms' VJPs, seeded at the readout by the loss gradient at
@@ -137,7 +175,7 @@ def CompileSound : Prop :=
         p.val p.zeroVec (modelAt c p μ y n) W g.out false i = t.eval (envOf c p μ y W g t) (outCoord c g t i)) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ gauge c g₀ q₀ = .ok readoutGauge ∧ (∀ g ∈ c.ops, Guarded g) ∧
       (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨
-        ZeroBias c p ((widthDim c).getD "") g g₀) ∧
+        ZeroBias c p ((widthDim c).getD "") g g₀ ∨ BandSound c p μ y W g) ∧
       (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias c p ((widthDim c).getD "") g g₀) ∧
       (∃ t₀ u₀, termOf g₀ = some t₀ ∧ g₀.ins = [u₀] ∧ (∀ r, yOf c p μ y W g₀ t₀ r =
         p.readoutAt p.zeroVec (modelAt c p μ y n) W (p.weight c (modelAt c p μ y n) n g₀ q₀) u₀ r) ∧
