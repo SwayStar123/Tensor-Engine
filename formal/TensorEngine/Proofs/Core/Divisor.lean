@@ -871,7 +871,7 @@ theorem indexed_var (c : Cert) (k o : String) :
   rw [nameIndex_eq, aux]
   simp [varOf, p, ← List.findIdx?_toArray]
 
-theorem indexed_mem (l : List Nat) (i : Nat) :
+theorem indexed_mem {κ : Type} [BEq κ] [Hashable κ] [LawfulBEq κ] (l : List κ) (i : κ) :
     (nameIndex (l.map (·, ())) i).isSome = l.contains i := by
   rw [nameIndex_eq]
   induction l with
@@ -917,7 +917,7 @@ theorem leadTable_eq (c : Cert) : c.leadTable = c.leadIndices.map (leadAt c) := 
       rfl
     simp only [leadAt, Cert.coreAverage, Cert.ledTied, Cert.ledVars, Cert.lookupScale, List.getElem?_toArray,
       ← List.getD_eq_getElem?_getD, indexed_var, op_index, he, Option.getD_some, Option.all_some,
-      Option.map_some, Solver.Certificate.at]
+      Option.map_some, Solver.Certificate.at, reaches, List.any_map]
     rcases c.averages.getD j none with _ | (_ | _) <;> simp
     · exact fun _ _ => rfl
     · exact fun _ _ => rfl

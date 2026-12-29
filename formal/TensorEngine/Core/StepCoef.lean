@@ -208,13 +208,15 @@ structure Derived where
 def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs : List String)
     (reads : List (Option String × List Nat)) : List Nat :=
   let needed := c.needed outs
-  let owners := needed ++ (c.ops.filter (needed.contains ·.out)).filterMap (·.param)
-  let forms := c.ops.zipIdx.flatMap fun (g, j) => if !needed.contains g.out then [] else
+  let neededIndex := nameIndex (needed.map (·, ()))
+  let needs := fun t => (neededIndex t).isSome
+  let owners := needed ++ (c.ops.filter (needs ·.out)).filterMap (·.param)
+  let forms := c.ops.zipIdx.flatMap fun (g, j) => if !needs g.out then [] else
     (((forwardTerms c rs j g true).toOption.getD []).flatMap fun p => p.1.form ++ p.2.form) ++
       match ex.lookup g.out with
       | some (.ok (some (fs, _))) => (fs.filterMap (termRow c.axis · [])).flatMap (·.form)
       | _ => []
-  let led := reads.flatMap fun (out, vs) => if out.all needed.contains then vs else []
+  let led := reads.flatMap fun (out, vs) => if out.all needs then vs else []
   let index := nameIndex (led.map (·, ()))
   (List.range c.vars.size).filter fun i => (c.vars[i]?).any fun (kind, owner) => !c.minimum i &&
     ((free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i)) || (index i).isSome)

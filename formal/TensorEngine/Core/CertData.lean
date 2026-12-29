@@ -444,7 +444,7 @@ def reaches (powers : List (Option Rat)) (q : Rat) : Bool := powers.any fun s =>
     bound the sum. Both the exponent and gradient gates re-check at the replayed scale (`ledFault`). -/
 def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
   (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
-    reaches (outs.map fun o => (c.ops.find? (·.out == o)).bind c.lookupScale) (c.lp.at f)
+    outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)
 
 /-- The variables `lookupScale` reads at op `j`'s lookups at `x*`: their table scales and multipliers. -/
 def Cert.ledVars (c : Cert) (j : Nat) : List Nat :=
