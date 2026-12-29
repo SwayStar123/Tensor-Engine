@@ -182,6 +182,13 @@ theorem Growth.sum {ι : Type*} (s : Finset ι) {F : ι → P → (Fin k → ℝ
 
 end Growth
 
+/-- A fixed input at one example and position, conditioned on before sampling the program.
+    The input layer's effective base constant includes its Euclidean norm. -/
+structure Feature where
+  dim : ℕ
+  value : ℕ → ℝ
+  nonzero : ∑ j ∈ Finset.range dim, value j ^ 2 ≠ 0
+
 /-- What a program leaves free: base constants κ, learning-rate constants η, the readout's width and ℓ', the loss
     gradient at the readout. -/
 structure Model where
@@ -189,6 +196,9 @@ structure Model where
   η : ℕ → ℝ
   dOut : ℕ
   loss : (Fin dOut → ℝ) → Fin dOut → ℝ
+  feature : String → Feature := fun _ => ⟨1, fun _ => 1, by simp⟩
+  /-- Free coordinates of the table perpendicular to the input, in effective-scale units. -/
+  table : String → ℕ → ℕ → ℝ := fun _ _ _ => 0
 
 /-- Coordinate `i` of `u`, `0` outside. -/
 def coord {k : ℕ} (u : Fin k → ℝ) (i : ℕ) : ℝ := if h : i < k then u ⟨i, h⟩ else 0

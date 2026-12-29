@@ -63,9 +63,9 @@ theorem Prog.ev_unit_expr (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n �
     (Prog.ev_mul p (μ.unit s) W a b i).trans <|
       ((congrArg₂ (· * ·) (iha h.1 hp.1 i) (ihb h.2 hp.2 i)).trans (Prog.ev_mul p μ W a b i).symm)
   | seed => exact fun h => absurd h Bool.false_ne_true
-  | lit q => exact fun _ hp => absurd hp (by simp [Expr.plain])
-  | mom b => exact fun _ hp => absurd hp (by simp [Expr.plain])
-  | map f e _ => exact fun _ hp => absurd hp (by simp [Expr.plain])
+  | lit q => exact fun _ hp => absurd hp (by simp [Expr.plain, Expr.plainStep, Expr.fold])
+  | mom b => exact fun _ hp => absurd hp (by simp [Expr.plain, Expr.plainStep, Expr.fold])
+  | map f e _ => exact fun _ hp => absurd hp (by simp [Expr.plain, Expr.plainStep, Expr.fold])
 
 /-- The forward G-vars do not read the loss. -/
 theorem Prog.fwd_unit (hG : p.Good) (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) :
@@ -146,11 +146,11 @@ theorem Expr.leaves_plain {np nv b : ℕ} {e : Expr} {l : List Expr} (h : e.leav
   induction e generalizing l with
   | g j => rfl
   | mul a c ihc ihv =>
-    cases a <;> cases c <;> simp_all [Expr.leaves, Expr.plain]
+    cases a <;> cases c <;> simp_all [Expr.leaves, Expr.plain, Expr.plainStep, Expr.fold]
   | add x y ihx ihy =>
     simp only [Expr.leaves] at h
     cases hx : x.leaves np nv b <;> cases hy : y.leaves np nv b <;> simp [hx, hy] at h
-    simp [Expr.plain, ihx hx, ihy hy]
+    exact Bool.and_eq_true_iff.mpr ⟨ihx hx, ihy hy⟩
   | _ => simp [Expr.leaves] at h
 
 /-- A Gaussian expression is a sum of leaves. -/
@@ -272,7 +272,7 @@ theorem Prog.HomGrad.gram {c : Cert} {t : String} {r : Row} (hc : compile c = .o
       (∀ k l, CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x *
         p.val p.zeroVec (μ.unit (Pi.single l 1)) W t true x) / n) (K k l)) ∧
       ∀ v : Fin μ.dOut → ℝ, v ≠ 0 → 0 < ∑ k, ∑ l, v k * v l * K k l := by
-  have hG := compile_good hc (Prog.unshared_plain h.unshared)
+  have hG := compile_good hc h.plain
   have lim : ∀ w : Fin μ.dOut → ℝ, ∃ L : ℝ, w ≠ 0 → 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit w) W t true x ^ 2) / n) L := by
     intro w
