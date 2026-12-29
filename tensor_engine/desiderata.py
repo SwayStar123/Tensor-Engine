@@ -14,6 +14,7 @@ from fractions import Fraction
 
 from .bound_types import Lowered
 from .checks import Fired
+from .core import le as core_le
 from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
 from .errors import CaseSplitLimitError, DerivationError
 from . import lp
@@ -196,7 +197,8 @@ class DesiderataReport:
         for read in self.reads:
             ray = self._admitted_failure(ONE, read.scale(self))
             attained = read.attained_scale(self)
-            result[read] = ray if ray is not None else (None if attained is not None and ONE.le(attained) else "unknown")
+            covered = attained is not None and core_le(ONE, attained) is True
+            result[read] = ray if ray is not None else (None if covered else "unknown")
         return result
 
     def _read(self, r: Read):

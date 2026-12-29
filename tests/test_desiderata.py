@@ -498,13 +498,16 @@ def test_a_partial_read_can_only_be_refuted_at_its_upper_bound(gain, monkeypatch
     with pytest.warns(solve.CoreUnavailableWarning):
         fallback = derive_for(g, ADAM, d.assumptions, init={"map": small})
     assert core.UNAVAILABLE in fallback.stated and _same_rules(d, fallback)
-    assert fallback.unmet() == d.unmet() and _decisions(fallback) == _decisions(d)
+    # The numerical audit remains, but without a checked order no candidate shortfall is a decision.
+    assert fallback.unmet() == d.unmet()
+    assert _decisions(fallback) and all(o.outcome is Decision.UNDECIDED for o in _decisions(fallback).values())
     with pytest.warns(solve.CoreUnavailableWarning):
         point = evaluate(g, d.scales, d.assumptions)
     assert point.stated.count(core.UNAVAILABLE) == 1
-    assert point.degenerate() == d.degenerate() and _decisions(point) == _decisions(d)
-    if gain == ONE:
-        assert stated in point.stated
+    assert point.degenerate() == d.degenerate() and _decisions(point) == _decisions(fallback)
+    for result in (fallback, point):
+        assert any(p.name == premise.name and "ray comparisons unverified" in p.line for p in result.stated)
+        assert result.desiderata_at({"width": F(1)})[premise.name] == "undetermined"
 
 
 def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
@@ -530,12 +533,17 @@ def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
     def audit(point):
         assert (point.params["map"].sigma, point.params["map"].mu) == (small, ONE)
         assert (read.attained_scale(point), read.scale(point)) == (Mono.of(width=-1, depth=-1), Mono.of(depth=-1))
-        assert point.desiderata_at({"width": F(1)})[name] == "open"
-        assert point.desiderata_at({"depth": F(1)})[name] == "failed"
-        assert point.desiderata_at({"depth": F(1), "width": F(2)})[name] == "failed"
         failures = [item for item in point.decided if item.name == name]
-        assert all(item.outcome == Decision.FAILED for item in failures)
-        assert {item.ray for item in failures} == {"depth=1", "depth=1, width=1"}
+        if core.available():
+            assert point.desiderata_at({"width": F(1)})[name] == "open"
+            assert point.desiderata_at({"depth": F(1)})[name] == "failed"
+            assert point.desiderata_at({"depth": F(1), "width": F(2)})[name] == "failed"
+            assert all(item.outcome == Decision.FAILED for item in failures)
+            assert {item.ray for item in failures} == {"depth=1", "depth=1, width=1"}
+        else:
+            assert all(item.outcome is Decision.UNDECIDED for item in failures)
+            assert {item.ray for item in failures} == {"depth=1", "depth=1, width=1", "width=1"}
+            assert point.desiderata_at({"depth": F(1)})[name] == "undetermined"
         data = reach.assess(point, [], "mixed", {})
         assert {o["ray"] for o in data["decided"] if o["name"] == name} == {item.ray for item in failures}
         premise, = [item for item in point.stated if item.name == name]
@@ -562,6 +570,13 @@ def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
     solve._decide_desiderata(g, face)
     assert face.desiderata_at({"depth": F(1), "width": F(2)})[name] == "open"
     assert any(p.name == name and "open on depth=1, width=2" in p.line for p in face.stated)
+    with monkeypatch.context() as limited:
+        limited.setattr(solve, "MAX_CASES", 0)
+        capped = replace(face, stated=(), decided=(), issues=[])
+        solve._decide_desiderata(g, capped)
+        assert any(name in i and "ray search inconclusive" in i for i in capped.issues)
+        assert any(p.name == name and "remains open" in p.line for p in capped.stated)
+        assert capped.desiderata_at({"depth": F(1), "width": F(2)})[name] == "open"
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.warns(solve.CoreUnavailableWarning):
         fallback = run()
@@ -570,12 +585,67 @@ def test_a_partial_read_can_fail_and_still_be_open_on_another_ray(monkeypatch):
         audit(evaluate(g, fallback.scales, a))
 
 
+def test_a_scale_only_axis_still_needs_its_own_premises():
+    """Direct evaluation supplies depth only in the readout scale. Both earlier layers
+    are short on width; on depth one is witnessed, the other only upper-bounded."""
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in")), g.dim("n", width=1), "map")
+    g.loss(g.linear(g.act(x, "silu", "smooth"), g.dim("out"), "out"))
+    step = Mono.of(width=-1)
+    point = evaluate(g, {"map": ParamScales(ONE, step), "out": ParamScales(Mono.of(depth=-1, width=-1), step)},
+                     Assumptions(desiderata=("non_lazy",)))
+    assert not point.issues
+    for tensor, outcome in (("map", "witnessed"), ("smooth", "open")):
+        name = solve.non_lazy_tensor(tensor).name
+        assert point.desiderata_at({"depth": F(1)})[name] == outcome
+        assert point.desiderata_at({"width": F(1)})[name] == "failed"
+        assert {o.ray for o in point.decided if o.name == name} == {"width=1", "depth=1, width=1"}
+        premise, = [p for p in point.stated if p.name == name]
+        assert outcome in premise.line and "depth=1" in premise.line
+
+
+def test_noncancellation_owners_share_the_upstream_walk(monkeypatch):
+    from tensor_engine import findings
+
+    g = Graph()
+    w = g.dim("w", width=1)
+    h = g.linear(g.linear(g.input("x", g.dim("in")), w, "map"), w, "p")
+    for i in range(8):
+        h = g.scale(h, ONE, str(i))
+    g.loss(g.linear(h, g.dim("out"), "out"))
+    step = Mono.of(width=-1)
+    point = evaluate(g, {"map": ParamScales(ONE, ONE), "p": ParamScales(step / 2, step),
+                         "out": ParamScales(step, step)})
+    uses = []
+    actual = findings.nearest_params
+
+    def track(graph, *names):
+        uses.append(set(names))
+        return actual(graph, *names)
+
+    monkeypatch.setattr(findings, "nearest_params", track)
+    copy = replace(point, stated=(), param_stated={})
+    solve._state_uncancelled(copy.graph, copy, True)
+    names = {"p", "out", *(str(i) for i in range(8))}
+    assert uses == [names] and set(copy.param_stated) == {"p", "out"}
+    assert all(any(p.name == UNCANCELLED and names <= set(p.at) for p in ps)
+               for ps in copy.param_stated.values())
+
+
+def test_a_last_iterate_gives_no_member_verdict():
+    from tensor_engine.model_zoo.models import slow_stream
+    diagnostic = evaluate(*slow_stream(-5), unsettled=True)
+    assert diagnostic.unsettled
+    with pytest.raises(solve.Unsettled):
+        diagnostic.desiderata_at({"width": F(1)})
+
+
 def test_only_admitted_rays_can_refute_a_member():
     """The router rules forbid width and experts growing together. At max(1/n, 1/E) there is
     no vanishing read in-domain. At max(1/n, 1/(Ez)) width and z can still refute it."""
     from tests.joint_router import joint_router
 
-    for extra in (ONE, Mono.of(z=-1)):
+    for extra in (ONE, Mono.of(z=F(-1, 10**9))):
         g = joint_router()
         w = g.dim("w", width=1)
         v = g.dims["vocab"]
@@ -721,9 +791,13 @@ def test_a_depth_suppressed_remainder_can_cancel_a_read_on_width(scale, monkeypa
             read, = solve._uncancelled_reads(point)
             assert read.tensor == t.name
             name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
+            assert any(s.name == UNCANCELLED and t.name in s.at for s in point.param_stated["hid"])
+            if not core.available():
+                assert point.desiderata_at({"width": F(1)})[name] == "undetermined"
+                assert any(p.name == name and "unverified" in p.line for p in point.stated)
+                continue
             assert point.desiderata_at({"width": F(1)})[name] == "witnessed"
             assert point.desiderata_at({"depth": F(1)})[name] == ("witnessed" if scale == ONE else "failed")
-            assert any(s.name == UNCANCELLED and t.name in s.at for s in point.param_stated["hid"])
             if scale != ONE:
                 assert any(p.name == name and "witnessed under its premises on width=1" in p.line for p in point.stated)
 

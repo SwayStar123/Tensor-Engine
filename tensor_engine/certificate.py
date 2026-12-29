@@ -385,12 +385,13 @@ def _given(d, axis: str, index: dict) -> list[str]:
 def _decisions(d, lexes):
     """Bind the same failure scopes throughout the chain. Absorption is structural, not a ray comparison."""
     failed = {item.name for item in d.decided if item.outcome is Decision.FAILED}
-    scoped = {non_lazy_tensor(t).name: [] for t in d.lazy()} if failed else {}
+    scoped = {name: [] for t in d.lazy() if (name := non_lazy_tensor(t).name) in failed} if failed else {}
     if scoped:
         for lex in lexes:
             rates = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
-            for t in d.lazy(rates):
-                if (name := non_lazy_tensor(t).name) in scoped:
+            outcomes = d.desiderata_at(rates)
+            for name in scoped:
+                if outcomes.get(name) not in ("open", "witnessed"):
                     scoped[name].append(token(mono(Mono.from_dict(rates))))
     # One binding per failed member across the entire chain. Only non-lazy failures have
     # a scoped wire representation. A mixed regime read keeps both its name in stated
