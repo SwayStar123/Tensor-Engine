@@ -870,3 +870,32 @@ def test_two_mask_ports_cannot_exchange_live_and_detached_roles(monkeypatch):
     monkeypatch.setitem(vars(primitive), "defn", lambda _: replace(d, out=replace(d.out, args=swapped)))
     with pytest.raises(s.projections.CoverageError, match="role"):
         s.projections.diagonal(op, s.Assumptions())
+
+
+@requires_lean
+def test_the_implicit_count_comes_from_the_executed_axes(monkeypatch):
+    """Hold the nominal size fixed: only the executed coherent count varies on the wire."""
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    calls = {}
+    for exponent in (1, 2):
+        size = s.Mono.of(seq=exponent)
+        g = s.Graph(seq=size, positions=size)
+        x = g.input("x", g.dim("d", width=1), encoding="dense")
+        op = g.position_reduce(g.act(x, "relu", name="y"), "mean", keepdim=True).producer
+        a = s.Assumptions(init_coherent=((op.output, (s.SUMMED,)),))
+        op.attrs["size"] = s.Mono.of(seq=2)
+        args = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+        args = (*args[:9], a, *args[10:])
+        query, answer = s._instrument_attribute_call(args, {})
+        assert answer != s.ERROR and answer not in calls.values()
+        calls[query] = answer
+    first, second = calls
+    changed = set(first.split()) ^ set(second.split())
+    assert len(changed) == 2 and all(part.startswith("ic=") for part in changed)
+    assert not s._mismatches(calls)
+    real = s.rf.assumption_fields
+    monkeypatch.setattr(s.rf, "assumption_fields", lambda *a: {**real(*a), "ic": "-"})
+    with pytest.raises(AssertionError, match="wrong implicit sum count"):
+        s._instrument_attribute_call(args, {})

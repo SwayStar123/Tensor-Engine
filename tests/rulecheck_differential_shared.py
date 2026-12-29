@@ -3279,6 +3279,34 @@ def _check_domain(op, primitive, reads, active_reads):
         reads.setdefault(owner, set()).update(_BindingRead(key) for key in keys)
 
 
+@functools.cache
+def _reads_coherent_count(rs, fn):
+    return any(isinstance(n, rulelang.Var) and n.name == "coherent_size"
+               for root in dict(rs.roots())[fn] for n in walk(root))
+
+
+def _bind_summed_count(op, active_reads):
+    """The coherent entry's implicit summed extent is a term operand, carried by the ic field.
+
+    Reconstruct it from distinct executed additive axes, not from the rule's nominal size
+    (which can vary separately on a witness snapshot).
+    """
+    from tensor_engine.defn import counts, term as t
+    d = _binding(op, active_reads)
+    assert d is not None, "implicit sum needs an executable term"
+    nodes = t.walk(d.out)
+    axes = {lab for node in nodes for lab in counts.additive_axes(op, nodes, node)
+            if lab.sort in (t.BATCH, t.POSITION, t.KEY) and lab.count is not None}
+    assert axes, "missing implicit sum axes"
+    return sum((lab.count for lab in axes), Mono())
+
+
+def _check_summed_count(op, field, expected):
+    entries = dict(part.split(">", 1) for part in field.split("|") if ">" in part)
+    sent = entries.get(rf.token(op.output.name), "").split(";")
+    assert f"{rf.token(SUMMED)}~{rf.mono(expected)}" in sent, "wrong implicit sum count"
+
+
 def _bind_inputs(fn, op, reads, active_reads):
     """Only term construction and the declaration guard bind ahead of the observed rule."""
     primitive = primitives.of(op)
@@ -3413,6 +3441,10 @@ def _rule_inputs(args, reads, active_reads):
     with term_memo.scope(), (provenance.memoized({}) if provenance.memoized_state() is None
                              else contextlib.nullcontext()):
         _bind_inputs(fn, op, reads, active_reads)
+        a, summed = args[9], None
+        if (a.init_coherent and SUMMED in rules.coherent_dims(op, a)
+                and _reads_coherent_count(primitives.of(op).rule_set, fn)):
+            summed = _bind_summed_count(op, active_reads)
         # Reuse the certified bindings, not prior evaluator memo entries. An evaluator hit can
         # otherwise consume a fact earned by a different direction without showing any of its reads.
         state = copy.copy(term_memo._current.get())
@@ -3428,7 +3460,7 @@ def _rule_inputs(args, reads, active_reads):
                     for name in ("write summaries", "write conditioning"):
                         for key, (table, held) in chart["provenance"].get(name, {}).items():
                             provenance.memoized_state().setdefault(name, {})[key] = ChainMap({}, table), held
-                yield
+                yield summed
         finally:
             term_memo._current.reset(token)
             if len(active_reads) > 1 and active_reads[1]:
@@ -3437,9 +3469,12 @@ def _rule_inputs(args, reads, active_reads):
 
 
 def _call_with_attribute_reads(args, reads, active_reads, tied=False):
-    with _rule_inputs(args, reads, active_reads):
+    with _rule_inputs(args, reads, active_reads) as summed:
         answer = _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
         query = rf.query(args[1], _call_fields(*args[1:]))
+        if summed is not None:
+            fields = dict(part.split("=", 1) for part in query.split()[1:])
+            _check_summed_count(args[2], fields.get("ic", ""), summed)
         if answer == ERROR:
             assert _expected_answer(*args, tied=tied) == ERROR, "instrumentation changed the rule answer"
         return query, answer
@@ -3447,9 +3482,11 @@ def _call_with_attribute_reads(args, reads, active_reads, tied=False):
 
 def _replay_attribute_reads(args, reads, active_reads):
     """Replay without serializing. A recorder failure must not look like a legitimate rule refusal."""
-    with _rule_inputs(args, reads, active_reads):
+    with _rule_inputs(args, reads, active_reads) as summed:
         observed = _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
         assert observed == _expected_answer(*args), "instrumentation changed the rule answer"
+        if summed is not None:
+            _check_summed_count(args[2], rf.assumption_fields(args[9], args[2]).get("ic", ""), summed)
         return observed
 
 
