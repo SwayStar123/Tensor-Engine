@@ -281,3 +281,29 @@ def test_rebroadcast_outer_product_does_not_square_distinct_coordinates(monkeypa
     assert (matrix * ones * ones).min() == -1
     assert entry_floor(result) is None
     assert entry_floor(outer) is None
+
+
+def test_opaque_product_is_one_factor_in_either_operand_order(monkeypatch):
+    """x * sin(y) is opaque to the pure-product reader even when x has an unprojectable run."""
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.primitives import PRIMITIVES
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    labels = (t.B, t.Label("wh", t.POSITION, width=2), t.feature(d))
+    x, y, z = (g.input(name, d, encoding="dense") for name in "xyz")
+    x.layout = y.layout = z.layout = ("batch", 2, 3, d)
+    data = torch.arange(12.).reshape(1, 2, 3, 2)
+
+    class Gate(Primitive):
+        def defn(self, op):
+            a, b = t.Input(labels, 0), t.co("sin", t.Input(labels, 1))
+            return t.Defn(t.co("mul", b, a) if op.attrs["reverse"] else t.co("mul", a, b))
+
+    monkeypatch.setitem(PRIMITIVES, "gate", Gate())
+    for reverse in (False, True):
+        q = g._op("gate", (x, y), (d,), f"q{reverse}", reverse=reverse)
+        actual = interpret(of(q.producer).defn(q.producer), q.producer, [data, data], None, None)
+        torch.testing.assert_close(actual, data * data.sin())
+        square = g.mul(g.mul(q, z, f"p{reverse}"), g.mul(q, z, f"r{reverse}"))
+        assert entry_floor(square) == "nonnegative"
