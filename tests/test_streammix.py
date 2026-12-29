@@ -301,6 +301,22 @@ def test_held_floor_and_radial_share_use_the_executable_value():
     assert torch.equal(_share(op, eps)(row), torch.full((1, 1, 1), 0.2, dtype=row.dtype))
 
 
+@pytest.mark.parametrize("kind,ratio", [("rms", 4.), ("l2", 32.)])
+def test_extended_floors_reach_the_constant_reader_and_diagnostics(kind, ratio):
+    from tensor_engine.validate import _smallest_ratio
+    from tests.test_divisor_zeros import _step
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    op = g.norm(x, "norm", gain=False, kind=kind, clamp=kind == "l2", eps=np.longdouble("0.25")).producer
+    row = torch.ones(1, 1, 2, dtype=torch.float64)
+    step = _step(op, [row], tuple(row.shape))
+    known = of(op).constants(op, step).value
+    assert torch.equal(known, of(op).run(op, [row], None, step.ctx))
+    assert _smallest_ratio(op, [([row], None, step.ctx)]) == (ratio, 1, 0)
+
+
 def test_duplicate_affine_operand_refuses_at_the_owner():
     from tensor_engine.defn import fold
 
