@@ -479,10 +479,10 @@ def test_concat_of_k_parts(lean):
         parts = [_randn(gen, n) for n in sizes]
         cases.append(["concat_parts", str(len(sizes)), *map(str, sizes), *(f for part in parts for f in floats(part))])
         refs.append(torch.cat(parts))
-    outs = lean(cases)
-    _check(outs, refs, "concat of k parts")
     a, b, c = _randn(gen, 2), _randn(gen, 3), _randn(gen, 1)
-    (out,) = lean([["concat_parts", "3", "2", "3", "1", *floats(a), *floats(b), *floats(c)]])
+    cases.append(["concat_parts", "3", "2", "3", "1", *floats(a), *floats(b), *floats(c)])
+    *outs, out = lean(cases)
+    _check(outs, refs, "concat of k parts")
     assert (out - torch.cat([c, b, a])).abs().max() > 1e-3        # ordered
 
 
