@@ -75,6 +75,7 @@ from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
 from tensor_engine.model_zoo import models as M
 from tests import cached, disk_cache
+from tests.rulecheck_dag import Index, index_sources as _index_sources
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, outside, unreviewed, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
@@ -2954,6 +2955,11 @@ class _RecordedAttrs:
             raise AttributeError("attrs") from None
 
 
+@dataclass(frozen=True)
+class _SelectorRead:
+    key: str
+
+
 @contextlib.contextmanager
 def _attribute_accesses(active_reads):
     """Record every ``attrs`` read of a graph object (`Op` declares ``attrs``, and `Tensor` reads its producer's; the
@@ -2962,6 +2968,43 @@ def _attribute_accesses(active_reads):
     interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
     keymask_module = importlib.import_module("tensor_engine.primitives.keymask")
+
+    from tests.rulecheck_chart_evidence import _Trace
+    uniform = functools.cache(_uniform_selectors)
+    case, string = semantics._EVALUATORS[rulelang.Case], semantics._str
+    selector = None
+
+    def choose(node, env):
+        # Scope the receipt to the single selector evaluation, not the chosen arm or Python helpers.
+        nonlocal selector
+        before = selector
+        selector = None
+        try:
+            if (active_reads[0] is not None and env.rule_set is not None
+                    and node in uniform(env.rule_set, env.direction)
+                    and rulelang_lean.dispatch()[env.direction].get(env.op.kind) is env.rule_set):
+                selector = node.s
+            return case(node, env)
+        finally:
+            selector = before
+
+    def read_string(expr, env):
+        nonlocal selector
+        if selector is None or expr is not selector:
+            return string(expr, env)
+        selector = None
+        saved, trace = active_reads[0], _Trace()
+        active_reads[0] = trace
+        try:
+            result = string(expr, env)
+            if trace == {env.op: Counter({expr.name: 1})} and result == vars(env.op)["attrs"][expr.name]:
+                saved.setdefault(env.op, set()).add(_SelectorRead(expr.name))
+                trace.clear()
+            return result
+        finally:
+            active_reads[0] = saved
+            for owner, keys in trace.items():
+                saved.setdefault(owner, set()).update(keys)
 
     def unrecorded(flag):
         # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
@@ -2986,6 +3029,8 @@ def _attribute_accesses(active_reads):
                 active_reads[0] = saved
         return read
     with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(semantics._EVALUATORS, rulelang.Case, choose)
+        patch.setattr(semantics, "_str", read_string)
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
@@ -3083,39 +3128,6 @@ def _binding(op, active_reads, live=None):
     return state.terms[op]
 
 
-def _domain_operands(out):
-    """Guard-only operands reconstructed from the executed term, never from op.attrs or a refusal message."""
-    from tensor_engine.defn import normalise, scan, selection, term as t
-    from tensor_engine.defn.scalar import machine_epsilon
-
-    if isinstance(out, t.Co) and out.fn in ACTIVATIONS:
-        activation = ACTIVATIONS[out.fn]
-        if activation.parameter is not None:
-            yield activation.parameter.option, activation.value
-    if isinstance(out, t.Fold):
-        yield "depth", out.count
-    if isinstance(out, t.Rec) and (transition := scan.rank_one(out)):
-        yield "span", next(lab.count for lab in out.labels if lab.sort == POSITION)
-        yield "per", transition.per
-    if projection := normalise.parts(out):
-        *_, floor, clamp = projection
-        literal = floor if clamp else floor.value
-        yield "clamp", clamp
-        yield "default_eps", literal is machine_epsilon
-        if literal is not machine_epsilon:
-            yield "eps", literal
-    if selected := selection.parts(out):
-        scores, _, selector, normalized, floor, scale = selected
-        count, axis = selector.executed_k, selector.along.dim
-        yield "top_dim", count if isinstance(count, Dim) else None
-        if isinstance(count, t.ScaledCount):
-            yield "exposure_constant", Fraction(count.base_size, axis.base_size)
-        yield "exposure_scale", selector.k - axis.size
-        yield "selection_bias", selector.arg is not scores
-        yield "base_scale", scale.value
-        yield "eps", floor.value if normalized else 0
-
-
 def _different_operand(value):
     """Choose a different operand, retaining its representation (including optionals)."""
     if isinstance(value, Mono):
@@ -3155,16 +3167,13 @@ def _check_domain(op, primitive, reads, active_reads):
             active_reads[0] = None
         cell = terms.read(out, local=True, declared=rs)
         assert terms.matches_domain(op, out, cell)
-        operands = dict(_domain_operands(out))
+        operands = {name: (value, default) for name, value, default in cell.arguments()} if cell.arguments else {}
         for owner, keys in guards.items():
             for key in keys:
                 if owner is not op or key not in operands:
                     live.setdefault(owner, set()).add(key)
                     continue
-                value = operands[key]
-                default = False if isinstance(value, bool) else None
-                if isinstance(out, t.Co) and out.fn in ACTIVATIONS and ACTIVATIONS[out.fn].parameter:
-                    default = ACTIVATIONS[out.fn].parameter.default
+                value, default = operands[key]
                 assert owner.attrs.get(key, default) == value, key
                 other = "head" if value is None and isinstance(out, t.Rec) else _different_operand(value)
                 with pytest.MonkeyPatch.context() as patch:
@@ -3225,23 +3234,6 @@ def _chart_producer(parent, evidence, active_reads):
     assert terms.instantiate(parent, d.out, rs, requested=cell) is rs
 
 
-class _Receipt:
-    """A persistent DAG of read sets. Never copy a prefix's evidence into each intermediate node."""
-
-    def __init__(self, local, parents):
-        self.local = local
-        self.parents = parents
-
-    def facts(self):
-        seen, pending = {self}, [self]
-        while pending:
-            node = pending.pop()
-            yield from node.local
-            for parent in node.parents - seen:
-                seen.add(parent)
-                pending.append(parent)
-
-
 def _chart_inputs(op, reads, active_reads):
     """Cold traversal shared across chart calls. Resolve evidence only at a chart input."""
     from tensor_engine.defn import scalar, slots, writes
@@ -3250,8 +3242,9 @@ def _chart_inputs(op, reads, active_reads):
 
     cache = term_memo.table("rulecheck charts")
     if not cache:
-        cache.update(scope=term_memo._Scope(), nodes={}, resolved={}, provenance={"init": provenance.memoized_state()["init"]})
-    receipts = cache["nodes"]
+        cache.update(scope=term_memo._Scope(), nodes={}, index=Index(),
+                     provenance={"init": provenance.memoized_state()["init"]})
+    receipts, index = cache["nodes"], cache["index"]
     for x in op.inputs:
         upstream = _upstream(x, receipts)
         if upstream:
@@ -3273,22 +3266,19 @@ def _chart_inputs(op, reads, active_reads):
                             centred_write(parent.output)
                         finally:
                             active_reads[0] = None
-                        # Empty joins and diamonds with identical evidence reuse the exact same receipt.
-                        inherited = {receipts[t.producer] for t in parent.inputs if receipts.get(t.producer)}
-                        local = {(owner, key) for owner, keys in evidence.items() for key in keys}
-                        if not local and len(inherited) <= 1:
-                            receipts[parent] = next(iter(inherited), None)
-                        else:
-                            receipts[parent] = _Receipt(local, inherited)
+                        receipt = None
+                        for port in parent.inputs:
+                            receipt = index.union(receipt, receipts.get(port.producer))
+                        for owner, keys in evidence.items():
+                            for key in keys:
+                                receipt = index.add(receipt, (owner, key))
+                        receipts[parent] = receipt
             finally:
                 provenance._memo.reset(facts)
                 term_memo._current.reset(token)
         receipt = receipts.get(x.producer)
         if receipt is not None:
-            resolved = cache["resolved"]
-            if receipt not in resolved:
-                resolved[receipt] = set(receipt.facts())
-            for owner, key in resolved[receipt]:
+            for owner, key in receipt:
                 reads.setdefault(owner, set()).add(key)
         entry_floor(x)
         entry_ceiling(x)
@@ -3737,10 +3727,11 @@ def _attribute_reads(active_reads, *, trust_recorded_reads, paths=None):
 @contextlib.contextmanager
 def _argument(owner, attrs, attr, value):
     """Rebind each variant against its own graph, even if the caller has warmed the original."""
+    from tensor_engine.attributes import Attributes
     token = term_memo._current.set(None)
     try:
         with pytest.MonkeyPatch.context() as patch:
-            patch.setitem(vars(owner), "attrs", {**attrs, attr: value})
+            patch.setitem(vars(owner), "attrs", Attributes({**attrs, attr: value}))
             yield
     finally:
         term_memo._current.reset(token)
@@ -3835,7 +3826,7 @@ def _encoding_witness(key, args, owner, values, fields, charts):
 @functools.cache
 def _refusal_guards(rs, fn):
     """The monomial fields which decide explicit RuleLang refusals in this declaration."""
-    result = {}
+    result, parents = {}, Counter()
     pending = list(dict(rs.roots())[fn])
     seen = set()
     for node in pending:
@@ -3846,8 +3837,10 @@ def _refusal_guards(rs, fn):
             for value in walk(node.cond):
                 if isinstance(value, rulelang.Attr):
                     result.setdefault(value.name, set()).add(node.then)
-        pending.extend(rulelang.children(node))
-    return result
+        children = list(rulelang.children(node))
+        parents.update(child for child in children if isinstance(child, rulelang.Fail))
+        pending.extend(children)
+    return {name: {node for node in guards if parents[node] == 1} for name, guards in result.items()}
 
 
 def _fails_by_rule(args, attr):
@@ -4000,110 +3993,42 @@ def _uniform_selectors(rs, direction):
             return getattr(claims, node.name).terms, _reading_shape(node.args)
         return None
 
-    pending = list(dict(rs.roots())[direction])
-    seen, matched, other = set(), set(), set()
+    pending = list(dict(rs.roots()).get(direction, ()))
+    seen, matched = set(), set()
     for node in pending:
         if id(node) not in seen:
             seen.add(id(node))
-            for child in rulelang.children(node):
-                if isinstance(child, Str):
-                    if isinstance(node, rulelang.Case) and node.s is child:
-                        readings = [reading(expr) for _, expr in node.cases]
-                        if readings and readings[0] is not None and all(r == readings[0] for r in readings):
-                            matched.add(child.name)
-                            continue
-                    other.add(child.name)
-                else:
-                    pending.append(child)
-    return matched - other
+            if isinstance(node, rulelang.Case) and isinstance(node.s, Str):
+                readings = [reading(expr) for _, expr in node.cases]
+                if readings and readings[0] is not None and all(r == readings[0] for r in readings):
+                    matched.add(node)
+            pending.extend(rulelang.children(node))
+    return matched
 
 
-def _equal_reading_exemption(key, args, owner, values) -> bool:
-    """Whether ``key``'s attribute is encoded and decides only choices between identical readings, in this context:
-    flipping it changes the op's encoded fields (`rulecheck_fields.op_fields`), each a flag of `_equal_reading_flags`."""
+def _equal_reading_exemption(key, args, owner, values, selector, observe) -> bool:
+    """The actual selector or a flag of equal readings must still change its encoded field."""
     kind, attr = key
     op, a = args[2], args[9]
     pair = values.get(key, values.get(attr))      # a flag's attribute has a declared pair of values
     if owner is not op or pair is None:
         return False
-    rs = primitives.of(op).rule_set
-    selectors = (_uniform_selectors(rs, args[1])
-                 if rs is not None and rulelang_lean.dispatch()[args[1]].get(kind) is rs else set())
+    selectors = {attr} if selector else set()
     if not (_equal_reading_flags(kind) or selectors):
         return False
     saved = op.attrs.copy()
     encoded = []
-    try:
-        for value in pair:
-            with _argument(op, saved, attr, value):
-                encoded.append(rf.op_fields(op, a))
-                if selectors and _expected_answer(*args) == ERROR:
-                    return False
-    finally:
-        op.attrs.clear()
-        op.attrs.update(saved)
+    for value in pair:
+        with _argument(op, saved, attr, value):
+            encoded.append(rf.op_fields(op, a))
     changed = {field for field in encoded[0].keys() | encoded[1].keys()
                if encoded[0].get(field) != encoded[1].get(field)}
-    return bool(changed) and changed <= (_equal_reading_flags(kind) | selectors)
-
-
-def _index_sources(batch, paths):
-    """Compute shortest owner paths in one immutable batch. Share searches from either end of a read.
-
-    Record a single next hop, never copy a path while exploring. For a common owner, reverse BFS visits
-    each downstream edge once, preferring the first input in a tie (just like forward input-order BFS).
-    For a common consumer the dual traversal needs no reverse index. Expand only to the requested depth.
-    """
-    paths.clear()
-    readers, owners = {}, {}
-    for args, owner, _ in batch:
-        op = args[2]
-        if owner is not op:
-            readers.setdefault(owner, set()).add(op)
-            owners.setdefault(op, set()).add(owner)
-    groups = {}
-    for owner, consumers in readers.items():
-        for op in consumers:
-            reverse = len(consumers) > len(owners[op])
-            root, target = (owner, op) if reverse else (op, owner)
-            groups.setdefault((reverse, root), set()).add(target)
-
-    users = {}
-    if any(reverse for reverse, _ in groups):
-        pending, seen = list(owners), set(owners)
-        for node in pending:
-            for i, x in enumerate(node.inputs):
-                producer = x.producer
-                if producer is not None:
-                    users.setdefault(producer, []).append((i, node))
-                    if producer not in seen:
-                        seen.add(producer)
-                        pending.append(producer)
-
-    for (reverse, root), targets in groups.items():
-        links, level = {root: None}, [root]
-        while targets:
-            following = {}
-            for node in level:
-                nearby = users.get(node, ()) if reverse else ((i, x.producer) for i, x in enumerate(node.inputs))
-                for i, other in nearby:
-                    if other is None or other in links:
-                        continue
-                    if other not in following or (reverse and i < following[other][0]):
-                        following[other] = i, node
-            assert following, "unencoded owner"
-            links.update(following)
-            level = following.keys()
-            for target in targets.intersection(level):
-                indices, node = [], target
-                while node is not root:
-                    i, node = links[node]
-                    indices.append(i)
-                if reverse:
-                    paths[target, root] = tuple(indices)
-                else:
-                    paths[root, target] = tuple(reversed(indices))
-                targets.remove(target)
+    if not changed or not changed <= (_equal_reading_flags(kind) | selectors):
+        return False
+    for value in pair:
+        with _argument(op, saved, attr, value):
+            assert observe(args) != ERROR, key
+    return True
 
 
 def _source_key(op, owner, key, paths=None):
@@ -4141,7 +4066,29 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
               "transform": "inserts_constant", "constant_gain": "zero_gain", "copy_axis": "copy_axis_size",
               "uses": "read_share", "use_batch": "read_share"}
     witnesses, exempt, directional = {}, set(), {}
-    records, paths = [], {}
+    records, paths, extra_reads = [], {}, []
+    selectors, raw = set(), set()
+
+    def observe(args):
+        reads = {}
+        _, answer = _call_with_attribute_reads(args, reads, active_reads)
+        extra_reads.extend((args, owner, key) for owner, keys in reads.items() for key in keys)
+        return answer
+
+    def variants():
+        # Process to closure. Each new pair/exemption adds its variants just once, including incidental reads.
+        while extra_reads:
+            batch = extra_reads.copy()
+            extra_reads.clear()
+            _index_sources(batch, paths)
+            yield from batch
+
+    def observe_pair(witness):
+        args, owner, attrs, attr, pair, *_ = witness
+        for value in pair:
+            with _argument(owner, attrs, attr, value):
+                assert observe(args) != ERROR or _fails_by_rule(args, attr)
+
     charts = functools.cache(chart_graph)
     active_reads = [None]
     with _attribute_accesses(active_reads):
@@ -4153,9 +4100,10 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
                 witnesses[key, args[1]] = pair
         _index_sources(records, paths)
         corpus = _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads, paths=paths)
-        for args, owner, read in itertools.chain(records, corpus):
+        for args, owner, read in itertools.chain(records, corpus, variants()):
             guard = isinstance(read, _BindingRead)
-            attr = read.key if guard else read
+            selector = isinstance(read, _SelectorRead)
+            attr = read.key if guard or selector else read
             key = (args[2].kind, attr)
             if only is not None and key != only:
                 continue
@@ -4166,17 +4114,22 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
                 continue
             obligation = (source, args[1])
             obligations.add(obligation)
+            if not selector:
+                raw.add(obligation)
             if owner is not args[2] and attr not in UPSTREAM_FIELDS:
                 continue  # unencodable: leave this obligation in missing
             if obligation not in witnesses:
                 witness = _encoding_witness(key, args, owner, values, fields, charts)
                 if witness:
+                    observe_pair(witness)
                     witnesses[obligation] = witness
-                elif obligation not in exempt and _equal_reading_exemption(key, args, owner, values):
-                    exempt.add(obligation)
+                elif (obligation not in (selectors if selector else exempt)
+                      and _equal_reading_exemption(key, args, owner, values, selector, observe)):
+                    (selectors if selector else exempt).add(obligation)
                 elif (owner is args[2] and obligation not in directional
                       and attr in _refusal_guards(primitives.of(owner).rule_set, args[1])):
                     if extra := _probe_attribute(key, args, owner, values, fields, guard=True):
+                        observe_pair(extra)
                         directional[obligation] = extra
     # Never replace the positive source witness by a refusal. A refusal can only be additional evidence
     # in a different direction, where an explicitly guarded RuleLang Fail is an observable answer.
@@ -4184,7 +4137,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     for obligation, extra in directional.items():
         if obligation[0] in positive:
             witnesses.setdefault(obligation, extra)
-    missing = obligations - witnesses.keys() - exempt
+    missing = obligations - witnesses.keys() - exempt - (selectors - raw)
     missing.update((source, "domain") for source in guards - positive)
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
     result = {}

@@ -8,7 +8,8 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from tensor_engine.defn import scalar, term
-from tensor_engine.defn.bounds import fixed_gain
+from tensor_engine.defn.bounds import known_scalar
+from tensor_engine.primitives.base import parameter_law
 
 
 class _Lookups(Counter):
@@ -62,12 +63,24 @@ def _mapped(op, sign):
     return replace(op, attrs=attrs)
 
 
+def _changes_value(owner):
+    mapping = owner.attrs.get("parameter_map")
+    return mapping is not None and mapping.value_changing
+
+
+def _constant_parameter(owner):
+    """The unmapped, constant initializer contract, independent of the wire's fixed_gain bit."""
+    p = owner.param
+    return (not _changes_value(owner) and parameter_law(owner) == "const"
+            and (p.init_law is None or known_scalar(p.init_constant)))
+
+
 def check_draw(op, result, emit, zero=None):
     """The draw's third bit is whether a value-changing map was applied."""
     if op.param is None:
         return Counter()
     bits = result.split()
-    assert bits[2] == str(int(op.value_mapped))
+    assert bits[2] == str(int(_changes_value(op)))
     for sign in (None, 0, 1):
         bits[2] = str(int(bool(sign)))
         assert emit(_mapped(op, sign)).split() == bits, "parameter_map draw"
@@ -82,7 +95,7 @@ def check_slots(op, result, emit, out, dims):
     def rest(owner, wire):
         _, prefix, _ = scalar.program(owner, term.Defn(out))
         ids = indices if "embedding" in owner.attrs else []
-        head = [*prefix.split(), str(int(owner.value_mapped)), str(len(ids)), *ids]
+        head = [*prefix.split(), str(int(_changes_value(owner))), str(len(ids)), *ids]
         fields = wire.split()
         assert fields[:len(head)] == head, "embedding or parameter_map slot operands"
         return fields[len(head):]
@@ -109,14 +122,14 @@ def check_scalar(op, result, emit, out, floors, ceilings, precision):
     raw = _mapped(op, None)
     _, wire, _ = emit(raw)
     prefix = f" param {len(op.inputs)} "
-    instruction = prefix + str(int(fixed_gain(raw))) + " "
-    assert wire.count(instruction) == count
+    instruction = prefix + str(int(_constant_parameter(raw))) + " "
+    assert wire.count(instruction) == count, "incorrect fixed-gain bit"
     for other in (op, _mapped(op, 0), _mapped(op, 1), _mapped(op, -1)):
         mapping = other.attrs.get("parameter_map")
         if floors and mapping is not None:
             expected = f" leaf {int(mapping.sign == 1)} {int(mapping.sign == -1)} 0 0 0 "
         else:
-            expected = prefix + str(int(fixed_gain(other))) + " "
+            expected = prefix + str(int(_constant_parameter(other))) + " "
         actual = result if other is op else emit(other)
         assert actual[1] == wire.replace(instruction, expected), "parameter_map scalar operands"
     # With floors, an absent map first misses the signed-leaf branch and then reads the fixed-gain bit.

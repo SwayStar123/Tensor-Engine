@@ -52,6 +52,16 @@ def matches(variant, parts_):
             and (variant is None or variant == parts_[1]))
 
 
+def arguments(parts_):
+    from .scalar import machine_epsilon
+    *_, floor, clamp = parts_
+    literal = floor if clamp else floor.value
+    yield "clamp", clamp, False
+    yield "default_eps", literal is machine_epsilon, False
+    if literal is not machine_epsilon:
+        yield "eps", literal, None
+
+
 def applies(op, parts_):
     from .scalar import machine_epsilon
     x, _, square, gain, constant, floor, clamp = parts_

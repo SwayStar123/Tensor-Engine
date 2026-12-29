@@ -52,6 +52,20 @@ def matches(normalize, parts_):
 RECORDED = ("normalize", "top", "exposure_scale", "selects_all", "selection_bias", "eps", "base_scale")
 
 
+def arguments(parts_):
+    from fractions import Fraction
+    from ..graph import Dim
+    scores, _, selector, normalized, floor, scale = parts_
+    count, axis = selector.executed_k, selector.along.dim
+    yield "top_dim", count if isinstance(count, Dim) else None, None
+    if isinstance(count, term.ScaledCount):
+        yield "exposure_constant", Fraction(count.base_size, axis.base_size), None
+    yield "exposure_scale", selector.k - axis.size, None
+    yield "selection_bias", selector.arg is not scores, None
+    yield "base_scale", scale.value, None
+    yield "eps", floor.value if normalized else 0, None
+
+
 def applies(op, parts_):
     if missing := [a for a in RECORDED if a not in op.attrs]:
         raise DerivationError(f"{op.kind} {op.output.name}: a selected sum records no {', '.join(missing)}")

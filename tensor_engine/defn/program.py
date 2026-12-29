@@ -46,6 +46,9 @@ class Reading:
     materialize: bool = False
     carriers: frozenset = frozenset()
     domain: Callable | None = None
+    # Equality operands of the theorem's domain, recovered from the same labelled cut as the predicate.
+    # Each record is (attribute, executed value, absent default); more general constraints remain predicates.
+    arguments: Callable | None = None
 
     @property
     def source(self):

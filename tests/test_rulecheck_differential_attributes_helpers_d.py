@@ -399,3 +399,52 @@ def test_uniform_selector_needs_the_same_exponent_program(monkeypatch):
         claim, terms=claim.terms * 2, counts=(), terms_kind="alternatives"))
     with pytest.raises(AssertionError, match="backward"):
         s._build_attribute_encoding_witnesses(only=key)
+
+
+def test_ordinary_witness_variants_owe_their_new_reads(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    op = g.step(g.input("x", g.dim("d"), encoding="dense"), "positive").producer
+
+    def misread(owner, *arguments):
+        if s.STEP_LEAVES[owner.attrs["fn"]].slope:
+            owner.attrs.get("variant_only")
+        return s.rules.forward(owner, *arguments)
+
+    s._use_attribute_call(monkeypatch, next(s._attribute_rule_args({"forward": misread}, op)))
+    with pytest.raises(AssertionError, match="variant_only"):
+        s._build_attribute_encoding_witnesses()
+
+
+def test_extra_read_outside_a_uniform_case_is_not_exempt(monkeypatch):
+    import pytest
+    from tests import rulecheck_differential_shared as s
+
+    g = s.Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding="dense"), "relu").producer
+
+    def misread(owner, *arguments):
+        owner.attrs.get("fn")
+        return s.rules.backward(owner, *arguments)
+
+    forward = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+    args = next(s._attribute_rule_args({"backward": misread}, op))
+    s._use_attribute_call(monkeypatch, forward, supplemental=(((g, op),), (args,)))
+    with pytest.raises(AssertionError, match="backward"):
+        s._build_attribute_encoding_witnesses(only=(op.kind, "fn"))
+
+
+def test_chart_rejects_reversed_fixed_gain_with_identical_reads(monkeypatch):
+    import pytest
+    from tensor_engine.defn import bounds
+    from tests import rulecheck_differential_shared as s
+
+    g = s.chart_graph()
+    op = g.tensors["region0"].producer
+    s._use_attribute_call(monkeypatch, next(s._attribute_rule_args({"forward": s.rules.forward}, op)))
+    gain = bounds.fixed_gain
+    monkeypatch.setattr(bounds, "fixed_gain", lambda owner: not gain(owner))
+    with pytest.raises(AssertionError, match="incorrect fixed-gain bit"):
+        s._build_attribute_encoding_witnesses()
