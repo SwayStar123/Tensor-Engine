@@ -33,9 +33,14 @@ class Batch:
             absent = dict.fromkeys(ids, False)
             return absent, absent
         feedback: dict[str, list[str]] = {}
-        for op in self.graph.ops:
-            if op.stream_role == "update":
-                feedback.setdefault(Graph.stream_of(op.output).name, []).append(op.output.name)
+        roots: dict[str, str] = {}
+        for op in self.graph.ops:       # graph order: inherit the stream root without walking back through its updates
+            if op.stream_role == "start":
+                roots[op.output.name] = op.output.name
+            elif op.stream_role == "update":
+                root = roots[op.inputs[op.stream_input].name]
+                roots[op.output.name] = root
+                feedback.setdefault(root, []).append(op.output.name)
         fields = [len(ids), len(self.graph.ops)]
         for op in self.graph.ops:
             ins = [(ids[t.name], int(flag)) for t, flag in zip(op.inputs, own(op), strict=True)]

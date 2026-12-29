@@ -343,22 +343,46 @@ def reading(regime: Stated, use: str | None, certified: dict[str, Budget]) -> St
     return regime
 
 
-def records(graph, assumptions, *, solve_axes=frozenset()) -> tuple[tuple[Decided, ...], dict[str, tuple[Stated, ...]]]:
-    """Both scales' certificates of the uses whose input depends on a trained parameter, one per outcome (undecided:
-    their regime stays stated); each scope contains the uses that scale certifies: a step-0 band never swaps a training
-    regime."""
+def _consumed(graph, assumptions, scales, solve_axes, routes) -> dict[str, tuple[Stated, ...]]:
+    """Route premises actually read by the backward pass, as in `solve._op_rows_logging`. A forward dependency
+    can end at a gradient stop. Only the existence of an upstream consumer matters, not its identity."""
+    from .provenance import _gradient_flow
+    if not routes:
+        return {}
+    flows, _, _, live, consumers = _gradient_flow(graph, assumptions, scales, solve_axes=solve_axes,
+                                                 upstream_key=lambda _: True)
+    out = {}
+    for op, edges in flows.items():
+        use = op.output.name
+        if use in routes and use in live:
+            logged = {r for t, readings in edges if consumers[t] for r in readings}
+            if held := tuple(r for r in routes[use] if r in logged):
+                out[use] = held
+    return out
+
+
+def records(graph, assumptions, scales, *, solve_axes=frozenset()
+            ) -> tuple[tuple[Decided, ...], dict[str, tuple[Stated, ...]]]:
+    """Both scales' certificates, one per outcome (undecided: their regime stays stated). Charge route premises
+    only at live reads, including the auxiliary init pass of a training solve. Each scope contains the uses that
+    scale certifies: a step-0 band never swaps a training regime."""
     from .provenance import trainable_upstream
     upstream = trainable_upstream(graph)
-    read = {op.output.name for op in graph.ops if op.param is not None and upstream[op.inputs[0].name]}
-    found = {scale: budgets(graph, replace(assumptions, gradient_scale=scale), solve_axes=solve_axes)
-             for scale in REGIMES}
-    out = []
+    candidates = {op.output.name for op in graph.ops
+                  if op.param is not None and any(upstream[t.name] for t in op.inputs)}
+    out, premises = [], {}
     for scale, regime in REGIMES.items():
-        swapped = tuple(sorted(use for use, budget in found[scale].items() if budget.certified))
+        at_scale = replace(assumptions, gradient_scale=scale)
+        found = budgets(graph, at_scale, solve_axes=solve_axes)
+        routes = {use: b.premises for use, b in found.items() if b.premises}
+        consumed = _consumed(graph, at_scale, scales, solve_axes, routes)
+        for use, held in consumed.items():
+            premises[use] = tuple(dict.fromkeys(premises.get(use, ()) + held))
+        read = (candidates - routes.keys()) | consumed.keys()
+        swapped = tuple(sorted(use for use, budget in found.items() if budget.certified))
         for outcome, certified in ((Decision.DERIVED, True), (Decision.UNDECIDED, False)):
-            if reasons := list(dict.fromkeys(b.reason for use, b in found[scale].items()
+            if reasons := list(dict.fromkeys(b.reason for use, b in found.items()
                                              if use in read and b.certified == certified)):
                 tail = " (Gaussian draws; `init_law.stated` restates the regime under another law)" if certified else ""
                 out.append(Decided(regime.name, outcome, "; ".join(reasons) + tail, at=swapped if certified else ()))
-    premises = {use: b.premises for bgt in found.values() for use, b in bgt.items() if use in read and b.premises}
     return tuple(out), premises

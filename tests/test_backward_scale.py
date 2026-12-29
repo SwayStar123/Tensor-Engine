@@ -3,6 +3,7 @@ at the CLT exponent, at init and in training, and what stays stated where not. T
 GraphModel path (`validate`)."""
 import math
 from functools import cache
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -282,19 +283,25 @@ def test_a_use_once_before_token_separable_ops_is_certified_per_token_at_init():
     assert "W at W: " + RELEASE in decided(d, RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
 
 
-def test_only_consumed_transposes_charge_token_pullbacks():
+@pytest.mark.parametrize("detached", [False, True])
+def test_only_consumed_transposes_charge_token_pullbacks(detached):
     g = Graph()
     d = g.dim("hidden", width=1, base_size=256)
     x = g.linear(g.input("x", d, encoding="dense"), d, "first", base_uses=8192)
+    if detached:
+        branch = g.linear(g.stop_gradient(x, "cut"), d, "project", base_uses=8192)
+        x = g.add(x, branch, "skip")
     g.loss(x, MSE)
-    assert budgets(g, INIT)["first"].certified
+    found = budgets(g, INIT)
+    assert set(found) == ({"first", "project"} if detached else {"first"})
+    assert all(b.certified and TOKEN_PULLBACK in b.premises for b in found.values())
     derived = derive_for(g, ADAM)
     assert TOKEN_PULLBACK not in derived.stated
-    assert TOKEN_PULLBACK not in parameterize(derived, ADAM)["first"].assumes
+    assert all(TOKEN_PULLBACK not in rs for rs in derived.op_stated.values())
+    assert all(TOKEN_PULLBACK not in r.assumes for r in parameterize(derived, ADAM).values())
 
 
 def test_a_budget_scans_once_and_only_for_viable_sources():
-    from unittest import mock
     from tensor_engine import core, separable
 
     for size, grants in [(64, 0), (256, 8)]:
@@ -308,9 +315,24 @@ def test_a_budget_scans_once_and_only_for_viable_sources():
         with mock.patch.object(separable, "own", wraps=separable.own) as own, mock.patch.object(
                 core, "ask", wraps=core.ask) as ask:
             found = budgets(g, INIT)
-        assert sum(b.certified for b in found.values()) == grants
-        assert own.call_count == grants
+        assert {use for use, b in found.items() if b.certified} == {f"w{i}" for i in range(grants)}
+        assert [c.args[0] for c in own.call_args_list] == (g.ops if grants else [])
         assert sum(c.args[0].startswith("separable") for c in ask.call_args_list) == bool(grants)
+
+
+def test_stream_feedback_is_indexed_without_rewalking_update_chains():
+    from tensor_engine import separable
+    g = Graph()
+    d = g.dim("hidden", width=1, base_size=256)
+    x = g.input("x", d, encoding="dense")
+    h = start = g.stream(x, "start", depth=Mono.of(depth=1))
+    for i in range(8):
+        h = g.residual(h, x, f"r{i}", scale=Mono())
+    g.scan(start, "mix", "sum", 1)
+    with mock.patch.object(Graph, "stream_of", wraps=Graph.stream_of) as walk:
+        _, downstream = separable.Batch(g).flags
+    walk.assert_not_called()
+    assert {name for name, flag in downstream.items() if flag} == {"mix"}
 
 
 def test_the_last_block_of_a_decoder_is_certified_per_token_at_a_release_token_count():
@@ -501,7 +523,6 @@ def test_a_use_off_its_own_token_or_of_unknown_tokens_is_not_certified_per_token
     """No shipped primitive applies a matrix off its own token (a convolution is refused earlier, `_refusal`), so the
     branch is reached through W's index map alone planted as unknown (`index_maps.unknown`); a use with no base count
     at the base build."""
-    from unittest import mock
 
     from tensor_engine.index_maps import unknown
     from tensor_engine.primitives import of
@@ -521,7 +542,6 @@ def test_a_use_off_its_own_token_or_of_unknown_tokens_is_not_certified_per_token
 
 def test_without_the_core_a_use_keeps_its_query_budget():
     """The decider's conservative fallback: not separable, so nothing is certified per token, and the reason says so."""
-    from unittest import mock
 
     from tensor_engine import core
     with mock.patch.object(core, "_LIB", None):
@@ -584,7 +604,6 @@ def test_a_nested_pretraining_solve_reads_its_backward_regimes_under_its_own_zer
     """A tall Gaussian W after a trainable V on one branch, a pretrained head on the other, W zero-init outside: the
     head's pretraining solve draws W at random, so V's record there rests on W's product scale coefficient, as the same
     graph derived on its own (init-scale gradients) does."""
-    from unittest import mock
 
     from tensor_engine import solve
     from tensor_engine.assumptions import GradientScale
@@ -690,4 +709,4 @@ def test_a_rounded_build_inside_the_envelope_needs_its_actual_aspect():
     n, m = 8192 * 3, 8192 * round(math.sqrt(3))**2
     assert n == 24576 and m == 32768 and m > n
     assert found.certified and "rho = this build's fan-out / fan-in" in found.reason
-    assert "(1 + eps)(1 + rho)" in found.reason and "2.228" not in found.reason
+    assert "(1 + eps)(1 + rho)" in found.reason

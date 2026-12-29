@@ -4688,7 +4688,7 @@ def _decide_product_scales(d: Derivation, added: frozenset[str] | None = None) -
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     stated = {s.name for s in d.stated}
     with scoped(zero_set(d)):       # the derive's own zero set, as `_gradient_flow` read it
-        found, premises = backward_scale.records(d.graph, d.assumptions, solve_axes=d.solve_axes)
+        found, premises = backward_scale.records(d.graph, d.assumptions, d.scales, solve_axes=d.solve_axes)
     if premises and added is None:
         d.stated = tuple(dict.fromkeys((*d.stated, *(s for ps in premises.values() for s in ps))))
         d.op_stated = {**d.op_stated, **{use: tuple(dict.fromkeys(d.op_stated.get(use, ()) + ps))

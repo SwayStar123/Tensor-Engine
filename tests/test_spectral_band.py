@@ -226,7 +226,8 @@ def _tokens():
     x = g.linear(x, d, "middle", base_uses=8192)
     x = g.act(x, "silu", "smooth")
     g.loss(g.linear(x, g.dim("out", width=1, base_size=512), "project", base_uses=8192), MSE)
-    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    derived, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    assert {name for name, rs in derived.op_stated.items() if assumptions.TOKEN_PULLBACK in rs} == {"middle", "project"}
     return g, e
 
 

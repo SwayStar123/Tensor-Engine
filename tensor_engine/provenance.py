@@ -1415,13 +1415,14 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
 _PROBE = Mono.of(width=1)
 
 
-def _gradient_flow(graph: Graph, assumptions, scales: dict, *, solve_axes=frozenset()):
+def _gradient_flow(graph: Graph, assumptions, scales: dict, *, solve_axes=frozenset(), upstream_key=lambda name: name):
     """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on, at training gradient
     scale their trained readings, `Stated.trained`, each with its `Stated.summed`: the gradients upstream sum its
     vectors; at a use `backward_scale` certifies, its coefficient and route premises) for each input the gradient reaches; per
     trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs
     whose forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per
-    tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a
+    tensor, the trained parameters upstream of it along the flow, keyed by ``upstream_key`` (a constant if only
+    nonemptiness matters; projection commutes with the unions below)). stop_gradient and frozen parameters cut it; a
     repeated block is upstream of its own stream. At init, a regime the op's certificates discharge
     (`measurable.discharged`) is not read, as its hooks' (`measurable.stated`) are not."""
     from . import backward_scale, measurable, rules
@@ -1475,11 +1476,11 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict, *, solve_axes=frozen
             producer = graph.tensors[name].producer
             todo += ([t for t, _ in flows[producer]] if producer is not None else []) + [
                 block.output.name for block in repeated if block.stream.name == name]
-    entering: dict[str, frozenset[str]] = {}
+    entering: dict[str, frozenset[str | bool]] = {}
     while True:                         # a block's parameters enter at its stream, to a fixed point
         upstream = {t.name: entering.get(t.name, frozenset()) for t in graph.tensors.values() if t.producer is None}
         for op in graph.ops:
-            mine = {op.param.name} if op.param is not None and op.param.trainable else set()
+            mine = {upstream_key(op.param.name)} if op.param is not None and op.param.trainable else set()
             upstream[op.output.name] = frozenset(mine).union(entering.get(op.output.name, ()),
                                                              *(upstream[t] for t, _ in flows[op]))
         reached = {block.stream.name: upstream[block.output.name] for block in repeated}
