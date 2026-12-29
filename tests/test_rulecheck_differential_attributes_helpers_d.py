@@ -1,3 +1,4 @@
+from tests.lean_runner import requires_lean
 from tests.rulecheck_differential_shared import (
     helper_only_attribute_read_test,
     test_a_coherent_mean_witnessed_on_a_snapshot_of_its_op_agrees_with_lean,
@@ -9,3 +10,63 @@ from tests.rulecheck_differential_shared import (
 )
 
 test_helper_only_attribute_read_fails_encoding_coverage = helper_only_attribute_read_test("subscript")
+
+
+@requires_lean
+def test_binding_sees_the_executed_chart_and_its_upstream_proof(monkeypatch):
+    """Two valid terms with the same declaration: neither its identity nor a successful bind distinguishes them."""
+    from dataclasses import replace
+    import pytest
+    from tensor_engine import DerivationError
+    from tensor_engine.defn import term as t
+    from tensor_engine.primitives import base
+    from tests import rulecheck_differential_shared as s
+
+    op = s.chart_graph().tensors["region0"].producer
+    source, = op.inputs
+    primitive = s.primitives.of(op)
+    args = next(s._attribute_rule_args({"forward": s.rules.forward}, op))
+    region = op.attrs["region"]
+    x, _ = region.out.args
+    fifth = replace(region, out=t.co("add", x, t.co("pow", x, t.Const((), 5))))
+    op.attrs["alternative"] = fifth
+
+    def observe():
+        reads = {}
+        with s._attribute_accesses([reads]), s._rule_inputs(args):
+            assert primitive._rules(op) is primitive.rule_set
+            query, answer = s._call(*args)
+        return reads, query, answer
+
+    reads, query, answer = observe()
+    assert "region" in reads[op] and reads[source.producer]
+    assert answer == ((args[3][0], args[3][0] * 3), (), ())
+    with monkeypatch.context() as change:
+        change.setitem(op.attrs, "region", fifth)
+        _, changed, expected = observe()
+    assert expected == ((args[3][0], args[3][0] * 5), (), ())
+    assert query != changed and not s._mismatches({query: answer, changed: expected})
+    assert s._mismatches({query: expected})
+
+    real = primitive.defn
+
+    def redirect(owner):
+        return replace(real(owner), out=owner.attrs["alternative"].out)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(primitive, "defn", redirect)
+        wrong, _, redirected = observe()
+        assert wrong[op] - reads[op] == {"alternative"}
+        assert redirected == expected and s._mismatches({query: redirected})
+
+    floor = base.entry_floor
+
+    def bad_floor(tensor):
+        if tensor is source and tensor.producer.attrs.get("wrong_positive"):
+            return base.POSITIVE
+        return floor(tensor)
+
+    monkeypatch.setattr(base, "entry_floor", bad_floor)
+    monkeypatch.setitem(source.producer.attrs, "wrong_positive", True)
+    with pytest.raises(DerivationError, match="cancellation law"):
+        observe()

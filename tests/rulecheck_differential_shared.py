@@ -2851,6 +2851,12 @@ def _attribute_rule_args(impl, op):
     xs = [Mono.of(depth=Fraction(i + 1, 7)) for i in range(len(op.inputs))]
     dxs = [Mono.of(batch=Fraction(i + 1, 5)) for i in range(len(op.inputs))]
     for fn in impl:
+        if fn == "delta":
+            # Make the first fixed-sum read live before the upstream proof is cached.
+            for _, axis in _fixed_sources(primitives.of(op).rule_set):
+                if axis in op.attrs:
+                    yield (impl, fn, op, list(xs), list(dxs), Mono(), None, Mono(), Mono(), variants[0],
+                           "deviation", op.attrs[axis].name, [[] for _ in xs])
         for variant in variants:
             for scales in (rules.ParamScales(Mono.of(width=-5), Mono(), None),
                            rules.ParamScales(None, None, Mono()), None):
@@ -3377,9 +3383,8 @@ def _attribute_reads(active_reads, *, trust_recorded_reads):
                     for attr in attrs:
                         yield args, owner, attr
     else:
-        calls = iter(_attribute_calls())
-        while batch := list(itertools.islice(calls, CALLS_PER_CHUNK)):
-            yield from replay(batch)
+        # Only the small, private mutation corpora replay stored calls; the disk corpus trusts its read sets.
+        yield from replay(_attribute_calls())
     candidates, supplemental = _attribute_supplemental_calls()
     graphs = {op: graph for graph, op in candidates}
     for _, group in itertools.groupby(supplemental, lambda args: graphs[args[2]]):
@@ -4320,28 +4325,34 @@ def test_term_broadcast_pullbacks_reach_lean(monkeypatch):
     import torch
 
     g = Graph()
-    d, e, f = g.dim("d", width=1, base_size=3), g.dim("e", depth=2, base_size=4), g.dim("f", base_size=5)
-    lhs = g.act(g.input("left", (d, e, f), encoding="dense"), "relu")
+    d, e = g.dim("d", width=1, base_size=3), g.dim("e", depth=2, base_size=4)
+    f = g.dim("f", heads=1, base_size=5)
     rhs = g.act(g.input("right", f, encoding="dense"), "relu")
-    lhs.producer.attrs.update(physical_shape=(d, e, Mono.of(positions=1), "batch", f), source_batch_axis=3)
     rhs.producer.attrs.update(physical_shape=("batch", f), source_batch_axis=0)
-    queries, dropped = {}, {}
+    queries, dropped = {}, []
     grad = Mono.of(batch=-1)
-    for i, inputs in enumerate(((lhs, rhs), (rhs, lhs))):
-        op = g._op("add", inputs, lhs.dims, f"sum{i}").producer
-        xs = {lhs: torch.ones(3, 4, 7, 2, 5, requires_grad=True), rhs: torch.ones(2, 5, requires_grad=True)}
-        y = primitives.of(op).run(op, [xs[t] for t in inputs], None, None)
-        # The rule is per position: the full adjoint also sums the seven positions.
-        assert torch.equal(torch.autograd.grad(y.sum(), xs[rhs])[0], torch.full_like(xs[rhs], 3 * 4 * 7))
-        for scale, power in (("training", 1), ("init", Fraction(1, 2))):
-            query, answer = _call({"backward": rules.backward}, "backward", op, [Mono(), Mono()],
-                                  (), grad, None, None, None, Assumptions(gradient_scale=scale), "shared")
-            expected = tuple(grad + (d.size + e.size) * power if t is rhs else grad for t in inputs)
-            assert answer == (expected, (), ())
-            queries[query] = answer
-            dropped[re.sub(r" peer_copies=\S+", "", query)] = answer
+    for axes in ((), (d,), (d, e)):
+        lhs = g.act(g.input(f"left{len(axes)}", (*axes, f), encoding="dense"), "relu")
+        lhs.producer.attrs.update(physical_shape=(*axes, Mono.of(positions=1), "batch", f),
+                                  source_batch_axis=len(axes) + 1)
+        shape = tuple(dim.base_size for dim in axes)
+        for i, inputs in enumerate(((lhs, rhs), (rhs, lhs))):
+            op = g._op("add", inputs, lhs.dims, f"sum{len(axes)}_{i}").producer
+            xs = {lhs: torch.ones(*shape, 7, 2, 5, requires_grad=True), rhs: torch.ones(2, 5, requires_grad=True)}
+            y = primitives.of(op).run(op, [xs[t] for t in inputs], None, None)
+            # The rule is per position: the full adjoint also sums the seven positions.
+            assert torch.equal(torch.autograd.grad(y.sum(), xs[rhs])[0], torch.full_like(xs[rhs], y.numel() // xs[rhs].numel()))
+            for scale, power in (("training", 1), ("init", Fraction(1, 2))):
+                query, answer = _call({"backward": rules.backward}, "backward", op, [Mono(), Mono()],
+                                      (), grad, None, None, None, Assumptions(gradient_scale=scale), "shared")
+                expected = tuple(grad + total_size(axes) * power if t is rhs else grad for t in inputs)
+                assert answer == (expected, (), ())
+                queries[query] = answer
+                if axes:
+                    dropped.append(re.sub(r" peer_copies=\S+", "", query))
     assert not _mismatches(queries)
-    assert len(_mismatches(dropped)) == len(queries) == 4
+    for line in _run_lean(dropped):
+        assert _parse_answer(line) == ((grad, grad), (), ())
 
     with monkeypatch.context() as patch:
         patch.setattr(pointwise, "summed", pointwise.broadcasts)  # double-count the position axis
