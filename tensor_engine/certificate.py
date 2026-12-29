@@ -125,6 +125,19 @@ def _law(op, zero_params: frozenset[str]) -> str:
     return "gaussian" if sign_symmetric_draw(op) else "undrawn"
 
 
+def _const_start(p) -> str:
+    """Declared constant per unit scale (`primitives.base.start_value`): unit by default, otherwise the exact
+    traced value. Keep zero; the core checks it. An unrepresentable or missing value has no rational token."""
+    if p.init_law is None:
+        return "1"
+    if p.init_law != "const":
+        return "-"
+    try:
+        return str(Fraction(p.init_constant))
+    except (TypeError, ValueError, OverflowError):
+        return "-"
+
+
 def _loss_law(graph, op) -> tuple[str, str]:
     """The declared loss law of ``op``'s output when it is the loss input (`-` and 0 else): the objective's law name
     (`callable` for a supplied one) and the output width (2 for an undeclared dim: `seed_attained` reads an undeclared
@@ -294,6 +307,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     for i, op in enumerate(graph.ops):
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         reads = rules.operands(op)[len(op.inputs):]
+        law = _law(op, zero_params)
         head = {"reads": ";".join(token(t.name) for t in reads) or "-",
                 "factor": factor, "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
@@ -309,7 +323,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                         live="1" if op.output.name in live_uses else "0")),
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "law": _law(op, zero_params),
+                "law": law, **({"constStart": _const_start(op.param)} if law == "const" else {}),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
                 "ord": str(rank[id(op)]),
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",

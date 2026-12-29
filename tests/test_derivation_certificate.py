@@ -1030,6 +1030,44 @@ def test_a_projection_reads_one_whole_feature_row_in_both_passes(fixed_first):
         assert leading.verdicts[target] == "certified"
 
 
+@needs_core
+@pytest.mark.parametrize("packed", [True, False], ids=["unit-digit", "square"])
+@pytest.mark.parametrize("gain", [0.0, 1.0])
+def test_projection_after_a_constant_gain_needs_a_nonzero_start(packed, gain):
+    """The Gaussian substitution must not give W(0·x) a positive mean square, even at the row alone."""
+    g = Graph()
+    s = g.dim("source", width=1, base_size=6)
+    f = g.dim("digit", base_size=1)
+    g.init_laws["mult"] = "const"
+    g.init_constants["mult"] = gain
+    x = g.bias(g.linear(g.input("x", g.dim("in")), s, "start"), "shift")
+    x = g.gain(x, "mult", dims=(s,))
+    y = g.linear(x, (f, s) if packed else s, "projection")
+    z = g.norm(y, "norm", gain=False)
+    g.loss(g.linear(z, g.dim("out"), "read"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    r, = certificate.check([e])
+    law = assumptions.GAUSSIAN_INIT_DRAWS
+    fwd = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+    target = str(e.variables.index(Var("F", "projection")))
+    row, = (i for i, why in enumerate(plants._of(e.text.splitlines(), "why ")) if why.split()[1:3] == ["rule", target])
+    without_bound = _unstated(e, {assumptions.MULTIPLIER_SCALE_BOUNDS.name}, "mult")
+    without_fwd = _unstated(e, fwd, "projection")
+    assert row not in r.rejected and row not in without_bound.rejected
+    if gain == 0:
+        refusal = ((), None, "mult: a constant start needs a known nonzero value")
+        assert r.limit["forward"] == without_bound.limit["forward"] == refusal
+        assert law not in d.stated and law.name not in r.stated
+        assert all(law.name not in premises for _, premises in r.reads.values())
+        assert "linear_init_forward rests on random forward independence" in without_fwd.rejected[row]
+    else:
+        assert r.limit["forward"] == without_bound.limit["forward"] == (("projection",), None, "")
+        assert law in d.stated and law.name in r.stated
+        assert row not in without_fwd.rejected
+        lawless = _unstated(e, {law.name}, None)
+        assert lawless.rejected[row].endswith(f"linear_init_forward rests on {law.name}, not stated")
+
+
 def _rejected_program(g, why):
     d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     r, = certificate.check([e])

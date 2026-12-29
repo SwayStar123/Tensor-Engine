@@ -347,16 +347,18 @@ theorem Prog.checkShape_ok {p : Prog} {c : Cert} {u : Unit} (h : p.checkShape c 
   rename_i hfan
   exact ⟨fun hp => by simpa [hp] using hsd, by simpa using hst, Option.eq_none_iff_forall_ne_some.mpr hfan⟩
 
-/-- What a compiled program passed: the initial checks and loss law, well-formedness, its own check (the passes read
-    back from it alone give its rows, readout and base constant) and its shape checks. -/
+/-- What a compiled program passed: the initial checks, constant starts and loss law, well-formedness, its own
+    check (the passes read back from it alone give its rows, readout and base constant) and its shape checks. -/
 theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ (∃ x, lossLaw c = .ok x) ∧
-      (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ Packing.fault c = none ∧ ∃ D f bw, widthAxis c = some D ∧
+      (p.plain = true → p.shaped = true) ∧ p.stepsAll c = true ∧ Packing.fault c = none ∧
+      c.ops.findSome? constantFault = none ∧ ∃ D f bw, widthAxis c = some D ∧
       passes (Entries.lookup p) c D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
       widthOnly c ((widthAxis c).getD "") = none ∧
       (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compile at hc
-  simp only [bind, Except.bind, pure, Except.pure, Intern.verify_eq, Intern.contains_eq] at hc
+  simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw,
+    Intern.verify_eq, Intern.contains_eq] at hc
   split at hc <;> try contradiction
   rename_i hsize
   split at hc <;> try contradiction
@@ -364,6 +366,8 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   rename_i hnd
   split at hc <;> try contradiction
   rename_i hsh
+  split at hc <;> try contradiction
+  rename_i hconst
   split at hc <;> try contradiction
   rename_i x hl
   split at hc <;> try contradiction
@@ -378,13 +382,23 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   rename_i hcs
   cases hc
   obtain ⟨hsd, hst, hfan⟩ := Prog.checkShape_ok hcs
-  refine ⟨by simpa using hwf, by simpa using hnd, by simpa using hsh, ⟨x, hl⟩, hsd, hst, hfan, D, ?_⟩
+  refine ⟨by simpa using hwf, by simpa using hnd, by simpa using hsh, ⟨x, hl⟩, hsd, hst, hfan,
+    Option.eq_none_iff_forall_ne_some.mpr hconst, D, ?_⟩
   unfold checks at hck
   split at hck
   · rename_i f bw hp
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq] at hck
     exact ⟨f, bw, hD, hp, hck.1, Option.eq_none_iff_forall_ne_some.mpr hsize, hck.2⟩
   · simp at hck
+
+/-- Each deterministic constant in a compiled certificate has a known, nonzero start per unit scale. -/
+theorem compile_const_nonzero {c : Cert} {p : Prog} (hc : compile c = .ok p)
+    {g : GOp} (hg : g ∈ c.ops) (hlaw : Protocol.str g.fields "law" "-" = "const") :
+    ∃ r, parseRat (Protocol.str g.fields "constStart" "-") = some r ∧ r ≠ 0 := by
+  obtain ⟨_, _, _, _, _, _, _, hconst, _⟩ := compile_spec hc
+  have h := List.findSome?_eq_none_iff.mp hconst g hg
+  cases hv : parseRat (Protocol.str g.fields "constStart" "-") <;> simp [constantFault, hlaw, hv] at h ⊢
+  exact h
 
 theorem compile_wf {c : Cert} {p : Prog} (hc : compile c = .ok p) : p.Wf :=
   Prog.wf_sound (compile_spec hc).1

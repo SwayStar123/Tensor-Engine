@@ -769,9 +769,10 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "Every draw read by the compiled init program is i.i.d. Gaussian with a nonzero base constant; "
-    "zero-law biases start at zero. This applies to the whole program (including the selected input column "
-    "and readout), not just the marked rows. The square-program limit concerns complete feature rows at "
+    "Every draw read by the compiled init program is i.i.d. Gaussian. Every compiled parameter, including "
+    "each deterministic gain, has a nonzero base constant κ. Zero-law biases start at zero by a separate "
+    "mask, not by setting κ to zero. These conditions apply to the whole program (including the selected "
+    "input column and readout), not just the marked rows. The square-program limit concerns complete feature rows at "
     "multiples of the checked common base, with one example and one position. It does not cover unequal "
     "total widths or uniform or orthogonal initialization.",
     whole=True,

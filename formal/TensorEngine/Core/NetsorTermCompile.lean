@@ -7,7 +7,8 @@
    keeps carries none. The passes run twice: once adding the program's entries as they are met (`Entries.build`), then
    reading them from the built program alone (`Entries.lookup`), which the proofs read; the program's shape checks
    (`Prog.shaped`, `Prog.steps`) follow. Trusted op fields besides the term: `law` (a parameter's start: `zero`,
-   `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `vd` (each term label's size), and `lossLaw`,
+   `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `constStart` (the declared constant per unit
+   scale for `const`), `vd` (each term label's size), and `lossLaw`,
    `lossDim` (`lossLaw`). Proofs: `Proofs/Core/NetsorProg.lean`, `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
 import TensorEngine.Core.NetsorIntern
 
@@ -1152,6 +1153,13 @@ def Prog.checkShape (p : Prog) (c : Cert)
   if !p.stepsAll c has then throw "a parameter's step is not the gradient its rows compute"
   if let some why := Packing.fault c then throw why
 
+/-- A constant leaf denotes κ itself, not a draw or the zero-law mask. Its declared start
+    must support the master theorem's nonzero κ premise. -/
+def constantFault (g : GOp) : Option Refusal :=
+  if Protocol.str g.fields "law" "-" == "const" && !(parseRat (Protocol.str g.fields "constStart" "-")).any (· != 0)
+  then some s!"{g.out}: a constant start needs a known nonzero value"
+  else none
+
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
 def compile (c : Cert) : Except Refusal Prog := do
@@ -1160,6 +1168,7 @@ def compile (c : Cert) : Except Refusal Prog := do
   if !c.streams.isEmpty then throw "a repeated block (stream)"
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   if sharedParam c then throw "a parameter read by two ops"
+  if let some why := c.ops.findSome? constantFault then throw why
   let _ ← lossLaw c
   let some D := width | throw "no width label"
   let ((f, bw), d) ← (passes Entries.build c D).run Draft.start

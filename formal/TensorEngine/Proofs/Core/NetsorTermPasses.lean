@@ -1318,7 +1318,7 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (Strin
 
 /-- **The term compiler is sound**: what it accepts meets `CompileSound`. -/
 theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
-  obtain ⟨hwf, hnd, hsh, -, -, -, -, D, f, BW, hD, hp, hr, -, hk⟩ := compile_spec hc
+  obtain ⟨hwf, hnd, hsh, -, -, -, -, -, D, f, BW, hD, hp, hr, -, hk⟩ := compile_spec hc
   obtain ⟨hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
   rw [hro] at hk
   simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk
@@ -1589,7 +1589,7 @@ theorem compile_edge (hc : compile c = .ok p) (hn : 0 < n) {src g : GOp} (hs : s
   refine ⟨a, ha, ?_⟩
   have hp : produced c src.out = true := List.any_eq_true.mpr ⟨src, hs, by simp⟩
   have hev : t.evaluable := by
-    obtain ⟨hwf, hnd, hsh, -, -, -, -, D, F, BW, hD, hpass, hr, -⟩ := compile_spec hc
+    obtain ⟨hwf, hnd, hsh, -, -, -, -, -, D, F, BW, hD, hpass, hr, -⟩ := compile_spec hc
     obtain ⟨hF, -⟩ := passes_ok hpass
     obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hg
     have done := (fwd_fold (μ := μ) (y := y) (W := W) hn (Prog.wf_sound hwf) hnd hsh hD hF hr).1 j g hj
@@ -1620,7 +1620,7 @@ theorem compile_layout {c : Cert} {p : Prog} (hc : compile c = .ok p) (μ : Mode
     ∃ (L : ∀ g t, Layout c g t (envOf c p μ y W g t)) (dim : String → ℕ) (wire : String → ℕ → List ℕ),
       (∀ g ∈ c.ops, ∀ t, termOf g = some t → Declared (L g t) m dim wire) ∧
       LayoutEquations c p μ y W L ∧ AlignedReads c p μ y W L := by
-  obtain ⟨hwf, hnd, hsh, -, -, -, hpack, D, F, BW, hD, hpass, hr, -⟩ := compile_spec hc
+  obtain ⟨hwf, hnd, hsh, -, -, -, hpack, -, D, F, BW, hD, hpass, hr, -⟩ := compile_spec hc
   obtain ⟨hb, S, hs⟩ := Packing.checked hpack
   have hn := Nat.mul_pos hb hm
   obtain ⟨hF, -⟩ := passes_ok hpass
@@ -1704,7 +1704,7 @@ theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthAxis c).getD "") = no
 
 /-- The checked forward and backward pass equations hold with all non-width sizes fixed on the solve ray. -/
 theorem compile_width {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p ∧ FixedSizes c := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
   exact ⟨compile_sound hc, widthOnly_sound h⟩
 
 #print axioms axOf_unit
