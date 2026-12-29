@@ -2798,6 +2798,12 @@ ROW_STEP_HITS = Stated(
     "sqrt(batch).",
     check="row_step_hits")
 
+DISTINCT_POSITIONS = Stated(
+    "distinct positions",
+    "A position table whose rows grow, read at a growing number of positions, is read at distinct positions within an "
+    "example: each row by at most one of its uses (no broadcast copies, repeated or clamped ids), so a row's share of "
+    "the uses is 1 / uses.")
+
 UNIFORM_GROWTH = Stated(
     "uniform id growth",
     "Where the vocabulary grows along the sweep, token ids stay uniform over it, so a row's share of them falls as 1 / "

@@ -7,7 +7,7 @@ import pytest
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import DerivationError
-from tensor_engine.assumptions import FIXED_ID_LAW, UNIFORM_GROWTH
+from tensor_engine.assumptions import DISTINCT_POSITIONS, FIXED_ID_LAW, UNIFORM_GROWTH
 from tensor_engine.capture import Law
 from tensor_engine.graph import POSITION_INDEX, Graph
 from tensor_engine.calculus import ADAM, MUON, SGD
@@ -140,12 +140,11 @@ def test_rows_read_growing_by_ray_are_refused_and_derived_ray_by_ray(rates):
     _rules(along, MUON)
 
 
-def _position_table(rows: Mono) -> Graph:
-    """A position table over ``rows`` read at every one of seq positions per example."""
-    g = Graph(seq=Mono.of(seq=1), uses=Mono.of(seq=1))
+def _position_table(rows: Mono, uses: Mono = Mono.of(seq=1), encoding: str = POSITION_INDEX) -> Graph:
+    """A lookup table over ``rows`` read at ``uses`` positions per example."""
+    g = Graph(seq=uses, uses=uses)
     d = g.dim("d", width=1)
-    table = g.linear(g.input("positions", g.dim("ctx", base_size=8, **dict(rows.powers)), encoding=POSITION_INDEX),
-                     d, "table")
+    table = g.linear(g.input("ids", g.dim("ctx", base_size=8, **dict(rows.powers)), encoding=encoding), d, "table")
     g.loss(g.linear(g.act(table, "relu", name="h"), g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     return g
 
@@ -160,20 +159,23 @@ def _measured_share(rows: int, uses: int):
     return float(table.grad.norm(dim=1).max() / g.norm())
 
 
-def test_a_position_tables_read_share_is_its_rows_once_the_uses_outgrow_them():
-    """A row's share of an example's uses is at least 1 / min(rows, uses) (pigeonhole): a fixed table read at a
-    growing number of positions keeps a Theta(1) share, measured on torch's table gradient (not 1 / uses); a table
-    growing with the positions keeps 1 / uses. Where rows and uses grow along different axes: refused, ray by ray."""
+def test_a_position_tables_row_share_is_theta_one_unless_rows_and_uses_grow():
+    """A row's share of an example's uses is at least 1 / rows (the counts sum to the uses): a fixed table read at a
+    growing number of positions keeps a Theta(1) share, measured on torch's table gradient (not 1 / uses), and derives
+    the rule of a fixed token table there, with no premise. A table growing with the positions reads 1 / uses on
+    `DISTINCT_POSITIONS`; uses outgrowing growing rows are refused."""
     from tensor_engine.rulelang.vocabulary import read_share
     use = lambda g: next(op for op in g.ops if op.param is not None and op.param.name == "table")
-    measured = [_measured_share(8, u) for u in (16, 32, 64, 128)]
-    assert measured == pytest.approx([1 / 8] * 4)
+    assert [_measured_share(8, u) for u in (16, 32, 64, 128)] == pytest.approx([1 / 8] * 4)
     assert read_share(use(_position_table(ONE))) == ONE
-    assert read_share(use(_position_table(Mono.of(seq=1)))) == Mono.of(seq=-1)
-    assert _measured_share(128, 128) == pytest.approx(1 / 128)
-    with pytest.raises(DerivationError, match="differs by scaling ray"):
+    plain = lambda r: replace(r, role=None, assumes=(), capture=None, deduplicated=())
+    positions, tokens = (_rules(_position_table(ONE, encoding=e), SGD)[1]["table"] for e in (POSITION_INDEX, "one_hot"))
+    assert plain(positions) == plain(tokens) and DISTINCT_POSITIONS not in positions.assumes
+    growing = _position_table(Mono.of(seq=1))
+    assert read_share(use(growing)) == Mono.of(seq=-1)
+    assert DISTINCT_POSITIONS in _rules(growing, SGD)[1]["table"].assumes
+    with pytest.raises(DerivationError, match="not within its n rows: positions repeat"):
         read_share(use(_position_table(Mono.of(width=1))))
-    assert derive_for(_position_table(ONE), SGD).unresolved == []
 
 
 @pytest.mark.usefixtures("one_thread")

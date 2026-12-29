@@ -36,9 +36,9 @@ from fractions import Fraction
 from itertools import groupby
 
 from . import core
-from .assumptions import DENSE_GRADIENT_SUPPORT, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside
+from .assumptions import DENSE_GRADIENT_SUPPORT, DISTINCT_POSITIONS, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside
 from .errors import DerivationError
-from .exponents import ONE, Mono, freed, is_mono, mono_max, sweeping
+from .exponents import ONE, Mono, freed, is_mono, sweeping
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, batch_factor, total_size, use_batch
 from .unit_ball import UnitBall
 
@@ -47,32 +47,39 @@ from .unit_ball import UnitBall
 class LookupLaw:
     """A column-lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the
     input's size, the uses per example); ``collision``: the exponent (of the input's size) of the chance two distinct
-    uses hold one id, None: never; ``stated``: what they rest on, at the ids' size (`lookup_ids`)."""
+    uses hold one id, None: never; ``stated``: what they rest on, at (the ids' size, `lookup_ids`; the uses)."""
     share: Callable[[Mono, Mono], Mono]
-    collision: Callable[[Mono], Mono] | None = None
-    stated: Callable[[Mono], tuple[Stated, ...]] = lambda size: ()
+    collision: Callable[[Mono], Mono | None]
+    stated: Callable[[Mono, Mono], tuple[Stated, ...]]
 
 
-def _token_law(size: Mono) -> tuple[Stated, ...]:
+def _token_law(size: Mono, uses: Mono) -> tuple[Stated, ...]:
     """A fixed table's exponents hold for any id law held fixed; a growing one's read the uniform law's."""
     return (FIXED_ID_LAW,) if size == ONE else (UNIFORM_GROWTH,)
 
 
 def _position_share(size: Mono, uses: Mono) -> Mono:
-    """Positions read the rows evenly: a row holds 1 / min(size, uses) of them (one use each until the uses outgrow the
-    rows, `claims.LINEAR_LOOKUP_ROWS`)."""
-    share = mono_max((-size, -uses))
-    if not is_mono(share):
-        raise DerivationError(f"a position index's row share, 1 / min(rows {size}, uses {uses}), differs by scaling "
-                              "ray; project the graph onto one with Graph.along")
-    return share
+    """A row's share c_t / U is at most 1 whatever the layout, and Theta(1) where the rows or the uses are fixed; where
+    both grow, 1 / uses on `DISTINCT_POSITIONS` (`claims.LINEAR_LOOKUP_ROWS`), which uses outgrowing the rows refute."""
+    if ONE in (size, uses):
+        return ONE
+    if not uses.le(size):
+        raise DerivationError(f"a position index read by {uses} uses per example, not within its {size} rows: "
+                              "positions repeat, and how (broadcast copies, wrapped or clamped ids) sets a row's share, "
+                              "which the graph does not record")
+    return -uses
+
+
+def _position_law(size: Mono, uses: Mono) -> tuple[Stated, ...]:
+    return () if ONE in (size, uses) else (DISTINCT_POSITIONS,)
 
 
 # the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
 # id holds 1 / size of the uses (two share it with chance 1 / size; size: the ids reached, `lookup_ids`), a position
-# index `_position_share`
+# index `_position_share` (a fixed table's positions collide with Theta(1) chance, a growing one's never)
 LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, _token_law),
-                    POSITION_INDEX: LookupLaw(_position_share)}
+                    POSITION_INDEX: LookupLaw(_position_share, lambda size: ONE if size == ONE else None,
+                                              _position_law)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 

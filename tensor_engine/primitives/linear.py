@@ -578,5 +578,6 @@ def _row_gradient(op, d) -> Accumulation:
             "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
             "of the id's positions), which the graph structure does not give")
     law = lookup_law(op)
-    s = weight_gradient(op, d, use_positions(op, d.graph), law.share(lookup_ids(op.inputs[0]), sequence_uses(op)))
-    return replace(s, what="row gradient", assumes=s.assumes + law.stated(lookup_ids(op.inputs[0])))
+    ids, uses = lookup_ids(op.inputs[0]), sequence_uses(op)
+    s = weight_gradient(op, d, use_positions(op, d.graph), law.share(ids, uses))
+    return replace(s, what="row gradient", assumes=s.assumes + law.stated(ids, uses))
