@@ -208,9 +208,10 @@ gradient scales, not its onset steps). A certified coefficient's
 premises are its claims' rests (`Generated/Rests.lean`), each stated. Not certified: the 1 - beta clocks (the SDE
 schedules are outside the solves' LPs).
 
-A broadcast sum's mean is no decided read where both unshifted operands are pure, mean-independent
-substitution-fragment expressions giving the same canonical singleton and the mean is absent or at most 1
-(`meanFree`). Under the absence test, the untaken maximum at init keeps both operands' reads and claims.
+A broadcast sum's mean is no decided read where both unshifted operands are pure substitution-fragment expressions
+with no mean read or let reference, giving the same canonical singleton, and the mean is absent or at most 1
+(`meanFree`). A reference can hide a binding's claims. An empty prune that would discard a body with references
+is refused for the same reason.
 
 ## Proved (`Proofs/Core`)
 
@@ -293,10 +294,11 @@ exponent zero on this projection. Other decided facts have no core checker yet
 of `parameterize`, the lr, eps and weight decay are checked ("Step coefficients"): a certified one matches its
 re-derivation, with settled variables and credited claims (`coefVerdict_sound`, `Derived.uncredited_sound`), and the
 gradients are the least meeting the rows that rebuilt (`sweep_least` over `MaxPlus.solve_holds` / `solve_least`). The
-mean-free rewrite preserves the evaluation at every relative mean at most 1 or absent (`meanFree_every`,
-`meanFree_pick` for the whole choice). The only change to an agreeing branch's reads is that shift
-(`agreeingReads_sound`); the choice then agrees even after substitution at fixed readings
-(`agreeingReads_subst`, under `Env.Fixed` as in `eval_subst`).
+mean-free rewrite preserves evaluation at every resolved mean at most 1 or absent at fixed `gs`
+(`meanFree_every`, `meanFree_pick` for the whole choice). The other gradient scale rechecks the guard.
+`agreeingReads_sound` characterizes the shape of the omitted read; `agreeingReads_subst` proves value preservation
+even after substitution under `Env.Fixed` as in `eval_subst`. That the omission loses no other read or claim is
+by inspection of `Expr.specialize`, not a theorem about claim accounting.
 Not proved: that a `none` from `MaxPlus.solve` means no solution or that `Derived.vars` lists every variable read.
 The multipliers, init and 1 - beta clocks are not checked.
 

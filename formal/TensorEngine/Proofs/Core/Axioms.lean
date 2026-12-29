@@ -905,6 +905,7 @@ namespace TensorEngine.Rules
 #print axioms meanFree_eval
 #print axioms agreeingReads_sound
 #print axioms agreeingReads_subst
+#print axioms agreeingReads_subst_witness
 #print axioms meanFree_witness
 #print axioms averagedPremised_entry
 

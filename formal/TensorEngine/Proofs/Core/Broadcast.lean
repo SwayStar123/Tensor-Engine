@@ -1,6 +1,8 @@
 /- A broadcast sum's maximum, including its evaluation in an untaken alternative (`agreeingReads`).
    A missing training-only mean at init is not an upper bound: the maximum must agree at *every*
-   relative mean at most one. -/
+   relative mean at most one. `meanFree_every` varies the mean table at fixed `gs`; the replay at
+   the other gradient scale checks the guard again. -/
+import TensorEngine.Core.StepCoef
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Undecided
 
@@ -40,7 +42,7 @@ private theorem liftedClaim (c : Claim) (args : List (String × List Exp)) (p : 
 
 variable (ms : List (String × Option Exp × Bool))
 
-private theorem stableVar (env : Env) (v : Var) (h : (Expr.var v).meanOrEffect = false) :
+private theorem stableVar (env : Env) (v : Var) (h : (Expr.var v).blocksMean = false) :
     Stable ((env.withMeans ms).var v) (env.var v) := by
   cases v <;> first | contradiction | exact ⟨rfl, env.lifted_var rfl⟩ | refine ⟨rfl, ?_⟩
   all_goals simp only [Env.var]
@@ -57,19 +59,19 @@ private theorem stableFlag (env : Env) (f : Flag) : (env.withMeans ms).flag f = 
   cases f <;> rfl
 
 set_option maxHeartbeats 400000 in
-/-- Pure operands with no mean occurrence are unchanged by replacing the table. -/
+/-- Self-contained pure operands with no mean occurrence are unchanged by replacing the table. -/
 private theorem stableEval (e : Expr) : ∀ env : Env, e.meanOperand = true →
     Stable (eval (env.withMeans ms) e) (eval env e) := by
   revert e
   apply Expr.rec
     (motive_1 := fun e => ∀ env : Env, e.meanOperand = true →
       Stable (eval (env.withMeans ms) e) (eval env e))
-    (motive_2 := fun args => ∀ env : Env, (args.substFrag && !args.has Expr.meanOrEffect) = true →
+    (motive_2 := fun args => ∀ env : Env, (args.substFrag && !args.has Expr.blocksMean) = true →
       Stable (evalArgs (env.withMeans ms) args) (evalArgs env args))
     (motive_3 := fun _ => True) -- only `acting` has Parts; the guard excludes its routes
-    (motive_4 := fun cs => ∀ (env : Env) v, (cs.substFrag && !cs.has Expr.meanOrEffect) = true →
+    (motive_4 := fun cs => ∀ (env : Env) v, (cs.substFrag && !cs.has Expr.blocksMean) = true →
       Stable (evalCase (env.withMeans ms) v cs) (evalCase env v cs))
-    (motive_5 := fun c => ∀ env : Env, (c.substFrag && !c.has Expr.meanOrEffect) = true →
+    (motive_5 := fun c => ∀ env : Env, (c.substFrag && !c.has Expr.blocksMean) = true →
       Stable (holds (env.withMeans ms) c) (holds env c))
   all_goals intros
   all_goals try exact True.intro
@@ -78,7 +80,8 @@ private theorem stableEval (e : Expr) : ∀ env : Env, e.meanOperand = true →
     exact stableVar ms env v (by simpa [Expr.meanOperand, Expr.substFrag, Expr.has] using h)
   all_goals
     simp only [Expr.meanOperand, Expr.substFrag, Args.substFrag, Cases.substFrag, Cond.substFrag,
-      Bool.and_eq_true, Bool.not_eq_true', Expr.has, Args.has, Cases.has, Cond.has, Expr.meanOrEffect, Expr.effect, Expr.routes,
+      Bool.and_eq_true, Bool.not_eq_true', Expr.has, Args.has, Cases.has, Cond.has, Expr.blocksMean,
+      Expr.isRef, Expr.effect, Expr.routes,
       Bool.false_or, Bool.or_eq_false_iff, Bool.true_eq_false, Bool.false_eq_true, false_and, and_false, true_and] at *
   all_goals try casesm* _ ∧ _
   case item r slot env _ =>
@@ -309,9 +312,11 @@ theorem agreeingReads_subst {env : Env} {own : Own} {takesA : Bool} {c : Cond} {
   let kept (env : Env) (sibling t : Expr) :=
     let x := Expr.maxOf (.claim copy (.cons "x" t .nil) false)
     let m := Expr.maxOf (.cat (.sum x (.var .broadcastMean)) .unit)
-    let e := Expr.cat .unit (.prune (.sum sibling m))
+    let y := Expr.scale { copy with name := "sibling" } "x" (some 0) sibling
+    let e := Expr.cat .unit (.prune (.sum y m))
     match ((e.specialize env {} []).run ([], [])).run.run' {} with
-    | .ok (.ok (_, reads, claims)) => (reads.map label).contains "stack_depth" && (branchClaims claims).contains "copy"
+    | .ok (.ok (_, reads, claims)) =>
+      (reads.map label).contains "stack_depth" && ["copy", "sibling"].all (branchClaims claims).contains
     | _ => false
   kept env (.change 0) (.need (.var .stackDepth) "depth") &&
     kept { env with op.stackDepth := none } (.var .stackDepth) (.input 0)
@@ -337,4 +342,82 @@ theorem meanFree_witness :
   · decide +kernel
   exact (meanFree_every h ms (m := some [("width", -1)]) rfl (by decide)).1
 
+/-- An absent mean at the symbolic point, then a present width⁻¹ mean. The result follows the
+    substituted input exponent, even at negative values. -/
+theorem agreeingReads_subst_witness :
+    let env : Env := {
+      op := { kind := "" }, xs := [Exp.var 0], p := none,
+      ctx := { assumptions := { broadcastMeans := [("", none, false)] } } }
+    let ms := [("", some [("width", (-1 : Rat))], false)]
+    let a := Expr.input 0
+    let m := Expr.var .broadcastMean
+    let b := Expr.maxOf (.cat (.sum a m) a)
+    let c := Cond.absent m
+    env.Fixed ∧ branchesAgree env a b = true ∧ agreeingReads env {} true c a b ≠ b.decided env {} ∧
+    ∀ q : Rat, ∃ x : Exp, eval ((env.subst "width" fun _ => q).withMeans ms) (.ite c a b) = pure [x] ∧
+      x.get "width" = q := by
+  intro env ms a m b c
+  have hf : env.Fixed := by
+    constructor
+    · intro u
+      cases u <;> simp [env, Env.attr]
+    · simp [env]
+    · simp [env]
+    · intro v hv s ts s' h t ht
+      have hp : Exp.one.Plain := by simp [Exp.Plain, Exp.Canon, Exp.one, Exp.get_nil]
+      cases v <;> first
+        | contradiction
+        | (change Except.ok ([], s) = Except.ok (ts, s') at h
+           cases h
+           cases ht)
+        | (change Except.ok ([Exp.one], s) = Except.ok (ts, s') at h
+           cases h
+           simp only [List.mem_singleton] at ht
+           exact ht.symm ▸ hp)
+  have hag : branchesAgree env a b = true := by decide +kernel
+  have hr : agreeingReads env {} true c a b ≠ b.decided env {} := by decide +kernel
+  refine ⟨hf, hag, hr, fun q => ⟨(Exp.var 0).subst "width" (fun _ => q), ?_, ?_⟩⟩
+  · exact agreeingReads_subst (takesA := true) (b := b) hr hag hf "width" (fun _ => q) ms
+      (m := some [("width", -1)]) rfl (by decide)
+  · rw [Exp.get_subst, Exp.lin_var]
+    simp [show Exp.get (Exp.var 0) "width" = 0 by rfl]
+
 end TensorEngine.Rules
+
+namespace TensorEngine.Core.Cert
+
+open TensorEngine.Rules
+
+-- The two claims agree in size. Sharing the second by let must not authorize its unstated premise.
+private def broadcastChecks : Bool := Id.run do
+  let .ok g := gop ["kind=norm", "in=x", "enc=_", "out=y"] | return false
+  let .ok base := parse "" | return false
+  let c := { base with ops := [g], axis := "width" }
+  let env : Env := {
+    op := { kind := "norm", outputName := "y", outputSize := [("width", 2)] }, xs := [], dxs := [none], p := none,
+    ctx := { assumptions := { gradientScale := "init", broadcastMeans := [("y", some Exp.one, true)] } } }
+  let check (env : Env) (e : Expr) :=
+    let result := rowRun c 0 g {} .change "param_activation" none env e
+    let attained := attainedRun c 0 g {} .change "param_activation" none env e
+    (match result with | .error r => r.family | .ok _ => "ok", attained.isSome)
+  let i := Expr.claim Claims.RMS_NORM_OUTPUT (.cons "gain" (.var .outputSize) .nil) false
+  let v := Expr.claim Claims.ROUTE_FLIP (.cons "jump" (.var .outputSize) (.cons "excess" .unit .nil)) false
+  let m := Expr.var .broadcastMean
+  let pick (t : Expr) := Expr.ite (.absent m) i (.maxOf (.cat (.sum t m) i))
+  let empty (t : Expr) := Expr.cat i (.prune (.sum (.change 0) t))
+  let shared := Expr.letE "r" v (pick (.ref "r"))
+  let trained := { env with ctx.assumptions.gradientScale := "training" }
+  let grows := pick (.ite (.strIn (.var .gradientScale) ["init"]) (.sum i i) i)
+  let hidden := Expr.ite (.flag .hasParam) (.var .stackDepth) .unit
+  let large := { trained with ctx.assumptions.broadcastMeans := [("y", some [("width", 1)], true)] }
+  return check env (pick i) == ("ok", true) &&
+    check env (pick v) == ("unstated premise", false) &&
+    check env shared == ("broadcast mean", false) && check trained shared == ("broadcast mean", false) &&
+    check env (empty v) == ("unstated premise", false) &&
+    check env (.letE "r" v (empty (.ref "r"))) == ("symbolic branch", false) &&
+    check trained grows == ("ok", true) && (check env grows).1 == "broadcast mean" &&
+    (check large (.maxOf (.cat (.sum hidden m) .unit))).1 == "broadcast mean"
+
+#guard broadcastChecks
+
+end TensorEngine.Core.Cert

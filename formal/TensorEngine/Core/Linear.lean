@@ -546,16 +546,20 @@ def branchesAgree (env : Env) (a b : Expr) : Bool :=
     | .ok xs, .ok ys => xs == ys
     | _, _ => false
 
-/-- A broadcast operand must neither read the mean itself nor have effects. -/
-def Expr.meanOrEffect : Expr → Bool
+/-- A reference can carry claims from a binding that `Expr.claims` cannot see at the use. -/
+def Expr.isRef : Expr → Bool
+  | .ref _ => true
+  | _ => false
+
+def Expr.blocksMean : Expr → Bool
   | .var .broadcastMean => true
-  | e => e.effect
+  | e => e.isRef || e.effect
 
-/-- Even an untaken operand must commute with substituting the unknowns (`eval_subst`). -/
-def Expr.meanOperand (e : Expr) : Bool := e.substFrag && !e.has Expr.meanOrEffect
+/-- An erasable operand must be self-contained and commute with substitution (`eval_subst`). -/
+def Expr.meanOperand (e : Expr) : Bool := e.substFrag && !e.has Expr.blocksMean
 
-/-- Two equal canonical singleton terms: the coherent one shifted by any relative mean at most 1 (or absent)
-    cannot raise the independent one (`meanFree_every`, `Proofs/Core/Broadcast.lean`). -/
+/-- Equal canonical singletons: a relative mean at most 1 (or absent) cannot raise the independent term.
+    `meanFree_every` covers table replacement at fixed `gs`; the other gradient scale rechecks this guard. -/
 def meanFree (env : Env) (t b : Expr) : Bool :=
   t.meanOperand && b.meanOperand &&
     match (eval env t).run' {}, (eval env b).run' {}, (broadcastMeanOf env.op env.ctx.assumptions).run' {} with
@@ -620,24 +624,25 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
   | .maxOf (.cat (.sum t (.var .broadcastMean)) b) => do
     let b' ← b.specialize env own tainted
     let t' ← t.specialize env own tainted
-    -- Charge the coherent operand even on fallback: an enclosing prune can keep no returned term.
-    noteClaims env t'.claims
-    noteDecided (t.decided env own)
-    if meanFree env t b then return .maxOf b'
+    if meanFree env t b then
+      noteClaims env t'.claims
+      noteDecided (t.decided env own)
+      return .maxOf b'
     return .maxOf (.cat (.sum t' (.var .broadcastMean)) b')
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
   | .prune b => do
     -- Selecting only kept terms can erase a run that emitted all its results to another channel.
     if b.has Expr.effect then liftM (throw "a prune over effects" : RuleM Unit)
-    let b ← b.specialize env own tainted
-    if !b.tainted tainted then return .prune b
-    let ts ← eval env b
+    let b' ← b.specialize env own tainted
+    if !b'.tainted tainted then return .prune b'
+    let ts ← eval env b'
     let kept := pruneKept ts
     -- Without a surviving projection nothing else records the body's reads or claims.
     if kept.isEmpty then
-      noteDecided (b.decided env own)
-      noteClaims env b.claims
-    return kept.foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
+      if b.has Expr.isRef then throw "an empty prune may discard a binding's claims"
+      noteDecided (b'.decided env own)
+      noteClaims env b'.claims
+    return kept.foldr (fun i e => .cat (.term b' i (some ts.length)) e) .none
   | .term b i n => return .term (← b.specialize env own tainted) i n
   | .need b w => return .need (← b.specialize env own tainted) w
   | .emit ch b => return .emit ch (← b.specialize env own tainted)
