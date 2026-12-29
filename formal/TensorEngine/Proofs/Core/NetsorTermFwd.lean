@@ -583,7 +583,7 @@ theorem envOf_ext_unit {l : Nat} (h : axAt c g t l = some Ax.unit) : (envOf c p 
   simp [envOf, h]
 
 theorem envOf_ext_fixed {l : Nat} (h : axAt c g t l = some Ax.fixed) (hr : rootFixed c g t = false) :
-    (envOf c p μ y W g t).ext l = 1 := by
+    (envOf c p μ y W g t).ext l = (featureOf c μ g).dim := by
   simp [envOf, h, hr]
 
 theorem envOf_ext_fixed_root {l : Nat} (h : axAt c g t l = some Ax.fixed) (hr : rootFixed c g t = true) :
@@ -612,7 +612,7 @@ section Inv
 variable (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (g : GOp) (t : Valued)
 
 /-- What node `k`'s class says of its value at `y`: a row or constant is n to its exponent (less its move) times its
-    `Expr` in the program at `modelAt`; the selected input is one; the readout is that power times its base constant
+    `Expr` in the program at `modelAt`; the fixed input keeps its coordinates; the readout is that power times its base constant
     times the mean over the width of its rows times its `Expr`. -/
 def FInv (k : Nat) : Cls → Prop
   | .row w e x => oneOf (axAt c g t) .width (t.labelsOf k) = some w ∧ ∀ (cc : Coord) (h : cc w < n),
@@ -622,7 +622,7 @@ def FInv (k : Nat) : Cls → Prop
       t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) * p.ev p.zeroVec (modelAt c p μ y n) W e i
   | .param => (∃ ls, t.nd k = .leaf ls) ∧ t.val k = .param
   | .sel f => oneOf (axAt c g t) .fixed (t.labelsOf k) = some f ∧ (∃ i ls, t.nd k = .input i ls) ∧
-      ∀ cc, t.v (envOf c p μ y W g t) k cc = 1
+      ∀ cc, t.v (envOf c p μ y W g t) k cc = (featureOf c μ g).value (cc f)
   | .ro o kk e x => oneOf (axAt c g t) .fixed (t.labelsOf k) = some o ∧ ∀ (cc : Coord) (h : cc o < μ.dOut),
       t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) *
         ((modelAt c p μ y n).κ kk * ((∑ j, p.readRows p.zeroVec μ W ⟨cc o, h⟩ j * p.ev p.zeroVec (modelAt c p μ y n) W e j) / n))
@@ -707,9 +707,6 @@ theorem v_lit {env : Env ℝ} (ht : t.evaluable) {k : Nat} (hk : k < t.term.node
   simp only [hv]
   exact ofRat_real q
 
-/-- The context an op's term compiles in. -/
-abbrev ctxOf (c : Cert) (g : GOp) (t : Valued) (D : String) : Ctx := ⟨c, g, t, axOf c g D t⟩
-
 theorem param_ok {C : Ctx} {q : String} (h : C.param = .ok q) : C.g.param = some q := by
   unfold Ctx.param at h
   cases hq : C.g.param <;> simp_all [Option.elim, throw, throwThe, MonadExceptOf.throw, pure, Except.pure]
@@ -739,6 +736,9 @@ variable {D : String}
 theorem labelsOf_input {k i : Nat} {ls : List Nat} (h : t.nd k = .input i ls) : t.labelsOf k = ls := by
   simp [Valued.labelsOf, h, Term.Node.labels]
 
+theorem source_external {u : String} (h : source c g = some u) : produced c u = false := by
+  simpa using List.find?_some (show g.ins.find? (!produced c ·) = some u from h)
+
 theorem inv_input (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : FwOk c p μ y W fw)
     {pre : Array Cls} {k i : Nat} {ls : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .input i ls)
     {cl : Cls} (h : (ctxOf c g t D).node (Entries.lookup p) fw pre k = .ok cl) : FInv c p μ y W g t k cl := by
@@ -750,7 +750,7 @@ theorem inv_input (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : 
   have hls := labelsOf_input hnd
   have hin := inLabels_eq S.ev hk hnd
   unfold Ctx.node at h
-  simp only [ctxOf, hnd, ← axAt_eq S.wd] at h
+  simp only [Ctx.read_eq, ctxOf, hnd, ← axAt_eq S.wd, Thunk.get] at h
   cases hu : g.ins[i]? with
   | none => simp [hu] at h
   | some u =>
@@ -773,26 +773,19 @@ theorem inv_input (S : Setup c p y g t n D) {fw : List (String × Expr)} (hfw : 
       | none => cases hw : oneOf (axAt c g t) .width (t.labelsOf k) <;> simp [he, hw, hf] at h
       | some f =>
         simp only [he, hf] at h
-        by_cases hsel : (i == 0 && Lookup.selects (produced c) g.ins g.encs) = true
-        · rw [if_pos hsel] at h
+        change (if source c g == some u then pure (.sel f) else
+          throw s!"{g.out}: no single external input direction" : Except Refusal Cls) = .ok cl at h
+        split at h
+        · rename_i hsel
           obtain rfl := ((pure_ok_iff _ _).1 h).symm
           refine ⟨hf, ⟨i, ls, hnd⟩, fun cc => ?_⟩
-          simp only [Bool.and_eq_true, beq_iff_eq] at hsel
-          obtain ⟨rfl, hsel⟩ := hsel
-          have hp : produced c u = false := by
-            unfold Lookup.selects at hsel
-            split at hsel
-            · rename_i u' _ _ _ hins _
-              rw [hins] at hu
-              simp only [List.getElem?_cons_zero, Option.some.injEq] at hu
-              subst hu
-              simp only [Bool.and_eq_true, Bool.not_eq_true'] at hsel
-              exact hsel.1
-            · cases hsel
+          have hs := beq_iff_eq.mp hsel
           rw [hv]
-          simp [envOf, hu, hp]
-        · rw [if_neg hsel] at h
-          refuse h
+          simp only [envOf, hu, source_external hs, Bool.false_eq_true, ite_false, hin, featureOf, hs,
+            Option.getD_some]
+          rw [← hls, coordWith_map (by decide) hf]
+        · refuse h
+
 
 /-! ### Parameter leaves -/
 
@@ -824,8 +817,11 @@ theorem paramAt_leaf {q : String} (hq : g.param = some q) {ls : List Nat} (cc : 
       match Protocol.str g.fields "law" "-", (ls.filter (axAt c g t · != some Ax.unit)).map
           fun l => (axAt c g t l, cc l) with
       | "const", _ => μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q
-      | "gaussian", [(some Ax.width, i)] | "gaussian", [(some Ax.width, i), (some Ax.fixed, _)] =>
+      | "gaussian", [(some Ax.width, i)] =>
         μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q * coord (p.vector p.zeroVec μ W q) i
+      | "gaussian", [(some Ax.width, i), (some Ax.fixed, j)] =>
+        μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q *
+          (featureOf c μ g).row (μ.table q i) (coord (p.vector p.zeroVec μ W q) i) j
       | "gaussian", [(some Ax.width, i), (some Ax.width, j)] =>
         μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q * if h : i < n ∧ j < n then p.square μ W q ⟨i, h.1⟩ ⟨j, h.2⟩ else 0
       | "gaussian", [(some Ax.fixed, r), (some Ax.width, j)] =>
@@ -1253,11 +1249,18 @@ theorem inv_einSel (S : Setup c p y g t n D) {k a lf f : Nat} {ls args : List Na
     have hsc := param_scale S.pos S.mem S.sh hq' hs hmem (μ := μ) (y := y)
     rw [hidx] at hsc
     refine ⟨by rw [hls]; exact hw, fun cc hc => ?_⟩
-    rw [hv, hδk, Finset.sum_range_one, ha.2.2, one_mul, v_param S (hlfk.trans hk) hlf, hlb, paramAt_leaf hq']
-    simp only [List.map_cons, List.map_nil, Term.Coord.set_apply, if_neg hbw, ite_true]
-    rw [List.filter_cons_of_pos (by simp [haxb]), List.filter_cons_of_pos (by simp [haxf]), List.filter_nil]
-    simp only [List.map_cons, List.map_nil, haxb, haxf, hlaw, if_neg hbw]
-    rw [hidx, hsc, Prog.ev_col (vecs_lt hjv), coord, dif_pos hc, vector_eq hjv]
+    rw [hv, hδk, Prog.ev_col (vecs_lt hjv)]
+    have hpar (j : ℕ) : t.v (envOf c p μ y W g t) lf (cc.set a' j) =
+        (modelAt c p μ y n).κ kk * (n : ℝ) ^ ((s : ℝ) - factorMove c y g) *
+          (featureOf c μ g).row (μ.table q (cc b)) (coord (p.exec p.zeroVec μ W ⟨cc b, hc⟩) jv) j := by
+      rw [v_param S (hlfk.trans hk) hlf, hlb, paramAt_leaf hq']
+      simp only [List.map_cons, List.map_nil, Term.Coord.set_apply, if_neg hbw, ite_true]
+      rw [List.filter_cons_of_pos (by simp [haxb]), List.filter_cons_of_pos (by simp [haxf]), List.filter_nil]
+      simp only [List.map_cons, List.map_nil, haxb, haxf, hlaw, Term.Coord.set_apply, if_neg hbw, ite_true]
+      rw [hidx, hsc, coord, dif_pos hc, vector_eq hjv]
+    simp only [ha.2.2, hpar, Term.Coord.set_apply, ite_true]
+    simp_rw [mul_left_comm ((featureOf c μ g).value _)]
+    rw [← Finset.mul_sum, Feature.project]
     ring
   · refuse h
 

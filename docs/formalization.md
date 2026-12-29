@@ -1542,6 +1542,15 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] MLP at init, single fixed input, Gaussian weights, no biases, one σ: ms(h^l) → q_l and (1/n)Σψ(h^l_i) →
   E ψ(√q_l Z) in probability as n → ∞, for continuous polynomially bounded φ, ψ (`mlp_gaussian_process_limit`;
   diagonal kernel only; rates: see L4 — rates); exponent reading = `linear_init_forward` iterated (GP init keeps Θ(1))
+- [x] Conditioned input projections (`compile_sound`, `compile_realized`): the fixed subgraph evaluates
+  on the original terms. Given consistent layouts, fixed nonzero feature norms and independent Gaussian
+  draws, the normalized projections are jointly standard (`Feature.joint`); the pass model realizes the
+  original table entries (`Projection.entry`), including literal-size lookups. Completing the projections
+  with the orthogonal Gaussian coordinates gives the tape's full iid law (`Projection.pack_law`).
+  `limitOps_atInputs` gives positive limiting mean square of the marked original forward term at
+  the solved point. Layout alignment is trusted. The cut requires unit factor bases and given zero
+  pins for its variable exponents, so its values are fixed across pin-respecting LP comparisons.
+  No training or width-row claim for the fixed subgraph.
 - [x] `Netsor.compile_width` guards the bound label, loop and count data on the solve ray. In the representative
   tape's forward and VJP environments, rate-one labels have extent n and rate-zero labels have unchanged extent
   (`compile_ext`). These are still one-example, one-position equations, not full fixed-batch reductions.

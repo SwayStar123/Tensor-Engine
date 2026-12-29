@@ -413,6 +413,18 @@ end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
+#print axioms compile_width
+#print axioms CompileSound.conditioned
+#print axioms compile_realized
+#print axioms Projection.rows_law
+#print axioms Projection.pack_law
+#print axioms limitOps_atInputs
+#print axioms Inputs.compile_factor
+#print axioms Inputs.compile_stationary
+#print axioms Inputs.Data.factor_leaf
+#print axioms Inputs.Data.param_leaf
+#print axioms CutScales.ofCert_eq_indexed
+#print axioms indexedVariables_eq
 #print axioms compile_wf
 #print axioms compile_good
 #print axioms nodes_inv

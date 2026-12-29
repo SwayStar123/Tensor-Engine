@@ -2,6 +2,8 @@
    (`nodes_inv`) at the rows it reads, its backward fold over the ops up to the readout, in reverse, adds each op's
    inputs' cotangents (`sweep_inv`, `input_vjp`) to their gradient rows, each complete before its op is swept (an op
    reads only earlier ops). -/
+import TensorEngine.Proofs.Core.NetsorInputs
+import TensorEngine.Proofs.Core.NetsorProjection
 import TensorEngine.Proofs.Core.NetsorTermBwd
 import TensorEngine.Proofs.Core.NetsorPack
 
@@ -166,6 +168,7 @@ theorem inputGrad_ok {C : Ctx} {cs : Array Cls} {cots : Array Cot} {bw bw' : Lis
       ∃ k ls w e x w' e' u, C.t.nd m = .input k ls ∧ cs.getD m default = .row w e x ∧
         cots.getD m .zero = .row w' e' 0 ∧ C.g.ins[k]? = some u ∧ bw' = addGrad bw u e' := by
   unfold inputGrad at h
+  simp only [Ctx.read_eq] at h
   by_cases hin : ∃ k ls w e x, C.t.nd m = .input k ls ∧ cs.getD m default = .row w e x
   · obtain ⟨k, ls, w, e, x, hnd, hcl⟩ := hin
     simp only [hnd, hcl] at h
@@ -311,6 +314,21 @@ end Vjp
 
 /-! ### The forward step -/
 
+/-- Even a stationary position cannot be silently reduced as if it were a singleton
+    by a width instruction. This covers a joint position/width mean as well as a sum. -/
+theorem position_reduction {t : Valued} {ls over : List ℕ} {a l : ℕ} {b : Bool}
+    (h : TensorEngine.Core.Term.Node.red ls over a b ∈ t.term.nodes)
+    (hl : l ∈ over) (hp : (TensorEngine.Core.Term.labelOf t.term l).sort = .position) :
+    localReductions t = false := by
+  apply Bool.eq_false_iff.mpr
+  intro hd
+  obtain ⟨i, hi, he⟩ := Array.mem_iff_getElem.mp h
+  have ha := Array.all_eq_true.mp hd i hi
+  rw [he] at ha
+  have hu := List.all_eq_true.mp ha l hl
+  simp [hp] at hu
+  contradiction
+
 /-- One forward step `f` to `f'` of op `g` (index `j`): it is guarded and reads only earlier ops; it is the readout's
     zero bias (`f` unchanged), or its term's nodes compile to `cs` with a row root (a forward row) or a readout root (the
     readout, its fields agreeing). -/
@@ -319,7 +337,7 @@ def FwdStep (c : Cert) (p : Prog) (D : String) (f f' : Fwd) (g : GOp) (j : Nat) 
   ((∃ r o k e, f.readout = some (r, o, k, e) ∧ (termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) = true ∧
       g.ins = [o] ∧ Protocol.str g.fields "law" "-" = "zero" ∧ g.factor = none ∧
       (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q) ∧ f' = f) ∨
-    ∃ t cs, termOf g = some t ∧ t.evaluable = true ∧
+    ∃ t cs, termOf g = some t ∧ (t.evaluable = true ∧ localReductions t = true) ∧
       (g.factor = some none → (weights t).bind (·[t.term.root]?) = some 0) ∧
       (ctxOf c g t D).nodes (Entries.lookup p) f.fw = .ok cs ∧
       (∀ a < cs.size, ∀ f0, cs.getD a default = .sel f0 →
@@ -344,7 +362,7 @@ theorem ite_throw {α : Type} {c : Prop} [Decidable c] {e : Refusal} {b : Except
 
 theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : Nat}
     (h : fwdOp (Entries.lookup p) c D f (g, j) = .ok f') : FwdStep c p D f f' g j := by
-  unfold fwdOp at h
+  unfold fwdOp fwdBy at h
   dsimp only at h
   simp only [throw_bind] at h
   obtain ⟨h1, h⟩ := ite_throw h
@@ -399,13 +417,14 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
   | some t =>
   simp only [ht] at h
   obtain ⟨h4, h⟩ := ite_throw h
+  obtain ⟨hloc, h⟩ := ite_throw h
   obtain ⟨h5, h⟩ := ite_throw h
   rw [Time.bind_ok] at h
   obtain ⟨cs, hcs, h⟩ := h
   obtain ⟨h6, h⟩ := ite_throw h
   have hfree : ∀ r o k e, f.readout = some (r, o, k, e) → o ∉ g.ins := fun r o k e hro hc => by
     simp [hro, hc] at hz
-  refine ⟨t, cs, rfl, by simpa using h4, fun hf => by simpa [hf] using h5, hcs, fun a ha f0 hs => ?_,
+  refine ⟨t, cs, rfl, ⟨by simpa using h4, by simpa using hloc⟩, fun hf => by simpa [hf] using h5, hcs, fun a ha f0 hs => ?_,
     hfree, ?_⟩
   · simp only [Bool.and_eq_true, not_and] at h6
     rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem ha, Option.getD_some] at hs
@@ -570,12 +589,12 @@ theorem fw_later {c : Cert} {p : Prog} {D : String} (hnd : (c.ops.map (·.out)).
   · rw [hfw]
     exact hn
 
-theorem input_cls {p : Prog} {C : Ctx} {fw : List (String × Expr)} {pre : Array Cls} {m k : Nat} {ls : List Nat}
+theorem input_cls {p : Prog} {C : Ctx} (hsrc : C.src.get = source C.c C.g) {fw : List (String × Expr)} {pre : Array Cls} {m k : Nat} {ls : List Nat}
     {cl : Cls} (hnd : C.t.nd m = .input k ls) (h : C.node (Entries.lookup p) fw pre m = .ok cl) :
     ∃ u, C.g.ins[k]? = some u ∧ ((∃ e w, fw.lookup u = some e ∧ cl = .row w e 0) ∨
       (fw.lookup u = none ∧ produced C.c u = false ∧ ∃ f, cl = .sel f)) := by
   unfold Ctx.node at h
-  simp only [hnd] at h
+  simp only [hnd, hsrc, Ctx.read_eq] at h
   cases hu : C.g.ins[k]? with
   | none =>
     simp only [hu] at h
@@ -595,21 +614,9 @@ theorem input_cls {p : Prog} {C : Ctx} {fw : List (String × Expr)} {pre : Array
       | none => cases hw : oneOf C.ax .width (C.t.labelsOf m) <;> simp [he, hw, hf] at h
       | some f =>
         simp only [he, hf] at h
-        by_cases hsel : (k == 0 && Lookup.selects (produced C.c) C.g.ins C.g.encs) = true
+        by_cases hsel : (source C.c C.g == some u) = true
         · rw [if_pos hsel] at h
-          obtain rfl := ((pure_ok_iff _ _).1 h).symm
-          simp only [Bool.and_eq_true, beq_iff_eq] at hsel
-          obtain ⟨rfl, hsel⟩ := hsel
-          refine Or.inr ⟨rfl, ?_, f, rfl⟩
-          unfold Lookup.selects at hsel
-          split at hsel
-          · rename_i u' _ _ _ hins _
-            rw [hins] at hu
-            simp only [List.getElem?_cons_zero, Option.some.injEq] at hu
-            subst hu
-            simp only [Bool.and_eq_true, Bool.not_eq_true'] at hsel
-            exact hsel.1
-          · cases hsel
+          exact Or.inr ⟨rfl, source_external (beq_iff_eq.mp hsel), f, ((pure_ok_iff _ _).1 h).symm⟩
         · rw [if_neg hsel] at h
           refuse h
 
@@ -682,7 +689,7 @@ theorem cls_ok {g : GOp} {t : Valued} (S : Setup c p y g t n D) {fw : List (Stri
   obtain ⟨-, hinv⟩ := nodes_inv S hfw hcs hrf
   refine ⟨S, hsz, hinv, hrf, hroot, fun m hm k ls u hnd hu => ?_⟩
   obtain ⟨pre, -, -, hnode⟩ := hstep m hm
-  obtain ⟨u', hu', hcl⟩ := input_cls hnd hnode
+  obtain ⟨u', hu', hcl⟩ := input_cls rfl hnd hnode
   obtain rfl : u = u' := Option.some.inj (hu.symm.trans hu')
   rcases hcl with ⟨e, w, he, hc⟩ | ⟨-, hp, f, hc⟩
   · exact ⟨fun _ => ⟨w, e, 0, hc⟩, fun _ => (hfw u e he).1⟩
@@ -733,7 +740,7 @@ theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (h
   have htopo' : ∀ u ∈ g.ins, produced c u = true → ∃ k' < j, ∃ g', c.ops[k']? = some g' ∧ g'.out = u :=
     fun u hu hp => take_any (htopo u hu hp)
   rcases hcase with ⟨r, o, kk, e, hro, hkind, hins, hlaw, hfac0, hlink, rfl⟩ |
-    ⟨t, cs, ht, hev, hfac, hcs, hsel, hfree, hcls, hroot⟩
+    ⟨t, cs, ht, ⟨hev, _⟩, hfac, hcs, hsel, hfree, hcls, hroot⟩
   · obtain ⟨hrj, g₀, -, -, -, -, -, hg₀, ho, -⟩ := I.ro r o kk e hro
     subst ho
     refine ⟨hkeys, fun r' o' kk' e' h' => ?_, hdone ⟨hgd, htopo', Or.inl ⟨r, kk, e, g₀, hrj, hg₀, hm3 _ hro,
@@ -1129,7 +1136,7 @@ theorem early_op {r : Nat} {o : String} (hro : F.readout = some (r, o, p.scale, 
 theorem bwd_fold {BW : List (String × Expr)} (hr : termRows F BW = p.rows) {r : Nat} {o : String}
     (hro : F.readout = some (r, o, p.scale, p.readout)) (hR : RoOk c p F r o p.scale p.readout)
     (h : (c.ops.take (r + 1)).reverse.foldlM (bwdOp (Entries.lookup p) c D F) [] = .ok BW) :
-    ∀ u, (BW.lookup u).isSome → ∀ i, rowVal p (modelAt c p μ y n) W BW u i =
+    ∀ u, (BW.lookup u).isSome → produced c u = true ∧ ∀ i, rowVal p (modelAt c p μ y n) W BW u i =
       ((c.ops.filter (·.ins.contains u)).map fun g => vjpOf c p μ y W g u readoutGauge i).sum := by
   obtain ⟨g₀, _, _, _, _, _, hg₀, hout, -⟩ := id hR
   have hrl : r < c.ops.length := (List.getElem?_eq_some_iff.1 hg₀).1
@@ -1182,8 +1189,9 @@ theorem bwd_fold {BW : List (String × Expr)} (hr : termRows F BW = p.rows) {r :
       · exact h0
       · simp [h0] at hrl
     subst hj0
-    intro u hu i
+    intro u hu
     obtain ⟨hp, k, hk, g, hg, hm⟩ := hK u hu
+    refine ⟨hp, fun i => ?_⟩
     have huo : u ≠ o := by
       rintro rfl
       exact out_not_in hnd hD hg₀ hg hk (hout ▸ hm)
@@ -1296,7 +1304,7 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (Strin
     c.ops.zipIdx.foldlM (fwdOp (Entries.lookup p) c D) {} = .ok f ∧ ∃ r o kk e, f.readout = some (r, o, kk, e) ∧
       (∀ g ∈ c.ops, g.loss = true → g.out = o ∨ g.ins = [o]) ∧
       (c.ops.take (r + 1)).reverse.foldlM (bwdOp (Entries.lookup p) c D f) [] = .ok BW := by
-  unfold passes at h
+  unfold passes passesBy at h
   rw [Time.bind_ok] at h
   obtain ⟨f', hf, h⟩ := h
   rcases hro : f'.readout with _ | ⟨r, o, kk, e⟩
@@ -1316,9 +1324,12 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (Strin
   · exact Or.inl ho
   · exact Or.inr (by simpa using hl g ⟨hg, hlg⟩ ho)
 
-/-- **The term compiler is sound**: what it accepts meets `CompileSound`. -/
-theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
-  obtain ⟨hwf, hnd, hsh, -, -, -, -, -, D, f, BW, hD, hp, hr, -, hk⟩ := compile_spec hc
+/-- The passes read back from the program are the conditioned network's init passes. -/
+theorem passes_sound {c : Cert} {p : Prog} (hwf : p.wf = true) (hnd : (c.ops.map (·.out)).Nodup)
+    (hsh : sharedParam c = false) {D : String} {f : Fwd} {BW : List (String × Expr)} (hD : widthAxis c = some D)
+    (hp : passes (Entries.lookup p) c D = .ok (f, BW)) (hr : termRows f BW = p.rows)
+    (hk : (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true) :
+    ∀ μ, WidthSound c p μ := by
   obtain ⟨hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
   rw [hro] at hk
   simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk
@@ -1342,7 +1353,7 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     exact hz
   refine ⟨fun g hg i hrow => ?_, g₀, q₀, ⟨List.mem_of_getElem? hg₀, hq, sizeAt_ok c g₀ "pin" hpin,
     sizeAt_ok c g₀ "pout" hpout⟩, hgauge, fun g hg => ?_, fun g hg => ?_, fun g hg hl => ?_,
-    ⟨t₀, u₀, ht₀, hins, fun r' => ?_, fun g hg hz hl => ?_⟩, fun u hu i => ?_⟩
+    ⟨t₀, u₀, ht₀, hins, fun r' => ?_, fun g hg hz hl => ?_⟩, fun u hu => ?_⟩
   · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hg
     rw [hany] at hrow
     obtain ⟨-, -, ⟨_, _, _, _, _, _, _, _, hnone⟩ | ⟨t, cs, ht, -, O, -, ⟨w, e, hre, hfwe⟩ | ⟨_, _, _, _, _, hnone⟩⟩⟩ :=
@@ -1407,8 +1418,70 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     unfold coord
     rw [dif_pos r'.2]
     exact congrArg _ (dif_pos r'.2)
-  · rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
-    exact bwd_fold hnd hdone hr hro hR hB u (by rw [← hanyB]; exact hu) i
+  · obtain ⟨hp, heq⟩ := bwd_fold hnd hdone hr hro hR hB u (by simpa only [← hanyB] using hu)
+    refine ⟨hp, fun i => ?_⟩
+    rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
+    exact heq i
+
+/-- The term compiler is sound at the fixed input cut and on both width passes. -/
+theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
+  obtain ⟨hwf, hn, hsh, _, _, _, hsep, _, _, _, _, _, _, _, _, _, hD, hp, hr, hk⟩ := compile_spec hc
+  have hs := Inputs.body_sublist c
+  refine ⟨hn.sublist ((Inputs.fixed_sublist c).map _), Inputs.closed c hn,
+    fun _ => Inputs.separate hsep, fun d _ => d.eval hn,
+    fun _ => Inputs.readers hn, Inputs.modelAt_eq hsep, passes_sound hwf (hn.sublist (hs.map _)) ?_ hD hp hr hk⟩
+  simp only [sharedParam, Bool.not_eq_false', decide_eq_true_eq] at hsh ⊢
+  exact hsh.sublist (hs.filterMap _)
+
+/-- Original independent tables, in the conditional program. At the normalized model the passes
+    run for every tape draw, hence in particular the representative `pack`; there the actual
+    parameter entries are the supplied table entries at the original scale, not surrogate columns.
+    `Aligned` trusts the common layouts and raw coordinates. The body equations are algebraic
+    with data fixed; `Inputs.compile_stationary` justifies that condition at points respecting the pins. -/
+theorem compile_realized {c : Cert} {p : Prog} (hc : compile c = .ok p)
+    (d : Inputs.Data) (μ : Model) (hl : d.Live c p) (ha : d.Aligned c p μ hl) :
+    let a := (inputCut c).body
+    let ν := d.condition c p μ hl
+    let m := Projection.model a p ν
+    WidthSound a p m ∧
+    (∀ g ∈ a.ops, ∀ u, source a g = some u → projected a p g = true → ∀ t, termOf g = some t →
+      ∀ k f, g.ins[k]? = some u → oneOf (axAt a g t) .fixed (inLabels t k) = some f →
+        (m.feature u).dim = d.extent g t f ∧ (produced c u = false → ∀ j, (m.feature u).value j =
+          d.input u ((inLabels t k).map fun l => if l = f then j else 0))) ∧
+    ∀ g ∈ a.ops, ∀ q u, g.param = some q → source a g = some u → projected a p g = true →
+      ∀ t, termOf g = some t → ∀ w f, axAt a g t w = some Ax.width → axAt a g t f = some Ax.fixed →
+      ∀ n : ℕ, 0 < n → ∀ (W : Idx (p.matrices ν) n → ℝ) (y : ℕ → ℝ) (i : Fin n) (j : ℕ),
+        paramAt a p m y (Projection.pack a p ν W) g t [w, f] [i, j] =
+          μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt a y q * μ.table q i j := by
+  intro a ν m
+  have h := compile_sound hc
+  refine ⟨h.passes m, ?_, ?_⟩
+  · intro g hg u hu hp t ht k f hk hf
+    obtain ⟨hd, hr⟩ := ha g hg u hu hp t ht k f hk hf
+    refine ⟨hd, fun hraw j => ?_⟩
+    have hn : (inputCut c).fixed.find? (·.out == u) = none := by
+      apply List.find?_eq_none.mpr
+      intro b hb he
+      have hp : produced c u = true := List.any_eq_true.mpr
+        ⟨b, (Inputs.fixed_sublist c).subset hb, he⟩
+      exact Bool.false_ne_true (hraw.symm.trans hp)
+    have hnone : Inputs.Data.producer c p u = none := by simp [Inputs.Data.producer, hn]
+    change (ν.feature u).value j = _
+    simp only [ν, Inputs.Data.condition]
+    split
+    · exact hr hraw j
+    · rename_i _ _ hs
+      rw [hnone] at hs
+      contradiction
+  intro g hg q u hq hu hp t ht w f hw hf n hn W y i j
+  obtain ⟨hlaw, hk, hv, hz⟩ := Projection.projected_registered hp hq
+  have hs : (c.ops.filterMap (·.param)).Nodup := by simpa [sharedParam] using (compile_spec hc).2.2.1
+  have hfind := find?_param (hs.sublist ((Inputs.body_sublist c).filterMap _)) hg hq
+  change a.ops.find? (·.param == some q) = some g at hfind
+  have hport : Projection.port a p q = some u := by
+    unfold Projection.port
+    simp [hfind, hp, hu]
+  exact Projection.entry (μ := ν) hn W y hq hlaw hu hport hw hf hk hv hz i j
 
 theorem OpDone.evaluable {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n : ℕ}
     {W : Idx (p.matrices μ) n → ℝ} {D : String} {F : Fwd} {j : ℕ} {g : GOp} {t : Valued}
@@ -1720,7 +1793,7 @@ theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthAxis c).getD "") = no
 
 /-- The checked forward and backward pass equations hold with all non-width sizes fixed on the solve ray. -/
 theorem compile_width {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p ∧ FixedSizes c := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
+  obtain ⟨_, _, _, _, _, _, _, h, _⟩ := compile_spec hc
   exact ⟨compile_sound hc, widthOnly_sound h⟩
 
 /-- Reading the same bound label in the pass environments at two widths: a rate-zero label
