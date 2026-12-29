@@ -645,18 +645,30 @@ def test_only_admitted_rays_can_refute_a_member():
     no vanishing read in-domain. At max(1/n, 1/(Ez)) width and z can still refute it."""
     from tests.joint_router import joint_router
 
-    for extra in (ONE, Mono.of(z=F(-1, 10**9))):
+    a = Assumptions(desiderata=("nondegenerate",))
+    tiny = Mono.of(z=F(-1, 10**9))
+    for extra in (ONE, Mono.of(z=-1), tiny):
         g = joint_router()
         w = g.dim("w", width=1)
         v = g.dims["vocab"]
-        a = g.input("other", v)
-        x = g.scale(g.linear(a, w, "Wx"), Mono.of(width=-1), "x")
-        y = g.scale(g.linear(a, w, "Wy"), Mono.of(experts=-1) + extra, "y")
+        other = g.input("other", v)
+        x = g.scale(g.linear(other, w, "Wx"), Mono.of(width=-1), "x")
+        y = g.scale(g.linear(other, w, "Wy"), Mono.of(experts=-1) + extra, "y")
         g.loss(g.linear(g.act(g.add(x, y, "sum"), "tanh", "sat"), v, "out"))
-        d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)))
-        read, = [r for r in d.reads if r.op == "sat"]
-        name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
-        for point in (d, evaluate(g, d.scales, d.assumptions, d.factors)):
+        if extra == tiny:
+            # Exercise the exact diagnostic directly, independent of the coefficient LP's resolution.
+            scales = dict(derive_for(joint_router(), ADAM, a).scales)
+            scales["Wx"] = scales["Wy"] = ParamScales(ONE, ONE)
+            scales["out"] = ParamScales(Mono.of(width=-1), Mono.of(width=-1))
+            points = (evaluate(g, scales, a),)
+        else:
+            d = derive_for(g, ADAM, a)
+            points = (d, evaluate(g, d.scales, d.assumptions, d.factors))
+        for point in points:
+            read, = [r for r in point.reads if r.op == "sat"]
+            name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
+            if extra == tiny:
+                assert read.scale(point).at({"width": F(1), "z": F(1)}) == F(-1, 10**9)
             with pytest.raises(DerivationError, match="outside the rule domain"):
                 point.desiderata_at({"width": F(1), "experts": F(1)})
             failed = {item.ray for item in point.decided if item.name == name and item.outcome is Decision.FAILED}
