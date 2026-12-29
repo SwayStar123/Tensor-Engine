@@ -1553,7 +1553,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   `Dag.Link.unique`); settled stage summaries persist under a new register (`Stages.stable`, `Stages.scan_eq`).
   The homogeneous-gradient check excludes a sum before enumerating its leaves (`Prog.homRow_eq_fast`).
   Prepared bounds and a table of backward-chain verdicts agree with the recursive reader (`Prog.chainTable_eq`,
-  `Prog.backwardReader_eq`). Backward lifts and training still exclude moments, literals and scalar maps.
+  `Prog.backwardReader_eq`). The rule tie uses the original, not necessarily homogeneous backward eligibility
+  (`Prog.cotTable_eq`, `Prog.cotTable_eq_indexed`, `Prog.tiedRows_eq`). Backward lifts and training still exclude moments,
+  literals and scalar maps.
 - [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
   pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
   v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)

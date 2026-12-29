@@ -226,6 +226,76 @@ def Prog.bwdOk (p : Prog) (j : Nat) : Bool :=
 termination_by j
 decreasing_by omega
 
+/-- Ordinary backward eligibility is intentionally weaker than homogeneous
+    eligibility: any accepted Gaussian preactivation suffices. -/
+def cotStep (np nv fw : Nat) : StageTest Bool :=
+  fun j prior i => decide (fw ≤ j ∧ i.scale < np ∧ i.mom = false) && i.input.cot np nv fw prior
+
+def Prog.cotTable (p : Prog) := p.scan false (cotStep p.params.length p.vecs.length p.forward)
+
+theorem Prog.cotTable_eq (p : Prog) (j : Nat) : p.cotTable[j]?.getD false = p.bwdOk j := by
+  induction j using Nat.strongRecOn with
+  | ind j ih =>
+    rw [Prog.bwdOk]
+    cases hi : p.instrs[j]? with
+    | none =>
+      have hn : p.cotTable.size ≤ j := by
+        simpa [Prog.cotTable, Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
+      simp [Array.getElem?_eq_none hn]
+    | some i =>
+      have hp : (fun k => if k < j then p.cotTable[k]?.getD false else false) =
+          fun k => if k < j then p.bwdOk k else false := by
+        funext k
+        split
+        · exact ih k (by assumption)
+        · rfl
+      unfold cotTable at hp ⊢
+      rw [p.scan_eq _ _ hi, hp]
+      rfl
+
+namespace CotScan
+
+def argument : Expr → Expr
+  | .vjp _ _ x => x
+  | _ => .seed
+
+def check (np fw : Nat) (a : Array Bool) (i : Instr) (gaussian : Bool) :=
+  let prior := fun j => a[j]?.getD false
+  decide (fw ≤ a.size ∧ i.scale < np ∧ i.mom = false) &&
+    match i.input with
+    | .vjp _ d _ => d.cotBase np prior && gaussian
+    | e => e.cotBase np prior
+
+theorem check_eq (np nv fw : Nat) (a : Array Bool) (i : Instr) :
+    a.push (check np fw a i ((argument i.input).gauss np nv fw)) =
+      scanStep false (cotStep np nv fw) a i := by
+  rcases i with ⟨_,_,_,e,_⟩
+  cases e <;> rfl
+
+/-- Cache the Gaussian verdict on the argument, not on the VJP or its cotangent.
+    The coordinate bounds are fixed across all instructions in this scan. -/
+def loop (np nv fw : Nat) (items : List Instr) (a : Array Bool) (m : Dag.Cache (Expr.gauss np nv fw)) :
+    {v // v = items.foldl (scanStep false (cotStep np nv fw)) a} :=
+  haveI : Subsingleton {v // v = items.foldl (scanStep false (cotStep np nv fw)) a} :=
+    ⟨fun x y => Subtype.ext (x.property.trans y.property.symm)⟩
+  match items with
+  | [] => ⟨a, rfl⟩
+  | i :: is =>
+    let x := argument i.input
+    Dag.memo x m (fun ans t =>
+      let next := loop np nv fw is (a.push (check np fw a i ans.val)) t
+      ⟨next.val, by simp only [next.property, ans.property, x, check_eq, List.foldl_cons]⟩)
+      fun save => save ⟨x.gauss np nv fw, rfl⟩ m
+
+end CotScan
+
+def Prog.cotIndexed (p : Prog) :=
+  (CotScan.loop p.params.length p.vecs.length p.forward p.instrs #[] {}).val
+
+@[csimp] theorem Prog.cotTable_eq_indexed : Prog.cotTable = Prog.cotIndexed := by
+  funext p
+  exact (CotScan.loop p.params.length p.vecs.length p.forward p.instrs #[] {}).property.symm
+
 /-- A backward input's VJPs are relus at one forward atom (`Expr.homog`): each derivative is 0-homogeneous. -/
 def Expr.cotHom (fw : Nat) : Expr → Bool
   | .vjp .relu _ x => x.homog fw
@@ -572,15 +642,39 @@ def Expr.chainRow (ok : Nat → Bool) : Expr → Bool
   | .vjp _ dy _ => dy.chainRow ok
   | _ => false
 
-def Prog.tieCheck (p : Prog) (c : Cert) (rows : String → Bool → Option Row) (tied : Bool) (g : GOp) :=
-  tied && readsFrom c g.out && (rows g.out true).any (·.expr.chainRow p.bwdOk)
+def Expr.chainStep (ok : Nat → Bool) (e : Expr) (x _y : Bool) : Bool := match e with
+  | .vjp .. => x
+  | _ => e.chainRow ok
+
+theorem Expr.chainStep_eq (ok : Nat → Bool) (e : Expr) :
+    e.fold false (chainStep ok) = e.chainRow ok := by
+  induction e <;> simp only [fold, chainStep, *] <;> rfl
+
+/-- The rule tie uses the original (not zero-masked) program. Resolve
+    backward references once and share the row spines across all queries. -/
+def Prog.tiedRows (p : Prog) : Prepared (String → Bool) :=
+  let chains := p.cotTable
+  let step := Expr.chainStep (chains[·]?.getD false)
+  let n := p.rows.length
+  let rows := Expr.batch false step Row.expr (fun r b => (r, b)) p.rows
+  let index := buckets (fun a => a.1.tensor) n rows
+  ⟨fun t => ((index[bucket n t]?.getD []).find? (fun a => a.1.tensor == t && a.1.backward == true)).any Prod.snd⟩
+
+theorem Prog.tiedRows_eq (p : Prog) (t : String) :
+    p.tiedRows.read t = (p.findRow t true).any (·.expr.chainRow p.bwdOk) := by
+  simp only [tiedRows, Expr.batch_eq_map, findRow, Row.matches, buckets_get, Option.getD_some,
+    List.find?_filter, List.find?_map, Function.comp_def, Expr.chainStep_eq, cotTable_eq]
+  cases p.rows.find? _ <;> rfl
+
+def tieCheck (c : Cert) (rows : String → Bool) (tied : Bool) (g : GOp) :=
+  tied && readsFrom c g.out && rows g.out
 
 /-- The row tie at op `g`'s output gradient: `Prog.tie` holds, every backward call downstream of `g.out` reads
     (`readsFrom`) and its gradient row is a chain, so its rules' form is its base constants' gauges (`bwdForm_eval`). -/
 @[macro_inline] def Prog.gradTie (p : Prog) (c : Cert) : GOp → Bool :=
   let tied := p.tie c
-  let rows := p.findRow
-  fun g => p.tieCheck c rows tied g
+  let rows := p.tiedRows
+  fun g => tieCheck c rows.read tied g
 
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
     core shows its premises) and the gradient mask (a homogeneous chain or direct seed, with `Prog.gradTie`), each with why it

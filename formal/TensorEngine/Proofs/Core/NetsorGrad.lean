@@ -170,7 +170,7 @@ theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List S
         simp only [Prog.marked, Prog.markedTable, hgau, ↓reduceIte] at hm
         obtain ⟨q, r, hq, hqm, hf, -⟩ := Prog.seedMarked_row hm
         exact ⟨q, r, hq, hqm, hf⟩
-    simp only [Prog.gradTie, Prog.tieCheck, Bool.and_eq_true] at ht
+    simp only [Prog.gradTie, tieCheck, Prog.tiedRows_eq, Bool.and_eq_true] at ht
     obtain ⟨⟨htie, hrd⟩, hch⟩ := ht
     rw [Prog.findRow_true, hfind, Option.any_some] at hch
     obtain ⟨f, hf, hfe⟩ := bwdForm_eval hc htie (readsFrom_sound hrd) hfind (chainRow_sound hch)

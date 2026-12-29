@@ -237,14 +237,38 @@ theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ
       rows := (List.range n).map fun i => ⟨toString i, true, gate i x⟩ }
   x.gauss n 0 n && p.rows.all (fun r => !p.homRow r.expr) && p.homRow (gate 0 (.g 0))
 
--- Each eligible singleton column needs the prepared parameter and vector bounds.
+-- Distinct gradient rows share a nonhomogeneous Gaussian gate argument and
+-- the preceding transposed stages. The final tie must use ordinary eligibility.
 #guard
   let n := 128
-  let rows := (List.range n).map fun i =>
-    Row.mk (toString i) true (.vjp .relu (.mul (.c 0) .seed) (.mul (.c (i+1)) (.v i)))
-  let p : Prog := {vecs := (List.range n).map toString, params := List.replicate (n+1) "s", rows}
-  let eligible := p.homRowFast
-  rows.all fun r => eligible r.expr
+  let x := (List.range (n-1)).foldl (fun x i => Expr.add x (.g (i+1))) (.g 0)
+  let fwd := (List.range n).map fun i => Instr.mk i false 0 (.mul (.c 0) (.v 0)) false
+  let bwd := (List.range n).map fun i =>
+    let d := if i = 0 then Expr.mul (.c 0) .seed else .g (n+i-1)
+    Instr.mk (n-1-i) true 0 (.vjp .relu d x) false
+  let p : Prog :=
+    { params := ["s"], vecs := ["v"], instrs := fwd ++ bwd, forward := n
+      rows := (List.range n).map fun i => ⟨toString i, true, .g (n+i)⟩ }
+  let rows := p.tiedRows
+  let c : TensorEngine.Core.Cert.Cert :=
+    { graph := [], ops := [], vars := #[], axis := "width", calls := #[], whys := []
+      assume := [], stated := [], decided := []
+      lp := {names := [], rows := [], baseRowCount := 0, pins := [], point := [], steps := []} }
+  let op : String → TensorEngine.Core.Cert.GOp := fun t =>
+    { ins := [], encs := [], out := t, stream := none, param := some t, factor := none, budget := []
+      unit := false, mapped := false, split := false, zero := false, prog := none, draw := true
+      unknown := false, psum := false, odd := [], carry := [], blocks := [], regroup := [], sums := []
+      joint := [], addends := false, joins := false, overlap := {}, loss := false, sends := []
+      csum := false, osum := false, live := true, ignored := false, cut := [], fields := [] }
+  let tied := tieCheck c rows.read true
+  let names := (List.range n).map toString
+  let columns : Prog :=
+    { params := "s" :: names, vecs := names
+      rows := (List.range n).map fun i =>
+        ⟨toString i, true, .vjp .relu (.mul (.c 0) .seed) (.mul (.c (i+1)) (.v i))⟩ }
+  let eligible := columns.gradMarkedTable.read
+  names.all (fun t => tied (op t) && eligible (op t)) &&
+    !tied (op "absent") && !p.chainTable[2*n-1]?.getD false
 
 -- The feedback can also enter the readout directly, with no later square matrix.
 #guard
