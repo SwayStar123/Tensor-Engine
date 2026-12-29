@@ -962,6 +962,14 @@ class Derivation(DesiderataReport):
                     axes.update(value.axes)
         for cert in self.certificates:
             axes.update(cert.weights)
+        # Joint solves can introduce a coordinate absent from a constant product.
+        if self.face_readings is not None:
+            for component in self.face_readings.components:
+                axes.update(component)
+            for atlas in self.face_readings.atlases:
+                axes.update(atlas.axes)
+            for pair in self.face_readings.skipped_diagonals:
+                axes.update(pair)
         for readings in (self.evaluated_factors, self.factors, self.forward, self.delta, self.own,
                          self.attained_delta, self.attained_own):
             for value in readings.values():
