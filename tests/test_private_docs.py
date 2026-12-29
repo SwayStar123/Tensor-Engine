@@ -165,7 +165,8 @@ def test_the_working_docs_hold_no_removed_vocabulary():
     ("p1 = p2 + 1", False), ("min p1 p2", False), ("f(p3)", False), ("P0.7", False), ("p99 latency", False),
     ("x ** p2", False), ("pPsi", False)])
 def test_answer_ids_are_found_in_prose_not_in_code(text, found):
-    """The export's answer-id detector (`tools/release_tree.private.py`): ids in prose fire, code and statistics do not."""
+    """The export's answer-id detector (`tools/release_tree.private.py`): ids in prose fire, code and statistics do
+    not."""
     from tools.release_tree import private
     assert any(p.search(text) for p in private().TERMS["answer id"]) == found
 
