@@ -280,8 +280,8 @@ class Build:
     stability: tuple[Desideratum, ...]
     desiderata: tuple[Desideratum, ...]
     reads: tuple[Read, ...]
-    exempt: tuple[str, ...]
-    attained_compared: tuple[str, ...]      # outputs whose non-lazy row compares their attained change terms alone
+    exempt: frozenset[str]
+    attained_compared: frozenset[str]      # outputs whose non-lazy row compares their attained change terms alone
     divided: frozenset[str]
     forward_attainment: dict
     imposed: tuple[tuple[frozenset[str], Desideratum], ...]
@@ -577,8 +577,8 @@ class Derivation(DesiderataReport):
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
-    exempt: tuple[str, ...] | None = None    # outputs with no attained non-lazy comparison: no desideratum applies
-    attained_compared: tuple[str, ...] | None = None    # `Build.attained_compared` (`lazy` reads them so)
+    exempt: frozenset[str] | None = None    # outputs with no attained non-lazy comparison: no desideratum applies
+    attained_compared: frozenset[str] | None = None    # `Build.attained_compared` (`lazy` reads them so)
     # by desideratum, the axes and joint rays where it bound: on one whose enforced solution was kept, the rule
     # variables dropping it moves (`_bound_by`); on an axis at the order's point, those it moved in an order choice's
     # probe (`_solve_rows`' ``probe``)
@@ -590,7 +590,7 @@ class Derivation(DesiderataReport):
     ray_binding: list[RayBinding] = field(default_factory=list, repr=False, compare=False)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
-    open_rays: set[str] = field(default_factory=set)  # failed witness searches where the order meets the upper bounds
+    open_rays: frozenset[str] = frozenset()  # failed witness searches where the order meets the upper bounds
     desiderata_built: tuple[Desideratum, ...] = field(default=(), repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
@@ -801,8 +801,8 @@ class Derivation(DesiderataReport):
         if self.own[name] is not None:
             pairs.append((self.own[name], budget))
         if attained:
-            own = self.attained_own.get(name)
-            pairs.append((self.attained_delta.get(name) if own is None else own, budget))
+            witness = self.attained_delta if self.own[name] is None else self.attained_own
+            pairs.append((witness.get(name), budget))
         if reported and name in self.exempt:
             pairs = pairs[:1]
         natural = self.forward[name]
@@ -2298,11 +2298,13 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             compared = at_exact if attained else {c: witnessed.get(c, []) for c in CHANNELS}
             inherited = [t for t in compared[Channel.PROP] + compared[Channel.PROP_GROWN]
                          if not ctx.read_vars(t) & unwitnessed] + start_terms
-            own = lower(typed(compared[Channel.SHARED] + compared[Channel.LOCAL] or inherited, False, weak_updates),
-                        why)
+            # Choose the channels before restricting to witnesses. A missing own term is not an inherited row.
+            own_channels = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]
+            selected = compared[Channel.SHARED] + compared[Channel.LOCAL] if own_channels else inherited
+            own = lower(typed(selected, False, weak_updates), why)
             if own is None and (not attained or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]):
                 exempt.append(out.name)
-            if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
+            if start_terms and not own_channels:
                 carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
                                                     if s.startswith("stream "))
             if carried and carried.met:
@@ -2310,8 +2312,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
             for f in init if own else ():
-                possible = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or (
-                    at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN])
+                possible = own_channels or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]
                 compare("non_lazy", why, Affine(ONE) + f - budget, own, possible)
 
         if _in_stream(op):
@@ -2435,8 +2436,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (claims.DROPOUT_NOISE): they rest the noise report on the fixed point, not a parameter's rule
     rule_rows = [expr for i, (expr, why) in enumerate(ctx.rows) if isinstance(why, Frozen) and i not in ctx.noise_rows]
     return Build(rows=ctx.rows, stability=stability, desiderata=pruning.after,
-                 reads=tuple(reads), exempt=tuple(dict.fromkeys(exempt)),
-                 attained_compared=tuple(n for n in dict.fromkeys(attained_compared) if n not in exempt),
+                 reads=tuple(reads), exempt=frozenset(exempt),
+                 attained_compared=frozenset(attained_compared).difference(exempt),
                  divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
                  terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces),
@@ -6715,7 +6716,6 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         """Failure of the witness search (infeasible or failed exact check). Only the necessary system can refute."""
         weights = {axis if isinstance(axis, str) else "t": Fraction(1)}
         if point is not None and not _violates(point, assumptions, weights):
-            opened.add(ray_label(weights if isinstance(axis, str) else axis))
             return None     # the order point itself meets every upper bound; state its open members
         if not isinstance(error, Infeasible):
             return _still_violates(error)
@@ -6754,7 +6754,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         result = failure(error, axis, pinned, point if previous == pinned else None)
         if isinstance(result, DesiderataConflict):
             conflicts[axis] = result
-        elif result:
+        elif result is None:
+            opened.add(ray_label({axis: Fraction(1)}))
+        else:
             abandoned[axis] = result
 
     def attempt(axis) -> dict[Var, Fraction]:
@@ -6952,7 +6954,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
                                      for axis, found in probe_bound.items()})
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
-    derivation.open_rays = opened     # including subsequent sampled searches, for `_check_previous_solve`
+    derivation.open_rays = frozenset(opened)
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     build = desiderata_build()
     derivation.desiderata_built, derivation.pruning = build.desiderata, build.pruning
@@ -6986,7 +6988,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
         conflicts=derivation.desiderata_conflicts, describe=failure, held=hold_inits, bound=derivation.ray_binding,
-        limits=limits)
+        limits=limits, opened=opened)
+    derivation.open_rays = frozenset(opened)
     derivation.floated_inits = tuple(floated)
     derivation.face_readings = face_readings
     if len(axes) > 1 and not _excluded_cone(limits, axes):
@@ -7258,7 +7261,7 @@ def _admitted_faces(limits: tuple[RayLimit, ...], axes: list[str]) -> list[list[
 
 def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
                desiderata=None, violated=None, unmet=None, conflicts=None, describe=None, held=False, bound=None,
-               *, limits=()):
+               *, limits=(), opened=None):
     """Return coupled envelopes, their certification notes, product rules left unchecked and the crossed fans whose
     init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
 
@@ -7268,7 +7271,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     (`Derivation.ray_binding`) of the solves the returned rules come from: a component kept at the per-axis product,
     or re-solved with its inits held, drops those its solves made, a variable kept at its product its own."""
     envelopes, sampled, unchecked = {}, {}, []
-    records = []        # (the ray's axes, its inits held, its binding record) of each enforced ray solve
+    records = []        # (ray axes, held, binding record); an open trial has no moved rules (found=None)
     discarded: list[tuple[frozenset, bool]] = []      # the components (axes, inits held) whose solves are not returned
     rejected: set[Var] = set()       # the variables kept at their products after their components were fitted
     candidates = [v for v in order if v.kind in RULE_KINDS]
@@ -7292,7 +7295,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                                f"no stable point along {ray_label(w)} ({_reason(error)})")
             return None
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
-            fallback = None
+            failure = fallback = None
+            support = frozenset(a for a, x in w.items() if x)
             ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
             try:
                 requested = stability + mandatory(w) + desiderata()
@@ -7304,22 +7308,24 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                         found = _bound_by(enforced, desiderata(), lambda kept: solution if not kept else _probe(
                             rows, variables, order, w, pins(w, hold), stability + mandatory(w) + kept))
                         if found:
-                            records.append((frozenset(a for a, x in w.items() if x), hold, (ray, w, enforced, found)))
+                            records.append((support, hold, (ray, w, enforced, found)))
                     solution, d = enforced, e
-                elif record:
-                    fallback = describe(failing, w, pins(w, hold), d)
+                else:
+                    failure = failing
             except CertificateValidationError:
                 raise
-            except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
-                if isinstance(error, Infeasible):
-                    if record and conflicts is not None:
-                        result = describe(error, w, pins(w, hold), d)
-                        if isinstance(result, DesiderataConflict):
-                            conflicts[ray] = result
-                        else:
-                            fallback = result
+            except Infeasible as error:
+                failure = error
+            except (CaseSplitLimitError, Unbounded, Unsettled, ScaleTooComplex) as error:
+                fallback = f"order solution kept: {_reason(error)}{NOT_SHOWN}"
+            if record and failure is not None:
+                result = describe(failure, w, pins(w, hold), d)
+                if isinstance(result, DesiderataConflict):
+                    conflicts[ray] = result
+                elif result is None:
+                    records.append((support, hold, (ray, w, solution, None)))
                 else:
-                    fallback = f"order solution kept: {_reason(error)}{NOT_SHOWN}"
+                    fallback = result
             if record and fallback is not None and unmet is not None:
                 unmet[ray] = fallback
         if not record:
@@ -7540,8 +7546,12 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                                       f"{v}: composed rule in ({', '.join(comp)}), certificate-checked on the samples: "
                                       f"{envelope}; {provenance}", v)
     for along, hold, (ray, w, solution, found) in records:
-        if (bound is not None and not any(along <= comp and hold == h for comp, h in discarded)
-                and not any(len(along & comp) > 1 for comp in split)):
+        if any(along <= comp and hold == h for comp, h in discarded) or any(len(along & comp) > 1 for comp in split):
+            continue
+        if found is None:
+            if opened is not None:
+                opened.add(ray_label(w))
+        elif bound is not None:
             if kept := {family: moved - rejected for family, moved in found.items() if moved - rejected}:
                 bound.append(RayBinding(ray, w, solution, kept))
     def read_point(rates):

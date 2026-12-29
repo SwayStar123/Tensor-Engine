@@ -207,6 +207,7 @@ class DesiderataReport:
 
     def unwitnessed(self) -> dict[Read, Mono]:
         """The reads whose witness falls short on a ray. This alone does not establish degeneracy."""
+        self._structure()
         return {r: s for r in self.reads if (s := r.witnessed_scale(self)) is not None
                 and (ray := _vanishing_ray(s)) is not None and unwitnessed(r, self, ray)}
 

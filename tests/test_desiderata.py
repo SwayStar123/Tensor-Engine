@@ -504,6 +504,7 @@ def test_partial_reads_through_user_gates_and_scale_respellings():
 
     for gate in (lambda x: co("mul", x, co("sigmoid", co("add", c(.125), co("mul", x, c(1.5))))),
                  lambda x: co("mul", x, co("rsqrt", co("add", c(3), co("sq", x)))),
+                 lambda x: co("mul", x, co("rsqrt", co("add", c(3), co("sq", co("tanh", x))))),
                  lambda x: co("mul", c(.25), x), lambda x: co("mul", x, c(.25)), lambda x: co("div", x, c(4))):
         small = Mono.of(width=-1)
         d = derive_for(graph(gate), ADAM, Assumptions(desiderata=("nondegenerate",)), init={"map": small})
@@ -512,7 +513,25 @@ def test_partial_reads_through_user_gates_and_scale_respellings():
         assert (read.attained_scale(d), read.scale(d)) == (small, ONE)
         assert not d.unmet() and d.regimes()[read] == "unknown"
     with pytest.raises(DerivationError, match="need a coordinatewise value, finite-change and adjoint claim"):
-        graph(lambda x: co("div", x, co("add", c(2), co("abs", x))))
+        graph(lambda x: co("div", x, co("add", c(2), co("mul", co("abs", x), co("sq", co("tanh", x))))))
+    with pytest.raises(DerivationError, match="missing unit scalar chart certificate"):
+        graph(lambda x: co("mul", x, co("exp", co("neg", co("sq", x)))))
+
+
+def test_an_inherited_change_cannot_witness_a_missing_own_update(monkeypatch):
+    """The stream propagates a unit change through W even when W's own update is upper-only."""
+    g = Graph()
+    width = g.dim("w", width=1)
+    h = g.stream(g.input("tokens", width, encoding="dense"), "stream", depth=ONE)
+    g.loss(g.linear(g.residual(h, g.linear(h, width, "W"), "res"), g.dim("out"), "out"))
+    for i in (0, 1):
+        key = ("linear", "delta", "sign_update_coherence", i, "factor+gain+mu+x0")
+        assert attains_table()[key][0] == "conditional"
+        monkeypatch.setitem(positivity.ATTAINS, key, "upper_only: no own witness")
+    d = derive_for(g, ADAM)
+    assert d.own["W"] == d.attained_delta["W"] == ONE and d.attained_own["W"] is None
+    assert "W" in d.exempt and not d.unmet()
+    assert any(s.name == "non-lazy tensor at W" and "unwitnessed" in s.line for s in d.stated)
 
 
 def test_a_gain_is_projected_with_the_read_on_a_joint_ray():
@@ -539,6 +558,7 @@ def test_a_fresh_evaluation_initializes_the_non_lazy_comparison():
     g.loss(g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("out"), "W"))
     a = solve.resolve_assumptions(g, Assumptions(desiderata=("non_lazy",)))
     point = solve.evaluate_resolved(g, {"W": ParamScales(Mono.of(width="-1/2"), Mono.of(width=-2))}, a, {})
+    assert not replace(point).unwitnessed()
     assert desiderata_module.violates(point, a, {"width": F(1)}) == ("non_lazy",)
     assert point.lazy() == {"W": Mono.of(width=-1)}
 

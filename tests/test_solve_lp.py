@@ -561,6 +561,33 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)].reason
 
 
+def test_an_open_floated_trial_is_discarded_with_its_component(monkeypatch):
+    """On the diagonal the floated init is -1 and misses the witness. Without an atlas this trial is
+    discarded; the retry at the held product -2 meets the witness."""
+    graph = Graph()
+    graph.params["weight"] = Param("weight", ())
+    sigma = Var("sigma", "weight")
+    rows = [(Affine(Mono.of(**{axis: 1}), ((sigma, F(1)),)), "init bound") for axis in ("a", "b")]
+    wanted = witnessed("non_lazy", (Affine.var(sigma),), "sigma <= 0")
+    seen, opened = set(), set()
+
+    def pins(w, hold=False):
+        return {sigma: -sum(w.values())} if hold else {}
+
+    def evaluated(solution, weights):
+        value = solution[sigma]["t"]
+        seen.add(value)
+        return SimpleNamespace(value=value, params={})
+
+    monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 0)
+    _, _, notes, _, _ = solve._couplings(
+        graph, rows, (), lambda w: (), [sigma], [sigma], ["a", "b"], {sigma: {"a": F(-1), "b": F(-1)}},
+        pins, evaluated, lambda: (wanted,), lambda d, w: ("non_lazy",) if d.value == -1 else (),
+        conflicts={}, describe=lambda *args: None, opened=opened)
+    assert seen == {-1, -2} and any(note.kind is Checked.HELD for note in notes)
+    assert not opened
+
+
 @pytest.mark.parametrize("bounds, adopted", [((Mono.of(a=3), Mono.of(b=3)), False), ((Mono.of(a=1, b=1),), True)])
 def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypatch, bounds, adopted):
     """mu <= -a, mu <= -b, desideratum mu <= -bound for some bound: the order violates it on the joint rays. Enforced
