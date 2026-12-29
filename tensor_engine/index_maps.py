@@ -1031,6 +1031,19 @@ def token_reads(graph: Graph, cut, edges: dict) -> frozenset:
     return frozenset(k for k, r in edges.items() if r.some and not without[k].some)
 
 
+def _regroup(op: Op, slot: int) -> bool:
+    """A batch-preserving bijection of physical entries (not the stronger visible-point Map.covers)."""
+    from .defn import reads, term
+    from .primitives import of
+    from .primitives.base import term_for
+    primitive = of(op)
+    definition = term_for(primitive, op)
+    if definition is None or not isinstance(definition.out, term.Move) or reads._unplaced(definition):
+        return False
+    # In particular, a slice without recorded coordinates has no executed map.
+    return primitive.keeps_entries(op) and ask(f"{reads._encode(op, definition, 'reads.regroup')} {slot}") == "1"
+
+
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True) -> tuple[dict, dict]:
     from .primitives import of
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
@@ -1076,7 +1089,16 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
                     unlocated.add(x)
         found, recorded = _pull(op, out, spans, floors, at, maps, managed)
         thresholds.extend(recorded)
+        if y in dense:
+            for i, x in enumerate(op.inputs):
+                if (id(op), i) not in cut and _regroup(op, i):
+                    dense.add(x)
+                    found[i] = seed(x)
         return found
+
+    # A loss seed reads every physical entry (seedAt_holds), including hidden slots. An ALL
+    # record alone does not say that. Only transport the seed itself, never through a mask.
+    dense = set(graph.loss_inputs) if core.available() and not track else set()
     seeds = {t: seed(t) for t in graph.loss_inputs}
     name = "eventually" if at is EVENTUALLY else f"from {at}"
     return dataflow.backward(graph, f"index reads {name} varied={varied}", seeds, pull, join, NONE, cut)

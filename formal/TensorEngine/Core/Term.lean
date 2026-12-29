@@ -790,6 +790,32 @@ def sourceLabels (t : Term) (i : Nat) (r : Reach) : List Nat :=
   | some n => n.labels.filter fun l => !squeezed t r.indices l
   | none => []
 
+/-- The selected position tuple is the entire grid. This does not make the broadcast pointwise. -/
+def unitGrid (t : Term) (ls : List Nat) (xs : Indices) : Bool :=
+  let ps := ls.filter fun l => (labelOf t l).sort == .position
+  !ps.isEmpty && !(ls.any fun l => (labelOf t l).sort == .key) &&
+    ps.all fun l => unitPosition t l && lookup xs l == [.apply l (.pick 0) .unknown]
+
+/-- A radix change of coordinates inside an example. The other coordinates are copied.
+    A successful reshape supplies equal products of the two radix blocks. -/
+def regroupFrame (t : Term) (src dst ins outs : List Nat) : Bool :=
+  let keep := fun (ls axes : List Nat) => ls.filter fun l => !axes.contains l
+  let data := fun l => (labelOf t l).sort == .position || (labelOf t l).sort == .feature
+  match src, dst with
+  | b :: xs, c :: ys =>
+    (labelOf t b).sort == .batch && b == c && xs.all data && ys.all data &&
+    decide (ins.Nodup ∧ outs.Nodup) && ins.all xs.contains && outs.all ys.contains &&
+    decide ((keep xs ins).Perm (keep ys outs)) && (ins != outs || ins.isEmpty)
+  | _, _ => false
+
+def coversRegroup (t : Term) (i : Nat) : Bool :=
+  match node t t.root with
+  | .move dst [(a, axes, .radix ins outs)] =>
+    match node t a with
+    | .input j src => i == j && axes == ins && regroupFrame t src dst ins outs
+    | _ => false
+  | _ => false
+
 def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
     let ls := sourceLabels t i r
     let (base, unsure) := relation t ls r.ctx
@@ -821,14 +847,16 @@ def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
       match lookup r.indices l with
       | [.apply _ (.roll w (.lit 0) true) (.output j)] => w != j || (labelOf t w).sort != .batch
       | _ => true
-    let rel := if batchMove then Rel.top else if spatial || (reordered && base == .identity) then Rel.regroup else
+    let broadcast := !batchMove && r.lag == 0 && direct.isNone && unitGrid t ls r.indices
+    let rel := if batchMove then Rel.top else if broadcast then .across else
+      if spatial || (reordered && base == .identity) then Rel.regroup else
       if block.isSome then Rel.block else if second.isSome && own then .identity else
       if regroup && direct.isNone then .window true else direct.getD
       (if removed && ((lead t out).isNone || kept || (lead t out).any ls.contains) then .reduce else base)
     let k := key t ls
     let keyMap := k.bind fun l => overKeys (lookup r.indices l)
     let consumed := consumed t ls ks r.indices
-    let ks := if block.isSome then "all" else if second.isSome && own then
+    let ks := if broadcast then "identity" else if block.isSome then "all" else if second.isSome && own then
         if second.any fun l => overKeys (lookup r.indices l) == some "all" then "all" else "reduce"
       else if keyOnly then "identity" else if rel == .reduce || (match rel with | .table _ => true | _ => false) then "reduce"
       else if direct.isSome then (keyMap.getD "identity") else keyMap.getD ks

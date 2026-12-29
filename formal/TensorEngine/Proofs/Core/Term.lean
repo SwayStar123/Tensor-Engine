@@ -412,6 +412,137 @@ theorem sweep_upper {b : Build} {f : Hit → List Hit} {edge : Nat → Coord →
 def Step (t : Term) (b : Build) (n : Nat) (y : Coord) (a : Nat) (z : Coord) : Prop :=
   ∃ e ∈ arcs t (node t n), e.arg = a ∧ ∀ l ∈ (node t a).labels, (e.action l).Read b l y z
 
+/-- A pullback through a selected singleton position tuple misses no position. This only
+    supplies the position part: the live-path, lag and feature checks still apply. -/
+theorem unitGrid_sound {t : Term} {ls : List Nat} {xs : Indices} (h : unitGrid t ls xs)
+    (b : Build) (lit : ∀ l, (labelOf t l).extent = .lit 1 → b.extent l = 1)
+    (o x : Coord) (hx : ∀ l ∈ ls, x l < b.extent l) :
+    ∀ l ∈ ls, (labelOf t l).sort = .position →
+      lookup xs l = [.apply l (.pick 0) .unknown] ∧ (Action.pick 0).Read b l o x := by
+  intro l hl hp
+  have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 l (List.mem_filter.mpr ⟨hl, by rw [hp]; rfl⟩)
+  simp only [unitPosition, Bool.and_eq_true, beq_iff_eq] at hh
+  have hlt := hx l hl
+  rw [lit l hh.1.2] at hlt
+  exact ⟨hh.2, by simp [Action.Read, fromEnd, show x l = 0 by omega]⟩
+
+private def Inside (b : Build) (ls : List Nat) (x : Coord) := ∀ l ∈ ls, x l < b.extent l
+
+private theorem offset_append (b : Build) (ls : List Nat) (l : Nat) (x : Coord) :
+    flatIndex b (ls ++ [l]) x = flatIndex b ls x * b.extent l + x l := by
+  simp [flatIndex, List.foldl_append]
+
+/-- Row-major offsets are a bijection. The inverse writes only the digits of the block. -/
+private theorem offsets (b : Build) (ls : List Nat) (nd : ls.Nodup) :
+    (∀ x, Inside b ls x → flatIndex b ls x < (ls.map b.extent).prod) ∧
+    (∀ (x : Coord) k, k < (ls.map b.extent).prod → ∃ y, Inside b ls y ∧ flatIndex b ls y = k ∧
+      (∀ j, j ∉ ls → y j = x j) ∧
+      ∀ z, Inside b ls z → flatIndex b ls z = k → ∀ j ∈ ls, z j = y j) := by
+  rw [← List.reverse_reverse ls] at nd ⊢
+  generalize ls.reverse = ds at nd ⊢
+  induction ds with
+  | nil =>
+    simp [Inside, flatIndex]
+    exact fun x => ⟨x, fun _ => rfl⟩
+  | cons l ds ih =>
+    rw [List.reverse_cons] at nd ⊢
+    obtain ⟨hn, -, hd⟩ := List.nodup_append.mp nd
+    obtain ⟨bound, inv⟩ := ih hn
+    have split (x : Coord) : Inside b (ds.reverse ++ [l]) x ↔ Inside b ds.reverse x ∧ x l < b.extent l := by
+      simp [Inside]
+      grind
+    simp only [List.map_append, List.map_singleton, List.prod_append, List.prod_singleton, offset_append, split]
+    constructor
+    · rintro x ⟨hx, h⟩
+      have hh := Nat.mul_le_mul_right (b.extent l) (Nat.succ_le_of_lt (bound x hx))
+      rw [Nat.succ_mul] at hh
+      omega
+    intro x k hk
+    have pos := Nat.pos_of_lt_mul_left hk
+    obtain ⟨y, hy, he, same, uniq⟩ := inv (fun j => if j = l then k % b.extent l else x j)
+      (k / b.extent l) ((Nat.div_lt_iff_lt_mul pos).mpr hk)
+    have yl : y l = k % b.extent l := by
+      rw [same l (fun h => hd l h l (by simp) rfl)]
+      simp
+    refine ⟨y, ⟨hy, yl ▸ Nat.mod_lt _ pos⟩, ?_, ?_, ?_⟩
+    · rw [he, yl, Nat.mul_comm, Nat.add_comm, Nat.mod_add_div]
+    · intro j hj
+      rw [same j (fun h => hj (List.mem_append_left _ h))]
+      simp [show j ≠ l from fun h => hj (by simp [h])]
+    · rintro z ⟨hz, hl⟩ eq j hj
+      rw [← eq, Nat.mul_comm, Nat.mul_add_div pos, Nat.div_eq_of_lt hl, Nat.add_zero] at uniq
+      rcases List.mem_append.mp hj with h | h
+      · exact uniq z hz rfl j h
+      · obtain rfl := List.mem_singleton.mp h
+        rw [yl, ← eq, Nat.mul_add_mod_of_lt hl]
+
+/-- Every input entry is read at the same batch coordinate, at exactly one output
+    coordinate of the new radix. Equal block volumes are the runtime reshape check. -/
+theorem coversRegroup_sound {t : Term} {i : Nat} (h : coversRegroup t i) :
+    ∃ a batch src dst ins outs,
+      node t t.root = .move (batch :: dst) [(a, ins, .radix ins outs)] ∧
+      node t a = .input i (batch :: src) ∧ (labelOf t batch).sort = .batch ∧
+      ∀ b : Build, (ins.map b.extent).prod = (outs.map b.extent).prod →
+        ∀ x : Coord, (∀ l ∈ batch :: src, x l < b.extent l) →
+          ∃ y : Coord, (∀ l ∈ batch :: dst, y l < b.extent l) ∧ y batch = x batch ∧
+            Step t b t.root y a x ∧
+            ∀ z : Coord, (∀ l ∈ outs, z l < b.extent l) → flatIndex b outs z = flatIndex b ins x →
+              ∀ l ∈ outs, z l = y l := by
+  unfold coversRegroup at h
+  split at h <;> try contradiction
+  rename_i out a axes ins outs root
+  split at h <;> try contradiction
+  rename_i j input ha
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨rfl, rfl⟩, hf⟩ := h
+  unfold regroupFrame at hf
+  split at hf <;> try contradiction
+  rename_i batch src c dst
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hb,rfl⟩,hs⟩,ht⟩,⟨hi,ho⟩⟩,si⟩,so⟩,keep⟩,diff⟩ := hf
+  have batchSort : (labelOf t batch).sort = .batch := by
+    cases e : (labelOf t batch).sort <;> rw [e] at hb <;> first | rfl | contradiction
+  refine ⟨a,batch,src,dst,axes,outs,root,ha,batchSort,?_⟩
+  intro b size x hx
+  have outside : batch ∉ outs := by
+    intro hm
+    have ht' := List.all_eq_true.mp ht batch (List.contains_iff_mem.mp (List.all_eq_true.mp so batch hm))
+    rw [batchSort] at ht'
+    contradiction
+  have bound := (offsets b axes hi).1 x fun l hl =>
+    hx l (List.mem_cons_of_mem _ (List.contains_iff_mem.mp (List.all_eq_true.mp si l hl)))
+  rw [size] at bound
+  obtain ⟨y,hy,eq,rest,uniq⟩ := (offsets b outs ho).2 x _ bound
+  have fixed (l) (hl : l ∈ src) (hn : l ∉ axes) : y l = x l := by
+    have mem : l ∈ src.filter (fun j => !axes.contains j) := by simp [hl, hn]
+    exact rest l (by simpa using (List.mem_filter.mp (keep.mem_iff.mp mem)).2)
+  refine ⟨y, ?_, rest batch outside, ?_, uniq⟩
+  · intro l hl
+    rcases List.mem_cons.mp hl with rfl | hm
+    · rw [rest _ outside]
+      exact hx _ (by simp)
+    by_cases hn : l ∈ outs
+    · exact hy l hn
+    have mem : l ∈ dst.filter (fun j => !outs.contains j) := by simp [hm, hn]
+    have mem := keep.mem_iff.mpr mem
+    rw [rest l hn]
+    exact hx _ (List.mem_cons_of_mem _ (List.mem_filter.mp mem).1)
+  · unfold Step
+    rw [root, ha]
+    simp only [arcs, List.map_cons, List.map_nil, List.mem_singleton, exists_eq_left]
+    refine ⟨trivial, ?_⟩
+    intro l hl
+    by_cases hin : l ∈ axes
+    · have ne : axes ≠ outs := by
+        rcases Bool.or_eq_true_iff.mp diff with hn | he
+        · exact bne_iff_ne.mp hn
+        · simp_all
+      simpa [hin, ne, Action.Read] using eq.symm
+    simp [hin, Action.Read]
+    rcases List.mem_cons.mp hl with rfl | hm
+    · exact (rest _ outside).symm
+    exact (fixed l hm hin).symm
+
 theorem onLabels_get (ls : List Nat) (f : Nat → Mode) (l : Nat) :
     (onLabels ls f).get l = if l ∈ ls then f l else .top := by
   induction ls with

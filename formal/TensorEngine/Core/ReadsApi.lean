@@ -21,6 +21,7 @@
    `whole` gives value classes, siblings give lag and separation. Returns need, unlocated flag, lag (`_` if unsure).
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
+   `reads.regroup` takes the same term and an input slot, returning its batch-preserving radix coverage bit.
    `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in `showReading`'s order:
    relation, block, kept, features, whole dims, passes, detached, lag, unsure, moves, covers; then keys, consumed,
@@ -442,8 +443,9 @@ def op : Parser String := do
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
   | "reads.pairs" => return showBit (aligned (← repeatP origin (← nat)))
-  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" => do
+  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" | tag@"reads.regroup" => do
       let (t, xs, y) ← termDims
+      if tag == "reads.regroup" then return showBit (coversRegroup t (← nat))
       if tag == "reads.member" then
         let i ← nat
         let k ← nat
