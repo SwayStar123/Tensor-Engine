@@ -30,7 +30,7 @@ theorem callFields_depth {c : Cert} {g : GOp} {call : Call} {factor aa v : Strin
     Protocol.lookupField (callFields c g call factor aa) "depth" = some v := by
   simp only [Protocol.lookupField, Option.map_eq_some_iff] at h
   obtain ⟨p, hp, rfl⟩ := h
-  simp [callFields, Protocol.lookupField, List.find?_append, hp]
+  cases hs : c.readShare g <;> simp [callFields, hs, Protocol.lookupField, List.find?_append, hp]
 
 theorem callFields_depth_decided {c : Cert} {g : GOp} {call : Call} {factor aa : String}
     (hd : DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry = true) :

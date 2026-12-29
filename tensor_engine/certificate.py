@@ -35,10 +35,11 @@ from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .exponents import Mono, Var, is_envelope
-from .graph import Op
+from .graph import Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
+from .param_geometry import is_lookup_input, sequence_uses
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
 from .provenance import local_sources
 from .roles import blocks, stream_maps
@@ -203,9 +204,19 @@ def _fan_fields(op: Op, reads: dict[str, str] | None) -> dict[str, str]:
     if op.param is None or not primitives.of(op).applies_matrix(op):
         return {}
     return {"fanRows": core.fan_side(op.param.out_dims), "fanCols": core.fan_side(op.param.in_dims),
-            "groups": str(len(op.param.group_dims)), "ball": str(int(op.param.ball is not None)),
-            "pview": str(int(op.attrs.get("parameter_map") is not None)),
             "weightRead": "_" if reads is None else str(int(op.param.name in reads))}
+
+
+def _storage_fields(op: Op) -> dict[str, str]:
+    """Raw storage and the literal order of a permutation. A general map's axis
+    lineage is not its executed coordinate map and cannot supply this field."""
+    if op.param is None:
+        return {}
+    view = op.attrs.get("parameter_map")
+    order = view.apply.order if view is not None and type(view.apply) is StorageOrder else ()
+    return {"ball": str(int(op.param.ball is not None)), "groups": str(len(op.param.group_dims)),
+            "pview": str(int(view is not None)), "rawOrder": ",".join(map(str, order)) or "-",
+            "reused": str(int(op.param.tied)), "execTranspose": str(int(bool(op.attrs.get("execution_transpose"))))}
 
 
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
@@ -243,16 +254,27 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
                 "law": _law(op, zero_params), **_fan_fields(op, weight_reads),
+                **_storage_fields(op),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
                 "ord": str(rank[id(op)]),
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",
                 "noise": primitives.of(op).noise_channel(op) or "-"}
         # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
-        fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc)}
+        fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc), **lookup_counts(op, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
     return lines
+
+
+def lookup_counts(op, enc) -> dict:
+    """A lookup's counts the core decides its `read_share` from (`Cert.lookupShare`): the ids it reaches (its computed
+    ids' count, else the table's contracted side, never the input's prefix copies) and an example's uses."""
+    if op.param is None or not is_lookup_input(op.inputs[0]):
+        return {}
+    t, p = op.inputs[0], op.param
+    ids = t.ids.count if t.ids is not None else p.fan_out if op.attrs.get("transpose") else p.fan_in
+    return {"lookup_ids": mono(ids, enc), "lookup_uses": mono(sequence_uses(op), enc)}
 
 
 def overlap_lines(graph, zero: frozenset[str]) -> list[str]:
@@ -277,12 +299,13 @@ def digest(lines: list[str]) -> str:
 class Emitted:
     """One solve's certificate text, its variables (by index), the digest of its bound lines, the engine's value of
     each exponent the solve solved or pinned (by index) and of each step coefficient it states (by kind and
-    parameter)."""
+    parameter); ``appended``: the trailing rows `relaxed` listed (the solve's own come first)."""
     text: str
     variables: list
     bound_digest: str
     solution: dict
     steps: dict = field(default_factory=dict)
+    appended: int = 0
 
 
 def rebound(e: Emitted, lines: list[str]) -> Emitted:
@@ -617,11 +640,13 @@ def entries(text: str) -> dict[int, Fraction]:
 
 
 def redual(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Emitted]:
-    """Re-solve over accepted rows, repeating downstream as earlier duals justify new pins."""
+    """List the rows the core justifies in place of rejected ones, then re-solve over accepted rows, repeating
+    downstream as earlier duals justify new pins."""
     if not core.available():
         return emitted
     previous = {}
-    out = emitted.copy()
+    listed = relaxed(emitted)
+    out = listed.copy()
     while True:
         reports = check(out, accept)
         changed = False
@@ -632,20 +657,98 @@ def redual(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Emit
                 changed |= new != out[k]
                 out[k] = new
         if not changed or not any("\npin " in e.text for e in out[1:]):
-            return out
+            if all(a.text.count("\nproof ") == b.text.count("\nproof ") for a, b in zip(listed, out)):
+                return out
+            final = check(out, accept) if changed else reports
+            return [_proofs_kept(a, b, r) for a, b, r in zip(listed, out, final)]
+
+
+_DUAL_FAULT = re.compile(r"^uncertified: (lex step \d+: )?(row \d+: |the LP certificate does not check)")
+
+
+def _proofs_kept(listed: Emitted, out: Emitted, report: Report) -> Emitted:
+    """``out`` with each proof `_redual` replaced by duals restored where the duals do not check (`Verdict.blame`: a
+    rejected row they weigh, or the LP); a target refused for another reason keeps them."""
+    def proofs(e: Emitted) -> dict[int, str]:
+        return {int(line.split()[1]): line for line in e.text.split("\n") if line.startswith("proof ")}
+
+    lost = {k: line for k, line in proofs(listed).items() if k not in proofs(out)}
+    steps = [line for line in listed.text.split("\n") if line.startswith("step ")]
+    def target(k: int):
+        return listed.variables[int(steps[k].split()[1])]
+
+    restore = {k for k in lost if _DUAL_FAULT.match(report.verdicts.get(target(k), ""))}
+    if not restore:
+        return out
+    lines, step = [], -1
+    for line in out.text.split("\n"):
+        if line.startswith("step "):
+            step += 1
+            line = steps[step] if step in restore else line
+        lines.append(line)
+    last = max(i for i, line in enumerate(lines) if line.startswith("step ") or line.startswith("proof "))
+    lines[last + 1:last + 1] = [lost[k] for k in sorted(restore)]
+    return replace(out, text="\n".join(lines))
+
+
+def relaxed(emitted: list[Emitted]) -> list[Emitted]:
+    """Each solve with the rows the core proposes (`Cert.relaxedRows`) listed after its own, the split alternatives its
+    proofs weigh renumbered past them."""
+    separator = "\nsolve\n"
+    replies = core.ask("cert-relaxed\n" + separator.join(e.text for e in emitted)).split(separator)
+    if len(replies) != len(emitted):
+        raise core.CoreError(f"cert-relaxed: {len(replies)} replies for {len(emitted)} solves")
+    return [_listed(e, [line.split(" ", 2) for line in reply.split("\n") if line]) for e, reply in zip(emitted, replies)]
+
+
+def _listed(emitted: Emitted, proposed: list[list[str]]) -> Emitted:
+    if not proposed:
+        return emitted
+    lines = emitted.text.split("\n")
+    count = sum(line.startswith("row ") for line in lines)
+    last = {kind: max(i for i, line in enumerate(lines) if line.startswith(kind)) for kind in ("row ", "why ")}
+
+    def shifted(tokens: list[str]) -> list[str]:
+        """A proof's tokens with each alternative row (index past the listed rows) moved past the proposed ones."""
+        out = tokens[:]
+        for i, t in enumerate(tokens[:-1]):
+            if t in ("L", "E"):
+                dual = {r + len(proposed) if r >= count else r: q for r, q in entries(tokens[i + 1]).items()}
+                out[i + 1] = sc.form_text(dual)
+        return out
+
+    out = []
+    for i, line in enumerate(lines):
+        head, _, rest = line.partition(" ")
+        if head == "proof":
+            k, _, tokens = rest.partition(" ")
+            line = " ".join(["proof", k, *shifted(tokens.split(" "))])
+        elif head == "ub":
+            form, _, tokens = rest.partition(" ")
+            line = " ".join(["ub", form, *shifted(tokens.split(" "))])
+        out.append(line)
+        if i == last["row "]:
+            out += [f"row {b} {form}" for b, form, _ in proposed]
+        if i == last["why "]:
+            out += [f"why {w}" for _, _, w in proposed]
+    return replace(emitted, text="\n".join(out), appended=emitted.appended + len(proposed))
 
 
 def _redual(emitted: Emitted, report: Report) -> Emitted:
-    """An untrusted choice of duals fixing justified pins and earlier targets bounded using accepted rows."""
+    """An untrusted choice of duals fixing justified pins and earlier targets bounded using accepted rows, the solve's
+    own before any `relaxed` appended; a proof of a target the core did not certify gives way to duals where they
+    bound it (`_proofs_kept` restores it where they do not certify it)."""
     lines = emitted.text.split("\n")
     rows = [(entries(form), Fraction(b)) for _, b, form in (line.split() for line in lines if line.startswith("row "))]
     point = [Fraction(q) for q in next(line for line in lines if line.startswith("point ")).split()[1:]]
-    keep = [r for r in range(len(rows)) if r not in report.rejected]
-    kept = [rows[r] for r in keep]
-    poly = Polyhedron(kept, len(emitted.variables))
+    own = len(rows) - emitted.appended
+    keeps = [[r for r in range(n) if r not in report.rejected] for n in (own, len(rows))]
+    polys = [Polyhedron([rows[r] for r in keep], len(emitted.variables)) for keep in keeps]
     accepted = {i: q for i, q in emitted.solution.items() if emitted.variables[i] in report.justified}
     proved = {int(line.split()[1]) for line in lines if line.startswith("proof ")}
+    certified = {v for v, verdict in report.verdicts.items() if verdict == "certified"}
     out = []
+    dropped = set()
     step = -1
     for line in lines:
         if not line.startswith("step "):
@@ -654,18 +757,29 @@ def _redual(emitted: Emitted, report: Report) -> Emitted:
         step += 1
         _, target, form = line.split()
         t = int(target)
-        if step in proved:
+        if step in proved and emitted.variables[t] in certified:
             out.append(line)
             continue
-        try:
-            z = bounding_dual(poly, accepted, {t: Fraction(1)})
-        except Inexact:
-            z = None
-        if z is not None and dual_value(kept, z, {t: Fraction(1)}, point) <= point[t]:
+        bound = next(((keep, z) for keep, poly in zip(keeps, polys)
+                      if (z := _bounding(poly, accepted, t, [rows[r] for r in keep], point)) is not None), None)
+        if bound is not None:
+            keep, z = bound
             accepted[t] = point[t]
             form = sc.form_text({keep[r]: q for r, q in z.items()})
+            if step in proved:
+                dropped.add(step)
         out.append(f"step {t} {form}")
+    out = [line for line in out if not (line.startswith("proof ") and int(line.split()[1]) in dropped)]
     return replace(emitted, text="\n".join(out))
+
+
+def _bounding(poly: Polyhedron, fixed: dict, t: int, rows: list, point: list) -> dict | None:
+    """Duals bounding target ``t`` by its value at ``point`` over ``rows`` with ``fixed`` held, if any."""
+    try:
+        z = bounding_dual(poly, fixed, {t: Fraction(1)})
+    except Inexact:
+        return None
+    return z if z is not None and dual_value(rows, z, {t: Fraction(1)}, point) <= point[t] else None
 
 
 def _decode(text: str) -> str:

@@ -6,16 +6,22 @@
    `x*`, its output gradient a stand-in axis, so each term is that gradient times a gain; the tensors' gradients are the
    least values meeting those rows and the loss seeds (`MaxPlus.solve`, `Proofs/Core/MaxPlus.lean`), a stream's ops
    sharing one. A parameter's gradient is its uses' largest. Step: lr, eps and weight decay are read off their claims
-   on the parameter's step reading (`Rules/Step.lean`).
+   on the parameter's step reading (`Rules/Step.lean`); an eps the engine sizes at another reading than the stored
+   gradient (`size_eps`) at the smaller of its gradients at both gradient scales, the second replayed with `gs`
+   flipped (the other lines, the trained evaluation's, trusted to hold there).
 
-   A coefficient is certified where its rows give the stated value, every reading is attained with its premises
-   stated, every LP variable it reads is settled, its step claims are credited exact and its backward rows' from above
-   (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's gate, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows are the generated rules' (the
-   engine's refinements of them are not rebuilt: where one moves a value the coefficient is uncertified), the `sx`
-   readings' damping and flags are the transforms' (`readingOf` checks the entry against `xf`), the seeds the
-   objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules. Lean core only. -/
+   A coefficient is certified where its rows give the stated value, every reading is attained with its premises stated,
+   every LP variable it reads is settled (an exact minimum is cleared first: `Cert.offMinima`; a lookup-led sum's `F`
+   is re-checked against its replayed scale instead: `ledFault`), its step claims are
+   credited exact and its backward rows' from above (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's
+   gate and that the lines do not depend on the minima's coordinates, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
+   are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient
+   is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
+   `xf`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
+   Lean core only. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.MaxPlus
+import TensorEngine.Core.Netsor
 import TensorEngine.Core.Pins
 
 namespace TensorEngine.Core.Cert
@@ -37,7 +43,7 @@ def Cert.varAt (c : Cert) (kind owner : String) : Option Exp :=
 
 /-- Tensor `t`'s forward scale at `x*`: an op output's attained scale (`scales`), a graph input's 1. -/
 def scaleAt (c : Cert) (ss : Scales) (t : String) : Checked Exp :=
-  if !produced c t then pure Exp.one else match ss.lookup t with
+  if !produced c t then pure Exp.one else match scaleIn c ss t with
     | some (.ok q) => pure (c.along q)
     | some (.error e) => throw (e.prefixed s!"the forward scale of {t}: ")
     | none => throw (unbuilt s!"no forward scale of {t}")
@@ -189,23 +195,33 @@ structure Derived where
   premises : List Source := []
   vars : List Nat := []
   ops : List String := []
+  -- the engine may size it at a reading not rebuilt (a step of its run): a stated value off it is open, not refuted
+  runRead : Bool := false
+
+/-- The smaller of two re-derived gradients, resting on both. -/
+def Derived.least (a b : Derived) : Derived :=
+  { value := min a.value b.value, rows := (a.rows ++ b.rows).eraseDups, claims := (a.claims ++ b.claims).eraseDups,
+    premises := (a.premises ++ b.premises).eraseDups, vars := (a.vars ++ b.vars).eraseDups,
+    ops := (a.ops ++ b.ops).eraseDups }
 
 /-- The variables the rows of ops `outs` read at `x*`: the parameter and multiplier variables of the ops and of every
     op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the
-    forward scales (read at `scales`), and every exact minimum. -/
+    forward scales (read at `scales`) and the exact minima (cleared: `Cert.offMinima`), plus the lookups' scales a
+    lookup-led average among these ops reads at `x*` (`Cert.ledVars`). -/
 def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs : List String) : List Nat :=
-  let needed := c.ops.foldr (init := outs) fun g needed => if needed.contains g.out then g.ins ++ needed else needed
+  let needed := c.needed outs
   let owners := needed ++ (c.ops.filter (needed.contains ·.out)).filterMap (·.param)
   let forms := c.ops.zipIdx.flatMap fun (g, j) => if !needed.contains g.out then [] else
     (((forwardTerms c rs j g true).toOption.getD []).flatMap fun p => p.1.form ++ p.2.form) ++
       match ex.lookup g.out with
       | some (.ok (some (fs, _))) => (fs.filterMap (termRow c.axis · [])).flatMap (·.form)
       | _ => []
-  (List.range c.vars.size).filter fun i => (c.vars[i]?).any fun (kind, owner) =>
-    kind == "M" || (free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i))
+  let led := c.ops.zipIdx.flatMap fun (g, j) => if needed.contains g.out then c.ledVars j else []
+  (List.range c.vars.size).filter fun i => (c.vars[i]?).any fun (kind, owner) => !c.minimum i &&
+    ((free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i)) || led.contains i)
 
 /-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. -/
-def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
+def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
   if let some t := repeatedRead c then
     throw (unbuilt s!"{t} is read once per block: its gradient's depth sum is not rebuilt")
   if let some g := c.ops.find? fun g => g.loss && !g.ignored && g.seed.isNone then
@@ -227,6 +243,12 @@ def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) 
   let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
   pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (read.flatMap (·.premises) ++ scaled).eraseDups,
          vars := readVars c rs ex above, ops := above }
+
+/-- `gradRows`, where every lookup-led average its ops read from both sides passes `ledFault`. -/
+def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
+  let d ← gradRows c rs ss w p
+  if let some why := ledFault c rs ss d.ops then throw why
+  pure d
 
 /-- The (claim, premise) pairs step claims `claims` rest on at parameter `p`'s uses, each stated for the use or for
     `p`'s step (`stepStated`: its rendered rule's, which no exponent row reads) and not decided there by the engine. -/
@@ -278,15 +300,50 @@ def lrOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := d
   let some i := varOf c "mu" p | throw (unbuilt s!"no update variable of {p}")
   stepRule c p [r.entry] (Rules.Step.lr r (c.along (c.lp.at i))) grad { value := 0, vars := [i] }
 
-/-- Parameter `p`'s eps exponent (`Step.eps`) at its gradient. -/
-def epsOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
+/-- `c` with its gradients read at its other gradient scale (`gs`): init for training, training for init. -/
+def Cert.otherScale (c : Cert) : Cert :=
+  let gs := if Protocol.str c.assume "gs" "training" == "training" then "init" else "training"
+  { c with assume := c.assume.filter (·.1 != "gs") ++ [("gs", gs)] }
+
+/-- The first loss input whose law is not proved to have a nonzero gradient at every readout (`Netsor.provedLoss`): its
+    seed, which the rows read as attained, may vanish at init. -/
+def unprovedSeed (c : Cert) : Option String :=
+  (c.ops.find? fun g => g.loss && !g.ignored && !Netsor.provedLoss (Protocol.str g.fields "lossLaw" "-")
+    ((Protocol.str g.fields "lossDim" "0").toNat?.getD 0)).map (·.out)
+
+/-- `c`'s backward pass at its other gradient scale (`Cert.otherScale`): its replays, forward scales and sweep there. -/
+structure Rescaled where
+  cert : Cert
+  rs : List Replay
+  ss : Scales
+  w : Swept
+
+def Cert.rescaled (c : Cert) : Rescaled :=
+  let o := c.otherScale
+  let rs := replays o
+  let ss := scales o rs (exacts o)
+  ⟨o, rs, ss, sweep o ss⟩
+
+/-- Parameter `p`'s gradient in `o`, `c` at its other gradient scale (`Cert.rescaled`). At init, every loss input's
+    law must be proved to keep its seed. -/
+def otherGrad (c : Cert) (o : Rescaled) (p : String) : Checked Derived := do
+  if Protocol.str o.cert.assume "gs" == "init" then
+    if let some t := unprovedSeed c then
+      throw (unbuilt s!"the loss input {t}'s law is not proved to keep its seed at init")
+  (gradOf o.cert o.rs o.ss o.w p).mapError (·.prefixed "at the other gradient scale: ")
+
+/-- Parameter `p`'s eps exponent (`Step.eps`) at its gradient; where the engine sizes it at another reading than the
+    stored gradient (`epsSized`: its run's smallest, `size_eps`), at the smaller of it and its gradient at the other
+    scale (`other`), the two readings rebuilt here. -/
+def epsOf (c : Cert) (grad : Checked Derived) (other : Unit → Checked Derived) (p : String) : Checked Derived := do
   let r ← readingOf c p
   let some (claim, _) := r.eps | throw ⟨"step reading", s!"{p}'s step reading is undamped, the certificate states an eps"⟩
-  if r.epsSized then throw (unbuilt s!"{p}'s eps is sized at another gradient than the stored one, not rebuilt")
-  stepRule c p [claim] (fun g => do
+  let sized := if r.epsSized then (do pure ((← grad).least (← other ()))) else grad
+  let d ← stepRule c p [claim] (fun g => do
     match ← Rules.Step.eps r g with
     | some e => pure e
-    | none => throw "undamped") grad { value := 0 }
+    | none => throw "undamped") sized { value := 0 }
+  pure { d with runRead := r.epsSized }
 
 /-- Parameter `p`'s weight-decay exponent (`Step.weightDecay`) at its lr. -/
 def wdOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
@@ -294,12 +351,13 @@ def wdOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := d
   stepRule c p [Claims.WEIGHT_DECAY_EQUILIBRIUM.name] (fun _ => Rules.Step.weightDecay (c.along lr.value)) grad lr
 
 /-- Coefficient `kind` of parameter `p`, re-derived. -/
-def derive (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (kind p : String) : Checked Derived :=
+def derive (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (o : Thunk Rescaled) (kind p : String) :
+    Checked Derived :=
   let grad := gradOf c rs ss w p
   match kind with
   | "grad" => grad
   | "lr" => lrOf c grad p
-  | "eps" => epsOf c grad p
+  | "eps" => epsOf c grad (fun _ => otherGrad c o.get p) p
   | "wd" => wdOf c grad p
   | _ => throw (unbuilt s!"no rule for coefficient {kind}")
 
@@ -322,7 +380,10 @@ def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (s
   | .error e => some e
   | .ok d =>
     if some d.value != stated then
-      some ⟨"step value", s!"its rows give {d.value}, the certificate states {stated.getD 0}"⟩
+      -- more readings only lower a minimum: a size below the rebuilt readings' may read one not rebuilt, one above not
+      some (if d.runRead && stated.getD 0 < d.value then
+        unbuilt s!"its rebuilt readings give {d.value}, the engine's size {stated.getD 0} reads one below them"
+      else ⟨"step value", s!"its rows give {d.value}, the certificate states {stated.getD 0}"⟩)
     else match d.vars.find? (!settled.contains ·) with
       | some i => some ((refusal i).prefixed s!"reads variable {i}: ")
       | none => d.uncredited c
@@ -335,10 +396,10 @@ def rejectedLines (kind p : String) (why : Rejection) : List String :=
 
 /-- A coefficient's report lines: certified at its value with its claims, premises (`solve`: the solve's shared ones)
     and the variables it reads, or rejected (`rejectedLines`). -/
-def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales) (w : Swept)
+def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales) (w : Swept) (o : Thunk Rescaled)
     (coef : String × String × Option Rat) : List String :=
   let (kind, p, stated) := coef
-  let d := derive s.cert rs ss w kind p
+  let d := derive s.cert rs ss w o kind p
   match coefVerdict s.cert s.settled s.refusal stated d, d with
   | none, .ok d =>
     let premises := ((solve ++ d.premises).map (·.premise)).eraseDups
@@ -346,11 +407,20 @@ def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales
       encode (d.vars.map toString)}"]
   | some why, _ | none, .error why => rejectedLines kind p why
 
-/-- The report's lines for the certificate's `coef` lines, in order. -/
-def stepLines (s : Solved) (rs : List Replay) (solve : List Source) : List String :=
+/-- `c` with `x*` cleared at every exact minimum: the point the step coefficients are re-derived at, so they do not
+    depend on the minima's coordinates (`stepLines_minima`). That clearing leaves the lines at `x*` unchanged is not
+    proved (`fieldsOf` refuses a call field naming a minimum). -/
+def Cert.offMinima (c : Cert) : Cert :=
+  { c with lp := { c.lp with point := (List.range c.vars.size).map fun i => if c.minimum i then 0 else c.lp.at i } }
+
+/-- The report's lines for the certificate's `coef` lines, in order, re-derived (with their replays) on
+    `Cert.offMinima`. -/
+def stepLines (s : Solved) (solve : List Source) : List String :=
   if s.cert.coefs.isEmpty then [] else
+    let s := { s with cert := s.cert.offMinima }
+    let rs := replays s.cert
     let ss := scales s.cert rs (exacts s.cert)
     let w := sweep s.cert ss
-    s.cert.coefs.flatMap (coefLines s rs solve ss w)
+    s.cert.coefs.flatMap (coefLines s rs solve ss w (Thunk.mk fun _ => s.cert.rescaled))
 
 end TensorEngine.Core.Cert

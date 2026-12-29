@@ -239,6 +239,15 @@ def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) ->
     return tuple(reversed(axes))
 
 
+@dataclass(frozen=True)
+class StorageOrder:
+    """An executable pure permutation. Output axis i reads stored axis order[i]."""
+    order: tuple[int, ...]
+
+    def __call__(self, value):
+        return value.permute(self.order)
+
+
 @dataclass(eq=False)
 class Param(Editable):
     name: str

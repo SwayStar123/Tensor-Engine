@@ -184,6 +184,14 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   range R has smallest weight <= e^-R; a tied group's 1/|G| is attained as its score -> infinity (tied keys: SpreadAttention)
 - [x] head shares (`head_share_sup`): per-head shares <= beta of q, k, v and their changes give `HeadSup beta`
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
+- [ ] Instantiate the conditional score and viewed-value laws on executed graphs. `blocksWitness_sound`
+  checks the ordinary dot-product term and retained post-transform moments; `pair_rms` proves both sides
+  given those moments. `rotated_projection` supplies isotropy for uniform gain, not the uniform lower bound.
+  `ValueRows.view_sound` and `column_sound` prove the index and one-hot actions; `lead_sound` proves
+  the graph path. Still needed: concentration of the lookup and mixed entries in `value_lower`.
+- [ ] Connect the additive carry and fixed-id checks to the network Gram law (trusted).
+  `Overlap.carried_sound` proves the path; `gradOf_stream_bound` checks the depth bound under local upper laws.
+  `stream_gram_lower` and `id_gram_lower` are conditional inequalities. First missing: joint row flips for projected writes.
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
 - [x] lerp, offset, concat, expand (HDiT ops)
@@ -790,7 +798,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   weight VJP of the mean loss over U uses, row t is k Σ_{uses holding t} g_u / U, so ms(row) ≤ (c_t/U)² k² max ms(g_u);
   counts sum to U, a read row's share is in [1/U, 1], injective ids give ≤ 1/U. `rulelang.vocabulary.read_share` reads it;
   `param_activation_lookup_sound` derives the lookup case of `param_activation_linear_sound`'s `hid` from it, leaving
-  only the id law assumed (any law at a fixed V, UNIFORM_GROWTH where V grows)
+  only the id law assumed (any law at a fixed V, UNIFORM_GROWTH where V grows). The certificate checker decides the
+  share on one axis from the bound counts (`Core/Lookup.readShare`: contracted ids, uses, positions): `readShare_sound`
+  shows it is the largest read row's share up to constants, both sides; distinct position ids need no more uses than
+  ids or positions, and shared ids whose share falls rest on UNIFORM_GROWTH, reported on every row reading it
 - [x] Round 5, the TRAINED pre-norm residual stack without GIA, depth growing (`claims/trained_deep.py`; graph
   `Rules/PreNormStack.lean`: dense x → W_e → stream → [RMS norm → W_a → relu → W_b] over L = N^depth blocks, multiplier
   depth^−α → RMS norm → W_out, Adam, α = 1 derived and α = ½ imposed; `prenorm_stack_adam` / `prenorm_stack_half_adam` in the

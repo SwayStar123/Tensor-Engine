@@ -499,11 +499,22 @@ theorem unmet_none (c : Cert) (h : unmet c = none) : ∃ rows, required c (repla
   · simp at h
   · rename_i rows hr
     refine ⟨rows, hr, fun r hr' => ?_⟩
+    simp only [Option.orElse_eq_or, Option.or_eq_none_iff] at h
+    replace h := h.2
     obtain ⟨⟨w, r'⟩, hm, rfl⟩ := List.mem_map.mp hr'
-    have hnone := Option.map_eq_none_iff.mp h
-    have hle := List.find?_eq_none.mp hnone _ hm
+    have hle := List.find?_eq_none.mp (Option.map_eq_none_iff.mp h) _ hm
     rw [evalR_cast]
     exact_mod_cast (by simpa using hle)
+
+/-- `unmet` none: every lookup-led average read from both sides has a lookup reaching its normed sum's replayed
+    forward scale (`ledFault_sound`), not only its `F` at `x*`; definitional. -/
+theorem unmet_led (c : Cert) (h : unmet c = none) :
+    ledFault c (replays c) (scales c (replays c) (exacts c)) (c.ops.map (·.out)) = none := by
+  unfold unmet at h
+  split at h
+  · simp at h
+  · simp only [Option.orElse_eq_or, Option.or_eq_none_iff] at h
+    exact h.1
 
 theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = []) :
     ∃ rows, required c (replays c) = .ok rows ∧ Nondegenerate c (replays c) (rows.map (·.2)) ∧
@@ -708,6 +719,32 @@ theorem masked_holds (c : Cert) {s y : ℕ → ℝ} (hs : CappedScales c s) (hy 
     cases hr'
     exact justified_holds hs hy hok hstrict
 
+/-- A fold that keeps or appends each element keeps only elements of its start and its list. -/
+theorem mem_foldl_kept {α : Type} (f : List α → α → List α) (hf : ∀ k p, ∀ x ∈ f k p, x ∈ k ∨ x = p) :
+    ∀ (l k : List α) (x : α), x ∈ l.foldl f k → x ∈ k ∨ x ∈ l
+  | [], _, _, h => .inl h
+  | p :: ps, k, x, h => by
+    rcases mem_foldl_kept f hf ps (f k p) x h with h | h
+    · rcases hf k p x h with h | rfl
+      · exact .inl h
+      · exact .inr (List.mem_cons_self ..)
+    · exact .inr (List.mem_cons_of_mem _ h)
+
+/-- Strict check only. Every row `relaxedRows` proposes holds at every point meeting the recipe at capped divisor
+    scales: it checks as a listed row with its justification (`rowError` none), so listing it adds no constraint the
+    recipe does not imply. The decider's own soundness; the certificate listing it is re-checked regardless. -/
+theorem relaxedRows_holds {c : Cert} {s y : ℕ → ℝ} (hs : CappedScales c s) (hy : Holds c (replays c) s y)
+    (hstrict : c.whatIf = []) {p : Row × Why} (hp : p ∈ relaxedRows c) : evalR p.1.form y ≤ p.1.bound := by
+  unfold relaxedRows at hp
+  rcases mem_foldl_kept _ (fun k q x hx => by split at hx <;> simp_all) _ [] p hp with h | h
+  · simp at h
+  obtain ⟨⟨⟨_, w⟩, e⟩, -, hm⟩ := List.mem_flatMap.mp h
+  rcases e with _ | e <;> cases w <;> simp only [List.mem_map, List.mem_filter, List.not_mem_nil] at hm
+  all_goals
+    obtain ⟨r, ⟨-, hf⟩, rfl⟩ := hm
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hf
+    exact justified_holds hs hy hf.1.1 hstrict
+
 /-- Strict check only. No competitor at any capped divisor scales improves the target while preserving
     its closure's earlier targets and pins. The solved point meets the recipe at its own scales. `exactPoint` defaults
     unavailable scales to 0; `entry_scales` shows every divisor read by a checked entry is available. -/
@@ -774,7 +811,7 @@ theorem certified_ub (c : Cert) (j : ℕ) {why : Nat → Option Rejection}
     above and below), whatever its replay attains: the exact scale of its values' operand. -/
 theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) (hp : g.passes = none)
     (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
-    exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
+    exactOf c known j g = (g.overlap.valueInput g.ins).elim (pure Option.none) (exactInput known) := by
   simp [exactOf, hp, ha, hs, hz]
 
 private theorem addsParam_spec {e : Expr} {i : Nat} (h : addsParam e = some i) :
