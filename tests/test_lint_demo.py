@@ -10,7 +10,8 @@ import pytest
 import torch
 
 from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
-from tensor_engine import ADAM, derive_for, lint, solve
+from tensor_engine import ADAM, derive_for, lint, parameterize, solve
+from tensor_engine.assumptions import ACT_GRADIENT_INDEPENDENCE
 from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
@@ -31,6 +32,7 @@ SD3_QK = tuple(SD3_ATTN + f"{p}.{s}" for p in ("add_k_proj", "to_k", "to_q") for
 # the one block is the last: its attention keeps the image tokens only, which the text queries never reach
 SD3_READOUT = ("never reaches the loss (all of it): spatial_transform 'hidden_states_8'@0 reads only axis 1 [0-15] of "
                "19 of input 0")
+SD3_TABLES = ("sd3_cropped_table", "sd3_sincos_table")
 SD3 = [
     *(("dead", (SD3_ATTN + f"add_q_proj.{s}",), SD3_READOUT) for s in ("bias", "weight")),
     # the text stream is read through parameter-free norms only
@@ -199,8 +201,7 @@ EXPECTED = {
     "hf_glm4_moe": GLM_FINDINGS,
     "hf_glm4_moe_experts": SIGMOID_EXPERTS,
     "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,
-    "sd3_cropped_table": SD3,
-    "sd3_sincos_table": SD3,
+    **dict.fromkeys(SD3_TABLES, SD3),
 }
 FOCUS = {"hf_llama_target": {"finite_width"}, "timm_convnext_target": {"finite_width"}, "hf_gpt2": {"redundant"}}
 PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
@@ -228,6 +229,20 @@ def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
         one_sided.reason)
 
 
+def _assert_sd3_projection(d):
+    """Fixed output count and order-one gates preserve the readout scale. For centred Gaussian input and independent
+    gradient, gelu_tanh passes at least 1/8 of the incoming second moment (act_backward_lower, #650)."""
+    scale = d.params["model.proj_out.weight"].sigma
+    assert scale is not None
+    assert d.params["model.transformer_blocks.0.ff.net.2.bias"].grad == scale
+    rules = parameterize(d, ADAM)
+    for suffix in ("bias", "weight"):
+        name = f"model.transformer_blocks.0.ff.net.0.proj.{suffix}"
+        assert name in d.stepped and name not in d.unattained_grads[0]
+        assert d.params[name].grad == rules[name].eps == scale
+        assert ACT_GRADIENT_INDEPENDENCE in rules[name].assumes
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("name", EXPECTED)
 def test_lint_demo(name):
@@ -241,6 +256,11 @@ def test_lint_demo(name):
     if name == "hf_llama":
         model, derivation = _llama_case()
         found = lint(model, derivation=derivation)
+    elif name in SD3_TABLES:
+        model = traced(name)
+        derivation = derive_for(model.graph, ADAM)
+        _assert_sd3_projection(derivation)
+        found = lint(model, derivation=derivation, **CASES[name].lint)
     else:
         found = lint(traced(name), **CASES[name].lint)
     found = [f for f in found if name not in FOCUS or f.kind in FOCUS[name]]
