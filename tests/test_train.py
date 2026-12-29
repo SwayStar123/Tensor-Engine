@@ -5,7 +5,7 @@ breaking a check regen has no mark for; master's failures are excepted, twice-fa
 re-squashes onto a moved master, and refuses a blame run that does not finish, generated files regen cannot fix
 (before the full run), tables failing their readers, a stale base, a conflict with a moved master and a tree mismatch;
 a killed run resumes without rerunning finished units. `tools/verdict.py` posts a review only on the
-branch's current head and carries it over a clean master merge alone. GitHub's commit statuses are a fake `gh` over a
+branch's current head and carries it over merges of master and passed heads. GitHub's commit statuses are a fake `gh` over a
 JSON file."""
 import importlib.util
 import json
@@ -524,7 +524,8 @@ def test_a_branch_changing_proofs_also_needs_the_statement_review(toy, statement
     assert ("skipped proof (no te/statement-review success at" in report(home)) != statement
 
 
-@pytest.mark.parametrize("then", ["conflicted master", "reviewed branch", "fix", "unreviewed branch", "only master"])
+@pytest.mark.parametrize("then", ["conflicted master", "reviewed branch", "stacked", "fix",
+                                  "fix under merge", "unreviewed branch", "only master"])
 def test_a_review_carries_over_merges_only(toy, monkeypatch, then):
     """Over a reviewed head, a merge of master (conflict resolved by hand) or of a reviewed branch keeps the verdict;
     an ordinary commit or a merge of an unreviewed branch does not, nor does a merge with no parent outside master."""
@@ -536,8 +537,15 @@ def test_a_review_carries_over_merges_only(toy, monkeypatch, then):
     if then == "conflicted master":
         assert subprocess.run(["git", "merge", "-q", "master"], cwd=clone, capture_output=True).returncode == 1
         commit(clone, {"shared.txt": "resolved"})
-    elif then == "fix":
+    elif then == "stacked":
+        git(clone, "merge", "-q", "--no-edit", "-X", "ours", "master")
+        on_master(clone, {"z.txt": "z"})
+        git(clone, "checkout", "-q", "one")
+        git(clone, "merge", "-q", "--no-edit", "master")
+    elif then in ("fix", "fix under merge"):
         commit(clone, {"a.txt": "after the review"})
+        if then == "fix under merge":
+            git(clone, "merge", "-q", "--no-edit", "-X", "ours", "master")
     elif then == "only master":
         git(clone, "checkout", "-q", "--detach", "master~1")
         git(clone, "merge", "-q", "--no-ff", "--no-edit", "master")
@@ -548,7 +556,7 @@ def test_a_review_carries_over_merges_only(toy, monkeypatch, then):
     monkeypatch.setenv("TRAIN_HOME", str(home))
     monkeypatch.setenv("TE_GITHUB_REPO", "toy/repo")
     monkeypatch.setenv("PATH", str(home / "bin"), prepend=os.pathsep)
-    carried = then in ("conflicted master", "reviewed branch")
+    carried = then in ("conflicted master", "reviewed branch", "stacked")
     assert verdict.missing(clone, "master", git(clone, "rev-parse", "HEAD")) == ([] if carried else ["te/review"])
 
 

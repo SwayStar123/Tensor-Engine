@@ -122,15 +122,15 @@ or stated, never filled in empirically. Results resting on an approximation say 
   be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and bloat, including
   overlong docs. Must-fix items are fixed and the fixes re-reviewed once; a new finding then blocks only if it is a soundness bug, everything else goes to `docs/todo.md`. Never a third round. Review items whose only concern is breakage
   or compatibility are discarded. Merges and their conflict resolutions are verified by the merge train's full run, not
-  re-reviewed; commits that change behaviour are reviewed. New Lean theorems also get the adversarial statement review (`docs/cloud_tasks.md`,
-  "Statement quality bar").
+  re-reviewed; commits that change behaviour are reviewed. New Lean theorems also get the adversarial statement review
+  (`docs/cloud_tasks.md`, "Statement quality bar").
   Verified-core code gets one statement review and one code review, never a review-and-fix loop: a hole found
   later becomes a failing test or a corrected statement.
   The lead that finishes a branch may spawn its reviewer as a native subagent from `docs/cloud_leads/review_prompt.md`
   (inputs: branch, base and head sha; it reads the diff, never the author's notes). The reviewer posts its verdict as a
   commit status on the branch's current head (`python tools/verdict.py post <sha> success|failure --task <id> --branch
   <branch>`: `te/review`, and `te/statement-review` when `formal/TensorEngine/{Proofs,Core}` change); a train squashes
-  a branch only with a success at its head. The verdict holds for that head and merges on it only; the author cannot post,
+  a branch only with a success at its head. The verdict holds for that head and merges of master or passed heads on it; the author cannot post,
   override or dismiss it, and disputed findings go to the orchestrator, which re-reviews one in five landed verdicts
   with another model.
 - **Claude** leads, verifies (suites, goldens, probes, all in the cloud), adjudicates review findings, and runs the

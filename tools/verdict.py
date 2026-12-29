@@ -4,9 +4,9 @@
 
 The reviewer posts it (`te/review`; `te/statement-review` too when the branch changes `formal/TensorEngine/Proofs` or
 `Core`); `post` refuses when origin/BRANCH is no longer SHA. `tools/train.py` squashes a branch only with a success in
-each required context at its head (`missing`). A verdict carries forward over merges, conflict resolutions included
-(the train verifies the combined tree), never over an ordinary commit. ``TE_GITHUB_REPO`` (owner/name) overrides the
-repository read from origin's URL."""
+each required context at its head (`missing`). A verdict carries forward over merges of master and passed heads,
+conflict resolutions included (the train verifies the combined tree), never over an ordinary commit.
+``TE_GITHUB_REPO`` (owner/name) overrides the repository read from origin's URL."""
 from __future__ import annotations
 
 import argparse
