@@ -1,4 +1,4 @@
-/- Compactness data of P484 §0.1 and §6: the closed centres of the population scalars and the positive minimum of the
+/- Compactness data: the closed centres of the population scalars and the positive minimum of the
 support integral of a gate family. -/
 import TensorEngine.Proofs.DyckTracking.Regression
 
@@ -40,7 +40,7 @@ lemma centres_compact {k : ℕ} (hb : ∃ B, ∀ i : Region U K R, ‖thetaStar 
 def mapCentres (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (ℓ : Fin L) : Set (Row ℓ.val) :=
   closure ((fun n => prior ℓ (thetaStar U n (U.skeleton.time ℓ))) '' DyckRegion U K R)
 
-/-- P484 §0.1: gates and moments have θ-jets on a neighbourhood of the closure of the population scalars at which they
+/-- Gates and moments have θ-jets on a neighbourhood of the closure of the population scalars at which they
 are read over the Dyck region: the gate of step `k` at those of steps `k` to `K`, the moment at its inputs. -/
 structure LocalJets (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop where
   /-- The gate of step `k` is evaluated at the scalars of steps `k` to `K`: the later steps reread it in their tests. -/
@@ -55,14 +55,31 @@ lemma LocalJets.of_univ (hg : ∀ k < K, PolyJet Set.univ (gate U k))
 
 omit [Fintype C] [Nonempty C] in
 /-- The jets are local at every population scalar of the region. -/
-lemma LocalJets.jetted (h : LocalJets U K R) : Jetted U K (fun i : Region U K R => i.val) where
-  gates k hk := by
-    obtain ⟨S, hS, hJ⟩ := h.gates k hk
-    exact ⟨S, hJ, fun i j hkj hjK => subset_interior_iff_mem_nhdsSet.2 hS
-      (mem_iUnion₂.2 ⟨j, Finset.mem_Icc.2 ⟨hkj, hjK⟩, subset_centres i.2⟩)⟩
-  moments ℓ ψ hs := by
-    obtain ⟨S, hS, hJ⟩ := h.moments ℓ ψ hs
-    exact ⟨S, hJ, fun i => subset_interior_iff_mem_nhdsSet.2 hS (subset_closure ⟨i.val, i.2, rfl⟩)⟩
+lemma LocalJets.jetted (h : LocalJets U K R) : Jetted U K (fun i : Region U K R => i.val) := by
+  choose S hS hJ using h.gates
+  choose T hT hTJ using h.moments
+  have key : ∀ i : Region U K R, ∀ᶠ r in 𝓝[>] (0 : ℝ), (0 < r ∧ r ≤ 1) ∧
+      (∀ (k : Fin K) (j : Fin (K + 1)), k.val ≤ j.val → closedBall (thetaStar U i.val j) r ⊆ S k k.2) ∧
+      ∀ ℓ ψ hs, closedBall (prior ℓ (thetaStar U i.val (U.skeleton.time ℓ))) r ⊆ T ℓ ψ hs := fun i => by
+    have ball {m : ℕ} {c : Row m} {V : Set (Row m)} (hV : V ∈ 𝓝 c) : ∀ᶠ r in 𝓝[>] (0 : ℝ), closedBall c r ⊆ V :=
+      (eventually_closedBall_subset hV).filter_mono nhdsWithin_le_nhds
+    refine (eventually_mem_nhdsWithin.and ((eventually_le_nhds one_pos).filter_mono nhdsWithin_le_nhds)).and
+      ((eventually_all.2 fun k : Fin K => eventually_all.2 fun j : Fin (K + 1) =>
+        eventually_imp_distrib_left.2 fun hkj =>
+        ball (nhds_le_nhdsSet (mem_iUnion₂.2 ⟨j.val, Finset.mem_Icc.2 ⟨hkj, Nat.le_of_lt_succ j.2⟩,
+          subset_centres i.2⟩) (hS k k.2))).and (eventually_all.2 fun ℓ => ?_))
+    by_cases hm : ∃ ψ, U.skeleton.scalar ℓ = .moment ψ
+    · obtain ⟨ψ, hs⟩ := hm
+      have hc : prior ℓ (thetaStar U i.val (U.skeleton.time ℓ)) ∈ mapCentres U K R ℓ :=
+        subset_closure ⟨i.val, i.2, rfl⟩
+      refine (ball (nhds_le_nhdsSet hc (hT ℓ ψ hs))).mono fun r hr ψ' h' => ?_
+      obtain rfl : ψ = ψ' := Scalar.moment.inj (hs.symm.trans h')
+      exact hr
+    · exact .of_forall fun _ ψ h' => absurd ⟨ψ, h'⟩ hm
+  choose r hr using fun i => (key i).exists
+  exact ⟨r, fun i => (hr i).1,
+    fun k hk => ⟨S k hk, hJ k hk, fun i j hkj hjK => (hr i).2.1 ⟨k, hk⟩ ⟨j, Nat.lt_succ_of_le hjK⟩ hkj⟩,
+    fun ℓ ψ hs => ⟨T ℓ ψ hs, hTJ ℓ ψ hs, fun i => (hr i).2.2 ℓ ψ hs⟩⟩
 
 omit [Fintype C] [Nonempty C] in
 lemma LocalJets.frozenPoly (h : LocalJets U K R) : FrozenPoly U K (DyckRegion U K R) := fun n hn =>

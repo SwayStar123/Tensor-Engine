@@ -48,15 +48,9 @@ structure Reusable (K : ℕ) : Prop where
     gate U k u θ = gate U k v θ
   map_bdd : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → LocBdd Φ
 
-/-- Gates and moments have θ-jets on sets whose interior contains the population scalars of the profiles `N i`; the
-gate of step `k` is read at the scalars of every step `k` to `K`. -/
-structure Jetted {ι : Type} (K : ℕ) (N : ι → PosProfile C) : Prop where
-  gates : ∀ k < K, ∃ S, PolyJet S (gate U k) ∧ ∀ i j, k ≤ j → j ≤ K → thetaStar U (N i) j ∈ interior S
-  moments : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ S : Set (Row ℓ.val), PolyJet S (fun u θ => ψ (u, θ)) ∧
-    ∀ i, prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ)) ∈ interior S
-
-/-- The jets of `Jetted` hold on the balls of radius `r i` around those scalars, and the radii are positive and at most
-one. -/
+/-- Gates and moments have θ-jets on sets containing the balls of radius `r i` around the population scalars of the
+profiles `N i`, with positive radii at most one; the gate of step `k` is read at the scalars of every step `k` to
+`K`. -/
 structure JetBoxes {ι : Type} (K : ℕ) (N : ι → PosProfile C) (r : ι → ℝ) : Prop where
   pos : ∀ i, 0 < r i ∧ r i ≤ 1
   gates : ∀ k < K, ∃ S, PolyJet S (gate U k) ∧
@@ -64,13 +58,70 @@ structure JetBoxes {ι : Type} (K : ℕ) (N : ι → PosProfile C) (r : ι → �
   moments : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ S : Set (Row ℓ.val), PolyJet S (fun u θ => ψ (u, θ)) ∧
     ∀ i, Metric.closedBall (prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))) (r i) ⊆ S
 
+/-- `JetBoxes` at some radii. -/
+def Jetted {ι : Type} (K : ℕ) (N : ι → PosProfile C) : Prop := ∃ r : ι → ℝ, JetBoxes U K N r
+
 /-- Reusable, with every matrix orientation used at most once on the executed prefix. -/
 structure Admissible (K : ℕ) : Prop extends Reusable U K where
   simple : simplePrefix U K
 
-/-- Scalar maps with polynomial growth and polynomially bounded difference quotients: the hypothesis of the polynomial
-size rates, in place of continuity at the centres. -/
+/-- Scalar maps with polynomial growth and polynomially bounded difference quotients. -/
 def PolyMaps : Prop := ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip Φ
+
+/-- Each scalar map sends families of inputs controlled by the population scale to controlled outputs. -/
+def MapsCtl {ι : Type} (ρ : ι → ℝ) : Prop :=
+  ∀ ℓ Φ (hd_scalar_map_slot : U.skeleton.scalar ℓ = .map Φ) (x : ι → Row ℓ.val)
+    (hd_controlled_input : Ctl ρ fun i => ‖x i‖), Ctl ρ fun i => |Φ (x i)|
+
+/-- For quantitative tracking only: bound the slopes from the population inputs, inside the jet boxes. -/
+def MapsLipAt {ι : Type} (N : ι → PosProfile C) (r : ι → ℝ) : Prop :=
+  ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → ∃ (A : ℝ) (e : ℕ), 0 ≤ A ∧ ∀ i (y : Row ℓ.val),
+    let x := prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))
+    ‖y - x‖ ≤ r i → |Φ y - Φ x| ≤ A * (1 + ‖y‖ + ‖x‖) ^ e * ‖y - x‖
+
+section Maps
+
+variable {U} {ι : Type} {ρ : ι → ℝ}
+
+omit [Fintype C] [DecidableEq C] [Nonempty C] in
+lemma PolyMaps.mapsCtl (hp : PolyMaps U) (h1 : ∀ i, 1 ≤ ρ i) : MapsCtl U ρ := by
+  intro ℓ Φ hs x hx
+  obtain ⟨A, e, -, hb, -⟩ := hp ℓ Φ hs
+  refine ((Ctl.const ρ A).mul h1 (((Ctl.const ρ 1).add h1 hx).pow h1 e)).mono fun i => ?_
+  rw [abs_abs]
+  exact (hb _).trans (le_abs_self _)
+
+omit [Fintype C] [Nonempty C] in
+lemma PolyMaps.mapsLipAt (hp : PolyMaps U) {N : ι → PosProfile C} {r : ι → ℝ} : MapsLipAt U N r := by
+  intro ℓ Φ hs
+  obtain ⟨A, e, hA, -, hl⟩ := hp ℓ Φ hs
+  exact ⟨A, e, hA, fun _ y _ => hl y _⟩
+
+omit [Fintype C] [Nonempty C] in
+/-- Local boundedness alone suffices on bounded scales. -/
+lemma Reusable.mapsCtl (h : Reusable U K) (h1 : ∀ i, 1 ≤ ρ i) (hs : ∃ s, ∀ i, ρ i ≤ s) : MapsCtl U ρ := by
+  intro ℓ Φ hΦ x hx
+  obtain ⟨B, -, hB⟩ := hx.bdd hs.choose_spec h1
+  obtain ⟨D, hD⟩ := (h.map_bdd ℓ Φ hΦ).bddOn (isCompact_closedBall (0 : Row ℓ.val) B)
+  refine (Ctl.const ρ D).mono fun i => ?_
+  rw [abs_abs]
+  exact (hD _ (by simpa using (le_abs_self _).trans (hB i))).trans (le_abs_self _)
+
+omit [Fintype C] [DecidableEq C] [Nonempty C] in
+/-- Extend inputs by zero outside a subfamily. -/
+lemma MapsCtl.restrict (h : MapsCtl U ρ) (h1 : ∀ i, 1 ≤ ρ i) (P : ι → Prop) :
+    MapsCtl U (fun i : Subtype P => ρ i.val) := by
+  intro ℓ Φ hs x hx
+  let y (i : ι) := if hi : P i then x ⟨i, hi⟩ else 0
+  obtain ⟨A, e, hA, ha⟩ := h ℓ Φ hs y (by
+    obtain ⟨B, c, hB, hb⟩ := hx
+    refine ⟨B, c, hB, fun i => ?_⟩
+    by_cases hi : P i
+    · simpa [y, hi] using hb ⟨i, hi⟩
+    · simpa [y, hi] using mul_nonneg hB (pow_nonneg (zero_le_one.trans (h1 i)) c))
+  exact ⟨A, e, hA, fun i => by simpa [y, i.property] using ha i.val⟩
+
+end Maps
 
 /-- Scalars are never overwritten, so the norm of the population scalars grows with the prefix. -/
 lemma norm_thetaStar_le (n : PosProfile C) {t k : ℕ} (htk : t ≤ k) : ‖thetaStar U n t‖ ≤ ‖thetaStar U n k‖ := by
@@ -154,28 +205,6 @@ lemma PolyJet.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skeleto
             reg := fun _ => trivial
             growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }
 
-/-- Gates and moments with polynomial jets on the whole scalar space are jetted at every family of profiles. -/
-lemma Jetted.of_univ {ι : Type} {N : ι → PosProfile C} (hg : ∀ k < K, PolyJet Set.univ (gate U k))
-    (hm : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet Set.univ fun u θ => ψ (u, θ)) : Jetted U K N where
-  gates k hk := ⟨Set.univ, hg k hk, fun _ _ _ _ => by simp⟩
-  moments ℓ ψ hs := ⟨Set.univ, hm ℓ ψ hs, fun _ => by simp⟩
-
-omit [Fintype C] [DecidableEq C] [Nonempty C] in
-/-- A ball inside a set puts its centre in the interior. -/
-lemma mem_interior_of_closedBall {m : ℕ} {S : Set (Row m)} {c : Row m} {ρ : ℝ} (hρ : 0 < ρ)
-    (h : Metric.closedBall c ρ ⊆ S) : c ∈ interior S :=
-  mem_interior.2 ⟨Metric.ball c ρ, Metric.ball_subset_closedBall.trans h, Metric.isOpen_ball,
-    Metric.mem_ball_self hρ⟩
-
-omit [Fintype C] [Nonempty C] in
-lemma JetBoxes.jetted {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : JetBoxes U K N r) : Jetted U K N where
-  gates k hk := by
-    obtain ⟨S, hS, hB⟩ := h.gates k hk
-    exact ⟨S, hS, fun i j hkj hjK => mem_interior_of_closedBall (h.pos i).1 (hB i j hkj hjK)⟩
-  moments ℓ ψ hs := by
-    obtain ⟨S, hS, hB⟩ := h.moments ℓ ψ hs
-    exact ⟨S, hS, fun i => mem_interior_of_closedBall (h.pos i).1 (hB i)⟩
-
 omit [Fintype C] [Nonempty C] in
 lemma Reusable.gate_meas (h : Reusable U K) (hk : k < K) (θ : Row L) : Measurable fun u => gate U k u θ :=
   (h.borel.1.1 k hk).comp (measurable_id.prodMk measurable_const)
@@ -235,9 +264,11 @@ them. -/
 lemma Jetted.gate_bound (hk : k < K) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (i : ι) (j : ℕ), k ≤ j → j ≤ K → ∀ u : Row k,
       |gate U k u (thetaStar U (N i) j)| ≤ A * (2 + ‖thetaStar U (N i) j‖) ^ e * (1 + ‖u‖) ^ d := by
-  obtain ⟨S, hS, hB⟩ := hj.gates k hk
+  obtain ⟨r, h⟩ := hj
+  obtain ⟨S, hS, hB⟩ := h.gates k hk
   obtain ⟨A, d, e, hA, hb⟩ := hS.bound
-  exact ⟨A, d, e, hA, fun i j hkj hjK u => hb _ (hB i j hkj hjK) u⟩
+  exact ⟨A, d, e, hA, fun i j hkj hjK u => hb _ (mem_interior_iff_mem_nhds.2
+    (Filter.mem_of_superset (Metric.closedBall_mem_nhds _ (h.pos i).1) (hB i j hkj hjK))) u⟩
 
 omit [Fintype C] [Nonempty C] in
 /-- The envelope of a moment function at the prior of the population scalars of its step is polynomial in them. -/
@@ -246,9 +277,11 @@ lemma Jetted.moment_bound {ℓ : Fin L} {ψ : Row (U.skeleton.time ℓ) × Row �
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (i : ι) (u : Row (U.skeleton.time ℓ)),
       |ψ (u, prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ)))| ≤
         A * (2 + ‖prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖) ^ e * (1 + ‖u‖) ^ d := by
-  obtain ⟨S, hS, hB⟩ := hj.moments ℓ ψ hs
+  obtain ⟨r, h⟩ := hj
+  obtain ⟨S, hS, hB⟩ := h.moments ℓ ψ hs
   obtain ⟨A, d, e, hA, hb⟩ := hS.bound
-  exact ⟨A, d, e, hA, fun i u => hb _ (hB i) u⟩
+  exact ⟨A, d, e, hA, fun i u => hb _ (mem_interior_iff_mem_nhds.2
+    (Filter.mem_of_superset (Metric.closedBall_mem_nhds _ (h.pos i).1) (hB i))) u⟩
 
 omit [Fintype C] [Nonempty C] in
 /-- With `touched` weights, a gate has a coordinate oscillation at the population scalars of every profile. -/

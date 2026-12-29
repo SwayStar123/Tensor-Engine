@@ -169,7 +169,7 @@ theorem Prog.ev_inv_expr (W : Idx (p.matrices μ) n → ℝ) {k : ℕ} {sd : Boo
   | mul _ _ iha ihb => rw [Prog.ev_mul, Prog.ev_mul, iha hb.1 i, ihb hb.2 i]
 
 theorem Prog.useOf_mat {m : ℕ} {tr : Bool} {i : Instr} (h : p.useOf m tr = some i) : i.mat = m := by
-  exact (by simpa using List.find?_some h : i.mat = m ∧ i.tr = tr).1
+  exact (by simpa using List.find?_some h : (i.mom = false ∧ i.mat = m) ∧ i.tr = tr).1.2
 
 /-- The G-var's matrix product at a scaled draw, with the base constant undoing the factor. -/
 theorem linear_ite_gauge {M n : ℕ} (P : Prop) [Decidable P] (t : ℕ → ℝ) (W : Idx M n → ℝ) (w : Fin M)

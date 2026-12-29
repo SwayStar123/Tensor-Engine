@@ -28,7 +28,7 @@ GROWTH times N, 5.9 to 6.6 at N = 1e6.
 
 A second test reads whole rows (`compare`'s ``robust``, `particle_t`). Its level needs Student's law for the seed means
 and a bounded O(1 / N^2) remainder, which two particle counts cannot identify: its calls stay unresolved
-(`PARTICLE_UNCALIBRATED`; findings_log 2026-11-11).
+(`PARTICLE_UNCALIBRATED`; at 64 particles per unit a boundary row's level measured 14 of 120 calls against 0.05).
 """
 from __future__ import annotations
 

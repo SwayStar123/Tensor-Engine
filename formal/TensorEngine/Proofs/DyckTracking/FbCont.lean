@@ -1,5 +1,6 @@
-/- P484 Theorem 3 at bounded size with scalar maps continuous at the centres: the tolerances are chosen backwards from
-the target error, so the continuity moduli need no rate. -/
+/- Tracking at bounded `size / r` (`fb_rate_cont`) on a family of profiles whose scalar maps have a common
+modulus tending to zero, as maps continuous at the centres do (`exists_modulus`): the tolerances are chosen backwards
+from the target error, so the modulus needs no rate. -/
 import TensorEngine.Proofs.DyckTracking.FbCore
 import TensorEngine.Proofs.DyckTracking.MapCont
 
@@ -14,7 +15,7 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L}
 
-/-- P484 Theorem 3 on a family of profiles with an inactivity radius bounded below and `size / r` bounded, whose
+/-- On a family of profiles with an inactivity radius bounded below and `size / r` bounded, whose
 scalar maps have a common modulus `ω` tending to zero, valid on `[0, 1]` around each profile's population inputs: for
 every tolerance `ε` and order `s`, a minimum width and a constant `K'` such that every observable with the polynomial
 θ-jet envelope `(A, q, e)` and the final scalars are within `ε` of their limits except on probability `K' / ν^s`. -/
@@ -31,8 +32,10 @@ theorem fb_rate_cont {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h :
           U.skeleton.realLimit (moving U (N i)) a (F i)| ∨
         ε ≤ ‖U.skeleton.parameters .input (N i) K W - thetaStar U (N i) K‖} ≤
         ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s) := by
-  obtain ⟨Cm, cm, Mf, cf, c₀, C₀, Zp, Ep, hρ1, -, hc₀, hC₀, hZp, hEp, hZpC, hbad⟩ :=
-    fb_bad h (Or.inr ⟨s₀, hs₀⟩) hI hb htime hbr hSj a A q e
+  have hρ1 i := one_le_size.trans (hb.size_le i)
+  have H := dyck_population h ⟨_, hb⟩ (h.toReusable.mapsCtl hρ1 ⟨s₀, hs₀⟩) hbr le_rfl hb.size_le
+  obtain ⟨Cm, cm, Mf, cf, c₀, C₀, Zp, Ep, hc₀, hC₀, hZp, hEp, hZpC, hbad⟩ :=
+    fb_bad h H hI hb htime hSj a A q e
   obtain ⟨Ks, hK⟩ := hbad s
   have hr := hI.pos
   set S₀ : ℝ := max s₀ 1 with hS₀

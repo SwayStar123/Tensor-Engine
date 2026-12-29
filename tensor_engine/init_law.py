@@ -4,8 +4,9 @@
 ``UNIFORM``: i.i.d. U(-sqrt(3) std, sqrt(3) std), entry RMS std (PyTorch's default family).
 ``ORTHOGONAL`` (Modula's Linear / Conv init, `docs/papers/modular_norm.md` 4.6): each member matrix (rows x cols; a
 vector is one column) is a Haar semi-orthogonal Q times std sqrt(max(rows, cols)): entry RMS std, operator norm exactly
-std sqrt(max(rows, cols)). No derived exponent depends on the law; which constants do: findings 2026-10-23 "Orthogonal
-init changes constants, not exponents". ``stated`` says what each law's limits cover.
+std sqrt(max(rows, cols)). No derived exponent depends on the law; which constants do: the operator norm's (1 instead of
+up to 2) and the first-step Jacobian anisotropy behind a map (`step_constants.haar_inv_width`). ``stated`` says what
+each law's limits cover.
 
 A traced parameter's base init is classified from two seeded builds (`base_law`): drawn zero-mean ones are redrawn
 from the init law, others (deterministic tables, detected means or dependence) are kept and rescaled as a whole

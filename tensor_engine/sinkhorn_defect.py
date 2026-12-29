@@ -5,7 +5,7 @@ sums C_j = s_j / (s_j + eps): h = sum_j c_j g_j, g_j = dC_j / dZ_ab, exactly 0 a
 G = max_j |g_j|, E[h^2 | Z] = g^T Sigma g <= n ||Sigma||_2 G^2, so E h^2 <= ||S||_2 E G^2 (S = 1 1^T (x) Sigma, the
 cotangent's second moments over the n^2 entries, has ||S||_2 = n ||Sigma||_2).
 
-E G^2 (results/pro_answers/P477, referee 2026-12-13, sections 3.3-3.6): a monotone bulk recursion bounds G over every Z
+E G^2 (refereed on paper, not formalised): a monotone bulk recursion bounds G over every Z
 whose largest row range omega is at most 2R (Birkhoff contraction tanh R of the marginal defects and log-tangents, a
 reweighting bound, the floor of the marginals), for every T >= 20 through a certified Perron majorant past step 38;
 shells of width 0.05 in omega, P(omega > w) <= n C(n, 2) erfc(w / 2), up to omega_c = min(60, 3 / sigma); beyond it the

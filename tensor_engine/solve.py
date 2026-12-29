@@ -1905,7 +1905,7 @@ def _attained_roles(op: Op, terms: dict, readings: dict, xs_read: list[list], in
     (`_delta_readings` at each operand scale list of ``xs_read``): the core's lower replay (`Expr.dropRoles`). A term
     no reading gives is dropped (conservative), and so is every term of a run with gaps and an unrouted term (a claim
     read at its root, `Attributed.routed`). This approximates the core's routes (`directRoutes`, `Expr.dropSlots`,
-    `Expr.avoids`) from both sides; the core decides (docs/todo.md: query it instead)."""
+    `Expr.avoids`) from both sides; the core decides (open: query it instead)."""
     prefix = role_prefix(op)
     kept = {c: [] for c in CHANNELS}            # by target channel: (values, attributed term) of a role not gone
     for c, (found, gone) in readings.items():
@@ -2545,7 +2545,7 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     trained part (`copies.trained_terms`), kept in ``ctx.deviation_parts``; a stream's one variable of each above every
     stream op's terms, registered at the first stream op visited where the stream can deviate (`Flow.streams`);
     None for copies exact at init that nothing makes deviate. Uncapped: each bound's own O(1) row, no min with the
-    trained scale (a case split per tensor; `copies.COPY_DEVIATION`, docs/todo.md)."""
+    trained scale (a case split per tensor; `copies.COPY_DEVIATION`; capping it is open)."""
     out, axis = op.output, flow.axis
     moved = [v for v in change[out].values() if v is not None]
     if out.name not in flow.derived:
@@ -2616,7 +2616,7 @@ def _objective_segments(graph: Graph, zero: set[str], streams=frozenset()) -> li
     and every block but the first reads the change earlier blocks made to the stream, which the unrolled network
     computes before the block's stream-reading inits: so the stream's init-map and grown-map changes (``Var("Sprop",
     stream)``, ``Var("S", stream)``) are maximised where it starts. Otherwise those inits take what only the first block
-    can afford (e.g. after frozen layers), capping the others' change: a lazy stack (docs/findings.md 2026-10-02).
+    can afford (e.g. after frozen layers), capping the others' change: a lazy stack.
     `_solve` lowers the maximised change to the one the stream's own update terms attain; ``streams``: those ordered
     (`derive` leaves out the ones the op order already attains: the same optimum). Likewise a block's parameters acting
     only on what earlier blocks wrote (`Primitive.deferred_inputs`, e.g. multi-stream mixing) come right after the op
@@ -4352,13 +4352,13 @@ def unattained_readings(d: Derivation, other: Derivation | DerivationError | Non
 
 def reading_attained(name: str, unattained: set[str]) -> Passed:
     """Whether ``name``'s gradient readings are certified attained, not in ``unattained`` (`unattained_readings`): an
-    eps sized at their smallest damps none of them (P452 T5 Thm 1, the transient referee's H6)."""
+    eps sized at their smallest damps none of them (a refereed theorem on paper, not formalised)."""
     return name not in unattained
 
 
 def _state_eps_damped(d: Derivation, damped: list[str]) -> None:
     """States `EPS_DAMPED_ONSET` on ``damped`` (`size_eps`): wherever no exact order is certified, every reading
-    attained (not `EpsReading.upper`: P452 T5 Thm 1, the transient referee's H6) and none below the size."""
+    attained (not `EpsReading.upper`: a refereed theorem on paper) and none below the size."""
     for name in damped:
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
 
@@ -8360,8 +8360,8 @@ def _nested_stated(d, given: bool):
 def _implied_at_most(implied: Propagation, shares: Propagation) -> bool:
     """Whether the shares a derivation at ``shares`` implies are at most ``shares``, use by use and on every ray (no
     built part is below every share). Then every size that derivation reads is at least the size reached from no
-    change (the sizes are nondecreasing in a share, and a pre-fixed point of them: `docs/findings_log.md`,
-    2026-11-12), a fixed point or not."""
+    change (the sizes are nondecreasing in a share, so by Knaster-Tarski a pre-fixed point of them is at least their
+    least fixed point), a fixed point or not."""
     def at_most(a, b) -> bool:
         return a is None or b is not None and a.le(b)
     uses = {use for p in (implied, shares) for use, _ in p.shares}
@@ -8943,8 +8943,9 @@ EARLIEST_LAYER = Stated(
     "sized at the smaller (a parameter the layers share has one gradient, their sum). A layer between them reads "
     "between them: each reading monotone in the blocks so far, a coherent sum over the layers within a log")
 # the fewest blocks the earliest layer's reading is claimed from: an O(1) block against the representative's L, which
-# fewer blocks do not separate (the AttnRes queries' eps rows slope -0.73 .. -1.53 at 2-8 blocks against -2, -1.95 ..
-# -2.16 at 8-32; findings_log 2026-11-26)
+# fewer blocks do not separate (the AttnRes queries' eps rows measured slope -0.73 .. -1.53 at 2-8 blocks against -2,
+# -1.83 .. -2.15 at 8-32; `test_attnres_query_eps_holds_from_eight_blocks` is a strict xfail while those damped rows
+# are undetermined)
 EARLIEST_DEPTH = 8
 
 
@@ -10207,8 +10208,9 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
     """The coherent `Dependence.across` reads left an upper bound: by their inputs' Gram (`Correlated.issue`), else by
     their weights' logits shrinking on a ray where the count grows (the score-value covariance then falls with them, o ~
     max(count^-beta/2, sd(logits) r^-1/2) v over an input of rank r, the first the values' common part at
-    value_independence beta, findings 2026-11-08): at beta 0 that part is the values' scale, and the read holds. A rule
-    reading that covariance at a derived overlap (`Assumptions.across_overlaps`) decides both."""
+    value_independence beta; at n^-1/2 scores along seq tied to width, T = 64..1024, o / W_v measured slope -0.37,
+    flat along seq at a fixed width): at beta 0 that part is the values' scale, and the read holds. A rule reading
+    that covariance at a derived overlap (`Assumptions.across_overlaps`) decides both."""
     issues, beta = [], Beta(assumptions.value_independence)
     decided = dict(assumptions.across_overlaps or ())
     for c in correlated_operands(graph)[0]:
@@ -11215,8 +11217,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
 
 
 def _free(xs: list, lows: list) -> dict[int, Scale]:
-    """By input, the lower end of its box where it has one below its scale (P448 Theorem 1's interval): its lower bound,
-    or the smaller of the two on each ray where that bound is not below the scale."""
+    """By input, the lower end of its box where it has one below its scale (the interval recurrence's, a theorem on
+    paper): its lower bound, or the smaller of the two on each ray where that bound is not below the scale."""
     found = {}
     for i, (x, low) in enumerate(zip(xs, lows)):
         if low is not None and x is not None:
@@ -11228,7 +11230,7 @@ def _free(xs: list, lows: list) -> dict[int, Scale]:
 
 def _falling(run: Callable[[list], list], xs: list, free: dict[int, Scale]) -> dict[int, Scale]:
     """``free`` narrowed to the inputs ``run`` falls in (`_falls`, at the upper corner): over the box of one it does not
-    fall in, a max-plus rule's largest value sits at its upper end (P448 Lemma 0)."""
+    fall in, a max-plus rule's largest value sits at its upper end (a lemma on paper)."""
     if not free:
         return free
     with _isolated():
@@ -11247,7 +11249,7 @@ def _box_issues(ctx, op: Op, names: list[str], free: dict[int, Scale], issues: l
 
 def _corners(xs: list, free: dict[int, Scale]) -> list[list]:
     """The corners of the box each input in ``free`` spans from its lower end to its scale, the upper corner (``xs``)
-    first: a max-plus rule's largest value over the box sits at one of them (P448 Lemma 0)."""
+    first: a max-plus rule's largest value over the box sits at one of them (a lemma on paper)."""
     corners = []
     for picks in itertools.product((False, True), repeat=len(free)):
         corner = list(xs)

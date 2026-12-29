@@ -1,5 +1,6 @@
 /- A derivation's solves, in order. A solve can fix an exponent given to the derivation or the product on
    its ray of exponents settled by earlier single-axis solves. Soundness: `Proofs/Core/Chain.lean`. -/
+import TensorEngine.Core.Attained
 import TensorEngine.Core.Sha256
 import TensorEngine.Core.Verdict
 
@@ -19,7 +20,7 @@ private def sameOp (g h : GOp) : Bool :=
 
 /-- The same bound graph and assumptions on two axes or rays, apart from projected exponents. -/
 def sameGraph (c d : Cert) : Bool :=
-  c.vars == d.vars && (c.streams == d.streams && c.xfs == d.xfs && c.stated == d.stated && c.statedAt == d.statedAt &&
+  c.vars == d.vars && (c.streams == d.streams && c.counts == d.counts && c.xfs == d.xfs && c.stated == d.stated && c.statedAt == d.statedAt &&
     c.decided == d.decided &&
     c.ops.length == d.ops.length && (c.ops.zip d.ops).all (fun (g, h) => sameOp g h) && sameFields c.assume d.assume)
 
@@ -121,12 +122,14 @@ def Solved.lines (s : Solved) (covered : List String)
   let indep := (c.ops.zip c.indep).filterMap fun (g, b) => if b then some g.out else none
   let outs (mask : List Bool) := (c.ops.zip mask).filterMap fun (g, b) => if b then some g.out else none
   let refused (why : String) := s!"- {Protocol.pctEncode why}"
-  let forward := if (outs c.limit.mask).isEmpty then refused c.limit.why else encode (outs c.limit.mask)
+  let forward := if (outs c.limit.mask).isEmpty then refused c.limit.why else
+    s!"{encode (outs c.limit.mask)} {Protocol.pctEncode c.limit.why}"
   -- the route's ops and bound (`Solved.route`); a read relabels only if it holds the bound's pins fixed
   let backward := match s.route with
     | .ok (j, mask) => if (outs mask).isEmpty then refused s.lift.why else s!"{encode (outs mask)} {j}"
     | .error why => refused why
-  let gradient := s!"{encode (outs c.limit.grad)} {Protocol.pctEncode c.limit.gradWhy}"
+  let gradWhy := if c.limit.grad.any id then c.gradRefusal.getD "" else c.limit.gradWhy
+  let gradient := s!"{encode (outs c.routedGrad)} {Protocol.pctEncode gradWhy}"
   let limits := [s!"limit forward {forward}", s!"limit backward {backward}", s!"limit gradient {gradient}"]
   let rejected := (List.range errs.length).filterMap fun i =>
     (errs.getD i none).map fun why => s!"rejected {i} {Protocol.pctEncode why.text}"

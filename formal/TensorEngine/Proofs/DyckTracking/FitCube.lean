@@ -1,4 +1,4 @@
-/- The slope and scale cubes of the fitted chain (P484 §10, P483 §14): the centre is the population chain, and the
+/- The slope and scale cubes of the fitted chain: the centre is the population chain, and the
    empirical slope and scale of a record sample sit at a cube parameter close to the centre. -/
 import TensorEngine.Proofs.DyckTracking.FitClose
 import TensorEngine.Proofs.DyckTracking.FitStep
@@ -119,7 +119,7 @@ namespace FitData
 
 variable (D : FitData U N p) {j : ℕ}
 
-/-- The cube parameter places the scalar coordinates at the sample's scalars: `z (κθ ℓ) = 1/2 + (θ̂ℓ - θ*ℓ) / (2 rθ)`. -/
+/-- The cube places the scalar coordinates at the sample's scalars: `z (κθ ℓ) = 1/2 + (θ̂ℓ - θ*ℓ) / (2 rθ)`. -/
 def AtTheta (i : ι) {k : ℕ} (x : Sample U K R k) (z : Param p) : Prop :=
   ∀ ℓ, U.skeleton.time ℓ ≤ k → z (D.κθ ℓ) = 1 / 2 + (thetaHat x ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i)
 
@@ -145,11 +145,10 @@ structure Jets (D : FitData U N p) (K : ℕ) : Prop where
   reads : ∀ j < K, ∀ u v : Row j, (∀ i : Fin j, i.val ∈ U.reads (D.tt j) → u i = v i) → D.Γ j u = D.Γ j v
   zero : ∀ j < K, D.tt j = j → ∀ u a θ, D.Γ j u a θ = 0
 
-/-- The structural hypotheses of a fitted cube: admissibility, polynomial scalar maps or bounded sizes, the θ-jets,
-the links, positive step constants and distinct step coordinates. -/
+/-- The structural hypotheses of a fitted cube: admissibility, θ-jets, links, positive step constants and
+distinct step coordinates. -/
 structure Fitted (D : FitData U N p) (K : ℕ) : Prop where
   adm : Admissible U K
-  maps : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s
   jets : D.Jets K
   link : ∀ j < K, Link U j (D.tt j)
   pos : ∀ j, 0 < D.B j
@@ -184,7 +183,7 @@ lemma Mn_centre (hJ : D.Jets K) (h : Admissible U K) (hj : j < K) (ht : Link U j
   rcases live_or_dead h hj (N i) with hp | hz
   · simp only [lc, lr, hp, ite_true]
     ring
-  · simp only [lc, lr, (not_lt.mpr hz.le), ite_false, slope_dead h hj ht (hJ.boxes.jetted.growth i) hz]
+  · simp only [lc, lr, (not_lt.mpr hz.le), ite_false, slope_dead h hj ht (Jetted.growth ⟨_, hJ.boxes⟩ i) hz]
     ring
 
 lemma Sd_centre (h : Admissible U K) (hj : j < K) (i : ι) :

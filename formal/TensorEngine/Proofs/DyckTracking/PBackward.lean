@@ -1,4 +1,4 @@
-/- P484 Lemma 4.2: iterating the parametrised kernel step along the prefix costs exactly the read-path weights. -/
+/- Iterating the parametrised kernel step along the prefix costs exactly the read-path weights. -/
 import TensorEngine.Proofs.DyckTracking.BackwardChain
 import TensorEngine.Proofs.DyckTracking.PTransition
 
