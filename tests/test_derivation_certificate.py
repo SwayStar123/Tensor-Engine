@@ -928,7 +928,9 @@ def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
 def test_a_projection_reads_one_whole_feature_row_in_both_passes(fixed_first):
     """The two sides need not name the same dimension. A fixed digit may be on either side of the growing one."""
     g = Graph()
-    d, w, f = g.dim("source", width=1), g.dim("target", width=1), g.dim("digit")
+    d = g.dim("source", width=1, base_size=6 if fixed_first else None)
+    w = g.dim("target", width=1, base_size=2 if fixed_first else None)
+    f = g.dim("digit", base_size=3 if fixed_first else None)
     shape = (f, w) if fixed_first else (w, f)
     x = g.bias(g.linear(g.input("x", g.dim("in")), d, "start"), "shift")
     y = g.linear(x, shape, "projection")
