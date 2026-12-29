@@ -10182,12 +10182,17 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
     value_independence beta, findings 2026-11-08): at beta 0 that part is the values' scale, and the read holds. A rule
     reading that covariance at a derived overlap (`Assumptions.across_overlaps`) decides both."""
     issues, beta = [], Beta(assumptions.value_independence)
-    decided = dict(assumptions.across_overlaps or ())
     for c in correlated_operands(graph)[0]:
-        if c.op in decided:
+        if assumptions.overlap_of(c.op) is not None:
             continue
-        if c.issue and not (c.repeated_ids and beta == "0"):
-            issues.append(c.issue + _eps_uncertified(graph, fwd, c.op))
+        issue = None if c.repeated_ids and beta == "0" else c.issue
+        if c.count is not None and c.logits is None:
+            rs = primitives.of(graph.tensors[c.op].producer).rule_set
+            if rs is not None and rs.reads_logits:
+                issue = ((issue + "; ") if issue else f"{c.op}: ") + (
+                    "no verified source of the weights' logits; read coherent, an upper bound")
+        if issue:
+            issues.append(issue + _eps_uncertified(graph, fwd, c.op))
         elif beta != "0" and c.logits is not None and (
                 ray := vanishes_where_grows(fwd[graph.tensors[c.logits]], c.count)):
             with message():

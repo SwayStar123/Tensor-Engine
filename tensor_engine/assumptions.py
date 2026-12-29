@@ -3152,6 +3152,20 @@ class Assumptions:
         if self.steps is not None and (isinstance(self.steps, bool) or not isinstance(self.steps, int) or self.steps < 0):
             raise ValueError(f"steps must be a nonnegative integer or None, not {self.steps!r}")
 
+    @functools.cached_property
+    def _overlaps(self) -> dict[str, Mono]:
+        return dict(self.across_overlaps or ())
+
+    def overlap_of(self, name: str) -> Mono | None:
+        return self._overlaps.get(name)
+
+    @functools.cached_property
+    def _collisions(self) -> dict[str, Mono]:
+        return dict(self.mean_collisions or ())
+
+    def collision_of(self, name: str) -> Mono | None:
+        return self._collisions.get(name)
+
     def held_for(self, name: str) -> tuple:
         """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated
         default is no difference): equal for two names they treat alike."""
