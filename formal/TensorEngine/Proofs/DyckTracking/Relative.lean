@@ -102,4 +102,74 @@ theorem relative_fixed (hfl : ∀ i c, 0 ≤ fl i c) (hδ : ∀ i, δ i ∈ Set.
     rw [mul_right_comm, mul_comm _ (δ i)]
     exact (hc' l).trans (mul_le_mul_of_nonneg_left (ht l) (hδ i).1.le)
 
+omit h hk [Fintype C] [DecidableEq C] [Nonempty C] in
+private lemma projected_dual (R : Row k →L[ℝ] Row k) (f : Row k → ℝ)
+    (hf : ∀ d, f d = ∑ j : Fin k, d j * f (Pi.single j 1))
+    (hw : Row k) (hh : ∀ j, 0 ≤ hw j)
+    (hb : ∀ d, f d ≤ ∑ j, hw j * |R d j|) :
+    ∃ b : Row k, (∀ j, |b j| ≤ hw j) ∧ ∀ d, f d = b ⬝ᵥ (R d) := by
+  let L (j t : Fin k) := R (Pi.single t 1) j
+  have he (j) (d : Row k) : R d j = L j ⬝ᵥ d := by
+    conv_lhs => rw [pi_eq_sum_univ' d, map_sum, Finset.sum_apply]
+    exact sum_congr rfl fun t _ => by rw [map_smul, Pi.smul_apply, smul_eq_mul, mul_comm]
+  let y (j : Fin k) := f (Pi.single j 1)
+  have hy (d) : f d = y ⬝ᵥ d := (hf d).trans (dotProduct_comm d y)
+  obtain ⟨b, h, ha⟩ := ShiftBox.represent L hw y hh (fun d => by
+    rw [← hy]
+    exact (hb d).trans_eq (sum_congr rfl fun j _ => by rw [he]))
+  exact ⟨b, h, fun d => (hy d).trans ((ha d).trans (sum_congr rfl fun j _ => by rw [← he]))⟩
+
+/-- Uniform in *all* directions. The difference admits a single linear
+representative, paying the incoming weight and the input floor at each slot. -/
+theorem relative_coefficients (hfl : ∀ i c, 0 ≤ fl i c) (hδ : ∀ i, δ i ∈ Set.Ioc (0:ℝ) 1)
+    (hc : CovClose W V δ) (hw : Envelope W A) (hv : Envelope V A) (hD : 0 < D)
+    (ha : Controlled U (project U m k) a (budget U N fl) D)
+    (hz : Controlled U (project U m k) z (budget U N fl) D) :
+    ∃ c : ℝ, 0 ≤ c ∧ ∀ i, ∃ b : Row k, (∀ j, |b j| ≤ c * δ i * allowance U N fl k i j) ∧
+      ∀ d, project U m k d = d →
+        responseAt U (project U m k) (V i) (advance a z δ i) d -
+          responseAt U (project U m k) (W i) (a i) d = b ⬝ᵥ d := by
+  let R := project U m k
+  let a' := advance a z δ
+  obtain ⟨L, B, P, Z, E, hp, hx⟩ := paired_frame h hk m hD ha hz
+  obtain ⟨X, _, p, hX⟩ := predict_growth h hk ha.box hw R
+  obtain ⟨Y, _, q, hY⟩ := predict_growth h hk
+    (advance_box ha.box hz.box (δ := δ) (fun i => ⟨(hδ i).1.le, (hδ i).2⟩)) hv R
+  have hP (i) : PolyBounded (predicted U R (W i) (a i)) := ⟨X, p, hX i⟩
+  have hQ (i) : PolyBounded (predicted U R (V i) (a' i)) := ⟨Y, q, hY i⟩
+  choose u hu using fun i => ShiftBox.moments (predicted_meas h hk R (W i) (a i)) (hP i)
+  choose v hv' using fun i => ShiftBox.moments (predicted_meas h hk R (V i) (a' i)) (hQ i)
+  let f (i) (d : Row k) := (v i ⬝ᵥ (V i).symm (R d) - u i ⬝ᵥ (W i).symm (R d)) / δ i
+  have hf (i) (d : Row k) : f i d = ∑ j : Fin k, d j * f i (Pi.single j 1) := by
+    conv_lhs => rw [pi_eq_sum_univ' d]
+    simp only [f, map_sum, map_smul, dotProduct_sum, dotProduct_smul, smul_eq_mul,
+      ← sum_sub_distrib, Finset.sum_div]
+    exact sum_congr rfl fun _ _ => by ring
+  let y (i : ι) (j : Fin k) := f i (Pi.single j 1)
+  have hy (i d) : f i d = y i ⬝ᵥ d := (hf i d).trans (dotProduct_comm d (y i))
+  have he (i d) : f i d =
+      (responseAt U R (V i) (a' i) (R d) - responseAt U R (W i) (a i) (R d)) / δ i := by
+    unfold f
+    rw [hu, hv']
+    rfl
+  have hall (i j) : 0 ≤ allowance U N fl k i j := allowance_nonneg hfl i j
+  have fixed (d) (hd : R d = d) : ∃ c : ℝ, 0 ≤ c ∧ ∀ i t, R t = d →
+      |y i ⬝ᵥ t| ≤ c * charge (allowance U N fl k i) d := by
+    obtain ⟨c, h0, hb⟩ := relative_fixed h hk hfl hδ hc hw hv hp hx hP hQ d hd
+    refine ⟨c, h0, fun i t ht => ?_⟩
+    rw [← hy, he, ht, abs_div, abs_of_pos (hδ i).1, div_le_iff₀ (hδ i).1, mul_right_comm]
+    exact hb i
+  obtain ⟨c, h0, hb⟩ := uniform_directions (R := R)
+    (W := fun _ => ContinuousLinearEquiv.refl ℝ _) (project_proj h hk.le) hall fixed
+  refine ⟨c, h0, fun i => ?_⟩
+  obtain ⟨b, hle, hfit⟩ := projected_dual R (f i) (hf i) (fun j => c * allowance U N fl k i j)
+    (fun _ => mul_nonneg h0 (hall _ _)) (fun d => (hy i d).trans_le (hb i d))
+  refine ⟨δ i • b, fun j => ?_, fun d hd => ?_⟩
+  · rw [Pi.smul_apply, smul_eq_mul, abs_mul, abs_of_pos (hδ i).1, mul_comm c, mul_assoc]
+    exact mul_le_mul_of_nonneg_left (hle j) (hδ i).1.le
+  · have hh := hfit d
+    rw [he, show R d = d from hd, div_eq_iff (hδ i).1.ne', mul_comm] at hh
+    rw [smul_dotProduct, smul_eq_mul]
+    exact hh
+
 end TensorEngine.DyckTracking.AllRoots
