@@ -9,8 +9,8 @@ import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
-import TensorEngine.Proofs.Core.DepthTie
-import TensorEngine.Proofs.Core.DepthTieClaims
+import TensorEngine.Proofs.Core.DepthCert
+import TensorEngine.Proofs.Core.DepthWitness
 import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
@@ -126,7 +126,14 @@ namespace TensorEngine.Core
 #print axioms DepthTie.residual_forward_of_flips
 #print axioms DepthTie.residual_depth_bound_of_flips
 #print axioms DepthTie.flipShown_bridged
-#print axioms DepthTie.flips_rademacher
+#print axioms DepthTie.Kernel.carry
+#print axioms DepthTie.Kernel.joint
+#print axioms DepthTie.together
+#print axioms DepthTie.sliced_neg
+#print axioms DepthTie.decide_involution
+#print axioms DepthTie.decide_flips
+#print axioms DepthTie.Witness.graph_flips
+#print axioms Cert.flipShows_flips
 #print axioms Fold.history_sound
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation

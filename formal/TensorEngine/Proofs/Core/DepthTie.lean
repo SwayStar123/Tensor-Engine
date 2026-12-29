@@ -1,8 +1,6 @@
 /- `Core/DepthTie.lean`'s decision and reads. `decide_sound`: a stream update decided mean zero has one stream slot
    and, at each other slot (a write), a slice (`Slices.Sliced`) of draws local to its block read through that slot
-   alone (`Slices.Through`). The semantic step is trusted, as in `Proofs/Core/Slices.lean`, and no theorem here makes
-   it: unrolled over the layers, flipping layer x's copy of those draws in an entry's class is a measure-preserving
-   involution that negates that entry of layer x's write and fixes every earlier layer's (`FlipsOver`, entrywise).
+   alone (`Slices.Through`). `DepthFlips.lean` proves the semantic step on the unrolled block.
    From `FlipsOver`, `flip_mean_zero` and `flipsOver_cross` give `residual_forward`'s hypotheses (mean-zero, pairwise
    uncorrelated branches) and `depth_sum_second_moment` the orthogonal reading of `residual_depth_sums`;
    `DepthTieClaims.lean` instantiates `residual_forward` and `residual_depth_bound` from it (`Flips`). `tieDecided_none` says what an accepted read rests on, `policy_tie_free` that a
@@ -22,7 +20,7 @@ universe u v
 variable {ns : List Node} {cs : List Carry} {j : Nat}
 
 theorem decide_sound (h : (decide ns cs)[j]? = some true) :
-    ∃ n c, ns[j]? = some n ∧ c ∈ cs ∧ n.stream = some c.start ∧ n.out ≠ c.start ∧ writes ns c n ≠ [] ∧
+    ∃ n c, ns[j]? = some n ∧ carryOf cs n = some c ∧ c ∈ cs ∧ n.stream = some c.start ∧ n.out ≠ c.start ∧ writes ns c n ≠ [] ∧
       (writes ns c n).length + 1 = n.ins.length ∧ ∀ i ∈ writes ns c n, ∃ t k ps b, n.ins[i]? = some t ∧ Sliced.{u, v} ns cs t k ps b ∧ ps ≠ [] ∧
         (∀ p ∈ ps, p ∈ c.own) ∧ Through.{u, v} ns cs n i ps := by
   simp only [decide, List.getElem?_map, Option.map_eq_some_iff] at h
@@ -33,6 +31,7 @@ theorem decide_sound (h : (decide ns cs)[j]? = some true) :
   | some c =>
     simp only [hc, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true] at hm
     obtain ⟨⟨hne, hlen⟩, hall⟩ := hm
+    have hcarry := hc
     unfold carryOf at hc
     cases hs : n.stream with
     | none => simp [hs] at hc
@@ -45,7 +44,7 @@ theorem decide_sound (h : (decide ns cs)[j]? = some true) :
         have hmem := List.mem_of_find?_eq_some hc
         have hstart : c.start = s := by simpa using hfind
         subst hstart
-        refine ⟨n, c, hn, hmem, hs, fun he => hout (by simp [he]), hne, by simpa using hlen, fun i hi => ?_⟩
+        refine ⟨n, c, hn, hcarry, hmem, hs, fun he => hout (by simp [he]), hne, by simpa using hlen, fun i hi => ?_⟩
         have hl := hall i hi
         simp only [localFlip, Option.any_eq_true] at hl
         obtain ⟨t, ht, hany⟩ := hl

@@ -1,10 +1,12 @@
 /- Depth tying: a stream update's writes mean zero given the earlier blocks. The update has one stream slot (produced by
    its stream's start or updates) and each other slot, a write, carries a slice fact (`Core/Slices.lean`) of draws
-   local to the update's block, read through that slot alone. Trusted, not proved: the slice kernels (`Slices`:
-   `GOp.decideOdd`, its parity table); unrolled over the layers, flipping a layer's copy of those draws in an entry's
-   class (jointly, where summed writes read disjoint draws) negates that entry of its write and fixes its stream input
-   and every earlier layer's tensors; the copies fresh per layer (the engine-written `stream ... own` lines); buffers
-   fixed and independent of the draws. Then each write entry has mean zero and is orthogonal to every earlier
+   local to the update's block, read through that slot alone. At depth a whole-draw flip suffices: every
+   coordinate selected in the valued term's slice question. `Proofs/Core/DepthFlips.lean` proves that one joint
+   involution negates all the write tensors and fixes the stream input and every earlier layer's tensors
+   (`decide_involution`), hence `Flips` for their sum (`decide_flips`). Trusted graph data: the scheduled block and
+   its inputs, the valued terms and their environments (including fixed buffers and local kernels outside
+   TermEval), and the `stream ... own` draws' per-copy sign symmetries with other data fixed.
+   Each write entry then has mean zero and is orthogonal to every earlier
    layer's (`FlipsOver`, `Flips`), the hypotheses of `residual_forward`, `residual_depth_bound` and of
    `residual_depth_sums`' orthogonal reading. Soundness: `Proofs/Core/DepthTie.lean`, `DepthTieClaims.lean`.
 

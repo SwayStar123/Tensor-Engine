@@ -1,12 +1,8 @@
 /- The claims `Generated.flipShown` names follow from writes that flip over the earlier layers (`Flips`), with their
    branches' finite second moments: every premise the table names is unneeded there (`Cert.flipShows`). The start x0
-   is fixed, as in the claims; the flip fixes the stream input, so it holds given x0. Trusted, not proved: that an
-   update `DepthTie.decide` marks has `Flips` writes (`Core/DepthTie.lean`'s trusted list: the slice kernels, the
-   unroll-and-flip step with its joint flips, the `stream ... own` lines, buffers fixed and independent of the
-   draws). `flips_rademacher` shows `Flips` is satisfiable. -/
-import TensorEngine.Generated.Rests
+   is fixed, as in the claims; the flip fixes the stream input, so it holds given x0. `DepthFlips.lean` constructs
+   these flips from the decision and the graph's sampling and execution data. See `DepthWitness.lean` for a graph instance. -/
 import TensorEngine.Proofs.Composition
-import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.Core.DepthTie
 
 namespace TensorEngine.Core.DepthTie
@@ -64,22 +60,7 @@ theorem residual_depth_bound_of_flips :
   exact ⟨L0, fun L b hL hf hb hle =>
     h L b hL (fun _ _ hne => flips_cross hf hne) (fun l => flips_mean_zero (hf l)) hb hle⟩
 
-/-- `Flips` is satisfiable: an independent sign per layer (counting measure on sign patterns), each layer's write its
-    own sign, flipped by toggling that sign. -/
-theorem flips_rademacher (L : ℕ) (l : Fin L) :
-    Flips (Measure.count : Measure (Fin L → Bool)) (fun l ω => if ω l then 1 else -1) l := by
-  let flip : (Fin L → Bool) → Fin L → Bool := fun ω => Function.update ω l (!ω l)
-  have inv : Function.Involutive flip := fun ω => by
-    ext i
-    by_cases h : i = l <;> simp [flip, Function.update, h]
-  let e : (Fin L → Bool) ≃ᵐ (Fin L → Bool) := ⟨inv.toPerm, measurable_of_countable _, measurable_of_countable _⟩
-  refine ⟨flip, ⟨e.measurable, Measure.ext fun s _ => ?_⟩, inv, fun ω => ?_, fun l' hl ω => ?_⟩
-  · rw [show flip = e from rfl, e.map_apply, ← e.image_symm, Measure.count_injective_image e.symm.injective]
-  · simp only [flip, Function.update_self]
-    cases ω l <;> norm_num
-  · simp [flip, hl.ne]
-
-/-- `Generated.flipShown` is exactly these pairs. "writes mean zero over depth" names the mean-zero hypothesis (in
+/-- Every pair in `Generated.flipShown` is among these pairs. "writes mean zero over depth" names the mean-zero hypothesis (in
     `residual_depth_bound` also the uncorrelated one), which the theorems above replace by `Flips` with the rest; "per-layer buffers differ" and "depth-tied blocks" have no
     counterpart among either statement's hypotheses (they are the engine's stand-ins for those moments, so `Flips`
     leaves nothing for them). A new pair needs its own bridge here. -/
