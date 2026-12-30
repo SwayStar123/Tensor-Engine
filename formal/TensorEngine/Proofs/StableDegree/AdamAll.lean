@@ -115,7 +115,8 @@ theorem empGram_cvp (a b : ℕ) :
       rw [xin_aG Ws ha, xin_aG Ws hb, phiRow_inF, phiRow_inF, ← netQ_eq Ws hsa, ← netQ_eq Ws hsb]
       rfl
     have hlim : GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
-        (pTh c T (Fstar c T) (Gstar c T) (K T)) a b = ∫ ξ, (fun v : Fin 2 → ℝ => inF a (v 0) * inF b (v 1))
+        ((limP c T (Fstar c T) (Gstar c T)).star (K T)) a b
+          = ∫ ξ, (fun v : Fin 2 → ℝ => inF a (v 0) * inF b (v 1))
           (fun d => trainQ c (![inSel a, inSel b] d).1 (![inSel a, inSel b] d).2
             (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T)) := by
       rw [gramG_ideal_eq hc (hc.outerPL_star T).1 (hc.outerPL_star T).2 (k := K T) le_rfl ha hb]
