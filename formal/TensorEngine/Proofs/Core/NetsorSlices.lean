@@ -66,9 +66,9 @@ theorem step_ext (hU : Unsummed t l) {n : Nat} (hn : n < t.term.nodes.size) (env
   cases t.nd n <;> intro h <;> simp only at h
   case ein ls args =>
     funext c
-    exact boxSum_ext _ (fun m hm => withExt_ne fun he => h.1 (he ▸ hm)) _ c
+    exact boxSum_ext _ (fun m hm => withExt_ne (ne_of_mem_of_not_mem hm h.1)) _ c
   case red ls over a s =>
-    have he : ∀ m ∈ over, (withExt env l T).ext m = env.ext m := fun m hm => withExt_ne fun e => h (e ▸ hm)
+    have he : ∀ m ∈ over, (withExt env l T).ext m = env.ext m := fun m hm => withExt_ne (ne_of_mem_of_not_mem hm h)
     have hc : Valued.count (withExt env l T).ext over = Valued.count env.ext over := by
       simp only [Valued.count, List.map_congr_left he]
     dsimp only
@@ -87,10 +87,10 @@ theorem v_ext (hU : Unsummed t l) (env : Env ℝ) (T : Nat) : t.v (withExt env l
   simp only [Valued.v, values_ext hU]
 
 /-- Two contributions to the same operand, equal where it is tracked. -/
-def Agree (x x' : Nat × Tensor ℝ) : Prop := x.1 = x'.1 ∧ (Tracked t x.1 → x.2 = x'.2)
+def Agree (t : Valued) (x x' : Nat × Tensor ℝ) : Prop := x.1 = x'.1 ∧ (Tracked t x.1 → x.2 = x'.2)
 
 /-- Two sweep states of equal size, equal at every tracked node. -/
-def SweepRel (cs cs' : Array (Tensor ℝ)) : Prop :=
+def SweepRel (t : Valued) (cs cs' : Array (Tensor ℝ)) : Prop :=
   cs.size = cs'.size ∧ ∀ j, Tracked t j → cs.getD j (fun _ => 0) = cs'.getD j fun _ => 0
 
 theorem fold_rel {L L' : List (Nat × Tensor ℝ)} (hL : List.Forall₂ (Agree t) L L') :
@@ -128,14 +128,14 @@ theorem send_agree (hU : Unsummed t l) {n : Nat} (hn : n < t.term.nodes.size) (e
   unfold Valued.send
   cases hk : t.nd n <;> intro h <;> simp only at h
   case ein ls args =>
-    obtain rfl := hd (tracked_of (fun _ he => by rw [hk] at he; cases he) fun _ _ _ _ he => by rw [hk] at he; cases he)
+    obtain rfl := hd (tracked_of (fun _ he => by simp [hk] at he) fun _ _ _ _ he => by simp [hk] at he)
     refine forall₂_map _ fun ⟨a, os⟩ hx => ⟨rfl, fun ha => ?_⟩
     have ha' := (Valued.mem_leaveOut hx).1
     funext c
-    exact boxSum_ext _ (fun m hm => withExt_ne fun e => not_mem_scatter
-      (fun hm' => (List.mem_append.1 hm').elim (h.2 a ha' ha) fun hs => absurd hs h.1) (e ▸ hm)) _ c
+    exact boxSum_ext _ (fun m hm => withExt_ne (ne_of_mem_of_not_mem hm (not_mem_scatter
+      fun hm' => (List.mem_append.1 hm').elim (h.2 a ha' ha) fun hs => absurd hs h.1))) _ c
   case co ls fn args =>
-    obtain rfl := hd (tracked_of (fun _ he => by rw [hk] at he; cases he) fun _ _ _ _ he => by rw [hk] at he; cases he)
+    obtain rfl := hd (tracked_of (fun _ he => by simp [hk] at he) fun _ _ _ _ he => by simp [hk] at he)
     dsimp only
     cases Fn.ofName fn with
     | none => exact .nil
@@ -143,14 +143,15 @@ theorem send_agree (hU : Unsummed t l) {n : Nat} (hn : n < t.term.nodes.size) (e
       refine forall₂_map _ fun ⟨a, k⟩ hx => ⟨rfl, fun ha => ?_⟩
       have ha' := List.fst_mem_of_mem_zipIdx hx
       funext c
-      exact boxSum_ext _ (fun m hm => withExt_ne fun e => not_mem_scatter (h a ha' ha) (e ▸ hm)) _ c
+      exact boxSum_ext _ (fun m hm => withExt_ne (ne_of_mem_of_not_mem hm (not_mem_scatter (h a ha' ha)))) _ c
   case red ls over a s =>
-    have he : ∀ m ∈ over, (withExt env l T).ext m = env.ext m := fun m hm => withExt_ne fun e => h (e ▸ hm)
-    have hlead : Tracked t a → d = d' := fun ha => hd ⟨fun _ he => by rw [hk] at he; cases he,
-      fun ⟨_, _, _, ls', _, he, hb, _⟩ => by
-        rw [hk] at he
-        cases he
-        exact ha.1 ls' hb⟩
+    have he : ∀ m ∈ over, (withExt env l T).ext m = env.ext m := fun m hm => withExt_ne (ne_of_mem_of_not_mem hm h)
+    have hlead : Tracked t a → d = d' := by
+      intro ha
+      refine hd ⟨fun _ he => by simp [hk] at he, fun ⟨_, _, _, ls', _, he, hb, _⟩ => ?_⟩
+      simp only [hk, Node.red.injEq] at he
+      obtain ⟨-, -, rfl, -⟩ := he
+      exact ha.1 ls' hb
     have hc : Valued.count (withExt env l T).ext over = Valued.count env.ext over := by
       simp only [Valued.count, List.map_congr_left he]
     dsimp only
@@ -199,8 +200,8 @@ theorem vjpInput_ext (hU : Unsummed t l) (env : Env ℝ) (T : Nat) (dy : Tensor 
   case input j ls =>
     dsimp only
     split_ifs
-    · rw [cotangents_ext hU env T dy (tracked_of (fun _ he => by rw [hk] at he; cases he)
-        fun _ _ _ _ he => by rw [hk] at he; cases he)]
+    · rw [cotangents_ext hU env T dy (tracked_of (fun _ he => by simp [hk] at he)
+        fun _ _ _ _ he => by simp [hk] at he)]
     · rfl
   all_goals rfl
 
@@ -224,7 +225,7 @@ theorem unsummed_of (hP : PositionLocal t) (hb : ∀ k < t.term.nodes.size, body
   case ein ls args =>
     exact ⟨fun hl => h1 (hP.1 l hl hs), fun a ha htr hl => hsc hP.2 a ha htr (List.mem_append_left _ hl)⟩
   case co ls fn args => exact hsc hP
-  all_goals first | trivial | exact absurd hb (by decide)
+  all_goals trivial
 
 theorem foldlM_each {ε α β : Type} (step : β → α → Except ε β) :
     ∀ {l : List α} {b F : β}, l.foldlM step b = .ok F → ∀ x ∈ l, ∃ b b', step b x = .ok b'
@@ -239,7 +240,7 @@ theorem foldlM_each {ε α β : Type} (step : β → α → Except ε β) :
 theorem node_body {c : Cert} {g : GOp} {D : String} {p : Prog} {fw : Wires} {pre : Array Cls} {k : Nat}
     {cl : Cls} (h : (ctxOf c g t D).node (Entries.lookup p) fw pre k = .ok cl) : bodyNode (t.nd k) = true := by
   unfold Ctx.node at h
-  cases hk : t.nd k <;> simp only [bodyNode] <;> simp only [ctxOf, hk] at h <;> refuse h
+  cases hk : t.nd k <;> simp only [bodyNode] <;> simp only [hk] at h <;> refuse h
 
 /-- Every node of a compiled width-body op is a compiled kind: `Ctx.node` accepts it, or the op is the readout's
     bias (`Valued.addsLeaf`). -/
