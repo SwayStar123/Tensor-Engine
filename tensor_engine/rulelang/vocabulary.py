@@ -274,6 +274,8 @@ FLAGS: dict[str, Callable] = {
     # residual: the stream is normalised (nGPT)
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
     "erase": lambda env: bool(env.op.attrs.get("erase")),
+    # hyper_residual: the mixing is a fixed table plus a learned part (`HyperResidual.hyper_residual`)
+    "near_identity": lambda env: bool(env.op.attrs.get("near_identity")),
     # route: the selected scores are renormalised over the selection
     "normalize": lambda env: bool(env.op.attrs["normalize"]),
     "batched": lambda env: bool(env.op.attrs.get("batched")),

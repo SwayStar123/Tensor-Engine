@@ -3,6 +3,8 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.HyperDepth
+import TensorEngine.Proofs.HyperDepth.NearIdentity
+import TensorEngine.Proofs.HyperDepth.Dynamic
 
 namespace TensorEngine
 
@@ -13,5 +15,16 @@ namespace TensorEngine
 #print axioms stream_mean_retention_identity_holds
 #print axioms HyperDepth.depth_scaled_stack_witness
 #print axioms HyperDepth.sinkhorn_zero_logit_witness
+#print axioms HyperDepth.hyper_stack_budget
+#print axioms HyperDepth.hyper_stack_near_identity
+#print axioms HyperDepth.hyper_stack_lr
+#print axioms HyperDepth.hyper_stack_lower
+#print axioms HyperDepth.hyper_stack_lr_sharp
+#print axioms HyperDepth.Dynamic.normalized_cost
+#print axioms HyperDepth.Dynamic.projected_cost
+#print axioms HyperDepth.Dynamic.mixer_secant
+#print axioms HyperDepth.Dynamic.increment_secant
+#print axioms HyperDepth.Dynamic.hyper_stack_dynamic
+#print axioms HyperDepth.Dynamic.hyper_stack_dynamic_lr
 
 end TensorEngine

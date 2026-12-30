@@ -129,6 +129,12 @@ def ask(text: str) -> str:
     return decode_reply(text, request(text))
 
 
+def chain_memory(count: Mono, factors) -> Scale:
+    """min(count, each factor's horizon) (`Core/Memory.lean`); ``factors``: (kind, Mono) pairs, "gap" or "horizon"."""
+    words = " ".join(f"{kind} {_mono(m)}" for kind, m in factors)
+    return decode(ask(f"chain.memory {_mono(count)} {len(factors)} {words}"))
+
+
 def family_powers(size) -> str:
     """An unprojected scaling monomial on the certificate wire."""
     from .rulecheck_fields import token
@@ -1034,13 +1040,14 @@ def chart_profile(out, positive, negative, rounded=None):
     return result, slots[-1]
 
 
-@verified(lambda expr, s: None)
-def chart(expr, s) -> Chart | None:
-    """P494 analytic witness for one real input. No probabilistic transfer or float-rounding guarantee."""
+@verified(lambda expr, s, side=None: None)
+def chart(expr, s, side=None) -> Chart | None:
+    """P494 analytic witness for one real input, on its half-line for side ±1. No probabilistic transfer or
+    float-rounding guarantee."""
     nodes = _chart_nodes(expr)
     if nodes is None:
         return None
-    answer = ask(f"chart {_fraction(Fraction(s))} {nodes}")
+    answer = ask(f"chart {int(side == 1)} {int(side == -1)} {_fraction(Fraction(s))} {nodes}")
     if answer == "_":
         return None
     tokens = iter(answer.split())

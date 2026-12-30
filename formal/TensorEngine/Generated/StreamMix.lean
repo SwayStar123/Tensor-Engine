@@ -95,7 +95,7 @@ def weighted_sum_vjp_scaling : Prop :=
   ∀ (N κ a γ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ a) ^ 2 * (N ^ γ) ^ 2) = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * a + (1 : ℝ) * κ)) ^ 2
 
-/-- One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) (HasDerivAt), i.e. y_i (w_i - m) with m = sum_k y_k w_k. For weights y_k >= 0 summing to at most 1 (the step's sum is 1 - eps / (sum_k x_k + eps)) with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= (sum_k y_k) sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
+/-- One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) (HasDerivAt), i.e. y_i (w_i - m) with m = sum_k y_k w_k. For weights y_k >= 0 summing to at most 1 (the step's sum is 1 - eps / (sum_k x_k + eps)) with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= (sum_k y_k) sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n. Composed over any count K >= 1 with |logits| <= H, the executed map's Frobenius JVP, VJP and finite change have gain exp(B) exp(4 H) / n, B independent of K and n (`SinkhornSensitivity.sinkhorn_chain_jvp`, `_vjp`, `_delta`: the potentials' increments summed as a chain under the Dobrushin contraction): exponent v - size uniformly in the count, an upper bound (the lower bound is not proved; B depends on eps and H only, is H (exp(2 H) - 1) at eps = 0 and is unbounded as eps -> 1-: an O(1) constant, not a usable number). The first step's softmax is the same map with x = exp(logits).
     Used by: the sinkhorn primitive's backward and change rules (derivative ~ v / n).
     Read by (generated): primitives.sinkhorn.Sinkhorn.rule_set.delta, primitives.sinkhorn.Sinkhorn.rule_set.backward. -/
 def sinkhorn_step_derivative_identity : Prop :=
@@ -230,6 +230,22 @@ def hyper_stream_deviation_scaling : Prop :=
   ∀ (N e c μ : ℝ), 0 < N →
     (N ^ e * N ^ c * N ^ μ) ^ 2 = (N ^ ((1 : ℝ) * e + (1 : ℝ) * c + (1 : ℝ) * μ)) ^ 2
 
+/-- A coordinate of the sum of L blocks' transported added deviations, x = sum_l x_l (x_l in L^2 block l's contribution after the later blocks' mixings), pairwise orthogonal (E[x_l x_m] = 0 for l != m), has exactly E[x^2] = sum_l E[x_l^2], so at most L B where every E[x_l^2] <= B. Exponent reading with L = N^depth and one block's transported deviation N^deviation: depth/2 + deviation (a CLT sum over depth, not the L of an aligned one).
+    Used by: the multi-stream residual's deviation (`Channel.DEVIATION`) under a near-identity mixing, which has no consensus contraction: the init part of the streams' deviation from their mean is every block's added deviation transported by the later blocks' mixings, summed over depth.
+    Read by (generated): copies.kept_over_depth. -/
+def hyper_deviation_sum_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (L : ℕ) (B : ℝ) (x : Fin L → Ω → ℝ)
+    (hr_memlp_two : ∀ l, MemLp (x l) 2 volume)
+    (hp_orthogonal_block_deviations : ∀ l m, l ≠ m → ∫ ω, x l ω * x m ω = 0),
+    ∫ ω, (∑ l, x l ω) ^ 2 = ∑ l, ∫ ω, x l ω ^ 2 ∧
+      ((∀ l, ∫ ω, x l ω ^ 2 ≤ B) → ∫ ω, (∑ l, x l ω) ^ 2 ≤ L * B)
+
+/-- Exponent reading of `hyper_deviation_sum_identity` (coefficients generated from the engine). -/
+def hyper_deviation_sum_scaling : Prop :=
+  ∀ (N k v : ℝ), 0 < N →
+    N ^ k * (N ^ v) ^ 2 = (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * v)) ^ 2
+
 /-- A nonnegative matrix with column sums at most one is nonexpansive in the forward maximum norm and backward summed norm. Products remain nonnegative and have column bound at most the product of the factor bounds. The exponent reading x is upper-only.
     Used by: the multi-stream residual's stream terms: the stream through the mixing (forward and delta) and the stream's gradient M g (backward), for the executed matrix whose rows are not normalised.
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
@@ -268,7 +284,7 @@ def hyper_depth_bound_scaling : Prop :=
 
 /-- The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`) with nonnegative mixings whose column sums are at most one, in real arithmetic, any mixings, writes and branches (no independence): its writes' part X_L - Y_L (Y the same stack at s = 0) has ||X_L - Y_L||_F^2 <= n L s^2 sum_(l<L) ||c_l||^2 ||b_l||^2 (each feature's streams move by at most the largest write per block, then Cauchy-Schwarz over the blocks). Column sums exactly one (the executed Sinkhorn at eps = 0) and one write c = 1, b in every block give X_L - Y_L = s L b on every stream, n s^2 L^2 ||b||^2. The reading (n = O(1), the sum over blocks at most L times the largest) is the gap of the rule's constraint: factor + depth + write + branch - stream <= 0.
     Used by: the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading.
-    Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.forward. -/
+    Read by (generated): copies.mean_drift, primitives.hyper_residual.HyperResidual.rule_set.forward. -/
 def hyper_depth_sum_coherent_identity : Prop :=
   (∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
       (X Y : ℕ → Fin n → Fin d → ℝ),

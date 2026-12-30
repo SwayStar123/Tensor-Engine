@@ -51,5 +51,9 @@ namespace TensorEngine
 #print axioms DeltaMemory.erasure_predict_sigma_witness
 #print axioms DeltaMemory.erase_step_mean
 #print axioms DeltaMemory.erase_step_mean_witness
+#print axioms Chain.Reverse.gradient
+#print axioms Chain.Reverse.affine_gradient
+#print axioms Chain.Reverse.adjoint_bound
+#print axioms Chain.Reverse.scan
 
 end TensorEngine

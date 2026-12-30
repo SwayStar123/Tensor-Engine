@@ -293,7 +293,7 @@ def _shortconv_centered_case():
 
 def _centered(relative):
     op = _shortconv_centered_case()
-    sym = OpSymmetry((frozenset({"n"}),), ({"n": ONE},), frozenset({"n"}), {"n": ONE}, ONE, {"n": None},
+    sym = OpSymmetry((frozenset({"n"}),), ({"n": ONE},), ({"n": ONE},), frozenset({"n"}), {"n": ONE}, ONE, {"n": None},
                      {"n": relative}, frozenset())
     return PRIMITIVES["shortconv"].copy_backward(op, [ONE], ONE, rules.ParamScales(None, ONE), ONE, Assumptions(), {},
                                                   sym)
@@ -719,7 +719,7 @@ OFFSETS = {
         (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),
     "tensor_engine.primitives.offset:Offset.offset": guards(
         lambda kw: Graph().offset(Graph().input("x", Graph().dim("d")), "o", **kw), ({"value": 1.0},),
-        [({"buffer": "b"},)]),
+        [({"buffer": "b"},), ({"table_value": [1.0]},), ({"value": 2.0, "table": "eye"},)]),
     "tensor_engine.primitives.offset:_constant": (
         Plant(lambda: offset_module._constant(_offset_op(table_value=[1.0], table_selection=("x",)), torch.zeros(())),
               lambda: offset_module._constant(_offset_op()), raises=ValueError),

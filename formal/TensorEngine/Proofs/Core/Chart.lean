@@ -239,22 +239,123 @@ lemma profile_valid (v d : List Code) (sign : Option Bool) :
     · rw [ite_eq_right h]
       exact degrees_sound h₁
 
+/-- The closed half-line a signed point law lives on; a floor of zero includes zero. -/
+def OnSide (sign : Option Bool) (z : ℝ) : Prop := match sign with
+  | none => True
+  | some neg => if neg then z ≤ 0 else 0 ≤ z
+
+/-- What `onSide sign` substitutes for the input. -/
+def sideInput : Option Bool → Fn
+  | none => id
+  | some neg => fun z => if neg then -|z| else |z|
+
+lemma sideInput_eq {sign z} (h : OnSide sign z) : sideInput sign z = z := by
+  rcases sign with _|_|_
+  · rfl
+  · exact abs_of_nonneg h
+  · change -|z| = z
+    rw [abs_of_nonpos h, neg_neg]
+
+/-- The three prefix slots end in the side input; every later slot is the program read there. -/
+lemma table_onSide (neg : Bool) (p : List Code) :
+    ∃ s : Array (Option Fn), s.size = 3 ∧ s[2]?.join = some (sideInput (some neg)) ∧
+      table reals (onSide (some neg) p) = s ++ table (realsWith (sideInput (some neg))) p := by
+  have h3 : (table reals (onSide (some neg) [])).size = 3 := by simp [onSide]
+  have h2 : (table reals (onSide (some neg) []))[2]?.join = some (sideInput (some neg)) := by
+    cases neg <;> simp [onSide, table, step, reals, realUnary, sideInput, rect, Function.comp_def]
+  refine ⟨table reals (onSide (some neg) []), h3, h2, ?_⟩
+  induction p using List.reverseRecOn with
+  | nil => simp [table]
+  | append_singleton cs c ih =>
+    have push {β} (b : Algebra β) (l : List Code) (c : Code) :
+        table b (l ++ [c]) = (table b l).push (step b (table b l) c) := by
+      simp [table, List.foldl_append]
+    have e : onSide (some neg) (cs ++ [c]) = onSide (some neg) cs ++ [c.lift] := by
+      simp [onSide]
+    rw [e, push, push, ih, Array.push_append]
+    have get (i : Nat) (t : Array (Option Fn)) :
+        (table reals (onSide (some neg) []) ++ t)[i+3]? = t[i]? := by
+      rw [Array.getElem?_append_right (by omega), h3, Nat.add_sub_cancel]
+    congr 2
+    cases c <;> simp only [Code.lift, step, get]
+    · rw [Array.getElem?_append_left (by omega), h2]
+      simp [reals, realsWith, realUnary]
+    all_goals rfl
+
+lemma eval_onSide (sign : Option Bool) {p : List Code} (hp : p ≠ []) :
+    eval reals (onSide sign p) = eval (realsWith (sideInput sign)) p := by
+  cases sign with
+  | none => rfl
+  | some neg =>
+    obtain ⟨s,_,_,e⟩ := table_onSide neg p
+    change (table reals _).back?.join = (table (realsWith _) p).back?.join
+    have h : 0 < (table (realsWith (sideInput (some neg))) p).size := by
+      simpa using List.length_pos_iff.mpr hp
+    rw [e, Array.back?_append, Array.back?_eq_getElem?, Array.getElem?_eq_getElem (by omega),
+      Option.some_or]
+
+lemma runs_onSide (sign : Option Bool) {F : Nat → Fn} {p : List Code}
+    (h : Runs reals F (onSide sign p).toArray) :
+    ∃ G, Runs (realsWith (sideInput sign)) G p.toArray := by
+  cases sign with
+  | none => exact ⟨F, h⟩
+  | some neg =>
+    obtain ⟨s,hs,_,e⟩ := table_onSide neg p
+    refine ⟨fun i => F (i+3), fun i hi => ?_⟩
+    have H := h (i+3) (by simp [onSide] at hi ⊢; omega)
+    rwa [List.toList_toArray, e, Array.getElem?_append_right (by omega), hs,
+      Nat.add_sub_cancel] at H
+
+/-- The program as written is defined on the closed half-line (`atReal`), and its total extension
+    `x` is differentiable there, two-sided also at zero, with the tape `d` as derivative. `X`, `Y`
+    are the one-program half-line readings that `Profile.Valid` charts. Softplus needs no
+    continuity: `localSlope` refuses it on a live path, and a dead one is constant. -/
 theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :
-    (∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z) ∧
-    Profile.Valid v d sign r := by
+    (∃ x y X Y, eval extend v = some x ∧ eval extend d = some y ∧
+      eval reals (onSide sign v) = some X ∧ eval reals (onSide sign d) = some Y ∧
+      ∀ z, OnSide sign z → eval (atReal z) v = some (x z) ∧ eval (atReal z) d = some (y z) ∧
+        X z = x z ∧ Y z = y z ∧ HasDerivAt x (y z) z) ∧
+    Profile.Valid (onSide sign v) (onSide sign d) sign r := by
   simp only [checkedProfile, bind, pure, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
-  obtain ⟨_,h₁,_,he,_,h₂,rfl,rfl⟩ := h
+  obtain ⟨_,h₁,w,he,_,h₂,rfl,rfl⟩ := h
   unfold guard at h₁ h₂
   split at h₁
   next ok =>
     split at h₂
     next valid =>
       simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at ok
-      exact ⟨derivative_sound (List.length_pos_iff.mpr ok.1) ok.2 he
-        (Bool.and_eq_true_iff.mp valid).2, profile_valid _ _ _⟩
+      refine ⟨?_, profile_valid _ _ _⟩
+      obtain ⟨F,hF⟩ := runs_real (Bool.and_eq_true_iff.mp valid).2
+      obtain ⟨G,hG⟩ := runs_onSide sign hF
+      have hv := List.length_pos_iff.mpr ok.1
+      have hGv := derivative_before he hG
+      obtain ⟨R,hR⟩ := runs_extend hG
+      have written (z : ℝ) (hz : OnSide sign z) := (runs_unread (runs_defined hG z) hR (sideInput_eq hz)).2
+      have zero : OnSide sign 0 := by rcases sign with _|_|_ <;> simp [OnSide]
+      have hRv := derivative_before he (runs_total (written 0 zero) rfl)
+      have ev := hRv.last (by simpa)
+      have Xv := hGv.last (by simpa)
+      have hw : w ≠ [] := by
+        have e := he
+        simp only [derivative, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at e
+        obtain ⟨_,_,_,_,rfl⟩ := e
+        simp
+      have hl := List.length_pos_iff.mpr hw
+      have Yd := hG.last (by simpa)
+      have ed := hR.last (by simpa)
+      simp only [List.size_toArray] at ev Xv Yd ed
+      refine ⟨_, _, _, _, ev, ed, (eval_onSide sign ok.1).trans Xv, (eval_onSide sign hw).trans Yd,
+        fun z hz => ?_⟩
+      have hRz := written z hz
+      have pv := (runs_atReal (derivative_before he hRz) rfl).last (by simpa)
+      have pd := (runs_atReal hRz rfl).last (by simpa)
+      simp only [List.size_toArray] at pv pd
+      have sv := (runs_unread (derivative_before he (runs_defined hG z)) (derivative_before he hR)
+        (sideInput_eq hz)).1 (v.length - 1) (by simp; omega)
+      have sd := (runs_unread (runs_defined hG z) hR (sideInput_eq hz)).1 (w.length - 1) (by simp; omega)
+      exact ⟨pv, pd, sv.symm, sd.symm, derivative_sound_with hv ok.2 he hRz (hasDerivAt_id z)⟩
     contradiction
   contradiction
-
 
 private theorem project_eval {α : Type} {a : Algebra α} {small : α → Bool} {p : List Code}
     {x : α} (hp : project a small p = some x) :
@@ -388,20 +489,6 @@ private lemma lines_sound : Representation lines Line.Means := by
 
 def Dilation (d : Rat) (f : Fn) := ∀ c : ℝ, 0 < c → ∀ x, f (c*x) = c ^ (d:ℝ) * f x
 
-private lemma power_nn {f g : Fn} {q : Rat} (h : realUnary (.power q) f = some g) :
-    ∀ z, 0 ≤ f z := by
-  simp only [realUnary, inverse, power] at h
-  split at h
-  · split at h
-    · simp only [Option.bind_some] at h
-      split at h
-      next hp => exact fun z => inv_nonneg.mp (hp z)
-      contradiction
-    contradiction
-  split at h
-  · assumption
-  contradiction
-
 private lemma weights_sound : Representation weights Dilation := by
   constructor
   · intro c hc x
@@ -433,7 +520,7 @@ private lemma weights_sound : Representation weights Dilation := by
       cases he
       rw [(power_eq hg).1]
       simp only [hd c hc x, Rat.cast_mul, Real.rpow_mul hc.le,
-        Real.mul_rpow (Real.rpow_pos_of_pos hc _).le (power_nn hg x)]
+        Real.mul_rpow (Real.rpow_pos_of_pos hc _).le ((power_eq hg).2.1 x)]
     all_goals
       split at he
       · subst d

@@ -36,6 +36,7 @@ inductive StrVar
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
   | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
+  | nearIdentity
   | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
   | memberValues | heldSelection | selectsAll | subgaussianInput | coherentMembers | nonpositiveInput | floorBound
   | selectsEntries | jointLaw
@@ -283,6 +284,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .subgaussianInput => env.op.subgaussianInput
   | .coherentMembers => env.op.coherentMembers
   | .nonpositiveInput => env.op.nonpositiveInput
+  | .nearIdentity => env.op.nearIdentity
   | .floorBound => env.op.floorBound
   | .selectsEntries => env.op.selectsEntries
   | .jointLaw => env.ctx.jointLaw

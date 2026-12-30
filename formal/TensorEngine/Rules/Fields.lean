@@ -226,7 +226,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            hiddenDiagonal := ← opt f "hidden_diagonal",
            slots := ← (if str f "slots" "-" == "-" then pure [] else
              ((str f "slots").splitOn "|").mapM pctDecode),
-           memory := ← opt f "memory", erase := bool f "erase",
+           memory := ← opt f "memory", erase := bool f "erase", nearIdentity := bool f "near_identity",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
            copyAxisSize := ← opt f "copy_axis_size", fixedSums := ← boolList f "fixed_sums",
            defect := ← opt f "defect" }
