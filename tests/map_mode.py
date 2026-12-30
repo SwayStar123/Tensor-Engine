@@ -176,12 +176,12 @@ class _Tee(set):
 
 def _children(event, args) -> None:
     if event in ("tests.disk_cache.failed", "tests.disk_cache.unstable"):
-        if not _stack:
-            _prefix.stable = False
-        elif event == "tests.disk_cache.failed":
-            _stack[-1].record.complete = False
+        record = _stack[-1].record if _stack else _prefix
+        record.stable = False
+        if event == "tests.disk_cache.failed":
+            record.complete = False
             try:
-                _note(read_stamp.journal(args[0])["files"], journal=True)
+                _note(read_stamp.journal(args[0])["files"], journal=True, merged=True)
             except (OSError, ValueError, KeyError):
                 pass    # still '*' if the journal itself is unavailable
         return
@@ -411,8 +411,18 @@ def _push(name: str) -> None:
         sys.settrace(None)
         if _import_session:
             _import_session.stop()
-    _stack.append(_Bucket(name, _session(), _tally(opening=True)))
-    _stack[-1].start()
+    bucket = _Bucket(name, _session(), _tally(opening=True))
+    bucket.record.complete = _prefix.complete
+    bucket.record.stable = _prefix.stable
+    if _stack:
+        # A plain dictionary has no hit counter. Collection inputs can survive the snapshot,
+        # and a changed namespace can supply any nested computation, including a wider fixture.
+        bucket.record.reads.update(_prefix.reads)
+        if _changed():
+            for parent in _stack:
+                bucket.record.merge(parent.record)
+    _stack.append(bucket)
+    bucket.start()
 
 
 def _pop() -> None:
@@ -568,16 +578,6 @@ def _cold(arguments):
 def capture(arguments):
     _push("derive")
     try:
-        # Memos already present at snapshot can depend on any explicit collection read. Execution
-        # at collection is indexed globally; carry these inputs even if no lookup is observable.
-        _stack[-1].record.reads.update(_prefix.reads)
-        _stack[-1].record.stable = _prefix.stable
-        _stack[-1].record.complete = _prefix.complete
-        # A namespace memo can have been filled in the prefix since the last reset. There is no hit
-        # counter on a plain dictionary, so include that prefix whenever the snapshot has changed.
-        if _changed():
-            for parent in _stack[:-1]:
-                _stack[-1].record.merge(parent.record)
         with _cold(arguments):
             yield _stack[-1].record
     finally:

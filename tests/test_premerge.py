@@ -217,6 +217,12 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                                        "def test_hit(tmp_path, monkeypatch): m.collection_child(tmp_path, monkeypatch, path)\n")
     (suite / "test_nested.py").write_text(setup + "data = m.File(path)\nm.populate_from_worker(data)\n"
                                          "def test_hit(tmp_path, monkeypatch): m.child_resident(tmp_path, monkeypatch, data)\n")
+    (suite / "test_failure.py").write_text(setup + "path.write_text('bad input')\n"
+                                         "m.failed_import(path, m.Path(__file__).parent / 'bad')\n"
+                                         "def test_caught(): assert m._prior[path] == 'caught'\n")
+    (suite / "conftest.py").write_text("from tests.plants.map_mode import held\n")
+    for when in ("before", "after"):
+        (suite / f"test_{when}.py").write_text(f"from tests.plants.map_mode import {when}_fixture as test_{when}\n")
     (suite / "test_lifetime.py").write_text("from tests.plants.map_mode import lifetime as test_lifetime\n")
     (suite / "test_unknown.py").write_text(
         "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
@@ -257,12 +263,12 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     # Keep a next item for each probe: the final item skips schedule.unit_of(nextitem).
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
-                modes[:3] + [suite / "test_override.py"])
+                modes[:3] + [suite / f"test_{part}.py" for part in ("before", "after", "override")])
     rest = ("invalidations", "forked", "root_change", "library_reader", "prefix", "resident", "disk", "import",
             "unknown", "threaded", "scoped", "delegated", "raw", "lifetime")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
     # A child filling an import-time memo makes the whole collection prefix non-transferable.
-    units.update(run("incomplete", [suite / "test_nested.py", suite / "test_child.py"]))
+    units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "child", "failure")]))
     assert "AGENTS.md" in units["test_lifetime.py"]
     assert {"CLAUDE.md", "AGENTS.md"} <= set(units["test_override.py"])
     one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))
@@ -271,7 +277,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
     cold, warm, plant, no_lines, off = (set(units[f"test_w{i}.py"]) for i in range(2, 7))
     assert {"tensor_engine/solve.py", "docs/todo.md", "README.md", "tests/slope_null.py"} <= off
-    for case in ("forked", "child", "nested", "unknown", "scoped", "threaded", "delegated", "root_change", "invalidations"):
+    for case in ("forked", "child", "nested", "failure", "unknown", "scoped", "threaded", "delegated", "root_change", "invalidations"):
         assert "*" in units[f"test_{case}.py"]
     assert "README.md" in units["test_prefix.py"]
     assert cold == off

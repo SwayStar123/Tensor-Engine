@@ -363,3 +363,56 @@ def populate_from_worker(data):
         command = [sys.executable, "-c", "import sys; print(open(sys.argv[1]).read())", str(data.path)]
         _resident[data] = pool.submit(subprocess.check_output, command).result().strip()
     assert not map_mode._prefix.complete
+
+
+_prior = {}
+
+
+class Deferred:
+    def __init__(self, path):
+        self.path = path
+
+    @functools.cached_property
+    def text(self):
+        if self.path not in _prior:
+            _prior[self.path] = self.path.read_text()
+        return _prior[self.path]
+
+
+def before_fixture(request):
+    path = Path(tempfile.mkdtemp(dir=read_stamp.REPO)) / "source"
+    path.write_text("before")
+    _prior[path] = path.read_text()
+    assert request.getfixturevalue("held").text == "before"
+
+
+@pytest.fixture(scope="session")
+def held():
+    data = Deferred(next(iter(_prior)))
+    assert data.text == "before"     # fill inside the wider fixture, not in its caller
+    yield data
+    data.path.unlink()
+    data.path.parent.rmdir()
+
+
+def after_fixture(held, tmp_path, monkeypatch):
+    assert not _prior
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    shared = derive_cache.wrap(text)
+    assert shared(held) == "before"
+    assert list(tmp_path.rglob("*.pkl"))
+    held.path.write_text("after")
+    assert shared(Deferred(held.path)) == "after"
+
+
+def failed_import(path, root):
+    from tests import map_mode
+    path.with_name("bad_builder.py").write_text(
+        "from pathlib import Path\ndef fail(path): raise ValueError(Path(path).read_text())\n")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(disk_cache, "ROOT", root)
+        with pytest.raises(RuntimeError, match="bad input"):
+            disk_cache.payload("bad", "bad_builder:fail", (str(path),), {"PYTHONPATH": str(path.parent)})
+    assert path.relative_to(read_stamp.REPO).as_posix() in map_mode._prefix.reads
+    _prior[path] = "caught"
