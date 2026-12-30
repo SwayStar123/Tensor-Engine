@@ -242,7 +242,7 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
                         base_betas=(0.9, 0.99), reference=traced.bases)
 
     with pytest.raises(DerivationError, match="not derived along the context"):
-        emit(rules)     # the key and value steps are not derived at a changed context; init and multipliers are
+        emit(rules)     # steps that mix positions are not derived at a changed context; init and multipliers are
     runtime = emit({name: replace(rule, step_limits=()) for name, rule in rules.items()}).load()
     runtime["apply_multipliers"](generated)
     runtime["init_"](generated)
