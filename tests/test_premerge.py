@@ -200,28 +200,41 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     (suite / "test_w0.py").write_text("import gc\nfrom tests.plants.map_mode import reading\n"
                                      "def test_fill():\n    assert reading() > 0\n    gc.freeze()\n")
     (suite / "test_w1.py").write_text("from tests.plants.map_mode import indirect\ndef test_hit(): assert indirect() > 0\n")
-    for i, mode in enumerate(("cold", "warm", "plant", "off"), 2):
+    for i, mode in enumerate(("cold", "warm", "plant", "no_lines", "off"), 2):
         (suite / f"test_w{i}.py").write_text("from tests.plants.map_mode import probe\n"
                                            f"def test_run(monkeypatch): probe({mode!r}, monkeypatch)\n")
     for case in ("invalidations", "forked"):
         (suite / f"test_{case}.py").write_text(f"from tests.plants.map_mode import {case} as test_{case}\n")
-    records = tmp_path / "records"
-    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
-                           "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO, text=True,
-                          capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
-    assert done.returncode == 0, done.stdout + done.stderr
-    data = premerge.build(records, "sha")
-    one, two, three = (next(deps for unit, deps in data["units"].items() if unit.endswith(name))
-                       for name in ("test_one.py", "test_two.py", "test_three.py"))
+
+    (suite / "test_import.py").write_text(
+        "from tests.plants.map_mode import imported, collection_hit, read_stamp, tempfile, Path\n"
+        "folder = tempfile.TemporaryDirectory(dir=read_stamp.REPO)\n"
+        "path = Path(folder.name) / 'data'\npath.write_text('a')\nassert imported(path) == 'a'\n"
+        "def test_hit(tmp_path, monkeypatch): collection_hit(tmp_path, monkeypatch, path)\n")
+
+    def run(name, files):
+        records = tmp_path / name
+        done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
+                               "--rootdir", str(suite), "-c", os.devnull, *map(str, files)], cwd=REPO, text=True,
+                              capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
+        assert done.returncode == 0, done.stdout + done.stderr
+        return premerge.build(records, "sha")["units"]
+
+    # A fresh worker hits the producer's entry, then computes the oracle without any producer-side caches.
+    files = sorted(suite.glob("test_*.py"))
+    units = run("producer", files[:-4]) | run("consumer", files[-4:])
+    one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
-    cold, warm, plant, off = (next(set(deps) for unit, deps in data["units"].items() if unit.endswith(f"test_w{i}.py"))
-                              for i in range(2, 6))
+    cold, warm, plant, no_lines, off = (set(units[f"test_w{i}.py"]) for i in range(2, 7))
     assert {"tensor_engine/solve.py", "docs/todo.md", "tests/slope_null.py"} <= off
-    assert "*" in data["units"]["test_forked.py"]
+    assert "*" in units["test_forked.py"]
     assert cold == off
-    assert warm == off
+    assert warm == off == no_lines
+    lines = {name: int((tmp_path / name).read_text(), 16) for name in ("cold", "warm", "no_lines", "off")}
+    assert lines["cold"] == lines["warm"] == lines["off"] != 0
+    assert lines["no_lines"] == 0
     assert {"tensor_engine/solve.py", "docs/todo.md", "tests/slope_null.py"} <= off - plant
 
 

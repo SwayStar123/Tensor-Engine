@@ -1,17 +1,17 @@
 """A real cached derivation in test_premerge's isolated map run, including a hit stripped of its dependencies."""
 import functools
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from tests import cached, derive_cache, disk_cache, read_stamp
+from tests import cached, derive_cache, disk_cache, read_stamp, slope_null
 
 PLANTS = {}     # the differential oracle is the uncached unit, not a verdict in test_plants.SOURCES
 
 
 @cached.cache
 def reading():
-    from tests import slope_null
     return slope_null.log_slope((1.0, 2.0), (1.0, 2.0))
 
 
@@ -20,13 +20,22 @@ def indirect():
     return reading()
 
 
-def compute():
+class Input:
+    def __init__(self):
+        self.depth = 0
+
+    @functools.cached_property
+    def size(self):
+        read_stamp.merge(read_stamp.REPO, {"files": ["docs/todo.md"], "versions": {}})
+        return self.depth
+
+
+def compute(data):
     from tensor_engine import ADAM, derive_for
     from tensor_engine.model_zoo.models import mlp
     compute.calls += 1
     assert indirect() > 0
-    read_stamp.merge(read_stamp.REPO, {"files": ["docs/todo.md"], "versions": {}})
-    return len(derive_for(mlp(depth=0), ADAM).params)
+    return len(derive_for(mlp(depth=data.size), ADAM).params)
 
 
 compute.calls = 0
@@ -36,19 +45,38 @@ def probe(mode, monkeypatch):
     from tests import map_mode
     monkeypatch.setattr(disk_cache, "ROOT", map_mode.DIR.parent / "cache")
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    data = Input()
+    if mode == "cold":
+        assert data.size == 0    # producer has a filled argument memo; consumer doesn't
     if mode == "off":
         monkeypatch.setattr(disk_cache, "ROOT", None)
-        indirect.cache_clear()
-        cached.clear()
     if mode == "plant":
         monkeypatch.setattr(map_mode, "replay", lambda record: None)
+    if mode == "no_lines":
+        replay = map_mode.replay
+
+        def paths_only(record):
+            record.lines = dict.fromkeys(record.lines, 0)
+            replay(record)
+        monkeypatch.setattr(map_mode, "replay", paths_only)
     before = compute.calls
-    assert derive_cache.wrap(compute)() > 0
+    assert derive_cache.wrap(compute)(data) > 0
     assert compute.calls - before == int(mode in ("cold", "off")), mode
+    # Compare line observations before projection to paths in the worker JSON.
+    bucket = map_mode._stack[-1]
+    direct = bucket.session.get_data().lines(str(read_stamp.REPO / "tensor_engine/solve.py")) or ()
+    lines = bucket.record.lines.get("tensor_engine/solve.py", 0) | map_mode._bits(direct)
+    (map_mode.DIR.parent / mode).write_text(hex(lines))
 
 
 def read(path):
     return path.read_text()
+
+
+def child(path):
+    value = subprocess.check_output([sys.executable, "-c", "import sys; print(open(sys.argv[1]).read())", str(path)])
+    path.write_text("changed by parent")
+    return value.strip()
 
 
 def invalidations(tmp_path, monkeypatch):
@@ -65,6 +93,9 @@ def invalidations(tmp_path, monkeypatch):
         derive_cache.store(entry, False, "without attribution", ())
         assert shared(path) == "changed"
         assert entry.read_bytes().startswith(derive_cache.MAPPED)
+        through_child = derive_cache.wrap(child)
+        assert through_child(path) == b"changed"
+        assert through_child(path) == b"changed by parent"
 
 
 def fork():
@@ -76,3 +107,22 @@ def forked(tmp_path, monkeypatch):
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
     derive_cache.wrap(fork)()
     assert not list(tmp_path.rglob("*.pkl"))
+
+
+@functools.cache
+def imported(path):
+    return path.read_text()
+
+
+def lazy(path):
+    return imported(path)
+
+
+def collection_hit(tmp_path, monkeypatch, path):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    shared = derive_cache.wrap(lazy)
+    assert shared(path) == "a"
+    path.write_text("changed")
+    imported.cache_clear()
+    assert shared(path) == "changed"

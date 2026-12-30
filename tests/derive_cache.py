@@ -399,7 +399,7 @@ def wrap(original):
             else:
                 depth[0] += 1
                 try:
-                    with recorder.capture() if recorder else nullcontext() as record:
+                    with recorder.capture(arguments) if recorder else nullcontext() as record:
                         start = time.perf_counter()
                         try:
                             with warnings.catch_warnings(record=True) as caught:

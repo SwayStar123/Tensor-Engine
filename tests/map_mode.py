@@ -5,7 +5,7 @@ Invariant: a unit records a superset of what it would with every cache off. A de
 lines and stamped reads, including earlier cache fills it hit. A hit contributes that union just like a miss.
 
 - Executed files: a fresh sysmon session per unit, non-function fixture setup (its users get its files), derive
-  miss and one for everything else (imports, collection). A sysmon session records a line on its first hit
+  miss. Outside them use a trace hook (also catches cache fills during collection). Sysmon records a line on first hit
   only, so one session per unit records every line the unit runs (a context switch inside one session would not:
   coverage warns ``no-sysmon-context``).
 - Reads: every repository file or directory the unit's process and its Python children read (`tests.read_stamp`'s
@@ -53,6 +53,7 @@ FORKED = "*"
 class _Record:
     lines: dict[str, int] = field(default_factory=dict)    # bit n = line n; compact unions across many caches
     reads: dict[str, str] = field(default_factory=dict)    # path -> digest at read; "" if inconsistent
+    complete: bool = True
 
     def executed(self, name, bits):
         self.lines[name] = self.lines.get(name, 0) | bits
@@ -64,6 +65,7 @@ class _Record:
         return {"files": self.reads, "versions": {}}     # one run: interpreter and packages fixed
 
     def merge(self, other):
+        self.complete &= other.complete
         for name, lines in other.lines.items():
             self.executed(name, lines)
         for name, digest in other.reads.items():
@@ -91,6 +93,8 @@ _import_lines: dict[str, set[int]] = {}
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
 _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earlier filling buckets
 _owner = None
+_bodies = set()
+_loading = None     # outermost import-time cache fill: (frame, observations, counts)
 _namespaces: dict[str, tuple[dict, dict]] = {}  # engine module: (its namespace, copies of its containers) after import
 CONTAINERS = (dict, list, set, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
 # the run's own machinery among the test helpers: never reset
@@ -117,18 +121,20 @@ def _reader() -> str | None:
     return "<none>"
 
 
-def _note(paths) -> None:
+def _note(paths, *, journal=False) -> None:
     names = {name for path in paths if (name := _relative(str(path)))}
     if not names:
         return
-    if _stack and _stack[-1].name != "import":
+    record = _stack[-1].record if _stack else _loading[1] if _loading else None
+    if record is not None:
         for name in names:
             try:
-                digest = read_stamp._digest(read_stamp.REPO / name)
+                # A child journals paths at exit, not the contents it saw. Never stamp those after the fact.
+                digest = "" if journal else read_stamp._digest(read_stamp.REPO / name)
             except OSError:
                 digest = ""
-            _stack[-1].record.read(name, digest)
-    elif (reader := _reader()) is not None:
+            record.read(name, digest)
+    if not _stack and (reader := _reader()) is not None:
         _import_reads.setdefault(reader, set()).update(names)
 
 
@@ -147,8 +153,11 @@ class _Tee(set):
 
 
 def _forks(event, args) -> None:
-    if event == "os.fork" and _stack and _stack[-1].name != "import":
-        _stack[-1].record.read(FORKED, "")
+    if event == "os.fork":
+        if _stack:
+            _stack[-1].record.read(FORKED, "")
+        if _loading:
+            _loading[1].read(FORKED, "")
 
 
 def _bits(lines):
@@ -185,7 +194,10 @@ def _watch(wrapper):
     if wrapper in _fillers:
         return
     totals = [0, 0]
-    _fillers[wrapper] = totals, _Record()
+    code = getattr(wrapper.__wrapped__, "__code__", None)
+    if code is not None:
+        _bodies.add(code)
+    _fillers[wrapper] = totals, _Record(complete=not wrapper.cache_info().currsize and code is not None)
     ref = weakref.ref(wrapper)
 
     def clear():
@@ -220,67 +232,106 @@ def _watch_caches():
     functools.update_wrapper = updated
 
 
+def _unwatch_caches():
+    if sys.gettrace() is _collect:
+        sys.settrace(None)
+    functools.update_wrapper = functools.update_wrapper.__wrapped__
+    for cache in _fillers:
+        del cache.cache_clear
+    _fillers.clear()
+
+
 def _tally():
     # Keep pre-existing wrappers alive until we have counted hits (even if their last owner lets go).
     return {cache: (hits + info.hits, misses + info.misses)
             for cache, ((hits, misses), _) in _fillers.items() for info in [cache.cache_info()]}
 
 
-def _pause(bucket, final=False):
+def _pause(bucket):
     """Close over previous fills before publishing this bucket (also its prefix before a nested capture)."""
     bucket.session.stop()
-    if bucket.name == "import" and not final:
-        return
     data = bucket.session.get_data()
     record = bucket.record
     for path in data.measured_files():
         if (name := _relative(path)) is not None:
             record.executed(name, _bits(data.lines(path) or ()))
-    if bucket.name == "import":
-        return
     if journal := os.environ.get(read_stamp.JOURNAL):
         path = Path(journal)
         if path.stat().st_size:
-            _note(read_stamp.journal(path)["files"])
+            _note(read_stamp.journal(path)["files"], journal=True)
+    _share(record, bucket.before)
+
+
+def _share(record, before, outer=None):
+    """A hit can use any earlier fill. Inside a bucket all newly computed values are covered directly."""
     filled = []
     for cache, (hits, misses) in _tally().items():
-        old_hits, old_misses = bucket.before.get(cache, (0, 0))
+        old_hits, old_misses = before.get(cache, (0, 0))
         _, history = _fillers[cache]
         if hits > old_hits:
             record.merge(history)
-        if misses > old_misses:
+        # The outer miss has already been counted on entry to the wrapped function.
+        if misses > old_misses or outer is not None and getattr(cache.__wrapped__, "__code__", None) is outer:
             filled.append(history)
     for history in filled:
         history.merge(record)
 
 
+def _collect(frame, event, arg):
+    """Only during imports, including conftest before pytest_configure. Trace each outer cache fill rather
+    than charging every hitter for the entire collection. The global import index still gets every line."""
+    global _loading
+    code = frame.f_code
+    if event == "call":
+        if _loading is None and code in _bodies:
+            _loading = frame, _Record(), _tally()
+        # Recorder machinery is always a full-suite change. Don't trace its import-time heap walks.
+        if not _loading and frame.f_globals.get("__name__") in MACHINERY:
+            return None
+        if not code.co_filename.startswith(ROOT) or _relative(code.co_filename).partition("/")[0] not in OWN:
+            return _collect if _loading and frame is _loading[0] else None
+    elif event == "line":
+        name = _relative(code.co_filename)
+        if name is not None and name.partition("/")[0] in OWN:
+            _import_lines.setdefault(name, set()).add(frame.f_lineno)
+            if _loading:
+                _loading[1].executed(name, 1 << frame.f_lineno)
+    elif event == "return" and _loading and frame is _loading[0]:
+        _, record, before = _loading
+        _loading = None
+        _share(record, before, code)
+    return _collect
+
+
 def _push(name: str) -> None:
     if _stack:
         _pause(_stack[-1])
-    _stack.append(_Bucket(name, _session(), {} if name == "import" else _tally()))
+    else:
+        sys.settrace(None)
+    _stack.append(_Bucket(name, _session(), _tally()))
     _stack[-1].start()
 
 
 def _pop() -> None:
-    _pause(_stack[-1], final=True)
+    _pause(_stack[-1])
     bucket = _stack.pop()
     record = bucket.record
     if bucket.name == "derive":
         _stack[-1].record.merge(record)
     else:
-        importing = bucket.name == "import"
-        if not importing:
-            files = _files.setdefault(bucket.name, set())
-            files.update(record.lines)
-            files.update(record.reads)
+        files = _files.setdefault(bucket.name, set())
+        files.update(record.lines)
+        files.update(record.reads)
         for name, lines in record.lines.items():
-            ran = lines if importing else lines & _module_level(name)
+            ran = lines & _module_level(name)
             while ran:
                 line = ran.bit_length() - 1
                 _import_lines.setdefault(name, set()).add(line)
                 ran ^= 1 << line
     if _stack:
         _stack[-1].start()
+    else:
+        sys.settrace(_collect)
 
 
 def observing(tool):
@@ -293,21 +344,70 @@ def tracing():
 
 
 def active():
-    return (_owner == os.getpid() and _stack and _stack[-1].name != "import" and isinstance(read_stamp._files, _Tee)
+    return (_owner == os.getpid() and _stack and isinstance(read_stamp._files, _Tee)
             and coverage.Coverage.current() is _stack[-1].session)
 
 
 @contextmanager
-def capture():
+def _cold(arguments):
+    """The key ignores filled argument properties, Graph's geometry and any enclosing structural scope.
+    Compute from their cold state, without replacing the caller's memoized objects."""
+    from tensor_engine.defn import memo
+    from tensor_engine.graph import Graph
+
+    _, _, args, kwargs = arguments
+    graphs = [obj for obj in (*args, *kwargs.values()) if isinstance(obj, Graph)]
+    saved = [(g, g.geometry_memo) for g in graphs]
+    token = memo._current.set(None)
+    # A cached_property normally disappears behind its filled instance attribute. Temporarily make it a data
+    # descriptor so even a hit (also on an engine global) computes once in this capture's private memo.
+    descriptor = functools.cached_property
+    original = descriptor.__get__
+    local = {}
+
+    def get(prop, obj, owner=None):
+        if obj is None or prop.func.__module__.partition(".")[0] not in OWN:
+            return original(prop, obj, owner)
+        key = prop, id(obj)
+        if key not in local:
+            local[key] = obj, prop.func(obj)
+        return local[key][1]
+
+    def assign(prop, obj, value):
+        vars(obj)[prop.attrname] = value
+        local.pop((prop, id(obj)), None)
+
+    def delete(prop, obj):
+        del vars(obj)[prop.attrname]
+        local.pop((prop, id(obj)), None)
+
+    try:
+        for graph, _ in saved:
+            graph.geometry_memo = None
+        descriptor.__get__, descriptor.__set__, descriptor.__delete__ = get, assign, delete
+        yield
+    finally:
+        del descriptor.__set__, descriptor.__delete__
+        descriptor.__get__ = original
+        for graph, previous in saved:
+            graph.geometry_memo = previous
+        memo._current.reset(token)
+
+
+@contextmanager
+def capture(arguments):
     _push("derive")
     try:
-        yield _stack[-1].record
+        with _cold(arguments):
+            yield _stack[-1].record
     finally:
         _pop()
 
 
 def valid(record):
-    if not active() or not isinstance(record, _Record) or not record.lines or "" in record.reads.values():
+    if not active() or not isinstance(record, _Record) or not record.lines or not record.complete:
+        return False
+    if "" in record.reads.values():
         return False
     try:
         return read_stamp.holds(read_stamp.REPO, record.stamp())
@@ -357,24 +457,29 @@ def _reset() -> None:
                     space[key].update(copy)
 
 
-def pytest_configure(config):
+@pytest.hookimpl(tryfirst=True)
+def pytest_load_initial_conftests(early_config):
     if DIR is None:
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
-    if config.pluginmanager.hasplugin("_cov"):
-        raise pytest.UsageError("tests.map_mode runs its own coverage sessions: drop the --cov options")
-    os.environ["COVERAGE_CORE"] = "sysmon"
+    if early_config.pluginmanager.hasplugin("_cov") or sys.gettrace() is not None:
+        raise pytest.UsageError("tests.map_mode needs its own tracer: drop the --cov options")
     sys.addaudithook(_forks)
-    read_stamp.install()        # (the suite's conftest installs it first; a run without it records reads from here)
+    read_stamp.install()
     read_stamp._files = _Tee(read_stamp._files)
+    _watch_caches()
+    early_config.add_cleanup(_unwatch_caches)
+    sys.settrace(_collect)
+
+
+def pytest_configure(config):
     global _owner
     _owner = os.getpid()
-    _watch_caches()
+    os.environ["COVERAGE_CORE"] = "sysmon"
     derive_cache.recorder = sys.modules[__name__]
     site = Path(tempfile.mkdtemp())     # Python children journal their reads (`disk_cache.SITECUSTOMIZE`)
     (site / "sitecustomize.py").write_text(disk_cache.SITECUSTOMIZE)
     os.environ["PYTHONPATH"] = os.pathsep.join([str(site), str(read_stamp.REPO),
                                                 *filter(None, [os.environ.get("PYTHONPATH")])])
-    _push("import")
     import tensor_engine
     for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
         importlib.import_module(module.name)
@@ -396,7 +501,7 @@ def pytest_runtest_protocol(item, nextitem):
     unit = schedule.unit_of(item.nodeid)
     if not _namespaces:
         _snapshot()     # after collection: what the test modules set up at import is kept
-    if _stack[-1].name != f"unit:{unit}":
+    if not _stack or _stack[-1].name != f"unit:{unit}":
         _push(f"unit:{unit}")
     journal = Path(tempfile.mkstemp(suffix=".reads")[1])
     os.environ[read_stamp.JOURNAL] = str(journal)
@@ -405,7 +510,7 @@ def pytest_runtest_protocol(item, nextitem):
     finally:
         del os.environ[read_stamp.JOURNAL]
         if journal.stat().st_size:
-            _note(read_stamp.journal(journal)["files"])
+            _note(read_stamp.journal(journal)["files"], journal=True)
         journal.unlink()
         if nextitem is None or schedule.unit_of(nextitem.nodeid) != unit:
             _pop()
@@ -424,6 +529,7 @@ def pytest_runtest_teardown(item):
 def pytest_sessionfinish(session):
     while _stack:
         _pop()
+    sys.settrace(None)
     derive_cache.recorder = None
     worker = os.environ.get("PYTEST_XDIST_WORKER", "controller")
     DIR.mkdir(parents=True, exist_ok=True)
