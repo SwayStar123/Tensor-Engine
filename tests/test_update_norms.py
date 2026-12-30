@@ -631,7 +631,7 @@ def test_post_moment_rules_and_settings():
     rank = Mono.of(seq=1)
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").cap == rank
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").structure == "flat"
-    with pytest.raises(DerivationError, match="flat update below full rank"):
+    with pytest.raises(DerivationError, match="entrywise normalised flat step below full rank"):
         PostSecondMoment(Orthogonal(rank=rank), "entry")
     with pytest.raises(ValueError, match="no rank cap"):
         SignOrthogonal(rank=rank)

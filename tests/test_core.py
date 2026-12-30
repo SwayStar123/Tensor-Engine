@@ -108,6 +108,15 @@ def test_malformed_requests_are_refused():
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
 
 
+@pytest.mark.parametrize("inner", ["spectral width:1", "rotated 1 1 0 0 0 width:1", "balanced 1 4",
+                                   "entrywise spectral width:1"])
+def test_an_entrywise_normalised_capped_flat_step_is_refused(inner):
+    """`Desc.wf`: no reading of an entrywise division of a flat step below full rank; uncapped, it stays flat."""
+    for op in ("structure", "rank"):
+        assert core.request(f"{op} entrywise {inner}").startswith("error "), (op, inner)
+    assert core.structure("entrywise spectral _") is Structure.FLAT
+
+
 HEAP_PROBE = """
 import ctypes, threading
 from tensor_engine import core

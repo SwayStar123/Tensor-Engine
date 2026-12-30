@@ -646,10 +646,11 @@ class PostSecondMoment(Wrapper):
             if tails > 1:
                 raise DerivationError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
                                       f"inner's filter, which has {tails}")
-        if (self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank
-                and self.inner.structure == Structure.FLAT and self.inner.cap is not None):
-            raise DerivationError(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "
-                                  "division of a flat update below full rank is not derived")
+        if self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank:
+            try:                    # the core refuses an entrywise division of a capped flat step (`Desc.wf`)
+                self.structure
+            except core.CoreError as error:
+                raise DerivationError(f"PostSecondMoment of {self.inner.name}: {error}") from error
 
     @property
     def name(self):

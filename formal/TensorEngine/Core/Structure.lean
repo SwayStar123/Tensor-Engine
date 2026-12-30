@@ -2,6 +2,8 @@
    input (`rules.update_gains`), decided from its transform's structure-relevant fields (`calculus.Transform.descriptor`,
    trusted as the transform's). The engine's `Transform.structure` is this decision (`tensor_engine/core.py`
    `structure`), and a certificate's replay reads it from the `xf` lines in place of the `st` entry (`Core/Cert.lean`).
+   An entrywise normalised step (`PostSecondMoment`) is read only over an inner step that is not flat below full rank
+   (`Desc.wf`; its flat reading rests on the stated `ENTRY_MOMENTS_SPREAD`): the parser refuses the others.
    Soundness: `Proofs/Core/Structure.lean`. Lean core only. -/
 import TensorEngine.Rules.Fields
 
@@ -70,6 +72,22 @@ def Desc.decide : Desc → Kind
   | .balanced rankOne n => if !rankOne then .sign else if signOuter n then .aligned else .flat
   | .entrywise d => if d = .plain then .sign else d.decide
 
+/-- The rank cap of the descriptor's flat step: an orthogonalised or SOAP step's own, one for a rank-one gradient's
+    balanced step (`update_norms.Balanced.cap`), none for the others (an entrywise normalised step: its inner is
+    uncapped where flat, `wf`). -/
+def Desc.cap : Desc → Cap
+  | .spectral c | .rotated _ _ _ _ _ c => c
+  | .balanced true _ => Cap.one
+  | _ => .none
+
+/-- An entrywise normalised flat step below full rank is not derived. -/
+def cappedFlat (d : Desc) : Bool := d.decide == .flat && d.cap != .none
+
+/-- Every entrywise normalisation is of a step that is not `cappedFlat`. -/
+def Desc.wf : Desc → Bool
+  | .entrywise d => d.wf && !cappedFlat d
+  | _ => true
+
 def bool : String → Except String Bool
   | "1" => pure true
   | "0" => pure false
@@ -86,13 +104,16 @@ def rat (t : String) : Except String Rat := (parseRat t).elim (throw s!"bad rati
 def Desc.parse : List String → Except String Desc
   | ["plain"] => pure .plain
   | ["elementwise"] => pure .elementwise
-  | ["spectral", c] => .spectral <$> cap c
+  | ["spectral", c] => .spectral <$> Structure.cap c
   | ["rotated", l, r, sl, sr, b, c] => do
-    pure (.rotated (← bool l) (← bool r) (← rat sl) (← rat sr) (← bool b) (← cap c))
+    pure (.rotated (← bool l) (← bool r) (← rat sl) (← rat sr) (← bool b) (← Structure.cap c))
   | ["balanced", one, n] => do
     let some iterations := n.toNat? | throw s!"bad iteration count '{n}'"
     pure (.balanced (← bool one) iterations)
-  | "entrywise" :: ts => .entrywise <$> Desc.parse ts
+  | "entrywise" :: ts => do
+    let d ← Desc.parse ts
+    if cappedFlat d then throw "an entrywise normalised flat step below full rank is not derived"
+    pure (.entrywise d)
   | ts => throw s!"bad transform descriptor {ts}"
 
 end TensorEngine.Core.Structure
