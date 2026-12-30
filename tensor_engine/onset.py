@@ -71,6 +71,13 @@ MOVED_VALUES = Stated(
     "to the contraction's kernel: at least one output entry varies with it.",
 )
 
+PERSISTENT_SUPPORT = Stated(
+    "persistent support of a moved value",
+    "A moved value already live at known inputs stays live when its operands cease to be known. On each backward "
+    "and finite-change path reading it, its support still overlaps the other factors and their contributions "
+    "do not exactly cancel. The earlier variation certificate alone gives neither guarantee.",
+)
+
 DRAW_ON_MOTION = Stated(
     "conditional draw support on moved inputs",
     "At a drawn parameter acting on moved operands, the current parameter retains generic variation conditional "
@@ -214,7 +221,7 @@ class _Unevaluated:
     moved: bool = False     # depends on a conditional variation reading, not an unrestricted draw
 
 
-# Already live under a variation premise, but its operands are no longer known. Not evidence of any new onset.
+# Already live, but its operands are no longer known. No forward sign; later uses need PERSISTENT_SUPPORT.
 _LOST = _Unevaluated(frozenset(), True)
 
 
@@ -236,7 +243,8 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
             return value
         action = _uses_motion(known)
         mixed = None in known or _LOST in known or _draws(op)
-        if mixed and carried is not None and op.output.name in carried:
+        if mixed and stated is not None and carried is not None and op.output.name in carried:
+            stated.add(PERSISTENT_SUPPORT)
             return _LOST
         if mixed and not action:
             return None

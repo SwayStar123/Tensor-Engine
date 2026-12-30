@@ -1200,9 +1200,14 @@ def _draw_on_motion(tied: bool) -> Graph:
 
 
 def test_a_moved_read_keeps_its_condition_at_later_steps_and_through_draws(monkeypatch):
-    from tensor_engine.onset import DRAW_ON_MOTION
-    delayed = nd.onset(_delayed_input(False))
+    from tensor_engine.onset import DRAW_ON_MOTION, PERSISTENT_SUPPORT
+    g = _delayed_input(False)
+    a, h = g.tensors["W"], g.tensors["Z"]
+    b = g.zero(h, "b")
+    g.loss(g.mul(g.mul(b, a, "ba"), h, "bah"))
+    delayed = nd.onset(g)
     assert delayed.nonzero["W"] == 1 and delayed.nonzero["Z"] == 2
+    assert delayed.grad["b"] == 3 and PERSISTENT_SUPPORT in delayed.stated
     with pytest.raises(DerivationError, match="u: .*step 2"):
         nd.onset(_delayed_input(True))
     drawn = nd.onset(_draw_on_motion(False))
