@@ -556,3 +556,51 @@ def test_a_constant_gain_shares_only_until_its_first_step():
     assert result.update == {"gain": 1, "head.weight": 2}
     assert result.nonzero["norm"] == result.change["norm"] == 1
     assert result.eps_dominated == ["norm"]
+
+
+@pytest.mark.parametrize("difference", [
+    lambda x, y, m: (x + y) - (x + m),
+    lambda x, y, m: y - torch.cat([m] * 4, dim=-1),
+], ids=["translated", "joined"])
+def test_copied_difference_keeps_its_value_through_transport(difference):
+    class Difference(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.head = nn.Linear(4, 3, bias=False)
+
+        def forward(self, x):
+            y = _expand(x, 4)
+            return self.head(difference(x, y, y.mean(-1, keepdim=True)))
+
+    model = Difference(8)
+    _backward(model)
+    assert not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(_trace(Difference), strict=False)
+
+
+def test_the_uniform_gain_releases_the_projection_tangent_on_movement():
+    class Gated(Read):
+        def __init__(self, n):
+            super().__init__(n, _expand, int, None)
+            self.proj = nn.Linear(4, 1, bias=False)
+            self.gain = nn.Parameter(torch.ones(n))
+            self.norm = nn.LayerNorm(n, eps=1 / 16, elementwise_affine=False)
+
+        def forward(self, x):
+            y = self.proj(x).expand(-1, -1, self.n)
+            return self.head(self.norm(torch.sigmoid(y * self.gain)))
+
+    model = Gated(8)
+    with torch.no_grad():
+        model.proj.weight.fill_(1 / 128)
+        model.head.weight[:, 1::2] = -model.head.weight[:, 0::2]
+    opt = torch.optim.SGD(model.parameters(), lr=0.01)
+    _backward(model)
+    assert model.gain.grad.count_nonzero() and not model.proj.weight.grad.count_nonzero()
+    opt.step()
+    opt.zero_grad()
+    _backward(model)
+    assert model.proj.weight.grad.count_nonzero() and model.head.weight.grad.count_nonzero()
+    result = onset(_trace(Gated), strict=False)
+    assert result.update == {"gain": 1, "proj.weight": 2, "head.weight": 2}
