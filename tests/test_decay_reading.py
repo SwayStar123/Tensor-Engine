@@ -308,19 +308,26 @@ def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step
     assert (moved == (40, 40)) if case == "heads" else "may move along ['patches']" in moved
 
 
-def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions():
+@pytest.mark.parametrize("normalized", [False, True], ids=["fixed-action", "normalized"])
+def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions(normalized):
     """With the graph, a Run's T = D / B misses a move of the positions per example: refused there, a width move and
     each build's own steps admitted."""
     run = RUNS[0]
     positions = Mono.of(seq=1)
     assert step_positions(deep_transformer(branch_scale=HALF, positions=positions)) == {"batch", "seq"}
+    # Both blocks are position-wise: a mixing step would refuse the seq move before reading the run's steps.
     g = Graph(positions=positions)
-    width = g.dim("d")
-    x = g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), width, "embed")
-    s = g.stream(x, "stream", depth=Mono.of(depth=1))
-    # Keep the block's P_eff fixed: the tested move is the run's, not an lr crossover.
-    h = g.residual(s, g.linear(s, width, "W", positions=ONE), "res", scale=HALF)
-    g.loss(g.linear(h, g.dim("out"), "V"))
+    if normalized:
+        width = g.dim("d", width=1)
+        h = g.stream(g.linear(g.input("x", g.dim("in")), width, "embed"), "stream", depth=Mono.of(depth=1))
+        branch = g.linear(g.norm(h, "ln"), width, "W")
+    else:
+        width = g.dim("d")
+        x = g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), width, "embed")
+        h = g.stream(x, "stream", depth=Mono.of(depth=1))
+        # Keep the block's P_eff fixed: the tested move is the run's, not an lr crossover.
+        branch = g.linear(h, width, "W", positions=ONE)
+    g.loss(g.linear(g.residual(h, branch, "res", scale=HALF), g.dim("out"), "V"))
     d = derive_for(g, ADAM)
     name, rule = next((n, r) for n, r in parameterize(d, ADAM, run=run).items() if r.decay_reading is not None)
     params = {name: torch.zeros(*[2] * len(d.graph.params[name].shape), requires_grad=True)}
