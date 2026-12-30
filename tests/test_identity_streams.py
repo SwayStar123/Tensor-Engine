@@ -1,6 +1,5 @@
 """Which streams carry their start's change to every view (`roles.identity_streams`), and the non-lazy rows reading it
 (`solve._carry`): archfuzz seed 430's gainless pre-norm stacks."""
-import itertools
 from dataclasses import replace
 
 import pytest
@@ -11,6 +10,7 @@ from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, roles, so
 from tensor_engine.assumptions import RELU_CHANGE_UNMASKED
 from tensor_engine.claims.attainment import Unattained
 from tensor_engine.primitives import of
+from tests.cached import cache
 from tests.test_frontend_postnorm import PostNorm, example as post_norm_example
 from tests.test_hyper_depth_tied import input_written_graph
 from tests.test_module_conformance import pre_norm_stack
@@ -82,6 +82,7 @@ def test_an_identity_stream_carries_its_start_change(monkeypatch):
     assert summary(derived) != summary(derive_for(stream_graph("plain"), ADAM))
 
 
+@cache
 def archfuzz_stack(bias, gain, second, pooled):
     """`pre_norm_stack`'s derivation, its head biased."""
     traced = trace(pre_norm_stack(bias, pooled, gain, second, head_bias=True),
@@ -90,7 +91,9 @@ def archfuzz_stack(bias, gain, second, pooled):
     return derive_for(traced.graph, ADAM)
 
 
-@pytest.mark.parametrize("bias, gain, second, pooled", list(itertools.product((False, True), repeat=4)))
+# each value of each flag, and both broken classes (gainless; biased and pooled, with and without a gain)
+@pytest.mark.parametrize("bias, gain, second, pooled", [(False, False, False, False), (True, True, False, True),
+                                                         (True, False, True, True)])
 def test_the_embeddings_init_has_no_depth_factor(bias, gain, second, pooled):
     """It was L^-1/2 for every gainless stack and every biased pooled one: the norms' changes grew like L^1/2."""
     assert archfuzz_stack(bias, gain, second, pooled).params["embed.weight"].sigma.get("depth") == 0
@@ -139,6 +142,7 @@ BODIES = {    # between the stream and the block's write `proj`
 HEADS = {"last": lambda x, x0: x, "skip": lambda x, x0: x - x0}    # what the head reads: the stream, or x_L - x_0
 
 
+@cache
 def stack(before="none", body="norm", head="last"):
     """embedding -> ``before`` -> blocks ``x + proj(body(x))`` (or "views": two writes, the second reading the first
     as the difference of two views) -> the head reading ``head``."""

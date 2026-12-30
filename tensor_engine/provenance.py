@@ -2602,6 +2602,10 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
 def broadcast_parameter_means(graph: Graph):
     """Each parameter use's broadcast sum's (`copy_sums`; none: no sum) mean: a structural zero, identical copies'
     whole gradient, or a stated Theta(1) loss/data mean, training-built or, where the sum is a bound, at init too."""
+    return cached(("broadcast means",), graph, lambda: _broadcast_parameter_means(graph))
+
+
+def _broadcast_parameter_means(graph: Graph):
     from .onset import eps_dominated, invariances     # cycle: onset imports solve, which imports provenance
 
     # a normaliser its eps sets is no invariance
@@ -2628,4 +2632,4 @@ def broadcast_parameter_means(graph: Graph):
                 mean = BroadcastMean(Mono(), f"training-time mean loss-gradient contribution {over}",
                                      training_only=True, bound=True)
         out.append((op.output.name, mean))
-    return out
+    return tuple(out)

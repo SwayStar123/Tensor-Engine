@@ -287,9 +287,13 @@ def invariant_reliance(graph: Graph, copies: dict[str, frozenset[int]] | None = 
 def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     """The outputs of the ops whose input is zero at init (`zero_params`), so that a normaliser's eps sets them
     (`Primitive.eps_dominated`)."""
-    params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-    z = _zeros(graph, params)
-    return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
+    zero = frozenset(zero)
+
+    def compute():
+        params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
+        z = _zeros(graph, params)
+        return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
+    return rule_memo.once(("eps dominated", graph, zero), graph, compute)
 
 
 class Invariances(NamedTuple):
@@ -309,8 +313,14 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
     (default none); an op whose output is in ``dominated`` (`eps_dominated`) has none of its own invariances, which need
     its normalising moment above its eps; ``finite``, ``every``: as `invariant_params`'. ``exact``: without the
     rescaling kinds an op derives on a slot its `Rescaling.stated` covers (a floored norm's `SCALE`), so nothing rests
-    on a statement but the loss's own."""
+    on a statement but the loss's own. Once per arguments within a `rule_memo` scope (its readers only read it)."""
     copies = copies or {}
+    key = ("invariances", graph, frozenset(copies.items()), frozenset(dominated), finite, every, exact)
+    return rule_memo.once(key, graph, lambda: _invariances(graph, copies, dominated, finite, every, exact))
+
+
+def _invariances(graph: Graph, copies: dict[str, frozenset[int]], dominated: Collection[str], finite: bool,
+                 every: bool, exact: bool) -> Invariances:
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
     for t in graph.loss_inputs:
