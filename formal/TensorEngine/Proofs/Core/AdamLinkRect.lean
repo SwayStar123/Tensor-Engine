@@ -83,6 +83,27 @@ lemma input_source {r : ℕ} (hr : 2*i.val ≤ r) (x : p.Pos) (j : Fin n) (b : p
 
 def dense := Padded.gather (outBound i) (inBound i) fun a b => A.W (i,a,b)
 
+/-- One joint iid law for the dense arrays and vector seeds fed to train,
+    not just a marginal for each tile. Includes the unused matrix banks;
+    constant-initialized vector keys ignore their seeds. -/
+theorem dense_seed (T n : ℕ) :
+    let N := net lib
+    let J := Entry p.width (fun k => p.fan k) p.Tile n
+    let init := fun Z : Idx (N.nMat T) n → ℝ =>
+      train lib (N.W0 T Z) (N.g0 T Z) 0
+    (matsLaw (N.nMat T) n).map (fun Z (x : J) =>
+      match x with
+      | .inl ⟨i,a,b⟩ => dense (init Z) i a b
+      | .inr (k,j) => N.g0 T Z k j) = stdG J := by
+  intro N J init
+  let ι := Padded.labels (o := p.width) (d := fun i => p.fan i) (fun i => outBound i) (fun i => inBound i)
+  refine Eq.trans ?_ (Grid.seed_law N ι T n)
+  congr 1
+  funext Z x
+  rcases x with ⟨i,a,b⟩|⟨k,j⟩
+  · exact congrFun (congrFun (Padded.initial (fun i => outBound i) (fun i => inBound i) N T Z i) a) b
+  · rfl
+
 variable (hi : (p.layer i).op = .linear)
 include hi
 

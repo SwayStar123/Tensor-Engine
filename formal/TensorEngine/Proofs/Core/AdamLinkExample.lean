@@ -92,6 +92,7 @@ end Example
 #print axioms Example.reversed
 #print axioms Plan.head_width
 #print axioms Plan.one_head
+#print axioms Plan.dense_seed
 #print axioms Plan.dense_forward
 #print axioms Plan.dense_transpose
 #print axioms Plan.dense_step
