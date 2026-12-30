@@ -928,7 +928,10 @@ def _chart_nodes(expr):
                 wire.extend(("q", _fraction(Fraction(x.value))))
             except (ValueError, OverflowError):
                 return None
-        elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
+        elif isinstance(x, Co) and x.fn.isidentifier():
+            # The tape uses only the larger-operand share; min swaps its arguments.
+            if (x.attr != "max" if x.fn == "share" else x.attr is not None):
+                return None
             wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
         else:
             return None
@@ -991,7 +994,8 @@ def chart_profile(out, positive, negative, rounded=None):
         elif fn == "pow":
             node = co(fn, slots[int(next(tokens))], Const((), _read_fraction(tokens)))
         else:
-            node = co(fn, *(slots[int(next(tokens))] for _ in range(int(next(tokens)))))
+            args = (slots[int(next(tokens))] for _ in range(int(next(tokens))))
+            node = co(fn, *args, attr="max" if fn == "share" else None)
         slots.append(node)
     if next(tokens, None) is not None:
         raise CoreError("invalid scalar profile reply")

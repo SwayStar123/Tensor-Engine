@@ -199,6 +199,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   (pre-norm and normalized stream): its input (μP logits) is n^-1/2 at init but changes by Θ(1)
 
 ## L2 — backward rules (`rules.backward`)
+- Scalar charts (`Chart.profile_sound`): the real reverse tape agrees with forward selection everywhere
+  (pointwise max/min split ties equally), and with the derivative off a countable set of transverse ties.
+  The torch boundary is differential-tested; moment and secant transfer still require `CHART_LAW`.
 - [x] linear: `Ops.linearT` is the adjoint / VJP of `Ops.linear` (`linear_backward_adjoint`, HasDerivAt);
   E[(Wᵀg)_j²] = k² s² Σ g_i² for W independent of g (`linear_backward_random`, gradient-independence
   stated as an assumption); grown aligned part (a xᵀ)ᵀ g = x (a·g) (`linear_backward_aligned`; flat / sign

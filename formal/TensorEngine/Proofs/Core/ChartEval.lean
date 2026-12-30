@@ -31,12 +31,18 @@ def realUnary (op : Unary) (f : Fn) : Option Fn :=
   | .sin => some (Real.sin ∘ f)
   | .cos => some (Real.cos ∘ f)
 
+def extreme (upper : Bool) (x y : ℝ) := if upper then max x y else min x y
+
+def share (d : ℝ) : ℝ := (1 + Real.sign d) / 2
+
 def realBinary (op : Binary) (f g : Fn) : Option Fn :=
   match op with
   | .add => some fun z => f z + g z
   | .sub => some fun z => f z - g z
   | .mul => some fun z => f z * g z
   | .div => (inverse g).map fun h z => f z * h z
+  | .extreme b => some fun z => extreme b (f z) (g z)
+  | .share => some fun z => share (f z - g z)
 
 def reals : Algebra Fn := ⟨id, fun q _ => q, realUnary, realBinary⟩
 
@@ -250,6 +256,60 @@ lemma Good.unary (hx : Good x f) (op : Unary) : Models (unary op x) (realUnary o
     cases eq
     exact (hx.chart hq ht).softplus ht
 
+lemma Good.extreme (hx : Good x f) (hy : Good y g) (b : Bool) :
+    Good (x.extreme y b) (fun z => extreme b (f z) (g z)) := by
+  obtain ⟨_, e, hd⟩ := (hx.add hy.neg).unary (.rect false) _ rfl
+  cases e
+  have eq (a c : ℝ) :
+      Chart.extreme b a c = if b then c + rect false (a + -c) else a + -rect false (a + -c) := by
+    rcases le_total a c with h|h
+    · cases b <;> simp [Chart.extreme, rect, max_eq_right h, min_eq_left h,
+        max_eq_right (show a + -c ≤ 0 by linarith)]
+    · cases b <;> simp [Chart.extreme, rect, max_eq_left h, min_eq_right h,
+        max_eq_left (show 0 ≤ a + -c by linarith)]
+  simp only [eq]
+  cases b
+  · exact hx.add hd.neg
+  · exact hy.add hd
+
+lemma share_range (d : ℝ) : 0 ≤ share d ∧ share d ≤ 1 := by
+  rcases Real.sign_apply_eq d with h|h|h <;> norm_num [share, h]
+
+lemma Patch.Has.share {p : Patch} {t d : ℝ} (h : p.Has t d) (ht : 1 ≤ t) :
+    p.share.Has t (Chart.share d) := by
+  have pt (c : Rat) : Encloses t (point c).p (c : ℝ) :=
+    point_has c (by simpa [Radius.At, point] using ht)
+  unfold Patch.share
+  split
+  next hz =>
+    intro r
+    have hd := h r
+    simp [List.isEmpty_iff.mp hz, Encloses] at hd
+    simpa [hd, Chart.share] using pt (1/2)
+  split
+  next k hk =>
+    intro r
+    have hs := (h.peak ht hk r).2.sign
+    split at hs
+    next hp => simpa [Chart.share, hp, Real.sign_of_pos hs] using pt 1
+    next hn => simpa [Chart.share, hn, Real.sign_of_neg hs] using pt 0
+  intro _
+  apply noise_has ht
+  simpa [abs_of_nonneg (share_range d).1] using (share_range d).2
+
+lemma Good.share (hx : Good x f) (hy : Good y g) :
+    Good (x.share y) (fun z => share (f z - g z)) := by
+  refine ⟨fun _ => ⟨1, fun z _ => ?_⟩, (fun h => nomatch h),
+    fun z => nonneg (share_range _).1, ?_⟩
+  · rw [abs_of_nonneg (share_range _).1]
+    exact (share_range _).2
+  intro n b p e t ht
+  change ((x.add y.neg).map (some ∘ Patch.share) nn).get n b = some p at e
+  simp only [Summary.map, get_tabulate, Option.bind_eq_some_iff, Function.comp_apply,
+    Option.some.injEq] at e
+  obtain ⟨q, hq, rfl⟩ := e
+  exact ((hx.add hy.neg).chart hq ht).share ht
+
 lemma Good.binary (hx : Good x f) (hy : Good y g) (op : Binary) :
     Models (binary op x y) (realBinary op f g) := by
   cases op <;> simp only [Chart.binary, realBinary, sub_eq_add_neg]
@@ -258,6 +318,8 @@ lemma Good.binary (hx : Good x f) (hy : Good y g) (op : Binary) :
   · exact (hx.mul hy).models
   · simp only [Option.map_eq_bind]
     exact hy.inv.bind (fun h => (hx.mul h).models)
+  · exact (hx.extreme hy _).models
+  · exact (hx.share hy).models
 
 lemma good_input : Good calculus.input id := by
   refine ⟨compact_of_cont continuous_id, fun _ => continuous_id, fun _ => unknown _,?_⟩

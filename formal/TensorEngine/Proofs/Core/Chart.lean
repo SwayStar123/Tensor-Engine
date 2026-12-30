@@ -240,8 +240,7 @@ lemma profile_valid (v d : List Code) (sign : Option Bool) :
       exact degrees_sound h₁
 
 theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :
-    (∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z) ∧
-    Profile.Valid v d sign r := by
+    Selected v d ∧ Profile.Valid v d sign r := by
   simp only [checkedProfile, bind, pure, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
   obtain ⟨_,h₁,_,he,_,h₂,rfl,rfl⟩ := h
   unfold guard at h₁ h₂
@@ -371,7 +370,7 @@ private lemma lines_sound : Representation lines Line.Means := by
     intro z
     simp [Line.neg, hx z, add_comm]
   · intro op x f y g w h hx hy he hh
-    cases op <;> simp only [lines, realBinary] at he hh
+    cases op <;> simp only [lines, realBinary, reduceCtorEq] at he hh <;> try contradiction
     case div =>
       obtain ⟨u,hu,rfl⟩ := Option.map_eq_some_iff.mp hh
       obtain ⟨l,hl,e⟩ := Option.bind_eq_some_iff.mp he
@@ -449,6 +448,16 @@ private lemma weights_sound : Representation weights Dilation := by
       rw [inv_eq hu]
       simp only [hd c hc x, he c hc x, Rat.cast_sub, Real.rpow_sub hc, mul_inv_rev, div_eq_mul_inv]
       ring
+    case share => contradiction
+    case extreme b =>
+      split at hk
+      next h =>
+        subst e
+        cases hk
+        cases hh
+        have hp := (Real.rpow_pos_of_pos hc (d:ℝ)).le
+        cases b <;> simp [extreme, hd c hc x, he c hc x, mul_max_of_nonneg _ _ hp, mul_min_of_nonneg _ _ hp]
+      contradiction
     case mul =>
       cases hk
       cases hh

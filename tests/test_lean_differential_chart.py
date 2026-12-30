@@ -53,8 +53,20 @@ def test_chart_no_core(monkeypatch):
     assert core.chart(co("mul", X, X), 1) is None
 
 
-def test_profile_requires_a_derivative_at_every_real_input():
-    # A branch selected at a kink is not a derivative. The value-only chart remains meaningful.
+def test_extrema_pullback_matches_torch_at_crossings_and_ties():
+    x = torch.tensor([-2., -1., 0., 1., 2.], dtype=torch.float64, requires_grad=True)
+    ctx = SimpleNamespace(dtype=x.dtype)
+    # Both comparisons tie at zero, with different slopes. Check the composed selection too.
+    upper = co("max", X, co("sq", X))
+    lower = co("min", upper, co("mul", q(2), X))
+    for expr in (upper, lower):
+        _, slope = core.chart_profile(expr, False, False)
+        actual = interpret(Defn(slope), None, [x], None, ctx)
+        expected, = torch.autograd.grad(interpret(Defn(expr), None, [x], None, ctx).sum(), x)
+        torch.testing.assert_close(actual, expected)
+
+
+def test_value_only_leaves_do_not_supply_a_pullback():
     for out in (co("relu", X), co("abs", X), co("sqrt0", co("sq", X)), co("softplus", X)):
         assert core.chart(out, 1) is not None
         assert core.chart_profile(out, False, False) is None

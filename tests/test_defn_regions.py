@@ -70,6 +70,7 @@ def _execution(g, h, y, reference):
 @pytest.mark.parametrize("expr,reference,named", [
     pytest.param(lambda x: co("div", x, co("add", c(1), co("exp", co("neg", x)))), F.silu, "silu", id="silu_exp"),
     pytest.param(_sigmoid, torch.sigmoid, "sigmoid", id="sigmoid_tanh"),
+    pytest.param(lambda x: co("max", x, c(0)), lambda x: torch.maximum(x, x.new_zeros(())), "relu", id="relu_max"),
     pytest.param(_gelu, lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh", id="gelu_tanh_hand"),
     pytest.param(lambda x: co("mul", x, co("sigmoid", x)), F.silu, "silu", id="swish_hand"),
     pytest.param(lambda x: co("mul", co("sigmoid", x), x), F.silu, "silu", id="silu_gate"),
@@ -127,6 +128,9 @@ def test_no_core_region_refuses_registered_still_derives(monkeypatch):
     assert core.chart_profile(x, False, False) is None
     with pytest.raises(DerivationError, match="core unavailable"):
         g.define(t.Defn(co("sq", x)), [h], "sq")
+    for fn in ("max", "min"):
+        with pytest.raises(DerivationError, match="core unavailable"):
+            g.define(t.Defn(co(fn, x, co("neg", x))), [h], "extreme")
     _coefficients(g, g.define(t.Defn(co("relu", x)), [h], "named"))
 
 
@@ -238,10 +242,28 @@ def test_registered_slope_boundaries_compose(expr, reference, named):
     assert _coefficients(g, y) == _coefficients(ref, expected)
 
 
-# No tie-share or conditional derivative instruction in the proved chart calculus.
+def test_envelope_checks_the_selected_value_and_tied_slope():
+    g, h, x = _lift()
+    # max(x, x+1) is x+1, not |x|: order zero, not one, near zero.
+    y = g.define(t.Defn(co("max", x, co("add", x, c(1)))), [h], "shift")
+    assert core.chart(of(y.producer).defn(y.producer).out, -1).degree == 0
+    _execution(g, h, y, lambda a: a+1)
+    # At the positive unit atom the two slopes cancel exactly.
+    positive = g.act(h, "relu", "positive")
+    with pytest.raises(DerivationError, match="positive derivative"):
+        g.define(t.Defn(co("min", x, co("sub", c(2), x))), [positive], "tie")
+
+
+def test_max_of_two_ports_is_not_a_scalar_chart():
+    g, h, x = _lift()
+    other = g.linear(h, h.dims[0], "other")
+    out = co("max", x, t.Input(x.labels, 1))
+    assert core.chart_profile(out, False, False) is None
+    with pytest.raises(DerivationError, match="coordinatewise value, finite-change and adjoint claim"):
+        g.define(t.Defn(out), [h, other], "mixed")
+
+
 @pytest.mark.parametrize("expr,reference,named", [
-    pytest.param(lambda x: co("max", x, c(0)), F.relu, "relu", id="relu_max"),
-    pytest.param(lambda x: co("max", x, co("neg", x)), torch.abs, "abs", id="abs_max"),
     pytest.param(lambda x: co("div", x, co("add", co("abs", x), c(1))), F.softsign, None, id="softsign"),
     pytest.param(lambda x: co("sqrt", t.red("mean", (t.P,), co("sq", x))),
                  lambda x: x.square().mean(1).sqrt(), None, id="rms_pool"),

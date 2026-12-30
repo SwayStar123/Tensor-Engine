@@ -375,7 +375,7 @@ class _Quadrature(gauss_quad.Program):
             cost = max(-60, num - den + 1)
         elif op == "x":
             cost = 4  # expectations uses radii 12 and 16; the perturbation grid uses 12
-        elif op == "p":
+        elif op in ("p", "sign"):
             cost = 1
         elif op == "pi":
             cost = 2
@@ -464,6 +464,11 @@ def _instruction(b, n, x, y=None):
         return getattr(b, fn)(x, y)
     if fn == "div":
         return b.mul(x, b.inv(y))
+    if fn in ("max", "min"):
+        offset = b.abs(b.sub(x, y))
+        return b.scaled(Fraction(1, 2), (b.add if fn == "max" else b.sub)(b.add(x, y), offset))
+    if fn == "share" and n.attr == "max":
+        return b.scaled(Fraction(1, 2), b.add(b.rat(1), b.sign(b.sub(x, y))))
     if fn == "reciprocal":
         return b.inv(x)
     if fn == "rsqrt":

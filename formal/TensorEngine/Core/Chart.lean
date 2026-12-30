@@ -116,6 +116,13 @@ def Patch.power (x : Patch) (b : Rat) : Option Patch := do
 
 def unitBall := noise 0 1
 
+/-- Weight of the larger operand, as a function of its signed lead. -/
+def Patch.share (x : Patch) : Patch :=
+  if x.p.isEmpty then { point (1/2) with r := x.r }
+  else match x.peak with
+    | some k => { point (if k.positive then 1 else 0) with r := k.r }
+    | none => unitBall
+
 def Patch.bound (x : Patch) : Patch := ⟨(noise x.order (norm x.p)).p, x.r⟩
 
 /-- Substitute into |tanh u - u| ≤ u² or |tanh u - sign u| ≤ 1/u². -/
@@ -161,7 +168,7 @@ inductive Unary
   | exp | sin | cos | tanh | sigmoid | silu | gelu | softplus
 
 inductive Binary
-  | add | sub | mul | div
+  | add | sub | mul | div | extreme (upper : Bool) | share
 
 inductive Code
   | input
@@ -199,6 +206,9 @@ def decode (nodes : Array Scalar.Node) (n : Scalar.Node) : Option Code :=
     | "sub" => some (.binary .sub i j)
     | "mul" => some (if i = j then .unary (.natPow 2) i else .binary .mul i j)
     | "div" => some (.binary .div i j)
+    | "max" => some (.binary (.extreme true) i j)
+    | "min" => some (.binary (.extreme false) i j)
+    | "share" => some (.binary .share i j)
     | "pow" => do
       let some ⟨.const q,[]⟩ := nodes[j]? | none
       return .unary (if q = (q.num.natAbs : Rat) then .natPow q.num.natAbs else .power q) i
@@ -275,12 +285,21 @@ def unary (op : Unary) (x : Summary) : Option Summary :=
   | .sin => some (x.map (some ∘ Patch.sin))
   | .cos => some (x.map (some ∘ Patch.cos))
 
+def Summary.extreme (x y : Summary) (upper : Bool) : Summary :=
+  let d := (x.add y.neg).map (fun p => some (p.rectify false)) nn
+  if upper then y.add d else x.add d.neg
+
+def Summary.share (x y : Summary) : Summary :=
+  { (x.add y.neg).map (some ∘ Patch.share) nn with continuous := false }
+
 def binary (op : Binary) (x y : Summary) : Option Summary :=
   match op with
   | .add => some (x.add y)
   | .sub => some (x.add y.neg)
   | .mul => some (x.mul y)
   | .div => y.inv.map x.mul
+  | .extreme b => some (x.extreme y b)
+  | .share => some (x.share y)
 
 def calculus : Algebra Summary where
   input := tabulate fun n b => some ⟨[⟨if n then -1 else 1, if b then -1 else 1, 0⟩], {}⟩
@@ -361,6 +380,8 @@ def budget : Algebra Nat where
   binary op n m := do
     let k := match op with
       | .add | .sub => n + m
+      | .extreme b => n + m + (if b then m else n)
+      | .share => n + m
       | .div => n
       | .mul => n * m
     guard (k ≤ 256)
@@ -452,12 +473,17 @@ def localSlope (op : Unary) (i k : Nat) : Option Factor :=
   | .rect _ | .gelu | .softplus => none
 
 open Factor in
-def partials (op : Binary) (i j k : Nat) : Factor × Factor :=
+def partials (op : Binary) (i j k : Nat) : Option (Factor × Factor) :=
   match op with
-  | .add => (lit 1, lit 1)
-  | .sub => (lit 1, lit (-1))
-  | .mul => (ref j, ref i)
-  | .div => (two .div (lit 1) (ref j), two .div (one .neg (ref k)) (ref j))
+  | .add => some (lit 1, lit 1)
+  | .sub => some (lit 1, lit (-1))
+  | .mul => some (ref j, ref i)
+  | .div => some (two .div (lit 1) (ref j), two .div (one .neg (ref k)) (ref j))
+  | .extreme b =>
+    let l := two .share (ref i) (ref j)
+    let r := two .share (ref j) (ref i)
+    some (if b then (l,r) else (r,l))
+  | .share => none
 
 def Factor.emit (p : Array Code) : Factor → Array Code × Nat
   | .ref i => (p, i)
@@ -491,7 +517,7 @@ def Tape.pull (t : Tape) (k : Nat) (c : Code) : Option Tape := do
     let a ← localSlope op i k
     return t.send (i+1) (.two .mul (.ref r) a)
   | .binary op i j =>
-    let (a,b) := partials op i j k
+    let (a,b) ← partials op i j k
     return (t.send (i+1) (.two .mul (.ref r) a)).send (j+1) (.two .mul (.ref r) b)
 
 def activity : Algebra Bool :=
@@ -551,6 +577,7 @@ def lines : Algebra Line where
     | .sub => some (x.add y.neg)
     | .mul => x.mul y
     | .div => y.inv.bind x.mul
+    | .extreme _ | .share => none
 
 def weights : Algebra Rat where
   input := 1
@@ -562,7 +589,8 @@ def weights : Algebra Rat where
     | .power q => some (d*q)
     | _ => if d = 0 then some 0 else none
   binary op d e := match op with
-    | .add | .sub => if d = e then some d else none
+    | .add | .sub | .extreme _ => if d = e then some d else none
+    | .share => none
     | .mul => some (d+e)
     | .div => some (d-e)
 
@@ -631,6 +659,8 @@ def showCode : Code → String
   | .binary op i j =>
     let name := match op with
       | .add => "add" | .sub => "sub" | .mul => "mul" | .div => "div"
+      | .extreme b => if b then "max" else "min"
+      | .share => "share"
     s!"{name} 2 {i} {j}"
   | .input => "_"
 
