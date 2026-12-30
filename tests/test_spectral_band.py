@@ -39,7 +39,7 @@ def test_tall_backward_certifies_the_upstream_gradient():
 
 
 def test_square_query_decision_still_needs_its_own_proof():
-    report, = certificate.check([_projection(size=64)])
+    report, = certificate.check([_projection(size=64)], certificate.TRUSTED)
     assert report.step_blockers["grad", "first"][0] == "decided premise"
     assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in report.steps["grad", "first"]
 
@@ -152,7 +152,7 @@ def test_a_clamped_factor_cannot_hide_in_a_tall_product():
     out = (g.dim("up", width=2, base_size=4), g.dim("down", width=-1, base_size=4))
     g.loss(g.linear(x, out, "project", base_uses=1), MSE)
     derivation, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
-    report, = certificate.check(emitted)
+    report, = certificate.check(emitted, certificate.TRUSTED)
     assert "shrinking" in report.steps["grad", "first"], report.steps
     assert assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE in derivation.param_stated["first"]
     assert "fanRows=2;4~width:2;4~width:-1 " in emitted[0].text
