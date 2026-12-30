@@ -64,7 +64,6 @@ theorem decimal (z : Int) : Encoding int [toString z] z := by
   simp only [no "0x" (by decide), no "-0x" (by decide), Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   have h : (toString z).toInt? = some z := Int.toInt?_repr z
   simp [h]
-  rfl
 
 /-- A decimal rational, as the engine writes `leaky` and `const`. -/
 theorem decimalRational (q : Rat) : Encoding rat [toString q.num, toString q.den] q := by
@@ -156,10 +155,8 @@ theorem run_sound {ts : List String} {s : String} {rest : List String} (h : run.
         by_cases hr : r = []
         · subst hr
           simp [bind, Except.bind] at h
-          trace_state
-          exact ⟨rfl, t, tl.length + 1, hT, h.1.symm⟩
+          exact ⟨rfl, t, tl.length + 1, hT, (congrArg Prod.fst (Except.ok.inj h)).symm⟩
         · simp [hr, bind, Except.bind] at h
-          trace_state
           cases h
     · simp only [run, token, StateT.run_bind] at h
       simp [hop] at h
