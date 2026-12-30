@@ -192,11 +192,11 @@ def require_pair_layouts(graph):
                     live.add(y)
                 continue
             require(linked, term.Input((), 0), "the live producer of each bound pair and sequence operand")
+            require((*inputs, keys) == op.pair_slots, term.Input((), 0), "the bound pair axes on the executed operands")
             definition = _live_ports(op, graph.counts.seq)
             out = definition.out
             require(op.counts is graph.counts and key_position_count(op) is None, out,
                     "the graph's full finite sequence count")
-            require((*inputs, keys) == op.pair_slots, out, "the bound pair axes on the executed operands")
             if any(inputs):
                 require(_pair_axes(op, definition, inputs) == keys, out, "the executed key-axis map")
                 # The input norm excludes masked entries. They cannot silently re-enter the output bound.
