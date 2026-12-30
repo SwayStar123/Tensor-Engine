@@ -1146,7 +1146,10 @@ def _vjp_state(skip):
 
 def _vjp_fault():
     # The mutant accepts exactly the same state. With the check restored the state must be refused.
-    _vjp_state(True)
+    try:
+        _vjp_state(True)
+    except solve.InvalidState as error:
+        raise AssertionError("the mutant must accept the invalid reading") from error
     try:
         return _vjp_state(False)
     except solve.InvalidState as error:

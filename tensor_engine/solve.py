@@ -1615,7 +1615,7 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
     scratch.deviations = ctx.deviations
     uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=edges)[0], acts,
                        scales, scratch, seen)
-    failed = _unsound(graph, scratch.violations, ctx.assumptions, scratch.param_reads)
+    failed = _unsound(graph, scratch.violations, ctx.assumptions, scratch.param_reads, scratch.edges)
     for name in full:
         if ("param", name) in failed:
             uses.pop(name, None)
@@ -1699,7 +1699,8 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
                 return False
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scales, scratch, seen, lower=Lowering(typing, paths.typed_uses))
-    failed = _unsound(graph, scratch.violations, ctx.assumptions, {u for by in own.values() for u in by})
+    failed = _unsound(graph, scratch.violations, ctx.assumptions, {u for by in own.values() for u in by},
+                      scratch.edges)
     for name in uses:
         if ("param", name) in failed:
             own.pop(name, None)
@@ -7811,6 +7812,8 @@ class _EvalContext(_Channels):
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
         self.required: dict[tuple[str, str], set[str]] = {}
         self.domains: dict[tuple, Assumptions] = {}
+        self.forward_failures: list[Violation] = []
+        self.edges: set[tuple[int, int]] = set()
 
     def domain_key(self, op, xs, p):
         return (op, exact_key(xs), rule_memo.param_key(p), id(self.assumptions), self.deviation_axis, self.tied)
@@ -7841,8 +7844,10 @@ class _EvalContext(_Channels):
             return
         outer, self.reading = self.reading, (op.output.name, quantity)
         try:
+            start = len(self.violations)
             with unlogged(), unrecorded(), shifted(None):
                 rules.forward(op, xs, p, self)
+            self.forward_failures.extend(self.violations[start:])
             self.domains[key, quantity] = self.assumptions
         finally:
             self.reading = outer
@@ -8870,6 +8875,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         and op.output.name not in uses[op.param.name] and not op.attrs.get("parameter_detached")
         and op.output.name in loss_upstream(graph)} - loss_ignored(graph)
     broken: set[str] = set()
+    alternate_failures = {}
     if null or missing:
         fallback = _EvalContext(graph, assumptions, factors, like=ctx)
         fallback.deviations = ctx.deviations
@@ -8879,12 +8885,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.param_reads.update(fallback.param_reads)
         for why in fallback.unsettled:
             ctx.unsettle(why)
-        failed = _unsound(graph, fallback.violations, assumptions, fallback.param_reads)
-        for name in graph.params:
-            for v in failed.get(("param", name), ()):
-                issue = f"copies broken for {name}: {v.issue}"
-                ctx.issues.append(issue)
-                ctx.violations.append(replace(v, tensor=name, quantity="param", issue=issue))
+        failed = _unsound(graph, fallback.violations, assumptions, fallback.param_reads, fallback.edges)
+        alternate_failures = {key: vs for key, vs in failed.items() if key[0] == "param"}
         broken = {name for name in missing if alternate[graph.tensors[name]] is not None}
         ctx.issues.extend(f"use {use} of a parameter is zero at the copies' symmetric point: read with the copies "
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
@@ -8931,6 +8933,12 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
+    unsound = _unsound(graph, [v for v in ctx.violations if v.rule], assumptions, ctx.param_reads)
+    for row, violations in alternate_failures.items():
+        unsound[row] = _union(unsound.get(row, ()), violations)
+    for v in dict.fromkeys(v for vs in alternate_failures.values() for v in vs):
+        ctx.issues.append(v.issue)
+        ctx.violations.append(v)
     d = Derivation(graph, assumptions, params, source=graph,
                    forward={t.name: v for t, v in fwd.items()},
                    delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
@@ -8944,7 +8952,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
                    tensor_layers=tensor_layers,
                    issues=ctx.issues, violations=tuple(ctx.violations),
-                   unsound=_unsound(graph, [v for v in ctx.violations if v.rule], assumptions, ctx.param_reads),
+                   unsound=unsound,
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
                    own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
@@ -9940,7 +9948,8 @@ class OwnExponents:
         return None if gain is None or by is None else gain - by
 
 
-def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions, parameter_uses: Collection) -> dict:
+def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions, parameter_uses: Collection,
+             edges=None) -> dict:
     """By (quantity, name) the violations an exponent rests on (`rests_on`)."""
     own = defaultdict(dict)
     for v in violations:
@@ -9949,7 +9958,7 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
                else (v.quantity, v.tensor))
         own[row][v] = None
     return rests_on(graph, {row: tuple(found) for row, found in own.items()}, assumptions,
-                    structural_vjp=True, parameter_uses=parameter_uses)
+                    structural_vjp=True, parameter_uses=parameter_uses, edges=edges)
 
 
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
@@ -10055,7 +10064,6 @@ def _reach(d: Derivation, axis: str) -> dict:
             if rows is not None and not settled and share > 0:
                 failed.append(f"its {side} probe's sweep does not settle within {PROBE_SWEEPS} sweeps")
             probes.append((rows, settled))
-        violations = {v: None for rows, _ in probes if isinstance(rows, _ProbeRows) for v in rows.violations}
         (lowered, _), (raised, raised_settled), (far, _) = probes
         diverging = raised is not None and not raised_settled
         if diverging:
@@ -10067,11 +10075,12 @@ def _reach(d: Derivation, axis: str) -> dict:
                 failed.append(f"its raised probe's hops fail ({error})")
             if hopped is not None:
                 raised, grown = hopped
-                if isinstance(raised, _ProbeRows):
-                    violations.update(dict.fromkeys(raised.violations))
                 diverging = False
+        diagnostics = _ProbeRows({}, sources=[rows for rows, _ in probes] + [raised])
         for key, slope in base.items():
-            if failed:
+            if key in diagnostics.invalid:
+                reached = crossover.Reach(c, crossover.MIXED, None, "probe violates a forward requirement")
+            elif failed:
                 reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))
                            if c in d.crossovers.get(key, ()) else None)
             else:
@@ -10080,7 +10089,7 @@ def _reach(d: Derivation, axis: str) -> dict:
                     reached = replace(reached, cycle=True)
                     d.conventions = tuple(dict.fromkeys(d.conventions + (crossover.CYCLE_RATE,)))
             if reached is not None:
-                out.setdefault(key, []).append(replace(reached, violations=tuple(violations)))
+                out.setdefault(key, []).append(replace(reached, violations=diagnostics.violations.get(key, ())))
     return {key: tuple(found) for key, found in out.items()}
 
 
@@ -10141,16 +10150,22 @@ def _periodic_rates(trail: list[dict], base: dict) -> tuple[dict, set] | None:
         if all(g == growth[0] for g in growth):
             rates = {key: base[key] + rise / period if rise and base[key] is not None else last[key]
                      for key, rise in growth[0].items()}
-            violations = tuple(dict.fromkeys(v for hop in trail if isinstance(hop, _ProbeRows) for v in hop.violations))
-            return _ProbeRows(rates, violations), {key for key, rise in growth[0].items() if rise}
+            return _ProbeRows(rates, sources=trail), {key for key, rise in growth[0].items() if rise}
     return None
 
 
 class _ProbeRows(dict):
     """Diagnostic slopes together with the rule requirements the perturbation breached."""
-    def __init__(self, rows, violations):
+    def __init__(self, rows, sources=()):
         super().__init__(rows)
-        self.violations = violations
+        self.invalid = set()
+        by_row = defaultdict(dict)
+        for source in sources:
+            if isinstance(source, _ProbeRows):
+                self.invalid.update(source.invalid)
+                for key, failures in source.violations.items():
+                    by_row[key].update(dict.fromkeys(failures))
+        self.violations = {key: tuple(found) for key, found in by_row.items()}
 
 
 def _rows(ctx, fwd: dict, change: dict) -> dict | None:
@@ -10163,7 +10178,15 @@ def _rows(ctx, fwd: dict, change: dict) -> dict | None:
         rows["forward", t.name] = v.get("t")
         moved = mono_max(c for c in change[t].values() if c is not None)
         rows["delta", t.name] = None if moved is None else moved.get("t")
-    return _ProbeRows(rows, failed)
+    result = _ProbeRows(rows)
+    if failed:
+        # A perturbation deliberately lifts a change beyond its cap to measure a cycle's formal growth
+        # (CYCLE_RATE). Preserve that diagnostic, but never probe through a failed forward domain.
+        result.violations = _unsound(ctx.graph, failed, ctx.assumptions, ())
+        domains = set(ctx.forward_failures)
+        result.invalid = {key for key, vs in result.violations.items()
+                          if any(v.quantity == "forward" or v in domains for v in vs)}
+    return result
 
 
 def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None = None):
@@ -10184,7 +10207,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
              gradient_sized: Collection[str] = (), *, inert: frozenset[str] = frozenset(),
-             structural_vjp: bool = False, parameter_uses: Collection | None = None) -> dict:
+             structural_vjp: bool = False, parameter_uses: Collection | None = None, edges=None) -> dict:
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
@@ -10203,6 +10226,8 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     trained = assumptions.gradient_scale == GradientScale.TRAINING
     reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops
              if op.output.name not in inert]
+    # Domain-only operands (ranking or logits) supply scales but receive no cotangent through that read.
+    operands = {op: rules.operands(op) if structural_vjp else op.inputs for op, _ in reads}
     if structural_vjp:
         from .onset import gradient_reach
         gradients, uses = gradient_reach(graph)
@@ -10218,21 +10243,23 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             fwd[out] = fwd.get(out, 0) | mask.get(("forward", out), 0)
             for name in scaled:
                 fwd[out] |= fwd.get(name, 0)
+            for t in operands[op][len(op.inputs):]:
+                fwd[out] |= fwd.get(t.name, 0)
             change[out] = change.get(out, 0) | fwd[out] | mask.get(("delta", out), 0)
             if op.param is not None and op.param.name in gradient_sized:
                 change[out] |= param.get(op.param.name, 0)
-            for t in op.inputs:
+            for t in operands[op]:
                 change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
         for op, cuts, param_live in reversed(backward):
             out = op.output.name
             acts = 0
-            for t in op.inputs:
+            for t in operands[op]:
                 acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
             if param_live and (parameter_uses is None or out in parameter_uses):
                 param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
                                         | grad.get(out, 0) | acts)
-            for t, cut in zip(op.inputs, cuts):
-                if not cut:
+            for i, (t, cut) in enumerate(zip(op.inputs, cuts)):
+                if not cut and (edges is None or (id(op), i) in edges):
                     grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
                                     | mask.get(("backward", out), 0) | fwd.get(out, 0) | acts)
         for rests in (fwd, change, grad):
@@ -11240,6 +11267,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 # a branch's read of it reaches its unread positions (where undetermined, it may)
                 ux = gx if summed and (read.must is None or not read.exact) else ux_of
                 if ux is not None:
+                    ctx.edges.add((id(op), i))
                     elsewhere[t].extend([ux + gain for gain in branch[(id(op), i)]] if summed else [ux])
                 # read at no position: only the unread gradient reaches it (none reaching it: liveness's, kept a
                 # bound); at undetermined ones (joined over its readers, so at every edge) the smaller of the two, a
@@ -11253,6 +11281,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 cx_of = {a: None if cx is None or gx is None else mono_min([cx, gx]) for a, cx in cx_of.items()}
             if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's exits send it
                 continue
+            ctx.edges.add((id(op), i))
             gains, start = repeated.get((id(op), i), (None, None))
             if op.output.name in ctx.assumptions.earliest:      # one copy: the earliest layer's (the floor the rest)
                 gains = None

@@ -104,7 +104,7 @@ def _require_operand(monkeypatch, op, index, lower=False):
 def test_backward_reconstructs_auxiliary_operands_of_the_forward(monkeypatch):
     graph = Graph()
     d = graph.dim("d", width=1)
-    logits = graph.input("scores", d, encoding="dense")
+    logits = graph.act(graph.input("raw", d, encoding="dense"), "tanh", "scores")
     weights = graph.softmax(logits, "weights", mask="none")
     result = graph.attend(weights, graph.input("value", d, encoding="dense"), "average")
     graph.loss(result, MSE)
@@ -115,6 +115,10 @@ def test_backward_reconstructs_auxiliary_operands_of_the_forward(monkeypatch):
     solve._backward(graph, acts, {}, ctx)
     assert any(v.tensor == "average" and v.quantity == "backward" and v.excess == Mono.of(width=1)
                for v in ctx.violations)
+    # A passing local bound is not enough if the auxiliary operand itself has no support.
+    upstream = solve.Violation("scores", "forward", "unsupported scores", Mono.of(width=1))
+    found = solve._unsound(graph, [upstream], ctx.assumptions, ())
+    assert ("grad", "value") in found
 
 
 def test_only_the_actual_parameter_read_can_charge_a_shared_parameter(monkeypatch):
@@ -192,7 +196,7 @@ def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypat
     null = graph.linear(c, d, "null")
     gate = graph.act(live, "tanh", "gate")
     graph.loss(graph.add(gate, hidden), MSE)
-    graph.loss(null, MSE)
+    graph.loss(graph.act(null, "tanh", "null_gate"), MSE)
     _require_operand(monkeypatch, live.producer, 0)
     # The symmetric pass suppresses one use and a whole parameter. The broken pass supplies only the latter.
     backward = solve._backward
@@ -200,7 +204,7 @@ def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypat
     def suppress(graph, acts, *args, symmetry=None, **kwargs):
         # Only the fallback sees an invalid gate VJP into the retained shared parameter.
         if symmetry is None:
-            acts = acts | {live: Mono.of(width=1)}
+            acts = acts | {live: Mono.of(width=1), null: Mono.of(width=1)}
         grad, centered = backward(graph, acts, *args, **kwargs)
         if symmetry is not None:
             grad[hidden] = grad[null] = None
@@ -213,6 +217,8 @@ def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypat
     d = solve.evaluate_resolved(graph, scales, solve.resolve_assumptions(graph, Assumptions()), {})
     assert d.params["null"].grad is not None and "other" not in d.gradient_uses
     assert ("param", "shared") not in d.unsound
+    failed, = d.unsound["param", "null"]
+    assert failed.tensor == "null_gate" and failed in solve._entered_violations(graph, d, "null")
 
 
 def test_a_failed_cut_vjp_cannot_reach_a_siblings_live_input(monkeypatch):
@@ -312,3 +318,40 @@ def test_sibling_vjp_failure_is_neither_a_held_dependency_nor_lost_gradient_supp
     share = Mono().min(Mono.of(width=1, depth=-1))
     found = solve.under_read(result, Propagation((("a", share), ("b", share))))
     assert found["b"].kind is Checked.KEPT and found["a"].kind is Checked.BOUNDED
+
+
+def test_restricted_vjp_only_charges_retained_edges():
+    graph = Graph()
+    d = graph.dim("d", base_size=4)
+    x = graph.linear(graph.input("x", d, encoding="dense"), d, "weight")
+    bad = graph.act(x, "tanh", "bad")
+    graph.loss(bad, MSE)
+    graph.loss(graph.linear(x, d, "live"), MSE)
+    assumptions = solve.resolve_assumptions(graph, Assumptions())
+    scales = dict.fromkeys(graph.params, solve.ParamScales(Mono(), Mono(), Mono()))
+    acts = dict.fromkeys(graph.tensors.values(), Mono())
+    acts[x] = Mono.of(width=1)
+    ctx = solve._EvalContext(graph, assumptions, {})
+    grad, _ = solve._backward(graph, acts, scales, ctx, withheld={(id(bad.producer), 0)})
+    assert ctx.violations and grad[x] is not None
+    assert ("grad", "weight") not in solve._unsound(graph, ctx.violations, assumptions, graph.params, ctx.edges)
+
+
+def test_invalid_perturbation_is_not_a_crossover_coefficient_or_a_stationary_read(monkeypatch):
+    from tensor_engine import ADAM, crossover
+    from tests.test_crossovers import head
+
+    d = derive_for(head(), ADAM)
+    original = solve._probed_rows
+
+    def probe(along, shift, *args):
+        rows, settled = original(along, shift, *args)
+        if shift is not None:
+            rows.invalid.add(("delta", "head"))
+        return rows, settled
+
+    monkeypatch.setattr(solve, "_probed_rows", probe)
+    readings = d.crossover_reach("width")
+    assert readings["delta", "head"] and all(r.direction == crossover.MIXED and r.coefficient is None
+                                             for r in readings["delta", "head"])
+    assert any(r.coefficient is not None for r in readings["delta", "W1"])
