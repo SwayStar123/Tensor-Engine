@@ -11,7 +11,7 @@ from .. import core
 from ..errors import DerivationError
 from . import contractions, diff, term
 from .memo import dependent, fact
-from .reads import feature_labels
+from .reads import feature_labels, interval
 from .scalar import _function, _list
 
 UNKNOWN, COTANGENT, WEIGHT, INPUT = range(4)
@@ -268,19 +268,17 @@ def _sum(t):
 
 
 def _profiles(op, nodes, copies):
-    """Slice support of reduced coordinates and of summands and factors on their common output axes."""
+    """Only absence of support certifies a shift. Possible copies can flag reductions."""
     groups = {}
     for t in nodes:
         if isinstance(t, term.Red) and t.how in ("mean", "sum") and t.over:
             groups[t] = [(t.arg, t.over)]
-        elif isinstance(t, term.Move):
-            groups[t] = [(t, _axes(t.labels))]
-        elif isinstance(t, term.Co) and t.fn in ("add", "sub", "mul", "div", "sq"):
+        elif isinstance(t, term.Move) and isinstance(t.ix, term.Cat):
+            groups[t] = [(t, _axes((t.ix.out,)))]
+        elif _sum(t):
             groups[t] = [(a, _axes(t.labels)) for a in t.args]
     if not groups:
         return {}
-    # A possible copy is enough to flag a reduction, never enough to
-    # certify the constant side of a varying-input plus shift comparison.
     exact = tuple(copies[t.name].exact for t in op.inputs)
     possible = tuple(copies[t.name].exact | copies[t.name].split for t in op.inputs)
     result = {}
@@ -293,20 +291,15 @@ def _profiles(op, nodes, copies):
     return result
 
 
-def _moved(t, values):
-    """For each output digit, the operand digits it reindexes. A new axis has none."""
-    src, dst, inserts = _indices(t.ix) if isinstance(t, term.Move) else ((), (), False)
-    for a in t.operands:
-        old = _axes(a.labels)
-        refs = []
-        for l in _axes(t.labels):
-            labels = (() if inserts else src) if l in dst else (l,)
-            refs.append(_list(i for i, u in enumerate(old) if u in labels))
-        yield f"{values[a]} {_list(refs)} {int(inserts)}"
+def _axis_facts(op, a, axes, rows):
+    """Report exact extents only on labels actually read from an external port."""
+    port = isinstance(a, term.Input) and op.inputs[a.index].producer is None
+    return _list(f"{_source_extent(op, a, l) if port and l in a.labels else 0} {int(not row)}"
+                 for l, row in zip(axes, rows, strict=True))
 
 
 def _path_node(op, t, values, profiles, normalized):
-    """The scalar value transported to a join, not every statistic used by its coefficients."""
+    """Encode the executed constructor and its certified inputs, not an operation identity."""
     import math
     from fractions import Fraction
     from .bounds import CountRatio, NominalCount
@@ -332,23 +325,27 @@ def _path_node(op, t, values, profiles, normalized):
         # The verified kernel has positive denominators and output. It
         # discharges the internal additions only, not the output's marks.
         return "scalar ? " + _list(values[a] for a in t.args)
-    if isinstance(t, term.Red) and t in profiles:
+    if isinstance(t, (term.Red, term.Move)) and t in profiles:
         support, = profiles[t]
-        value, = _moved(t, values)
-        return f"reduce {value} {_list(s for row in support for s in row)}"
-    if isinstance(t, term.Move) and isinstance(t.ix, term.Cat):
-        support, = profiles[t]
-        joined = _axes((t.ix.out,))
-        deps = _list(s for l, row in zip(_axes(t.labels), support) if l in joined for s in row)
-        return f"join {_list(_moved(t, values))} {deps}"
+        deps = _list(s for row in support for s in row)
+        if isinstance(t, term.Red):
+            return f"reduce {values[t.arg]} {deps}"
+        return f"join {_list(values[a] for a in t.args)} {deps}"
     if isinstance(t, term.Move):
-        value, = _moved(t, values)
-        return "move " + value
-    if isinstance(t, term.Co) and t.fn in ("add", "sub", "mul", "div", "neg", "sq"):
-        args = " ".join(values[a] for a in t.args)
-        masks = (" " + " ".join(_list(int(bool(row)) for row in rows) for rows in profiles[t])
-                 if t in profiles else "")
-        return f"{t.fn} {args}{masks}"
+        a, = t.args
+        if isinstance(t.ix, term.Aff):
+            ends = interval(t.ix)
+            if ends is not None and all(isinstance(e, (int, Fraction)) for e in ends):
+                return f"interval {values[a]} " + " ".join(core._fraction(Fraction(e)) for e in ends)
+        return f"move {values[a]} {int(_indices(t.ix)[2])}"
+    if _sum(t):
+        # The core checks that the port is free and the extent is at
+        # least two. Never send nonempty support as a variation witness.
+        axes = _axes(t.labels)
+        masks = (_axis_facts(op, a, axes, rows) for a, rows in zip(t.args, profiles[t], strict=True))
+        return " ".join((t.fn, *(values[a] for a in t.args), *masks))
+    if isinstance(t, term.Co) and t.fn in ("mul", "neg", "sq"):
+        return " ".join((t.fn, *(values[a] for a in t.args)))
     args = _list(values[a] for a in t.operands)
     fn = _function(t) if isinstance(t, term.Co) else "?"
     return f"scalar {fn} {args}"
@@ -356,22 +353,23 @@ def _path_node(op, t, values, profiles, normalized):
 
 def guard_reductions(graph, routes, copies, zero):
     """Check each actual addition of value paths, including paths still zero at this state.
-    The core checks formal separation and unresolved aliases through scalar maps.
-    Only input and parameter storage, not computation occurrences, name sources."""
+    The core requires a witness for the whole sum. Unknown scalar calls
+    retain the mark; no independence follows from their inputs' identities."""
     from ..graph import DENSE
     from ..primitives.base import sign_symmetric_draw
     from . import alternating
 
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
-    # Intern sources, not occurrences: every read of a tied parameter
-    # can contribute the same factor on either side of a reconvergence.
-    inputs = tuple(t for t in graph.tensors.values() if t.producer is None)
-    roots = {t: _reply(f"route source {i} 1 {int(t.encoding == DENSE)}") for i, t in enumerate(inputs, 1)}
+    roots = {}
+    for t in graph.tensors.values():
+        if t.producer is None:
+            dense = int(t.encoding == DENSE and t.origin == "data")
+            roots[t] = _reply(f"route source {dense} {dense}")
     fixed = zero | graph.fixed_inits
-    for i, p in enumerate(graph.params.values(), len(inputs) + 1):
+    for p in graph.params.values():
         free = p.name not in fixed and p.init_use is not None and sign_symmetric_draw(p.init_use)
-        roots[p] = _reply(f"route source {i} 0 {int(free)}")
+        roots[p] = _reply(f"route source 0 {int(free)}")
     for op, nodes in routes.items():
         normalized = bool(nodes) and alternating.checked(op, nodes[-1]) is not None
         profiles = _profiles(op, nodes, copies)
@@ -387,31 +385,21 @@ def guard_reductions(graph, routes, copies, zero):
             else:
                 node = _path_node(op, t, values, profiles, normalized)
                 result = _reply(f"route {node}")
-                if result != "?" and isinstance(t, term.Move):
-                    # A restriction can remove the axis that separated two
-                    # summands. Recheck on these axes, adding the empty sum.
-                    support, = profiles[t]
-                    mask = _list(int(bool(row)) for row in support)
-                    result = _reply(f"route add {result} 1 0 {mask} 0")
                 if result == "?":
                     raise DerivationError(f"{op.output.name}: additive paths through a copied reduction need a "
-                                          "common-source cancellation law or a smaller signed expansion")
+                                          "non-cancellation witness")
                 values[t] = result
         if nodes:
             result = values[nodes[-1]]
             roots[op.output] = _reply(f"route certifiedPositive {result}") if normalized else result
         else:
-            # Even a definition whose interior isn't examined (e.g. a JetShift)
-            # can read the same storage as a later use.
+            # Carry all incoming marks even when a JetShift covers the interior.
             args = [roots[t] for t in op.inputs]
             if op.param is not None:
                 args.append(roots[op.param])
             roots[op.output] = _reply(f"route scalar ? {_list(args)}")
         if copies[op.output.name].zero:
-            # Encode the certified value as another choice (zero rays). Do not
-            # discard the original paths: they still constrain a later release.
-            count, paths = roots[op.output].split(" ", 1)
-            roots[op.output] = f"{int(count) + 1} 0 {paths}"
+            roots[op.output] = _reply(f"route zero {roots[op.output]}")
 
 
 def guard_release(graph, lost, first, dead):

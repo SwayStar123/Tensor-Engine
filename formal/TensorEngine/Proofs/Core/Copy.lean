@@ -140,106 +140,211 @@ theorem support_sound {ns : List Slice} (run : Execution v fixed ns) (bad : ¬fi
     · apply ih
       simpa [read, Array.getElem?_push, eq] using ok
 
-/-- Source and mark transport through any scalar node, with no
-    assumption of independence between two deterministic evaluations. -/
-theorem scalar_sound (f : Option Term.Fn) (xs : Origin) :
-    (∀ k, k ∈ sources (scalar f xs) ↔ ∃ a ∈ xs, k ∈ sources a) ∧
-    ((scalar f xs).reduced = true ↔ ∃ a ∈ xs, a.reduced = true) ∧
-    ((scalar f xs).pos → positive xs ∧
-      ∃ g, f = some g ∧ ∀ z : ℝ, 0 < z → 0 < g.apply [z]) := by
-  refine ⟨?_, ?_, ?_⟩
-  · simp [scalar, sources, Function.comp_def]
-  · simp [scalar]
+/- A common experiment on the inputs, shared by all branches and every
+   output coordinate. In the two uniform assignments each free dense entry
+   goes from 1 to 2, holding the same positive free weights. A contrast
+   instead reads two coordinates of one assignment, differing only on one
+   nontrivial axis. The external port, placement and kernel contracts and
+   the lowering to these typed queries are not verified here. -/
+inductive Probe where
+  | low | high
+  | axis (i : Nat) (second : Bool)
+
+abbrev Reading := Probe → ℝ
+
+def Change (down : Bool) (x : Reading) : Prop :=
+  if down then x .high < x .low else x .low < x .high
+
+structure Models (p : Path) (x : Reading) : Prop where
+  pos : p.pos → 0 < x .high
+  direction : ∀ d, p.direction = some d → Change d x
+  factor : ∀ s, p.factor = some s → x .high = x .low ∧ (if s then x .low < 0 else 0 < x .low)
+
+/-- Only a free port gets the two distinct uniform readings. -/
+theorem source_sound {free pos : Bool} (x : Reading)
+    (port : free → x .low = 1 ∧ x .high = 2) (high : pos → 0 < x .high) :
+    Models (source free pos) x := by
+  refine ⟨high, ?_, by simp [source]⟩
+  intro d h
+  cases free <;> simp [source] at h
+  obtain ⟨lo, hi⟩ := port rfl
+  subst d
+  simp [Change, lo, hi]
+
+/-- The factor remains fixed across the assignments. Its base value
+    can be multiplied by an arbitrary positive shape-dependent scale. -/
+theorem literal_sound (q : ℚ) {c : ℝ} (pos : 0 < c) :
+    Models (literal q) (fun _ => (q : ℝ) * c) := by
+  refine ⟨?_, by simp [literal], ?_⟩
+  · intro h
+    have hq : 0 < q := of_decide_eq_true h
+    exact mul_pos (by exact_mod_cast hq) pos
+  · intro s hs
+    by_cases zero : q = 0
+    · simp [literal, zero] at hs
+    simp [literal, zero] at hs
+    subst s
+    refine ⟨rfl, ?_⟩
+    by_cases h : q < 0
+    · simpa [h] using mul_neg_of_neg_of_pos (show (q : ℝ) < 0 by exact_mod_cast h) pos
+    · have hq : 0 < q := lt_of_le_of_ne (le_of_not_gt h) (Ne.symm zero)
+      simpa [h] using mul_pos (show 0 < (q : ℝ) by exact_mod_cast hq) pos
+
+/-- Top has no requirements on its value. Unknown nodes propagate
+    every incoming reduction, including with no possible source IDs. -/
+theorem inheritPaths_sound (ps : List Path) (v : Reading) :
+    ((inheritPaths ps).reduced = true ↔ ∃ p ∈ ps, p.reduced = true) ∧
+    Models (inheritPaths ps) v := by
+  simp [inheritPaths]
+  exact ⟨by simp, by simp, by simp⟩
+
+private theorem increasing_sound {f : Term.Fn} (h : increasing (some f)) :
+    StrictMono (fun x : ℝ => f.apply [x]) := by
+  cases f <;> simp [increasing] at h
+  · exact Real.exp_strictMono
+  · exact strictMono_id
+  · exact tanh_strictMono
+  · intro x y lt
+    simpa only [Term.Fn.apply, Ops.sigmoid_real] using Real.sigmoid_strictMono lt
+
+/-- An actual unary kernel inherits a strict direction only from a
+    strictly moving operand. Unknown operations keep the mark but no
+    claim of movement follows from the set of possible dependencies. -/
+theorem scalar_sound (f : Term.Fn) {p : Path} {x : Reading} (hx : Models p x) :
+    (scalar (some f) [p]).reduced = p.reduced ∧
+    Models (scalar (some f) [p]) (fun i => f.apply [x i]) := by
+  refine ⟨rfl, ?_, ?_, by simp [scalar, zeroed]⟩
   · intro h
     simp only [scalar, Bool.and_eq_true] at h
-    have eq : f = some .rsqrt := by
+    have eq : f = .rsqrt := by
       have test := h.1
-      cases f with
-      | none => contradiction
-      | some g => cases g <;> first | rfl | contradiction
-    refine ⟨h.2, .rsqrt, eq, ?_⟩
-    intro z hz
-    exact div_pos one_pos (Real.sqrt_pos.mpr hz)
+      cases f <;> first | rfl | contradiction
+    subst f
+    exact div_pos one_pos (Real.sqrt_pos.mpr (hx.pos h.2))
+  · intro d h
+    simp only [scalar] at h
+    split at h
+    · rename_i ok
+      have m := increasing_sound ok
+      have hd := hx.direction d h
+      cases d <;> exact m hd
+    · contradiction
 
-/-- The witness is at one common assignment to the free inputs and
-    parameters, not a separate choice of values for each summand. -/
-theorem positive_sound {xs : Origin} (ok : positive xs)
-    (value : Fin xs.length → ℝ) (law : ∀ i, xs[i].pos → 0 < value i) :
-    0 < ∑ i, value i := by
-  simp only [positive, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
-    List.all_eq_true] at ok
-  have : Nonempty (Fin xs.length) := Fin.pos_iff_nonempty.mp (List.length_pos_iff.mpr ok.1)
-  exact Finset.sum_pos (fun i _ => law i (ok.2 _ (List.get_mem xs i))) Finset.univ_nonempty
+theorem negate_sound {p : Path} {x : Reading} (hx : Models p x) :
+    Models (negate p) (-x) := by
+  refine ⟨by simp [negate, zeroed], ?_, ?_⟩
+  · intro d h
+    obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.mp h
+    have hd := hx.direction s hs
+    cases s <;> exact neg_lt_neg hd
+  · intro d h
+    obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.mp h
+    have hf := hx.factor s hs
+    cases s <;> simp_all [Pi.neg_apply]
 
-/-- The selected branch may be different at each reduced index.
-    A positive aggregate covers every such selection on a nonempty fibre. -/
-theorem aggregate_sound (xs : Choices) (deps : List Nat) {n : Nat} [NeZero n]
-    (part : Fin n → Origin) (choice : ∀ i, part i ∈ xs)
-    (value : Fin n → ℝ) (law : ∀ i, positive (part i) → 0 < value i) :
-    (∀ k, k ∈ sources (aggregate xs deps) ↔ ∃ x ∈ xs, ∃ a ∈ x, k ∈ sources a) ∧
-    ((aggregate xs deps).reduced = true ↔ deps = [] ∨ ∃ x ∈ xs, ∃ a ∈ x, a.reduced = true) ∧
-    ((aggregate xs deps).pos → 0 < ∑ i, value i) := by
-  refine ⟨?_, ?_, ?_⟩
-  · intro k
-    change k ∈ sources (scalar none xs.flatten) ↔ _
-    rw [(scalar_sound _ _).1]
-    simp only [List.mem_flatten]
-    grind
-  · change (deps.isEmpty || (scalar none xs.flatten).reduced) = true ↔ _
-    rw [Bool.or_eq_true, (scalar_sound _ _).2.1]
-    simp only [List.mem_flatten, show deps.isEmpty = true ↔ deps = [] by cases deps <;> simp]
-    grind
-  · intro ok
-    simp only [aggregate, Bool.and_eq_true, List.all_eq_true] at ok
-    exact Finset.sum_pos (fun i _ => law i (ok.2 _ (choice i))) Finset.univ_nonempty
+private theorem scale_change {d s : Bool} {x y : Reading}
+    (h : Change d x) (c : y .high = y .low ∧ (if s then y .low < 0 else 0 < y .low)) :
+    Change (d != s) (x * y) := by
+  cases d <;> cases s <;> simp [Change, c.1] at h c ⊢
+  all_goals first | exact mul_lt_mul_of_pos_right h c | exact mul_lt_mul_of_neg_right h c
 
-/-- Unresolved block provenance survives an accepted aggregation.
-    If any contribution was marked, or this reduction marks it, every
-    possible piece has the positive certificate required by aggregate_sound. -/
-theorem reduce_sound {xs out : Choices} {deps : List Nat}
-    (ok : reduce xs deps = some out)
-    (block : ∃ x ∈ xs, ∃ a ∈ x, a.block = true) :
-    out = [[aggregate xs deps]] ∧ (aggregate xs deps).block = true ∧
-    (deps = [] ∨ (∃ x ∈ xs, ∃ a ∈ x, a.reduced = true) →
-      ∀ x ∈ xs, positive x = true) := by
-  have hb : xs.flatten.any Ray.block = true := by
-    simp only [List.any_eq_true, List.mem_flatten]
-    grind
-  have keep : (aggregate xs deps).block = true := hb
-  simp only [reduce, hb, Bool.not_true, Bool.and_false, Bool.false_eq_true, ite_false, keep,
-    Bool.true_and] at ok
+/-- A product gets an order witness only by scaling with a nonzero
+    constant of known sign. Neither factor's support suffices. -/
+theorem multiply_sound {p q : Path} {x y : Reading} (hx : Models p x) (hy : Models q y) :
+    Models (multiply p q) (x * y) := by
+  refine ⟨?_, ?_, by simp [multiply, inheritPaths]⟩
+  · intro h
+    have h' := Bool.and_eq_true _ _ |>.mp h
+    exact mul_pos (hx.pos h'.1) (hy.pos h'.2)
+  · intro d h
+    cases hs : p.factor with
+    | some s =>
+      simp only [multiply, hs] at h
+      obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp h
+      rw [mul_comm]
+      exact scale_change (hy.direction v hv) (hx.factor s hs)
+    | none =>
+      cases ht : q.factor with
+      | none => simp [multiply, hs, ht] at h
+      | some t =>
+        simp only [multiply, hs, ht] at h
+        obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp h
+        exact scale_change (hx.direction v hv) (hy.factor t ht)
+
+/-- For any monotone rounding fixing the integer endpoints, every
+    executed coordinate of the certified interval is an input coordinate. -/
+theorem inside_sound {lo hi : ℚ} (ok : inside lo hi) (n : ℕ)
+    (rounding : ℚ → ℤ) (mono : Monotone rounding)
+    (zero : rounding 0 = 0) (last : rounding n = n)
+    (i : ℤ) (nonneg : 0 ≤ i) (bound : i < rounding (n * hi) - rounding (n * lo)) :
+    0 ≤ i + rounding (n * lo) ∧ i + rounding (n * lo) < n := by
+  obtain ⟨hl, _, hr⟩ := of_decide_eq_true ok
+  have hn : (0 : ℚ) ≤ n := by positivity
+  have first := mono (mul_nonneg hn hl)
+  have stop := mono (mul_le_mul_of_nonneg_left hr hn)
+  rw [zero] at first
+  rw [mul_one, last] at stop
+  omega
+
+/-- A restriction cannot reuse a two-coordinate witness. For a pure
+    reindexing apply this with the reading at the selected coordinate. -/
+theorem move_sound {p out : Path} {inserts : Bool} {x : Reading}
+    (ok : move p inserts = some out) (read : inserts = false → Models p x) :
+    p.contrast = false ∧ Models out x := by
+  cases hc : p.contrast <;> cases he : inserts <;> simp [move, hc, he] at ok
+  · subst out
+    have h := read he
+    exact ⟨rfl, h.pos, h.direction, h.factor⟩
+  · subst out
+    exact ⟨rfl, by simp [zeroed], by simp [zeroed], by simp [zeroed]⟩
+
+/-- Positivity of a joined output holds for any choice of block. -/
+theorem joined_sound {ps : List Path} {p out : Path} {deps : List Nat} {x : Reading}
+    (ok : joined ps deps = some out) (choice : p ∈ ps) (hx : Models p x) :
+    Models out x := by
+  simp only [joined] at ok
   split at ok
   · contradiction
-  rename_i checked
-  refine ⟨(Option.some.inj ok).symm, keep, ?_⟩
-  intro marked
-  have mark : (aggregate xs deps).reduced = true := by
-    change (deps.isEmpty || (scalar none xs.flatten).reduced) = true
-    rw [Bool.or_eq_true, (scalar_sound _ _).2.1]
-    simp only [List.mem_flatten, show deps.isEmpty = true ↔ deps = [] by cases deps <;> simp]
-    grind
-  have pos : (aggregate xs deps).pos = true := by simpa [mark] using checked
-  simp only [aggregate, Bool.and_eq_true, List.all_eq_true] at pos
-  exact pos.2
+  rw [← Option.some.inj ok]
+  refine ⟨?_, by simp [inheritPaths], by simp [inheritPaths]⟩
+  intro h
+  simp only [Bool.and_eq_true, List.all_eq_true] at h
+  exact hx.pos (h.2 _ choice)
 
-/-- At the same assignment, each ordinary factor is positive. A lookup
-    has a nonnegative selector with a hit in the contraction fibre. No
-    contraction, including one with unit weights, loses an input mark. -/
-theorem contract_sound {args : List (Bool × Choices)} {n : Nat}
-    (value : Fin args.length → Fin n → ℝ)
-    (ordinary : ∀ j, args[j].1 = false → args[j].2 ≠ [] →
-      (∀ x ∈ args[j].2, positive x = true) → ∀ i, 0 < value j i)
-    (hot : ∀ j, args[j].1 → ∀ i, 0 ≤ value j i)
-    (hit : ∃ i, ∀ j, args[j].1 → 0 < value j i) :
-    ((contract args).reduced = true ↔ ∃ a ∈ (args.flatMap Prod.snd).flatten, a.reduced = true) ∧
-    ((contract args).pos → 0 < ∑ i, ∏ j, value j i) := by
-  refine ⟨(scalar_sound none _).2.1, ?_⟩
+/-- Any positive multiple of a nonempty sum (in particular its mean)
+    preserves a strict common change and a common positive value. -/
+theorem reduce_sound {p out : Path} {deps : List Nat} {n : Nat} [NeZero n]
+    (ok : reduce p deps = some out) (x : Fin n → Reading) (hx : ∀ i, Models p (x i))
+    {c : ℝ} (pos : 0 < c) :
+    out.reduced = (deps.isEmpty || p.reduced) ∧
+    Models out (fun j => c * ∑ i, x i j) := by
+  simp only [reduce] at ok
+  split at ok
+  · contradiction
+  rw [← Option.some.inj ok]
+  refine ⟨rfl, ?_, ?_, by simp⟩
+  · exact fun h => mul_pos pos (Finset.sum_pos (fun i _ => (hx i).pos h) Finset.univ_nonempty)
+  · intro d hd
+    have step := fun i => (hx i).direction d hd
+    cases d <;> apply mul_lt_mul_of_pos_left _ pos <;>
+      exact Finset.sum_lt_sum_of_nonempty Finset.univ_nonempty fun i _ => step i
+
+/-- A nonempty contraction of positive factors at the high assignment,
+    with a nonnegative selector having a hit if present, is positive.
+    Contractions never certify strict change from support. -/
+theorem contract_sound {args : List (Bool × Path)} {n : Nat}
+    (value : Fin args.length → Fin n → Reading)
+    (ordinary : ∀ j, args[j].1 = false → ∀ i, Models args[j].2 (value j i))
+    (hot : ∀ j, args[j].1 → ∀ i, 0 ≤ value j i .high)
+    (hit : ∃ i, ∀ j, args[j].1 → 0 < value j i .high) :
+    ((contract args).reduced = true ↔ ∃ a ∈ args, a.2.reduced = true) ∧
+    Models (contract args) (fun k => ∑ i, ∏ j, value j i k) := by
+  refine ⟨by simp [contract, inheritPaths], ?_, by simp [contract, inheritPaths],
+    by simp [contract, inheritPaths]⟩
   intro ok
-  simp only [contract, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-    List.isEmpty_eq_false_iff] at ok
-  have pos (j : Fin args.length) (h : args[j].1 = false) :=
-    ordinary j h (ok.2 _ (List.get_mem args j)).1
-      ((ok.2 _ (List.get_mem args j)).2.resolve_left (by simpa using h))
+  simp only [contract, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at ok
+  have pos (j : Fin args.length) (h : args[j].1 = false) (i : Fin n) :=
+    (ordinary j h i).pos ((ok.2 _ (List.get_mem args j)).resolve_left (by simpa using h))
   obtain ⟨i, hi⟩ := hit
   apply Finset.sum_pos'
   · intro k _
@@ -253,132 +358,74 @@ theorem contract_sound {args : List (Bool × Choices)} {n : Nat}
     · exact pos j h i
     · exact hi j h
 
-private theorem increasing_sound {f : Term.Fn} (h : increasing (some f)) :
-    StrictMono (fun x : ℝ => f.apply [x]) := by
-  cases f <;> simp [increasing] at h
-  · exact Real.exp_strictMono
-  · exact strictMono_id
-  · exact tanh_strictMono
-  · intro x y lt
-    simpa only [Term.Fn.apply, Ops.sigmoid_real] using Real.sigmoid_strictMono lt
+/-- The two readings on an axis are of the SAME assignment. The free
+    port has two assignable entries only on a certified nontrivial axis.
+    Only exact constancy, never the converse of support, constrains shifts. -/
+structure Positioned (p : Path) (axes : List Axis) (x : Reading) : Prop where
+  free : p.direct → ∀ i : Nat, ∀ a, axes[i]? = some a → 1 < a.1 →
+    x (.axis i false) ≠ x (.axis i true)
+  flat : ∀ i : Nat, ∀ a, axes[i]? = some a → a.2 = true →
+    x (.axis i false) = x (.axis i true)
 
-def signed (flip : Bool) (x : ℝ) := if flip then -x else x
-
-/-- On two ordered readings of the underlying monomial, the signed
-    change of the actual unary kernel has the recorded direction. An
-    outer sign and positive scaling include subtraction and copied means.
-    Two changes with the same direction cannot cancel. -/
-theorem ordered_sound {f : Term.Fn} {xs : Origin} (h : (scalar (some f) xs).ordered)
-    (flip : Bool) {c x y : ℝ} (pos : 0 < c) (lt : x < y) :
-    (∃ a k, xs = [a] ∧ a.powers = [(k, 1)]) ∧
-    let value := fun z => c * signed flip (f.apply [signed (xs.any Ray.negative) z])
-    0 < signed ((scalar (some f) xs).negative != flip) (value y - value x) := by
-  have facts := h
-  simp only [scalar, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at facts
-  obtain ⟨⟨⟨⟨⟨inc, one⟩, key⟩, powers⟩, _⟩, _⟩ := facts
-  obtain ⟨a, ha⟩ := List.length_eq_one_iff.mp one
-  obtain ⟨k, hk⟩ := List.length_eq_one_iff.mp key
-  refine ⟨⟨a, k, ha, ?_⟩, ?_⟩
-  · simpa only [hk, List.map_cons, List.map_nil] using powers a (by simp [ha])
-  have mono := increasing_sound inc
-  have neg : (scalar (some f) xs).negative = xs.any Ray.negative := by
-    change ((scalar (some f) xs).ordered && xs.any Ray.negative) = xs.any Ray.negative
-    rw [h, Bool.true_and]
-  dsimp only
-  rw [neg]
-  cases hd : xs.any Ray.negative <;> cases flip <;> simp only [signed, Bool.false_eq_true,
-    ite_true, ite_false, bne_self_eq_false, Bool.false_bne, Bool.true_bne, Bool.not_false,
-    mul_neg, neg_sub, neg_sub_neg] <;> apply sub_pos.mpr <;> apply mul_lt_mul_of_pos_left _ pos
-  all_goals first | exact mono lt | exact mono (neg_lt_neg lt)
-
-/-- A direct free port can be assigned unequal entries on a nontrivial
-    axis. Even a shift depending on the entire input cannot cancel them
-    both if it is constant along that axis. No converse to support_sound. -/
-theorem variesApart_sound {a b : Ray} (ok : variesApart a b)
-    (shift : ((Nat → Nat) → ℝ) → (Nat → Nat) → ℝ)
-    (fixed : ∀ i : Nat, b.profile[i]? = some false → ∀ x p q,
-      (∀ j, j ≠ i → p j = q j) → shift x p = shift x q) :
-    a.direct = true ∧ ∃ i : Nat, a.profile[i]? = some true ∧ b.profile[i]? = some false ∧
-      ∃ (x : (Nat → Nat) → ℝ) (p : Nat → Nat), x p + shift x p ≠ 0 := by
-  simp only [variesApart, Bool.and_eq_true, List.any_eq_true, Bool.not_eq_true'] at ok
-  obtain ⟨direct, ⟨u, v⟩, mem, hu, hv⟩ := ok
+theorem variesApart_sound {p q : Path} {l r : List Axis} {x y : Reading}
+    (ok : variesApart p l r) (hx : Positioned p l x) (hy : Positioned q r y) :
+    ∃ i, x (.axis i false) + y (.axis i false) ≠ x (.axis i true) + y (.axis i true) := by
+  simp only [variesApart, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨direct, pair, mem, size, flat⟩ := ok
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
   obtain ⟨ha, hb⟩ := List.getElem?_zip_eq_some.mp hi
-  change u = true at hu
-  change v = false at hv
-  subst u v
-  let x := fun p : Nat → Nat => (p i : ℝ)
-  let p := fun _ : Nat => 0
-  let q := fun j : Nat => if j = i then 1 else 0
-  refine ⟨direct, i, ha, hb, x, ?_⟩
-  have eq := fixed i hb x p q (fun j hj => by simp [p, q, hj])
-  by_contra! h
-  have hp := h p
-  have hq := h q
-  rw [← eq] at hq
-  simp [x, p, q] at hp hq
-  linarith
+  refine ⟨i, ?_⟩
+  rw [hy.flat i _ hb flat]
+  exact fun h => hx.free direct i _ ha size (add_right_cancel h)
 
-/-- The signed coordinate of one summand along a reference ray. -/
-def component (x : Ray) (gain : Ray → ℝ) (y : Ray) :=
-  if x.powers = y.powers ∧ x.profile = y.profile then
-    (if x.negative = y.negative then gain y else -gain y)
-  else 0
+private theorem sum_models {p q : Path} {x y : Reading} (hx : Models p x) (hy : Models q y) :
+    Models (sumPath p q) (x + y) := by
+  refine ⟨?_, ?_, by simp [sumPath, inheritPaths]⟩
+  · intro h
+    simp only [sumPath, Bool.and_eq_true] at h
+    exact add_pos (hx.pos h.1) (hy.pos h.2)
+  · intro d h
+    simp only [sumPath] at h
+    split at h
+    · rename_i he
+      have hx' := hx.direction d h
+      have hy' := hy.direction d ((beq_iff_eq.mp he).symm.trans h)
+      cases d <;> exact add_lt_add hx' hy'
+    · contradiction
 
-/-- An accepted marked formal sum has a common positivity witness or
-    checks scalar pairs before deduplication, and has a formal component positive for any
-    positive ray magnitudes. Neither property asserts independence of
-    numerical activations or verifies the DAG projection. -/
-theorem route_sound {x y out : Origin} {left right : List Bool}
-    (ok : route x y left right = some out)
-    (marked : ∃ a ∈ located x left ++ located y right, a.reduced = true)
-    (gain : Ray → ℝ) (pos : ∀ a, 0 < gain a) :
-    (positive (located x left ++ located y right) = true ∨
-    (located x left ++ located y right).Pairwise (fun a b =>
-      (a.indirect = true ∨ b.indirect = true) →
-      (a.block = true ∨ b.block = true ∨ (sources a = [] ∧ sources b = []) ∨
-        ∃ k ∈ sources a, k ∈ sources b) →
-        variesApart a b = true ∨ variesApart b a = true ∨
-          (a.ordered = true ∧ b.ordered = true ∧ a.negative = b.negative))) ∧
-    ∃ a ∈ out, 0 < (out.map (component a gain)).sum := by
-  let terms := located x left ++ located y right
-  let rays := terms.eraseDups
-  have mark : rays.any Ray.reduced = true := by simpa [rays, terms] using marked
-  change (if rays.any Ray.reduced && ((!positive terms && !decide (terms.Pairwise fun a b => compatible a b = true)) ||
-          rays.all (fun a => rays.any (opposes a))) then none else some rays) = some out at ok
+/-- For an accepted marked addition of readings satisfying their local
+    certificates on common assignments, at least one actual real sum is
+    nonzero. This is not a theorem about formal components or independence,
+    nor a verification of the graph-to-query translation. -/
+theorem route_sound {p q out : Path} {l r : List Axis} {x y : Reading}
+    (ok : route p q l r = some out) (mark : p.reduced || q.reduced)
+    (hx : Models p x) (hy : Models q y) (ax : Positioned p l x) (ay : Positioned q r y) :
+    Models out (x + y) ∧ ∃ i, x i + y i ≠ 0 := by
+  have sum := sum_models hx hy
+  have marked : (sumPath p q).reduced = true := by simpa [sumPath, inheritPaths] using mark
+  simp only [route] at ok
   split at ok
-  · contradiction
-  rename_i accept
-  rw [← Option.some.inj ok]
-  simp only [mark, Bool.true_and, Bool.or_eq_true, not_or] at accept
-  refine ⟨?_, ?_⟩
-  · by_cases hp : positive terms = true
-    · exact Or.inl hp
-    have good : terms.Pairwise (fun a b => compatible a b = true) := by
-      simpa [hp] using accept.1
-    refine Or.inr (good.imp ?_)
-    intro a b hab hi shared
-    have hc : common a b = true := by simpa [common, or_assoc] using shared
-    rcases hi with hi | hi <;> simpa [compatible, hi, hc, or_assoc, and_assoc] using hab
-  have sep := accept.2
-  simp only [List.all_eq_true, List.any_eq_true] at sep
-  push Not at sep
-  obtain ⟨a, ha, lone⟩ := sep
-  have nonneg : ∀ b ∈ rays, 0 ≤ component a gain b := by
-    intro b hb
-    unfold component
-    split
-    · rename_i same
-      have agree : a.negative = b.negative := by
-        simpa [opposes, same.1, same.2] using lone b hb
-      rw [ite_eq_left agree]
-      exact (pos b).le
-    · exact le_rfl
-  have ha' : 0 < component a gain a := by simpa [component] using pos a
-  refine ⟨a, ha, ha'.trans_le (List.single_le_sum ?_ _ (List.mem_map.mpr ⟨a, ha, rfl⟩))⟩
-  intro v hv
-  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hv
-  exact nonneg b hb
+  · rw [← Option.some.inj ok]
+    refine ⟨sum, ?_⟩
+    rename_i cert
+    simp only [marked, Bool.not_true, Bool.false_or, Bool.or_eq_true, Option.isSome_iff_exists] at cert
+    rcases cert with pos | ⟨d, h⟩
+    · exact ⟨.high, (sum.pos pos).ne'⟩
+    · have change := sum.direction d h
+      by_contra! zero
+      cases d <;> simp [Change, zero] at change
+  · split at ok
+    · rw [← Option.some.inj ok]
+      refine ⟨⟨sum.pos, sum.direction, sum.factor⟩, ?_⟩
+      rename_i cert
+      by_contra! zero
+      rcases Bool.or_eq_true_iff.mp cert with h | h
+      · obtain ⟨i, ne⟩ := variesApart_sound h ax ay
+        exact ne ((zero _).trans (zero _).symm)
+      · obtain ⟨i, ne⟩ := variesApart_sound h ay ax
+        apply ne
+        simpa [add_comm] using (zero (.axis i false)).trans (zero (.axis i true)).symm
+    · contradiction
 
 /-- Under the graph incidence counts, follow an exclusive edge back to
     either a single-use first move here or an incoming exclusive edge. -/

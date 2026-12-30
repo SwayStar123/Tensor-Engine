@@ -53,150 +53,107 @@ def support (get : Nat → List Nat) : Slice → List Nat
     if fixed && (get s).isEmpty then get t else (get w ++ get t).eraseDups
   | .unknown => [0]
 
-/-- Signed value paths modulo positive scalar factors. Keep the coordinate
-    profile of each summand, not the profile of their sum, across reassociation.
-    Powers are compressed: squaring a shared product doesn't unroll its DAG.
-    For an indirect value the keys are only possible sources. On an ordered
-    scalar ray the sign describes the direction of change, not the value. -/
-structure Ray where
-  powers : List (Nat × Nat)
-  negative : Bool := false
+/-- A certificate for a whole expression, not a set of possibly independent
+    summands. All entries use the same two ordered input assignments.
+    A direction bit means strict decrease (true) or strict increase (false).
+    A positive bit is a strict value witness on the second assignment.
+    Neither an unknown support bit nor a source ID is a certificate. -/
+structure Path where
   reduced : Bool := false
-  profile : List Bool := []
   block : Bool := false
-  indirect : Bool := false
-  ordered : Bool := false
-  direct : Bool := false   -- unreindexed graph input, never a derived value
-  pos : Bool := false      -- strictly positive at one common positive specialization
-  deriving DecidableEq
+  contrast : Bool := false
+  pos : Bool := false
+  direct : Bool := false
+  direction : Option Bool := none
+  factor : Option Bool := none   -- nonzero constant: true means negative
 
-abbrev Origin := List Ray
+def source (free pos : Bool) : Path :=
+  { direct := free, direction := if free then some false else none, pos }
 
-def atom (k : Nat) (direct pos : Bool) : Origin := [{ powers := [(k, 1)], direct, pos }]
+def literal (q : Rat) : Path :=
+  { pos := 0 < q, factor := if q == 0 then none else some (decide (q < 0)) }
 
-def literal (q : Rat) : Origin :=
-  if q == 0 then [] else [{ powers := [], negative := q < 0, pos := 0 < q }]
+/-- A certified zero cannot supply a strict witness. Keep the obligations. -/
+def zeroed (x : Path) : Path :=
+  { reduced := x.reduced, block := x.block, contrast := x.contrast }
 
-def sources (x : Ray) := x.powers.map Prod.fst
+/-- Opaque maps can depend on all their arguments. There is deliberately
+    no branch for distinct occurrences or disjoint sets of possible roots. -/
+def inheritPaths (xs : List Path) : Path :=
+  { reduced := xs.any Path.reduced, block := xs.any Path.block, contrast := xs.any Path.contrast }
 
-/-- Strict order certificates for the real scalar operations of Term.eval. -/
 def increasing : Option Term.Fn → Bool
   | some .identity | some .exp | some .tanh | some .sigmoid => true
   | _ => false
 
-/-- All summands, not just some surviving formal coordinate, must
-    have the same strict witness. The empty sum has no such witness. -/
-def positive (xs : Origin) := !xs.isEmpty && xs.all Ray.pos
+def scalar (fn : Option Term.Fn) (xs : List Path) : Path :=
+  match xs with
+  | [x] => { zeroed x with
+      direction := if increasing fn then x.direction else none
+      pos := fn == some .rsqrt && x.pos }
+  | _ => inheritPaths xs
 
-/-- No occurrence ID. A scalar may depend on any input source, including
-    through another scalar. Only one signed source to the first power
-    gives a direction: it can be read at two ordered values. -/
-def scalar (fn : Option Term.Fn) (xs : Origin) : Ray :=
-  let keys := (xs.flatMap sources).eraseDups
-  let ordered := increasing fn && xs.length == 1 && keys.length == 1 &&
-    xs.all (fun a => a.powers == keys.map (·, 1)) && !xs.any Ray.indirect && !xs.any Ray.block
-  { powers := keys.map (·, 1)
-    negative := ordered && xs.any Ray.negative
-    reduced := xs.any Ray.reduced
-    block := xs.any Ray.block
-    indirect := true
-    ordered
-    pos := fn == some .rsqrt && positive xs }
+def contract (args : List (Bool × Path)) : Path :=
+  { inheritPaths (args.map Prod.snd) with
+    pos := !args.isEmpty && (args.filter Prod.fst).length ≤ 1 &&
+      args.all (fun a => a.1 || a.2.pos) }
 
-/-- A nonempty contraction of positive factors is positive; one
-    one-hot factor can instead select a nonempty sub-sum. -/
-def contract (args : List (Bool × List Origin)) : Ray :=
-  let allPos := args.all fun a => !a.2.isEmpty && (a.1 || a.2.all positive)
-  { scalar none ((args.flatMap Prod.snd).flatten) with
-    pos := !args.isEmpty && (args.filter Prod.fst).length ≤ 1 && allPos }
+def negate (x : Path) : Path :=
+  { zeroed x with direction := x.direction.map (!·), factor := x.factor.map (!·) }
 
-def constant (x : Ray) := !x.indirect && x.powers.isEmpty
+def multiply (x y : Path) : Path :=
+  { inheritPaths [x,y] with
+    pos := x.pos && y.pos
+    direction := match x.factor, y.factor with
+      | some s, _ => y.direction.map (· != s)
+      | _, some s => x.direction.map (· != s)
+      | _, _ => none }
 
-def power (x : Ray) (k : Nat) := (x.powers.lookup k).getD 0
+/-- The rounded endpoints of a fractional unit-stride window stay
+    inside the source, so no fill value is inserted. -/
+def inside (lo hi : Rat) := decide (0 ≤ lo ∧ lo ≤ hi ∧ hi ≤ 1)
 
-def multiply (x y : Ray) : Ray :=
-  let keys := (sources x ++ sources y).eraseDups.mergeSort
-  -- Both factors are located on the product axes before distributing.
-  let axes := x.profile.zipWith (· || ·) y.profile
-  ⟨keys.map fun k => (k, power x k + power y k), x.negative != y.negative, x.reduced || y.reduced,
-    axes, x.block || y.block, x.indirect || y.indirect,
-    (x.ordered && constant y) || (y.ordered && constant x), false, x.pos && y.pos⟩
+/-- A selection may destroy a previously used two-coordinate contrast.
+    Pointwise strict witnesses survive pure reindexing, not inserts. -/
+def move (x : Path) (inserts : Bool) : Option Path :=
+  if x.contrast then none
+  else if inserts then some (zeroed x)
+  else some { x with direct := false }
 
-def product (x y : Origin) := (x.flatMap fun a => y.map (multiply a)).eraseDups
+/-- All blocks must witness positivity on the same assignment. -/
+def joined (xs : List Path) (deps : List Nat) : Option Path :=
+  let x := inheritPaths xs
+  if x.contrast then none else
+    some { x with block := x.block || !deps.isEmpty, pos := !xs.isEmpty && xs.all Path.pos }
 
-def negate (x : Origin) := x.map fun a => { a with negative := !a.negative, pos := false }
+/-- On a nonempty fibre, a strict change at every entry in the same
+    direction survives summing or averaging. A possible copy can mark
+    the route, but is never used as evidence of equality or variation. -/
+def reduce (x : Path) (deps : List Nat) : Option Path :=
+  let marked := deps.isEmpty || x.reduced
+  if x.contrast || (x.block && marked && !x.pos) then none else
+    some { x with reduced := marked, direct := false, factor := none }
 
-/-- Move a summand's variation along the source coordinates of each output.
-    New coordinates and not-yet-located atoms defer to the current slice support. -/
-def reindex (x : Origin) (refs : List (List Nat)) (inserts : Bool) :=
-  x.map fun a => { a with direct := false, pos := a.pos && !inserts, profile := refs.map fun (src : List Nat) =>
-    src.isEmpty || src.any fun i => a.profile[i]?.getD true }
+/-- Exact extent on a direct input (zero if unknown), and a constancy
+    certificate. A false bit makes NO assertion of variation. -/
+abbrev Axis := Nat × Bool
 
-/-- A reduction can read several blocks of a join. Take all their
-    possible sources and marks, but only their common positivity witness. -/
-def aggregate (xs : List Origin) (deps : List Nat) : Ray :=
-  let x := scalar none xs.flatten
-  { x with reduced := deps.isEmpty || x.reduced, pos := !xs.isEmpty && xs.all positive }
+def variesApart (x : Path) (left right : List Axis) :=
+  x.direct && (left.zip right).any fun p => decide (1 < p.1.1) && p.2.2
 
-/-- Unresolved blocks may cancel within a reduction itself. Do not
-    turn a marked mixture into a single separation witness without a
-    common positive assignment. Non-block choices (e.g. zero states)
-    remain separate for a copied reduction. -/
-def reduce (xs : List Origin) (deps : List Nat) : Option (List Origin) :=
-  if deps.isEmpty && !xs.flatten.any Ray.block then
-    some (xs.map fun x => x.map fun a => { a with reduced := true, direct := false })
-  else
-    let x := aggregate xs deps
-    if x.block && x.reduced && !x.pos then none else some [[x]]
+def sumPath (x y : Path) : Path :=
+  { inheritPaths [x,y] with
+    pos := x.pos && y.pos
+    direction := if x.direction == y.direction then x.direction else none }
 
-/-- A join selects one block, not all rays of all blocks at once. Check
-    possible pairs separately: an impossible cross term cannot witness
-    separation of the actual pair. Unknown alignment may cost a refusal. -/
-abbrev Choices := List Origin
-
-def joined (parts : List Choices) (deps : List Nat) : Choices :=
-  let mark := fun (x : Origin) => x.map fun a => { a with block := a.block || !deps.isEmpty }
-  (parts.flatten.map mark).eraseDups
-
-def combine (xs ys : Choices) (f : Origin → Origin → Option Origin) : Option Choices := do
-  let pairs := xs.flatMap fun x => ys.map (f x)
-  return (← pairs.mapM id).eraseDups
-
-def located (x : Origin) (axes : List Bool) :=
-  x.map fun a => { a with profile :=
-    if a.profile.length == axes.length then a.profile.zipWith (· && ·) axes else axes }
-
-def opposes (a b : Ray) :=
-  a.powers == b.powers && a.profile == b.profile && a.negative != b.negative
-
-/-- Only a free input has independently assignable coordinates. Support
-    of a derived value is not evidence that it actually varies. -/
-def variesApart (a b : Ray) :=
-  a.direct && (a.profile.zip b.profile).any fun p => p.1 && !p.2
-
-/-- A block summary may hide a literal contribution or internal
-    opposition. Never rely on disjoint source lists in this case. -/
-def common (a b : Ray) :=
-  a.block || b.block || ((sources a).isEmpty && (sources b).isEmpty) || (sources a).any (sources b).contains
-
-/-- An unverified scalar sharing sources cannot witness separation by
-    syntactic inequality. Require a coordinate or a common strict direction. -/
-def compatible (a b : Ray) :=
-  !(a.indirect || b.indirect) || !common a b || variesApart a b || variesApart b a ||
-    (a.ordered && b.ordered && a.negative == b.negative)
-
-/-- Check the formal signed sum. Before deduplication, require a common
-    positive specialization or resolve the possible scalar collisions. -/
-def route (x y : Origin) (left right : List Bool) : Option Origin :=
-  let terms := located x left ++ located y right
-  let rays := terms.eraseDups
-  if rays.any Ray.reduced && ((!positive terms && !decide (terms.Pairwise fun a b => compatible a b = true)) ||
-      rays.all (fun a => rays.any (opposes a))) then none else some rays
-
-/-- Whole-axis variation does not separate rays on a proper block. In
-    that case route on the signed sources alone, for both operands. -/
-def aligned (x y : Origin) (l r : List Bool) :=
-  if x.any Ray.block || y.any Ray.block then route x y [] [] else route x y l r
+/-- Whitelist for an actual marked addition. Either the whole sum has a
+    strict positive value, both terms move strictly together, or a free
+    port has a contrast against a certified constant shift. -/
+def route (x y : Path) (left right : List Axis) : Option Path :=
+  let z := sumPath x y
+  if !z.reduced || z.pos || z.direction.isSome then some z
+  else if variesApart x left right || variesApart y right left then some { z with contrast := true }
+  else none
 
 /-- Witness for a lost copy certificate: a newly live parameter whose
     gradient must have passed through this edge. A fork loses the witness. -/
