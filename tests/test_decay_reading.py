@@ -71,6 +71,7 @@ def test_without_a_run_the_horizon_reading_states_its_box():
     assert lazy and all(DECAY_BOX in r.assumes and r.decay_reading is None for r in lazy)
 
 
+@cache
 def _lazy(run):
     return {name: r for name, r in parameterize(_derived("deep_alpha_half"), ADAM, run=run).items()
             if r.step_share is not None and r.step_share != ONE}
