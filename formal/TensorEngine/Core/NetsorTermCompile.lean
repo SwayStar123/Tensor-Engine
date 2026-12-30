@@ -1579,26 +1579,31 @@ def Prog.shaped (p : Prog) : Bool :=
   p.readout.shape p.params p.vecs p.scale true p.drawless &&
     p.rows.all fun r => r.expr.shape p.params p.vecs p.scale true p.drawless
 
+/-- `Prog.drawless` tabulated once per program. -/
+def Prog.drawlessTable (p : Prog) : Prepared (Nat → Bool) :=
+  let a := ((List.range p.params.length).map p.drawless).toArray
+  ⟨fun q => a[q]?.getD false⟩
+
+theorem Prog.drawlessTable_eq (p : Prog) : p.drawlessTable.read = p.drawless := by
+  funext q
+  by_cases hq : q < p.params.length
+  · simp [drawlessTable, List.getElem?_range hq]
+  · have h1 : (List.range p.params.length)[q]? = none := List.getElem?_eq_none (by simp; omega)
+    have h2 : p.params[q]? = none := List.getElem?_eq_none (by omega)
+    simp [drawlessTable, h1, drawless, h2]
+
 def Prog.shapedIndexed (p : Prog) : Bool :=
   let owns := paramIndex p.params
   let mats := p.mats.toArray
   let vecs := p.vecs.toArray
-  let fixed := ((List.range p.params.length).map p.drawless).toArray
-  let step := Expr.shapeWith (Expr.leafWith owns (vecs[·]?) p.scale true) (fixed[·]?.getD false)
+  let step := Expr.shapeWith (Expr.leafWith owns (vecs[·]?) p.scale true) p.drawlessTable.read
   (Expr.batch false step Instr.input (fun i a => mats[i.mat]?.any (fun q => owns q i.scale) && a) p.instrs).all id &&
   p.readout.fold false step && (Expr.batch false step Row.expr (fun _ a => a) p.rows).all id
-
-theorem Prog.drawless_table (p : Prog) :
-    (fun q => (((List.range p.params.length).map p.drawless).toArray[q]?).getD false) = p.drawless := by
-  funext q
-  by_cases hq : q < p.params.length
-  · simp [List.getElem?_range hq]
-  · simp [List.getElem?_eq_none (by simpa using hq), drawless, List.getElem?_eq_none (Nat.le_of_not_lt hq)]
 
 @[csimp] theorem Prog.shaped_eq_indexed : Prog.shaped = Prog.shapedIndexed := by
   funext p
   simp only [shaped, shapedIndexed, Expr.batch_eq_map, List.all_map, Function.comp_def, id_eq, Expr.shape,
-    Expr.shapeStep, Expr.leafShape, paramIndex_eq, List.getElem?_toArray, Prog.drawless_table]
+    Expr.shapeStep, Expr.leafShape, paramIndex_eq, List.getElem?_toArray, Prog.drawlessTable_eq]
 
 /-- Tensor `t`'s first row (its gradient's if `bw`). -/
 def Prog.rowOf (p : Prog) (t : String) (bw : Bool) : Option Expr :=
