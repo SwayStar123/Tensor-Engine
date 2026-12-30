@@ -13,13 +13,13 @@ from tensor_engine import ADAM, Mono, coefficient_premises, derive_for, paramete
 from tensor_engine.codegen import generate
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import ONE, Envelope, mono_max, mono_min, moved
-from tensor_engine import frontend
 from tensor_engine.frontend import multiplier
 from tensor_engine.parameterization import UnitInit, factor_branches
+from tensor_engine.setup_plan import Groups
+from tensor_engine.setup_runtime import applied
 
 # (outer, inner) = merge's (fan-in, fan-out): A a first trace, B the tuning proxy, C the target
 A, B, C = {"outer": 16, "inner": 16}, {"outer": 16, "inner": 256}, {"outer": 256, "inner": 256}
-pytestmark = pytest.mark.usefixtures("isolated_markers")
 BETAS = (0.9, 0.99)
 
 
@@ -56,10 +56,9 @@ def _traced(outer: int, inner: int, frozen: tuple[str, ...] = ()):
 
 
 def _applied(traced, d, rules, scale, model=None) -> nn.Module:
-    """``model`` (default: the module at ``scale``) with the rules' multipliers applied and the markers set, which groups
+    """``model`` (default: the module at ``scale``) with the rules' multipliers and marker values applied, which groups
     and init need."""
     model = model or Hourglass(**scale)
-    traced.set_multipliers(d.factors, scale, factor_branches(d))
     traced.apply_multipliers(model, rules, scale, factors=d.factors, branches=factor_branches(d))
     return model
 
@@ -130,8 +129,7 @@ def test_param_groups_check_only_the_coefficients_they_read():
     frozen, frozen_d = _traced(**A, frozen=("merge", "W_b", "split"))     # the target's trainability is the trace's
     model = _hourglass(**C, frozen=("merge", "W_b", "split"))
     unread = {**parameterize(frozen_d, ADAM), "W_b.weight": replace(rules["W_b.weight"], eps=Mono.of(batch=1))}
-    frozen.set_multipliers(frozen_d.factors, C, factor_branches(frozen_d))
-    groups = frozen.param_groups(model, unread, C, 1.0, 1.0, reference=B, base_betas=BETAS, stock=True)
+    groups = frozen._groups(model, unread, C, Groups(1.0, BETAS, B, 1.0, stock=True), frozenset())
     assert {group["name"] for group in groups} == {"W_in.weight", "W_a.weight", "W_out.weight"}
 
 
@@ -157,7 +155,6 @@ def test_a_parameter_multiplier_off_one_must_be_applied_before_init_and_groups_u
     traced, d = _traced(**A)
     rules = parameterize(d, ADAM)
     rules = {**rules, "merge.weight": replace(rules["merge.weight"], multiplier=rules["merge.weight"].init_std)}
-    traced.set_multipliers(d.factors, C, factor_branches(d))
     model = Hourglass(**C)
     with pytest.raises(ValueError, match=r"multipliers \['merge\.weight'\] that `apply_multipliers` may set"):
         traced.init_(model, rules, C)
@@ -177,14 +174,15 @@ def test_unit_factors_check_each_rule_coefficient_beside_a_factor_of_its_name():
         traced.unit_factors(Hourglass(**B), parameterize(d, ADAM, UnitInit()), traced.ratios(B), shadow, 1)
 
 
-def test_derived_factors_move_from_the_traced_build(monkeypatch):
-    monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
+def test_derived_factors_move_from_the_traced_build():
     traced, d = _traced(**A)
+    rules = parameterize(d, ADAM)
     apart = {"merged": mono_max([Mono.of(outer=1), Mono.of(inner=1)]), "split_out": ONE}
-    traced.set_multipliers(apart, {"outer": 32, "inner": 32}, factor_branches(d))
-    assert frontend._MULTIPLIERS["merged"] == pytest.approx(2)
+    model = Hourglass(32, 32)
+    traced.apply_multipliers(model, rules, {"outer": 32, "inner": 32}, apart, branches=factor_branches(d))
+    assert applied(model).markers["merged"] == pytest.approx(2)
     with pytest.raises(OpenBranchConstants, match="merged"):
-        traced.set_multipliers(apart, B, factor_branches(d))
+        traced.apply_multipliers(Hourglass(**B), rules, B, apart, branches=factor_branches(d))
 
 
 def test_generate_renders_groups_from_a_reference_off_the_trace():

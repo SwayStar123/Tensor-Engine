@@ -447,8 +447,9 @@ class EngineOptimizer(torch.optim.Optimizer):
             if sphere:
                 state["radius"] = self._norms(matrix, per, side).clone()
             elif group["constraint"] == "spectral_ball":
-                # the init's norm: `step` has already applied the decay factor
-                state["radius"] = torch.linalg.matrix_norm(matrix, ord=2) / (1 - group["lr"] * group["weight_decay"])
+                # the init's norm: `step` has already applied a decoupled decay's factor
+                kept = 1 if group["gradient_coupled_l2"] else 1 - group["lr"] * group["weight_decay"]
+                state["radius"] = torch.linalg.matrix_norm(matrix, ord=2) / kept
         state["t"] += 1
         g = grad.reshape(matrix.shape)
         if group["step"] == ManifoldStep.TANGENT.value:

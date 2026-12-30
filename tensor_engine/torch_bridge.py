@@ -7,6 +7,7 @@ with ratios such as ``{"width": width / base_width}``.
 from __future__ import annotations
 
 import copy
+import math
 from fractions import Fraction
 from typing import Callable, Collection, Mapping
 
@@ -34,6 +35,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  transposed: Collection[str] = (), base_weight_decay: float | Mapping[str, float | None] | None = None,
                  base_steps: float | Run | tuple[float, float] | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None,
+                 built_sizes: Mapping[str, Mapping[str, int]] | None = None,
                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
                  confirmed: frozenset[str] = frozenset(),
                  branch_ratios: Mapping[str, float] | None = None,
@@ -193,13 +195,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                  f"base_weight_decay {own_decay}")
             group.update(_stored_update_config(executed, graph.params[name], geometry[name], sides.get(name, "in"),
                                                name in transposed))
-            # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no
-            # coordinates, so the rows the optimizer sees start after them (a stack of matrices: before its members)
-            extra = p.dim() - len(graph.params[name].shape)
-            if extra > 0 and all(size == 1 for size in p.shape[:extra]):
-                group["group_ndim" if group["group_ndim"] else "out_ndim"] += extra
             if member_shapes and name in member_shapes:
                 group["member_shape"] = member_shapes[name]
+            elif p.dim() != len(graph.params[name].shape):
+                group.update(_stored_counts(name, graph.params[name], tuple(p.shape), group["transposed"],
+                                            (built_sizes or {}).get(name)))
             from .torch_optim import layout_item     # (imports the claims package)
             group["contract"] += (layout_item(group),)     # checked on execution
         groups.append(group)
@@ -282,6 +282,27 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     side = {"in": "out", "out": "in"}[config["side"]]
     transform = config["transform"].transposed()
     return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": rows}
+
+
+def _stored_counts(name: str, param: Param, shape: tuple[int, ...], transposed: bool,
+                   sizes: Mapping[str, int] | None) -> dict:
+    """``group_ndim`` and ``out_ndim`` of a parameter stored in other dims than its engine shape (a convolution's split
+    kernel, a (1, positions, d) table, a (1, d) or (d, 1, 1) vector): the shortest leading stored dims holding its
+    members', then its rows' entries at the built ``sizes`` (a vector is one row), refused where none do."""
+    if sizes is None:
+        raise ValueError(f"{name}: stored as {shape}, not its engine shape: pass its built dim sizes (`built_sizes`)")
+    rows = (param.in_dims if transposed else param.out_dims) if param.is_matrix else ()
+    counts, start = {}, 0
+    for key, dims in (("group_ndim", param.group_dims), ("out_ndim", rows)):
+        entries, end, held = math.prod(sizes[dim.name] for dim in dims), start, 1
+        while held < entries and end < len(shape):
+            held *= shape[end]
+            end += 1
+        if held != entries:
+            raise ValueError(f"{name}: no leading dims of its stored shape {shape} hold its {key[:-5]} dims' "
+                             f"{entries} entries")
+        counts[key], start = end - start, end
+    return counts
 
 
 def _decay_range(rule: Rule, ratios, lr: float, base_lr: float, weight_decay: float, steps: float) -> str | None:

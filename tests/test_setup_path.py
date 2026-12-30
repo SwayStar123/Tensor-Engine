@@ -11,7 +11,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, frontend, parameterize, trace
+from tensor_engine import ADAM, CROSS_ENTROPY, EngineOptimizer, Mono, derive_for, parameterize, trace
 from tensor_engine.calculus import LION, SGD, STOCK_UPDATES
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
@@ -78,7 +78,7 @@ def test_a_second_apply_multipliers_is_refused_without_parameter_multipliers(gen
                                                            branches=factor_branches(d))
     apply = _generated("free", rules, d, scale).load()["apply_multipliers"] if generated else lambda _: engine()
     apply(model)
-    assert not model._forward_hooks         # the marker is an attribute: a hook on the model breaks torch.export
+    assert not model._forward_hooks         # the `Applied` marker is an attribute, not a hook
     for again in (apply, lambda _: engine()):     # by either runtime: the generated file's classes are its own
         with pytest.raises(ValueError, match="apply multipliers only once"):
             again(model)
@@ -126,11 +126,12 @@ def _setup_steps(name, rules, d, model, scale, traced):
 
 @pytest.mark.parametrize("name, gauge, category", [
     ("mlp", UnitInit(), "unit-gauge multipliers"), ("free", MultiplierFree(), r"factors \['lm_head'\]"),
-    ("held", MultiplierFree(), "numeric constants")], ids=["multipliers", "factors", "writes"])
+    ("marker", MultiplierFree(), r"markers \['logits'\]"), ("held", MultiplierFree(), "numeric constants")],
+    ids=["multipliers", "factors", "markers", "writes"])
 def test_init_and_param_groups_refuse_a_model_whose_multipliers_were_not_applied(name, gauge, category):
-    """Without `apply_multipliers` the derived multipliers, free factors and numeric writes were silently dropped: both
-    refuse, leaving the model as it was, and run on it once applied (init_ names a parametrized model's tensors by
-    their original names)."""
+    """Without `apply_multipliers` the derived multipliers, free factors, marker values and numeric writes were silently
+    dropped: both refuse, leaving the model as it was, and run on it once applied (init_ names a parametrized model's
+    tensors by their original names)."""
     scale = {"width": 32, "depth": 3} if name == "held" else CASES[name][3]
     d = derived_case(name)
     rules, traced = parameterize(d, ADAM, gauge=gauge), traced_case(name)
@@ -163,77 +164,6 @@ def test_the_generated_runtime_refuses_init_groups_and_optimizer_before_apply_mu
     runtime["init_"](model)
     assert runtime["param_groups"](model)
     assert runtime["optimizer"](model)
-
-
-def test_the_generated_runtime_refuses_init_before_set_multipliers_where_the_model_has_markers():
-    """Its `init_` needs `set_multipliers` called (into a dict a model reads, or the engine's table)."""
-    name, scale = "marker", CASES["marker"][3]
-    d = derived_case(name)
-    rules = parameterize(d, ADAM, gauge=MultiplierFree())
-    runtime = _generated(name, rules, d, scale).load()
-    model = CASES[name][0](scale)
-    with pytest.raises(ValueError, match="set_multipliers has not written them: call set_multipliers first"):
-        runtime["init_"](model)
-    runtime["set_multipliers"]({})
-    runtime["init_"](model)
-
-
-def test_a_validate_run_neither_supplies_nor_removes_the_markers_values(isolated_markers):
-    """`validate.UserModule` sets markers at its own build and restores the table: `init_` at another scale is refused
-    after it where the caller never set them (they would run at 1.0), and runs after it where the caller did."""
-    from tensor_engine import validate
-    name, scale = "marker", CASES["marker"][3]
-    d = derived_case(name)
-    rules, traced, build = parameterize(d, ADAM, gauge=MultiplierFree()), traced_case(name), CASES[name][0]
-    module = validate.UserModule(lambda width: build({"width": width}), CASES[name][1], traced, d, rules)
-    assert not isinstance(module._recorded(0, False), str)
-    with pytest.raises(ValueError, match="markers .* are unset"):
-        traced.init_(build(scale), rules, scale)
-    traced.set_multipliers(d.factors, scale, factor_branches(d))
-    assert not isinstance(module._recorded(0, False), str)
-    traced.init_(build(scale), rules, scale)
-
-
-def test_markers_set_as_plain_values_are_refused_as_set_without_ratios(isolated_markers):
-    """A value in the table with no ratios (not from `Traced.set_multipliers`) is not known to hold at this scale."""
-    name, scale = "marker", CASES["marker"][3]
-    d = derived_case(name)
-    rules, traced, build = parameterize(d, ADAM, gauge=MultiplierFree()), traced_case(name), CASES[name][0]
-    traced.set_multipliers(d.factors, scale, factor_branches(d))
-    frontend._MULTIPLIERS.update({key: float(value) for key, value in frontend._MULTIPLIERS.items()})
-    with pytest.raises(ValueError, match="markers .* were set without ratios"):
-        traced.init_(build(scale), rules, scale)
-
-
-def test_markers_written_by_the_generated_module_at_one_scale_are_stale_for_a_traced_run_at_another(isolated_markers):
-    """The generated `set_multipliers` writes its table with the ratios it was rendered at: a width-64 proxy run in
-    the same process refuses them, and a run at the rendered scale does not."""
-    name, scale = "marker", CASES["marker"][3]
-    d = derived_case(name)
-    rules, traced, build = parameterize(d, ADAM, gauge=MultiplierFree()), traced_case(name), CASES[name][0]
-    _generated(name, rules, d, scale).load()["set_multipliers"]()
-    with pytest.raises(ValueError, match="markers .* were set at ratios"):
-        traced.init_(build({"width": 64}), rules, {"width": 64})
-    traced.init_(build(scale), rules, scale)
-
-
-def test_init_and_param_groups_refuse_markers_unset_or_set_at_another_scale_and_run_once_set(isolated_markers):
-    """A `multiplier` marker reads a table only `Traced.set_multipliers` fills (`apply_multipliers` never does): both
-    steps refuse naming it while a reached marker has no value or one set at another scale (a width sweep forgetting
-    it)."""
-    name, scale = "marker", CASES["marker"][3]
-    d = derived_case(name)
-    rules, traced = parameterize(d, ADAM, gauge=MultiplierFree()), traced_case(name)
-    steps = _setup_steps(name, rules, d, CASES[name][0](scale), scale, traced)
-    for set_at in (None, {"width": 64}):
-        if set_at:
-            traced.set_multipliers(d.factors, set_at, factor_branches(d))
-        for step in ("init_", "param_groups"):
-            with pytest.raises(ValueError, match="markers .*(unset|set at ratios).*call `Traced.set_multipliers`"):
-                steps[step]()
-    traced.set_multipliers(d.factors, scale, factor_branches(d))
-    steps["init_"]()
-    assert steps["param_groups"]()
 
 
 def test_init_and_param_groups_need_no_apply_where_the_plan_has_nothing_to_apply():
@@ -385,10 +315,11 @@ def test_a_module_reachable_by_two_paths_is_multiplied_once_and_conflicts_are_re
     from tensor_engine.setup_runtime import apply_multipliers
     model, x = _Aliased(), torch.randn(3, 2)
     plain = model(x)
-    apply_multipliers(model, {"a.weight": 2.0, "b.weight": 2.0}, {})
+    shapes = {"a.weight": (2, 2), "b.weight": (2, 2)}
+    apply_multipliers(model, shapes, {"a.weight": 2.0, "b.weight": 2.0}, (), {})
     torch.testing.assert_close(model(x), plain * 2)
     with pytest.raises(ValueError, match="one attribute with multipliers 2.0 and 3.0"):
-        apply_multipliers(_Aliased(), {"a.weight": 2.0, "b.weight": 3.0}, {})
+        apply_multipliers(_Aliased(), shapes, {"a.weight": 2.0, "b.weight": 3.0}, (), {})
 
 
 class _Holed(nn.Module):
@@ -405,7 +336,7 @@ def test_a_parametrized_parameter_keeps_its_place_after_a_none_parameter():
     from tensor_engine.setup_runtime import apply_multipliers, parameters
     model = _Holed()
     before = list(parameters(model))
-    apply_multipliers(model, {"w": 2.0}, {})
+    apply_multipliers(model, {"w": (2,), "z": (2,)}, {"w": 2.0}, (), {})
     assert list(parameters(model)) == before == ["w", "z"]
 
 
@@ -613,3 +544,96 @@ def test_a_numeric_write_changes_nothing_in_the_forward_but_the_moved_constants(
     ops = [op.output.name for op in traced.graph.ops if op.kind == "sinkhorn"]
     assert traced.numeric_writes(shared, {(ops[0], "eps"): 1e-7, (ops[1], "eps"): 1e-7}) == (
         ("blocks.0", "eps", 1e-6, 1e-7), ("blocks.1", "eps", 1e-6, 1e-7))
+
+
+V = 32
+
+
+class _TiedLM(nn.Module):
+    """A tied decoder with its default bias (the PyTorch word-language-model tying); ``nested``: the head inside a
+    ModuleDict, so its FX node name (``dec_head``) is not its module path."""
+
+    def __init__(self, width, nested=False):
+        super().__init__()
+        self.embed, self.fc = nn.Embedding(V, width), nn.Linear(width, width)
+        head = nn.Linear(width, V, bias=not nested)
+        self.dec = nn.ModuleDict({"head": head}) if nested else None
+        self.lm_head = None if nested else head
+        head.weight = self.embed.weight
+
+    def forward(self, idx):
+        return (self.dec["head"] if self.dec is not None else self.lm_head)(torch.tanh(self.fc(self.embed(idx))))
+
+
+@functools.cache
+def _tied_lm(nested):
+    traced = trace(lambda width: _TiedLM(width, nested), lambda m: (torch.randint(0, V, (4, 6)),), (32, 64),
+                   {"idx": "BT"}, free={"dec.head" if nested else "lm_head": ("width",)}, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    return traced, d, parameterize(d, ADAM)
+
+
+@pytest.mark.parametrize("generated", [False, True])
+def test_a_free_factor_multiplies_the_tied_use_and_not_the_bias_after_it(generated):
+    """Audit 2026-12-30 #3: the free factor ran as a hook on the module's output, f (W h + b), where the graph has
+    f W h + b: the bias's function-space step was f times its derived one. It is the tied use's parametrization."""
+    traced, d, rules = _tied_lm(False)
+    model, scale = _TiedLM(256), {"width": 256}
+    if generated:
+        generate(traced, model, rules, scale, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d),
+                 premises=coefficient_premises(d), base_betas=BETAS, reference=traced.bases).load()[
+            "apply_multipliers"](model)
+    else:
+        traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d))
+    factor = d.factors["lm_head"].value(traced.ratios(scale))
+    assert factor == 32 / 256 and rules["lm_head.bias"].multiplier == Mono()
+    h = torch.randn(3, 256)
+    with torch.no_grad():
+        model.lm_head.bias.fill_(1.0)
+        torch.testing.assert_close(model.lm_head(h), factor * h @ model.embed.weight.T + 1.0)
+
+
+def test_a_nested_free_module_is_set_up_by_its_module_path():
+    """Audit 2026-12-30 #3b: the factor is keyed by the FX node name (``dec_head``), which named no module, so setup
+    refused it. It is executed on the tied use the trace recorded for it."""
+    traced, d, rules = _tied_lm(True)
+    assert set(d.factors) == {"dec_head"}
+    model, scale = _TiedLM(256, nested=True), {"width": 256}
+    idx = torch.randint(0, V, (4, 6))
+    plain = model(idx)
+    traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d))
+    torch.testing.assert_close(model(idx), plain * d.factors["dec_head"].value(traced.ratios(scale)))
+
+
+def test_init_and_param_groups_refuse_a_model_set_up_with_another_plan():
+    """Audit 2026-12-30 #4: only whether some setup ran was checked, so rules whose multipliers differ from the applied
+    ones initialised and grouped the model (effective init m_a sigma_b, step m_a^k lr_b). Both steps compare the
+    applied values with what their own rules make of the applied inputs, as the generated file does with its own."""
+    name, scale = "mlp", CASES["mlp"][3]
+    traced, d, rules = traced_case(name), derived_case(name), rules_case(name)
+    shifted = {key: replace(rule, multiplier=rule.multiplier + Mono.of(width=-1)) if key == "fc1.weight" else rule
+               for key, rule in rules.items()}
+    model = CASES[name][0](scale)
+    traced.apply_multipliers(model, rules, scale)
+    steps = _setup_steps(name, shifted, d, model, scale, traced)
+    for step in ("init_", "param_groups"):
+        with pytest.raises(ValueError, match="applied parameter multipliers are not this plan's"):
+            steps[step]()
+    runtime = _generated(name, shifted, d, scale).load()
+    with pytest.raises(ValueError, match="applied parameter multipliers are not this plan's"):
+        runtime["init_"](model)
+    _setup_steps(name, rules, d, model, scale, traced)["init_"]()
+    _generated(name, rules, d, scale).load()["init_"](model)      # the same values, applied by Traced
+
+
+def test_a_generated_file_refuses_a_model_built_at_another_scale():
+    """Audit 2026-12-30 #5: the generated file bound to parameter names only, so a width-256 model trained with the
+    width-128 file's stds, multipliers, lrs and eps. Every step compares the stored shapes it was rendered for."""
+    name = "mlp"
+    d, rules = derived_case(name), rules_case(name)
+    runtime = _generated(name, rules, d, CASES[name][3]).load()
+    model = CASES[name][0]({"width": 256})
+    for step in ("apply_multipliers", "init_", "param_groups", "optimizer"):
+        with pytest.raises(ValueError, match="are not the plan's .names and shapes."):
+            runtime[step](model)
+    runtime["apply_multipliers"](CASES[name][0](CASES[name][3]))

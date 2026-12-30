@@ -1186,3 +1186,17 @@ def test_a_tampered_deduplicated_record_is_refused(tamper, message):
     tamper(parameter["deduplicated"][0], parameter)
     with pytest.raises(ValueError, match=message):
         load_rules(data)
+
+
+def test_undetermined_beta_clocks_round_trip_without_the_core(monkeypatch):
+    """Without the compiled core every schedule coefficient is undetermined (`sde.schedule`), the beta clocks too: the
+    conservative path's export loads, each coefficient the rule left undetermined undetermined again."""
+    from tensor_engine import core
+    monkeypatch.setattr(core, "_LIB", None)
+    derivation = derive(_hand_graph())
+    training = TrainingScale()
+    rules = parameterize(derivation, ADAM, training=training)
+    assert any(isinstance(rule.one_minus_beta1, Undetermined) for rule in rules.values())
+    data = export_rules(derivation, rules, optimizer=ADAM, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    assert load_rules(json.loads(json.dumps(data))).rules == rules

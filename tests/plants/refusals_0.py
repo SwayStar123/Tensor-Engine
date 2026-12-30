@@ -814,9 +814,43 @@ def _marked():
     return traced, derive(traced.graph)
 
 
-def _set_multipliers(missing: bool):
+class _ForeignDecoder(nn.Module):
+    """A free module reading another module's weight (`F.linear`): its use is no attribute of its own."""
+
+    def __init__(self, embed):
+        super().__init__()
+        self.embed = embed
+
+    def forward(self, h):
+        return F.linear(h, self.embed.weight)
+
+
+class _ForeignTied(nn.Module):
+    def __init__(self, width, own=False):
+        super().__init__()
+        self.embed, self.fc = nn.Embedding(32, width), nn.Linear(width, width)
+        self.dec = nn.Linear(width, 32, bias=False) if own else _ForeignDecoder(self.embed)
+        if own:
+            self.dec.weight = self.embed.weight
+
+    def forward(self, idx):
+        return self.dec(torch.tanh(self.fc(self.embed(idx))))
+
+
+def _foreign_use(own: bool):
+    """The tied decoder's factor set up where its use is (``own``) or is not an attribute of the free module."""
+    traced = trace(lambda width: _ForeignTied(width, own), lambda m: (torch.randint(0, 32, (4, 6)),), (32, 64),
+                   {"idx": "BT"}, free={"dec": ("width",)}, objective=CROSS_ENTROPY, check=False)
+    d = derive_for(traced.graph, ADAM)
+    return traced.apply_multipliers(_ForeignTied(64, own), parameterize(d, ADAM), {"width": 64}, d.factors,
+                                    branches=factor_branches(d))
+
+
+def _marked_applied(missing: bool):
+    """The marked MLP set up with (or without) its marker's derived factor."""
     traced, d = _marked()
-    return traced.set_multipliers({} if missing else d.factors, SCALE, factor_branches(d))
+    return traced.apply_multipliers(_Marked(64), parameterize(d, ADAM), SCALE, {} if missing else d.factors,
+                                    branches=factor_branches(d))
 
 
 class _Apart(dict):
@@ -1131,8 +1165,8 @@ PLANTS = {
     "tensor_engine.frontend:Traced.init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
     "tensor_engine.setup_plan:_multipliers": (
         *guards(_applied, (), [({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
-        Plant(_unbranched, _applied, raises=ValueError)),
-    "tensor_engine.frontend:Traced.set_multipliers": guards(_set_multipliers, (False,), [(True,)]),
+        Plant(_unbranched, _applied, raises=ValueError), *guards(_marked_applied, (False,), [(True,)]),
+        *guards(_foreign_use, (True,), [(False,)])),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
         *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),

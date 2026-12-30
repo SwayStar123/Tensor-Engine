@@ -910,8 +910,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                                    "one_minus_beta2")
                                                  or coefficient == "init_std" and rule_status is Status.UNREACHED):
                 values[coefficient] = None
-            elif status == "undetermined" and (coefficient in ("lr", "eps", "weight_decay")
-                                                or EXCLUDED_RULE_DIRECTIONS in kinds and parameter["refused"]):
+            elif status == "undetermined":      # every coefficient's `Rule` type admits it, as `export_rules` writes
                 reason = entry["reason"]
                 if not isinstance(reason, str) or not reason:
                     raise ValueError(f"{name}.{coefficient}: undetermined reason must be a nonempty string")

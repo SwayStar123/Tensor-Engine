@@ -4,22 +4,21 @@ from __future__ import annotations
 
 from dataclasses import replace
 from fractions import Fraction
-from unittest import mock
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, Mono, derive_for, frontend, parameterize, trace
+from tensor_engine import ADAM, Mono, derive_for, parameterize, trace
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.calculus import LION, SGD
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
-from tensor_engine.parameterization import PastCrossover, coefficient_premises, factor_branches
+from tensor_engine.parameterization import PastCrossover, coefficient_premises
 from tensor_engine.read_log import Reads
 from tensor_engine.rules_data import _load_stock, _load_update
-from tensor_engine.setup_plan import setup_plan
-from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters
+from tensor_engine.codegen import generate
+from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters, require_applied
 from tensor_engine.setup_runtime import param_groups as param_groups_of
 from tensor_engine.torch_bridge import param_groups
 from tests.plants import Plant, guards
@@ -32,7 +31,7 @@ def _initialised(value: float):
     model = nn.Linear(2, 2, bias=False)
     with torch.no_grad():
         model.weight.fill_(value)
-    return init_(model, [("weight", "rescaled", 1.0)])
+    return init_(model, [("weight", "rescaled", 1.0)], {"weight": (2, 2)})
 
 
 class _Split(nn.Module):
@@ -53,45 +52,51 @@ def _listed(split: bool):
 
 
 def _applied(case: str):
-    """``case``: "twice" (set up once already), "ghost" (a factor naming no module), "foreign" (a parametrization of
-    the user's own registered), "conflict" (one attribute by two paths at two values), "stale" (a constant to write
-    no longer at its traced value), or "clean"."""
+    """``case``: "twice" (set up once already), "ghost" (a multiplier naming no module), "unread" (no parameter
+    attribute of its module), "foreign" (a parametrization of the user's own registered), "conflict" (one attribute by
+    two paths at two values), "stale" (a constant to write no longer at its traced value), or "clean"."""
     model = nn.Sequential(nn.Linear(2, 2))
     model.eps = 1.0
+    shapes = {"0.weight": (2, 2), "0.bias": (2,)}
     multipliers = {"0.weight": 2.0}
     if case == "twice":
-        apply_multipliers(model, multipliers, {})
+        apply_multipliers(model, shapes, multipliers, (), {})
     if case == "foreign":
         parametrize.register_parametrization(model[0], "weight", nn.Identity())
     if case == "conflict":
         model.add_module("alias", model[0])
+        shapes |= {"alias.weight": (2, 2), "alias.bias": (2,)}
         multipliers["alias.weight"] = 3.0
-    return apply_multipliers(model, multipliers, {"ghost": 2.0} if case == "ghost" else {},
-                             [("", "eps", 2.0 if case == "stale" else 1.0, 0.5)])
+    if case in ("ghost", "unread"):
+        multipliers["ghost.weight" if case == "ghost" else "0.ghost"] = 2.0
+    return apply_multipliers(model, shapes, multipliers, [("", "eps", 2.0 if case == "stale" else 1.0, 0.5)], {})
 
 
-def _marked_init(set_at: int | None, bare: bool = False):
-    """`Traced.init_` of the marker GPT at width 128, its marker values set (`Traced.set_multipliers`) at ``set_at``
-    (None: not set; ``bare``: as plain floats, without ratios)."""
-    scale = CASES["marker"][3]
-    traced, d = traced_case("marker"), derived_case("marker")
-    with mock.patch.object(frontend, "_MULTIPLIERS", {}):
-        if set_at is not None:
-            traced.set_multipliers(d.factors, {"width": set_at}, factor_branches(d))
-        if bare:
-            frontend._MULTIPLIERS.update({name: float(value) for name, value in frontend._MULTIPLIERS.items()})
-        return traced.init_(CASES["marker"][0](scale), parameterize(d, ADAM), scale)
+def _required(case: str):
+    """`require_applied` of a model set up with multiplier 2 on its weight, against a plan with ``case``: "clean" (the
+    same), "other" (multiplier 3), "unset" (the plan's multiplier on a model never set up)."""
+    model = nn.Linear(2, 2)
+    if case != "unset":
+        apply_multipliers(model, {"weight": (2, 2), "bias": (2,)}, {"weight": 2.0}, (), {})
+    return require_applied(model, {"weight": 3.0 if case == "other" else 2.0}, {}, ())
 
 
-def _plan_markers(passed: bool):
-    """`setup_plan` of the marker GPT's init, its marker values passed (`markers`) or not."""
-    scale = CASES["marker"][3]
-    traced, d = traced_case("marker"), derived_case("marker")
-    with mock.patch.object(frontend, "_MULTIPLIERS", {}):
-        traced.set_multipliers(d.factors, scale, factor_branches(d))
-        model = CASES["marker"][0](scale)
-        return setup_plan(traced, model, parameterize(d, ADAM), scale, init=True,
-                          markers=frontend._MULTIPLIERS if passed else None)
+def _replanned(change: str = ""):
+    """`Traced.param_groups` of the MLP case set up with its rules, then grouped with ``change``: "rules" (one rule's
+    multiplier off by width^-1), "generated" (set up by a generated file), or none."""
+    scale = CASES["mlp"][3]
+    traced, d, rules = traced_case("mlp"), derived_case("mlp"), rules_case("mlp")
+    model = CASES["mlp"][0](scale)
+    if change == "generated":
+        generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases,
+                 premises=coefficient_premises(d), optimizer=ADAM).load()["apply_multipliers"](model)
+    else:
+        traced.apply_multipliers(model, rules, scale)
+    if change == "rules":
+        name = next(iter(rules))
+        rules = rules | {name: replace(rules[name], multiplier=rules[name].multiplier + Mono.of(width=-1))}
+    return traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases,
+                               stock=True)
 
 
 def _numeric(name: str = "held", applied: bool = True):
@@ -249,13 +254,15 @@ NOT_CHECKS = {"tensor_engine.calculus:stock_class": "the torch.optim class execu
 PLANTS = {
     "tensor_engine.setup_runtime:init_": guards(_initialised, (1.0,), [(0.0,)]),
     "tensor_engine.setup_runtime:parameters": guards(_listed, (False,), [(True,)]),
-    "tensor_engine.setup_runtime:_named": guards(lambda name: param_groups_of(nn.Linear(2, 2), [{"name": name}]),
-                                                 ("weight",), [("ghost",)]),
+    "tensor_engine.setup_runtime:_named": guards(
+        lambda shapes: param_groups_of(nn.Linear(2, 2), [{"name": "weight"}], {"bias": (2,)} | shapes),
+        ({"weight": (2, 2)},), [({"weight": (2, 2), "ghost": (2,)},), ({"weight": (3, 2)},)]),
+    "tensor_engine.setup_runtime:require_applied": guards(_required, ("clean",), [("other",), ("unset",)]),
     "tensor_engine.setup_runtime:orthogonal_": guards(lambda members: orthogonal_(torch.zeros(3, 4), 1.0, members, 1),
                                                       (1,), [(5,)]),
     "tensor_engine.setup_runtime:apply_multipliers": guards(_applied, ("clean",), [("twice",), ("ghost",),
-                                                                                    ("foreign",), ("conflict",),
-                                                                                    ("stale",)]),
+                                                                                    ("unread",), ("foreign",),
+                                                                                    ("conflict",), ("stale",)]),
     "tensor_engine.setup_plan:_owners": (
         Plant(lambda: _generated(premises={}), _generated, raises=ValueError),
         Plant(lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
@@ -264,10 +271,7 @@ PLANTS = {
     "tensor_engine.setup_plan:setup_plan": (
         *guards(_law, ("derived",), [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
         Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError),
-        Plant(lambda: _plan_markers(False), lambda: _plan_markers(True), raises=ValueError),
-        Plant(lambda: _marked_init(128, bare=True), lambda: _marked_init(128), raises=ValueError),
-        Plant(lambda: _marked_init(None), lambda: _marked_init(128), raises=ValueError),
-        Plant(lambda: _marked_init(64), lambda: _marked_init(128), raises=ValueError)),
+        *guards(_replanned, (), [("rules",), ("generated",)])),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
     + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching), (None, _Normed), (None, _Shifted)],
              raises=FrontendError),

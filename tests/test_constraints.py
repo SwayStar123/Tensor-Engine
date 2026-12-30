@@ -186,14 +186,17 @@ def test_ball_clips_a_step_that_leaves_it_and_equals_the_free_step_inside():
     assert outside and inside
 
 
-def test_ball_radius_is_the_init_spectral_norm_and_weight_decay_applies():
+@pytest.mark.parametrize("coupled", [False, True])
+def test_ball_radius_is_the_init_spectral_norm_and_weight_decay_applies(coupled):
+    """Decoupled decay shrinks the weight before the radius is read; coupled L2 only adds to the gradient."""
     p = _param(6, 4)
     p0, r = p.detach().clone(), torch.linalg.matrix_norm(p.detach(), ord=2)
-    optimizer = EngineOptimizer([_group(p, "spectral_ball", lr=0.1, weight_decay=0.5)])
+    optimizer = EngineOptimizer([_group(p, "spectral_ball", lr=0.1, weight_decay=0.5, gradient_coupled_l2=coupled)])
     p.grad = torch.zeros_like(p)
     optimizer.step()
     assert torch.allclose(optimizer.state[p]["radius"], r, rtol=1e-12)
-    assert torch.allclose(p.detach(), p0 * (1 - 0.1 * 0.5), rtol=1e-12)
+    if not coupled:
+        assert torch.allclose(p.detach(), p0 * (1 - 0.1 * 0.5), rtol=1e-12)
 
 
 def test_ball_refuses_a_first_step_that_decays_the_init_away():

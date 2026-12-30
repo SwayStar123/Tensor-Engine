@@ -13,17 +13,19 @@ import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
+from torch.nn.utils import parametrize
 
 from tensor_engine.parameterization import factor_branches
 from tests import bands
 from tests.cached import copied
-from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.setup_runtime import FactorHook
+from tensor_engine.markers import marker_value
+from tensor_engine.setup_runtime import Scale, applied
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
-from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
+from tensor_engine.frontend import Traced, _Builder, canonical_graph, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
                                            usable_roles)
@@ -687,14 +689,14 @@ def test_a_trace_baking_in_a_parameter_value_is_not_carried(name):
 
 
 class Direct(nn.Module):
-    """Two maps, the first with a setup hook, a weight fetched directly (`F.linear`), a gain read in training mode only
-    and an unused parameter."""
+    """Two maps, the first with a setup multiplier, a weight fetched directly (`F.linear`), a gain read in training mode
+    only and an unused parameter."""
 
     def __init__(self):
         super().__init__()
         self.a, self.b = nn.Linear(16, 16, bias=False), nn.Linear(16, 16, bias=False)
         self.w, self.unused, self.boost = nn.Parameter(torch.randn(16, 16)), nn.Parameter(torch.zeros(4)), 1.0
-        self.a.register_forward_hook(FactorHook(1.0))
+        parametrize.register_parametrization(self.a, "weight", Scale(1.0, 0))
 
     def forward(self, x):
         h = F.linear(self.b(self.a(x)), self.w)
@@ -710,18 +712,18 @@ def _restride(model):
 
 
 def _hook(model):
-    next(iter(model.a._forward_hooks.values())).value = 2.0
+    model.a.parametrizations.weight[0].value = 2.0
 
 
 DIRECT_EDITS = {"tie": _tie, "requires_grad": lambda model: model.w.requires_grad_(False), "stride": _restride,
-                "training trace": lambda model: setattr(model, "boost", 2.0), "setup hook": _hook,
+                "training trace": lambda model: setattr(model, "boost", 2.0), "setup multiplier": _hook,
                 "none": lambda model: None}
 
 
 @pytest.mark.parametrize("edit", [*DIRECT_EDITS, "carrier layout"])
 def test_a_build_shared_laid_out_set_up_or_trained_otherwise_is_not_carried(edit):
     """Planted: seed 1 edited after seed 0 set the carrier up (two modules' weights tied, a directly fetched weight's
-    grad flag or strides, a literal of the training trace, a setup hook's factor on a called module), or the carrier's
+    grad flag or strides, a literal of the training trace, a setup multiplier of a called module), or the carrier's
     unused parameter reshaped since, traces and runs its own graphs; clean: an unedited seed is carried. Either way
     each seed's graphs run as its fresh traces."""
     carrier = _stub(Direct, (torch.randn(3, 16),))
@@ -2023,7 +2025,8 @@ def test_coord_check_cli_smoke(monkeypatch, capsys):
     assert "PASS: all " in output
 
 
-def test_user_module_conformance_sets_and_restores_marker_factors():
+def test_user_module_conformance_executes_marker_factors_and_leaves_none_in_scope():
+    """A marker's factor runs in each measured build's own forward (a wrong one fires); none stays in scope after."""
     class MarkedMLP(BiaslessMLP):
         def forward(self, x):
             return multiplier(super().forward(x), "branch")
@@ -2031,25 +2034,10 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
     traced = trace(MarkedMLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive_for(traced.graph, ADAM)
     changed = replace(derivation, factors={"branch": Mono.of(width=1)})
-    _MULTIPLIERS["branch"] = 17
     checks = module_conformance(MarkedMLP, EXAMPLE, traced, changed,
                                 parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
     assert fired(checks["width"], MODULE_SIZES)
-    assert _MULTIPLIERS["branch"] == 17
-    _MULTIPLIERS.clear()
-
-
-def test_set_multipliers_ignores_axes_used_only_by_free_module_factors():
-    class MarkedMLP(BiaslessMLP):
-        def forward(self, x):
-            return multiplier(super().forward(x), "mark")
-
-    traced = trace(MarkedMLP, EXAMPLE, (16, 32), {"x": "BF"})
-    _MULTIPLIERS.clear()
-    traced.set_multipliers({"mark": Mono.of(width=1), "unrelated_free": Mono.of(batch=1)}, {"width": 32},
-                           factor_branches(derive(traced.graph)))
-    assert _MULTIPLIERS["mark"] == 2.0
-    _MULTIPLIERS.clear()
+    assert marker_value("branch") is None
 
 
 def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):
@@ -2219,7 +2207,8 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     assert (factor + proj.init_std, factor + proj.lr) == (plain["blocks.0.proj.weight"].init_std,
                                                           plain["blocks.0.proj.weight"].lr)
     with pytest.raises(ValueError, match="missing scaling axis 'depth'"):
-        traced.set_multipliers(derivation.factors, {"width": 8}, factor_branches(derivation))
+        traced.apply_multipliers(marked(width=8, depth=1), rules, {"width": 8}, derivation.factors,
+                                 branches=factor_branches(derivation))
     checks = module_conformance(marked, example, traced, derivation, rules, ADAM, ratios=(4, 8, 16),
                                 seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
@@ -2227,6 +2216,34 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     unscaled = replace(derivation, factors={"branch": Mono.of(**{a: factor.get(a) for a in factor.axes - {"depth"}})})
     wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert fired(wrong["depth"], MODULE_SIZES)
+
+def test_a_marker_reads_the_values_of_the_model_running_it():
+    """Audit 2026-12-30 #1: marker values lived in one process-global table, so setting a depth-8 model up moved a
+    set-up depth-2 model's forward to the depth-8 factor. Each set-up model scopes its own (executing its depth's
+    factor), and markers outside every set-up model run at identity."""
+    example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
+    marked = partial(ReluStack, block=MarkedReluBlock)
+    traced = trace(marked, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM, init_independent_of=("depth",))
+    rules, branches = parameterize(d, ADAM), factor_branches(d)
+
+    def setup(depth):
+        scale = {"width": 16, "depth": depth}
+        model = marked(width=16, depth=depth)
+        traced.apply_multipliers(model, rules, scale, factors=d.factors, branches=branches)
+        traced.init_(model, rules, scale)
+        return model
+
+    shallow = setup(2)
+    x = example(shallow)
+    before = shallow(*x)
+    setup(8)
+    assert torch.equal(shallow(*x), before)
+    factor = d.factors["branch"].value(traced.ratios({"width": 16, "depth": 2}))
+    assert factor != 1 and applied(shallow).markers == {"branch": factor}
+    assert marker_value("branch") is None
+
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced, derivation, rules = mlp_case

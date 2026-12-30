@@ -45,7 +45,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from functools import cache, cached_property, partial, reduce
 from multiprocessing.connection import wait
 from multiprocessing.reduction import ForkingPickler
@@ -100,6 +100,7 @@ from .lineage import WHOLE
 from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined, row_premises
+from .markers import marker_scope
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
                     Unsettled, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
@@ -107,7 +108,7 @@ from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_para
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .forward_check import qualified
-from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, fetched,
+from .frontend import (_canonical, _symbolic_trace, canonical_graph, child_path, fetched,
                        drew, generator_states, graph_reads, input_signature, node_block,
                        original_parameter_name, recorded_form, restore_generators, same_form, stack_member,
                        stack_stream, stream_inputs, tensor_layout, trace, trace_form)
@@ -3345,7 +3346,6 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
     """The user's ``model`` at ``scale`` with its multipliers set (a unit gauge's at ``seq_len``,
     `Traced.apply_multipliers`) and initialised by ``rules``, and its example inputs."""
     branches = factor_branches(d)
-    traced.set_multipliers(d.factors, scale, branches)
     traced.apply_multipliers(model, rules, scale, d.factors, branches=branches, derivation=d, seq_len=seq_len,
                              init_law=init_law)
     traced.init_(model, rules, scale, init_law=init_law)
@@ -3511,215 +3511,211 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     fixed = {stream for stream, start in _literal_starts(d.graph).items()
              if not any(op.param is not None and op.param.name in stepped
                         for op in d.graph.upstream_ops((d.graph.tensors[start],)))}
-    previous_multipliers = dict(_MULTIPLIERS)
-    try:
-        for ratio in ratios:
-            values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
-            values.update({name: size for name, size in stack_sizes.items() if name != axis})
-            values[axis] = round(values[axis])
-            acc: dict[tuple[str, str], list[float]] = {}
-            carrier = _Carrier(traced, base_structure)
-            for seed in range(first_seed, first_seed + seeds):
-                torch.manual_seed(seed)
-                scale = {**fixed_scale, **values}
-                model, inputs = _initialised(build_at(values).to(device), example, traced, run, rules, scale, device,
-                                             init_law, seq_len)
+    for ratio in ratios:
+        values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+        values.update({name: size for name, size in stack_sizes.items() if name != axis})
+        values[axis] = round(values[axis])
+        acc: dict[tuple[str, str], list[float]] = {}
+        carrier = _Carrier(traced, base_structure)
+        for seed in range(first_seed, first_seed + seeds):
+            torch.manual_seed(seed)
+            scale = {**fixed_scale, **values}
+            model, inputs = _initialised(build_at(values).to(device), example, traced, run, rules, scale, device,
+                                         init_law, seq_len)
+            with marker_scope(model):
                 model, graph, train_graph = carrier.graphs(model, inputs, f"{axis} at ratio {ratio}, seed {seed}")
-                # every pass of this model reuses the first pass's top-k selections
-                with HeldSelection() as held:
-                    drawn = generator_states()        # the after pass replays the first pass's random draws (dropout)
-                    objective = _HeldObjective(d.graph, boundary, _seeded(d.graph, boundary, traced.ratios(scale)),
-                                               seed, data_law)
-                    auxiliary = _auxiliary(d.graph, traced, base_positions, traced.ratios(scale), seed, data_law)
-                    recorder = _ModuleRecorder(graph, traced, reference_positions)
-                    recorder.run(*inputs)
-                    recorder.loss(roles_at, objective, auxiliary).backward()
-                    batch, T = recorder.rows(roles_at)
-                    rows.add(batch * T)
-                    eps = base_eps / T if eps is None else eps
-                    recorded = {}
-                    for name, (position, role) in positions.items():
-                        xs = _recorded_values(recorder, name, position, role)
-                        recorded[name] = xs
-                        if ("forward", name) not in traced.unobservable:
-                            acc.setdefault(("forward", name), []).append(_rms(xs))
-                            pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
-                        if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
-                            rms = (_first_nonzero([_rms([x.grad], [x]) for x in xs]) if name in earliest
-                                   else _rms([x.grad for x in xs], xs))
-                            acc.setdefault(("grad", name), []).append(batch * T * rms)
-                            pooled.setdefault(("grad", name), set()).add((ratio, 1 if name in earliest else len(xs)))
-                    evidence.gather(d.graph, recorded)
-                    before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
-                    del recorder, recorded      # every node's value and gradient, read: not held through the steps
-                    traced.hold_modes(model.train())        # set up in the mode it steps in
-                    # past the first step every row rests on every class's steps: an open coefficient is refused
-                    moving = (_open_at_base(opened, finite_width.moving(d, axis, branched, (min(ratios), max(ratios))),
-                                            pasts, d, axis) if steps == 1 else joint)
-                    groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                 base_betas=base_betas, reference=traced.bases, moving=moving)
-                    opt = EngineOptimizer(groups, record_damping=True)
-                    damped = []
-                    held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
-                                  if traced.engine_name(name) in d.unstepped}
-                    for step in range(steps):
-                        opt.zero_grad()
-                        held.rewind()
-                        traced.hold_modes(model.train())
-                        stepper = _ModuleRecorder(train_graph, traced, reference_positions)
-                        stepper.run(*inputs)
-                        stepper.loss(roles_at, objective, auxiliary).backward()
-                        if steps == 1:      # the rows the update is built from: the training forward's (dropout)
-                            missing = _slices_unrecorded(stepper, positions, changed_null, residues)
-                            if missing & slices_read:
-                                raise ValueError(f"row slices {sorted(missing & slices_read)}: their training "
-                                                 "gradient recorded at an earlier pass is missing at this one")
-                            changed_null = _without_slices(changed_null, rests, missing, "a row slice it rests on "
-                                                           "records no training gradient", unchecked)
-                            slices_read |= {key[1] for key in changed_null if key[0] == "grad"}
-                            _read_alignment(alignment, ratio, d, uses, lambda op: _recorded_values(
-                                stepper, op.inputs[0].name, *positions[op.inputs[0].name]),
-                                _built_size(traced, model, scale))
-                        if counted:
-                            size = _built_size(traced, model, scale)
-
-                            def input_values(t) -> list:
-                                if (node := traced.integer_inputs.get(t.name)) is not None:    # as its encoding runs
-                                    from .torch_ops import ENCODINGS
-                                    return [ENCODINGS[t.encoding].build(stepper.ids[n].long(), size(t.dims[0]))
-                                            for n in _recorded_nodes(stepper, t.name, base_positions[node])]
-                                position, role = _structural_position(traced, base_positions, t.name)
-                                return _recorded_values(stepper, t.name, position, role)
-
-                            # traced modules tie no depth (`trace`), so no use's inputs coincide at init
-                            _verify_use_counts(d.graph, _expected_uses(counted, traced.ratios(scale)), input_values,
-                                               size, first=False, caps=_rank_caps(counted, capped, traced.ratios(scale)))
-                        executed_blocks = stepper.blocks
-                        del stepper     # likewise, before the probes' passes
-                        if step == 0:
-                            # per engine parameter, its copies' executed stack blocks (None outside)
-                            blocks: dict[str, dict] = {}
-                            for torch_name, p in model.named_parameters():
-                                if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
-                                    member = stack_member(traced.stack_outside, torch_name)
-                                    blocks.setdefault(traced.engine_name(torch_name), {})[torch_name] = (
-                                        None if member is None else executed_blocks[member[0]].index(member[1]))
-                            params = dict(model.named_parameters())
-                            for name, copies in blocks.items():
-                                squares = {n: (b, params[n].grad.pow(2).mean().item()) for n, b in copies.items()}
-                                value, count = _copies_pooled(("param", name), squares, flags, residues,
-                                                              name in earliest)
-                                acc.setdefault(("param", name), []).append(value)
-                                pooled.setdefault(("param", name), set()).add((ratio, count))
-                            stored = ({n: params[n].detach().clone() for copies in blocks.values() for n in copies}
-                                      if steps == 1 else {})
-                            stepped = {n for n in blocks if rules[n].lr is not None and not zero("param", n)}
-                            found_signal = _gradient_signal(graph, inputs, traced, roles_at, held, stepped,
-                                                            objective, auxiliary)
-                            if found_signal is None:
-                                unmatched |= stepped
-                            for name, found in (found_signal or {}).items():
-                                signal.setdefault(ratio, {})[name] = tuple(map(max, signal.get(ratio, {}).get(
-                                    name, (0.0, 0.0)), found))      # residue at every seed
-                            decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                          base_betas=base_betas, base_weight_decay=DECAY_PROBE,
-                                                          reference=traced.bases, moving=moving)
-
-                            def probe() -> tuple:    # every probe pass on one path: the measured passes', eval mode
-                                held.rewind()
-                                traced.hold_modes(model.eval())
-                                with torch.no_grad():
-                                    found = _ModuleRecorder(graph, traced, reference_positions)
-                                    found.run(*inputs)
-                                traced.hold_modes(model.train())
-                                return ([found.values[node] for node in found.returned + found.objectives],
-                                        {t: _recorded_values(found, t, *positions[t]) for t in observed_uses},
-                                        {name: _recorded_values(found, name, position, role)
-                                         for name, (position, role) in positions.items()})
-
-                            engine = {id(p): traced.engine_name(name) for name, p in model.named_parameters()}
-                            changes, skipped, probed = _class_changes(model, engine, rules, groups, decayed, probe,
-                                                                      uses, d.graph)
-                            for key, found in probed.items():
-                                class_off.setdefault(key, set()).update(found)
-                            unchecked.update(skipped)
-                            effective = _effective_parameters(model, traced)
-                            for name in rules:
-                                if name not in effective:
-                                    unchecked["init", name] = "no torch parameter of the module holds it"
-                                elif (why := _init_unread(d, traced, name)) is not None:
-                                    unchecked["init", name] = why
-                                else:
-                                    acc.setdefault(("init", name), []).append(_rms(effective[name]))
-                            for key, change in changes.items():
-                                acc.setdefault(key, []).append(change)
-                                if key[0] == "own":     # pooled over its uses' recorded copies
-                                    pooled.setdefault(key, set()).add(
-                                        (ratio, sum(len(before[t]) for t in uses[key[1]])))
-                        opt.step()
-                        damped.append(damped_sizes(opt, traced.engine_name))
-                        if step == 0 and stored:    # each stepped class's stored displacement, pooled as its gradient
-                            group = {id(p): g for g in groups for p in g["params"]}
-                            for name in blocks.keys() & uses.keys():
-                                moved = {n: (b, (params[n].detach() - stored[n]).double().pow(2).mean().item())
-                                         for n, b in blocks[name].items()}
-                                shares = [share for n in blocks[name] if (share := _retraction_share(
-                                    group[id(params[n])], params[n], stored[n])) is not None]
-                                if shares:
-                                    by_ratio = retraction.setdefault(name, {})
-                                    by_ratio[ratio] = max(by_ratio.get(ratio, 0.0), *shares)
-                                value, count = _copies_pooled(("update", name), moved, flags, {},
-                                                              name in earliest)     # the gradient row's copy
-                                acc.setdefault(("update", name), []).append(value)
-                                pooled.setdefault(("update", name), set()).add((ratio, count))
-                    sizes, roundoff = smallest_damped(damped, row_blocks)
-                    for name, size in sizes.items():     # a user module has no float64 rebuild: at roundoff, unread
-                        acc.setdefault(("damped", name), []).append(tuple(size))
-                        units_unread.setdefault(name, set()).update(f"unit {unit} at roundoff at ratio {ratio:g}"
-                                                                    for unit in roundoff[name])
-                        dropped.setdefault(name, []).append((ratio, frozenset(roundoff[name])))
-                    keyed |= row_keyed(damped)
-                    changed = [name for name, p in model.named_parameters() if name in held_fixed
-                               and not torch.equal(p, held_fixed[name])]
-                    if changed:
-                        raise ValueError(f"unstepped parameters {changed} moved: the optimizer groups must leave them "
-                                         "out")
+            # every pass of this model reuses the first pass's top-k selections
+            with HeldSelection() as held, marker_scope(model):
+                drawn = generator_states()        # the after pass replays the first pass's random draws (dropout)
+                objective = _HeldObjective(d.graph, boundary, _seeded(d.graph, boundary, traced.ratios(scale)),
+                                           seed, data_law)
+                auxiliary = _auxiliary(d.graph, traced, base_positions, traced.ratios(scale), seed, data_law)
+                recorder = _ModuleRecorder(graph, traced, reference_positions)
+                recorder.run(*inputs)
+                recorder.loss(roles_at, objective, auxiliary).backward()
+                batch, T = recorder.rows(roles_at)
+                rows.add(batch * T)
+                eps = base_eps / T if eps is None else eps
+                recorded = {}
+                for name, (position, role) in positions.items():
+                    xs = _recorded_values(recorder, name, position, role)
+                    recorded[name] = xs
+                    if ("forward", name) not in traced.unobservable:
+                        acc.setdefault(("forward", name), []).append(_rms(xs))
+                        pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                    if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
+                        rms = (_first_nonzero([_rms([x.grad], [x]) for x in xs]) if name in earliest
+                               else _rms([x.grad for x in xs], xs))
+                        acc.setdefault(("grad", name), []).append(batch * T * rms)
+                        pooled.setdefault(("grad", name), set()).add((ratio, 1 if name in earliest else len(xs)))
+                evidence.gather(d.graph, recorded)
+                before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                del recorder, recorded      # every node's value and gradient, read: not held through the steps
+                traced.hold_modes(model.train())        # set up in the mode it steps in
+                # past the first step every row rests on every class's steps: an open coefficient is refused
+                moving = (_open_at_base(opened, finite_width.moving(d, axis, branched, (min(ratios), max(ratios))),
+                                        pasts, d, axis) if steps == 1 else joint)
+                groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                             base_betas=base_betas, reference=traced.bases, moving=moving)
+                opt = EngineOptimizer(groups, record_damping=True)
+                damped = []
+                held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                              if traced.engine_name(name) in d.unstepped}
+                for step in range(steps):
+                    opt.zero_grad()
                     held.rewind()
-                    traced.hold_modes(model.eval())
-                    restore_generators(drawn)
-                    with torch.no_grad():
-                        after = _ModuleRecorder(graph, traced, reference_positions)
-                        after.run(*inputs)
-                    recorded = {name: _recorded_values(after, name, position, role)
-                                for name, (position, role) in positions.items()}
-                    evidence.gather(d.graph, recorded)       # the update's other end
-                    for name, xs in recorded.items():
-                        if len(xs) != len(before[name]):
-                            raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
-                        if ("delta", name) not in traced.unobservable:
-                            changes = [_change(x, y) for x, y in zip(xs, before[name])]
-                            pooled_change = _change_rms(("delta", name), changes, changed_null)
-                            if pooled_change is None:
-                                unchecked["delta", name] = ("every executed block's change is the propagated one alone "
-                                                            "(`onset.null_changes`), not a typical layer's")
-                                continue
-                            change, count = pooled_change
-                            # one block: the row is the literal start alone, unmoved for good or (onset) at step 1
-                            still = ("no stepped parameter computes it" if name in fixed else
-                                     "onset predicts it at the first step" if steps == 1 and zero("delta", name)
-                                     else None)
-                            if position[0] == "stream" and len(xs) == 1 and still is not None:
-                                if change != 0:
-                                    raise ValueError(f"delta {name}: its literal start moved ({change:.3g}) though "
-                                                     f"{still}")
-                                literal_zeros["delta", name] = still
-                                continue
-                            acc.setdefault(("delta", name), []).append(change)
-                            pooled.setdefault(("delta", name), set()).add((ratio, count))
-            out[ratio] = {key: tuple(v) for key, v in _limiting_units(acc, ratio, units_unread).items()}
-    finally:
-        _MULTIPLIERS.clear()
-        _MULTIPLIERS.update(previous_multipliers)
+                    traced.hold_modes(model.train())
+                    stepper = _ModuleRecorder(train_graph, traced, reference_positions)
+                    stepper.run(*inputs)
+                    stepper.loss(roles_at, objective, auxiliary).backward()
+                    if steps == 1:      # the rows the update is built from: the training forward's (dropout)
+                        missing = _slices_unrecorded(stepper, positions, changed_null, residues)
+                        if missing & slices_read:
+                            raise ValueError(f"row slices {sorted(missing & slices_read)}: their training "
+                                             "gradient recorded at an earlier pass is missing at this one")
+                        changed_null = _without_slices(changed_null, rests, missing, "a row slice it rests on "
+                                                       "records no training gradient", unchecked)
+                        slices_read |= {key[1] for key in changed_null if key[0] == "grad"}
+                        _read_alignment(alignment, ratio, d, uses, lambda op: _recorded_values(
+                            stepper, op.inputs[0].name, *positions[op.inputs[0].name]),
+                            _built_size(traced, model, scale))
+                    if counted:
+                        size = _built_size(traced, model, scale)
+
+                        def input_values(t) -> list:
+                            if (node := traced.integer_inputs.get(t.name)) is not None:    # as its encoding runs
+                                from .torch_ops import ENCODINGS
+                                return [ENCODINGS[t.encoding].build(stepper.ids[n].long(), size(t.dims[0]))
+                                        for n in _recorded_nodes(stepper, t.name, base_positions[node])]
+                            position, role = _structural_position(traced, base_positions, t.name)
+                            return _recorded_values(stepper, t.name, position, role)
+
+                        # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                        _verify_use_counts(d.graph, _expected_uses(counted, traced.ratios(scale)), input_values,
+                                           size, first=False, caps=_rank_caps(counted, capped, traced.ratios(scale)))
+                    executed_blocks = stepper.blocks
+                    del stepper     # likewise, before the probes' passes
+                    if step == 0:
+                        # per engine parameter, its copies' executed stack blocks (None outside)
+                        blocks: dict[str, dict] = {}
+                        for torch_name, p in model.named_parameters():
+                            if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
+                                member = stack_member(traced.stack_outside, torch_name)
+                                blocks.setdefault(traced.engine_name(torch_name), {})[torch_name] = (
+                                    None if member is None else executed_blocks[member[0]].index(member[1]))
+                        params = dict(model.named_parameters())
+                        for name, copies in blocks.items():
+                            squares = {n: (b, params[n].grad.pow(2).mean().item()) for n, b in copies.items()}
+                            value, count = _copies_pooled(("param", name), squares, flags, residues,
+                                                          name in earliest)
+                            acc.setdefault(("param", name), []).append(value)
+                            pooled.setdefault(("param", name), set()).add((ratio, count))
+                        stored = ({n: params[n].detach().clone() for copies in blocks.values() for n in copies}
+                                  if steps == 1 else {})
+                        stepped = {n for n in blocks if rules[n].lr is not None and not zero("param", n)}
+                        found_signal = _gradient_signal(graph, inputs, traced, roles_at, held, stepped,
+                                                        objective, auxiliary)
+                        if found_signal is None:
+                            unmatched |= stepped
+                        for name, found in (found_signal or {}).items():
+                            signal.setdefault(ratio, {})[name] = tuple(map(max, signal.get(ratio, {}).get(
+                                name, (0.0, 0.0)), found))      # residue at every seed
+                        decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                      base_betas=base_betas, base_weight_decay=DECAY_PROBE,
+                                                      reference=traced.bases, moving=moving)
+
+                        def probe() -> tuple:    # every probe pass on one path: the measured passes', eval mode
+                            held.rewind()
+                            traced.hold_modes(model.eval())
+                            with torch.no_grad():
+                                found = _ModuleRecorder(graph, traced, reference_positions)
+                                found.run(*inputs)
+                            traced.hold_modes(model.train())
+                            return ([found.values[node] for node in found.returned + found.objectives],
+                                    {t: _recorded_values(found, t, *positions[t]) for t in observed_uses},
+                                    {name: _recorded_values(found, name, position, role)
+                                     for name, (position, role) in positions.items()})
+
+                        engine = {id(p): traced.engine_name(name) for name, p in model.named_parameters()}
+                        changes, skipped, probed = _class_changes(model, engine, rules, groups, decayed, probe,
+                                                                  uses, d.graph)
+                        for key, found in probed.items():
+                            class_off.setdefault(key, set()).update(found)
+                        unchecked.update(skipped)
+                        effective = _effective_parameters(model, traced)
+                        for name in rules:
+                            if name not in effective:
+                                unchecked["init", name] = "no torch parameter of the module holds it"
+                            elif (why := _init_unread(d, traced, name)) is not None:
+                                unchecked["init", name] = why
+                            else:
+                                acc.setdefault(("init", name), []).append(_rms(effective[name]))
+                        for key, change in changes.items():
+                            acc.setdefault(key, []).append(change)
+                            if key[0] == "own":     # pooled over its uses' recorded copies
+                                pooled.setdefault(key, set()).add(
+                                    (ratio, sum(len(before[t]) for t in uses[key[1]])))
+                    opt.step()
+                    damped.append(damped_sizes(opt, traced.engine_name))
+                    if step == 0 and stored:    # each stepped class's stored displacement, pooled as its gradient
+                        group = {id(p): g for g in groups for p in g["params"]}
+                        for name in blocks.keys() & uses.keys():
+                            moved = {n: (b, (params[n].detach() - stored[n]).double().pow(2).mean().item())
+                                     for n, b in blocks[name].items()}
+                            shares = [share for n in blocks[name] if (share := _retraction_share(
+                                group[id(params[n])], params[n], stored[n])) is not None]
+                            if shares:
+                                by_ratio = retraction.setdefault(name, {})
+                                by_ratio[ratio] = max(by_ratio.get(ratio, 0.0), *shares)
+                            value, count = _copies_pooled(("update", name), moved, flags, {},
+                                                          name in earliest)     # the gradient row's copy
+                            acc.setdefault(("update", name), []).append(value)
+                            pooled.setdefault(("update", name), set()).add((ratio, count))
+                sizes, roundoff = smallest_damped(damped, row_blocks)
+                for name, size in sizes.items():     # a user module has no float64 rebuild: at roundoff, unread
+                    acc.setdefault(("damped", name), []).append(tuple(size))
+                    units_unread.setdefault(name, set()).update(f"unit {unit} at roundoff at ratio {ratio:g}"
+                                                                for unit in roundoff[name])
+                    dropped.setdefault(name, []).append((ratio, frozenset(roundoff[name])))
+                keyed |= row_keyed(damped)
+                changed = [name for name, p in model.named_parameters() if name in held_fixed
+                           and not torch.equal(p, held_fixed[name])]
+                if changed:
+                    raise ValueError(f"unstepped parameters {changed} moved: the optimizer groups must leave them "
+                                     "out")
+                held.rewind()
+                traced.hold_modes(model.eval())
+                restore_generators(drawn)
+                with torch.no_grad():
+                    after = _ModuleRecorder(graph, traced, reference_positions)
+                    after.run(*inputs)
+                recorded = {name: _recorded_values(after, name, position, role)
+                            for name, (position, role) in positions.items()}
+                evidence.gather(d.graph, recorded)       # the update's other end
+                for name, xs in recorded.items():
+                    if len(xs) != len(before[name]):
+                        raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
+                    if ("delta", name) not in traced.unobservable:
+                        changes = [_change(x, y) for x, y in zip(xs, before[name])]
+                        pooled_change = _change_rms(("delta", name), changes, changed_null)
+                        if pooled_change is None:
+                            unchecked["delta", name] = ("every executed block's change is the propagated one alone "
+                                                        "(`onset.null_changes`), not a typical layer's")
+                            continue
+                        change, count = pooled_change
+                        # one block: the row is the literal start alone, unmoved for good or (onset) at step 1
+                        still = ("no stepped parameter computes it" if name in fixed else
+                                 "onset predicts it at the first step" if steps == 1 and zero("delta", name)
+                                 else None)
+                        if position[0] == "stream" and len(xs) == 1 and still is not None:
+                            if change != 0:
+                                raise ValueError(f"delta {name}: its literal start moved ({change:.3g}) though "
+                                                 f"{still}")
+                            literal_zeros["delta", name] = still
+                            continue
+                        acc.setdefault(("delta", name), []).append(change)
+                        pooled.setdefault(("delta", name), set()).add((ratio, count))
+        out[ratio] = {key: tuple(v) for key, v in _limiting_units(acc, ratio, units_unread).items()}
     for key, still in literal_zeros.items():
         for by_key in out.values():
             by_key.pop(key, None)
@@ -4966,7 +4962,7 @@ class UserModule:
         """Each dim's size at the build (a dim no parameter holds: its law's, `_built_size`)."""
         if not self.ratios:
             return dict(self.traced.base_sizes)
-        with _rng_kept(), _held_multipliers():
+        with _rng_kept():
             size = _built_size(self.traced, self._build(self._at), self._at)
         return {name: size(dim) for name, dim in self.traced.graph.dims.items()}
 
@@ -5001,8 +4997,8 @@ class UserModule:
         return self.build(**values) if self.traced.build_with_keywords else self.build(values["width"])
 
     def _graph_at(self, at: Mapping[str, float]) -> "torch.fx.GraphModule":
-        """The canonical graph of the module built at ``at`` on its example (the callers' RNG and multipliers kept)."""
-        with _rng_kept(), _held_multipliers():
+        """The canonical graph of the module built at ``at`` on its example (the callers' RNG kept)."""
+        with _rng_kept():
             model = self._build(at)
             return canonical_graph(model, self.example(model), use_export=self.traced.use_export)[0]
 
@@ -5039,24 +5035,24 @@ class UserModule:
         return found
 
     def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None) -> tuple | str:
-        """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
-        marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`; why
-        not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`). Why not, where
-        the frontend refuses the instance (`Traced.init_`) or eval mode changes what it checked (`_checked_mode`)."""
+        """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder); with
+        ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`; why not, where its loss is not located)
+        and every node keeps its value (`_ModuleRecorder.rerun`). Why not, where the frontend refuses the instance
+        (`Traced.init_`) or eval mode changes what it checked (`_checked_mode`)."""
         if backward and self.ratios:
             return "a gradient is read at the base build only: the objective is seeded there"
         layout = self._base_layout          # built before seeding: its draws are no part of this seed's
-        with _rng_kept(), _held_multipliers():
+        with _rng_kept(), ExitStack() as scope:
             torch.manual_seed(seed)
             d, rules = self._run
             try:
                 model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d,
                                              rules, self._at, self.device, self.init_law)
+                scope.enter_context(marker_scope(model))
                 if dtype is not None:
                     model = model.to(dtype)
                     inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
                                    for x in inputs)
-                multipliers = dict(_MULTIPLIERS)
                 self.traced.hold_modes(model)       # both snapshots in the held (effective) modes
                 checked = _configuration(_symbolic_trace(model, inputs, use_export=self.traced.use_export))
                 self.traced.hold_modes(model.eval())
@@ -5081,7 +5077,7 @@ class UserModule:
                 except (ValueError, NotImplementedError, UnsupportedMeasurementError) as error:
                     return f"no loss located on the module: {error}"
                 loss.backward()
-        return model, recorder, multipliers
+        return model, recorder
 
     @staticmethod
     def _nodes(recorder, tensors, found) -> list[tuple[str, ...]] | str:
@@ -5141,7 +5137,7 @@ class UserModule:
         recorded = self._recorded(seed, backward=True, dtype=dtype)
         if isinstance(recorded, str):
             return GradientPass({op: recorded for op in ops}, {name: recorded for name in params})
-        model, recorder, multipliers = recorded
+        model, recorder = recorded
         uses = {}
         for op, found in located.items():
             nodes = found if isinstance(found, str) else self._nodes(recorder, (*op.inputs, op.output), found)
@@ -5152,7 +5148,7 @@ class UserModule:
             uses[op] = [Use(tuple(self._value(recorder, t, n, layout).detach()
                                   for t, n, layout in zip(op.inputs, names, layouts)),
                             None if (g := recorder.values[names[-1]].grad) is None else _executed(g, layouts[-1]),
-                            partial(_rerun, recorder, multipliers, names, layouts)) for names in nodes]
+                            partial(_rerun, recorder, model, names, layouts)) for names in nodes]
         stored = {name: [(n, p) for n, p in model.named_parameters() if self.traced.engine_name(n) == name]
                   or "no module parameter maps to it" for name in params}
         placeholders = [n.name for n in recorder.module.graph.nodes if n.op == "placeholder"]
@@ -5302,25 +5298,11 @@ def _executed(x: torch.Tensor, layout: tuple[int, ...]) -> torch.Tensor:
     return x.permute(sorted(range(len(layout)), key=layout.__getitem__))
 
 
-@contextmanager
-def _held_multipliers(values: Mapping | None = None) -> Iterator[None]:
-    """Within it the marker multipliers are ``values`` (None: as they are); restored on leaving."""
-    previous = dict(_MULTIPLIERS)
-    if values is not None:
-        _MULTIPLIERS.clear()
-        _MULTIPLIERS.update(values)
-    try:
-        yield
-    finally:
-        _MULTIPLIERS.clear()
-        _MULTIPLIERS.update(previous)
-
-
-def _rerun(recorder, multipliers, names, layouts, xs) -> torch.Tensor:
-    """A module use's output (node ``names[-1]``) rerun from inputs ``xs`` at nodes ``names[:-1]``, in the executor's
-    layout (``layouts``); an id input's ids (layout None) are held."""
+def _rerun(recorder, model, names, layouts, xs) -> torch.Tensor:
+    """A module use's output (node ``names[-1]``) rerun from inputs ``xs`` at nodes ``names[:-1]`` (``model``'s marker
+    values in scope), in the executor's layout (``layouts``); an id input's ids (layout None) are held."""
     replaced = {n: x.permute(layout) for n, x, layout in zip(names, xs, layouts) if layout is not None}
-    with _held_multipliers(multipliers):
+    with marker_scope(model):
         return _executed(recorder.rerun(names[-1], replaced), layouts[-1])
 
 
