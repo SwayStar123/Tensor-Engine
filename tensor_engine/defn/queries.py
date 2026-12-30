@@ -164,20 +164,24 @@ def base_value(y, op, bases, floored):
     if any(map(callable, gains)):
         return None     # a gain set at execution has no static value
     gain = abs(math.prod(gains)) / math.sqrt(entries)
+    count = Fraction(math.prod(d.base_size for d in r.dims), r.square.groups) if r.summed else Fraction(1)
+    square = math.prod(Fraction(g) ** 2 for g in gains) / count
     if not floored(op):
-        return Base(gain, EXACT)
+        return Base(gain, EXACT, square=square)
     x = bases[r.source.index]
     if not provenance.count_grows(r.size) or x is None or x.side == UNIT:
         return None
     # m/(m+eps) and min(1,m/eps²) are concave. A lower bound on m alone gives only the unit cap.
-    passed = 1.0
+    passed = Fraction(1)
     if x.side != AT_LEAST:
-        ratio = floor_ratio(r.against(op) / entries, x)
-        if ratio is None:
+        if not math.isfinite(x.value):
             return None
-        passed = min(1.0, 1 / ratio) if r.clamp else 1 / (1 + ratio)
+        energy = count * (x.square if x.square is not None else Fraction(x.value) ** 2)
+        floor = Fraction(r.floor) ** 2 if r.clamp else Fraction(r.against(op))
+        if floor:
+            passed = min(1, energy / floor) if r.clamp else energy / (energy + floor)
     return Base(gain * math.sqrt(passed), AT_MOST, gain * (1.0 if r.clamp else math.sqrt(0.5)),
-                premises=frozenset({Premise(FLOOR_ROWS_CHECK, op.output.name)}))
+                premises=frozenset({Premise(FLOOR_ROWS_CHECK, op.output.name)}), square=square * passed)
 
 
 def eps_moment(r, op, ins, bases):

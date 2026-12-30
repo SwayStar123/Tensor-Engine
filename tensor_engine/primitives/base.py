@@ -1975,6 +1975,7 @@ class Primitive:
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
+        from ..assumptions import MOMENT_SUM_DISPERSION
         from ..defn import accumulate, moment
         defn = term_for(self, op)
         if defn is None:
@@ -1984,9 +1985,11 @@ class Primitive:
         sums = []
         ratio = moment.at(self, op)
         for t, site in forward:
-            law = Coherence.ALIGNED if ratio and t is ratio.statistic else accumulate.coherence(t)
+            statistic = ratio is not None and t is ratio.statistic
+            law = Coherence.ALIGNED if statistic else accumulate.coherence(t)
             if law is not None:
-                sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), (),
+                assumptions = (MOMENT_SUM_DISPERSION,) if statistic else ()
+                sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), assumptions,
                                          forward=True))
             elif (gain := accumulate.product_gain(defn.out, t, d.trained(op.output.name),
                                                   (read := _Reads(op, d)).leaf)) is not None:
@@ -2611,7 +2614,7 @@ def _input_base(t: Tensor) -> Base | None:
     if not is_lookup_input(t):
         return Base(1.0, EXACT)
     sizes = [dim.base_size for dim in t.dims]
-    return None if None in sizes else Base(math.prod(sizes) ** -0.5, EXACT)
+    return None if None in sizes else Base(math.prod(sizes) ** -0.5, EXACT, square=Fraction(1, math.prod(sizes)))
 
 
 def floor_bound(op: Op) -> bool:

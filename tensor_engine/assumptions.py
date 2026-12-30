@@ -1536,6 +1536,12 @@ EXP_CHANGE_MOMENTS = Stated(
     "For exp on a sub-Gaussian input x, the changed input x + d also has E exp(±4(x + d)) <= exp(8v) and "
     "E d^4 <= k^2 (E d^2)^2 for nonnegative v, k bounded uniformly in size.")
 
+MOMENT_SUM_DISPERSION = Stated(
+    "absolute-moment summand dispersion",
+    "The accumulation gain of a p-moment sum uses mean |x|^(2p) = O((mean |x|^p)^2) on each row. "
+    "One-signed summands alone give only an upper bound on the sum relative to their RMS.")
+
+
 HOMOGENEOUS_ROW_MOMENTS = Stated(
     "homogeneous row moments",
     "For m = mean |x|^p: at init and in training each row's RMS and m^(1/p) are comparable to "

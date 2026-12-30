@@ -573,6 +573,25 @@ def declared(setup: str, name: str, what: str) -> Accumulation:
 
 # label -> the offset of a slope off its exponent beyond the seed-set band, measured on held-out seed sets SETS ..
 # 2 SETS - 1 (`_gated(case, SETS)`): `tests/known_misses.py`
+def test_absolute_power_gain_charges_the_summand_dispersion():
+    """One n^(1/6) outlier leaves the sixth moment bounded, but not the eighth."""
+    from tensor_engine.assumptions import MOMENT_SUM_DISPERSION
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    m = t.red("mean", x.labels[2:], t.co("sq", t.co("sq", x)))
+    y = g.define(t.Defn(t.co("div", x, t.co("sqrt", t.co("sqrt", m)))), (h,), "ratio")
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    row, = (s for s in of(y.producer).accumulations(y.producer, derive(g)) if s.forward)
+    assert MOMENT_SUM_DISPERSION in row.assumes
+    values = torch.ones(4096, dtype=torch.float64)
+    values[0] = values.numel() ** (1/6)
+    assert values.pow(6).mean() < 2
+    assert values.pow(8).mean() > 2 * values.pow(4).mean().square()
+
+
 def test_row_moment_accumulations_on_repeated_entries():
     """The executed sums on a repeated row attain the aligned reading, including the oblique VJP."""
     g, d, base, _ = _setup("row moment")

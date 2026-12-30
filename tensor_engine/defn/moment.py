@@ -86,6 +86,37 @@ def cuts(out):
     return found
 
 
+def _directions(d, readers):
+    """The angular premise is local to fresh, mixing adjoints. Transport
+    it back through scaled isometries, never through an arbitrary reduction."""
+    from ..onset import copies_at_init
+    from ..primitives import of
+    from . import transport, writes
+
+    def preserves(o):
+        rule = of(o)
+        if o.param is not None or len(o.inputs) != 1:
+            return False
+        view = transport.image(term_for(rule, o))
+        if view and view.unchanged and view.transpose:
+            return True
+        scale = rule.scalar_multiplier(o)
+        return scale is not None and fixed_scalar(scale[1])
+
+    # The downstream seed can still depend on the draw: nonalignment is
+    # stated, not inferred from freshness. Every path has to reach such a read.
+    losses = set(d.graph.loss_inputs)
+    active, supported = set(), set()
+    for o in reversed(d.graph.ops):
+        uses = readers.get(o.output, ())
+        if uses and o.output not in losses and all(u in active for u in uses):
+            supported.add(o.output)
+        if o.output in supported and preserves(o) or of(o).applies_matrix(o) and writes.fresh(o):
+            active.add(o)
+    zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
+    return copies_at_init(d.graph, zero).states, supported
+
+
 @dataclass(frozen=True)
 class Ratio:
     source: term.Input
@@ -110,26 +141,15 @@ class Ratio:
         """One ambient direction is not enough. Never assume a read-back
         of the normalising statistic gives a transverse cotangent."""
         from .. import rule_memo
-        from ..onset import copies_at_init
-        from .init import dense
-        from .writes import fresh
         if not self.action(op).degrees:
             return
         x = op.inputs[self.source.index]
         axes = frozenset(i for i, dim in enumerate(x.dims) if dim.extent != 1)
 
-        def directions():
-            zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
-            return copies_at_init(d.graph, zero).states, frozenset(d.graph.loss_inputs)
-
-        states, losses = rule_memo.once(("row directions", id(d)), d, directions)
+        states, supported = rule_memo.once(("row directions", id(d)), d, lambda: _directions(d, readers))
         require(not any(axes <= copies[x.name] for _, copies in states),
                 self.statistic, "a non-radial direction, not a row of exact copies")
-        # A fresh projection is the frontier of the stated angular law.
-        # No claim that freshness proves it: the loss still reads the draw.
-        uses = readers.get(op.output, ())
-        require(uses and op.output not in losses and all(dense(o) and fresh(o) for o in uses),
-                self.statistic, "a transverse cotangent law outside fresh projections")
+        require(op.output in supported, self.statistic, "a transverse cotangent law outside fresh mixing adjoints")
 
     def measure(self, op, xs):
         if self.eps is not None:
@@ -228,6 +248,9 @@ def _profile(op, out):
     if stat.statistic is not None and (stat.statistic != over or x.labels[-len(stat.over):] != stat.over):
         return None
     if not evidence.proves("room", evidence.powers(over.size), fixed_entries(over) or 0, 0, 0):
+        return None
+    sizes = [l.dim.base_size for l in stat.over]
+    if None not in sizes and not evidence.proves("room", evidence.sequence(()), math.prod(sizes), 0, 0):
         return None
     # Row.read_sound proves the exact statistic and quotient. Its
     # eps-free proxy is used only under NORM_EPS_NEGLIGIBLE.

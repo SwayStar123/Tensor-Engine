@@ -135,6 +135,45 @@ def test_a_ray_without_a_moment_law_still_refuses(case):
         _coefficients(g, g.define(definition, [h], "probe"))
 
 
+def test_identity_maps_transport_the_same_cotangent_law():
+    from tensor_engine import Mono
+
+    def solve(move):
+        g, h, x = _problem()
+        m = red("mean", x.labels[2:], co("abs", x))
+        y = g.define(t.Defn(co("div", x, m)), (h,), "probe")
+        return _coefficients(g, move(g, y))[:2]
+
+    direct = solve(lambda g, y: y)
+    assert solve(lambda g, y: g.scale(y, Mono(), "unit")) == direct
+    assert solve(lambda g, y: g.reshape(y, y.dims, "view")) == direct
+
+
+def test_a_unit_length_uses_the_exact_reciprocal_count():
+    from fractions import Fraction
+    from tensor_engine.primitives.base import declared_base, floor_bound
+
+    g = Graph()
+    d = g.dim("d", width=1, base_size=11)
+    h = g.linear(g.input("x", g.dim("in", base_size=4), encoding="dense"), d, "lift")
+    gain = g.gain(g.norm(h, "unit", gain=False, kind="l2", eps=0.), "gain", ())
+    assert declared_base(gain).square == Fraction(1, 11)
+    y = g.norm(gain, "probe", gain=False, eps=1/11)
+    assert floor_bound(y.producer)
+    g.loss(g.linear(y, g.dim("out", base_size=4), "head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert "gain" in d.stepped and parameterize(d, ADAM)["gain"].lr is not None
+
+
+def test_a_base_build_with_no_angular_direction_refuses():
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1, base_size=1), encoding="dense")
+    port = t.Input((t.B, t.P, *t.features(x.dims)), 0)
+    m = red("mean", port.labels[2:], co("abs", port))
+    with pytest.raises(DerivationError, match="nonsingleton|dependence law"):
+        g.define(t.Defn(co("div", port, m)), (x,), "ratio")
+
+
 def test_a_proven_dominant_floor_keeps_the_upstream_gain_live():
     from tensor_engine.primitives.base import SCALE, floor_bound
 
