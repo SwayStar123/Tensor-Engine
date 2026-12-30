@@ -183,8 +183,10 @@ def _checked_unscaled(actual, op):
 
 def _local(node, ports, leaves=None, *, limit=None):
     if node not in ports:
-        if limit is not None and len(ports) >= limit:
-            return None
+        if limit is not None:
+            if len(ports) >= limit:
+                return None
+            limit -= 1
         if isinstance(node, term.Input) and leaves:
             ports[node] = leaves.get((node.index, node.labels, node.one_hot))
             return ports[node]

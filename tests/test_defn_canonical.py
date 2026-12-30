@@ -193,6 +193,7 @@ def test_row_equivalence_requires_the_same_fibre_and_exponential():
     x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
     other, axis = x.labels[-2:]
     e = co("exp", x)
+    shifted = co("sub", x, t.red("mean", (axis,), x))
 
     def norm(z):
         a = co("exp", z)
@@ -200,12 +201,12 @@ def test_row_equivalence_requires_the_same_fibre_and_exponential():
 
     for bad in (norm(co("sub", x, x)),
                 norm(co("sub", x, t.red("sum", (other,), x))),
-                co("div", e, t.red("sum", (axis,), co("exp", co("neg", x)))),
+                co("div", e, t.red("sum", (axis,), co("exp", shifted))),
                 norm(co("div", co("sub", x, t.red("mean", (axis,), x)), x)),
                 norm(co("div", x, t.red("sum", (other,), t.softmax(x, axis))))):
         with pytest.raises(DerivationError):
             g.define(t.Defn(bad), (h,), "bad")
-    assert g.define(t.Defn(norm(x)), (h,), "ok").dims == h.dims
+    assert g.define(t.Defn(norm(shifted)), (h,), "ok").dims == h.dims
 
 
 def test_new_row_equivalences_need_the_core(monkeypatch):
@@ -219,3 +220,41 @@ def test_new_row_equivalences_need_the_core(monkeypatch):
                  "softmax_temp_hand", "temp_reordered", "temp_inner_simplex"):
         with pytest.raises(DerivationError):
             g.define(t.Defn(PROBES[name].term(x)), (h,), name)
+
+
+@pytest.mark.parametrize("name,producer", [
+    ("softmax_bias", lambda x: co("add", x, t.Param(x.labels[-1:]))),
+    ("learned_temperature", lambda x: co("mul", x, t.Param((), start=t.Start.ONES))),
+    ("softmax_capped", lambda x: co("tanh", x)),
+])
+def test_row_shift_preserves_compound_producer_coefficients(name, producer):
+    from dataclasses import replace
+    from tests.generality_probes import NOVEL, probabilities
+    from tests.test_generality import run
+    probe = replace(NOVEL[name], term=lambda x: probabilities(producer(x), shift="mean"))
+    assert run(probe) is None
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float16])
+def test_row_shifts_do_not_hide_scalar_precision_failures(dtype):
+    g = Graph()
+    h = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    z = torch.arange(4, dtype=dtype).reshape(1, 1, 4).requires_grad_()
+    if dtype == torch.float64:
+        source = co("add", x, c(2.**56))
+        collapsed = z.softmax(-1)
+    else:
+        source = x
+        for q in (128, 128, 2**-13, 2**-13):
+            source = co("mul", source, c(q))
+        collapsed = (z * 2**-12).softmax(-1)
+    definition = t.Defn(t.softmax(source, x.labels[-1]))
+    actual = interpret(definition, None, [z], None, SimpleNamespace(dtype=dtype))
+    if dtype == torch.float64:
+        assert not torch.allclose(actual, collapsed)
+    else:
+        assert not torch.equal(torch.autograd.grad(actual[..., 0], z)[0],
+                               torch.autograd.grad(collapsed[..., 0], z)[0])
+    with pytest.raises(DerivationError, match="precision"):
+        g.define(definition, [h], "unsafe")
