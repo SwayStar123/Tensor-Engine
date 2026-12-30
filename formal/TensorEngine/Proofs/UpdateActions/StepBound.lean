@@ -251,16 +251,17 @@ theorem step_unbounded_support {a b : ℕ → ℝ} {a' b' : ℕ → ℕ → ℝ}
 
 /-- (e) a diverging `S` or a support failure makes the step unbounded (the two cases above). -/
 theorem step_unbounded {a b : ℕ → ℝ} {a' b' : ℕ → ℕ → ℝ} {φ : ℕ → ℝ → ℝ} {T : Set ℕ} {m mb M Φ : ℝ}
-    (hm : 0 < m) (hmb : 0 < mb) (hM : 0 < M) (hb : ∀ k, 0 ≤ b k) (hb0 : 0 < b 0) (hT : ∀ n, ∃ t ∈ T, n ≤ t)
+    (hm : 0 < m) (hmb : 0 < mb) (hM : 0 < M) (hb : ∀ k, 0 ≤ b k) (hT : ∀ n, ∃ t ∈ T, n ≤ t)
     (ha : ∀ t ∈ T, ∀ k < t, m * a k ^ 2 ≤ a' t k * a k)
     (hb' : ∀ t ∈ T, ∀ k < t, mb * b k ≤ b' t k ∧ b' t k ≤ M * b k)
     (hφ : ∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ)
-    (hS : (∀ B : ℝ, ∃ t, B < ∑ k ∈ range t, a k ^ 2 / b k) ∨ ∃ k, a k ≠ 0 ∧ b k = 0) (B : ℝ) :
+    (hS : (0 < b 0 ∧ ∀ B : ℝ, ∃ t, B < ∑ k ∈ range t, a k ^ 2 / b k) ∨ ∃ k j, a k ≠ 0 ∧ b k = 0 ∧ 0 < b j)
+    (B : ℝ) :
     ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ range t, b' t k * x k ^ 2 ∧ ∑ k ∈ range t, b' t k * x k ^ 2 ≤ 1 ∧
       B < |∑ k ∈ range t, a' t k * x k| / φ t (∑ k ∈ range t, b' t k * x k ^ 2) := by
-  rcases hS with hS | ⟨k, hak, hbk⟩
+  rcases hS with ⟨-, hS⟩ | ⟨k, j, hak, hbk, hbj⟩
   · exact step_unbounded_diverging hm hmb hM hb hT ha hb' hφ hS B
-  · exact step_unbounded_support hm hmb hM hb0 hT ha hb' hφ hak hbk B
+  · exact step_unbounded_support hm hmb hM hbj hT ha hb' hφ hak hbk B
 
 /-- (f) monotone in the weights. -/
 theorem stepSum_mono {t : ℕ} {a a' b b' : ℕ → ℝ} (ha : ∀ k < t, |a k| ≤ a' k) (hb' : ∀ k < t, 0 < b' k)

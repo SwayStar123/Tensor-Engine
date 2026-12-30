@@ -113,10 +113,11 @@ def step_bound_identity : Prop :=
     |∑ k ∈ Finset.range t, a k * x k|
       ≤ (∑ k ∈ Finset.range t, |a k| ^ q * b k ^ (1 - q)) ^ (1 / q) * (∑ k ∈ Finset.range t, b k * |x k| ^ p) ^ (1 / p)) ∧
   (∀ (a b : ℕ → ℝ) (a' b' : ℕ → ℕ → ℝ) (φ : ℕ → ℝ → ℝ) (T : Set ℕ) (m mb M Φ : ℝ), 0 < m → 0 < mb → 0 < M →
-    ∀ (hf_step_refusal : ∀ k, 0 ≤ b k), 0 < b 0 → (∀ n, ∃ t ∈ T, n ≤ t) →
+    ∀ (hf_step_refusal : ∀ k, 0 ≤ b k), (∀ n, ∃ t ∈ T, n ≤ t) →
     (∀ t ∈ T, ∀ k < t, m * a k ^ 2 ≤ a' t k * a k) → (∀ t ∈ T, ∀ k < t, mb * b k ≤ b' t k ∧ b' t k ≤ M * b k) →
     (∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ) →
-    ∀ (hf_step_refusal : (∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨ ∃ k, a k ≠ 0 ∧ b k = 0),
+    ∀ (hf_step_refusal : (0 < b 0 ∧ ∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨
+      ∃ k j, a k ≠ 0 ∧ b k = 0 ∧ 0 < b j),
     ∀ B : ℝ, ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ Finset.range t, b' t k * x k ^ 2 ∧
       ∑ k ∈ Finset.range t, b' t k * x k ^ 2 ≤ 1 ∧
       B < |∑ k ∈ Finset.range t, a' t k * x k| / φ t (∑ k ∈ Finset.range t, b' t k * x k ^ 2)) ∧
