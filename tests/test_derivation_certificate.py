@@ -3259,7 +3259,7 @@ def _factor_as_three(wire: str) -> str:
     """The last value token `f` (the factor leaf: the node values close the wire) read as the constant 3."""
     tokens = wire.split(" ")
     k = len(tokens) - 1 - tokens[::-1].index("f")
-    return " ".join([*tokens[:k], "c", "3", *tokens[k + 1:]])
+    return " ".join([*tokens[:k], "c", "3", "1", *tokens[k + 1:]])
 
 
 def _moved_output(graph, line):
