@@ -174,10 +174,15 @@ class _Ids(nn.Module):
         return self.out(looked if self.direct is None else looked + self.direct(tokens))
 
 
+@cache
+def _plain_ids(direct):
+    return _rules(lambda width: _Ids(width, lambda t: t, direct=direct), TOKENS, {"tokens": "BT"})[1]
+
+
 def test_rolled_token_ids_derive_as_the_unrolled_model():
     """Shifted token ids (multi-token prediction's targets) keep their per-position law."""
     rolled = _rules(lambda width: _Ids(width, lambda t: torch.roll(t, -1, 1)), TOKENS, {"tokens": "BT"})[1]
-    assert rolled == _rules(lambda width: _Ids(width, lambda t: t), TOKENS, {"tokens": "BT"})[1]
+    assert rolled == _plain_ids(True)
 
 
 class _Pair(nn.Module):
@@ -232,7 +237,7 @@ def test_ids_from_a_window_of_tokens_derive_as_the_token_lookup(window):
     traced, rules = _rules(lambda width: _Ids(width, window), TOKENS, {"tokens": "BT"})
     assert WINDOW_IDS in traced.graph.stated
     assert list(traced.integer_inputs.values()) != ["tokens"]
-    assert rules == _rules(lambda width: _Ids(width, lambda t: t), TOKENS, {"tokens": "BT"})[1]
+    assert rules == _plain_ids(True)
 
 
 class _Hashed(nn.Module):
@@ -258,7 +263,7 @@ class _Hashed(nn.Module):
 def test_every_lookup_form_reads_window_ids(lookup):
     traced, rules = _rules(lambda width: _Hashed(width, lookup), TOKENS, {"tokens": "BT"})
     assert WINDOW_IDS in traced.graph.stated
-    assert rules == _rules(lambda width: _Ids(width, lambda t: t, direct=False), TOKENS, {"tokens": "BT"})[1]
+    assert rules == _plain_ids(False)
 
 
 @pytest.mark.parametrize(("ids", "every"), [

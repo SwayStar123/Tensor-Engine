@@ -1,6 +1,7 @@
 """Scalar regions: independent torch formulae, named-rule agreement and chart boundaries."""
 from dataclasses import replace
 from fractions import Fraction
+from functools import cache
 import math
 
 import pytest
@@ -44,6 +45,13 @@ def _coefficients(g, y):
     d, params, coefficients = derive(g)
     assert not d.unsettled and set(params) == {"lift", "head"} and all(not r.refused for r in params.values())
     return coefficients
+
+
+@cache
+def _named(name):
+    """Reuse the same registered reference solve across equivalent scalar spellings."""
+    g, h, _ = _lift()
+    return _coefficients(g, g.act(h, name, "named"))
 
 
 def _execution(g, h, y, reference):
@@ -90,9 +98,7 @@ def test_region(expr, reference, named):
     assert y.producer.kind == "pointwise"
     assert CHART_LAW in of(y.producer).stated(y.producer)
     _execution(g, h, y, reference)
-    actual = _coefficients(g, y)
-    g, h, _ = _lift()
-    assert actual == _coefficients(g, g.act(h, named or "identity", "named"))
+    assert _coefficients(g, y) == _named(named or "identity")
 
 
 @pytest.mark.parametrize("sign", [-1, 1])
@@ -191,8 +197,7 @@ def test_novel_region(expr, reference, expected):
     y = g.define(t.Defn(expr(x)), [h], "region")
     assert regions.profile(of(y.producer).defn(y.producer).out, h) == core.Profile(*expected)
     _execution(g, h, y, reference)
-    g2, h2, _ = _lift()
-    assert _coefficients(g, y) == _coefficients(g2, g2.act(h2, "identity", "named"))
+    assert _coefficients(g, y) == _named("identity")
 
 
 # Chart.profile_sound covers regime selection; the coefficient and refusal probes exercise its consumers.
@@ -1278,7 +1283,9 @@ def test_affine_join_keeps_the_intercept():
     _execution(g, h, y, lambda a: a - a)
     g.loss(g.linear(y, g.dim("out", base_size=3), "last"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
-    assert "identically zero" in " ".join(parameterize(d, ADAM)["lift"].refused)
+    params = parameterize(d, ADAM)
+    assert "lift" in d.unstepped and params["lift"].lr is None and d.params["lift"].grad is None
+    assert "identically zero" in " ".join(params["last"].refused)
 
 
 def test_chart_actions_are_not_leading_terms(monkeypatch):
