@@ -44,6 +44,8 @@ EXCLUDED = {
     "scalar_maps/hardswish": "not evaluable: co hardswish",
     "scalar_maps/leaky_relu(fixed)": "not evaluable: co leaky_relu@0.125",
     "scalar_maps/relu6": "not evaluable: co relu6",
+    # A Rec. Values: test_defn.py::test_term_runs_as_its_kernel[scans]; its symbolic reverse (`diff.adjoint`):
+    # test_defn.py::test_a_recurrences_symbolic_reverse_is_its_kernels_gradient (both against the cumsum kernel).
     "scans/prefix1": "not evaluable: slot",
     "scans/product": "not evaluable: red",
     "sink_window/window": "not evaluable: pred",

@@ -453,7 +453,8 @@ def refresh_routed_support(graph: Graph) -> None:
             if op.kind == Route.kind:
                 op.attrs["member_values"] = member_values(op)
                 # k = N at every size (no flip), decided on the whole family: a ray's copy keeps it
-                op.attrs.setdefault("selects_all", chosen(op).every)
+                if "selects_all" not in op.attrs:
+                    op.attrs["selects_all"] = chosen(op).every
             elif op.attrs.get("support_over") not in (None, *groups):
                 # a support declared on the use with no route carrying it: nothing decides its spread
                 op.attrs.setdefault("support_spreads", (SPREAD_ROUTING,))
