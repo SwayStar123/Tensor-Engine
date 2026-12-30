@@ -367,7 +367,8 @@ def countedReads (kind direction : String) (claims : List String) : List String 
     if Generated.termMoments.contains (kind, direction, "") then [kind] else []
 
 /-- Each counted read rests on its terms' moments, at every count (two terms of a fixed count can cancel); the engine
-    states that premise on parameter uses, not the summing op, so it is read stated for the derivation and undecided. -/
+    states it on parameter uses. This early check is necessary only: momentChecks discharges the collected
+    obligation once the consumer of a shared edge is known. -/
 def termMomentRests (c : Cert) (kind direction : String) (claims : List String) :
     Except Rejection (List (String × String)) :=
   match countedReads kind direction claims with
@@ -456,9 +457,19 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
 /-- The nodes of the update-attainment decision, one per op. -/
 def gradNodes (c : Cert) : List (Gradient.Node Source) := c.ops.mapIdx (gradNode c)
 
+/-- A counted path needs the statement globally or at every live use of its consumer.
+    Index the uncovered parameters once per pass; termMomentRests already excludes decisions. -/
+def momentChecks (c : Cert) : Overlap.ByName (List Source → Bool) :=
+  let stated := Overlap.members ((c.statedAt.filter (·.1 == Generated.sumTermMoments)).map (·.2))
+  let missing := Overlap.members ((c.ops.filter fun g => g.live && !stated g.out).filterMap (·.param))
+  let whole := c.stated.contains Generated.sumTermMoments
+  ⟨fun p ps => whole || !missing p || !(ps.any (·.premise == Generated.sumTermMoments))⟩
+
 /-- The parameters whose update the core shows attained (`Gradient.updateAttained`). -/
 def attainedUpdates (c : Cert) : List (String × List Source) :=
   let ns := gradNodes c
-  (ns.filterMap (·.param)).eraseDups.filterMap fun p => (Gradient.updateAttained ns p).map (p, ·)
+  let covers := momentChecks c
+  (ns.filterMap (·.param)).eraseDups.filterMap fun p =>
+    ((Gradient.updateAttained ns p).filter (covers p)).map (p, ·)
 
 end TensorEngine.Core.Cert

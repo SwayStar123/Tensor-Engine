@@ -768,6 +768,7 @@ end TensorEngine.Core.Lookup
 namespace TensorEngine.Core.Cert
 
 #print axioms termMomentRests_ok
+#print axioms momentChecks_sound
 #print axioms norm_passthrough_premises
 
 end TensorEngine.Core.Cert
@@ -1029,6 +1030,7 @@ end TensorEngine.Core.MaxPlus
 
 namespace TensorEngine.Core.Cert
 
+#print axioms gain_coordinates
 #print axioms coefVerdict_sound
 #print axioms Derived.uncredited_sound
 #print axioms coefLines_rejected

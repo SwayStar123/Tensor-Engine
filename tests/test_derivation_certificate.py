@@ -1509,6 +1509,51 @@ def test_two_sided_forward_scales(rotated):
 
 
 @needs_core
+def test_optional_bound_cannot_change_a_frozen_point():
+    """The tight first cap needs no update. Its optional LP proof still needs the full change recipe."""
+    e = _frozen_heads()
+    u = replace(e, text=e.text + "\nub 0:1 L 0:1")
+    clean, extra = certificate.check([e, u])
+    assert clean.rows == extra.rows and not clean.rejected
+    assert clean.steps["grad", "W_q"] == extra.steps["grad", "W_q"] == "certified"
+    assert clean.justified[Var("sigma", "W_k")] == extra.justified[Var("sigma", "W_k")] == "given"
+    assert not clean.bounds
+    bound, = extra.bounds
+    assert bound.verdict.startswith("uncertified:") and "Dshared" in bound.verdict
+    with mock.patch.object(core, "available", lambda: False):
+        absent, = certificate.check([u])
+    assert absent.steps["grad", "W_q"] == absent.verdicts[Var("sigma", "W_k")] == certificate.UNAVAILABLE
+
+
+@needs_core
+@pytest.mark.parametrize("shift, blocker", [(1, "recipe row"), (-1, "desideratum coverage")])
+def test_frozen_keys_cannot_bypass_the_softmax_regime(shift, blocker):
+    """Only F caps are listed. Growing logits violate stability; shrinking logits
+    miss the enabled nondegenerate read without its member premise."""
+    e = _frozen_heads()
+    k = e.variables.index(Var("sigma", "W_k"))
+    q = e.solution[k] + shift
+    grad = e.steps["grad", "W_q"] + shift
+    lines = [line for line in e.text.splitlines() if not line.startswith("stated nondegenerate%20read")]
+    for i, line in enumerate(lines):
+        if line.startswith("point "):
+            point = line.split()
+            point[k + 1] = str(q)
+            lines[i] = " ".join(point)
+        elif line.startswith(f"given {k} "):
+            lines[i] = f"given {k} {q}"
+        elif line.startswith("coef grad W_q "):
+            lines[i] = f"coef grad W_q {grad}"
+    bad = replace(certificate.rebound(e, lines), solution=e.solution | {k: q}, steps={("grad", "W_q"): grad})
+    report, = certificate.check([bad])
+    assert report.rows[0] == report.rows[1] > 0
+    assert report.step_blockers["grad", "W_q"][0] == blocker
+    assert report.blockers[Var("sigma", "W_k")][0] == blocker
+    if shift < 0:
+        assert "nondegenerate read at scores" in report.steps["grad", "W_q"]
+
+
+@needs_core
 def test_product_law_after_a_shared_use_cannot_be_substituted_by_a_statement():
     """Make the query path read the key draw too. The query draw still provides
     pair flips. Even stating the product law cannot restore the extra witness."""
@@ -2164,6 +2209,20 @@ def test_step_coefficients_certify_at_the_rendered_rules_or_name_their_first_rej
 
 
 @needs_core
+def test_bias_pullback_adds_no_power_on_a_renamed_axis():
+    """The readout bias passes the unit seed unchanged; the readout input is also unit."""
+    _, e = _stepped()
+    key = "grad", "W_out"
+    assert e.steps[key] == 0
+    renamed = certificate.rebound(e, e.text.replace("width", "#g").splitlines())
+    forged = replace(renamed, steps=e.steps | {key: Fraction(1)},
+                     text=renamed.text.replace("coef grad W_out 0", "coef grad W_out 1"))
+    clean, bad = certificate.check([renamed, forged])
+    assert clean.steps[key] == "certified"
+    assert bad.step_blockers[key] == ("step value", False)
+
+
+@needs_core
 def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
     """Two terms of a counted gradient sum can cancel whatever the count (a norm gain broadcast over
     two rows), so a broadcast parameter's gradient rests on `sum term moments` at every count
@@ -2173,11 +2232,16 @@ def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
     report = _stepped_report()
     assert report.steps["grad", "b_h1"] == "certified"
     assert premise in report.step_reads["grad", "b_h1"][1]
-    lines = [line for line in emitted.text.split("\n") if line.split()[:2] != ["stated", quote(premise, safe="")]]
-    assert len(lines) < len(emitted.text.split("\n"))
-    without = plants._checked(lines, frozenset(), rebound=True, of=lambda: emitted)
-    assert without.step_blockers["grad", "b_h1"][0] == "unstated premise"
-    assert premise in without.steps["grad", "b_h1"]
+    scoped = f"stated {certificate.token(premise)}"
+    lines = [line for line in emitted.text.splitlines() if line != f"{scoped} b_h1"]
+    assert f"{scoped} W_out" in lines and f"s{scoped} b_h1" in lines
+    none = [line for line in lines if not line.startswith(scoped + " ")]
+    without, absent = certificate.check([certificate.rebound(emitted, ls) for ls in (lines, none)])
+    for refused in (without, absent):
+        assert refused.step_blockers["grad", "b_h1"][0] == "unstated premise"
+        assert premise in refused.steps["grad", "b_h1"]
+    assert report.verdicts[Var("mu", "b_h1")] == "certified"
+    assert "no attained gradient path" in without.verdicts[Var("mu", "b_h1")]
 
 
 @needs_core
@@ -2436,6 +2500,7 @@ def test_a_pinned_step_cannot_omit_the_last_writes_depth_bound():
     report, = certificate.check([certificate.rebound(e, lines)])
     assert report.rows[0] == report.rows[1] > 0
     assert "depth-summed" in report.steps["grad", "W_q"], report.steps
+    assert "depth-summed" in report.verdicts[Var("sigma", "W_down")]
 
 
 @needs_core

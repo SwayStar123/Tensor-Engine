@@ -28,8 +28,9 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules
 
-/-- The stand-in axis of an op's output gradient in a backward replay. -/
-def gradAxis : String := "#g"
+/-- The formal gradient degree. A colon cannot occur in a monomial key (Protocol.parseMono);
+    gain also rejects a colliding axis header even on a constant-only solve. -/
+def gradAxis : String := ":g"
 
 /-- A coefficient the checker does not rebuild: a limitation, never a refutation (an open family). -/
 def unbuilt (why : String) : Rejection := ⟨"not implemented", why⟩
@@ -50,7 +51,9 @@ def scaleAt (c : Cert) (ss : Scales) (t : String) : Checked Exp :=
 
 /-- `t`'s exponent along the axis where it is the output gradient to the power `k` times a gain along it. -/
 def Cert.gain (c : Cert) (k : Rat) (t : Exp) : Option Rat :=
-  if t.get gradAxis == k && t.axes.all (fun a => a == gradAxis || a == c.axis) then some (t.get c.axis) else none
+  if c.axis != gradAxis && t.get gradAxis == k && t.axes.all (fun a => a == gradAxis || a == c.axis) then
+    some (t.get c.axis)
+  else none
 
 /-- A rule expression's terms in `env`, the claims they read and the premises they rest on: every branch fixed by a
     bound field or a fact the core decides, every claim's premises stated (`restsOn`) and every reading attained
@@ -153,6 +156,7 @@ structure Swept where
   sent : List Sent
   values : Option MaxPlus.Values
   fault : Option Rejection
+  covers : Overlap.ByName (List Source → Bool)
   leadSupport : List Nat
   leadPremises : List Source
   leadReads : List (Option String × List Nat)
@@ -220,7 +224,7 @@ def sweep (c : Cert) (ss : Scales) (rs := replays c) (ex := exacts c) : Swept :=
   let roots := ledSums table
   let reads := leadReads table
   let rests := if roots.isEmpty then [] else (scalePremises c rs ex roots).map fun premise => ({ premise } : Source)
-  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names), leadFailure c rs table ss,
+  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names), leadFailure c rs table ss, momentChecks c,
     readVars c rs ex roots reads, rests, reads.filter (·.1.isSome)⟩
 
 /-- The tensors whose gradient reaches `ts`: those sending along a chain of edges into one of them. -/
@@ -265,9 +269,12 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
       (fun m v => MaxPlus.omax m (some v)) none)
     | throw (unbuilt s!"no gradient reaches {p}")
   let read := rows ++ own.map (·.1)
+  let sources := read.flatMap (·.premises)
+  if !w.covers p sources then
+    throw ⟨"unstated premise", s!"{Generated.sumTermMoments} not stated for every live use of {p}"⟩
   let ex := exacts c
   let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
-  pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (read.flatMap (·.premises) ++ scaled).eraseDups ++ w.leadPremises,
+  pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (sources ++ scaled).eraseDups ++ w.leadPremises,
          vars := readUnion c (readVars c rs ex above w.leadReads) w.leadSupport, ops := above }
 
 /-- `gradRows` with the cached lead gate. Requires `w` from the sweep at this same certificate and scales. -/
@@ -441,10 +448,10 @@ def Derived.uncredited (c : Cert) (d : Derived) (cache := c.productCache) : Opti
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
 /-- A coefficient stated at `stated` is certified (`none`) where its rows re-derive that value, every listed
-    variable is settled (`settled`, else `refusal`) and every claim is credited; one the engine states no one scale for
-    (`none`) is not. -/
-def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (stated : Option Rat)
-    (r : Checked Derived) (cache := c.productCache) : Option Rejection :=
+    variable is settled (`settled`, else `refusal`), every claim is credited and the point passed its recipe.
+    No verdict certifies an unstated value. -/
+def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (fault : Option Rejection)
+    (stated : Option Rat) (r : Checked Derived) (cache := c.productCache) : Option Rejection :=
   if stated.isNone then some ⟨"unstated coefficient", "the engine states no one scale for it"⟩ else match r with
   | .error e => some e
   | .ok d =>
@@ -455,7 +462,7 @@ def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (s
       else ⟨"step value", s!"its rows give {d.value}, the certificate states {stated.getD 0}"⟩)
     else match d.vars.find? (!settled.contains ·) with
       | some i => some ((refusal i).prefixed s!"reads variable {i}: ")
-      | none => d.uncredited c cache
+      | none => (d.uncredited c cache).orElse fun _ => fault
 
 /-- A rejected coefficient's report lines: its first rejection, and that rejection's family. -/
 def rejectedLines (kind p : String) (why : Rejection) : List String :=
@@ -469,7 +476,7 @@ def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales
     (cache := s.cert.productCache) : String × String × Option Rat → List String := fun coef =>
   let (kind, p, stated) := coef
   let d := derive s.cert rs ss w o kind p
-  match coefVerdict s.cert s.settled s.refusal stated d cache, d with
+  match coefVerdict s.cert s.settled s.refusal s.pointFault stated d cache, d with
   | none, .ok d =>
     let premises := ((solve ++ d.premises).map (·.premise)).eraseDups
     [s!"coef {kind} {Protocol.pctEncode p} certified {d.value} {encode (d.claims ++ (d.rows.map Prod.fst).eraseDups)} {encode premises} {

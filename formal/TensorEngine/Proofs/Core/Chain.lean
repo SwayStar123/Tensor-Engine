@@ -4,6 +4,26 @@ import TensorEngine.Proofs.Core.Pins
 
 namespace TensorEngine.Core.Cert
 
+/-- Even with pins alone, the original point satisfies every recipe entry
+    (including enabled desiderata and requires) and the shared lead check. -/
+theorem settle_point {prior : List Solved} {c : Cert} {l : Lift}
+    (h : (settle prior c l).pointFault = none) :
+    ledFault c (replays c) (scales c (replays c) (exacts c)) = none ∧
+    ∀ e ∈ entries c (replays c), ∃ what r, e = .ok (what, r) ∧ Solver.eval r.form c.lp.at ≤ r.bound := by
+  change unmet c = none at h
+  refine ⟨unmet_led c h, fun e he => ?_⟩
+  obtain ⟨rows, hr, feasible⟩ := unmet_none c h
+  obtain ⟨what, r, rfl, hm⟩ := required_ok c _ rows hr e he
+  refine ⟨what, r, rfl, ?_⟩
+  have bound := feasible r (List.mem_map_of_mem (f := Prod.snd) hm)
+  rw [Solver.evalR_cast] at bound
+  exact_mod_cast bound
+
+private theorem checkedPin_ok {fault : Option Rejection} {pin : Checked String}
+    (h : (checkedPin fault pin).toOption.isSome = true) :
+    fault = none ∧ ∃ how, pin = .ok how := by
+  cases pin <;> cases fault <;> simp [checkedPin, Except.bind, Except.toOption] at *
+
 private theorem chain_length (cs : List (Cert × Lift)) : (chain cs).length = cs.length := by
   induction cs using List.reverseRec with
   | nil => rfl
@@ -63,8 +83,7 @@ theorem chain_sound {cs : List (Cert × Lift)} {k i : Nat} {s : Solved}
   · obtain ⟨_, hm, rfl⟩ := List.mem_map.mp pin
     obtain ⟨hm, hok⟩ := List.mem_filter.mp hm
     obtain ⟨p, _, rfl⟩ := List.mem_map.mp hm
-    cases hj : justify ((chain cs).take k) c p with
-    | error _ => simp [hj, Except.toOption] at hok
-    | ok _ => exact (justify_ok hj).imp_right Or.inl
+    obtain ⟨_, how, hj⟩ := checkedPin_ok hok
+    exact (justify_ok hj).imp_right Or.inl
 
 end TensorEngine.Core.Cert

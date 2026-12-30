@@ -30,6 +30,7 @@ structure Solved where
   steps : List (Nat × Option Rejection)     -- target and first rejection, in step order
   ubs : List (Option Rejection)             -- first rejection of each upper bound (`ub`)
   pins : List (Nat × Checked String)   -- index and justification or first rejection
+  pointFault : Option Rejection            -- reconstructed recipe at the original point
   lift : Lift                               -- the backward route, decided after the solve (`Netsor.bwdLift`)
 
 def Solved.settled (s : Solved) : List Nat :=

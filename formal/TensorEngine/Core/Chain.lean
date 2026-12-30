@@ -6,6 +6,18 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules
 
+/-- Never propagate a pin from an unchecked point, even as a factor on a later ray. -/
+def checkedPin (fault : Option Rejection) (pin : Checked String) : Checked String :=
+  pin.bind fun how => match fault with
+    | none => .ok how
+    | some e => .error e
+
+/-- A bound ranges over the full LP even when its point only needed forward
+    variables. Check the full inventory once, not once per bound. -/
+def boundGap (c : Cert) (rs : List Replay) : Option Rejection :=
+  if c.ubs.isEmpty || !frozenPoint c then none
+  else (lacking c false ++ absent c rs false).find? fun why => !c.accepts why.family
+
 def settle (prior : List Solved) (c : Cert) (lift : Lift) : Solved :=
   let rs := replays c
   let t := lazyThunk c rs
@@ -16,15 +28,19 @@ def settle (prior : List Solved) (c : Cert) (lift : Lift) : Solved :=
   let own := (List.range c.lp.steps.length).map (stepVerdict c ds errs recipe (pinWhy prior c))
   let objective := c.objective (heldPins c (pinWhy prior c))
   let steps := c.lp.steps.zipIdx.map fun (s, n) => (s.target, prefixVerdict objective c.lp.order (pinWhy prior c) own n)
-  let ubs := (List.range c.ubs.length).map (ubVerdict c ds errs recipe (pinWhy prior c))
-  ⟨c, ds, errs, steps, ubs, c.lp.pins.map fun i => (i, justify prior c i), lift⟩
+  let gap := boundGap c rs
+  let ubs := (List.range c.ubs.length).map fun j =>
+    (ubVerdict c ds errs recipe (pinWhy prior c) j).orElse fun _ => gap
+  ⟨c, ds, errs, steps, ubs, c.lp.pins.map fun i => (i, checkedPin recipe (justify prior c i)), recipe, lift⟩
 
 def chain (cs : List (Cert × Lift)) : List Solved :=
   cs.foldl (fun prior p => prior ++ [settle prior p.1 p.2]) []
 
-/-- The premises a solve's certified reads share (`solvePremises`), once any of its steps or bounds is certified. -/
+/-- Premises shared by certified reads, including a step at a point settled by pins alone. -/
 def Solved.solve (s : Solved) (rs : List Replay) : List Source :=
-  if s.steps.any (·.2.isNone) || s.ubs.any (·.isNone) then solvePremises s.cert rs else []
+  if s.steps.any (·.2.isNone) || s.ubs.any (·.isNone) || (!s.cert.coefs.isEmpty && s.pointFault.isNone) then
+    solvePremises s.cert rs
+  else []
 
 /-- The ops whose backward `bwdPremise` a read holding `pins` fixed relabels: those of `Solved.route`, where the read
     holds the bound's pins fixed (the bound covers just the points the read compares). -/

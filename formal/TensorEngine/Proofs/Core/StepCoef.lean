@@ -32,11 +32,22 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules
 
+/-- A successful projection separates degree from gain, with no third coordinate. -/
+theorem gain_coordinates {c : Cert} {k q : Rat} {t : Exp} (h : c.gain k t = some q) :
+    c.axis ≠ gradAxis ∧ t.get gradAxis = k ∧ t.get c.axis = q ∧
+      ∀ a ∈ t.axes, a = gradAxis ∨ a = c.axis := by
+  unfold Cert.gain at h
+  split at h
+  · next ok =>
+    simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq, List.all_eq_true, Bool.or_eq_true] at ok
+    exact ⟨ok.1.1, ok.1.2, Option.some.inj h, ok.2⟩
+  · cases h
+
 /-- A certified coefficient was stated at the derived value, lists only settled variables and has no uncredited
     claim. -/
 theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rejection} {stated : Option Rat}
-    {r : Checked Derived} (h : coefVerdict c settled refusal stated r = none) :
-    ∃ d, r = .ok d ∧ stated = some d.value ∧ (∀ i ∈ d.vars, i ∈ settled) ∧ d.uncredited c = none := by
+    {fault : Option Rejection} {r : Checked Derived} (h : coefVerdict c settled refusal fault stated r = none) :
+    ∃ d, r = .ok d ∧ stated = some d.value ∧ (∀ i ∈ d.vars, i ∈ settled) ∧ d.uncredited c = none ∧ fault = none := by
   simp only [coefVerdict] at h
   split at h
   · simp at h
@@ -51,6 +62,7 @@ theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rej
         · simp at h
         · next hf =>
           have hs : some d.value = stated := by simpa using hv
+          simp only [Option.orElse_eq_or, Option.or_eq_none_iff] at h
           refine ⟨d, rfl, hs.symm, fun i hi => ?_, h⟩
           have := List.find?_eq_none.mp hf i hi
           simpa using this
@@ -86,7 +98,7 @@ theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = 
 /-- A rejected coefficient's report lines are its rejection and blocker: never a certified line. -/
 theorem coefLines_rejected {s : Solved} {rs : List Replay} {solve : List Source} {ss : Scales} {w : Swept}
     {o : Thunk Rescaled} {kind p : String} {stated : Option Rat} {why : Rejection}
-    (h : coefVerdict s.cert s.settled s.refusal stated (derive s.cert rs ss w o kind p) = some why) :
+    (h : coefVerdict s.cert s.settled s.refusal s.pointFault stated (derive s.cert rs ss w o kind p) = some why) :
     coefLines s rs solve ss w o s.cert.productCache (kind, p, stated) = rejectedLines kind p why := by
   simp only [coefLines, h]
 
@@ -219,7 +231,7 @@ theorem stepLines_grad {s : Solved} {p : String} {stated : Option Rat} (solve : 
     let rs := replays c
     let ss := scales c rs (exacts c)
     let w := sweep c ss rs (exacts c)
-    (∃ why, coefVerdict c s.settled s.refusal stated (gradOf c rs ss w p) = some why ∧
+    (∃ why, coefVerdict c s.settled s.refusal s.pointFault stated (gradOf c rs ss w p) = some why ∧
       rejectedLines "grad" p why ⊆ stepLines s solve) ∨
     ∃ d, gradOf c rs ss w p = .ok d ∧ stated = some d.value ∧ ledFault c rs ss = none ∧
       (∀ j, c.divisorAverage j = some true → ∀ i ∈ c.ledVars j, i ∈ s.settled) ∧
@@ -227,7 +239,7 @@ theorem stepLines_grad {s : Solved} {p : String} {stated : Option Rat} (solve : 
         encode ((solve ++ d.premises).map (·.premise)).eraseDups} {encode (d.vars.map toString)}" ∈ stepLines s solve := by
   intro c rs ss w
   have ne := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem mem)
-  cases hv : coefVerdict c s.settled s.refusal stated (gradOf c rs ss w p) with
+  cases hv : coefVerdict c s.settled s.refusal s.pointFault stated (gradOf c rs ss w p) with
   | some why =>
     refine .inl ⟨why, rfl, fun l h => ?_⟩
     simp only [stepLines, ne, Bool.false_eq_true, ite_false]
@@ -298,8 +310,9 @@ theorem offMinima_atPoint {c : Cert} {x : List Rat}
 /-- The extra guard is checked at the cleared point, even when
     comparing the lines to an uncleared derivation. -/
 theorem coefVerdict_offMinima (c : Cert) (settled : List ℕ) (refuse : ℕ → Rejection)
+    (fault : Option Rejection)
     (stated : Option ℚ) (d : Checked Derived) :
-    coefVerdict c.offMinima settled refuse stated d = coefVerdict c settled refuse stated d := by
+    coefVerdict c.offMinima settled refuse fault stated d = coefVerdict c settled refuse fault stated d := by
   have e : c.offMinima.offMinima = c.offMinima :=
     offMinima_atPoint (c := c) (x := c.offMinima.lp.point) fun i hi hm => OffMin.at ⟨hi,hm⟩
   have idem : c.offMinima.adamProducts = c.adamProducts := by simp only [Cert.adamProducts, e]
@@ -467,9 +480,9 @@ open Cert TensorEngine.Rules
 theorem verdict_sound {c : Cert.Cert} {d : Derived} {out : String} (strict : c.whatIf = [])
     (read : (Claims.MUL_BACKWARD.name, out) ∈ d.rows)
     (old : creditFault c .upper [out] (d.premises.map (·.premise)) Claims.MUL_BACKWARD.name ≠ none)
-    {settled : List ℕ} {refuse : ℕ → Rejection} {stated : Option ℚ}
-    (h : coefVerdict c settled refuse stated (.ok d) = none) : Sound c.offMinima out := by
-  obtain ⟨d', he, _, _, ok⟩ := coefVerdict_sound h
+    {settled : List ℕ} {refuse : ℕ → Rejection} {stated : Option ℚ} {fault : Option Rejection}
+    (h : coefVerdict c settled refuse fault stated (.ok d) = none) : Sound c.offMinima out := by
+  obtain ⟨d', he, _, _, ok, _⟩ := coefVerdict_sound h
   obtain rfl := Except.ok.inj he
   rcases (Derived.uncredited_sound ok).1 _ _ read with h' | h' | h' | h'
   · exact absurd h' (by decide +kernel)
