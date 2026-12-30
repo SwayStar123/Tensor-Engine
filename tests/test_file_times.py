@@ -25,6 +25,7 @@ LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thi
 # children); so do the budget (replayed without one) and the item counts (replayed with every unit as two tests). The
 # decisions hold for workers starting at 0.35 to 0.75 GiB and a child of 1.8 to 2.2; events are >= 0.6 s apart.
 HELD = 2.0
+RESTART = 4.0       # a replacement worker's start in the synthetic suite (the decisions hold for any under 10 s)
 SYNTHETIC = {"test_e.py": (6.0, 1, 2.3, HELD), "test_x.py": (1.8, 1, 5.0, 0.1), "test_y.py": (2.4, 2, 5.0, 0.1),
              "test_s.py": (1.8, 3, 0.5, 0.1), "test_t.py": (2.4, 2, 0.5, 0.1)}
 SYNTHETIC_CONFTEST = """
@@ -361,20 +362,20 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
         assert by_worker(other[1]) != by_worker(replayed)
 
 
-def test_a_worker_whose_leftover_blocks_the_next_unit_is_shut_down_in_a_real_run(tmp_path):
-    """test_e.py leaves a 2 GiB child on its worker, which test_x.py (5.5 GiB) then cannot join beside the other worker
-    (it fits beside a fresh one): the worker is shut down and the other runs test_x.py, as in the replay; with no
-    leftover the same worker runs it."""
-    units = {"test_e.py": (4.0, 1, 2.3, HELD), "test_x.py": (2.4, 2, 5.5, 0.1), "test_y.py": (2.4, 2, 4.0, 0.1),
-             "test_c.py": (6.0, 1, 0.0, 0.1)}
+def test_a_refused_worker_holding_an_item_is_replaced_in_a_real_run(tmp_path):
+    """test_h.py is one item, which xdist runs once another arrives; test_y.py (5.5 GiB) does not fit beside test_l.py
+    nor beside a fresh worker. The worker holding test_h.py is recycled: shut down, it runs test_h.py at once (not
+    after test_l.py, as when it waited), and its replacement, joining while test_l.py runs, takes test_y.py once
+    test_l.py ends; the real run decides as the replay."""
+    units = {"test_l.py": (12.0, 1, 6.5, 0.1), "test_h.py": (1.2, 1, 4.0, 0.1), "test_x.py": (2.4, 2, 5.0, 0.1),
+             "test_y.py": (1.2, 1, 5.5, 0.1)}
     times = {"seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in units.items()}}
     memory = {"fresh": 0.5, "units": {unit: [increase, held] for unit, (_, _, increase, held) in units.items()}}
-    replayed = by_worker(projected_run(times, memory, 2, 12.25)[1])
-    assert replayed == [["test_c.py", "test_x.py", "test_y.py"], ["test_e.py"]]
+    _, decisions = projected_run(times, memory, 2, 12.25, restart=RESTART)
+    assert {unit: time for time, _, unit in decisions if unit}["test_h.py"] == 0.0
+    replayed = by_worker(decisions)
+    assert replayed == [["test_h.py"], ["test_l.py", "test_x.py"], ["test_y.py"]]
     assert _real_run(tmp_path, times, memory, units=units) == replayed
-    kept = {**memory, "units": {**memory["units"], "test_e.py": [2.3, 0.0]}}
-    unrecycled = [["test_c.py", "test_y.py"], ["test_e.py", "test_x.py"]]
-    assert by_worker(projected_run(times, kept, 2, 12.25)[1]) == unrecycled
 
 
 @pytest.mark.parametrize("workers, suite", [(WORKERS, []), (WORKERS - 1, []), (WORKERS, ["tests/test_unrun.py"])],
