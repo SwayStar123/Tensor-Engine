@@ -555,11 +555,41 @@ def test_an_exported_grad_mode_switch_and_extent_branch_are_read():
         trace(lambda width: _Branched(width, written=True), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
 
+class _Augmented(nn.Module):
+    """tanh of a hidden layer made under ``torch.no_grad()``, then added to in place: the layer under no_grad
+    (``inside``) or a learned shift with grad (``after``)."""
+    def __init__(self, width, case):
+        super().__init__()
+        self.width, self.case = width, case
+        self.inp, self.out = nn.Linear(width, width), nn.Linear(width, 4)
+        self.shift = nn.Parameter(torch.randn(width) / 4)
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x))
+        with torch.no_grad():
+            t = torch.tanh(h)
+            if self.case == "inside":
+                t += h
+        if self.case == "after":
+            t += self.shift
+        return self.out(h + t)
+
+
+@pytest.mark.parametrize("case, cut", [("inside", ["add", "tanh"]), ("after", ["tanh"])])
+def test_an_exported_in_place_write_is_cut_as_torch_cuts_it(case, cut):
+    """The cut was read after the run and spared a call returning an argument: ``t += h`` under no_grad (it returns
+    the argument without grad) and tanh written in place later with grad (it then had a history) were not cut."""
+    graph = trace(lambda width: _Augmented(width, case), TOKENS, (8, 16), {"x": "BTF"}, use_export=True).graph
+    stopped = [op.inputs[0].producer for op in graph.ops if op.kind == "stop_gradient"]
+    assert sorted(op.attrs.get("fn", op.kind) for op in stopped) == cut
+
+
 def test_extent_guards_keep_those_a_branch_sets():
     """Strides, offsets, parameter sizes, a feature extent's value and Dynamo's own lower bound set no branch; a
-    nested input's guard is kept (it was dropped)."""
+    nested input's guard and an unrecognised one are kept (they were dropped)."""
     codes = ("L['x'].stride()[0] == 16*L['x'].size()[1]", "L['x'].storage_offset() == 0", "L['x'].size()[2] == 16",
              "L['self']._modules['l']._parameters['weight'].size()[0] == 8", "2 <= L['x'].size()[0]",
-             "L['x'].size()[1] == 6", "5 <= L['x']['ids'].size()[1]", "Eq(Mod(L['x'].size()[1], 2), 0)")
+             "L['x'].size()[1] == 6", "5 <= L['x']['ids'].size()[1]", "Eq(Mod(L['x'].size()[1], 2), 0)",
+             "L['n'] == 3")
     assert _extent_guards([SimpleNamespace(meta={EXTENT_GUARDS: codes})], {"x": "BTF"}) == (
-        "x.shape[1] == 6", "5 <= x['ids'].shape[1]", "Eq(Mod(x.shape[1], 2), 0)")
+        "x.shape[1] == 6", "5 <= x['ids'].shape[1]", "Eq(Mod(x.shape[1], 2), 0)", "L['n'] == 3")

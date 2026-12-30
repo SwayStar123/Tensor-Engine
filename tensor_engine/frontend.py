@@ -1893,14 +1893,17 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
 def _extent_guards(gms: list[fx.GraphModule], layouts: Mapping[str, str]) -> tuple[str, ...]:
     """The conditions on input extents the exported builds' Python branches were taken under (Dynamo's shape guards,
-    as ``x.shape[k]``), without those no branch sets: strides and offsets, parameter sizes, a feature extent's value
-    and Dynamo's own lower bound of 2 on a dynamic extent (a branch on ``x.shape[k] >= 2`` reads alike: dropped too)."""
+    input sizes as ``x.shape[k]``, any other guard verbatim), without those no branch sets: strides and offsets, the
+    module's own (parameter sizes), a feature extent's value and Dynamo's own lower bound of 2 on a dynamic extent (a
+    branch on ``x.shape[k] >= 2`` reads alike: dropped too)."""
     found = {}
     for gm in gms:
         for code in gm.meta.get(EXTENT_GUARDS, ()):
             code = re.sub(r"L\['(\w+)'\]((?:\[[^\]]+\])*)\.size\(\)\[(\d+)\]", r"\1\2.shape[\3]", code)
             fixed = re.fullmatch(r"(\w+)\.shape\[(\d+)\] == \d+", code)   # a top-level input's
-            if (".shape[" not in code or "L[" in code or re.fullmatch(r"2 <= \S+\.shape\[\d+\]", code)
+            module_own = re.findall(r"L\['(\w+)'\]", code) and set(re.findall(r"L\['(\w+)'\]", code)) == {"self"}
+            if (".stride()" in code or ".storage_offset()" in code or module_own and ".shape[" not in code
+                    or re.fullmatch(r"2 <= \S+\.shape\[\d+\]", code)
                     or fixed and layouts.get(fixed[1], "")[int(fixed[2]):int(fixed[2]) + 1] in ("F", "C")):
                 continue
             found[code] = None
