@@ -2407,9 +2407,11 @@ NORM_EPS_NEGLIGIBLE = Stated(
     "unchanged by the rescaling, the gradient along it zero (m >= eps would only bound rho by 1/2).")
 ZERO_SLICES_TRACKED = Stated(
     "zero slices tracked",
-    "At a zero input these normalisers are read as not set by their epsilon (renormalising, scale-invariant), on the "
-    "scalar core's word (`Primitive.eps_dominated`): its zero-slice tracking keeps every possibly-zero slice by "
-    "construction, but is not proved against executions. A zero slice it missed would leave the normaliser at its eps.")
+    "At a zero input these ops' normalisers are read as not set by their epsilon (renormalising, scale-invariant), on "
+    "the word of `Primitive.eps_dominated`: the scalar core's zero-slice tracking (or, for an interpolation, a zero "
+    "numerator jet). The tracking is partial: it carries the slices of zero inputs through the transfer rules, but a "
+    "slice an op creates (x - x, a function of a nonzero input that hits zero) is missed, and none of it is proved "
+    "against executions. A missed zero slice would leave the normaliser at its eps.")
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",

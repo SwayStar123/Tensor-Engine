@@ -106,19 +106,31 @@ def test_a_clamp_of_a_fold_stream_a_sign_step_or_a_shared_product_is_eps_set(ari
     assert nonzero is None or _reply(nonzero, program)[2] == "0"
 
 
-def test_a_norm_of_a_zero_input_read_as_not_eps_set_states_zero_slice_tracking(monkeypatch):
-    """`ZERO_SLICES_TRACKED`: a floored norm with a zero input that the core reports not eps-set rests on its zero-slice
-    tracking; the real core reports it set, and nothing is stated."""
+def _zero_norm(g):
+    return g.norm(_projection(g, True), "n", eps=1e-8)
+
+
+def _zero_partial_read(g):
+    """A depth read: its key RMS norm sits under a softmax and a contraction (no floor at its root)."""
+    h = _projection(g)
+    stack = g.depth_stack(g.act(h, "relu"), "stack", Mono.of(depth=1))
+    return g.depth_read(stack, "mix", partial=g.linear(h, h.dims, "partial", zero_init=True))
+
+
+@pytest.mark.parametrize("build", [_zero_norm, _zero_partial_read])
+def test_an_eps_op_with_a_zero_input_read_as_not_eps_set_states_zero_slice_tracking(build, monkeypatch):
+    """`ZERO_SLICES_TRACKED`: an op with an epsilon normaliser anywhere and a zero input that `eps_dominated` reports
+    not eps-set rests on the core's zero-slice tracking; the real core reports both set, and nothing is stated."""
     from tensor_engine import derive
     g = Graph()
-    n = g.norm(_projection(g, True), "n", eps=1e-8)
-    g.loss(g.linear(n, g.dim("out"), "head"))
+    y = build(g)
+    g.loss(g.linear(y, g.dim("out"), "head"))
 
     def stated():
         return [s.at for s in derive(g).stated if s.name == "zero slices tracked"]
     assert stated() == []
-    monkeypatch.setattr(type(of(n.producer)), "eps_dominated", lambda self, op, z: False)
-    assert stated() == [("n",)]
+    monkeypatch.setattr(type(of(y.producer)), "eps_dominated", lambda self, op, z: False)
+    assert stated() == [(y.name,)]
 
 
 def test_a_normaliser_set_by_its_eps_is_dominated_anywhere_in_the_program():

@@ -1889,6 +1889,14 @@ class Primitive:
         defn = term_for(self, op)
         return False if defn is None else divisor(op, defn, z)
 
+    def has_eps(self, op: Op) -> bool:
+        """Whether some normaliser in the op may be set by its epsilon: a clamp or reciprocal root anywhere in its term
+        (where `eps_dominated` can answer True)."""
+        defn = term_for(self, op)
+        if defn is None:
+            return self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
+        return any(isinstance(t, term.Co) and t.fn in ("clamp", "rsqrt") for t in term.walk(defn.out))
+
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`). False rests on
         the core's zero-slice tracking (`ZERO_SLICES_TRACKED`, stated by the derivation via `onset.eps_unset`)."""

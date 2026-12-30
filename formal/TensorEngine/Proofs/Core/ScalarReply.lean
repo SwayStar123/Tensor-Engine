@@ -150,8 +150,9 @@ theorem anyDominated_iff (e : Env) (ns : List Node) :
     contributes its own interval, never a norm certificate. `safe` guards every `div` node's divisor and every
     reciprocal root's operand but the row weight's, and every node's own guard but its row weight's computation.
     `dominated` is provenance only: it holds exactly when some clamp or reciprocal root has a seed (`Seed`) over the
-    facts' zero-slice bits. Those bits are conservative by construction but have no execution semantics, so that no
-    flag means no epsilon-set normaliser is not proved (the derivation states `zero slices tracked`). -/
+    facts' zero-slice bits. Those bits carry zero inputs' slices through the transfer rules but miss slices an op
+    creates (`x - x`), and have no execution semantics: that no flag means no epsilon-set normaliser is not proved
+    (the derivation states `zero slices tracked`). -/
 structure Correct {p e m b} (r : Interpretation p e m b) (a : Summary) : Prop where
   allNodes : Models (facts e p.nodes) r.values
   guards : Guards p e r.values
