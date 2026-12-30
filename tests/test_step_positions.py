@@ -313,12 +313,24 @@ def test_pooled_route_uses_run_steps_before_the_equal_local_counts_shortcut():
         assert terms.shape[0] == rows and terms.flatten(1).abs().sum(1).gt(0).all()
         torch.testing.assert_close(model.params["W__0"].grad, terms.sum(0))
 
-    def eps(steps):
-        return param_groups({"expert": model.params["expert__0"]}, rules, shape.ratios, 0.01, 1e-8,
+    from tensor_engine import export_rules, load_rules
+
+    restored = load_rules(export_rules(derivation, rules, optimizer=ADAM,
+                                       base_sizes=dict(width=4, slots=6, experts=4))).rules
+
+    def eps(current, steps, ratios):
+        return param_groups({"expert": model.params["expert__0"]}, current, ratios, 0.01, 1e-8,
                             base_betas=(0.9, 0.99), base_steps=steps, stock=True)[0]["eps"]
 
-    assert eps((4, 4)) == 1e-8
-    with pytest.raises(DerivationError, match="target build lies outside it"):
-        eps((4, 8))
-    with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['slots'\]"):
-        eps(Run(Fraction(4), math.floor))
+    run = Run(Fraction(4), math.floor)
+    for current in (rules, restored):
+        past, = (p for p in current["expert"].past_crossover if p.tail is not None)
+        assert not past.excludes(shape.ratios, steps=(4, 4))
+        assert eps(current, (4, 4), shape.ratios) == 1e-8
+        assert past.excludes(shape.ratios, steps=(4, 8))
+        with pytest.raises(DerivationError, match="target build lies outside it"):
+            eps(current, (4, 8), shape.ratios)
+        for ratios in (shape.ratios, {**shape.ratios, "batch": 2}):
+            assert past.excludes(ratios, steps=run)
+            with pytest.raises(DerivationError, match="tokens per optimizer step may move along .*slots"):
+                eps(current, run, ratios)
