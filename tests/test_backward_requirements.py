@@ -660,6 +660,7 @@ def test_slice_and_layer_failures_follow_the_slice_owner(monkeypatch):
     assert not readings["W_ab"] and sizes["W_ab"] is None and readings["W_in"]
     assert not parameterize(d, ADAM)["W_ab"].refused
 
+
 def test_an_invalid_empty_input_change_is_not_independence(monkeypatch):
     from tensor_engine import provenance, rulelang as r
 
@@ -693,6 +694,7 @@ def test_the_seed_port_follows_the_contracted_value(monkeypatch):
     permuted = replace(op, inputs=(y, x))
     monkeypatch.setattr(structure, "use", lambda op: replace(use, source=replace(use.source, index=1)))
     assert provenance._contract_input(permuted) == (1, x)
+
 
 def test_a_cotangent_always_reads_the_shared_forward_not_the_previous_delta_channel(monkeypatch):
     from tensor_engine import rulelang as r
@@ -774,3 +776,44 @@ def test_empty_vjp_cannot_use_an_unsupported_operand_to_discard_its_dependency(m
     failure = solve.Violation("weight", "delta", "unsupported operand", Mono.of(width=1))
     failed = solve._unsound(graph, [failure], ctx.assumptions, graph.params, ctx)
     assert failed["param", "weight"] == (failure,)
+
+
+@pytest.mark.parametrize("withheld", [False, True])
+def test_an_unread_vjp_needs_support_even_for_an_empty_result(monkeypatch, withheld):
+    from tensor_engine import index_maps
+
+    graph = Graph()
+    d = graph.dim("d", base_size=4)
+    x = graph.linear(graph.input("x", d, encoding="dense"), d, "weight")
+    bad = graph.act(x, "tanh", "bad")
+    out = graph.scale(bad, Mono(), "reader")
+    graph.loss(out, MSE)
+    graph.loss(x, MSE)
+    a = solve.resolve_assumptions(graph, Assumptions())
+    scales = {"weight": solve.ParamScales(Mono(), Mono(), Mono())}
+    acts = dict.fromkeys(graph.tensors.values(), Mono())
+    acts[x] = Mono.of(width=1)
+    original = solve.rules.backward
+    calls = []
+
+    def empty(op, *args):
+        if op is bad.producer:
+            calls.append(args[1])
+            return [None]
+        return original(op, *args)
+
+    monkeypatch.setattr(solve.rules, "backward", empty)
+    edge, reader = (id(bad.producer), 0), (id(out.producer), 0)
+    positions = {bad: index_maps.SOME, x: index_maps.SOME}
+    reads = {edge: index_maps.NONE, reader: index_maps.ALL}
+    for incoming in (False, True):
+        ctx = solve._EvalContext(graph, a, {})
+        branch = {reader: [Mono()]} if incoming else {}
+        calls.clear()
+        grad, *_ = solve._backward_sweep(graph, acts, scales, ctx, {}, {}, {}, frozenset(),
+                                        unread=((positions, reads), branch),
+                                        withheld={edge} if withheld else set())
+        assert len(calls) == 1 + incoming and grad[x] is not None
+        assert ctx.violations
+        failed = solve._unsound(graph, ctx.violations, a, graph.params, ctx)
+        assert (("param", "weight") in failed) == incoming

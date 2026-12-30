@@ -420,6 +420,22 @@ def test_a_grown_stream_bound_carries_its_start_changes_support_into_init():
     assert ("forward", "merge") not in failed
 
 
+def test_an_empty_trained_start_still_supplies_the_bound():
+    d = _readout_stack_derivation(ADAM, False)
+    a = replace(d.assumptions, gradient_scale=solve.GradientScale.INIT)
+    start = d.graph.tensors["merge"]
+    # Hold a unit start so its own init bound suffices even with no change.
+    forward = d.forward | {"merge": ONE, "mid": ONE, "mid.res": ONE}
+    ctx, fwd, change, _ = solve._sweep(d.graph, d.scales, a, d.evaluated_factors, forward=forward,
+                                       held={start: (ONE, solve.NO_CHANGE)})
+    assert not any(change[start].values())
+    solve._backward(d.graph, fwd, d.scales, ctx)
+    assert not ctx.violations
+    failure = solve.Violation("merge", "delta", "unsupported empty start", Mono.of(outer=1))
+    failed = ctx.failed_rows([failure])
+    assert failed["forward", "mid.res"] == failed["grad", "mid.down"] == (failure,)
+
+
 def test_a_crossed_fan_held_by_an_init_independent_axis_is_reported(monkeypatch):
     """merge's init may not depend on ``depth``; on rays along it the crossed fan (floating there, `clt_writes`) is held
     and the derivation says so."""
