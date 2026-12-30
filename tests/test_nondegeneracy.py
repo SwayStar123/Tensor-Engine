@@ -1001,9 +1001,11 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen):
             derive_for(graph, SGD)
 
 
-def test_a_moved_zero_override_does_not_recover_the_declared_gain():
+def test_a_moved_zero_override_does_not_recover_the_declared_gain(monkeypatch):
     """q = (g * (1 + Zx) - 1) + 1: the declared start is ones, but g and Z start at zero.
     At step one only g has moved; the offsets preserve its variation."""
+    from tensor_engine import core
+    from tensor_engine.onset import MOVED_VALUES
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in")), d, "Z")
@@ -1012,3 +1014,7 @@ def test_a_moved_zero_override_does_not_recover_the_declared_gain():
     g.loss(g.linear(q, g.dim("out"), "V"))
     on = nd.onset(g, zero=["Z", "gain"])
     assert on.nonzero["q"] == 1 and on.update["Z"] == on.update["V"] == 2
+    assert MOVED_VALUES in on.stated
+    monkeypatch.setattr(core, "_LIB", None)
+    fallback = nd.onset(g, zero=["Z", "gain"])
+    assert MOVED_VALUES not in fallback.stated and not zero_at_init(g, ["Z", "gain"])[1]["q"]

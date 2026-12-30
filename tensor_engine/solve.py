@@ -4593,7 +4593,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above
-    by_param = {name: optimizer.assumptions_for(p, geometry[name])
+    by_param = {name: optimizer.assumptions_for(p, geometry[name]) + on.stated
                 + ((EXACT_CANCELLATION,) if name in cancels and not optimizer.gradient_linear(p, geometry[name]) else ())
                 + ((ZERO_PRODUCTS,) if updates[name] is not None and updates[name] > 1 else ())
                 for name, p in graph.params.items() if p.trainable}
@@ -5757,7 +5757,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     _check_copy_sums(graph, assumptions)
     from .copies import exact_copies
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
-    onset(graph, zero)                        # raises DegenerateInit, a DerivationError
+    on = onset(graph, zero)                  # raises DegenerateInit, a DerivationError
     if not pretrained:
         pretrained["factors"], pretrained["trained_with"] = {}, {}
         pretrained["pretraining"] = _pretraining(graph, given, init_independent_of, init, pretrained["factors"],
@@ -5856,7 +5856,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
                 _decide_desiderata(graph, derivation)
                 derivation.decided += _decided_by_ops(graph, assumptions)
-                derivation.stated += exact_copies(graph)
+                derivation.stated += exact_copies(graph) + on.stated
                 _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation

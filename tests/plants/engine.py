@@ -953,6 +953,16 @@ def _constant_stream(constant: bool = True) -> Graph:
     return g
 
 
+def _stepping_gain() -> Graph:
+    """With a stopped gradient, only a step independent of it can invalidate the gain's initial sign."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.zero(g.input("x", d, encoding="dense"), "zeros")
+    a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
+    g.loss(g.stop_gradient(g.mul(a, a, "product"), "out"))
+    return g
+
+
 def _moved_bias(moved: bool = True) -> Graph:
     """norm(Z x + b) over d, Z frozen at zero: b zero-init (``moved``), its step-1 gradient one value along d (the
     loss reads s and n only through their mean over d, and the norm passes none), so n stays an exact 0; or drawn."""
@@ -999,6 +1009,8 @@ def _zeroed_draw() -> Graph:
 STRUCTURE = {
     "tensor_engine.onset:onset": (
         Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)), raises=DerivationError),
+        Plant(lambda: onset(_stepping_gain(), stepping=("gain",)), lambda: onset(_stepping_gain()),
+              raises=DerivationError),
         Plant(lambda: onset(_moved_bias()), lambda: onset(_moved_bias(False)), raises=DerivationError)),
     "tensor_engine.onset:_values.<locals>.rule": (
         Plant(lambda: zero_at_init(_unevaluated()), lambda: zero_at_init(_unevaluated(False)), raises=DerivationError),
