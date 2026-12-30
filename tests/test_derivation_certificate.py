@@ -1724,7 +1724,7 @@ def test_a_sum_of_uncorrelated_addends_has_an_exact_scale(same, certified):
     lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
+    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT | certificate.TRUSTED) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln through" in v and "without exact divisor inputs" in v]
     assert verdicts and (all(v == "certified" for v in verdicts) if certified else refused == verdicts), verdicts
 
@@ -1761,7 +1761,7 @@ def test_a_sum_of_independent_lookups_is_sliced_by_their_joint_flip(second, cert
     lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
+    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT | certificate.TRUSTED) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "without exact divisor inputs" in v]
     assert verdicts and (all(v == "certified" for v in verdicts) if certified else refused == verdicts), verdicts
 
@@ -1945,7 +1945,7 @@ def test_an_average_decided_from_both_sides_has_its_values_exact_scale(dense_val
     lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
+    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT | certificate.TRUSTED) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_f through" in v and "without exact divisor inputs" in v]
     assert bool(refused) == dense_values, verdicts
 
@@ -1969,7 +1969,7 @@ def test_an_average_over_a_normed_sum_of_lookups_and_fresh_maps_has_its_values_e
             point[var["sigma", t]] -= Fraction(1, 2)
         lines[k] = " ".join(["point", *map(str, point)])
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    report, = checked([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], ACCEPTED_CREDIT)
+    report, = checked([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], ACCEPTED_CREDIT | certificate.TRUSTED)
     refused = [v for v in report.verdicts.values() if "covers ln_f through" in v and "without exact divisor" in v]
     assert report.verdicts and bool(refused) == (fault is not None), report.verdicts
 
@@ -2080,7 +2080,7 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
     inputs; with the bias declared drawn or value-mapped the core decides no pass and the sum has no exact scale. The
     norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    verdicts = [v for r in checked([_zero_bias_cert(fault, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
+    verdicts = [v for r in checked([_zero_bias_cert(fault, (_NON_LAZY,))], ACCEPTED_CREDIT | certificate.TRUSTED) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
     if fault == "kind=linear":      # the rules refuse the relabelled op as well: no pass, so no coefficient behind it certifies
         assert verdicts and any(v != "certified" for v in verdicts), verdicts
@@ -2120,7 +2120,7 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
     at one op, that op's coefficient is not."""
     emitted, = _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))[1])
     report, = certificate.check([emitted], certificate.TRUSTED)
-    assert not report.accepted and all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
+    assert report.accepted == certificate.TRUSTED and all(verdict == "certified" for verdict in report.verdicts.values())
     alignment = certificate.token(assumptions.UPDATE_INPUT_ALIGNMENT.name)
     for op in ("W_in", "W_h1"):
         lines = [line for line in emitted.text.split("\n") if line != f"stated {alignment} {op}"]

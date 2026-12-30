@@ -695,7 +695,7 @@ def test_sum_separation_does_not_authorize_the_nonnegative_inner_product_theorem
     from tensor_engine.model_zoo import models
     # The same ADD_BOUND lower replay as a signed merge, isolated using a bias update.
     _, (e,) = certificate.emit(lambda: derive_for(models.mlp(zero_bias=False), ADAM))
-    clean, = certificate.check([e], certificate.DECIDED)
+    clean, = certificate.check([e], certificate.DECIDED | certificate.TRUSTED)
     assert any("add_bound" in claims for claims, _ in clean.reads.values())
     assert not any("add_bound" in why for why in clean.rejected.values())
     positive = "stated " + NONCANCELLING_CHANGE_TERMS.name.replace(" ", "%20")
@@ -703,7 +703,8 @@ def test_sum_separation_does_not_authorize_the_nonnegative_inner_product_theorem
     lines = [signed if line == positive else line for line in e.text.split("\n")]
     assert signed in lines and positive not in lines
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    limited, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
+    limited, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)],
+                                 certificate.DECIDED | certificate.TRUSTED)
     unstated = f"the lower condition {NONCANCELLING_CHANGE_TERMS.name} is not stated"
     assert any(unstated in why for why in limited.rejected.values())
     assert not any(unstated in why for why in clean.rejected.values())

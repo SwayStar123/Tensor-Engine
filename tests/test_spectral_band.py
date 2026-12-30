@@ -180,7 +180,7 @@ def test_a_training_sweep_needs_the_trained_premise_on_the_unbanded_edge(change)
         lines.remove(stated)
         assert any(l.startswith("assume ") and " gs=training " in l for l in lines)
         conflict = [l + " gs=init" if " out=square " in l else l for l in lines]
-        with pytest.raises(core.CoreError, match="gs belongs to the solve"):
+        with pytest.raises(core.CoreError, match="gs: a field the core does not read"):
             _check_edit(e, conflict)
     if change == "decided":
         lines.append(certificate.decided_line(trained, "plant", ("square",)))
@@ -284,7 +284,7 @@ def test_the_token_band_does_not_certify_the_training_read():
         assert name in result and "middle to first" in result, result
         conflict = [l + " gs=init" if " out=middle " in l or (changed is missing and " out=project " in l)
                     else l for l in changed]
-        with pytest.raises(core.CoreError, match="gs belongs to the solve"):
+        with pytest.raises(core.CoreError, match="gs: a field the core does not read"):
             _check_edit(e, conflict)
 
 
