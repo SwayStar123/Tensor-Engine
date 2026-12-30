@@ -40,6 +40,7 @@ import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadPremises
+import TensorEngine.Proofs.Core.Reads
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
@@ -485,6 +486,8 @@ end TensorEngine.Core.Time
 namespace TensorEngine.Core.Cert
 
 #print axioms alternative_eq_some_iff
+#print axioms logitsOf_sound
+#print axioms readsOf_unlisted
 #print axioms mem_reread_iff
 #print axioms momentAlternatives_eq
 #print axioms add_forward_alternative

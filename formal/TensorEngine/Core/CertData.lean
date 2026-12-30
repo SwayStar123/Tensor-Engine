@@ -327,7 +327,7 @@ def rowInput (p : Scalar.Program) : Option Nat := do Scalar.directInput p (← S
 def logitsOf (ops : List GOp) (t : String) : Option String :=
   match ops.find? (·.out == t) with
   | none => some t
-  | some h => do h.ins[← rowInput (← h.program).1]?
+  | some g => do g.ins[← rowInput (← g.program).1]?
 
 /-- What op `g` reads past its inputs (`rules.operands`; its kind's `Gen.readsTable` row): a ranked input's ranking
     tensor, then its first input's logits (`logitsOf`); none where one is not derived (a ranking tensor never is). -/
