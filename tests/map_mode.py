@@ -59,7 +59,9 @@ FORKED = "*"
 class _Record:
     lines: dict[str, int] = field(default_factory=dict)    # bit n = line n; compact unions across many caches
     reads: dict[str, str] = field(default_factory=dict)    # path -> digest at read; "" if inconsistent
-    relative: set[str] = field(default_factory=set)   # working directories of relative observations
+    directories: set[str] = field(default_factory=set)   # even a pre-normalized path can depend on cwd
+    edits: set[str] = field(default_factory=set)    # possible writes in this bucket, including temporary changes
+    property_hit: bool = False
     moved: bool = False       # a counter delta cannot locate a hit relative to a chdir in this bucket
     complete: bool = True     # incomplete: project to '*' (dependencies unknown)
     stable: bool = True       # unstable: paths known, but never export as a reusable entry
@@ -74,7 +76,7 @@ class _Record:
         return {"files": self.reads, "versions": {}}     # one run: interpreter and packages fixed
 
     def merge(self, other):
-        self.relative.update(other.relative)
+        self.directories.update(other.directories)
         self.complete &= other.complete
         self.stable &= other.stable
         for name, lines in other.lines.items():
@@ -186,6 +188,7 @@ def _note(paths, *, journal=False, merged=False) -> None:
         except OSError:
             digest = ""
         for record in records:
+            record.directories.add(os.getcwd())
             record.read(name, digest)
             if not digest and not journal:
                 record.complete = False
@@ -205,6 +208,23 @@ class _Tee(set):
             super().update(part)
 
 
+def _recording():
+    if _stack:
+        return [bucket.record for bucket in _stack]
+    return [_prefix, _loading[1]] if _loading else [_prefix]
+
+
+def _editing(path):
+    """Counters cannot order a hit against a temporary rewrite followed by restoration."""
+    if not isinstance(path, (str, bytes, os.PathLike)):
+        return
+    path = os.fsdecode(path)
+    for source in {os.path.abspath(path), os.path.realpath(path)}:
+        if name := _relative(source):
+            for record in _recording():
+                record.edits.update((name, os.path.dirname(name) or "."))
+
+
 def _children(event, args) -> None:
     if event == "exec":
         code = args[0]
@@ -216,11 +236,19 @@ def _children(event, args) -> None:
                 _prefix.complete = False    # a raw thread need not have the namespace tracer
         return
     if event in ("tests.read_stamp.relative", "os.chdir"):
-        for record in ([_stack[-1].record] if _stack else [_prefix] + ([_loading[1]] if _loading else [])):
+        for record in _recording():
             if event == "os.chdir":
                 record.moved = True
             else:
-                record.relative.add(args[0])
+                record.directories.add(args[0])
+        return
+    if event == "open" and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
+        _editing(args[0])
+        return
+    if event in ("os.remove", "os.mkdir", "os.rmdir", "os.truncate", "os.chmod", "os.rename", "os.link", "os.symlink"):
+        _editing(args[0])
+        if event in ("os.rename", "os.link", "os.symlink"):
+            _editing(args[1])
         return
     if event == "tests.read_stamp.uncertain":
         record = _stack[-1].record if _stack else _prefix
@@ -468,7 +496,7 @@ def _share(record, before, outer=None):
     even if no derive entry will be published."""
     filled = []
     inherited = _Record()
-    local = False
+    local = record.property_hit
     for ref, (hits, misses, history) in _tally().items():
         if (cache := ref()) is None:
             continue
@@ -487,7 +515,7 @@ def _share(record, before, outer=None):
             local = True
     if local:
         inherited.merge(record)
-    if (inherited.relative and record.moved) or not _current(inherited):
+    if not _transferable(inherited, record):
         record.complete = False
     record.merge(inherited)
     for history in filled:
@@ -710,7 +738,10 @@ def _watch_properties(config):
             _uncertain_property()
             return original(prop, obj, owner)
         if local is None:
+            record.complete &= _transferable(producer, record)
+            record.merge(producer)
             return original(prop, obj, owner)
+        record.property_hit = True    # validate together with the other nested hits at pause
         if producer is not record and id(producer) not in local:
             record.merge(producer)
             local[id(producer)] = producer     # never retain the property owner or value
@@ -807,9 +838,14 @@ def _holds(record):
     return record.complete and record.stable and _current(record)
 
 
+def _transferable(producer, consumer):
+    return (not (producer.directories and consumer.moved) and consumer.edits.isdisjoint(producer.reads)
+            and _current(producer))
+
+
 def _current(record):
     try:
-        return (not record.relative or record.relative == {os.getcwd()}) and read_stamp.holds(
+        return (not record.directories or record.directories == {os.getcwd()}) and read_stamp.holds(
             read_stamp.REPO, record.stamp())
     except OSError:
         return False

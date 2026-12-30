@@ -85,12 +85,12 @@ def _record(event: str, args: tuple) -> None:
     path = os.fsdecode(path)
     if event == "open" and path.endswith(".pyc"):
         # A first source import probes a missing bytecode path then creates it. Stamp the
-        # source (record includes imported modules), not this incidental interpreter probe.
+        # source even if the loader runs bytecode without registering a module.
         caller = sys._getframe(1)
         if (caller.f_code.co_name == "get_data" and caller.f_code.co_filename == "<frozen importlib._bootstrap_external>"
                 and caller.f_back and caller.f_back.f_code.co_name == "get_code"
                 and isinstance(caller.f_locals.get("self"), importlib.machinery.SourceFileLoader)):
-            return
+            path = caller.f_locals["self"].path
     if event == "open" and args[1] is None and not os.path.isabs(path) and os.open in os.supports_dir_fd:
         # The os.open audit event omits dir_fd. Even a plausible path relative to cwd is not evidence.
         _complete = False
