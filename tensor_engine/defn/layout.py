@@ -19,8 +19,11 @@ def result_placement(op, defn, *, bind_keys=False):
         from .program import require
         for port in term.walk(defn.out):
             if isinstance(port, term.Input) and port.index in bound:
-                require(len(port.labels) == len(term.placement(op.inputs[port.index])), port,
-                        "one physical slot per bound pair axis")
+                source = op.inputs[port.index]
+                placed = term.bind_axes(term.placement(source), source.dims, term.features(source.dims))
+                require(len(port.labels) == len(placed) and all(
+                    lab.sort == slot.sort or slot.sort == term.KEY and lab.sort == term.POSITION
+                    for lab, slot in zip(port.labels, placed)), port, "consistent physical roles for bound pair axes")
                 carried.update(port.labels[k] for k in bound[port.index])
     axes = []
     for i, lab in enumerate(defn.out.labels):

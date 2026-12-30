@@ -70,6 +70,10 @@ def test_singleton_key_cannot_borrow_the_full_pair_layout():
                 g.add(*operands, f"unproved{j}_{i}")
         with pytest.raises(DerivationError, match="verified sequence position"):
             g.define(total, [mapped, xs[1]], "incomplete")
+        # A local declaration of batch at slot zero cannot override a permuted key.
+        moved = g.reshape(sliced, sliced.dims, f"moved{j}", order=(2, 1, 0, 3))
+        with pytest.raises(DerivationError, match="consistent physical roles"):
+            g.norm(moved, f"wrong_batch{j}", gain=False, over=heads)
         with pytest.raises(ValueError, match="no verified physical layout"):
             g.feature_reduce(sliced, h, (), "reduce", "sum", (3,), False)
     all_keys = g.slice(s, s.dims, "all_keys", position_index=(2, slice(None)))
