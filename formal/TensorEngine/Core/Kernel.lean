@@ -1,5 +1,7 @@
-/- Unary maps shared by the valued term and the NETSOR tape. The registry is closed:
-   every entry needs the regularity and live-slope proof in Proofs/Core/Kernel. -/
+/- The activation registry's entries the valued term (`TermEval`) and NETSOR programs evaluate, keyed by registry name:
+   each map (`apply`, `Ops`' executed op) and its slope (`slope`, its executed VJP at dy = 1). An entry belongs here only
+   with the class's proof in `Proofs/Core/Kernel.lean` (continuous, |f x| ≤ 1 + |x|, differentiable with derivative
+   `slope` off a kink at 0, |slope| ≤ 2, slope 1 ≠ 0), which every limit and pass proof reads instead of the entry. -/
 import TensorEngine.Ops.Elementwise
 import TensorEngine.Ops.Gelu
 import TensorEngine.Ops.GeluTanh
@@ -39,7 +41,7 @@ def Kernel.ofName : String → Option Kernel
   | "abs" => some .abs
   | _ => none
 
-/-- The pullback needs the no-atom check at zero. -/
+/-- The slope jumps at 0: a VJP there needs the no-atom check. -/
 def Kernel.kink : Kernel → Bool
   | .relu | .abs => true
   | _ => false

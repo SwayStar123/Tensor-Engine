@@ -412,6 +412,14 @@ namespace TensorEngine.Core.Product
 end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
+#print axioms Kernel.hasDerivAt
+#print axioms Kernel.fn_continuous
+#print axioms Kernel.fn_abs
+#print axioms Kernel.slope_abs
+#print axioms Kernel.slope_continuousAt
+#print axioms Kernel.exists_ne
+#print axioms Kernel.gate_open
+#print axioms Kernel.vjp_measurable
 #print axioms compile_sound
 #print axioms compile_width
 #print axioms CompileSound.conditioned

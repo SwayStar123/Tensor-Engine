@@ -1,4 +1,6 @@
-/- Scalar catalogue facts used by both the term derivative and the NETSOR master theorem. -/
+/- The kernel class, proved per registry entry once: the term chain rule (`Proofs/Core/TermEval.lean`), the NETSOR
+   regularity class 𝒜 (`NetsorReg`), gates and support (`NetsorGate`, `NetsorSupport`, `NetsorRowGrowth`) read only
+   these facts. -/
 import TensorEngine.Core.Kernel
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.ActLower.Pointwise
