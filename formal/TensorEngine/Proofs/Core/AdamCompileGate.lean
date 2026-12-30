@@ -2,43 +2,13 @@
    executed graph with the two rule-language readings. No credit decision. -/
 import TensorEngine.Proofs.Core.AdamCompileExec
 import TensorEngine.Proofs.AdamNet.ProductRule
-import TensorEngine.Proofs.Core.TermEval
+import TensorEngine.Proofs.Core.AdamCompileProduct
 
 noncomputable section
 
 namespace TensorEngine.Core.AdamCompile
 
 open Programs Programs.AdamNet TensorEngine.Rules
-
-private lemma point_nodes (v : Term.Valued) (h : point v "mul") :
-    v.term.nodes = #[.input 0 [0,1,2], .input 1 [0,1,2], .co [0,1,2] "mul" [0,1]] ∧
-    v.term.root = 2 := by
-  unfold point at h
-  split at h
-  · next f hn =>
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    exact ⟨Array.toList_inj.mp (h.2 ▸ hn), h.1⟩
-  · contradiction
-
-private def coord (u x k : ℕ) := Term.Coord.put (fun _ => 0) [0,1,2] [u,x,k]
-
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 800000 in
-private lemma point_vjp (v : Term.Valued) (h : point v "mul") (env : Term.Env ℝ)
-    (dy : Term.Tensor ℝ) (u x k : ℕ) (b : Bool) :
-    v.vjpInput env dy b.toNat [u,x,k] =
-      Ops.mulElem (dy (coord u x k)) (env.input (!b).toNat [u,x,k]) := by
-  obtain ⟨ns,hr⟩ := point_nodes v h
-  rcases v with ⟨⟨ls, nodes, root, masks⟩, vals⟩
-  dsimp only at ns hr
-  subst nodes root
-  cases b
-  · change 0 + (0 + dy (coord u x k) * env.input 1 [u,x,k]) = _
-    rw [zero_add, zero_add]
-    rfl
-  · change 0 + (0 + dy (coord u x k) * env.input 0 [u,x,k]) = _
-    rw [zero_add, zero_add]
-    rfl
 
 namespace Plan.Gate
 
@@ -56,7 +26,8 @@ def panel (src : p.Pos → p.Col → p.Tag) (x k : ℕ) : ℝ :=
   else 0
 
 def env : Term.Env ℝ where
-  ext := fun l => if l == 0 then p.run.ids.size / p.run.seq else if l == 1 then p.run.seq else n * p.width i
+  ext := fun l => if l == g.body.batch then p.run.ids.size / p.run.seq else
+    if l == g.body.pos then p.run.seq else n * p.width i
   input := fun b xs => panel (i := i) lib S
     (fun x a => (p.up (i := i) (if b == 0 then g.left else g.right), x, a, .value))
     (xs.getD 1 0 + p.run.seq * xs.getD 0 0) (xs.getD 2 0)
@@ -64,7 +35,8 @@ def env : Term.Env ℝ where
   draw := fun _ _ => 0
 
 def dy (k : Term.Coord) : ℝ :=
-  panel (i := i) lib S (fun x a => (i,x,a,.cot)) (k 1 + p.run.seq * k 0) (k 2)
+  panel (i := i) lib S (fun x a => (i,x,a,.cot))
+    (k g.body.pos + p.run.seq * k g.body.batch) (k g.body.feature)
 
 variable (x : p.Pos) (a : p.Col) (ha : a.val < p.width i) (b : Bool) (j : Fin n)
 include ha
@@ -92,15 +64,16 @@ theorem edge_eq :
 /-- The op's actual `Valued.vjpInput`, not a product inferred from its name.
     Batch-major token x, physical channel (j,a), on the two executed inputs. -/
 theorem vjp :
-    g.vt.vjpInput (g.env lib S) (dy (i := i) lib S) b.toNat
+    g.vt.vjpInput (g.env lib S) (g.dy lib S) b.toNat
       [x.val / p.run.seq,x.val % p.run.seq,p.width i * j.val + a.val] = (pass lib S (i,x,a,.edge b)).1 j := by
-  rw [point_vjp _ g.body, edge_eq g lib S x a ha b j]
+  rw [g.body.vjp, edge_eq g lib S x a ha b j]
   have hh (src : p.Pos → p.Col → p.Tag) :
       panel (i := i) lib S src (x.val % p.run.seq + p.run.seq * (x.val / p.run.seq))
         (p.width i * j.val + a.val) = (pass lib S (src x a)).1 j := by
     rw [Nat.mod_add_div]
     exact panel_at lib S x a ha j src
-  cases b <;> simp only [dy, env, pair, Bool.not_false, Bool.not_true, Bool.toNat,
+  have hc := g.body.coordinates (x.val / p.run.seq) (x.val % p.run.seq) (p.width i * j.val + a.val)
+  cases b <;> simp only [dy, hc.1, hc.2.1, hc.2.2, env, pair, Bool.not_false, Bool.not_true, Bool.toNat,
     Bool.false_eq_true, ↓reduceIte] <;> exact congrArg₂ Ops.mulElem (hh _) (hh _)
 
 /-- Both actual generated readings and their entrywise order statements,

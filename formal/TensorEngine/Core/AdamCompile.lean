@@ -4,6 +4,7 @@
    not n, even if its power equals that of another feature. As with Netsor, fidelity
    of vt/vd, the init laws and the width family to the model is a separate obligation.
    Unknown trajectory data is *not* recoverable from a step exponent. -/
+import TensorEngine.Core.Divisor
 import TensorEngine.Core.NetsorTermCompile
 
 namespace TensorEngine.Core.AdamCompile
@@ -39,149 +40,300 @@ structure Block where
   xs : List Shape
   y : Shape
 
-private def shape (c : Cert) (g : GOp) (t : Term.Valued) (ds : Term.Dims) : Except String Shape := do
-  let dims ← ds.mapM fun (_, j) => do
+/-- A direct binary product, with arbitrary SSA addresses, operand order and
+    label numbering. Keep this local witness for the valued VJP, not the
+    primitive's name. Other computations may precede the root. -/
+structure Product (t : Term.Valued) where
+  batch : Nat
+  pos : Nat
+  feature : Nat
+  a : Nat
+  b : Nat
+  swap : Bool
+  valid : t.evaluable
+  root : t.nd t.term.root = .co [batch,pos,feature] "mul" [a,b]
+  lhs : t.nd a = .input swap.toNat [batch,pos,feature]
+  rhs : t.nd b = .input (!swap).toNat [batch,pos,feature]
+
+private def inputAt (t : Term.Valued) (j k : Nat) (ls : List Nat) :
+    Option (PLift (t.nd j = .input k ls)) :=
+  match t.nd j with
+  | .input i us => if e : (i, us) = (k, ls) then
+      some ⟨by obtain ⟨rfl,rfl⟩ := Prod.mk.inj e; rfl⟩ else none
+  | _ => none
+
+def product? (t : Term.Valued) : Option (Product t) := do
+  if hv : t.evaluable then
+    match h : t.nd t.term.root with
+    | .co [u,x,f] "mul" [a,b] =>
+      let order := fun (s : Bool) => do
+        let l ← inputAt t a s.toNat [u,x,f]
+        let r ← inputAt t b (!s).toNat [u,x,f]
+        return Product.mk u x f a b s hv h l.down r.down
+      order false <|> order true
+    | _ => none
+  else none
+
+private def axes (c : Cert) (g : GOp) (t : Term.Valued) : Nat → Option Netsor.Ax :=
+  let sizes := (Netsor.labelSizes g).toArray
+  fun j =>
     let l := Term.labelOf t.term j
-    let some e := (Netsor.labelSizes g).getD j none | throw "no feature power"
-    if l.sort != .feature || l.base == 0 then throw "no positive feature size"
-    if e == [(c.axis, 1)] then
-      let .dim _ := l.extent | throw "no growing dimension"
-      return (true, l.base)
-    if e != [] then throw "not a fixed or linearly growing feature"
-    return (false, l.base)
-  match dims with
-  | [(false, v)] => return .fixed v
-  | [(true, d)] => return .stream d
-  | [(true, h), (false, d)] => return .heads h d
-  | _ => throw "feature layout"
+    match l.sort with
+    | .batch | .position | .key => some .unit
+    | .feature => do
+      guard (0 < l.base)
+      match sizes.getD j none, l.extent with
+      | some [], _ => return .fixed
+      | some [(a,1)], .dim _ => guard (a == c.axis); return .width
+      | _, _ => none
+    | _ => none
 
-private def dense (t : Term.Valued) : Bool :=
-  match t.term.nodes.toList, t.vals.toList with
-  | [.input 0 [0,1,2], .leaf [3,2], .ein [0,1,3] [0,1], .leaf [], .co [0,1,3] "mul" [2,3]],
-      [.none, .param, .none, .factor, .none] => t.term.root == 4
-  | _, _ => false
+private def shape (t : Term.Valued) (ax : Nat → Option Netsor.Ax) (ls : List Nat)
+    (ds : Term.Dims) : Except String Shape := do
+  let sort := fun j => (Term.labelOf t.term j).sort
+  let features := ls.filter (fun j => sort j == .feature)
+  unless features == ds.map Prod.snd do throw "feature labels do not match dimension map"
+  let base := fun j => (Term.labelOf t.term j).base
+  let keys := ls.any (fun j => sort j == .key)
+  match features, features.map ax with
+  | [j], [some .fixed] => return .fixed (base j)
+  | [j], [some .width] => return if keys then .scores (base j) else .stream (base j)
+  | [i,j], [some .width,some .fixed] => return .heads (base i) (base j)
+  | _, _ => throw "feature layout or power"
 
-def point (t : Term.Valued) (fn : String) : Bool :=
-  match t.term.nodes.toList with
-  | [.input 0 [0,1,2], .input 1 [0,1,2], .co [0,1,2] f [0,1]] => t.term.root == 2 && f == fn
+private def panel (t : Term.Valued) : List Nat → Bool
+  | [u,x,f] => (Term.labelOf t.term u).sort == .batch &&
+      (Term.labelOf t.term x).sort == .position && (Term.labelOf t.term f).sort == .feature
   | _ => false
 
-private def streamRms (t : Term.Valued) : Bool :=
-  match t.term.nodes.toList, t.vals.toList with
-  | [.input 0 [0,1,2], .co [0,1,2] "sq" [0], .red [0,1] [2] 1 _, .leaf [],
-     .co [0,1] "add" [2,3], .co [0,1] "rsqrt" [4], .co [0,1,2] "mul" [0,5],
-     .leaf [2], .co [0,1,2] "mul" [6,7]],
-    [.none,.none,.how .mean,.buffer,.none,.none,.none,.param,.none] => t.term.root == 8
+/- Typed intermediate results of the constructor pass. No node number is
+   implicit in a result. In particular a moment retains its reduced axis,
+   and inverse RMS and the gain must broadcast back along that same axis. -/
+private inductive Form where
+  | input (slot : Nat)
+  | parameter | factor | buffer
+  | contraction
+  | projection
+  | square
+  | mean (w : Nat)
+  | shifted (w : Nat)
+  | inverse (w : Nat)
+  | normalized (w : Nat)
+  | result (op : Op)
+  | other
+deriving Inhabited
+
+private def inferNode (t : Term.Valued) (ax : Nat → Option Netsor.Ax)
+    (cs : Array Form) (j : Nat) : Form := Id.run do
+  let form := fun k => cs.getD k .other
+  let ls := t.labelsOf j
+  let same := fun k => t.labelsOf k == ls
+  let binary : Nat → Nat → Term.Fn → Form := fun a b f =>
+    match f, form a, form b with
+    | .add, .input i, .input k | .mul, .input i, .input k =>
+      if i != k && same a && same b && panel t ls then .result (if f == .add then .add else .mul)
+      else .other
+    | .mul, .contraction, .factor => if same a then .projection else .other
+    | .add, .mean w, .buffer => if same a then .shifted w else .other
+    | .mul, .input 0, .inverse w =>
+      if same a && panel t ls && ls.getLast? == some w && t.labelsOf b == ls.dropLast then
+        .normalized w else .other
+    | .mul, .normalized w, .parameter =>
+      if same a && t.labelsOf b == [w] then .result .rms else .other
+    | _, _, _ => .other
+  match t.nd j with
+  | .input k _ => return .input k
+  | .leaf dims =>
+    match t.val j with
+    | .param => return .parameter
+    | .factor => return if dims.isEmpty then .factor else .other
+    | .buffer => return if dims.isEmpty then .buffer else .other
+    | _ => return .other
+  | .ein _ [a,b] =>
+    let some (u,w) := (match form a, form b with
+      | .input 0, .parameter => some (a,b)
+      | .parameter, .input 0 => some (b,a)
+      | _, _ => none) | return .other
+    let [o,i] := t.labelsOf w | return .other
+    let [batch,pos,src] := t.labelsOf u | return .other
+    if panel t ls && src == i && ls == [batch,pos,o] && t.summed ls [a,b] == [i] &&
+        (Netsor.oneOf ax .width ls == some o || Netsor.oneOf ax .fixed ls == some o) then
+      return .contraction
+    return .other
+  | .red _ [w] a false =>
+    if let .square := form a then
+      if t.val j == .how .mean && t.labelsOf a == ls ++ [w] && ax w == some .width then
+        return .mean w
+    return .other
+  | .co _ name args =>
+    let some f := Term.Fn.ofName name | return .other
+    match args with
+    | [a] =>
+      unless same a do return .other
+      match f, form a with
+      | .sq, .input 0 => return .square
+      | .rsqrt, .shifted w => return .inverse w
+      | .silu, .input 0 => return .result .silu
+      | _, _ => return .other
+    | [a,b] =>
+      match binary a b f with
+      | .other => return binary b a f
+      | z => return z
+    | _ => return .other
+  | _ => return .other
+
+/-- Only head-shaped interfaces may be left to the linker. The carried vt
+    (not the port tag) must be interpreted by the local kernel library.
+    A positional or key label is never classified by the primitive name. -/
+private def bundle : List Shape → Shape → Bool
+  | [.stream n], .heads h d | [.heads h d], .stream n => n == h*d
+  | [.heads h d], .heads a e => d == e && a % h == 0
+  | [.heads h d, .heads a e], .scores k
+  | [.scores k, .heads a e], .heads h d => d == e && h == a && k == h
+  | [.scores h], .scores k => h == k
   | _, _ => false
 
-private def classify (g : GOp) (k : String) (t : Term.Valued) (xs : List Shape) (y : Shape) :
-    Option Op := do
-  match k, xs, y with
-  | "linear", [.fixed _], .stream _ =>
-    guard (dense t && g.encs == ["one_hot"])
-    return .lookup
-  | "linear", [.stream _], .stream _ => guard (dense t); return .linear
-  | "linear", [.stream _], .fixed v =>
-    guard (dense t && v ≥ 2 && str g.fields "lossLaw" == "cross_entropy" &&
-      (str g.fields "lossDim").toNat? == some v)
-    return .readout
-  | "norm", [.stream n], .stream m =>
-    guard (n == m && streamRms t && str g.fields "norm_kind" == "rms")
-    return .rms
-  | "act", [.stream n], .stream m =>
-    let [.input 0 [0,1,2], .co [0,1,2] "silu" [0]] := t.term.nodes.toList | none
-    guard (n == m && str g.fields "fn" == "silu" && t.term.root == 1)
-    return .silu
-  | "add", [.stream a, .stream b], .stream d
-  | "mul", [.stream a, .stream b], .stream d =>
-    guard (a == d && b == d && point t k)
-    return if k == "add" then .add else .mul
-  | "reshape", [.stream n], .heads h d
-  | "reshape", [.heads h d], .stream n => guard (n == h*d); return .head k
-  | "expand", [.heads h d], .heads h' d' => guard (d == d' && h' % h == 0); return .head k
-  | "norm", [.heads h d], .heads h' d'
-  | "rope", [.heads h d], .heads h' d' => guard (d == d' && h == h'); return .head k
-  | "contract", [.heads h d, .heads h' d'], .scores a
-  | "attend", [.scores a, .heads h d], .heads h' d' =>
-    guard (d == d' && h == h' && a == h)
-    return .head k
-  | "softmax", [.scores h], .scores h' => guard (h == h'); return .head k
-  | _, _, _ => none
+private def classify (t : Term.Valued) (ax : Nat → Option Netsor.Ax)
+    (xs : List Shape) (y : Shape) : Except String Op := do
+  if t.vals.size != t.term.nodes.size then throw "incomplete valuation"
+  if bundle xs y then
+    -- Masked scores and power/position maps need local semantics outside
+    -- Valued.eval. Never let a malformed reduction through this boundary.
+    for j in [:t.term.nodes.size] do
+      match t.nd j with
+      | .red .. => unless t.nodeOk j do throw "malformed local reduction"
+      | _ => pure ()
+    return .head (if t.evaluable then "bundle" else "opaque bundle")
+  unless t.evaluable do throw "non-evaluable term"
+  let mut cs := #[]
+  for j in [:t.term.nodes.size] do cs := cs.push (inferNode t ax cs j)
+  unless panel t (t.labelsOf t.term.root) do throw "not a batch-position panel"
+  match cs[t.term.root]?, xs, y with
+  | some .projection, [.fixed _], .stream _ => return .lookup
+  | some .projection, [.stream _], .stream _ => return .linear
+  | some .projection, [.stream _], .fixed _ => return .readout
+  | some (.result .rms), [.stream _], .stream _ => return .rms
+  | some (.result .silu), [.stream _], .stream _ => return .silu
+  | some (.result o), [.stream _,.stream _], .stream _ =>
+    match o with
+    | .mul => return .mul
+    | .add => return .add
+    | _ => throw "bad pointwise operands"
+  | _, _, _ => throw "unsupported term or shape"
 
-/-- Gauge check on the *stored* parameters (not statistics measured on a run).
-    a+m=-r, lr=a-h, eps=-1-h-a, wd=-lr, h=1/2 for matrix tiles and 0 otherwise. -/
-def checkGroup (c : Cert) (g : GOp) (op : Op) : Except String Unit := do
-  let m ← Netsor.factor c g
+structure Tables where
+  output : String → Option Nat
+  parameter : String → Option Nat
+  xf : String → Option Structure.Desc
+  sx : String → Option Rules.Step.Reading
+  point : String × String → Option Rat
+  coef : String × String → Option (Option Rat)
+
+/-- First-occurrence tables. Comparing the stored index to the current
+    index catches duplicates without Nodup scans. Pair equality, not the
+    hash alone, decides each hit. -/
+def tables (c : Cert) : Tables :=
+  let ops := c.ops.zipIdx
+  { output := nameIndex (ops.map fun (g,i) => (g.out,i))
+    parameter := nameIndex (ops.filterMap fun (g,i) => g.param.map (·,i))
+    xf := nameIndex c.xfs.reverse
+    sx := nameIndex c.sxs
+    point := nameIndex (c.vars.toList.zip c.lp.point)
+    coef := nameIndex (c.coefs.map fun (k,q,e) => ((k,q),e)) }
+
+/-- Cross-check the symbolic step laws at a formal indeterminate. These
+    degrees do not identify an optimizer. bindSite separately requires the
+    actual update form, bias corrections and damping convention. -/
+private def scaleReading (r : Rules.Step.Reading) : Bool :=
+  let z : Exp := [("g",1)]
+  !r.relative && !r.peak && !r.epsSized &&
+    (Rules.Step.entry r z).toOption == some Exp.one &&
+    (Rules.Step.eps r z).toOption == some (some z)
+
+/-- Gauge check on the stored parameters. a+m=-r, lr=a-h, eps=-1-h-a,
+    wd=-lr, h=1/2 for matrix tiles and 0 otherwise. -/
+def checkGroup (axis : String) (d : Tables) (g : GOp) (op : Op) : Except String Unit := do
+  let m ← match g.factor with
+    | none => pure 0
+    | some (some e) =>
+      if e.all (·.1 == axis) then pure (e.get axis) else throw "off-axis factor"
+    | some none => (d.point ("alpha",g.out)).elim (throw "missing factor power") pure
   if !([Op.lookup,.linear,.readout,.rms].contains op) then
     if g.param.isSome || m != 0 then throw "unexpected parameter or multiplier"
     return
   let some q := g.param | throw "missing parameter"
+  unless (str g.fields "groups").toNat? == some 0 do throw "expected ungrouped storage"
   if !g.trainable || g.mapped || str g.fields "execTranspose" != "0" ||
-      ["detached", "depthTied", "ball", "groups"].any (Rules.Protocol.bool g.fields) ||
+      ["detached", "depthTied", "ball"].any (Rules.Protocol.bool g.fields) ||
       str g.fields "law" != (if op == .rms then "const" else "gaussian") then throw "parameter law or view"
-  let key := str g.fields "pname"
-  if c.xfOf key != some .elementwise ||
-      c.sxs.lookup q != some ⟨Claims.ADAM_STEP_BOUND.name, some (Claims.ADAM_DAMPING.name, 1),
-        false, false, false⟩ then throw "not a direct Adam reading"
-  let some j := varOf c "sigma" q | throw "missing init power"
-  let some u := varOf c "mu" q | throw "missing update power"
-  let a := c.lp.at j
+  if d.xf (str g.fields "pname") != some .elementwise ||
+      !(d.sx q).any scaleReading then throw "incompatible step scaling"
+  let some a := d.point ("sigma",q) | throw "missing init power"
+  let some u := d.point ("mu",q) | throw "missing update power"
   let h : Rat := if op == .linear then 1/2 else 0
   let r : Rat := if op == .readout then 1 else h
-  let coef := fun k e => c.coefs.contains (k, q, some e)
-  if a+m != -r || c.lp.at u != a-h || !coef "lr" (a-h) || !coef "eps" (-1-h-a) ||
+  let coef := fun k e => d.coef (k,q) == some (some e)
+  if a+m != -r || u != a-h || !coef "lr" (a-h) || !coef "eps" (-1-h-a) ||
       !coef "wd" (h-a) then throw "incompatible init, step, eps or decay powers"
 
-/-- Structural pass, also usable on its own for diagnostics. A head is a port,
-    NOT evidence of a particular local kernel or its regularity. -/
-def block (c : Cert) (g : GOp) : Except String Block := do
-  let k := str g.fields "kind"
+/-- Use the full version of the Netsor reader: parseDims also retains the
+    declared dimension maps, needed to distinguish different growing fans. -/
+def blockAt (c : Cert) (d : Tables) (g : GOp) : Except String Block := do
   let "term" :: ts := Protocol.tokens (← Rules.Protocol.pctDecode (str g.fields "vt")) | throw "missing vt"
   let ((t, ins, out), []) ← Term.Valued.parseDims.run ts | throw "extra tokens in vt"
-  let sh := shape c g t
-  let mut xs ← ins.mapM sh
-  let mut y ← sh out
-  -- Score tensors have a key axis in addition to the feature dimensions.
-  if k == "contract" || k == "softmax" then
-    let .stream h := y | throw "score dimensions"
-    y := .scores h
-  if k == "softmax" || k == "attend" then
-    let .stream h :: tail := xs | throw "key dimensions"
-    xs := .scores h :: tail
-  let some op := classify g k t xs y | throw "unsupported term or shape"
-  if !(op matches .head _) then
-    if (Term.labelOf t.term 0).sort != .batch || (Term.labelOf t.term 1).sort != .position then
-      throw "not a batch-position panel"
-  if g.loss != (op == .readout) || g.ins.length != xs.length + (if k == "attend" then 1 else 0)
-     || !g.cut.isEmpty || g.ignored || g.stream.isSome then throw "objective, arity, cut or stream"
-  checkGroup c g op
+  let ax := axes c g t
+  let sources := t.term.nodes.toList.filterMap fun n => match n with
+    | .input i ls => some (i,ls)
+    | _ => none
+  if ins.length > 2 || sources.length != ins.length then throw "unsupported input arity"
+  let xs ← ins.zipIdx.mapM fun (ds,i) => do
+    let some ls := sources.lookup i | throw "bad input slot"
+    shape t ax ls ds
+  let y ← shape t ax (t.labelsOf t.term.root) out
+  let op ← classify t ax xs y
+  if op == .lookup && g.encs != ["one_hot"] then throw "not a one-hot selection"
+  if g.loss != (op == .readout) || !g.cut.isEmpty || g.ignored || g.stream.isSome then
+    throw "objective, cut or stream"
+  if g.loss then
+    let .fixed v := y | throw "not a fixed output"
+    unless v ≥ 2 && str g.fields "lossLaw" == "cross_entropy" &&
+        (str g.fields "lossDim").toNat? == some v && g.seed == some Exp.one do
+      throw "expected fixed token-mean CE seed"
+  -- Some ports carry auxiliary reads after the true term operands.
+  unless g.ins.length == xs.length ||
+      ((op matches .head _) && g.encs.length == xs.length && g.ins.length > xs.length) do
+    throw "input arity"
+  checkGroup c.axis d g op
   return ⟨g, op, xs, y⟩
 
+/-- Standalone diagnostic. The compiler shares one index across all sites. -/
+def block (c : Cert) (g : GOp) := blockAt c (tables c) g
+
 def atOp (i : Nat) (g : GOp) (why : String) : String :=
-  s!"op {i} ({str g.fields "kind"} {g.out}): {why}"
+  s!"op {i} ({g.out}): {why}"
 
 structure Site extends Block where
   parents : List Nat
 
-/-- Check each dependency at the producer, including both slots of a diamond.
-    The extra read on attend is metadata, not a third operand of vt. -/
 def graph (c : Cert) : Except String (Array Site) := do
-  if !c.streams.isEmpty || Netsor.sharedParam c then throw "stream feedback or shared parameter"
+  if !c.streams.isEmpty then throw "stream feedback"
   if c.lp.point.length != c.vars.size then throw "incomplete point"
+  let d := tables c
   let mut sites : Array Site := #[]
   let mut tokens : Option String := none
   for g in c.ops do
     let err := atOp sites.size g
-    let b ← (block c g).mapError err
-    if sites.any (·.g.out == g.out) then throw (err "two producers")
+    if d.output g.out != some sites.size then throw (err "two producers")
+    if g.param.any (fun q => d.parameter q != some sites.size) then throw (err "shared parameter")
+    let b ← (blockAt c d g).mapError err
     let mut ps := []
     if b.op == .lookup then
       let [t] := g.ins | throw (err "expected a single lookup input")
-      if produced c t || tokens.any (· != t) then throw (err "expected one external token stream")
+      if (d.output t).isSome || tokens.any (· != t) then throw (err "expected one external token stream")
       tokens := some t
     else
       for (name, x) in g.ins.zip b.xs do
-        let some j := sites.findIdx? (·.g.out == name) | throw (err s!"unknown input {name}")
+        let some j := d.output name | throw (err s!"unknown input {name}")
         unless sites[j]?.any (fun site => site.y == x && site.op != .readout) do throw (err s!"shape of {name}")
         ps := ps ++ [j]
     sites := sites.push ⟨b, ps⟩
@@ -203,7 +355,12 @@ deriving Repr
 
 def trajectory (c : Cert) : Except String Run := do
   if str c.assume "gs" != "training" then throw "not the training gradient scale"
-  if (c.assume.filter (·.1 == "adRun")).length > 1 then throw "duplicate adRun"
+  if (c.graph.filter (fun l => (Protocol.tokens l).head? == some "assume")).length != 1 then
+    throw "expected one assume line"
+  for field in ["adRun","gs","adSchedule","adBatch","adClip"] do
+    if (c.assume.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
+  for field in ["adSchedule","adBatch","adClip"] do
+    if str c.assume field "-" != "-" then throw s!"unsupported {field}"
   let ["adam", a, b, t, s, x, y] := (str c.assume "adRun").splitOn ":" |
     throw "missing or unsupported bound adRun (Adam betas, horizon, sequence length and fixed input/target batch)"
   let r : Run := ⟨← rat a, ← rat b, ← nat t, ← nat s, (← nats x).toArray, (← nats y).toArray⟩
@@ -224,14 +381,24 @@ structure Layer extends Site where
   floor : Rat
 
 def bindSite (r : Run) (s : Site) : Except String Layer := do
-  for field in ["adGroup","adFloor"] do
+  for field in ["adGroup","adFloor","adStep","adDecay","adBetas","adReduction","groups"] do
     if (s.g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
   if [Op.lookup,.linear,.readout].contains s.op then
     if str s.g.fields "tokenPowers" != "1" ||
         (str s.g.fields "tokenCount").toNat? != some r.ids.size then
       throw "matrix token count must match the fixed batch"
   let mut p : Group := ⟨1,0,1⟩
+  if s.g.loss && str s.g.fields "adReduction" "sum:mean:mean" != "sum:mean:mean" then
+    throw "expected token-mean CE"
   if s.g.param.isSome then
+    -- The trainer's StepForm: m/(sqrt(v)+eps), plain step, both
+    -- bias corrections, no coupled L2. Not an inference from sx or xf.
+    unless (str s.g.fields "adStep").splitOn ":" == ["adam","1","1","1","0"] do
+      throw "expected plain bias-corrected Adam with outside-root epsilon"
+    if (← rat (str s.g.fields "adDecay" "0")) != 0 then throw "weight decay"
+    if let some bs := s.g.fields.lookup "adBetas" then
+      let [b1,b2] ← (bs.splitOn ":").mapM rat | throw "bad adBetas"
+      if b1 != r.b1 || b2 != r.b2 then throw "per-group betas"
     let [a,b,e] := (str s.g.fields "adGroup").splitOn ":" | throw "missing adGroup"
     p := ⟨← rat a, ← rat b, ← rat e⟩
     if p.eps ≤ 0 || p.lr ≤ 0 || p.scale ≤ 0 then throw "nonpositive group constant"
@@ -240,7 +407,10 @@ def bindSite (r : Run) (s : Site) : Except String Layer := do
   if let .fixed v := s.y then
     if r.targets.any (· ≥ v) then throw "CE target outside vocabulary"
   let mut floor : Rat := 1
-  if s.op == .rms || s.op == .head "norm" then
+  if s.op == .rms || ((s.op matches .head _) && (Netsor.termOf s.g).any fun t =>
+      t.term.nodes.any fun node => match node with
+        | .co _ name _ => Term.Fn.ofName name == some .rsqrt
+        | _ => false) then
     floor ← rat (str s.g.fields "adFloor")
     if floor ≤ 0 then throw "nonpositive or missing RMS floor"
   return ⟨s, p, floor⟩
@@ -248,23 +418,52 @@ def bindSite (r : Run) (s : Site) : Except String Layer := do
 /-- Strictly earlier producers only. This second check on the result, not a
     property of the building algorithm, is what the typed instruction reader uses. -/
 def ready (r : Run) (ls : Array Layer) : Bool :=
-  0 ≤ r.b1 && r.b1 < 1 && 0 < r.b2 && r.b2 < 1 &&
+  r.targets.size == r.ids.size && 0 ≤ r.b1 && r.b1 < 1 && 0 < r.b2 && r.b2 < 1 &&
   (List.finRange ls.size).all fun i =>
     let l := ls[i]
     0 < l.group.eps && 0 < l.floor &&
     l.parents.length == (if l.op == .lookup then 0 else l.xs.length) &&
-    l.parents.all (· < i.val)
+    (l.parents.all (· < i.val) && match l.op with
+      | .lookup => true
+      | .mul | .add => l.parents.length == 2
+      | .head _ => l.parents.length == 1 || l.parents.length == 2
+      | _ => l.parents.length == 1)
+
+/-- Transpose the incidence lists once, preserving slot multiplicity and
+    ascending (consumer,slot) order. Adjacent slots can have the same src. -/
+abbrev Adjacency (ls : Array Layer) := Array (Array (Fin ls.size × Bool))
+
+def record (ls : Array Layer) (j : Fin ls.size) (b : Bool) (a : Adjacency ls) :=
+  match ls[j].parents[b.toNat]? with
+  | none => a
+  | some i => if i < j.val then a.modify i (·.push (j,b)) else a
+
+def reverseEdges (ls : Array Layer) : Adjacency ls :=
+  (List.finRange ls.size).foldl (fun a j => record ls j true (record ls j false a))
+    (Array.replicate ls.size #[])
+
+/-- Cache the padded address bound too: building a total at each row must
+    not fold over the whole graph. -/
+def maxChannel (r : Run) (ls : Array Layer) : Nat :=
+  ls.foldl (fun m l => (l.y :: l.xs).foldl (fun k s => max k (s.channels r.seq)) m) 0
 
 structure Plan where
   run : Run
   layers : Array Layer
   checked : ready run layers = true
+  adj : Adjacency layers
+  indexed : adj = reverseEdges layers
+  largest : Nat
+  sized : largest = maxChannel run layers
+
+def Plan.build (r : Run) (ls : Array Layer) (ok : ready r ls = true) : Plan :=
+  ⟨r,ls,ok,reverseEdges ls,rfl,maxChannel r ls,rfl⟩
 
 def compileOpen (c : Cert) : Except String Plan := do
   let ss ← graph c
   let r ← trajectory c
   let ls ← ss.mapIdxM fun i s => (bindSite r s).mapError (atOp i s.g)
-  if h : ready r ls then return ⟨r, ls, h⟩
+  if h : ready r ls then return Plan.build r ls h
   throw "internal: invalid Adam plan"
 
 def headKind (s : Layer) : Option String := match s.op with
@@ -285,5 +484,26 @@ def compile (c : Cert) : Except String Closed := do
   match h : missing p with
   | none => return ⟨p,h⟩
   | some i => throw (atOp i p.layers[i].g "unlinked fixed-bundle forward and VJP")
+
+/-- Retain the successful compilation and index the source certificate once
+    for all gate reads. Neither a matching local name nor a digest can
+    substitute for the very same trajectory. -/
+structure Plan.Origin (p : Plan) (c : Cert) where
+  compiled : compileOpen c = .ok p
+  ops : Array GOp
+  source : ops.toList = c.ops
+
+def Plan.origin {p : Plan} {c : Cert} (h : compileOpen c = .ok p) : p.Origin c :=
+  ⟨h, c.ops.toArray, List.toList_toArray⟩
+
+def Closed.origin {b : Closed} {c : Cert} (h : compile c = .ok b) : b.plan.Origin c :=
+  Plan.origin (by
+    unfold compile at h
+    simp only [bind, Except.bind, pure, Except.pure] at h
+    split at h <;> try contradiction
+    rename_i hp
+    split at h <;> try contradiction
+    cases h
+    exact hp)
 
 end TensorEngine.Core.AdamCompile

@@ -71,6 +71,9 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms AdamCompile.Product.vjp
+#print axioms AdamCompile.Plan.consumers_eq
+#print axioms AdamCompile.Plan.cot_collect
 #print axioms AdamCompile.Moving.step_moves
 #print axioms AdamCompile.compile_sound
 #print axioms AdamCompile.Plan.realizes_execution
