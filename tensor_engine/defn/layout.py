@@ -1,6 +1,29 @@
 """Physical output layouts of labelled terms."""
+from contextvars import ContextVar
+
 from ..physical_layout import factors, fixed_extent
 from . import contractions, pointwise, structure, term
+
+
+sequence_sources = ContextVar("sequence_sources", default=None)
+
+
+def dense_sequence(x, node):
+    """Check all sources once per expansion. A stream operand can be redirected after construction."""
+    from ..param_geometry import is_lookup_input
+    from .program import require
+    known = sequence_sources.get()
+    if known is None:
+        known = set()
+    pending = [x]
+    while pending:
+        source = pending.pop()
+        if source not in known:
+            known.add(source)
+            require(not is_lookup_input(source), node, "a sparse contraction law for lookup inputs")
+            if source.producer is not None:
+                require(source.producer.stream_role is None, node, "a contraction law for late stream reads")
+                pending.extend(source.producer.inputs)
 
 
 def _pair_axes(op, defn):
@@ -17,6 +40,7 @@ def _pair_axes(op, defn):
     if defn is None:
         require(False, term.Input((), next(iter(bound))), "a labelled use of the bound pair axes")
     out = defn.out
+    require(op.stream_role is None, out, "a contraction law for late stream reads")
     if len(bound) == len(op.inputs) and pointwise.same_coordinates(out, layout=True):
         # Use the established key slots, even if a local kernel calls a key a position.
         keys = next(iter(bound.values()))
@@ -31,6 +55,7 @@ def _pair_axes(op, defn):
     require(action, out, "a full pair layout or an extent and adjoint law for this coordinate map")
     weights, values = action
     v = op.inputs[values]
+    dense_sequence(v, out)
     require(bound.keys() == {weights} and v.physical_layout == ("batch", op.counts.seq, *v.dims), out,
             "full sequence values for the key contraction")
     return ()

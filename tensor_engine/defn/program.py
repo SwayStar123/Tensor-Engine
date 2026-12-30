@@ -65,27 +65,12 @@ class Reading:
                 return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
         values = {}
         resources = set()
-        sequence_sources = set()
+        from .layout import dense_sequence, sequence_sources
         local_layouts = {}
         number = 0
 
         def layout(axes, dims):
             return ("batch", *(graph.counts.seq for _ in axes), *dims)
-
-        def sequence(x, axes, node):
-            # Reject lookup ancestry before emitting a consumer. No wrapper proves support restoration.
-            from .. import core
-            from ..param_geometry import is_lookup_input
-            require(core.available() and local_layouts.get(x, x.physical_layout) == layout(axes, x.dims),
-                    node, "a verified sequence position for this contraction")
-            pending = [x]
-            while pending:
-                source = pending.pop()
-                if source not in sequence_sources:
-                    sequence_sources.add(source)
-                    require(not is_lookup_input(source), node, "a sparse contraction law for lookup inputs")
-                    if source.producer is not None:
-                        pending.extend(source.producer.inputs)
 
         def apply(cell, axes=()):
             nonlocal number
@@ -106,9 +91,12 @@ class Reading:
                 return x  # Input placement is checked per edge, not cached across different roles.
             require(cell.build is not None, t, "a tensor carrier or a registered table contract")
             if cell.sequences:
+                from .. import core
                 xs = tuple(apply(a, roles) for a, roles in zip(cell.operands, cell.sequences, strict=True))
                 for x, roles in zip(xs, cell.sequences, strict=True):
-                    sequence(x, roles, t)
+                    dense_sequence(x, t)
+                    require(core.available() and local_layouts.get(x, x.physical_layout) == layout(roles, x.dims),
+                            t, "a verified sequence position for this contraction")
             else:
                 xs = tuple(apply(a) for a in cell.operands)
             if cell.resource is not None:
@@ -169,6 +157,7 @@ class Reading:
         before = len(graph.ops)
         params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
+        token = sequence_sources.set(set())
         try:
             y = apply(self)
             # A chart checks its original execution first. Also certify any folded arithmetic
@@ -181,6 +170,8 @@ class Reading:
             for op, attrs, pairs in readers:
                 op.attrs, op.own_pairs = attrs, pairs
             raise
+        finally:
+            sequence_sources.reset(token)
 
 
 def _source_scales(root):

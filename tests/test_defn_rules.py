@@ -84,13 +84,23 @@ def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
     gated = attention(q, k, v)
     out = t.feature(d, "/out")
     readout = t.ein((t.B, t.P, out), gated, t.Param((out, t.feature(d))))
+    pairs = g.define(t.Defn(scores(q, k)), inputs[:2], "pairs")
+    weights = g.act(g.scale(pairs, Mono(), "scaled", base_factor=.25), "sigmoid", "gate")
+    dense = g.attend(weights, inputs[2], "dense")
+    g.linear(dense, d, "head")
     for encoding in ("one_hot", "position_index"):
         sparse = g.input(encoding, d, encoding=encoding)
         stopped = g.stop_gradient(sparse, f"stopped_{encoding}")
         for value in (sparse, stopped):
             with pytest.raises(DerivationError, match="sparse contraction law"):
                 g.define(t.Defn(readout), [*inputs[:2], value], "readout")
-            assert "readout" not in g.tensors and not g.params
+            assert "readout" not in g.tensors and "readout" not in g.params
+            with pytest.raises(DerivationError, match="sparse contraction law"):
+                g.attend(weights, value, f"split_{value.name}")
+    stream = g.stream(g.zero(inputs[2], "zero"), "stream", Mono.of(depth=1))
+    g.residual(stream, sparse, "write")
+    with pytest.raises(DerivationError, match="late stream reads"):
+        g.define(t.Defn(readout), [*inputs[:2], stream], "late")
     before = tuple(g.ops)
     monkeypatch.setattr(core, "_LIB", None)
     for expr in (scores(q, k), t.red("sum", q.labels[-1:], t.co("mul", q, k)), gated):
