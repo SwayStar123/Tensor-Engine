@@ -452,6 +452,17 @@ def block(graph, x, name, row):
     return _build(graph, x, over, name, row=row)
 
 
+def _disjoint_subtrees(known, boundary):
+    """In one certified tree, disjoint postorder intervals reuse the same edge-disjointness proof."""
+    if len(boundary) < 2:
+        return True
+    owner, _, _ = known[next(iter(boundary))]
+    if any(known[b][0] is not owner for b in boundary):
+        return False
+    intervals = sorted(known[b][1:] for b in boundary)
+    return all(end < start for (_, end), (start, _) in zip(intervals, intervals[1:]))
+
+
 def _check_joint_paths(x):
     """No joint law for shifts reaching a row by multiple paths. Each input occurrence
     is an edge, including two ports of the same consumer (singlePaths_sound)."""
@@ -467,7 +478,7 @@ def _check_joint_paths(x):
     boundary = frozenset(t.producer for step in steps for t in step.inputs if t.producer in known)
     params = {step.param.name for step in steps if step.param is not None and step.param.trainable}
     previous = (seen_params.get(p) for p in params)
-    if (len(boundary) > 1 and boundary not in frontiers
+    if (boundary not in frontiers and not _disjoint_subtrees(known, boundary)
             or boundary and params and not evidence.proves("apart", *evidence.supports(params, previous))):
         steps = _upstream(x)
     ids = {x.producer: 0}
@@ -487,8 +498,17 @@ def _check_joint_paths(x):
     if core.ask("scalar.paths " + evidence.sequence(edges())) != "1":
         raise DerivationError(f"{x.name}: need joint broadcast incidence for score paths sharing "
                               "an intermediate or parameter")
-    # Edge uniqueness also holds in every upstream subgraph.
-    known.update(dict.fromkeys(steps))
+    # In the certified DFS, every source (including an opaque prefix) occurs once. Thus two
+    # nonoverlapping subtree intervals also have disjoint trainable sources.
+    owner = object()
+    for i, step in enumerate(steps):
+        start = i
+        for t in step.inputs:
+            if t.producer is not None:
+                proof, lo, _ = known[t.producer]
+                if proof is owner:
+                    start = min(start, lo)
+        known[step] = owner, start, i
     seen_params.update((p, p) for p in params)
     frontiers[boundary] = True
 
