@@ -467,10 +467,11 @@ def test_defined_centring_checks_the_expanded_reduction_paths():
 
 @pytest.mark.parametrize("shift", [
     lambda x, n: _expand(x, n).mean(-1, keepdim=True),
+    lambda x, n: -_expand(x, n).mean(-1, keepdim=True),
     lambda x, n: torch.softmax(_expand(x, 4), dim=-1),
     lambda x, n: nn.functional.rms_norm(_expand(x, 4), (4,), eps=1 / 16),
     lambda x, n: x[..., :1],
-], ids=["mean", "softmax", "rms", "slice"])
+], ids=["mean", "negative-mean", "softmax", "rms", "slice"])
 def test_a_statistic_shift_keeps_varying_data_live(shift):
     def build(n):
         model = Read(n, lambda x, k: x + shift(x, k), lambda k: 4, None)

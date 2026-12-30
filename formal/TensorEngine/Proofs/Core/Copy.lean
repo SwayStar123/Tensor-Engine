@@ -153,7 +153,16 @@ def component (x : Origin) (axes : List Bool) (a : ℝ)
 theorem route_sound {k : Nat} {x y out : Origin} {left right : List Bool}
     (ok : route k x y left right = some out) (marked : x.reduced || y.reduced)
     {a b : ℝ} (ha : 0 < a) (hb : 0 < b) :
-    component x left a + component y right b ≠ 0 := by
+    out.reduced = true ∧ component x left a + component y right b ≠ 0 := by
+  constructor
+  · simp only [route, marked, ↓reduceIte] at ok
+    split at ok
+    · split at ok
+      · cases ok
+        rfl
+      · contradiction
+    · cases ok
+      exact marked
   intro cancel
   have h := congrFun cancel (x.powers, left)
   simp only [Pi.add_apply, Pi.zero_apply, component, ↓reduceIte] at h

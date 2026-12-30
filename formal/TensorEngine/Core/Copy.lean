@@ -76,6 +76,31 @@ def negate (x : Origin) := { x with negative := !x.negative }
 def reduce (k : Nat) (x : Origin) (deps : List Nat) :=
   if deps.isEmpty then { x with reduced := true } else atom k
 
+/-- The identity of a sum of distinct rays, modulo overall sign. The
+    codec interns this key; the reduction marker is not a value coordinate. -/
+def key (x : Origin) (axes : List Bool) :=
+  let factors := x.powers.map fun (k, n) => s!"{k}^{n}"
+  ",".intercalate factors ++ ":" ++ "".intercalate (axes.map fun b => if b then "1" else "0")
+
+def sumKey (x y : Origin) (left right : List Bool) :=
+  let a := key x left
+  let b := key y right
+  let sign := if x.negative == y.negative then "+" else "-"
+  if a > b then b ++ sign ++ a else a ++ sign ++ b
+
+def mixed (k : Nat) (x y : Origin) (left right : List Bool) : Origin :=
+  let neg := if key x left > key y right then y.negative else x.negative
+  { atom k with negative := neg, reduced := x.reduced || y.reduced }
+
+/-- A concatenation that repeats equal slices of one source is another
+    presentation of its value, including any inherited reduction mark. -/
+def joined (k : Nat) (xs : List Origin) (deps : List Nat) : Origin :=
+  match xs with
+  | [] => atom k
+  | x :: rest =>
+    if deps.isEmpty && rest.all (fun y => y.powers == x.powers && y.negative == x.negative)
+    then { x with reduced := xs.any Origin.reduced } else atom k
+
 /-- At the actual sum, compare the transported monomials on their common
     output coordinates. Equal signs preserve a common ray, opposite signs
     need a cancellation law if a copied reduction contributes. -/
@@ -83,7 +108,7 @@ def route (k : Nat) (x y : Origin) (left right : List Bool) : Option Origin :=
   if x.powers == y.powers && left == right then
     if x.negative == y.negative then some { x with reduced := x.reduced || y.reduced }
     else if x.reduced || y.reduced then none else some (atom k)
-  else some (atom k)
+  else some (mixed k x y left right)
 
 /-- Witness for a lost copy certificate: a newly live parameter whose
     gradient must have passed through this edge. A fork loses the witness. -/

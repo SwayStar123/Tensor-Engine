@@ -275,6 +275,8 @@ def _profiles(op, nodes, copies):
             groups[t] = [(t.arg, t.over)]
         elif _sum(t):
             groups[t] = [(a, _axes(t.labels)) for a in t.args]
+        elif isinstance(t, term.Move) and isinstance(t.ix, term.Cat):
+            groups[t] = [(t, _axes((t.ix.out,)))]
     if not groups:
         return {}
     possible = tuple(copies[t.name].exact | copies[t.name].split for t in op.inputs)
@@ -297,9 +299,12 @@ def _path_node(op, t, values, profiles):
             return "lit 1 1"   # strictly positive count factors
         if type(t.value) in (float, int, Fraction) and math.isfinite(t.value):
             return "lit " + core._fraction(Fraction(t.value))
-    if isinstance(t, term.Red) and t in profiles:
+    if isinstance(t, (term.Red, term.Move)) and t in profiles:
         support, = profiles[t]
-        return f"reduce {values[t.arg]} {_list(s for row in support for s in row)}"
+        deps = _list(s for row in support for s in row)
+        if isinstance(t, term.Move):
+            return f"join {_list(values[a] for a in t.args)} {deps}"
+        return f"reduce {values[t.arg]} {deps}"
     if isinstance(t, term.Co) and t.fn in ("add", "sub", "mul", "div", "neg", "sq"):
         args = " ".join(values[a] for a in t.args)
         masks = (" " + " ".join(_list(int(bool(row)) for row in rows) for rows in profiles[t])
@@ -315,6 +320,7 @@ def guard_reductions(graph, routes, copies):
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
     roots = {t: f"1 {i} 1 0 0" for i, t in enumerate(graph.tensors.values(), 1)}
     fresh = len(roots)
+    sums = {}
     for op, nodes in routes.items():
         profiles = _profiles(op, nodes, copies)
         values = {}
@@ -327,7 +333,12 @@ def guard_reductions(graph, routes, copies):
             else:
                 fresh += 1
                 node = _path_node(op, t, values, profiles)
-                result = _reply(f"route {fresh} {node}")
+                # Intern the core's canonical value key, not the occurrence of a mixed sum.
+                k = fresh
+                if _sum(t):
+                    k = sums.setdefault(_reply(f"sumKey {node}"), fresh)
+                    node = "sum " + node
+                result = _reply(f"route {k} {node}")
                 if result == "?":
                     raise DerivationError(f"{op.output.name}: additive paths through a copied reduction need a "
                                           "common-source cancellation law")

@@ -42,6 +42,14 @@ def encode (x : Origin) :=
     x.powers.flatMap (fun p => [toString p.1, toString p.2]) ++
     [if x.negative then "1" else "0", if x.reduced then "1" else "0"])
 
+def sumArgs : Parser (Origin × Origin × List Bool × List Bool) := do
+  let kind ← token
+  let x ← origin
+  let y ← origin
+  let l ← repeatP flag (← nat)
+  let r ← repeatP flag (← nat)
+  return (x, if kind == "sub" then negate y else y, l, r)
+
 def path : Parser String := do
   let k ← nat
   let kind ← token
@@ -57,13 +65,12 @@ def path : Parser String := do
     let y ← origin
     return encode (if y.powers.isEmpty then product x y else atom k)
   | "reduce" => return encode (reduce k (← origin) (← ids))
-  | "add" | "sub" =>
-    let x ← origin
-    let y ← origin
-    let l ← repeatP flag (← nat)
-    let r ← repeatP flag (← nat)
-    return ((route k x (if kind == "sub" then negate y else y) l r).map encode).getD "?"
-  | _ => return encode (atom k)
+  | "join" => return encode (joined k (← repeatP origin (← nat)) (← ids))
+  | "sum" =>
+    let (x, y, l, r) ← sumArgs
+    return ((route k x y l r).map encode).getD "?"
+  | "atom" => return encode (atom k)
+  | t => throw s!"unknown copy path {t}"
 
 def run : Parser String := do
   let result ← match ← token with
@@ -74,6 +81,9 @@ def run : Parser String := do
         let ss := read st k
         " ".intercalate ((ss.length :: ss).map toString)))
     | "route" => path
+    | "sumKey" => do
+      let (x, y, l, r) ← sumArgs
+      pure (sumKey x y l r)
     | "exclusive" => pure (toString (exclusive (← nat) (← nat) (← flag) (← repeatP flag (← nat))))
     | "covered" => pure (toString (covered (← ids) (← ids)))
     | "anchor" => do

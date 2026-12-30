@@ -217,7 +217,11 @@ def _copy_state(graph: Graph, zero=frozenset(), shared=frozenset()):
     shifts = {op: t.centres for op, t in terms.items() if t is not None and t.centres is not None}
     reductions = copy.routes(terms)
     if not shifts and not reductions:
-        return {}, {}
+        return {}, frozenset()
+
+    def uniform(op):
+        return op.param is not None and (op.param.name in zero or
+                                         op.param.name in shared and not op.value_mapped)
 
     def rule(op, copies):
         ins = [copies[t.name] for t in op.inputs]
@@ -228,8 +232,7 @@ def _copy_state(graph: Graph, zero=frozenset(), shared=frozenset()):
         pz = op.param.name in zero if op.param else None
         if terms[op] is not None and of(op).forward_zero(op, zeros, pz):
             return copy.Slots(frozenset(copy.slots(op.output, terms[op].out.labels).values()), zero=True)
-        uniform = bool(pz) or (op.param is not None and op.param.name in shared and not op.value_mapped)
-        return copy.constant_slots(op, terms[op], ins, uniform)
+        return copy.constant_slots(op, terms[op], ins, uniform(op))
 
     def common(x, prev, start, ops):
         return x.common(prev[start.output.name], *(prev[r.output.name] for r in ops))
@@ -239,7 +242,17 @@ def _copy_state(graph: Graph, zero=frozenset(), shared=frozenset()):
     copies = forward_sweep(graph, rule, lambda name: copy.Slots(), common, height=1 + 3 * height)
     if reductions:
         copy.guard_reductions(graph, reductions, copies)
-    return centred_copies(shifts, copies), copies
+    centred = centred_copies(shifts, copies)
+    # Use slice support on all ingredients, not just the value: e.g. zero times
+    # a varying weight is zero but need not have a feature-constant tangent.
+    tangents = set()
+    for op, d in terms.items():
+        if op.output.dims and d is not None and of(op).elementwise(op):
+            ins = [copies[t.name] for t in op.inputs]
+            same = copy.constant_slots(op, d, ins, uniform(op))
+            if copy.covered(range(len(op.output.dims)), same.exact):
+                tangents.add(op)
+    return centred, frozenset(tangents)
 
 
 @structural.dependent
@@ -255,7 +268,7 @@ def _centred(graph):
 
 def _at_state(graph, pzero, moved=frozenset()):
     zero = frozenset(p for p, z in pzero.items() if z)
-    return _copy_state(graph, zero, _uniform_starts(graph) - moved)[0]
+    return _copy_state(graph, zero, _uniform_starts(graph) - moved)
 
 
 def _at_inputs(op, values, centred, zero):
@@ -273,7 +286,7 @@ def _values(graph: Graph, pzero: dict[str, bool], centred=None) -> dict:
     Inside `onset` refusals are collected and raised after its degeneracies; elsewhere a degeneracy at init found by
     `onset` is the more specific reason, if any."""
     if centred is None:
-        centred = _at_state(graph, pzero)
+        centred = _at_state(graph, pzero)[0]
 
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
@@ -550,7 +563,7 @@ def _blocks(graph: Graph, pzero: dict[str, bool], every_step: bool = False) -> C
 
     Each block reads the previous block's updates. With every_step, only parameter-free ops keep copies.
     """
-    centred = _centred(graph) if every_step else _at_state(graph, pzero)
+    centred = _centred(graph) if every_step else _at_state(graph, pzero)[0]
     last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
     inputs = [t.name for t in graph.tensors.values() if t.producer is None]
     starts: dict[str, tuple[bool, frozenset[int]]] = {}
@@ -617,7 +630,7 @@ def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     (`Primitive.eps_dominated`)."""
     params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
     z = _zeros(graph, params)
-    centred = _at_state(graph, params)
+    centred = _at_state(graph, params)[0]
     return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, _at_inputs(op, z, centred, True)))
 
 
@@ -632,15 +645,15 @@ class Invariances(NamedTuple):
 
 def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
                 dominated: Collection[str] = (), finite: bool = False, every: bool = False,
-                exact: bool = False) -> Invariances:
+                exact: bool = False, *, tangents=None) -> Invariances:
     """The reverse sweep of `invariant_params` (`Primitive.operand_invariances`); a parameter's reliance is what is
     stated on the slots whose invariance an op derived. ``copies`` maps tensor names to the axes they are copied along
     (default none); at a dominated floor only unpremised invariances survive (centring still cancels shifts).
     ``finite``, ``every``: as `invariant_params`'. ``exact``: without the
     rescaling kinds an op derives on a slot its `Rescaling.stated` covers (a floored norm's `SCALE`), so nothing rests
     on a statement but the loss's own."""
-    from .defn import copy
-    persistent = _copy_state(graph)[1]
+    if tangents is None:
+        tangents = _copy_state(graph)[1]  # permanent inquiries assume no uniform starts
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
@@ -661,11 +674,8 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
              for o in (out, frozenset())])
         # A shared scalar jet maps a feature-constant tangent on a copied row to a
         # feature-constant tangent. Keep the local contrast VJP; only the shift passes.
-        if (FEATURES in out and len(op.inputs) == 1 and persistent and op.param is None
-                and of(op).scalar_function(op) is not None):
-            x, = op.inputs
-            if copy.covered(range(len(x.dims)), persistent[x.name].exact):
-                operands = [k | {FEATURES} for k in operands]
+        if FEATURES in out and op in tangents:
+            operands = [k | {FEATURES} if i < len(op.inputs) else k for i, k in enumerate(operands)]
         if finite or every or op.output.name in dominated:
             operands, own = of(op).unpremised(op, out, operands), of(op).unpremised(op, frozenset(), own)
         if every:
@@ -1107,12 +1117,17 @@ def _released(graph, before, after, first, gradient):
     return tuple(op.output.name for op in lost)
 
 
+def _state_cuts(graph, dominated, tangents):
+    found = invariances(graph, dominated=dominated, tangents=tangents)
+    return found.null_uses, frozenset(t for t, kinds in found.kinds.items() if ANY in kinds)
+
+
 def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict: bool) -> Onset:
     zero = zero_params(graph, zero)
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
-    null, ignored = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses, loss_ignored(graph, zero)
+    dominated = eps_dominated(graph, zero)
     states = []  # parameter zeros, tensor zeros, shift representatives at theta_j
     released = set()
     initial_sharing = _uniform_starts(graph) | zero
@@ -1121,7 +1136,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     while True:
         pzero = {p: nonzero[p] is None or nonzero[p] > j for p in graph.params}
         moved = update.keys() | (extra_steps if j else set())
-        centred = _at_state(graph, pzero, moved)
+        centred, tangents = _at_state(graph, pzero, moved)
         if states:
             first = {p for p, step in update.items() if step == j and p in initial_sharing}
             released.update(_released(graph, states[-1][2], centred, first, (live, gzero)))
@@ -1129,6 +1144,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
         z = _zero_flags(values)
         states.append((pzero, z, centred))
         new = not j and bool(extra_steps & initial_sharing)
+        null, ignored = _state_cuts(graph, dominated, tangents)
         live, gzero = _live_gradients(graph, values, pzero, null, ignored, centred=centred)
         for t, is_zero in gzero.items():
             if not is_zero and grad[t] is None:
@@ -1153,6 +1169,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k
+    null, ignored = _state_cuts(graph, dominated, None)
     used, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False), null, ignored)
     rankings = {op.output.name: rules.ranking_tensor(rules.ranked(op)) for op in graph.ops if rules.reselects(op)}
     zeros, copies = _init_blocks(graph, states[0][0]) if rankings else ({}, {})
@@ -1188,12 +1205,13 @@ def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozens
     As in `onset`, release of a covered fibre requires the witness and assumes `COPY_RELEASE`."""
     pz0 = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
     pz1 = pz0 | {param: False}
-    before, after = _at_state(graph, pz0), _at_state(graph, pz1, {param})
+    before, tangents = _at_state(graph, pz0)
+    after, _ = _at_state(graph, pz1, {param})
     initial = _values(graph, pz0, before)
     if before.keys() - after.keys():
         zeros = frozenset(p for p, z in pz0.items() if z)
-        null = invariances(graph, dominated=eps_dominated(graph, zeros)).null_uses
-        gradient = _live_gradients(graph, initial, pz0, null, loss_ignored(graph, zeros), centred=before)
+        null, ignored = _state_cuts(graph, eps_dominated(graph, zeros), tangents)
+        gradient = _live_gradients(graph, initial, pz0, null, ignored, centred=before)
         _released(graph, before, after, {param}, gradient)
     changes = _step_changes(graph, (pz0, _zero_flags(initial), before),
                             (pz1, _zero_flags(_values(graph, pz1, after)), after), {param})
